@@ -519,7 +519,9 @@ def evaluate(
         if pinned is not None:
             if network_fingerprint is None:
                 unknown = True
-            elif (network_match(pinned) if network_match else network_fingerprint) != pinned:
+            elif (
+                network_match(pinned) if network_match else network_fingerprint
+            ) != pinned:
                 because.append("network")
         for up in UPSTREAM[stage]:
             if status_of[up] not in RECORD_STATUSES:

@@ -448,7 +448,9 @@ def test_the_requirements_thread_is_not_read_once_the_fingerprint_is_broken(
     task = {"id": "t", "brief": {"x": 1}, "status": "planned", "fingerprint": "fp"}
     for current in ("other", None):
         monkeypatch.setattr(
-            assistant_tasks, "_fingerprint", lambda recorded=None, current=current: current
+            assistant_tasks,
+            "_fingerprint",
+            lambda recorded=None, current=current: current,
         )
         assert assistant_tasks._stale(task) is True
     assert calls == []

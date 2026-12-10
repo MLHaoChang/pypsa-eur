@@ -55,7 +55,11 @@ class NetworkProbe:
     digests: frozenset = field(default=frozenset(), compare=False)
 
     def matching(self, pinned: str) -> str | None:
-        return pinned if self.fingerprint is not None and pinned in self.digests else self.fingerprint
+        return (
+            pinned
+            if self.fingerprint is not None and pinned in self.digests
+            else self.fingerprint
+        )
 
 
 def _quiet(ctx) -> int | None:

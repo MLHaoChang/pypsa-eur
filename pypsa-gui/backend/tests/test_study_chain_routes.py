@@ -240,7 +240,14 @@ def _hash_with(monkeypatch, during, recipes="one-recipe"):
 
 
 def test_a_network_that_moves_during_both_reads_reads_busy(
-    client, api_project, project_storage_dir, monkeypatch, net_of, key_of, ctx_of, recipes
+    client,
+    api_project,
+    project_storage_dir,
+    monkeypatch,
+    net_of,
+    key_of,
+    ctx_of,
+    recipes,
 ):
     name = api_project("chain_busy")
     _seed(project_storage_dir(name), net_of(name))
@@ -256,7 +263,14 @@ def test_a_network_that_moves_during_both_reads_reads_busy(
 
 
 def test_a_network_that_moves_once_is_read_again(
-    client, api_project, project_storage_dir, monkeypatch, net_of, key_of, ctx_of, recipes
+    client,
+    api_project,
+    project_storage_dir,
+    monkeypatch,
+    net_of,
+    key_of,
+    ctx_of,
+    recipes,
 ):
     name = api_project("chain_moved")
     _seed(project_storage_dir(name), net_of(name))
@@ -272,7 +286,14 @@ def test_a_network_that_moves_once_is_read_again(
 
 
 def test_a_gated_write_that_runs_during_the_hash_is_not_kept(
-    client, api_project, project_storage_dir, monkeypatch, net_of, key_of, ctx_of, recipes
+    client,
+    api_project,
+    project_storage_dir,
+    monkeypatch,
+    net_of,
+    key_of,
+    ctx_of,
+    recipes,
 ):
     """READ-EPOCH-1: a gated write that begins and ends during the hash moves
     the epoch, so that hash is dropped and read again."""
@@ -364,7 +385,14 @@ def test_a_write_in_flight_under_the_epoch_is_never_read(
 
 
 def test_the_probe_never_blocks_a_writer(
-    client, api_project, project_storage_dir, monkeypatch, net_of, key_of, ctx_of, recipes
+    client,
+    api_project,
+    project_storage_dir,
+    monkeypatch,
+    net_of,
+    key_of,
+    ctx_of,
+    recipes,
 ):
     """A writer that arrives during the hash takes the lock at once; the
     hash it overlapped is not kept."""
@@ -432,7 +460,14 @@ def test_a_corrupt_metadata_file_is_one_flow_warning(api_project, project_storag
 
 
 def test_an_uncomputable_fingerprint_reads_unknown(
-    client, api_project, project_storage_dir, monkeypatch, net_of, key_of, ctx_of, recipes
+    client,
+    api_project,
+    project_storage_dir,
+    monkeypatch,
+    net_of,
+    key_of,
+    ctx_of,
+    recipes,
 ):
     name = api_project("chain_nofp")
     _seed(project_storage_dir(name), net_of(name))

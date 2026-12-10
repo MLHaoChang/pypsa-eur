@@ -38,8 +38,12 @@ def acting(monkeypatch, child=None, saved=None):
     """A signed-in user that may open `child`, whose saved context is `saved`."""
     from services import chat_tools, project_registry
 
-    monkeypatch.setattr(chat_tools, "_acting", contextlib.contextmanager(lambda: (yield (None, None))))
-    monkeypatch.setattr(project_registry, "resolve_project", lambda db, user, ref: child)
+    monkeypatch.setattr(
+        chat_tools, "_acting", contextlib.contextmanager(lambda: (yield (None, None)))
+    )
+    monkeypatch.setattr(
+        project_registry, "resolve_project", lambda db, user, ref: child
+    )
     if saved is not None:
         monkeypatch.setattr(W, "_load_context", lambda project: saved)
 
@@ -51,7 +55,9 @@ def _sc_read(monkeypatch, ctx):
     from harness import sensitivity_comparison as sc
     from services import chat_tools
 
-    monkeypatch.setattr(chat_tools, "get_project_results_summary", lambda pid: {"has_solve": True})
+    monkeypatch.setattr(
+        chat_tools, "get_project_results_summary", lambda pid: {"has_solve": True}
+    )
     monkeypatch.setattr(chat_tools, "_model_to_dict", lambda value: value)
     monkeypatch.setattr(W, "_load_context", lambda project: ctx)
     monkeypatch.setattr(W, "solve_freshness", lambda c: {"results_current": True})
@@ -67,7 +73,9 @@ def test_sensitivity_reasons_find_a_v1_case_spec_current(stamped, monkeypatch):
     assert sc._reasons(read, read, spec) == []
     edit(stamped)
     read = _sc_read(monkeypatch, stamped)
-    assert {"case_inputs_changed", "baseline_changed"} <= set(sc._reasons(read, read, spec))
+    assert {"case_inputs_changed", "baseline_changed"} <= set(
+        sc._reasons(read, read, spec)
+    )
 
 
 # ── routers/results.py `_workbook_scenarios` base_basis + results_workbook/scenarios.py:306 ──
@@ -80,9 +88,17 @@ def test_workbook_base_basis_carries_the_vouching_digests(stamped, monkeypatch):
     stamped.project_uuid = PID
     active(monkeypatch, stamped)
     seen = {}
-    monkeypatch.setattr(scenarios, "gather_scenarios", lambda pid, basis, **k: seen.setdefault("basis", basis))
-    monkeypatch.setattr(scenarios, "gather_experiments", lambda pid, basis, scen, **k: None)
-    results._workbook_scenarios({"mode": "lopf"}, stamped.network, {"results_current": True})
+    monkeypatch.setattr(
+        scenarios,
+        "gather_scenarios",
+        lambda pid, basis, **k: seen.setdefault("basis", basis),
+    )
+    monkeypatch.setattr(
+        scenarios, "gather_experiments", lambda pid, basis, scen, **k: None
+    )
+    results._workbook_scenarios(
+        {"mode": "lopf"}, stamped.network, {"results_current": True}
+    )
     basis = seen["basis"]
     assert basis["fingerprint"] != V1[0] and V1[0] in basis["digests"]
 
@@ -96,9 +112,13 @@ def _experiment_run(monkeypatch, base_basis):
     monkeypatch.setattr(xc, "adapter_available", lambda record: True)
     monkeypatch.setattr(xc, "_start", lambda record: {"status": "completed"})
     monkeypatch.setattr(xc, "_verify", lambda root, record, ledger, out: {})
-    monkeypatch.setattr(sc, "_read", lambda project: (_ for _ in ()).throw(ValueError()))
+    monkeypatch.setattr(
+        sc, "_read", lambda project: (_ for _ in ()).throw(ValueError())
+    )
     record = {"preflight": {"input_fingerprint": V1[0]}}
-    run = scenarios._experiment_run(None, record, {"case_project_id": PID}, True, base_basis, "c", None)
+    run = scenarios._experiment_run(
+        None, record, {"case_project_id": PID}, True, base_basis, "c", None
+    )
     return run.reasons
 
 
@@ -132,13 +152,29 @@ def effect(stamped, monkeypatch, tmp_path):
     monkeypatch.setattr(records, "authorize", lambda owner, project: None)
     saved = []
     monkeypatch.setattr(records, "save", lambda record, oid: saved.append(dict(record)))
-    args = {"component_class": "Generator", "name": "gt", "attrs": {"marginal_cost": 50.0}}
-    contract = {"operation_id": str(uuid.uuid4()), "project_id": PID, "tool_name": "update_component",
-                "arguments": args, "before_sha256": V1[0]}
-    turn = types.SimpleNamespace(operation_contract=contract, owner="o", effect_pending=False,
-                                 reservation_nonce="n", operations={},
-                                 session=types.SimpleNamespace(abort_event=threading.Event()))
-    return types.SimpleNamespace(ctx=stamped, turn=turn, contract=contract, args=args, saved=saved)
+    args = {
+        "component_class": "Generator",
+        "name": "gt",
+        "attrs": {"marginal_cost": 50.0},
+    }
+    contract = {
+        "operation_id": str(uuid.uuid4()),
+        "project_id": PID,
+        "tool_name": "update_component",
+        "arguments": args,
+        "before_sha256": V1[0],
+    }
+    turn = types.SimpleNamespace(
+        operation_contract=contract,
+        owner="o",
+        effect_pending=False,
+        reservation_nonce="n",
+        operations={},
+        session=types.SimpleNamespace(abort_event=threading.Event()),
+    )
+    return types.SimpleNamespace(
+        ctx=stamped, turn=turn, contract=contract, args=args, saved=saved
+    )
 
 
 def test_effect_reserve_accepts_a_v1_contract(effect):
@@ -156,8 +192,13 @@ def test_effect_execute_accepts_a_v1_contract(effect, monkeypatch):
     from services import assurance_records as records
 
     after = W._network_input_fingerprint(effect.ctx)  # a handler that changes nothing
-    existing = {"contract_sha256": records.digest(effect.contract), "outcome": "reserved",
-                "reservation_nonce": "n", "expected_after_sha256": after, "before_sha256": V1[0]}
+    existing = {
+        "contract_sha256": records.digest(effect.contract),
+        "outcome": "reserved",
+        "reservation_nonce": "n",
+        "expected_after_sha256": after,
+        "before_sha256": V1[0],
+    }
     monkeypatch.setattr(effects, "operation", lambda owner, oid: dict(existing))
     out = effects.execute(effect.turn, "update_component", effect.args, lambda **a: {})
     assert out["_assurance"]["outcome"] == "completed"
@@ -171,12 +212,23 @@ def test_effect_execute_accepts_a_v1_contract(effect, monkeypatch):
 def test_effect_reconcile_reads_a_v1_record_back(effect, monkeypatch, v1_is):
     from harness import effects
 
-    record = {"contract_sha256": "c", "project_id": PID, "outcome": "uncertain", "finished_at": 1.0,
-              "expected_after_sha256": "a" * 64, "before_sha256": "b" * 64, v1_is: V1[0]}
+    record = {
+        "contract_sha256": "c",
+        "project_id": PID,
+        "outcome": "uncertain",
+        "finished_at": 1.0,
+        "expected_after_sha256": "a" * 64,
+        "before_sha256": "b" * 64,
+        v1_is: V1[0],
+    }
     monkeypatch.setattr(effects, "operation", lambda owner, oid: dict(record))
     got = effects.reconcile("o", "x", "c")
-    assert got["outcome"] == ("completed" if v1_is == "expected_after_sha256" else "failed")
-    assert got["actual_after_sha256"] == V1[0]  # the recorded stamp, never a recomputed one
+    assert got["outcome"] == (
+        "completed" if v1_is == "expected_after_sha256" else "failed"
+    )
+    assert (
+        got["actual_after_sha256"] == V1[0]
+    )  # the recorded stamp, never a recomputed one
     edit(effect.ctx)
     with pytest.raises(HTTPException):
         effects.reconcile("o", "x", "c")
@@ -193,18 +245,37 @@ def test_experiment_observe_finds_a_v1_case_current(stamped, monkeypatch):
     child = types.SimpleNamespace(id=PID, parent_project_id="base", name="case")
     acting(monkeypatch, child=child, saved=stamped)
     monkeypatch.setattr(project_registry, "registry_key", lambda project: "k")
-    monkeypatch.setattr(solve_queue, "_visible_job_or_404", lambda db, user, job_id: {
-        "project_key": "k", "kind": "solve", "status": "completed"})
-    monkeypatch.setattr(W, "solve_freshness", lambda c: {"inputs_changed_since_solve": False})
+    monkeypatch.setattr(
+        solve_queue,
+        "_visible_job_or_404",
+        lambda db, user, job_id: {
+            "project_key": "k",
+            "kind": "solve",
+            "status": "completed",
+        },
+    )
+    monkeypatch.setattr(
+        W, "solve_freshness", lambda c: {"inputs_changed_since_solve": False}
+    )
     monkeypatch.setattr(dispatch_status, "dispatch_status", lambda n: "fresh")
     monkeypatch.setattr(W, "_active_job", lambda project: None)
     monkeypatch.setattr(project_registry, "project_dir", reached)
-    record = {"project_id": "base", "preflight": {"case_checks": [{"exact_input_fingerprint": V1[1]}]}}
-    ledger = {"job_id": "j", "status": "submitted", "case_project_id": PID, "case_name": "case"}
+    record = {
+        "project_id": "base",
+        "preflight": {"case_checks": [{"exact_input_fingerprint": V1[1]}]},
+    }
+    ledger = {
+        "job_id": "j",
+        "status": "submitted",
+        "case_project_id": PID,
+        "case_name": "case",
+    }
     with pytest.raises(Reached):
         engine._observe(record, ledger)
     edit(stamped)
-    assert engine._observe(record, ledger)["last_error"] == "experiment_case_input_drift"
+    assert (
+        engine._observe(record, ledger)["last_error"] == "experiment_case_input_drift"
+    )
 
 
 def _single_case(monkeypatch, stamped):
@@ -217,9 +288,16 @@ def _single_case(monkeypatch, stamped):
     monkeypatch.setattr(engine, "network_guard", contextlib.nullcontext)
     monkeypatch.setattr(ex, "_transaction", lambda root: contextlib.nullcontext())
     monkeypatch.setattr(ex, "_public_preflight", lambda record: {"status": "validated"})
-    monkeypatch.setattr(ex.PyPSAService, "get_active_context", staticmethod(lambda: stamped))
-    return {"project_id": "base", "domain": "network", "cases": [{}], "version": 2,
-            "preflight": {"exact_input_fingerprint": V1[1]}}
+    monkeypatch.setattr(
+        ex.PyPSAService, "get_active_context", staticmethod(lambda: stamped)
+    )
+    return {
+        "project_id": "base",
+        "domain": "network",
+        "cases": [{}],
+        "version": 2,
+        "preflight": {"exact_input_fingerprint": V1[1]},
+    }
 
 
 def test_experiment_advance_arms_a_v1_baseline(stamped, monkeypatch):
@@ -269,7 +347,11 @@ def test_two_case_advance_arms_a_v1_baseline(stamped, monkeypatch):
     from harness import experiment_two_case as two
 
     _single_case(monkeypatch, stamped)
-    record = {"project_id": "base", "version": 2, "preflight": {"exact_input_fingerprint": V1[1]}}
+    record = {
+        "project_id": "base",
+        "version": 2,
+        "preflight": {"exact_input_fingerprint": V1[1]},
+    }
     monkeypatch.setattr(two, "_read", lambda root, record: None)
     monkeypatch.setattr(two, "_template", reached)
     with pytest.raises(Reached):
@@ -295,11 +377,26 @@ def test_reconciliation_recovers_a_v1_case(stamped, monkeypatch, tmp_path, phase
     monkeypatch.setattr(engine, "_name", lambda record: "case")
     monkeypatch.setattr(engine, "_submission", lambda record: {"cases": [{"c": 1}]})
     monkeypatch.setattr(project_registry, "project_dir", lambda project: tmp_path)
-    monkeypatch.setattr(ex, "_read_json", lambda path: {
-        "baseline_id": "base", "baseline_fingerprint": "b", "input_fingerprint": "i", "case": {"c": 1}})
-    record = {"project_id": "base", "preflight": {
-        "exact_input_fingerprint": V1[1], "input_fingerprint": "b",
-        "case_checks": [{"exact_input_fingerprint": V1[1], "input_fingerprint": "i"}]}}
+    monkeypatch.setattr(
+        ex,
+        "_read_json",
+        lambda path: {
+            "baseline_id": "base",
+            "baseline_fingerprint": "b",
+            "input_fingerprint": "i",
+            "case": {"c": 1},
+        },
+    )
+    record = {
+        "project_id": "base",
+        "preflight": {
+            "exact_input_fingerprint": V1[1],
+            "input_fingerprint": "b",
+            "case_checks": [
+                {"exact_input_fingerprint": V1[1], "input_fingerprint": "i"}
+            ],
+        },
+    }
     ledger = {"case_project_id": None, "job_id": None}
     proof = {"phase": phase, "finished": False, "case_project_id": PID}
     data, verdict = rec._recover(record, ledger, proof)
@@ -337,11 +434,24 @@ def test_navigation_ack_takes_a_v1_action(stamped, monkeypatch, tmp_path):
     stamped.project_uuid = PID
     active(monkeypatch, stamped)
     monkeypatch.setattr(navigation, "network_guard", contextlib.nullcontext)
-    monkeypatch.setattr(navigation, "transaction", lambda path: contextlib.nullcontext())
+    monkeypatch.setattr(
+        navigation, "transaction", lambda path: contextlib.nullcontext()
+    )
     monkeypatch.setattr(records, "_path", lambda owner, oid: tmp_path / f"{oid}.json")
-    body = {"version": 1, "action_id": "a", "turn_id": "t", "binding_generation": 0,
-            "target": {"panel_id": "results"}}
-    record = {**body, "session_id": "s", "project_id": PID, "input_sha256": V1[0], "outcome": "submitted"}
+    body = {
+        "version": 1,
+        "action_id": "a",
+        "turn_id": "t",
+        "binding_generation": 0,
+        "target": {"panel_id": "results"},
+    }
+    record = {
+        **body,
+        "session_id": "s",
+        "project_id": PID,
+        "input_sha256": V1[0],
+        "outcome": "submitted",
+    }
     monkeypatch.setattr(records, "load", lambda owner, oid, kind: dict(record))
     saved = []
     monkeypatch.setattr(records, "save", lambda value, oid: saved.append(value))
@@ -358,13 +468,34 @@ def test_navigation_ack_takes_a_v1_action(stamped, monkeypatch, tmp_path):
 def test_navigation_join_shows_a_v1_solve(stamped):
     from harness import navigation_join
 
-    binding = {"project_id": PID, "source": "lopf", "input_sha256": V1[1], "window_from": 0, "window_to": 1}
-    action = {"target": navigation_join.TARGET, "outcome": "completed", "version": 2, "source_binding": binding}
-    evidence = {"raw": {"index": ["a", "b"]}, "scope": {"start": "a", "end": "b"}, "project_id": PID}
+    binding = {
+        "project_id": PID,
+        "source": "lopf",
+        "input_sha256": V1[1],
+        "window_from": 0,
+        "window_to": 1,
+    }
+    action = {
+        "target": navigation_join.TARGET,
+        "outcome": "completed",
+        "version": 2,
+        "source_binding": binding,
+    }
+    evidence = {
+        "raw": {"index": ["a", "b"]},
+        "scope": {"start": "a", "end": "b"},
+        "project_id": PID,
+    }
     scope = {"profile": "branch-loading/1"}
-    assert navigation_join.join(stamped, action, scope, evidence)["shows"] == "checked_evidence"
+    assert (
+        navigation_join.join(stamped, action, scope, evidence)["shows"]
+        == "checked_evidence"
+    )
     edit(stamped)
-    assert navigation_join.join(stamped, action, scope, evidence)["reason"] == "inputs_changed"
+    assert (
+        navigation_join.join(stamped, action, scope, evidence)["reason"]
+        == "inputs_changed"
+    )
 
 
 # ── harness/run_shipped_engine.py `witness` ─────────────────────────────────────────────
@@ -374,8 +505,14 @@ def test_shipped_witness_takes_a_v1_case_record(stamped):
     from harness import run_shipped_engine as E
 
     case = {"digest": "d", "changes": []}
-    record = {"shipped": {"digest": "d"}, "input_fingerprint": V1[0], "baseline_fingerprint": "f" * 64}
+    record = {
+        "shipped": {"digest": "d"},
+        "input_fingerprint": V1[0],
+        "baseline_fingerprint": "f" * 64,
+    }
     assert E.witness(case, stamped, record) is None
-    assert "are the base's" in E.witness(case, stamped, {**record, "baseline_fingerprint": V1[0]})
+    assert "are the base's" in E.witness(
+        case, stamped, {**record, "baseline_fingerprint": V1[0]}
+    )
     edit(stamped)
     assert "changed after" in E.witness(case, stamped, record)

@@ -40,7 +40,9 @@ def _fresh_cache():
 # ── services/project_summary.py ───────────────────────────────────────────────
 
 
-def test_project_summary_latest_run_of_a_v1_solve_is_current(stamped, monkeypatch, tmp_path):
+def test_project_summary_latest_run_of_a_v1_solve_is_current(
+    stamped, monkeypatch, tmp_path
+):
     from services import project_summary, run_evidence
 
     record = {"run_id": "r1", "status": "completed", "fingerprint": V1[0]}
@@ -48,7 +50,11 @@ def test_project_summary_latest_run_of_a_v1_solve_is_current(stamped, monkeypatc
 
     def latest():
         return project_summary.summarise(
-            stamped.network, solver_config=None, project_id="p", project_name="p", root=tmp_path,
+            stamped.network,
+            solver_config=None,
+            project_id="p",
+            project_name="p",
+            root=tmp_path,
             live_ctx=stamped,
         )["latest_run"]["current"]
 
@@ -61,8 +67,15 @@ def test_project_summary_latest_run_of_a_v1_solve_is_current(stamped, monkeypatc
 
 
 def _task(fingerprint=V1[0]):
-    return {"task_id": "t", "id": "t", "project_id": "p", "owner_id": "o", "brief": "b",
-            "status": "ready", "fingerprint": fingerprint}
+    return {
+        "task_id": "t",
+        "id": "t",
+        "project_id": "p",
+        "owner_id": "o",
+        "brief": "b",
+        "status": "ready",
+        "fingerprint": fingerprint,
+    }
 
 
 def test_task_brief_stamped_under_v1_is_not_stale(stamped, monkeypatch):
@@ -79,9 +92,18 @@ def test_task_brief_stamped_under_v1_is_not_stale(stamped, monkeypatch):
 
 def _envelope(chain=()):
     expires = (datetime.now(UTC) + timedelta(hours=1)).isoformat()
-    return {"id": "e", "state": "granted", "task_id": "t", "project_id": "p", "owner_id": "o",
-            "expires_at": expires, "budget": {"solves": 1}, "fingerprint": V1[0], "chain": list(chain),
-            "suspended": None}
+    return {
+        "id": "e",
+        "state": "granted",
+        "task_id": "t",
+        "project_id": "p",
+        "owner_id": "o",
+        "expires_at": expires,
+        "budget": {"solves": 1},
+        "fingerprint": V1[0],
+        "chain": list(chain),
+        "suspended": None,
+    }
 
 
 @pytest.fixture
@@ -99,27 +121,39 @@ def test_envelope_standing_on_a_v1_chain_holds(envelope_ctx):
     from services import run_envelope
 
     session = types.SimpleNamespace(owner_user_id="o")
-    for envelope in (_envelope(), _envelope([{"after_change": "c", "fingerprint": V1[0]}])):
+    for envelope in (
+        _envelope(),
+        _envelope([{"after_change": "c", "fingerprint": V1[0]}]),
+    ):
         assert run_envelope._standing(session, envelope, _task(), envelope_ctx) is None
     edit(envelope_ctx)
-    assert run_envelope._standing(session, _envelope(), _task(), envelope_ctx) == "drift"
+    assert (
+        run_envelope._standing(session, _envelope(), _task(), envelope_ctx) == "drift"
+    )
 
 
 def test_chain_head_on_a_v1_link_is_no_drift(envelope_ctx, monkeypatch):
     from services import run_envelope
 
-    envelope = _envelope([{"after_change": "c", "fingerprint": V1[0], "network_revision": 0}])
+    envelope = _envelope(
+        [{"after_change": "c", "fingerprint": V1[0], "network_revision": 0}]
+    )
     monkeypatch.setattr(run_envelope, "live", lambda path: True)
     monkeypatch.setattr(run_envelope, "_load", lambda path: envelope)
     read = {}
-    assert run_envelope.chain_head("task.json", envelope_ctx, read=read) == (V1[0], None)
+    assert run_envelope.chain_head("task.json", envelope_ctx, read=read) == (
+        V1[0],
+        None,
+    )
     assert read["envelope_id"] == "e" and read["fingerprint"] == V1[0]
     assert read["exact"] == W._network_input_fingerprint(envelope_ctx, exact=True)
     edit(envelope_ctx)
     assert run_envelope.chain_head("task.json", envelope_ctx)[1] == "drift"
 
 
-def test_pickup_of_an_identity_read_under_v1_is_admitted(envelope_ctx, monkeypatch, tmp_path):
+def test_pickup_of_an_identity_read_under_v1_is_admitted(
+    envelope_ctx, monkeypatch, tmp_path
+):
     """`identity(recorded=)`: a write's expected identity read before the recipe moved (its plain and exact v1
     digests) is picked up; an edit is drift."""
     from services import run_envelope
@@ -128,13 +162,22 @@ def test_pickup_of_an_identity_read_under_v1_is_admitted(envelope_ctx, monkeypat
     monkeypatch.setattr(run_envelope, "_standing", lambda *a, **k: None)
     task = tmp_path / "task.json"
     task.write_text(json.dumps(_task()))
-    expected = {"envelope_id": "e", "fingerprint": V1[0], "exact": V1[1], "network_revision": 0}
+    expected = {
+        "envelope_id": "e",
+        "fingerprint": V1[0],
+        "exact": V1[1],
+        "network_revision": 0,
+    }
 
     def pickup():
-        return run_envelope._pickup(None, task, envelope_ctx, "get_network_summary", expected, lambda: True)
+        return run_envelope._pickup(
+            None, task, envelope_ctx, "get_network_summary", expected, lambda: True
+        )
 
     assert pickup() is None
-    envelope_ctx.network.generators.loc["gt", "marginal_cost"] = 56.0  # an edit the counter does not see
+    envelope_ctx.network.generators.loc["gt", "marginal_cost"] = (
+        56.0  # an edit the counter does not see
+    )
     assert pickup() == "drift"
 
 
@@ -143,23 +186,38 @@ def test_pickup_of_an_identity_read_under_v1_is_admitted(envelope_ctx, monkeypat
 
 def _v1(ctx):
     """The context's digests under the real (v1) recipes, before `newer_recipe` moves the newest."""
-    return W._network_input_fingerprint(ctx), W._network_input_fingerprint(ctx, exact=True)
+    return W._network_input_fingerprint(ctx), W._network_input_fingerprint(
+        ctx, exact=True
+    )
 
 
 def _plans():
     from services import experiments as ex
     from tests.test_experiment_prerequisites import cases
 
-    return [ex.start_experiment(title="Plain", cases=cases(), request_id="plain"),
-            ex.start_experiment(title="Based", cases=cases(), request_id="based", baseline_run_id="base")]
+    return [
+        ex.start_experiment(title="Plain", cases=cases(), request_id="plain"),
+        ex.start_experiment(
+            title="Based", cases=cases(), request_id="based", baseline_run_id="base"
+        ),
+    ]
 
 
 def _v1_baseline_run(ctx, project, root):
     from services import run_evidence
 
-    plain = W._network_input_fingerprint(ctx)  # the real (v1) recipe, before `newer_recipe`
-    run_evidence.publish_run(root, project, run_id="base", kind="simulation", status="completed",
-                             fingerprint=plain, sections={"summary": {"objective": 100}})
+    plain = W._network_input_fingerprint(
+        ctx
+    )  # the real (v1) recipe, before `newer_recipe`
+    run_evidence.publish_run(
+        root,
+        project,
+        run_id="base",
+        kind="simulation",
+        status="completed",
+        fingerprint=plain,
+        sections={"summary": {"objective": 100}},
+    )
     return plain
 
 
@@ -171,14 +229,22 @@ def test_experiment_preflight_prepared_under_v1_stays_validated(baseline, monkey
     plain = _v1_baseline_run(ctx, project, root)
     plans = _plans()
     for plan in plans:
-        assert ex.prepare_experiment(plan["experiment_id"])["preflight"]["status"] == "validated"
+        assert (
+            ex.prepare_experiment(plan["experiment_id"])["preflight"]["status"]
+            == "validated"
+        )
     newer_recipe(monkeypatch)
     assert W._network_input_fingerprint(ctx) != plain
     for plan in plans:
-        assert ex.get_experiment(plan["experiment_id"])["preflight"]["status"] == "validated"
+        assert (
+            ex.get_experiment(plan["experiment_id"])["preflight"]["status"]
+            == "validated"
+        )
     ctx.network.generators.at["G1", "p_nom"] = 19
     for plan in plans:
-        assert ex.get_experiment(plan["experiment_id"])["preflight"]["status"] == "stale"
+        assert (
+            ex.get_experiment(plan["experiment_id"])["preflight"]["status"] == "stale"
+        )
 
 
 def test_experiment_prepares_on_a_baseline_run_recorded_under_v1(baseline, monkeypatch):
@@ -197,8 +263,12 @@ def test_experiment_prepares_on_a_baseline_run_recorded_under_v1(baseline, monke
     assert prepared["preflight"]["baseline"]["input_fingerprint"] == plain
     assert prepared["preflight"]["status"] == "validated"
     # Read back: the baseline run's v1 fingerprint is compared with the current inputs, not the preflight's.
-    assert ex.get_experiment(based["experiment_id"])["preflight"]["status"] == "validated"
-    other = ex.start_experiment(title="Again", cases=cases(), request_id="again", baseline_run_id="base")
+    assert (
+        ex.get_experiment(based["experiment_id"])["preflight"]["status"] == "validated"
+    )
+    other = ex.start_experiment(
+        title="Again", cases=cases(), request_id="again", baseline_run_id="base"
+    )
     ctx.network.generators.at["G1", "p_nom"] = 19
     with pytest.raises(HTTPException) as refused:
         ex.prepare_experiment(other["experiment_id"])
@@ -215,11 +285,17 @@ def _pin_all(project_dir, fingerprint):
     keys = {"inputs": [IT], "load": [PUE]}
     for stage in R.STAGES:
         kw = {"network_fingerprint": fingerprint} if stage in R.READS_NETWORK else {}
-        study_chain.record_stage(project_dir, stage, ledger_keys=keys.get(stage, ()), **kw)
+        study_chain.record_stage(
+            project_dir, stage, ledger_keys=keys.get(stage, ()), **kw
+        )
 
 
 def _network_stale(state):
-    return {r["stage"] for r in state["stages"] if "network" in (r.get("stale_because") or [])}
+    return {
+        r["stage"]
+        for r in state["stages"]
+        if "network" in (r.get("stale_because") or [])
+    }
 
 
 def _walks(monkeypatch):
@@ -244,7 +320,9 @@ def resident(stamped, monkeypatch):
     return stamped
 
 
-def test_study_chain_probe_finds_v1_pins_current_from_one_walk(resident, proj, monkeypatch):
+def test_study_chain_probe_finds_v1_pins_current_from_one_walk(
+    resident, proj, monkeypatch
+):
     """`NetworkProbe.matching` / `evaluate(network_match=)`: stages pinned under v1 read done on the live
     network, and the poll walks the inputs once whatever the number of pinned stages (GK B R2)."""
     from services import study_chain
@@ -255,7 +333,9 @@ def test_study_chain_probe_finds_v1_pins_current_from_one_walk(resident, proj, m
     state = study_chain.chain_state(proj, probe)
     assert walks[0] == 1
     assert probe.fingerprint != V1[0] and probe.matching(V1[0]) == V1[0]
-    assert _network_stale(state) == set() and {r["status"] for r in state["stages"]} == {"done"}
+    assert _network_stale(state) == set() and {
+        r["status"] for r in state["stages"]
+    } == {"done"}
     edit(resident)
     runs._clear_cache_for_tests()
     probe = study_chain.network_probe("p", "k")
@@ -263,7 +343,9 @@ def test_study_chain_probe_finds_v1_pins_current_from_one_walk(resident, proj, m
     assert _network_stale(study_chain.chain_state(proj, probe))
 
 
-def test_bundle_chain_saved_fork_pinned_under_v1_is_current_from_one_walk(stamped, proj, monkeypatch):
+def test_bundle_chain_saved_fork_pinned_under_v1_is_current_from_one_walk(
+    stamped, proj, monkeypatch
+):
     """bundle_chain's saved-fork probe: one walk, and a v1 pin matches from its digest set (GK B R2)."""
     from services import ic_sensitivity
     from services.study_chain import bundle_chain
@@ -310,7 +392,9 @@ def test_a_brief_approved_under_v1_can_be_granted(session, site, profile, monkey
     assert granted["state"] == "granted" and granted["fingerprint"] == recorded
 
 
-def test_a_brief_approved_under_v1_can_be_granted_with_a_new_project(host, session, site, monkeypatch):
+def test_a_brief_approved_under_v1_can_be_granted_with_a_new_project(
+    host, session, site, monkeypatch
+):
     """`_grant_setup`'s precheck (the create-at-grant path, under the hand-over lock): a host brief stored
     before the recipe moved is not stale, so the run's project is created and the run handed over."""
     from services import run_envelope
@@ -319,8 +403,12 @@ def test_a_brief_approved_under_v1_can_be_granted_with_a_new_project(host, sessi
     recorded = json.loads(task_path(site[1], view).read_text())["fingerprint"]
     newer_recipe(monkeypatch)
     assert runs.active_input_fingerprint() != recorded
-    message = run_envelope.decide(session, view["task_id"], "unattended",
-                                  intake_digest=view["run"]["intake"]["digest"])
+    message = run_envelope.decide(
+        session,
+        view["task_id"],
+        "unattended",
+        intake_digest=view["run"]["intake"]["digest"],
+    )
     assert "was created" in message
 
 
@@ -336,7 +424,9 @@ def test_sweep_reuses_a_case_stored_under_v1(baseline, monkeypatch):
     from tests.test_workflow_tools import case
 
     _ctx, project_id, _path = baseline
-    monkeypatch.setattr(chat_tools, "solve_queue_enqueue", lambda project_id: {"id": "job"})
+    monkeypatch.setattr(
+        chat_tools, "solve_queue_enqueue", lambda project_id: {"id": "job"}
+    )
     first = chat_tools.run_sensitivity_sweep(project_id, [case()])
     assert first["status"] == "submitted" and first["cases"][0]["created"], first
     newer_recipe(monkeypatch)
@@ -362,7 +452,16 @@ def v1_chain(envelope_ctx, monkeypatch, tmp_path):
     """A live envelope whose chain head is a v1 link, and its task (v1 brief) on disk; saves are kept."""
     from services import run_envelope
 
-    envelope = _envelope([{"after_change": "c", "fingerprint": V1[0], "exact": V1[1], "network_revision": 0}])
+    envelope = _envelope(
+        [
+            {
+                "after_change": "c",
+                "fingerprint": V1[0],
+                "exact": V1[1],
+                "network_revision": 0,
+            }
+        ]
+    )
     monkeypatch.setattr(run_envelope, "_load", lambda path: envelope)
     monkeypatch.setattr(run_envelope, "_save", lambda path, saved: None)
     task = tmp_path / "task.json"
@@ -377,28 +476,52 @@ def test_settle_after_a_step_that_changed_nothing_keeps_the_v1_head(v1_chain):
 
     ctx, envelope, task = v1_chain
     run_envelope.settle(task, "c2", ctx, V1[0])
-    assert len(envelope["chain"]) == 1 and json.loads(task.read_text())["fingerprint"] == V1[0]
+    assert (
+        len(envelope["chain"]) == 1
+        and json.loads(task.read_text())["fingerprint"] == V1[0]
+    )
     edit(ctx)
     run_envelope.settle(task, "c3", ctx, V1[0])
-    assert envelope["chain"][-1]["fingerprint"] == W._network_input_fingerprint(ctx) != V1[0]
+    assert (
+        envelope["chain"][-1]["fingerprint"]
+        == W._network_input_fingerprint(ctx)
+        != V1[0]
+    )
 
 
-def test_a_covered_step_that_changed_nothing_settles_on_the_v1_head(v1_chain, monkeypatch):
+def test_a_covered_step_that_changed_nothing_settles_on_the_v1_head(
+    v1_chain, monkeypatch
+):
     """`admitted_write`'s receipt is matched against the identity the step started from, so its `settle_own`
     adds no newest-recipe link."""
     from services import run_envelope
 
     ctx, envelope, task = v1_chain
     monkeypatch.setattr(run_envelope, "_standing", lambda *a, **k: None)
-    expected = {"envelope_id": "e", "fingerprint": V1[0], "exact": V1[1], "network_revision": 0}
+    expected = {
+        "envelope_id": "e",
+        "fingerprint": V1[0],
+        "exact": V1[1],
+        "network_revision": 0,
+    }
     receipts = []
-    with run_envelope.admitted_write(None, task, ctx, call_id="c2", tool="get_network_summary",
-                                     expected=expected, recheck=lambda: True, receipts=receipts):
+    with run_envelope.admitted_write(
+        None,
+        task,
+        ctx,
+        call_id="c2",
+        tool="get_network_summary",
+        expected=expected,
+        recheck=lambda: True,
+        receipts=receipts,
+    ):
         pass
     assert (receipts[0]["fingerprint"], receipts[0]["exact"]) == V1
     run_envelope.settle_own(task, "c2", ctx, V1[0], receipts)
-    assert len(envelope["chain"]) == 1 and json.loads(task.read_text())["fingerprint"] == V1[0]
-
+    assert (
+        len(envelope["chain"]) == 1
+        and json.loads(task.read_text())["fingerprint"] == V1[0]
+    )
 
 
 def test_a_runner_step_from_a_v1_chain_head_adds_no_link(v1_chain, monkeypatch):
@@ -413,11 +536,23 @@ def test_a_runner_step_from_a_v1_chain_head_adds_no_link(v1_chain, monkeypatch):
     expected = {}
     assert run_envelope.chain_head(task, ctx, read=expected) == (V1[0], None)
     receipts = []
-    with run_envelope.admitted_write(None, task, ctx, call_id="c2", tool="get_network_summary",
-                                     expected=expected, recheck=lambda: True, receipts=receipts):
+    with run_envelope.admitted_write(
+        None,
+        task,
+        ctx,
+        call_id="c2",
+        tool="get_network_summary",
+        expected=expected,
+        recheck=lambda: True,
+        receipts=receipts,
+    ):
         pass
     run_envelope.settle_own(task, "c2", ctx, V1[0], receipts)
-    assert len(envelope["chain"]) == 1 and json.loads(task.read_text())["fingerprint"] == V1[0]
+    assert (
+        len(envelope["chain"]) == 1
+        and json.loads(task.read_text())["fingerprint"] == V1[0]
+    )
+
 
 def test_a_card_write_answers_from_a_v1_chain_head(v1_chain, monkeypatch):
     """`answering`: the write's `before` is matched against the v1 chain head (so `run_answers.answer` sees
@@ -429,20 +564,29 @@ def test_a_card_write_answers_from_a_v1_chain_head(v1_chain, monkeypatch):
     active(monkeypatch, ctx)
     monkeypatch.setattr(run_envelope, "_waiting_on_data", lambda owner: (task, "t"))
     got = []
-    monkeypatch.setattr(run_envelope, "settle_answer", lambda path, **kw: got.append(kw))
+    monkeypatch.setattr(
+        run_envelope, "settle_answer", lambda path, **kw: got.append(kw)
+    )
     session = types.SimpleNamespace(owner_user_id="o", session_id="chat")
     with run_envelope.answering(session, "call", edit_card=True):
         pass
     assert got[-1]["before"] == got[-1]["after"]["fingerprint"] == V1[0]
     with run_envelope.answering(session, "call", edit_card=True):
         edit(ctx)
-    assert got[-1]["before"] == V1[0] != got[-1]["after"]["fingerprint"] == W._network_input_fingerprint(ctx)
+    assert (
+        got[-1]["before"]
+        == V1[0]
+        != got[-1]["after"]["fingerprint"]
+        == W._network_input_fingerprint(ctx)
+    )
 
 
 # ── services/ic_sensitivity.py: a step against the sweep's recorded base ──────
 
 
-def test_ic_sensitivity_step_on_a_base_recorded_under_v1_is_not_stale(stamped, monkeypatch):
+def test_ic_sensitivity_step_on_a_base_recorded_under_v1_is_not_stale(
+    stamped, monkeypatch
+):
     """`evaluate`: the base fingerprint recorded at sweep start (v1) matches the unchanged saved project, so the
     step gets past the stale checks (to the stop check here); an edit is stale."""
     import threading
@@ -450,7 +594,11 @@ def test_ic_sensitivity_step_on_a_base_recorded_under_v1_is_not_stale(stamped, m
     from services import ic_sensitivity as ics
 
     monkeypatch.setattr(ics, "_load_saved", lambda d, name: stamped)
-    monkeypatch.setattr(ics, "_saved_key", lambda ctx, digest: ("h", {}, W._network_input_fingerprint(ctx)))
+    monkeypatch.setattr(
+        ics,
+        "_saved_key",
+        lambda ctx, digest: ("h", {}, W._network_input_fingerprint(ctx)),
+    )
     stop = threading.Event()
     stop.set()
     base = {"fingerprint": V1[0], "assumptions_hash": "h"}
@@ -464,32 +612,55 @@ def test_ic_sensitivity_step_on_a_base_recorded_under_v1_is_not_stale(stamped, m
 # ── FP-OLD-1 slice B mutation pins ────────────────────────────────────────────
 
 
-def test_chain_head_with_an_unreadable_first_read_takes_no_second_walk(envelope_ctx, monkeypatch):
+def test_chain_head_with_an_unreadable_first_read_takes_no_second_walk(
+    envelope_ctx, monkeypatch
+):
     """`chain_head`: a first identity read with no fingerprint is `fingerprint_unreadable` at once; the
     recorded-link walk runs only on a readable mismatch, even when it would succeed."""
     from services import run_envelope
 
-    envelope = _envelope([{"after_change": "c", "fingerprint": V1[0], "network_revision": 0}])
+    envelope = _envelope(
+        [{"after_change": "c", "fingerprint": V1[0], "network_revision": 0}]
+    )
     monkeypatch.setattr(run_envelope, "live", lambda path: True)
     monkeypatch.setattr(run_envelope, "_load", lambda path: envelope)
-    monkeypatch.setattr(run_envelope, "identity", lambda ctx, exact=True, recorded=None: {
-        "fingerprint": None, "exact": None, "network_revision": 0})
+    monkeypatch.setattr(
+        run_envelope,
+        "identity",
+        lambda ctx, exact=True, recorded=None: {
+            "fingerprint": None,
+            "exact": None,
+            "network_revision": 0,
+        },
+    )
     walks = []
-    monkeypatch.setattr(run_envelope, "_fingerprint", lambda ctx, recorded=None: walks.append(recorded) or V1[0])
+    monkeypatch.setattr(
+        run_envelope,
+        "_fingerprint",
+        lambda ctx, recorded=None: walks.append(recorded) or V1[0],
+    )
     current, reason = run_envelope.chain_head("task.json", envelope_ctx)
     assert not current and reason == "fingerprint_unreadable"
     assert walks == []
 
 
-def test_experiment_preflight_stale_through_its_exact_digest_alone(baseline, monkeypatch):
+def test_experiment_preflight_stale_through_its_exact_digest_alone(
+    baseline, monkeypatch
+):
     """`_public_preflight`: a sub-precision edit keeps the plain digest and moves the exact one; it reads stale."""
     from services import experiments as ex
 
     ctx, _project, _root = baseline
     plan = _plans()[0]
-    assert ex.prepare_experiment(plan["experiment_id"])["preflight"]["status"] == "validated"
+    assert (
+        ex.prepare_experiment(plan["experiment_id"])["preflight"]["status"]
+        == "validated"
+    )
     newer_recipe(monkeypatch)
-    plain, exact = W._network_input_fingerprint(ctx), W._network_input_fingerprint(ctx, exact=True)
+    plain, exact = (
+        W._network_input_fingerprint(ctx),
+        W._network_input_fingerprint(ctx, exact=True),
+    )
     ctx.network.generators.at["G1", "marginal_cost"] = 10 + 1e-12
     assert W._network_input_fingerprint(ctx) == plain
     assert W._network_input_fingerprint(ctx, exact=True) != exact
@@ -507,7 +678,9 @@ class _Reparented:
 
 
 @pytest.mark.parametrize("mismatch", ["parent", "spec", "inputs"])
-def test_sweep_name_conflict_on_each_mismatch_of_a_v1_case(baseline, monkeypatch, mismatch):
+def test_sweep_name_conflict_on_each_mismatch_of_a_v1_case(
+    baseline, monkeypatch, mismatch
+):
     """The name-conflict check: a case stored under v1 with matching inputs is accepted; another parent, a
     spec that differs, or saved inputs that no longer match are each a `sensitivity_name_conflict`."""
     from fastapi import HTTPException
@@ -516,7 +689,9 @@ def test_sweep_name_conflict_on_each_mismatch_of_a_v1_case(baseline, monkeypatch
     from tests.test_workflow_tools import case
 
     _ctx, project_id, _path = baseline
-    monkeypatch.setattr(chat_tools, "solve_queue_enqueue", lambda project_id: {"id": "job"})
+    monkeypatch.setattr(
+        chat_tools, "solve_queue_enqueue", lambda project_id: {"id": "job"}
+    )
     first = chat_tools.run_sensitivity_sweep(project_id, [case()])
     assert first["status"] == "submitted" and first["cases"][0]["created"], first
     child_id = first["cases"][0]["project_id"]
@@ -525,12 +700,23 @@ def test_sweep_name_conflict_on_each_mismatch_of_a_v1_case(baseline, monkeypatch
     assert again["status"] == "submitted" and not again["cases"][0]["created"], again
     if mismatch == "parent":
         resolve = project_registry.resolve_project
-        monkeypatch.setattr(project_registry, "resolve_project", lambda db, user, ref: (
-            _Reparented(resolve(db, user, ref)) if str(ref) == child_id else resolve(db, user, ref)))
+        monkeypatch.setattr(
+            project_registry,
+            "resolve_project",
+            lambda db, user, ref: (
+                _Reparented(resolve(db, user, ref))
+                if str(ref) == child_id
+                else resolve(db, user, ref)
+            ),
+        )
     elif mismatch == "spec":
         with chat_tools._acting() as (db, user):
-            spec_file = project_registry.project_dir(project_registry.resolve_project(db, user, child_id)) \
+            spec_file = (
+                project_registry.project_dir(
+                    project_registry.resolve_project(db, user, child_id)
+                )
                 / W.SENSITIVITY_CASE_FILE
+            )
         spec = json.loads(spec_file.read_text())
         spec["case"]["description"] = "another case"
         spec_file.write_text(json.dumps(spec))
@@ -549,8 +735,12 @@ def test_sweep_name_conflict_on_each_mismatch_of_a_v1_case(baseline, monkeypatch
     assert refused.value.detail["error_kind"] == "sensitivity_name_conflict"
 
 
-@pytest.mark.parametrize("key", ["baseline_id", "baseline_fingerprint", "input_fingerprint", "case"])
-def test_reconciliation_child_saved_refuses_each_spec_mismatch(stamped, monkeypatch, tmp_path, key):
+@pytest.mark.parametrize(
+    "key", ["baseline_id", "baseline_fingerprint", "input_fingerprint", "case"]
+)
+def test_reconciliation_child_saved_refuses_each_spec_mismatch(
+    stamped, monkeypatch, tmp_path, key
+):
     """`_recover` at `child_saved`: the case's saved spec must match the plan's on each field."""
     from harness import experiment_execution as engine
     from harness import experiment_reconciliation as rec
@@ -563,11 +753,23 @@ def test_reconciliation_child_saved_refuses_each_spec_mismatch(stamped, monkeypa
     monkeypatch.setattr(engine, "_name", lambda record: "case")
     monkeypatch.setattr(engine, "_submission", lambda record: {"cases": [{"c": 1}]})
     monkeypatch.setattr(project_registry, "project_dir", lambda project: tmp_path)
-    spec = {"baseline_id": "base", "baseline_fingerprint": "b", "input_fingerprint": "i", "case": {"c": 1}}
+    spec = {
+        "baseline_id": "base",
+        "baseline_fingerprint": "b",
+        "input_fingerprint": "i",
+        "case": {"c": 1},
+    }
     monkeypatch.setattr(ex, "_read_json", lambda path: spec)
-    record = {"project_id": "base", "preflight": {
-        "exact_input_fingerprint": V1[1], "input_fingerprint": "b",
-        "case_checks": [{"exact_input_fingerprint": V1[1], "input_fingerprint": "i"}]}}
+    record = {
+        "project_id": "base",
+        "preflight": {
+            "exact_input_fingerprint": V1[1],
+            "input_fingerprint": "b",
+            "case_checks": [
+                {"exact_input_fingerprint": V1[1], "input_fingerprint": "i"}
+            ],
+        },
+    }
     ledger = {"case_project_id": None, "job_id": None}
     proof = {"phase": "child_saved", "finished": False, "case_project_id": PID}
     assert rec._recover(record, ledger, proof)[1] == "partial_effects"
