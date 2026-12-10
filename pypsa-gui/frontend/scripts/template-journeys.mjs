@@ -173,8 +173,8 @@ async function extraJourneys(ctx, t, projectName) {
       await field.waitFor()
       return field
     }
-    // The editor sometimes opens before its fields have loaded and stays blank: close it and open it again.
-    const seeded = () => page.waitForFunction(() => document.querySelector('[data-field="p_nom"] input')?.value !== '', null, { timeout: 10000 }).then(() => true, () => false)
+    // The editor sometimes opens before its fields have loaded and stays blank (Save stays disabled while it loads): close it and open it again.
+    const seeded = () => page.waitForFunction(() => document.querySelector('[data-field="p_nom"] input')?.value !== '' && [...document.querySelectorAll('button')].some(b => b.textContent.trim() === 'Save' && !b.disabled), null, { timeout: 10000 }).then(() => true, () => false)
     let field = await open()
     for (let attempt = 0; attempt < 3 && !(await seeded()); attempt++) {
       await page.getByRole('button', { name: /^Close .* editor$/ }).first().click()
