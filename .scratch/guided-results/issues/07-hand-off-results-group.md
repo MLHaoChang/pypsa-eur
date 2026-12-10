@@ -3,7 +3,7 @@
 
 # 07 Results › Hand-off is an empty group: move Reports, Exports and the Specialist packet into it (R6)
 
-Status: ready-for-agent (check only); audit 2026-11-28: built on master (0cfee78d); left: the live-app end-to-end check on a planning → dynamics project (per-hour bundle), which needs a container with pixi or a live backend
+Status: in-review (live check done 2026-12-10; study Hand-off row fix); audit 2026-11-28: built on master (0cfee78d); left: the live-app end-to-end check on a planning → dynamics project (per-hour bundle), which needs a container with pixi or a live backend
 Blocked by: none (template-e2e 30 is done, #1963)
 Design: `.scratch/project-workflow/card-workspaces.md` §3.6 and §8 row R6. Owner decisions: RES-CARDS, CARD-WS, HOLISTIC-1.
 Source: gap review 2026-11-21 (`.scratch/gap-review-2026-11-21/README.md`), design map.
@@ -46,3 +46,10 @@ The results journey ends at a card that says "What leaves the tool" and offers n
 ## Audit (2026-11-28)
 
 - 2026-11-28 audit: the build is on master and the 2026-11-24 fixture-backend walk passed 19/19. The only open item is the live check of the per-hour bundle on a planning → dynamics project; the 2026-11-24 attempt stopped because the builder container had no `pixi`. No code is left. Anything found by the check becomes its own issue. Model: sonnet, in an environment with pixi (the cloud dev container boots the API and Vite).
+
+## Live walk (2026-12-10, master 84cc5ae3, real API + Vite, planning → dynamics project `pd-small`, 336 h, k=3, 12 ranked hours)
+
+- Per-hour bundle: `pd-small_bundle_h3.zip` downloaded from the Specialist packet table, a valid zip (13 files: .raw, .dyr, contingencies.csv, ledger.json/.md, manifest.json, dispatch/loads/lf/screening CSVs). PASS.
+- FAILED first: on a study project the sidebar offered only "Planning → dynamics" (SectionRows.tsx `ResultRows`), Guided §10 was disabled and no route opened Results, so Hand-off › Specialist packet could not be reached. Fixed: the study sidebar gets a "Hand-off" row opening Results with only Hand-off (Reports, Exports, Specialist packet); Compare, the solve pill and "Back to Results" are hidden for a study. Vitest in `Results.uiMode.test.tsx`.
+- Screenshot: `.scratch/guided-results/shots/07-study-handoff-specialist-packet.small.png`.
+- Not walked: Reports / Exports on a study (the tabs open; no report generated), data-centre report/bundle (covered by the 2026-11-24 journey).

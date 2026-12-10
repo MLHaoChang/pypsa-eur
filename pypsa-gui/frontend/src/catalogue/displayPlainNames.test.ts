@@ -31,7 +31,7 @@ describe('display replacement: the shared case table', () => {
 })
 
 describe('display replacement: the catalogue is the one word source', () => {
-  const names = generated as ModelNameMap
+  const { Output: _output, ...names } = generated as ModelNameMap // chat replaces input names only
   const byKey = new Map<string, Set<string>>()
   for (const byName of Object.values(names)) {
     for (const [k, w] of Object.entries(byName)) byKey.set(k, (byKey.get(k) ?? new Set()).add(w))

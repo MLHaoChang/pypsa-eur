@@ -1,6 +1,6 @@
 # Exports tab shows two Back controls
 
-Status: needs-triage
+Status: done (#2529)
 Severity: minor
 Area: reports (follow-up of #2499)
 Source: UX 2 (1) follow-up on #2499

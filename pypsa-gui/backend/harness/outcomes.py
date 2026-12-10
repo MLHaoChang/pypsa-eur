@@ -405,6 +405,11 @@ SERIES_TOOLS = frozenset(
         "upload_load_profile",
         "upload_generator_profile",
         "upload_link_profile",
+        # AA 42 slice 2, group A: a pending profile applied, a provenance stamp.
+        "apply_generated_profile",
+        "apply_generated_profiles",
+        "apply_default_series",
+        "confirm_unrecorded_series",
     }
 )
 # AA 42 slice 2b: tools that write only the pending-profile store
