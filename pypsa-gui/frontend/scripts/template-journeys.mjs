@@ -113,6 +113,8 @@ async function extraJourneys(ctx, t, projectName) {
       await solve.click()
       // The button gives way to the running line at once; the note goes when the solve has finished.
       await page.getByText('The dispatch solve has not run').waitFor({ state: 'hidden', timeout: 900000 })
+      await page.getByText(/run active/).waitFor({ state: 'hidden', timeout: 900000 })
+      await page.getByText(/Solve:\s*solved/).first().waitFor({ timeout: 60000 })
     }
   })
 
