@@ -3,6 +3,8 @@
 import { describe, expect, it } from 'vitest'
 import { chapterTiles, equityNpvLine, NO_TAX_PACK_BASIS, type ChapterInputs } from './chapters'
 import type { InvestmentCaseReportPayload } from '../../api/types'
+import type { GridReadinessCount } from '../../api/campusElectrical'
+import { countFixture } from '../../components/gridReadiness/countFixture'
 import { figureBasis, figureName } from '../../utils/figureWords'
 import { signedMoney } from '../../utils/money'
 
@@ -144,36 +146,22 @@ describe('chapterTiles', () => {
     expect(money.investment.reason).toMatch(/2026 money .* price data are 2020 .* reprice the campus asset library in 2020/)
   })
 
-  it('grid plan: the campus checks that pass with the proposed measures', () => {
-    const row = (s: string, detail = 'The grid code sets no limit for this.') => ({ status_with_measures: s, detail })
-    const campus = (rows: { status_with_measures: string; detail: string }[], stale = false) =>
-      ({ results: { compliance: rows }, stale }) as never
-    let t = byId({ ...NONE, grid: { campus: campus([row('pass'), row('pass'), row('fail')]), notHub: false } })
+  it('grid plan reads the one count: its after-run rows, counted once by the backend', () => {
+    const count = (after: Partial<GridReadinessCount['after_run']>) =>
+      countFixture({ after_run: { state: 'ready', pass: 2, judged: 3, without_limit: 0, not_checked: 0, ...after } })
+    const campus = (stale = false, rows: unknown[] = [{}]) => ({ results: { compliance: rows }, stale }) as never
+    let t = byId({ ...NONE, grid: { campus: campus(), notHub: false, count: count({}) } })
     expect(t.grid_plan).toMatchObject({ state: 'ready', value: '2 of 3', unit: 'checks pass',
-      basis: 'Grid checks, with the proposed measures' })
-    // a check with no limit set is unknown: neither passed nor counted, and the tile says how many were left out
-    t = byId({ ...NONE, grid: { campus: campus([row('pass'), row('unknown'), row('fail'), row('unknown')]), notHub: false } })
-    expect(t.grid_plan).toMatchObject({ value: '1 of 2', unit: 'checks pass · 2 without a limit' })
-    // an unknown check that lacks an input is not "without a limit": the tile names it apart
-    t = byId({ ...NONE, grid: { campus: campus([row('pass'), row('unknown'), row('unknown', 'no PCC active power')]),
-      notHub: false } })
+      basis: 'Grid checks, with the proposed measures', open: { panel: 'campusResults' } })
+    // an unknown check is neither passed nor counted; the tile says how many were left out and why
+    t = byId({ ...NONE, grid: { campus: campus(), notHub: false, count: count({ pass: 1, judged: 1, without_limit: 1, not_checked: 1 }) } })
     expect(t.grid_plan).toMatchObject({ value: '1 of 1', unit: 'checks pass · 1 without a limit · 1 not checked' })
-    t = byId({ ...NONE, grid: { campus: campus([row('pass')], true), notHub: false } })
+    t = byId({ ...NONE, grid: { campus: campus(true), notHub: false, count: count({ state: 'stale' }) } })
     expect(t.grid_plan.state).toBe('stale')
-    t = byId({ ...NONE, grid: { campus: { results: null, stale: false } as never, notHub: false } })
-    expect(t.grid_plan.state).toBe('not_run')
+    t = byId({ ...NONE, grid: { campus: null, notHub: false, count: count({ state: 'not_run', judged: 0, pass: 0 }) } })
+    expect(t.grid_plan).toMatchObject({ state: 'not_run', open: { panel: 'campusStudy' } })
     t = byId({ ...NONE, grid: { campus: null, notHub: true } })
     expect(t.grid_plan.state).toBe('not_applicable')
-  })
-
-  it('grid plan counts the invested rows that its results table displays', () => {
-    const rows = (statuses: string[]) => statuses.map(status_with_measures => ({ status_with_measures, detail: '' }))
-    const tile = (compliance_invested: unknown, compliance = rows(['pass', 'fail'])) => byId({ ...NONE,
-      grid: { campus: { results: { compliance, compliance_invested }, stale: false } as never, notHub: false } }).grid_plan
-    expect(tile(rows(['pass', 'pass', 'pass']))).toMatchObject({ value: '3 of 3', open: { panel: 'campusResults' } })
-    expect(tile(null)).toMatchObject({ value: '1 of 2', open: { panel: 'campusResults' } })
-    expect(tile(rows(['pass']), [])).toMatchObject({ value: '1 of 1', open: { panel: 'campusResults' } })
-    expect(tile([], rows(['pass']))).toMatchObject({ state: 'not_run', open: { panel: 'campusStudy' } })
   })
 
   it('operation: the dispatch solve, separate from the reliability study (G5)', () => {

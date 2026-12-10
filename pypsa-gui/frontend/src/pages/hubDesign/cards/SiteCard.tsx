@@ -370,7 +370,7 @@ function SiteGridReadiness({ template }: { template: EhTemplateMeta | null }) {
       <button type="button" aria-expanded={open} data-testid="hub-site-grid-readiness-toggle"
         onClick={() => toggle('guided:card', false)}
         className="flex items-center gap-1 px-3 py-2 text-left text-[12px] text-text">
-        <span className="font-semibold">Grid readiness:</span> {summaryText(data.summary, 'guided')}
+        <span className="font-semibold">Grid readiness:</span> {summaryText(data.count, 'guided')}
       </button>
       {open && <GridReadinessScorecard data={data} mode="guided" fieldWords={fieldWords} />}
       {open && <EnergizationTimeline />}

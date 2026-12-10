@@ -28,6 +28,7 @@ vi.mock('../../hooks/useChatProfiles', () => ({
 }))
 
 import { GridReadinessScorecard, OUT_OF_DATE_REFETCH_MS, useGridReadiness } from './GridReadinessScorecard'
+import { countFixture } from './countFixture'
 
 afterEach(() => cleanup())
 
@@ -95,6 +96,7 @@ const DATA: GridReadiness = {
   schema: 1, profile: { id: 'eu', title: 'EU RfG and DCC', error: null }, template_id: 'eh_datacenter',
   envelope: true, basis: 'advisory', rows: [],
   summary: { pass: 0, warn: 0, fail: 0, unknown: 0, assumed: 0, red_flags: 0 },
+  count: countFixture(),
 }
 
 describe('the out-of-date line', () => {

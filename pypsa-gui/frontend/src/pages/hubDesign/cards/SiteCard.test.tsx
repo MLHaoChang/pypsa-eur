@@ -19,6 +19,7 @@ import { nk } from '../../../utils/queryKeys'
 import { campusApi, type GridReadiness } from '../../../api/campusElectrical'
 import { networkApi } from '../../../api/network'
 import { useScorecardOpen } from '../../../components/gridReadiness/GridReadinessScorecard'
+import { countFixture } from '../../../components/gridReadiness/countFixture'
 
 vi.mock('../../../api/simulation', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../../api/simulation')>()
@@ -383,6 +384,7 @@ const SCORECARD: GridReadiness = {
   schema: 1, profile: { id: 'eu_rfg_dcc_ce', title: 'EU RfG and DCC', error: null },
   template_id: 'eh_datacenter', envelope: false, basis: 'advisory',
   summary: { pass: 1, warn: 0, fail: 0, unknown: 1, assumed: 2, red_flags: 0 },
+  count: countFixture({ text: { guided: '0 things to look at, 1 not yet known' } }),
   rows: [
     { id: 'scr', requirement: 'Short-circuit ratio at the PoC', limit: 3, unit: 'SCR', source: 'rule',
       project_value: 8.3, verdict: 'pass', assumed: true, note: 'min SCR at grid', section: 'connection',

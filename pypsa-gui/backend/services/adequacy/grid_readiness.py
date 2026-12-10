@@ -3088,6 +3088,71 @@ def grid_readiness(project_dir, network, profile_id: str, *, profile_dirs=(),
                       "input is missing, never a pass")}
 
 
+#: The campus grid check's "no limit" detail (``gridspine/static/campus_compliance.NO_LIMIT``).
+NO_LIMIT_DETAIL = "The grid code sets no limit for this."
+
+
+def _plural(n: int, one: str, many: str) -> str:
+    return f"{n} {one if n == 1 else many}"
+
+
+def readiness_count(summary: dict, after_run_rows: list[dict] | None, *, stale: bool = False) -> dict:
+    """The one grid-readiness count (coherence 07, DC-COH-D3 (a)), built once for
+    Guided section 3, the Expert Issues scorecard, the Results Summary and the
+    Guided results line.
+
+    ``before_run`` is the scorecard's own count (input checks, known before any
+    solve); ``after_run`` counts the campus run's PCC grid checks with the
+    proposed measures (``after_run_rows``: its compliance rows, None when no run
+    exists). An unknown row is neither passed nor judged; "no limit" and "not
+    checked" say why. ``text`` holds the sentences every reader shows."""
+    s = summary
+    total = s["pass"] + s["warn"] + s["fail"] + s["unknown"]
+    before = {"red_flags": s["red_flags"], "unknown": s["unknown"], "assumed": s["assumed"],
+              "pass": s["pass"], "pass_after_mitigation": s["pass_after_mitigation"], "total": total}
+    rows = after_run_rows or []
+    if not rows:
+        after = {"state": "not_run", "pass": 0, "judged": 0, "without_limit": 0, "not_checked": 0}
+    else:
+        judged = [r for r in rows if r.get("status_with_measures") != "unknown"]
+        no_limit = sum(r.get("status_with_measures") == "unknown" and r.get("detail") == NO_LIMIT_DETAIL
+                       for r in rows)
+        after = {"state": "stale" if stale else "ready",
+                 "pass": sum(r.get("status_with_measures") == "pass" for r in judged), "judged": len(judged),
+                 "without_limit": no_limit, "not_checked": len(rows) - len(judged) - no_limit}
+    late = ("grid checks fill in after the run" if after["state"] == "not_run"
+            else f"grid checks after the run: {after['pass']} of {after['judged']} pass")
+    mitig = f" · {s['pass_after_mitigation']} pass after battery/UPS" if s["pass_after_mitigation"] else ""
+    flags = _plural(s["red_flags"], "red flag", "red flags")
+    text = {
+        "guided": (f"{_plural(s['red_flags'], 'thing', 'things')} to look at, {s['unknown']} not yet known"
+                   f"{mitig} · {late}"),
+        "expert": f"{flags} · {s['unknown']} unknown · {s['assumed']} assumed{mitig} · {late}",
+        "headline": f"{s['pass']} of {total} grid-readiness checks pass" + (f" · {flags}" if s["red_flags"] else ""),
+    }
+    return {"before_run": before, "after_run": after, "text": text}
+
+
+def _campus_after_run(project) -> tuple[list[dict] | None, bool]:
+    """The campus run's PCC grid-check rows (with the proposed measures when it
+    invested) and whether the run is stale; ``(None, False)`` with no run. Read
+    only: no campus directory is made for a project that never had one."""
+    import pandas as pd
+    from gridspine.drivers import campus_study as cs
+    from services import campus_electrical_service as ce, project_registry
+
+    d = project_registry.project_dir(project) / ce.SUBDIR
+    for name in (cs.COMPLIANCE_INVESTED_CSV, cs.COMPLIANCE_CSV):
+        f = d / "run" / name
+        if f.is_file():
+            try:
+                rows = pd.read_csv(f).fillna("").to_dict("records")
+            except (OSError, ValueError):
+                return None, False
+            return rows, bool(rows) and ce._stale(project, d)
+    return None, False
+
+
 def grid_readiness_for(project, profile: str | None = None, *, source: str = "live") -> dict:
     """The scorecard of a registered project: its network, its published
     grid codes, and the active session's reliability study when this project
@@ -3107,6 +3172,9 @@ def grid_readiness_for(project, profile: str | None = None, *, source: str = "li
     out["network"] = unsaved
     # SCORECARD-STALE-1: whether this profile is still the code the last campus run was held to.
     out["profile"]["since_run"] = ce.grid_code_since_run(project, profile)
+    # Coherence 07: the one count; the campus run's PCC grid checks are its after-the-run rows.
+    after_rows, after_stale = _campus_after_run(project)
+    out["count"] = readiness_count(out["summary"], after_rows, stale=after_stale)
     return out
 
 
