@@ -160,15 +160,18 @@ def test_a_phase_override_without_a_spec_level_block_is_refused():
 
 # ── C13-2: old specs unchanged ───────────────────────────────────────────────
 
-#: Computed on master a8ddc567 (before DC 13) with the same code: the default
-#: spec's network fingerprint and its meta block's sha256.
+#: Computed on master a8ddc567 (before DC 13) and again on master d374f639 with
+#: the same code, in the CI environment: the default spec's network fingerprint
+#: and its meta block's sha256. The fingerprint hashes pandas' JSON text, so a
+#: pin taken under other library versions differs; re-derive pins on master in
+#: the CI environment.
 PINNED = {
     SINGLE: (
-        "12b600dbae492e5eb6e0b23d72cf9628c84d40138c61e6853a0f6b12ebabae5d",
+        "257daf954bb39f52bb2f82ae00a813fc5efdbbca46427327039c668f3ddde095",
         "bfd84c580e9e5233e51008fad53ee8a1c2aeca4d4ac88886125173fba24c9b8a",
     ),
     STAGED: (
-        "fd68474d4e8ed0e234b9bd3342885c7e7937b3084de2c96b63d7ffe77e49e290",
+        "a1e052f6e4981a589feafa9c17bf2b482997c87dada20963ce5a54a42c7539ab",
         "b2382f3446394e40b70f29a72f9bdad3803f3d2cecf588b0599e519788b443e7",
     ),
 }
