@@ -1,0 +1,207 @@
+"""The study basis's write routes (DC chain 40b, S2): PUT a criterion
+override and PUT the system boundary. Each refusal stores nothing."""
+
+from __future__ import annotations
+
+import json
+import shutil
+import pathlib
+
+import pytest
+
+from services.study_chain import basis as B
+from tests import test_viewer_role_gate as gate
+
+baseline, helpers_state, world, as_user = (
+    gate.baseline,
+    gate.helpers_state,
+    gate.world,
+    gate.as_user,
+)
+
+TEMPLATES = pathlib.Path(__file__).resolve().parents[1] / "project_templates"
+
+
+def _criterion_url(name, cid):
+    return f"/api/projects/{name}/study-chain/basis/criteria/{cid}"
+
+
+def _boundary_url(name):
+    return f"/api/projects/{name}/study-chain/basis/boundary"
+
+
+def _project(api_project, project_storage_dir, name):
+    n = api_project(name)
+    d = project_storage_dir(n)
+    for f in ("eh_template.json", "solver_config.json"):
+        shutil.copy(TEMPLATES / "eh_datacenter" / f, d / f)
+    return n, d
+
+
+def _meta(d) -> bytes:
+    return (d / "metadata.json").read_bytes()
+
+
+def _basis(client, name):
+    return client.get(f"/api/projects/{name}/study-chain").json()["basis"]
+
+
+def test_an_override_is_stored_with_why_and_answered_as_get_reads_it(
+    client, api_project, project_storage_dir
+):
+    name, _ = _project(api_project, project_storage_dir, "basis_put")
+    r = client.put(_criterion_url(name, "thd"), json={"value": 2.0, "note": "the DSO's"})
+    assert r.status_code == 200
+    assert r.json()["basis"]["criteria"]["thd"]["value"] == 2.0
+    assert r.json() == _basis(client, name)
+    got = _basis(client, name)
+    assert got["default"] is False
+    assert got["basis"]["criteria"]["thd"]["source"] == "user_choice"
+
+
+@pytest.mark.parametrize("cid", sorted(B.SETTINGS_CRITERIA))
+def test_a_settings_criterion_is_a_422_naming_it_and_writes_nothing(
+    client, api_project, project_storage_dir, cid
+):
+    name, d = _project(api_project, project_storage_dir, f"basis_set_{cid}")
+    before = _meta(d)
+    r = client.put(_criterion_url(name, cid), json={"value": 1.0, "note": "x"})
+    assert r.status_code == 422
+    msg = r.json()["detail"]["message"]
+    assert cid in msg and B.SETTINGS_CRITERIA[cid] in msg
+    assert _meta(d) == before
+
+
+@pytest.mark.parametrize(
+    "cid, body, needle",
+    [
+        ("client_limit", {"value": 1.0, "note": "x"}, "unknown criterion id"),
+        ("thd", {"value": 1.0, "note": ""}, "an override says why"),
+        ("thd", {"value": -1.0, "note": "x"}, "outside"),
+        ("thd", {"value": [1.0, 2.0], "note": "x"}, "a band needs"),
+    ],
+)
+def test_a_bad_override_is_a_422_and_writes_nothing(
+    client, api_project, project_storage_dir, cid, body, needle
+):
+    name, d = _project(api_project, project_storage_dir, "basis_bad")
+    before = _meta(d)
+    r = client.put(_criterion_url(name, cid), json=body)
+    assert r.status_code == 422 and needle in r.json()["detail"]["message"]
+    assert _meta(d) == before
+
+
+def test_a_note_only_change_on_a_cited_code_is_a_422(
+    client, api_project, project_storage_dir
+):
+    name, d = _project(api_project, project_storage_dir, "basis_code")
+    crit = _basis(client, name)["basis"]["criteria"]
+    cid = next(c for c, v in crit.items() if v["source"] == B.CODE)
+    before = _meta(d)
+    r = client.put(_criterion_url(name, cid), json={"value": crit[cid]["value"], "note": "x"})
+    assert r.status_code == 422 and cid in r.json()["detail"]["message"]
+    assert _meta(d) == before
+
+
+def test_an_unreadable_solver_config_is_a_409_and_writes_nothing(
+    client, api_project, project_storage_dir
+):
+    name, d = _project(api_project, project_storage_dir, "basis_badcfg")
+    (d / "solver_config.json").write_text("{not json")
+    before = _meta(d)
+    for r in (
+        client.put(_criterion_url(name, "thd"), json={"value": 2.0, "note": "x"}),
+        client.put(_boundary_url(name), json=_basis(client, name)["basis"] or {}),
+    ):
+        assert r.status_code in (409, 422), r.text
+    r = client.put(_criterion_url(name, "thd"), json={"value": 2.0, "note": "x"})
+    assert r.status_code == 409 and "solver settings" in r.json()["detail"]["message"]
+    assert _meta(d) == before
+
+
+def test_a_busy_store_is_a_409_and_writes_nothing(
+    client, api_project, project_storage_dir, monkeypatch
+):
+    from services import study_chain
+
+    name, d = _project(api_project, project_storage_dir, "basis_busy")
+    before = _meta(d)
+
+    def busy(*a, **k):
+        raise TimeoutError("metadata busy")
+
+    monkeypatch.setattr(study_chain.project_meta, "update_key", busy)
+    r = client.put(_criterion_url(name, "thd"), json={"value": 2.0, "note": "x"})
+    assert r.status_code == 409
+    assert _meta(d) == before
+
+
+def test_a_harness_run_refuses_both_writes(
+    client, api_project, project_storage_dir, monkeypatch
+):
+    from services import harness_locks
+
+    name, d = _project(api_project, project_storage_dir, "basis_harness")
+    boundary = _basis(client, name)["basis"]["boundary"]
+    before = _meta(d)
+    monkeypatch.setattr(harness_locks, "refuses", lambda uuid: True)
+    for r in (
+        client.put(_criterion_url(name, "thd"), json={"value": 2.0, "note": "x"}),
+        client.put(_boundary_url(name), json=boundary),
+    ):
+        assert r.status_code == 409
+        assert r.json()["detail"]["error_kind"] == "project_locked"
+    assert _meta(d) == before
+
+
+def test_a_viewer_cannot_write_the_basis(world, as_user):
+    viewer = as_user(world["viewer"])
+    name = world["project"]
+    r = viewer.put(_criterion_url(name, "thd"), json={"value": 2.0, "note": "x"})
+    assert r.status_code in (403, 404)
+    r = viewer.put(_boundary_url(name), json={"poc": None})
+    assert r.status_code in (403, 404)
+
+
+def test_another_editors_lock_refuses_both_writes(world, as_user):
+    name = world["project"]
+    editor = as_user(world["editor"])
+    assert editor.post(f"/api/projects/{name}/lock").status_code == 200
+    other = gate._member(world["session_local"], gate._org_of(world))
+    gate._grant(world["session_local"], name, other, "editor", by=world["editor"])
+    client = as_user(other)
+    for r in (
+        client.put(_criterion_url(name, "thd"), json={"value": 2.0, "note": "x"}),
+        client.put(_boundary_url(name), json={"poc": None}),
+    ):
+        assert r.status_code == 409
+        assert r.json()["detail"]["error_kind"] == "project_locked"
+
+
+def test_get_then_put_the_boundary_echoes_it(client, api_project, project_storage_dir):
+    """C7: the boundary GET returns PUTs back unchanged, and a changed one is
+    stored; the criteria stay as they were."""
+    name, _ = _project(api_project, project_storage_dir, "basis_echo")
+    got = _basis(client, name)
+    r = client.put(_boundary_url(name), json=got["basis"]["boundary"])
+    assert r.status_code == 200, r.text
+    assert r.json()["basis"] == got["basis"]
+    role = next(r for r in B.GRID_ROLES if r != got["basis"]["boundary"]["grid_role"])
+    changed = {**got["basis"]["boundary"], "grid_role": role}
+    r = client.put(_boundary_url(name), json=changed)
+    assert r.status_code == 200, r.text
+    assert r.json()["basis"]["boundary"]["grid_role"] == role
+    assert _basis(client, name)["basis"]["boundary"] == changed
+    assert r.json()["basis"]["criteria"] == got["basis"]["criteria"]
+
+
+def test_a_boundary_echo_cannot_store_a_setting(client, api_project, project_storage_dir):
+    """The boundary route takes only the boundary; the settings' four stay
+    read live after it."""
+    name, d = _project(api_project, project_storage_dir, "basis_echo_set")
+    got = _basis(client, name)
+    body = {**got["basis"]["boundary"], "criteria": {"co2": {"value": 1.0}}}
+    assert client.put(_boundary_url(name), json=body).status_code == 200
+    config = json.loads((d / "solver_config.json").read_text())
+    (d / "solver_config.json").write_text(json.dumps({**config, "co2_limit_t_per_yr": 9000}))
+    assert _basis(client, name)["basis"]["criteria"]["co2"]["value"] == 9000.0

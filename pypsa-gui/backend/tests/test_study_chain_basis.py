@@ -71,6 +71,24 @@ def _without(basis, cid, field):
     return out
 
 
+# The solver-settings field that holds each SETTINGS_CRITERIA value (DC 40b),
+# with the setting's own form of a criterion value.
+SETTING_OF = {
+    "availability": lambda v: {"target_lole_h": v},
+    "co2": lambda v: {"co2_limit_t_per_yr": v},
+    "cfe": lambda v: {"min_cfe_share": v / 100.0},
+    "cost_basis": lambda v: {"finance": {"currency": "EUR", "currency_year": v}},
+}
+
+
+def _set_setting(proj, cid, value):
+    """Set criterion ``cid`` where it lives: the project's solver settings."""
+    path = proj / "solver_config.json"
+    config = json.loads(path.read_text())
+    config.update(SETTING_OF[cid](value))
+    path.write_text(json.dumps(config))
+
+
 # ── validation ───────────────────────────────────────────────────────────────
 
 
@@ -296,18 +314,10 @@ def test_planning_adequacy_smoothing_and_the_report_read_each_override_from_the_
     for cid in B.STAGE_CRITERIA[stage]:
         value = OVERRIDES[cid]
         if cid in B.SETTINGS_CRITERIA:
-            # The settings hold these (DC 40b): no override; a reported
-            # criterion takes a target with its judged rule.
-            rule = {"cfe": ">=", "cost_basis": "reported"}.get(cid, "<=")
-            study_chain.store_basis(
-                proj,
-                _with(
-                    study_chain.study_basis(proj)["basis"],
-                    cid,
-                    pass_rule=rule,
-                    value=value,
-                ),
-            )
+            # The settings hold these (DC 40b): set where they live; the
+            # basis is stored so the walk reads a stored basis, not the default.
+            _set_setting(proj, cid, value)
+            study_chain.store_basis(proj, study_chain.study_basis(proj)["basis"])
         else:
             study_chain.override_criterion(proj, cid, value, "set for the reader walk")
         stored = study_chain.study_basis(proj)
@@ -466,9 +476,7 @@ def test_a_changed_criterion_changes_the_record_fingerprint_and_stales_its_reade
     before = {
         s: R.record_fingerprint(r) for s, r in study_chain.stored_records(proj).items()
     }
-    study_chain.store_basis(
-        proj, _with(study_chain.study_basis(proj)["basis"], "availability", value=1.0)
-    )
+    _set_setting(proj, "availability", 1.0)
     states = _states(proj)
     assert states["ram"]["status"] == "out_of_date"
     assert states["ram"]["stale_because"] == ["basis:availability"]
@@ -551,7 +559,8 @@ def test_with_settings_replaces_only_the_settings_criteria(basis):
 
 
 def test_the_pin_reads_the_stored_basis_at_write_time(proj, basis):
-    study_chain.store_basis(proj, _with(basis, "availability", value=0.25))
+    _set_setting(proj, "availability", 0.25)
+    study_chain.store_basis(proj, study_chain.study_basis(proj)["basis"])
     rec = study_chain.record_stage(
         proj, "ram", network_fingerprint="net-a", criteria=["availability"]
     )
@@ -837,3 +846,26 @@ def test_a_build_without_gridspine_names_the_problem(proj, monkeypatch):
     monkeypatch.setitem(sys.modules, "gridspine.templates", None)
     state = study_chain.study_basis(proj)
     assert state["basis"] is None and "need gridspine" in state["problem"]
+
+
+def test_a_stored_setting_that_disagrees_reads_live_and_stales_its_judge(proj):
+    """C2: a basis stored before DC 40b (as master wrote it) holds a CO2 cap
+    the solver settings no longer have. The live setting is read, never the
+    stored copy, and a stage that judged CO2 against the copy is out of date
+    because of basis:co2."""
+    _set_setting(proj, "co2", 5000.0)
+    study_chain.store_basis(proj, study_chain.study_basis(proj)["basis"])
+    _run_chain(proj)
+    config = json.loads((proj / "solver_config.json").read_text())
+    del config["co2_limit_t_per_yr"]
+    (proj / "solver_config.json").write_text(json.dumps(config))
+    meta = json.loads((proj / "metadata.json").read_text())
+    assert meta["study_chain"]["basis"]["criteria"]["co2"]["value"] == 5000.0
+    got = study_chain.study_basis(proj)
+    assert got["problem"] is None and got["default"] is False
+    assert got["basis"]["criteria"]["co2"]["value"] is None
+    assert got["basis"]["criteria"]["co2"]["pass_rule"] == "reported"
+    states = _states(proj)
+    for stage in R.STAGES:
+        judged = "co2" in B.STAGE_CRITERIA[stage]
+        assert ("basis:co2" in (states[stage].get("stale_because") or [])) == judged, stage

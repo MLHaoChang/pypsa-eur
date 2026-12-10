@@ -19,6 +19,8 @@ Read tools for the stage records, data gaps, BESS requirements, RBD and FMECA, a
 
 The data-gap reader serves `GET /api/projects/{name}/study-chain/assumptions` (issue 05); its typed tool lands here.
 
+The study basis's writes (issue 40b) serve `PUT /api/projects/{name}/study-chain/basis/criteria/{cid}` (a per-criterion override with why) and `PUT /api/projects/{name}/study-chain/basis/boundary` (the system boundary); their typed write tools, behind confirmation cards, land here.
+
 ## Acceptance
 
 - Harness tool tests
