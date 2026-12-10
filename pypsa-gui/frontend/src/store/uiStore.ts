@@ -575,7 +575,7 @@ interface UIStore {
   // Economics opens on this tab once (the commercial library's "Open Prices & tariffs").
   economicsTabRequest: EconomicsTab | null
   // Solver Settings opens on this block once (the lifetime and CO₂ links in Assets and Economics).
-  solverBlockRequest: 'economic' | 'sclopf' | 'goal' | 'voll' | 'strategy' | 'offgrid' | 'island' | 'reserve' | 'cfe' | 'scuc' | null
+  solverBlockRequest: 'economic' | 'sclopf' | 'goal' | 'voll' | 'strategy' | 'offgrid' | 'island' | 'reserve' | 'cfe' | 'scuc' | 'basis' | null
   /** Request-then-scroll to the Grid codes section of the Grid connection part (AS-10). */
   gridCodeScrollRequest: boolean
   /** "Terminal value ›" asks the finance inputs to scroll to the terminal-value field. */
@@ -802,7 +802,7 @@ interface UIStore {
   clearResultsViewRequest: () => void
   requestEconomicsTab: (tab: EconomicsTab) => void
   clearEconomicsTabRequest: () => void
-  requestSolverBlock: (block: 'economic' | 'sclopf' | 'goal' | 'voll' | 'strategy' | 'offgrid' | 'island' | 'reserve' | 'cfe' | 'scuc') => void
+  requestSolverBlock: (block: 'economic' | 'sclopf' | 'goal' | 'voll' | 'strategy' | 'offgrid' | 'island' | 'reserve' | 'cfe' | 'scuc' | 'basis') => void
   clearSolverBlockRequest: () => void
   requestGridReadiness: () => void
   clearGridReadinessRequest: () => void
