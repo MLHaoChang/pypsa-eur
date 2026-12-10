@@ -1,6 +1,6 @@
 # After Run study then the dispatch solve, the dispatch solve itself reads "Out of date" while Guided says nothing was edited
 
-Status: needs-triage
+Status: done (#2524)
 Severity: minor
 Area: dc (found taking the real-app shots for #2483, DC-02)
 
