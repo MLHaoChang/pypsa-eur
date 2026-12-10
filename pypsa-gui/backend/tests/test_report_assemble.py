@@ -522,6 +522,20 @@ def test_display_lines_and_headline_labels_leave_the_hash_alone():
 
     assert A._plain_line("Investment case — the inputs changed.") == "Investment case: the inputs changed."
     assert A._plain_line("Name the engine — and its fidelity") == "Name the engine — and its fidelity"
-    assert A._plain_line("no dash here") == "no dash here"
-    out = A._fields({"cost_eur": {"total": 5.0}, "emissions_tCO2": 3.0}, section_id="headline_results")
-    assert [f.key for f in out] == ["Total system cost (EUR)", "Total emissions (tCO2)"]
+    ev = collect_evidence(study_report=None, eh_report=_populated(), worksheet=_worksheet())
+    ev = ev.model_copy(update={"required_disclosures": ["Investment case — the inputs changed."]})
+    doc = evidence_only_document(ev, title="T", report_id="0123456789abcdef", figure_pngs={})
+    text = json.dumps(doc.model_dump(mode="json"))
+    assert "Investment case: the inputs changed." in text and "Investment case — " not in text
+    assert doc.evidence_hash == evidence_hash(ev)       # the hash is of the collected wording
+
+
+def test_headline_labels_apply_to_the_network_headline_only():
+    from services.reports import assemble as A
+
+    out = A._fields({"cost_eur": {"total": 5.0}, "emissions_tCO2": 3.0, "basis": "b"},
+                    section_id="headline_results")
+    assert [f.key for f in out] == ["Total system cost (EUR)", "Total emissions (tCO₂)", "Cost basis"]
+    assert [f.value for f in out][:2] == ["5.00", "3.00"]            # the unit is in the label only
+    other = A._fields({"emissions_tCO2": 3.0, "basis": "b"}, section_id="capacity")
+    assert [f.key for f in other] == ["emissions_tCO2", "basis"]

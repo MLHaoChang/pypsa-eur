@@ -556,15 +556,47 @@ def test_plain_stamp_converts_to_utc_and_leaves_odd_input_alone():
     assert _plain_stamp("not a date") == "not a date"
 
 
-def test_table_columns_follow_cell_length_not_equal_shares():
-    """Reports issue 06: a long source text in the last column is not squeezed into a sliver."""
+def _widths(data: bytes, table_index: int) -> list[int]:
+    table = Document(io.BytesIO(data)).tables[table_index]
+    return [table.rows[1].cells[c].width for c in range(len(table.columns))]
+
+
+def _usable(d) -> int:
+    sec = d.sections[-1]
+    return int(sec.page_width - sec.left_margin - sec.right_margin)
+
+
+def test_rendered_table_columns_follow_cell_length_not_equal_shares():
+    """Reports issue 06, through the public writer: a long last column is wide, a short one narrow."""
+    doc = _document().model_copy(deep=True)
+    doc.tables["fmea_top"] = Table(table_id="fmea_top", columns=["Rank", "Name", "Source"],
+                                   rows=[["1", "backup", "long source text " * 4]])
+    data = render_document_docx(doc, figure_bytes={})
+    w = _widths(data, 1)
+    assert w[2] > 4 * w[0] and w[0] <= w[1] < w[2]
+    assert Document(io.BytesIO(data)).tables[1].autofit is False
+
+
+def test_column_width_has_a_floor_and_a_cap():
     from services.reports.docx_writer import _fit_columns
 
-    doc = Document()
-    table = doc.add_table(rows=2, cols=3)
-    for r, cells in enumerate((["A", "B", "Source"], ["x", "y", "z" * 70])):
-        for c, text in enumerate(cells):
-            table.rows[r].cells[c].text = text
-    _fit_columns(doc, table)
-    widths = [table.rows[1].cells[c].width for c in range(3)]
-    assert widths[2] > 2 * widths[0]
+    d = Document()
+    t = d.add_table(rows=2, cols=3)
+    for c, text in enumerate(["x", "y " * 250, "z " * 35]):
+        t.rows[1].cells[c].text = text
+    _fit_columns(d, t)
+    w = [t.rows[1].cells[c].width for c in range(3)]
+    assert abs(w[0] - _usable(d) * 12 / (12 + 70 + 70)) < 1000   # floor 12 (widths are stored in twips)
+    assert abs(w[1] - w[2]) < 1000                                # 500 chars capped at 70
+
+
+def test_a_column_is_never_narrower_than_its_longest_word():
+    from services.reports.docx_writer import _fit_columns
+
+    d = Document()
+    t = d.add_table(rows=2, cols=2)
+    for c, text in enumerate(["Photovoltaikanlagen-Einspeisung", "z " * 35]):
+        t.rows[1].cells[c].text = text
+    _fit_columns(d, t)
+    assert abs(t.rows[1].cells[0].width - _usable(d) * 34 / (34 + 70)) < 1000     # 31-char word + 3
+    assert t.columns[0].width == t.rows[1].cells[0].width                           # the grid LibreOffice reads

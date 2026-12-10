@@ -111,5 +111,7 @@ describe('SectionCard — table alignment (reports issue 15)', () => {
     expect(cells[1].className).toContain('text-right')
     expect(cells[3].className).not.toContain('text-right')
     expect(cells[0].className).not.toContain('text-right')
+    expect(cells[0].className).not.toContain('font-mono')   // label cells use the text font
+    expect(cells[1].className).toContain('font-mono')
   })
 })

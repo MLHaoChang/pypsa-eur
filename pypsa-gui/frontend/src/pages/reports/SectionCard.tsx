@@ -130,9 +130,12 @@ function BlockView({
                   {row.map((cell, c) => (
                     <td
                       key={c}
-                      className={`border border-border px-2 py-1 align-top font-mono${
-                        // like the exported documents: figures right, "— (reason)" stays left
-                        table.right_columns?.includes(c) && !cell.startsWith('—') ? ' text-right' : ''
+                      className={`border border-border px-2 py-1 align-top${
+                        // like the exported documents: figure columns are mono and right-aligned, a
+                        // "— (reason)" cell stays left; label and sentence cells use the text font
+                        table.right_columns?.includes(c)
+                          ? ` font-mono${cell.startsWith('—') ? '' : ' text-right'}`
+                          : ''
                       }`}
                     >
                       {cell}
