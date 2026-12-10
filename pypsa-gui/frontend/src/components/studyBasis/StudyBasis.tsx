@@ -106,7 +106,7 @@ function SourceCell({ id, c, isDefault, overridden }: {
     )
   }
   return (
-    <span className="inline-flex flex-wrap items-baseline gap-x-1">
+    <span className="inline-flex items-baseline gap-x-1 whitespace-nowrap">
       {SOURCE_WORDS[kind]}
       {kind === 'default' && <AssumedChip bare testId={`study-basis-row-${id}-assumed`} />}
     </span>
@@ -138,7 +138,7 @@ export function StudyBasisTable() {
             <table className="w-full table-fixed text-[11px] border-collapse">
               <colgroup>
                 <col className="w-[27%]" /><col className="w-[12%]" /><col className="w-[15%]" />
-                <col className="w-[17%]" /><col /><col className="w-[3rem]" />
+                <col className="w-[20%]" /><col /><col className="w-[3rem]" />
               </colgroup>
               <thead>
                 <tr className="text-left text-muted">

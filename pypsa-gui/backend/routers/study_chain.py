@@ -200,10 +200,16 @@ class BoundaryBody(BaseModel):
 
 
 def _basis_write(
-    proj: AuthorizedProject, db: DBSession, user: User | None, write
+    proj: AuthorizedProject,
+    db: DBSession,
+    user: User | None,
+    write,
+    cid: str | None = None,
 ) -> dict:
     """Run one basis write behind the project's edit lock and the harness's,
-    and answer the basis as GET reads it. A refusal stores nothing: 422 names
+    and answer the basis as GET reads it. A criterion route passes ``cid``:
+    an unknown id or a settings criterion is refused (422) after the gates,
+    so a viewer or a held project reads 403 or 409 first. A refusal stores nothing: 422 names
     the criterion and field (never a value), 409 a stored basis or setting
     that cannot be read, or a busy store."""
     from routers.scenario_bundle import _base_row, _write_gate
@@ -214,6 +220,8 @@ def _basis_write(
     # A basis write moves the fingerprints a running harness stage pins (HARNESS-GATE-ON-PROJECT-WRITES-1).
     if harness_locks.refuses(proj.uuid):
         raise HTTPException(409, harness_locks.detail())
+    if cid is not None:
+        _refuse_unknown_or_settings(cid)
     try:
         write()
     except B.BasisError as exc:
@@ -250,10 +258,9 @@ def put_basis_criterion(
     user: User | None = Depends(optional_user),
 ) -> dict:
     """Override one criterion as a user choice, with why. The criteria the
-    settings hold (availability, CO2, CFE, the cost basis) are refused before
-    the store is read: they are set in the goal or the finance settings."""
+    settings hold (availability, CO2, CFE, the cost basis) are refused after
+    the gates and before the store is read: they are set in the goal or the finance settings."""
 
-    _refuse_unknown_or_settings(cid)
     return _basis_write(
         proj,
         db,
@@ -261,6 +268,7 @@ def put_basis_criterion(
         lambda: study_chain.override_criterion(
             proj.directory, cid, body.value, body.note
         ),
+        cid,
     )
 
 
@@ -291,10 +299,9 @@ def delete_basis_criterion(
     user: User | None = Depends(optional_user),
 ) -> dict:
     """Put one criterion back to the template default (undo an override).
-    The settings' criteria are refused before the store is read, as the PUT
-    refuses them."""
+    The settings' criteria are refused after the gates and before the store
+    is read, as the PUT refuses them."""
 
-    _refuse_unknown_or_settings(cid)
     return _basis_write(
-        proj, db, user, lambda: study_chain.reset_criterion(proj.directory, cid)
+        proj, db, user, lambda: study_chain.reset_criterion(proj.directory, cid), cid
     )

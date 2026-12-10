@@ -160,24 +160,37 @@ def _three_writes(client, name):
 
 
 def test_a_harness_run_refuses_every_write(
-    client, api_project, project_storage_dir, monkeypatch, no_store
+    client, api_project, project_storage_dir, project_row, no_store
 ):
+    """A real harness hold on the project's uuid (the gate's key) refuses
+    PUT criterion, PUT boundary and DELETE; a settings criterion too, so the
+    gate runs before the early 422."""
     from services import harness_locks
 
     name, d = _project(api_project, project_storage_dir, "basis_harness")
     before = _meta(d)
-    monkeypatch.setattr(harness_locks, "refuses", lambda uuid: True)
-    for r in _three_writes(client, name):
-        assert r.status_code == 409
-        assert r.json()["detail"]["error_kind"] == "project_locked"
+    uuid = str(project_row(name).id)
+    harness_locks.hold(uuid, "task")
+    try:
+        for r in (
+            *_three_writes(client, name),
+            client.put(_criterion_url(name, "co2"), json={"value": 1.0, "note": "x"}),
+        ):
+            assert r.status_code == 409
+            assert r.json()["detail"]["error_kind"] == "project_locked"
+    finally:
+        harness_locks.release(uuid, "task")
     assert _meta(d) == before
 
 
 def test_a_viewer_cannot_write_the_basis(world, as_user, no_store):
     viewer = as_user(world["viewer"])
     before = (world["path"] / "metadata.json").read_bytes()
-    for r in _three_writes(viewer, world["project"]):
-        assert r.status_code in (403, 404)
+    co2 = viewer.put(
+        _criterion_url(world["project"], "co2"), json={"value": 1.0, "note": "x"}
+    )
+    for r in (*_three_writes(viewer, world["project"]), co2):
+        assert r.status_code == 403 and gate._kind(r) == gate.KIND, r.text
     assert (world["path"] / "metadata.json").read_bytes() == before
 
 

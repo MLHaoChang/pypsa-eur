@@ -15,6 +15,8 @@ import math
 import pathlib
 import re
 import shutil
+import threading
+import time
 
 import pytest
 
@@ -906,8 +908,10 @@ MASTER_FIXTURE = (
 @pytest.fixture
 def master_proj(proj):
     """``proj`` with metadata.json as master wrote it before DC 40b: a stored
-    basis whose CO2 is a typed 5000 t/yr cap, and every stage done against
-    it. The fixture bytes are never edited (MASTER-FIXTURE-IMMUTABLE-1)."""
+    basis whose CO2 holds a 5000 t/yr cap judged "<=" (a stored copy of a
+    setting that disagrees with Goal; master's own override would have kept
+    the "reported" rule, so the fixture's note overstates how it got there),
+    and every stage done against it. The fixture bytes are never edited (MASTER-FIXTURE-IMMUTABLE-1)."""
     shutil.copy(MASTER_FIXTURE, proj / "metadata.json")
     return proj
 
@@ -999,6 +1003,75 @@ def test_both_writes_take_the_metadata_lock(proj, monkeypatch):
     study_chain.set_boundary(proj, got_boundary(), "the site's single-line diagram")
     study_chain.override_criterion(proj, "thd", 2.0, "x")
     assert calls == [study_chain.META_KEY, study_chain.META_KEY]
+
+
+def test_a_goal_the_basis_schema_refuses_is_a_named_problem_not_a_500(master_proj):
+    """D3: ``validate_settings`` in ``_live_settings``. The goal takes any
+    LOLE >= 0 (``reliability_goal.valid_lole``); the availability criterion
+    stops at 8760 h/yr. The live read names it; a write is a 409-kind refusal
+    (StudyChainStoreError), not a 422 on the user's own input."""
+    _set_setting(master_proj, "availability", 9000.0)
+    got = study_chain.study_basis(master_proj)
+    assert got["basis"] is None
+    assert "criterion availability: the value is outside 0 to 8760" in got["problem"]
+    assert "cannot read its settings" in got["problem"]
+    before = (master_proj / "metadata.json").read_bytes()
+    with pytest.raises(study_chain.StudyChainStoreError, match="availability"):
+        study_chain.override_criterion(master_proj, "thd", 2.0, "x")
+    assert (master_proj / "metadata.json").read_bytes() == before
+
+
+def _interleave(proj, change_inside, write):
+    """Hold ``project_meta.locked`` (as a whole-file save does), change the
+    stored basis inside it, while a thread runs ``write``; the write must wait
+    for the lock and then read the basis as changed. Returns the stored basis."""
+    started, done = threading.Event(), threading.Event()
+
+    def writer():
+        started.set()
+        write()
+        done.set()
+
+    with project_meta.locked(proj):
+        meta = project_meta.read_meta(proj)
+        t = threading.Thread(target=writer, daemon=True)
+        t.start()
+        assert started.wait(5)
+        time.sleep(0.3)
+        assert not done.is_set(), "the basis write did not wait for the lock"
+        chain = meta[study_chain.META_KEY]
+        chain[study_chain.BASIS_KEY] = change_inside(chain[study_chain.BASIS_KEY])
+        (proj / "metadata.json").write_text(json.dumps(meta))
+    t.join(10)
+    assert done.is_set()
+    return project_meta.read_meta(proj)[study_chain.META_KEY][study_chain.BASIS_KEY]
+
+
+def test_a_boundary_write_reads_the_basis_under_the_lock(proj, basis):
+    """D1: a THD change made while the lock is held survives the boundary
+    write that waited for it."""
+    study_chain.store_basis(proj, basis)
+    got = _interleave(
+        proj,
+        lambda b: B.override(b, "thd", 2.0, "changed under the lock"),
+        lambda: study_chain.set_boundary(proj, got_boundary(), "the site's diagram"),
+    )
+    assert got["criteria"]["thd"]["value"] == 2.0
+    assert got["boundary"]["assets_in"] == ["everything"]
+
+
+def test_an_override_reads_the_basis_under_the_lock(proj, basis):
+    """D1, the reverse: a boundary change made while the lock is held
+    survives the override that waited for it."""
+    study_chain.store_basis(proj, basis)
+    got = _interleave(
+        proj,
+        lambda b: B.with_boundary(b, got_boundary(), "changed under the lock"),
+        lambda: study_chain.override_criterion(proj, "thd", 2.0, "x"),
+    )
+    assert got["boundary"]["assets_in"] == ["everything"]
+    assert got["boundary"]["note"] == "changed under the lock"
+    assert got["criteria"]["thd"]["value"] == 2.0
 
 
 # ── S2b: back to the default, what an override departs from, the boundary's why
