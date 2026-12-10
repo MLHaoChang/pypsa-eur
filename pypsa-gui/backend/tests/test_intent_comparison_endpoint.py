@@ -592,8 +592,11 @@ def test_a_running_job_shows_every_key_with_no_finish_yet():
 
 
 def test_choose_is_refused_under_another_users_lock_and_writes_nothing(
-    client, api_project, monkeypatch, same_org_other_user
-):  # noqa: F811
+    client,
+    api_project,
+    monkeypatch,
+    same_org_other_user,  # noqa: F811
+):
     from tests.test_worksheet_foreign_lock import _is_lock_refusal
 
     name = api_project()
