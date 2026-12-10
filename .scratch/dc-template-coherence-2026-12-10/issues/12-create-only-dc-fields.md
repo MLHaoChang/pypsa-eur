@@ -3,11 +3,11 @@
 
 # Create-only DC fields: workload, compute, ambient, candidates, layout
 
-Status: needs-triage
+Status: ready-for-agent
+Blocked by: 05, 16
 Type: enhancement
 Model: Sonnet. Review: GK B + UX.
 Size: M
-Blocked by: owner decisions D1 and D2 in `../README.md`.
 Confidentiality: SAGC-1. Public standards and generic engineering only.
 Parent: `../README.md` feature map; stall S3.
 
@@ -20,12 +20,11 @@ After create, these DC fields cannot be changed in any GUI, in either mode (the 
 - the CCGT, SCGT and fuel-cell candidate toggles (`flex_archetypes.py:208-213`; no frontend reference);
 - the deployment-unit layout (`models/dc_layout_spec.py:123`).
 
-This breaks "Expert never shows less than Guided" in spirit: neither mode can show or edit them.
+This breaks "Expert never shows less than Guided" in spirit: neither mode can show or edit them. Workload and ambient move to the Data centre card (05a, 05); this issue covers the rest.
 
 ## Acceptance criteria
 
-- [ ] Workload and ambient are editable on the DC card (C#05).
-- [ ] The candidate toggles are editable in the §5 backup and power card (per D2), each with its assumed cost source.
+- [ ] The candidate toggles are editable in the §5 Backup and power card (16, DC-COH-D2), each with its assumed cost source.
 - [ ] The compute block either feeds the IT load when the user chooses "derive", or is removed from the form (R#05e owns the model-or-remove choice; this issue only removes the create-only dead end).
 - [ ] The layout is shown read-only in Expert with its source, until an editor is decided.
 - [ ] Each edit goes through the patch route with a refusal that names the field label.

@@ -230,9 +230,19 @@ One design, one run, one answer per question. Sections keep the approved order; 
 6. **§9 Readiness and run.** One Run: it solves, then runs the grid checks and the investment case on that solve (C#04).
 7. **§10 Results.** One verdict that agrees with its tiles. One cost figure per stated basis. The front and the business case can be started from Guided with defaults. The study chain becomes a stage stepper at the head of Results for the staged template, reading §1–§9 (D4).
 
-## Decisions for the owner
+## Owner decisions (2026-12-10)
 
-Each restructures what users see. Recommended option first.
+The owner took the recommended option on all five (relayed by the coordinator, 2026-12-10):
+
+| Id | Decision | Issues |
+|---|---|---|
+| **DC-COH-D1** | (a) A "Data centre" card in §4 Loads, in both modes; the create form keeps only template and location. Recorded with the cooling plant in §5 as DC 13 S2's UX GO has it, and the card showing PUE and cooling as derived and read-only with "Set by the cooling plant in Assets & sizing ›". The relay read "DC 13 S2 lands in that card": that reading went back to the owner through the coordinator, and a ruling that moves the plant fields into §4 re-plans S2 and amends 05 | 05a, 05, 12 |
+| **DC-COH-D2** | (a) One home for backup and power architecture: §5 Assets & sizing; Grid study keeps the assessments with "Set in Assets & sizing ›" | 16, 12 |
+| **DC-COH-D3** | (a) One "Grid connection" verdict with one count: inputs in §3, the scorecard as the deep view, the PCC checks as its after-run rows, TRGC as a tab shown only with SAGC | 07, 07b |
+| **DC-COH-D4** | (a) The study chain as a stage stepper at the head of §10 Results; the study basis stays in §8 | 01, 17 |
+| **DC-COH-D5** | (a) The front and the business case start from Guided: the front from its §10 tile, the business case from a revenue-model choice in §7 (DCBC-SCOPE-1) | 02, 11, 11b |
+
+The options as they were put to the owner follow.
 
 **D1. Where do the data-centre inputs live after creation?** Today they are asked in the create form, then are only on the it_load drawer, and some cannot be changed at all.
 - **(a) A "Data centre" card in §4 Loads, in both modes (Recommended).** It holds IT per phase, workload, critical share and PUE, and shows cooling as derived. With the DC 13 S2 cooling plant on, PUE and cooling are read-only there with "Set by the cooling plant in Assets & sizing ›", as S2's approved shape has it: the plant stays in §5. The create form shrinks to template and location. One home for the load, editable any time, mirroring Expert, with no re-plan of S2.
@@ -259,25 +269,51 @@ Each restructures what users see. Recommended option first.
 - (b) Keep them Expert-only, with a cross-mode link that sets the Back pill. Honest; Guided stops short of the owner's core ask.
 - (c) Front in Guided, business case Expert-only.
 
-## New issues
+## Issues and build order
 
-| # | Title | Review | Size |
-|---|---|---|---|
-| [C#01](issues/01-stress-bundle-refuses-multi-period.md) | Study chain and "Three futures" fail on the staged template | GK A | M |
-| [C#02](issues/02-front-island-refused.md) | The front fails on both DC templates (`island_refused`) | GK A | S |
-| [C#03](issues/03-one-reliability-verdict.md) | One reliability verdict that agrees with its tiles | GK B + UX | M |
-| [C#04](issues/04-one-run-feeds-grid-checks-and-investment.md) | The Guided study solve is not seen by the grid checks or the investment case | GK B | M |
-| [C#05](issues/05-dc-load-card.md) | A Data centre card in §4 (after D1) | UX | L |
-| [C#06](issues/06-one-site-location.md) | One site location feeds buses, time zone and ambient | GK B + UX | S |
-| [C#07](issues/07-one-grid-connection-count.md) | One grid-readiness count, one SCR, one connection-limit row | GK B + UX | M |
-| [C#08](issues/08-one-cost-per-basis.md) | One cost figure per stated basis; canvas results overlay | UX | M |
-| [C#09](issues/09-commercial-units.md) | Commercial section: one unit for rates, one inflation | UX | S |
-| [C#10](issues/10-dc-wording.md) | Data-centre wording sweep | UX | S |
-| [C#11](issues/11-guided-dead-ends.md) | Guided dead ends: front, business case, study basis | UX | M |
-| [C#12](issues/12-create-only-dc-fields.md) | Create-only DC fields: workload, compute, ambient, candidates, layout | GK B + UX | M |
-| [C#13](issues/13-basis-limits-follow-grid-code.md) | Study-basis grid limits follow the grid-code profile | GK A | S |
-| [C#14](issues/14-fmea-delta-eue-scale.md) | FMEA ΔEUE larger than the year's energy | GK A | S |
-| [C#15](issues/15-dc-route-noise.md) | 409/404 on every load of a DC project | GK B | S |
+Every issue is `ready-for-agent`; a "·" names what blocks it. Each is one feature and one PR within PR-SIZE-1. C#01, C#02 and C#14 are GK A engine bugs.
+
+```mermaid
+flowchart LR
+  i01[01 chain on multi-period] --> i17[17 chain stepper in Results]
+  i02[02 front island_refused] --> i11[11 front from Guided]
+  i04[04 one Run] --> i11b[11b business case in §7]
+  i05a[05a DC load patch keys] --> i05[05 Data centre card §4]
+  i05 --> i12[12 create-only fields]
+  i16[16 Backup and power card §5] --> i12
+  i07[07 one count · SCR · limit rows] --> i07b[07b Grid connection surface]
+  pr2533[#2533 basis writes] --> i13[13 basis limits follow grid code]
+```
+
+**Waves.**
+1. Engine first, in parallel: 01 and 02 (GK A), 04 (GK B), 14 (GK A). They unblock the views that read their results.
+2. Independent, in parallel: 05a, 06, 07, 16, 03, 08, 09, 15. File overlap to watch: 03 and 08 both touch `ResultsCard.tsx`; build them one after the other.
+3. After their blockers: 05, 07b, 11, 11b, 17, then 12 (it touches the create form after 05 and the §5 card after 16), and 13 once #2533 merges.
+4. Last: 10, the wording sweep, so it covers the text the other issues add.
+
+
+| # | Title | Status · blocked by | Review | Size |
+|---|---|---|---|---|
+| [01](issues/01-stress-bundle-refuses-multi-period.md) | Study chain and "Three futures" fail on the staged template | ready | GK A | M |
+| [02](issues/02-front-island-refused.md) | The front fails on both DC templates (`island_refused`) | ready | GK A | S |
+| [03](issues/03-one-reliability-verdict.md) | One reliability verdict that agrees with its tiles | ready | GK B + UX | M |
+| [04](issues/04-one-run-feeds-grid-checks-and-investment.md) | The Guided study solve is not seen by the grid checks or the investment case | ready | GK B | M |
+| [05a](issues/05a-dc-load-patch-keys-and-read-route.md) | Data centre card backend: patch keys and read route | ready | GK B | M |
+| [05](issues/05-dc-load-card.md) | A Data centre card in §4 | ready · 05a | UX | M |
+| [06](issues/06-one-site-location.md) | One site location feeds buses, time zone and ambient | ready | GK B + UX | S |
+| [07](issues/07-one-grid-connection-count.md) | One grid-readiness count, one SCR, one connection-limit row | ready | GK B + UX | M |
+| [07b](issues/07b-grid-connection-verdict-surface.md) | One "Grid connection" verdict surface | ready · 07 | UX | M |
+| [08](issues/08-one-cost-per-basis.md) | One cost figure per stated basis; canvas results overlay | ready | UX | M |
+| [09](issues/09-commercial-units.md) | Commercial section: one unit for rates, one inflation | ready | UX | S |
+| [10](issues/10-dc-wording.md) | Data-centre wording sweep | ready | UX | S |
+| [11](issues/11-guided-dead-ends.md) | Guided dead ends: the front, the study-basis link, assistant buttons | ready · 02 | UX | M |
+| [11b](issues/11b-business-case-in-guided.md) | Business case from Guided: a revenue model in §7 | ready · 04 | GK B + UX | M |
+| [12](issues/12-create-only-dc-fields.md) | Create-only DC fields: compute, candidates, layout | ready · 05, 16 | GK B + UX | M |
+| [13](issues/13-basis-limits-follow-grid-code.md) | Study-basis grid limits follow the grid-code profile | ready · #2533 merged | GK A | S |
+| [14](issues/14-fmea-delta-eue-scale.md) | FMEA ΔEUE larger than the year's energy | ready | GK A | S |
+| [15](issues/15-dc-route-noise.md) | 409/404 on every load of a DC project | ready | GK B | S |
+| [16](issues/16-backup-and-power-card.md) | One "Backup and power" card in §5 | ready | UX | M |
+| [17](issues/17-study-chain-stepper-in-results.md) | Study chain: a stage stepper at the head of §10 Results | ready · 01 | UX + GK B | M |
 
 Known and cited, not re-filed: R#01a/b/c (front in chat), R#05b/e, R#06 (demand-vs-energization; the chart exists in Expert and §3), R#07, R#08, R#10, R#11, R#12, R#13, R#14b, R#15, R#16; SC#01c, SC#06b, SC#07, SC#09, SC#18, SC#27, SC#30, SC#36, SC#37, SC#46b, SC#64 (DC CO₂ goal infeasible); BC#02–07 are superseded by `.scratch/business-case`.
 

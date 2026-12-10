@@ -3,7 +3,7 @@
 
 # Commercial section: one unit for rates, one inflation
 
-Status: needs-triage
+Status: ready-for-agent
 Type: bug
 Model: Sonnet. Review: UX.
 Size: S
