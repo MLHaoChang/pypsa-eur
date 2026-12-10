@@ -1,0 +1,1 @@
+* Fix(pypsa-gui): Results tooltips and hints (branch loading, curtailment, dispatch, economics, reserve margin, storage cycling, time series) say "optimised capacity" instead of the raw solver name `p_nom_opt`; the copy guard now covers those panels, and a catalogue scope named `Output` is refused instead of overwritten.

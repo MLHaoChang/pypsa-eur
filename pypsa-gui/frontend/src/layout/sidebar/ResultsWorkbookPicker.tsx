@@ -96,7 +96,7 @@ export function WorkbookRunNote({ run }: { run: ResultsWorkbookRun | null | unde
 }
 
 // The Results panel's own words: a tab's label and a card's heading.
-const tabLabel = (v: ResultsWorkbookView) => TABS.find(t => t.id === v.view_id)?.label ?? v.label
+const tabLabel = (v: ResultsWorkbookView) => (v.renamed ? undefined : TABS.find(t => t.id === v.view_id)?.label) ?? v.label
 const cardLabel = (v: ResultsWorkbookView) => CARD_GROUPS.find(g => g.id === v.card)?.label ?? v.card_label
 
 /** The cause the workbook route gives too (routers/results.py WORKBOOK_NO_RUN_MESSAGE; parity-pinned). */

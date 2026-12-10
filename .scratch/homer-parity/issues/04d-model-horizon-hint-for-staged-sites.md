@@ -1,6 +1,6 @@
 # 04d — Model Horizon says when a site's stages already carry its load growth
 
-Status: ready-for-agent
+Status: in-progress
 Model: claude-sonnet-5-5
 Review: UX
 Blocked by: none

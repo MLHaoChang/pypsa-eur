@@ -104,6 +104,13 @@ export default function LoadFlow() {
   const { data: acPfStatus } = useQuery({ queryKey: nk(currentProject, 'results', 'ac_pf', 'status'), queryFn: resultsApi.getAcPfStatus })
   const acPfText = acPfConvergenceText(acPfStatus)
   const acPfAvailable = !!acPfStatus?.available
+  // Same key as RunAgain's and BranchLoading's read, so this shares their request.
+  const { data: branchEvidence } = useQuery({
+    queryKey: nk(currentProject, 'results', 'loadflow-view', resultSource, win.from, win.to),
+    queryFn: () => resultsEvidenceApi.loadflow(resultSource, win.from, win.to),
+    enabled: winValid && !!currentProject,
+  })
+  const networkHasNoBranches = branchEvidence?.status === 'unavailable' && branchEvidence.unavailable_kind === 'no_ac_branches'
 
   const { data: linesTS } = useQuery({
     queryKey: nk(currentProject, 'results', 'lines', resultSource, win.from, win.to),
@@ -901,6 +908,10 @@ export default function LoadFlow() {
       {/* Always rendered when a solved network is available; shows zeros +
           hint when transmission_losses was off on the last run. The
           per-branch table only appears when there's data to show. */}
+      {/* No branches, nothing to lose energy on: the Not applicable statement
+          above already says so, and "turn on in Solver settings" would be a
+          dead end. */}
+      {!networkHasNoBranches && (
       <section>
         <div className="flex items-center justify-between mb-2">
           <h3 className="text-h3 font-semibold text-text">Transmission losses</h3>
@@ -945,6 +956,7 @@ export default function LoadFlow() {
           </div>
         )}
       </section>
+      )}
 
       {/* ── LP-modelled vs Real (AC PF) losses comparison ────── */}
       {/* Only when Stage 2 is available — without it there's no comparison

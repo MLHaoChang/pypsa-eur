@@ -293,6 +293,7 @@ def test_the_manifest_lists_exactly_its_files(case):
         f"{case.name}.dgs",
         DGS_NAMES_CSV,
         HARMONIC_SOURCES_CSV,
+        "converter_controls.csv",
         "lf_bus.csv",
         "lf_branch_flow.csv",
         "manifest.json",

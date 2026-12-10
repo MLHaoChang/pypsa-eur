@@ -26,7 +26,7 @@ import { render, screen, cleanup, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { networkApi } from '../api/network'
-import { simulationApi } from '../api/simulation'
+import { simulationApi, resultsApi } from '../api/simulation'
 import { useUIStore } from '../store/uiStore'
 import type { SnapshotInfo, SolverConfig } from '../api/types'
 import ModelHorizon from './ModelHorizon'
@@ -54,6 +54,7 @@ vi.mock('../api/simulation', async (importOriginal) => {
       getSolverConfig: vi.fn(),
       updateSolverConfig: vi.fn(),
     },
+    resultsApi: { ...actual.resultsApi, getEhTemplate: vi.fn() },
   }
 })
 
@@ -177,6 +178,7 @@ beforeEach(() => {
   vi.mocked(networkApi.getLoads).mockReset().mockResolvedValue([])
   vi.mocked(networkApi.updateSnapshotWeightings).mockReset()
     .mockResolvedValue({ count: 0, weightings: [] })
+  vi.mocked(resultsApi.getEhTemplate).mockReset().mockResolvedValue(null)
   vi.mocked(simulationApi.getSolverConfig).mockReset().mockResolvedValue(baseSolverConfig())
 })
 
@@ -389,6 +391,28 @@ it('shows the PV column but hides the CAPEX budget column until Advanced is open
   expect(screen.getAllByTitle(/Auto-discount/).length).toBeGreaterThan(0)
 })
 
+it('says on the Load growth row that a staged site\'s stages already set the load', async () => {
+  vi.mocked(networkApi.getSnapshots).mockResolvedValue(multiPeriodSnapshots())
+  vi.mocked(networkApi.getInvestmentPeriods).mockResolvedValue({
+    periods: [2030, 2035],
+    weightings: [
+      { period: 2030, years: 5, objective: 1 },
+      { period: 2035, years: 5, objective: 1 },
+    ],
+  })
+  vi.mocked(simulationApi.getSolverConfig).mockResolvedValue(baseSolverConfig({ multi_investment_periods: true }))
+  vi.mocked(resultsApi.getEhTemplate).mockResolvedValue({
+    id: 'site', name: 'Site', recommended_archetype: 'data_centre',
+    projected_load: [{ year: 2030, peak_mw: 10 }, { year: 2035, peak_mw: 20 }],
+  } as never)
+  renderPage()
+  await openStep(/Economics/)
+  await screen.findByText('Period weightings')
+  await userEvent.click(screen.getByText('Advanced'))
+  const hint = await screen.findByTestId('load-growth-stages-hint')
+  expect(hint.textContent).toMatch(/growth stages already set the load in each period/)
+})
+
 it('shows the load growth rate beside the multipliers it derives, and sends a typed rate', async () => {
   // homer-parity 04a: 2 % per year from 2030 → 2035 × 1.104 (the server's
   // derivation, marked as derived); a typed rate goes to the solver config.
@@ -415,6 +439,7 @@ it('shows the load growth rate beside the multipliers it derives, and sends a ty
   await userEvent.click(screen.getByText('Advanced'))
 
   const rate = await screen.findByLabelText('Load growth (% per year), Electrical')
+  expect(screen.queryByTestId('load-growth-stages-hint')).toBeNull()
   expect((rate as HTMLInputElement).value).toBe('2')
   const cell = screen.getByLabelText('Load multiplier, Electrical, 2035') as HTMLInputElement
   expect(cell.value).toBe('1.104')

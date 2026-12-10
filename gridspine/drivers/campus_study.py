@@ -2264,7 +2264,10 @@ def powerfactory_campus(run_dir, hours=None) -> list:
     (``island_hours``), or per ``(period, hour)`` given, a directory
     ``powerfactory/<campus>_p<period>_h<hour>/`` with the network as DGS
     (``handoff/dgs_writer.py``: Sk min and max at the PCC, each converter's
-    harmonic spectrum), ``dgs_names.csv``, ``harmonic_sources.csv`` (every
+    harmonic spectrum), ``dgs_names.csv``, ``converter_controls.csv`` (each
+    converter's control mode and tuned parameters, ``handoff/converter_controls``,
+    joined to its DGS element by ``dgs_name``; its note is the manifest's
+    ``converter_controls``), ``harmonic_sources.csv`` (every
     converter, with or without a spectrum, and any harmonic source the
     network does not model), the hour's pandapower load flow
     (``lf_bus.csv``, ``lf_branch_flow.csv``) and ``manifest.json`` (its
@@ -2276,6 +2279,7 @@ def powerfactory_campus(run_dir, hours=None) -> list:
     directly. Returns the directories."""
     import copy
 
+    from gridspine.handoff import converter_controls as CC
     from gridspine.handoff.dgs_writer import HARMONIC_COLUMNS, NOT_WRITTEN_COLUMNS, PENDING_VERIFICATION, write_dgs
     from gridspine.readback.results import DGS_NAMES_CSV
     from gridspine.static.campus_flow import apply_hour
@@ -2304,13 +2308,17 @@ def powerfactory_campus(run_dir, hours=None) -> list:
         exp.names.to_csv(out / DGS_NAMES_CSV, index=False)
         sources = pd.concat([exp.harmonic_sources, extra], ignore_index=True) if len(extra) else exp.harmonic_sources
         sources.to_csv(out / HARMONIC_SOURCES_CSV, index=False)
+        (out / CC.CSV).write_text(CC.to_csv(CC.with_dgs_names(CC.converter_controls(hour_campus), exp.names)),
+                                  encoding="utf-8", newline="\n")
         lf = run_lf(net)
         lf.bus.to_csv(out / "lf_bus.csv", index_label="bus")
         lf.branch_flow.to_csv(out / "lf_branch_flow.csv", index=False)
         manifest = {"case": case, "period": int(period), "hour": int(hour), "converged": bool(lf.converged),
                     "f_hz": float(net.f_hz),
-                    "files": [f"{case}.dgs", DGS_NAMES_CSV, HARMONIC_SOURCES_CSV, "lf_bus.csv",
+                    "files": [f"{case}.dgs", DGS_NAMES_CSV, HARMONIC_SOURCES_CSV, CC.CSV, "lf_bus.csv",
                               "lf_branch_flow.csv", "manifest.json"],
+                    "converter_controls": f"{CC.TABLE_DOC} The .dgs carries no control attribute: none is "
+                                          "verified for ElmGenstat; dgs_name joins each row to its element.",
                     "no_spectrum": sorted(sources.loc[sources["status"] != "spectrum", "pp_name"]),
                     "not_written": _json_ready(exp.not_written[list(NOT_WRITTEN_COLUMNS)].to_dict("records")),
                     "pending_verification": [PENDING_VERIFICATION]}

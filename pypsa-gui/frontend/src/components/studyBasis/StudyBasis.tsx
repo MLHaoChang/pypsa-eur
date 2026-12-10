@@ -2,20 +2,20 @@
 // Expert's criteria table. Both read the one `basis` of `GET /study-chain`
 // through `useStudyBasis`, so they always show the same basis. A stored basis
 // that does not validate shows its problem, never the template default.
-import type { ReactNode } from 'react'
+import { Fragment, useState, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { studyBasisApi, type StudyBasis, type StudyBasisState, type StudyCriterion } from '../../api/studyChain'
+import { studyBasisApi, studyBasisKey, type StudyBasis, type StudyBasisState, type StudyCriterion } from '../../api/studyChain'
 import { useUIStore } from '../../store/uiStore'
-import { nk } from '../../utils/queryKeys'
 import { openReliabilityGoal, openStudyBasis } from '../../layout/flowNavigation'
 import { AssumedChip } from '../AssumedChip'
+import { BoundaryEditor, CriterionEditor, isOverridable } from './BasisEditors'
 import {
   BASIS_PROBLEM_LEAD, CRITERION_LABEL, CRITERION_ORDER, GOAL_CRITERIA, GOALS_ABOVE, GRID_ROLE_WORDS,
   PASS_RULE_WORDS, SEE_FULL_BASIS, problemText, SOURCE_WORDS, plainSentence, pocText, sourceKind, sourceText, valueText,
 } from './studyBasisWords'
 
-/** The query key both views share; invalidate it after any write that moves the basis. */
-export const studyBasisKey = (project: string | null) => nk(project, 'study-chain', 'state')
+/** The query key both views share (`api/studyChain`); invalidate it after any write that moves the basis. */
+export { studyBasisKey }
 
 export function useStudyBasis(enabled = true) {
   const project = useUIStore(s => s.currentProject)
@@ -71,7 +71,9 @@ export function StudyBasisCard() {
               {rows.filter(([id]) => !GOAL_CRITERIA.includes(id)).map(([id, c]) => (
                 <li key={id} data-testid={`study-basis-card-${id}`} className="flex flex-wrap items-baseline gap-x-1">
                   <span>{plainSentence(id, c)}</span>
-                  {c.source === 'user_choice' && <AssumedChip bare testId={`study-basis-card-${id}-assumed`} />}
+                  {/* A value the person set is no longer assumed (UX 43). */}
+                  {c.source === 'user_choice' && !(q.data?.overridden ?? []).includes(id)
+                    && <AssumedChip bare testId={`study-basis-card-${id}-assumed`} />}
                 </li>
               ))}
               {rows.some(([id]) => GOAL_CRITERIA.includes(id)) && (
@@ -93,8 +95,10 @@ export function StudyBasisCard() {
   )
 }
 
-function SourceCell({ id, c, isDefault }: { id: string, c: StudyCriterion, isDefault: boolean }) {
-  const kind = sourceKind(id, c, isDefault)
+function SourceCell({ id, c, isDefault, overridden }: {
+  id: string, c: StudyCriterion, isDefault: boolean, overridden: readonly string[]
+}) {
+  const kind = sourceKind(id, c, isDefault, overridden)
   if (kind === 'goal') {
     return (
       <button type="button" data-testid={`study-basis-row-${id}-goal`} onClick={openReliabilityGoal}
@@ -102,16 +106,22 @@ function SourceCell({ id, c, isDefault }: { id: string, c: StudyCriterion, isDef
     )
   }
   return (
-    <span className="inline-flex flex-wrap items-baseline gap-x-1">
+    <span className="inline-flex items-baseline gap-x-1 whitespace-nowrap">
       {SOURCE_WORDS[kind]}
       {kind === 'default' && <AssumedChip bare testId={`study-basis-row-${id}-assumed`} />}
     </span>
   )
 }
 
-/** Expert: every criterion with value, pass rule, source and its cite or note, plus the boundary. */
+/** Expert: every criterion with value, pass rule, source and its cite or note, plus the boundary.
+ *  An editor overrides a criterion with why, or changes the boundary (40b S2b). */
 export function StudyBasisTable() {
   const q = useStudyBasis()
+  const readOnly = useUIStore(s => s.readOnly)
+  const [editing, setEditing] = useState<string | null>(null)
+  const [editingBoundary, setEditingBoundary] = useState(false)
+  const overridden = q.data?.overridden ?? []
+  const defaults = q.data?.defaults ?? {}
   return (
     <div data-testid="study-basis-table" className="flex flex-col gap-2">
       <span className="text-[10px] font-semibold uppercase tracking-wide text-muted">
@@ -127,8 +137,8 @@ export function StudyBasisTable() {
           <>
             <table className="w-full table-fixed text-[11px] border-collapse">
               <colgroup>
-                <col className="w-[26%]" /><col className="w-[14%]" /><col className="w-[14%]" />
-                <col className="w-[23%]" /><col />
+                <col className="w-[27%]" /><col className="w-[12%]" /><col className="w-[15%]" />
+                <col className="w-[20%]" /><col /><col className="w-[3rem]" />
               </colgroup>
               <thead>
                 <tr className="text-left text-muted">
@@ -137,21 +147,45 @@ export function StudyBasisTable() {
                   <th className="font-normal pr-2">Pass rule</th>
                   <th className="font-normal pr-2">Source</th>
                   <th className="font-normal">Citation or note</th>
+                  <th><span className="sr-only">Change</span></th>
                 </tr>
               </thead>
               <tbody>
                 {orderedCriteria(basis).map(([id, c]) => (
-                  <tr key={id} data-testid={`study-basis-row-${id}`} className="border-t border-border align-top">
+                  <Fragment key={id}>
+                  <tr data-testid={`study-basis-row-${id}`} className="border-t border-border align-top">
                     <td className="pr-2">
                       {CRITERION_LABEL[id] ?? id}
                       {c.metric && !GOAL_CRITERIA.includes(id) && <span className="text-muted"> ({c.metric})</span>}
                     </td>
                     <td className="pr-2 tabular-nums">{valueText(c)}</td>
-                    <td className="pr-2">{PASS_RULE_WORDS[c.pass_rule] ?? c.pass_rule}</td>
-                    <td className="pr-2"><SourceCell id={id} c={c} isDefault={isDefault} /></td>
-                    <td className="text-muted truncate" title={sourceText(c) || undefined}
-                      data-testid={`study-basis-row-${id}-note`}>{sourceText(c)}</td>
+                    <td className="pr-2 whitespace-nowrap">{PASS_RULE_WORDS[c.pass_rule] ?? c.pass_rule}</td>
+                    <td className="pr-2"><SourceCell id={id} c={c} isDefault={isDefault} overridden={overridden} /></td>
+                    <td className="text-muted">
+                      <div className="truncate" title={sourceText(c) || undefined}
+                        data-testid={`study-basis-row-${id}-note`}>{sourceText(c)}</div>
+                      {defaults[id] && (
+                        // What the override departs from, plain in the table (UX 43).
+                        <div className="truncate" data-testid={`study-basis-row-${id}-departs`}>
+                          {defaults[id].source === 'code' ? 'Grid code' : 'Template default'}: {valueText(defaults[id])}
+                        </div>
+                      )}
+                    </td>
+                    <td className="text-right">
+                      {!readOnly && isOverridable(id) && editing !== id && (
+                        <button type="button" data-testid={`study-basis-row-${id}-change`}
+                          aria-label={`Change ${CRITERION_LABEL[id] ?? id}`}
+                          className="text-accent hover:underline" onClick={() => setEditing(id)}>Change</button>
+                      )}
+                    </td>
                   </tr>
+                  {editing === id && (
+                    <tr data-testid={`study-basis-row-${id}-editor`}>
+                      <td colSpan={6}><CriterionEditor id={id} c={c} overridden={overridden.includes(id)}
+                        onClose={() => setEditing(null)} /></td>
+                    </tr>
+                  )}
+                  </Fragment>
                 ))}
               </tbody>
             </table>
@@ -164,7 +198,20 @@ export function StudyBasisTable() {
               <dd data-testid="study-basis-boundary-out">{basis.boundary.assets_out.join('; ') || 'none listed'}</dd>
               <dt className="text-muted">Grid role</dt>
               <dd data-testid="study-basis-boundary-role">{GRID_ROLE_WORDS[basis.boundary.grid_role] ?? basis.boundary.grid_role}</dd>
+              {basis.boundary.note && (
+                <>
+                  <dt className="text-muted">Why</dt>
+                  <dd data-testid="study-basis-boundary-note">{basis.boundary.note}</dd>
+                </>
+              )}
             </dl>
+            {!readOnly && (editingBoundary
+              ? <BoundaryEditor boundary={basis.boundary} onClose={() => setEditingBoundary(false)} />
+              : (
+                <button type="button" data-testid="study-basis-boundary-change"
+                  className="self-start text-[11px] text-accent hover:underline"
+                  onClick={() => setEditingBoundary(true)}>Change the boundary</button>
+              ))}
           </>
         )}
       </BasisState>

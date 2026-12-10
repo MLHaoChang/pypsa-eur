@@ -92,12 +92,12 @@ export function readOnlyBannerMessage(
 ): string | null {
   if (reason === 'viewer') return viewerBannerMessage(ownerEmail)
   if (reason === 'solving') {
-    return 'This project is solving in the queue — your changes are disabled until the solve finishes.'
+    return 'This project is solving in the queue. Your changes are disabled until the solve finishes.'
   }
   if (reason === 'locked-by-user') {
     return holderEmail
-      ? `${holderEmail} is currently editing this project — your changes are disabled until the lock is released.`
-      : 'Another user is editing this project — your changes are disabled until the lock is released.'
+      ? `${holderEmail} is currently editing this project. Your changes are disabled until the lock is released.`
+      : 'Another user is editing this project. Your changes are disabled until the lock is released.'
   }
   return null
 }

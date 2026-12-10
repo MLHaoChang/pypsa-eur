@@ -114,10 +114,10 @@ def test_a_transformer_without_reactive_flow_answers_its_rating_only(ac_grid, ch
     assert "P proxy" not in text and "active power only" not in text
 
 
-def ac_ask_class(checked, ctx, entity, component_class, values):
+def ac_ask_class(checked, ctx, entity, component_class, values, profile=AC):
     from tests.test_capacity_cycles_assurance import ask
 
-    return ask(checked, ctx, AC, entity, component_class, values)
+    return ask(checked, ctx, profile, entity, component_class, values)
 
 
 def test_branch_loading_1_still_refuses_ac_results(ac_grid):
@@ -156,7 +156,7 @@ def test_existing_loading_prompts_keep_their_profile(message):
 def test_the_ac_form_picks_the_ac_profile(message, entity, component_class):
     scope = from_message(message, "p", None)
     assert (scope["profile"], scope["entity_id"], scope["component_class"]) == (
-        AC,
+        ac.PROFILE_V2,
         entity,
         component_class,
     )
@@ -779,3 +779,49 @@ def test_reactive_flow_only_at_an_unconverged_snapshot_keeps_the_proxy_basis(ac_
     _set_results(ctx, q0=[nan, 5.0], q1=[nan, -5.0])
     rows, _ = _tab_row(ctx)
     assert [r["basis"] for r in rows] == ["active_power_proxy"]
+
+
+def test_v2_carries_the_plain_rating_label_and_v1_stays_frozen():
+    plain = "Rating (as sized by the optimiser, else as set)"
+    assert ac.METRICS_V2["ac_branch_rating"]["label"] == plain
+    assert (
+        ac.METRICS["ac_branch_rating"]["label"]
+        == "Rating (s_nom_opt if extendable, else s_nom)"
+    )
+    assert {k: v for k, v in ac.METRICS_V2.items() if k != "ac_branch_rating"} == {
+        k: v for k, v in ac.METRICS.items() if k != "ac_branch_rating"
+    }
+    assert calculations.definition("ac_branch_rating", ac.PROFILE_V2)["label"] == plain
+    assert calculations.PREDECESSORS[ac.PROFILE_V2] == ac.PROFILE
+
+
+@pytest.mark.parametrize(
+    ("profile", "label"),
+    [
+        (ac.PROFILE, "Rating (s_nom_opt if extendable, else s_nom)"),
+        (ac.PROFILE_V2, "Rating (as sized by the optimiser, else as set)"),
+    ],
+)
+def test_each_profile_shows_its_own_rating_label_in_the_answer(
+    ac_grid, checked, profile, label
+):
+    # Through the whole answer path: the scope's profile reaches `source` (else
+    # the identity check refuses) and picks the label the user reads.
+    ctx = ac_grid((True, True))
+    facts, _ = calculations.scoped_calculate(
+        ac.source(ctx, "L12", "Line", profile), _scope(ctx, profile=profile)
+    )
+    values = {f["metric"]: f["value"] for f in facts}
+    frames = ac_ask_class(checked, ctx, "L12", "Line", values, profile)
+    text = public_text(frames)
+    assert label in text
+    assert (label == "Rating (s_nom_opt if extendable, else s_nom)") == (
+        "s_nom_opt" in text
+    )
+
+
+def test_the_load_flow_card_issues_the_v2_profile():
+    from services import result_views
+
+    (view,) = [v for v in result_views.RESULT_VIEWS if ac.PROFILE in v.checked_profiles]
+    assert {ac.PROFILE, ac.PROFILE_V2} <= set(view.checked_profiles)

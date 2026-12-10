@@ -18,6 +18,9 @@ const VIEWS = [
   row('loadflow', 'Load flow', 'grid', 'AC power flow & grid', false),
   row('adequacy', 'Adequacy', 'reliability', 'Reliability', false),
   row('fmea', 'FMEA', 'reliability', 'Reliability', false, false, 'No results for this view in this solve'),
+  // The workbook's own name for the multi-period view: its sheet "Overview" is the KPI sheet (issue 08).
+  { ...row('overview', 'Overview by period', 'capacity', 'Capacity expansion', false, false,
+    'Needs a run with several investment periods'), renamed: true },
 ]
 
 function Harness({ seen }: { seen: (v: WorkbookChoice) => void }) {
@@ -85,6 +88,14 @@ describe('ResultsWorkbookPicker', () => {
     )
     expect((await screen.findByTestId('workbook-block')).textContent).toBe(blocked)
     expect(screen.queryByText('No results for this view in this solve')).toBeNull()
+  })
+})
+
+describe('ResultsWorkbookPicker names', () => {
+  it('uses the workbook\'s own name for a renamed view, so it is not mistaken for the KPI Overview sheet', async () => {
+    setup()
+    expect(await screen.findByLabelText(/^Overview by period/)).toBeTruthy()
+    expect(screen.queryByLabelText(/^Overview$/)).toBeNull()
   })
 })
 
