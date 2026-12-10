@@ -10,7 +10,6 @@ A successful return with a wrong read-back is not completed.
 
 import json
 import time
-import uuid
 from types import SimpleNamespace
 
 import numpy as np
@@ -18,7 +17,7 @@ import pandas as pd
 import pypsa
 import pytest
 
-from harness import effect_map, outcomes, pending_readback
+from harness import effect_map, outcomes
 from services import chat_tools, project_registry
 from services.pypsa_service import PyPSAService
 from tests.assurance_acceptance.test_p3_write_outcomes import _stream

@@ -84,7 +84,7 @@ def _pending_dir(project_id: str):
 
 
 def _jobs(directory) -> dict[str, str]:
-    """job id -> a digest of its record and the size of its data file."""
+    """Job id -> a digest of its record and the size of its data file."""
     out = {}
     if not directory.exists():
         return out
