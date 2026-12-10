@@ -21,16 +21,27 @@ NAME = "wb_reopen_h2"
 def test_a_solved_untouched_h2_hub_exports_after_ic_and_reopen(client, site):  # noqa: F811
     name = _create(client, "eh_h2_hub", NAME)
     anchor = client.get(f"/api/projects/{name}/site-anchor").json()
-    r = client.put(f"/api/projects/{name}/site-anchor", json={
-        "anchor": {"lat": 53.55, "lng": 9.99, "source": "manual", "confirmed": True},
-        "expected_revision": anchor["revision"]})
+    r = client.put(
+        f"/api/projects/{name}/site-anchor",
+        json={
+            "anchor": {
+                "lat": 53.55,
+                "lng": 9.99,
+                "source": "manual",
+                "confirmed": True,
+            },
+            "expected_revision": anchor["revision"],
+        },
+    )
     assert r.status_code == 200, r.text
     assert client.get(f"/api/projects/{name}").status_code == 200  # open
     _solve(client)
     _run_case(client)
     assert client.get("/api/results/workbook.xlsx").status_code == 200
     # The first save after the solve is where the stamp went stale.
-    assert client.post(f"/api/projects/{name}", params={"force": True}).status_code == 200
+    assert (
+        client.post(f"/api/projects/{name}", params={"force": True}).status_code == 200
+    )
     assert client.get("/api/results/workbook.xlsx").status_code == 200
 
     # A new session: another project takes the context, then this one loads from disk.
