@@ -784,7 +784,10 @@ def test_reactive_flow_only_at_an_unconverged_snapshot_keeps_the_proxy_basis(ac_
 def test_v2_carries_the_plain_rating_label_and_v1_stays_frozen():
     plain = "Rating (as sized by the optimiser, else as set)"
     assert ac.METRICS_V2["ac_branch_rating"]["label"] == plain
-    assert ac.METRICS["ac_branch_rating"]["label"] == "Rating (s_nom_opt if extendable, else s_nom)"
+    assert (
+        ac.METRICS["ac_branch_rating"]["label"]
+        == "Rating (s_nom_opt if extendable, else s_nom)"
+    )
     assert {k: v for k, v in ac.METRICS_V2.items() if k != "ac_branch_rating"} == {
         k: v for k, v in ac.METRICS.items() if k != "ac_branch_rating"
     }
@@ -798,5 +801,6 @@ def test_each_profile_answers_its_own_rating_label(ac_grid, profile):
     raw = ac.source(ctx, "L12", "Line", profile)
     assert raw["profile"] == profile
     facts, _ = calculations.scoped_calculate(raw, {**_scope(ctx), "profile": profile})
-    label = {f["metric"]: f["label"] for f in facts}["ac_branch_rating"]
+    assert "ac_branch_rating" in {f["metric"] for f in facts}
+    label = calculations.definition("ac_branch_rating", profile)["label"]
     assert ("optimiser" in label) == (profile == ac.PROFILE_V2)

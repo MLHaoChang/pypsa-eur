@@ -63,7 +63,10 @@ METRICS = {
 }
 METRICS_V2 = {
     **METRICS,
-    "ac_branch_rating": {**METRICS["ac_branch_rating"], "label": "Rating (as sized by the optimiser, else as set)"},
+    "ac_branch_rating": {
+        **METRICS["ac_branch_rating"],
+        "label": "Rating (as sized by the optimiser, else as set)",
+    },
 }
 DISCLOSURE = (
     "This is an AC power flow. The apparent power is the larger of the two terminal values, from the flow's own results. "
