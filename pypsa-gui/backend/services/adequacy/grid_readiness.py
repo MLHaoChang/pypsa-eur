@@ -3090,7 +3090,10 @@ def grid_readiness(project_dir, network, profile_id: str, *, profile_dirs=(),
 
 def _no_limit_details() -> tuple[str, ...]:
     """The details a campus check row carries for "the grid code sets no limit" (never copied here)."""
-    from gridspine.static import campus_compliance, unbalance
+    try:
+        from gridspine.static import campus_compliance, unbalance
+    except ImportError:  # a build without gridspine has no campus run to read
+        return ()
 
     return (campus_compliance.NO_LIMIT, unbalance.NO_LIMIT)
 
@@ -3152,7 +3155,10 @@ def _campus_after_run(project) -> tuple[list[dict] | None, bool, bool]:
     the results panel shows it. Read only: no campus directory is made for a
     project that never had one."""
     import pandas as pd
-    from gridspine.drivers import campus_study as cs
+    try:
+        from gridspine.drivers import campus_study as cs
+    except ImportError:  # a build without gridspine has no campus run
+        return None, False, False
     from services import campus_electrical_service as ce, project_registry
 
     d = project_registry.project_dir(project) / ce.SUBDIR
