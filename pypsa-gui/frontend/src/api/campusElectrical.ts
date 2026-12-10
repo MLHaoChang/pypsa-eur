@@ -191,7 +191,7 @@ export interface PsseBundles {
   skipped: string | null
   error: string | null
   /** The control-settings sheet of the picked intent-comparison row, beside the packs (DC 10a). */
-  control_settings?: ControlSettingsSheet
+  control_settings: ControlSettingsSheet
 }
 
 /** A row status of the control-settings sheet (`control_settings.FORMAT`). */
@@ -253,7 +253,7 @@ export interface PowerFactoryBundle extends PsseBundle {
 }
 
 /** `GET /powerfactory`: as `PsseBundles`; `has_powerfactory` is false for a run made before the export. */
-export interface PowerFactoryBundles extends Omit<PsseBundles, 'bundles'> {
+export interface PowerFactoryBundles extends Omit<PsseBundles, 'bundles' | 'control_settings'> {
   has_powerfactory: boolean
   bundles: PowerFactoryBundle[]
 }

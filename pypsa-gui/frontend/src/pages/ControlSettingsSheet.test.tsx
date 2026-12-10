@@ -60,6 +60,7 @@ describe('PickCell', () => {
     render(<PickCell row={row({ sheet_ok: false, sheet_flags: ['a', 'b'] })} jobId="job-1" sheet={undefined}
       busy={false} onPick={vi.fn()} />)
     expect((screen.getByTestId('intent-sheet-flags-B')).textContent).toContain('2 settings flagged')
+    expect(screen.getByText('a')).toBeTruthy()
   })
 })
 
@@ -67,7 +68,7 @@ describe('useChooseRow', () => {
   function Harness() {
     const pick = useChooseRow('Hub')
     return <><button onClick={() => pick.mutate({ jobId: 'job-1', intent: 'B' })}>pick</button>
-      <PickLine sheet={undefined} error={pick.error} /></>
+      <PickLine sheet={undefined} error={pick.error} jobId="job-1" /></>
   }
 
   it('posts the run and intent, and refreshes the pick and the PSS/E listing', async () => {
@@ -89,11 +90,22 @@ describe('useChooseRow', () => {
   })
 })
 
+describe('PickLine', () => {
+  it('names the picked intent in the comparison words, and a pick from an earlier run', () => {
+    const { rerender } = render(<PickLine sheet={sheet()} error={null} jobId="job-1" />)
+    const line = () => screen.getByTestId('intent-pick-line').textContent
+    expect(line()).toContain('B. Keep diesel + MV smoothing BESS')
+    expect(line()).not.toContain('earlier')
+    rerender(<PickLine sheet={sheet()} error={null} jobId="job-2" />)
+    expect(line()).toContain('from an earlier comparison')
+  })
+})
+
 describe('ControlSettingsBlock', () => {
   it('a fresh pick shows its counts and downloads each file', async () => {
     const blob = new Blob(['x'])
     api.controlSettingsFile.mockResolvedValue({ blob, state: 'fresh' })
-    render(<ControlSettingsBlock name="Hub" sheet={sheet()} />)
+    render(wrap(<ControlSettingsBlock name="Hub" sheet={sheet()} />))
     expect((screen.getByTestId('sheet-counts')).textContent).toContain('3 set · 2 ok · 0 flagged · 1 not checked · 4 needs EMT')
     expect(screen.queryByTestId('sheet-stale')).toBeNull()
     expect(screen.queryByTestId('sheet-unknown')).toBeNull()
@@ -103,32 +115,32 @@ describe('ControlSettingsBlock', () => {
   })
 
   it('a stale pick names the sheet as out of date', () => {
-    render(<ControlSettingsBlock name="Hub" sheet={sheet({ state: 'stale' })} />)
-    expect((screen.getByTestId('sheet-stale')).textContent).toContain('control_settings.csv and control_settings.json is out of date')
+    render(wrap(<ControlSettingsBlock name="Hub" sheet={sheet({ state: 'stale' })} />))
+    expect((screen.getByTestId('sheet-stale')).textContent).toContain('control_settings.csv and control_settings.json are out of date')
   })
 
   it('an unknown pick says it was not checked, never fresh', () => {
-    render(<ControlSettingsBlock name="Hub" sheet={sheet({ state: 'unknown' })} />)
+    render(wrap(<ControlSettingsBlock name="Hub" sheet={sheet({ state: 'unknown' })} />))
     expect((screen.getByTestId('sheet-unknown')).textContent).toContain('Not checked against this run')
   })
 
   it('a non-pass or flagged pick shows', () => {
-    render(<ControlSettingsBlock name="Hub" sheet={sheet({ outcome: 'fail', sheet_ok: false, sheet_flag_count: 2 })} />)
+    render(wrap(<ControlSettingsBlock name="Hub" sheet={sheet({ outcome: 'fail', sheet_ok: false, sheet_flag_count: 2 })} />))
     expect(screen.getByText('Picked row did not pass its checks')).toBeTruthy()
     expect(screen.getByText('2 settings flagged')).toBeTruthy()
   })
 
   it('no pick and an unreadable pick say so and offer no download', () => {
-    const { rerender } = render(<ControlSettingsBlock name="Hub" sheet={sheet({ chosen: false, files: [] })} />)
+    const { rerender } = render(wrap(<ControlSettingsBlock name="Hub" sheet={sheet({ chosen: false, files: [] })} />))
     expect(screen.getByTestId('sheet-none')).toBeTruthy()
-    rerender(<ControlSettingsBlock name="Hub" sheet={sheet({ chosen: false, files: [], error: 'pick the row again' })} />)
+    rerender(wrap(<ControlSettingsBlock name="Hub" sheet={sheet({ chosen: false, files: [], error: 'pick the row again' })} />))
     expect((screen.getByTestId('sheet-unreadable')).textContent).toContain('pick the row again')
     expect(screen.queryByRole('button')).toBeNull()
   })
 
   it('a refused download shows the server reason', async () => {
     api.controlSettingsFile.mockRejectedValue({ response: { status: 409, data: new Blob([JSON.stringify({ detail: 'pick the row again' })]) } })
-    render(<ControlSettingsBlock name="Hub" sheet={sheet()} />)
+    render(wrap(<ControlSettingsBlock name="Hub" sheet={sheet()} />))
     await userEvent.click(screen.getByRole('button', { name: 'Download control_settings.json' }))
     expect((await screen.findByTestId('sheet-download-error')).textContent).toContain('pick the row again')
   })

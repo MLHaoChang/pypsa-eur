@@ -6,10 +6,16 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   campusApi, errorText, SHEET_ROW_STATUSES, type ControlSettingsSheet, type SheetFile,
 } from '../api/campusElectrical'
-import { intentComparisonApi, type DesignIntent, type IntentRow } from '../api/intentComparison'
+import { DESIGN_INTENTS, intentComparisonApi, type DesignIntent, type IntentRow } from '../api/intentComparison'
 import { bundleErrorMessage } from '../api/projects'
 import { Btn, Tag } from '../components/PageKit'
 import { downloadBlob } from './results/shared'
+
+/** "B. Keep diesel + MV smoothing BESS": the comparison's own words for an intent. */
+function intentWords(intent: string | null): string {
+  const label = DESIGN_INTENTS.find(d => d.id === intent)?.label
+  return label ? `${intent}. ${label}` : String(intent ?? '')
+}
 
 export const CONTROL_SETTINGS_KEY = (name: string) => ['campus-control-settings', name] as const
 
@@ -45,9 +51,9 @@ export function PickCell({ row, jobId, sheet, busy, onPick }: {
   return (
     <div className="mt-0.5" data-testid={`intent-pick-${row.intent}`}>
       {flags > 0 && (
-        <div className="text-warn" data-testid={`intent-sheet-flags-${row.intent}`}
-          title={row.sheet_flags?.join(' ')}>
+        <div className="text-warn" data-testid={`intent-sheet-flags-${row.intent}`}>
           Control settings: {flags} {flags === 1 ? 'setting' : 'settings'} flagged
+          <ul className="list-disc pl-4">{row.sheet_flags?.map((f, i) => <li key={i}>{f}</li>)}</ul>
         </div>)}
       {picked
         ? <Tag tone="accent">Control settings picked</Tag>
@@ -61,31 +67,37 @@ export function PickCell({ row, jobId, sheet, busy, onPick }: {
 }
 
 /** The line under the comparison table after a pick, or why it was refused. */
-export function PickLine({ sheet, error }: { sheet: ControlSettingsSheet | undefined; error: unknown }) {
+export function PickLine({ sheet, error, jobId }: {
+  sheet: ControlSettingsSheet | undefined; error: unknown; jobId: string | undefined
+}) {
   if (error) {
     return <p className="text-[11px] text-err" role="alert" data-testid="intent-pick-error">{errorText(error)}</p>
   }
   if (!sheet?.chosen) return null
   return (
     <p className="text-[11px] text-muted" data-testid="intent-pick-line">
-      Control settings picked: {sheet.intent}. Download the sheet with the PSS/E case in Results.
+      Control settings picked: {intentWords(sheet.intent)}
+      {sheet.job_id !== jobId && ', from an earlier comparison'}. Download the sheet with the PSS/E case in Results.
     </p>
   )
 }
 
-const STATE_COPY = 'is out of date: the network or the grid code changed since the comparison. Run the comparison again and pick a row.'
+const STATE_COPY = 'are out of date: the network or the grid code changed since the comparison. Run the comparison again and pick a row.'
 
 /** The sheet beside the PSS/E cases: the picked intent, whether it passed, its state against the latest run,
  *  its row-status counts and the two downloads. */
 export function ControlSettingsBlock({ name, sheet }: { name: string; sheet: ControlSettingsSheet | undefined }) {
+  const qc = useQueryClient()
   const [busy, setBusy] = useState<SheetFile | null>(null)
   const [failure, setFailure] = useState<string | null>(null)
   async function download(file: SheetFile) {
     setBusy(file)
     setFailure(null)
     try {
-      const { blob } = await campusApi.controlSettingsFile(name, file)
+      const { blob, state } = await campusApi.controlSettingsFile(name, file)
       downloadBlob(file, blob)
+      // The run moved since the listing was read: show its state now, beside the file just saved.
+      if (state !== sheet?.state) qc.invalidateQueries({ queryKey: ['campus-psse', name] })
     } catch (e) {
       setFailure(`${file} could not be downloaded. ${await bundleErrorMessage(e)}`)
     } finally {
@@ -107,11 +119,11 @@ export function ControlSettingsBlock({ name, sheet }: { name: string; sheet: Con
     body = (
       <>
         {sheet.state === 'stale' && (
-          <p data-testid="sheet-stale" className="text-[12px] text-warn border border-warn/40 rounded px-3 py-2 mb-2">
+          <p data-testid="sheet-stale" role="status" className="text-[12px] text-warn border border-warn/40 rounded px-3 py-2 mb-2">
             control_settings.csv and control_settings.json {STATE_COPY}
           </p>)}
         <div className="flex flex-wrap items-center gap-2 text-[12px]">
-          <span>Intent {sheet.intent}</span>
+          <span>{intentWords(sheet.intent)}</span>
           {!passed && <Tag tone="warn">Picked row did not pass its checks</Tag>}
           {flags > 0 && <Tag tone="warn">{flags} {flags === 1 ? 'setting' : 'settings'} flagged</Tag>}
           {sheet.state === 'unknown' && (
@@ -131,7 +143,7 @@ export function ControlSettingsBlock({ name, sheet }: { name: string; sheet: Con
     <div className="mt-3" data-testid="sheet-block">
       <p className="text-[12px] font-medium">Control-settings sheet</p>
       {body}
-      {failure && <p data-testid="sheet-download-error" className="text-[12px] text-warn mt-1">{failure}</p>}
+      {failure && <p data-testid="sheet-download-error" role="status" className="text-[12px] text-warn mt-1">{failure}</p>}
     </div>
   )
 }

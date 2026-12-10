@@ -397,7 +397,7 @@ function ResultTable({ rows, name, jobId }: { rows: IntentRow[]; name: string; j
           </tbody>
         </table>
       </div>
-      <PickLine sheet={sheet.data} error={pick.error} />
+      <PickLine sheet={sheet.data} error={pick.error} jobId={jobId} />
       {rows[0]?.basis_note && (
         <p className="text-[11px] text-muted" data-testid="intent-basis">
           Basis: {rows[0].basis_note}. Total cost is the LP total (capex plus yearly opex), not capex alone. Assumed values

@@ -2789,7 +2789,11 @@ def psse_bundles(project) -> dict:
     model set they cite, or why none (all None when the campus declares no plant); ``control_settings`` is
     `control_settings_sheet`."""
     listing = _bundles(project, cs.PSSE_DIR, PSSE_STATUS_FILE, extra=PSSE_CITATION_KEYS)
-    listing["control_settings"] = control_settings_sheet(project)     # the sheet beside the packs (DC 10a)
+    try:                                                            # the sheet beside the packs (DC 10a)
+        listing["control_settings"] = control_settings_sheet(project)
+    except Exception as exc:                                        # noqa: BLE001 - one block degrades, not the packs
+        logger.warning("control-settings sheet not listed", exc_info=True)
+        listing["control_settings"] = {**_NO_SHEET, "error": f"The control-settings sheet cannot be listed: {exc}"}
     return listing
 
 
@@ -2925,6 +2929,10 @@ def powerfactory_bundle_zip(project, name: str) -> tuple:
 
 #: The sheet's row statuses, in the order the listing counts them (`control_settings.FORMAT`).
 SHEET_STATUSES = ("set", "ok", "flagged", "not checked", "needs EMT")
+#: The listing of no pick (`control_settings_sheet`).
+_NO_SHEET = {"chosen": False, "error": None, "state": "unknown", "intent": None, "outcome": None, "sheet_ok": None,
+             "sheet_flag_count": None, "chosen_at": None, "job_id": None, "status_counts": dict.fromkeys(SHEET_STATUSES, 0),
+             "files": []}
 _SHEET_MEDIA = {"control_settings.csv": "text/csv; charset=utf-8", "control_settings.json": "application/json"}
 
 
@@ -2951,9 +2959,7 @@ def control_settings_sheet(project) -> dict:
 
     require_capacity_expansion(project)
     pdir = project_registry.project_dir(project)
-    out = {"chosen": False, "error": None, "state": chosen_sheet.UNKNOWN, "intent": None, "outcome": None,
-           "sheet_ok": None, "sheet_flag_count": None, "chosen_at": None, "job_id": None,
-           "status_counts": dict.fromkeys(SHEET_STATUSES, 0), "files": []}
+    out = {**_NO_SHEET, "status_counts": dict.fromkeys(SHEET_STATUSES, 0)}
     try:
         chosen = chosen_sheet.read_chosen(pdir)
     except chosen_sheet.ChosenUnreadable as exc:
@@ -3000,7 +3006,7 @@ def control_settings_file(project, name: str) -> tuple:
             raise chosen_sheet.ChosenUnreadable(f"{name} no longer matches the picked row: pick the row again.")
     except chosen_sheet.ChosenUnreadable as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
-    except OSError as exc:
+    except (OSError, KeyError, TypeError) as exc:
         raise HTTPException(status_code=409, detail=f"The picked control-settings sheet cannot be read: {exc}") from exc
     network, grid_code = _run_pins(project)
     return data, _SHEET_MEDIA[name], chosen_sheet.stale(chosen, network_sha256=network, grid_code=grid_code)

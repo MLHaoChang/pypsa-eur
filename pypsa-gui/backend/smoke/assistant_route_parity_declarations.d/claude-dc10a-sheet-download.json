@@ -9,6 +9,12 @@
    "method": "GET",
    "path": "/api/campus-electrical/{name}/control-settings/{file}",
    "reason": "binary-transfer"
+  },
+  {
+   "method": "POST",
+   "path": "/api/projects/{name}/intent-comparison/choose",
+   "reason": "ui-pointer",
+   "decision": "AS19-POINTER-1"
   }
  ]
 }

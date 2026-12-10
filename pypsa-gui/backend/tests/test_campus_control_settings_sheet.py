@@ -31,7 +31,9 @@ def _run(row, network=FP["network_sha256"], grid=FP["grid_code"]):
     run.mkdir(parents=True, exist_ok=True)
     (run / ce.cs.CAMPUS_MANIFEST).write_text(json.dumps({"network_sha256": network}))
     if grid is not None:
-        (run / ce.PROFILE_USED_FILE).write_text(json.dumps({"profile": grid, "sha256": "c" * 64}))
+        (run / ce.PROFILE_USED_FILE).write_text(
+            json.dumps({"profile": grid, "sha256": "c" * 64})
+        )
 
 
 def _pick(row, intent="A", rows=None):
@@ -41,7 +43,12 @@ def _pick(row, intent="A", rows=None):
 def test_no_pick_lists_unknown_and_nothing_to_download(hub):
     _run(hub)
     s = ce.control_settings_sheet(hub)
-    assert s["chosen"] is False and s["state"] == C.UNKNOWN and s["files"] == [] and s["error"] is None
+    assert (
+        s["chosen"] is False
+        and s["state"] == C.UNKNOWN
+        and s["files"] == []
+        and s["error"] is None
+    )
     with pytest.raises(HTTPException) as exc:
         ce.control_settings_file(hub, C.SHEET_CSV)
     assert exc.value.status_code == 404
@@ -54,7 +61,11 @@ def test_a_pick_matching_the_run_is_fresh_with_its_row_statuses(hub):
     assert s["chosen"] is True and s["state"] == C.FRESH
     assert s["job_id"] == chosen["job_id"] == "job-1"
     assert (s["intent"], s["outcome"], s["sheet_ok"], s["sheet_flag_count"]) == (
-        "B", chosen["outcome"], chosen["sheet_ok"], chosen["sheet_flag_count"])
+        "B",
+        chosen["outcome"],
+        chosen["sheet_ok"],
+        chosen["sheet_flag_count"],
+    )
     rows = json.loads((C.sheet_dir(_pdir(hub)) / C.SHEET_JSON).read_text())["rows"]
     assert sum(s["status_counts"].values()) == len(rows) > 0
     for st in ce.SHEET_STATUSES:
@@ -63,8 +74,12 @@ def test_a_pick_matching_the_run_is_fresh_with_its_row_statuses(hub):
     assert all(f["size"] > 0 for f in s["files"])
 
 
-@pytest.mark.parametrize("network, grid", [("f" * 64, FP["grid_code"]), (FP["network_sha256"], "other-code")])
-def test_a_run_on_another_network_or_grid_code_marks_the_sheet_stale(hub, network, grid):
+@pytest.mark.parametrize(
+    "network, grid", [("f" * 64, FP["grid_code"]), (FP["network_sha256"], "other-code")]
+)
+def test_a_run_on_another_network_or_grid_code_marks_the_sheet_stale(
+    hub, network, grid
+):
     _pick(hub)
     _run(hub, network=network, grid=grid)
     assert ce.control_settings_sheet(hub)["state"] == C.STALE
@@ -96,7 +111,9 @@ def test_a_flagged_pick_of_a_failing_row_says_so(hub):
     assert (s["outcome"], s["sheet_ok"], s["sheet_flag_count"]) == ("fail", False, 1)
 
 
-@pytest.mark.parametrize("name, media", [(C.SHEET_CSV, "text/csv"), (C.SHEET_JSON, "application/json")])
+@pytest.mark.parametrize(
+    "name, media", [(C.SHEET_CSV, "text/csv"), (C.SHEET_JSON, "application/json")]
+)
 def test_the_download_serves_the_picked_bytes(hub, name, media):
     _run(hub)
     chosen = _pick(hub)
@@ -105,7 +122,9 @@ def test_the_download_serves_the_picked_bytes(hub, name, media):
     assert got_media.startswith(media) and state == C.FRESH
 
 
-@pytest.mark.parametrize("name", ["chosen.json", "../network.nc", "control_settings.txt", ""])
+@pytest.mark.parametrize(
+    "name", ["chosen.json", "../network.nc", "control_settings.txt", ""]
+)
 def test_only_the_two_sheet_files_are_served(hub, name):
     _pick(hub)
     with pytest.raises(HTTPException) as exc:
@@ -121,7 +140,12 @@ def test_a_sheet_file_changed_after_the_pick_is_refused_and_listed_unreadable(hu
         ce.control_settings_file(hub, C.SHEET_JSON)
     assert exc.value.status_code == 409 and "pick the row again" in exc.value.detail
     s = ce.control_settings_sheet(hub)
-    assert s["chosen"] is False and s["state"] == C.UNKNOWN and s["files"] == [] and "pick the row again" in s["error"]
+    assert (
+        s["chosen"] is False
+        and s["state"] == C.UNKNOWN
+        and s["files"] == []
+        and "pick the row again" in s["error"]
+    )
 
 
 def test_the_psse_listing_carries_the_sheet_with_or_without_a_run(hub):
@@ -129,13 +153,20 @@ def test_the_psse_listing_carries_the_sheet_with_or_without_a_run(hub):
     _pick(hub)
     listing = ce.psse_bundles(hub)
     assert listing["has_run"] is False
-    assert listing["control_settings"]["chosen"] is True and listing["control_settings"]["state"] == C.UNKNOWN
+    assert (
+        listing["control_settings"]["chosen"] is True
+        and listing["control_settings"]["state"] == C.UNKNOWN
+    )
 
 
-def test_the_route_serves_the_file_with_its_state(client, _auth_db, seeded_identity, monkeypatch):
+def test_the_route_serves_the_file_with_its_state(
+    client, _auth_db, seeded_identity, monkeypatch
+):
     _engine, session_local = _auth_db
     with session_local() as db:
-        project_registry.create_root(db, db.get(User, seeded_identity["user_id"]), "Sheet Hub")
+        project_registry.create_root(
+            db, db.get(User, seeded_identity["user_id"]), "Sheet Hub"
+        )
     calls = []
 
     def fake(project, name):
@@ -143,8 +174,32 @@ def test_the_route_serves_the_file_with_its_state(client, _auth_db, seeded_ident
         return b"id,status\r\n", "text/csv; charset=utf-8", C.STALE
 
     monkeypatch.setattr(ce, "control_settings_file", fake)
-    resp = client.get(f"/api/campus-electrical/Sheet Hub/control-settings/{C.SHEET_CSV}")
+    resp = client.get(
+        f"/api/campus-electrical/Sheet Hub/control-settings/{C.SHEET_CSV}"
+    )
     assert resp.status_code == 200, resp.text
     assert resp.content == b"id,status\r\n" and calls == [C.SHEET_CSV]
     assert resp.headers["x-sheet-state"] == C.STALE
     assert C.SHEET_CSV in resp.headers["content-disposition"]
+
+
+def test_a_pick_with_no_file_record_is_refused_not_a_500(hub, monkeypatch):
+    _pick(hub)
+    monkeypatch.setattr(C, "read_chosen", lambda d: {"fingerprint": dict(FP)})
+    with pytest.raises(HTTPException) as exc:
+        ce.control_settings_file(hub, C.SHEET_CSV)
+    assert exc.value.status_code == 409
+
+
+def test_a_failing_sheet_degrades_its_block_not_the_pack_listing(hub, monkeypatch):
+    def boom(project):
+        raise RuntimeError("disk on fire")
+
+    monkeypatch.setattr(ce, "control_settings_sheet", boom)
+    listing = ce.psse_bundles(hub)
+    assert listing["has_run"] is False and listing["bundles"] == []
+    assert (
+        listing["control_settings"]["chosen"] is False
+        and "disk on fire" in listing["control_settings"]["error"]
+    )
+    assert listing["control_settings"]["state"] == C.UNKNOWN
