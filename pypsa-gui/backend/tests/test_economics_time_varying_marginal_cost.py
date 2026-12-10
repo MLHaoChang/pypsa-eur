@@ -342,3 +342,17 @@ def test_compare_opex_reconciles_to_the_lp_objective_with_negative_static_and_ho
     opex = sum(c["opex_meur"]["total"] for c in econ["by_carrier"].values())
     assert econ["by_carrier"]["subsidised"]["opex_meur"]["total"] < 0
     assert opex == pytest.approx(float(n.objective) / 1e6, rel=1e-9)
+
+
+def test_an_infinite_hour_on_a_split_storage_books_only_that_hour_as_nothing():
+    """The split-storage walk follows the shared VOM rule too: one inf hour on the discharger
+    drops that hour, not the whole group (GK B on #2527)."""
+    n, _dis, store = _split_storage_network()
+    p0 = n.links_t.p0["bat discharger"]
+    hour = p0.abs().idxmax()
+    assert p0[hour] != 0
+    vom = n.links_t.marginal_cost["bat discharger"].copy()
+    n.links_t.marginal_cost.loc[hour, "bat discharger"] = float("inf")
+    w = n.snapshot_weightings.objective
+    dis = (p0 * vom * w).drop(hour).sum()
+    assert _gen_cost_meur(n, "battery") == pytest.approx((dis + store) / 1e6, rel=1e-6)

@@ -282,3 +282,25 @@ def test_each_period_counts_output_on_the_generators_weight_in_both_figures():
         assert entry.lcoh_eur_per_mwh.by_period[str(period)] == pytest.approx(
             got_lcoh["lcoh_eur_per_mwh_h2"]
         )
+
+
+def test_a_non_finite_static_vom_books_nothing_in_either_figure():
+    n = _network(hourly=None, static=STATIC_VOM)
+    n.links.loc["electrolyser", "marginal_cost"] = math.inf
+    row, entry = _lcoh_row(n), _econ_entry(n)
+    assert row["vom_cost_eur"] == 0.0
+    assert entry.opex_meur.total == 0.0
+    assert entry.lcoh_eur_per_mwh.total == pytest.approx(row["lcoh_eur_per_mwh_h2"])
+
+
+@pytest.mark.parametrize("eff", [-EFF, 0.0, math.nan])
+def test_an_unusable_efficiency_is_read_the_same_way_in_both_figures(eff):
+    # Compare used |eff|, lcoh.py 1.0 for eff <= 0: the two counts differed for such a link.
+    # Set after the solve: the LP would not run with it, a stored network may carry it.
+    n = _network()
+    n.links.loc["electrolyser", "efficiency"] = eff
+    row, entry = _lcoh_row(n), _econ_entry(n)
+    want_mwh = _hand_output_mwh(n) / EFF  # read as efficiency 1
+    assert row["h2_produced_mwh"] == pytest.approx(want_mwh)
+    assert entry.output_gwh.total * 1000.0 == pytest.approx(want_mwh)
+    assert entry.lcoh_eur_per_mwh.total == pytest.approx(row["lcoh_eur_per_mwh_h2"])

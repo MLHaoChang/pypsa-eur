@@ -74,7 +74,8 @@ def link_output_t(p0: pd.Series, efficiency: float, energy_weights: pd.Series) -
 
     Reports issue 18: the LCOH denominator. Only p0 > 0 produces (a reverse-flow hour is the
     link running backwards, not output), and output is energy, so it takes the generators
-    weight (`snapshot_weights(n, "generators")`), not the objective one. Shared by this
+    weight (`snapshot_weights(n, "generators")`, `_build_snapshot_weights(n, "generators")` here),
+    not the objective one. Shared by this
     module's per-asset LCOH and `services.results.lcoh`, so the two EUR/MWh figures agree.
     """
     return p0.clip(lower=0) * efficiency * energy_weights
@@ -528,25 +529,22 @@ def _compute_economics_summary(n, periods, is_multi, has_solve, prices_from_stat
         for e in flows:
             terms = [(n.links, p0, e.charger, "links"), (n.links, p0, e.discharger, "links"),
                      (n.stores, store_p, e.name, "stores")]
-            vom_t = pd.Series(0.0, index=sns)
+            group_vom = pd.Series(0.0, index=sns)
             for df, flow, name, component in terms:
-                mc_t = _mc_series(component, name)
-                if mc_t is not None and flow is not None and name in flow.columns:
-                    vom_t = vom_t + flow[name].reindex(sns).fillna(0.0).astype(float) * mc_t
+                if flow is None or name not in flow.columns:
                     continue
                 try:
                     mc = float(df.at[name, "marginal_cost"]) if "marginal_cost" in df.columns else 0.0
                 except (TypeError, ValueError):
                     mc = 0.0
-                if not _math.isfinite(mc) or mc == 0 or flow is None or name not in flow.columns:
-                    continue
-                vom_t = vom_t + flow[name].reindex(sns).fillna(0.0).astype(float) * mc
-            vom_t = vom_t * weights
-            total = float(vom_t.sum())
-            if not _math.isfinite(total) or total == 0:
+                # The shared rule (`vom_t`): a non-finite hour books only itself (GK B on #2527).
+                group_vom = group_vom + vom_t(flow[name].reindex(sns).fillna(0.0).astype(float),
+                                              _mc_series(component, name), mc, weights)
+            total = float(group_vom.sum())
+            if total == 0:
                 continue
             b = _bucket((e.carrier or "unknown").lower())
-            pp = _per_period_groupby(vom_t, sns, is_multi)
+            pp = _per_period_groupby(group_vom, sns, is_multi)
             _accum(b["opex_eur"], total, pp)
             _accum(b["gen_cost_eur"], total, pp)
 
@@ -773,9 +771,9 @@ def _compute_economics_summary(n, periods, is_multi, has_solve, prices_from_stat
                     eff = float(row.get("efficiency", 1.0) or 1.0)
                 except (TypeError, ValueError):
                     eff = 1.0
-                if not _math.isfinite(eff):
-                    eff = 1.0
-                output_t = link_output_t(p0_series, abs(eff), energy_weights)
+                if not _math.isfinite(eff) or eff <= 0:
+                    eff = 1.0               # as services.results.lcoh does, so the two counts agree
+                output_t = link_output_t(p0_series, eff, energy_weights)
                 output_mwh_total = float(output_t.sum())
                 if output_mwh_total <= 1e-6:
                     continue

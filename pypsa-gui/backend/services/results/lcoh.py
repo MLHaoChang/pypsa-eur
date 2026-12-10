@@ -274,7 +274,6 @@ def compute_lcoh(n, cfg, *, result_df, price_limit=...):
             except Exception:
                 elec_cost = 0.0
 
-
         # Horizon-total CAPEX for the LCOH numerator — annualised €/yr × total
         # operational years across all investment periods. Keeps the
         # ratio's units consistent (€ / MWh_H2) regardless of horizon length.
@@ -288,7 +287,7 @@ def compute_lcoh(n, cfg, *, result_df, price_limit=...):
 
         # Per-period breakdown for the Economics tab's period selector. For
         # each investment period:
-        #   - h2[P]  = Σ consume × weight over snapshots in P
+        #   - h2[P]  = Σ link_output_t (p0⁺ × eff × generators weight) over snapshots in P
         #   - elec[P] = Σ consume × bus0_price × weight over snapshots in P
         #   - vom[P] = Σ |p0| × mc × weight over snapshots in P
         #   - capex[P] = annuitised cc × p_nom_opt × ipw.years[P]
