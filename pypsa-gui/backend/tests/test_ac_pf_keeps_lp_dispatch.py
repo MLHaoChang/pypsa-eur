@@ -600,6 +600,28 @@ def test_a_legacy_project_without_its_lp_record_says_so(
     assert _flow_warnings() == 1
 
 
+def test_a_legacy_flowed_project_re_solved_with_the_lp_only_is_not_disclosed(
+    client, site, bound_ctx, monkeypatch, project_storage_dir
+):
+    """Issue 60: the LP never writes |V|, so a stale |V| from an earlier flow
+    is no evidence that a save after an LP-only solve holds the flow's tables."""
+    import json
+
+    from services import change_log_service
+
+    _legacy_save(client, site, monkeypatch, project_storage_dir, "pf_legacy_lp_only")
+    project_dir = project_storage_dir("pf_legacy_lp_only")
+    (project_dir / "results_state.pkl").unlink()
+    meta_path = project_dir / "metadata.json"
+    meta = json.loads(meta_path.read_text())
+    assert "ac_pf" in meta["condition"], "fixture: the last solve was a flow"
+    meta["condition"] = "optimal"  # the LP-only re-solve's condition
+    meta_path.write_text(json.dumps(meta))
+    change_log_service.clear()
+    _reopen(client, "pf_legacy_lp_only")
+    assert _flow_warnings() == 0
+
+
 def _flow_warnings() -> int:
     from services import change_log_service
 

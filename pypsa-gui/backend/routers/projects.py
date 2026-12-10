@@ -762,9 +762,13 @@ def _keep_lp_dispatch(data: dict, project_name: str, project_dir: pathlib.Path, 
             return
         if _read_meta(project_dir).get(LP_DISPATCH_SAVED) is True:
             return
-        # The LP never writes |V| and a PF-SAVE-1 save holds it empty, so a
-        # saved |V| means the saved tables are a flow's (standalone or chained).
-        from_flow = "ac_pf" in str(ctx.solver_state.get("condition") or "") or (
+        # The saved condition names the last solve: `ac_pf` in it is a flow
+        # (standalone or chained), anything else is an LP-only solve, whose
+        # tables are the LP's even when an earlier flow's |V| is still there.
+        # Only a project with no condition falls back to |V|, which the LP
+        # never writes and a PF-SAVE-1 save holds empty.
+        condition = str(ctx.solver_state.get("condition") or "")
+        from_flow = ("ac_pf" in condition) if condition else (
             not ctx.network.buses_t.v_mag_pu.columns.empty
         )
     if from_flow:
