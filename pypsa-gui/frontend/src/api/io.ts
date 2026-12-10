@@ -10,8 +10,11 @@ export interface ResultsWorkbookView {
 
 /** The run a results workbook holds: the latest completed run; null when none is recorded. */
 export interface ResultsWorkbookRun { run_id: string; started_at: string | null }
-/** `blocked`: why the workbook cannot be exported, in the route's own words (a kept run out of date). */
-export interface ResultsWorkbookListing { views: ResultsWorkbookView[]; run: ResultsWorkbookRun | null; blocked?: string | null }
+/** `blocked`: why the workbook cannot be exported, in the route's own words (a kept run out of date).
+ *  `stored_export`: that run exports as it was solved, from its own solve snapshot, on request (RPT-09-SNAP-1). */
+export interface ResultsWorkbookListing {
+  views: ResultsWorkbookView[]; run: ResultsWorkbookRun | null; blocked?: string | null; stored_export?: boolean
+}
 
 export const EXPORT_TIMEOUT_MS = 600000
 
@@ -49,7 +52,8 @@ export const ioApi = {
   /** The result views a workbook can hold; `selected` = included by the project's cards. */
   /** No error toast: the chooser says in place that the tabs could not be listed. */
   resultsWorkbookViews: () => client.get<ResultsWorkbookListing>('/results/workbook/views', { skipErrorToast: true })
-    .then((r): ResultsWorkbookListing => ({ views: r.data.views, run: r.data.run ?? null, blocked: r.data.blocked ?? null })),
+    .then((r): ResultsWorkbookListing => ({ views: r.data.views, run: r.data.run ?? null, blocked: r.data.blocked ?? null,
+      stored_export: r.data.stored_export === true })),
   /** The results workbook (RW-TABS-1): the cards' views plus `views`, or every view with `all`; `stored`
    *  exports the stored run although the inputs changed (About says so). Null before a solve (204). A refusal
    *  carries the backend's sentence in its Blob body; one that `stored` lifts throws `WorkbookStaleError`. */
