@@ -115,6 +115,11 @@ git fetch -q "$remote" \
   "+refs/heads/$base_branch:$base_ref" \
   "+${PREMERGE_HEAD_REF:-refs/pull/$pr/head}:$pr_ref"
 
+# The additive-contract test compares with BASE, which a shallow clone lacks: fetch it,
+# and make the test fail rather than skip if it is still missing.
+export PREMERGE=1
+git fetch -q --no-tags --depth=1 "$remote" e4195e828ed50c4c1bd1b814f2eddbf6a2e4377c 2>/dev/null || true
+
 head=$(git rev-parse "$pr_ref")
 master=$(git rev-parse "$base_ref")
 mbase=$(git merge-base "$master" "$head")
