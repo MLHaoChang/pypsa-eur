@@ -668,12 +668,20 @@ def _solve_read_config(cfg) -> dict:
     tariff or reserve price in another currency before the solve). The rest is
     read only by the investment case, which keys on it itself, so a finance edit
     leaves the optimisation current (finance-2 walkthrough 05). A project
-    without finance inputs keeps its null, and so hashes as it always has."""
+    without finance inputs keeps its null, and so hashes as it always has.
+
+    The finance keys kept are those `commercial.field_tags.FINANCE_TAGS` tags as
+    read by the LP (GK B F1). Recipe v2 is frozen (FP-OLD-1), so
+    `tests/test_finance_not_in_solve_fingerprint.py` pins that set: a retag
+    needs a new recipe, never a changed v2."""
     from services.commercial.binding import project_currency
+    from services.commercial.field_tags import FINANCE_TAGS
 
     d = goal_free_config(cfg)
-    if d.get("finance") is not None:
-        d["finance"] = {"currency": project_currency(d["finance"])}
+    finance = d.get("finance")
+    if finance is not None:
+        d["finance"] = {key: project_currency(finance) if key == "currency" else finance.get(key)
+                        for key, tag in sorted(FINANCE_TAGS.items()) if tag.cls != "commercial"}
     return d
 
 
@@ -703,6 +711,8 @@ def _keep_every_series(n, key, series) -> bool:
 # Append-only in meaning: a new recipe goes in front, an old one is never edited (its digests are pinned by
 # `tests/fixtures/input_fingerprint_v1/`, MASTER-FIXTURE-IMMUTABLE-1).
 INPUT_RECIPES: tuple[InputRecipe, ...] = (
+    # finance-2 05: the finance inputs cut to the currency, a subset of v1's whole finance block.
+    InputRecipe(2, _solve_read_config, _keep_every_series, narrows_previous=True),
     InputRecipe(1, goal_free_config, _keep_every_series, narrows_previous=False),  # the first: nothing older
 )
 

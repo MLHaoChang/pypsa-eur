@@ -15,24 +15,41 @@ import pytest
 import pypsa
 
 from services.solver_service import SolverConfig
-from services.workflow_tools import _network_input_fingerprint
+from services.workflow_tools import _network_input_fingerprint, matching_input_fingerprint
 
 MASTER_FP_NO_FINANCE = (
     "cb7e3586f1f0156d642e279a38539c7d5ca773cf27b6e44c96e825e1f08ae0ef",
     "621e5b52aaadd4d26750f0914781d28e5d05303e83839fe5769fc29e3a67add1",
 )
 FINANCE = {"currency": "EUR", "analysis_years": 25}
+# The same network with FINANCE, stamped on master b54525db (recipe v1, whole finance block hashed).
+MASTER_FP_FINANCE = (
+    "c55272123060e3d8528e5ac4f5adf808456c6632087a3f1f87a0547cd0ef553a",
+    "f499ef6dc5b2a22848b0b27eb875441a4cb06a2845edb62c49299ce710819174",
+)
 
 
-def _fps(cfg):
+def _ctx(cfg):
     n = pypsa.Network()
     n.set_snapshots(pd.date_range("2030-01-01", periods=3, freq="h"))
     n.add("Bus", "b")
     n.add("Generator", "g", bus="b", p_nom=10.0)
-    ctx = types.SimpleNamespace(
+    return types.SimpleNamespace(
         network=n, solver_state={"solver_config": cfg}, user_ts={}, storage_dir=None
     )
+
+
+def _fps(cfg):
+    ctx = _ctx(cfg)
     return _network_input_fingerprint(ctx), _network_input_fingerprint(ctx, exact=True)
+
+
+def _reads(cfg, recorded):
+    """What each form's compare site sees for `recorded` (FP-OLD-1)."""
+    ctx = _ctx(cfg)
+    return tuple(
+        matching_input_fingerprint(ctx, rec, exact=exact) for rec, exact in zip(recorded, (False, True))
+    )
 
 
 def test_a_project_without_finance_inputs_keeps_masters_fingerprint():
@@ -115,3 +132,22 @@ def test_a_finance_edit_stales_the_case_only_and_one_case_run_clears_it(client, 
 
     _solve(client)
     assert ctx.network.objective == objective
+
+
+def test_a_finance_project_stamped_on_master_stays_current():
+    """FP-OLD-1: v2 narrows v1, so a v1 stamp of unchanged inputs vouches; a finance edit made before the
+    first re-solve still moves v1's digest, so that stamp reads stale until the solve restamps it under v2."""
+    cfg = SolverConfig(finance=FINANCE)
+    assert _fps(cfg) != MASTER_FP_FINANCE  # the newest recipe hashes the currency only
+    assert _reads(cfg, MASTER_FP_FINANCE) == MASTER_FP_FINANCE
+    edited = SolverConfig(finance={**FINANCE, "analysis_years": 30})
+    assert _reads(edited, MASTER_FP_FINANCE) == _fps(edited) != MASTER_FP_FINANCE
+    assert _reads(edited, _fps(cfg)) == _fps(cfg)  # a v2 stamp stays current
+
+
+def test_recipe_v2_keeps_the_finance_fields_tagged_lp_input_which_are_the_currency_alone():
+    """GK B F1 derives v2's kept finance keys from the field tags; v2 is frozen (FP-OLD-1), so a retag that
+    changes this set must come with a new recipe in front, never a changed v2."""
+    from services.commercial.field_tags import FINANCE_TAGS
+
+    assert sorted(k for k, t in FINANCE_TAGS.items() if t.cls != "commercial") == ["currency"]
