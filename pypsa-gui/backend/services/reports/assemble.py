@@ -468,16 +468,21 @@ def _option_ranking_section(r: Any, extra_tables: dict[str, Table]) -> Section:
                                         TableRef(table_id=OR.SECTION_ID)])
 
 
-_PLAIN_LEADS = ("Investment case", "Islanding and control", "Grid readiness", "tea", "fmea_top")
+_PLAIN_LEADS = ("Investment case", "Islanding and control", "Grid readiness")
 
 
 def _plain_line(text: str) -> str:
     """A chapter caveat line without its em-dash lead-in (reports issue 16): the chapter name takes a
-    colon, and so do the engine-note, class-B, tea and "not established" lines. Other lines keep
-    their wording."""
+    colon. An engine section id ("tea", "fmea_top") leads with that section's reader title, and a
+    "not established" line takes the colon too. Other lines keep their wording."""
     head, sep, rest = text.partition(" — ")
-    plain = head in _PLAIN_LEADS or rest.startswith("not established (")
-    return head + ": " + rest if sep and plain else text
+    if not sep:
+        return text
+    if head in SECTION_TITLES and head not in _PLAIN_LEADS:
+        head = SECTION_TITLES[head]
+    elif not (head in _PLAIN_LEADS or rest.startswith("not established (")):
+        return text
+    return head + ": " + rest
 
 
 def _right_columns(table_id: str, columns: list[str]) -> list[int]:

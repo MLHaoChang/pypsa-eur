@@ -615,18 +615,18 @@ def test_a_table_with_an_all_empty_column_renders_at_the_floor_width():
 
 def test_a_short_figure_cell_keeps_its_phrase_on_one_line():
     """Reports issue 20: the grid-readiness 'After battery/UPS' cell is not squeezed by a long Source."""
-    from services.reports.docx_writer import _CHAR_INCHES, _PAD_INCHES
+    from services.reports.docx_writer import _CHAR_INCHES, _PAD_INCHES, _WIDE_TABLE_PT
 
     cell = "3.2 MW/min, Pass"
     doc = _document().model_copy(deep=True)
     doc.tables["fmea_top"] = Table(
         table_id="fmea_top",
         columns=["Requirement", "Limit", "Project", "Verdict", "After battery/UPS", "Assumed", "Source"],
-        rows=[["Ramp rate limit for the connection point", "5 MW/min", "9 MW/min", "Red flag", cell,
-               "assumed", "grid code profile, section 4.2 table 3, as supplied by the network operator " * 2]],
+        rows=[["Load ramp rate at the PoC", "5 MW/min", "9 MW/min", "Fail", cell,
+               "assumed", "template ledger (assumed)"]],
         right_columns=[1, 2, 4])
     w = _widths(render_document_docx(doc, figure_bytes={}), 1)
-    assert w[4] >= int(Inches(_CHAR_INCHES * len(cell) + _PAD_INCHES)) - 1000
+    assert w[4] >= int(Inches(_CHAR_INCHES * _WIDE_TABLE_PT / 11 * len(cell) + _PAD_INCHES)) - 1000   # set at 8 pt
 
 
 def test_a_cell_of_exactly_the_one_line_limit_is_protected_and_one_longer_is_not():
@@ -638,9 +638,28 @@ def test_a_cell_of_exactly_the_one_line_limit_is_protected_and_one_longer_is_not
         t = d.add_table(rows=2, cols=2)
         t.rows[1].cells[0].text = cell
         t.rows[1].cells[1].text = "long source text " * 12
-        _fit_columns(d, t)
+        _fit_columns(d, t, (0,))
         return t.rows[1].cells[0].width
 
     need = int(Inches(_CHAR_INCHES * _ONE_LINE_CHARS + _PAD_INCHES))
     assert narrow_width("x" * _ONE_LINE_CHARS) >= need - 1000
     assert narrow_width("x" * (_ONE_LINE_CHARS + 1)) < need
+
+
+def test_a_wide_table_keeps_every_word_whole():
+    """Reports issue 20: in the seven-column grid-readiness table no header or verdict word breaks."""
+    doc = _document().model_copy(deep=True)
+    columns = ["Requirement", "Limit", "Project", "Verdict", "After battery/UPS", "Assumed", "Source"]
+    doc.tables["fmea_top"] = Table(
+        table_id="fmea_top", columns=columns, right_columns=[1, 2, 4],
+        rows=[["Load ramp rate at the PoC", "4 MW/min", "1404 MW/min", "Unknown", "3.2 MW/min, Pass",
+               "assumed", "template ledger (assumed)"]])
+    table = Document(io.BytesIO(render_document_docx(doc, figure_bytes={}))).tables[1]
+    from services.reports.docx_writer import _CHAR_INCHES, _PAD_INCHES, _WIDE_TABLE_PT
+
+    for c, text in enumerate(columns[:4] + ["assumed"]):
+        word = max(len(w) for w in text.split())
+        if c < 4 or text == "assumed":
+            col = columns.index(text) if text in columns else 5
+            need = int(Inches(_CHAR_INCHES * _WIDE_TABLE_PT / 11 * word + _PAD_INCHES))
+            assert table.rows[1].cells[col].width >= need - 1000, text

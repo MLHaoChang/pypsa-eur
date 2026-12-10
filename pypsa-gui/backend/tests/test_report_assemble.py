@@ -427,7 +427,7 @@ def test_a_list_of_like_records_is_a_table_not_json():
 # ── saved Results charts (ui-modern 02 slice 7a) ─────────────────────────
 
 
-MASTER_GOLDEN = "32d5cc4e6ea22b9ae82b38f9e8124a30fb4f88e4d6b10d993b6fff623f978143"
+MASTER_GOLDEN = "bb1ab14d1688d1829471ac1e64bf9565e3e3f958f2eb09730d612c88469cfb4e"
 
 
 def test_only_the_figure_name_moved_the_golden(monkeypatch):
@@ -450,7 +450,7 @@ def test_no_saved_charts_leaves_the_document_byte_equal_to_masters():
 
     from services.reports.chart_snapshots import ReportFigures
 
-    golden = "bfc63e88ed7b55186f4b7460e0822ba6e99fc4fc6785fed5e3db49cbad3ddcb9"
+    golden = "b5f025ce43c3d76ae06cf14e79e5fafeaf21af2b15eedae8dad8f47f9663a413"
     ev = collect_evidence(study_report=None, eh_report=_populated(), worksheet=_worksheet())
     for pngs in ({}, ReportFigures({}, [])):
         doc = evidence_only_document(ev, title="Client report", report_id="0123456789abcdef", figure_pngs=pngs)
@@ -521,8 +521,12 @@ def test_display_lines_and_headline_labels_leave_the_hash_alone():
     from services.reports import assemble as A
 
     assert A._plain_line("Investment case — the inputs changed.") == "Investment case: the inputs changed."
-    assert A._plain_line("tea — LCOH skipped: no links") == "tea: LCOH skipped: no links"
-    assert A._plain_line("fmea_top — the class-B Link sweep was not run.") == "fmea_top: the class-B Link sweep was not run."
+    assert A._plain_line("tea — LCOH skipped: no links") == (
+        "Techno-economic summary (LCOE / LCOH): LCOH skipped: no links")
+    assert A._plain_line("fmea_top — the class-B Link sweep was not run.") == (
+        "Residual failure modes (FMEA top-N): the class-B Link sweep was not run.")
+    assert A._plain_line("cost — the engine's own standing note, which travels with this result: x") == (
+        "Cost at target: the engine's own standing note, which travels with this result: x")
     assert A._plain_line("Q — not established (x was never run)") == "Q: not established (x was never run)"
     assert A._plain_line("Name the engine — and its fidelity") == "Name the engine — and its fidelity"
     ev = collect_evidence(study_report=None, eh_report=_populated(), worksheet=_worksheet())

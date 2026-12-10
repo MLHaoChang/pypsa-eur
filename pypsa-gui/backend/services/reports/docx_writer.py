@@ -47,7 +47,7 @@ from typing import Any
 from docx import Document
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
-from docx.shared import Inches, RGBColor
+from docx.shared import Inches, Pt, RGBColor
 
 from models.report import (
     Bullets,
@@ -148,10 +148,12 @@ def _caption(doc, text: str):
     _para(doc, text, CAPTION_STYLE)
 
 
-_ONE_LINE_CHARS, _CHAR_INCHES, _PAD_INCHES = 26, 0.075, 0.15
+_ONE_LINE_CHARS, _CHAR_INCHES, _PAD_INCHES = 26, 0.09, 0.18
+_WIDE_TABLE_COLUMNS, _WIDE_TABLE_PT = 6, 8
 
 
-def _fit_columns(doc, table) -> None:
+def _fit_columns(doc, table, figure_columns: tuple[int, ...] = (), char_inches: float = _CHAR_INCHES,
+                 word_floor: bool = False) -> None:
     """Column widths in proportion to the longest cell, so a long source text is not squeezed into
     a narrow last column and split mid-word (reports issue 06). Every column keeps a floor."""
     ncols = len(table.columns)
@@ -171,18 +173,20 @@ def _fit_columns(doc, table) -> None:
     # A short cell ("3.2 MW/min, Pass") keeps its phrase on one line (reports issue 20): a column
     # squeezed below the width its text needs is raised to it, and the long-text columns give it up.
     longest = [max(len(r.cells[c].text) for r in table.rows) for c in range(ncols)]
-    need = {c: int(Inches(_CHAR_INCHES * longest[c] + _PAD_INCHES))
-            for c in range(ncols) if longest[c] <= _ONE_LINE_CHARS}
-    short = [c for c in need if widths[c] < need[c]]
-    donors = [c for c in range(ncols) if c not in need and widths[c] > need.get(c, 0)]
-    if short and donors:
-        deficit = sum(need[c] - widths[c] for c in short)
-        give = sum(widths[c] for c in donors)
-        if deficit < give * 0.75:
-            for c in short:
-                widths[c] = need[c]
-            for c in donors:
-                widths[c] -= int(deficit * widths[c] / give)
+    word = [max(len(w) for r in table.rows for w in r.cells[c].text.split() or [""]) for c in range(ncols)]
+    # a short figure column (right_columns) is raised to its whole phrase; no column gives up the
+    # width of its longest word
+    floor = [int(Inches(char_inches * (word[c] + 1) + _PAD_INCHES)) if word_floor else 0 for c in range(ncols)]
+    need = [max(floor[c], int(Inches(char_inches * longest[c] + _PAD_INCHES))
+                if c in figure_columns and longest[c] <= _ONE_LINE_CHARS else 0) for c in range(ncols)]
+    keep = need
+    deficit = sum(max(0, need[c] - widths[c]) for c in range(ncols))
+    spare = sum(max(0, widths[c] - keep[c]) for c in range(ncols))
+    if deficit and spare:
+        scale = min(1.0, spare / deficit)       # what the donors cannot give, the short columns do not get
+        take = min(1.0, deficit / spare)
+        widths = [int(widths[c] + (need[c] - widths[c]) * scale) if widths[c] < need[c]
+                  else int(widths[c] - max(0, widths[c] - keep[c]) * take) for c in range(ncols)]
     table.autofit = False
     for c, width in enumerate(widths):
         table.columns[c].width = width     # the grid LibreOffice and PDF export read
@@ -206,7 +210,15 @@ def _table(doc, header: list[str], rows: list[list[str]],
         cells = table.add_row().cells
         for cell, text in zip(cells, row):
             cell.text = text
-    _fit_columns(doc, table)
+    char_inches = _CHAR_INCHES
+    if len(header) >= _WIDE_TABLE_COLUMNS:
+        # a wide table is set small, so its cells keep their words whole (reports issue 20)
+        for row in table.rows:
+            for cell in row.cells:
+                for run in cell.paragraphs[0].runs:
+                    run.font.size = Pt(_WIDE_TABLE_PT)
+        char_inches = _CHAR_INCHES * _WIDE_TABLE_PT / 11
+    _fit_columns(doc, table, right_columns, char_inches, word_floor=char_inches != _CHAR_INCHES)
     if right_columns:
         from docx.enum.text import WD_ALIGN_PARAGRAPH
 
