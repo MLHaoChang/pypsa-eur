@@ -219,6 +219,21 @@ def _solver_config(project_dir) -> tuple[dict | None, str | None]:
     return raw, None
 
 
+def _live_settings(project_dir) -> tuple[dict | None, str | None]:
+    """(criteria, problem): the ``B.SETTINGS_CRITERIA`` from the project's
+    template marker and solver settings, or None with the problem named."""
+    marker, problem = _marker(project_dir)
+    if marker is None:
+        return None, f"{problem}, so the study basis cannot read its settings"
+    config, problem = _solver_config(project_dir)
+    if config is None:
+        return None, f"{problem}, so the study basis cannot read its settings"
+    try:
+        return B.validate_settings(B.settings_criteria(marker, config)), None
+    except B.BasisError as exc:
+        return None, f"{exc}, so the study basis cannot read its settings"
+
+
 def _basis_of(project_dir, stored: Any) -> tuple[dict | None, str | None, bool]:
     """(basis, problem, is_default) of a stored study-chain value: the stored
     basis validated, or the template's default when none is stored. A stored
@@ -226,9 +241,14 @@ def _basis_of(project_dir, stored: Any) -> tuple[dict | None, str | None, bool]:
     and field; it never reads as the default."""
     if isinstance(stored, Mapping) and BASIS_KEY in stored:
         try:
-            return B.validate(stored[BASIS_KEY]), None, False
+            basis = B.validate(stored[BASIS_KEY])
         except B.BasisError as exc:
             return None, f"the stored study basis is invalid: {exc}", False
+        # DC 40b (owner option (a)): the settings' criteria are read live, never the stored copy.
+        live, problem = _live_settings(project_dir)
+        if live is None:
+            return None, problem, False
+        return B.with_settings(basis, live), None, False
     marker, problem = _marker(project_dir)
     if marker is None:
         return None, f"{problem}, so the default study basis cannot be built", True
@@ -498,5 +518,20 @@ def override_criterion(project_dir, cid: str, value: Any, note: str) -> dict:
         if current is None:
             raise StudyChainStoreError(f"{problem}; not overwritten")
         return B.override(current, cid, value, note)
+
+    return _write_basis(project_dir, fn)
+
+
+def set_boundary(project_dir, boundary: Mapping) -> dict:
+    """Replace the system boundary on the current basis (the template default
+    when none is stored, the settings' criteria read live), validated, in one
+    write under the metadata lock. A stored basis that cannot be read is
+    refused (StudyChainStoreError), never replaced by the default."""
+
+    def fn(stored: Any) -> dict:
+        current, problem, _ = _basis_of(project_dir, stored)
+        if current is None:
+            raise StudyChainStoreError(f"{problem}; not overwritten")
+        return B.with_boundary(current, boundary)
 
     return _write_basis(project_dir, fn)

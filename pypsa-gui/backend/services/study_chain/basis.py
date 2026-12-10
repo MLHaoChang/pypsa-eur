@@ -381,6 +381,20 @@ def settings_criteria(template: Mapping | None, solver_config: Mapping | None) -
     }
 
 
+def with_boundary(basis: Mapping, boundary: Any) -> dict:
+    """``basis`` with its boundary replaced by ``boundary``, validated (the
+    criteria stay as they are)."""
+    out = copy.deepcopy(validate(basis))
+    out["boundary"] = boundary
+    return validate(out)
+
+
+def validate_settings(live: Mapping) -> dict:
+    """``live`` (``settings_criteria``) with each criterion validated, so a
+    setting that breaks the schema is a named problem, never a 500."""
+    return {cid: _criterion(cid, live.get(cid)) for cid in SETTINGS_CRITERIA}
+
+
 def with_settings(basis: Mapping, live: Mapping) -> dict:
     """``basis`` with the ``SETTINGS_CRITERIA`` replaced by ``live``
     (``settings_criteria``), validated: a stored copy of a setting never

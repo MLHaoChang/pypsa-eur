@@ -1,0 +1,4 @@
+{"limitations": [
+ {"method": "PUT", "path": "/api/projects/{name}/study-chain/basis/criteria/{cid}", "reason": "held-by-spec", "issue": ".scratch/dc-template-study-chain/issues/38-chat-tools-for-the-study-chain.md"},
+ {"method": "PUT", "path": "/api/projects/{name}/study-chain/basis/boundary", "reason": "held-by-spec", "issue": ".scratch/dc-template-study-chain/issues/38-chat-tools-for-the-study-chain.md"}
+]}
