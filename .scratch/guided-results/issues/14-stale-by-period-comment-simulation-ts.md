@@ -3,7 +3,7 @@
 
 # 14 Stale comment on `LcohPeriodEntry` in `simulation.ts`
 
-Status: ready-for-agent
+Status: done (#2518)
 Model: claude-haiku-5-5
 Review: GK B
 Blocked by: none
