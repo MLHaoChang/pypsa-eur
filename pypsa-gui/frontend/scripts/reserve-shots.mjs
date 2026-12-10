@@ -135,7 +135,8 @@ try {
       if (p.endsWith('/flow/scope')) return r.fulfill({ status: 404, json: { detail: 'none' } })
       if (p.endsWith('/sites') && m === 'GET') return ok({ version: 1, asset_footprints: {}, sites: [] })
       // Neighbouring sections of the campus study panel: nothing run yet.
-      if (p.endsWith('/intent-comparison') || p.endsWith('/island') || p.endsWith('/reliability_goal')) return r.fulfill({ status: 404, json: { detail: 'none' } })
+      if (p.endsWith('/intent-comparison')) return r.fulfill({ json: null })
+      if (p.endsWith('/island') || p.endsWith('/reliability_goal')) return r.fulfill({ status: 404, json: { detail: 'none' } })
       if (/\/flow$/.test(p)) return ok({ sections: [], run_request: { optimisation: true, study: false, loadflow: false }, notes: [], deferred: false, deferred_reason: null })
       const sch = p.match(/^\/api\/network\/asset_schema\/([^/]+)$/)
       if (sch) return SCHEMAS[sch[1]] ? ok(SCHEMAS[sch[1]]) : r.fulfill({ status: 404, json: { detail: 'none' } })
