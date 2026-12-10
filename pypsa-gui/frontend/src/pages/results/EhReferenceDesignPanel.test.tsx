@@ -1577,6 +1577,10 @@ describe('wired stages — certification / frontier / fmea_top / LCOH (2026-09-2
     expect(screen.getByTestId('eh-fmea-top-row-2').getAttribute('data-class')).toBe('A')
     expect(screen.getByTestId('eh-fmea-top-note').textContent).toMatch(/Link-primary/)
     expect(screen.getByTestId('eh-fmea-top-note').textContent).toMatch(/SCLOPF/)
+    // C#14: the ΔEUE column's basis is visible text under the table.
+    expect(screen.getByTestId('eh-fmea-delta-eue-basis').textContent).toBe(
+      'ΔEUE is the expected unserved energy a failure mode adds. Class B rows are per year. '
+      + 'Class A rows are over the study horizon, which is per year on a one-year horizon.')
 
     await user.click(screen.getByTestId('eh-frontier-csv'))
     await user.click(screen.getByTestId('eh-fmea-top-csv'))

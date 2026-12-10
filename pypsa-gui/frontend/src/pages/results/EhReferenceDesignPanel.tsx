@@ -696,6 +696,10 @@ type FmeaRow = {
   zero_reason?: ZeroReason | null
 }
 
+/** C#14: what the fmea_top table's ΔEUE column is, said under the table. */
+export const FMEA_DELTA_EUE_BASIS =
+  'ΔEUE is the expected unserved energy a failure mode adds. Class B rows are per year. Class A rows are over the study horizon, which is per year on a one-year horizon.'
+
 /** Ranked FMEA rows from the report's `fmea_top` section (P12). */
 export function fmeaTopRows(report: EhReferenceDesignReport): FmeaRow[] {
   const payload = report.sections?.fmea_top?.payload as { rows?: unknown } | null | undefined
@@ -2029,7 +2033,7 @@ export function EhReferenceDesignPanel() {
                           <th className="text-right font-medium py-1 pr-3">Occ./yr</th>
                           <th
                             className="text-right font-medium py-1"
-                            title="Expected unserved energy the failure mode adds: per year for class B; for class A over the study horizon, so per year on a one-year horizon."
+                            title={FMEA_DELTA_EUE_BASIS}
                           >ΔEUE (MWh)</th>
                         </tr>
                       </thead>
@@ -2073,6 +2077,9 @@ export function EhReferenceDesignPanel() {
                       </tbody>
                     </table>
                   </div>
+                  <p className="text-[10px] text-muted" data-testid="eh-fmea-delta-eue-basis">
+                    {FMEA_DELTA_EUE_BASIS}
+                  </p>
                   {fmeaUnsolved.length > 0 && (
                     <p className="text-[10px] text-warn" data-testid="eh-fmea-unsolved">
                       Unsolved outages (may be the worst cases):{' '}
