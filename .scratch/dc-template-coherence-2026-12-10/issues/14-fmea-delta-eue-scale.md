@@ -3,7 +3,7 @@
 
 # FMEA ΔEUE larger than the year's energy
 
-Status: needs-triage
+Status: ready-for-agent
 Type: bug
 Model: Opus. Review: GK A.
 Size: S

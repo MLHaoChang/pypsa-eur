@@ -3,7 +3,7 @@
 
 # Data-centre wording sweep
 
-Status: needs-triage
+Status: ready-for-agent
 Type: enhancement
 Model: Sonnet. Review: UX.
 Size: S

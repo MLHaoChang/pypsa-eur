@@ -3,7 +3,7 @@
 
 # One reliability verdict that agrees with its tiles
 
-Status: needs-triage
+Status: ready-for-agent
 Type: enhancement
 Model: Opus. Review: GK B + UX.
 Size: M
