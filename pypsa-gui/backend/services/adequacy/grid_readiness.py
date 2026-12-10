@@ -3155,13 +3155,14 @@ def _campus_after_run(project) -> tuple[list[dict] | None, bool, bool]:
     the results panel shows it. Read only: no campus directory is made for a
     project that never had one."""
     import pandas as pd
-    try:
-        from gridspine.drivers import campus_study as cs
-    except ImportError:  # a build without gridspine has no campus run
-        return None, False, False
     from services import campus_electrical_service as ce, project_registry
 
     d = project_registry.project_dir(project) / ce.SUBDIR
+    try:
+        from gridspine.drivers import campus_study as cs
+    except ImportError:
+        # A build without gridspine cannot read a run: one that is there reads unreadable, never "not run yet".
+        return None, False, (d / "run").is_dir()
     for name in (cs.COMPLIANCE_INVESTED_CSV, cs.COMPLIANCE_CSV):
         f = d / "run" / name
         if f.is_file():

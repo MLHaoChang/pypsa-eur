@@ -259,3 +259,24 @@ def test_grid_readiness_for_passes_the_runs_stale_and_unreadable_state(
     )
     G.grid_readiness_for("p")
     assert seen == {"stale": after[1], "unreadable": after[2]}
+
+
+# Coherence 07 (GK B F1): a build without gridspine cannot read a run, and says so.
+def test_without_gridspine_a_run_that_is_there_reads_unreadable_and_none_reads_not_run(
+    run_dir, monkeypatch, tmp_path
+):
+    import sys
+
+    monkeypatch.setitem(sys.modules, "gridspine.drivers", None)
+    assert G._campus_after_run("p") == (None, False, True)  # campus/run/ exists
+    import shutil
+
+    shutil.rmtree(run_dir[0])
+    assert G._campus_after_run("p") == (None, False, False)  # no run at all
+
+
+def test_without_gridspine_no_check_detail_reads_as_no_limit(monkeypatch):
+    import sys
+
+    monkeypatch.setitem(sys.modules, "gridspine.static", None)
+    assert G._no_limit_details() == ()
