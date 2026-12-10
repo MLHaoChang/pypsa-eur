@@ -1,6 +1,6 @@
 # Data-request workbook for the H2 hub carries campus and data-centre wording
 
-Status: ready-for-agent
+Status: done (#2513)
 Severity: polish
 Area: reports (e2e walkthrough 2026-12-09)
 
