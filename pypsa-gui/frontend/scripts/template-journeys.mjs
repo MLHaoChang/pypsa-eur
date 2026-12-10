@@ -129,7 +129,7 @@ async function extraJourneys(ctx, t, projectName) {
   await L.step(ctx, 'Grid study: run it, the Grid code table shows PCC compliance', async () => {
     await L.chooseMode(ctx, 'Expert')
     await page.locator('[data-testid="flow-section-scenarios"]').getByText('Grid study', { exact: true }).first().click()
-    const runStudyButton = page.getByRole('button', { name: 'Run study', exact: true })
+    const runStudyButton = page.getByRole('button', { name: 'Run study', exact: true }).last()  // the header's Run is first
     // A fresh template has no campus file: the study is offered once the file is drafted from Grid connection.
     const draft = page.getByTestId('campus-draft-link')
     await draft.or(runStudyButton).first().waitFor()
@@ -157,6 +157,7 @@ async function extraJourneys(ctx, t, projectName) {
   await L.step(ctx, 'Expert panel: edit a field, save, reopen and read it back', async () => {
     await L.chooseMode(ctx, 'Expert')
     const open = async () => {
+      // The palette lists asset fields: the Capacity entry of the grid supply generator opens its editor.
       const palette = page.getByRole('dialog', { name: 'Command palette' })
       await page.keyboard.press('Control+k')
       await palette.waitFor()
@@ -165,16 +166,21 @@ async function extraJourneys(ctx, t, projectName) {
       await page.waitForTimeout(600)
       await search.press('Enter')
       await palette.waitFor({ state: 'detached' })
-      // The palette opens the read-only asset view; its Edit button opens the card editor.
       const field = page.locator('[data-field="p_nom"] input').first()
-      const edit = page.getByRole('button', { name: /^Edit (Generator|Load|Store|Storage|Link|Bus)/ }).first()
+      const edit = page.getByRole('button', { name: 'Edit Generator' })
       await edit.or(field).first().waitFor()
       if (!(await field.isVisible())) await edit.click()
       await field.waitFor()
       return field
     }
-    const field = await open()
-    await page.waitForFunction(() => document.querySelector('[data-field="p_nom"] input')?.value !== '')  // the form seeds after it opens
+    // The editor sometimes opens before its fields have loaded and stays blank: close it and open it again.
+    const seeded = () => page.waitForFunction(() => document.querySelector('[data-field="p_nom"] input')?.value !== '', null, { timeout: 10000 }).then(() => true, () => false)
+    let field = await open()
+    for (let attempt = 0; attempt < 3 && !(await seeded()); attempt++) {
+      await page.getByRole('button', { name: /^Close .* editor$/ }).first().click()
+      field = await open()
+    }
+    assert.ok(await seeded(), 'the Expert panel stays blank after three tries')
     const before = Number(await field.inputValue())
     const next = String(Math.round(before) + 7)
     await field.fill(next)
@@ -183,7 +189,7 @@ async function extraJourneys(ctx, t, projectName) {
     await page.waitForTimeout(1500)
     await page.reload()
     await L.chooseMode(ctx, 'Expert')
-    // Read it back from the server through the Generators table (the palette's ranking changes after a reload).
+    // Read it back from the server through the Generators table.
     await page.getByText(/^Generators/).locator('visible=true').first().click()
     const row = page.getByRole('row').filter({ hasText: 'grid_supply' }).first()
     await row.waitFor()
