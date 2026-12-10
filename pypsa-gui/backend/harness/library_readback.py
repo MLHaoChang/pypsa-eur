@@ -8,7 +8,7 @@ the handler's result:
 
 - the Library: the organization's series list (name, version, hash) before and
   after, and the stored values of the named series against the uploaded file
-  parsed here (values in time order; the zone and the stamp are the store's);
+  parsed here (stamps and values, through the library's own parser and the call's `timezone`);
 - the profile store: `llm_config.load_profiles()` before and after.
 
 Extra edits: any other Library series that changed or appeared; any profile
@@ -18,7 +18,6 @@ other than the requested one that changed, appeared or vanished.
 from __future__ import annotations
 
 import hashlib
-import io
 import logging
 
 logger = logging.getLogger(__name__)
@@ -29,22 +28,20 @@ _RTOL = 1e-9
 _MAX_PATHS = 5
 
 
-def _expected_values(data: bytes, filename: str):
-    """The upload's value column in time order (first sheet or CSV, header
-    row `timestamp,value`); empty values are dropped as the store does."""
-    import pandas as pd
+def _expected_series(data: bytes, filename: str, timezone: str | None):
+    """The upload as the store would hold it: the library's own parser (zone
+    rules, time order, refusals), so values and stamps both compare."""
+    from services.library import series_io
 
-    raw = io.BytesIO(data)
-    frame = (
-        pd.read_excel(raw)
-        if filename.lower().endswith((".xlsx", ".xls"))
-        else pd.read_csv(raw)
-    )
-    frame = frame.iloc[:, :2]
-    frame.columns = ["timestamp", "value"]
-    frame["timestamp"] = pd.to_datetime(frame["timestamp"], utc=True, format="mixed")
-    frame["value"] = pd.to_numeric(frame["value"], errors="coerce")
-    return frame.dropna().sort_values("timestamp")["value"].to_numpy(dtype=float)
+    return series_io.parse_upload(data, filename, timezone)
+
+
+def _stamps(series) -> tuple[bool, list[int]]:
+    """Awareness and the instants (UTC nanoseconds for a zoned index, wall
+    clock for a naive one), so a wrong zone or shifted date differs."""
+    idx = series.index
+    aware = idx.tz is not None
+    return aware, (idx.tz_convert("UTC") if aware else idx).asi8.tolist()
 
 
 def _library(db, user) -> tuple[object, dict]:
@@ -92,7 +89,9 @@ def note(tool: str, args: dict) -> dict:
                 "tool": tool,
                 "org": org,
                 "name": name,
-                "expected": _expected_values(data, filename),
+                "expected": _expected_series(
+                    data, filename, args.get("timezone") or None
+                ),
                 "before": refs,
             }
     except Exception:  # noqa: BLE001 - no note reads uncertain later
@@ -113,11 +112,11 @@ def read(note_: dict | None) -> dict:
             org, refs = _library(db, user)
             if org != note_["org"]:
                 return {"error": "other_org"}
-            values = None
+            stored = None
             if note_["name"] in refs:
                 ref = S.latest_ref(db, org, note_["name"])
-                values = S.resolve(db, org, ref).to_numpy(dtype=float)
-            return {"after": refs, "values": values}
+                stored = S.resolve(db, org, ref)
+            return {"after": refs, "stored": stored}
     except Exception:  # noqa: BLE001 - an unreadable store reads uncertain
         logger.warning("library read-back failed", exc_info=True)
         return {"error": "readback_failed"}
@@ -137,12 +136,20 @@ def _classify_library(note_: dict, read_: dict) -> dict:
     )[:_MAX_PATHS]
     if name not in after:
         return out("uncertain" if extra else "failed", "not_stored", paths_extra=extra)
-    values, expected = read_["values"], note_["expected"]
+    stored, expected = read_["stored"], note_["expected"]
     right = (
-        values is not None
-        and len(values) == len(expected)
+        stored is not None
+        and len(stored) == len(expected)
         and len(expected) > 0
-        and bool(np.allclose(values, expected, rtol=_RTOL, atol=1e-12))
+        and _stamps(stored) == _stamps(expected)
+        and bool(
+            np.allclose(
+                stored.to_numpy(dtype=float),
+                expected.to_numpy(dtype=float),
+                rtol=_RTOL,
+                atol=1e-12,
+            )
+        )
     )
     if not right:
         return out(

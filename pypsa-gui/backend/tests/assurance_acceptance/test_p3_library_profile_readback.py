@@ -23,13 +23,17 @@ def lib(client, install_network, tmp_projects_dir):
     return _upload("P", _csv(n=24, freq="h"))
 
 
-def _put(name, values):
+def _put(name, values, index=None):
     """Another Library series, stored directly."""
     from services import library_acl
     from services.library import series_store as S
 
     with chat_tools._acting() as (db, user):
-        idx = pd.date_range("2030-01-01", periods=len(values), freq="h")
+        idx = (
+            index
+            if index is not None
+            else pd.date_range("2030-01-01", periods=len(values), freq="h")
+        )
         S.put_series(
             db,
             library_acl.org_of(db, user),
@@ -159,13 +163,12 @@ def test_an_import_with_the_right_length_but_other_values_is_not_completed(lib):
 
 
 def test_an_empty_expectation_is_never_completed(lib):
-    import numpy as np
 
     note = _lib_note(lib)
     chat_tools.import_library_series(file_id=lib, name="spot")
     read = library_readback.read(note)
-    note["expected"] = np.array([])
-    read["values"] = np.array([])
+    note["expected"] = note["expected"].iloc[:0]
+    read["stored"] = read["stored"].iloc[:0]
     assert library_readback.classify(note, read)["outcome"] != "completed"
 
 
@@ -177,3 +180,32 @@ def test_another_organization_reads_uncertain(lib):
         library_readback.classify(note, library_readback.read(note))["outcome"]
         == "uncertain"
     )
+
+
+def test_an_import_stamped_in_another_zone_or_date_is_not_completed(lib):
+    note = _lib_note(lib)
+    values = note["expected"].to_numpy()
+    _put(
+        "spot",
+        values,
+        pd.date_range("2030-06-01", periods=len(values), freq="h", tz="Asia/Tokyo"),
+    )
+    assert outcomes.project_write(note)["outcome"] != "completed"
+
+
+def test_an_import_shifted_by_a_day_is_not_completed(lib):
+    note = _lib_note(lib)
+    values = note["expected"].to_numpy()
+    _put("spot", values, pd.date_range("2030-01-02", periods=len(values), freq="h"))
+    out = outcomes.project_write(note)
+    assert out["outcome"] != "completed", out
+
+
+def test_a_zone_beside_naive_timestamps_reads_no_note(lib):
+    # The library's own rule (422): the note cannot form an expectation.
+    note = outcomes.note_write(
+        "import_library_series",
+        {"file_id": lib, "name": "spot", "timezone": "Europe/Berlin"},
+    )
+    assert note.get("error")
+    assert outcomes.project_write(note)["reason"] == "no_submission"
