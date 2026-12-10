@@ -128,6 +128,44 @@ def unserved_facility_mw(n) -> pd.Series:
     return (on_it + share * on_mv).reindex(n.snapshots).fillna(0.0)
 
 
+def _plant_lost(spec, snapshots, steps, idx, w, unserved, it_mwh, timezone):
+    """DC 13: the unserved IT MWh with the cooling plant on, the unserved
+    facility MW × w ÷ the plant's hourly PUE (facility ÷ IT with no storage
+    dispatch) for each snapshot's own phase, capped at the IT MWh; 0 where the
+    plant has no IT. The unserved MW must sit on exactly the solve's
+    snapshots: ``CoolingPlantUnreadable`` otherwise, never a reindex that
+    fills or shifts, nor a PUE at design."""
+    from services.dc_cooling_plant import CoolingPlantUnreadable, no_storage_parts
+
+    on = pd.Index(snapshots)
+    if isinstance(unserved, pd.Series):
+        aligned = len(unserved) == len(on) and bool(on.isin(unserved.index).all())
+    else:
+        unserved = np.asarray(unserved, dtype=float)
+        aligned = unserved.shape == (len(on),)
+    if not aligned:
+        raise CoolingPlantUnreadable(
+            "dc_load.cooling: the unserved facility MW is not on the solve's "
+            "snapshots, so the cooling plant's hourly PUE cannot be matched to it",
+            "dc_load.cooling",
+        )
+    facility = (
+        unserved.reindex(snapshots).fillna(0.0).to_numpy(dtype=float)
+        if isinstance(unserved, pd.Series)
+        else unserved
+    )
+    lost = np.zeros(len(on))
+    for k in np.unique(idx[idx >= 0]):
+        at = np.flatnonzero(idx == k)
+        it, plant = no_storage_parts(
+            spec, int(k), steps[at], spec.phases[k].it_mw, timezone
+        )
+        live = it > 0.0
+        at, it, plant = at[live], it[live], plant[live]
+        lost[at] = np.clip(facility[at] * w[at] * it / plant, 0.0, it_mwh[at])
+    return lost
+
+
 @dataclass(frozen=True)
 class ItEnergy:
     """Per period: ``it_mwh`` (IT MW in service × u × w), ``unserved_it_mwh``
@@ -169,6 +207,8 @@ def it_energy(
     it_mwh = it_mw * u * w
     if unserved is None:
         lost = np.zeros(len(snapshots))
+    elif spec.cooling is not None:
+        lost = _plant_lost(spec, snapshots, steps, idx, w, unserved, it_mwh, timezone)
     else:
         facility = (
             unserved.reindex(snapshots).fillna(0.0).to_numpy(dtype=float)
