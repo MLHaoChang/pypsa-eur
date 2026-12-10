@@ -174,7 +174,9 @@ def export_workbook(ledger: Iterable[Any] | None) -> bytes:
         for i, r in enumerate(rows[name], start=_HEADER_ROW + 1):
             vals = {**r, "required": "required" if r["required"] else "optional"}
             if not vals["unit"] and not vals["numeric"]:
-                vals["unit"] = "text"   # a described setting, answered in words (reports issue 11)
+                vals["unit"] = (
+                    "text"  # a described setting, answered in words (reports issue 11)
+                )
             for j, h in enumerate(HEADER, start=1):
                 L.put(ws, i, j, vals.get(h))
         last = _HEADER_ROW + max(len(rows[name]), 1) + 200

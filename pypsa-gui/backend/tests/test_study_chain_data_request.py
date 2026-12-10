@@ -375,12 +375,31 @@ def test_h2_hub_request_has_no_campus_or_data_centre_wording_and_text_rows_have_
     """Reports issue 11: the file goes to an outside party; a described setting's unit cell says "text"."""
     import json
     from pathlib import Path
-    ledger = json.loads((Path(D.__file__).parents[2] / "project_templates" / "eh_h2_hub" / "eh_template.json")
-                        .read_text())["ledger"]
+
+    ledger = json.loads(
+        (
+            Path(D.__file__).parents[2]
+            / "project_templates"
+            / "eh_h2_hub"
+            / "eh_template.json"
+        ).read_text()
+    )["ledger"]
     wb = load_workbook(io.BytesIO(D.export_workbook(ledger)))
-    cells = [str(c.value) for ws in wb for row in ws.iter_rows() for c in row if c.value is not None]
+    cells = [
+        str(c.value)
+        for ws in wb
+        for row in ws.iter_rows()
+        for c in row
+        if c.value is not None
+    ]
     blob = " ".join(cells).lower()
-    for word in ("campus", "data center", "data centre", "gridspine", "demand facility"):
+    for word in (
+        "campus",
+        "data center",
+        "data centre",
+        "gridspine",
+        "demand facility",
+    ):
         assert word not in blob
     gen = wb["Generation"]
     header = [c.value for c in gen[4]]
