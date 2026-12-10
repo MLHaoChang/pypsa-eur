@@ -229,3 +229,134 @@ def test_a_raising_handler_with_nothing_changed_is_failed(baseline):
         },
     )
     assert outcomes.project_raised(note)["outcome"] == "failed"
+
+
+# ── Pure classification, on hand-built notes and reads ─────────────────────
+
+
+def _pair(kind="set", **item):
+    import pandas as pd
+
+    base = {"kind": kind, "list": "generators", "attr": "p_max_pu", "name": "G1"}
+    if kind == "set" and "profile" not in item:
+        base["expected"] = pd.Series(
+            [0.25, 0.5], index=pd.date_range("2026-01-01", periods=2, freq="h")
+        )
+    note = {
+        "tool": "upload_timeseries",
+        "items": [{**base, **item}],
+        "revision": 3,
+        "state": {},
+    }
+    row = {"stored": None, "in_table": False, "table": None, "snapshots": 2}
+    read = {
+        "revision_start": 3,
+        "revision_end": 3,
+        "rows": {"generators/p_max_pu/G1": row},
+        "state": {},
+    }
+    return note, read, row
+
+
+def _series(values, index=None):
+    import pandas as pd
+
+    return pd.Series(
+        values,
+        index=index
+        if index is not None
+        else pd.date_range("2026-01-01", periods=2, freq="h"),
+    )
+
+
+def test_no_note_or_a_noted_error_is_uncertain():
+    assert series_readback.classify(None, {})["reason"] == "no_submission"
+    assert series_readback.classify({"error": True}, {})["reason"] == "no_submission"
+
+
+def test_an_unreadable_or_errored_read_is_uncertain():
+    note, _, _ = _pair()
+    assert series_readback.classify(note, None)["reason"] == "readback_failed"
+    assert series_readback.classify(note, {"error": "x"})["reason"] == "readback_failed"
+
+
+def test_a_moved_revision_is_uncertain():
+    note, read, _ = _pair()
+    for key in ("revision_start", "revision_end"):
+        moved = {**read, key: 4}
+        assert series_readback.classify(note, moved)["reason"] == "revision_moved"
+
+
+def test_a_call_naming_no_series_is_uncertain():
+    note, read, _ = _pair()
+    assert (
+        series_readback.classify({**note, "items": []}, read)["reason"]
+        == "not_comparable"
+    )
+
+
+def test_values_close_compare_none_without_shared_labels_or_on_a_multiindex():
+    import pandas as pd
+
+    expected = _series([0.25, 0.5])
+    assert series_readback._close(expected, _series([0.25, 0.5])) is True
+    assert series_readback._close(expected, _series([0.25, 0.6])) is False
+    assert series_readback._close(expected, None) is None
+    other = pd.date_range("2030-01-01", periods=2, freq="h")
+    assert series_readback._close(expected, _series([0.25, 0.5], other)) is None
+    multi = pd.MultiIndex.from_arrays([[2030, 2030], list(expected.index)])
+    assert series_readback._close(expected, _series([0.25, 0.5], multi)) is None
+    assert series_readback._close(outcomes.UNCOMPARABLE, expected) is None
+
+
+def test_a_generated_series_must_be_stored_finite_and_cover_the_snapshots():
+    item = {"profile": "load_daily"}
+    row = {"stored": _series([0.1, 0.2]), "snapshots": 2}
+    assert series_readback._generated_ok(item, row) is True
+    assert series_readback._generated_ok(item, {**row, "stored": None}) is False
+    assert series_readback._generated_ok(item, {**row, "snapshots": 3}) is False
+    assert (
+        series_readback._generated_ok(
+            item, {**row, "stored": _series([0.1, float("nan")])}
+        )
+        is False
+    )
+    assert (
+        series_readback._generated_ok({"profile": "constant", "peak": 0.1}, row)
+        is False
+    )
+
+
+def test_only_snapshot_growth_series_tables_and_named_user_series_may_move():
+    named = {("generators", "p_max_pu", "G1")}
+    for path in (
+        "/snapshots",
+        "/snapshot_weightings",
+        "/investment_period_weightings",
+        "/Generator/G1/p_max_pu@series",
+        "/user_ts/$meta/generators",
+        "/meta/x",
+        "/user_ts/generators/p_max_pu/G1",
+    ):
+        assert series_readback._allowed(path, named), path
+    for path in ("/Generator/G1/marginal_cost", "/user_ts/generators/p_max_pu/G2"):
+        assert not series_readback._allowed(path, named), path
+
+
+def test_a_stored_series_missing_from_the_network_table_is_not_completed():
+    note, read, row = _pair()
+    row.update(stored=_series([0.25, 0.5]), in_table=False)
+    assert series_readback.classify(note, read)["outcome"] != "completed"
+    row["in_table"] = True
+    assert series_readback.classify(note, read)["outcome"] == "completed"
+
+
+def test_a_series_that_cannot_be_compared_is_uncertain_not_completed():
+    import pandas as pd
+
+    note, read, row = _pair()
+    row.update(
+        stored=_series([0.25, 0.5], pd.date_range("2030-01-01", periods=2, freq="h")),
+        in_table=True,
+    )
+    assert series_readback.classify(note, read)["reason"] == "not_comparable"
