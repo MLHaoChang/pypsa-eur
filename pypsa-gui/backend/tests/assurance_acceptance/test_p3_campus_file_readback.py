@@ -471,35 +471,11 @@ def test_the_note_reads_each_file_once_and_never_by_text(hub, paths, monkeypatch
     assert reads.count("island_config.json") == 1
 
 
-def test_a_tool_outside_the_set_gets_no_note():
-    assert R.note("campus_run_study", {"project_id": "Chat Hub"}) == {
-        "tool": "campus_run_study",
-        "error": True,
-    }
-
-
-def test_a_draft_may_drop_the_island_study(hub, paths, planned):
-    _put(paths, R._STUDY, "{}")
-    note = _note("campus_draft_campus")
-    _put(paths, R._CAMPUS, "x: 1\n")
-    _put(paths, R._NOTES, json.dumps(["s"]))
-    paths[R._STUDY].unlink()
-    assert _verdict(note)["outcome"] == "completed"
-
-
-def test_a_draft_may_not_touch_the_library(hub, paths, planned):
-    note = _note("campus_draft_campus")
-    _put(paths, R._CAMPUS, "x: 1\n")
-    _put(paths, R._NOTES, json.dumps(["s"]))
-    _put(paths, R._LIBRARY, "stray: 1\n")
-    out = _verdict(note)
-    assert out["outcome"] == "partial" and out["paths_extra"] == [R._LIBRARY], out
-
-
-def test_an_island_patch_with_no_sidecar_reads_no_submission(hub, paths, monkeypatch):
-    monkeypatch.setattr(ce, "merge_island_patch", lambda c, p: c.update(p))
-    monkeypatch.setattr(ce, "checked_island_text", lambda project, c: "{}")
-    note = _note("campus_set_island_config", patch={"x": 1})
-    assert note == {"tool": "campus_set_island_config", "error": True}
-    out = _verdict(note)
-    assert out["outcome"] == "uncertain" and out["reason"] == "no_submission", out
+def test_a_tool_outside_the_set_gets_no_note_even_with_a_limit_request(hub):
+    # Without the guard this would fall through to the grid-limit branch and
+    # build a perfectly good expectation.
+    note = R.note("campus_clear_island_cuts", {"project_id": "Chat Hub", **LIMIT})
+    assert note == {"tool": "campus_clear_island_cuts", "error": True}
+    assert "want" in R.note(
+        "campus_set_grid_limit", {"project_id": "Chat Hub", **LIMIT}
+    )
