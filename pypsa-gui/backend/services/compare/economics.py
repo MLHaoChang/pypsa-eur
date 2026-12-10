@@ -31,6 +31,21 @@ from services.process_products import product_value, shortfalls
 from services.results.load_frames import corrected_marginal_prices
 
 
+def hourly_marginal_cost(n, component: str | None, name: str, sns) -> pd.Series | None:
+    """The time-varying price `<component>_t.marginal_cost[name]` over `sns`, or None.
+
+    Reports walk 01 (GK B E1) and 12: a time-varying price (the hub templates' hourly grid
+    supply, an electrolyser's hourly VOM) is what the LP charges, hour by hour; the static
+    column is 0 there. None for a row with no such series, which keeps the static path
+    unchanged. Shared by this module and `services.results.lcoh`, so the two LCOH figures
+    read the same price.
+    """
+    tv = getattr(getattr(n, f"{component}_t", None), "marginal_cost", None) if component else None
+    if tv is None or name not in tv.columns:
+        return None
+    return tv[name].reindex(sns).fillna(0.0).astype(float)
+
+
 def _compute_economics_summary(n, periods, is_multi, has_solve, prices_from_state: bool = True,
                                lost_load_cap: dict | None = None, *, cfg=None, result_df=None,
                                price_limit: str | None = None) -> EconomicsComparison:
@@ -298,14 +313,8 @@ def _compute_economics_summary(n, periods, is_multi, has_solve, prices_from_stat
             total, pp = _capex_commitment(cc, opt, row.get("build_year"), lt, _row_active(row, cls_name))
             _accum(_bucket(carrier)["capex_eur"], total, pp)
 
-    # Reports walk 01 (GK B E1): a time-varying price (`<component>_t.marginal_cost`, the hub
-    # templates' hourly grid supply) is what the LP charges, hour by hour; the static column is
-    # 0 there. None for a row with no such series, which keeps the static path below unchanged.
     def _mc_series(component, name):
-        tv = getattr(getattr(n, f"{component}_t", None), "marginal_cost", None) if component else None
-        if tv is None or name not in tv.columns:
-            return None
-        return tv[name].reindex(sns).fillna(0.0).astype(float)
+        return hourly_marginal_cost(n, component, name, sns)
 
     def _walk_dispatch_side(df, t_p_df, storage: bool = False, component: str | None = None) -> None:
         """
@@ -750,8 +759,7 @@ def _compute_economics_summary(n, periods, is_multi, has_solve, prices_from_stat
                     mc = float(row.get("marginal_cost", 0) or 0)
                 except (TypeError, ValueError):
                     mc = 0.0
-                # Reports 12: an hourly price (`links_t.marginal_cost`) is what the LP charges; the
-                # static column is 0 there. The same read as the dispatch walk and results/lcoh.py.
+                # Reports 12: an hourly VOM prices each hour as the LP does (`hourly_marginal_cost`).
                 mc_t = _mc_series("links", link_name)
                 opex_eur_total = 0.0
                 opex_eur_pp: dict[str, float] = {}
