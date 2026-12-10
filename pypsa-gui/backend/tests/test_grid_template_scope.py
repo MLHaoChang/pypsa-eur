@@ -141,9 +141,16 @@ def test_the_workbook_cover_names_a_grid_template_projects_preset(
     from services.solver_service import SolverConfig
 
     def about(template):
-        blob = RW.build_results_workbook(RW.WorkbookInputs(
-            network=_network(), cfg=SolverConfig(), lost_load=None, result_df=_rdf, views=[],
-            preset_template=template))
+        blob = RW.build_results_workbook(
+            RW.WorkbookInputs(
+                network=_network(),
+                cfg=SolverConfig(),
+                lost_load=None,
+                result_df=_rdf,
+                views=[],
+                preset_template=template,
+            )
+        )
         ws = load_workbook(io.BytesIO(blob))["About"]
         return {r[0].value: r[1].value for r in ws.iter_rows()}
 

@@ -30,7 +30,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from services.results_workbook import budget, registry, scenarios
-from services.results_workbook.cells import NOT_ESTABLISHED, heading, put, width
+from services.results_workbook.cells import heading, put, width
 from services.results_workbook.business_case import business_case_text
 from services.results_workbook.overview import (
     RUN_THE_CASE, overview_figures, write_overview,
