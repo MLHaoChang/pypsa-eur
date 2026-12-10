@@ -3,7 +3,7 @@
 
 # 31 Four journeys have no CI browser check: Expert panels on PRs, investment case, grid study, imports
 
-Status: ready-for-agent
+Status: done
 Model: claude-sonnet-5-5
 Review: GK B
 Blocked by: none (imports check waits on project-io 04, done)
@@ -32,9 +32,10 @@ These checks cost CI minutes (CI-SLOTS-1).
 
 ## Acceptance criteria (option 1)
 
-- [ ] `template-journeys.mjs --mode full` gains: Expert panels open, edit, save and read back for one template; Investment case built and NPV shown; Grid study run and the Grid code table shown; Excel export re-imported as a project.
-- [ ] Each new step fails on a deliberate break (shown on a scratch branch, with the run quoted in the PR).
-- [ ] End to end: a dispatch of the scheduled job on the PR branch is green.
+- [x] `template-journeys.mjs --mode full` gains, on the data-centre hub: Expert panel opened, edited, saved and read back; Grid study run and the Grid code table (PCC compliance) shown; the exported input workbook re-imported as a new project (PR for this issue).
+- [ ] Investment case built and NPV shown: not done here. The hub has no working path to its NPV (the card's "Run the solve" link starts the study, and kW per GPU has no field). Moved to `.scratch/dc-template-coherence-2026-12-10/issues/01-investment-case-needs-a-dispatch-solve-path-from-the-hub.md`, which carries the CI step in its acceptance criteria (coordinator, 2026-12-10).
+- [x] Each new step fails on a deliberate break (a backend break per step, run quoted in the PR).
+- [x] End to end: a dispatch of the scheduled job on the PR branch is green (quoted in the PR).
 
 ## Likely files
 
@@ -43,3 +44,5 @@ These checks cost CI minutes (CI-SLOTS-1).
 ## Comments
 
 Triage 2026-12-01: Owner decision TRIAGE-1201: scheduled full mode only.
+
+Builder 2026-12-10: the Grid study step has to run the dispatch solve from Results > Summary first; on a hub the header Run and the cards' "Run the solve" links start the reliability study (see the follow-up issue). Option 2 (PR short mode) was not taken (TE31-CI-1).
