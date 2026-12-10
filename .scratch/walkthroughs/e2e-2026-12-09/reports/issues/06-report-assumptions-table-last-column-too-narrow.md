@@ -1,6 +1,6 @@
 # PDF: the Template assumptions table wraps its last column every ~15 characters
 
-Status: ready-for-agent
+Status: done (#2512)
 Severity: minor
 Area: reports (e2e walkthrough 2026-12-09)
 
