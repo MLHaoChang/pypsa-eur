@@ -141,8 +141,11 @@ async function extraJourneys(ctx, t, projectName) {
       await page.getByText('Back to Scenarios & optimisation').click()
     }
     await runStudyButton.click({ timeout: 60000 })
-    await page.getByTestId('campus-run-outcome').waitFor({ timeout: 900000 })
+    // The button reads Queueing… / Running… while the background job runs, then Run study again.
+    await page.getByRole('button', { name: /^(Queueing…|Running…)$/ }).waitFor({ timeout: 60000 })
     await runStudyButton.waitFor({ timeout: 900000 })
+    assert.equal(await page.getByTestId('campus-run-status').filter({ hasText: /fail|error|could not/i }).count(), 0,
+      'the grid study run failed')
     await openResultsTab(ctx, 'grid', 'Grid code & connection')
     const tab = page.getByTestId('grid-code-tab')
     await tab.waitFor()
