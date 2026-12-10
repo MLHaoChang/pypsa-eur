@@ -124,3 +124,36 @@ def test_a_save_keeps_the_recorded_template(
     meta = json.loads((project_storage_dir(name) / "metadata.json").read_text())
     assert meta["template_id"] == "3bus"
     assert client.get(f"/api/projects/{name}/flow/scope").json()["preset_id"] == "3bus"
+
+
+def test_the_workbook_cover_names_a_grid_template_projects_preset(
+    client, project_storage_dir, tmp_path, monkeypatch
+):
+    """Study harness 57: About's Workflow/Template rows read the preset template (the recorded
+    grid id), not the absent marker; no template keeps today's words."""
+    import io
+
+    from openpyxl import load_workbook
+
+    from routers import results as results_router
+    from services import network_lengths, results_workbook as RW
+    from tests.test_results_workbook import _network, _rdf
+    from services.solver_service import SolverConfig
+
+    def about(template):
+        blob = RW.build_results_workbook(RW.WorkbookInputs(
+            network=_network(), cfg=SolverConfig(), lost_load=None, result_df=_rdf, views=[],
+            preset_template=template))
+        ws = load_workbook(io.BytesIO(blob))["About"]
+        return {r[0].value: r[1].value for r in ws.iter_rows()}
+
+    name = _create(client, tmp_path, monkeypatch, "ieee14")
+    pdir = project_storage_dir(name)
+    monkeypatch.setattr(network_lengths, "active_project_dir", lambda: pdir)
+    assert template_marker.read_marker(pdir) is None
+    template = results_router._workbook_template()
+    rows = about(results_router._workbook_preset_template(template))
+    assert rows["Workflow"] == "IEEE 14-Bus" and rows["Template"] == "ieee14"
+    blank = about(None)
+    assert blank["Workflow"] == "a blank project"
+    assert blank["Template"].startswith("none")

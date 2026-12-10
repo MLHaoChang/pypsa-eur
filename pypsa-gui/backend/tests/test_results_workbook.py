@@ -335,6 +335,24 @@ def test_about_takes_the_finish_time_from_the_solve_stamp_when_no_run_record_has
     assert _row(_wb(_build(solved))["About"], "Run finished at")[1].value == "not recorded"
 
 
+def test_about_reads_in_words_not_codes_or_hashes(solved):
+    """UX 2 (1): no raw fingerprint, no `not_established` token as a state, no "; " in a row's value, an
+    undated run is not "not recorded" beside a finish time, and the per-period overview points at its sheet."""
+    solved.meta["assistant_solve_input_fingerprint"] = "f4487a8839f01eacbc8e2cdbcd7595d042454057c04c2dcea0e68ac2ef400b93"
+    solved.meta["assistant_solve_at"] = "2026-12-10T05:11:09Z"
+    wb = _wb(_build(solved, views=["overview"], freshness={}))
+    about = wb["About"]
+    assert _row(about, "Input fingerprint")[1].value == "recorded at the solve"
+    assert "f4487a88" not in str([[c.value for c in r] for r in about.iter_rows()])
+    assert _row(about, "Results")[1].value.startswith("Not confirmed")
+    assert _row(about, "Run")[1].value.startswith("no saved run record")
+    assert _row(about, "Overview by period")[2].value == "sheets: Overview"
+    solved.meta.pop("assistant_solve_at")
+    assert _row(_wb(_build(solved))["About"], "Run")[1].value == "not recorded"
+    run = {"run_id": "r1", "finished_at": "2026-12-10T05:12:00Z"}
+    assert _row(_wb(_build(solved, run=run))["About"], "Run")[1].value == "r1"
+
+
 def test_the_25_mb_cap_holds(solved, monkeypatch):
     monkeypatch.setattr(RW, "MAX_BYTES", 1000)
     with pytest.raises(RW.WorkbookTooLarge):
