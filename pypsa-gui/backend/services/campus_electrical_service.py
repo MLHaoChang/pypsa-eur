@@ -94,7 +94,7 @@ import pandas as pd
 import yaml
 from fastapi import HTTPException
 
-from services import project_registry
+from services import grid_code_setting, project_registry
 from services.provenance_graph import Pin, pin_broken, pin_stale
 from services.gridspine_service import CAPACITY_EXPANSION, kind_of
 
@@ -222,8 +222,9 @@ def profiles(project) -> dict:
 
 
 #: What says where a profile's limits were read, not what they are: a change to these alone is not a changed
-#: grid code. Confirming an extracted limit changes its ``source`` and so does count (conservative).
-_INERT_PROFILE_KEYS = frozenset({"title", "name", "notes", "document"})
+#: grid code. Confirming an extracted limit changes its ``source`` and so does count (conservative). ``process``
+#: (GRID-04) names the submission chain in force, not a limit.
+_INERT_PROFILE_KEYS = frozenset({"title", "name", "notes", "document", "process"})
 _INERT_LIMIT_KEYS = frozenset({"page", "quote"})
 
 
@@ -969,7 +970,17 @@ def _library_pins(project, d: Path) -> list[Pin]:
 
 def _grid_code_changed(project, d: Path) -> bool:
     used = _profile_used(d / "run")
-    return used is not None and pin_stale(f"campus_grid_code:{d}", [
+    if used is None:
+        return False
+
+    def set_code():
+        # GRID-04: the project's grid code set to another profile than the run was held to; none set is
+        # the run's own. Unreadable (SettingUnreadable) reads changed: not the run's code, as far as anyone can tell.
+        stored = grid_code_setting.stored(project)
+        return used.get("profile") if stored is None else stored
+
+    return pin_stale(f"campus_grid_code:{d}", [
+        Pin("grid_code_setting", used.get("profile"), set_code),
         Pin("grid_code", used.get("sha256"), lambda: profile_fingerprint(project, used["profile"]))])
 
 
@@ -1606,8 +1617,23 @@ def reset_library(project) -> dict:
     return get_library(project)
 
 
-def _settings(raw: dict, known: dict) -> dict:
+def _settings(raw: dict, known: dict, project=None) -> dict:
     s = {**DEFAULTS, **{k: v for k, v in (raw or {}).items() if v is not None or k == "pf"}}
+    # GRID-04: a grid code stored as the project's setting is the one the run is held to. A request naming
+    # another is refused, not overridden; with none stored the request's profile (else the default) stands.
+    try:
+        stored = None if project is None else grid_code_setting.stored(project)
+    except grid_code_setting.SettingUnreadable as exc:
+        raise HTTPException(status_code=422, detail={"error_kind": "grid_code_setting_unreadable",
+                                                     "message": str(exc)})
+    if stored is not None:
+        asked = (raw or {}).get("profile")
+        if asked is not None and asked != stored:
+            raise HTTPException(status_code=422, detail={
+                "error_kind": "grid_code_is_project_setting",
+                "message": f"The project's grid code is {known.get(stored, stored)}, and the study is held to it. "
+                           f"Change the grid code in Connection to run against {known.get(asked, asked)}."})
+        s["profile"] = stored
     unknown = sorted(set(s) - set(DEFAULTS))
     if unknown:
         raise HTTPException(status_code=422, detail=f"unknown setting(s) {unknown}")
@@ -2263,7 +2289,7 @@ def run(project, settings: dict, *, progress=None, should_stop=None) -> dict:
     campus = d / CAMPUS_FILE
     if not campus.is_file():
         raise HTTPException(status_code=422, detail="there is no campus file yet; draft one from the project or save your own")
-    s = _settings(settings, profiles(project))
+    s = _settings(settings, profiles(project), project)
     nc = _network(project)
     spec = yaml.safe_load(campus.read_text())
     published = d / "run"
@@ -2385,7 +2411,7 @@ def enqueue_run(project, settings: dict, user=None) -> dict:
     if not (d / CAMPUS_FILE).is_file():
         raise HTTPException(status_code=422, detail="there is no campus file yet; draft one from the project or save your own")
     _network(project)
-    s = _settings(settings, profiles(project))
+    s = _settings(settings, profiles(project), project)
     job, created = sq.solve_queue.enqueue_unique(
         project.name, project_key=project_registry.registry_key(project),
         storage_dir=str(project_registry.ensure_project_dir(project)),
@@ -2676,7 +2702,7 @@ def start_milp_job(project, settings: dict) -> dict:
     NetCDF, no PyPSA lock."""
     require_capacity_expansion(project)
     d = campus_dir(project)
-    s = _settings(settings, profiles(project))
+    s = _settings(settings, profiles(project), project)
     if not s["invest"]:
         raise HTTPException(status_code=422, detail="the joint optimisation chooses what to buy: run it with invest on")
     key = str(d)

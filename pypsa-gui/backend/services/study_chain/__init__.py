@@ -225,8 +225,40 @@ def _basis_of(project_dir, stored: Any) -> tuple[dict | None, str | None, bool]:
     config, problem = _solver_config(project_dir)
     if config is None:
         return None, f"{problem}, so the default study basis cannot be built", True
+    # GRID-04 (GK A G4-4): the frequency band follows the project's grid code only when the user has set
+    # one. Unlike the other readers it does not fall back to the campus study's last run: with none set it
+    # stays FREQUENCY_PROFILE, so a project without the setting keeps its basis byte for byte.
+    from services import grid_code_setting
+
+    frequency = {}
     try:
-        return B.default_basis(marker, config), None, True
+        set_code = grid_code_setting.stored_dir(project_dir)
+    except grid_code_setting.SettingUnreadable as exc:
+        return None, f"{exc} The default study basis cannot be built until then.", True
+    if set_code is not None:
+        try:
+            code = grid_code_setting.resolve_dir(project_dir)
+        except ImportError:
+            return (
+                None,
+                "the grid-code profiles need gridspine, which this build does not have",
+                True,
+            )
+        if code["missing"]:
+            return (
+                None,
+                (
+                    f"the project's grid code {code['id']} is not found, so the default study "
+                    "basis cannot be built"
+                ),
+                True,
+            )
+        frequency = {
+            "frequency_profile": code["id"],
+            "profile_dirs": grid_code_setting.profile_dirs(project_dir),
+        }
+    try:
+        return B.default_basis(marker, config, **frequency), None, True
     except B.BasisError as exc:
         return None, f"{exc}, so the default study basis cannot be built", True
 
