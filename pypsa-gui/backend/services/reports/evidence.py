@@ -945,7 +945,7 @@ def _tables(sections: dict[str, EvidenceSection], headline: dict[str, Any],
 
 
 def _chapter_sections(ic_report, ic_stale, island, grid_readiness=None, template_ledger=None,
-                      grid_risk=None, run_assumptions=None) -> dict[str, EvidenceSection]:
+                      grid_risk=None, run_assumptions=None, load_growth=None) -> dict[str, EvidenceSection]:
     """The investment-case, island and grid-readiness chapters
     (``services/reports/chapters``), each only when its source was passed."""
     from services.reports import chapters as C
@@ -984,7 +984,7 @@ def _chapter_sections(ic_report, ic_stale, island, grid_readiness=None, template
                 source=source, engine="grid_risk_production", payload=payload,
                 note="expected values per year; the total is an upper bound (the lines may overlap)")
     if template_ledger is not None:
-        payload = C.template_ledger_payload(template_ledger, run_assumptions)
+        payload = C.template_ledger_payload(template_ledger, run_assumptions, load_growth)
         source = "eh_template.json (template ledger)"
         out[C.TEMPLATE_LEDGER] = _missing(C.TEMPLATE_LEDGER, "template_ledger", C.NO_TEMPLATE_LEDGER,
                                          source=source) \
@@ -1138,7 +1138,8 @@ def collect_evidence(*, study_report: dict | None, eh_report: dict | None,
                      ic_stale: bool | None = None, island: dict | None = None,
                      grid_readiness: dict | None = None, template_ledger: dict | None = None,
                      grid_risk: dict | None = None, network: dict | None = None, harness_run: dict | None = None,
-                     run_assumptions: dict | None = None, no_reliability: bool = False) -> Evidence:
+                     run_assumptions: dict | None = None, no_reliability: bool = False,
+                     load_growth: dict | None = None) -> Evidence:
     """
     Union the adequacy write-up, the EH reference design and the worksheet.
 
@@ -1173,7 +1174,7 @@ def collect_evidence(*, study_report: dict | None, eh_report: dict | None,
         sections.update(_adequacy_sections(study_report))
     sections[WORKSHEET_SECTION] = _worksheet_section(worksheet)
     sections.update(_chapter_sections(ic_report, ic_stale, island, grid_readiness, template_ledger, grid_risk,
-                                      run_assumptions))
+                                      run_assumptions, load_growth))
     network_payloads = _network_sections(network, sections)
     harness_tables = _harness_section(harness_run, sections)
 

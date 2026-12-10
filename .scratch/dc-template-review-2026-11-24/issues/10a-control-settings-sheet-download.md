@@ -3,7 +3,7 @@
 
 # 10a The control-settings sheet is a download beside the packs
 
-Status: needs-triage
+Status: in-progress
 Model: claude-opus-5-5
 Review: GK A (engine: what is persisted, staleness); GK B and UX for the route and UI (coordinator routes)
 Blocked by: 10 (S1, `converter_controls.csv`)

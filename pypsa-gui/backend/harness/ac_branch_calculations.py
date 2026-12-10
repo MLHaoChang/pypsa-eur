@@ -27,7 +27,9 @@ import pandas as pd
 from harness import branch_calculations as branch
 
 PROFILE = "ac-branch-loading/1"
-PROFILES = (PROFILE,)
+# /2 carries the plain rating label; /1 stays frozen with its old one (AA-V1-CHANGE-1, expert-catalogue 16).
+PROFILE_V2 = "ac-branch-loading/2"
+PROFILES = (PROFILE, PROFILE_V2)
 WARNING_METRIC = "ac_pf_convergence"
 REFUSALS = frozenset(
     {
@@ -59,6 +61,13 @@ METRICS = {
         "label": "Rating (s_nom_opt if extendable, else s_nom)",
     },
 }
+METRICS_V2 = {
+    **METRICS,
+    "ac_branch_rating": {
+        **METRICS["ac_branch_rating"],
+        "label": "Rating (as sized by the optimiser, else as set)",
+    },
+}
 DISCLOSURE = (
     "This is an AC power flow. The apparent power is the larger of the two terminal values, from the flow's own results. "
     "It has no N-1 check and no voltage limits. "
@@ -78,7 +87,7 @@ def _series(frame, name, length):
     return [_number(v) for v in frame[name]]
 
 
-def source(ctx, entity, component_class=None):
+def source(ctx, entity, component_class=None, profile=PROFILE):
     """Called under the network lock; refuses rather than guesses which branch."""
     from harness.calculations import MAX_SNAPSHOTS, _number, solve_matches_inputs
     from services import loadflow_summary, period_utils
@@ -127,7 +136,7 @@ def source(ctx, entity, component_class=None):
     smax = loadflow_summary._smax_matrix(n, comp_df, t_accessor, label, index)[name]
     return {
         "version": 1,
-        "profile": PROFILE,
+        "profile": profile,
         "entity_id": entity,
         "index": [v.isoformat() for v in index],
         "energy_weight": [_number(v) for v in weights],

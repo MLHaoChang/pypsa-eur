@@ -43,6 +43,17 @@ export function useWorkbookBlocked(enabled = true) {
   })
 }
 
+/** Whether the refused run exports as it was solved, from its own solve snapshot (the same listing). */
+export function useWorkbookStoredExport(enabled = true) {
+  const currentProject = useUIStore(s => s.currentProject)
+  return useQuery({
+    queryKey: nk(currentProject, 'results', 'workbook-views'),
+    queryFn: ioApi.resultsWorkbookViews,
+    select: d => d.stored_export === true,
+    enabled,
+  })
+}
+
 /** Which run the workbook holds and, while Results shows a past run, that it
  *  is not the one on screen, with that run's kept results to download in place
  *  (LC-03 past-run parity; the one Export chooser, SAVE-1). The download is the
@@ -119,12 +130,16 @@ export function workbookBlock(views: ResultsWorkbookView[] | undefined, choice: 
  *  the cards switched on for the project are always in (ticked, locked); the user ticks more,
  *  or "All result tabs". A tab with no data in this solve is shown off, with its reason.
  *  The same list in Guided and Expert. */
-export function ResultsWorkbookPicker({ value, onChange }: {
+export function ResultsWorkbookPicker({ value, onChange, onExportStored, exporting = false }: {
   value: WorkbookChoice; onChange: (v: WorkbookChoice) => void
+  /** Exports the refused run as it was solved (`stored=true`); the button shows under the blocked line
+   *  when the listing offers it (RPT-09-SNAP-1). */
+  onExportStored?: () => void; exporting?: boolean
 }) {
   const { data, isLoading, isError } = useWorkbookViews()
   const { data: run } = useWorkbookRun()
   const { data: blocked } = useWorkbookBlocked()
+  const { data: storedExport } = useWorkbookStoredExport()
   const guided = useUIStore(s => s.uiMode) === 'guided'
   if (isLoading) return <p className="mt-2 ml-7 text-[10px] text-muted">Loading result tabs…</p>
   if (isError || !data) return (
@@ -181,6 +196,13 @@ export function ResultsWorkbookPicker({ value, onChange }: {
         ))}
       </div>
       {block && <p role="status" className="mt-2 text-warn" data-testid="workbook-block">{block}</p>}
+      {block && block === blocked && storedExport && onExportStored && (
+        <button type="button" data-testid="workbook-export-stored" disabled={exporting}
+          onClick={onExportStored}
+          className="mt-1 px-2.5 py-1 border border-border rounded text-[11px] text-text hover:border-accent/50 disabled:opacity-50 transition-colors">
+          Export the last run
+        </button>
+      )}
     </fieldset>
   )
 }

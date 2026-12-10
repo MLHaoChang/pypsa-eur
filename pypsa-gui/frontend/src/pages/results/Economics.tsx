@@ -949,7 +949,7 @@ export default function Economics() {
                 <th className="text-right px-2 py-1.5 text-[10px] font-semibold text-muted uppercase">Revenue</th>
                 <th className="text-right px-2 py-1.5 text-[10px] font-semibold text-muted uppercase" title="Storage only — cost to charge from the market.">Charge cost</th>
                 <th className="text-right px-2 py-1.5 text-[10px] font-semibold text-muted uppercase" title="Σ |p| × marginal_cost.">VOM</th>
-                <th className="text-right px-2 py-1.5 text-[10px] font-semibold text-muted uppercase" title="Fixed cost: (capital_cost + fom_cost) × p_nom_opt × horizon years — annuitised CAPEX plus fixed O&M, what the LP objective paid.">Fixed</th>
+                <th className="text-right px-2 py-1.5 text-[10px] font-semibold text-muted uppercase" title="Fixed cost: (capital_cost + fom_cost) × optimised capacity × horizon years — annuitised CAPEX plus fixed O&M, what the LP objective paid.">Fixed</th>
                 <th className="text-right px-2 py-1.5 text-[10px] font-semibold text-muted uppercase">Net profit</th>
                 <th className="text-right px-2 py-1.5 text-[10px] font-semibold text-muted uppercase" title="LCOE for generators, LCOS for storage, and for converters the all-in cost per MWh of output — capital + VOM + the energy bought. That last one matches the LCOH panel exactly.">LCOE/LCOS</th>
                 <th className="text-right px-2 py-1.5 text-[10px] font-semibold text-muted uppercase" title="Avg price for generators (€/MWh sold); discharge−charge spread for storage.">Spread / avg €</th>
@@ -1040,7 +1040,7 @@ export default function Economics() {
             matches the dispatch sign convention; storage applies marginal_cost to discharge only (PyPSA's standard formulation).
           </p>
           <p>
-            <span className="font-mono">fixed_cost</span> = (capital_cost + fom_cost) × p_nom_opt × horizon years. PyPSA's capital_cost is already annualised
+            <span className="font-mono">fixed_cost</span> = (capital_cost + fom_cost) × optimised capacity × horizon years. PyPSA's capital_cost is already annualised
             (overnight × annuity if you typed overnight_cost) and the LP objective adds fixed O&M on top of it, so this equals the
             LP-objective contribution; <span className="font-mono">fom_cost</span> is the O&M share of it, shown separately, not an extra.
             Σ fixed_cost across this table reconciles exactly with the Dispatch tab's <span className="font-mono">CAPEX (annuitised)</span> KPI.

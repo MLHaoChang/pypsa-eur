@@ -1,0 +1,1 @@
+* Fix(pypsa-gui): Report caveat lines read as plain sentences, the CFE basis note ends with a full stop, figure columns of the grid-readiness and assumptions tables are right-aligned and no longer wrap mid-phrase in the PDF, and the chat hint no longer names the retired ReferenceDesignReport.

@@ -172,10 +172,23 @@ def _verdict(proposed) -> str:
 RATING_FIELDS = ("p_mw", "s_mva", "e_mwh")
 
 
+def _same_split(a: dict, b: dict) -> bool:
+    """Two ``{unit id: share}`` splits of one element: the same units at the same shares."""
+    return set(a) == set(b) and all(math.isclose(a[u], b[u], rel_tol=0.0, abs_tol=1e-9) for u in a)
+
+
+def _split_words(split: dict) -> str:
+    return ", ".join(f"{u} ({s:g})" for u, s in sorted(split.items()))
+
+
 def refresh_ratings(project) -> list[dict]:
     """Bring the campus file's unit sizes up to the re-solved hub: re-draft
-    in memory, copy each unit's ``RATING_FIELDS`` by ``pypsa_name``, and add
-    the units the solve newly built. Saved (validated) only when something
+    in memory (with the project's DC 14 layout, as ``planned_draft`` does),
+    copy each unit's ``RATING_FIELDS`` by ``pypsa_name``, and add the units
+    the solve newly built. An element split over several units is matched
+    by campus id, so each split unit gets its own share-sized rating; a
+    split the campus file and the layout draw differently is refused (422:
+    draft the campus again). Saved (validated) only when something
     changed. Returns what changed: ``{unit, field, from, to}`` per rating,
     ``{unit, added: True}`` per new unit, ``{unit, added: False, reason}``
     for one that cannot be added."""
@@ -188,26 +201,40 @@ def refresh_ratings(project) -> list[dict]:
     spec = yaml.safe_load(path.read_text())
     campus = spec["campus"]
     island = load_island_config(project_registry.project_dir(project) / SIDECAR_NAME)
+    from services import dc_layout
+
     with ce._netcdf_lock():
-        draft = ce.cs.draft_from_project(ce._network(project), island=island).spec["campus"]
+        try:
+            layout = ce.project_layout(project)
+        except dc_layout.DcLayoutError as exc:
+            raise HTTPException(status_code=422, detail=f"refreshing the ratings: {exc}") from exc
+        draft = ce.cs.draft_from_project(ce._network(project), island=island, layout=layout).spec["campus"]
     try:
-        mine = ce.cs.unit_id_by_pypsa_name(campus["units"], "refreshing the ratings")
+        mine = {name: dict(ids) for name, ids in ce.cs.units_by_pypsa_name(campus["units"]).items()}
+        drafted = {name: dict(ids) for name, ids in ce.cs.units_by_pypsa_name(draft["units"]).items()}
     except ce.ContractError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
+        raise HTTPException(status_code=422, detail=f"refreshing the ratings: {exc}") from exc
+    for name, ids in sorted(drafted.items()):
+        if name in mine and len(ids) + len(mine[name]) > 2 and not _same_split(ids, mine[name]):
+            raise HTTPException(status_code=422, detail=(
+                f"refreshing the ratings: the campus file splits {name} as {_split_words(mine[name])}, "
+                f"but the project's layout drafts {_split_words(ids)}; draft the campus again"))
     changed = []
     for uid, unit in draft["units"].items():
         name = unit.get("pypsa_name")
         if name is None:
             continue
         if name in mine:
-            target = campus["units"][mine[name]]
+            # one unit on both sides: by pypsa_name, as ever; split units: by campus id
+            tid = next(iter(mine[name])) if len(mine[name]) == 1 else uid
+            target = campus["units"][tid]
             for field in RATING_FIELDS:
                 if field not in unit:
                     continue
                 old, new = (target.get(field) or {}).get("value"), unit[field]["value"]
                 if old is None or not math.isclose(float(old), float(new), rel_tol=1e-9, abs_tol=1e-9):
                     target[field] = {**(target.get(field) or {}), "value": new}
-                    changed.append({"unit": mine[name], "field": field, "from": old, "to": new})
+                    changed.append({"unit": tid, "field": field, "from": old, "to": new})
         elif unit.get("bus") not in campus["buses"]:
             changed.append({"unit": uid, "added": False,
                             "reason": f"its bus {unit.get('bus')} is not in the campus file"})

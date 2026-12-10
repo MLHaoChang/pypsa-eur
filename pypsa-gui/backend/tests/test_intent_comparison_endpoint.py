@@ -1,4 +1,5 @@
 """AS-10: the intent comparison job routes (the runner is stubbed; no LP)."""
+
 from __future__ import annotations
 
 import threading
@@ -9,18 +10,28 @@ import pytest
 import routers.compare as compare_router
 from services.compare import intent_jobs
 from tests.test_intent_table import _result
+from tests.test_worksheet_foreign_lock import same_org_other_user  # noqa: F401 (fixture)
 
 _REAL_INTENT_INPUTS = compare_router._intent_inputs
 
-INPUTS = {"link": "poc", "envelope": {"phases": [], "max": {}}, "ramp_mw_per_min": 10.0, "sk_mva": 1000.0,
-          "pst_limit": 1.0, "transformer_library_mva": [50.0, 100.0]}
+INPUTS = {
+    "link": "poc",
+    "envelope": {"phases": [], "max": {}},
+    "ramp_mw_per_min": 10.0,
+    "sk_mva": 1000.0,
+    "pst_limit": 1.0,
+    "transformer_library_mva": [50.0, 100.0],
+}
 URL = "/api/projects/{}/intent-comparison"
 
 
 def stub_project_inputs(monkeypatch):
     """The stub network has no point-of-connection values or backup battery either: those have their own tests
     on the DC template (test_intent_comparison_dc_template.py). Here the request's inputs pass through as given."""
-    monkeypatch.setattr("routers.compare._intent_inputs", lambda row, project, n, cfg, req=None, **kw: (dict(req), {}))
+    monkeypatch.setattr(
+        "routers.compare._intent_inputs",
+        lambda row, project, n, cfg, req=None, **kw: (dict(req), {}),
+    )
     monkeypatch.setattr("services.compare.intent_inputs.apply_pq", lambda n, inp: inp)
     monkeypatch.setattr("routers.compare._has_backup_reserve", lambda n: True)
 
@@ -28,7 +39,9 @@ def stub_project_inputs(monkeypatch):
 @pytest.fixture(autouse=True)
 def _clean(monkeypatch):
     # The stub network has no campus link: the input check has its own tests below.
-    monkeypatch.setattr("services.adequacy.sizing_loop_runner._check_inputs", lambda n, inp: None)
+    monkeypatch.setattr(
+        "services.adequacy.sizing_loop_runner._check_inputs", lambda n, inp: None
+    )
     stub_project_inputs(monkeypatch)
     intent_jobs.clear()
     yield
@@ -50,7 +63,9 @@ def _wait(client, name, status="running", timeout=10.0):
     raise AssertionError("job did not finish")
 
 
-def test_two_intents_run_as_a_job_and_give_two_rows_with_the_intent_backup(client, api_project, monkeypatch):
+def test_two_intents_run_as_a_job_and_give_two_rows_with_the_intent_backup(
+    client, api_project, monkeypatch
+):
     name = api_project()
     seen = []
 
@@ -59,7 +74,9 @@ def test_two_intents_run_as_a_job_and_give_two_rows_with_the_intent_backup(clien
         return _result()
 
     monkeypatch.setattr("services.adequacy.sizing_loop_runner.run_sizing", fake_run)
-    r = _post(client, name, [{"intent": "A", "backup_autonomy_h": 6.0}, {"intent": "B"}])
+    r = _post(
+        client, name, [{"intent": "A", "backup_autonomy_h": 6.0}, {"intent": "B"}]
+    )
     assert r.status_code == 202, r.text
     done = _wait(client, name)
     assert done["status"] == "done"
@@ -67,11 +84,13 @@ def test_two_intents_run_as_a_job_and_give_two_rows_with_the_intent_backup(clien
     assert seen == [480.0, None]
 
 
-def test_runs_on_the_named_projects_network_not_the_active_one(client, api_project, monkeypatch):
+def test_runs_on_the_named_projects_network_not_the_active_one(
+    client, api_project, monkeypatch
+):
     from services.pypsa_service import PyPSAService
 
     first = api_project("first")
-    api_project("second")                       # now the active project
+    api_project("second")  # now the active project
     nets = []
 
     def fake_run(network, config, inp, **kw):
@@ -84,25 +103,35 @@ def test_runs_on_the_named_projects_network_not_the_active_one(client, api_proje
     assert len(nets) == 2 and all(n is not PyPSAService.get_network() for n in nets)
 
 
-@pytest.mark.parametrize("intents", [
-    [{"intent": "A"}],
-    [{"intent": "A"}, {"intent": "A"}],
-    [{"intent": "A"}, {"intent": "Z"}],
-    [{"intent": x} for x in "ABCDE"] + [{"intent": "A"}],
-    [{"intent": "A", "backup_autonomy_h": 0}, {"intent": "B"}],
-    [{"intent": "A", "backup_autonomy_h": 1e9}, {"intent": "B"}],
-    [{"intent": "A", "backup_autonomy_h": "nan"}, {"intent": "B"}],
-    [{"intent": "A", "surprise": 1}, {"intent": "B"}],
-])
+@pytest.mark.parametrize(
+    "intents",
+    [
+        [{"intent": "A"}],
+        [{"intent": "A"}, {"intent": "A"}],
+        [{"intent": "A"}, {"intent": "Z"}],
+        [{"intent": x} for x in "ABCDE"] + [{"intent": "A"}],
+        [{"intent": "A", "backup_autonomy_h": 0}, {"intent": "B"}],
+        [{"intent": "A", "backup_autonomy_h": 1e9}, {"intent": "B"}],
+        [{"intent": "A", "backup_autonomy_h": "nan"}, {"intent": "B"}],
+        [{"intent": "A", "surprise": 1}, {"intent": "B"}],
+    ],
+)
 def test_bad_intents_are_422(client, api_project, intents):
     assert _post(client, api_project(), intents).status_code == 422
 
 
 def test_unknown_request_field_is_422(client, api_project):
-    assert _post(client, api_project(), [{"intent": "A"}, {"intent": "B"}], extra=1).status_code == 422
+    assert (
+        _post(
+            client, api_project(), [{"intent": "A"}, {"intent": "B"}], extra=1
+        ).status_code
+        == 422
+    )
 
 
-def test_a_refusal_or_exception_in_one_intent_is_that_rows_failed_status(client, api_project, monkeypatch):
+def test_a_refusal_or_exception_in_one_intent_is_that_rows_failed_status(
+    client, api_project, monkeypatch
+):
     from services.adequacy.sizing_loop_runner import SizingLoopRefusal
 
     name = api_project()
@@ -123,7 +152,9 @@ def test_a_refusal_or_exception_in_one_intent_is_that_rows_failed_status(client,
     assert "PQ tags" in rows[0]["verdict"] and "crashed" in rows[1]["verdict"]
 
 
-def test_second_start_while_running_is_409_and_abort_stops_with_aborted_rows(client, api_project, monkeypatch):
+def test_second_start_while_running_is_409_and_abort_stops_with_aborted_rows(
+    client, api_project, monkeypatch
+):
     name = api_project()
     started = threading.Event()
 
@@ -151,31 +182,47 @@ def test_get_and_abort_before_any_run_are_404(client, api_project):
 def test_bad_sizing_inputs_are_422_not_failed_rows(client, api_project, monkeypatch):
     from services.adequacy import sizing_loop_runner as slr
 
-    monkeypatch.undo()                                    # use the real input check: the link is not in the network
+    monkeypatch.undo()  # use the real input check: the link is not in the network
     intent_jobs.clear()
     name = api_project()
     assert _post(client, name, [{"intent": "A"}, {"intent": "B"}]).status_code == 422
-    assert client.get(URL.format(name)).status_code == 404       # nothing started
+    assert client.get(URL.format(name)).status_code == 404  # nothing started
     bad = {**INPUTS, "nonsense": 1}
-    assert _post(client, name, [{"intent": "A"}, {"intent": "B"}], inputs=bad).status_code == 422
+    assert (
+        _post(client, name, [{"intent": "A"}, {"intent": "B"}], inputs=bad).status_code
+        == 422
+    )
     assert slr is not None
 
 
 def test_unknown_grid_code_is_422(client, api_project):
     name = api_project()
-    r = _post(client, name, [{"intent": "D"}, {"intent": "B"}], grid_code="no_such_code")
+    r = _post(
+        client, name, [{"intent": "D"}, {"intent": "B"}], grid_code="no_such_code"
+    )
     assert r.status_code == 422
 
 
-def test_intent_d_warning_follows_the_selected_grid_codes_ride_through_key(client, api_project, monkeypatch):
+def test_intent_d_warning_follows_the_selected_grid_codes_ride_through_key(
+    client, api_project, monkeypatch
+):
     name = api_project()
-    monkeypatch.setattr("services.adequacy.sizing_loop_runner.run_sizing", lambda *a, **k: _result())
+    monkeypatch.setattr(
+        "services.adequacy.sizing_loop_runner.run_sizing", lambda *a, **k: _result()
+    )
     accepts = {"ride_through_transfer_counts": {"value": True}}
-    monkeypatch.setattr("services.campus_electrical_service.grid_code_profile",
-                        lambda project, pid: accepts if pid == "ok_code" else {})
+    monkeypatch.setattr(
+        "services.campus_electrical_service.grid_code_profile",
+        lambda project, pid: accepts if pid == "ok_code" else {},
+    )
     for code, expect in (("ok_code", 0), ("strict_code", 1), (None, 1)):
         intent_jobs.clear()
-        assert _post(client, name, [{"intent": "D"}, {"intent": "B"}], grid_code=code).status_code == 202
+        assert (
+            _post(
+                client, name, [{"intent": "D"}, {"intent": "B"}], grid_code=code
+            ).status_code
+            == 202
+        )
         rows = _wait(client, name)["rows"]
         d = next(r for r in rows if r["intent"] == "D")
         assert len(d["warnings"]) == expect, code
@@ -183,12 +230,20 @@ def test_intent_d_warning_follows_the_selected_grid_codes_ride_through_key(clien
             assert "No grid code set" in d["warnings"][0]
 
 
-def test_the_projects_stored_solver_config_reaches_the_runner(client, api_project, monkeypatch):
+def test_the_projects_stored_solver_config_reaches_the_runner(
+    client, api_project, monkeypatch
+):
     name = api_project()
     seen, modes = [], []
-    monkeypatch.setattr("services.reliability_goal.stored_config",
-                        lambda d: {"envelope_floors": {"power_floor_mw": 7.0}, "not_a_field": 1,
-                                   "import_energy_cap_mwh_per_year": 5.0, "mode": "lpf"})
+    monkeypatch.setattr(
+        "services.reliability_goal.stored_config",
+        lambda d: {
+            "envelope_floors": {"power_floor_mw": 7.0},
+            "not_a_field": 1,
+            "import_energy_cap_mwh_per_year": 5.0,
+            "mode": "lpf",
+        },
+    )
 
     def fake_run(network, config, inp, **kw):
         seen.append(dict(config.envelope_floors))
@@ -199,14 +254,23 @@ def test_the_projects_stored_solver_config_reaches_the_runner(client, api_projec
     _post(client, name, [{"intent": "A"}, {"intent": "B"}])
     _wait(client, name)
     assert seen[0]["power_floor_mw"] == 7.0 and seen[0]["backup_mwh"] == 320.0
-    assert modes[0] == (None, "lopf")           # the pack-only import cap is stripped, lpf coerced
+    assert modes[0] == (
+        None,
+        "lopf",
+    )  # the pack-only import cap is stripped, lpf coerced
 
 
-def test_an_unbuildable_saved_config_is_422_not_defaults(client, api_project, monkeypatch):
+def test_an_unbuildable_saved_config_is_422_not_defaults(
+    client, api_project, monkeypatch
+):
     name = api_project()
-    monkeypatch.setattr("services.reliability_goal.stored_config", lambda d: {"envelope_floors": "oops"})
-    monkeypatch.setattr("routers.projects._solver_config_from_dict",
-                        lambda raw: (_ for _ in ()).throw(ValueError("bad envelope_floors")))
+    monkeypatch.setattr(
+        "services.reliability_goal.stored_config", lambda d: {"envelope_floors": "oops"}
+    )
+    monkeypatch.setattr(
+        "routers.projects._solver_config_from_dict",
+        lambda raw: (_ for _ in ()).throw(ValueError("bad envelope_floors")),
+    )
     r = _post(client, name, [{"intent": "A"}, {"intent": "B"}])
     assert r.status_code == 422 and "cannot be used" in r.text
     assert client.get(URL.format(name)).status_code == 404
@@ -218,42 +282,75 @@ def test_jobs_are_keyed_by_project_uuid_so_a_recreated_project_sees_no_old_rows(
 
     intent_jobs.start("uuid-1", [S()], lambda stop, note: {"rows": [{"intent": "A"}]})
     time.sleep(0.2)
-    assert intent_jobs.get("uuid-1")["rows"] == [{"intent": "A"}]
+    assert intent_jobs.get("uuid-1")["rows"] == [
+        {"intent": "A", "sheet_ok": None, "sheet_flags": None}
+    ]
     assert intent_jobs.get("uuid-2") is None
 
 
 # --- the grid code resolved from the project's own store, with nothing stubbed (GK B) ---
 
+
 def _d_row(client, name, **kw):
     intent_jobs.clear()
-    assert _post(client, name, [{"intent": "D"}, {"intent": "B"}], **kw).status_code == 202
+    assert (
+        _post(client, name, [{"intent": "D"}, {"intent": "B"}], **kw).status_code == 202
+    )
     return next(r for r in _wait(client, name)["rows"] if r["intent"] == "D")
 
 
-def test_a_profile_published_into_the_project_store_with_the_key_accepted_gives_d_no_warning(client, api_project, monkeypatch):
+def test_a_profile_published_into_the_project_store_with_the_key_accepted_gives_d_no_warning(
+    client, api_project, monkeypatch
+):
     import yaml
+
     name = api_project()
-    monkeypatch.setattr("services.adequacy.sizing_loop_runner.run_sizing", lambda *a, **k: _result())
+    monkeypatch.setattr(
+        "services.adequacy.sizing_loop_runner.run_sizing", lambda *a, **k: _result()
+    )
     base = f"/api/campus-electrical/{name}/grid-codes"
-    assert client.post(f"{base}/drafts", json={"profile_id": "own_code"}).status_code == 200
+    assert (
+        client.post(f"{base}/drafts", json={"profile_id": "own_code"}).status_code
+        == 200
+    )
     profile = yaml.safe_load(client.get(f"{base}/drafts/own_code").json()["yaml"])
-    profile["ride_through_transfer_counts"] = {"value": True, "clause": "generic engineering", "source": "assumed"}
-    assert client.put(f"{base}/drafts/own_code", json={"yaml": yaml.safe_dump(profile)}).status_code == 200
-    pub = client.post(f"{base}/drafts/own_code/publish", json={"allow_unconfirmed": True})
+    profile["ride_through_transfer_counts"] = {
+        "value": True,
+        "clause": "generic engineering",
+        "source": "assumed",
+    }
+    assert (
+        client.put(
+            f"{base}/drafts/own_code", json={"yaml": yaml.safe_dump(profile)}
+        ).status_code
+        == 200
+    )
+    pub = client.post(
+        f"{base}/drafts/own_code/publish", json={"allow_unconfirmed": True}
+    )
     assert pub.status_code == 200, pub.text
     assert _d_row(client, name, grid_code="own_code")["warnings"] == []
 
 
-def test_a_shipped_code_without_the_key_gives_d_the_no_ups_warning(client, api_project, monkeypatch):
+def test_a_shipped_code_without_the_key_gives_d_the_no_ups_warning(
+    client, api_project, monkeypatch
+):
     name = api_project()
-    monkeypatch.setattr("services.adequacy.sizing_loop_runner.run_sizing", lambda *a, **k: _result())
+    monkeypatch.setattr(
+        "services.adequacy.sizing_loop_runner.run_sizing", lambda *a, **k: _result()
+    )
     warnings = _d_row(client, name, grid_code="eu_rfg_dcc_ce")["warnings"]
     assert len(warnings) == 1 and "ride-through" in warnings[0]
 
 
 def test_a_raw_profile_in_the_body_is_422(client, api_project):
     name = api_project()
-    r = _post(client, name, [{"intent": "D"}, {"intent": "B"}], profile={"ride_through_transfer_counts": {"value": True}})
+    r = _post(
+        client,
+        name,
+        [{"intent": "D"}, {"intent": "B"}],
+        profile={"ride_through_transfer_counts": {"value": True}},
+    )
     assert r.status_code == 422
 
 
@@ -262,12 +359,21 @@ def test_a_set_grid_code_that_no_longer_loads_does_not_refuse_a_body_that_names_
 ):
     """GRID-04 S2: the body's grid code is the one the comparison uses; a missing set code does not 422 it."""
     name = api_project()
-    monkeypatch.setattr("services.adequacy.sizing_loop_runner.run_sizing", lambda *a, **k: _result())
+    monkeypatch.setattr(
+        "services.adequacy.sizing_loop_runner.run_sizing", lambda *a, **k: _result()
+    )
     base = f"/api/campus-electrical/{name}/grid-codes"
-    assert client.post(f"{base}/drafts", json={"profile_id": "own_code"}).status_code == 200
-    pub = client.post(f"{base}/drafts/own_code/publish", json={"allow_unconfirmed": True})
+    assert (
+        client.post(f"{base}/drafts", json={"profile_id": "own_code"}).status_code
+        == 200
+    )
+    pub = client.post(
+        f"{base}/drafts/own_code/publish", json={"allow_unconfirmed": True}
+    )
     assert pub.status_code == 200, pub.text
-    put = client.put(f"/api/campus-electrical/{name}/grid-code-setting", json={"profile": "own_code"})
+    put = client.put(
+        f"/api/campus-electrical/{name}/grid-code-setting", json={"profile": "own_code"}
+    )
     assert put.status_code == 200, put.text
     from sqlalchemy import select
 
@@ -277,9 +383,267 @@ def test_a_set_grid_code_that_no_longer_loads_does_not_refuse_a_body_that_names_
     with _auth_db[1]() as db:
         row = db.execute(select(Project).where(Project.name == name)).scalar_one()
         (ce.grid_codes_dir(row) / "own_code.yaml").unlink()
-    assert client.get(f"/api/campus-electrical/{name}/grid-code-setting").json()["missing"] is True
+    assert (
+        client.get(f"/api/campus-electrical/{name}/grid-code-setting").json()["missing"]
+        is True
+    )
     # the real reader of the project's grid code; only the network-side resolution stays stubbed
     monkeypatch.setattr("routers.compare._intent_inputs", _REAL_INTENT_INPUTS)
-    monkeypatch.setattr("services.compare.intent_inputs.resolve", lambda n, req, **kw: (dict(req), {}))
-    r = _post(client, name, [{"intent": "D"}, {"intent": "B"}], grid_code="eu_rfg_dcc_ce")
+    monkeypatch.setattr(
+        "services.compare.intent_inputs.resolve", lambda n, req, **kw: (dict(req), {})
+    )
+    r = _post(
+        client, name, [{"intent": "D"}, {"intent": "B"}], grid_code="eu_rfg_dcc_ce"
+    )
     assert r.status_code == 202, r.text
+
+
+# ── DC 10a: picking a row keeps its control-settings sheet ───────────────────
+
+
+def _sheet_run(monkeypatch, statuses=None):
+    """run_sizing stubbed: each intent's result carries a real control-settings sheet when converged."""
+    from tests.test_control_settings import _sheet
+
+    order = iter(statuses or ["converged", "not_converged"])
+
+    def fake_run(network, config, inp, **kw):
+        status = next(order)
+        sheet = _sheet() | {
+            "ok": False,
+            "flags": ["latency.fast: assumed"],
+        }  # a flagged sheet
+        return _result(status) | {"sheet": sheet if status == "converged" else None}
+
+    monkeypatch.setattr("services.adequacy.sizing_loop_runner.run_sizing", fake_run)
+
+
+def _dir_of(monkeypatch):
+    seen = {}
+    real = compare_router._load_pinned_network
+
+    def spy(directory):
+        seen["dir"] = directory
+        return real(directory)
+
+    monkeypatch.setattr(compare_router, "_load_pinned_network", spy)
+    return seen
+
+
+#: The polled record's keys (no stop event) and its rows' keys: the sheet never travels on the poll (GK A 10a-7).
+JOB_KEYS = {
+    "job_id",
+    "status",
+    "progress",
+    "rows",
+    "error",
+    "started_at",
+    "finished_at",
+    "inputs",
+    "fingerprint",
+}
+#: The polled row's keys: the sheet itself never travels on the poll (GK A 10a-7).
+ROW_KEYS = {
+    "intent",
+    "status",
+    "outcome",
+    "verdict",
+    "cost_eur",
+    "assets",
+    "transformer_mva",
+    "statcom_mvar",
+    "checks",
+    "failing",
+    "unresolved",
+    "not_run",
+    "basis_note",
+    "warnings",
+    "backup_autonomy_h",
+    "backup_energy_mwh",
+    "sheet_ok",
+    "sheet_flags",
+}
+
+
+def test_the_poll_carries_the_sheets_verdict_not_the_sheet(
+    client, api_project, monkeypatch
+):
+    from services.compare import intent_jobs as J
+
+    name = api_project()
+    _sheet_run(monkeypatch)
+    assert _post(client, name, [{"intent": "A"}, {"intent": "B"}]).status_code == 202
+    done = _wait(client, name)
+    assert set(done) == JOB_KEYS
+    assert [set(r) for r in done["rows"]] == [ROW_KEYS, ROW_KEYS]
+    held = J.snapshot(next(iter(J._JOBS)), done["job_id"])  # the one project held
+    a, b = held["rows"]
+    assert (
+        done["rows"][0]["sheet_ok"] is a["sheet"]["ok"]
+        and done["rows"][0]["sheet_flags"] == a["sheet"]["flags"]
+    )
+    assert (
+        b["sheet"] is None
+        and done["rows"][1]["sheet_ok"] is None
+        and done["rows"][1]["sheet_flags"] is None
+    )
+
+
+def test_choose_keeps_the_picked_rows_sheet_and_the_network_digest_the_campus_run_uses(
+    client, api_project, monkeypatch
+):
+    from gridspine.drivers.campus_study import _sha256_file
+    from services.compare import chosen_sheet
+
+    name = api_project()
+    seen = _dir_of(monkeypatch)
+    _sheet_run(monkeypatch)
+    _post(client, name, [{"intent": "A"}, {"intent": "B"}])
+    done = _wait(client, name)
+    r = client.post(
+        URL.format(name) + "/choose", json={"job_id": done["job_id"], "intent": "A"}
+    )
+    assert r.status_code == 200, r.text
+    d = seen["dir"]
+    assert r.json() == chosen_sheet.read_chosen(d)
+    fp = r.json()["fingerprint"]
+    assert fp["network_sha256"] == _sha256_file(
+        d / "network.nc"
+    )  # the campus manifest's digest (10a-6)
+    assert len(fp["inputs_sha256"]) == 64
+    assert (d / chosen_sheet.SUBDIR / chosen_sheet.SHEET_CSV).is_file()
+
+
+@pytest.mark.parametrize(
+    "body, status",
+    [
+        ({"job_id": "another-run", "intent": "A"}, 409),
+        ({"intent": "C"}, 404),
+        ({"intent": "B"}, 422),
+    ],
+)
+def test_choose_refuses_another_run_an_intent_not_run_and_a_row_with_no_sheet(
+    client, api_project, monkeypatch, body, status
+):
+    name = api_project()
+    seen = _dir_of(monkeypatch)
+    _sheet_run(monkeypatch)
+    _post(client, name, [{"intent": "A"}, {"intent": "B"}])
+    done = _wait(client, name)
+    r = client.post(
+        URL.format(name) + "/choose", json={"job_id": done["job_id"]} | body
+    )
+    assert r.status_code == status, r.text
+    assert not (seen["dir"] / "control_settings").exists()
+
+
+def test_choose_refuses_when_no_comparison_is_held(client, api_project):
+    name = api_project()
+    r = client.post(URL.format(name) + "/choose", json={"job_id": "x", "intent": "A"})
+    assert r.status_code == 409 and "run the comparison again" in r.text
+
+
+def test_a_network_saved_after_the_comparison_makes_the_picked_sheet_stale(
+    client, api_project, monkeypatch
+):
+    """The digest is of the bytes the comparison parsed; a later save of the network reads stale, never fresh."""
+    from gridspine.drivers.campus_study import _sha256_file
+    from services.compare import chosen_sheet
+
+    name = api_project()
+    seen = _dir_of(monkeypatch)
+    _sheet_run(monkeypatch)
+    _post(client, name, [{"intent": "A"}, {"intent": "B"}])
+    done = _wait(client, name)
+    nc = seen["dir"] / "network.nc"
+    ran = _sha256_file(nc)
+    nc.write_bytes(nc.read_bytes() + b"\0")  # saved again after the comparison
+    chosen = client.post(
+        URL.format(name) + "/choose", json={"job_id": done["job_id"], "intent": "A"}
+    ).json()
+    assert chosen["fingerprint"]["network_sha256"] == ran != _sha256_file(nc)
+    grid = chosen["fingerprint"]["grid_code"] or "g"
+    chosen["fingerprint"]["grid_code"] = grid
+    assert (
+        chosen_sheet.stale(chosen, network_sha256=_sha256_file(nc), grid_code=grid)
+        == chosen_sheet.STALE
+    )
+    assert (
+        chosen_sheet.stale(chosen, network_sha256=ran, grid_code=grid)
+        == chosen_sheet.FRESH
+    )
+
+
+def test_a_running_job_shows_every_key_with_no_finish_yet():
+    class S:
+        intent = "A"
+
+    go = threading.Event()
+    intent_jobs.start("uuid-run", [S()], lambda stop, note: go.wait(5) and {"rows": []})
+    try:
+        rec = intent_jobs.get("uuid-run")
+        assert (
+            set(rec) == JOB_KEYS
+            and rec["status"] == "running"
+            and rec["finished_at"] is None
+        )
+    finally:
+        go.set()
+
+
+def test_choose_is_refused_under_another_users_lock_and_writes_nothing(
+    client,
+    api_project,
+    monkeypatch,
+    same_org_other_user,  # noqa: F811
+):
+    from tests.test_worksheet_foreign_lock import _is_lock_refusal
+
+    name = api_project()
+    seen = _dir_of(monkeypatch)
+    _sheet_run(monkeypatch)
+    _post(client, name, [{"intent": "A"}, {"intent": "B"}])
+    done = _wait(client, name)
+    assert client.post(f"/api/projects/{name}/lock").status_code == 200
+    r = same_org_other_user.post(
+        URL.format(name) + "/choose", json={"job_id": done["job_id"], "intent": "A"}
+    )
+    assert _is_lock_refusal(r), (r.status_code, r.text)
+    assert not (seen["dir"] / "control_settings").exists()
+    assert (
+        client.post(
+            URL.format(name) + "/choose", json={"job_id": done["job_id"], "intent": "A"}
+        ).status_code
+        == 200
+    )
+
+
+@pytest.mark.parametrize("requested", [None, "eu_rfg_dcc_ce"])
+def test_the_fingerprint_names_the_requested_grid_code_else_the_projects(
+    client, api_project, monkeypatch, requested
+):
+    from services.compare import chosen_sheet
+
+    name = api_project()
+    monkeypatch.setattr(
+        "services.grid_code_setting.resolve", lambda row: {"id": "projects_own_code"}
+    )
+    _sheet_run(monkeypatch)
+    kw = {} if requested is None else {"grid_code": requested}
+    _post(client, name, [{"intent": "A"}, {"intent": "B"}], **kw)
+    done = _wait(client, name)
+    want = requested or "projects_own_code"
+    assert done["fingerprint"]["grid_code"] == want
+    chosen = client.post(
+        URL.format(name) + "/choose", json={"job_id": done["job_id"], "intent": "A"}
+    ).json()
+    net = chosen["fingerprint"]["network_sha256"]
+    assert (
+        chosen_sheet.stale(chosen, network_sha256=net, grid_code=want)
+        == chosen_sheet.FRESH
+    )
+    other = "projects_own_code" if requested else "eu_rfg_dcc_ce"
+    assert (
+        chosen_sheet.stale(chosen, network_sha256=net, grid_code=other)
+        == chosen_sheet.STALE
+    )

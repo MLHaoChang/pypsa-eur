@@ -343,17 +343,17 @@ ROUTES = {
 
 
 # AA issue 11 (harness/effect_map.py): every effect-tier tool of this fragment
-# declares its postcondition; none has a read-back adapter yet.
+# declares its postcondition; the file tools read back (campus_file_readback), the rest have no adapter yet.
 EFFECTS = {
-    "campus_save_campus": "unverified",
+    "campus_save_campus": "read_back",
     "campus_start_milp": "unverified",
     "campus_cancel_milp": "unverified",
-    "campus_set_grid_limit": "unverified",
-    "campus_reset_grid_limit": "unverified",
+    "campus_set_grid_limit": "read_back",
+    "campus_reset_grid_limit": "read_back",
     "campus_cancel_island_cuts": "unverified",
     "campus_remove_island_cut": "unverified",
     "campus_clear_island_cuts": "unverified",
-    "campus_reset_library": "unverified",
+    "campus_reset_library": "read_back",
     "gridspine_upload_external_dispatch": "unverified",
     "gridspine_upload_readback": "unverified",
     "campus_upload_grid_code_document": "unverified",

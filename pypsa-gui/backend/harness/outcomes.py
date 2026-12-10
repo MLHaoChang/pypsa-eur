@@ -427,8 +427,32 @@ PENDING_TOOLS = frozenset(
         "upload_load_profiles_file",
     }
 )
+# AA 42 slice 2c: tools outside the network, read from their own store
+# (harness.library_readback): a Library series, the active LLM profile.
+STORE_TOOLS = frozenset({"import_library_series", "set_active_profile"})
+# AA 40 (a): campus tools that write one file under the project folder, read
+# back from the file (harness.campus_file_readback).
+CAMPUS_FILE_TOOLS = frozenset(
+    {
+        "campus_save_campus",
+        "campus_draft_campus",
+        "campus_set_library",
+        "campus_reset_library",
+        "campus_set_island_config",
+        "campus_run_island_study",
+        "campus_set_grid_limit",
+        "campus_reset_grid_limit",
+    }
+)
 # Every tool that gets a write `_outcome`; the loop's projection reads this.
-WRITE_TOOLS = ROW_WRITE_TOOLS | SNAPSHOT_TOOLS | SERIES_TOOLS | PENDING_TOOLS
+WRITE_TOOLS = (
+    ROW_WRITE_TOOLS
+    | SNAPSHOT_TOOLS
+    | SERIES_TOOLS
+    | PENDING_TOOLS
+    | STORE_TOOLS
+    | CAMPUS_FILE_TOOLS
+)
 _MAX_PATHS = 5
 
 
@@ -521,6 +545,14 @@ def note_write(tool: str, args: dict) -> dict | None:
         from harness import pending_readback
 
         return pending_readback.note(tool, args)
+    if tool in STORE_TOOLS:
+        from harness import library_readback
+
+        return library_readback.note(tool, args)
+    if tool in CAMPUS_FILE_TOOLS:
+        from harness import campus_file_readback
+
+        return campus_file_readback.note(tool, args)
     if tool not in ROW_WRITE_TOOLS:
         return None
     from services import dirty_state
@@ -1148,6 +1180,14 @@ def project_raised(note: dict | None) -> dict | None:
         from harness import pending_readback
 
         return {"version": VERSION, **pending_readback.project_raised(note)}
+    if tool in STORE_TOOLS:
+        from harness import library_readback
+
+        return {"version": VERSION, **library_readback.project_raised(note)}
+    if tool in CAMPUS_FILE_TOOLS:
+        from harness import campus_file_readback
+
+        return {"version": VERSION, **campus_file_readback.project_raised(note)}
     return None
 
 
@@ -1169,6 +1209,14 @@ def project_write(note: dict | None, result=None) -> dict:
         from harness import pending_readback
 
         return {"version": VERSION, **pending_readback.project(note)}
+    if note and note.get("tool") in STORE_TOOLS:
+        from harness import library_readback
+
+        return {"version": VERSION, **library_readback.project(note)}
+    if note and note.get("tool") in CAMPUS_FILE_TOOLS:
+        from harness import campus_file_readback
+
+        return {"version": VERSION, **campus_file_readback.project(note)}
     return {"version": VERSION, **classify_write(note, read_write(note))}
 
 

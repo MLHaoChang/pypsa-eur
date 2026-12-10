@@ -99,7 +99,17 @@ export function modelNames(): string[] {
 /** The scope `modelNames.generated.json` holds solver output names under (EC06-GEN-1). */
 export const OUTPUT_SCOPE = 'Output'
 /** Surfaces already held to the output-name rule; the other Results panels follow (issue 06). */
-export const OUTPUT_SURFACES = ['pages/CompareView.tsx', 'components/SiteOverlay.tsx']
+export const OUTPUT_SURFACES = [
+  'pages/CompareView.tsx',
+  'components/SiteOverlay.tsx',
+  'pages/results/BranchLoading.tsx',
+  'pages/results/Curtailment.tsx',
+  'pages/results/Dispatch.tsx',
+  'pages/results/Economics.tsx',
+  'pages/results/ReserveMarginPanel.tsx',
+  'pages/results/StorageCycling.tsx',
+  'pages/TimeSeriesManager.tsx',
+]
 
 /** Solver output names (`p_nom_opt`): result columns, not inputs. */
 export function outputNames(): string[] {

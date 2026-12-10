@@ -1,0 +1,1 @@
+* Feat(pypsa-gui): A campus drafted as deployment units now writes its island hourly tables (each split unit carries its share of the element's rows), refreshes the split units' ratings by campus id after a re-solve, and applies a recommended grid-forming setting to every split unit of the element and its one island entry.

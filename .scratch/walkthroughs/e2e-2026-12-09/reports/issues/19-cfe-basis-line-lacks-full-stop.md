@@ -3,7 +3,7 @@
 
 # The CFE basis line lacks its closing full stop
 
-Status: ready-for-agent
+Status: done (#2535)
 Model: claude-sonnet-5-5
 Review: UX
 Size: XS

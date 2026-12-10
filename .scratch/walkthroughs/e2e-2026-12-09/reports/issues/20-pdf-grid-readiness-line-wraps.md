@@ -3,7 +3,7 @@
 
 # PDF: a grid-readiness line wraps
 
-Status: needs-triage
+Status: done (#2535)
 Review: UX
 Size: S
 Source: reports backlog (UX 2)

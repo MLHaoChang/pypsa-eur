@@ -117,7 +117,7 @@ const DR_ATTRS: ConvAttrConfig[] = [
 type LinkAttr = 'p_max_pu' | 'p_min_pu' | 'marginal_cost'
 const LINK_ATTRS: ConvAttrConfig[] = [
   { id: 'p_max_pu',      label: 'Availability', Icon: Gauge, unit: 'pu',
-    description: 'Time-varying upper bound on |p0| ÷ p_nom_opt. Caps how much the Link can dispatch each hour.' },
+    description: 'Time-varying upper bound on |p0| ÷ the optimised capacity. Caps how much the Link can dispatch each hour.' },
   { id: 'p_min_pu',      label: 'Must-run', Icon: ArrowDownToLine, unit: 'pu',
     description: 'Time-varying minimum dispatch (forces the Link to dispatch at least this much). Pair with the same availability profile to make the Link follow an exact must-run schedule (e.g. fixed datacenter load).' },
   { id: 'marginal_cost', label: 'Running cost', Icon: Coins, unit: '€/MWh',

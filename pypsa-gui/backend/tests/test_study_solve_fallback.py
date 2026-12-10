@@ -312,3 +312,25 @@ def test_a_live_solve_workbook_never_carries_the_studys_verdict(
     r = client.get(URL)
     assert r.status_code == 200
     assert "Verdict" not in _about(r.content)
+
+
+def test_a_renamed_view_keeps_its_panel_label_in_the_study_lookup(
+    client, after_study, monkeypatch
+):
+    """GK B (88) on #2529: the chooser's study lookup matches About's `sheets:` labels by the view's
+    panel label (`v.label`), while the row shows the workbook's own wording; renaming "Overview" to
+    "Overview by period" must not turn it unavailable."""
+    from routers import results as R
+    from services.results_workbook.registry import WORKBOOK_LABELS, workbook_views
+
+    view = next(v for v in workbook_views() if v.view_id in WORKBOOK_LABELS)
+    assert view.label != WORKBOOK_LABELS[view.view_id]
+    monkeypatch.setattr(R, "_study_workbook_views", lambda n, user: {view.label})
+    rows = {
+        r["view_id"]: r
+        for r in client.get("/api/results/workbook/views").json()["views"]
+    }
+    row = rows[view.view_id]
+    assert row["renamed"] and row["label"] == WORKBOOK_LABELS[view.view_id]
+    assert row["available"] is True
+    assert sum(r["available"] for r in rows.values()) == 1

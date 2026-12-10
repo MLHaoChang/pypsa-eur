@@ -14,6 +14,7 @@ import json
 from pathlib import Path
 
 from docx import Document
+from docx.shared import Inches
 
 from models.energy_hub import REPORT_SECTIONS
 from services.reports import formatting as F
@@ -610,3 +611,94 @@ def test_a_table_with_an_all_empty_column_renders_at_the_floor_width():
     d = Document(io.BytesIO(data))
     w = _widths(data, 1)
     assert abs(w[0] - _usable(d) * 12 / (12 + 12 + 39)) < 1000        # the empty column keeps the floor
+
+
+def test_a_short_figure_cell_keeps_its_phrase_on_one_line():
+    """Reports issue 20: the grid-readiness 'After battery/UPS' cell is not squeezed by a long Source."""
+    from services.reports.docx_writer import _CHAR_INCHES, _PAD_INCHES, _WIDE_TABLE_PT
+
+    cell = "3.2 MW/min, Pass"
+    doc = _document().model_copy(deep=True)
+    doc.tables["fmea_top"] = Table(
+        table_id="fmea_top",
+        columns=["Requirement", "Limit", "Project", "Verdict", "After battery/UPS", "Assumed", "Source"],
+        rows=[["Load ramp rate at the PoC", "5 MW/min", "9 MW/min", "Fail", cell,
+               "assumed", "template ledger (assumed)"]],
+        right_columns=[1, 2, 4])
+    w = _widths(render_document_docx(doc, figure_bytes={}), 1)
+    assert w[4] >= int(Inches(_CHAR_INCHES * _WIDE_TABLE_PT / 11 * len(cell) + _PAD_INCHES)) - 1000   # set at 8 pt
+
+
+def test_a_cell_of_exactly_the_one_line_limit_is_protected_and_one_longer_is_not():
+    """Reports issue 20: the boundary of the short-cell rule (26 characters)."""
+    from services.reports.docx_writer import _CHAR_INCHES, _ONE_LINE_CHARS, _PAD_INCHES, _fit_columns
+
+    def narrow_width(cell: str) -> int:
+        d = Document()
+        t = d.add_table(rows=2, cols=2)
+        t.rows[1].cells[0].text = cell
+        t.rows[1].cells[1].text = "long source text " * 12
+        _fit_columns(d, t, (0,))
+        return t.rows[1].cells[0].width
+
+    need = int(Inches(_CHAR_INCHES * _ONE_LINE_CHARS + _PAD_INCHES))
+    assert narrow_width("x" * _ONE_LINE_CHARS) >= need - 1000
+    assert narrow_width("x" * (_ONE_LINE_CHARS + 1)) < need
+
+
+def test_a_wide_table_keeps_every_word_whole():
+    """Reports issue 20: in the seven-column grid-readiness table no header or verdict word breaks."""
+    doc = _document().model_copy(deep=True)
+    columns = ["Requirement", "Limit", "Project", "Verdict", "After battery/UPS", "Assumed", "Source"]
+    doc.tables["fmea_top"] = Table(
+        table_id="fmea_top", columns=columns, right_columns=[1, 2, 4],
+        rows=[["Load ramp rate at the PoC", "4 MW/min", "1404 MW/min", "Unknown", "3.2 MW/min, Pass",
+               "assumed", "template ledger (assumed)"]])
+    table = Document(io.BytesIO(render_document_docx(doc, figure_bytes={}))).tables[1]
+    from services.reports.docx_writer import _CHAR_INCHES, _PAD_INCHES, _WIDE_TABLE_PT
+
+    scaled = _CHAR_INCHES * _WIDE_TABLE_PT / 11
+    for col, text in ((0, "Requirement"), (3, "Unknown"), (5, "assumed"), (6, "(assumed)")):
+        need = int(Inches(scaled * (len(text) + 1) + _PAD_INCHES))      # the longest word, one char spare
+        assert table.rows[1].cells[col].width >= need - 15000, text
+    assert sum(c.width for c in table.rows[1].cells) <= 5486400 + 7000       # within the page text width
+
+
+def _fitted(columns: list[str], cells: list[str], figure_columns: tuple[int, ...]):
+    from services.reports.docx_writer import _fit_columns
+
+    d = Document()
+    t = d.add_table(rows=2, cols=len(columns))
+    for c, (head, cell) in enumerate(zip(columns, cells)):
+        t.rows[0].cells[c].text, t.rows[1].cells[c].text = head, cell
+    _fit_columns(d, t, figure_columns)
+    return [t.rows[1].cells[c].width for c in range(len(columns))], _usable(d)
+
+
+def test_no_column_is_squeezed_to_nothing_and_the_table_fits_the_page():
+    """GK B (89) D1: five columns that all want their phrase; the text column is never 0 wide."""
+    widths, usable = _fitted(["h"] * 5, ["Requirement text long"] + ["12,345.6 MW/min, Pass"] * 4, (1, 2, 3, 4))
+    assert min(widths) >= int(Inches(0.3)) - 10
+    assert sum(widths) <= usable + 10
+
+
+def test_a_small_shortfall_takes_only_what_it_needs_from_the_long_columns():
+    """The wide short columns are raised to their phrase and the long column keeps the rest of the page."""
+    widths, usable = _fitted(["Requirement", "Limit", "Source"],
+                             ["short", "4 MW/min", "long source text " * 4], (1,))
+    assert abs(sum(widths) - usable) < 10        # nothing is lost or invented
+    assert widths[1] >= int(Inches(0.09 * 8 + 0.18)) - 10
+
+
+def test_only_tables_of_six_or_more_columns_are_set_small():
+    from docx.shared import Pt
+
+    def sizes(n: int) -> set:
+        doc = _document().model_copy(deep=True)
+        doc.tables["fmea_top"] = Table(table_id="fmea_top", columns=[f"c{i}" for i in range(n)],
+                                       rows=[["x"] * n])
+        t = Document(io.BytesIO(render_document_docx(doc, figure_bytes={}))).tables[1]
+        return {r.font.size for row in t.rows for cell in row.cells for r in cell.paragraphs[0].runs}
+
+    assert sizes(6) == {Pt(8)}
+    assert sizes(5) == {None}
