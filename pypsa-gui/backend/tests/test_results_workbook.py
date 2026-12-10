@@ -392,6 +392,7 @@ def test_route_refuses_a_stale_run_and_exports_the_stored_one_on_request(client,
     r = client.get(URL)  # no solve fingerprint recorded: not current
     assert r.status_code == 409 and r.json()["detail"]["error_kind"] == "results_workbook_stale"
     assert "no input fingerprint" in r.json()["detail"]["message"]
+    assert r.json()["detail"]["stored_export"] is True  # the picker offers the stored run (reports 09)
     with pytest.MonkeyPatch.context() as mp:
         import services.workflow_tools as wt
 
@@ -400,10 +401,12 @@ def test_route_refuses_a_stale_run_and_exports_the_stored_one_on_request(client,
         r = client.get(URL)
         assert r.status_code == 409
         assert r.json()["detail"]["message"] == results_router.WORKBOOK_STALE_MESSAGE  # UX 42 on provenance-graph 14
+        assert r.json()["detail"]["stored_export"] is True
     with pytest.MonkeyPatch.context() as mp:
         mp.setattr(results_router, "_solver_in_flight", lambda: True)
         r = client.get(URL, params={"stored": "true"})
         assert r.status_code == 409 and r.json()["detail"]["error_kind"] == "results_workbook_stale"
+        assert "stored_export" not in r.json()["detail"]  # stored=true is refused too: no button
     r = client.get(URL, params={"stored": "true"})
     assert r.status_code == 200
     about = {row[0].value: row[1].value for row in _wb(r.content)["About"].iter_rows()}
@@ -519,6 +522,8 @@ def test_route_calls_a_kept_run_after_an_edit_out_of_date_not_unrun(client, inst
     monkeypatch.setattr(runs, "kept_run_stale", lambda ctx=None: True)
     r = client.get(URL)
     assert r.status_code == 409 and r.json()["detail"]["error_kind"] == "results_workbook_stale"
+    assert "stored_export" not in r.json()["detail"]  # no dispatch to export: stored=true is refused too
+    assert client.get(URL, params={"stored": "true"}).status_code == 409
 
 
 def test_route_calls_a_shape_stale_dispatch_out_of_date_not_unrun(client, install_network):

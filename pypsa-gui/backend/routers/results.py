@@ -3640,7 +3640,10 @@ def _get_results_workbook(n, views: str, all_views: bool, stored: bool, run_id: 
         message = (WORKBOOK_STALE_MESSAGE if freshness.get("inputs_changed_since_solve") else
                    "The solve recorded no input fingerprint, so these results cannot be shown "
                    "to match the current inputs. Run the model again, or export the stored run instead.")
-        raise HTTPException(409, {"error_kind": "results_workbook_stale", "message": message})
+        # `stored_export`: the one stale refusal `stored=true` lifts, so the picker offers the stored run
+        # (reports 09); the in-flight, kept-run and past-run refusals stand with stored=true too.
+        raise HTTPException(409, {"error_kind": "results_workbook_stale", "message": message,
+                                  "stored_export": True})
     template = _workbook_template()
     # A study's solve is judged by its own state (config, lost-load capture, adequacy report, settings,
     # result snapshots): never the live `_state`, which belongs to another solve (template-e2e 30).
