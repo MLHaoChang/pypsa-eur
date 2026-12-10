@@ -111,12 +111,17 @@ describe('ControlSettingsBlock', () => {
     const blob = new Blob(['x'])
     api.controlSettingsFile.mockResolvedValue({ blob, state: 'fresh' })
     render(wrap(<ControlSettingsBlock name="Hub" sheet={sheet()} />))
-    expect((screen.getByTestId('sheet-counts')).textContent).toContain('3 set · 2 pass · 0 flagged · 1 not checked · 4 needs an EMT study')
+    expect((screen.getByTestId('sheet-counts')).textContent).toContain('3 set · 2 pass · 0 flagged · 1 not checked · 4 need an EMT study')
     expect(screen.queryByTestId('sheet-stale')).toBeNull()
     expect(screen.queryByTestId('sheet-unknown')).toBeNull()
     await userEvent.click(screen.getByRole('button', { name: 'Download control_settings.csv' }))
     expect(api.controlSettingsFile).toHaveBeenCalledWith('Hub', 'control_settings.csv')
     await waitFor(() => expect(dl.downloadBlob).toHaveBeenCalledWith('control_settings.csv', blob))
+  })
+
+  it('one sub-cycle item reads "1 needs an EMT study"', () => {
+    render(wrap(<ControlSettingsBlock name="Hub" sheet={sheet({ status_counts: { set: 1, 'needs EMT': 1 } })} />))
+    expect(screen.getByTestId('sheet-counts').textContent).toBe('1 set · 0 pass · 0 flagged · 0 not checked · 1 needs an EMT study')
   })
 
   it('a stale pick names the sheet as out of date', () => {

@@ -38,7 +38,12 @@ export function showIntentComparison(): void {
 
 /** The sheet's row statuses in the words the app uses for them. */
 const STATUS_WORDS: Record<string, string> = {
-  set: 'set', ok: 'pass', flagged: 'flagged', 'not checked': 'not checked', 'needs EMT': 'needs an EMT study',
+  set: 'set', ok: 'pass', flagged: 'flagged', 'not checked': 'not checked', 'needs EMT': 'need an EMT study',
+}
+/** "1 needs an EMT study", "5 need an EMT study": the one count whose word is a verb. */
+function countWords(n: number, status: string): string {
+  const w = STATUS_WORDS[status] ?? status
+  return `${n} ${n === 1 && w.startsWith('need ') ? `needs ${w.slice(5)}` : w}`
 }
 
 /** A refused pick in the comparison's words: a 409 (the run is no longer held or not done) is out of date. */
@@ -176,7 +181,7 @@ export function ControlSettingsBlock({ name, sheet }: { name: string; sheet: Con
             </Btn>))}
         </div>
         <p className="text-[11px] text-muted tabular-nums" data-testid="sheet-counts">
-          {SHEET_ROW_STATUSES.map(s => `${sheet.status_counts[s] ?? 0} ${STATUS_WORDS[s]}`).join(' · ')}
+          {SHEET_ROW_STATUSES.map(s => countWords(sheet.status_counts[s] ?? 0, s)).join(' · ')}
         </p>
       </>)
   }
