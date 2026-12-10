@@ -539,6 +539,20 @@ def no_load_plant(template: dict | None, loads: int | None) -> bool:
     return bool(template and template.get("generation_only")) and not loads
 
 
+# template-e2e 11 (TE2E-11-PLAIN-1): the process hubs with no reliability
+# verdict, the keys of `frontend/src/pages/hubDesign/noVerdict.tsx`
+# CHECK_INSTEAD but the IPP plant, whose rule is the no-load one above
+# (TE2E-27: a Load added brings its reliability back). Pinned by
+# tests/test_report_no_verdict.py.
+NO_VERDICT_TEMPLATES: Final[frozenset[str]] = frozenset(
+    {"eh_h2_hub", "eh_h2_hub_staged", "eh_ammonia_staged"})
+
+
+def no_verdict_site(template: dict | None) -> bool:
+    """True for a site type with no reliability verdict (`NO_VERDICT_TEMPLATES`)."""
+    return bool(template) and str(template.get("id") or "") in NO_VERDICT_TEMPLATES
+
+
 def project_no_load(project_dir: str | os.PathLike, template: dict | None) -> bool:
     """#485's generation-only rule, as the flow and the report apply it: the
     template only generates and the network has no Load. The loaded network

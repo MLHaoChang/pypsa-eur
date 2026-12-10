@@ -1719,14 +1719,14 @@ H2_ISLAND_LEDGER = [
      "value": "seamless: the batteries form the island and carry the 40 MW process load; "
               "no genset, no UPS",
      "source": "assumed",
-     "note": "the campus run's island checks and the report's islanding chapter read it"},
+     "note": "the run's island checks and the report's islanding chapter read it"},
     {"item": "island unit data",
-     "value": "batteries: the data center's bess_new block (droop 4 %, tau_f 0.1 s, i_max "
-              "1.2 pu, k_gfm_min 1.0, pf 0.95); fuel cell, wind and PV: gridspine's drafted "
-              "grid-following default (Q(U), pf 0.95); the data center's frequency limits; "
+     "value": "batteries: the default grid-forming battery block (droop 4 %, tau_f 0.1 s, i_max "
+              "1.2 pu, k_gfm_min 1.0, pf 0.95); fuel cell, wind and PV: the drafted "
+              "grid-following default (Q(U), pf 0.95); the default frequency limits; "
               "sustained 1 h, bridge 600 s",
      "source": "assumed",
-     "note": "demo values copied from the data center and gridspine, not from a datasheet or "
+     "note": "demo values from the default battery and grid-following settings, not from a datasheet or "
              "a grid code"},
 ]
 
@@ -2775,7 +2775,7 @@ def grid_readiness_ledger(template_id: str) -> list[dict]:
     rows = [
         _gr_row("connection_ramp", "Connection ramp limit", round(RAMP_SHARE_PER_MIN * mw, 6), "MW/min",
                 f"assumed: {RAMP_SHARE_PER_MIN:.0%} of the {mw:g} MW connection per minute; RfG/DCC "
-                "set no ramp limit for a demand facility, so this is a placeholder of the order a "
+                "set no ramp limit for a load connection, so this is a placeholder of the order a "
                 "network operator writes into a connection offer for large loads", "connection",
                 "Link", link),
         _gr_row("oscillation", "Power oscillation limit", OSCILLATION_LIMIT_PCT, "% of connection, peak-to-peak",

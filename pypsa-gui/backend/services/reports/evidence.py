@@ -145,6 +145,15 @@ NO_DATA_HINTS: dict[str, str] = {
                        "FMEA worksheet",
 }
 
+# What a reader sees in place of the hashed "eh_reference_design" note above.
+# The note itself stays as master hashes it, so `evidence_hash` of a stored
+# report is unchanged (MASTER-FIXTURE-IMMUTABLE-1); `assemble` swaps the
+# wording at render time.
+NO_STUDY_HINT_DISPLAY = (
+    "no reliability study has been stored. Run it from the Goal step in "
+    "Guided, or from Results, Reliability in Expert"
+)
+
 NOTHING_MEASURED_DISCLOSURE = (
     "Nothing was measured: no reliability surface and no Energy Hub "
     "reference design were found in this session, so every section of this "
@@ -1031,6 +1040,54 @@ def _harness_section(harness_run: dict | None,
     return {tid: EvidenceTable(table_id=tid, columns=cols, rows=rows, caption=caption,
                                source_path=f"/sections/{H.SECTION_ID}/payload/{tid}")
             for tid, (cols, rows, caption) in tables.items()}
+
+
+SUMMARY_FIGURES = "summary_figures"
+
+
+def summary_figures_table(sections: dict[str, EvidenceSection]) -> EvidenceTable | None:
+    """Built at assembly, not collected: it is derived from `sections`, and a
+    table in `Evidence.tables` would change `evidence_hash` of every stored report.
+    The Executive summary's lead (owner RPT-04): the headline figures that
+    exist, read from the chapters that hold them: the solve's cost
+    (`cost_breakdown`, as the workbook Overview's total) and the investment
+    case's NPV and IRR (the investment table's). The reliability study's own
+    headline table follows the caveats, as before. None when none exists."""
+    from services.reports import chapters as C
+    from services.reports import network_chapters as NC
+
+    def ok(section_id: str, kind: str) -> dict | None:
+        s = sections.get(section_id)
+        return s.payload if s is not None and s.kind == kind and s.status == "ok" \
+            and isinstance(s.payload, dict) else None
+
+    rows: list[list[str]] = []
+    cost = (ok(NC.HEADLINE, "network") or {}).get("cost_eur") or {}
+    # The workbook Overview's "Total system cost" (`cost_breakdown.total`); its capex and opex
+    # rows read other services, so the split stays in the chapters (GK B R1).
+    if _finite_number(cost.get("total")):
+        rows.append(["Total system cost", F.fmt_number(cost["total"], unit="EUR")])
+    inv = ok(C.INVESTMENT, "investment")
+    if inv:
+        cur = FW.unit("project_npv", inv.get("currency"))
+        # The state sits in the value cell, never stacked on the name (UX 2 (1) 3).
+        stale = " · Out of date" if inv.get("stale") else ""
+        if _finite_number(inv.get("npv_at_wacc_eur")):
+            rows.append([FW.name("project_npv"), F.fmt_number(inv["npv_at_wacc_eur"], unit=cur) + stale])
+        # GK B (73): the after-tax name only over an after-tax number, else the pre-tax one under its own.
+        for key, label in (("project_irr_post_tax_pct", "Project IRR after tax"),
+                           ("project_irr_pre_tax_pct", "Project IRR before tax")):
+            if _finite_number(inv.get(key)):
+                rows.append([label, F.fmt_number(inv[key], unit="%", digits=1) + stale])
+                break
+    if not rows:
+        return None
+    return EvidenceTable(table_id=SUMMARY_FIGURES, columns=["Figure", "Value"], rows=rows,
+                         caption="Headline figures", source_path="/tables/summary_figures")
+
+
+def _finite_number(value: Any) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
 
 
 def _chapter_tables(sections: dict[str, EvidenceSection]) -> dict[str, EvidenceTable]:

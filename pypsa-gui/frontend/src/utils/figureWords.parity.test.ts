@@ -21,7 +21,7 @@ const label = (id: string) => HEADLINES.find(h => h.id === id)!.label
 describe('the one source', () => {
   it('the frontend reads exactly these figures', () => {
     expect(Object.keys(source.figures).sort()).toEqual([
-      'carrier_lcoe', 'equity_irr', 'equity_irr_pre_tax', 'equity_npv', 'expected_shortfall', 'lcoe_nominal',
+      'carrier_lcoe', 'cfe_score', 'equity_irr', 'equity_irr_pre_tax', 'equity_npv', 'expected_shortfall', 'lcoe_nominal',
       'lcoe_real', 'payback_years', 'project_irr', 'project_irr_pre_tax', 'project_npv', 'project_npv_pre_tax',
       'screening_eue', 'screening_shortfall', 'study_cost_per_mwh', 'system_cost_per_mwh', 'target_equity_irr',
     ])
@@ -36,6 +36,9 @@ describe('the one source', () => {
     expect(figureName('payback_years')).toBe('Payback (equity, after tax)')
     expect(figureName('equity_npv')).toBe('Equity NPV, after tax (at cost of equity)')
     expect(figureName('expected_shortfall')).toBe('Expected shortfall')
+    expect(figureName('cfe_score')).toBe('Carbon-free energy (CFE) score')
+    expect(figureUnit('cfe_score')).toBe('%')
+    expect(figureHint('cfe_score')).toContain('24/7 matching')
     expect(figureUnit('expected_shortfall')).toBe('h/yr')
     expect(figureTag('expected_shortfall')).toBe('LOLE')
     expect(figureHint('expected_shortfall').match(/LOLE/g)).toHaveLength(1)

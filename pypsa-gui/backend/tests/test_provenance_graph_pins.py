@@ -177,7 +177,7 @@ def _old_task_stale(task, current, moved):
 @pytest.mark.parametrize("status", ["planned", "completed"])
 def test_the_task_brief_check_matches_the_old_one(monkeypatch, current, moved, status):
     task = {"id": "t", "brief": {"x": 1}, "status": status, "fingerprint": "fp"}
-    monkeypatch.setattr(assistant_tasks, "_fingerprint", lambda: current)
+    monkeypatch.setattr(assistant_tasks, "_fingerprint", lambda recorded=None: current)
     monkeypatch.setattr(assistant_tasks, "_requirements_moved", lambda t: moved)
     assert assistant_tasks._stale(task) is _old_task_stale(task, current, moved)
 
@@ -226,7 +226,7 @@ def test_a_manifest_that_lacks_a_hash_is_stale(tmp_path, monkeypatch):
 def test_a_task_with_no_recorded_fingerprint_is_stale_and_one_with_no_brief_is_not(
     monkeypatch,
 ):
-    monkeypatch.setattr(assistant_tasks, "_fingerprint", lambda: "fp")
+    monkeypatch.setattr(assistant_tasks, "_fingerprint", lambda recorded=None: "fp")
     monkeypatch.setattr(assistant_tasks, "_requirements_moved", lambda t: False)
     assert (
         assistant_tasks._stale({"id": "t", "brief": {"x": 1}, "status": "planned"})
@@ -479,11 +479,13 @@ def test_the_requirements_thread_is_not_read_once_the_fingerprint_is_broken(
     task = {"id": "t", "brief": {"x": 1}, "status": "planned", "fingerprint": "fp"}
     for current in ("other", None):
         monkeypatch.setattr(
-            assistant_tasks, "_fingerprint", lambda current=current: current
+            assistant_tasks,
+            "_fingerprint",
+            lambda recorded=None, current=current: current,
         )
         assert assistant_tasks._stale(task) is True
     assert calls == []
-    monkeypatch.setattr(assistant_tasks, "_fingerprint", lambda: "fp")
+    monkeypatch.setattr(assistant_tasks, "_fingerprint", lambda recorded=None: "fp")
     assert assistant_tasks._stale(task) is False and calls == [1]
 
 

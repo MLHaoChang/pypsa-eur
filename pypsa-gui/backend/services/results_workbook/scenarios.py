@@ -186,7 +186,8 @@ def gather_scenarios(base_project_id: str, base_basis: dict, *,
                      dispatch_ready: Callable[[Any], bool] | None = None,
                      ) -> Scenarios | None:
     """The base's sensitivity runs, or None when it has none the user can see
-    or hide. `base_basis` is the open base's `fingerprint`, `mode`, `basis`
+    or hide. `base_basis` is the open base's `fingerprint` (with `digests`,
+    every vouching recipe's: FP-OLD-1), `mode`, `basis`
     (`experiment_comparison.basis_digests`) and `ok` (its results are current).
     `solved_settings_for(state, network)` and `dispatch_ready(network)` are the
     routes' own reads (`_solved_settings`, `_dispatch_ready`) over a run's
@@ -200,7 +201,7 @@ def gather_scenarios(base_project_id: str, base_basis: dict, *,
     for project, spec in shown:
         read = sc._read(project)
         reasons = ([] if base_basis["ok"] else ["baseline_unavailable"]) + sc._reasons(
-            base_basis, read, spec, base_basis["fingerprint"])
+            base_basis, read, spec)
         run = Run(name=project.name, project_id=str(project.id), reasons=reasons)
         _fill(run, read, result_df_for=result_df_for, ic_key=ic_key,
               solved_settings_for=solved_settings_for, dispatch_ready=dispatch_ready)
@@ -304,7 +305,8 @@ def _experiment_run(root, record, ledger, readable, base_basis, name, fill) -> R
                                 "case_unavailable" if status == "unavailable" else "case_not_completed"]
         return run
     baseline_fingerprint = record["preflight"]["input_fingerprint"]
-    reasons = prefix + (["baseline_changed"] if baseline_fingerprint != base_basis["fingerprint"] else [])
+    # The base's digests under every vouching recipe (FP-OLD-1).
+    reasons = prefix + ([] if sc._current(base_basis, baseline_fingerprint) else ["baseline_changed"])
     if reasons:
         run.reasons = reasons
         return run
@@ -322,8 +324,7 @@ def _experiment_run(root, record, ledger, readable, base_basis, name, fill) -> R
         return run
     # The receipt fixed the case's inputs; the base's are checked above.
     run.reasons = sc._reasons(base_basis, read, {"input_fingerprint": read["fingerprint"],
-                                                 "baseline_fingerprint": baseline_fingerprint},
-                              base_basis["fingerprint"])
+                                                 "baseline_fingerprint": baseline_fingerprint})
     fill(run, read)
     return run
 

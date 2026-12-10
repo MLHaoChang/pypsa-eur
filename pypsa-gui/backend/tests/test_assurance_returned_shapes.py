@@ -8,6 +8,7 @@ same models; these tests make sure each path is exercised at least once.
 
 # ruff: noqa: F811 -- imported shared fixtures.
 import json
+import os
 import subprocess
 import uuid
 from pathlib import Path
@@ -21,6 +22,7 @@ from tests.assurance_acceptance.support import approval
 from tests.test_answer_assurance import checked  # noqa: F401
 from tests.test_workflow_tools import baseline  # noqa: F401
 
+BASE_FULL = "e4195e828ed50c4c1bd1b814f2eddbf6a2e4377c"  # BASE in full: a short sha cannot be fetched
 BASE = "e4195e82"  # master with checked_tool_inputs: an input widening is judged additive there (LC-14 guided_step, panel_section)
 
 
@@ -165,8 +167,21 @@ def test_a_missing_returned_model_fails_the_build(monkeypatch, table, dropped):
         contracts.build()
 
 
-def test_the_change_is_additive_against_master():
-    """F4: the snapshot this branch writes keeps every entry master froze."""
+def _git_show_base(path, root):
+    return subprocess.run(
+        ["git", "show", f"{BASE}:{path.relative_to(root)}"],
+        cwd=path.parent,
+        capture_output=True,
+        text=True,
+    )
+
+
+def _base_snapshot():
+    """The snapshot master froze at BASE; fetch BASE if the clone lacks it.
+
+    A shallow clone lacks BASE. Under CI (or premerge) a BASE that cannot be had
+    fails: a skip there let #2469 through. Locally it skips.
+    """
     path = Path(contracts.SNAPSHOT).resolve()
     root = subprocess.run(
         ["git", "rev-parse", "--show-toplevel"],
@@ -174,17 +189,57 @@ def test_the_change_is_additive_against_master():
         capture_output=True,
         text=True,
     )
-    shown = (
+    shown = _git_show_base(path, root.stdout.strip()) if root.returncode == 0 else None
+    if shown is not None and shown.returncode != 0:
         subprocess.run(
-            ["git", "show", f"{BASE}:{path.relative_to(root.stdout.strip())}"],
+            ["git", "fetch", "-q", "--no-tags", "--depth=1", "origin", BASE_FULL],
             cwd=path.parent,
             capture_output=True,
             text=True,
         )
-        if root.returncode == 0
-        else None
-    )
+        shown = _git_show_base(path, root.stdout.strip())
     if shown is None or shown.returncode != 0:
+        if os.environ.get("CI") or os.environ.get("PREMERGE"):
+            pytest.fail(f"{BASE} is not in this checkout and could not be fetched")
         pytest.skip(f"{BASE} is not in this checkout (shallow clone)")
-    master = json.loads(shown.stdout)
-    assert contracts.breaking_changes(master, contracts.build()) == []
+    return json.loads(shown.stdout)
+
+
+def test_the_change_is_additive_against_master():
+    """F4: the snapshot this branch writes keeps every entry master froze."""
+    assert contracts.breaking_changes(_base_snapshot(), contracts.build()) == []
+
+
+def test_base_full_is_base():
+    assert BASE_FULL.startswith(BASE)
+
+
+@pytest.fixture
+def no_base(monkeypatch):
+    """Git works for rev-parse but `git show` and `git fetch` both fail."""
+    real = subprocess.run
+
+    def run(cmd, *a, **k):
+        if cmd[:2] in (["git", "show"], ["git", "fetch"]):
+            return subprocess.CompletedProcess(cmd, 128, "", "fatal")
+        return real(cmd, *a, **k)
+
+    monkeypatch.setattr(subprocess, "run", run)
+
+
+@pytest.mark.parametrize("var", ["CI", "PREMERGE"])
+def test_a_missing_base_fails_under_ci_and_premerge(no_base, monkeypatch, var):
+    monkeypatch.delenv("CI", raising=False)
+    monkeypatch.delenv("PREMERGE", raising=False)
+    monkeypatch.setenv(var, "1")
+    # A skip would escape pytest.raises(fail) and mark the test skipped, not failed.
+    with pytest.raises((pytest.fail.Exception, pytest.skip.Exception)) as e:
+        _base_snapshot()
+    assert e.type is pytest.fail.Exception
+
+
+def test_a_missing_base_skips_outside_ci(no_base, monkeypatch):
+    monkeypatch.delenv("CI", raising=False)
+    monkeypatch.delenv("PREMERGE", raising=False)
+    with pytest.raises(pytest.skip.Exception):
+        _base_snapshot()
