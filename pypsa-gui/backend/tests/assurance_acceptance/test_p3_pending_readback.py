@@ -618,23 +618,51 @@ def test_nothing_queued_and_nothing_stored_is_failed(project):
     assert out["outcome"] == "failed", out
 
 
-def test_an_artifact_that_is_not_the_queued_jobs_is_not_completed(project):
-    chat_tools.generate_load_profile(**_args("generate_load_profile"))
-    stray = _ids()[0]
-    args = _args("generate_renewable_profile")
+def _queued_artifact(job_id, *, well_formed):
+    """A stored artifact as `read` returns it; malformed: no data, no rows."""
+    if not well_formed:
+        return {
+            "record": {"job_id": job_id, "points": ["g_wind"]},
+            "columns": {},
+            "rows": None,
+        }
+    col = {"n": 8760, "finite": 8760, "inf": 0}
+    return {
+        "record": {"job_id": job_id, "points": ["g_wind"]},
+        "columns": {"g_wind": col},
+        "rows": 8760,
+    }
+
+
+def test_a_well_formed_artifact_of_another_job_is_not_the_queued_jobs(project):
     out = _crafted(
         "generate_renewable_profile",
-        args,
+        _args("generate_renewable_profile"),
         queued_after={"j1": _queued({"g_wind"})},
-        artifacts={
-            stray: {
-                "record": {"job_id": stray, "points": ["g_wind"]},
-                "columns": {},
-                "rows": None,
-            }
-        },
+        artifacts={"stray": _queued_artifact("stray", well_formed=True)},
     )
-    assert out["outcome"] != "completed", out
+    assert out["outcome"] == "partial" and out["reason"] == "not_as_requested", out
+
+
+def test_a_malformed_artifact_of_the_queued_job_is_not_completed(project):
+    out = _crafted(
+        "generate_renewable_profile",
+        _args("generate_renewable_profile"),
+        queued_after={"j1": _queued({"g_wind"})},
+        artifacts={"j1": _queued_artifact("j1", well_formed=False)},
+    )
+    assert out["outcome"] == "partial" and out["reason"] is None, out
+    assert out["paths_not_done"] == ["/pending/j1"], out
+
+
+def test_a_well_formed_artifact_of_the_queued_job_is_completed(project):
+    out = _crafted(
+        "generate_renewable_profile",
+        _args("generate_renewable_profile"),
+        queued_after={"j1": _queued({"g_wind"})},
+        artifacts={"j1": _queued_artifact("j1", well_formed=True)},
+    )
+    assert out["outcome"] == "completed", out
 
 
 def test_a_moved_revision_or_context_is_uncertain(project):
@@ -720,3 +748,265 @@ def test_an_uploaded_series_with_an_infinite_hour_is_not_completed(project, clie
 
     out = _edit_new("upload_series_file", args, lambda j: _rewrite_nc(j, inf))
     assert out["outcome"] != "completed", out
+
+
+# ── GK B asks P2/P3: the guards a mutant survived ────────────────────────────
+
+
+def _after(tool, args, **change):
+    """Run the handler, read back, then overwrite parts of the read."""
+    note = outcomes.note_write(tool, args)
+    getattr(chat_tools, tool)(**args)
+    read = pending_readback.read(note)
+    read.update(change)
+    return pending_readback.classify(note, read), note, read
+
+
+def _upload_args(client, column="plant", **extra):
+    return {
+        "project_id": PID["id"],
+        "file_id": _upload(client, _csv(column)),
+        "component_type": "loads",
+        "attribute": "p_set",
+        "component": "plant",
+        **extra,
+    }
+
+
+def test_an_unreadable_upload_header_is_uncertain_not_completed(
+    project, client, monkeypatch
+):
+    monkeypatch.setattr(pending_readback, "_file_points", lambda *a, **k: None)
+    args = {
+        "project_id": PID["id"],
+        "file_id": _upload(client, _csv("plant")),
+        "unit": "MW",
+    }
+    note = outcomes.note_write("upload_load_profiles_file", args)
+    chat_tools.upload_load_profiles_file(**args)
+    out = outcomes.project_write(note)
+    assert out["outcome"] == "uncertain", out
+    assert out["reason"] == "upload_header_unreadable", out
+
+
+def test_an_unreadable_file_makes_file_points_none(project):
+    args = {"project_id": PID["id"], "file_id": "no-such-upload"}
+    assert pending_readback._file_points(args, ["plant"]) is None
+
+
+def _undo(project_args=None):
+    args = _refine_args()
+    chat_tools.refine_generated_profile(**args)
+    child = max(_ids(), key=lambda j: (_pending() / f"{j}.nc").stat().st_mtime)
+    return {"project_id": PID["id"], "job_id": child, "undo_index": 0}
+
+
+def test_an_undo_that_names_another_op_is_not_completed(project):
+    undo = _undo()
+    out = _edit_new(
+        "refine_generated_profile",
+        undo,
+        lambda j: _edit_record(
+            j, lambda r: r.update(undone={"index": 0, "op": "set_cap"})
+        ),
+    )
+    assert out["outcome"] != "completed", out
+    assert out["reason"] == "not_as_requested", out
+
+
+def test_an_undo_re_based_on_an_unrelated_job_is_not_completed(project):
+    undo = _undo()
+    out = _edit_new(
+        "refine_generated_profile",
+        undo,
+        lambda j: _edit_record(j, lambda r: r.update(based_on="unrelated")),
+    )
+    assert out["outcome"] != "completed", out
+
+
+def test_a_refine_child_with_another_row_count_than_its_parent_is_not_completed(
+    project,
+):
+    out = _edit_new(
+        "refine_generated_profile",
+        _refine_args(),
+        lambda j: _rewrite_nc(j, lambda f: f.iloc[:5]),
+    )
+    assert out["outcome"] != "completed", out
+    assert out["reason"] == "not_as_requested", out
+
+
+def test_a_from_current_artifact_with_another_row_count_is_not_completed(project):
+    out = _edit_new(
+        "pending_profile_from_current",
+        _args("pending_profile_from_current"),
+        lambda j: _rewrite_nc(j, lambda f: f.iloc[:5]),
+    )
+    assert out["outcome"] != "completed", out
+    assert out["reason"] == "not_as_requested", out
+
+
+def test_an_uploaded_series_with_another_row_count_is_not_completed(project, client):
+    out = _edit_new(
+        "upload_series_file",
+        _upload_args(client),
+        lambda j: _rewrite_nc(j, lambda f: f.iloc[:5]),
+    )
+    assert out["outcome"] != "completed", out
+    assert out["reason"] == "not_as_requested", out
+
+
+def test_a_state_that_cannot_be_compared_is_an_extra_edit(project):
+    out, _, _ = _after(
+        "generate_load_profile",
+        _args("generate_load_profile"),
+        state=outcomes.UNCOMPARABLE,
+    )
+    assert out["outcome"] == "partial" and out["reason"] == "extra_edits", out
+    assert out["paths_extra"] == ["/network"], out
+
+
+def test_an_edit_to_the_series_meta_is_an_extra_edit(project):
+    key = ("loads", "p_set", "plant")
+    out, _, _ = _after(
+        "generate_load_profile",
+        _args("generate_load_profile"),
+        meta_after={key: "changed"},
+    )
+    assert out["outcome"] == "partial" and out["reason"] == "extra_edits", out
+    assert out["paths_extra"] == ["/user_ts_meta/loads/p_set/plant"], out
+
+
+def test_an_edit_to_a_series_table_is_an_extra_edit(project):
+    key = ("loads", "p_set", "plant")
+    out, _, _ = _after(
+        "generate_load_profile",
+        _args("generate_load_profile"),
+        tables_after={key: "changed"},
+    )
+    assert out["outcome"] == "partial" and out["reason"] == "extra_edits", out
+    assert out["paths_extra"] == ["/table/loads/p_set/plant"], out
+
+
+def test_a_sweep_of_more_than_the_overflow_is_partial(project):
+    from services.profile_gen.job import KEEP_PENDING
+
+    for _ in range(KEEP_PENDING):
+        chat_tools.generate_load_profile(**_args("generate_load_profile"))
+    args = _args("generate_availability_profile")
+    note = outcomes.note_write("generate_availability_profile", args)
+    chat_tools.generate_availability_profile(**args)
+    read = pending_readback.read(note)
+    oldest = sorted(
+        note["jobs_before"], key=lambda j: note["mtimes_before"].get(j, 0.0)
+    )
+    # exactly one job over the limit: the oldest alone may go, not the next
+    assert len(note["jobs_before"]) + 1 - KEEP_PENDING == 1
+    gone = set(oldest[:2])
+    read["jobs_after"] = {k: v for k, v in read["jobs_after"].items() if k not in gone}
+    out = pending_readback.classify(note, read)
+    assert out["outcome"] == "partial", out
+    assert out["paths_extra"] == [f"/pending/{oldest[1]}"], out
+
+
+def test_a_revision_that_moved_at_the_start_of_the_read_is_uncertain(project):
+    args = _args("generate_load_profile")
+    note = outcomes.note_write("generate_load_profile", args)
+    chat_tools.generate_load_profile(**args)
+    read = pending_readback.read(note)
+    out = pending_readback.classify(note, {**read, "revision_start": "moved"})
+    assert out["outcome"] == "uncertain" and out["reason"] == "revision_moved", out
+
+
+def test_mixed_right_and_wrong_default_previews_are_partial(project):
+    col = {"n": 8760, "finite": 8760, "inf": 0}
+
+    def art(default):
+        record = {"points": ["plant"]}
+        if default:
+            record["default"] = True
+        return {"record": record, "columns": {"plant": col}, "rows": 8760}
+
+    out = _crafted(
+        "preview_default_series",
+        {"project_id": PID["id"]},
+        artifacts={"right": art(True), "wrong": art(False)},
+    )
+    assert out["outcome"] == "partial", out
+    assert out["counts"] == {"new": 2, "right": 1, "wrong": 1}, out
+    assert out["paths_not_done"] == ["/pending/wrong"], out
+
+
+def test_an_unreadable_artifact_is_recorded_not_skipped(project):
+    out = _edit_new(
+        "generate_load_profile",
+        _args("generate_load_profile"),
+        lambda j: (_pending() / f"{j}.nc").write_bytes(b"not a netcdf file"),
+    )
+    assert out["outcome"] == "failed" and out["reason"] == "not_as_requested", out
+    assert out["counts"] == {"new": 1, "right": 0, "wrong": 1}, out
+
+
+def test_a_queued_job_of_another_project_is_not_this_calls(project, monkeypatch):
+    from services import solve_queue as sq
+
+    note = outcomes.note_write(
+        "generate_renewable_profile", _args("generate_renewable_profile")
+    )
+    other = SimpleNamespace(
+        kind=sq.KIND_PROFILE_GEN,
+        project_id="Some Other Project",
+        solver_config_json=json.dumps({"points": [{"id": "g_wind"}]}),
+        status="queued",
+    )
+    monkeypatch.setitem(sq.solve_queue._jobs, "other-project-job", other)
+    assert "other-project-job" not in pending_readback._queued(NAME)
+    out = pending_readback.classify(note, pending_readback.read(note))
+    assert out["outcome"] == "failed", out
+
+
+def test_an_unreadable_queue_spec_is_uncertain(project, monkeypatch):
+    from services import solve_queue as sq
+
+    broken = SimpleNamespace(
+        kind=sq.KIND_PROFILE_GEN,
+        project_id=NAME,
+        solver_config_json="{not json",
+        status="queued",
+    )
+    monkeypatch.setitem(sq.solve_queue._jobs, "broken-spec-job", broken)
+    assert pending_readback._queued(NAME)["broken-spec-job"]["points"] is None
+    out = _crafted(
+        "generate_renewable_profile",
+        _args("generate_renewable_profile"),
+        queued_after={"j1": {"points": None, "status": "queued"}},
+    )
+    assert out["outcome"] == "uncertain", out
+    assert out["reason"] == "queue_spec_unreadable", out
+
+
+@pytest.mark.parametrize("tool", ["upload_series_file", "upload_load_profiles_file"])
+def test_an_upload_may_carry_gaps(project, client, tool):
+    args = (
+        _upload_args(client)
+        if tool == "upload_series_file"
+        else {
+            "project_id": PID["id"],
+            "file_id": _upload(client, _csv("plant")),
+            "unit": "MW",
+        }
+    )
+
+    def gap(frame):
+        frame.iloc[10, 0] = np.nan
+        return frame
+
+    out = _edit_new(tool, args, lambda j: _rewrite_nc(j, gap))
+    assert out["outcome"] == "completed", out
+
+
+def test_an_unreadable_job_file_is_logged_and_skipped(tmp_path, caplog):
+    (tmp_path / "a.json").mkdir()  # reading a directory raises OSError
+    with caplog.at_level("WARNING", logger=pending_readback.logger.name):
+        assert pending_readback._jobs(tmp_path) == {}
+    assert any(r.exc_info for r in caplog.records)

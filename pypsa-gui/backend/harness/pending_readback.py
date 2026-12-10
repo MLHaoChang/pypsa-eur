@@ -105,6 +105,9 @@ def _jobs(directory) -> dict[str, str]:
             h = hashlib.blake2b(meta.read_bytes(), digest_size=16)
             h.update(nc.read_bytes() if nc.exists() else b"\0missing")
         except OSError:
+            logger.warning(
+                "pending read-back: unreadable job %s", meta.stem, exc_info=True
+            )
             continue
         out[meta.stem] = h.hexdigest()
     return out
@@ -117,6 +120,9 @@ def _mtimes(directory) -> dict[str, float]:
         try:
             out[meta.stem] = (nc if nc.exists() else meta).stat().st_mtime
         except OSError:
+            logger.warning(
+                "pending read-back: no mtime for job %s", meta.stem, exc_info=True
+            )
             continue
     return out
 
@@ -132,7 +138,8 @@ def _meta(ctx) -> dict:
 
 def _queued(project_name: str) -> dict[str, dict]:
     """The project's profile jobs on the queue: id -> status and the points
-    its spec names (read from the queue, never from a handler's result)."""
+    its spec names (read from the queue, never from a handler's result); None
+    when the spec cannot be read."""
     from services import solve_queue as sq
 
     queue = sq.solve_queue
@@ -145,7 +152,7 @@ def _queued(project_name: str) -> dict[str, dict]:
                 spec = json.loads(job.solver_config_json or "{}")
                 points = {str((p or {}).get("id")) for p in spec.get("points") or []}
             except (ValueError, AttributeError):
-                points = set()
+                points = None  # an unreadable spec leaves the points open
             out[str(jid)] = {"status": str(job.status), "points": points}
     return out
 
@@ -214,6 +221,7 @@ def note(tool: str, args: dict) -> dict:
             want["old_n"] = _read_artifact(directory, want["based_on"])["rows"]
         if want.get("loads"):
             want["points"] = _file_points(args, note_["loads"])
+            want["points_unknown"] = want["points"] is None
         return note_
     except Exception:  # noqa: BLE001 - no note reads uncertain later
         logger.warning("pending read-back: no note for %s", tool, exc_info=True)
@@ -432,10 +440,20 @@ def classify(note_: dict | None, read_: dict | None) -> dict:
         if len(queued_new) != 1:
             return out("partial", "wrong_count", counts=counts, paths_not_done=[])
         job = jobs_q[0]
-        if job["status"] in ("failed", "aborted", "interrupted") or (
-            want["points"] is not None and job["points"] != want["points"]
-        ):
+        if job["status"] in ("failed", "aborted", "interrupted"):
             return out("partial", "not_as_requested", counts=counts, paths_not_done=[])
+        if want["points"] is not None:
+            if job["points"] is None:
+                return out(
+                    "uncertain",
+                    "queue_spec_unreadable",
+                    counts=counts,
+                    paths_not_done=[],
+                )
+            if job["points"] != want["points"]:
+                return out(
+                    "partial", "not_as_requested", counts=counts, paths_not_done=[]
+                )
         if any(
             (a or {}).get("record", {}).get("job_id") != queued_new[0]
             for a in artifacts.values()
@@ -461,6 +479,11 @@ def classify(note_: dict | None, read_: dict | None) -> dict:
         return out("partial", "wrong_count", counts=counts, paths_not_done=paths)
     if wrong:
         return out("partial", counts=counts, paths_not_done=paths)
+    if want.get("points_unknown"):
+        # The file's loads could not be read, so "the right subset" is unknown.
+        return out(
+            "uncertain", "upload_header_unreadable", counts=counts, paths_not_done=[]
+        )
     return done(extra)
 
 
