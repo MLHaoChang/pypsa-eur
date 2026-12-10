@@ -223,6 +223,186 @@ def test_a_recommended_field_either_file_lacks_is_refused(drafted):
     assert _sidecar_of(drafted) == before
 
 
+# ── DC 14b: an element a deployment-unit layout splits over several units ────
+
+def _split_bess(project, shares=(0.4, 0.6)):
+    """The campus file's bess as split units sharing its pypsa_name and its one
+    island block (as a DC 14 layout drafts them); their ids, in order."""
+    path = ce.campus_dir(project) / ce.CAMPUS_FILE
+    spec = yaml.safe_load(path.read_text())
+    units = spec["campus"]["units"]
+    lumped = _uid(project)
+    whole = units.pop(lumped)
+    ids = []
+    for k, share in enumerate(shares, 1):
+        u = json.loads(json.dumps(whole))
+        for field in ("p_mw", "e_mwh", "s_mva"):
+            if field in u:
+                u[field]["value"] *= share
+        u["pypsa_share"] = share
+        units[f"BESS_DU{k}"] = u
+        ids.append(f"BESS_DU{k}")
+    req = spec["campus"].get("island") or {}
+    if lumped in (req.get("ride_through_storage") or []):
+        req["ride_through_storage"] = [x for x in req["ride_through_storage"] if x != lumped] + ids
+    path.write_text(yaml.safe_dump(spec, sort_keys=False))
+    ce.cs.check_campus(spec)
+    return ids
+
+
+def _recommend_for(project, ids, recommended):
+    rec = _recommend(project)
+    path = ce.campus_dir(project) / "run" / ce.cs.GFM_SETTINGS_JSON
+    (setting,) = rec["settings"].values()
+    rec["settings"] = {uid: {**setting, "recommended": recommended.get(uid, setting["recommended"])}
+                       for uid in ids}
+    mtime = path.stat().st_mtime
+    path.write_text(json.dumps(rec))
+    os.utime(path, (mtime, mtime))
+
+
+@pytest.mark.parametrize("named", [1, 2])
+def test_a_split_element_s_setting_goes_to_every_unit_and_its_one_entry(drafted, named):
+    ids = _split_bess(drafted)
+    _recommend_for(drafted, ids[:named], {})
+    out = cit.apply_settings(drafted)
+    side = _sidecar_of(drafted)["units"]["bess"]
+    assert side["droop_pct"] == {"value": 2.5, "source": "assumed"}
+    assert side["tau_f_s"] == {"value": 0.6, "source": "assumed"}
+    units = _campus(drafted)["units"]
+    for uid in ids:
+        assert units[uid]["island"]["droop_pct"] == {"value": 2.5, "source": "assumed"}
+        assert units[uid]["island"]["tau_f_s"] == {"value": 0.6, "source": "assumed"}
+    assert sorted((c["unit"], c["field"]) for c in out["changes"]) == \
+        sorted((uid, f) for uid in ids for f in ("droop_pct", "tau_f_s"))
+    assert all(c["pypsa_name"] == "bess" for c in out["changes"])
+    # the edit card's readback reads each unit's own block
+    assert cit.card_readback(drafted, [{"role": "typed", "name": c["unit"], "field": c["field"]}
+                                       for c in out["changes"]]) == [c["to"] for c in out["changes"]]
+
+
+def test_split_units_recommended_differently_are_refused(drafted):
+    ids = _split_bess(drafted)
+    _recommend_for(drafted, ids, {ids[1]: {"droop_pct": 3.0, "tau_f_s": 0.6, "i_max_pu": 1.2,
+                                           "H_equivalent_s": 1.2}})
+    before, campus = _sidecar_of(drafted), _campus(drafted)
+    with pytest.raises(HTTPException) as exc:
+        cit.apply_settings(drafted)
+    assert exc.value.status_code == 422 and "differ" in exc.value.detail
+    assert _sidecar_of(drafted) == before and _campus(drafted) == campus
+
+
+def test_a_split_unit_holding_another_value_is_refused(drafted):
+    ids = _split_bess(drafted)
+    _recommend_for(drafted, ids[:1], {})
+    path = ce.campus_dir(drafted) / ce.CAMPUS_FILE
+    spec = yaml.safe_load(path.read_text())
+    spec["campus"]["units"][ids[1]]["island"]["droop_pct"]["value"] = 5.0
+    path.write_text(yaml.safe_dump(spec, sort_keys=False))
+    before, campus = _sidecar_of(drafted), _campus(drafted)
+    with pytest.raises(HTTPException) as exc:
+        cit.apply_settings(drafted)
+    assert exc.value.status_code == 422 and "draft the campus again" in exc.value.detail
+    assert ids[0] in exc.value.detail and ids[1] in exc.value.detail and "droop_pct" in exc.value.detail
+    assert _sidecar_of(drafted) == before and _campus(drafted) == campus
+
+
+def test_split_units_holding_another_value_of_an_unwritten_field_are_refused(drafted):
+    """i_max_pu is not written here (the search could not raise it), but the
+    split units must still hold one value for it: they are one element."""
+    ids = _split_bess(drafted)
+    _recommend_for(drafted, ids[:1], {})
+    path = ce.campus_dir(drafted) / ce.CAMPUS_FILE
+    spec = yaml.safe_load(path.read_text())
+    spec["campus"]["units"][ids[1]]["island"]["i_max_pu"]["value"] = 1.5
+    path.write_text(yaml.safe_dump(spec, sort_keys=False))
+    before, campus = _sidecar_of(drafted), _campus(drafted)
+    with pytest.raises(HTTPException) as exc:
+        cit.apply_settings(drafted)
+    assert exc.value.status_code == 422 and "i_max_pu" in exc.value.detail
+    assert _sidecar_of(drafted) == before and _campus(drafted) == campus
+
+
+def test_a_split_unit_without_the_island_block_is_refused(drafted):
+    ids = _split_bess(drafted)
+    _recommend_for(drafted, ids[:1], {})
+    path = ce.campus_dir(drafted) / ce.CAMPUS_FILE
+    spec = yaml.safe_load(path.read_text())
+    del spec["campus"]["units"][ids[1]]["island"]
+    path.write_text(yaml.safe_dump(spec, sort_keys=False))
+    before, campus = _sidecar_of(drafted), _campus(drafted)
+    with pytest.raises(HTTPException) as exc:
+        cit.apply_settings(drafted)
+    assert exc.value.status_code == 422 and ids[1] in exc.value.detail
+    assert _sidecar_of(drafted) == before and _campus(drafted) == campus
+
+
+# Each part of the apply's guards, on its own (GK A review rule: one killing case per part).
+
+def _edit_campus(project, fn):
+    path = ce.campus_dir(project) / ce.CAMPUS_FILE
+    spec = yaml.safe_load(path.read_text())
+    fn(spec["campus"]["units"])
+    path.write_text(yaml.safe_dump(spec, sort_keys=False))
+
+
+def _edit_sidecar(project, fn):
+    path = project_registry.project_dir(project) / "island_config.json"
+    cfg = json.loads(path.read_text())
+    fn(cfg["units"])
+    path.write_text(json.dumps(cfg))
+
+
+def _refused(project, *words):
+    before, campus = _sidecar_of(project), _campus(project)
+    with pytest.raises(HTTPException) as exc:
+        cit.apply_settings(project)
+    assert exc.value.status_code == 422
+    for w in words:
+        assert w in exc.value.detail, (w, exc.value.detail)
+    assert _sidecar_of(project) == before and _campus(project) == campus
+
+
+def test_a_unit_without_its_campus_island_block_is_refused(drafted):
+    _recommend(drafted)
+    uid = _uid(drafted)
+    _edit_campus(drafted, lambda units: units[uid].pop("island"))
+    _refused(drafted, uid, "no island block")
+
+
+def test_a_unit_without_its_sidecar_entry_is_refused(drafted):
+    _recommend(drafted)
+    _edit_sidecar(drafted, lambda units: units.pop("bess"))
+    _refused(drafted, _uid(drafted), "no island block")
+
+
+def test_a_unit_whose_campus_control_alone_changed_is_refused(drafted):
+    _recommend(drafted)
+    uid = _uid(drafted)
+    _edit_campus(drafted, lambda units: units[uid]["island"].update(control="gfm_vsm"))
+    _refused(drafted, uid, "gfm_vsm in the campus file", "gfm_droop in the island data")
+
+
+def test_a_recommended_field_the_sidecar_alone_lacks_is_refused(drafted):
+    _recommend(drafted)
+    _edit_sidecar(drafted, lambda units: units["bess"].pop("tau_f_s"))
+    _refused(drafted, "tau_f_s")
+
+
+def test_split_units_a_rounding_apart_are_one_value(drafted):
+    ids = _split_bess(drafted)
+    _recommend_for(drafted, ids[:1], {})
+    _edit_campus(drafted, lambda units: units[ids[1]]["island"]["droop_pct"].update(value=4.0 * (1 + 1e-12)))
+    cit.apply_settings(drafted)
+    assert all(_campus(drafted)["units"][u]["island"]["droop_pct"]["value"] == 2.5 for u in ids)
+
+
+def test_a_split_whose_shares_do_not_sum_is_refused(drafted):
+    ids = _split_bess(drafted)
+    _recommend_for(drafted, ids[:1], {})
+    _edit_campus(drafted, lambda units: units[ids[1]].update(pypsa_share=0.5))
+    _refused(drafted, "sum to", ids[0], ids[1])
+
 def test_applying_twice_is_refused(drafted):
     _recommend(drafted)
     cit.apply_settings(drafted)
