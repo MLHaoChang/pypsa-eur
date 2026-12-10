@@ -252,3 +252,82 @@ def test_a_confirm_that_changed_the_table_is_not_completed(project):
 
     out = _tamper("confirm_unrecorded_series", args, lie)
     assert out["outcome"] != "completed", out
+
+
+# ── the holes a hostile review found ────────────────────────────────────────
+
+
+def _g_a(ctx, values):
+    ctx.user_ts[("generators", "p_max_pu", "g_a")] = values
+    ctx.network.generators_t.p_max_pu["g_a"] = values
+
+
+def test_an_apply_stored_flat_zero_is_not_completed(job):
+    out = _tamper(
+        "apply_generated_profile",
+        _one(job),
+        lambda ctx: _g_a(ctx, pd.Series(0.0, index=SNAPS)),
+    )
+    assert out["outcome"] != "completed", out
+
+
+def test_an_apply_stored_at_another_level_is_not_completed(job):
+    out = _tamper(
+        "apply_generated_profile",
+        _one(job),
+        lambda ctx: _g_a(ctx, ctx.user_ts[("generators", "p_max_pu", "g_a")] * 0.3),
+    )
+    assert out["outcome"] != "completed", out
+
+
+def test_an_apply_stored_in_reverse_clock_order_is_not_completed(job):
+    def lie(ctx):
+        s = ctx.user_ts[("generators", "p_max_pu", "g_a")]
+        _g_a(ctx, pd.Series(s.to_numpy()[::-1], index=s.index))
+
+    out = _tamper("apply_generated_profile", _one(job), lie)
+    assert out["outcome"] != "completed", out
+
+
+def test_an_apply_that_changed_another_series_meta_is_partial(job, project):
+    project.user_ts[("generators", "p_max_pu", "g_c")] = pd.Series(0.5, index=SNAPS)
+    project.user_ts_meta[("generators", "p_max_pu", "g_c")] = {"provenance": "x"}
+
+    def lie(ctx):
+        ctx.user_ts_meta[("generators", "p_max_pu", "g_c")] = {"provenance": "y"}
+
+    out = _tamper("apply_generated_profile", _one(job), lie)
+    assert out["outcome"] == "partial", out
+
+
+def test_a_confirm_that_stamped_another_series_is_partial(project):
+    from services.user_timeseries import NETWORK_NATIVE_META
+
+    args = _unrecorded(project)
+    project.user_ts[("generators", "p_max_pu", "g_c")] = pd.Series(0.5, index=SNAPS)
+    project.user_ts_meta.pop(("generators", "p_max_pu", "g_c"), None)
+
+    def lie(ctx):
+        ctx.user_ts_meta[("generators", "p_max_pu", "g_c")] = dict(NETWORK_NATIVE_META)
+
+    out = _tamper("confirm_unrecorded_series", args, lie)
+    assert out["outcome"] == "partial", out
+
+
+def test_a_reverse_bound_is_checked():
+    from harness import series_readback
+
+    idx = pd.date_range("2025-01-01", periods=3, freq="h")
+    good = pd.Series([0.1, 0.2, 0.3], index=idx)
+    row = {"snapshots": 3, "also": [{"stored": good, "table": good}]}
+    assert series_readback._also_ok(row)
+    for bad in (
+        {"stored": good, "table": None},
+        {"stored": good, "table": good * 2},
+        {"stored": pd.Series([0.1, float("nan"), 0.3], index=idx), "table": good},
+        {"stored": good.iloc[:2], "table": good.iloc[:2]},
+    ):
+        assert not series_readback._also_ok({"snapshots": 3, "also": [bad]})
+    assert series_readback._also_ok(
+        {"snapshots": 3, "also": [{"stored": None, "table": None}]}
+    )

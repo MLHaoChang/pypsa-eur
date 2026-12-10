@@ -73,16 +73,16 @@ APPLY_TOOLS = frozenset(
 )
 _SHAPE_TOL = 1e-6  # of the profile's own peak
 _SHAPE_MISS = 0.02  # share of hours a DST gap or clip may move
+_UNIT_ATTRS = ("p_max_pu", "p_min_pu")
 
 
 def _shape(values):
-    """Sorted values over the peak: a profile's shape without its clock, so a
-    time-basis shift, a unit scale or a re-tile leaves it alone."""
+    """A profile over its own peak, in clock order; None for a flat-zero one."""
     import numpy as np
 
     v = np.asarray(values, dtype=float)
-    peak = np.nanmax(np.abs(v)) if v.size else 0.0
-    return np.sort(v / peak) if peak > 0 and np.isfinite(peak) else None
+    peak = float(np.nanmax(np.abs(v))) if v.size else 0.0
+    return (v / peak, peak) if peak > 0 and np.isfinite(peak) else None
 
 
 def _apply_args(tool: str, args: dict) -> list[dict]:
@@ -119,7 +119,12 @@ def _apply_items(tool: str, args: dict) -> list[dict]:
                 "list": list_name,
                 "attr": attr,
                 "name": name,
-                "applied": {"job_id": meta.get("job_id"), "shape": _shape(series)},
+                "applied": {
+                    "job_id": job,
+                    "shape": _shape(series),
+                    # A time basis may move hours: then only the sorted shape holds.
+                    "ordered": not one.get("time_basis"),
+                },
                 # An availability profile on a link also sets its reverse bound.
                 "also": [("links", "p_min_pu", name)]
                 if (list_name, attr) == ("links", "p_max_pu")
@@ -284,6 +289,14 @@ def _store(user_ts) -> dict[tuple[str, str, str], str]:
     }
 
 
+def _meta(ctx) -> dict:
+    return {
+        (k[0], k[1], str(k[2])): repr(sorted((str(a), repr(b)) for a, b in v.items()))
+        for k, v in list(ctx.user_ts_meta.items())
+        if isinstance(v, dict)
+    }
+
+
 def note(tool: str, args: dict) -> dict:
     """The call's request and the state before it, before the handler runs."""
     from harness import outcomes
@@ -308,6 +321,7 @@ def note(tool: str, args: dict) -> dict:
             revision = dirty_state.revision(ctx)
             state = outcomes._live_state(ctx)
             store_before = _store(user_ts)
+            meta_before = _meta(ctx)
             tables_before = _tables(ctx.network)
             frames_before = {
                 "store": _frames_store(user_ts),
@@ -322,8 +336,20 @@ def note(tool: str, args: dict) -> dict:
         "revision": revision,
         "state": state,
         "store_before": store_before,
+        "meta_before": meta_before,
         "tables_before": tables_before,
         "frames_before": frames_before,
+    }
+
+
+def _also_read(n, user_ts, key) -> dict:
+    stored = user_ts.get(tuple(key))
+    table = getattr(n, f"{key[0]}_t", None)
+    frame = getattr(table, key[1], None) if table is not None else None
+    in_table = frame is not None and key[2] in frame.columns
+    return {
+        "stored": None if stored is None else stored.copy(),
+        "table": frame[key[2]].copy() if in_table else None,
     }
 
 
@@ -356,6 +382,9 @@ def read(note_: dict | None) -> dict:
                     "stored": None if stored is None else stored.copy(),
                     "in_table": bool(in_table),
                     "meta": dict(ctx.user_ts_meta.get(key) or {}),
+                    "also": [
+                        _also_read(n, user_ts, key_) for key_ in item.get("also", [])
+                    ],
                     "store_digest": None if stored is None else _digest(stored),
                     "table_digest": _digest(frame[item["name"]]) if in_table else None,
                     "table": frame[item["name"]].copy() if in_table else None,
@@ -363,6 +392,7 @@ def read(note_: dict | None) -> dict:
                 }
             state = outcomes._live_state(ctx)
             store_after = _store(user_ts)
+            meta_after = _meta(ctx)
             tables_after = _tables(n)
             frames_after = {
                 "store": _frames_store(user_ts),
@@ -378,6 +408,7 @@ def read(note_: dict | None) -> dict:
         "rows": rows,
         "state": state,
         "store_after": store_after,
+        "meta_after": meta_after,
         "tables_after": tables_after,
         "frames_after": frames_after,
         "snapshots_after": snapshots_after,
@@ -447,18 +478,42 @@ def _applied_ok(item: dict, row: dict) -> bool | None:
     values = stored.to_numpy(dtype=float)
     if len(values) != row["snapshots"] or not np.isfinite(values).all():
         return False
-    job = item["applied"]["job_id"]
-    if job is not None and row["meta"].get("job_id") != job:
+    if row["meta"].get("job_id") != item["applied"]["job_id"]:
         return False
-    if not _close(stored, row["table"]):
+    if not _close(stored, row["table"]) or not _also_ok(row):
         return False
-    shape, mine = item["applied"]["shape"], _shape(values)
-    if shape is None or mine is None or row["meta"].get("clipped"):
+    want, mine = item["applied"]["shape"], _shape(values)
+    if want is None:
         return True
-    if len(shape) != len(mine):
+    if mine is None:
+        return False  # the job has a peak; the stored series is flat zero
+    if len(want[0]) != len(mine[0]):
         return True  # tiled, sliced or upsampled: the length is the app's own
-    miss = np.abs(shape - mine) > _SHAPE_TOL
+    a, b = want[0], mine[0]
+    if not item["applied"]["ordered"]:
+        a, b = np.sort(a), np.sort(b)
+    elif item["attr"] in _UNIT_ATTRS and abs(mine[1] - want[1]) > 1e-6 * want[1]:
+        return False  # a per-unit profile is stored at the job's own level
+    miss = np.abs(a - b) > _SHAPE_TOL
     return bool(miss.mean() <= _SHAPE_MISS)
+
+
+def _also_ok(row: dict) -> bool:
+    """The reverse bound an availability profile on a link also writes: where it
+    exists it is finite, one value per snapshot and the same in store and table."""
+    import numpy as np
+
+    for other in row.get("also") or []:
+        if other["stored"] is None and other["table"] is None:
+            continue
+        if other["stored"] is None or other["table"] is None:
+            return False
+        v = other["stored"].to_numpy(dtype=float)
+        if len(v) != row["snapshots"] or not np.isfinite(v).all():
+            return False
+        if not _close(other["stored"], other["table"]):
+            return False
+    return True
 
 
 def _stamped_ok(item: dict, row: dict, note_: dict) -> bool:
@@ -518,6 +573,11 @@ def _extra(note_: dict, read_: dict, diff: list[str]) -> list[str]:
         )
         if not backed_up:
             out.append("/user_ts/" + "/".join(key))
+    meta_b, meta_a = note_.get("meta_before") or {}, read_.get("meta_after") or {}
+    for key in sorted(set(meta_b) | set(meta_a)):
+        if key not in named and meta_b.get(key) != meta_a.get(key):
+            if key in meta_b or key in before_s:
+                out.append("/user_ts_meta/" + "/".join(key))
     for key in sorted(set(tables_b) | set(tables_a)):
         if key in named or unchanged("tables", tables_b, tables_a, key):
             continue
