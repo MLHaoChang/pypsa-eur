@@ -1,6 +1,6 @@
 # After a finance-input edit, Guided Results says 'Out of date. Run again' and the only button offered does not clear it
 
-Status: done (#pending PR; the card naming the stale run and its button stay with PG 14)
+Status: done (#2517; the card naming the stale run and its button stay with PG 14)
 Severity: major
 Area: finance-2 (e2e walkthrough 2026-12-09)
 
