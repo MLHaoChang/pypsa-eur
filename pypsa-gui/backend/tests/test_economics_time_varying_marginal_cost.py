@@ -13,6 +13,8 @@ The oracle is the hand sum p x price x weight, which is also the LP's own opex
 
 from __future__ import annotations
 
+import math
+
 import pandas as pd
 import pypsa
 import pytest
@@ -168,11 +170,17 @@ def _gen_cost_meur(n, carrier="grid") -> float:
     return econ["by_carrier"][carrier]["gen_cost_meur"]["total"]
 
 
-def test_a_non_finite_hourly_price_is_not_booked():
-    """An hour priced inf makes the series total non-finite: the row books nothing, not inf."""
+def test_an_infinite_hour_books_nothing_for_that_hour_and_the_rest_as_priced():
+    """An hour priced inf books nothing; the other hours book as priced (GK B on #2527: one inf
+    hour used to zero the whole row, understating it silently)."""
     n = solved_network()
-    n.generators_t.marginal_cost["grid_supply"] = [10.0, float("inf"), 25.0, 80.0]
-    assert _gen_cost_meur(n) == 0.0
+    prices = [10.0, float("inf"), 25.0, 80.0]
+    n.generators_t.marginal_cost["grid_supply"] = prices
+    p = n.generators_t.p["grid_supply"].tolist()
+    w = n.snapshot_weightings["objective"].tolist()
+    want = sum(pi * c * wi for pi, c, wi in zip(p, prices, w) if math.isfinite(c))
+    assert want > 0
+    assert _gen_cost_meur(n) == pytest.approx(want / 1e6, rel=1e-9)
 
 
 def test_an_all_zero_hourly_price_books_no_opex():
@@ -181,16 +189,21 @@ def test_an_all_zero_hourly_price_books_no_opex():
     assert _gen_cost_meur(n) == 0.0
 
 
-def test_a_static_price_is_booked_only_when_finite_and_positive():
-    """No hourly series: a negative or infinite static price is not booked as VOM; a positive one is."""
+def test_a_static_price_is_booked_when_finite_negative_included():
+    """No hourly series: a finite static price is booked as the LP charges it, a negative one too
+    (GK B on #2527: the hourly path booked a negative price, the static path gated it at > 0);
+    an infinite one books nothing."""
     n = solved_network()
     n.generators_t.marginal_cost.drop(columns="grid_supply", inplace=True)
-    dispatch = float(n.generators_t.p["grid_supply"].sum())
-    for bad in (-5.0, float("inf")):
-        n.generators.loc["grid_supply", "marginal_cost"] = bad
-        assert _gen_cost_meur(n) == 0.0
-    n.generators.loc["grid_supply", "marginal_cost"] = 7.0
-    assert _gen_cost_meur(n) == pytest.approx(7.0 * dispatch / 1e6, rel=1e-9)
+    dispatch = float(
+        (n.generators_t.p["grid_supply"] * n.snapshot_weightings["objective"]).sum()
+    )
+    assert dispatch > 0
+    n.generators.loc["grid_supply", "marginal_cost"] = float("inf")
+    assert _gen_cost_meur(n) == 0.0
+    for price in (-5.0, 7.0):
+        n.generators.loc["grid_supply", "marginal_cost"] = price
+        assert _gen_cost_meur(n) == pytest.approx(price * dispatch / 1e6, rel=1e-9)
 
 
 def _split_storage_network():
@@ -291,3 +304,25 @@ def test_an_all_zero_hourly_price_on_a_multi_period_network_books_exactly_what_n
     b = compute_economics_by_carrier(without, cfg, None, result_df=_result_df)
     for key in ("opex_meur", "gen_cost_meur"):
         assert a["by_carrier"]["grid"][key] == b["by_carrier"]["grid"][key]
+
+
+def test_compare_opex_reconciles_to_the_lp_objective_with_negative_static_and_hourly_prices():
+    """GK B W1: the LP objective is the oracle. With no capex, the objective is the variable
+    cost alone, so the per-carrier opex must sum to it. One generator has a negative static
+    price and another a negative-in-some-hours hourly price; the LP books both as charged."""
+    n = pypsa.Network()
+    n.set_snapshots(pd.RangeIndex(len(PRICES)))
+    n.snapshot_weightings["objective"] = 2.0
+    n.snapshot_weightings["generators"] = 3.0
+    n.add("Carrier", ["grid", "electricity", "subsidised", "tariff"])
+    n.add("Bus", "site", carrier="electricity")
+    n.add("Load", "demand", bus="site", p_set=[p + 4.0 for p in LOAD])
+    n.add("Generator", "grid_supply", bus="site", carrier="grid", p_nom=20.0, marginal_cost=30.0)
+    n.add("Generator", "subsidy", bus="site", carrier="subsidised", p_nom=2.0, marginal_cost=-3.0)
+    n.add("Generator", "tou", bus="site", carrier="tariff", p_nom=2.0, marginal_cost=0.0)
+    n.generators_t.marginal_cost["tou"] = [-2.0, 5.0, -1.0, 6.0]
+    n.optimize(solver_name="highs")
+    econ = compute_economics_by_carrier(n, SolverConfig(), None, result_df=_result_df)
+    opex = sum(c["opex_meur"]["total"] for c in econ["by_carrier"].values())
+    assert econ["by_carrier"]["subsidised"]["opex_meur"]["total"] < 0
+    assert opex == pytest.approx(float(n.objective) / 1e6, rel=1e-9)
