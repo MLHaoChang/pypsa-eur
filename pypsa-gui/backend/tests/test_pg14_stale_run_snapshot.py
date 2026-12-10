@@ -368,28 +368,69 @@ def test_a_fresh_run_answers_as_without_a_copy(client, site, session_ctx, reader
         )
 
 
-def test_the_workbook_export_still_refuses_a_stale_run(client, site):  # noqa: F811
-    """S6: an export of the run refuses it once stale (blocked until re-run, UX 42 exports)."""
+def _workbook_rows(blob, sheet, label):
+    import io
+
+    from openpyxl import load_workbook
+
+    ws = load_workbook(io.BytesIO(blob))[sheet]
+    return next([c.value for c in row] for row in ws.iter_rows() if row[0].value == label)
+
+
+def test_the_workbook_export_of_a_stale_run_offers_its_snapshot(client, site):  # noqa: F811
+    """RPT-09-SNAP-1: a stale run's workbook is refused with the out-of-date sentence and `stored_export`,
+    and `stored=true` exports the run from its own solve snapshot (its figures, never the kept dispatch
+    recombined with the edited inputs, PG13-STALE-1), its About sheet saying it is out of date."""
+    from routers.results import WORKBOOK_OUT_OF_DATE_MESSAGE
+
     _solved_site(client, site, "pg14_workbook")
+    fresh = client.get("/api/results/workbook.xlsx")
+    assert fresh.status_code == 200, fresh.text
     _edit(client, "generators", "g", "marginal_cost", 25.0)
     r = client.get("/api/results/workbook.xlsx")
-    assert (
-        r.status_code == 409
-        and r.json()["detail"]["error_kind"] == "results_workbook_stale"
-    )
+    d = r.json()["detail"]
+    assert r.status_code == 409 and d["error_kind"] == "results_workbook_stale"
+    # A plain sentence, not the code, is what the Exports tab shows (UX 42), with its button.
+    assert d["message"] == WORKBOOK_OUT_OF_DATE_MESSAGE
+    assert d["stored_export"] is True
+    r = client.get("/api/results/workbook.xlsx", params={"stored": "true"})
+    assert r.status_code == 200, r.text
+    assert _workbook_rows(r.content, "About", "Results")[1] == (
+        "Out of date: the inputs changed after this run. "
+        "These are its stored results, exported on request.")
+    for label in ("Total system cost", "Opex"):
+        assert _workbook_rows(r.content, "Overview", label) == _workbook_rows(
+            fresh.content, "Overview", label), label
+
+
+def test_the_workbook_export_of_a_stale_run_without_a_snapshot_is_refused(
+    client, site, session_ctx
+):  # noqa: F811
+    """A stale run with no copy of its solve (a project saved before copies were kept) offers nothing:
+    the refusal stands with stored=true, and carries no `stored_export`."""
     from routers.results import WORKBOOK_STALE_MESSAGE
 
-    # A plain sentence, not the code, is what the Exports tab shows (UX 42).
-    assert r.json()["detail"]["message"] == WORKBOOK_STALE_MESSAGE
+    _solved_site(client, site, "pg14_workbook_no_copy")
+    solve_snapshot.drop(session_ctx(client))
+    _edit(client, "generators", "g", "marginal_cost", 25.0)
+    for params in ({}, {"stored": "true"}):
+        r = client.get("/api/results/workbook.xlsx", params=params)
+        d = r.json()["detail"]
+        assert r.status_code == 409 and d["error_kind"] == "results_workbook_stale"
+        assert d["message"] == WORKBOOK_STALE_MESSAGE and "stored_export" not in d
+    views = client.get("/api/results/workbook/views").json()
+    assert views["blocked"] == WORKBOOK_STALE_MESSAGE and not views["stored_export"]
 
 
 def test_the_workbook_chooser_says_why_a_stale_run_is_blocked(client, site):  # noqa: F811
-    """UX 42: the Exports chooser gives the export's own sentence for a stale run, not "Not run yet"."""
-    from routers.results import WORKBOOK_STALE_MESSAGE
+    """UX 42: the Exports chooser gives the export's own sentence for a stale run, not "Not run yet", and
+    `stored_export` when the run's snapshot can be exported (RPT-09-SNAP-1)."""
+    from routers.results import WORKBOOK_OUT_OF_DATE_MESSAGE
 
     _solved_site(client, site, "pg14_workbook_views")
     fresh = client.get("/api/results/workbook/views")
     assert fresh.status_code == 200 and fresh.json()["blocked"] is None
+    assert fresh.json()["stored_export"] is False
     # Reports issue 08: the multi-period view carries the workbook's own name, flagged as renamed.
     by_id = {v["view_id"]: v for v in fresh.json()["views"]}
     assert (
@@ -400,10 +441,15 @@ def test_the_workbook_chooser_says_why_a_stale_run_is_blocked(client, site):  # 
     _edit(client, "generators", "g", "marginal_cost", 25.0)
     stale = client.get("/api/results/workbook/views")
     assert (
-        stale.status_code == 200 and stale.json()["blocked"] == WORKBOOK_STALE_MESSAGE
+        stale.status_code == 200
+        and stale.json()["blocked"] == WORKBOOK_OUT_OF_DATE_MESSAGE
+        and stale.json()["stored_export"] is True
     )
     # Under the refusal no view says "no results in this solve": false of the kept run (UX 42).
     assert all(v["reason"] is None for v in stale.json()["views"])
+    # The tabs the stored export would fill are the run's own (read off its snapshot).
+    avail = {v["view_id"] for v in stale.json()["views"] if v["available"]}
+    assert avail == {v["view_id"] for v in fresh.json()["views"] if v["available"]}
 
 
 def test_the_energy_flows_csv_of_a_stale_run_says_out_of_date(client, site):  # noqa: F811
