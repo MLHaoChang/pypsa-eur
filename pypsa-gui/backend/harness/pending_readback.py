@@ -37,6 +37,15 @@ import logging
 logger = logging.getLogger(__name__)
 
 _MAX_PATHS = 5
+_YEAR_HOURS = 8760
+_GENERATED_YEAR = frozenset(
+    {
+        "generate_load_profile",
+        "generate_availability_profile",
+        "generate_series_profile",
+        "generate_renewable_profile",
+    }
+)
 # uploads may carry gaps; a generator never does
 _UPLOADS = frozenset({"upload_series_file", "upload_load_profiles_file"})
 
@@ -54,18 +63,20 @@ def _requested(tool: str, args: dict) -> dict:
         points = {str((p or {}).get("id")) for p in args.get("points") or []}
         return {"points": points or None, "count": 1, "queued": True}
     if tool in ("pending_profile_from_current", "upload_series_file"):
-        out = {"points": {str(args.get("component") or "")}, "count": 1}
-        if tool == "pending_profile_from_current":
-            out["target"] = [
+        return {
+            "points": {str(args.get("component") or "")},
+            "count": 1,
+            "target": [
                 str(args.get("component_type") or ""),
                 str(args.get("attribute") or ""),
-            ]
-        return out
+            ],
+            "rows": "snapshots",
+        }
     if tool == "refine_generated_profile":
         return {
             "count": 1,
             "based_on": str(args.get("job_id") or ""),
-            "ops": len(args.get("ops") or []),
+            "ops": [str((o or {}).get("op")) for o in args.get("ops") or []],
             "undo_index": args.get("undo_index"),
         }
     if tool == "upload_load_profiles_file":
@@ -84,18 +95,29 @@ def _pending_dir(project_id: str):
 
 
 def _jobs(directory) -> dict[str, str]:
-    """Job id -> a digest of its record and the size of its data file."""
+    """Job id -> a digest of its record and its data file's bytes."""
     out = {}
     if not directory.exists():
         return out
     for meta in sorted(directory.glob("*.json")):
         nc = meta.with_suffix(".nc")
         try:
-            raw = meta.read_bytes()
-            size = nc.stat().st_size if nc.exists() else -1
+            h = hashlib.blake2b(meta.read_bytes(), digest_size=16)
+            h.update(nc.read_bytes() if nc.exists() else b"\0missing")
         except OSError:
             continue
-        out[meta.stem] = hashlib.blake2b(raw, digest_size=12).hexdigest() + f":{size}"
+        out[meta.stem] = h.hexdigest()
+    return out
+
+
+def _mtimes(directory) -> dict[str, float]:
+    out = {}
+    for meta in directory.glob("*.json") if directory.exists() else ():
+        nc = meta.with_suffix(".nc")
+        try:
+            out[meta.stem] = (nc if nc.exists() else meta).stat().st_mtime
+        except OSError:
+            continue
     return out
 
 
@@ -108,14 +130,48 @@ def _meta(ctx) -> dict:
     }
 
 
-def _queued(project_name: str) -> set[str]:
+def _queued(project_name: str) -> dict[str, dict]:
+    """The project's profile jobs on the queue: id -> status and the points
+    its spec names (read from the queue, never from a handler's result)."""
     from services import solve_queue as sq
 
-    return {
-        str(j.get("id"))
-        for j in sq.solve_queue.list_jobs()
-        if j.get("kind") == sq.KIND_PROFILE_GEN and j.get("project_id") == project_name
-    }
+    queue = sq.solve_queue
+    out = {}
+    with queue._lock:
+        for jid, job in queue._jobs.items():
+            if job.kind != sq.KIND_PROFILE_GEN or job.project_id != project_name:
+                continue
+            try:
+                spec = json.loads(job.solver_config_json or "{}")
+                points = {str((p or {}).get("id")) for p in spec.get("points") or []}
+            except (ValueError, AttributeError):
+                points = set()
+            out[str(jid)] = {"status": str(job.status), "points": points}
+    return out
+
+
+def _file_points(args: dict, loads: list[str]) -> set[str] | None:
+    """The loads an uploaded file names (its column headers); None when the
+    file cannot be read here."""
+    import pandas as pd
+
+    from services import chat_tools, upload_service
+
+    try:
+        proj = chat_tools._authorized_project(str(args.get("project_id") or ""))
+        file_id = str(args.get("file_id"))
+        meta = upload_service.get_upload_meta(
+            proj.name, file_id, project_dir=proj.directory
+        )
+        path = upload_service.get_upload_path(
+            proj.name, file_id, project_dir=proj.directory
+        )
+        excel = str(meta.filename).lower().endswith((".xlsx", ".xls"))
+        frame = pd.read_excel(path, nrows=0) if excel else pd.read_csv(path, nrows=0)
+        return {str(c) for c in frame.columns} & set(loads)
+    except Exception:  # noqa: BLE001 - an unreadable file leaves the points open
+        logger.warning("pending read-back: upload header unreadable", exc_info=True)
+        return None
 
 
 def note(tool: str, args: dict) -> dict:
@@ -136,6 +192,8 @@ def note(tool: str, args: dict) -> dict:
                 "dir": directory,
                 "want": _requested(tool, args),
                 "jobs_before": _jobs(directory),
+                "mtimes_before": _mtimes(directory),
+                "snapshots": len(ctx.network.snapshots),
                 "project": project_name,
                 "queued_before": _queued(project_name),
                 "revision": dirty_state.revision(ctx),
@@ -145,11 +203,17 @@ def note(tool: str, args: dict) -> dict:
                 "meta_before": _meta(ctx),
                 "loads": sorted(str(i) for i in ctx.network.loads.index),
             }
-        if note_["want"].get("based_on"):
-            old = directory / f"{note_['want']['based_on']}.json"
-            note_["want"]["old_ops"] = len(
-                json.loads(old.read_text()).get("refinements") or []
-            )
+        want = note_["want"]
+        if want.get("based_on"):
+            old = directory / f"{want['based_on']}.json"
+            record = json.loads(old.read_text())
+            want["old_ops"] = [
+                str((o or {}).get("op")) for o in record.get("refinements") or []
+            ]
+            want["old_based_on"] = record.get("based_on")
+            want["old_n"] = _read_artifact(directory, want["based_on"])["rows"]
+        if want.get("loads"):
+            want["points"] = _file_points(args, note_["loads"])
         return note_
     except Exception:  # noqa: BLE001 - no note reads uncertain later
         logger.warning("pending read-back: no note for %s", tool, exc_info=True)
@@ -174,7 +238,12 @@ def _read_artifact(directory, job_id: str) -> dict:
                     "finite": int(np.isfinite(v).sum()),
                     "inf": int(np.isinf(v).sum()),
                 }
-    return {"record": record, "columns": columns}
+    rows = {c["n"] for c in columns.values()}
+    return {
+        "record": record,
+        "columns": columns,
+        "rows": rows.pop() if len(rows) == 1 else None,
+    }
 
 
 def read(note_: dict | None) -> dict:
@@ -235,22 +304,40 @@ def _matches(note_: dict, art: dict | None) -> list[str]:
         bad.append("points_not_requested")
     if want.get("loads") and not set(points) <= set(note_["loads"]):
         bad.append("not_loads")
-    if want.get("target") and list(record.get("target") or []) not in (
-        [],
-        want["target"],
-    ):
+    if want.get("target") and list(record.get("target") or []) != want["target"]:
         bad.append("target")
     if want.get("defaults") and not record.get("default"):
         bad.append("not_a_default")
     if want.get("based_on"):
-        if record.get("based_on") != want["based_on"]:
+        parents = {want["based_on"]}
+        if want.get("undo_index") is not None:
+            parents.add(want.get("old_based_on"))  # an undo re-bases on the ancestor
+        if record.get("based_on") not in parents:
             bad.append("based_on")
-        refinements = len(record.get("refinements") or [])
+        ops = [str((o or {}).get("op")) for o in record.get("refinements") or []]
         if want.get("undo_index") is None:
-            if refinements != want["old_ops"] + want["ops"]:
+            if ops != want["old_ops"] + want["ops"]:
                 bad.append("refinements")
-        elif (record.get("undone") or {}).get("index") != want["undo_index"]:
-            bad.append("undone")
+        else:
+            undone, index, old = (
+                record.get("undone") or {},
+                want["undo_index"],
+                want["old_ops"],
+            )
+            if not (
+                isinstance(index, int)
+                and 0 <= index < len(old)
+                and undone.get("index") == index
+                and undone.get("op") == old[index]
+            ):
+                bad.append("undone")
+        if art["rows"] != want["old_n"]:
+            bad.append("rows")
+    rows = art["rows"]
+    if rows is None or (want.get("rows") == "snapshots" and rows != note_["snapshots"]):
+        bad.append("rows")
+    elif note_["tool"] in _GENERATED_YEAR and rows < _YEAR_HOURS:
+        bad.append("rows")
     upload = note_["tool"] in _UPLOADS
     for name, col in columns.items():
         if col["n"] == 0 or col["inf"] or not col["finite"]:
@@ -281,10 +368,15 @@ def _extra(note_: dict, read_: dict, new: set[str]) -> list[str]:
             if a.get(key) != b.get(key):
                 out.append(f"/{label}/" + "/".join(key))
     before, after = note_["jobs_before"], read_["jobs_after"]
-    sweeping = len(after) >= KEEP_PENDING
+    # Past the keep limit the oldest jobs go; nothing else may.
+    swept = set()
+    over = len(before) + len(new) - KEEP_PENDING
+    if over > 0:
+        oldest = sorted(before, key=lambda j: note_["mtimes_before"].get(j, 0.0))
+        swept = set(oldest[:over])
     for job in sorted(before):
         if job not in after:
-            if not (sweeping and new):
+            if job not in swept:
                 out.append(f"/pending/{job}")
         elif after[job] != before[job]:
             out.append(f"/pending/{job}")
@@ -309,7 +401,8 @@ def classify(note_: dict | None, read_: dict | None) -> dict:
     want = note_["want"]
     artifacts = read_["artifacts"]
     new = set(artifacts)
-    queued_new = sorted(read_["queued_after"] - note_["queued_before"])
+    queued_new = sorted(set(read_["queued_after"]) - set(note_["queued_before"]))
+    jobs_q = [read_["queued_after"][q] for q in queued_new]
     extra = _extra(note_, read_, new)
     problems = {j: _matches(note_, a) for j, a in artifacts.items()}
     wrong = {j: p for j, p in problems.items() if p}
@@ -328,15 +421,31 @@ def classify(note_: dict | None, read_: dict | None) -> dict:
             )
         return out("completed", counts=counts, paths_not_done=[])
 
-    if want.get("queued") and not new:
-        # The renewable generator only queues: its effect is the queued job.
-        if len(queued_new) == 1:
-            return done(extra)
-        if not queued_new:
+    if want.get("queued"):
+        # The renewable generator only queues: its effect is the queued job
+        # naming the requested points; an artifact it has written must be that
+        # job's.
+        if not queued_new and not new:
             return out(
                 "uncertain" if extra else "failed", counts=counts, paths_not_done=[]
             )
-        return out("partial", "more_than_asked", counts=counts, paths_not_done=[])
+        if len(queued_new) != 1:
+            return out("partial", "wrong_count", counts=counts, paths_not_done=[])
+        job = jobs_q[0]
+        if job["status"] in ("failed", "aborted", "interrupted") or (
+            want["points"] is not None and job["points"] != want["points"]
+        ):
+            return out("partial", "not_as_requested", counts=counts, paths_not_done=[])
+        if any(
+            (a or {}).get("record", {}).get("job_id") != queued_new[0]
+            for a in artifacts.values()
+        ):
+            return out(
+                "partial", "not_as_requested", counts=counts, paths_not_done=paths
+            )
+        if wrong:
+            return out("partial", counts=counts, paths_not_done=paths)
+        return done(extra)
     if not new:
         if want.get("defaults"):
             return out("uncertain", "nothing_stored", counts=counts, paths_not_done=[])
@@ -364,6 +473,9 @@ def project_raised(note_: dict | None) -> dict:
     from harness import outcomes
 
     verdict = outcomes.classify_raised(note_, outcomes.read_state(note_))
-    if verdict["outcome"] == "failed" and _jobs(note_["dir"]) != note_["jobs_before"]:
+    if verdict["outcome"] == "failed" and (
+        _jobs(note_["dir"]) != note_["jobs_before"]
+        or set(_queued(note_["project"])) != set(note_["queued_before"])
+    ):
         return {"outcome": "uncertain", "reason": "changed_before_error"}
     return verdict

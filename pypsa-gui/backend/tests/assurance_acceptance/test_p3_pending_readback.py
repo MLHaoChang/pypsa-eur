@@ -17,7 +17,7 @@ import pandas as pd
 import pypsa
 import pytest
 
-from harness import effect_map, outcomes
+from harness import effect_map, outcomes, pending_readback
 from services import chat_tools, project_registry
 from services.pypsa_service import PyPSAService
 from tests.assurance_acceptance.test_p3_write_outcomes import _stream
@@ -341,3 +341,345 @@ def test_a_default_preview_that_stored_nothing_is_uncertain(project, monkeypatch
     note = outcomes.note_write("preview_default_series", {"project_id": PID["id"]})
     out = outcomes.project_write(note)
     assert out["outcome"] == "uncertain" and out["reason"] == "nothing_stored", out
+
+
+# ── the holes a hostile review found ────────────────────────────────────────
+
+
+def _edit_record(job, fn):
+    path = _pending() / f"{job}.json"
+    record = json.loads(path.read_text())
+    fn(record)
+    path.write_text(json.dumps(record))
+
+
+def _new_job(before):
+    return (set(_ids()) - set(before)).pop()
+
+
+def _edit_new(tool, args, fn):
+    before = set(_ids())
+    note = outcomes.note_write(tool, args)
+    getattr(chat_tools, tool)(**args)
+    fn(_new_job(before))
+    return outcomes.project_write(note)
+
+
+def _rewrite_nc(job, fn):
+    import xarray as xr
+
+    nc = _pending() / f"{job}.nc"
+    with xr.open_dataset(nc) as ds:
+        frame = ds.load().to_dataframe()
+    fn(frame).rename_axis("time").to_xarray().to_netcdf(nc)
+
+
+def test_a_json_that_names_points_the_data_lacks_is_not_completed(project):
+    out = _edit_new(
+        "generate_load_profile",
+        _args("generate_load_profile"),
+        lambda j: _rewrite_nc(j, lambda f: f.rename(columns={"plant": "office"})),
+    )
+    assert out["outcome"] != "completed", out
+
+
+def test_a_truncated_artifact_is_not_completed(project):
+    out = _edit_new(
+        "generate_load_profile",
+        _args("generate_load_profile"),
+        lambda j: _rewrite_nc(j, lambda f: f.iloc[:5]),
+    )
+    assert out["outcome"] != "completed", out
+
+
+def test_an_artifact_with_an_infinite_hour_is_not_completed(project):
+    def inf(frame):
+        frame.iloc[3, 0] = np.inf
+        return frame
+
+    out = _edit_new(
+        "generate_load_profile",
+        _args("generate_load_profile"),
+        lambda j: _rewrite_nc(j, inf),
+    )
+    assert out["outcome"] != "completed", out
+
+
+@pytest.mark.parametrize("tool", ["pending_profile_from_current"])
+def test_a_record_without_its_target_is_not_completed(project, tool):
+    out = _edit_new(
+        tool, _args(tool), lambda j: _edit_record(j, lambda r: r.pop("target", None))
+    )
+    assert out["outcome"] != "completed", out
+
+
+def test_an_uploaded_series_with_another_target_is_not_completed(project, client):
+    args = {
+        "project_id": PID["id"],
+        "file_id": _upload(client, _csv("plant")),
+        "component_type": "loads",
+        "attribute": "p_set",
+        "component": "plant",
+    }
+    out = _edit_new(
+        "upload_series_file",
+        args,
+        lambda j: _edit_record(
+            j, lambda r: r.update(target=["generators", "p_max_pu"])
+        ),
+    )
+    assert out["outcome"] != "completed", out
+
+
+def test_an_artifact_for_another_target_is_not_completed(project):
+    out = _edit_new(
+        "pending_profile_from_current",
+        _args("pending_profile_from_current"),
+        lambda j: _edit_record(j, lambda r: r.update(target=["loads", "q_set"])),
+    )
+    assert out["outcome"] != "completed", out
+
+
+def test_a_non_load_point_in_an_upload_is_not_completed(project, client):
+    args = {
+        "project_id": PID["id"],
+        "file_id": _upload(client, _csv("plant")),
+        "unit": "MW",
+    }
+
+    def rename(job):
+        _edit_record(job, lambda r: r.update(points=["g_wind"]))
+        _rewrite_nc(job, lambda f: f.rename(columns={"plant": "g_wind"}))
+
+    out = _edit_new("upload_load_profiles_file", args, rename)
+    assert out["outcome"] != "completed", out
+
+
+def test_an_upload_naming_unknown_columns_reads_the_known_ones(project, client):
+    frame = pd.DataFrame(
+        {"plant": np.linspace(1, 2, len(SNAPS)), "bogus": 1.0}, index=SNAPS
+    )
+    args = {
+        "project_id": PID["id"],
+        "file_id": _upload(client, frame.to_csv().encode()),
+        "unit": "MW",
+    }
+    note = outcomes.note_write("upload_load_profiles_file", args)
+    assert note["want"]["points"] == {"plant"}
+    chat_tools.upload_load_profiles_file(**args)
+    assert outcomes.project_write(note)["outcome"] == "completed"
+
+
+def test_an_upload_that_dropped_a_named_load_is_not_completed(project, client):
+    frame = pd.DataFrame(
+        {"plant": np.linspace(1, 2, len(SNAPS)), "office": 1.0}, index=SNAPS
+    )
+    args = {
+        "project_id": PID["id"],
+        "file_id": _upload(client, frame.to_csv().encode()),
+        "unit": "MW",
+    }
+
+    def drop(job):
+        _edit_record(job, lambda r: r.update(points=["plant"]))
+        _rewrite_nc(job, lambda f: f[["plant"]])
+
+    out = _edit_new("upload_load_profiles_file", args, drop)
+    assert out["outcome"] != "completed", out
+
+
+def test_a_default_without_its_reason_is_not_completed(project):
+    def strip(job):
+        _edit_record(job, lambda r: r.pop("default", None))
+
+    before = set(_ids())
+    note = outcomes.note_write("preview_default_series", {"project_id": PID["id"]})
+    chat_tools.preview_default_series(PID["id"])
+    for job in set(_ids()) - before:
+        strip(job)
+    assert outcomes.project_write(note)["outcome"] != "completed"
+
+
+def test_the_wrong_points_alone_read_failed(project):
+    args = _args("generate_load_profile")
+    note = outcomes.note_write("generate_load_profile", args)
+    chat_tools.generate_load_profile(**{**args, "loads": ["office"]})
+    out = outcomes.project_write(note)
+    assert out["outcome"] == "failed" and out["reason"] == "not_as_requested", out
+
+
+def test_an_older_jobs_data_edited_at_the_same_size_is_partial(project):
+    chat_tools.generate_load_profile(**_args("generate_load_profile"))
+    old = _ids()[0]
+
+    def flip(ctx):
+        nc = _pending() / f"{old}.nc"
+        raw = bytearray(nc.read_bytes())
+        raw[-9] ^= 0x01
+        nc.write_bytes(bytes(raw))
+
+    out = _tamper(
+        "generate_availability_profile", _args("generate_availability_profile"), flip
+    )
+    assert out["outcome"] == "partial", out
+
+
+# refine: op identity and undo
+
+
+def test_a_refine_with_another_op_is_not_completed(project):
+    args = _refine_args()
+    note = outcomes.note_write("refine_generated_profile", args)
+    chat_tools.refine_generated_profile(
+        **{**args, "ops": [{"op": "set_cap", "value": 0.9}]}
+    )
+    assert outcomes.project_write(note)["outcome"] != "completed"
+
+
+def test_an_undo_refine_as_requested_is_completed(project):
+    args = _refine_args()
+    chat_tools.refine_generated_profile(**args)
+    child = _ids()[-1] if _ids()[-1] != args["job_id"] else _ids()[0]
+    # the newest artifact is the refine child
+    child = max(_ids(), key=lambda j: (_pending() / f"{j}.nc").stat().st_mtime)
+    undo = {"project_id": PID["id"], "job_id": child, "undo_index": 0}
+    note = outcomes.note_write("refine_generated_profile", undo)
+    chat_tools.refine_generated_profile(**undo)
+    out = outcomes.project_write(note)
+    assert out["outcome"] == "completed", out
+
+
+def test_an_undo_of_another_step_is_not_completed(project):
+    args = _refine_args()
+    chat_tools.refine_generated_profile(**args)
+    child = max(_ids(), key=lambda j: (_pending() / f"{j}.nc").stat().st_mtime)
+    undo = {"project_id": PID["id"], "job_id": child, "undo_index": 0}
+    note = outcomes.note_write("refine_generated_profile", undo)
+    chat_tools.refine_generated_profile(**undo)
+    new = (set(_ids()) - set(note["jobs_before"])).pop()
+    _edit_record(new, lambda r: r.update(undone={"index": 3, "op": "scale_peak_to"}))
+    assert outcomes.project_write(note)["outcome"] != "completed"
+
+
+# the renewable queue, and the pure paths
+
+
+def _crafted(tool, args, **change):
+    note = outcomes.note_write(tool, args)
+    read = pending_readback.read(note)
+    read.update(change)
+    return pending_readback.classify(note, read)
+
+
+def _queued(points, status="queued"):
+    return {"points": set(points), "status": status}
+
+
+def test_a_queued_job_for_other_points_is_not_completed(project):
+    args = _args("generate_renewable_profile")
+    out = _crafted(
+        "generate_renewable_profile",
+        args,
+        queued_after={"j1": _queued({"chp"})},
+    )
+    assert out["outcome"] == "partial" and out["reason"] == "not_as_requested", out
+
+
+def test_a_queued_job_for_the_points_is_completed(project):
+    args = _args("generate_renewable_profile")
+    out = _crafted(
+        "generate_renewable_profile", args, queued_after={"j1": _queued({"g_wind"})}
+    )
+    assert out["outcome"] == "completed", out
+
+
+def test_a_failed_queued_job_is_not_completed(project):
+    args = _args("generate_renewable_profile")
+    out = _crafted(
+        "generate_renewable_profile",
+        args,
+        queued_after={"j1": _queued({"g_wind"}, "failed")},
+    )
+    assert out["outcome"] != "completed", out
+
+
+def test_two_queued_jobs_are_not_completed(project):
+    args = _args("generate_renewable_profile")
+    out = _crafted(
+        "generate_renewable_profile",
+        args,
+        queued_after={"j1": _queued({"g_wind"}), "j2": _queued({"g_wind"})},
+    )
+    assert out["outcome"] == "partial" and out["reason"] == "wrong_count", out
+
+
+def test_nothing_queued_and_nothing_stored_is_failed(project):
+    out = _crafted("generate_renewable_profile", _args("generate_renewable_profile"))
+    assert out["outcome"] == "failed", out
+
+
+def test_an_artifact_that_is_not_the_queued_jobs_is_not_completed(project):
+    chat_tools.generate_load_profile(**_args("generate_load_profile"))
+    stray = _ids()[0]
+    args = _args("generate_renewable_profile")
+    out = _crafted(
+        "generate_renewable_profile",
+        args,
+        queued_after={"j1": _queued({"g_wind"})},
+        artifacts={
+            stray: {
+                "record": {"job_id": stray, "points": ["g_wind"]},
+                "columns": {},
+                "rows": None,
+            }
+        },
+    )
+    assert out["outcome"] != "completed", out
+
+
+def test_a_moved_revision_or_context_is_uncertain(project):
+    args = _args("generate_load_profile")
+    note = outcomes.note_write("generate_load_profile", args)
+    chat_tools.generate_load_profile(**args)
+    read = pending_readback.read(note)
+    assert (
+        pending_readback.classify(note, {**read, "revision_end": "moved"})["reason"]
+        == "revision_moved"
+    )
+    other = dict(note, ctx=object())
+    assert pending_readback.read(other)["error"] == "other_context"
+
+
+def test_only_the_oldest_jobs_may_be_swept(project):
+    from services.profile_gen.job import KEEP_PENDING
+
+    for _ in range(KEEP_PENDING):
+        chat_tools.generate_load_profile(**_args("generate_load_profile"))
+    args = _args("generate_availability_profile")
+    note = outcomes.note_write("generate_availability_profile", args)
+    chat_tools.generate_availability_profile(**args)
+    out = pending_readback.classify(note, pending_readback.read(note))
+    assert out["outcome"] == "completed", out  # the oldest went, as the app does
+    newest = max(note["mtimes_before"], key=note["mtimes_before"].get)
+    read = pending_readback.read(note)
+    read["jobs_after"] = {k: v for k, v in read["jobs_after"].items() if k != newest}
+    read["jobs_after"].update(
+        {
+            k: v
+            for k, v in note["jobs_before"].items()
+            if k not in read["jobs_after"]
+            and k != newest
+            and k not in read["jobs_after"]
+        }
+    )
+    out = pending_readback.classify(note, read)
+    assert out["outcome"] == "partial", out
+
+
+def test_a_raise_after_queueing_is_uncertain(project):
+    note = outcomes.note_write(
+        "generate_renewable_profile", _args("generate_renewable_profile")
+    )
+    chat_tools.generate_renewable_profile(**_args("generate_renewable_profile"))
+    assert outcomes.project_raised(note)["outcome"] == "uncertain"
+    _wait_queue()
