@@ -75,7 +75,7 @@ APPLY_TOOLS = frozenset(
     {"apply_generated_profile", "apply_generated_profiles", "apply_default_series"}
 )
 _SHAPE_TOL = 1e-6  # of the profile's own peak
-_SHAPE_MISS = 0.001  # share of hours a DST gap or clip may move (~9 h of 8760)
+_SHAPE_MISS = 0.001  # share of hours a DST gap or clip may move
 _UNIT_ATTRS = ("p_max_pu", "p_min_pu")
 
 
