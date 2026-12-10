@@ -67,7 +67,11 @@ from services.adequacy.occurrence import (
     _as_float,
     rate_is_usable,
 )
-from services.adequacy.metrics import HOURS_PER_YEAR, criticality_scale
+from services.adequacy.metrics import (
+    HOURS_PER_YEAR,
+    criticality_scale,
+    delta_eue_basis,
+)
 from services.adequacy.worksheet import zero_reason
 
 
@@ -1110,6 +1114,7 @@ def attribute_criticality(units: list[CoptUnit], dist: CapacityDistribution,
         horizon_hours = float(w.sum())
     nyears = float(horizon_hours) / HOURS_PER_YEAR
     scale, basis = criticality_scale(nyears)
+    eue_basis = delta_eue_basis(nyears, annualised=False)
 
     def _eue(d, res, fixed_up=frozenset()) -> float:
         _lolp, eue_h = mixture_hourly(d, res, mixed, fixed_up=fixed_up)
@@ -1192,6 +1197,8 @@ def attribute_criticality(units: list[CoptUnit], dist: CapacityDistribution,
             "severity_eur": severity,
             "criticality_eur_per_year": crit_eur,
             "criticality_basis": basis,
+            # C#14: ΔEUE is an expectation over the horizon, not scaled.
+            "delta_eue_basis": eue_basis,
             "horizon_years": nyears,
             "in_metric_scope": True,
             "engine": "copt",

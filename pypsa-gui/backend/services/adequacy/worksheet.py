@@ -27,6 +27,7 @@ import pathlib
 from pydantic import ValidationError
 
 from models.adequacy import FailureModeResult
+from services.adequacy.metrics import DELTA_EUE_FULL_HORIZON_LEGACY
 from services.atomic_io import atomic_write_text
 
 SIDECAR_NAME = "adequacy_worksheet.json"
@@ -174,3 +175,29 @@ def zero_reason(*, severity_eur: float, delta_eue_mwh: float | None,
     if delta_eue_mwh is not None and float(delta_eue_mwh) == 0.0:
         return "no_shortfall"
     return None
+
+
+LEGACY_DELTA_EUE_NOTE = (
+    "Saved before the contingency sweep's ΔEUE was put on an expected basis: "
+    "its class-B ΔEUE was the energy lost with the link out for the whole "
+    "horizon, so it is not shown. Re-run the study for the expected ΔEUE.")
+
+
+def is_legacy_class_b_delta(row) -> bool:
+    """A class-B row with a ΔEUE and no ``delta_eue_basis``: written before
+    C#14, so its ΔEUE is the full-horizon hold (GK A (48) ruling 2)."""
+    return (isinstance(row, dict) and row.get("failure_class") == "B"
+            and "delta_eue_basis" not in row
+            and row.get("delta_eue_mwh") is not None)
+
+
+def mark_legacy_delta_eue(row):
+    """A copy of a pre-C#14 class-B row whose ΔEUE is never read as expected:
+    ``delta_eue_mwh`` None (so nothing shows, sorts or sums it beside current
+    rows), the old figure kept as ``full_horizon_eue_mwh_legacy`` and the
+    basis said. Any other row comes back unchanged."""
+    if not is_legacy_class_b_delta(row):
+        return row
+    return {**row, "delta_eue_mwh": None,
+            "full_horizon_eue_mwh_legacy": row["delta_eue_mwh"],
+            "delta_eue_basis": DELTA_EUE_FULL_HORIZON_LEGACY}

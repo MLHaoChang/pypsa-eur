@@ -2744,9 +2744,14 @@ async function p29Transcript(page, when) {
 const P29_BASE_MODE_KEYS = new Set(['mode_id', 'component_class', 'name', 'failure_class',
   'occurrence_per_year', 'occurrence_basis', 'severity_eur', 'criticality_eur_per_year',
   'in_metric_scope', 'engine', 'fidelity', 'rate_source', 'library_citation', 'delta_eue_mwh', 'note'])
+// C#14: the keys the ΔEUE basis adds to a row (the legacy one only on a
+// sweep record saved before it).
+const C14_DELTA_EUE_KEYS = new Set(['delta_eue_basis', 'full_outage_eue_mwh',
+  'full_horizon_eue_mwh_legacy'])
 const P29_REASONS = new Set(['no_shortfall', 'no_outage_data', 'unpriced', 'out_of_scope', null])
 const P29_CSV_HEADER = 'mode_id,failure_class,component,name,occurrence_per_year,occurrence_basis,' +
-  'severity_eur,criticality_eur_per_year,delta_eue_mwh,in_metric_scope,mitigability,engine,fidelity'
+  'severity_eur,criticality_eur_per_year,delta_eue_mwh,delta_eue_basis,in_metric_scope,mitigability,' +
+  'engine,fidelity'
 
 async function p29FmeaStep(page, L) {
   const byId = id => page.locator(`[data-testid="${id}"]`)
@@ -2773,7 +2778,7 @@ async function p29FmeaStep(page, L) {
   const rows = modes?.per_mode ?? []
   check(rows.length > 0 && rows.every(r => 'zero_reason' in r && P29_REASONS.has(r.zero_reason)),
     `every per_mode row carries zero_reason (${rows.map(r => `${r.name}=${r.zero_reason}`).join(', ')})`)
-  const extra = [...new Set(rows.flatMap(r => Object.keys(r)).filter(k => k !== 'zero_reason' && !P29_BASE_MODE_KEYS.has(k)))]
+  const extra = [...new Set(rows.flatMap(r => Object.keys(r)).filter(k => k !== 'zero_reason' && !P29_BASE_MODE_KEYS.has(k) && !C14_DELTA_EUE_KEYS.has(k)))]
   check(extra.length === 0, `no other new key on per_mode${extra.length ? `: ${extra.join(', ')}` : ''}`)
   fs.writeFileSync(path.join(args.out, 'p29-fmea_modes.json'), JSON.stringify(modes, null, 2))
   const csvButton = page.getByRole('button', { name: 'CSV', exact: true })

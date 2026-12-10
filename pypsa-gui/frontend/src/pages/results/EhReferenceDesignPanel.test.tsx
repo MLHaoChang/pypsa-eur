@@ -208,7 +208,11 @@ describe('frontier / fmea CSV rows', () => {
       [5, 'infeasible', '', '', '', '', '', 'yes'],
     ])
     expect(fmeaTopCsvRows(rep as never)).toEqual(
-      [[1, 'B', 'Link', 'a', 9, 1, 1, 9, '']])
+      [[1, 'B', 'Link', 'a', 9, 1, '', 1, 9, '']])
+    // C#14: the ΔEUE basis rides beside the ΔEUE.
+    expect(fmeaTopCsvRows([{ rank: 1, mode_id: 'm', name: 'tx', failure_class: 'B', component_class: 'Link',
+      delta_eue_mwh: 43.8, delta_eue_basis: 'expected_per_year' }])[0].slice(5, 7))
+      .toEqual([43.8, 'expected_per_year'])
   })
 })
 
@@ -1577,6 +1581,10 @@ describe('wired stages — certification / frontier / fmea_top / LCOH (2026-09-2
     expect(screen.getByTestId('eh-fmea-top-row-2').getAttribute('data-class')).toBe('A')
     expect(screen.getByTestId('eh-fmea-top-note').textContent).toMatch(/Link-primary/)
     expect(screen.getByTestId('eh-fmea-top-note').textContent).toMatch(/SCLOPF/)
+    // C#14: the ΔEUE column's basis is visible text under the table.
+    expect(screen.getByTestId('eh-fmea-delta-eue-basis').textContent).toBe(
+      'ΔEUE is the expected unserved energy a failure mode adds. Class B rows are per year. '
+      + 'Class A rows are over the study horizon, which is per year on a one-year horizon.')
 
     await user.click(screen.getByTestId('eh-frontier-csv'))
     await user.click(screen.getByTestId('eh-fmea-top-csv'))
@@ -1851,6 +1859,11 @@ describe('review of WP5: labels that do not hide an event or a firm Link', () =>
     expect(fmeaCoptNotes(report)).toEqual([
       'may over- or under-state LOLE against the MC', 'areas [6] held UP'])
     expect(fmeaCoptNotes(REPORT)).toEqual([])
+    // C#14: a study saved before the expected ΔEUE says so first, on its own line.
+    const old = { ...REPORT, sections: { fmea_top: { status: 'ok' as const, note: null,
+      payload: { top: [], copt_fidelity_note: 'areas [6] held UP',
+        delta_eue_caveat: 'Saved before the expected basis.' } } } }
+    expect(fmeaCoptNotes(old)).toEqual(['Saved before the expected basis.', 'areas [6] held UP'])
   })
 
   it('does not call a zero-rate event an event, and keeps ignored entries', () => {
