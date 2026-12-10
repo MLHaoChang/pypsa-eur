@@ -104,6 +104,108 @@ def test_only_an_exact_copy_of_the_same_column_leaves_the_tail():
     assert _kept(pv, ("generators", "p", "pv"))
 
 
+def test_the_copy_rule_reads_the_walks_own_attribute_list(monkeypatch):
+    """GK B C1: one source. An extra Link port's efficiency series is hashed by the walk once a row uses the
+    port, which a hand-written attribute list would miss; and an attribute taken out of the walk's list
+    (`_hashed_series`) leaves the walk and stops being dropped at once."""
+    n = _network()
+    n.add("Bus", "h")
+    n.add("Link", "boiler", bus0="b", bus1="h", bus2="b", p_nom=1.0,
+          efficiency2=pd.Series([0.1, 0.2, 0.3, 0.4], index=n.snapshots))
+    assert "efficiency2" in W._hashed_series(n.components.links)
+    assert not W._keep_unless_network_copy(n, ("links", "efficiency2", "boiler"),
+                                           n.links_t.efficiency2["boiler"].copy())
+    ctx = _ctx()
+    ctx.user_ts[("loads", "p_set", "site")] = ctx.network.loads_t.p_set["site"].copy()
+    before = W._network_input_fingerprint(ctx)
+    real = W._hashed_series
+    monkeypatch.setattr(W, "_hashed_series",
+                        lambda component, unused=None: [a for a in real(component, unused) if a != "p_set"])
+    assert W._keep_unless_network_copy(ctx.network, ("loads", "p_set", "site"),
+                                       ctx.network.loads_t.p_set["site"].copy())
+    assert W._network_input_fingerprint(ctx) != before
+
+
+# GK B C4: v3 is frozen. These are the series attributes whose exact copies v3 drops (PyPSA's input series,
+# read through `_hashed_series` on a network with no extra Link ports in use); a change to this set, or to
+# the B1-B3 conditions pinned by the tests here, needs a new recipe in front, never a changed v3.
+V3_DROPS_ON = {
+    "buses": ["v_mag_pu_set"],
+    "generators": ["efficiency", "marginal_cost", "marginal_cost_quadratic", "p_max_pu", "p_min_pu", "p_set",
+                   "q_set", "ramp_limit_down", "ramp_limit_up", "stand_by_cost"],
+    "lines": ["s_max_pu"],
+    "links": ["efficiency", "marginal_cost", "marginal_cost_quadratic", "p_max_pu", "p_min_pu", "p_set",
+              "ramp_limit_down", "ramp_limit_up", "stand_by_cost"],
+    "loads": ["p_set", "q_set"],
+    "storage_units": ["efficiency_dispatch", "efficiency_store", "inflow", "marginal_cost",
+                      "marginal_cost_quadratic", "marginal_cost_storage", "p_dispatch_set", "p_max_pu",
+                      "p_min_pu", "p_set", "p_store_set", "q_set", "spill_cost", "standing_loss",
+                      "state_of_charge_set"],
+    "stores": ["e_max_pu", "e_min_pu", "e_set", "marginal_cost", "marginal_cost_quadratic",
+               "marginal_cost_storage", "p_set", "q_set", "standing_loss"],
+    "transformers": ["s_max_pu"],
+}
+
+
+def test_v3_drops_copies_of_a_pinned_attribute_set():
+    n = pypsa.Network()
+    components = [n.components[name] for name in sorted(n.all_components)]
+    found = {c.list_name: W._hashed_series(c) for c in components}
+    assert {k: v for k, v in found.items() if v} == V3_DROPS_ON
+
+
+def _with_network_column(edit):
+    """A network whose `site` load column `edit` rewrites, the copy rule's verdict on a stored copy."""
+    def series_for(n):
+        edit(n)
+        return n.loads_t.p_set["site"].copy()
+    return series_for
+
+
+def test_boundaries_read_stale_unless_bytes_and_indexes_match():
+    """GK B C3."""
+    load = ("loads", "p_set", "site")
+    # A duplicated asset column in the network's table stays (B3: one column, unambiguous).
+    n = _network()
+    p = n.loads_t.p_set
+    n.loads_t.p_set = pd.concat([p, p], axis=1)
+    assert not n.loads_t.p_set.columns.is_unique
+    assert W._keep_unless_network_copy(n, load, p["site"].copy())
+    # A NaN-bearing copy with equal bytes drops.
+    def with_nan(n):
+        n.loads_t.p_set.loc[n.snapshots[1], "site"] = np.nan
+    assert not _kept(_with_network_column(with_nan), load)
+    # -0.0 against 0.0 stays.
+    def zero(n):
+        n.loads_t.p_set.loc[n.snapshots[0], "site"] = 0.0
+    def signed(n):
+        zero(n)
+        s = n.loads_t.p_set["site"].copy()
+        s.iloc[0] = -0.0
+        return s
+    assert not _kept(_with_network_column(zero), load)
+    assert _kept(signed, load)
+    # An object-dtype column stays: its bytes are pointers, not values.
+    n = _network()
+    n.loads_t.p_set = n.loads_t.p_set.astype(object)
+    assert W._keep_unless_network_copy(n, load, n.loads_t.p_set["site"].copy())
+    # A tz-aware copy of a naive index stays.
+    assert _kept(lambda n: n.loads_t.p_set["site"].set_axis(n.snapshots.tz_localize("UTC")), load)
+
+
+@pytest.mark.parametrize("exact", [False, True])
+def test_a_multi_period_network_drops_its_copies_and_keeps_a_flat_index(exact):
+    ctx = _ctx()
+    n = ctx.network
+    n.set_investment_periods([2030])
+    assert isinstance(n.snapshots, pd.MultiIndex)
+    stamp = W._network_input_fingerprint(ctx, exact=exact)
+    _backup_network_ts_to_user_ts(n, store=ctx.user_ts)
+    assert ctx.user_ts and W.matching_input_fingerprint(ctx, stamp, exact=exact) == stamp
+    flat = n.loads_t.p_set["site"].droplevel(0)
+    assert W._keep_unless_network_copy(n, ("loads", "p_set", "site"), flat)
+
+
 def test_v3_hashes_a_store_without_copies_as_v2_does():
     """A store holding only uploads that differ from the network keeps every tail line under v3."""
     ctx = _ctx()
