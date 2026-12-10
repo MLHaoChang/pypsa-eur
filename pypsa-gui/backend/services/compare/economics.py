@@ -12,6 +12,8 @@ scope.
 """
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 from models.schemas import (
     AssetLCOHEntry,
     CarrierEconomics,
@@ -29,6 +31,10 @@ from services.compare.support import (
 from services import period_utils
 from services.process_products import product_value, shortfalls
 from services.results.load_frames import corrected_marginal_prices
+
+
+if TYPE_CHECKING:
+    import pandas as pd
 
 
 def hourly_marginal_cost(n, component: str | None, name: str, sns) -> pd.Series | None:
