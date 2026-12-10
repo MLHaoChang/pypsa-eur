@@ -50,7 +50,9 @@ def test_an_override_is_stored_with_why_and_answered_as_get_reads_it(
     client, api_project, project_storage_dir
 ):
     name, _ = _project(api_project, project_storage_dir, "basis_put")
-    r = client.put(_criterion_url(name, "thd"), json={"value": 2.0, "note": "the DSO's"})
+    r = client.put(
+        _criterion_url(name, "thd"), json={"value": 2.0, "note": "the DSO's"}
+    )
     assert r.status_code == 200
     assert r.json()["basis"]["criteria"]["thd"]["value"] == 2.0
     assert r.json() == _basis(client, name)
@@ -98,7 +100,9 @@ def test_a_note_only_change_on_a_cited_code_is_a_422(
     crit = _basis(client, name)["basis"]["criteria"]
     cid = next(c for c, v in crit.items() if v["source"] == B.CODE)
     before = _meta(d)
-    r = client.put(_criterion_url(name, cid), json={"value": crit[cid]["value"], "note": "x"})
+    r = client.put(
+        _criterion_url(name, cid), json={"value": crit[cid]["value"], "note": "x"}
+    )
     assert r.status_code == 422 and cid in r.json()["detail"]["message"]
     assert _meta(d) == before
 
@@ -195,7 +199,9 @@ def test_get_then_put_the_boundary_echoes_it(client, api_project, project_storag
     assert r.json()["basis"]["criteria"] == got["basis"]["criteria"]
 
 
-def test_a_boundary_echo_cannot_store_a_setting(client, api_project, project_storage_dir):
+def test_a_boundary_echo_cannot_store_a_setting(
+    client, api_project, project_storage_dir
+):
     """The boundary route takes only the boundary; the settings' four stay
     read live after it."""
     name, d = _project(api_project, project_storage_dir, "basis_echo_set")
@@ -203,5 +209,7 @@ def test_a_boundary_echo_cannot_store_a_setting(client, api_project, project_sto
     body = {**got["basis"]["boundary"], "criteria": {"co2": {"value": 1.0}}}
     assert client.put(_boundary_url(name), json=body).status_code == 200
     config = json.loads((d / "solver_config.json").read_text())
-    (d / "solver_config.json").write_text(json.dumps({**config, "co2_limit_t_per_yr": 9000}))
+    (d / "solver_config.json").write_text(
+        json.dumps({**config, "co2_limit_t_per_yr": 9000})
+    )
     assert _basis(client, name)["basis"]["criteria"]["co2"]["value"] == 9000.0

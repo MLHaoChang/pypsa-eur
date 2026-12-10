@@ -506,7 +506,9 @@ def test_an_unchanged_value_on_a_code_criterion_is_refused(proj):
     _run_chain(proj)
     before = study_chain.study_basis(proj)["basis"]["criteria"]["frequency_band"]
     meta = (proj / "metadata.json").read_bytes()
-    with pytest.raises(B.BasisError, match="frequency_band: the value is the cited code's"):
+    with pytest.raises(
+        B.BasisError, match="frequency_band: the value is the cited code's"
+    ):
         study_chain.override_criterion(
             proj, "frequency_band", tuple(before["value"]), "same again"
         )
@@ -544,7 +546,10 @@ def test_default_basis_builds_the_settings_criteria_through_one_builder(monkeypa
     live = B.settings_criteria(marker, config)
     marked = {**live, "co2": {**live["co2"], "note": "from the one builder"}}
     monkeypatch.setattr(B, "settings_criteria", lambda t, c: marked)
-    assert B.default_basis(marker, config)["criteria"]["co2"]["note"] == "from the one builder"
+    assert (
+        B.default_basis(marker, config)["criteria"]["co2"]["note"]
+        == "from the one builder"
+    )
 
 
 def test_with_settings_replaces_only_the_settings_criteria(basis):
@@ -868,7 +873,9 @@ def test_a_stored_setting_that_disagrees_reads_live_and_stales_its_judge(proj):
     states = _states(proj)
     for stage in R.STAGES:
         judged = "co2" in B.STAGE_CRITERIA[stage]
-        assert ("basis:co2" in (states[stage].get("stale_because") or [])) == judged, stage
+        assert ("basis:co2" in (states[stage].get("stale_because") or [])) == judged, (
+            stage
+        )
 
 
 def test_overridden_lists_each_criterion_that_differs_from_the_default(proj):
