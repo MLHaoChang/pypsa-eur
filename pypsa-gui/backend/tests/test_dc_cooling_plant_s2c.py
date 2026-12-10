@@ -183,7 +183,7 @@ def test_unserved_is_capped_and_zero_where_the_plant_has_no_it(monkeypatch):
 
     def idle_at_15(*a, **k):
         it, fac = real(*a, **k)
-        it[15] = 0.0
+        it[15] = fac[15] = 0.0  # no IT, so no heat and no plant load
         return it, fac
 
     monkeypatch.setattr(P, "no_storage_parts", idle_at_15)
@@ -213,6 +213,14 @@ def test_unserved_not_on_the_solve_snapshots_is_refused(unserved):
     with pytest.raises(P.CoolingPlantUnreadable) as exc:
         E.it_energy(_spec(one), _day(), 1.0, unserved)
     assert "snapshots" in str(exc.value)
+
+
+def test_a_plain_list_of_unserved_reads_like_its_array():
+    one = [DcPhase(cod=date(2028, 1, 1), it_mw=24.0)]
+    x = _at_15(_day(), 10.0)
+    as_list = E.it_energy(_spec(one), _day(), 2.0, x.to_numpy().tolist())
+    as_series = E.it_energy(_spec(one), _day(), 2.0, x)
+    assert as_list.periods.equals(as_series.periods)
 
 
 def test_unserved_it_refuses_an_unreadable_plant(monkeypatch):
