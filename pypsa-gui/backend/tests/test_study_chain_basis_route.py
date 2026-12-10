@@ -92,7 +92,7 @@ def test_a_criterion_the_set_grid_code_states_is_a_422_naming_its_field(
     held = view["basis"]["held_by_grid_code"]
     assert "frequency_band" in held and "voltage_band" not in held
     assert view["basis"]["grid_code_notes"] == {
-        "voltage_band": "not set by the grid code (it states several bands)"
+        "voltage_band": "not set by the grid code: it states one band per voltage level"
     }
     before = _meta(d)
     for r in (
@@ -104,8 +104,8 @@ def test_a_criterion_the_set_grid_code_states_is_a_422_naming_its_field(
     ):
         assert r.status_code == 422
         assert r.json()["detail"]["message"] == (
-            f"criterion frequency_band is set by the grid code {held['frequency_band']} "
-            "(its continuous frequency range); change the grid code, not the study basis"
+            f"Continuous frequency range: set by the grid code {held['frequency_band']}. "
+            "Change the grid code in Grid connection, not the study basis."
         )
     assert _meta(d) == before
     r = client.put(

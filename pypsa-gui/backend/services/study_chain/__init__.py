@@ -275,7 +275,7 @@ def _grid_code_held(code: dict | None) -> tuple[dict, str | None]:
     if not code:
         return {}, None
     try:
-        held = B.study_limits(B._load_project_profile(code["id"], code["profile_dirs"]))
+        held = B.study_limits(B.load_project_profile(code["id"], code["profile_dirs"]))
     except B.BasisError as exc:
         return {}, str(exc)
     except (OSError, ValueError) as exc:  # a published profile that no longer loads
@@ -312,7 +312,7 @@ def _several_bands(project_dir, held: Mapping) -> bool:
     if problem is not None or not code:
         return False
     try:
-        profile = B._load_project_profile(code["id"], code["profile_dirs"])
+        profile = B.load_project_profile(code["id"], code["profile_dirs"])
     except (B.BasisError, OSError, ValueError):
         return False
     return len(profile.get("voltage_bands") or []) > 1
@@ -356,14 +356,18 @@ def _basis_of(
     code, problem = _set_grid_code(project_dir, "the default study basis")
     if problem is not None:
         return None, problem, True
-    frequency = (
-        {"frequency_profile": code["id"], "profile_dirs": code["profile_dirs"]}
-        if code
-        else {}
-    )
-    held, problem = _grid_code_held(code) if grid_code else ({}, None)
+    held, problem = _grid_code_held(code)
     if problem is not None:
         return None, f"{problem}, so the default study basis cannot be built", True
+    # GRID-04 reads the set code's frequency band into the default. A write (grid_code=False) takes
+    # only its fallback (the code states no band): a band the code states is the code's, never stored.
+    frequency = (
+        {"frequency_profile": code["id"], "profile_dirs": code["profile_dirs"]}
+        if code and (grid_code or "frequency_band" not in held)
+        else {}
+    )
+    if not grid_code:
+        held = {}
     try:
         return (
             B.with_grid_code(B.default_basis(marker, config, **frequency), held),
@@ -379,16 +383,21 @@ def _overridden(project_dir, basis: dict | None, is_default: bool) -> dict:
     default (value, rule, unit, source, cite or note), each with the default's
     criterion, so a view can show the source per criterion and what a change
     departs from. The settings' criteria are never listed (they are read
-    live); none when the default cannot be built."""
+    live); none when the default cannot be built. A stored copy of the
+    template default with no grid code set is no change either (a write never
+    stores a code's limit, DC-COH-D3)."""
     if basis is None or is_default:
         return {}
     default, _, _ = _basis_of(project_dir, None)
     if default is None:
         return {}
+    template = (_template_default(project_dir) or {}).get("criteria", {})
     return {
         cid: default["criteria"][cid]
         for cid, c in sorted(basis["criteria"].items())
-        if cid not in B.SETTINGS_CRITERIA and c != default["criteria"].get(cid)
+        if cid not in B.SETTINGS_CRITERIA
+        and c != default["criteria"].get(cid)
+        and c != template.get(cid)
     }
 
 
@@ -408,7 +417,7 @@ def _grid_code_view(project_dir, stored: Any, basis, is_default) -> dict:
     out["held_by_grid_code"] = held
     if _several_bands(project_dir, held):
         out["grid_code_notes"]["voltage_band"] = (
-            "not set by the grid code (it states several bands)"
+            "not set by the grid code: it states one band per voltage level"
         )
     if held and not is_default:
         own, _, _ = _basis_of(project_dir, stored, grid_code=False)
@@ -422,7 +431,11 @@ def _grid_code_view(project_dir, stored: Any, basis, is_default) -> dict:
             out["set_aside"] = {
                 cid: own["criteria"][cid]
                 for cid in sorted(held)
-                if all(own["criteria"][cid] != d["criteria"][cid] for d in defaults)
+                if all(
+                    B.criterion_fingerprint(own["criteria"][cid])
+                    != B.criterion_fingerprint(d["criteria"][cid])
+                    for d in defaults
+                )
             }
     return out
 

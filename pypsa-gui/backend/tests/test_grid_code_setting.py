@@ -408,8 +408,8 @@ def test_switching_the_code_moves_the_basis_limits_refuses_overrides_and_stales_
     assert _stage(pdir, "load")["status"] == "out_of_date"
     # An override or a reset of a held criterion names the profile field; nothing is stored.
     refusal = (
-        "criterion pst is set by the grid code SAGC test profile (its Pst flicker limit); "
-        "change the grid code, not the study basis"
+        "Pst flicker limit: set by the grid code SAGC test profile. "
+        "Change the grid code in Grid connection, not the study basis."
     )
     with pytest.raises(B.BasisError) as exc:
         study_chain.override_criterion(pdir, "pst", 0.5, "tighter")
@@ -436,17 +436,43 @@ def test_switching_the_code_moves_the_basis_limits_refuses_overrides_and_stales_
     assert _stage(pdir, "load")["status"] == "out_of_date"
 
 
+def test_a_first_write_under_a_set_code_never_stores_the_codes_band(hub):  # noqa: F811
+    """GK A C13b-4 (review): the basis's own copy is never the code's limit, so
+    a code that no longer states the band reads the template's, never the old
+    code's cited band, and nothing is listed as the user's."""
+    from services import study_chain
+
+    pdir = _basis_project(hub)
+    _publish(hub, "ksa", title="SAGC test profile", dynamic_requirements=SIXTY_HZ)
+    gcs.put(hub, "ksa")
+    study_chain.override_criterion(pdir, "unbalance", 1.5, "site study")  # first write
+    view = study_chain.study_basis(pdir)
+    assert view["basis"]["criteria"]["frequency_band"]["value"] == [59.4, 60.6]
+    assert view["set_aside"] == {}
+    gcs.put(hub, "us_ieee2800_nerc")
+    view = study_chain.study_basis(pdir)
+    band = view["basis"]["criteria"]["frequency_band"]
+    assert band["value"] == [49.0, 51.0] and "SAGC" not in str(band)
+    assert view["overridden"] == ["unbalance"]
+
+
 def test_a_set_code_that_cannot_be_read_refuses_what_it_would_hold(hub):  # noqa: F811
     """C13b-1: no reader and no write falls back past a set code that cannot be read."""
     from services import study_chain
 
     pdir = _basis_project(hub)
+    path = _publish(hub, "ksa", title="SAGC test profile")
+    gcs.put(hub, "ksa")
+    good = path.read_text()
+    path.write_text("voltage_bands: [")  # corrupt
+    # No basis stored: the default cannot be built, and says why.
+    state = study_chain.study_basis(pdir)
+    assert state["basis"] is None and "grid code ksa" in state["problem"]
+    path.write_text(good)
     study_chain.override_criterion(
         pdir, "poc_ramp", 5.0, "connection offer"
     )  # a stored basis
-    path = _publish(hub, "ksa", title="SAGC test profile")
-    gcs.put(hub, "ksa")
-    path.write_text("voltage_bands: [")  # corrupt
+    path.write_text("voltage_bands: [")
     state = study_chain.study_basis(pdir)
     assert state["basis"] is None and "grid code ksa" in state["problem"]
     before = (pdir / "metadata.json").read_bytes()

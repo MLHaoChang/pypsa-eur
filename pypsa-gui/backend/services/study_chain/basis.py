@@ -347,10 +347,11 @@ def limits_for(stage: str, basis: Mapping) -> dict[str, dict]:
 
 def not_held(cid: str, held_by: str | None) -> None:
     """Refuse ``cid`` when a set grid code (titled ``held_by``) states it."""
+    field = str(GRID_CODE_FIELDS.get(cid))
     _need(
         held_by is None,
-        f"criterion {cid} is set by the grid code {held_by} (its "
-        f"{GRID_CODE_FIELDS.get(cid)}); change the grid code, not the study basis",
+        f"{field[0].upper()}{field[1:]}: set by the grid code {held_by}. "
+        "Change the grid code in Grid connection, not the study basis.",
     )
 
 
@@ -492,7 +493,7 @@ def _load_profile(name: str) -> dict:
     return _grid_codes().load_grid_code(name)
 
 
-def _load_project_profile(name: str, profile_dirs=()) -> dict:
+def load_project_profile(name: str, profile_dirs=()) -> dict:
     """``_load_profile``, or a project's published profile when ``profile_dirs`` is given (GRID-04)."""
     if not profile_dirs:
         return _load_profile(name)
@@ -708,12 +709,12 @@ def default_basis(
     config = dict(solver_config or {})
     goal = effective_goal(config, template)
     pq = study_limits(_load_profile(PQ_PROFILE))
-    freq = study_limits(_load_project_profile(frequency_profile, profile_dirs))
+    freq = study_limits(load_project_profile(frequency_profile, profile_dirs))
     if "frequency_band" not in freq and frequency_profile != FREQUENCY_PROFILE:
         # GRID-04: the project's code states no continuous band in the form read here (only "<a>-<b> Hz
         # unlimited" is). The band stays FREQUENCY_PROFILE's, as before the setting, but as an assumed
         # user choice whose note says so, never a cite of either code (GK A).
-        set_title = _load_project_profile(frequency_profile, profile_dirs).get(
+        set_title = load_project_profile(frequency_profile, profile_dirs).get(
             "title", frequency_profile
         )
         fallback = _load_profile(FREQUENCY_PROFILE)
