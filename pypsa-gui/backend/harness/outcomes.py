@@ -407,8 +407,11 @@ SERIES_TOOLS = frozenset(
         "upload_link_profile",
     }
 )
+# AA 42 slice 2c: tools outside the network, read from their own store
+# (harness.library_readback): a Library series, the active LLM profile.
+STORE_TOOLS = frozenset({"import_library_series", "set_active_profile"})
 # Every tool that gets a write `_outcome`; the loop's projection reads this.
-WRITE_TOOLS = ROW_WRITE_TOOLS | SNAPSHOT_TOOLS | SERIES_TOOLS
+WRITE_TOOLS = ROW_WRITE_TOOLS | SNAPSHOT_TOOLS | SERIES_TOOLS | STORE_TOOLS
 _MAX_PATHS = 5
 
 
@@ -497,6 +500,10 @@ def note_write(tool: str, args: dict) -> dict | None:
         from harness import series_readback
 
         return series_readback.note(tool, args)
+    if tool in STORE_TOOLS:
+        from harness import library_readback
+
+        return library_readback.note(tool, args)
     if tool not in ROW_WRITE_TOOLS:
         return None
     from services import dirty_state
@@ -1120,6 +1127,10 @@ def project_raised(note: dict | None) -> dict | None:
         from harness import series_readback
 
         return {"version": VERSION, **series_readback.project_raised(note)}
+    if tool in STORE_TOOLS:
+        from harness import library_readback
+
+        return {"version": VERSION, **library_readback.project_raised(note)}
     return None
 
 
@@ -1137,6 +1148,10 @@ def project_write(note: dict | None, result=None) -> dict:
         from harness import series_readback
 
         return {"version": VERSION, **series_readback.project(note)}
+    if note and note.get("tool") in STORE_TOOLS:
+        from harness import library_readback
+
+        return {"version": VERSION, **library_readback.project(note)}
     return {"version": VERSION, **classify_write(note, read_write(note))}
 
 
