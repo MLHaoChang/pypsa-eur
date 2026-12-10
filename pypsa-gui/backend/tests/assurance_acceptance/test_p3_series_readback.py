@@ -774,9 +774,13 @@ def test_same_helper_judges_labels_values_and_new_rows():
         [1.0, 2.0, 5.0, 6.0], index=pd.date_range("2026-01-01", periods=4, freq="h")
     )
     assert not series_readback._same(b, mixed, True)  # two different new rows
-    assert series_readback._same(
-        b, pd.Series([1.0, 2.0], index=h + pd.Timedelta("9h")), True
-    )
+    moved = pd.Series([1.0, 2.0], index=h + pd.Timedelta("9h"))
+    # A same-length re-base is fine only onto exactly the new snapshots.
+    assert series_readback._same(b, moved, True, moved.index)
+    assert not series_readback._same(b, moved, True, h)
+    assert not series_readback._same(b, moved, True)
+    # Labels lost and the length changed: a change, not a pass.
+    assert not series_readback._same(b, moved.iloc[:1], True, moved.index[:1])
     assert not series_readback._same(None, b, False) and series_readback._same(
         None, None, True
     )
@@ -846,3 +850,35 @@ def test_a_series_missing_from_the_table_is_exactly_not_completed():
     row.update(stored=_series([0.25, 0.5]), in_table=False, table=None)
     verdict = series_readback.classify(note, read)
     assert verdict["outcome"] == "failed"
+
+
+def test_a_store_series_shifted_while_the_snapshots_grow_is_an_extra_edit(baseline):
+    _with_other_series(baseline)
+    args = {**G1_ARGS, "csv_content": CSV3}
+    note = outcomes.note_write("upload_timeseries", args)
+    chat_tools.upload_timeseries(**args)
+    store = PyPSAService.get_user_ts()
+    s = store[("loads", "p_set", "L1")].copy()
+    s.index = s.index + pd.Timedelta(hours=1)
+    store[("loads", "p_set", "L1")] = s
+    verdict = outcomes.project_write(note)
+    assert verdict["outcome"] == "partial" and verdict["reason"] == "extra_edits", (
+        verdict
+    )
+    assert "/user_ts/loads/p_set/L1" in verdict["paths_extra"]
+
+
+def test_a_series_that_lost_its_labels_while_the_snapshots_grow_is_an_extra_edit(
+    baseline,
+):
+    _with_other_series(baseline)
+    args = {**G1_ARGS, "csv_content": CSV3}
+    note = outcomes.note_write("upload_timeseries", args)
+    chat_tools.upload_timeseries(**args)
+    store = PyPSAService.get_user_ts()
+    s = store[("loads", "p_set", "L1")]
+    store[("loads", "p_set", "L1")] = s.iloc[:1]
+    verdict = outcomes.project_write(note)
+    assert verdict["outcome"] == "partial" and verdict["reason"] == "extra_edits", (
+        verdict
+    )

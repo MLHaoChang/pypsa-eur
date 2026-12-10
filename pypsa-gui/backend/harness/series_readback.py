@@ -118,11 +118,11 @@ def _digest(series) -> str:
     return h.hexdigest()
 
 
-def _same(before, after, moved: bool) -> bool:
+def _same(before, after, moved: bool, snapshots=None) -> bool:
     """Whether a series is unchanged. With the snapshots moved, the old labels
     must still hold their values and any new rows must be blank or one fill
-    value; a same-length re-base keeps its values; a series that lost its labels
-    cannot be judged and passes."""
+    value; a same-length re-base onto exactly the new snapshots keeps its values;
+    anything else, including a series that lost its labels, is a change."""
     import numpy as np
 
     if before is None or after is None:
@@ -140,9 +140,12 @@ def _same(before, after, moved: bool) -> bool:
             np.array_equal(b, kept, equal_nan=True)
             and (new.empty or new.nunique() == 1)
         )
-    if len(before) == len(after):
-        return bool(np.array_equal(b, after.to_numpy(dtype=float), equal_nan=True))
-    return True
+    if len(before) == len(after) and snapshots is not None:
+        return bool(
+            after.index.equals(snapshots)
+            and np.array_equal(b, after.to_numpy(dtype=float), equal_nan=True)
+        )
+    return False
 
 
 def _frames_tables(n) -> dict:
@@ -271,6 +274,7 @@ def read(note_: dict | None) -> dict:
                 "store": _frames_store(user_ts),
                 "tables": _frames_tables(n),
             }
+            snapshots_after = n.snapshots.copy()
             end = dirty_state.revision(ctx)
     except Exception:  # noqa: BLE001 - an unreadable network reads uncertain
         return {"error": "readback_failed"}
@@ -282,6 +286,7 @@ def read(note_: dict | None) -> dict:
         "store_after": store_after,
         "tables_after": tables_after,
         "frames_after": frames_after,
+        "snapshots_after": snapshots_after,
     }
 
 
@@ -351,6 +356,7 @@ def _extra(note_: dict, read_: dict, diff: list[str]) -> list[str]:
     tables_b, tables_a = note_["tables_before"], read_["tables_after"]
     fb, fa = note_.get("frames_before") or {}, read_.get("frames_after") or {}
     moved_snapshots = "/snapshots" in diff
+    snaps = read_.get("snapshots_after")
 
     def unchanged(kind, digests_b, digests_a, key):
         b, a = fb.get(kind, {}).get(key), fa.get(kind, {}).get(key)
@@ -361,7 +367,7 @@ def _extra(note_: dict, read_: dict, diff: list[str]) -> list[str]:
             return digests_b.get(key) == digests_a.get(key) or (
                 moved_snapshots and kind == "tables"
             )
-        return _same(b, a, moved_snapshots)
+        return _same(b, a, moved_snapshots, snaps)
 
     for key in sorted(set(before_s) | set(after_s)):
         if key in named or unchanged("store", before_s, after_s, key):
@@ -369,7 +375,7 @@ def _extra(note_: dict, read_: dict, diff: list[str]) -> list[str]:
         a = fa.get("store", {}).get(key)
         t = fb.get("tables", {}).get(key)
         backed_up = key not in before_s and (
-            _same(t, a, moved_snapshots)
+            _same(t, a, moved_snapshots, snaps)
             if t is not None and a is not None
             else after_s.get(key) == tables_b.get(key)
         )
