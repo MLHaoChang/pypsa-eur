@@ -1105,3 +1105,42 @@ def test_a_boundary_change_leaves_done_stages_fresh(proj):
     states = _states(proj)
     for stage in R.STAGES:
         assert states[stage]["freshness"] == "fresh", stage
+
+
+# ── C8 survivors and indirect kills ──────────────────────────────────────────
+
+
+def test_settings_criteria_reads_no_settings_as_empty_settings():
+    assert B.settings_criteria(None, None) == B.settings_criteria({}, {})
+
+
+def test_default_basis_builds_the_settings_four_through_settings_criteria(
+    monkeypatch,
+):
+    """C1, one builder: whatever settings_criteria builds is what the
+    default holds."""
+    marker, config = _template_files("eh_datacenter")
+    real = B.settings_criteria(marker, config)
+    marked = {
+        cid: {**c, "note": f"from settings_criteria: {cid}"} for cid, c in real.items()
+    }
+    monkeypatch.setattr(B, "settings_criteria", lambda t, s: marked)
+    got = B.default_basis(marker, config)
+    for cid in B.SETTINGS_CRITERIA:
+        assert got["criteria"][cid]["note"] == f"from settings_criteria: {cid}"
+
+
+@pytest.mark.parametrize("write", ["boundary", "criterion"])
+def test_a_write_on_a_master_stored_basis_stores_the_live_settings(master_proj, write):
+    """Basis writes re-read the settings before storing: the stored CO2 copy
+    that disagreed becomes the live criterion."""
+    if write == "boundary":
+        study_chain.set_boundary(master_proj, got_boundary(), "x")
+    else:
+        study_chain.override_criterion(master_proj, "thd", 2.0, "x")
+    meta = json.loads((master_proj / "metadata.json").read_text())
+    stored = meta["study_chain"]["basis"]["criteria"]
+    live = study_chain._live_settings(master_proj)[0]
+    assert stored["co2"] == live["co2"] and stored["co2"]["value"] is None
+    for cid in B.SETTINGS_CRITERIA:
+        assert stored[cid] == live[cid], cid
