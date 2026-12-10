@@ -224,18 +224,19 @@ def test_a_control_record_with_a_missing_value_is_refused():
 #: GC-27 (the PSS/E pack names itself and lists each file with its SHA-256; the EMT pack is
 #: version 2) re-recorded the three manifests.
 MASTER_SHA256 = {
-    "README.md": "697a8c45a0d7f303b1d194ed8721154a625eee2dacef5caa59d786d1a59575a6",
+    "README.md": "e5235514fd40575b6f5f389ad4fdc57cb56a33fd62fbbc48628a9f7267bc2344",  # DC 10: the Converter control section (I8)
     "TEST_HUB_h18.dyr": "605fa8911ebb98c5942d74069172afbf01713af3ca135f626845b206091923c4",
     "TEST_HUB_h18.raw": "e326b91847fc5ff6f943f6ccf7529ed9bf1e18a4b262b41619444047aef06ef7",
-    "emt/README.md": "fb4939ffe8a47faf49f4ad8f9379610771fe0d4c1a09b3794659d3c527ce8995",  # GC-14: README's source-impedance line states the c bracket; GC-14 follow-up: its basis is IEC 60909-0 Table 1
+    "emt/README.md": "7a139a717c9bc04744796b77fc2e626529f640bfd0e086bcde0f65c497a13ebf",  # DC 10: the converter control note; GC-14: README's source-impedance line states the c bracket; GC-14 follow-up: its basis is IEC 60909-0 Table 1
     "emt/RSCAD_NOTES.md": "be12376e26799425ed992cfa063df31874849a655a581168f6fe4b1aabf3c46f",
     "emt/cables.csv": "ab71639d60c2f1f9ef6c5e6b74022ebe8170a14a91269250f7b692ba53fb12bf",
+    "emt/converter_controls.csv": "0f991b9e79b34b5b07d8b12ac759f4cb74f69b713def73131b3fe91a8ef5c23b",  # DC 10
     "emt/converters.csv": "94986f0fe8b579855935079cd0534b049a595e4643b9d91a1805c8543efc3de8",
     "emt/earthing_transformers.csv": "c37f283c8998522b5f445ef65a77a0820cb8db13c1b7c9a8569053748f2cb051",
     "emt/filters.csv": "dea3c8e1b304894569137c8b04bdeed1163c841bbab0b2a3c1d8076b3b0c885d",
     "emt/gensets.csv": "c3f9f15688f2c0b527af561171aacf8ef9b2732dde1debddcb84554441a6bb8e",
     "emt/insulation.csv": "28545e4d1ba616b621789a96554cdf91a8d23e555a4dbb6134665d9b47a3e940",
-    "emt/manifest.json": "106b543e48ca33aa4f95d1c4dddcd95da088938b3dd2e25a9ccd2539b08f6b19",  # GC-27: EMT pack_version 2 (data_hash unchanged)
+    "emt/manifest.json": "1d3fd11b67aeb43c47fa39f8e997d1a3b24d1de26eca228700d2872bfbe164ba",  # DC 10: lists converter_controls.csv; GC-27: EMT pack_version 2 (data_hash unchanged)
     "emt/plant_units.csv": "6b419a3a3a03dd4179da259cb635987dce13ae850f95e0d2335aad2d5e0da542",
     "emt/protection_relays.csv": "8146034b47da26b89b6e1dc7b7417c18cec06ca47301fa815b86a56be9330cc5",
     "emt/thevenin_set.csv": "f6cde30356a138b0b6edeb34de8b9bbfb02fbfaef349f2a43017c0c9e19792d5",  # GC-14: c column, |Z| = c·Un²/Sk, C_NOTE; follow-up: IEC 60909-0 Table 1 basis
@@ -244,7 +245,7 @@ MASTER_SHA256 = {
     "emt/to_be_supplied.csv": "5f38eedac5f8eb50f4ff2d0fc5c367d0bfdd8d464975a6ce7b5f0ed0d4013b74",
     "emt/transformers.csv": "4c884604346c64d7008be9d76cb52a2d88a80e02173c8c98700c10b79eb2abef",
     "gfm_models.csv": "bac9e6eabd15162aba26ea15de2cf27d491c150b9b20127dec64e1c743f86077",
-    "manifest.json": "ae693d59edfcb976b481944139b21c0a4881d12bdc94bdddd5d019b2af61a93b",  # GC-27: the PSS/E pack's manifest it embeds names the pack and hashes its files
+    "manifest.json": "8de8e752039e09e3442d4d7c1b655948b3dd9ab17077c07ebaffcbe0a91a4d05",  # DC 10: the EMT data_hash; GC-27: the PSS/E pack's manifest it embeds names the pack and hashes its files
     "psse_v35/README.md": "b05848f4a2932fcf9531d0ffeeaacec81affa1d62557c62a0a1014b7ee273259",  # GC-14: the c README section (no battery in the default bundle, so no battery_assumed line)
     "psse_v35/TEST_HUB_h18.con": "e646da8c52d6c573434fc702d8af4f5f03c3dba47b2430bffab220d1d8302d63",
     "psse_v35/TEST_HUB_h18.conmap.csv": "4d343381be2bcda347d5fd9044ab9e6da9eb2f229a231eda4e39b1659df3d257",

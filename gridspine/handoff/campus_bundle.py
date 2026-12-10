@@ -46,6 +46,7 @@ from pathlib import Path
 
 import pandas as pd
 
+from gridspine.handoff.converter_controls import CSV as CC_CSV
 from gridspine.handoff.dyr_writer import DYR_CONS, format_record, machine_records
 from gridspine.handoff.raw_writer import write_raw
 from gridspine.schema.contracts import ContractError
@@ -253,6 +254,11 @@ def _readme(path, campus, hour, grid_id, records, drafted, gfm, omitted, ledger)
               "| unit | record | parameter | value | source |", "|---|---|---|---|---|"]
     lines += [f"| {r.unit} | {r.record} | {r.param} | {r.value:g} | {r.source} |" for r in drafted.itertuples()]
     lines += ["", "Grid-forming parameters and their sources are in gfm_models.csv.", "",
+              "## Converter control", "",
+              f"PSCAD and PowerFactory: emt/{CC_CSV} carries each converter's control mode (GFM droop, GFM VSM "
+              "or GFL) and its tuned droop, H_v, current limit and Q droop. PSS/E: the REGFM_A1/B1 records "
+              "stay out of the .dyr until their CON order is verified (owner decision I8); their parameters "
+              "are in gfm_models.csv by name.", "",
               "## Omissions", ""]
     lines += [f"- {uid}: {why}" for uid, why in omitted] or ["- none"]
     lines += ["", "## Ledger", ""] + [f"- {entry}" for entry in (*LEDGER, *ledger)]

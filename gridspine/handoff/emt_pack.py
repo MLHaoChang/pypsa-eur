@@ -57,6 +57,11 @@ each case. It is never executed here or in CI.
 :mod:`gridspine.handoff.emt_workbook` and ``RSCAD_NOTES.md``; its missing
 fields join ``to_be_supplied.csv``.
 
+**Converter control.** ``converter_controls.csv``
+(:mod:`gridspine.handoff.converter_controls`): each converter's control mode
+(GFM droop / GFM VSM / GFL) and tuned parameters, which the README names;
+the PSS/E REGFM records stay unwritten (owner decision I8).
+
 **Manifest.** File list with a SHA-256 per file, a ``data_hash`` over them,
 the contract version, case ids, channel names, assumptions and the
 to-be-supplied list; ``model_set_id`` only when one is passed; the plant
@@ -77,6 +82,7 @@ from typing import NamedTuple
 
 import pandas as pd
 
+from gridspine.handoff import converter_controls as CC
 from gridspine.handoff.emt_workbook import RSCAD_NOTES, rscad_notes, workbook
 from gridspine.handoff.test_battery import (
     C_BRACKET_NOTE,
@@ -681,9 +687,10 @@ def write_emt_pack(
     for name, frame in sheets.items():
         texts[f"{name}.csv"] = frame.to_csv(index=False, lineterminator="\n")
     texts[RSCAD_NOTES] = rscad_notes(series_caps="series_capacitors" in sheets)
+    texts[CC.CSV] = CC.csv_text(campus)
     texts[README] = readme_text(
         _readme_zero_sequence(battery_given, battery, z0_assumed, min_assumed)
-    )
+    ) + f"\nConverter control: {CC.NOTE}\n"
     supply += sheet_gaps.to_dict("records")
     texts[SUPPLY_CSV] = _csv(supply, SUPPLY_COLUMNS)
     if ratings is not None:
