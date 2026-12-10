@@ -56,7 +56,7 @@ METRICS = {
     "ac_branch_rating": {
         "formula_id": "ac-branch-rating/1",
         "unit": "MVA",
-        "label": "Rating (as sized by the optimiser, else as set)",
+        "label": "Rating (s_nom_opt if extendable, else s_nom)",
     },
 }
 DISCLOSURE = (

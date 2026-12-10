@@ -6846,7 +6846,7 @@
    "definitions": {
     "ac_branch_rating": {
      "formula_id": "ac-branch-rating/1",
-     "label": "Rating (as sized by the optimiser, else as set)",
+     "label": "Rating (s_nom_opt if extendable, else s_nom)",
      "unit": "MVA"
     },
     "ac_hours_above_rating": {
