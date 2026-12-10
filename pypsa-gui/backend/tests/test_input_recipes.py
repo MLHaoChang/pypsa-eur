@@ -240,7 +240,9 @@ def test_two_stacked_narrowing_recipes_let_every_older_stamp_vouch(monkeypatch, 
 
 def test_the_chain_runs_through_narrowing_recipes_only(monkeypatch):
     shipped = [r.version for r in W.INPUT_RECIPES]
-    assert [r.version for r in W.vouching_recipes()] == shipped  # each shipped recipe narrows the next
+    assert [
+        r.version for r in W.vouching_recipes()
+    ] == shipped  # each shipped recipe narrows the next
     newer_recipe(monkeypatch, version=97)  # narrows the newest shipped one
     widening_recipe(monkeypatch)  # in front, cuts
     assert [r.version for r in W.INPUT_RECIPES] == [98, 97, *shipped] and [
@@ -346,7 +348,10 @@ def test_every_declared_narrowing_holds_on_the_edit_corpus(exact):
 def test_the_corpus_check_catches_a_widening_recipe_declared_narrowing(exact):
     widening = W.InputRecipe(
         98,
-        lambda cfg: {**W.INPUT_RECIPES[0].config(cfg), "watched": cfg.get("target_lole_h")},
+        lambda cfg: {
+            **W.INPUT_RECIPES[0].config(cfg),
+            "watched": cfg.get("target_lole_h"),
+        },
         W._keep_every_series,
         narrows_previous=True,
     )

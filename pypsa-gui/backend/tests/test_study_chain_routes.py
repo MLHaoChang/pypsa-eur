@@ -200,7 +200,9 @@ def recipes(request, monkeypatch):
     from the newest shipped recipe alone, so each count holds whatever the shipped list holds."""
     from services import workflow_tools
 
-    monkeypatch.setattr(workflow_tools, "INPUT_RECIPES", workflow_tools.INPUT_RECIPES[:1])
+    monkeypatch.setattr(
+        workflow_tools, "INPUT_RECIPES", workflow_tools.INPUT_RECIPES[:1]
+    )
     if request.param == "two-recipes":
         from tests.test_input_recipes import newer_recipe
 

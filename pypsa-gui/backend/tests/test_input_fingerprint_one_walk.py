@@ -355,7 +355,9 @@ def walks(monkeypatch):
     monkeypatch.setattr(
         W,
         "_input_digests",
-        lambda ctx, forms, recipes=None: calls.append(forms) or real(ctx, forms, recipes),
+        lambda ctx, forms, recipes=None: (
+            calls.append(forms) or real(ctx, forms, recipes)
+        ),
     )
     return calls
 

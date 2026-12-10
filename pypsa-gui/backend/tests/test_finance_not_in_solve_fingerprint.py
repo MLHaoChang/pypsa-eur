@@ -15,7 +15,10 @@ import pytest
 import pypsa
 
 from services.solver_service import SolverConfig
-from services.workflow_tools import _network_input_fingerprint, matching_input_fingerprint
+from services.workflow_tools import (
+    _network_input_fingerprint,
+    matching_input_fingerprint,
+)
 
 MASTER_FP_NO_FINANCE = (
     "cb7e3586f1f0156d642e279a38539c7d5ca773cf27b6e44c96e825e1f08ae0ef",
@@ -48,7 +51,8 @@ def _reads(cfg, recorded):
     """What each form's compare site sees for `recorded` (FP-OLD-1)."""
     ctx = _ctx(cfg)
     return tuple(
-        matching_input_fingerprint(ctx, rec, exact=exact) for rec, exact in zip(recorded, (False, True))
+        matching_input_fingerprint(ctx, rec, exact=exact)
+        for rec, exact in zip(recorded, (False, True))
     )
 
 
@@ -81,13 +85,24 @@ def test_a_finance_edit_through_the_route_leaves_the_solve_current(client, sessi
     assert r.status_code == 200, r.text
     assert client.post(f"/api/projects/{name}").status_code == 200
     ctx = session_ctx(client)
-    before = (_network_input_fingerprint(ctx), _network_input_fingerprint(ctx, exact=True))
+    before = (
+        _network_input_fingerprint(ctx),
+        _network_input_fingerprint(ctx, exact=True),
+    )
     fin = client.get("/api/simulation/finance").json()["finance"]
     fin["analysis_years"] = int(fin["analysis_years"]) + 1
-    r = client.put("/api/simulation/finance", json={"finance": fin}, headers={"If-Match": "*"})
+    r = client.put(
+        "/api/simulation/finance", json={"finance": fin}, headers={"If-Match": "*"}
+    )
     assert r.status_code == 200, r.text
-    assert ctx.solver_state["solver_config"].finance["analysis_years"] == fin["analysis_years"]
-    assert (_network_input_fingerprint(ctx), _network_input_fingerprint(ctx, exact=True)) == before
+    assert (
+        ctx.solver_state["solver_config"].finance["analysis_years"]
+        == fin["analysis_years"]
+    )
+    assert (
+        _network_input_fingerprint(ctx),
+        _network_input_fingerprint(ctx, exact=True),
+    ) == before
 
 
 def _optimisation_state(ctx) -> str:
@@ -102,7 +117,9 @@ def _optimisation_state(ctx) -> str:
 
 
 @pytest.mark.live_solve
-def test_a_finance_edit_stales_the_case_only_and_one_case_run_clears_it(client, session_ctx):
+def test_a_finance_edit_stales_the_case_only_and_one_case_run_clears_it(
+    client, session_ctx
+):
     """GK B F3, GK A check 1: after a finance edit the optimisation stays current
     and a re-solve gives the same objective (no solve reads the edited input);
     the investment case alone is out of date, and one run of it clears it."""
@@ -121,7 +138,9 @@ def test_a_finance_edit_stales_the_case_only_and_one_case_run_clears_it(client, 
 
     fin = client.get("/api/simulation/finance").json()["finance"]
     fin["analysis_years"] = int(fin["analysis_years"]) + 1
-    r = client.put("/api/simulation/finance", json={"finance": fin}, headers={"If-Match": "*"})
+    r = client.put(
+        "/api/simulation/finance", json={"finance": fin}, headers={"If-Match": "*"}
+    )
     assert r.status_code == 200, r.text
     assert _optimisation_state(ctx) == "fresh"
     assert client.get("/api/results/investment_case").json()["report"]["stale"] is True
@@ -150,4 +169,6 @@ def test_recipe_v2_keeps_the_finance_fields_tagged_lp_input_which_are_the_curren
     changes this set must come with a new recipe in front, never a changed v2."""
     from services.commercial.field_tags import FINANCE_TAGS
 
-    assert sorted(k for k, t in FINANCE_TAGS.items() if t.cls != "commercial") == ["currency"]
+    assert sorted(k for k, t in FINANCE_TAGS.items() if t.cls != "commercial") == [
+        "currency"
+    ]
