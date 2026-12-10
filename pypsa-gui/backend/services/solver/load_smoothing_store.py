@@ -17,6 +17,8 @@ with a measured trace (06 ``measured``) reads stale, since the trace is not re-r
 over-reported, never under-reported. The settings are compared as the caller passes them; with none passed
 (no project stores them until 09 / 06b), the run's own copy is used. A stale or missing run is never used: the floors keep the closed form
 (`smoothing_floors` gives None) and no schedule is written.
+With the cooling plant on, a plant whose figures cannot be computed raises
+`dc_cooling_plant.CoolingPlantUnreadable` rather than reading as no run.
 
 `apply_schedule` writes s(t) as ``storage_units_t["eh_smoothing_mw"]`` for one load-side unit (`bess_roles`
 reads it), refusing by name a unit that is missing, not load-side only, or whose fixed power or energy is below
@@ -42,6 +44,7 @@ from models.flex_archetypes import DataCentreLoadSpec
 from models.load_smoothing import SmoothingSettings
 from services.atomic_io import atomic_write_text
 from services.dc_hires_load import HIRES_DIR, MANIFEST, inputs_digest
+from services.dc_cooling_plant import CoolingPlantUnreadable
 from services.solver import bess_roles
 from services.solver.envelope_floors import sizing_floor
 from services.solver.load_smoothing import (
@@ -211,6 +214,8 @@ def current_run(
         digest = run_digest(
             d6, settings, ramp_mw_per_min, _unit_params(n, unit), resolutions
         )
+    except CoolingPlantUnreadable:
+        raise  # a plant whose figures cannot be read is refused by name, not "no run" (GK A S2-4)
     except (KeyError, TypeError, ValueError):
         return None
     return stored if stored.get("digest") == digest else None
