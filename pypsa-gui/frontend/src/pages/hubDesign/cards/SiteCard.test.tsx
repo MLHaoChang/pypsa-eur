@@ -182,7 +182,7 @@ describe('SiteCard rows', () => {
   it('grid strength waiting on the solve says it fills in after the run, with no fix button (coherence 07, S7)', async () => {
     vi.mocked(resultsApi.getEhReadiness).mockResolvedValue(readiness({
       scr: { status: 'not_established', min_scr: 3,
-        note: 'Grid strength not confirmed: at grid, UPS battery is not sized yet; this fills in after the run.' } }))
+        note: 'Grid strength not confirmed: at grid, UPS battery is not sized yet. This fills in after the run.' } }))
     mount()
     await waitFor(() => expect(text('hub-site-strength')).toContain('final after the run, which sizes the new inverters'))
     expect(screen.queryByTestId('hub-site-fix-strength')).toBeNull()

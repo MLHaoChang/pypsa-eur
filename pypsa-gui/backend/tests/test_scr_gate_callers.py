@@ -227,4 +227,4 @@ def test_scr_wording_follows_the_gates_own_input_and_leaves_its_verdict_alone():
     assert note.startswith(
         "Grid strength not confirmed: the short-circuit ratio with the inverters as sized is 10 "
     )
-    assert "BESS new is not sized yet; this fills in after the run" in note
+    assert "BESS new is not sized yet. This fills in after the run" in note

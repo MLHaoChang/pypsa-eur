@@ -42,7 +42,7 @@ export { SITE_TYPES } from '../../../components/reliabilityGoal/SiteTypeSelect'
 const mw = (v: number) => `${Number(v.toPrecision(6))} MW`
 
 /** The SCR gate's own words for inverters a solve has not sized yet (`scr_gate.py`). */
-const SCR_FILLS_AFTER_RUN = 'fills in after the run'
+const SCR_FILLS_AFTER_RUN = 'This fills in after the run.'
 
 interface Row { value: string; gap: boolean; fix?: string; link?: { label: string; target: FlowTarget } }
 
