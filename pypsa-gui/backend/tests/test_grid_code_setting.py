@@ -453,6 +453,11 @@ def test_a_first_write_under_a_set_code_never_stores_the_codes_band(hub):  # noq
     view = study_chain.study_basis(pdir)
     band = view["basis"]["criteria"]["frequency_band"]
     assert band["value"] == [49.0, 51.0] and "SAGC" not in str(band)
+    # It reads as the default does under that code (GRID-04): assumed, saying the code states none.
+    assert (
+        band["source"] == "user_choice"
+        and "states no continuous frequency band" in band["note"]
+    )
     assert view["overridden"] == ["unbalance"]
 
 

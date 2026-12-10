@@ -343,6 +343,16 @@ def _basis_of(
         held, problem = _grid_code_held(code) if problem is None else ({}, problem)
         if problem is not None:
             return None, problem, False
+        if code and "frequency_band" not in held:
+            # GRID-04: the set code states no band. A stored copy of the template's band reads as
+            # the default does then (the template's band, assumed, saying the code states none).
+            template = _template_default(project_dir)
+            default, problem, _ = _basis_of(project_dir, None)
+            if problem is not None:
+                return None, problem, False
+            band = basis["criteria"]["frequency_band"]
+            if template is not None and band == template["criteria"]["frequency_band"]:
+                held = {"frequency_band": default["criteria"]["frequency_band"]}
         try:
             return B.with_grid_code(B.with_settings(basis, live), held), None, False
         except B.BasisError as exc:

@@ -103,11 +103,11 @@ function SourceCell({ id, c, isDefault, overridden, held }: {
   if (kind === 'goal') {
     return (
       <button type="button" data-testid={`study-basis-row-${id}-goal`} onClick={openReliabilityGoal}
-        className="text-accent hover:underline whitespace-nowrap">{SOURCE_WORDS.goal} ›</button>
+        className="text-accent hover:underline text-left">{SOURCE_WORDS.goal} ›</button>
     )
   }
   return (
-    <span className="inline-flex items-baseline gap-x-1 whitespace-nowrap">
+    <span className="inline-flex flex-wrap items-baseline gap-x-1 gap-y-0.5">
       {SOURCE_WORDS[kind]}
       {(kind === 'default' || (id in held && c.source === 'user_choice')) && (
         <AssumedChip bare testId={`study-basis-row-${id}-assumed`} />
@@ -141,8 +141,8 @@ export function StudyBasisTable() {
           <>
             <table className="w-full table-fixed text-[11px] border-collapse">
               <colgroup>
-                <col className="w-[27%]" /><col className="w-[12%]" /><col className="w-[15%]" />
-                <col className="w-[20%]" /><col /><col className="w-[3rem]" />
+                <col className="w-[22%]" /><col className="w-[11%]" /><col className="w-[12%]" />
+                <col className="w-[16%]" /><col /><col className="w-[3.5rem]" />
               </colgroup>
               <thead>
                 <tr className="text-left text-muted">
@@ -163,7 +163,7 @@ export function StudyBasisTable() {
                       {c.metric && !GOAL_CRITERIA.includes(id) && <span className="text-muted"> ({c.metric})</span>}
                     </td>
                     <td className="pr-2 tabular-nums">{valueText(c)}</td>
-                    <td className="pr-2 whitespace-nowrap">{PASS_RULE_WORDS[c.pass_rule] ?? c.pass_rule}</td>
+                    <td className="pr-2">{PASS_RULE_WORDS[c.pass_rule] ?? c.pass_rule}</td>
                     <td className="pr-2"><SourceCell id={id} c={c} isDefault={isDefault} overridden={overridden} held={held} /></td>
                     <td className="text-muted">
                       <div className="truncate" title={sourceText(c) || undefined}
@@ -171,22 +171,22 @@ export function StudyBasisTable() {
                       {defaults[id] && (
                         // What the override departs from, plain in the table (UX 43).
                         <div className="truncate" data-testid={`study-basis-row-${id}-departs`}>
-                          {defaults[id].source === 'code' ? 'Grid code' : 'Template default'}: {valueText(defaults[id])}
+                          Template default: {valueText(defaults[id])}
                         </div>
                       )}
                       {id in held && (
                         // The row offers no Change, so it says where the value is changed (UX 44).
                         <button type="button" data-testid={`study-basis-row-${id}-grid-code`}
-                          onClick={openGridCodeFromBasis} title="Change the grid code in Grid connection"
-                          className="block max-w-full truncate text-left text-accent hover:underline">Change the grid code in Grid connection ›</button>
+                          onClick={openGridCodeFromBasis}
+                          className="block text-left text-accent hover:underline">Change the grid code in Grid connection ›</button>
                       )}
                       {setAside[id] && (
-                        <div className="truncate" data-testid={`study-basis-row-${id}-set-aside`}>
+                        <div data-testid={`study-basis-row-${id}-set-aside`}>
                           Your value {valueText(setAside[id])} is set aside while the grid code sets this limit.
                         </div>
                       )}
                       {codeNotes[id] && (
-                        <div className="truncate" data-testid={`study-basis-row-${id}-code-note`}>
+                        <div data-testid={`study-basis-row-${id}-code-note`}>
                           {codeNotes[id].charAt(0).toUpperCase() + codeNotes[id].slice(1)}
                         </div>
                       )}

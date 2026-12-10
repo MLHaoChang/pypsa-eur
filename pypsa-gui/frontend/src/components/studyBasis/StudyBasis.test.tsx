@@ -93,14 +93,16 @@ describe('Guided card and Expert table read the same basis', () => {
     }
     expect(screen.getByTestId('study-basis-card-goals').textContent).toBe('Plus the goals above')
   })
-  it('marks a user choice Assumed in both, a code never; Expert names the source', async () => {
+  it('marks a user choice Assumed in both, a cited value never; Expert names the source', async () => {
     mount({ basis: BASIS, default: true, problem: null })
     await screen.findByTestId('study-basis-card-thd')
     expect(screen.getByTestId('study-basis-card-thd-assumed').textContent).toBe('Assumed')
     expect(screen.getByTestId('study-basis-row-thd-assumed').textContent).toBe('Assumed')
     expect(screen.queryByTestId('study-basis-card-frequency_band-assumed')).toBeNull()
     expect(screen.getByTestId('study-basis-row-thd').textContent).toContain('Template default')
-    expect(screen.getByTestId('study-basis-row-frequency_band').textContent).toContain('Grid code')
+    // A cited template default with no grid code set: the template's, cited, never Assumed (UX 44).
+    expect(screen.getByTestId('study-basis-row-frequency_band').textContent).toContain('Template default')
+    expect(screen.queryByTestId('study-basis-row-frequency_band-assumed')).toBeNull()
     expect(screen.getByTestId('study-basis-row-frequency_band-note').getAttribute('title')).toBe('EU RfG and DCC, Continental Europe')
     expect(screen.getByTestId('study-basis-row-cost_basis').textContent).toContain('Set in finance settings')
     expect(screen.getByTestId('study-basis-row-availability').textContent).toContain('3 hours a year')
