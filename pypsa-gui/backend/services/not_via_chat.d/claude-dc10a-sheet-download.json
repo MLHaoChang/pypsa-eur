@@ -4,13 +4,12 @@
    "id": "campus_control_settings_sheet_download",
    "title": "Download the control-settings sheet of the picked intent-comparison row",
    "disposition": "manual",
-   "reason": "The control-settings sheet is a CSV or JSON file the user saves from the app; chat cannot hand over a download. The PSS/E case section of the Grid code & connection results lists it beside the packs with its buttons.",
+   "reason": "The control-settings sheet is a CSV or JSON file the user saves from the app; chat cannot hand over a download. The PSS/E case section lists it beside the packs.",
    "page": "Results, Grid code & connection",
    "panel": null,
    "keywords": [
-    "control settings",
-    "control-settings sheet",
-    "converter settings"
+    "setpoints",
+    "droop"
    ],
    "routes": [
     [
