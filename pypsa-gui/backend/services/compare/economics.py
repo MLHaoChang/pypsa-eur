@@ -12,6 +12,8 @@ scope.
 """
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 from models.schemas import (
     AssetLCOHEntry,
     CarrierEconomics,
@@ -29,6 +31,25 @@ from services.compare.support import (
 from services import period_utils
 from services.process_products import product_value, shortfalls
 from services.results.load_frames import corrected_marginal_prices
+
+
+if TYPE_CHECKING:
+    import pandas as pd
+
+
+def hourly_marginal_cost(n, component: str | None, name: str, sns) -> pd.Series | None:
+    """The time-varying price `<component>_t.marginal_cost[name]` over `sns`, or None.
+
+    Reports walk 01 (GK B E1) and 12: a time-varying price (the hub templates' hourly grid
+    supply, an electrolyser's hourly VOM) is what the LP charges, hour by hour; the static
+    column is 0 there. None for a row with no such series, which keeps the static path
+    unchanged. Shared by this module and `services.results.lcoh`, so the two LCOH figures
+    read the same price.
+    """
+    tv = getattr(getattr(n, f"{component}_t", None), "marginal_cost", None) if component else None
+    if tv is None or name not in tv.columns:
+        return None
+    return tv[name].reindex(sns).fillna(0.0).astype(float)
 
 
 def _compute_economics_summary(n, periods, is_multi, has_solve, prices_from_state: bool = True,
@@ -298,14 +319,8 @@ def _compute_economics_summary(n, periods, is_multi, has_solve, prices_from_stat
             total, pp = _capex_commitment(cc, opt, row.get("build_year"), lt, _row_active(row, cls_name))
             _accum(_bucket(carrier)["capex_eur"], total, pp)
 
-    # Reports walk 01 (GK B E1): a time-varying price (`<component>_t.marginal_cost`, the hub
-    # templates' hourly grid supply) is what the LP charges, hour by hour; the static column is
-    # 0 there. None for a row with no such series, which keeps the static path below unchanged.
     def _mc_series(component, name):
-        tv = getattr(getattr(n, f"{component}_t", None), "marginal_cost", None) if component else None
-        if tv is None or name not in tv.columns:
-            return None
-        return tv[name].reindex(sns).fillna(0.0).astype(float)
+        return hourly_marginal_cost(n, component, name, sns)
 
     def _walk_dispatch_side(df, t_p_df, storage: bool = False, component: str | None = None) -> None:
         """
@@ -750,10 +765,16 @@ def _compute_economics_summary(n, periods, is_multi, has_solve, prices_from_stat
                     mc = float(row.get("marginal_cost", 0) or 0)
                 except (TypeError, ValueError):
                     mc = 0.0
-                if not _math.isfinite(mc) or mc <= 0:
-                    opex_eur_total = 0.0
-                    opex_eur_pp: dict[str, float] = {}
-                else:
+                # Reports 12: an hourly VOM prices each hour as the LP does (`hourly_marginal_cost`).
+                mc_t = _mc_series("links", link_name)
+                opex_eur_total = 0.0
+                opex_eur_pp: dict[str, float] = {}
+                if mc_t is not None:
+                    opex_t = p0_series.abs() * mc_t * weights
+                    if _math.isfinite(float(opex_t.sum())) and float(opex_t.abs().sum()) > 0:
+                        opex_eur_total = float(opex_t.sum())
+                        opex_eur_pp = _per_period_groupby(opex_t, sns, is_multi)
+                elif _math.isfinite(mc) and mc > 0:
                     opex_t = p0_series.abs() * mc * weights
                     opex_eur_total = float(opex_t.sum())
                     opex_eur_pp = _per_period_groupby(opex_t, sns, is_multi)
