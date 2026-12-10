@@ -96,7 +96,7 @@ export function PickCell({ row, jobId, sheet, busy, onPick }: {
           <ul className="list-disc pl-4">{row.sheet_flags?.map((f, i) => <li key={i}>{f}</li>)}</ul>
         </div>)}
       {picked
-        ? <Tag tone="accent">Picked</Tag>
+        ? <Tag tone="neutral">Picked</Tag>
         : jobId && (
           <Btn onClick={() => onPick(row.intent)} disabled={busy} data-testid={`intent-pick-btn-${row.intent}`}
             title="Keep this row's control-settings sheet; download it with the PSS/E case in Results">
