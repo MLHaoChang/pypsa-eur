@@ -492,7 +492,22 @@ def test_a_stale_run_export_takes_nothing_written_after_the_edit(
         "_workbook_scenarios",
         lambda *a, **k: pytest.fail("a kept run's export compares no scenarios"),
     )
+    # Studies run after the edit studied the edited inputs: the build never sees them (GK B S1).
+    import services.results_workbook as RW
+
+    for key in ("fmea_sweep", "eh_study", "eh_reference_design_report"):
+        state[key] = {"studied": "after the edit"}
+    seen = []
+    build = RW.build_results_workbook
+    monkeypatch.setattr(
+        RW, "build_results_workbook", lambda inp: seen.append(inp) or build(inp)
+    )
     after = client.get("/api/results/workbook.xlsx", params=params)
+    assert seen and all(
+        inp.solver_state.get(k) is None
+        for inp in seen
+        for k in ("fmea_sweep", "eh_study", "eh_reference_design_report")
+    )
     assert after.status_code == 200, after.text
     assert _sheets(after.content) == _sheets(before.content)
     assert "Load flow" not in _sheets(after.content)

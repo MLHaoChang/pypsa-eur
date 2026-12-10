@@ -3531,14 +3531,20 @@ def _kept_run_out_of_date(n) -> bool:
     return getattr(n, "is_solved", False) or runs.kept_run_stale()
 
 
+# Studies the user runs on a solved network, stored in its solver state: one run after the edit studied the
+# edited inputs, and none records which run it studied, so a kept run's export withholds them (GK B S1).
+_KEPT_RUN_WITHHELD_STUDIES = ("fmea_sweep", "eh_study", "eh_reference_design_report")
+
+
 def _kept_run_export(n) -> dict | None:
     """The kept run's own solve, from its solve snapshot (`_stale_run_snapshot`), shaped as a held study
-    solve: its network, solver config and state. None without a servable snapshot (a project saved before
-    snapshots were kept), and the export stays refused."""
+    solve: its network, solver config and state, without `_KEPT_RUN_WITHHELD_STUDIES`. None without a
+    servable snapshot (a project saved before snapshots were kept), and the export stays refused."""
     run = _stale_run_snapshot(n)
     if run is None:
         return None
-    return {"network": run.network, "cfg": run.cfg, "state": run.state}
+    return {"network": run.network, "cfg": run.cfg,
+            "state": {**run.state, **dict.fromkeys(_KEPT_RUN_WITHHELD_STUDIES)}}
 
 
 def _study_workbook_views(n, user: User, stored: bool = False) -> set[str]:
