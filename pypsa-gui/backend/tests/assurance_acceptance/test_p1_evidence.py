@@ -398,7 +398,7 @@ def test_page_evidence_does_not_compute_the_network_fingerprint(
     def slow(*args, **kwargs):
         raise AssertionError("page evidence must not copy the whole network")
 
-    monkeypatch.setattr(workflow_tools, "_network_input_fingerprint", slow)
+    monkeypatch.setattr(workflow_tools, "input_digest_set", slow)
     frames = list_loads(harness, page_draft())
     assert approval(frames)["verdict"] == "passed"
     evidence_id = page_evidence_ids(frames)[0]

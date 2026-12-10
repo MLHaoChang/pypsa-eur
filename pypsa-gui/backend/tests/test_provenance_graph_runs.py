@@ -108,7 +108,7 @@ def _raising(n, ctx, monkeypatch):
     def boom(*_a, **_k):
         raise RuntimeError("unreadable")
 
-    monkeypatch.setattr(workflow_tools, "_network_input_fingerprint", boom)
+    monkeypatch.setattr(workflow_tools, "input_digest_set", boom)
 
 
 def _unrecorded(n, ctx):
@@ -281,10 +281,10 @@ def test_the_study_reads_edited_since(solved, revision, want):
 def test_nothing_ran_reads_not_run_and_hashes_nothing(install_network, monkeypatch):
     install_network(_net())
     calls = []
-    real = workflow_tools._network_input_fingerprint
+    real = workflow_tools.input_digest_set
     monkeypatch.setattr(
         workflow_tools,
-        "_network_input_fingerprint",
+        "input_digest_set",
         lambda *a, **k: calls.append(1) or real(*a, **k),
     )
     got = _answers()
@@ -328,7 +328,7 @@ def test_every_alias_returns_the_one_wrapper_s_bytes(solved, monkeypatch):
     assert run_envelope._exact(ctx) == exact
     # An empty digest and no context are no fingerprint (V1).
     monkeypatch.setattr(
-        workflow_tools, "_network_input_fingerprint", lambda *a, **k: ""
+        workflow_tools, "input_digest_set", lambda *a, **k: ("", frozenset({""}))
     )
     for got in (
         run_gates.fingerprint(ctx),
@@ -373,7 +373,7 @@ def test_an_empty_recorded_fingerprint_is_no_record(solved, monkeypatch):
     n, ctx = solved
     n.meta[SOLVED] = ""
     monkeypatch.setattr(
-        workflow_tools, "_network_input_fingerprint", lambda *a, **k: ""
+        workflow_tools, "input_digest_set", lambda *a, **k: ("", frozenset({""}))
     )
     assert runs.read().solved is None
     assert _answers()["optimisation"] == "uncompared"
@@ -422,10 +422,10 @@ def test_a_network_that_keeps_moving_reads_unreadable(solved, monkeypatch):
 def test_the_flow_hashes_once_per_edit(solved, monkeypatch):
     n, ctx = solved
     calls = []
-    real = workflow_tools._network_input_fingerprint
+    real = workflow_tools.input_digest_set
     monkeypatch.setattr(
         workflow_tools,
-        "_network_input_fingerprint",
+        "input_digest_set",
         lambda *a, **k: calls.append(k.get("exact", False)) or real(*a, **k),
     )
     for _ in range(3):
@@ -683,10 +683,10 @@ def test_a_held_lock_still_reads_an_edit_as_stale(solved):
 
 def _hashes(monkeypatch):
     calls = []
-    real = workflow_tools._network_input_fingerprint
+    real = workflow_tools.input_digest_set
     monkeypatch.setattr(
         workflow_tools,
-        "_network_input_fingerprint",
+        "input_digest_set",
         lambda *a, **k: calls.append(k.get("exact", False)) or real(*a, **k),
     )
     return calls
@@ -1048,14 +1048,14 @@ def test_the_cache_hashes_once_per_state_for_concurrent_polls(solved, monkeypatc
     import time
 
     calls = []
-    real = workflow_tools._network_input_fingerprint
+    real = workflow_tools.input_digest_set
 
     def slow(*a, **k):
         calls.append(k.get("exact", False))
         time.sleep(0.2)
         return real(*a, **k)
 
-    monkeypatch.setattr(workflow_tools, "_network_input_fingerprint", slow)
+    monkeypatch.setattr(workflow_tools, "input_digest_set", slow)
     out = []
     threads = [
         threading.Thread(
@@ -1078,7 +1078,7 @@ def test_an_entry_is_not_stored_when_the_state_moved_during_the_hash(
 ):
     """A hash during which the stamp moved is returned, never stored for the stamp read before it."""
     _, ctx = solved
-    real = workflow_tools._network_input_fingerprint
+    real = workflow_tools.input_digest_set
     moved = []
 
     def moving(*a, **k):
@@ -1087,7 +1087,7 @@ def test_an_entry_is_not_stored_when_the_state_moved_during_the_hash(
             ctx.input_generation += 1
         return real(*a, **k)
 
-    monkeypatch.setattr(workflow_tools, "_network_input_fingerprint", moving)
+    monkeypatch.setattr(workflow_tools, "input_digest_set", moving)
     stamp = runs._stamp(ctx)
     runs._cached_fingerprint(ctx, stamp, exact=False)
     assert runs._lookup((id(ctx), False), ctx, ctx.network, stamp) is runs._MISS
@@ -1197,13 +1197,13 @@ def test_a_network_swapped_during_the_hash_is_not_stored(solved, monkeypatch):
     other = n.copy()
     other.meta = dict(n.meta)
     other.generators.at["g", "marginal_cost"] = 99
-    real = workflow_tools._network_input_fingerprint
+    real = workflow_tools.input_digest_set
 
     def swapping(*a, **k):
         ctx.network = other
         return real(*a, **k)
 
-    monkeypatch.setattr(workflow_tools, "_network_input_fingerprint", swapping)
+    monkeypatch.setattr(workflow_tools, "input_digest_set", swapping)
     stamp = runs._stamp(ctx)
     try:
         runs._cached_fingerprint(ctx, stamp, exact=False)
@@ -1217,7 +1217,7 @@ def test_a_stamp_that_moves_during_a_cached_read_is_read_again(solved, monkeypat
     import dataclasses
 
     _, ctx = solved
-    real = workflow_tools._network_input_fingerprint
+    real = workflow_tools.input_digest_set
     moved = []
 
     def moving(*a, **k):
@@ -1229,7 +1229,7 @@ def test_a_stamp_that_moves_during_a_cached_read_is_read_again(solved, monkeypat
             )
         return real(*a, **k)
 
-    monkeypatch.setattr(workflow_tools, "_network_input_fingerprint", moving)
+    monkeypatch.setattr(workflow_tools, "input_digest_set", moving)
     runs.read(cached=True)
     assert len(moved) == 1
     # The first attempt's hash is not stored (the stamp moved during it); only a second attempt stores one.

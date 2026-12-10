@@ -22,7 +22,8 @@ const unit = (name: string, bus: string, running: number | null, weighted: numbe
 const view = (products: ProcessProduct[], process_units: ProcessUnit[]): ProcessView => ({ products, process_units })
 const period = (p: number) => ({ period: p, h2_produced_mwh: 1, capex_eur: 1, vom_cost_eur: 1, electricity_cost_eur: 1,
   lcoh_eur_per_mwh_h2: 1, lcoh_eur_per_kg_h2: 4.2561 })
-const lcoh = (kg: number, by_period?: Lcoh['total'] extends infer T ? (T extends { by_period?: infer B } ? B : never) : never): Lcoh => ({
+// A flat run sends `by_period: []` (services/results/lcoh.py), not an absent key.
+const lcoh = (kg: number, by_period: Lcoh['total'] extends infer T ? (T extends { by_period?: infer B } ? B : never) : never = []): Lcoh => ({
   rows: [], currency: 'EUR',
   total: { h2_produced_mwh: 1, capex_eur_per_year: 1, vom_cost_eur: 1, electricity_cost_eur: 1, lcoh_eur_per_mwh_h2: 1,
     lcoh_eur_per_kg_h2: kg, by_period },

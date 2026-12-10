@@ -271,11 +271,16 @@ def _view(project, tracker, codes) -> list[dict]:
 
 
 def state(project) -> dict:
+    from .in_force import in_force
+
+    tracker = load(project)
     return {
+        # GRID-04: whether the chain applies, the grid code it follows, and the records kept.
+        **in_force(project, tracker),
         "statuses": list(cat.STATUSES),
         "phases": {str(k): v for k, v in cat.PHASES.items()},
         "has_campus_input": (ce.campus_dir(project) / ce.CAMPUS_FILE).is_file(),
-        "deliverables": _view(project, load(project), list(cat.BY_CODE)),
+        "deliverables": _view(project, tracker, list(cat.BY_CODE)),
     }
 
 
@@ -382,6 +387,11 @@ def freeze(project, code: str) -> dict:
     tracker's lock. A campus input that does not load is refused
     (``gc_freeze_refused``)."""
     require_deliverable(code)
+    # GRID-04: say first that the chain is not in force, before the inputs are read or the model set is
+    # built; ``editing`` checks again under the lock, and that check decides (GK A G4-7).
+    from .in_force import require
+
+    require(project, load(project))
     if not (ce.campus_dir(project) / ce.CAMPUS_FILE).is_file():
         raise GridComplianceError(
             "gc_no_campus_input",

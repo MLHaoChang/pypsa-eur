@@ -239,13 +239,17 @@ def test_two_stacked_narrowing_recipes_let_every_older_stamp_vouch(monkeypatch, 
 
 
 def test_the_chain_runs_through_narrowing_recipes_only(monkeypatch):
-    newer_recipe(monkeypatch, version=97)  # narrows v1
+    shipped = [r.version for r in W.INPUT_RECIPES]
+    assert [
+        r.version for r in W.vouching_recipes()
+    ] == shipped  # each shipped recipe narrows the next
+    newer_recipe(monkeypatch, version=97)  # narrows the newest shipped one
     widening_recipe(monkeypatch)  # in front, cuts
-    assert [r.version for r in W.INPUT_RECIPES] == [98, 97, 1] and [
+    assert [r.version for r in W.INPUT_RECIPES] == [98, 97, *shipped] and [
         r.version for r in W.vouching_recipes()
     ] == [98]
     monkeypatch.setattr(W, "INPUT_RECIPES", W.INPUT_RECIPES[1:])
-    assert [r.version for r in W.vouching_recipes()] == [97, 1]
+    assert [r.version for r in W.vouching_recipes()] == [97, *shipped]
 
 
 # ── GK A: narrowing checked mechanically, forms kept apart, stamps written newest ──
@@ -344,18 +348,22 @@ def test_every_declared_narrowing_holds_on_the_edit_corpus(exact):
 def test_the_corpus_check_catches_a_widening_recipe_declared_narrowing(exact):
     widening = W.InputRecipe(
         98,
-        lambda cfg: {**W.goal_free_config(cfg), "watched": cfg.get("target_lole_h")},
+        lambda cfg: {
+            **W.INPUT_RECIPES[0].config(cfg),
+            "watched": cfg.get("target_lole_h"),
+        },
         W._keep_every_series,
         narrows_previous=True,
     )
     assert _narrowing_breaches((widening, *W.INPUT_RECIPES), exact) == [
-        (98, 1, "config:target_lole_h")
+        (98, W.INPUT_RECIPES[0].version, "config:target_lole_h")
     ]
 
 
 @pytest.mark.parametrize("exact", [False, True])
 def test_each_corpus_edit_moves_the_newest_digest(exact):
-    """The corpus is live: every edit there is an input the fingerprint sees."""
+    """The corpus is live: every edit there is an input the fingerprint sees, but the finance inputs v2 cuts
+    (finance-2 05: a solve reads only the currency), which still move v1's digest."""
     base = W._network_input_fingerprint(fixture_ctx(), exact=exact)
     still = []
     for name, apply in _edits():
@@ -366,7 +374,21 @@ def test_each_corpus_edit_moves_the_newest_digest(exact):
             and name != "config:target_lole_h"
         ):
             still.append(name)
-    assert still == []
+    assert still == ["finance:discount_rate", "finance:tariff_eur_per_mwh"]
+
+
+@pytest.mark.parametrize("exact", [False, True])
+def test_each_corpus_edit_moves_the_oldest_digest(exact):
+    """Every corpus edit but the goal field v1 drops (W3b-R) moves v1's digest."""
+    oldest = W.INPUT_RECIPES[-1:]
+    base = W._input_digests(fixture_ctx(), (exact,), oldest)
+    still = []
+    for name, apply in _edits():
+        ctx = fixture_ctx()
+        apply(ctx)
+        if W._input_digests(ctx, (exact,), oldest) == base:
+            still.append(name)
+    assert still == ["config:target_lole_h"]
 
 
 @pytest.mark.parametrize("exact", [False, True])

@@ -1,6 +1,6 @@
 # Results workbook About: `Run | not recorded` and `Run finished at | not recorded` after a normal solve
 
-Status: needs-triage
+Status: done (#2514)
 Severity: minor
 Area: reports (e2e walkthrough 2026-12-09)
 

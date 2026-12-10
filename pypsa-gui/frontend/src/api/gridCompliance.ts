@@ -60,6 +60,16 @@ export interface Deliverable {
 }
 
 export interface ComplianceState {
+  /** GRID-04: whether the TRGC chain is in force for the project's grid code. Reads stay open either way;
+   *  writes are refused with `gc_not_in_force` when it is not. */
+  applies: boolean
+  /** `legacy_tracker`: records kept from before the grid code was a project setting (GRID-04b). */
+  basis: 'grid_code' | 'legacy_tracker' | null
+  grid_code: { id: string | null; title: string | null; source: 'set' | 'last_run' | 'default'; missing: boolean }
+  /** How many deliverables hold records. */
+  kept: number
+  /** One plain line: why the chain is or is not shown. */
+  note: string
   statuses: GcStatus[]
   phases: Record<string, string>
   has_campus_input: boolean

@@ -58,7 +58,7 @@ def test_the_stronger_postconditions_match_the_outcome_sets():
         k: {n for n, v in effect_map.EFFECTS.items() if v == k}
         for k in effect_map.POSTCONDITIONS
     }
-    assert by_kind["read_back"] == set(outcomes.ROW_WRITE_TOOLS)
+    assert by_kind["read_back"] == set(outcomes.ROW_WRITE_TOOLS | outcomes.SERIES_TOOLS)
     assert by_kind["snapshot"] == set(outcomes.SNAPSHOT_TOOLS)
     # wait_for_job reads a job; it has no effect of its own, so no row.
     assert by_kind["job"] == set(outcomes.JOB_TOOLS) - {"wait_for_job"}

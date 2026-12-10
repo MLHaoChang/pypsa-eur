@@ -21,7 +21,9 @@ def n(monkeypatch):
     net.set_snapshots(range(2))
     monkeypatch.setattr(workflow_tools, "_owning_context", lambda _n: None)
     monkeypatch.setattr(
-        workflow_tools, "_network_input_fingerprint", lambda ctx, exact=False: "fp"
+        workflow_tools,
+        "input_digest_set",
+        lambda ctx, exact=False: ("fp", frozenset({"fp"})),
     )
     return net
 
@@ -107,7 +109,7 @@ def test_a_solve_whose_fingerprint_fails_still_moves_the_stamp(n, monkeypatch):
     def boom(ctx, exact=False):
         raise RuntimeError("fingerprint failed")
 
-    monkeypatch.setattr(workflow_tools, "_network_input_fingerprint", boom)
+    monkeypatch.setattr(workflow_tools, "input_digest_set", boom)
     with pytest.raises(RuntimeError):
         workflow_tools._record_solve_inputs(n, {})
     assert n.meta["assistant_solve_at"] != "2000-01-01T00:00:00Z"
