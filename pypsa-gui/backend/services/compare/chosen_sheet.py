@@ -11,6 +11,7 @@ as fresh).
 
 Nothing here imports a router.
 """
+
 from __future__ import annotations
 
 import hashlib
@@ -54,11 +55,17 @@ class ChosenUnreadable(ValueError):
     """chosen.json or a sheet file it names cannot be read, or no longer matches its recorded sha256."""
 
 
-def fingerprint(*, network_sha256: str | None, grid_code: str | None, request: dict) -> dict:
+def fingerprint(
+    *, network_sha256: str | None, grid_code: str | None, request: dict
+) -> dict:
     """The comparison's input fingerprint. `request` is what the run was asked and resolved (intents, critical
     load, inputs used): kept as its sha256 for audit only; `stale` reads the network and the grid code."""
     canonical = json.dumps(request, sort_keys=True, separators=(",", ":"), default=str)
-    return {"network_sha256": network_sha256, "grid_code": grid_code, "inputs_sha256": hashlib.sha256(canonical.encode("utf-8")).hexdigest()}
+    return {
+        "network_sha256": network_sha256,
+        "grid_code": grid_code,
+        "inputs_sha256": hashlib.sha256(canonical.encode("utf-8")).hexdigest(),
+    }
 
 
 def sheet_dir(project_dir) -> Path:
@@ -72,15 +79,24 @@ def choose(project_dir, record: dict | None, intent: str) -> dict:
     (422) a row with no sheet (not converged). The sheet files are written first and chosen.json last, each
     atomically, so a failure leaves the previous pick whole and readable or unreadable, never half-new."""
     if record is None:
-        raise ChooseRefusal("That comparison is no longer held: run the comparison again, then pick a row.", 409)
+        raise ChooseRefusal(
+            "That comparison is no longer held: run the comparison again, then pick a row.",
+            409,
+        )
     if record.get("status") != "done":
-        raise ChooseRefusal(f"The comparison is {record.get('status')}: pick a row once it is done.", 409)
+        raise ChooseRefusal(
+            f"The comparison is {record.get('status')}: pick a row once it is done.",
+            409,
+        )
     row = next((r for r in record.get("rows") or [] if r.get("intent") == intent), None)
     if row is None:
         raise ChooseRefusal(f"The comparison has no intent {intent}.", 404)
     sheet = row.get("sheet")
     if row.get("status") != "converged" or not isinstance(sheet, dict):
-        raise ChooseRefusal(f"Intent {intent} did not converge, so it has no control-settings sheet to keep.", 422)
+        raise ChooseRefusal(
+            f"Intent {intent} did not converge, so it has no control-settings sheet to keep.",
+            422,
+        )
 
     d = sheet_dir(project_dir)
     chosen = {
@@ -98,10 +114,16 @@ def choose(project_dir, record: dict | None, intent: str) -> dict:
     }
     with _WRITE_LOCK:
         d.mkdir(parents=True, exist_ok=True)
-        written = control_settings.write_sheet_files(sheet, d / SHEET_JSON, d / SHEET_CSV)
+        written = control_settings.write_sheet_files(
+            sheet, d / SHEET_JSON, d / SHEET_CSV
+        )
         # The sha256 of the bytes on disk, which `read_chosen` checks.
-        chosen["files"] = {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in written}
-        atomic_write_bytes(d / CHOSEN_FILE, (json.dumps(chosen, indent=2) + "\n").encode("utf-8"))
+        chosen["files"] = {
+            p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in written
+        }
+        atomic_write_bytes(
+            d / CHOSEN_FILE, (json.dumps(chosen, indent=2) + "\n").encode("utf-8")
+        )
     return chosen
 
 
@@ -115,21 +137,31 @@ def read_chosen(project_dir) -> dict | None:
     try:
         chosen = json.loads(path.read_text(encoding="utf-8"))
         if not isinstance(chosen, dict) or chosen.get("format") != FORMAT:
-            raise ChosenUnreadable("The picked control-settings sheet is of another format: pick the row again.")
+            raise ChosenUnreadable(
+                "The picked control-settings sheet is of another format: pick the row again."
+            )
         if not isinstance(chosen.get("fingerprint"), dict):
-            raise ChosenUnreadable("The picked control-settings sheet has no fingerprint: pick the row again.")
+            raise ChosenUnreadable(
+                "The picked control-settings sheet has no fingerprint: pick the row again."
+            )
         files = chosen["files"]
         for name in (SHEET_JSON, SHEET_CSV):
             if hashlib.sha256((d / name).read_bytes()).hexdigest() != files[name]:
-                raise ChosenUnreadable(f"{name} no longer matches the picked row: pick the row again.")
+                raise ChosenUnreadable(
+                    f"{name} no longer matches the picked row: pick the row again."
+                )
     except ChosenUnreadable:
         raise
     except (OSError, ValueError, KeyError, TypeError) as exc:
-        raise ChosenUnreadable(f"The picked control-settings sheet cannot be read: {exc}") from exc
+        raise ChosenUnreadable(
+            f"The picked control-settings sheet cannot be read: {exc}"
+        ) from exc
     return chosen
 
 
-def stale(chosen: dict | None, *, network_sha256: str | None, grid_code: str | None) -> str:
+def stale(
+    chosen: dict | None, *, network_sha256: str | None, grid_code: str | None
+) -> str:
     """The picked sheet against a campus run whose manifest holds `network_sha256` and was held to `grid_code`.
 
     ``"stale"`` when either is known on both sides and differs (the sheet's limits depend on the grid code);
@@ -138,7 +170,10 @@ def stale(chosen: dict | None, *, network_sha256: str | None, grid_code: str | N
     fp = chosen.get("fingerprint") if isinstance(chosen, dict) else None
     if not isinstance(fp, dict):
         return UNKNOWN
-    pairs = [(fp.get("network_sha256"), network_sha256), (fp.get("grid_code"), grid_code)]
+    pairs = [
+        (fp.get("network_sha256"), network_sha256),
+        (fp.get("grid_code"), grid_code),
+    ]
     if any(a is not None and b is not None and a != b for a, b in pairs):
         return STALE
     if any(a is None or b is None for a, b in pairs):
@@ -149,6 +184,8 @@ def stale(chosen: dict | None, *, network_sha256: str | None, grid_code: str | N
 def state(project_dir, *, network_sha256: str | None, grid_code: str | None) -> str:
     """`stale` of the project's pick as read from disk: ``"unknown"`` when there is none or it is unreadable."""
     try:
-        return stale(read_chosen(project_dir), network_sha256=network_sha256, grid_code=grid_code)
+        return stale(
+            read_chosen(project_dir), network_sha256=network_sha256, grid_code=grid_code
+        )
     except ChosenUnreadable:
         return UNKNOWN
