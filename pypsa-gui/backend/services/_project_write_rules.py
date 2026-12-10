@@ -228,6 +228,7 @@ PUT    /api/projects/{name}/flow/energization  write path:name
 PUT    /api/projects/{name}/flow/scope  write path:name
 POST   /api/projects/{name}/intent-comparison  write path:name
 POST   /api/projects/{name}/intent-comparison/abort  write path:name
+POST   /api/projects/{name}/intent-comparison/choose  write path:name
 PUT    /api/projects/{name}/layout  write path:name
 PUT    /api/projects/{name}/map_layout  write path:name
 POST   /api/projects/{name}/map_layout/import  write path:name
