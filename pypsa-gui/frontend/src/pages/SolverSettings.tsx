@@ -29,6 +29,9 @@ import { ScopeCards } from '../components/flowScope/ScopeCards'
 import { useLoadFlowOn, useN1On } from '../components/flowScope/useFlowScope'
 import { ScopeGate } from '../components/flowScope/ScopeGate'
 import { takeImprovePrefill, useImprovePrefillStore } from './hubDesign/improvePrefill'
+import { StudyBasisTable } from '../components/studyBasis/StudyBasis'
+import { hasStudyChain } from './scenarioBundle/bundleWords'
+import { useHubTemplate } from './hubDesign/useHubData'
 
 // Two-tier UI: a "common" form per-solver covering ~6 parameters most users
 // touch, and an "advanced" key:value table that flows straight into
@@ -174,6 +177,8 @@ export default function SolverSettings() {
   const qc = useQueryClient()
   const currentProject = useUIStore(s => s.currentProject)
   const { data: cfg } = useQuery({ queryKey: nk(currentProject, 'solverConfig'), queryFn: simulationApi.getSolverConfig })
+  // DC chain 40b: the study basis table shows on a study-chain template only.
+  const studyChain = hasStudyChain(useHubTemplate().template?.id)
   const { data: solvers } = useQuery({ queryKey: ['checkSolvers'], queryFn: simulationApi.checkSolvers })
   const [draft, setDraft] = useState<SolverConfig | null>(null)
   // The reliability goal's editor (W3b-R): what was typed, per field. Valid
@@ -999,6 +1004,7 @@ export default function SolverSettings() {
 
       {/* ── Value of Lost Load (VOLL) ────────────────────────── */}
       <ReliabilityAssumptions draft={draft} patch={patch} goal={goal} goalEdits={goalEdits}
+        studyBasis={studyChain ? <StudyBasisTable /> : undefined}
         unsaved={improveFill && !improveFill.saved ? { voll: improveFill.voll, goal: improveFill.goal } : undefined}
         onGoalEdits={e => {
           setGoalEdits(e)
@@ -1625,9 +1631,11 @@ function goalFromDraft(d: SolverConfig): ReliabilityGoal {
 // tested) without mounting the whole settings page: this component is pure
 // `(draft, patch)` with no hooks of its own.
 export function ReliabilityAssumptions({
-  draft, patch, goal = null, goalEdits = {}, onGoalEdits, unsaved, children,
+  draft, patch, goal = null, goalEdits = {}, onGoalEdits, unsaved, studyBasis, children,
 }: {
   draft: SolverConfig
+  /** The study basis table (DC chain 40b), on a study-chain template only. */
+  studyBasis?: ReactNode
   /** Sub-blocks shown after the reserve margin (DC 22: Cover the loss of a unit). */
   children?: ReactNode
   /** Filled in from an Improve card and not saved yet (template-e2e 22). */
@@ -1684,6 +1692,8 @@ export function ReliabilityAssumptions({
               goal={goal ?? goalFromDraft(draft)} edits={edits} onChange={onEdits}
               co2Limit={draft.co2_limit_t_per_yr ?? null} cfeShare={draft.min_cfe_share ?? null} />
           </div>
+          {/* DC chain 40b: the criteria the study chain judges, beside the goal they share. */}
+          {studyBasis && <div id="solver-study-basis" className="mb-2">{studyBasis}</div>}
           {ensTargetWarning(ensShown) && (
             <p className="text-[10px] text-danger mt-1">
               {ensTargetWarning(ensShown)}

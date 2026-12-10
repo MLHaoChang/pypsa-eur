@@ -21,6 +21,7 @@ import MODEL_NAMES from '../../../catalogue/modelNames.generated.json'
 import { GOAL_KEY_KEPT, GOAL_KEY_SITE_TYPE, GOAL_KEY_TEMPLATE, GOAL_KEY_TYPED } from './goalCardWords'
 import { nk } from '../../../utils/queryKeys'
 import { flowScopeKey } from '../../../components/flowScope/useFlowScope'
+import { studyBasisApi } from '../../../api/studyChain'
 
 vi.mock('../../../api/simulation', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../../api/simulation')>()
@@ -530,5 +531,25 @@ describe('GoalCard carbon-free energy target (DC study chain 24)', () => {
     expect(screen.getByTestId('hub-goal-cfe').getAttribute('aria-describedby')).toBe(err.id)
     expect(screen.queryByTestId('hub-goal-error')).toBeNull()
     expect((screen.getByTestId('hub-goal-save') as HTMLButtonElement).disabled).toBe(true)
+  })
+})
+
+describe('GoalCard: what this study must meet (DC chain 40b)', () => {
+  it('a study-chain template shows the study basis card', async () => {
+    const spy = vi.spyOn(studyBasisApi, 'get').mockResolvedValue({ basis: null, default: false, problem: 'unreadable' })
+    mount()
+    expect(await screen.findByTestId('study-basis-card')).toBeTruthy()
+    await waitFor(() => expect(spy).toHaveBeenCalledWith('Demo'))
+    spy.mockRestore()
+  })
+  it('another template shows none and reads nothing', async () => {
+    vi.mocked(resultsApi.getEhTemplate).mockResolvedValue({ ...DC_TEMPLATE, id: 'eh_hospital' })
+    const spy = vi.spyOn(studyBasisApi, 'get')
+    mount()
+    await screen.findByTestId('hub-goal-run-hint')
+    await act(async () => {})
+    expect(screen.queryByTestId('study-basis-card')).toBeNull()
+    expect(spy).not.toHaveBeenCalled()
+    spy.mockRestore()
   })
 })
