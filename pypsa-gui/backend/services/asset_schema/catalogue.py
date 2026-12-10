@@ -382,3 +382,23 @@ def model_names() -> dict[str, dict[str, str]]:
     for e in entries():
         out.setdefault(e.scope, {})[e.model_name] = e.plain_name
     return out
+
+
+# Solver output names: result columns the optimiser writes, not inputs, so the
+# Parameter catalogue holds no entry. The generator emits them as scope "Output"
+# (EC06-GEN-1) so the raw-name guard and the plain-name helpers cover them.
+OUTPUT_SCOPE = "Output"
+OUTPUT_NAMES: dict[str, str] = {
+    "p_nom_opt": "Optimised capacity",
+    "s_nom_opt": "Optimised rating",
+    "e_nom_opt": "Optimised energy capacity",
+    "p_nom_mw": "Capacity",
+    "s_nom_a": "Rating, first scenario",
+    "s_nom_b": "Rating, second scenario",
+    "annuitised_capital_cost": "Yearly capital cost",
+}
+
+
+def output_names() -> dict[str, str]:
+    """Solver output name → plain name, written under scope `Output` in `modelNames.generated.json`."""
+    return dict(OUTPUT_NAMES)

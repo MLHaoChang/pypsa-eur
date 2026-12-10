@@ -3,7 +3,7 @@
 
 # 60 — "Dispatch saved from load flow" can show after an LP-only re-solve
 
-Status: ready-for-agent
+Status: done
 Model: claude-sonnet-5-5
 Review: GK A
 Blocked by: none

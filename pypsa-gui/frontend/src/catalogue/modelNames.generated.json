@@ -181,6 +181,15 @@
     "rated_mva": "Rated apparent power",
     "sign": "Sign"
   },
+  "Output": {
+    "annuitised_capital_cost": "Yearly capital cost",
+    "e_nom_opt": "Optimised energy capacity",
+    "p_nom_mw": "Capacity",
+    "p_nom_opt": "Optimised capacity",
+    "s_nom_a": "Rating, first scenario",
+    "s_nom_b": "Rating, second scenario",
+    "s_nom_opt": "Optimised rating"
+  },
   "ShuntImpedance": {
     "b": "Susceptance",
     "bus": "Connected to",

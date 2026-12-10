@@ -3472,7 +3472,8 @@ def _get_results_workbook_views(n, user: User):
     from services import chat_tools
     from services.flow_scope import CARD_BY_ID
     from services.result_views import _probe
-    from services.results_workbook.registry import resolve_views, workbook_views
+    from services.results_workbook.registry import (
+        WORKBOOK_LABELS, resolve_views, workbook_label, workbook_views)
 
     default = set(resolve_views(_workbook_scope(n, _workbook_template())))
     solved = _dispatch_ready(n)  # before a solve every tab is empty, whatever its probe reads
@@ -3494,7 +3495,8 @@ def _get_results_workbook_views(n, user: User):
         for v in workbook_views():
             status = (_probe(v)[0] if solved else "no_data" if from_study is None
                       else "available" if v.label in from_study else "no_data")
-            rows.append({"view_id": v.view_id, "label": v.label, "card": v.card,
+            rows.append({"view_id": v.view_id, "label": workbook_label(v),
+                         "renamed": v.view_id in WORKBOOK_LABELS, "card": v.card,
                          "card_label": CARD_BY_ID[v.card].label, "selected": v.view_id in default,
                          "available": status == "available",
                          "reason": None if status == "available" or blocked else _WORKBOOK_NO_DATA.get(

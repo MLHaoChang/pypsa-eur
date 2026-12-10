@@ -67,7 +67,10 @@ function indexOf(names: ModelNameMap): NameIndex {
   return ix
 }
 
-const DEFAULT_NAMES = generated as ModelNameMap
+// The `Output` scope (solver output names, EC06-GEN-1) is for UI copy; the chat's
+// display replacement and its backend mirror keep input names only.
+const { Output: _outputNames, ...INPUT_NAMES } = generated as ModelNameMap
+const DEFAULT_NAMES: ModelNameMap = INPUT_NAMES
 
 /** The catalogue's plain name of `key` on class or scope `cls`. */
 export function plainNameOf(cls: string, key: string): string | undefined {

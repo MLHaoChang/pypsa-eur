@@ -37,6 +37,7 @@ def compute_lcoh(n, cfg, *, result_df, price_limit=...):
     import math
 
     import pandas as _pd
+    from services.compare.economics import hourly_marginal_cost
     from services.solver_service import fom_per_horizon
     from services.solver.periodized_costs import periodized_cost_view
 
@@ -256,7 +257,17 @@ def compute_lcoh(n, cfg, *, result_df, price_limit=...):
         # Variable OPEX (€): Σ |p0| × marginal_cost × weight. Use |p0| so
         # reverse-flow snapshots still attract their marginal cost (PyPSA's
         # convention).
-        vom_cost = float((disp.abs() * mc * weights).sum()) if mc > 0 else 0.0
+        # Reports 12: an hourly VOM (`links_t.marginal_cost`) prices each hour as the LP does,
+        # the same read as compare/economics.py's per-asset LCOH; a non-finite one books none,
+        # as there. The static column otherwise.
+        hourly_mc = hourly_marginal_cost(n, "links", name, sns)
+        if hourly_mc is not None:
+            vom_t = disp.abs() * hourly_mc * weights
+            if not math.isfinite(float(vom_t.sum())):
+                vom_t = disp.abs() * 0.0
+        else:
+            vom_t = disp.abs() * (mc if mc > 0 else 0.0) * weights
+        vom_cost = float(vom_t.sum())
 
         # Electricity input cost: bus0 marginal price × consume_t × weight.
         bus0 = links_df.at[name, "bus0"] if "bus0" in links_df.columns else None
@@ -303,7 +314,7 @@ def compute_lcoh(n, cfg, *, result_df, price_limit=...):
                 # H₂ (energy) on the generators basis; VOM/elec (cost) on objective.
                 weighted_consume_p = consume_p * energy_weights_p
                 h2_p_mwh = float(weighted_consume_p.sum()) * eff
-                vom_p = float((disp[mask].abs() * mc * weights_p).sum()) if mc > 0 else 0.0
+                vom_p = float(vom_t[mask].sum())
                 elec_p = 0.0
                 if bus_prices is not None and bus0 is not None and bus0 in bus_prices.columns:
                     try:

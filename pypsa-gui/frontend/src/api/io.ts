@@ -4,6 +4,8 @@ import type { ImportSummary } from './types'
 export interface ResultsWorkbookView {
   view_id: string; label: string; card: string; card_label: string; selected: boolean
   available: boolean; reason: string | null
+  /** The label is the workbook's own name for the view, not the Results tab's. */
+  renamed?: boolean
 }
 
 /** The run a results workbook holds: the latest completed run; null when none is recorded. */

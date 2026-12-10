@@ -68,6 +68,8 @@ describe('LockBanner', () => {
 
     expect(bannerText()).toMatch(/ada@example\.com is currently editing this project/i)
     expect(bannerText()).toMatch(/lock is released/i)
+    expect(bannerText()).toContain('editing this project. Your changes are disabled until the lock is released.')
+    expect(bannerText()).not.toContain('\u2014')
   })
 
   it('falls back to "another user" only when the lock reason has no known holder', () => {
@@ -78,6 +80,7 @@ describe('LockBanner', () => {
     render(<LockBanner />)
 
     expect(bannerText()).toMatch(/another user is editing this project/i)
+    expect(bannerText()).not.toContain('\u2014')
   })
 
   it('prefers the solving reason over a stale lock holder', () => {

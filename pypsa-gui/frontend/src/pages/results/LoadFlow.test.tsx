@@ -213,6 +213,16 @@ it('shows real loss figures when losses were modelled, including a computed zero
   expect(lossesPills(queryAllByText('Not modelled'))).toHaveLength(0)
 })
 
+it('hides the transmission-losses card, and its Solver settings advice, on a network without branches', async () => {
+  vi.mocked(resultsEvidenceApi.loadflow).mockResolvedValue({ status: 'unavailable', unavailable_kind: 'no_ac_branches', message: 'This network has no lines or transformers.' })
+  vi.mocked(networkApi.getLines).mockResolvedValue([])
+  vi.mocked(resultsApi.getLineResults).mockResolvedValue({ index: [], columns: [], data: [] } as never)
+  const { findAllByText, queryByRole, queryByText } = renderPage()
+  expect((await findAllByText('Not applicable')).length).toBe(1)
+  expect(queryByText('Transmission losses')).toBeNull()
+  expect(queryByRole('button', { name: 'Turn on in Solver settings' })).toBeNull()
+})
+
 it('says branch loading does not apply when the network has no lines or transformers', async () => {
   vi.mocked(resultsEvidenceApi.loadflow).mockResolvedValue({ status: 'unavailable', unavailable_kind: 'no_ac_branches', message: 'This network has no lines or transformers.' })
   vi.mocked(networkApi.getLines).mockResolvedValue([])
