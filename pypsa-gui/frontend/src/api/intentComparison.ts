@@ -77,10 +77,7 @@ export const intentComparisonApi = {
     client.post<IntentJob>(base(project), body, quiet).then(r => r.data),
   /** null: no comparison has run for this project. */
   get: (project: string) =>
-    client.get<IntentJob>(base(project), quiet).then(r => r.data).catch(e => {
-      if ((e as { response?: { status?: number } })?.response?.status === 404) return null
-      throw e
-    }),
+    client.get<IntentJob | null>(base(project), quiet).then(r => r.data ?? null),
   /** `link`: the link the user chose; `pq` is then that link's, the values a run on it takes. */
   defaults: (project: string, link?: string) =>
     client.get<IntentInputDefaults>(`${base(project)}/defaults`, { ...quiet, params: link ? { link } : undefined })

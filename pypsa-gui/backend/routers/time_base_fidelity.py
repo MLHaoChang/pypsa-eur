@@ -23,6 +23,19 @@ NOT_LINKED = "This project does not use linked representative days, so there is 
 
 
 @router.get("/{name}/time-base-fidelity")
+def read_time_base_fidelity(proj: AuthorizedProject = ProjectAccessDep) -> dict:
+    """The HTTP view: a project without linked days is an expected state, answered 200 `state: not_linked`.
+
+    `get_time_base_fidelity` keeps raising the typed 409 for the chat tool, which maps `error_kind` to its own error."""
+    try:
+        return get_time_base_fidelity(proj)
+    except HTTPException as exc:
+        d = exc.detail
+        if exc.status_code == 409 and isinstance(d, dict) and d.get("error_kind") == "time_base_not_linked":
+            return {"state": "not_linked", **d}
+        raise
+
+
 def get_time_base_fidelity(proj: AuthorizedProject = ProjectAccessDep) -> dict:
     from services.adequacy.stress import StressValidationError
 

@@ -3,7 +3,7 @@
 
 # 409/404 on every load of a DC project
 
-Status: ready-for-agent
+Status: done
 Type: bug
 Model: Sonnet. Review: GK B.
 Size: S

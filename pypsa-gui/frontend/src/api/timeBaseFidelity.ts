@@ -70,6 +70,8 @@ export interface TimeBaseFidelity {
 /** The route's refusal kind for a project that does not use linked days: the view does not apply, so it shows nothing. */
 export const NOT_LINKED_KIND = 'time_base_not_linked'
 
+interface NotLinked { state: 'not_linked'; error_kind: string; message: string }
+
 export class FidelityRefusal extends Error {
   constructor(message: string, readonly status: number | null, readonly kind: string | null = null) {
     super(message)
@@ -90,6 +92,10 @@ function refusalText(e: unknown): FidelityRefusal {
 
 export const timeBaseFidelityApi = {
   get: (project: string) =>
-    client.get<TimeBaseFidelity>(`/projects/${encodeURIComponent(project)}/time-base-fidelity`)
-      .then(r => r.data, e => { throw refusalText(e) }),
+    client.get<TimeBaseFidelity | NotLinked>(`/projects/${encodeURIComponent(project)}/time-base-fidelity`)
+      .then(r => {
+        // An expected state answered 200 (no 4xx in the console); the views keep reading it as the refusal.
+        if ('state' in r.data && r.data.state === 'not_linked') throw new FidelityRefusal(r.data.message, 409, NOT_LINKED_KIND)
+        return r.data as TimeBaseFidelity
+      }, e => { throw refusalText(e) }),
 }

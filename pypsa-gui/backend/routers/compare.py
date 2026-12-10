@@ -807,13 +807,11 @@ def post_intent_comparison(
 
 
 @router.get("/{name}/intent-comparison")
-def get_intent_comparison(project: AuthorizedProject = ProjectAccessDep) -> dict:
+def get_intent_comparison(project: AuthorizedProject = ProjectAccessDep) -> dict | None:
+    """`null` (200) while no comparison has run: an expected state, not an error (route-noise issue 15)."""
     from services.compare import intent_jobs
 
-    rec = intent_jobs.get(project.uuid)
-    if rec is None:
-        raise HTTPException(404, "No intent comparison has been run for this project.")
-    return rec
+    return intent_jobs.get(project.uuid)
 
 
 @router.post("/{name}/intent-comparison/abort")
