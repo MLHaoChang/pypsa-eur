@@ -9,7 +9,6 @@ read-back is not completed.
 
 import base64
 
-import pytest
 
 from harness import effect_map, outcomes, series_readback
 from services import chat_tools
@@ -34,13 +33,20 @@ def test_an_upload_read_back_as_sent_is_completed(baseline, harness):
     result = _stream(
         harness,
         "upload_timeseries",
-        {"component": "generators", "name": "G1", "attribute": "p_max_pu", "csv_content": CSV},
+        {
+            "component": "generators",
+            "name": "G1",
+            "attribute": "p_max_pu",
+            "csv_content": CSV,
+        },
     )
     assert _outcome(result)["outcome"] == "completed", _outcome(result)
     assert _outcome(result)["counts"]["done"] == 1
 
 
-def test_an_upload_the_store_holds_wrongly_is_not_completed(baseline, harness, monkeypatch):
+def test_an_upload_the_store_holds_wrongly_is_not_completed(
+    baseline, harness, monkeypatch
+):
     real = chat_tools.DISPATCHERS["upload_timeseries"]
 
     def lies(**kwargs):
@@ -54,7 +60,12 @@ def test_an_upload_the_store_holds_wrongly_is_not_completed(baseline, harness, m
     result = _stream(
         harness,
         "upload_timeseries",
-        {"component": "generators", "name": "G1", "attribute": "p_max_pu", "csv_content": CSV},
+        {
+            "component": "generators",
+            "name": "G1",
+            "attribute": "p_max_pu",
+            "csv_content": CSV,
+        },
     )
     assert _outcome(result)["outcome"] != "completed", _outcome(result)
     # Something changed, but nothing as asked: the row-write rule (H8).
@@ -63,12 +74,19 @@ def test_an_upload_the_store_holds_wrongly_is_not_completed(baseline, harness, m
 
 def test_a_success_return_that_stored_nothing_is_failed(baseline, harness, monkeypatch):
     monkeypatch.setitem(
-        chat_tools.DISPATCHERS, "upload_timeseries", lambda **kw: {"rows": 2, "columns": 1}
+        chat_tools.DISPATCHERS,
+        "upload_timeseries",
+        lambda **kw: {"rows": 2, "columns": 1},
     )
     result = _stream(
         harness,
         "upload_timeseries",
-        {"component": "generators", "name": "G1", "attribute": "p_max_pu", "csv_content": CSV},
+        {
+            "component": "generators",
+            "name": "G1",
+            "attribute": "p_max_pu",
+            "csv_content": CSV,
+        },
     )
     assert _outcome(result)["outcome"] == "failed", _outcome(result)
 
@@ -82,19 +100,28 @@ def test_a_handler_supplied_outcome_is_dropped(baseline, harness, monkeypatch):
     result = _stream(
         harness,
         "upload_timeseries",
-        {"component": "generators", "name": "G1", "attribute": "p_max_pu", "csv_content": CSV},
+        {
+            "component": "generators",
+            "name": "G1",
+            "attribute": "p_max_pu",
+            "csv_content": CSV,
+        },
     )
     assert _outcome(result)["outcome"] == "failed", _outcome(result)
 
 
-def test_a_delete_is_completed_only_when_the_series_is_gone(baseline, harness, monkeypatch):
+def test_a_delete_is_completed_only_when_the_series_is_gone(
+    baseline, harness, monkeypatch
+):
     chat_tools.upload_timeseries("generators", "G1", "p_max_pu", CSV)
     real = chat_tools.DISPATCHERS["delete_timeseries"]
     monkeypatch.setitem(chat_tools.DISPATCHERS, "delete_timeseries", lambda **kw: None)
     args = {"component": "generators", "name": "G1", "attribute": "p_max_pu"}
     assert _outcome(_stream(harness, "delete_timeseries", args))["outcome"] == "failed"
     monkeypatch.setitem(chat_tools.DISPATCHERS, "delete_timeseries", real)
-    assert _outcome(_stream(harness, "delete_timeseries", args))["outcome"] == "completed"
+    assert (
+        _outcome(_stream(harness, "delete_timeseries", args))["outcome"] == "completed"
+    )
 
 
 def test_a_generated_constant_profile_reads_back_at_its_peak(baseline, harness):
@@ -105,10 +132,15 @@ def test_a_generated_constant_profile_reads_back_at_its_peak(baseline, harness):
         "profile": "constant",
         "peak": 0.4,
     }
-    assert _outcome(_stream(harness, "generate_exemplary_timeseries", args))["outcome"] == "completed"
+    assert (
+        _outcome(_stream(harness, "generate_exemplary_timeseries", args))["outcome"]
+        == "completed"
+    )
 
 
-def test_a_generated_profile_at_the_wrong_level_is_not_completed(baseline, harness, monkeypatch):
+def test_a_generated_profile_at_the_wrong_level_is_not_completed(
+    baseline, harness, monkeypatch
+):
     real = chat_tools.DISPATCHERS["generate_exemplary_timeseries"]
 
     def wrong(**kwargs):
@@ -123,7 +155,10 @@ def test_a_generated_profile_at_the_wrong_level_is_not_completed(baseline, harne
         "profile": "constant",
         "peak": 0.4,
     }
-    assert _outcome(_stream(harness, "generate_exemplary_timeseries", args))["outcome"] != "completed"
+    assert (
+        _outcome(_stream(harness, "generate_exemplary_timeseries", args))["outcome"]
+        != "completed"
+    )
 
 
 def test_a_multi_column_generator_upload_is_completed(baseline, harness):
@@ -135,32 +170,62 @@ def test_a_multi_column_generator_upload_is_completed(baseline, harness):
     assert _outcome(result)["outcome"] == "completed", _outcome(result)
 
 
-def test_a_multi_column_load_upload_that_stored_nothing_is_failed(baseline, harness, monkeypatch):
-    monkeypatch.setitem(chat_tools.DISPATCHERS, "upload_load_profile", lambda **kw: {"matched": ["L1"]})
-    csv = base64.b64encode(b"snapshot,L1\n2026-01-01 00:00,3\n2026-01-01 01:00,4\n").decode()
-    assert _outcome(_stream(harness, "upload_load_profile", {"csv_content_b64": csv}))["outcome"] == "failed"
+def test_a_multi_column_load_upload_that_stored_nothing_is_failed(
+    baseline, harness, monkeypatch
+):
+    monkeypatch.setitem(
+        chat_tools.DISPATCHERS, "upload_load_profile", lambda **kw: {"matched": ["L1"]}
+    )
+    csv = base64.b64encode(
+        b"snapshot,L1\n2026-01-01 00:00,3\n2026-01-01 01:00,4\n"
+    ).decode()
+    assert (
+        _outcome(_stream(harness, "upload_load_profile", {"csv_content_b64": csv}))[
+            "outcome"
+        ]
+        == "failed"
+    )
 
 
 def test_an_unreadable_file_is_uncertain_not_completed(baseline):
     note = series_readback.note(
         "upload_timeseries",
-        {"component": "generators", "name": "G1", "attribute": "p_max_pu", "csv_content": ""},
+        {
+            "component": "generators",
+            "name": "G1",
+            "attribute": "p_max_pu",
+            "csv_content": "",
+        },
     )
     assert outcomes.project_write(note)["outcome"] == "uncertain"
 
 
 def test_a_changed_static_cell_is_an_extra_edit(baseline):
-    args = {"component": "generators", "name": "G1", "attribute": "p_max_pu", "csv_content": CSV}
+    args = {
+        "component": "generators",
+        "name": "G1",
+        "attribute": "p_max_pu",
+        "csv_content": CSV,
+    }
     note = outcomes.note_write("upload_timeseries", args)
     chat_tools.upload_timeseries(**args)
-    PyPSAService.get_active_context().network.generators.loc["G1", "marginal_cost"] = 99.0
+    PyPSAService.get_active_context().network.generators.loc["G1", "marginal_cost"] = (
+        99.0
+    )
     verdict = outcomes.project_write(note)
-    assert verdict["outcome"] == "partial" and verdict["reason"] == "extra_edits", verdict
+    assert verdict["outcome"] == "partial" and verdict["reason"] == "extra_edits", (
+        verdict
+    )
 
 
 def test_a_raising_handler_with_nothing_changed_is_failed(baseline):
     note = outcomes.note_write(
         "upload_timeseries",
-        {"component": "generators", "name": "G1", "attribute": "p_max_pu", "csv_content": CSV},
+        {
+            "component": "generators",
+            "name": "G1",
+            "attribute": "p_max_pu",
+            "csv_content": CSV,
+        },
     )
     assert outcomes.project_raised(note)["outcome"] == "failed"

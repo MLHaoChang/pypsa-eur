@@ -113,7 +113,13 @@ def note(tool: str, args: dict) -> dict:
             state = outcomes._live_state(ctx)
     except Exception:  # noqa: BLE001 - no note reads uncertain later
         return {"tool": tool, "error": True}
-    return {"tool": tool, "ctx": ctx, "items": items, "revision": revision, "state": state}
+    return {
+        "tool": tool,
+        "ctx": ctx,
+        "items": items,
+        "revision": revision,
+        "state": state,
+    }
 
 
 def read(note_: dict | None) -> dict:
@@ -137,7 +143,9 @@ def read(note_: dict | None) -> dict:
                 key = (item["list"], item["attr"], item["name"])
                 stored = user_ts.get(key)
                 table = getattr(n, f"{item['list']}_t", None)
-                frame = getattr(table, item["attr"], None) if table is not None else None
+                frame = (
+                    getattr(table, item["attr"], None) if table is not None else None
+                )
                 in_table = frame is not None and item["name"] in frame.columns
                 rows["/".join(key)] = {
                     "stored": None if stored is None else stored.copy(),
@@ -199,10 +207,16 @@ def _allowed(path: str, named: set[tuple[str, str, str]]) -> bool:
     series tables it reapplies, and provenance."""
     if path in ("/snapshots", "/snapshot_weightings", "/investment_period_weightings"):
         return True
-    if path.endswith("@series") or path.startswith("/user_ts/$meta") or path.startswith("/meta"):
+    if (
+        path.endswith("@series")
+        or path.startswith("/user_ts/$meta")
+        or path.startswith("/meta")
+    ):
         return True
     parts = path.split("/")
-    return path.startswith("/user_ts/") and len(parts) == 5 and tuple(parts[2:5]) in named
+    return (
+        path.startswith("/user_ts/") and len(parts) == 5 and tuple(parts[2:5]) in named
+    )
 
 
 def classify(note_: dict | None, read_: dict | None) -> dict:
@@ -256,7 +270,9 @@ def classify(note_: dict | None, read_: dict | None) -> dict:
         return out("uncertain", "not_comparable", counts=counts, paths_not_done=paths)
     if not done and not_done:
         if diff:
-            return out("uncertain", "not_as_requested", counts=counts, paths_not_done=paths)
+            return out(
+                "uncertain", "not_as_requested", counts=counts, paths_not_done=paths
+            )
         return out("failed", counts=counts, paths_not_done=paths)
     named = {(i["list"], i["attr"], i["name"]) for i in items}
     extra = [p for p in diff if not _allowed(p, named)]
