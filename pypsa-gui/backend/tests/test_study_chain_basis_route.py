@@ -111,12 +111,13 @@ def test_an_unreadable_solver_config_is_a_409_and_writes_nothing(
     client, api_project, project_storage_dir
 ):
     name, d = _project(api_project, project_storage_dir, "basis_badcfg")
-    boundary = _basis(client, name)["basis"]["boundary"]
+    boundary = {**_basis(client, name)["basis"]["boundary"], "note": "x"}
     (d / "solver_config.json").write_text("{not json")
     before = _meta(d)
     for r in (
         client.put(_criterion_url(name, "thd"), json={"value": 2.0, "note": "x"}),
         client.put(_boundary_url(name), json=boundary),
+        client.delete(_criterion_url(name, "thd")),
     ):
         assert r.status_code == 409, r.text
         assert "solver settings" in r.json()["detail"]["message"]
@@ -140,46 +141,105 @@ def test_a_busy_store_is_a_409_and_writes_nothing(
     assert _meta(d) == before
 
 
-def test_a_harness_run_refuses_both_writes(
-    client, api_project, project_storage_dir, monkeypatch
+BOUNDARY = {
+    "poc": None,
+    "assets_in": ["everything"],
+    "assets_out": [],
+    "grid_role": "both",
+    "note": "x",
+}
+
+
+def _three_writes(client, name):
+    """The three basis writes, each well formed, so only a gate refuses."""
+    return (
+        client.put(_criterion_url(name, "thd"), json={"value": 2.0, "note": "x"}),
+        client.put(_boundary_url(name), json=BOUNDARY),
+        client.delete(_criterion_url(name, "thd")),
+    )
+
+
+def test_a_harness_run_refuses_every_write(
+    client, api_project, project_storage_dir, monkeypatch, no_store
 ):
     from services import harness_locks
 
     name, d = _project(api_project, project_storage_dir, "basis_harness")
-    boundary = _basis(client, name)["basis"]["boundary"]
     before = _meta(d)
     monkeypatch.setattr(harness_locks, "refuses", lambda uuid: True)
-    for r in (
-        client.put(_criterion_url(name, "thd"), json={"value": 2.0, "note": "x"}),
-        client.put(_boundary_url(name), json=boundary),
-    ):
+    for r in _three_writes(client, name):
         assert r.status_code == 409
         assert r.json()["detail"]["error_kind"] == "project_locked"
     assert _meta(d) == before
 
 
-def test_a_viewer_cannot_write_the_basis(world, as_user):
+def test_a_viewer_cannot_write_the_basis(world, as_user, no_store):
     viewer = as_user(world["viewer"])
-    name = world["project"]
-    r = viewer.put(_criterion_url(name, "thd"), json={"value": 2.0, "note": "x"})
-    assert r.status_code in (403, 404)
-    r = viewer.put(_boundary_url(name), json={"poc": None})
-    assert r.status_code in (403, 404)
+    before = (world["path"] / "metadata.json").read_bytes()
+    for r in _three_writes(viewer, world["project"]):
+        assert r.status_code in (403, 404)
+    assert (world["path"] / "metadata.json").read_bytes() == before
 
 
-def test_another_editors_lock_refuses_both_writes(world, as_user):
+def test_another_editors_lock_refuses_every_write(world, as_user, no_store):
     name = world["project"]
     editor = as_user(world["editor"])
     assert editor.post(f"/api/projects/{name}/lock").status_code == 200
     other = gate._member(world["session_local"], gate._org_of(world))
     gate._grant(world["session_local"], name, other, "editor", by=world["editor"])
-    client = as_user(other)
-    for r in (
-        client.put(_criterion_url(name, "thd"), json={"value": 2.0, "note": "x"}),
-        client.put(_boundary_url(name), json={"poc": None}),
-    ):
+    before = (world["path"] / "metadata.json").read_bytes()
+    for r in _three_writes(as_user(other), name):
         assert r.status_code == 409
         assert r.json()["detail"]["error_kind"] == "project_locked"
+    assert (world["path"] / "metadata.json").read_bytes() == before
+
+
+@pytest.mark.parametrize("cid", ["thd", "frequency_band"])
+def test_delete_of_a_criterion_at_its_default_is_a_200_that_writes_nothing(
+    client, api_project, project_storage_dir, cid
+):
+    name, d = _project(api_project, project_storage_dir, f"basis_noop_{cid}")
+    client.put(_criterion_url(name, "pst"), json={"value": 0.5, "note": "x"})
+    before = _meta(d)
+    r = client.delete(_criterion_url(name, cid))
+    assert r.status_code == 200 and r.json() == _basis(client, name)
+    assert _meta(d) == before
+
+
+def test_a_boundary_without_why_is_a_422_before_the_store(
+    client, api_project, project_storage_dir, no_store
+):
+    name, d = _project(api_project, project_storage_dir, "basis_nowhy")
+    before = _meta(d)
+    for note in ("", "  "):
+        r = client.put(_boundary_url(name), json={**BOUNDARY, "note": note})
+        assert r.status_code == 422 and "says why" in r.json()["detail"]["message"]
+    assert _meta(d) == before
+
+
+def test_echoing_get_never_stores_the_derived_fields(
+    client, api_project, project_storage_dir
+):
+    """C7 for `overridden` and `defaults`: a client that echoes GET's block
+    into both PUTs stores neither, and GET answers them unchanged."""
+    name, d = _project(api_project, project_storage_dir, "basis_derived")
+    client.put(_criterion_url(name, "thd"), json={"value": 2.0, "note": "x"})
+    got = _basis(client, name)
+    derived = {"overridden": got["overridden"], "defaults": got["defaults"]}
+    r = client.put(
+        _boundary_url(name), json={**got["basis"]["boundary"], "note": "y", **derived}
+    )
+    assert r.status_code == 200, r.text
+    r = client.put(
+        _criterion_url(name, "pst"), json={"value": 0.5, "note": "z", **derived}
+    )
+    assert r.status_code == 200, r.text
+    stored = json.loads((d / "metadata.json").read_text())["study_chain"]
+    text = json.dumps(stored)
+    assert '"overridden"' not in text and '"defaults"' not in text
+    after = _basis(client, name)
+    assert after["overridden"] == ["pst", "thd"]
+    assert after["defaults"]["thd"] == got["defaults"]["thd"]
 
 
 def test_get_then_put_the_boundary_echoes_it(client, api_project, project_storage_dir):
@@ -267,10 +327,11 @@ def test_an_invalid_stored_basis_is_a_409_on_both_writes_and_is_kept(
     name, d = _project(api_project, project_storage_dir, "basis_invalid")
     _store_invalid(d)
     before = _meta(d)
-    boundary = {"poc": None, "assets_in": [], "assets_out": [], "grid_role": "both"}
+    boundary = {**BOUNDARY, "assets_in": []}
     for r in (
         client.put(_criterion_url(name, "thd"), json={"value": 2.0, "note": "x"}),
         client.put(_boundary_url(name), json=boundary),
+        client.delete(_criterion_url(name, "thd")),
     ):
         assert r.status_code == 409
         assert "stored study basis is invalid" in r.json()["detail"]["message"]
@@ -283,7 +344,7 @@ def test_unbuildable_settings_are_a_409_on_both_writes_and_get_still_reads(
     """C3: a CFE share above 1 cannot be built; GET answers 200 with the
     problem, and both writes refuse with 409 and store nothing."""
     name, d = _project(api_project, project_storage_dir, "basis_unbuildable")
-    boundary = _basis(client, name)["basis"]["boundary"]
+    boundary = {**_basis(client, name)["basis"]["boundary"], "note": "x"}
     config = json.loads((d / "solver_config.json").read_text())
     (d / "solver_config.json").write_text(json.dumps({**config, "min_cfe_share": 2}))
     got = client.get(f"/api/projects/{name}/study-chain")
@@ -294,6 +355,7 @@ def test_unbuildable_settings_are_a_409_on_both_writes_and_get_still_reads(
     for r in (
         client.put(_criterion_url(name, "thd"), json={"value": 2.0, "note": "x"}),
         client.put(_boundary_url(name), json=boundary),
+        client.delete(_criterion_url(name, "thd")),
     ):
         assert r.status_code == 409 and "min_cfe_share" in r.json()["detail"]["message"]
     assert _meta(d) == before

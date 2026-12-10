@@ -554,10 +554,20 @@ def override_criterion(project_dir, cid: str, value: Any, note: str) -> dict:
     return _write_basis(project_dir, fn)
 
 
+class _Unchanged(Exception):
+    """Raised inside a basis write to leave metadata.json as it is."""
+
+    def __init__(self, basis: dict):
+        super().__init__("unchanged")
+        self.basis = basis
+
+
 def reset_criterion(project_dir, cid: str) -> dict:
-    """Put criterion ``cid`` back to the template default (``basis.reset``) in
-    one write under the metadata lock. A stored basis, or a default, that
-    cannot be read is refused (StudyChainStoreError) and nothing is stored."""
+    """Put criterion ``cid`` back to the template default (``basis.reset``),
+    read and written under the metadata lock. A criterion already at its
+    default (never overridden, or a cited code left as it is) is a no-op that
+    writes no bytes. A stored basis, or a default, that cannot be read is
+    refused (StudyChainStoreError) and nothing is stored."""
 
     def fn(stored: Any) -> dict:
         current, problem, _ = _basis_of(project_dir, stored)
@@ -566,9 +576,15 @@ def reset_criterion(project_dir, cid: str) -> dict:
         default, problem, _ = _basis_of(project_dir, None)
         if default is None:
             raise StudyChainStoreError(f"{problem}; not overwritten")
-        return B.reset(current, default, cid)
+        out = B.reset(current, default, cid)
+        if out == current:
+            raise _Unchanged(current)
+        return out
 
-    return _write_basis(project_dir, fn)
+    try:
+        return _write_basis(project_dir, fn)
+    except _Unchanged as same:
+        return same.basis
 
 
 def set_boundary(project_dir, boundary: Mapping, note: str) -> dict:
@@ -576,6 +592,10 @@ def set_boundary(project_dir, boundary: Mapping, note: str) -> dict:
     when none is stored, the settings' criteria read live), validated, in one
     write under the metadata lock. A stored basis that cannot be read is
     refused (StudyChainStoreError), never replaced by the default."""
+
+    if not (isinstance(note, str) and note.strip()):
+        # Refused before the store is read; with_boundary words it the same.
+        raise B.BasisError("the boundary: a change says why (note)")
 
     def fn(stored: Any) -> dict:
         current, problem, _ = _basis_of(project_dir, stored)

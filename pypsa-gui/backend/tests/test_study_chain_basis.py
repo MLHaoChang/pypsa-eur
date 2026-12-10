@@ -1035,3 +1035,73 @@ def test_a_boundary_change_needs_why_and_stores_it(proj):
 def test_a_default_boundary_has_no_note_and_keeps_its_bytes(basis):
     assert "note" not in basis["boundary"]
     assert B.validate(basis) == basis
+
+
+# ── GK B on the S2b additions ─────────────────────────────────────────────────
+
+
+@pytest.mark.parametrize("cid", ["thd", "frequency_band"])
+def test_a_reset_of_a_criterion_at_its_default_writes_no_bytes(proj, monkeypatch, cid):
+    """A criterion never overridden (thd), or a cited code left as it is
+    (frequency_band), resets as a no-op: the basis is answered as it is and
+    metadata.json keeps its bytes."""
+    study_chain.override_criterion(proj, "pst", 0.5, "x")  # a stored basis
+    before = (proj / "metadata.json").read_bytes()
+    got = study_chain.reset_criterion(proj, cid)
+    assert got == study_chain.study_basis(proj)["basis"]
+    assert (proj / "metadata.json").read_bytes() == before
+    fresh = proj / "fresh"
+    fresh.mkdir()
+    for name in ("eh_template.json", "solver_config.json", "metadata.json"):
+        shutil.copy(proj / name, fresh / name)
+    (fresh / "metadata.json").write_text(json.dumps({"name": "p"}))
+    before = (fresh / "metadata.json").read_bytes()
+    study_chain.reset_criterion(fresh, cid)  # no stored basis: none is created
+    assert (fresh / "metadata.json").read_bytes() == before
+
+
+def test_a_reset_of_a_judged_override_stales_its_judges(proj):
+    study_chain.override_criterion(proj, "frequency_band", [49.5, 50.5], "site")
+    _run_chain(proj)
+    study_chain.reset_criterion(proj, "frequency_band")
+    states = _states(proj)
+    for stage in R.STAGES:
+        judged = "frequency_band" in B.STAGE_CRITERIA[stage]
+        because = states[stage].get("stale_because") or []
+        assert ("basis:frequency_band" in because) == judged, stage
+
+
+def test_the_settings_four_are_never_overridden_or_defaulted(proj):
+    for cid, value in (
+        ("availability", 1.0),
+        ("co2", 5000.0),
+        ("cfe", 50.0),
+        ("cost_basis", 2030),
+    ):
+        _set_setting(proj, cid, value)
+    study_chain.override_criterion(proj, "thd", 2.0, "x")
+    got = study_chain.study_basis(proj)
+    assert got["overridden"] == ["thd"] and set(got["defaults"]) == {"thd"}
+    state = study_chain.chain_state(proj, NET)["basis"]
+    assert state["overridden"] == ["thd"] and set(state["defaults"]) == {"thd"}
+
+
+def test_a_note_free_boundary_keeps_default_and_master_bytes(master_proj, basis):
+    """The optional boundary note adds nothing to a default or a basis stored
+    before 40b: both validate to themselves, byte for byte."""
+    assert "note" not in basis["boundary"]
+    stored = json.loads(MASTER_FIXTURE.read_text())["study_chain"]["basis"]
+    assert "note" not in stored["boundary"]
+    assert json.dumps(B.validate(stored)) == json.dumps(stored)
+    assert json.dumps(B.validate(basis)) == json.dumps(basis)
+
+
+def test_a_boundary_change_leaves_done_stages_fresh(proj):
+    """The boundary sits outside every fingerprint a stage pins."""
+    _run_chain(proj)
+    study_chain.set_boundary(
+        proj, {**got_boundary(), "grid_role": "island"}, "an island study"
+    )
+    states = _states(proj)
+    for stage in R.STAGES:
+        assert states[stage]["freshness"] == "fresh", stage
