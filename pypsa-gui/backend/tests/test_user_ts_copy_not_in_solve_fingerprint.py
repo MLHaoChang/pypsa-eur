@@ -147,6 +147,23 @@ V3_DROPS_ON = {
 }
 
 
+# GK B C4: v3's digests of the v1 fixture (`tests/fixtures/input_fingerprint_v1/`, whose stored pv series is an
+# exact copy of the network's column and whose other two are not), written when v3 shipped. A change to v3's
+# conditions that moves either form fails here; it needs a new recipe in front.
+V3_FIXTURE_DIGESTS = {
+    False: "d920f2d1a39b1e74cd7e028243ac3068f34985076577d2b17a561dbf34381cb0",
+    True: "43c453c796f14feca49029e63870e64f5bbe548f82ed09cc621c93dba6a6e040",
+}
+
+
+def test_v3_digests_of_the_v1_fixture_are_pinned():
+    from tests.test_input_recipes import fixture_ctx
+
+    digests = W._input_digests(fixture_ctx(), (False, True), W.INPUT_RECIPES)
+    assert {exact: digests[(exact, 3)] for exact in (False, True)} == V3_FIXTURE_DIGESTS
+    assert all(digests[(exact, 3)] != digests[(exact, 2)] for exact in (False, True))  # the pv copy left
+
+
 def test_v3_drops_copies_of_a_pinned_attribute_set():
     n = pypsa.Network()
     components = [n.components[name] for name in sorted(n.all_components)]
@@ -154,58 +171,80 @@ def test_v3_drops_copies_of_a_pinned_attribute_set():
     assert {k: v for k, v in found.items() if v} == V3_DROPS_ON
 
 
-def _with_network_column(edit):
-    """A network whose `site` load column `edit` rewrites, the copy rule's verdict on a stored copy."""
-    def series_for(n):
-        edit(n)
-        return n.loads_t.p_set["site"].copy()
-    return series_for
+LOAD = ("loads", "p_set", "site")
 
 
-def test_boundaries_read_stale_unless_bytes_and_indexes_match():
-    """GK B C3."""
-    load = ("loads", "p_set", "site")
-    # A duplicated asset column in the network's table stays (B3: one column, unambiguous).
-    n = _network()
+def _duplicated_column(n):
     p = n.loads_t.p_set
     n.loads_t.p_set = pd.concat([p, p], axis=1)
     assert not n.loads_t.p_set.columns.is_unique
-    assert W._keep_unless_network_copy(n, load, p["site"].copy())
-    # A NaN-bearing copy with equal bytes drops.
-    def with_nan(n):
-        n.loads_t.p_set.loc[n.snapshots[1], "site"] = np.nan
-    assert not _kept(_with_network_column(with_nan), load)
-    # -0.0 against 0.0 stays.
-    def zero(n):
-        n.loads_t.p_set.loc[n.snapshots[0], "site"] = 0.0
-    def signed(n):
-        zero(n)
-        s = n.loads_t.p_set["site"].copy()
-        s.iloc[0] = -0.0
-        return s
-    assert not _kept(_with_network_column(zero), load)
-    assert _kept(signed, load)
-    # An object-dtype column stays: its bytes are pointers, not values.
-    n = _network()
-    n.loads_t.p_set = n.loads_t.p_set.astype(object)
-    assert W._keep_unless_network_copy(n, load, n.loads_t.p_set["site"].copy())
-    # The same bytes in another dtype stay: int64 zeros and float64 zeros share every byte.
-    n = _network()
-    n.loads_t.p_set["site"] = 0.0
+    return LOAD, p["site"].copy()
+
+
+def _nan_copy(n):
+    n.loads_t.p_set.loc[n.snapshots[1], "site"] = np.nan
+    return LOAD, n.loads_t.p_set["site"].copy()
+
+
+def _zero_copy(n):
+    n.loads_t.p_set.loc[n.snapshots[0], "site"] = 0.0
+    return LOAD, n.loads_t.p_set["site"].copy()
+
+
+def _signed_zero(n):
+    key, s = _zero_copy(n)
+    s.iloc[0] = -0.0
+    return key, s
+
+
+def _object_dtype(n):
+    n.loads_t.p_set = n.loads_t.p_set.astype(object)  # its bytes are pointers, not values
+    return LOAD, n.loads_t.p_set["site"].copy()
+
+
+def _same_bytes_other_dtype(n):
+    n.loads_t.p_set["site"] = 0.0  # int64 zeros and float64 zeros share every byte
     zeros = pd.Series(np.zeros(len(n.snapshots), dtype="int64"), index=n.snapshots)
     assert zeros.to_numpy().tobytes() == n.loads_t.p_set["site"].to_numpy().tobytes()
-    assert W._keep_unless_network_copy(n, load, zeros)
-    # A network column whose own index is not the snapshots stays, though the stored copy's index is.
-    n = _network()
+    return LOAD, zeros
+
+
+def _network_column_off_the_snapshots(n):
     shifted = n.loads_t.p_set.set_axis(n.snapshots + pd.Timedelta("1h"))
     n.loads_t.p_set = shifted
     assert not n.loads_t.p_set.index.equals(n.snapshots)
-    assert W._keep_unless_network_copy(n, load, shifted["site"].set_axis(n.snapshots))
-    # A key naming no component of the network stays.
-    assert _kept(lambda n: n.loads_t.p_set["site"].copy(), ("widgets", "p_set", "site"))
-    assert _kept(lambda n: n.loads_t.p_set["site"].copy(), (1, "p_set", "site"))
-    # A tz-aware copy of a naive index stays.
-    assert _kept(lambda n: n.loads_t.p_set["site"].set_axis(n.snapshots.tz_localize("UTC")), load)
+    return LOAD, shifted["site"].set_axis(n.snapshots)
+
+
+def _unknown_component(n):
+    return ("widgets", "p_set", "site"), n.loads_t.p_set["site"].copy()
+
+
+def _non_text_component(n):
+    return (1, "p_set", "site"), n.loads_t.p_set["site"].copy()
+
+
+def _tz_aware_copy(n):
+    return LOAD, n.loads_t.p_set["site"].set_axis(n.snapshots.tz_localize("UTC"))
+
+
+@pytest.mark.parametrize(("case", "kept"), [
+    (_duplicated_column, True),  # B3: one column, unambiguous
+    (_nan_copy, False),  # equal bytes, NaN included, drop
+    (_zero_copy, False),
+    (_signed_zero, True),
+    (_object_dtype, True),
+    (_same_bytes_other_dtype, True),
+    (_network_column_off_the_snapshots, True),
+    (_unknown_component, True),
+    (_non_text_component, True),
+    (_tz_aware_copy, True),
+], ids=lambda v: getattr(v, "__name__", str(v)).lstrip("_"))
+def test_a_boundary_reads_stale_unless_bytes_and_indexes_match(case, kept):
+    """GK B C3, one case each."""
+    n = _network()
+    key, series = case(n)
+    assert W._keep_unless_network_copy(n, key, series) is kept
 
 
 @pytest.mark.parametrize("exact", [False, True])
