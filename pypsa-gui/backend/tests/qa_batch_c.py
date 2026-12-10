@@ -88,7 +88,7 @@ def test_c2_lines_table_s_nom_opt() -> None:
     # component rather than inspecting the removed duplicate table.
     parent = (REPO / "frontend/src/pages/results/LoadFlow.tsx").read_text(encoding="utf-8")
     text = (REPO / "frontend/src/pages/results/BranchLoading.tsx").read_text(encoding="utf-8")
-    has_header = '<BranchLoading ' in parent and 'Optimized MVA (optimised rating)' in text
+    has_header = '<BranchLoading ' in parent and 'Optimised MVA' in text
     has_expansion_class = "text-accent font-semibold" in text and "expanded" in text
     _step("s_nom_opt column header present", has_header)
     _step("expanded-line callout (class change)", has_expansion_class)
