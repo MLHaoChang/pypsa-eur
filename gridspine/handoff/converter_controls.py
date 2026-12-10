@@ -114,7 +114,9 @@ def _control(uid, kind, block):
     """The unit's island control key, or None when it has no island entry."""
     if block is None:
         return None
-    control = block.get("control")
+    if "control" not in block:
+        raise ContractError(f"{uid} ({kind}): its island entry has no control field")
+    control = block["control"]
     if control not in MODES:
         raise ContractError(
             f"{uid} ({kind}): island control {control!r} is not one of {sorted(MODES)}"

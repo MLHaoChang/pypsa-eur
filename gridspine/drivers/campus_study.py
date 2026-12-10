@@ -2308,8 +2308,8 @@ def powerfactory_campus(run_dir, hours=None) -> list:
         exp.names.to_csv(out / DGS_NAMES_CSV, index=False)
         sources = pd.concat([exp.harmonic_sources, extra], ignore_index=True) if len(extra) else exp.harmonic_sources
         sources.to_csv(out / HARMONIC_SOURCES_CSV, index=False)
-        CC.with_dgs_names(CC.converter_controls(hour_campus), exp.names).to_csv(
-            out / CC.CSV, index=False, lineterminator="\n")
+        (out / CC.CSV).write_text(CC.to_csv(CC.with_dgs_names(CC.converter_controls(hour_campus), exp.names)),
+                                  encoding="utf-8", newline="\n")
         lf = run_lf(net)
         lf.bus.to_csv(out / "lf_bus.csv", index_label="bus")
         lf.branch_flow.to_csv(out / "lf_branch_flow.csv", index=False)

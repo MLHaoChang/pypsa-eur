@@ -224,7 +224,7 @@ def test_a_control_record_with_a_missing_value_is_refused():
 #: GC-27 (the PSS/E pack names itself and lists each file with its SHA-256; the EMT pack is
 #: version 2) re-recorded the three manifests.
 MASTER_SHA256 = {
-    "README.md": "e5235514fd40575b6f5f389ad4fdc57cb56a33fd62fbbc48628a9f7267bc2344",  # DC 10: the Converter control section (I8)
+    "README.md": "3e271965685ad91e470c9c21a24ce44a94231db2400480b18abe999bc7638fd1",  # DC 10: the Converter control section (I8)
     "TEST_HUB_h18.dyr": "605fa8911ebb98c5942d74069172afbf01713af3ca135f626845b206091923c4",
     "TEST_HUB_h18.raw": "e326b91847fc5ff6f943f6ccf7529ed9bf1e18a4b262b41619444047aef06ef7",
     "emt/README.md": "b4057e552c243346acd9d2f800faa98f8094e4cf59273d7a1b902920056322a6",  # DC 10: the converter control note; GC-14: README's source-impedance line states the c bracket; GC-14 follow-up: its basis is IEC 60909-0 Table 1

@@ -255,7 +255,8 @@ def _readme(path, campus, hour, grid_id, records, drafted, gfm, omitted, ledger)
     lines += [f"| {r.unit} | {r.record} | {r.param} | {r.value:g} | {r.source} |" for r in drafted.itertuples()]
     lines += ["", "Grid-forming parameters and their sources are in gfm_models.csv.", "",
               "## Converter control", "",
-              f"PSCAD and PowerFactory: emt/{CC_CSV} carries each converter's control mode (GFM droop, GFM VSM "
+              f"PSCAD: emt/{CC_CSV}; PowerFactory: the same table with dgs_name, in powerfactory/<case>/{CC_CSV}. "
+              "It carries each converter's control mode (GFM droop, GFM VSM "
               "or GFL) and its tuned droop, H_v, current limit and Q droop. PSS/E: the REGFM_A1/B1 records "
               "stay out of the .dyr until their CON order is verified (owner decision I8); their parameters "
               "are in gfm_models.csv by name.", "",

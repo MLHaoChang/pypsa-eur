@@ -24,10 +24,11 @@ from gridspine.handoff.emt_pack import write_emt_pack
 from gridspine.ingest.campus import build_campus
 from gridspine.readback.results import DGS_NAMES_CSV
 from gridspine.schema.contracts import ContractError
+from tests.gridspine.test_harmonics_campus import _hub, _run
 from tests.gridspine.test_island_flow import spec as island_spec
 from tests.gridspine.test_island_sc import two_converters
 from tests.gridspine.test_island_schema import t, ups
-from tests.gridspine.test_powerfactory_campus import _hour, run  # noqa: F401 (fixture)
+from tests.gridspine.test_powerfactory_campus import _hour
 
 MODES = {"B1": "GFM droop", "B2": "GFL", "B3": "GFM VSM"}
 
@@ -151,7 +152,9 @@ def test_an_unknown_control_is_refused_by_unit_kind_and_field():
     camp.island["units"]["B2"] = {
         k: v for k, v in camp.island["units"]["B2"].items() if k != "control"
     }
-    with pytest.raises(ContractError, match=r"B2 \(pv\): island control None"):
+    with pytest.raises(
+        ContractError, match=r"B2 \(pv\): its island entry has no control field"
+    ):
         CC.converter_controls(camp)
 
 
@@ -212,15 +215,38 @@ def test_the_bundle_keeps_regfm_out_of_the_dyr_and_says_why(tmp_path):
     assert read((b.path / "emt" / CC.CSV).read_text())["mode"].to_dict() == MODES
 
 
-def test_the_powerfactory_export_carries_the_table_joined_by_dgs_name(run):  # noqa: F811
-    (case,) = powerfactory_campus(run, hours=[_hour(run)])
+def _pf_edit(spec):
+    """The PowerFactory fixture's BESS as GFM VSM and its PV as GFL, distinct values."""
+    u = spec["campus"]["units"]
+    u["BESS"]["island"] = {
+        "control": "gfm_vsm", "pf_rated": t(0.95), "droop_pct": t(3.7), "q_droop_pct": t(2.9),
+        "H_v_s": t(6.1, "datasheet"), "i_max_pu": t(1.25), "k_gfm_min": t(0.95),
+    }  # fmt: skip
+    u["PV"]["island"] = {"control": "gfl_pq", "pf_rated": t(0.95)}
+
+
+#: The PowerFactory table for that campus, as literal bytes (FLOAT_FORMAT included).
+PF_CSV = (
+    "element,dgs_name,kind,bus,p_n_mw [MW],s_mva [MVA],control,mode,droop_pct [%],droop_pct source,"
+    "H_v_s [s],H_v_s source,i_max_pu [pu],i_max_pu source,q_droop_pct [%],q_droop_pct source,"
+    "tau_f_s [s],tau_f_s source,k_gfm_min [pu],k_gfm_min source\n"
+    "BESS,BESS,bess,MV,10,10.5263157895,gfm_vsm,GFM VSM,3.7,campus (assumed),6.1,campus (datasheet),"
+    "1.25,campus (assumed),2.9,campus (assumed),,,0.95,campus (assumed)\n"
+    "PV,PV,pv,MV,20,21.0526315789,gfl_pq,GFL,,,,,,,,,,,,\n"
+)
+
+
+def test_the_powerfactory_export_carries_the_table_joined_by_dgs_name(tmp_path):
+    run_dir, _ = _run(tmp_path, _hub(), _pf_edit)
+    (case,) = powerfactory_campus(run_dir, hours=[_hour(run_dir)])
+    assert (case / CC.CSV).read_text() == PF_CSV
     table = pd.read_csv(case / CC.CSV, keep_default_na=False)
-    assert list(table.columns) == ["element", "dgs_name", *CC.COLUMNS[1:]]
     names = pd.read_csv(case / DGS_NAMES_CSV, keep_default_na=False)
     genstat = names[names["dgs_class"] == "ElmGenstat"].set_index("pp_name")["dgs_name"]
-    assert len(table) > 0
     for r in table.itertuples():
-        assert r.dgs_name and r.dgs_name == genstat[r.element], r.element
+        assert r.dgs_name == genstat[r.element], (
+            r.element
+        )  # the join is to what the DGS wrote
     manifest = json.loads((case / "manifest.json").read_text())
     assert CC.CSV in manifest["files"]
     note = manifest["converter_controls"]
