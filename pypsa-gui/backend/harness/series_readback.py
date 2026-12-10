@@ -27,6 +27,9 @@ from __future__ import annotations
 
 import base64
 import io
+import logging
+
+logger = logging.getLogger(__name__)
 
 # tool -> (list name, attribute) of the multi-column uploads.
 _MULTI = {
@@ -72,7 +75,7 @@ APPLY_TOOLS = frozenset(
     {"apply_generated_profile", "apply_generated_profiles", "apply_default_series"}
 )
 _SHAPE_TOL = 1e-6  # of the profile's own peak
-_SHAPE_MISS = 0.02  # share of hours a DST gap or clip may move
+_SHAPE_MISS = 0.001  # share of hours a DST gap or clip may move (~9 h of 8760)
 _UNIT_ATTRS = ("p_max_pu", "p_min_pu")
 
 
@@ -159,6 +162,9 @@ def _targets(tool: str, args: dict, n) -> list[dict]:
         try:
             return _apply_items(tool, args)
         except Exception:  # noqa: BLE001 - a job nobody can read names nothing
+            logger.warning(
+                "series read-back: job of %s unreadable", tool, exc_info=True
+            )
             return []
     if tool in ("delete_timeseries", "generate_exemplary_timeseries"):
         list_name = (args.get("component") or "").strip().lower()
@@ -469,7 +475,7 @@ def _applied_ok(item: dict, row: dict) -> bool | None:
     """A pending profile applied: stored under the job's id, finite, one value
     per snapshot, the same series in the network's table, and the job's own
     shape (sorted, over the peak). The aligned values are not recomputed (that
-    would copy the apply); a clipped series skips the shape check."""
+    would copy the apply); a differing share above `_SHAPE_MISS` of the hours is not as requested."""
     import numpy as np
 
     stored = row["stored"]

@@ -331,3 +331,102 @@ def test_a_reverse_bound_is_checked():
     assert series_readback._also_ok(
         {"snapshots": 3, "also": [{"stored": None, "table": None}]}
     )
+
+
+# ── helper-level pins (GK B A1-A3) ──────────────────────────────────────────
+
+
+def _applied(values, snapshots=1000, job="j", meta_job="j", attr="p_max_pu"):
+    import numpy as np
+
+    from harness import series_readback
+
+    want = np.linspace(0.1, 1.0, 1000)
+    idx = pd.date_range("2025-01-01", periods=len(values), freq="h")
+    stored = pd.Series(values, index=idx, dtype=float)
+    item = {
+        "attr": attr,
+        "applied": {
+            "job_id": job,
+            "shape": series_readback._shape(want),
+            "ordered": True,
+        },
+    }
+    row = {
+        "stored": stored,
+        "table": stored.copy(),
+        "in_table": True,
+        "snapshots": snapshots,
+        "meta": {"job_id": meta_job},
+        "also": [],
+    }
+    return series_readback._applied_ok(item, row), want
+
+
+def test_the_helper_accepts_the_job_series():
+    import numpy as np
+
+    ok, want = _applied(np.linspace(0.1, 1.0, 1000))
+    assert ok is True
+
+
+def test_a_short_stored_series_is_not_applied():
+    import numpy as np
+
+    short = np.linspace(0.1, 1.0, 999)
+    ok, _ = _applied(short, snapshots=1000)
+    assert ok is False
+
+
+@pytest.mark.parametrize("bad", [float("nan"), float("inf")])
+def test_a_non_finite_hour_is_not_applied(bad):
+    import numpy as np
+
+    values = np.linspace(0.1, 1.0, 1000)
+    values[10] = bad
+    ok, _ = _applied(values)
+    assert ok is False
+
+
+def test_the_shape_miss_boundary_is_one_per_mille():
+    import numpy as np
+
+    base = np.linspace(0.1, 1.0, 1000)
+    one = base.copy()
+    one[5] = 0.0  # 1 of 1000 hours differs: allowed
+    two = one.copy()
+    two[6] = 0.0  # 2 of 1000: refused
+    assert _applied(one)[0] is True
+    assert _applied(two)[0] is False
+
+
+def _stamp(before_present=True, before_meta=None, after_meta=None):
+    from harness import series_readback
+    from services.user_timeseries import NETWORK_NATIVE_META
+
+    key = ("generators", "p_max_pu", "g_a")
+    item = {
+        "list": key[0],
+        "attr": key[1],
+        "name": key[2],
+        "before_present": before_present,
+        "before_meta": {} if before_meta is None else before_meta,
+    }
+    row = {
+        "meta": dict(NETWORK_NATIVE_META) if after_meta is None else after_meta,
+        "store_digest": "d",
+        "table_digest": "t",
+    }
+    note = {"store_before": {key: "d"}, "tables_before": {key: "t"}}
+    return series_readback._stamped_ok(item, row, note)
+
+
+def test_a_stamp_needs_the_series_to_have_been_there():
+    assert _stamp() is True
+    assert _stamp(before_present=False) is False
+
+
+def test_a_stamp_needs_the_series_to_have_been_unrecorded():
+    from services.user_timeseries import NETWORK_NATIVE_META
+
+    assert _stamp(before_meta=dict(NETWORK_NATIVE_META)) is False
