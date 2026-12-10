@@ -765,9 +765,11 @@ def _keep_lp_dispatch(data: dict, project_name: str, project_dir: pathlib.Path, 
         # The saved condition names the last solve: `ac_pf` in it is a flow
         # (standalone or chained), anything else is an LP-only solve, whose
         # tables are the LP's even when an earlier flow's |V| is still there.
-        # Only a project with no condition falls back to |V|, which the LP
-        # never writes and a PF-SAVE-1 save holds empty.
-        condition = str(ctx.solver_state.get("condition") or "")
+        # Read from metadata.json: the load paths default a missing condition
+        # to "optimal" in `solver_state`, which would hide a legacy save that
+        # has none. Only a save with no condition falls back to |V|, which the
+        # LP never writes and a PF-SAVE-1 save holds empty.
+        condition = str(_read_meta(project_dir).get("condition") or "")
         from_flow = ("ac_pf" in condition) if condition else (
             not ctx.network.buses_t.v_mag_pu.columns.empty
         )
