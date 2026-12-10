@@ -29,3 +29,5 @@ Severity: major
 `gridspine/handoff/emt_pack.py`, `dgs_writer.py`, `campus_bundle.py`, `pypsa-gui/backend/services/control_settings.py`, `routers/campus_electrical.py`.
 
 ## Comments
+
+- 2026-12-10: GK A plan GO for S1 (D10-1..8). The second criterion (sheet download) is split to `10a-control-settings-sheet-download.md`; this issue closes on criteria 1 and 3.
