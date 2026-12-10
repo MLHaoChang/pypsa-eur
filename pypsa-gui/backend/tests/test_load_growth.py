@@ -990,6 +990,27 @@ def test_growth_key_lists_derive_from_one_source():
         LG.RATE_FIELDS
     )
     assert set(LG.DERIVATION_INPUTS) <= set(LG.PUT_KEYS)
+    # Each group pinned exactly: a field dropped from one is a failure (GK B 04e H4).
+    assert LG.PUT_KEYS == (
+        "multi_investment_periods",
+        "investment_periods",
+        "load_scalers",
+        "load_scalers_by_carrier",
+        "load_growth_pct_per_year",
+        "load_growth_base_year",
+    )
+    assert LG.DERIVATION_INPUTS == (
+        "load_scalers",
+        "load_scalers_by_carrier",
+        "load_growth_pct_per_year",
+        "load_growth_base_year",
+    )
+    assert LG.CARD_INPUTS == {
+        "multi_investment_periods",
+        "investment_periods",
+        "load_growth_pct_per_year",
+        "load_growth_base_year",
+    }
 
 
 def test_report_names_the_load_growth_assumption():
@@ -1013,7 +1034,7 @@ def test_report_names_the_load_growth_assumption():
         "Load growth · Electrical",
         "2.0",
         "% per year",
-        "entered",
+        "entered (current setting)",
         "from 2030",
     ] in rows
     assert any(
@@ -1022,3 +1043,63 @@ def test_report_names_the_load_growth_assumption():
     assert not any(
         "2040" in r[0] for r in rows
     )  # a typed multiplier is not derived from the rate
+
+
+def test_report_growth_rows_survive_stored_nones_and_gaps():
+    """GK B 04e H3/H4: a stored None, a derived period with no multiplier or a rate that is not a number
+    is left out of the rows, never raised on."""
+    from services.reports import chapters as C
+
+    cfg = {
+        "load_growth_pct_per_year": {"electrical": 2.0, "heat": None},
+        "load_growth_base_year": None,
+        "load_scalers_by_carrier": {
+            "electrical": {"2035": None, "2040": 1.2},
+            "heat": None,
+        },
+        "load_scalers_derived": {"electrical": ["2035", "2040", "2045"], "heat": None},
+    }
+    growth = C.load_growth_rows(cfg)
+    assert growth["carriers"] == [
+        {"carrier": "Electrical", "rate_pct": 2.0, "multipliers": {"2040": 1.2}}
+    ]
+    rows = C.template_ledger_table(
+        C.template_ledger_payload({"ledger": []}, None, growth), "/x"
+    ).rows
+    assert [r[0] for r in rows] == [
+        "Load growth \u00b7 Electrical",
+        "Load multiplier \u00b7 Electrical \u00b7 2040",
+    ]
+    assert rows[0][4] == "from the first investment period"
+    for cfg in (
+        {"load_growth_pct_per_year": {"heat": None}},
+        {"load_scalers_derived": None},
+    ):
+        assert C.load_growth_rows(cfg) is None
+
+
+def test_report_labels_growth_rows_as_current_settings_and_caveats_a_stale_solve():
+    """GK B 04e H2: the rows are the draft settings, so they say so, and say more when the results are
+    not current for them."""
+    from services.reports import chapters as C
+
+    cfg = {"load_growth_pct_per_year": {"electrical": 2.0}}
+    for current, caveat in ((True, False), (False, True), (None, False)):
+        payload = C.template_ledger_payload(
+            {"ledger": []}, None, C.load_growth_rows(cfg, current)
+        )
+        row = C.template_ledger_table(payload, "/x").rows[0]
+        assert row[3].startswith("entered (current setting)")
+        assert ("may differ from the results" in row[3]) is caveat
+        assert (
+            any("current settings" in d for d in C.template_ledger_disclosures(payload))
+            is caveat
+        )
+
+
+def test_report_says_when_the_growth_settings_could_not_be_read():
+    from services.reports import chapters as C
+
+    payload = C.template_ledger_payload({"ledger": []}, None, {"unreadable": True})
+    rows = C.template_ledger_table(payload, "/x").rows
+    assert rows[0][:2] == ["Load growth", "could not be read"]

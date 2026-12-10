@@ -465,9 +465,13 @@ def _current_chapter_sources(project: AuthorizedProject) -> dict[str, Any]:
             from services.reports.chapters import load_growth_rows
 
             try:
-                growth = load_growth_rows(PyPSAService.get_active_context().solver_state["solver_config"])
-            except Exception:                               # noqa: BLE001 - no config: no growth rows
-                growth = None
+                from services.workflow_tools import solve_freshness
+
+                growth = load_growth_rows(PyPSAService.get_active_context().solver_state["solver_config"],
+                                          bool(solve_freshness().get("results_current")))
+            except Exception:                               # noqa: BLE001 - say so in the report
+                logger.warning("reports: the load growth settings could not be read", exc_info=True)
+                growth = {"unreadable": True}
             if growth:
                 out["load_growth"] = growth
         record = results_router._state.get("eh_study") or {}

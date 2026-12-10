@@ -437,12 +437,17 @@ def template_ledger_payload(meta: dict | None, run: dict | None = None,
     return payload
 
 
-def load_growth_rows(cfg) -> dict | None:
-    from services.solver.load_growth import plain_carrier
-
+def load_growth_rows(cfg, results_current: bool | None = None) -> dict | None:
     """The load growth assumption a report names (homer-parity 04e): per carrier the rate, the year it
     starts from and the multipliers derived from it; ``None`` without a stored rate. Carrier names as
-    Model Horizon shows them."""
+    Model Horizon shows them. The values are the project's current settings, so ``results_current``
+    (``solve_freshness``) says whether the results beside them were solved with them; a stored ``None``
+    or non-number is left out, never raised on."""
+    from services.solver.load_growth import plain_carrier
+
+    def num(v):
+        return isinstance(v, (int, float)) and not isinstance(v, bool)
+
     get = (lambda k: cfg.get(k)) if isinstance(cfg, dict) else (lambda k: getattr(cfg, k, None))
     rates = get("load_growth_pct_per_year") or {}
     if not rates:
@@ -451,11 +456,16 @@ def load_growth_rows(cfg) -> dict | None:
     scalers = get("load_scalers_by_carrier") or {}
     carriers = []
     for carrier, rate in rates.items():
-        name = plain_carrier(carrier)
-        periods = {str(p): scalers.get(carrier, {}).get(str(p)) for p in derived.get(carrier, [])}
-        carriers.append({"carrier": name, "rate_pct": rate,
-                         "multipliers": {p: v for p, v in periods.items() if v is not None}})
-    return {"base_year": get("load_growth_base_year"), "carriers": carriers}
+        if not num(rate):
+            continue
+        have = scalers.get(carrier) or {}
+        periods = {str(p): have.get(str(p)) for p in derived.get(carrier) or []}
+        carriers.append({"carrier": plain_carrier(carrier), "rate_pct": rate,
+                         "multipliers": {p: v for p, v in periods.items() if num(v)}})
+    if not carriers:
+        return None
+    return {"base_year": get("load_growth_base_year"), "carriers": carriers,
+            "results_current": results_current}
 
 
 def template_ledger_table(payload: dict, source_path: str):
@@ -467,9 +477,16 @@ def template_ledger_table(payload: dict, source_path: str):
     growth = payload.get("load_growth")
     if isinstance(growth, dict):
         start = growth.get("base_year")
+        source = "entered (current setting)"
+        if growth.get("unreadable"):
+            rows.append(["Load growth", "could not be read", "", source,
+                         "the stored load growth settings could not be read for this report"])
+            growth = {"carriers": []}
+        elif growth.get("results_current") is False:
+            source += ", may differ from the results"
         from_year = f"from {start}" if start else "from the first investment period"
         for c in growth.get("carriers", []):
-            rows.append([f"Load growth \u00b7 {c['carrier']}", F.fmt_text(c["rate_pct"]), "% per year", "entered", from_year])
+            rows.append([f"Load growth \u00b7 {c['carrier']}", F.fmt_text(c["rate_pct"]), "% per year", source, from_year])
             rows += [[f"Load multiplier \u00b7 {c['carrier']} \u00b7 {p}", F.fmt_text(round(v, 3)), "\u00d7", "derived from the growth rate", ""]
                      for p, v in c["multipliers"].items()]
     run = payload.get("run")
@@ -487,8 +504,12 @@ def template_ledger_table(payload: dict, source_path: str):
 
 
 def template_ledger_disclosures(payload: dict) -> list[str]:
+    growth = payload.get("load_growth")
+    stale = [] if not isinstance(growth, dict) or growth.get("results_current") is not False else [
+        "The load growth rows are the project's current settings; the results may have been solved "
+        "before they were set, or no solve is recorded."]
     return ["Template assumptions are input metadata, not measured or validated results.",
-            *payload.get("integrity", [])]
+            *payload.get("integrity", []), *stale]
 
 
 # ── Grid risk to production (grid-to-process ticket 13) ─────────────────────
