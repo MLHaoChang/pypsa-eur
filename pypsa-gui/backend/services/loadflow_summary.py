@@ -491,7 +491,7 @@ def _loadflow(source: str, limit: int, window_from: int | None,
     if not isinstance(recorded, str) or len(recorded) != 64:
         return _unavailable("solve_provenance_missing",
                             "Exact solve-input provenance is missing. Re-solve before reading load flow.")
-    input_sha256 = workflow_tools._network_input_fingerprint(active, exact=True)
+    input_sha256 = workflow_tools.matching_input_fingerprint(active, recorded, exact=True)
     if recorded != input_sha256:
         return _unavailable("solve_inputs_changed",
                             "Inputs changed after the recorded solve. Re-solve before reading load flow.")

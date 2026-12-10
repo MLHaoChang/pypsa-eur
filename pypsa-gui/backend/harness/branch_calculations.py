@@ -145,7 +145,9 @@ def source(ctx, entity, network, component_class=None):
     weights = period_utils.snapshot_weights(n, "generators")
     if not weights.index.equals(index):
         raise ValueError("misaligned_source")
-    fingerprint = workflow_tools._network_input_fingerprint(ctx)
+    # Matched against the solve's recorded fingerprint under every recipe (FP-OLD-1).
+    fingerprint = workflow_tools.matching_input_fingerprint(
+        ctx, n.meta.get("assistant_solve_input_fingerprint"))
     return {
         "version": 1,
         "profile": NETWORK_PROFILE if network else PROFILE,
@@ -160,7 +162,8 @@ def source(ctx, entity, network, component_class=None):
         and state.get("condition") == "optimal"
         and n.meta.get("assistant_solve_input_fingerprint") == fingerprint
         and n.meta.get("assistant_solve_exact_input_fingerprint")
-        == workflow_tools._network_input_fingerprint(ctx, exact=True),
+        == workflow_tools.matching_input_fingerprint(
+            ctx, n.meta.get("assistant_solve_exact_input_fingerprint"), exact=True),
     }
 
 

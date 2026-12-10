@@ -17,6 +17,8 @@ import time
 from collections import Counter, OrderedDict
 from contextlib import contextmanager
 from contextvars import ContextVar
+from collections.abc import Callable
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
@@ -660,40 +662,118 @@ def _walk_guard(ctx):
             tuple(sorted((str(key), len(series)) for key, series in ctx.user_ts.items())))
 
 
-def _network_input_fingerprint(ctx, *, exact=False):
-    """Hash model inputs, excluding solver outputs so a solve can be reused."""
+@dataclass(frozen=True)
+class InputRecipe:
+    """One version of what the solve input fingerprint hashes (FP-OLD-1). Every recipe walks the same network
+    parts; they differ only in the config line (`config`: the solver config to the dict hashed) and in which
+    user time series the tail hashes (`ts_kept(n, key, series)`, `n` being the walk's private copy).
+
+    `narrows_previous`: this recipe hashes a subset of what the next older one hashes, so any edit that moves
+    this recipe's digest moves the older one's too, and the older one may vouch for a stamp (GK B R1). A recipe
+    that hashes a new input sets it False: stamps older than it then never match through an older recipe, or
+    the new input would go unseen for them."""
+
+    version: int
+    config: Callable[[dict], dict]
+    ts_kept: Callable[[object, object, object], bool]
+    narrows_previous: bool
+
+
+def _keep_every_series(n, key, series) -> bool:
+    return True
+
+
+# The recipes, newest first. A recorded fingerprint is current when it equals the current inputs' digest under
+# ANY of them (`matching_input_fingerprint`), so a recipe change never makes a project read "Out of date".
+# Append-only in meaning: a new recipe goes in front, an old one is never edited (its digests are pinned by
+# `tests/fixtures/input_fingerprint_v1/`, MASTER-FIXTURE-IMMUTABLE-1).
+INPUT_RECIPES: tuple[InputRecipe, ...] = (
+    InputRecipe(1, goal_free_config, _keep_every_series, narrows_previous=False),  # the first: nothing older
+)
+
+
+def vouching_recipes() -> tuple[InputRecipe, ...]:
+    """The recipes whose digest may vouch for a recorded fingerprint: the newest, then each older one while
+    the recipe before it narrows it (`InputRecipe.narrows_previous`), stopping at the first that does not."""
+    chain = [INPUT_RECIPES[0]]
+    for older in INPUT_RECIPES[1:]:
+        if not chain[-1].narrows_previous:
+            break
+        chain.append(older)
+    return tuple(chain)
+
+
+def matching_input_fingerprint(ctx, recorded, *, exact=False):
+    """The context's current input fingerprint to compare with `recorded` (FP-OLD-1): `recorded` itself when
+    it equals the current inputs' digest under any recipe that may vouch for it (`vouching_recipes`), else the
+    newest recipe's digest.
+
+    Each comparing site passes the value it compares against and keeps its own comparison, so an input edit
+    still reads as stale and a project stamped under an older recipe reads as current. One walk hashes every
+    vouching recipe (GK B: one code path; it costs 1.1-1.4x the newest-only walk on a full year), served from
+    `one_input_walk` like the newest digest."""
+    if len(vouching_recipes()) == 1:
+        return _network_input_fingerprint(ctx, exact=exact)
+    current, digests = input_digest_set(ctx, exact=exact)
+    return recorded if recorded is not None and recorded in digests else current
+
+
+def _digest_sets(ctx, forms):
+    """`{exact: (newest digest, frozenset of every vouching recipe's digest)}` for each form, from one walk."""
+    vouching = vouching_recipes()
+    if len(vouching) == 1:
+        digests = _input_digests(ctx, forms)
+        return {exact: (digests[exact], frozenset((digests[exact],))) for exact in forms}
+    digests = _input_digests(ctx, forms, vouching)
+    return {exact: (digests[(exact, vouching[0].version)],
+                    frozenset(digests[(exact, recipe.version)] for recipe in vouching)) for exact in forms}
+
+
+def input_digest_set(ctx, *, exact=False):
+    """`(newest digest, frozenset of the digests under every vouching recipe)` of the context's current inputs:
+    the one walk behind `_network_input_fingerprint` and `matching_input_fingerprint`. Inside
+    `one_input_walk` the other form comes from the same walk."""
     kept = _ONE_WALK.get()
     if kept is None:
-        return _input_digests(ctx, (exact,))[exact]
+        return _digest_sets(ctx, (exact,))[exact]
     network = ctx.network
-    for i, (owner, net, guard, form, digest) in enumerate(kept):
+    for i, (owner, net, guard, form, found) in enumerate(kept):
         if owner is ctx and net is network and form == exact:
             del kept[i]
             if guard == _walk_guard(ctx):
-                return digest
+                return found
             break
     try:
-        digests = _input_digests(ctx, (False, True))
+        found = _digest_sets(ctx, (False, True))
     except Exception:  # noqa: BLE001 — the form asked for answers (or raises) on its own
-        return _input_digests(ctx, (exact,))[exact]
-    kept.append((ctx, network, _walk_guard(ctx), not exact, digests[not exact]))
-    return digests[exact]
+        return _digest_sets(ctx, (exact,))[exact]
+    kept.append((ctx, network, _walk_guard(ctx), not exact, found[not exact]))
+    return found[exact]
 
 
-def _input_digests(ctx, forms):
-    """`{exact: digest}` for each form in `forms` (False: plain, True: exact), from one private copy and one
-    pass over it: the copy, the topology and every read outside the frames are shared, and each form's parts
-    are the text and order its own hash has always had. The walk's index texts (`_INDEX_TEXTS`) live for it
-    alone."""
+def _network_input_fingerprint(ctx, *, exact=False):
+    """Hash model inputs, excluding solver outputs so a solve can be reused. The newest recipe
+    (`INPUT_RECIPES[0]`); a site that compares with a recorded value reads `matching_input_fingerprint`."""
+    return input_digest_set(ctx, exact=exact)[0]
+
+
+def _input_digests(ctx, forms, recipes=None):
+    """`{exact: digest}` for each form in `forms` (False: plain, True: exact) under the newest recipe, from one
+    private copy and one pass over it: the copy, the topology and every read outside the frames are shared, and
+    each form's parts are the text and order its own hash has always had. The walk's index texts
+    (`_INDEX_TEXTS`) live for it alone. Given `recipes`, `{(exact, version): digest}` for each form and recipe,
+    still from the one walk."""
     token = _INDEX_TEXTS.set({})
     try:
-        return _walk_digests(ctx, forms)
+        return _walk_digests(ctx, forms) if recipes is None else _walk_digests(ctx, forms, recipes)
     finally:
         _INDEX_TEXTS.reset(token)
 
 
-def _walk_digests(ctx, forms):
-    """`_input_digests`' walk."""
+def _walk_digests(ctx, forms, recipes=None):
+    """`_input_digests`' walk: `{exact: digest}` under the newest recipe, or, given `recipes`,
+    `{(exact, version): digest}`. The network parts are written once; each recipe adds its own config line and
+    user time-series tail."""
     # PyPSA assigns a slack control while solving. Canonicalise controls on a
     # private copy, retaining user PV/slack choices, rather than mistaking the
     # deterministic PQ→Slack assignment for a parameter edit.
@@ -727,8 +807,10 @@ def _walk_digests(ctx, forms):
                              n.investment_period_weightings.to_json()])
     # The goal fields the LP never reads stay out (W3b-R), so a saved goal
     # leaves this fingerprint, and every one computed before it, unchanged.
-    both(json.dumps(goal_free_config(ctx.solver_state["solver_config"]),
-                    sort_keys=True, default=str))
+    # The config line sits here in every recipe's text; `prefix` closes before it, the network parts after it.
+    prefix = {exact: form[:] for exact, form in parts.items()}
+    for form in parts.values():
+        form.clear()
     for component in n.components:
         defaults = component.defaults
         unused = _unused_extra_ports(component)
@@ -836,10 +918,21 @@ def _walk_digests(ctx, forms):
     if digest is not None:
         both("operational-sizes/1")
         both(digest)
-    for exact, form in parts.items():
-        form.extend(str(key) + (_exact_frame_json(series.to_frame()) if exact else series.to_json(date_format="iso"))
-                    for key, series in sorted(ctx.user_ts.items()))
-    return {exact: hashlib.sha256("\n".join(form).encode()).hexdigest() for exact, form in parts.items()}
+    newest_only = recipes is None
+    recipes = INPUT_RECIPES[:1] if newest_only else recipes
+    cfg = ctx.solver_state["solver_config"]
+    entries = sorted(ctx.user_ts.items())
+    # Each recipe judges each entry once, whatever the number of forms.
+    kept = {recipe.version: [recipe.ts_kept(n, key, series) for key, series in entries] for recipe in recipes}
+    digests = {}
+    for exact, middle in parts.items():
+        tail = [str(key) + (_exact_frame_json(series.to_frame()) if exact else series.to_json(date_format="iso"))
+                for key, series in entries]
+        for recipe in recipes:
+            text = [*prefix[exact], json.dumps(recipe.config(cfg), sort_keys=True, default=str), *middle,
+                    *(line for line, keep in zip(tail, kept[recipe.version]) if keep)]
+            digests[(exact, recipe.version)] = hashlib.sha256("\n".join(text).encode()).hexdigest()
+    return {exact: digests[(exact, recipes[0].version)] for exact in forms} if newest_only else digests
 
 
 _SWEEP_LOCK = threading.Lock()

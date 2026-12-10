@@ -32,7 +32,7 @@ def _inputs_changed() -> bool | None:
     solved = ctx.network.meta.get("assistant_solve_input_fingerprint") if hasattr(ctx.network, "meta") else None
     if not solved:
         return None
-    return solved != workflow_tools._network_input_fingerprint(ctx)
+    return solved != workflow_tools.matching_input_fingerprint(ctx, solved)
 
 
 def shape(payload: dict[str, Any], *, limit: int, inputs_changed: bool | None,

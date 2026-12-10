@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useChatStore, type ChatMessage } from '../store/chatStore'
 import { useUIStore } from '../store/uiStore'
+import { projectsApi } from '../api/projects'
 import { getOwnedCheckedAnswer, type OwnedCheckedAnswer } from '../api/checkedAnswers'
 import { CheckedEvidenceCard } from './CheckedEvidenceCard'
 import { CheckedChart } from './CheckedChart'
@@ -49,6 +50,8 @@ function OutcomeCard({ message, checked, failed, download, docked }: {
   const [unavailable, setUnavailable] = useState(false)
   const [expanded, setExpanded] = useState(false)
   const [revision, setRevision] = useState(0)
+  // The card shows the project's name, never its id (#1332); unknown name, no project line.
+  const [projectLabel, setProjectLabel] = useState<{ id: string; name: string } | null>(null)
   useEffect(() => {
     setVerified(null)
     setUnavailable(false)
@@ -68,6 +71,17 @@ function OutcomeCard({ message, checked, failed, download, docked }: {
     return () => window.removeEventListener('focus', refresh)
   }, [checked])
   const answer = !failed && verified?.message === message ? verified.answer : null
+  const answerProjectId = answer?.project_id
+  useEffect(() => {
+    if (!answerProjectId) return
+    let live = true
+    projectsApi.list().then(list => {
+      const hit = list.find(p => p.id === answerProjectId || p.name === answerProjectId)
+      if (live && hit) setProjectLabel({ id: answerProjectId, name: hit.name })
+    }).catch(() => {})
+    return () => { live = false }
+  }, [answerProjectId])
+  const projectName = projectLabel && projectLabel.id === answerProjectId ? projectLabel.name : null
   const answerHref = answer ? approvedChatHref(`/api/chat/answers/${encodeURIComponent(answer.answer_id)}`, ['answer']) : null
   const missing = checked && (failed || unavailable || !message?.answer_id || !message.receipt)
   const ordinaryText = message?.content ?? ''
@@ -96,13 +110,13 @@ function OutcomeCard({ message, checked, failed, download, docked }: {
   return <section data-testid="companion-outcome" data-no-panel-close
     data-answer-id={answer?.answer_id} data-answer-sha256={answer?.receipt.content_sha256}
     aria-label="Assistant answer"
-    className={`w-80 max-w-[calc(100vw-3rem)] rounded-xl border border-border bg-bg-2 p-3 shadow-lg text-xs text-text ${
+    className={`w-80 max-w-[calc(100vw-4rem)] shrink-0 rounded-xl border border-border bg-bg-2 p-3 shadow-lg text-xs text-text ${
       docked ? 'max-h-[60vh] overflow-y-auto' : ''}`}>
     <p className="font-medium" role="status">{label}</p>
     {answer?.definition_changed && <p className="mt-1 break-words text-[10px] text-muted"
       data-testid="companion-definition-changed">The definition changed since this was checked.</p>}
     {answer ? <p className="mt-1 break-words text-[10px] text-muted">
-      Project: {answer.project_id} · {answer.receipt.request_scope?.retain ? 'Retained evidence' : 'Recorded answer'}
+      {projectName ? `Project: ${projectName} · ` : ''}{answer.receipt.request_scope?.retain ? 'Retained evidence' : 'Recorded answer'}
     </p> : !checked && <p className="mt-1 break-words text-[10px] text-muted">
       {message?.origin_project !== undefined ? `Conversation: ${message.origin_project ?? 'Unsaved network'}` : 'Conversation source not recorded'}
     </p>}

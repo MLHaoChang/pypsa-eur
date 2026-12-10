@@ -39,6 +39,7 @@ import {
   statusTone,
   verdictTone,
 } from './EhReferenceDesignPanel'
+import { ownerWord } from '../../catalogue/fieldWords'
 import { downloadCSV, downloadJSON } from './shared'
 import { goal } from '../../test/fixtures/reliabilityGoal'
 
@@ -208,6 +209,14 @@ describe('frontier / fmea CSV rows', () => {
     ])
     expect(fmeaTopCsvRows(rep as never)).toEqual(
       [[1, 'B', 'Link', 'a', 9, 1, 1, 9, '']])
+  })
+})
+
+describe('lever names', () => {
+  it('every offered lever key has its catalogue name, import_energy included', () => {
+    const names = new Set(['strong_grid', 'weak_flexible', 'off_grid'] as const)
+    for (const a of names) for (const k of leverKeysFor(a)) expect(ownerWord(k, 'levers')).toBeTruthy()
+    expect(ownerWord('import_energy', 'levers')).toBe('Import energy')
   })
 })
 
@@ -408,6 +417,12 @@ describe('EhReferenceDesignPanel', () => {
     await user.selectOptions(dtc, 'per_load')
     expect(screen.queryByTestId('eh-pack-dtc-attribution-assumed')).toBeNull()
     expect(screen.getByTestId('eh-pack-lever-redundancy-assumed')).toBeTruthy()
+    const leverRow = screen.getByTestId('eh-pack-levers').textContent ?? ''
+    const levers = screen.getByTestId('eh-pack-levers')
+    for (const k of ['storage_duration', 'import_cap', 'redundancy'] as const) {
+      expect(levers.textContent).toContain(ownerWord(k, 'levers')!)
+    }
+    expect(leverRow).not.toMatch(/storage_duration|import_cap|import_energy|redundancy/)
     await user.selectOptions(screen.getByTestId('eh-pack-lever-redundancy'), 'on')
     expect(screen.queryByTestId('eh-pack-lever-redundancy-assumed')).toBeNull()
     expect(screen.getByTestId('eh-pack-stages-assumed')).toBeTruthy()
