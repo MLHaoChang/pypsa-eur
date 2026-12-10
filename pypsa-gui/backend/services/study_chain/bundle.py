@@ -217,7 +217,9 @@ BUNDLE_NEXT_ACTION = (
     "or fuel price instead."
 )
 #: What to do when the stress settings themselves cannot be read.
-SETTINGS_NEXT_ACTION = "Correct the stress scenarios or the bundle settings in Scenarios."
+SETTINGS_NEXT_ACTION = (
+    "Correct the stress scenarios or the bundle settings in Scenarios."
+)
 
 
 def bundle_refusal(exc: Exception) -> str:
@@ -234,10 +236,11 @@ def bundle_refusal(exc: Exception) -> str:
             f"The stress futures cannot be built: the stress settings cannot be "
             f"used ({detail}). {SETTINGS_NEXT_ACTION}"
         )
+    where = " in each investment period" if detail.startswith("period ") else ""
     return (
-        f"The stress futures need a whole calendar year of hourly data in each "
-        f"investment period, and this project's time base fails that "
-        f"({detail}). {BUNDLE_NEXT_ACTION}"
+        f"The stress futures need whole days covering a whole calendar year"
+        f"{where}, and this project's time base fails that ({detail}). "
+        f"{BUNDLE_NEXT_ACTION}"
     )
 
 
@@ -252,6 +255,7 @@ def basis_assumption(periods: Iterable) -> dict:
         "value": f"one set per investment period ({names})",
         "source": "stress bundle",
     }
+
 
 #: The ledger row that pins what a fork's stress member is built from.
 STRESS_INPUTS = LEDGER_PREFIX + "stress_inputs"
@@ -579,9 +583,7 @@ def _period_windows(
         )
     own = snapshots[snapshots.get_level_values(0) == period]
     ts = pd.DatetimeIndex(own.get_level_values(-1))
-    return [
-        (sid, own[ts.isin(hours)]) for sid, hours in stress_windows(member, ts)
-    ]
+    return [(sid, own[ts.isin(hours)]) for sid, hours in stress_windows(member, ts)]
 
 
 def apply_stress_member(

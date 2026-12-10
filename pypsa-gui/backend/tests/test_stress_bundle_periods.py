@@ -72,7 +72,12 @@ def _staged(steps=YEAR):
         load, pv = _profiles(11 + i, SCALES[p], steps)
         loads.append(load)
         pvs.append(pv)
-    n.add("Load", "dc", bus="el", p_set=pd.Series(np.concatenate(loads), index=n.snapshots))
+    n.add(
+        "Load",
+        "dc",
+        bus="el",
+        p_set=pd.Series(np.concatenate(loads), index=n.snapshots),
+    )
     n.add(
         "Generator",
         "pv",
@@ -212,3 +217,11 @@ def test_a_representative_week_is_refused_naming_the_period_and_the_month(projec
 def test_unreadable_stress_settings_name_their_own_next_action():
     text = B.bundle_refusal(ST.StressValidationError("bundle: method must be one of"))
     assert "stress settings" in text and text.endswith(B.SETTINGS_NEXT_ACTION)
+
+
+def test_a_single_period_refusal_names_no_investment_period():
+    text = B.bundle_refusal(
+        ValueError("stress bundle: 2030-07 is a partial month (7 of 31 whole days)")
+    )
+    assert "investment period" not in text and "hourly" not in text
+    assert "(2030-07 is a partial month (7 of 31 whole days))" in text

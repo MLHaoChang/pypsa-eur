@@ -501,7 +501,9 @@ def _members(monkeypatch):
     from services.adequacy import stress_bundle as SB
 
     members = [{"id": m, "time_base": []} for m in ("best", "average", "worst")]
-    monkeypatch.setattr(SB, "bundles_by_period", lambda n, d: {None: {"members": members}})
+    monkeypatch.setattr(
+        SB, "bundles_by_period", lambda n, d: {None: {"members": members}}
+    )
 
 
 def test_a_member_gone_from_the_bundle_fails_planning_by_name(made, monkeypatch):
@@ -828,15 +830,15 @@ def test_a_corrupt_metadata_file_makes_a_plain_projects_ledger_unreadable(made):
 # ── DC coherence C#01: multi-period members and plain refusals ────────────
 
 
-def test_c01_a_multi_period_member_is_applied_per_period_and_stated(
-    made, monkeypatch
-):
+def test_c01_a_multi_period_member_is_applied_per_period_and_stated(made, monkeypatch):
     """GK A C1-1, C1-4: one member per investment period, each applied to its
     own period, and the planning record names the periods."""
     from services.adequacy import stress_bundle as SB
 
     def members(tag):
-        return {"members": [{"id": m, "tag": tag} for m in ("best", "average", "worst")]}
+        return {
+            "members": [{"id": m, "tag": tag} for m in ("best", "average", "worst")]
+        }
 
     monkeypatch.setattr(
         SB, "bundles_by_period", lambda n, d: {2030: members("a"), 2035: members("b")}

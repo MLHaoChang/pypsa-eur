@@ -155,6 +155,8 @@ def _check_bundle(base_dir, name: str) -> None:
     from services.adequacy.stress import StressValidationError
     from services.adequacy.stress_bundle import bundles_by_period
 
+    if not (pathlib.Path(base_dir) / "network.nc").exists():
+        return  # no saved network: the forks refuse it by name when they run
     try:
         ctx = ics._load_saved(str(base_dir), name)
     except ics.StepStale as exc:
