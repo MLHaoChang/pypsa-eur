@@ -16,7 +16,8 @@ import {
 import { saveProjectQuietly, slugify } from '../../utils/projectActions'
 import { nk } from '../../utils/queryKeys'
 import {
-  ResultsWorkbookPicker, WORKBOOK_DEFAULT, useWorkbookBlocked, useWorkbookViews, workbookBlock, type WorkbookChoice,
+  ResultsWorkbookPicker, WORKBOOK_DEFAULT, useWorkbookBlocked, useWorkbookRun, useWorkbookViews, workbookBlock,
+  type WorkbookChoice,
 } from '../../layout/sidebar/ResultsWorkbookPicker'
 
 export type ExportFormat = 'bundle' | 'netcdf' | 'csv' | 'excel' | 'matpower' | 'workbook' | 'input' | 'template'
@@ -25,10 +26,12 @@ export default function ExportsTab() {
   const projectName = useUIStore(s => s.projectName)
   const [exportFmt, setExportFmt] = useState<ExportFormat>(() => useUIStore.getState().ioModalFormat ?? 'bundle')
   const [workbook, setWorkbook] = useState<WorkbookChoice>(WORKBOOK_DEFAULT)
-  // The route's sentence when the results no longer match the inputs and the stored run can still be
-  // exported (reports 09): shown in place, with the button for it. A new format or tab choice clears it.
+  // The route's sentence when the results no longer match the inputs and the last run can still be
+  // exported (reports 09): shown in place, with the button for it. A new format or tab choice clears it,
+  // and so does a new run (a finished solve refetches the run); a remount starts without it.
   const [staleNotice, setStaleNotice] = useState<string | null>(null)
-  useEffect(() => { setStaleNotice(null) }, [exportFmt, workbook])
+  const workbookRunId = useWorkbookRun(exportFmt === 'workbook').data?.run_id ?? null
+  useEffect(() => { setStaleNotice(null) }, [exportFmt, workbook, workbookRunId])
   const workbookViews = useWorkbookViews(exportFmt === 'workbook')
   const workbookBlocked = useWorkbookBlocked(exportFmt === 'workbook')
   const workbookOff = exportFmt === 'workbook'
@@ -173,7 +176,7 @@ export default function ExportsTab() {
                 <button type="button" data-testid="workbook-export-stored" disabled={exporting}
                   onClick={() => void handleExport(true)}
                   className="mt-1 px-2.5 py-1 border border-border rounded text-[11px] text-text hover:border-accent/50 disabled:opacity-50 transition-colors">
-                  Export the stored run (out of date)
+                  Export the last run
                 </button>
               </div>
             )}

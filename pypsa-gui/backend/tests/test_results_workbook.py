@@ -387,30 +387,49 @@ def test_route_says_not_run_yet_before_a_solve(client, install_network):
     assert d["message"] == "Not run yet: nothing has been solved."
 
 
+def _about(r):
+    return {row[0].value: row[1].value for row in _wb(r.content)["About"].iter_rows()}
+
+
 def test_route_refuses_a_stale_run_and_exports_the_stored_one_on_request(client, install_network):
+    """Reports 09 (GK B B1): `stored_export` marks exactly the refusals `stored=true` lifts. Each of those
+    exports the last run with stored=true, and About names the cause the Exports tab gave (UX 2 (1) c4)."""
     install_network(_network())
     r = client.get(URL)  # no solve fingerprint recorded: not current
-    assert r.status_code == 409 and r.json()["detail"]["error_kind"] == "results_workbook_stale"
-    assert "no input fingerprint" in r.json()["detail"]["message"]
-    assert r.json()["detail"]["stored_export"] is True  # the picker offers the stored run (reports 09)
+    d = r.json()["detail"]
+    assert r.status_code == 409 and d["error_kind"] == "results_workbook_stale"
+    assert d["message"] == results_router.WORKBOOK_UNCONFIRMED_MESSAGE
+    assert d["stored_export"] is True
+    r = client.get(URL, params={"stored": "true"})
+    assert r.status_code == 200
+    assert _about(r)["Results"].startswith("Not confirmed current: this run recorded no input fingerprint")
     with pytest.MonkeyPatch.context() as mp:
         import services.workflow_tools as wt
 
         mp.setattr(wt, "solve_freshness", lambda ctx=None: {
             "inputs_changed_since_solve": True, "results_current": False})
         r = client.get(URL)
-        assert r.status_code == 409
-        assert r.json()["detail"]["message"] == results_router.WORKBOOK_STALE_MESSAGE  # UX 42 on provenance-graph 14
-        assert r.json()["detail"]["stored_export"] is True
-    with pytest.MonkeyPatch.context() as mp:
-        mp.setattr(results_router, "_solver_in_flight", lambda: True)
+        d = r.json()["detail"]
+        assert r.status_code == 409 and d["error_kind"] == "results_workbook_stale"
+        assert d["message"] == results_router.WORKBOOK_OUT_OF_DATE_MESSAGE
+        assert d["stored_export"] is True
         r = client.get(URL, params={"stored": "true"})
-        assert r.status_code == 409 and r.json()["detail"]["error_kind"] == "results_workbook_stale"
-        assert "stored_export" not in r.json()["detail"]  # stored=true is refused too: no button
-    r = client.get(URL, params={"stored": "true"})
-    assert r.status_code == 200
-    about = {row[0].value: row[1].value for row in _wb(r.content)["About"].iter_rows()}
-    assert about["Results"].startswith("stored run")
+        assert r.status_code == 200
+        assert _about(r)["Results"].startswith("Out of date: the inputs changed after this run")
+    with pytest.MonkeyPatch.context() as mp:  # a running solve: stored=true is refused too, so no button
+        mp.setattr(results_router, "_solver_in_flight", lambda: True)
+        for params in ({}, {"stored": "true"}):
+            r = client.get(URL, params=params)
+            assert r.status_code == 409 and r.json()["detail"]["error_kind"] == "results_workbook_stale"
+            assert "stored_export" not in r.json()["detail"]
+    with pytest.MonkeyPatch.context() as mp:  # a past run: refused with or without stored, so no button
+        from services import run_evidence
+
+        mp.setattr(run_evidence, "get_run_evidence", lambda run_id: {"run_id": run_id})
+        for params in ({"run_id": "an-older-run"}, {"run_id": "an-older-run", "stored": "true"}):
+            r = client.get(URL, params=params)
+            assert r.status_code == 409 and r.json()["detail"]["error_kind"] == "results_workbook_past_run"
+            assert "stored_export" not in r.json()["detail"]
 
 
 def test_route_exports_a_current_run_with_the_stored_case(client, install_network, monkeypatch):

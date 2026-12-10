@@ -18,7 +18,7 @@ vi.mock('../../api/workbook', () => ({ workbookApi: { project: vi.fn(), template
 vi.mock('../../api/projects', () => ({ projectsApi: { downloadBundle: vi.fn() } }))
 vi.mock('react-hot-toast', () => ({ default: { error: vi.fn(), success: vi.fn() } }))
 
-const STALE = 'Run again to export the workbook: the inputs changed since the last run.'
+const STALE = 'Out of date: the inputs changed after the last run. Run again to export current figures, or export the last run as it is.'
 const VIEW = { view_id: 'capex', label: 'Capacity expansion', card: 'capacity', card_label: 'Capacity expansion',
   selected: true, available: true, reason: null }
 
@@ -52,7 +52,7 @@ describe('Exports › results workbook refused as out of date', () => {
     expect(toast.error).not.toHaveBeenCalled()
     expect(ioApi.exportResultsWorkbook).toHaveBeenLastCalledWith([], false, false)
 
-    fireEvent.click(within(notice).getByRole('button', { name: 'Export the stored run (out of date)' }))
+    fireEvent.click(within(notice).getByRole('button', { name: 'Export the last run' }))
     await waitFor(() => expect(toast.success).toHaveBeenCalled())
     expect(ioApi.exportResultsWorkbook).toHaveBeenLastCalledWith([], false, true)
     expect(within(tab).queryByTestId('workbook-stale')).toBeNull()
@@ -73,5 +73,21 @@ describe('Exports › results workbook refused as out of date', () => {
     await within(tab).findByTestId('workbook-stale')
     fireEvent.click(within(tab).getByLabelText('All result tabs'))
     expect(within(tab).queryByTestId('workbook-stale')).toBeNull()
+  })
+
+  it('a new run clears the notice', async () => {
+    vi.mocked(ioApi.exportResultsWorkbook).mockRejectedValueOnce(new WorkbookStaleError(STALE))
+    useUIStore.setState({ uiMode: 'expert', currentProject: 'p', projectName: 'p', ioModalFormat: 'workbook' })
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(<QueryClientProvider client={client}><ExportsTab /></QueryClientProvider>)
+    const tab = await screen.findByTestId('handoff-exports')
+    await within(tab).findByTestId('workbook-picker')
+    fireEvent.click(download(tab))
+    await within(tab).findByTestId('workbook-stale')
+    // A finished solve refetches the listing (useJobTerminalInvalidation): its run is a new one.
+    vi.mocked(ioApi.resultsWorkbookViews).mockResolvedValue(
+      { views: [VIEW], run: { run_id: 'run-2', started_at: null }, blocked: null })
+    await client.invalidateQueries()
+    await waitFor(() => expect(within(tab).queryByTestId('workbook-stale')).toBeNull())
   })
 })
