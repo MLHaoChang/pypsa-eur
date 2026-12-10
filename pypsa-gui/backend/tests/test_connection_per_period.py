@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: MIT
 """Coherence 07 (S19): the sized-design line checks each period's peak against that period's own limit,
 never the overall peak against the largest limit or the first or last period's limit alone."""
+
 import pandas as pd
 import pypsa
 
@@ -26,11 +27,19 @@ def _staged(limit_pu: dict[int, float], peak: dict[int, float]):
     n.add("Link", "grid_import", bus0="grid", bus1="site", p_nom=20.0, p_max_pu=1.0)
     n.links["eh_role"] = ["grid_import"]
     n.links_t.p_max_pu = pd.DataFrame(
-        {"grid_import": [limit_pu[p] for p in n.snapshots.get_level_values(0)]}, index=n.snapshots)
+        {"grid_import": [limit_pu[p] for p in n.snapshots.get_level_values(0)]},
+        index=n.snapshots,
+    )
     n._objective = 1.0
     n.links_t.p0 = pd.DataFrame(
-        {"grid_import": [peak[p] if i % 2 else 1.5 for i, p in enumerate(n.snapshots.get_level_values(0))]},
-        index=n.snapshots)
+        {
+            "grid_import": [
+                peak[p] if i % 2 else 1.5
+                for i, p in enumerate(n.snapshots.get_level_values(0))
+            ]
+        },
+        index=n.snapshots,
+    )
     return R.sizing_summary_from_network(n, {"archetype": "weak_flexible"})
 
 
@@ -41,7 +50,9 @@ def test_a_lower_period_over_its_own_limit_is_caught_though_the_overall_peak_is_
     assert p["connection_check"] == "exceeds"
     assert [b["period"] for b in p["grid_connection_breaches"]] == ["2027"]
     cell = dict(E._t_sizing(p).rows)[GRID_ROW]
-    assert cell.startswith("2027: peak import 17.9 MW of 15.5 MW · 2035: peak import 12.3 MW of 18.0 MW")
+    assert cell.startswith(
+        "2027: peak import 17.9 MW of 15.5 MW · 2035: peak import 12.3 MW of 18.0 MW"
+    )
     assert "exceeds the limit" in cell and "within each period's limit" not in cell
 
 
@@ -50,7 +61,9 @@ def test_the_last_period_over_its_own_limit_is_caught_though_the_first_is_within
     p = _staged({2027: 0.775, 2035: 0.9}, {2027: 12.1, 2035: 18.7})
     assert p["connection_check"] == "exceeds"
     assert [b["period"] for b in p["grid_connection_breaches"]] == ["2035"]
-    assert "exceeds the limit" in dict(E._t_sizing(p).rows)[GRID_ROW].split("2035", 1)[1]
+    assert (
+        "exceeds the limit" in dict(E._t_sizing(p).rows)[GRID_ROW].split("2035", 1)[1]
+    )
 
 
 def test_every_period_within_its_own_limit_reads_within_each_periods_limit():
@@ -58,4 +71,5 @@ def test_every_period_within_its_own_limit_reads_within_each_periods_limit():
     assert p["connection_check"] == "within"
     assert dict(E._t_sizing(p).rows)[GRID_ROW] == (
         "2027: peak import 15.3 MW of 15.5 MW · 2035: peak import 17.7 MW of 18.0 MW"
-        " · within each period's limit")
+        " · within each period's limit"
+    )

@@ -2,14 +2,22 @@
 # SPDX-License-Identifier: MIT
 """One grid-readiness count (coherence 07, DC-COH-D3 (a)): built once, the PCC
 grid checks of the campus run are its after-the-run rows."""
+
 import pytest
 
 from services.adequacy import grid_readiness as G
 from services.adequacy.grid_readiness import NO_LIMIT_DETAIL, readiness_count
 
 # Distinct literals so a swapped or dropped addend changes the total.
-SUMMARY = {"pass": 5, "warn": 1, "fail": 2, "unknown": 3, "assumed": 7,
-           "red_flags": 3, "pass_after_mitigation": 1}
+SUMMARY = {
+    "pass": 5,
+    "warn": 1,
+    "fail": 2,
+    "unknown": 3,
+    "assumed": 7,
+    "red_flags": 3,
+    "pass_after_mitigation": 1,
+}
 
 
 def _row(status, detail=""):
@@ -18,11 +26,19 @@ def _row(status, detail=""):
 
 def test_before_run_rows_come_from_the_scorecard_summary_and_total_is_the_sum_of_its_buckets():
     c = readiness_count(SUMMARY, None)
-    assert c["before_run"] == {"red_flags": 3, "unknown": 3, "assumed": 7, "pass": 5,
-                               "pass_after_mitigation": 1, "total": 5 + 1 + 2 + 3}
+    assert c["before_run"] == {
+        "red_flags": 3,
+        "unknown": 3,
+        "assumed": 7,
+        "pass": 5,
+        "pass_after_mitigation": 1,
+        "total": 5 + 1 + 2 + 3,
+    }
 
 
-@pytest.mark.parametrize("bucket,delta", [("pass", 1), ("warn", 10), ("fail", 100), ("unknown", 1000)])
+@pytest.mark.parametrize(
+    "bucket,delta", [("pass", 1), ("warn", 10), ("fail", 100), ("unknown", 1000)]
+)
 def test_each_bucket_adds_to_the_total(bucket, delta):
     more = {**SUMMARY, bucket: SUMMARY[bucket] + delta}
     assert readiness_count(more, None)["before_run"]["total"] == 11 + delta
@@ -30,10 +46,17 @@ def test_each_bucket_adds_to_the_total(bucket, delta):
 
 def test_not_run_is_not_evaluated_never_zero():
     c = readiness_count(SUMMARY, None)
-    assert c["after_run"] == {"state": "not_run", "pass": None, "judged": None,
-                              "without_limit": None, "not_checked": None}
-    assert c["text"]["guided"] == ("3 things to look at, 3 not yet known · 1 pass after battery/UPS"
-                                   " · grid checks fill in after the run")
+    assert c["after_run"] == {
+        "state": "not_run",
+        "pass": None,
+        "judged": None,
+        "without_limit": None,
+        "not_checked": None,
+    }
+    assert c["text"]["guided"] == (
+        "3 things to look at, 3 not yet known · 1 pass after battery/UPS"
+        " · grid checks fill in after the run"
+    )
 
 
 def test_an_empty_table_is_not_run_too():
@@ -42,31 +65,56 @@ def test_an_empty_table_is_not_run_too():
 
 def test_unreadable_run_is_named_never_zero():
     c = readiness_count(SUMMARY, None, unreadable=True)
-    assert c["after_run"] == {"state": "unreadable", "pass": None, "judged": None,
-                              "without_limit": None, "not_checked": None}
-    assert c["text"]["expert"].endswith("grid checks could not be read: rerun the study")
+    assert c["after_run"] == {
+        "state": "unreadable",
+        "pass": None,
+        "judged": None,
+        "without_limit": None,
+        "not_checked": None,
+    }
+    assert c["text"]["expert"].endswith(
+        "grid checks could not be read: rerun the study"
+    )
 
 
 def test_ready_counts_only_judged_rows_and_says_why_the_rest_are_left_out():
-    rows = [_row("pass"), _row("pass"), _row("fail"), _row("unknown", NO_LIMIT_DETAIL), _row("unknown", "no PCC P"),
-            _row("unknown", "no PCC P")]
+    rows = [
+        _row("pass"),
+        _row("pass"),
+        _row("fail"),
+        _row("unknown", NO_LIMIT_DETAIL),
+        _row("unknown", "no PCC P"),
+        _row("unknown", "no PCC P"),
+    ]
     c = readiness_count(SUMMARY, rows)
-    assert c["after_run"] == {"state": "ready", "pass": 2, "judged": 3, "without_limit": 1, "not_checked": 2}
+    assert c["after_run"] == {
+        "state": "ready",
+        "pass": 2,
+        "judged": 3,
+        "without_limit": 1,
+        "not_checked": 2,
+    }
     assert c["text"]["guided"].endswith("grid checks after the run: 2 of 3 pass")
 
 
 def test_stale_run_never_reads_ready():
     c = readiness_count(SUMMARY, [_row("pass"), _row("fail")], stale=True)
     assert c["after_run"]["state"] == "stale"
-    assert c["text"]["guided"].endswith("grid checks after the run (out of date): 1 of 2 pass")
+    assert c["text"]["guided"].endswith(
+        "grid checks after the run (out of date): 1 of 2 pass"
+    )
 
 
 def test_text_is_built_once_for_every_reader():
     c = readiness_count(SUMMARY, [_row("pass"), _row("fail")])
-    assert c["text"]["guided"] == ("3 things to look at, 3 not yet known · 1 pass after battery/UPS"
-                                   " · grid checks after the run: 1 of 2 pass")
-    assert c["text"]["expert"] == ("3 red flags · 3 unknown · 7 assumed · 1 pass after battery/UPS"
-                                   " · grid checks after the run: 1 of 2 pass")
+    assert c["text"]["guided"] == (
+        "3 things to look at, 3 not yet known · 1 pass after battery/UPS"
+        " · grid checks after the run: 1 of 2 pass"
+    )
+    assert c["text"]["expert"] == (
+        "3 red flags · 3 unknown · 7 assumed · 1 pass after battery/UPS"
+        " · grid checks after the run: 1 of 2 pass"
+    )
     assert c["text"]["headline"] == "5 of 11 grid-readiness checks pass · 3 red flags"
 
 
@@ -85,15 +133,25 @@ def run_dir(tmp_path, monkeypatch):
 
 def test_the_invested_table_is_preferred_over_the_plain_one(run_dir):
     run, cs = run_dir
-    (run / cs.COMPLIANCE_CSV).write_text("check,status_with_measures,detail\na,fail,\nb,fail,\n")
-    (run / cs.COMPLIANCE_INVESTED_CSV).write_text("check,status_with_measures,detail\na,pass,\n")
+    (run / cs.COMPLIANCE_CSV).write_text(
+        "check,status_with_measures,detail\na,fail,\nb,fail,\n"
+    )
+    (run / cs.COMPLIANCE_INVESTED_CSV).write_text(
+        "check,status_with_measures,detail\na,pass,\n"
+    )
     rows, stale, unreadable = G._campus_after_run("p")
-    assert [r["status_with_measures"] for r in rows] == ["pass"] and not stale and not unreadable
+    assert (
+        [r["status_with_measures"] for r in rows] == ["pass"]
+        and not stale
+        and not unreadable
+    )
 
 
 def test_the_plain_table_is_read_when_no_investment_ran(run_dir):
     run, cs = run_dir
-    (run / cs.COMPLIANCE_CSV).write_text("check,status_with_measures,detail\na,fail,\nb,pass,\n")
+    (run / cs.COMPLIANCE_CSV).write_text(
+        "check,status_with_measures,detail\na,fail,\nb,pass,\n"
+    )
     assert len(G._campus_after_run("p")[0]) == 2
 
 
