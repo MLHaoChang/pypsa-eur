@@ -402,7 +402,9 @@ def test_route_refuses_a_stale_run_and_exports_the_stored_one_on_request(client,
     assert d["stored_export"] is True
     r = client.get(URL, params={"stored": "true"})
     assert r.status_code == 200
-    assert _about(r)["Results"].startswith("Not confirmed current: this run recorded no input fingerprint")
+    assert _about(r)["Results"] == (
+        "Not confirmed current: this run recorded no input fingerprint. "
+        "These are its stored results, exported on request.")
     with pytest.MonkeyPatch.context() as mp:
         import services.workflow_tools as wt
 
@@ -415,7 +417,9 @@ def test_route_refuses_a_stale_run_and_exports_the_stored_one_on_request(client,
         assert d["stored_export"] is True
         r = client.get(URL, params={"stored": "true"})
         assert r.status_code == 200
-        assert _about(r)["Results"].startswith("Out of date: the inputs changed after this run")
+        assert _about(r)["Results"] == (
+            "Out of date: the inputs changed after this run. "
+            "These are its stored results, exported on request.")
     with pytest.MonkeyPatch.context() as mp:  # a running solve: stored=true is refused too, so no button
         mp.setattr(results_router, "_solver_in_flight", lambda: True)
         for params in ({}, {"stored": "true"}):

@@ -117,10 +117,10 @@ def _freshness_text(inp: WorkbookInputs) -> str:
         return "current: the inputs are unchanged since the solve"
     if inp.stored:  # the file says what the Exports tab said (reports 09, UX 2 (1) condition 4)
         if f.get("inputs_changed_since_solve"):
-            return ("Out of date: the inputs changed after this run; "
-                    "these are its stored results, exported on request")
-        return ("Not confirmed current: this run recorded no input fingerprint; "
-                "these are its stored results, exported on request")
+            return ("Out of date: the inputs changed after this run. "
+                    "These are its stored results, exported on request.")
+        return ("Not confirmed current: this run recorded no input fingerprint. "
+                "These are its stored results, exported on request.")
     return NOT_ESTABLISHED
 
 
