@@ -90,6 +90,107 @@ async function runStudy(ctx, label) {
   return Math.round((Date.now() - started) / 1000)
 }
 
+/** Expert sidebar: open a Results tab by its label (the Results group lists the tabs). */
+async function openResultsTab(ctx, group, label) {
+  const { page } = ctx
+  await L.chooseMode(ctx, 'Expert')
+  await page.getByText('Results', { exact: true }).locator('visible=true').first().click()
+  await page.getByText(group, { exact: true }).locator('visible=true').first().click()
+  await page.getByText(label, { exact: true }).locator('visible=true').first().click()
+}
+
+async function extraJourneys(ctx, t, projectName) {
+  const { page } = ctx
+  // 2. Investment case: run it, build the business-case lines from the preset, show the NPV.
+  await L.step(ctx, 'Investment case: built from the preset, NPV shown', async () => {
+    await openResultsTab(ctx, 'Commercial & finance', 'Investment case')
+    await page.getByText('Investment case', { exact: true }).locator('visible=true').last().click()
+    const run = page.getByRole('button', { name: 'Run the investment case' })
+    await run.click()
+    // The investment case re-solves the dispatch without the owner's equipment: minutes, not seconds.
+    await page.getByText('Investment case not run yet').waitFor({ state: 'hidden', timeout: 900000 })
+    await page.getByRole('tab', { name: 'Business case', exact: true }).or(page.getByText('Business case', { exact: true })).locator('visible=true').last().click()
+    await page.getByTestId('bc-toolbar').waitFor({ timeout: 60000 })
+    await page.getByRole('button', { name: 'Apply preset' }).click()
+    const confirm = page.getByTestId('bc-preset-confirm')
+    if (await confirm.isVisible().catch(() => false)) await confirm.getByRole('button').first().click()
+    await page.getByTestId('bc-row').first().waitFor()
+    const save = page.getByRole('button', { name: 'Save the lines' })
+    if (await save.isEnabled()) await save.click()
+    await page.getByTestId('bc-run-button').click()
+    await page.getByTestId('bc-report').waitFor({ timeout: 120000 })
+    const kpi = page.getByTestId('bc-kpi-project_npv')
+    await kpi.waitFor()
+    assert.match(await kpi.innerText(), /\d/, 'the project NPV shows no number')
+  })
+
+  // 3. Grid study: run it, then the Grid code tab shows the PCC compliance table.
+  await L.step(ctx, 'Grid study: run it, the Grid code table shows PCC compliance', async () => {
+    await L.chooseMode(ctx, 'Expert')
+    await page.locator('[data-testid="flow-section-scenarios"]').getByText('Grid study', { exact: true }).first().click()
+    const runStudyButton = page.getByRole('button', { name: 'Run study', exact: true })
+    await runStudyButton.click()
+    await page.getByTestId('campus-run-outcome').waitFor({ timeout: 900000 })
+    await runStudyButton.waitFor({ timeout: 900000 })
+    await openResultsTab(ctx, 'AC power flow & grid', 'Grid code & connection')
+    const tab = page.getByTestId('grid-code-tab')
+    await tab.waitFor()
+    await tab.getByText('PCC compliance').first().waitFor()
+    assert.ok(await tab.locator('tbody tr').count() > 0, 'the Grid code table has no rows')
+  })
+
+  // 4. Imports: the input workbook exported above comes back as a new project.
+  await L.step(ctx, 'Import: the exported input workbook opens as a new project', async () => {
+    assert.ok(ctx.inputWorkbookFile, 'no input workbook was exported earlier')
+    // The app's own New project wizard, Import file tab.
+    await page.evaluate(() => window.dispatchEvent(new CustomEvent('chat:open-new-project-wizard')))
+    await page.getByRole('button', { name: 'Import file' }).click()
+    await page.locator('input[type=file][accept*=".pypsaproj.zip"][accept*=".xlsx"]').setInputFiles(ctx.inputWorkbookFile)
+    await page.getByTestId('workbook-counts').waitFor({ timeout: 60000 })
+    const newName = `${projectName}-reimport`
+    await page.getByTestId('workbook-name').fill(newName)
+    await page.getByTestId('workbook-import-btn').click()
+    await page.getByTestId('workbook-import-dialog').waitFor({ state: 'detached', timeout: 120000 })
+    await page.getByText(newName).first().waitFor({ timeout: 30000 })
+  })
+
+  // 1. Expert panels (last: the edit makes the solve out of date): open an asset from the palette, edit, save, close, reopen, read back.
+  await L.step(ctx, 'Expert panel: edit a field, save, reopen and read it back', async () => {
+    await L.chooseMode(ctx, 'Expert')
+    const open = async () => {
+      const palette = page.getByRole('dialog', { name: 'Command palette' })
+      await page.keyboard.press('Control+k')
+      await palette.waitFor()
+      const search = palette.getByRole('combobox')
+      await search.fill('capacity')
+      await page.waitForTimeout(600)
+      await search.press('Enter')
+      await palette.waitFor({ state: 'detached' })
+      // The palette opens the read-only asset view; its Edit button opens the card editor.
+      const field = page.locator('[data-field="p_nom"] input').first()
+      const edit = page.getByRole('button', { name: /^Edit (Generator|Load|Store|Storage|Link|Bus)/ }).first()
+      await edit.or(field).first().waitFor()
+      if (!(await field.isVisible())) await edit.click()
+      await field.waitFor()
+      return field
+    }
+    const field = await open()
+    const before = Number(await field.inputValue())
+    const next = String(Math.round(before) + 7)
+    await field.fill(next)
+    await page.getByRole('button', { name: 'Save', exact: true }).first().click()
+    await field.waitFor({ state: 'hidden' })  // the editor closes once the save lands
+    await page.waitForTimeout(1500)
+    await page.reload()
+    await L.chooseMode(ctx, 'Expert')
+    // Read it back from the server through the Generators table (the palette's ranking changes after a reload).
+    await page.getByText(/^Generators/).locator('visible=true').first().click()
+    const row = page.getByRole('row').filter({ hasText: 'grid_supply' }).first()
+    await row.waitFor()
+    assert.ok((await row.innerText()).includes(next), `the saved capacity ${next} did not read back: ${(await row.innerText()).replace(/\s+/g, ' ')}`)
+  })
+}
+
 async function journey(t) {
   const page = await (await browser.contexts())[0].newPage()
   page.setDefaultTimeout(8000)
@@ -241,7 +342,7 @@ async function journey(t) {
         assert.equal(await page.getByTestId('hub-run-start').count(), 0, 'the study Run is offered')
       })
       L.skip(ctx, 'workbook export, Expert-edit parity', 'no results: a generation-only site has no study to run')
-      assert.equal(ctx.problems.length, 0, `page errors: ${ctx.problems.slice(0, 2).join(' | ')}`)
+    assert.equal(ctx.problems.length, 0, `page errors: ${ctx.problems.slice(0, 2).join(' | ')}`)
       return ctx
     }
     await L.step(ctx, 'Guided section 9: the study size set to 2, and the running line counts live "N of 2 calculation steps"', async () => {
@@ -336,6 +437,7 @@ async function journey(t) {
       assert.match(download.suggestedFilename(), /\.xlsx$/)
       const file = path.join(out, `${t.id}-${mode}-input-workbook.xlsx`)
       await download.saveAs(file)
+      ctx.inputWorkbookFile = file
       const zip = await JSZip.loadAsync(await fs.readFile(file))
       const sheets = [...(await zip.file('xl/workbook.xml').async('string')).matchAll(/<sheet [^>]*name="([^"]+)"/g)].map(m => m[1])
       assert.ok(sheets.includes('About') && sheets.includes('Nodes'), `input workbook sheets are ${sheets}`)
@@ -419,6 +521,9 @@ async function journey(t) {
         })
       }
     }
+    // CI browser checks for the four journeys that had none (template-e2e 31): scheduled full mode only, on one
+    // template (the data-centre hub, which has the campus grid study and the business-case preset).
+    if (mode === 'full' && t.id === 'eh_datacenter') await extraJourneys(ctx, t, name)
     assert.equal(ctx.problems.length, 0, `page errors: ${ctx.problems.slice(0, 2).join(' | ')}`)
     return ctx
   } catch (error) {
