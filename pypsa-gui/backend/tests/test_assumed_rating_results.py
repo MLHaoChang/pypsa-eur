@@ -650,7 +650,9 @@ def _case14_raw(monkeypatch, *, assumed, transformers_assumed=False):
     ]
     n.transformers["s_nom_source"] = "assumed" if transformers_assumed else "file"
     monkeypatch.setattr(
-        workflow_tools, "_network_input_fingerprint", lambda ctx, exact=False: "fp"
+        workflow_tools,
+        "input_digest_set",
+        lambda ctx, exact=False: ("fp", frozenset({"fp"})),
     )
     n.meta["assistant_solve_input_fingerprint"] = "fp"
     n.meta["assistant_solve_exact_input_fingerprint"] = "fp"

@@ -353,7 +353,11 @@ def walks(monkeypatch):
     calls = []
     real = W._input_digests
     monkeypatch.setattr(
-        W, "_input_digests", lambda ctx, forms: calls.append(forms) or real(ctx, forms)
+        W,
+        "_input_digests",
+        lambda ctx, forms, recipes=None: (
+            calls.append(forms) or real(ctx, forms, recipes)
+        ),
     )
     return calls
 
@@ -373,7 +377,7 @@ def test_the_edge_network_reaches_every_block(tmp_path, monkeypatch):
         types.SimpleNamespace(sha256=lambda b: texts.append(b.decode()) or real(b)),
     )
     _pair_in_scope(edge_network(tmp_path))
-    assert len(texts) == 2
+    assert len(texts) == 2 * len(W.vouching_recipes())  # one text per form and recipe
     for text in texts:
         lines = text.split("\n")
         assert [b for b in BLOCKS if b not in lines] == [] and any(
@@ -391,10 +395,16 @@ def test_one_walk_gives_masters_digests(pinned, tmp_path, walks):
             MASTER_FP_EH_DATACENTER,
         ),
     }[pinned]()
-    assert (
+    # Master's literals are v1's digests (FP-OLD-1: a stored fixture is never edited).
+    v1 = W._input_digests(ctx, (False, True), W.INPUT_RECIPES[-1:])
+    assert (v1[(False, 1)], v1[(True, 1)]) == master
+    walks.clear()
+    newest = (
         W._network_input_fingerprint(ctx),
         W._network_input_fingerprint(ctx, exact=True),
-    ) == master
+    )
+    # full_year's template ships finance inputs, which v2 cuts to the currency (finance-2 05).
+    assert (newest == master) is (pinned != "full_year")
     assert walks == [(False,), (True,)]  # outside the scope: one form a walk
     walks.clear()
     for order in (
@@ -402,7 +412,7 @@ def test_one_walk_gives_masters_digests(pinned, tmp_path, walks):
         (True, False),
         (False, True),
     ):  # twice in a row: the walk writes nothing shared
-        assert _pair_in_scope(ctx, order) == master
+        assert _pair_in_scope(ctx, order) == newest
     assert walks == [(False, True)] * 3
 
 
@@ -466,9 +476,9 @@ def test_the_index_texts_live_for_one_walk_only(tmp_path, monkeypatch):
     seen = []
     real = W._walk_digests
 
-    def walk(ctx, forms):
+    def walk(ctx, forms, *recipes):
         seen.append(dict(W._INDEX_TEXTS.get()))
-        return real(ctx, forms)
+        return real(ctx, forms, *recipes)
 
     monkeypatch.setattr(W, "_walk_digests", walk)
     ctx = edge_network(tmp_path)
