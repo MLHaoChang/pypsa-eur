@@ -294,7 +294,9 @@ def _edits():
         del c.user_ts[("generators", "p_max_pu", "pv")]
 
     def ts_remove_upload(c):
-        del c.user_ts[("loads", "p_set", "site")]  # differs from the network's column (an upload)
+        del c.user_ts[
+            ("loads", "p_set", "site")
+        ]  # differs from the network's column (an upload)
 
     def weightings(c):
         c.network.snapshot_weightings.loc[c.network.snapshots[0], "objective"] = 2.0
@@ -375,9 +377,9 @@ def test_each_corpus_edit_moves_the_newest_digest(exact):
     for name, apply in _edits():
         ctx = fixture_ctx()
         apply(ctx)
-        if (
-            W._network_input_fingerprint(ctx, exact=exact) == base
-            and name not in ("config:target_lole_h", "user_ts:remove")
+        if W._network_input_fingerprint(ctx, exact=exact) == base and name not in (
+            "config:target_lole_h",
+            "user_ts:remove",
         ):
             still.append(name)
     assert still == ["finance:discount_rate", "finance:tariff_eur_per_mwh"]
