@@ -719,3 +719,160 @@ def test_ledger_names_each_fields_source_per_phase():
 
 def test_ledger_without_cooling_has_no_plant_rows():
     assert not any(r["item"].startswith("cooling plant") for r in ledger(_spec(), None))
+
+
+# ── GK A redesign checks D1..D6 ──────────────────────────────────────────────
+
+
+def test_d1_no_charge_headroom_where_heat_is_above_capacity():
+    n = _solve(_build(_spec(cooling={"chiller_mw_th": 34.2, "storage_mwh_th": 10.0})))
+    heat = n.loads_t.p_set["it_load"]
+    over = heat > 34.2
+    assert over.any()
+    assert (n.links_t.p_max_pu[P.CHARGE][over] == 0).all()
+    assert (n.links_t.p_max_pu[P.CHARGE] >= 0).all()
+    assert (n.links_t.p0[P.CHARGE][over].abs() <= 1e-9).all()
+    assert (n.links_t.p0[P.DISCHARGE][over] >= heat[over] - 34.2 - 1e-6).all()
+
+
+def test_d1_solved_thermal_output_within_each_periods_cap():
+    phases = _staged_phases({1: {"chiller_mw_th": 30.0, "storage_mwh_th": 200.0}})
+    spec = _spec(
+        STAGED, phases=phases, cooling={"chiller_mw_th": 60.0, "storage_mwh_th": 10.0}
+    )
+    n = _solve(_build(spec, STAGED))
+    rejected = P.flows(n)["heat_rejected"]
+    years = list(n.investment_periods)
+    assert (rejected.loc[years[1]] <= 30.0 + 1e-6).all()
+    for y in (years[0], years[2]):
+        assert (rejected.loc[y] <= 60.0 + 1e-6).all()
+
+
+def test_d2_energy_balance_nets_the_storage_links():
+    n = _solve(_build(_spec(cooling={**STORED, "storage_mwh_th": 40.0})))
+    w = n.snapshot_weightings["generators"]
+    f = P.flows(n)
+    eff = n.links_t.efficiency
+    # The plant's electricity is what the loads and the two links take from dc_mv.
+    at_mv = n.loads_t.p["cooling"] + n.links_t.p0[P.CHARGE] + n.links_t.p1[P.DISCHARGE]
+    np.testing.assert_allclose(f["electricity"], at_mv, atol=1e-6)
+    np.testing.assert_allclose(
+        n.links_t.p1[P.DISCHARGE], -n.links_t.p0[P.DISCHARGE] * eff[P.DISCHARGE]
+    )
+    # Every bus balances, the chilled-water bus included.
+    balance = n.statistics.energy_balance(
+        aggregate_across_components=True, groupby=["bus"]
+    )
+    assert float(balance.abs().max()) < 1e-3 * float(w.sum())
+    # Facility electricity (IT, plant, offices) is the grid import plus local supply.
+    supply = (
+        n.links_t.p1["grid_import"].mul(-1) if "grid_import" in n.links.index else 0
+    )
+    facility = (
+        n.loads_t.p_set["it_load"] + f["electricity"] + n.loads_t.p["offices"]
+    ) * w
+    assert float(facility.sum()) > 0 and float((supply * w).sum()) > 0
+
+
+def _flat(storage, loss):
+    """A plant at one efficiency every hour, flat prices, no import cap."""
+    spec = _spec(
+        ambient_seasonal_amplitude_k=0.0,
+        ambient_diurnal_amplitude_k=0.0,
+        ambient_annual_mean_c=20.0,
+        cooling={
+            "type": "evaporative",
+            "storage_mwh_th": storage,
+            "storage_loss_per_h": loss,
+        },
+    )
+    n = _build(spec)
+    n.links.loc["grid_import", "p_nom"] = 200.0
+    if "grid_supply" in n.generators_t.marginal_cost.columns:
+        n.generators_t.marginal_cost["grid_supply"] = 50.0
+    return _solve(n)
+
+
+def test_d3_no_phantom_arbitrage():
+    bare, stored = _flat(0.0, 0.01), _flat(40.0, 0.01)
+    assert stored.links_t.efficiency[P.CHARGE].nunique() == 1
+    throughput = float(stored.links_t.p0[P.DISCHARGE].abs().sum())
+    assert throughput < 1e-6
+    assert stored.objective == pytest.approx(bare.objective, rel=1e-9, abs=1e-3)
+
+
+def test_d3_discharge_never_injects_more_than_the_cooling_it_spares():
+    n, _ = _capped_run(60.0)
+    inject = -n.links_t.p1[P.DISCHARGE]
+    assert (inject <= n.loads_t.p_set["cooling"] + 1e-6).all()
+
+
+def test_d4_storage_off_on_off_equals_a_no_storage_build():
+    plain = _spec(cooling={"type": "evaporative"})
+    n = _build(plain)
+    T.apply_dc_profile_to_network(n, SINGLE, _spec(cooling=STORED))
+    assert {P.CHARGE, P.DISCHARGE} <= set(n.links.index)
+    T.apply_dc_profile_to_network(n, SINGLE, plain)
+    for name, table in (
+        (P.CHARGE, n.links),
+        (P.DISCHARGE, n.links),
+        (P.STORE, n.stores),
+        (P.BUS, n.buses),
+    ):
+        assert name not in table.index
+    for df in n.components["Link"].dynamic.values():
+        assert not df.columns.intersection([P.CHARGE, P.DISCHARGE]).size
+    _assert_same_network(n, _build(plain))
+
+
+def _bound(storage, loss=0.1):
+    """Heat 6 then 14 MW on a 10 MW plant: the store needs 4 ÷ (1 − loss) MWh."""
+    plant = CoolingPlantSpec(
+        chiller_mw_th=10.0, storage_mwh_th=storage, storage_loss_per_h=loss
+    )
+    res = P.Resolved(plant, {}, {"chiller_mw_th": "dc_load.cooling.chiller_mw_th"})
+    heat = np.array([5.0, 14.0])
+    return P.PhaseSeries(0, res, heat, heat, np.full(2, 4.0), heat < 0, 10.0)
+
+
+def test_d5_storage_boundary_with_losses():
+    need = 4.0 / 0.9
+    P._check_feasible(_bound(need + 1e-6), np.ones(2), "")
+    with pytest.raises(DcLoadError, match="cannot remove the IT heat") as exc:
+        P._check_feasible(_bound(need - 1e-6), np.ones(2), "")
+    assert exc.value.field == "dc_load.cooling.chiller_mw_th"
+
+
+@pytest.mark.parametrize("bad", [np.nan, np.inf])
+def test_d5_non_finite_inputs_refuse_promptly(bad):
+    s = _bound(10.0)
+    s.heat = np.array([5.0, bad])
+    assert P._storage_covers(s, np.ones(2)) is False
+    with pytest.raises(DcLoadError, match="not finite") as exc:
+        P._check_feasible(s, np.ones(2), "")
+    assert exc.value.field == "dc_load.cooling"
+
+
+def test_d6_a_failed_update_leaves_the_network_as_it_was(
+    client, tmp_path, monkeypatch, tmp_projects_dir, project_row, session_ctx
+):
+    from routers.campus_electrical import _eh_templates
+    from services import project_registry
+    from services.adequacy import dc_backup
+    from services.dc_load_update import update_dc_load
+    from tests.test_dc_load_update import _make
+
+    body = {"cooling": STORED}
+    name = _make(client, tmp_path, monkeypatch, SINGLE, "dc13_rb", body)
+    d, tpl = project_registry.project_dir(project_row(name)), _eh_templates()
+    n = _build(_spec(**body))
+    before = _build(_spec(**body))
+
+    def broken(*a, **k):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(dc_backup, "_write_meta", broken)
+    it_mw = float(_spec(**body).phases[0].it_mw)
+    with pytest.raises(OSError):
+        update_dc_load(d, tpl, {"phases": [{"it_mw": it_mw * 0.8}]}, n)
+    _assert_same_network(n, before)

@@ -40,6 +40,7 @@ from dataclasses import dataclass
 
 import numpy as np
 import pandas as pd
+import pypsa
 
 from models.flex_archetypes import CoolingPlantSpec, DataCentreLoadSpec, DcPhase
 from services.dc_load_profile import DcLoadError, ambient_c, utilisation
@@ -259,6 +260,13 @@ def _check_feasible(s: PhaseSeries, hours: np.ndarray, label: str) -> None:
     """Refuse a plant that cannot remove the heat: with no storage, any hour whose
     heat is above the plant's capacity; with storage, when even filling the store
     in every spare hour (cyclically) leaves an hour short."""
+    numbers = np.concatenate([np.ravel(s.heat), np.ravel(s.efficiency), [s.cap_mw_th]])
+    if not np.isfinite(numbers).all():
+        raise DcLoadError(
+            f"dc_load.cooling: the cooling plant's heat or efficiency is not finite"
+            f"{' in ' + label if label else ''}",
+            "dc_load.cooling",
+        )
     short = s.heat > s.cap_mw_th * (1 + 1e-9)
     if not short.any():
         return
@@ -305,7 +313,9 @@ def _storage_covers(s: PhaseSeries, hours: np.ndarray) -> bool:
     that never reaches the top is affine (x → a·x + b), so its fixed point is
     solved directly instead of iterated (slow losses settle too slowly)."""
     e_max, keep = s.plant.storage_mwh_th, 1.0 - s.plant.storage_loss_per_h
-    net = s.cap_mw_th - s.heat
+    net = s.cap_mw_th - np.asarray(s.heat, dtype=float)
+    if not (np.isfinite(net).all() and np.isfinite(hours).all()):
+        return False
     tol = _TOL * max(1.0, e_max)
     start = e_max
     for _ in range(_MAX_PASSES):
@@ -456,9 +466,12 @@ def _keep_bool_columns(table: pd.DataFrame, before: pd.Series) -> None:
             table[col] = table[col].fillna(False).astype(bool)
 
 
-def capture(n) -> dict:
+def capture(n) -> dict | None:
     """What ``restore`` needs to put the plant's network side back as it is now
-    (a failed update rolls back, ``services.dc_load_update``)."""
+    (a failed update rolls back, ``services.dc_load_update``); None for an
+    object that is not a PyPSA network (nothing to put back)."""
+    if not isinstance(n, pypsa.Network):
+        return None
 
     def rows(table, names):
         return table.loc[table.index.intersection(names)].copy()
@@ -482,8 +495,10 @@ def capture(n) -> dict:
     }
 
 
-def restore(n, saved: dict) -> None:
+def restore(n, saved: dict | None) -> None:
     """Put back what ``capture`` took (``it_load`` and ``cooling`` are the caller's)."""
+    if saved is None:
+        return
     remove(n)
     tables = ("carriers", "buses", "links", "stores")
     dtypes = {t: getattr(n, t).dtypes.copy() for t in tables}
@@ -532,6 +547,11 @@ def flows(n) -> dict[str, pd.Series] | None:
     if META_KEY not in n.meta:
         return None
     p = n.get_switchable_as_dense("Load", "p_set")
+    served = n.loads_t.p
+    if {IT_LOAD, COOLING_LOAD} <= set(served.columns) and served.index.equals(
+        n.snapshots
+    ):
+        p = served  # a solved run: what the loads drew, unserved hours included
     heat, cooling = p[IT_LOAD], p[COOLING_LOAD]
     electricity, rejected = cooling.copy(), heat.copy()
     if CHARGE in n.links.index:
