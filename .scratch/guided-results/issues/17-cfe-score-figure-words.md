@@ -3,7 +3,7 @@
 
 # 17 The CFE score has no figure_words entry
 
-Status: ready-for-agent
+Status: done
 Review: UX
 Source: UX review of PR #2394 (guided-results 08).
 
