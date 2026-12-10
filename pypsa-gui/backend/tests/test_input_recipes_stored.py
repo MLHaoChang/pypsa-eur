@@ -63,6 +63,32 @@ def test_project_summary_latest_run_of_a_v1_solve_is_current(
     assert latest() is False
 
 
+@pytest.mark.parametrize("recipes", [1, 2])
+def test_project_summary_latest_run_of_unreadable_inputs_is_not_known(
+    stamped, monkeypatch, tmp_path, recipes
+):
+    """GK B: live inputs that cannot be read leave master's `current: None` and its note, never `False`."""
+    from services import project_summary, run_evidence
+
+    if recipes == 2:
+        newer_recipe(monkeypatch)
+    record = {"run_id": "r1", "status": "completed", "fingerprint": V1[0]}
+    monkeypatch.setattr(run_evidence, "_all_records", lambda root, project_id: [record])
+    monkeypatch.setattr(runs, "_digest_set", lambda c, **k: (None, frozenset()))
+    latest = project_summary.summarise(
+        stamped.network,
+        solver_config=None,
+        project_id="p",
+        project_name="p",
+        root=tmp_path,
+        live_ctx=stamped,
+    )["latest_run"]
+    assert (latest["current"], latest["note"]) == (
+        None,
+        "Whether these results match the inputs is not known.",
+    )
+
+
 # ── services/assistant_tasks.py ───────────────────────────────────────────────
 
 

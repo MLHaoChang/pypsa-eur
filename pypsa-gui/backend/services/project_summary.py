@@ -139,7 +139,8 @@ def _latest_run(root: Path, project_id: str, fingerprint: Callable[[str], str | 
     record = records[0]
     current = None
     if record.get("status") == "completed" and fingerprint and record.get("fingerprint"):
-        current = record["fingerprint"] == fingerprint(record["fingerprint"])
+        got = fingerprint(record["fingerprint"])  # None: the live inputs cannot be read
+        current = None if got is None else record["fingerprint"] == got
     return {"run_id": record["run_id"], "status": record["status"], "mode": record.get("mode"),
             "finished_at": record.get("finished_at"), "current": current,
             "note": None if current is not None else "Whether these results match the inputs is not known."}
