@@ -657,9 +657,48 @@ def test_a_wide_table_keeps_every_word_whole():
     table = Document(io.BytesIO(render_document_docx(doc, figure_bytes={}))).tables[1]
     from services.reports.docx_writer import _CHAR_INCHES, _PAD_INCHES, _WIDE_TABLE_PT
 
-    for c, text in enumerate(columns[:4] + ["assumed"]):
-        word = max(len(w) for w in text.split())
-        if c < 4 or text == "assumed":
-            col = columns.index(text) if text in columns else 5
-            need = int(Inches(_CHAR_INCHES * _WIDE_TABLE_PT / 11 * word + _PAD_INCHES))
-            assert table.rows[1].cells[col].width >= need - 1000, text
+    scaled = _CHAR_INCHES * _WIDE_TABLE_PT / 11
+    for col, text in ((0, "Requirement"), (3, "Unknown"), (5, "assumed"), (6, "(assumed)")):
+        need = int(Inches(scaled * (len(text) + 1) + _PAD_INCHES))      # the longest word, one char spare
+        assert table.rows[1].cells[col].width >= need - 15000, text
+    assert sum(c.width for c in table.rows[1].cells) <= 5486400 + 7000       # within the page text width
+
+
+def _fitted(columns: list[str], cells: list[str], figure_columns: tuple[int, ...]):
+    from services.reports.docx_writer import _fit_columns
+
+    d = Document()
+    t = d.add_table(rows=2, cols=len(columns))
+    for c, (head, cell) in enumerate(zip(columns, cells)):
+        t.rows[0].cells[c].text, t.rows[1].cells[c].text = head, cell
+    _fit_columns(d, t, figure_columns)
+    return [t.rows[1].cells[c].width for c in range(len(columns))], _usable(d)
+
+
+def test_no_column_is_squeezed_to_nothing_and_the_table_fits_the_page():
+    """GK B (89) D1: five columns that all want their phrase; the text column is never 0 wide."""
+    widths, usable = _fitted(["h"] * 5, ["Requirement text long"] + ["12,345.6 MW/min, Pass"] * 4, (1, 2, 3, 4))
+    assert min(widths) >= int(Inches(0.3)) - 10
+    assert sum(widths) <= usable + 10
+
+
+def test_a_small_shortfall_takes_only_what_it_needs_from_the_long_columns():
+    """The wide short columns are raised to their phrase and the long column keeps the rest of the page."""
+    widths, usable = _fitted(["Requirement", "Limit", "Source"],
+                             ["short", "4 MW/min", "long source text " * 4], (1,))
+    assert abs(sum(widths) - usable) < 10        # nothing is lost or invented
+    assert widths[1] >= int(Inches(0.09 * 8 + 0.18)) - 10
+
+
+def test_only_tables_of_six_or_more_columns_are_set_small():
+    from docx.shared import Pt
+
+    def sizes(n: int) -> set:
+        doc = _document().model_copy(deep=True)
+        doc.tables["fmea_top"] = Table(table_id="fmea_top", columns=[f"c{i}" for i in range(n)],
+                                       rows=[["x"] * n])
+        t = Document(io.BytesIO(render_document_docx(doc, figure_bytes={}))).tables[1]
+        return {r.font.size for row in t.rows for cell in row.cells for r in cell.paragraphs[0].runs}
+
+    assert sizes(6) == {Pt(8)}
+    assert sizes(5) == {None}

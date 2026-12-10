@@ -150,6 +150,7 @@ def _caption(doc, text: str):
 
 _ONE_LINE_CHARS, _CHAR_INCHES, _PAD_INCHES = 26, 0.09, 0.18
 _WIDE_TABLE_COLUMNS, _WIDE_TABLE_PT = 6, 8
+_MIN_COLUMN_INCHES = 0.3          # no column is ever squeezed to nothing
 
 
 def _fit_columns(doc, table, figure_columns: tuple[int, ...] = (), char_inches: float = _CHAR_INCHES,
@@ -176,7 +177,9 @@ def _fit_columns(doc, table, figure_columns: tuple[int, ...] = (), char_inches: 
     word = [max(len(w) for r in table.rows for w in r.cells[c].text.split() or [""]) for c in range(ncols)]
     # a short figure column (right_columns) is raised to its whole phrase; no column gives up the
     # width of its longest word
-    floor = [int(Inches(char_inches * (word[c] + 1) + _PAD_INCHES)) if word_floor else 0 for c in range(ncols)]
+    least = int(Inches(_MIN_COLUMN_INCHES))
+    floor = [max(least, int(Inches(char_inches * (word[c] + 1) + _PAD_INCHES)) if word_floor else 0)
+             for c in range(ncols)]
     need = [max(floor[c], int(Inches(char_inches * longest[c] + _PAD_INCHES))
                 if c in figure_columns and longest[c] <= _ONE_LINE_CHARS else 0) for c in range(ncols)]
     keep = need
