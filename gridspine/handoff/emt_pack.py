@@ -688,9 +688,12 @@ def write_emt_pack(
         texts[f"{name}.csv"] = frame.to_csv(index=False, lineterminator="\n")
     texts[RSCAD_NOTES] = rscad_notes(series_caps="series_capacitors" in sheets)
     texts[CC.CSV] = CC.csv_text(campus)
-    texts[README] = readme_text(
-        _readme_zero_sequence(battery_given, battery, z0_assumed, min_assumed)
-    ) + f"\nConverter control: {CC.NOTE}\n"
+    texts[README] = (
+        readme_text(
+            _readme_zero_sequence(battery_given, battery, z0_assumed, min_assumed)
+        )
+        + f"\nConverter control: {CC.TABLE_DOC}\n"
+    )
     supply += sheet_gaps.to_dict("records")
     texts[SUPPLY_CSV] = _csv(supply, SUPPLY_COLUMNS)
     if ratings is not None:

@@ -2317,7 +2317,7 @@ def powerfactory_campus(run_dir, hours=None) -> list:
                     "f_hz": float(net.f_hz),
                     "files": [f"{case}.dgs", DGS_NAMES_CSV, HARMONIC_SOURCES_CSV, CC.CSV, "lf_bus.csv",
                               "lf_branch_flow.csv", "manifest.json"],
-                    "converter_controls": f"{CC.NOTE} The .dgs carries no control attribute: none is "
+                    "converter_controls": f"{CC.TABLE_DOC} The .dgs carries no control attribute: none is "
                                           "verified for ElmGenstat; dgs_name joins each row to its element.",
                     "no_spectrum": sorted(sources.loc[sources["status"] != "spectrum", "pp_name"]),
                     "not_written": _json_ready(exp.not_written[list(NOT_WRITTEN_COLUMNS)].to_dict("records")),
