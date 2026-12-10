@@ -683,3 +683,40 @@ def test_a_raise_after_queueing_is_uncertain(project):
     chat_tools.generate_renewable_profile(**_args("generate_renewable_profile"))
     assert outcomes.project_raised(note)["outcome"] == "uncertain"
     _wait_queue()
+
+
+def test_a_non_load_point_is_caught_when_the_file_header_is_unreadable(
+    project, client, monkeypatch
+):
+    monkeypatch.setattr(pending_readback, "_file_points", lambda *a, **k: None)
+    args = {
+        "project_id": PID["id"],
+        "file_id": _upload(client, _csv("plant")),
+        "unit": "MW",
+    }
+
+    def rename(job):
+        _edit_record(job, lambda r: r.update(points=["g_wind"]))
+        _rewrite_nc(job, lambda f: f.rename(columns={"plant": "g_wind"}))
+
+    out = _edit_new("upload_load_profiles_file", args, rename)
+    assert out["outcome"] != "completed", out
+    assert pending_readback.classify  # the guard under test is `not_loads`
+    assert out["reason"] == "not_as_requested"
+
+
+def test_an_uploaded_series_with_an_infinite_hour_is_not_completed(project, client):
+    args = {
+        "project_id": PID["id"],
+        "file_id": _upload(client, _csv("plant")),
+        "component_type": "loads",
+        "attribute": "p_set",
+        "component": "plant",
+    }
+
+    def inf(frame):
+        frame.iloc[3, 0] = np.inf
+        return frame
+
+    out = _edit_new("upload_series_file", args, lambda j: _rewrite_nc(j, inf))
+    assert out["outcome"] != "completed", out
