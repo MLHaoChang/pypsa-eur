@@ -38,6 +38,10 @@ def hub(client, api_project, _auth_db):
     with session_local() as db:
         project = db.execute(select(Project).where(Project.name == NAME)).scalar_one()
         db.expunge(project)
+    # GRID-04: the TRGC chain is in force only under an SAGC/TRGC grid code.
+    from services import grid_code_setting
+
+    grid_code_setting.put(project, "sagc_assumed")
     return project
 
 

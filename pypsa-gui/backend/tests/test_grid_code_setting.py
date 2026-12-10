@@ -303,6 +303,18 @@ def test_the_basis_frequency_band_follows_only_a_set_code_that_states_one(hub): 
     )
 
 
+def test_the_basis_names_a_build_without_the_engine(hub, monkeypatch):  # noqa: F811
+    from services import campus_electrical_service as ce
+    from services import study_chain
+
+    pdir = _basis_project(hub)
+    gcs.put(hub, "us_ieee2800_nerc")
+    monkeypatch.setattr(ce, "CAMPUS_AVAILABLE", False)
+    got = study_chain.study_basis(pdir)
+    assert got["basis"] is None
+    assert "the grid-code profiles need gridspine" in got["problem"]
+
+
 def test_the_basis_names_a_set_code_that_no_longer_loads(hub):  # noqa: F811
     from services import study_chain
 

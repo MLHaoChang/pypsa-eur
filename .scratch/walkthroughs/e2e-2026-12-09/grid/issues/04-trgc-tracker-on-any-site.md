@@ -1,6 +1,6 @@
 # The TRGC (SAGC) compliance chain shows on a Berlin site whose scorecard applies EU RfG/DCC
 
-Status: needs-triage
+Status: done (#2479, #2491, #2497)
 Severity: major
 Area: grid (e2e walkthrough 2026-12-09)
 
@@ -33,3 +33,8 @@ GK A (48) plan GO for S1, conditions verbatim:
 - Before OK: mp-code-review against the issue, and mutants on the resolver, the gate and grid_codes validate, with survivors in the body.
 
 UX (42) plan GO for S2, conditions: (1) one select in Guided Connection and Expert "Grid code and PCC", field label "Grid code", options are profile titles never ids; (2) source line "Set for this project" / "Taken from the last study run" / "Default: <title>", sentence case, muted; (3) switching away from SAGC/TRGC with tracker records says inline at the select "N deliverables recorded are kept; they show again if you switch back."; (4) a grid-code change that makes the last study/run out of date shows the existing "Out of date" band and pill (as in #2409), else the PR says it does not affect results; (5) hidden-chain line link text "Change the grid code ›" to the Connection select with a real return ("Back to Grid study"); (6) light/dark .small shots: both selects with the same value and source line, tracker under EU (line, and "kept" variant), tracker under SAGC, and the link's result.
+
+Owner answers (coordinator, 2026-12-09 16:40Z), recorded as GRID-04a and GRID-04b:
+- GRID-04a: ship an "SAGC (limits assumed)" profile, and let a published SAGC upload also declare the TRGC process. Limits are tagged "assumed" until the code is uploaded. GK A reviews the new engine data.
+- GRID-04b: a project that already holds tracker records and has no stored grid code keeps the chain, labelled "kept from before the grid code was a project setting", until the user sets a grid code. Setting the grid code ends the exception.
+- Default note accepted: no stored value means last study run, else EU RfG/DCC, results byte-identical; no site inference.

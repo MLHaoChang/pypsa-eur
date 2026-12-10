@@ -5,7 +5,9 @@
 postcondition adapter its outcome comes from:
 
 - ``read_back``: a row write whose requested fields are read back
-  (`outcomes.ROW_WRITE_TOOLS`, `outcomes.classify_write`);
+  (`outcomes.ROW_WRITE_TOOLS`, `outcomes.classify_write`), or a user-series
+  write read back from the series store (`outcomes.SERIES_TOOLS`,
+  `harness.series_readback`);
 - ``snapshot``: undo, an import or an export, read back against a snapshot
   (`outcomes.SNAPSHOT_TOOLS`);
 - ``job``: a foreground job classified from an independent read
@@ -56,7 +58,7 @@ READ_TIER_EFFECTS = frozenset(
 # The adapter each stronger postcondition needs: a declared row claiming one
 # must be a member, so a claim cannot outrun the code that reads it back.
 ADAPTERS: dict[str, frozenset[str]] = {
-    "read_back": outcomes.ROW_WRITE_TOOLS,
+    "read_back": outcomes.ROW_WRITE_TOOLS | outcomes.SERIES_TOOLS,
     "snapshot": outcomes.SNAPSHOT_TOOLS,
     "job": outcomes.JOB_TOOLS,
 }

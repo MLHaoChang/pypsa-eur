@@ -28,6 +28,13 @@ def grid_compliance_get(code: str | None = None) -> dict:
         proj = _report_project()
         with route._refusals():
             state = tracker.state(route._project(proj, db))
+    # GRID-04: whether the chain applies, why (``note``), and the grid code it follows
+    in_force = {
+        "applies": state["applies"],
+        "basis": state["basis"],
+        "grid_code": state["grid_code"]["title"],
+        "note": state["note"],
+    }
     if code is not None:
         row = next((d for d in state["deliverables"] if d["code"] == code), None)
         if row is None:
@@ -53,8 +60,9 @@ def grid_compliance_get(code: str | None = None) -> dict:
         full["data"] = kept
         if len(kept) < len(data):
             full["data_omitted"] = len(data) - len(kept)
-        return full
+        return {**in_force, **full}
     return {
+        **in_force,
         "statuses": state["statuses"],
         "has_campus_input": state["has_campus_input"],
         # A field left out is empty: no blockers, no freeze, no open comment.

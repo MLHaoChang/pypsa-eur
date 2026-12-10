@@ -155,6 +155,11 @@ def editing(project) -> Iterator[TrackerFile]:
     path = tracker_path(project)
     with _lock(path):
         tracker = load(project)
+        # GRID-04: every write is refused unless the TRGC chain is in force, judged here under the lock from
+        # the project's grid code as it is now, never from a cached state (GK A G4-7).
+        from .in_force import require
+
+        require(project, tracker)
         yield tracker
         text = TrackerFile.model_validate(tracker.model_dump()).model_dump_json(
             indent=1

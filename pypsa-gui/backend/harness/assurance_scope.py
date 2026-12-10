@@ -9,7 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field, StrictFloat, StrictInt
 # component_class means every entity of that class, resolved server-side from the
 # network. Only these profiles and classes admit it; elsewhere "*" is a plain name.
 EVERY = "*"
-EVERY_ENTITY = {"generator-dispatch/1": "Generator", "branch-loading/1": "Line"}
+EVERY_ENTITY = {"generator-dispatch/1": "Generator", "branch-loading/1": "Line", "branch-loading/2": "Line"}
 
 
 def every_entity(scope):
@@ -35,7 +35,7 @@ class RequestScope(BaseModel):
     profile: Literal[
         "generator-dispatch/1", "generator-cost/1", "network-linear-cost/1",
         "storage-unit-dispatch/1", "storage-unit-cost/1", "carrier-energy/1",
-        "branch-loading/1", "network-loading/1", "lost-load/1", "bus-price/1",
+        "branch-loading/1", "branch-loading/2", "network-loading/1", "lost-load/1", "bus-price/1",
         "generator-emissions/1", "network-emissions/1", "curtailment/1", "capacity/1", "system-cost-breakdown/1",
         "renewable-share/1", "link-flow/1", "store-dispatch/1",
         "storage-cycles/1", "energy-balance/1", "site-import/1", "investment-case/1", "investment-lcoe/1",
@@ -93,7 +93,7 @@ def validate(value):
         scope.get("cost_basis") or scope.get("comparison_evidence_id")
     ):
         raise ValueError("unsupported_carrier_cost_scope")
-    if scope["profile"] in ("branch-loading/1", "network-loading/1", "ac-branch-loading/1") and (
+    if scope["profile"] in ("branch-loading/1", "branch-loading/2", "network-loading/1", "ac-branch-loading/1") and (
         scope.get("cost_basis") or scope.get("comparison_evidence_id")
     ):
         raise ValueError("unsupported_loading_cost_scope")
@@ -119,6 +119,7 @@ def validate(value):
             raise ValueError("unsupported_population_scope")
         return scope
     classed = {"branch-loading/1": ("Line", "Transformer"),
+               "branch-loading/2": ("Line", "Transformer"),
                "ac-branch-loading/1": ("Line", "Transformer"),
                "capacity/1": ("Generator", "Link", "StorageUnit", "Store", "Line", "Transformer"),
                "storage-cycles/1": ("StorageUnit", "Store")}
@@ -136,7 +137,7 @@ def validate(value):
         if scope.get("cost_basis") or scope.get("comparison_evidence_id"):
             raise ValueError("unsupported_result_cost_scope")
     if (scope["profile"] == "network-loading/1") != (scope["entity_id"] == "network") and (
-        scope["profile"] in ("branch-loading/1", "network-loading/1")
+        scope["profile"] in ("branch-loading/1", "branch-loading/2", "network-loading/1")
     ) and not scope.get("component_class"):
         raise ValueError("network_scope_required")
     # Checked after the per-profile refusals above, so their kinds are unchanged.
@@ -206,7 +207,7 @@ def _from_message(message, project_id, ui_context):
         message.strip(), re.I,
     )
     # AA-13: "AC" names the AC power-flow profile; the plain form above keeps
-    # routing to branch-loading/1, which never reads AC results.
+    # routing to branch-loading/2, which never reads AC results.
     ac_loading = re.fullmatch(
         r"(?:please\s+)?(?:give me|show me|show)\s+(?:the\s+)?ac\s+(?:branch\s+)?loading\s+for\s+"
         r"(line|transformer)\s+([^;]{1,128}?)"
@@ -227,7 +228,7 @@ def _from_message(message, project_id, ui_context):
         message.strip(), re.I,
     )
     if every:
-        profile = {("key", "g"): "generator-dispatch/1", ("loading", "l"): "branch-loading/1"}.get(
+        profile = {("key", "g"): "generator-dispatch/1", ("loading", "l"): "branch-loading/2"}.get(
             ("key" if every[1].lower() == "key results" else "loading", every[2][0].lower()))
         if profile is None:
             return None  # e.g. "loading for every generator": no such profile
@@ -239,7 +240,7 @@ def _from_message(message, project_id, ui_context):
     if loading:
         network = loading[3] is None
         value = {
-            "version": 1, "profile": "network-loading/1" if network else "branch-loading/1",
+            "version": 1, "profile": "network-loading/1" if network else "branch-loading/2",
             "project_id": project_id, "entity_id": "network" if network else loading[3],
             "retain": False,
         }

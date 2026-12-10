@@ -24,6 +24,9 @@ import { ScopeCards } from '../../../components/flowScope/ScopeCards'
 import { useInScope } from '../../../components/flowScope/useFlowScope'
 import { useNoLoadPlant } from '../../../hooks/useVerdictStudyEntry'
 import { ScopeGate } from '../../../components/flowScope/ScopeGate'
+import { StudyBasisCard } from '../../../components/studyBasis/StudyBasis'
+import { hasStudyChain } from '../../scenarioBundle/bundleWords'
+import { useHubTemplate } from '../useHubData'
 
 export function GoalCard() {
   const viewerReadOnly = useUIStore(s => s.readOnly && s.readOnlyReason === 'viewer')
@@ -37,6 +40,8 @@ export function GoalCard() {
   const reliabilityOn = useInScope('reliability', 'goal_study')
   // A plant with no load (template-e2e 27): no shortfall to price and no study, only the optimisation.
   const noLoad = useNoLoadPlant()
+  // DC chain 40b: what the study chain judges, on a study-chain template only.
+  const studyChain = hasStudyChain(useHubTemplate().template?.id)
   const saved: GoalEdits = reliabilityOn ? edits : Object.fromEntries(
     Object.entries(edits).filter(([k]) => k === CO2_LIMIT || k === CFE_TARGET))
   const { patch, error: editError } = goalPatchFromEdits(saved)
@@ -162,6 +167,8 @@ export function GoalCard() {
           </span>}
       </div>
       )}
+
+      {studyChain && <StudyBasisCard />}
 
       <p data-testid="hub-goal-run-hint" className="text-[12px] text-muted">
         {noLoad ? 'The optimisation' : 'The study'} runs from Readiness and run, once the checks pass; the button below goes there.

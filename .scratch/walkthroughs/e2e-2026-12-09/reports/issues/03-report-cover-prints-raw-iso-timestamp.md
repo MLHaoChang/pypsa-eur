@@ -1,6 +1,6 @@
 # Study report cover prints the raw ISO stamp with microseconds, wrapped mid-number
 
-Status: ready-for-agent
+Status: done (#2443; verified on a built docx: the cover reads "generated 2026-12-10 05:11 UTC")
 Severity: polish
 Area: reports (e2e walkthrough 2026-12-09)
 

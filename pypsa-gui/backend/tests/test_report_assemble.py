@@ -24,7 +24,7 @@ from services.reports import formatting as F
 from services.reports.assemble import evidence_only_document
 from services.reports.docx_writer import SECTION_TITLES
 from services.reports.evidence import (
-    NO_DATA_HINTS,
+    NO_STUDY_HINT_DISPLAY,
     WORKSHEET_SECTION,
     collect_evidence,
     evidence_hash,
@@ -256,12 +256,12 @@ def test_no_eh_report_at_all_states_every_section_with_the_tool_hint():
         assert s.status == "not_established"
         callouts = [b for b in s.blocks if isinstance(b, Callout)]
         assert len(callouts) == 1 and callouts[0].kind == "not_established"
-        assert "run the study first" in callouts[0].text
+        assert "reliability study has been stored" in callouts[0].text
     assert "headline" not in doc.tables
     summary = doc.sections[0]
     texts = [b.text for b in summary.blocks if isinstance(b, Callout)]
     assert any("Nothing was measured" in t for t in texts)
-    assert any(NO_DATA_HINTS["eh_reference_design"] in t for t in texts)
+    assert any(NO_STUDY_HINT_DISPLAY in t for t in texts)
 
 
 def test_an_ok_section_without_an_evidence_table_gets_field_blocks_not_zeros():
@@ -462,7 +462,9 @@ def test_no_saved_charts_leaves_the_document_byte_equal_to_masters():
 
 
 def _all_text(doc: ReportDocument, ev) -> str:
-    return json.dumps(doc.model_dump(mode="json")) + json.dumps(ev.model_dump(mode="json"))
+    # What a reader sees: the document. The evidence keeps the hashed wording of
+    # the no-study note (MASTER-FIXTURE-IMMUTABLE-1); the document carries the current one.
+    return json.dumps(doc.model_dump(mode="json"))
 
 
 def test_a_plant_with_no_load_gets_no_reliability_text():
@@ -480,14 +482,15 @@ def test_a_plant_with_no_load_gets_no_reliability_text():
     assert "adequacy_sections" not in ev.tables
     assert ev.pipeline is None
     text = _all_text(doc, ev)
-    for words in ("ReferenceDesignReport", "run the study first", "reliability target",
+    for words in ("ReferenceDesignReport", "reliability study has been stored", "reliability target",
                   "Reliability surfaces", "Study pipeline", "reserve margin"):
         assert words not in text, words
 
     kept_ev = collect_evidence(study_report=study, eh_report=None, worksheet=None)
     kept = evidence_only_document(kept_ev, title="Hub", report_id="0123456789abcdef", figure_pngs={})
     assert set(REPORT_SECTIONS) <= set(_by_id(kept))
-    assert "ReferenceDesignReport" in _all_text(kept, kept_ev)
+    assert "reliability study has been stored" in _all_text(kept, kept_ev)
+    assert "ReferenceDesignReport" not in _all_text(kept, kept_ev)
 
 
 def test_a_plant_with_no_load_has_a_summary_only_when_it_has_something_to_say():
@@ -511,3 +514,28 @@ def test_the_no_load_flag_is_in_the_evidence_hash_only_when_set():
     plain = Evidence(required_disclosures=["a disclosure"])
     assert evidence_hash(plain) == evidence_hash(Evidence(required_disclosures=["a disclosure"], no_reliability=False))
     assert evidence_hash(plain) != evidence_hash(Evidence(required_disclosures=["a disclosure"], no_reliability=True))
+
+
+def test_display_lines_and_headline_labels_leave_the_hash_alone():
+    """Reports issues 14 and 16: plain lead-ins and labelled headline fields, applied at assembly."""
+    from services.reports import assemble as A
+
+    assert A._plain_line("Investment case — the inputs changed.") == "Investment case: the inputs changed."
+    assert A._plain_line("Name the engine — and its fidelity") == "Name the engine — and its fidelity"
+    ev = collect_evidence(study_report=None, eh_report=_populated(), worksheet=_worksheet())
+    ev = ev.model_copy(update={"required_disclosures": ["Investment case — the inputs changed."]})
+    doc = evidence_only_document(ev, title="T", report_id="0123456789abcdef", figure_pngs={})
+    text = json.dumps(doc.model_dump(mode="json"))
+    assert "Investment case: the inputs changed." in text and "Investment case — " not in text
+    assert doc.evidence_hash == evidence_hash(ev)       # the hash is of the collected wording
+
+
+def test_headline_labels_apply_to_the_network_headline_only():
+    from services.reports import assemble as A
+
+    out = A._fields({"cost_eur": {"total": 5.0}, "emissions_tCO2": 3.0, "basis": "b"},
+                    section_id="headline_results")
+    assert [f.key for f in out] == ["Total system cost (EUR)", "Total emissions (tCO₂)", "Cost basis"]
+    assert [f.value for f in out][:2] == ["5.00", "3.00"]            # the unit is in the label only
+    other = A._fields({"emissions_tCO2": 3.0, "basis": "b"}, section_id="capacity")
+    assert [f.key for f in other] == ["emissions_tCO2", "basis"]

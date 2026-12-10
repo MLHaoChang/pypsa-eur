@@ -3,14 +3,15 @@
 // submission, and per deliverable the data list, the data freeze, the TSO
 // comment log and the report pack. Statuses are what the engineer declares;
 // the backend guards submission (prerequisites judged, a fresh freeze).
-import { createContext, useContext, useState } from 'react'
+import { type ComponentProps, createContext, useContext, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   GRID_COMPLIANCE_KEY, gcErrorText, gridComplianceApi,
   type ComplianceState, type DataItem, type Deliverable, type FreezeState, type GcStatus,
   type TsoComment,
 } from '../api/gridCompliance'
-import { withReturnFrom } from '../layout/flowNavigation'
+import { openSectionInGuided, withReturnFrom } from '../layout/flowNavigation'
+import { focusGridCodeSelect, keptLine } from './GridCodeSelect'
 import { useUIStore } from '../store/uiStore'
 import { Btn, PageSection, Tag } from './PageKit'
 
@@ -77,6 +78,47 @@ const linkCls = 'text-link underline focus:outline-none focus-visible:ring-2 '
 const rowBtnCls = 'w-full grid grid-cols-[44px_1fr_auto] items-center gap-2 px-3 py-1.5 text-left '
   + 'hover:bg-panel focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-focus)]'
 
+/** "Change the grid code ›": the project's grid code select in Connection, with "Back to Grid study". */
+function GridCodeLink() {
+  const setSlidePanel = useUIStore(s => s.setSlidePanel)
+  const requestPanelSection = useUIStore(s => s.requestPanelSection)
+  return (
+    <button type="button" className="text-accent hover:underline whitespace-nowrap"
+            onClick={() => withReturnFrom(() => {
+              // the select sits in Guided Connection and in Expert "Grid code and PCC": stay in the mode
+              if (useUIStore.getState().uiMode === 'guided') openSectionInGuided('connection')
+              else {
+                setSlidePanel('campusElectrical')
+                requestPanelSection('campusElectrical', 'grid_connection')
+              }
+              focusGridCodeSelect()
+            }, 'Grid study')}>
+      Change the grid code ›
+    </button>
+  )
+}
+
+/** The section's one shell (and its one navigation marker), whether the chain is in force or not. */
+function Shell(props: Omit<ComponentProps<typeof PageSection>, 'panelSection' | 'title'>) {
+  return <PageSection panelSection="grid_compliance" title="Grid compliance (TRGC)" {...props} />
+}
+
+/** GRID-04: the TRGC chain is not in force under the project's grid code. Its records are kept, not shown. */
+function NotInForce({ state }: { state: ComplianceState }) {
+  return (
+    <Shell>
+      <div className="px-4 py-3 space-y-1 text-[11px] text-muted" data-testid="gc-not-in-force">
+        <p>{state.note} <GridCodeLink /></p>
+        {state.kept > 0 && (
+          <p data-testid="gc-kept">
+            {keptLine(state.kept)}
+          </p>
+        )}
+      </div>
+    </Shell>
+  )
+}
+
 export default function GridComplianceSection({ name }: { name: string }) {
   const q = useQuery({
     queryKey: GRID_COMPLIANCE_KEY(name),
@@ -91,10 +133,9 @@ export default function GridComplianceSection({ name }: { name: string }) {
     : null
   const accepted = data?.deliverables.filter(d => d.status === 'accepted').length ?? 0
   const started = data?.deliverables.filter(d => d.status !== 'not_started').length ?? 0
+  if (data && !data.applies) return <NotInForce state={data} />
   return (
-    <PageSection
-      panelSection="grid_compliance"
-      title="Grid compliance (TRGC)"
+    <Shell
       count={data ? `${accepted} of ${data.deliverables.length} accepted` : undefined}
       hint="The grid-connection study chain: data, freeze, external study, judgment, TSO submission."
     >
@@ -106,6 +147,11 @@ export default function GridComplianceSection({ name }: { name: string }) {
             {writesOff}{data && ' The rows below are as last read.'}
           </p>
         </div>
+      )}
+      {data?.basis === 'legacy_tracker' && (
+        <p data-testid="gc-legacy" className="px-3 py-2 border-b border-border text-[11px] text-muted">
+          {data.note} <GridCodeLink />
+        </p>
       )}
       {data && (
         <div className="px-3 py-2 border-b border-border text-[10.5px] text-muted space-y-1">
@@ -123,7 +169,7 @@ export default function GridComplianceSection({ name }: { name: string }) {
           <Phases name={name} state={data} open={open} setOpen={setOpen} />
         </WritesOff.Provider>
       )}
-    </PageSection>
+    </Shell>
   )
 }
 

@@ -340,10 +340,11 @@ def _limit(tool):
     return {"args_chars": ARGS_CHARS, "result_chars": RESULT_CHARS, "wait": "job" if tool in _WAIT_TOOLS | QUEUE_WAIT_TOOLS else None}
 
 
-def _fingerprint():
-    """The project's input fingerprint (solver outputs excluded), or None (`provenance_graph.runs`)."""
+def _fingerprint(recorded=None):
+    """The project's input fingerprint (solver outputs excluded), or None (`provenance_graph.runs`); matched
+    against `recorded` under every recipe (FP-OLD-1)."""
     from services.provenance_graph.runs import active_input_fingerprint
-    return active_input_fingerprint()
+    return active_input_fingerprint(recorded=recorded)
 
 
 def _stale(task, current=None):
@@ -351,7 +352,7 @@ def _stale(task, current=None):
     step's own. Inputs that cannot be read count as changed (fail closed)."""
     if not task.get("brief") or task["status"] in ("completed", "cancelled"):
         return False
-    current = current or _fingerprint()
+    current = current or _fingerprint(task.get("fingerprint"))
 
     def read():
         if current is None:

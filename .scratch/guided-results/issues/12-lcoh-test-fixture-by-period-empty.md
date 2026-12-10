@@ -3,7 +3,7 @@
 
 # 12 The single-period LCOH test fixture sends `by_period: []`
 
-Status: ready-for-agent
+Status: done (#2518)
 Model: claude-haiku-5-5
 Review: GK B
 Blocked by: none

@@ -431,16 +431,11 @@ def test_concurrent_attempts_share_one_budget():
     assert meter.requests == 1
 
 
-def test_a_raw_model_name_fails_a_live_reply_and_is_counted_in_both_modes():
-    """expert-catalogue 05: the scorer counts catalogue model names a reply
-    shows as written; a live (model-written) reply with one fails the report."""
+def test_a_raw_model_name_fails_a_reply_in_both_modes():
+    """expert-catalogue 05 + 12: the checked answers' notes are in plain names,
+    so the suite shows none, and a reply with one fails the report in either mode."""
     results = passing_results()
-    before = report(results)["metrics"]["deterministic"]["raw_model_names"]["count"]
-    clean = next(r for r in results if not r["raw_names"])
-    clean["raw_names"] = ["p_nom"]  # as a checked answer's method note may (issue 12)
-    value = report(results)
-    assert value["passed"]
-    assert value["metrics"]["deterministic"]["raw_model_names"]["count"] == before + 1
+    assert report(results)["metrics"]["deterministic"]["raw_model_names"]["count"] == 0
     from harness.pilot_evaluation import GOLDEN_CASES
 
     live = [
@@ -451,3 +446,16 @@ def test_a_raw_model_name_fails_a_live_reply_and_is_counted_in_both_modes():
     assert report(results + live, live=True)["passed"]
     live[0]["raw_names"] = ["p_nom"]
     assert not report(results + live, live=True)["passed"]
+    live[0]["raw_names"] = []
+    results[0]["raw_names"] = ["p_nom"]  # a checked answer's method note
+    value = report(results)
+    assert not value["passed"]
+    assert value["metrics"]["deterministic"]["raw_model_names"]["count"] == 1
+
+
+def test_the_reliability_cases_show_no_raw_model_name_either():
+    from harness.reliability_cases import CASES as STRESS_CASES
+
+    for case in STRESS_CASES:
+        frames, answer = observation(case)
+        assert score(case, frames, answer)["raw_names"] == [], case.id

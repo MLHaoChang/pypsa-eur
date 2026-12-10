@@ -22,7 +22,7 @@ the default.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 from collections.abc import Iterable, Mapping
 
@@ -46,10 +46,20 @@ class StudyChainStoreError(RuntimeError):
 
 @dataclass(frozen=True)
 class NetworkProbe:
-    """The network's current input fingerprint, or None with the reason."""
+    """The network's current input fingerprint, or None with the reason. `digests`: the current inputs' digest
+    under every vouching recipe, from the same walk; `matching(pinned)` is the fingerprint a stage's pinned one
+    is compared with, `pinned` itself when it is one of them (FP-OLD-1), so no check walks again."""
 
     fingerprint: str | None = None
     note: str | None = NOT_OPEN
+    digests: frozenset = field(default=frozenset(), compare=False)
+
+    def matching(self, pinned: str) -> str | None:
+        return (
+            pinned
+            if self.fingerprint is not None and pinned in self.digests
+            else self.fingerprint
+        )
 
 
 def _quiet(ctx) -> int | None:
@@ -94,10 +104,10 @@ def network_probe(name: str, registry_key: str) -> NetworkProbe:
     ctx = _resident(name, registry_key)
     if ctx is None:
         return NetworkProbe(None, NOT_OPEN)
-    settled, fp = runs.settled_input_fingerprint(ctx, lambda: _quiet(ctx))
+    settled, (fp, digests) = runs.settled_digest_set(ctx, lambda: _quiet(ctx))
     if not settled:
         return NetworkProbe(None, BUSY)
-    return NetworkProbe(fp, None) if fp else NetworkProbe(None, NO_FINGERPRINT)
+    return NetworkProbe(fp, None, digests) if fp else NetworkProbe(None, NO_FINGERPRINT)
 
 
 def _resident(name: str, registry_key: str):
@@ -236,14 +246,15 @@ def _basis_of(project_dir, stored: Any) -> tuple[dict | None, str | None, bool]:
     except grid_code_setting.SettingUnreadable as exc:
         return None, f"{exc} The default study basis cannot be built until then.", True
     if set_code is not None:
-        try:
-            code = grid_code_setting.resolve_dir(project_dir)
-        except ImportError:
+        from services import campus_electrical_service as ce
+
+        if not ce.CAMPUS_AVAILABLE:  # resolve_dir would raise require_engine's 503
             return (
                 None,
                 "the grid-code profiles need gridspine, which this build does not have",
                 True,
             )
+        code = grid_code_setting.resolve_dir(project_dir)
         if code["missing"]:
             return (
                 None,
@@ -326,6 +337,7 @@ def chain_state(project_dir, probe: NetworkProbe | None = None) -> dict:
         records,
         ledger,
         network_fingerprint=probe.fingerprint,
+        network_match=probe.matching,
         attempts=attempts,
         store_problem=problem,
         basis=basis,

@@ -138,7 +138,8 @@ def reserve(turn, args):
             ctx.project_uuid != contract["project_id"]
             or turn.session.abort_event.is_set()
             or ctx.solver_state.get("status") == "running"
-            or workflow_tools._network_input_fingerprint(ctx)
+            # Matched under every vouching recipe (FP-OLD-1).
+            or workflow_tools.matching_input_fingerprint(ctx, contract["before_sha256"])
             != contract["before_sha256"]
         ):
             refuse()
@@ -226,8 +227,10 @@ def reconcile(owner, operation_id, contract_sha256):
             refuse()
         if record["outcome"] in {"completed", "failed"}:
             return record
-        actual = workflow_tools._network_input_fingerprint(ctx)
-        if actual == record["expected_after_sha256"]:
+        # One walk; a recorded digest under any vouching recipe matches and is echoed (FP-OLD-1).
+        _newest, digests = workflow_tools.input_digest_set(ctx)
+        if record["expected_after_sha256"] in digests:
+            actual = record["expected_after_sha256"]
             record.update(
                 outcome="completed",
                 actual_after_sha256=actual,
@@ -235,7 +238,8 @@ def reconcile(owner, operation_id, contract_sha256):
                 finished_at=record.get("finished_at", time.time()),
                 verification="independent_readback",
             )
-        elif actual == record["before_sha256"]:
+        elif record["before_sha256"] in digests:
+            actual = record["before_sha256"]
             record.update(
                 outcome="failed",
                 actual_after_sha256=actual,
@@ -298,7 +302,7 @@ def execute(turn, tool_name, args, handler):
         if (
             turn.effect_pending
             or ctx.solver_state.get("status") == "running"
-            or workflow_tools._network_input_fingerprint(ctx)
+            or workflow_tools.matching_input_fingerprint(ctx, contract["before_sha256"])
             != contract["before_sha256"]
         ):
             records.save(

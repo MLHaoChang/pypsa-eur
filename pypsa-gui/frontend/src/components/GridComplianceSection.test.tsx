@@ -4,7 +4,7 @@
 // Rows and refusal bodies come from `gridCompliance.json`, which the backend
 // test `test_grid_compliance_ui_fixture.py` builds from the real API (U1).
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { AxiosError, AxiosHeaders, type AxiosResponse, type InternalAxiosRequestConfig } from 'axios'
@@ -15,13 +15,15 @@ import type {
 import fixture from '../test/fixtures/gridCompliance.json'
 import GridComplianceSection, { blockedMessage, FREEZE_LABEL, STATUS_LABEL } from './GridComplianceSection'
 
-const store = vi.hoisted(() => ({ setSlidePanel: vi.fn(), requestPanelSection: vi.fn() }))
+const store = vi.hoisted(() => ({ setSlidePanel: vi.fn(), requestPanelSection: vi.fn(), uiMode: 'expert' as 'expert' | 'guided' }))
 vi.mock('../store/uiStore', () => ({
   useUIStore: Object.assign((sel: (s: typeof store) => unknown) => sel(store), {
-    getState: () => ({ projectMismatch: null }),
+    getState: () => ({ projectMismatch: null, uiMode: store.uiMode }),
   }),
 }))
-const nav = vi.hoisted(() => ({ withReturnFrom: vi.fn((fn: () => void) => fn()) }))
+const nav = vi.hoisted(() => ({ withReturnFrom: vi.fn((fn: () => void) => fn()), openSectionInGuided: vi.fn() }))
+const focus = vi.hoisted(() => ({ focusGridCodeSelect: vi.fn() }))
+vi.mock('./GridCodeSelect', async () => ({ ...await vi.importActual<object>('./GridCodeSelect'), ...focus }))
 vi.mock('../layout/flowNavigation', () => nav)
 const toast = vi.hoisted(() => ({ error: vi.fn(), success: vi.fn() }))
 vi.mock('react-hot-toast', () => ({ default: toast, toast }))
@@ -115,6 +117,7 @@ describe('the fixture is the server shape (U1)', () => {
   const FREEZE: Record<keyof Freeze, true> = { model_set_id: true, data_hash: true, model_set_data_hash: true, frozen_at: true, source: true }
   const ITEM: Record<keyof DataItem, true> = { item_id: true, label: true, supplier: true, due: true, status: true }
   const STATE: Record<keyof ComplianceState, true> = {
+    applies: true, basis: true, grid_code: true, kept: true, note: true,
     statuses: true, phases: true, has_campus_input: true, deliverables: true,
   }
   const keys = (o: object) => Object.keys(o).sort()
@@ -517,5 +520,66 @@ describe('GridComplianceSection', () => {
       await waitFor(() => expect(api.state.mock.calls.length).toBeGreaterThan(reads))
       click.mockRestore()
     })
+  })
+})
+
+describe('the chain only where SAGC/TRGC is in force (GRID-04)', () => {
+  const EU = { id: 'eu_rfg_dcc_ce', title: 'EU RfG', source: 'default' as const, missing: false }
+  const off = (kept: number): ComplianceState => ({
+    ...state(), applies: false, basis: null, grid_code: EU, kept,
+    note: 'Grid compliance follows EU RfG. The SAGC/TRGC submission chain applies only when SAGC/TRGC is the project\'s grid code.',
+  })
+
+  it('hides the chain and says why, with a link to the grid code that comes back to Grid study', async () => {
+    api.state.mockResolvedValue(off(0))
+    renderSection()
+    const box = await screen.findByTestId('gc-not-in-force')
+    expect(box.textContent).toContain('Grid compliance follows EU RfG.')
+    expect(screen.queryByTestId('gc-kept')).toBeNull()
+    expect(screen.queryByRole('combobox', { name: /Status/ })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Change the grid code ›' }))
+    expect(nav.withReturnFrom).toHaveBeenCalledWith(expect.any(Function), 'Grid study')
+    expect(store.setSlidePanel).toHaveBeenCalledWith('campusElectrical')
+    expect(store.requestPanelSection).toHaveBeenCalledWith('campusElectrical', 'grid_connection')
+    expect(nav.openSectionInGuided).not.toHaveBeenCalled()
+    expect(focus.focusGridCodeSelect).toHaveBeenCalledTimes(1)
+  })
+
+  it('in Guided the link lands on the Connection step, not the Expert panel', async () => {
+    store.uiMode = 'guided'
+    try {
+      api.state.mockResolvedValue(off(0))
+      renderSection()
+      fireEvent.click(await screen.findByRole('button', { name: 'Change the grid code ›' }))
+      expect(nav.withReturnFrom).toHaveBeenCalledWith(expect.any(Function), 'Grid study')
+      expect(nav.openSectionInGuided).toHaveBeenCalledWith('connection')
+      expect(store.setSlidePanel).not.toHaveBeenCalled()
+      expect(focus.focusGridCodeSelect).toHaveBeenCalledTimes(1)
+    } finally { store.uiMode = 'expert' }
+  })
+
+  it('names the records it keeps while hidden', async () => {
+    api.state.mockResolvedValue(off(3))
+    renderSection()
+    expect((await screen.findByTestId('gc-kept')).textContent)
+      .toBe('3 deliverables recorded are kept. They show again if you switch back.')
+  })
+
+  it('keeps the chain for records from before the setting, and says so', async () => {
+    api.state.mockResolvedValue({
+      ...state(), applies: true, basis: 'legacy_tracker', grid_code: EU, kept: 2,
+      note: 'Kept from before the grid code was a project setting. Setting the project\'s grid code ends this: the chain stays only under SAGC/TRGC.',
+    })
+    renderSection()
+    expect((await screen.findByTestId('gc-legacy')).textContent).toContain('Kept from before the grid code was a project setting.')
+    expect(screen.queryByTestId('gc-not-in-force')).toBeNull()
+  })
+
+  it('shows no such line under SAGC', async () => {
+    api.state.mockResolvedValue(state())
+    renderSection()
+    await screen.findByText(/^(Started|Not started):/)
+    expect(screen.queryByTestId('gc-legacy')).toBeNull()
+    expect(screen.queryByTestId('gc-not-in-force')).toBeNull()
   })
 })

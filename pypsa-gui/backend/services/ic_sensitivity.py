@@ -335,12 +335,17 @@ def evaluate(
     """One step's NPV and IRR (see the module docstring). Raises `StepStale`,
     `StepAborted`, `S.StepRefused` or `FinanceRefused`."""
     from routers import results as R
+    from services.provenance_graph.runs import input_fingerprint
     from services.solver.periodized_costs import rate_in_force
 
     if solve is None:
         from services.solver_service import run_simulation as solve
     ctx = _load_saved(storage_dir, project_name)
     a_hash, _parts, fp = _saved_key(ctx, base.get("campus_digest"))
+    if fp != base["fingerprint"]:
+        # A base recorded under an older recipe still matches unchanged inputs (FP-OLD-1): one more walk, only
+        # on a mismatch (a step, never a poll); unreadable inputs read None, so stale.
+        fp = input_fingerprint(ctx, recorded=base["fingerprint"])
     if fp != base["fingerprint"]:
         raise StepStale("the saved project changed since the sensitivities started")
     if a_hash != base["assumptions_hash"]:

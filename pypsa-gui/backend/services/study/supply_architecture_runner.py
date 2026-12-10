@@ -49,15 +49,16 @@ AUX = "supply_architectures"
 SCHEMA_VERSION = 1
 
 
-def _saved_base(base_row):
-    """The base project's saved network, solver config and input fingerprint."""
-    from services.workflow_tools import _load_context, _network_input_fingerprint
+def _saved_base(base_row, recorded=None):
+    """The base project's saved network, solver config and input fingerprint, matched against `recorded`
+    under every recipe (FP-OLD-1)."""
+    from services.workflow_tools import _load_context, matching_input_fingerprint
 
     saved = _load_context(base_row)
     return (
         saved.network,
         saved.solver_state["solver_config"],
-        _network_input_fingerprint(saved),
+        matching_input_fingerprint(saved, recorded),
     )
 
 
@@ -378,7 +379,7 @@ def _stale(saved: dict, base_row) -> bool:
     if saved.get("base_project_id") != str(base_row.id):
         return True
     try:
-        _n, _cfg, now = _saved_base(base_row)
+        _n, _cfg, now = _saved_base(base_row, saved.get("base_fingerprint"))
     except Exception:  # noqa: BLE001 — an unreadable base is not the one compared
         return True
     return now != saved.get("base_fingerprint")

@@ -711,7 +711,7 @@ def test_the_route_refuses_a_saved_project_unlike_the_open_one(
     )
     monkeypatch.setattr(workflow_tools, "_network_copy", lambda n: n)
     monkeypatch.setattr(
-        workflow_tools, "_network_input_fingerprint", lambda c, **k: "f"
+        workflow_tools, "input_digest_set", lambda c, **k: ("f", frozenset({"f"}))
     )
 
     def differs(*a, **k):

@@ -537,12 +537,14 @@ def fingerprints(monkeypatch):
     from services import workflow_tools
 
     monkeypatch.setattr(
-        workflow_tools, "_network_input_fingerprint", lambda ctx, exact=False: "fp"
+        workflow_tools,
+        "input_digest_set",
+        lambda ctx, exact=False: ("fp", frozenset({"fp"})),
     )
     monkeypatch.setattr(
         _calc.workflow_tools,
-        "_network_input_fingerprint",
-        lambda ctx, exact=False: "fp",
+        "input_digest_set",
+        lambda ctx, exact=False: ("fp", frozenset({"fp"})),
     )
     return lambda ctx: ctx.network.meta.update(
         assistant_solve_input_fingerprint="fp",

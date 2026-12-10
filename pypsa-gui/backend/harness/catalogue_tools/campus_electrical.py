@@ -114,8 +114,8 @@ TOOLS = [
         "campus_grid_readiness",
         "The grid-readiness scorecard of a project (DC grid readiness 02): an "
         "advisory red-flag screening against its connection limits and a "
-        "grid-code profile (default the campus study's last profile, else "
-        "eu_rfg_dcc_ce; generic_assumed or a published project profile also). "
+        "grid-code profile (default the project's grid code: its setting, else the campus "
+        "study's last profile, else eu_rfg_dcc_ce; another shipped or published profile also). "
         "Returns {profile, rows, summary}: each row {id, requirement, limit, "
         "unit, source, project_value, verdict pass|warn|fail|unknown, assumed, "
         "note, section, target}. Rows: SCR, peak against the energized import "

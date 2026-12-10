@@ -218,14 +218,38 @@ def test_a_widening_recipe_cuts_the_chain(monkeypatch):
     assert W.matching_input_fingerprint(ctx, PINNED["plain"]) != PINNED["plain"]
 
 
+@pytest.mark.parametrize("exact", [False, True])
+def test_two_stacked_narrowing_recipes_let_every_older_stamp_vouch(monkeypatch, exact):
+    """GK B R5: two recipes stacked on the shipped list, each narrowing the one behind it, chain through to
+    v1; a stamp under v1 and one under the middle recipe both read current, and an input edit stales both."""
+    shipped = [r.version for r in W.vouching_recipes()]
+    middle = newer_recipe(monkeypatch, version=96)
+    newer_recipe(monkeypatch, version=97)
+    assert [r.version for r in W.vouching_recipes()] == [97, 96, *shipped]
+    ctx = fixture_ctx()
+    v1 = PINNED["exact" if exact else "plain"]
+    mid = W._input_digests(ctx, (exact,), (middle,))[(exact, 96)]
+    newest = W._network_input_fingerprint(ctx, exact=exact)
+    assert len({v1, mid, newest}) == 3
+    for stamp in (v1, mid):
+        assert W.matching_input_fingerprint(ctx, stamp, exact=exact) == stamp
+    ctx.network.generators.loc[ctx.network.generators.index[0], "marginal_cost"] += 1.0
+    for stamp in (v1, mid):
+        assert W.matching_input_fingerprint(ctx, stamp, exact=exact) != stamp
+
+
 def test_the_chain_runs_through_narrowing_recipes_only(monkeypatch):
-    newer_recipe(monkeypatch, version=97)  # narrows v1
+    shipped = [r.version for r in W.INPUT_RECIPES]
+    assert [
+        r.version for r in W.vouching_recipes()
+    ] == shipped  # each shipped recipe narrows the next
+    newer_recipe(monkeypatch, version=97)  # narrows the newest shipped one
     widening_recipe(monkeypatch)  # in front, cuts
-    assert [r.version for r in W.INPUT_RECIPES] == [98, 97, 1] and [
+    assert [r.version for r in W.INPUT_RECIPES] == [98, 97, *shipped] and [
         r.version for r in W.vouching_recipes()
     ] == [98]
     monkeypatch.setattr(W, "INPUT_RECIPES", W.INPUT_RECIPES[1:])
-    assert [r.version for r in W.vouching_recipes()] == [97, 1]
+    assert [r.version for r in W.vouching_recipes()] == [97, *shipped]
 
 
 # ── GK A: narrowing checked mechanically, forms kept apart, stamps written newest ──
@@ -269,6 +293,11 @@ def _edits():
     def ts_remove(c):
         del c.user_ts[("generators", "p_max_pu", "pv")]
 
+    def ts_remove_upload(c):
+        del c.user_ts[
+            ("loads", "p_set", "site")
+        ]  # differs from the network's column (an upload)
+
     def weightings(c):
         c.network.snapshot_weightings.loc[c.network.snapshots[0], "objective"] = 2.0
 
@@ -293,6 +322,7 @@ def _edits():
         ("user_ts:change", ts_change),
         ("user_ts:add", ts_add),
         ("user_ts:remove", ts_remove),
+        ("user_ts:remove_upload", ts_remove_upload),
         ("snapshot_weightings", weightings),
     ]
 
@@ -324,29 +354,68 @@ def test_every_declared_narrowing_holds_on_the_edit_corpus(exact):
 def test_the_corpus_check_catches_a_widening_recipe_declared_narrowing(exact):
     widening = W.InputRecipe(
         98,
-        lambda cfg: {**W.goal_free_config(cfg), "watched": cfg.get("target_lole_h")},
-        W._keep_every_series,
+        lambda cfg: {
+            **W.INPUT_RECIPES[0].config(cfg),
+            "watched": cfg.get("target_lole_h"),
+        },
+        W.INPUT_RECIPES[0].ts_kept,
         narrows_previous=True,
     )
     assert _narrowing_breaches((widening, *W.INPUT_RECIPES), exact) == [
-        (98, 1, "config:target_lole_h")
+        (98, W.INPUT_RECIPES[0].version, "config:target_lole_h")
     ]
 
 
 @pytest.mark.parametrize("exact", [False, True])
 def test_each_corpus_edit_moves_the_newest_digest(exact):
-    """The corpus is live: every edit there is an input the fingerprint sees."""
+    """The corpus is live: every edit there is an input the fingerprint sees, but the finance inputs v2 cuts
+    (finance-2 05: a solve reads only the currency), which still move v1's digest. The removal of the stored
+    pv series, an exact copy of the network's own column, is asserted on its own in
+    `test_removing_a_stored_copy_alone_leaves_the_newest_digest`."""
     base = W._network_input_fingerprint(fixture_ctx(), exact=exact)
     still = []
     for name, apply in _edits():
         ctx = fixture_ctx()
         apply(ctx)
-        if (
-            W._network_input_fingerprint(ctx, exact=exact) == base
-            and name != "config:target_lole_h"
+        if W._network_input_fingerprint(ctx, exact=exact) == base and name not in (
+            "config:target_lole_h",
+            "user_ts:remove",
         ):
             still.append(name)
-    assert still == []
+    assert still == ["finance:discount_rate", "finance:tariff_eur_per_mwh"]
+
+
+@pytest.mark.parametrize("exact", [False, True])
+def test_removing_a_stored_copy_alone_leaves_the_newest_digest(exact):
+    """Recipe v3 (dc 17, FP-COPY-1) drops a stored series that is an exact copy of the network's column, which the
+    network parts hash already, so removing that copy alone leaves the newest digest (v2's still moves). The
+    solve reads the network, which still holds the column; the delete route drops the column there too
+    (`network_time_axis`), and that moves every digest. Removing an upload still moves it
+    (`user_ts:remove_upload` in the corpus)."""
+    edits = dict(_edits())
+    base = W._input_digests(fixture_ctx(), (exact,), W.INPUT_RECIPES)
+    ctx = fixture_ctx()
+    edits["user_ts:remove"](ctx)
+    now = W._input_digests(ctx, (exact,), W.INPUT_RECIPES)
+    assert now[(exact, 3)] == base[(exact, 3)]
+    assert now[(exact, 2)] != base[(exact, 2)]
+    ctx = fixture_ctx()
+    edits["user_ts:remove_upload"](ctx)
+    assert W._network_input_fingerprint(ctx, exact=exact) != base[(exact, 3)]
+
+
+@pytest.mark.parametrize("exact", [False, True])
+def test_each_corpus_edit_moves_the_oldest_digest(exact):
+    """Every corpus edit but the goal field v1 drops (W3b-R) moves v1's digest."""
+    oldest = W.INPUT_RECIPES[-1:]
+    base = W._input_digests(fixture_ctx(), (exact,), oldest)
+    still = []
+    for name, apply in _edits():
+        ctx = fixture_ctx()
+        apply(ctx)
+        if W._input_digests(ctx, (exact,), oldest) == base:
+            still.append(name)
+    assert still == ["config:target_lole_h"]
 
 
 @pytest.mark.parametrize("exact", [False, True])

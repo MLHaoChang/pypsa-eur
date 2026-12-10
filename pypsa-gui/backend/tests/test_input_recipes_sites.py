@@ -50,8 +50,9 @@ def test_runs_read_finds_a_v1_solve_current(stamped, cached):
 
 @pytest.mark.parametrize("exact", [False, True])
 def test_runs_digest_set_with_one_recipe_and_unreadable_inputs(monkeypatch, exact):
-    """`runs._digest_set`: with the single real recipe it is master's read, `(fp, {fp})`; an empty or failed
-    hash reads `(None, {})` on both the single- and the multi-recipe path."""
+    """`runs._digest_set`: with v1 alone it is master's read, `(fp, {fp})`; an empty or failed hash reads
+    `(None, {})` on both the single- and the multi-recipe path."""
+    monkeypatch.setattr(W, "INPUT_RECIPES", W.INPUT_RECIPES[-1:])
     ctx = fixture_ctx()
     assert runs._digest_set(ctx, exact=exact) == (V1[exact], frozenset((V1[exact],)))
     assert runs.input_fingerprint(ctx, exact=exact, recorded=V1[exact]) == V1[exact]

@@ -3356,7 +3356,8 @@ def _workbook_scenarios(cfg, n, freshness: dict):
     if not pid:
         return None
     raw = cfg if isinstance(cfg, dict) else getattr(cfg, "__dict__", {})  # as the comparison reads it
-    base_basis = {"fingerprint": wt._network_input_fingerprint(ctx),
+    fingerprint, digests = wt.input_digest_set(ctx)  # one walk; `digests` vouch for older stamps (FP-OLD-1)
+    base_basis = {"fingerprint": fingerprint, "digests": digests,
                   "mode": (raw.get("mode"), isinstance(n.snapshots, pd.MultiIndex)),
                   "basis": basis_digests(ctx), "ok": freshness.get("results_current") is True}
 
@@ -3471,7 +3472,8 @@ def _get_results_workbook_views(n, user: User):
     from services import chat_tools
     from services.flow_scope import CARD_BY_ID
     from services.result_views import _probe
-    from services.results_workbook.registry import resolve_views, workbook_views
+    from services.results_workbook.registry import (
+        WORKBOOK_LABELS, resolve_views, workbook_label, workbook_views)
 
     default = set(resolve_views(_workbook_scope(n, _workbook_template())))
     solved = _dispatch_ready(n)  # before a solve every tab is empty, whatever its probe reads
@@ -3493,7 +3495,8 @@ def _get_results_workbook_views(n, user: User):
         for v in workbook_views():
             status = (_probe(v)[0] if solved else "no_data" if from_study is None
                       else "available" if v.label in from_study else "no_data")
-            rows.append({"view_id": v.view_id, "label": v.label, "card": v.card,
+            rows.append({"view_id": v.view_id, "label": workbook_label(v),
+                         "renamed": v.view_id in WORKBOOK_LABELS, "card": v.card,
                          "card_label": CARD_BY_ID[v.card].label, "selected": v.view_id in default,
                          "available": status == "available",
                          "reason": None if status == "available" or blocked else _WORKBOOK_NO_DATA.get(

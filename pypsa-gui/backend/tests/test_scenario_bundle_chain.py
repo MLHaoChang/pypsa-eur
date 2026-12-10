@@ -698,7 +698,9 @@ def test_a_closed_fork_whose_saved_network_cannot_be_compared_is_not_ranked(
         raise OSError("gone")
 
     if fail == "no_fp":
-        monkeypatch.setattr(runs, "input_fingerprint", lambda ctx, exact: "")
+        monkeypatch.setattr(
+            runs, "input_digest_set", lambda ctx, exact: (None, frozenset())
+        )
     else:
         monkeypatch.setattr(ics, "_load_saved", load)
     for fig in _comparison(made):

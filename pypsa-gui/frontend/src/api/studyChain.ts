@@ -65,3 +65,46 @@ export const studyChainApi = {
       { skipErrorToast: true } as never).then(r => r.data as DataRequestResult)
   },
 }
+
+// ── Study basis (DC chain 40), the `basis` of `GET /projects/{name}/study-chain` ──
+// (`services/study_chain/basis.py`): the system boundary and the criteria a study is judged by.
+
+export type PassRule = '<=' | '>=' | 'within' | 'reported'
+
+export interface StudyCriterion {
+  /** A number, a [low, high] band (`within`), or null when nothing is set (`reported`). */
+  value: number | [number, number] | null
+  unit: string
+  pass_rule: PassRule
+  /** `code`: a public code or standard, cited; `user_choice`: assumed or typed, with a note. */
+  source: 'code' | 'user_choice'
+  metric?: string
+  cite?: string
+  note?: string
+}
+
+export interface StudyBoundary {
+  poc: { bus: string | null, link: string | null } | null
+  assets_in: string[]
+  assets_out: string[]
+  grid_role: 'island' | 'grid_connected' | 'both'
+}
+
+export interface StudyBasis {
+  schema_version: number
+  boundary: StudyBoundary
+  criteria: Record<string, StudyCriterion>
+}
+
+/** The basis, whether it is the template default, and why it cannot be read (basis null then). */
+export interface StudyBasisState {
+  basis: StudyBasis | null
+  default: boolean
+  problem: string | null
+}
+
+export const studyBasisApi = {
+  get: (project: string) =>
+    client.get(`/projects/${encodeURIComponent(project)}/study-chain`, { skipErrorToast: true } as never)
+      .then(r => (r.data as { basis: StudyBasisState }).basis),
+}

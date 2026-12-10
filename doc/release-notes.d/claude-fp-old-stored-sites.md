@@ -1,0 +1,1 @@
+* Fix(pypsa-gui): Saved run envelopes, assistant tasks, experiments, study chains, sensitivity cases and comparisons, supply-architecture studies and the results workbook now accept a stored input fingerprint taken under an older fingerprint recipe. A recipe change therefore no longer marks them "Out of date", while an input edit still does (FP-OLD-1).

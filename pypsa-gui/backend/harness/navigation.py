@@ -431,7 +431,8 @@ def acknowledge(owner, body):
                 or current["turn_id"] != body["turn_id"]
                 or current["binding_generation"] != body["binding_generation"]
                 or ctx.project_uuid != record["project_id"]
-                or workflow_tools._network_input_fingerprint(ctx)
+                # Matched under every vouching recipe (FP-OLD-1).
+                or workflow_tools.matching_input_fingerprint(ctx, record["input_sha256"])
                 != record["input_sha256"]
             ):
                 raise ValueError("mismatch")

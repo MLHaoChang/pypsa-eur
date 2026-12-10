@@ -662,6 +662,29 @@ def _walk_guard(ctx):
             tuple(sorted((str(key), len(series)) for key, series in ctx.user_ts.items())))
 
 
+def _solve_read_config(cfg) -> dict:
+    """`goal_free_config` with the finance inputs cut to the currency, the one
+    finance input a solve reads (`commercial.binding.project_currency` refuses a
+    tariff or reserve price in another currency before the solve). The rest is
+    read only by the investment case, which keys on it itself, so a finance edit
+    leaves the optimisation current (finance-2 walkthrough 05). A project
+    without finance inputs keeps its null, and so hashes as it always has.
+
+    The finance keys kept are those `commercial.field_tags.FINANCE_TAGS` tags as
+    read by the LP (GK B F1). Recipe v2 is frozen (FP-OLD-1), so
+    `tests/test_finance_not_in_solve_fingerprint.py` pins that set: a retag
+    needs a new recipe, never a changed v2."""
+    from services.commercial.binding import project_currency
+    from services.commercial.field_tags import FINANCE_TAGS
+
+    d = goal_free_config(cfg)
+    finance = d.get("finance")
+    if finance is not None:
+        d["finance"] = {key: project_currency(finance) if key == "currency" else finance.get(key)
+                        for key, tag in sorted(FINANCE_TAGS.items()) if tag.cls != "commercial"}
+    return d
+
+
 @dataclass(frozen=True)
 class InputRecipe:
     """One version of what the solve input fingerprint hashes (FP-OLD-1). Every recipe walks the same network
@@ -679,8 +702,47 @@ class InputRecipe:
     narrows_previous: bool
 
 
+def _hashed_series(component, unused=None) -> list[str]:
+    """The series attributes of `component` the input walk hashes, in walk order: its input attributes that
+    hold a series table, less the unused extra ports (`_unused_extra_ports`). The walk and recipe v3's copy
+    rule both read this one list."""
+    defaults = component.defaults
+    unused = _unused_extra_ports(component) if unused is None else unused
+    return [name for name in sorted(component.dynamic)
+            if name in defaults.index and "Input" in str(defaults.at[name, "status"]) and name not in unused]
+
+
 def _keep_every_series(n, key, series) -> bool:
     return True
+
+
+def _keep_unless_network_copy(n, key, series) -> bool:
+    """Recipe v3's tail rule (dc 17, FP-COPY-1): drop a stored user series that is an exact copy of the
+    network's own column, which the network parts already hash. A save seeds `user_ts` with those copies
+    (`user_timeseries._backup_network_ts_to_user_ts`), so without this rule the first save after a solve moved
+    the fingerprint although no input changed.
+
+    Dropped only under GK B's B1-B3: the key names a component, attribute and asset whose column the walk
+    hashes (`_hashed_series`, the walk's own list); both indexes equal the snapshots exactly; and the
+    values are byte-identical in the same dtype. Anything else is kept, so a doubt reads stale, never
+    current."""
+    if not (isinstance(key, tuple) and len(key) == 3):
+        return True
+    comp, attr, asset = key
+    component = getattr(n.components, str(comp), None) if isinstance(comp, str) else None
+    if component is None:
+        return True
+    if attr not in _hashed_series(component):
+        return True
+    frame = component.dynamic[attr]
+    if asset not in frame.columns or not frame.columns.is_unique:
+        return True
+    column = frame[asset]
+    if not (series.index.equals(n.snapshots) and column.index.equals(n.snapshots)):
+        return True
+    if series.dtype != column.dtype or series.dtype == object:
+        return True
+    return series.to_numpy().tobytes() != column.to_numpy().tobytes()
 
 
 # The recipes, newest first. A recorded fingerprint is current when it equals the current inputs' digest under
@@ -688,6 +750,10 @@ def _keep_every_series(n, key, series) -> bool:
 # Append-only in meaning: a new recipe goes in front, an old one is never edited (its digests are pinned by
 # `tests/fixtures/input_fingerprint_v1/`, MASTER-FIXTURE-IMMUTABLE-1).
 INPUT_RECIPES: tuple[InputRecipe, ...] = (
+    # dc 17: a stored series that copies the network's own column leaves the tail, a subset of v2's tail.
+    InputRecipe(3, _solve_read_config, _keep_unless_network_copy, narrows_previous=True),
+    # finance-2 05: the finance inputs cut to the currency, a subset of v1's whole finance block.
+    InputRecipe(2, _solve_read_config, _keep_every_series, narrows_previous=True),
     InputRecipe(1, goal_free_config, _keep_every_series, narrows_previous=False),  # the first: nothing older
 )
 
@@ -820,9 +886,8 @@ def _walk_digests(ctx, forms, recipes=None):
             parts[True].append(str(component.name))
             parts[True].append(_exact_frame_json(defaults.loc[columns, ['type', 'unit', 'status']]))
         frame(component.static[columns])
-        for name in sorted(component.dynamic):
-            if name in defaults.index and "Input" in str(defaults.at[name, "status"]) and name not in unused:
-                frame(component.dynamic[name], iso=True)
+        for name in _hashed_series(component, unused):
+            frame(component.dynamic[name], iso=True)
     # AS-02: a split storage's custom Store columns (hours, C-rate) change the
     # LP. Appended only when a Store carries them, so the fingerprint of a
     # network without one stays byte-identical.
@@ -1015,7 +1080,7 @@ def run_sensitivity_sweep(baseline_project_id: str, cases: list[dict]) -> dict:
             from services import site_location
             if refusal := site_location.refusal(base_ctx.network, base_dir):
                 raise HTTPException(422, refusal)
-            base_fingerprint = _network_input_fingerprint(base_ctx)
+            base_fingerprint, base_digests = input_digest_set(base_ctx)
             prepared = []
             # All changes are validated on disposable copies before creating any project.
             for case, request in zip(parsed, requests):
@@ -1036,7 +1101,7 @@ def run_sensitivity_sweep(baseline_project_id: str, cases: list[dict]) -> dict:
                     validation = chat_tools.validate_network()
                     if not validation.get("ok") or validation.get("deferred"):
                         _refuse("sensitivity_preflight_failed", "A sensitivity case fails network validation; no cases were created.", 409)
-                expected = _network_input_fingerprint(ctx)
+                expected, expected_digests = input_digest_set(ctx)
                 spec = {"baseline_id": str(base.id), "baseline_fingerprint": base_fingerprint, "case": case.model_dump(), "input_fingerprint": expected}
                 existing = project_registry.find_project(db, user, case.new_name)
                 if existing is not None:
@@ -1044,7 +1109,13 @@ def run_sensitivity_sweep(baseline_project_id: str, cases: list[dict]) -> dict:
                     # Authorize BEFORE reading any existing case's provenance.
                     existing = project_registry.resolve_project(db, user, str(existing.id))
                     old = _read_json(project_registry.project_dir(existing) / SENSITIVITY_CASE_FILE)
-                    if existing.parent_project_id != base.id or any(old.get(k) != v for k, v in spec.items()) or _network_input_fingerprint(_load_context(existing)) != expected:
+                    # A case stored under an older recipe keeps its fingerprints (FP-OLD-1): each is matched
+                    # against the inputs it was taken from, under every vouching recipe.
+                    old_base, old_input = old.get("baseline_fingerprint"), old.get("input_fingerprint")
+                    stored = {**spec,
+                              "baseline_fingerprint": old_base if old_base in base_digests else base_fingerprint,
+                              "input_fingerprint": old_input if old_input in expected_digests else expected}
+                    if existing.parent_project_id != base.id or any(old.get(k) != v for k, v in stored.items()) or matching_input_fingerprint(_load_context(existing), stored["input_fingerprint"]) != stored["input_fingerprint"]:
                         _refuse("sensitivity_name_conflict", "A case name already exists with different inputs; choose a new name.", 409)
                     existing_ctx = PyPSAService.get_context(project_registry.registry_key(existing))
                     if existing_ctx is not None and dirty_state.is_dirty(existing_ctx):
