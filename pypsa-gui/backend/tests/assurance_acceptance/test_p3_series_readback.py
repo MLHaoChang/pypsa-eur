@@ -9,6 +9,7 @@ read-back is not completed.
 
 import base64
 
+import pandas as pd
 import pytest
 
 
@@ -712,3 +713,136 @@ def test_a_generated_series_must_also_be_in_the_table():
     note["items"][0].pop("expected", None)
     row.update(stored=_series([0.5, 0.5]), in_table=False, table=None)
     assert series_readback.classify(note, read)["outcome"] != "completed"
+
+
+# ── GK B (87) round 3: labels count, and moved snapshots are still judged ──
+
+CSV3 = (
+    "snapshot,G1\n2026-01-01 00:00,0.25\n2026-01-01 01:00,0.5\n2026-01-01 02:00,0.75\n"
+)
+
+
+def test_a_store_series_shifted_by_an_hour_is_an_extra_edit(baseline):
+    _with_other_series(baseline)
+
+    def shift(ctx):
+        store = PyPSAService.get_user_ts()
+        s = store[("loads", "p_set", "L1")].copy()
+        s.index = s.index + pd.Timedelta(hours=1)
+        store[("loads", "p_set", "L1")] = s
+
+    verdict = _tamper(shift)
+    assert verdict["outcome"] == "partial" and verdict["reason"] == "extra_edits", (
+        verdict
+    )
+    assert "/user_ts/loads/p_set/L1" in verdict["paths_extra"]
+
+
+def test_a_non_target_table_edit_while_snapshots_move_is_an_extra_edit(baseline):
+    args = {**G1_ARGS, "csv_content": CSV3}
+    note = outcomes.note_write("upload_timeseries", args)
+    chat_tools.upload_timeseries(**args)
+    PyPSAService.get_active_context().network.loads_t.p_set["L1"] = 999.0
+    verdict = outcomes.project_write(note)
+    assert verdict["outcome"] == "partial" and verdict["reason"] == "extra_edits", (
+        verdict
+    )
+    assert any("loads/p_set/L1" in p for p in verdict["paths_extra"]), verdict
+
+
+def test_an_upload_that_grows_the_snapshots_is_completed(baseline):
+    args = {**G1_ARGS, "csv_content": CSV3}
+    note = outcomes.note_write("upload_timeseries", args)
+    chat_tools.upload_timeseries(**args)
+    assert outcomes.project_write(note)["outcome"] == "completed"
+
+
+def test_same_helper_judges_labels_values_and_new_rows():
+    h = pd.date_range("2026-01-01", periods=2, freq="h")
+    b = pd.Series([1.0, 2.0], index=h)
+    grown = pd.Series(
+        [1.0, 2.0, 0.0], index=pd.date_range("2026-01-01", periods=3, freq="h")
+    )
+    assert series_readback._same(b, b.copy(), False)
+    assert not series_readback._same(
+        b, pd.Series([1.0, 2.0], index=h + pd.Timedelta("1h")), False
+    )
+    assert not series_readback._same(b, b + 1, False)
+    assert series_readback._same(b, grown, True)
+    assert not series_readback._same(b, grown + 1, True)
+    mixed = pd.Series(
+        [1.0, 2.0, 5.0, 6.0], index=pd.date_range("2026-01-01", periods=4, freq="h")
+    )
+    assert not series_readback._same(b, mixed, True)  # two different new rows
+    assert series_readback._same(
+        b, pd.Series([1.0, 2.0], index=h + pd.Timedelta("9h")), True
+    )
+    assert not series_readback._same(None, b, False) and series_readback._same(
+        None, None, True
+    )
+
+
+def test_a_preexisting_entry_that_now_equals_its_table_is_still_an_extra_edit():
+    key = ("loads", "p_set", "L1")
+    h = pd.date_range("2026-01-01", periods=2, freq="h")
+    old, new = pd.Series([1.0, 2.0], index=h), pd.Series([3.0, 4.0], index=h)
+    d = series_readback._digest
+    note = {
+        "items": [],
+        "state": {},
+        "store_before": {key: d(old)},
+        "tables_before": {key: d(new)},
+        "frames_before": {"store": {key: old}, "tables": {key: new}},
+    }
+    read = {
+        "state": {},
+        "store_after": {key: d(new)},
+        "tables_after": {key: d(new)},
+        "frames_after": {"store": {key: new}, "tables": {key: new}},
+    }
+    assert series_readback._extra(note, read, []) == ["/user_ts/loads/p_set/L1"]
+
+
+@pytest.mark.parametrize(
+    ("values", "ok"), [([0.4, 0.45], False), ([0.5, 0.5], True), ([0.55, 0.5], True)]
+)
+def test_the_half_peak_edge_for_load_daily_both_sides(values, ok):
+    row = {"stored": _series(values), "snapshots": 2}
+    item = {"profile": "load_daily", "peak": 1.0}
+    assert series_readback._generated_ok(item, row) is ok
+
+
+def test_multi_column_targets_are_the_csv_columns_that_name_assets(baseline):
+    csv = base64.b64encode(b"snapshot,G1,nope\n2026-01-01 00:00,0.5,1\n").decode()
+    note = outcomes.note_write(
+        "upload_generator_profile", {"csv_content_b64": csv, "attribute": "p_min_pu"}
+    )
+    assert [(i["list"], i["attr"], i["name"]) for i in note["items"]] == [
+        ("generators", "p_min_pu", "G1")
+    ]
+    note = outcomes.note_write("upload_generator_profile", {"csv_content_b64": csv})
+    assert note["items"][0]["attr"] == "p_max_pu"
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        {"component": "", "name": "G1", "attribute": "p_max_pu"},
+        {"component": "generators", "name": "G1", "attribute": ""},
+        {"component": "generators", "name": "", "attribute": "p_max_pu"},
+    ],
+)
+def test_a_blank_component_attr_or_name_reads_uncertain(baseline, args):
+    for tool in ("delete_timeseries", "generate_exemplary_timeseries"):
+        note = outcomes.note_write(tool, args)
+        assert note["items"] == [], tool
+        verdict = outcomes.project_write(note)
+        assert verdict["outcome"] == "uncertain", tool
+        assert verdict["reason"] == "not_comparable", tool
+
+
+def test_a_series_missing_from_the_table_is_exactly_not_completed():
+    note, read, row = _pair()
+    row.update(stored=_series([0.25, 0.5]), in_table=False, table=None)
+    verdict = series_readback.classify(note, read)
+    assert verdict["outcome"] == "failed"

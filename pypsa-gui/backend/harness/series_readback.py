@@ -106,16 +106,66 @@ def _targets(tool: str, args: dict, n) -> list[dict]:
 
 
 def _digest(series) -> str:
-    """The values alone, one canonical NaN: a re-based index changes no digest."""
+    """Labels and values, one canonical NaN: a shifted index changes the digest."""
     import hashlib
 
     import numpy as np
 
     values = series.to_numpy(dtype=float) + 0.0
     values[np.isnan(values)] = np.nan
-    return hashlib.blake2b(
-        np.ascontiguousarray(values).tobytes(), digest_size=16
-    ).hexdigest()
+    h = hashlib.blake2b(np.ascontiguousarray(values).tobytes(), digest_size=16)
+    h.update("|".join(map(str, series.index)).encode())
+    return h.hexdigest()
+
+
+def _same(before, after, moved: bool) -> bool:
+    """Whether a series is unchanged. With the snapshots moved, the old labels
+    must still hold their values and any new rows must be blank or one fill
+    value; a same-length re-base keeps its values; a series that lost its labels
+    cannot be judged and passes."""
+    import numpy as np
+
+    if before is None or after is None:
+        return before is None and after is None
+    b = before.to_numpy(dtype=float)
+    if not moved:
+        return bool(
+            before.index.equals(after.index)
+            and np.array_equal(b, after.to_numpy(dtype=float), equal_nan=True)
+        )
+    if before.index.isin(after.index).all():
+        kept = after.reindex(before.index).to_numpy(dtype=float)
+        new = after.drop(before.index, errors="ignore").dropna()
+        return bool(
+            np.array_equal(b, kept, equal_nan=True)
+            and (new.empty or new.nunique() == 1)
+        )
+    if len(before) == len(after):
+        return bool(np.array_equal(b, after.to_numpy(dtype=float), equal_nan=True))
+    return True
+
+
+def _frames_tables(n) -> dict:
+    from harness import outcomes
+    from services.dispatch_status import is_dispatch_output
+
+    out = {}
+    for cls in sorted(set(n.all_components) - outcomes.DERIVED_CLASSES):
+        list_name = n.components[cls].list_name
+        for attr, df in n.dynamic(cls).items():
+            if df.empty or is_dispatch_output(cls, attr):
+                continue
+            for name in df.columns:
+                out[(list_name, attr, str(name))] = df[name].copy()
+    return out
+
+
+def _frames_store(user_ts) -> dict:
+    return {
+        (k[0], k[1], str(k[2])): v.copy()
+        for k, v in list(user_ts.items())
+        if not hasattr(v.index, "levels")
+    }
 
 
 def _tables(n) -> dict[tuple[str, str, str], str]:
@@ -165,6 +215,10 @@ def note(tool: str, args: dict) -> dict:
             state = outcomes._live_state(ctx)
             store_before = _store(user_ts)
             tables_before = _tables(ctx.network)
+            frames_before = {
+                "store": _frames_store(user_ts),
+                "tables": _frames_tables(ctx.network),
+            }
     except Exception:  # noqa: BLE001 - no note reads uncertain later
         return {"tool": tool, "error": True}
     return {
@@ -175,6 +229,7 @@ def note(tool: str, args: dict) -> dict:
         "state": state,
         "store_before": store_before,
         "tables_before": tables_before,
+        "frames_before": frames_before,
     }
 
 
@@ -212,6 +267,10 @@ def read(note_: dict | None) -> dict:
             state = outcomes._live_state(ctx)
             store_after = _store(user_ts)
             tables_after = _tables(n)
+            frames_after = {
+                "store": _frames_store(user_ts),
+                "tables": _frames_tables(n),
+            }
             end = dirty_state.revision(ctx)
     except Exception:  # noqa: BLE001 - an unreadable network reads uncertain
         return {"error": "readback_failed"}
@@ -222,6 +281,7 @@ def read(note_: dict | None) -> dict:
         "state": state,
         "store_after": store_after,
         "tables_after": tables_after,
+        "frames_after": frames_after,
     }
 
 
@@ -289,15 +349,34 @@ def _extra(note_: dict, read_: dict, diff: list[str]) -> list[str]:
     out = []
     before_s, after_s = note_["store_before"], read_["store_after"]
     tables_b, tables_a = note_["tables_before"], read_["tables_after"]
+    fb, fa = note_.get("frames_before") or {}, read_.get("frames_after") or {}
+    moved_snapshots = "/snapshots" in diff
+
+    def unchanged(kind, digests_b, digests_a, key):
+        b, a = fb.get(kind, {}).get(key), fa.get(kind, {}).get(key)
+        if (b is None) != (key not in digests_b) or (a is None) != (
+            key not in digests_a
+        ):
+            # No frames to compare: digests only; a moved table is not judged.
+            return digests_b.get(key) == digests_a.get(key) or (
+                moved_snapshots and kind == "tables"
+            )
+        return _same(b, a, moved_snapshots)
+
     for key in sorted(set(before_s) | set(after_s)):
-        if key in named or before_s.get(key) == after_s.get(key):
+        if key in named or unchanged("store", before_s, after_s, key):
             continue
-        backed_up = key not in before_s and after_s.get(key) == tables_b.get(key)
+        a = fa.get("store", {}).get(key)
+        t = fb.get("tables", {}).get(key)
+        backed_up = key not in before_s and (
+            _same(t, a, moved_snapshots)
+            if t is not None and a is not None
+            else after_s.get(key) == tables_b.get(key)
+        )
         if not backed_up:
             out.append("/user_ts/" + "/".join(key))
-    moved_snapshots = "/snapshots" in diff
     for key in sorted(set(tables_b) | set(tables_a)):
-        if key in named or tables_b.get(key) == tables_a.get(key) or moved_snapshots:
+        if key in named or unchanged("tables", tables_b, tables_a, key):
             continue
         out.append("/".join(("", key[0], key[1], key[2])) + "@table")
     before, after = note_["state"], read_["state"]
