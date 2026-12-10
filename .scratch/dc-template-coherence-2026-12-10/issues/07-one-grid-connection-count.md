@@ -3,12 +3,12 @@
 
 # One grid-readiness count, one SCR, one connection-limit row
 
-Status: needs-triage
+Status: ready-for-agent
 Type: enhancement
 Model: Sonnet. Review: GK B + UX.
 Size: M
 Confidentiality: SAGC-1. Public standards and generic engineering only.
-Parent: `../README.md` verdict row 3, stalls S7, S8, S19; D3.
+Parent: `../README.md` verdict row 3, stalls S7, S8, S19; owner decision DC-COH-D3 (a). This issue builds the one count and fixes the figures; 07b moves the panels.
 
 ## Problem
 
@@ -20,7 +20,7 @@ Parent: `../README.md` verdict row 3, stalls S7, S8, S19; D3.
 
 ## Acceptance criteria
 
-- [ ] One readiness count, built once, read by Guided §3, Issues and Results Summary; the PCC grid checks are labelled as a different set ("after the run") or folded in per D3.
+- [ ] One readiness count, built once in the backend, with the PCC grid checks as its "after the run" rows (DC-COH-D3 (a)); Guided §3, Issues and Results Summary read it (07b moves the panels).
 - [ ] Each SCR figure says what it is (at the PoC vs with the inverters as sized); one label for fault level across files, with one source tag.
 - [ ] §3 shows one connection-limit row per period; the energization schedule and import losses are not repeated.
 - [ ] The design line checks each period's peak against that period's limit.

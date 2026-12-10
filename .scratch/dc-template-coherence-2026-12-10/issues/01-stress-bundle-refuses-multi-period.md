@@ -3,7 +3,7 @@
 
 # Study chain and "Three futures" fail on the staged template
 
-Status: needs-triage
+Status: ready-for-agent
 Type: bug
 Model: Opus. Review: GK A.
 Size: M
