@@ -58,7 +58,7 @@ READ_TIER_EFFECTS = frozenset(
 # The adapter each stronger postcondition needs: a declared row claiming one
 # must be a member, so a claim cannot outrun the code that reads it back.
 ADAPTERS: dict[str, frozenset[str]] = {
-    "read_back": outcomes.ROW_WRITE_TOOLS | outcomes.SERIES_TOOLS,
+    "read_back": outcomes.ROW_WRITE_TOOLS | outcomes.SERIES_TOOLS | outcomes.PENDING_TOOLS,
     "snapshot": outcomes.SNAPSHOT_TOOLS,
     "job": outcomes.JOB_TOOLS,
 }
