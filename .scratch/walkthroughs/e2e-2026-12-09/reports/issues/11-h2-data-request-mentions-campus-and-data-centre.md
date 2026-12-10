@@ -1,6 +1,6 @@
 # Data-request workbook for the H2 hub carries campus and data-centre wording
 
-Status: needs-triage
+Status: ready-for-agent
 Severity: polish
 Area: reports (e2e walkthrough 2026-12-09)
 
