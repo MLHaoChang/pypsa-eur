@@ -144,6 +144,10 @@ async function extraJourneys(ctx, t, projectName) {
     const confirm = page.getByTestId('bc-preset-confirm')
     if (await confirm.isVisible().catch(() => false)) await confirm.getByRole('button').first().click()
     await page.getByTestId('bc-row').first().waitFor()
+    // The GPU-hours line reads kW per GPU, a run parameter the app has no field for: its NPV stays "not
+    // established". The journey drops that line so the rest of the preset prices out to a number.
+    const gpu = page.getByRole('button', { name: /^Remove .*GPU/i })
+    while (await gpu.count()) await gpu.first().click()
     // The preset leaves some lines without a price or a quantity ("Fix the N refusals above to run"): fill each one.
     for (const price of await page.locator('input[aria-label^="Price, "], input[aria-label^="Quantity, "]').all()) {
       if (await price.isVisible() && !(await price.inputValue())) { await price.fill('1'); await price.blur() }
