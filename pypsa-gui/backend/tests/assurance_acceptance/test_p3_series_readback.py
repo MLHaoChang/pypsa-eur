@@ -249,6 +249,8 @@ def _pair(kind="set", **item):
         "items": [{**base, **item}],
         "revision": 3,
         "state": {},
+        "store_before": {},
+        "tables_before": {},
     }
     row = {"stored": None, "in_table": False, "table": None, "snapshots": 2}
     read = {
@@ -256,6 +258,8 @@ def _pair(kind="set", **item):
         "revision_end": 3,
         "rows": {"generators/p_max_pu/G1": row},
         "state": {},
+        "store_after": {},
+        "tables_after": {},
     }
     return note, read, row
 
@@ -312,7 +316,7 @@ def test_values_close_compare_none_without_shared_labels_or_on_a_multiindex():
 
 
 def test_a_generated_series_must_be_stored_finite_and_cover_the_snapshots():
-    item = {"profile": "load_daily"}
+    item = {"profile": "load_daily", "peak": 0.2}
     row = {"stored": _series([0.1, 0.2]), "snapshots": 2}
     assert series_readback._generated_ok(item, row) is True
     assert series_readback._generated_ok(item, {**row, "stored": None}) is False
@@ -329,27 +333,11 @@ def test_a_generated_series_must_be_stored_finite_and_cover_the_snapshots():
     )
 
 
-def test_only_series_side_paths_may_move():
-    for path in (
-        "/snapshots",
-        "/snapshot_weightings",
-        "/investment_period_weightings",
-        "/Generator/G1/p_max_pu@series",
-        "/user_ts/$meta/generators",
-        "/meta/x",
-        "/user_ts/generators/p_max_pu/G1",
-        "/user_ts/generators/p_max_pu/G2",
-    ):
-        assert series_readback._allowed(path), path
-    for path in ("/Generator/G1/marginal_cost", "/other/generators/p_max_pu/G1"):
-        assert not series_readback._allowed(path), path
-
-
 def test_a_stored_series_missing_from_the_network_table_is_not_completed():
     note, read, row = _pair()
-    row.update(stored=_series([0.25, 0.5]), in_table=False)
+    row.update(stored=_series([0.25, 0.5]), in_table=False, table=None)
     assert series_readback.classify(note, read)["outcome"] != "completed"
-    row["in_table"] = True
+    row.update(in_table=True, table=_series([0.25, 0.5]))
     assert series_readback.classify(note, read)["outcome"] == "completed"
 
 
@@ -394,7 +382,7 @@ def test_one_series_stored_and_one_not_is_partial():
     note, read, row = _pair()
     second = {**note["items"][0], "name": "G2"}
     note["items"].append(second)
-    row.update(stored=_series([0.25, 0.5]), in_table=True)
+    row.update(stored=_series([0.25, 0.5]), in_table=True, table=_series([0.25, 0.5]))
     read["rows"]["generators/p_max_pu/G2"] = {
         "stored": None,
         "in_table": False,
@@ -408,7 +396,7 @@ def test_one_series_stored_and_one_not_is_partial():
 
 def test_an_uncomparable_state_diff_is_uncertain():
     note, read, row = _pair()
-    row.update(stored=_series([0.25, 0.5]), in_table=True)
+    row.update(stored=_series([0.25, 0.5]), in_table=True, table=_series([0.25, 0.5]))
     read["state"] = outcomes.UNCOMPARABLE
     assert series_readback.classify(note, read)["reason"] == "not_comparable"
 
@@ -522,3 +510,170 @@ def test_a_multi_column_upload_the_store_holds_wrongly_is_not_completed(
     monkeypatch.setitem(chat_tools.DISPATCHERS, tool, lies)
     verdict = _outcome(_stream(harness, tool, args))
     assert verdict["outcome"] != "completed", verdict
+
+
+# ── GK B (87) probes: only what the call named may change ──────────────────
+
+G1_ARGS = {
+    "component": "generators",
+    "name": "G1",
+    "attribute": "p_max_pu",
+    "csv_content": CSV,
+}
+
+
+def _with_other_series(baseline):
+    """A second stored series (L1's p_set) the G1 upload does not name."""
+    chat_tools.upload_timeseries(
+        "loads", "L1", "p_set", "snapshot,L1\n2026-01-01 00:00,3\n2026-01-01 01:00,4\n"
+    )
+
+
+def _tamper(call):
+    note = outcomes.note_write("upload_timeseries", G1_ARGS)
+    chat_tools.upload_timeseries(**G1_ARGS)
+    call(PyPSAService.get_active_context())
+    return outcomes.project_write(note)
+
+
+def test_another_stored_series_that_changed_is_an_extra_edit(baseline):
+    _with_other_series(baseline)
+
+    def change(ctx):
+        store = PyPSAService.get_user_ts()
+        store[("loads", "p_set", "L1")] = store[("loads", "p_set", "L1")] + 1
+
+    verdict = _tamper(change)
+    assert verdict["outcome"] == "partial" and verdict["reason"] == "extra_edits", (
+        verdict
+    )
+    assert "/user_ts/loads/p_set/L1" in verdict["paths_extra"]
+
+
+def test_another_stored_series_that_was_deleted_is_an_extra_edit(baseline):
+    _with_other_series(baseline)
+    verdict = _tamper(
+        lambda ctx: PyPSAService.get_user_ts().pop(("loads", "p_set", "L1"))
+    )
+    assert verdict["outcome"] == "partial" and verdict["reason"] == "extra_edits", (
+        verdict
+    )
+
+
+def test_another_series_changed_in_store_and_network_is_an_extra_edit(baseline):
+    _with_other_series(baseline)
+
+    def change(ctx):
+        store = PyPSAService.get_user_ts()
+        store[("loads", "p_set", "L1")] = store[("loads", "p_set", "L1")] + 1
+        ctx.network.loads_t.p_set["L1"] = ctx.network.loads_t.p_set["L1"] + 1
+
+    verdict = _tamper(change)
+    assert verdict["outcome"] == "partial" and verdict["reason"] == "extra_edits", (
+        verdict
+    )
+
+
+def test_a_wrong_value_in_the_targets_own_table_is_not_completed(baseline):
+    def change(ctx):
+        ctx.network.generators_t.p_max_pu["G1"] = [0.9, 0.9]
+
+    assert _tamper(change)["outcome"] != "completed"
+
+
+def test_a_target_stored_right_but_missing_from_the_table_is_not_completed(baseline):
+    def change(ctx):
+        ctx.network.generators_t.p_max_pu.drop(columns=["G1"], inplace=True)
+
+    assert _tamper(change)["outcome"] != "completed"
+
+
+def test_the_network_series_backed_up_into_the_store_is_no_extra_edit():
+    note = {
+        "items": [{"list": "loads", "attr": "p_set", "name": "L1"}],
+        "store_before": {},
+        "tables_before": {("generators", "p_max_pu", "G1"): "h1"},
+    }
+    read = {
+        "store_after": {
+            ("generators", "p_max_pu", "G1"): "h1",
+            ("loads", "p_set", "L1"): "x",
+        },
+        "tables_after": {
+            ("generators", "p_max_pu", "G1"): "h1",
+            ("loads", "p_set", "L1"): "x",
+        },
+    }
+    assert series_readback._extra(note, read, []) == []
+    read["store_after"][("generators", "p_max_pu", "G1")] = (
+        "other"  # not what the table held
+    )
+    assert series_readback._extra(note, read, []) == ["/user_ts/generators/p_max_pu/G1"]
+
+
+def test_a_rebased_store_series_with_the_same_values_is_no_extra_edit():
+    same = {("loads", "p_set", "L1"): "v"}
+    note = {"items": [], "store_before": same, "tables_before": {}}
+    read = {"store_after": dict(same), "tables_after": {}}
+    assert series_readback._extra(note, read, []) == []
+
+
+def test_a_series_table_may_change_only_with_the_snapshots_or_as_a_target():
+    key = ("generators", "p_max_pu", "G1")
+    note = {"items": [], "store_before": {}, "tables_before": {key: "a"}}
+    read = {"store_after": {}, "tables_after": {key: "b"}}
+    assert series_readback._extra(note, read, []) == ["/generators/p_max_pu/G1@table"]
+    assert series_readback._extra(note, read, ["/snapshots"]) == []
+    note["items"] = [{"list": key[0], "attr": key[1], "name": key[2]}]
+    assert series_readback._extra(note, read, []) == []
+
+
+def test_a_static_cell_and_provenance_paths_in_the_diff():
+    note = {"items": [], "store_before": {}, "tables_before": {}}
+    read = {"store_after": {}, "tables_after": {}}
+    diff = [
+        "/Generator/G1/marginal_cost",
+        "/meta/x",
+        "/snapshot_weightings",
+        "/user_ts/$meta/a",
+    ]
+    assert series_readback._extra(note, read, diff) == ["/Generator/G1/marginal_cost"]
+
+
+@pytest.mark.parametrize(
+    ("profile", "values", "ok"),
+    [
+        ("load_daily", [0.7, 0.9], True),
+        ("load_daily", [0.7, 3.0], False),  # above the peak
+        ("load_daily", [0.1, 0.2], False),  # nowhere near the peak
+        ("load_daily", [-0.1, 0.9], False),  # below zero
+        ("pv_solar", [0.0, 0.0], True),  # night
+        ("pv_solar", [0.0, 1.5], False),
+    ],
+)
+def test_a_generated_shape_stays_between_zero_and_its_peak(profile, values, ok):
+    item = {"profile": profile, "peak": 1.0}
+    row = {"stored": _series(values), "snapshots": 2}
+    assert series_readback._generated_ok(item, row) is ok
+
+
+def test_a_generated_profile_stored_at_the_wrong_peak_is_not_completed(
+    baseline, harness, monkeypatch
+):
+    real = chat_tools.DISPATCHERS["generate_exemplary_timeseries"]
+    monkeypatch.setitem(
+        chat_tools.DISPATCHERS,
+        "generate_exemplary_timeseries",
+        lambda **kw: real(**{**kw, "peak": 5.0}),
+    )
+    args = {
+        "component": "loads",
+        "name": "L1",
+        "attribute": "p_set",
+        "profile": "load_daily",
+        "peak": 1.0,
+    }
+    assert (
+        _outcome(_stream(harness, "generate_exemplary_timeseries", args))["outcome"]
+        != "completed"
+    )

@@ -15,10 +15,12 @@ file to parse, so its series reads back as present, finite, covering every
 snapshot and, for ``constant``, equal to ``peak``; the day shapes are not
 recomputed (that would copy the generator).
 
-The extra-edit rule is narrow on purpose: an upload grows ``n.snapshots``,
-backs the network's own series up into the user-series store and reapplies
-every series, so snapshots, weightings, series tables, the user-series store and
-its provenance may move. A changed static cell is an extra edit.
+The extra-edit rule: a changed static cell, any stored series nobody named
+(changed or deleted), and any series table nobody named is an extra edit, with
+two exceptions that the app does on its own when an upload grows the snapshots:
+a NEW store entry equal to the network series it backs up, and a same-length
+store series re-based onto the new index (values unchanged). After a snapshot
+change every series table is re-indexed, so tables are not compared then.
 """
 
 from __future__ import annotations
@@ -103,6 +105,42 @@ def _targets(tool: str, args: dict, n) -> list[dict]:
     ]
 
 
+def _digest(series) -> str:
+    """The values alone, one canonical NaN: a re-based index changes no digest."""
+    import hashlib
+
+    import numpy as np
+
+    values = series.to_numpy(dtype=float) + 0.0
+    values[np.isnan(values)] = np.nan
+    return hashlib.blake2b(
+        np.ascontiguousarray(values).tobytes(), digest_size=16
+    ).hexdigest()
+
+
+def _tables(n) -> dict[tuple[str, str, str], str]:
+    """Digest of every column of the network's series tables."""
+    from harness import outcomes
+
+    out: dict[tuple[str, str, str], str] = {}
+    for cls in sorted(set(n.all_components) - outcomes.DERIVED_CLASSES):
+        list_name = n.components[cls].list_name
+        for attr, df in n.dynamic(cls).items():
+            if df.empty:
+                continue
+            for name in df.columns:
+                out[(list_name, attr, str(name))] = _digest(df[name])
+    return out
+
+
+def _store(user_ts) -> dict[tuple[str, str, str], str]:
+    return {
+        (k[0], k[1], str(k[2])): _digest(v)
+        for k, v in list(user_ts.items())
+        if not hasattr(v.index, "levels")
+    }
+
+
 def note(tool: str, args: dict) -> dict:
     """The call's request and the state before it, before the handler runs."""
     from harness import outcomes
@@ -122,6 +160,8 @@ def note(tool: str, args: dict) -> dict:
                 ) in user_ts
             revision = dirty_state.revision(ctx)
             state = outcomes._live_state(ctx)
+            store_before = _store(user_ts)
+            tables_before = _tables(ctx.network)
     except Exception:  # noqa: BLE001 - no note reads uncertain later
         return {"tool": tool, "error": True}
     return {
@@ -130,6 +170,8 @@ def note(tool: str, args: dict) -> dict:
         "items": items,
         "revision": revision,
         "state": state,
+        "store_before": store_before,
+        "tables_before": tables_before,
     }
 
 
@@ -165,15 +207,24 @@ def read(note_: dict | None) -> dict:
                     "snapshots": len(n.snapshots),
                 }
             state = outcomes._live_state(ctx)
+            store_after = _store(user_ts)
+            tables_after = _tables(n)
             end = dirty_state.revision(ctx)
     except Exception:  # noqa: BLE001 - an unreadable network reads uncertain
         return {"error": "readback_failed"}
-    return {"revision_start": start, "revision_end": end, "rows": rows, "state": state}
+    return {
+        "revision_start": start,
+        "revision_end": end,
+        "rows": rows,
+        "state": state,
+        "store_after": store_after,
+        "tables_after": tables_after,
+    }
 
 
 def _close(expected, actual) -> bool | None:
-    """Whether the stored series holds the requested values on the labels both
-    carry; None when they share none or the index is not comparable."""
+    """Whether `actual` holds the requested values on the labels both carry;
+    None when they share none or the index is not comparable."""
     import numpy as np
     import pandas as pd
 
@@ -197,9 +248,10 @@ def _close(expected, actual) -> bool | None:
     )
 
 
-def _generated_ok(item: dict, row: dict) -> bool | None:
-    """A generated profile: stored, finite, one value per snapshot, and the
-    requested level for `constant`."""
+def _generated_ok(item: dict, row: dict) -> bool:
+    """A generated profile: stored, finite, one value per snapshot, inside
+    0..peak, near the peak for the day shape, and at the level for `constant`.
+    The shapes themselves are not recomputed (that would copy the generator)."""
     import numpy as np
 
     stored = row["stored"]
@@ -208,23 +260,54 @@ def _generated_ok(item: dict, row: dict) -> bool | None:
     values = stored.to_numpy(dtype=float)
     if len(values) != row["snapshots"] or not np.isfinite(values).all():
         return False
+    peak = item["peak"]
     if item.get("profile") == "constant":
-        return bool(np.allclose(values, item["peak"], rtol=_RTOL, atol=1e-12))
-    return True
-
-
-def _allowed(path: str) -> bool:
-    """Paths a series write may move besides its own: snapshot growth, the
-    series tables it reapplies, provenance, and the user-series store itself
-    (growing the snapshots backs the network's own series up into it and
-    rebases the others, so a series nobody named can move there)."""
-    if path in ("/snapshots", "/snapshot_weightings", "/investment_period_weightings"):
-        return True
-    return (
-        path.endswith("@series")
-        or path.startswith("/user_ts/")
-        or path.startswith("/meta")
+        return bool(np.allclose(values, peak, rtol=_RTOL, atol=1e-12))
+    ceiling = max(peak, 0.0) * (1 + 1e-9) + 1e-12
+    if values.min() < 0 or values.max() > ceiling:
+        return False
+    # load_daily never sinks below about 0.5 of its peak; pv_solar is 0 at night.
+    return not (
+        item.get("profile") == "load_daily" and peak > 0 and values.max() < 0.5 * peak
     )
+
+
+def _extra(note_: dict, read_: dict, diff: list[str]) -> list[str]:
+    """What the call changed without naming it, by path.
+
+    A static cell, or any other stored series, is an extra edit. Two things move
+    on their own and are allowed: growing the snapshots backs the network's own
+    series up into the store (a NEW entry equal to the table it came from) and
+    re-bases same-length series onto the new index (values unchanged); and a
+    snapshot change re-indexes every series table."""
+    named = {(i["list"], i["attr"], i["name"]) for i in note_["items"]}
+    out = []
+    before_s, after_s = note_["store_before"], read_["store_after"]
+    tables_b, tables_a = note_["tables_before"], read_["tables_after"]
+    for key in sorted(set(before_s) | set(after_s)):
+        if key in named or before_s.get(key) == after_s.get(key):
+            continue
+        backed_up = key not in before_s and after_s.get(key) == tables_b.get(key)
+        if not backed_up:
+            out.append("/user_ts/" + "/".join(key))
+    moved_snapshots = "/snapshots" in diff
+    for key in sorted(set(tables_b) | set(tables_a)):
+        if key in named or tables_b.get(key) == tables_a.get(key) or moved_snapshots:
+            continue
+        out.append("/".join(("", key[0], key[1], key[2])) + "@table")
+    for path in diff:
+        if path.endswith("@series") or path.startswith("/user_ts/"):
+            continue  # judged above, by entry
+        if path in (
+            "/snapshots",
+            "/snapshot_weightings",
+            "/investment_period_weightings",
+        ):
+            continue
+        if path.startswith("/meta"):
+            continue
+        out.append(path)  # a static cell
+    return out
 
 
 def classify(note_: dict | None, read_: dict | None) -> dict:
@@ -256,17 +339,23 @@ def classify(note_: dict | None, read_: dict | None) -> dict:
             # As a row delete: it must have been there to be deleted.
             (done if gone and item["before_present"] else not_done).append(item)
         elif "expected" in item:
-            verdict = (
+            stored = (
                 _close(item["expected"], row["stored"])
                 if row["stored"] is not None
                 else False
             )
-            if verdict and not row["in_table"]:
-                verdict = False  # stored but never reapplied to the network
+            table = _close(item["expected"], row["table"]) if row["in_table"] else False
+            verdict = (
+                False
+                if stored is False or table is False
+                else (None if stored is None or table is None else True)
+            )
             (unknown if verdict is None else done if verdict else not_done).append(item)
         else:
-            verdict = _generated_ok(item, row)
-            (done if verdict and row["in_table"] else not_done).append(item)
+            verdict = _generated_ok(item, row) and row["in_table"]
+            if verdict:
+                verdict = _close(row["stored"], row["table"])
+            (unknown if verdict is None else done if verdict else not_done).append(item)
     counts = {
         "requested": len(items),
         "done": len(done),
@@ -283,7 +372,7 @@ def classify(note_: dict | None, read_: dict | None) -> dict:
                 "uncertain", "not_as_requested", counts=counts, paths_not_done=paths
             )
         return out("failed", counts=counts, paths_not_done=paths)
-    extra = [p for p in diff if not _allowed(p)]
+    extra = _extra(note_, read_, diff)
     if extra:
         return out(
             "partial",
