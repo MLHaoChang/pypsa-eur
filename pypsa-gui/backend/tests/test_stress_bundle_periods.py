@@ -159,7 +159,9 @@ def test_a_periods_member_touches_that_periods_hours_only(staged, bundles):
         assert any(e["stress_id"] for e in worst["time_base"])
         n = staged.copy()
         notes = B.apply_stress_member(n, worst, SCENARIOS, p)
-        assert notes and all(f"period {p}, " in s for s in notes)
+        assert notes and all(
+            f"period {p}, 20" in s and "(" not in s for s in notes
+        )  # the period, then the window's first timestamp (not a tuple)
         changed = []
         for frame, attr in (("loads_t", "p_set"), ("generators_t", "p_max_pu")):
             before = getattr(getattr(staged, frame), attr)
@@ -225,3 +227,25 @@ def test_a_single_period_refusal_names_no_investment_period():
     )
     assert "investment period" not in text and "hourly" not in text
     assert "(2030-07 is a partial month (7 of 31 whole days))" in text
+
+
+def test_a_single_period_refusal_carries_no_period_prefix():
+    """Master's wording, byte for byte: no "period None:" in front."""
+    short = YEAR[:-24]
+    n = _single(*_profiles(11, 1.0, short), steps=short)  # 30 of 31 December days
+    with pytest.raises(ValueError) as got:
+        SB.year_from_network(n)
+    assert (
+        str(got.value)
+        == "stress bundle: 2030-12 is a partial month (30 of 31 whole days)"
+    )
+
+
+def test_a_period_on_a_single_period_network_is_refused():
+    n = _single(*_profiles(11, 1.0, YEAR))
+    with pytest.raises(
+        ValueError, match="period 2030: the network has no investment periods"
+    ):
+        SB.year_from_network(n, 2030)
+    with pytest.raises(B.BundleError, match="no investment period 2030"):
+        B.apply_stress_member(n, {"time_base": []}, SCENARIOS, 2030)
