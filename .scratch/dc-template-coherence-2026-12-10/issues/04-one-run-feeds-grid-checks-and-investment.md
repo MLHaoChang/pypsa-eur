@@ -3,7 +3,7 @@
 
 # The Guided study solve is not seen by the grid checks or the investment case
 
-Status: needs-triage
+Status: ready-for-agent
 Type: bug
 Model: Opus. Review: GK B.
 Size: M

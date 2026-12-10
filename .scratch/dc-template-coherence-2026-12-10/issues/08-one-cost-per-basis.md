@@ -3,7 +3,7 @@
 
 # One cost figure per stated basis; canvas results overlay
 
-Status: needs-triage
+Status: ready-for-agent
 Type: enhancement
 Model: Sonnet. Review: UX.
 Size: M

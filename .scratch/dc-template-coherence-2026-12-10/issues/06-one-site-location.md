@@ -3,7 +3,7 @@
 
 # One site location feeds buses, time zone and ambient
 
-Status: needs-triage
+Status: ready-for-agent
 Type: bug
 Model: Sonnet. Review: GK B + UX.
 Size: S
