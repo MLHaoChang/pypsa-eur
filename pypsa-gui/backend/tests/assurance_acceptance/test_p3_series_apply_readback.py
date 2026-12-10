@@ -1,0 +1,254 @@
+"""A3.6 (AA 42, slice 2, group A): the apply tools read back the series store.
+
+apply_generated_profile, apply_generated_profiles and apply_default_series move
+a pending profile onto the network's series; confirm_unrecorded_series only
+stamps the provenance of a series that had none. Their `_outcome` comes from
+`harness.series_readback`: the job's own files read before the handler, an
+independent read of the store, its meta and the network's table after it. A
+successful return with a wrong read-back is not completed.
+"""
+
+import time
+import uuid
+
+import pandas as pd
+import pypsa
+import pytest
+
+from harness import effect_map, outcomes
+from services import chat_tools, project_registry
+from services.pypsa_service import PyPSAService
+from tests.assurance_acceptance.test_p3_write_outcomes import _stream
+
+SNAPS = pd.date_range("2025-01-01", periods=8760, freq="h", name="snapshot")
+POINTS = [
+    {"id": "g_a", "lon": 8.0, "lat": 50.0},
+    {"id": "g_b", "lon": 9.0, "lat": 51.0},
+]
+APPLY_TOOLS = (
+    "apply_generated_profile",
+    "apply_generated_profiles",
+    "apply_default_series",
+    "confirm_unrecorded_series",
+)
+NAME = "Apply Farm"
+PID: dict = {}  # the project id, set by the project fixture
+
+
+def _network() -> pypsa.Network:
+    n = pypsa.Network()
+    n.set_snapshots(SNAPS)
+    n.add("Bus", "B1", x=8.0, y=50.0)
+    n.add("Carrier", ["wind"])
+    for g in ("g_a", "g_b", "g_c"):
+        n.add("Generator", g, bus="B1", carrier="wind", p_nom=10.0)
+    return n
+
+
+@pytest.fixture
+def project(client, install_network, session_ctx):
+    install_network(_network())
+    resp = client.post(f"/api/projects/{NAME}", params={"force": True, "rebind": True})
+    assert resp.status_code == 200, resp.text
+    ctx = session_ctx(client)
+    binding = PyPSAService.bind_request_context(ctx)
+    cell = PyPSAService.bind_turn_cell()
+    try:
+        with chat_tools._acting() as (db, user):
+            PID["id"] = str(project_registry.resolve_project(db, user, NAME).id)
+        yield ctx
+    finally:
+        PyPSAService._turn_cell.reset(cell)
+        PyPSAService.reset_request_context(binding)
+
+
+def _job(client) -> str:
+    from services import solve_queue as sq
+
+    resp = client.post(
+        f"/api/projects/{NAME}/profiles/generate",
+        json={"points": POINTS, "technology": "wind", "year": 2023},
+    )
+    assert resp.status_code in (200, 202), resp.text
+    job_id = resp.json()["id"]
+    deadline = time.time() + 90
+    while time.time() < deadline:
+        job = sq.solve_queue.get_job(uuid.UUID(job_id))
+        if job and job["status"] in sq._TERMINAL:
+            break
+        time.sleep(0.1)
+    assert job["status"] == "completed", job.get("error")
+    return job_id
+
+
+@pytest.fixture
+def job(client, project):
+    return _job(client)
+
+
+def _out(result):
+    """The `_outcome` of a tool result; a long result is truncated for the
+    model, with the outcome object first in its preview."""
+    import json
+
+    if "_outcome" in result:
+        return result["_outcome"]
+    head = '{"_outcome": '
+    assert result["preview"].startswith(head), result
+    return json.JSONDecoder().raw_decode(result["preview"][len(head) :])[0]
+
+
+def _one(job, component="g_a"):
+    return {"project_id": PID["id"], "job_id": job, "component": component}
+
+
+def _tamper(tool, args, call):
+    note = outcomes.note_write(tool, args)
+    getattr(chat_tools, tool)(**args)
+    call(PyPSAService.get_active_context())
+    return outcomes.project_write(note)
+
+
+def test_the_apply_tools_are_verified():
+    for tool in APPLY_TOOLS:
+        assert tool in outcomes.SERIES_TOOLS
+        assert effect_map.EFFECTS[tool] == "read_back", tool
+
+
+def test_an_apply_read_back_as_requested_is_completed(job, harness):
+    result = _stream(harness, "apply_generated_profile", _one(job))
+    assert _out(result)["outcome"] == "completed", _out(result)
+    assert _out(result)["counts"]["done"] == 1
+
+
+def test_an_apply_that_stored_nothing_is_failed(job, harness, monkeypatch):
+    monkeypatch.setitem(
+        chat_tools.DISPATCHERS, "apply_generated_profile", lambda **kw: {"hours": 8760}
+    )
+    result = _stream(harness, "apply_generated_profile", _one(job))
+    assert _out(result)["outcome"] == "failed", _out(result)
+
+
+def test_an_apply_whose_store_holds_other_values_is_not_completed(job):
+    def lie(ctx):
+        key = ("generators", "p_max_pu", "g_a")
+        ctx.user_ts[key] = ctx.user_ts[key] * 0 + 0.9
+        ctx.network.generators_t.p_max_pu["g_a"] = 0.9
+
+    out = _tamper("apply_generated_profile", _one(job), lie)
+    assert out["outcome"] != "completed", out
+
+
+def test_an_apply_whose_table_differs_from_the_store_is_not_completed(job):
+    def lie(ctx):
+        ctx.network.generators_t.p_max_pu["g_a"] = 0.9
+
+    out = _tamper("apply_generated_profile", _one(job), lie)
+    assert out["outcome"] != "completed", out
+
+
+def test_an_apply_stamped_with_another_job_is_not_completed(job):
+    def lie(ctx):
+        ctx.user_ts_meta[("generators", "p_max_pu", "g_a")]["job_id"] = "other"
+
+    out = _tamper("apply_generated_profile", _one(job), lie)
+    assert out["outcome"] != "completed", out
+
+
+def test_an_apply_that_also_changed_another_series_is_partial(job, project):
+    project.user_ts[("generators", "p_max_pu", "g_c")] = pd.Series(0.5, index=SNAPS)
+
+    def extra(ctx):
+        ctx.user_ts[("generators", "p_max_pu", "g_c")] = pd.Series(0.7, index=SNAPS)
+
+    out = _tamper("apply_generated_profile", _one(job), extra)
+    assert out["outcome"] == "partial" and out["reason"] == "extra_edits", out
+
+
+def test_a_batch_read_back_as_requested_is_completed(job, harness):
+    args = {"project_id": PID["id"], "job_id": job, "all_from_job": True}
+    result = _stream(harness, "apply_generated_profiles", args)
+    assert _out(result)["outcome"] == "completed", _out(result)
+    assert _out(result)["counts"]["done"] == 2
+
+
+def test_a_batch_with_one_member_stored_wrongly_is_not_completed(job):
+    def lie(ctx):
+        key = ("generators", "p_max_pu", "g_b")
+        ctx.user_ts[key] = ctx.user_ts[key] * 0 + 0.9
+        ctx.network.generators_t.p_max_pu["g_b"] = 0.9
+
+    args = {"project_id": PID["id"], "job_id": job, "all_from_job": True}
+    out = _tamper("apply_generated_profiles", args, lie)
+    assert out["outcome"] == "partial", out
+    assert out["counts"]["not_done"] == 1
+
+
+def test_defaults_applied_as_requested_are_completed(job, harness):
+    args = {"project_id": PID["id"], "job_ids": [job]}
+    result = _stream(harness, "apply_default_series", args)
+    assert _out(result)["outcome"] == "completed", _out(result)
+
+
+def test_a_default_the_route_refuses_is_partial(job, project):
+    # g_a holds a measured upload (no meta): a default never replaces it.
+    project.user_ts[("generators", "p_max_pu", "g_a")] = pd.Series(0.4, index=SNAPS)
+    project.user_ts_meta.pop(("generators", "p_max_pu", "g_a"), None)
+    note = outcomes.note_write(
+        "apply_default_series", {"project_id": PID["id"], "job_ids": [job]}
+    )
+    chat_tools.apply_default_series(PID["id"], [job])
+    out = outcomes.project_write(note)
+    assert out["outcome"] in ("failed", "partial"), out
+    assert out["counts"]["not_done"] == 1
+
+
+# ── confirm_unrecorded_series ───────────────────────────────────────────────
+
+
+def _unrecorded(ctx):
+    from services.profile_gen.apply import current_digest
+
+    key = ("generators", "p_max_pu", "g_a")
+    ctx.user_ts[key] = pd.Series(0.9, index=SNAPS)
+    ctx.user_ts_meta.pop(key, None)
+    ctx.network.generators_t.p_max_pu["g_a"] = 0.9
+    return {
+        "project_id": PID["id"],
+        "items": [{"component": "g_a", "digest": current_digest(ctx.user_ts[key])}],
+    }
+
+
+def test_a_confirm_that_stamped_the_series_is_completed(project):
+    args = _unrecorded(project)
+    note = outcomes.note_write("confirm_unrecorded_series", args)
+    chat_tools.confirm_unrecorded_series(**args)
+    out = outcomes.project_write(note)
+    assert out["outcome"] == "completed", out
+
+
+def test_a_confirm_that_stamped_nothing_is_failed(project):
+    args = _unrecorded(project)
+    note = outcomes.note_write("confirm_unrecorded_series", args)
+    out = outcomes.project_write(note)
+    assert out["outcome"] == "failed", out
+
+
+def test_a_confirm_that_also_changed_the_values_is_not_completed(project):
+    args = _unrecorded(project)
+
+    def lie(ctx):
+        ctx.user_ts[("generators", "p_max_pu", "g_a")] = pd.Series(0.1, index=SNAPS)
+
+    out = _tamper("confirm_unrecorded_series", args, lie)
+    assert out["outcome"] != "completed", out
+
+
+def test_a_confirm_that_changed_the_table_is_not_completed(project):
+    args = _unrecorded(project)
+
+    def lie(ctx):
+        ctx.network.generators_t.p_max_pu["g_a"] = 0.1
+
+    out = _tamper("confirm_unrecorded_series", args, lie)
+    assert out["outcome"] != "completed", out

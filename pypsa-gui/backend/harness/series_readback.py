@@ -66,8 +66,95 @@ def _expected_frame(tool: str, args: dict):
     return df.apply(pd.to_numeric, errors="coerce")
 
 
+# AA 42 slice 2 (group A): tools that move a pending profile (or only its
+# provenance stamp) onto the network's series.
+APPLY_TOOLS = frozenset(
+    {"apply_generated_profile", "apply_generated_profiles", "apply_default_series"}
+)
+_SHAPE_TOL = 1e-6  # of the profile's own peak
+_SHAPE_MISS = 0.02  # share of hours a DST gap or clip may move
+
+
+def _shape(values):
+    """Sorted values over the peak: a profile's shape without its clock, so a
+    time-basis shift, a unit scale or a re-tile leaves it alone."""
+    import numpy as np
+
+    v = np.asarray(values, dtype=float)
+    peak = np.nanmax(np.abs(v)) if v.size else 0.0
+    return np.sort(v / peak) if peak > 0 and np.isfinite(peak) else None
+
+
+def _apply_args(tool: str, args: dict) -> list[dict]:
+    """One argument set per series the apply tool writes, read from the job's
+    own files (never from the handler's result)."""
+    from services.profile_gen import card
+
+    if tool == "apply_default_series":
+        return [one for _job, one in card._batch(args)]
+    if tool == "apply_generated_profiles":
+        return card._members(args)
+    return [dict(args)]
+
+
+def _apply_items(tool: str, args: dict) -> list[dict]:
+    from services.profile_gen import card
+    from services.profile_gen.families import default_target
+
+    project = str(args.get("project_id") or "")
+    items = []
+    for one in _apply_args(tool, args):
+        job = str(one.get("job_id") or "")
+        meta = card._job_meta(project, job)
+        series, _ = card._artifact({**one, "project_id": project, "job_id": job})
+        list_name, attr = default_target(
+            meta,
+            one.get("component_type") if tool == "apply_generated_profile" else None,
+            one.get("attribute") if tool == "apply_generated_profile" else None,
+        )
+        name = str(one.get("component") or "")
+        items.append(
+            {
+                "kind": "set",
+                "list": list_name,
+                "attr": attr,
+                "name": name,
+                "applied": {"job_id": meta.get("job_id"), "shape": _shape(series)},
+                # An availability profile on a link also sets its reverse bound.
+                "also": [("links", "p_min_pu", name)]
+                if (list_name, attr) == ("links", "p_max_pu")
+                else [],
+            }
+        )
+    return items
+
+
+def _confirm_items(args: dict) -> list[dict]:
+    """The series a confirm stamps: generators' p_max_pu, one per item."""
+    from services.profile_gen import unrecorded
+
+    return [
+        {
+            "kind": "stamp",
+            "list": unrecorded.KEY[0],
+            "attr": unrecorded.KEY[1],
+            "name": str(
+                item.get("component") if isinstance(item, dict) else item.component
+            ),
+        }
+        for item in args.get("items") or []
+    ]
+
+
 def _targets(tool: str, args: dict, n) -> list[dict]:
     """What the call names: one entry per series it must write or drop."""
+    if tool == "confirm_unrecorded_series":
+        return _confirm_items(args)
+    if tool in APPLY_TOOLS:
+        try:
+            return _apply_items(tool, args)
+        except Exception:  # noqa: BLE001 - a job nobody can read names nothing
+            return []
     if tool in ("delete_timeseries", "generate_exemplary_timeseries"):
         list_name = (args.get("component") or "").strip().lower()
         attr = (args.get("attribute") or "").strip()
@@ -214,6 +301,10 @@ def note(tool: str, args: dict) -> dict:
                     item["attr"],
                     item["name"],
                 ) in user_ts
+                item["before_meta"] = dict(
+                    ctx.user_ts_meta.get((item["list"], item["attr"], item["name"]))
+                    or {}
+                )
             revision = dirty_state.revision(ctx)
             state = outcomes._live_state(ctx)
             store_before = _store(user_ts)
@@ -264,6 +355,9 @@ def read(note_: dict | None) -> dict:
                 rows["/".join(key)] = {
                     "stored": None if stored is None else stored.copy(),
                     "in_table": bool(in_table),
+                    "meta": dict(ctx.user_ts_meta.get(key) or {}),
+                    "store_digest": None if stored is None else _digest(stored),
+                    "table_digest": _digest(frame[item["name"]]) if in_table else None,
                     "table": frame[item["name"]].copy() if in_table else None,
                     "snapshots": len(n.snapshots),
                 }
@@ -340,6 +434,48 @@ def _generated_ok(item: dict, row: dict) -> bool:
     )
 
 
+def _applied_ok(item: dict, row: dict) -> bool | None:
+    """A pending profile applied: stored under the job's id, finite, one value
+    per snapshot, the same series in the network's table, and the job's own
+    shape (sorted, over the peak). The aligned values are not recomputed (that
+    would copy the apply); a clipped series skips the shape check."""
+    import numpy as np
+
+    stored = row["stored"]
+    if stored is None or not row["in_table"]:
+        return False
+    values = stored.to_numpy(dtype=float)
+    if len(values) != row["snapshots"] or not np.isfinite(values).all():
+        return False
+    job = item["applied"]["job_id"]
+    if job is not None and row["meta"].get("job_id") != job:
+        return False
+    if not _close(stored, row["table"]):
+        return False
+    shape, mine = item["applied"]["shape"], _shape(values)
+    if shape is None or mine is None or row["meta"].get("clipped"):
+        return True
+    if len(shape) != len(mine):
+        return True  # tiled, sliced or upsampled: the length is the app's own
+    miss = np.abs(shape - mine) > _SHAPE_TOL
+    return bool(miss.mean() <= _SHAPE_MISS)
+
+
+def _stamped_ok(item: dict, row: dict, note_: dict) -> bool:
+    """A confirm: the series was there without a record, now carries the
+    network-native stamp, and its values (store and table) did not move."""
+    from services.user_timeseries import NETWORK_NATIVE_META
+
+    key = (item["list"], item["attr"], item["name"])
+    return bool(
+        item["before_present"]
+        and item["before_meta"] != NETWORK_NATIVE_META
+        and row["meta"] == NETWORK_NATIVE_META
+        and row["store_digest"] == note_["store_before"].get(key)
+        and row["table_digest"] == note_["tables_before"].get(key)
+    )
+
+
 def _extra(note_: dict, read_: dict, diff: list[str]) -> list[str]:
     """What the call changed without naming it, by path.
 
@@ -351,6 +487,7 @@ def _extra(note_: dict, read_: dict, diff: list[str]) -> list[str]:
     from harness import outcomes
 
     named = {(i["list"], i["attr"], i["name"]) for i in note_["items"]}
+    named |= {tuple(k) for i in note_["items"] for k in i.get("also", [])}
     out = []
     before_s, after_s = note_["store_before"], read_["store_after"]
     tables_b, tables_a = note_["tables_before"], read_["tables_after"]
@@ -436,6 +573,12 @@ def classify(note_: dict | None, read_: dict | None) -> dict:
             gone = row["stored"] is None and not row["in_table"]
             # As a row delete: it must have been there to be deleted.
             (done if gone and item["before_present"] else not_done).append(item)
+        elif item["kind"] == "stamp":
+            ok = _stamped_ok(item, row, note_)
+            (done if ok else not_done).append(item)
+        elif "applied" in item:
+            ok = _applied_ok(item, row)
+            (unknown if ok is None else done if ok else not_done).append(item)
         elif "expected" in item:
             stored = (
                 _close(item["expected"], row["stored"])
