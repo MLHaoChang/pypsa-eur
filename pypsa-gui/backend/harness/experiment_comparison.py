@@ -40,7 +40,8 @@ def _load_case(record, data, saved=None):
         child = project_registry.resolve_project(db, user, data['case_project_id'])
         if saved is None:
             saved = wt._load_context(child)
-        if wt._network_input_fingerprint(saved, exact=True) != record['preflight']['case_checks'][0]['exact_input_fingerprint']:
+        recorded = record['preflight']['case_checks'][0]['exact_input_fingerprint']
+        if wt.matching_input_fingerprint(saved, recorded, exact=True) != recorded:  # any recipe (FP-OLD-1)
             raise ReceiptMismatch()
         manifest = run_evidence._load_run(project_registry.project_dir(child), str(child.id), data['run_id'])
         if not manifest or ex._digest(manifest) != data['evidence_sha256']:
