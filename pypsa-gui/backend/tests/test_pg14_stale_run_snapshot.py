@@ -433,6 +433,7 @@ def test_a_stale_run_export_takes_nothing_written_after_the_edit(
     enter the kept run's export; neither does a Load-flow sheet read off the edited network, nor a
     Scenarios comparison. Listing its tabs writes nothing into the live solver state (S5)."""
     import routers.results as results_router
+    from services.business_case.runner import REPORT_KEY as BC_REPORT_KEY
     from services.finance.report import IC_REPORT_STORE_KEY
 
     from tests.test_results_workbook import _report
@@ -455,6 +456,9 @@ def test_a_stale_run_export_takes_nothing_written_after_the_edit(
     state["ac_pf_results"] = {"lines_t.p0": n.lines_t.p0 * 1000, "lines_t.p1": n.lines_t.p1 * 1000,
                               "generators_t.p": n.generators_t.p * 1000}
     state[IC_REPORT_STORE_KEY] = _report().model_dump(mode="json")
+    state[BC_REPORT_KEY] = {"case_id": "after-the-edit"}  # a business case stored after the edit
+    monkeypatch.setattr(results_router, "_bc_staleness_now",
+                        lambda *a, **k: pytest.fail("a kept run's export reads no business case"))
     monkeypatch.setattr(results_router, "_workbook_scenarios",
                         lambda *a, **k: pytest.fail("a kept run's export compares no scenarios"))
     after = client.get("/api/results/workbook.xlsx", params=params)
