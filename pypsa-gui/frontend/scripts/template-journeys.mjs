@@ -106,10 +106,10 @@ async function extraJourneys(ctx, t, projectName) {
     await openResultsTab(ctx, 'Commercial & finance', 'Investment case')
     await page.getByText('Investment case', { exact: true }).locator('visible=true').last().click()
     // After the reload in the earlier steps the session holds no solve: the card offers "Run the solve" first.
-    const solve = page.getByText('Run the solve', { exact: true }).locator('visible=true').first()
+    const solve = page.getByText(/^Run the solve/).locator('visible=true').first()
     if (await solve.isVisible().catch(() => false)) {
       await solve.click()
-      await solve.waitFor({ state: 'hidden', timeout: 900000 })
+      await page.getByTestId('ic-needs').waitFor({ state: 'hidden', timeout: 900000 })
     }
     const run = page.getByRole('button', { name: 'Run the investment case' })
     await run.click()
