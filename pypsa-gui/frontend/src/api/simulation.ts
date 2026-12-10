@@ -211,7 +211,7 @@ const tsParams = (s?: ResultSource, range?: TSRange) => {
 }
 
 // Per-period entry in the LCOH payload. One per investment period in
-// multi-period runs (flat runs return `by_period: undefined`).
+// multi-period runs (flat runs return `by_period: []`).
 export interface LcohPeriodEntry {
   period: number
   h2_produced_mwh: number
