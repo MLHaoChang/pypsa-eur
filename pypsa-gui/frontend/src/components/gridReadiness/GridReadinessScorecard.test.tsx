@@ -175,7 +175,7 @@ describe('GridReadinessScorecard', () => {
       .toContain('It is not known yet (no reliability study for this project in this session)')
     await user.click(screen.getByTestId('gr-more-scr'))
     expect(screen.getByTestId('gr-editable-scr').textContent)
-      .toBe('Editable in Expert: Connection & grid › grid › Short-circuit level at the connection')
+      .toBe('Editable in Expert: Connection & grid › grid › Fault level at the PoC')
     // a ledger item that is not yet an Expert field gets no such line
     await user.click(screen.getByTestId('gr-more-ramp_rate'))
     expect(screen.queryByTestId('gr-editable-ramp_rate')).toBeNull()

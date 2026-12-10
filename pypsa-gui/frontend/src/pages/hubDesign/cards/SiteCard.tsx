@@ -29,7 +29,7 @@ import { ContingencyListSummary } from '../../../components/gridReadiness/Contin
 import { useCapacityUnit, useImportLinks, useStagedConnection } from '../../../components/gridReadiness/ConnectionLimits'
 import type { Link } from '../../../api/types'
 import type { FlowEnergization, FlowTarget } from '../../../api/flow'
-import { energizationSummary } from '../../../components/gridReadiness/EnergizationRows'
+import { energizationRows } from '../../../components/gridReadiness/EnergizationRows'
 import { EnergizationTimeline } from '../../../components/gridReadiness/EnergizationTimeline'
 import { withLedgerWords } from '../../../catalogue/fieldWords'
 import { GridReadinessScorecard, summaryText, useGridReadiness, useScorecardOpen }
@@ -40,6 +40,9 @@ import { GridReadinessScorecard, summaryText, useGridReadiness, useScorecardOpen
 export { SITE_TYPES } from '../../../components/reliabilityGoal/SiteTypeSelect'
 
 const mw = (v: number) => `${Number(v.toPrecision(6))} MW`
+
+/** The SCR gate's own words for inverters a solve has not sized yet (`scr_gate.py`). */
+const SCR_FILLS_AFTER_RUN = 'a solve sizes it'
 
 interface Row { value: string; gap: boolean; fix?: string; link?: { label: string; target: FlowTarget } }
 
@@ -112,8 +115,11 @@ export function siteRows(r: EhReadiness, archetype: EhArchetype,
   const scr = r.scr?.status
   const strength: Row = scr === 'ok' ? { value: 'data present', gap: false }
     : scr === 'not_required' ? { value: 'not needed for this site type', gap: false }
-      : { value: `data missing${r.scr?.note ? ` — ${r.scr.note}` : ''}`, gap: true,
-        fix: siteFixText('strength') }
+      // Inverters not sized yet: the run sizes them, so there is nothing to fix before it (coherence 07, S7).
+      : r.scr?.note?.includes(SCR_FILLS_AFTER_RUN)
+        ? { value: 'data missing — fills in after the run', gap: true }
+        : { value: `data missing${r.scr?.note ? ` — ${r.scr.note}` : ''}`, gap: true,
+          fix: siteFixText('strength') }
 
   const ou = r.outage_units
   const missing = (ou?.missing ?? []).filter(m =>
@@ -145,7 +151,7 @@ function SiteRow({ k, term, label, row, liveStudy }: {
         <Term k={term}>{label}</Term>: <span className="text-text">{row.value}</span>
       </span>
       {row.gap && row.fix && (
-        <DelegateButton testId={`hub-site-fix-${k}`} text={row.fix} label="Fix with the assistant"
+        <DelegateButton testId={`hub-site-fix-${k}`} text={row.fix} label="Fix with the assistant" hideWithoutAssistant
           disabled={liveStudy} disabledTitle={LIVE_STUDY_EDIT} />
       )}
       {row.gap && row.link && (
@@ -187,8 +193,14 @@ function ConnectionLimitRow({ link, named, staged, liveStudy, schedule }: {
       <li className="flex flex-wrap items-center gap-2 text-[12px]">
         <span data-testid="hub-site-connection-limit" className="flex-1 min-w-[16rem]">
           <span className="mr-1 text-success">✓</span>
-          {`Connection limit (${unit})${named ? ` · ${displayName(link.name)}` : ''}`}:{' '}
-          <span className="text-text tabular-nums">{energizationSummary(schedule)}</span>
+          {`Connection limit (${unit})${named ? ` · ${displayName(link.name)}` : ''}`}:
+          {/* One row per period; the energization schedule is this, not a second line (coherence 07). */}
+          <ul className="ml-4 mt-0.5 flex flex-col">
+            {energizationRows(schedule).map(r => (
+              <li key={r.period} data-testid={`hub-site-connection-limit-${r.period}`}
+                className="text-text tabular-nums">{r.label}: {r.value}</li>
+            ))}
+          </ul>
         </span>
         {!readOnly && (
           <button type="button" data-testid="hub-site-connection-limit-edit" disabled={liveStudy}

@@ -39,9 +39,11 @@ export function AskButton({ testId, text, label = 'Ask about this' }: {
 /** Sends `text` — or each of several texts, in order, as one group — to the
  *  assistant. `display` is what the transcript shows for each (P25 gate B2). */
 export function DelegateButton({ testId, text, display, label = 'Let the assistant do this',
-  disabled = false, disabledTitle }: {
+  disabled = false, disabledTitle, hideWithoutAssistant = false }: {
   testId: string; text: string | readonly string[]; display?: string | readonly string[]
   label?: string
+  /** Render nothing, not a disabled button, when no assistant is set up (coherence 07). */
+  hideWithoutAssistant?: boolean
   /** A1-FE: e.g. while a risk check re-solves the live network. */
   disabled?: boolean; disabledTitle?: string
 }) {
@@ -57,6 +59,7 @@ export function DelegateButton({ testId, text, display, label = 'Let the assista
     texts.forEach((t, i) => delegate(t, {
       ...(labels[i] ? { label: labels[i] } : {}), ...(group ? { group } : {}) }))
   }
+  if (noAssistant && hideWithoutAssistant) return null
   return (
     <button type="button" data-testid={testId} onClick={send} disabled={disabled || noAssistant}
       title={noAssistant ? NO_ASSISTANT : disabled && disabledTitle ? disabledTitle : delegateTitle(mode)}

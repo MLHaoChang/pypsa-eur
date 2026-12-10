@@ -118,7 +118,7 @@ def test_the_dc_template_does_not_pass_the_gate_before_bess_new_is_sized():
     assert gate is None and status == "not_established"
     assert payload["capped_pocs"] == ["grid"]
     assert note.startswith(
-        "Grid strength not confirmed: the lowest short-circuit ratio is "
+        "Grid strength not confirmed: the short-circuit ratio with the inverters as sized is "
     )
     assert (
         "at Grid, BESS new, BESS smoothing new are not sized yet" in note

@@ -52,7 +52,7 @@ export function siteFixText(kind: SiteFix, n = 0): string {
     case 'critical':
       return `On the Site card, no critical load is tagged. Propose which buses must stay on (${field('Bus', 'eh_critical')}) and tag them after I confirm.`
     case 'strength':
-      return `On the Site card, grid-strength data is missing. Ask me for the short-circuit level (MVA) at the point of connection and set it as that bus's ${field('Bus', 'eh_sk_mva')} after I confirm.`
+      return `On the Site card, grid-strength data is missing. Ask me for the fault level (MVA) at the point of connection and set it as that bus's ${field('Bus', 'eh_sk_mva')} after I confirm.`
     case 'outage':
       return `On the Site card, ${n} units have no outage data. List them and ask me for outage rate and repair time per unit, then set their ${field('Generator', 'outage_rate_value')} and ${field('Generator', 'mttr_hours')} after I confirm.`
     case 'bess_role':

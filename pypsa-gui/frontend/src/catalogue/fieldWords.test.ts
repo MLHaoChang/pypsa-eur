@@ -27,7 +27,7 @@ describe('withLedgerWords', () => {
       { field: 'connection_ramp', label: 'Connection ramp limit' },
       { label: 'No field' },
     ])
-    expect(words('eh_sk_mva', 'Bus')).toBe('Short-circuit level at the connection')
+    expect(words('eh_sk_mva', 'Bus')).toBe('Fault level at the PoC')
     expect(words('connection_ramp')).toBe('Connection ramp limit')
     expect(words('oscillation')).toBeUndefined()
     expect(withLedgerWords(null)('p_nom', 'Generator')).toBe('Capacity')

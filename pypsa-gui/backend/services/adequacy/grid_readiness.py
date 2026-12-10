@@ -367,7 +367,7 @@ def _scr_rows(inp: _Inputs) -> list[dict]:
                      for r in capped if r is not low)
     return [_row("scr", "Short-circuit ratio at the PoC", project_value=round(payload["min_scr"], 3),
                  verdict=verdict, assumed=True,
-                 note=(f"Lowest SCR, at {payload['min_bus']}: fault level over inverter-based capacity "
+                 note=(f"At the PoC, lowest SCR at {payload['min_bus']}: fault level over inverter-based capacity "
                        f"(MVA){extra}; " + ("fault level assumed" if fault_assumed
                                             else "fault level as entered")
                        + f". {_capacity_words(low, label)}{others}"),

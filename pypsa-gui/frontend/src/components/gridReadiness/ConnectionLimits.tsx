@@ -35,7 +35,7 @@ const SHOWN: Record<string, string> = {
   energization_peak: 'Energization',
   ramp_rate: 'Connection ramp limit',
   oscillation: 'Oscillation band',
-  scr: 'Fault level',
+  scr: 'Fault level at the PoC',
 }
 
 /** The three limits the user can set: row kind → unit the value is entered in and its valid range. */

@@ -179,6 +179,15 @@ describe('SiteCard rows', () => {
     expect(foldedNames(['ups_battery'])).toBe('UPS battery')
   })
 
+  it('grid strength waiting on the solve says it fills in after the run, with no fix button (coherence 07, S7)', async () => {
+    vi.mocked(resultsApi.getEhReadiness).mockResolvedValue(readiness({
+      scr: { status: 'not_established', min_scr: 3,
+        note: 'Grid strength not confirmed: at grid, UPS battery is not sized yet; a solve sizes it.' } }))
+    mount()
+    await waitFor(() => expect(text('hub-site-strength')).toContain('data missing — fills in after the run'))
+    expect(screen.queryByTestId('hub-site-fix-strength')).toBeNull()
+  })
+
   it('a strong-grid site does not need grid-strength data', async () => {
     getReliabilityGoal.mockResolvedValue(goal({ site_archetype: ['strong_grid', 'stored'] }))
     vi.mocked(resultsApi.getEhReadiness).mockResolvedValue(readiness({
@@ -247,14 +256,16 @@ describe('SiteCard connection limit on a staged site (template-e2e 02b)', () => 
 
   it('reads the limit per period in order, with an Edit into the drawer', async () => {
     mount()
-    await waitFor(() => expect(text('hub-site-connection-limit')).toMatch(/Connection limit \(MW\): 2027 15 · 2035 varies 30–40/))
+    await waitFor(() => expect(text('hub-site-connection-limit-2027')).toBe('2027: 15'))
+    expect(text('hub-site-connection-limit-2035')).toBe('2035: varies 30–40')
+    expect(text('hub-site-connection-limit')).toMatch(/^✓Connection limit \(MW\):/)
     expect(screen.getByTestId('hub-site-connection-limit-edit')).toBeTruthy()
   })
 
   it('has no Edit while the project is read-only', async () => {
     useUIStore.setState({ readOnly: true, readOnlyReason: 'locked-by-user' })
     mount()
-    await waitFor(() => expect(text('hub-site-connection-limit')).toMatch(/2027 15/))
+    await waitFor(() => expect(text('hub-site-connection-limit-2027')).toBe('2027: 15'))
     expect(screen.queryByTestId('hub-site-connection-limit-edit')).toBeNull()
   })
 })
@@ -412,7 +423,7 @@ describe('SiteCard grid readiness', () => {
     expect(screen.getByTestId('gr-ask-scr')).toBeTruthy()
     await user.click(screen.getByTestId('gr-more-scr'))
     expect(screen.getByTestId('gr-editable-scr').textContent)
-      .toBe('Editable in Expert: Connection & grid › grid › Short-circuit level at the connection')
+      .toBe('Editable in Expert: Connection & grid › grid › Fault level at the PoC')
   })
 
   it('is paused while the study runs, like the Site rows', async () => {

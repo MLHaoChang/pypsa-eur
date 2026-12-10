@@ -1292,6 +1292,10 @@ def study_chain_items(project_dir, *, name: str | None = None,
     return out
 
 
+#: A ledger row that restates another assumed input (coherence 07): its item -> the item that owns the input.
+_SAME_INPUT_AS_ROW = {"PoC and transformer losses": "import_efficiency"}
+
+
 def _assumed_items(template: dict, cfg: dict | None = None) -> list[dict]:
     """The template's `assumed` ledger rows and energization: a default the user
     has not confirmed is a warning (design §3.2). The
@@ -1312,6 +1316,10 @@ def _assumed_items(template: dict, cfg: dict | None = None) -> list[dict]:
         if row.get("field") in stored:
             continue
         item = str(row.get("item") or "")
+        if item in _SAME_INPUT_AS_ROW and any(
+                r.get("item") == _SAME_INPUT_AS_ROW[item] and r.get("source") == "assumed"
+                for r in template.get("ledger") or [] if isinstance(r, dict)):
+            continue  # one input, one row (coherence 07): the other row says it
         value = row.get("value")
         unit = row.get("unit")
         shown = f"{_shown(value)} {unit}" if unit else _shown(value)
@@ -1340,12 +1348,10 @@ def _assumed_items(template: dict, cfg: dict | None = None) -> list[dict]:
     energ = [e for e in template.get("energization") or []
              if isinstance(e, dict) and e.get("source") == "assumed"]
     if energ:
+        # The Connection limit rows show each period's value; this notice only says they are unconfirmed.
         value = json.dumps([[e.get("year"), e.get("available_import_mw")] for e in energ])
-        steps = ", ".join(f"{e.get('year')}: {_shown(e.get('available_import_mw'))} MW"
-                          if isinstance(e.get("available_import_mw"), (int, float))
-                          else str(e.get("year")) for e in energ)
         out.append(_item("assumed_default", "warning",
-                         f"Energization schedule: {steps} (assumed): confirm it with the "
+                         "Connection limit per period (assumed): confirm it with the "
                          "network operator's offer.", "template",
                          "connection", entity="energization schedule", value=value))
     return out

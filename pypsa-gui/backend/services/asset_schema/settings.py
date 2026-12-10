@@ -190,7 +190,7 @@ SETTINGS: tuple[Setting, ...] = (
         "Bus",
         _s(
             "eh_sk_mva",
-            "Short-circuit level at the connection",
+            "Fault level at the PoC",
             "The grid's fault level at this bus. A weak grid has a low value.",
             unit="MVA",
             aliases=("fault level", "Sk"),
