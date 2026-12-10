@@ -79,7 +79,7 @@ import re
 import numpy as np
 import pandas as pd
 
-from gridspine.ingest.campus import PYPSA_SHARE, campus_f_hz
+from gridspine.ingest.campus import PYPSA_SHARE, SHARE_TOL, campus_f_hz
 from gridspine.schema.campus import (
     PCC_TIE_OPEN,
     STANDARD_MVA,
@@ -580,6 +580,36 @@ def unit_id_by_pypsa_name(units, what) -> dict:
         out[name] = uid
     if shared:
         raise ContractError(f"{what}: {sorted(shared)} are split over several units; {SHARED_NOT_SUPPORTED}")
+    return out
+
+
+def units_by_pypsa_name(units) -> dict:
+    """``{pypsa_name: [(unit id, share), ...]}`` for a reader that gives each
+    campus unit its share of a project element: one ``(id, 1.0)`` for a
+    lumped unit, every split unit of a DC 14 layout with its ``pypsa_share``.
+    A name held by several units must have a share on each, summing to 1
+    within ``SHARE_TOL``; otherwise it is refused, naming the name and its
+    units, rather than read at 1.0 each, which would count it several times."""
+    groups = {}
+    for uid, u in units.items():
+        name = u.get("pypsa_name")
+        if name:
+            groups.setdefault(name, []).append((uid, u))
+    out = {}
+    for name, members in groups.items():
+        if len(members) == 1:
+            uid, u = members[0]
+            out[name] = [(uid, float(u.get(PYPSA_SHARE, 1.0)))]
+            continue
+        ids = sorted(uid for uid, _ in members)
+        if any(PYPSA_SHARE not in u for _, u in members):
+            raise ContractError(f"units {ids} share pypsa_name {name!r}, but not each carries a "
+                                f"{PYPSA_SHARE}; draft the campus again")
+        out[name] = [(uid, float(u[PYPSA_SHARE])) for uid, u in members]
+        total = math.fsum(share for _, share in out[name])
+        if abs(total - 1.0) > SHARE_TOL:
+            raise ContractError(f"units {ids} share pypsa_name {name!r}, but their {PYPSA_SHARE} "
+                                f"sum to {total!r}, not 1; draft the campus again")
     return out
 
 def _never_conducts(n, lname, per_snapshot=False):

@@ -8,6 +8,7 @@ that map one project element to one campus unit refuse a split one.
 
 import hashlib
 import json
+import math
 
 import numpy as np
 import pandas as pd
@@ -17,7 +18,7 @@ from fastapi import HTTPException
 
 import project_templates.eh_templates as T
 from db.models import User
-from gridspine.producers.campus import SHARED_NOT_SUPPORTED, draft_campus
+from gridspine.producers.campus import draft_campus
 from gridspine.schema.contracts import ContractError
 from services import campus_electrical_service as ce
 from services import chat_tools, project_registry
@@ -141,7 +142,7 @@ def test_a_stored_count_at_the_upper_bound_is_accepted():
     assert lay["units"]["du99"]["support"]["count"] == 99
 
 
-# ── the project path: service, chat tool and the one-unit readers ────────────
+# ── the project path: service, chat tool and the split-unit readers ──────────
 
 
 def _solved_template():
@@ -191,23 +192,191 @@ def test_the_chat_draft_tool_drafts_the_marker_s_units(du_project):
     assert len(c["cables"]) == len(lumped.get("cables", {})) + n_du + 1
 
 
-def test_the_island_tables_refuse_a_split_unit_rather_than_take_the_last(
-    du_project, monkeypatch, tmp_path
+def _with_island(project, n=None):
+    """The project with the template's island sidecar and a varying UPS
+    dispatch and state of charge, drafted as deployment units; its spec."""
+    from services.adequacy.island_config import SIDECAR_NAME
+
+    d = project_registry.project_dir(project)
+    n = n if n is not None else _solved_template()
+    hours = np.arange(len(n.snapshots))
+    n.storage_units_t.p = pd.DataFrame(
+        {"ups_battery": 0.5 * np.sin(hours / 5.0)}, index=n.snapshots
+    )
+    n.storage_units_t.state_of_charge = pd.DataFrame(
+        {"ups_battery": 5.0 + 2.0 * np.cos(hours / 7.0)}, index=n.snapshots
+    )
+    n.export_to_netcdf(str(d / "network.nc"))
+    (d / SIDECAR_NAME).write_text(json.dumps(T.ISLAND_CONFIG["eh_datacenter"]))
+    return yaml.safe_load(ce.draft(project, overwrite=True)["campus_yaml"])
+
+
+def test_the_island_tables_give_each_split_unit_its_share_of_the_element(
+    du_project, tmp_path
 ):
-    import services.adequacy.island_config as ic
+    """DC 14b: the per-unit island table of a campus drafted as deployment
+    units sums back, at every hour, to the element's row read from the
+    solved network, each split unit carrying its pypsa_share of it."""
+    from gridspine.schema.island import validate_island_config
+    from services.adequacy.island_config import ISLAND_UNIT_HOURLY_CSV
+    from services.solver.island import island_hourly
 
-    spec = yaml.safe_load(ce.draft(du_project)["campus_yaml"])
-    monkeypatch.setattr(ic, "load_island_config", lambda _path: {"units": {}})
-    with pytest.raises(ContractError, match=SHARED_NOT_SUPPORTED):
-        ce._write_island_tables(du_project, tmp_path, spec, tmp_path / "network.nc")
+    spec = _with_island(du_project)
+    nc = project_registry.project_dir(du_project) / "network.nc"
+    ce._write_island_tables(du_project, tmp_path, spec, nc)
+    table = pd.read_csv(tmp_path / ISLAND_UNIT_HOURLY_CSV)
+    island = validate_island_config(T.ISLAND_CONFIG["eh_datacenter"])
+    island["f_hz"] = 50.0
+    net = ce.cs.load_solved_network(nc)
+    lumped, _ = island_hourly(net, island)
+    ups = {
+        uid: u["pypsa_share"]
+        for uid, u in spec["campus"]["units"].items()
+        if u.get("pypsa_name") == "ups_battery"
+    }
+    assert len(ups) > 1 and math.isclose(sum(ups.values()), 1.0)
+    assert "ups_battery" not in set(table["unit_id"])
+    want = (
+        lumped[lumped["unit_id"] == "ups_battery"]
+        .set_index(["period", "hour"])
+        .sort_index()
+    )
+    rows = table[table["unit_id"].isin(ups)]
+    for col in ("soc_start_mwh", "p_ups_it_mw"):
+        got = rows.groupby(["period", "hour"])[col].sum().sort_index()
+        assert len(got) == len(want) == len(net.snapshots)
+        assert got.to_numpy() == pytest.approx(want[col].to_numpy(), rel=1e-6, abs=1e-9)
+        for uid, share in ups.items():
+            mine = rows[rows["unit_id"] == uid].set_index(["period", "hour"]).sort_index()
+            assert mine[col].to_numpy() == pytest.approx(
+                want[col].to_numpy() * share, rel=1e-6, abs=1e-9
+            )
+    assert np.ptp(want["soc_start_mwh"].to_numpy()) > 0
 
 
-def test_refreshing_the_ratings_refuses_a_split_unit_rather_than_take_the_last(
+def _units_of(project, name):
+    return {
+        uid: u
+        for uid, u in yaml.safe_load(
+            (ce.campus_dir(project) / ce.CAMPUS_FILE).read_text()
+        )["campus"]["units"].items()
+        if u.get("pypsa_name") == name
+    }
+
+
+def test_refreshing_the_ratings_refreshes_each_split_unit_by_its_share(du_project):
+    """DC 14b: after a re-solve sizes the UPS up by half, each split unit's
+    rating grows by its own share of it, matched by campus id, never set to
+    the lumped rating; the other units keep theirs."""
+    from services import campus_island_cuts
+
+    _with_island(du_project)
+    before = _units_of(du_project, "ups_battery")
+    others = {
+        k: v
+        for k, v in yaml.safe_load(
+            (ce.campus_dir(du_project) / ce.CAMPUS_FILE).read_text()
+        )["campus"]["units"].items()
+        if v.get("pypsa_name") != "ups_battery"
+    }
+    n = _solved_template()
+    p0 = float(n.storage_units.at["ups_battery", "p_nom"])
+    n.storage_units.at["ups_battery", "p_nom"] = 1.5 * p0            # the re-solve
+    n.export_to_netcdf(str(project_registry.project_dir(du_project) / "network.nc"))
+    changed = campus_island_cuts.refresh_ratings(du_project)
+    after = _units_of(du_project, "ups_battery")
+    assert set(after) == set(before) and len(after) > 1
+    for uid, u in after.items():
+        share = u["pypsa_share"]
+        assert u["p_mw"]["value"] == pytest.approx(1.5 * p0 * share)
+        assert u["p_mw"]["value"] == pytest.approx(1.5 * before[uid]["p_mw"]["value"])
+        assert u["e_mwh"]["value"] == pytest.approx(1.5 * before[uid]["e_mwh"]["value"])
+    assert {c["unit"] for c in changed} == set(after)
+    assert not [c for c in changed if c.get("added") is not None]
+    assert {
+        k: v
+        for k, v in yaml.safe_load(
+            (ce.campus_dir(du_project) / ce.CAMPUS_FILE).read_text()
+        )["campus"]["units"].items()
+        if v.get("pypsa_name") != "ups_battery"
+    } == others
+
+
+def test_refreshing_the_ratings_refuses_a_split_the_layout_no_longer_draws(
     du_project,
 ):
     from services import campus_island_cuts
 
-    ce.draft(du_project)
+    _with_island(du_project)
+    path = ce.campus_dir(du_project) / ce.CAMPUS_FILE
+    spec = yaml.safe_load(path.read_text())
+    ups = sorted(_units_of(du_project, "ups_battery"))
+    gone = ups[-1]
+    del spec["campus"]["units"][gone]
+    for uid in ups[:-1]:                     # whole shares, one unit fewer than the layout draws
+        spec["campus"]["units"][uid]["pypsa_share"] = 1.0 / (len(ups) - 1)
+    path.write_text(yaml.safe_dump(spec, sort_keys=False))
     with pytest.raises(HTTPException) as exc:
         campus_island_cuts.refresh_ratings(du_project)
-    assert exc.value.status_code == 422 and SHARED_NOT_SUPPORTED in exc.value.detail
+    assert exc.value.status_code == 422
+    assert "draft the campus again" in exc.value.detail and gone in exc.value.detail
+    assert yaml.safe_load(path.read_text()) == spec
+
+
+def test_refreshing_the_ratings_refuses_a_split_at_other_shares(du_project):
+    """Same unit ids, other shares (still summing to 1): refused, nothing written."""
+    from services import campus_island_cuts
+
+    _with_island(du_project)
+    path = ce.campus_dir(du_project) / ce.CAMPUS_FILE
+    spec = yaml.safe_load(path.read_text())
+    a, b = sorted(_units_of(du_project, "ups_battery"))[:2]
+    units = spec["campus"]["units"]
+    units[a]["pypsa_share"] += 0.05
+    units[b]["pypsa_share"] -= 0.05
+    path.write_text(yaml.safe_dump(spec, sort_keys=False))
+    text = path.read_text()
+    with pytest.raises(HTTPException) as exc:
+        campus_island_cuts.refresh_ratings(du_project)
+    assert exc.value.status_code == 422 and "draft the campus again" in exc.value.detail
+    assert path.read_text() == text
+
+
+def _split(shares):
+    return {
+        f"U{k}": {"kind": "bess", "pypsa_name": "bess", **({} if s is None else {"pypsa_share": s})}
+        for k, s in enumerate(shares)
+    }
+
+
+def test_the_split_map_gives_each_unit_its_share():
+    got = ce.cs.units_by_pypsa_name(
+        {**_split([0.3, 0.7]), "G": {"kind": "genset", "pypsa_name": "g"}, "X": {"kind": "load"}}
+    )
+    assert got == {"bess": [("U0", 0.3), ("U1", 0.7)], "g": [("G", 1.0)]}
+
+
+@pytest.mark.parametrize(
+    "shares,words",
+    [([0.5, None], "not each carries"), ([None, None], "not each carries"),
+     ([0.3, 0.6], "sum to"), ([0.5, 0.5, 0.2], "sum to")],
+)
+def test_a_split_without_whole_shares_is_refused_not_read_at_one(shares, words):
+    """GK A (49) B14-1: a missing share is never read as 1.0, which would
+    count the element once per unit."""
+    with pytest.raises(ContractError, match=words) as exc:
+        ce.cs.units_by_pypsa_name(_split(shares))
+    assert "'bess'" in str(exc.value) and "U0" in str(exc.value)
+
+
+def test_the_island_readers_no_longer_take_one_unit_per_element():
+    """GK A (49) B14-6: the island tables and the ratings refresh read the
+    split map; the one-unit map's refusal cannot come back unnoticed."""
+    import inspect
+
+    from services import campus_island_cuts, campus_island_tuning
+
+    for fn in (ce._write_island_tables, campus_island_cuts.refresh_ratings,
+               campus_island_tuning._plan_apply):
+        src = inspect.getsource(fn)
+        assert "unit_id_by_pypsa_name" not in src and "units_by_pypsa_name" in src, fn.__name__
