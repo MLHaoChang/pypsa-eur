@@ -392,7 +392,10 @@ def test_the_workbook_chooser_says_why_a_stale_run_is_blocked(client, site):  # 
     assert fresh.status_code == 200 and fresh.json()["blocked"] is None
     # Reports issue 08: the multi-period view carries the workbook's own name, flagged as renamed.
     by_id = {v["view_id"]: v for v in fresh.json()["views"]}
-    assert by_id["overview"]["label"] == "Overview by period" and by_id["overview"]["renamed"] is True
+    assert (
+        by_id["overview"]["label"] == "Overview by period"
+        and by_id["overview"]["renamed"] is True
+    )
     assert by_id["dispatch"]["renamed"] is False
     _edit(client, "generators", "g", "marginal_cost", 25.0)
     stale = client.get("/api/results/workbook/views")
