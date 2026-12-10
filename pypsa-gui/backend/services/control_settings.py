@@ -39,6 +39,7 @@ counts as a failure; a "flagged" row does, and `sheet["ok"]` is False with `shee
 from __future__ import annotations
 
 import csv
+import io
 import json
 import math
 from pathlib import Path
@@ -283,16 +284,34 @@ def sheet_from_solved(n, envelope: dict, ramp_mw_per_min: float, **kw) -> dict:
     return build_sheet(envelope=envelope, ramp_mw_per_min=ramp_mw_per_min, tiers=tiers_from_solved(n), **kw)
 
 
+def sheet_csv(sheet: dict) -> str:
+    """The sheet's rows as CSV text in `CSV_COLUMNS` (a structured value is JSON text, None is empty)."""
+    buf = io.StringIO(newline="")
+    w = csv.DictWriter(buf, fieldnames=CSV_COLUMNS, extrasaction="ignore")
+    w.writeheader()
+    for r in sheet["rows"]:
+        w.writerow({k: (json.dumps(v) if isinstance(v, (dict, list)) else "" if v is None else v)
+                    for k, v in r.items()})
+    return buf.getvalue()
+
+
+def sheet_json(sheet: dict) -> str:
+    """The sheet as the JSON file's text."""
+    return json.dumps(sheet, indent=2) + "\n"
+
+
+def write_sheet_files(sheet: dict, json_path, csv_path) -> list[Path]:
+    """Write the sheet's JSON then its CSV, each atomically (`atomic_io`); returns [json, csv]."""
+    from services.atomic_io import atomic_write_bytes, atomic_write_text
+
+    js, cs = Path(json_path), Path(csv_path)
+    atomic_write_text(js, sheet_json(sheet))
+    atomic_write_bytes(cs, sheet_csv(sheet).encode("utf-8"))   # bytes: the CSV's \r\n stays as written
+    return [js, cs]
+
+
 def write_sheet(sheet: dict, dyr_path) -> list[Path]:
     """Write the sheet as `<stem>.control_settings.json` and `.csv` in the directory of the dyr file."""
     dyr = Path(dyr_path)
     base = dyr.parent / f"{dyr.stem}.control_settings"
-    js, cs = base.with_name(base.name + ".json"), base.with_name(base.name + ".csv")
-    js.write_text(json.dumps(sheet, indent=2) + "\n")
-    with open(cs, "w", newline="") as f:
-        w = csv.DictWriter(f, fieldnames=CSV_COLUMNS, extrasaction="ignore")
-        w.writeheader()
-        for r in sheet["rows"]:
-            w.writerow({k: (json.dumps(v) if isinstance(v, (dict, list)) else "" if v is None else v)
-                        for k, v in r.items()})
-    return [js, cs]
+    return write_sheet_files(sheet, base.with_name(base.name + ".json"), base.with_name(base.name + ".csv"))

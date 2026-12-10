@@ -218,7 +218,7 @@ def test_jobs_are_keyed_by_project_uuid_so_a_recreated_project_sees_no_old_rows(
 
     intent_jobs.start("uuid-1", [S()], lambda stop, note: {"rows": [{"intent": "A"}]})
     time.sleep(0.2)
-    assert intent_jobs.get("uuid-1")["rows"] == [{"intent": "A"}]
+    assert intent_jobs.get("uuid-1")["rows"] == [{"intent": "A", "sheet_ok": None, "sheet_flags": None}]
     assert intent_jobs.get("uuid-2") is None
 
 
@@ -283,3 +283,111 @@ def test_a_set_grid_code_that_no_longer_loads_does_not_refuse_a_body_that_names_
     monkeypatch.setattr("services.compare.intent_inputs.resolve", lambda n, req, **kw: (dict(req), {}))
     r = _post(client, name, [{"intent": "D"}, {"intent": "B"}], grid_code="eu_rfg_dcc_ce")
     assert r.status_code == 202, r.text
+
+
+# ── DC 10a: picking a row keeps its control-settings sheet ───────────────────
+
+
+def _sheet_run(monkeypatch, statuses=None):
+    """run_sizing stubbed: each intent's result carries a real control-settings sheet when converged."""
+    from tests.test_control_settings import _sheet
+
+    order = iter(statuses or ["converged", "not_converged"])
+
+    def fake_run(network, config, inp, **kw):
+        status = next(order)
+        return _result(status) | {"sheet": _sheet() if status == "converged" else None}
+
+    monkeypatch.setattr("services.adequacy.sizing_loop_runner.run_sizing", fake_run)
+
+
+def _dir_of(monkeypatch):
+    seen = {}
+    real = compare_router._load_pinned_network
+
+    def spy(directory):
+        seen["dir"] = directory
+        return real(directory)
+
+    monkeypatch.setattr(compare_router, "_load_pinned_network", spy)
+    return seen
+
+
+#: The polled row's keys: the sheet itself never travels on the poll (GK A 10a-7).
+ROW_KEYS = {"intent", "status", "outcome", "verdict", "cost_eur", "assets", "transformer_mva", "statcom_mvar",
+            "checks", "failing", "unresolved", "not_run", "basis_note", "warnings", "backup_autonomy_h",
+            "backup_energy_mwh", "sheet_ok", "sheet_flags"}
+
+
+def test_the_poll_carries_the_sheets_verdict_not_the_sheet(client, api_project, monkeypatch):
+    from services.compare import intent_jobs as J
+
+    name = api_project()
+    _sheet_run(monkeypatch)
+    assert _post(client, name, [{"intent": "A"}, {"intent": "B"}]).status_code == 202
+    done = _wait(client, name)
+    assert [set(r) for r in done["rows"]] == [ROW_KEYS, ROW_KEYS]
+    held = J.snapshot(next(iter(J._JOBS)), done["job_id"])          # the one project held
+    a, b = held["rows"]
+    assert done["rows"][0]["sheet_ok"] is a["sheet"]["ok"] and done["rows"][0]["sheet_flags"] == a["sheet"]["flags"]
+    assert b["sheet"] is None and done["rows"][1]["sheet_ok"] is None and done["rows"][1]["sheet_flags"] is None
+
+
+def test_choose_keeps_the_picked_rows_sheet_and_the_network_digest_the_campus_run_uses(client, api_project,
+                                                                                         monkeypatch):
+    from gridspine.drivers.campus_study import _sha256_file
+    from services.compare import chosen_sheet
+
+    name = api_project()
+    seen = _dir_of(monkeypatch)
+    _sheet_run(monkeypatch)
+    _post(client, name, [{"intent": "A"}, {"intent": "B"}])
+    done = _wait(client, name)
+    r = client.post(URL.format(name) + "/choose", json={"job_id": done["job_id"], "intent": "A"})
+    assert r.status_code == 200, r.text
+    d = seen["dir"]
+    assert r.json() == chosen_sheet.read_chosen(d)
+    fp = r.json()["fingerprint"]
+    assert fp["network_sha256"] == _sha256_file(d / "network.nc")      # the campus manifest's digest (10a-6)
+    assert len(fp["inputs_sha256"]) == 64
+    assert (d / chosen_sheet.SUBDIR / chosen_sheet.SHEET_CSV).is_file()
+
+
+@pytest.mark.parametrize("body, status", [
+    ({"job_id": "another-run", "intent": "A"}, 409),
+    ({"intent": "C"}, 404),
+    ({"intent": "B"}, 422),
+])
+def test_choose_refuses_another_run_an_intent_not_run_and_a_row_with_no_sheet(client, api_project, monkeypatch,
+                                                                               body, status):
+    name = api_project()
+    seen = _dir_of(monkeypatch)
+    _sheet_run(monkeypatch)
+    _post(client, name, [{"intent": "A"}, {"intent": "B"}])
+    done = _wait(client, name)
+    r = client.post(URL.format(name) + "/choose", json={"job_id": done["job_id"]} | body)
+    assert r.status_code == status, r.text
+    assert not (seen["dir"] / "control_settings").exists()
+
+
+def test_choose_refuses_when_no_comparison_is_held(client, api_project):
+    name = api_project()
+    r = client.post(URL.format(name) + "/choose", json={"job_id": "x", "intent": "A"})
+    assert r.status_code == 409 and "run the comparison again" in r.text
+
+
+def test_a_network_that_changed_while_read_is_not_pinned_and_never_reads_fresh(client, api_project, monkeypatch):
+    from services import campus_electrical_service as campus
+    from services.compare import chosen_sheet
+
+    name = api_project()
+    digests = iter(["a" * 64, "e" * 64])
+    monkeypatch.setattr(campus, "_file_digest", lambda path: next(digests))
+    _sheet_run(monkeypatch)
+    _post(client, name, [{"intent": "A"}, {"intent": "B"}])
+    done = _wait(client, name)
+    assert done["fingerprint"]["network_sha256"] is None
+    chosen = client.post(URL.format(name) + "/choose", json={"job_id": done["job_id"], "intent": "A"}).json()
+    assert chosen["fingerprint"]["network_sha256"] is None
+    grid = chosen["fingerprint"]["grid_code"]
+    assert chosen_sheet.stale(chosen, network_sha256="a" * 64, grid_code=grid) == chosen_sheet.UNKNOWN

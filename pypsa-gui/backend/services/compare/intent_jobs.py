@@ -9,8 +9,10 @@ Nothing here imports a router.
 from __future__ import annotations
 
 import contextvars
+import copy
 import threading
 import time
+import uuid
 
 _JOBS: dict[str, dict] = {}
 _LOCK = threading.Lock()
@@ -25,12 +27,14 @@ def _key(project_uuid: str) -> str:
     return project_uuid
 
 
-def start(project: str, specs, work, inputs: dict | None = None) -> dict:
+def start(project: str, specs, work, inputs: dict | None = None, fingerprint: dict | None = None) -> dict:
     """Start `work(stop_event, on_progress)` (returns `{"rows": [...]}`) in a thread; JobBusy if one is running.
-    `inputs` (the values the run uses, each with its source) is kept on the record as given."""
+    `inputs` (the values the run uses, each with its source) and `fingerprint` (`chosen_sheet.fingerprint`) are
+    kept on the record as given; `job_id` names this run, so a pick names the comparison the user saw (DC 10a)."""
     stop = threading.Event()
-    record = {"status": "running", "progress": {s.intent: "queued" for s in specs}, "rows": [], "error": None,
-              "started_at": time.time(), "finished_at": None, "stop_event": stop, "inputs": inputs}
+    record = {"job_id": uuid.uuid4().hex, "status": "running", "progress": {s.intent: "queued" for s in specs},
+              "rows": [], "error": None, "started_at": time.time(), "finished_at": None, "stop_event": stop,
+              "inputs": inputs, "fingerprint": fingerprint}
 
     def on_progress(intent, state, row):
         with _LOCK:
@@ -59,10 +63,31 @@ def start(project: str, specs, work, inputs: dict | None = None) -> dict:
     return view(record)
 
 
+def _public_row(row: dict) -> dict:
+    """The row as polled: its sheet replaced by `sheet_ok` and `sheet_flags` (None when it has none)."""
+    out = {k: v for k, v in row.items() if k != "sheet"}
+    sheet = row.get("sheet")
+    out["sheet_ok"] = None if sheet is None else bool(sheet.get("ok"))
+    out["sheet_flags"] = None if sheet is None else list(sheet.get("flags") or [])
+    return out
+
+
 def view(record: dict) -> dict:
     with _LOCK:
-        return {k: (list(v) if isinstance(v, list) else dict(v) if isinstance(v, dict) else v)
-                for k, v in record.items() if k not in ("stop_event",)}
+        out = {k: (list(v) if isinstance(v, list) else dict(v) if isinstance(v, dict) else v)
+               for k, v in record.items() if k not in ("stop_event",)}
+        out["rows"] = [_public_row(r) for r in out["rows"]]
+        return out
+
+
+def snapshot(project: str, job_id: str) -> dict | None:
+    """The record of the comparison `job_id` with its rows' sheets (deep copy), or None when the project's
+    record in memory is another run or there is none (DC 10a: a pick never falls back to "the latest")."""
+    with _LOCK:
+        rec = _JOBS.get(_key(project))
+        if rec is None or rec.get("job_id") != job_id:
+            return None
+        return copy.deepcopy({k: v for k, v in rec.items() if k != "stop_event"})
 
 
 def get(project: str) -> dict | None:
