@@ -54,6 +54,7 @@ import { ConnectionLimits } from '../components/gridReadiness/ConnectionLimits'
 import { SiteConnectionEditor } from './economics/SiteConnectionLink'
 import CampusGridCodeSection from './CampusGridCodeSection'
 import IntentComparisonSection from './IntentComparisonSection'
+import { ControlSettingsBlock } from './ControlSettingsSheet'
 import CampusInvestmentSection, { TableScroll, formatEur, iterationsText } from './CampusInvestmentSection'
 import CampusDipsRestartSection from './CampusDipsRestartSection'
 import CampusHarmonicScanSection from './CampusHarmonicScanSection'
@@ -710,6 +711,7 @@ export function CampusPsseSection({ name }: { name: string }) {
   return (
     <PageSection title="PSS/E case" hint="the island critical hours, grid-connected before the trip, for the TSO's PSS/E">
       {body}
+      {d?.control_settings && <ControlSettingsBlock name={name} sheet={d.control_settings} />}
     </PageSection>
   )
 }

@@ -8,10 +8,15 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import type { IntentInputDefaults, IntentJob, IntentRow } from '../api/intentComparison'
 import IntentComparisonSection, { assetLabel, checkLabel, refusalField } from './IntentComparisonSection'
 
-const api = vi.hoisted(() => ({ start: vi.fn(), get: vi.fn(), abort: vi.fn(), defaults: vi.fn() }))
+const api = vi.hoisted(() => ({ start: vi.fn(), get: vi.fn(), abort: vi.fn(), defaults: vi.fn(), choose: vi.fn() }))
 vi.mock('../api/intentComparison', async () => {
   const real = await vi.importActual<typeof import('../api/intentComparison')>('../api/intentComparison')
   return { ...real, intentComparisonApi: api }
+})
+const campus = vi.hoisted(() => ({ controlSettings: vi.fn() }))
+vi.mock('../api/campusElectrical', async () => {
+  const real = await vi.importActual<typeof import('../api/campusElectrical')>('../api/campusElectrical')
+  return { ...real, campusApi: campus }
 })
 const proj = vi.hoisted(() => ({ list: vi.fn(), updateSettings: vi.fn() }))
 vi.mock('../api/projects', () => ({ projectsApi: proj }))
@@ -139,6 +144,19 @@ describe('IntentComparisonSection', () => {
     await user.click(screen.getByTestId('intent-run'))
     await waitFor(() => expect(api.start).toHaveBeenCalled())
     expect(api.start.mock.calls[0][1].intents[0]).toEqual({ intent: 'A', backup_autonomy_h: 6 })
+  })
+
+  it("offers each converged row's control settings and picks it for the run shown (DC 10a)", async () => {
+    const user = userEvent.setup()
+    campus.controlSettings.mockResolvedValue({ chosen: false, error: null, state: 'unknown', job_id: null, intent: null })
+    api.get.mockResolvedValue(job([row('A', { sheet_ok: true, sheet_flags: [] }),
+      row('B', { status: 'not_converged', outcome: 'not_converged', sheet_ok: null, sheet_flags: null })], { job_id: 'job-9' }))
+    api.defaults.mockResolvedValue(HELD_DC)
+    api.choose.mockResolvedValue({ intent: 'A' })
+    renderIt()
+    await user.click(await screen.findByTestId('intent-pick-btn-A'))
+    expect(screen.queryByTestId('intent-pick-btn-B')).toBeNull()
+    await waitFor(() => expect(api.choose).toHaveBeenCalledWith('Hub A', 'job-9', 'A'))
   })
 
   it('D with no grid code says so and links to the grid-code section; D rows show the backend warning', async () => {
