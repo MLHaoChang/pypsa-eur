@@ -251,6 +251,16 @@ export function openScucSettings(): void {
   })
 }
 
+/** Show the study basis table (DC chain 40b): Expert's Solver settings ›
+ *  Network, scrolled to the Study basis block. Guided's Goal card lists only
+ *  the plain-word summary, so this opens Expert; Back returns to the card. */
+export function openStudyBasis(): void {
+  withReturn(null, () => {
+    useUIStore.getState().requestSolverBlock('basis')
+    openSectionInExpert('scenarios')
+  })
+}
+
 /** Show the carbon-free energy target field (DC chain 24): Guided's Goal
  *  card, or Expert's Solver settings › the reliability goal editor, scrolled
  *  to the field. Never flips the mode; Back returns to the view it left. */

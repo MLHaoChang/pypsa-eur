@@ -737,6 +737,20 @@ export interface GridCodeDocument {
   page_ranges?: string
 }
 
+/** `GET /grid-code-setting`. An unreadable setting reads `source: 'set'`, `missing: true`, `id: null` and
+ *  names the problem in `unreadable`. */
+export interface GridCodeSetting {
+  id: string | null
+  title: string | null
+  source: 'set' | 'last_run' | 'default'
+  missing: boolean
+  unreadable: string | null
+  process: string | null
+  trgc: boolean
+}
+
+export const GRID_CODE_SETTING_KEY = (project: string) => ['campus-grid-code-setting', project] as const
+
 export interface GridCodeList {
   shipped: Record<string, string>
   published: GridCodeSummary[]
@@ -1237,8 +1251,11 @@ export const campusApi = {
    *  solve-queue job of kind `campus` that runs for minutes. Answers the job
    *  (202); its stage is read from the state's `run_job`. 409 while the
    *  project has a queued or running job. */
-  run: (project: string, settings: CampusSettings) =>
-    client.post<CampusRunJob>(`${base(project)}/run`, settings, quiet).then(r => r.data),
+  run: (project: string, settings: CampusSettings) => {
+    // GRID-04: the grid code is a project setting (`gridCodeSetting`); the run takes it, so the body names none.
+    const { profile: _profile, ...body } = settings
+    return client.post<CampusRunJob>(`${base(project)}/run`, body, quiet).then(r => r.data)
+  },
 
   /** Start the joint optimisation (MILP, minutes) in the background. The
    *  least-cost run is made first unless a fresh one with these settings exists.
@@ -1442,6 +1459,13 @@ export const campusApi = {
 
   deleteContingencyList: (project: string) =>
     client.delete<ContingencyList>(`${base(project)}/contingency-list`, quiet).then(r => r.data),
+
+  /** The grid code the project is held to (GRID-04): set, else the last study run's, else the default. */
+  gridCodeSetting: (project: string) =>
+    client.get<GridCodeSetting>(`${base(project)}/grid-code-setting`, quiet).then(r => r.data),
+  /** Set it; answers it resolved, as the GET does. 422 `unknown_grid_code_profile`. */
+  setGridCodeSetting: (project: string, profile: string) =>
+    client.put<GridCodeSetting>(`${base(project)}/grid-code-setting`, { profile }, quiet).then(r => r.data),
 
   // grid codes: one thunk per route
   gridCodes: (project: string) =>
