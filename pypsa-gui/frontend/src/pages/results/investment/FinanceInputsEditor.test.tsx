@@ -176,6 +176,44 @@ describe('FinanceInputsEditor', () => {
     expect(putBody().inflation).toBe(0.021)
   })
 
+  it('an unedited focus and blur leaves a 17-digit share bit-identical; an edit still converts', async () => {
+    const long = 0.0712345678901234
+    const f = structuredClone(FINANCE) as Record<string, any>
+    f.wacc_nominal = long
+    f.degradation_by_asset = { pv: long, bess: [long, 0.0512345678901234] }
+    f.debt[1].rate = long
+    api.getFinance.mockResolvedValue({ finance: f as never, digest: 'digest-1', status: 'ok' })
+    renderEditor()
+    await screen.findByTestId('fi-tranche-1')
+    for (const label of ['Degradation (%), pv', 'Degradation (%), bess', 'Tranche 2 rate (%)']) {
+      const el = screen.getByLabelText(label)
+      fireEvent.focus(el); fireEvent.blur(el)
+    }
+    const wacc = screen.getByLabelText(`${RATE_WORDS.wacc} (%)`)
+    fireEvent.focus(wacc); fireEvent.blur(wacc)
+    fireEvent.click(screen.getByRole('button', { name: 'Save the finance inputs' }))
+    await waitFor(() => expect(api.putFinance).toHaveBeenCalled())
+    const body = putBody() as Record<string, any>
+    expect(body.wacc_nominal).toBe(long)
+    expect(body.degradation_by_asset).toEqual({ pv: long, bess: [long, 0.0512345678901234] })
+    expect(body.debt[1].rate).toBe(long)
+    expect(body.debt[0].rate).toEqual([0.05, 0.055])
+  })
+
+  it('an edited single rate and list still convert from %', async () => {
+    renderEditor()
+    await screen.findByTestId('fi-tranche-1')
+    const one = screen.getByLabelText('Tranche 2 rate (%)')
+    fireEvent.focus(one); fireEvent.change(one, { target: { value: '5.5' } }); fireEvent.blur(one)
+    const list = screen.getByLabelText('Tranche 1 rate (%)')
+    fireEvent.focus(list); fireEvent.change(list, { target: { value: '5.5, 6' } }); fireEvent.blur(list)
+    fireEvent.click(screen.getByRole('button', { name: 'Save the finance inputs' }))
+    await waitFor(() => expect(api.putFinance).toHaveBeenCalled())
+    const body = putBody() as Record<string, any>
+    expect(body.debt[1].rate).toBe(0.055)
+    expect(body.debt[0].rate).toEqual([0.055, 0.06])
+  })
+
   it('a depreciation class shows its plain name with the code as the source', async () => {
     renderEditor()
     await screen.findByTestId('fi-tranche-1')
