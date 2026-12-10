@@ -347,6 +347,37 @@ def test_project_floors_come_from_the_current_run(tmp_path, hires, monkeypatch):
     assert S.project_floors(tmp_path, _network(role="generation_side"), RAMP) is None
 
 
+def test_an_unreadable_cooling_plant_is_refused_not_read_as_no_run(
+    tmp_path, hires, monkeypatch
+):
+    """GK A S2-4: the plant's own refusal reaches the callers by name (compare's
+    422 path); any other ValueError in the digest still reads as no run."""
+    from services.dc_cooling_plant import CoolingPlantUnreadable
+
+    n = _network()
+    _store(tmp_path, hires, n)
+    monkeypatch.setattr(
+        "services.template_marker.read_marker",
+        lambda d: {"dc_load": {"spec": _spec().model_dump(mode="json")}},
+    )
+
+    def unreadable(*a, **k):
+        raise CoolingPlantUnreadable("plant figures not finite", "dc_load.cooling")
+
+    monkeypatch.setattr(S, "inputs_digest", unreadable)
+    with pytest.raises(CoolingPlantUnreadable) as exc:
+        S.current_run(tmp_path, n, _spec(), RAMP, "smooth")
+    assert exc.value.field == "dc_load.cooling"
+    with pytest.raises(CoolingPlantUnreadable):
+        S.project_floors(tmp_path, n, RAMP)
+
+    def other(*a, **k):
+        raise ValueError("not the plant")
+
+    monkeypatch.setattr(S, "inputs_digest", other)
+    assert S.current_run(tmp_path, n, _spec(), RAMP, "smooth") is None
+
+
 def test_the_sizing_check_without_a_run_is_the_closed_form_exactly(monkeypatch):
     from services.adequacy import sizing_loop_runner as SL
     from services.solver.envelope_floors import floors_from_envelope
