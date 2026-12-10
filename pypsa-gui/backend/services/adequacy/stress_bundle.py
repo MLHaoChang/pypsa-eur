@@ -190,13 +190,38 @@ def _profile_borne_available(n, snaps, elec: set) -> np.ndarray:
     return out
 
 
-def year_from_network(n) -> BundleYear:
-    """The bundle's year from a single-period network with timestamps.
+def periods_of(n) -> list:
+    """The network's investment periods, in order; ``[None]`` for a
+    single-period network (one year, no period level)."""
+    snaps = n.snapshots
+    if not isinstance(snaps, pd.MultiIndex):
+        return [None]
+    return list(snaps.get_level_values(0).unique())
+
+
+def year_from_network(n, period=None) -> BundleYear:
+    """The bundle's year from a network with timestamps.
+
+    A multi-period network gives one year per investment period: ``period``
+    names it, and the year is read from that period's own snapshots and
+    weights (DC coherence C#01; GK A C1-1). Without ``period``, the network
+    must have a single period.
 
     The day grid is issue 10's (``whole_days_by_month``). Raises ValueError,
-    naming the cause, on a multi-period network, an axis without timestamps,
-    a step that does not divide a day, a month with no whole day, and a
-    partial month (fewer whole days than the calendar month has)."""
+    naming the cause, on a multi-period network without ``period``, a period
+    the network does not have, an axis without timestamps, a step that does
+    not divide a day, a month with no whole day, and a partial month (fewer
+    whole days than the calendar month has). A period's refusal names the
+    period."""
+    try:
+        return _year(n, period)
+    except ValueError as exc:
+        if period is None:
+            raise
+        raise ValueError(f"period {period}: {exc}") from exc
+
+
+def _year(n, period) -> BundleYear:
     from services.adequacy.metrics import electrical_columns
     from services.time_aggregation_service import (
         _features,
@@ -207,9 +232,16 @@ def year_from_network(n) -> BundleYear:
 
     snaps = n.snapshots
     if isinstance(snaps, pd.MultiIndex):
-        if len(snaps.get_level_values(0).unique()) != 1:
+        level = snaps.get_level_values(0)
+        if period is not None:
+            if period not in set(level):
+                raise ValueError("the network has no such investment period")
+            snaps = snaps[level == period]
+        elif len(level.unique()) != 1:
             raise ValueError("the stress bundle needs a single-period network")
         raw_ts = snaps.get_level_values(-1)
+    elif period is not None:
+        raise ValueError("the network has no investment periods")
     else:
         raw_ts = snaps
     if not pd.api.types.is_datetime64_any_dtype(raw_ts):
@@ -438,12 +470,29 @@ def build_bundle(year: BundleYear, scenarios: list[dict], config: dict | None) -
     }
 
 
-def bundle_for_project(n, project_dir) -> dict:
-    """The bundle from a project's stress sidecar and its network."""
+def bundle_for_project(n, project_dir, period=None) -> dict:
+    """The bundle from a project's stress sidecar and its network (for one
+    investment period of a multi-period network, ``year_from_network``)."""
     from services.adequacy.stress import load_bundle_config, load_scenarios
 
     return build_bundle(
-        year_from_network(n),
+        year_from_network(n, period),
         load_scenarios(project_dir),
         load_bundle_config(project_dir),
     )
+
+
+def bundles_by_period(n, project_dir) -> dict:
+    """``{period: bundle}`` for every investment period of ``n`` (one entry,
+    keyed None, for a single-period network). Each period's members are
+    drawn from that period's own year with the stated seed, so they are
+    reproducible and ranked by that period's own net load (GK A C1-1).
+    Raises the first period's refusal (ValueError naming the period)."""
+    from services.adequacy.stress import load_bundle_config, load_scenarios
+
+    scenarios = load_scenarios(project_dir)
+    config = load_bundle_config(project_dir)
+    return {
+        p: build_bundle(year_from_network(n, p), scenarios, config)
+        for p in periods_of(n)
+    }

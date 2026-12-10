@@ -501,7 +501,7 @@ def _members(monkeypatch):
     from services.adequacy import stress_bundle as SB
 
     members = [{"id": m, "time_base": []} for m in ("best", "average", "worst")]
-    monkeypatch.setattr(SB, "bundle_for_project", lambda n, d: {"members": members})
+    monkeypatch.setattr(SB, "bundles_by_period", lambda n, d: {None: {"members": members}})
 
 
 def test_a_member_gone_from_the_bundle_fails_planning_by_name(made, monkeypatch):
@@ -823,3 +823,48 @@ def test_a_corrupt_metadata_file_makes_a_plain_projects_ledger_unreadable(made):
     with pytest.raises(study_chain.StudyChainStoreError) as err:
         study_chain.record_stage(d, "inputs", ledger_keys=["item:scr_min"])
     assert str(err.value) == "metadata.json cannot be read; nothing recorded"
+
+
+# ── DC coherence C#01: multi-period members and plain refusals ────────────
+
+
+def test_c01_a_multi_period_member_is_applied_per_period_and_stated(
+    made, monkeypatch
+):
+    """GK A C1-1, C1-4: one member per investment period, each applied to its
+    own period, and the planning record names the periods."""
+    from services.adequacy import stress_bundle as SB
+
+    def members(tag):
+        return {"members": [{"id": m, "tag": tag} for m in ("best", "average", "worst")]}
+
+    monkeypatch.setattr(
+        SB, "bundles_by_period", lambda n, d: {2030: members("a"), 2035: members("b")}
+    )
+    calls = []
+
+    def apply(n, member, scenarios, period=None):
+        calls.append((period, member["id"], member["tag"]))
+        return []
+
+    monkeypatch.setattr(B, "apply_stress_member", apply)
+    project_meta.update_key(
+        made.dirs[0], "scenario_overrides", lambda _: {"stress_member": "worst"}
+    )
+    _run(made, slots=(1,))
+    assert calls == [(2030, "worst", "a"), (2035, "worst", "b")]
+    rec = _stage(made.dirs[0], "planning")["record"]
+    assert B.basis_assumption([2030, 2035]) in rec["assumptions"]
+    assert "one set per investment period (2030, 2035)" in json.dumps(rec)
+
+
+def test_c01_a_base_the_bundle_cannot_host_fails_planning_in_plain_words(made):
+    """GK A C1-2: the real bundle on a time base that is not a whole calendar
+    year is a named refusal with the next action, never "internal error"."""
+    project_meta.update_key(
+        made.dirs[0], "scenario_overrides", lambda _: {"stress_member": "worst"}
+    )
+    reason = _refusal(made)
+    assert reason.endswith(B.BUNDLE_NEXT_ACTION) and "internal error" not in reason
+    planning = _stage(made.dirs[0], "planning")
+    assert (planning["status"], planning["attempt"]["reason"]) == ("failed", reason)
