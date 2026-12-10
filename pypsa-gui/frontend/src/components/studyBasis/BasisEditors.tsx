@@ -20,12 +20,24 @@ export function isOverridable(id: string): boolean {
   return !SET_ELSEWHERE.includes(id)
 }
 
-/** A refusal in plain words: a criterion id by its label. */
-export function refusalText(err: unknown): string {
+const BOUNDARY_FIELD: Record<string, string> = {
+  assets_in: 'Assets in the model',
+  assets_out: 'Assets left out',
+}
+
+/** A refusal in plain words (UX 43): a criterion or boundary field by its label,
+ *  and a range refusal as what to enter ("enter a value from 0 to 100 %"). */
+export function refusalText(err: unknown, unit = ''): string {
   const detail = (err as { response?: { data?: { detail?: unknown } } })?.response?.data?.detail
   const raw = formatApiDetail(detail, 'The study basis could not be saved')
-  const named = raw.replace(/\bcriterion (\w+)/g, (m, id: string) => CRITERION_LABEL[id] ?? m)
-  return named.charAt(0).toUpperCase() + named.slice(1)
+  const u = unit ? ` ${unit}` : ''
+  const text = raw
+    .replace(/the value is outside (\S+) to (\S+)$/, (_m, lo: string, hi: string) => `enter a value from ${lo} to ${hi}${u}`)
+    .replace(/the band is outside (\S+) to (\S+)$/, (_m, lo: string, hi: string) => `enter a band within ${lo} to ${hi}${u}`)
+    .replace(/\bcriterion (\w+)/g, (m, id: string) => CRITERION_LABEL[id] ?? m)
+    .replace(/^boundary (assets_in|assets_out) must be a list of names$/, (_m, f: string) => `${BOUNDARY_FIELD[f]}: enter one name per line`)
+    .replace(/^the boundary: a change says why \(note\)$/, 'Why: say why the boundary changed')
+  return text.charAt(0).toUpperCase() + text.slice(1)
 }
 
 /** After a write: the basis and every study-chain view (a stage that judged the criterion goes out of date). */
@@ -48,7 +60,9 @@ function toNumber(text: string): number | null {
 }
 
 /** The edit row under a criterion: the value (a band takes both ends) and why. */
-export function CriterionEditor({ id, c, onClose }: { id: string, c: StudyCriterion, onClose: () => void }) {
+export function CriterionEditor({ id, c, overridden, onClose }: {
+  id: string, c: StudyCriterion, overridden: boolean, onClose: () => void
+}) {
   const band = Array.isArray(c.value)
   const [low, setLow] = useState(band ? String((c.value as [number, number])[0]) : String(c.value ?? ''))
   const [high, setHigh] = useState(band ? String((c.value as [number, number])[1]) : '')
@@ -57,12 +71,17 @@ export function CriterionEditor({ id, c, onClose }: { id: string, c: StudyCriter
     (project, value: StudyCriterion['value']) => studyBasisApi.putCriterion(project, id, value, note.trim()),
     onClose,
   )
+  const reset = useBasisWrite((project, _: null) => studyBasisApi.deleteCriterion(project, id), onClose)
   const a = toNumber(low)
   const b = toNumber(high)
   const value: StudyCriterion['value'] = band ? (a !== null && b !== null ? [a, b] : null) : a
-  const ready = value !== null && note.trim() !== '' && !save.isPending
+  const busy = save.isPending || reset.isPending
+  const ready = value !== null && note.trim() !== '' && !busy
   const label = CRITERION_LABEL[id] ?? id
   const unit = unitWords(c.unit)
+  // An empty or unparsable end is named before Save (UX 43), in the refusal's own pattern.
+  const unparsed = band ? (a === null ? 'lower end' : b === null ? 'upper end' : null) : (a === null ? 'value' : null)
+  const error = save.isError ? save.error : reset.isError ? reset.error : null
   return (
     <form data-testid={`study-basis-edit-${id}`} className="flex flex-col gap-1.5 py-1.5"
       onSubmit={e => { e.preventDefault(); if (ready) save.mutate(value) }}>
@@ -87,9 +106,14 @@ export function CriterionEditor({ id, c, onClose }: { id: string, c: StudyCriter
           aria-required="true" required placeholder="Required: the source or reason for this value"
           className={`${INPUT} flex-1 font-sans`} value={note} onChange={e => setNote(e.target.value)} />
       </label>
-      {save.isError && (
+      {unparsed && (
+        <p data-testid={`study-basis-edit-${id}-hint`} className="text-muted">
+          {label}: enter a number for the {unparsed}{unit ? ` in ${unit}` : ''}
+        </p>
+      )}
+      {error && (
         <p role="alert" data-testid={`study-basis-edit-${id}-error`} className="text-danger">
-          {refusalText(save.error)}
+          {refusalText(error, unit)}
         </p>
       )}
       <div className="flex items-center gap-2">
@@ -99,6 +123,12 @@ export function CriterionEditor({ id, c, onClose }: { id: string, c: StudyCriter
         <button type="button" data-testid={`study-basis-edit-${id}-cancel`} className={CANCEL} onClick={onClose}>
           Cancel
         </button>
+        {overridden && (
+          <button type="button" data-testid={`study-basis-edit-${id}-reset`} className={`${CANCEL} ml-auto`}
+            disabled={busy} onClick={() => reset.mutate(null)}>
+            {reset.isPending ? 'Putting back…' : 'Use the template default'}
+          </button>
+        )}
       </div>
     </form>
   )
@@ -114,11 +144,16 @@ export function BoundaryEditor({ boundary, onClose }: { boundary: StudyBoundary,
   const [assetsIn, setAssetsIn] = useState(boundary.assets_in.join('\n'))
   const [assetsOut, setAssetsOut] = useState(boundary.assets_out.join('\n'))
   const [role, setRole] = useState<StudyBoundary['grid_role']>(boundary.grid_role)
-  const save = useBasisWrite((project, b: StudyBoundary) => studyBasisApi.putBoundary(project, b), onClose)
-  const submit = () => save.mutate({ ...boundary, assets_in: lines(assetsIn), assets_out: lines(assetsOut), grid_role: role })
+  const [note, setNote] = useState('')
+  const save = useBasisWrite(
+    (project, b: StudyBoundary) => studyBasisApi.putBoundary(project, b, note.trim()), onClose,
+  )
+  const { note: _old, ...kept } = boundary
+  const ready = note.trim() !== '' && !save.isPending
+  const submit = () => save.mutate({ ...kept, assets_in: lines(assetsIn), assets_out: lines(assetsOut), grid_role: role })
   return (
     <form data-testid="study-basis-boundary-edit" className="flex flex-col gap-1.5 text-[11px]"
-      onSubmit={e => { e.preventDefault(); if (!save.isPending) submit() }}>
+      onSubmit={e => { e.preventDefault(); if (ready) submit() }}>
       <label className="flex flex-col gap-0.5">
         <span className="text-muted">Assets in the model, one per line</span>
         <textarea data-testid="study-basis-boundary-edit-in" rows={3} className={`${INPUT} font-sans`}
@@ -138,11 +173,17 @@ export function BoundaryEditor({ boundary, onClose }: { boundary: StudyBoundary,
           ))}
         </select>
       </label>
+      <label className="flex items-center gap-1">
+        <span className="text-muted">Why</span>
+        <input data-testid="study-basis-boundary-edit-note" aria-label="Why the boundary changed"
+          aria-required="true" required placeholder="Required: the source or reason for this change"
+          className={`${INPUT} flex-1 font-sans`} value={note} onChange={e => setNote(e.target.value)} />
+      </label>
       {save.isError && (
         <p role="alert" data-testid="study-basis-boundary-edit-error" className="text-danger">{refusalText(save.error)}</p>
       )}
       <div className="flex items-center gap-2">
-        <button type="submit" data-testid="study-basis-boundary-edit-save" className={SAVE} disabled={save.isPending}>
+        <button type="submit" data-testid="study-basis-boundary-edit-save" className={SAVE} disabled={!ready}>
           {save.isPending ? 'Saving…' : 'Save'}
         </button>
         <button type="button" data-testid="study-basis-boundary-edit-cancel" className={CANCEL} onClick={onClose}>

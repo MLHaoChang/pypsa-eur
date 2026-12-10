@@ -88,6 +88,8 @@ export interface StudyBoundary {
   assets_in: string[]
   assets_out: string[]
   grid_role: 'island' | 'grid_connected' | 'both'
+  /** Why the boundary was last changed (40b S2b); absent on the template default. */
+  note?: string
 }
 
 export interface StudyBasis {
@@ -103,6 +105,8 @@ export interface StudyBasisState {
   problem: string | null
   /** The criteria a stored basis changed from the template default (40b S2); settings never listed. */
   overridden?: string[]
+  /** The template default of each overridden criterion, so a view shows what the change departs from. */
+  defaults?: Record<string, StudyCriterion>
 }
 
 export const studyBasisApi = {
@@ -115,10 +119,16 @@ export const studyBasisApi = {
       `/projects/${encodeURIComponent(project)}/study-chain/basis/criteria/${encodeURIComponent(cid)}`,
       { value, note }, { skipErrorToast: true } as never,
     ).then(r => r.data as StudyBasisState),
-  /** Replace the system boundary; the criteria stay as stored. */
-  putBoundary: (project: string, boundary: StudyBoundary) =>
+  /** Put one criterion back to the template default (undo an override). */
+  deleteCriterion: (project: string, cid: string) =>
+    client.delete(
+      `/projects/${encodeURIComponent(project)}/study-chain/basis/criteria/${encodeURIComponent(cid)}`,
+      { skipErrorToast: true } as never,
+    ).then(r => r.data as StudyBasisState),
+  /** Replace the system boundary, with why (required); the criteria stay as stored. */
+  putBoundary: (project: string, boundary: StudyBoundary, note: string) =>
     client.put(
       `/projects/${encodeURIComponent(project)}/study-chain/basis/boundary`,
-      boundary, { skipErrorToast: true } as never,
+      { ...boundary, note }, { skipErrorToast: true } as never,
     ).then(r => r.data as StudyBasisState),
 }

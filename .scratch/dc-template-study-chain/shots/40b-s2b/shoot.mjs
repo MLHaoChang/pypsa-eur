@@ -30,7 +30,7 @@ import { StudyBasisTable } from './components/studyBasis/StudyBasis'
 const q = new URLSearchParams(location.search)
 const mode = (q.get('mode') ?? 'guided') as 'guided' | 'expert'
 document.documentElement.dataset.theme = q.get('theme') ?? 'light'
-useUIStore.setState({ uiMode: mode, currentProject: 'Demo', activeSlidePanel: 'hubDesign', activeSection: 'scenarios' })
+useUIStore.setState({ readOnly: q.get('viewer') === '1', uiMode: mode, currentProject: 'Demo', activeSlidePanel: 'hubDesign', activeSection: 'scenarios' })
 useHubDesignStore.setState({ ...HUB_DESIGN_INITIAL, project: 'Demo', ready: true, step: 'goal' })
 const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
 function ExpertGoal() {
@@ -72,13 +72,19 @@ const BASIS = {
     frequency_band: { value: [49, 51], unit: 'Hz', pass_rule: 'within', source: 'code',
       cite: 'EU RfG (2016/631) and DCC (2016/1388), Continental Europe: DCC Art. 12(1) and Annex I, Table 1' },
     voltage_band: uc([0.9, 1.1], 'pu', 'within', 'generic placeholder until a real code is supplied: +/-10 % at every voltage'),
-    co2: uc(null, 't/yr', 'reported', 'no CO2 cap set: emissions are reported, not judged'),
-    cfe: uc(null, '%', 'reported', 'no CFE target set: the CFE share is reported, not judged'),
+    co2: uc(null, 't/yr', 'reported', 'no CO₂ limit set in Goal: emissions are reported, not judged'),
+    cfe: uc(null, '%', 'reported', 'no carbon-free energy target set in Goal: the share is reported, not judged'),
     cost_basis: uc(2025, 'EUR money year', 'reported', "the project's cost basis: EUR of 2025 (finance settings)"),
   },
 }
 const STORED = { basis: { ...BASIS, criteria: { ...BASIS.criteria, thd: uc(2.5, '%', '<=', 'the connection offer, clause on harmonics') } }, default: false, problem: null, overridden: ['thd'] }
-const STATES = { stored: STORED, edit: STORED, refused: STORED, boundary: STORED }
+STORED.basis.criteria.frequency_band = uc([49.5, 50.5], 'Hz', 'within', 'the site study, a narrower band')
+STORED.overridden = ['frequency_band', 'thd']
+STORED.defaults = { frequency_band: BASIS.criteria.frequency_band, thd: BASIS.criteria.thd }
+STORED.basis.boundary = { ...BASIS.boundary, note: 'checked against the single-line diagram' }
+const REVERTED = { basis: BASIS, default: false, problem: null, overridden: [], defaults: {} }
+const STATES = { stored: STORED, edit: STORED, refused: STORED, boundary: STORED, reverted: REVERTED, viewer: STORED, override: STORED }
+const GUIDED = ['override']
 const ONLY = process.env.ONLY?.split(',')
 
 let vite
@@ -86,14 +92,15 @@ try {
   vite = spawn(path.join(FE, 'node_modules/.bin/vite'), ['--port', String(PORT), '--host', '127.0.0.1', '--strictPort'], { cwd: FE, stdio: 'ignore' })
   const b = await chromium.launch()
   for (let i = 0; i < 60; i++) { try { if ((await fetch(`http://127.0.0.1:${PORT}/src/harness40b2.tmp.html`)).ok) break } catch {} await new Promise(r => setTimeout(r, 1000)) }
-  for (const mode of ['expert']) for (const theme of ['light', 'dark']) for (const name of Object.keys(STATES)) {
+  for (const mode of ['expert', 'guided']) for (const theme of ['light', 'dark']) for (const name of Object.keys(STATES)) {
+    if ((mode === 'guided') !== GUIDED.includes(name)) continue
     if (name === 'nonchain' && mode === 'expert') continue
     if (ONLY && !ONLY.includes(name)) continue
     const ctx = await b.newContext({ viewport: { width: 1280, height: 900 }, deviceScaleFactor: 1 })
     const p = await ctx.newPage()
     await p.route(`http://127.0.0.1:${PORT}/api/**`, r => {
       const u = r.request().url()
-      if (/\/basis\/criteria\//.test(u)) return r.fulfill({ status: 422, json: { detail: { message: 'criterion thd: the value is outside its range' } } })
+      if (/\/basis\/criteria\//.test(u)) return r.fulfill({ status: 422, json: { detail: { message: 'criterion thd: the value is outside 0 to 100' } } })
       if (/\/study-chain(\?|$)/.test(u)) return r.fulfill({ json: { basis: STATES[name], stages: [] } })
       if (/\/eh_template(\?|$)/.test(u)) return r.fulfill({ json: name === 'nonchain' ? { ...TEMPLATE, id: 'eh_hospital', name: 'Hospital Energy Hub' } : TEMPLATE })
       if (/\/simulation\/queue(\?|$)/.test(u)) return r.fulfill({ json: { jobs: [], paused: false } })
@@ -104,11 +111,15 @@ try {
       return r.fulfill({ status: 204, body: '' })
     })
     p.on('pageerror', e => console.log('pageerror', name, (e.stack ?? e.message).slice(0, 900)))
-    await p.goto(`http://127.0.0.1:${PORT}/src/harness40b2.tmp.html?mode=${mode}&theme=${theme}`)
+    await p.goto(`http://127.0.0.1:${PORT}/src/harness40b2.tmp.html?mode=${mode}&theme=${theme}&viewer=${name === 'viewer' ? 1 : 0}`)
     const sel = mode === 'guided' ? '[data-testid=study-basis-card]' : '[data-testid=study-basis-table]'
     if (name === 'nonchain') await p.waitForSelector('[data-testid=hub-goal-run-hint]')
     else await p.waitForSelector(`${sel} ${name === 'problem' ? '[data-testid$=-problem]' : 'li, tr'}`)
-    if (name === 'edit' || name === 'refused') {
+    if (name === 'edit') {
+      await p.click('[data-testid=study-basis-row-frequency_band-change]')
+      await p.fill('[data-testid=study-basis-edit-frequency_band-note]', 'the site study, a narrower band')
+    }
+    if (name === 'refused') {
       await p.click('[data-testid=study-basis-row-thd-change]')
       await p.fill('[data-testid=study-basis-edit-thd-value]', '-1')
       await p.fill('[data-testid=study-basis-edit-thd-note]', 'the connection offer, clause on harmonics')

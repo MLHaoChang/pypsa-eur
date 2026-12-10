@@ -72,7 +72,9 @@ export function StudyBasisCard() {
               {rows.filter(([id]) => !GOAL_CRITERIA.includes(id)).map(([id, c]) => (
                 <li key={id} data-testid={`study-basis-card-${id}`} className="flex flex-wrap items-baseline gap-x-1">
                   <span>{plainSentence(id, c)}</span>
-                  {c.source === 'user_choice' && <AssumedChip bare testId={`study-basis-card-${id}-assumed`} />}
+                  {/* A value the person set is no longer assumed (UX 43). */}
+                  {c.source === 'user_choice' && !(q.data?.overridden ?? []).includes(id)
+                    && <AssumedChip bare testId={`study-basis-card-${id}-assumed`} />}
                 </li>
               ))}
               {rows.some(([id]) => GOAL_CRITERIA.includes(id)) && (
@@ -120,6 +122,7 @@ export function StudyBasisTable() {
   const [editing, setEditing] = useState<string | null>(null)
   const [editingBoundary, setEditingBoundary] = useState(false)
   const overridden = q.data?.overridden ?? []
+  const defaults = q.data?.defaults ?? {}
   return (
     <div data-testid="study-basis-table" className="flex flex-col gap-2">
       <span className="text-[10px] font-semibold uppercase tracking-wide text-muted">
@@ -135,8 +138,8 @@ export function StudyBasisTable() {
           <>
             <table className="w-full table-fixed text-[11px] border-collapse">
               <colgroup>
-                <col className="w-[25%]" /><col className="w-[14%]" /><col className="w-[12%]" />
-                <col className="w-[20%]" /><col /><col className="w-[3rem]" />
+                <col className="w-[27%]" /><col className="w-[12%]" /><col className="w-[15%]" />
+                <col className="w-[17%]" /><col /><col className="w-[3rem]" />
               </colgroup>
               <thead>
                 <tr className="text-left text-muted">
@@ -157,10 +160,18 @@ export function StudyBasisTable() {
                       {c.metric && !GOAL_CRITERIA.includes(id) && <span className="text-muted"> ({c.metric})</span>}
                     </td>
                     <td className="pr-2 tabular-nums">{valueText(c)}</td>
-                    <td className="pr-2">{PASS_RULE_WORDS[c.pass_rule] ?? c.pass_rule}</td>
+                    <td className="pr-2 whitespace-nowrap">{PASS_RULE_WORDS[c.pass_rule] ?? c.pass_rule}</td>
                     <td className="pr-2"><SourceCell id={id} c={c} isDefault={isDefault} overridden={overridden} /></td>
-                    <td className="text-muted truncate" title={sourceText(c) || undefined}
-                      data-testid={`study-basis-row-${id}-note`}>{sourceText(c)}</td>
+                    <td className="text-muted">
+                      <div className="truncate" title={sourceText(c) || undefined}
+                        data-testid={`study-basis-row-${id}-note`}>{sourceText(c)}</div>
+                      {defaults[id] && (
+                        // What the override departs from, plain in the table (UX 43).
+                        <div className="truncate" data-testid={`study-basis-row-${id}-departs`}>
+                          {defaults[id].source === 'code' ? 'Grid code' : 'Template default'}: {valueText(defaults[id])}
+                        </div>
+                      )}
+                    </td>
                     <td className="text-right">
                       {!readOnly && isOverridable(id) && editing !== id && (
                         <button type="button" data-testid={`study-basis-row-${id}-change`}
@@ -171,7 +182,8 @@ export function StudyBasisTable() {
                   </tr>
                   {editing === id && (
                     <tr data-testid={`study-basis-row-${id}-editor`}>
-                      <td colSpan={6}><CriterionEditor id={id} c={c} onClose={() => setEditing(null)} /></td>
+                      <td colSpan={6}><CriterionEditor id={id} c={c} overridden={overridden.includes(id)}
+                        onClose={() => setEditing(null)} /></td>
                     </tr>
                   )}
                   </Fragment>
@@ -187,6 +199,12 @@ export function StudyBasisTable() {
               <dd data-testid="study-basis-boundary-out">{basis.boundary.assets_out.join('; ') || 'none listed'}</dd>
               <dt className="text-muted">Grid role</dt>
               <dd data-testid="study-basis-boundary-role">{GRID_ROLE_WORDS[basis.boundary.grid_role] ?? basis.boundary.grid_role}</dd>
+              {basis.boundary.note && (
+                <>
+                  <dt className="text-muted">Why</dt>
+                  <dd data-testid="study-basis-boundary-note">{basis.boundary.note}</dd>
+                </>
+              )}
             </dl>
             {!readOnly && (editingBoundary
               ? <BoundaryEditor boundary={basis.boundary} onClose={() => setEditingBoundary(false)} />
