@@ -17,6 +17,7 @@ import { nk } from '../../utils/queryKeys'
 import { countOpen } from '../../utils/flowItems'
 import AssetPaletteInline, { DEMAND_PALETTE_SECTION } from './AssetPaletteInline'
 import { SItem, usePanelToggle } from './SidebarRows'
+import { showResultsTab } from '../flowNavigation'
 
 // The rows each flow section holds in the Expert sidebar (workspace-
 // reconciliation §6.2). Navigation only: every row opens the panel it opened
@@ -204,6 +205,9 @@ function ResultRows({ onCloseModal }: Props) {
           A Study project has no network to build: its settings and its run are in this panel.
         </p>
         {studyRow}
+        <SItem icon={<FileText size={15} />} label="Hand-off"
+          title="What leaves the tool: the study's specialist packet, reports and exports."
+          active={activeSlidePanel === 'results'} onClick={() => showResultsTab('specialist_packet')} />
       </>
     )
   }

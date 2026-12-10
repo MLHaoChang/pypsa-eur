@@ -1,0 +1,1 @@
+* Fix(pypsa-gui): a planning → dynamics study project now has a Hand-off row in the sidebar that opens Results › Hand-off (Reports, Exports, Specialist packet with the per-hour bundles); before, the Specialist packet could not be reached on a study.

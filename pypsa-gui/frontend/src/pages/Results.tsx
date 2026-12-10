@@ -72,9 +72,14 @@ import BackToHubResults from '../components/BackToHubResults'
 import ReportsPanel from './ReportsPanel'
 import ExportsTab from './results/ExportsTab'
 import SpecialistPacketTab from './results/SpecialistPacketTab'
+import { useOpenProjectKind } from '../hooks/useOpenProjectKind'
+import { STUDY_KIND } from '../utils/projectActions'
 import EquipmentScheduleTab from './results/EquipmentScheduleTab'
 import ResultsOutOfDate from '../components/ResultsOutOfDate'
 import { useOutOfDateFiguresServed, useResultsOutOfDate } from '../hooks/useResultsOutOfDate'
+
+// A planning → dynamics study shows only what it hands off.
+const STUDY_TABS: ReadonlySet<string> = new Set(['reports', 'exports', 'specialist_packet'])
 
 // What an empty card group points to (one line each to re-point).
 // Mode-aware, through the shared navigation.
@@ -690,8 +695,11 @@ export default function Results() {
 
   // ── UX overhaul S3: groups ───────────────────────────────────────────
   // An advanced tab (asked for in Guided) is shown as Expert shows it.
+  // A planning → dynamics study has no network: its results are what it hands off (Hand-off
+  // › Reports, Exports, Specialist packet) and nothing else.
+  const isStudy = useOpenProjectKind() === STUDY_KIND
   const tabVisible = (t: (typeof ALL_TABS)[number]) =>
-    tabShown(t, t.id === advancedTab ? 'expert' : uiMode, uniquePeriods.length > 0 ? 'multi' : 'single',
+    isStudy ? STUDY_TABS.has(t.id) : tabShown(t, t.id === advancedTab ? 'expert' : uiMode, uniquePeriods.length > 0 ? 'multi' : 'single',
       { processUnits: hasProcessUnits, products: hasProducts })
   const visibleTabIds = new Set<ResultsTab>(ALL_TABS.filter(tabVisible).map(t => t.id))
   // The drawer sits over the last non-asset tab; a first load on 'asset' falls back to Summary.
@@ -821,8 +829,8 @@ export default function Results() {
             {/* Guided reaches these tabs from the hub design's "Open the
                 detail"; this is the way back to the step it came from (UX
                 template audit M10, owner decision D2). */}
-            {uiMode === 'guided' && <BackToHubResults />}
-            {status && !discussedRun && (
+            {uiMode === 'guided' && !isStudy && <BackToHubResults />}
+            {status && !discussedRun && !isStudy && (
               <span className="font-mono text-[11px] text-muted" data-testid="results-solve-pill">
                 {fromStudySolve ? "the reliability study's solve" : status.condition ? solved : 'not run yet'}
                 {status.solve_time != null ? ` · ${status.solve_time.toFixed(2)} s` : ''}
@@ -887,7 +895,7 @@ export default function Results() {
           results_tab are unchanged. Asset detail is an inspector, not a
           category: it sits on the right of the group row. */}
       <div className="flex items-center shrink-0 border-b border-border bg-panel px-2 gap-0 overflow-x-auto">
-        {CARD_GROUPS.filter(g => g.id === 'summary' || uiMode === 'expert' || visibleCardTabs(g).length > 0).map(g => {
+        {CARD_GROUPS.filter(g => isStudy ? visibleCardTabs(g).length > 0 : g.id === 'summary' || uiMode === 'expert' || visibleCardTabs(g).length > 0).map(g => {
           const active = activeGroup === g.id
           const off = groupOutside(g.id)
           return (
@@ -910,7 +918,7 @@ export default function Results() {
         {visibleTabIds.has('asset') && renderTab(ALL_TABS.find(t => t.id === 'asset')!)}
         {/* Docked comparison rail toggle — keeps the live results visible while
             an A-vs-B scenario comparison sits alongside on the right. */}
-        <button
+        {!isStudy && <button
           onClick={toggleCompareRail}
           title="Compare with another saved project, side-by-side"
           className={`h-7 px-2.5 ml-1 mr-1 flex items-center gap-1.5 text-[11px] font-medium rounded transition-colors
@@ -920,7 +928,7 @@ export default function Results() {
         >
           {compareRailOpen ? <PanelRightClose size={13} /> : <PanelRightOpen size={13} />}
           Compare
-        </button>
+        </button>}
       </div>
       {shownGroup && (
         <GroupHeader group={shownGroup} status={status} outsideScope={outside}
