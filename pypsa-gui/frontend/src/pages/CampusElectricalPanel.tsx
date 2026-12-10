@@ -44,6 +44,7 @@ import { usePanelSectionScroll } from './usePanelSectionScroll'
 import { openPanel } from './results/openPanel'
 import { ALL_TABS } from './results/resultTabs'
 import { withReturnFrom } from '../layout/flowNavigation'
+import { GridCodeSelect } from '../components/GridCodeSelect'
 import { settingsFromDraft, useCampusDraft, useCampusRunNotice, type LostRun } from '../store/campusSettingsDraft'
 import { isNotSolvedRefusal, NotSolvedRefusal } from './results/NotSolved'
 import { Btn, Field, PageBody, PageSection, Tag } from '../components/PageKit'
@@ -51,7 +52,7 @@ import EmptyState from '../components/EmptyState'
 import ResultState from '../components/ResultState'
 import { ConnectionLimits } from '../components/gridReadiness/ConnectionLimits'
 import { SiteConnectionEditor } from './economics/SiteConnectionLink'
-import CampusGridCodeSection, { GRID_CODES_KEY } from './CampusGridCodeSection'
+import CampusGridCodeSection from './CampusGridCodeSection'
 import IntentComparisonSection from './IntentComparisonSection'
 import CampusInvestmentSection, { TableScroll, formatEur, iterationsText } from './CampusInvestmentSection'
 import CampusDipsRestartSection from './CampusDipsRestartSection'
@@ -386,21 +387,11 @@ function CampusFileSection({ name, state, onChange }: {
  *  moves its taps. The study settings in section 8 read the same draft. */
 function GridConnectionSection({ name, state }: { name: string; state: CampusState }) {
   const { draft, patch } = useCampusDraft(name, state.settings ?? DEFAULT_SETTINGS)
-  // The grid-codes listing says which published profiles still carry
-  // unconfirmed limits; the picker names them so a run is never held to one unawares.
-  const codes = useQuery({ queryKey: GRID_CODES_KEY(name), queryFn: () => campusApi.gridCodes(name), retry: false })
-  const unconfirmed = new Set((codes.data?.published ?? []).filter(p => p.unconfirmed.length > 0).map(p => p.id))
   return (
     <PageSection panelSection="grid_connection" title="Grid code and PCC" hint="Applies to the next run">
-      <div className="flex flex-wrap items-end gap-3">
-        <Field label="Grid code">
-          <select aria-label="Grid code" className={`${INPUT} w-[320px]`} value={draft.profile}
-                  onChange={e => patch({ profile: e.target.value })}>
-            {Object.entries(state.profiles).map(([key, title]) => (
-              <option key={key} value={key}>{unconfirmed.has(key) ? `${title} (unconfirmed limits)` : title}</option>
-            ))}
-          </select>
-        </Field>
+      <div className="flex flex-wrap items-start gap-3">
+        {/* GRID-04: the project's grid code, written at once; it names unconfirmed published limits too */}
+        <GridCodeSelect name={name} />
         <Field label="Connection-agreement power factor" hint="empty: the grid code's widest range">
           <input aria-label="Connection-agreement power factor" className={`${INPUT} w-[90px]`} inputMode="decimal" value={draft.pf}
                  placeholder="code" onChange={e => patch({ pf: e.target.value })} />

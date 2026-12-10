@@ -55,6 +55,7 @@ from services.reports.revisions import RevisionRef
 
 from . import catalogue as cat
 from . import sources
+from .in_force import require as require_in_force
 from .store import DeliverableState, GridComplianceError, editing, load
 from .tracker import (
     FREEZE_WORDS,
@@ -396,7 +397,10 @@ def _render(
 def build(project, code: str, *, include_pdf: bool = True) -> tuple[bytes, dict]:
     """The pack ZIP and its manifest; records the pack on the deliverable."""
     d = require_deliverable(code)
-    entry = load(project).deliverables.get(code) or DeliverableState()
+    tracker = load(project)
+    # refuse before rendering; ``editing`` checks again under the lock, and that check decides (G4-7)
+    require_in_force(project, tracker)
+    entry = tracker.deliverables.get(code) or DeliverableState()
     version = len(entry.packs) + 1
     data, manifest = _render(project, d, entry, version, include_pdf)
     with editing(project) as tracker:

@@ -124,7 +124,8 @@ afterEach(cleanup)
 const FILLED: Record<string, Record<string, string>> = {
   project: { investment_years: 'Investment years: 2030, 2040', representative_weeks: 'Representative weeks: sampled' },
   connection: {
-    grid_code_profile: 'Grid code: EU RfG DCC', grid_code_document: 'Grid-code document: code.pdf',
+    // GRID-04: the grid code is the Guided Connection select now, not an Expert-only line
+    grid_code_document: 'Grid-code document: code.pdf',
     timezone: 'Site time zone: Europe/Berlin',
   },
   loads: { dsr_share_of_load: 'Demand-response volume: 20% of bus peak · b1, b2',
@@ -165,7 +166,7 @@ describe('ExpertOnlyLines', () => {
     setEmpty()
     const expected: Record<string, string[]> = {
       project: ['investment_years', 'representative_weeks'],
-      connection: ['grid_code_profile', 'grid_code_document', 'timezone'],
+      connection: ['grid_code_document', 'timezone'],
       loads: ['dsr_share_of_load', 'dsr_price_eur_per_mwh'],
       scenarios: ['variants'],
       results: ['business_case'],

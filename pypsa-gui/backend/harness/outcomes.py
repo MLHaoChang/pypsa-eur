@@ -396,8 +396,19 @@ EXPORT_FORMATS = {
 IMPORT_TOOLS = frozenset(IMPORT_FORMATS) | {"import_uploaded_network"}
 EXPORT_TOOLS = frozenset(EXPORT_FORMATS)
 SNAPSHOT_TOOLS = frozenset({"undo_last"}) | IMPORT_TOOLS | EXPORT_TOOLS
+# AA 42: tools whose read-back compares the user-series store (harness.series_readback).
+SERIES_TOOLS = frozenset(
+    {
+        "upload_timeseries",
+        "delete_timeseries",
+        "generate_exemplary_timeseries",
+        "upload_load_profile",
+        "upload_generator_profile",
+        "upload_link_profile",
+    }
+)
 # Every tool that gets a write `_outcome`; the loop's projection reads this.
-WRITE_TOOLS = ROW_WRITE_TOOLS | SNAPSHOT_TOOLS
+WRITE_TOOLS = ROW_WRITE_TOOLS | SNAPSHOT_TOOLS | SERIES_TOOLS
 _MAX_PATHS = 5
 
 
@@ -482,6 +493,10 @@ def note_write(tool: str, args: dict) -> dict | None:
         return note_import(tool, args)
     if tool in EXPORT_TOOLS:
         return note_export(tool)
+    if tool in SERIES_TOOLS:
+        from harness import series_readback
+
+        return series_readback.note(tool, args)
     if tool not in ROW_WRITE_TOOLS:
         return None
     from services import dirty_state
@@ -1101,6 +1116,10 @@ def project_raised(note: dict | None) -> dict | None:
         return {"version": VERSION, **classify_raised(note, read_write(note))}
     if tool in IMPORT_TOOLS:
         return {"version": VERSION, **classify_raised(note, read_state(note))}
+    if tool in SERIES_TOOLS:
+        from harness import series_readback
+
+        return {"version": VERSION, **series_readback.project_raised(note)}
     return None
 
 
@@ -1114,6 +1133,10 @@ def project_write(note: dict | None, result=None) -> dict:
         return {"version": VERSION, **classify_import(note, read_import(note))}
     if note and note.get("tool") in EXPORT_TOOLS:
         return {"version": VERSION, **classify_export(note, read_export(note, result))}
+    if note and note.get("tool") in SERIES_TOOLS:
+        from harness import series_readback
+
+        return {"version": VERSION, **series_readback.project(note)}
     return {"version": VERSION, **classify_write(note, read_write(note))}
 
 

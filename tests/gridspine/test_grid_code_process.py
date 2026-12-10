@@ -47,7 +47,41 @@ def test_any_other_value_or_type_is_refused_naming_profile_and_key(bad):
         validate_profile("mine", {**copy.deepcopy(BASE), "process": bad})
 
 
-def test_no_shipped_profile_sets_a_process_yet():
+def test_only_the_shipped_sagc_profile_puts_trgc_in_force_and_its_limits_are_all_assumed():
+    """GRID-04a: SAGC with its limits assumed until the code is uploaded."""
     from gridspine.drivers.campus_study import grid_code_profiles
 
-    assert all("process" not in load_grid_code(p) for p in grid_code_profiles())
+    processes = {p: load_grid_code(p).get("process") for p in grid_code_profiles()}
+    assert processes == {
+        "eu_rfg_dcc_ce": None,
+        "generic_assumed": None,
+        "us_ieee2800_nerc": None,
+        "sagc_assumed": "trgc",
+    }
+    sagc = load_grid_code("sagc_assumed")
+    assert sagc["title"].startswith("SAGC (Saudi Arabian Grid Code), limits assumed")
+    limits = [v for v in sagc.values() if isinstance(v, dict)]
+    limits += [b for b in sagc["voltage_bands"]]
+    assert limits and all(lim.get("source") == "assumed" for lim in limits)
+
+
+def test_the_sagc_assumed_limits_stay_the_generic_profiles():
+    """
+    GRID-04a: until the code is uploaded, every SAGC limit is the generic profile's. Only the title,
+    the clause wording and ``process`` differ, so an edit to one profile's numbers fails here.
+    """
+
+    def numbers(p):
+        if isinstance(p, dict):
+            return {
+                k: numbers(v)
+                for k, v in p.items()
+                if k not in ("title", "clause", "process")
+            }
+        if isinstance(p, list):
+            return [numbers(v) for v in p]
+        return p
+
+    sagc = load_grid_code("sagc_assumed", raw=True)
+    assert sagc["process"] == "trgc"
+    assert numbers(sagc) == numbers(BASE)

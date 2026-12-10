@@ -36,7 +36,12 @@ _COMMENT_STATUS = {"type": "string", "enum": ["open", "responded", "closed"]}
 TOOLS = [
     _t(
         "grid_compliance_get",
-        "Read the grid-compliance tracker of the active project. Without code: "
+        "Read the grid-compliance tracker of the active project. The 25 TRGC deliverables apply only "
+        "when the project's grid code is SAGC/TRGC (applies, basis grid_code), or, for a project that "
+        "already held records before the grid code was a project setting, until one is set (basis "
+        "legacy_tracker); otherwise applies is false, every write tool is refused with gc_not_in_force, "
+        "and note says which grid code applies: say that, never offer the chain. Every answer carries "
+        "{applies, basis, grid_code, note}. Without code: "
         "{statuses, has_campus_input, deliverables: [{code, title, status, "
         "blocked_by, freeze_state, open_comments}]} for all 25 TRGC deliverables; "
         "a field left out is empty (no blockers, no freeze, no open comment). With code: that one deliverable in full: "

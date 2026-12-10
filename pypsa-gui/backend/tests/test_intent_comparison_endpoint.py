@@ -6,8 +6,11 @@ import time
 
 import pytest
 
+import routers.compare as compare_router
 from services.compare import intent_jobs
 from tests.test_intent_table import _result
+
+_REAL_INTENT_INPUTS = compare_router._intent_inputs
 
 INPUTS = {"link": "poc", "envelope": {"phases": [], "max": {}}, "ramp_mw_per_min": 10.0, "sk_mva": 1000.0,
           "pst_limit": 1.0, "transformer_library_mva": [50.0, 100.0]}
@@ -17,7 +20,7 @@ URL = "/api/projects/{}/intent-comparison"
 def stub_project_inputs(monkeypatch):
     """The stub network has no point-of-connection values or backup battery either: those have their own tests
     on the DC template (test_intent_comparison_dc_template.py). Here the request's inputs pass through as given."""
-    monkeypatch.setattr("routers.compare._intent_inputs", lambda row, project, n, cfg, req=None: (dict(req), {}))
+    monkeypatch.setattr("routers.compare._intent_inputs", lambda row, project, n, cfg, req=None, **kw: (dict(req), {}))
     monkeypatch.setattr("services.compare.intent_inputs.apply_pq", lambda n, inp: inp)
     monkeypatch.setattr("routers.compare._has_backup_reserve", lambda n: True)
 
@@ -252,3 +255,31 @@ def test_a_raw_profile_in_the_body_is_422(client, api_project):
     name = api_project()
     r = _post(client, name, [{"intent": "D"}, {"intent": "B"}], profile={"ride_through_transfer_counts": {"value": True}})
     assert r.status_code == 422
+
+
+def test_a_set_grid_code_that_no_longer_loads_does_not_refuse_a_body_that_names_one(
+    client, api_project, monkeypatch, _auth_db
+):
+    """GRID-04 S2: the body's grid code is the one the comparison uses; a missing set code does not 422 it."""
+    name = api_project()
+    monkeypatch.setattr("services.adequacy.sizing_loop_runner.run_sizing", lambda *a, **k: _result())
+    base = f"/api/campus-electrical/{name}/grid-codes"
+    assert client.post(f"{base}/drafts", json={"profile_id": "own_code"}).status_code == 200
+    pub = client.post(f"{base}/drafts/own_code/publish", json={"allow_unconfirmed": True})
+    assert pub.status_code == 200, pub.text
+    put = client.put(f"/api/campus-electrical/{name}/grid-code-setting", json={"profile": "own_code"})
+    assert put.status_code == 200, put.text
+    from sqlalchemy import select
+
+    from db.models import Project
+    from services import campus_electrical_service as ce
+
+    with _auth_db[1]() as db:
+        row = db.execute(select(Project).where(Project.name == name)).scalar_one()
+        (ce.grid_codes_dir(row) / "own_code.yaml").unlink()
+    assert client.get(f"/api/campus-electrical/{name}/grid-code-setting").json()["missing"] is True
+    # the real reader of the project's grid code; only the network-side resolution stays stubbed
+    monkeypatch.setattr("routers.compare._intent_inputs", _REAL_INTENT_INPUTS)
+    monkeypatch.setattr("services.compare.intent_inputs.resolve", lambda n, req, **kw: (dict(req), {}))
+    r = _post(client, name, [{"intent": "D"}, {"intent": "B"}], grid_code="eu_rfg_dcc_ce")
+    assert r.status_code == 202, r.text

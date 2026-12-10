@@ -23,6 +23,19 @@ baseline = gate.baseline
 helpers_state = gate.helpers_state
 world = gate.world
 
+
+@pytest.fixture(autouse=True)
+def _sagc(request):
+    """GRID-04: the TRGC chain is in force only under an SAGC/TRGC grid code."""
+    if "world" not in request.fixturenames:
+        return
+    w = request.getfixturevalue("world")
+    base = w["path"] if w["path"].is_dir() else w["path"].parent
+    d = base / "campus_electrical"
+    d.mkdir(parents=True, exist_ok=True)
+    (d / "grid_code.json").write_text(json.dumps({"profile": "sagc_assumed"}))
+
+
 WRITES = {
     "grid_compliance_set_status": {"code": "01", "status": "data"},
     "grid_compliance_set_data": {
@@ -251,4 +264,41 @@ def test_a_busy_tracker_lock_is_the_routes_typed_refusal(world, monkeypatch):
     assert (
         _kind(world, "grid_compliance_set_status", {"code": "01", "status": "data"})
         == "gc_tracker_busy"
+    )
+
+
+def test_a_write_tool_is_refused_when_the_chain_is_not_in_force(world):
+    """GRID-04: under a grid code that is not SAGC/TRGC, every write tool is refused with
+    gc_not_in_force, and the read tool says why in its note."""
+    base = world["path"] if world["path"].is_dir() else world["path"].parent
+    (base / "campus_electrical" / "grid_code.json").write_text(
+        json.dumps({"profile": "eu_rfg_dcc_ce"})
+    )
+    for tool, args in WRITES.items():
+        assert _kind(world, tool, args) == "gc_not_in_force", tool
+    state = _ok(world, "grid_compliance_get", {})
+    assert state["applies"] is False and state["note"].startswith(
+        "Grid compliance follows EU RfG"
+    )
+
+
+@pytest.mark.parametrize(
+    "profile, applies, basis",
+    [("sagc_assumed", True, "grid_code"), ("eu_rfg_dcc_ce", False, None)],
+)
+def test_the_one_deliverable_answer_says_whether_the_chain_is_in_force(
+    world, profile, applies, basis
+):
+    """GRID-04 (GK B): the with-code answer carries applies/basis/grid_code/note, as the full one does."""
+    base = world["path"] if world["path"].is_dir() else world["path"].parent
+    (base / "campus_electrical" / "grid_code.json").write_text(
+        json.dumps({"profile": profile})
+    )
+    got = _row(world, "01")
+    assert (got["applies"], got["basis"]) == (applies, basis)
+    assert got["grid_code"]
+    assert got["note"].startswith(
+        "The project's grid code is SAGC"
+        if applies
+        else "Grid compliance follows EU RfG"
     )

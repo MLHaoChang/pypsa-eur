@@ -1,6 +1,6 @@
 # Investment-case workbook: About says Project "(unsaved)" and the file is named investment_case_investment_case.xlsx
 
-Status: ready-for-agent
+Status: done (#2443; verified on master: the IC export route names the file and About after the open project, test_investment_case_routes)
 Severity: minor
 Area: reports (e2e walkthrough 2026-12-09)
 
