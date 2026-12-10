@@ -139,7 +139,11 @@ async function extraJourneys(ctx, t, projectName) {
     await L.chooseMode(ctx, 'Expert')
     await page.locator('[data-testid="flow-section-scenarios"]').getByText('Grid study', { exact: true }).first().click()
     const runStudyButton = page.getByRole('button', { name: 'Run study', exact: true })
-    await runStudyButton.click()
+    // A fresh template has no campus file: the study is offered once the file is drafted from Grid connection.
+    const draft = page.getByTestId('campus-draft-link')
+    await draft.or(runStudyButton).first().waitFor()
+    if (await draft.isVisible()) await draft.click()
+    await runStudyButton.click({ timeout: 60000 })
     await page.getByTestId('campus-run-outcome').waitFor({ timeout: 900000 })
     await runStudyButton.waitFor({ timeout: 900000 })
     await openResultsTab(ctx, 'AC power flow & grid', 'Grid code & connection')
