@@ -173,7 +173,10 @@ function gridPlan({ campus, notHub, count }: ChapterInputs['grid']): Omit<Chapte
   if (failed) return { label, value: '', state: 'unavailable', reason: failed, open }
   // The count is the backend's one grid-readiness count (coherence 07): its after-the-run rows are these checks.
   const after = count?.after_run
-  if (!after || after.state === 'not_run') {
+  if (after?.state === 'unreadable') {
+    return { label, value: '', state: 'unavailable', open, reason: 'The grid-check results could not be read: rerun the study.' }
+  }
+  if (!after || after.state === 'not_run' || after.pass == null || after.judged == null) {
     return { label, value: '', state: 'not_run', open,
       reason: 'The grid checks (voltage, loading, reactive power) have not run.' }
   }

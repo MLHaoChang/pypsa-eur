@@ -6,7 +6,7 @@ type Over = Partial<Omit<GridReadinessCount, 'text'>> & { text?: Partial<GridRea
 export function countFixture(over: Over = {}): GridReadinessCount {
   return {
     before_run: { red_flags: 2, unknown: 2, assumed: 3, pass: 1, pass_after_mitigation: 0, total: 5 },
-    after_run: { state: 'not_run', pass: 0, judged: 0, without_limit: 0, not_checked: 0 },
+    after_run: { state: 'not_run', pass: null, judged: null, without_limit: null, not_checked: null },
     ...over,
     text: {
       guided: '2 things to look at, 2 not yet known · grid checks fill in after the run',

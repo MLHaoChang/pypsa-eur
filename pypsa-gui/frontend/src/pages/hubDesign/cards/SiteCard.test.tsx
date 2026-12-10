@@ -258,6 +258,9 @@ describe('SiteCard connection limit on a staged site (template-e2e 02b)', () => 
     mount()
     await waitFor(() => expect(text('hub-site-connection-limit-2027')).toBe('2027: 15'))
     expect(text('hub-site-connection-limit-2035')).toBe('2035: varies 30–40')
+    // exactly one row per period, and the energization schedule is not a second line
+    expect(screen.getAllByTestId(/^hub-site-connection-limit-\d{4}$/)).toHaveLength(2)
+    expect(screen.queryByText(/Energization schedule/)).toBeNull()
     expect(text('hub-site-connection-limit')).toMatch(/^✓Connection limit \(MW\):/)
     expect(screen.getByTestId('hub-site-connection-limit-edit')).toBeTruthy()
   })

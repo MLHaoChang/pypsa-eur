@@ -1094,8 +1094,9 @@ export interface GridReadiness {
 export interface GridReadinessCount {
   before_run: { red_flags: number; unknown: number; assumed: number; pass: number
     pass_after_mitigation: number; total: number }
-  after_run: { state: 'not_run' | 'ready' | 'stale'; pass: number; judged: number
-    without_limit: number; not_checked: number }
+  /** Figures are null until a run is read: not judged is never 0. */
+  after_run: { state: 'not_run' | 'ready' | 'stale' | 'unreadable'; pass: number | null; judged: number | null
+    without_limit: number | null; not_checked: number | null }
   text: { guided: string; expert: string; headline: string }
 }
 

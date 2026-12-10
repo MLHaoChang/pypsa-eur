@@ -3096,7 +3096,8 @@ def _plural(n: int, one: str, many: str) -> str:
     return f"{n} {one if n == 1 else many}"
 
 
-def readiness_count(summary: dict, after_run_rows: list[dict] | None, *, stale: bool = False) -> dict:
+def readiness_count(summary: dict, after_run_rows: list[dict] | None, *, stale: bool = False,
+                    unreadable: bool = False) -> dict:
     """The one grid-readiness count (coherence 07, DC-COH-D3 (a)), built once for
     Guided section 3, the Expert Issues scorecard, the Results Summary and the
     Guided results line.
@@ -3111,8 +3112,10 @@ def readiness_count(summary: dict, after_run_rows: list[dict] | None, *, stale: 
     before = {"red_flags": s["red_flags"], "unknown": s["unknown"], "assumed": s["assumed"],
               "pass": s["pass"], "pass_after_mitigation": s["pass_after_mitigation"], "total": total}
     rows = after_run_rows or []
-    if not rows:
-        after = {"state": "not_run", "pass": 0, "judged": 0, "without_limit": 0, "not_checked": 0}
+    if unreadable or not rows:
+        # Not judged is not zero: every figure is None, never 0 (GK B4); an unreadable run says so.
+        after = {"state": "unreadable" if unreadable else "not_run", "pass": None, "judged": None,
+                 "without_limit": None, "not_checked": None}
     else:
         judged = [r for r in rows if r.get("status_with_measures") != "unknown"]
         no_limit = sum(r.get("status_with_measures") == "unknown" and r.get("detail") == NO_LIMIT_DETAIL
@@ -3120,8 +3123,10 @@ def readiness_count(summary: dict, after_run_rows: list[dict] | None, *, stale: 
         after = {"state": "stale" if stale else "ready",
                  "pass": sum(r.get("status_with_measures") == "pass" for r in judged), "judged": len(judged),
                  "without_limit": no_limit, "not_checked": len(rows) - len(judged) - no_limit}
-    late = ("grid checks fill in after the run" if after["state"] == "not_run"
-            else f"grid checks after the run: {after['pass']} of {after['judged']} pass")
+    late = {"not_run": "grid checks fill in after the run",
+            "unreadable": "grid checks could not be read: rerun the study",
+            "stale": f"grid checks after the run (out of date): {after['pass']} of {after['judged']} pass",
+            "ready": f"grid checks after the run: {after['pass']} of {after['judged']} pass"}[after["state"]]
     mitig = f" · {s['pass_after_mitigation']} pass after battery/UPS" if s["pass_after_mitigation"] else ""
     flags = _plural(s["red_flags"], "red flag", "red flags")
     text = {
@@ -3133,10 +3138,12 @@ def readiness_count(summary: dict, after_run_rows: list[dict] | None, *, stale: 
     return {"before_run": before, "after_run": after, "text": text}
 
 
-def _campus_after_run(project) -> tuple[list[dict] | None, bool]:
+def _campus_after_run(project) -> tuple[list[dict] | None, bool, bool]:
     """The campus run's PCC grid-check rows (with the proposed measures when it
-    invested) and whether the run is stale; ``(None, False)`` with no run. Read
-    only: no campus directory is made for a project that never had one."""
+    invested), whether the run is stale and whether its table could not be read;
+    ``(None, False, False)`` with no run. The invested table is preferred, as
+    the results panel shows it. Read only: no campus directory is made for a
+    project that never had one."""
     import pandas as pd
     from gridspine.drivers import campus_study as cs
     from services import campus_electrical_service as ce, project_registry
@@ -3147,10 +3154,10 @@ def _campus_after_run(project) -> tuple[list[dict] | None, bool]:
         if f.is_file():
             try:
                 rows = pd.read_csv(f).fillna("").to_dict("records")
-            except (OSError, ValueError):
-                return None, False
-            return rows, bool(rows) and ce._stale(project, d)
-    return None, False
+            except (OSError, ValueError, pd.errors.ParserError):
+                return None, False, True
+            return rows, bool(rows) and ce._stale(project, d), False
+    return None, False, False
 
 
 def grid_readiness_for(project, profile: str | None = None, *, source: str = "live") -> dict:
@@ -3173,8 +3180,8 @@ def grid_readiness_for(project, profile: str | None = None, *, source: str = "li
     # SCORECARD-STALE-1: whether this profile is still the code the last campus run was held to.
     out["profile"]["since_run"] = ce.grid_code_since_run(project, profile)
     # Coherence 07: the one count; the campus run's PCC grid checks are its after-the-run rows.
-    after_rows, after_stale = _campus_after_run(project)
-    out["count"] = readiness_count(out["summary"], after_rows, stale=after_stale)
+    after_rows, after_stale, after_unreadable = _campus_after_run(project)
+    out["count"] = readiness_count(out["summary"], after_rows, stale=after_stale, unreadable=after_unreadable)
     return out
 
 
