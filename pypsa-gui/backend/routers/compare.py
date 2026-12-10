@@ -648,13 +648,15 @@ def _plain_refusal(line: str) -> str:
     return next((v for k, v in _PLAIN_REFUSALS.items() if line.startswith(k)), line)
 
 
-def _intent_inputs(row, project, network, config, req: dict | None = None, link: str | None = None):
+def _intent_inputs(row, project, network, config, req: dict | None = None, link: str | None = None,
+                   grid_code: str | None = None):
     """`intent_inputs.resolve` (or, without `req`, `defaults`) on the project's own ramp limit (the grid-readiness
-    scorecard's row) and stored DC load envelope, at the project's discount rate."""
+    scorecard's row) and stored DC load envelope, at the project's discount rate. The scorecard is read under
+    `grid_code` when the request names one (GRID-04), else under the project's grid code."""
     from services.adequacy.grid_readiness import grid_readiness_for
     from services.dc_load_profile import read_envelope
 
-    card = grid_readiness_for(row)
+    card = grid_readiness_for(row, grid_code)
     ramp = next((r for r in card.get("rows", []) if r.get("id") == "ramp_rate"), None)
     kw = dict(ramp_row=ramp, envelope=read_envelope(project.directory), rate=float(config.discount_rate))
     if req is None:
@@ -731,7 +733,7 @@ def post_intent_comparison(
     try:
         # Walkthrough bugs 05/06: the link, ramp, envelope and PoC values the request leaves out come from the
         # project (`intent_inputs.resolve`, the ladder GET .../defaults shows); the PoC values tag this copy only.
-        resolved, sources = _intent_inputs(row, project, network, config, body.inputs)
+        resolved, sources = _intent_inputs(row, project, network, config, body.inputs, grid_code=body.grid_code)
         sizing = intent_inputs.apply_pq(network, resolved)
         # AS-17b: the PoC X/R resolved once (request, else the project's, else assumed); the pre-check and every
         # intent's run take the same inputs.

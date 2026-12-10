@@ -1,0 +1,16 @@
+{
+ "limitations": [
+  {
+   "method": "GET",
+   "path": "/api/campus-electrical/{name}/grid-code-setting",
+   "reason": "held-by-spec",
+   "issue": ".scratch/walkthroughs/e2e-2026-12-09/grid/issues/04c-grid-code-setting-in-chat.md"
+  },
+  {
+   "method": "PUT",
+   "path": "/api/campus-electrical/{name}/grid-code-setting",
+   "reason": "held-by-spec",
+   "issue": ".scratch/walkthroughs/e2e-2026-12-09/grid/issues/04c-grid-code-setting-in-chat.md"
+  }
+ ]
+}
