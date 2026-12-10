@@ -189,7 +189,7 @@ def _about(ws, inp: WorkbookInputs, statuses: list[tuple[str, str, str]], figs) 
     heading(ws, r, ["Result view", "Card", "In this workbook"])
     for view_id, card, status in statuses:
         r += 1
-        put(ws, r, 1, result_view(view_id).label)
+        put(ws, r, 1, registry.workbook_label(result_view(view_id)))
         put(ws, r, 2, card)
         put(ws, r, 3, status)
     width(ws, {"A": 28, "B": 90, "C": 60})

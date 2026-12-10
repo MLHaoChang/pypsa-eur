@@ -3,7 +3,7 @@
 
 # 59 — `test_ac_pf_second_run.py` describes the pre-PF-SAVE-1 flow
 
-Status: ready-for-agent
+Status: done
 Model: claude-sonnet-5-5
 Review: GK A
 Blocked by: none

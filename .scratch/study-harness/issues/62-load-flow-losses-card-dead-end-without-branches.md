@@ -3,7 +3,7 @@
 
 # 62 Load flow "Transmission losses" card on a network with no branches says "Not modelled … Turn on in Solver settings", a dead end
 
-Status: ready-for-agent
+Status: done
 Model: claude-sonnet-5-5
 Review: UX
 Blocked by: none
