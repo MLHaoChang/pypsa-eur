@@ -3,7 +3,7 @@
 
 # 14b Island readers for a campus drafted as deployment units
 
-Status: ready-for-agent
+Status: done
 Review: GK A
 Blocked by: 14 S2 (expanded campus net)
 Confidentiality: SAGC-1. Public standards and generic engineering only.
