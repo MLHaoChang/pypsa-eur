@@ -11,8 +11,10 @@ the handler's result:
   parsed here (stamps and values, through the library's own parser and the call's `timezone`);
 - the profile store: `llm_config.load_profiles()` before and after.
 
-Extra edits: any other Library series that changed or appeared; any profile
-other than the requested one that changed, appeared or vanished.
+Extra edits: any other Library series that changed or appeared; any profile,
+the requested one included, whose stored digest changed, appeared or vanished.
+`note()` parses the upload before the handler's `read_capped`; that parse is
+bounded by `parse_upload`'s max_points.
 """
 
 from __future__ import annotations
@@ -202,6 +204,6 @@ def project(note_: dict | None) -> dict:
 def project_raised(note_: dict | None) -> dict:
     """A call whose handler raised: failed only when the store is unchanged."""
     verdict = classify(note_, read(note_))
-    if verdict["outcome"] == "failed" or verdict.get("reason") == "not_stored":
+    if verdict["outcome"] == "failed":
         return {"outcome": "failed", "reason": None}
     return {"outcome": "uncertain", "reason": "changed_before_error"}

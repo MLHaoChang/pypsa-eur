@@ -102,7 +102,8 @@ def test_an_unreadable_upload_reads_uncertain(lib):
     note = outcomes.note_write(
         "import_library_series", {"file_id": "nope", "name": "spot"}
     )
-    assert outcomes.project_write(note)["reason"] == "no_submission"
+    out = outcomes.project_write(note)
+    assert out["outcome"] == "uncertain" and out["reason"] == "no_submission", out
 
 
 # ── set_active_profile ──────────────────────────────────────────────────────
@@ -209,3 +210,97 @@ def test_a_zone_beside_naive_timestamps_reads_no_note(lib):
     )
     assert note.get("error")
     assert outcomes.project_write(note)["reason"] == "no_submission"
+
+
+# ── GK B asks on 2980626b ───────────────────────────────────────────────────
+
+
+def _synthetic(expected, stored, before=None, after=None, name="spot"):
+    note = {
+        "tool": "import_library_series",
+        "name": name,
+        "expected": expected,
+        "before": before or {},
+    }
+    read = {
+        "after": after if after is not None else {name: ("v1", "h1")},
+        "stored": stored,
+    }
+    return note, read
+
+
+def _hourly(values):
+    return pd.Series(
+        values, index=pd.date_range("2030-01-01", periods=len(values), freq="h")
+    )
+
+
+def test_a_store_read_that_raises_reads_uncertain(lib, monkeypatch):
+    note = _lib_note(lib)
+
+    def boom(*a, **k):
+        raise RuntimeError("store down")
+
+    monkeypatch.setattr(library_readback, "_library", boom)
+    assert library_readback.read(note) == {"error": "readback_failed"}
+    out = outcomes.project_write(note)
+    assert out["outcome"] == "uncertain" and out["reason"] == "readback_failed", out
+
+
+def test_a_value_just_over_the_relative_tolerance_is_not_completed():
+    exp = _hourly([100.0, 200.0])
+    over = _hourly([100.0 * (1 + 2e-9), 200.0])
+    note, read = _synthetic(exp, over, before={"spot": ("v0", "h0")})
+    out = library_readback.classify(note, read)
+    assert out["reason"] == "not_as_requested" and out["outcome"] == "uncertain", out
+    within = _hourly([100.0 * (1 + 5e-10), 200.0])
+    note, read = _synthetic(exp, within)
+    assert library_readback.classify(note, read)["outcome"] == "completed"
+
+
+def test_a_value_just_over_the_absolute_tolerance_is_not_completed():
+    exp = _hourly([0.0, 1.0])
+    over = _hourly([1e-11, 1.0])
+    note, read = _synthetic(exp, over)
+    assert library_readback.classify(note, read)["reason"] == "not_as_requested"
+    within = _hourly([5e-13, 1.0])
+    note, read = _synthetic(exp, within)
+    assert library_readback.classify(note, read)["outcome"] == "completed"
+
+
+def test_a_switch_that_changed_the_store_but_left_another_profile_active(profiles):
+    note = outcomes.note_write("set_active_profile", {"profile_id": "anthropic-opus"})
+    read = library_readback.read(note)
+    read["after"]["profiles"]["anthropic-sonnet"] = "changed"
+    out = library_readback.classify(note, read)
+    assert out["outcome"] == "uncertain" and out["reason"] == "not_as_requested", out
+
+
+def test_nothing_stored_beside_another_changed_series_reads_uncertain():
+    exp = _hourly([1.0, 2.0])
+    note, read = _synthetic(
+        exp, None, before={"other": ("v1", "h1")}, after={"other": ("v2", "h2")}
+    )
+    out = library_readback.classify(note, read)
+    assert out["outcome"] == "uncertain" and out["reason"] == "not_stored", out
+    assert out["paths_extra"] == ["/library/other"]
+    # with the store untouched it is a plain failure
+    note, read = _synthetic(exp, None, after={})
+    out = library_readback.classify(note, read)
+    assert out["outcome"] == "failed" and out["reason"] == "not_stored", out
+
+
+def test_a_raised_import_that_changed_another_series_reads_uncertain():
+    exp = _hourly([1.0, 2.0])
+    note, read = _synthetic(
+        exp, None, before={"other": ("v1", "h1")}, after={"other": ("v2", "h2")}
+    )
+    import unittest.mock as m
+
+    with m.patch.object(library_readback, "read", return_value=read):
+        out = library_readback.project_raised(note)
+    assert out == {"outcome": "uncertain", "reason": "changed_before_error"}, out
+
+
+def test_the_store_tools_are_write_tools():
+    assert outcomes.STORE_TOOLS <= outcomes.WRITE_TOOLS
