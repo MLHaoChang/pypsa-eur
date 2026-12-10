@@ -177,8 +177,8 @@ export function StudyBasisTable() {
                       {id in held && (
                         // The row offers no Change, so it says where the value is changed (UX 44).
                         <button type="button" data-testid={`study-basis-row-${id}-grid-code`}
-                          onClick={openGridCodeFromBasis}
-                          className="text-accent hover:underline">Change the grid code in Grid connection ›</button>
+                          onClick={openGridCodeFromBasis} title="Change the grid code in Grid connection"
+                          className="block max-w-full truncate text-left text-accent hover:underline">Change the grid code in Grid connection ›</button>
                       )}
                       {setAside[id] && (
                         <div className="truncate" data-testid={`study-basis-row-${id}-set-aside`}>
