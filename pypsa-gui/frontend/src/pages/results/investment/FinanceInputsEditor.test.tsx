@@ -10,7 +10,8 @@ import { useUIStore } from '../../../store/uiStore'
 import { financeApi, SolverInFlightError, StaleEditError } from '../../../api/finance'
 import { commercialApi } from '../../../api/commercial'
 import type { FinanceInputs } from '../../../api/types'
-import FinanceInputsEditor, { targetIrrHint } from './FinanceInputsEditor'
+import FinanceInputsEditor from './FinanceInputsEditor'
+import { shareBoundWords } from './financeModel'
 import { expectAllButtonsNamed } from '../../../test-utils/accessibleName'
 import { RATE_WORDS } from '../../economics/rateWords'
 
@@ -368,9 +369,13 @@ describe('FinanceInputsEditor', () => {
     expect((screen.getByRole('button', { name: 'Save the finance inputs' }) as HTMLButtonElement).disabled).toBe(true)
   })
 
-  it('a target IRR of 1 or more is a percentage typed as a share: the hint says so (finance-2 walk)', () => {
-    expect(targetIrrHint(0.08)).toBe('(share)')
-    expect(targetIrrHint(null)).toBe('(share)')
-    expect(targetIrrHint(8)).toBe('Enter a share: 0.08 is 8 %. 8 would be 800 %.')
+  it('the server\'s share bounds read in %, field first', () => {
+    expect(shareBoundWords('debt.0.upfront_fee', 'Input should be less than or equal to 1'))
+      .toBe('Upfront fee: at most 100 %.')
+    expect(shareBoundWords('degradation_by_asset', "Value error, degradation for 'pv' must be rates in [0, 1)"))
+      .toBe('Degradation, pv: from 0 to under 100 % a year.')
+    expect(shareBoundWords('incentives.0', 'Value error, incentive_rate_above_one: a itc rate is a share of the eligible basis (≤ 1), got 8.0'))
+      .toBe('Incentive rate: at most 100 % of the eligible basis.')
+    expect(shareBoundWords('tax_pack_id', 'some other message')).toBe('some other message')
   })
 })

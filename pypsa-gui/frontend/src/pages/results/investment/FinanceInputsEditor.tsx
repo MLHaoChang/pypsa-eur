@@ -63,13 +63,6 @@ function Row({ label, hint, errors, children }: {
   )
 }
 
-/** A share, said so; a value of 1 or more is a percentage typed as a share, so say what it means. */
-export function targetIrrHint(v: unknown): string {
-  return typeof v === 'number' && v >= 1
-    ? `Enter a share: 0.08 is 8 %. ${v} would be ${Math.round(v * 100)} %.`
-    : '(share)'
-}
-
 function NumField({ label, hint, value, onChange, errors, int }: {
   label: string; hint?: string; value: unknown; onChange: (v: number | null) => void
   errors: string[]; int?: boolean
@@ -209,14 +202,16 @@ function AssetMap({ title, noun, path, map, kind, onChange, errors, report, asse
       {entries.length === 0 && <p className="text-muted">None stated.</p>}
       {entries.map(([asset, v]) => (
         <div key={asset} className="flex items-start gap-2">
-          <Row label={`${title}, ${asset}`} errors={errorsFor(errors, `${path}.${asset}`)}>
-            {a => valueControl(asset, v, a)}
-          </Row>
-          {kind === 'text' && typeof v === 'string' && v.trim() !== '' && (
-            <span className="text-muted self-center" data-testid={`class-words-${asset}`}>
-              {depreciationName(v) ?? 'Unrecognised class'} · Source: <code>{v.trim()}</code>
-            </span>
-          )}
+          <div className="space-y-0.5">
+            <Row label={`${title}, ${asset}`} errors={errorsFor(errors, `${path}.${asset}`)}>
+              {a => valueControl(asset, v, a)}
+            </Row>
+            {kind === 'text' && typeof v === 'string' && v.trim() !== '' && (
+              <div className="text-muted" data-testid={`class-words-${asset}`}>
+                {depreciationName(v) ?? 'Unrecognised class'} · Source: <code>{v.trim()}</code>
+              </div>
+            )}
+          </div>
           <button type="button" className={ACTION} aria-label={`Remove ${title}, ${asset}`}
                   onClick={() => put(asset, undefined)}>Remove</button>
         </div>
@@ -295,18 +290,18 @@ function TrancheEditor({ t, i, set, remove, errors, report }: {
         <>
           <NumField label={`${name} DSCR target`} hint="(> 1)" value={t.dscr_target} errors={e('dscr_target')}
                     onChange={v => f('dscr_target', v)} />
-          <NumField label={`${name} maximum gearing`} hint="(share, optional cap)" value={t.max_gearing}
+          <PctField label={`${name} maximum gearing`} hint="(optional cap)" value={t.max_gearing}
                     errors={e('max_gearing')} onChange={v => f('max_gearing', v)} />
         </>
       ) : (
         <>
           <SelectField label={`${name} sizing`} value={sizing} errors={[]} empty="(choose)"
-                       options={[['amount', 'an amount'], ['gearing', 'a gearing share']]}
+                       options={[['amount', 'an amount'], ['gearing', 'a gearing in %']]}
                        onChange={setSizing} />
           {sizing === 'amount'
             ? <NumField label={`${name} amount`} value={t.amount} errors={e('amount')}
                         onChange={v => f('amount', v)} />
-            : <NumField label={`${name} gearing`} hint="(share of the base)" value={t.gearing}
+            : <PctField label={`${name} gearing`} hint="(of the base)" value={t.gearing}
                         errors={e('gearing')} onChange={v => f('gearing', v)} />}
         </>
       )}
@@ -355,8 +350,14 @@ function IncentiveEditor({ inc, i, set, remove, errors, report }: {
       <SelectField label={`${name} kind`} value={inc.kind} errors={e('kind')} empty="(choose)"
                    options={INCENTIVE_KINDS.map(k => [k, k.replace(/_/g, ' ')])}
                    onChange={v => f('kind', v ?? undefined)} />
-      <NumField label={`${name} rate`} hint="(share of the basis; per MWh for a PTC)" value={inc.rate}
-                errors={e('rate')} onChange={v => f('rate', v)} />
+      {inc.kind === 'ptc'
+        ? <NumField label={`${name} rate (currency per MWh)`} value={inc.rate}
+                    errors={e('rate')} onChange={v => f('rate', v)} />
+        : inc.kind === 'itc' || inc.kind === 'grant'
+          ? <PctField label={`${name} rate`} hint="(of the eligible basis)" value={inc.rate}
+                      errors={e('rate')} onChange={v => f('rate', v)} />
+          : <NumField label={`${name} rate`} value={inc.rate} errors={e('rate')}
+                      onChange={v => f('rate', v)} />}
       <NumField label={`${name} amount`} hint="(ITC cap or grant sum)" value={inc.amount}
                 errors={e('amount')} onChange={v => f('amount', v)} />
       {grant && (
@@ -566,7 +567,7 @@ function Form({ d, set, errors, report, assets }: {
             <TextField label="PPA contract" hint="(blank: the case's single owner-sold PPA)"
                        value={sp.contract_id} errors={e('solve_ppa.contract_id')}
                        onChange={v => set('solve_ppa', withKey(sp, 'contract_id', v))} />
-            <NumField label={figureName('target_equity_irr')} hint={targetIrrHint(sp.target_irr)} value={sp.target_irr}
+            <PctField label={figureName('target_equity_irr')} value={sp.target_irr}
                       errors={e('solve_ppa.target_irr')}
                       onChange={v => set('solve_ppa', withKey(sp, 'target_irr', v))} />
             <NumField label="Target year" hint="(operating year)" int value={sp.target_year}

@@ -93,12 +93,33 @@ export function errorKey(loc: Array<string | number>): string {
   return rest.join('.')
 }
 
+const BOUND_LABELS: Array<[RegExp, string]> = [
+  [/(^|\.)upfront_fee$/, 'Upfront fee'], [/(^|\.)commitment_fee$/, 'Commitment fee'],
+  [/(^|\.)max_gearing$/, 'Maximum gearing'], [/(^|\.)gearing$/, 'Gearing'],
+  [/^state_rate$/, 'State / provincial rate'],
+]
+
+/** The server's bounds on shares, said in % with the field first (the stored value stays a share).
+ *  Any other message is returned as it came. */
+export function shareBoundWords(key: string, msg: string): string {
+  const m = msg.replace(/^Value error, /, '')
+  if (/incentive_rate_above_one/.test(m)) return 'Incentive rate: at most 100 % of the eligible basis.'
+  const asset = m.match(/^degradation for '([^']*)' must be rates in \[0, 1\)/)
+  if (asset) return `Degradation, ${asset[1]}: from 0 to under 100 % a year.`
+  if (/must be rates in \[0, 1\)/.test(m)) return 'Degradation: from 0 to under 100 % a year.'
+  if (/less than or equal to 1$/.test(m)) {
+    const label = BOUND_LABELS.find(([re]) => re.test(key))?.[1]
+    if (label) return `${label}: at most 100 %.`
+  }
+  return msg
+}
+
 /** A 422 `detail` by field key: pydantic's list of `{loc, msg}` (FastAPI's
  *  body validation), the route's `{code, message, errors: [{loc, msg}]}`, or
  *  a `{code, message}` / string refusal (the form's own, key ''). */
 export function financeErrors(detail: unknown): Record<string, string[]> {
   const out: Record<string, string[]> = {}
-  const push = (k: string, m: string) => { (out[k] ??= []).push(m) }
+  const push = (k: string, m: string) => { (out[k] ??= []).push(shareBoundWords(k, m)) }
   const list = (items: unknown[]) => {
     for (const e of items as Array<{ loc?: Array<string | number>; msg?: string } | string>) {
       if (typeof e === 'string') push('', e)

@@ -6,9 +6,9 @@ const years = (n: string) => `${n} year${n === '1' ? '' : 's'}`
 const FORMS: Array<[RegExp, (m: RegExpMatchArray) => string]> = [
   [/^macrs_(\d+)$/, m => `US MACRS, ${years(m[1])}, half-year convention`],
   [/^sl_(\d+)$/, m => `Straight-line over ${years(m[1])}, half-year convention`],
-  [/^afa_(\d+)$/, m => `Straight-line over ${years(m[1])}, pro rata by month from COD`],
+  [/^afa_(\d+)$/, m => `Straight-line over ${years(m[1])}, pro rata by month from the commercial operation date`],
   [/^slm_(\d+)$/, m => `Straight-line over ${years(m[1])}, time-proportional`],
-  [/^db_([\d.]+)_(\d+)$/, m => `Declining balance at ${m[1]}, then straight-line, over ${years(m[2])}`],
+  [/^db_([\d.]+)_(\d+)$/, m => `Declining balance at ${Number((parseFloat(m[1]) * 100).toPrecision(8))} %, then straight-line, over ${years(m[2])}`],
   [/^cca_(.+)$/, m => `Canadian CCA, class ${m[1]}`],
 ]
 
