@@ -3091,8 +3091,8 @@ def grid_readiness(project_dir, network, profile_id: str, *, profile_dirs=(),
 def grid_readiness_for(project, profile: str | None = None, *, source: str = "live") -> dict:
     """The scorecard of a registered project: its network, its published
     grid codes, and the active session's reliability study when this project
-    is the active one. ``profile`` defaults to the campus study's last-run
-    profile, else its default. ``source="live"`` (the screen) reads the loaded
+    is the active one. ``profile`` defaults to the project's grid code
+    (``grid_code_setting.resolve``). ``source="live"`` (the screen) reads the loaded
     network when the project is loaded, unsaved edits included (DC
     grid-readiness walkthrough 04); ``"saved"`` (the report, whose other
     chapters read the saved project) reads the saved file only. The answer's
@@ -3163,8 +3163,26 @@ def _project_inputs(project, profile: str | None, source: str):
     d = project_registry.project_dir(project)
     codes = d / ce.SUBDIR / ce.GRID_CODES_SUBDIR
     if profile is None:
-        saved = _read_json(d / ce.SUBDIR / ce.SETTINGS_FILE)
-        profile = (saved or {}).get("profile") or ce.DEFAULTS["profile"]
+        # GRID-04: the project's grid code (its setting, else the last run's, else the default).
+        from services import grid_code_setting
+
+        code = grid_code_setting.resolve(project)
+        if code["unreadable"]:
+            raise HTTPException(status_code=422, detail={
+                "error_kind": "grid_code_setting_unreadable", "message": code["unreadable"]})
+        if code["missing"] and code["source"] == "set":
+            # G4-2: the project's own setting no longer loads: named as the setting, never replaced.
+            raise HTTPException(status_code=422, detail={
+                "error_kind": "unknown_grid_code_profile",
+                "message": f"The project's grid code {code['id']} is not found: it was deleted or renamed. "
+                           "Set the grid code again in Connection."})
+        if code["source"] == "set":
+            profile = code["id"]
+        else:
+            # No code set: the last run's, read as before GRID-04 (G4-5), so a saved settings file that is not
+            # a record is named as unreadable rather than taken as "no last run".
+            saved = _read_json(d / ce.SUBDIR / ce.SETTINGS_FILE)
+            profile = (saved or {}).get("profile") or ce.DEFAULTS["profile"]
     known = _known_profiles(codes)
     if known is not None and profile not in known:
         raise HTTPException(status_code=422, detail={

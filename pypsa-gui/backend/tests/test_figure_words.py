@@ -344,6 +344,7 @@ FIGURE_NAMES = {
     "expected_shortfall": "Expected shortfall",
     "screening_shortfall": "Screening expected shortfall over the modelled horizon (COPT)",
     "screening_eue": "Screening expected unserved energy over the modelled horizon (COPT)",
+    "cfe_score": "Carbon-free energy (CFE) score",
     "project_npv": "Project NPV at the WACC, after tax (unlevered)",
     "project_npv_pre_tax": "Project NPV at the WACC, before tax (unlevered)",
     "project_irr": "Project IRR, after tax (unlevered)",

@@ -106,15 +106,15 @@
     },
     {
       "item": "island sidecar",
-      "note": "the campus run's island checks and the report's islanding chapter read it",
+      "note": "the run's island checks and the report's islanding chapter read it",
       "source": "assumed",
       "value": "seamless: the batteries form the island and carry the 40 MW process load; no genset, no UPS"
     },
     {
       "item": "island unit data",
-      "note": "demo values copied from the data center and gridspine, not from a datasheet or a grid code",
+      "note": "demo values from the default battery and grid-following settings, not from a datasheet or a grid code",
       "source": "assumed",
-      "value": "batteries: the data center's bess_new block (droop 4 %, tau_f 0.1 s, i_max 1.2 pu, k_gfm_min 1.0, pf 0.95); fuel cell, wind and PV: gridspine's drafted grid-following default (Q(U), pf 0.95); the data center's frequency limits; sustained 1 h, bridge 600 s"
+      "value": "batteries: the default grid-forming battery block (droop 4 %, tau_f 0.1 s, i_max 1.2 pu, k_gfm_min 1.0, pf 0.95); fuel cell, wind and PV: the drafted grid-following default (Q(U), pf 0.95); the default frequency limits; sustained 1 h, bridge 600 s"
     },
     {
       "item": "island rows",
@@ -128,7 +128,7 @@
       "field": "connection_ramp",
       "item": "connection_ramp",
       "label": "Connection ramp limit",
-      "note": "assumed: 10% of the 200 MW connection per minute; RfG/DCC set no ramp limit for a demand facility, so this is a placeholder of the order a network operator writes into a connection offer for large loads",
+      "note": "assumed: 10% of the 200 MW connection per minute; RfG/DCC set no ramp limit for a load connection, so this is a placeholder of the order a network operator writes into a connection offer for large loads",
       "panel": null,
       "section": "connection",
       "source": "assumed",

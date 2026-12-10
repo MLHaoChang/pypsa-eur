@@ -355,6 +355,13 @@ def _load_profile(name: str) -> dict:
     return _grid_codes().load_grid_code(name)
 
 
+def _load_project_profile(name: str, profile_dirs=()) -> dict:
+    """``_load_profile``, or a project's published profile when ``profile_dirs`` is given (GRID-04)."""
+    if not profile_dirs:
+        return _load_profile(name)
+    return _grid_codes().load_grid_code(name, extra_dirs=profile_dirs)
+
+
 def _from_limit(profile: dict, lim: Mapping, value: Any, unit: str, rule: str) -> dict:
     """One profile limit as a criterion: ``code`` cites the profile and clause;
     ``assumed`` (and ``extracted``, not yet confirmed) is a user choice whose
@@ -543,12 +550,17 @@ def _boundary_default(template: Mapping, archetype: str) -> dict:
 
 
 def default_basis(
-    template: Mapping | None, solver_config: Mapping | None = None
+    template: Mapping | None,
+    solver_config: Mapping | None = None,
+    frequency_profile: str = FREQUENCY_PROFILE,
+    profile_dirs=(),
 ) -> dict:
     """The basis a project starts from, built without user input from its
     template marker (``eh_template.json``, None without one) and its solver
     settings: power quality and the voltage band from the ``PQ_PROFILE``
-    grid-code profile, the frequency band from ``FREQUENCY_PROFILE``, the
+    grid-code profile, the frequency band from ``frequency_profile`` (the
+    project's grid code when one is set and states the band, else
+    ``FREQUENCY_PROFILE``), the
     ramp limit from the template's ledger, availability and the grid role
     from the project's reliability goal (``reliability_goal.effective_goal``)
     and CO2, CFE and the cost basis from the solver settings. A setting that
@@ -559,10 +571,31 @@ def default_basis(
     config = dict(solver_config or {})
     goal = effective_goal(config, template)
     pq = study_limits(_load_profile(PQ_PROFILE))
-    freq = study_limits(_load_profile(FREQUENCY_PROFILE))
+    freq = study_limits(_load_project_profile(frequency_profile, profile_dirs))
+    if "frequency_band" not in freq and frequency_profile != FREQUENCY_PROFILE:
+        # GRID-04: the project's code states no continuous band in the form read here (only "<a>-<b> Hz
+        # unlimited" is). The band stays FREQUENCY_PROFILE's, as before the setting, but as an assumed
+        # user choice whose note says so, never a cite of either code (GK A).
+        set_title = _load_project_profile(frequency_profile, profile_dirs).get(
+            "title", frequency_profile
+        )
+        fallback = _load_profile(FREQUENCY_PROFILE)
+        frequency_profile, freq = FREQUENCY_PROFILE, study_limits(fallback)
+        if "frequency_band" in freq:
+            band = {
+                k: v
+                for k, v in freq["frequency_band"].items()
+                if k not in ("cite", "note")
+            }
+            freq["frequency_band"] = {
+                **band,
+                "source": USER_CHOICE,
+                "note": f"{set_title} states no continuous frequency band; the band is "
+                f"{fallback.get('title', FREQUENCY_PROFILE)}'s (assumed).",
+            }
     _need(
         "frequency_band" in freq,
-        f"the {FREQUENCY_PROFILE} profile no longer states its continuous frequency band",
+        f"the {frequency_profile} profile no longer states its continuous frequency band",
     )
     criteria = {
         "availability": availability_criterion(goal),

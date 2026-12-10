@@ -148,6 +148,9 @@ TABLE: tuple[Entry, ...] = (
             "run/campus_compliance_invested.csv",
             "run/campus_invest_scope.json",
             "island_study.json",
+            # The project's grid code (GRID-04). Bundle only like the rest of the campus study: a fork,
+            # Save-As or snapshot falls back to the last run or the default until campus files travel there.
+            "grid_code.json",
             # The background harmonics measurement the user uploaded, and its record (grid-compliance 29).
             "background/measurement.csv",
             "background/meta.json",

@@ -52,6 +52,9 @@ from services.reports import formatting as F
 from services.reports.docx_writer import SECTION_TITLES
 from services.reports.evidence import (
     NO_DATA_HINTS,
+    NO_STUDY_HINT_DISPLAY,
+    SUMMARY_FIGURES,
+    summary_figures_table,
     WORKSHEET_SECTION,
     Evidence,
     EvidenceSection,
@@ -180,6 +183,18 @@ def _record_table(section_id: str, label: str, rows: list[dict],
     return TableRef(table_id=table_id, caption=label)
 
 
+# The network Headline results payload keys as a reader names them (reports issue 14); applied at
+# assembly only, so `evidence_hash` is unchanged.
+_HEADLINE_LABELS = {
+    "cost_eur / total": "Total system cost (EUR)",
+    "cost_eur / capex": "Capital cost (EUR)",
+    "cost_eur / opex": "Operating cost (EUR)",
+    "cost_eur / fom": "Fixed operation and maintenance cost (EUR)",
+    "emissions_tCO2": "Total emissions (tCO₂)",
+    "basis": "Cost basis",
+}
+
+
 def _fields(payload: dict, *, skip: tuple[str, ...] = (), section_id: str = "",
             extra_tables: dict[str, Table] | None = None) -> list[Block]:
     """
@@ -191,6 +206,8 @@ def _fields(payload: dict, *, skip: tuple[str, ...] = (), section_id: str = "",
     out: list[Block] = []
 
     def leaf(label: str, value: Any) -> Block:
+        if section_id == "headline_results":
+            label = _HEADLINE_LABELS.get(label, label)
         if extra_tables is not None and _is_record_list(value):
             return _record_table(section_id, label, value, extra_tables)
         return Field(key=label, value=_scalar(value))
@@ -271,23 +288,36 @@ def _site_figure_block(figure_pngs: dict[str, bytes],
     return FigureRef(figure_id=SITE_FIGURE_ID, caption=caption)
 
 
+# The app's cause sentence (`NO_VERDICT_STATEMENT`, `flow_scope._NO_LOAD`), then what it means here.
+NO_RELIABILITY_CHAPTERS = ("No reliability verdict for this site type, so this report has no "
+                           "reliability chapters.")
+
+
 def _executive_summary(evidence: Evidence, figure_pngs: dict[str, bytes] | None = None,
                        figures: dict[str, Figure] | None = None) -> Section:
     blocks: list[Block] = []
+    # The figures that exist lead (owner RPT-04); the caveats follow them.
+    if SUMMARY_FIGURES in evidence.tables:
+        blocks.append(TableRef(table_id=SUMMARY_FIGURES))
     for gap in evidence.evidence_gaps:
         subject = gap.get("subject") or gap.get("kind") or "evidence"
         detail = gap.get("detail") or gap.get("code") or "unspecified gap"
         blocks.append(Callout(kind="gap", text=f"{subject}: {detail}"))
     for line in evidence.required_disclosures:
         blocks.append(Callout(kind="disclosure", text=line))
+    # Chapters left out are said, not dropped silently (UX 2 (1) e); a summary with nothing
+    # else to say stays out, as before (template-e2e 27).
+    if evidence.no_reliability and blocks:
+        blocks.append(Callout(kind="disclosure", text=NO_RELIABILITY_CHAPTERS))
     status = "ok"
     if "headline" in evidence.tables:
         blocks.append(TableRef(table_id="headline"))
     elif not evidence.no_reliability:
+        # A study that applies and was not run keeps the verdict; the figures still lead.
         status = "not_established"
         blocks.append(Callout(kind="not_established",
-                              text=f"no headline results: "
-                                   f"{NO_DATA_HINTS['eh_reference_design']}."))
+                              text="No reliability results: "
+                                   f"{NO_STUDY_HINT_DISPLAY}."))
     if "completeness" in evidence.tables:
         blocks.append(TableRef(table_id="completeness"))
     # Last, after everything numeric: the picture never leads the summary.
@@ -398,7 +428,7 @@ def _pipeline_section(evidence: Evidence) -> Section:
         status="not_established",
         blocks=[Callout(kind="not_established",
                         text="no study pipeline was recorded in this session: "
-                             f"{NO_DATA_HINTS['eh_reference_design']}.")])
+                             f"{NO_STUDY_HINT_DISPLAY}.")])
 
 
 def _charts_section(charts: list, figures: dict[str, Figure]) -> Section | None:
@@ -438,6 +468,32 @@ def _option_ranking_section(r: Any, extra_tables: dict[str, Table]) -> Section:
                                         TableRef(table_id=OR.SECTION_ID)])
 
 
+_PLAIN_LEADS = ("Investment case", "Islanding and control", "Grid readiness")
+
+
+def _plain_line(text: str) -> str:
+    """A chapter caveat line without its em-dash lead-in (reports issue 16): the chapter name takes a
+    colon. Other lines keep their wording, which the golden documents pin."""
+    head, sep, rest = text.partition(" — ")
+    return head + ": " + rest if sep and head in _PLAIN_LEADS else text
+
+
+def _for_display(evidence: Evidence) -> Evidence:
+    """The evidence as a reader sees it: the no-study note in its current wording
+    and the headline figures table. Both are applied here and not at collection,
+    so `evidence_hash` stays what master computes (MASTER-FIXTURE-IMMUTABLE-1)."""
+    old = NO_DATA_HINTS["eh_reference_design"]
+    sections = {sid: (sec.model_copy(update={"note": NO_STUDY_HINT_DISPLAY})
+                      if sec.note == old else sec)
+                for sid, sec in evidence.sections.items()}
+    tables = dict(evidence.tables)
+    if (figs := summary_figures_table(sections)) is not None:
+        tables[SUMMARY_FIGURES] = figs
+    return evidence.model_copy(update={
+        "sections": sections, "tables": tables,
+        "required_disclosures": [_plain_line(t) for t in evidence.required_disclosures]})
+
+
 def evidence_only_document(evidence: Evidence, *, title: str, report_id: str,
                            figure_pngs: dict[str, bytes],
                            option_ranking: Any = None) -> ReportDocument:
@@ -448,6 +504,9 @@ def evidence_only_document(evidence: Evidence, *, title: str, report_id: str,
     ``capacity_mix``) to the PNG the caller rendered; only those figures are
     referenced, and the caller writes them under ``figures/<id>.png``.
     """
+    # The hash is of the evidence as collected (what `_refuse_stale` recomputes), never of the display copy.
+    collected_hash = evidence_hash(evidence)
+    evidence = _for_display(evidence)
     figures: dict[str, Figure] = {}
     extra_tables: dict[str, Table] = {}
     from services.reports import chapters as C
@@ -493,14 +552,16 @@ def evidence_only_document(evidence: Evidence, *, title: str, report_id: str,
     tables = {
         table_id: Table(table_id=t.table_id, columns=list(t.columns),
                         rows=[list(r) for r in t.rows], caption=t.caption,
-                        source_path=t.source_path)
+                        source_path=t.source_path,
+                        # the summary's figures right-aligned (UX 2 (1) d)
+                        right_columns=[1] if table_id == SUMMARY_FIGURES else [])
         for table_id, t in evidence.tables.items()
     }
     tables.update(extra_tables)
     return ReportDocument(
         report_id=report_id, version=1, title=title or DEFAULT_TITLE,
         created_at=datetime.now(tz=UTC).isoformat(),
-        evidence_hash=evidence_hash(evidence),
+        evidence_hash=collected_hash,
         profile_id=None, model=None, mode="evidence_only",
         sections=sections, tables=tables, figures=figures,
     )

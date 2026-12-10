@@ -141,3 +141,14 @@ Rulings recorded by gatekeeper A sessions (A, A2: gridspine, DC, grid-to-process
 - A remainder share is clamped at 0, so a share sum inside tolerance never emits a negative load (#2461 R2).
 - A test on a weighted sum gives every candidate weighting column, and the period years, distinct non-unit values, so a wrong column or a dropped or doubled factor changes the literal (#2421).
 - A chat apply binds the row the user saw: the route compares an `expect` of every shown field under the apply lock (#2462).
+
+## Standing rulings (GK A (48), recorded 2026-12-10)
+
+- A gridspine producer refuses a malformed seam dict (NaN, inf, bool-as-int, out-of-range counts, unknown keys, fractions not summing to 1) as a ContractError naming unit, class and field, before drafting (#2474 S2-1).
+- Split units that share a source name carry a share on every one, and the shares sum to 1 within tolerance. Otherwise ingest refuses. A legacy file with no shares at all reads as before (#2474 S2-2).
+- A layout places IT only where the UPS/BESS split lands, and the seam refuses any other placement by name (#2474).
+- A project setting that exists but can't be read is a named error, never "none stored", and no reader falls back past it (#2479 G4-2).
+- A fallback to another profile's limit is visible: user_choice plus an "(assumed)" note naming both profiles, never a silent cite (#2479 G4-4).
+- A write gate is checked at write time under the store's lock from the resolver, every write path goes through that one seam, and records are never deleted, only hidden (#2491 G4-7).
+- An older fingerprint recipe vouches for a stamp only while each newer recipe provably hashes a subset of its inputs, checked mechanically over a single-edit corpus. Stamps are written only under the newest recipe, and plain and exact never cross (FP-OLD-1).
+- An "assumed" credit label covers every unit the engine can credit, not only the auto-rule's kind (#2477).

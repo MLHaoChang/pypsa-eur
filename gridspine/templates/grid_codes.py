@@ -239,6 +239,11 @@ PROFILE_KEYS = frozenset({"title", "voltage_bands", "q_range_demand", "rvc_limit
                           "load_ramp_mw_per_min", "load_variation_limit", "lcl_ride_through_band", "stage1_ds_over_ssc_pct",
                   "ride_through_transfer_counts",})
 PROFILE_KEYS = PROFILE_KEYS | frozenset(STRENGTH_KEYS)
+#: The submission process a profile puts in force (owner decision GRID-04): ``trgc`` is the SAGC Technical
+#: Requirements for Grid Connection chain, the 25 deliverables the app's grid-compliance tracker follows. A
+#: profile without the key puts no submission chain in force. It says which process applies, not a limit.
+PROCESSES = ("trgc",)
+PROFILE_KEYS = PROFILE_KEYS | {"process"}
 #: The voltage-control keys (plan GC-02, ``static/voltage_control.py``): ``q_v_slope_pct`` (the Q(V)
 #: droop's slope, % voltage for the full Q_max), ``voltage_control_modes`` (the modes the code asks the
 #: plant to offer) and ``q_band_v_range_pu`` (``min``/``max``: the PoC voltages over which the code states
@@ -370,6 +375,8 @@ def _check_profile(name, p):
     missing = [k for k in _REQUIRED if k not in p]
     if missing:
         raise ContractError(f"{where} is missing {missing}")
+    if "process" in p and (not isinstance(p["process"], str) or p["process"] not in PROCESSES):
+        raise ContractError(f"{where}: process must be one of {list(PROCESSES)}, got {p['process']!r}")
     for key in ("q_range_demand", "rvc_limit_pct", "q_range_ibr", "rvc_limit_infrequent_pct", "thd_limit_pct",
                 "harmonic_resonance_clearance_h", "pst_limit", "plt_limit",
                 "unbalance_limit_pct",
