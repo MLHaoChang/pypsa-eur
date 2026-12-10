@@ -104,6 +104,13 @@ describe('states', () => {
     await waitFor(() => expect(container.textContent).toBe(''))
   })
 
+  it('shows nothing when the route answers 200 not_linked', async () => {
+    get.mockResolvedValue({ data: { state: 'not_linked', error_kind: NOT_LINKED_KIND, message: 'No linked days.' } })
+    const { container } = renderIt('guided')
+    await waitFor(() => expect(get).toHaveBeenCalled())
+    await waitFor(() => expect(container.textContent).toBe(''))
+  })
+
   it('shows another 409 as the server worded it', async () => {
     get.mockRejectedValue(refusal(409, 'The year is not a whole calendar year: a month is missing days.'))
     renderIt('guided')
