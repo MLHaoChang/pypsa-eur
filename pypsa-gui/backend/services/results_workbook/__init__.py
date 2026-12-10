@@ -237,7 +237,7 @@ def build_results_workbook(inp: WorkbookInputs) -> bytes:
         build = builders.get(view_id)
         if build is None:
             # The per-period overview's figures sit in the Overview sheet, which every workbook has.
-            status = ("sheets: Overview" if view_id == "overview" else "not exported to Excel yet")
+            status = ("its figures are in the Overview sheet" if view_id == "overview" else "not exported to Excel yet")
         else:
             before = set(wb.sheetnames)
             try:

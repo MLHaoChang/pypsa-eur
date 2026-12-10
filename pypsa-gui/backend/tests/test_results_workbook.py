@@ -346,7 +346,7 @@ def test_about_reads_in_words_not_codes_or_hashes(solved):
     assert "f4487a88" not in str([[c.value for c in r] for r in about.iter_rows()])
     assert _row(about, "Results")[1].value.startswith("Not confirmed")
     assert _row(about, "Run")[1].value.startswith("no saved run record")
-    assert _row(about, "Overview by period")[2].value == "sheets: Overview"
+    assert _row(about, "Overview by period")[2].value == "its figures are in the Overview sheet"
     solved.meta.pop("assistant_solve_at")
     assert _row(_wb(_build(solved))["About"], "Run")[1].value == "not recorded"
     run = {"run_id": "r1", "finished_at": "2026-12-10T05:12:00Z"}
