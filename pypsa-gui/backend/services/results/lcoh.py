@@ -237,8 +237,8 @@ def compute_lcoh(n, cfg, *, result_df, price_limit=...):
         consume = disp.clip(lower=0)
         # H2 out, the same count as the Compare per-asset LCOH (`link_output_t`, issue 18).
         h2_t = link_output_t(disp, eff, energy_weights)
-        consume_mwh = float((consume * energy_weights).sum())
-        if consume_mwh <= 0:
+        h2_produced_mwh = float(h2_t.sum())
+        if h2_produced_mwh <= 0:
             # Link wasn't dispatched as a consumer during this run.
             rows.append({
                 "name": name,
@@ -274,8 +274,6 @@ def compute_lcoh(n, cfg, *, result_df, price_limit=...):
             except Exception:
                 elec_cost = 0.0
 
-        # H2 produced (MWh_H2): consume × efficiency × weight.
-        h2_produced_mwh = float(h2_t.sum())
 
         # Horizon-total CAPEX for the LCOH numerator — annualised €/yr × total
         # operational years across all investment periods. Keeps the
