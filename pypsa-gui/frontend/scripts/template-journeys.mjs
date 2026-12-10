@@ -145,6 +145,13 @@ async function extraJourneys(ctx, t, projectName) {
     if (await draft.isVisible()) {
       await draft.click()  // opens Grid connection, where the campus file is drafted, saved and left
       await page.getByRole('button', { name: 'Draft from project' }).click()
+      // Drafting reads the hour-by-hour solve of the whole network: run it when the page says it has not run.
+      const solve = page.getByRole('button', { name: 'Run the solve', exact: true })
+      if (await solve.waitFor({ timeout: 10000 }).then(() => true, () => false)) {
+        await solve.click()
+        await solve.waitFor({ state: 'hidden', timeout: 900000 })
+        await page.getByRole('button', { name: 'Draft from project' }).click()
+      }
       await page.getByRole('button', { name: 'Save campus file' }).click()
       await page.getByText('Back to Scenarios & optimisation').click()
     }
