@@ -307,6 +307,22 @@ def test_a_split_unit_holding_another_value_is_refused(drafted):
     assert _sidecar_of(drafted) == before and _campus(drafted) == campus
 
 
+def test_split_units_holding_another_value_of_an_unwritten_field_are_refused(drafted):
+    """i_max_pu is not written here (the search could not raise it), but the
+    split units must still hold one value for it: they are one element."""
+    ids = _split_bess(drafted)
+    _recommend_for(drafted, ids[:1], {})
+    path = ce.campus_dir(drafted) / ce.CAMPUS_FILE
+    spec = yaml.safe_load(path.read_text())
+    spec["campus"]["units"][ids[1]]["island"]["i_max_pu"]["value"] = 1.5
+    path.write_text(yaml.safe_dump(spec, sort_keys=False))
+    before, campus = _sidecar_of(drafted), _campus(drafted)
+    with pytest.raises(HTTPException) as exc:
+        cit.apply_settings(drafted)
+    assert exc.value.status_code == 422 and "i_max_pu" in exc.value.detail
+    assert _sidecar_of(drafted) == before and _campus(drafted) == campus
+
+
 def test_a_split_unit_without_the_island_block_is_refused(drafted):
     ids = _split_bess(drafted)
     _recommend_for(drafted, ids[:1], {})

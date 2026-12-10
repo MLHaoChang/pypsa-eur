@@ -359,7 +359,7 @@ def test_the_split_map_gives_each_unit_its_share():
 @pytest.mark.parametrize(
     "shares,words",
     [([0.5, None], "not each carries"), ([None, None], "not each carries"),
-     ([0.3, 0.6], "sum to"), ([0.5, 0.5, 0.2], "sum to")],
+     ([0.3, 0.6], "sum to"), ([0.5, 0.5, 0.2], "sum to"), ([0.4], "sum to")],
 )
 def test_a_split_without_whole_shares_is_refused_not_read_at_one(shares, words):
     """GK A (49) B14-1: a missing share is never read as 1.0, which would
@@ -380,3 +380,20 @@ def test_the_island_readers_no_longer_take_one_unit_per_element():
                campus_island_tuning._plan_apply):
         src = inspect.getsource(fn)
         assert "unit_id_by_pypsa_name" not in src and "units_by_pypsa_name" in src, fn.__name__
+
+
+def test_refreshing_the_ratings_refuses_a_split_under_other_unit_ids(du_project):
+    """Same count, same shares, one unit renamed: refused, nothing written."""
+    from services import campus_island_cuts
+
+    _with_island(du_project)
+    path = ce.campus_dir(du_project) / ce.CAMPUS_FILE
+    spec = yaml.safe_load(path.read_text())
+    old = sorted(_units_of(du_project, "ups_battery"))[0]
+    spec["campus"]["units"]["RENAMED_S1"] = spec["campus"]["units"].pop(old)
+    path.write_text(yaml.safe_dump(spec, sort_keys=False))
+    text = path.read_text()
+    with pytest.raises(HTTPException) as exc:
+        campus_island_cuts.refresh_ratings(du_project)
+    assert exc.value.status_code == 422 and "RENAMED_S1" in exc.value.detail
+    assert path.read_text() == text

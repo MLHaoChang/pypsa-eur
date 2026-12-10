@@ -395,6 +395,12 @@ def _plan_apply(project) -> dict:
                     f"unit {t!r} is {side.get('control')!r} in the island data and "
                     f"{(block or {}).get('control')!r} in the campus file, but the settings were "
                     f"recommended for {model!r}; recommend again"))
+        for field in WRITTEN:                # split units are one element: one value for each setting
+            held = [(b.get(field) or {}).get("value") for b in blocks.values()]
+            if any(not (v == held[0] or _same(v, held[0])) for v in held):
+                raise HTTPException(status_code=422, detail=(
+                    f"the units of {name!r} {sorted(blocks)} hold different {field} in the campus "
+                    "file; draft the campus again"))
         writes = {}
         for field in WRITTEN:
             if field == "i_max_pu" and not rec.get("allow_i_max"):
@@ -406,10 +412,6 @@ def _plan_apply(project) -> dict:
                 raise HTTPException(status_code=422, detail=(
                     f"unit {uid!r} has no {field} in the island data or the campus file; the droop and "
                     "inertia were verified together, so neither is written; recommend again"))
-            if any(not _same(b[field].get("value"), old) for t, b in blocks.items() if t != uid):
-                raise HTTPException(status_code=422, detail=(
-                    f"the units of {name!r} {sorted(blocks)} hold different {field} in the campus "
-                    "file; draft the campus again"))
             writes[field] = (old, float(new))
         if name in planned:
             if planned[name][2] != writes:

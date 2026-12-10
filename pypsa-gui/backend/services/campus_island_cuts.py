@@ -211,9 +211,9 @@ def refresh_ratings(project) -> list[dict]:
         draft = ce.cs.draft_from_project(ce._network(project), island=island, layout=layout).spec["campus"]
     try:
         mine = {name: dict(ids) for name, ids in ce.cs.units_by_pypsa_name(campus["units"]).items()}
+        drafted = {name: dict(ids) for name, ids in ce.cs.units_by_pypsa_name(draft["units"]).items()}
     except ce.ContractError as exc:
         raise HTTPException(status_code=422, detail=f"refreshing the ratings: {exc}") from exc
-    drafted = {name: dict(ids) for name, ids in ce.cs.units_by_pypsa_name(draft["units"]).items()}
     for name, ids in sorted(drafted.items()):
         if name in mine and len(ids) + len(mine[name]) > 2 and not _same_split(ids, mine[name]):
             raise HTTPException(status_code=422, detail=(

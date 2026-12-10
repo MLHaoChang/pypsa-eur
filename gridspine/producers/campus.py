@@ -587,8 +587,8 @@ def units_by_pypsa_name(units) -> dict:
     """``{pypsa_name: [(unit id, share), ...]}`` for a reader that gives each
     campus unit its share of a project element: one ``(id, 1.0)`` for a
     lumped unit, every split unit of a DC 14 layout with its ``pypsa_share``.
-    A name held by several units must have a share on each, summing to 1
-    within ``SHARE_TOL``; otherwise it is refused, naming the name and its
+    A name held by several units, or by one carrying a share, must have a
+    share on each, summing to 1 within ``SHARE_TOL``; otherwise it is refused, naming the name and its
     units, rather than read at 1.0 each, which would count it several times."""
     groups = {}
     for uid, u in units.items():
@@ -597,9 +597,8 @@ def units_by_pypsa_name(units) -> dict:
             groups.setdefault(name, []).append((uid, u))
     out = {}
     for name, members in groups.items():
-        if len(members) == 1:
-            uid, u = members[0]
-            out[name] = [(uid, float(u.get(PYPSA_SHARE, 1.0)))]
+        if len(members) == 1 and PYPSA_SHARE not in members[0][1]:
+            out[name] = [(members[0][0], 1.0)]
             continue
         ids = sorted(uid for uid, _ in members)
         if any(PYPSA_SHARE not in u for _, u in members):
