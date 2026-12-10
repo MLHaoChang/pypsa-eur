@@ -52,7 +52,7 @@ METRICS = {
 }
 METRICS_V2 = {
     **METRICS,
-    "branch_rating": {**METRICS["branch_rating"], "label": "Rating (optimised if extendable, else nominal)"},
+    "branch_rating": {**METRICS["branch_rating"], "label": "Rating (as sized by the optimiser, else as set)"},
 }
 NETWORK_METRICS = {
     "max_branch_utilisation": {

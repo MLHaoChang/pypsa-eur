@@ -174,7 +174,7 @@ LABELS = {
     "peak_branch_utilisation": "Peak loading against the rating",
     "hours_above_rating": "Weighted hours above the rating",
     "peak_branch_flow": "Peak active-power flow",
-    "branch_rating": "Rating (optimised if extendable, else nominal)",
+    "branch_rating": "Rating (as sized by the optimiser, else as set)",
     "max_branch_utilisation": "Highest branch loading against its rating",
     "branches_above_rating": "Branches above their rating at any snapshot",
     "lost_load_energy": "Unserved energy",

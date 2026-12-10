@@ -1,1 +1,1 @@
-* Fix(pypsa-gui): Checked branch-loading answers show the rating as "Rating (optimised if extendable, else nominal)" (new profile branch-loading/2; branch-loading/1 stays frozen), and the pilot report now fails a raw catalogue model name in a checked answer as well as a live reply.
+* Fix(pypsa-gui): Checked branch-loading answers show the rating as "Rating (as sized by the optimiser, else as set)" (new profile branch-loading/2; branch-loading/1 stays frozen), and the pilot report now fails a raw catalogue model name in a checked answer as well as a live reply.
