@@ -335,8 +335,8 @@ function TrancheEditor({ t, i, set, remove, errors, report }: {
 const INCENTIVE_FIELDS = ['kind', 'rate', 'amount', 'grant_tax_treatment', 'feoc_flag',
   'eligibility.begin_construction_by', 'eligibility.placed_in_service_by', 'eligibility.asset_classes']
 
-function IncentiveEditor({ inc, i, set, remove, errors, report }: {
-  inc: Incentive; i: number; set: (x: Incentive) => void; remove: () => void; errors: Errs; report: Report
+function IncentiveEditor({ inc, i, set, remove, errors, report, currency }: {
+  currency: string; inc: Incentive; i: number; set: (x: Incentive) => void; remove: () => void; errors: Errs; report: Report
 }) {
   const p = `incentives.${i}`
   const name = `Incentive ${i + 1}`
@@ -351,7 +351,7 @@ function IncentiveEditor({ inc, i, set, remove, errors, report }: {
                    options={INCENTIVE_KINDS.map(k => [k, k.replace(/_/g, ' ')])}
                    onChange={v => f('kind', v ?? undefined)} />
       {inc.kind === 'ptc'
-        ? <NumField label={`${name} rate (currency per MWh)`} value={inc.rate}
+        ? <NumField label={`${name} rate (${currency} per MWh)`} value={inc.rate}
                     errors={e('rate')} onChange={v => f('rate', v)} />
         : inc.kind === 'itc' || inc.kind === 'grant'
           ? <PctField label={`${name} rate`} hint="(of the eligible basis)" value={inc.rate}
@@ -516,7 +516,7 @@ function Form({ d, set, errors, report, assets }: {
         <legend className="font-semibold">Incentives</legend>
         {incentives.length === 0 && <p className="text-muted">None stated.</p>}
         {incentives.map((x, i) => (
-          <IncentiveEditor key={i} inc={x} i={i} errors={errors} report={report}
+          <IncentiveEditor key={i} inc={x} i={i} currency={typeof d.currency === 'string' && d.currency.trim() ? d.currency.trim() : 'EUR'} errors={errors} report={report}
                            set={y => set('incentives', incentives.map((z, j) => (j === i ? y : z)))}
                            remove={() => set('incentives', incentives.filter((_, j) => j !== i))} />
         ))}
