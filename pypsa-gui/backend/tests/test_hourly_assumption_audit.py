@@ -212,6 +212,7 @@ def test_the_inventory_is_pinned():
     # DC chain 40: study_chain/basis.py (1), the LOLE criterion's [0, 8760] h/yr range.
     # DC chain 07: solver/load_smoothing.py (1), adjacent one-hour high-res windows.
     # DC chain 41: study_chain/data_request.py (2), the h and h/yr range [0, 8760] in the request sheets.
-    assert sum(c for c, _ in ALLOWED.values()) == 114
-    assert len(ALLOWED) == 61
+    # AA 42 2b: harness/pending_readback.py (1), the year-hours lower bound on a generated artifact.
+    assert sum(c for c, _ in ALLOWED.values()) == 115
+    assert len(ALLOWED) == 62
     assert all(reason for _, reason in ALLOWED.values())
