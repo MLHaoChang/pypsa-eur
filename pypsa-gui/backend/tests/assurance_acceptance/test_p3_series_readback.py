@@ -360,3 +360,59 @@ def test_a_series_that_cannot_be_compared_is_uncertain_not_completed():
         in_table=True,
     )
     assert series_readback.classify(note, read)["reason"] == "not_comparable"
+
+
+def test_read_without_a_note_or_in_another_context_reads_an_error(baseline):
+    assert series_readback.read(None) == {"error": "no_note"}
+    assert series_readback.read({"error": True}) == {"error": "no_note"}
+    note = outcomes.note_write(
+        "delete_timeseries",
+        {"component": "generators", "name": "G1", "attribute": "p_max_pu"},
+    )
+    assert "error" not in series_readback.read(note)
+    assert series_readback.read({**note, "ctx": object()}) == {"error": "other_context"}
+
+
+def test_a_load_upload_ignores_a_stray_attribute_argument(baseline):
+    note = outcomes.note_write(
+        "upload_load_profile",
+        {
+            "csv_content_b64": base64.b64encode(
+                b"snapshot,L1\n2026-01-01 00:00,3\n"
+            ).decode(),
+            "attribute": "q_set",
+        },
+    )
+    assert [(i["list"], i["attr"]) for i in note["items"]] == [("loads", "p_set")]
+
+
+def test_one_series_stored_and_one_not_is_partial():
+    import copy
+
+    note, read, row = _pair()
+    second = {**note["items"][0], "name": "G2"}
+    note["items"].append(second)
+    row.update(stored=_series([0.25, 0.5]), in_table=True)
+    read["rows"]["generators/p_max_pu/G2"] = {
+        "stored": None,
+        "in_table": False,
+        "table": None,
+        "snapshots": 2,
+    }
+    verdict = series_readback.classify(copy.deepcopy(note), read)
+    assert verdict["outcome"] == "partial"
+    assert verdict["counts"]["done"] == 1 and verdict["counts"]["not_done"] == 1
+
+
+def test_an_uncomparable_state_diff_is_uncertain():
+    note, read, row = _pair()
+    row.update(stored=_series([0.25, 0.5]), in_table=True)
+    read["state"] = outcomes.UNCOMPARABLE
+    assert series_readback.classify(note, read)["reason"] == "not_comparable"
+
+
+def test_only_a_five_part_user_series_path_under_the_user_store_is_allowed():
+    named = {("generators", "p_max_pu", "G1")}
+    assert not series_readback._allowed("/user_ts/generators/p_max_pu", named)
+    assert not series_readback._allowed("/other/generators/p_max_pu/G1", named)
+    assert not series_readback._allowed("/user_ts/generators/p_max_pu/G1/x", named)
