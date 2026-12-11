@@ -9,8 +9,8 @@ Wires `services.adequacy.sizing_loop.run_sizing_loop` to real solves and the for
   modelling assumptions are applied to the copy, and `n.optimize`. Not `run_simulation`: that publishes a sizing
   record, a DSR commit, commercial terms and solve state for the open project, and the loop must leave the
   project as it found it. The runner writes nothing of the caller's network or config; applying a result is
-  AS-10's job. Settings whose pre-solve step the copy does not reproduce are refused by name (`refusals`): island
-  ride-through, commercial terms other than a per-hour energy tariff, Capacity > sizing off. What the loop
+  AS-10's job. Settings whose pre-solve step the copy does not reproduce are refused by name (`refusals`):
+  commercial terms other than a per-hour energy tariff, Capacity > sizing off. What the loop
   does not follow is named in `basis_note`:
   a rolling, myopic or SCLOPF solve (the loop sizes one full-horizon LP), unit commitment and the project's
   solver options, and a missing tsam (the inner rounds then solve, and are labelled, full year). The transforms'
@@ -118,9 +118,6 @@ def _tariff_refusals(commercial: dict) -> list[str]:
 def refusals(config) -> list[str]:
     """One line per project setting whose pre-solve step the loop does not reproduce on its copy."""
     out = []
-    if getattr(config, "island_constraints", False):
-        out.append("sizing loop: island constraints are on for this project; their island_config.json apply is "
-                   "not reproduced in the loop")
     commercial = getattr(config, "commercial", None)
     if commercial:
         if not isinstance(commercial, dict) or any(
@@ -676,9 +673,11 @@ def forward_checks(result: dict, state: dict, inp: SizingInputs) -> list[dict]:
 
 def run_sizing(network, config, inp: SizingInputs, *, max_rounds: int = sl.MAX_ROUNDS,
                freeze_after: int = sl.FREEZE_AFTER, stop_event=None, on_iteration=None, solver_name: str = "highs",
-               solver_options: dict | None = None, solve=None) -> dict:
+               solver_options: dict | None = None, solve=None, storage_dir=None) -> dict:
     """Run the sizing loop on a copy of `network`; `network` and `config` are left untouched. `solve` (tests)
-    replaces `solve_once` with the same signature. The result is `run_sizing_loop`'s, plus `sheet` (the AS-07
+    replaces `solve_once` with the same signature. `storage_dir` is where the solves read the project's solve
+    sidecars (the island config, its cuts and campus file, the template marker, the grid limits): a private copy,
+    `front_runner._snapshot_sidecars`, as the front reads since DC coherence C#02 (C#18). The result is `run_sizing_loop`'s, plus `sheet` (the AS-07
     control-settings sheet of a converged run, or None) and `sheet_paths`."""
     refused = refusals(config)
     if refused:
@@ -693,8 +692,8 @@ def run_sizing(network, config, inp: SizingInputs, *, max_rounds: int = sl.MAX_R
     from services.pypsa_service import PyPSAService
 
     # The transient marks, and the restore's clear of every mark, land on a private context, never the open
-    # project's (a project solve may hold marks there).
-    with PyPSAService.solving_context(ProjectContext(network=base)):
+    # project's (a project solve may hold marks there). Its sidecars are the caller's private copy.
+    with PyPSAService.solving_context(ProjectContext(network=base, storage_dir=storage_dir)):
         try:
             return _run(base, config, inp, solve, last, undo, max_rounds=max_rounds, freeze_after=freeze_after,
                         stop_event=stop_event, on_iteration=on_iteration, solver_name=solver_name,

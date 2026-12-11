@@ -3,7 +3,7 @@
 
 # The sizing loop refuses every project with island constraints on
 
-Status: ready-for-agent
+Status: done
 Type: bug
 Model: Opus. Review: GK A.
 Size: S
@@ -16,9 +16,9 @@ Parent: C#02 (`02-front-island-refused.md`), filed under GK A condition F2-6.
 
 ## Acceptance criteria
 
-- [ ] The loop solves against a private copy of the project's solve sidecars, as the front does since C#02 (`front_runner.FRONT_SIDECARS`, `_snapshot_sidecars`), and the island refusal line is removed.
-- [ ] A test: one DC template at fixture size runs the sizing loop to a result.
-- [ ] A loop result goes stale when a sidecar it read changes (as `front_runner.front_edited_since`).
+- [x] The loop solves against a private copy of the project's solve sidecars, as the front does since C#02 (`front_runner.FRONT_SIDECARS`, `_snapshot_sidecars`), and the island refusal line is removed.
+- [x] A test: one DC template at fixture size runs the sizing loop to a result.
+- [x] A loop result goes stale when a sidecar it read changes (as `front_runner.front_edited_since`).
 
 ## Likely files
 

@@ -132,6 +132,7 @@ Post each verdict as a PR comment, with the attribution footer: `UX OK @<full sh
 - (aq) A chat transcript line about a run carries no action button. The toast holds the one action (run-progress 06).
 - (ar) A reason or note that explains a missing control is never truncated with the full text in a tooltip; it wraps (#2572).
 - (as) A shot harness that deletes a state's shot must replace it; every state keeps a shot (#2570).
+- (at) When a reviewer suggests wording for a fragment that code joins to a prefix or suffix, check the composed sentence the reader sees (case, punctuation, joiner). E.g. a lower-case hint after 'No reliability results. ' reads as a sentence starting lower case; join with a colon instead (UX 2 (1), #2499).
 
 ## Master merges
 

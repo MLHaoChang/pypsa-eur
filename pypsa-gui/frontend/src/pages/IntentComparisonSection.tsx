@@ -42,7 +42,7 @@ const ASSET_LABELS: Record<string, string> = {
 const ACRONYMS = /\b(bess|ups|pv|dc|ac)\b/gi
 const ASSET_PREFIX: Record<string, string> = { store: 'Store', charger: 'Charger', s_x: 'Converter rating' }
 export const CHECK_LABELS: Record<string, string> = {
-  transformer: 'Transformer', pq: 'PQ capability', escr: 'ESCR', smoothing: 'Smoothing', pst: 'Flicker (Pst)',
+  transformer: 'Transformer', pq: 'P-Q capability', escr: 'ESCR', smoothing: 'Smoothing', pst: 'Flicker (Pst)',
   harmonics: 'Harmonics', campus_flow: 'Campus load flow', campus_reactive: 'Campus reactive', grid_readiness: 'Grid readiness',
   gfm_tuning: 'Grid-forming tuning',
 }
@@ -290,7 +290,7 @@ export default function IntentComparisonSection({ name, gridCode: savedCode }: {
       <div className="space-y-1.5" role="group" aria-label="Point of connection" data-testid="intent-poc">
         <p className="text-[12px] font-medium">Point of connection</p>
         <p className="text-[11px] text-muted" data-testid="intent-poc-scope">
-          These values apply to this comparison only; the saved network is not changed. The PQ and flicker checks
+          These values apply to this comparison only: the saved network is not changed. The P-Q capability and flicker checks
           read them at {f.link === defaults.link.value ? 'the point of connection' : (f.link || 'the campus link')}.
           The ramp limit, load swing and oscillation are the project's own: change them for the project in the
           connection limits under Grid connection, and in the DC load.

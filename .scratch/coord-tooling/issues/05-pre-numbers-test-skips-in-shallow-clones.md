@@ -3,7 +3,7 @@
 
 # A recorded-numbers test skips silently in shallow clones
 
-Status: ready-for-agent
+Status: done
 Model: claude-sonnet-5-5
 Review: GK B
 Size: S

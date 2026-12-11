@@ -3,7 +3,7 @@
 
 # A stopped effectful step in a plan without a brief can be re-run at once
 
-Status: ready-for-agent
+Status: done
 Model: claude-sonnet-5-5
 Review: UX + GK B
 Blocked by: none

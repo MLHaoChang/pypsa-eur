@@ -50,10 +50,15 @@ export function heatMax(h: HeatmapState): number {
 /** The lightest and the strongest shade of a heat cell, as a share of the colour (%). */
 export const HEAT_SHADE = { min: 5, max: 90 } as const
 
+/** The fill of every cell of an all-zero map: the axis ink at a share that reads on both surfaces. */
+export const ZERO_MAP_FILL = 'color-mix(in srgb, var(--color-axis) 22%, transparent)'
+
 /** A cell's shade of `colour` (a theme token), so the map follows light and dark. */
 export function heatColor(v: number | null, max: number, colour = 'var(--color-carrier-grid)'): string {
   if (v == null || !Number.isFinite(v)) return 'transparent'
-  const share = max <= 0 ? 0 : Math.min(1, Math.max(0, v) / max)
+  // An all-zero map has no scale to shade by: the zero tint of a carrier colour sinks into the dark surface, so show a neutral, visible zero.
+  if (max <= 0) return ZERO_MAP_FILL
+  const share = Math.min(1, Math.max(0, v) / max)
   const pct = HEAT_SHADE.min + (HEAT_SHADE.max - HEAT_SHADE.min) * share
   return `color-mix(in srgb, ${colour} ${pct.toFixed(1)}%, transparent)`
 }

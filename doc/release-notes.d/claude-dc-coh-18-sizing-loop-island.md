@@ -1,0 +1,1 @@
+* Fix(pypsa-gui): The intent comparison's sizing loop now runs on projects with island limits on, such as the data-centre templates: its solves read a private copy of the project's island settings and grid limits, as the trade-off front does, and a comparison goes stale (its pick is refused) when those files change after it ran.
