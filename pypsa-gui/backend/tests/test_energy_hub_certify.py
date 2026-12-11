@@ -265,6 +265,9 @@ def test_below_floor_note_past_the_draws_cap_names_no_count():
                     "168 h/yr at 1 draw: even 2000 draws (the most allowed) "
                     "could not resolve it")
     assert "16800" not in note
+    from services.adequacy.mc import MAX_DRAWS  # the figure is the MC's cap
+
+    assert f"even {MAX_DRAWS} draws (the most allowed)" in note
 
 
 @pytest.mark.parametrize("floor,need,expected_tail", [
