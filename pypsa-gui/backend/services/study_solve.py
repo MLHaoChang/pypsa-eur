@@ -190,8 +190,12 @@ def write_file(project_dir, record: dict, held: dict, *, lock, io_lock) -> str:
         with io_lock:
             # The stamp goes first: a stamp left without its file, or naming another file, is ignored.
             (d / STAMP_FILE).unlink(missing_ok=True)
-            atomic_write_with(d / FILE, lambda tmp: held["network"].export_to_netcdf(str(tmp)))
-            atomic_write_text(d / STAMP_FILE, json.dumps({"run_id": rid, "sha256": _sha256(d / FILE)}))
+            atomic_write_with(
+                d / FILE, lambda tmp: held["network"].export_to_netcdf(str(tmp))
+            )
+            atomic_write_text(
+                d / STAMP_FILE, json.dumps({"run_id": rid, "sha256": _sha256(d / FILE)})
+            )
     return "written"
 
 
@@ -204,7 +208,10 @@ def read_file(project_dir, record: dict | None) -> tuple[Any, str | None]:
     d = pathlib.Path(project_dir)
     rid = run_id(record)
     if (record or {}).get("solve_file_error"):
-        return None, f"the study's solve could not be saved: {record['solve_file_error']}"
+        return (
+            None,
+            f"the study's solve could not be saved: {record['solve_file_error']}",
+        )
     nc, stamp = d / FILE, d / STAMP_FILE
     if not nc.is_file() or not stamp.is_file():
         return None, "the study's solve is not saved beside the project"

@@ -692,6 +692,12 @@ def _active_study_record(project) -> dict | None:
     return (getattr(ctx, "solver_state", None) or {}).get("eh_study")
 
 
+def _study_solve_refused(why: str) -> HTTPException:
+    """The 422 when the study's solve the grid checks read cannot be read (the UI shows it as a state)."""
+    return HTTPException(status_code=422, detail=f"the grid checks read the study's solve, but {why}; "
+                                                 "run the study again, or run the solve")
+
+
 def solved_network(project) -> Path | None:
     """The saved study solve the campus reads in place of ``network.nc`` while the results serve
     the Guided study's run (the study writes it at its end, `study_solve.write_file`); None when
@@ -705,8 +711,7 @@ def solved_network(project) -> Path | None:
         return None
     path, why = study_solve.read_file(project_registry.project_dir(project), record)
     if path is None:
-        raise HTTPException(status_code=422, detail=f"the grid checks read the study's solve, but {why}; "
-                                                    "run the study again, or run the solve")
+        raise _study_solve_refused(why)
     return path
 
 
@@ -738,8 +743,7 @@ def _job_network(project, study_run: str | None) -> Path:
         record = None
     path, why = study_solve.read_file(project_registry.project_dir(project), record)
     if path is None:
-        raise HTTPException(status_code=422, detail=f"the grid checks read the study's solve, but {why}; "
-                                                    "run the study again, or run the solve")
+        raise _study_solve_refused(why)
     return path
 
 
