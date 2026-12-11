@@ -11,9 +11,14 @@ from services.study_chain import record as R
 _WF = Path(__file__).resolve().parents[1] / "harness" / "workflows"
 # workflow step id -> record stage id (the ids differ; the titles must not)
 _ID_TO_STAGE = {
-    "inputs": "inputs", "load": "load", "time-base": "time_base",
-    "reliability": "ram", "plan": "planning", "operate": "dispatch",
-    "dynamics": "dynamics", "report": "report",
+    "inputs": "inputs",
+    "load": "load",
+    "time-base": "time_base",
+    "reliability": "ram",
+    "plan": "planning",
+    "operate": "dispatch",
+    "dynamics": "dynamics",
+    "report": "report",
 }
 
 
