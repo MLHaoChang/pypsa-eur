@@ -250,14 +250,14 @@ export default function IntentComparisonSection({ name, gridCode: savedCode }: {
         <Field label="Backup autonomy (h)" hint={`Intent A: backup energy = critical load × hours. Each run uses the value shown and records it. ${storedAutonomy != null ? `The project default is ${fmt(storedAutonomy, 4)} h.` : `No project default is saved, so ${AUTONOMY_DEFAULT_H} h applies.`}`}>
           <input className={INPUT} inputMode="decimal" value={autonomy} onChange={e => setAutonomy(e.target.value)}
             disabled={running} data-testid="intent-autonomy" />
-          {autonomyBad && <p className="text-[11px] text-err" data-testid="intent-autonomy-error">Enter a number of hours above zero, up to 720.</p>}
+          {autonomyBad && <p className="text-[11px] text-danger" data-testid="intent-autonomy-error">Enter a number of hours above zero, up to 720.</p>}
           <div className="mt-1 flex items-center gap-2">
             <Btn disabled={!autonomyValid || saveAutonomy.isPending || Number(autonomy) === storedAutonomy}
               onClick={() => saveAutonomy.mutate()} data-testid="intent-autonomy-save"
               title="Stores this value in the project as the default for later runs. Results already shown keep the value they used.">
               Save as project default</Btn>
           </div>
-          {saveAutonomy.isError && <p className="text-[11px] text-err" role="alert" data-testid="intent-autonomy-save-error">{errorText(saveAutonomy.error)}</p>}
+          {saveAutonomy.isError && <p className="text-[11px] text-danger" role="alert" data-testid="intent-autonomy-save-error">{errorText(saveAutonomy.error)}</p>}
         </Field>
       )}
       <p className="text-[11px] text-muted" data-testid="intent-source-key">
@@ -315,13 +315,13 @@ export default function IntentComparisonSection({ name, gridCode: savedCode }: {
             </Field>
           ))}
         </div>
-        {held.isError && <p className="text-[11px] text-err" data-testid="intent-held-error">The project's values could not be read: {errorText(held.error)}</p>}
+        {held.isError && <p className="text-[11px] text-danger" data-testid="intent-held-error">The project's values could not be read: {errorText(held.error)}</p>}
       </div>
       {(start.isError || job.isError) && !(start.isError && start.error && (start.error as { response?: { status?: number } }).response?.status === 409) && (
         <RefusalLine text={errorText(start.error ?? job.error)} />
       )}
       {job.data?.status === 'failed' && job.data.error && (
-        <p className="text-[12px] text-err" role="alert" data-testid="intent-job-failed">Failed: {job.data.error}</p>
+        <p className="text-[12px] text-danger" role="alert" data-testid="intent-job-failed">Failed: {job.data.error}</p>
       )}
       {job.data && <Progress progress={job.data.progress} />}
       {job.data?.inputs && <InputsUsed inputs={job.data.inputs} />}
@@ -437,7 +437,7 @@ export function RefusalLine({ text }: { text: string }) {
     el.focus()
   }
   return (
-    <p className="text-[12px] text-err" role="alert" data-testid="intent-error">
+    <p className="text-[12px] text-danger" role="alert" data-testid="intent-error">
       {text}
       {field && <>{' '}<button type="button" className="underline" data-testid="intent-error-field" onClick={focus}>{field.label} ›</button></>}
       {!field && ISLAND_REFUSAL.test(text) && <>{' '}<button type="button" className="underline" data-testid="intent-error-island" onClick={openIslandLimits}>Island limits ›</button></>}

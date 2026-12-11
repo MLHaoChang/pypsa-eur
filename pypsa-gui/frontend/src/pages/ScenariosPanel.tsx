@@ -283,7 +283,7 @@ function DeltaChips(
           className={
             delta.incomparable ? 'text-warn'
               : negligible ? 'text-muted'
-              : diff < 0 ? 'text-ok'
+              : diff < 0 ? 'text-success'
               : 'text-danger'
           }
           title={

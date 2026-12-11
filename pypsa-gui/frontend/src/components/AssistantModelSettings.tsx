@@ -215,7 +215,7 @@ function ProfileRow({
       */}
       {profile.key_redactable === false && (
         <p
-          className="text-xs text-warning"
+          className="text-xs text-warn"
           data-testid={`assistant-model-key-unredactable-${profile.id}`}
         >
           This key is too short to be hidden from logs — it will appear in

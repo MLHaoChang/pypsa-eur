@@ -8,4 +8,8 @@ export const RATE_WORDS = {
   lp: 'Discount rate for the optimisation (annuity)',
   /** `FinanceInputs.wacc_nominal`: discounts the investment case's cashflows. */
   wacc: 'WACC for the investment case',
+  /** `SolverConfig.inflation_rate`: turns the nominal optimisation rate into a real one. */
+  inflationLp: 'Inflation for the optimisation',
+  /** `FinanceInputs.inflation`: escalates the investment case's cashflows. */
+  inflationCase: 'Inflation for the investment case',
 } as const

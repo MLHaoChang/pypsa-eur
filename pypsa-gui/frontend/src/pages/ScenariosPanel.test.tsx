@@ -496,7 +496,7 @@ describe('difference from the parent, shown inline', () => {
       project({ name: 'dear', id: 'id-d', parent_project: 'base', objective: 1_100_000 }),
     ] as never)
     renderPanel()
-    expect(within(await rowFor('cheap')).getByText('−10.00%').className).toContain('text-ok')
+    expect(within(await rowFor('cheap')).getByText('−10.00%').className).toContain('text-success')
     expect(within(await rowFor('dear')).getByText('+10.00%').className).toContain('text-danger')
   })
 
@@ -523,7 +523,7 @@ describe('difference from the parent, shown inline', () => {
     renderPanel()
     const chip = within(await rowFor('same')).getByText('≈0%')
     expect(chip.className).toContain('text-muted')
-    expect(chip.className).not.toContain('text-ok')
+    expect(chip.className).not.toContain('text-success')
   })
 
   it('says nothing about the objective when the child is unsolved', async () => {
