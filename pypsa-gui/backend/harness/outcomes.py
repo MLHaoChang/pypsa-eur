@@ -432,6 +432,9 @@ PENDING_TOOLS = frozenset(
 STORE_TOOLS = frozenset({"import_library_series", "set_active_profile"})
 # AA 40 (a): campus tools that write one file under the project folder, read
 # back from the file (harness.campus_file_readback).
+UPLOAD_EXPORT_TOOLS = frozenset(
+    {"export_to_csv", "export_to_excel", "export_preview_png", "build_delivery"}
+)  # AA 41a: harness.upload_export_readback
 CAMPUS_FILE_TOOLS = frozenset(
     {
         "campus_save_campus",
@@ -482,6 +485,7 @@ WRITE_TOOLS = (
     | PENDING_TOOLS
     | STORE_TOOLS
     | CAMPUS_FILE_TOOLS
+    | UPLOAD_EXPORT_TOOLS
     | GRID_CODE_TOOLS
     | GRIDSPINE_TOOLS
 )
@@ -585,6 +589,10 @@ def note_write(tool: str, args: dict) -> dict | None:
         from harness import campus_file_readback
 
         return campus_file_readback.note(tool, args)
+    if tool in UPLOAD_EXPORT_TOOLS:
+        from harness import upload_export_readback
+
+        return upload_export_readback.note(tool, args)
     if tool in GRID_CODE_TOOLS:
         from harness import grid_code_readback
 
@@ -1228,6 +1236,10 @@ def project_raised(note: dict | None) -> dict | None:
         from harness import campus_file_readback
 
         return {"version": VERSION, **campus_file_readback.project_raised(note)}
+    if tool in UPLOAD_EXPORT_TOOLS:
+        from harness import upload_export_readback
+
+        return {"version": VERSION, **upload_export_readback.project_raised(note)}
     if tool in GRID_CODE_TOOLS:
         from harness import grid_code_readback
 
@@ -1265,6 +1277,10 @@ def project_write(note: dict | None, result=None) -> dict:
         from harness import campus_file_readback
 
         return {"version": VERSION, **campus_file_readback.project(note)}
+    if note and note.get("tool") in UPLOAD_EXPORT_TOOLS:
+        from harness import upload_export_readback
+
+        return {"version": VERSION, **upload_export_readback.project(note)}
     if note and note.get("tool") in GRID_CODE_TOOLS:
         from harness import grid_code_readback
 
