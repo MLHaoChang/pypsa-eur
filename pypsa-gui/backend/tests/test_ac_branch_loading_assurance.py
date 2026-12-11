@@ -825,3 +825,39 @@ def test_the_load_flow_card_issues_the_v2_profile():
 
     (view,) = [v for v in result_views.RESULT_VIEWS if ac.PROFILE in v.checked_profiles]
     assert {ac.PROFILE, ac.PROFILE_V2} <= set(view.checked_profiles)
+
+
+# ── an assumed rating is not a stated one (psse-import 07) ────────────────
+
+
+def test_an_unmarked_branch_seals_as_before_and_counts_its_hours(ac_grid):
+    ctx = ac_grid((True, False))
+    raw = _raw(ctx)
+    assert "rating_assumed" not in raw["branch"]
+    facts, reasons = _slots(raw, ctx)
+    assert {f["metric"] for f in facts} == set(ac.METRICS)
+    assert not any(reasons.values())
+    assert not any("assumed" in line for line in ac.notes(raw, _scope(ctx)))
+
+
+def test_an_assumed_rating_leaves_the_above_rating_hours_out_and_says_so(ac_grid):
+    ctx = ac_grid((True, False))
+    ctx.network.lines.loc["L12", "s_nom_source"] = "assumed"
+    raw = _raw(ctx)
+    assert raw["branch"]["rating_assumed"] is True
+    facts, reasons = _slots(raw, ctx)
+    assert "ac_hours_above_rating" not in {f["metric"] for f in facts}  # not a 0
+    assert reasons["ac_hours_above_rating"] == "rating_assumed"
+    # its loading is still shown
+    assert {f["metric"] for f in facts} == set(ac.METRICS) - {"ac_hours_above_rating"}
+    assert any("assumed rating" in line for line in ac.notes(raw, _scope(ctx)))
+
+
+def test_an_assumed_rating_without_reactive_flow_keeps_its_own_reason(ac_grid):
+    ctx = ac_grid((True, False))
+    ctx.network.lines.loc["L12", "s_nom_source"] = "assumed"
+    raw = _raw(ctx)
+    raw["branch"]["q0"] = [None] * len(raw["branch"]["q0"])
+    raw["branch"]["q1"] = [None] * len(raw["branch"]["q1"])
+    _, reasons = _slots(raw, ctx)
+    assert reasons["ac_hours_above_rating"] == "reactive_flow_unavailable"

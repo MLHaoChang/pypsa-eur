@@ -90,7 +90,7 @@ def _series(frame, name, length):
 def source(ctx, entity, component_class=None, profile=PROFILE):
     """Called under the network lock; refuses rather than guesses which branch."""
     from harness.calculations import MAX_SNAPSHOTS, _number, solve_matches_inputs
-    from services import loadflow_summary, period_utils
+    from services import assumed_rating, loadflow_summary, period_utils
 
     n = ctx.network
     index = n.snapshots
@@ -146,6 +146,8 @@ def source(ctx, entity, component_class=None, profile=PROFILE):
             "name": name,
             "rating": rating,
             "rating_field": rating_field,
+            # only when set, so a network without the marker seals the same raw as before
+            **({"rating_assumed": True} if assumed_rating.is_assumed(comp_df.loc[name], "s_nom") else {}),
             "s_max_pu": [_number(v) for v in smax],
             **{
                 attr: _series(frame, name, len(index)) for attr, frame in frames.items()
@@ -215,7 +217,7 @@ def _loading(raw, kept):
         flows.append(flow)
         utilisation.append(flow / limit)
     try:
-        return {
+        values = {
             "ac_peak_branch_utilisation": 100 * max(utilisation),
             "ac_hours_above_rating": math.fsum(
                 weights[i]
@@ -225,6 +227,10 @@ def _loading(raw, kept):
             "ac_peak_apparent_flow": max(flows),
             "ac_branch_rating": rating,
         }
+        if data.get("rating_assumed"):
+            # an assumed rating never binds, so it is never judged above (psse-import 07)
+            del values["ac_hours_above_rating"]
+        return values
     except (OverflowError, ValueError):
         return None
 
@@ -276,6 +282,9 @@ def calculate(raw, scope):
                 if not raw["valid_solve"]
                 else "unsupported_metric"
                 if metric not in METRICS
+                else "rating_assumed"
+                if metric == "ac_hours_above_rating" and available and raw["branch"].get("rating_assumed")
+                and apparent
                 else "reactive_flow_unavailable"
                 if metric != "ac_branch_rating" and available and not apparent
                 else "invalid_or_missing_branch_data"
@@ -288,7 +297,7 @@ def notes(raw, scope):
     """Always-shown line: the converged share the values cover."""
     a, b = branch._window(raw, scope)
     kept, excluded, _ = _convergence(raw, a, b)
-    return [
+    lines = [
         f"{raw['branch']['class']} values cover {len(kept)} of {b - a + 1} time steps"
         + (
             ". The others did not converge or are unknown."
@@ -296,3 +305,9 @@ def notes(raw, scope):
             else ", all converged."
         )
     ]
+    if raw["branch"].get("rating_assumed"):
+        lines.append(
+            "This branch has an assumed rating, which the file does not state. "
+            "It is left out of the above-rating hours, and its loading is still shown."
+        )
+    return lines
