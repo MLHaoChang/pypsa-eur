@@ -421,3 +421,174 @@ def test_the_project_dispatch_takes_no_note():
 def test_verified_is_true_for_these_tools():
     assert effect_map.verified("export_to_csv")
     assert not effect_map.verified("export_chat_summary")
+
+
+# ── GK NOT OK @0fb05f92: newness, pinned catch-alls, logs ───────────────────
+
+
+def test_an_identical_earlier_export_with_no_call_is_not_completed(baseline):
+    chat_tools.export_to_csv(**CSV)
+    note = outcomes.note_write("export_to_csv", CSV)
+    got = outcomes.project_write(note)  # the handler never ran
+    assert (got["outcome"], got["reason"]) == ("failed", "not_as_requested")
+
+
+def test_an_identical_re_export_is_completed_by_its_moved_clock(baseline):
+    chat_tools.export_to_csv(**CSV)
+    note = outcomes.note_write("export_to_csv", CSV)
+    for stamp in note["before"]["stamps"]:
+        note["before"]["stamps"][stamp] -= 100  # the earlier export was older
+    chat_tools.export_to_csv(**CSV)
+    assert outcomes.project_write(note)["outcome"] == "completed"
+
+
+def test_an_identical_re_export_through_the_service_moves_the_clock(baseline):
+    chat_tools.export_to_csv(**CSV)
+    note = outcomes.note_write("export_to_csv", CSV)
+    import time
+
+    time.sleep(0.01)
+    chat_tools.export_to_csv(**CSV)
+    assert outcomes.project_write(note)["outcome"] == "completed"
+
+
+def test_classify_catch_all_reads_uncertain_with_one_logged_record(caplog):
+    note = {"tool": "export_to_csv", "before": {"ids": []}, "want": {}}
+    with caplog.at_level("WARNING", logger=ur.logger.name):
+        got = ur.classify(note, {"after": {"ids": []}, "found": None})
+    assert (got["outcome"], got["reason"]) == ("uncertain", "readback_failed")
+    recs = [r for r in caplog.records if r.name == ur.logger.name]
+    assert len(recs) == 1 and recs[0].exc_info
+
+
+def test_no_note_is_logged_once_with_exc_info(baseline, monkeypatch, caplog):
+    def boom():
+        raise OSError("x")
+
+    monkeypatch.setattr(ur, "_where", boom)
+    with caplog.at_level("WARNING", logger=ur.logger.name):
+        note = ur.note("export_to_csv", CSV)
+    assert note == {"tool": "export_to_csv", "error": True}
+    recs = [r for r in caplog.records if r.name == ur.logger.name]
+    assert len(recs) == 1 and recs[0].exc_info
+
+
+def test_an_unreadable_store_is_logged_once_with_exc_info(
+    baseline, monkeypatch, caplog
+):
+    note = ur.note("export_to_csv", CSV)
+    monkeypatch.setattr(ur, "_exports", lambda *_a: (_ for _ in ()).throw(OSError()))
+    with caplog.at_level("WARNING", logger=ur.logger.name):
+        got = ur.read(note)
+    assert got == {"error": "readback_failed"}
+    recs = [r for r in caplog.records if r.name == ur.logger.name]
+    assert len(recs) == 1 and recs[0].exc_info
+
+
+@pytest.mark.parametrize(
+    "tool,args,junk",
+    [
+        ("export_to_excel", XLSX, b"garbage"),
+        ("export_to_csv", CSV, b"\xff\xfe\x00bad"),
+    ],
+)
+def test_stored_bytes_that_do_not_parse_are_not_completed_and_logged(
+    baseline, caplog, tool, args, junk
+):
+    note = outcomes.note_write(tool, args)
+    _save_agent_export(args["filename"], junk)  # the wanted name, unparseable
+    with caplog.at_level("WARNING", logger=ur.logger.name):
+        got = outcomes.project_write(note)
+    assert got["outcome"] != "completed"
+    assert any(r.exc_info for r in caplog.records if r.name == ur.logger.name)
+
+
+def _save_agent_export(filename, data):
+    project, root = ur._where()
+    return upload_service.add_upload(
+        project.name,
+        data,
+        filename,
+        "application/octet-stream",
+        kind="agent_export",
+        project_dir=root,
+    )
+
+
+def test_a_parse_error_outside_the_known_set_is_not_swallowed_as_a_mismatch(
+    baseline, monkeypatch
+):
+    note = outcomes.note_write("export_to_csv", CSV)
+    chat_tools.export_to_csv(**CSV)
+    import services.assurance_artifacts as aa
+
+    monkeypatch.setattr(aa, "parse_table", lambda *_a: (_ for _ in ()).throw(ImportError()))
+    assert outcomes.project_write(note)["outcome"] == "uncertain"
+
+
+def test_manifest_order_path_and_sha_each_matter(baseline, monkeypatch):
+    ids = _two_sources()
+    project, root = ur._where()
+    want = ur._want(
+        "build_delivery", {"file_ids": ids, "filename": "d.zip"}, project, root
+    )
+    files = [
+        {"file_id": i, "archive_path": e, "sha256": h}
+        for i, (e, h) in zip(ids, want["entries"].items())
+    ]
+    entries = {
+        e: _stored_by_entry(project, root, i) for i, e in zip(ids, want["entries"])
+    }
+    meta = type("M", (), {"file_id": "x"})
+
+    def check(listed):
+        monkeypatch.setattr(ur, "_blob", lambda *_a: _zip(entries, json.dumps({"files": listed})))
+        return ur._matches(want, project, root, meta)
+
+    assert check(files) is True
+    assert check(files[::-1]) is False  # wrong order
+    assert check([{**files[0], "sha256": "0" * 64}, files[1]]) is False
+    assert check([{**files[0], "archive_path": "other"}, files[1]]) is False
+
+
+def test_a_source_that_is_unreadable_is_uncertain_not_refused(baseline, monkeypatch):
+    ids = _two_sources()
+
+    def boom(*_a, **_k):
+        raise OSError("disk")
+
+    monkeypatch.setattr(upload_service, "get_upload_meta", boom)
+    note = outcomes.note_write("build_delivery", {"file_ids": ids, "filename": "d.zip"})
+    assert note.get("error") and not note.get("refused")
+
+
+def test_a_missing_source_is_refused_only_on_the_404(baseline):
+    note = ur.note("build_delivery", {"file_ids": ["nope"], "filename": "d.zip"})
+    assert note.get("refused") is True
+
+
+def test_a_png_without_the_magic_is_refused_alone(baseline):
+    bad = base64.b64encode(b"\x89PNGxxxxxxxxxxxx").decode()
+    note = ur.note("export_preview_png", {"filename": "p.png", "png_bytes_b64": bad})
+    assert note.get("refused") is True and not note.get("error")
+
+
+def test_an_empty_safe_name_is_suffixed_file(baseline, monkeypatch):
+    project, root = ur._where()
+    meta = _save_agent_export("s.csv", b"a\n")  # a stored source
+    renamed = meta.model_copy(update={"filename": "///"})
+    monkeypatch.setattr(upload_service, "get_upload_meta", lambda *a, **k: renamed)
+    want = ur._want(
+        "build_delivery", {"file_ids": [meta.file_id], "filename": "d.zip"}, project, root
+    )
+    assert list(want["entries"]) == [f"{meta.file_id}_file"]
+
+
+def test_a_blocked_optional_import_never_raises_from_classify(baseline, monkeypatch):
+    import sys
+
+    note = outcomes.note_write("export_to_excel", XLSX)
+    chat_tools.export_to_excel(**XLSX)
+    monkeypatch.setitem(sys.modules, "openpyxl", None)
+    got = outcomes.project_write(note)
+    assert got["outcome"] in {"uncertain", "failed", "completed"}

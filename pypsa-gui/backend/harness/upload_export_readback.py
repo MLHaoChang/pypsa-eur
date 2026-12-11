@@ -20,14 +20,18 @@ Not covered: ``export_chat_summary`` (its text is rendered inline from the
 live chat, which has no independent second renderer): it stays unverified.
 The upload store is read under the service's own upload lock only through
 ``upload_service``'s readers; a concurrent writer reads as a changed store.
-An identical earlier export is the same upload (the store dedups on bytes),
-so a call that stored nothing new but whose file is already there reads
-completed: the file the call would have made exists.
+An identical earlier export is the same upload (the store dedups on bytes) and
+a dedup hit restarts its clock (``uploaded_at``, LC48A-TTL-1). ``completed``
+needs the matching file to be new against the pre-call store: a new id, or the
+same id with ``uploaded_at`` moved. An identical earlier export with no handler
+call reads not completed. Limits: two xlsx sheet names that collide after the
+31-character cut are renamed by openpyxl, so a good export reads uncertain.
 """
 
 from __future__ import annotations
 
 import base64
+import csv
 import hashlib
 import io
 import json
@@ -58,6 +62,11 @@ def _where():
 
     project, root, _owner = _project()
     return project, root
+
+
+def _stamps(project, root) -> dict:
+    """Export id -> ``uploaded_at``: the evidence a dedup hit leaves."""
+    return {i: m.uploaded_at for i, m in _exports(project, root).items()}
 
 
 def _exports(project, root) -> dict:
@@ -113,6 +122,8 @@ def _written_xlsx(args: dict) -> list:
 
 
 def _want(tool: str, args: dict, project, root) -> dict:
+    from fastapi import HTTPException
+
     from services import upload_service
     from services.assurance_artifacts import canonical_sha256, table_as_written
 
@@ -158,8 +169,12 @@ def _want(tool: str, args: dict, project, root) -> dict:
             meta = upload_service.get_upload_meta(
                 project.name, file_id, project_dir=root
             )
-        except Exception as exc:  # noqa: BLE001 - a missing source is refused
-            raise _Refused from exc
+        except HTTPException as exc:
+            if exc.status_code == 404 and (exc.detail or {}).get("error_kind") == (
+                "upload_not_found"
+            ):
+                raise _Refused from exc
+            raise  # unreadable is not absent (MARKER-UNREADABLE-1)
         safe = re.sub(r"[^A-Za-z0-9_.-]", "_", pathlib.Path(meta.filename).name)[:100]
         entries[f"{meta.file_id}_{safe or 'file'}"] = meta.sha256
     return {
@@ -182,7 +197,13 @@ def _matches(want: dict, project, root, meta) -> bool:
 
         try:
             return canonical_sha256(parse_table(want["fmt"], data)) == want["dataset"]
-        except Exception:  # noqa: BLE001 - bytes that do not parse are not it
+        except (ValueError, KeyError, csv.Error, zipfile.BadZipFile) as exc:
+            # bytes that do not parse are not it
+            logger.warning(
+                "upload export read-back: stored bytes do not parse: %s",
+                type(exc).__name__,
+                exc_info=True,
+            )
             return False
     try:
         with zipfile.ZipFile(io.BytesIO(data)) as archive:
@@ -211,22 +232,28 @@ def _candidates(want, project, root) -> dict:
     return out
 
 
+def _snapshot(project, root) -> dict:
+    stamps = _stamps(project, root)
+    return {"ids": sorted(stamps), "stamps": stamps}
+
+
 def note(tool: str, args: dict) -> dict:
     """The request, what it must have stored, and the uploads before."""
     try:
         args = dict(args or {})
         project, root = _where()
-        before = sorted(_exports(project, root))
+        stamps = _stamps(project, root)
+        before = {"ids": sorted(stamps), "stamps": stamps}
         try:
             want = _want(tool, args, project, root)
         except _Refused:
-            return {"tool": tool, "refused": True, "before": {"ids": before}}
+            return {"tool": tool, "refused": True, "before": before}
         return {
             "tool": tool,
             "project": project,
             "root": root,
             "want": want,
-            "before": {"ids": before},
+            "before": before,
         }
     except Exception:  # noqa: BLE001 - no note reads uncertain later
         logger.warning("upload export read-back: no note for %s", tool, exc_info=True)
@@ -239,11 +266,10 @@ def read(note_: dict | None) -> dict:
     try:
         if note_.get("refused"):
             project, root = _where()
-            return {"after": {"ids": sorted(_exports(project, root))}}
+            return {"after": _snapshot(project, root)}
         project, root = note_["project"], note_["root"]
-        ids = sorted(_exports(project, root))
         return {
-            "after": {"ids": ids},
+            "after": _snapshot(project, root),
             "found": _candidates(note_["want"], project, root),
         }
     except Exception:  # noqa: BLE001 - an unreadable store is not evidence
@@ -266,7 +292,14 @@ def classify(note_: dict | None, read_: dict | None) -> dict:
                 "reason": "not_as_requested",
             }
         found = read_["found"]
-        good = sorted(i for i, ok in found.items() if ok)
+        was = note_["before"].get("stamps", {})
+        now = read_["after"].get("stamps", {})
+        # new against the pre-call store: a new id, or a dedup hit's moved clock
+        good = sorted(
+            i
+            for i, ok in found.items()
+            if ok and (i not in was or now.get(i) != was[i])
+        )
         if not good:
             return {
                 "outcome": "uncertain" if new else "failed",
