@@ -251,6 +251,8 @@ hiddenimports = [
     "gridspine.drivers.readback",
     "gridspine.drivers.capacity",
     "gridspine.drivers.connection",
+    # run freshness (project-io 07): `run_inputs`, imported by the gridspine guard
+    "gridspine.drivers.freshness",
     "gridspine.drivers.campus_study",
     # the island checks' worker pool, imported by the campus service's guard
     # (it runs serially in a frozen app; `parallel.workers`)
