@@ -56,7 +56,7 @@ export function pickRefusal(error: unknown): string {
 
 const LINK = 'text-link underline underline-offset-2'
 
-/** "B. Keep diesel + MV smoothing BESS": the comparison's own words for an intent. */
+/** "B. Keep the gensets + MV smoothing BESS": the comparison's own words for an intent. */
 function intentWords(intent: string | null): string {
   const label = DESIGN_INTENTS.find(d => d.id === intent)?.label
   return label ? `${intent}. ${label}` : String(intent ?? '')

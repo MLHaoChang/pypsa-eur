@@ -99,7 +99,7 @@ describe('PickLine', () => {
   it('names the picked intent in the comparison words, and a pick from an earlier run', () => {
     const { rerender } = render(<PickLine sheet={sheet()} jobId="job-1" />)
     const line = () => screen.getByTestId('intent-pick-line').textContent
-    expect(line()).toContain('Picked: B. Keep diesel + MV smoothing BESS. Download the sheet with the PSS/E case ›')
+    expect(line()).toContain('Picked: B. Keep the gensets + MV smoothing BESS. Download the sheet with the PSS/E case ›')
     expect(line()).not.toContain('earlier')
     rerender(<PickLine sheet={sheet()} jobId="job-2" />)
     expect(line()).toContain('from an earlier comparison')
