@@ -436,3 +436,30 @@ def test_the_notes_say_when_no_time_step_is_active():
     assert store.notes(raw, {"period": "2040"}, str)[2] == (
         "The window starts from the initial energy, with no standing loss applied."
     )
+
+
+def test_the_notes_name_each_start_state_rule():
+    def start(raw, **window):
+        return store.notes(raw, window, str)[2]
+
+    carried = _raw(P, CARRY)
+    assert start(carried, period="2040", start=HOURS[1], end=HOURS[1]) == (
+        "The window starts from the energy at the time step before the window."
+    )
+    # The first snapshot of a later period with no per-period flag carries the previous one.
+    assert start(carried, period="2040") == (
+        "The window starts from the energy at the time step before the window."
+    )
+    assert (
+        start(carried)
+        == "The window starts from the initial energy, with no standing loss applied."
+    )
+    assert start(_raw(P, RESTART, ip=True), period="2040") == (
+        "The window starts from the initial energy, with no standing loss applied."
+    )
+    assert start(_raw(CYCLE_P, CYCLE, cp=True), period="2040") == (
+        "The window starts from the energy at the last time step of its period, because the store cycles within each period."
+    )
+    assert start(_raw([-1.0] * 4, [10.0] * 4, cyclic=True)) == (
+        "The window starts from the energy at the last time step of the horizon, because the store is cyclic."
+    )
