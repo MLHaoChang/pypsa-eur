@@ -7,7 +7,7 @@ import { nk } from '../../../utils/queryKeys'
 import { ESTIMATE_LINE, PUE_SET_BY_PLANT, fmtPue } from '../coolingPlantForm'
 import { useDcSpec } from './DcSetupFields'
 
-const INPUT = 'h-6 rounded border border-border bg-bg px-1.5 text-xs text-text'
+export const INPUT = 'h-6 rounded border border-border bg-bg px-1.5 text-xs text-text'
 
 /** The stored block, or null with the plant off (undefined while the spec loads or on a non-DC project). */
 export function useCoolingSpec(project: string | null | undefined): CoolingPlantSpec | null | undefined {
@@ -37,7 +37,9 @@ export function PlantPueField({ project, label }: { project: string; label: stri
   const q = useCoolingPlant(project, true)
   const p = firstPeriod(q.data)
   const view = q.data && q.data.plant ? q.data : null
+  const storage = (useCoolingSpec(project)?.storage_mwh_th ?? 0) > 0
   const estimate = !!view && view.run_state == null
+  const outOfDate = view?.run_state === 'out_of_date'
   return (
     <div data-testid="dc-pue-plant" className="flex flex-col gap-0.5">
       <label className="flex items-center gap-2">
@@ -45,7 +47,8 @@ export function PlantPueField({ project, label }: { project: string; label: stri
         <input aria-label={label} data-testid="dc-pue-plant-value" className={`${INPUT} w-20 bg-bg-2 text-muted`} disabled readOnly
           value={p ? fmtPue(p.pue) : ''} />
         {estimate && <span className="text-muted" data-testid="dc-pue-estimate">
-          {/storage/.test(view.basis) ? ESTIMATE_LINE : 'Estimate before the solve'}</span>}
+          {storage ? ESTIMATE_LINE : 'Estimate before the solve'}</span>}
+        {outOfDate && <span className="text-muted" data-testid="dc-pue-out-of-date">Out of date</span>}
       </label>
       <button type="button" data-testid="dc-pue-set-by-plant" onClick={() => openCoolingPlant('IT load')}
         className="self-start pl-[7.5rem] text-left text-link underline">

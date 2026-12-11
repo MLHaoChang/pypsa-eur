@@ -56,13 +56,11 @@ export const STORAGE_ON_DEFAULT_MWH = 20
 /** Guided's fields; Expert shows every field, those for water only on an evaporative plant. */
 export const GUIDED_FIELDS: CoolingField[] = ['storage_mwh_th']
 const WATER_FIELDS: CoolingField[] = ['water_l_per_mwh_th', 'wet_bulb_depression_k', 'water_price_eur_per_m3']
-const STORAGE_FIELDS: CoolingField[] = ['storage_mwh_th', 'storage_loss_per_h']
 export function expertFields(spec: CoolingPlantSpec): CoolingField[] {
   const all = Object.keys(COOLING_FIELD) as CoolingField[]
   return all.filter(f => (WATER_FIELDS.includes(f) ? spec.type === 'evaporative' : true)
     && (f === 'storage_loss_per_h' ? (spec.storage_mwh_th ?? 0) > 0 : true))
 }
-export { STORAGE_FIELDS }
 
 export const modeOf = (spec: CoolingPlantSpec | null | undefined): CoolingMode =>
   spec ? (spec.type ?? COOLING_DEFAULTS.type) : 'off'
@@ -89,7 +87,7 @@ export function parseField(f: CoolingField, text: string): { value: number | nul
   if (above0.includes(f) && !(n > 0)) return { error: `${label}: enter a value above 0.` }
   if (f === 'storage_loss_per_h') {
     if (!(n >= 0 && n < 100)) return { error: `${label}: enter 0 or more, below 100 %.` }
-    return { value: n / 100 }
+    return { value: Math.round(n * 1e4) / 1e6 }
   }
   const atLeast0 = ['cop_slope_per_k', 'storage_mwh_th', 'water_l_per_mwh_th', 'wet_bulb_depression_k',
     'water_price_eur_per_m3'] as CoolingField[]
@@ -100,6 +98,14 @@ export function parseField(f: CoolingField, text: string): { value: number | nul
 /** The fields still at their default: the ones the stored block leaves out. A blank chiller
  *  size is auto-sized, so it is assumed too. */
 export const isAssumed = (spec: CoolingPlantSpec, f: CoolingField | 'type'): boolean => spec[f] == null
+
+/** Whether a typed value changes the block: a stated field that differs, or an unstated one set to
+ *  something other than its default (typing the default back keeps it assumed). */
+export function changes(spec: CoolingPlantSpec, f: CoolingField, value: number | null): boolean {
+  const stated = spec[f]
+  if (stated == null) return value != null && value !== COOLING_DEFAULTS[f]
+  return value !== stated
+}
 
 /** The whole block after one change (the server replaces the block, so every stated field goes). */
 export function withField(spec: CoolingPlantSpec, f: keyof CoolingPlantSpec, value: unknown): CoolingPlantSpec {

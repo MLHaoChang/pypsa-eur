@@ -8,7 +8,8 @@ import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { DcCoolingPlantBlock, DcCoolingPlantResults } from './DcCoolingPlant'
 import { DcLoadFields } from './DcSetupFields'
-import { COOLING_FIELD, coolingRefusal, parseField, shown } from '../coolingPlantForm'
+import { COOLING_FIELD, COOLING_TYPE_FIELD, changes, coolingRefusal, parseField, shown } from '../coolingPlantForm'
+import { ownerWord } from '../../../catalogue/fieldWords'
 
 const campus = vi.hoisted(() => ({ setDcLoad: vi.fn(), getDcCoolingPlant: vi.fn() }))
 vi.mock('../../../api/campusElectrical', async () => {
@@ -231,6 +232,14 @@ describe('section 4 PUE with the plant on', () => {
       .toBe('Estimate before the solve: storage not yet dispatched')
   })
 
+  it('marks the plant PUE out of date when the solve is', async () => {
+    withCooling({ type: 'dry' })
+    campus.getDcCoolingPlant.mockResolvedValue(view({ run_state: 'out_of_date' }))
+    renderIt(<DcLoadFields />)
+    expect((await screen.findByTestId('dc-pue-out-of-date')).textContent).toBe('Out of date')
+    expect(screen.queryByTestId('dc-pue-estimate')).toBeNull()
+  })
+
   it('stays editable with the plant off', async () => {
     renderIt(<DcLoadFields />)
     const pue = await screen.findByLabelText('PUE at design') as HTMLInputElement
@@ -247,6 +256,19 @@ describe('coolingPlantForm', () => {
     expect(parseField('chiller_mw_th', '')).toEqual({ value: null })
     expect(parseField('cop_design', '')).toEqual({ error: 'Chiller efficiency (COP): enter a number.' })
     expect(parseField('water_price_eur_per_m3', '-1')).toEqual({ error: 'Water price: enter 0 or more.' })
+  })
+
+  it('takes every label from the catalogue scope dc_cooling', () => {
+    for (const [f, { label }] of Object.entries(COOLING_FIELD)) expect(ownerWord(f, 'dc_cooling')).toBe(label)
+    expect(ownerWord('type', 'dc_cooling')).toBe(COOLING_TYPE_FIELD)
+  })
+
+  it('stores a loss in % without float noise, and a default typed back is no change', () => {
+    expect(parseField('storage_loss_per_h', '0.7')).toEqual({ value: 0.007 })
+    expect(changes({}, 'cop_design', 5)).toBe(false)
+    expect(changes({}, 'cop_design', 5.5)).toBe(true)
+    expect(changes({ cop_design: 6 }, 'cop_design', 5)).toBe(true)
+    expect(changes({ cop_design: 6 }, 'cop_design', 6)).toBe(false)
   })
 
   it('names the plant field in a refusal', () => {

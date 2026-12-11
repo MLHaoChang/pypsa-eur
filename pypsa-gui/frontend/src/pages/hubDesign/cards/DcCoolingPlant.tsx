@@ -15,19 +15,17 @@ import { useStaleRunKinds } from '../../../hooks/useStaleRunKinds'
 import { useUIStore } from '../../../store/uiStore'
 import { openCoolingPlantInExpert } from '../../../layout/flowNavigation'
 import { usePanelSectionScroll } from '../../usePanelSectionScroll'
-import { SYMBOL } from '../../../utils/money'
 import { nk } from '../../../utils/queryKeys'
 import { invalidateNetworkQueries } from '../../../utils/projectActions'
 import { CHART_AXIS, CHART_GRID, CHART_TOOLTIP, timeAxis, yAxisLabel } from '../../results/shared'
 import {
   AUTO_SIZED, COOLING_FIELD, COOLING_MODE_HINT, COOLING_MODE_OPTIONS, COOLING_TITLE, COOLING_TYPE_FIELD,
   FROM_LAST_SOLVE, GUIDED_FIELDS, RUN_FIRST, STORAGE_FIELD, STORAGE_ON_DEFAULT_MWH, STORAGE_OPTIONS,
-  coolingRefusal, expertFields, fmtPue, fmtWater, fmtWue, isAssumed, modeOf, parseField, showsWater, shown, withField,
+  changes, coolingRefusal, expertFields, fmtPue, fmtWater, fmtWue, isAssumed, modeOf, parseField, showsWater, shown, withField,
   type CoolingField, type CoolingMode,
 } from '../coolingPlantForm'
-import { useCoolingPlant, useCoolingSpec } from './coolingPlantData'
+import { INPUT, useCoolingPlant, useCoolingSpec } from './coolingPlantData'
 
-const INPUT = 'h-6 rounded border border-border bg-bg px-1.5 text-xs text-text'
 /** The anchor "Open in Expert" and the section-4 link land on (`usePanelSectionScroll`). */
 export const COOLING_PANEL_SECTION = 'dc-cooling-plant'
 
@@ -57,14 +55,13 @@ function NumberField({ f, spec, text, onText, readOnly, error }: {
 }) {
   const { label, unit } = COOLING_FIELD[f]
   const value = text ?? shown(spec, f)
-  const price = f === 'water_price_eur_per_m3'
   return (
     <label className="flex items-center gap-2">
       <span className="w-44 text-muted">{label}</span>
       <input aria-label={label} data-testid={`cooling-${f}`} inputMode="decimal"
         className={`${INPUT} w-20${error ? ' border-red-600' : ''}`} aria-invalid={error} disabled={readOnly}
         value={value} placeholder={f === 'chiller_mw_th' ? AUTO_SIZED : undefined} onChange={e => onText(e.target.value)} />
-      <span className="text-muted">{price ? `${SYMBOL.EUR}/m³` : unit}</span>
+      <span className="text-muted">{unit}</span>
       {isAssumed(spec, f) && <AssumedChip bare testId={`cooling-assumed-${f}`} />}
     </label>
   )
@@ -96,8 +93,8 @@ export function DcCoolingPlantFields({ expert = false }: { expert?: boolean }) {
   const parsed = Object.entries(draft).filter(([, t]) => t !== undefined)
     .map(([f, t]) => [f as CoolingField, parseField(f as CoolingField, t as string)] as const)
   const errors = parsed.flatMap(([f, r]) => ('error' in r ? [[f, r.error] as const] : []))
-  const next = parsed.reduce<CoolingPlantSpec>((s, [f, r]) => ('value' in r ? withField(s, f, r.value) : s), spec)
-  const changed = parsed.some(([f, r]) => 'value' in r && (r.value ?? null) !== (spec[f] ?? null))
+  const next = parsed.reduce<CoolingPlantSpec>((s, [f, r]) => ('value' in r && changes(spec, f, r.value) ? withField(s, f, r.value) : s), spec)
+  const changed = parsed.some(([f, r]) => 'value' in r && changes(spec, f, r.value))
   const anyAssumed = mode !== 'off' && (isAssumed(spec, 'type') || fields.some(f => isAssumed(spec, f)))
   return (
     <div data-testid="dc-cooling-plant-fields" data-mode={mode} className="flex flex-col gap-1 text-xs">
@@ -201,7 +198,7 @@ export function DcCoolingPlantBlock({ expert = false }: { expert?: boolean }) {
     <div data-testid="dc-cooling-plant" data-panel-section={COOLING_PANEL_SECTION}
       className={`flex flex-col gap-2 text-xs${expert ? '' : ' rounded border border-border bg-panel p-4'}`}>
       {!expert && <p className="font-medium text-text">{COOLING_TITLE}</p>}
-      <DcCoolingPlantFields expert={expert} />
+      <DcCoolingPlantFields key={project} expert={expert} />
       <DcCoolingPlantResults />
       {!expert && (
         <button type="button" data-testid="cooling-open-expert" onClick={openCoolingPlantInExpert}
