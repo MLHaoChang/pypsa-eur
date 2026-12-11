@@ -16,3 +16,4 @@ Left open after PRs #2600 (backend words) and the frontend-words PR. Each needs 
 - Template description vs IT default vs §4 peak, tour counter "1/9" vs 10 sections, "Next: Goal" vs "Continue anyway".
 - List: depreciation labels with raw asset ids, FMEA engine terms (`eh_stages.py`, held by te 42+12), formula hints (#2544), tax-equity share-bound messages, front x axis at zero EUE, `not_established` raw key.
 - Intent comparison names the gensets, not the fuel; a fuel-specific word needs the template's fuel from the backend.
+- Guided Grid plan tile shows two "Not run yet" pills after Run grid checks (UX nit from DC COH 04+19).
