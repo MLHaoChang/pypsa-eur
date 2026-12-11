@@ -228,16 +228,25 @@ export async function abortRunningSim(): Promise<boolean> {
 }
 
 /**
- * Delete a project (template-e2e 60). Deleting the OPEN project stops its
- * run first, as a project switch does: the backend refuses (409) a delete
- * while the project's own context runs a study, and the confirm has already
- * said the open project closes now. Deleting any other project never stops
- * this one's run.
+ * Delete a project (template-e2e 60). The backend refuses (409) a delete
+ * while the project's own context runs a study. When the delete takes the
+ * OPEN project with it, that refusal stops the run, as a project switch
+ * does, and the delete is tried once more; the confirm has already said the
+ * open project closes now. The run is stopped only on that refusal (the one
+ * 409 whose detail is a plain sentence): a refusal for child scenarios, a
+ * queued solve, a busy report or a lock leaves it running, and deleting any
+ * other project never touches it.
  */
 export async function deleteProjectStoppingItsRun(
-  id: string, cascade: boolean, isOpenProject: boolean,
+  id: string, cascade: boolean, takesOpenProject: boolean,
 ): Promise<{ deleted: string[]; failed: string[] }> {
-  if (isOpenProject && !(await abortRunningSim())) {
+  try {
+    return await projectsApi.delete(id, cascade)
+  } catch (err) {
+    const r = (err as { response?: { status?: number; data?: { detail?: unknown } } }).response
+    if (!takesOpenProject || r?.status !== 409 || typeof r.data?.detail !== 'string') throw err
+  }
+  if (!(await abortRunningSim())) {
     throw new Error('Could not abort the running simulation. Try again in a moment.')
   }
   return projectsApi.delete(id, cascade)

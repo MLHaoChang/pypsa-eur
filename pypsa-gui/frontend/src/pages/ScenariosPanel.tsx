@@ -695,7 +695,8 @@ export default function ScenariosPanel() {
     // deleteMut so the two pages don't drift. `id` is the UUID-backed route key
     // (id||name); `name` is kept for display + the cascade re-prompt.
     mutationFn: (params: { id: string; name: string; cascade: boolean }) =>
-      deleteProjectStoppingItsRun(params.id, params.cascade, params.name === currentProject),
+      deleteProjectStoppingItsRun(params.id, params.cascade, params.name === currentProject
+        || (params.cascade && lineage.some(p => p.name === params.name))),
     onSuccess: async ({ deleted, failed }) => {
       setDeleting(null)
       qc.invalidateQueries({ queryKey: ['projects'] })

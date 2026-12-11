@@ -244,6 +244,22 @@ describe('deleting a project that still has children', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Delete' }))
     await waitFor(() => expect(vi.mocked(deleteProjectStoppingItsRun)).toHaveBeenCalledWith('id-base', false, true))
   })
+
+  it('a cascade from the open project\'s parent takes the open project too (template-e2e 60)', async () => {
+    const { deleteProjectStoppingItsRun } = await import('../utils/projectActions')
+    vi.mocked(projectsApi.delete).mockRejectedValueOnce({
+      response: { status: 409, data: { detail: { error_kind: 'descendants_exist', message: 'x', descendants: ['variant'] } } },
+    })
+    useUIStore.setState({ currentProject: 'variant' })
+    renderPanel()
+    await userEvent.click(within(await rowFor('base')).getByTitle('Delete this scenario'))
+    await userEvent.click(await screen.findByRole('button', { name: 'Delete' }))
+    // The first, non-cascade try does not take 'variant'; the cascade does.
+    await waitFor(() => expect(vi.mocked(deleteProjectStoppingItsRun)).toHaveBeenCalledWith('id-base', false, false))
+    vi.mocked(projectsApi.delete).mockResolvedValue({ deleted: ['variant', 'base'], failed: [] } as never)
+    await userEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Delete all' }))
+    await waitFor(() => expect(vi.mocked(deleteProjectStoppingItsRun)).toHaveBeenCalledWith('id-base', true, true))
+  })
 })
 
 describe('a project whose files are gone', () => {

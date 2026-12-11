@@ -11,8 +11,8 @@ vi.mock('../ScenariosPanel', () => ({
   describeDescendants: (_d: unknown, n: string) => `'${n}' has children. Delete it and all of them?`,
   isDescendantsRefusal: (d: unknown) => !!d && typeof d === 'object' && 'descendants' in d,
 }))
-// The helper is tested in `projectActions.deleteProject.test.ts`; here only
-// whether the dialog asks it to stop the open project's run.
+// The helper is tested in `projectActions.test.ts`; here only whether the
+// dialog says the delete takes the open project.
 vi.mock('../../utils/projectActions', () => ({
   invalidateNetworkQueries: vi.fn(),
   deleteProjectStoppingItsRun: (id: string, cascade: boolean, isOpen: boolean) => {
