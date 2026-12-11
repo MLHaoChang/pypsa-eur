@@ -4,9 +4,9 @@ import client from './client'
 export type DesignIntent = 'A' | 'B' | 'C' | 'D' | 'E'
 /** The preset table of `backend/models/design_intent.py`; `designIntents.parity.test.ts` fails when they drift. */
 export const DESIGN_INTENTS: { id: DesignIntent; label: string }[] = [
-  { id: 'A', label: 'Replace diesel' },
-  { id: 'B', label: 'Keep diesel + MV smoothing BESS' },
-  { id: 'C', label: 'Keep diesel, no new BESS' },
+  { id: 'A', label: 'Replace the gensets' },
+  { id: 'B', label: 'Keep the gensets + MV smoothing BESS' },
+  { id: 'C', label: 'Keep the gensets, no new BESS' },
   { id: 'D', label: 'No UPS (BESS-EPS in parallel)' },
   { id: 'E', label: 'MV UPS (series)' },
 ]

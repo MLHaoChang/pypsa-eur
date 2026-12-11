@@ -272,13 +272,28 @@ def test_the_project_capex_budget_binds_inside_the_loop():
 
 
 @pytest.mark.parametrize("setting, value, named", [
-    ("island_constraints", True, "island constraints are on"),
     ("commercial", {"poc_link": "grid_import", "connection": {"id": "agreement"}}, "commercial bindings are set on this project and are not applied to the loop"),
     ("fixed_sizes", "nameplate", "Capacity > sizing is off"),
 ])
 def test_a_pre_solve_setting_the_loop_cannot_reproduce_is_refused_by_name(setting, value, named):
     with pytest.raises(SizingLoopRefusal, match=named):
         run_sizing(_tiny(), _config(**{setting: value}), _inputs())
+
+
+def test_island_constraints_are_not_refused_and_the_solves_read_the_given_storage_dir(tmp_path):
+    """DC coherence C#18: the loop solves with island limits on, under a private context whose storage_dir is the
+    caller's sidecar copy (the island rows read island_config.json there)."""
+    from services.pypsa_service import PyPSAService
+
+    assert slr.refusals(_config(island_constraints=True)) == []
+    seen = []
+
+    def solve(*a, **kw):
+        seen.append(PyPSAService.solve_target_context().storage_dir)  # what the island wrap reads
+        return slr.solve_once(*a, **kw)
+
+    run_sizing(_tiny(), _config(), _inputs(), max_rounds=1, solve=solve, storage_dir=str(tmp_path))
+    assert seen and set(seen) == {str(tmp_path)}
 
 
 def test_without_tsam_the_inner_rounds_say_full_year(monkeypatch):

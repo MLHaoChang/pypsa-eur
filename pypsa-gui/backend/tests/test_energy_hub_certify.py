@@ -254,6 +254,39 @@ def test_below_floor_note_names_the_floor_and_the_runs_needed():
                     "at 1 draw: at least 18 draws resolve it")
 
 
+def test_below_floor_note_past_the_draws_cap_names_no_count():
+    # template-e2e 42 (GK A nit on #1927): 168 / 0.01 → 16800 draws, past
+    # the MC's 2000-draw cap, so the note names the cap, not the count.
+    verdict, note = S.certification_verdict(
+        lole_ci=(0.0, 0.0), target_h=0.01, resolution_floor_h=168.0,
+        n_samples=1)
+    assert verdict == "inconclusive"
+    assert note == ("target 0.01 h/yr is below the MC resolution floor "
+                    "168 h/yr at 1 draw: even 2000 draws (the most allowed) "
+                    "could not resolve it")
+    assert "16800" not in note
+    from services.adequacy.mc import MAX_DRAWS  # the figure is the MC's cap
+
+    assert f"even {MAX_DRAWS} draws (the most allowed)" in note
+
+
+@pytest.mark.parametrize("floor,need,expected_tail", [
+    (2000.0, 2000, "at least 2000 draws resolve it"),
+    (2001.0, 2001, "even 2000 draws (the most allowed) could not resolve it"),
+])
+def test_below_floor_note_at_the_draws_cap_boundary(floor, need, expected_tail):
+    # 2000 draws resolve a 1 h/yr goal on a 2000 h floor; 2001 needs one more.
+    # The figure is the MC's own cap, so a cap change moves the note.
+    from services.adequacy.mc import MAX_DRAWS
+
+    assert MAX_DRAWS == 2000
+    assert S.min_draws_to_resolve(floor, 1, 1.0) == need
+    _v, note = S.certification_verdict(
+        lole_ci=(0.0, 0.0), target_h=1.0, resolution_floor_h=floor,
+        n_samples=1)
+    assert note.endswith(f"at 1 draw: {expected_tail}")
+
+
 def test_below_floor_note_for_a_zero_goal_says_no_draw_count_resolves_it():
     _v, note = S.certification_verdict(
         lole_ci=(0.0, 0.0), target_h=0.0, resolution_floor_h=52.1, n_samples=1)

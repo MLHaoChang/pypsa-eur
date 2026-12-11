@@ -281,7 +281,7 @@ export function DataRequestActions({ testId, openCount }: { testId: string, open
             {problems.length > PROBLEMS_FOLDED && (
               <button type="button" data-testid={`${testId}-problems-toggle`} onClick={() => setAll(a => !a)} className="self-start">
                 {all ? <span className="underline">▾ Show fewer</span>
-                  : <><span className="text-text-muted">▸ ({problems.length - PROBLEMS_FOLDED} more)</span> <span className="text-text underline">Show all</span></>}
+                  : <><span className="text-muted">▸ ({problems.length - PROBLEMS_FOLDED} more)</span> <span className="text-text underline">Show all</span></>}
               </button>
             )}
           </>
@@ -374,7 +374,7 @@ export function AssumptionsTable({ testId = 'assumptions-table' }: { testId?: st
               <td>{r.label}{noteOf(r) ? <span className="block text-muted">{noteOf(r)}</span> : null}</td>
               <td>{r.shown}</td>
               <td>{provenanceWord(r.provenance)}{r.status ? ` · ${statusWord(r.status)}` : ''}</td>
-              <td className={movesClass(r)}>{movesWord(r)}</td>
+              <td className={`whitespace-nowrap ${movesClass(r)}`}>{movesWord(r)}</td>
               <td className="whitespace-nowrap"><FixLink row={r} testId={`${testId}-fix`} /></td>
             </tr>
           ))}

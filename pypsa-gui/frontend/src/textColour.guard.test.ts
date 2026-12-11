@@ -20,19 +20,9 @@ const DEFAULT_PALETTE = /^(slate|gray|zinc|neutral|stone|red|orange|amber|yellow
 // Not classes: CSS properties, the SVG text-anchor attribute and prose such as "text-based".
 const NOT_A_CLASS = new Set(['rendering', 'decoration', 'decoration-style', 'anchor', 'like', 'based', 'colour'])
 
-// Known undefined classes, left for the owners of those files (this PR's brief).
-// Each entry is a ceiling: delete it when the class is fixed.
-const KNOWN: Record<string, string[]> = {
-  'components/AssistantModelSettings.tsx': ['warning'],
-  'components/ChatAccess.tsx': ['warning'],
-  'components/ProjectOpeningBanner.tsx': ['fg'],
-  'components/gridReadiness/EnergizationTimeline.tsx': ['text-muted'],
-  'pages/LocalSettings.tsx': ['ok', 'warning'],
-  'pages/Results.tsx': ['foreground'],
-  'pages/ScenariosPanel.tsx': ['ok'],
-  'pages/economics/AssetCostsTable.tsx': ['warning'],
-  'pages/hubDesign/cards/AssumptionsBehindResult.tsx': ['text-muted'],
-}
+// Known undefined classes, left for the owners of those files. Each entry is a
+// ceiling: delete it when the class is fixed. Empty: every text-* class is defined.
+const KNOWN: Record<string, string[]> = {}
 
 function sources(dir: string): string[] {
   return readdirSync(dir).flatMap(name => {

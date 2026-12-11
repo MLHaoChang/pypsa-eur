@@ -521,14 +521,23 @@ def certification_verdict(*, lole_ci, target_h: float | None,
     if below_floor(target_h, resolution_floor_h):
         # template-e2e 21: per year, as the goal is set, with the fewest draws
         # that resolve it.
+        # template-e2e 42: past the MC's draws cap no count can be set, so the
+        # note names the cap, not the count.
+        from services.adequacy.mc import MAX_DRAWS
+
         years = float(horizon_years) if horizon_years else 1.0
         need = min_draws_to_resolve(resolution_floor_h, n_samples, target_h)
+        if need is None:
+            tail = "no draw count resolves a zero target"
+        elif need > MAX_DRAWS:
+            tail = (f"even {MAX_DRAWS} draws (the most allowed) could not "
+                    "resolve it")
+        else:
+            tail = f"at least {need} draws resolve it"
         return "inconclusive", (
             f"target {target_h / years:g} h/yr is below the MC resolution "
             f"floor {float(resolution_floor_h) / years:g} h/yr at "
-            f"{n_samples} draw{'' if n_samples == 1 else 's'}: " + (
-                f"at least {need} draws resolve it" if need is not None
-                else "no draw count resolves a zero target"))
+            f"{n_samples} draw{'' if n_samples == 1 else 's'}: " + tail)
     if hi <= target_h:
         return "pass", None
     if lo > target_h:

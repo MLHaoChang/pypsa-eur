@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { AnnualRow, HeatmapState, MonthRow, WeekView } from '../../api/loadShape'
 import {
-  annualStack, DAILY_COLOR, GROUP_COLOR, MONTH_STACK, WEEK_LINES, cellTitle, fmtMwh, heatBackground, heatColor, NO_SNAPSHOT_HATCH, heatMax, missingGroups, monthRows, socRows, weekRows,
+  annualStack, DAILY_COLOR, GROUP_COLOR, MONTH_STACK, WEEK_LINES, cellTitle, fmtMwh, heatBackground, heatColor, ZERO_MAP_FILL, NO_SNAPSHOT_HATCH, heatMax, missingGroups, monthRows, socRows, weekRows,
 } from './loadShape'
 
 const HEAT: HeatmapState = {
@@ -105,5 +105,13 @@ describe('monthly and annual', () => {
   it('formats energy with a unit prefix', () => {
     expect(fmtMwh(12_000)).toMatch(/GWh$/)
     expect(fmtMwh(null)).toBe('not established')
+  })
+})
+
+describe('an all-zero heat map', () => {
+  it('shades every cell with the neutral zero fill, not the near-invisible carrier tint', () => {
+    expect(heatColor(0, 0, 'var(--color-carrier-link-out)')).toBe(ZERO_MAP_FILL)
+    expect(heatColor(0, 0)).not.toContain('carrier')
+    expect(heatBackground(null, 0)).toBe(NO_SNAPSHOT_HATCH)
   })
 })

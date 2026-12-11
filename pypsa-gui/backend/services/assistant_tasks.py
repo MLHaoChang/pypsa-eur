@@ -535,6 +535,8 @@ def _view(task, fresh=False, current=None):
             out["next_step"]["retries"] = step["retries"]
         if step["status"] == "waiting":
             out["next_step"]["job_id"] = step["job"].get("job_id") or step["job"].get("report_id")
+        elif not brief and step["status"] in ("failed", "cancelled") and _effectful(step["tool"]):
+            out["next_step"]["needs_retry"] = True  # issue 22: no args offered until resolve_task_step(retry)
         elif step["status"] != "uncertain":
             try:
                 resolved = _resolve(step["args"], task["steps"])
@@ -1561,11 +1563,13 @@ def _gate_brief(task, step):
     if task["status"] == "paused_at_card":
         _refuse("task_paused_at_card", f"The plan is paused before the {task['pause']['card']} card; "
                 "the user continues from the plan card.")
-    if task.get("brief") and step["status"] == "cancelled" and _effectful(step["tool"]):
+    if step["status"] == "cancelled" and _effectful(step["tool"]):
         _refuse("task_step_needs_retry", "This step's job was stopped; ask the user whether to run it "
                 "again, then resolve_task_step(retry) reopens it.")
-    if task.get("brief") and step["status"] == "failed" and _effectful(step["tool"]):
-        _refuse("task_step_needs_retry", "This step failed; draft the fix from next_step.correction, "
+    if step["status"] == "failed" and _effectful(step["tool"]):
+        # issue 22 (TRIAGE-1201): a plan without a brief gates a stopped step the same way
+        fix = "draft the fix from next_step.correction" if task.get("brief") else "ask the user whether to run it again"
+        _refuse("task_step_needs_retry", f"This step failed; {fix}, "
                 "then resolve_task_step(retry) reopens it.")
     if _effectful(step["tool"]) and _stale(task):
         _refuse("task_brief_stale", "The inputs changed outside this plan, or could not be read; "

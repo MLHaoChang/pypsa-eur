@@ -32,7 +32,7 @@ export default function ProjectOpeningBanner() {
            className="fixed inset-x-0 top-0 z-50 flex items-center gap-2 border-b border-border bg-panel px-3 py-1.5 shadow">
         <div className="flex-1 text-[11px] text-red-500">Could not open {name}. {failure.message}</div>
         <button type="button" onClick={() => void retryOpen(qc)}
-                className="rounded border border-border px-2 py-0.5 text-[11px] text-fg hover:bg-border/40">Retry</button>
+                className="rounded border border-border px-2 py-0.5 text-[11px] text-text hover:bg-border/40">Retry</button>
         <button type="button" aria-label="Dismiss" onClick={() => useUIStore.getState().setOpenFailure(null)}
                 className="px-1 text-[11px] text-muted">×</button>
       </div>

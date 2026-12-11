@@ -4,7 +4,7 @@ import { useState, useEffect, useLayoutEffect, useMemo, useRef, useCallback } fr
 import { useQuery } from '@tanstack/react-query'
 import { Filter, ChevronDown, ChevronRight, Layers, PanelRightOpen, PanelRightClose } from 'lucide-react'
 import { TABS, ALL_TABS, GUIDED_TABS, tabShown } from './results/resultTabs'
-import { simulationApi, resultsApi } from '../api/simulation'
+import { resultsApi } from '../api/simulation'
 import { displayedResultsApi } from '../api/displayedResults'
 import { networkApi } from '../api/network'
 import { getObjectiveDecomposition } from '../api/results'
@@ -77,6 +77,7 @@ import { STUDY_KIND } from '../utils/projectActions'
 import EquipmentScheduleTab from './results/EquipmentScheduleTab'
 import ResultsOutOfDate from '../components/ResultsOutOfDate'
 import { useOutOfDateFiguresServed, useResultsOutOfDate } from '../hooks/useResultsOutOfDate'
+import { useResultsStatus } from '../hooks/useResultsStatus'
 
 // A planning → dynamics study shows only what it hands off.
 const STUDY_TABS: ReadonlySet<string> = new Set(['reports', 'exports', 'specialist_packet'])
@@ -420,12 +421,9 @@ export default function Results() {
     ? desiredWidth
     : constrainRailWidth(desiredWidth, wrapWidth)
   // Used by every tab — fetched once here, propagated via props so they don't
-  // each issue their own poll.
-  const { data: status } = useQuery({
-    queryKey: nk(currentProject, 'simulationStatus'),
-    queryFn: simulationApi.getStatus,
-    refetchInterval: (q) => (q.state.data?.running ? 1500 : false),
-  })
+  // each issue their own poll. It also polls while idle, so a solve this page
+  // did not start refreshes the results (template-e2e 51).
+  const { data: status, refreshed } = useResultsStatus(currentProject)
   // Which solve the results answer from (template-e2e 58): the Summary's own read, shared by its key, so
   // the header names the study's solve when the results are the study's, never "not run yet" beside them.
   const { data: decomposition } = useQuery({
@@ -832,10 +830,14 @@ export default function Results() {
             {uiMode === 'guided' && !isStudy && <BackToHubResults />}
             {status && !discussedRun && !isStudy && (
               <span className="font-mono text-[11px] text-muted" data-testid="results-solve-pill">
-                {fromStudySolve ? "the reliability study's solve" : status.condition ? solved : 'not run yet'}
+                {status.running ? 'running' : fromStudySolve ? "the reliability study's solve" : status.condition ? solved : 'not run yet'}
                 {status.solve_time != null ? ` · ${status.solve_time.toFixed(2)} s` : ''}
               </span>
             )}
+            {/* A solve this page did not run refreshed the figures (template-e2e 51). */}
+            <span role="status" className="text-[11px] text-muted" data-testid="results-refreshed-cue">
+              {!discussedRun && refreshed}
+            </span>
           </>
         }
       />
@@ -855,7 +857,7 @@ export default function Results() {
           data-testid="discussed-run-chrome"
           data-run-id={discussedRun.runId}
         >
-          <span className="font-mono text-foreground">
+          <span className="font-mono text-text">
             Discussed run {discussedRun.runId}
             {discussedRun.status ? ` · ${activityStatusWord(discussedRun.status)}` : ''}
             {discussedRun.mode ? ` · ${activityModeWord(discussedRun.mode)}` : ''}
