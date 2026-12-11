@@ -403,7 +403,9 @@ export default function BusinessCaseLines() {
   const placed: Placed[] = dirty ? rejected : [...rejected, ...placeRefusals(opts?.refusals)]
   const kwBad = placed.some(p => p.column === KW_PER_GPU_FIELD)
   const placedOn = (i: number) => placed.filter(p => p.line === i)
-  const caseLevel = placed.filter(p => (p.line < 0 || p.line >= lines.length) && p.column !== VOLUME_FIELD)
+  // The volume factor and kW per GPU show their refusals beside their own fields.
+  const caseLevel = placed.filter(p => (p.line < 0 || p.line >= lines.length)
+    && p.column !== VOLUME_FIELD && p.column !== KW_PER_GPU_FIELD)
 
   const reload = async () => {
     setStale(false); setRejected([]); setMessage(null); setVfBad({}); dropConfirm()
@@ -725,6 +727,9 @@ export default function BusinessCaseLines() {
                 the model's IT energy into GPU-hours (the power one GPU draws, with its share of the server)</span>
             </label>
           )}
+          {placed.filter(p => p.column === KW_PER_GPU_FIELD).map((p, k) => (
+            <p key={k} className="text-danger" role="alert" data-testid="bc-kw-refusal">{p.message}</p>
+          ))}
         </div>
         <div className="max-w-xl">
           <LockedRows locked={study.data?.report?.locked ?? null} ran={ran} />

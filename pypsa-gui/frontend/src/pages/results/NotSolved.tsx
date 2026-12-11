@@ -13,7 +13,7 @@ import { useUIStore } from '../../store/uiStore'
 export const SOLVE_MAKES_STUDY_STALE =
   'If the study has already run, solving makes its results out of date: run the study again afterwards (Goal).'
 
-export default function NotSolved({ what, why, projectRun = false }: {
+export default function NotSolved({ what, why, projectRun = false, bare = false }: {
   /** The result, as the subject of a sentence: "Dispatch", "Prices". */
   what: string
   /** An optional second sentence: what the solve has to produce for it. */
@@ -22,24 +22,27 @@ export default function NotSolved({ what, why, projectRun = false }: {
    *  project with one, whose run the reader then reads; otherwise the dispatch solve. Its button's name,
    *  and whether the study went out of date (edited after it ran), come from `NotSolvedRefusal`. */
   projectRun?: false | { label: string; studyStale: boolean }
+  /** Inside a host that pads it already (a hub tile, the campus panel): no padding of its own. */
+  bare?: boolean
 }) {
+  const pad = bare ? undefined : 'p-6'
   const requestRunSolve = useUIStore(s => s.requestRunSolve)
   const requestProjectRun = useUIStore(s => s.requestProjectRun)
   const guided = useUIStore(s => s.uiMode === 'guided')
   const outOfDate = useResultsOutOfDate()
-  if (outOfDate) return <div className="p-6"><ResultsOutOfDate /></div>
+  if (outOfDate) return <div className={pad}><ResultsOutOfDate /></div>
   const verb = /s$/.test(what) && !/ss$/.test(what) ? 'come' : 'comes'
   // A study whose network was edited after it ran is out of date, not "not run" (UX plan GO, point 3).
   if (projectRun && projectRun.studyStale) {
     return (
-      <div className="p-6">
+      <div className={pad}>
         <ResultState state="stale" reason={studyEditedReason(what, projectRun.label)}
           action={{ label: projectRun.label, onClick: () => requestProjectRun() }} />
       </div>
     )
   }
   return (
-    <div className="p-6">
+    <div className={pad}>
       <ResultState
         state="not_run"
         reason={`${what} ${verb} from the hour-by-hour solve of the whole network, which has not run yet.${why ? ` ${why}` : ''}${guided && !projectRun ? ` ${SOLVE_MAKES_STUDY_STALE}` : ''}`}
@@ -88,21 +91,23 @@ export const REFUSAL_FIX =
 
 /** The refusal's cause (no run they can read, DC coherence 04) and its fix: the action starts the
  *  project's one run (the study in Guided with one, else the dispatch solve). */
-export function NotSolvedRefusal({ what, refusal }: {
+export function NotSolvedRefusal({ what, refusal, bare = false }: {
   what: string
+  bare?: boolean
   /** The server's refusal sentence, when there is one: the study-solve one is shown in its own words. */
   refusal?: string
 }) {
   const label = useProjectRunLabel()
   const studyStale = useStaleRunKinds().includes('Study')
   const requestProjectRun = useUIStore(s => s.requestProjectRun)
+  const pad = bare ? undefined : 'p-6'
   if (refusal && isStudySolveRefusal(refusal)) {
     return (
-      <div className="p-6">
+      <div className={pad}>
         <ResultState state="unavailable" reason={studySolveReason(refusal)}
           action={{ label, onClick: () => requestProjectRun() }} />
       </div>
     )
   }
-  return <NotSolved what={what} why={REFUSAL_FIX} projectRun={{ label, studyStale }} />
+  return <NotSolved what={what} why={REFUSAL_FIX} projectRun={{ label, studyStale }} bare={bare} />
 }
