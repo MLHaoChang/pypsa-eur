@@ -111,6 +111,11 @@ def _edit_bus(client):
     assert r.status_code == 200, r.text
 
 
+def _live_objective(client, session_ctx) -> float:
+    """The project's own solve's objective (the live network's)."""
+    return float(session_ctx(client).network.objective)
+
+
 def _new(client, tid: str, name: str) -> None:
     r = client.post(f"/api/projects/from_template/{tid}", params={"name": name})
     assert r.status_code == 200, r.text
@@ -119,7 +124,7 @@ def _new(client, tid: str, name: str) -> None:
 
 @pytest.mark.live_solve
 @pytest.mark.parametrize("tid", TEMPLATES)
-def test_the_study_run_feeds_both_and_every_surface_names_it(client, tid):
+def test_the_study_run_feeds_both_and_every_surface_names_it(client, session_ctx, tid):
     name = f"One run {tid}"
     _new(client, tid, name)
 
@@ -130,7 +135,9 @@ def test_the_study_run_feeds_both_and_every_surface_names_it(client, tid):
         rec
     )
     status = client.get("/api/simulation/status").json()
+    held = session_ctx(client).solver_state[study_solve.KEY]
     assert status["dispatch"] == "fresh" and status["objective"] is not None
+    assert status["objective"] == held["objective"], (status, held["objective"])
     assert _workbook_source(client) == "study"
     case = _run_case(client)
     assert case["source"] == rid, case
@@ -169,13 +176,16 @@ def test_the_study_run_feeds_both_and_every_surface_names_it(client, tid):
     r = _draft(client, name)
     assert r.status_code == 422 and r.json()["detail"] == NOT_SOLVED, r.text
     assert _workbook_source(client) == "none"
+    assert client.get("/api/simulation/status").json()["objective"] is None
 
     # ── then the project's own solve: every surface reads it ──
     _dispatch_solve(client, name)
+    solves = _live_objective(client, session_ctx)
     assert _run_case(client)["source"] == "live"
     r = _draft(client, name)
     assert r.status_code == 200 and r.json()["source"] == "live", r.text
     assert _workbook_source(client) is None
+    assert client.get("/api/simulation/status").json()["objective"] == solves
 
     # ── a study after the solve: the project's own solve still wins everywhere ──
     _study(client)
@@ -190,6 +200,58 @@ def test_the_study_run_feeds_both_and_every_surface_names_it(client, tid):
     r = _draft(client, name)
     assert r.status_code == 200 and r.json()["source"] == "live", r.text
     assert _workbook_source(client) is None
+    assert client.get("/api/simulation/status").json()["objective"] == solves
+    assert _live_objective(client, session_ctx) == solves
+
+
+@pytest.mark.live_solve
+def test_another_study_a_solver_config_edit_or_a_restore_ends_the_read(
+    client, session_ctx
+):
+    """GK B (92) blocker 3 and L3, on the real routes: study A then study B with nothing edited moves
+    the case's key (`run_source`) and the campus reads B; a solver-config edit, and a restore of a
+    snapshot taken before the study, each end the study's run, so the grid checks read the project's
+    unsolved network again. The file is ignored, never deleted (it stays beside the project)."""
+    from pathlib import Path
+
+    name = "One run events"
+    _new(client, "eh_datacenter", name)
+    r = client.post(
+        f"/api/projects/{name}/snapshots", json={"label": "before the study"}
+    )
+    assert r.status_code == 200, r.text
+    snap_id = client.get(f"/api/projects/{name}/snapshots").json()[0]["id"]
+    d = Path(session_ctx(client).storage_dir)
+
+    # ── study A, then study B, unedited ──
+    run_a = study_solve.run_id(_study(client))
+    assert _run_case(client)["source"] == run_a
+    run_b = study_solve.run_id(_study(client))
+    assert run_b and run_b != run_a
+    rep = client.get("/api/results/investment_case").json()["report"]
+    assert rep["stale"] is True and "run_source" in rep["changed"], rep
+    r = _draft(client, name)
+    assert r.status_code == 200 and r.json()["source"] == run_b, r.text
+
+    # ── a solver-config edit ──
+    voll = client.get("/api/simulation/solver_config").json()["voll"]
+    r = client.put("/api/simulation/solver_config", json={"voll": float(voll) + 1.0})
+    assert r.status_code == 200, r.text
+    r = _draft(client, name)
+    assert r.status_code == 422 and r.json()["detail"] == NOT_SOLVED, r.text
+    assert _workbook_source(client) == "none"
+    assert (d / study_solve.FILE).is_file()
+
+    # ── a restore ──
+    run_c = study_solve.run_id(_study(client))
+    r = _draft(client, name)
+    assert r.status_code == 200 and r.json()["source"] == run_c, r.text
+    r = client.post(f"/api/projects/{name}/snapshots/{snap_id}/restore")
+    assert r.status_code == 200, r.text
+    r = _draft(client, name)
+    assert r.status_code == 422 and r.json()["detail"] == NOT_SOLVED, r.text
+    assert _workbook_source(client) == "none"
+    assert (d / study_solve.FILE).is_file()
 
 
 @pytest.mark.live_solve
