@@ -514,3 +514,17 @@ def test_a_labelled_bound_names_one_snapshot_so_follow_ups_keep_their_window():
     assert answer_numbers.window(INDEX[0], INDEX[3]) == (
         f"period 2030 {HOURS[0]} to period 2040 {HOURS[1]}"
     )
+
+
+def test_a_window_starting_mid_period_reads_the_step_before_even_for_cyclic_stores():
+    before = "The window starts from the energy at the time step before the window."
+    cp = _raw(CYCLE_P, CYCLE, cp=True)
+    notes = store.notes(cp, {"period": "2040", "start": HOURS[1], "end": HOURS[1]}, str)
+    assert notes[2] == before
+    cyclic = _raw([-1.0] * 4, [10.0] * 4, cyclic=True)
+    assert (
+        store.notes(
+            cyclic, {"period": "2030", "start": HOURS[1], "end": HOURS[1]}, str
+        )[2]
+        == before
+    )
