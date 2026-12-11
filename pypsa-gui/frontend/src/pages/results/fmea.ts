@@ -83,6 +83,8 @@ export interface WorksheetRow {
   severity_eur: number | null
   criticality_eur_per_year: number | null
   delta_eue_mwh?: number
+  /** C#14: what the ΔEUE is (e.g. expected_per_year), as the backend sent it. */
+  delta_eue_basis?: string
   in_metric_scope: boolean
   mitigability: string
   engine: string
@@ -128,6 +130,7 @@ export function mergeWorksheet(
       severity_eur: eurOrNull(r.severity_eur),
       criticality_eur_per_year: eurOrNull(r.criticality_eur_per_year),
       delta_eue_mwh: typeof r.delta_eue_mwh === 'number' ? r.delta_eue_mwh : undefined,
+      delta_eue_basis: typeof r.delta_eue_basis === 'string' ? r.delta_eue_basis : undefined,
       in_metric_scope: r.in_metric_scope !== false,
       mitigability: overlays[modeId]?.mitigability ?? '',
       engine: String(r.engine ?? ''),
@@ -209,7 +212,7 @@ export function unpricedModeCount(rows: WorksheetRow[]): number {
 export const WORKSHEET_CSV_HEADER = [
   'mode_id', 'failure_class', 'component', 'name',
   'occurrence_per_year', 'occurrence_basis',
-  'severity_eur', 'criticality_eur_per_year', 'delta_eue_mwh',
+  'severity_eur', 'criticality_eur_per_year', 'delta_eue_mwh', 'delta_eue_basis',
   'in_metric_scope', 'mitigability', 'engine', 'fidelity',
 ]
 
@@ -218,6 +221,7 @@ export function worksheetCsvRows(rows: WorksheetRow[], guided = false, studyRows
     r.mode_id, r.failure_class, r.component_class, r.name,
     r.occurrence_per_year, r.occurrence_basis,
     r.severity_eur ?? '', r.criticality_eur_per_year ?? '', r.delta_eue_mwh ?? '',
+    r.delta_eue_basis ?? '',
     r.in_metric_scope, r.mitigability, r.engine, r.fidelity,
   ])
   // The empty € cells say nothing on their own: a closing note row says why.

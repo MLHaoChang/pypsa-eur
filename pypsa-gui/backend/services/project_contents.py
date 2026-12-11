@@ -216,6 +216,9 @@ NOT_CARRIED: dict[str, str] = {
     "chat.jsonl": "a per-conversation thread; forks copy it themselves",
     "investment_sensitivity.json": "the investment case's sensitivity run: its queue jobs and record belong to this project folder; a copy runs its own (business-case 20)",
     "scenario_bundle_result.json": "a scenario-bundle fork's planning table: the fork's own stage record names it; a copy runs its own (DC chain 31)",
+    "chosen.json": "inside control_settings/: the user's pick of an intent-comparison run held in this process (DC 10a); a copy runs and picks its own",
+    "control_settings.json": "inside control_settings/: the sheet of the user's pick, bound to its chosen.json (DC 10a, GK A (50)); a copy picks its own",
+    "control_settings.csv": "inside control_settings/: the sheet of the user's pick, bound to its chosen.json (DC 10a, GK A (50)); a copy picks its own",
     # Inside a folder the table carries whole.
     "comments.json": "inside reports/",
     "context.json": "inside sites/",

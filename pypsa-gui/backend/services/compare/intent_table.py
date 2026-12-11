@@ -74,6 +74,9 @@ def build_row(spec: DesignIntentSpec, result: dict, critical_mw: float, profile:
         "warnings": grid_code_warnings(spec, profile) + list(result.get("warnings") or []),
         "backup_autonomy_h": spec.backup_autonomy_h if spec.intent == "A" else None,
         "backup_energy_mwh": backup_energy_mwh(spec, critical_mw),
+        # DC 10a: the AS-07 control-settings sheet of a converged run, kept for the user's pick
+        # (`chosen_sheet.choose`); `intent_jobs.view` strips it from the polled payload.
+        "sheet": result.get("sheet") if result.get("status") == "converged" else None,
     }
 
 

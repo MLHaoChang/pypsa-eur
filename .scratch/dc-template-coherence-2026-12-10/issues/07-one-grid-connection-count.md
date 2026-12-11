@@ -3,7 +3,7 @@
 
 # One grid-readiness count, one SCR, one connection-limit row
 
-Status: ready-for-agent
+Status: done
 Type: enhancement
 Model: Sonnet. Review: GK B + UX.
 Size: M

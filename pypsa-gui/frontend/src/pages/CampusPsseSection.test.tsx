@@ -19,6 +19,8 @@ vi.mock('../api/campusElectrical', async () => {
 
 const listing = (over: Partial<PsseBundles> = {}): PsseBundles => ({
   has_run: true, stale: false, run_at: '2026-11-24T08:00:00+00:00', skipped: null, error: null,
+  control_settings: { chosen: false, error: null, state: 'unknown', intent: null, outcome: null, sheet_ok: null,
+    sheet_flag_count: null, chosen_at: null, job_id: null, status_counts: {}, files: [] },
   bundles: [{ name: 'case_p2030_h12', period: 2030, hour: 12, size: 4096,
     files: [{ name: 'case.raw', size: 2048 }, { name: 'case.dyr', size: 2048 }] }],
   ...over,

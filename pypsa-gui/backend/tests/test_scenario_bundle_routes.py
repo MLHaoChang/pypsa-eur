@@ -1863,3 +1863,21 @@ def test_get_offers_the_bounds_with_no_bundle(client, eh_base):
     body = client.get(URL).json()
     assert body["bundle"] is None
     assert body["override_bounds"]["load_growth"] == [0.5, 3.0]
+
+
+def test_c01_a_base_the_stress_bundle_cannot_host_is_refused_before_any_fork(
+    client, eh_base
+):
+    """DC coherence C#01 (GK A C1-2): the default stress futures on a base
+    whose time base is not a whole calendar year are a 409 naming the cause
+    and the next action; no fork, no claim and no stage record is written."""
+    r = client.post(URL)
+    assert r.status_code == 409, r.text
+    detail = r.json()["detail"]
+    assert detail["error_kind"] == "scenario_stress_bundle_refused"
+    assert detail["message"].endswith(B.BUNDLE_NEXT_ACTION)
+    assert "internal error" not in detail["message"]
+    meta = json.loads((eh_base.dir / "metadata.json").read_text())
+    assert meta.get("scenario_bundle") is None and meta.get("study_chain") is None
+    names = [p["name"] for p in client.get("/api/projects/").json()]
+    assert not [n for n in names if "-future-" in n]

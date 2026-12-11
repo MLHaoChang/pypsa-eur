@@ -214,6 +214,27 @@ def criticality_scale(nyears: float) -> tuple[float, str]:
     return 1.0, "per_horizon"
 
 
+#: C#14: what a failure mode's ``delta_eue_mwh`` is (its ``delta_eue_basis``).
+DELTA_EUE_EXPECTED_PER_YEAR = "expected_per_year"
+DELTA_EUE_EXPECTED_PER_HORIZON = "expected_per_horizon"
+#: A class-B row saved before C#14: its ΔEUE was the damage of the outage held
+#: for the whole horizon, not an expectation.
+DELTA_EUE_FULL_HORIZON_LEGACY = "full_horizon_legacy"
+
+
+def delta_eue_basis(nyears: float, *, annualised: bool) -> str:
+    """
+    What a failure mode's ``delta_eue_mwh`` is (C#14): the expected unserved
+    energy it adds, ``"expected_per_year"`` when the figure was scaled to a
+    year (``annualised``) or the horizon is one year long, else
+    ``"expected_per_horizon"`` (an unscaled figure over a longer or shorter
+    horizon, whose length is the row's ``horizon_years``).
+    """
+    if annualised or (math.isfinite(nyears) and math.isclose(nyears, 1.0)):
+        return DELTA_EUE_EXPECTED_PER_YEAR
+    return DELTA_EUE_EXPECTED_PER_HORIZON
+
+
 def resolve_time_basis(nyears: float) -> str:
     """
     ``"hours_per_year"`` only when the horizon really is a year; otherwise

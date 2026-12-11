@@ -104,3 +104,30 @@ describe('Exports › results workbook refused as out of date', () => {
     await waitFor(() => expect(within(tab).queryByTestId('workbook-stale')).toBeNull())
   })
 })
+
+// RPT-09-SNAP-1: a kept run out of date after an edit exports from its own solve snapshot. The listing says
+// so (`stored_export`), so the sentence stands as Download's reason, with the button under it at once.
+describe('a kept run the listing offers to export as it was solved', () => {
+  it('shows the sentence once, with the button, and exports with stored=true', async () => {
+    vi.mocked(ioApi.resultsWorkbookViews).mockResolvedValue(
+      { views: [{ ...VIEW, reason: null }], run: null, blocked: STALE, stored_export: true })
+    vi.mocked(ioApi.exportResultsWorkbook).mockResolvedValue(new Blob(['x']))
+    const tab = await openWorkbook()
+    expect((await within(tab).findByTestId('workbook-block')).textContent).toBe(STALE)
+    expect(within(tab).getAllByText(STALE)).toHaveLength(1)
+    expect((download(tab) as HTMLButtonElement).disabled).toBe(true)
+    fireEvent.click(within(tab).getByTestId('workbook-export-stored'))
+    await waitFor(() => expect(ioApi.exportResultsWorkbook).toHaveBeenCalledWith([], false, true))
+    expect(toast.success).toHaveBeenCalled()
+  })
+
+  it('offers no button when the run has no solve snapshot to export', async () => {
+    const RUN_AGAIN = 'Run again to export the workbook: the inputs changed since the last run.'
+    vi.mocked(ioApi.resultsWorkbookViews).mockResolvedValue(
+      { views: [{ ...VIEW, reason: null }], run: null, blocked: RUN_AGAIN })
+    const tab = await openWorkbook()
+    expect((await within(tab).findByTestId('workbook-block')).textContent).toBe(RUN_AGAIN)
+    expect(within(tab).queryByTestId('workbook-export-stored')).toBeNull()
+    expect((download(tab) as HTMLButtonElement).disabled).toBe(true)
+  })
+})

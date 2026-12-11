@@ -1,0 +1,1 @@
+* Feat(pypsa-gui): After a value edit leaves the last run out of date, the results workbook can export that run as it was solved, from its own solve snapshot, labelled out of date; the Exports tab offers "Export the last run" beside the refusal.

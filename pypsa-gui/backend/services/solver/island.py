@@ -1846,10 +1846,27 @@ def _period_label(period, sns_p) -> int:
     return int(first.year) if hasattr(first, "year") else 0
 
 
+#: How a split unit (DC 14b) takes each value column of the unit table from
+#: its element: ``additive`` (MW, MWh) scaled by its ``pypsa_share``, so the
+#: units sum back to the element; ``state`` copied to every unit. Every
+#: column must be listed, so a new one is classified before it is split.
+UNIT_COLUMN_SPLIT = {
+    "soc_start_mwh": "additive",
+    "online": "state",
+    "headroom_up_mw": "additive",
+    "headroom_down_mw": "additive",
+    "p_ups_it_mw": "additive",
+}
+
+
 def island_hourly(n, island, unit_ids=None):
     """``(island_unit_hourly, island_hourly)`` for a solved hub network and
     its validated sidecar, as gridspine's contracts (I3a). ``unit_ids`` maps
-    a PyPSA name to the campus unit id (default: the PyPSA name).
+    a PyPSA name to the campus unit id (default: the PyPSA name), or to
+    ``[(unit id, share), ...]`` for an element a DC 14 layout splits over
+    several units (``units_by_pypsa_name``): each unit gets its share of the
+    element's rows (e(t−1), headroom and a UPS's IT load scaled by it; the
+    online state copied), so the units' rows sum back to the element's.
 
     Per period, hour and scenario, with the I2b/I2c definitions:
     ΔP⁺ = p_imp − Σ_late min(L_it, p_nom), ΔP⁻ = −p_imp + Σ_transferring L_it
@@ -1871,6 +1888,20 @@ def island_hourly(n, island, unit_ids=None):
     units, req, f0 = island["units"], island["requirements"], _f0(island)
     vals = req["values"]
     unit_ids = dict(unit_ids or {})
+
+    def shares(x) -> list:
+        ids = unit_ids.get(x, x)
+        return [(ids, 1.0)] if isinstance(ids, str) else list(ids)
+
+    def unit_frames(key, hours, x, cols) -> list:
+        unknown = set(cols) - set(UNIT_COLUMN_SPLIT)
+        if unknown:
+            raise IslandRefusal(f"island_hourly: the unit column(s) {sorted(unknown)} are neither "
+                                "additive nor a state; classify them in UNIT_COLUMN_SPLIT")
+        return [pd.DataFrame({"period": key, "hour": hours, "unit_id": uid,
+                              **{c: v * share if UNIT_COLUMN_SPLIT[c] == "additive" else v
+                                 for c, v in cols.items()}})
+                for uid, share in shares(x)]
     solved = any(len(getattr(getattr(n, ts), attr, pd.DataFrame()).columns)
                  for ts, attr in (("generators_t", "p"), ("storage_units_t", "p"),
                                   ("storage_units_t", "state_of_charge"), ("links_t", "p0")))
@@ -1980,10 +2011,10 @@ def island_hourly(n, island, unit_ids=None):
                 p_min = float(getattr(n, _LIST_NAMES[comp]).at[g, "p_min_pu"])
             up = (d["u"] * d["avail"] * d["nom"] - d["p"]).clip(lower=0.0)
             down = (d["p"] - d["u"] * p_min * d["nom"]).clip(lower=0.0) * (d["u"] > 0)
-            unit_rows.append(pd.DataFrame({
-                "period": key, "hour": hours, "unit_id": unit_ids.get(g, g), "soc_start_mwh": nan,
-                "online": d["u"].to_numpy(dtype=float), "headroom_up_mw": up.to_numpy(dtype=float),
-                "headroom_down_mw": down.to_numpy(dtype=float), "p_ups_it_mw": nan}))
+            unit_rows += unit_frames(key, hours, g, {
+                "soc_start_mwh": nan, "online": d["u"].to_numpy(dtype=float),
+                "headroom_up_mw": up.to_numpy(dtype=float),
+                "headroom_down_mw": down.to_numpy(dtype=float), "p_ups_it_mw": nan})
         for s in [x for x in bess if on("StorageUnit", x)] + ups_p:
             soc = _solved_soc_before(n, sns, sns_p, s).to_numpy(dtype=float)
             if s in ups_p:
@@ -1995,9 +2026,7 @@ def island_hourly(n, island, unit_ids=None):
                 row = {"online": np.ones(len(sns_p)),
                        "headroom_up_mw": (nom - p_s).to_numpy(dtype=float),
                        "headroom_down_mw": (p_s + nom).to_numpy(dtype=float), "p_ups_it_mw": nan}
-            unit_rows.append(pd.DataFrame({"period": key, "hour": hours,
-                                           "unit_id": unit_ids.get(s, s), "soc_start_mwh": soc,
-                                           **row}))
+            unit_rows += unit_frames(key, hours, s, {"soc_start_mwh": soc, **row})
     unit_df = (pd.concat(unit_rows, ignore_index=True) if unit_rows
                else pd.DataFrame(columns=list(ISLAND_UNIT_HOURLY_COLUMNS)))
     return (validate_island_unit_hourly(unit_df),

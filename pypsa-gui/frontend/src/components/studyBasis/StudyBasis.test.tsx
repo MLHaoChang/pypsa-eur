@@ -7,7 +7,7 @@ import * as nav from '../../layout/flowNavigation'
 import { studyBasisApi, type StudyBasis, type StudyBasisState } from '../../api/studyChain'
 import { useUIStore } from '../../store/uiStore'
 
-vi.mock('../../layout/flowNavigation', () => ({ openStudyBasis: vi.fn(), openReliabilityGoal: vi.fn() }))
+vi.mock('../../layout/flowNavigation', () => ({ openStudyBasis: vi.fn(), openReliabilityGoal: vi.fn(), openGridCodeFromBasis: vi.fn() }))
 
 // The template default's shape (`basis.default_basis` for the data-centre template), generic values.
 const BASIS: StudyBasis = {
@@ -93,15 +93,17 @@ describe('Guided card and Expert table read the same basis', () => {
     }
     expect(screen.getByTestId('study-basis-card-goals').textContent).toBe('Plus the goals above')
   })
-  it('marks a user choice Assumed in both, a code never; Expert names the source', async () => {
+  it('marks a user choice Assumed in both, a cited value never; Expert names the source', async () => {
     mount({ basis: BASIS, default: true, problem: null })
     await screen.findByTestId('study-basis-card-thd')
     expect(screen.getByTestId('study-basis-card-thd-assumed').textContent).toBe('Assumed')
     expect(screen.getByTestId('study-basis-row-thd-assumed').textContent).toBe('Assumed')
     expect(screen.queryByTestId('study-basis-card-frequency_band-assumed')).toBeNull()
     expect(screen.getByTestId('study-basis-row-thd').textContent).toContain('Template default')
-    expect(screen.getByTestId('study-basis-row-frequency_band').textContent).toContain('Grid code')
-    expect(screen.getByTestId('study-basis-row-frequency_band-note').getAttribute('title')).toBe('EU RfG and DCC, Continental Europe')
+    // A cited template default with no grid code set: the template's, cited, never Assumed (UX 44).
+    expect(screen.getByTestId('study-basis-row-frequency_band').textContent).toContain('Template default')
+    expect(screen.queryByTestId('study-basis-row-frequency_band-assumed')).toBeNull()
+    expect(screen.getByTestId('study-basis-row-frequency_band-note').textContent).toBe('EU RfG and DCC, Continental Europe')
     expect(screen.getByTestId('study-basis-row-cost_basis').textContent).toContain('Set in finance settings')
     expect(screen.getByTestId('study-basis-row-availability').textContent).toContain('3 hours a year')
     expect(screen.getByTestId('study-basis-row-availability').textContent).toContain('Allowed shortfall')
@@ -121,6 +123,32 @@ describe('Guided card and Expert table read the same basis', () => {
     expect(screen.getByTestId('study-basis-row-poc_ramp').textContent).toContain('Template default')
     expect(screen.getByTestId('study-basis-row-poc_ramp-assumed')).toBeTruthy()
     expect(screen.getByTestId('study-basis-origin').textContent).toBe('(stored for this project)')
+  })
+  it('a criterion the set grid code states reads Grid code and offers no Change (DC-COH-D3)', async () => {
+    useUIStore.setState({ readOnly: false } as never)
+    const pst = { value: 0.6, unit: 'Pst', pass_rule: '<=' as const, source: 'code' as const, cite: 'SAGC test profile: §4' }
+    mount({
+      basis: { ...BASIS, criteria: { ...BASIS.criteria, pst } }, default: false, problem: null,
+      held_by_grid_code: { pst: 'SAGC test profile', thd: 'SAGC test profile' },
+      set_aside: { pst: { ...BASIS.criteria.pst, value: 0.7 } },
+      grid_code_notes: { voltage_band: 'not set by the grid code: it states one band per voltage level' },
+    } as StudyBasisState)
+    await screen.findByTestId('study-basis-row-pst')
+    expect(screen.getByTestId('study-basis-row-pst').textContent).toContain('Grid code')
+    expect(screen.queryByTestId('study-basis-row-pst-assumed')).toBeNull()
+    expect(screen.queryByTestId('study-basis-row-pst-change')).toBeNull()
+    expect(screen.getByTestId('study-basis-row-pst-set-aside').textContent).toBe('Your value 0.7 is set aside while the grid code sets this limit.')
+    // A limit the code assumes reads Grid code, Assumed.
+    expect(screen.getByTestId('study-basis-row-thd').textContent).toContain('Grid code')
+    expect(screen.getByTestId('study-basis-row-thd-assumed').textContent).toBe('Assumed')
+    expect(screen.queryByTestId('study-basis-row-thd-change')).toBeNull()
+    expect(screen.getByTestId('study-basis-row-voltage_band-code-note').textContent).toBe('Not set by the grid code: it states one band per voltage level')
+    expect(screen.getByTestId('study-basis-row-voltage_band-change')).toBeTruthy()
+    // A row with no Change says where the value is changed, one link per row.
+    expect(screen.queryByTestId('study-basis-row-voltage_band-grid-code')).toBeNull()
+    fireEvent.click(screen.getByTestId('study-basis-row-pst-grid-code'))
+    expect(nav.openGridCodeFromBasis).toHaveBeenCalled()
+    expect(screen.getByTestId('study-basis-row-pst-grid-code').textContent).toBe('Change the grid code in Grid connection ›')
   })
   it('shows the boundary in both, by display name', async () => {
     mount({ basis: BASIS, default: false, problem: null })

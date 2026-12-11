@@ -240,6 +240,7 @@ NOT_VIA_CHAT: tuple[dict, ...] = (
             ('GET', '/api/projects/{name}/intent-comparison'),
             ('POST', '/api/projects/{name}/intent-comparison'),
             ('POST', '/api/projects/{name}/intent-comparison/abort'),
+            ('POST', '/api/projects/{name}/intent-comparison/choose'),
             ('GET', '/api/projects/{name}/intent-comparison/defaults'),
         }),
     },

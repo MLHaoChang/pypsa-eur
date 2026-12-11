@@ -144,6 +144,31 @@ def _summary(overrides: Mapping) -> str:
     return ", ".join(parts) or "the base as it is"
 
 
+def _check_bundle(base_dir, name: str) -> None:
+    """Build the stress bundle on the base's saved network, for every
+    investment period, before any fork is made: a time base the bundle
+    cannot host is a 409 naming the cause and the next action, and nothing
+    is written (DC coherence C#01; GK A C1-2)."""
+    import pathlib
+
+    from services import ic_sensitivity as ics
+    from services.adequacy.stress import StressValidationError
+    from services.adequacy.stress_bundle import bundles_by_period
+
+    if not (pathlib.Path(base_dir) / "network.nc").exists():
+        return  # no saved network: the forks refuse it by name when they run
+    try:
+        ctx = ics._load_saved(str(base_dir), name)
+    except ics.StepStale as exc:
+        raise B.BundleError("scenario_bundle_base_stale", exc.reason, 409) from exc
+    try:
+        bundles_by_period(ctx.network, pathlib.Path(base_dir))
+    except (StressValidationError, ValueError) as exc:
+        raise B.BundleError(
+            "scenario_stress_bundle_refused", B.bundle_refusal(exc), 409
+        ) from exc
+
+
 def create(db, user_id, base_row, forks_raw: list | None = None) -> dict:
     """Make the bundle's three forks and its index (module docstring)."""
     from services import project_registry
@@ -157,6 +182,8 @@ def create(db, user_id, base_row, forks_raw: list | None = None) -> dict:
         if forks_raw is not None
         else B.default_fork_overrides(members)
     )
+    if any(B.STRESS_MEMBER in b for b in blocks):
+        _check_bundle(base_dir, base_row.name)
     bundle_id = uuid.uuid4().hex[:12]
     with project_meta.locked(base_dir):
         path = project_meta.meta_path(base_dir)

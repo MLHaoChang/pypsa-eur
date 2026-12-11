@@ -108,7 +108,7 @@ def test_a_sent_xr_source_is_422(client, api_project):
             "inputs": {**INPUTS, "xr": 2.0, "xr_source": "project"}}
     r = client.post(URL.format(name), json=body)
     assert r.status_code == 422 and "xr_source" in r.text, r.text
-    assert client.get(URL.format(name)).status_code == 404
+    assert client.get(URL.format(name)).json() is None
 
 
 @pytest.mark.parametrize("xr", [-1.0, 0.0, float("nan"), float("inf")])

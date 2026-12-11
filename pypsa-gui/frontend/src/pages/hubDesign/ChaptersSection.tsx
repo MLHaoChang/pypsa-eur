@@ -78,10 +78,17 @@ export function useChapterTiles(reliability: ChapterInputs['reliability']) {
     enabled: !!project && !!campus.data, retry: false,
   })
 
+  // The grid-checks line reads the backend's one count (coherence 07). No edit-counter poll here: Expert
+  // never watches it (P33b), and a campus run's invalidation (this key's root) refreshes the count.
+  const readiness = useQuery({
+    queryKey: ['campusElectrical', 'grid_readiness', project, 'count'],
+    queryFn: () => campusApi.gridReadiness(project ?? ''),
+    enabled: !!project && !is409(campus.error), retry: false,
+  })
   const noLoad = useNoLoadPlant()
   const tiles = chapterTiles({
     investment: { study: icStudy.data ?? null, report: icRunning ? null : icReport.data ?? null },
-    grid: { campus: campus.data ?? null, notHub: is409(campus.error) },
+    grid: { campus: campus.data ?? null, notHub: is409(campus.error), count: readiness.data?.count ?? null },
     reliability: { ...reliability, solved: status.isSuccess ? dispatchSolved(status.data) : undefined },
     operation: { status: status.data ?? null, gfm: gfm.data ?? null, noLoad },
   })

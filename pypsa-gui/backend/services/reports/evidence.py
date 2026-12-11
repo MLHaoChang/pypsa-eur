@@ -578,6 +578,9 @@ def _connection_cell(payload: dict) -> str:
     peak = payload.get("grid_import_peak_mw")
     if peak is None or check not in ("within", "exceeds"):
         return cell
+    each = _each_period_cell(payload, breaches)
+    if each is not None:
+        return each
     cell += f" · peak import {F.fmt_number(peak, unit='MW', digits=1)}"
     if check == "within":
         return cell + " · within the limit"
@@ -587,6 +590,23 @@ def _connection_cell(payload: dict) -> str:
     over = [k for k, v in (payload.get("grid_import_peak_by_period") or {}).items()
             if v > limit + CONNECTION_TOL_MW]
     return cell + (f" · in {_and(over)}" if over else "")
+
+
+def _each_period_cell(payload: dict, breaches) -> str | None:
+    """A staged plan whose limit moves: each period's peak against that period's own limit, never the
+    overall peak against the largest limit (coherence 07, S19). None where either per-period figure is missing."""
+    limits = payload.get("grid_connection_by_period")
+    peaks = payload.get("grid_import_peak_by_period")
+    if breaches is None or not limits or not peaks:
+        return None
+    periods = [p for p in sorted(limits, key=lambda k: (len(str(k)), str(k))) if p in peaks]
+    if not periods:
+        return None
+    cell = " · ".join(f"{p}: peak import {F.fmt_number(peaks[p], unit='MW', digits=1)} "
+                      f"of {F.fmt_number(limits[p], unit='MW', digits=1)}" for p in periods)
+    if payload.get("connection_check") == "within":
+        return cell + " · within each period's limit"
+    return cell + "".join(f" · {_breach_words(b)}" for b in breaches)
 
 
 def _excess_words(excess: float) -> str:
@@ -795,8 +815,10 @@ def _legacy_caveat(payload: dict) -> str:
     from services.adequacy.eh_report import mark_legacy_fmea_top
 
     marked = mark_legacy_fmea_top(payload) or {}
-    caveat = marked.get("criticality_caveat")
-    return f"{caveat} " if caveat else ""
+    # C#14: a class-B ΔEUE saved before the expected basis is blanked; say why.
+    caveats = [c for c in (marked.get("criticality_caveat"),
+                           marked.get("delta_eue_caveat")) if c]
+    return "".join(f"{c} " for c in caveats)
 
 
 def _t_fmea_top(payload: dict) -> EvidenceTable:

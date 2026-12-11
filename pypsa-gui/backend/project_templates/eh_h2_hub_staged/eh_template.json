@@ -166,7 +166,7 @@
       "entity": "grid",
       "field": "eh_sk_mva",
       "item": "fault_level",
-      "label": "Fault level at the PoC",
+      "label": "Fault level at the connection point",
       "note": "assumed: short-circuit power at the PoC (grid); the SCR and rapid-voltage-change screenings read it",
       "panel": null,
       "section": "connection",

@@ -114,19 +114,40 @@ export function pocText(b: StudyBoundary): string | null {
 /** Expert's source column, a closed set (UX 43), per criterion: a stored basis's
  *  criterion is "Set by you" only when it differs from the template default
  *  (`overridden`, 40b S2). */
-export type SourceKind = 'goal' | 'finance' | 'code' | 'default' | 'user'
+export type SourceKind = 'goal' | 'finance' | 'code' | 'cited' | 'default' | 'user'
 export function sourceKind(
   id: string, c: StudyCriterion, isDefault: boolean, overridden: readonly string[] = [],
+  held: Readonly<Record<string, string>> = {},
 ): SourceKind {
   if (GOAL_CRITERIA.includes(id)) return 'goal'
   if (id === 'cost_basis') return 'finance'
-  if (c.source === 'code') return 'code'
+  // "Grid code" is a limit the project's set grid code holds (DC-COH-D3, UX 44); a cited
+  // template default stays overridable, so it reads as the template's.
+  if (id in held) return 'code'
+  if (c.source === 'code') return 'cited'
   return !isDefault && overridden.includes(id) ? 'user' : 'default'
 }
+/** The grid code's part of the basis view (DC-COH-D3): the criteria the set code states
+ *  (id → the code's title), read from the code and changed there; the user's own value of
+ *  each, set aside while the code holds it; and why a criterion stays the basis's own. */
+export interface GridCodeView {
+  held: Readonly<Record<string, string>>
+  setAside: Readonly<Record<string, StudyCriterion>>
+  notes: Readonly<Record<string, string>>
+}
+export function gridCodeView(data: unknown): GridCodeView {
+  const d = data as {
+    held_by_grid_code?: Record<string, string>, set_aside?: Record<string, StudyCriterion>,
+    grid_code_notes?: Record<string, string>,
+  } | undefined
+  return { held: d?.held_by_grid_code ?? {}, setAside: d?.set_aside ?? {}, notes: d?.grid_code_notes ?? {} }
+}
+
 export const SOURCE_WORDS: Record<SourceKind, string> = {
   goal: 'Set in Goal',
   finance: 'Set in finance settings',
   code: 'Grid code',
+  cited: 'Template default',
   default: 'Template default',
   user: 'Set by you',
 }

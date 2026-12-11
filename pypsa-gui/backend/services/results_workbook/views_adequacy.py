@@ -28,6 +28,7 @@ import contextlib
 
 import pandas as pd
 
+from services.adequacy import metrics as _m
 from services.results_workbook.views import HORIZON, Key, Table, ViewData
 from services.results_workbook.views_grid import NO_PERIODS, _is_number, _records, _scalar
 from services.results_workbook.scenarios import run_state as _state
@@ -46,6 +47,7 @@ SEVERITY = f"severity, EUR {PER_HORIZON}"
 CRITICALITY_PER_YEAR = f"criticality, EUR {PER_YEAR}"
 SEVERITY_PER_EVENT = f"severity, EUR {PER_EVENT}"
 DELTA_EUE = "ΔEUE, MWh"
+FULL_OUTAGE_EUE = "EUE if out the whole year, MWh per year"
 OCCURRENCE = "occurrence per year"
 
 
@@ -145,8 +147,16 @@ def _adequacy(run) -> ViewData | None:
 
 _FMEA_LABELS = ["mode_id", "name", "component_class", "failure_class", "occurrence_basis",
                 "rate_source", "in_metric_scope", "engine", "fidelity", "zero_reason", "note",
-                "criticality basis", "severity basis"]
-_FMEA_VALUES = {"occurrence_per_year": OCCURRENCE, "delta_eue_mwh": DELTA_EUE}
+                "criticality basis", "severity basis", "ΔEUE basis"]
+_FMEA_VALUES = {"occurrence_per_year": OCCURRENCE, "delta_eue_mwh": DELTA_EUE,
+                "full_outage_eue_mwh": FULL_OUTAGE_EUE}
+#: C#14: what a row's ΔEUE is, as said in its "ΔEUE basis" column.
+_DELTA_BASES = {
+    _m.DELTA_EUE_EXPECTED_PER_YEAR: "expected, per year",
+    _m.DELTA_EUE_EXPECTED_PER_HORIZON: f"expected, {PER_HORIZON}",
+    _m.DELTA_EUE_FULL_HORIZON_LEGACY: "saved before the expected basis: not shown",
+    "per_event": "per event, the scenario held",
+}
 #: A row's basis → (its criticality's column, its severity's column, the
 #: criticality basis as said, the severity basis as said).
 _BASES = {
@@ -177,14 +187,30 @@ def _basis(m: dict) -> str:
     return "per_event" if m.get("failure_class") == "C" else "per_horizon_legacy"
 
 
+def _delta_basis(m: dict) -> str:
+    """The row's ΔEUE basis (C#14): its `delta_eue_basis`, else by class.
+
+    Without the field, a C row (`stress`) is the damage of one event held; a
+    B row predates C#14 (the full-horizon hold, which `mark_legacy_delta_eue`
+    has blanked); an A row was always the horizon's expectation.
+    """
+    b = m.get("delta_eue_basis")
+    if b:
+        return str(b)
+    return {"C": "per_event", "B": _m.DELTA_EUE_FULL_HORIZON_LEGACY}.get(
+        m.get("failure_class"), _m.DELTA_EUE_EXPECTED_PER_HORIZON)
+
+
 def _fmea_row(m: dict) -> dict:
     b = _basis(m)
+    db = _delta_basis(m)
     # A basis this sheet does not know keeps its figures under a column that
     # names no unit beyond EUR; its basis column says what it is.
     crit_col, sev_col, crit_says, sev_says = _BASES.get(
         b, ("criticality, EUR (see its basis)", "severity, EUR (see its basis)", b, b))
-    return {**{c: _scalar(m.get(c)) for c in _FMEA_LABELS[:-2]},
+    return {**{c: _scalar(m.get(c)) for c in _FMEA_LABELS[:-3]},
             "criticality basis": crit_says, "severity basis": sev_says,
+            "ΔEUE basis": _DELTA_BASES.get(db, db),
             **{label: _num(m.get(field)) for field, label in _FMEA_VALUES.items()},
             crit_col: _num(m.get("criticality_eur_per_year")),
             sev_col: _num(m.get("severity_eur"))}
@@ -208,6 +234,17 @@ def _highest(modes: list[dict]) -> list[Key]:
         keys.append(Key(f"Highest criticality, {name}", unit,
                         {HORIZON: max(crit) if crit else None}))
     return keys
+
+
+def _highest_delta(delta: list[float | None], dbases: set[str]) -> Key:
+    """C#14: one highest ΔEUE only when every row's ΔEUE is on one basis
+    and known; its unit says the basis."""
+    if len(dbases) != 1:
+        return Key("Highest ΔEUE", "MWh (rows on different bases)", {HORIZON: None})
+    (b,) = dbases
+    known = bool(delta) and None not in delta
+    return Key("Highest ΔEUE", f"MWh ({_DELTA_BASES.get(b, b)})",
+               {HORIZON: max(delta) if known else None})
 
 
 def _fmea(run) -> ViewData | None:
@@ -237,6 +274,7 @@ def _fmea(run) -> ViewData | None:
     frame = pd.DataFrame(rows, columns=[*_FMEA_LABELS, *values])
     classes = [m.get("failure_class") for m in modes]
     delta = [_num(m.get("delta_eue_mwh")) for m in modes]
+    dbases = {_delta_basis(m) for m in modes}
     keys = [Key("Failure modes", "count", {HORIZON: float(len(modes))})]
     keys += [Key(f"Class {c} failure modes", "count", {HORIZON: float(classes.count(c))})
              for c in ("A", "B", "C") if c in classes]
@@ -244,8 +282,7 @@ def _fmea(run) -> ViewData | None:
     # rows can describe the same outage, and their bases can differ.
     keys += [
         *_highest(modes),
-        Key("Highest ΔEUE", "MWh",
-            {HORIZON: max(delta) if delta and None not in delta else None}),
+        _highest_delta(delta, dbases),
         Key("VoLL", "EUR/MWh", {HORIZON: _num(p.get("voll_eur_per_mwh"))}),
     ]
     notes = [NO_PERIODS,

@@ -420,7 +420,11 @@ def _in_hour_step(inp: _Inputs, period: str) -> tuple[float, str] | None:
     (DC 01's ``peak_note``): IT MW × (full share − training hourly mean) × PUE at
     design, times the training share of the stored kind (DC 05c): all of it for
     AI training (and any kind not listed here), ``workload_mix.training_share``
-    for mixed, none modelled for inference and flat, whose hourly shape is the load. None without a readable spec."""
+    for mixed, none modelled for inference and flat, whose hourly shape is the load. None without a readable spec.
+    With the cooling plant on (DC 13, GK A S2-4) the PUE factor is the plant's peak
+    hourly PUE with no storage dispatch for the phase in service, never the PUE at
+    design or the annual PUE; ``dc_cooling_plant.CoolingPlantUnreadable`` when the
+    plant's figures cannot be computed."""
     if not inp.dc_spec:
         return None
     from models.dc_compute_spec import WorkloadMixSpec
@@ -429,8 +433,18 @@ def _in_hour_step(inp: _Inputs, period: str) -> tuple[float, str] | None:
 
     try:
         spec = DataCentreLoadSpec.model_validate(inp.dc_spec)
-    except ValueError:
-        return None
+    except ValueError as exc:
+        if inp.dc_spec.get("cooling") is None:
+            return None
+        # A stored plant that does not validate is refused by name (S2-2), not
+        # skipped: skipping would let the headroom read as met.
+        from services.dc_cooling_plant import CoolingPlantUnreadable
+
+        raise CoolingPlantUnreadable(
+            f"dc_load: the stored data-centre spec with its cooling plant does not "
+            f"validate ({exc.__class__.__name__})",
+            "dc_load.cooling",
+        ) from exc
     kind = spec.utilisation
     if kind in ("inference", "flat"):
         return 0.0, (f"the {_KIND_WORDS[kind]}: no in-hour step is modelled above the hourly mean "
@@ -441,11 +455,24 @@ def _in_hour_step(inp: _Inputs, period: str) -> tuple[float, str] | None:
     w = workload(spec)
     year = int(period) if period.isdigit() else None
     live = [p for p in spec.phases if year is None or p.cod.year <= year] or list(spec.phases)
-    mw = live[-1].it_mw * share * (w.full_share - training_utilisation(w)) * spec.pue_at_design
+    factor, plant_words = spec.pue_at_design, ""
+    if spec.cooling is not None:
+        from project_templates.eh_templates import _dc_timezone
+        from services import dc_cooling_plant
+        from services.dc_load_profile import _basis_snapshots
+
+        phase = live[-1]
+        index = next(i for i, p in enumerate(spec.phases) if p is phase)
+        it, facility = dc_cooling_plant.no_storage_parts(
+            spec, index, _basis_snapshots(spec), phase.it_mw, _dc_timezone(inp.meta.get("id")))
+        factor = dc_cooling_plant.peak_pue(it, facility)
+        plant_words = (f" (times the cooling plant's peak hourly PUE {factor:.3g}, with no "
+                       "chilled-water storage)")
+    mw = live[-1].it_mw * share * (w.full_share - training_utilisation(w)) * factor
     words = _KIND_WORDS.get(kind, "load")
     load = f"{words} (its {share:g} training share)" if kind == "mixed" else words
-    return mw, (f"the in-hour step of the {load} is about {mw:.3g} MW above the hourly mean, so "
-                "headroom below that is a warning")
+    return mw, (f"the in-hour step of the {load} is about {mw:.3g} MW above the hourly mean"
+                f"{plant_words}, so headroom below that is a warning")
 
 
 def _peak_rows(inp: _Inputs) -> list[dict]:
@@ -468,6 +495,8 @@ def _peak_rows(inp: _Inputs) -> list[dict]:
                      note=("The grid connection is normally open, so there is no import to check: the "
                            "island's adequacy is the reliability study's (the LOLE row)"),
                      section="connection", target=target)]
+    from services.dc_cooling_plant import CoolingPlantUnreadable
+
     rows = []
     for r in checked:
         if r["unset"]:
@@ -482,10 +511,16 @@ def _peak_rows(inp: _Inputs) -> list[dict]:
                                    "until it is set; editing the period's series sets it"),
                              section="connection", target=target))
             continue
-        step = _in_hour_step(inp, r["period"])
+        try:
+            step = _in_hour_step(inp, r["period"])
+        except CoolingPlantUnreadable as exc:
+            # DC 13: the step's PUE is the plant's; never the PUE at design instead.
+            step = (None, f"the in-hour step is not known: {exc}")
         uplift = None if step is None else step[0]
         if r["headroom_mw"] < -1e-9:
             verdict = "fail"
+        elif step is not None and uplift is None:
+            verdict = "unknown"
         elif uplift is not None and r["headroom_mw"] < uplift:
             verdict = "warn"
         else:
@@ -3088,6 +3123,102 @@ def grid_readiness(project_dir, network, profile_id: str, *, profile_dirs=(),
                       "input is missing, never a pass")}
 
 
+def _no_limit_details() -> tuple[str, ...]:
+    """The details a campus check row carries for "the grid code sets no limit" (never copied here)."""
+    try:
+        from gridspine.static import campus_compliance, unbalance
+    except ImportError:  # a build without gridspine has no campus run to read
+        return ()
+
+    return (campus_compliance.NO_LIMIT, unbalance.NO_LIMIT)
+
+
+_JUDGED = ("pass", "warn", "fail")
+
+
+def _plural(n: int, one: str, many: str) -> str:
+    return f"{n} {one if n == 1 else many}"
+
+
+def readiness_count(summary: dict, after_run_rows: list[dict] | None, *, stale: bool = False,
+                    unreadable: bool = False) -> dict:
+    """The one grid-readiness count (coherence 07, DC-COH-D3 (a)), built once for
+    Guided section 3, the Expert Issues scorecard, the Results Summary and the
+    Guided results line.
+
+    ``before_run`` is the scorecard's own count (input checks, known before any
+    solve); ``after_run`` counts the campus run's PCC grid checks with the
+    proposed measures (``after_run_rows``: its compliance rows, None when no run
+    exists). An unknown row is neither passed nor judged; "no limit" and "not
+    checked" say why. ``text`` holds the sentences every reader shows."""
+    s = summary
+    total = s["pass"] + s["warn"] + s["fail"] + s["unknown"]
+    before = {"red_flags": s["red_flags"], "unknown": s["unknown"], "assumed": s["assumed"],
+              "pass": s["pass"], "pass_after_mitigation": s["pass_after_mitigation"], "total": total}
+    rows = after_run_rows or []
+    if unreadable or not rows:
+        # Not judged is not zero: every figure is None, never 0 (GK B4); an unreadable run says so.
+        after = {"state": "unreadable" if unreadable else "not_run", "pass": None, "judged": None,
+                 "without_limit": None, "not_checked": None}
+    else:
+        # Only a pass, warn or fail is judged; unknown, blank or NaN is not, and says why it was left out.
+        judged = [r for r in rows if r.get("status_with_measures") in _JUDGED]
+        no_limit = sum(str(r.get("detail") or "").startswith(_no_limit_details())
+                       for r in rows if r.get("status_with_measures") not in _JUDGED)
+        after = {"state": "stale" if stale else "ready",
+                 "pass": sum(r.get("status_with_measures") == "pass" for r in judged), "judged": len(judged),
+                 "without_limit": no_limit, "not_checked": len(rows) - len(judged) - no_limit}
+    late = {"not_run": "grid checks fill in after the run",
+            "unreadable": "grid checks could not be read: run the study again",
+            "stale": f"grid checks after the run (out of date): {after['pass']} of {after['judged']} pass",
+            "ready": f"grid checks after the run: {after['pass']} of {after['judged']} pass"}[after["state"]]
+    mitig = f" · {s['pass_after_mitigation']} pass with the battery or UPS" if s["pass_after_mitigation"] else ""
+    flags = _plural(s["red_flags"], "red flag", "red flags")
+    text = {
+        "guided": (f"{_plural(s['red_flags'], 'thing', 'things')} to look at · {s['unknown']} not yet known"
+                   f"{mitig} · {late}"),
+        "expert": f"{flags} · {s['unknown']} unknown · {s['assumed']} assumed{mitig} · {late}",
+        "headline": f"{s['pass']} of {total} grid-readiness checks pass" + (f" · {flags}" if s["red_flags"] else ""),
+    }
+    return {"before_run": before, "after_run": after, "text": text}
+
+
+def _campus_after_run(project) -> tuple[list[dict] | None, bool, bool]:
+    """The campus run's PCC grid-check rows (with the proposed measures when it
+    invested), whether the run is stale and whether its table could not be read;
+    ``(None, False, False)`` with no run. The invested table is preferred, as
+    the results panel shows it. Read only: no campus directory is made for a
+    project that never had one."""
+    import pandas as pd
+    from services import campus_electrical_service as ce, project_registry
+
+    d = project_registry.project_dir(project) / ce.SUBDIR
+    try:
+        from gridspine.drivers import campus_study as cs
+    except ImportError:
+        # A build without gridspine cannot read a run: one that is there reads unreadable, never "not run yet".
+        return None, False, (d / "run").is_dir()
+    for name in (cs.COMPLIANCE_INVESTED_CSV, cs.COMPLIANCE_CSV):
+        f = d / "run" / name
+        if f.is_file():
+            try:
+                rows = pd.read_csv(f).fillna("").to_dict("records")
+            except (OSError, ValueError, pd.errors.ParserError):
+                return None, False, True
+            if not rows:
+                return rows, False, False
+            # ``ce._stale`` reads "fresh" when a file it compares is missing and raises on a bad manifest:
+            # either way the run's freshness is unknown, which is unreadable, never fresh.
+            if not all(x.is_file() for x in (d / "run" / cs.CAMPUS_MANIFEST, d / ce.CAMPUS_FILE,
+                                              project_registry.project_dir(project) / ce.NETWORK_FILE)):
+                return None, False, True
+            try:
+                return rows, ce._stale(project, d), False
+            except Exception:  # noqa: BLE001 - a corrupt manifest is a named unreadable state, not a crash
+                return None, False, True
+    return None, False, False
+
+
 def grid_readiness_for(project, profile: str | None = None, *, source: str = "live") -> dict:
     """The scorecard of a registered project: its network, its published
     grid codes, and the active session's reliability study when this project
@@ -3107,6 +3238,9 @@ def grid_readiness_for(project, profile: str | None = None, *, source: str = "li
     out["network"] = unsaved
     # SCORECARD-STALE-1: whether this profile is still the code the last campus run was held to.
     out["profile"]["since_run"] = ce.grid_code_since_run(project, profile)
+    # Coherence 07: the one count; the campus run's PCC grid checks are its after-the-run rows.
+    after_rows, after_stale, after_unreadable = _campus_after_run(project)
+    out["count"] = readiness_count(out["summary"], after_rows, stale=after_stale, unreadable=after_unreadable)
     return out
 
 

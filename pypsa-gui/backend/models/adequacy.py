@@ -365,6 +365,12 @@ class FailureModeResult(BaseModel):
     # LC-30: "annualised" (A, B), "per_event" (C), "per_horizon" (no horizon
     # to scale by); absent on expert rows, which are entered per year.
     criticality_basis: str | None = None
+    # C#14: what the row's ΔEUE is — "expected_per_year" (B; A on a one-year
+    # horizon), "expected_per_horizon" (A, unscaled, over ``horizon_years``);
+    # "full_horizon_legacy" marks a class-B row saved before this basis.
+    delta_eue_basis: str | None = None
+    # C#14, class B: the energy lost with the element out the whole year.
+    full_outage_eue_mwh: float | None = Field(default=None, ge=0)
     horizon_years: float | None = None
     in_metric_scope: bool = True
     mitigability: str | None = None  # expert-entered (worksheet, Phase 3)

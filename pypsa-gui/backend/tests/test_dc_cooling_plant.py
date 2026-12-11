@@ -612,7 +612,10 @@ def test_pue_and_wue_literals():
     assert p["chiller_mw_th"] == 12.0 and p["assumed"] == ["cop_min"]
     json.dumps(out, allow_nan=False)
     assert any("charges the chilled-water store" in s for s in out["notes"])
-    assert any("PUE at design (assumed)" in s for s in out["notes"])
+    # S2a (GK A S2-2): peak readers read the plant with no storage dispatch.
+    assert any(
+        "with no storage dispatch, not the PUE at design" in s for s in out["notes"]
+    )
 
 
 def test_outputs_without_a_plant_are_none():
@@ -717,7 +720,9 @@ def test_ledger_names_each_fields_source_per_phase():
         "critical share and PUE at design are not read"
         in rows["cooling plant: cooling load"]["note"]
     )
-    assert rows["cooling plant: peak facility MW"]["value"] == "PUE at design (assumed)"
+    peak = rows["cooling plant: peak facility MW"]
+    assert peak["value"] == "the plant's hourly electricity with no storage dispatch"
+    assert peak["source"] == "modelled"
 
 
 def test_ledger_without_cooling_has_no_plant_rows():

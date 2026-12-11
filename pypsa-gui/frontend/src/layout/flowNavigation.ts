@@ -419,6 +419,15 @@ export function openConnectionLimitEditor(): void {
   else openFlowTargetInPlace(CONNECTION_LIMIT_TARGET)
 }
 
+/** The project's grid code (DC-COH-D3): set in Grid connection, the section's Expert panel. The study
+ *  basis's rows the code sets link here; Back says "Back to Study basis". */
+export const GRID_CODE_TARGET: FlowTarget = {
+  section: 'connection', panel: 'campusElectrical', component: null, entity: null, field: 'grid_code',
+}
+export function openGridCodeFromBasis(): void {
+  withReturn(GRID_CODE_TARGET, () => openFlowTargetNow(GRID_CODE_TARGET), false, 'Study basis')
+}
+
 /** The background harmonics at the PCC (grid-compliance 29): the measurement's one editor, a line under
  *  Connection limits. Expert opens the section's panel; Guided the field drawer over the Site card. */
 export const BACKGROUND_HARMONICS_TARGET: FlowTarget = {

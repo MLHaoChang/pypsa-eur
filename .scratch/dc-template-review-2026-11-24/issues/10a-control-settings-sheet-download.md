@@ -3,7 +3,7 @@
 
 # 10a The control-settings sheet is a download beside the packs
 
-Status: needs-triage
+Status: done
 Model: claude-opus-5-5
 Review: GK A (engine: what is persisted, staleness); GK B and UX for the route and UI (coordinator routes)
 Blocked by: 10 (S1, `converter_controls.csv`)
@@ -19,13 +19,13 @@ PSS/E, EMT and PowerFactory packs never see it.
 
 ## Acceptance criteria
 
-- [ ] The sheet (CSV and JSON, `control_settings.FORMAT`) is a download beside the packs, each row with its status
+- [x] The sheet (CSV and JSON, `control_settings.FORMAT`) is a download beside the packs, each row with its status
       (set / ok / flagged / not checked / needs EMT).
-- [ ] Its source is defined: the converged intent-comparison row the user picked ("chosen" is the user's pick, never
+- [x] Its source is defined: the converged intent-comparison row the user picked ("chosen" is the user's pick, never
       "latest"), persisted with that row.
-- [ ] The copied sheet carries the intent-comparison input fingerprint; when the campus run's network no longer
+- [x] The copied sheet carries the intent-comparison input fingerprint; when the campus run's network no longer
       matches it, the pack listing marks the sheet stale by name.
-- [ ] Rebuilding the sheet on the fly from the current hub (so it could disagree with the pack beside it) is not
+- [x] Rebuilding the sheet on the fly from the current hub (so it could disagree with the pack beside it) is not
       used (GK A).
 
 ## Likely files
@@ -34,3 +34,6 @@ PSS/E, EMT and PowerFactory packs never see it.
 its download route (`routers/campus_electrical.py`), the hand-off card in the frontend.
 
 ## Comments
+
+- Slice 1 (#2551): the pick persisted with its fingerprint (`services/compare/chosen_sheet.py`, `POST .../intent-comparison/choose`).
+- Slice 2: `GET /api/campus-electrical/{name}/control-settings[/{file}]`, the sheet in the PSS/E listing with its state, and the pick action in the comparison table.
