@@ -41,6 +41,8 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import os
+import pathlib
 import time
 
 from harness.campus_file_readback import _project
@@ -50,6 +52,9 @@ logger = logging.getLogger(__name__)
 _QUEUE = {"campus_run_study", "campus_recommend_gfm_settings", "gridspine_run_pipeline"}
 _REGISTRY_START = {"campus_start_milp", "campus_apply_island_cuts"}
 _CANCEL = {"campus_cancel_milp", "campus_cancel_island_cuts"}
+
+
+_LOCK_WAIT_S = 2.0
 
 
 class _Unreadable(Exception):
@@ -76,10 +81,16 @@ def _dir_files(root) -> dict:
     out = {}
     if not root.is_dir():
         return out
-    for path in sorted(root.rglob("*")):
-        if path.is_file():
-            out[path.relative_to(root).as_posix()] = _read(path)
-    return out
+
+    def failed(exc):  # os.walk would skip an unreadable folder: not evidence
+        raise _Unreadable(str(root.name)) from exc
+
+    for base, _dirs, names in os.walk(root, onerror=failed):
+        for name in names:
+            path = pathlib.Path(base) / name
+            if path.is_file():
+                out[path.relative_to(root).as_posix()] = _read(path)
+    return dict(sorted(out.items()))
 
 
 # ── the queue (solve_jobs rows) ─────────────────────────────────────────────
@@ -250,6 +261,7 @@ def _view(record, running) -> dict | None:
         "state": record.get("state"),
         "started_at": record.get("started_at"),
         "project": record.get("project"),
+        "shape": "cuts" if "trials" in record else "milp",
         "running": bool(running(record)),
         "stop": bool(record["stop_event"].is_set()),
         "exited": thread is not None
@@ -260,9 +272,13 @@ def _view(record, running) -> dict | None:
 
 def _registry_view(tool: str, project) -> tuple:
     jobs, key, lock, running = _registry(tool, project)
-    with lock:
+    if not lock.acquire(timeout=_LOCK_WAIT_S):  # the service holds it: not evidence
+        raise _Unreadable("registry lock")
+    try:
         record = jobs.get(key)
         return record, _view(record, running)
+    finally:
+        lock.release()
 
 
 # ── note / read ─────────────────────────────────────────────────────────────
@@ -451,13 +467,17 @@ def _files_not_done(note_, read_) -> list[str]:
 
 def _start_verdict(note_, read_) -> dict:
     view, was = read_["view"], note_["view"]
+    if view is None:  # the registry holds nothing (a restart?): not evidenced
+        return {"outcome": "uncertain", "reason": "readback_failed"}
+    shape = "cuts" if note_["tool"] == "campus_apply_island_cuts" else "milp"
     fresh = (
         read_["record"] is not None
         and read_["record"] is not note_["record"]
-        and view is not None
         and view["started_at"] is not None
         and view["started_at"] >= note_["at"]
         and view["project"] == note_["project"].name
+        and view["shape"] == shape
+        and view["state"] != "failed"
     )
     if not fresh:
         return {
@@ -496,6 +516,14 @@ def classify(note_: dict | None, read_: dict | None) -> dict:
 
 
 def _classify(note_: dict | None, read_: dict | None) -> dict:
+    verdict = _verdict(note_, read_)
+    if note_ and note_.get("tool") in _REGISTRY_START | _CANCEL:
+        # the registries live in this process: after a restart they are empty
+        verdict = {**verdict, "check": "process_local"}
+    return verdict
+
+
+def _verdict(note_: dict | None, read_: dict | None) -> dict:
     if not note_ or note_.get("error"):
         return {"outcome": "uncertain", "reason": "no_submission"}
     if not isinstance(read_, dict) or "error" in read_:

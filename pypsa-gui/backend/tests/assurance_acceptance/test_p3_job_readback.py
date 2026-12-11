@@ -228,11 +228,14 @@ def test_clearing_that_left_the_file_is_not_completed(hub):
 # ── the registries: start and cancel ────────────────────────────────────────
 
 
-def _record(project, *, state="running", started=None, thread=None, stop=False):
+def _record(
+    project, *, state="running", started=None, thread=None, stop=False, shape="cuts"
+):
     event = threading.Event()
     if stop:
         event.set()
     return {
+        **({"trials": 0} if shape == "cuts" else {"iteration": None}),
         "state": state,
         "project": project.name,
         "started_at": started or time.time(),
@@ -498,7 +501,9 @@ def _settings(project, **given):
 
 
 def _milp_record(project, started=None):
-    ce._MILP_JOBS[ce._milp_key(project)] = _record(project, started=started)
+    ce._MILP_JOBS[ce._milp_key(project)] = _record(
+        project, started=started, shape="milp"
+    )
 
 
 def test_a_milp_start_with_the_requested_basis_and_a_new_record_is_completed(
@@ -534,7 +539,9 @@ def test_a_milp_start_whose_copied_input_changed_is_not_completed(hub, monkeypat
 def test_a_milp_start_with_an_old_record_is_not_completed(hub, monkeypatch):
     _db, _user, project = hub
     d = _milp_inputs(project, monkeypatch)
-    ce._MILP_JOBS[ce._milp_key(project)] = _record(project, state="done", started=1.0)
+    ce._MILP_JOBS[ce._milp_key(project)] = _record(
+        project, state="done", started=1.0, shape="milp"
+    )
     note = _note("campus_start_milp")
     ce._prepare_milp_dir(d, _settings(project))
     assert _verdict(note)["outcome"] != "completed"
@@ -726,7 +733,12 @@ def test_unsorted_paths_not_done_are_reported_sorted():
 
 
 def test_a_milp_start_in_the_same_instant_as_the_call_is_completed():
-    view = {"started_at": 5.0, "project": "P", "state": "running"}
+    view = {
+        "started_at": 5.0,
+        "project": "P",
+        "state": "running",
+        "shape": "milp",
+    }
     rec = object()
 
     class _P:
@@ -757,7 +769,7 @@ def _sha_of(data):
     return job_readback._sha(data)
 
 
-def test_a_failed_start_carries_its_reason():
+def test_a_start_with_the_registry_gone_is_not_evidenced():
     note = {
         "tool": "campus_apply_island_cuts",
         "record": None,
@@ -766,7 +778,11 @@ def test_a_failed_start_carries_its_reason():
         "project": type("P", (), {"name": "P"}),
     }
     got = job_readback.classify(note, {"record": None, "view": None})
-    assert got == {"outcome": "failed", "reason": "not_as_requested"}
+    assert got == {
+        "outcome": "uncertain",
+        "reason": "readback_failed",
+        "check": "process_local",
+    }
 
 
 def test_a_view_of_a_never_started_thread_has_not_exited():
@@ -826,3 +842,148 @@ def test_a_permission_error_reading_a_watched_directory_is_uncertain(hub, monkey
 def test_classify_never_raises_on_a_malformed_read(tool, read_):
     for note_ in (None, {"tool": tool}, {"tool": tool, "error": True}):
         job_readback.classify(note_, read_)
+
+
+# ── GK B (91) #2590: real read errors, bounded lock, G1, G4 ─────────────────
+
+
+def test_a_file_that_is_missing_reads_absent_and_other_errors_raise(
+    tmp_path, monkeypatch
+):
+    assert job_readback._read(tmp_path / "none") is None
+    real = type(tmp_path).read_bytes
+
+    def denied(self):
+        raise PermissionError("denied")
+
+    monkeypatch.setattr(type(tmp_path), "read_bytes", denied)
+    with pytest.raises(job_readback._Unreadable):
+        job_readback._read(tmp_path / "x")
+    monkeypatch.setattr(type(tmp_path), "read_bytes", real)
+
+
+def test_a_walk_that_cannot_list_a_folder_raises_not_empty(tmp_path, monkeypatch):
+    import os
+
+    (tmp_path / "sub").mkdir()
+    (tmp_path / "sub" / "f").write_text("x")
+    real = os.scandir
+
+    def scandir(path="."):
+        if str(path).endswith("sub"):
+            raise PermissionError("denied")
+        return real(path)
+
+    monkeypatch.setattr(os, "scandir", scandir)
+    with pytest.raises(job_readback._Unreadable):
+        job_readback._dir_files(tmp_path)
+
+
+def test_a_walk_lists_nested_files_sorted(tmp_path):
+    (tmp_path / "b").mkdir()
+    (tmp_path / "b" / "f").write_text("1")
+    (tmp_path / "a").write_text("2")
+    assert list(job_readback._dir_files(tmp_path)) == ["a", "b/f"]
+
+
+def test_a_registry_lock_held_past_the_wait_reads_uncertain(hub, monkeypatch):
+    _db, _user, project = hub
+    cic._JOBS[cic._job_key(project)] = _record(project)
+    note = _note("campus_cancel_island_cuts")
+    monkeypatch.setattr(job_readback, "_LOCK_WAIT_S", 0.05)
+    held = threading.Event()
+    release = threading.Event()
+
+    def hold():
+        with cic._LOCK:
+            held.set()
+            release.wait(5)
+
+    t = threading.Thread(target=hold)
+    t.start()
+    held.wait(5)
+    try:
+        got = _verdict(note)
+    finally:
+        release.set()
+        t.join()
+    assert (got["outcome"], got["reason"]) == ("uncertain", "readback_failed")
+
+
+def _row_note(tool="campus_run_study", want=None, before=()):
+    return {
+        "tool": tool,
+        "rows_before": set(before),
+        "want": want or {"kind": "campus", "config": None},
+    }
+
+
+def test_an_old_matching_row_and_no_new_row_is_not_completed():
+    note = _row_note(before=["old"])
+    got = job_readback.classify(note, {"rows": {"old": ("campus", "queued", None)}})
+    assert got["outcome"] == "failed"
+
+
+def test_a_gridspine_row_that_carries_a_config_is_not_completed():
+    note = _row_note("gridspine_run_pipeline", {"kind": "gridspine", "config": None})
+    rows = {"n": ("gridspine", "queued", '{"x": 1}')}
+    assert job_readback.classify(note, {"rows": rows})["outcome"] == "partial"
+
+
+def test_a_start_record_from_before_the_call_is_not_completed(hub, monkeypatch):
+    _db, _user, project = hub
+    d = _milp_inputs(project, monkeypatch)
+    note = _note("campus_start_milp")
+    ce._prepare_milp_dir(d, _settings(project))
+    ce._MILP_JOBS[ce._milp_key(project)] = _record(
+        project, started=note["at"] - 5, shape="milp"
+    )
+    assert _verdict(note)["outcome"] != "completed"
+    note = _note("campus_apply_island_cuts")
+    cic._JOBS[cic._job_key(project)] = _record(project, started=note["at"] - 5)
+    assert _verdict(note)["outcome"] != "completed"
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [{"state": "failed"}, {"shape": "milp"}],
+    ids=["failed_state", "other_kind_of_job"],
+)
+def test_a_cuts_start_with_a_failed_or_other_record_is_not_completed(hub, kwargs):
+    _db, _user, project = hub
+    note = _note("campus_apply_island_cuts")
+    cic._JOBS[cic._job_key(project)] = _record(project, **kwargs)
+    assert _verdict(note)["outcome"] != "completed"
+
+
+def test_a_milp_start_with_a_failed_record_is_not_completed(hub, monkeypatch):
+    _db, _user, project = hub
+    d = _milp_inputs(project, monkeypatch)
+    note = _note("campus_start_milp")
+    ce._prepare_milp_dir(d, _settings(project))
+    ce._MILP_JOBS[ce._milp_key(project)] = _record(
+        project, state="failed", shape="milp"
+    )
+    assert _verdict(note)["outcome"] != "completed"
+
+
+def test_a_milp_start_with_the_registry_gone_is_uncertain(hub, monkeypatch):
+    _db, _user, project = hub
+    d = _milp_inputs(project, monkeypatch)
+    note = _note("campus_start_milp")
+    ce._prepare_milp_dir(d, _settings(project))
+    got = _verdict(note)
+    assert (got["outcome"], got["reason"]) == ("uncertain", "readback_failed")
+    assert got["check"] == "process_local"
+
+
+def test_every_registry_verdict_says_the_check_is_process_local(hub):
+    _db, _user, project = hub
+    note = _note("campus_apply_island_cuts")
+    cic._JOBS[cic._job_key(project)] = _record(project)
+    got = _verdict(note)
+    assert got["outcome"] == "completed" and got["check"] == "process_local"
+    queue = job_readback.classify(
+        _row_note(), {"rows": {"n": ("campus", "queued", None)}}
+    )
+    assert "check" not in queue
