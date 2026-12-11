@@ -150,11 +150,19 @@ NO_SNAPSHOT_INDEX = frozenset(
 )
 
 
-def _count(index, start, end):
+def _count(index, start, end, period=None, whole=False):
     """Snapshots in [start, end]. Profiles write the index as isoformat or as
-    str(Timestamp), so instants are compared; a boundary not in it gives None."""
+    str(Timestamp), so instants are compared; a boundary not in it gives None.
+    A multi-period index holds `<period>|<timestep>` labels: `period` limits the
+    search, `whole` counts the period (or horizon) itself."""
+    from harness.profile_common import split_label
+
     try:
-        stamps = [pd.Timestamp(v) for v in index]
+        rows = [split_label(v) for v in index]
+        positions = [i for i, (p, _) in enumerate(rows) if period is None or p == period]
+        if whole:
+            return len(positions) or None
+        stamps = [pd.Timestamp(rows[i][1]) for i in positions]
         a, b = stamps.index(pd.Timestamp(start)), stamps.index(pd.Timestamp(end))
     except (ValueError, TypeError):
         return None
@@ -170,14 +178,23 @@ def window(index, scope):
     whose index is not snapshots (investment years, the readiness scorecard)."""
     from harness.calculations import requested_metrics
 
-    start = scope.get("start", index[0] if index else None)
-    end = scope.get("end", index[-1] if index else None)
+    from harness.profile_common import split_label
+
+    period = scope.get("period")
+    labelled = any(isinstance(v, str) and "|" in v for v in index)
+    own = [v for v in index if period is None or split_label(v)[0] == period]
+    first, last = (own[0], own[-1]) if own else (None, None)
+    if labelled:
+        first, last = (split_label(v)[1] if v else v for v in (first, last))
+    start = scope.get("start", first)
+    end = scope.get("end", last)
     return {
         "start": start,
         "end": end,
+        **({"period": period} if period is not None else {}),
         "snapshots": None
         if scope["profile"] in NO_SNAPSHOT_INDEX
-        else _count(index, start, end),
+        else _count(index, start, end, period, labelled and "start" not in scope),
         # A metric no profile defines (the pilot's unsupported ask) has no
         # weighting; its slot stays unavailable with its own reason.
         "weight_basis": {

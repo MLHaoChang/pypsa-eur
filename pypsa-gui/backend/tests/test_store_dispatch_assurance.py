@@ -391,8 +391,14 @@ def test_the_reasons_and_refusals_are_the_named_sets():
         "store_bound_violation",
         "negative_store_energy_with_losses",
         "no_store_capacity",
+        "store_inactive_in_window",
     }
-    assert store.REFUSALS == {"unknown_store", "unsupported_snapshot_scope"}
+    assert store.REFUSALS == {
+        "unknown_store",
+        "unsupported_snapshot_scope",
+        "unknown_period",
+        "ambiguous_snapshot_period",
+    }
 
 
 def _base():
@@ -421,6 +427,7 @@ def test_every_reason_has_a_case():
     covered = set(GUARD_CASES) | {
         "negative_store_energy_with_losses",
         "no_store_capacity",
+        "store_inactive_in_window",  # tests/test_store_multi_period_assurance.py
     }
     assert covered == store.REASONS
 
@@ -567,15 +574,6 @@ def test_a_negative_energy_with_losses_withholds_the_loss_alone():
     assert _slots(raw)[1] == {}
 
 
-def test_a_multi_period_network_is_refused(store_case):
-    ctx = store_case()
-    n = ctx.network
-    n.set_snapshots(pd.MultiIndex.from_product([[2030], STAMPS]))
-    n.set_investment_periods([2030])
-    with pytest.raises(ValueError, match="unsupported_snapshot_scope"):
-        _raw(ctx)
-
-
 def test_an_edit_after_the_solve_withholds_every_figure(store_case):
     ctx = store_case()
     ctx.network.loads.loc["LA", "p_set"] = 1.0
@@ -699,6 +697,60 @@ def test_the_routes_show_the_same_peaks_final_value_and_fill(store_case, client)
         ("peak_store_fill", 100 * max(e) / capacity),
     ):
         assert values[metric][0] == pytest.approx(route, rel=HAND_REL), metric
+
+
+def _asset(client, entity, category):
+    r = client.get(f"/api/results/asset/Store/{entity}", params={"category": category})
+    assert r.status_code == 200, r.text
+    return r.json()["scalars"]
+
+
+def test_the_asset_route_shows_the_same_energies_and_the_cyclic_loss(store_case, client):
+    """The Store asset route weights by the generators column, the answer by the stores
+    one: with the two equal the route's charged, discharged and net-absorbed energies
+    are the answer's. Over a whole cyclic horizon the level change is zero, so the
+    route's net absorbed energy is the standing loss."""
+
+    def equal_weights(n):
+        n.snapshot_weightings["generators"] = STORE_WEIGHTS
+
+    ctx = store_case(equal_weights)
+    for entity, hand in (("s", S), ("c", C)):
+        values, reasons = _checked(ctx, entity)
+        assert reasons == {}
+        route = _asset(client, entity, "dispatch")
+        assert route["energy_in_mwh"] == pytest.approx(
+            hand["store_charged_energy"], rel=HAND_REL
+        )
+        assert route["energy_out_mwh"] == pytest.approx(
+            hand["store_discharged_energy"], rel=HAND_REL
+        )
+        assert values["store_charged_energy"][0] == pytest.approx(
+            route["energy_in_mwh"], rel=HAND_REL
+        )
+        assert values["store_discharged_energy"][0] == pytest.approx(
+            route["energy_out_mwh"], rel=HAND_REL
+        )
+        net = _asset(client, entity, "storage")["net_absorbed_mwh"]
+        assert values["store_net_energy"][0] == pytest.approx(-net, rel=HAND_REL)
+        assert -net == pytest.approx(hand["store_net_energy"], rel=HAND_REL)
+    cyclic = _asset(client, "c", "storage")["net_absorbed_mwh"]
+    assert cyclic == pytest.approx(C["store_standing_loss"], rel=HAND_REL)
+    assert _checked(ctx, "c")[0]["store_standing_loss"][0] == pytest.approx(
+        cyclic, rel=HAND_REL
+    )
+
+
+def test_the_asset_route_weights_by_generators_unlike_the_answer(store_case, client):
+    """The recorded gap: with the fixture's differing weight columns the route's energy
+    is the generators-weighted sum, the answer's the stores-weighted one the Store's
+    own balance uses. Pins both so a change to either shows."""
+    ctx = store_case()
+    route = _asset(client, "s", "dispatch")
+    # p = [4, -6, 2]; generators weights 1, 3, 0.5.
+    assert route["energy_in_mwh"] == pytest.approx(18.0, rel=HAND_REL)
+    assert route["energy_out_mwh"] == pytest.approx(5.0, rel=HAND_REL)
+    assert _checked(ctx)[0]["store_charged_energy"][0] == pytest.approx(3.0, rel=HAND_REL)
 
 
 def test_notes_name_the_sign_the_start_and_the_capacity(store_case):

@@ -48,6 +48,9 @@ class RequestScope(BaseModel):
     metrics: list[str] | None = Field(default=None, min_length=1, max_length=20)
     start: str | None = Field(default=None, min_length=1, max_length=64)
     end: str | None = Field(default=None, min_length=1, max_length=64)
+    # The investment period a window sits in (multi-period Stores only); the
+    # timesteps of a multi-period run repeat from period to period.
+    period: str | None = Field(default=None, min_length=1, max_length=16)
     cost_basis: CostBasis | None = None
     retain: bool = False
     evidence_id: str | None = Field(default=None, min_length=36, max_length=36)
@@ -75,6 +78,8 @@ def validate(value):
     scope = RequestScope.model_validate(value).model_dump(exclude_none=True)
     if ("start" in scope) != ("end" in scope):
         raise ValueError("both_window_bounds_required")
+    if "period" in scope and scope["profile"] != "store-dispatch/1":
+        raise ValueError("unsupported_period_scope")
     if "chart" in scope and (len(set(scope["chart"])) != len(scope["chart"])
                              or any(not re.fullmatch(r"[a-z][a-z0-9_]{0,63}", s) for s in scope["chart"])):
         raise ValueError("invalid_chart_series")
@@ -378,7 +383,7 @@ def _from_message(message, project_id, ui_context):
         return validate(value)
     dispatch = re.fullmatch(
         r"(?:please\s+)?(?:give me|show me|show)\s+(?:the\s+)?store dispatch\s+for\s+store\s+([^;]{1,128}?)"
-        r"(?:;\s*from\s+(\S+)\s+to\s+(\S+?))?[.!?]?",
+        r"(?:;\s*period\s+(\d{1,9}))?(?:;\s*from\s+(\S+)\s+to\s+(\S+?))?[.!?]?",
         message.strip(), re.I,
     )
     if dispatch:
@@ -387,7 +392,9 @@ def _from_message(message, project_id, ui_context):
             "entity_id": dispatch[1], "retain": False,
         }
         if dispatch[2]:
-            value.update(start=dispatch[2], end=dispatch[3])
+            value.update(period=dispatch[2])
+        if dispatch[3]:
+            value.update(start=dispatch[3], end=dispatch[4])
         return validate(value)
     lost = re.fullmatch(
         r"(?:please\s+)?(?:give me|show me|show)\s+(?:the\s+)?lost load\s+for\s+"

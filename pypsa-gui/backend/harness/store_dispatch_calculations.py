@@ -26,6 +26,23 @@ Over the exact window:
     final_store_energy      = e[b]                       (the window's last snapshot)
     peak_store_fill         = 100 x max_t e[t] / e_nom_opt
 
+Multi-period networks (investment periods) read the same figures. A snapshot is
+labelled `<period>|<timestep>`, `scope["period"]` limits the window to one period,
+and the energies are weighted by the same store weights (PyPSA scales only the
+objective weights by the years a period represents, so these are the modelled
+snapshots' energy, not scaled by period years). The state before a snapshot follows
+PyPSA's `define_store_constraints`, with CP = e_cyclic_per_period and IP =
+e_initial_per_period (CP wins over IP and over e_cyclic):
+
+- the first snapshot of a period: CP -> e of that period's last active snapshot,
+  with loss; else IP -> e_initial, no loss; else the previous snapshot, with loss;
+- the first active snapshot of the horizon with neither CP nor IP: e_cyclic ->
+  e of the last active snapshot, with loss; else e_initial, no loss;
+- any other snapshot: the previous active snapshot, with loss.
+
+Only snapshots where the Store is active (build_year/lifetime) count; a Store
+inactive across the whole window is unavailable, never zero.
+
 The fill divides by the optimised `e_nom_opt`, never `e_nom`, and is not
 clamped: it stays below 100 % when e_max_pu < 1 and is negative when
 e_min_pu < 0 lets e go below zero. Each window snapshot must satisfy the
@@ -40,7 +57,14 @@ from harness import answer_numbers, profile_common
 from harness.derived import NEAR_ZERO
 
 PROFILE = "store-dispatch/1"
-REFUSALS = frozenset({"unknown_store", "unsupported_snapshot_scope"})
+REFUSALS = frozenset(
+    {
+        "unknown_store",
+        "unsupported_snapshot_scope",
+        "unknown_period",
+        "ambiguous_snapshot_period",
+    }
+)
 # |e[t] - (eff x e[t-1] - w x p[t])| above this times max(1, |e[t]|) is not a
 # solved Store's balance; the same slack applies to the energy bounds.
 BALANCE_TOLERANCE = 1e-6
@@ -54,6 +78,7 @@ REASONS = frozenset(
         "store_bound_violation",
         "negative_store_energy_with_losses",
         "no_store_capacity",
+        "store_inactive_in_window",
     }
 )
 METRICS = {
@@ -107,7 +132,9 @@ DISCLOSURE = (
     "For a cyclic store this is the energy at the last time step. "
     "For a store that is not cyclic it is the initial energy, with no standing loss. "
     "Peak fill divides the largest energy by the optimised energy capacity and is not clamped. "
-    "A store whose energy does not follow its balance or leaves its bounds withholds the figures."
+    "A store whose energy does not follow its balance or leaves its bounds withholds the figures. "
+    "With investment periods the energies are those of the modelled snapshots, not scaled by the years each period represents. "
+    "Only time steps where the store is active count."
 )
 
 
@@ -137,14 +164,27 @@ def source(ctx, entity):
     stores = n.stores
     if entity not in stores.index:
         raise ValueError("unknown_store")
-    index = profile_common.single_period_index(n)
+    index, periods = profile_common.multi_period_index(n)
     row = stores.loc[entity]
     loss_source, standing_loss = _dynamic(n, "standing_loss", entity, index)
+    extra = {}
+    if periods is None:
+        stamps = [v.isoformat() for v in index]
+    else:
+        stamps = [
+            profile_common.label(p, v.isoformat())
+            for p, v in zip(periods, index.get_level_values(-1))
+        ]
+        extra = {
+            "cyclic_per_period": bool(row["e_cyclic_per_period"]),
+            "initial_per_period": bool(row["e_initial_per_period"]),
+            "active": _active(n, entity, periods),
+        }
     return {
         "version": 1,
         "profile": PROFILE,
         "entity_id": entity,
-        "index": [v.isoformat() for v in index],
+        "index": stamps,
         "energy_weight": [
             _number(v) for v in n.snapshot_weightings["stores"].reindex(index)
         ],
@@ -161,7 +201,17 @@ def source(ctx, entity):
         if "e_nom_opt" in stores.columns
         else None,
         "valid_solve": profile_common.lp_outputs_live(ctx),
+        **extra,
     }
+
+
+def _active(n, entity, periods):
+    """Per snapshot, whether the Store is active in its investment period."""
+    by_period = {
+        str(p): bool(n.components.stores.get_active_assets(p).get(entity, True))
+        for p in n.investment_periods
+    }
+    return [by_period[p] for p in periods]
 
 
 def _capacity(raw):
@@ -171,41 +221,65 @@ def _capacity(raw):
     return capacity
 
 
-def _before(raw, a):
-    """The energy held before the window's first snapshot, and whether loss applies to it."""
-    if a > 0:
-        return raw["e"][a - 1], True
-    if raw["cyclic"]:
-        return raw["e"][-1], True
-    return raw["e_initial"], False
+def _states(raw):
+    """Per snapshot position: (energy before it, whether the standing loss applies to it), or None.
+
+    None marks a snapshot where the Store is inactive. The rules are PyPSA's
+    `define_store_constraints` (see the module docstring)."""
+    count = len(raw["index"])
+    active = raw.get("active") or [True] * count
+    periods = [profile_common.split_label(v)[0] for v in raw["index"]]
+    live = [i for i in range(count) if active[i]]
+    per_period = raw.get("cyclic_per_period") or raw.get("initial_per_period")
+    states = [None] * count
+    for k, i in enumerate(live):
+        first_of_period = i == 0 or periods[i] != periods[i - 1]
+        if per_period and first_of_period:
+            if raw.get("cyclic_per_period"):
+                last = [j for j in live if periods[j] == periods[i]][-1]
+                states[i] = (raw["e"][last], True)
+            else:
+                states[i] = (raw["e_initial"], False)
+        elif per_period or k:
+            states[i] = (raw["e"][live[k - 1]], True)
+        elif raw["cyclic"]:
+            states[i] = (raw["e"][live[-1]], True)
+        else:
+            states[i] = (raw["e_initial"], False)
+    return states
 
 
-def _efficiency(t, w, loss, lossy):
-    """The standing efficiency (1 - sl)^w, or 1 at the first snapshot when the start is e_initial."""
-    return (1.0 - loss) ** w if lossy or t else 1.0
+def _window(raw, scope):
+    """The window's positions and the active ones among them."""
+    a, b = profile_common.period_window(raw["index"], scope)
+    active = raw.get("active") or [True] * len(raw["index"])
+    return a, b, [i for i in range(a, b + 1) if active[i]]
 
 
-def _guard(raw, a, b, capacity):
+def _guard(raw, positions, capacity):
     """The first reason no figure can stand, or None."""
-    weights = raw["energy_weight"][a : b + 1]
+    if not positions:
+        return "store_inactive_in_window"
+    take = lambda name: [raw[name][i] for i in positions]  # noqa: E731
+    weights = take("energy_weight")
     if not raw["valid_solve"] or not profile_common.finite(weights) or min(weights) < 0:
         return "unverified_solve"
     if raw["p"] is None or raw["e"] is None:
         return "invalid_or_missing_raw_data"
-    p, e, sl = (raw[k][a : b + 1] for k in ("p", "e", "standing_loss"))
-    bounds = (raw["e_min_pu"][a : b + 1], raw["e_max_pu"][a : b + 1])
-    previous, lossy = _before(raw, a)
-    if not all(map(profile_common.finite, (p, e, sl, [previous]))) or (
+    p, e, sl = take("p"), take("e"), take("standing_loss")
+    bounds = (take("e_min_pu"), take("e_max_pu"))
+    states = _states(raw)
+    previous = [states[i][0] for i in positions]
+    if not all(map(profile_common.finite, (p, e, sl, previous))) or (
         capacity is not None and not all(map(profile_common.finite, bounds))
     ):
         return "invalid_or_missing_raw_data"
     if any(not 0.0 <= x < 1.0 for x in sl):
         return "unsupported_standing_loss"
-    for t, (w, x, now, loss) in enumerate(zip(weights, p, e, sl)):
-        eff = _efficiency(t, w, loss, lossy)
-        if abs(now - (eff * previous - w * x)) > BALANCE_TOLERANCE * max(1.0, abs(now)):
+    for i, w, x, now, loss, before in zip(positions, weights, p, e, sl, previous):
+        eff = (1.0 - loss) ** w if states[i][1] else 1.0
+        if abs(now - (eff * before - w * x)) > BALANCE_TOLERANCE * max(1.0, abs(now)):
             return "inconsistent_store_balance"
-        previous = now
     if capacity is not None and any(
         now < low * capacity - BALANCE_TOLERANCE * max(1.0, abs(now))
         or now > high * capacity + BALANCE_TOLERANCE * max(1.0, abs(now))
@@ -223,15 +297,16 @@ def calculate(raw, scope):
         or raw["entity_id"] != scope["entity_id"]
     ):
         raise ValueError("store_dispatch_source_identity")
-    a, b = profile_common.window(raw["index"], scope)
+    a, b, positions = _window(raw, scope)
     capacity = _capacity(raw)
-    reason = _guard(raw, a, b, capacity)
+    reason = _guard(raw, positions, capacity)
     available, reasons = {}, {}
     if reason is not None:
         reasons = dict.fromkeys(METRICS, reason)
     else:
         weights, p, e, sl = (
-            raw[k][a : b + 1] for k in ("energy_weight", "p", "e", "standing_loss")
+            [raw[k][i] for i in positions]
+            for k in ("energy_weight", "p", "e", "standing_loss")
         )
         charged = math.fsum(w * max(0.0, -x) for w, x in zip(weights, p))
         discharged = math.fsum(w * max(0.0, x) for w, x in zip(weights, p))
@@ -243,11 +318,10 @@ def calculate(raw, scope):
             "peak_store_discharging": max(max(0.0, x) for x in p),
             "final_store_energy": e[-1],
         }
-        start, lossy = _before(raw, a)
-        held = [start, *e[:-1]]
+        states = _states(raw)
         terms = [
-            (1.0 - _efficiency(t, w, loss, lossy), before)
-            for t, (w, loss, before) in enumerate(zip(weights, sl, held))
+            (1.0 - (1.0 - loss) ** w if states[i][1] else 0.0, states[i][0])
+            for i, w, loss in zip(positions, weights, sl)
         ]
         if any(share > 0.0 and before < -NEAR_ZERO for share, before in terms):
             reasons["store_standing_loss"] = "negative_store_energy_with_losses"
@@ -260,15 +334,45 @@ def calculate(raw, scope):
     return profile_common.facts_and_slots(scope, METRICS, available, reasons, b - a + 1)
 
 
+def _start_text(raw, a, state):
+    """How the window's first active snapshot gets its starting energy, in words."""
+    labelled = raw.get("active") is not None
+    if state is None:
+        return "no active time step in the window"
+    if a > 0 and state[1] and not (labelled and _first_of_period(raw, a)):
+        return "the energy at the time step before the window"
+    if not state[1]:
+        return "the initial energy, with no standing loss applied"
+    if raw.get("cyclic_per_period") and labelled:
+        return "the energy at the last time step of its period, because the store cycles within each period"
+    if raw["cyclic"] and not labelled:
+        return "the energy at the last time step, because the store is cyclic"
+    if raw["cyclic"]:
+        return "the energy at the last time step of the horizon, because the store is cyclic"
+    return "the energy at the time step before the window"
+
+
+def _first_of_period(raw, i):
+    periods = [profile_common.split_label(v)[0] for v in raw["index"]]
+    return i == 0 or periods[i] != periods[i - 1]
+
+
 def notes(raw, scope, label):
     """Always-shown scope lines: the sign, the start state, the loss read and the capacity."""
-    start = profile_common.window(raw["index"], scope)[0]
-    if start > 0:
-        before = "the energy at the time step before the window"
-    elif raw["cyclic"]:
-        before = "the energy at the last time step, because the store is cyclic"
-    else:
-        before = "the initial energy, with no standing loss applied"
+    a, _, positions = _window(raw, scope)
+    first = positions[0] if positions else a
+    states = _states(raw) if raw.get("e") is not None else [None] * len(raw["index"])
+    before = _start_text(raw, first, states[first])
+    periods = list(dict.fromkeys(profile_common.split_label(v)[0] for v in raw["index"]))
+    covered = list(dict.fromkeys(
+        profile_common.split_label(raw["index"][i])[0] for i in positions
+    ))
+    extra = []
+    if periods != [None]:
+        extra.append(
+            f"The window covers the investment period{'s' if len(covered) > 1 else ''} {', '.join(covered)}. "
+            "Energies are those of the modelled time steps, not scaled by the years each period represents."
+        )
     loss = (
         "time-varying standing loss"
         if raw["standing_loss_source"] == "series"
@@ -278,7 +382,7 @@ def notes(raw, scope, label):
     shown = (
         "not available" if capacity is None else answer_numbers.figure(capacity, "MWh")
     )
-    return [
+    return extra + [
         f"Store at {label(raw['bus'])}. Positive power is discharge to the bus and negative power is charging. It uses the {loss}.",
         f"The window starts from {before}.",
         f"Fill is against the optimised energy capacity of {shown}."
