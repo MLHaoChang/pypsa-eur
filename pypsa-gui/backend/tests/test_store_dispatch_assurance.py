@@ -705,7 +705,9 @@ def _asset(client, entity, category):
     return r.json()["scalars"]
 
 
-def test_the_asset_route_shows_the_same_energies_and_the_cyclic_loss(store_case, client):
+def test_the_asset_route_shows_the_same_energies_and_the_cyclic_loss(
+    store_case, client
+):
     """The Store asset route weights by the generators column, the answer by the stores
     one: with the two equal the route's charged, discharged and net-absorbed energies
     are the answer's. Over a whole cyclic horizon the level change is zero, so the
@@ -750,7 +752,9 @@ def test_the_asset_route_weights_by_generators_unlike_the_answer(store_case, cli
     # p = [4, -6, 2]; generators weights 1, 3, 0.5.
     assert route["energy_in_mwh"] == pytest.approx(18.0, rel=HAND_REL)
     assert route["energy_out_mwh"] == pytest.approx(5.0, rel=HAND_REL)
-    assert _checked(ctx)[0]["store_charged_energy"][0] == pytest.approx(3.0, rel=HAND_REL)
+    assert _checked(ctx)[0]["store_charged_energy"][0] == pytest.approx(
+        3.0, rel=HAND_REL
+    )
 
 
 def test_notes_name_the_sign_the_start_and_the_capacity(store_case):

@@ -363,10 +363,12 @@ def notes(raw, scope, label):
     first = positions[0] if positions else a
     states = _states(raw) if raw.get("e") is not None else [None] * len(raw["index"])
     before = _start_text(raw, first, states[first])
-    periods = list(dict.fromkeys(profile_common.split_label(v)[0] for v in raw["index"]))
-    covered = list(dict.fromkeys(
-        profile_common.split_label(raw["index"][i])[0] for i in positions
-    ))
+    periods = list(
+        dict.fromkeys(profile_common.split_label(v)[0] for v in raw["index"])
+    )
+    covered = list(
+        dict.fromkeys(profile_common.split_label(raw["index"][i])[0] for i in positions)
+    )
     extra = []
     if periods != [None]:
         extra.append(
@@ -384,7 +386,9 @@ def notes(raw, scope, label):
     )
     return extra + [
         f"Store at {label(raw['bus'])}. Positive power is discharge to the bus and negative power is charging. It uses the {loss}.",
-        f"The window starts from {before}." if positions else "The store has no active time step in the window.",
+        f"The window starts from {before}."
+        if positions
+        else "The store has no active time step in the window.",
         f"Fill is against the optimised energy capacity of {shown}."
         if capacity is not None
         else "Fill is against the optimised energy capacity, which is not available.",

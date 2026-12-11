@@ -159,7 +159,9 @@ def _count(index, start, end, period=None, whole=False):
 
     try:
         rows = [split_label(v) for v in index]
-        positions = [i for i, (p, _) in enumerate(rows) if period is None or p == period]
+        positions = [
+            i for i, (p, _) in enumerate(rows) if period is None or p == period
+        ]
         if whole:
             return len(positions) or None
         stamps = [pd.Timestamp(rows[i][1]) for i in positions]

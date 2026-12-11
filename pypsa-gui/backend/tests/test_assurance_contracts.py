@@ -727,7 +727,9 @@ def test_a_listed_addition_the_live_schema_lacks_refuses_to_build(
         contracts.build()
 
 
-def test_a_listed_optional_scope_field_is_additive_and_any_other_scope_change_breaks(frozen):
+def test_a_listed_optional_scope_field_is_additive_and_any_other_scope_change_breaks(
+    frozen,
+):
     """AA 37: `period` (V1_SCOPE_ADDITIONS) may appear in the embedded RequestScope of
     a returned shape; an unlisted property there still fails the check."""
     old = copy.deepcopy(frozen)
@@ -735,7 +737,10 @@ def test_a_listed_optional_scope_field_is_additive_and_any_other_scope_change_br
         scope = shape.get("$defs", {}).get("RequestScope")
         if scope:
             scope["properties"].pop("period", None)
-    assert old["evidence_identity"]["scoped_result"] != frozen["evidence_identity"]["scoped_result"]
+    assert (
+        old["evidence_identity"]["scoped_result"]
+        != frozen["evidence_identity"]["scoped_result"]
+    )
     assert breaking_changes(old, frozen) == []
     assert breaking_changes(frozen, old) == []
     other = copy.deepcopy(frozen)
