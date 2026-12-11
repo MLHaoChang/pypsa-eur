@@ -386,7 +386,7 @@ def test_switching_the_code_moves_the_basis_limits_refuses_overrides_and_stales_
     }
     # A limit the profile assumes stays assumed, and its note names the profile (C13b-3).
     assert criteria["thd"]["source"] == "user_choice"
-    assert criteria["thd"]["note"].startswith("SAGC test profile: generic placeholder")
+    assert criteria["thd"]["note"].startswith("SAGC test profile: Generic placeholder")
     assert criteria["voltage_band"]["value"] == [0.9, 1.118]
     assert criteria["frequency_band"]["value"] == [59.4, 60.6]
     assert view["held_by_grid_code"] == {
