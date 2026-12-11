@@ -316,6 +316,16 @@ def variant_facility(facility_own, pue_series, own: dict, var: dict) -> np.ndarr
     return it_v * (pue - 1.0 / own["eta_to_rack"] + 1.0 / var["eta_to_rack"])
 
 
+#: The screen's words with the cooling plant on (DC 13); the plant's read
+#: route (``GET /{name}/dc-cooling-plant``) carries the same note.
+COOLING_PLANT_NOTE = (
+    "cooling plant on: IT and PUE come from the plant (IT heat less the UPS "
+    "and distribution share); each other variant swaps its own conversion "
+    "losses (1/η to rack) on top of the plant's PUE, with the plant's "
+    "cooling held as it is (assumed)"
+)
+
+
 def pue_series(spec: DataCentreLoadSpec, snapshots, timezone: str | None) -> np.ndarray:
     """PUE(T) on the network's snapshots (the timestep level of a multi-period index)."""
     import pandas as pd
@@ -636,12 +646,7 @@ def compare(
             it_heat / np.where(facility_own > 1e-9, facility_own, 1.0),
             spec.critical_share,
         )
-        plant_note = (
-            "cooling plant on: IT and PUE come from the plant (IT heat less the UPS "
-            "and distribution share); each other variant swaps its own conversion "
-            "losses (1/η to rack) on top of the plant's PUE, with the plant's "
-            "cooling held as it is (assumed)"
-        )
+        plant_note = COOLING_PLANT_NOTE
 
     # Energy price (K5): in the project's finance-case currency, else the pack's.
     finance_currency = finance_currency or pack.finance.currency

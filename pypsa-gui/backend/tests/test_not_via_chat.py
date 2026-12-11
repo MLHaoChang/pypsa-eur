@@ -94,10 +94,12 @@ def test_the_issue_rows_are_declared():
         'ammonia_cost_per_tonne': ('unbuilt', None),  # guided-results 10 (not_via_chat.d/)
         'scenario_bundle': ('manual', 'scenarios'),  # DC chain 31 (not_via_chat.d/)
         'campus_powerfactory_bundle_download': ('manual', None),  # grid-compliance 09 item 6 (not_via_chat.d/)
+        'campus_control_settings_sheet_download': ('manual', None),  # DC 10a (not_via_chat.d/)
         'campus_background_harmonics': ('manual', None),  # grid-compliance 29 (not_via_chat.d/)
         'campus_tso_contingency_list': ('manual', None),  # grid-compliance 26 (not_via_chat.d/)
         'co2_limit_goal_result': ('unbuilt', None),  # DC review 02 (not_via_chat.d/)
         'dc_load_after_creation': ('unbuilt', None),  # te 04 (not_via_chat.d/)
+        'dc_cooling_plant_outputs': ('unbuilt', None),  # DC 13 S2a (not_via_chat.d/)
         'admin_invite_link_revoke': ('out of chat', None),  # accounts-onboarding 02 (not_via_chat.d/)
         'assumed_values_network_wide': ('unbuilt', None),  # expert-catalogue 04c (not_via_chat.d/)
         'study_chain_records': ('unbuilt', 'issues'),  # DC chain 01; chat tools in DC chain 38

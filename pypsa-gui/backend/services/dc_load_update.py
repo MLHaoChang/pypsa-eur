@@ -11,6 +11,13 @@ neither does.
 Backup mode and architecture move nothing in the network (the saved network
 keeps the backup strings it was built with; ``dc_backup.assess`` reads the
 stored mode), so they change the marker only.
+
+The cooling plant (DC 13, GK A S2-1): ``cooling`` null turns the plant off
+(each phase's override goes with it); an object replaces the spec-level block
+whole, so a field it leaves out takes its default and reads as assumed in the
+ledger. ``phases[i].cooling`` follows the same rule for that phase. A plant
+change rewrites the plant on the network even when the two series stay the
+same, and a failed update puts the plant back as it was.
 """
 
 from __future__ import annotations
@@ -18,7 +25,8 @@ from __future__ import annotations
 from services import dc_cooling_plant
 
 #: The patch keys; anything else stays a creation input. ``phases`` changes
-#: only each phase's ``it_mw`` (te 20): the COD dates and the count stay.
+#: only each phase's ``it_mw`` and ``cooling`` (te 20, DC 13): the COD dates
+#: and the count stay.
 PATCH_KEYS = (
     "phases",
     "pue_at_design",
@@ -26,9 +34,11 @@ PATCH_KEYS = (
     "backup",
     "architecture",
     "site_latitude",
+    "cooling",
 )
-#: The keys whose change rewrites the IT and cooling series (one undo step).
-SERIES_KEYS = ("phases", "pue_at_design", "critical_share", "site_latitude")
+#: The keys whose change rewrites the IT and cooling series or the cooling
+#: plant (one undo step).
+SERIES_KEYS = ("phases", "pue_at_design", "critical_share", "site_latitude", "cooling")
 _LOADS = ["it_load", "cooling"]
 
 
@@ -96,16 +106,22 @@ def update_dc_load(
             raw["phases"] = _phases(raw["phases"], value)
         elif key == "site_latitude":
             provenance = _rederive_ambient(tpl, raw, value)
+        elif key == "cooling":
+            raw["cooling"] = _cooling(value, "dc_load.cooling")
         else:
             raw[key] = value
+    if raw.get("cooling") is None:
+        _drop_phase_cooling(raw["phases"], patch.get("phases"))
     try:
+        # Every phase is checked, built or not: a spec-level plant change that
+        # conflicts with a phase's override is refused by field (C13-1).
         checked = tpl.dc_load_spec(tid, raw, planning)
     except DcLoadError as exc:
         raise DcLoadUpdateError(str(exc), exc.field) from None
     checked = checked.model_copy(update=provenance)
 
     series_changed = any(
-        getattr(checked, k) != getattr(spec, k) for k in SERIES_KEYS if k in patch
+        _stated(checked, k) != _stated(spec, k) for k in SERIES_KEYS if k in patch
     )
     saved = None
     if series_changed:
@@ -115,7 +131,8 @@ def update_dc_load(
             or "cooling" not in network.loads_t.p_set.columns
         ):
             raise DcLoadUpdateError(
-                "dc_load: open the project to change the IT load, PUE or critical share",
+                "dc_load: open the project to change the IT load, PUE, critical share "
+                "or cooling plant",
                 None,
                 "project_not_open",
             )
@@ -138,7 +155,11 @@ def update_dc_load(
             raise
         # A phase that is not in service in any modelled hour (a single-year
         # phase from a later year) moves the spec, not the series (GK A F2).
-        series_changed = not network.loads_t.p_set[_LOADS].equals(saved)
+        # A plant change can leave both series as they were and still move
+        # the plant (its storage, water, chiller size or assumed fields).
+        series_changed = not network.loads_t.p_set[_LOADS].equals(
+            saved
+        ) or not _same_plant(plant, dc_cooling_plant.capture(network))
         if not series_changed:
             saved = None
     try:
@@ -192,9 +213,67 @@ def _rederive_ambient(tpl, raw: dict, latitude) -> dict:
     return provenance
 
 
+def _stated(spec, key):
+    """``spec``'s ``key`` as it is stored: a cooling block (spec-level or a
+    phase's) by its stated fields, so a field newly stated at its default is a
+    change (its ledger source moves from assumed to entered)."""
+    value = getattr(spec, key)
+    if isinstance(value, list):
+        return [
+            v.model_dump(mode="json") if hasattr(v, "model_dump") else v for v in value
+        ]
+    return value.model_dump(mode="json") if hasattr(value, "model_dump") else value
+
+
+def _same_plant(a: dict | None, b: dict | None) -> bool:
+    """Whether two ``dc_cooling_plant.capture`` results hold the same plant."""
+    if a is None or b is None:
+        return a is b
+    for key, x in a.items():
+        y = b[key]
+        if isinstance(x, dict) and key.endswith("_t"):
+            if x.keys() != y.keys() or not all(x[k].equals(y[k]) for k in x):
+                return False
+        elif hasattr(x, "equals"):
+            if not x.equals(y):
+                return False
+        elif x != y:
+            return False
+    return True
+
+
+def _cooling(value, where: str):
+    """A cooling block from a patch: None (no plant, or no override) or an
+    object that replaces the block whole; its fields are checked with the
+    rest of the spec (``tpl.dc_load_spec``), so a refusal names them."""
+    if value is not None and not isinstance(value, dict):
+        raise DcLoadUpdateError(
+            f"{where}: must be an object (the whole cooling block) or null (off)", where
+        )
+    return value
+
+
+def _drop_phase_cooling(phases: list, patched) -> None:
+    """With the plant off, no phase keeps an override: turning the plant off
+    takes each stored one with it, and a patch that sets one is refused by
+    that phase's field."""
+    for i, p in enumerate(phases):
+        sent = patched[i] if isinstance(patched, list) and i < len(patched) else None
+        if isinstance(sent, dict) and sent.get("cooling") is not None:
+            where = f"dc_load.phases[{i}].cooling"
+            raise DcLoadUpdateError(
+                f"{where}: a phase's cooling override needs the cooling plant on "
+                "(set cooling first)",
+                where,
+            )
+        p.pop("cooling", None)
+
+
 def _phases(stored: list, value) -> list:
-    """The stored phases with each ``it_mw`` from ``value``: the same count,
-    the same COD dates, and a finite IT load above 0 (te 20, GK A E2)."""
+    """The stored phases with each ``it_mw`` (and ``cooling``, DC 13) from
+    ``value``: the same count, the same COD dates, and a finite IT load above
+    0 (te 20, GK A E2). A phase's ``cooling`` null removes its override, an
+    object replaces it whole; left out, the stored one stays."""
     import math
 
     if not isinstance(value, list) or len(value) != len(stored):
@@ -206,9 +285,9 @@ def _phases(stored: list, value) -> list:
     out = []
     for i, (old, new) in enumerate(zip(stored, value)):
         where = f"dc_load.phases[{i}]"
-        if not isinstance(new, dict) or set(new) - {"cod", "it_mw"}:
+        if not isinstance(new, dict) or set(new) - {"cod", "it_mw", "cooling"}:
             raise DcLoadUpdateError(
-                f"{where}: only it_mw can change after creation", where
+                f"{where}: only it_mw and cooling can change after creation", where
             )
         if "cod" in new and str(new["cod"]) != str(old["cod"]):
             raise DcLoadUpdateError(
@@ -230,7 +309,12 @@ def _phases(stored: list, value) -> list:
             raise DcLoadUpdateError(
                 f"{where}.it_mw: enter a number above 0 (MW)", f"{where}.it_mw"
             )
-        out.append({**old, "it_mw": float(it)})
+        row = {**old, "it_mw": float(it)}
+        if "cooling" in new:
+            row["cooling"] = _cooling(new["cooling"], f"{where}.cooling")
+            if row["cooling"] is None:
+                row.pop("cooling")
+        out.append(row)
     return out
 
 

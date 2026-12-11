@@ -168,7 +168,8 @@ export default function ExportsTab() {
               </div>
             </label>
             {f.id === 'workbook' && exportFmt === 'workbook' && (
-              <ResultsWorkbookPicker value={workbook} onChange={setWorkbook} />
+              <ResultsWorkbookPicker value={workbook} onChange={setWorkbook}
+                onExportStored={() => void handleExport(true)} exporting={exporting} />
             )}
             {f.id === 'workbook' && exportFmt === 'workbook' && staleNotice && (
               <div className="mt-2 ml-7 text-[10px]" data-testid="workbook-stale">

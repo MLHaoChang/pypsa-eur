@@ -434,8 +434,13 @@ def save_dc_load(
     """Change a data-centre project's IT load (``phases``: each phase's
     ``it_mw``, the COD dates fixed; te 20), PUE at design, critical share,
     backup mode (``backup.mode``) or power ``architecture`` after creation
-    (te 04). The merged spec passes the create body's checks; an IT load, PUE
-    or critical-share change rewrites the IT and cooling series on the open project's network
+    (te 04), or the cooling plant (DC 13): ``cooling`` null turns the plant
+    off (with every phase's override), an object replaces the spec-level block
+    whole (a field it leaves out takes its default, marked assumed in the
+    ledger), and ``phases[i].cooling`` does the same for one phase. The merged
+    spec passes the create body's checks over every phase; an IT load, PUE,
+    critical-share or cooling-plant change rewrites the IT and cooling series
+    and the plant on the open project's network
     (one undo step), and the stored spec, envelope and ledger follow, all or
     nothing. ``overwrite_series`` replaces a series the user edited (else 409
     ``dc_series_edited``). 422 ``dc_load_invalid`` names the field; 409
@@ -509,6 +514,32 @@ def save_dc_load(
                 "message": "the project's template metadata is busy; try again",
             },
         ) from exc
+
+
+@router.get("/{name}/dc-cooling-plant")
+def get_dc_cooling_plant(proj: AuthorizedProject = ProjectAccessDep):
+    """The data-centre cooling plant's outputs (DC 13) on the project open in
+    the foreground: ``{"plant": null}`` with the plant off; else ``plant``
+    (``dc_cooling_plant.outputs``: hourly PUE, null in hours without IT load,
+    and per period PUE, water, WUE, chiller size and assumed fields, with
+    each period's cooling ``type`` and ``water_modelled``), ``basis``
+    (``solved`` or unsolved), ``run_state`` and ``cooling_plant_note``. Read
+    only. 409 ``project_not_open`` when the project is not the one open."""
+    from services import dc_cooling_plant
+    from services.pypsa_service import PyPSAService
+
+    ctx = PyPSAService.get_active_context()
+    if ctx.loaded_project != proj.name or ctx.network is None:
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "error_kind": "project_not_open",
+                "message": "dc_load: open the project to read its cooling plant",
+                "field": None,
+            },
+        )
+    with PyPSAService.get_lock():
+        return dc_cooling_plant.view(ctx.network)
 
 
 @router.post("/{name}/dc-backup/assess")
@@ -656,6 +687,23 @@ def download_powerfactory_bundle(bundle: str, proj: AuthorizedProject = ProjectA
     return Response(data, media_type="application/zip",
                     headers={"Content-Disposition": content_disposition(f"{bundle}.zip"),
                              "X-Run-Stale": "true" if stale else "false"})
+
+
+# ── the control-settings sheet of the picked intent-comparison row, beside the packs (DC 10a) ──
+
+@router.get("/{name}/control-settings")
+def get_control_settings(proj: AuthorizedProject = ProjectAccessDep, db: DBSession = Depends(get_db)):
+    """The picked sheet as the pack listing shows it (`ce.control_settings_sheet`); the PSS/E listing carries it too."""
+    return ce.control_settings_sheet(_row(proj, db))
+
+
+@router.get("/{name}/control-settings/{file}")
+def download_control_settings(file: str, proj: AuthorizedProject = ProjectAccessDep, db: DBSession = Depends(get_db)):
+    """``control_settings.csv`` or ``control_settings.json`` of the picked row, checked against the sha256 the pick
+    recorded; ``X-Sheet-State`` is fresh, stale or unknown against the latest campus run."""
+    data, media, state = ce.control_settings_file(_row(proj, db), file)
+    return Response(data, media_type=media,
+                    headers={"Content-Disposition": content_disposition(file), "X-Sheet-State": state})
 
 
 # ── the background voltage harmonics at the PCC (grid-compliance 29) ──

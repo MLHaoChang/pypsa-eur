@@ -1,0 +1,14 @@
+# affected-tests 2026-12-10 18:51:15 77 files, 4 jobs
+tests/test_bus_flag_truthy.py  PASS  118p 0f  22s
+tests/test_campus_electrical_file_digest.py  PASS  16p 0f  50s
+tests/test_campus_electrical_router.py  PASS  29p 0f  16s
+tests/test_campus_electrical_ic_source.py  PASS  20p 0f  223s
+tests/test_campus_contingency_list.py  PASS  50p 0f  238s
+tests/test_campus_electrical_unresolved.py  PASS  15p 0f  73s
+tests/test_campus_electrical_milp_job.py  PASS  26p 0f  285s
+tests/test_campus_planning_strength_stage.py  PASS  14p 0f  94s
+tests/test_catalogue_settings.py  PASS  56p 0f  16s
+tests/test_campus_voltage_stability_stage.py  PASS  5p 0f  75s
+tests/test_dc_architecture.py  PASS  51p 0f  40s
+tests/test_dc_assumed.py  PASS  50p 0f  113s
+tests/test_campus_scan_and_grid_code_since_run.py  PASS  22p 0f  204s

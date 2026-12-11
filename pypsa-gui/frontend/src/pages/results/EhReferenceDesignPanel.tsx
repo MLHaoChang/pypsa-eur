@@ -556,6 +556,8 @@ export function fmeaClassA(report: EhReferenceDesignReport): {
   fleet_scope?: EhFleetScope | null
   copt_metrics?: { import_exact?: EhImportExact | null } | null
   copt_fidelity_note?: string | null
+  /** C#14: set on a study saved before the expected class-B ΔEUE. */
+  delta_eue_caveat?: string | null
   import_link_ranking?: Record<string, string>
   import_link_ranking_note?: string | null
 } | null {
@@ -576,7 +578,10 @@ export function fmeaCoptImportSummary(report: EhReferenceDesignReport): string |
 /** The COPT caveat and fidelity notes carried on the fmea_top payload. */
 export function fmeaCoptNotes(report: EhReferenceDesignReport): string[] {
   const payload = fmeaClassA(report)
-  return [payload?.fleet_scope?.copt_import_note, payload?.copt_fidelity_note]
+  // C#14: a study saved before the expected ΔEUE says why its class-B
+  // ΔEUE cells are blank, first.
+  return [payload?.delta_eue_caveat, payload?.fleet_scope?.copt_import_note,
+    payload?.copt_fidelity_note]
     .filter((x): x is string => typeof x === 'string' && x.length > 0)
 }
 
@@ -609,6 +614,7 @@ export function fmeaTopCsvRows(
     m.name,
     m.criticality_eur_per_year ?? '',
     m.delta_eue_mwh ?? '',
+    m.delta_eue_basis ?? '',
     m.occurrence_per_year ?? '',
     m.severity_eur ?? '',
     m.engine ?? '',
@@ -695,6 +701,10 @@ type FmeaRow = {
   /** P29 (B3): why a €0 row is €0 — forwarded as the backend sent it. */
   zero_reason?: ZeroReason | null
 }
+
+/** C#14: what the fmea_top table's ΔEUE column is, said under the table. */
+export const FMEA_DELTA_EUE_BASIS =
+  'ΔEUE is the expected unserved energy a failure mode adds. Class B rows are per year. Class A rows are over the study horizon, which is per year on a one-year horizon.'
 
 /** Ranked FMEA rows from the report's `fmea_top` section (P12). */
 export function fmeaTopRows(report: EhReferenceDesignReport): FmeaRow[] {
@@ -2006,7 +2016,8 @@ export function EhReferenceDesignPanel() {
                       onClick={() => downloadCSV(
                         'eh-fmea-top.csv',
                         ['rank', 'class', 'component', 'name', 'criticality_eur_per_year',
-                         'delta_eue_mwh', 'occurrence_per_year', 'severity_eur', 'engine'],
+                         'delta_eue_mwh', 'delta_eue_basis', 'occurrence_per_year',
+                         'severity_eur', 'engine'],
                         fmeaTopCsvRows(report),
                       )}
                     />
@@ -2027,7 +2038,10 @@ export function EhReferenceDesignPanel() {
                           <th className="text-left font-medium py-1 pr-3">Component</th>
                           <th className="text-right font-medium py-1 pr-3">{CRITICALITY_PER_YEAR_LABEL}</th>
                           <th className="text-right font-medium py-1 pr-3">Occ./yr</th>
-                          <th className="text-right font-medium py-1">ΔEUE (MWh)</th>
+                          <th
+                            className="text-right font-medium py-1"
+                            title={FMEA_DELTA_EUE_BASIS}
+                          >ΔEUE (MWh)</th>
                         </tr>
                       </thead>
                       <tbody className="font-mono">
@@ -2070,6 +2084,9 @@ export function EhReferenceDesignPanel() {
                       </tbody>
                     </table>
                   </div>
+                  <p className="text-[10px] text-muted" data-testid="eh-fmea-delta-eue-basis">
+                    {FMEA_DELTA_EUE_BASIS}
+                  </p>
                   {fmeaUnsolved.length > 0 && (
                     <p className="text-[10px] text-warn" data-testid="eh-fmea-unsolved">
                       Unsolved outages (may be the worst cases):{' '}

@@ -343,25 +343,25 @@ ROUTES = {
 
 
 # AA issue 11 (harness/effect_map.py): every effect-tier tool of this fragment
-# declares its postcondition; none has a read-back adapter yet.
+# declares its postcondition; the file tools read back (campus_file_readback), the rest have no adapter yet.
 EFFECTS = {
-    "campus_save_campus": "unverified",
+    "campus_save_campus": "read_back",
     "campus_start_milp": "unverified",
     "campus_cancel_milp": "unverified",
-    "campus_set_grid_limit": "unverified",
-    "campus_reset_grid_limit": "unverified",
+    "campus_set_grid_limit": "read_back",
+    "campus_reset_grid_limit": "read_back",
     "campus_cancel_island_cuts": "unverified",
     "campus_remove_island_cut": "unverified",
     "campus_clear_island_cuts": "unverified",
-    "campus_reset_library": "unverified",
+    "campus_reset_library": "read_back",
     "gridspine_upload_external_dispatch": "unverified",
     "gridspine_upload_readback": "unverified",
-    "campus_upload_grid_code_document": "unverified",
-    "campus_delete_grid_code_document": "unverified",
-    "campus_new_grid_code_draft": "unverified",
-    "campus_save_grid_code_draft": "unverified",
-    "campus_delete_grid_code_draft": "unverified",
-    "campus_confirm_grid_code_limit": "unverified",
-    "campus_publish_grid_code": "unverified",
-    "campus_delete_published_grid_code": "unverified",
+    "campus_upload_grid_code_document": "read_back",
+    "campus_delete_grid_code_document": "read_back",
+    "campus_new_grid_code_draft": "read_back",
+    "campus_save_grid_code_draft": "read_back",
+    "campus_delete_grid_code_draft": "read_back",
+    "campus_confirm_grid_code_limit": "read_back",
+    "campus_publish_grid_code": "read_back",
+    "campus_delete_published_grid_code": "read_back",
 }

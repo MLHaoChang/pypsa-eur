@@ -208,7 +208,8 @@ def _basis_write(
 ) -> dict:
     """Run one basis write behind the project's edit lock and the harness's,
     and answer the basis as GET reads it. A criterion route passes ``cid``:
-    an unknown id or a settings criterion is refused (422) after the gates,
+    an unknown id, a settings criterion or one the set grid code states is
+    refused (422) after the gates,
     so a viewer or a held project reads 403 or 409 first. A refusal stores nothing: 422 names
     the criterion and field (never a value), 409 a stored basis or setting
     that cannot be read, or a busy store."""
@@ -222,6 +223,15 @@ def _basis_write(
         raise HTTPException(409, harness_locks.detail())
     if cid is not None:
         _refuse_unknown_or_settings(cid)
+        # DC-COH-D3: a criterion the set grid code states. A courtesy before the store is read;
+        # the write resolves it again under the metadata lock (GK A C13b-2).
+        try:
+            held = study_chain.held_for(proj.directory, cid)
+            B.not_held(cid, held.get(cid))
+        except B.BasisError as exc:
+            raise HTTPException(422, {"message": str(exc)}) from exc
+        except study_chain.StudyChainStoreError as exc:
+            raise HTTPException(409, {"message": str(exc)}) from exc
     try:
         write()
     except B.BasisError as exc:

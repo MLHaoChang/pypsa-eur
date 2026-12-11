@@ -90,7 +90,7 @@ try {
       r.fulfill({ response: res, json: list.map(p => (p.name === PROJECT && current.autonomy ? { ...p, settings: { ...(p.settings || {}), backup_autonomy_h: current.autonomy } } : p)) })
     })
     await page.route(u => u.pathname.includes('/intent-comparison'), r => r.request().method() === 'GET'
-      ? (current.job ? r.fulfill({ json: current.job }) : r.fulfill({ status: 404, json: { detail: 'none' } })) : r.fulfill({ json: current.job }))
+      ? (current.job ? r.fulfill({ json: current.job }) : r.fulfill({ json: null })) : r.fulfill({ json: current.job }))
     await page.route(u => /\/api\/campus-electrical\/[^/]+$/.test(u.pathname), r => r.fulfill({ json: campusState() }))
     await page.route(u => /\/api\/campus-electrical\/[^/]+\/.+/.test(u.pathname), r => r.fulfill({ json: {} }))
     // Registered last: Playwright runs the newest matching route first, so this beats the catch-all above.

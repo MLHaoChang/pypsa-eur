@@ -169,8 +169,12 @@ def test_class_b_rows_price_outages_first_order():
                                log_queue=queue.SimpleQueue())
     assert len(rows) == 1
     r = rows[0]
-    assert r["delta_eue_mwh"] == pytest.approx(STRANDED_MWH, rel=1e-3)
+    # C#14: the held figure, scaled to a year; the row's ΔEUE is q × that.
+    per_year = 8760.0 / (N_SNAPSHOTS * WEIGHT)
+    assert r["full_outage_eue_mwh"] == pytest.approx(STRANDED_MWH * per_year, rel=1e-3)
+    assert r["delta_eue_mwh"] == pytest.approx(LINK_Q * STRANDED_MWH * per_year, rel=1e-3)
     fm = r["failure_mode"]
+    assert fm["delta_eue_basis"] == "expected_per_year"
     assert fm["failure_class"] == "B"
     assert fm["engine"] == "lp_proxy"
     assert fm["fidelity"] == "deterministic_scenario"
@@ -192,7 +196,8 @@ def test_class_b_zeroes_time_varying_availability_too():
     PyPSAService.set_network(n)
     rows, _restore = S.run_class_b_sweep(n, PyPSAService.get_lock(), _cfg(),
                                log_queue=queue.SimpleQueue())
-    assert rows[0]["delta_eue_mwh"] == pytest.approx(STRANDED_MWH, rel=1e-3)
+    assert rows[0]["full_outage_eue_mwh"] == pytest.approx(
+        STRANDED_MWH * 8760.0 / (N_SNAPSHOTS * WEIGHT), rel=1e-3)
     assert float(n.links_t.p_max_pu["tie"].min()) == pytest.approx(1.0)
 
 

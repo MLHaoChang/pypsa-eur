@@ -250,7 +250,11 @@ export const gridspineApi = {
     client.post<StudyJob>(`/gridspine/${encodeURIComponent(project)}/run`, undefined, quiet).then(r => r.data),
 
   status: (project: string) =>
-    client.get<StageStatus>(`/gridspine/${encodeURIComponent(project)}/status`, quiet).then(r => r.data),
+    client.get<StageStatus | { status: 'not_a_study' }>(`/gridspine/${encodeURIComponent(project)}/status`, quiet).then(r => {
+      // Answered 200 so a hub project logs no 4xx; callers keep treating it as "not a study" (`isNotAStudy`).
+      if (r.data.status === 'not_a_study') throw new NotAStudyError()
+      return r.data as StageStatus
+    }),
 
   snapshots: (project: string) =>
     client.get<RankedSnapshot[]>(`/gridspine/${encodeURIComponent(project)}/snapshots`, quiet).then(r => r.data),
@@ -323,7 +327,12 @@ export const gridspineApi = {
 }
 
 /** True when the error is the backend saying "not a planning → dynamics project". */
+export class NotAStudyError extends Error {
+  constructor() { super('not a planning → dynamics project') }
+}
+
 export function isNotAStudy(err: unknown): boolean {
+  if (err instanceof NotAStudyError) return true
   const status = (err as { response?: { status?: number } } | null)?.response?.status
   return status === 409
 }

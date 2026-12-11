@@ -24,6 +24,61 @@ from services.pypsa_service import PyPSAService
 
 logger = logging.getLogger("pypsa_gui.results")
 
+# The front solves against a private copy of the project files a solve
+# reads through its context's ``storage_dir`` (C#02, GK A F2-1), named by
+# ``solve_capture.sidecars()`` (the queued solve's capture set: the island
+# sidecar, its cuts and campus file, the template marker and the grid limits).
+# The marker is copied from where ``template_marker`` reads it, a sensitivity
+# case's base included. Every point then solves one set of inputs, and
+# nothing a solve does can land in the open project.
+
+
+def _digests(project_dir) -> dict[str, str]:
+    """sha256 of each solve sidecar present for ``project_dir``."""
+    from services import solve_capture
+
+    return solve_capture.sidecar_hashes(project_dir)
+
+
+def _snapshot_sidecars(project_dir) -> tuple[str | None, dict[str, str] | None]:
+    """A private temporary copy of the project's solve sidecars and their
+    digests, or (None, None) for a project with no directory (unsaved)."""
+    import pathlib
+    import shutil
+    import tempfile
+
+    from services import solve_capture
+
+    if not project_dir:
+        return None, None
+    snap = pathlib.Path(tempfile.mkdtemp(prefix="pypsa-front-inputs-"))
+    for name in solve_capture.sidecars():
+        src = solve_capture._source(pathlib.Path(project_dir), name)
+        if src is not None:
+            (snap / name).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(src, snap / name)
+    # Digests of the copies, so the basis is what the points actually read.
+    return str(snap), _digests(snap)
+
+
+def front_edited_since(record) -> bool | None:
+    """``study_state.edited_since``, and True as well when a sidecar the
+    front read has changed in the project since it started (an island save
+    does not move the edit counter). None when that cannot be read."""
+    from services.study_state import edited_since
+
+    edited = edited_since(record)
+    if edited is not False:
+        return edited
+    basis = (record.get("result") or {}).get("sidecar_digests")
+    project_dir = record.get("project_dir")
+    if basis is None or not project_dir:
+        return None if project_dir else False
+    try:
+        return _digests(project_dir) != basis
+    except OSError:
+        return None
+
 
 class FrontRequest(_BaseModel):
     # No budget field: the route always runs at MAX_FRONT_SOLVES (GK A), and
@@ -115,11 +170,20 @@ def start_front(body: FrontRequest, *, solver_state: dict, publish_study):
         "stop_event": stop_event,
     }
     study_ctx = PyPSAService.get_active_context()
+    project_dir = getattr(study_ctx, "storage_dir", None)
+    record["project_dir"] = project_dir
 
     def worker():
+        import shutil
+
+        snap = None
         try:
             dirty_state.capture(record, study_ctx, lock=lock)
-            res = run_front_study(n, lock, cfg, stop_event=stop_event, **kw)
+            snap, digests = _snapshot_sidecars(project_dir)
+            res = run_front_study(
+                n, lock, cfg, stop_event=stop_event, storage_dir=snap, **kw
+            )
+            res["sidecar_digests"] = digests
             record.update(
                 status="aborted" if res.get("aborted") else "done",
                 result=res,
@@ -134,6 +198,9 @@ def start_front(body: FrontRequest, *, solver_state: dict, publish_study):
                 error=str(exc) or type(exc).__name__,
                 finished_at=time.time(),
             )
+        finally:
+            if snap:
+                shutil.rmtree(snap, ignore_errors=True)
 
     _ctx = _contextvars.copy_context()
     t = _threading.Thread(
@@ -167,13 +234,12 @@ def _apply_rows(
 
     from services import dirty_state
     from services.adequacy.sweep import _CAPACITY_ATTRS
-    from services.study_state import edited_since
 
     if not record:
         raise HTTPException(404, "no front study has been run in this session")
     if record.get("status") not in ("done", "aborted") or not record.get("result"):
         raise HTTPException(409, f"the front study is {record.get('status')}")
-    if edited_since(record) is not False:
+    if front_edited_since(record) is not False:
         raise HTTPException(
             409, "the network has changed since the front study started; rerun it"
         )

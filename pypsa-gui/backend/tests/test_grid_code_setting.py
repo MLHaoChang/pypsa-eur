@@ -326,6 +326,223 @@ def test_the_basis_names_a_set_code_that_no_longer_loads(hub):  # noqa: F811
     assert state["basis"] is None and "grid code ksa is not found" in state["problem"]
 
 
+# ── DC-COH-D3: the basis's grid limits follow the set code ──────────────────
+
+
+def _code_limit(value, clause):
+    return {"value": value, "clause": clause, "source": "code"}
+
+
+def _stage(pdir, stage):
+    from services import study_chain
+    from services.study_chain import NetworkProbe
+
+    states = study_chain.chain_state(pdir, NetworkProbe("net-a", None))["stages"]
+    return {s["stage"]: s for s in states}[stage]
+
+
+def test_switching_the_code_moves_the_basis_limits_refuses_overrides_and_stales_a_judge(
+    hub,  # noqa: F811
+):
+    from services import study_chain
+    from services.study_chain import basis as B
+
+    pdir = _basis_project(hub)
+    # Before a code is set, the PQ limits are the basis's own: overridable and stored.
+    study_chain.override_criterion(pdir, "pst", 0.7, "site-specific allocation")
+    study_chain.record_stage(pdir, "inputs")
+    study_chain.record_stage(
+        pdir, "load", criteria=B.STAGE_CRITERIA["load"], network_fingerprint="net-a"
+    )
+    load = _stage(pdir, "load")
+    assert load["freshness"] == "fresh"
+    assert study_chain.study_basis(pdir)["held_by_grid_code"] == {}
+
+    band = {
+        "kv_min": 0.0,
+        "kv_max": 1000.0,
+        "v_min": 0.9,
+        "v_max": 1.118,
+        "clause": "Test code §3",
+        "source": "code",
+    }
+    _publish(
+        hub,
+        "ksa",
+        title="SAGC test profile",
+        pst_limit=_code_limit(0.6, "Test code §4"),
+        voltage_bands=[band],
+        dynamic_requirements=SIXTY_HZ,
+    )
+    gcs.put(hub, "ksa")
+    view = study_chain.study_basis(pdir)
+    criteria = view["basis"]["criteria"]
+    assert criteria["pst"] == {
+        "value": 0.6,
+        "unit": "Pst",
+        "pass_rule": "<=",
+        "source": "code",
+        "cite": "SAGC test profile: Test code §4",
+    }
+    # A limit the profile assumes stays assumed, and its note names the profile (C13b-3).
+    assert criteria["thd"]["source"] == "user_choice"
+    assert criteria["thd"]["note"].startswith("SAGC test profile: generic placeholder")
+    assert criteria["voltage_band"]["value"] == [0.9, 1.118]
+    assert criteria["frequency_band"]["value"] == [59.4, 60.6]
+    assert view["held_by_grid_code"] == {
+        cid: "SAGC test profile"
+        for cid in ("frequency_band", "pst", "thd", "voltage_band")
+    }
+    assert "pst" not in view["overridden"]
+    # The user's own value is set aside, not deleted (C13b-4).
+    assert view["set_aside"] == {
+        "pst": {
+            "value": 0.7,
+            "unit": "Pst",
+            "pass_rule": "<=",
+            "source": "user_choice",
+            "note": "site-specific allocation",
+        }
+    }
+    # The stage that judged Pst against 0.7 is out of date.
+    assert _stage(pdir, "load")["status"] == "out_of_date"
+    # An override or a reset of a held criterion names the profile field; nothing is stored.
+    refusal = (
+        "Pst flicker limit: set by the grid code SAGC test profile. "
+        "Change the grid code in Grid connection, not the study basis."
+    )
+    with pytest.raises(B.BasisError) as exc:
+        study_chain.override_criterion(pdir, "pst", 0.5, "tighter")
+    assert str(exc.value) == refusal
+    with pytest.raises(B.BasisError) as exc:
+        study_chain.reset_criterion(pdir, "pst")
+    assert str(exc.value) == refusal
+    # A criterion the code does not state (unbalance) stays overridable.
+    study_chain.override_criterion(pdir, "unbalance", 1.5, "site study")
+    assert (
+        study_chain.study_basis(pdir)["basis"]["criteria"]["unbalance"]["value"] == 1.5
+    )
+    # A code that states none of them: the stored basis stands again, overrides and all,
+    # and a stage that judged the code's Pst is out of date (C13b-5).
+    study_chain.record_stage(
+        pdir, "load", criteria=B.STAGE_CRITERIA["load"], network_fingerprint="net-a"
+    )
+    assert _stage(pdir, "load")["freshness"] == "fresh"
+    gcs.put(hub, "us_ieee2800_nerc")
+    view = study_chain.study_basis(pdir)
+    assert view["held_by_grid_code"] == {} and view["set_aside"] == {}
+    assert view["basis"]["criteria"]["pst"]["value"] == 0.7
+    assert view["basis"]["criteria"]["thd"]["value"] == 3.0
+    assert _stage(pdir, "load")["status"] == "out_of_date"
+
+
+def test_a_first_write_under_a_set_code_never_stores_the_codes_band(hub):  # noqa: F811
+    """GK A C13b-4 (review): the basis's own copy is never the code's limit, so
+    a code that no longer states the band reads the template's, never the old
+    code's cited band, and nothing is listed as the user's."""
+    from services import study_chain
+
+    pdir = _basis_project(hub)
+    _publish(hub, "ksa", title="SAGC test profile", dynamic_requirements=SIXTY_HZ)
+    gcs.put(hub, "ksa")
+    study_chain.override_criterion(pdir, "unbalance", 1.5, "site study")  # first write
+    view = study_chain.study_basis(pdir)
+    assert view["basis"]["criteria"]["frequency_band"]["value"] == [59.4, 60.6]
+    assert view["set_aside"] == {}
+    gcs.put(hub, "us_ieee2800_nerc")
+    view = study_chain.study_basis(pdir)
+    band = view["basis"]["criteria"]["frequency_band"]
+    assert band["value"] == [49.0, 51.0] and "SAGC" not in str(band)
+    # It reads as the default does under that code (GRID-04): assumed, saying the code states none.
+    assert (
+        band["source"] == "user_choice"
+        and "states no continuous frequency band" in band["note"]
+    )
+    assert view["overridden"] == ["unbalance"]
+
+
+def test_a_code_without_a_band_still_holds_what_it_states_on_a_stored_basis(hub):  # noqa: F811
+    """A stored basis under a code that states Pst but no frequency band: Pst
+    is the code's, the band the template's (assumed), the user's Pst set aside."""
+    from services import study_chain
+
+    pdir = _basis_project(hub)
+    study_chain.override_criterion(pdir, "pst", 0.7, "site allocation")
+    _publish(
+        hub,
+        "ksa",
+        title="SAGC test profile",
+        pst_limit=_code_limit(0.6, "Test code §4"),
+    )
+    gcs.put(hub, "ksa")
+    view = study_chain.study_basis(pdir)
+    criteria = view["basis"]["criteria"]
+    assert criteria["pst"]["value"] == 0.6 and criteria["pst"]["source"] == "code"
+    assert criteria["frequency_band"]["source"] == "user_choice"
+    assert view["set_aside"]["pst"]["value"] == 0.7
+
+
+def test_a_set_code_that_cannot_be_read_refuses_what_it_would_hold(hub):  # noqa: F811
+    """C13b-1: no reader and no write falls back past a set code that cannot be read."""
+    from services import study_chain
+
+    pdir = _basis_project(hub)
+    path = _publish(hub, "ksa", title="SAGC test profile")
+    gcs.put(hub, "ksa")
+    good = path.read_text()
+    path.write_text("voltage_bands: [")  # corrupt
+    # No basis stored: the default cannot be built, and says why.
+    state = study_chain.study_basis(pdir)
+    assert state["basis"] is None and "grid code ksa" in state["problem"]
+    path.write_text(good)
+    study_chain.override_criterion(
+        pdir, "poc_ramp", 5.0, "connection offer"
+    )  # a stored basis
+    path.write_text("voltage_bands: [")
+    state = study_chain.study_basis(pdir)
+    assert state["basis"] is None and "grid code ksa" in state["problem"]
+    before = (pdir / "metadata.json").read_bytes()
+    for write in (
+        lambda: study_chain.override_criterion(pdir, "pst", 0.5, "tighter"),
+        lambda: study_chain.reset_criterion(pdir, "pst"),
+    ):
+        with pytest.raises(study_chain.StudyChainStoreError, match="grid code ksa"):
+            write()
+    assert (pdir / "metadata.json").read_bytes() == before
+
+
+def test_a_code_set_after_the_routes_early_gate_is_still_refused_at_the_write(
+    hub,  # noqa: F811
+    monkeypatch,
+):
+    """C13b-2: the write resolves what the code holds under the metadata lock;
+    the early gate is a courtesy."""
+    from services import study_chain
+    from services.study_chain import basis as B
+
+    pdir = _basis_project(hub)
+    _publish(
+        hub,
+        "ksa",
+        title="SAGC test profile",
+        pst_limit=_code_limit(0.6, "Test code §4"),
+    )
+    real = study_chain.held_by_grid_code
+    calls = []
+
+    def held_after_the_gate(project_dir):
+        calls.append(project_dir)
+        if len(calls) == 1:  # the early gate reads no code; the code is set right after
+            gcs.put(hub, "ksa")
+            return {}
+        return real(project_dir)
+
+    monkeypatch.setattr(study_chain, "held_by_grid_code", held_after_the_gate)
+    assert study_chain.held_for(pdir, "pst") == {}
+    with pytest.raises(B.BasisError, match="set by the grid code SAGC test profile"):
+        study_chain.override_criterion(pdir, "pst", 0.5, "tighter")
+
+
 # ── the routes ──────────────────────────────────────────────────────────────
 
 

@@ -22,7 +22,9 @@ buy. Here it is:
 
 - applied (``apply_settings``): the recommended droop, τ_f or H_v (and
   i_max when the search could raise it) written into the island sidecar and
-  the campus file, tagged ``assumed``. The island study goes with the old
+  the campus file, tagged ``assumed``; an element a DC 14 layout splits
+  over several units gets it in every unit's block and its one sidecar
+  entry, the units agreeing or the apply refused. The island study goes with the old
   inputs; the campus results go stale by their hash of the campus file; the
   hub must be re-solved, since droop, τ_f and H_v change its island rows
   (I2b): the applied record (``APPLIED_FILE``, beside the campus file, so a
@@ -370,31 +372,61 @@ def _plan_apply(project) -> dict:
     if config is None:
         raise HTTPException(status_code=422, detail="the project has no island sidecar to write into")
     changes = []
+    # A DC 14 layout splits one element over several units, all with its one sidecar
+    # entry: a setting is written to every split unit, and they must agree on it.
+    try:
+        split = ce.cs.units_by_pypsa_name(units)
+    except ce.ContractError as exc:
+        raise ce._unprocessable(exc)
+    planned = {}
     for uid, s in sorted((rec.get("settings") or {}).items()):
         unit = units.get(uid)
         name = (unit or {}).get("pypsa_name")
-        block, side = (unit or {}).get("island"), config["units"].get(name)
-        if block is None or side is None:
+        side = config["units"].get(name)
+        targets = [x for x, _ in split[name]] if name in split else [uid]
+        blocks = {t: (units.get(t) or {}).get("island") for t in targets}
+        if blocks.get(uid) is None or side is None:
             raise HTTPException(status_code=422, detail=f"unit {uid!r} has no island block in the campus "
                                                         "file and the sidecar; draft the campus again")
         model = s.get("model")
-        if block.get("control") != model or side.get("control") != model:
-            raise HTTPException(status_code=422, detail=(
-                f"unit {uid!r} is {side.get('control')!r} in the island data and {block.get('control')!r} "
-                f"in the campus file, but the settings were recommended for {model!r}; recommend again"))
+        for t, block in blocks.items():
+            if block is None or block.get("control") != model or side.get("control") != model:
+                raise HTTPException(status_code=422, detail=(
+                    f"unit {t} is {side.get('control')} in the island data and "
+                    f"{(block or {}).get('control')} in the campus file, but the settings were "
+                    f"recommended for {model}; recommend again"))
+        for field in WRITTEN:                # split units are one element: one value for each setting
+            held = [(b.get(field) or {}).get("value") for b in blocks.values()]
+            if any(not (v == held[0] or _same(v, held[0])) for v in held):
+                raise HTTPException(status_code=422, detail=(
+                    f"the units of {name} ({', '.join(sorted(blocks))}) hold different {field} in the campus "
+                    "file; draft the campus again"))
+        writes = {}
         for field in WRITTEN:
             if field == "i_max_pu" and not rec.get("allow_i_max"):
                 continue                     # i_max is hardware: written only when the search could raise it
             new, old = s["recommended"].get(field), s["current"].get(field)
             if new is None or _same(new, old):
                 continue
-            if field not in side or field not in block:
+            if field not in side or any(field not in b for b in blocks.values()):
                 raise HTTPException(status_code=422, detail=(
                     f"unit {uid!r} has no {field} in the island data or the campus file; the droop and "
                     "inertia were verified together, so neither is written; recommend again"))
-            tagged = {"value": float(new), "source": "assumed"}
-            block[field], side[field] = dict(tagged), dict(tagged)
-            changes.append({"unit": uid, "pypsa_name": name, "field": field, "from": old, "to": float(new)})
+            writes[field] = (old, float(new))
+        if name in planned:
+            if planned[name][2] != writes:
+                raise HTTPException(status_code=422, detail=(
+                    f"the units of {name} share one island entry, but the settings recommended "
+                    "for them differ; recommend again"))
+            continue                         # one write covers every unit of the element
+        planned[name] = (side, blocks, writes)
+    for name, (side, blocks, writes) in planned.items():   # every check made: now write
+        for field, (old, new) in writes.items():
+            tagged = {"value": new, "source": "assumed"}
+            side[field] = dict(tagged)
+            for t, block in blocks.items():
+                block[field] = dict(tagged)
+                changes.append({"unit": t, "pypsa_name": name, "field": field, "from": old, "to": new})
     if not changes:
         raise HTTPException(status_code=422, detail="the recommendation changes no setting the files carry")
     campus_text = yaml.safe_dump(spec, sort_keys=False)

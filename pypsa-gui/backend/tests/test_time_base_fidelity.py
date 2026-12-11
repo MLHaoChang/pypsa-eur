@@ -297,11 +297,15 @@ def test_the_route_reads_a_whole_year_and_writes_nothing(route):
     assert _digest(route.dir) == before
 
 
-def test_not_linked_is_refused_in_plain_words(route):
+def test_not_linked_is_an_empty_state_not_a_4xx(route):
     route.cfg.lf_time_base = "clustered"
-    assert _detail(route.get()) == (
-        "This project does not use linked representative days, so there is no time base to judge."
-    )
+    r = route.get()
+    assert r.status_code == 200, r.text
+    assert r.json() == {
+        "state": "not_linked",
+        "error_kind": "time_base_not_linked",
+        "message": "This project does not use linked representative days, so there is no time base to judge.",
+    }
 
 
 def test_not_open_is_refused_in_plain_words(route, monkeypatch):

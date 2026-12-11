@@ -977,6 +977,8 @@ export interface EhFmeaTopMode {
   severity_eur?: number | null
   criticality_eur_per_year?: number | null
   delta_eue_mwh?: number | null
+  /** C#14: what the ΔEUE is (expected_per_year, expected_per_horizon, …). */
+  delta_eue_basis?: string | null
   engine?: string
   note?: string
 }

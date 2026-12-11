@@ -815,8 +815,10 @@ def _legacy_caveat(payload: dict) -> str:
     from services.adequacy.eh_report import mark_legacy_fmea_top
 
     marked = mark_legacy_fmea_top(payload) or {}
-    caveat = marked.get("criticality_caveat")
-    return f"{caveat} " if caveat else ""
+    # C#14: a class-B ΔEUE saved before the expected basis is blanked; say why.
+    caveats = [c for c in (marked.get("criticality_caveat"),
+                           marked.get("delta_eue_caveat")) if c]
+    return "".join(f"{c} " for c in caveats)
 
 
 def _t_fmea_top(payload: dict) -> EvidenceTable:

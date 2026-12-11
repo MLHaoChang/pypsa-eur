@@ -513,6 +513,30 @@ def test_a_study_without_front_is_masters():
     )
     # The sizing payload's horizon (template-e2e 20, #2138): pinned here by value.
     assert report.sections["sizing"].payload["horizon"] == "8,760 h"
+    # C#14: class-B ΔEUE is the expected value per year, and A and B rows say
+    # their basis. Pinned here by value; the digest sees master's form (the
+    # held ΔEUE, no basis fields), so it still pins every field master wrote.
+    fmea = report.sections["fmea_top"].payload
+    b_rows = fmea.get("rows", [])
+    assert b_rows and all(r["delta_eue_basis"] == "expected_per_year" for r in b_rows)
+    assert all(r["delta_eue_mwh"] <= r["full_outage_eue_mwh"] for r in b_rows)
+    a_rows = fmea["class_a"]["rows"]
+    assert all(r["delta_eue_basis"].startswith("expected_per_") for r in a_rows)
+    c14 = {"delta_eue_basis", "full_outage_eue_mwh"}
+    report.sections["fmea_top"].payload = {
+        **fmea,
+        "rows": [
+            {
+                **{k: v for k, v in r.items() if k not in c14},
+                "delta_eue_mwh": r["full_outage_eue_mwh"] * r["horizon_years"],
+            }
+            for r in b_rows
+        ],
+        "class_a": {
+            **fmea["class_a"],
+            "rows": [{k: v for k, v in r.items() if k not in c14} for r in a_rows],
+        },
+    }
     assert (
         _digest(
             report.model_dump_json(

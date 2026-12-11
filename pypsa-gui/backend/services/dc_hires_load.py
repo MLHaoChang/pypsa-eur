@@ -53,7 +53,7 @@ from services.atomic_io import atomic_write_bytes, atomic_write_text
 from services.dc_load_profile import (
     _basis_snapshots,
     dynamic_envelope,
-    hourly_parts,
+    facility_parts,
     hourly_profile,
     local_hours,
     training_idle,
@@ -275,9 +275,11 @@ def inputs_digest(
         head["measured"] = measured_sha
     h = hashlib.sha256(json.dumps(head, sort_keys=True).encode())
     h.update(snaps.asi8.tobytes())
-    h.update(
-        np.ascontiguousarray(hourly_profile(spec, snaps, it_mw, timezone)).tobytes()
-    )
+    if spec.cooling is None:
+        facility = hourly_profile(spec, snaps, it_mw, timezone)
+    else:  # DC 13: the plant with no storage dispatch, as generate_windows reads it
+        facility = sum(facility_parts(spec, snaps, it_mw, timezone))
+    h.update(np.ascontiguousarray(facility).tobytes())
     return h.hexdigest()
 
 
@@ -297,11 +299,13 @@ def generate_windows(
     measured: Measured | None = None,
 ) -> HiresRun:
     """The event windows of ``spec`` over ``snapshots`` (default: the first
-    phase's whole year of hours) for the largest phase's IT MW."""
+    phase's whole year of hours) for the largest phase's IT MW. With the cooling
+    plant on (DC 13) the facility is the plant's with no storage dispatch
+    (``dc_load_profile.facility_parts``), never the PUE at design."""
     s = settings
     snaps = _snapshots(spec, snapshots)
     it_mw = max(p.it_mw for p in spec.phases)
-    it_h, overhead_h = hourly_parts(spec, snaps, it_mw, timezone)
+    it_h, overhead_h = facility_parts(spec, snaps, it_mw, timezone)
     u_h = it_h / it_mw
     hod = local_hours(snaps, timezone)
     hours = _training_hours(spec, hod)
