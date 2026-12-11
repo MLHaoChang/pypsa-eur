@@ -549,7 +549,13 @@ def test_run_rows_format_a_value_and_pass_a_given_shown_through():
     out = data_gaps._run_rows(
         [
             {"key": "a", "label": "grid price", "value": 12345.6, "unit": "EUR/MWh"},
-            {"key": "b", "label": "kept", "value": 1.5, "unit": "x", "shown": "as given"},
+            {
+                "key": "b",
+                "label": "kept",
+                "value": 1.5,
+                "unit": "x",
+                "shown": "as given",
+            },
         ],
         frozenset(),
     )
@@ -584,8 +590,18 @@ def test_every_label_site_is_sentence_case_and_keeps_acronyms():
                     "freshness": "fresh",
                     "record": {
                         "assumptions": [
-                            {"item": "peak share", "provenance": "assumed", "value": 2.0, "moves_result": True},
-                            {"item": "UPS efficiency", "provenance": "assumed", "value": 2.0, "moves_result": True},
+                            {
+                                "item": "peak share",
+                                "provenance": "assumed",
+                                "value": 2.0,
+                                "moves_result": True,
+                            },
+                            {
+                                "item": "UPS efficiency",
+                                "provenance": "assumed",
+                                "value": 2.0,
+                                "moves_result": True,
+                            },
                         ]
                     },
                 }
