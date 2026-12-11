@@ -722,3 +722,44 @@ def test_the_case_on_the_study_run_builds_from_that_runs_results(
         is served.ctx.solver_state[study_solve.KEY]["network"]
     )
     assert seen["start"]["source"] == "study:1700000000.5"
+
+
+def test_a_stamp_that_cannot_be_read_is_refused_by_name(tmp_path, campus, monkeypatch):
+    """GK B (92) round 2: a stamp whose read raises (PermissionError) reads unreadable, and the
+    campus gives it as the named 422, never a 500 and never "not saved"."""
+    import pathlib
+
+    from fastapi import HTTPException
+
+    ces, project, state = campus
+    _write(tmp_path)
+    state["record"] = REC
+    real = pathlib.Path.read_text
+
+    def read_text(self, *a, **k):
+        if self.name == study_solve.STAMP_FILE:
+            raise PermissionError(13, "Permission denied", str(self))
+        return real(self, *a, **k)
+
+    monkeypatch.setattr(pathlib.Path, "read_text", read_text)
+    assert study_solve.read_file(tmp_path, REC) == (
+        None,
+        "the study's solve stamp cannot be read",
+    )
+    with pytest.raises(HTTPException) as e:
+        ces.solved_network(project)
+    assert e.value.status_code == 422
+    assert e.value.detail == (
+        "the grid checks read the study's solve, but the study's solve stamp cannot be read; "
+        "run the study again, or run the solve"
+    )
+
+
+def test_an_unreadable_stamp_wins_over_a_missing_file(tmp_path):
+    """GK B (92) round 2: a directory in the stamp's place with no solve file reads unreadable,
+    not "not saved" (the unreadable check comes before the absent one)."""
+    (tmp_path / study_solve.STAMP_FILE).mkdir()
+    assert study_solve.read_file(tmp_path, REC) == (None, UNREADABLE)
+    (tmp_path / study_solve.STAMP_FILE).rmdir()
+    (tmp_path / study_solve.FILE).mkdir()
+    assert study_solve.read_file(tmp_path, REC) == (None, UNREADABLE)
