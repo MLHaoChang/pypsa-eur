@@ -92,11 +92,11 @@ export function placeRefusals(refusals: BusinessCaseRefusal[] | null | undefined
   })
 }
 
-/** A 422 validation error from the inputs PUT (`loc` from pydantic): the line
- *  and column it names, under `business_case.inputs.lines.<i>.<column>`. */
 /** The run parameter a GPU-hour line linked to the model needs (`BusinessCaseConfig.kw_per_gpu`). */
 export const KW_PER_GPU_FIELD = 'kw_per_gpu'
 
+/** A 422 validation error from the inputs PUT (`loc` from pydantic): the line
+ *  and column it names, under `business_case.inputs.lines.<i>.<column>`. */
 export function placeValidation(errors: { loc: string[]; msg: string }[] | undefined): Placed[] {
   return (errors ?? []).map(e => {
     const v = e.loc.indexOf(VOLUME_FIELD)

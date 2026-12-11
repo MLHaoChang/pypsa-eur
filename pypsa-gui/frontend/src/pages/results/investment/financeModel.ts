@@ -715,7 +715,9 @@ export const label = (k: string) => k.replace(/_/g, ' ')
 // view's fallback stale text. Not in `label`: the report's own `extra_assets`
 // block keeps its plain caption.
 const STALE_PART_LABELS: Record<string, string> = {
-  extra_assets: 'the campus study',
+  extra_assets: "the grid checks' equipment",
+  // Which run the case read (DC coherence 04): the study's solve or the project's own.
+  run_source: 'the run it reads',
   owner_assets: "the owner assets' investment columns",
 }
 

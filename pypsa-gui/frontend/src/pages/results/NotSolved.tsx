@@ -5,6 +5,8 @@
 import ResultState from '../../components/ResultState'
 import ResultsOutOfDate from '../../components/ResultsOutOfDate'
 import { useResultsOutOfDate } from '../../hooks/useResultsOutOfDate'
+import { useStaleRunKinds } from '../../hooks/useStaleRunKinds'
+import { useVerdictStudyEntry } from '../../hooks/useVerdictStudyEntry'
 import { useUIStore } from '../../store/uiStore'
 
 /** Solving changes the network the study ran on, so its results go out of date (UX review N4). */
@@ -17,8 +19,9 @@ export default function NotSolved({ what, why, projectRun = false }: {
   /** An optional second sentence: what the solve has to produce for it. */
   why?: string
   /** The action starts the project's one run (C#04, C#19, DC-STUDY-RUN-1): the study in Guided on a
-   *  project with one, whose run the reader then reads; otherwise the dispatch solve. */
-  projectRun?: boolean
+   *  project with one, whose run the reader then reads; otherwise the dispatch solve. Its button's name,
+   *  and whether the study went out of date (edited after it ran), come from `NotSolvedRefusal`. */
+  projectRun?: false | { label: string; studyStale: boolean }
 }) {
   const requestRunSolve = useUIStore(s => s.requestRunSolve)
   const requestProjectRun = useUIStore(s => s.requestProjectRun)
@@ -26,27 +29,80 @@ export default function NotSolved({ what, why, projectRun = false }: {
   const outOfDate = useResultsOutOfDate()
   if (outOfDate) return <div className="p-6"><ResultsOutOfDate /></div>
   const verb = /s$/.test(what) && !/ss$/.test(what) ? 'come' : 'comes'
+  // A study whose network was edited after it ran is out of date, not "not run" (UX plan GO, point 3).
+  if (projectRun && projectRun.studyStale) {
+    return (
+      <div className="p-6">
+        <ResultState state="stale" reason={studyEditedReason(what, projectRun.label)}
+          action={{ label: projectRun.label, onClick: () => requestProjectRun() }} />
+      </div>
+    )
+  }
   return (
     <div className="p-6">
       <ResultState
         state="not_run"
         reason={`${what} ${verb} from the hour-by-hour solve of the whole network, which has not run yet.${why ? ` ${why}` : ''}${guided && !projectRun ? ` ${SOLVE_MAKES_STUDY_STALE}` : ''}`}
-        action={{ label: 'Run the solve', onClick: projectRun ? () => requestProjectRun() : requestRunSolve }}
+        action={projectRun
+          ? { label: projectRun.label, onClick: () => requestProjectRun() }
+          : { label: 'Run the solve', onClick: requestRunSolve }}
       />
     </div>
   )
 }
 
+/** What the project's one run is called where it starts (UX plan GO, point 2): the study in Guided on a
+ *  project with one, otherwise the dispatch solve (the header's `project` run, DC-STUDY-RUN-1). */
+export function useProjectRunLabel(): 'Run the study' | 'Run the solve' {
+  const guided = useUIStore(s => s.uiMode === 'guided')
+  const { hasStudy } = useVerdictStudyEntry()
+  return guided && hasStudy ? 'Run the study' : 'Run the solve'
+}
+
+/** The out-of-date state of a refusal (C#04): the study ran, then the network was edited, and the project
+ *  has no solve of its own since. Shown under the "Out of date" pill, so it starts with the cause. */
+export function studyEditedReason(what: string, runLabel: string): string {
+  const again = runLabel === 'Run the study' ? 'Run the study again' : 'Run the solve'
+  return `The network was edited after the study ran, so ${what.toLowerCase()} cannot read its run. ${again} to update them.`
+}
+
 /** The campus routes refuse an unsolved project in words ("the project is not solved; solve it and
  *  save, then draft the campus"). Guided has no header run button, so that sentence was a dead end
  *  (UX review N1): show the same state and the same action as a result tab. */
-export const isNotSolvedRefusal = (message: string): boolean => /not solved/i.test(message)
+export const isNotSolvedRefusal = (message: string): boolean =>
+  /not solved/i.test(message) || isStudySolveRefusal(message)
 
+/** The grid checks' refusal when the study's saved solve cannot be read (C#04: missing, another run's, or
+ *  not matching its stamp): its own sentence, with the same action. */
+const isStudySolveRefusal = (message: string): boolean => /read the study's solve, but/i.test(message)
+
+/** The server's study-solve sentence without its fix, which the button carries. */
+const studySolveReason = (message: string): string => {
+  const cause = message.replace(/;\s*run the study again.*$/i, '').trim()
+  return `${cause.charAt(0).toUpperCase()}${cause.slice(1)}.`
+}
+
+/** Which run the refusal's surfaces read (UX plan GO, point 1). No "Run it": the button sits below. */
 export const REFUSAL_FIX =
-  'They read the latest run: the study, until the network is edited after it, else the project\'s own solve. Run it, then try again.'
+  'They read the latest run: the study\'s, or the project\'s own solve once the network is edited after the study.'
 
 /** The refusal's cause (no run they can read, DC coherence 04) and its fix: the action starts the
  *  project's one run (the study in Guided with one, else the dispatch solve). */
-export function NotSolvedRefusal({ what }: { what: string }) {
-  return <NotSolved what={what} why={REFUSAL_FIX} projectRun />
+export function NotSolvedRefusal({ what, refusal }: {
+  what: string
+  /** The server's refusal sentence, when there is one: the study-solve one is shown in its own words. */
+  refusal?: string
+}) {
+  const label = useProjectRunLabel()
+  const studyStale = useStaleRunKinds().includes('Study')
+  const requestProjectRun = useUIStore(s => s.requestProjectRun)
+  if (refusal && isStudySolveRefusal(refusal)) {
+    return (
+      <div className="p-6">
+        <ResultState state="unavailable" reason={studySolveReason(refusal)}
+          action={{ label, onClick: () => requestProjectRun() }} />
+      </div>
+    )
+  }
+  return <NotSolved what={what} why={REFUSAL_FIX} projectRun={{ label, studyStale }} />
 }

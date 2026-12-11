@@ -214,7 +214,7 @@ NOT_CARRIED: dict[str, str] = {
     "install.json": "the app install record, not a project file",
     "secret-key": "the app's session-signing key in the app-data dir (live-voice 18), never a project file",
     "chat.jsonl": "a per-conversation thread; forks copy it themselves",
-    "study_solve.nc": "the Guided study's solve, held in this process for the grid checks (DC coherence 04): read only while its run record is served here, so a copy, bundle, fork or snapshot never carries it",
+    "study_solve.nc": "the Guided study's solve, saved beside the project for the grid checks and the investment case (DC coherence 04): read only while its run record is served here, so a copy, bundle, fork or snapshot never carries it",
     "study_solve.json": "the stamp of study_solve.nc (its run id and sha256); never carried, as study_solve.nc",
     "investment_sensitivity.json": "the investment case's sensitivity run: its queue jobs and record belong to this project folder; a copy runs its own (business-case 20)",
     "scenario_bundle_result.json": "a scenario-bundle fork's planning table: the fork's own stage record names it; a copy runs its own (DC chain 31)",

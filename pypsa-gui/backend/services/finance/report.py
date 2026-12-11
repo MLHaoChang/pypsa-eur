@@ -845,7 +845,7 @@ def tax_note(reasons) -> str:
             name = code.split(":", 1)[1].replace("_", " ")
             words.append(f"the tax pack needs {name}: set it in Finance inputs")
         elif code.startswith("tax_basis_invalid:"):
-            words.append(f"the depreciation basis is not valid ({code.split(':', 1)[1]})")
+            words.append(f"the depreciation basis is not valid ({code.split(':', 1)[1].replace('_', ' ')})")
         else:
             words.append(code.replace("_", " "))
     return "; ".join(words) or "not established"

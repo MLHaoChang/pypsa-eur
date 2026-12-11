@@ -133,6 +133,8 @@ describe('refusals sit on their row and column (G9)', () => {
       quantity_source: 'linked:it_energy.it_load@1', escalation: 'opex' }
     mount(config(gpu, CAPEX))
     const field = await screen.findByLabelText('kW per GPU')
+    // Why the field is there (UX plan GO, point 4).
+    expect(screen.getByTestId('bc-kw-per-gpu').textContent).toMatch(/the GPU-hour line takes its quantity from the model/)
     fireEvent.change(field, { target: { value: '1.2' } })
     api.putInputs.mockResolvedValue({ business_case: { ...config(gpu, CAPEX), kw_per_gpu: 1.2 }, digest: 'd2', status: 'ok' })
     fireEvent.click(screen.getByRole('button', { name: 'Save the lines' }))

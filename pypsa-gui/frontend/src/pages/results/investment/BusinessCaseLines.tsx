@@ -721,8 +721,8 @@ export default function BusinessCaseLines() {
                         aria-invalid={kwBad ? true : undefined}
                         value={draft?.kw_per_gpu ?? null} onChange={setKwPerGpu} />
               <span>kW/GPU</span>
-              <span className="text-muted">· the power one GPU draws, with its share of the server; turns the
-                model's IT energy into GPU-hours</span>
+              <span className="text-muted">· the GPU-hour line takes its quantity from the model: this turns
+                the model's IT energy into GPU-hours (the power one GPU draws, with its share of the server)</span>
             </label>
           )}
         </div>
