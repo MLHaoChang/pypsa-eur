@@ -346,13 +346,13 @@ ROUTES = {
 # declares its postcondition; the file tools read back (campus_file_readback), the rest have no adapter yet.
 EFFECTS = {
     "campus_save_campus": "read_back",
-    "campus_start_milp": "unverified",
-    "campus_cancel_milp": "unverified",
+    "campus_start_milp": "read_back",
+    "campus_cancel_milp": "read_back",
     "campus_set_grid_limit": "read_back",
     "campus_reset_grid_limit": "read_back",
-    "campus_cancel_island_cuts": "unverified",
-    "campus_remove_island_cut": "unverified",
-    "campus_clear_island_cuts": "unverified",
+    "campus_cancel_island_cuts": "read_back",
+    "campus_remove_island_cut": "read_back",
+    "campus_clear_island_cuts": "read_back",
     "campus_reset_library": "read_back",
     "gridspine_upload_external_dispatch": "read_back",
     "gridspine_upload_readback": "read_back",
