@@ -644,7 +644,11 @@ def classify(note_: dict | None, read_: dict | None) -> dict:
     if not isinstance(read_, dict) or "error" in read_:
         return {"outcome": "uncertain", "reason": "readback_failed"}
     before, after = note_["before"], read_["after"]
-    bad = _not_done(note_, read_)
+    try:
+        bad = _not_done(note_, read_)
+    except (_Unreadable, OSError):  # e.g. a build without gridspine
+        logger.warning("gridspine read-back: cannot judge", exc_info=True)
+        return {"outcome": "uncertain", "reason": "readback_failed"}
     changed = any(after.get(r) != before.get(r) for r in set(after) | set(before))
     if bad:
         return {

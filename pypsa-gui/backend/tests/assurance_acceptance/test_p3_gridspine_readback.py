@@ -793,3 +793,56 @@ def test_a_nested_path_is_an_extra_edit_not_a_target(ran):
     verdict = _verdict(note)
     assert verdict["outcome"] == "partial"
     assert verdict["paths_extra"] == ["run/bundle_h1/capacity.csv/extra.csv"]
+
+
+# ── review F4: a build without gridspine ────────────────────────────────────
+
+
+@pytest.fixture
+def no_engine(monkeypatch):
+    import sys
+
+    for name in (
+        "gridspine.schema.capacity",
+        "gridspine.schema.connection",
+        "gridspine.drivers.connection",
+    ):
+        monkeypatch.setitem(sys.modules, name, None)
+
+
+@pytest.mark.parametrize(
+    "tool, args, service",
+    [
+        (
+            "gridspine_compute_capacity",
+            {"bus": "BUS_16", "kind": "load"},
+            lambda row: gs.compute_capacity(row, "BUS_16", "load"),
+        ),
+        (
+            "gridspine_assess_connection",
+            FACILITY,
+            lambda row: gs.assess_facility(row, FACILITY),
+        ),
+    ],
+)
+def test_a_build_without_the_engine_reads_uncertain_never_raises(
+    ran, monkeypatch, tool, args, service
+):
+    note = _note(tool, **args)
+    service(ran)
+    import sys
+
+    for name in (
+        "gridspine.schema.capacity",
+        "gridspine.schema.connection",
+        "gridspine.drivers.connection",
+    ):
+        monkeypatch.setitem(sys.modules, name, None)
+    for verdict in (_verdict(note), outcomes.project_raised(note)):
+        assert verdict["outcome"] == "uncertain"
+
+
+def test_a_note_taken_without_the_engine_is_no_submission(ran, no_engine):
+    note = _assess()
+    assert note == {"tool": "gridspine_assess_connection", "error": True}
+    assert _verdict(note)["reason"] == "no_submission"
