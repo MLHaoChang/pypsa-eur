@@ -19,6 +19,7 @@ import {
   type EhFmeaTopMode,
   type EhFrontierPayload,
   type EhFrontierPoint,
+  type EhLeverOption,
   type EhLeverTable,
   type EhPipelineStage,
   type EhRedundancyTable,
@@ -726,6 +727,24 @@ export function redundancyCsvRows(table: EhRedundancyTable): unknown[][] {
   ])
 }
 
+/** Why the pack does not permit a lever option, in plain words, or null
+ *  when it does (te 49). */
+function notPermitted(o: EhLeverOption): string | null {
+  if (!o.exceeds_pack_cap) return null
+  return o.autonomy_note || 'a plan the pack does not permit'
+}
+
+/** The levers table's Note: the ineffective reason, else meets / miss,
+ *  saying so when the pack does not permit the option (te 49). */
+export function leverNote(o: EhLeverOption): string {
+  if (o.ineffective) return o.ineffective_reason ?? 'ineffective'
+  const met = o.meets_target == null ? '' : o.meets_target ? 'meets' : 'miss'
+  const cap = notPermitted(o)
+  if (!cap) return met
+  if (!met) return cap
+  return o.meets_target ? `meets, but ${cap}` : `miss; ${cap}`
+}
+
 /** CSV rows for lever options. */
 export function leverCsvRows(table: EhLeverTable): unknown[][] {
   return (table.options ?? []).map(o => [
@@ -736,7 +755,7 @@ export function leverCsvRows(table: EhLeverTable): unknown[][] {
     o.cost_at_target_eur ?? '',
     o.achieved_ens_mwh ?? '',
     o.meets_target == null ? '' : o.meets_target ? 'yes' : 'no',
-    o.ineffective ? (o.ineffective_reason ?? 'ineffective') : '',
+    o.ineffective ? (o.ineffective_reason ?? 'ineffective') : (notPermitted(o) ?? ''),
   ])
 }
 
@@ -2288,12 +2307,9 @@ export function EhReferenceDesignPanel() {
                         <td className="py-0.5 pr-3 text-right">
                           {o.cost_at_target_eur != null ? eur(o.cost_at_target_eur) : '—'}
                         </td>
-                        <td className="py-0.5 font-sans text-muted">
-                          {o.ineffective
-                            ? (o.ineffective_reason ?? 'ineffective')
-                            : (o.meets_target == null
-                              ? ''
-                              : o.meets_target ? 'meets' : 'miss')}
+                        <td className={`py-0.5 font-sans ${o.exceeds_pack_cap && !o.ineffective ? 'text-warn' : 'text-muted'}`}
+                          data-testid={`eh-lever-note-${i}`}>
+                          {leverNote(o)}
                         </td>
                       </tr>
                     ))}

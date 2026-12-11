@@ -40,7 +40,7 @@ export function designDurationHours(report: EhReferenceDesignReport | null | und
  *  battery's price: a year's on a single-period study, the discounted total
  *  over the plan on a multi-period one (`period_basis`, as the cost tile). Shown only when the best option is a storage
  *  duration other than the design's, the levers table says it meets the
- *  energy-not-served cap, and it costs less than the design. The design's
+ *  energy-not-served cap and the pack permits it, and it costs less than the design. The design's
  *  cost is its own lever option's, else the report's cost at target. */
 export function cheaperDuration(
   findings: EhReviewFinding[] | null | undefined,
@@ -57,7 +57,10 @@ export function cheaperDuration(
   const options = (levers?.options ?? [])
     .filter(o => o.kind === 'storage_duration' && isNum(o.value))
   // `meets_target` is against the energy-not-served cap; null is not a yes.
-  if (options.find(o => same(o.value, best))?.meets_target !== true) return null
+  const bestRow = options.find(o => same(o.value, best))
+  if (bestRow?.meets_target !== true) return null
+  // A row the pack does not permit is never offered (te 49).
+  if (bestRow.exceeds_pack_cap) return null
   const own = options.find(o => same(o.value, design))?.cost_at_target_eur
   const designCost = isNum(own) ? own : report?.cost_at_target_eur
   if (!isNum(designCost) || !(bestCost < designCost)) return null
