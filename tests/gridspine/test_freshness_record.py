@@ -1,9 +1,11 @@
-"""`drivers.freshness` on its own: the record, the cache, the comparison.
+"""
+`drivers.freshness` on its own: the record, the cache, the comparison.
 
 No study runs here (`test_run_freshness.py` covers a real run end to end);
 each test writes a record for a config and edits an input, so the module's
 every branch is reached in well under a second.
 """
+
 import json
 import os
 
@@ -14,7 +16,9 @@ from gridspine.drivers.study import StudyConfig
 
 
 def _cfg(outdir, **kw):
-    return StudyConfig(outdir=outdir, **{"hours": 24, "k": 1, "window": 24, "overlap": 0, **kw})
+    return StudyConfig(
+        outdir=outdir, **{"hours": 24, "k": 1, "window": 24, "overlap": 0, **kw}
+    )
 
 
 def _judge(outdir, cfg):
@@ -41,14 +45,22 @@ def test_the_record_is_path_free(tmp_path):
     for name in ("a", "b"):
         (tmp_path / name).mkdir()
         (tmp_path / name / "overlay.json").write_text("{}")
-    assert fr.run_inputs(_cfg(a, templates_overlay=tmp_path / "a" / "overlay.json")) == \
-        fr.run_inputs(_cfg(b, templates_overlay=tmp_path / "b" / "overlay.json"))
+    assert fr.run_inputs(
+        _cfg(a, templates_overlay=tmp_path / "a" / "overlay.json")
+    ) == fr.run_inputs(_cfg(b, templates_overlay=tmp_path / "b" / "overlay.json"))
 
 
-@pytest.mark.parametrize("edit", [
-    {"k": 2}, {"screen": False}, {"n2_prune_threshold_pct": 1.0},
-    {"hours": 48}, {"window": 48}, {"overlap": 12},
-])
+@pytest.mark.parametrize(
+    "edit",
+    [
+        {"k": 2},
+        {"screen": False},
+        {"n2_prune_threshold_pct": 1.0},
+        {"hours": 48},
+        {"window": 48},
+        {"overlap": 12},
+    ],
+)
 def test_every_value_of_a_composed_run_counts(out, edit):
     fr.write_record(out, _cfg(out))
     assert _judge(out, _cfg(out, **edit)) == ("stale", ["config"], None)
@@ -59,7 +71,10 @@ def test_a_source_brings_its_own_hours_window_and_overlap(out, tmp_path, source)
     src = tmp_path / "src"
     src.mkdir() if source == "from_dispatch" else src.write_text("x")
     fr.write_record(out, _cfg(out, **{source: src}))
-    assert _judge(out, _cfg(out, hours=48, window=48, overlap=12, **{source: src}))[1] == []
+    assert (
+        _judge(out, _cfg(out, hours=48, window=48, overlap=12, **{source: src}))[1]
+        == []
+    )
     assert _judge(out, _cfg(out, k=3, **{source: src}))[:2] == ("stale", ["config"])
 
 
@@ -67,20 +82,37 @@ def test_the_source_kind_counts_even_with_the_same_file(out, tmp_path):
     f = tmp_path / "f.nc"
     f.write_text("x")
     fr.write_record(out, _cfg(out, from_network=f))
-    assert _judge(out, _cfg(out, from_external=f))[:2] == ("stale", ["config", "from_network", "from_external"])
+    assert _judge(out, _cfg(out, from_external=f))[:2] == (
+        "stale",
+        ["config", "from_network", "from_external"],
+    )
 
 
 def test_the_config_digest_is_canonical(out):
     inputs = fr.run_inputs(_cfg(out))
     assert len(inputs["config"]) == 64
-    kept = {"dispatch_source": None, "hours": 24, "k": 1, "n2_prune_threshold_pct": 0.0,
-            "overlap": 0, "screen": True, "window": 24}
+    kept = {
+        "dispatch_source": None,
+        "hours": 24,
+        "k": 1,
+        "n2_prune_threshold_pct": 0.0,
+        "overlap": 0,
+        "screen": True,
+        "window": 24,
+    }
     import hashlib
-    assert inputs["config"] == hashlib.sha256(
-        json.dumps(kept, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+
+    assert (
+        inputs["config"]
+        == hashlib.sha256(
+            json.dumps(kept, sort_keys=True, separators=(",", ":")).encode()
+        ).hexdigest()
+    )
 
 
-@pytest.mark.parametrize("field", ["templates_overlay", "from_network", "from_external"])
+@pytest.mark.parametrize(
+    "field", ["templates_overlay", "from_network", "from_external"]
+)
 def test_each_file_s_content_counts(out, tmp_path, field):
     f = tmp_path / "f"
     f.write_text("one")
@@ -111,7 +143,10 @@ def test_each_dispatch_file_counts(out, tmp_path):
         (src / n).write_text(n)
     cfg = _cfg(out, from_dispatch=src)
     fr.write_record(out, cfg)
-    assert fr.read_record(out)[0]["sources"]["from_dispatch"].keys() == {"dispatch.csv", "loads.csv"}
+    assert fr.read_record(out)[0]["sources"]["from_dispatch"].keys() == {
+        "dispatch.csv",
+        "loads.csv",
+    }
     (src / "loads.csv").write_text("other")
     assert _judge(out, cfg) == ("stale", ["from_dispatch"], None)
     (src / "loads.csv").unlink()
@@ -150,11 +185,12 @@ def test_the_cache_is_bounded_and_answers_from_memory(tmp_path, monkeypatch):
     key = next(k for k in fr._HASH_CACHE if k[0] == str(files[-1]))
     fr._HASH_CACHE[key] = "from-cache"
     assert fr._file_digest(files[-1]) == "from-cache"
-    assert all(k[0] != str(files[0]) for k in fr._HASH_CACHE)    # oldest evicted
+    assert all(k[0] != str(files[0]) for k in fr._HASH_CACHE)  # oldest evicted
 
 
 def test_a_large_file_is_hashed_whole(tmp_path):
     import hashlib
+
     f = tmp_path / "big"
     body = os.urandom((1 << 20) + 17)
     f.write_bytes(body)
@@ -166,14 +202,17 @@ def test_a_missing_file_or_a_directory_has_no_digest(tmp_path):
     assert fr._file_digest(tmp_path) is None
 
 
-@pytest.mark.parametrize("body,word", [
-    (None, "no record"),
-    ("{bad", "unreadable"),
-    ("[]", "unknown format"),
-    (json.dumps({"version": 2, "config": "x", "sources": {}}), "unknown format"),
-    (json.dumps({"version": 1, "config": 3, "sources": {}}), "unknown format"),
-    (json.dumps({"version": 1, "config": "x", "sources": None}), "unknown format"),
-])
+@pytest.mark.parametrize(
+    "body,word",
+    [
+        (None, "no record"),
+        ("{bad", "unreadable"),
+        ("[]", "unknown format"),
+        (json.dumps({"version": 2, "config": "x", "sources": {}}), "unknown format"),
+        (json.dumps({"version": 1, "config": 3, "sources": {}}), "unknown format"),
+        (json.dumps({"version": 1, "config": "x", "sources": None}), "unknown format"),
+    ],
+)
 def test_an_unusable_record_reads_unknown_with_why(out, body, word):
     out.mkdir()
     if body is not None:

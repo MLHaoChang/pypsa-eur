@@ -1,4 +1,5 @@
-"""A run records what it was computed from; its status says when that stopped
+"""
+A run records what it was computed from; its status says when that stopped
 matching (project-io 07).
 
 `stage_status` judges a run by which files are present, and editing a
@@ -9,6 +10,7 @@ writes `inputs.json` (`drivers.freshness.run_inputs`) when it starts, and
 they are now. The record is path-free: a byte-equal copy of a study (bundle,
 Save-As) whose inputs did not change is still current.
 """
+
 import json
 import os
 import shutil
@@ -23,7 +25,9 @@ HOURS, K = 24, 1
 
 
 def _config(outdir, **kw):
-    return StudyConfig(outdir=outdir, **{"hours": HOURS, "k": K, "window": 24, "overlap": 0, **kw})
+    return StudyConfig(
+        outdir=outdir, **{"hours": HOURS, "k": K, "window": 24, "overlap": 0, **kw}
+    )
 
 
 @pytest.fixture(scope="module")
@@ -95,7 +99,7 @@ def test_a_resaved_network_reads_stale_even_with_its_old_mtime(copy_of, tmp_path
     assert stage_status(copy_of, inputs=run_inputs(cfg))["freshness"] == "current"
 
     stat = nc.stat()
-    nc.write_bytes(b"solved network B")          # same size, new content
+    nc.write_bytes(b"solved network B")  # same size, new content
     os.utime(nc, ns=(stat.st_atime_ns, stat.st_mtime_ns + 1))
     st = stage_status(copy_of, inputs=run_inputs(cfg))
     assert (st["freshness"], st["stale_inputs"]) == ("stale", ["from_network"])
@@ -111,16 +115,23 @@ def test_a_same_size_edit_with_its_mtime_set_back_reads_stale(copy_of, tmp_path)
     stat = nc.stat()
     nc.write_bytes(b"solved network B")
     os.utime(nc, ns=(stat.st_atime_ns, stat.st_mtime_ns))
-    assert nc.stat().st_mtime_ns == stat.st_mtime_ns and nc.stat().st_size == stat.st_size
+    assert (
+        nc.stat().st_mtime_ns == stat.st_mtime_ns and nc.stat().st_size == stat.st_size
+    )
     st = stage_status(copy_of, inputs=run_inputs(cfg))
     assert (st["freshness"], st["stale_inputs"]) == ("stale", ["from_network"])
 
 
-@pytest.mark.parametrize("break_it", [
-    lambda p: p.unlink(),
-    lambda p: (p.unlink(), p.mkdir()),           # there, but not a readable file
-])
-def test_a_missing_or_unreadable_source_reads_unknown_with_a_reason(copy_of, tmp_path, break_it):
+@pytest.mark.parametrize(
+    "break_it",
+    [
+        lambda p: p.unlink(),
+        lambda p: (p.unlink(), p.mkdir()),  # there, but not a readable file
+    ],
+)
+def test_a_missing_or_unreadable_source_reads_unknown_with_a_reason(
+    copy_of, tmp_path, break_it
+):
     nc = tmp_path / "network.nc"
     nc.write_bytes(b"solved network")
     cfg = _config(copy_of, from_network=nc)
@@ -140,7 +151,9 @@ def test_a_source_missing_when_the_run_started_reads_unknown(copy_of, tmp_path):
     assert stage_status(copy_of, inputs=run_inputs(cfg))["freshness"] == "unknown"
 
 
-def test_a_missing_dispatch_file_of_a_from_dispatch_source_reads_unknown(copy_of, done_run, tmp_path):
+def test_a_missing_dispatch_file_of_a_from_dispatch_source_reads_unknown(
+    copy_of, done_run, tmp_path
+):
     src = tmp_path / "base_run"
     shutil.copytree(done_run, src)
     cfg = _config(copy_of, from_dispatch=src)
@@ -151,7 +164,9 @@ def test_a_missing_dispatch_file_of_a_from_dispatch_source_reads_unknown(copy_of
     assert st["freshness"] == "unknown" and "from_dispatch" in st["freshness_reason"]
 
 
-def test_a_changed_dispatch_file_of_a_from_dispatch_source_reads_stale(copy_of, done_run, tmp_path):
+def test_a_changed_dispatch_file_of_a_from_dispatch_source_reads_stale(
+    copy_of, done_run, tmp_path
+):
     src = tmp_path / "base_run"
     shutil.copytree(done_run, src)
     cfg = _config(copy_of, from_dispatch=src)
@@ -164,15 +179,22 @@ def test_a_changed_dispatch_file_of_a_from_dispatch_source_reads_stale(copy_of, 
 
 def test_a_non_path_config_change_reads_stale(done_run):
     # GK A P07-4: every field but the named path fields is hashed.
-    st = stage_status(done_run, inputs=run_inputs(_config(done_run, n2_prune_threshold_pct=5.0)))
+    st = stage_status(
+        done_run, inputs=run_inputs(_config(done_run, n2_prune_threshold_pct=5.0))
+    )
     assert (st["freshness"], st["stale_inputs"]) == ("stale", ["config"])
 
 
 def test_hours_do_not_matter_once_a_source_brings_its_own(copy_of, tmp_path):
     nc = tmp_path / "network.nc"
     nc.write_bytes(b"solved network")
-    (copy_of / INPUTS_RECORD).write_text(json.dumps(run_inputs(_config(copy_of, from_network=nc))))
-    st = stage_status(copy_of, inputs=run_inputs(_config(copy_of, from_network=nc, hours=48, window=48)))
+    (copy_of / INPUTS_RECORD).write_text(
+        json.dumps(run_inputs(_config(copy_of, from_network=nc)))
+    )
+    st = stage_status(
+        copy_of,
+        inputs=run_inputs(_config(copy_of, from_network=nc, hours=48, window=48)),
+    )
     assert st["freshness"] == "current"
 
 
@@ -193,13 +215,16 @@ def test_a_run_made_before_the_record_reads_unknown(copy_of):
     assert st["resumable"] is True
 
 
-@pytest.mark.parametrize("body", [
-    "{not json",
-    "[]",
-    json.dumps({"version": 99, "config": "x", "sources": {}}),
-    json.dumps({"version": 1, "config": None, "sources": {}}),
-    json.dumps({"version": 1, "config": "x", "sources": []}),
-])
+@pytest.mark.parametrize(
+    "body",
+    [
+        "{not json",
+        "[]",
+        json.dumps({"version": 99, "config": "x", "sources": {}}),
+        json.dumps({"version": 1, "config": None, "sources": {}}),
+        json.dumps({"version": 1, "config": "x", "sources": []}),
+    ],
+)
 def test_a_corrupt_or_unknown_record_reads_unknown_with_a_reason(copy_of, body):
     (copy_of / INPUTS_RECORD).write_text(body)
     st = stage_status(copy_of, inputs=run_inputs(_config(copy_of)))

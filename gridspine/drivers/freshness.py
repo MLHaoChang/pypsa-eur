@@ -1,4 +1,5 @@
-"""What a run was computed from — so its status can say when that changed.
+"""
+What a run was computed from — so its status can say when that changed.
 
 Project-io 07. `drivers.status.stage_status` judges a run by which files are
 present, and an edit to a study's config or template overlay, or a re-saved
@@ -16,6 +17,7 @@ file the run reads: the overlay, and the dispatch source's files.
 Only the standard library: `drivers.status` is on the boundary the backend
 calls between runs, and this answers part of the same question.
 """
+
 import hashlib
 import json
 import os
@@ -29,8 +31,14 @@ RECORD_VERSION = 1
 
 #: Config fields that are a file or directory the run reads (hashed by
 #: content below), or where the run writes — never compared as strings.
-_PATH_FIELDS = ("outdir", "templates_overlay", "from_dispatch", "from_network",
-                "from_external", "from_external_loads")
+_PATH_FIELDS = (
+    "outdir",
+    "templates_overlay",
+    "from_dispatch",
+    "from_network",
+    "from_external",
+    "from_external_loads",
+)
 
 #: Fields a dispatch source makes meaningless: the source brings its own hours
 #: and the rolling unit commitment, which `window`/`overlap` steer, never runs
@@ -45,7 +53,8 @@ _HASH_CACHE_MAX = 64
 
 
 def _file_digest(path: Path):
-    """sha256 of the file's bytes, or None when it is not a readable file.
+    """
+    sha256 of the file's bytes, or None when it is not a readable file.
 
     Cached on (path, inode, size, mtime_ns, ctime_ns): a status poll must not
     re-read a large network on every call. The mtime alone is not enough — it
@@ -76,7 +85,7 @@ def _file_digest(path: Path):
 
 
 def _source_digests(config) -> dict:
-    """field -> content digest, for every path field the run reads."""
+    """Field -> content digest, for every path field the run reads."""
     out = {}
     if config.templates_overlay is not None:
         out["templates_overlay"] = _file_digest(config.templates_overlay)
@@ -91,7 +100,8 @@ def _source_digests(config) -> dict:
 
 
 def run_inputs(config) -> dict:
-    """The record of what a run of `config` computes from, as JSON data.
+    """
+    The record of what a run of `config` computes from, as JSON data.
 
     `{"version", "config", "sources"}`: `config` is the config's values minus
     its path fields (and minus `hours`/`window`/`overlap` when a dispatch
@@ -99,18 +109,28 @@ def run_inputs(config) -> dict:
     its content digest (None when the file is missing).
     """
     values = config.to_json()
-    has_source = any(values.get(n) is not None
-                     for n in ("from_dispatch", "from_network", "from_external"))
+    has_source = any(
+        values.get(n) is not None
+        for n in ("from_dispatch", "from_network", "from_external")
+    )
     ignored = set(_PATH_FIELDS) | (set(_SOURCE_DESCRIBED) if has_source else set())
     kept = {k: v for k, v in sorted(values.items()) if k not in ignored}
     # Which source kind is set is a value, even though its path is not: a
     # study switched from its own dispatch to a network computes another run.
     kept["dispatch_source"] = next(
-        (n for n in ("from_dispatch", "from_network", "from_external") if values.get(n) is not None),
+        (
+            n
+            for n in ("from_dispatch", "from_network", "from_external")
+            if values.get(n) is not None
+        ),
         None,
     )
     digest = hashlib.sha256(_canonical(kept).encode()).hexdigest()
-    return {"version": RECORD_VERSION, "config": digest, "sources": _source_digests(config)}
+    return {
+        "version": RECORD_VERSION,
+        "config": digest,
+        "sources": _source_digests(config),
+    }
 
 
 def _canonical(data) -> str:
@@ -118,7 +138,8 @@ def _canonical(data) -> str:
 
 
 def write_record(outdir, config) -> None:
-    """Write `run_inputs(config)` into `outdir`, the first thing a run does.
+    """
+    Write `run_inputs(config)` into `outdir`, the first thing a run does.
 
     Atomically (a temporary file, then `os.replace`): a half-written record
     would read as unknown at best, and a run that dies before the record is
@@ -137,8 +158,10 @@ def write_record(outdir, config) -> None:
 
 
 def read_record(outdir):
-    """`(record, reason)`: the run's own record, or None and why it is not
-    usable — none written, unreadable, or a schema this module does not know."""
+    """
+    `(record, reason)`: the run's own record, or None and why it is not
+    usable — none written, unreadable, or a schema this module does not know.
+    """
     path = Path(outdir) / INPUTS_RECORD
     if not path.is_file():
         return None, "no record of the run's inputs"
@@ -146,23 +169,29 @@ def read_record(outdir):
         data = json.loads(path.read_text())
     except (OSError, ValueError):
         return None, "the record of the run's inputs is unreadable"
-    if (not isinstance(data, dict) or data.get("version") != RECORD_VERSION
-            or not isinstance(data.get("config"), str)
-            or not isinstance(data.get("sources"), dict)):
+    if (
+        not isinstance(data, dict)
+        or data.get("version") != RECORD_VERSION
+        or not isinstance(data.get("config"), str)
+        or not isinstance(data.get("sources"), dict)
+    ):
         return None, "the record of the run's inputs has an unknown format"
     return data, None
 
 
 def _missing(digest) -> bool:
-    """A source digest with a file that could not be read (None, or a None
-    inside `from_dispatch`'s per-file map)."""
+    """
+    A source digest with a file that could not be read (None, or a None
+    inside `from_dispatch`'s per-file map).
+    """
     if isinstance(digest, dict):
         return any(v is None for v in digest.values())
     return digest is None
 
 
 def compare(outdir, inputs: dict) -> tuple:
-    """`(freshness, stale_inputs, reason)` of the run in `outdir` against
+    """
+    `(freshness, stale_inputs, reason)` of the run in `outdir` against
     `inputs`.
 
     `freshness` is three-valued (GK A ruling: any missing side is unknown):
@@ -197,5 +226,9 @@ def compare(outdir, inputs: dict) -> tuple:
     if changed:
         return "stale", changed, None
     if unreadable:
-        return "unknown", [], f"source file missing or unreadable: {', '.join(unreadable)}"
+        return (
+            "unknown",
+            [],
+            f"source file missing or unreadable: {', '.join(unreadable)}",
+        )
     return "current", [], None
