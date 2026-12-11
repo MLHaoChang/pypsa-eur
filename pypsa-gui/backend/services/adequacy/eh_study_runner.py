@@ -560,9 +560,9 @@ def start_eh_study(
         "started_at": time.time(),
         "finished_at": None,
         # P33b 10b: the project's edit counter when the study STARTED —
-        # captured in the hold of the ctx lock that copies the network
-        # (`take_revision`, template-e2e 12). `edited_since_study` compares
-        # against it.
+        # captured in the worker below, then again in the hold of the ctx
+        # lock that copies the network (`take_revision`, template-e2e 12).
+        # `edited_since_study` compares against it.
         "network_revision": None,
         "thread": None,
         "stop_event": stop_event,
@@ -596,14 +596,19 @@ def start_eh_study(
 
     def worker():
         try:
-            # ★ Here, not on the request thread nor in `run_eh_study`: see
-            # `dirty_state.capture`; the revision itself is taken in the
-            # copy's hold (`take_revision`).
-            if cap_mw is not None:
-                # template-e2e 02c: an edit between the start check and here
-                # would run a stale cap, so a stale one fails here, before
-                # `run_eh_study` touches the store.
+            # ★ Here, not on the request thread nor in `run_eh_study`: see `dirty_state.capture`.
+            # `take_revision` takes it again in the copy's hold (template-e2e
+            # 12); this first capture keeps a revision on a record whose
+            # study stops before its copy.
+            if cap_mw is None:
+                dirty_state.capture(record, study_ctx, lock=lock)
+            else:
+                # template-e2e 02c (GK A 32 D1): an edit between the start
+                # check and here would run a stale cap that `edited_since`
+                # cannot see, so the limit is read again under the lock the
+                # revision is captured under; any later edit is counted.
                 with lock:
+                    dirty_state.capture(record, study_ctx)
                     stale = _stale_import_cap(cap_mw, archetype, n)
                 if stale is not None:
                     fail(stale)

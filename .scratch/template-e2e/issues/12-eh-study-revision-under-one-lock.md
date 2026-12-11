@@ -3,7 +3,7 @@
 
 # 12 — The study's network revision is read under a separate lock hold from its copy
 
-Status: ready-for-agent
+Status: done
 Model: claude-opus-5-5
 Review: GK B
 Blocked by: none
@@ -20,3 +20,9 @@ Journey fit: run → results (the "edited since" marker).
 ## Acceptance
 
 - The revision and the copy are taken in one lock hold, and a test pins it (an edit between the two must not split them).
+
+## Done (2026-12-11, branch claude/te-12-revision-one-lock-hold)
+
+- `run_eh_study` takes an `on_copy_locked(live)` hook, called inside the hold of the project lock that makes the private copy. The runner's hook (`take_revision`) captures `network_revision` there and, for an import cap, re-checks the cap against the live network, failing the study with the existing sentence when it changed. The store is cleared only after that hold, so a refusal leaves it as it was.
+- The worker's early capture and stale-cap check stay as they were (a record whose study stops before its copy still carries a revision; a stale cap fails before the store is touched).
+- Tests: `pypsa-gui/backend/tests/test_eh_study_revision_one_hold.py` (an edit between the old two holds; a cap made stale just before the copy's hold).

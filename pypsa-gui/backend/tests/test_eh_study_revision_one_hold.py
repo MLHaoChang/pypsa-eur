@@ -14,12 +14,18 @@ import pytest
 from services.adequacy import eh_study as S
 from services.adequacy import eh_study_runner as R
 from tests.test_eh_study_edited_since import _edit_bus, _first_bus
-from tests.test_eh_study_import_cap import make  # noqa: F401  (fixture)
+from tests.test_eh_study_import_cap import _Via
 from tests.test_eh_study_record_survives_reactivation import (
     STUDY_URL,
     hub_project,
     poll,
 )
+
+
+@pytest.fixture
+def make(request, install_network):
+    return lambda via, n: _Via(via, request, install_network, n)
+
 
 STAGES = {
     "archetype": "weak_flexible",
@@ -28,7 +34,8 @@ STAGES = {
 
 
 def test_an_edit_between_revision_and_copy_cannot_split_them(
-        client, install_network, monkeypatch, session_state):
+    client, install_network, monkeypatch, session_state
+):
     hub_project(client, install_network, "revision-one-hold")
     bus = _first_bus(client)
     x0 = float(bus.get("x") or 0.0)
@@ -41,8 +48,7 @@ def test_an_edit_between_revision_and_copy_cannot_split_them(
     real_validate = S.validate_stages
 
     def validate_then_edit(stages):
-        if (threading.current_thread().name == "adequacy-eh-study"
-                and not seen["fired"]):
+        if threading.current_thread().name == "adequacy-eh-study" and not seen["fired"]:
             seen["fired"] = True
             done = threading.Event()
 
@@ -91,7 +97,8 @@ def test_an_edit_between_revision_and_copy_cannot_split_them(
 
 @pytest.mark.parametrize("via", ["route"])
 def test_a_cap_made_stale_just_before_the_copy_hold_fails_in_that_hold(
-        make, via, monkeypatch):
+    make, via, monkeypatch
+):
     """GK B C4: the connection limit passes the worker's early check, then
     changes just before the hold that copies the network. The check in that
     hold (``take_revision``) fails the study with the existing sentence, and
