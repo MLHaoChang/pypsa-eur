@@ -524,3 +524,127 @@ def test_the_summary_figure_with_an_objective_constant(client, after_study):
     assert dec["lp_total"] - capture["lost_load_cost_eur"] == pytest.approx(
         cost_at_target + constant, abs=1.0
     )
+
+
+# ── te 72: the gaps the routers/results.py mutation run found ────────────────────────────────────
+
+# Routes the no-solve sweep above leaves out: each gates on `_results_run() is None` itself and
+# answers a plain not-solved reply. Without that gate the next line reads `run.network` and the route
+# 500s, so the status code tells the gate from a later fallback. The sweep above does not name them:
+# lcoh/losses/billing answer 204 and the grid-risk route a payload, not figures.
+_NO_SOLVE_GATES = [
+    "/api/results/lcoh",
+    "/api/results/losses",
+    "/api/results/billing",
+]
+
+
+@pytest.mark.parametrize("url", _NO_SOLVE_GATES)
+def test_the_no_solve_gate_answers_204_before_reading_a_run(
+    client, after_study, monkeypatch, url
+):
+    from routers import results as R
+
+    after_study.solver_state.pop(study_solve.KEY)
+    monkeypatch.setattr(R, "_results_run", lambda: None)
+    r = client.get(url)
+    assert r.status_code == 204 and SOURCE not in r.headers, (url, r.text[:200])
+
+
+def test_the_grid_risk_gate_answers_unavailable_before_reading_a_run(monkeypatch):
+    from routers import results as R
+
+    monkeypatch.setattr(R, "_results_run", lambda: None)
+    out = R.grid_risk_production_of(object(), "p-1")
+    assert out == {"available": False, "project_id": "p-1", "omitted": None}
+
+
+def _run(source, state):
+    from routers import results as R
+
+    return R.ResultsRun("net", state, "cfg", source)
+
+
+@pytest.mark.parametrize("source", ["live", "snapshot"])
+def test_side_results_read_the_live_state_unless_the_run_is_the_studys(
+    monkeypatch, install_network, source
+):
+    """Only a study run lends its stash; a live run or a kept run's solve-time snapshot reads the live
+    `_state`, as before te 58."""
+    from routers import results as R
+
+    install_network(_network(), name="P")
+    monkeypatch.setattr(R, "_results_run", lambda: _run(source, {"marker": "other"}))
+    run = R._side_results()
+    assert run.state is R._state and run.source == "live"
+
+
+def test_side_results_without_a_run_read_the_live_state(monkeypatch, install_network):
+    from routers import results as R
+
+    install_network(_network(), name="P")
+    monkeypatch.setattr(R, "_results_run", lambda: None)
+    assert R._side_results().state is R._state
+
+
+def test_side_results_take_the_study_run_as_it_is(monkeypatch):
+    from routers import results as R
+
+    study = _run("study", {"marker": "study"})
+    monkeypatch.setattr(R, "_results_run", lambda: study)
+    assert R._side_results() is study
+
+
+def test_renewable_fraction_reads_a_run_with_no_settings(
+    client, after_study, monkeypatch
+):
+    """A solve that left no settings stash still answers (no enforced target), never a 500."""
+    from routers import results as R
+
+    monkeypatch.setattr(R, "_solved_settings", lambda *a, **k: None)
+    r = client.get("/api/results/renewable_fraction")
+    assert r.status_code == 200, r.text[:200]
+    assert r.json().get("target") is None
+
+
+def test_reserve_margin_without_a_stash_tells_unsolved_from_unconfigured(
+    client, after_study, monkeypatch
+):
+    """No margin stash: 204 when the solve's settings are unknown, `configured: false` when the solve
+    ran without a margin."""
+    from routers import results as R
+
+    held = after_study.solver_state[study_solve.KEY]
+    held["state"].pop("last_reserve_margin", None)
+    monkeypatch.setattr(R, "_solved_settings", lambda *a, **k: None)
+    assert client.get("/api/results/reserve_margin").status_code == 204
+    monkeypatch.setattr(R, "_solved_settings", lambda *a, **k: {"voll_eur_per_mwh": 0.0})
+    r = client.get("/api/results/reserve_margin")
+    assert r.status_code == 200 and r.json() == {"configured": False}
+
+
+def test_the_workbook_chooser_names_no_source_without_a_study_solve(
+    client, install_network, after_study
+):
+    """No live dispatch and no study solve: the chooser lists every tab as empty and says no source."""
+    after_study.solver_state.pop(study_solve.KEY)
+    r = client.get("/api/results/workbook/views")
+    assert r.status_code == 200 and SOURCE not in r.headers
+    assert not any(v["available"] for v in r.json()["views"])
+
+
+def test_headline_cards_resolve_the_served_run_when_given_none(client, after_study):
+    """`_headline_cards()` with no run reads the study's solve, the same cards as when handed that run."""
+    from routers import results as R
+
+    run = R._results_run()
+    assert run is not None and run.source == "study"
+    assert R._headline_cards() == R._headline_cards(run)
+
+
+def test_headline_cards_take_the_run_they_are_given(client, after_study, monkeypatch):
+    from routers import results as R
+
+    run = R._results_run()
+    monkeypatch.setattr(R, "_results_run", lambda: pytest.fail("resolved a second run"))
+    R._headline_cards(run)
