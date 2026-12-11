@@ -792,3 +792,39 @@ def test_solved_settings_is_none_for_a_failed_or_undispatched_solve(monkeypatch)
     seen.clear()
     assert R._solved_settings({"status": "done"}) is not None
     assert seen == ["live"]
+
+
+def test_a_live_solve_chooser_never_says_it_reads_the_study(
+    client, install_network, after_study
+):
+    """With a live solve and a held study solve, the chooser probes the live network and names no source."""
+    from routers import results as R
+
+    install_network(_network(load_scale=1.5), name="P")
+    ctx = R.PyPSAService.get_active_context()
+    study_solve.keep(ctx.solver_state, _network(), None, _sink(_network(), 222.0))
+    ctx.solver_state["eh_study"] = {
+        "status": "done",
+        "network_revision": dirty_state.revision(),
+    }
+    r = client.get("/api/results/workbook/views")
+    assert r.status_code == 200 and SOURCE not in r.headers
+
+
+def test_the_study_chooser_rows_carry_label_and_selection(client, after_study):
+    from services.results_workbook.registry import WORKBOOK_LABELS
+
+    rows = client.get("/api/results/workbook/views").json()["views"]
+    assert any(r["selected"] for r in rows) and not all(r["selected"] for r in rows)
+    assert {r["view_id"] for r in rows if r["renamed"]} == {
+        r["view_id"] for r in rows
+    } & set(WORKBOOK_LABELS)
+    assert any(r["renamed"] for r in rows)
+
+
+def test_solved_settings_given_only_a_network_reads_the_live_state(monkeypatch):
+    from routers import results as R
+
+    monkeypatch.setattr(R, "_results_run", lambda: pytest.fail("resolved a run"))
+    monkeypatch.setitem(R._state, "last_solve_settings", {"k": 9})
+    assert R._solved_settings(None, object()) == {"k": 9}
