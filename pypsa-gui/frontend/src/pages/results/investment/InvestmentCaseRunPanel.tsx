@@ -12,8 +12,9 @@ import {
 import type { InvestmentCaseRun } from './useInvestmentCaseRun'
 
 const OPEN: Record<Need, () => void> = {
-  // The case values the dispatch solve, not the study the header's Run is on a hub (C#19).
-  solve: () => useUIStore.getState().requestDispatchSolve(),
+  // The project's one run (C#04, C#19, DC-STUDY-RUN-1): the study in Guided with one, which the case
+  // then reads; otherwise the dispatch solve, never the study again in Expert.
+  solve: () => useUIStore.getState().requestProjectRun(),
   connection: openSiteConnection,
   cod: () => openPanel('commercial', 'economics'),
   finance: () => openPanel('commercial', 'economics'),

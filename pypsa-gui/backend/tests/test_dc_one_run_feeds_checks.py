@@ -1,13 +1,19 @@
-"""DC coherence 04: the one Run feeds the grid checks and the investment case.
+"""DC coherence 04 (owner decision DC-STUDY-RUN-1): one Run feeds the grid checks and the
+investment case.
 
-On a fresh project from either data-centre template, the Guided study alone
-leaves the investment case refused (409 not_solved) and the campus draft
-refused (422 "the project is not solved"): the study solves a private copy
-held in memory. The Guided Run then queues the project's dispatch solve
-(the header's own path, `requestDispatchSolve`: save, then
-`POST /simulation/queue`), and both become available. After that, the
-investment case is current until an input changes; the template's set tax
-pack is the one the case uses."""
+On a fresh project from either data-centre template, the Guided study solves a private copy.
+The investment case and the grid checks (the campus draft and run) read that run through the
+one results selector (`routers.results._results_run`), as the results workbook and the dispatch
+status do. The study saves its solve beside the project at its end (`study_solve.write_file`).
+Each surface names the run it read, in each state:
+
+| state                    | IC source | campus source | workbook X-Results-Source | status objective |
+|--------------------------|-----------|---------------|---------------------------|------------------|
+| study only               | study:<t> | study:<t>     | study                     | the study's      |
+| edited since the study   | refused   | refused       | no run (409)              | none             |
+| study, then a solve      | live      | live          | none (live)               | the solve's      |
+| solve, then a study      | live      | live          | none (live)               | the solve's      |
+"""
 
 from __future__ import annotations
 
@@ -16,8 +22,11 @@ import uuid
 
 import pytest
 
+from services import study_solve
+
 TEMPLATES = ("eh_datacenter", "eh_datacenter_staged")
-DRAFT_REFUSAL = "the project is not solved; solve it and save, then draft the campus"
+NOT_SOLVED = "the project is not solved; solve it and save, then draft the campus"
+WORKBOOK = "/api/results/workbook.xlsx"
 
 
 def _poll(pred, timeout: float, interval: float = 0.3):
@@ -30,17 +39,18 @@ def _poll(pred, timeout: float, interval: float = 0.3):
     raise AssertionError("timed out")
 
 
-def _study(client) -> None:
+def _study(client) -> dict:
     """The Guided §9 "Run study": a goal-free body, the stored goal fills it."""
     r = client.post("/api/results/eh_study", json={"budget_solves": 4})
     assert r.status_code == 200, r.text
     rec = _poll(lambda: (lambda b: b if b.get("status") != "running" else None)(
         client.get("/api/results/eh_study").json()), 600)
     assert rec["status"] == "done", rec
+    return rec
 
 
 def _dispatch_solve(client, name: str) -> None:
-    """What the Run queues once the study is done: save, then the solve queue."""
+    """The project's own solve, as the header queues it: save, then the solve queue."""
     from services.solve_queue import solve_queue
 
     r = client.post(f"/api/projects/{name}", params={"force": True, "rebind": True})
@@ -66,35 +76,130 @@ def _draft(client, name: str):
     return client.post(f"/api/campus-electrical/{name}/draft", json={"overwrite": True})
 
 
-@pytest.mark.live_solve
-@pytest.mark.parametrize("tid", TEMPLATES)
-def test_the_study_then_its_dispatch_solve_feeds_both(client, tid):
-    name = f"One run {tid}"
+def _workbook_source(client) -> str | None:
+    """The run the workbook reads: "study", None for the live solve, "none" when it has no run."""
+    r = client.get(WORKBOOK)
+    if r.status_code == 409 and r.json()["detail"]["error_kind"] == "results_workbook_no_run":
+        return "none"
+    assert r.status_code == 200, r.text[:300]
+    return r.headers.get(study_solve.SOURCE_HEADER)
+
+
+def _edit_bus(client):
+    bus = client.get("/api/network/buses").json()[0]
+    r = client.put(f"/api/network/buses/{bus['name']}", json={**bus, "x": float(bus.get("x") or 0.0) + 0.001})
+    assert r.status_code == 200, r.text
+
+
+def _new(client, tid: str, name: str) -> None:
     r = client.post(f"/api/projects/from_template/{tid}", params={"name": name})
     assert r.status_code == 200, r.text
     assert client.post(f"/api/projects/{name}").status_code == 200
 
-    _study(client)
-    # The study alone: Results reads its solve, the two checks do not.
-    assert client.get("/api/simulation/status").json().get("dispatch") == "fresh"
-    r = client.post("/api/results/investment_case", json={})
-    assert r.status_code == 409 and r.json()["detail"]["code"] == "not_solved", r.text
-    r = _draft(client, name)
-    assert r.status_code == 422 and r.json()["detail"] == DRAFT_REFUSAL, r.text
 
-    _dispatch_solve(client, name)
-    # The study is still the current one: the solve edits nothing.
-    assert client.get("/api/results/eh_study").json().get("edited_since_study") is False
+@pytest.mark.live_solve
+@pytest.mark.parametrize("tid", TEMPLATES)
+def test_the_study_run_feeds_both_and_every_surface_names_it(client, tid):
+    name = f"One run {tid}"
+    _new(client, tid, name)
 
-    rec = _run_case(client)
-    assert rec["report"]["stale"] is False, rec["report"]
+    # ── study only: every surface reads the study's run ──
+    rec = _study(client)
+    rid = study_solve.run_id(rec)
+    assert rid and rec["solve_file"] == "written" and rec["solve_file_error"] is None, rec
+    status = client.get("/api/simulation/status").json()
+    assert status["dispatch"] == "fresh" and status["objective"] is not None
+    assert _workbook_source(client) == "study"
+    case = _run_case(client)
+    assert case["source"] == rid, case
+    assert case["report"]["stale"] is False, case["report"]
     full = client.get("/api/results/investment_case/report", params={"detail": "full"}).json()
-    tax = full["sections"]["tax"]
-    assert tax["status"] == "ok", tax
-    assert tax["payload"]["tax_pack_id"] == "eu_de"
-
+    assert full["sections"]["tax"]["status"] == "ok" and full["sections"]["tax"]["payload"]["tax_pack_id"] == "eu_de"
     r = _draft(client, name)
     assert r.status_code == 200, r.text
-    # Nothing changed since the case's run: still current.
+    assert r.json()["source"] == rid
+    assert client.get("/api/results/investment_case").json()["report"]["stale"] is False
+
+    # ── edited since the study: no surface reads it any more ──
+    _edit_bus(client)
+    r = client.post("/api/results/investment_case", json={})
+    assert r.status_code == 409 and r.json()["detail"]["code"] == "not_solved", r.text
     rep = client.get("/api/results/investment_case").json()["report"]
-    assert rep["stale"] is False, rep
+    assert rep["stale"] is True, rep
+    r = _draft(client, name)
+    assert r.status_code == 422 and r.json()["detail"] == NOT_SOLVED, r.text
+    assert _workbook_source(client) == "none"
+
+    # ── then the project's own solve: every surface reads it ──
+    _dispatch_solve(client, name)
+    assert _run_case(client)["source"] == "live"
+    r = _draft(client, name)
+    assert r.status_code == 200 and r.json()["source"] == "live", r.text
+    assert _workbook_source(client) is None
+
+    # ── a study after the solve: the project's own solve still wins everywhere ──
+    _study(client)
+    assert client.post("/api/results/investment_case", json={}).status_code == 200
+    rec = _poll(lambda: (lambda b: b if b.get("status") != "running" else None)(
+        client.get("/api/results/investment_case").json()), 600)
+    assert rec["source"] == "live", rec
+    r = _draft(client, name)
+    assert r.status_code == 200 and r.json()["source"] == "live", r.text
+    assert _workbook_source(client) is None
+
+
+@pytest.mark.live_solve
+def test_the_campus_fails_closed_on_a_missing_or_foreign_study_file(client, session_ctx):
+    """GK B (91) O4: while the study's run is served, a missing, unreadable or another run's file is
+    a 422 with its reason, never a read of the unsolved network.nc."""
+    import json
+    from pathlib import Path
+
+    name = "One run closed"
+    _new(client, "eh_datacenter", name)
+    _study(client)
+    d = Path(session_ctx(client).storage_dir)
+    stamp = json.loads((d / study_solve.STAMP_FILE).read_text())
+
+    (d / study_solve.STAMP_FILE).write_text(json.dumps({**stamp, "run_id": "study:1.0"}))
+    r = _draft(client, name)
+    assert r.status_code == 422 and "another run's" in r.json()["detail"], r.text
+
+    (d / study_solve.STAMP_FILE).write_text(json.dumps({**stamp, "sha256": "0" * 64}))
+    r = _draft(client, name)
+    assert r.status_code == 422 and "does not match its stamp" in r.json()["detail"], r.text
+
+    (d / study_solve.STAMP_FILE).write_text("{not json")
+    r = _draft(client, name)
+    assert r.status_code == 422 and "cannot be read" in r.json()["detail"], r.text
+
+    (d / study_solve.FILE).unlink()
+    r = _draft(client, name)
+    assert r.status_code == 422 and "not saved beside the project" in r.json()["detail"], r.text
+    # The investment case reads the held solve itself: it is still available.
+    assert client.post("/api/results/investment_case", json={}).status_code == 200
+
+
+def test_no_copy_carries_the_study_solve_and_a_copy_never_reads_one(tmp_path, monkeypatch):
+    """GK B (91) O3: export, Save-As, a fork and a snapshot never carry the study's solve file
+    (`project_contents.NOT_CARRIED`); and a project whose process holds no study run of its own
+    (an import, a copy, a restart) never reads one it finds beside its network."""
+    from types import SimpleNamespace
+
+    from services import campus_electrical_service as ce
+    from services import project_contents as PC
+
+    for op in PC.OPS:
+        carried = set(PC.names(op))
+        assert study_solve.FILE not in carried and study_solve.STAMP_FILE not in carried, op
+    assert study_solve.FILE in PC.NOT_CARRIED and study_solve.STAMP_FILE in PC.NOT_CARRIED
+
+    # A copied folder holding the files, with no study run served: the campus reads network.nc.
+    (tmp_path / ce.NETWORK_FILE).write_bytes(b"x")
+    (tmp_path / study_solve.FILE).write_bytes(b"y")
+    (tmp_path / study_solve.STAMP_FILE).write_text('{"run_id": "study:1.0", "sha256": "0"}')
+    project = SimpleNamespace(name="copy")
+    monkeypatch.setattr(ce.project_registry, "project_dir", lambda p: tmp_path)
+    monkeypatch.setattr(ce, "_active_study_record", lambda p: None)
+    assert ce._network(project) == tmp_path / ce.NETWORK_FILE
+    assert ce.network_source(project) == "live"

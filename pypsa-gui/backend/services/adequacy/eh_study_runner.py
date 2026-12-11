@@ -357,6 +357,33 @@ def voll_refusal(study: str) -> str:
 VOLL_REFUSAL = voll_refusal("the reliability study")
 
 
+def _save_study_solve(record: dict, study_ctx, solver_state: dict, lock) -> None:
+    """Save the finished study's held solve beside the project (owner decision DC-STUDY-RUN-1, DC
+    coherence 04): the grid checks read a saved network file. Only for a saved project and only
+    while nothing was edited since the study started (`study_solve.write_file`). A failure is kept
+    on the run record as `solve_file_error`, which the readers say; the study stays readable."""
+    from services import study_solve
+    from services.pypsa_service import PyPSAService
+
+    held = solver_state.get(study_solve.KEY) if solver_state is not None else None
+    project_dir = getattr(study_ctx, "storage_dir", None)
+    if not isinstance(held, dict) or not project_dir:
+        # An unsaved project, or no solve held: nothing to save; the readers say so.
+        record["solve_file"] = "not_saved" if isinstance(held, dict) else "no_solve"
+        return
+    try:
+        outcome = study_solve.write_file(project_dir, record, held, lock=lock,
+                                         io_lock=PyPSAService.get_netcdf_io_lock())
+    except Exception as exc:  # noqa: BLE001 — surfaced on the record, never silent (GK B R3)
+        logger.exception("eh_study: the study solve could not be saved")
+        outcome, error = "failed", str(exc) or type(exc).__name__
+    else:
+        error = None
+    with PyPSAService.get_solver_state_lock():
+        record["solve_file"] = outcome
+        record["solve_file_error"] = error
+
+
 def check_eh_study_start(body: EhStudyRequest | None, *, solver_state: dict,
                          lock_blocking: bool = True) -> dict:
     """Every refusal `POST /results/eh_study` makes before its worker exists
@@ -621,6 +648,9 @@ def start_eh_study(
             else:
                 status, error = "done", None
             consumed = getattr(pipeline, "solves_consumed", None)
+            if status == "done":
+                # Before the record reads done, so no reader sees a done study without its file.
+                _save_study_solve(record, study_ctx, solver_state, lock)
             with PyPSAService.get_solver_state_lock():
                 if isinstance(consumed, int):
                     # The report is the authority: the finished record agrees
