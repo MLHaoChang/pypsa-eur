@@ -459,6 +459,21 @@ GRID_CODE_TOOLS = frozenset(
         "campus_delete_published_grid_code",
     }
 )
+# AA 40 (c): gridspine study tools, read back from the project's gridspine/
+# folder (harness.gridspine_readback).
+GRIDSPINE_TOOLS = frozenset(
+    {
+        "gridspine_update_config",
+        "gridspine_set_dispatch_source",
+        "gridspine_create_study",
+        "gridspine_edit_template_param",
+        "gridspine_upload_external_dispatch",
+        "gridspine_upload_readback",
+        "gridspine_export_handoff_bundle",
+        "gridspine_compute_capacity",
+        "gridspine_assess_connection",
+    }
+)
 # Every tool that gets a write `_outcome`; the loop's projection reads this.
 WRITE_TOOLS = (
     ROW_WRITE_TOOLS
@@ -468,6 +483,7 @@ WRITE_TOOLS = (
     | STORE_TOOLS
     | CAMPUS_FILE_TOOLS
     | GRID_CODE_TOOLS
+    | GRIDSPINE_TOOLS
 )
 _MAX_PATHS = 5
 
@@ -573,6 +589,10 @@ def note_write(tool: str, args: dict) -> dict | None:
         from harness import grid_code_readback
 
         return grid_code_readback.note(tool, args)
+    if tool in GRIDSPINE_TOOLS:
+        from harness import gridspine_readback
+
+        return gridspine_readback.note(tool, args)
     if tool not in ROW_WRITE_TOOLS:
         return None
     from services import dirty_state
@@ -1212,6 +1232,10 @@ def project_raised(note: dict | None) -> dict | None:
         from harness import grid_code_readback
 
         return {"version": VERSION, **grid_code_readback.project_raised(note)}
+    if tool in GRIDSPINE_TOOLS:
+        from harness import gridspine_readback
+
+        return {"version": VERSION, **gridspine_readback.project_raised(note)}
     return None
 
 
@@ -1245,6 +1269,10 @@ def project_write(note: dict | None, result=None) -> dict:
         from harness import grid_code_readback
 
         return {"version": VERSION, **grid_code_readback.project(note)}
+    if note and note.get("tool") in GRIDSPINE_TOOLS:
+        from harness import gridspine_readback
+
+        return {"version": VERSION, **gridspine_readback.project(note)}
     return {"version": VERSION, **classify_write(note, read_write(note))}
 
 
