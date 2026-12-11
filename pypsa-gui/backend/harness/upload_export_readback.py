@@ -38,9 +38,6 @@ import zipfile
 
 logger = logging.getLogger(__name__)
 
-TOOLS = frozenset(
-    {"export_to_csv", "export_to_excel", "export_preview_png", "build_delivery"}
-)
 _MAX_PATHS = 5
 
 
@@ -199,11 +196,11 @@ def _matches(want: dict, project, root, meta) -> bool:
     except (zipfile.BadZipFile, ValueError, KeyError):
         return False
     files = manifest.get("files") if isinstance(manifest, dict) else None
-    return (
-        isinstance(files, list)
-        and [f.get("file_id") for f in files if isinstance(f, dict)] == want["ids"]
-        and {f.get("archive_path"): f.get("sha256") for f in files} == want["entries"]
-    )
+    if not isinstance(files, list) or not all(isinstance(f, dict) for f in files):
+        return False
+    return [f.get("file_id") for f in files] == want["ids"] and {
+        f.get("archive_path"): f.get("sha256") for f in files
+    } == want["entries"]
 
 
 def _candidates(want, project, root) -> dict:

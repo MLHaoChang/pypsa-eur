@@ -192,3 +192,232 @@ def test_a_delivery_zip_has_the_manifest(baseline):
     )
     with zipfile.ZipFile(io.BytesIO(data)) as z:
         assert json.loads(z.read("manifest.json"))["files"][0]["file_id"] == ids[0]
+
+
+# ── branches the flows above do not reach (mutants) ─────────────────────────
+
+
+def _stored(name):
+    project, root = ur._where()
+    return {
+        m.filename: upload_service.get_upload_bytes(
+            project.name, m.file_id, project_dir=root
+        )
+        for m in upload_service.list_uploads(
+            project.name, project_dir=root, kind="agent_export"
+        )
+    }[name]
+
+
+def test_csv_header_cells_are_escaped_in_the_expected_file(baseline):
+    args = {"rows": [], "columns": ["=1+1"], "filename": "h.csv"}
+    assert _go("export_to_csv", args)["outcome"] == "completed"
+    assert _stored("h.csv").startswith(b"'=1+1")
+
+
+def test_a_long_or_empty_sheet_name_is_the_name_the_writer_makes(baseline):
+    for name in ("s" * 40, ""):
+        args = {"sheets": {name: [["a"]]}, "filename": "n.xlsx"}
+        assert _go("export_to_excel", args)["outcome"] == "completed"
+
+
+def test_an_unsafe_filename_is_compared_as_the_store_names_it(baseline):
+    for tool, args in (
+        ("export_to_csv", {**CSV, "filename": "a b/../x.csv"}),
+        ("export_preview_png", {**PNG_ARGS, "filename": "a b/../x.png"}),
+    ):
+        assert _go(tool, args)["outcome"] == "completed", tool
+
+
+def test_base64_with_junk_and_a_short_magic_are_refused_before():
+    bad = base64.b64encode(PNG).decode() + "!!"
+    assert (
+        outcomes.note_write(
+            "export_preview_png", {"filename": "p.png", "png_bytes_b64": bad}
+        )
+        is not None
+    )
+    short = base64.b64encode(b"\x89PNGxxxx").decode()
+    for b64 in (bad, short):
+        note = ur.note(
+            "export_preview_png", {"filename": "p.png", "png_bytes_b64": b64}
+        )
+        assert note.get("refused") or note.get("error"), b64
+
+
+@pytest.mark.parametrize("n", [0, 21])
+def test_a_delivery_of_too_few_or_too_many_files_is_refused_before(baseline, n):
+    note = ur.note(
+        "build_delivery", {"file_ids": [str(i) for i in range(n)], "filename": "d.zip"}
+    )
+    assert note["refused"]
+
+
+def test_a_delivery_of_one_duplicate_id_is_refused_before(baseline):
+    ids = _two_sources()
+    assert ur.note(
+        "build_delivery", {"file_ids": [ids[0], ids[0]], "filename": "d.zip"}
+    )["refused"]
+
+
+def test_a_delivery_of_twenty_files_is_not_refused_before(baseline):
+    ids = [
+        chat_tools.export_to_csv(rows=[[i]], columns=["c"], filename=f"f{i}.csv")[
+            "file_id"
+        ]
+        for i in range(20)
+    ]
+    note = ur.note("build_delivery", {"file_ids": ids, "filename": "d.zip"})
+    assert not note.get("refused") and not note.get("error")
+
+
+def test_a_delivery_entry_names_use_a_100_char_safe_name_and_file_for_empty(baseline):
+    long_name = chat_tools.export_to_csv(
+        rows=[[1]], columns=["c"], filename=("l" * 120) + ".csv"
+    )
+    ids = [long_name["file_id"]]
+    project, root = ur._where()
+    want = ur._want(
+        "build_delivery", {"file_ids": ids, "filename": "d.zip"}, project, root
+    )
+    (entry,) = want["entries"]
+    assert (
+        entry
+        == f"{ids[0]}_"
+        + upload_service.get_upload_meta(
+            project.name, ids[0], project_dir=root
+        ).filename[:100]
+    )
+    assert (
+        ur._want("build_delivery", {"file_ids": ids}, project, root)["filename"]
+        == "delivery.zip"
+    )
+
+
+def test_garbage_under_the_wanted_name_is_not_the_file(baseline):
+    note = outcomes.note_write("export_to_csv", CSV)
+    chat_tools.export_to_csv(rows=[[0]], columns=["z"], filename="t.csv")
+    got = outcomes.project_write(note)
+    assert got["outcome"] == "uncertain"
+
+
+def _zip(entries, manifest=None):
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+        for name, data in entries.items():
+            z.writestr(name, data)
+        if manifest is not None:
+            z.writestr("manifest.json", manifest)
+    return buf.getvalue()
+
+
+def _matches_zip(baseline_ids, data, monkeypatch, *, tamper=None):
+    project, root = ur._where()
+    want = ur._want(
+        "build_delivery", {"file_ids": baseline_ids, "filename": "d.zip"}, project, root
+    )
+    monkeypatch.setattr(ur, "_blob", lambda *_a: data)
+    return want, ur._matches(want, project, root, type("M", (), {"file_id": "x"}))
+
+
+def test_a_stored_zip_is_matched_only_when_every_part_is_right(baseline, monkeypatch):
+    ids = _two_sources()
+    project, root = ur._where()
+    want = ur._want(
+        "build_delivery", {"file_ids": ids, "filename": "d.zip"}, project, root
+    )
+    good_files = [
+        {"file_id": i, "archive_path": e, "sha256": h}
+        for i, (e, h) in zip(ids, want["entries"].items())
+    ]
+    entries = {
+        e: _stored_by_entry(project, root, i) for i, e in zip(ids, want["entries"])
+    }
+    manifest = json.dumps({"files": good_files})
+    meta = type("M", (), {"file_id": "x"})
+
+    def check(data):
+        monkeypatch.setattr(ur, "_blob", lambda *_a: data)
+        return ur._matches(want, project, root, meta)
+
+    assert check(_zip(entries, manifest)) is True
+    assert check(b"not a zip") is False
+    assert (
+        check(_zip(dict(list(entries.items())[:1]), manifest)) is False
+    )  # missing entry
+    assert check(_zip({**entries, "extra": b"x"}, manifest)) is False  # extra entry
+    tampered = {**entries, next(iter(entries)): b"changed"}
+    assert check(_zip(tampered, manifest)) is False
+    assert check(_zip(entries, json.dumps([1]))) is False
+    assert check(_zip(entries, json.dumps({"files": {}}))) is False
+    assert check(_zip(entries, json.dumps({"files": [1, *good_files]}))) is False
+    assert check(_zip(entries, "not json")) is False
+
+
+def _stored_by_entry(project, root, file_id):
+    return upload_service.get_upload_bytes(project.name, file_id, project_dir=root)
+
+
+def test_six_extra_exports_report_five_paths(baseline):
+    note = outcomes.note_write("export_to_csv", CSV)
+    chat_tools.export_to_csv(**CSV)
+    for i in range(6):
+        chat_tools.export_to_csv(rows=[[i]], columns=["q"], filename=f"x{i}.csv")
+    got = outcomes.project_write(note)
+    assert got["reason"] == "extra_edits" and len(got["paths_extra"]) == 5
+
+
+def test_a_refused_call_with_existing_exports_and_none_new_reads_failed(baseline):
+    chat_tools.export_to_csv(**CSV)
+    note = ur.note("export_preview_png", {"filename": "p.png", "png_bytes_b64": "!!"})
+    assert note["before"]["ids"] and ur.project(note)["outcome"] == "failed"
+
+
+def test_a_refused_call_that_stored_something_is_uncertain(baseline):
+    note = ur.note("export_preview_png", {"filename": "p.png", "png_bytes_b64": "!!"})
+    chat_tools.export_to_csv(**CSV)
+    assert ur.project(note)["outcome"] == "uncertain"
+
+
+def test_project_raised_through_outcomes_is_failed_when_nothing_changed(baseline):
+    note = outcomes.note_write("export_to_csv", CSV)
+    assert outcomes.project_raised(note) == {
+        "version": outcomes.VERSION,
+        "outcome": "failed",
+        "reason": None,
+    }
+
+
+def test_project_raised_never_raises_and_names_its_reason(baseline, monkeypatch):
+    assert ur.project_raised(None)["reason"] == "no_submission"
+    assert (
+        ur.project_raised({"tool": "export_to_csv", "error": True})["reason"]
+        == "no_submission"
+    )
+    note = outcomes.note_write("export_to_csv", CSV)
+    monkeypatch.setattr(
+        upload_service,
+        "list_uploads",
+        lambda *a, **k: (_ for _ in ()).throw(OSError("x")),
+    )
+    assert ur.project_raised(note)["reason"] == "readback_failed"
+    monkeypatch.undo()
+    chat_tools.export_to_csv(**CSV)
+    assert ur.project_raised(note) == {
+        "outcome": "uncertain",
+        "reason": "changed_before_error",
+    }
+
+
+def test_read_and_classify_answer_a_note_that_errored():
+    assert ur.read({"error": True}) == {"error": "no_note"}
+    assert ur.classify({"error": True}, {})["reason"] == "no_submission"
+
+
+def test_the_project_dispatch_takes_no_note():
+    assert outcomes.project_write(None)["outcome"] == "uncertain"
+
+
+def test_verified_is_true_for_these_tools():
+    assert effect_map.verified("export_to_csv")
+    assert not effect_map.verified("export_chat_summary")
