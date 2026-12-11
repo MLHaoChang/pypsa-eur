@@ -3066,6 +3066,18 @@ def _after_note(text: str, units, unsized=()) -> str:
     return _note_sentences(text)
 
 
+_TRGC_TAG = re.compile(r" \(TRGC \d+\)$")
+
+
+def _own_reference(rows: list[dict], profile: dict | None) -> None:
+    """A requirement name cites TRGC clause numbers only under a grid code whose process is ``trgc``
+    (the SAGC chain); under RfG/DCC or a generic code the name stands without them."""
+    if (profile or {}).get("process") == "trgc":
+        return
+    for r in rows:
+        r["requirement"] = _TRGC_TAG.sub("", r["requirement"])
+
+
 def grid_readiness(project_dir, network, profile_id: str, *, profile_dirs=(),
                    eh_study: dict | None = None, study_edited: bool | None = None) -> dict:
     """The scorecard of the project at ``project_dir`` (``network`` its saved
@@ -3085,6 +3097,7 @@ def grid_readiness(project_dir, network, profile_id: str, *, profile_dirs=(),
         if build in CONN_BUILDERS:
             conn_built.update(r["id"] for r in out)
         rows += out
+    _own_reference(rows, inp.profile)
     excluded = []
     if (case := grid_case(inp)) != "grid":
         why = {**dict.fromkeys(sk_built, SK_OFF_GRID), **dict.fromkeys(_VS, VS_OFF_GRID), **dict.fromkeys(_STRENGTH, VS_OFF_GRID),
