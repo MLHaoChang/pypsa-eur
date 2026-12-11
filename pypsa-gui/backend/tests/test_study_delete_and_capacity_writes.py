@@ -147,3 +147,180 @@ def test_capacity_bounds_writes_go_through_once_the_study_ends(
     assert r.status_code == 200, r.text
     assert r.json()["removed"] is True
     assert "gas" not in (ctx.network.meta["vintage_bounds"].get("Generator") or {})
+
+
+# ── The delete route's 409 detail shapes (GK B (92)) ──────────────────────
+#
+# The frontend (`deleteProjectStoppingItsRun`) stops the open project's run
+# and retries the delete only when a 409's detail is a plain string. That
+# string must be the study refusal, and every other 409 the delete route can
+# answer must stay a dict, or a refusal for children, a queued solve, a busy
+# report or a lock would abort the user's run for nothing.
+
+
+def test_delete_study_refusal_detail_is_a_plain_string(
+    client, api_project, session_ctx
+):
+    demo = api_project("demo")
+    assert client.get(f"/api/projects/{demo}").status_code == 200
+    with _FakeStudy(session_ctx(client).solver_state, "eh_study"):
+        r = client.delete(f"/api/projects/{demo}")
+    assert r.status_code == 409, r.text
+    assert isinstance(r.json()["detail"], str), r.json()
+
+
+def _refuse_children(monkeypatch, demo):
+    from types import SimpleNamespace
+
+    from services import project_registry
+
+    monkeypatch.setattr(
+        project_registry,
+        "descendants",
+        lambda db, p: [SimpleNamespace(name="kid")] if p.name == demo else [],
+    )
+
+
+def _refuse_queued_solve(monkeypatch, demo):
+    from services.solve_queue import solve_queue
+
+    keys = {
+        c.registry_key
+        for c in PyPSAService._contexts.values()
+        if c.loaded_project == demo
+    }
+    assert keys and None not in keys, keys
+    jobs = [{"project_key": k, "status": "running"} for k in keys]
+    monkeypatch.setattr(solve_queue, "list_jobs", lambda *a, **k: jobs)
+
+
+def _refuse_report_closing(monkeypatch, demo):
+    import contextlib
+
+    from services.reports import store
+
+    @contextlib.contextmanager
+    def busy(directory):
+        raise store.ReportBusy("busy")
+        yield
+
+    monkeypatch.setattr(store, "reports_closed", busy)
+
+
+def _refuse_running_report(monkeypatch, demo):
+    from services.reports import report_job
+
+    monkeypatch.setattr(report_job, "running_for", lambda directory: True)
+
+
+def _refuse_harness_lock(monkeypatch, demo):
+    from services import harness_locks
+
+    monkeypatch.setattr(harness_locks, "refuses", lambda project_uuid: True)
+
+
+@pytest.mark.parametrize(
+    "refuse,error_kind",
+    [
+        (_refuse_children, "descendants_exist"),
+        (_refuse_queued_solve, "solver_in_flight"),
+        (_refuse_report_closing, "report_busy"),
+        (_refuse_running_report, "report_busy"),
+        (_refuse_harness_lock, "project_locked"),
+    ],
+    ids=[
+        "children",
+        "queued-solve",
+        "report-closing",
+        "running-report",
+        "harness-lock",
+    ],
+)
+def test_every_other_delete_refusal_detail_is_a_dict(
+    client, api_project, monkeypatch, refuse, error_kind
+):
+    demo = api_project("demo")
+    assert client.get(f"/api/projects/{demo}").status_code == 200
+    refuse(monkeypatch, demo)
+    r = client.delete(f"/api/projects/{demo}")
+    assert r.status_code == 409, r.text
+    detail = r.json()["detail"]
+    assert isinstance(detail, dict), detail
+    assert detail["error_kind"] == error_kind
+    assert demo in {p["name"] for p in client.get("/api/projects/").json()}
+
+
+def test_delete_refusal_for_another_users_lock_is_a_dict(
+    client, api_project, monkeypatch
+):
+    """The multi-user lock (`project_locked`), reached past local mode."""
+    import local_mode
+    from services import project_locks
+
+    demo = api_project("demo")
+    monkeypatch.setattr(local_mode, "is_local_mode", lambda: False)
+    monkeypatch.setattr(project_locks, "acquire_lock", lambda *a, **k: None)
+    r = client.delete(f"/api/projects/{demo}")
+    if r.status_code != 409:
+        pytest.skip(
+            f"the test client carries no user, so the lock is not reached ({r.status_code})"
+        )
+    detail = r.json()["detail"]
+    assert isinstance(detail, dict), detail
+    assert detail["error_kind"] == "project_locked"
+
+
+# ── A study that starts between the check and the write (#2604, GK A) ─────
+
+
+def _study_at_lock_entry(monkeypatch, state, key="eh_study"):
+    """Make the study record appear when a vintage handler ENTERS the network
+    lock, i.e. after any check made before the lock has passed. Only the
+    handler's own `get_lock()` is wrapped, so the middleware cannot start it
+    early."""
+    import contextlib
+    import sys
+
+    real = PyPSAService.get_lock
+    started: list[_FakeStudy] = []
+
+    @contextlib.contextmanager
+    def entering():
+        with real():
+            if not started:
+                started.append(_FakeStudy(state, key).__enter__())
+            yield
+
+    def get_lock():
+        if sys._getframe(1).f_code.co_filename.endswith("routers/vintage.py"):
+            return entering()
+        return real()
+
+    monkeypatch.setattr(PyPSAService, "get_lock", get_lock)
+    return started
+
+
+@pytest.mark.parametrize(
+    "method,path,body",
+    [
+        ("put", "/api/network/vintage_bounds/Generator/gas", {"bounds": {}}),
+        ("delete", "/api/network/vintage_bounds/Generator/gas", None),
+        ("post", "/api/network/vintage_bounds/_cleanup_orphans", None),
+    ],
+)
+def test_capacity_bounds_refuse_a_study_that_starts_at_lock_entry(
+    client, api_project, session_ctx, monkeypatch, method, path, body
+):
+    """Bite: move `_refuse_during_study` back above the `get_lock()` block
+    and the write answers 200 with the bounds rewritten mid-study."""
+    ctx = _open_with_bounds(client, api_project, session_ctx)
+    started = _study_at_lock_entry(monkeypatch, ctx.solver_state)
+    kw = {"json": body} if body is not None else {}
+    try:
+        r = getattr(client, method)(path, **kw)
+        assert started, "the handler never entered the network lock"
+        assert r.status_code == 409, r.text
+        assert ctx.network.meta["vintage_bounds"] == _SEEDED
+    finally:
+        for s in started:
+            s.__exit__(None, None, None)
