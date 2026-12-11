@@ -13,6 +13,7 @@ GK A (40) rules (`docs/agents/review-gk.md`):
   the same handlers. Each write now refuses with 409 while a study runs on
   the network it writes to, and leaves the bounds as they were.
 """
+
 from __future__ import annotations
 
 import pytest
@@ -23,17 +24,18 @@ from tests.test_save_activate_during_study import _FakeStudy
 
 def _resident(name: str):
     """The resident context bound to project ``name`` (not the active one)."""
-    hits = [c for c in PyPSAService._contexts.values()
-            if c.loaded_project == name]
+    hits = [c for c in PyPSAService._contexts.values() if c.loaded_project == name]
     assert len(hits) == 1, [c.loaded_project for c in PyPSAService._contexts.values()]
     return hits[0]
 
 
 # ── Project delete ────────────────────────────────────────────────────────
 
+
 @pytest.mark.parametrize("key", ["eh_study", "fmea_sweep"])
 def test_delete_refuses_while_the_projects_own_background_context_runs_a_study(
-        client, api_project, session_ctx, key):
+    client, api_project, session_ctx, key
+):
     """The study runs on `demo`'s resident context while `other` is the
     active one. The active context has no study, so only the own-context
     check can refuse.
@@ -59,7 +61,8 @@ def test_delete_refuses_while_the_projects_own_background_context_runs_a_study(
 
 
 def test_delete_of_another_project_is_not_refused_by_the_active_study(
-        client, api_project, session_ctx):
+    client, api_project, session_ctx
+):
     """The guard is per project: a study on the active project does not stop
     deleting an unrelated one."""
     gone, demo = api_project("gone"), api_project("demo")
@@ -86,13 +89,17 @@ def _open_with_bounds(client, api_project, session_ctx):
 
 
 @pytest.mark.parametrize("key", ["eh_study", "mc", "fmea_sweep"])
-@pytest.mark.parametrize("method,path,body", [
-    ("put", "/api/network/vintage_bounds/Generator/gas", {"bounds": {}}),
-    ("delete", "/api/network/vintage_bounds/Generator/gas", None),
-    ("post", "/api/network/vintage_bounds/_cleanup_orphans", None),
-])
+@pytest.mark.parametrize(
+    "method,path,body",
+    [
+        ("put", "/api/network/vintage_bounds/Generator/gas", {"bounds": {}}),
+        ("delete", "/api/network/vintage_bounds/Generator/gas", None),
+        ("post", "/api/network/vintage_bounds/_cleanup_orphans", None),
+    ],
+)
 def test_capacity_bounds_writes_refuse_during_a_study(
-        client, api_project, session_ctx, key, method, path, body):
+    client, api_project, session_ctx, key, method, path, body
+):
     """Bite: drop the `refuse_if_study_running` call in a handler and that
     write answers 200 (`eh_study`, `mc`) with the bounds rewritten."""
     ctx = _open_with_bounds(client, api_project, session_ctx)
@@ -104,13 +111,18 @@ def test_capacity_bounds_writes_refuse_during_a_study(
 
 
 def test_capacity_bounds_handlers_refuse_for_the_chat_tools_too(
-        client, api_project, session_ctx, bound_ctx):
+    client, api_project, session_ctx, bound_ctx
+):
     """The chat tools call the handlers directly, past the middleware, so
     the refusal lives in the handler."""
     from fastapi import HTTPException
 
-    from routers.vintage import (VintageBoundsUpdate, cleanup_orphan_vintages,
-                                 remove_vintage_bounds, update_vintage_bounds)
+    from routers.vintage import (
+        VintageBoundsUpdate,
+        cleanup_orphan_vintages,
+        remove_vintage_bounds,
+        update_vintage_bounds,
+    )
 
     ctx = _open_with_bounds(client, api_project, session_ctx)
     with bound_ctx(client), _FakeStudy(ctx.solver_state, "eh_study"):
@@ -126,7 +138,8 @@ def test_capacity_bounds_handlers_refuse_for_the_chat_tools_too(
 
 
 def test_capacity_bounds_writes_go_through_once_the_study_ends(
-        client, api_project, session_ctx):
+    client, api_project, session_ctx
+):
     ctx = _open_with_bounds(client, api_project, session_ctx)
     with _FakeStudy(ctx.solver_state, "eh_study"):
         pass
