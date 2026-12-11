@@ -781,8 +781,8 @@ def ledger_rows(spec: DataCentreLoadSpec) -> list[dict]:
             "note": (
                 "the high-resolution load profile, the ambient card's peak PUE and the "
                 "grid-readiness in-hour step read the plant with no storage (conservative), "
-                "never the PUE at design or the annual PUE; the power-quality emission set "
-                "still sizes its cooling drives on the PUE at design (assumed)"
+                "never the PUE at design or the annual PUE; so do the power-quality "
+                "emission set's cooling drives and the unserved IT energy's hourly PUE"
             ),
         },
         {
