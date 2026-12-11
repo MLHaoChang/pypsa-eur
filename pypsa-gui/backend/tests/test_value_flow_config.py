@@ -482,3 +482,49 @@ def test_a_value_flows_edit_does_not_move_the_commercial_revision(site):
     rev = site.get("/api/simulation/solver_config").json()["commercial_revision"]
     assert site.put("/api/simulation/commercial/value_flows", json={"value_flows": VF}).status_code == 200
     assert site.get("/api/simulation/solver_config").json()["commercial_revision"] == rev
+
+
+def _edit_commercial(site):
+    assert site.put("/api/simulation/solver_config",
+                    json={"commercial": _commercial(contracts=[])}).status_code == 200
+
+
+def test_a_stale_if_match_on_a_put_without_commercial_does_not_refuse_it(site):
+    rev = site.get("/api/simulation/solver_config").json()["commercial_revision"]
+    _edit_commercial(site)
+    r = site.put("/api/simulation/solver_config", json={"voll": 123.0},
+                 headers={"If-Match": rev})
+    assert r.status_code == 200, r.text
+    assert site.get("/api/simulation/solver_config").json()["voll"] == 123.0
+
+
+@pytest.mark.parametrize("wrap", ['"{}"', 'W/"{}"', 'W/{}'])
+def test_a_quoted_or_weak_current_revision_saves_and_a_stale_one_is_refused(site, wrap):
+    rev = site.get("/api/simulation/solver_config").json()["commercial_revision"]
+    ok = site.put("/api/simulation/solver_config",
+                  json={"commercial": _commercial(contracts=[])},
+                  headers={"If-Match": wrap.format(rev)})
+    assert ok.status_code == 200, ok.text
+    stale = site.put("/api/simulation/solver_config", json={"commercial": _commercial()},
+                     headers={"If-Match": wrap.format(rev)})
+    assert stale.status_code == 409, stale.text
+
+
+def test_if_match_star_saves_whatever_is_stored(site):
+    _edit_commercial(site)
+    r = site.put("/api/simulation/solver_config", json={"commercial": _commercial()},
+                 headers={"If-Match": "*"})
+    assert r.status_code == 200, r.text
+
+
+def test_an_in_process_commercial_put_is_not_checked(site, monkeypatch):
+    from routers import simulation as sim
+
+    _edit_commercial(site)
+    # The binding needs the request's network context; the lock check is what is pinned.
+    monkeypatch.setattr(sim, "_bind_commercial",
+                        lambda c, u, solver_cfg=None, currency=None: c.model_dump(mode="json"))
+    # What the pack apply does: the route function called directly, no header.
+    out = sim.update_solver_config(sim.SolverConfigSchema.model_validate(
+        {"commercial": _commercial()}), None, None)
+    assert out["commercial"]["contracts"] != []   # not refused as stale
