@@ -845,7 +845,10 @@ def test_the_apply_goes_through_the_real_put_and_bumps_the_revision(
         p.model_dump(mode="json") for p in pack.products
     ]
     assert MP.read_pin(pdir) is None  # held until the save (SCU06B-PIN-1)
-    assert MP.effective_pin(pdir, session_ctx(client).solver_state)["pack_hash"] == pack.pack_hash
+    assert (
+        MP.effective_pin(pdir, session_ctx(client).solver_state)["pack_hash"]
+        == pack.pack_hash
+    )
     # Applied again: nothing to change, no config write, no revision bump.
     r = _apply(client, pack)
     assert (r.status_code, r.json()["changed"]) == (200, 0)
@@ -939,8 +942,12 @@ def test_the_pin_survives_save_save_as_save_a_copy_and_export_import_save(
 
 
 def _products(client) -> list:
-    return client.get("/api/simulation/solver_config").json()["commercial"].get(
-        "reserve_products") or []
+    return (
+        client.get("/api/simulation/solver_config")
+        .json()["commercial"]
+        .get("reserve_products")
+        or []
+    )
 
 
 def test_a_discarded_apply_leaves_no_pin_and_a_later_apply_re_adds_its_products(
@@ -1002,8 +1009,11 @@ def test_the_stale_save_guard_still_holds_for_the_combined_write(
     name, pdir = _live(client, install_network, project_storage_dir, monkeypatch)
     rev = client.get("/api/simulation/solver_config").json()["commercial_revision"]
     assert _apply(client, MP.get("no-1-2026")).status_code == 200
-    r = client.put("/api/simulation/solver_config", json={"commercial": _commercial()},
-                   headers={"If-Match": rev})
+    r = client.put(
+        "/api/simulation/solver_config",
+        json={"commercial": _commercial()},
+        headers={"If-Match": rev},
+    )
     assert r.status_code == 409 and r.json()["detail"]["code"] == "commercial_changed"
     assert client.post(f"/api/projects/{name}").status_code == 200
     assert MP.read_pin(pdir) is not None

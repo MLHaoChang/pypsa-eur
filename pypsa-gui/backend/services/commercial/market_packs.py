@@ -267,9 +267,10 @@ def write_pin(project_dir: Path, pack: MarketPack, applied: dict) -> None:
 PENDING_KEY = "pending_market_pack"
 
 
-def set_pending(state: dict, project_dir: Path, pack: MarketPack, applied: dict) -> None:
-    state[PENDING_KEY] = {
-        "dir": str(project_dir), "pack": pack, "applied": applied}
+def set_pending(
+    state: dict, project_dir: Path, pack: MarketPack, applied: dict
+) -> None:
+    state[PENDING_KEY] = {"dir": str(project_dir), "pack": pack, "applied": applied}
 
 
 def clear_pending(state: dict) -> None:
@@ -280,8 +281,12 @@ def effective_pin(project_dir: Path | None, state: dict) -> dict | None:
     """The pin the in-memory config corresponds to: a pending apply, else the file."""
     pend = state.get(PENDING_KEY)
     if pend and project_dir is not None and pend["dir"] == str(project_dir):
-        return {"version": PIN_VERSION, "pack_id": pend["pack"].id,
-                "pack_hash": pend["pack"].pack_hash, "applied": pend["applied"]}
+        return {
+            "version": PIN_VERSION,
+            "pack_id": pend["pack"].id,
+            "pack_hash": pend["pack"].pack_hash,
+            "applied": pend["applied"],
+        }
     return read_pin(project_dir)
 
 
