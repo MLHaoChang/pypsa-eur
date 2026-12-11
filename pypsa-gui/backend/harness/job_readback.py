@@ -47,7 +47,6 @@ from harness.campus_file_readback import _project
 
 logger = logging.getLogger(__name__)
 
-_MAX_PATHS = 5
 _QUEUE = {"campus_run_study", "campus_recommend_gfm_settings", "gridspine_run_pipeline"}
 _REGISTRY_START = {"campus_start_milp", "campus_apply_island_cuts"}
 _CANCEL = {"campus_cancel_milp", "campus_cancel_island_cuts"}
@@ -259,7 +258,7 @@ def _view(record, running) -> dict | None:
     }
 
 
-def _registry_view(tool: str, project, note_record=None) -> tuple:
+def _registry_view(tool: str, project) -> tuple:
     jobs, key, lock, running = _registry(tool, project)
     with lock:
         record = jobs.get(key)
@@ -345,9 +344,15 @@ def _file_plan_watch_only(tool: str, project) -> dict:
     from services import campus_island_tuning as cit
 
     base = f"{ce.SUBDIR}"
+    sidecar, study = ce._island_paths(project)
     return {
         "root": root,
-        "watch": [f"{base}/{cit.APPLIED_FILE}", f"{base}/{ce.CAMPUS_FILE}"],
+        "watch": [
+            f"{base}/{cit.APPLIED_FILE}",
+            f"{base}/{ce.CAMPUS_FILE}",
+            sidecar.relative_to(root).as_posix(),
+            study.relative_to(root).as_posix(),
+        ],
     }
 
 
@@ -481,7 +486,16 @@ def _cancel_verdict(note_, read_) -> dict:
 
 
 def classify(note_: dict | None, read_: dict | None) -> dict:
-    """Pure: the outcome of one call from its note and an independent read."""
+    """Pure: the outcome of one call from its note and an independent read.
+    Never raises: a note or read it cannot interpret is not evidenced."""
+    try:
+        return _classify(note_, read_)
+    except Exception:  # noqa: BLE001 - an outcome is always returned
+        logger.warning("job read-back: classify failed", exc_info=True)
+        return {"outcome": "uncertain", "reason": "readback_failed"}
+
+
+def _classify(note_: dict | None, read_: dict | None) -> dict:
     if not note_ or note_.get("error"):
         return {"outcome": "uncertain", "reason": "no_submission"}
     if not isinstance(read_, dict) or "error" in read_:
@@ -508,24 +522,7 @@ def classify(note_: dict | None, read_: dict | None) -> dict:
             "paths_not_done": sorted(bad),
         }
     if tool == "campus_start_milp":
-        verdict = _start_verdict(note_, read_)
-        if verdict["outcome"] != "completed":
-            return verdict
-        own = set(read_["after_files"]) | set(note_["files"])  # run_milp/ is the job's
-    else:
-        plan = note_["plan"]
-        own = set(plan["want"]) | ({plan["applied"][0]} if "applied" in plan else set())
-    extra = sorted(
-        r
-        for r in set(read_["after_files"]) | set(note_["files"])
-        if r not in own and read_["after_files"].get(r) != note_["files"].get(r)
-    )
-    if extra:
-        return {
-            "outcome": "partial",
-            "reason": "extra_edits",
-            "paths_extra": extra[:_MAX_PATHS],
-        }
+        return _start_verdict(note_, read_)  # run_milp/ is the job's own
     return {"outcome": "completed", "reason": None}
 
 

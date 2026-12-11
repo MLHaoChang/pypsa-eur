@@ -656,3 +656,173 @@ def test_a_queue_tool_adds_nothing_extra(hub, monkeypatch):
     note = _note("campus_run_study", k=2)
     ce.enqueue_run(project, {"k": 2}, user)
     assert "paths_extra" not in _verdict(note)
+
+
+# ── branches the flows above do not reach (mutants) ─────────────────────────
+
+
+def _queue_note(config=None):
+    return {
+        "tool": "campus_run_study",
+        "rows_before": set(),
+        "want": {"kind": "campus", "config": config},
+    }
+
+
+def test_no_new_row_is_failed_not_as_requested():
+    got = job_readback.classify(_queue_note(), {"rows": {}})
+    assert got == {"outcome": "failed", "reason": "not_as_requested"}
+
+
+def test_two_new_rows_are_partial_wrong_count():
+    rows = {"a": ("campus", "queued", None), "b": ("campus", "queued", None)}
+    got = job_readback.classify(_queue_note(), {"rows": rows})
+    assert got == {"outcome": "partial", "reason": "wrong_count"}
+
+
+def test_an_empty_stored_config_is_no_config():
+    got = job_readback.classify(
+        _queue_note(), {"rows": {"a": ("campus", "queued", "")}}
+    )
+    assert got["outcome"] == "completed"
+
+
+def _files_note(**plan):
+    return {"tool": "campus_apply_gfm_settings", "plan": plan}
+
+
+def test_a_record_missing_one_planned_change_is_not_done():
+    a, b = {"unit": "a"}, {"unit": "b"}
+    note = _files_note(want={}, applied=("rec.json", [a, b]))
+    read_ = {
+        "data": {"rec.json": json.dumps({"changes": [a]}).encode()},
+        "after_files": {},
+    }
+    assert job_readback._files_not_done(note, read_) == ["rec.json"]
+
+
+@pytest.mark.parametrize(
+    "basis",
+    [
+        {"settings": {"k": 1}, "inputs": ["a"]},
+        {"settings": {"k": 1}, "inputs": {}},
+    ],
+    ids=["inputs_not_a_dict", "inputs_empty"],
+)
+def test_a_malformed_milp_basis_is_not_done(basis):
+    note = _files_note(want={}, basis=("m/basis.json", {"k": 1}))
+    read_ = {"data": {"m/basis.json": json.dumps(basis).encode()}, "after_files": {}}
+    assert job_readback._files_not_done(note, read_) == ["m/basis.json"]
+
+
+def test_unsorted_paths_not_done_are_reported_sorted():
+    note = {
+        "tool": "campus_apply_gfm_settings",
+        "files": {},
+        "plan": {"want": {"z": "h", "a": "h"}},
+    }
+    got = job_readback.classify(note, {"data": {}, "after_files": {}})
+    assert got["paths_not_done"] == ["a", "z"]
+
+
+def test_a_milp_start_in_the_same_instant_as_the_call_is_completed():
+    view = {"started_at": 5.0, "project": "P", "state": "running"}
+    rec = object()
+
+    class _P:
+        name = "P"
+
+    note = {
+        "tool": "campus_start_milp",
+        "plan": {"want": {}, "basis": ("m/b.json", {})},
+        "record": None,
+        "view": None,
+        "at": 5.0,
+        "project": _P,
+        "files": {},
+    }
+    basis = json.dumps({"settings": {}, "inputs": {"a": _sha_of(b"x")}}).encode()
+    read_ = {
+        "record": rec,
+        "view": view,
+        "data": {"m/b.json": basis, "m/a": b"x"},
+        "after_files": {"m/b.json": "1", "m/a": "2"},
+    }
+    assert job_readback.classify(note, read_)["outcome"] == "completed"
+    read_["view"] = {**view, "started_at": 4.9}
+    assert job_readback.classify(note, read_)["outcome"] != "completed"
+
+
+def _sha_of(data):
+    return job_readback._sha(data)
+
+
+def test_a_failed_start_carries_its_reason():
+    note = {
+        "tool": "campus_apply_island_cuts",
+        "record": None,
+        "view": None,
+        "at": 1.0,
+        "project": type("P", (), {"name": "P"}),
+    }
+    got = job_readback.classify(note, {"record": None, "view": None})
+    assert got == {"outcome": "failed", "reason": "not_as_requested"}
+
+
+def test_a_view_of_a_never_started_thread_has_not_exited():
+    stub = type("P", (), {"name": "P"})
+    record = _record(
+        stub, state="cancelled", thread=threading.Thread(target=lambda: None)
+    )
+    assert job_readback._view(record, lambda _r: False)["exited"] is False
+
+
+def test_a_job_that_ended_by_itself_with_stop_set_is_partial():
+    rec = object()
+    note = {
+        "tool": "campus_cancel_island_cuts",
+        "view": {"running": True},
+        "record": rec,
+    }
+    view = {"state": "running", "running": False, "stop": True, "exited": False}
+    got = job_readback.classify(note, {"record": rec, "view": view})
+    assert got["outcome"] == "partial"
+
+
+def test_a_refused_milp_start_watches_the_run_milp_dir(hub, monkeypatch):
+    _db, _user, project = hub
+    _milp_inputs(project, monkeypatch)
+    monkeypatch.setattr(
+        ce,
+        "_settings",
+        lambda *a, **k: (_ for _ in ()).throw(HTTPException(409, "busy")),
+    )
+    note = _note("campus_start_milp")
+    assert note["refused"] and "files" in note["before"]
+
+
+# ── GK B (91) P3: a non-FileNotFoundError OSError is uncertain, classify never raises ──
+
+
+def test_a_permission_error_reading_a_watched_directory_is_uncertain(hub, monkeypatch):
+    _db, _user, project = hub
+    d = _milp_inputs(project, monkeypatch)
+    note = _note("campus_start_milp")
+    ce._prepare_milp_dir(d, _settings(project))
+    _milp_record(project)
+
+    def denied(*_a, **_k):
+        raise PermissionError("denied")
+
+    monkeypatch.setattr(job_readback, "_dir_files", denied)
+    got = _verdict(note)
+    assert (got["outcome"], got["reason"]) == ("uncertain", "readback_failed")
+
+
+@pytest.mark.parametrize("tool", sorted(TOOLS))
+@pytest.mark.parametrize(
+    "read_", [None, {}, {"error": "x"}, {"rows": 1}, {"data": None}]
+)
+def test_classify_never_raises_on_a_malformed_read(tool, read_):
+    for note_ in (None, {"tool": tool}, {"tool": tool, "error": True}):
+        job_readback.classify(note_, read_)
