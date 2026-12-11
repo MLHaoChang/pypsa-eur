@@ -613,6 +613,71 @@ def test_a_capacity_computation_that_changed_another_row_is_not_completed(ran):
     assert _verdict(note)["paths_not_done"] == ["run/capacity.csv"]
 
 
+def test_a_float_the_service_re_reads_one_ulp_away_is_not_another_row_changed(ran):
+    """The service re-reads and re-writes the rows it does not touch; pandas'
+    default CSV parser moves some doubles by one ulp each way. That drift
+    (a solve-dependent flake in CI) is not an edit of another row."""
+    drifting = 236.48294996003634  # parse(repr(parse(repr(x)))) != parse(repr(x))
+
+    def seed(df):
+        mask = (df["bus"] != "BUS_16") | (df["kind"] != "load")
+        df.loc[mask.idxmax(), "dc_estimate_mw"] = drifting
+
+    _rewrite(ran, "run/capacity.csv", seed)
+    note = _note("gridspine_compute_capacity", bus="BUS_16", kind="load")
+    gs.compute_capacity(ran, "BUS_16", "load")
+    assert _verdict(note)["outcome"] == "completed"
+
+
+def _other_capacity_row(df):
+    return ((df["bus"] != "BUS_16") | (df["kind"] != "load")).idxmax()
+
+
+def _edit_other_capacity(ran, edit):
+    note = _note("gridspine_compute_capacity", bus="BUS_16", kind="load")
+    gs.compute_capacity(ran, "BUS_16", "load")
+    _rewrite(ran, "run/capacity.csv", edit)
+    return _verdict(note)
+
+
+def test_a_one_in_a_million_edit_of_another_capacity_row_is_not_completed(ran):
+    def edit(df):
+        df.loc[_other_capacity_row(df), "dc_estimate_mw"] *= 1 + 1e-6
+
+    assert _edit_other_capacity(ran, edit)["paths_not_done"] == ["run/capacity.csv"]
+
+
+def test_a_deleted_untouched_capacity_row_is_not_completed(ran):
+    def edit(df):
+        df.drop(_other_capacity_row(df), inplace=True)
+
+    assert _edit_other_capacity(ran, edit)["paths_not_done"] == ["run/capacity.csv"]
+
+
+def test_an_added_capacity_row_is_not_completed(ran):
+    def edit(df):
+        row = df.loc[[_other_capacity_row(df)]].copy()
+        row["hour"] = int(df["hour"].max()) + 1
+        df.loc[len(df)] = row.iloc[0]
+
+    assert _edit_other_capacity(ran, edit)["paths_not_done"] == ["run/capacity.csv"]
+
+
+def test_the_untouched_rows_compare_by_key_column_and_value():
+    same = R._same_records
+    row = {"a": 1.0, "b": "x"}
+    assert same({1: row}, {1: dict(row)})
+    assert not same({1: row}, {})  # a deleted row
+    assert not same({}, {1: row})  # an added row
+    assert not same({1: row}, {2: row})  # another key
+    assert not same({1: row}, {1: {"a": 1.0}})  # a missing column
+    assert not same({1: row}, {1: {"a": 1.0, "c": "x"}})  # another column
+    assert not same({1: row}, {1: {"a": 1.0, "b": "y"}})  # another text value
+    assert not same({1: {"a": 1}}, {1: {"a": 1.0000001}})  # an int is not a float
+    assert same({1: {"a": 1.0}}, {1: {"a": 1.0 + 1e-12}})
+    assert not same({1: {"a": 1.0}}, {1: {"a": 1.0 + 1e-6}})
+
+
 def test_a_capacity_bundle_copy_without_the_ac_row_is_not_completed(ran):
     note = _note("gridspine_compute_capacity", bus="BUS_16", kind="load")
     gs.compute_capacity(ran, "BUS_16", "load")
@@ -705,6 +770,41 @@ def test_an_assessment_bundle_copy_with_another_facility_is_not_completed(ran):
 
     _rewrite(ran, rel, change)
     assert _verdict(note)["paths_not_done"] == [rel]
+
+
+def _other_assessment(ran, edit):
+    gs.assess_facility(ran, {**FACILITY, "load_mw": 50.0})
+    note = _assess()
+    gs.assess_facility(ran, FACILITY)
+    _rewrite(ran, "run/connection.csv", edit)
+    return _verdict(note)
+
+
+def test_a_float_re_read_one_ulp_away_in_another_assessment_is_not_a_change(ran):
+    drifting = 236.48294996003634
+    gs.assess_facility(ran, {**FACILITY, "load_mw": 50.0})
+
+    def seed(df):
+        df.loc[df["load_mw"] == 50.0, "onsite_mw"] = drifting
+
+    _rewrite(ran, "run/connection.csv", seed)
+    note = _assess()
+    gs.assess_facility(ran, FACILITY)
+    assert _verdict(note)["outcome"] == "completed"
+
+
+def test_a_one_in_a_million_edit_of_another_assessment_is_not_completed(ran):
+    def edit(df):
+        df.loc[df["load_mw"] == 50.0, "load_pf"] *= 1 + 1e-6
+
+    assert _other_assessment(ran, edit)["paths_not_done"] == ["run/connection.csv"]
+
+
+def test_a_deleted_row_of_another_assessment_is_not_completed(ran):
+    def edit(df):
+        df.drop(df[df["load_mw"] == 50.0].index[:1], inplace=True)
+
+    assert _other_assessment(ran, edit)["paths_not_done"] == ["run/connection.csv"]
 
 
 def test_an_assessment_the_service_refuses_reads_failed(ran):
