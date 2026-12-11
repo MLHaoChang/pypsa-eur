@@ -12,22 +12,22 @@ templates:
 opening_request: Walk me through the full data-centre study, stage by stage, starting with what we know and what we assumed.
 steps:
 - id: inputs
-  title: Inputs
+  title: Inputs and assumptions
   done_when: 'The user has seen what is known and what is assumed, each gap is filled from a listed source or accepted as assumed, and the candidates are picked. Gate rules (eh_datacenter chain inputs): dc.chain.template, dc.chain.inputs.record.'
 - id: load
-  title: Load
+  title: Load and load-side BESS
   done_when: 'The user has seen the raw and the smoothed load and the battery requirement it sets. Gate rules (eh_datacenter chain load): dc.chain.load.upstream, dc.chain.load.record.'
 - id: time-base
   title: Time base
   done_when: 'The user has seen how the year is represented, its fidelity score and the stress cases. Gate rules (eh_datacenter chain time_base): dc.chain.time_base.upstream, dc.chain.time_base.record.'
 - id: reliability
-  title: Reliability
+  title: Reliability (RAM)
   done_when: 'The user has heard the availability against the target and each single point of failure in a sentence. Gate rules (eh_datacenter chain ram): dc.chain.ram.upstream, dc.chain.ram.record.'
 - id: plan
-  title: Plan
+  title: Capacity planning
   done_when: 'The user has compared the mixes and the chosen mix is recorded. Gate rules (eh_datacenter chain planning): dc.chain.planning.upstream, dc.chain.planning.record.'
 - id: operate
-  title: Operate
+  title: Resilient dispatch
   done_when: 'The user has seen the normal and the bad day and each contingency''s verdict. Gate rules (eh_datacenter chain dispatch): dc.chain.dispatch.upstream, dc.chain.dispatch.record.'
 - id: dynamics
   title: Dynamics
