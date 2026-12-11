@@ -13,8 +13,6 @@ values read from a report); "mixed:<a>+<b>" combines two columns;
 "derived" metrics are computed from other metrics only.
 """
 
-import pandas as pd
-
 from harness import grid_readiness_calculations as readiness
 from harness import time_to_power_calculations as time_to_power
 from harness import investment_calculations as investment
