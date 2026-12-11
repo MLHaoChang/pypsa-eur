@@ -671,14 +671,6 @@ def _effective_grid_code(row, requested: str | None) -> str | None:
     return grid_code_setting.resolve(row).get("id")
 
 
-#: `sizing_loop_runner.refusals` lines in the words the app uses for the setting (walkthrough bug 05).
-_PLAIN_REFUSALS: dict[str, str] = {}
-
-
-def _plain_refusal(line: str) -> str:
-    return next((v for k, v in _PLAIN_REFUSALS.items() if line.startswith(k)), line)
-
-
 def _intent_inputs(row, project, network, config, req: dict | None = None, link: str | None = None,
                    grid_code: str | None = None):
     """`intent_inputs.resolve` (or, without `req`, `defaults`) on the project's own ramp limit (the grid-readiness
@@ -775,7 +767,7 @@ def post_intent_comparison(
         _check_inputs(network, SizingInputs(**inputs))
         if refusals(config):
             # Each line opens with its setting's label (UX 2): no "cannot run" prefix.
-            raise HTTPException(422, " ".join(_plain_refusal(line) for line in refusals(config)))
+            raise HTTPException(422, " ".join(refusals(config)))
         for spec in body.intents:
             grid_code_warnings(spec, profile)
     except intent_inputs.IntentInputsRefusal as exc:
@@ -786,6 +778,13 @@ def post_intent_comparison(
     held = ("link", "ramp_mw_per_min", "envelope", "pq")
     used = {"values": {k: resolved.get(k) for k in held} | {"xr": inputs["xr"]}, "sources": sources}
 
+    # DC 10a: the fingerprint a picked row's control-settings sheet carries (`chosen_sheet`).
+    from services.compare import chosen_sheet
+
+    fingerprint = chosen_sheet.fingerprint(
+        network_sha256=network_sha256, grid_code=_effective_grid_code(row, body.grid_code),
+        request={"intents": [s.model_dump() for s in body.intents], "critical_mw": body.critical_mw,
+                 "used": used["values"]})
     # DC coherence C#18: every intent's solves read one private copy of the project's solve sidecars (the island
     # config and its cuts, the template marker, the grid limits), as the front does (C#02); the digests of that
     # copy are the basis `sidecars_changed` reads the result's staleness against. Once the job has started its
@@ -794,6 +793,8 @@ def post_intent_comparison(
     import shutil
 
     from services.adequacy.front_runner import _snapshot_sidecars
+
+    snap, digests = _snapshot_sidecars(project.directory)
 
     def work(stop, on_progress):
         try:
@@ -804,14 +805,6 @@ def post_intent_comparison(
             if snap:
                 shutil.rmtree(snap, ignore_errors=True)
 
-    # DC 10a: the fingerprint a picked row's control-settings sheet carries (`chosen_sheet`).
-    from services.compare import chosen_sheet
-
-    fingerprint = chosen_sheet.fingerprint(
-        network_sha256=network_sha256, grid_code=_effective_grid_code(row, body.grid_code),
-        request={"intents": [s.model_dump() for s in body.intents], "critical_mw": body.critical_mw,
-                 "used": used["values"]})
-    snap, digests = _snapshot_sidecars(project.directory)
     started = False
     try:
         out = intent_jobs.start(project.uuid, body.intents, work, inputs=used, fingerprint=fingerprint,

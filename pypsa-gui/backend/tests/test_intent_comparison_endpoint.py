@@ -158,7 +158,10 @@ def test_second_start_while_running_is_409_and_abort_stops_with_aborted_rows(
     name = api_project()
     started = threading.Event()
 
+    dirs = []
+
     def fake_run(network, config, inp, stop_event=None, **kw):
+        dirs.append(kw.get("storage_dir"))
         started.set()
         assert stop_event.wait(10)
         return {"status": "aborted", "verdict": "aborted during round 1", "final": None}
@@ -181,6 +184,7 @@ def test_second_start_while_running_is_409_and_abort_stops_with_aborted_rows(
     assert _post(client, name, [{"intent": "A"}, {"intent": "B"}]).status_code == 409
     # C#18 (GK A C18-2): the refused start leaves no sidecar copy behind; the running one keeps its own.
     assert len(snaps) == 2 and snaps[0][0] != snaps[1][0]
+    assert dirs == [snaps[0][0]]  # the loop solves on the running job's own copy
     assert pathlib.Path(snaps[0][0]).is_dir() and not pathlib.Path(snaps[1][0]).exists()
     assert client.post(URL.format(name) + "/abort").json()["aborting"] is True
     done = _wait(client, name)
