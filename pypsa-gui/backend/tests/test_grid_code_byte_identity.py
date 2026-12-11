@@ -47,13 +47,13 @@ def _takes_project() -> bool:
 
 MASTER = {
     None: {
-        "scorecard": "da2076eb94f7dbd0ae85666b37ad42a4c858312745da2f839e5b9dea2cabddba",
-        "chapter": "92b2a9431b36018ed00b5b4e8ae7482dc507fd52be62572dd27aeb9fe5767100",
+        "scorecard": "d9edeefac398c235cf869cecf7efe5602cbe57f612d882688f0577766367f901",
+        "chapter": "5d5e8da25294eac75de2b90e83b0d5931630ceb89ba9dcbe8afa367fcd4218aa",
         "settings": "94c9abea905204f610365f212c1c2a80f2ab3578520fd460813fe1ab5e64b67f",
     },
     "us_ieee2800_nerc": {
-        "scorecard": "64edfb47ba43f4278dd50a38a1148b071d72ed73d5558f61734ef393fc0b0a92",
-        "chapter": "d26fae7917be3baf4fcd01d9ed57acf59eec589f30d9f153167caf3416b74cab",
+        "scorecard": "13aed51814991fbdbdf80e7cb4538789523211cf734e6e4a97d215f49bf12147",
+        "chapter": "f6ce5f70ec1c97bb2252c2de14e343a1de87e739c03fbc0a38c32508b6804705",
         "settings": "94c9abea905204f610365f212c1c2a80f2ab3578520fd460813fe1ab5e64b67f",
     },
 }
