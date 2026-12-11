@@ -11,7 +11,8 @@ import type { ReactNode } from 'react'
 import { nk } from '../utils/queryKeys'
 import { simulationApi } from '../api/simulation'
 import type { SimulationStatus } from '../api/types'
-import { RESULTS_STATUS_IDLE_POLL_MS, solveSeen, useResultsStatus } from './useResultsStatus'
+import { RESULTS_STATUS_IDLE_POLL_MS, refreshCue, solveSeen, useResultsStatus } from './useResultsStatus'
+import { useSimulationStore } from '../store/simulationStore'
 
 const status = (over: Partial<SimulationStatus>): SimulationStatus => ({
   running: false, status: 'completed', condition: 'optimal', objective: 12000, solve_time: 3.48,
@@ -49,6 +50,7 @@ describe('useResultsStatus (template-e2e 51)', () => {
     await waitFor(() => expect(hook.result.current.data?.objective).toBe(24000))
     expect(calls('Demo', 'results')).toBe(1)
     expect(calls('Demo', 'flow')).toBe(1)
+    expect(hook.result.current.refreshed).toBe('Updated from the latest solve.')
     // The same solve on the next idle poll refreshes nothing again.
     await act(async () => { await vi.advanceTimersByTimeAsync(RESULTS_STATUS_IDLE_POLL_MS + 50) })
     expect(calls('Demo', 'results')).toBe(1)
@@ -61,10 +63,52 @@ describe('useResultsStatus (template-e2e 51)', () => {
     getStatus.mockRejectedValueOnce(new Error('connection refused'))
     await act(async () => { await vi.advanceTimersByTimeAsync(RESULTS_STATUS_IDLE_POLL_MS + 50) })
     expect(calls('Demo', 'results')).toBe(0)
-    // Back up with the saved solve.
-    getStatus.mockResolvedValue(status({}))
+    // Back up, holding no solve: the unsaved one is gone.
+    getStatus.mockResolvedValue(status({ status: 'idle', condition: null, objective: null, solve_time: null, dispatch: 'none' }))
     await act(async () => { await vi.advanceTimersByTimeAsync(RESULTS_STATUS_IDLE_POLL_MS + 50) })
     await waitFor(() => expect(calls('Demo', 'results')).toBe(1))
+    expect(calls('Demo', 'flow')).toBe(1)
+    expect(hook.result.current.refreshed).toBe('Updated: the server no longer holds a solve for this project.')
+  })
+})
+
+describe('useResultsStatus cue (UX plan point 2)', () => {
+  beforeEach(() => { vi.useFakeTimers({ shouldAdvanceTime: true }) })
+  afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); useSimulationStore.setState({ status: 'idle' }) })
+
+  it('this page\'s own run refreshes without the cue', async () => {
+    const getStatus = vi.spyOn(simulationApi, 'getStatus').mockResolvedValue(status({ running: true, status: 'running' }))
+    useSimulationStore.setState({ status: 'running' })
+    const { hook, calls } = setup()
+    await waitFor(() => expect(hook.result.current.data?.running).toBe(true))
+    getStatus.mockResolvedValue(status({ objective: 24000 }))
+    await act(async () => { await vi.advanceTimersByTimeAsync(1600) })
+    await waitFor(() => expect(calls('Demo', 'results')).toBe(1))
+    expect(hook.result.current.refreshed).toBeNull()
+  })
+
+  it('the cue clears after its timeout and on the next interaction', async () => {
+    const getStatus = vi.spyOn(simulationApi, 'getStatus').mockResolvedValue(status({}))
+    const { hook } = setup()
+    await waitFor(() => expect(hook.result.current.data?.objective).toBe(12000))
+    getStatus.mockResolvedValue(status({ objective: 24000 }))
+    await act(async () => { await vi.advanceTimersByTimeAsync(RESULTS_STATUS_IDLE_POLL_MS + 50) })
+    await waitFor(() => expect(hook.result.current.refreshed).not.toBeNull())
+    act(() => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab' })) })
+    expect(hook.result.current.refreshed).toBeNull()
+    getStatus.mockResolvedValue(status({ objective: 36000 }))
+    await act(async () => { await vi.advanceTimersByTimeAsync(RESULTS_STATUS_IDLE_POLL_MS + 50) })
+    await waitFor(() => expect(hook.result.current.refreshed).not.toBeNull())
+    await act(async () => { await vi.advanceTimersByTimeAsync(10_050) })
+    expect(hook.result.current.refreshed).toBeNull()
+  })
+})
+
+describe('refreshCue', () => {
+  it('names the run by when it finished, never by an id', () => {
+    expect(refreshCue(status({ solved_at: '2026-12-11T18:55:16Z' }))).toMatch(/^Updated from the solve that finished 11 Dec, \d\d:55\.$/)
+    expect(refreshCue(status({}))).toBe('Updated from the latest solve.')
+    expect(refreshCue(status({ status: 'idle', dispatch: 'none', objective: null }))).toBe('Updated: the server no longer holds a solve for this project.')
   })
 })
 
@@ -80,6 +124,12 @@ describe('solveSeen', () => {
   it('a backend that forgot its solve (restart, status back to idle) is seen', () => {
     expect(solveSeen(status({}), status({ status: 'idle', condition: null, objective: null, solve_time: null, dispatch: 'none' }))).toBe(true)
     expect(solveSeen(status({ status: 'idle', dispatch: 'none', objective: null }), status({ status: 'idle', dispatch: 'none', objective: null }))).toBe(false)
+  })
+  it('a solve that failed after a fresh one is seen', () => {
+    expect(solveSeen(status({}), status({ status: 'failed', condition: 'infeasible', dispatch: 'none', objective: null }))).toBe(true)
+  })
+  it('a solve starting is not (the figures refresh when it ends)', () => {
+    expect(solveSeen(status({}), status({ running: true, status: 'running', condition: null, objective: null, solve_time: null }))).toBe(false)
   })
   it('leaving running is seen even when the id repeats', () => {
     expect(solveSeen(status({ running: true, status: 'running' }), status({}))).toBe(true)

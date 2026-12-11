@@ -423,7 +423,7 @@ export default function Results() {
   // Used by every tab — fetched once here, propagated via props so they don't
   // each issue their own poll. It also polls while idle, so a solve this page
   // did not start refreshes the results (template-e2e 51).
-  const { data: status } = useResultsStatus(currentProject)
+  const { data: status, refreshed } = useResultsStatus(currentProject)
   // Which solve the results answer from (template-e2e 58): the Summary's own read, shared by its key, so
   // the header names the study's solve when the results are the study's, never "not run yet" beside them.
   const { data: decomposition } = useQuery({
@@ -834,6 +834,10 @@ export default function Results() {
                 {status.solve_time != null ? ` · ${status.solve_time.toFixed(2)} s` : ''}
               </span>
             )}
+            {/* A solve this page did not run refreshed the figures (template-e2e 51). */}
+            <span role="status" className="text-[11px] text-muted" data-testid="results-refreshed-cue">
+              {!discussedRun && refreshed}
+            </span>
           </>
         }
       />
