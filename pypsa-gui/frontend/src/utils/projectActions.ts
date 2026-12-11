@@ -227,6 +227,22 @@ export async function abortRunningSim(): Promise<boolean> {
   return false
 }
 
+/**
+ * Delete a project (template-e2e 60). Deleting the OPEN project stops its
+ * run first, as a project switch does: the backend refuses (409) a delete
+ * while the project's own context runs a study, and the confirm has already
+ * said the open project closes now. Deleting any other project never stops
+ * this one's run.
+ */
+export async function deleteProjectStoppingItsRun(
+  id: string, cascade: boolean, isOpenProject: boolean,
+): Promise<{ deleted: string[]; failed: string[] }> {
+  if (isOpenProject && !(await abortRunningSim())) {
+    throw new Error('Could not abort the running simulation. Try again in a moment.')
+  }
+  return projectsApi.delete(id, cascade)
+}
+
 // Result of the shared instant-switch flow. Callers map this to their own
 // toast / appLog conventions (which differ across the four entry points).
 //   'switched'  — `target` is now the active project (instant if its cache was

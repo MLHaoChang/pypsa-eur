@@ -25,6 +25,17 @@ from services.vintage_service import (
 router = APIRouter()
 
 
+def _refuse_during_study(action: str) -> None:
+    """409 while a study runs on the network this write lands in.
+
+    `eh_study` and `mc` are not live-network studies, so the middleware's
+    study gate lets `/api/network/*` through for them, and the chat tools call
+    these handlers past the middleware anyway (template-e2e 60). The check
+    reads the request's own context, the one `get_network()` writes to.
+    """
+    PyPSAService.refuse_if_study_running(action)
+
+
 class PeriodBound(BaseModel):
     """
     One row in the per-period bounds editor. Either field may be omitted
@@ -100,6 +111,7 @@ def update_vintage_bounds(component_class: str, name: str, payload: VintageBound
             detail=f"Unsupported component class: {component_class}. "
                    f"Supported: {sorted(SUPPORTED_COMPONENTS.keys())}",
         )
+    _refuse_during_study("change capacity bounds")
     n = PyPSAService.get_network()
     spec = SUPPORTED_COMPONENTS[component_class]
     df = getattr(n, spec["attr"], None)
@@ -169,6 +181,7 @@ def remove_vintage_bounds(component_class: str, name: str):
             status_code=400,
             detail=f"Unsupported component class: {component_class}",
         )
+    _refuse_during_study("clear capacity bounds")
     n = PyPSAService.get_network()
     with PyPSAService.get_lock():
         removed = delete_bounds_for_asset(n, component_class, name)
@@ -202,6 +215,7 @@ def cleanup_orphan_vintages():
     a clean network is a no-op that returns zeros across the board.
     """
     import re
+    _refuse_during_study("clean up capacity bounds")
     n = PyPSAService.get_network()
     # Tightened pattern — original `^.+@\d{4}$` matched legitimate user-named
     # assets like "Solar Farm @2030" (a human label with deliberate spacing).

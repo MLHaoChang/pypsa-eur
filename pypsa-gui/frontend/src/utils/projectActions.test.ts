@@ -408,6 +408,57 @@ describe('abortRunningSim with a Guided study (template-e2e 25)', () => {
   })
 })
 
+describe('deleteProjectStoppingItsRun (template-e2e 60)', () => {
+  async function setup(study: 'running' | 'idle', stops = true) {
+    const { resultsApi, simulationApi } = await import('../api/simulation')
+    const mod = await import('./projectActions')
+    let aborted = false
+    const spies = [
+      vi.spyOn(resultsApi, 'getEhStudy').mockImplementation(async () => (
+        { status: study === 'running' && !(aborted && stops) ? 'running' : 'aborted' } as never)),
+      vi.spyOn(resultsApi, 'abortEhStudy').mockImplementation(async () => {
+        aborted = true
+        return { status: 'x', aborting: true }
+      }),
+      vi.spyOn(simulationApi, 'getLockStatus').mockResolvedValue({ lock_held: false, worker_alive: false }),
+      vi.spyOn(projectsApi, 'delete').mockResolvedValue({ deleted: ['p'], failed: [] }),
+    ]
+    spies.forEach(x => x.mockClear()) // an earlier test's spy on the same method keeps its calls
+    return { mod, abort: spies[1], del: spies[3], restore: () => spies.forEach(x => x.mockRestore()) }
+  }
+
+  it('stops the open project\'s study, then deletes', async () => {
+    const { mod, abort, del, restore } = await setup('running')
+    try {
+      await expect(mod.deleteProjectStoppingItsRun('p', false, true)).resolves.toEqual({ deleted: ['p'], failed: [] })
+      expect(abort).toHaveBeenCalledTimes(1)
+      expect(abort.mock.invocationCallOrder[0]).toBeLessThan(del.mock.invocationCallOrder[0])
+      expect(del).toHaveBeenCalledWith('p', false)
+    } finally { restore() }
+  })
+
+  it('never stops the run to delete another project', async () => {
+    const { mod, abort, del, restore } = await setup('running')
+    try {
+      await mod.deleteProjectStoppingItsRun('q', true, false)
+      expect(abort).not.toHaveBeenCalled()
+      expect(del).toHaveBeenCalledWith('q', true)
+    } finally { restore() }
+  })
+
+  it('deletes nothing when the run will not stop', async () => {
+    vi.useFakeTimers()
+    const { mod, del, restore } = await setup('running', false)
+    try {
+      const out = mod.deleteProjectStoppingItsRun('p', false, true)
+      const settled = expect(out).rejects.toThrow('Could not abort the running simulation. Try again in a moment.')
+      await vi.advanceTimersByTimeAsync(61_000)
+      await settled
+      expect(del).not.toHaveBeenCalled()
+    } finally { restore(); vi.useRealTimers() }
+  })
+})
+
 // project-viewer-role 08: the lock route refuses a viewer with 403
 // `project_view_only`; that is the viewer reason, not "another user".
 describe('acquire lock refused for a viewer', () => {

@@ -3,11 +3,24 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import type { ProjectInfo } from '../../api/types'
 
-const api = vi.hoisted(() => ({ rename: vi.fn(), del: vi.fn(), reset: vi.fn() }))
+const api = vi.hoisted(() => ({ rename: vi.fn(), del: vi.fn(), reset: vi.fn(), stopRun: vi.fn(), toastError: vi.fn() }))
 vi.mock('../../api/projects', () => ({ projectsApi: { delete: api.del } }))
 vi.mock('../../api/client', () => ({ default: { post: api.rename }, formatApiDetail: (d: unknown, f: string) => (typeof d === 'string' ? d : f) }))
 vi.mock('../../api/network', () => ({ networkApi: { resetNetwork: api.reset } }))
-vi.mock('../ScenariosPanel', () => ({ describeDescendants: (_d: unknown, n: string) => `'${n}' has children. Delete it and all of them?` }))
+vi.mock('../ScenariosPanel', () => ({
+  describeDescendants: (_d: unknown, n: string) => `'${n}' has children. Delete it and all of them?`,
+  isDescendantsRefusal: (d: unknown) => !!d && typeof d === 'object' && 'descendants' in d,
+}))
+// The helper is tested in `projectActions.deleteProject.test.ts`; here only
+// whether the dialog asks it to stop the open project's run.
+vi.mock('../../utils/projectActions', () => ({
+  invalidateNetworkQueries: vi.fn(),
+  deleteProjectStoppingItsRun: (id: string, cascade: boolean, isOpen: boolean) => {
+    api.stopRun(isOpen)
+    return api.del(id, cascade)
+  },
+}))
+vi.mock('react-hot-toast', () => ({ default: { error: api.toastError, success: vi.fn() } }))
 
 import { useUIStore } from '../../store/uiStore'
 import { cardActions, DeleteProjectDialog, InlineRename, ProjectCardMenu, renameRefusal } from './ProjectCardMenu'
@@ -99,10 +112,30 @@ describe('DeleteProjectDialog', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Delete' }))
     await waitFor(() => expect(onClose).toHaveBeenCalled())
     expect(api.del).toHaveBeenCalledWith('p1', false)
+    expect(api.stopRun).toHaveBeenCalledWith(true)
     expect(useUIStore.getState().currentProject).toBeNull()
   })
+  it('never stops the open project\'s run to delete another project', async () => {
+    useUIStore.setState({ currentProject: 'Beta' })
+    api.del.mockResolvedValue({ deleted: ['Alpha'], failed: [] })
+    wrap(<DeleteProjectDialog project={P} onClose={vi.fn()} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }))
+    await waitFor(() => expect(api.del).toHaveBeenCalledWith('p1', false))
+    expect(api.stopRun).toHaveBeenCalledWith(false)
+  })
+  it('shows a study refusal in its own words, not as the cascade prompt', async () => {
+    // template-e2e 60: every 409 used to open "Delete all".
+    const sentence = "Cannot delete 'Alpha' while the Guided study is running. Wait for it to finish, or abort it."
+    api.del.mockRejectedValueOnce({ response: { status: 409, data: { detail: sentence } } })
+    const onClose = vi.fn()
+    wrap(<DeleteProjectDialog project={P} onClose={onClose} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }))
+    await waitFor(() => expect(api.toastError).toHaveBeenCalledWith(`Delete failed: ${sentence}`))
+    expect(onClose).toHaveBeenCalled()
+    expect(screen.queryByRole('button', { name: 'Delete all' })).toBeNull()
+  })
   it('asks again when the project has child scenarios', async () => {
-    api.del.mockRejectedValueOnce({ response: { status: 409, data: { detail: {} } } })
+    api.del.mockRejectedValueOnce({ response: { status: 409, data: { detail: { error_kind: 'descendants_exist', descendants: ['Kid'] } } } })
     wrap(<DeleteProjectDialog project={P} onClose={vi.fn()} />)
     fireEvent.click(screen.getByRole('button', { name: 'Delete' }))
     expect(await screen.findByText(/has children/)).toBeTruthy()
