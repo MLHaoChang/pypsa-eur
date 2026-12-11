@@ -154,7 +154,7 @@ STAMP_FILE = "study_solve.json"
 def run_id(record: dict | None) -> str | None:
     """The study run's id, "study:<started_at>" (the run record's own start stamp); None without one."""
     started = (record or {}).get("started_at")
-    return f"study:{started!r}" if isinstance(started, (int, float)) else None
+    return f"study:{started}" if isinstance(started, (int, float)) else None
 
 
 def _sha256(path) -> str:
