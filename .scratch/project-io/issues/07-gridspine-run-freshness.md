@@ -1,6 +1,6 @@
 # 07 A planning study's run reads stale after an edit
 
-Status: ready-for-agent
+Status: done
 Model: claude-opus-5-5
 Review: GK A
 Blocked by: none
@@ -9,3 +9,10 @@ Size: L
 Area: GK A (engine). `gridspine/drivers/status.py` `stage_status` judges a run by which files are present; `gridspine_service.update_config` rewrites `config.json` and leaves `gridspine/run/` alone. So a planning study's run reads "completed" after an edit to its config or network, in place or after a copy (bundle, Save-As: issue 01 carries `run/` byte-equal and marks nothing current). A run should record what it was computed from, and the status should read stale when that no longer matches.
 
 Journey fit: run → wait → results for planning projects, Guided and Expert; hand-off from setup (config edits) to results.
+
+## Done
+
+- `gridspine/drivers/freshness.py`: `run_inputs(config)` is a path-free record (config values; content sha256 of the overlay and source files). `run_study` writes it to `run/inputs.json` before any stage.
+- `stage_status(outdir, inputs=...)` adds `freshness` (`current` / `stale` / `unknown` for a run without a record) and `stale_inputs`; `status` stays the run's own; a stale run is not `resumable`.
+- `gridspine_service.get_stage_status` and `run_study_dir` judge against the config, overlay and sources as they are now.
+- Follow-ups not built here: a stale badge in the GridspinePanel / AppHeader (UI), `workflow_tools._study_state` switching its mtime check to `freshness` (GK B), the `gridspine_get_stage_status` tool description naming the new fields (harness).

@@ -722,3 +722,52 @@ def test_assessing_is_refused_while_a_study_is_queued(ran, monkeypatch):
     with pytest.raises(HTTPException) as exc:
         gs.assess_facility(row, FACILITY)
     assert exc.value.status_code == 409
+
+
+# --------------------------------------------------------------------------
+# run freshness (project-io 07) — a run reads stale once its inputs change
+# --------------------------------------------------------------------------
+
+def test_a_ran_study_copied_into_a_new_project_reads_current(ran):
+    # `ran` copies one solved study's directory into this test's project, as a
+    # bundle restore or a Save-As does: the same inputs, so the same run.
+    _db, row = ran
+    st = gs.get_stage_status(row)
+    assert (st["status"], st["freshness"], st["stale_inputs"]) == ("completed", "current", [])
+    assert st["resumable"] is True
+
+
+def test_a_config_edit_makes_the_run_read_stale(ran):
+    _db, row = ran
+    gs.update_config(row, {"k": 2})
+    st = gs.get_stage_status(row)
+    assert (st["status"], st["freshness"], st["stale_inputs"]) == ("completed", "stale", ["config"])
+    assert st["resumable"] is False
+
+
+def test_a_config_edit_back_to_the_run_s_values_reads_current_again(ran):
+    _db, row = ran
+    gs.update_config(row, {"k": 2})
+    gs.update_config(row, {"k": 1})
+    assert gs.get_stage_status(row)["freshness"] == "current"
+
+
+def test_a_template_edit_makes_the_run_read_stale(ran):
+    _db, row = ran
+    gs.edit_template_param(row, "G_BUS_32", "h_s", 4.2, "datasheet", "user")
+    st = gs.get_stage_status(row)
+    assert (st["freshness"], st["stale_inputs"]) == ("stale", ["templates_overlay"])
+
+
+def test_a_study_never_run_reads_unknown(study, user_and_db):
+    db, _user = user_and_db
+    row = db.get(Project, uuid.UUID(study["id"]))
+    st = gs.get_stage_status(row)
+    assert (st["status"], st["freshness"]) == ("not started", "unknown")
+
+
+def test_an_unparseable_config_still_answers_with_unknown_freshness(ran):
+    _db, row = ran
+    gs.config_path(row).write_text(json.dumps({"k": 0}))
+    st = gs.get_stage_status(row)
+    assert (st["status"], st["freshness"], st["stale_inputs"]) == ("completed", "unknown", [])
