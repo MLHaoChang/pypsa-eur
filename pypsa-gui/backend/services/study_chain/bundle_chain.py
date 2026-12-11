@@ -84,16 +84,30 @@ def _run_inputs(r: StageRun) -> None:
 
 
 def _member(r: StageRun) -> tuple[dict | None, list[dict]]:
-    from services.adequacy.stress import load_scenarios
-    from services.adequacy.stress_bundle import bundle_for_project
+    """The fork's stress member and the scenarios. On a multi-period network
+    the member is ``{B.BY_PERIOD: {period: member}}``, one per investment
+    period; a bundle the network cannot host is a StepRefused naming the
+    cause and the next action, never an internal error (GK A C1-2)."""
+    from services.adequacy.stress import StressValidationError, load_scenarios
+    from services.adequacy.stress_bundle import bundles_by_period
 
-    scenarios = load_scenarios(pathlib.Path(r.fork_dir))
-    if B.STRESS_MEMBER not in r.overrides:
+    try:
+        scenarios = load_scenarios(pathlib.Path(r.fork_dir))
+        if B.STRESS_MEMBER not in r.overrides:
+            return None, scenarios
+        bundles = bundles_by_period(r.ctx.network, pathlib.Path(r.fork_dir))
+    except (StressValidationError, ValueError) as exc:
+        raise StepRefused(B.bundle_refusal(exc)) from exc
+    want = r.overrides[B.STRESS_MEMBER]
+    picked = {
+        p: next((m for m in b["members"] if m["id"] == want), None)
+        for p, b in bundles.items()
+    }
+    if list(picked) == [None]:
+        return picked[None], scenarios
+    if any(m is None for m in picked.values()):
         return None, scenarios
-    members = bundle_for_project(r.ctx.network, pathlib.Path(r.fork_dir))["members"]
-    return next(
-        (m for m in members if m["id"] == r.overrides[B.STRESS_MEMBER]), None
-    ), scenarios
+    return {B.BY_PERIOD: picked}, scenarios
 
 
 def _run_planning(r: StageRun) -> None:
@@ -153,7 +167,12 @@ def _run_planning(r: StageRun) -> None:
         ledger_keys=r.ledger_keys,
         network_fingerprint=r.network_fingerprint,
         artefacts=[{"kind": "table", "id": artefact_id, "label": "Lifecycle cost"}],
-        assumptions=B.assumptions(r.overrides),
+        assumptions=B.assumptions(r.overrides)
+        + (
+            [B.basis_assumption(member[B.BY_PERIOD])]
+            if member and B.BY_PERIOD in member
+            else []
+        ),
     )
 
 
