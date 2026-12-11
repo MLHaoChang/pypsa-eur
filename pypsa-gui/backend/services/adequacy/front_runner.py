@@ -71,7 +71,7 @@ def front_edited_since(record) -> bool | None:
     if edited is not False:
         return edited
     return sidecars_changed(
-        record.get("project_dir"), ((record.get('result'))).get("sidecar_digests")
+        record.get("project_dir"), (record.get("result") or {}).get("sidecar_digests")
     )
 
 
