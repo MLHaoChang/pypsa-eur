@@ -13,6 +13,7 @@ import { nk } from '../../utils/queryKeys'
 import ResultState from '../../components/ResultState'
 import { Tag } from '../../components/PageKit'
 import { money } from '../DcBackupSection'
+import { productWords } from './investment/marketPackWords'
 import {
   ChartFrame, CHART_HEIGHT, Seg, CHART_GRID, CHART_AXIS, timeAxis, thinRows, ThinNote, CHART_TOOLTIP, yAxisLabel, shortStamp, colourForCarrier,
 } from './shared'
@@ -47,9 +48,6 @@ const HELD_DOWN_LABEL = 'Kept free for down-reserve'
 /** Hatch angle per direction: up and down variants share a colour. */
 const HATCH: Record<'up' | 'down' | 'symmetric', number> = { up: 45, down: -45, symmetric: 90 }
 const DIRECTION_WORD: Record<string, string> = { symmetric: 'Symmetric', up: 'Up', down: 'Down' }
-const KIND_WORD: Record<string, string> = {
-  fast_symmetric: 'Fast, symmetric', secondary: 'Secondary', tertiary: 'Tertiary',
-}
 
 /** `afrr_up` and `afrr_down` are variants of one family. */
 const family = (id: string) => id.replace(/[_-](up|down)$/i, '') || id
@@ -74,7 +72,7 @@ function seriesOf(products: ReserveProduct[]): Series[] {
   for (const p of products) {
     const f = families.indexOf(family(p.id))
     if (f < PALETTE_INDEX.length) {
-      out.push({ key: `p${out.length}`, label: p.id, colour: productColour(f), direction: p.direction, ids: [p.id] })
+      out.push({ key: `p${out.length}`, label: productWords(p), colour: productColour(f), direction: p.direction, ids: [p.id] })
       continue
     }
     const o = other.get(p.direction) ?? {
@@ -187,7 +185,7 @@ export function ReserveSection({ payload }: { payload: ReservesPayload }) {
           <ReserveSummary payload={payload} />
           {directional.length > 0 && notModelled && (
             <p className="text-[11px] text-muted" data-testid="reserve-not-modelled">
-              {directional.map(p => p.id).join(', ')}: {notModelled}
+              {directional.map(productWords).join(', ')}: {notModelled}
             </p>
           )}
         </div>
@@ -324,10 +322,10 @@ function StorageCharts({ storage, snapshots, series }: {
           </p>
           <div className={legendRow}>
             {shown.map(s => (
-              <span key={s.key} className="inline-flex items-center gap-1" data-testid={`reserve-band-${s.label}`}
+              <span key={s.key} className="inline-flex items-center gap-1" data-testid={`reserve-band-${s.ids.length === 1 ? s.ids[0] : s.label}`}
                 data-direction={s.direction}>
                 <Swatch base={base} s={s} />
-                {s.label}{s.ids.length > 1 ? ` (${s.ids.join(', ')})` : ''}
+                <span title={s.ids.join(', ')}>{s.label}</span>
               </span>
             ))}
           </div>
@@ -397,7 +395,6 @@ function ReserveSummary({ payload }: { payload: ReservesPayload }) {
       <thead>
         <tr className="border-b border-border text-muted">
           <th className="py-1 text-left font-normal">Product</th>
-          <th className="py-1 text-left font-normal">Kind</th>
           <th className="py-1 text-left font-normal">Direction</th>
           <th className="py-1 text-right font-normal">Sustain</th>
           <th className="py-1 text-left font-normal pl-3">Source</th>
@@ -410,8 +407,7 @@ function ReserveSummary({ payload }: { payload: ReservesPayload }) {
       <tbody>
         {rows.map(({ p, avg, max, lines }) => (
           <tr key={p.id} className="border-b border-border/40" data-testid={`reserve-row-${p.id}`}>
-            <td className="py-1 font-mono text-text">{p.id}</td>
-            <td className="py-1 text-muted">{KIND_WORD[p.kind] ?? p.kind}</td>
+            <td className="py-1 text-text" title={p.id}>{productWords(p)}</td>
             <td className="py-1 text-muted">{DIRECTION_WORD[p.direction] ?? p.direction}</td>
             <td className="py-1 text-right font-mono text-text">{num(p.sustain_h)}{NBSP}h</td>
             <td className="py-1 pl-3 text-muted" data-testid={`reserve-source-${p.id}`}>
