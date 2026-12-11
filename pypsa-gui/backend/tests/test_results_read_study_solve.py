@@ -857,3 +857,11 @@ def test_the_chooser_selects_exactly_the_default_views(
     monkeypatch.setattr(registry, "resolve_views", lambda scope: chosen)
     rows = client.get("/api/results/workbook/views").json()["views"]
     assert [r["view_id"] for r in rows if r["selected"]] == chosen
+
+
+def test_solved_settings_given_only_a_network_reads_the_live_state(monkeypatch):
+    from routers import results as R
+
+    monkeypatch.setattr(R, "_results_run", lambda: pytest.fail("resolved a run"))
+    monkeypatch.setitem(R._state, "last_solve_settings", {"k": 9})
+    assert R._solved_settings(None, object()) == {"k": 9}
