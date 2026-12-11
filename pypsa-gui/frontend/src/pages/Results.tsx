@@ -830,7 +830,7 @@ export default function Results() {
             {uiMode === 'guided' && !isStudy && <BackToHubResults />}
             {status && !discussedRun && !isStudy && (
               <span className="font-mono text-[11px] text-muted" data-testid="results-solve-pill">
-                {fromStudySolve ? "the reliability study's solve" : status.condition ? solved : 'not run yet'}
+                {status.running ? 'running' : fromStudySolve ? "the reliability study's solve" : status.condition ? solved : 'not run yet'}
                 {status.solve_time != null ? ` · ${status.solve_time.toFixed(2)} s` : ''}
               </span>
             )}
