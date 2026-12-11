@@ -338,7 +338,7 @@ def _start_text(raw, a, state):
     """How the window's first active snapshot gets its starting energy, in words."""
     labelled = raw.get("active") is not None
     if state is None:
-        return "no active time step in the window"
+        return None
     if a > 0 and state[1] and not (labelled and _first_of_period(raw, a)):
         return "the energy at the time step before the window"
     if not state[1]:
@@ -384,7 +384,7 @@ def notes(raw, scope, label):
     )
     return extra + [
         f"Store at {label(raw['bus'])}. Positive power is discharge to the bus and negative power is charging. It uses the {loss}.",
-        f"The window starts from {before}.",
+        f"The window starts from {before}." if positions else "The store has no active time step in the window.",
         f"Fill is against the optimised energy capacity of {shown}."
         if capacity is not None
         else "Fill is against the optimised energy capacity, which is not available.",

@@ -354,3 +354,19 @@ def test_the_asset_route_scales_each_period_by_its_years_the_answer_does_not(mul
     )
     assert lines[2] == "The window starts from the energy at the last time step of its period, because the store cycles within each period."
     assert store.notes(record["raw"], {}, str)[0].startswith("The window covers the investment periods 2030, 2040.")
+
+
+def test_a_missing_value_in_the_window_withholds_every_figure():
+    raw = _raw(P, CARRY)
+    raw["e"][2] = None
+    assert set(_figures(raw)[1].values()) == {"invalid_or_missing_raw_data"}
+    # A missing value outside the requested period does not.
+    assert _figures(raw, period="2030")[1] == {}
+
+
+def test_the_notes_say_when_no_time_step_is_active():
+    raw = _raw([0.0, 0.0, 1.0, -1.0], [0.0, 0.0, 9.0, 9.1], active=[False, False, True, True])
+    assert store.notes(raw, {"period": "2030"}, str)[2] == "The store has no active time step in the window."
+    assert store.notes(raw, {"period": "2040"}, str)[2] == (
+        "The window starts from the initial energy, with no standing loss applied."
+    )
