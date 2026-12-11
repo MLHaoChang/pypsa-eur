@@ -531,6 +531,10 @@ def test_an_unreadable_row_has_one_plain_label_and_no_exception_text():
 def test_values_share_one_format_and_labels_are_sentence_case():
     assert data_gaps._shown(80.123456, "EUR/MWh") == "80.12 EUR/MWh"
     assert data_gaps._shown(3, "MW") == "3 MW"
+    assert data_gaps._shown(12345.6) == "12,350"
+    assert data_gaps._shown(250000.0, "EUR") == "250,000 EUR"
+    assert data_gaps._shown(0.00012345) == "0.0001234"
+    assert data_gaps._shown(1.5) == "1.5"
     assert data_gaps._shown(True) == "yes"
     assert data_gaps._sentence("grid price") == "Grid price"
     assert data_gaps._sentence("PUE at design") == "PUE at design"

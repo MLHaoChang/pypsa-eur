@@ -15,6 +15,8 @@ all read these rows.
 
 from __future__ import annotations
 
+import math
+
 from typing import Any
 from collections.abc import Iterable, Mapping
 
@@ -139,10 +141,21 @@ def _unreadable(source: str, stage: str, why: str) -> dict:
     }
 
 
+def _plain_4sf(value: float) -> str:
+    """4 significant figures, thousands grouped, never an exponent (12345.6 -> "12,350")."""
+    if value != value or value in (float("inf"), float("-inf")):
+        return str(value)
+    r = float(f"{value:.4g}")
+    if r == 0:
+        return "0"
+    places = max(0, 3 - math.floor(math.log10(abs(r))))
+    return f"{r:,.{places}f}".rstrip("0").rstrip(".") if places else f"{r:,.0f}"
+
+
 def _shown(value: Any, unit: Any = None) -> str:
     """One value format for the Expert table: 4 significant figures, then the unit."""
     if isinstance(value, float):
-        text = f"{value:.4g}"
+        text = _plain_4sf(value)
     elif isinstance(value, bool):
         text = "yes" if value else "no"
     else:

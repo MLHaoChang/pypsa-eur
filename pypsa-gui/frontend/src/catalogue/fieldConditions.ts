@@ -84,7 +84,10 @@ export function outOfView(input: ConditionInput): Map<string, string | null> {
   if (component === 'Link') {
     for (const k of [2, 3, 4]) {
       const bus = fs[`bus${k}`] ?? (current[`bus${k}`] as string | undefined) ?? ''
-      if (!bus.trim()) out.set(`efficiency${k}`, `Shown when bus${k} is set`)
+      const stored = current[`efficiency${k}`]
+      // A stored value (not the unused-port default of 1, nor empty/NaN) never disappears silently.
+      const holds = stored !== undefined && stored !== null && stored !== '' && Number.isFinite(Number(stored)) && Number(stored) !== 1
+      if (!bus.trim() && !holds) out.set(`efficiency${k}`, `Shown when ${lower(nameOf(`bus${k}`))} is set`)
     }
   }
   const levels = LEVEL_FIELDS[component]
