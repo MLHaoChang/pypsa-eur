@@ -703,7 +703,9 @@ SETTINGS: tuple[Setting, ...] = (
             "Cooling",
             "How the plant rejects heat: dry coolers, or evaporative with water use.",
             kind="enum",
-            **_opts((("dry", "Dry coolers"), ("evaporative", "Evaporative (uses water)"))),
+            **_opts(
+                (("dry", "Dry coolers"), ("evaporative", "Evaporative (uses water)"))
+            ),
         ),
         "operation",
         {F.DISPATCH: "uses", F.FINANCE: "uses"},

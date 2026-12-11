@@ -21,7 +21,9 @@ def test_a_plant_only_edit_clears_the_solve_and_reads_not_run(
 ):
     from services.flow_service import _run_states
 
-    name = _make(client, tmp_path, monkeypatch, SINGLE, "dc13ui_edit", {"cooling": STORED})
+    name = _make(
+        client, tmp_path, monkeypatch, SINGLE, "dc13ui_edit", {"cooling": STORED}
+    )
     ctx = session_ctx(client)
     status, _ = ctx.network.optimize(solver_name="highs", log_to_console=False)
     assert status == "ok"
