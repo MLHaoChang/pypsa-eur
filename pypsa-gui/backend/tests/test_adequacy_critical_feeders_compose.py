@@ -323,7 +323,8 @@ def test_a_chained_pocket_alone_withholds_the_pass_and_names_the_feeder():
     assert note == (
         "g feeds a must-stay-on bus through another bus with no supply of its "
         "own, which this certification cannot bound. A feeder straight from a "
-        "bus with supply would settle it.")
+        "bus with supply would settle it."
+    )
 
 
 def test_uneven_weights_count_each_loaded_hour_at_its_own_weight():
