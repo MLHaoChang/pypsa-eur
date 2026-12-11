@@ -267,12 +267,17 @@ def test_below_floor_note_past_the_draws_cap_names_no_count():
     assert "16800" not in note
 
 
-@pytest.mark.parametrize("floor,expected_tail", [
-    (2000.0, "at least 2000 draws resolve it"),
-    (2001.0, "even 2000 draws (the most allowed) could not resolve it"),
+@pytest.mark.parametrize("floor,need,expected_tail", [
+    (2000.0, 2000, "at least 2000 draws resolve it"),
+    (2001.0, 2001, "even 2000 draws (the most allowed) could not resolve it"),
 ])
-def test_below_floor_note_at_the_draws_cap_boundary(floor, expected_tail):
+def test_below_floor_note_at_the_draws_cap_boundary(floor, need, expected_tail):
     # 2000 draws resolve a 1 h/yr goal on a 2000 h floor; 2001 needs one more.
+    # The figure is the MC's own cap, so a cap change moves the note.
+    from services.adequacy.mc import MAX_DRAWS
+
+    assert MAX_DRAWS == 2000
+    assert S.min_draws_to_resolve(floor, 1, 1.0) == need
     _v, note = S.certification_verdict(
         lole_ci=(0.0, 0.0), target_h=1.0, resolution_floor_h=floor,
         n_samples=1)

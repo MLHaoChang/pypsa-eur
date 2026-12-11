@@ -319,6 +319,11 @@ def test_a_chained_pocket_alone_withholds_the_pass_and_names_the_feeder():
     assert v == "inconclusive"
     assert held == {"pockets": [], "chained": ["g"], "target_h_per_year": 2.0}
     assert note.startswith("g feeds a must-stay-on bus") and "straight from" in note
+    # template-e2e 42 (GK A TE42-3): the whole sentence, pinned byte for byte.
+    assert note == (
+        "g feeds a must-stay-on bus through another bus with no supply of its "
+        "own, which this certification cannot bound. A feeder straight from a "
+        "bus with supply would settle it.")
 
 
 def test_uneven_weights_count_each_loaded_hour_at_its_own_weight():
