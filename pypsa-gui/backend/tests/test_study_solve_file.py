@@ -212,3 +212,37 @@ def test_a_campus_job_reads_the_run_its_request_chose(tmp_path, campus):
     with pytest.raises(HTTPException) as e:
         ces._job_network(project, None)
     assert e.value.status_code == 422 and "no saved network yet" in e.value.detail
+
+
+def test_the_study_record_is_read_only_for_the_active_project_and_a_study_run(
+    tmp_path, monkeypatch
+):
+    from types import SimpleNamespace
+
+    import routers.results as results
+    from services import campus_electrical_service as ces
+    from services.pypsa_service import PyPSAService
+
+    monkeypatch.setattr(ces.project_registry, "project_dir", lambda project: tmp_path)
+    ctx = SimpleNamespace(storage_dir=str(tmp_path), solver_state={"eh_study": REC})
+    monkeypatch.setattr(PyPSAService, "get_active_context", staticmethod(lambda: ctx))
+    run = {"value": SimpleNamespace(source="study")}
+    monkeypatch.setattr(results, "_results_run", lambda: run["value"])
+    project = SimpleNamespace(name="P")
+    assert ces._active_study_record(project) == REC
+    for source in ("live", None):
+        run["value"] = None if source is None else SimpleNamespace(source=source)
+        assert ces._active_study_record(project) is None
+    run["value"] = SimpleNamespace(source="study")
+    ctx.storage_dir = str(tmp_path / "another")
+    assert ces._active_study_record(project) is None
+    ctx.storage_dir = None
+    assert ces._active_study_record(project) is None
+
+
+def test_the_campus_network_is_the_study_solve_while_served(tmp_path, campus):
+    ces, project, state = campus
+    assert ces._network(project) == tmp_path / ces.NETWORK_FILE
+    state["record"] = REC
+    _write(tmp_path)
+    assert ces._network(project) == tmp_path / study_solve.FILE
