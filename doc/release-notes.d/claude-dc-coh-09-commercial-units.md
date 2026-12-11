@@ -1,0 +1,1 @@
+* Fix(pypsa-gui): §7 Commercial & parties shows and takes every rate in %, names the two inflations by what they apply to, gives depreciation classes a plain name beside the code, and the single-year campus template's finance row names its own inputs. Stored values are unchanged.

@@ -3,7 +3,7 @@
 
 # Error lines use `text-err`, a colour token index.css does not define
 
-Status: ready-for-agent
+Status: done
 Type: bug
 Model: claude-sonnet-5-5
 Review: UX

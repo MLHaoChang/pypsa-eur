@@ -14,7 +14,7 @@ Engine gatekeeper B3 (area routed to GK B (86) from 2026-12-09 14:29Z, GK B (87)
 
 UX reviewer (45; UI coherence gate, owner decision 2026-10-20): `session_01G7qCumFXbSQMXSnn8WZpyQ`
 
-UX reviewer 2 (UX 2 (1); UI reviews of the e2e walkthrough PRs for chat, project setup/management, reports, results, UX general, grid studies and finance, from 2026-12-08 22:48Z; owner decisions WALK-E2E-1, UX2-WALK-1): `session_01G7qCumDaGiPSWHG1g73fHE`
+UX reviewer 2 (UX 2 (2), from 2026-12-11 14:23Z after UX 2 (1) rotated out; UI reviews of the e2e walkthrough PRs for chat, project setup/management, reports, results, UX general, grid studies and finance, from 2026-12-08 22:48Z; owner decisions WALK-E2E-1, UX2-WALK-1): `session_01G7qCukRFTz2hLYpKZaGDMu`
 
 Engine gatekeeper B4 (area routed to GK B2 (5) from 2026-11-24 00:41Z, GK B2 (6) from 17:37Z, GK B2 (7) from 2026-11-26 13:58Z, GK B2 (8) from 2026-11-27 03:38Z, GK B2 (9) from 2026-11-30 20:24Z, GK B (86) from 2026-12-09 (GK-ROUTE-1), GK B (87) from 19:43Z, GK B (88) from 2026-12-10, GK B (89) from 2026-12-10 13:37Z, GK B (90) from 17:48Z, GK B (91) from 20:43Z, after B4 (4) rotated out; owner decision SCALE-4): `session_01G7qCukNdDAFfXRtmQZLeQj`
 
