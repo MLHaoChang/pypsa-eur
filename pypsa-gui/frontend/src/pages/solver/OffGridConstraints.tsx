@@ -128,8 +128,7 @@ export function OffGridConstraints({ draft, patch, onError }: {
           {ISLAND_LIMITS_LABEL}
         </label>
         <p className="text-[10px] text-muted -mt-2 mb-3">
-          Adds the island study's limits to the hub solve, from the project's island data. The intent comparison
-          cannot include them yet.
+          Adds the island study's limits to the hub solve and the intent comparison, from the project's island data.
         </p>
         <ShareField
           field="min_renewable_fraction"
