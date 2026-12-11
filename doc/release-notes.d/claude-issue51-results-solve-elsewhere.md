@@ -1,0 +1,1 @@
+* Fix(pypsa-gui): An open Results page now notices a solve it did not start (one run through the API, the solve queue or the assistant) and refreshes its figures, instead of keeping the previous solve's until the page remounts. After a backend restart that dropped an unsaved solve, it no longer shows that lost solve's figures.
