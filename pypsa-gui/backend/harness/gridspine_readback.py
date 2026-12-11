@@ -252,7 +252,10 @@ def _plan(tool: str, args: dict, project, root, tree: dict) -> dict:
             "capacity": (str(args["bus"]), str(args["kind"]), before),
         }
     if tool == "gridspine_assess_connection":
-        from gridspine.drivers.connection import _facility, assessment_id
+        try:
+            from gridspine.drivers.connection import _facility, assessment_id
+        except ImportError as exc:  # a build without gridspine
+            raise _Unreadable("gridspine") from exc
 
         fac, profile = _facility(
             {
@@ -470,7 +473,10 @@ def _records(table) -> dict:
 
 
 def _capacity(raw):
-    from gridspine.schema.capacity import validate_capacity
+    try:
+        from gridspine.schema.capacity import validate_capacity
+    except ImportError as exc:  # a build without gridspine
+        raise _Unreadable("gridspine") from exc
 
     table = _csv(
         raw,
@@ -526,7 +532,10 @@ def _bundle_hours(tree: dict) -> list[int]:
 
 
 def _connection(raw):
-    from gridspine.schema.connection import validate_connection
+    try:
+        from gridspine.schema.connection import validate_connection
+    except ImportError as exc:  # a build without gridspine
+        raise _Unreadable("gridspine") from exc
 
     table = _csv(
         raw,
