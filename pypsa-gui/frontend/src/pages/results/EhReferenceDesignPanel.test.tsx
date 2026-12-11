@@ -396,6 +396,30 @@ describe('EhReferenceDesignPanel', () => {
     expect(sel('redundancy')).toBe('pack: on')
   })
 
+  it('pack placeholders: no cap, a pack without an import cap, and named DSR buses (template-e2e 65)', async () => {
+    getReliabilityGoal.mockResolvedValue(goal({ site_archetype: ['weak_flexible', 'stored'] }))
+    vi.mocked(resultsApi.getEhReadiness).mockResolvedValue({
+      ...READINESS, pack_values: {
+        import_p_nom_mw: null, import_energy_mwh_per_year: null, mc_seed: 3,
+        dsr_buses: ['it_bus', 'cool_bus'],
+        levers: { storage_duration: false, import_cap: true, import_energy: true, redundancy: false },
+      } } as never)
+    const user = await openPanel()
+    await user.click(screen.getByTestId('eh-pack-settings-toggle'))
+    const ph = async (id: string, want: string) => await waitFor(() =>
+      expect((screen.getByTestId(id) as HTMLInputElement).placeholder).toBe(want))
+    await ph('eh-pack-import-energy', 'no cap')
+    await ph('eh-pack-import-mw', 'pack value')
+    await ph('eh-pack-seed', '3')
+    await ph('eh-pack-dsr-buses', 'it_bus, cool_bus')
+    const sel = (k: string) => (screen.getByTestId(`eh-pack-lever-${k}`) as HTMLSelectElement)
+      .options[0].textContent
+    expect(sel('storage_duration')).toBe('pack: off')
+    expect(sel('import_cap')).toBe('pack: on')
+    expect(sel('import_energy')).toBe('pack: on')
+    expect(sel('redundancy')).toBe('pack: off')
+  })
+
   it('sends pack settings and blocks Run on an invalid value', async () => {
     getReliabilityGoal.mockResolvedValue(goal({ site_archetype: ['weak_flexible', 'stored'],
       target_lole_h: [3, 'stored'], ens_cap_permyriad: [5, 'stored'], mc_draws: [800, 'stored'] }))

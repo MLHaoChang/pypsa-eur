@@ -500,23 +500,47 @@ def _datacenter_readiness(client, install_network, **over):
     return r.json(), TPL.build_eh_datacenter(), meta, overrides
 
 
-def test_readiness_sends_the_packs_own_values_for_the_expert_fields(
+def test_readiness_pack_values_follow_the_pack_with_literal_values(
         client, install_network):
-    from services.adequacy.eh_study_runner import (
-        _PACK_FACTORY, apply_pack_overrides)
-    body, _n, _meta, ov = _datacenter_readiness(client, install_network)
+    # Overrides move every value off its default, so a swapped key or a
+    # dropped branch in _pack_values shows as a wrong literal.
+    body, _n, _meta, _ov = _datacenter_readiness(
+        client, install_network, import_p_nom_mw=33.0,
+        import_energy_mwh_per_year=1234.0,
+        levers={"storage_duration": False, "import_cap": True,
+                "import_energy": True, "redundancy": False})
     pv = body["pack_values"]
-    pack = apply_pack_overrides(_PACK_FACTORY[body["archetype"]](), ov,
-                                raise_http=True)
-    assert pv["mc_seed"] == pack.mc_seed
+    assert pv["import_p_nom_mw"] == 33.0
+    assert pv["import_energy_mwh_per_year"] == 1234.0
+    assert pv["mc_seed"] == 0
     assert pv["dsr_buses"] == []
-    assert pv["import_energy_mwh_per_year"] == pack.import_overlay.import_energy_mwh_per_year
-    assert pv["import_p_nom_mw"] == body["import_p_nom_mw"]
-    assert pv["levers"] == {
-        "storage_duration": pack.levers.storage_duration,
-        "import_cap": pack.levers.import_cap,
-        "import_energy": pack.levers.import_energy,
-        "redundancy": pack.levers.redundancy}
+    assert pv["levers"] == {"storage_duration": False, "import_cap": True,
+                            "import_energy": True, "redundancy": False}
+    body, *_ = _datacenter_readiness(
+        client, install_network,
+        levers={"storage_duration": True, "import_cap": False,
+                "import_energy": False, "redundancy": True})
+    assert body["pack_values"]["levers"] == {
+        "storage_duration": True, "import_cap": False,
+        "import_energy": False, "redundancy": True}
+
+
+def test_pack_values_import_cap_prefers_the_pack_over_the_link_rating():
+    import pandas as pd
+    from types import SimpleNamespace
+    from services.adequacy.eh_readiness import _pack_values
+    from services.adequacy.eh_study_runner import _PACK_FACTORY
+
+    net = SimpleNamespace(links=pd.DataFrame({"p_nom": [40.0, 15.0]},
+                                             index=["a", "b"]))
+    pack = _PACK_FACTORY["weak_flexible"]()
+    with_cap = pack.model_copy(update={"import_overlay": pack.import_overlay
+                                       .model_copy(update={"import_p_nom_mw": 50.0})})
+    no_cap = pack.model_copy(update={"import_overlay": pack.import_overlay
+                                     .model_copy(update={"import_p_nom_mw": None})})
+    assert _pack_values(with_cap, net, ["a", "b"])["import_p_nom_mw"] == 50.0
+    assert _pack_values(no_cap, net, ["a", "b"])["import_p_nom_mw"] == 55.0
+    assert _pack_values(no_cap, net, [])["import_p_nom_mw"] is None
 
 
 def test_readiness_p24_keys_are_additive(client, install_network):
