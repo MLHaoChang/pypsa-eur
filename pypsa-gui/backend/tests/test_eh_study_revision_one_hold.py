@@ -114,9 +114,12 @@ def test_a_cap_made_stale_just_before_the_copy_hold_fails_in_that_hold(
 
     class _EditOnSecondEntry(_EditOnEntry):
         def __enter__(self):
-            self.entries += 1
-            if self.entries == 2:  # 1: the early check; 2: the copy's hold
-                edit()
+            # Only the study thread's holds count: 1 is the early check,
+            # 2 the copy's hold.
+            if threading.current_thread().name == "adequacy-eh-study":
+                self.entries += 1
+                if self.entries == 2:
+                    edit()
             return self._lock.__enter__()
 
     proxy = _EditOnSecondEntry(PyPSAService.get_lock(), edit)
