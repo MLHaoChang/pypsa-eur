@@ -1087,3 +1087,37 @@ def test_a_campus_call_with_no_new_row_reads_failed_even_with_a_queued_job(tool)
     note = _row_note(tool, {"kind": "campus", "config": None}, before=["old"])
     queued = {"old": ("campus", "queued", None)}
     assert job_readback.classify(note, {"rows": queued})["outcome"] == "failed"
+
+
+# ── GK B (92) #2590, third list ─────────────────────────────────────────────
+
+
+def test_a_gridspine_call_with_no_new_row_ignores_a_campus_job_of_the_project():
+    note = _row_note(
+        "gridspine_run_pipeline", {"kind": "gridspine", "config": None}, before=["c"]
+    )
+    for status in ("queued", "running"):
+        rows = {"c": ("campus", status, None)}
+        assert job_readback.classify(note, {"rows": rows})["outcome"] == "failed"
+
+
+def _one_record(caplog, text):
+    records = [r for r in caplog.records if text in r.getMessage()]
+    assert len(records) == 1 and records[0].exc_info
+
+
+def test_a_call_with_no_note_logs_once_with_the_traceback(hub, caplog, monkeypatch):
+    monkeypatch.setattr(
+        job_readback, "_project", lambda _a: (_ for _ in ()).throw(RuntimeError("x"))
+    )
+    with caplog.at_level("WARNING", logger="harness.job_readback"):
+        got = job_readback.note("campus_run_study", {})
+    assert got == {"tool": "campus_run_study", "error": True}
+    _one_record(caplog, "no note for")
+
+
+def test_a_classify_that_could_not_judge_logs_once_with_the_traceback(caplog):
+    note = {"tool": "campus_run_study", "rows_before": None, "want": {}}
+    with caplog.at_level("WARNING", logger="harness.job_readback"):
+        job_readback.classify(note, {"rows": {"a": ("campus", "queued", None)}})
+    _one_record(caplog, "classify failed")
