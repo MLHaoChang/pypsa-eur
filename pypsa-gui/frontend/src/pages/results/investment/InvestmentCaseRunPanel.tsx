@@ -12,7 +12,8 @@ import {
 import type { InvestmentCaseRun } from './useInvestmentCaseRun'
 
 const OPEN: Record<Need, () => void> = {
-  solve: () => useUIStore.getState().requestRunSolve(),
+  // The case values the dispatch solve, not the study the header's Run is on a hub (C#19).
+  solve: () => useUIStore.getState().requestDispatchSolve(),
   connection: openSiteConnection,
   cod: () => openPanel('commercial', 'economics'),
   finance: () => openPanel('commercial', 'economics'),

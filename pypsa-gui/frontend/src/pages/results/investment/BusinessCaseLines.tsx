@@ -27,7 +27,7 @@ import VolumeFactorStrip from './BusinessCaseVolumeFactor'
 import {
   blankLine, edited, hintUnitWords, priceUnitWords, unitWords, linkedSource, OUTPUTS_REASON_WORDS,
   parsePaste, placeRefusals, placeValidation, provenanceDetail, provenanceOf,
-  operatingYears, REFUSALS_REASON_WORDS, sourceKind, uniqueName, unitNotAllowed, unitsFor, VOLUME_FIELD,
+  KW_PER_GPU_FIELD, operatingYears, REFUSALS_REASON_WORDS, sourceKind, uniqueName, unitNotAllowed, unitsFor, VOLUME_FIELD,
   takesDerating, takesVolumeClass, VOLUME_CLASS_OPTIONS, withKind, yearsOf, fractionToPct, pctToFraction, indexationUnusual, INDEXATION_SOFT_PCT,
   type Placed,
 } from './businessCaseModel'
@@ -376,6 +376,13 @@ export default function BusinessCaseLines() {
     setDirty(true); setRejected([]); setMessage(null)
   }
   const vf = draft?.inputs.volume_factor_by_year ?? {}
+  // kW per GPU (C#19): the run parameter a GPU-hour line linked to the model's energy needs
+  // (`kw_per_gpu_missing` otherwise); asked here, beside the lines that need it.
+  const needsKwPerGpu = (draft?.inputs.lines ?? []).some(l => l.unit === 'GPU_h' && sourceKind(l.quantity_source) === 'linked')
+  const setKwPerGpu = (v: number | null) => {
+    setDraft(d => ({ ...(d ?? { inputs: { lines: [] } }), kw_per_gpu: v }))
+    setDirty(true); setRejected([]); setMessage(null)
+  }
   const setVolumeFactor = (next: Record<string, number>, bad: Record<string, number> = vfBad) => {
     setDraft(d => ({ ...(d ?? {}), inputs: { ...(d?.inputs ?? { lines: [] }), volume_factor_by_year: next } }))
     setVfBad(bad); setDirty(true); setRejected([]); setMessage(null)
@@ -394,6 +401,7 @@ export default function BusinessCaseLines() {
 
   // Refusals of the stored lines sit on their row only while the table is what was stored.
   const placed: Placed[] = dirty ? rejected : [...rejected, ...placeRefusals(opts?.refusals)]
+  const kwBad = placed.some(p => p.column === KW_PER_GPU_FIELD)
   const placedOn = (i: number) => placed.filter(p => p.line === i)
   const caseLevel = placed.filter(p => (p.line < 0 || p.line >= lines.length) && p.column !== VOLUME_FIELD)
 
@@ -706,6 +714,16 @@ export default function BusinessCaseLines() {
                                server={rejected.filter(p => p.column === VOLUME_FIELD)}
                                onChange={setVolumeFactor} />
           </div>
+          {(needsKwPerGpu || draft?.kw_per_gpu != null) && (
+            <label className="mt-2 flex items-center gap-1" data-testid="bc-kw-per-gpu">
+              <span>kW per GPU</span>
+              <NumInput aria-label="kW per GPU" className={CELL + ' w-16' + (kwBad ? BAD : '')}
+                        aria-invalid={kwBad ? true : undefined}
+                        value={draft?.kw_per_gpu ?? null} onChange={setKwPerGpu} />
+              <span className="text-muted">the power one GPU draws, with its share of the server; turns the
+                model's IT energy into GPU-hours</span>
+            </label>
+          )}
         </div>
         <div className="max-w-xl">
           <LockedRows locked={study.data?.report?.locked ?? null} ran={ran} />

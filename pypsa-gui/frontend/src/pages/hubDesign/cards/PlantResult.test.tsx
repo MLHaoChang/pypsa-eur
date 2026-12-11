@@ -327,10 +327,13 @@ describe('Guided Results on a plant with no load', () => {
     expect((await screen.findByTestId('ic-need-solve')).textContent).toBe('A solved project — Run the solve')
     // "Run the solve" here is the header's gated Run, whose site_location_missing refusal shows at once
     // (AppHeader.runRequest.test), never a queue timeout (GK B3 on P5).
+    // The case values the dispatch solve, not the study (C#19).
     const requestRunSolve = vi.fn()
-    useUIStore.setState({ requestRunSolve } as never)
+    const requestDispatchSolve = vi.fn()
+    useUIStore.setState({ requestRunSolve, requestDispatchSolve } as never)
     fireEvent.click(screen.getByRole('button', { name: 'Run the solve' }))
-    expect(requestRunSolve).toHaveBeenCalledTimes(1)
+    expect(requestDispatchSolve).toHaveBeenCalledTimes(1)
+    expect(requestRunSolve).not.toHaveBeenCalled()
   })
 
   it('a figure with a curtailment cost in it says so, not "revenue minus cost" alone (GK B3 P1)', async () => {

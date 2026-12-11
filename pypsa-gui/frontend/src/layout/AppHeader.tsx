@@ -11,6 +11,7 @@ import { useSolveQueue, useEnqueueSolve, useAbortJob, activeJobForProject } from
 import { isActive as isActiveJob } from '../api/solveQueue'
 import { useProjectRun } from '../hooks/useProjectRun'
 import { useHubStudy } from '../pages/hubDesign/useHubData'
+import { useStudyThenDispatch } from '../pages/hubDesign/useStudyThenDispatch'
 import { finishedStudyLabel } from '../utils/runStatus'
 import { RunsIndicator } from '../components/runStatus/RunsIndicator'
 import { nk } from '../utils/queryKeys'
@@ -898,7 +899,10 @@ export default function AppHeader() {
   // The run strip under the header carries the details.
   const projectRun = useProjectRun()
   // The finished Guided study, named once it ends (template-e2e 46).
-  const finishedRun = finishedStudyLabel(useHubStudy().study)
+  const hubStudy = useHubStudy().study
+  const finishedRun = finishedStudyLabel(hubStudy)
+  // One Run (DC coherence 04): a study that finishes here queues the dispatch solve it leaves unsaved.
+  useStudyThenDispatch(hubStudy, currentProject)
   // A Guided goal study is running (not a queue job): Expert shows it as a run
   // too — read-only, Run disabled, Abort offered (template-e2e 25).
   const studyRunning = projectRun != null && projectRun.jobId == null && !projectRun.queued

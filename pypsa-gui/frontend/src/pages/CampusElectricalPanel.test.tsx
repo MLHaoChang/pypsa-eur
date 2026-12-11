@@ -15,12 +15,14 @@ import OnePart, { CampusResultsPanel as ResultsOnly, CampusStudyPanel as StudyOn
 import { useCampusRunNotice, useCampusSettingsDraft } from '../store/campusSettingsDraft'
 
 const store = vi.hoisted(() => ({ currentProject: 'Hub A' as string | null, requestRunSolve: (() => {}) as () => void,
+  requestDispatchSolve: (() => {}) as () => void,
   activeSlidePanel: null as string | null,
   panelSectionRequest: null as { panel: string; section: string } | null }))
 vi.mock('../store/uiStore', () => ({
   // improvePrefill subscribes to the store at import (#1757).
   useUIStore: Object.assign((sel: (s: Record<string, unknown>) => unknown) =>
     sel({ currentProject: store.currentProject, requestRunSolve: () => store.requestRunSolve(),
+          requestDispatchSolve: () => store.requestDispatchSolve(),
           setSlidePanel: (p: string | null) => { store.activeSlidePanel = p },
           panelSectionRequest: store.panelSectionRequest,
           clearPanelSectionRequest: () => { store.panelSectionRequest = null } }), { subscribe: () => () => {} }),
@@ -172,10 +174,14 @@ describe('CampusElectricalPanel', () => {
     // Guided has no header run button: the refusal is a state with the action (UX review N1).
     expect(await screen.findByTestId('campus-not-solved')).toBeTruthy()
     expect(screen.getByText('Not run yet')).toBeTruthy()
+    // The fix runs the hour-by-hour (dispatch) solve, never the study again (C#19).
     const requestRunSolve = vi.fn()
+    const requestDispatchSolve = vi.fn()
     store.requestRunSolve = requestRunSolve
+    store.requestDispatchSolve = requestDispatchSolve
     await userEvent.click(screen.getByRole('button', { name: 'Run the solve' }))
-    expect(requestRunSolve).toHaveBeenCalled()
+    expect(requestDispatchSolve).toHaveBeenCalled()
+    expect(requestRunSolve).not.toHaveBeenCalled()
     api.draft.mockResolvedValueOnce({ campus_yaml: YAML, skipped: [] })
     api.state.mockResolvedValue({ ...empty, campus_yaml: YAML })
     await userEvent.click(screen.getByRole('button', { name: 'Draft from project' }))

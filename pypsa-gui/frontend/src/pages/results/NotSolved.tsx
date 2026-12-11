@@ -11,13 +11,17 @@ import { useUIStore } from '../../store/uiStore'
 export const SOLVE_MAKES_STUDY_STALE =
   'If the study has already run, solving makes its results out of date: run the study again afterwards (Goal).'
 
-export default function NotSolved({ what, why }: {
+export default function NotSolved({ what, why, dispatch = false }: {
   /** The result, as the subject of a sentence: "Dispatch", "Prices". */
   what: string
   /** An optional second sentence: what the solve has to produce for it. */
   why?: string
+  /** The action runs the dispatch solve even where the header's Run is the study (C#19): the
+   *  sentence names the hour-by-hour solve, which the study's own solve does not save. */
+  dispatch?: boolean
 }) {
   const requestRunSolve = useUIStore(s => s.requestRunSolve)
+  const requestDispatchSolve = useUIStore(s => s.requestDispatchSolve)
   const guided = useUIStore(s => s.uiMode === 'guided')
   const outOfDate = useResultsOutOfDate()
   if (outOfDate) return <div className="p-6"><ResultsOutOfDate /></div>
@@ -26,8 +30,8 @@ export default function NotSolved({ what, why }: {
     <div className="p-6">
       <ResultState
         state="not_run"
-        reason={`${what} ${verb} from the hour-by-hour solve of the whole network, which has not run yet.${why ? ` ${why}` : ''}${guided ? ` ${SOLVE_MAKES_STUDY_STALE}` : ''}`}
-        action={{ label: 'Run the solve', onClick: requestRunSolve }}
+        reason={`${what} ${verb} from the hour-by-hour solve of the whole network, which has not run yet.${why ? ` ${why}` : ''}${guided && !dispatch ? ` ${SOLVE_MAKES_STUDY_STALE}` : ''}`}
+        action={{ label: 'Run the solve', onClick: dispatch ? () => requestDispatchSolve() : requestRunSolve }}
       />
     </div>
   )
@@ -38,6 +42,11 @@ export default function NotSolved({ what, why }: {
  *  (UX review N1): show the same state and the same action as a result tab. */
 export const isNotSolvedRefusal = (message: string): boolean => /not solved/i.test(message)
 
+export const REFUSAL_FIX =
+  'The study keeps its own solve for its results only; the grid checks read the saved solve. Run it, then try again: the study stays current.'
+
+/** The refusal's cause (the saved network has no hour-by-hour solve, DC coherence 04) and its fix:
+ *  the action runs the dispatch solve, never the study again. */
 export function NotSolvedRefusal({ what }: { what: string }) {
-  return <NotSolved what={what} why="Run it, then try again." />
+  return <NotSolved what={what} why={REFUSAL_FIX} dispatch />
 }

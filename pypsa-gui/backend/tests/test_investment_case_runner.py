@@ -95,7 +95,9 @@ def test_without_a_pack_or_layers_the_tax_headlines_are_none_not_zero():
     record, stored = _run(lambda: S.to_finance_case("s2"))
     rep = InvestmentCaseReport.model_validate(stored)
     assert rep.completeness["tax"] == "not_established"
-    assert "tax_pack_missing" in rep.sections["tax"].note
+    # The note names the missing input and where it is set, never the code (DC coherence 04).
+    assert "no tax pack is set: choose one in Finance inputs › Tax pack" in rep.sections["tax"].note
+    assert "tax_pack_missing" not in rep.sections["tax"].note
     assert rep.project_irr_post_tax is None and rep.npv_at_wacc is None
     assert rep.lcoe_finance_consistent_eur_per_mwh is None
     assert rep.project_irr_pre_tax is not None
@@ -201,7 +203,7 @@ def test_the_pack_is_loaded_when_the_inputs_name_one():
     assert record["packs"] == {"us_federal": pack.pack_hash}
     rep = InvestmentCaseReport.model_validate(stored)
     assert rep.packs == {"us_federal": pack.pack_hash}
-    assert "tax_pack_missing" not in (rep.sections["tax"].note or "")
+    assert "no tax pack is set" not in (rep.sections["tax"].note or "")
 
 
 def test_the_finance_need_matches_the_start_refusal():
@@ -499,3 +501,18 @@ def test_gate_b2_an_unknown_line_is_carried_never_dropped():
     rows = [dict(zip(head, (c.value for c in row))) for row in ws.iter_rows(min_row=2)]
     ne = [x for x in rows if x["source_id"] == "bill"]
     assert len(ne) == r.tl.analysis_years and all(x["amount"] == NOT_ESTABLISHED for x in ne)
+
+
+def test_the_tax_note_names_each_missing_input_in_words():
+    """DC coherence 04: "Tax: not established" says which tax input is missing and where it is set."""
+    from services.finance.report import tax_note
+
+    assert tax_note(["input_missing:tax_losses", "tax_pack_missing"]) == (
+        "tax losses are not set: choose how they are used in Finance inputs › Tax losses; "
+        "no tax pack is set: choose one in Finance inputs › Tax pack")
+    assert tax_note(["tax_input_missing:hebesatz_pct"]) == (
+        "the tax pack needs hebesatz pct: set it in Finance inputs")
+    assert tax_note([]) == "not established"
+    assert "_" not in tax_note(["debt_not_established", "input_missing:financing_fee_tax",
+                                "capex_not_established", "operating_not_established",
+                                "incentives_not_established", "tax_layers_missing"])
