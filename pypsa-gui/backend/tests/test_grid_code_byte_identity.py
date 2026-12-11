@@ -47,8 +47,8 @@ def _takes_project() -> bool:
 
 MASTER = {
     None: {
-        "scorecard": "da2076eb94f7dbd0ae85666b37ad42a4c858312745da2f839e5b9dea2cabddba",
-        "chapter": "92b2a9431b36018ed00b5b4e8ae7482dc507fd52be62572dd27aeb9fe5767100",
+        "scorecard": "5f0c7c5aeced46412adba905200d381dcf8d5e98c3bad374f13fcd5015482834",
+        "chapter": "5c71520994232c3eac0f5114b9bb82fb4d9646520234278d1ad87f92bdff503b",
         "settings": "94c9abea905204f610365f212c1c2a80f2ab3578520fd460813fe1ab5e64b67f",
     },
     "us_ieee2800_nerc": {
