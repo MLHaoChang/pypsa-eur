@@ -107,10 +107,16 @@ def _tree(root, keep) -> dict:
     return out
 
 
+def _matches(rel: str, pattern: str) -> bool:
+    """`pattern` against `rel`, a `*` standing for part of one path segment
+    (fnmatch's own `*` would also match a `/`)."""
+    a, b = rel.split("/"), pattern.split("/")
+    return len(a) == len(b) and all(fnmatch.fnmatchcase(x, y) for x, y in zip(a, b))
+
+
 def _keeper(targets):
     return lambda rel: (
-        rel == _SELECTED
-        or any(fnmatch.fnmatchcase(rel, pattern) for pattern in targets)
+        rel == _SELECTED or any(_matches(rel, pattern) for pattern in targets)
     )
 
 
@@ -361,6 +367,9 @@ def note(tool: str, args: dict) -> dict:
         want = {k: v for k, v in plan.items() if k != "targets"}
         if "capacity" in want:  # the bytes read under the lock
             want["capacity"] = (*want["capacity"][:2], _data(tree, "run/capacity.csv"))
+            screen = _capacity(want["capacity"][2])
+            if screen is None or screen.empty:  # no hour to ask for: not evidenced
+                want["unevidenced"] = True
         if "connection" in want:
             want["connection"] = (
                 *want["connection"][:2],
@@ -494,6 +503,8 @@ def _capacity_not_done(want, tree) -> list[str]:
     if table is None or before is None:
         return ["run/capacity.csv"]
     hours = sorted(int(h) for h in before["hour"].unique())
+    if not hours:  # nothing to ask for: the request is not evidenced
+        return ["run/capacity.csv"]
     got, was = _records(table), _records(before)
     bad = []
     for hour in hours:
@@ -603,7 +614,7 @@ def _created_not_done(note_, read_) -> list[str]:
     after = read_["after"]
     if after.get(_PROJECT) != gs.PLANNING_DYNAMICS:
         return [_PROJECT]
-    want = _config_bytes(gs._config_from(read_["project"], note_["data"]))
+    want = _config_bytes(gs.config_for_dir(_root(read_["project"]), note_["data"]))
     return [] if after.get("config.json") == _sha(want) else ["config.json"]
 
 
@@ -637,14 +648,16 @@ def classify(note_: dict | None, read_: dict | None) -> dict:
     changed = any(after.get(r) != before.get(r) for r in set(after) | set(before))
     if bad:
         return {
-            "outcome": "uncertain" if changed else "failed",
+            "outcome": (
+                "uncertain" if changed or note_["want"].get("unevidenced") else "failed"
+            ),
             "reason": "not_as_requested",
             "paths_not_done": sorted(set(bad)),
         }
     extra = sorted(
         r
         for r in set(after) | set(before)
-        if not any(fnmatch.fnmatchcase(r, p) for p in note_["targets"])
+        if not any(_matches(r, p) for p in note_["targets"])
         and after.get(r) != before.get(r)
     )
     if extra:

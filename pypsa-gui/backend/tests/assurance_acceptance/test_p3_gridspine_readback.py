@@ -723,3 +723,73 @@ def test_a_busy_capacity_lock_reads_uncertain_not_verified(ran, monkeypatch):
     monkeypatch.setattr(C, "_LOCK_WAIT_S", 0.05)
     with note["lock"]:
         assert _verdict(note)["reason"] == "readback_failed"
+
+
+# ── review F1-F3 ────────────────────────────────────────────────────────────
+
+
+def test_a_target_that_cannot_be_opened_is_uncertain_not_absent(study, monkeypatch):
+    note = _note("gridspine_update_config", k=2)
+    gs.update_config(study, {"k": 2})
+    real = open
+
+    def fake(path, *a, **k):
+        if str(path).endswith("config.json"):
+            raise PermissionError("denied")  # not FileNotFoundError
+        return real(path, *a, **k)
+
+    monkeypatch.setattr(R, "open", fake, raising=False)
+    assert _verdict(note)["reason"] == "readback_failed"
+
+
+def test_a_walk_that_cannot_list_a_folder_is_uncertain_not_empty(study, monkeypatch):
+    note = _note("gridspine_update_config", k=2)
+    gs.update_config(study, {"k": 2})
+
+    def walk(root, onerror=None, **kw):
+        onerror(PermissionError("denied"))
+        return iter(())
+
+    monkeypatch.setattr(R.os, "walk", walk)
+    assert _verdict(note)["reason"] == "readback_failed"
+
+
+def test_a_missing_folder_is_absent_not_unreadable(study):
+    note = _note("gridspine_update_config", k=2)
+    shutil.rmtree(_root(study))
+    assert _verdict(note)["reason"] == "not_as_requested"
+
+
+def test_a_project_of_another_kind_with_the_matching_config_is_not_created(
+    user_and_db,
+):
+    db, user = user_and_db
+    note = outcomes.note_write(
+        "gridspine_create_study", {"name": "Plain", "config": CONFIG}
+    )
+    plain = project_registry.create_root(db, user, "Plain")
+    gs._write_config(
+        plain, gs.config_for_dir(R._root(plain), {**CONFIG, "outdir": "."})
+    )
+    verdict = _verdict(note)
+    assert verdict["outcome"] == "uncertain"
+    assert verdict["paths_not_done"] == ["@project"]
+
+
+def test_a_capacity_computation_with_no_hour_to_ask_for_is_uncertain(ran):
+    (_root(ran) / "run" / "capacity.csv").write_text(
+        "bus,hour,kind,capacity_mw,dc_estimate_mw,binding_kind,binding_element,"
+        "binding_contingency,binding_preexisting,method\n"
+    )
+    note = _note("gridspine_compute_capacity", bus="BUS_16", kind="load")
+    verdict = _verdict(note)
+    assert (verdict["outcome"], verdict["reason"]) == ("uncertain", "not_as_requested")
+
+
+def test_a_nested_path_is_an_extra_edit_not_a_target(ran):
+    note = _note("gridspine_compute_capacity", bus="BUS_16", kind="load")
+    gs.compute_capacity(ran, "BUS_16", "load")
+    _put(ran, "run/bundle_h1/capacity.csv/extra.csv", "x")
+    verdict = _verdict(note)
+    assert verdict["outcome"] == "partial"
+    assert verdict["paths_extra"] == ["run/bundle_h1/capacity.csv/extra.csv"]
