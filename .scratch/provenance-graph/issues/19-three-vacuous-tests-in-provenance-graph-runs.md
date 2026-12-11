@@ -3,7 +3,7 @@
 
 # Three provenance-graph run tests pass with their stub removed
 
-Status: ready-for-agent
+Status: done
 Model: claude-sonnet-5-5
 Review: GK B
 Size: S
