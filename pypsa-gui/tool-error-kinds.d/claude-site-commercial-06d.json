@@ -1,0 +1,3 @@
+{"kinds": {
+  "commercial_changed": {"surface": "inline", "why": "PUT /solver_config carried an If-Match revision of the commercial settings that no longer matches the stored block (another edit or a market-pack apply landed in between). Nothing was written. The assistant reads the settings again and re-applies the edit."}
+}}

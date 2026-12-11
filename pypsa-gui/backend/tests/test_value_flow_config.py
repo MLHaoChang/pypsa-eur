@@ -450,3 +450,32 @@ def test_a_value_flows_edit_after_a_solve_raises_no_drift(reset_backend):
     assert "config_changed_since_solve" not in text and "lp_recipe_changed" not in text
     rows = compute_cost_breakdown(S.PyPSAService.get_network(), cfg2)["commercial"]
     assert "config_changed_since_solve" not in json.dumps(rows, default=str)
+
+
+# ── SC-UX 06d: the commercial PUT's revision ────────────────────────────────
+
+
+def test_a_commercial_put_with_a_stale_revision_is_409_and_writes_nothing(site):
+    first = site.get("/api/simulation/solver_config").json()
+    rev = first["commercial_revision"]
+    other = _commercial(contracts=[])
+    assert site.put("/api/simulation/solver_config", json={"commercial": other}).status_code == 200
+    r = site.put("/api/simulation/solver_config", json={"commercial": _commercial()},
+                 headers={"If-Match": rev})
+    assert r.status_code == 409, r.text
+    assert r.json()["detail"]["code"] == "commercial_changed"
+    assert site.get("/api/simulation/solver_config").json()["commercial"]["contracts"] == []
+
+
+def test_a_commercial_put_with_the_current_revision_saves_and_returns_a_new_one(site):
+    rev = site.get("/api/simulation/solver_config").json()["commercial_revision"]
+    r = site.put("/api/simulation/solver_config", json={"commercial": _commercial(contracts=[])},
+                 headers={"If-Match": rev})
+    assert r.status_code == 200, r.text
+    assert r.json()["commercial_revision"] != rev
+
+
+def test_a_value_flows_edit_does_not_move_the_commercial_revision(site):
+    rev = site.get("/api/simulation/solver_config").json()["commercial_revision"]
+    assert site.put("/api/simulation/commercial/value_flows", json={"value_flows": VF}).status_code == 200
+    assert site.get("/api/simulation/solver_config").json()["commercial_revision"] == rev

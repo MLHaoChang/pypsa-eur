@@ -233,3 +233,22 @@ describe('commercialApi.saveSiteConnection (IC U1 follow-up b)', () => {
     await expect(commercialApi.saveSiteConnection(ROOT)).rejects.toBeInstanceOf(SolverInFlightError)
   })
 })
+
+describe('commercial saves carry the revision they were read at (SC-UX 06d)', () => {
+  it('sends If-Match from the GET and maps a 409 commercial_changed to a stale edit', async () => {
+    get.mockResolvedValue({ status: 200, data: { commercial_revision: 'abc123',
+      commercial: { poc_link: 'import', contracts: [] } } })
+    put.mockRejectedValue({ response: { status: 409, data: { detail: {
+      code: 'commercial_changed', message: 'changed' } } } })
+    await expect(commercialApi.saveCommercial({ contracts: [] }))
+      .rejects.toBeInstanceOf(StaleEditError)
+    expect(put.mock.calls[0][2]).toMatchObject({ headers: { 'If-Match': 'abc123' } })
+  })
+
+  it('sends it on the site connection save too', async () => {
+    get.mockResolvedValue({ status: 200, data: { commercial_revision: 'r9', commercial: null } })
+    put.mockResolvedValue({ status: 200, data: {} })
+    await commercialApi.saveSiteConnection({ poc_link: 'a', export_link: null, timezone: null })
+    expect(put.mock.calls[0][2]).toMatchObject({ headers: { 'If-Match': 'r9' } })
+  })
+})

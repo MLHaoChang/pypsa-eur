@@ -336,10 +336,21 @@ _state = _ActiveStateProxy()
 
 # ── Solver config ─────────────────────────────────────────────────────────────
 
+def _commercial_revision(commercial) -> str:
+    """The `If-Match` token of the commercial edit (SC-UX 06d): the digest of the
+    stored block without `value_flows` (its own route, with its own digest)."""
+    from services.commercial import participants as P
+
+    body = {k: v for k, v in commercial.items() if k != "value_flows"} \
+        if isinstance(commercial, dict) else commercial
+    return P.value_flows_digest(body)
+
+
 @router.get("/solver_config")
 def get_solver_config():
     out = asdict(_state["solver_config"])
     commercial = out.get("commercial")
+    out["commercial_revision"] = _commercial_revision(commercial)
     if isinstance(commercial, dict) and isinstance(commercial.get("import_tariff"), dict):
         # The stored tariff leaves out a currency its jurisdiction implies; a read states
         # it (GK B C2, gridspine-library-eu 01). The stored config is not touched.
@@ -675,6 +686,7 @@ def update_solver_config(
     cfg: SolverConfigSchema,
     db: DBSession = Depends(get_db),
     user: User | None = Depends(optional_user),
+    if_match: str | None = Header(default=None),
 ):
     # Real partial-PUT: merge submitted fields over the existing config so
     # callers can flip a single knob without echoing the rest of the
@@ -772,6 +784,16 @@ def update_solver_config(
         hooks = _PUT_HOOKS.get()
         if hooks is not None:
             hooks[0](_state["solver_config"])
+        # SC-UX 06d: a commercial save names the revision it was made from (the
+        # GET's `commercial_revision`); checked here, under the lock. A direct
+        # in-process call passes no header string and is unchecked.
+        tag = _entity_tag(if_match) if isinstance(if_match, str) else None
+        if "commercial" in submitted and tag is not None and tag != "*" and tag != \
+                _commercial_revision(getattr(_state["solver_config"], "commercial", None)):
+            raise HTTPException(409, {
+                "code": "commercial_changed",
+                "message": "the commercial settings changed since they were read (another "
+                           "edit or a market-pack apply); reload and re-apply your edit"})
         merged = asdict(_state["solver_config"])
         stored = dict(merged)
         if rebound:

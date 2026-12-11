@@ -82,9 +82,17 @@ function detailOf(e: unknown): { status?: number; code?: string; message?: strin
            message: (obj.message as string | undefined) ?? (typeof d === 'string' ? d : undefined) }
 }
 
+/** The revision the commercial block was read at (SC-UX 06d): the server checks
+ *  it under its lock and refuses a stale save with a 409 `commercial_changed`. */
+function ifMatch(revision: string | undefined) {
+  return revision ? { headers: { 'If-Match': revision } } : {}
+}
+
 function typed(e: unknown): never {
   const { status, code, message } = detailOf(e)
-  if (status === 412) throw new StaleEditError(message ?? 'changed since it was read')
+  if (status === 412 || (status === 409 && code === 'commercial_changed')) {
+    throw new StaleEditError(message ?? 'changed since it was read')
+  }
   if (status === 409 && code === 'solver_in_flight') {
     throw new SolverInFlightError(message ?? 'a solve is running')
   }
@@ -97,7 +105,7 @@ function typed(e: unknown): never {
 /** A refused save, as a typed error (409 in-flight stays SolverInFlightError). */
 function refused(e: unknown): never {
   const r = (e as { response?: { status?: number; data?: { detail?: unknown } } })?.response
-  if (r?.status === 422 || (r?.status === 409 && detailOf(e).code !== 'solver_in_flight')) {
+  if (r?.status === 422 || (r?.status === 409 && !['solver_in_flight', 'commercial_changed'].includes(detailOf(e).code ?? ''))) {
     const { code, message } = detailOf(e)
     throw new SaveRefusedError(message ?? formatApiDetail(r.data?.detail,
                                                           'the server refused the change'),
@@ -274,7 +282,8 @@ export const commercialApi = {
     if (!next.poc_link) {
       throw new NoCommercialConfigError('set the commercial config’s poc_link before editing its parts')
     }
-    return client.put<SolverConfig>('/simulation/solver_config', { commercial: next })
+    return client.put<SolverConfig>('/simulation/solver_config', { commercial: next },
+                                    ifMatch(current.commercial_revision))
       .then(r => r.data, typed)
   },
   /**
@@ -289,7 +298,8 @@ export const commercialApi = {
     const next = { ...(current.commercial ?? {}), poc_link: root.poc_link,
                    export_link: root.export_link, timezone: root.timezone } as Partial<CommercialConfig>
     delete (next as { value_flows?: unknown }).value_flows
-    return client.put<SolverConfig>('/simulation/solver_config', { commercial: next }, QUIET)
+    return client.put<SolverConfig>('/simulation/solver_config', { commercial: next },
+                                    { ...QUIET, ...ifMatch(current.commercial_revision) })
       .then(r => r.data, refused)
   },
   /** Append contracts (a template's priced drafts, IC P3 WP3.6) to the LATEST
