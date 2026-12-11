@@ -284,6 +284,21 @@
     "backup_autonomy_h": "Backup autonomy",
     "poc_xr": "Grid X/R ratio at the connection"
   },
+  "dc_cooling": {
+    "chiller_mw_th": "Chiller capacity",
+    "cop_design": "Chiller efficiency (COP)",
+    "cop_design_temp_c": "COP holds up to",
+    "cop_min": "Lowest COP",
+    "cop_slope_per_k": "COP drop per degree above",
+    "free_cooling_below_c": "Free cooling below",
+    "free_cooling_fan_mw_e_per_mw_th": "Free-cooling fan power",
+    "storage_loss_per_h": "Storage loss",
+    "storage_mwh_th": "Storage size",
+    "type": "Cooling",
+    "water_l_per_mwh_th": "Water use (WUE) per heat rejected",
+    "water_price_eur_per_m3": "Water price",
+    "wet_bulb_depression_k": "Wet bulb below air temperature by"
+  },
   "demand_response": {
     "dsr_price_eur_per_mwh": "Demand-response price",
     "dsr_share_of_load": "Demand-response volume"

@@ -352,6 +352,29 @@ export function openBackupInputs(origin: string): void {
   }, false, origin)
 }
 
+/** Show the cooling plant, its one editing home (DC 13): section 5, Assets & sizing, in Guided at the
+ *  block, in Expert at its campus-electrical section. Back returns to where it was clicked. */
+export function openCoolingPlant(origin: string): void {
+  withReturn(null, () => {
+    const ui = useUIStore.getState()
+    const guided = ui.uiMode === 'guided'
+    ui.requestPanelSection(guided ? 'hubDesign' : 'campusElectrical', 'dc-cooling-plant')
+    ui.setActiveSection('assets')
+    if (!guided) ui.setSlidePanel('campusElectrical')
+  }, false, origin)
+}
+
+/** Show the cooling plant's Expert section from Guided's block (UX 43 point 1). */
+export function openCoolingPlantInExpert(): void {
+  withReturn(null, () => {
+    const ui = useUIStore.getState()
+    ui.requestPanelSection('campusElectrical', 'dc-cooling-plant')
+    ui.setActiveSection('assets')
+    ui.setUiMode('expert')
+    ui.setSlidePanel('campusElectrical')
+  })
+}
+
 /** Show the N-1 security branch selector (Solver settings › Network): the
  *  section's panel in Expert, in place in Guided (never flips the mode). */
 export function openN1BranchSelector(): void {
