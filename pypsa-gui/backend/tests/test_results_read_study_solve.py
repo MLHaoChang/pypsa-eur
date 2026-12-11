@@ -744,9 +744,14 @@ def test_headline_cards_without_any_run_read_the_live_context(
 ):
     from routers import results as R
 
+    from services.results import headline_kpis as H
+
     install_network(_network(), name="P")
     monkeypatch.setattr(R, "_results_run", lambda: None)
-    assert isinstance(R._headline_cards(), dict)
+    monkeypatch.setattr(H, "headline_kpis", lambda ctx, **kw: {"ctx": ctx, **kw})
+    out = R._headline_cards()
+    assert out["ctx"] is R.PyPSAService.get_active_context()
+    assert out["cost"] is not None and out["lost_load"] is not None
 
 
 def test_headline_cards_use_the_runs_config_or_a_default(after_study, monkeypatch):
@@ -819,22 +824,25 @@ def test_a_live_solve_chooser_never_says_it_reads_the_study(
 
 
 def test_the_study_chooser_rows_carry_label_and_selection(client, after_study):
-    from services.results_workbook.registry import WORKBOOK_LABELS
-
     rows = client.get("/api/results/workbook/views").json()["views"]
     assert any(r["selected"] for r in rows) and not all(r["selected"] for r in rows)
-    assert {r["view_id"] for r in rows if r["renamed"]} == {
-        r["view_id"] for r in rows
-    } & set(WORKBOOK_LABELS)
-    assert any(r["renamed"] for r in rows)
+    renamed = [r for r in rows if r["renamed"]]
+    assert [(r["view_id"], r["label"]) for r in renamed] == [
+        ("overview", "Overview by period")
+    ]
 
 
-def test_solved_settings_given_only_a_network_reads_the_live_state(monkeypatch):
+def test_the_chooser_names_the_study_even_while_a_solve_runs(
+    client, after_study, monkeypatch
+):
+    """The study's tabs are not probed mid-solve (every tab reads empty), but the chooser still says it
+    reads the study: only the chooser's own mark carries that header then."""
     from routers import results as R
 
-    monkeypatch.setattr(R, "_results_run", lambda: pytest.fail("resolved a run"))
-    monkeypatch.setitem(R._state, "last_solve_settings", {"k": 9})
-    assert R._solved_settings(None, object()) == {"k": 9}
+    monkeypatch.setattr(R, "_solver_in_flight", lambda: True)
+    r = client.get("/api/results/workbook/views")
+    assert r.status_code == 200 and r.headers.get(SOURCE) == "study"
+    assert not any(v["available"] for v in r.json()["views"])
 
 
 def test_the_chooser_selects_exactly_the_default_views(
