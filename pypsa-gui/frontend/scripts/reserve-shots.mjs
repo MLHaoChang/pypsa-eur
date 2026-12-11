@@ -71,6 +71,15 @@ function solved() {
     flags: [], headroom_h_per_string: 1, currency: 'EUR', money_year: 2030, not_modelled: NOT_MODELLED,
   }
 }
+// Two products of one kind and direction (UX 45 on 06c): they read "Tertiary reserve (up) · 1" and "· 2".
+function collision() {
+  const p = solved()
+  const twins = ['tert_a', 'tert_b'].map(id => ({ id, kind: 'tertiary', direction: 'up', sustain_h: 2, counterparty: 'tso', price_source: 'user' }))
+  return { ...p, products: [...PRODUCTS, ...twins],
+    storages: p.storages.map((s, k) => ({ ...s, committed: { ...s.committed,
+      tert_a: SNAPS.map((_, i) => +wave(i, k, 0.2, 0.8).toFixed(2)), tert_b: SNAPS.map((_, i) => +wave(i, k + 6, 0.2, 0.6).toFixed(2)) } })),
+    lines: [...p.lines, line('tert_a', 900), line('tert_b', 700)] }
+}
 function notSolved() {
   const p = solved()
   return { ...p, storages: p.storages.map(s => ({ ...s, soc_mwh: null, committed: null,
@@ -80,6 +89,7 @@ function notSolved() {
 
 const STATES = {
   'a-up-down': { reserves: solved },
+  'e-collision': { reserves: collision },
   'b-not-solved': { reserves: notSolved },
   'c-no-reserves': { reserves: null },
   'd-dc': { reserves: solved, dc: true },
@@ -176,7 +186,7 @@ try {
       await page.addStyleTag({ content: 'div[style*="z-index: 9999"] { display: none !important }' })
       if (!st.dc) {
         await page.evaluate(async () => { const { showResultsTab } = await import('/src/layout/flowNavigation.ts'); showResultsTab('storage') })
-        await page.getByText('Per-unit detail', { exact: true }).first().waitFor()
+        await page.getByText('Reserve products').first().waitFor()
         await page.waitForTimeout(1500)
         await shoot(key)
         const section = page.getByTestId('reserve-section')

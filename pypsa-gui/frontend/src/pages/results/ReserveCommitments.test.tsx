@@ -65,6 +65,35 @@ describe('ReserveCommitments', () => {
   beforeEach(() => { vi.resetAllMocks() })
   afterEach(cleanup)
 
+  it('names each product in the card\'s words: table, legend and not-modelled line, id only in a title', async () => {
+    api.get.mockResolvedValue(reservePayload())
+    renderIt()
+    await screen.findByTestId('reserve-section')
+    const row = screen.getByTestId('reserve-row-afrr_up')
+    expect(row.textContent).toContain('Secondary reserve (up)')
+    expect(row.textContent).not.toContain('afrr_up')
+    expect(row.querySelector('[title="afrr_up"]')).not.toBeNull()
+    const legend = text(screen.getByTestId('reserve-band-afrr_down'))
+    expect(legend).toBe('Secondary reserve (down)')
+    const body = text(screen.getByTestId('reserve-section'))
+    expect(body).not.toMatch(/afrr_|fast_symmetric|Fast, symmetric/)
+  })
+
+  it('tells two products of one kind and direction apart in words, in config order', async () => {
+    const p = reservePayload({
+      products: ['t_a', 't_b'].map(id => ({ id, kind: 'tertiary' as const, direction: 'up' as const, sustain_h: 1,
+        counterparty: 'tso', price_source: 'user' })),
+      lines: [],
+    })
+    p.storages[0].committed = { t_a: [1, 1, 1], t_b: [2, 2, 2] }
+    api.get.mockResolvedValue(p)
+    renderIt()
+    await screen.findByTestId('reserve-section')
+    expect(text(screen.getByTestId('reserve-row-t_a'))).toContain('Tertiary reserve (up) · 1')
+    expect(text(screen.getByTestId('reserve-row-t_b'))).toContain('Tertiary reserve (up) · 2')
+    expect(text(screen.getByTestId('reserve-band-t_b'))).toBe('Tertiary reserve (up) · 2')
+  })
+
   it('draws one band per up and down product, sharing a colour, and a summary row each', async () => {
     api.get.mockResolvedValue(reservePayload())
     renderIt()
@@ -166,7 +195,7 @@ describe('ReserveCommitments', () => {
     api.get.mockResolvedValue(p)
     renderIt()
     await screen.findByTestId('reserve-section')
-    expect(screen.getByTestId('reserve-band-Other reserve').textContent).toContain('e, f')
+    expect(screen.getByTestId('reserve-band-Other reserve').querySelector('[title]')?.getAttribute('title')).toContain('e, f')
     expect(screen.queryByTestId('reserve-band-e')).toBeNull()
   })
 
