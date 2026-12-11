@@ -361,6 +361,8 @@ def test_a_recorded_none_against_a_current_none_is_never_fresh(solved, monkeypat
     n, ctx = solved
     _unrecorded(n, ctx)
     _raising(n, ctx, monkeypatch)
+    # The premise: the current fingerprint is unreadable (None) for real, so this is None against None.
+    assert runs.input_fingerprint(ctx) is None
     r = runs.read()
     assert r.solved is None and r.current is None
     assert runs.results_verdicts(r)["optimisation"].state == "uncompared"
@@ -375,6 +377,8 @@ def test_an_empty_recorded_fingerprint_is_no_record(solved, monkeypatch):
     monkeypatch.setattr(
         workflow_tools, "input_digest_set", lambda *a, **k: ("", frozenset({""}))
     )
+    # The premise: an empty digest is no fingerprint, on the current side as on the recorded one.
+    assert runs.input_fingerprint(ctx) is None
     assert runs.read().solved is None
     assert _answers()["optimisation"] == "uncompared"
 
@@ -1157,6 +1161,8 @@ def test_a_brief_never_reads_none_against_none_as_current(solved, monkeypatch):
 
     n, ctx = solved
     _raising(n, ctx, monkeypatch)
+    # The premise: the current fingerprint is unreadable (None) for real, so this is None against None.
+    assert assistant_tasks._fingerprint(None) is None
     task = {"id": "t", "brief": {"x": 1}, "status": "ready", "fingerprint": None}
     assert assistant_tasks._stale(task) is True
 
