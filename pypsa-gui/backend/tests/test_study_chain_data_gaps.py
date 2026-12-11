@@ -543,3 +543,53 @@ def test_values_share_one_format_and_labels_are_sentence_case():
     assert data_gaps._shown(True) == "yes"
     assert data_gaps._sentence("grid price") == "Grid price"
     assert data_gaps._sentence("PUE at design") == "PUE at design"
+
+
+def test_run_rows_format_a_value_and_pass_a_given_shown_through():
+    out = data_gaps._run_rows(
+        [
+            {"key": "a", "label": "grid price", "value": 12345.6, "unit": "EUR/MWh"},
+            {"key": "b", "label": "kept", "value": 1.5, "unit": "x", "shown": "as given"},
+        ],
+        frozenset(),
+    )
+    assert out[0]["shown"] == "12,350 EUR/MWh"
+    assert out[1]["shown"] == "as given"
+
+
+def test_every_label_site_is_sentence_case_and_keeps_acronyms():
+    ledger = data_gaps._ledger_rows(
+        [{"item": "x", "label": "grid price", "value": 1, "source": "assumed"}],
+        frozenset(),
+    )
+    assert ledger[0]["label"] == "Grid price"
+    profile = data_gaps._profile_rows(
+        [{"item": "pue at design", "value": 1.3, "source": "assumed"}]
+    )
+    assert profile[0]["label"] == "Pue at design"
+    profile = data_gaps._profile_rows(
+        [{"item": "PUE at design", "value": 1.3, "source": "assumed"}]
+    )
+    assert profile[0]["label"] == "PUE at design"
+    run = data_gaps._run_rows([{"key": "k", "label": "mc draws"}], frozenset())
+    assert run[0]["label"] == "Mc draws"
+    run = data_gaps._run_rows([{"key": "k", "label": "MTTR hours"}], frozenset())
+    assert run[0]["label"] == "MTTR hours"
+    record = data_gaps._record_rows(
+        {
+            "stages": [
+                {
+                    "stage": "load",
+                    "status": "done",
+                    "freshness": "fresh",
+                    "record": {
+                        "assumptions": [
+                            {"item": "peak share", "provenance": "assumed", "value": 2.0, "moves_result": True},
+                            {"item": "UPS efficiency", "provenance": "assumed", "value": 2.0, "moves_result": True},
+                        ]
+                    },
+                }
+            ]
+        }
+    )
+    assert [r["label"] for r in record] == ["Peak share", "UPS efficiency"]
