@@ -189,7 +189,8 @@ def begin_run(outdir, config) -> None:
     previous record differs (or there is none to say), the previous run's
     summary artifacts go first. A rerun of the same inputs keeps them: it
     computes the same tables. A run whose `from_dispatch` IS this directory
-    keeps its tables, since they are its input.
+    keeps `dispatch.csv` and `loads.csv`, since they are its input, and loses
+    the rest.
     """
     out = Path(outdir)
     inputs = run_inputs(config)
@@ -197,8 +198,12 @@ def begin_run(outdir, config) -> None:
     own_source = config.from_dispatch is not None and _same_dir(
         config.from_dispatch, out
     )
-    if previous != inputs and not own_source:
+    if previous != inputs:
         for name in SUPERSEDED_ARTIFACTS:
+            # A run reading its own directory's tables keeps them: they are
+            # its input. Everything after them still goes (GK A P07-8).
+            if own_source and name in _DISPATCH_FILES:
+                continue
             (out / name).unlink(missing_ok=True)
     write_record(out, config, inputs)
 

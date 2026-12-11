@@ -291,8 +291,35 @@ def test_a_rerun_with_the_same_inputs_keeps_the_previous_artifacts_until_replace
     assert (st["freshness"], st["resumable"]) == ("current", True)
 
 
-def test_a_run_whose_dispatch_source_is_its_own_directory_keeps_its_tables(copy_of):
+def test_a_run_whose_dispatch_source_is_its_own_directory_keeps_only_its_tables(
+    copy_of,
+):
     from gridspine.drivers.freshness import begin_run
 
     begin_run(copy_of, _config(copy_of, k=3, from_dispatch=copy_of))
     assert (copy_of / "dispatch.csv").is_file() and (copy_of / "loads.csv").is_file()
+    # GK A P07-8: the tables are its input; the results downstream are not.
+    assert not any(
+        (copy_of / n).exists() for n in ("metrics.csv", "selected.csv", "manifest.json")
+    )
+
+
+def test_an_edited_rerun_from_its_own_dispatch_that_fails_after_dispatch_reads_nothing_done(
+    copy_of, monkeypatch
+):
+    import gridspine.drivers.year_study as ys
+
+    def boom(*_a, **_k):
+        raise RuntimeError("ranking died")
+
+    monkeypatch.setattr(ys, "study_dispatch", boom)
+    edited = _config(copy_of, k=3, from_dispatch=copy_of)
+    with pytest.raises(RuntimeError):
+        run_study(edited)
+    st = stage_status(copy_of, inputs=run_inputs(edited))
+    assert st["status"] != "completed"
+    assert st["freshness"] == "current" and st["resumable"] is True
+    assert all(
+        st["stages"][s]["state"] != "done"
+        for s in ("ranking", "loadflow", "screening", "handoff")
+    )
