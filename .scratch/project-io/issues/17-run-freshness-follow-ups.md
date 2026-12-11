@@ -1,7 +1,7 @@
 <!-- SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur> -->
 <!-- SPDX-License-Identifier: CC-BY-4.0 -->
 
-# 08 Run freshness follow-ups from project-io 07
+# 17 Run freshness follow-ups from project-io 07
 
 Status: needs-triage
 Model: claude-sonnet-5-5
