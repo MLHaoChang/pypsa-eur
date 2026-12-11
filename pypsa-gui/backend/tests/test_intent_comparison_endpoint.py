@@ -164,13 +164,31 @@ def test_second_start_while_running_is_409_and_abort_stops_with_aborted_rows(
         return {"status": "aborted", "verdict": "aborted during round 1", "final": None}
 
     monkeypatch.setattr("services.adequacy.sizing_loop_runner.run_sizing", fake_run)
+    import pathlib
+
+    from services.adequacy import front_runner
+
+    snaps = []
+    real = front_runner._snapshot_sidecars
+
+    def snapshot(project_dir):
+        snaps.append(real(project_dir))
+        return snaps[-1]
+
+    monkeypatch.setattr(front_runner, "_snapshot_sidecars", snapshot)
     assert _post(client, name, [{"intent": "A"}, {"intent": "B"}]).status_code == 202
     assert started.wait(10)
     assert _post(client, name, [{"intent": "A"}, {"intent": "B"}]).status_code == 409
+    # C#18 (GK A C18-2): the refused start leaves no sidecar copy behind; the running one keeps its own.
+    assert len(snaps) == 2 and snaps[0][0] != snaps[1][0]
+    assert pathlib.Path(snaps[0][0]).is_dir() and not pathlib.Path(snaps[1][0]).exists()
     assert client.post(URL.format(name) + "/abort").json()["aborting"] is True
     done = _wait(client, name)
     assert done["status"] == "aborted"
     assert [r["outcome"] for r in done["rows"]] == ["aborted", "aborted"]
+    assert not pathlib.Path(
+        snaps[0][0]
+    ).exists()  # the worker removed its copy on the way out
 
 
 def test_get_before_any_run_is_200_null_and_abort_is_404(client, api_project):
@@ -476,7 +494,9 @@ def test_the_poll_carries_the_sheets_verdict_not_the_sheet(
     _sheet_run(monkeypatch)
     assert _post(client, name, [{"intent": "A"}, {"intent": "B"}]).status_code == 202
     done = _wait(client, name)
-    assert set(done) == JOB_KEYS | {"sidecars_changed"}  # C#18: the route reads the digests' staleness
+    assert set(done) == JOB_KEYS | {
+        "sidecars_changed"
+    }  # C#18: the route reads the digests' staleness
     assert [set(r) for r in done["rows"]] == [ROW_KEYS, ROW_KEYS]
     held = J.snapshot(next(iter(J._JOBS)), done["job_id"])  # the one project held
     a, b = held["rows"]

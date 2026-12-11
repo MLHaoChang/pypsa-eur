@@ -783,17 +783,17 @@ def post_intent_comparison(
     except (SizingLoopRefusal, TypeError, ValueError, KeyError, AttributeError) as exc:
         raise HTTPException(422, f"The comparison cannot run: {exc}")
     prepare = _intent_scenario(network, config, inputs, body.critical_mw)
+    held = ("link", "ramp_mw_per_min", "envelope", "pq")
+    used = {"values": {k: resolved.get(k) for k in held} | {"xr": inputs["xr"]}, "sources": sources}
+
     # DC coherence C#18: every intent's solves read one private copy of the project's solve sidecars (the island
-    # config and its cuts, the template marker, the grid limits), as the front does (C#02); its digests are the
-    # basis `sidecars_changed` reads the result's staleness against.
+    # config and its cuts, the template marker, the grid limits), as the front does (C#02); the digests of that
+    # copy are the basis `sidecars_changed` reads the result's staleness against. Once the job has started its
+    # worker removes the copy; any exit before that removes it here (GK A C18-2).
     import functools
     import shutil
 
     from services.adequacy.front_runner import _snapshot_sidecars
-
-    snap, digests = _snapshot_sidecars(project.directory)
-    held = ("link", "ramp_mw_per_min", "envelope", "pq")
-    used = {"values": {k: resolved.get(k) for k in held} | {"xr": inputs["xr"]}, "sources": sources}
 
     def work(stop, on_progress):
         try:
@@ -811,13 +811,18 @@ def post_intent_comparison(
         network_sha256=network_sha256, grid_code=_effective_grid_code(row, body.grid_code),
         request={"intents": [s.model_dump() for s in body.intents], "critical_mw": body.critical_mw,
                  "used": used["values"]})
+    snap, digests = _snapshot_sidecars(project.directory)
+    started = False
     try:
-        return intent_jobs.start(project.uuid, body.intents, work, inputs=used, fingerprint=fingerprint,
-                                 sidecar_digests=digests)
+        out = intent_jobs.start(project.uuid, body.intents, work, inputs=used, fingerprint=fingerprint,
+                                sidecar_digests=digests)
+        started = True
+        return out
     except intent_jobs.JobBusy as exc:
-        if snap:
-            shutil.rmtree(snap, ignore_errors=True)
         raise HTTPException(409, str(exc))
+    finally:
+        if snap and not started:
+            shutil.rmtree(snap, ignore_errors=True)
 
 
 @router.get("/{name}/intent-comparison")
@@ -876,6 +881,9 @@ def post_intent_comparison_choose(
     if target is not None:
         _check_project_lock(db, target, user)
     record = intent_jobs.snapshot(project.uuid, body.job_id)
+    # C#18 (GK A C18-1): a pick binds to the inputs the comparison read; unknown refuses as changed does.
+    if record is not None and record.get("sidecar_digests") is None and project.directory:
+        raise HTTPException(409, "This comparison predates the island check: run it again, then pick a row.")
     if record is not None and _sidecars_changed(project.directory, record) is not False:
         raise HTTPException(409, "The island settings or grid limits changed since the comparison ran, or cannot "
                                  "be read: run the comparison again, then pick a row.")
