@@ -120,6 +120,16 @@ def test_the_study_run_feeds_both_and_every_surface_names_it(client, tid):
     assert r.json()["source"] == rid
     assert client.get("/api/results/investment_case").json()["report"]["stale"] is False
 
+    # ── a finance change after the study (GK B on O2): the case reads finance live, as on the dispatch
+    # path, so the study-based report goes out of date, and a rerun still reads the study's run ──
+    fin = client.get("/api/simulation/finance").json()["finance"]
+    r = client.put("/api/simulation/finance", json={"finance": {**fin, "wacc_nominal": fin["wacc_nominal"] + 0.01}})
+    assert r.status_code == 200, r.text
+    rep = client.get("/api/results/investment_case").json()["report"]
+    assert rep["stale"] is True and "finance" in rep["changed"], rep
+    case = _run_case(client)
+    assert case["source"] == rid and case["report"]["stale"] is False, case
+
     # ── edited since the study: no surface reads it any more ──
     _edit_bus(client)
     r = client.post("/api/results/investment_case", json={})
