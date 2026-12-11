@@ -88,11 +88,16 @@ function ifMatch(revision: string | undefined) {
   return revision ? { headers: { 'If-Match': revision } } : {}
 }
 
+/** The cause sentence of a stale commercial save, as the server words it (pinned by a test). */
+export const COMMERCIAL_CHANGED_MESSAGE =
+  'The commercial settings changed after this page read them: another edit or a market-pack apply saved first. Reload the page, then make your edit again.'
+
 function typed(e: unknown): never {
   const { status, code, message } = detailOf(e)
-  if (status === 412 || (status === 409 && code === 'commercial_changed')) {
-    throw new StaleEditError(message ?? 'changed since it was read')
+  if (status === 409 && code === 'commercial_changed') {
+    throw new StaleEditError(message ?? COMMERCIAL_CHANGED_MESSAGE)
   }
+  if (status === 412) throw new StaleEditError(message ?? 'changed since it was read')
   if (status === 409 && code === 'solver_in_flight') {
     throw new SolverInFlightError(message ?? 'a solve is running')
   }

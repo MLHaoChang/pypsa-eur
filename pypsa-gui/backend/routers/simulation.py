@@ -336,6 +336,11 @@ _state = _ActiveStateProxy()
 
 # ── Solver config ─────────────────────────────────────────────────────────────
 
+COMMERCIAL_CHANGED_MESSAGE = (
+    "The commercial settings changed after this page read them: another edit or a "
+    "market-pack apply saved first. Reload the page, then make your edit again.")
+
+
 def _commercial_revision(commercial) -> str:
     """The `If-Match` token of the commercial edit (SC-UX 06d): the digest of the
     stored block without `value_flows` (its own route, with its own digest)."""
@@ -792,8 +797,7 @@ def update_solver_config(
                 _commercial_revision(getattr(_state["solver_config"], "commercial", None)):
             raise HTTPException(409, {
                 "code": "commercial_changed",
-                "message": "the commercial settings changed since they were read (another "
-                           "edit or a market-pack apply); reload and re-apply your edit"})
+                "message": COMMERCIAL_CHANGED_MESSAGE})
         merged = asdict(_state["solver_config"])
         stored = dict(merged)
         if rebound:

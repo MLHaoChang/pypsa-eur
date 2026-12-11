@@ -15,7 +15,7 @@ vi.mock('./client', () => ({
 }))
 
 const { libraryApi, commercialApi, StaleEditError, SolverInFlightError, NoCommercialConfigError,
-        SaveRefusedError } = await import('./commercial')
+        SaveRefusedError, COMMERCIAL_CHANGED_MESSAGE } = await import('./commercial')
 
 beforeEach(() => { get.mockReset(); post.mockReset(); put.mockReset() })
 
@@ -251,4 +251,12 @@ describe('commercial saves carry the revision they were read at (SC-UX 06d)', ()
     await commercialApi.saveSiteConnection({ poc_link: 'a', export_link: null, timezone: null })
     expect(put.mock.calls[0][2]).toMatchObject({ headers: { 'If-Match': 'r9' } })
   })
+})
+
+it('words a stale commercial save as short sentences, cause first (SC-UX 06d)', async () => {
+  get.mockResolvedValue({ status: 200, data: { commercial_revision: 'x', commercial: { poc_link: 'import' } } })
+  put.mockRejectedValue({ response: { status: 409, data: { detail: { code: 'commercial_changed' } } } })
+  await expect(commercialApi.saveCommercial({ contracts: [] })).rejects.toThrow(
+    'The commercial settings changed after this page read them: another edit or a market-pack apply saved first. Reload the page, then make your edit again.')
+  expect(COMMERCIAL_CHANGED_MESSAGE).toBe('The commercial settings changed after this page read them: another edit or a market-pack apply saved first. Reload the page, then make your edit again.')
 })

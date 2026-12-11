@@ -464,6 +464,9 @@ def test_a_commercial_put_with_a_stale_revision_is_409_and_writes_nothing(site):
                  headers={"If-Match": rev})
     assert r.status_code == 409, r.text
     assert r.json()["detail"]["code"] == "commercial_changed"
+    assert r.json()["detail"]["message"] == (
+        "The commercial settings changed after this page read them: another edit or a "
+        "market-pack apply saved first. Reload the page, then make your edit again.")
     assert site.get("/api/simulation/solver_config").json()["commercial"]["contracts"] == []
 
 
