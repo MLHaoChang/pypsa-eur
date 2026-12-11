@@ -573,6 +573,8 @@ def _route(monkeypatch, tmp_path, commercial, currency="EUR", zone="NO-1", saved
     monkeypatch.setitem(
         SIM._state, "solver_config", types.SimpleNamespace(commercial=commercial)
     )
+    # The apply parks its pin in the shared solver_state; undone at teardown.
+    monkeypatch.setitem(SIM._state, MP.PENDING_KEY, None)
 
     def put(cfg, db, user):
         # The PUT's lock-entry guard and on-commit hook, as the real PUT runs them.
@@ -606,7 +608,9 @@ def test_the_apply_route_goes_through_the_put_and_pins(monkeypatch, tmp_path):
         "reserve_products": [p.model_dump(mode="json") for p in pack.products],
     }
     assert calls == [SolverConfigSchema.model_validate({"commercial": hand})]
-    pin = MP.read_pin(tmp_path)
+    # SCU06B-PIN-1: nothing on disk yet; the pin waits for the config's save.
+    assert MP.read_pin(tmp_path) is None
+    pin = MP.effective_pin(tmp_path, SIM._state)
     assert (pin["pack_id"], pin["pack_hash"]) == (pack.id, pack.pack_hash)
 
 
@@ -627,7 +631,7 @@ def test_an_apply_with_nothing_to_change_writes_no_config(monkeypatch, tmp_path)
         user=None,
     )
     assert out["changes"] == [] and calls == [] and out["changed"] == 0
-    assert MP.read_pin(tmp_path)["pack_id"] == pack.id
+    assert MP.effective_pin(tmp_path, SIM._state)["pack_id"] == pack.id
 
 
 def test_an_apply_never_writes_a_conflict_and_counts_only_its_changes(
@@ -840,7 +844,8 @@ def test_the_apply_goes_through_the_real_put_and_bumps_the_revision(
     assert stored["reserve_products"] == [
         p.model_dump(mode="json") for p in pack.products
     ]
-    assert MP.read_pin(pdir)["pack_hash"] == pack.pack_hash
+    assert MP.read_pin(pdir) is None  # held until the save (SCU06B-PIN-1)
+    assert MP.effective_pin(pdir, session_ctx(client).solver_state)["pack_hash"] == pack.pack_hash
     # Applied again: nothing to change, no config write, no revision bump.
     r = _apply(client, pack)
     assert (r.status_code, r.json()["changed"]) == (200, 0)
@@ -913,8 +918,8 @@ def test_the_pin_survives_save_save_as_save_a_copy_and_export_import_save(
     `_ALL`), byte-equal, so an update is still told apart from a user edit."""
     name, pdir = _live(client, install_network, project_storage_dir, monkeypatch)
     assert _apply(client, MP.get("no-1-2026")).status_code == 200
-    pin = (pdir / MP.PIN_FILE).read_bytes()
     assert client.post(f"/api/projects/{name}").status_code == 200
+    pin = (pdir / MP.PIN_FILE).read_bytes()
     assert (pdir / MP.PIN_FILE).read_bytes() == pin
     blob = client.get(f"/api/projects/{name}/bundle").content
     r = client.post(
@@ -931,6 +936,78 @@ def test_the_pin_survives_save_save_as_save_a_copy_and_export_import_save(
     assert client.post(f"/api/projects/{pid}/activate").status_code == 200
     assert client.post(f"/api/projects/{dst}").status_code == 200
     assert (project_storage_dir(dst) / MP.PIN_FILE).read_bytes() == pin
+
+
+def _products(client) -> list:
+    return client.get("/api/simulation/solver_config").json()["commercial"].get(
+        "reserve_products") or []
+
+
+def test_a_discarded_apply_leaves_no_pin_and_a_later_apply_re_adds_its_products(
+    client, install_network, project_storage_dir, session_ctx, monkeypatch
+):
+    """SCU06B-PIN-1: apply → discard (reload from disk) → apply adds the products
+    again; no pin was ever written."""
+    name, pdir = _live(client, install_network, project_storage_dir, monkeypatch)
+    assert client.post(f"/api/projects/{name}").status_code == 200  # config saved
+    pack = MP.get("no-1-2026")
+    assert _apply(client, pack).status_code == 200
+    assert len(_products(client)) == len(pack.products)
+    assert not (pdir / MP.PIN_FILE).exists()
+    assert client.get(f"/api/projects/{name}").status_code == 200  # reload = discard
+    assert _products(client) == []
+    assert not (pdir / MP.PIN_FILE).exists()
+    r = _apply(client, pack)
+    assert r.status_code == 200 and r.json()["changed"] > 0, r.text
+    assert len(_products(client)) == len(pack.products)
+
+
+def test_an_apply_then_save_writes_the_pin_with_the_config_and_the_next_apply_is_a_no_op(
+    client, install_network, project_storage_dir, monkeypatch
+):
+    name, pdir = _live(client, install_network, project_storage_dir, monkeypatch)
+    pack = MP.get("no-1-2026")
+    assert _apply(client, pack).status_code == 200
+    assert not (pdir / MP.PIN_FILE).exists()
+    assert client.post(f"/api/projects/{name}").status_code == 200
+    assert MP.read_pin(pdir)["pack_hash"] == pack.pack_hash
+    saved = json.loads((pdir / "solver_config.json").read_text())["commercial"]
+    assert len(saved["reserve_products"]) == len(pack.products)
+    r = _apply(client, pack)
+    assert (r.status_code, r.json()["changed"]) == (200, 0)
+
+
+def test_a_failed_config_write_writes_no_pin(
+    client, install_network, project_storage_dir, monkeypatch
+):
+    from routers import projects as PRJ
+
+    name, pdir = _live(client, install_network, project_storage_dir, monkeypatch)
+    assert _apply(client, MP.get("no-1-2026")).status_code == 200
+
+    def boom(*_a, **_k):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(PRJ, "_atomic_write_text", boom)
+    with pytest.raises(OSError):
+        client.post(f"/api/projects/{name}")
+    assert not (pdir / MP.PIN_FILE).exists()
+
+
+def test_the_stale_save_guard_still_holds_for_the_combined_write(
+    client, install_network, project_storage_dir, monkeypatch
+):
+    """06d: a commercial PUT from a revision the apply moved on is refused 409, and
+    the pending pin is untouched by the refusal."""
+    name, pdir = _live(client, install_network, project_storage_dir, monkeypatch)
+    rev = client.get("/api/simulation/solver_config").json()["commercial_revision"]
+    assert _apply(client, MP.get("no-1-2026")).status_code == 200
+    r = client.put("/api/simulation/solver_config", json={"commercial": _commercial()},
+                   headers={"If-Match": rev})
+    assert r.status_code == 409 and r.json()["detail"]["code"] == "commercial_changed"
+    assert client.post(f"/api/projects/{name}").status_code == 200
+    assert MP.read_pin(pdir) is not None
+    assert len(_products(client)) == len(MP.get("no-1-2026").products)
 
 
 # ── condition 7: tests for the mutants the first run left alive ────────────

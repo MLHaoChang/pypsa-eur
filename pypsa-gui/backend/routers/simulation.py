@@ -877,7 +877,7 @@ def list_market_packs():
     storage, _commercial, currency = _pack_context()
     zone = MP.project_zone(storage) if storage is not None else None
     try:
-        pin, pin_error = MP.read_pin(storage), None
+        pin, pin_error = MP.effective_pin(storage, _state), None
     except MP.PackRefusal as exc:
         pin, pin_error = None, {"code": exc.code, "message": str(exc)}
     out = []
@@ -916,7 +916,7 @@ def _pack_plan(pack_id: str, *, saved: bool = False):
                 "Save the project first: the pack records what it wrote in the project folder."))
         zone = MP.project_zone(storage) if storage is not None else None
         MP.check_fit(pack, zone, currency)
-        pin = MP.read_pin(storage)
+        pin = MP.effective_pin(storage, _state)
         plan = MP.plan_apply(pack, commercial, pin)
         return storage, pack, {**plan, "planned_from": commercial, "planned_pin": pin}
     except MP.PackRefusal as exc:
@@ -954,7 +954,7 @@ def apply_market_pack(
     `PUT /solver_config` (its validators, write gate, lock and revision bump; no
     undo, exactly as hand entry). `pack_hash` is the previewed pack's. Inside the
     PUT's lock the pack hash, the commercial config and the pin the plan was made
-    from are checked again, and the pin is written there: a change in between is refused
+    from are checked again, and the pin is held there until the save writes it with the config: a change in between is refused
     (409 `market_pack_stale`), never applied over. A conflicting cell is never
     written; the answer lists it, and `changed` counts only the cells written."""
     from services.commercial import market_packs as MP
@@ -973,14 +973,15 @@ def apply_market_pack(
         if MP.get(pack_id).pack_hash != body.pack_hash or commercial != planned_from:
             raise _pack_refusal(stale)
         try:
-            pin_now = MP.read_pin(storage)
+            pin_now = MP.effective_pin(storage, _state)
         except MP.PackRefusal as exc:
             raise _pack_refusal(exc) from exc
         if pin_now != plan["planned_pin"]:
             raise _pack_refusal(stale)
 
     def commit() -> None:
-        MP.write_pin(storage, pack, plan["applied"])
+        # SCU06B-PIN-1: held until the save writes it with the config.
+        MP.set_pending(_state, storage, pack, plan["applied"])
 
     if plan["changes"]:
         token = _PUT_HOOKS.set((guard, commit))
@@ -993,6 +994,11 @@ def apply_market_pack(
         with PyPSAService.get_solver_state_lock():
             guard(_state["solver_config"])
             commit()
+            # The config is unchanged but the pin may not be: mark the project
+            # edited so the next save (autosave included) writes the pin.
+            if MP.effective_pin(storage, _state) != plan["planned_pin"]:
+                from services import dirty_state
+                dirty_state.bump_revision()
     out = {k: v for k, v in plan.items() if k not in _PLAN_INTERNAL}
     return {**out, "plan_digest": body.plan_digest, "changed": len(plan["changes"])}
 
