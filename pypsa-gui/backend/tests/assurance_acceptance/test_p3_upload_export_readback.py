@@ -522,8 +522,11 @@ def test_a_parse_error_outside_the_known_set_is_not_swallowed_as_a_mismatch(
     chat_tools.export_to_csv(**CSV)
     import services.assurance_artifacts as aa
 
-    monkeypatch.setattr(aa, "parse_table", lambda *_a: (_ for _ in ()).throw(ImportError()))
-    assert outcomes.project_write(note)["outcome"] == "uncertain"
+    monkeypatch.setattr(
+        aa, "parse_table", lambda *_a: (_ for _ in ()).throw(ImportError())
+    )
+    got = outcomes.project_write(note)
+    assert (got["outcome"], got["reason"]) == ("uncertain", "readback_failed")
 
 
 def test_manifest_order_path_and_sha_each_matter(baseline, monkeypatch):
@@ -542,7 +545,9 @@ def test_manifest_order_path_and_sha_each_matter(baseline, monkeypatch):
     meta = type("M", (), {"file_id": "x"})
 
     def check(listed):
-        monkeypatch.setattr(ur, "_blob", lambda *_a: _zip(entries, json.dumps({"files": listed})))
+        monkeypatch.setattr(
+            ur, "_blob", lambda *_a: _zip(entries, json.dumps({"files": listed}))
+        )
         return ur._matches(want, project, root, meta)
 
     assert check(files) is True
@@ -579,7 +584,10 @@ def test_an_empty_safe_name_is_suffixed_file(baseline, monkeypatch):
     renamed = meta.model_copy(update={"filename": "///"})
     monkeypatch.setattr(upload_service, "get_upload_meta", lambda *a, **k: renamed)
     want = ur._want(
-        "build_delivery", {"file_ids": [meta.file_id], "filename": "d.zip"}, project, root
+        "build_delivery",
+        {"file_ids": [meta.file_id], "filename": "d.zip"},
+        project,
+        root,
     )
     assert list(want["entries"]) == [f"{meta.file_id}_file"]
 
@@ -592,3 +600,27 @@ def test_a_blocked_optional_import_never_raises_from_classify(baseline, monkeypa
     monkeypatch.setitem(sys.modules, "openpyxl", None)
     got = outcomes.project_write(note)
     assert got["outcome"] in {"uncertain", "failed", "completed"}
+
+
+def test_a_non_404_http_error_on_a_source_is_uncertain_not_refused(
+    baseline, monkeypatch
+):
+    ids = _two_sources()
+
+    def err(*_a, **_k):
+        raise HTTPException(status_code=500, detail={"error_kind": "boom"})
+
+    monkeypatch.setattr(upload_service, "get_upload_meta", err)
+    note = ur.note("build_delivery", {"file_ids": ids, "filename": "d.zip"})
+    assert note.get("error") and not note.get("refused")
+
+
+def test_a_404_with_another_kind_is_not_absent(baseline, monkeypatch):
+    ids = _two_sources()
+
+    def err(*_a, **_k):
+        raise HTTPException(status_code=404, detail={"error_kind": "other"})
+
+    monkeypatch.setattr(upload_service, "get_upload_meta", err)
+    note = ur.note("build_delivery", {"file_ids": ids, "filename": "d.zip"})
+    assert note.get("error") and not note.get("refused")
