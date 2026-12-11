@@ -52,8 +52,8 @@ function ItemRow({ item }: { item: FlowItem }) {
       <button type="button" data-testid="section-item-expert"
         onClick={() => openFlowTarget(item.target)}
         title="Open this section in Expert"
-        className="shrink-0 text-[11px] text-muted hover:text-link underline underline-offset-2">
-        Open in Expert
+        className="shrink-0 text-[11px] text-link underline underline-offset-2">
+        Open in Expert ›
       </button>
       </>)}
     </li>
@@ -148,8 +148,8 @@ export function GenericSectionCard({ id }: { id: FlowSectionId }) {
               </button>
               <button type="button" data-testid="readiness-open-expert"
                 onClick={() => openFlowTarget(gate.blocker!.target)}
-                className="text-muted hover:text-link underline underline-offset-2">
-                Open in Expert
+                className="text-link underline underline-offset-2">
+                Open in Expert ›
               </button>
             </>)}
           </p>

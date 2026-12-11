@@ -350,3 +350,10 @@ def test_an_asset_type_lists_only_the_groups_its_classes_fill():
         "electrical",
         "operation",
     ]
+
+
+def test_short_help_does_not_end_at_eg_or_ie():
+    spec = FieldSpec("x", "size", "X", "Cost per unit, e.g. in EUR/MW. More text.")
+    assert E.short_help_of("Generator", spec) == "Cost per unit, e.g. in EUR/MW."
+    spec = FieldSpec("x", "size", "X", "The share, i.e. a fraction. More text.")
+    assert E.short_help_of("Generator", spec) == "The share, i.e. a fraction."

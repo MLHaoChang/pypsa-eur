@@ -172,7 +172,7 @@ function PartsTable({ parts, fs, set, stamps }: { parts: AssetFieldSpec[]; fs: F
                   return (
                     <td key={c.suffix} className="pr-1">
                       {f && (
-                        <input type="number" step="any" value={fs[f.key] ?? ''}
+                        <input type="number" step="any" value={fs[f.key] ?? ''} data-part-field={f.key}
                           aria-label={`${f.label}${visibleUnit(f.unit_display) ? ` (${visibleUnit(f.unit_display)})` : ''}`}
                           title={f.help}
                           onChange={e => set(p => ({ ...p, [f.key]: e.target.value }))}
@@ -236,7 +236,10 @@ function CompareReferences({ componentClass, name, money, onApplied }: {
 /** Scroll a field's control into view, focus it and flash it (`.field-flash`, index.css). */
 export function focusFieldControl(key: string): boolean {
   const wrap = Array.from(document.querySelectorAll<HTMLElement>('[data-field]')).find(w => w.dataset.field === key)
+  // A composite asset has no single Overnight cost: its parts table holds one per part, so the first lands.
   const el = wrap?.querySelector<HTMLElement>('input:not([type=hidden]), select, textarea')
+    ?? (key === 'overnight_cost' || key === 'capital_cost'
+      ? document.querySelector<HTMLElement>('[data-part-field$="_overnight"]') : null)
   if (!el) return false
   el.scrollIntoView({ block: 'center', behavior: 'smooth' })
   el.focus({ preventScroll: true })
@@ -504,7 +507,7 @@ function CatalogueGroups({ catalogue, component, specs, byKey, away, fs, provena
   return (
     <>
       <div className="col-span-2 flex flex-col gap-1 pb-1 border-b border-border/60" data-testid="panel-view">
-        <span className="flex items-center gap-1 text-[9px] text-muted" data-testid={lens === 'all' ? undefined : 'panel-lens-chip'}>
+        {!guided && <span className="flex items-center gap-1 text-[9px] text-muted" data-testid={lens === 'all' ? undefined : 'panel-lens-chip'}>
           <label className="flex items-center gap-1">
             Showing for:
             <select value={lens} onChange={e => setLens(e.target.value)} data-testid="panel-lens"
@@ -517,7 +520,7 @@ function CatalogueGroups({ catalogue, component, specs, byKey, away, fs, provena
             <>· <button type="button" onClick={() => setLens('all')} className="text-link underline underline-offset-2"
               data-testid="panel-lens-clear">Clear</button></>
           )}
-        </span>
+        </span>}
         {!guided && <div role="group" aria-label="Depth" className="flex rounded border border-border overflow-hidden" data-testid="panel-depth">
           {DEPTHS.map(d => (
             <button key={d} type="button" aria-pressed={depth === d} onClick={() => setDepth(d)}
