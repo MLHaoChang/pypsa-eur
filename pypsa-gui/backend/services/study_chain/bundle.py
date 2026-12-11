@@ -39,7 +39,9 @@ same one an opened fork reads (GK A C3).
   otherwise its cost is O&M and is left alone. A Store or StorageUnit on a
   fuel carrier is listed as not scaled.
 - ``stress_member`` applies that member's stressed days (``stress_bundle``)
-  to the hours they stand for. Each stressed entry of the member's time base
+  to the hours they stand for. On a multi-period network the bundle is built
+  once per investment period, and each period's member is applied to that
+  period's hours only (DC coherence C#01). Each stressed entry of the member's time base
   names a start and a number of days. The class-C scenario's own mutation
   (``stress._parametric_mutate``) is applied to a copy, and its changed
   values are copied back for those hours only, inside the entry's month.
@@ -204,6 +206,55 @@ def effective_ledger(base_ledger: Iterable[Any], overrides: Mapping[str, Any]) -
         out.append(row)
     out.extend(r for r in rows if r["key"] not in placed)
     return out
+
+
+#: A multi-period fork's member: ``{BY_PERIOD: {period: member}}``.
+BY_PERIOD = "by_period"
+
+#: What to do when the stress bundle refuses the network's time base.
+BUNDLE_NEXT_ACTION = (
+    "Load a full-year time base, or name the three futures by load growth "
+    "or fuel price instead."
+)
+#: What to do when the stress settings themselves cannot be read.
+SETTINGS_NEXT_ACTION = (
+    "Correct the stress scenarios or the bundle settings in Scenarios."
+)
+
+
+def bundle_refusal(exc: Exception) -> str:
+    """One sentence naming why the stress bundle cannot be built and what to
+    do next (DC coherence C#01; GK A C1-2, C1-3). It names the condition that
+    failed, and the investment period when one is at fault, so a user with a
+    nearly full year knows what to fix; it never reads "internal error"."""
+    from services.adequacy.stress import StressValidationError
+
+    detail = str(exc).strip().rstrip(".")
+    detail = detail.replace("stress bundle: ", "")
+    if isinstance(exc, StressValidationError):
+        return (
+            f"The stress futures cannot be built: the stress settings cannot be "
+            f"used ({detail}). {SETTINGS_NEXT_ACTION}"
+        )
+    where = " in each investment period" if detail.startswith("period ") else ""
+    return (
+        f"The stress futures need whole days covering a whole calendar year"
+        f"{where}, and this project's time base fails that ({detail}). "
+        f"{BUNDLE_NEXT_ACTION}"
+    )
+
+
+def basis_assumption(periods: Iterable) -> dict:
+    """The stage-record line stating which year the stress members were
+    drawn from on a multi-period network (GK A C1-4)."""
+    names = ", ".join(str(p) for p in periods)
+    return {
+        "item": "Stress bundle basis",
+        "provenance": "assumed",
+        "moves_result": True,
+        "value": f"one set per investment period ({names})",
+        "source": "stress bundle",
+    }
 
 
 #: The ledger row that pins what a fork's stress member is built from.
@@ -512,21 +563,44 @@ def _series(n, comp: str, attr: str, name: str) -> pd.Series:
     return pd.Series(float(getattr(n, comp).at[name, attr]), index=n.snapshots)
 
 
-def apply_stress_member(n, member: Mapping, scenarios: list[dict]) -> list[str]:
-    """Apply each stressed entry of ``member`` to its hours (module docstring)."""
-    from services.adequacy.stress import _parametric_mutate
-
-    if isinstance(n.snapshots, pd.MultiIndex):
+def _period_windows(
+    member: Mapping, snapshots: pd.Index, period
+) -> list[tuple[str, pd.Index]]:
+    """``stress_windows`` on one investment period's hours: the windows are
+    found on that period's timestamps and returned as entries of the full
+    (period, timestep) index, so no other period's hours are touched."""
+    if period is None:
+        if isinstance(snapshots, pd.MultiIndex):
+            raise BundleError(
+                "scenario_stress_multi_period",
+                "a stress member of a multi-period network names its period",
+            )
+        return stress_windows(member, snapshots)
+    if not isinstance(snapshots, pd.MultiIndex):
         raise BundleError(
             "scenario_stress_multi_period",
-            "a stress member cannot be applied to a multi-period network",
+            f"the network has no investment period {period}",
         )
+    own = snapshots[snapshots.get_level_values(0) == period]
+    ts = pd.DatetimeIndex(own.get_level_values(-1))
+    return [(sid, own[ts.isin(hours)]) for sid, hours in stress_windows(member, ts)]
+
+
+def apply_stress_member(
+    n, member: Mapping, scenarios: list[dict], period=None
+) -> list[str]:
+    """Apply each stressed entry of ``member`` to its hours (module docstring).
+    On a multi-period network ``member`` is the member of investment period
+    ``period`` and touches that period's hours only (DC coherence C#01)."""
+    from services.adequacy.stress import _parametric_mutate
+
     by_id = {str(sc.get("id")): sc for sc in scenarios or []}
     notes = []
+    windows = _period_windows(member, n.snapshots, period)
     # Each event mutates the unstressed network, so entries whose windows
     # overlap never compound: an overlapped hour takes the later event.
     base = n.copy()
-    for sid, hours in stress_windows(member, n.snapshots):
+    for sid, hours in windows:
         sc = by_id.get(sid)
         if sc is None:
             raise BundleError(
@@ -548,8 +622,10 @@ def apply_stress_member(n, member: Mapping, scenarios: list[dict]) -> list[str]:
                 new = _series(n, comp, attr, name).copy()
                 new.loc[hours] = after.loc[hours]
                 getattr(getattr(n, f"{comp}_t"), attr)[name] = new
+        where = f"period {period}, " if period is not None else ""
+        first = hours[0][-1] if period is not None else hours[0]
         notes.append(
-            f"stress '{sid}' applied to {len(hours)} snapshots from {hours[0]}"
+            f"stress '{sid}' applied to {len(hours)} snapshots from {where}{first}"
         )
     return notes
 
@@ -557,7 +633,9 @@ def apply_stress_member(n, member: Mapping, scenarios: list[dict]) -> list[str]:
 def apply_overrides(
     n, overrides: Mapping[str, Any], *, member: Mapping | None, scenarios: list[dict]
 ) -> list[str]:
-    """Apply a fork's overrides to ``n`` (a private copy); the run notes."""
+    """Apply a fork's overrides to ``n`` (a private copy); the run notes.
+    On a multi-period network ``member`` is ``{BY_PERIOD: {period: member}}``
+    (``bundle_chain._member``): each period's member on its own hours."""
     notes: list[str] = []
     if STRESS_MEMBER in overrides:
         if member is None:
@@ -565,7 +643,12 @@ def apply_overrides(
                 "scenario_stress_missing",
                 f"the stress member '{overrides[STRESS_MEMBER]}' is not in the bundle",
             )
-        notes += apply_stress_member(n, member, scenarios)
+        by_period = member.get(BY_PERIOD) if isinstance(member, Mapping) else None
+        if by_period is None:
+            notes += apply_stress_member(n, member, scenarios)
+        else:
+            for period, m in by_period.items():
+                notes += apply_stress_member(n, m, scenarios, period)
     if LOAD_GROWTH in overrides:
         apply_load_growth(n, float(overrides[LOAD_GROWTH]))
     if FUEL_PRICE in overrides:

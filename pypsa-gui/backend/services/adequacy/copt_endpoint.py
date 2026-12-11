@@ -10,6 +10,7 @@ from __future__ import annotations
 from typing import Any, Callable
 
 from services.adequacy.run_assumptions import voll_is_set, voll_missing_row
+from services.adequacy.worksheet import mark_legacy_delta_eue
 
 # The per-mode figures that multiply by VOLL.
 _EUR_FIELDS = ("severity_eur", "criticality_eur_per_year")
@@ -204,8 +205,10 @@ def build_fmea_modes_payload(
     if sweep and sweep.get("status") in ("done", "aborted"):
         for r in sweep.get("rows", []):
             if r.get("failure_mode"):
-                per_mode.append({**r["failure_mode"],
-                                 "delta_eue_mwh": r.get("delta_eue_mwh")})
+                # C#14: a sweep saved before the expected basis keeps its
+                # full-horizon ΔEUE out of the column (`mark_legacy_delta_eue`).
+                per_mode.append(mark_legacy_delta_eue(
+                    {**r["failure_mode"], "delta_eue_mwh": r.get("delta_eue_mwh")}))
     if not per_mode:
         return None
     # Phase 12e (shipped-code review, finding 11): `(-criticality, mode_id)`,

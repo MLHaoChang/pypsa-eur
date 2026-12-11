@@ -488,5 +488,5 @@ EFFECTS = {
     "campus_recommend_gfm_settings": "unverified",
     "campus_apply_gfm_settings": "unverified",
     "campus_set_library": "read_back",
-    "campus_extract_grid_code": "unverified",
+    "campus_extract_grid_code": "read_back",
 }

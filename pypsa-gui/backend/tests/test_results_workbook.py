@@ -26,6 +26,7 @@ from services.results.asset_economics import compute_asset_economics
 from services.results.cost_breakdown import compute_cost_breakdown
 from services.results.economics_by_carrier import compute_economics_by_carrier
 from services.results_workbook import registry
+from services.results_workbook.cells import NOT_ESTABLISHED
 from services.results_workbook.overview import CASE_ROWS, RUN_THE_CASE
 from services.results_workbook.finance import CASE_SHEET_WORDS, case_sheet_title
 from services.solver_service import SolverConfig
@@ -333,6 +334,36 @@ def test_about_takes_the_finish_time_from_the_solve_stamp_when_no_run_record_has
     assert _row(about, "Run finished at")[1].value == "2026-12-10T05:12:00Z"
     solved.meta.pop("assistant_solve_at")
     assert _row(_wb(_build(solved))["About"], "Run finished at")[1].value == "not recorded"
+
+
+def test_about_reads_in_words_not_codes_or_hashes(solved):
+    """UX 2 (1): no raw fingerprint, no `not_established` token as a state, no "; " in a row's value, an
+    undated run is not "not recorded" beside a finish time, and the per-period overview points at its sheet."""
+    solved.meta["assistant_solve_input_fingerprint"] = "f4487a8839f01eacbc8e2cdbcd7595d042454057c04c2dcea0e68ac2ef400b93"
+    solved.meta["assistant_solve_at"] = "2026-12-10T05:11:09Z"
+    wb = _wb(_build(solved, views=["overview"], freshness={}))
+    about = wb["About"]
+    assert _row(about, "Input fingerprint")[1].value == "recorded at the solve"
+    assert "f4487a88" not in str([[c.value for c in r] for r in about.iter_rows()])
+    assert _row(about, "Results")[1].value.startswith("Not confirmed")
+    legend = next(r[0].value for r in about.iter_rows() if r[0].value and "(in a cell)" in r[0].value)
+    assert legend.startswith(NOT_ESTABLISHED) and legend == "not_established (in a cell)"
+    assert _row(about, "Run")[1].value.startswith("no saved run record")
+    assert _row(about, "Overview by period")[2].value == "its figures are in the Overview sheet"
+    solved.meta.pop("assistant_solve_at")
+    assert _row(_wb(_build(solved))["About"], "Run")[1].value == "not recorded"
+    solved.meta.pop("assistant_solve_input_fingerprint")
+    assert _row(_wb(_build(solved))["About"], "Input fingerprint")[1].value == "none recorded for this solve"
+    solved.meta["assistant_solve_input_fingerprint"] = "abc"
+    scen = RW.scenarios.Scenarios(runs=[], no_access=2, over_cap=3)
+    about = _wb(_build(solved, scenarios=scen))["About"]
+    from harness.sensitivity_comparison import MAX_CASES
+
+    assert _row(about, "Scenarios not shown")[1].value == (
+        f"5 not shown (no access 2, over the {MAX_CASES}-run cap 3). None of them is named.")
+    assert all("; " not in str(c.value) for r in about.iter_rows() for c in r)
+    run = {"run_id": "r1", "finished_at": "2026-12-10T05:12:00Z"}
+    assert _row(_wb(_build(solved, run=run))["About"], "Run")[1].value == "r1"
 
 
 def test_the_25_mb_cap_holds(solved, monkeypatch):

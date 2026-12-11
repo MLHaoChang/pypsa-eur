@@ -43,6 +43,17 @@ vi.mock('../../api/simulation', async (orig) => {
   }
 })
 
+// Coherence 07 (GK B FE5): the grid row's headline is the scorecard's own count text; only this
+// test feeds the hook, every other test reads the real one.
+const readinessMock = vi.hoisted(() => ({ data: undefined as unknown }))
+vi.mock('../../components/gridReadiness/GridReadinessScorecard', async (orig) => {
+  const actual = await orig<typeof import('../../components/gridReadiness/GridReadinessScorecard')>()
+  return { ...actual, useGridReadiness: (...a: Parameters<typeof actual.useGridReadiness>) => {
+    const real = actual.useGridReadiness(...a)
+    return readinessMock.data ? { ...real, data: readinessMock.data as typeof real.data } : real
+  } }
+})
+
 import SummaryTab from './SummaryTab'
 
 const COST = { capex: 9e6, capex_expansion: 3e6, opex: 1e6, total: 1e7, by_period: [] }
@@ -623,5 +634,30 @@ describe('SummaryTab from the study solve (template-e2e 58)', () => {
     expect(empty.textContent).toContain(OUT_OF_DATE_TEXT)
     expect(empty.textContent).not.toMatch(/No results yet/)
     useResultsOutOfDateFlag.setState({ project: null })
+  })
+})
+
+describe('The grid row headline is the scorecard count (coherence 07)', () => {
+  afterEach(() => { readinessMock.data = undefined })
+  const ids = ['capacity', 'grid']
+  const registry = (on: string[]) => ({
+    cards: ids.map(id => ({ id, label: id, options: [{ id: 'a', label: 'a', status: 'available', reason: null }],
+      locked_reason: null, intended: [], sections: [] })),
+    scope: { version: 1, groups: on, options: Object.fromEntries(ids.map(id => [id, on.includes(id) ? ['a'] : []])),
+      source: 'project', preset_id: 'p' },
+    preset: { version: 1, groups: on, options: {} },
+  }) as unknown as FlowScopeRegistry
+
+  it('shows count.text.headline, not a recount of the rows', async () => {
+    // Seven rows, but the count says 3 of 4: a recount from rows.length could not give this text.
+    readinessMock.data = {
+      rows: Array.from({ length: 7 }, (_, i) => ({ id: `r${i}`, section: 's' })),
+      count: { text: { headline: '3 of 4 grid-readiness checks pass · 1 red flag' } },
+    }
+    flowApi.getFlowScope.mockResolvedValue(registry(['capacity', 'grid']))
+    renderTab()
+    const row = await screen.findByTestId('summary-row-grid')
+    expect(row.textContent).toContain('3 of 4 grid-readiness checks pass · 1 red flag')
+    expect(row.textContent).not.toContain('7')
   })
 })

@@ -3,7 +3,7 @@
 
 # 57 — The results workbook names a grid project's preset from its marker
 
-Status: ready-for-agent
+Status: done
 Model: claude-sonnet-5-5
 Review: UX + GK B
 Blocked by: none

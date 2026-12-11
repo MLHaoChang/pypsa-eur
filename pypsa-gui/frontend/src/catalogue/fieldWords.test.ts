@@ -23,11 +23,11 @@ describe('fieldWord', () => {
 describe('withLedgerWords', () => {
   it("adds the ledger's label only where the catalogue holds no entry (a template never renames)", () => {
     const words = withLedgerWords([
-      { field: 'eh_sk_mva', label: 'Fault level at the PoC', component: 'Bus' },
+      { field: 'eh_sk_mva', label: 'Fault level at the connection point', component: 'Bus' },
       { field: 'connection_ramp', label: 'Connection ramp limit' },
       { label: 'No field' },
     ])
-    expect(words('eh_sk_mva', 'Bus')).toBe('Short-circuit level at the connection')
+    expect(words('eh_sk_mva', 'Bus')).toBe('Fault level at the connection point')
     expect(words('connection_ramp')).toBe('Connection ramp limit')
     expect(words('oscillation')).toBeUndefined()
     expect(withLedgerWords(null)('p_nom', 'Generator')).toBe('Capacity')

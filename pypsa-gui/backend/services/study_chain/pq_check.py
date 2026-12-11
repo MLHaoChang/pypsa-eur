@@ -534,7 +534,7 @@ def check(
         gaps.append(
             _gap(
                 "sk_mva",
-                "Short-circuit level at the point of connection",
+                "Fault level at the connection point",
                 "not supplied: no limit can be judged",
             )
         )

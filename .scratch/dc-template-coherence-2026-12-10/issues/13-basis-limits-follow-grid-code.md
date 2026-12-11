@@ -3,7 +3,7 @@
 
 # Study-basis grid limits follow the grid-code profile
 
-Status: ready-for-agent
+Status: done
 Blocked by: #2533 (DC 40b S2) merged
 Type: enhancement
 Model: Opus. Review: GK A.

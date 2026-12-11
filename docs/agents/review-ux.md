@@ -130,6 +130,8 @@ Post each verdict as a PR comment, with the attribution footer: `UX OK @<full sh
 - (ao) A greyed or disabled run control states the true state as text, e.g. "The optimisation is running…", and never "has not run" (#2140). Source-scanned in `uiCopyGuard.test.ts`: "has not run" beside a disabled control.
 - (ap) Sentence cells in a figure table are left-aligned in the text font. Figure cells are right-aligned in mono; in a .docx, right-aligned in the body font is enough (#2139, #2148).
 - (aq) A chat transcript line about a run carries no action button. The toast holds the one action (run-progress 06).
+- (ar) A reason or note that explains a missing control is never truncated with the full text in a tooltip; it wraps (#2572).
+- (as) A shot harness that deletes a state's shot must replace it; every state keeps a shot (#2570).
 
 ## Master merges
 

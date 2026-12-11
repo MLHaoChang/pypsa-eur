@@ -349,15 +349,16 @@ def evaluate_network_scr_gate(
             if unsized(r):
                 names = ", ".join(shown(a) for a in r["ibr_unsized"])
                 return (f"at {shown(r['bus'])}, {names} "
-                        f"{'is' if len(r['ibr_unsized']) == 1 else 'are'} not sized yet; "
-                        "a solve sizes it")
+                        f"{'is' if len(r['ibr_unsized']) == 1 else 'are'} not sized yet")
             return (f"at {shown(r['bus'])}, the stated inverter capacity of {r['ibr_mva']:g} MVA "
                     f"is below the {r['ibr_derived_mva']:g} MVA of its converters; "
                     "clear it to derive the capacity from them")
         return (None, "not_established", payload,
-                f"Grid strength not confirmed: the lowest short-circuit ratio is {min_scr:.3g} "
+                f"Grid strength not confirmed: the short-circuit ratio with the inverters as sized is {min_scr:.3g} "
                 f"at {shown(min_row['bus'])}, but the inverter capacity behind it is incomplete: "
-                + "; ".join(why(r) for r in rows if r["bus"] in capped) + ".")
+                + "; ".join(why(r) for r in rows if r["bus"] in capped) + "."
+                # A solve sizes the inverters, so unsized ones fill in after the run: its own sentence.
+                + (" This fills in after the run." if any(unsized(r) for r in rows if r["bus"] in capped) else ""))
     return gate, "ok", payload, note
 
 

@@ -115,7 +115,9 @@ def test_no_run_means_no_bundles_and_no_stale_flag(hub):
         "plant": None,
         "model_set": None,
         "model_set_note": None,
+        "control_settings": ce.control_settings_sheet(hub),  # no pick: DC 10a
     }
+    assert ce.psse_bundles(hub)["control_settings"]["chosen"] is False
 
 
 @pytest.mark.parametrize(

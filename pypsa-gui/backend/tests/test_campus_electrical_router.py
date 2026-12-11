@@ -34,6 +34,7 @@ def hub(client, _auth_db, seeded_identity):
     ("put", "/library", "save_library", {"yaml": "discount_rate: {}"}, ("discount_rate: {}",)),
     ("post", "/library/reset", "reset_library", None, ()),
     ("get", "/owner-assets", "owner_assets_response", None, ()),
+    ("get", "/control-settings", "control_settings_sheet", None, ()),
 ])
 def test_each_route_calls_its_service_function_with_the_row(client, hub, monkeypatch, method, path, function,
                                                             payload, expected_args):

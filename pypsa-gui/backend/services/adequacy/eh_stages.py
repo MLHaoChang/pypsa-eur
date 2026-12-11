@@ -1090,7 +1090,11 @@ def _screen(inputs, zonal, scope: FleetScope, *, voll: float, index):
             m["criticality_eur_per_year"] += p * float(
                 r["criticality_eur_per_year"])
     # LC-30: per year, like the rows above (annualised in the COPT).
-    from services.adequacy.metrics import HOURS_PER_YEAR, criticality_scale
+    from services.adequacy.metrics import (
+        HOURS_PER_YEAR,
+        criticality_scale,
+        delta_eue_basis,
+    )
     nyears = float(weights.sum()) / HOURS_PER_YEAR
     scale, basis = criticality_scale(nyears)
     for k in cm_areas:
@@ -1113,6 +1117,7 @@ def _screen(inputs, zonal, scope: FleetScope, *, voll: float, index):
                 "occurrence_basis": "FOR",
                 "severity_eur": 0.0, "criticality_eur_per_year": crit,
                 "criticality_basis": basis, "horizon_years": nyears,
+                "delta_eue_basis": delta_eue_basis(nyears, annualised=False),
                 "in_metric_scope": True, "engine": "copt",
                 "fidelity": "analytic_convolution",
                 "rate_source": "common_mode",

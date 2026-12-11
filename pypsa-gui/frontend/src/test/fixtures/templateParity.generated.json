@@ -9847,7 +9847,7 @@
     "options_plain": [],
     "order": 19,
     "part": null,
-    "plain_name": "Short-circuit level at the connection",
+    "plain_name": "Fault level at the connection point",
     "range": null,
     "related": [],
     "required": false,
@@ -10106,7 +10106,7 @@
     "short_help": "Where a value came from. Read-only."
    }
   ],
-  "version": "60cd174b758fce77039a4983654e5e7cc5e0fa52c5030ff92a08ea064e5b92a5"
+  "version": "de401ca77cbde92a649495fb442ee9a019fd4527f6754a7d4d0fd3d18233e942"
  },
  "schemas": {
   "Bus": {

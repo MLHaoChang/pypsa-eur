@@ -82,9 +82,16 @@ def test_a_project_that_does_not_exist_is_404(client):
 def test_a_capacity_expansion_project_is_409_through_the_api(client, api_project):
     """The kind check is the service's, and the router surfaces it unchanged."""
     name = api_project("capacity demo")
-    resp = client.get(f"/api/gridspine/{name}/status")
+    resp = client.get(f"/api/gridspine/{name}/config")
     assert resp.status_code == 409, resp.text
     assert "planning" in resp.json()["detail"].lower()
+
+
+def test_status_of_a_capacity_expansion_project_is_an_empty_state_not_a_4xx(client, api_project):
+    name = api_project("capacity demo")
+    resp = client.get(f"/api/gridspine/{name}/status")
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["status"] == "not_a_study"
 
 
 # --------------------------------------------------------------------------

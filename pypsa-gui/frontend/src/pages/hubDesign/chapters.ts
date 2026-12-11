@@ -4,8 +4,7 @@
 // tile is a figure when one was computed, else a state in words (ResultState),
 // and says where its detail lives. Pure: the hooks are in ChaptersSection.
 import type { ResultStateKind } from '../../components/ResultState'
-import type { CampusState, GfmSettingsState } from '../../api/campusElectrical'
-import { NO_LIMIT_DETAIL } from '../../api/campusElectrical'
+import type { CampusState, GfmSettingsState, GridReadinessCount } from '../../api/campusElectrical'
 import type { InvestmentCaseReportPayload, InvestmentCaseStudy, SimulationStatus } from '../../api/types'
 import { RESULT_GROUPS, type ResultsGroup, type ResultsTab } from '../results/groups'
 import { signedMoney } from '../../utils/money'
@@ -50,7 +49,7 @@ export interface ChapterTile {
 export interface ChapterInputs {
   investment: { study: InvestmentCaseStudy | null; report: InvestmentCaseReportPayload | null }
   /** `notHub`: the campus route answered that this project has no campus (409). */
-  grid: { campus: CampusState | null; notHub: boolean }
+  grid: { campus: CampusState | null; notHub: boolean; count?: GridReadinessCount | null }
   reliability: { hasResults: boolean; running: boolean; lole: number | null; target: number | null
                  verdict: 'pass' | 'fail' | 'inconclusive' | null
                  /** The project has its own solve; `false` marks the figure as the study's alone (G5). */
@@ -159,7 +158,7 @@ function investment({ study, report }: ChapterInputs['investment']): Omit<Chapte
   }
 }
 
-function gridPlan({ campus, notHub }: ChapterInputs['grid']): Omit<ChapterTile, 'id' | 'group'> {
+function gridPlan({ campus, notHub, count }: ChapterInputs['grid']): Omit<ChapterTile, 'id' | 'group'> {
   // Results once there are some; before that, the settings that run the study.
   const open: ChapterOpen = { panel: ((campus?.results?.compliance_invested ?? campus?.results?.compliance)?.length ?? 0) > 0 ? 'campusResults' : 'campusStudy' }
   const label = 'Grid checks'
@@ -172,23 +171,23 @@ function gridPlan({ campus, notHub }: ChapterInputs['grid']): Omit<ChapterTile, 
   if (going) return { label, value: '', state: 'running', reason: going, open }
   const failed = failureLine(campus?.run_job)
   if (failed) return { label, value: '', state: 'unavailable', reason: failed, open }
-  const rows = campus?.results?.compliance_invested ?? campus?.results?.compliance ?? null
-  if (!rows || rows.length === 0) {
+  // The count is the backend's one grid-readiness count (coherence 07): its after-the-run rows are these checks.
+  const after = count?.after_run
+  if (after?.state === 'unreadable') {
+    return { label, value: '', state: 'unavailable', open, reason: 'The grid-check results could not be read: run the study again.' }
+  }
+  if (!after || after.state === 'not_run' || after.pass == null || after.judged == null) {
     return { label, value: '', state: 'not_run', open,
       reason: 'The grid checks (voltage, loading, reactive power) have not run.' }
   }
-  // an unknown check (no limit set, or an input missing) is neither passed nor counted; the tile says how many
-  const judged = rows.filter(r => r.status_with_measures !== 'unknown')
-  const noLimit = rows.filter(r => r.status_with_measures === 'unknown' && r.detail === NO_LIMIT_DETAIL).length
-  const left = [noLimit && `${noLimit} without a limit`, rows.length - judged.length - noLimit
-    && `${rows.length - judged.length - noLimit} not checked`].filter(Boolean)
-  const pass = judged.filter(r => r.status_with_measures === 'pass').length
+  const left = [after.without_limit && `${after.without_limit} without a limit`,
+    after.not_checked && `${after.not_checked} not checked`].filter(Boolean)
   return {
-    label, value: `${pass} of ${judged.length}`, open,
+    label, value: `${after.pass} of ${after.judged}`, open,
     unit: ['checks pass', ...left].join(' · '),
-    state: campus?.stale ? 'stale' : 'ready',
+    state: after.state === 'stale' ? 'stale' : 'ready',
     basis: 'Grid checks, with the proposed measures',
-    reason: campus?.stale ? 'The network changed since the checks ran.' : undefined,
+    reason: after.state === 'stale' ? 'The network changed since the checks ran.' : undefined,
   }
 }
 

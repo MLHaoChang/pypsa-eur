@@ -1229,3 +1229,28 @@ def test_a_write_on_a_master_stored_basis_stores_the_live_settings(master_proj, 
     assert stored["co2"] == live["co2"] and stored["co2"]["value"] is None
     for cid in B.SETTINGS_CRITERIA:
         assert stored[cid] == live[cid], cid
+
+
+def test_override_and_reset_refuse_a_criterion_the_grid_code_holds():
+    """DC-COH-D3: ``held`` (id → the code's title) refuses naming the field;
+    without it, or for a criterion not held, both work as before."""
+    basis = B.default_basis(None)
+    held = {"pst": "Code X"}
+    refusal = (
+        "Pst flicker limit: set by the grid code Code X. "
+        "Change the grid code in Grid connection, not the study basis."
+    )
+    for call in (
+        lambda: B.override(basis, "pst", 0.5, "tighter", held),
+        lambda: B.reset(basis, basis, "pst", held),
+    ):
+        with pytest.raises(B.BasisError) as exc:
+            call()
+        assert str(exc.value) == refusal
+    assert B.override(basis, "pst", 0.5, "tighter")["criteria"]["pst"]["value"] == 0.5
+    assert (
+        B.override(basis, "thd", 2.0, "tighter", held)["criteria"]["thd"]["value"]
+        == 2.0
+    )
+    assert B.reset(basis, basis, "pst") == B.validate(basis)
+    assert B.reset(basis, basis, "thd", held) == B.validate(basis)

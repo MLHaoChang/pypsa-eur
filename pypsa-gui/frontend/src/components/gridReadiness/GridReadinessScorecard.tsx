@@ -127,15 +127,11 @@ export function VerdictChip({ verdict }: { verdict: GridReadinessVerdict }) {
   )
 }
 
-/** The summary line: "red flags" in Expert and the report, plain words in Guided.
- *  It counts the before-mitigation verdicts; rows that pass only after the
- *  battery/UPS are added at the end (DC 03, UX review). */
-export function summaryText(s: GridReadiness['summary'], mode: ScorecardMode): string {
-  const after = s.pass_after_mitigation ? ` · ${s.pass_after_mitigation} pass after battery/UPS` : ''
-  if (mode === 'guided') {
-    return `${s.red_flags} ${s.red_flags === 1 ? 'thing' : 'things'} to look at, ${s.unknown} not yet known${after}`
-  }
-  return `${s.red_flags} red ${s.red_flags === 1 ? 'flag' : 'flags'} · ${s.unknown} unknown · ${s.assumed} assumed${after}`
+/** The summary line, the sentence the backend built once (`count.text`): "red flags" in Expert and the
+ *  report, plain words in Guided. It counts the before-mitigation verdicts, the rows that pass only after
+ *  the battery/UPS, and the campus run's PCC grid checks as the after-the-run rows (DC 03, coherence 07). */
+export function summaryText(count: GridReadiness['count'], mode: ScorecardMode): string {
+  return mode === 'guided' ? count.text.guided : count.text.expert
 }
 
 /** "After battery “B”" or "After the UPS battery" for one UPS (its name as displayName reads it), "After batteries/UPS" for several. */
@@ -362,7 +358,7 @@ export function GridReadinessScorecard({ data, mode, onJump = () => {}, fieldWor
         </div>
         {/* Guided shows the summary on its own collapsed line already. */}
         {mode === 'expert' && (
-          <div data-testid="gr-summary" className="text-muted">{summaryText(data.summary, mode)}</div>
+          <div data-testid="gr-summary" className="text-muted">{summaryText(data.count, mode)}</div>
         )}
         <div className="text-[11px] text-muted">Advisory: nothing here blocks Run.</div>
         {sinceRunText(data.profile.since_run) && (

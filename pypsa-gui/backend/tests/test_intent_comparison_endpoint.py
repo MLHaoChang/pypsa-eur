@@ -173,9 +173,10 @@ def test_second_start_while_running_is_409_and_abort_stops_with_aborted_rows(
     assert [r["outcome"] for r in done["rows"]] == ["aborted", "aborted"]
 
 
-def test_get_and_abort_before_any_run_are_404(client, api_project):
+def test_get_before_any_run_is_200_null_and_abort_is_404(client, api_project):
     name = api_project()
-    assert client.get(URL.format(name)).status_code == 404
+    r = client.get(URL.format(name))
+    assert r.status_code == 200 and r.json() is None
     assert client.post(URL.format(name) + "/abort").status_code == 404
 
 
@@ -186,7 +187,7 @@ def test_bad_sizing_inputs_are_422_not_failed_rows(client, api_project, monkeypa
     intent_jobs.clear()
     name = api_project()
     assert _post(client, name, [{"intent": "A"}, {"intent": "B"}]).status_code == 422
-    assert client.get(URL.format(name)).status_code == 404  # nothing started
+    assert client.get(URL.format(name)).json() is None  # nothing started
     bad = {**INPUTS, "nonsense": 1}
     assert (
         _post(client, name, [{"intent": "A"}, {"intent": "B"}], inputs=bad).status_code
@@ -273,7 +274,7 @@ def test_an_unbuildable_saved_config_is_422_not_defaults(
     )
     r = _post(client, name, [{"intent": "A"}, {"intent": "B"}])
     assert r.status_code == 422 and "cannot be used" in r.text
-    assert client.get(URL.format(name)).status_code == 404
+    assert client.get(URL.format(name)).json() is None
 
 
 def test_jobs_are_keyed_by_project_uuid_so_a_recreated_project_sees_no_old_rows():

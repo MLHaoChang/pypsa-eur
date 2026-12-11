@@ -35,7 +35,7 @@ const SHOWN: Record<string, string> = {
   energization_peak: 'Energization',
   ramp_rate: 'Connection ramp limit',
   oscillation: 'Oscillation band',
-  scr: 'Fault level',
+  scr: 'Fault level at the connection point',
 }
 
 /** The three limits the user can set: row kind → unit the value is entered in and its valid range. */
@@ -172,7 +172,7 @@ function LimitEditor({ row, setting, label, faultBuses }: {
       <div className="flex flex-wrap items-center gap-2 text-[11px]">
         <button type="button" disabled={!valueOk || !dirty || busy} onClick={() => save.mutate()}
           className="rounded border border-border px-2 py-0.5 disabled:opacity-50">
-          Save {label.toLowerCase()}
+          Save {label.replace(/^\w/, c => c.toLowerCase())}
         </button>
         {setting.user != null && (
           <button type="button" disabled={busy} onClick={() => reset.mutate()} className="underline">
