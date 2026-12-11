@@ -9,10 +9,12 @@ from __future__ import annotations
 
 import threading
 
-from services import dirty_state
+import pytest
+
 from services.adequacy import eh_study as S
 from services.adequacy import eh_study_runner as R
 from tests.test_eh_study_edited_since import _edit_bus, _first_bus
+from tests.test_eh_study_import_cap import make  # noqa: F401  (fixture)
 from tests.test_eh_study_record_survives_reactivation import (
     STUDY_URL,
     hub_project,
@@ -30,24 +32,17 @@ def test_an_edit_between_revision_and_copy_cannot_split_them(
     hub_project(client, install_network, "revision-one-hold")
     bus = _first_bus(client)
     x0 = float(bus.get("x") or 0.0)
-    seen: dict = {"captured": False, "fired": False}
+    seen: dict = {"fired": False}
 
-    real_capture = dirty_state.capture
-
-    def capture(record, ctx=None, **kw):
-        rev = real_capture(record, ctx, **kw)
-        seen["captured"] = True
-        return rev
-
-    monkeypatch.setattr(dirty_state, "capture", capture)
-
-    # `run_eh_study` validates its stages after the worker started and before
-    # it copies the network: an edit made here, once the revision is taken,
-    # is the edit that used to fall between the two lock holds.
+    # `run_eh_study` validates its stages on the study's thread after the
+    # worker's early lock hold and before the hold that copies the network:
+    # an edit made here is the edit that used to fall between the revision
+    # (taken in the early hold) and the copy.
     real_validate = S.validate_stages
 
     def validate_then_edit(stages):
-        if seen["captured"] and not seen["fired"]:
+        if (threading.current_thread().name == "adequacy-eh-study"
+                and not seen["fired"]):
             seen["fired"] = True
             done = threading.Event()
 
@@ -83,8 +78,52 @@ def test_an_edit_between_revision_and_copy_cannot_split_them(
 
     assert rec["status"] == "done", rec
     assert seen["fired"] and seen.get("edit_done") and "copy_x" in seen, seen
+    # The edit succeeded and is in the live network (GK B C3), so "the copy
+    # has it" below is the edit's doing, not a failed edit.
+    live = {b["name"]: b for b in client.get("/api/network/buses").json()}
+    assert float(live[bus["name"]].get("x") or 0.0) == x0 + 1.0, live[bus["name"]]
     copy_has_edit = seen["copy_x"] != x0
     assert copy_has_edit, seen  # nothing held the lock: the copy has it
     # One hold: an edit in the copy is in the revision too, so the result
     # does not read "edited since" (it read True when the holds were split).
     assert rec["edited_since_study"] is False, (rec, seen)
+
+
+@pytest.mark.parametrize("via", ["route"])
+def test_a_cap_made_stale_just_before_the_copy_hold_fails_in_that_hold(
+        make, via, monkeypatch):
+    """GK B C4: the connection limit passes the worker's early check, then
+    changes just before the hold that copies the network. The check in that
+    hold (``take_revision``) fails the study with the existing sentence, and
+    the study leaves the store as it was."""
+    from services.pypsa_service import PyPSAService
+    from tests.test_eh_study_import_cap import _EditOnEntry, _imports, _network
+
+    n = _network(45.0)
+    s = make(via, n)
+
+    def edit():
+        n.links.loc[_imports(n), "p_nom"] = 60.0
+
+    class _EditOnSecondEntry(_EditOnEntry):
+        def __enter__(self):
+            self.entries += 1
+            if self.entries == 2:  # 1: the early check; 2: the copy's hold
+                edit()
+            return self._lock.__enter__()
+
+    proxy = _EditOnSecondEntry(PyPSAService.get_lock(), edit)
+    monkeypatch.setattr(PyPSAService, "get_lock", staticmethod(lambda: proxy))
+    store = PyPSAService.get_solver_state()
+    sentinel = object()
+    store[S.SIBLING_STORE_KEYS[0]] = sentinel
+    try:
+        assert s.start() is None
+        rec = s.record()
+        assert proxy.entries == 2, proxy.entries
+        assert rec["status"] == "failed", rec
+        assert rec["error"] == R._stale_import_cap(45.0, "weak_flexible", n)
+        assert rec.get("report") is None
+        assert store.get(S.SIBLING_STORE_KEYS[0]) is sentinel
+    finally:
+        store.pop(S.SIBLING_STORE_KEYS[0], None)
