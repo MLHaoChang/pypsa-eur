@@ -290,7 +290,7 @@ export default function IntentComparisonSection({ name, gridCode: savedCode }: {
       <div className="space-y-1.5" role="group" aria-label="Point of connection" data-testid="intent-poc">
         <p className="text-[12px] font-medium">Point of connection</p>
         <p className="text-[11px] text-muted" data-testid="intent-poc-scope">
-          These values apply to this comparison only; the saved network is not changed. The P-Q capability and flicker checks
+          These values apply to this comparison only: the saved network is not changed. The P-Q capability and flicker checks
           read them at {f.link === defaults.link.value ? 'the point of connection' : (f.link || 'the campus link')}.
           The ramp limit, load swing and oscillation are the project's own: change them for the project in the
           connection limits under Grid connection, and in the DC load.
