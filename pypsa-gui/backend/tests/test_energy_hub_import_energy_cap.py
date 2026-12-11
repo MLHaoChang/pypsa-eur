@@ -343,7 +343,8 @@ def test_options_above_the_pack_cap_are_flagged():
         kind="import_energy", values=[50_000.0, 200_000.0])
     flags = [o["exceeds_pack_cap"] for o in table["options"]]
     assert flags == [False, True]
-    assert "looser than the pack" in table["options"][1]["autonomy_note"]
+    assert table["options"][1]["autonomy_note"] == (
+        "looser than the pack's own cap of 100,000 MWh/yr: a plan the pack does not permit")
 
 
 def test_the_assumptions_hash_covers_the_cap():
