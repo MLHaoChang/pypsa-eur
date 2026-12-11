@@ -229,6 +229,7 @@ def _states(raw):
     count = len(raw["index"])
     active = raw.get("active") or [True] * count
     periods = [profile_common.split_label(v)[0] for v in raw["index"]]
+    energy = raw["e"] or [None] * count
     live = [i for i in range(count) if active[i]]
     per_period = raw.get("cyclic_per_period") or raw.get("initial_per_period")
     states = [None] * count
@@ -237,13 +238,13 @@ def _states(raw):
         if per_period and first_of_period:
             if raw.get("cyclic_per_period"):
                 last = [j for j in live if periods[j] == periods[i]][-1]
-                states[i] = (raw["e"][last], True)
+                states[i] = (energy[last], True)
             else:
                 states[i] = (raw["e_initial"], False)
         elif per_period or k:
-            states[i] = (raw["e"][live[k - 1]], True)
+            states[i] = (energy[live[k - 1]], True)
         elif raw["cyclic"]:
-            states[i] = (raw["e"][live[-1]], True)
+            states[i] = (energy[live[-1]], True)
         else:
             states[i] = (raw["e_initial"], False)
     return states
@@ -361,7 +362,7 @@ def notes(raw, scope, label):
     """Always-shown scope lines: the sign, the start state, the loss read and the capacity."""
     a, _, positions = _window(raw, scope)
     first = positions[0] if positions else a
-    states = _states(raw) if raw.get("e") is not None else [None] * len(raw["index"])
+    states = _states(raw)
     before = _start_text(raw, first, states[first])
     periods = list(
         dict.fromkeys(profile_common.split_label(v)[0] for v in raw["index"])

@@ -528,3 +528,34 @@ def test_a_window_starting_mid_period_reads_the_step_before_even_for_cyclic_stor
         )[2]
         == before
     )
+
+
+def test_a_single_investment_period_restarts_per_period_flags_at_its_first_snapshot():
+    """One period is a multi-period network too: its first snapshot is the period's."""
+    raw = _raw([1.0, -2.0, 0.0, 0.0], [9.0, 10.1, 0.0, 0.0], ip=True)
+    raw["index"] = [f"2030|{h}" for h in HOURS] + [
+        "2030|2026-01-01T02:00:00",
+        "2030|2026-01-01T03:00:00",
+    ]
+    raw["e"] = [9.0, 10.1, 9.09, 8.181]
+    raw["p"] = [1.0, -2.0, 0.0, 0.0]
+    values, reasons = _figures(raw, start=raw["index"][0], end=raw["index"][1])
+    assert reasons == {}
+    assert values["store_standing_loss"] == pytest.approx(
+        0.9, rel=REL
+    )  # 0.1 x 9, none on e_initial
+    cp = _raw(CYCLE_P, CYCLE, cp=True)
+    cp["index"] = [f"2030|{h}" for h in HOURS] * 2
+    # Two snapshots of one period wrap to each other's last: not a restart at the second pair.
+    assert store.notes(cp, {}, str)[2].startswith(
+        "The window starts from the energy at the last time step of its period"
+    )
+
+
+def test_the_notes_still_read_without_the_energy_series():
+    raw = _raw(P, CARRY)
+    raw["e"] = None
+    assert (
+        store.notes(raw, {}, str)[2]
+        == "The window starts from the initial energy, with no standing loss applied."
+    )
