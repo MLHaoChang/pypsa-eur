@@ -161,3 +161,10 @@ Rulings recorded by gatekeeper B sessions (B, B2, B3: harness, app backend, inve
 - With `-q`, this repo's pytest prints no summary line. A run passes only on exit code 0, never on an absent failure line.
 - Any report change gets `test_report_chapters` run at the head before an OK (#2499: an OK @50d13c9e missed a 409 that CI caught).
 - A mutant run edits each call site, not only the helper it calls (extends the GK B 59 race-fix ruling).
+
+## Standing rulings (GK B (91), recorded 2026-12-11)
+
+- A read-back whose payload is model- or engine-written (extract drafts, capacity and connection numbers, readback.json) reads `completed` only when every request-derived part matches: requested id or document named, validator passes, new against the pre-call bytes, keyed rows present. Presence, parse or "changed" alone reads not evidenced. Every other tool needs an expected value from the request, the pre-call bytes or a pure planner called as is (#2569 note, #2575).
+- classify() never raises. Any exception while judging (an optional-import guard, OSError) reads uncertain/readback_failed, tested with sys.modules blocked (#2575 F4).
+- A fallback for an optional engine module (gridspine missing) that finds run artefacts on disk reads unreadable, never "not run" (#2565).
+- A reader of a held study solve takes the solve's inputs from its record (GK B2 (5)). The IC's own finance inputs are read live but bound in its digest and staleness (DC coh 04).

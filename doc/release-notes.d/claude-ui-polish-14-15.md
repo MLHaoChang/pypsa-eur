@@ -1,0 +1,1 @@
+* Fix(pypsa-gui): A Link's `efficiency2`..`efficiency4` stay out of view until the matching `bus2`..`bus4` is set; the Expert assumptions table shows values in one format with sentence-case labels, and its "Moves the result" cell no longer wraps.

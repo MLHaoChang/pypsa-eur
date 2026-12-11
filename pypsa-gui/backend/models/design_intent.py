@@ -17,15 +17,15 @@ DESIGN_INTENTS: tuple[str, ...] = ("A", "B", "C", "D", "E")
 
 #: technologies offered, which of them are extendable, services that become constraints.
 _PRESETS: dict[str, dict] = {
-    "A": {"label": "Replace diesel",
+    "A": {"label": "Replace the gensets",
           "technologies": ("energy_bess_gfm", "fast_tier", "grid"),
           "extendable": {"energy_bess_gfm", "fast_tier"},
           "services": ("backup_autonomy", "ride_through_no_transfer", "smoothing", "gfm_mva")},
-    "B": {"label": "Keep diesel + MV smoothing BESS",
+    "B": {"label": "Keep the gensets + MV smoothing BESS",
           "technologies": ("genset", "mv_bess_high_c", "lv_ups", "grid"),
           "extendable": {"mv_bess_high_c"},
           "services": ("smoothing", "ramp", "genset_autonomy", "ups_bridge")},
-    "C": {"label": "Keep diesel, no new BESS",
+    "C": {"label": "Keep the gensets, no new BESS",
           "technologies": ("genset", "lv_ups", "gpu_power_floor", "statcom", "grid"),
           "extendable": {"statcom"},
           "services": ("ramp_by_gpu_floor", "flicker_by_statcom", "residual_shown")},

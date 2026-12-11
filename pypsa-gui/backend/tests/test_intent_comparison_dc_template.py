@@ -10,6 +10,8 @@ import time
 import pytest
 
 from services.compare import intent_jobs
+from tests.test_template_marker import eh_base, eh_case, sweep  # noqa: F401 (fixtures)
+from tests.test_workflow_tools import baseline, case  # noqa: F401 (fixtures)
 
 URL = "/api/projects/{}/intent-comparison"
 PQ_FIELDS = {"x_pu", "pf", "s_n_mva", "p_cap_mw", "pf_req", "statcom_capital_cost"}
@@ -98,7 +100,7 @@ def test_defaults_prefill_from_the_project(client, hub):
 
 
 def _island_off(client) -> None:
-    """The user turns the template's island limits off in the solver settings; the loop does not reproduce them."""
+    """The user turns the template's island limits off in the solver settings."""
     r = client.get("/api/simulation/solver_config")
     assert r.status_code == 200, r.text
     r = client.put(
@@ -107,15 +109,97 @@ def _island_off(client) -> None:
     assert r.status_code == 200, r.text
 
 
-def test_as_shipped_the_island_constraints_refusal_names_the_setting(client, hub):
-    name, _ = hub
+def _tree_digests(root) -> dict[str, str]:
+    import hashlib
+
+    return {
+        str(p.relative_to(root)): hashlib.sha256(p.read_bytes()).hexdigest()
+        for p in sorted(root.rglob("*"))
+        if p.is_file()
+    }
+
+
+def test_as_shipped_with_island_limits_on_the_comparison_runs_on_the_islands_rows(
+    client, hub
+):
+    """DC coherence C#18: the template ships with island limits on; the loop solves against a private copy of the
+    project's solve sidecars, so the island rows read the template's island_config.json."""
+    name, d = hub
+    assert (d / "island_config.json").is_file()
+    before = _tree_digests(d)
     r = client.post(URL.format(name), json=_body(_defaults(client, name), "BC"))
-    assert r.status_code == 422
-    # Opens with the setting's label, one clause, no "cannot run" prefix (UX 2).
-    assert r.json()["detail"] == (
-        "Island limits in the optimisation: on for this project, and the intent "
-        "comparison cannot include them yet."
+    assert r.status_code == 202, r.text
+    done = _wait(client, name)
+    # GK A C18-3: nothing the loop does reaches the project's files.
+    assert _tree_digests(d) == before
+    assert done["status"] == "done", done
+    assert [x["intent"] for x in done["rows"]] == ["B", "C"]
+    assert all(x["status"] != "failed" for x in done["rows"]), [
+        x["verdict"] for x in done["rows"]
+    ]
+    assert "island_refused" not in str(done["rows"])
+    assert done["sidecars_changed"] is False
+    # An island save after the run makes the result stale, and a pick is refused.
+    cfg = d / "island_config.json"
+    cfg.write_text(cfg.read_text() + "\n")
+    later = client.get(URL.format(name)).json()
+    assert later["sidecars_changed"] is True
+    r = client.post(
+        URL.format(name) + "/choose", json={"job_id": later["job_id"], "intent": "B"}
     )
+    assert r.status_code == 409 and "run the comparison again" in r.json()["detail"], (
+        r.text
+    )
+
+
+def test_a_comparison_recorded_without_sidecar_digests_is_not_picked(
+    client, hub, monkeypatch
+):
+    """GK A C18-1: unknown staleness refuses as changed does; a comparison from before the island check (no
+    digests on its record) says so in its own line."""
+    from tests.test_intent_table import _result
+
+    name, _ = hub
+    monkeypatch.setattr(
+        "services.adequacy.sizing_loop_runner.run_sizing", lambda *a, **kw: _result()
+    )
+    assert (
+        client.post(
+            URL.format(name), json=_body(_defaults(client, name), "BC")
+        ).status_code
+        == 202
+    )
+    done = _wait(client, name)
+    assert done["sidecars_changed"] is False
+    rec = next(iter(intent_jobs._JOBS.values()))
+    rec["sidecar_digests"] = None
+    assert client.get(URL.format(name)).json()["sidecars_changed"] is None
+    r = client.post(
+        URL.format(name) + "/choose", json={"job_id": done["job_id"], "intent": "B"}
+    )
+    assert r.status_code == 409 and r.json()["detail"] == (
+        "This comparison predates the island check: run it again, then pick a row."
+    )
+
+
+def test_a_sensitivity_case_comparison_tracks_its_base_marker(eh_base, eh_case):  # noqa: F811 (fixtures)
+    """GK A C18-4: a swept case reads its base's template marker; an edit of the base marker makes the case's
+    comparison read changed, through the seam the front uses."""
+    import json
+    import shutil
+
+    from routers import compare
+    from services import template_marker
+    from services.adequacy import front_runner
+
+    snap, digests = front_runner._snapshot_sidecars(str(eh_case))
+    shutil.rmtree(snap, ignore_errors=True)
+    record = {"sidecar_digests": digests}
+    assert template_marker.MARKER_FILE in digests
+    assert compare._sidecars_changed(str(eh_case), record) is False
+    marker = eh_base.dir / template_marker.MARKER_FILE
+    marker.write_text(json.dumps(json.loads(marker.read_text()), indent=1))
+    assert compare._sidecars_changed(str(eh_case), record) is True
 
 
 def test_the_comparison_runs_on_the_template(client, hub):
@@ -325,15 +409,6 @@ def test_the_statcom_cost_is_the_pack_unit_annualised_at_the_project_rate():
         == pytest.approx(11_195.36, abs=0.01)
     )
     assert "statcom.sc_33_5m.investment.overnight" in note and "7.0%" in note
-
-
-def test_the_island_refusal_has_no_engine_words(client, hub):
-    name, _ = hub
-    r = client.post(URL.format(name), json=_body(_defaults(client, name), "BC"))
-    assert (
-        "sizing loop" not in r.json()["detail"]
-        and "island_constraints" not in r.json()["detail"]
-    )
 
 
 def test_a_saved_grid_code_is_reported_as_saved(client, hub):

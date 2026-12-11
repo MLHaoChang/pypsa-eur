@@ -69,6 +69,14 @@ describe('the Results header names the solve (template-e2e 58)', () => {
     expect(screen.getByTestId('results-solve-pill').textContent).toBe('not run yet')
   })
 
+  // template-e2e 51 (UX ask): a solve running, started here or elsewhere, reads as running, not "not run yet".
+  it('reads "running" while a solve runs', async () => {
+    status.current = { running: true, status: 'running', condition: null, objective: null, solve_time: null }
+    decomposition.current = { n_objective: 100, served_from: 'live' }
+    await renderResults()
+    expect(screen.getByTestId('results-solve-pill').textContent).toBe('running')
+  })
+
   it('names the dispatch solve\'s condition when the live solve answered', async () => {
     status.current = { running: false, status: 'ok', condition: 'optimal', objective: 100, solve_time: 1.5 }
     decomposition.current = { n_objective: 100, served_from: 'live' }
