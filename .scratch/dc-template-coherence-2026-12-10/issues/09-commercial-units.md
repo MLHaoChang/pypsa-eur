@@ -3,7 +3,7 @@
 
 # Commercial section: one unit for rates, one inflation
 
-Status: in-progress
+Status: done (#2557)
 Type: bug
 Model: Sonnet. Review: UX.
 Size: S
