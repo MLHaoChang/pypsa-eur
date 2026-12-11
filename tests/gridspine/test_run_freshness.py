@@ -243,3 +243,56 @@ def test_a_run_never_started_reads_unknown(tmp_path):
 
 def test_without_current_inputs_the_status_makes_no_freshness_claim(done_run):
     assert "freshness" not in stage_status(done_run)
+
+
+# GK A P07-6: a rerun after an edit must not leave the previous run's dispatch
+# and its downstream artifacts reading as this run's.
+
+
+def _failing_dispatch(monkeypatch):
+    import gridspine.drivers.study as study_mod
+
+    def boom(*_a, **_k):
+        raise RuntimeError("dispatch died")
+
+    monkeypatch.setattr(study_mod, "dispatch_year", boom)
+
+
+def test_a_rerun_after_an_edit_that_fails_leaves_nothing_reading_current(
+    copy_of, monkeypatch
+):
+    _failing_dispatch(monkeypatch)
+    edited = _config(copy_of, k=2)
+    with pytest.raises(RuntimeError):
+        run_study(edited)
+    st = stage_status(copy_of, inputs=run_inputs(edited))
+    assert st["resumable"] is False
+    assert st["status"] != "completed"
+    assert all(
+        st["stages"][s]["state"] != "done"
+        for s in ("dispatch", "ranking", "loadflow", "screening", "handoff")
+    )
+    assert (
+        not (copy_of / "dispatch.csv").exists()
+        and not (copy_of / "manifest.json").exists()
+    )
+
+
+def test_a_rerun_with_the_same_inputs_keeps_the_previous_artifacts_until_replaced(
+    copy_of, monkeypatch
+):
+    _failing_dispatch(monkeypatch)
+    with pytest.raises(RuntimeError):
+        run_study(_config(copy_of))
+    assert (copy_of / "dispatch.csv").is_file() and (
+        copy_of / "manifest.json"
+    ).is_file()
+    st = stage_status(copy_of, inputs=run_inputs(_config(copy_of)))
+    assert (st["freshness"], st["resumable"]) == ("current", True)
+
+
+def test_a_run_whose_dispatch_source_is_its_own_directory_keeps_its_tables(copy_of):
+    from gridspine.drivers.freshness import begin_run
+
+    begin_run(copy_of, _config(copy_of, k=3, from_dispatch=copy_of))
+    assert (copy_of / "dispatch.csv").is_file() and (copy_of / "loads.csv").is_file()

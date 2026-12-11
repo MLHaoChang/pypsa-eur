@@ -78,10 +78,16 @@ def _file_digest(path: Path):
                 h.update(chunk)
     except OSError:
         return None
-    if len(_HASH_CACHE) >= _HASH_CACHE_MAX:
-        _HASH_CACHE.pop(next(iter(_HASH_CACHE)))
-    _HASH_CACHE[key] = h.hexdigest()
-    return _HASH_CACHE[key]
+    digest = h.hexdigest()
+    # The status is read from request threads: evict without assuming the key
+    # is still there, and answer with this call's own digest.
+    while len(_HASH_CACHE) >= _HASH_CACHE_MAX:
+        try:
+            _HASH_CACHE.pop(next(iter(_HASH_CACHE)), None)
+        except (StopIteration, RuntimeError):
+            break
+    _HASH_CACHE[key] = digest
+    return digest
 
 
 def _source_digests(config) -> dict:
@@ -137,7 +143,7 @@ def _canonical(data) -> str:
     return json.dumps(data, sort_keys=True, separators=(",", ":"))
 
 
-def write_record(outdir, config) -> None:
+def write_record(outdir, config, inputs: dict | None = None) -> None:
     """
     Write `run_inputs(config)` into `outdir`, the first thing a run does.
 
@@ -150,11 +156,58 @@ def write_record(outdir, config) -> None:
     out.mkdir(parents=True, exist_ok=True)
     staged = out / f".{INPUTS_RECORD}.part"
     try:
-        staged.write_text(json.dumps(run_inputs(config), indent=2, sort_keys=True))
+        record = run_inputs(config) if inputs is None else inputs
+        staged.write_text(json.dumps(record, indent=2, sort_keys=True))
         os.replace(staged, out / INPUTS_RECORD)
     finally:
         if staged.exists():
             staged.unlink()
+
+
+#: The previous run's summary artifacts: the dispatch a resume would reuse,
+#: and every stage's completion signal that `drivers.status` reads before the
+#: per-hour files. Removing them makes every stage after `ingest` read
+#: `pending` until this run writes its own.
+SUPERSEDED_ARTIFACTS = (
+    "dispatch.csv",
+    "loads.csv",
+    "metrics.csv",
+    "selected.csv",
+    "manifest.json",
+)
+
+
+def begin_run(outdir, config) -> None:
+    """
+    What a run does first: supersede a previous run made from other inputs,
+    then record this run's inputs (GK A P07-6).
+
+    The record goes in before anything is computed, so it describes the run
+    in flight. A previous run's artifacts left beside it would then read as
+    this run's — current, and `resumable` from the old dispatch — whenever
+    this run fails, is stopped or killed before replacing them. So when the
+    previous record differs (or there is none to say), the previous run's
+    summary artifacts go first. A rerun of the same inputs keeps them: it
+    computes the same tables. A run whose `from_dispatch` IS this directory
+    keeps its tables, since they are its input.
+    """
+    out = Path(outdir)
+    inputs = run_inputs(config)
+    previous, _reason = read_record(out)
+    own_source = config.from_dispatch is not None and _same_dir(
+        config.from_dispatch, out
+    )
+    if previous != inputs and not own_source:
+        for name in SUPERSEDED_ARTIFACTS:
+            (out / name).unlink(missing_ok=True)
+    write_record(out, config, inputs)
+
+
+def _same_dir(a, b) -> bool:
+    try:
+        return Path(a).resolve() == Path(b).resolve()
+    except OSError:
+        return False
 
 
 def read_record(outdir):

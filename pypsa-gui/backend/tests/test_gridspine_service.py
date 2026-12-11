@@ -766,7 +766,7 @@ def test_a_study_never_run_reads_unknown(study, user_and_db):
     assert (st["status"], st["freshness"]) == ("not started", "unknown")
 
 
-@pytest.mark.parametrize("body", [json.dumps({"k": 0}), "{not json"])
+@pytest.mark.parametrize("body", [json.dumps({"k": 0}), "{not json", "null", "[1, 2]"])
 def test_an_unparseable_config_still_answers_with_unknown_freshness(ran, body):
     _db, row = ran
     gs.config_path(row).write_text(body)
