@@ -3,7 +3,7 @@
 
 # Study chain and "Three futures" fail on the staged template
 
-Status: in-progress
+Status: done
 Type: bug
 Model: Opus. Review: GK A.
 Size: M

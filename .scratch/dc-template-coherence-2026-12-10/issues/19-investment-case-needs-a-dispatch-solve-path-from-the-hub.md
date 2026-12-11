@@ -3,7 +3,7 @@
 
 # 01 The investment case needs a dispatch-solve path from the hub
 
-Status: needs-triage
+Status: ready-for-agent
 Blocked by: none
 Owner decisions: DC-COH-D5 (the business case starts from Guided §7); review finding C#02.
 Source: template-e2e 31 (CI browser checks for uncovered journeys), found 2026-12-10.

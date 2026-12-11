@@ -3,7 +3,7 @@
 
 # FMEA ΔEUE larger than the year's energy
 
-Status: in-progress
+Status: done
 Type: bug
 Model: Opus. Review: GK A.
 Size: S

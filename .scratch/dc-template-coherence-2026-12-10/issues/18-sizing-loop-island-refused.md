@@ -3,7 +3,7 @@
 
 # The sizing loop refuses every project with island constraints on
 
-Status: needs-triage
+Status: ready-for-agent
 Type: bug
 Model: Opus. Review: GK A.
 Size: S

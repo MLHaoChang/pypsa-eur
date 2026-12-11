@@ -3,7 +3,7 @@
 
 # The front fails on both DC templates (`island_refused`)
 
-Status: in-progress
+Status: done
 Type: bug
 Model: Opus. Review: GK A.
 Size: S
