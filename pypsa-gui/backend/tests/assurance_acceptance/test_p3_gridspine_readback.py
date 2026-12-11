@@ -613,6 +613,22 @@ def test_a_capacity_computation_that_changed_another_row_is_not_completed(ran):
     assert _verdict(note)["paths_not_done"] == ["run/capacity.csv"]
 
 
+def test_a_float_the_service_re_reads_one_ulp_away_is_not_another_row_changed(ran):
+    """The service re-reads and re-writes the rows it does not touch; pandas'
+    default CSV parser moves some doubles by one ulp each way. That drift
+    (a solve-dependent flake in CI) is not an edit of another row."""
+    drifting = 236.48294996003634  # parse(repr(parse(repr(x)))) != parse(repr(x))
+
+    def seed(df):
+        mask = (df["bus"] != "BUS_16") | (df["kind"] != "load")
+        df.loc[mask.idxmax(), "dc_estimate_mw"] = drifting
+
+    _rewrite(ran, "run/capacity.csv", seed)
+    note = _note("gridspine_compute_capacity", bus="BUS_16", kind="load")
+    gs.compute_capacity(ran, "BUS_16", "load")
+    assert _verdict(note)["outcome"] == "completed"
+
+
 def test_a_capacity_bundle_copy_without_the_ac_row_is_not_completed(ran):
     note = _note("gridspine_compute_capacity", bus="BUS_16", kind="load")
     gs.compute_capacity(ran, "BUS_16", "load")

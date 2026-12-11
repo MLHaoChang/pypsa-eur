@@ -52,6 +52,7 @@ import hashlib
 import io
 import json
 import logging
+import math
 import os
 import zipfile
 from pathlib import PurePosixPath
@@ -481,6 +482,28 @@ def _records(table) -> dict:
     }
 
 
+def _same_records(a: dict, b: dict) -> bool:
+    """`_records` equality, floats to a part in 1e9. The service re-reads and
+    re-writes the rows it does not touch, and pandas' default CSV float parser
+    can move a value by one ulp each way, so exact equality is false for some
+    solves and true for others."""
+    if a.keys() != b.keys():
+        return False
+    for key, row in a.items():
+        other = b[key]
+        if row.keys() != other.keys():
+            return False
+        for col, x in row.items():
+            y = other[col]
+            if x != y and not (
+                isinstance(x, float)
+                and isinstance(y, float)
+                and math.isclose(x, y, rel_tol=1e-9, abs_tol=1e-12)
+            ):
+                return False
+    return True
+
+
 def _capacity(raw):
     try:
         from gridspine.schema.capacity import validate_capacity
@@ -513,9 +536,10 @@ def _capacity_not_done(want, tree) -> list[str]:
             bad.append("run/capacity.csv")
             break
     asked = {(bus, h, kind) for h in hours}
-    if {k: v for k, v in got.items() if k not in asked} != {
-        k: v for k, v in was.items() if k not in asked
-    }:
+    if not _same_records(
+        {k: v for k, v in got.items() if k not in asked},
+        {k: v for k, v in was.items() if k not in asked},
+    ):
         bad.append("run/capacity.csv")
     bundles = _bundle_hours(tree)
     for hour in sorted(set(hours) & set(bundles)):
@@ -597,9 +621,10 @@ def _connection_not_done(want, tree) -> list[str]:
         mine(table)
     ):
         bad.append("run/connection.csv")
-    if before is not None and _records(
-        table[table["assessment_id"] != aid]
-    ) != _records(before[before["assessment_id"] != aid]):
+    if before is not None and not _same_records(
+        _records(table[table["assessment_id"] != aid]),
+        _records(before[before["assessment_id"] != aid]),
+    ):
         bad.append("run/connection.csv")
     for hour in hours:
         copy = _connection(_data(tree, f"run/bundle_h{hour}/connection.csv"))
