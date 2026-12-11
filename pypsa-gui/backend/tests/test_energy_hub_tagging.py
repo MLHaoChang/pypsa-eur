@@ -541,6 +541,8 @@ def test_pack_values_import_cap_prefers_the_pack_over_the_link_rating():
     assert _pack_values(with_cap, net, ["a", "b"])["import_p_nom_mw"] == 50.0
     assert _pack_values(no_cap, net, ["a", "b"])["import_p_nom_mw"] == 55.0
     assert _pack_values(no_cap, net, [])["import_p_nom_mw"] is None
+    # a non-default seed reaches the payload as itself (the packs' own is 0)
+    assert _pack_values(pack.model_copy(update={"mc_seed": 7}), net, [])["mc_seed"] == 7
 
 
 def test_readiness_p24_keys_are_additive(client, install_network):
