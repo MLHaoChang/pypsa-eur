@@ -147,7 +147,11 @@ def source(ctx, entity, component_class=None, profile=PROFILE):
             "rating": rating,
             "rating_field": rating_field,
             # only when set, so a network without the marker seals the same raw as before
-            **({"rating_assumed": True} if assumed_rating.is_assumed(comp_df.loc[name], "s_nom") else {}),
+            **(
+                {"rating_assumed": True}
+                if assumed_rating.is_assumed(comp_df.loc[name], "s_nom")
+                else {}
+            ),
             "s_max_pu": [_number(v) for v in smax],
             **{
                 attr: _series(frame, name, len(index)) for attr, frame in frames.items()
@@ -283,7 +287,9 @@ def calculate(raw, scope):
                 else "unsupported_metric"
                 if metric not in METRICS
                 else "rating_assumed"
-                if metric == "ac_hours_above_rating" and available and raw["branch"].get("rating_assumed")
+                if metric == "ac_hours_above_rating"
+                and available
+                and raw["branch"].get("rating_assumed")
                 and apparent
                 else "reactive_flow_unavailable"
                 if metric != "ac_branch_rating" and available and not apparent
