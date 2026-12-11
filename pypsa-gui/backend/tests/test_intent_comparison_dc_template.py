@@ -165,7 +165,7 @@ def test_a_comparison_recorded_without_sidecar_digests_is_not_picked(
     )
     assert (
         client.post(
-            URL.format(name), json=_body(_defaults(client, name), "B")
+            URL.format(name), json=_body(_defaults(client, name), "BC")
         ).status_code
         == 202
     )
