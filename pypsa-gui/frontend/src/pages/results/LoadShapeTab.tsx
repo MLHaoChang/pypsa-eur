@@ -22,11 +22,11 @@ import {
   ChartFrame, CHART_HEIGHT, chartFigure, CHART_LEGEND, carrierColour, seriesDash,
 } from './shared'
 import {
-  DAILY_COLOR, GROUP_COLOR, GROUP_LABEL, MONTH_STACK, WEEKDAYS, annualStack, cellTitle, fmtMw, fmtMwh, heatBackground, heatColor, NO_SNAPSHOT_HATCH,
+  DAILY_COLOR, GROUP_COLOR, GROUP_LABEL, MONTH_STACK, WEEKDAYS, annualStack, cellTitle, fmtMw, fmtMwh, heatBackground, heatColor, ZERO_MAP_FILL, NO_SNAPSHOT_HATCH,
   heatMax, missingGroups, monthRows, periodLabel, socRows, weekRows,
 } from './loadShape'
 
-export function Heatmap({ title, testId, heat, colour }: { title: string; testId: string; heat: HeatmapState; colour: string }) {
+function Heatmap({ title, testId, heat, colour }: { title: string; testId: string; heat: HeatmapState; colour: string }) {
   if (heat.status !== 'ok') {
     return (
       <div data-testid={testId} className="space-y-1">
@@ -62,13 +62,21 @@ export function Heatmap({ title, testId, heat, colour }: { title: string; testId
         </p>
       )}
       <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[10.5px] text-muted" data-heat-key="">
-        <span className="flex items-center gap-1.5">
-          <span className="font-mono tabular-nums">{fmtMw(0)}</span>
-          <span aria-hidden className="h-2 w-24 rounded-sm border border-border"
-            style={{ background: `linear-gradient(to right, ${heatColor(0, max, colour)}, ${heatColor(max, max, colour)})` }} />
-          <span className="font-mono tabular-nums">{fmtMw(max)}</span>
-          <span>mean MW per weekday and hour · stronger colour is higher</span>
-        </span>
+        {max <= 0 ? (
+          <span className="flex items-center gap-1.5" data-testid={`${testId}-zero-key`}>
+            <span aria-hidden className="h-2 w-4 rounded-sm border border-border" style={{ background: ZERO_MAP_FILL }} />
+            <span className="font-mono tabular-nums">{fmtMw(0)}</span>
+            <span>mean MW per weekday and hour</span>
+          </span>
+        ) : (
+          <span className="flex items-center gap-1.5">
+            <span className="font-mono tabular-nums">{fmtMw(0)}</span>
+            <span aria-hidden className="h-2 w-24 rounded-sm border border-border"
+              style={{ background: `linear-gradient(to right, ${heatColor(0, max, colour)}, ${heatColor(max, max, colour)})` }} />
+            <span className="font-mono tabular-nums">{fmtMw(max)}</span>
+            <span>mean MW per weekday and hour · stronger colour is higher</span>
+          </span>
+        )}
         <span className="flex items-center gap-1.5">
           <span aria-hidden className="h-2 w-4 rounded-sm border border-border" style={{ background: NO_SNAPSHOT_HATCH }} />
           no snapshot
