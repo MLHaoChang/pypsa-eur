@@ -134,3 +134,76 @@ def test_a_cap_made_stale_just_before_the_copy_hold_fails_in_that_hold(
         assert store.get(S.SIBLING_STORE_KEYS[0]) is sentinel
     finally:
         store.pop(S.SIBLING_STORE_KEYS[0], None)
+
+
+class _EditAfterCopyHold:
+    """The project lock, with a bus edit landing the moment the study's
+    thread leaves its second hold (the copy's): the revision must already be
+    taken by then, so the edit reads as made after the study."""
+
+    def __init__(self, lock, edit):
+        self._lock, self._edit, self.study_entries, self.fired = lock, edit, 0, False
+
+    def acquire(self, *a, **kw):
+        return self._lock.acquire(*a, **kw)
+
+    def release(self):
+        self._lock.release()
+
+    def __enter__(self):
+        if threading.current_thread().name == "adequacy-eh-study":
+            self.study_entries += 1
+        return self._lock.__enter__()
+
+    def __exit__(self, *exc):
+        out = self._lock.__exit__(*exc)
+        if (
+            threading.current_thread().name == "adequacy-eh-study"
+            and self.study_entries == 2
+            and not self.fired
+        ):
+            self.fired = True
+            self._edit()
+        return out
+
+
+def test_an_edit_right_after_the_copy_hold_reads_edited_since(
+    client, install_network, monkeypatch, session_state
+):
+    from services.pypsa_service import PyPSAService
+
+    hub_project(client, install_network, "revision-after-hold")
+    bus = _first_bus(client)
+    x0 = float(bus.get("x") or 0.0)
+    seen: dict = {}
+
+    real_recorder = R._assumptions_recorder
+
+    def recorder(*a, **kw):
+        inner = real_recorder(*a, **kw)
+
+        def on_copy(network):
+            seen["copy_x"] = float(network.buses.at[bus["name"], "x"])
+            return inner(network)
+
+        return on_copy
+
+    monkeypatch.setattr(R, "_assumptions_recorder", recorder)
+    proxy = _EditAfterCopyHold(
+        PyPSAService.get_lock(), lambda: _edit_bus(client, dx=1.0)
+    )
+    monkeypatch.setattr(PyPSAService, "get_lock", staticmethod(lambda: proxy))
+
+    r = client.post(STUDY_URL, json=STAGES)
+    assert r.status_code == 200, r.text
+    rec = poll(client, timeout=60)
+    t = (session_state(client).get("eh_study") or {}).get("thread")
+    if t is not None:
+        t.join(30)
+
+    assert rec["status"] == "done", rec
+    assert proxy.fired, proxy.study_entries
+    live = {b["name"]: b for b in client.get("/api/network/buses").json()}
+    assert float(live[bus["name"]].get("x") or 0.0) == x0 + 1.0
+    assert seen["copy_x"] == x0, seen  # the copy was made before the edit
+    assert rec["edited_since_study"] is True, rec
