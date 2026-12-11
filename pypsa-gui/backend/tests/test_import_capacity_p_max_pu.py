@@ -193,7 +193,8 @@ def test_each_periods_peak_is_checked_against_that_periods_limit():
         {"period": "2040", "at": "time step 0", "margin_mw": 2.0}
     ]
     assert dict(E._t_sizing(p).rows)[GRID_ROW] == (
-        "up to 10.0 MW · peak import 9.0 MW · exceeds the limit in 2040 by 2.0 MW at time step 0"
+        "2030: peak import 9.0 MW of 10.0 MW · 2040: peak import 7.0 MW of 5.0 MW · "
+        "exceeds the limit in 2040 by 2.0 MW at time step 0"
     )
 
 
@@ -203,7 +204,8 @@ def test_every_period_within_its_own_limit_reads_within():
     p = _solved(n, [9.0, 3.0, 5.0, 2.0])
     assert p["connection_check"] == "within" and p["grid_connection_breaches"] == []
     assert dict(E._t_sizing(p).rows)[GRID_ROW] == (
-        "up to 10.0 MW · peak import 9.0 MW · within the limit"
+        "2030: peak import 9.0 MW of 10.0 MW · 2040: peak import 5.0 MW of 5.0 MW · "
+        "within each period's limit"
     )
 
 
@@ -309,8 +311,8 @@ def test_a_tie_closed_in_one_period_only_is_not_off_the_grid():
     p = _solved(n, [3.0, 0.0, 5.0, 0.0])
     assert p["connection_check"] == "exceeds"
     assert dict(E._t_sizing(p).rows)[GRID_ROW] == (
-        "up to 20.0 MW · peak import 5.0 MW · exceeds the limit in 2030 by 3.0 MW "
-        "at time step 0"
+        "2030: peak import 3.0 MW of 0.0 MW · 2040: peak import 5.0 MW of 20.0 MW · "
+        "exceeds the limit in 2030 by 3.0 MW at time step 0"
     )
 
 

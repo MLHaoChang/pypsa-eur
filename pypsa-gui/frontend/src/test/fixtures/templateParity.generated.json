@@ -9838,8 +9838,8 @@
      "short_circuit": "uses"
     },
     "group": "electrical",
-    "guide": null,
-    "id": "bus.fault_level_at_the_connection_point",
+    "guide": "## What it means\n\nThe fault level the public grid offers at this bus, in MVA. A low value means a weak grid: voltage moves more when load or generation steps, and inverters may need grid-forming control. Your network operator states it in the connection offer.\n\n## Example\n\nThe connection offer states 250 MVA at the 20 kV point of connection, so enter 250.\n",
+    "id": "bus.short_circuit_level_at_the_connection",
     "kind": "number",
     "legacy_group": "identity",
     "model_name": "eh_sk_mva",
@@ -10106,7 +10106,7 @@
     "short_help": "Where a value came from. Read-only."
    }
   ],
-  "version": "62dde8dc6c318676210820dae934796c8f4c16d2736922cb29c1b01423ee0a3e"
+  "version": "de401ca77cbde92a649495fb442ee9a019fd4527f6754a7d4d0fd3d18233e942"
  },
  "schemas": {
   "Bus": {
