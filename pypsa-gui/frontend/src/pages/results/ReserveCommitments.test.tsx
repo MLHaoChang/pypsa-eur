@@ -79,6 +79,21 @@ describe('ReserveCommitments', () => {
     expect(body).not.toMatch(/afrr_|fast_symmetric|Fast, symmetric/)
   })
 
+  it('tells two products of one kind and direction apart in words, in config order', async () => {
+    const p = reservePayload({
+      products: ['t_a', 't_b'].map(id => ({ id, kind: 'tertiary' as const, direction: 'up' as const, sustain_h: 1,
+        counterparty: 'tso', price_source: 'user' })),
+      lines: [],
+    })
+    p.storages[0].committed = { t_a: [1, 1, 1], t_b: [2, 2, 2] }
+    api.get.mockResolvedValue(p)
+    renderIt()
+    await screen.findByTestId('reserve-section')
+    expect(text(screen.getByTestId('reserve-row-t_a'))).toContain('Tertiary reserve (up) · 1')
+    expect(text(screen.getByTestId('reserve-row-t_b'))).toContain('Tertiary reserve (up) · 2')
+    expect(text(screen.getByTestId('reserve-band-t_b'))).toBe('Tertiary reserve (up) · 2')
+  })
+
   it('draws one band per up and down product, sharing a colour, and a summary row each', async () => {
     api.get.mockResolvedValue(reservePayload())
     renderIt()

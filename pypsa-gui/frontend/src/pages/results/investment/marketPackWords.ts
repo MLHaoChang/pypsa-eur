@@ -33,6 +33,13 @@ export function productWords(p: Pick<ReserveProduct, 'kind' | 'direction'>): str
   return dir ? `${kind} (${dir})` : kind
 }
 
+/** `productWords`, told apart when two products read alike: " · 1", " · 2" in config order. */
+export function productName(p: ReserveProduct, all: ReserveProduct[]): string {
+  const words = productWords(p)
+  const same = all.filter(q => productWords(q) === words)
+  return same.length > 1 ? `${words} · ${same.findIndex(q => q.id === p.id) + 1}` : words
+}
+
 const CELL = /^reserve_products\/([^/]+)\/(.+)$/
 
 /** The product id of a `reserve_products/<id>/<field>` cell, or null. */
@@ -56,7 +63,7 @@ export function cellWords(cell: string, products: ReserveProduct[]): string {
   const m = CELL.exec(cell)
   if (!m) return 'Another setting'
   const prod = products.find(p => p.id === m[1])
-  const name = prod ? productWords(prod) : 'A reserve product'
+  const name = prod ? productName(prod, products) : 'A reserve product'
   return m[2] === 'id' ? name : `${name}: ${FIELD[m[2]] ?? 'another setting'}`
 }
 
@@ -76,7 +83,7 @@ export function valueWords(v: unknown, field: string | null = null, products: Re
     if (field === 'counterparty') return BUYER[v] ?? 'another buyer'
     if (field === 'id') {
       const prod = products.find(p => p.id === v)
-      return prod ? productWords(prod) : 'a reserve product'
+      return prod ? productName(prod, products) : 'a reserve product'
     }
     return v
   }

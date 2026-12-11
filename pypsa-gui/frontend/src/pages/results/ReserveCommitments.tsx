@@ -13,7 +13,7 @@ import { nk } from '../../utils/queryKeys'
 import ResultState from '../../components/ResultState'
 import { Tag } from '../../components/PageKit'
 import { money } from '../DcBackupSection'
-import { productWords } from './investment/marketPackWords'
+import { productName } from './investment/marketPackWords'
 import {
   ChartFrame, CHART_HEIGHT, Seg, CHART_GRID, CHART_AXIS, timeAxis, thinRows, ThinNote, CHART_TOOLTIP, yAxisLabel, shortStamp, colourForCarrier,
 } from './shared'
@@ -72,7 +72,7 @@ function seriesOf(products: ReserveProduct[]): Series[] {
   for (const p of products) {
     const f = families.indexOf(family(p.id))
     if (f < PALETTE_INDEX.length) {
-      out.push({ key: `p${out.length}`, label: productWords(p), colour: productColour(f), direction: p.direction, ids: [p.id] })
+      out.push({ key: `p${out.length}`, label: productName(p, products), colour: productColour(f), direction: p.direction, ids: [p.id] })
       continue
     }
     const o = other.get(p.direction) ?? {
@@ -185,7 +185,7 @@ export function ReserveSection({ payload }: { payload: ReservesPayload }) {
           <ReserveSummary payload={payload} />
           {directional.length > 0 && notModelled && (
             <p className="text-[11px] text-muted" data-testid="reserve-not-modelled">
-              {directional.map(productWords).join(', ')}: {notModelled}
+              {directional.map(p => productName(p, payload.products)).join(', ')}: {notModelled}
             </p>
           )}
         </div>
@@ -407,7 +407,7 @@ function ReserveSummary({ payload }: { payload: ReservesPayload }) {
       <tbody>
         {rows.map(({ p, avg, max, lines }) => (
           <tr key={p.id} className="border-b border-border/40" data-testid={`reserve-row-${p.id}`}>
-            <td className="py-1 text-text" title={p.id}>{productWords(p)}</td>
+            <td className="py-1 text-text" title={p.id}>{productName(p, payload.products)}</td>
             <td className="py-1 text-muted">{DIRECTION_WORD[p.direction] ?? p.direction}</td>
             <td className="py-1 text-right font-mono text-text">{num(p.sustain_h)}{NBSP}h</td>
             <td className="py-1 pl-3 text-muted" data-testid={`reserve-source-${p.id}`}>

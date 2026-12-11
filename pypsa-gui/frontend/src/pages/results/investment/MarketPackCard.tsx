@@ -16,7 +16,7 @@ import { useUIStore } from '../../../store/uiStore'
 import { nk } from '../../../utils/queryKeys'
 import { LibraryLink, ResultsWhere } from './marketPackLinks'
 import {
-  addedWords, cellField, cellWords, namedProducts, productOf, productWords, refusalText, valueWords,
+  addedWords, cellField, cellWords, namedProducts, productName, productOf, refusalText, valueWords,
 } from './marketPackWords'
 import NoBackupChecklist from './NoBackupChecklist'
 import { SeriesSelect } from './SeriesSelect'
@@ -218,7 +218,7 @@ function Receipt({ pack, out, products, onClose }: {
     <div className="rounded border border-border p-2 space-y-1 text-[11px]" role="status" data-testid="mp-receipt">
       <p>Applied {pack.label}: {added ? `${many(added, 'product')} added, ` : ''}{many(values, 'value')} changed.</p>
       {unpricedAdded.length > 0 && <p className="text-warn" data-testid="mp-receipt-unpriced">
-        {unpricedAdded.map(productWords).join(', ')} came in with no price: pick one with “Open here”
+        {unpricedAdded.map(p => productName(p, products)).join(', ')} came in with no price: pick one with “Open here”
         on this card, or upload one in the <LibraryLink />.</p>}
       {/* Every cell, old → new, beside the ones kept as yours (from the apply's answer:
           after it the pack no longer reads as an update). */}
@@ -233,7 +233,7 @@ function Receipt({ pack, out, products, onClose }: {
 
 /** The project's reserve products with no price (UX 3 term 1): each named in words,
  *  with "Open here" to pick its price series in place. */
-function UnpricedProducts({ unpriced }: { unpriced: ReserveProduct[] }) {
+function UnpricedProducts({ unpriced, all }: { unpriced: ReserveProduct[]; all: ReserveProduct[] }) {
   const project = useUIStore(s => s.currentProject)
   const qc = useQueryClient()
   const [openId, setOpenId] = useState<string | null>(null)
@@ -266,14 +266,14 @@ function UnpricedProducts({ unpriced }: { unpriced: ReserveProduct[] }) {
       {unpriced.map(p => (
         <div key={p.id} className="space-y-1" data-testid={`mp-unpriced-${p.id}`}>
           <p className="text-warn">
-            {productWords(p)} has no price, so the solve refuses it.{' '}
+            {productName(p, all)} has no price, so the solve refuses it.{' '}
             <button type="button" className="underline" data-testid={`mp-unpriced-open-${p.id}`}
                     aria-expanded={openId === p.id}
                     onClick={() => { setOpenId(openId === p.id ? null : p.id); setPick(null); setMessage(null) }}>
               Open here</button></p>
           {openId === p.id && (
             <div className="flex items-center gap-2 flex-wrap pl-2">
-              <SeriesSelect label={`Capacity price for ${productWords(p)}`} value={pick}
+              <SeriesSelect label={`Capacity price for ${productName(p, all)}`} value={pick}
                             series={series.data ?? []} onChange={setPick} />
               <button type="button" disabled={!pick} data-testid={`mp-unpriced-save-${p.id}`}
                       className="border border-border rounded px-2 py-0.5 disabled:opacity-40"
@@ -379,7 +379,7 @@ export default function MarketPackCard({ cfg }: { cfg: CommercialConfig }) {
             ? 'Restore the project\'s market_pack.json from a backup, or delete it (every filled value then counts as yours), and reload.'
             : 'Restore the project from a backup, or ask whoever manages the project files to delete its market-pack record (every filled value then counts as yours), and reload.'}</p>
       )}
-      <UnpricedProducts unpriced={unpriced} />
+      <UnpricedProducts unpriced={unpriced} all={products} />
       {fits.length > 0 && <ul className="space-y-1 text-[11px]" data-testid="mp-list">{fits.map(item)}</ul>}
       {others.length > 0 && (
         <details className="text-[11px]" data-testid="mp-other-zones">
