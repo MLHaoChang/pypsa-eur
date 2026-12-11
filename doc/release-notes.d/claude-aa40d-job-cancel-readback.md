@@ -1,0 +1,1 @@
+* Feat(pypsa-gui): The assistant's job, cut and cancel tools (run study, recommend GFM settings, gridspine pipeline, apply GFM settings, island cuts apply/remove/clear, start MILP, cancel MILP and cuts job) are now read back from the queue rows, job registries and files they change, so a success is reported only when the store shows it (AA 40 d).

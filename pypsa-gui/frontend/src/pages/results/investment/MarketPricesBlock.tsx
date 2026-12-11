@@ -52,7 +52,7 @@ export default function MarketPricesBlock({ cfg }: { cfg: CommercialConfig }) {
       const text = typeof detail === 'string' ? detail
         : (detail as { message?: string } | undefined)?.message
           ?? (e instanceof Error ? e.message : 'refused')
-      setMessage({ tone: 'error', text: `The prices are not saved: ${text}` })
+      setMessage({ tone: 'error', text: `The prices are not saved. ${text}` })
     }
   }
   return (

@@ -1,0 +1,1 @@
+* Fix(pypsa-gui): A commercial save carries the revision it was read at; the server refuses a stale one with a 409 `commercial_changed` instead of silently reverting a market-pack apply or another edit.

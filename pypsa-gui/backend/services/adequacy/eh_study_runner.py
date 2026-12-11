@@ -217,6 +217,15 @@ def normalised_overrides(overrides: dict | None) -> dict | None:
         exclude_none=True) or None
 
 
+class _StaleImportCap(Exception):
+    """``take_revision`` found the connection limit changed since the start
+    check (template-e2e 12): the study fails with ``sentence``."""
+
+    def __init__(self, sentence: str):
+        super().__init__(sentence)
+        self.sentence = sentence
+
+
 def _stale_import_cap(cap_mw: float, archetype: str, n) -> str | None:
     """The sentence when the network's connection limit is no longer
     ``cap_mw``, the cap the study was started with; None when it still is.
@@ -578,8 +587,9 @@ def start_eh_study(
         "started_at": time.time(),
         "finished_at": None,
         # P33b 10b: the project's edit counter when the study STARTED —
-        # captured in the worker below, under the ctx lock, right before the
-        # study copies the network. `edited_since_study` compares against it.
+        # captured in the worker below, then again in the hold of the ctx
+        # lock that copies the network (`take_revision`, template-e2e 12).
+        # `edited_since_study` compares against it.
         "network_revision": None,
         "thread": None,
         "stop_event": stop_event,
@@ -592,10 +602,31 @@ def start_eh_study(
     record_assumptions = _assumptions_recorder(record, cfg, body, plan["goal_sources"])
     publish_solves = _solves_publisher(record, study_ctx)
 
+    cap_mw = pack.import_overlay.import_p_nom_mw
+
+    def take_revision(live) -> None:
+        """``on_copy_locked``: runs in the hold that copies the network
+        (template-e2e 12), so an edit is in both the copy and the revision or
+        in neither. The mutation lock is held here: no ``lock=``."""
+        dirty_state.capture(record, study_ctx)
+        if cap_mw is not None:
+            # template-e2e 02c (GK A 32 D1): the cap is read again in the
+            # hold the revision is captured in; any later edit is counted.
+            stale = _stale_import_cap(cap_mw, archetype, live)
+            if stale is not None:
+                raise _StaleImportCap(stale)
+
+    def fail(error: str) -> None:
+        with PyPSAService.get_solver_state_lock():
+            record.update(status="failed", report=None,
+                          error=error, finished_at=time.time())
+
     def worker():
         try:
             # ★ Here, not on the request thread nor in `run_eh_study`: see `dirty_state.capture`.
-            cap_mw = pack.import_overlay.import_p_nom_mw
+            # `take_revision` takes it again in the copy's hold (template-e2e
+            # 12); this first capture keeps a revision on a record whose
+            # study stops before its copy.
             if cap_mw is None:
                 dirty_state.capture(record, study_ctx, lock=lock)
             else:
@@ -607,9 +638,7 @@ def start_eh_study(
                     dirty_state.capture(record, study_ctx)
                     stale = _stale_import_cap(cap_mw, archetype, n)
                 if stale is not None:
-                    with PyPSAService.get_solver_state_lock():
-                        record.update(status="failed", report=None,
-                                      error=stale, finished_at=time.time())
+                    fail(stale)
                     return
             report = run_eh_study(
                 n,
@@ -627,6 +656,7 @@ def start_eh_study(
                 dsr_buses=dsr_buses,
                 on_private_copy=record_assumptions,
                 on_solves=publish_solves,
+                on_copy_locked=take_revision,
                 **mc_kwargs,
             )
             pipeline = getattr(report, "pipeline", None)
@@ -662,6 +692,8 @@ def start_eh_study(
                     error=error,
                     finished_at=time.time(),
                 )
+        except _StaleImportCap as exc:
+            fail(exc.sentence)
         except Exception as exc:  # noqa: BLE001
             logger.exception("eh_study worker failed")
             with PyPSAService.get_solver_state_lock():

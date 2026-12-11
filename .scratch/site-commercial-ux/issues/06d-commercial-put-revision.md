@@ -3,7 +3,7 @@
 
 # 06d A commercial PUT to /solver_config carries no revision
 
-Status: ready-for-agent
+Status: done
 Model: claude-sonnet-5-5
 Review: GK B
 Blocked by: none
