@@ -729,20 +729,29 @@ export function redundancyCsvRows(table: EhRedundancyTable): unknown[][] {
 
 /** Why the pack does not permit a lever option, in plain words, or null
  *  when it does (te 49). */
-function notPermitted(o: EhLeverOption): string | null {
+function packCapText(o: EhLeverOption): string | null {
   if (!o.exceeds_pack_cap) return null
   return o.autonomy_note || 'a plan the pack does not permit'
 }
 
-/** The levers table's Note: the ineffective reason, else meets / miss,
- *  saying so when the pack does not permit the option (te 49). */
+/** The levers CSV's note: the ineffective reason and why the pack does not
+ *  permit the option, whichever apply (te 49). */
+export function leverCsvNote(o: EhLeverOption): string {
+  const reason = o.ineffective ? (o.ineffective_reason ?? 'ineffective') : null
+  const capText = packCapText(o)
+  if (reason && capText) return `${reason}, and ${capText}`
+  return reason ?? capText ?? ''
+}
+
+/** The levers table's Note: the CSV note on an ineffective row, else
+ *  meets / miss, saying so when the pack does not permit the option (te 49). */
 export function leverNote(o: EhLeverOption): string {
-  if (o.ineffective) return o.ineffective_reason ?? 'ineffective'
+  if (o.ineffective) return leverCsvNote(o)
   const met = o.meets_target == null ? '' : o.meets_target ? 'meets' : 'miss'
-  const cap = notPermitted(o)
-  if (!cap) return met
-  if (!met) return cap
-  return o.meets_target ? `meets, but ${cap}` : `miss; ${cap}`
+  const capText = packCapText(o)
+  if (!capText) return met
+  if (!met) return capText
+  return `${met}, but ${capText}`
 }
 
 /** CSV rows for lever options. */
@@ -755,7 +764,7 @@ export function leverCsvRows(table: EhLeverTable): unknown[][] {
     o.cost_at_target_eur ?? '',
     o.achieved_ens_mwh ?? '',
     o.meets_target == null ? '' : o.meets_target ? 'yes' : 'no',
-    o.ineffective ? (o.ineffective_reason ?? 'ineffective') : (notPermitted(o) ?? ''),
+    leverCsvNote(o),
   ])
 }
 
@@ -2307,7 +2316,7 @@ export function EhReferenceDesignPanel() {
                         <td className="py-0.5 pr-3 text-right">
                           {o.cost_at_target_eur != null ? eur(o.cost_at_target_eur) : '—'}
                         </td>
-                        <td className={`py-0.5 font-sans ${o.exceeds_pack_cap && !o.ineffective ? 'text-warn' : 'text-muted'}`}
+                        <td className={`py-0.5 font-sans ${o.exceeds_pack_cap ? 'text-warn' : 'text-muted'}`}
                           data-testid={`eh-lever-note-${i}`}>
                           {leverNote(o)}
                         </td>

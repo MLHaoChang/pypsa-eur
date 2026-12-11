@@ -40,7 +40,8 @@ export function designDurationHours(report: EhReferenceDesignReport | null | und
  *  battery's price: a year's on a single-period study, the discounted total
  *  over the plan on a multi-period one (`period_basis`, as the cost tile). Shown only when the best option is a storage
  *  duration other than the design's, the levers table says it meets the
- *  energy-not-served cap and the pack permits it, and it costs less than the design. The design's
+ *  energy-not-served cap and the pack permits it, and it costs less
+ *  than the design. The design's
  *  cost is its own lever option's, else the report's cost at target. */
 export function cheaperDuration(
   findings: EhReviewFinding[] | null | undefined,

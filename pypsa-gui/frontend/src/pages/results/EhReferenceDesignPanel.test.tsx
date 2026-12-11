@@ -869,17 +869,17 @@ describe('leverNote — a row the pack does not permit (te 49)', () => {
     kind: 'import_cap', value: 50, unit: 'MW', status: 'ok',
     cost_at_target_eur: 31.8e6, achieved_ens_mwh: 0, meets_target: true,
     exceeds_pack_cap: true,
-    autonomy_note: "above the connection's current 40 MW rating — a plan the pack does not permit",
+    autonomy_note: "above the connection's current 40 MW rating: a plan the pack does not permit",
   }
 
   it('says in the Note column that the pack does not permit a meeting row', () => {
     expect(leverNote(capped)).toBe(
-      "meets, but above the connection's current 40 MW rating — a plan the pack does not permit")
+      "meets, but above the connection's current 40 MW rating: a plan the pack does not permit")
   })
 
   it('says it for a missing row and without the engine note', () => {
     expect(leverNote({ ...capped, meets_target: false })).toBe(
-      "miss; above the connection's current 40 MW rating — a plan the pack does not permit")
+      "miss, but above the connection's current 40 MW rating: a plan the pack does not permit")
     expect(leverNote({ ...capped, autonomy_note: null, meets_target: null })).toBe(
       'a plan the pack does not permit')
   })
@@ -888,14 +888,20 @@ describe('leverNote — a row the pack does not permit (te 49)', () => {
     expect(leverNote({ ...capped, exceeds_pack_cap: false, autonomy_note: null })).toBe('meets')
     expect(leverNote({ ...capped, exceeds_pack_cap: null, meets_target: false })).toBe('miss')
     expect(leverNote({ ...capped, exceeds_pack_cap: false, meets_target: null })).toBe('')
-    expect(leverNote({ ...capped, ineffective: true, ineffective_reason: 'no-op' })).toBe('no-op')
+    expect(leverNote({ ...capped, exceeds_pack_cap: false, ineffective: true, ineffective_reason: 'no-op' }))
+      .toBe('no-op')
+  })
+
+  it('says it on an ineffective row too', () => {
+    expect(leverNote({ ...capped, ineffective: true, ineffective_reason: 'no-op' })).toBe(
+      "no-op, and above the connection's current 40 MW rating: a plan the pack does not permit")
   })
 
   it('writes the same words in the CSV note column', () => {
     const [row] = leverCsvRows({ options: [capped] })
     expect(row[6]).toBe('yes')
     expect(row[7]).toBe(
-      "above the connection's current 40 MW rating — a plan the pack does not permit")
+      "above the connection's current 40 MW rating: a plan the pack does not permit")
     expect(leverCsvRows({ options: [{ ...capped, exceeds_pack_cap: false }] })[0][7]).toBe('')
   })
 })

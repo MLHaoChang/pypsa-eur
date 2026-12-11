@@ -141,7 +141,7 @@ def test_dominant_mode_dtc_unserved_levers_and_caveats():
 
 
 def test_levers_best_option_skips_a_row_the_pack_does_not_permit():
-    """te 49: the cheapest import_cap row sits above the connection's
+    """Te 49: the cheapest import_cap row sits above the connection's
     rating, so the finding names the cheapest permitted row instead."""
     rep = _report()
     rep["sections"]["levers"] = {"status": "ok", "payload": {"options": [
