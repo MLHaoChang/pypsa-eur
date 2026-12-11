@@ -161,7 +161,10 @@ export function DeleteProjectDialog({ project, onClose }: { project: ProjectInfo
   const base = project?.missing
     ? `Remove the registry entry for '${name}'? Its files are already gone.`
     : `Delete '${name}'? This removes its files from disk.`
-  const message = cascade ?? (isOpenProject ? `${base} It is the open project, so it closes now, and any study running on it stops.` : base)
+  const stops = 'so it closes now, and any study running on it stops.'
+  const message = cascade != null
+    ? (isOpenProject ? `${cascade} The open project is one of them, ${stops}` : cascade)
+    : (isOpenProject ? `${base} It is the open project, ${stops}` : base)
 
   const del = useMutation({
     mutationFn: (withKids: boolean) =>
