@@ -513,6 +513,21 @@ def test_the_tax_note_names_each_missing_input_in_words():
     assert tax_note(["tax_input_missing:hebesatz_pct"]) == (
         "the tax pack needs hebesatz pct: set it in Finance inputs")
     assert tax_note([]) == "not established"
-    assert "_" not in tax_note(["debt_not_established", "input_missing:financing_fee_tax",
-                                "capex_not_established", "operating_not_established",
-                                "incentives_not_established", "tax_layers_missing"])
+
+
+def test_every_tax_reason_the_engine_writes_reads_in_words():
+    """GK B (91) item 4: each code the engine appends to the tax reasons (read from its source, so a new
+    code fails here until it has words) maps to words; no raw code reaches the note."""
+    import re
+    from pathlib import Path
+
+    from services.finance import engine
+    from services.finance.report import tax_note
+
+    src = Path(engine.__file__).read_text()
+    plain = re.findall(r'tax_reasons\.append\("([a-z_:]+)"\)', src)
+    prefixed = re.findall(r'f"(tax_[a-z_]+:)\{', src)
+    assert len(plain) >= 8 and set(prefixed) == {"tax_input_missing:", "tax_basis_invalid:"}, (plain, prefixed)
+    for code in plain + [p + "x_y" for p in prefixed]:
+        note = tax_note([code])
+        assert code not in note and not re.search(r"\b[a-z]+_[a-z_]+\b", note.split("(")[0]), (code, note)

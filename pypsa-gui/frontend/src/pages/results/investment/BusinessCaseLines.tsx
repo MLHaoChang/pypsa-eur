@@ -720,7 +720,8 @@ export default function BusinessCaseLines() {
               <NumInput aria-label="kW per GPU" className={CELL + ' w-16' + (kwBad ? BAD : '')}
                         aria-invalid={kwBad ? true : undefined}
                         value={draft?.kw_per_gpu ?? null} onChange={setKwPerGpu} />
-              <span className="text-muted">the power one GPU draws, with its share of the server; turns the
+              <span>kW/GPU</span>
+              <span className="text-muted">· the power one GPU draws, with its share of the server; turns the
                 model's IT energy into GPU-hours</span>
             </label>
           )}
