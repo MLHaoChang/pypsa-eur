@@ -766,8 +766,18 @@ def test_a_study_never_run_reads_unknown(study, user_and_db):
     assert (st["status"], st["freshness"]) == ("not started", "unknown")
 
 
-def test_an_unparseable_config_still_answers_with_unknown_freshness(ran):
+@pytest.mark.parametrize("body", [json.dumps({"k": 0}), "{not json"])
+def test_an_unparseable_config_still_answers_with_unknown_freshness(ran, body):
     _db, row = ran
-    gs.config_path(row).write_text(json.dumps({"k": 0}))
+    gs.config_path(row).write_text(body)
     st = gs.get_stage_status(row)
     assert (st["status"], st["freshness"], st["stale_inputs"]) == ("completed", "unknown", [])
+    assert st["freshness_reason"]
+
+
+def test_a_copy_then_edit_reads_stale(ran):
+    # The copy reads current (above); an edit after it does not.
+    _db, row = ran
+    gs.update_config(row, {"screen": False})
+    st = gs.get_stage_status(row)
+    assert (st["freshness"], st["stale_inputs"]) == ("stale", ["config"])

@@ -96,7 +96,7 @@ def _live_record(outdir: Path) -> dict:
         return {}
 
 
-def stage_status(outdir, inputs: dict = None) -> dict:
+def stage_status(outdir, inputs: dict | None = None) -> dict:
     """Per-stage state, the selection, and the error artifact if there is one.
 
     Returns ``{"status", "resumable", "error", "selected_hours",
@@ -106,8 +106,9 @@ def stage_status(outdir, inputs: dict = None) -> dict:
 
     `inputs` is `drivers.freshness.run_inputs` of the study's config as it is
     NOW. Given, the answer adds `freshness` (`current`, `stale`, or `unknown`
-    for a run with no record of its inputs) and `stale_inputs`, what changed
-    since the run started; `status` stays the run's own. A stale run is not
+    when it cannot be judged), `stale_inputs`, what changed since the run
+    started, and `freshness_reason` for an unknown
+    (`drivers.freshness.compare`); `status` stays the run's own. A stale run is not
     `resumable`: resuming would reuse a dispatch computed from the old inputs.
     """
     outdir = Path(outdir)
@@ -185,6 +186,7 @@ def stage_status(outdir, inputs: dict = None) -> dict:
     resumable = (outdir / "dispatch.csv").is_file() and (outdir / "loads.csv").is_file()
     out = {
         "status": status,
+        # A run of unknown freshness keeps today's answer (GK A P07-5).
         "resumable": resumable and (freshness is None or freshness[0] != "stale"),
         "error": errors.get(failed) if failed else None,
         "selected_hours": [int(h) for h in manifest.get("selected_hours", _selected_hours(outdir))],
@@ -197,7 +199,7 @@ def stage_status(outdir, inputs: dict = None) -> dict:
         "readback": _readback_short(outdir),
     }
     if freshness is not None:
-        out["freshness"], out["stale_inputs"] = freshness
+        out["freshness"], out["stale_inputs"], out["freshness_reason"] = freshness
     return out
 
 

@@ -207,17 +207,19 @@ def stage_status_for_dir(gs_dir) -> dict:
     config, overlay and source files as they are NOW (project-io 07): an edit
     since the run started reads `freshness: "stale"`.
 
-    A stored config that no longer parses cannot be compared, so the run's
-    freshness is `unknown` then — the status itself must still answer.
+    A stored config that no longer parses (bad JSON, an unreadable file, or
+    values the contract refuses) cannot be compared, so the run's freshness is
+    `unknown` then — the status itself must still answer.
     """
     gs_dir = Path(gs_dir)
     try:
         inputs = _run_inputs(config_for_dir(gs_dir))
-    except HTTPException:
+    except (HTTPException, ValueError, OSError):
         inputs = None
     status = _stage_status(gs_dir / "run", inputs=inputs)
     if inputs is None:
         status["freshness"], status["stale_inputs"] = "unknown", []
+        status["freshness_reason"] = "the study's configuration does not parse"
     return status
 
 
