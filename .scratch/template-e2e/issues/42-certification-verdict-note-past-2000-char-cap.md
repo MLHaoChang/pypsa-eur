@@ -3,7 +3,7 @@
 
 # 42 The `certification_verdict` note can run past the 2000-character cap
 
-Status: ready-for-agent
+Status: done
 Model: claude-opus-5-5
 Review: GK A
 Blocked by: none
@@ -17,3 +17,9 @@ Source: GK A nit on #1927
 ## Where
 
 `pypsa-gui/backend/services/adequacy/eh_study.py` (`certification_verdict`, line 463; its caller near line 611) and `pypsa-gui/backend/services/adequacy/critical_feeders.py` (`bounded_verdict`).
+
+## Done (2026-12-11, branch claude/te-42-verdict-past-draws-cap)
+
+- The cap #1927 meant is the MC's 2000-draw cap (`mc.MAX_DRAWS`), not the text length (GK A (50) confirmed). Nothing caps the note's length on output.
+- `certification_verdict`'s below-floor note now ends "even 2000 draws (the most allowed) could not resolve it" when the fewest draws exceed `mc.MAX_DRAWS`; the figure comes from `MAX_DRAWS`. The ≤cap and zero-target texts and `bounded_verdict` are unchanged.
+- Tests: `tests/test_energy_hub_certify.py` (past the cap, the 2000/2001 boundary), `tests/test_adequacy_critical_feeders_compose.py` (the chained sentence pinned whole).
