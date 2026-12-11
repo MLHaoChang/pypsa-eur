@@ -67,7 +67,7 @@ export default function ChatAccess({ checked, companion = false }: { checked: bo
         <p>{current.checking.effective_for_selection
           ? 'Answer checks on for supported profiles'
           : checked ? 'Requested answer checks unavailable' : 'Answer checks off for this selection'}</p>
-        {current.blockers.map(reason => <p key={reason} className="text-warning">
+        {current.blockers.map(reason => <p key={reason} className="text-warn">
           {blockers[reason] ?? 'An action prerequisite is unavailable.'}</p>)}
         <p className="text-muted">Observed at {new Date(current.observed_at * 1000).toLocaleTimeString()}. Actions are rechecked.</p>
         {current.session?.turn_in_flight && <p>A turn is running; this is the next turn’s selection.</p>}
@@ -85,7 +85,7 @@ export default function ChatAccess({ checked, companion = false }: { checked: bo
         onSaved={() => { void queryClient.invalidateQueries({ queryKey, exact: true }) }} />
       {current ? <>
           <p className="text-muted">Observed at {new Date(current.observed_at * 1000).toLocaleTimeString()}.</p>
-          {current.blockers.map(reason => <p key={reason} role="status" className="text-warning">
+          {current.blockers.map(reason => <p key={reason} role="status" className="text-warn">
             {blockers[reason] ?? 'An action prerequisite is unavailable.'}</p>)}
           {current.project_lock === 'yours' && <p>You hold the project write lock.</p>}
           <table className="w-full text-left">

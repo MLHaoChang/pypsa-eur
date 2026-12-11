@@ -855,7 +855,7 @@ export default function Results() {
           data-testid="discussed-run-chrome"
           data-run-id={discussedRun.runId}
         >
-          <span className="font-mono text-foreground">
+          <span className="font-mono text-text">
             Discussed run {discussedRun.runId}
             {discussedRun.status ? ` · ${activityStatusWord(discussedRun.status)}` : ''}
             {discussedRun.mode ? ` · ${activityModeWord(discussedRun.mode)}` : ''}

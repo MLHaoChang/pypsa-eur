@@ -36,12 +36,12 @@ export function EnergizationTimelineView({ data, busy = false }: { data: Timelin
   return (
     <div data-testid="energization-timeline" aria-busy={busy} className="flex flex-col gap-2 px-3 py-2 text-[11px] text-text">
       <div className="font-semibold">Demand against energization</div>
-      <div data-testid="energization-timeline-basis" className="text-text-muted">
+      <div data-testid="energization-timeline-basis" className="text-muted">
         {data.basis === 'run'
           ? `Last run${data.run_state === 'out_of_date' ? ' (out of date: inputs changed since)' : ''}: `
           : 'From inputs, no run: '}{data.basis_note}
       </div>
-      <div data-testid="energization-timeline-key" className="text-text-muted">
+      <div data-testid="energization-timeline-key" className="text-muted">
         Key: bars are firm power in MW (grid import, then on-site gensets and batteries); the hatched bar is the shortfall;
         the line is the peak facility demand, an assumed profile (not a measurement).
       </div>
@@ -78,7 +78,7 @@ export function EnergizationTimelineView({ data, busy = false }: { data: Timelin
           : `Time to power not available: ${ttp.words}.`}
       </div>
       {ran.length > 0 && (
-        <div data-testid="energization-timeline-run" className="text-text-muted">
+        <div data-testid="energization-timeline-run" className="text-muted">
           Energy of the last run, in MWh (not power): {ran.map(p => `${periodWords(p.period)}: served ${mwh(p.run!.served_mwh)} · shed ${mwh(p.run!.shed_mwh)} · curtailed ${mwh(p.run!.curtailed_mwh)}`).join(' · ')}
         </div>
       )}
@@ -107,7 +107,7 @@ export function EnergizationTimeline() {
     // A project with no data-centre load has no timeline: say nothing. Any other failure says why.
     const kind = (err as { response?: { data?: { detail?: { error_kind?: string } } } } | null)?.response?.data?.detail?.error_kind
     return isError && kind !== 'energization_timeline_unavailable'
-      ? <div role="status" className="px-3 py-2 text-[11px] text-text-muted">Demand against energization could not be read: reload to try again.</div>
+      ? <div role="status" className="px-3 py-2 text-[11px] text-muted">Demand against energization could not be read: reload to try again.</div>
       : null
   }
   return <EnergizationTimelineView data={data} busy={isFetching} />

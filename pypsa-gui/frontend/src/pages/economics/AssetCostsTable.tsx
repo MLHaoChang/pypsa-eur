@@ -54,7 +54,7 @@ function Row({ a, onOpen, defaultLife }: { a: AssetCostRow; onOpen: () => void; 
           ? `${money(a.parts[0].upfront_per_unit, d.scale)} ${d.unit}`
           : a.parts.map(p => `${p.name} ${money(p.upfront_per_unit, d.scale)}`).join(' + ') + ` ${d.unit}`}
         {a.parts.some(p => p.derived_from_capital_cost) && (
-          <span className="ml-1 text-[9px] text-warning" title="Back-calculated from a typed annual capital cost at the global discount rate">
+          <span className="ml-1 text-[9px] text-warn" title="Back-calculated from a typed annual capital cost at the global discount rate">
             from capital cost
           </span>
         )}

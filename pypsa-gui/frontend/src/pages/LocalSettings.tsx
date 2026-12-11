@@ -41,7 +41,7 @@ import McpServerSettings from '../components/McpServerSettings'
 import { BlockTitle } from '../components/PageKit'
 
 // Tokens defined in src/index.css:71-73 (--color-success / --color-warn /
-// --color-danger). There is no `text-ok`.
+// --color-danger). Use these, not an invented `ok` tone.
 const TONE_CLASS: Record<ProbeMessage['tone'], string> = {
   ok: 'text-success',
   warn: 'text-warn',
@@ -171,7 +171,7 @@ function LocalSettingsBody({
           nothing, not as a warning (ADR-0001).
         */}
         {state.key_redactable === false && (
-          <p className="text-xs text-warning" data-testid="local-settings-key-unredactable">
+          <p className="text-xs text-warn" data-testid="local-settings-key-unredactable">
             This key is too short to be hidden from logs — it will appear in
             full in the app log and in saved chat transcripts. Use a longer
             key if that matters here.
