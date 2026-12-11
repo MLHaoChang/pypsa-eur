@@ -415,9 +415,10 @@ def _queue_verdict(note_, read_) -> dict:
     new = sorted(set(rows) - before)
     want = note_["want"]
     if not new:
-        # the service may hand back the project's job already queued or
-        # running (enqueue_unique): the call may have succeeded, not evidenced
-        waiting = any(
+        # a gridspine run may be handed back the project's job already queued
+        # or running (enqueue_unique): the call may have succeeded, not
+        # evidenced. The campus services 409 on an active job instead.
+        waiting = note_["tool"] == "gridspine_run_pipeline" and any(
             rows[i][0] == want["kind"]
             and any(w in rows[i][1].lower() for w in ("queued", "running"))
             for i in rows

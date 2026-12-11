@@ -922,8 +922,11 @@ def test_an_old_matching_row_and_no_new_row_is_not_completed():
     note = _row_note(before=["old"])
     got = job_readback.classify(note, {"rows": {"old": ("campus", "done", None)}})
     assert got["outcome"] == "failed"
-    queued = {"old": ("campus", "JobStatus.QUEUED", None)}
-    got = job_readback.classify(note, {"rows": queued})
+    queued = {"old": ("gridspine", "JobStatus.QUEUED", None)}
+    spine = _row_note(
+        "gridspine_run_pipeline", {"kind": "gridspine", "config": None}, before=["old"]
+    )
+    got = job_readback.classify(spine, {"rows": queued})
     assert (got["outcome"], got["reason"]) == ("uncertain", "not_as_requested")
     other_kind = {"old": ("gridspine", "queued", None)}
     assert job_readback.classify(note, {"rows": other_kind})["outcome"] == "failed"
@@ -1049,3 +1052,38 @@ def test_a_raised_registry_call_keeps_the_process_local_mark(hub):
     cic._JOBS[cic._job_key(project)]["stop_event"].set()
     got = _raised(note)
     assert got["outcome"] == "uncertain" and got["check"] == "process_local"
+
+
+# ── GK B (92) #2590, second list ────────────────────────────────────────────
+
+
+def test_an_unreadable_store_is_logged_once_with_the_traceback(
+    hub, caplog, monkeypatch
+):
+    _db, user, project = hub
+    monkeypatch.setattr(ce, "run", fake_run([]))
+    note = _note("campus_run_study", k=2)
+    ce.enqueue_run(project, {"k": 2}, user)
+    monkeypatch.setattr(job_readback, "_rows", _operational_error)
+    with caplog.at_level("WARNING", logger="harness.job_readback"):
+        _verdict(note)
+    records = [r for r in caplog.records if "read-back failed" in r.getMessage()]
+    assert len(records) == 1 and records[0].exc_info
+
+
+def test_a_gridspine_job_already_running_reads_uncertain_not_failed():
+    note = _row_note(
+        "gridspine_run_pipeline", {"kind": "gridspine", "config": None}, before=["old"]
+    )
+    running = {"old": ("gridspine", "JobStatus.RUNNING", None)}
+    got = job_readback.classify(note, {"rows": running})
+    assert (got["outcome"], got["reason"]) == ("uncertain", "not_as_requested")
+    done = {"old": ("gridspine", "done", None)}
+    assert job_readback.classify(note, {"rows": done})["outcome"] == "failed"
+
+
+@pytest.mark.parametrize("tool", ["campus_run_study", "campus_recommend_gfm_settings"])
+def test_a_campus_call_with_no_new_row_reads_failed_even_with_a_queued_job(tool):
+    note = _row_note(tool, {"kind": "campus", "config": None}, before=["old"])
+    queued = {"old": ("campus", "queued", None)}
+    assert job_readback.classify(note, {"rows": queued})["outcome"] == "failed"
