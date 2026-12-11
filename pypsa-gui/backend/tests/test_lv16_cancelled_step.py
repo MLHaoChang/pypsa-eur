@@ -373,10 +373,14 @@ def test_c5_an_investment_case_abort_settles_cancelled_with_its_own_text(tmp_pat
 
 
 @pytest.mark.parametrize("native,status", [("aborted", "failed"), ("failed", "failed")])
-def test_a_stopped_effectful_step_without_a_brief_needs_a_retry(session, native, status):
+def test_a_stopped_effectful_step_without_a_brief_needs_a_retry(
+    session, native, status
+):
     """Issue 22 (TRIAGE-1201): a plan without a brief gates a stopped step as a brief plan does."""
     steps = [{"id": "solve", "tool": "run_simulation", "args": {}}]
-    task = chat_tools.start_task(title="Solve", request_id=f"lv22-{native}", steps=steps)
+    task = chat_tools.start_task(
+        title="Solve", request_id=f"lv22-{native}", steps=steps
+    )
     _settle_solve(session, native, status)
     refused("task_step_needs_retry", tasks.begin_step, session, "run_simulation", {})
     refused("task_step_needs_retry", tasks.admit, session, "run_simulation", {})
