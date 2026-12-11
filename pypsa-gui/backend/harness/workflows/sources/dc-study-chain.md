@@ -8,11 +8,11 @@ templates: [eh_datacenter, eh_datacenter_staged]
 opening_request: Walk me through the full data-centre study, stage by stage, starting with what we know and what we assumed.
 steps:
   - id: inputs
-    title: Inputs
+    title: Inputs and assumptions
     done_when: The user has seen what is known and what is assumed, each gap is filled from a listed source or accepted as assumed, and the candidates are picked.
     chain_stage: inputs
   - id: load
-    title: Load
+    title: Load and load-side BESS
     done_when: The user has seen the raw and the smoothed load and the battery requirement it sets.
     chain_stage: load
   - id: time-base
@@ -20,15 +20,15 @@ steps:
     done_when: The user has seen how the year is represented, its fidelity score and the stress cases.
     chain_stage: time_base
   - id: reliability
-    title: Reliability
+    title: Reliability (RAM)
     done_when: The user has heard the availability against the target and each single point of failure in a sentence.
     chain_stage: ram
   - id: plan
-    title: Plan
+    title: Capacity planning
     done_when: The user has compared the mixes and the chosen mix is recorded.
     chain_stage: planning
   - id: operate
-    title: Operate
+    title: Resilient dispatch
     done_when: The user has seen the normal and the bad day and each contingency's verdict.
     chain_stage: dispatch
   - id: dynamics

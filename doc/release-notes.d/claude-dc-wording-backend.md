@@ -1,0 +1,1 @@
+* Fix(pypsa-gui): Data-centre wording sweep, backend part: the study-chain workflow steps carry the same titles as the stage labels the records show (Reliability (RAM), Capacity planning, Resilient dispatch), and the harmonic-distortion limit clause says "value not checked against the standard text; 3 % is used as the limit".
