@@ -155,6 +155,7 @@ def _count(index, start, end, period=None, whole=False):
     str(Timestamp), so instants are compared; a boundary not in it gives None.
     A multi-period index holds `<period>|<timestep>` labels: `period` limits the
     search, `whole` counts the period (or horizon) itself."""
+    from harness import profile_common
     from harness.profile_common import split_label
 
     try:
@@ -164,9 +165,12 @@ def _count(index, start, end, period=None, whole=False):
         ]
         if whole:
             return len(positions) or None
-        stamps = [pd.Timestamp(rows[i][1]) for i in positions]
-        a, b = stamps.index(pd.Timestamp(start)), stamps.index(pd.Timestamp(end))
-    except (ValueError, TypeError):
+        first, last = (
+            profile_common.bound_positions(rows, positions, bound)
+            for bound in (start, end)
+        )
+        a, b = positions.index(first[0]), positions.index(last[0])
+    except (ValueError, TypeError, IndexError):
         return None
     return b - a + 1 if b >= a else None
 

@@ -61,6 +61,19 @@ def split_label(value):
     return (period, stamp) if bar else (None, period)
 
 
+def bound_positions(rows, positions, bound):
+    """Positions among `positions` that a window bound names. A bound written as a
+    label (`<period>|<timestep>`, as an evidence record keeps it) names one snapshot;
+    a bare timestamp names every period's snapshot at that instant."""
+    period, stamp = split_label(bound)
+    want = pd.Timestamp(stamp)
+    return [
+        i
+        for i in positions
+        if pd.Timestamp(rows[i][1]) == want and (period is None or rows[i][0] == period)
+    ]
+
+
 def period_window(index, scope):
     """Inclusive positions of the requested window in labelled snapshots.
 
@@ -76,8 +89,7 @@ def period_window(index, scope):
         return positions[0], positions[-1]
 
     def find(bound):
-        want = pd.Timestamp(bound).isoformat()
-        hits = [i for i in positions if rows[i][1] == want]
+        hits = bound_positions(rows, positions, bound)
         if len(hits) > 1:
             raise ValueError("ambiguous_snapshot_period")
         if not hits:
@@ -127,15 +139,21 @@ def facts_and_slots(scope, definitions, available, reasons, requested_snapshots)
         }
         if answered:
             definition = definitions[metric]
-            facts.append({
-                "path": "/" + metric,
-                "entity_id": scope["entity_id"],
-                "metric": metric,
-                "value": value,
-                "unit": definition["unit"],
-                "formula_id": definition["formula_id"],
-            })
+            facts.append(
+                {
+                    "path": "/" + metric,
+                    "entity_id": scope["entity_id"],
+                    "metric": metric,
+                    "value": value,
+                    "unit": definition["unit"],
+                    "formula_id": definition["formula_id"],
+                }
+            )
         else:
-            slot["reason"] = reasons.get(metric, "unsupported_metric") if metric in definitions else "unsupported_metric"
+            slot["reason"] = (
+                reasons.get(metric, "unsupported_metric")
+                if metric in definitions
+                else "unsupported_metric"
+            )
         slots.append(slot)
     return facts, slots

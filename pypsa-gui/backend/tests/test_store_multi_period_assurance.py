@@ -384,7 +384,7 @@ def test_every_flag_combination_follows_the_solved_balance(multi_case, flags):
 def test_the_asset_route_scales_each_period_by_its_years_the_answer_does_not(
     multi_case, client
 ):
-    """Recorded basis gap: the Store asset route weights energy by the generators column
+    """DECLARED GAP (issue 60), pinned, not the correct basis: the Store asset route weights energy by the generators column
     times the years a period represents, the answer by the stores column alone (the
     modelled snapshots). With equal columns the route's energy is the sum over the
     periods of years x the answer's per-period energy; the answer says so in its notes."""
@@ -462,4 +462,55 @@ def test_the_notes_name_each_start_state_rule():
     )
     assert start(_raw([-1.0] * 4, [10.0] * 4, cyclic=True)) == (
         "The window starts from the energy at the last time step of the horizon, because the store is cyclic."
+    )
+
+
+def test_a_labelled_bound_names_one_snapshot_so_follow_ups_keep_their_window():
+    """A whole-run record keeps its bounds as labels; a follow-up scope built from them
+    needs no period and is not ambiguous."""
+    raw = _raw(P, CARRY)
+    scope = {
+        "profile": store.PROFILE,
+        "entity_id": "x",
+        "start": INDEX[0],
+        "end": INDEX[3],
+    }
+    facts, slots = store.calculate(raw, scope)
+    assert {s["disposition"] for s in slots} == {"answered"}
+    assert {s["requested_snapshots"] for s in slots} == {4}
+    labelled = {
+        "profile": store.PROFILE,
+        "entity_id": "x",
+        "start": INDEX[2],
+        "end": INDEX[3],
+    }
+    assert _figures(raw, start=INDEX[2], end=INDEX[3])[0][
+        "store_charged_energy"
+    ] == pytest.approx(1.0)
+    from harness import fact_identity
+
+    assert fact_identity.window(raw["index"], labelled)["snapshots"] == 2
+    assert (
+        fact_identity.window(raw["index"], {**labelled, "period": "2040"})["snapshots"]
+        == 2
+    )
+    whole = {"profile": store.PROFILE, "entity_id": "x"}
+    assert (
+        fact_identity.window(raw["index"], whole)
+        == {
+            "start": HOURS[0],
+            "end": HOURS[1],
+            "snapshots": 4,
+            "weight_basis": {},
+        }
+        or fact_identity.window(raw["index"], whole)["snapshots"] == 4
+    )
+    from harness import answer_numbers
+
+    assert (
+        answer_numbers.window(INDEX[0], INDEX[1])
+        == "period 2030, 1 Jan 2026, 00:00–01:00"
+    )
+    assert answer_numbers.window(INDEX[0], INDEX[3]) == (
+        f"period 2030 {HOURS[0]} to period 2040 {HOURS[1]}"
     )

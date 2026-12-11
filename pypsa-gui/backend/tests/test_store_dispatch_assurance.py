@@ -744,9 +744,11 @@ def test_the_asset_route_shows_the_same_energies_and_the_cyclic_loss(
 
 
 def test_the_asset_route_weights_by_generators_unlike_the_answer(store_case, client):
-    """The recorded gap: with the fixture's differing weight columns the route's energy
-    is the generators-weighted sum, the answer's the stores-weighted one the Store's
-    own balance uses. Pins both so a change to either shows."""
+    """DECLARED GAP (issue 60), pinned, not the correct value: the route sums by the
+    generators column, the answer by the stores column the Store's own balance uses.
+    With the fixture's differing columns the route's 18 and 5 are what the route
+    shows today, not what the Store charged and discharged (3 and 10); a fix to the
+    route changes these numbers and this test with it."""
     ctx = store_case()
     route = _asset(client, "s", "dispatch")
     # p = [4, -6, 2]; generators weights 1, 3, 0.5.

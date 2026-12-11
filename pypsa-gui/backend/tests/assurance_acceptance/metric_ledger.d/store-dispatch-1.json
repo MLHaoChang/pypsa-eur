@@ -17,7 +17,8 @@
           },
           "route": {
             "status": "verified",
-            "test": "pypsa-gui/backend/tests/test_store_dispatch_assurance.py::test_the_asset_route_shows_the_same_energies_and_the_cyclic_loss"
+            "test": "pypsa-gui/backend/tests/test_store_dispatch_assurance.py::test_the_asset_route_shows_the_same_energies_and_the_cyclic_loss",
+            "ticket": ".scratch/assistant-assurance/issues/60-store-asset-route-weighting-basis.md"
           }
         }
       },
@@ -37,7 +38,8 @@
           },
           "route": {
             "status": "verified",
-            "test": "pypsa-gui/backend/tests/test_store_dispatch_assurance.py::test_the_asset_route_shows_the_same_energies_and_the_cyclic_loss"
+            "test": "pypsa-gui/backend/tests/test_store_dispatch_assurance.py::test_the_asset_route_shows_the_same_energies_and_the_cyclic_loss",
+            "ticket": ".scratch/assistant-assurance/issues/60-store-asset-route-weighting-basis.md"
           }
         }
       },
@@ -57,7 +59,8 @@
           },
           "route": {
             "status": "verified",
-            "test": "pypsa-gui/backend/tests/test_store_dispatch_assurance.py::test_the_asset_route_shows_the_same_energies_and_the_cyclic_loss"
+            "test": "pypsa-gui/backend/tests/test_store_dispatch_assurance.py::test_the_asset_route_shows_the_same_energies_and_the_cyclic_loss",
+            "ticket": ".scratch/assistant-assurance/issues/60-store-asset-route-weighting-basis.md"
           }
         }
       },
@@ -77,7 +80,8 @@
           },
           "route": {
             "status": "verified",
-            "test": "pypsa-gui/backend/tests/test_store_dispatch_assurance.py::test_the_asset_route_shows_the_same_energies_and_the_cyclic_loss"
+            "test": "pypsa-gui/backend/tests/test_store_dispatch_assurance.py::test_the_asset_route_shows_the_same_energies_and_the_cyclic_loss",
+            "ticket": ".scratch/assistant-assurance/issues/60-store-asset-route-weighting-basis.md"
           }
         }
       },
