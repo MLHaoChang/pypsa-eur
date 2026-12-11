@@ -289,7 +289,7 @@ def test_island_constraints_are_not_refused_and_the_solves_read_the_given_storag
     seen = []
 
     def solve(*a, **kw):
-        seen.append(PyPSAService.get_active_context().storage_dir)
+        seen.append(PyPSAService.solve_target_context().storage_dir)  # what the island wrap reads
         return slr.solve_once(*a, **kw)
 
     run_sizing(_tiny(), _config(), _inputs(), max_rounds=1, solve=solve, storage_dir=str(tmp_path))

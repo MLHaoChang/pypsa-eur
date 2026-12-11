@@ -442,6 +442,7 @@ JOB_KEYS = {
     "finished_at",
     "inputs",
     "fingerprint",
+    "sidecar_digests",
 }
 #: The polled row's keys: the sheet itself never travels on the poll (GK A 10a-7).
 ROW_KEYS = {
@@ -475,7 +476,7 @@ def test_the_poll_carries_the_sheets_verdict_not_the_sheet(
     _sheet_run(monkeypatch)
     assert _post(client, name, [{"intent": "A"}, {"intent": "B"}]).status_code == 202
     done = _wait(client, name)
-    assert set(done) == JOB_KEYS
+    assert set(done) == JOB_KEYS | {"sidecars_changed"}  # C#18: the route reads the digests' staleness
     assert [set(r) for r in done["rows"]] == [ROW_KEYS, ROW_KEYS]
     held = J.snapshot(next(iter(J._JOBS)), done["job_id"])  # the one project held
     a, b = held["rows"]
