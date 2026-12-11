@@ -477,6 +477,8 @@ _P24_READINESS_KEYS = {"pack_defaults", "outage_units", "import_p_nom_mw"}
 _E2E_READINESS_KEYS = {"import_firm_mw"}
 # DC chain 04 (additive): the battery roles; present only when the network uses them.
 _BESS_ROLE_READINESS_KEYS = {"bess_roles"}
+# template-e2e 65 (additive): the pack's own values for the Expert panel's blank fields.
+_PACK_VALUES_READINESS_KEYS = {"pack_values"}
 
 
 def _datacenter_readiness(client, install_network, **over):
@@ -498,10 +500,30 @@ def _datacenter_readiness(client, install_network, **over):
     return r.json(), TPL.build_eh_datacenter(), meta, overrides
 
 
+def test_readiness_sends_the_packs_own_values_for_the_expert_fields(
+        client, install_network):
+    from services.adequacy.eh_study_runner import (
+        _PACK_FACTORY, apply_pack_overrides)
+    body, _n, _meta, ov = _datacenter_readiness(client, install_network)
+    pv = body["pack_values"]
+    pack = apply_pack_overrides(_PACK_FACTORY[body["archetype"]](), ov,
+                                raise_http=True)
+    assert pv["mc_seed"] == pack.mc_seed
+    assert pv["dsr_buses"] == []
+    assert pv["import_energy_mwh_per_year"] == pack.import_overlay.import_energy_mwh_per_year
+    assert pv["import_p_nom_mw"] == body["import_p_nom_mw"]
+    assert pv["levers"] == {
+        "storage_duration": pack.levers.storage_duration,
+        "import_cap": pack.levers.import_cap,
+        "import_energy": pack.levers.import_energy,
+        "redundancy": pack.levers.redundancy}
+
+
 def test_readiness_p24_keys_are_additive(client, install_network):
     body, _n, _meta, _ov = _datacenter_readiness(client, install_network)
     assert set(body) == (_PRE_P24_READINESS_KEYS | _P24_READINESS_KEYS
-                         | _E2E_READINESS_KEYS | _BESS_ROLE_READINESS_KEYS)
+                         | _E2E_READINESS_KEYS | _BESS_ROLE_READINESS_KEYS
+                         | _PACK_VALUES_READINESS_KEYS)
     assert body["import_firm_mw"] is None          # the single-year campus has no schedule
     # the pre-existing keys keep their shape and values on the template
     assert body["archetype"] == "weak_flexible"

@@ -103,6 +103,10 @@ const REPORT = {
 
 const READINESS = {
   archetype: 'weak_flexible',
+  pack_values: {
+    import_p_nom_mw: 40, import_energy_mwh_per_year: null, mc_seed: 7, dsr_buses: [],
+    levers: { storage_duration: true, import_cap: false, import_energy: false, redundancy: false },
+  },
   import: { rule: 'eh_role', links: ['import'], applied: true },
   critical_buses: ['hub'],
   dtc: { derivable: true, reason: null },
@@ -369,6 +373,29 @@ describe('EhReferenceDesignPanel', () => {
     expect(useUIStore.getState().flowReturn?.panel).toBe('results')
   })
 
+  it('every blank pack field shows the pack\'s own value with its unit (template-e2e 65)', async () => {
+    getReliabilityGoal.mockResolvedValue(goal({ site_archetype: ['weak_flexible', 'stored'] }))
+    vi.mocked(resultsApi.getEhReadiness).mockResolvedValue({
+      ...READINESS, pack_values: {
+        import_p_nom_mw: 40, import_energy_mwh_per_year: 5000, mc_seed: 7, dsr_buses: [],
+        levers: { storage_duration: true, import_cap: false, import_energy: false, redundancy: true },
+      } } as never)
+    const user = await openPanel()
+    await user.click(screen.getByTestId('eh-pack-settings-toggle'))
+    const ph = async (id: string, want: string) => await waitFor(() =>
+      expect((screen.getByTestId(id) as HTMLInputElement).placeholder).toBe(want))
+    await ph('eh-pack-import-mw', '40 MW')
+    await ph('eh-pack-import-energy', '5000 MWh/yr')
+    await ph('eh-pack-seed', '7')
+    await ph('eh-pack-dsr-buses', 'none')
+    const sel = (k: string) => (screen.getByTestId(`eh-pack-lever-${k}`) as HTMLSelectElement)
+      .options[0].textContent
+    expect(sel('storage_duration')).toBe('pack: on')
+    expect(sel('import_cap')).toBe('pack: off')
+    expect(sel('import_energy')).toBe('pack: off')
+    expect(sel('redundancy')).toBe('pack: on')
+  })
+
   it('sends pack settings and blocks Run on an invalid value', async () => {
     getReliabilityGoal.mockResolvedValue(goal({ site_archetype: ['weak_flexible', 'stored'],
       target_lole_h: [3, 'stored'], ens_cap_permyriad: [5, 'stored'], mc_draws: [800, 'stored'] }))
@@ -398,8 +425,8 @@ describe('EhReferenceDesignPanel', () => {
     await waitFor(() => expect(budget.placeholder).toBe('30 solves'))
     expect(screen.getByTestId('eh-pack-budget-label').textContent).toContain('Budget (LP solves)')
     expect(screen.getByTestId('eh-pack-budget-assumed').dataset.state).toBe('assumed')
-    // a value the client does not have reads "pack value", still with the chip
-    expect((screen.getByTestId('eh-pack-seed') as HTMLInputElement).placeholder).toBe('pack value')
+    // the pack's own seed from the readiness read (template-e2e 65), still with the chip
+    await waitFor(() => expect((screen.getByTestId('eh-pack-seed') as HTMLInputElement).placeholder).toBe('7'))
     expect(screen.getByTestId('eh-pack-seed-assumed')).toBeTruthy()
     await user.type(budget, '12')
     expect(screen.queryByTestId('eh-pack-budget-assumed')).toBeNull()
