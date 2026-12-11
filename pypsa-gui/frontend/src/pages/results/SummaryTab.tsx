@@ -314,9 +314,7 @@ export default function SummaryTab({ onOpenTab, onOpenGroup }: {
             ? `${fmtEnergy(target.target.system.achieved_ens_mwh)} unserved of ${fmtEnergy(target.target.system.cap_mwh)} allowed`
             : rm ? `Reserve margin ${rm.text}` : studyReliability,
           // The scorecard's own count (its one home is Readiness › Grid readiness).
-          grid: readiness && readiness.rows.length > 0
-            ? `${readiness.summary.pass} of ${readiness.rows.length} grid-readiness checks pass`
-              + (readiness.summary.red_flags > 0 ? ` · ${readiness.summary.red_flags} red ${readiness.summary.red_flags === 1 ? 'flag' : 'flags'}` : '')
+          grid: readiness && readiness.rows.length > 0 ? readiness.count.text.headline
             : null,
         }}
         openScorecard={showGridReadiness}

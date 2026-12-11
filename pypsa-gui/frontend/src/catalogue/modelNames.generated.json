@@ -6,7 +6,7 @@
     "eh_critical": "Critical bus",
     "eh_ibr_mva": "Inverter-based capacity",
     "eh_poc": "Grid point of connection",
-    "eh_sk_mva": "Short-circuit level at the connection",
+    "eh_sk_mva": "Fault level at the connection point",
     "lost_production_value": "Lost-production value",
     "mwh_per_t": "Energy per tonne",
     "name": "Name",

@@ -1110,6 +1110,18 @@ export interface GridReadiness {
     /** Rows that fail or warn before mitigation and pass after the battery/UPS (DC 03). */
     pass_after_mitigation?: number }
   basis: string
+  /** The one grid-readiness count (coherence 07), built once by the backend: the scorecard's own rows
+   *  before the run, the campus run's PCC grid checks after it, and the sentences every reader shows. */
+  count: GridReadinessCount
+}
+
+export interface GridReadinessCount {
+  before_run: { red_flags: number; unknown: number; assumed: number; pass: number
+    pass_after_mitigation: number; total: number }
+  /** Figures are null until a run is read: not judged is never 0. */
+  after_run: { state: 'not_run' | 'ready' | 'stale' | 'unreadable'; pass: number | null; judged: number | null
+    without_limit: number | null; not_checked: number | null }
+  text: { guided: string; expert: string; headline: string }
 }
 
 /** The data-centre backup setting (DC 03): `eh_template.json` `dc_load.spec.backup`. */

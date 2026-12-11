@@ -121,6 +121,7 @@ def _s(
     depth="basic",
     required=False,
     aliases=(),
+    entry_id="",
 ) -> FieldSpec:
     # `group` and `label` are the legacy asset-form fields; settings rows never reach that form.
     return FieldSpec(
@@ -139,6 +140,7 @@ def _s(
         plain_name=plain_name,
         short_help=short_help,
         aliases=tuple(aliases),
+        id=entry_id,
     )
 
 
@@ -190,10 +192,12 @@ SETTINGS: tuple[Setting, ...] = (
         "Bus",
         _s(
             "eh_sk_mva",
-            "Short-circuit level at the connection",
+            "Fault level at the connection point",
             "The grid's fault level at this bus. A weak grid has a low value.",
             unit="MVA",
             aliases=("fault level", "Sk"),
+            # The plain name moved to "fault level"; the id stays what catalogue.ids.txt pins.
+            entry_id="bus.short_circuit_level_at_the_connection",
         ),
         "electrical",
         _ELEC,

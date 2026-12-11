@@ -1038,7 +1038,8 @@ async function checkSiteRows(page, templateId, archetype) {
   }
   for (const b of r.critical_buses) check(critical.includes(displayName(b)), `critical row names ${displayName(b)}`)
   const wantStrength = r.scr.status === 'ok' ? 'data present'
-    : r.scr.status === 'not_required' ? 'not needed' : 'data missing'
+    : r.scr.status === 'not_required' ? 'not needed'
+      : /fills in after the run/.test(r.scr.note ?? '') ? 'final after the run' : 'data missing'
   check(strength.includes(wantStrength), `strength row: scr ${r.scr.status} → "${wantStrength}"`)
   check(outage.includes(`${r.outage_units.count} units`), `outage row: ${r.outage_units.count} units`)
   return r

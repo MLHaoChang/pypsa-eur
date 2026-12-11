@@ -28,6 +28,7 @@ export interface EhSizingConnection {
   grid_connection_refusal?: string | null
   grid_import_peak_mw?: number | null
   grid_import_peak_by_period?: Record<string, number> | null
+  grid_connection_by_period?: Record<string, number> | null
   connection_check?: 'within' | 'exceeds' | 'unbounded' | 'off_grid' | null
   /** Where the limit moves over time: each period over it, at its worst hour (template-e2e 51). */
   grid_connection_breaches?: EhConnectionBreach[] | null
@@ -103,6 +104,17 @@ export function connectionCell(p: EhSizingConnection): string {
   let cell = breaches != null ? `up to ${fmt1(limit, 'MW')}` : fmt1(limit, 'MW')
   const peak = p.grid_import_peak_mw
   if (peak == null || (check !== 'within' && check !== 'exceeds')) return cell
+  // A staged plan whose limit moves: each period's peak against its own limit (coherence 07, S19).
+  const limits = p.grid_connection_by_period
+  const peaks = p.grid_import_peak_by_period
+  if (breaches != null && limits && peaks) {
+    const periods = Object.keys(limits).filter(k => k in peaks).sort((a, b) => a.length - b.length || (a < b ? -1 : 1))
+    if (periods.length) {
+      const each = periods.map(k => `${k}: peak import ${fmt1(peaks[k], 'MW')} of ${fmt1(limits[k], 'MW')}`).join(' · ')
+      if (check === 'within') return `${each} · within each period's limit`
+      return each + breaches.map(b => ` · exceeds the limit${b.period ? ` in ${b.period}` : ''} ${excessWords(b.margin_mw)} at ${b.at}`).join('')
+    }
+  }
   cell += ` · peak import ${fmt1(peak, 'MW')}`
   if (check === 'within') return `${cell} · within the limit`
   if (breaches != null) {

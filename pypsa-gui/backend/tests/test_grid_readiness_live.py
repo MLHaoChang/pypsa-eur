@@ -168,6 +168,10 @@ def test_the_saved_source_is_todays_answer_plus_its_name(client, hub):
     d = project_registry.project_dir(p)
     out = G.grid_readiness_for(p, source="saved")
     assert out.pop("network") == "saved"
+    # Coherence 07: the one count rides on the answer; no campus run yet, so its after-run rows are empty.
+    count = out.pop("count")
+    assert count == G.readiness_count(out["summary"], None)
+    assert count["after_run"]["state"] == "not_run"
     profile = ce.DEFAULTS["profile"]
     want = G.grid_readiness(
         d,

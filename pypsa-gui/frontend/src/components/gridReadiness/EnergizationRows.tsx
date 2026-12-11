@@ -48,12 +48,17 @@ export function rangeWords(v: { min: number; max: number }, unit = ''): string {
 /** The schedule in words, for a one-line summary under the "Connection limit (MW)" label:
  *  "2027 15 · 2035 varies 30–40". */
 export function energizationSummary(entry: FlowEnergization): string {
+  return energizationRows(entry).map(r => `${r.label} ${r.value}`).join(' · ')
+}
+
+/** The schedule as one row per period, in order (coherence 07): `{ period, label: "2027", value: "15" }`. */
+export function energizationRows(entry: FlowEnergization): { period: string; label: string; value: string }[] {
   const n = (v: number) => Number(v.toPrecision(6))
   return Object.keys(entry.by_period).sort(periodOrder).map(p => {
     const v = entry.by_period[p]
-    const what = v == null ? 'not set' : typeof v === 'number' ? `${n(v)}` : rangeWords(v)
-    return `${periodWords(p)} ${what}`
-  }).join(' · ')
+    return { period: p, label: periodWords(p),
+      value: v == null ? 'not set' : typeof v === 'number' ? `${n(v)}` : rangeWords(v) }
+  })
 }
 
 /** The energization check of one period: the readiness row `energization_peak:<period>`
