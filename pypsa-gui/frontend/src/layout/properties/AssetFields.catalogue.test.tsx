@@ -277,6 +277,18 @@ describe('filter', () => {
 })
 
 describe('lens', () => {
+  it('a saved Expert lens never filters or marks Guided, and stays saved', () => {
+    usePanelView.setState({ lens: 'load_flow' })
+    useUIStore.setState({ uiMode: 'guided' })
+    try {
+      mount()
+      expect(screen.queryByTestId('panel-lens-chip')).toBeNull()
+      expect(screen.queryByTestId('panel-needs')).toBeNull()
+      expect(has('p_nom')).toBe(true)
+      expect(usePanelView.getState().lens).toBe('load_flow')
+    } finally { useUIStore.setState({ uiMode: 'expert' }) }
+  })
+
   it('shows "Showing for: Load flow · Clear", keeps Essentials, and names what is missing', () => {
     mount()
     fireEvent.change(screen.getByTestId('panel-lens'), { target: { value: 'load_flow' } })

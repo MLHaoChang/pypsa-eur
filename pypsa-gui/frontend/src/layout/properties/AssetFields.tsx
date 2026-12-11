@@ -437,11 +437,13 @@ function CatalogueGroups({ catalogue, component, specs, byKey, away, fs, provena
   focusField: string | null
   field: (f: AssetFieldSpec, depth?: CatalogueDepth) => ReactNode
 }) {
-  const { depth: savedDepth, lens, setDepth, setLens } = usePanelView()
+  const { depth: savedDepth, lens: savedLens, setDepth, setLens } = usePanelView()
   // Guided shows the Essentials (spec §4.1); every deeper entry stays behind its group's folds.
   // The saved Expert depth is left as it is.
   const guided = useUIStore(s => s.uiMode === 'guided')
   const depth: CatalogueDepth = guided ? 'essentials' : savedDepth
+  // A saved Expert lens never filters Guided: its chip is hidden there, so it must not hide fields either.
+  const lens = guided ? 'all' : savedLens
   // A jump's field (`openParameter`) on this asset, as well as a card's own fix-link field.
   const jumped = usePanelView(s => s.reveal?.scope === component && s.reveal.asset === assetName ? s.reveal.key : null)
   const focusKey = focusField ?? jumped
