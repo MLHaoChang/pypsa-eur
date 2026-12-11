@@ -15,6 +15,8 @@ all read these rows.
 
 from __future__ import annotations
 
+import math
+
 from typing import Any
 from collections.abc import Iterable, Mapping
 
@@ -139,9 +141,32 @@ def _unreadable(source: str, stage: str, why: str) -> dict:
     }
 
 
+def _plain_4sf(value: float) -> str:
+    """4 significant figures, thousands grouped, never an exponent (12345.6 -> "12,350")."""
+    if value != value or value in (float("inf"), float("-inf")):
+        return str(value)
+    r = float(f"{value:.4g}")
+    if r == 0:
+        return "0"
+    places = max(0, 3 - math.floor(math.log10(abs(r))))
+    return f"{r:,.{places}f}".rstrip("0").rstrip(".") if places else f"{r:,.0f}"
+
+
 def _shown(value: Any, unit: Any = None) -> str:
-    text = f"{value:.4g}" if isinstance(value, float) else str(value)
+    """One value format for the Expert table: 4 significant figures, then the unit."""
+    if isinstance(value, float):
+        text = _plain_4sf(value)
+    elif isinstance(value, bool):
+        text = "yes" if value else "no"
+    else:
+        text = str(value)
     return f"{text} {unit}" if unit else text
+
+
+def _sentence(label: str) -> str:
+    """Sentence case for a row label: capitalise the first letter, leave the rest (acronyms) alone."""
+    label = label.strip()
+    return label[:1].upper() + label[1:]
 
 
 def _ledger_rows(ledger: Iterable[Any] | None, links: frozenset[str]) -> list[dict]:
@@ -161,7 +186,7 @@ def _ledger_rows(ledger: Iterable[Any] | None, links: frozenset[str]) -> list[di
             {
                 "key": f"ledger:{R.ledger_key(r) or r.get('item')}",
                 "stage": "inputs",
-                "label": str(r.get("label") or r.get("item") or ""),
+                "label": _sentence(str(r.get("label") or r.get("item") or "")),
                 "shown": _shown(r.get("value"), r.get("unit")),
                 "provenance": r.get("source") if prov != _GAP else prov,
                 "status": r.get("status"),
@@ -204,7 +229,7 @@ def _profile_rows(ledger: Iterable[Any] | None) -> list[dict]:
             {
                 "key": f"load_profile:{item}",
                 "stage": "load",
-                "label": item,
+                "label": _sentence(item),
                 "shown": _shown(r.get("value")),
                 "provenance": "assumed",
                 **_moves(False if inert else None),
@@ -239,10 +264,10 @@ def _run_rows(rows: Iterable[Any] | None, links: frozenset[str]) -> list[dict]:
             {
                 "key": f"run:{key}",
                 "stage": stage,
-                "label": str(r.get("label") or key),
-                "shown": str(
-                    r.get("shown") if r.get("shown") is not None else r.get("value")
-                ),
+                "label": _sentence(str(r.get("label") or key)),
+                "shown": str(r["shown"])
+                if r.get("shown") is not None
+                else _shown(r.get("value"), r.get("unit")),
                 "provenance": "assumed",
                 **_moves(True),
                 "source": r.get("reason"),
@@ -275,7 +300,7 @@ def _record_rows(chain: Mapping | None) -> list[dict]:
                 {
                     "key": f"record:{stage}:{a['item']}",
                     "stage": stage,
-                    "label": a["item"],
+                    "label": _sentence(str(a["item"])),
                     "shown": _shown(a.get("value"), a.get("unit"))
                     if "value" in a
                     else "",

@@ -14,6 +14,7 @@ from its own artifacts.
 import dataclasses
 from pathlib import Path
 
+from gridspine.drivers.freshness import begin_run
 from gridspine.drivers.progress import PROGRESS_RECORD, Progress
 from gridspine.drivers.year_study import (
     dispatch_from_external,
@@ -176,6 +177,11 @@ def run_study(config: StudyConfig, progress=None, stop_event=None):
     if not isinstance(config, StudyConfig):
         raise ContractError(f"run_study takes a StudyConfig, got {type(config).__name__}")
     _clear_stale_errors(config.outdir)
+    # What this run computes from, before it computes anything: the status
+    # compares it with the config as it is later (project-io 07). A previous
+    # run from other inputs is superseded first, so its dispatch never reads
+    # as this run's.
+    begin_run(config.outdir, config)
     bus = Progress(progress, stop_event, record=Path(config.outdir) / PROGRESS_RECORD)
     try:
         return _run(config, bus)

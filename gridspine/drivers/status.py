@@ -27,6 +27,7 @@ from pathlib import Path
 
 import pandas as pd
 
+from gridspine.drivers.freshness import compare as _compare_inputs
 from gridspine.drivers.progress import PROGRESS_RECORD, PROGRESS_RUN
 from gridspine.drivers.year_study import REASON_SEP, STAGES
 from gridspine.schema.contracts import ContractError
@@ -95,13 +96,20 @@ def _live_record(outdir: Path) -> dict:
         return {}
 
 
-def stage_status(outdir) -> dict:
+def stage_status(outdir, inputs: dict | None = None) -> dict:
     """Per-stage state, the selection, and the error artifact if there is one.
 
     Returns ``{"status", "resumable", "error", "selected_hours",
     "converged_hours", "bundles", "stages": {stage: {"state", "done",
     "total"}}}``. `status` is the run's own: `not started`, `running`,
     `completed`, `failed` or `aborted`.
+
+    `inputs` is `drivers.freshness.run_inputs` of the study's config as it is
+    NOW. Given, the answer adds `freshness` (`current`, `stale`, or `unknown`
+    when it cannot be judged), `stale_inputs`, what changed since the run
+    started, and `freshness_reason` for an unknown
+    (`drivers.freshness.compare`); `status` stays the run's own. A stale run is not
+    `resumable`: resuming would reuse a dispatch computed from the old inputs.
     """
     outdir = Path(outdir)
     manifest = _manifest(outdir)
@@ -174,9 +182,12 @@ def stage_status(outdir) -> dict:
     else:
         status = "not started"
 
-    return {
+    freshness = _compare_inputs(outdir, inputs) if inputs is not None else None
+    resumable = (outdir / "dispatch.csv").is_file() and (outdir / "loads.csv").is_file()
+    out = {
         "status": status,
-        "resumable": (outdir / "dispatch.csv").is_file() and (outdir / "loads.csv").is_file(),
+        # A run of unknown freshness keeps today's answer (GK A P07-5).
+        "resumable": resumable and (freshness is None or freshness[0] != "stale"),
         "error": errors.get(failed) if failed else None,
         "selected_hours": [int(h) for h in manifest.get("selected_hours", _selected_hours(outdir))],
         "converged_hours": [int(h) for h in manifest.get("converged_hours", [])],
@@ -187,6 +198,9 @@ def stage_status(outdir) -> dict:
         # form; `drivers.readback.readback_status` has the whole summary.
         "readback": _readback_short(outdir),
     }
+    if freshness is not None:
+        out["freshness"], out["stale_inputs"], out["freshness_reason"] = freshness
+    return out
 
 
 def _readback_short(outdir: Path) -> dict:

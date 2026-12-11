@@ -53,6 +53,7 @@ from services import project_registry
 # comes back.
 try:
     from gridspine.drivers.capacity import capacity_table as _capacity_table
+    from gridspine.drivers.freshness import run_inputs as _run_inputs
     from gridspine.drivers.connection import assess_facility as _assess_facility
     from gridspine.drivers.connection import connection_table as _connection_table
     from gridspine.drivers.capacity import compute_capacity_ac as _compute_capacity_ac
@@ -82,7 +83,7 @@ except ImportError as exc:                      # pragma: no cover - build-shape
         """Stand-in so the `except ContractError` clauses below still parse."""
 
     StudyConfig = run_study = None
-    _stage_status = _ranked_snapshots = _ledger_entries = None
+    _stage_status = _ranked_snapshots = _ledger_entries = _run_inputs = None
     load_unit_templates = provenance_counts = None
 
 
@@ -198,7 +199,28 @@ def run_study_dir(gs_dir, progress=None, stop_event=None) -> dict:
     gs_dir = Path(gs_dir)
     config = config_for_dir(gs_dir)
     run_study(config, progress=progress, stop_event=stop_event)
-    return _stage_status(gs_dir / "run")
+    return stage_status_for_dir(gs_dir)
+
+
+def stage_status_for_dir(gs_dir) -> dict:
+    """`stage_status` of the run in `gs_dir`, judged against the study's
+    config, overlay and source files as they are NOW (project-io 07): an edit
+    since the run started reads `freshness: "stale"`.
+
+    A stored config that no longer parses (bad JSON, JSON that is not an
+    object, an unreadable file, or values the contract refuses) cannot be compared, so the run's freshness is
+    `unknown` then — the status itself must still answer.
+    """
+    gs_dir = Path(gs_dir)
+    try:
+        inputs = _run_inputs(config_for_dir(gs_dir))
+    except (HTTPException, ValueError, OSError, TypeError):
+        inputs = None
+    status = _stage_status(gs_dir / "run", inputs=inputs)
+    if inputs is None:
+        status["freshness"], status["stale_inputs"] = "unknown", []
+        status["freshness_reason"] = "the study's configuration does not parse"
+    return status
 
 
 def _config_from(project, data: dict) -> StudyConfig:
@@ -618,9 +640,10 @@ def run_pipeline(db, project, user=None, *, queued: bool = True,
 
 
 def get_stage_status(project) -> dict:
-    """Per-stage state read from the artifacts — valid after a restart."""
+    """Per-stage state read from the artifacts — valid after a restart — and
+    whether the run still matches the study's inputs (`freshness`)."""
     require_planning(project)
-    return _stage_status(run_dir(project))
+    return stage_status_for_dir(gridspine_dir(project))
 
 
 def list_ranked_snapshots(project) -> list:

@@ -218,8 +218,15 @@ def test_the_record_changes_no_output_and_a_failing_write_fails_nothing(
     with_record = tmp_path / "with"
     run_study(_config(with_record))
 
-    def refuse(*_a, **_k):
-        raise OSError("disk full")
+    real_replace = progress_mod.os.replace
+
+    def refuse(src, dst, *a, **k):
+        # Only the progress record's writes fail: `os` is one module, and the
+        # run's other atomic writes (`inputs.json`, project-io 07) are not
+        # what this test is about.
+        if str(dst).endswith(PROGRESS_RECORD):
+            raise OSError("disk full")
+        return real_replace(src, dst, *a, **k)
 
     monkeypatch.setattr(progress_mod.os, "replace", refuse)
     failing = tmp_path / "failing"

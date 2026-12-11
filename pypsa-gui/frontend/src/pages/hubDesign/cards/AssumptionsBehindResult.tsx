@@ -374,7 +374,7 @@ export function AssumptionsTable({ testId = 'assumptions-table' }: { testId?: st
               <td>{r.label}{noteOf(r) ? <span className="block text-muted">{noteOf(r)}</span> : null}</td>
               <td>{r.shown}</td>
               <td>{provenanceWord(r.provenance)}{r.status ? ` · ${statusWord(r.status)}` : ''}</td>
-              <td className={movesClass(r)}>{movesWord(r)}</td>
+              <td className={`whitespace-nowrap ${movesClass(r)}`}>{movesWord(r)}</td>
               <td className="whitespace-nowrap"><FixLink row={r} testId={`${testId}-fix`} /></td>
             </tr>
           ))}
