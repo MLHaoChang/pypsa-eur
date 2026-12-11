@@ -2586,7 +2586,7 @@ def _ic_source(run: ResultsRun) -> str:
         return "live"
     from services import study_solve
 
-    return study_solve.run_id(_state.get("eh_study")) or "study"
+    return study_solve.source_of(_state.get("eh_study"))
 
 
 def _ic_assumptions(cfg, n, *, lock, extra_assets: str | None = None,

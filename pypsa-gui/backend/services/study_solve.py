@@ -157,6 +157,12 @@ def run_id(record: dict | None) -> str | None:
     return f"study:{started}" if isinstance(started, (int, float)) else None
 
 
+def source_of(record: dict | None) -> str:
+    """The study run as a reader names its source (the investment case, the grid checks): its run id,
+    or "study" when the record carries none."""
+    return run_id(record) or "study"
+
+
 def _sha256(path) -> str:
     import hashlib
 
@@ -213,14 +219,41 @@ def read_file(project_dir, record: dict | None) -> tuple[Any, str | None]:
             f"the study's solve could not be saved: {record['solve_file_error']}",
         )
     nc, stamp = d / FILE, d / STAMP_FILE
-    if not nc.is_file() or not stamp.is_file():
+    # Fails closed (GK B (92) blocker 1): only a missing entry is "not saved"; an entry that is not
+    # a regular file, or one that cannot be stat'ed or read (PermissionError, any other OSError),
+    # is "cannot be read", never absent and never raised.
+    kinds = (_entry(nc), _entry(stamp))
+    if "unreadable" in kinds:
+        return None, "the saved study solve cannot be read"
+    if "absent" in kinds:
         return None, "the study's solve is not saved beside the project"
     try:
         meta = json.loads(stamp.read_text())
     except (OSError, ValueError):
         return None, "the study's solve stamp cannot be read"
+    if not isinstance(meta, dict):
+        return None, "the study's solve stamp cannot be read"
     if rid is None or meta.get("run_id") != rid:
         return None, "the saved study solve is another run's"
-    if meta.get("sha256") != _sha256(nc):
+    try:
+        digest = _sha256(nc)
+    except OSError:
+        return None, "the saved study solve cannot be read"
+    if meta.get("sha256") != digest:
         return None, "the saved study solve does not match its stamp"
     return nc, None
+
+
+def _entry(path) -> str:
+    """What is at ``path``: "file" for a regular file, "absent" when nothing is there (`FileNotFoundError` only), else
+    "unreadable" (a directory or another non-regular entry, or any other `OSError`)."""
+    import os
+    import stat
+
+    try:
+        mode = os.stat(path).st_mode
+    except FileNotFoundError:
+        return "absent"
+    except OSError:
+        return "unreadable"
+    return "file" if stat.S_ISREG(mode) else "unreadable"

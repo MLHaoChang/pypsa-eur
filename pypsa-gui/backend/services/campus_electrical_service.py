@@ -728,7 +728,10 @@ def study_solve_file() -> str:
 def _job_network(project, study_run: str | None) -> Path:
     """The network a campus run reads: the study's solve the request chose (its stamp must still
     name that run, else the run fails with the reason), else the saved ``network.nc``. A job has
-    no request, so it never asks the results selector itself."""
+    no request, so it never asks the results selector itself, and no run record to ask
+    `study_state.edited_since` with: a job queued before an edit still runs on the study's solve it
+    was queued for. Its result then reads out of date (`_stale`: the network the campus reads
+    after the edit is no longer the one the run digested), never current."""
     from services import study_solve
 
     nc = project_registry.project_dir(project) / NETWORK_FILE
@@ -752,7 +755,7 @@ def network_source(project) -> str:
     from services import study_solve
 
     record = _active_study_record(project)
-    return (study_solve.run_id(record) or "study") if record is not None else "live"
+    return study_solve.source_of(record) if record is not None else "live"
 
 
 def _netcdf_lock():
@@ -1153,6 +1156,11 @@ def hub_cost(project) -> tuple:
             n = pypsa.Network(str(nc))
         out = hub_cost_of(n, _solver_config(project))
     except Exception as exc:                                    # a comparison figure must never fail the state
+        # Logged, never swallowed (LOG-WHAT-YOU-SWALLOW-1); the reason in words: a refusal's own
+        # detail (the study's solve unreadable), else the error's message.
+        logger.warning("campus hub cost not computed for %s", project.name, exc_info=True)
+        if isinstance(exc, HTTPException) and isinstance(exc.detail, str):
+            return None, exc.detail
         return None, str(exc) or type(exc).__name__
     if len(_HUB_COST_CACHE) >= _HUB_COST_CACHE_MAX:
         _HUB_COST_CACHE.clear()

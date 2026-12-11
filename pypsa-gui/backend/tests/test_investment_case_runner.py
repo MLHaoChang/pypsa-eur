@@ -284,6 +284,21 @@ def test_g3_the_owner_assets_and_extra_assets_parts_move_the_key_and_are_named()
         assert staleness(stored, (h, p))["changed"] == [key]
 
 
+def test_a_case_on_another_study_run_is_another_key():
+    """DC coherence 04 (GK B (92) L3): study A, then study B with nothing edited: the same inputs, but
+    the case names the run it read, so the key moves and `staleness` names `run_source`. The live
+    solve adds no part."""
+    base = dict(finance={"a": 1}, commercial=None, dispatch="d0", packs={})
+    h_live, p_live = assumptions_digest(**base)
+    assert "run_source" not in p_live
+    h_a, p_a = assumptions_digest(**base, run_source="study:1.0")
+    h_b, p_b = assumptions_digest(**base, run_source="study:2.0")
+    assert p_a["run_source"] == "study:1.0" and len({h_live, h_a, h_b}) == 3
+    stored = refused_finance_report("x", assumptions_hash=h_a).model_dump(mode="json")
+    stored["sections"]["project"]["payload"] = {"provenance": {"inputs": p_a}}
+    assert staleness(stored, (h_b, p_b))["changed"] == ["run_source"]
+
+
 def test_staleness_is_never_silently_current():
     h, parts = assumptions_digest(finance={"a": 1}, commercial=None, dispatch="d", packs={})
     stored = refused_finance_report("x", assumptions_hash=h).model_dump(mode="json")
@@ -531,3 +546,12 @@ def test_every_tax_reason_the_engine_writes_reads_in_words():
     for code in plain + [p + "x_y" for p in prefixed]:
         note = tax_note([code])
         assert code not in note and not re.search(r"\b[a-z]+_[a-z_]+\b", note.split("(")[0]), (code, note)
+    # GK B (92) blocker 2: each plain code reads exactly its own words (no fallback reaches the note),
+    # and the table holds no code the engine never writes.
+    from services.finance.report import _TAX_WORDS
+
+    assert set(plain) == set(_TAX_WORDS), (sorted(plain), sorted(_TAX_WORDS))
+    for code in plain:
+        assert tax_note([code]) == _TAX_WORDS[code], code
+    assert tax_note(["tax_input_missing:x_y"]) == "the tax pack needs x y: set it in Finance inputs"
+    assert tax_note(["tax_basis_invalid:x_y"]) == "the depreciation basis is not valid (x y)"
