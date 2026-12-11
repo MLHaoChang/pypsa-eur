@@ -40,3 +40,33 @@ def test_a_plant_only_edit_clears_the_solve_and_reads_not_run(
     assert body["run_state"] is None
     assert body["basis"] == "unsolved (storage not dispatched)"
     assert _run_states(solving=False)["optimisation"] == "not_run"
+
+
+#: Spec fields the catalogue does not show (none today): a new spec field must get a row or a place here.
+NOT_SHOWN: tuple[str, ...] = ()
+
+
+def test_the_dc_cooling_rows_are_the_cooling_plant_spec():
+    """GK A S2b-1: the catalogue rows the UI reads (labels, assumed defaults, the type's options)
+    stay in step with `CoolingPlantSpec`, so the UI's "assumed" default cannot drift from the engine's."""
+    import typing
+
+    from models.flex_archetypes import CoolingPlantSpec
+    from services.asset_schema import settings as S
+
+    rows = {s.spec.key: s for s in S.SETTINGS if s.scope == "dc_cooling"}
+    fields = CoolingPlantSpec.model_fields
+    assert set(rows) <= set(fields), sorted(set(rows) - set(fields))
+    assert set(rows) | set(NOT_SHOWN) == set(fields), sorted(
+        set(fields) - set(rows) - set(NOT_SHOWN)
+    )
+    assert not set(rows) & set(NOT_SHOWN)
+    for key, row in rows.items():
+        assert row.default == fields[key].default, (
+            key,
+            row.default,
+            fields[key].default,
+        )
+    allowed = typing.get_args(fields["type"].annotation)
+    assert rows["type"].spec.options == allowed
+    assert len(rows["type"].spec.options_plain) == len(allowed)
