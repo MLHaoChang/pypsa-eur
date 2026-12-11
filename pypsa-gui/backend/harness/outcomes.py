@@ -477,6 +477,22 @@ GRIDSPINE_TOOLS = frozenset(
         "gridspine_assess_connection",
     }
 )
+# AA 40 (d): job start, job stop and cut tools, read back from the queue rows,
+# the registries and the files they change (harness.job_readback).
+CAMPUS_JOB_TOOLS = frozenset(
+    {
+        "campus_run_study",
+        "campus_recommend_gfm_settings",
+        "gridspine_run_pipeline",
+        "campus_apply_gfm_settings",
+        "campus_apply_island_cuts",
+        "campus_remove_island_cut",
+        "campus_clear_island_cuts",
+        "campus_start_milp",
+        "campus_cancel_milp",
+        "campus_cancel_island_cuts",
+    }
+)
 # Every tool that gets a write `_outcome`; the loop's projection reads this.
 WRITE_TOOLS = (
     ROW_WRITE_TOOLS
@@ -488,6 +504,7 @@ WRITE_TOOLS = (
     | UPLOAD_EXPORT_TOOLS
     | GRID_CODE_TOOLS
     | GRIDSPINE_TOOLS
+    | CAMPUS_JOB_TOOLS
 )
 _MAX_PATHS = 5
 
@@ -601,6 +618,10 @@ def note_write(tool: str, args: dict) -> dict | None:
         from harness import gridspine_readback
 
         return gridspine_readback.note(tool, args)
+    if tool in CAMPUS_JOB_TOOLS:
+        from harness import job_readback
+
+        return job_readback.note(tool, args)
     if tool not in ROW_WRITE_TOOLS:
         return None
     from services import dirty_state
@@ -1248,6 +1269,10 @@ def project_raised(note: dict | None) -> dict | None:
         from harness import gridspine_readback
 
         return {"version": VERSION, **gridspine_readback.project_raised(note)}
+    if tool in CAMPUS_JOB_TOOLS:
+        from harness import job_readback
+
+        return {"version": VERSION, **job_readback.project_raised(note)}
     return None
 
 
@@ -1289,6 +1314,10 @@ def project_write(note: dict | None, result=None) -> dict:
         from harness import gridspine_readback
 
         return {"version": VERSION, **gridspine_readback.project(note)}
+    if note and note.get("tool") in CAMPUS_JOB_TOOLS:
+        from harness import job_readback
+
+        return {"version": VERSION, **job_readback.project(note)}
     return {"version": VERSION, **classify_write(note, read_write(note))}
 
 

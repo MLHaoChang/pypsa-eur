@@ -65,7 +65,8 @@ ADAPTERS: dict[str, frozenset[str]] = {
     | outcomes.CAMPUS_FILE_TOOLS
     | outcomes.UPLOAD_EXPORT_TOOLS
     | outcomes.GRID_CODE_TOOLS
-    | outcomes.GRIDSPINE_TOOLS,
+    | outcomes.GRIDSPINE_TOOLS
+    | outcomes.CAMPUS_JOB_TOOLS,
     "snapshot": outcomes.SNAPSHOT_TOOLS,
     "job": outcomes.JOB_TOOLS,
 }
