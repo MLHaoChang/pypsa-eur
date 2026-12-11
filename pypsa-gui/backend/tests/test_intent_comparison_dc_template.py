@@ -98,7 +98,7 @@ def test_defaults_prefill_from_the_project(client, hub):
 
 
 def _island_off(client) -> None:
-    """The user turns the template's island limits off in the solver settings; the loop does not reproduce them."""
+    """The user turns the template's island limits off in the solver settings."""
     r = client.get("/api/simulation/solver_config")
     assert r.status_code == 200, r.text
     r = client.put(
@@ -107,15 +107,26 @@ def _island_off(client) -> None:
     assert r.status_code == 200, r.text
 
 
-def test_as_shipped_the_island_constraints_refusal_names_the_setting(client, hub):
-    name, _ = hub
+def test_as_shipped_with_island_limits_on_the_comparison_runs_on_the_islands_rows(client, hub):
+    """DC coherence C#18: the template ships with island limits on; the loop solves against a private copy of the
+    project's solve sidecars, so the island rows read the template's island_config.json."""
+    name, d = hub
+    assert (d / "island_config.json").is_file()
     r = client.post(URL.format(name), json=_body(_defaults(client, name), "BC"))
-    assert r.status_code == 422
-    # Opens with the setting's label, one clause, no "cannot run" prefix (UX 2).
-    assert r.json()["detail"] == (
-        "Island limits in the optimisation: on for this project, and the intent "
-        "comparison cannot include them yet."
-    )
+    assert r.status_code == 202, r.text
+    done = _wait(client, name)
+    assert done["status"] == "done", done
+    assert [x["intent"] for x in done["rows"]] == ["B", "C"]
+    assert all(x["status"] != "failed" for x in done["rows"]), [x["verdict"] for x in done["rows"]]
+    assert "island_refused" not in str(done["rows"])
+    assert done["sidecars_changed"] is False
+    # An island save after the run makes the result stale, and a pick is refused.
+    cfg = d / "island_config.json"
+    cfg.write_text(cfg.read_text() + "\n")
+    later = client.get(URL.format(name)).json()
+    assert later["sidecars_changed"] is True
+    r = client.post(URL.format(name) + "/choose", json={"job_id": later["job_id"], "intent": "B"})
+    assert r.status_code == 409 and "run the comparison again" in r.json()["detail"], r.text
 
 
 def test_the_comparison_runs_on_the_template(client, hub):
@@ -325,15 +336,6 @@ def test_the_statcom_cost_is_the_pack_unit_annualised_at_the_project_rate():
         == pytest.approx(11_195.36, abs=0.01)
     )
     assert "statcom.sc_33_5m.investment.overnight" in note and "7.0%" in note
-
-
-def test_the_island_refusal_has_no_engine_words(client, hub):
-    name, _ = hub
-    r = client.post(URL.format(name), json=_body(_defaults(client, name), "BC"))
-    assert (
-        "sizing loop" not in r.json()["detail"]
-        and "island_constraints" not in r.json()["detail"]
-    )
 
 
 def test_a_saved_grid_code_is_reported_as_saved(client, hub):

@@ -672,10 +672,7 @@ def _effective_grid_code(row, requested: str | None) -> str | None:
 
 
 #: `sizing_loop_runner.refusals` lines in the words the app uses for the setting (walkthrough bug 05).
-_PLAIN_REFUSALS = {
-    "sizing loop: island constraints": "Island limits in the optimisation: on for this project, and the intent "
-                                       "comparison cannot include them yet.",
-}
+_PLAIN_REFUSALS: dict[str, str] = {}
 
 
 def _plain_refusal(line: str) -> str:
@@ -786,12 +783,26 @@ def post_intent_comparison(
     except (SizingLoopRefusal, TypeError, ValueError, KeyError, AttributeError) as exc:
         raise HTTPException(422, f"The comparison cannot run: {exc}")
     prepare = _intent_scenario(network, config, inputs, body.critical_mw)
+    # DC coherence C#18: every intent's solves read one private copy of the project's solve sidecars (the island
+    # config and its cuts, the template marker, the grid limits), as the front does (C#02); its digests are the
+    # basis `sidecars_changed` reads the result's staleness against.
+    import functools
+    import shutil
+
+    from services.adequacy.front_runner import _snapshot_sidecars
+
+    snap, digests = _snapshot_sidecars(project.directory)
     held = ("link", "ramp_mw_per_min", "envelope", "pq")
     used = {"values": {k: resolved.get(k) for k in held} | {"xr": inputs["xr"]}, "sources": sources}
 
     def work(stop, on_progress):
-        return compare_intents(prepare, body.intents, critical_mw=body.critical_mw, profile=profile,
-                               runner=run_sizing, stop_event=stop, on_progress=on_progress)
+        try:
+            return compare_intents(prepare, body.intents, critical_mw=body.critical_mw, profile=profile,
+                                   runner=functools.partial(run_sizing, storage_dir=snap), stop_event=stop,
+                                   on_progress=on_progress)
+        finally:
+            if snap:
+                shutil.rmtree(snap, ignore_errors=True)
 
     # DC 10a: the fingerprint a picked row's control-settings sheet carries (`chosen_sheet`).
     from services.compare import chosen_sheet
@@ -801,8 +812,11 @@ def post_intent_comparison(
         request={"intents": [s.model_dump() for s in body.intents], "critical_mw": body.critical_mw,
                  "used": used["values"]})
     try:
-        return intent_jobs.start(project.uuid, body.intents, work, inputs=used, fingerprint=fingerprint)
+        return intent_jobs.start(project.uuid, body.intents, work, inputs=used, fingerprint=fingerprint,
+                                 sidecar_digests=digests)
     except intent_jobs.JobBusy as exc:
+        if snap:
+            shutil.rmtree(snap, ignore_errors=True)
         raise HTTPException(409, str(exc))
 
 
@@ -811,7 +825,18 @@ def get_intent_comparison(project: AuthorizedProject = ProjectAccessDep) -> dict
     """`null` (200) while no comparison has run: an expected state, not an error (route-noise issue 15)."""
     from services.compare import intent_jobs
 
-    return intent_jobs.get(project.uuid)
+    out = intent_jobs.get(project.uuid)
+    if out is not None:
+        out["sidecars_changed"] = _sidecars_changed(project.directory, out)
+    return out
+
+
+def _sidecars_changed(directory, record: dict) -> bool | None:
+    """C#18: whether a solve sidecar the comparison read has changed in the project since it started (an island
+    save does not change the saved network). None when that cannot be read."""
+    from services.adequacy.front_runner import sidecars_changed
+
+    return sidecars_changed(directory, record.get("sidecar_digests"))
 
 
 @router.post("/{name}/intent-comparison/abort")
@@ -850,7 +875,11 @@ def post_intent_comparison_choose(
         target = None
     if target is not None:
         _check_project_lock(db, target, user)
+    record = intent_jobs.snapshot(project.uuid, body.job_id)
+    if record is not None and _sidecars_changed(project.directory, record) is not False:
+        raise HTTPException(409, "The island settings or grid limits changed since the comparison ran, or cannot "
+                                 "be read: run the comparison again, then pick a row.")
     try:
-        return chosen_sheet.choose(project.directory, intent_jobs.snapshot(project.uuid, body.job_id), body.intent)
+        return chosen_sheet.choose(project.directory, record, body.intent)
     except chosen_sheet.ChooseRefusal as exc:
         raise HTTPException(exc.status, str(exc))
