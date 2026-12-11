@@ -104,6 +104,36 @@ describe('useResultsStatus cue (UX plan point 2)', () => {
   })
 })
 
+// GK B mutants on #2603: the previous read and the cue belong to one project.
+describe('useResultsStatus across a project switch', () => {
+  beforeEach(() => { vi.useFakeTimers({ shouldAdvanceTime: true }) })
+  afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks() })
+
+  it('the first read after a switch refreshes nothing and shows no cue', async () => {
+    vi.spyOn(simulationApi, 'getStatus')
+      .mockResolvedValueOnce(status({}))
+      .mockResolvedValue(status({ objective: 24000, solve_time: 0.65 }))
+    const { hook, calls } = setup('A')
+    await waitFor(() => expect(hook.result.current.data?.objective).toBe(12000))
+    hook.rerender({ p: 'B' })
+    await waitFor(() => expect(hook.result.current.data?.objective).toBe(24000))
+    expect(calls('B', 'results')).toBe(0)
+    expect(hook.result.current.refreshed).toBeNull()
+  })
+
+  it('a cue shown for one project clears on a switch to another', async () => {
+    const getStatus = vi.spyOn(simulationApi, 'getStatus').mockResolvedValue(status({}))
+    const { hook } = setup('A')
+    await waitFor(() => expect(hook.result.current.data?.objective).toBe(12000))
+    getStatus.mockResolvedValue(status({ objective: 24000 }))
+    await act(async () => { await vi.advanceTimersByTimeAsync(RESULTS_STATUS_IDLE_POLL_MS + 50) })
+    await waitFor(() => expect(hook.result.current.refreshed).not.toBeNull())
+    hook.rerender({ p: 'B' })
+    await waitFor(() => expect(hook.result.current.data).toBeDefined())
+    expect(hook.result.current.refreshed).toBeNull()
+  })
+})
+
 describe('refreshCue', () => {
   it('names the run by when it finished, never by an id', () => {
     expect(refreshCue(status({ solved_at: '2026-12-11T18:55:16Z' }))).toMatch(/^Updated from the solve that finished 11 Dec, \d\d:55\.$/)
