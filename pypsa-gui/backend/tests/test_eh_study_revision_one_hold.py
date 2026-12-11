@@ -7,10 +7,12 @@ an edit cannot land between them (in the copy, but not in the revision)."""
 
 from __future__ import annotations
 
+import logging
 import threading
 
 import pytest
 
+from services import dirty_state
 from services.adequacy import eh_study as S
 from services.adequacy import eh_study_runner as R
 from tests.test_eh_study_edited_since import _edit_bus, _first_bus
@@ -97,7 +99,7 @@ def test_an_edit_between_revision_and_copy_cannot_split_them(
 
 @pytest.mark.parametrize("via", ["route"])
 def test_a_cap_made_stale_just_before_the_copy_hold_fails_in_that_hold(
-    make, via, monkeypatch
+    make, via, monkeypatch, caplog
 ):
     """GK B C4: the connection limit passes the worker's early check, then
     changes just before the hold that copies the network. The check in that
@@ -124,19 +126,37 @@ def test_a_cap_made_stale_just_before_the_copy_hold_fails_in_that_hold(
 
     proxy = _EditOnSecondEntry(PyPSAService.get_lock(), edit)
     monkeypatch.setattr(PyPSAService, "get_lock", staticmethod(lambda: proxy))
-    store = PyPSAService.get_solver_state()
+    # Seed the very store `run_eh_study` is handed (the study context's
+    # solver_state), just before it runs.
     sentinel = object()
-    store[S.SIBLING_STORE_KEYS[0]] = sentinel
-    try:
+    stores: list = []
+    real_run = S.run_eh_study
+
+    def run_seeded(*a, **kw):
+        # `store` is a proxy onto the active context; take that context's
+        # own dict here, on the study's thread, so the test reads the same one.
+        own = PyPSAService.get_active_context().solver_state
+        own[S.SIBLING_STORE_KEYS[0]] = sentinel
+        assert kw["store"].get(S.SIBLING_STORE_KEYS[0]) is sentinel
+        stores.append(own)
+        return real_run(*a, **kw)
+
+    monkeypatch.setattr(S, "run_eh_study", run_seeded)
+    with caplog.at_level(logging.ERROR):
         assert s.start() is None
-        rec = s.record()
-        assert proxy.entries == 2, proxy.entries
-        assert rec["status"] == "failed", rec
-        assert rec["error"] == R._stale_import_cap(45.0, "weak_flexible", n)
-        assert rec.get("report") is None
-        assert store.get(S.SIBLING_STORE_KEYS[0]) is sentinel
+    rec = s.record()
+    assert proxy.entries == 2, proxy.entries
+    assert rec["status"] == "failed", rec
+    assert rec["error"] == R._stale_import_cap(45.0, "weak_flexible", n)
+    assert rec.get("report") is None
+    assert len(stores) == 1
+    try:
+        # The refusal came before the store clear: the key is still there.
+        assert stores[0].get(S.SIBLING_STORE_KEYS[0]) is sentinel
     finally:
-        store.pop(S.SIBLING_STORE_KEYS[0], None)
+        stores[0].pop(S.SIBLING_STORE_KEYS[0], None)
+    # A stale cap is a refusal, not a crash: no worker traceback is logged.
+    assert not [r for r in caplog.records if "eh_study worker failed" in r.getMessage()]
 
 
 class _EditAfterCopyHold:
@@ -210,3 +230,52 @@ def test_an_edit_right_after_the_copy_hold_reads_edited_since(
     assert float(live[bus["name"]].get("x") or 0.0) == x0 + 1.0
     assert seen["copy_x"] == x0, seen  # the copy was made before the edit
     assert rec["edited_since_study"] is True, rec
+
+
+@pytest.mark.parametrize("archetype", ["weak_flexible", "strong_grid"])
+def test_a_study_that_stops_before_its_copy_keeps_the_early_revision(
+    client, install_network, monkeypatch, session_ctx, archetype
+):
+    """GK B (2): the worker's early capture stays, so a study that fails
+    before the copy's hold still carries the revision it started on."""
+    hub_project(client, install_network, "revision-early")
+    start_rev = session_ctx(client).network_revision
+    real_validate = S.validate_stages
+
+    def boom(stages):
+        if threading.current_thread().name == "adequacy-eh-study":
+            raise RuntimeError("stopped before the copy")
+        return real_validate(stages)
+
+    monkeypatch.setattr(S, "validate_stages", boom)
+    # weak_flexible has an import cap (the capture in the early check's
+    # hold), strong_grid none (`capture(..., lock=lock)`).
+    r = client.post(STUDY_URL, json={**STAGES, "archetype": archetype})
+    assert r.status_code == 200, r.text
+    rec = poll(client, timeout=30)
+    assert rec["status"] == "failed", rec
+    assert rec["network_revision"] == start_rev, rec
+
+
+def test_the_copy_hold_captures_from_the_study_context(
+    client, install_network, monkeypatch, session_ctx
+):
+    """GK B (3): both captures read the study's own context, never the
+    active one (`capture` with ctx=None)."""
+    hub_project(client, install_network, "revision-ctx")
+    ctx = session_ctx(client)
+    calls: list = []
+    real_capture = dirty_state.capture
+
+    def spy(record, c=None, **kw):
+        calls.append((c, kw.get("lock") is not None))
+        return real_capture(record, c, **kw)
+
+    monkeypatch.setattr(dirty_state, "capture", spy)
+    r = client.post(STUDY_URL, json=STAGES)
+    assert r.status_code == 200, r.text
+    rec = poll(client, timeout=60)
+    assert rec["status"] == "done", rec
+    assert len(calls) == 2, calls  # the early capture, then the copy's hold
+    assert all(c is ctx for c, _ in calls), calls
+    assert calls[1][1] is False  # inside the hold: no lock= of its own
