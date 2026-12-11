@@ -828,3 +828,15 @@ def test_solved_settings_given_only_a_network_reads_the_live_state(monkeypatch):
     monkeypatch.setattr(R, "_results_run", lambda: pytest.fail("resolved a run"))
     monkeypatch.setitem(R._state, "last_solve_settings", {"k": 9})
     assert R._solved_settings(None, object()) == {"k": 9}
+
+
+def test_the_chooser_selects_exactly_the_default_views(
+    client, after_study, monkeypatch
+):
+    from services.results_workbook import registry
+
+    all_ids = [r["view_id"] for r in client.get("/api/results/workbook/views").json()["views"]]
+    chosen = all_ids[:2]
+    monkeypatch.setattr(registry, "resolve_views", lambda scope: chosen)
+    rows = client.get("/api/results/workbook/views").json()["views"]
+    assert [r["view_id"] for r in rows if r["selected"]] == chosen
