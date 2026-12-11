@@ -4,4 +4,4 @@ The heat-rejection temperature up to which the chiller keeps its full COP. Above
 
 ## Example
 
-If the COP holds up to 25 °C, a 25 °C day runs at the full COP and a 30 °C day runs lower.
+If the COP holds up to 25 °C, an hour at 25 °C runs at the full COP and an hour at 30 °C runs lower.

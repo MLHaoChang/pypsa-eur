@@ -4,4 +4,4 @@ How much the COP falls for each degree the heat-rejection temperature sits above
 
 ## Example
 
-A drop of 0.1 per °C takes a COP of 5 down to 4.5 at 5 °C above the limit.
+A drop of 0.1 per °C takes a COP of 5 down to 4.5 when it is 5 °C above that temperature.
