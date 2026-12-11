@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import pytest
 
+from services.project_context import STUDY_LABELS
 from services.pypsa_service import PyPSAService
 from tests.test_save_activate_during_study import _FakeStudy
 
@@ -52,7 +53,11 @@ def test_delete_refuses_while_the_projects_own_background_context_runs_a_study(
     with _FakeStudy(bg.solver_state, key):
         r = client.delete(f"/api/projects/{demo}")
         assert r.status_code == 409, r.text
-        assert f"delete '{demo}'" in str(r.json()["detail"])
+        label = STUDY_LABELS[key]
+        assert r.json()["detail"] == (
+            f"{label[0].upper()}{label[1:]} is running on “{demo}”. "
+            "Wait for it to finish, or abort it, then delete the project."
+        )
         names = {p["name"] for p in client.get("/api/projects/").json()}
         assert demo in names
     r = client.delete(f"/api/projects/{demo}")
@@ -108,6 +113,19 @@ def test_capacity_bounds_writes_refuse_during_a_study(
         r = getattr(client, method)(path, **kw)
         assert r.status_code == 409, r.text
         assert ctx.network.meta["vintage_bounds"] == _SEEDED
+        if key != "fmea_sweep":  # a live-network study: the middleware answers first
+            label = STUDY_LABELS[key]
+            assert r.json()["detail"] == (
+                f"{label[0].upper()}{label[1:]} is running on this project. "
+                f"Wait for it to finish, or abort it, then {_ACTION[method]}."
+            )
+
+
+_ACTION = {
+    "put": "change the capacity bounds",
+    "delete": "clear the capacity bounds",
+    "post": "clean up the capacity bounds",
+}
 
 
 def test_capacity_bounds_handlers_refuse_for_the_chat_tools_too(
@@ -167,6 +185,11 @@ def test_delete_study_refusal_detail_is_a_plain_string(
         r = client.delete(f"/api/projects/{demo}")
     assert r.status_code == 409, r.text
     assert isinstance(r.json()["detail"], str), r.json()
+    # The words the toast shows (UX (46)): cause first, no swap clause.
+    assert r.json()["detail"] == (
+        "An Energy Hub study is running on “demo”. "
+        "Wait for it to finish, or abort it, then delete the project."
+    )
 
 
 def _refuse_children(monkeypatch, demo):

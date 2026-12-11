@@ -35,7 +35,7 @@ def _refuse_during_study(action: str) -> None:
     runs inside the write's `get_lock()` so a study cannot start between the
     check and the write (#2604, GK A).
     """
-    PyPSAService.refuse_if_study_running(action)
+    PyPSAService.refuse_if_study_running(action, swap=False)
 
 
 class PeriodBound(BaseModel):
@@ -163,7 +163,7 @@ def update_vintage_bounds(component_class: str, name: str, payload: VintageBound
                 ),
             )
     with PyPSAService.get_lock():
-        _refuse_during_study("change capacity bounds")
+        _refuse_during_study("change the capacity bounds")
         saved = set_bounds_for_asset(n, component_class, name, raw)
         change_log_service.log(
             "update", component_class, name,
@@ -185,7 +185,7 @@ def remove_vintage_bounds(component_class: str, name: str):
         )
     n = PyPSAService.get_network()
     with PyPSAService.get_lock():
-        _refuse_during_study("clear capacity bounds")
+        _refuse_during_study("clear the capacity bounds")
         removed = delete_bounds_for_asset(n, component_class, name)
         if removed:
             change_log_service.log(
@@ -245,7 +245,7 @@ def cleanup_orphan_vintages():
     removed_by_class: dict[str, list[str]] = {}
     removed_bounds_by_class: dict[str, list[str]] = {}
     with PyPSAService.get_lock():
-        _refuse_during_study("clean up capacity bounds")
+        _refuse_during_study("clean up the capacity bounds")
         for cls, spec in SUPPORTED_COMPONENTS.items():
             df = getattr(n, spec["attr"], None)
             if df is None or df.empty:

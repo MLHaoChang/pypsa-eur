@@ -690,13 +690,17 @@ export default function ScenariosPanel() {
     setCompareRailOpen(true)
   }
 
+  // Whether deleting `name` takes the open project with it: the project itself,
+  // or a cascade from one of its ancestors (template-e2e 60).
+  const takesOpenProject = (name: string, cascade: boolean): boolean =>
+    name === currentProject || (cascade && lineage.some(p => p.name === name))
+
   const deleteMut = useMutation({
     // Returns the full {deleted, failed} response — same shape as Projects.tsx
     // deleteMut so the two pages don't drift. `id` is the UUID-backed route key
     // (id||name); `name` is kept for display + the cascade re-prompt.
     mutationFn: (params: { id: string; name: string; cascade: boolean }) =>
-      deleteProjectStoppingItsRun(params.id, params.cascade, params.name === currentProject
-        || (params.cascade && lineage.some(p => p.name === params.name))),
+      deleteProjectStoppingItsRun(params.id, params.cascade, takesOpenProject(params.name, params.cascade)),
     onSuccess: async ({ deleted, failed }) => {
       setDeleting(null)
       qc.invalidateQueries({ queryKey: ['projects'] })
@@ -911,7 +915,9 @@ export default function ScenariosPanel() {
       <ConfirmDialog
         open={deleting != null}
         title={deleting?.cascade ? 'Delete project and descendants' : 'Delete project'}
-        message={deleting?.message ?? ''}
+        message={!deleting ? '' : !takesOpenProject(deleting.name, deleting.cascade) ? deleting.message
+          : `${deleting.message} ${deleting.cascade ? 'The open project is one of them' : 'It is the open project'}, `
+            + 'so it closes now, and any study running on it stops.'}
         confirmLabel={deleting?.cascade ? 'Delete all' : 'Delete'}
         danger
         pending={deleteMut.isPending}

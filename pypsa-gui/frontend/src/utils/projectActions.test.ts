@@ -475,7 +475,7 @@ describe('deleteProjectStoppingItsRun (template-e2e 60)', () => {
     del.mockRejectedValueOnce(STUDY)
     try {
       const out = mod.deleteProjectStoppingItsRun('p', false, true)
-      const settled = expect(out).rejects.toThrow('Could not abort the running simulation. Try again in a moment.')
+      const settled = expect(out).rejects.toThrow('the study on this project did not stop. Try again in a moment.')
       await vi.advanceTimersByTimeAsync(61_000)
       await settled
       expect(del).toHaveBeenCalledTimes(1)

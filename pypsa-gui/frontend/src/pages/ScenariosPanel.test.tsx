@@ -241,6 +241,10 @@ describe('deleting a project that still has children', () => {
     useUIStore.setState({ currentProject: 'base' })
     renderPanel()
     await userEvent.click(within(await rowFor('base')).getByTitle('Delete this scenario'))
+    // The confirm says the run stops (UX (46)).
+    expect(within(await screen.findByRole('dialog')).getByText(
+      "Delete 'base'? This removes its files from disk. It is the open project, so it closes now, and any study running on it stops.",
+    )).toBeTruthy()
     await userEvent.click(await screen.findByRole('button', { name: 'Delete' }))
     await waitFor(() => expect(vi.mocked(deleteProjectStoppingItsRun)).toHaveBeenCalledWith('id-base', false, true))
   })
@@ -257,7 +261,9 @@ describe('deleting a project that still has children', () => {
     // The first, non-cascade try does not take 'variant'; the cascade does.
     await waitFor(() => expect(vi.mocked(deleteProjectStoppingItsRun)).toHaveBeenCalledWith('id-base', false, false))
     vi.mocked(projectsApi.delete).mockResolvedValue({ deleted: ['variant', 'base'], failed: [] } as never)
-    await userEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Delete all' }))
+    const dialog = await screen.findByRole('dialog')
+    expect(within(dialog).getByText(/The open project is one of them, so it closes now, and any study running on it stops\.$/)).toBeTruthy()
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Delete all' }))
     await waitFor(() => expect(vi.mocked(deleteProjectStoppingItsRun)).toHaveBeenCalledWith('id-base', true, true))
   })
 })

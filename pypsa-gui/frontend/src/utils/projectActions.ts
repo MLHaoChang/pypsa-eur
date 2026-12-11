@@ -235,7 +235,7 @@ export async function abortRunningSim(): Promise<boolean> {
  * open project closes now. The run is stopped only on that refusal (the one
  * 409 whose detail is a plain sentence): a refusal for child scenarios, a
  * queued solve, a busy report or a lock leaves it running, and deleting any
- * other project never touches it.
+ * other project never touches it. Both confirms say so (UX (46)).
  */
 export async function deleteProjectStoppingItsRun(
   id: string, cascade: boolean, takesOpenProject: boolean,
@@ -247,7 +247,7 @@ export async function deleteProjectStoppingItsRun(
     if (!takesOpenProject || r?.status !== 409 || typeof r.data?.detail !== 'string') throw err
   }
   if (!(await abortRunningSim())) {
-    throw new Error('Could not abort the running simulation. Try again in a moment.')
+    throw new Error('the study on this project did not stop. Try again in a moment.')
   }
   return projectsApi.delete(id, cascade)
 }

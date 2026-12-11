@@ -108,7 +108,7 @@ describe('DeleteProjectDialog', () => {
     api.del.mockResolvedValue({ deleted: ['Alpha'], failed: [] })
     const onClose = vi.fn()
     wrap(<DeleteProjectDialog project={P} onClose={onClose} />)
-    expect(screen.getByText(/Delete 'Alpha'\? This removes its files from disk\. It is the open project, so it closes now\./)).toBeTruthy()
+    expect(screen.getByText(/Delete 'Alpha'\? This removes its files from disk\. It is the open project, so it closes now, and any study running on it stops\./)).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Delete' }))
     await waitFor(() => expect(onClose).toHaveBeenCalled())
     expect(api.del).toHaveBeenCalledWith('p1', false)
@@ -122,6 +122,13 @@ describe('DeleteProjectDialog', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Delete' }))
     await waitFor(() => expect(api.del).toHaveBeenCalledWith('p1', false))
     expect(api.stopRun).toHaveBeenCalledWith(false)
+  })
+  it('says in lower case after the prefix that the study did not stop (UX (46))', async () => {
+    api.del.mockRejectedValueOnce(new Error('the study on this project did not stop. Try again in a moment.'))
+    wrap(<DeleteProjectDialog project={P} onClose={vi.fn()} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }))
+    await waitFor(() => expect(api.toastError).toHaveBeenCalledWith(
+      'Delete failed: the study on this project did not stop. Try again in a moment.'))
   })
   it('shows a study refusal in its own words, not as the cascade prompt', async () => {
     // template-e2e 60: every 409 used to open "Delete all".
