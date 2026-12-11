@@ -648,3 +648,147 @@ def test_headline_cards_take_the_run_they_are_given(client, after_study, monkeyp
     run = R._results_run()
     monkeypatch.setattr(R, "_results_run", lambda: pytest.fail("resolved a second run"))
     R._headline_cards(run)
+
+
+def test_renewable_fraction_passes_the_solved_target(client, after_study, monkeypatch):
+    from routers import results as R
+
+    monkeypatch.setattr(
+        R, "_solved_settings", lambda *a, **k: {"min_renewable_fraction": 0.5}
+    )
+    assert client.get("/api/results/renewable_fraction").json().get("target") == 0.5
+
+
+def test_the_no_solve_sweep_covers_the_renewable_fraction_gate(
+    client, after_study, monkeypatch
+):
+    from routers import results as R
+
+    monkeypatch.setattr(R, "_results_run", lambda: None)
+    assert client.get("/api/results/renewable_fraction").status_code == 204
+
+
+@pytest.mark.parametrize(
+    ("url", "fn"),
+    [("/api/results/lcoh", "compute_lcoh"), ("/api/results/losses", "compute_losses_summary")],
+)
+def test_a_none_payload_is_not_solved_and_a_payload_is_served(
+    client, after_study, monkeypatch, url, fn
+):
+    from routers import results as R
+
+    monkeypatch.setattr(R, fn, lambda *a, **k: None)
+    assert client.get(url).status_code == 204
+    monkeypatch.setattr(R, fn, lambda *a, **k: {"served": True})
+    assert client.get(url).json() == {"served": True}
+
+
+def test_lcoh_reads_the_runs_own_solver_config(client, after_study, monkeypatch):
+    from routers import results as R
+    from services.solver_service import SolverConfig
+
+    seen = []
+    monkeypatch.setattr(R, "compute_lcoh", lambda n, cfg, **k: seen.append(cfg) or {})
+    cfg = SolverConfig()
+    run = R.ResultsRun(R._results_run().network, {}, cfg, "study")
+    monkeypatch.setattr(R, "_results_run", lambda: run)
+    client.get("/api/results/lcoh")
+    run2 = R.ResultsRun(run.network, {}, None, "study")
+    monkeypatch.setattr(R, "_results_run", lambda: run2)
+    client.get("/api/results/lcoh")
+    assert seen[0] is cfg and isinstance(seen[1], SolverConfig) and seen[1] is not cfg
+
+
+@pytest.mark.parametrize("held", [True, False])
+def test_losses_say_whether_an_ac_pf_result_is_held(
+    client, after_study, monkeypatch, held
+):
+    from routers import results as R
+
+    seen = []
+    monkeypatch.setattr(
+        R, "compute_losses_summary", lambda n, src, flag, **k: seen.append(flag) or {}
+    )
+    base = R._results_run()
+    state = {"ac_pf_results": {"x": 1}} if held else {}
+    monkeypatch.setattr(
+        R, "_results_run", lambda: R.ResultsRun(base.network, state, None, "study")
+    )
+    client.get("/api/results/losses")
+    assert seen == [held]
+
+
+def test_billing_refuses_mid_solve_and_serves_a_payload(
+    client, after_study, monkeypatch
+):
+    from routers import results as R
+    from services.results import billing
+
+    monkeypatch.setattr(R, "_solver_in_flight", lambda: True)
+    r = client.get("/api/results/billing")
+    assert r.status_code == 409 and r.json()["detail"]["code"] == "solver_in_flight"
+    monkeypatch.setattr(R, "_solver_in_flight", lambda: False)
+    monkeypatch.setattr(billing, "compute_billing", lambda *a, **k: None)
+    assert client.get("/api/results/billing").status_code == 204
+    monkeypatch.setattr(billing, "compute_billing", lambda *a, **k: {"bill": 1})
+    assert client.get("/api/results/billing").json() == {"bill": 1}
+
+
+def test_headline_cards_without_any_run_read_the_live_context(
+    install_network, monkeypatch
+):
+    from routers import results as R
+
+    install_network(_network(), name="P")
+    monkeypatch.setattr(R, "_results_run", lambda: None)
+    assert isinstance(R._headline_cards(), dict)
+
+
+def test_headline_cards_use_the_runs_config_or_a_default(after_study, monkeypatch):
+    from routers import results as R
+    from services.solver_service import SolverConfig
+
+    seen = []
+    monkeypatch.setattr(R, "compute_lcoh", lambda n, cfg, **k: seen.append(cfg) or {})
+    base = R._results_run()
+    cfg = SolverConfig()
+    R._headline_cards(R.ResultsRun(base.network, base.state, cfg, "study"))
+    R._headline_cards(R.ResultsRun(base.network, base.state, None, "study"))
+    assert seen[0] is cfg and isinstance(seen[1], SolverConfig) and seen[1] is not cfg
+
+
+def test_solved_settings_reads_what_it_is_handed(monkeypatch):
+    from routers import results as R
+
+    monkeypatch.setattr(R, "_results_run", lambda: pytest.fail("resolved a run"))
+    given = {"last_solve_settings": {"k": 1}}
+    assert R._solved_settings(given, None) == {"k": 1}  # a state alone
+    assert R._solved_settings(given, object()) == {"k": 1}  # both, as the workbook reads a scenario
+
+
+def test_solved_settings_follows_the_served_run(monkeypatch):
+    from routers import results as R
+
+    run = R.ResultsRun("net", {"last_solve_settings": {"k": 2}}, None, "study")
+    monkeypatch.setattr(R, "_results_run", lambda: run)
+    assert R._solved_settings() == {"k": 2}
+    monkeypatch.setattr(R, "_results_run", lambda: None)
+    monkeypatch.setitem(R._state, "last_solve_settings", {"k": 3})
+    assert R._solved_settings() == {"k": 3}
+
+
+def test_solved_settings_is_none_for_a_failed_or_undispatched_solve(monkeypatch):
+    from routers import results as R
+
+    seen = []
+    monkeypatch.setattr(R, "_dispatch_ready", lambda n: seen.append(n) or True)
+    assert R._solved_settings({"status": "failed"}, "net") is None
+    assert R._solved_settings({"status": "done"}, "net") is not None
+    assert seen == ["net"]
+    monkeypatch.setattr(R, "_dispatch_ready", lambda n: False)
+    assert R._solved_settings({"status": "done"}, "net") is None
+    monkeypatch.setattr(R, "_dispatch_ready", lambda n: seen.append(n) or True)
+    monkeypatch.setattr(R.PyPSAService, "get_network", staticmethod(lambda: "live"))
+    seen.clear()
+    assert R._solved_settings({"status": "done"}) is not None
+    assert seen == ["live"]
