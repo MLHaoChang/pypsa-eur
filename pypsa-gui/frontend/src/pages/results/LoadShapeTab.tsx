@@ -26,7 +26,7 @@ import {
   heatMax, missingGroups, monthRows, periodLabel, socRows, weekRows,
 } from './loadShape'
 
-function Heatmap({ title, testId, heat, colour }: { title: string; testId: string; heat: HeatmapState; colour: string }) {
+export function Heatmap({ title, testId, heat, colour }: { title: string; testId: string; heat: HeatmapState; colour: string }) {
   if (heat.status !== 'ok') {
     return (
       <div data-testid={testId} className="space-y-1">
@@ -56,6 +56,11 @@ function Heatmap({ title, testId, heat, colour }: { title: string; testId: strin
         ))}
       </div>
       {/* The key: both ends of the scale and the hatch, in text (as the hour-by-day maps). */}
+      {max <= 0 && (
+        <p className="text-[10.5px] text-muted" data-testid={`${testId}-zero`}>
+          {title} is 0 MW in every hour of this window.
+        </p>
+      )}
       <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[10.5px] text-muted" data-heat-key="">
         <span className="flex items-center gap-1.5">
           <span className="font-mono tabular-nums">{fmtMw(0)}</span>
