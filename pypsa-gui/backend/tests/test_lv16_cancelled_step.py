@@ -372,12 +372,30 @@ def test_c5_an_investment_case_abort_settles_cancelled_with_its_own_text(tmp_pat
 # ── Mutant follow-ups: each guard's other side ──────────────────────────────
 
 
-def test_a_stopped_step_without_a_brief_is_not_gated(session):
-    """Issue 22 keeps today's non-brief behaviour: only a brief gates a stopped step."""
+@pytest.mark.parametrize("native,status", [("aborted", "failed"), ("failed", "failed")])
+def test_a_stopped_effectful_step_without_a_brief_needs_a_retry(session, native, status):
+    """Issue 22 (TRIAGE-1201): a plan without a brief gates a stopped step as a brief plan does."""
     steps = [{"id": "solve", "tool": "run_simulation", "args": {}}]
-    chat_tools.start_task(title="Solve", request_id="lv16-nobrief", steps=steps)
-    _settle_solve(session)
+    task = chat_tools.start_task(title="Solve", request_id=f"lv22-{native}", steps=steps)
+    _settle_solve(session, native, status)
+    refused("task_step_needs_retry", tasks.begin_step, session, "run_simulation", {})
+    refused("task_step_needs_retry", tasks.admit, session, "run_simulation", {})
+    nxt = chat_tools.get_task(task["task_id"])["next_step"]
+    assert nxt["needs_retry"] is True and "args" not in nxt
+    tasks.resolve_task_step(task["task_id"], "retry")
+    nxt = chat_tools.get_task(task["task_id"])["next_step"]
+    assert "needs_retry" not in nxt and nxt["args"] == {}
     assert tasks.begin_step(session, "run_simulation", {}) is not None
+
+
+def test_a_stopped_read_step_without_a_brief_is_not_gated(session):
+    steps = [{"id": "runs", "tool": "list_project_runs", "args": {}}]
+    chat_tools.start_task(title="Runs", request_id="lv22-read", steps=steps)
+    ticket = tasks.begin_step(session, "list_project_runs", {})
+    job_id = "fg:" + uuid.uuid4().hex
+    path = tasks.await_job(ticket, job_id, session.session_id)
+    tasks.settle_job(path, ticket, job_id, "aborted", "failed")
+    assert tasks.begin_step(session, "list_project_runs", {}) is not None
 
 
 def test_a_stopped_read_step_under_a_brief_is_not_gated(session):
