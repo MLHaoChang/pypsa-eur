@@ -727,31 +727,34 @@ export function redundancyCsvRows(table: EhRedundancyTable): unknown[][] {
   ])
 }
 
-/** Why the pack does not permit a lever option, in plain words, or null
- *  when it does (te 49). */
-function packCapText(o: EhLeverOption): string | null {
-  if (!o.exceeds_pack_cap) return null
-  return o.autonomy_note || 'a plan the pack does not permit'
-}
+const NOT_PERMITTED = 'the pack does not permit this plan'
 
-/** The levers CSV's note: the ineffective reason and why the pack does not
- *  permit the option, whichever apply (te 49). */
-export function leverCsvNote(o: EhLeverOption): string {
-  const reason = o.ineffective ? (o.ineffective_reason ?? 'ineffective') : null
-  const capText = packCapText(o)
-  if (reason && capText) return `${reason}, and ${capText}`
-  return reason ?? capText ?? ''
-}
-
-/** The levers table's Note: the CSV note on an ineffective row, else
- *  meets / miss, saying so when the pack does not permit the option (te 49). */
+/** The levers table's Note: meets / miss, the ineffective reason, or, for a
+ *  row the pack does not permit, a sentence that says so (te 49), e.g.
+ *  "Meets, but above the connection's current 40 MW rating: the pack does
+ *  not permit this plan." The engine's `autonomy_note` names the limit. */
 export function leverNote(o: EhLeverOption): string {
-  if (o.ineffective) return leverCsvNote(o)
-  const met = o.meets_target == null ? '' : o.meets_target ? 'meets' : 'miss'
-  const capText = packCapText(o)
-  if (!capText) return met
-  if (!met) return capText
-  return `${met}, but ${capText}`
+  const limit = o.exceeds_pack_cap ? (o.autonomy_note || null) : null
+  if (o.ineffective) {
+    const reason = o.ineffective_reason ?? 'ineffective'
+    if (!o.exceeds_pack_cap) return reason
+    return `${reason}, and ${limit ?? NOT_PERMITTED}.`
+  }
+  if (!o.exceeds_pack_cap) {
+    return o.meets_target == null ? '' : o.meets_target ? 'meets' : 'miss'
+  }
+  if (o.meets_target === true) return `Meets, but ${limit ?? NOT_PERMITTED}.`
+  if (o.meets_target === false) {
+    return limit ? `Misses, and is ${limit}.` : `Misses, and ${NOT_PERMITTED}.`
+  }
+  const text = limit ?? NOT_PERMITTED
+  return `${text[0].toUpperCase()}${text.slice(1)}.`
+}
+
+/** The levers CSV's note: the table's Note on an ineffective row or one
+ *  the pack does not permit, else empty (meets_target has its own column). */
+export function leverCsvNote(o: EhLeverOption): string {
+  return o.ineffective || o.exceeds_pack_cap ? leverNote(o) : ''
 }
 
 /** CSV rows for lever options. */

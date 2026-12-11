@@ -187,4 +187,4 @@ def test_import_cap_rungs_above_the_rating_are_flagged():
         kind="import_cap", values=[25.0, 50.0])
     assert [o["exceeds_pack_cap"] for o in table["options"]] == [False, True]
     assert table["options"][1]["autonomy_note"] == (
-        "above the connection's current 40 MW rating: a plan the pack does not permit")
+        "above the connection's current 40 MW rating: the pack does not permit this plan")

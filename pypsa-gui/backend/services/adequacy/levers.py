@@ -431,7 +431,7 @@ def compare_lever_scenarios(
                 if exceeds_pack_cap:
                     autonomy_note = (
                         f"above the connection's current {rated:g} MW rating"
-                        ": a plan the pack does not permit")
+                        ": the pack does not permit this plan")
             if kind == "import_energy":
                 pack_cap = getattr(cfg, "import_energy_cap_mwh_per_year", None)
                 exceeds_pack_cap = (pack_cap is not None
@@ -439,7 +439,7 @@ def compare_lever_scenarios(
                 if exceeds_pack_cap:
                     autonomy_note = (
                         f"looser than the pack's own cap of {float(pack_cap):,.0f} "
-                        "MWh/yr: a plan the pack does not permit")
+                        "MWh/yr: the pack does not permit this plan")
             options.append({
                 "kind": kind,
                 "value": val,
