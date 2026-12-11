@@ -47,12 +47,16 @@ def _takes_project() -> bool:
 
 MASTER = {
     None: {
+        # moved by #2591: SCR requirement text "at the PoC" -> "at the connection point"
         "scorecard": "d9edeefac398c235cf869cecf7efe5602cbe57f612d882688f0577766367f901",
+        # moved by #2591: SCR requirement text "at the PoC" -> "at the connection point"
         "chapter": "5d5e8da25294eac75de2b90e83b0d5931630ceb89ba9dcbe8afa367fcd4218aa",
         "settings": "94c9abea905204f610365f212c1c2a80f2ab3578520fd460813fe1ab5e64b67f",
     },
     "us_ieee2800_nerc": {
+        # moved by #2591: SCR requirement text "at the PoC" -> "at the connection point"
         "scorecard": "13aed51814991fbdbdf80e7cb4538789523211cf734e6e4a97d215f49bf12147",
+        # moved by #2591: SCR requirement text "at the PoC" -> "at the connection point"
         "chapter": "f6ce5f70ec1c97bb2252c2de14e343a1de87e739c03fbc0a38c32508b6804705",
         "settings": "94c9abea905204f610365f212c1c2a80f2ab3578520fd460813fe1ab5e64b67f",
     },
