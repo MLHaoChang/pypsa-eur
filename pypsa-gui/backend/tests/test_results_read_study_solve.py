@@ -618,7 +618,9 @@ def test_reserve_margin_without_a_stash_tells_unsolved_from_unconfigured(
     held["state"].pop("last_reserve_margin", None)
     monkeypatch.setattr(R, "_solved_settings", lambda *a, **k: None)
     assert client.get("/api/results/reserve_margin").status_code == 204
-    monkeypatch.setattr(R, "_solved_settings", lambda *a, **k: {"voll_eur_per_mwh": 0.0})
+    monkeypatch.setattr(
+        R, "_solved_settings", lambda *a, **k: {"voll_eur_per_mwh": 0.0}
+    )
     r = client.get("/api/results/reserve_margin")
     assert r.status_code == 200 and r.json() == {"configured": False}
 
@@ -670,7 +672,10 @@ def test_the_no_solve_sweep_covers_the_renewable_fraction_gate(
 
 @pytest.mark.parametrize(
     ("url", "fn"),
-    [("/api/results/lcoh", "compute_lcoh"), ("/api/results/losses", "compute_losses_summary")],
+    [
+        ("/api/results/lcoh", "compute_lcoh"),
+        ("/api/results/losses", "compute_losses_summary"),
+    ],
 )
 def test_a_none_payload_is_not_solved_and_a_payload_is_served(
     client, after_study, monkeypatch, url, fn
@@ -763,7 +768,9 @@ def test_solved_settings_reads_what_it_is_handed(monkeypatch):
     monkeypatch.setattr(R, "_results_run", lambda: pytest.fail("resolved a run"))
     given = {"last_solve_settings": {"k": 1}}
     assert R._solved_settings(given, None) == {"k": 1}  # a state alone
-    assert R._solved_settings(given, object()) == {"k": 1}  # both, as the workbook reads a scenario
+    assert R._solved_settings(given, object()) == {
+        "k": 1
+    }  # both, as the workbook reads a scenario
 
 
 def test_solved_settings_follows_the_served_run(monkeypatch):
@@ -835,7 +842,9 @@ def test_the_chooser_selects_exactly_the_default_views(
 ):
     from services.results_workbook import registry
 
-    all_ids = [r["view_id"] for r in client.get("/api/results/workbook/views").json()["views"]]
+    all_ids = [
+        r["view_id"] for r in client.get("/api/results/workbook/views").json()["views"]
+    ]
     chosen = all_ids[:2]
     monkeypatch.setattr(registry, "resolve_views", lambda scope: chosen)
     rows = client.get("/api/results/workbook/views").json()["views"]
