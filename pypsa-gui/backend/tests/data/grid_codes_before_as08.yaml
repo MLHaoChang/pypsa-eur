@@ -57,7 +57,7 @@ profiles:
     # approval.
     thd_limit_pct:
       value: 3.0
-      clause: "not set by RfG/DCC; IEC TR 61000-3-6 Table 2 indicative planning level for total harmonic distortion at HV-EHV (not verified against the text here); 3 % used"
+      clause: "Not set by RfG/DCC. Uses the IEC TR 61000-3-6 Table 2 indicative planning level for total harmonic distortion at HV-EHV. This value is not checked against the standard text. 3 % is used as the limit."
       source: assumed
     harmonic_limits_pct:
       orders: {2: 1.4, 3: 2, 4: 0.8, 5: 2, 6: 0.4, 7: 2, 8: 0.4, 9: 1, 10: 0.35, 11: 1.5, 12: 0.32, 13: 1.5, 14:
@@ -143,7 +143,7 @@ profiles:
     # approval.
     thd_limit_pct:
       value: 3.0
-      clause: "generic placeholder until a real code is supplied: IEC TR 61000-3-6 Table 2 indicative planning level for total harmonic distortion at HV-EHV (not verified against the text here); 3 % used"
+      clause: "Generic placeholder until a real code is supplied. Uses the IEC TR 61000-3-6 Table 2 indicative planning level for total harmonic distortion at HV-EHV. This value is not checked against the standard text. 3 % is used as the limit."
       source: assumed
     harmonic_limits_pct:
       orders: {2: 1.4, 3: 2, 4: 0.8, 5: 2, 6: 0.4, 7: 2, 8: 0.4, 9: 1, 10: 0.35, 11: 1.5, 12: 0.32, 13: 1.5, 14:
