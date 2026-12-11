@@ -149,7 +149,7 @@ describe('refusals sit on their row and column (G9)', () => {
     api.putInputs.mockRejectedValue(new BusinessCaseRejected({ code: 'business_case_inputs_invalid',
       errors: [{ loc: ['body', 'business_case', 'kw_per_gpu'], msg: 'Input should be greater than 0' }] }))
     fireEvent.click(screen.getByRole('button', { name: 'Save the lines' }))
-    expect((await screen.findByTestId('bc-kw-refusal')).textContent).toBe('kW per GPU: Input should be greater than 0')
+    expect((await screen.findByTestId('bc-kw-refusal')).textContent).toBe('kW per GPU: enter a number above 0.')
     // Beside its field, not in the case-level list (shots on PR A).
     expect(screen.queryByTestId('bc-case-refusals')).toBeNull()
     expect(screen.getByLabelText('kW per GPU').getAttribute('aria-invalid')).toBe('true')
