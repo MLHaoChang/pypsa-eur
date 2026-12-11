@@ -395,7 +395,7 @@ def read(note_: dict | None) -> dict:
             }
             out["after"] = {**out.get("after", {}), "files": out["after_files"]}
         return out
-    except (_Unreadable, OSError):
+    except Exception:  # noqa: BLE001 - a store that cannot be read is not evidence
         logger.warning("job read-back failed", exc_info=True)
         return {"error": "readback_failed"}
 
@@ -415,6 +415,15 @@ def _queue_verdict(note_, read_) -> dict:
     new = sorted(set(rows) - before)
     want = note_["want"]
     if not new:
+        # the service may hand back the project's job already queued or
+        # running (enqueue_unique): the call may have succeeded, not evidenced
+        waiting = any(
+            rows[i][0] == want["kind"]
+            and any(w in rows[i][1].lower() for w in ("queued", "running"))
+            for i in rows
+        )
+        if waiting:
+            return {"outcome": "uncertain", "reason": "not_as_requested"}
         return {"outcome": "failed", "reason": "not_as_requested"}
     if len(new) > 1:
         return {"outcome": "partial", "reason": "wrong_count"}
@@ -560,6 +569,13 @@ def project(note_: dict | None) -> dict:
 
 def project_raised(note_: dict | None) -> dict:
     """A call whose handler raised: failed only when the store is unchanged."""
+    verdict = _raised(note_)
+    if note_ and note_.get("tool") in _REGISTRY_START | _CANCEL:
+        verdict = {**verdict, "check": "process_local"}
+    return verdict
+
+
+def _raised(note_: dict | None) -> dict:
     read_ = read(note_)
     verdict = classify(note_, read_)
     if (

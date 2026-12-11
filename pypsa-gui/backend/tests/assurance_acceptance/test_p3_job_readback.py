@@ -920,8 +920,13 @@ def _row_note(tool="campus_run_study", want=None, before=()):
 
 def test_an_old_matching_row_and_no_new_row_is_not_completed():
     note = _row_note(before=["old"])
-    got = job_readback.classify(note, {"rows": {"old": ("campus", "queued", None)}})
+    got = job_readback.classify(note, {"rows": {"old": ("campus", "done", None)}})
     assert got["outcome"] == "failed"
+    queued = {"old": ("campus", "JobStatus.QUEUED", None)}
+    got = job_readback.classify(note, {"rows": queued})
+    assert (got["outcome"], got["reason"]) == ("uncertain", "not_as_requested")
+    other_kind = {"old": ("gridspine", "queued", None)}
+    assert job_readback.classify(note, {"rows": other_kind})["outcome"] == "failed"
 
 
 def test_a_gridspine_row_that_carries_a_config_is_not_completed():
@@ -987,3 +992,60 @@ def test_every_registry_verdict_says_the_check_is_process_local(hub):
         _row_note(), {"rows": {"n": ("campus", "queued", None)}}
     )
     assert "check" not in queue
+
+
+# ── GK B (92) #2590 ─────────────────────────────────────────────────────────
+
+
+def _operational_error(*_a, **_k):
+    from sqlalchemy.exc import OperationalError
+
+    raise OperationalError("select", {}, Exception("database is locked"))
+
+
+def test_a_database_error_reading_the_queue_is_uncertain_not_raised(hub, monkeypatch):
+    _db, user, project = hub
+    monkeypatch.setattr(ce, "run", fake_run([]))
+    note = _note("campus_run_study", k=2)
+    ce.enqueue_run(project, {"k": 2}, user)
+    monkeypatch.setattr(job_readback, "_rows", _operational_error)
+    got = _verdict(note)
+    assert (got["outcome"], got["reason"]) == ("uncertain", "readback_failed")
+    got = outcomes.project_raised(note)
+    assert got["outcome"] == "uncertain"
+
+
+def test_an_earlier_project_row_with_no_new_one_is_not_a_start(hub, monkeypatch):
+    _db, user, project = hub
+    monkeypatch.setattr(ce, "run", fake_run([]))
+    ce.enqueue_run(project, {"k": 1}, user)  # an earlier job of the project
+    note = _note("campus_run_study", k=2)
+    assert note["rows_before"]
+    assert _verdict(note)["outcome"] != "completed"
+
+
+def test_a_malformed_note_that_does_not_return_early_is_uncertain():
+    note = {"tool": "campus_run_study", "rows_before": None, "want": {}}
+    got = job_readback.classify(note, {"rows": {"a": ("campus", "queued", None)}})
+    assert (got["outcome"], got["reason"]) == ("uncertain", "readback_failed")
+
+
+def test_a_cancel_verdict_says_the_check_is_process_local(hub):
+    _db, _user, project = hub
+    rec = _record(project, stop=True)
+    cic._JOBS[cic._job_key(project)] = rec
+    note = _note("campus_cancel_island_cuts")
+    got = _verdict(note)
+    assert got["check"] == "process_local"
+
+
+def test_a_raised_registry_call_keeps_the_process_local_mark(hub):
+    _db, _user, project = hub
+    cic._JOBS[cic._job_key(project)] = _record(project)
+    note = _note("campus_cancel_island_cuts")
+    got = _raised(note)
+    assert (got["outcome"], got["check"]) == ("failed", "process_local")
+    cic._JOBS[cic._job_key(project)]["state"] = "cancelled"
+    cic._JOBS[cic._job_key(project)]["stop_event"].set()
+    got = _raised(note)
+    assert got["outcome"] == "uncertain" and got["check"] == "process_local"
