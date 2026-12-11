@@ -347,3 +347,27 @@ def test_capacity_bounds_refuse_a_study_that_starts_at_lock_entry(
     finally:
         for s in started:
             s.__exit__(None, None, None)
+
+
+def test_write_refusal_for_a_study_without_an_abort(monkeypatch):
+    """The remedy drops "or abort it" for a study with no abort route
+    (GK B (93): the branch is pinned, not left to survive its removal)."""
+    from services import project_context
+    from services.project_context import ProjectContext, study_write_refusal
+    from tests.conftest import build_network
+
+    ctx = ProjectContext(network=build_network(), loaded_project="bg")
+    with _FakeStudy(ctx.solver_state, "eh_study"):
+        assert study_write_refusal(ctx.solver_state, "change the capacity bounds") == (
+            "An Energy Hub study is running on this project. "
+            "Wait for it to finish, or abort it, then change the capacity bounds."
+        )
+        monkeypatch.setattr(
+            project_context,
+            "ABORTABLE_STUDIES",
+            tuple(k for k in project_context.ABORTABLE_STUDIES if k != "eh_study"),
+        )
+        assert study_write_refusal(ctx.solver_state, "change the capacity bounds") == (
+            "An Energy Hub study is running on this project. "
+            "Wait for it to finish, then change the capacity bounds."
+        )

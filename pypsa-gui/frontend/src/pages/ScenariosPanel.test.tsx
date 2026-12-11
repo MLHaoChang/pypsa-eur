@@ -216,6 +216,10 @@ describe('deleting a project that still has children', () => {
     // 409 → dialog re-opens with the descendant list, never a toast.
     const dialog = await screen.findByRole('dialog')
     expect(within(dialog).getByText(/variant/)).toBeTruthy()
+    // Exact: no open-project sentence for a subtree without the open project (te 60).
+    expect(within(dialog).getByText(
+      "'base' has 1 child scenario (variant). Delete it and all of them?",
+    )).toBeTruthy()
     // The backend's own message ends with an API instruction. Never shown.
     expect(within(dialog).queryByText(/cascade=true/)).toBeNull()
     expect(vi.mocked(confirmToast)).not.toHaveBeenCalled()
@@ -230,9 +234,26 @@ describe('deleting a project that still has children', () => {
     renderPanel()
     const row = await rowFor('base')
     await userEvent.click(within(row).getByTitle('Delete this scenario'))
+    // Exact: a project that is not open gets no open-project sentence.
+    expect(within(await screen.findByRole('dialog')).getByText(
+      "Delete 'base'? This removes its files from disk.",
+    )).toBeTruthy()
     await userEvent.click(await screen.findByRole('button', { name: 'Delete' }))
     await waitFor(() => expect(vi.mocked(toast.error)).toHaveBeenCalledWith(`Delete failed: ${sentence}`))
     expect(screen.queryByRole('button', { name: 'Delete all' })).toBeNull()
+  })
+
+  it('names no open-project stop when deleting another project in the open tree (template-e2e 60)', async () => {
+    const { deleteProjectStoppingItsRun } = await import('../utils/projectActions')
+    vi.mocked(projectsApi.delete).mockResolvedValue({ deleted: ['variant'], failed: [] } as never)
+    useUIStore.setState({ currentProject: 'base' })
+    renderPanel()
+    await userEvent.click(within(await rowFor('variant')).getByTitle('Delete this scenario'))
+    expect(within(await screen.findByRole('dialog')).getByText(
+      "Delete 'variant'? This removes its files from disk.",
+    )).toBeTruthy()
+    await userEvent.click(await screen.findByRole('button', { name: 'Delete' }))
+    await waitFor(() => expect(vi.mocked(deleteProjectStoppingItsRun)).toHaveBeenCalledWith('id-variant', false, false))
   })
 
   it('stops the run only when deleting the open project (template-e2e 60)', async () => {
