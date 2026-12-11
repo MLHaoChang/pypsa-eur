@@ -104,7 +104,7 @@ def test_a_cap_made_stale_just_before_the_copy_hold_fails_in_that_hold(
     """GK B C4: the connection limit passes the worker's early check, then
     changes just before the hold that copies the network. The check in that
     hold (``take_revision``) fails the study with the existing sentence, and
-    the study leaves the store as it was."""
+    the store holds no study output."""
     from services.pypsa_service import PyPSAService
     from tests.test_eh_study_import_cap import _EditOnEntry, _imports, _network
 
@@ -151,8 +151,10 @@ def test_a_cap_made_stale_just_before_the_copy_hold_fails_in_that_hold(
     assert rec.get("report") is None
     assert len(stores) == 1
     try:
-        # The refusal came before the store clear: the key is still there.
-        assert stores[0].get(S.SIBLING_STORE_KEYS[0]) is sentinel
+        # The study had started, so it cleared the earlier results as any
+        # study does when it starts (P31 S-1); nothing new was written.
+        assert S.SIBLING_STORE_KEYS[0] not in stores[0]
+        assert S.report_mod.EH_REPORT_STORE_KEY not in stores[0]
     finally:
         stores[0].pop(S.SIBLING_STORE_KEYS[0], None)
     # A stale cap is a refusal, not a crash: no worker traceback is logged.

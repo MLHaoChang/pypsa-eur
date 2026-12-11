@@ -1402,10 +1402,10 @@ def run_eh_study(
 
     ``on_copy_locked(live_network)``, when given, runs inside the same hold
     of ``lock`` that makes the private copy, right after the copy and before
-    the study writes anything (template-e2e 12): the runner captures the
+    any stage runs (template-e2e 12): the runner captures the
     project's edit counter there, so an edit is in both the copy and the
-    revision or in neither. It must not take ``lock`` again; an exception it
-    raises ends the study before any store key is touched.
+    revision or in neither. An exception it raises ends the study; the
+    store is already cleared by then, as for any study that started (P31 S-1).
 
     ``on_private_copy(network)``, when given, reads the study's private copy
     right after it is made, outside the shared network lock (the runner
@@ -1462,6 +1462,10 @@ def run_eh_study(
     budget_solves = max(1, min(int(budget_solves), MAX_EH_BUDGET_SOLVES))
     log_queue = log_queue or queue.SimpleQueue()
 
+    if store is not None:
+        for key in SIBLING_STORE_KEYS + (report_mod.EH_REPORT_STORE_KEY, "eh_study_solve"):
+            store.pop(key, None)
+
     # Private network: pack overlay + ENS solve never touch the shared one.
     # Copied under the network's lock so an edit in flight cannot tear it;
     # every later read (including the DSR preflight) is of the copy.
@@ -1470,11 +1474,6 @@ def run_eh_study(
         live, network = network, network.copy()
         if on_copy_locked is not None:
             on_copy_locked(live)
-
-    # After the copy's hold, so a refusal there leaves the store as it was.
-    if store is not None:
-        for key in SIBLING_STORE_KEYS + (report_mod.EH_REPORT_STORE_KEY, "eh_study_solve"):
-            store.pop(key, None)
     # The copy is this study's alone now, so it is read outside the shared lock,
     # and every stage locks it with a lock of its own (template-e2e 12 (b)): a
     # solve holds the lock it is given for its whole build, solve and restore,
