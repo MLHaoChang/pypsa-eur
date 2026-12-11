@@ -8,6 +8,7 @@ A successful return with a wrong read-back is not completed, and an absent or
 unreadable store never reads verified.
 """
 
+import json
 import threading
 import time
 
@@ -15,7 +16,7 @@ import pytest
 from fastapi import HTTPException
 
 from db.models import SolveJobRow
-from harness import effect_map, outcomes
+from harness import effect_map, job_readback, outcomes
 from services import campus_electrical_service as ce
 from services import campus_island_cuts as cic
 from services import campus_island_tuning as cit
@@ -388,3 +389,270 @@ class TestCancel:
         _db, _user, project = hub
         registry.pop(keyer(project), None)
         assert _verdict(_note(tool))["outcome"] == "failed"
+
+
+# ── apply_gfm: the planned files and the applied record ─────────────────────
+
+CHANGE = {"unit": "u1", "field": "droop", "from": 1, "to": 2}
+
+
+def _fake_plan(project, monkeypatch):
+    """A plan the service would make, with paths inside the project."""
+    base = ce.campus_dir(project)
+    base.mkdir(parents=True, exist_ok=True)
+    plan = {
+        "sidecar_path": base / "island.json",
+        "sidecar_text": '{"units": {"a": 1}}',
+        "campus_path": base / ce.CAMPUS_FILE,
+        "campus_text": "campus: new\n",
+        "study_path": base / "island_study.json",
+        "old_sidecar": "{}",
+        "changes": [CHANGE],
+    }
+    monkeypatch.setattr(cit, "_plan_apply", lambda _p: plan)
+    plan["study_path"].write_text("old")
+    return plan
+
+
+def _apply(
+    project, plan, *, sidecar=None, campus=None, keep_study=False, record=(CHANGE,)
+):
+    plan["sidecar_path"].write_text(
+        plan["sidecar_text"] if sidecar is None else sidecar
+    )
+    plan["campus_path"].write_text(plan["campus_text"] if campus is None else campus)
+    if not keep_study:
+        plan["study_path"].unlink(missing_ok=True)
+    if record is not None:
+        (plan["sidecar_path"].parent / cit.APPLIED_FILE).write_text(
+            json.dumps({"changes": list(record)})
+        )
+
+
+def test_an_applied_setting_with_every_planned_file_is_completed(hub, monkeypatch):
+    _db, _user, project = hub
+    plan = _fake_plan(project, monkeypatch)
+    note = _note("campus_apply_gfm_settings")
+    _apply(project, plan)
+    assert _verdict(note)["outcome"] == "completed"
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        {"sidecar": "{}"},
+        {"campus": "campus: old\n"},
+        {"keep_study": True},
+        {"record": None},
+        {"record": ()},
+    ],
+    ids=["sidecar", "campus", "study_kept", "no_record", "record_misses_change"],
+)
+def test_an_apply_with_a_wrong_or_missing_part_is_not_completed(
+    hub, monkeypatch, kwargs
+):
+    _db, _user, project = hub
+    plan = _fake_plan(project, monkeypatch)
+    note = _note("campus_apply_gfm_settings")
+    _apply(project, plan, **kwargs)
+    assert _verdict(note)["outcome"] != "completed"
+
+
+def test_an_apply_that_wrote_nothing_is_failed(hub, monkeypatch):
+    _db, _user, project = hub
+    plan = _fake_plan(project, monkeypatch)
+    note = _note("campus_apply_gfm_settings")
+    assert _verdict(note)["outcome"] == "failed"
+    assert plan["study_path"].exists()
+
+
+def test_an_apply_the_service_refuses_reads_failed(hub, monkeypatch):
+    _db, _user, project = hub
+
+    def refuse(_p):
+        raise HTTPException(status_code=409, detail="no recommendation")
+
+    monkeypatch.setattr(cit, "_plan_apply", refuse)
+    assert _verdict(_note("campus_apply_gfm_settings"))["outcome"] == "failed"
+
+
+# ── start_milp: run_milp basis and the registry record ──────────────────────
+
+
+def _milp_inputs(project, monkeypatch, names=("a.csv", "b.csv")):
+    d = ce.campus_dir(project)
+    run = d / "run"
+    run.mkdir(parents=True, exist_ok=True)
+    for n in names:
+        (run / n).write_text(f"data {n}")
+    monkeypatch.setattr(ce, "_milp_inputs", lambda: tuple(names))
+    return d
+
+
+def _settings(project, **given):
+    from routers.campus_electrical import RunSettings
+
+    return ce._settings(
+        RunSettings(**given).model_dump(), ce.profiles(project), project
+    )
+
+
+def _milp_record(project, started=None):
+    ce._MILP_JOBS[ce._milp_key(project)] = _record(project, started=started)
+
+
+def test_a_milp_start_with_the_requested_basis_and_a_new_record_is_completed(
+    hub, monkeypatch
+):
+    _db, _user, project = hub
+    d = _milp_inputs(project, monkeypatch)
+    note = _note("campus_start_milp")
+    ce._prepare_milp_dir(d, _settings(project))
+    _milp_record(project)
+    assert _verdict(note)["outcome"] == "completed"
+
+
+def test_a_milp_start_with_other_settings_is_not_completed(hub, monkeypatch):
+    _db, _user, project = hub
+    d = _milp_inputs(project, monkeypatch)
+    note = _note("campus_start_milp")
+    ce._prepare_milp_dir(d, {**_settings(project), "k": 99})
+    _milp_record(project)
+    assert _verdict(note)["outcome"] != "completed"
+
+
+def test_a_milp_start_whose_copied_input_changed_is_not_completed(hub, monkeypatch):
+    _db, _user, project = hub
+    d = _milp_inputs(project, monkeypatch)
+    note = _note("campus_start_milp")
+    ce._prepare_milp_dir(d, _settings(project))
+    (d / ce.MILP_SUBDIR / "a.csv").write_text("tampered")
+    _milp_record(project)
+    assert _verdict(note)["outcome"] != "completed"
+
+
+def test_a_milp_start_with_an_old_record_is_not_completed(hub, monkeypatch):
+    _db, _user, project = hub
+    d = _milp_inputs(project, monkeypatch)
+    ce._MILP_JOBS[ce._milp_key(project)] = _record(project, state="done", started=1.0)
+    note = _note("campus_start_milp")
+    ce._prepare_milp_dir(d, _settings(project))
+    assert _verdict(note)["outcome"] != "completed"
+
+
+def test_a_milp_start_that_prepared_nothing_is_failed(hub, monkeypatch):
+    _db, _user, project = hub
+    _milp_inputs(project, monkeypatch)
+    note = _note("campus_start_milp")
+    assert _verdict(note)["outcome"] == "failed"
+
+
+# ── unreadable stores, refused calls, a handler that raised ─────────────────
+
+
+def _raised(note):
+    return outcomes.project_raised(note)
+
+
+def test_an_unreadable_cuts_file_is_uncertain_never_verified(hub, monkeypatch):
+    _db, _user, project = hub
+    _cuts(project)
+    note = _remove()
+    cic._write(project, {"cuts": [OTHER], "trials": [{"trial": 1}]})
+
+    monkeypatch.setattr(
+        job_readback, "_read", lambda path: (_ for _ in ()).throw(PermissionError("x"))
+    )
+    verdict = _verdict(note)
+    assert verdict["outcome"] == "uncertain"
+    assert verdict["reason"] == "readback_failed"
+
+
+def test_an_unreadable_queue_is_uncertain(hub, monkeypatch):
+    _db, user, project = hub
+    monkeypatch.setattr(ce, "run", fake_run([]))
+    note = _note("campus_run_study", k=2, pf=0.95)
+    ce.enqueue_run(project, {"k": 2, "pf": 0.95}, user)
+    monkeypatch.setattr(
+        job_readback, "_rows", lambda key: (_ for _ in ()).throw(OSError("db"))
+    )
+    assert _verdict(note)["outcome"] == "uncertain"
+
+
+def test_a_removal_of_a_cut_that_is_not_there_changes_nothing_and_reads_failed(hub):
+    _db, _user, project = hub
+    _cuts(project, cuts=(OTHER,))
+    note = _remove()
+    assert note.get("refused")
+    assert _verdict(note)["outcome"] == "failed"
+
+
+def test_a_refused_call_that_changed_the_store_is_uncertain(hub):
+    _db, _user, project = hub
+    _cuts(project, cuts=(OTHER,))
+    note = _remove()
+    cic._write(project, {"cuts": [], "trials": []})
+    assert _verdict(note)["outcome"] == "uncertain"
+
+
+def test_a_removal_that_raised_with_the_file_untouched_is_failed(hub):
+    _db, _user, project = hub
+    _cuts(project)
+    note = _remove()
+    assert _raised(note)["outcome"] == "failed"
+
+
+def test_a_removal_that_raised_after_writing_is_uncertain(hub):
+    _db, _user, project = hub
+    _cuts(project)
+    note = _remove()
+    cic._write(project, {"cuts": [OTHER], "trials": []})
+    assert _raised(note)["outcome"] == "uncertain"
+
+
+def test_a_queue_call_that_raised_with_no_new_row_is_failed(hub):
+    note = _note("campus_run_study", k=2)
+    assert _raised(note)["outcome"] == "failed"
+
+
+def test_a_queue_call_that_raised_after_queueing_is_uncertain(hub, monkeypatch):
+    _db, user, project = hub
+    monkeypatch.setattr(ce, "run", fake_run([]))
+    note = _note("campus_run_study", k=2)
+    ce.enqueue_run(project, {"k": 2}, user)
+    assert _raised(note)["outcome"] == "uncertain"
+
+
+def test_a_cancel_that_raised_with_the_registry_untouched_is_failed(hub):
+    _db, _user, project = hub
+    cic._JOBS[cic._job_key(project)] = _record(project)
+    note = _note("campus_cancel_island_cuts")
+    assert _raised(note)["outcome"] == "failed"
+
+
+def test_a_job_start_that_raised_with_nothing_changed_is_failed(hub, monkeypatch):
+    _db, _user, project = hub
+    _milp_inputs(project, monkeypatch)
+    assert _raised(_note("campus_start_milp"))["outcome"] == "failed"
+
+
+def test_an_apply_that_raised_with_nothing_written_is_failed(hub, monkeypatch):
+    _db, _user, project = hub
+    _fake_plan(project, monkeypatch)
+    assert _raised(_note("campus_apply_gfm_settings"))["outcome"] == "failed"
+
+
+def test_no_note_is_uncertain():
+    assert job_readback.classify(None, None)["reason"] == "no_submission"
+    assert (
+        job_readback.classify({"tool": "x", "error": True}, {})["outcome"]
+        == "uncertain"
+    )
+
+
+def test_a_queue_tool_adds_nothing_extra(hub, monkeypatch):
+    _db, user, project = hub
+    monkeypatch.setattr(ce, "run", fake_run([]))
+    note = _note("campus_run_study", k=2)
+    ce.enqueue_run(project, {"k": 2}, user)
+    assert "paths_extra" not in _verdict(note)
