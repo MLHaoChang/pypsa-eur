@@ -34,7 +34,8 @@ export function productWords(p: Pick<ReserveProduct, 'kind' | 'direction'>): str
 }
 
 /** `productWords`, told apart when two products read alike: " · 1", " · 2" in config order. */
-export function productName(p: ReserveProduct, all: ReserveProduct[]): string {
+type Named = Pick<ReserveProduct, 'id' | 'kind' | 'direction'>
+export function productName(p: Named, all: Named[]): string {
   const words = productWords(p)
   const same = all.filter(q => productWords(q) === words)
   return same.length > 1 ? `${words} · ${same.findIndex(q => q.id === p.id) + 1}` : words
