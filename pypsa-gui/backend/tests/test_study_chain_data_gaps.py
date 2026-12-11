@@ -526,3 +526,11 @@ def test_an_unreadable_row_has_one_plain_label_and_no_exception_text():
     ]
     assert r["label"] == "Run assumptions" and r["shown"] == ""
     assert "Error" not in r["label"] + r["source"]
+
+
+def test_values_share_one_format_and_labels_are_sentence_case():
+    assert data_gaps._shown(80.123456, "EUR/MWh") == "80.12 EUR/MWh"
+    assert data_gaps._shown(3, "MW") == "3 MW"
+    assert data_gaps._shown(True) == "yes"
+    assert data_gaps._sentence("grid price") == "Grid price"
+    assert data_gaps._sentence("PUE at design") == "PUE at design"

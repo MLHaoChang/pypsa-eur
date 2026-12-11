@@ -81,6 +81,12 @@ export function outOfView(input: ConditionInput): Map<string, string | null> {
     && !isRenewableCarrier(fs.carrier || (current.carrier as string | undefined) || '')) {
     out.set('curtailment_cost', 'Shown when the energy type is wind, solar or another renewable')
   }
+  if (component === 'Link') {
+    for (const k of [2, 3, 4]) {
+      const bus = fs[`bus${k}`] ?? (current[`bus${k}`] as string | undefined) ?? ''
+      if (!bus.trim()) out.set(`efficiency${k}`, `Shown when bus${k} is set`)
+    }
+  }
   const levels = LEVEL_FIELDS[component]
   if (levels) {
     const carriers = component === 'Bus' ? [fs.carrier ?? ''] : PORTS.map(p => busCarrier(fs[p] ?? ''))

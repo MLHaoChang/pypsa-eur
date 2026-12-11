@@ -58,3 +58,14 @@ describe('outOfView', () => {
     expect(outOfView(input('Transformer', {})).get('bus0')).toBeNull()
   })
 })
+
+describe('Link extra ports', () => {
+  it('puts efficiency2 out of view until bus2 is set', () => {
+    const none = outOfView(input('Link', { bus0: 'a', bus1: 'b', efficiency2: '1' }))
+    expect(none.get('efficiency2')).toBe('Shown when bus2 is set')
+    expect(none.get('efficiency3')).toBe('Shown when bus3 is set')
+    const set = outOfView(input('Link', { bus0: 'a', bus1: 'b', bus2: 'h', efficiency2: '0.4' }))
+    expect(set.has('efficiency2')).toBe(false)
+    expect(set.has('efficiency3')).toBe(true)
+  })
+})
