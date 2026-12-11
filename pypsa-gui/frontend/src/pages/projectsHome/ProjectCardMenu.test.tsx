@@ -145,7 +145,8 @@ describe('DeleteProjectDialog', () => {
     api.del.mockRejectedValueOnce({ response: { status: 409, data: { detail: { error_kind: 'descendants_exist', descendants: ['Kid'] } } } })
     wrap(<DeleteProjectDialog project={P} onClose={vi.fn()} />)
     fireEvent.click(screen.getByRole('button', { name: 'Delete' }))
-    expect(await screen.findByText(/has children/)).toBeTruthy()
+    // Exact: a project that is not open gets no open-project sentence (te 60).
+    expect(await screen.findByText("'Alpha' has children. Delete it and all of them?")).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Delete all' })).toBeTruthy()
   })
   it('the cascade confirm for the open project says its study stops (UX (46))', async () => {
