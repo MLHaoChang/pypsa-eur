@@ -133,6 +133,7 @@ export const fmtWater = (m3: number): string => Math.round(m3).toLocaleString('e
  *  that reads as measured on a dry plant. */
 export const showsWater = (p: CoolingPlantPeriod): boolean => p.type === 'evaporative' && p.water_modelled
 
-export const RUN_FIRST = 'Run the study to see PUE and water use'
+/** Before a solve: names the run the Out of date button starts (`OUT_OF_DATE_ACTION`), per mode (UX 45). */
+export const runFirst = (action: string): string => `${action} to see PUE and water use`
 export const ESTIMATE_LINE = 'Estimate before the solve: storage not yet dispatched'
 export const FROM_LAST_SOLVE = 'From the last solve'

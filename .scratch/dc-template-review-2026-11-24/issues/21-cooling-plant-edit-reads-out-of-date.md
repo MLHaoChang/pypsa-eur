@@ -18,7 +18,7 @@ clears the solve (`clear_dispatch`). The plant's read route then returns `run_st
 reads the optimisation as `not_run` (no dispatch), not `stale`
 (`backend/tests/test_dc_cooling_plant_ui_states.py`). So the section-5 results block, which uses the
 flow's stale flag (`useStaleRunKinds`) to tell an edited project from a never-solved one, shows the
-not-run line "Run the study to see PUE and water use" after an edit. Review-ux (ag) wants
+not-run line ("Run the optimisation to see PUE and water use") after an edit. Review-ux (ag) wants
 "Out of date: the inputs changed after the last run. Run again to see the figures." there.
 
 ## Acceptance criteria

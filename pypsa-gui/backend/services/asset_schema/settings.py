@@ -825,7 +825,7 @@ SETTINGS: tuple[Setting, ...] = (
         "dc_cooling",
         _s(
             "water_l_per_mwh_th",
-            "Water use (WUE) per heat rejected",
+            "Water per MWh of heat rejected",
             "Evaporative only: litres of water per MWh of heat rejected.",
             unit="L/MWh (thermal)",
             depth="advanced",

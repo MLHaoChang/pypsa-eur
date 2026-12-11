@@ -295,7 +295,7 @@
     "storage_loss_per_h": "Storage loss",
     "storage_mwh_th": "Storage size",
     "type": "Cooling",
-    "water_l_per_mwh_th": "Water use (WUE) per heat rejected",
+    "water_l_per_mwh_th": "Water per MWh of heat rejected",
     "water_price_eur_per_m3": "Water price",
     "wet_bulb_depression_k": "Wet bulb below air temperature by"
   },

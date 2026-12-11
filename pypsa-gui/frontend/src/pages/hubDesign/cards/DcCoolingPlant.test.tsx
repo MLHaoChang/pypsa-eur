@@ -56,6 +56,7 @@ beforeEach(() => {
   ui.currentProject = 'Site A'
   ui.readOnly = false
   flow.stale = []
+  ui.uiMode = 'guided'
   withCooling(undefined)
   campus.setDcLoad.mockResolvedValue({ spec: BASE, series_changed: true })
   campus.getDcCoolingPlant.mockResolvedValue(view())
@@ -121,7 +122,7 @@ describe('Expert cooling plant', () => {
     withCooling({ type: 'dry' })
     renderIt(<DcCoolingPlantBlock expert />)
     await screen.findByLabelText('Chiller efficiency (COP)')
-    for (const label of ['Water price', 'Water use (WUE) per heat rejected', 'Storage loss', 'Storage size']) {
+    for (const label of ['Water price', 'Water per MWh of heat rejected', 'Storage loss', 'Storage size']) {
       expect(screen.queryByLabelText(label)).toBeNull()
     }
   })
@@ -158,8 +159,18 @@ describe('cooling plant results', () => {
     campus.getDcCoolingPlant.mockResolvedValue(view({ basis: 'unsolved', run_state: null }))
     renderIt(<DcCoolingPlantResults />)
     expect((await screen.findByTestId('cooling-results-before-solve')).textContent)
-      .toBe('Run the study to see PUE and water use.')
+      .toBe('Run the optimisation to see PUE and water use.')
     expect(screen.queryByTestId('cooling-tile-pue')).toBeNull()
+  })
+
+  it('before a solve in Expert: names the run the Out of date button starts there', async () => {
+    withCooling({ type: 'evaporative' })
+    ui.uiMode = 'expert'
+    campus.getDcCoolingPlant.mockResolvedValue(view({ basis: 'unsolved', run_state: null }))
+    renderIt(<DcCoolingPlantResults />)
+    expect((await screen.findByTestId('cooling-results-before-solve')).textContent)
+      .toBe('Run the solve to see PUE and water use.')
+    ui.uiMode = 'guided'
   })
 
   it('after an edit that withheld the figures: the out-of-date sentence, never the not-run line', async () => {

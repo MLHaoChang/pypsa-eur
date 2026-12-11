@@ -10,7 +10,7 @@ import { campusApi, errorText, type CoolingPlantSpec } from '../../../api/campus
 import { AssumedChip, AssumedOnlyKey, DEFAULT_VALUE_KEY } from '../../../components/AssumedChip'
 import { CHART_HEIGHT, ChartFrame, ChartSourceProvider } from '../../../components/charts/chartTheme'
 import { Btn, PageSection, Seg, StatCard } from '../../../components/PageKit'
-import ResultsOutOfDate from '../../../components/ResultsOutOfDate'
+import ResultsOutOfDate, { OUT_OF_DATE_ACTION } from '../../../components/ResultsOutOfDate'
 import { useStaleRunKinds } from '../../../hooks/useStaleRunKinds'
 import { useUIStore } from '../../../store/uiStore'
 import { openCoolingPlantInExpert } from '../../../layout/flowNavigation'
@@ -20,7 +20,7 @@ import { invalidateNetworkQueries } from '../../../utils/projectActions'
 import { CHART_AXIS, CHART_GRID, CHART_TOOLTIP, timeAxis, yAxisLabel } from '../../results/shared'
 import {
   AUTO_SIZED, COOLING_FIELD, COOLING_MODE_HINT, COOLING_MODE_OPTIONS, COOLING_TITLE, COOLING_TYPE_FIELD,
-  FROM_LAST_SOLVE, GUIDED_FIELDS, RUN_FIRST, STORAGE_FIELD, STORAGE_ON_DEFAULT_MWH, STORAGE_OPTIONS,
+  FROM_LAST_SOLVE, GUIDED_FIELDS, runFirst, STORAGE_FIELD, STORAGE_ON_DEFAULT_MWH, STORAGE_OPTIONS,
   changes, coolingRefusal, expertFields, fmtPue, fmtWater, fmtWue, isAssumed, modeOf, parseField, showsWater, shown, withField,
   type CoolingField, type CoolingMode,
 } from '../coolingPlantForm'
@@ -142,12 +142,13 @@ export function DcCoolingPlantResults() {
   // An edit that clears the solve (a plant change does) leaves no figures: the flow's stale flag tells
   // that from a project never solved (review-ux (ag)).
   const stale = useStaleRunKinds().includes('Optimisation')
+  const guided = useUIStore(s => s.uiMode) !== 'expert'
   if (!stored || !q.data?.plant) return null
   const view = q.data
   if (view.run_state == null) {
     return stale
       ? <div data-testid="cooling-results-withheld"><ResultsOutOfDate /></div>
-      : <p data-testid="cooling-results-before-solve" className="text-xs text-muted">{RUN_FIRST}.</p>
+      : <p data-testid="cooling-results-before-solve" className="text-xs text-muted">{runFirst(OUT_OF_DATE_ACTION[guided ? 'guided' : 'expert'])}.</p>
   }
   const periods = Object.entries(view.plant.periods)
   const many = periods.length > 1
@@ -174,7 +175,8 @@ export function DcCoolingPlantResults() {
           <ResponsiveContainer width="100%" height={CHART_HEIGHT.sm}>
             <LineChart data={data} margin={{ top: 18, right: 16, left: 0, bottom: 0 }}>
               <CartesianGrid {...CHART_GRID} />
-              <XAxis dataKey="t" {...CHART_AXIS} minTickGap={40} {...timeAxis(data.length)} />
+              <XAxis dataKey="t" {...CHART_AXIS} minTickGap={40} {...timeAxis(data.length)} height={34}
+                label={{ value: 'Hour', position: 'insideBottom', offset: 0, fontSize: 10.5, fill: 'var(--color-axis)' }} />
               <YAxis {...CHART_AXIS} domain={['auto', 'auto']} label={yAxisLabel('PUE')} />
               <Tooltip {...CHART_TOOLTIP} />
               <Line type="monotone" dataKey="pue" name="PUE" stroke="var(--color-series-1)" dot={false}
