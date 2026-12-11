@@ -1,4 +1,4 @@
-Status: ready-for-agent
+Status: wontfix
 
 # Tool fragments: the tools left in the monolith, and two missing chat phrases
 
@@ -58,3 +58,5 @@ Triage 2026-12-01: the splice-order plan for the interleaved tools is not done; 
 **2026-12-08** Owner decision FRAG03-SMALL-1: small items only (the two missing chat phrases and the lock test); no tool-list reorder.
 
 **2026-12-08** Done in the small PR (FRAG03-SMALL-1): both phrases added, PHRASE_GAPS emptied, lock test added. The splice-order plan for the interleaved tools stays open.
+
+**2026-12-11** Coordinator: closed as wontfix. What is left is the splice-order plan for the interleaved tools, and owner decision FRAG03-SMALL-1 rules out the tool-list reorder.

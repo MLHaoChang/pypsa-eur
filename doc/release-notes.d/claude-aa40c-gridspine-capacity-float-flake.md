@@ -1,0 +1,1 @@
+* Fix(pypsa-gui): The gridspine read-back no longer reads a capacity or connection table as "another row changed" when the service's own CSV re-write moves an untouched value by one floating-point step (a solve-dependent CI flake).

@@ -70,8 +70,15 @@ def front_edited_since(record) -> bool | None:
     edited = edited_since(record)
     if edited is not False:
         return edited
-    basis = (record.get("result") or {}).get("sidecar_digests")
-    project_dir = record.get("project_dir")
+    return sidecars_changed(
+        record.get("project_dir"), (record.get("result") or {}).get("sidecar_digests")
+    )
+
+
+def sidecars_changed(project_dir, basis) -> bool | None:
+    """Whether a solve sidecar in ``project_dir`` differs from ``basis`` (the
+    digests ``_snapshot_sidecars`` returned): False for a project with no
+    directory, None when there is no basis or the files cannot be read."""
     if basis is None or not project_dir:
         return None if project_dir else False
     try:

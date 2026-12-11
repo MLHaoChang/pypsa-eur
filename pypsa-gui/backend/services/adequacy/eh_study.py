@@ -521,14 +521,23 @@ def certification_verdict(*, lole_ci, target_h: float | None,
     if below_floor(target_h, resolution_floor_h):
         # template-e2e 21: per year, as the goal is set, with the fewest draws
         # that resolve it.
+        # template-e2e 42: past the MC's draws cap no count can be set, so the
+        # note names the cap, not the count.
+        from services.adequacy.mc import MAX_DRAWS
+
         years = float(horizon_years) if horizon_years else 1.0
         need = min_draws_to_resolve(resolution_floor_h, n_samples, target_h)
+        if need is None:
+            tail = "no draw count resolves a zero target"
+        elif need > MAX_DRAWS:
+            tail = (f"even {MAX_DRAWS} draws (the most allowed) could not "
+                    "resolve it")
+        else:
+            tail = f"at least {need} draws resolve it"
         return "inconclusive", (
             f"target {target_h / years:g} h/yr is below the MC resolution "
             f"floor {float(resolution_floor_h) / years:g} h/yr at "
-            f"{n_samples} draw{'' if n_samples == 1 else 's'}: " + (
-                f"at least {need} draws resolve it" if need is not None
-                else "no draw count resolves a zero target"))
+            f"{n_samples} draw{'' if n_samples == 1 else 's'}: " + tail)
     if hi <= target_h:
         return "pass", None
     if lo > target_h:
@@ -1396,8 +1405,16 @@ def run_eh_study(
     mc_cov_target: float | None = None,
     on_private_copy=None,
     on_solves=None,
+    on_copy_locked=None,
 ) -> ReferenceDesignReport:
     """Synchronous EH study driver (HTTP worker: ``eh_study_runner``).
+
+    ``on_copy_locked(live_network)``, when given, runs inside the same hold
+    of ``lock`` that makes the private copy, right after the copy and before
+    any stage runs (template-e2e 12): the runner captures the
+    project's edit counter there, so an edit is in both the copy and the
+    revision or in neither. An exception it raises ends the study; the
+    store is already cleared by then, as for any study that started (P31 S-1).
 
     ``on_private_copy(network)``, when given, reads the study's private copy
     right after it is made, outside the shared network lock (the runner
@@ -1463,7 +1480,9 @@ def run_eh_study(
     # every later read (including the DSR preflight) is of the copy.
     with lock:
         _detach_solver_model(network)
-        network = network.copy()
+        live, network = network, network.copy()
+        if on_copy_locked is not None:
+            on_copy_locked(live)
     # The copy is this study's alone now, so it is read outside the shared lock,
     # and every stage locks it with a lock of its own (template-e2e 12 (b)): a
     # solve holds the lock it is given for its whole build, solve and restore,

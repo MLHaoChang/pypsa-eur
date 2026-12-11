@@ -40,6 +40,7 @@ from __future__ import annotations
 
 import json
 import math
+import os
 import subprocess
 
 import pytest
@@ -151,21 +152,35 @@ def test_the_recorded_verdict_is_the_plans_judging_record():
                  "skipped_options": ["bess_2h", "bess_4h"]}
 
 
+def _is_ancestor(commit: str, head: str) -> int:
+    return subprocess.run(["git", "merge-base", "--is-ancestor", commit, head],
+                          cwd=REC._BACKEND, capture_output=True).returncode
+
+
 def test_the_recording_commit_predates_wp1():
     commit = _frozen()["provenance"]["commit"]
     try:
         head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=REC._BACKEND,
                               capture_output=True, text=True, check=True).stdout.strip()
-        anc = subprocess.run(["git", "merge-base", "--is-ancestor", commit, head],
-                             cwd=REC._BACKEND, capture_output=True)
-    except (OSError, subprocess.CalledProcessError):
-        pytest.skip("no git checkout to check ancestry in")
-    # `--is-ancestor` exits 1 for "not an ancestor" and 128 when it cannot
-    # resolve the commit: CI's shallow checkout (actions/checkout, depth 1)
-    # does not hold the recording commit, so there is nothing to compare.
-    if anc.returncode == 128:
-        pytest.skip(f"{commit} is not in this clone (shallow checkout)")
-    assert anc.returncode == 0, f"{commit} is not an ancestor of HEAD {head}"
+        rc = _is_ancestor(commit, head)
+        # `--is-ancestor` exits 1 for "not an ancestor" and 128 when it cannot
+        # resolve the commit: a shallow checkout (actions/checkout, depth 1)
+        # does not hold the recording commit. Fetch the history and retry.
+        if rc == 128:
+            subprocess.run(["git", "fetch", "--quiet", "--unshallow", "origin"],
+                           cwd=REC._BACKEND, capture_output=True, timeout=300)
+            subprocess.run(["git", "fetch", "--quiet", "origin", commit],
+                           cwd=REC._BACKEND, capture_output=True, timeout=300)
+            rc = _is_ancestor(commit, head)
+    except (OSError, subprocess.SubprocessError):
+        rc = None
+    if rc is None or rc == 128:
+        # A check that cannot run must not read as green on CI.
+        reason = f"{commit} cannot be resolved in this clone, even after a fetch"
+        if os.environ.get("CI"):
+            pytest.fail(reason)
+        pytest.skip(reason)
+    assert rc == 0, f"{commit} is not an ancestor of HEAD {head}"
 
 
 # ── 2. the numbers still reproduce ───────────────────────────────────────

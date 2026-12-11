@@ -13,7 +13,7 @@ import { networkApi } from '../../../api/network'
 import type { CommercialConfig, ReserveProduct } from '../../../api/types'
 import MarketPackCard, { FOLD_AT } from './MarketPackCard'
 import NoBackupChecklist from './NoBackupChecklist'
-import { productWords, refusalText, valueWords } from './marketPackWords'
+import { productName, productWords, refusalText, valueWords } from './marketPackWords'
 import { AxiosError } from 'axios'
 import { expectAllButtonsNamed } from '../../../test-utils/accessibleName'
 
@@ -447,6 +447,9 @@ describe('MarketPackCard: links and plain words (UX 3 on #1938)', () => {
   })
 
   it('reads an unknown code as a plain fallback, never the code', () => {
+    const twin = (id: string) => ({ id, kind: 'tertiary', direction: 'up' }) as never
+    expect(productName(twin('a'), [twin('a'), twin('b')])).toBe('Tertiary reserve (up) · 1')
+    expect(productName(twin('b'), [twin('a'), twin('b')])).toBe('Tertiary reserve (up) · 2')
     expect(productWords({ kind: 'weird_kind' as never, direction: 'sideways' as never })).toBe('Reserve product')
     expect(valueWords('weird_kind', 'kind')).toBe('another kind')
     expect(valueWords('sideways', 'direction')).toBe('another direction')

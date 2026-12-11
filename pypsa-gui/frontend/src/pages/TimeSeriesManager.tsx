@@ -748,7 +748,7 @@ function LoadItem({
       <button onClick={onClick} className="flex-1 min-w-0 flex items-center gap-2 text-left">
         {has ? <CheckCircle2 size={13} className="shrink-0 text-success" /> : <Circle size={13} className="shrink-0 text-muted" />}
         <div className="flex-1 min-w-0">
-          <p className={`text-xs font-medium truncate ${selected ? 'text-accent' : 'text-text'}`}>{load.name}</p>
+          <p className={`text-xs font-medium truncate ${selected ? 'text-accent' : 'text-text'}`} title={load.name}>{load.name}</p>
           <p className="text-[10px] text-muted truncate">{load.bus}</p>
         </div>
         {has && meta.has_profile && <span className="text-[9px] text-success font-mono shrink-0">{meta.rows}h</span>}
@@ -1905,7 +1905,7 @@ export default function TimeSeriesManager() {
       <div className="flex flex-1 min-h-0 overflow-hidden">
 
         {/* Left: component list */}
-        <div className="w-56 shrink-0 border-r border-border flex flex-col overflow-hidden">
+        <div className="w-72 shrink-0 border-r border-border flex flex-col overflow-hidden">
           <div className="px-3 py-2 border-b border-border shrink-0">
             <p className="text-xs font-semibold text-text">
               {activeTab === 'loads'

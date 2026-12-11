@@ -446,16 +446,21 @@ def _facility_unserved(n, solve) -> pd.Series:
 
 def _it_periods(n, solve) -> pd.DataFrame:
     """DC 03's read, the only IT reader (LO-10), on the facility's unserved MW of this solve."""
+    from services.dc_cooling_plant import CoolingPlantUnreadable
     from services.dc_it_energy import it_energy
 
     spec, timezone = solve.dc
-    periods = it_energy(
-        spec,
-        n.snapshots,
-        n.snapshot_weightings.generators,
-        _facility_unserved(n, solve),
-        timezone=timezone,
-    ).periods
+    try:
+        periods = it_energy(
+            spec,
+            n.snapshots,
+            n.snapshot_weightings.generators,
+            _facility_unserved(n, solve),
+            timezone=timezone,
+        ).periods
+    except CoolingPlantUnreadable as exc:
+        # DC 13: the plant's hourly PUE, never the design curve in its place.
+        raise _Unread("cooling_plant_unreadable") from exc
     keys = _periods(n)
     if len(periods) != len(keys):
         raise _Unread("it_energy_periods_mismatch")

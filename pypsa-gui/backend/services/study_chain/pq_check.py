@@ -110,15 +110,46 @@ def _positive(value: Any) -> float | None:
 # ── the emission set ─────────────────────────────────────────────────────────
 
 
-def template_emission_set(spec, aux_share: float) -> list[dict]:
+def _plant_overhead_mw(spec, timezone: str | None) -> float:
+    """With the cooling plant on (DC 13): the largest hourly facility less IT MW
+    of any phase, each phase's plant with no storage dispatch over a full year
+    of hours on the template's clock; ``CoolingPlantUnreadable`` when the
+    plant's figures cannot be computed."""
+    from services import dc_cooling_plant
+    from services.dc_load_profile import _basis_snapshots
+
+    snapshots = _basis_snapshots(spec)
+    peaks = []
+    for index, phase in enumerate(spec.phases):
+        it, facility = dc_cooling_plant.no_storage_parts(
+            spec, index, snapshots, phase.it_mw, timezone
+        )
+        peaks.append(float((facility - it).max()))
+    return max(peaks)
+
+
+def template_emission_set(
+    spec, aux_share: float, *, timezone: str | None = None
+) -> list[dict]:
     """The DC load's default emission set from its load spec
     (``DataCentreLoadSpec``) and the hires settings' ``aux_share``. The UPS
     rectifiers carry the largest phase's IT MW and the UPS and distribution
     losses; the non-IT overhead at design PUE is cooling drives (1 -
     ``aux_share``) and auxiliary load (``aux_share``), as ``dc_hires_load``
-    splits it. Every row carries its source."""
+    splits it. Every row carries its source. With the cooling plant on (DC 13)
+    the overhead is the plant's peak hourly overhead with no storage
+    (``_plant_overhead_mw`` on the ``timezone`` clock), never the PUE at
+    design; ``CoolingPlantUnreadable`` when it cannot be computed."""
     it_mw = max(p.it_mw for p in spec.phases)
-    overhead = (spec.pue_at_design - 1.0) * it_mw
+    if getattr(spec, "cooling", None) is None:
+        overhead = (spec.pue_at_design - 1.0) * it_mw
+        basis = "non-IT overhead at design PUE"
+    else:
+        overhead = _plant_overhead_mw(spec, timezone)
+        basis = (
+            "non-IT overhead as the cooling plant's peak hourly overhead with no "
+            "storage (the largest of any phase)"
+        )
     share = float(aux_share)
     _need(
         math.isfinite(share) and 0.0 <= share <= 1.0,
@@ -139,7 +170,7 @@ def template_emission_set(spec, aux_share: float) -> list[dict]:
             "Cooling drives",
             (1.0 - share) * overhead,
             "6-pulse",
-            "non-IT overhead at design PUE less the auxiliary share; variable-speed drives, "
+            f"{basis} less the auxiliary share; variable-speed drives, "
             "6-pulse with a DC-link choke (assumed topology)",
         ),
         (
@@ -147,7 +178,7 @@ def template_emission_set(spec, aux_share: float) -> list[dict]:
             "Auxiliary load",
             share * overhead,
             "linear",
-            "auxiliary share of the non-IT overhead at design PUE; declared linear (assumed)",
+            f"auxiliary share of the {basis}; declared linear (assumed)",
         ),
     )
     return [

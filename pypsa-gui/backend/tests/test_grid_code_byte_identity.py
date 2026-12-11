@@ -47,10 +47,10 @@ def _takes_project() -> bool:
 
 MASTER = {
     None: {
-        # moved by #2591: SCR requirement text "at the PoC" -> "at the connection point"
-        "scorecard": "d9edeefac398c235cf869cecf7efe5602cbe57f612d882688f0577766367f901",
-        # moved by #2591: SCR requirement text "at the PoC" -> "at the connection point"
-        "chapter": "5d5e8da25294eac75de2b90e83b0d5931630ceb89ba9dcbe8afa367fcd4218aa",
+        # moved by #2600 (THD limit clause wording) and #2591 (SCR text "at the PoC" -> "at the connection point")
+        "scorecard": "93b26c91bbacf2408d2e03984ef0ffaef4fc592b7ca1f98615589e36640715f7",
+        # moved by #2600 (THD limit clause wording) and #2591 (SCR text "at the PoC" -> "at the connection point")
+        "chapter": "b85ab70baeeb723b6be302d96c630186dcf4ed1ca65eee5c78a444bfafda0970",
         "settings": "94c9abea905204f610365f212c1c2a80f2ab3578520fd460813fe1ab5e64b67f",
     },
     "us_ieee2800_nerc": {

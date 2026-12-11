@@ -481,12 +481,12 @@ NON_NETWORK_WRITES = frozenset(
 # declares its postcondition; the file tools read back (campus_file_readback), the rest have no adapter yet.
 EFFECTS = {
     "campus_draft_campus": "read_back",
-    "campus_run_study": "unverified",
+    "campus_run_study": "read_back",
     "campus_set_island_config": "read_back",
     "campus_run_island_study": "read_back",
-    "campus_apply_island_cuts": "unverified",
-    "campus_recommend_gfm_settings": "unverified",
-    "campus_apply_gfm_settings": "unverified",
+    "campus_apply_island_cuts": "read_back",
+    "campus_recommend_gfm_settings": "read_back",
+    "campus_apply_gfm_settings": "read_back",
     "campus_set_library": "read_back",
     "campus_extract_grid_code": "read_back",
 }

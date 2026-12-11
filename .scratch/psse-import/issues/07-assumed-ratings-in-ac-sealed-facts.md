@@ -3,7 +3,7 @@
 
 # The sealed AC branch-loading facts count an assumed rating as a stated one
 
-Status: ready-for-agent
+Status: done
 Model: claude-sonnet-5-5
 Review: GK B
 Blocked by: none
@@ -20,6 +20,6 @@ The AC sealed facts leave an assumed branch out of their above-rating figures, n
 
 ## Acceptance criteria
 
-- [ ] On an imported case14 with one assumed line, the sealed AC above-rating facts exclude it and say so.
-- [ ] With every branch assumed, the AC above-rating fact reads unavailable (`rating_assumed`), not 0.
-- [ ] A network without the marker seals as before (literal pin).
+- [x] On an imported case14 with one assumed line, the sealed AC above-rating facts exclude it and say so.
+- [x] With every branch assumed, the AC above-rating fact reads unavailable (`rating_assumed`), not 0.
+- [x] A network without the marker seals as before (literal pin).
