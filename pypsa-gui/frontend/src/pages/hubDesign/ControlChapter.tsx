@@ -16,6 +16,7 @@ import { withReturnFrom } from '../../layout/flowNavigation'
 import { useUIStore } from '../../store/uiStore'
 import { money } from '../../utils/money'
 import { CAMPUS_KEY } from '../CampusElectricalPanel'
+import CampusControlStrategySection from '../CampusControlStrategySection'
 import { scenarioWords } from '../CampusIslandCutsSection'
 import { ISLAND_REPORT_KEY } from '../CampusIslandSection'
 
@@ -41,6 +42,9 @@ export function controlFindings(report: IslandReport | null | undefined): Contro
 }
 
 const eur = (v: number) => `${v < 0 ? '−' : ''}${money(v, 'EUR')}`
+
+/** The chapter's name, as a unit link's Back pill reads it. */
+const CHAPTER_LABEL = 'Control'
 
 function openIsland(): void {
   withReturnFrom(() => {
@@ -93,6 +97,8 @@ export function ControlChapter() {
       ) : (
         <AddToScope card="control" option="island_checks" testId="hub-chapter-control-out-of-scope" />
       )}
+      {/* The grid-connected control proposal: Results' Grid-forming tab is Expert only. */}
+      {project && <CampusControlStrategySection name={project} backLabel={CHAPTER_LABEL} />}
     </div>
   )
 }

@@ -206,6 +206,18 @@ def _jsonable(value):
     return value
 
 
+def _component_classes(project, names) -> dict:
+    """``{pypsa name: component class}`` of the names found in the project's network, for the
+    frontend's unit opener; a name found in none of these classes is left out."""
+    import pypsa
+
+    with ce._netcdf_lock():
+        n = pypsa.Network(str(ce._network(project)))
+    frames = (("Generator", n.generators), ("StorageUnit", n.storage_units),
+              ("Link", n.links), ("Store", n.stores))
+    return {x: c for x in names for c, f in reversed(frames) if x in f.index}
+
+
 def proposal(project) -> dict:
     """``{state, reason, label, rows, poc, escr_eff, reachable, ledger, missing, k_gfm_assumed}``.
     ``state``: ``not_run`` (no strength table for the last campus run), ``stale`` (the campus
@@ -268,6 +280,10 @@ def proposal(project) -> dict:
     rows = [
         {k: _jsonable(v) for k, v in r.items()} for r in prop.rows.to_dict("records")
     ]
+    names = {r["unit"]: spec["units"].get(r["unit"], {}).get("pypsa_name") for r in rows}
+    classes = _component_classes(project, {x for x in names.values() if x})
+    for r in rows:
+        r.update(pypsa_name=names[r["unit"]], component=classes.get(names[r["unit"]]))
     k_lines = [LINE_K_GFM.format(unit=uid, k=k) for uid, k in assumed]
     out.update(
         state="ready",

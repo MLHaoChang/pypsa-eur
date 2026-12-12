@@ -136,6 +136,12 @@ def test_a_weak_bus_proposes_q_of_v_for_the_gfl_unit_and_keeps_the_island_former
     )  # no rerun (A12-6)
 
 
+def test_a_ready_rows_bess_names_its_pypsa_unit_and_component_class(hub):
+    _run(hub)
+    bess = _row(cst.proposal(hub), _uid(hub, "bess"))
+    assert bess["pypsa_name"] == "bess" and bess["component"] == "StorageUnit"
+
+
 def test_the_ledger_carries_the_remote_credit_line_and_the_assumed_k_gfm_min(hub):
     """P5: the user-facing evidence, pinned by its text."""
     _run(hub)

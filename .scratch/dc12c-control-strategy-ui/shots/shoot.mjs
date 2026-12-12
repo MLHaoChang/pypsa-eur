@@ -61,6 +61,14 @@ const ISLAND = {
 fs.writeFileSync(html, `<!doctype html><html lang="en"><head><meta charset="UTF-8"/><title>h</title>
 <link rel="stylesheet" href="/brand.css" /></head><body><div id="root"></div>
 <script type="module" src="/src/harness12c.tmp.tsx"></script></body></html>`)
+// The island report Guided's Control chapter reads its findings from (generic figures).
+const tbl = (id, columns, rows) => ({ id, group: 'study', title: id, model: 'hub LP', caveat: '', columns, rows, assumed_rows: [] })
+const REPORT = { caveat: '', missing: [], tables: [
+  tbl('costs', ['scenario', 'status', 'objective', 'cost of island capability'],
+    [['baseline (no island rows)', 'ok', 1000000, 0], ['island', 'ok', 1150000, 150000]]),
+  tbl('binding', ['scenario', 'row', 'hours binding', 'sum of duals'], [['island', 'reserve', 3, 12.5]]),
+] }
+
 fs.writeFileSync(tsx, `import { createRoot } from 'react-dom/client'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import './index.css'
@@ -68,13 +76,18 @@ import { useUIStore } from './store/uiStore'
 import CampusControlStrategySection from './pages/CampusControlStrategySection'
 import ControlsBlock from './layout/properties/ControlsBlock'
 const q = new URLSearchParams(location.search)
+// The chapter loads after the app's routes, in the app's own import order: imported first, a module
+// cycle through the hub's result cards reads a constant before it is set.
+const ControlChapter = q.get('view') === 'chapter'
+  ? (await import('./routes').then(() => import('./pages/hubDesign/ControlChapter'))).ControlChapter : () => null
 document.documentElement.dataset.theme = 'light'
 useUIStore.setState({ uiMode: (q.get('mode') ?? 'guided') as 'guided' | 'expert', currentProject: 'Demo' })
 const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
 createRoot(document.getElementById('root')!).render(
   <QueryClientProvider client={qc}>
     <div id="frame" style={{ width: q.get('view') === 'controls' ? 420 : 1100 }} className="bg-bg text-text p-4">
-      {q.get('view') === 'controls' ? <ControlsBlock name="BESS1" /> : <CampusControlStrategySection name="Demo" />}
+      {q.get('view') === 'controls' ? <ControlsBlock name="BESS1" />
+        : q.get('view') === 'chapter' ? <ControlChapter /> : <CampusControlStrategySection name="Demo" />}
     </div>
   </QueryClientProvider>)
 `)
@@ -92,6 +105,8 @@ try {
     await p.route('**/api/campus-electrical/Demo/island/control-strategy/apply', r => r.fulfill({ json:
       { changes: [{ unit: 'BESS1', pypsa_name: 'BESS1', field: 'control', from: 'gfl_qu', to: 'gfm_droop' }], hub_resolve_needed: true, ledger: [], receipt: RECEIPT } }))
     await p.route('**/api/campus-electrical/Demo/island', r => r.fulfill({ json: ISLAND }))
+    await p.route('**/api/campus-electrical/Demo/island/report', r => r.fulfill({ json: REPORT }))
+    await p.route('**/api/campus-electrical/Demo', r => r.fulfill({ json: { stale: false } }))
     p.on('pageerror', e => console.log('pageerror', e.message.slice(0, 300)))
     p.on('response', r => r.status() >= 400 && console.log('http', r.status(), r.url()))
     await p.goto(`http://127.0.0.1:${PORT}/src/harness12c.tmp.html?view=${view}&mode=${mode}`)
@@ -109,6 +124,7 @@ try {
     await shoot({ mode, state: 'ready', name: `receipt-resolve-${mode}`, step: 'receipt' })
     await shoot({ view: 'controls', mode, state: 'ready', name: `controls-block-proposed-${mode}` })
   }
+  await shoot({ view: 'chapter', mode: 'guided', state: 'ready', name: 'control-chapter-guided' })
   await b.close()
 } finally {
   vite?.kill()

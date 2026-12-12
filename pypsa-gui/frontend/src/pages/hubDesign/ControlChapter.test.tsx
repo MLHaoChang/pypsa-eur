@@ -2,12 +2,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { useUIStore } from '../../store/uiStore'
-import type { IslandReport } from '../../api/campusElectrical'
+import type { ControlStrategyState, IslandReport } from '../../api/campusElectrical'
+import { SCREENING_LINE } from '../controlStrategyWords'
 
-const api = vi.hoisted(() => ({ islandReport: vi.fn(), state: vi.fn() }))
+const api = vi.hoisted(() => ({ islandReport: vi.fn(), state: vi.fn(), controlStrategy: vi.fn() }))
 vi.mock('../../api/campusElectrical', async (orig) => {
   const actual = await orig<typeof import('../../api/campusElectrical')>()
-  return { ...actual, campusApi: { ...actual.campusApi, islandReport: api.islandReport, state: api.state } }
+  return { ...actual, campusApi: { ...actual.campusApi, islandReport: api.islandReport, state: api.state,
+    controlStrategy: api.controlStrategy } }
 })
 const scope = vi.hoisted(() => ({ inScope: true }))
 vi.mock('../../components/flowScope/useFlowScope', async (orig) => ({
@@ -27,6 +29,17 @@ const REPORT: IslandReport = { caveat: '', missing: [], tables: [
   table('binding', ['scenario', 'row', 'hours binding', 'sum of duals'], [['island', 'reserve', 3, 12.5]]),
 ] }
 
+const PROPOSAL: ControlStrategyState = {
+  state: 'ready', reason: '', label: 'screening; confirm in EMT/RMS',
+  rows: [{
+    unit: 'BESS1', bus: 'B1', escr_worst: 2.43, band: 'weak', near_edge: false, mode: 'gfm_droop',
+    q_mode: 'inherent_qv', q_droop_pct: 4, gfm_droop_pct_range: [2, 12], h_s_range: [0.5, 10], i_max_pu: 1.2,
+    rules: ['R5'], sources: ['generic engineering reference'], note: 'screening; confirm in EMT/RMS',
+    pypsa_name: 'bess', component: 'StorageUnit',
+  }],
+  poc: null, escr_eff: { B1: 3.41 }, reachable: true, ledger: [], missing: [], k_gfm_assumed: [],
+}
+
 function mount() {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   render(<QueryClientProvider client={qc}><ControlChapter /></QueryClientProvider>)
@@ -35,6 +48,7 @@ function mount() {
 beforeEach(() => {
   scope.inScope = true
   api.state.mockResolvedValue({ stale: false })
+  api.controlStrategy.mockResolvedValue({ ...PROPOSAL, state: 'not_run', rows: [], poc: null, reason: 'Run the campus study first' })
   useUIStore.setState({ currentProject: 'Demo', uiMode: 'guided' }) })
 afterEach(() => { cleanup(); vi.clearAllMocks() })
 
@@ -106,5 +120,19 @@ describe('ControlChapter (control-strategy 06)', () => {
     mount()
     await new Promise(r => setTimeout(r, 0))
     expect(screen.queryByTestId('hub-chapter-control')).toBeNull()
+  })
+
+  it('Guided: shows the control proposal below the island findings, in plain words', async () => {
+    api.islandReport.mockResolvedValue(REPORT)
+    api.controlStrategy.mockResolvedValue(PROPOSAL)
+    mount()
+    expect((await screen.findByTestId('cs-line-BESS1')).textContent)
+      .toBe('BESS1: grid-forming (droop): grid strength at its bus 2.4 → 3.4 with it.')
+    expect(screen.getByTestId('cs-screening').textContent).toBe(SCREENING_LINE)
+    expect(SCREENING_LINE).toBe('Screening only: confirm it in a detailed grid study.')
+    expect(screen.queryByTestId('cs-expert')).toBeNull()
+    expect(screen.getByTestId('hub-chapter-control').textContent).not.toMatch(/ESCR|GFM|GFL/)
+    fireEvent.click(screen.getByTestId('cs-unit-BESS1'))
+    expect(useUIStore.getState().flowReturn?.label).toBe('Control')
   })
 })

@@ -45,24 +45,28 @@ const modeWordsRow = (r: EditCardRow): EditCardRow =>
   r.field === 'control' && !r.words ? { ...r, words: { old: modeLabel(r.old), new: modeLabel(r.new) } } : r
 const worded = <T extends { rows: EditCardRow[] }>(c: T): T => ({ ...c, rows: c.rows.map(modeWordsRow) })
 
-/** Open the unit's properties, mode-aware, with Back naming the Grid-forming tab. */
-function openUnit(component: string, entity: string) {
+/** Open the unit's properties, mode-aware, with Back naming where the section sits (`back`). */
+function openUnit(component: string, entity: string, back: string) {
   const target = { section: 'assets' as FlowSectionId, panel: null, component, entity, field: null }
   const open = useUIStore.getState().uiMode === 'guided' ? openFlowTargetInPlace : openFlowTarget
-  withReturnFrom(() => open(target), CONTROL_STRATEGY_ORIGIN)
+  withReturnFrom(() => open(target), back)
 }
 
 /** The unit's name: one link to its properties when the server names its project element, else plain text. */
-function UnitName({ row }: { row: ControlStrategyRow }) {
+function UnitName({ row, back }: { row: ControlStrategyRow; back: string }) {
   if (!row.pypsa_name || !row.component) return <span data-testid={`cs-unit-${row.unit}`}>{row.unit}</span>
   const { pypsa_name: name, component } = row
   return (
-    <button type="button" data-testid={`cs-unit-${row.unit}`} onClick={() => openUnit(component, name)}
+    <button type="button" data-testid={`cs-unit-${row.unit}`} onClick={() => openUnit(component, name, back)}
       className="text-link underline underline-offset-2">{row.unit}</button>
   )
 }
 
-export default function CampusControlStrategySection({ name }: { name: string }) {
+/** `backLabel` names the place a unit link's Back returns to: the Grid-forming tab, or Guided's
+ *  Control chapter. */
+export default function CampusControlStrategySection(
+  { name, backLabel = CONTROL_STRATEGY_ORIGIN }: { name: string; backLabel?: string },
+) {
   const qc = useQueryClient()
   const guided = useUIStore(s => s.uiMode) === 'guided'
   const requestRunSolve = useUIStore(s => s.requestRunSolve)
@@ -115,7 +119,7 @@ export default function CampusControlStrategySection({ name }: { name: string })
           <ul className="text-[12px] space-y-0.5" data-testid="cs-lines">
             {data.rows.map(r => (
               <li key={r.unit} data-testid={`cs-line-${r.unit}`}>
-                <UnitName row={r} />: <span data-testid={`cs-words-${r.unit}`}>{controlStrategyWords(r, data.escr_eff)}</span>
+                <UnitName row={r} back={backLabel} />: <span data-testid={`cs-words-${r.unit}`}>{controlStrategyWords(r, data.escr_eff)}</span>
               </li>
             ))}
           </ul>
