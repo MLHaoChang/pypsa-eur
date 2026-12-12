@@ -1525,3 +1525,28 @@ def test_an_identical_re_proposal_is_completed(env, mapping):
     _wait()
     assert store.load_meta(env.root, mapping).mapping_plan == first
     _check(rj.project(note), "completed")
+
+
+@pytest.mark.parametrize(
+    "asked, carried, outcome, reason",
+    [
+        (True, True, "completed", None),
+        (True, False, "failed", "not_as_requested"),
+        (False, True, "failed", "not_as_requested"),
+        (False, False, "completed", None),
+    ],
+)
+def test_a_running_generate_is_read_for_the_variant_asked_and_carried(
+    env, asked, carried, outcome, reason
+):
+    env.install(EXEC)
+    args = {"sections": [EXEC], **({"variant": "top_npv"} if asked else {})}
+    note = rj.note(rj.GENERATE, args)
+    assert note["want"]["variant"] is asked
+    chat_tools.generate_report(sections=[EXEC])  # the job itself runs no variant
+    if carried:
+        rj._registry()["variant"] = {"variant": "top_npv", "n": 3}
+    assert rj.read(note)["view"]["variant"] == (
+        {"variant": "top_npv", "n": 3} if carried else None
+    )
+    _check(rj.project(note), outcome, reason)
