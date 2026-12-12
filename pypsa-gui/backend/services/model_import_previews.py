@@ -81,6 +81,12 @@ def _stamp(data: object) -> float:
     return float(saved)
 
 
+def _expired(stamp: float, now: float) -> bool:
+    """Older than the TTL, or stamped further ahead than the TTL (a clock that jumped,
+    or a hand-made file): never a preview that lives for ever."""
+    return abs(now - stamp) > TTL_SECONDS
+
+
 def _entries(folder: pathlib.Path) -> list[tuple[float, pathlib.Path]]:
     """Every stored preview with its stamp; an unreadable one sorts first (dropped first)."""
     out = []
@@ -97,7 +103,7 @@ def _prune(folder: pathlib.Path, now: float, keep: int) -> None:
     """Drop the expired entries, then the oldest beyond ``keep``. Caller holds the lock."""
     live = []
     for stamp, p in _entries(folder):
-        if now - stamp > TTL_SECONDS:
+        if _expired(stamp, now):
             p.unlink(missing_ok=True)
         else:
             live.append(p)
@@ -159,7 +165,7 @@ def load(user_id: object, sha: object, *, now: float | None = None) -> tuple[dic
     except ValueError as exc:  # JSONDecodeError and UnicodeDecodeError are ValueErrors
         log.warning("model-import preview %s unreadable", sha, exc_info=True)
         raise PreviewUnreadable(sha) from exc
-    if (time.time() if now is None else now) - stamp > TTL_SECONDS:
+    if _expired(stamp, time.time() if now is None else now):
         raise PreviewUnknown(sha)
     return preview, hashlib.sha256(raw).hexdigest()
 
@@ -235,6 +241,7 @@ def view(preview: dict) -> dict:
         "sha256": preview["sha256"],
         "format_label": _text(preview.get("format_label")),
         "files": [_text(f) for f in (preview.get("files") or [])][:8],
+        "files_total": len(preview.get("files") or []),
         "bus_count": preview.get("bus_count"),
         "snapshot_count": preview.get("snapshot_count"),
         "rows": every[:MAX_ROWS],
