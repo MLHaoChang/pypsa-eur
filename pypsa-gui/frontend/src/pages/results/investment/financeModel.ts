@@ -14,6 +14,7 @@ import type {
 import type { CompletenessRow } from '../../../components/CompletenessChips'
 import type { FlowSectionId } from '../../../api/flow'
 import { fmtAmount } from './valueFlows'
+import { signedMoney } from '../../../utils/money'
 import { figureName } from '../../../utils/figureWords'
 import { fmtEnergy } from '../../../utils/format'
 
@@ -390,9 +391,18 @@ export function basisStatement(report: InvestmentCaseReportPayload): string | nu
 /** The keys the headline row already shows, so a section's detail omits them. */
 export const HEADLINE_KEYS = new Set(HEADLINES.flatMap(h => h.keys ?? []))
 
-export function fmtHeadline(kind: HeadlineKind, v: number | null): string {
+/** The case's currency as the project section states it ("EUR", "USD"), or null. */
+export function reportCurrency(report: InvestmentCaseReportPayload): string | null {
+  const v = payloadOf(report, 'project').currency
+  return typeof v === 'string' && v ? v : null
+}
+
+/** A headline figure in words. Money reads in the one money notation, "-€ 2.4 m" (te-e2e 52,
+ *  UX-RULES-1107); the case's currency, EUR when the report states none. */
+export function fmtHeadline(kind: HeadlineKind, v: number | null, currency?: string | null): string {
   if (v === null) return NOT_ESTABLISHED
   switch (kind) {
+    case 'money': return signedMoney(v, currency || 'EUR')
     case 'pct': return `${(v * 100).toFixed(2)} %`
     case 'ratio': return `${v.toFixed(2)}×`
     case 'years': return `${v.toFixed(1)} years`

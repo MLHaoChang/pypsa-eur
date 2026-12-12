@@ -18,8 +18,15 @@ CAUSE = "the figure includes the cost of the backup kept for the critical load"
 
 
 class _Net:
+    """Rows of (carrier, p_nom, p_nom_opt[, capital_cost, marginal_cost]); a row with no
+    costs given carries a fuel cost, as a template genset does."""
+
     def __init__(self, rows):
-        self.generators = pd.DataFrame(rows, columns=["carrier", "p_nom", "p_nom_opt"])
+        cols = ["carrier", "p_nom", "p_nom_opt", "capital_cost", "marginal_cost"]
+        self.generators = pd.DataFrame(
+            [list(r) + [0.0, 150.0] if len(r) == 3 else list(r) for r in rows],
+            columns=cols,
+        )
 
 
 GENSETS = _Net([["diesel", 2.0, 2.0], ["grid", 50.0, 50.0]])
@@ -88,3 +95,26 @@ def test_critical_share_needs_a_site_type_and_a_positive_share():
     assert critical_share(HOSPITAL) == 0.5
     assert critical_share({"params": {"critical_share": 0.5}}) is None
     assert critical_share({"site_type": "hospital", "params": {}}) is None
+
+
+def test_a_genset_with_no_cost_is_not_a_costed_backup():
+    """te-e2e 52 (GK nit on #2117): the cause says the figure includes the backup's cost,
+    which is false for a genset with neither a capital nor a marginal cost."""
+    free = _Net([["diesel", 2.0, 2.0, 0.0, 0.0], ["grid", 50.0, 50.0]])
+    assert backup_mw(free) == 0.0
+    assert lcoe_caveat(413.0, "EUR/MWh", template=HOSPITAL, n=free) == (
+        f"Above €{NBSP}300/MWh, high for a hospital."
+    )
+    assert backup_mw(_Net([["gas", 2.0, 2.0, 40.0, 0.0]])) == 2.0  # capital cost only
+    assert backup_mw(_Net([["gas", 2.0, 2.0, 0.0, 90.0]])) == 2.0  # fuel cost only
+    mixed = _Net([["gas", 2.0, 2.0, 0.0, 0.0], ["diesel", 3.0, 3.0, 0.0, 120.0]])
+    assert backup_mw(mixed) == 3.0
+
+
+def test_a_network_without_cost_columns_has_no_costed_backup():
+    class _NoCosts:
+        generators = pd.DataFrame(
+            [["diesel", 2.0, 2.0]], columns=["carrier", "p_nom", "p_nom_opt"]
+        )
+
+    assert backup_mw(_NoCosts()) == 0.0

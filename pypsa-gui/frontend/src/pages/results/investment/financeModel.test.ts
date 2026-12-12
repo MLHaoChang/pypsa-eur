@@ -74,6 +74,10 @@ describe('the report', () => {
     expect(established(0)).toBe(0)
     expect(fmtHeadline('pct', null)).toBe('not established')
     expect(fmtHeadline('pct', 0)).toBe('0.00 %')
+    // te-e2e 52: money in the one money notation, in the case's currency (EUR when unstated).
+    expect(fmtHeadline('money', -2_400_000)).toBe('-€\u00a02.4\u00a0m')
+    expect(fmtHeadline('money', 350_000, 'USD')).toBe('$\u00a0350\u00a0k')
+    expect(fmtHeadline('money', null)).toBe('not established')
     expect(fmtCell('dscr', null)).toBe('not established')
     expect(fmtCell('year', 2031)).toBe('2031')
     expect(fmtCell('dscr', 1.4567)).toBe('1.46')
