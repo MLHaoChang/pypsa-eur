@@ -15,8 +15,7 @@ import {
 } from '../../components/workbook/workbookWords'
 import { saveProjectQuietly, slugify } from '../../utils/projectActions'
 import { nk } from '../../utils/queryKeys'
-import { useHubStudy } from '../hubDesign/useHubData'
-import { isoTime } from '../hubDesign/cards/WhyThisNumber'
+import { runWhen } from './runWhen'
 import {
   ResultsWorkbookPicker, WORKBOOK_DEFAULT, useWorkbookBlocked, useWorkbookRun, useWorkbookViews, workbookBlock,
   type WorkbookChoice,
@@ -32,7 +31,10 @@ export default function ExportsTab() {
   // exported (reports 09): shown in place, with the button for it. A new format or tab choice clears it,
   // and so does a new run (a finished solve refetches the run); a remount starts without it.
   const [staleNotice, setStaleNotice] = useState<string | null>(null)
-  const workbookRunId = useWorkbookRun(exportFmt === 'workbook').data?.run_id ?? null
+  const workbookRun = useWorkbookRun(exportFmt === 'workbook').data
+  const workbookRunId = workbookRun?.run_id ?? null
+  // Only the results workbook is one run's results; the other files are the network or the latest solve.
+  const ranAt = exportFmt === 'workbook' ? runWhen(workbookRun?.started_at) : null
   useEffect(() => { setStaleNotice(null) }, [exportFmt, workbook, workbookRunId])
   const workbookViews = useWorkbookViews(exportFmt === 'workbook')
   const workbookBlocked = useWorkbookBlocked(exportFmt === 'workbook')
@@ -41,8 +43,6 @@ export default function ExportsTab() {
   const [exportFilename, setExportFilename] = useState(slugify(projectName))
   const [exporting, setExporting] = useState(false)
   const [elapsed, setElapsed] = useState(0)
-  const { study } = useHubStudy()
-  const ranAt = isoTime(study?.finished_at)
   useEffect(() => {
     if (!exporting) { setElapsed(0); return }
     const t0 = Date.now()
@@ -189,8 +189,8 @@ export default function ExportsTab() {
         ))}
       </div>
       {ranAt && (
-        <p data-testid="exports-study-run-time" className="text-[11px] text-muted mb-2">
-          The study these exports carry last ran {ranAt}.
+        <p data-testid="exports-run-time" className="text-[11px] text-muted mb-2">
+          This workbook holds the results of the run from {ranAt}.
         </p>
       )}
       <p className="text-[10px] text-muted mb-4 flex items-start gap-1.5">
