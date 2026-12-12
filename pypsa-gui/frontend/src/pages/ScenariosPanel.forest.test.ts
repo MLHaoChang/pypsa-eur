@@ -11,7 +11,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   buildScenarioForest,
-  scopeToProjectTree, collectSubtree, describeDescendants, formatSignedCount,
+  scopeToProjectTree, collectSubtree, describeDescendants, isDescendantsRefusal, formatSignedCount,
   formatSignedPct, scenarioDelta, solvableSubtree, type ScenarioNode,
 } from './ScenariosPanel'
 import type { ProjectInfo } from '../api/types'
@@ -272,6 +272,26 @@ describe('collectSubtree / solvableSubtree', () => {
 
   it('can come back empty when everything is already queued', () => {
     expect(solvableSubtree(tree(), new Set(['base', 'mid', 'leaf', 'other']))).toEqual([])
+  })
+})
+
+describe('isDescendantsRefusal', () => {
+  it('is the "has child scenarios" 409 only', () => {
+    expect(isDescendantsRefusal({ error_kind: 'descendants_exist', message: 'x', descendants: ['a'] })).toBe(true)
+    expect(isDescendantsRefusal({ descendants: [] })).toBe(true)
+  })
+
+  it('is not the delete route\'s other 409s (template-e2e 60)', () => {
+    for (const detail of [
+      "Cannot delete 'base' while the Guided study is running. Wait for it to finish, or abort it.",
+      { error_kind: 'solver_in_flight', message: 'Abort the job(s) in the Solve Queue panel, then delete.' },
+      { error_kind: 'study_in_flight', study: 'frontier', message: 'x' },
+      {},
+      null,
+      undefined,
+    ]) {
+      expect(isDescendantsRefusal(detail)).toBe(false)
+    }
   })
 })
 

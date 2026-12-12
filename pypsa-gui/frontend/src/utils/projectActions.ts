@@ -227,6 +227,31 @@ export async function abortRunningSim(): Promise<boolean> {
   return false
 }
 
+/**
+ * Delete a project (template-e2e 60). The backend refuses (409) a delete
+ * while the project's own context runs a study. When the delete takes the
+ * OPEN project with it, that refusal stops the run, as a project switch
+ * does, and the delete is tried once more; the confirm has already said the
+ * open project closes now. The run is stopped only on that refusal (the one
+ * 409 whose detail is a plain sentence): a refusal for child scenarios, a
+ * queued solve, a busy report or a lock leaves it running, and deleting any
+ * other project never touches it. Both confirms say so (UX (46)).
+ */
+export async function deleteProjectStoppingItsRun(
+  id: string, cascade: boolean, takesOpenProject: boolean,
+): Promise<{ deleted: string[]; failed: string[] }> {
+  try {
+    return await projectsApi.delete(id, cascade)
+  } catch (err) {
+    const r = (err as { response?: { status?: number; data?: { detail?: unknown } } }).response
+    if (!takesOpenProject || r?.status !== 409 || typeof r.data?.detail !== 'string') throw err
+  }
+  if (!(await abortRunningSim())) {
+    throw new Error('the study on this project did not stop. Try again in a moment.')
+  }
+  return projectsApi.delete(id, cascade)
+}
+
 // Result of the shared instant-switch flow. Callers map this to their own
 // toast / appLog conventions (which differ across the four entry points).
 //   'switched'  — `target` is now the active project (instant if its cache was
