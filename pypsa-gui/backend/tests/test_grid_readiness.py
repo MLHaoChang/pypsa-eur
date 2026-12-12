@@ -1464,3 +1464,12 @@ def test_each_kind_reads_as_the_workload_select_words():
     expected = {k: f"{v.lower()} load" for k, v in labels.items()}
     expected.update(ai_training="AI-training load", flat="load")
     assert G._KIND_WORDS == expected
+
+
+def test_requirement_names_cite_trgc_numbers_only_under_the_trgc_process(tmp_path):
+    """Under RfG/DCC the names carry no TRGC clause numbers; under a ``process: trgc`` code they do."""
+    d, n = _project(tmp_path, TIDS[0])
+    eu = [r["requirement"] for r in G.grid_readiness(d, n, PROFILE)["rows"]]
+    assert eu and not [x for x in eu if "TRGC" in x]
+    sagc = [r["requirement"] for r in G.grid_readiness(d, n, "sagc_assumed")["rows"]]
+    assert any("(TRGC 15)" in x for x in sagc) and any("(TRGC 19)" in x for x in sagc)

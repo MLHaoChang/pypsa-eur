@@ -47,17 +47,17 @@ def _takes_project() -> bool:
 
 MASTER = {
     None: {
-        # moved by #2600 (THD limit clause wording) and #2591 (SCR text "at the PoC" -> "at the connection point")
-        "scorecard": "93b26c91bbacf2408d2e03984ef0ffaef4fc592b7ca1f98615589e36640715f7",
-        # moved by #2600 (THD limit clause wording) and #2591 (SCR text "at the PoC" -> "at the connection point")
-        "chapter": "b85ab70baeeb723b6be302d96c630186dcf4ed1ca65eee5c78a444bfafda0970",
+        # moved by #2600 (THD limit clause wording) and #2591 (SCR text "at the PoC" -> "at the connection point"); and #2616 (TRGC clause numbers dropped from the readiness names under a non-TRGC code)
+        "scorecard": "8251fc72c95f2807cbb6352225d6904a234bbe4b63b3a7845792602230e6831e",
+        # moved by #2600 (THD limit clause wording) and #2591 (SCR text "at the PoC" -> "at the connection point"); and #2616 (TRGC clause numbers dropped from the readiness names under a non-TRGC code)
+        "chapter": "0ff6e12c35b0ad0ce5cbdc196555e1aa684cbc0f14c67bf41f2c197c8871b271",
         "settings": "94c9abea905204f610365f212c1c2a80f2ab3578520fd460813fe1ab5e64b67f",
     },
     "us_ieee2800_nerc": {
-        # moved by #2591: SCR requirement text "at the PoC" -> "at the connection point"
-        "scorecard": "13aed51814991fbdbdf80e7cb4538789523211cf734e6e4a97d215f49bf12147",
-        # moved by #2591: SCR requirement text "at the PoC" -> "at the connection point"
-        "chapter": "f6ce5f70ec1c97bb2252c2de14e343a1de87e739c03fbc0a38c32508b6804705",
+        # moved by #2591: SCR requirement text "at the PoC" -> "at the connection point"; and #2616: TRGC clause numbers dropped from the readiness names
+        "scorecard": "45748f27d84846f5ddb991d0ab75933570b84ea791d9e1346a26ab11db419907",
+        # moved by #2591: SCR requirement text "at the PoC" -> "at the connection point"; and #2616: TRGC clause numbers dropped from the readiness names
+        "chapter": "e4e8f23fbcd9561a0b615de66361c41e9ff5ce6e771e21e972870546bf4f8353",
         "settings": "94c9abea905204f610365f212c1c2a80f2ab3578520fd460813fe1ab5e64b67f",
     },
 }
