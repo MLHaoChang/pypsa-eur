@@ -198,3 +198,5 @@ mapping and card, receipt, a denied card, no provider with the manual mapping, a
 after an ordinary solve. Route parity: `POST …/scene/proposals` is served by `site_scene_prepare`
 (`non_mutating_routes`); `POST …/scene/adopt` stays in Site 3D and chat points there (a `ui-pointer`, owner decision SC07-ADOPT-1). The V-row map in
 `sc-07/record.md` leaves V95 with no test and most rows partial, so this issue stays open. Found: issue 11.
+
+- Status sweep 2026-12-12: Partial: S1-S7 landed (#1674, #1701, #1702, #2218, #2245). Left: V95, partial V rows, issue 11, real-provider evaluation.
