@@ -454,7 +454,7 @@ def test_a_record_with_an_unreadable_heartbeat_is_not_overlaid(tmp_path, updated
 
 @pytest.mark.parametrize(
     "offset, live",
-    [(-299, True), (-301, False), (299, True), (301, False)],
+    [(-299, True), (-300, True), (-301, False), (299, True), (301, False)],
 )
 def test_the_bound_is_five_minutes_either_way(tmp_path, monkeypatch, offset, live):
     # Pinned with literals, never via the constant (GK A R4). A beat further
@@ -663,3 +663,48 @@ def test_a_dropped_progress_stops_its_heartbeat_and_leaves_the_record(
     thread.join(timeout=5)
     assert not thread.is_alive()
     assert rec.exists() and rec.with_name(PROGRESS_RUN).exists()
+
+
+def test_a_bool_heartbeat_is_not_a_time_even_near_now(tmp_path, monkeypatch):
+    import time
+
+    # GK A R4: True would read as 1.0, which is "now" on this clock.
+    monkeypatch.setattr(time, "time", lambda: 1.0)
+    st = _dispatch_running(
+        tmp_path, {"stage": "dispatch", "done": 1, "total": 3, "updated_at": True}
+    )
+    assert st["stages"]["dispatch"]["total"] == 1
+
+
+class _FakeBeat:
+    def __init__(self):
+        self.joined = []
+
+    def join(self, timeout=None):
+        self.joined.append(timeout)
+
+
+def test_close_joins_the_heartbeat_bounded(tmp_path):
+    p = Progress(record=tmp_path / PROGRESS_RECORD)
+    p._heartbeat = beat = _FakeBeat()
+    p.close()
+    assert len(beat.joined) == 1 and beat.joined[0] is not None
+
+
+def test_close_before_any_record_has_no_heartbeat_to_join(tmp_path):
+    p = Progress(record=tmp_path / PROGRESS_RECORD)
+    p.close()  # no heartbeat yet: nothing to join, nothing raised
+    assert not (tmp_path / PROGRESS_RUN).exists()
+
+
+def test_close_from_the_heartbeat_thread_does_not_join_itself(tmp_path):
+    p = Progress(record=tmp_path / PROGRESS_RECORD)
+    p._heartbeat = threading.current_thread()
+    p.close()  # a self-join would raise RuntimeError
+    assert not (tmp_path / PROGRESS_RUN).exists()
+
+
+def test_the_loop_ends_quietly_once_its_progress_is_gone(monkeypatch):
+    monkeypatch.setattr(progress_mod, "HEARTBEAT_S", 0.0)
+    # Called directly: a collected Progress ends the loop, it never raises.
+    assert progress_mod._heartbeat_loop(lambda: None, threading.Event()) is None
