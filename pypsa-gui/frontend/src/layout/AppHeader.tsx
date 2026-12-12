@@ -663,7 +663,7 @@ export default function AppHeader() {
   // header Run starts it (gated by every requested kind, as Guided's) rather
   // than the bare optimisation.
   const studyEntry = useVerdictStudyEntry()
-  const goalStudy = useGoalStudy()
+  const goalStudy = useGoalStudy(studyEntry.hasStudy)
   const verdictRun = uiMode === 'expert' && studyEntry.hasStudy
   const runGate = useRunGate(verdictRun ? 'all' : 'optimisation')
   const isStudy = useOpenProjectIsStudy()
@@ -1263,7 +1263,7 @@ export default function AppHeader() {
             title={readOnly && !amber
               ? (readOnlyMessage(readOnlyReason) ?? READ_ONLY_MUTATION_MESSAGE)
               : gated
-              ? `Cannot run yet: ${gateReason}`
+              ? `Cannot run yet.${gateReason ? ` ${gateReason}` : ''}`
               : studyRunning && !jobRunning && !isRunning
               ? STUDY_ABORT_TITLE
               : jobRunning || isRunning

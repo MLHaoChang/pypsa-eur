@@ -85,6 +85,7 @@ describe('AppHeader — the Run gate', () => {
     const run = screen.getByRole('button', { name: /Run/ }) as HTMLButtonElement
     expect(run.disabled).toBe(true)
     expect(run.title).toContain(blocker.message)
+    expect(run.title).toBe(`Cannot run yet. ${blocker.message}`)
     fireEvent.click(reason)
     expect(useUIStore.getState().selectedComponent).toEqual({ type: 'Link', name: 'grid_import' })
   })
@@ -94,6 +95,7 @@ describe('AppHeader — the Run gate', () => {
     renderHeader()
     const n = await screen.findByTestId('run-notes')
     expect(n.textContent).toBe('1 note')
+    expect(n.className).toContain('whitespace-nowrap')
     expect((screen.getByRole('button', { name: /Run/ }) as HTMLButtonElement).disabled).toBe(false)
     expect(screen.queryByTestId('run-blocker')).toBeNull()
   })

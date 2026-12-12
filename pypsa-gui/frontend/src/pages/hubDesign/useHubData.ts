@@ -27,13 +27,13 @@ import type { FlowConnectionLimit, FlowEnergization } from '../../api/flow'
 import type { Link } from '../../api/types'
 
 /** The study record (`nk(project,'results','eh_study')`, 2 s poll while running). */
-export function useHubStudy() {
+export function useHubStudy(enabled = true) {
   const project = useUIStore(s => s.currentProject)
   const q = useQuery({
     queryKey: nk(project, 'results', 'eh_study'),
     queryFn: () => resultsApi.getEhStudy({ quiet: true }),
     refetchInterval: ehStudyRefetchInterval,
-    enabled: !!project,
+    enabled: !!project && enabled,
   })
   const study = (q.data ?? null) as EhStudyPayload | null
   return { data: q.data, isPending: q.isPending, isError: q.isError, refetch: q.refetch,
@@ -41,12 +41,12 @@ export function useHubStudy() {
 }
 
 /** The template the project was created from (null for an own network). */
-export function useHubTemplate() {
+export function useHubTemplate(enabled = true) {
   const project = useUIStore(s => s.currentProject)
   const q = useQuery({
     queryKey: nk(project, 'adequacy', 'eh_template'),
     queryFn: () => resultsApi.getEhTemplate(project ?? '', { quiet: true }),
-    enabled: !!project,
+    enabled: !!project && enabled,
     staleTime: Infinity,
   })
   return { isPending: q.isPending, isError: q.isError, refetch: q.refetch,
@@ -210,12 +210,12 @@ export function useHubReadiness(template: EhTemplateMeta | null, running: boolea
 }
 
 /** VOLL from the solver settings (same key as the Solver settings page). */
-export function useHubSolverConfig() {
+export function useHubSolverConfig(enabled = true) {
   const project = useUIStore(s => s.currentProject)
   const q = useQuery({
     queryKey: nk(project, 'solverConfig'),
     queryFn: simulationApi.getSolverConfig,
-    enabled: !!project,
+    enabled: !!project && enabled,
   })
   return { data: q.data }
 }
