@@ -1318,9 +1318,12 @@ def _energization_preview(args: dict) -> list[dict]:
     except E.EnergizationEditError as exc:  # the writer's typed kind, as the route raises it
         raise HTTPException(422, {"error_kind": exc.error_kind, "message": exc.message}) from exc
     when = "" if plan["period"] == E.ALL else f" for {plan['period']}"
-    return [{"component_class": "Settings", "name": link, "field": f"energization.{plan['period']}",
+    rows = [{"component_class": "Settings", "name": link, "field": f"energization.{plan['period']}",
              "label": f"Energized capacity{when}", "says_name": f"{link} energized capacity{when}",
              "old": plan["previous_mw"], "new": plan["mw"], "unit": "MW", "role": "typed"}]
+    if plan["note"]:  # MW above p_nom is accepted; the card says it raises no capacity
+        rows.append(_note("Settings", link, "p_nom", plan["note"]))
+    return rows
 
 
 def _energization_readback(args: dict, rows: list[dict]) -> list[Any]:
@@ -1329,7 +1332,7 @@ def _energization_readback(args: dict, rows: list[dict]) -> list[Any]:
 
     read = E.by_period(PyPSAService.get_network(), rows[0]["name"]) if rows else None
     values = (read or {}).get("by_period") or {}
-    return [values.get(row["field"].partition(".")[2]) for row in rows]
+    return [None if row["role"] == "note" else values.get(row["field"].partition(".")[2]) for row in rows]
 
 
 register("set_energization_period", Adapter("settings_edit", _energization_preview, _energization_readback,
