@@ -2177,8 +2177,9 @@ def strength_rerun_campus(run_dir, units, buses):
     are credited at their own buses and the judged GFL units go out by name.
     A GFM unit is credited only in the periods it is built in; the result per
     bus is the smallest S_k'' over the periods. Refused (ContractError) when
-    the project changed since the run; ``RerunUnavailable`` when the campus
-    cannot carry the rerun. Neither the run nor its files are changed."""
+    the project changed since the run or a run file is missing or invalid;
+    ``RerunUnavailable`` (a ContractError) only when the campus cannot carry
+    the rerun. Neither the run nor its files are changed."""
     run_dir = Path(run_dir)
     _unchanged_project(run_dir)
     return campus_rerun(load_run_campus(run_dir), campus_tables(run_dir)[0], units, buses)

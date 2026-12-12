@@ -6,6 +6,7 @@ short-circuit rerun (``gridspine.drivers.campus_study.strength_rerun_campus``), 
 run, and falls back to same-bus credit only on a rerun limitation. GK A conditions S4 and S5."""
 
 import pytest
+import yaml
 from fastapi import HTTPException
 
 from services import campus_electrical_service as ce
@@ -18,8 +19,16 @@ NO_RERUN = "remote GFM not credited (no rerun)"
 
 @pytest.fixture
 def ran(hub):  # noqa: F811
+    """A campus run of the shared hub with a second PCC transformer, so no N-1 islands the
+    converters' bus and its worst-case fault level is finite."""
     _publish(hub)
     ce.draft(hub)
+    path = ce.campus_dir(hub) / ce.CAMPUS_FILE
+    spec = yaml.safe_load(path.read_text())
+    trafos = spec["campus"]["transformers"]
+    twin = {k: v for k, v in trafos["GRID_IMPORT"].items() if k != "pypsa_name"}
+    trafos["GRID_IMP_B"] = twin
+    path.write_text(yaml.safe_dump(spec, sort_keys=False))
     ce.run(hub, {**SETTINGS, "profile": "pq_test"})
     return hub
 

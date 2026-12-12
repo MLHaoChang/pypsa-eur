@@ -167,14 +167,18 @@ def test_a_weak_bus_proposes_q_of_v_for_the_gfl_unit_and_keeps_the_island_former
     )  # no rerun (A12-6)
 
 
+#: The remote-credit ledger line, whole (12b-3).
+REMOTE_LINE = (
+    "the credit is IEC 60909's Type-A current-source term on max-case network impedances, so a remote "
+    "GFM unit's transfer is slightly optimistic (assumed)"
+)
+
+
 def test_the_ledger_carries_the_remote_credit_line_and_the_assumed_k_gfm_min(hub):
     """P5: the user-facing evidence, pinned by its text."""
     _run(hub)
     prop = cst.proposal(hub)
-    assert (
-        "the credit is IEC 60909's Type-A current-source term on max-case network impedances, so a remote "
-        "GFM unit's transfer is slightly optimistic (assumed)"
-    ) in prop["ledger"]
+    assert REMOTE_LINE in prop["ledger"]
     assert (
         f"unit {_uid(hub, 'bess')}: k_gfm_min assumed 1 pu (the campus file gives no guaranteed value)"
         in prop["ledger"]
@@ -382,9 +386,8 @@ def test_the_record_keeps_every_ledger_line_across_a_second_apply(hub):
     _run(hub)
     out = cst.apply(hub)
     rec = cit.applied_record(hub)
-    remote = next(
-        line for line in out["ledger"] if "remote" in line and "optimistic" in line
-    )
+    remote = REMOTE_LINE
+    assert remote in out["ledger"]
     k_line = cst.LINE_K_GFM.format(unit=_uid(hub, "bess"), k=1.0)
     assert (
         remote in rec["ledger"]
@@ -419,6 +422,25 @@ def test_the_card_binding_changes_with_each_input(hub):
         json.dumps({"profile": "generic_assumed", "sha256": "x"})
     )
     assert cst.fingerprint(hub)["profile"] == "generic_assumed"
+
+
+def test_the_card_binding_changes_with_the_profile_s_content(hub, monkeypatch):
+    """12b-3: the same profile id with a changed file moves the binding (profile_sha256)."""
+    _run(hub)
+    first = cst.fingerprint(hub)
+    monkeypatch.setattr(ce, "profile_fingerprint", lambda project, pid: "changed")
+    second = cst.fingerprint(hub)
+    assert second["profile"] == first["profile"]
+    assert second["profile_sha256"] == "changed" != first["profile_sha256"]
+
+
+def test_the_apply_lock_is_the_island_sidecar_s_lock(hub):
+    """12b-3: the routes hold this lock from require_current to the write; it is the one the
+    sidecar's PUT and PATCH take, so neither a second apply nor an edit runs in between."""
+    lock = cst.apply_lock(hub)
+    assert lock is ce._lock(ce._island_paths(hub)[0])
+    assert lock.acquire(blocking=False)
+    lock.release()
 
 
 # ── the shared write tail (P3) ────────────────────────────────────────────────

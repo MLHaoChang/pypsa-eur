@@ -206,6 +206,18 @@ def _jsonable(value):
     return value
 
 
+#: What reading the campus file, the run's manifest or the strength table raises when one is
+#: unreadable (a 422, 12b-3).
+UNREADABLE = (OSError, ValueError, TypeError, KeyError, yaml.YAMLError)
+
+
+def _unreadable(exc) -> HTTPException:
+    return HTTPException(
+        status_code=422,
+        detail=f"the campus file, the campus run or its strength results cannot be read: {exc}",
+    )
+
+
 def _rerun(run, units, pcc):
     """``(rerun, lines)``: R5's short-circuit rerun on the run the proposal reads, at the GFL
     buses and the PoC. When the campus cannot carry it (``RerunUnavailable``, nothing else),
@@ -253,8 +265,12 @@ def proposal(project) -> dict:
             "run the campus study again",
         )
         return out
-    used = ce._profile_used(run)
-    if used is None or ce._stale(project, d) or ce._grid_code_changed(project, d):
+    try:
+        used = ce._profile_used(run)
+        stale = used is None or ce._stale(project, d) or ce._grid_code_changed(project, d)
+    except UNREADABLE as exc:
+        raise _unreadable(exc) from exc
+    if stale:
         out.update(
             state="stale",
             reason="The campus file, the network, the library or the grid-code profile "
@@ -271,11 +287,8 @@ def proposal(project) -> dict:
         units, island, assumed = _units(spec)
         pcc = str(spec["pcc"]["bus"])
         strength, missing, no_row = _strength(run, {u.bus for u in units} | {pcc})
-    except (OSError, ValueError, TypeError, KeyError, yaml.YAMLError) as exc:
-        raise HTTPException(
-            status_code=422,
-            detail=f"the campus file or the strength results cannot be read: {exc}",
-        ) from exc
+    except UNREADABLE as exc:
+        raise _unreadable(exc) from exc
     lines = []
     if pcc in no_row:  # a PoC row with a bad S_k'' stays missing (P2)
         sk = _value(spec["pcc"].get("sk_min_mva"))

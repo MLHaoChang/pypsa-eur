@@ -1,7 +1,9 @@
-"""DC 12 slice 12b-2: control strategy R5's short-circuit rerun on a campus
+"""
+DC 12 slice 12b-2: control strategy R5's short-circuit rerun on a campus
 (``campus_study.strength_rerun_campus`` / ``campus_rerun``) and DC 11's
 fault state split out as ``_gc03_fault_net``. GK A plan conditions S1-S9
-(issue 12)."""
+(issue 12).
+"""
 
 from __future__ import annotations
 
@@ -99,8 +101,10 @@ def test_dc11_strength_is_byte_identical_to_master(extra_bus):
 
 
 def test_with_no_gfm_the_rerun_is_dc11_s_fault_level_and_kept_gfl_sgens_add_nothing():
-    """The wind GFL sgen at MV2 and the BESS beside it stay in service, uncredited: MV1's worst
-    S_k'' is DC 11's (one of its two transformers out), MV2's its one-transformer value."""
+    """
+    The wind GFL sgen at MV2 and the BESS beside it stay in service, uncredited: MV1's worst
+    S_k'' is DC 11's (one of its two transformers out), MV2's its one-transformer value.
+    """
     got = _rerun(_campus(B1=("MV2", S_B1)))[0]({})
     assert got["MV1"] == pytest.approx(SK_MV1_WORST, rel=1e-9)
     assert got["MV2"] == pytest.approx(SK_MV2, rel=1e-9)
@@ -113,10 +117,12 @@ def test_a_same_bus_gfm_unit_credits_k_times_its_rating():
 
 
 def test_a_remote_gfm_unit_credits_its_transfer_ratio_only():
-    """B1 at MV2 credits MV1 through the grid node: |Z_fj / Z_ff| = Z_G / (Z_G + Z_T') in MV1's
+    """
+    B1 at MV2 credits MV1 through the grid node: |Z_fj / Z_ff| = Z_G / (Z_G + Z_T') in MV1's
     worst case (one of its transformers out), Z_T' the transformer as 12a's max-case probe
     solves it (K_T with c = 1.0: 0.95 / (1 + 0.6 x_T)). The wind GFL sgen beside B1 adds
-    nothing."""
+    nothing.
+    """
     rerun = _rerun(_campus(B1=("MV2", S_B1)))[0]
     credit = rerun({"B1": 1.0})["MV1"] - rerun({})["MV1"]
     z_t = 0.95 / (1 + 0.6 * VK) * VK / SN
@@ -125,8 +131,10 @@ def test_a_remote_gfm_unit_credits_its_transfer_ratio_only():
 
 
 def test_an_uncredited_in_service_sgen_adds_exactly_zero(monkeypatch):
-    """S2: the probe credits only the named GFM units. Crediting the wind unit too (the mutant
-    'every in-service sgen') moves MV1, so the pin above would fail."""
+    """
+    S2: the probe credits only the named GFM units. Crediting the wind unit too (the mutant
+    'every in-service sgen') moves MV1, so the pin above would fail.
+    """
     campus = _campus(B1=("MV2", S_B1))
     rerun = _rerun(campus)[0]
     base = rerun({"B1": 1.0})
@@ -148,8 +156,10 @@ def test_an_uncredited_in_service_sgen_adds_exactly_zero(monkeypatch):
 
 @pytest.mark.parametrize("unbuilt", [2030, 2040])
 def test_a_gfm_unit_is_credited_only_in_the_periods_it_is_built(unbuilt):
-    """The worst over the periods is the one without B1: MV2 reads its uncredited 336.5079 MVA
-    whichever period lacks it (a max or a last-period mutant reads the credited one)."""
+    """
+    The worst over the periods is the one without B1: MV2 reads its uncredited 336.5079 MVA
+    whichever period lacks it (a max or a last-period mutant reads the credited one).
+    """
     campus = _campus(B1=("MV2", S_B1))
     rerun, lines = _rerun(campus, _hourly(campus, (2030, 2040), {unbuilt: ("B1",)}))
     assert rerun({"B1": 1.0})["MV2"] == pytest.approx(336.5079, abs=1e-4)
@@ -169,10 +179,12 @@ def test_built_in_both_periods_it_is_credited_and_one_period_names_no_period_lin
 
 
 def test_the_top_up_stops_at_the_first_set_that_holds_with_any_gfm_unit_out():
-    """MV1: S_k''worst 336.5079 MVA; P_GFL is the PV (110 MVA) and every MV1 BESS left GFL.
+    """
+    MV1: S_k''worst 336.5079 MVA; P_GFL is the PV (110 MVA) and every MV1 BESS left GFL.
     B1 (40) alone: target 3.3 x (110 + 30) = 462 MVA, not met (376.5). B1 + B2: target 363 MVA,
     held with B1 out (366.5) and with B2 out (376.5), so the top-up stops; B3 (MV2) stays GFL.
-    Reruns: none, B1, B1+B2, then B2 (B1 out); B1 alone is already known."""
+    Reruns: none, B1, B1+B2, then B2 (B1 out); B1 alone is already known.
+    """
     campus = _campus(B1=("MV1", S_B1), B2=("MV1", S_B2), B3=("MV2", S_B3))
     rerun, _ = _rerun(campus, buses=("MV1", "MV2", "GRID"))
     calls = []
