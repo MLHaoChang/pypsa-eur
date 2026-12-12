@@ -5,11 +5,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { modelImportApi, type ModelPreview } from '../../api/modelImport'
+import { modelImportApi, type ModelPreview, type ModelSuggestion } from '../../api/modelImport'
 import { projectsApi } from '../../api/projects'
 import { switchToProject } from '../../utils/projectActions'
 import { resultsApi } from '../../api/simulation'
 import { ModelImportDialog } from './ModelImportDialog'
+import toast from 'react-hot-toast'
 
 vi.mock('../../api/modelImport', async (orig) => {
   const actual = await orig<typeof import('../../api/modelImport')>()
@@ -71,7 +72,7 @@ describe('model import preview', () => {
     await screen.findByTestId('model-report')
     await user.click(screen.getByTestId('model-import-btn'))
     await waitFor(() => expect(switchToProject).toHaveBeenCalled())
-    expect(modelImportApi.import).toHaveBeenCalledWith([FILE], 'a'.repeat(64), 'case14')
+    expect(modelImportApi.import).toHaveBeenCalledWith([FILE], 'a'.repeat(64), 'case14', [])
   })
 
   it('a refusal shows once in the backend’s words and creates nothing', async () => {
@@ -96,5 +97,101 @@ describe('model import preview', () => {
     mount()
     const said = (await screen.findByTestId('model-refusal')).textContent ?? ''
     expect(said).not.toMatch(/Traceback|KeyError/)
+  })
+})
+
+const sug = (i: number, over: Partial<ModelSuggestion> = {}): ModelSuggestion => ({
+  id: `s${i}`, target: `Line ${i}`, parameter: 'rating (MVA)', current: null, proposed: 100 + i,
+  why: 'the file gives no rating', source: 'the line type', confidence: 'high', applicable: true, change: null, resolves: [], by: null,
+  ...over,
+})
+const rows = () => screen.getAllByTestId('model-suggestion-row')
+const toggles = () => screen.getAllByTestId('model-suggestion-toggle')
+const summary = () => screen.getByTestId('model-suggestions-summary').textContent
+
+describe('model import suggestions', () => {
+  it('reads each row plainly, starts all Skip, and counts what will be applied', async () => {
+    vi.mocked(modelImportApi.preview).mockResolvedValue(preview({ suggestions: [sug(1), sug(2, { confidence: 'low' })] }))
+    const user = mount()
+    await screen.findByTestId('model-suggestions')
+    expect(screen.getByTestId('model-suggestions').textContent).toContain('Suggestions (2)')
+    expect(rows()[0].textContent).toContain('Line 1: rating (MVA) not set → 101')
+    expect(rows()[1].textContent).toContain('the file gives no rating · the line type · low confidence')
+    expect(screen.queryByTestId('workbook-suggestions')).toBeNull()
+    expect(toggles().map(t => t.getAttribute('aria-pressed'))).toEqual(['false', 'false'])
+    expect(summary()).toBe('No suggestions will be applied')
+    await user.click(toggles()[0])
+    expect(toggles()[0].getAttribute('aria-pressed')).toBe('true')
+    expect(summary()).toBe('1 suggestion will be applied')
+    await user.click(toggles()[1])
+    expect(summary()).toBe('2 suggestions will be applied')
+  })
+
+  it('an advice-only row says so and has no toggle; no summary without an applicable row', async () => {
+    vi.mocked(modelImportApi.preview).mockResolvedValue(preview({ suggestions: [sug(1, { applicable: false })] }))
+    mount()
+    await screen.findByTestId('model-suggestions')
+    expect(rows()[0].textContent).toContain('Advice only: change it after the project is created.')
+    expect(screen.queryByTestId('model-suggestion-toggle')).toBeNull()
+    expect(screen.queryByTestId('model-suggestions-summary')).toBeNull()
+  })
+
+  it('Create project posts exactly the accepted ids and the toast counts them', async () => {
+    vi.mocked(modelImportApi.preview).mockResolvedValue(preview({ suggestions: [sug(1), sug(2), sug(3)] }))
+    vi.mocked(modelImportApi.import).mockResolvedValue({
+      ...preview(), project_id: 'p1', name: 'case14', applied: [{ suggestion: sug(1) }, { suggestion: sug(3) }],
+    })
+    const user = mount()
+    await screen.findByTestId('model-suggestions')
+    await user.click(toggles()[0])
+    await user.click(toggles()[2])
+    await user.click(screen.getByTestId('model-import-btn'))
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Project created · 2 suggestions applied'))
+    expect(modelImportApi.import).toHaveBeenCalledWith([FILE], 'a'.repeat(64), 'case14', ['s1', 's3'])
+  })
+
+  it('Accept all waits until the folded rows are shown, then accepts every applicable row', async () => {
+    const list = [...Array.from({ length: 6 }, (_, i) => sug(i + 1)), sug(7, { applicable: false })]
+    vi.mocked(modelImportApi.preview).mockResolvedValue(preview({ suggestions: list }))
+    const user = mount()
+    await screen.findByTestId('model-suggestions')
+    expect((screen.getByTestId('model-suggestions-accept-all') as HTMLButtonElement).disabled).toBe(true)
+    await user.click(screen.getByTestId('model-suggestions-list-toggle'))
+    expect((screen.getByTestId('model-suggestions-accept-all') as HTMLButtonElement).disabled).toBe(false)
+    await user.click(screen.getByTestId('model-suggestions-accept-all'))
+    expect(summary()).toBe('6 suggestions will be applied')
+  })
+
+  it('changed suggestions: Preview again on the same line keeps the name and the still-present choices', async () => {
+    const message = 'The suggestions changed after this preview. Preview again to choose again.'
+    vi.mocked(modelImportApi.preview).mockResolvedValueOnce(preview({ suggestions: [sug(1), sug(2)] }))
+      .mockResolvedValueOnce(preview({ suggestions: [sug(1), sug(3)] }))
+    vi.mocked(modelImportApi.import).mockRejectedValueOnce({
+      response: { status: 409, data: { detail: { error_kind: 'import_suggestion_changed', message } } },
+    })
+    const user = mount()
+    await screen.findByTestId('model-suggestions')
+    await user.click(toggles()[0])
+    await user.click(toggles()[1])
+    await user.clear(screen.getByTestId('model-name'))
+    await user.type(screen.getByTestId('model-name'), 'My grid')
+    await user.click(screen.getByTestId('model-import-btn'))
+    const line = await screen.findByTestId('model-refusal')
+    expect(line.textContent).toContain(message)
+    expect(screen.getByTestId('model-refusal-action').textContent).toBe('Preview again')
+    expect(line.contains(screen.getByTestId('model-refusal-action'))).toBe(true)
+    await user.click(screen.getByTestId('model-refusal-action'))
+    await waitFor(() => expect(modelImportApi.preview).toHaveBeenCalledTimes(2))
+    await waitFor(() => expect(rows()[1].textContent).toContain('Line 3'))
+    expect((screen.getByTestId('model-name') as HTMLInputElement).value).toBe('My grid')
+    expect(toggles().map(t => t.getAttribute('aria-pressed'))).toEqual(['true', 'false'])
+    expect(summary()).toBe('1 suggestion will be applied')
+  })
+
+  it('with no accepted suggestion the toast keeps its words', async () => {
+    const user = mount()
+    await screen.findByTestId('model-report')
+    await user.click(screen.getByTestId('model-import-btn'))
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Created and opened ‘case14’'))
   })
 })

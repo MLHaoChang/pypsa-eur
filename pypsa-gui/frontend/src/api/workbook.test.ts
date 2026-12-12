@@ -53,6 +53,14 @@ describe('workbookRefusal', () => {
     expect(workbookRefusal(err(409, { error_kind: 'import_file_changed', message: 'The file is not the one that was previewed: preview it again before importing.' })))
       .toEqual({ message: 'The file is not the one that was previewed: preview it again before importing.', action: 'preview-again' })
   })
+  it('changed suggestions offer Preview again in the backend’s words', () => {
+    const message = 'The suggestions changed after this preview. Preview again to choose again.'
+    expect(workbookRefusal(err(409, { error_kind: 'import_suggestion_changed', message }))).toEqual({ message, action: 'preview-again' })
+  })
+  it.each(['import_suggestion_refused', 'import_suggestions_invalid'])('a refused suggestion choice (%s) offers Preview again, not another file', kind => {
+    const message = 'The suggestion for S1 (standing loss) cannot be applied: Standing loss must be at most 1; got 1.5.'
+    expect(workbookRefusal(err(422, { error_kind: kind, message }))).toEqual({ message, action: 'preview-again' })
+  })
   it('the upload cap names the limit and says nothing was read', () => {
     expect(workbookRefusal(err(413, 'Upload exceeds the 200 MB limit.')))
       .toEqual({ message: 'The file is larger than the 200 MB upload limit. Nothing was read.', action: 'choose-file' })
