@@ -249,6 +249,111 @@ def test_the_worker_rechecks_at_dequeue_and_never_solves(
     assert st["failure"]["category"] == CODE, st
 
 
+def _queue_unlocated_paused(client, install_network, monkeypatch):
+    """An unlocated project's job, queued past the enqueue gate and held by a
+    paused queue. Returns (job id, the resident context)."""
+    name = _save(client, install_network)
+    client.post("/api/simulation/queue/pause")
+    with monkeypatch.context() as off:
+        off.setattr(site_location, "queued_refusal", lambda *a, **k: None)
+        r = client.post("/api/simulation/queue", json={"project_id": name})
+    assert r.status_code == 200, r.text
+    ctx = PyPSAService.get_context(r.json()["project_key"])
+    assert ctx is not None  # resident: the job solves it in place
+    return r.json()["id"], ctx
+
+
+def _wait_terminal(client, jid):
+    deadline = time.time() + 30
+    job = None
+    while time.time() < deadline:
+        jobs = client.get("/api/simulation/queue").json()
+        job = next(
+            j
+            for j in (jobs if isinstance(jobs, list) else jobs["jobs"])
+            if j["id"] == jid
+        )
+        if job["status"] in ("failed", "completed", "aborted"):
+            break
+        time.sleep(0.1)
+    return job
+
+
+def test_a_refused_job_never_claims_the_context(
+    client, install_network, tmp_projects_dir, idle_queue, monkeypatch
+):
+    """template-e2e 55: the dequeue refusal comes before the context claim, so
+    the context never reads `running` and its in-memory results are kept (the
+    claim's `cleared_result_state` used to blank them until a reload)."""
+    from services import project_context
+
+    jid, ctx = _queue_unlocated_paused(client, install_network, monkeypatch)
+    kept = {"sentinel": 1}
+    ctx.solver_state["lopf_results"] = kept
+    claims: list = []
+    real = project_context.cleared_result_state
+    monkeypatch.setattr(
+        project_context,
+        "cleared_result_state",
+        lambda: claims.append(1) or real(),
+    )
+    client.post("/api/simulation/queue/resume")
+    job = _wait_terminal(client, jid)
+    assert job["status"] == "failed" and job["condition"] == CODE, job
+    assert claims == []
+    assert ctx.solver_state["lopf_results"] is kept
+    assert ctx.solver_state.get("thread") is None
+    st = client.get("/api/simulation/status").json()
+    assert st["condition"] == CODE and st["failure"]["category"] == CODE, st
+
+
+def test_the_location_refusal_comes_before_a_running_study(
+    client, install_network, tmp_projects_dir, idle_queue, monkeypatch
+):
+    """template-e2e 55: an unlocated project with a live study reads the
+    location refusal, not the study-running `queue_error`."""
+    import threading
+
+    jid, ctx = _queue_unlocated_paused(client, install_network, monkeypatch)
+    # A published, not-yet-started study thread reads as running.
+    ctx.solver_state["mc"] = {"status": "running", "thread": threading.Thread()}
+    before = (ctx.solver_state.get("status"), ctx.solver_state.get("condition"))
+    try:
+        client.post("/api/simulation/queue/resume")
+        job = _wait_terminal(client, jid)
+        # The study owns the context: its top-level state is left alone.
+        assert (
+            ctx.solver_state.get("status"),
+            ctx.solver_state.get("condition"),
+        ) == before
+    finally:
+        ctx.solver_state["mc"] = None
+    assert job["status"] == "failed", job
+    assert job["condition"] == CODE and job["error"].startswith(CODE), job
+
+
+def test_a_refusal_leaves_a_live_workers_context_state_alone(
+    client, install_network, tmp_projects_dir, idle_queue, monkeypatch
+):
+    """template-e2e 55: a context a live worker owns keeps that worker's state;
+    the refusal is on the job row only."""
+    import threading
+
+    jid, ctx = _queue_unlocated_paused(client, install_network, monkeypatch)
+    worker = threading.Thread()
+    prev = {k: ctx.solver_state.get(k) for k in ("thread", "status", "condition")}
+    ctx.solver_state.update(thread=worker, status="running", condition=None)
+    try:
+        client.post("/api/simulation/queue/resume")
+        job = _wait_terminal(client, jid)
+        assert ctx.solver_state.get("thread") is worker
+        assert ctx.solver_state.get("status") == "running"
+        assert ctx.solver_state.get("condition") is None
+    finally:
+        ctx.solver_state.update(prev)
+    assert job["status"] == "failed" and job["condition"] == CODE, job
+
+
 def test_any_other_dequeue_failure_keeps_queue_error_and_no_card(
     client, install_network, tmp_projects_dir, idle_queue, monkeypatch
 ):

@@ -292,6 +292,28 @@ async function journey(t) {
       await drawer.getByLabel(/Longitude/i).first().waitFor({ timeout: 1500 })
     })
     await L.resetOverlays(ctx)
+    // The solve queue refuses an unlocated project (template-e2e 50, 55): "Run the solve" from a result's
+    // not-run state, before the site is located, fails fast on the location message and queues nothing.
+    await L.step(ctx, 'Results > Operation: Run the solve without a location shows the location message and queues nothing', async () => {
+      await L.chooseMode(ctx, 'Expert')
+      // The sidebar's Results row, not the canvas's "Results · Run a simulation to enable" pill; its section can
+      // start collapsed on a longer template.
+      const group = page.getByTestId('results-group-capacity')
+      if (!(await group.isVisible())) {
+        const row = page.getByTestId('sidebar-group-results').getByText('Results', { exact: true })
+        if (!(await row.isVisible())) await page.getByTestId('sidebar-section-results').click()
+        await row.click()
+      }
+      await group.click()
+      await page.getByText('Operation', { exact: true }).locator('visible=true').first().click()
+      await page.getByRole('button', { name: /^Run the solve/ }).first().click({ timeout: 15000 })
+      await page.getByText('The site has no location: set its latitude and longitude before running.').first()
+        .waitFor({ timeout: 15000 })
+      const queue = await (await L.api(ctx, 'GET', '/api/simulation/queue')).json()
+      const jobs = Array.isArray(queue) ? queue : queue.jobs
+      assert.equal(jobs.filter(job => job.project_id === name).length, 0, 'a refused solve left a queue job')
+    })
+    await L.resetOverlays(ctx)
     // A missing site location blocks Run (template-e2e 01): confirm the site coordinates, as the drawer does.
     await L.step(ctx, 'confirm the site coordinates so Run is no longer blocked', async () => {
       const put = await L.api(ctx, 'PUT', `/api/projects/${encodeURIComponent(name)}/site-anchor`,
