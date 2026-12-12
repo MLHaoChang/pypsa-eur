@@ -675,15 +675,29 @@ def test_the_fingerprint_names_the_requested_grid_code_else_the_projects(
     )
 
 
-def test_uc_inner_is_validated_and_recorded_as_an_input(client, api_project, monkeypatch):
+def test_uc_inner_is_validated_and_recorded_as_an_input(
+    client, api_project, monkeypatch
+):
     """DC chain 25 (GK A U3): an unknown `uc_inner` is 422; the mode run is in the job's recorded inputs, so a
     rerun in the other mode never reads as this one."""
-    monkeypatch.setattr("services.adequacy.sizing_loop_runner.run_sizing", lambda *a, **k: _result())
+    monkeypatch.setattr(
+        "services.adequacy.sizing_loop_runner.run_sizing", lambda *a, **k: _result()
+    )
     name = api_project()
-    r = _post(client, name, [{"intent": "A"}, {"intent": "B"}], inputs={**INPUTS, "uc_inner": "fast"})
+    r = _post(
+        client,
+        name,
+        [{"intent": "A"}, {"intent": "B"}],
+        inputs={**INPUTS, "uc_inner": "fast"},
+    )
     assert r.status_code == 422 and "uc_inner must be one of project, relaxed" in r.text
     assert client.get(URL.format(name)).json() is None
-    r = _post(client, name, [{"intent": "A"}, {"intent": "B"}], inputs={**INPUTS, "uc_inner": "relaxed"})
+    r = _post(
+        client,
+        name,
+        [{"intent": "A"}, {"intent": "B"}],
+        inputs={**INPUTS, "uc_inner": "relaxed"},
+    )
     assert r.status_code == 202, r.text
     assert _wait(client, name)["inputs"]["values"]["uc_inner"] == "relaxed"
     intent_jobs.clear()
