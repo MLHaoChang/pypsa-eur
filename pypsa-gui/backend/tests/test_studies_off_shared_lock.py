@@ -53,21 +53,30 @@ def _loop_summary(body, lever_key):
     }
 
 
-def _margin_run(client, install_network, **extra):
-    from tests.test_adequacy_margin_loop import DRAWS, LOOP_URL, SEED, _setup
+def _margin_setup(client, install_network):
+    from tests.test_adequacy_margin_loop import _setup
 
     _setup(client, install_network)
+
+
+def _margin_start(client, **extra):
+    from tests.test_adequacy_margin_loop import DRAWS, LOOP_URL, SEED
+
     body = {"target_lole_h": 4.0, "draws": DRAWS, "seed": SEED, "max_solves": 2}
     body.update(extra)
     r = client.post(LOOP_URL, json=body)
     assert r.status_code == 200, r.text
-    return _poll_url(client, LOOP_URL)
 
 
-def _coupling_run(client, install_network, **extra):
-    from tests.test_adequacy_coupling_endpoint import DRAWS, LOOP_URL, SEED, _setup
+def _coupling_setup(client, install_network):
+    from tests.test_adequacy_coupling_endpoint import _setup
 
     _setup(client, install_network)
+
+
+def _coupling_start(client, **extra):
+    from tests.test_adequacy_coupling_endpoint import DRAWS, LOOP_URL, SEED
+
     body = {
         "target_lole_h": 4.0,
         "draws": DRAWS,
@@ -78,10 +87,9 @@ def _coupling_run(client, install_network, **extra):
     body.update(extra)
     r = client.post(LOOP_URL, json=body)
     assert r.status_code == 200, r.text
-    return _poll_url(client, LOOP_URL)
 
 
-def _frontier_run(client, install_network):
+def _frontier_setup(client, install_network):
     from tests.test_adequacy_frontier import VOLL, _network
 
     install_network(_network())
@@ -89,12 +97,14 @@ def _frontier_run(client, install_network):
         "/api/simulation/solver_config", json={"solver_name": "highs", "voll": VOLL}
     )
     assert r.status_code == 200, r.text
+
+
+def _frontier_start(client, **_extra):
     r = client.post("/api/results/frontier", json={"targets_permyriad": [200.0, 50.0]})
     assert r.status_code == 200, r.text
-    return _poll_url(client, "/api/results/frontier")
 
 
-def _fmea_run(client, install_network):
+def _fmea_setup(client, install_network):
     from tests.test_adequacy_sweep import VOLL, _network
 
     install_network(_network())
@@ -102,9 +112,32 @@ def _fmea_run(client, install_network):
         "/api/simulation/solver_config", json={"solver_name": "highs", "voll": VOLL}
     )
     assert r.status_code == 200, r.text
+
+
+def _fmea_start(client, **_extra):
     r = client.post("/api/results/fmea_sweep", json={"scenarios": []})
     assert r.status_code == 200, r.text
-    return _poll_url(client, "/api/results/fmea_sweep")
+
+
+# name: (setup, start, url, solver-state key)
+RUNNERS = {
+    "margin": (_margin_setup, _margin_start, "/api/results/margin_loop", "margin_loop"),
+    "coupling": (
+        _coupling_setup,
+        _coupling_start,
+        "/api/results/coupling_loop",
+        "coupling_loop",
+    ),
+    "frontier": (_frontier_setup, _frontier_start, "/api/results/frontier", "frontier"),
+    "fmea": (_fmea_setup, _fmea_start, "/api/results/fmea_sweep", "fmea_sweep"),
+}
+
+
+def _run(client, install_network, which, **extra):
+    setup, start, url, _key = RUNNERS[which]
+    setup(client, install_network)
+    start(client, **extra)
+    return _poll_url(client, url)
 
 
 def _frontier_summary(body):
@@ -163,22 +196,507 @@ def _k2(name, got, want):
 
 @pytest.mark.live_solve
 def test_k2_margin_loop_result_is_masters(client, install_network):
-    _k2("MARGIN", _loop_summary(_margin_run(client, install_network), "lever_star"),
-        K2_MARGIN)
+    _k2(
+        "MARGIN",
+        _loop_summary(_run(client, install_network, "margin"), "lever_star"),
+        K2_MARGIN,
+    )
 
 
 @pytest.mark.live_solve
 def test_k2_coupling_loop_result_is_masters(client, install_network):
-    _k2("COUPLING", _loop_summary(_coupling_run(client, install_network), "eps_star"),
-        K2_COUPLING)
+    _k2(
+        "COUPLING",
+        _loop_summary(_run(client, install_network, "coupling"), "eps_star"),
+        K2_COUPLING,
+    )
 
 
 @pytest.mark.live_solve
 def test_k2_frontier_points_are_masters(client, install_network):
-    _k2("FRONTIER", _frontier_summary(_frontier_run(client, install_network)),
-        K2_FRONTIER)
+    _k2(
+        "FRONTIER",
+        _frontier_summary(_run(client, install_network, "frontier")),
+        K2_FRONTIER,
+    )
 
 
 @pytest.mark.live_solve
 def test_k2_fmea_rows_are_masters(client, install_network):
-    _k2("FMEA", _fmea_summary(_fmea_run(client, install_network)), K2_FMEA)
+    _k2("FMEA", _fmea_summary(_run(client, install_network, "fmea")), K2_FMEA)
+
+
+# ── the private copy (K7, G3, G4, P5) ───────────────────────────────────────
+
+import filecmp  # noqa: E402
+import os  # noqa: E402
+import pickle  # noqa: E402
+import shutil  # noqa: E402
+import threading  # noqa: E402
+
+from services.adequacy import front_runner  # noqa: E402
+from services.adequacy import sweep as SW  # noqa: E402
+from services.adequacy.private_study import (  # noqa: E402
+    FINAL_WITHHELD,
+    FRESHNESS_KEY,
+    RESTORE_NOT_NEEDED,
+)
+from services.pypsa_service import PyPSAService  # noqa: E402
+from services.study_state import edited_since  # noqa: E402
+
+CUTS = "island_cuts.json"
+CAMPUS = "campus_electrical/campus_input.yaml"
+
+
+@pytest.fixture
+def saved(client, session_ctx, tmp_path):
+    """Make the session's project a saved one: a storage dir with a solve
+    sidecar (the island cuts file), so the study snapshots something."""
+    made: list = []
+
+    def _make():
+        ctx = session_ctx(client)
+        d = tmp_path / "project"
+        d.mkdir(exist_ok=True)
+        (d / CUTS).write_text("[]")
+        ctx.storage_dir = str(d)
+        made.append(ctx)
+        return ctx, d
+
+    yield _make
+    for ctx in made:
+        ctx.storage_dir = None
+
+
+def _snapshots(monkeypatch) -> list:
+    made: list = []
+    real = front_runner._snapshot_sidecars
+
+    def _spy(project_dir):
+        out = real(project_dir)
+        made.append(out[0])
+        return out
+
+    monkeypatch.setattr(front_runner, "_snapshot_sidecars", _spy)
+    return made
+
+
+class _Gate:
+    """`_solve_once` whose FIRST call holds the lock it was given (as
+    `run_simulation` does) and blocks on an event; every call then solves."""
+
+    def __init__(self, monkeypatch):
+        self.entered = threading.Event()
+        self.release = threading.Event()
+        self.calls: list = []
+        real = SW._solve_once
+
+        def _stub(cfg, n, lock, q, sink):
+            self.calls.append((n, lock, PyPSAService.solve_target_context()))
+            if len(self.calls) == 1:
+                with lock:
+                    self.entered.set()
+                    assert self.release.wait(120)
+            return real(cfg, n, lock, q, sink)
+
+        monkeypatch.setattr(SW, "_solve_once", _stub)
+
+
+def _frames(n) -> dict:
+    out = {}
+    for name in (
+        "buses",
+        "generators",
+        "links",
+        "loads",
+        "lines",
+        "stores",
+        "storage_units",
+        "carriers",
+        "sub_networks",
+    ):
+        out[name] = pickle.dumps(getattr(n, name))
+        pnl = getattr(n, f"{name}_t", None)
+        if pnl is not None:
+            out[f"{name}_t"] = pickle.dumps({k: v for k, v in pnl.items()})
+    return out
+
+
+def _stale(record, ctx):
+    """`edited_since` against the session project's own counter (this test
+    thread's active context is another one)."""
+    from services import dirty_state
+
+    return edited_since(record, revision=dirty_state.revision(ctx))
+
+
+def _sidecars_same(d, ref) -> bool:
+    names = sorted(p.name for p in ref.rglob("*") if p.is_file())
+    match, mismatch, errors = filecmp.cmpfiles(d, ref, names, shallow=False)
+    return not mismatch and not errors and sorted(match) == names
+
+
+@pytest.mark.live_solve
+@pytest.mark.parametrize("which", list(RUNNERS))
+def test_k7_the_study_frees_the_shared_lock_and_leaves_the_live_network(
+    which, client, install_network, saved, session_state, monkeypatch
+):
+    setup, start, url, key = RUNNERS[which]
+    setup(client, install_network)
+    ctx, d = saved()
+    ref = d.parent / "ref"
+    shutil.copytree(d, ref)
+    live = ctx.network
+    before = _frames(live)
+    made = _snapshots(monkeypatch)
+    gate = _Gate(monkeypatch)
+    start(client)
+    assert gate.entered.wait(60)
+    try:
+        # K7 (a): the study solves under its own lock — the project's is free.
+        assert ctx.mutation_lock.acquire(timeout=5)
+        ctx.mutation_lock.release()
+        n_seen, lock_seen, target = gate.calls[0]
+        assert n_seen is not live and lock_seen is not ctx.mutation_lock
+        assert target is not ctx and target.network is n_seen
+    finally:
+        gate.release.set()
+    body = _poll_url(client, url)
+    assert body["status"] in ("met", "done"), body
+    assert body["base_restored"] is True, body
+    assert body["base_restore_status"] == RESTORE_NOT_NEEDED, body
+    # The live network's frames are byte-equal to before.
+    assert _frames(live) == before
+    # G3: every live sidecar is byte-identical; G4: the snapshot is gone.
+    assert _sidecars_same(d, ref)
+    assert made and all(m and not os.path.exists(m) for m in made)
+    # P5: the record carries the study basis; an island-sidecar edit reads
+    # it stale, a campus redraft that keeps f_hz does not.
+    record = session_state(client)[key]
+    assert record[FRESHNESS_KEY] == "study_basis"
+    assert record["sidecar_digests"] == front_runner.study_basis(d)
+    assert _stale(record, ctx) is False
+    (d / "campus_electrical").mkdir()
+    (d / CAMPUS).write_text("campus:\n  name: A\n  f_hz: 50\n")
+    assert _stale(record, ctx) is False
+    (d / CUTS).write_text('[{"edited": true}]')
+    assert _stale(record, ctx) is True
+
+
+@pytest.mark.live_solve
+@pytest.mark.parametrize("which", list(RUNNERS))
+def test_g4_the_snapshot_is_gone_after_an_abort(
+    which, client, install_network, saved, monkeypatch
+):
+    setup, start, url, _key = RUNNERS[which]
+    setup(client, install_network)
+    saved()
+    made = _snapshots(monkeypatch)
+    gate = _Gate(monkeypatch)
+    # A target the first iterate misses, so a loop has a next iterate to stop.
+    start(client, target_lole_h=0.1)
+    assert gate.entered.wait(60)
+    try:
+        r = client.post(f"{url}/abort")
+        assert r.status_code == 200, r.text
+    finally:
+        gate.release.set()
+    body = _poll_url(client, url)
+    assert body["status"] == "aborted", body
+    assert body["base_restored"] is True
+    assert made and all(m and not os.path.exists(m) for m in made)
+
+
+@pytest.mark.parametrize("which", list(RUNNERS))
+def test_g4_the_snapshot_is_gone_after_a_raise_before_the_first_solve(
+    which, client, install_network, saved, monkeypatch
+):
+    setup, start, url, _key = RUNNERS[which]
+    setup(client, install_network)
+    saved()
+    made = _snapshots(monkeypatch)
+    gate = _Gate(monkeypatch)
+    gate.release.set()
+
+    def _boom(*_a, **_kw):
+        raise RuntimeError("before the first solve")
+
+    monkeypatch.setattr(SW, "preserve_bus_topology", _boom)
+    start(client)
+    body = _poll_url(client, url)
+    assert body["status"] == "failed", body
+    assert "before the first solve" in (body.get("error") or "")
+    assert gate.calls == []
+    assert made and all(m and not os.path.exists(m) for m in made)
+
+
+# ── K1 / K9: restore="final" applies only to an unedited project ────────────
+
+_FINAL = {
+    "margin": ("lever_star", "reserve_margin"),
+    "coupling": ("eps_star", "ens_cap_permyriad"),
+}
+
+
+def _live_solves(monkeypatch, live_ctx) -> list:
+    """Every `run_simulation` on the live network: (lock owned by the
+    caller, the solve's target context)."""
+    from services import solver_service
+
+    real = solver_service.run_simulation
+    seen: list = []
+
+    def _spy(cfg, network, lock, *a, **kw):
+        if network is live_ctx.network:
+            seen.append(
+                (
+                    live_ctx.mutation_lock._is_owned(),
+                    PyPSAService.solve_target_context(),
+                    cfg,
+                )
+            )
+        return real(cfg, network, lock, *a, **kw)
+
+    monkeypatch.setattr(solver_service, "run_simulation", _spy)
+    return seen
+
+
+def _cfg(client) -> dict:
+    r = client.get("/api/simulation/solver_config")
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+@pytest.mark.live_solve
+@pytest.mark.parametrize("which", list(_FINAL))
+@pytest.mark.parametrize(
+    "when", ["during_the_solve", "after_the_loop", "slot_replaced"]
+)
+def test_k1_an_edit_during_the_run_withholds_the_final_apply(
+    which, when, client, install_network, session_ctx, monkeypatch
+):
+    from services import dirty_state
+    from services.adequacy import coupling as C
+
+    setup, start, url, key = RUNNERS[which]
+    star_key, field = _FINAL[which]
+    setup(client, install_network)
+    ctx = session_ctx(client)
+    cfg_before = _cfg(client)
+    seen = _live_solves(monkeypatch, ctx)
+    if when == "after_the_loop":
+        real_loop = C.run_coupling_loop
+
+        def _then_edit(*a, **kw):
+            out = real_loop(*a, **kw)
+            dirty_state.bump_revision(ctx)  # lands before the final hold
+            return out
+
+        monkeypatch.setattr(C, "run_coupling_loop", _then_edit)
+        start(client, restore="final")
+        record = ctx.solver_state[key]
+    else:
+        gate = _Gate(monkeypatch)
+        start(client, restore="final")
+        assert gate.entered.wait(60)
+        record = ctx.solver_state[key]
+        try:
+            if when == "during_the_solve":
+                dirty_state.bump_revision(ctx)
+            else:
+                with ctx.solver_state_lock:
+                    ctx.solver_state[key] = None
+        finally:
+            gate.release.set()
+    record["thread"].join(300)
+    assert record["status"] == "met", record.get("error")
+    assert record[star_key] is not None
+    assert record["base_restore_status"] == FINAL_WITHHELD
+    assert record["base_restored"] is True
+    assert "NOT applied" in record["verdict"]
+    assert "edited during the run" in record["verdict"]
+    assert "APPLIED" not in record["verdict"]
+    assert seen == [], "the live network was re-solved"
+    assert _cfg(client)[field] == cfg_before[field]
+
+
+@pytest.mark.live_solve
+@pytest.mark.parametrize("which", list(_FINAL))
+def test_k1_with_no_edit_final_writes_and_re_solves_live_once_under_the_lock(
+    which, client, install_network, session_ctx, monkeypatch
+):
+    setup, start, url, key = RUNNERS[which]
+    star_key, field = _FINAL[which]
+    setup(client, install_network)
+    ctx = session_ctx(client)
+    seen = _live_solves(monkeypatch, ctx)
+    start(client, restore="final")
+    body = _poll_url(client, url)
+    assert body["status"] == "met", body
+    assert body["base_restored"] is True, body
+    assert body["base_restore_status"] not in (FINAL_WITHHELD, RESTORE_NOT_NEEDED)
+    assert "APPLIED" in body["verdict"]
+    assert _cfg(client)[field] == pytest.approx(body[star_key])
+    # ONE live re-solve, under the shared lock, finding its own project.
+    assert len(seen) == 1, seen
+    owned, target, cfg = seen[0]
+    assert owned is True
+    assert target is ctx
+    assert getattr(cfg, field) == pytest.approx(body[star_key])
+
+
+# ── K3: a project switch during a blocked solve moves no write ──────────────
+
+
+@pytest.mark.live_solve
+def test_k3_a_project_switch_during_a_blocked_solve_moves_no_write(monkeypatch):
+    import contextvars
+
+    import pypsa
+
+    from routers.results import _publish_study, _state
+    from routers.simulation import _state_update
+    from services.adequacy.margin_loop_runner import (
+        MarginLoopRequest,
+        start_margin_loop,
+    )
+    from services.project_context import ProjectContext
+    from services.solver_service import SolverConfig
+    from tests.test_adequacy_margin_loop import DRAWS, SEED, VOLL, _network
+
+    ctx_a = ProjectContext(network=_network())
+    ctx_a.solver_state["solver_config"] = SolverConfig(solver_name="highs", voll=VOLL)
+    ctx_b = ProjectContext(network=pypsa.Network())
+    ctx_b.solver_state["solver_config"] = SolverConfig(solver_name="highs", voll=VOLL)
+    seen = _live_solves(monkeypatch, ctx_a)
+    gate = _Gate(monkeypatch)
+    body = MarginLoopRequest(
+        target_lole_h=4.0, draws=DRAWS, seed=SEED, max_solves=2, restore="final"
+    )
+
+    def _go():
+        # A chat turn's binding cell: shared by reference with the worker.
+        PyPSAService._turn_cell.set([ctx_a])
+        start_margin_loop(
+            body,
+            solver_state=_state,
+            state_update=_state_update,
+            publish_study=_publish_study,
+        )
+        return PyPSAService._turn_cell.get()
+
+    cell = contextvars.copy_context().run(_go)
+    record = ctx_a.solver_state["margin_loop"]
+    assert gate.entered.wait(60)
+    try:
+        cell[0] = ctx_b  # the turn switches project mid-study
+    finally:
+        gate.release.set()
+    record["thread"].join(300)
+    assert record["status"] == "met", record.get("error")
+    assert ctx_a.solver_state["margin_loop"] is record
+    assert ctx_b.solver_state.get("margin_loop") is None
+    # The final apply went to the project the study started on.
+    assert ctx_a.solver_state["solver_config"].reserve_margin == pytest.approx(
+        record["lever_star"]
+    )
+    assert ctx_b.solver_state["solver_config"].reserve_margin is None
+    assert len(seen) == 1 and seen[0][1] is ctx_a
+
+
+# ── P5 / K4 / K5: freshness ─────────────────────────────────────────────────
+
+
+def _marked(d, basis, **kw):
+    return {
+        "study": "margin_loop",
+        "status": "done",
+        "network_revision": 3,
+        "project_dir": str(d) if d is not None else None,
+        "sidecar_digests": basis,
+        FRESHNESS_KEY: "study_basis",
+        **kw,
+    }
+
+
+def test_p5_a_marked_record_reads_stale_after_a_sidecar_edit(tmp_path):
+    d = tmp_path
+    (d / CUTS).write_text("[]")
+    rec = _marked(d, front_runner.study_basis(d))
+    assert edited_since(rec, revision=3) is False
+    assert edited_since(rec, revision=4) is True
+    (d / CUTS).write_text("[1]")
+    assert edited_since(rec, revision=3) is True
+
+
+def test_k5_a_marked_record_with_no_readable_basis_reads_unknown(tmp_path):
+    d = tmp_path
+    (d / CUTS).write_text("[]")
+    assert edited_since(_marked(d, None), revision=3) is None
+    unreadable = _marked(
+        d, {**front_runner.study_basis(d), CAMPUS: front_runner.STUDY_BASIS_UNREADABLE}
+    )
+    assert edited_since(unreadable, revision=3) is None
+    no_dir = _marked(d, None)
+    del no_dir["project_dir"]
+    assert edited_since(no_dir, revision=3) is None
+    # An unsaved project (no dir) reads False, as `sidecars_changed` does.
+    assert edited_since(_marked(None, None), revision=3) is False
+
+
+def test_k5_an_unmarked_record_stays_revision_only(tmp_path):
+    d = tmp_path
+    (d / CUTS).write_text("[]")
+    rec = _marked(d, front_runner.study_basis(d))
+    del rec[FRESHNESS_KEY]
+    (d / CUTS).write_text("[1]")
+    assert edited_since(rec, revision=3) is False
+    assert edited_since(rec, revision=4) is True
+
+
+def test_k4_a_front_record_never_goes_through_study_basis_changed(
+    tmp_path, monkeypatch
+):
+    d = tmp_path
+    (d / CUTS).write_text("[]")
+
+    def _never(*_a, **_kw):
+        raise AssertionError("a front record went through study_basis_changed")
+
+    monkeypatch.setattr(front_runner, "study_basis_changed", _never)
+    front = {
+        "status": "done",
+        "network_revision": 3,
+        "project_dir": str(d),
+        "result": {"sidecar_digests": front_runner._digests(d)},
+    }
+    assert edited_since(front, revision=3) is False
+    (d / CUTS).write_text("[1]")
+    assert edited_since(front, revision=3) is False
+    monkeypatch.setattr("services.dirty_state.revision", lambda *_a: 3)
+    assert front_runner.front_edited_since(front) is True
+
+
+@pytest.mark.live_solve
+def test_p5_a_finished_mc_record_reads_stale_after_an_island_sidecar_edit(
+    client, install_network, saved, session_state, monkeypatch
+):
+    from tests.test_adequacy_mc_endpoint import _network
+
+    install_network(_network())
+    ctx, d = saved()
+    made = _snapshots(monkeypatch)
+    r = client.post("/api/results/mc", json={"draws": 50})
+    assert r.status_code == 200, r.text
+    body = _poll_url(client, "/api/results/mc")
+    assert body["status"] == "done", body
+    record = session_state(client)["mc"]
+    assert record[FRESHNESS_KEY] == "study_basis"
+    assert record["sidecar_digests"] == front_runner.study_basis(d)
+    assert made and all(m and not os.path.exists(m) for m in made)
+    assert _stale(record, ctx) is False
+    (d / "campus_electrical").mkdir()
+    (d / CAMPUS).write_text("campus:\n  name: A\n  f_hz: 50\n")
+    assert _stale(record, ctx) is False
+    (d / CUTS).write_text('[{"edited": true}]')
+    assert _stale(record, ctx) is True

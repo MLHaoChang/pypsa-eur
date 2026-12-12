@@ -273,7 +273,7 @@ def test_default_off_grid_pipeline_at_budget_30_still_reaches_levers():
     assert report.pipeline.solves_consumed <= 30
 
 
-# ── Q4 guard: only the EH study may skip the closing restore ────────────────
+# ── Q4 guard: only a study on a private copy may skip the closing restore ───
 
 
 def test_no_route_or_runner_skips_the_closing_restore():
@@ -282,7 +282,11 @@ def test_no_route_or_runner_skips_the_closing_restore():
     for path in list((root / "routers").rglob("*.py")) + \
             list((root / "services").rglob("*.py")):
         rel = path.relative_to(root).as_posix()
-        if rel == "services/adequacy/eh_study.py":
+        # template-e2e 59 (2): the frontier and FMEA-sweep runners solve a
+        # private copy too (`private_study.enter_private_study`).
+        if rel in ("services/adequacy/eh_study.py",
+                   "services/adequacy/frontier_loop_runner.py",
+                   "services/adequacy/fmea_sweep_runner.py"):
             continue
         # Call sites only (``restore_base=False`` in docstrings is prose).
         if re.search(r"restore_base\s*=\s*False\s*[,)]", path.read_text()):
@@ -292,6 +296,11 @@ def test_no_route_or_runner_skips_the_closing_restore():
         f"restore_base=False: {offenders}")
     eh = (root / "services/adequacy/eh_study.py").read_text()
     assert len(re.findall(r"restore_base\s*=\s*False\s*[,)]", eh)) == 2
+    runners = {"frontier_loop_runner.py": 1, "fmea_sweep_runner.py": 2}
+    for name, count in runners.items():
+        text = (root / "services/adequacy" / name).read_text()
+        assert "enter_private_study(" in text, name
+        assert len(re.findall(r"restore_base\s*=\s*False\s*[,)]", text)) == count
 
 
 # ── P12 gate: aborts inside the LAST stage still mark the study aborted ─────

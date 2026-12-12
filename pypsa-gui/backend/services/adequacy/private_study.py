@@ -97,3 +97,74 @@ def enter_private_study(
     return PrivateStudy(
         ctx=ctx, live=live, revision=revision, digests=digests, basis=basis
     )
+
+
+# ── the study runners' shared words and checks (template-e2e 59 (2)) ────────
+
+# `base_restore_status` of a study that ran on a private copy and so had no
+# closing re-solve to make: the live network was never touched.
+RESTORE_NOT_NEEDED = "not_needed (private copy)"
+# `base_restore_status` of a `restore="final"` loop whose final apply was
+# withheld: the project was edited (or the study replaced) during the run, so
+# no setting was written and nothing was re-solved.
+FINAL_WITHHELD = "withheld (network edited during the run)"
+
+# The record key that says the record carries a `study_basis` freshness basis
+# (`project_dir`, `sidecar_digests`), read by `study_state.edited_since`.
+# Not "basis": the loops' records already use that key for the time basis.
+FRESHNESS_KEY = "freshness_basis"
+FRESHNESS_STUDY_BASIS = "study_basis"
+
+
+def closing_solve_ran(word) -> bool:
+    """Whether a record's ``base_restore_status`` names a closing solve that
+    ran: False when there was none (no word, a private copy, a withheld
+    final apply)."""
+    return word is not None and word not in (RESTORE_NOT_NEEDED, FINAL_WITHHELD)
+
+
+def pin_project(ctx) -> None:
+    """Bind ``ctx`` as the active project for the rest of this worker.
+
+    The worker runs in a copy of the request's contextvars, and a chat turn's
+    binding cell is shared by reference with that copy, so a project switch
+    in the turn would move ``get_solver_state()`` / ``get_solver_state_lock()``
+    (and the final apply's ``state_update``) to another project mid-study.
+    Clearing the cell and binding the captured project keeps every write on
+    the project the study started on (`run_gates._on`'s pattern). Call it
+    only in the worker's own context copy."""
+    from services.pypsa_service import PyPSAService
+
+    PyPSAService._turn_cell.set(None)
+    PyPSAService.bind_request_context(ctx)
+
+
+def mark_basis(record: dict, ctx, private: PrivateStudy) -> None:
+    """Put the study's freshness basis on ``record``: the project dir, the
+    snapshot's `study_basis` and the marker `edited_since` reads."""
+    from services.pypsa_service import PyPSAService
+
+    with PyPSAService.get_solver_state_lock():
+        record.update(
+            {
+                "project_dir": getattr(ctx, "storage_dir", None),
+                "sidecar_digests": private.basis,
+                FRESHNESS_KEY: FRESHNESS_STUDY_BASIS,
+            }
+        )
+
+
+def is_current(ctx, key: str, record: dict) -> bool:
+    """Whether ``record`` is still the study slot ``key`` of ``ctx``."""
+    with ctx.solver_state_lock:
+        return ctx.solver_state.get(key) is record
+
+
+def final_apply_allowed(ctx, key: str, record: dict, revision: int) -> bool:
+    """A `restore="final"` loop's gate, read under the project's shared
+    mutation lock (the caller holds it): the project's revision is still the
+    one the study's copy was taken at (any edit, a solver-config write
+    included, withholds it) and the record is still the slot's own."""
+    from services import dirty_state
+
+    return dirty_state.revision(ctx) == revision and is_current(ctx, key, record)

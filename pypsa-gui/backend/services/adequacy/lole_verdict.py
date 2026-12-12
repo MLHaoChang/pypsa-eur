@@ -117,10 +117,11 @@ def not_confident_copy(
 ) -> str:
     """A loop's verdict for status ``not_confident``: the nearest iterate's
     ``mc`` block (with its ``goal``) against the goal. ``lever`` names the
-    iterate's setting, e.g. ``"ε = 0.035‱"``. The loop restores the user's
-    own config on this status (adequacy loops 04, D4); ``base_restored``
-    says whether that closing re-solve put it back, and the last sentence
-    says so rather than claiming a re-solve that failed (GK A (26))."""
+    iterate's setting, e.g. ``"ε = 0.035‱"``. The loop leaves the user's
+    own config on this status (adequacy loops 04, D4): it ran on a private
+    copy (template-e2e 59), so ``base_restored`` is True and the last
+    sentence says the network is unchanged; False still says the network may
+    not be the user's plan rather than claiming it is (GK A (26))."""
     goal = mc["goal"]
     hi = mc["lole_ci"][1]
     event = goal.get("event_h")
@@ -139,8 +140,8 @@ def not_confident_copy(
         f"{float(hi):.3g} h and {event_clause}, so it is not a pass. "
         f"{settle[0].upper()}{settle[1:]}. "
         + (
-            "Your original plan has been re-solved, so the network you have "
-            "now is your own plan, not that one."
+            "The study ran on a copy, so the network you have now is "
+            "unchanged: your own plan, not that one."
             if base_restored
             else "The closing re-solve of your original plan did not complete, "
             "so the network you have now may be neither your own plan nor "

@@ -130,6 +130,14 @@ def start_margin_loop(
         mc_adequacy,
     )
     from services.adequacy.metrics import horizon_years, resolve_time_basis
+    from services.adequacy.private_study import (
+        FINAL_WITHHELD,
+        RESTORE_NOT_NEEDED,
+        enter_private_study,
+        final_apply_allowed,
+        mark_basis,
+        pin_project,
+    )
     from services.adequacy.sweep import _solve_once, preserve_bus_topology
     from services.solver_service import _prm_margin, reserve_margin_facts
     from services.validation_service import (
@@ -770,23 +778,33 @@ def start_margin_loop(
     _restore_word: list = [None]
 
     def _restore_closing(met: bool, m_star) -> bool:
-        """The closing re-solve — the route's job, on EVERY path. The loop
-        mutates the network once per iterate, so without this it is left on
-        whichever margin happened to be last while the foreground results
-        still describe the pre-study solve.
+        """The closing step — the route's job, on EVERY path.
 
-        `"final"` writes **`reserve_margin`** and nothing else: a user-set ENS
-        cap is carried through untouched (every config here is built from
-        `base_cfg`), because the study tuned one standard and the user asked
-        for both.
+        template-e2e 59 (2): every iterate solved the study's PRIVATE copy, so
+        the user's network was never touched and there is nothing to restore
+        (`RESTORE_NOT_NEEDED`). Only a met `restore="final"` touches the live
+        network: it writes **`reserve_margin`** and nothing else (a user-set
+        ENS cap is carried through untouched: every config here is built from
+        `base_cfg`) and re-solves the live network once, under the project's
+        shared lock — and only when the project was not edited during the run
+        (`final_apply_allowed`); otherwise it is withheld (`FINAL_WITHHELD`).
         """
         from services.adequacy.sweep import restore_is_clean
         from services.solver_service import run_simulation
 
         use_final = (restore == "final" and met and m_star is not None)
-        if use_final:
-            final_cfg = dataclasses.replace(
-                base_cfg, reserve_margin=float(m_star))
+        if not use_final:
+            _restore_word[0] = RESTORE_NOT_NEEDED
+            return True
+        # The private solving context is undone FIRST, so the live re-solve
+        # finds its project (`solve_target_context`), not the study's copy.
+        private_stack[0].close()
+        final_cfg = dataclasses.replace(base_cfg, reserve_margin=float(m_star))
+        with shared_lock:
+            if not final_apply_allowed(study_ctx, "margin_loop", record,
+                                       private_revision[0]):
+                _restore_word[0] = FINAL_WITHHELD
+                return True
             # Persisted through the normal config path (read-modify-write
             # under the solver-state lock, exactly as PUT /solver_config does)
             # BEFORE the solve: the user asked to hold m*, and a restore whose
@@ -797,19 +815,17 @@ def start_margin_loop(
                     solver_state["solver_config"], reserve_margin=float(m_star))
                 # LC-40 hold (see `dirty_state.hold`).
                 dirty_state.hold(record, study_ctx)
-        else:
-            final_cfg = base_cfg
-        try:
-            status, condition = run_simulation(
-                final_cfg, n, lock, _threading.Event(), _queue.SimpleQueue(),
-                state_update=state_update)
-        except Exception as exc:                              # noqa: BLE001
-            logger.exception(
-                "margin loop: the closing re-solve FAILED — the network is "
-                "left on the last iterate's margin and the foreground results "
-                "do not describe the plan the verdict is about")
-            _restore_word[0] = f"raised: {exc}"
-            return False
+            try:
+                status, condition = run_simulation(
+                    final_cfg, live_n, shared_lock, _threading.Event(),
+                    _queue.SimpleQueue(), state_update=state_update)
+            except Exception as exc:                          # noqa: BLE001
+                logger.exception(
+                    "margin loop: the final re-solve FAILED — the network is "
+                    "left on the held margin unsolved and the foreground "
+                    "results do not describe the plan the verdict is about")
+                _restore_word[0] = f"raised: {exc}"
+                return False
         # The CONDITION, through the shared predicate — see the coupling
         # loop's twin for why the status is the wrong half to read.
         word = str(condition or status)
@@ -835,13 +851,22 @@ def start_margin_loop(
     def _verdict_copy(status: str, m_star, rows=None, nearest=None,
                       base_restored: bool = True) -> str:
         if status == "not_confident" and nearest is not None:
-            # Adequacy loops 04 (D3/D4): never met, and the closing restore
-            # put the user's own config back (`_restore_closing(False, …)`).
+            # Adequacy loops 04 (D3/D4): never met; the study ran on a copy,
+            # so the user's own network was never touched.
             return not_confident_copy(
                 nearest["mc"], target,
                 f"a reserve margin of {nearest['lever_value']:.1%}",
                 base_restored=base_restored)
         if status == "met" and m_star is not None:
+            if restore == "final" and _restore_word[0] == FINAL_WITHHELD:
+                return (
+                    f"A plan meeting {target:g} h was verified at a reserve "
+                    f"margin of {m_star:.1%}, but it was NOT applied: your "
+                    "network was edited during the run, so the final apply "
+                    "was withheld — nothing was written to your solver "
+                    "settings and nothing was re-solved. To keep it, set "
+                    f"reserve_margin = {format_lever_value(m_star)} and "
+                    "re-solve." + _both_standards_clause())
             if restore == "final":
                 return (
                     f"A plan meeting {target:g} h was verified at a reserve "
@@ -852,8 +877,8 @@ def start_margin_loop(
                     "is the certified plan." + _both_standards_clause())
             return (
                 f"A plan meeting {target:g} h was verified at a reserve "
-                f"margin of {m_star:.1%}. Your original config has been "
-                "re-solved, so the network you are holding is NOT that plan: "
+                f"margin of {m_star:.1%}. The study ran on a copy, so your "
+                "network is unchanged and is NOT that plan: "
                 # `format_lever_value`, never `%g`: the panel's own
                 # restore explainer prints this same number two lines
                 # above, and `%g`'s six significant figures made the
@@ -892,8 +917,8 @@ def start_margin_loop(
                 "candidate capacity, or lowering the target.")
         if status == "aborted":
             return ("The study was aborted between iterates. Any iterates "
-                    "already evaluated are shown; the closing restore ran, so "
-                    "the network is back on your own config.")
+                    "already evaluated are shown; the study ran on a copy, so "
+                    "your network is unchanged.")
         if status == "budget_exhausted":
             return (
                 f"The solve budget ({max_solves}) was spent without verifying "
@@ -940,15 +965,15 @@ def start_margin_loop(
                                      x_star)
             try:
                 # Only "met" keeps the plan; "not_confident" (adequacy loops
-                # 04, D4) restores the user's own config like every other
+                # 04, D4) leaves the user's own config like every other
                 # status, since its nearest iterate is not the met plan.
                 base_restored = _restore_closing(status == "met", m_star)
             except BaseException:                             # noqa: BLE001
                 logger.exception("margin loop: the restore itself raised")
                 base_restored = False
-            # P22.9 bug 3: every solve of this study ran on the LIVE network,
-            # the closing one included — put the Bus topology columns back
-            # now, BEFORE the record below tells a poller the study is over.
+            # The private study ends here (its copy's topology, its solving
+            # context, its sidecar snapshot), BEFORE the record below tells a
+            # poller the study is over.
             topology.close()
 
             src_rows = (res or {}).get("iterations")
@@ -1007,13 +1032,40 @@ def start_margin_loop(
     # inherit it, so without this the closing restore's `state_update` and
     # the `restore="final"` config write would land in the PROCESS foreground
     # — a different project's state from the one the caller is polling.
+    live_n, shared_lock = n, lock
+    private_stack: list = [None]
+    private_revision: list = [None]
+
     def worker():
-        # Captured under the mutation lock (see `dirty_state.capture`).
-        dirty_state.capture(record, study_ctx, lock=lock)
+        nonlocal n, lock
+        # The project the study started on, whatever the request's turn
+        # switches to meanwhile (K3).
+        pin_project(study_ctx)
         # The outer stack is the every-path guarantee (a raise before the
         # explicit close in `_worker`); closing it twice is a no-op.
         with contextlib.ExitStack() as topology:
-            topology.enter_context(preserve_bus_topology(n, lock))
+            private_stack[0] = topology
+            try:
+                # template-e2e 59 (2): ONE hold of the project's lock copies
+                # the network, snapshots the solve sidecars and captures the
+                # revision (`dirty_state.capture`, in that hold); every
+                # iterate then solves the copy under the study's own lock.
+                private = enter_private_study(
+                    live_n, lock=shared_lock, source_ctx=study_ctx,
+                    cleanup=topology,
+                    on_copy_locked=lambda _live: dirty_state.capture(
+                        record, study_ctx))
+                private_revision[0] = private.revision
+                mark_basis(record, study_ctx, private)
+                n, lock = private.network, private.lock
+                topology.enter_context(preserve_bus_topology(n, lock))
+            except BaseException as exc:                      # noqa: BLE001
+                logger.exception("margin loop: the private copy failed")
+                topology.close()
+                with PyPSAService.get_solver_state_lock():
+                    record.update(status="failed", error=str(exc),
+                                  finished_at=time.time())
+                return
             _worker(topology)
 
     _ctx = _contextvars.copy_context()
