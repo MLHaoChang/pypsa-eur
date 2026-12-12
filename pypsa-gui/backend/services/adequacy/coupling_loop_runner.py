@@ -513,7 +513,7 @@ def start_coupling_loop(
                     _queue.SimpleQueue(), state_update=state_update)
             except Exception as exc:                          # noqa: BLE001
                 logger.exception(
-                    "coupling loop: the final re-solve FAILED — the network "
+                    "coupling loop: The final re-solve failed: the network "
                     "is left on the held cap unsolved and the foreground "
                     "results do not describe the plan the verdict is about")
                 _restore_word[0] = f"raised: {exc}"
@@ -582,10 +582,9 @@ def start_coupling_loop(
             if restore == "final" and _restore_word[0] == FINAL_WITHHELD:
                 return (
                     f"A plan meeting {target:g} h was verified at ε* = "
-                    f"{cap_text}‱, but it was NOT applied: your network was "
-                    "edited during the run, so the final apply was withheld "
-                    "— nothing was written to your solver settings and "
-                    "nothing was re-solved. To keep it, set "
+                    f"{cap_text}‱, but not applied: your network was edited "
+                    "during the run. Nothing was written to your solver "
+                    "settings and nothing was re-solved. To keep it, set "
                     f"ens_cap_permyriad = {cap_text} and re-solve.")
             if restore == "final":
                 return (
@@ -598,7 +597,7 @@ def start_coupling_loop(
             return (
                 f"A plan meeting {target:g} h was verified at ε* = "
                 f"{cap_text}‱. The study ran on a copy, so your network is "
-                "unchanged and is NOT that plan: to keep it, set "
+                "unchanged and does not hold that plan. To keep it, set "
                 f"ens_cap_permyriad = {cap_text} and re-solve.")
         if status == "aborted":
             return ("The study was aborted between iterates. Any iterates "

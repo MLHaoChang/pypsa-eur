@@ -1529,3 +1529,76 @@ def test_the_held_settings_old_value_is_read_before_the_loop_starts(
     record = go(harness_runner.Runner("a", agent_provider=Never()), path, task)
     [row] = [r for r in record["run"].get("ledger", []) if r.get("loop") == "engine"]
     assert row["old"] == before and before != 0.2
+
+
+# ── template-e2e 59 (2): the closing solve counts only when one ran ─────────
+
+
+@pytest.mark.parametrize(
+    "word,spent",
+    [
+        ("optimal", 1 + 2 + 1 + 1),  # a closing solve ran: charged
+        ("not_needed (private copy)", 1 + 2 + 1),  # a private copy: none
+        ("withheld (network edited during the run)", 1 + 2 + 1),  # withheld: none
+        (None, 1 + 2 + 1),
+    ],
+)
+def test_a_settled_loop_charges_its_closing_solve_only_when_one_ran(
+    granted, ok, loops, monkeypatch, word, spent
+):
+    from services import assistant_tasks
+
+    with_rules(monkeypatch, engine_rule())
+    loops.hold()
+    task, path, _ = granted()
+    step = _waiting(harness_runner.Runner("a", agent_provider=Never()), path, task)
+    ticket = (task["task_id"], step["id"], step["attempt_id"])
+    loop = {
+        "status": "met",
+        "solves_used": 2,
+        "probe_solves": 1,
+        "base_restore_status": word,
+        "goal_sources": GOAL_SOURCES,
+        "started_at": step["job"]["started_at"],
+    }
+    assert assistant_tasks.settle_engine(path, ticket, loop, "ended") is not None
+    assert run_envelope.solves_used(envelope_of(path)) == spent
+    loops.release_all()
+
+
+@pytest.mark.parametrize(
+    "word,rows",
+    [
+        ("optimal", 1),  # the final apply ran: one ledger row for the hold
+        ("withheld (network edited during the run)", 0),  # nothing was held
+        ("not_needed (private copy)", 0),
+        (None, 0),
+    ],
+)
+def test_a_held_loop_writes_its_ledger_row_only_when_the_final_solve_ran(
+    monkeypatch, word, rows
+):
+    import types
+
+    from harness import run_loops
+
+    updates: list = []
+    monkeypatch.setattr(harness_runner, "_update", lambda path, fn: updates.append(fn))
+    monkeypatch.setattr(run_envelope, "settle", lambda *a, **k: None)
+    monkeypatch.setattr(run_envelope, "read", lambda path: {"id": "env"})
+    ctx = types.SimpleNamespace(network_revision=5)
+    step = {
+        "tool": "run_margin_loop",
+        "attempt_id": "a1",
+        "engine": "rule",
+        "job": {"revision": 4, "before": None, "held_before": 0.1},
+    }
+    loop = {
+        "status": "met",
+        "restore": "final",
+        "lever_star": 0.2,
+        "network_revision": 5,
+        "base_restore_status": word,
+    }
+    assert run_loops.engine_applied("task.json", ctx, step, loop) is True
+    assert len(updates) == rows

@@ -27,6 +27,7 @@ not a guard.
 from __future__ import annotations
 
 from services.project_context import (
+    ABORTABLE_STUDIES,
     LIVE_NETWORK_STUDIES,
     STUDY_KEYS,
     STUDY_LABELS,
@@ -123,23 +124,17 @@ def study_in_flight_detail(state, doing: str, *,
             continue
     if key is None:
         return None
-    if key == "report_job":
-        return {
-            "error_kind": "study_in_flight", "study": key,
-            "message": (f"Cannot {doing} while report generation is running. "
-                        "Wait for it to finish, or abort it, and retry."),
-        }
+    # The #2604 form (`project_context.study_write_refusal`): the cause
+    # first, then what to do, ending on the action asked for. One sentence
+    # for every study, report generation included.
     label = STUDY_LABELS.get(key, key)
-    verb = doing.split()[0]
+    remedy = ("Wait for it to finish, or abort it" if key in ABORTABLE_STUDIES
+              else "Wait for it to finish")
     return {
         "error_kind": "study_in_flight",
         "study": key,
-        "message": (
-            f"Cannot {doing} while {label} is running on this project: the "
-            f"study belongs to it until it ends, so a {verb} now would leave "
-            "it running where you cannot follow or abort it. "
-            "Wait for it to finish, or abort it, and retry."
-        ),
+        "message": (f"{label[:1].upper()}{label[1:]} is running on this "
+                    f"project. {remedy}, then {doing}."),
     }
 
 

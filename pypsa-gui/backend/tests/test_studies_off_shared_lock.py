@@ -507,7 +507,10 @@ def test_k1_an_edit_during_the_run_withholds_the_final_apply(
     assert record[star_key] is not None
     assert record["base_restore_status"] == FINAL_WITHHELD
     assert record["base_restored"] is True
-    assert "NOT applied" in record["verdict"]
+    assert (
+        "but not applied: your network was edited during the run."
+        in (record["verdict"])
+    )
     assert "edited during the run" in record["verdict"]
     assert "APPLIED" not in record["verdict"]
     assert seen == [], "the live network was re-solved"
@@ -767,3 +770,140 @@ def test_study_in_flight_sentence_no_longer_claims_a_live_resolve():
     assert d and d["study"] == "margin_loop"
     assert "in-memory network" not in d["message"]
     assert "Wait for it to finish, or abort it" in d["message"]
+
+
+# ── K11: the edit gate stays wired (it reads an empty set today) ─────────────
+
+
+class _Running:
+    """A running margin_loop record (a live thread) in a given state dict."""
+
+    def __init__(self, state):
+        self.state = state
+        self.stop = threading.Event()
+        self.t = threading.Thread(target=self.stop.wait, args=(30,), daemon=True)
+
+    def __enter__(self):
+        self.t.start()
+        self.state["margin_loop"] = {
+            "status": "running",
+            "thread": self.t,
+            "stop_event": self.stop,
+        }
+        return self
+
+    def __exit__(self, *exc):
+        self.stop.set()
+        self.t.join(5)
+        self.state["margin_loop"] = None
+
+
+def _a_live_study(monkeypatch):
+    """Classify margin_loop as live in every module that reads the set:
+    `project_context` (read by attribute in main.py and harness/loop.py) and
+    `study_state` (imported by name)."""
+    from services import project_context, study_state
+
+    live = frozenset({"margin_loop"})
+    monkeypatch.setattr(project_context, "LIVE_NETWORK_STUDIES", live)
+    monkeypatch.setattr(study_state, "LIVE_NETWORK_STUDIES", live)
+
+
+def _edit_net():
+    import pypsa
+
+    n = pypsa.Network()
+    n.add("Bus", "B1", v_nom=380.0, carrier="AC")
+    return n
+
+
+def test_k11_the_rest_middleware_gate_refuses_an_edit_during_a_live_study(
+    client, install_network, session_state, monkeypatch
+):
+    _a_live_study(monkeypatch)
+    install_network(_edit_net())
+    with _Running(session_state(client)):
+        r = client.put("/api/network/buses/B1", json={"name": "B1", "v_nom": 220.0})
+    assert r.status_code == 409, r.text
+    # The middleware's envelope (`code`), not a handler's chokepoint.
+    assert r.json().get("code") == "study_in_flight", r.json()
+    assert r.json()["detail"]["study"] == "margin_loop"
+
+
+def test_k11_the_chat_chokepoint_refuses_an_edit_during_a_live_study(
+    install_network, monkeypatch
+):
+    from fastapi import HTTPException
+
+    from services import chat_tools
+
+    _a_live_study(monkeypatch)
+    n = install_network(_edit_net(), name=None)
+    with _Running(PyPSAService.get_solver_state()):
+        with pytest.raises(HTTPException) as exc:
+            chat_tools.DISPATCHERS["update_component"](
+                "Bus", "B1", attrs={"v_nom": 220.0}
+            )
+    assert exc.value.status_code == 409
+    assert exc.value.detail["error_kind"] == "study_in_flight"
+    assert exc.value.detail["study"] == "margin_loop"
+    assert n.buses.at["B1", "v_nom"] == 380.0
+
+
+def test_k11_the_turn_undo_snapshot_is_skipped_during_a_live_study(
+    install_network, monkeypatch
+):
+    import types
+
+    from harness import loop
+    from services import network_undo
+
+    pushed: list = []
+    monkeypatch.setattr(
+        network_undo, "push_undo_snapshot", lambda: pushed.append(1) or "tok"
+    )
+    install_network(_edit_net(), name=None)
+    session = types.SimpleNamespace(_undo_snapshotted=[])
+    # Control: with no live study the snapshot is taken.
+    loop._snapshot_for_turn_undo(session, "update_component")
+    assert pushed == [1]
+    _a_live_study(monkeypatch)
+    session = types.SimpleNamespace(_undo_snapshotted=[])
+    with _Running(PyPSAService.get_solver_state()):
+        loop._snapshot_for_turn_undo(session, "update_component")
+    assert pushed == [1], "a snapshot was taken during a live-network study"
+
+
+def test_k11_the_classification_table_is_exact():
+    from services.project_context import (
+        LIVE_NETWORK_STUDIES,
+        STUDY_KEYS,
+        STUDY_NETWORK_MODE,
+    )
+
+    assert set(STUDY_NETWORK_MODE) == set(STUDY_KEYS)
+    assert set(STUDY_NETWORK_MODE.values()) <= {"private", "live"}
+    assert LIVE_NETWORK_STUDIES == {
+        k for k, m in STUDY_NETWORK_MODE.items() if m == "live"
+    }
+    assert LIVE_NETWORK_STUDIES == frozenset()
+
+
+# ── closing_solve_ran and its call sites (GK B addendum) ────────────────────
+
+
+@pytest.mark.parametrize(
+    "word,ran",
+    [
+        (None, False),
+        ("not_needed (private copy)", False),
+        ("withheld (network edited during the run)", False),
+        ("optimal", True),
+        ("infeasible", True),
+        ("raised: boom", True),
+    ],
+)
+def test_closing_solve_ran_literal_table(word, ran):
+    from services.adequacy.private_study import closing_solve_ran
+
+    assert closing_solve_ran(word) is ran

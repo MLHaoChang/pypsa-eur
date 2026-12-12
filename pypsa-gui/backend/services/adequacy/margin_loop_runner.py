@@ -827,7 +827,7 @@ def start_margin_loop(
                     _queue.SimpleQueue(), state_update=state_update)
             except Exception as exc:                          # noqa: BLE001
                 logger.exception(
-                    "margin loop: the final re-solve FAILED — the network is "
+                    "margin loop: The final re-solve failed: the network is "
                     "left on the held margin unsolved and the foreground "
                     "results do not describe the plan the verdict is about")
                 _restore_word[0] = f"raised: {exc}"
@@ -867,10 +867,9 @@ def start_margin_loop(
             if restore == "final" and _restore_word[0] == FINAL_WITHHELD:
                 return (
                     f"A plan meeting {target:g} h was verified at a reserve "
-                    f"margin of {m_star:.1%}, but it was NOT applied: your "
-                    "network was edited during the run, so the final apply "
-                    "was withheld — nothing was written to your solver "
-                    "settings and nothing was re-solved. To keep it, set "
+                    f"margin of {m_star:.1%}, but not applied: your network "
+                    "was edited during the run. Nothing was written to your "
+                    "solver settings and nothing was re-solved. To keep it, set "
                     f"reserve_margin = {format_lever_value(m_star)} and "
                     "re-solve." + _both_standards_clause())
             if restore == "final":
@@ -884,7 +883,7 @@ def start_margin_loop(
             return (
                 f"A plan meeting {target:g} h was verified at a reserve "
                 f"margin of {m_star:.1%}. The study ran on a copy, so your "
-                "network is unchanged and is NOT that plan: "
+                "network is unchanged and does not hold that plan. "
                 # `format_lever_value`, never `%g`: the panel's own
                 # restore explainer prints this same number two lines
                 # above, and `%g`'s six significant figures made the
@@ -893,7 +892,7 @@ def start_margin_loop(
                 # margin is a THRESHOLD on required firm capacity, so
                 # the shorter value is a strictly LOOSER standard that
                 # need not reproduce the certified plan.
-                f"to keep it, set reserve_margin = "
+                f"To keep it, set reserve_margin = "
                 f"{format_lever_value(m_star)} and re-solve."
                 + _both_standards_clause())
         if status == "unreachable":

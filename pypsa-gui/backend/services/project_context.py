@@ -445,7 +445,34 @@ STUDY_KEYS = ("fmea_sweep", "frontier", "mc", "coupling_loop", "margin_loop",
 # and reads the finished record stale (`study_state.edited_since`). The edit
 # gate stays wired to this set: a key added to STUDY_KEYS must be classified
 # here on purpose. Save, switch, load and delete stay gated on STUDY_KEYS.
-LIVE_NETWORK_STUDIES: frozenset[str] = frozenset()
+# Each study's relation to the user's network object (GK B K11): "live" re-solves
+# it in place between iterates, "private" solves a copy (or only reads the
+# network under the lock). Its keys are exactly STUDY_KEYS (pinned by a test);
+# LIVE_NETWORK_STUDIES is derived from it.
+#   fmea_sweep, frontier, coupling_loop, margin_loop: `private_study` copy.
+#   mc: snapshots arrays under the lock, solves nothing.
+#   eh_study, front: private copies (`enter_private_study`, `_private_base`).
+#   investment_case: the baseline re-solve runs on `_network_copy(n)`, planned
+#     and copied under the lock (`routers/results.py` `_ic_build_case`); the live
+#     network is only read.
+#   business_case: reads the solved network's linked outputs under the lock.
+#   decision_study: solves study-owned forks through the queue.
+#   report_job: reads.
+STUDY_NETWORK_MODE: dict[str, str] = {
+    "fmea_sweep": "private",
+    "frontier": "private",
+    "mc": "private",
+    "coupling_loop": "private",
+    "margin_loop": "private",
+    "eh_study": "private",
+    "investment_case": "private",
+    "business_case": "private",
+    "decision_study": "private",
+    "report_job": "private",
+    "front": "private",
+}
+LIVE_NETWORK_STUDIES: frozenset[str] = frozenset(
+    k for k, mode in STUDY_NETWORK_MODE.items() if mode == "live")
 
 # What each study is called in a refusal. A user who is told "a study is
 # running" cannot act; one who is told WHICH can go and deal with it.

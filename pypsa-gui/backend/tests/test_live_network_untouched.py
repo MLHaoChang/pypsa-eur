@@ -506,8 +506,12 @@ def test_save_during_a_sweep_still_gets_the_save_sentence(client, api_project,
         detail = r.json()["detail"]
         assert isinstance(detail, dict), detail
         assert detail["error_kind"] == "study_in_flight"
-        assert detail["message"].startswith("Cannot save the project"), detail
-        assert not detail["message"].startswith("Cannot edit the network")
+        # The #2604 form (template-e2e 59 (2), UX): the cause, then the
+        # remedy ending on the action refused.
+        assert detail["message"] == (
+            "An FMEA sweep is running on this project. Wait for it to finish, "
+            "or abort it, then save the project."), detail
+        assert not detail["message"].endswith("then edit the network.")
 
 
 # The chat path never meets the middleware: the tools call the handlers in
