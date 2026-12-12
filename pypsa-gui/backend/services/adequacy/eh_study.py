@@ -18,13 +18,16 @@ class-A COPT screening block of ``fmea_top``, and the pack's
 """
 from __future__ import annotations
 
+import contextlib
 import copy
 import dataclasses
+import functools
 import hashlib
 import json
 import logging
 import math
 import queue
+import shutil
 import threading
 from typing import Any, Iterable
 
@@ -904,7 +907,8 @@ def _stage_front(st: _Study) -> None:
             st.network, st.lock, st.cfg, levels=levels, co2_caps_t=[None],
             lever=lever, budget_solves=min(n_points, fr.MAX_FRONT_SOLVES),
             mc_draws=st.mc_draws, seed=st.mc_seed, pack=st.pack,
-            log_queue=st.log_queue, stop_event=st.stop_event)
+            log_queue=st.log_queue, stop_event=st.stop_event,
+            storage_dir=getattr(st, "storage_dir", None))
     except (fr.FrontConfigError, fr.FrontBudgetError) as exc:
         return _skip(f"front not established: {exc}")
     except Exception as exc:  # noqa: BLE001 — degrade like every other stage
@@ -923,6 +927,8 @@ def _stage_front(st: _Study) -> None:
     result["ladder"] = [float(f) for f in st.pack.frontier_ladder]
     result["solves_charged"] = charged
     result["pack_hash"] = st.pack_h
+    # The sidecars the front read: the study's snapshot (GK A G6).
+    result["sidecar_digests"] = getattr(st, "sidecar_digests", None)
     if st.store is not None:
         st.store["eh_front"] = result
     n_ok = len([p for p in result["points"] if p["status"] == "ok"])
@@ -1385,7 +1391,7 @@ _STAGE_HANDLERS = {
 }
 
 
-def run_eh_study(
+def _run_eh_study(
     network,
     pack: ArchetypePack,
     cfg,
@@ -1406,6 +1412,9 @@ def run_eh_study(
     on_private_copy=None,
     on_solves=None,
     on_copy_locked=None,
+    source_ctx=None,
+    on_sidecars=None,
+    _cleanup: contextlib.ExitStack,
 ) -> ReferenceDesignReport:
     """Synchronous EH study driver (HTTP worker: ``eh_study_runner``).
 
@@ -1478,17 +1487,40 @@ def run_eh_study(
     # Private network: pack overlay + ENS solve never touch the shared one.
     # Copied under the network's lock so an edit in flight cannot tear it;
     # every later read (including the DSR preflight) is of the copy.
+    from services import dirty_state
+    from services.adequacy import front_runner
+    from services.project_context import ProjectContext
+    from services.pypsa_service import PyPSAService
+
     with lock:
         _detach_solver_model(network)
         live, network = network, network.copy()
+        # The project's solve sidecars, copied in the same hold so an island
+        # save cannot tear them from the network they describe (te 59).
+        snap, digests = front_runner._snapshot_sidecars(
+            getattr(source_ctx, "storage_dir", None))
+        revision = dirty_state.revision(source_ctx) if source_ctx is not None else 0
         if on_copy_locked is not None:
             on_copy_locked(live)
+    # Removed when the study ends, however it ends (GK A G4); the binding
+    # below is undone first (the stack unwinds in reverse).
+    if snap:
+        _cleanup.callback(shutil.rmtree, snap, ignore_errors=True)
     # The copy is this study's alone now, so it is read outside the shared lock,
     # and every stage locks it with a lock of its own (template-e2e 12 (b)): a
     # solve holds the lock it is given for its whole build, solve and restore,
     # and handing it the project's mutation lock kept every edit, autosave and
     # delete of the project waiting for the study (30 min on the concentrator).
-    lock = threading.RLock()
+    # Its solves find their project through a private solving context
+    # (template-e2e 59): the sidecar snapshot for `solve_target_context()`'s
+    # readers, the study's own cfg (set after the pack patch below), the
+    # revision read in the hold, and a transient registry of its own.
+    study_ctx = ProjectContext(network=network, storage_dir=snap,
+                               network_revision=revision)
+    lock = study_ctx.mutation_lock
+    _cleanup.enter_context(PyPSAService.solving_context(study_ctx))
+    if on_sidecars is not None:
+        on_sidecars(digests)
     if on_private_copy is not None:
         on_private_copy(network)
     # Private cfg: the pack target wins for every stage, the session config
@@ -1501,6 +1533,7 @@ def run_eh_study(
             setattr(cfg, k, v)
         except Exception:
             pass
+    study_ctx.solver_state["solver_config"] = cfg   # the cfg every stage solves with (G2)
 
     records: list[PipelineStageRecord] = []
     for name in DEFAULT_STAGES:
@@ -1518,7 +1551,7 @@ def run_eh_study(
     st = _Study(
         network=network, pack=pack, cfg=cfg, lock=lock, stop_event=stop_event,
         log_queue=log_queue, store=store, dtc_config=dtc_config,
-        dtc_attribution=dtc_attribution,
+        dtc_attribution=dtc_attribution, storage_dir=snap, sidecar_digests=digests,
         requested=requested, records=records, budget_solves=budget_solves,
         pack_notes=pack_notes,
         # The request's ``mc`` options win; else the pack's ``mc_*`` fields
@@ -1670,3 +1703,11 @@ def run_eh_study(
     if store is not None:
         report_mod.store_eh_report(store, report)
     return report
+
+
+@functools.wraps(_run_eh_study)
+def run_eh_study(*args, **kwargs) -> ReferenceDesignReport:
+    # The sidecar snapshot and the solving-context binding are undone when the
+    # study returns or raises, from anywhere after the copy's hold (te 59 G4).
+    with contextlib.ExitStack() as cleanup:
+        return _run_eh_study(*args, _cleanup=cleanup, **kwargs)
