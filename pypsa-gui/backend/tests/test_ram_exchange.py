@@ -406,3 +406,11 @@ def test_a_unit_counts_no_more_than_the_block_above_it():
     # 4 gensets at q = 0.03 (grid q = 0): P(>1 out) = 0.00519, P(>2 out) = 0.000106.
     f = X.firm_floor(model, ["grid", "g0", "g1", "g2", "g3"], 0.999)
     assert (f["k"], f["cover_mw"]) == (2, 50.0)
+
+
+def test_an_unusable_q_counts_as_out_even_on_an_unvalidated_diagram():
+    # firm_floor reads q itself: a NaN or out-of-range q is never "always up".
+    units = [Component("nan_q", float("nan"), 1.0, 50.0), _unit("ok", 30.0, 0.0)]
+    f = X.firm_floor(_model(units, 20.0), ["nan_q", "ok"], 0.9)
+    assert f["units"][0]["q"] == 1.0
+    assert (f["k"], f["cover_mw"]) == (1, 50.0)
