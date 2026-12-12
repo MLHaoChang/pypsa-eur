@@ -22,4 +22,4 @@ Source: te 26 hand-off (#2127), te 16 (#2129) (filed 2026-11-28 from the coordin
 
 ## Outcome
 
-Done in the PR on `claude/te-57-results-follow-ups`. `AssumptionsBehindResult` has an Edit link per study-run row (`editFor`) and lists the run's rows for a project without a template. The synthetic line reads `LoadProfileInfo.synthetic` through the ledger's "load shape" row; with no template there is no profile, so the line stays off. The em-dash chains and the mono "could not be read" are gone, and the Exports tab shows the study's last run time (UTC).
+Done in the PR on `claude/te-57-results-follow-ups`. `AssumptionsBehindResult` has an Edit link per study-run row (`editFor`) and lists the run's rows for a project without a template. The synthetic line reads `LoadProfileInfo.synthetic` through the ledger's "load shape" row, falls back to the old ledger-source rule when the id is unknown, and with no template shows when the library has any synthetic profile. The em-dash chains and the mono "could not be read" are gone, and the Exports tab shows the study's last run time (UTC).
