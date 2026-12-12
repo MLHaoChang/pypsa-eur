@@ -1650,7 +1650,9 @@ class _Converter:
             added = self.unique("Generator", gen.name, "Generator")
             self.n.add("Generator", added, **kw)
             if stable is not None:
-                self._offer_min_stable(obj, "Generator", added, cap.value, units, *stable)
+                self._offer_min_stable(
+                    obj, "Generator", added, cap.value, units, kw, *stable
+                )
             self.leftovers(obj)
 
     def _rating(self, obj, kw: dict) -> None:
@@ -1808,6 +1810,7 @@ class _Converter:
         name: str,
         cap: float,
         units: float,
+        kw: dict,
         pu: float,
         props: list[str],
     ) -> None:
@@ -1815,8 +1818,10 @@ class _Converter:
         The minimum stable level as a suggestion on the asset ``name``.
 
         A single generator's can be accepted: it turns on unit commitment with
-        that lower bound. A storage unit has no unit commitment, and a block of
-        several units would commit as one, so theirs stay advice only.
+        that lower bound. A storage unit has no unit commitment, a block of
+        several units would commit as one (GK A G1), an extendable one cannot
+        commit (G3), and a minimum above the rated output (the Rating Factor,
+        or its lowest hour) cannot hold (G4); those stay advice only.
         """
         proposed = round(pu, 6)
         why = (
@@ -1832,6 +1837,10 @@ class _Converter:
                 f"; the {units:g} units are one generator here and would start "
                 "and stop together, so it is not applied"
             )
+        elif kw.get("p_nom_extendable"):
+            why += "; its capacity is extendable, which unit commitment does not allow, so it is not applied"
+        elif proposed > (top := float(np.min(kw.get("p_max_pu", 1.0)))):
+            why += f"; it is above the rated output ({top:g} pu), so it is not applied"
         else:
             change = {
                 "component": component,
@@ -2143,7 +2152,9 @@ class _Converter:
         added = self.unique("StorageUnit", name, "Generator")
         self.n.add("StorageUnit", added, **kw)
         if stable is not None:
-            self._offer_min_stable(obj, "StorageUnit", added, cap.value, units, *stable)
+            self._offer_min_stable(
+                obj, "StorageUnit", added, cap.value, units, kw, *stable
+            )
         self.hydro_units += 1
         self.leftovers(obj)
         self.leftovers(st)

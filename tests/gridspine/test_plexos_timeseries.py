@@ -1384,3 +1384,21 @@ def test_min_stable_names_the_asset_by_its_network_name():
     (s,) = conv.report.suggestions
     assert s.target == "G (Generator)"
     assert s.target in conv.network.storage_units.index
+
+
+def test_min_stable_above_the_lowest_rated_hour_is_advice_only():
+    rows = [
+        ("Generator", "G", "Max Capacity", 100, "MW"),
+        ("Generator", "G", "Min Stable Factor", 40, "%"),
+        ("Generator", "G", "Rating Factor", 0, "%", filed()),
+    ]
+    m = model(
+        [("Generator", "G")],
+        [("Generator", "G", "Units", 1, "-"), *rows],
+        [(("Generator", "G"), ("Node", "A"), "Nodes")],
+        files=("load.csv",),
+    )
+    conv = run(m, {"load.csv": hourly({"G": [90, 30]})})
+    assert conv.network.generators_t.p_max_pu["G"].min() == pytest.approx(0.3)
+    (s,) = conv.report.suggestions
+    assert s.change is None and "above the rated output (0.3 pu)" in s.why

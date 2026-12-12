@@ -1011,7 +1011,8 @@ def test_min_stable_suggestion_applies_to_a_single_generator():
     import_result.apply_suggestions(result, [s.id])
     g = conv.network.generators.loc["G"]
     assert g["p_min_pu"] == 0.4 and bool(g["committable"])
-    assert conv.report.suggestions == [] and conv.report.applied == [s]
+    assert conv.report.suggestions == []
+    assert [a.suggestion for a in conv.report.applied] == [s]
     assert not unmapped_reason(conv, "Generator 'G' (Min Stable")
 
 
@@ -1032,7 +1033,7 @@ def test_min_stable_of_a_multi_unit_generator_is_advice_only():
         [("Node", "A"), ("Generator", "G")],
         [
             ("Node", "A", "Voltage", 220, "kV"),
-            ("Generator", "G", "Units", 3, "-"),
+            ("Generator", "G", "Units", 2, "-"),
             ("Generator", "G", "Max Capacity", 100, "MW"),
             ("Generator", "G", "Min Stable Factor", 40, "%"),
         ],
@@ -1040,7 +1041,38 @@ def test_min_stable_of_a_multi_unit_generator_is_advice_only():
     )
     conv = convert(model, {})
     (s,) = conv.report.suggestions
-    assert s.change is None and "3 units" in s.why
+    assert s.change is None and "2 units" in s.why
     assert s.resolves == ("Generator 'G' (Min Stable Factor)",)
     assert conv.network.generators.loc["G", "p_min_pu"] == 0
 
+
+
+@pytest.mark.parametrize("rating, applies", [(30, False), (40, True), (90, True)])
+def test_min_stable_above_the_rated_output_is_advice_only(rating, applies):
+    rows = [
+        ("Generator", "G", "Max Capacity", 100, "MW"),
+        ("Generator", "G", "Min Stable Factor", 40, "%"),
+        ("Generator", "G", "Rating Factor", rating, "%"),
+    ]
+    conv = convert(bus_gen(rows), {})
+    (s,) = conv.report.suggestions
+    assert (s.change is not None) is applies
+    assert ("above the rated output" in s.why) is not applies
+    if applies:
+        result = import_result.ImportResult(conv.network, conv.report)
+        import_result.apply_suggestions(result, [s.id])
+        assert conv.network.generators.loc["G", "p_min_pu"] == 0.4
+
+
+def test_min_stable_of_an_extendable_generator_is_advice_only():
+    # PLEXOS sets no extendable capacity today; the guard holds if that changes (GK A G3).
+    conv = _Converter(build([]), {}, import_result.ImportReport("plexos", ["x"]))
+    for extendable in (True, False):
+        conv.r.suggestions.clear()
+        conv._offer_min_stable(
+            ("Generator", "G"), "Generator", "G", 100.0, 1,
+            {"p_nom_extendable": extendable}, 0.4, ["Min Stable Factor"],
+        )
+        (s,) = conv.r.suggestions
+        assert (s.change is None) is extendable
+        assert ("extendable" in s.why) is extendable

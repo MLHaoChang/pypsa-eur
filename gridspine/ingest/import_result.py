@@ -46,6 +46,7 @@ import hashlib
 import importlib
 import importlib.util
 import json
+import math
 import re
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import asdict, dataclass, field
@@ -215,6 +216,54 @@ def _require_change(change: Any) -> None:
         _require_json(value, f"Suggestion.change value for {attr!r}")
 
 
+@dataclass(frozen=True)
+class Applied:
+    """
+    An accepted suggestion as applied: the values it replaced (``before``,
+    by attribute) and the report rows it resolved, kept so the report still
+    says what the importer could not carry and what the user chose instead.
+    """
+
+    suggestion: Suggestion
+    before: dict[str, Any]
+    resolved_unmapped: list[Unmapped] = field(default_factory=list)
+    resolved_assumed: list[Assumed] = field(default_factory=list)
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "before", dict(self.before))
+        object.__setattr__(self, "resolved_unmapped", list(self.resolved_unmapped))
+        object.__setattr__(self, "resolved_assumed", list(self.resolved_assumed))
+        self.validate()
+
+    def validate(self) -> None:
+        if not isinstance(self.suggestion, Suggestion):
+            raise TypeError(f"Suggestion entry expected, got {self.suggestion!r}")
+        self.suggestion.validate()
+        if self.suggestion.change is None:
+            raise ValueError("Applied.suggestion must carry a change")
+        if set(self.before) != set(self.suggestion.change["attrs"]):
+            raise ValueError("Applied.before must name each attribute the change sets")
+        for attr, value in self.before.items():
+            _require_json(value, f"Applied.before value for {attr!r}")
+        for items, kind in (
+            (self.resolved_unmapped, Unmapped),
+            (self.resolved_assumed, Assumed),
+        ):
+            for item in items:
+                if not isinstance(item, kind):
+                    raise TypeError(f"{kind.__name__} entry expected, got {item!r}")
+                item.validate()
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, Any]) -> Applied:
+        return cls(
+            suggestion=Suggestion(**data["suggestion"]),
+            before=data["before"],
+            resolved_unmapped=[Unmapped(**u) for u in data.get("resolved_unmapped", [])],
+            resolved_assumed=[Assumed(**a) for a in data.get("resolved_assumed", [])],
+        )
+
+
 @dataclass
 class ImportReport:
     """What an import read, made, skipped and assumed, for the preview."""
@@ -226,8 +275,8 @@ class ImportReport:
     assumed: list[Assumed] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
     suggestions: list[Suggestion] = field(default_factory=list)
-    #: Suggestions the user accepted, applied to the network (``apply_suggestions``).
-    applied: list[Suggestion] = field(default_factory=list)
+    #: Suggestions the user accepted, as applied to the network (``apply_suggestions``).
+    applied: list[Applied] = field(default_factory=list)
 
     def __post_init__(self) -> None:
         _require_text(self.source_format, "ImportReport.source_format")
@@ -255,12 +304,15 @@ class ImportReport:
             (self.unmapped, Unmapped),
             (self.assumed, Assumed),
             (self.suggestions, Suggestion),
-            (self.applied, Suggestion),
+            (self.applied, Applied),
         ):
             for item in items:
                 if not isinstance(item, kind):
                     raise TypeError(f"{kind.__name__} entry expected, got {item!r}")
                 item.validate()
+        ids = [s.id for s in self.suggestions]
+        if len(set(ids)) != len(ids):
+            raise ValueError("the same suggestion is listed twice; one id is one suggestion")
         for text in self.warnings:
             _require_text(text, "warning")
 
@@ -268,9 +320,10 @@ class ImportReport:
         """A JSON-ready dict; ``json.dumps(..., allow_nan=False)`` accepts it."""
         self.validate()
         out = asdict(self)
-        for key in ("suggestions", "applied"):
-            for item in out[key]:
-                item["resolves"] = list(item["resolves"])
+        for item in out["suggestions"]:
+            item["resolves"] = list(item["resolves"])
+        for item in out["applied"]:
+            item["suggestion"]["resolves"] = list(item["suggestion"]["resolves"])
         return out
 
     @classmethod
@@ -283,7 +336,7 @@ class ImportReport:
             assumed=[Assumed(**a) for a in data.get("assumed", [])],
             warnings=data.get("warnings", []),
             suggestions=[Suggestion(**s) for s in data.get("suggestions", [])],
-            applied=[Suggestion(**s) for s in data.get("applied", [])],
+            applied=[Applied.from_dict(a) for a in data.get("applied", [])],
         )
 
 
@@ -315,11 +368,15 @@ def apply_suggestions(result: ImportResult, ids: Sequence[str]) -> None:
     Apply the accepted suggestions to ``result``, all or nothing.
 
     Each id must be a current suggestion's ``id`` with a ``change``. Every
-    change is checked against the network (the component, the name, each
-    attribute a static column whose type fits the value) before any value is
-    set. Then the values are set, each suggestion moves from ``suggestions``
-    to ``applied``, and the report rows it ``resolves`` are dropped. A refusal
-    raises ``ImportFormatError`` and leaves the network and report as they were.
+    change is checked against the network before any value is set: the
+    component and the name exist; each attribute is a static column whose
+    type fits the value, a number is finite, and no time series for that
+    asset would override it; unit commitment is not turned on for an
+    extendable asset; a minimum per-unit output stays within [0, the maximum];
+    and each ``resolves`` row is in the report. Then the values are set, each
+    suggestion moves to ``applied`` with the values it replaced and the rows
+    it resolved. A refusal raises ``ImportFormatError`` and leaves the network
+    and the report as they were.
     """
     report = result.report
     by_id = {s.id: s for s in report.suggestions}
@@ -335,39 +392,94 @@ def apply_suggestions(result: ImportResult, ids: Sequence[str]) -> None:
                 f"The suggestion for {s.target} ({s.parameter}) is advice only and cannot be applied."
             )
         chosen.append(s)
-    edits = []
+    edits: list[tuple[Any, str, str, Any]] = []
+    done: list[Applied] = []
     for s in chosen:
-        component, name = s.change["component"], s.change["name"]
-        try:
-            comp = result.network.components[component]
-        except (KeyError, AttributeError):
-            comp = None
-        if comp is None or comp.name != component:
+        df, name = _check_change(result.network, s, edits)
+        unmapped = [u for u in report.unmapped if u.source_item in s.resolves]
+        assumed = [a for a in report.assumed if _assumed_key(a) in s.resolves]
+        found = {u.source_item for u in unmapped} | {_assumed_key(a) for a in assumed}
+        missing = [row for row in s.resolves if row not in found]
+        if missing:
             raise ImportFormatError(
-                f"The suggestion for {s.target} names an unknown kind of asset ({component})."
+                f"The suggestion for {s.target} replaces {missing[0]!r}, which this import does not list."
             )
-        df = comp.static
-        if name not in df.index:
-            raise ImportFormatError(
-                f"The suggestion for {s.target} names {name!r}, which the network does not hold."
-            )
-        for attr, value in s.change["attrs"].items():
-            if attr not in df.columns or not _fits(df[attr].dtype, value):
-                raise ImportFormatError(
-                    f"The suggestion for {s.target} sets {attr!r}, which a "
-                    f"{component} cannot take as {value!r}."
-                )
-            edits.append((df, name, attr, value))
+        before = {attr: _plain(df.at[name, attr]) for attr in s.change["attrs"]}
+        done.append(Applied(s, before, unmapped, assumed))
     for df, name, attr, value in edits:
         df.loc[name, attr] = value
     gone = {row for s in chosen for row in s.resolves}
     report.unmapped = [u for u in report.unmapped if u.source_item not in gone]
-    report.assumed = [
-        a for a in report.assumed if f"{a.asset}: {a.parameter}" not in gone
-    ]
-    picked = {id(s) for s in chosen}
-    report.suggestions = [s for s in report.suggestions if id(s) not in picked]
-    report.applied.extend(chosen)
+    report.assumed = [a for a in report.assumed if _assumed_key(a) not in gone]
+    picked = {s.id for s in chosen}
+    report.suggestions = [s for s in report.suggestions if s.id not in picked]
+    report.applied.extend(done)
+
+
+def _assumed_key(a: Assumed) -> str:
+    return f"{a.asset}: {a.parameter}"
+
+
+def _plain(value: Any) -> Any:
+    """A table cell as a plain JSON value (numpy scalars have ``item``)."""
+    return value.item() if hasattr(value, "item") else value
+
+
+def _check_change(network: Any, s: Suggestion, edits: list) -> tuple[Any, str]:
+    """Refuse a change the network cannot take as it stands; queue its edits."""
+    component, name = s.change["component"], s.change["name"]
+    attrs = s.change["attrs"]
+    try:
+        comp = network.components[component]
+    except (KeyError, AttributeError):
+        comp = None
+    if comp is None or comp.name != component:
+        raise ImportFormatError(
+            f"The suggestion for {s.target} names an unknown kind of asset ({component})."
+        )
+    df, dynamic = comp.static, comp.dynamic
+    if name not in df.index:
+        raise ImportFormatError(
+            f"The suggestion for {s.target} names {component} {name!r}, which the network does not hold."
+        )
+    for attr, value in attrs.items():
+        if attr not in df.columns or not _fits(df[attr].dtype, value):
+            raise ImportFormatError(
+                f"The suggestion for {s.target} sets {component} {name!r} {attr!r}, "
+                f"which cannot take {value!r}."
+            )
+        if attr in dynamic and name in dynamic[attr].columns:
+            raise ImportFormatError(
+                f"The suggestion for {s.target} sets {component} {name!r} {attr!r}, "
+                "which a time series already sets."
+            )
+        if any(e[0] is df and e[1] == name and e[2] == attr for e in edits):
+            raise ImportFormatError(
+                f"Two chosen suggestions change {component} {name!r} {attr!r}; choose one."
+            )
+    extendable = attrs.get(
+        "p_nom_extendable",
+        "p_nom_extendable" in df.columns and bool(df.at[name, "p_nom_extendable"]),
+    )
+    if attrs.get("committable") is True and extendable:
+        raise ImportFormatError(
+            f"The suggestion for {s.target} turns on unit commitment for {component} "
+            f"{name!r}, whose capacity is extendable."
+        )
+    if "p_min_pu" in attrs:
+        low = attrs["p_min_pu"]
+        high = attrs.get("p_max_pu")
+        if high is None and "p_max_pu" in df.columns:
+            high = df.at[name, "p_max_pu"]
+            if "p_max_pu" in dynamic and name in dynamic["p_max_pu"].columns:
+                high = min(high, dynamic["p_max_pu"][name].min())
+        if not 0 <= low <= (1.0 if high is None else high):
+            raise ImportFormatError(
+                f"The suggestion for {s.target} sets {component} {name!r} p_min_pu "
+                f"to {low!r}, outside [0, its maximum {high!r}]."
+            )
+    edits.extend((df, name, attr, value) for attr, value in attrs.items())
+    return df, name
 
 
 def _fits(dtype: Any, value: Any) -> bool:
@@ -375,12 +487,13 @@ def _fits(dtype: Any, value: Any) -> bool:
     kind = getattr(dtype, "kind", "O")
     if kind == "b":
         return isinstance(value, bool)
+    # bool is an int subclass: refuse it for a number before testing int.
     if isinstance(value, bool):
         return False
     if kind in "iu":
         return isinstance(value, int)
     if kind == "f":
-        return isinstance(value, (int, float))
+        return isinstance(value, (int, float)) and math.isfinite(value)
     if kind == "O":
         return isinstance(value, str)
     return False

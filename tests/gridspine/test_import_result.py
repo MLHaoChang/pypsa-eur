@@ -650,13 +650,14 @@ def test_an_ambiguous_file_names_only_the_importers_that_claim_it(
     assert "more than one format (AA file, BB file)" in str(e.value)
 
 
+
 # -- project-io 05: a suggestion's change, and applying accepted ones
 
 
-def _gen_change(**attrs):
+def _gen_change(name="G1", **attrs):
     return {
         "component": "Generator",
-        "name": "G1",
+        "name": name,
         "attrs": attrs or {"p_min_pu": 0.4, "committable": True},
     }
 
@@ -677,12 +678,20 @@ def _applicable(**over):
     return Suggestion(**base)
 
 
-def _result(*suggestions):
+def _g2(**attrs):
+    """A second applicable suggestion, on G2, resolving nothing."""
+    return _applicable(
+        target="G2", change=_gen_change("G2", **(attrs or {"p_nom": 60.0})), resolves=[]
+    )
+
+
+def _result(*suggestions, **network):
     import pypsa
 
     n = pypsa.Network()
+    n.set_snapshots(range(2))
     n.add("Bus", "b")
-    n.add("Generator", "G1", bus="b", p_nom=100)
+    n.add("Generator", "G1", bus="b", p_nom=100, **network)
     n.add("Generator", "G2", bus="b", p_nom=50)
     report = _report(
         unmapped=[
@@ -694,11 +703,50 @@ def _result(*suggestions):
     return ImportResult(network=n, report=report)
 
 
-def test_change_and_resolves_round_trip_through_strict_json():
-    report = _report(suggestions=[_applicable()], applied=[_applicable(target="G2")])
-    data = json.loads(json.dumps(report.to_dict(), allow_nan=False))
-    assert data["suggestions"][0]["resolves"] == ["Generator 'G1' (Min Stable Factor)"]
-    assert ImportReport.from_dict(data) == report
+def _frames(n):
+    return {
+        "static": n.generators.copy(),
+        "dynamic": {k: v.copy() for k, v in n.generators_t.items()},
+    }
+
+
+def _same_frames(a, b):
+    assert a["static"].equals(b["static"])
+    assert a["dynamic"].keys() == b["dynamic"].keys()
+    for k in a["dynamic"]:
+        assert a["dynamic"][k].equals(b["dynamic"][k])
+
+
+def test_suggestion_id_is_pinned():
+    # A literal, not the code's own hash: a change to the id's recipe shows here.
+    assert _applicable().id == "a9f21b20f48391f8"
+    assert _suggestion().id == "f1abd79f8c547aaa"
+
+
+def test_suggestion_id_covers_every_field_and_survives_a_round_trip():
+    base = _applicable()
+    for over in (
+        dict(target="G2"),
+        dict(parameter="other"),
+        dict(current=0.1),
+        dict(proposed=0.5),
+        dict(why="other"),
+        dict(source="other"),
+        dict(confidence="low"),
+        dict(by="assistant"),
+        dict(change=_gen_change(p_min_pu=0.5, committable=True)),
+        dict(change=_gen_change("G2")),
+        dict(change=None),
+        dict(resolves=[]),
+    ):
+        assert _applicable(**over).id != base.id, over
+    report = ImportReport.from_dict(_report(suggestions=[base]).to_dict())
+    assert report.suggestions[0].id == base.id
+
+
+def test_the_same_suggestion_twice_is_refused():
+    with pytest.raises(ValueError, match="twice"):
+        _report(suggestions=[_applicable(), _applicable()])
 
 
 def test_old_reports_without_change_or_applied_still_load():
@@ -708,13 +756,6 @@ def test_old_reports_without_change_or_applied_still_load():
         del s["change"], s["resolves"]
     report = ImportReport.from_dict(data)
     assert report.applied == [] and report.suggestions[0].change is None
-
-
-def test_suggestion_id_is_stable_and_follows_the_content():
-    assert _applicable().id == _applicable().id
-    assert len(_applicable().id) == 16
-    assert _applicable().id != _applicable(proposed=0.5).id
-    assert _applicable().id != _applicable(change=_gen_change(p_min_pu=0.5)).id
 
 
 @pytest.mark.parametrize(
@@ -729,6 +770,7 @@ def test_suggestion_id_is_stable_and_follows_the_content():
         {"component": "Generator", "name": "G1", "attrs": {"p_min_pu": None}},
         {"component": "Generator", "name": "G1", "attrs": {"p_min_pu": [0.4]}},
         {"component": "Generator", "name": "G1", "attrs": {"p_min_pu": float("nan")}},
+        {"component": "Generator", "name": "G1", "attrs": {"p_min_pu": float("inf")}},
         "Generator G1",
     ],
 )
@@ -742,64 +784,125 @@ def test_suggestion_refuses_an_empty_resolves_entry():
         _applicable(resolves=[""])
 
 
-def test_apply_sets_the_values_and_moves_the_suggestion():
-    s, other = _applicable(), _applicable(target="G2", change=None, resolves=[])
-    result = _result(s, other)
+def test_apply_sets_the_values_and_keeps_what_it_replaced():
+    s, advice = _applicable(), _applicable(target="G2", change=None, resolves=[])
+    result = _result(s, advice)
     ir.apply_suggestions(result, [s.id])
     g = result.network.generators.loc["G1"]
     assert g["p_min_pu"] == 0.4 and bool(g["committable"]) is True
     assert result.network.generators.loc["G2", "p_min_pu"] == 0.0
-    assert result.report.applied == [s]
-    assert result.report.suggestions == [other]
+    (done,) = result.report.applied
+    assert done.suggestion == s
+    assert done.before == {"p_min_pu": 0.0, "committable": False}
+    assert type(done.before["committable"]) is bool
+    # The row it resolved leaves "unmapped" but stays disclosed in the applied entry.
+    assert done.resolved_unmapped == [
+        Unmapped("Generator 'G1' (Min Stable Factor)", "needs unit commitment")
+    ]
     assert [u.source_item for u in result.report.unmapped] == ["Switched shunt 7"]
+    # A skipped (here advice-only) suggestion stays where it was.
+    assert result.report.suggestions == [advice]
 
 
-def test_apply_drops_a_resolved_assumed_row():
-    s = _applicable(resolves=["Line 1-2: Thermal rating"])
+def test_applied_round_trips_through_strict_json():
+    s = _applicable(resolves=["Generator 'G1' (Min Stable Factor)", "Line 1-2: Thermal rating"])
     result = _result(s)
     ir.apply_suggestions(result, [s.id])
+    (done,) = result.report.applied
+    assert [a.asset for a in done.resolved_assumed] == ["Line 1-2"]
     assert [a.asset for a in result.report.assumed] == ["Line 2-3"]
+    data = json.loads(json.dumps(result.report.to_dict(), allow_nan=False))
+    assert data["applied"][0]["suggestion"]["resolves"] == list(s.resolves)
+    back = ImportReport.from_dict(data)
+    assert back == result.report
+    assert back.applied[0].suggestion.id == s.id
+
+
+def test_applied_must_name_what_the_change_set():
+    with pytest.raises(ValueError, match="before"):
+        ir.Applied(_applicable(), {"p_min_pu": 0.0})
+    with pytest.raises(ValueError, match="change"):
+        ir.Applied(_suggestion(), {})
 
 
 def test_apply_with_no_ids_changes_nothing():
-    s = _applicable()
-    result = _result(s)
-    before = result.report.to_dict()
+    result = _result(_applicable())
+    before, frames = result.report.to_dict(), _frames(result.network)
     ir.apply_suggestions(result, [])
     assert result.report.to_dict() == before
-    assert result.network.generators.loc["G1", "p_min_pu"] == 0.0
+    _same_frames(frames, _frames(result.network))
 
 
 def test_a_repeated_id_applies_once():
     s = _applicable()
     result = _result(s)
     ir.apply_suggestions(result, [s.id, s.id])
-    assert result.report.applied == [s]
+    assert [a.suggestion for a in result.report.applied] == [s]
+
+
+def _p_max_series(n):
+    n.generators_t.p_max_pu["G1"] = [0.3, 0.9]
+
+
+def _p_min_series(n):
+    n.generators_t.p_min_pu["G1"] = [0.1, 0.1]
 
 
 @pytest.mark.parametrize(
-    "bad, match",
+    "bad, network, prep, match",
     [
-        (dict(change=None), "advice only"),
-        (dict(change={"component": "Nope", "name": "G1", "attrs": {"x": 1}}), "unknown kind"),
-        (dict(change={"component": "generators", "name": "G1", "attrs": {"p_nom": 1}}), "unknown kind"),
-        (dict(change={"component": "Generator", "name": "G9", "attrs": {"p_nom": 1}}), "does not hold"),
-        (dict(change=_gen_change(no_such_attr=1.0)), "cannot take"),
-        (dict(change=_gen_change(committable=1)), "cannot take"),
-        (dict(change=_gen_change(p_min_pu=True)), "cannot take"),
-        (dict(change=_gen_change(p_min_pu="0.4")), "cannot take"),
-        (dict(change=_gen_change(carrier=3)), "cannot take"),
+        (dict(change=None), {}, None, "advice only"),
+        (dict(change={"component": "Nope", "name": "G1", "attrs": {"x": 1}}), {}, None, "unknown kind"),
+        (dict(change={"component": "generators", "name": "G1", "attrs": {"p_nom": 1.0}}), {}, None, "unknown kind"),
+        (dict(change=_gen_change("G9", p_nom=1.0)), {}, None, "does not hold"),
+        (dict(change=_gen_change(no_such_attr=1.0)), {}, None, "cannot take"),
+        (dict(change=_gen_change(committable=1)), {}, None, "cannot take"),
+        (dict(change=_gen_change(p_min_pu=True)), {}, None, "cannot take"),
+        (dict(change=_gen_change(p_min_pu="0.4")), {}, None, "cannot take"),
+        (dict(change=_gen_change(carrier=3)), {}, None, "cannot take"),
+        (dict(change=_gen_change(min_up_time=1.5)), {}, None, "cannot take"),
+        # G2: a time series for that asset would override the static value
+        (dict(), {}, _p_min_series, "time series"),
+        # G3: unit commitment on an extendable asset
+        (dict(), {"p_nom_extendable": True}, None, "extendable"),
+        (dict(change=_gen_change(committable=True, p_nom_extendable=True)), {}, None, "extendable"),
+        # G4: the minimum stays within [0, the maximum], static or a series
+        (dict(change=_gen_change(p_min_pu=-0.1)), {}, None, "outside"),
+        (dict(change=_gen_change(p_min_pu=0.5)), {"p_max_pu": 0.4}, None, "outside"),
+        (dict(change=_gen_change(p_min_pu=0.4, p_max_pu=0.3)), {}, None, "outside"),
+        (dict(), {}, _p_max_series, "outside"),
+        # G5: a resolves row the report does not list
+        (dict(resolves=["Generator 'G1' (Max Ramp Up)"]), {}, None, "does not list"),
     ],
 )
-def test_apply_refuses_and_leaves_everything_as_it_was(bad, match):
-    good = _applicable(target="G2", change={"component": "Generator", "name": "G2", "attrs": {"p_nom": 60}})
-    s = _applicable(**bad)
-    result = _result(good, s)
-    before = result.report.to_dict()
+def test_apply_refuses_and_leaves_everything_as_it_was(bad, network, prep, match):
+    good, s = _g2(), _applicable(**bad)
+    result = _result(good, s, **network)
+    if prep:
+        prep(result.network)
+    before, frames = result.report.to_dict(), _frames(result.network)
     with pytest.raises(ImportFormatError, match=match):
         ir.apply_suggestions(result, [good.id, s.id])
     assert result.report.to_dict() == before
-    assert result.network.generators.loc["G2", "p_nom"] == 50
+    _same_frames(frames, _frames(result.network))
+
+
+def test_apply_accepts_a_minimum_under_a_series_maximum():
+    s = _applicable(change=_gen_change(p_min_pu=0.3, committable=True))
+    result = _result(s)
+    _p_max_series(result.network)
+    ir.apply_suggestions(result, [s.id])
+    assert result.network.generators.loc["G1", "p_min_pu"] == 0.3
+
+
+def test_two_chosen_suggestions_on_the_same_value_are_refused():
+    a = _applicable()
+    b = _applicable(change=_gen_change(p_min_pu=0.2, committable=True), resolves=[])
+    result = _result(a, b)
+    before = result.report.to_dict()
+    with pytest.raises(ImportFormatError, match="choose one"):
+        ir.apply_suggestions(result, [a.id, b.id])
+    assert result.report.to_dict() == before
 
 
 def test_apply_refuses_an_id_the_import_does_not_make():
