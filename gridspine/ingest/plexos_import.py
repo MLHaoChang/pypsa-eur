@@ -1823,7 +1823,7 @@ class _Converter:
         """
         proposed = round(pu, 6)
         why = (
-            f"PLEXOS minimum stable level: {pu:g} pu of Max Capacity ({pu * cap:g} MW). "
+            f"PLEXOS minimum stable level: {pu * 100:g} % of the unit's capacity ({pu * cap:g} MW). "
             "It applies only while the unit runs, so it needs unit commitment, "
             "which makes the solve slower"
         )
@@ -1838,7 +1838,7 @@ class _Converter:
         elif kw.get("p_nom_extendable"):
             why += "; its capacity is extendable, which unit commitment does not allow, so it is not applied"
         elif proposed > (top := float(np.min(kw.get("p_max_pu", 1.0)))):
-            why += f"; it is above the rated output ({top:g} pu), so it is not applied"
+            why += f"; it is above the rated output ({top * 100:g} %), so it is not applied"
         else:
             change = {
                 "component": component,
