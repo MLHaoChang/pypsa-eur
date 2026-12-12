@@ -269,7 +269,8 @@ def _wait_terminal(client, jid):
     while time.time() < deadline:
         jobs = client.get("/api/simulation/queue").json()
         job = next(
-            j for j in (jobs if isinstance(jobs, list) else jobs["jobs"])
+            j
+            for j in (jobs if isinstance(jobs, list) else jobs["jobs"])
             if j["id"] == jid
         )
         if job["status"] in ("failed", "completed", "aborted"):
@@ -292,7 +293,8 @@ def test_a_refused_job_never_claims_the_context(
     claims: list = []
     real = project_context.cleared_result_state
     monkeypatch.setattr(
-        project_context, "cleared_result_state",
+        project_context,
+        "cleared_result_state",
         lambda: claims.append(1) or real(),
     )
     client.post("/api/simulation/queue/resume")
@@ -320,8 +322,10 @@ def test_the_location_refusal_comes_before_a_running_study(
         client.post("/api/simulation/queue/resume")
         job = _wait_terminal(client, jid)
         # The study owns the context: its top-level state is left alone.
-        assert (ctx.solver_state.get("status"),
-                ctx.solver_state.get("condition")) == before
+        assert (
+            ctx.solver_state.get("status"),
+            ctx.solver_state.get("condition"),
+        ) == before
     finally:
         ctx.solver_state["mc"] = None
     assert job["status"] == "failed", job
