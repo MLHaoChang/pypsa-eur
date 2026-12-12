@@ -612,16 +612,15 @@ _IMPORT_ASKS = frozenset({'import', 'importing', 'load', 'convert', 'bring', 'op
 
 # A question about what an import did or will do ("why did my PLEXOS import leave
 # the relay unmapped?", "explain what importing this model will drop") is the
-# preview tool's, not a request to import, even with an import word in it.
-_IMPORT_EXPLAINS = frozenset({
-    'why', 'explain', 'mean', 'means', 'gap', 'gaps', 'unmapped', 'missing', 'drop', 'drops',
-    'dropped', 'leave', 'left', 'carry', 'carried', 'preview', 'warning', 'warnings', 'assumed',
-    'suggestion', 'suggestions', 'skipped',
-})
+# preview tool's, not a request to import, even with an import word in it. Only
+# the lead word decides (GK B R8 on #2664): an imperative ("Import this PLEXOS
+# model and show me a preview") or a how-to ("How do I import ...") stays an ask.
+_IMPORT_EXPLAIN_LEADS = frozenset({'why', 'explain', 'what', 'which'})
 
 
-def _asks_to_import_a_model(words: set[str]) -> bool:
-    return bool(words & _IMPORT_ASKS) and not words & _IMPORT_EXPLAINS
+def _asks_to_import_a_model(words: set[str], goal: str) -> bool:
+    lead = re.findall(r'[a-z0-9]+', goal.lower())[:1]
+    return bool(words & _IMPORT_ASKS) and not (lead and lead[0] in _IMPORT_EXPLAIN_LEADS)
 
 
 def _asks_for_a_report_variant(words: set[str]) -> bool:
@@ -662,7 +661,7 @@ def matches(words: set[str], limit: int = 2, goal: str = '') -> list[dict]:
             continue
         if entry['id'] == 'import_range_flags' and not _asks_about_range_flags(words):
             continue
-        if entry['id'] == 'model_import' and not _asks_to_import_a_model(words):
+        if entry['id'] == 'model_import' and not _asks_to_import_a_model(words, goal):
             continue
         if entry['id'] == 'report_variants' and not _asks_for_a_report_variant(words):
             continue

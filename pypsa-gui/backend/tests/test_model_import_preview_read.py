@@ -212,6 +212,25 @@ def test_an_ask_to_import_a_model_is_refused(discovery, goal):  # noqa: F811
     assert [e["title"] for e in out.get("not_via_chat", [])][:1] == [_IMPORT_TITLE]
 
 
+# GK B R8 on #2664: an imperative import ask that carries an explain-ish word still
+# reaches the Model import refusal (a PowerFactory ask may rank the campus DGS
+# download above it, so this checks the refusal is listed).
+@pytest.mark.parametrize(
+    "goal",
+    [
+        "Import the PLEXOS model I left in Downloads",
+        "Import my PLEXOS model, the old one is missing data",
+        "Import this PLEXOS model and show me a preview",
+        "Import my PSS/E case and drop the old network",
+        "Import my PLEXOS model even if it has warnings",
+        "Load my PowerFactory model, skipped parts are fine",
+    ],
+)
+def test_an_imperative_import_ask_is_refused(discovery, goal):  # noqa: F811
+    out = chat_tools.find_capabilities(goal)
+    assert _IMPORT_TITLE in [e["title"] for e in out.get("not_via_chat", [])]
+
+
 @pytest.mark.parametrize(
     "goal",
     [
