@@ -519,6 +519,29 @@ async function journey(t) {
       assert.match(await panelText(ctx), /Check what happens when equipment fails/)
     })
 
+    // te 62: the Summary's dispatch "Run the solve" is disabled with the reason when the site loses its location
+    // (the anchor goes back to a draft, which does not count). Skipped where the Summary shows no such control.
+    await L.step(ctx, 'Results > Summary: an unlocated project disables the dispatch "Run the solve" with the reason', async () => {
+      const got = await (await L.api(ctx, 'GET', `/api/projects/${encodeURIComponent(name)}/site-anchor`)).json()
+      const put = await L.api(ctx, 'PUT', `/api/projects/${encodeURIComponent(name)}/site-anchor`,
+        { anchor: { lat: 52.52, lng: 13.4, source: 'manual', confirmed: false }, expected_revision: got.revision ?? 0 })
+      assert.ok(put.ok(), `site anchor: ${put.status()}`)
+      await page.reload()
+      await L.chooseMode(ctx, 'Expert')
+      await page.getByText('Results', { exact: true }).locator('visible=true').first().click()
+      await page.getByTestId('results-group-summary').click()
+      const reason = page.getByTestId('summary-site-location')
+      if (await reason.waitFor({ timeout: 15000 }).then(() => true, () => false)) {
+        assert.ok(await page.getByRole('button', { name: /^Run the solve/ }).first().isDisabled(), 'Run the solve is not disabled')
+        await L.shot(ctx, 'summary-unlocated')
+      } else { await L.shot(ctx, 'summary-unlocated-missing'); L.skip(ctx, 'Summary unlocated reason', 'the Summary shows no dispatch "Run the solve" for this template') }
+      // Put the location back, so the steps after this one run on a located project.
+      const now = await (await L.api(ctx, 'GET', `/api/projects/${encodeURIComponent(name)}/site-anchor`)).json()
+      const back = await L.api(ctx, 'PUT', `/api/projects/${encodeURIComponent(name)}/site-anchor`,
+        { anchor: { lat: 52.52, lng: 13.4, source: 'manual', confirmed: true }, expected_revision: now.revision ?? 0 })
+      assert.ok(back.ok(), `site anchor restore: ${back.status()}`)
+      await page.reload()
+    })
     if (mode === 'full') {
       if (t.goal) {
         await L.step(ctx, 'decide: save a goal of 2 h/yr in section 8', async () => {
@@ -536,29 +559,6 @@ async function journey(t) {
         await L.chooseMode(ctx, 'Expert')
         await page.locator('[data-testid^="flow-section-"]').first().waitFor()
         assert.ok(await page.locator('[data-testid^="flow-section-"]').count() === 10, 'Expert does not show ten flow sections')
-      })
-      // te 62: the Summary's dispatch "Run the solve" is disabled with the reason when the site loses its location
-      // (the anchor goes back to a draft, which does not count). Skipped where the Summary shows no such control.
-      await L.step(ctx, 'Results > Summary: an unlocated project disables the dispatch "Run the solve" with the reason', async () => {
-        const got = await (await L.api(ctx, 'GET', `/api/projects/${encodeURIComponent(name)}/site-anchor`)).json()
-        const put = await L.api(ctx, 'PUT', `/api/projects/${encodeURIComponent(name)}/site-anchor`,
-          { anchor: { lat: 52.52, lng: 13.4, source: 'manual', confirmed: false }, expected_revision: got.revision ?? 0 })
-        assert.ok(put.ok(), `site anchor: ${put.status()}`)
-        await page.reload()
-        await L.chooseMode(ctx, 'Expert')
-        await page.getByText('Results', { exact: true }).locator('visible=true').first().click()
-        await page.getByTestId('results-group-summary').click()
-        const reason = page.getByTestId('summary-site-location')
-        if (await reason.waitFor({ timeout: 15000 }).then(() => true, () => false)) {
-          assert.ok(await page.getByRole('button', { name: /^Run the solve/ }).first().isDisabled(), 'Run the solve is not disabled')
-          await L.shot(ctx, 'summary-unlocated')
-        } else { await L.shot(ctx, 'summary-unlocated-missing'); L.skip(ctx, 'Summary unlocated reason', 'the Summary shows no dispatch "Run the solve" for this template') }
-        // Put the location back, so the steps after this one run on a located project.
-        const now = await (await L.api(ctx, 'GET', `/api/projects/${encodeURIComponent(name)}/site-anchor`)).json()
-        const back = await L.api(ctx, 'PUT', `/api/projects/${encodeURIComponent(name)}/site-anchor`,
-          { anchor: { lat: 52.52, lng: 13.4, source: 'manual', confirmed: true }, expected_revision: now.revision ?? 0 })
-        assert.ok(back.ok(), `site anchor restore: ${back.status()}`)
-        await page.reload()
       })
       if (t.goal) {
         await L.gap(ctx, '06', 'Expert shows the saved goal of 2 and Guided shows the same value', async () => {
