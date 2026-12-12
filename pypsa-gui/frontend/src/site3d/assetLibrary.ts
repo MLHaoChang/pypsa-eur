@@ -21,7 +21,7 @@ import {
   ASSET_TYPES, deepFreeze, labelOf, matchType as matchTypeIn, validateAssetTypes,
   type AssetTypeSpec, type MatchComponent, type MatchContext, type MatchResult as MatchResultOf, type PyPSAClass,
 } from '../utils/assetTypes'
-import { colourOf } from '../utils/cssTokens'
+import { assetColourToken, colourOf } from '../utils/cssTokens'
 
 export type { Match, MatchComponent, MatchContext, Port, PyPSAClass } from '../utils/assetTypes'
 export { labelOf, legendFor, type LegendEntry } from '../utils/assetTypes'
@@ -302,8 +302,74 @@ const APPEARANCE: Record<string, SiteAppearance> = {
   },
 }
 
+/**
+ * Data-centre plant: types only the 3D view knows (no schematic or catalogue
+ * entry), matched by the component's name, each placed ahead of its class's
+ * fallback. Footprints are placeholder sizes (no per-kind footprint service
+ * exists); a user-entered asset footprint still overrides them. `before` is
+ * the shared type the extra is inserted ahead of.
+ */
+const DC_TYPES: { before: string; spec: Omit<AssetTypeSpec, 'color' | 'colourToken'>; look: SiteAppearance }[] = [
+  {
+    before: 'load',
+    spec: { id: 'dcCooling', label: 'Cooling plant', icon: 'power_to_heat', match: [{ cls: 'Load', name: /cool|chill/i, carrier: /^(ac|electricity|electric|el|power)?$/i }] },
+    // Sized from the cooling load; the emissive anchor is what results colour by it.
+    look: {
+      zone: 'northeast',
+      size: { Load: { param: 'p_set', unit: 'MW' } },
+      geometry: { template: 'unitGrid', params: { unitW: 8, unitD: 3, unitH: 3.5, per: 2, perRow: 4, gap: 2, extra: 'coolers', extraColor: '--color-scene-pcs', anchor: 'emissive' } },
+      summary: s => `Cooling plant (placeholder size): ${fmt(s.amount, 'MW')} cooling load, ${plural(s.count, 'chiller')}`,
+    },
+  },
+  {
+    before: 'feeder',
+    spec: { id: 'dcSubstation', label: 'HV/MV substation', icon: 'transformer', match: [{ cls: 'Link', name: /transformer|substation|grid.?import/i }] },
+    look: {
+      zone: 'north', flags: { bay: true, infrastructure: true },
+      size: { Link: { param: 'p_nom', unit: 'MVA' } },
+      geometry: { template: 'transformer', params: { clearance: 4, radiatorColor: '--color-scene-radiator', bushingColor: STEEL } },
+      placement: { anchor: 'between', orientation: 'faceFar' },
+      summary: s => `HV/MV substation transformer (placeholder size): ${fmt(s.amount, 'MVA')}`,
+    },
+  },
+  {
+    before: 'switchyard',
+    spec: { id: 'dcSwitchgear', label: 'MV switchgear building', icon: 'bus', match: [{ cls: 'Bus', name: /(^|[_\s-])mv([_\s-]|$)|switchgear/i }] },
+    look: {
+      zone: 'north', flags: { infrastructure: true },
+      size: { Bus: { param: 'none', unit: '' } },
+      geometry: { template: 'cube', params: { minSide: 12 } },
+      summary: s => `MV switchgear building (placeholder size): bus ${s.name}`,
+    },
+  },
+  {
+    before: 'bess',
+    spec: { id: 'dcUps', label: 'UPS battery room', icon: 'battery', match: [{ cls: 'StorageUnit', name: /ups/i }] },
+    look: {
+      zone: 'east',
+      size: { StorageUnit: { param: 'mwh', unit: 'MWh' } },
+      geometry: { template: 'unitGrid', params: { unitW: 6.1, unitD: 2.44, unitH: 2.9, per: 2, perRow: 6, gap: 1.5, anchor: 'fill' } },
+      placement: { adjacentTo: ['transformer', 'switchyard'] },
+      summary: s => `UPS battery room (placeholder size): ${fmt(s.amount, 'MWh')}${s.mw != null ? ` / ${fmt(s.mw, 'MW')}` : ''}`,
+    },
+  },
+]
+
+/** The shared types with the DC extras spliced in, and the extras' appearances. */
+function withDcTypes(types: readonly AssetTypeSpec[], appearance: Record<string, SiteAppearance>): { types: AssetTypeSpec[]; appearance: Record<string, SiteAppearance> } {
+  const out = [...types]
+  const look = { ...appearance }
+  for (const d of DC_TYPES) {
+    const colourToken = assetColourToken(d.spec.id)
+    const t = Object.defineProperty({ ...d.spec, colourToken } as AssetTypeSpec, 'color', { enumerable: true, get: () => colourOf(colourToken) })
+    out.splice(out.findIndex(x => x.id === d.before), 0, t)
+    look[d.spec.id] = d.look
+  }
+  return { types: out, appearance: look }
+}
+
 /** The shared types, each with its 3D appearance, in the shared (match) order. */
-function buildLibrary(types: readonly AssetTypeSpec[], appearance: Record<string, SiteAppearance>): AssetType[] {
+function buildLibrary({ types, appearance }: { types: readonly AssetTypeSpec[]; appearance: Record<string, SiteAppearance> }): AssetType[] {
   const ids = new Set(types.map(t => t.id))
   for (const id of Object.keys(appearance)) {
     if (!ids.has(id)) throw new Error(`asset library: appearance for '${id}', which utils/assetTypes.ts does not define`)
@@ -349,7 +415,7 @@ export function validateLibrary(lib: readonly AssetType[]): void {
   }
 }
 
-export const DEFAULT_LIBRARY: readonly AssetType[] = deepFreeze(buildLibrary(ASSET_TYPES, APPEARANCE))
+export const DEFAULT_LIBRARY: readonly AssetType[] = deepFreeze(buildLibrary(withDcTypes(ASSET_TYPES, APPEARANCE)))
 validateLibrary(DEFAULT_LIBRARY)
 
 // ── matching ────────────────────────────────────────────────────────────────

@@ -26,6 +26,8 @@ export interface Match {
   farCarrier?: { port: Port; carrier: RegExp }
   /** Three-port Links (CHP). An empty-string bus2 counts as absent. */
   hasBus2?: boolean
+  /** The component's own name (a data-centre cooling load, an MV bus); a named rule is never a fallback. */
+  name?: RegExp
   /** Links: the port the equipment stands at; that bus must be a site member for this rule to match. */
   port?: Port
   /**
@@ -160,7 +162,7 @@ export function deepFreeze<T>(o: T): T {
 // ── validation ──────────────────────────────────────────────────────────────
 
 /** A rule with no carrier, far carrier, bus2 or port requirement: matches every component of its class. */
-export const isFallbackRule = (m: Match): boolean => !m.carrier && !m.farCarrier && !m.hasBus2 && !m.port
+export const isFallbackRule = (m: Match): boolean => !m.carrier && !m.farCarrier && !m.hasBus2 && !m.port && !m.name
 
 /**
  * Whether a component matched by `rule` is drawn as a generic stand-in: the
@@ -184,7 +186,7 @@ export function validateAssetTypes(types: readonly AssetTypeSpec[]): void {
     ids.add(t.id)
     if (!ASSET_ICON_NAMES.includes(t.icon)) throw new Error(`asset types: ${t.id} names an unknown icon '${t.icon}'`)
     for (const m of t.match) {
-      for (const re of [m.carrier, m.farCarrier?.carrier, m.genericUnless]) {
+      for (const re of [m.carrier, m.farCarrier?.carrier, m.genericUnless, m.name]) {
         if (re && (re.global || re.sticky)) throw new Error(`asset types: ${t.id} has a carrier regex with the g or y flag (${re}) — a frozen stateful regex throws on .test`)
       }
       if (m.genericUnless && !isFallbackRule(m)) throw new Error(`asset types: ${t.id} sets genericUnless on a rule that is not a fallback`)
@@ -267,6 +269,7 @@ export function matchType<T extends Matchable = AssetTypeSpec>(
       if (m.cls !== c) continue
       if (m.carrier && !m.carrier.test(carrier)) continue
       if (m.hasBus2 && !hasBus2) continue
+      if (m.name && !m.name.test(comp.name)) continue
       if (m.farCarrier) {
         const far = portBus(comp, m.farCarrier.port)
         if (!far || !m.farCarrier.carrier.test(ctx.busCarrier(far) ?? 'AC')) continue
