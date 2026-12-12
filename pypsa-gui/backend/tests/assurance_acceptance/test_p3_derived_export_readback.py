@@ -964,3 +964,13 @@ def test_an_unreadable_store_read_answers_readback_failed(
         lambda *a, **k: (_ for _ in ()).throw(OSError("x")),
     )
     assert dr.read(note) == {"error": "readback_failed"}
+
+
+def test_an_about_sheet_of_one_cell_rows_parses_to_no_fields():
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "About"
+    ws.append(["Title only"])  # every row one cell wide: rows are not padded
+    out = io.BytesIO()
+    wb.save(out)
+    assert dr._xlsx_parse(out.getvalue())[2] == {}
