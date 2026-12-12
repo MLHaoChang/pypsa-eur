@@ -1,0 +1,1 @@
+* Fix(gridspine): A PLEXOS minimum stable level suggestion now reads in plain words: a percent of the unit's capacity, with no "pu" and no PLEXOS property name, in the import preview and the stored import report (project-io 05).
