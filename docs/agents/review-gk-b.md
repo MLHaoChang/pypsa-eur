@@ -168,3 +168,10 @@ Rulings recorded by gatekeeper B sessions (B, B2, B3: harness, app backend, inve
 - classify() never raises. Any exception while judging (an optional-import guard, OSError) reads uncertain/readback_failed, tested with sys.modules blocked (#2575 F4).
 - A fallback for an optional engine module (gridspine missing) that finds run artefacts on disk reads unreadable, never "not run" (#2565).
 - A reader of a held study solve takes the solve's inputs from its record (GK B2 (5)). The IC's own finance inputs are read live but bound in its digest and staleness (DC coh 04).
+
+## Standing rulings (GK B (93), recorded 2026-12-12)
+
+- A test that copies a path's steps does not pin that path. Drive the real function (for example `assurance_conversation.remember(turn)` or the chat stream). A mirror passes when the path changes (#2608).
+- A save that clears session-held state (a pending pin) clears only when the save target is that state's own folder or the ctx was rebound to it. Save a Copy never changes the live session, and reset_network's fresh carry drops it (#2614).
+- A read-back `completed` needs the stored file to be new against the pre-call store: a new id, or a moved `uploaded_at` on a dedup hit. An earlier identical file with no call reads not completed. A non-finite stamp reads uncertain (#2613).
+- A shipped-data fixture whose value equals the alternative source (period MW = p_nom, seed = 0, steady e) cannot tell the sources apart. Each source test uses a distinct value (#2612, #2621, #2608).
