@@ -3683,6 +3683,7 @@ def _write_context(
                 market_packs.flush_pending(pending_pin, dest)
             except OSError as exc:
                 pin_warning = f"The market-pack pin could not be written ({exc}); it stays pending."
+                logger.warning("market-pack pin not written for %r", name, exc_info=True)
                 change_log_service.log("warn", "Project", name, pin_warning)
             else:
                 if rebind or pending_pin["dir"] == str(dest):

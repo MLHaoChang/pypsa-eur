@@ -1175,19 +1175,26 @@ def test_a_failed_pin_write_is_a_warning_on_a_save_that_completed(
 
 
 def test_a_failed_pin_write_on_save_as_still_finishes_the_rebind(
-    client, install_network, project_storage_dir, session_ctx, monkeypatch
+    client, install_network, project_storage_dir, session_ctx, monkeypatch, caplog
 ):
     name, _pdir = _live(client, install_network, project_storage_dir, monkeypatch)
     assert _apply(client, MP.get("no-1-2026")).status_code == 200
     monkeypatch.setattr(
         MP, "write_pin", lambda *a, **k: (_ for _ in ()).throw(OSError("full"))
     )
-    r = client.post("/api/projects/packas_fail", params={"rebind": True})
+    with caplog.at_level("WARNING"):
+        r = client.post("/api/projects/packas_fail", params={"rebind": True})
     assert r.status_code == 200 and "market_pack_pin_warning" in r.json(), r.text
     assert session_ctx(client).loaded_project == "packas_fail"
-    active = client.get("/api/projects/active")
-    if active.status_code == 200:
-        assert "packas_fail" in json.dumps(active.json())
+    assert any(
+        "pin not written" in m.getMessage() and m.exc_info for m in caplog.records
+    )
+    from services import change_log_service
+
+    assert any(
+        "market-pack pin could not be written" in str(e)
+        for e in change_log_service.get_all()
+    )
 
 
 def test_save_as_moves_the_pin_and_clears_the_pending_one(
@@ -1317,6 +1324,66 @@ def test_a_pin_only_change_is_saved_before_a_snapshot_restore(
     ]
     assert safety, "the before-restore snapshot lacks the pin-only change"
     assert MP.PENDING_KEY not in session_ctx(client).solver_state
+
+
+def test_a_pin_pending_for_another_folder_is_dropped_on_save(
+    install_network, api_project, project_storage_dir
+):
+    from routers.projects import _save_context
+    from services.pypsa_service import PyPSAService
+    from tests.conftest import build_network
+
+    name = api_project("pinforeign")
+    install_network(build_network(), name=name)
+    ctx = PyPSAService.get_active_context()
+    pdir = project_storage_dir(name)
+    ctx.storage_dir = pdir
+    MP.set_pending(
+        ctx.solver_state, pdir.parent / "elsewhere", MP.get("no-1-2026"), {"a": 1}
+    )
+    _save_context(ctx, name, force=True, storage_dir=pdir)
+    assert not (pdir / MP.PIN_FILE).exists()
+    assert MP.PENDING_KEY not in ctx.solver_state
+
+
+def test_an_apply_survives_an_edit_and_an_undo_and_the_save_writes_its_pin(
+    client, install_network, project_storage_dir, session_ctx, monkeypatch
+):
+    name, pdir = _live(client, install_network, project_storage_dir, monkeypatch)
+    pack = MP.get("no-1-2026")
+    assert _apply(client, pack).status_code == 200
+    r = client.post(
+        "/api/network/buses",
+        json={"name": "undo_probe", "v_nom": 380.0, "carrier": "AC"},
+    )
+    assert r.status_code in (200, 201), r.text
+    assert client.post("/api/network/undo").status_code == 200
+    assert client.post(f"/api/projects/{name}").status_code == 200
+    assert MP.read_pin(pdir)["pack_hash"] == pack.pack_hash
+
+
+def test_a_project_switch_sees_a_pin_only_change_as_unsaved_work(
+    client, install_network, project_storage_dir, session_ctx, monkeypatch
+):
+    """Loading a project displaces a resident one with unsaved work (`results_unsaved`
+    or an undo stack): a pin-only apply sets the first, so that work is saved first."""
+    from services import dirty_state
+
+    name, pdir = _live(client, install_network, project_storage_dir, monkeypatch)
+    assert client.post(f"/api/projects/{name}").status_code == 200
+    ctx = session_ctx(client)
+    MP.set_pending(
+        ctx.solver_state,
+        ctx.storage_dir or pdir,
+        MP.get("no-1-2026"),
+        {"pin/only": "1"},
+    )
+    dirty_state.mark_dirty(ctx)
+    assert dirty_state.is_dirty(ctx)  # what load_project / restore / the IC read
+    assert (
+        client.post(f"/api/projects/{name}").status_code == 200
+    )  # the save a switch runs
+    assert "pin/only" in (pdir / MP.PIN_FILE).read_text()
 
 
 # ── condition 7: tests for the mutants the first run left alive ────────────
