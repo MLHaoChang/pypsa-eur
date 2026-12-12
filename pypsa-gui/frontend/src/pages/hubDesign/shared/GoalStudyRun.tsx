@@ -89,8 +89,9 @@ export function GoalStudyRun() {
           title={templateUnknown ? 'The template could not be read: retry below.'
             : !reliabilityOn ? outOfScopeTitle : undefined}
           className="inline-flex items-center gap-1.5 rounded bg-accent px-3 py-1.5 text-[12px] font-semibold text-white disabled:opacity-50">
-          {running ? <Loader2 size={12} className="animate-spin" /> : <Play size={12} />}
-          {running ? 'Studying…' : again ? 'Run again' : 'Run study'}
+          {/* While aborting, the pill says so; the button stops spinning (template-e2e 59 item 3, UX). */}
+          {running && !aborting ? <Loader2 size={12} className="animate-spin" /> : <Play size={12} />}
+          {running ? (aborting ? 'Run study' : 'Studying…') : again ? 'Run again' : 'Run study'}
         </button>
         {running && (
           <>

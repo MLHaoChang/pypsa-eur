@@ -252,7 +252,7 @@ describe('GoalStudyRun study states (from the study record, N2)', () => {
     expect(resultsApi.abortEhStudy).toHaveBeenCalled()
   })
 
-  it('aborting: the pill says "Aborting study…", the Run button keeps its label (template-e2e 59 item 3)', async () => {
+  it('aborting: the pill says "Aborting study…"; the Run button reads "Run study", disabled, no spinner (template-e2e 59 item 3)', async () => {
     vi.mocked(resultsApi.getEhStudy).mockResolvedValue({ status: 'running', budget_solves: 40 })
     vi.mocked(resultsApi.abortEhStudy).mockResolvedValue({ status: 'running', aborting: true })
     const user = mount()
@@ -262,8 +262,9 @@ describe('GoalStudyRun study states (from the study record, N2)', () => {
     expect(screen.getByTestId('hub-run-abort').textContent).toBe(' Aborting…')
     const run = screen.getByTestId('hub-run-start') as HTMLButtonElement
     expect(run.disabled).toBe(true)
-    expect(run.textContent).toBe('Studying…')
-    expect(document.body.textContent).not.toMatch(/has not run|Running study/)
+    expect(run.textContent).toBe('Run study')
+    expect(run.querySelector('.animate-spin')).toBeNull()
+    expect(document.body.textContent).not.toMatch(/has not run|Running study|Studying/)
   })
 
   it('running text: plain words, and never "0 of N" when the count is missing', async () => {
