@@ -3,7 +3,7 @@
 
 # 67 — DC set-up: the Assumed chip after "MW" sits out of line
 
-Status: ready-for-agent
+Status: done
 Model: claude-sonnet-5-5
 Review: UX
 Blocked by: none
@@ -19,3 +19,7 @@ In `DcSetupFields.tsx` the bare Assumed chip follows the value's unit. The IT-lo
 ## Suggested fix
 
 Give the unit a fixed-width slot so every chip in the panel starts in the same column.
+
+## Outcome
+
+Done: the MW unit and an empty slot on the PUE and share rows share a `w-8` slot, so every chip starts in one column.

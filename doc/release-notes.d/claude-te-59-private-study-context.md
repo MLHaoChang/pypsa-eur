@@ -1,0 +1,1 @@
+* Refactor(pypsa-gui): The EH study copies its network, snapshots its solve sidecars and binds its private solving context through one shared helper (`services/adequacy/private_study.py`), ready for the other study runners to leave the shared mutation lock (template-e2e 59, item 2 slice 1). No behaviour change.

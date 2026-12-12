@@ -27,7 +27,6 @@ import json
 import logging
 import math
 import queue
-import shutil
 import threading
 from typing import Any, Iterable
 
@@ -1471,7 +1470,6 @@ def _run_eh_study(
       ``pack.levers.redundancy`` is True. MVP-A packs ship False and therefore
       skip redundancy unless the caller opts in via levers or stages.
     """
-    from services.adequacy.redundancy import _detach_solver_model
     from services.solver_service import SolverConfig
 
     requested_explicit = validate_stages(stages)
@@ -1487,42 +1485,26 @@ def _run_eh_study(
     # Private network: pack overlay + ENS solve never touch the shared one.
     # Copied under the network's lock so an edit in flight cannot tear it;
     # every later read (including the DSR preflight) is of the copy.
-    from services import dirty_state
-    from services.adequacy import front_runner
-    from services.project_context import ProjectContext
-    from services.pypsa_service import PyPSAService
-
-    with lock:
-        _detach_solver_model(network)
-        live, network = network, network.copy()
-        # The project's solve sidecars, copied in the same hold so an island
-        # save cannot tear them from the network they describe (te 59).
-        snap, digests = front_runner._snapshot_sidecars(
-            getattr(source_ctx, "storage_dir", None))
-        # Removed when the study ends, however it ends, from here on (GK A
-        # G4); the binding below is undone first (the stack unwinds in reverse).
-        if snap:
-            _cleanup.callback(shutil.rmtree, snap, ignore_errors=True)
-        revision = dirty_state.revision(source_ctx) if source_ctx is not None else 0
-        if on_copy_locked is not None:
-            on_copy_locked(live)
-    # The copy is this study's alone now, so it is read outside the shared lock,
+    # The copy is this study's alone, so it is read outside the shared lock,
     # and every stage locks it with a lock of its own (template-e2e 12 (b)): a
     # solve holds the lock it is given for its whole build, solve and restore,
     # and handing it the project's mutation lock kept every edit, autosave and
     # delete of the project waiting for the study (30 min on the concentrator).
     # Its solves find their project through a private solving context
-    # (template-e2e 59): the sidecar snapshot for `solve_target_context()`'s
-    # readers, the study's own cfg (set after the pack patch below), the
-    # revision read in the hold, and a transient registry of its own.
-    study_ctx = ProjectContext(network=network, storage_dir=snap,
-                               network_revision=revision)
-    lock = study_ctx.mutation_lock
-    _cleanup.enter_context(PyPSAService.solving_context(study_ctx))
+    # (template-e2e 59; `private_study`): the sidecar snapshot for
+    # `solve_target_context()`'s readers, the study's own cfg (set after the
+    # pack patch below), the revision read in the hold, and a transient
+    # registry of its own.
+    from services.adequacy.private_study import enter_private_study
+
+    private = enter_private_study(network, lock=lock, source_ctx=source_ctx,
+                                  cleanup=_cleanup, on_copy_locked=on_copy_locked)
+    network, lock, study_ctx = private.network, private.lock, private.ctx
+    snap, digests = private.storage_dir, private.digests
     if on_sidecars is not None:
         # The freshness basis: the snapshot's inputs, the campus file by its
         # effective frequency (GK A A1); the front keeps the byte digests.
-        on_sidecars(front_runner.study_basis(snap) if snap else None)
+        on_sidecars(private.basis)
     if on_private_copy is not None:
         on_private_copy(network)
     # Private cfg: the pack target wins for every stage, the session config

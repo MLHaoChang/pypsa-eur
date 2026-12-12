@@ -67,3 +67,5 @@ slice does not close issue 10 or establish whole-application checked coverage.
 ### 2026-11-05: triage sweep (AA-FILL-2), role ready-for-agent
 
 Was: `needs-triage (owner decision SH-FOLD-1, 2026-10-28): the resumable task advancement (plan step 6) folds into the study-harness runner, `.scratch/study-harness/i`. Scope after the fold (SH-FOLD-1): step 4 only, the typed cross-domain adapters (commercial, reliability, GridSpine). Resume is in the study-harness runner (02, done). Files: `pypsa-gui/backend/services/experiments.py`, `tests/test_experiments_persist.py`. Blockers: live-voice 02, 08, 09, 11 (all ready-for-agent, none done); start after they land. Reviewers: GK B, with GK A for the GridSpine adapter.
+
+- Status sweep 2026-12-12: Partial: network-only experiment cases landed (#127, #185, #188, #352, #353, #354). Left: commercial, reliability and GridSpine execution adapters.

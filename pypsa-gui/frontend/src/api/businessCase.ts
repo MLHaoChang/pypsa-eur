@@ -23,6 +23,17 @@ export interface CostDefault {
   range_high?: number | null
 }
 
+/** `CaseDefault`: a case-level run parameter a preset fills (kW per GPU), always assumed. */
+export interface CaseDefault {
+  value: number
+  unit: string
+  source: string
+  source_year: number
+  range_low: number
+  range_high: number
+  status: 'assumed'
+}
+
 export interface PriceHint {
   low: number
   high: number
@@ -85,6 +96,8 @@ export interface BusinessCaseInputs {
 export interface BusinessCaseConfig {
   inputs: BusinessCaseInputs
   kw_per_gpu?: number | null
+  /** Where `kw_per_gpu` came from when a preset filled it; null once the user states it. */
+  kw_per_gpu_assumed?: CaseDefault | null
   lhv_kwh_per_kg?: number | null
   capacity?: Record<string, number>
   capacity_unit?: string
@@ -146,7 +159,11 @@ export interface BusinessCaseOptions {
 export interface PresetResponse {
   template_id: string
   variants: Record<string, string>
-  business_case: { inputs: BusinessCaseInputs } | null
+  business_case: {
+    inputs: BusinessCaseInputs
+    kw_per_gpu?: number | null
+    kw_per_gpu_assumed?: CaseDefault | null
+  } | null
 }
 
 /** One IC ledger line the business case carries (G2): "from the energy model". */
