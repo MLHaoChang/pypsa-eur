@@ -121,11 +121,15 @@ def test_the_fmeca_bounds_are_one_source():
 
     (tool,) = [t for t in S.TOOLS if t["name"] == "get_fmeca"]
     top = tool["input_schema"]["properties"]["top"]
-    assert (top["default"], top["minimum"], top["maximum"]) == (
-        D.FMECA_TOP_DEFAULT,
-        D.FMECA_TOP_MIN,
-        D.FMECA_TOP_MAX,
-    ) == (S.FMECA_TOP_DEFAULT, S.FMECA_TOP_MIN, S.FMECA_TOP_MAX)
+    assert (
+        (top["default"], top["minimum"], top["maximum"])
+        == (
+            D.FMECA_TOP_DEFAULT,
+            D.FMECA_TOP_MIN,
+            D.FMECA_TOP_MAX,
+        )
+        == (S.FMECA_TOP_DEFAULT, S.FMECA_TOP_MIN, S.FMECA_TOP_MAX)
+    )
     assert D.FMECA_SPOF_CAP == S.FMECA_SPOF_CAP
 
 
@@ -165,7 +169,9 @@ def test_the_chain_is_the_routes_byte_for_byte(dc, as_user):
 
 
 def test_one_stage_is_that_stages_row_of_the_route(dc, as_user):
-    full = as_user(dc["viewer"]).get(f"/api/projects/{dc['project']}/study-chain").json()
+    full = (
+        as_user(dc["viewer"]).get(f"/api/projects/{dc['project']}/study-chain").json()
+    )
     got = _result(dc, "get_study_chain", {"stage": "ram"})
     assert [s["stage"] for s in got["stages"]] == ["ram"]
     assert _canon(got["stages"][0]) == _canon(
@@ -277,9 +283,9 @@ def test_the_fmeca_is_the_routes_with_its_rows_capped(rbd_network):
     assert "Showing 2 of" in got["truncation"]
     assert got["workbook_url"] == "/api/results/fmeca.xlsx"
     extra = {"rows_total", "rows_shown", "spof_total", "truncation", "workbook_url"}
-    assert _canon({k: v for k, v in got.items() if k not in extra | {"rows"}}) == _canon(
-        {k: v for k, v in route.items() if k != "rows"}
-    )
+    assert _canon(
+        {k: v for k, v in got.items() if k not in extra | {"rows"}}
+    ) == _canon({k: v for k, v in route.items() if k != "rows"})
 
 
 def test_every_row_shown_names_no_truncation(rbd_network):
