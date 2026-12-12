@@ -162,11 +162,12 @@ def test_an_unscheduled_import_link_does_not_fake_a_cause():
         "extra_import",
         bus0=n.links.at[link, "bus0"],
         bus1=n.links.at[link, "bus1"],
-        p_nom=7.0,
+        p_nom=20.0,
     )
     with mock.patch.object(SP, "import_links", lambda _n: [link, "extra_import"]):
         r = _row_2027(n)
-    # the scheduled Link still sits at its envelope; the extra Link only adds to e_t
+    # the extra Link lifts the all-Links sum (15 + 20 = 35) above the 25 MW schedule; only the
+    # scheduled Link is compared with it
     assert r["limit_cause"] == "envelope" and r["below_schedule"]
     n.links_t.p_max_pu[link] = 1.0
     n.links.loc[link, "p_nom"] = 100.0
@@ -230,3 +231,16 @@ def test_rating_and_p_max_pu_both_holding_it_under_reads_own_limits():
     n.links_t.p_max_pu[link] = 0.5  # the import is 10 MW against a 25 MW schedule
     sched = {link: np.full(len(n.snapshots), 25.0)}
     assert SP.limit_cause(n, sched, 0) == ("mixed", 0.0, 0)
+
+
+def test_snapshot_words_period_label_from_a_datetime64():
+    ts = np.datetime64("2030-01-15T00:00")
+    assert (
+        snapshot_words((2027, ts), period="2027", label_period=False)
+        == "2030-01-15 00:00 (weather-year date)"
+    )
+
+
+def test_no_cause_words_without_a_schedule_value(row):
+    text = describe({**row, "schedule_mw": None})
+    assert "envelope" not in text and "schedule" not in text
