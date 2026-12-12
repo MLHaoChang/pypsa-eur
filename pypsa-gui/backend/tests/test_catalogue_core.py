@@ -39,10 +39,10 @@ def _mentions(text: str, names: set[str]) -> list[str]:
 
 
 def test_one_entry_per_field_row():
-    """One entry per asset-form row plus the 39 settings rows (01a-2: shape-preserving update; DC chain 04 adds the battery role;
-    DC chain 22 the three SCUC settings)."""
+    """One entry per asset-form row plus the 52 settings rows (01a-2: shape-preserving update; DC chain 04 adds the battery role;
+    DC chain 22 the three SCUC settings; DC 13 the 13 cooling-plant rows)."""
     rows = sum(len(fields_for(c)) for c in known_components())
-    assert len(ENTRIES) == rows + 39
+    assert len(ENTRIES) == rows + 52
 
 
 @pytest.mark.parametrize("e", ENTRIES, ids=lambda e: e.id)
@@ -350,3 +350,10 @@ def test_an_asset_type_lists_only_the_groups_its_classes_fill():
         "electrical",
         "operation",
     ]
+
+
+def test_short_help_does_not_end_at_eg_or_ie():
+    spec = FieldSpec("x", "size", "X", "Cost per unit, e.g. in EUR/MW. More text.")
+    assert E.short_help_of("Generator", spec) == "Cost per unit, e.g. in EUR/MW."
+    spec = FieldSpec("x", "size", "X", "The share, i.e. a fraction. More text.")
+    assert E.short_help_of("Generator", spec) == "The share, i.e. a fraction."

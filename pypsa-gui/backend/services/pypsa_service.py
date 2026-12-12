@@ -19,6 +19,7 @@ from services.project_context import (
     record_is_running,
     running_study_key,
     study_swap_refusal,
+    study_write_refusal,
 )
 from services.undo_service import _UndoState
 
@@ -503,7 +504,8 @@ class PyPSAService:
 
     @classmethod
     def refuse_if_study_running(cls, action: str = "replace the network",
-                                *, ctx=None) -> None:
+                                *, ctx=None, swap: bool = True,
+                                where: str = "this project") -> None:
         """Raise 409 if a study is live — WITHOUT swapping anything.
 
         ★ Phase 11 put this check inside `reset_network` and asserted the 409
@@ -517,11 +519,16 @@ class PyPSAService:
 
         A route that mutates anything before swapping must call THIS first.
         The check is pure: it reads the state and raises, and touches nothing.
+
+        ``swap=False`` is for a write or a delete that replaces nothing: its
+        sentence names the study and the remedy, on ``where``
+        (`study_write_refusal`).
         """
         prev = ctx if ctx is not None else (cls._scoped() or cls._active)
         if prev is None:
             return
-        detail = study_swap_refusal(prev.solver_state, action)
+        detail = (study_swap_refusal(prev.solver_state, action) if swap else
+                  study_write_refusal(prev.solver_state, action, where))
         if detail:
             from fastapi import HTTPException
 
@@ -646,6 +653,10 @@ class PyPSAService:
             for key in STUDY_KEYS:
                 if not record_is_running(state.get(key)):
                     state[key] = None
+            if carry != "same":
+                # SCU06B-PIN-1: an unsaved market-pack apply belongs to the project
+                # it was made in; a new or copied context never inherits its pin.
+                state.pop("pending_market_pack", None)
             if carry == "fresh":
                 # The project being left keeps its results; the new one starts
                 # without them (load / import / restore re-read their own from

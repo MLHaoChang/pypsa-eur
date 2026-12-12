@@ -606,6 +606,11 @@ interface UIStore {
    *  study (template-e2e 18: the Summary's and the out-of-date banner's "Run the solve" mean the LOPF). */
   runSolveDispatch: boolean
   requestDispatchSolve: () => void
+  /** Whether the latest request asks for the project's one run (DC coherence 04, owner decision
+   *  DC-STUDY-RUN-1): in Guided on a project with a study, the study, whose run the investment case
+   *  and the grid checks read; otherwise the dispatch solve. */
+  runSolveProject: boolean
+  requestProjectRun: () => void
   // Deep-link into a Settings section (e.g. 'assistant-model'). The
   // settings SlidePanel subtree remounts on every panel switch, so this
   // anchor has to live outside it — a set(SlidePanel) parameter cannot
@@ -918,6 +923,7 @@ export const useUIStore = create<UIStore>((set, get) => ({
   contractStart: null,
   runSolveRequest: 0,
   runSolveDispatch: false,
+  runSolveProject: false,
   settingsSectionRequest: null,
   panelSectionRequest: null,
   reportGenerateRequest: false,
@@ -1232,8 +1238,9 @@ export const useUIStore = create<UIStore>((set, get) => ({
   clearLibraryFocus: () => set({ libraryFocus: null }),
   startContractFrom: (start) => set({ contractStart: start }),
   clearContractStart: () => set({ contractStart: null }),
-  requestRunSolve: () => set(s => ({ runSolveRequest: s.runSolveRequest + 1, runSolveDispatch: false })),
-  requestDispatchSolve: () => set(s => ({ runSolveRequest: s.runSolveRequest + 1, runSolveDispatch: true })),
+  requestRunSolve: () => set(s => ({ runSolveRequest: s.runSolveRequest + 1, runSolveDispatch: false, runSolveProject: false })),
+  requestDispatchSolve: () => set(s => ({ runSolveRequest: s.runSolveRequest + 1, runSolveDispatch: true, runSolveProject: false })),
+  requestProjectRun: () => set(s => ({ runSolveRequest: s.runSolveRequest + 1, runSolveDispatch: false, runSolveProject: true })),
   requestSettingsSection: (section) => set({ settingsSectionRequest: section }),
   clearSettingsSectionRequest: () => set({ settingsSectionRequest: null }),
   requestPanelSection: (panel, section) => set({ panelSectionRequest: { panel, section } }),

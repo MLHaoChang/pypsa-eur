@@ -19,6 +19,8 @@ const results = vi.hoisted(() => ({ getEhTemplate: vi.fn() }))
 vi.mock('../../../api/simulation', () => ({ resultsApi: results }))
 const ui = vi.hoisted(() => ({ currentProject: 'Site A' as string | null, readOnly: false }))
 vi.mock('../../../store/uiStore', () => ({ useUIStore: (sel: (s: typeof ui) => unknown) => sel(ui) }))
+// The PUE field links to the cooling plant (DC 13); the store mock has no subscribe for the real module.
+vi.mock('../../../layout/flowNavigation', () => ({ openCoolingPlant: vi.fn(), openCoolingPlantInExpert: vi.fn() }))
 
 const SPEC = { pue_at_design: 1.3, critical_share: 0.75, architecture: 'ac', backup: { mode: 'genset' } }
 const refusal = (data: unknown) => ({ response: { status: 422, data: { detail: data } } })
@@ -41,7 +43,7 @@ describe('DcLoadFields', () => {
     renderIt(<DcLoadFields />)
     const pue = await screen.findByLabelText('PUE at design')
     expect((pue as HTMLInputElement).value).toBe('1.3')
-    expect((screen.getByLabelText('Critical share (%)') as HTMLInputElement).value).toBe('75')
+    expect((screen.getByLabelText('Critical load share (%)') as HTMLInputElement).value).toBe('75')
     expect(screen.getByRole('button', { name: 'Save' }).hasAttribute('disabled')).toBe(true)
     await userEvent.clear(pue)
     await userEvent.type(pue, '1.5')
@@ -62,11 +64,11 @@ describe('DcLoadFields', () => {
   it('shows the server refusal and leaves the values as typed', async () => {
     campus.setDcLoad.mockRejectedValue(refusal({ error_kind: 'dc_load_invalid', message: 'dc_load.critical_share: the shares exceed 1', field: 'dc_load.critical_share' }))
     renderIt(<DcLoadFields />)
-    const share = await screen.findByLabelText('Critical share (%)')
+    const share = await screen.findByLabelText('Critical load share (%)')
     await userEvent.clear(share)
     await userEvent.type(share, '90')
     await userEvent.click(screen.getByRole('button', { name: 'Save' }))
-    expect((await screen.findByTestId('dc-load-refusal')).textContent).toBe('Critical share (%): with the other shares, it adds up to more than 100 %. Lower it.')
+    expect((await screen.findByTestId('dc-load-refusal')).textContent).toBe('Critical load share (%): with the other shares, it adds up to more than 100 %. Lower it.')
     expect((share as HTMLInputElement).value).toBe('90')
   })
 
@@ -110,11 +112,11 @@ describe('DcBackupArchFields', () => {
 describe('DC set-up fields: states UX asked for', () => {
   it('flags an out-of-range critical share, label first', async () => {
     renderIt(<DcLoadFields />)
-    const share = await screen.findByLabelText('Critical share (%)')
+    const share = await screen.findByLabelText('Critical load share (%)')
     await userEvent.clear(share)
     await userEvent.type(share, '120')
     expect(share.getAttribute('aria-invalid')).toBe('true')
-    expect(screen.getByTestId('dc-load-invalid').textContent).toBe('Critical share (%): enter a value above 0 and up to 100.')
+    expect(screen.getByTestId('dc-load-invalid').textContent).toBe('Critical load share (%): enter a value above 0 and up to 100.')
   })
 
   it('says why Save is disabled when nothing changed', async () => {
@@ -129,7 +131,7 @@ describe('DC set-up fields: states UX asked for', () => {
     await screen.findByTestId('dc-load-fields')
     expect(screen.getAllByTestId('dc-read-only')).toHaveLength(2)
     expect((screen.getByLabelText('PUE at design') as HTMLInputElement).disabled).toBe(true)
-    expect((screen.getByLabelText('Critical share (%)') as HTMLInputElement).disabled).toBe(true)
+    expect((screen.getByLabelText('Critical load share (%)') as HTMLInputElement).disabled).toBe(true)
     expect((screen.getByLabelText('Power architecture') as HTMLSelectElement).disabled).toBe(true)
     await userEvent.click(screen.getByRole('button', { name: 'Hybrid' }))
     expect(campus.setDcLoad).not.toHaveBeenCalled()
@@ -139,7 +141,7 @@ describe('DC set-up fields: states UX asked for', () => {
 describe('DC set-up fields: the values sent and the refresh after a save', () => {
   it.each([['90', 0.9], ['75.5', 0.755]])('sends a critical share of %s %% as the fraction %s', async (typed, fraction) => {
     renderIt(<DcLoadFields />)
-    const share = await screen.findByLabelText('Critical share (%)')
+    const share = await screen.findByLabelText('Critical load share (%)')
     await userEvent.clear(share)
     await userEvent.type(share, typed)
     await userEvent.click(screen.getByRole('button', { name: 'Save' }))

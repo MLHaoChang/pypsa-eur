@@ -4,6 +4,7 @@
 // and an ordered checklist of the inputs it needs when it is refused.
 import type { InvestmentCaseReportPayload } from '../../../api/types'
 import { useUIStore } from '../../../store/uiStore'
+import { useProjectRunLabel } from '../NotSolved'
 import { openSiteConnection } from '../../economics/SiteConnectionLink'
 import { openPanel } from '../openPanel'
 import {
@@ -12,7 +13,9 @@ import {
 import type { InvestmentCaseRun } from './useInvestmentCaseRun'
 
 const OPEN: Record<Need, () => void> = {
-  solve: () => useUIStore.getState().requestRunSolve(),
+  // The project's one run (C#04, C#19, DC-STUDY-RUN-1): the study in Guided with one, which the case
+  // then reads; otherwise the dispatch solve, never the study again in Expert.
+  solve: () => useUIStore.getState().requestProjectRun(),
   connection: openSiteConnection,
   cod: () => openPanel('commercial', 'economics'),
   finance: () => openPanel('commercial', 'economics'),
@@ -24,8 +27,9 @@ const sentence = (t: string) => {
   return `${s.charAt(0).toUpperCase()}${s.slice(1)}${/[.!?]$/.test(s) ? '' : '.'}`
 }
 
-/** Where a need's link goes: the solve is an action; the others open a panel (›). */
-const linkLabel = (need: Need) => (need === 'solve' ? NEED_TEXT[need].link : `${NEED_TEXT[need].link} ›`)
+/** Where a need's link goes: the solve is an action, named for the run it starts (UX plan GO, point 2);
+ *  the others open a panel (›). */
+const linkLabel = (need: Need, runLabel: string) => (need === 'solve' ? runLabel : `${NEED_TEXT[need].link} ›`)
 
 export default function InvestmentCaseRunPanel({ run, report, mode, known = [], stateShown = false, notRunText, inline = false, disabled = false }: {
   run: InvestmentCaseRun
@@ -46,6 +50,7 @@ export default function InvestmentCaseRunPanel({ run, report, mode, known = [], 
   disabled?: boolean
 }) {
   const { running, starting, start, blocker } = run
+  const runLabel = useProjectRunLabel()
   const busy = running || starting
   // A need another read states stays listed while a wait or "could not
   // finish" line shows too (GK B3 4 on #1761): it is still missing.
@@ -60,9 +65,9 @@ export default function InvestmentCaseRunPanel({ run, report, mode, known = [], 
           <ol className="list-decimal pl-5">
             {needs.map(need => (
               <li key={need} data-testid={`ic-need-${need}`}>
-                {NEED_TEXT[need].item} —{' '}
+                {NEED_TEXT[need].item}:{' '}
                 <button type="button" className="underline text-link" onClick={OPEN[need]}>
-                  {linkLabel(need)}</button>
+                  {linkLabel(need, runLabel)}</button>
               </li>
             ))}
           </ol>

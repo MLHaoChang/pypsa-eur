@@ -1930,6 +1930,8 @@ def _open_imported_bundle(db: DBSession, session: SessionRow | None, _imported_p
         # Defaults, not the previously open project's config (WP1.1c review #2).
         from services.solver_service import SolverConfig
         _state["solver_config"] = SolverConfig()
+    from services.commercial import market_packs  # noqa: PLC0415
+    market_packs.clear_pending(_state)
 
     from routers.network import (
         _ensure_snapshots_cover_user_ts,
@@ -2529,6 +2531,8 @@ def _finish_created_project(made: _Materialised, db: DBSession, user: User | Non
             _state["solver_config"] = SolverConfig()
     else:
         _state["solver_config"] = SolverConfig()
+    from services.commercial import market_packs  # noqa: PLC0415
+    market_packs.clear_pending(_state)
     _sim_state_update(status="idle", condition=None, objective=None, solve_time=None)
 
     n = PyPSAService.get_network()
@@ -3438,9 +3442,14 @@ def _write_context(
     # An override rather than writing the snapshot back into the live context:
     # the user may have edited their config after enqueueing, and that edit is
     # theirs to keep. Only the FILE has to match the solve.
-    cfg = solver_config_override if solver_config_override is not None else (
-        ctx.solver_state.get("solver_config")
-    )
+    # SCU06B-PIN-1: the config and the pending market-pack pin are read together,
+    # under the solver lock, so the pin written is the one this config carries.
+    with ctx.solver_state_lock:
+        cfg = solver_config_override if solver_config_override is not None else (
+            ctx.solver_state.get("solver_config")
+        )
+        pending_pin = (ctx.solver_state.get("pending_market_pack")
+                       if solver_config_override is None else None)
     if cfg is not None:
         _atomic_write_text(dest / "solver_config.json", json.dumps(asdict(cfg), indent=2))
         # Pin the Library versions the config references (WP1.1c).
@@ -3655,6 +3664,32 @@ def _write_context(
         dest=dest, db=db, user=user,
     )
 
+    # SCU06B-PIN-1: the pin goes last, after the config and every other write, so a
+    # failed pin write cannot cut the save short. It is written only for the
+    # project the pending apply was made in (`bound_dir`, read before any rebind);
+    # a pin pending for another folder is dropped. Save a Copy leaves the live
+    # session's pin pending for the original; a Save As (rebind) or a save into
+    # the pin's own folder clears it. A failed pin write is a warning on a save
+    # that otherwise completed: the pin stays pending and the next save retries.
+    pin_warning = None
+    if pending_pin and cfg is not None:
+        from services.commercial import market_packs  # noqa: PLC0415
+        if pending_pin["dir"] != str(bound_dir):
+            with ctx.solver_state_lock:
+                if ctx.solver_state.get("pending_market_pack") is pending_pin:
+                    market_packs.clear_pending(ctx.solver_state)
+        else:
+            try:
+                market_packs.flush_pending(pending_pin, dest)
+            except OSError as exc:
+                pin_warning = f"The market-pack pin could not be written ({exc}); it stays pending."
+                logger.warning("market-pack pin not written for %r", name, exc_info=True)
+                change_log_service.log("warn", "Project", name, pin_warning)
+            else:
+                if rebind or pending_pin["dir"] == str(dest):
+                    with ctx.solver_state_lock:
+                        if ctx.solver_state.get("pending_market_pack") is pending_pin:
+                            market_packs.clear_pending(ctx.solver_state)
 
     return {
         "saved": name,
@@ -3662,6 +3697,7 @@ def _write_context(
         "ts_columns_saved": ts_columns_saved,
         "bus_count": len(n.buses),
         "snapshot_count": len(n.snapshots),
+        **({"market_pack_pin_warning": pin_warning} if pin_warning else {}),
     }
 
 
@@ -3938,6 +3974,8 @@ def _hydrate_context_from_disk(ctx, src: pathlib.Path, name: str, *, allow_netwo
         )
     else:
         ctx.solver_state["solver_config"] = SolverConfig()
+    from services.commercial import market_packs  # noqa: PLC0415
+    market_packs.clear_pending(ctx.solver_state)  # a reload discards an unsaved apply's pin
 
     # Side-results (LP/PF DataFrame pairs, VOLL capture, AC-PF convergence) into
     # THIS ctx's solver_state. Mirrors `_restore_results_state` but writes the
@@ -4327,6 +4365,8 @@ def load_project(
         # one (WP1.1c review #2; `create_from_template` already does this).
         from services.solver_service import SolverConfig
         _state["solver_config"] = SolverConfig()
+    from services.commercial import market_packs  # noqa: PLC0415
+    market_packs.clear_pending(_state)  # a reload discards an unsaved apply's pin
 
     # Hydrate simulation state from metadata when the saved network has
     # dispatch tables. Without this, even though `n.generators_t.p` etc. are
@@ -4860,7 +4900,8 @@ def _delete_project_db(db, user, name: str, cascade: bool) -> dict:
     for t in [project, *child_projects]:
         t_ctx = PyPSAService.get_context(project_registry.registry_key(t))
         if t_ctx is not None:
-            PyPSAService.refuse_if_study_running(f"delete '{t.name}'", ctx=t_ctx)
+            PyPSAService.refuse_if_study_running(
+                "delete the project", ctx=t_ctx, swap=False, where=f"“{t.name}”")
 
     deleted: list[str] = []
     failed: list[str] = []

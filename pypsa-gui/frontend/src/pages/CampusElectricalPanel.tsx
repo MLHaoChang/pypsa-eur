@@ -64,6 +64,7 @@ import { GRID_CODE_CHANGED } from '../components/gridReadiness/GridReadinessScor
 import CampusIslandSection, { ISLAND_REPORT_KEY, openCampusFile } from './CampusIslandSection'
 import DcArchitectureSection from './DcArchitectureSection'
 import { DcBackupArchFields } from './hubDesign/cards/DcSetupFields'
+import { DcCoolingPlantSection } from './hubDesign/cards/DcCoolingPlant'
 import DcBackupSection from './DcBackupSection'
 import SwitchgearRatingTable from './SwitchgearRatingTable'
 import CampusLibrarySection from './CampusLibrarySection'
@@ -274,6 +275,7 @@ function CampusView({ name, part }: { name: string; part: CampusPart }) {
           onProfilesChanged={() => qc.invalidateQueries({ queryKey: CAMPUS_KEY(name) })}
         />
         <CampusLibrarySection name={name} onChanged={() => qc.invalidateQueries({ queryKey: CAMPUS_KEY(name) })} />
+        <DcCoolingPlantSection />
       </>)}
       {part === 'study' && (<>
         {state.data.campus_yaml ? (
@@ -315,7 +317,7 @@ function CampusView({ name, part }: { name: string; part: CampusPart }) {
 /** A refusal in words; an unsolved project gets the state and the action instead of a red sentence. */
 function Refusal({ text, className }: { text: string; className: string }) {
   if (isNotSolvedRefusal(text)) {
-    return <div className={className} data-testid="campus-not-solved"><NotSolvedRefusal what="The grid checks" /></div>
+    return <div className={className} data-testid="campus-not-solved"><NotSolvedRefusal what="The grid checks" refusal={text} bare /></div>
   }
   return <p className={`text-[12px] text-danger ${className}`}>{text}</p>
 }

@@ -1,5 +1,6 @@
 // The Guided report entry (UX S6, G4/G6): one tile per category, each a figure
 // or a state in words, never 0 or "—" for what did not run.
+import { OUT_OF_DATE_FIGURES_REASON } from '../../components/ResultsOutOfDate'
 import { describe, expect, it } from 'vitest'
 import { chapterTiles, equityNpvLine, NO_TAX_PACK_BASIS, type ChapterInputs } from './chapters'
 import type { InvestmentCaseReportPayload } from '../../api/types'
@@ -179,6 +180,21 @@ describe('chapterTiles', () => {
       basis: 'Every modelled hour dispatched; its cost is in the yearly cost above' })
     t = byId({ ...NONE, operation: { status: { running: false, dispatch: 'stale', objective: 3.2e6 } as never } })
     expect(t.operation.state).toBe('stale')
+  })
+
+  it('operation: running while the optimisation solves, out of date after an edit, load template and IPP (te 63)', () => {
+    const solved = { running: false, dispatch: 'fresh', objective: 3.2e6 } as never
+    for (const noLoad of [false, true]) {
+      // The project run is solving, the status not yet showing it: the true state, never "Not run yet".
+      let t = byId({ ...NONE, operation: { status: { running: false, dispatch: 'none' } as never, noLoad, solving: true } })
+      expect(t.operation.state).toBe('running')
+      // An edit after the solve: the net revenue's rule (current false) marks the tile out of date, though the status says fresh.
+      t = byId({ ...NONE, operation: { status: solved, noLoad, current: false } })
+      expect(t.operation).toMatchObject({ state: 'stale',
+        reason: OUT_OF_DATE_FIGURES_REASON })
+      t = byId({ ...NONE, operation: { status: solved, noLoad, current: true } })
+      expect(t.operation.state).toBe('ready')
+    }
   })
 
   it('operation on a plant with no load points at its net revenue and names no study (template-e2e 27)', () => {

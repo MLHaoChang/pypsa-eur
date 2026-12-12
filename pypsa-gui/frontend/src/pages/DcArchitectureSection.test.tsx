@@ -9,7 +9,7 @@ import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import type { DcArchitectureCompare } from '../api/campusElectrical'
 import fixture from '../test/fixtures/dcArchitectureCompare.json'
-import DcArchitectureSection, { SERVICE_CHIP } from './DcArchitectureSection'
+import DcArchitectureSection, { COOLING_PLANT_LINE, SERVICE_CHIP } from './DcArchitectureSection'
 
 const campus = vi.hoisted(() => ({ compareDcArchitecture: vi.fn() }))
 vi.mock('../api/campusElectrical', async () => {
@@ -50,6 +50,24 @@ describe('DcArchitectureSection', () => {
     renderIt()
     await waitFor(() => expect(results.getEhTemplate).toHaveBeenCalled())
     expect(screen.queryByTestId('dc-architecture')).toBeNull()
+  })
+
+  it('says under the range note when the cooling plant sets the PUE, and not otherwise (DC 13)', async () => {
+    const user = userEvent.setup()
+    results.getEhTemplate.mockResolvedValue({ dc_load: { spec: { architecture: 'ac' } } })
+    campus.compareDcArchitecture.mockResolvedValue({ ...data, cooling_plant_note: 'cooling plant on: …' })
+    renderIt()
+    await user.click(await screen.findByTestId('dc-architecture-compare'))
+    expect(text(await screen.findByTestId('dc-architecture-cooling-note'))).toBe(COOLING_PLANT_LINE)
+    const items = [...screen.getByTestId('dc-architecture-range-note').parentElement!.children]
+    expect(items.indexOf(screen.getByTestId('dc-architecture-cooling-note')))
+      .toBe(items.indexOf(screen.getByTestId('dc-architecture-range-note')) + 1)
+    cleanup()
+    campus.compareDcArchitecture.mockResolvedValue({ ...data, cooling_plant_note: null })
+    renderIt()
+    await user.click(await screen.findByTestId('dc-architecture-compare'))
+    await screen.findByTestId('dc-architecture-range-note')
+    expect(screen.queryByTestId('dc-architecture-cooling-note')).toBeNull()
   })
 
   it('compares in place in Expert with the price, chips, expander and footnote', async () => {

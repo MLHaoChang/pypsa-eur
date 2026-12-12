@@ -500,7 +500,7 @@ export default function InvestmentCaseView({ connectionMissing = false }: { conn
             : <>Out of date: {staleness.changed.length
                 ? `${staleness.changed.map(stalePartLabel).join(', ')} changed`
                 : 'the finance inputs, the value flows, the commercial config, the solver config, the dispatch, '
-                  + "a pack, the owner assets' investment columns or the campus study changed"}
+                  + "a pack, the owner assets' investment columns, the grid checks' equipment or the run it reads changed"}
               {' '}since this report was computed. Run the investment case again for current figures.</>}</p>
       )}
       {report.isError && !running && (

@@ -69,6 +69,10 @@ const specKey = (meta: unknown) => JSON.stringify((meta as DcMeta | null)?.dc_lo
 /** The intent comparison's source-word style. This panel's "Assumed" marks are the shared chip (UX 36 U4). */
 export const SOURCE_CHIP = 'rounded border border-border px-1 text-[10px] text-muted'
 
+/** The plant note in plain words (DC 13): the screen reads PUE from the cooling plant. */
+export const COOLING_PLANT_LINE = 'The cooling plant is on, so the IT load and PUE come from the plant. Each other '
+  + 'architecture changes only its own conversion losses on top of that PUE; the plant\'s cooling stays as it is (assumed).'
+
 export default function DcArchitectureSection({ name }: { name: string }) {
   const guided = useUIStore(s => s.uiMode) === 'guided'
   const { data: meta } = useQuery({
@@ -277,6 +281,7 @@ function Result({ data, stale, guided }: { data: DcArchitectureCompare; stale: b
           <li>{data.rms_caveat}.</li>
           <li>{cap(data.capex_note)}; {data.years}{NBSP}years at {num(data.discount_rate * 100)}{NBSP}% real ({data.discount_rate_source}).</li>
           <li data-testid="dc-architecture-range-note">Range: {data.range_note}.</li>
+          {data.cooling_plant_note && <li data-testid="dc-architecture-cooling-note">{COOLING_PLANT_LINE}</li>}
           <li>{cap(p.not_valued)}.</li>
           <li data-testid="dc-architecture-source">Source: defaults pack {data.pack_version}.</li>
         </ul>

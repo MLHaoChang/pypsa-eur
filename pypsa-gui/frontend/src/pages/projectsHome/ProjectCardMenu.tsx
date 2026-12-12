@@ -6,7 +6,6 @@ import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { MoreHorizontal } from 'lucide-react'
 import toast from 'react-hot-toast'
-import { projectsApi } from '../../api/projects'
 import client from '../../api/client'
 import { networkApi } from '../../api/network'
 import { formatApiDetail } from '../../api/client'
@@ -14,9 +13,9 @@ import type { ProjectInfo } from '../../api/types'
 import { ConfirmDialog } from '../../components/ConfirmDialog'
 import { useUIStore } from '../../store/uiStore'
 import { appLog } from '../../store/simulationStore'
-import { invalidateNetworkQueries } from '../../utils/projectActions'
+import { deleteProjectStoppingItsRun, invalidateNetworkQueries } from '../../utils/projectActions'
 import { nameClashFrom } from '../../utils/nameClashToast'
-import { describeDescendants } from '../ScenariosPanel'
+import { describeDescendants, isDescendantsRefusal } from '../ScenariosPanel'
 
 /** A viewer cannot change a project. The list rows carry `my_access: 'view'` (project_acl.access_fields); a row with no access field is an editor's. */
 export function canChange(project: ProjectInfo): boolean {
@@ -162,10 +161,14 @@ export function DeleteProjectDialog({ project, onClose }: { project: ProjectInfo
   const base = project?.missing
     ? `Remove the registry entry for '${name}'? Its files are already gone.`
     : `Delete '${name}'? This removes its files from disk.`
-  const message = cascade ?? (isOpenProject ? `${base} It is the open project, so it closes now.` : base)
+  const stops = 'so it closes now, and any study running on it stops.'
+  const message = cascade != null
+    ? (isOpenProject ? `${cascade} The open project is one of them, ${stops}` : cascade)
+    : (isOpenProject ? `${base} It is the open project, ${stops}` : base)
 
   const del = useMutation({
-    mutationFn: (withKids: boolean) => projectsApi.delete(project!.id || project!.name, withKids),
+    mutationFn: (withKids: boolean) =>
+      deleteProjectStoppingItsRun(project!.id || project!.name, withKids, isOpenProject),
     onSuccess: async ({ deleted, failed }) => {
       qc.invalidateQueries({ queryKey: ['projects'] })
       const s = useUIStore.getState()
@@ -186,7 +189,7 @@ export function DeleteProjectDialog({ project, onClose }: { project: ProjectInfo
     },
     onError: (err, withKids) => {
       const e = err as { response?: { status?: number; data?: { detail?: unknown } } }
-      if (e.response?.status === 409 && !withKids) { setCascade(describeDescendants(e.response.data?.detail, name)); return }
+      if (e.response?.status === 409 && !withKids && isDescendantsRefusal(e.response.data?.detail)) { setCascade(describeDescendants(e.response.data?.detail, name)); return }
       setCascade(null); onClose()
       toast.error(`Delete failed: ${formatApiDetail(e.response?.data?.detail, (err as Error).message)}`)
     },

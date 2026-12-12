@@ -3,7 +3,7 @@
 
 # 63 — Guided Operation tile: "Not run yet" while the optimisation runs, "Solved" after an edit
 
-Status: ready-for-agent
+Status: done
 Model: claude-sonnet-5-5
 Review: UX
 Blocked by: none

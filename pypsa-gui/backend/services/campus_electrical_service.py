@@ -672,7 +672,90 @@ def _network(project) -> Path:
     nc = project_registry.project_dir(project) / NETWORK_FILE
     if not nc.is_file():
         raise HTTPException(status_code=422, detail=f"Project '{project.name}' has no saved network yet — save it first")
-    return nc
+    return solved_network(project) or nc
+
+
+def _active_study_record(project) -> dict | None:
+    """The finished Guided study's run record when the results selector serves its run for this
+    project (DC coherence 04, owner decision DC-STUDY-RUN-1): the project is the request's active
+    one and `routers.results._results_run` answers the study's run. None otherwise."""
+    from routers.results import _results_run
+    from services.pypsa_service import PyPSAService
+
+    ctx = PyPSAService.get_active_context()
+    storage = getattr(ctx, "storage_dir", None)
+    if not storage or Path(storage).resolve() != project_registry.project_dir(project).resolve():
+        return None
+    run = _results_run()
+    if run is None or run.source != "study":
+        return None
+    return (getattr(ctx, "solver_state", None) or {}).get("eh_study")
+
+
+def _study_solve_refused(why: str) -> HTTPException:
+    """The 422 when the study's solve the grid checks read cannot be read (the UI shows it as a state)."""
+    return HTTPException(status_code=422, detail=f"the grid checks read the study's solve, but {why}; "
+                                                 "run the study again, or run the solve")
+
+
+def solved_network(project) -> Path | None:
+    """The saved study solve the campus reads in place of ``network.nc`` while the results serve
+    the Guided study's run (the study writes it at its end, `study_solve.write_file`); None when
+    they serve the project's own solve, or none. Fails closed: while the study's run is served,
+    a missing, unreadable or another run's file is a 422 with its reason, never a silent read of
+    the unsolved ``network.nc``."""
+    from services import study_solve
+
+    record = _active_study_record(project)
+    if record is None:
+        return None
+    path, why = study_solve.read_file(project_registry.project_dir(project), record)
+    if path is None:
+        raise _study_solve_refused(why)
+    return path
+
+
+#: The run id a queued campus job reads the study's solve of (set by `enqueue_run`).
+_STUDY_SOLVE_KEY = "_study_solve_run"
+
+
+def study_solve_file() -> str:
+    from services import study_solve
+
+    return study_solve.FILE
+
+
+def _job_network(project, study_run: str | None) -> Path:
+    """The network a campus run reads: the study's solve the request chose (its stamp must still
+    name that run, else the run fails with the reason), else the saved ``network.nc``. A job has
+    no request, so it never asks the results selector itself, and no run record to ask
+    `study_state.edited_since` with: a job queued before an edit still runs on the study's solve it
+    was queued for. Its result then reads out of date (`_stale`: the network the campus reads
+    after the edit is no longer the one the run digested), never current."""
+    from services import study_solve
+
+    nc = project_registry.project_dir(project) / NETWORK_FILE
+    if not nc.is_file():
+        raise HTTPException(status_code=422, detail=f"Project '{project.name}' has no saved network yet — save it first")
+    if study_run is None:
+        return nc
+    started = study_run.removeprefix("study:")
+    try:
+        record = {"started_at": float(started)}
+    except ValueError:
+        record = None
+    path, why = study_solve.read_file(project_registry.project_dir(project), record)
+    if path is None:
+        raise _study_solve_refused(why)
+    return path
+
+
+def network_source(project) -> str:
+    """The run the campus reads, as the investment case names it: the study run's id, else "live"."""
+    from services import study_solve
+
+    record = _active_study_record(project)
+    return study_solve.source_of(record) if record is not None else "live"
 
 
 def _netcdf_lock():
@@ -990,6 +1073,10 @@ def _stale(project, d: Path) -> bool:
     nc = project_registry.project_dir(project) / NETWORK_FILE
     if not manifest.is_file() or not campus.is_file() or not nc.is_file():
         return False
+    try:
+        nc = solved_network(project) or nc      # the run the campus reads now (DC coherence 04)
+    except HTTPException:
+        return True                             # the study's run is served but its file is not readable
     m = json.loads(manifest.read_text())
     text = yaml.safe_dump(yaml.safe_load(campus.read_text()), sort_keys=False)
     return pin_stale(f"campus_study:{d}", [
@@ -1058,6 +1145,7 @@ def hub_cost(project) -> tuple:
     try:
         if not nc.is_file():
             return None, "the project has no saved network"
+        nc = solved_network(project) or nc      # the run the campus reads (DC coherence 04)
         cfg_path = nc.parent / SOLVER_CONFIG_FILE
         stamp = [(p.stat().st_mtime_ns, p.stat().st_size) if p.is_file() else None for p in (nc, cfg_path)]
         key = (str(nc), *stamp)
@@ -1068,6 +1156,11 @@ def hub_cost(project) -> tuple:
             n = pypsa.Network(str(nc))
         out = hub_cost_of(n, _solver_config(project))
     except Exception as exc:                                    # a comparison figure must never fail the state
+        # Logged, never swallowed (LOG-WHAT-YOU-SWALLOW-1); the reason in words: a refusal's own
+        # detail (the study's solve unreadable), else the error's message.
+        logger.warning("campus hub cost not computed for %s", project.name, exc_info=True)
+        if isinstance(exc, HTTPException) and isinstance(exc.detail, str):
+            return None, exc.detail
         return None, str(exc) or type(exc).__name__
     if len(_HUB_COST_CACHE) >= _HUB_COST_CACHE_MAX:
         _HUB_COST_CACHE.clear()
@@ -1510,7 +1603,7 @@ def draft(project, overwrite: bool = False) -> dict:
     d = campus_dir(project)
     _write_campus(project, text)
     (d / NOTES_FILE).write_text(json.dumps(skipped))
-    return {"campus_yaml": text, "skipped": skipped}
+    return {"campus_yaml": text, "skipped": skipped, "source": network_source(project)}
 
 
 def save_campus(project, text: str) -> dict:
@@ -2297,8 +2390,10 @@ def run(project, settings: dict, *, progress=None, should_stop=None) -> dict:
     campus = d / CAMPUS_FILE
     if not campus.is_file():
         raise HTTPException(status_code=422, detail="there is no campus file yet; draft one from the project or save your own")
+    settings = dict(settings)
+    study_run = settings.pop(_STUDY_SOLVE_KEY, None)
     s = _settings(settings, profiles(project), project)
-    nc = _network(project)
+    nc = _job_network(project, study_run)
     spec = yaml.safe_load(campus.read_text())
     published = d / "run"
     work = d / _RUN_PARTIAL
@@ -2418,8 +2513,12 @@ def enqueue_run(project, settings: dict, user=None) -> dict:
     d = campus_dir(project)
     if not (d / CAMPUS_FILE).is_file():
         raise HTTPException(status_code=422, detail="there is no campus file yet; draft one from the project or save your own")
-    _network(project)
+    nc = _network(project)
     s = _settings(settings, profiles(project), project)
+    # The job runs with no request: the network the selector chose here travels with it, checked
+    # again when the job starts (DC coherence 04).
+    if nc.name == study_solve_file():
+        s = {**s, _STUDY_SOLVE_KEY: network_source(project)}
     job, created = sq.solve_queue.enqueue_unique(
         project.name, project_key=project_registry.registry_key(project),
         storage_dir=str(project_registry.ensure_project_dir(project)),

@@ -47,7 +47,7 @@ export function cancelParameterFocus(): void {
  * FOCUS_WAIT_MS, as soon as the user navigates elsewhere, when the document is gone,
  * or when cancelled. Only one poll runs at a time.
  */
-function focusWhenShown(field: string): void {
+export function focusWhenShown(field: string): void {
   cancelParameterFocus()
   const epoch = navigationEpoch()
   const started = Date.now()

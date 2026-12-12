@@ -22,7 +22,7 @@ const PARAM_LABELS: Record<string, string> = {
   weekend_factor: 'Weekend level',
   base_temp_c: 'Heating threshold (°C)',
   hot_water_share: 'Hot-water share',
-  pue_at_design: 'Cooling overhead at design (PUE)',
+  pue_at_design: 'PUE at design',
   pue_temperature_slope_per_k: 'Overhead rise per °C',
   pue_design_temp_c: 'Design temperature (°C)',
   ai_workload: 'AI workload',

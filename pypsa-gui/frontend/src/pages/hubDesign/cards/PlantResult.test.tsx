@@ -324,13 +324,16 @@ describe('Guided Results on a plant with no load', () => {
     await waitFor(() => expect(screen.getByTestId('ic-not-run')).toBeTruthy())
     fireEvent.click(screen.getByRole('button', { name: 'Run the investment case' }))
     await waitFor(() => expect(financeApi.startInvestmentCase).toHaveBeenCalledTimes(1))
-    expect((await screen.findByTestId('ic-need-solve')).textContent).toBe('A solved project — Run the solve')
+    expect((await screen.findByTestId('ic-need-solve')).textContent).toBe('A solved project: Run the solve')
     // "Run the solve" here is the header's gated Run, whose site_location_missing refusal shows at once
     // (AppHeader.runRequest.test), never a queue timeout (GK B3 on P5).
+    // The project's one run (C#04, C#19): the header picks the study in Guided with one, else the solve.
     const requestRunSolve = vi.fn()
-    useUIStore.setState({ requestRunSolve } as never)
+    const requestProjectRun = vi.fn()
+    useUIStore.setState({ requestRunSolve, requestProjectRun } as never)
     fireEvent.click(screen.getByRole('button', { name: 'Run the solve' }))
-    expect(requestRunSolve).toHaveBeenCalledTimes(1)
+    expect(requestProjectRun).toHaveBeenCalledTimes(1)
+    expect(requestRunSolve).not.toHaveBeenCalled()
   })
 
   it('a figure with a curtailment cost in it says so, not "revenue minus cost" alone (GK B3 P1)', async () => {

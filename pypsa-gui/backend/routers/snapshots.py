@@ -938,6 +938,8 @@ def restore_snapshot(
         # use, so a snapshot taken by an older GUI version restores instead of
         # 500-ing on an unknown solver_config key.
         _state["solver_config"] = _solver_config_from_dict(json.loads(cfg_path.read_text()))
+        from services.commercial import market_packs  # noqa: PLC0415
+        market_packs.clear_pending(_state)  # the config came from disk: no apply pending
 
     # Restoring a saved snapshot rebinds this session's active context to that
     # Project, so the pointer follows — same rule as load_project. AuthorizedProject

@@ -538,7 +538,8 @@ def test_the_scr_row_is_unchanged(tmp_path):
     d, n = _project(tmp_path, "eh_datacenter")
     row = _rows(G.grid_readiness(d, n, PROFILE))["scr"]
     digest = hashlib.sha256(json.dumps(row, sort_keys=True).encode()).hexdigest()
-    assert digest == "e04196852a27f6d08e25e3b73bd3227d4e2601ea48431fbaa7fa975fb7db13b9"
+    # moved by #2591: SCR requirement text "at the PoC" -> "at the connection point"
+    assert digest == "c8a49b4ee4ced90f79a08e1f971d3b0c597db873562ab4cd728cdde8c3e21c27"
     assert not math.isnan(row["project_value"])
 
 

@@ -150,7 +150,7 @@ describe('InvestmentCaseView', () => {
     renderView()
     await screen.findByTestId('ic-report')
     expect(screen.getByTestId('ic-stale').textContent)
-      .toMatch(/a pack, the owner assets' investment columns or the campus study changed/)
+      .toMatch(/a pack, the owner assets' investment columns, the grid checks' equipment or the run it reads changed/)
   })
 
   it('names the IC G3 staleness parts as the fallback text does', async () => {
@@ -160,7 +160,7 @@ describe('InvestmentCaseView', () => {
     renderView()
     await screen.findByTestId('ic-report')
     expect(screen.getByTestId('ic-stale').textContent)
-      .toMatch(/Out of date: the campus study, the owner assets' investment columns changed/)
+      .toMatch(/Out of date: the grid checks' equipment, the owner assets' investment columns changed/)
   })
 
   it('a comparison baseline that could not run is said beside the headlines (#283 review)', async () => {
@@ -535,14 +535,14 @@ describe('InvestmentCaseView: campus electrical equipment (campus-IC 02/05)', ()
     expect(screen.queryByTestId('ic-campus-life')).toBeNull()
   })
 
-  it('a stale report naming the campus study says so in the report\'s one stale line', async () => {
+  it("a stale report naming the grid checks' equipment says so in the report's one stale line", async () => {
     api.getInvestmentCase.mockResolvedValue({ status: 'done',
       report: { present: true, stale: true, verdict: { state: 'stale', broken: [] }, changed: ['extra_assets'] } })
     api.getReport.mockResolvedValue(campusReport({
       extra_assets: [campusAsset('campus:TR_132_33_40#1')],
       campus_study: { study_method: 'least_cost', unresolved: [] } }))
     renderView()
-    expect((await screen.findByTestId('ic-stale')).textContent).toMatch(/Out of date: the campus study changed/)
+    expect((await screen.findByTestId('ic-stale')).textContent).toMatch(/Out of date: the grid checks' equipment changed/)
     // No freshness line of the block's own.
     expect(within(screen.getByTestId('ic-campus')).queryByText(/stale|changed|since/i)).toBeNull()
   })

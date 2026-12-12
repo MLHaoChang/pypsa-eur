@@ -3,7 +3,7 @@
 /**
  * Template journey (E2E-TEMPLATES-1), the data centre's investment case (investment walkthrough
  * issue 02): from the template's defaults, Guided and Expert name the same needs before the solve,
- * "Run the solve" clears them, the case runs, and both screens give the same NPV. The case's flags
+ * the project's one run clears them ("Run the study" on the hub, DC coherence 04), the case runs, and both screens give the same NPV. The case's flags
  * are all worded (projectFlagKeys.json) and its prose carries no raw code.
  * Journey fit: template → readiness (solve) → results → decide (investment case).
  *
@@ -101,24 +101,25 @@ try {
   assert.equal(expertNeeds, guidedNeeds, 'Guided and Expert name the investment case needs in the same words')
   await shot(page, '1-needs-expert')
 
-  // 2. "Run the solve" from the Guided needs list, then the case from Guided.
+  // 2. The project's one run from the Guided needs list: on the hub it is the study, named for what it
+  //    starts (DC coherence 04, DC-STUDY-RUN-1), which the case then reads; then the case from Guided.
   const guided = await ensurePanel(ctx)
   await goSection(ctx, 'Results & reports')
   const again = guided.getByTestId('ic-run-panel')
   await again.getByTestId('ic-run').click()
-  await again.getByTestId('ic-needs').getByRole('button', { name: /Run the solve/ }).click()
-  const deadline = Date.now() + 300000
+  await again.getByTestId('ic-needs').getByRole('button', { name: /^Run the study$/ }).click()
+  const deadline = Date.now() + 600000
   for (;;) {
     // A connection reset while the solve holds the worker is retried until the deadline.
     const r = await api(ctx, 'POST', '/api/results/investment_case').catch(() => null)
     if (r && r.status() !== 409) { assert(r.ok(), `Investment case start: ${r.status()} ${await r.text()}`); break }
-    assert(Date.now() < deadline, 'The solve did not clear the investment case need within 300 s')
+    assert(Date.now() < deadline, 'The study did not clear the investment case need within 600 s')
     await page.waitForTimeout(5000)
   }
   for (;;) {
     const r = await api(ctx, 'GET', '/api/results/investment_case').catch(() => null)
     if (r && r.status() === 200 && (await r.json()).status !== 'running') break
-    assert(Date.now() < deadline, 'The investment case did not finish within 300 s')
+    assert(Date.now() < deadline, 'The investment case did not finish within 600 s')
     await page.waitForTimeout(3000)
   }
 

@@ -14,6 +14,7 @@ import { CommercialCard } from './cards/CommercialCard'
 import { SectionHoldings } from './SectionHoldings'
 import { BackupInputs } from './cards/BackupInputs'
 import { DcBackupArchFields } from './cards/DcSetupFields'
+import { DcCoolingPlantBlock } from './cards/DcCoolingPlant'
 import { useSizedAssets } from './useHubData'
 import { ExpertOnlyLines } from './ExpertOnlyLines'
 import { GridCodeSelect } from '../../components/GridCodeSelect'
@@ -52,8 +53,8 @@ function ItemRow({ item }: { item: FlowItem }) {
       <button type="button" data-testid="section-item-expert"
         onClick={() => openFlowTarget(item.target)}
         title="Open this section in Expert"
-        className="shrink-0 text-[11px] text-muted hover:text-link underline underline-offset-2">
-        Open in Expert
+        className="shrink-0 text-[11px] text-link underline underline-offset-2">
+        Open in Expert ›
       </button>
       </>)}
     </li>
@@ -148,8 +149,8 @@ export function GenericSectionCard({ id }: { id: FlowSectionId }) {
               </button>
               <button type="button" data-testid="readiness-open-expert"
                 onClick={() => openFlowTarget(gate.blocker!.target)}
-                className="text-muted hover:text-link underline underline-offset-2">
-                Open in Expert
+                className="text-link underline underline-offset-2">
+                Open in Expert ›
               </button>
             </>)}
           </p>
@@ -190,6 +191,7 @@ export function GenericSectionCard({ id }: { id: FlowSectionId }) {
       {id === 'profiles' && <TimeBaseFidelity mode="guided" />}
       {id === 'assets' && <BackupInputs />}
       {id === 'assets' && <DcBackupArchFields />}
+      {id === 'assets' && <DcCoolingPlantBlock />}
       <div>
         <button type="button" data-testid={`section-open-expert-${id}`} onClick={() => openSectionInExpert(id)}
           className="inline-flex items-center gap-1 rounded border border-border px-2.5 py-1 text-[11px] text-muted hover:border-accent hover:text-accent">

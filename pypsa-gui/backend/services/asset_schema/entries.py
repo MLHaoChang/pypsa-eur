@@ -248,6 +248,8 @@ def options_plain_of(spec: FieldSpec) -> tuple[str, ...]:
 UNITLESS = frozenset(
     {
         ("Generator", "dc_ac_ratio"),
+        ("dc_cooling", "cop_design"),
+        ("dc_cooling", "cop_min"),
         ("Generator", "rx_max"),
         ("Generator", "rx_min"),
         ("GlobalConstraint", "constant"),
@@ -410,6 +412,10 @@ SHORT_HELP: dict[Any, str] = {
         "ride_through_curve",
     ): "The voltage dips the unit rides through, as dip depth and duration pairs.",
     (
+        "GlobalConstraint",
+        "carrier_attribute",
+    ): "For primary energy: the carrier column that is summed, such as CO₂ emissions.",
+    (
         "StorageUnit",
         "capital_cost",
     ): "Derived: each part's overnight cost annualised over its own life, plus fixed O&M.",
@@ -417,7 +423,8 @@ SHORT_HELP: dict[Any, str] = {
 
 
 def _first_sentence(text: str) -> str:
-    return re.split(r"(?<=[.!?])\s", text.strip(), maxsplit=1)[0]
+    # A full stop after "e.g." or "i.e." does not end the sentence.
+    return re.split(r"(?<!e\.g\.)(?<!i\.e\.)(?<=[.!?])\s", text.strip(), maxsplit=1)[0]
 
 
 def short_help_of(scope: str, spec: FieldSpec) -> str:
