@@ -284,7 +284,7 @@ async function journey(t) {
       await L.goSection(ctx, 'Project & site')
       assert.equal(await page.getByTestId('section-state-project').getAttribute('data-state'), 'incomplete')
       await L.goSection(ctx, 'Readiness and run')
-      assert.ok(await page.getByTestId('hub-run-start').isDisabled(), 'Run is not blocked')
+      assert.ok(await page.getByTestId(t.run === false ? 'hub-run-solve' : 'hub-run-start').isDisabled(), 'Run is not blocked')
       await L.shot(ctx, 'readiness-link')
       await page.getByTestId('hub-card-readiness').getByRole('button', { name: /location|latitude/i }).first().click({ timeout: 1500 })
       await L.shot(ctx, 'readiness-link-drawer')
@@ -298,6 +298,8 @@ async function journey(t) {
     // state is disabled, says why in the location message and links to the Latitude/Longitude field;
     // nothing is queued (the queue's 422 stays as the server's backstop).
     await L.step(ctx, 'Results > Operation: Run the solve without a location is disabled with the reason and a link to the coordinates', async () => {
+      // The readiness link left its Back state and drawer behind: start the Results walk from a clean page.
+      await page.reload()
       await L.chooseMode(ctx, 'Expert')
       // The sidebar's Results row, not the canvas's "Results · Run a simulation to enable" pill; its section can
       // start collapsed on a longer template.
@@ -311,6 +313,8 @@ async function journey(t) {
       await page.getByText('Operation', { exact: true }).locator('visible=true').first().click()
       const run = page.getByRole('button', { name: /^Run the solve/ }).first()
       await run.waitFor({ timeout: 15000 })
+      // The flow that says why is read after the tab opens: the button greys when it arrives.
+      for (let i = 0; i < 40 && !(await run.isDisabled()); i++) await page.waitForTimeout(250)
       assert.ok(await run.isDisabled(), 'Run the solve is not disabled on an unlocated project')
       await page.getByText('The site has no location: set its latitude and longitude before running.').first()
         .waitFor({ timeout: 15000 })
