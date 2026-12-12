@@ -1784,6 +1784,29 @@ class SolveQueue:
                 with ctx.solver_state_lock:
                     ctx.solver_state.update(kw)
 
+            # STUDY-GATE-1 (issue 48): re-checked on the network this job is
+            # about to solve, so a job queued or persisted before the enqueue
+            # gate (or whose anchor was since withdrawn) fails typed and is
+            # never solved. BEFORE the claim and the study check below
+            # (template-e2e 55): a refused job never shows the context as
+            # `running` nor wipes its results, and a project that is both
+            # unlocated and mid-study reads the location refusal. The card goes
+            # onto the context here, results untouched, unless a live worker
+            # owns it (its state is that worker's; the job row says why).
+            from services import site_location
+
+            _no_location = site_location.refusal(
+                n, pathlib.Path(job.storage_dir) if job.storage_dir else None)
+            if _no_location:
+                _kind = _no_location["error_kind"]
+                with ctx.solver_state_lock:
+                    if ctx.solver_state.get("thread") is None:
+                        ctx.solver_state.update(
+                            status="failed", condition=_kind,
+                            last_failure=classify_failure("failed", _kind),
+                        )
+                raise SiteLocationRefused(_no_location)
+
             # 2. Claim the ctx lifecycle: status=running + a live worker handle
             #    (this thread) so a concurrent foreground /run on the SAME ctx
             #    409s, and wipe stale results so the fresh solve starts clean.
@@ -1831,17 +1854,6 @@ class SolveQueue:
                 **cleared_result_state(),
                 ))
 
-            # STUDY-GATE-1 (issue 48): re-checked on the network this job is
-            # about to solve, so a job queued or persisted before the enqueue
-            # gate (or whose anchor was since withdrawn) fails typed and is
-            # never solved. Run after the claim (thread=me), so the
-            # failure path below writes the typed condition and card to this ctx.
-            from services import site_location
-
-            _no_location = site_location.refusal(
-                n, pathlib.Path(job.storage_dir) if job.storage_dir else None)
-            if _no_location:
-                raise SiteLocationRefused(_no_location)
             # 3. Solve (synchronous; honours stop_event). Writes LOPF dispatch
             #    onto n's _t tables and side-results into ctx.solver_state via the
             #    injected sink. `solving_context(ctx)` retargets the transient-row
@@ -1944,12 +1956,8 @@ class SolveQueue:
                         # on the success path above: this context stops being
                         # queue-owned the instant we disown the worker.
                         ctx.solver_state.update(
-                            status="failed",
-                            condition=(condition if isinstance(exc, SiteLocationRefused)
-                                       else "queue_error"),
+                            status="failed", condition="queue_error",
                             thread=None, kind=None,
-                            **({"last_failure": classify_failure("failed", condition)}
-                               if isinstance(exc, SiteLocationRefused) else {}),
                         )
             except Exception:
                 pass
