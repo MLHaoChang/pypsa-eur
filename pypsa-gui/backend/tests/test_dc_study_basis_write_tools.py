@@ -170,7 +170,7 @@ def test_an_override_is_carded_written_and_read_back(dc):
     assert value["unit"] == "%"
     assert value["old"] == old["value"] and value["new"] == 2.0
     assert rows["basis:thd:note"]["new"] == "the DSO's letter"
-    assert rows["basis:thd:source"]["new"] == B.USER_CHOICE
+    assert rows["basis:thd:source"]["new"] == "User choice"
     assert card["binding"]["stored_basis"]
     assert result["_edit_receipt"]["outcome"] == "verified"
     stored = _stored(dc)["criteria"]["thd"]
@@ -203,6 +203,9 @@ def test_the_boundary_card_shows_each_field(dc):
         "boundary:note",
     }
     assert all(r["label"].startswith("System boundary · ") for r in rows.values())
+    assert rows["boundary:assets_in"]["new"] == "campus"
+    assert rows["boundary:poc"]["new"] == "bus POC"
+    assert rows["boundary:grid_role"]["new"] == "Grid-connected"
     assert result["_edit_receipt"]["outcome"] == "verified"
     stored = _stored(dc)["boundary"]
     assert stored["assets_in"] == ["campus"] and stored["note"] == "agreed at kick-off"

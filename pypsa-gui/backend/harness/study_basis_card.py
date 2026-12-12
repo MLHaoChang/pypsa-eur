@@ -26,12 +26,40 @@ from harness.edit_card import Adapter, _refuse, register
 from harness.edit_card_records import _read_value, _refuse_foreign_lock, _value_row
 
 SECTION = "Study basis"
+SOURCE_WORDS = {"code": "Cited code", "user_choice": "User choice"}
+ROLE_WORDS = {"island": "Island", "grid_connected": "Grid-connected", "both": "Both"}
+# A boundary cell is cut here; a longer list's change still shows, as
+# "(changed)" with a fingerprint (`edit_card_records._value_row`).
+CELL_CHARS = 160
+
+
+def _words(table: dict):
+    return lambda v: "not set" if v is None else table.get(v, str(v))
+
+
+def _names(v) -> str:
+    """A boundary list, or the point of connection, as the words it holds."""
+    if v is None:
+        return "not set"
+    if isinstance(v, dict):
+        text = (
+            ", ".join(f"{k} {v[k]}" for k in ("bus", "link") if v.get(k)) or "not set"
+        )
+    elif isinstance(v, list):
+        text = ", ".join(str(x) for x in v) or "none"
+    else:
+        text = str(v)
+    return text if len(text) <= CELL_CHARS else text[: CELL_CHARS - 1] + "…"
+
+
 BOUNDARY_FIELDS = (
-    ("poc", "Point of connection"),
-    ("assets_in", "Assets inside the boundary"),
-    ("assets_out", "Assets outside the boundary"),
-    ("grid_role", "Grid role"),
+    ("poc", "Point of connection", _names),
+    ("assets_in", "Assets inside the boundary", _names),
+    ("assets_out", "Assets outside the boundary", _names),
+    ("grid_role", "Grid role", _words(ROLE_WORDS)),
+    ("note", "why", None),
 )
+CRITERION_CELLS = {"source": _words(SOURCE_WORDS)}
 
 
 def _project():
@@ -76,29 +104,22 @@ def _criterion_rows(cid: str, old: dict, new: dict) -> list[dict]:
 
     spec = B.CRITERIA[cid]
     label = f"{spec['label']} ({cid})"
+    parts = (
+        ("value", label, spec.get("unit") or ""),
+        ("note", f"{label} · why", ""),
+        ("source", f"{label} · source", ""),
+    )
     return [
         _value_row(
             SECTION,
-            f"basis:{cid}:value",
-            label,
-            old.get("value"),
-            new.get("value"),
-            unit=spec.get("unit") or "",
-        ),
-        _value_row(
-            SECTION,
-            f"basis:{cid}:note",
-            f"{label} · why",
-            old.get("note"),
-            new.get("note"),
-        ),
-        _value_row(
-            SECTION,
-            f"basis:{cid}:source",
-            f"{label} · source",
-            old.get("source"),
-            new.get("source"),
-        ),
+            f"basis:{cid}:{key}",
+            text,
+            old.get(key),
+            new.get(key),
+            cell=CRITERION_CELLS.get(key),
+            unit=unit,
+        )
+        for key, text, unit in parts
     ]
 
 
@@ -113,39 +134,37 @@ def _criterion_preview(change: str):
 
 def _criterion_readback(args: dict, rows: list[dict]) -> list[Any]:
     stored = (_stored().get("criteria") or {}).get(args.get("cid")) or {}
-    return [
-        _read_value(row, stored.get(row["field"].rsplit(":", 1)[1])) for row in rows
-    ]
+    out = []
+    for row in rows:
+        key = row["field"].rsplit(":", 1)[1]
+        out.append(_read_value(row, stored.get(key), CRITERION_CELLS.get(key)))
+    return out
 
 
 def _boundary_preview(args: dict) -> list[dict]:
     current, after = _plan("boundary", args)
     old, new = current.get("boundary") or {}, after.get("boundary") or {}
-    rows = [
+    return [
         _value_row(
             SECTION,
             f"boundary:{key}",
             f"System boundary · {label}",
             old.get(key),
             new.get(key),
+            cell=cell,
         )
-        for key, label in BOUNDARY_FIELDS
+        for key, label, cell in BOUNDARY_FIELDS
     ]
-    rows.append(
-        _value_row(
-            SECTION,
-            "boundary:note",
-            "System boundary · why",
-            old.get("note"),
-            new.get("note"),
-        )
-    )
-    return rows
 
 
 def _boundary_readback(args: dict, rows: list[dict]) -> list[Any]:
     stored = _stored().get("boundary") or {}
-    return [_read_value(row, stored.get(row["field"].split(":", 1)[1])) for row in rows]
+    cells = {key: cell for key, _, cell in BOUNDARY_FIELDS}
+    out = []
+    for row in rows:
+        key = row["field"].split(":", 1)[1]
+        out.append(_read_value(row, stored.get(key), cells.get(key)))
+    return out
 
 
 for _tool, _change in (
