@@ -53,7 +53,13 @@ def test_the_outage_count_is_the_exact_poisson_binomial():
 
 @pytest.mark.parametrize(
     "target, k, cover",
-    [(0.8, 0, 0.0), (0.9, 1, 50.0), (0.99, 1, 50.0), (0.995, 2, 80.0), (0.999, 2, 80.0)],
+    [
+        (0.8, 0, 0.0),
+        (0.9, 1, 50.0),
+        (0.99, 1, 50.0),
+        (0.995, 2, 80.0),
+        (0.999, 2, 80.0),
+    ],
 )
 def test_k_is_the_smallest_count_the_target_allows(target, k, cover):
     f = X.firm_floor(_model(THREE, 40.0), NAMES, target)
@@ -63,7 +69,8 @@ def test_k_is_the_smallest_count_the_target_allows(target, k, cover):
 
 def test_raising_the_target_never_lowers_the_floor():
     covers = [
-        math.inf if (c := X.firm_floor(_model(THREE, 40.0), NAMES, a)["cover_mw"]) is None
+        math.inf
+        if (c := X.firm_floor(_model(THREE, 40.0), NAMES, a)["cover_mw"]) is None
         else c
         for a in (0.5, 0.9, 0.99, 0.995, 0.999, 0.9999, 0.99999)
     ]
@@ -91,7 +98,11 @@ def test_block_derates_follow_the_series_path_and_skip_the_feeders():
     feeder = _unit("feeder", 60.0, 0.01)
     g1, t1 = _unit("g1", 40.0, 0.10), _unit("t1", 40.0, 0.02)
     g2 = _unit("g2", 40.0, 0.05)
-    g3, g4, t2 = _unit("g3", 20.0, 0.10), _unit("g4", 20.0, 0.10), _unit("t2", 40.0, 0.05)
+    g3, g4, t2 = (
+        _unit("g3", 20.0, 0.10),
+        _unit("g4", 20.0, 0.10),
+        _unit("t2", 40.0, 0.05),
+    )
     blind = Component("g5", 1.0, float("nan"), 10.0, "missing")
     pool = KofN("pool", (g3, g4), k=1, capacity_mw=20.0)
     supply = KofN(
@@ -99,10 +110,14 @@ def test_block_derates_follow_the_series_path_and_skip_the_feeders():
         (Series("g1 via t1", (g1, t1)), g2, Series("pool via t2", (pool, t2)), blind),
         threshold_mw=30.0,
     )
-    model = RBDModel(Series("System", (feeder, supply)), assumptions={"critical_peak_mw": 30.0})
+    model = RBDModel(
+        Series("System", (feeder, supply)), assumptions={"critical_peak_mw": 30.0}
+    )
     d = X.block_derates(model, ["g1", "g2", "g3", "g4", "g5"])
     # g1: 0.9 x 0.98; g3: 0.9 x A(t2) = 0.9 x 0.95; never the feeder's 0.99.
-    assert d == pytest.approx({"g1": 0.882, "g2": 0.95, "g3": 0.855, "g4": 0.855, "g5": 0.0})
+    assert d == pytest.approx(
+        {"g1": 0.882, "g2": 0.95, "g3": 0.855, "g4": 0.855, "g5": 0.0}
+    )
 
 
 def test_the_check_is_the_agreed_metric():
@@ -117,8 +132,14 @@ def test_no_second_availability_definition():
     src = (BACKEND / "services/adequacy/ram_exchange.py").read_text()
     tree = ast.parse(src)
     defined = {n.name for n in ast.walk(tree) if isinstance(n, ast.FunctionDef)}
-    conversions = {"lole_hours", "availability_from_lole", "eue_mwh",
-                   "availability_from_eue", "downtime_minutes", "percent"}
+    conversions = {
+        "lole_hours",
+        "availability_from_lole",
+        "eue_mwh",
+        "availability_from_eue",
+        "downtime_minutes",
+        "percent",
+    }
     assert not defined & conversions
     assert "8760" not in src and "HOURS_PER_YEAR" not in src
 
@@ -144,8 +165,13 @@ def test_the_record_refuses_a_floor_moving_the_wrong_way():
 
 
 def test_a_row_without_a_run_keeps_its_stored_form():
-    row = {"key": R.DERATE, "direction": "derate", "target": "g", "value": 0.9,
-           "source": "s"}
+    row = {
+        "key": R.DERATE,
+        "direction": "derate",
+        "target": "g",
+        "value": 0.9,
+        "source": "s",
+    }
     assert R._constraint(row) == row
 
 
@@ -158,8 +184,15 @@ class _Cfg:
 
 
 def _floor(cover):
-    return [{"key": R.FIRM_FLOOR, "direction": "floor", "value": cover,
-             "source": "RAM run r", "run": "r"}]
+    return [
+        {
+            "key": R.FIRM_FLOOR,
+            "direction": "floor",
+            "value": cover,
+            "source": "RAM run r",
+            "run": "r",
+        }
+    ]
 
 
 def test_the_margin_holds_the_floor_in_every_period():
@@ -182,7 +215,9 @@ def test_the_margin_is_never_loosened():
     out, applied = with_ram_floor(cfg, _floor(30.0), {"ALL": 100.0})
     assert out is cfg and applied["kept_existing"]
     assert applied["reserve_margin"] == 0.9 and applied["derived_margin"] == 0.3
-    out, applied = with_ram_floor(_Cfg(reserve_margin=0.1), _floor(30.0), {"ALL": 100.0})
+    out, applied = with_ram_floor(
+        _Cfg(reserve_margin=0.1), _floor(30.0), {"ALL": 100.0}
+    )
     assert out.reserve_margin == pytest.approx(0.3) and not applied["kept_existing"]
 
 
@@ -206,8 +241,16 @@ def _planning_network():
     n.add("Load", "l", bus="b", p_set=LOAD_MW)
     for g, cap in FLEET.items():
         n.add("Generator", g, bus="b", carrier="gas", p_nom=cap, marginal_cost=10.0)
-    n.add("Generator", "peaker", bus="b", carrier="gas", p_nom_extendable=True,
-          p_nom_max=1000.0, capital_cost=5e4, marginal_cost=100.0)
+    n.add(
+        "Generator",
+        "peaker",
+        bus="b",
+        carrier="gas",
+        p_nom_extendable=True,
+        p_nom_max=1000.0,
+        capital_cost=5e4,
+        marginal_cost=100.0,
+    )
     return n
 
 
@@ -221,8 +264,13 @@ def _solved_peaker(target, critical_peak=LOAD_MW):
     cfg, applied = ram_planning_cfg(n, threading.Lock(), SolverConfig(), ex["rows"])
     PyPSAService.set_network(n)
     status, condition = run_simulation(
-        cfg, n, PyPSAService.get_lock(), threading.Event(), queue.SimpleQueue(),
-        state_update=lambda **kw: None)
+        cfg,
+        n,
+        PyPSAService.get_lock(),
+        threading.Event(),
+        queue.SimpleQueue(),
+        state_update=lambda **kw: None,
+    )
     assert status in ("ok", "optimal"), condition
     firm = (1 - GAS_Q) * (sum(FLEET.values()) + float(n.generators.p_nom_opt["peaker"]))
     return float(n.generators.p_nom_opt["peaker"]), firm, ex["floor"], applied
@@ -269,8 +317,16 @@ def _dispatch_network(series=False):
 
 
 def _derate(g, d):
-    return [{"key": R.DERATE, "direction": "derate", "target": g, "value": d,
-             "source": "RAM run r", "run": "r"}]
+    return [
+        {
+            "key": R.DERATE,
+            "direction": "derate",
+            "target": g,
+            "value": d,
+            "source": "RAM run r",
+            "run": "r",
+        }
+    ]
 
 
 @pytest.mark.parametrize("series", [False, True])
@@ -307,15 +363,26 @@ def test_the_frontier_sweep_holds_the_floor_and_says_from_which_run():
     units = [_unit(g, cap, GAS_Q) for g, cap in FLEET.items()]
     ex = X.constraints_out(_model(units, LOAD_MW), list(FLEET), 0.99, "ram#9")
     n = _planning_network()
-    res = run_frontier_sweep(n, threading.Lock(), SolverConfig(voll=1e4), [50.0],
-                             restore_base=False, ram_rows=ex["rows"])
+    res = run_frontier_sweep(
+        n,
+        threading.Lock(),
+        SolverConfig(voll=1e4),
+        [50.0],
+        restore_base=False,
+        ram_rows=ex["rows"],
+    )
     assert res["ram_floor"]["run"] == "ram#9"
     assert res["ram_floor"]["reserve_margin"] == pytest.approx(100.0 / LOAD_MW)
     assert res["points"][0]["status"] == "ok"
     peaker = float(n.generators.p_nom_opt["peaker"])
     assert peaker == pytest.approx((LOAD_MW + 100.0 - 0.95 * 200.0) / 0.95, rel=1e-6)
-    plain = run_frontier_sweep(_planning_network(), threading.Lock(),
-                               SolverConfig(voll=1e4), [50.0], restore_base=False)
+    plain = run_frontier_sweep(
+        _planning_network(),
+        threading.Lock(),
+        SolverConfig(voll=1e4),
+        [50.0],
+        restore_base=False,
+    )
     assert plain["ram_floor"] is None
 
 
@@ -323,11 +390,19 @@ def test_a_unit_counts_no_more_than_the_block_above_it():
     grid = _unit("grid", 500.0, 0.0)
     link = _unit("link", 40.0, 0.01)
     gens = [_unit(f"g{i}", 10.0, 0.03) for i in range(4)]
-    supply = KofN("Supply", (Series("Grid interface", (grid, link), capacity_mw=40.0),
-                             *gens), threshold_mw=38.0)
-    model = RBDModel(Series("System", (supply,)), assumptions={"critical_peak_mw": 38.0})
+    supply = KofN(
+        "Supply",
+        (Series("Grid interface", (grid, link), capacity_mw=40.0), *gens),
+        threshold_mw=38.0,
+    )
+    model = RBDModel(
+        Series("System", (supply,)), assumptions={"critical_peak_mw": 38.0}
+    )
     units = X.generator_units(model, ["grid", "g0", "g1", "g2", "g3"])
-    assert [(u.name, u.capacity_mw) for u in units][:2] == [("grid", 40.0), ("g0", 10.0)]
+    assert [(u.name, u.capacity_mw) for u in units][:2] == [
+        ("grid", 40.0),
+        ("g0", 10.0),
+    ]
     # 4 gensets at q = 0.03 (grid q = 0): P(>1 out) = 0.00519, P(>2 out) = 0.000106.
     f = X.firm_floor(model, ["grid", "g0", "g1", "g2", "g3"], 0.999)
     assert (f["k"], f["cover_mw"]) == (2, 50.0)

@@ -637,7 +637,7 @@ def ram_floor_margin(cover_mw: float, peaks_mw) -> float:
     peak is refused: no margin can hold a floor over a zero peak."""
     cover = float(cover_mw)
     if not (math.isfinite(cover) and cover >= 0.0):
-        raise ValueError(f"firm cover must be a finite MW >= 0, got {cover_mw!r}")
+        raise ValueError(f"firm cover must be a finite MW >= 0, got {cover_mw}")
     peaks = {P: float(v) for P, v in dict(peaks_mw).items()}
     if not peaks:
         raise ValueError("no period peak to hold the firm floor against")

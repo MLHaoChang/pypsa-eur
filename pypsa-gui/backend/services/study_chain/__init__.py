@@ -585,12 +585,18 @@ def ram_exchange(project_dir, probe: NetworkProbe | None = None) -> dict:
     ``unknown``, or ``RAM_NONE`` when it has no record. ``rows`` are the
     stored rows only when fresh; stale or unknown hands on none, and
     ``because`` says why, so a reader can name what it left out."""
-    row = next(s for s in chain_state(project_dir, probe)["stages"]
-               if s["stage"] == "ram")
+    row = next(
+        s for s in chain_state(project_dir, probe)["stages"] if s["stage"] == "ram"
+    )
     record = row.get("record")
     if record is None:
-        return {"state": RAM_NONE, "because": "no RAM record", "rows": [],
-                "run": None, "record_fingerprint": None}
+        return {
+            "state": RAM_NONE,
+            "because": "no RAM record",
+            "rows": [],
+            "run": None,
+            "record_fingerprint": None,
+        }
     rows = list(record.get("constraints_out") or [])
     runs = sorted({r["run"] for r in rows if r.get("run")})
     fresh = row["freshness"] == R.FRESH

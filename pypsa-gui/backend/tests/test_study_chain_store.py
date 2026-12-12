@@ -411,10 +411,21 @@ def test_a_project_folder_that_cannot_be_looked_into_reads_unreadable(
 # ── DC chain 17: what planning reads from the RAM stage (GK A R3, R4) ─────
 
 RAM_ROWS = [
-    {"key": R.FIRM_FLOOR, "direction": "floor", "value": 30.0,
-     "source": "RAM run ram#1", "run": "ram#1"},
-    {"key": R.DERATE, "direction": "derate", "target": "g", "value": 0.9,
-     "source": "RAM run ram#1", "run": "ram#1"},
+    {
+        "key": R.FIRM_FLOOR,
+        "direction": "floor",
+        "value": 30.0,
+        "source": "RAM run ram#1",
+        "run": "ram#1",
+    },
+    {
+        "key": R.DERATE,
+        "direction": "derate",
+        "target": "g",
+        "value": 0.9,
+        "source": "RAM run ram#1",
+        "run": "ram#1",
+    },
 ]
 
 
@@ -439,8 +450,12 @@ def test_dc17_a_ram_rerun_makes_a_planning_study_stale(proj):
     _record(proj, "inputs", ledger_keys=[IT])
     _record(proj, "ram", constraints_out=RAM_ROWS)
     read = study_chain.ram_exchange(proj, NET)
-    study = {"status": "done", "network_revision": 0, "project_dir": str(proj),
-             "ram": {k: v for k, v in read.items() if k != "rows"}}
+    study = {
+        "status": "done",
+        "network_revision": 0,
+        "project_dir": str(proj),
+        "ram": {k: v for k, v in read.items() if k != "rows"},
+    }
     assert study_state._ram_record_changed(study) is False
     _record(proj, "ram", constraints_out=RAM_ROWS[:1])
     assert study_state._ram_record_changed(study) is True

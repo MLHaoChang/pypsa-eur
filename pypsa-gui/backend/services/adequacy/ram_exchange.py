@@ -84,7 +84,7 @@ def _target(target_availability) -> float:
         a = float(target_availability)
     except (TypeError, ValueError):
         raise RamExchangeError(
-            f"availability target must be a number, got {target_availability!r}"
+            f"availability target must be a number, got {target_availability}"
         ) from None
     if not (math.isfinite(a) and 0.0 < a < 1.0):
         raise RamExchangeError(

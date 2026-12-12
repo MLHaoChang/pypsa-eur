@@ -876,8 +876,9 @@ def test_c01_a_base_the_bundle_cannot_host_fails_planning_in_plain_words(made):
 
 
 def test_dc17_a_network_without_a_diagram_skips_ram_and_says_why(made):
-    BC.run_fork(made.dirs[2], made.names[2], "r1", threading.Event(),
-                solve=_solve_stub([]))
+    BC.run_fork(
+        made.dirs[2], made.names[2], "r1", threading.Event(), solve=_solve_stub([])
+    )
     ram = _stage(made.dirs[2], "ram")
     assert ram["status"] == "skipped"
     assert ram["record"]["reason"].startswith(BC.RAM_NO_DIAGRAM)
@@ -889,11 +890,14 @@ def test_dc17_the_ram_stage_hands_its_floor_to_planning(made, monkeypatch):
     from services.adequacy import rbd
 
     def diagram(n):
-        units = tuple(rbd.Component(g, 0.05, 10.0, 10.0, "library")
-                      for g in list(n.generators.index)[:3])
+        units = tuple(
+            rbd.Component(g, 0.05, 10.0, 10.0, "library")
+            for g in list(n.generators.index)[:3]
+        )
         return rbd.RBDModel(
             rbd.Series("System", (rbd.KofN("Supply", units, threshold_mw=5.0),)),
-            assumptions={"critical_peak_mw": 5.0})
+            assumptions={"critical_peak_mw": 5.0},
+        )
 
     monkeypatch.setattr(rbd, "template_rbd", diagram)
     real_apply = B.apply_overrides
