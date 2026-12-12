@@ -2,12 +2,6 @@
  "limitations": [
   {
    "method": "GET",
-   "path": "/api/results/fmeca",
-   "reason": "held-by-spec",
-   "issue": ".scratch/dc-template-study-chain/issues/16a-fmeca-in-chat.md"
-  },
-  {
-   "method": "GET",
    "path": "/api/results/fmeca.xlsx",
    "reason": "binary-transfer"
   }

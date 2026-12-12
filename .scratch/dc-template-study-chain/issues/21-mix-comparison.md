@@ -21,6 +21,7 @@ Three or more candidate mixes (gas SC-heavy, CC + BESS, fuel cell + PV + BESS, a
 
 - The ranking is stable under seed
 - Each mix shows availability from 13 and cost from 20
+- Adds its typed chat read tool over the mix comparison (DC chain 38 ruling, GK B (95))
 
 ## Files
 

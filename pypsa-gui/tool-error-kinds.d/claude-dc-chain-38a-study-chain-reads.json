@@ -1,0 +1,3 @@
+{"kinds": {
+  "fmeca_unavailable": {"surface": "inline", "why": "get_fmeca (DC study chain 38): GET /api/results/fmeca answered 422 because the network has no reliability-block diagram (no single bus marked critical, no load on it, or no single rated source feeding it). Nothing was read. The assistant names the reason and the fix (update_component on the bus or branch) and does not estimate the worksheet."}
+}}
