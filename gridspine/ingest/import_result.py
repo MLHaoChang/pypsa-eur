@@ -264,7 +264,9 @@ class Applied:
         return cls(
             suggestion=Suggestion(**data["suggestion"]),
             before=data["before"],
-            resolved_unmapped=[Unmapped(**u) for u in data.get("resolved_unmapped", [])],
+            resolved_unmapped=[
+                Unmapped(**u) for u in data.get("resolved_unmapped", [])
+            ],
             resolved_assumed=[Assumed(**a) for a in data.get("resolved_assumed", [])],
         )
 
@@ -317,7 +319,9 @@ class ImportReport:
                 item.validate()
         ids = [s.id for s in self.suggestions]
         if len(set(ids)) != len(ids):
-            raise ValueError("the same suggestion is listed twice; one id is one suggestion")
+            raise ValueError(
+                "the same suggestion is listed twice; one id is one suggestion"
+            )
         for text in self.warnings:
             _require_text(text, "warning")
 
@@ -405,7 +409,9 @@ def apply_suggestions(result: ImportResult, ids: Sequence[str]) -> None:
         found = {u.source_item for u in unmapped} | {_assumed_key(a) for a in assumed}
         missing = [row for row in s.resolves if row not in found]
         if missing:
-            raise _cannot(s, f"the import does not list {missing[0]!r}, which it replaces")
+            raise _cannot(
+                s, f"the import does not list {missing[0]!r}, which it replaces"
+            )
         # A row two accepted suggestions both resolve is disclosed once, with the first.
         unmapped = [u for u in unmapped if u.source_item not in claimed]
         assumed = [a for a in assumed if _assumed_key(a) not in claimed]
@@ -467,18 +473,28 @@ def _check_change(network: Any, s: Suggestion, edits: list[_Edit]) -> tuple[Any,
         raise _cannot(s, "the network does not hold that asset", where)
     for attr, value in attrs.items():
         if attr not in df.columns or not _fits(df[attr].dtype, value):
-            raise _cannot(s, f"that asset cannot take {value!r} there", f"{where} {attr}")
+            raise _cannot(
+                s, f"that asset cannot take {value!r} there", f"{where} {attr}"
+            )
         if attr in dynamic and name in dynamic[attr].columns:
             raise _cannot(s, "a time series already sets that value", f"{where} {attr}")
         if any(e.table is df and e.name == name and e.attr == attr for e in edits):
-            raise _cannot(s, "another chosen suggestion changes the same value; choose one", f"{where} {attr}")
+            raise _cannot(
+                s,
+                "another chosen suggestion changes the same value; choose one",
+                f"{where} {attr}",
+            )
 
     def after(attr: str) -> bool:
         if attr in attrs:
             return bool(attrs[attr])
         return attr in df.columns and bool(df.at[name, attr])
 
-    if ("committable" in attrs or "p_nom_extendable" in attrs) and after("committable") and after("p_nom_extendable"):
+    if (
+        ("committable" in attrs or "p_nom_extendable" in attrs)
+        and after("committable")
+        and after("p_nom_extendable")
+    ):
         raise _cannot(
             s,
             "unit commitment and an extendable capacity do not go together",

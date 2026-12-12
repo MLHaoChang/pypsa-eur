@@ -1046,7 +1046,6 @@ def test_min_stable_of_a_multi_unit_generator_is_advice_only():
     assert conv.network.generators.loc["G", "p_min_pu"] == 0
 
 
-
 @pytest.mark.parametrize("rating, applies", [(30, False), (40, True), (90, True)])
 def test_min_stable_above_the_rated_output_is_advice_only(rating, applies):
     rows = [
@@ -1070,8 +1069,14 @@ def test_min_stable_of_an_extendable_generator_is_advice_only():
     for extendable in (True, False):
         conv.r.suggestions.clear()
         conv._offer_min_stable(
-            ("Generator", "G"), "Generator", "G", 100.0, 1,
-            {"p_nom_extendable": extendable}, 0.4, ["Min Stable Factor"],
+            ("Generator", "G"),
+            "Generator",
+            "G",
+            100.0,
+            1,
+            {"p_nom_extendable": extendable},
+            0.4,
+            ["Min Stable Factor"],
         )
         (s,) = conv.r.suggestions
         assert (s.change is None) is extendable
@@ -1083,7 +1088,13 @@ def test_min_stable_change_names_the_asset_as_the_network_does():
     # no Generator is renamed in a real file; the hydro case is in test_plexos_timeseries.
     conv = _Converter(build([]), {}, import_result.ImportReport("plexos", ["x"]))
     conv._offer_min_stable(
-        ("Generator", "G"), "Generator", "G (Generator)", 100.0, 1, {}, 0.4,
+        ("Generator", "G"),
+        "Generator",
+        "G (Generator)",
+        100.0,
+        1,
+        {},
+        0.4,
         ["Min Stable Factor"],
     )
     (s,) = conv.r.suggestions

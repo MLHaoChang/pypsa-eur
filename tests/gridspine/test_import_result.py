@@ -650,7 +650,6 @@ def test_an_ambiguous_file_names_only_the_importers_that_claim_it(
     assert "more than one format (AA file, BB file)" in str(e.value)
 
 
-
 # -- project-io 05: a suggestion's change, and applying accepted ones
 
 
@@ -805,7 +804,9 @@ def test_apply_sets_the_values_and_keeps_what_it_replaced():
 
 
 def test_applied_round_trips_through_strict_json():
-    s = _applicable(resolves=["Generator 'G1' (Min Stable Factor)", "Line 1-2: Thermal rating"])
+    s = _applicable(
+        resolves=["Generator 'G1' (Min Stable Factor)", "Line 1-2: Thermal rating"]
+    )
     result = _result(s)
     ir.apply_suggestions(result, [s.id])
     (done,) = result.report.applied
@@ -852,8 +853,24 @@ def _p_min_series(n):
     "bad, network, prep, match",
     [
         (dict(change=None), {}, None, "advice only"),
-        (dict(change={"component": "Nope", "name": "G1", "attrs": {"x": 1}}), {}, None, "unknown kind"),
-        (dict(change={"component": "generators", "name": "G1", "attrs": {"p_nom": 1.0}}), {}, None, "unknown kind"),
+        (
+            dict(change={"component": "Nope", "name": "G1", "attrs": {"x": 1}}),
+            {},
+            None,
+            "unknown kind",
+        ),
+        (
+            dict(
+                change={
+                    "component": "generators",
+                    "name": "G1",
+                    "attrs": {"p_nom": 1.0},
+                }
+            ),
+            {},
+            None,
+            "unknown kind",
+        ),
         (dict(change=_gen_change("G9", p_nom=1.0)), {}, None, "does not hold"),
         (dict(change=_gen_change(no_such_attr=1.0)), {}, None, "cannot take"),
         (dict(change=_gen_change(committable=1)), {}, None, "cannot take"),
@@ -865,7 +882,12 @@ def _p_min_series(n):
         (dict(), {}, _p_min_series, "time series"),
         # G3: unit commitment on an extendable asset
         (dict(), {"p_nom_extendable": True}, None, "extendable"),
-        (dict(change=_gen_change(committable=True, p_nom_extendable=True)), {}, None, "extendable"),
+        (
+            dict(change=_gen_change(committable=True, p_nom_extendable=True)),
+            {},
+            None,
+            "extendable",
+        ),
         # G4: the minimum stays within [0, the maximum], static or a series
         (dict(change=_gen_change(p_min_pu=-0.1)), {}, None, "outside"),
         (dict(change=_gen_change(p_min_pu=0.5)), {"p_max_pu": 0.4}, None, "outside"),

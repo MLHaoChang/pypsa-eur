@@ -1762,9 +1762,7 @@ class _Converter:
         )
         return total
 
-    def _min_stable(
-        self, obj, name: str, cap: float
-    ) -> tuple[float, list[str]] | None:
+    def _min_stable(self, obj, name: str, cap: float) -> tuple[float, list[str]] | None:
         """
         Min Stable Factor (%) and Min Stable Level (MW): PLEXOS applies both as
         lower bounds while the unit runs, so the larger wins (GK A Q5). It binds
