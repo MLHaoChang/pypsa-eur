@@ -94,8 +94,12 @@ CARD_ONLY_TOOLS: frozenset[str] = frozenset({"site_scene_apply", "confirm_unreco
 # saved rule, task, brief or run envelope stands in for the card.
 # Business case 08b (GK B (54) Q1, #1072): a price is only ever the user's own, bound at
 # their card; no policy, task, brief or run envelope applies one.
+# DC chain 38 (GK B (95) B2): the study basis is the user's choice, like a price;
+# no policy, task, brief or run envelope sets a criterion or the boundary.
 ALWAYS_CARD_TOOLS: frozenset[str] = frozenset({"propose_memory", "set_business_case_lines",
-                                               "apply_business_case_preset"})
+                                               "apply_business_case_preset",
+                                               "set_study_criterion", "reset_study_criterion",
+                                               "set_study_boundary"})
 
 # Per-tier auto-approve policy (#18). A comma-separated list of safety tiers
 # (intersected with DESTRUCTIVE_TIERS — only destructive/execution tiers are

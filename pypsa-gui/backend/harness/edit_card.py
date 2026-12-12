@@ -49,6 +49,8 @@ VERSION = 1
 SETTINGS_EDITS = frozenset({
     "update_solver_config", "set_site_connection", "attach_tariff", "import_urdb_tariff",
     "define_participants", "put_stress_scenarios", "record_asset_health", "set_study_parameter",
+    # DC chain 38 (PR B): the study basis's writes (project metadata, carded every time).
+    "set_study_criterion", "reset_study_criterion", "set_study_boundary",
     "apply_generated_profile", "apply_generated_profiles", "apply_default_series",
     "update_project_layout", "set_project_sites",
     "gridspine_update_config", "gridspine_edit_template_param", "gridspine_set_dispatch_source",
@@ -2077,3 +2079,4 @@ from harness import (  # noqa: E402,F401
 from harness import requirements  # noqa: E402,F401 — issue 23: set_requirement's card
 from harness import edit_card_unrecorded  # noqa: E402,F401 — RP-20: confirm_unrecorded_series's card
 from harness import edit_card_business_case  # noqa: E402,F401 — BC 08b: set_business_case_lines's card
+from harness import study_basis_card  # noqa: E402,F401 — DC chain 38: the study basis's write cards

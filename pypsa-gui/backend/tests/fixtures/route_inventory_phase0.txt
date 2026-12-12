@@ -399,6 +399,9 @@ POST    /api/projects/{name}/studies/{study_id}/system-type-map                 
 POST    /api/projects/{name}/studies/{study_id}/system-type-map/abort              -> abort_system_type_map_api_projects__name__studies__study_id__system_type_map_abort_post
 GET     /api/projects/{name}/study-chain                                           -> get_study_chain_api_projects__name__study_chain_get
 GET     /api/projects/{name}/study-chain/assumptions                               -> get_assumptions_api_projects__name__study_chain_assumptions_get
+PUT     /api/projects/{name}/study-chain/basis/boundary                            -> put_basis_boundary_api_projects__name__study_chain_basis_boundary_put
+DELETE  /api/projects/{name}/study-chain/basis/criteria/{cid}                      -> delete_basis_criterion_api_projects__name__study_chain_basis_criteria__cid__delete
+PUT     /api/projects/{name}/study-chain/basis/criteria/{cid}                      -> put_basis_criterion_api_projects__name__study_chain_basis_criteria__cid__put
 GET     /api/projects/{name}/time-base-fidelity                                -> get_time_base_fidelity_api_projects__name__time_base_fidelity_get
 GET     /api/projects/{name}/uploads                                               -> get_uploads_api_projects__name__uploads_get
 POST    /api/projects/{name}/uploads                                               -> post_upload_api_projects__name__uploads_post
