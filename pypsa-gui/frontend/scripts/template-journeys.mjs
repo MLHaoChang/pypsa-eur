@@ -25,8 +25,8 @@
  * full, data-centre hub only (template-e2e 31): after the goal steps it runs the dispatch solve from Results > Summary,
  *        runs the Grid study and reads the PCC compliance table of the Grid code tab, edits an asset in an Expert
  *        panel and reads it back, and last re-imports the input workbook exported above as a new project (the
- *        new project opens, so it goes last). The investment case is not walked: the hub offers no
- *        working path to its NPV (.scratch/dc-template-coherence-2026-12-10/issues/01).
+ *        new project opens, so it goes last). After the dispatch solve it runs the investment case and the business
+ *        case from the GPU-cloud preset with DEMO prices to a project NPV, then a negative control (coherence 19 AC4).
  * No model, no paid inference (chat is out of scope, KEY-LATER-1).
  */
 import path from 'node:path'
@@ -106,6 +106,78 @@ async function openResultsTab(ctx, group, label) {
   await page.getByText(label, { exact: true }).locator('visible=true').first().click()
 }
 
+/** DEMO values for the business-case journey only (owner decision DCBC-REV-PRICE-1): illustrative, never a
+ *  preset, fixture or template value. The revenue price is the one cell a user types; the cost cells are typed only
+ *  while the preset leaves them empty (coherence 19b fills them), so the journey reaches an NPV either way. */
+const DEMO = {
+  revenue: { 'GPU-hours': 2.75 },  // DEMO price per GPU-hour, inside the preset's public hint range
+  empty: {  // DEMO cost cells, typed only when empty
+    'Quantity, Facility, shell and M&E': 10,
+    'Quantity, IT hardware': 6000,
+    'Price, IT hardware': 30000,
+    'Price, Staff': 8,
+    'Price, Network and bandwidth': 4,
+  },
+}
+
+/** The investment case from Results > Commercial & finance, then the business case: apply the GPU-cloud preset,
+ *  type the DEMO prices, save, run, and read the project NPV (`bc-kpi-project_npv`). The deliberate break is the
+ *  negative control: kW per GPU set to 0 must be refused with the validator's own words before anything runs. */
+async function investmentAndBusinessCase(ctx) {
+  const { page } = ctx
+  const tab = name => page.getByRole('tab', { name, exact: true })
+  await L.step(ctx, 'Investment case: run it from Results > Commercial & finance', async () => {
+    await openResultsTab(ctx, 'commercial', 'Investment case')
+    await tab('Investment case').click()
+    const panel = page.getByTestId('ic-run-panel').last()
+    await panel.getByTestId('ic-run').click()
+    await page.getByTestId('ic-headline-npv_at_wacc').last().waitFor({ timeout: 600000 })
+  })
+  await L.step(ctx, 'Business case: the GPU-cloud preset fills kW per GPU as Assumed', async () => {
+    await tab('Business case').click()
+    await page.getByLabel('Preset variant').selectOption('gpu_cloud')
+    await page.getByRole('button', { name: 'Apply preset' }).click()
+    const replace = page.getByRole('button', { name: 'Replace', exact: true })
+    if (await replace.isVisible().catch(() => false)) await replace.click()
+    await page.getByText('Preset applied. Review the lines, then save.').waitFor()
+    assert.equal(await page.getByTestId('bc-kw-provenance').innerText(), 'Assumed')
+    assert.ok(Number(await page.getByLabel('kW per GPU').inputValue()) > 0, 'the preset left kW per GPU empty')
+  })
+  await L.step(ctx, 'Business case: type the DEMO revenue price, save, run, and the project NPV shows', async () => {
+    for (const [line, price] of Object.entries(DEMO.revenue)) await page.getByLabel(`Price, ${line}`).fill(String(price))
+    for (const [label, v] of Object.entries(DEMO.empty)) {
+      const cell = page.getByLabel(label, { exact: true })
+      if ((await cell.count()) && !(await cell.inputValue())) await cell.fill(String(v))
+    }
+    await page.getByRole('button', { name: 'Save the lines' }).click()
+    await page.getByText('Lines saved.').waitFor({ timeout: 30000 })
+    await page.getByTestId('bc-run-button').click()
+    const npv = page.getByTestId('bc-kpi-project_npv')
+    await npv.waitFor({ timeout: 600000 })
+    const text = (await npv.innerText()).replace(/\s+/g, ' ')
+    assert.ok(/\d/.test(text) && !/Not established/i.test(text), `the project NPV is not established: ${text}`)
+    await L.shot(ctx, 'business-case-npv')
+  })
+  // Negative control (GK B P5): a deliberate break must fail with its specific refusal, every full run. If the
+  // refusal is removed, the save goes through and this step reports.
+  await L.step(ctx, 'control: kW per GPU 0 is refused "kW per GPU: enter a number above 0." and nothing is saved', async () => {
+    const field = page.getByLabel('kW per GPU')
+    const kept = await field.inputValue()
+    await field.fill('0')
+    await page.getByRole('button', { name: 'Save the lines' }).click()
+    const refusal = page.getByTestId('bc-kw-refusal')
+    const shown = await refusal.waitFor({ timeout: 30000 }).then(() => true, () => false)
+    assert.ok(shown, 'control: the deliberate break (kW per GPU 0) was not refused')
+    assert.equal(await refusal.innerText(), 'kW per GPU: enter a number above 0.')
+    assert.equal(await page.getByText('Lines saved.').count(), 0, 'control: the refused value was saved')
+    // Leave the case as it was and the page clean, so the next steps start as they do without these.
+    await field.fill(kept)
+    await page.getByRole('button', { name: 'Save the lines' }).click()
+    await page.getByText('Lines saved.').waitFor({ timeout: 30000 })
+    await page.reload()
+  })
+}
+
 async function extraJourneys(ctx, t, projectName) {
   const { page } = ctx
   // The campus file reads the hour-by-hour dispatch solve. On a hub the header Run is the reliability study, and the
@@ -125,6 +197,9 @@ async function extraJourneys(ctx, t, projectName) {
     // Either way the step ends solved: a missing button must not let it pass unchecked.
     await page.getByText(/Solve:\s*solved/).first().waitFor({ timeout: 60000 })
   })
+
+  // 1b. Investment case, then the business case from the data-centre preset to a project NPV (coherence 19 AC4).
+  await investmentAndBusinessCase(ctx)
 
   // 2. Grid study: run it, then the Grid code tab shows the PCC compliance table.
   await L.step(ctx, 'Grid study: run it, the Grid code table shows PCC compliance', async () => {
@@ -280,16 +355,54 @@ async function journey(t) {
       await page.getByTestId('field-drawer').waitFor({ timeout: 1500 })
       return page.getByTestId('field-drawer').innerText()
     }
-    await L.gap(ctx, '01', 'section 1 reads incomplete without a location, Run is blocked and the readiness line opens the Latitude/Longitude drawer', async () => {
+    await L.step(ctx, 'section 1 reads incomplete without a location, Run is blocked and the readiness line opens the Latitude/Longitude drawer', async () => {
       await L.goSection(ctx, 'Project & site')
-      assert.match(await page.getByTestId('section-state-site').innerText(), /incomplete/i)
+      assert.equal(await page.getByTestId('section-state-project').getAttribute('data-state'), 'incomplete')
       await L.goSection(ctx, 'Readiness and run')
-      assert.ok(await page.getByTestId('hub-run-start').isDisabled(), 'Run is not blocked')
+      assert.ok(await page.getByTestId(t.run === false ? 'hub-run-solve' : 'hub-run-start').isDisabled(), 'Run is not blocked')
+      await L.shot(ctx, 'readiness-link')
       await page.getByTestId('hub-card-readiness').getByRole('button', { name: /location|latitude/i }).first().click({ timeout: 1500 })
+      await L.shot(ctx, 'readiness-link-drawer')
       const drawer = page.getByTestId('field-drawer')
       await drawer.waitFor({ timeout: 1500 })
       await drawer.getByLabel(/Latitude/i).first().waitFor({ timeout: 1500 })
       await drawer.getByLabel(/Longitude/i).first().waitFor({ timeout: 1500 })
+    })
+    await L.resetOverlays(ctx)
+    // An unlocated project cannot run (template-e2e 50, 55, 62): "Run the solve" in a result's not-run
+    // state is disabled, says why in the location message and links to the Latitude/Longitude field;
+    // nothing is queued (the queue's 422 stays as the server's backstop).
+    await L.step(ctx, 'Results > Operation: Run the solve without a location is disabled with the reason and a link to the coordinates', async () => {
+      // The readiness link left its Back state and drawer behind: start the Results walk from a clean page.
+      await page.reload()
+      await L.chooseMode(ctx, 'Expert')
+      // The sidebar's Results row, not the canvas's "Results · Run a simulation to enable" pill; its section can
+      // start collapsed on a longer template.
+      const group = page.getByTestId('results-group-capacity')
+      // The sidebar settles after the mode switch: open its Results section only while the row is still missing
+      // (a click on an already-open section would close it), and look again after each try.
+      const row = page.getByTestId('sidebar-group-results').getByText('Results', { exact: true })
+      for (let i = 0; i < 6 && !(await group.isVisible()); i++) {
+        if (await row.isVisible()) await row.click({ timeout: 3000 }).catch(() => {})
+        else await page.getByTestId('sidebar-section-results').click({ timeout: 3000 }).catch(() => {})
+        await page.waitForTimeout(500)
+      }
+      await group.click()
+      await page.getByText('Operation', { exact: true }).locator('visible=true').first().click()
+      const run = page.getByRole('button', { name: /^Run the solve/ }).first()
+      await run.waitFor({ timeout: 15000 })
+      // The flow that says why is read after the tab opens: the button greys when it arrives.
+      for (let i = 0; i < 40 && !(await run.isDisabled()); i++) await page.waitForTimeout(250)
+      assert.ok(await run.isDisabled(), 'Run the solve is not disabled on an unlocated project')
+      await page.getByText('The site has no location: set its latitude and longitude before running.').first()
+        .waitFor({ timeout: 15000 })
+      await L.shot(ctx, 'notsolved-disabled')
+      await page.getByRole('button', { name: /Set latitude and longitude/ }).first().click({ timeout: 5000 })
+      await page.getByLabel(/Latitude/i).first().waitFor({ timeout: 5000 })
+      await L.shot(ctx, 'notsolved-link-expert-panel')
+      const queue = await (await L.api(ctx, 'GET', '/api/simulation/queue')).json()
+      const jobs = Array.isArray(queue) ? queue : queue.jobs
+      assert.equal(jobs.filter(job => job.project_id === name).length, 0, 'a refused solve left a queue job')
     })
     await L.resetOverlays(ctx)
     // A missing site location blocks Run (template-e2e 01): confirm the site coordinates, as the drawer does.

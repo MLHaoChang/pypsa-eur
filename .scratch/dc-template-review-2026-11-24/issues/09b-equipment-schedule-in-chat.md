@@ -3,7 +3,7 @@
 
 # 09b The equipment schedule in chat
 
-Status: ready-for-agent
+Status: done
 Model: claude-sonnet-5-5
 Review: GK B
 Blocked by: none

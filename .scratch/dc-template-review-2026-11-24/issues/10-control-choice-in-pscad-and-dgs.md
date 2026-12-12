@@ -3,7 +3,7 @@
 
 # 10 The grid-forming / grid-following choice does not reach PSCAD or PowerFactory
 
-Status: ready-for-agent
+Status: done
 Model: claude-opus-5-5
 Review: GK A
 Blocked by: none
@@ -31,3 +31,5 @@ Severity: major
 ## Comments
 
 - 2026-12-10: GK A plan GO for S1 (D10-1..8). The second criterion (sheet download) is split to `10a-control-settings-sheet-download.md`; this issue closes on criteria 1 and 3.
+
+- Status sweep 2026-12-12: Done: shipped in #2536 and #2551; the settings-sheet criterion moved to 10a (#2570).

@@ -38,10 +38,21 @@ _GROWTH_TEXT = ("{label} in {year} is a placeholder (the example's value for the
                 "not set for this year): the plan and this case rest on it.")
 
 
+#: A no-load plant's flag -> the `no_load_basis` the report serves (template-e2e 64):
+#: the one list of them (finance_case adds them, report.py words them).
+NO_LOAD_BASIS = {"counterfactual_no_plant": "no_plant",
+                 "counterfactual_existing_only": "existing_only"}
+#: Flags the counterfactual's basis sentence states (report.BASIS_TEXT), so they
+#: have no note of their own.
+STATED_BY_BASIS = frozenset(NO_LOAD_BASIS)
+
+
 def flag_text(flag: str) -> str | None:
     """A baseline or growth-placeholder flag in plain words for the IC view;
     None for any other flag."""
     code, _sep, asset = flag.partition(":")
+    if code in STATED_BY_BASIS:
+        return None
     if code == "growth_placeholder":
         kind, _sep, year = asset.rpartition("_")
         return _GROWTH_TEXT.format(label=_GROWTH_LABELS.get(kind, kind), year=year)

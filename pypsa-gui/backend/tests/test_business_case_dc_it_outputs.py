@@ -84,7 +84,9 @@ def _typed_prices(bc: dict, kw_per_gpu: float | None = None) -> dict:
         if ln.get("kind") == "capex" and ln.get("life_years") is None:
             ln["life_years"] = 20
     if kw_per_gpu is not None:
+        # A typed value is stated: the preset's assumed record goes, as the card does (C#19).
         bc["kw_per_gpu"] = kw_per_gpu
+        bc["kw_per_gpu_assumed"] = None
     return bc
 
 

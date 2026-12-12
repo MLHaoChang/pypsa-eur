@@ -45,10 +45,8 @@ def is_missing(n_buses: int, placed: int, anchored: bool) -> bool:
 
 def refusal(n, project_dir: pathlib.Path | None) -> dict | None:
     """The typed refusal a run start answers (422), or None. A scratch network
-    (no project directory, so no anchor can exist) is not a project and is not
-    gated."""
-    if project_dir is None:
-        return None
+    (no project directory) has no anchor, so only a placed bus sets its
+    location (issue 62)."""
     if not is_missing(len(n.buses), placed_buses(n), anchor_confirmed(project_dir)):
         return None
     return {

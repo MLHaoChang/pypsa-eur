@@ -3,7 +3,7 @@
 
 # 37 — no live test for another user's lock (409)
 
-Status: ready-for-agent
+Status: done (claude/template-e2e-37-live-409: pypsa-gui/backend/tests/test_energization_foreign_lock_live.py; bf31ff6e47 covers only 'choose', not an edit)
 Model: claude-sonnet-5-5
 Review: GK B
 Blocked by: none

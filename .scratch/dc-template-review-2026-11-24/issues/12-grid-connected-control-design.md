@@ -139,3 +139,5 @@ One row per converter: `unit, bus, escr_worst, band, near_edge, mode (gfm_vsm|gf
 - **Q4** GFL PLL bound: a qualitative flag at moderate, weak and very weak buses; no numeric ceiling.
 
 The R4, R5, R8 and R9 values above stand as written.
+
+- Status sweep 2026-12-12: Partial: 12a (#2460) and 12b service, apply and chat tools (#2477) landed. Left: 12b-2 campus rerun and 12c Guided/Expert proposal UI with parity test.

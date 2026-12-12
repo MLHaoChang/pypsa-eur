@@ -10,10 +10,14 @@ import { useUIStore } from '../../store/uiStore'
 import { useStudyFinishedInvalidation } from '../../hooks/useStudyFinishedInvalidation'
 import { frontKeys, FrontView, useFrontData } from './front/FrontView'
 import { startRefusal } from './front/frontModel'
+import { FrontGoalHint } from './front/FrontGoalHint'
 
 /** The `resultsSectionRequest` that opens this panel and scrolls it into view
  *  (the Guided tile's "Run the study in Expert ›"). */
 export const FRONT_SECTION = 'front'
+
+/** The panel's title, which the Back pill names after "Change it ›". */
+export const FRONT_TITLE = 'Cost, reliability and CO₂ front'
 
 const LEVER_LABEL: Record<FrontLever, string> = {
   reserve_margin: 'Reserve margin (%)',
@@ -78,7 +82,7 @@ export function FrontPanel() {
     <section ref={ref} className="border border-border rounded" data-testid="front-panel">
       <button type="button" onClick={() => setOpen(o => !o)} aria-expanded={open}
         className="w-full flex items-center gap-2 px-3 py-1.5 border-b border-border bg-panel text-[10px] font-semibold uppercase tracking-wide text-muted hover:text-accent">
-        <Activity size={11} /> Cost, reliability and CO₂ front {open ? '▾' : '▸'}
+        <Activity size={11} /> {FRONT_TITLE} {open ? '▾' : '▸'}
       </button>
       {open && (
         <div className="p-3 flex flex-col gap-3">
@@ -112,6 +116,9 @@ export function FrontPanel() {
               </button>
             )}
           </div>
+          {/* DC COH 03: the lever is a design setting; what each point's shortfall is
+              read against is the Goal's allowed shortfall, set in one place. */}
+          <FrontGoalHint testId="front-goal" backLabel={FRONT_TITLE} />
           <p className="text-[10px] text-muted">
             One full solve per point, at most 16 in all. Stop keeps the points solved so far.
           </p>

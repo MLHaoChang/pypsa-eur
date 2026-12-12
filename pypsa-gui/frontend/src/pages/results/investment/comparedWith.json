@@ -1,0 +1,5 @@
+{
+  "_comment": "What a no-load plant's investment case is compared with (owner decision TRIAGE-1201, template-e2e 64), by the report's counterfactual.no_load_basis. The panel shows 'Compared with: <words>.'; backend services/finance/report.py BASIS_TEXT says 'compared with <words>' in the report and the workbook (pinned by tests/test_ic_no_plant_counterfactual.py).",
+  "no_plant": "no plant",
+  "existing_only": "the existing equipment only"
+}

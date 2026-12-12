@@ -103,6 +103,15 @@ def campus_grid_readiness(project_id: str, profile: str | None = None) -> dict:
         return _h(_gridspine_project(db, user, project_id), profile)
 
 
+def campus_equipment_schedule(project_id: str) -> dict:
+    """The equipment schedule (DC review 09b); one source with
+    ``GET /api/campus-electrical/{name}/equipment-schedule``."""
+    from services.equipment_schedule import for_project as _h
+
+    with _acting() as (db, user):
+        return _h(_gridspine_project(db, user, project_id))
+
+
 def campus_set_island_config(
     project_id: str,
     config: dict | None = None,
@@ -257,6 +266,7 @@ DISPATCHERS = {
     "campus_get_milp": campus_get_milp,
     "campus_island_config": campus_island_config,
     "campus_grid_readiness": campus_grid_readiness,
+    "campus_equipment_schedule": campus_equipment_schedule,
     "campus_set_island_config": campus_set_island_config,
     "campus_run_island_study": campus_run_island_study,
     "campus_island_cuts": campus_island_cuts,

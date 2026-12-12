@@ -3,7 +3,7 @@
 
 # 05b Hall, PDU and rack breakdown of the IT load
 
-Status: ready-for-agent
+Status: done
 Model: claude-sonnet-5-5
 Review: UX + GK A
 Blocked by: none

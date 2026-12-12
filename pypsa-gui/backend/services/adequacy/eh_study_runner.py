@@ -591,11 +591,18 @@ def start_eh_study(
         # lock that copies the network (`take_revision`, template-e2e 12).
         # `edited_since_study` compares against it.
         "network_revision": None,
+        # template-e2e 59 (GK A G1): the project dir and the digests of the
+        # solve sidecars the study read (its private snapshot, taken in the
+        # copy's hold); `edited_since` reads a later sidecar change as stale
+        # and a missing basis as unknown.
+        "project_dir": None,
+        "sidecar_digests": None,
         "thread": None,
         "stop_event": stop_event,
     }
     from services import dirty_state
     study_ctx = PyPSAService.get_active_context()
+    record["project_dir"] = getattr(study_ctx, "storage_dir", None)
 
     # The project's template is read here, on the request thread, for the
     # project this request started on.
@@ -615,6 +622,12 @@ def start_eh_study(
             stale = _stale_import_cap(cap_mw, archetype, live)
             if stale is not None:
                 raise _StaleImportCap(stale)
+
+    def keep_sidecars(digests) -> None:
+        """``on_sidecars``: the digests of the sidecars the study snapshotted,
+        the basis `edited_since` reads a later sidecar change against."""
+        with PyPSAService.get_solver_state_lock():
+            record["sidecar_digests"] = digests
 
     def fail(error: str) -> None:
         with PyPSAService.get_solver_state_lock():
@@ -657,6 +670,8 @@ def start_eh_study(
                 on_private_copy=record_assumptions,
                 on_solves=publish_solves,
                 on_copy_locked=take_revision,
+                source_ctx=study_ctx,
+                on_sidecars=keep_sidecars,
                 **mc_kwargs,
             )
             pipeline = getattr(report, "pipeline", None)

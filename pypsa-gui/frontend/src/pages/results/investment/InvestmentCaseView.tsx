@@ -16,7 +16,7 @@ import { nk } from '../../../utils/queryKeys'
 import { blockerMessage } from '../../../utils/blockerMessage'
 import { downloadCSV } from '../shared'
 import {
-  AVOIDED_PREFIX, basisStatement, cashflowPivot, cashTotals, completenessRows, missingLines, counterfactualStatement, fmtCell, fmtHeadline, gateLegs,
+  AVOIDED_PREFIX, basisStatement, cashflowPivot, cashTotals, reportCurrency, completenessRows, missingLines, counterfactualStatement, fmtCell, fmtHeadline, gateLegs,
   baselineCaveats, counterfactualBasis, HEADLINE_KEYS, islandBreakeven, headlines, label, NOT_ESTABLISHED, perYearLists, progressFraction, progressText,
   projectFlagLines, reportFlags, statedFlags, reportYears, sectionOf, stalePartLabel, studyProgress, studyStale, toTable,
   uncheckableReason, waccGate, campusEquipment, campusRefusal, unmetNeedsLink,
@@ -165,6 +165,7 @@ export function sameFigureCaveat(card: HeadlineCard | undefined, value: number |
 
 export function Headlines({ report }: { report: InvestmentCaseReportPayload }) {
   const rows = headlines(report)
+  const currency = reportCurrency(report)
   const caveats = baselineCaveats(report)
   const cf = counterfactualBasis(report)
   const breakeven = islandBreakeven(report)
@@ -178,7 +179,7 @@ export function Headlines({ report }: { report: InvestmentCaseReportPayload }) {
           <dt className="text-muted">{h.label}</dt>
           <dd data-testid={`ic-headline-${h.id}`} data-established={h.value !== null}
               className={h.value === null ? 'text-muted' : ''} title={h.notApplicable ? undefined : h.noteCode ?? h.note ?? undefined}>
-            {h.notApplicable ? `n/a: ${h.notApplicable}` : fmtHeadline(h.kind, h.value)}{h.value === null && h.note && !h.notApplicable ? ` (${h.note})` : ''}
+            {h.notApplicable ? `n/a: ${h.notApplicable}` : fmtHeadline(h.kind, h.value, currency)}{h.value === null && h.note && !h.notApplicable ? ` (${h.note})` : ''}
           </dd>
           {h.asks && <dd className="col-span-2 text-muted pl-3 pb-0.5" data-testid={`ic-headline-asks-${h.id}`}>{h.asks}</dd>}
           {h.aside && <dd className="col-span-2 text-muted pl-3 pb-0.5" data-testid={`ic-headline-aside-${h.id}`}>{h.aside}</dd>}

@@ -27,3 +27,7 @@ Grid readiness, the PCC grid checks and grid compliance answer one question from
 ## Likely files
 
 `frontend/src/pages/hubDesign/cards/SiteCard.tsx`, `frontend/src/components/gridReadiness/`, `frontend/src/pages/IssuesPanel.tsx`, `frontend/src/components/GridComplianceSection.tsx`, `frontend/src/pages/results/SummaryTab.tsx`, `frontend/src/pages/hubDesign/cards/ResultsCard.tsx`.
+
+## Comments
+
+- Status sweep 2026-12-12: Partial: backend count and study-basis links landed (#2565, #2572). Left: single Grid connection card, scorecard link, word-map parity test.

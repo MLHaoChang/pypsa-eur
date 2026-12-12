@@ -376,11 +376,43 @@ def _energized(n, link: str) -> np.ndarray:
     hour without a schedule value is not capped by it (``capped_mw``)."""
     from services.adequacy.energization import capped_mw
 
+    return capped_mw(n, link, _own_mw(n, link))
+
+
+def _own_mw(n, link: str) -> np.ndarray:
+    """p_nom × the Link's own p_max_pu(t) in MW per snapshot, before the schedule."""
     ts = n.links_t.p_max_pu
     pu = (ts[link].reindex(n.snapshots).to_numpy(dtype=float) if link in ts.columns
           else np.full(len(n.snapshots), float(n.links.at[link, "p_max_pu"])))
-    own = float(n.links.at[link, "p_nom"]) * np.clip(np.nan_to_num(pu, nan=1.0), 0.0, None)
-    return capped_mw(n, link, own)
+    return float(n.links.at[link, "p_nom"]) * np.clip(np.nan_to_num(pu, nan=1.0), 0.0, None)
+
+
+def limit_cause(n, sched: dict, t: int) -> tuple[str | None, float, int]:
+    """Why the energized import at snapshot ``t`` sits under the schedule, over the
+    scheduled Links (``sched``: {Link: E(t) array}, finite at ``t`` where it is called):
+    ("envelope", 0, 0) when every Link under its schedule value E(t) has p_nom ≥ E(t) >
+    p_nom × p_max_pu(t); ("rating", Σ p_nom, how many Links) when each has p_nom < E(t)
+    and p_max_pu(t) = 1; ("mixed", 0, 0) when the causes differ or both apply to a Link;
+    (None, 0, 0) when no Link is under its schedule value."""
+    kinds, rating, count = set(), 0.0, 0
+    for l, e in sched.items():
+        sched_l = max(float(e[t]), 0.0)
+        own = float(_own_mw(n, l)[t])
+        if own >= sched_l - 1e-9:
+            continue
+        p_nom = float(n.links.at[l, "p_nom"])
+        if p_nom >= sched_l - 1e-9:
+            kinds.add("envelope")
+        elif own < p_nom - 1e-9:
+            kinds.add("mixed")   # the rating and p_max_pu(t) both hold it under
+        else:
+            kinds.add("rating")
+            rating += p_nom
+            count += 1
+    if not kinds:
+        return None, 0.0, 0
+    kind = next(iter(kinds)) if len(kinds) == 1 else "mixed"
+    return (kind, rating, count) if kind == "rating" else (kind, 0.0, 0)
 
 
 def delivered_mw(n) -> np.ndarray | None:
@@ -424,7 +456,7 @@ def peak_check(n, island: dict | None, *, unset: dict[str, list[str]] | None = N
     are at the binding hour; ``peak_mw`` is the period's highest load and
     ``energized_max_mw`` its highest energized import. An empty list when the
     network has no import Link (an island-only site has no connection to check)."""
-    from services.adequacy.energization import energized_links
+    from services.adequacy.energization import energization_mw, energized_links
 
     links = import_links(n)
     if not links:
@@ -435,11 +467,13 @@ def peak_check(n, island: dict | None, *, unset: dict[str, list[str]] | None = N
     eff = {l: float(n.links.at[l, "efficiency"]) for l in links}
     energized = {l: _energized(n, l) for l in links}
     total_e = sum(energized.values())
+    sched = {l: energization_mw(n, l) for l in links if l in scheduled}
     delivered = sum(energized[l] * eff[l] for l in links)
     cap0 = delivered + firm_mw
     hours = _snapshot_hours(n)
     not_electric = [f"{l} on {b} ({c})" for l, b, c in load_split(n)[1]]
     snaps = list(n.snapshots)
+    multi = len(_periods(n)) > 1
     out = []
     shaving = without_backup(island)
     for label, mask in _periods(n):
@@ -463,7 +497,21 @@ def peak_check(n, island: dict | None, *, unset: dict[str, list[str]] | None = N
         missing = list((unset or {}).get(label, []))
         firm = [{"source": "gensets", "mw": firm_mw, "rule": rule},
                 {"source": "ride-through batteries", "mw": float(shave[j]), "rule": bess_rule}]
+        sched_t = None
+        if sched and all(e is not None and np.isfinite(e[t]) for e in sched.values()):
+            sched_t = float(sum(max(float(e[t]), 0.0) for e in sched.values()))
+        # Only the scheduled Links are compared with the schedule (an unscheduled
+        # import Link adds to ``e_t`` but not to ``sched_t``).
+        sched_e = float(sum(energized[l][t] for l in sched)) if sched else 0.0
+        below = sched_t is not None and sched_e < sched_t - 1e-9
+        cause, rating_mw, rating_links = limit_cause(n, sched, t) if below else (None, 0.0, 0)
         out.append({"period": label, "binding_snapshot": snapshot_words(snaps[t]),
+                    "binding_when": snapshot_words(snaps[t], period=label if multi else None),
+                    "binding_hour": snapshot_words(snaps[t], period=label if multi else None,
+                                                   label_period=False),
+                    "schedule_mw": sched_t, "below_schedule": below,
+                    "limit_cause": cause, "rating_mw": rating_mw,
+                    "rating_links": rating_links,
                     "load_mw": float(load[t]),
                     "energized_mw": e_t,
                     "efficiency": float(delivered[t]) / e_t if e_t > 0 else min(eff.values()),
@@ -477,20 +525,26 @@ def peak_check(n, island: dict | None, *, unset: dict[str, list[str]] | None = N
     return out
 
 
-def snapshot_words(snap) -> str:
+def snapshot_words(snap, period: str | None = None, *, label_period: bool = True) -> str:
     """A snapshot as ISO date and minute ("2030-07-07 13:00"); a multi-period
     ``(period, timestamp)`` snapshot gives its timestamp (DC walkthrough 02:
-    never the tuple's Python text)."""
+    never the tuple's Python text). With ``period`` (a multi-period network) it
+    reads "period 2027, 2030-01-15 00:00 (weather-year date)", so the weather-year
+    date is never taken for the period's year; ``label_period=False`` drops the
+    "period 2027, " prefix where the caller already names the period."""
     ts = snap[-1] if isinstance(snap, tuple) else snap
     if not isinstance(ts, (pd.Timestamp, np.datetime64, datetime.datetime)):
         return str(ts)   # an integer or text snapshot index (GK A D3)
-    return pd.Timestamp(ts).strftime("%Y-%m-%d %H:%M")
+    ts = pd.Timestamp(ts)
+    if period is not None:
+        head = f"period {period}, " if label_period else ""
+        return f"{head}{ts.strftime('%Y-%m-%d %H:%M')} (weather-year date)"
+    return ts.strftime("%Y-%m-%d %H:%M")
 
 
 def describe(row: dict) -> str:
     """The cap in words, as the 422 and the scorecard both say it."""
     eff = row["efficiency"]
-    shown = f" (× {eff:.4g} efficiency)" if abs(eff - 1.0) > 1e-12 else ""
     # A source that adds nothing is left out of the words (no gensets on a
     # Battery-backup site: DC walkthrough 02).
     # An unknown (NaN) size is said, not dropped (GK A D4).
@@ -498,5 +552,16 @@ def describe(row: dict) -> str:
     firm = "".join(
         f" plus {'an unknown amount' if f['mw'] != f['mw'] else format(f['mw'], 'g') + ' MW'} "
         f"of firm {f['source']} ({f['rule']})" for f in sources)
+    notes = []
+    if row.get("below_schedule") and row.get("schedule_mw") is not None:
+        what = {"envelope": f"the {row['period']} non-firm envelope",
+                "rating": (f"the Link's {row.get('rating_mw', 0):g} MW rating"
+                           if row.get("rating_links", 1) == 1
+                           else f"the Links' {row.get('rating_mw', 0):g} MW combined rating")
+                }.get(row.get("limit_cause"), "the import Links' own limits")
+        notes.append(f"{what}, below the {row['schedule_mw']:g} MW schedule")
+    if abs(eff - 1.0) > 1e-12:
+        notes.append(f"× {eff:.4g} efficiency")
+    shown = f" ({' · '.join(notes)})" if notes else ""
     return (f"the {row['energized_mw']:g} MW energized import{shown}{firm} "
             f"= {row['cap_mw']:.4g} MW")

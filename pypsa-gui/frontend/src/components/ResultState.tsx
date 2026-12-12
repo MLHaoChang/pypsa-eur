@@ -31,6 +31,8 @@ export type NonValueState = Exclude<ResultStateKind, 'ready' | 'zero'>
 export interface ResultAction {
   label: string
   onClick: () => void
+  /** Shown greyed and inert; the caller says why beside it (never a silent dead button). */
+  disabled?: boolean
 }
 
 export const STATE_PILL: Record<NonValueState, { label: string; tone: string }> = {
@@ -59,7 +61,8 @@ export function StateAction({ action }: { action: ResultAction }) {
     <button
       type="button"
       onClick={action.onClick}
-      className="self-start rounded-[6px] border border-border-2 bg-bg px-2 py-1 text-[11px] font-semibold text-text hover:border-border-3"
+      disabled={action.disabled}
+      className="self-start rounded-[6px] border border-border-2 bg-bg px-2 py-1 text-[11px] font-semibold text-text hover:border-border-3 disabled:cursor-not-allowed disabled:opacity-50"
     >
       {action.label}
     </button>

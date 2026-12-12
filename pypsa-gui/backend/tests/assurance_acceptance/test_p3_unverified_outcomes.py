@@ -21,7 +21,7 @@ from services import assistant_tasks as tasks
 from services import chat_service, chat_tools
 from tests.test_workflow_tools import baseline, helpers_state  # noqa: F401
 
-UNVERIFIED = "create_evidence_report"
+UNVERIFIED = "generate_report"
 READ_BACK = "bulk_update_components"
 UPDATE = {
     "component_class": "Generator",
