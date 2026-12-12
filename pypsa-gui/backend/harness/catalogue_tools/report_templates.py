@@ -118,6 +118,6 @@ ROUTES = {
 # (harness.reports_store_readback); the mapping job stays unverified.
 EFFECTS = {
     "set_report_template": "read_back",
-    "propose_report_mapping": "unverified",
+    "propose_report_mapping": "read_back",
     "set_report_mapping": "read_back",
 }
