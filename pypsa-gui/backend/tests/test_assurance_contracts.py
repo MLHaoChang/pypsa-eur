@@ -725,3 +725,33 @@ def test_a_listed_addition_the_live_schema_lacks_refuses_to_build(
     monkeypatch.setattr(contracts, "V1_INPUT_ADDITIONS", additions)
     with pytest.raises(ValueError, match=match):
         contracts.build()
+
+
+def test_a_listed_optional_scope_field_is_additive_and_any_other_scope_change_breaks(
+    frozen,
+):
+    """AA 37: `period` (V1_SCOPE_ADDITIONS) may appear in the embedded RequestScope of
+    a returned shape; an unlisted property there still fails the check."""
+    old = copy.deepcopy(frozen)
+    for shape in old["evidence_identity"].values():
+        scope = shape.get("$defs", {}).get("RequestScope")
+        if scope:
+            scope["properties"].pop("period", None)
+    assert (
+        old["evidence_identity"]["scoped_result"]
+        != frozen["evidence_identity"]["scoped_result"]
+    )
+    assert breaking_changes(old, frozen) == []
+    assert breaking_changes(frozen, old) == []
+    other = copy.deepcopy(frozen)
+    other["evidence_identity"]["scoped_result"]["$defs"]["RequestScope"]["properties"][
+        "window_label"
+    ] = {"type": "string"}
+    assert breaking_changes(old, other) == ["$.evidence_identity.scoped_result changed"]
+
+
+def test_a_scope_addition_must_be_an_optional_request_scope_field(monkeypatch):
+    for name in ("no_such_field", "project_id"):
+        monkeypatch.setattr(contracts, "V1_SCOPE_ADDITIONS", {name})
+        with pytest.raises(ValueError, match="V1_SCOPE_ADDITIONS"):
+            contracts.build()
