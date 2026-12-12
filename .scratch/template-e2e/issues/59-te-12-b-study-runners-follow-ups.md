@@ -43,6 +43,6 @@ A2. Add a guard test so the basis can't drift silently: under services/solver/ a
 
 A3. Tests: (i) a study, then a campus draft that keeps f_hz, reads fresh, and test_dc_one_run_feeds_checks goes green with its assertions unchanged; (ii) f_hz 50→60 reads stale; (iii) an invalid campus file reads unknown. The other sidecars stay byte digests, so re-run test_eh_record_reads_stale_after_a_sidecar_edit unchanged.
 
-A4. Leave the front's basis alone in this PR, as you propose, but file an issue: `front_edited_since` has the same self-staling with a campus draft. (Filed as issue 81.)
+A4. Leave the front's basis alone in this PR, as you propose, but file an issue: `front_edited_since` has the same self-staling with a campus draft. (Filed as issue 84.)
 
 A5. Record this amendment under issue 59's `## Comments` next to G1–G6. Send me the sha.
