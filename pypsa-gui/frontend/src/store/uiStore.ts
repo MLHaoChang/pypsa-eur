@@ -776,6 +776,9 @@ interface UIStore {
   // (site3d/sizing.ts effectiveSizing). A view setting, not a mutation.
   siteSizing: SizingMode
   setSiteSizing: (m: SizingMode) => void
+  /** The 3D site's period slider: show what is built by this year (0 = existing); null = every period. A view setting. */
+  sitePeriod: number | null
+  setSitePeriod: (y: number | null) => void
   setSlidePanel: (p: SlidePanel | null) => void
   setAssistantDockOpen: (open: boolean) => void
   // Open/close WITHOUT persisting — the auto-collapse must not overwrite the
@@ -889,6 +892,7 @@ export const useUIStore = create<UIStore>((set, get) => ({
   siteDraft: [],
   activeSiteId: readActiveSite(storedCurrentProject()),
   siteSizing: 'installed',
+  sitePeriod: null,
   activeSlidePanel: null,
   fieldDrawer: null,
   flowReturn: null,
@@ -1129,6 +1133,7 @@ export const useUIStore = create<UIStore>((set, get) => ({
   clearSiteDrawRequest: () => set({ siteDrawRequest: false }),
   clearSiteDrawCenter: () => set({ siteDrawCenter: null }),
   setSiteSizing: (m) => set({ siteSizing: m }),
+  setSitePeriod: (y) => set({ sitePeriod: y }),
   setSlidePanel: (requested) => {
     navigationChanged()
     // Profile Studio is Expert-only (RP-Q4). Guided has no full-screen Time
@@ -1355,6 +1360,7 @@ export const useUIStore = create<UIStore>((set, get) => ({
         siteDraft: [],
         // Optimised sizes are opted into per project, not carried over.
         siteSizing: 'installed',
+        sitePeriod: null,
       }
       if (name) patch.lastProjectId = preferredId ?? name
       if (name && !s.openTabs.some(t => t.name === name)) {
