@@ -19,6 +19,7 @@ import {
   type EhFmeaTopMode,
   type EhFrontierPayload,
   type EhFrontierPoint,
+  type EhLeverOption,
   type EhLeverTable,
   type EhPipelineStage,
   type EhRedundancyTable,
@@ -726,6 +727,36 @@ export function redundancyCsvRows(table: EhRedundancyTable): unknown[][] {
   ])
 }
 
+const NOT_PERMITTED = 'the pack does not permit this plan'
+
+/** The levers table's Note: meets / miss, the ineffective reason, or, for a
+ *  row the pack does not permit, a sentence that says so (te 49), e.g.
+ *  "Meets, but above the connection's current 40 MW rating: the pack does
+ *  not permit this plan." The engine's `autonomy_note` names the limit. */
+export function leverNote(o: EhLeverOption): string {
+  const limit = o.exceeds_pack_cap ? (o.autonomy_note || null) : null
+  if (o.ineffective) {
+    const reason = o.ineffective_reason ?? 'ineffective'
+    if (!o.exceeds_pack_cap) return reason
+    return `${reason}, and ${limit ?? NOT_PERMITTED}.`
+  }
+  if (!o.exceeds_pack_cap) {
+    return o.meets_target == null ? '' : o.meets_target ? 'meets' : 'miss'
+  }
+  if (o.meets_target === true) return `Meets, but ${limit ?? NOT_PERMITTED}.`
+  if (o.meets_target === false) {
+    return limit ? `Misses, and is ${limit}.` : `Misses, and ${NOT_PERMITTED}.`
+  }
+  const text = limit ?? NOT_PERMITTED
+  return `${text[0].toUpperCase()}${text.slice(1)}.`
+}
+
+/** The levers CSV's note: the table's Note on an ineffective row or one
+ *  the pack does not permit, else empty (meets_target has its own column). */
+export function leverCsvNote(o: EhLeverOption): string {
+  return o.ineffective || o.exceeds_pack_cap ? leverNote(o) : ''
+}
+
 /** CSV rows for lever options. */
 export function leverCsvRows(table: EhLeverTable): unknown[][] {
   return (table.options ?? []).map(o => [
@@ -736,7 +767,7 @@ export function leverCsvRows(table: EhLeverTable): unknown[][] {
     o.cost_at_target_eur ?? '',
     o.achieved_ens_mwh ?? '',
     o.meets_target == null ? '' : o.meets_target ? 'yes' : 'no',
-    o.ineffective ? (o.ineffective_reason ?? 'ineffective') : '',
+    leverCsvNote(o),
   ])
 }
 
@@ -2301,12 +2332,9 @@ export function EhReferenceDesignPanel() {
                         <td className="py-0.5 pr-3 text-right">
                           {o.cost_at_target_eur != null ? eur(o.cost_at_target_eur) : '—'}
                         </td>
-                        <td className="py-0.5 font-sans text-muted">
-                          {o.ineffective
-                            ? (o.ineffective_reason ?? 'ineffective')
-                            : (o.meets_target == null
-                              ? ''
-                              : o.meets_target ? 'meets' : 'miss')}
+                        <td className={`py-0.5 font-sans ${o.exceeds_pack_cap ? 'text-warn' : 'text-muted'}`}
+                          data-testid={`eh-lever-note-${i}`}>
+                          {leverNote(o)}
                         </td>
                       </tr>
                     ))}

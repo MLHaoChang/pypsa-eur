@@ -38,6 +38,11 @@ describe('cheaperDuration', () => {
     expect(plain(cheaperDuration(finding(), levers(), report()))).toBe(SENTENCE)
   })
 
+  it('offers no row the pack does not permit (te 49)', () => {
+    const table = levers(opt(4, 3_500_000), opt(24, 3_100_000, { exceeds_pack_cap: true }))
+    expect(cheaperDuration(finding(), table, report())).toBeNull()
+  })
+
   it('never says "goal": the cap is the energy-not-served cap', () => {
     expect(cheaperDuration(finding(), levers(), report())).not.toMatch(/goal/i)
   })

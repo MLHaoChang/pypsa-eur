@@ -172,3 +172,21 @@ def test_the_shipped_clause_cites_the_tables_and_says_they_are_unverified(name):
     std, [cited] = td.standard_from_profile(load_grid_code(name))
     assert std == STD and cited["source"] == "assumed"
     assert "IEEE 519-2014 Tables 2-4" in cited["clause"] and "not verified against the text" in cited["clause"]
+
+
+def test_the_thd_limit_clauses_read_as_sentences():
+    """UX (45): the THD clause is plain sentences, no "; " chain and no nested bracket."""
+    import pathlib
+
+    root = pathlib.Path(__file__).resolve().parents[2]
+    text = (root / "gridspine/templates/data/grid_codes.yaml").read_text()
+    clauses = [ln for ln in text.splitlines() if "total harmonic distortion at HV-EHV" in ln]
+    assert len(clauses) == 3
+    tail = (
+        "This value is not checked against the standard text. "
+        "It is a planning level, not an emission limit allocated to this installation. "
+        "3 % is used as the limit."
+    )
+    for ln in clauses:
+        assert tail in ln
+        assert "(value not checked" not in ln and "; 3 %" not in ln

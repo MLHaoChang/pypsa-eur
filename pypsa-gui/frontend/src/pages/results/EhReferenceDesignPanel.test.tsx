@@ -31,6 +31,7 @@ import {
   normalisedVerdict,
   lcohChip,
   leverCsvRows,
+  leverNote,
   multiEnergyCarrierEntries,
   multiEnergyLoadEntries,
   notEstablishedNotes,
@@ -911,6 +912,54 @@ describe('EH sibling table CSV helpers', () => {
         cost_at_target_eur: 200, built_p_nom_mw: 15,
       }],
     })[0][3]).toBe(15)
+  })
+})
+
+describe('leverNote — a row the pack does not permit (te 49)', () => {
+  const NOTE = "above the connection's current 40 MW rating: the pack does not permit this plan"
+  const MEETS = `Meets, but ${NOTE}.`
+  const MISSES = `Misses, and is ${NOTE}.`
+  const capped = {
+    kind: 'import_cap', value: 50, unit: 'MW', status: 'ok',
+    cost_at_target_eur: 31.8e6, achieved_ens_mwh: 0, meets_target: true,
+    exceeds_pack_cap: true, autonomy_note: NOTE,
+  }
+
+  it('says in the Note column that the pack does not permit a meeting row', () => {
+    expect(leverNote(capped)).toBe(
+      "Meets, but above the connection's current 40 MW rating: the pack does not permit this plan.")
+  })
+
+  it('says it for a missing row', () => {
+    expect(leverNote({ ...capped, meets_target: false })).toBe(
+      "Misses, and is above the connection's current 40 MW rating: the pack does not permit this plan.")
+  })
+
+  it('says it without the engine note or a verdict', () => {
+    expect(leverNote({ ...capped, autonomy_note: null })).toBe('Meets, but the pack does not permit this plan.')
+    expect(leverNote({ ...capped, autonomy_note: null, meets_target: false }))
+      .toBe('Misses, and the pack does not permit this plan.')
+    expect(leverNote({ ...capped, meets_target: null })).toBe(`A${NOTE.slice(1)}.`)
+  })
+
+  it('keeps meets / miss / ineffective for permitted rows', () => {
+    expect(leverNote({ ...capped, exceeds_pack_cap: false, autonomy_note: null })).toBe('meets')
+    expect(leverNote({ ...capped, exceeds_pack_cap: null, meets_target: false })).toBe('miss')
+    expect(leverNote({ ...capped, exceeds_pack_cap: false, meets_target: null })).toBe('')
+    expect(leverNote({ ...capped, exceeds_pack_cap: false, ineffective: true, ineffective_reason: 'no-op' }))
+      .toBe('no-op')
+  })
+
+  it('says it on an ineffective row too', () => {
+    expect(leverNote({ ...capped, ineffective: true, ineffective_reason: 'no-op' })).toBe(`no-op, and ${NOTE}.`)
+  })
+
+  it('writes the same sentence in the CSV note column', () => {
+    const rows = leverCsvRows({ options: [capped, { ...capped, meets_target: false }] })
+    expect(rows[0][6]).toBe('yes')
+    expect(rows[0][7]).toBe(MEETS)
+    expect(rows[1][7]).toBe(MISSES)
+    expect(leverCsvRows({ options: [{ ...capped, exceeds_pack_cap: false }] })[0][7]).toBe('')
   })
 })
 

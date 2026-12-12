@@ -186,4 +186,5 @@ def test_import_cap_rungs_above_the_rating_are_flagged():
         lock=PyPSAService.get_lock(), stop_event=threading.Event(),
         kind="import_cap", values=[25.0, 50.0])
     assert [o["exceeds_pack_cap"] for o in table["options"]] == [False, True]
-    assert "40 MW rating" in table["options"][1]["autonomy_note"]
+    assert table["options"][1]["autonomy_note"] == (
+        "above the connection's current 40 MW rating: the pack does not permit this plan")

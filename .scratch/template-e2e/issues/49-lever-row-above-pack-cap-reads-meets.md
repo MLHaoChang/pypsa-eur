@@ -3,7 +3,7 @@
 
 # 49 A lever row above the pack's cap reads only "meets"
 
-Status: ready-for-agent
+Status: done
 Model: claude-opus-5-5
 Review: GK A + UX
 Blocked by: none

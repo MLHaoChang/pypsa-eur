@@ -450,3 +450,81 @@ def test_a_value_flows_edit_after_a_solve_raises_no_drift(reset_backend):
     assert "config_changed_since_solve" not in text and "lp_recipe_changed" not in text
     rows = compute_cost_breakdown(S.PyPSAService.get_network(), cfg2)["commercial"]
     assert "config_changed_since_solve" not in json.dumps(rows, default=str)
+
+
+# ── SC-UX 06d: the commercial PUT's revision ────────────────────────────────
+
+
+def test_a_commercial_put_with_a_stale_revision_is_409_and_writes_nothing(site):
+    first = site.get("/api/simulation/solver_config").json()
+    rev = first["commercial_revision"]
+    other = _commercial(contracts=[])
+    assert site.put("/api/simulation/solver_config", json={"commercial": other}).status_code == 200
+    r = site.put("/api/simulation/solver_config", json={"commercial": _commercial()},
+                 headers={"If-Match": rev})
+    assert r.status_code == 409, r.text
+    assert r.json()["detail"]["code"] == "commercial_changed"
+    assert r.json()["detail"]["message"] == (
+        "The commercial settings changed after this page read them: another edit or a "
+        "market-pack apply saved first. Reload the page, then make your edit again.")
+    assert site.get("/api/simulation/solver_config").json()["commercial"]["contracts"] == []
+
+
+def test_a_commercial_put_with_the_current_revision_saves_and_returns_a_new_one(site):
+    rev = site.get("/api/simulation/solver_config").json()["commercial_revision"]
+    r = site.put("/api/simulation/solver_config", json={"commercial": _commercial(contracts=[])},
+                 headers={"If-Match": rev})
+    assert r.status_code == 200, r.text
+    assert r.json()["commercial_revision"] != rev
+
+
+def test_a_value_flows_edit_does_not_move_the_commercial_revision(site):
+    rev = site.get("/api/simulation/solver_config").json()["commercial_revision"]
+    assert site.put("/api/simulation/commercial/value_flows", json={"value_flows": VF}).status_code == 200
+    assert site.get("/api/simulation/solver_config").json()["commercial_revision"] == rev
+
+
+def _edit_commercial(site):
+    assert site.put("/api/simulation/solver_config",
+                    json={"commercial": _commercial(contracts=[])}).status_code == 200
+
+
+def test_a_stale_if_match_on_a_put_without_commercial_does_not_refuse_it(site):
+    rev = site.get("/api/simulation/solver_config").json()["commercial_revision"]
+    _edit_commercial(site)
+    r = site.put("/api/simulation/solver_config", json={"voll": 123.0},
+                 headers={"If-Match": rev})
+    assert r.status_code == 200, r.text
+    assert site.get("/api/simulation/solver_config").json()["voll"] == 123.0
+
+
+@pytest.mark.parametrize("wrap", ['"{}"', 'W/"{}"', 'W/{}'])
+def test_a_quoted_or_weak_current_revision_saves_and_a_stale_one_is_refused(site, wrap):
+    rev = site.get("/api/simulation/solver_config").json()["commercial_revision"]
+    ok = site.put("/api/simulation/solver_config",
+                  json={"commercial": _commercial(contracts=[])},
+                  headers={"If-Match": wrap.format(rev)})
+    assert ok.status_code == 200, ok.text
+    stale = site.put("/api/simulation/solver_config", json={"commercial": _commercial()},
+                     headers={"If-Match": wrap.format(rev)})
+    assert stale.status_code == 409, stale.text
+
+
+def test_if_match_star_saves_whatever_is_stored(site):
+    _edit_commercial(site)
+    r = site.put("/api/simulation/solver_config", json={"commercial": _commercial()},
+                 headers={"If-Match": "*"})
+    assert r.status_code == 200, r.text
+
+
+def test_an_in_process_commercial_put_is_not_checked(site, monkeypatch):
+    from routers import simulation as sim
+
+    _edit_commercial(site)
+    # The binding needs the request's network context; the lock check is what is pinned.
+    monkeypatch.setattr(sim, "_bind_commercial",
+                        lambda c, u, solver_cfg=None, currency=None: c.model_dump(mode="json"))
+    # What the pack apply does: the route function called directly, no header.
+    out = sim.update_solver_config(sim.SolverConfigSchema.model_validate(
+        {"commercial": _commercial()}), None, None)
+    assert out["commercial"]["contracts"] != []   # not refused as stale
