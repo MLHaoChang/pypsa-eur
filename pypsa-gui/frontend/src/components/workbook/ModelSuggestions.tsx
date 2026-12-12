@@ -9,6 +9,9 @@ import { SHOWN_AT_FIRST, assumedValue } from './workbookWords'
 import { ADVICE_ONLY, CONFIDENCE_WORDS } from './modelImportWords'
 
 const TOGGLE = 'shrink-0 px-2 py-0.5 rounded border border-border text-[11px] text-text hover:bg-border/30 disabled:opacity-40'
+// A pressed toggle reads as pressed without its label: the app's accent border and ink (UX 46).
+const PRESSED = 'shrink-0 px-2 py-0.5 rounded border border-accent text-[11px] text-accent hover:bg-border/30 disabled:opacity-40'
+const FOLDED_REASON = 'Show all the suggestions first'
 const shownValue = (parameter: string, v: unknown) => (v === null || v === undefined ? 'not set' : assumedValue(parameter, v))
 
 export function ModelSuggestions({ title, suggestions, accepted, onChange, disabled }: {
@@ -38,21 +41,24 @@ export function ModelSuggestions({ title, suggestions, accepted, onChange, disab
                 {!s.applicable && <div className="text-muted">{ADVICE_ONLY}</div>}
               </div>
               {s.applicable && (
-                <button type="button" className={TOGGLE} aria-pressed={on} data-testid="model-suggestion-toggle"
+                <button type="button" className={on ? PRESSED : TOGGLE} aria-pressed={on} data-testid="model-suggestion-toggle"
                   disabled={disabled} onClick={() => toggle(s.id)}>
-                  {on ? 'Accepted' : 'Accept'}
+                  {on ? '✓ Accepted' : 'Accept'}
                 </button>
               )}
             </div>
           )
         }} />
       {applicable.length > 1 && (
-        <button type="button" className={`${TOGGLE} self-start`} data-testid="model-suggestions-accept-all"
-          disabled={disabled || folded || applicable.every(id => accepted.includes(id))}
-          title={folded ? 'Show all the suggestions first' : undefined}
-          onClick={() => onChange(applicable)}>
-          Accept all
-        </button>
+        <div className="flex items-center gap-2">
+          <button type="button" className={TOGGLE} data-testid="model-suggestions-accept-all"
+            disabled={disabled || folded || applicable.every(id => accepted.includes(id))}
+            aria-describedby={folded ? 'model-suggestions-accept-all-why' : undefined}
+            onClick={() => onChange(applicable)}>
+            Accept all
+          </button>
+          {folded && <span id="model-suggestions-accept-all-why" className="text-muted" data-testid="model-suggestions-accept-all-why">{FOLDED_REASON}</span>}
+        </div>
       )}
     </Section>
   )

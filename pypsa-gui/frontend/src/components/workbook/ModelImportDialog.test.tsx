@@ -122,6 +122,10 @@ describe('model import suggestions', () => {
     expect(summary()).toBe('No suggestions will be applied')
     await user.click(toggles()[0])
     expect(toggles()[0].getAttribute('aria-pressed')).toBe('true')
+    // Pressed reads as pressed beyond the attribute: its label and the accent style (UX 46).
+    expect(toggles().map(t => t.textContent)).toEqual(['✓ Accepted', 'Accept'])
+    expect(toggles()[0].className).toContain('border-accent')
+    expect(toggles()[1].className).not.toContain('border-accent')
     expect(summary()).toBe('1 suggestion will be applied')
     await user.click(toggles()[1])
     expect(summary()).toBe('2 suggestions will be applied')
@@ -146,7 +150,7 @@ describe('model import suggestions', () => {
     await user.click(toggles()[0])
     await user.click(toggles()[2])
     await user.click(screen.getByTestId('model-import-btn'))
-    await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Project created · 2 suggestions applied'))
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Created and opened ‘case14’ · 2 suggestions applied'))
     expect(modelImportApi.import).toHaveBeenCalledWith([FILE], 'a'.repeat(64), 'case14', ['s1', 's3'])
   })
 
@@ -156,8 +160,13 @@ describe('model import suggestions', () => {
     const user = mount()
     await screen.findByTestId('model-suggestions')
     expect((screen.getByTestId('model-suggestions-accept-all') as HTMLButtonElement).disabled).toBe(true)
+    // The reason is visible text, not a tooltip, and the button points to it.
+    expect(screen.getByTestId('model-suggestions-accept-all-why').textContent).toBe('Show all the suggestions first')
+    expect(screen.getByTestId('model-suggestions-accept-all').getAttribute('aria-describedby')).toBe('model-suggestions-accept-all-why')
+    expect(screen.getByTestId('model-suggestions-accept-all').getAttribute('title')).toBeNull()
     await user.click(screen.getByTestId('model-suggestions-list-toggle'))
     expect((screen.getByTestId('model-suggestions-accept-all') as HTMLButtonElement).disabled).toBe(false)
+    expect(screen.queryByTestId('model-suggestions-accept-all-why')).toBeNull()
     await user.click(screen.getByTestId('model-suggestions-accept-all'))
     expect(summary()).toBe('6 suggestions will be applied')
   })

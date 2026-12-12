@@ -19,4 +19,4 @@ const suggestions = (n: number) => (n === 1 ? '1 suggestion' : `${n} suggestions
 export const willApply = (n: number) => (n === 0 ? 'No suggestions will be applied' : `${suggestions(n)} will be applied`)
 /** The success toast once accepted suggestions were applied. */
 export const createdToast = (name: string, applied: number) =>
-  (applied > 0 ? `Project created · ${suggestions(applied)} applied` : `Created and opened ‘${name}’`)
+  (applied > 0 ? `Created and opened ‘${name}’ · ${suggestions(applied)} applied` : `Created and opened ‘${name}’`)
