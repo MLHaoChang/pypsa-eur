@@ -4,7 +4,7 @@
 // escalations, typed units, linked outputs) come from the options route, so
 // nothing here repeats the backend's closed lists.
 import type {
-  BusinessCaseOptions, BusinessCaseRefusal, LineItem, LineKind, LinkedOutput,
+  BusinessCaseConfig, BusinessCaseOptions, BusinessCaseRefusal, CaseDefault, LineItem, LineKind, LinkedOutput,
 } from '../../../api/businessCase'
 import VOLUME_GROUPS from './businessCaseVolumeGroups.json'
 
@@ -294,6 +294,46 @@ export function edited(line: LineItem, patch: Partial<LineItem>): LineItem {
   }
   if (changed) next.assumed = assumed
   return next
+}
+
+/** What a preset hands over (`GET /results/business_case/preset`): its lines and stamp, and kW per GPU. */
+export interface PresetCase {
+  inputs: { preset?: string | null; lines: LineItem[] }
+  kw_per_gpu?: number | null
+  kw_per_gpu_assumed?: CaseDefault | null
+}
+
+const STATED: [('price' | 'quantity'), ('price_by_year' | 'quantity_by_year')][] =
+  [['price', 'price_by_year'], ['quantity', 'quantity_by_year']]
+
+/** The one rule over values the case already holds, as the backend's `presets.keep_stated` (GK B P2 on
+ *  C#19): the preset fills what is empty or assumed; a value the user stated stays. A preset line whose
+ *  name, kind, unit and quantity source match a line of `old` keeps that line's stated price (with its
+ *  money year and per-year cells) and stated quantity (with its per-year cells). A stated kW per GPU
+ *  stays; an assumed or empty one takes the preset's, and a preset with none leaves the old one. Only
+ *  the lines, the preset stamp and kW per GPU move; every other case-level value stays. */
+export function keepStated(old: BusinessCaseConfig | null, preset: PresetCase): BusinessCaseConfig {
+  const before = new Map((old?.inputs.lines ?? []).map(l => [l.name, l]))
+  const lines = preset.inputs.lines.map(l => {
+    const o = before.get(l.name)
+    if (!o || o.kind !== l.kind || o.unit !== l.unit || o.quantity_source !== l.quantity_source) return l
+    let next: LineItem = { ...l, assumed: { ...(l.assumed ?? {}) } }
+    for (const [col, byYear] of STATED) {
+      if (o.assumed && col in o.assumed) continue
+      const cells = o[byYear] ?? {}
+      if (o[col] == null && !Object.keys(cells).length) continue
+      next = { ...next, [col]: o[col] ?? null, [byYear]: { ...cells } }
+      delete next.assumed![col]
+      if (col === 'price') next.money_year = o.money_year ?? null
+    }
+    return next
+  })
+  const stated = old?.kw_per_gpu != null && !old.kw_per_gpu_assumed
+  const kw = stated || preset.kw_per_gpu == null
+    ? { kw_per_gpu: old?.kw_per_gpu ?? null, kw_per_gpu_assumed: old?.kw_per_gpu_assumed ?? null }
+    : { kw_per_gpu: preset.kw_per_gpu, kw_per_gpu_assumed: preset.kw_per_gpu_assumed ?? null }
+  return { ...(old ?? {}), ...kw,
+           inputs: { ...(old?.inputs ?? {}), preset: preset.inputs.preset, lines } }
 }
 
 /** The kind's first category and a unit the source allows, when the kind changes. */

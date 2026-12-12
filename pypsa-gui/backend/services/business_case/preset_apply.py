@@ -389,10 +389,19 @@ def _rows(old: dict | None, new: dict, picked: str, stamp: str) -> list[dict]:
             )
         )
     for key in _KEPT:
-        if (old or {}).get(key) not in (None, {}):
-            rows.append(
-                _row([key], key.replace("_", " "), old[key], new.get(key), "kept", None)
-            )
+        was, now = (old or {}).get(key), new.get(key)
+        if was not in (None, {}) or now not in (None, {}):
+            change = "kept" if was == now else "set"
+            r = _row([key], key.replace("_", " "), was, now, change, None)
+            a = new.get(f"{key}_assumed") or {}
+            r["unit"] = a.get("unit") or ("kW/GPU" if key == "kw_per_gpu" else "")
+            rows.append(r)
+            if a:  # its source with the year first, as a line's default (GK B P3)
+                src = f"{a.get('source_year')}, assumed: {a.get('source')}"
+                rows.append(
+                    _row([f"{key}_assumed"], f"{key.replace('_', ' ')} source",
+                         None, src, change, None)
+                )
     b, a = (old or {}).get("break_even_line"), new.get("break_even_line")
     rows.append(
         _row(
@@ -445,6 +454,11 @@ def plan(args: dict) -> dict:
     )
     merged: dict[str, Any] = {k: v for k, v in (old or {}).items() if k != "inputs"}
     merged["inputs"] = inputs.model_dump(mode="json")
+    kw = P.kw_per_gpu(template_id, variant) if variant is not None else None
+    merged["kw_per_gpu"] = kw.value if kw else None
+    merged["kw_per_gpu_assumed"] = kw.model_dump(mode="json") if kw else None
+    # One rule with the card's Apply preset (GK B P2 on C#19): stated values stay.
+    merged = P.keep_stated(old, merged)
     # The stored lease-up is case-level, not the preset's: it stays (BC 15, GK B2 C7).
     stored = (old or {}).get("inputs") or {}
     if stored.get("volume_factor_by_year"):
@@ -505,6 +519,9 @@ def read_cell(row: dict, stored: dict | None):
     # The finance row states the project's own method; the apply never writes it.
     if path in (["preset"], ["defaults_pack"]) or path[:1] == ["finance"]:
         return row.get("new")
+    if path == ["kw_per_gpu_assumed"]:
+        a = (stored or {}).get("kw_per_gpu_assumed")
+        return a and f"{a.get('source_year')}, assumed: {a.get('source')}"
     if path[:2] == ["inputs", "lines"] and len(path) >= 3:
         line = _lines(stored).get(path[2])
         if line is None:

@@ -596,6 +596,9 @@ def apply_set(old: dict | None, patch) -> tuple[dict, dict[str, dict[tuple, str]
                 )
             if key == "kw_per_gpu":
                 new[key] = _set_number(key, cells)
+                # The user's value is stated: a preset's assumed record goes (C#19, P3).
+                if new.get("kw_per_gpu_assumed") and new[key] != (old or {}).get(key):
+                    new["kw_per_gpu_assumed"] = None
             elif cells is not None and not isinstance(cells, str):
                 _set_invalid("break_even_line names a revenue line, or null")
             else:

@@ -43,6 +43,7 @@ from models.business_case import (
     CATEGORY_STREAM,
     BusinessCaseInputs,
     BusinessCaseRefused,
+    CaseDefault,
 )
 from services import project_write_gate
 from services.finance.cashflow import STREAM_CLASS
@@ -76,6 +77,9 @@ class BusinessCaseConfig(BaseModel):
     #: kW of IT load per GPU, for the DC linked outputs that count GPUs. None: such a
     #: line reads `kw_per_gpu_missing`, never a default.
     kw_per_gpu: float | None = _FiniteGt0
+    #: Where `kw_per_gpu` came from when a preset filled it (coherence 19 AC3); None: the
+    #: user stated it, or it is unset. It must hold the value it describes.
+    kw_per_gpu_assumed: CaseDefault | None = None
     #: kWh per kg (lower heating value), for the H2 linked outputs in energy units.
     lhv_kwh_per_kg: float | None = _FiniteGt0
     #: The plant's capacity (asset → amount in `capacity_unit`) for revenue per unit of
@@ -87,6 +91,9 @@ class BusinessCaseConfig(BaseModel):
 
     @model_validator(mode="after")
     def _checked(self) -> BusinessCaseConfig:
+        a = self.kw_per_gpu_assumed
+        if a is not None and a.value != self.kw_per_gpu:
+            raise ValueError("kw_per_gpu_assumed describes another value than kw_per_gpu")
         for k, v in self.capacity.items():
             if not k or not math.isfinite(v) or v <= 0.0:
                 raise ValueError(f"capacity of {k} must be a finite amount above 0")

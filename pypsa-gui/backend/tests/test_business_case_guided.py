@@ -288,11 +288,14 @@ def test_the_result_names_what_to_ask_and_each_default_compactly(bc, template):
     asks = {
         (a.get("line") or a.get("setting"), a.get("column")) for a in result["to_ask"]
     }
-    assert ("GPU-hours", "price") in asks and ("kw_per_gpu", None) in asks
+    assert ("GPU-hours", "price") in asks and ("kw_per_gpu", None) not in asks
     assert ("IT hardware", "price") in asks and ("IT hardware", "quantity") in asks
     assert ("Insurance", "share") not in asks  # a default is offered, never asked
     assert result["assumed_total"] == len(result["assumed"]) >= 4
-    assert all("(2026; " in a for a in result["assumed"])
+    kw = [a for a in result["assumed"] if a.startswith("kW per GPU")]
+    assert kw == ["kW per GPU: 1.275 kW/GPU (2023; NVIDIA DGX H100 system datasheet: "
+                  "10.2 kW maximum for 8 GPUs, server …)"]
+    assert all("(2026; " in a for a in result["assumed"] if a not in kw)
     assert len(json.dumps(result, default=str)) < 4000, (
         "the tool's own part fits one result"
     )

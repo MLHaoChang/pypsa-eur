@@ -27,7 +27,7 @@ import VolumeFactorStrip from './BusinessCaseVolumeFactor'
 import {
   blankLine, edited, hintUnitWords, priceUnitWords, unitWords, linkedSource, OUTPUTS_REASON_WORDS,
   parsePaste, placeRefusals, placeValidation, provenanceDetail, provenanceOf,
-  KW_PER_GPU_FIELD, operatingYears, REFUSALS_REASON_WORDS, sourceKind, uniqueName, unitNotAllowed, unitsFor, VOLUME_FIELD,
+  keepStated, KW_PER_GPU_FIELD, operatingYears, REFUSALS_REASON_WORDS, sourceKind, uniqueName, unitNotAllowed, unitsFor, VOLUME_FIELD,
   takesDerating, takesVolumeClass, VOLUME_CLASS_OPTIONS, withKind, yearsOf, fractionToPct, pctToFraction, indexationUnusual, INDEXATION_SOFT_PCT,
   type Placed,
 } from './businessCaseModel'
@@ -380,7 +380,8 @@ export default function BusinessCaseLines() {
   // (`kw_per_gpu_missing` otherwise); asked here, beside the lines that need it.
   const needsKwPerGpu = (draft?.inputs.lines ?? []).some(l => l.unit === 'GPU_h' && sourceKind(l.quantity_source) === 'linked')
   const setKwPerGpu = (v: number | null) => {
-    setDraft(d => ({ ...(d ?? { inputs: { lines: [] } }), kw_per_gpu: v }))
+    // The user's value is stated: a preset's assumed record goes (C#19, P3).
+    setDraft(d => ({ ...(d ?? { inputs: { lines: [] } }), kw_per_gpu: v, kw_per_gpu_assumed: null }))
     setDirty(true); setRejected([]); setMessage(null)
   }
   const setVolumeFactor = (next: Record<string, number>, bad: Record<string, number> = vfBad) => {
@@ -446,9 +447,9 @@ export default function BusinessCaseLines() {
     try {
       const got = await businessCaseApi.getPreset(variant || undefined)
       if (!got.business_case) return
-      // Only the lines and the preset stamp: the case-level receivable days stay.
-      setDraft(d => ({ ...(d ?? {}), inputs: { ...(d?.inputs ?? {}), preset: got.business_case!.inputs.preset,
-                                                lines: got.business_case!.inputs.lines } }))
+      // The lines, the preset stamp and kW per GPU, under one rule with the chat's apply (GK B P2 on
+      // C#19): a value the user stated stays. The case-level receivable days stay too.
+      setDraft(d => keepStated(d, got.business_case!))
       setDirty(true); setRejected([]); setOpen(new Set())
       setMessage({ tone: 'ok', text: 'Preset applied. Review the lines, then save.' })
     } catch (e) {
@@ -723,6 +724,16 @@ export default function BusinessCaseLines() {
                         aria-invalid={kwBad ? true : undefined}
                         value={draft?.kw_per_gpu ?? null} onChange={setKwPerGpu} />
               <span>kW/GPU</span>
+              {draft?.kw_per_gpu != null && (() => {
+                // As a line's default (C#19, GK B P3): Assumed with its source and year on hover, else Stated.
+                const a = draft.kw_per_gpu_assumed
+                return (
+                  <span className={`rounded px-1 ${a ? 'bg-warn/15 text-warn' : 'bg-accent/10 text-accent'}`}
+                        title={a ? `kW per GPU: ${a.source}, ${a.source_year} (range ${a.range_low}–${a.range_high} ${a.unit})`
+                                 : 'Typed by you'}
+                        data-testid="bc-kw-provenance">{a ? 'Assumed' : 'Stated'}</span>
+                )
+              })()}
               <span className="text-muted">· the GPU-hour line takes its quantity from the model: this turns
                 the model's IT energy into GPU-hours (the power one GPU draws, with its share of the server)</span>
             </label>

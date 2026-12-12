@@ -231,6 +231,31 @@ describe('preset, add, save', () => {
     await waitFor(() => expect(api.putInputs).toHaveBeenCalled())
     expect(api.putInputs.mock.calls[0][0]!.inputs).toMatchObject({ receivable_days: 45, preset: 'eh_h2_hub.merchant@1' })
   })
+  it('a preset keeps a typed revenue price and fills kW per GPU as Assumed; an edit makes it Stated (C#19)', async () => {
+    const gpu: LineItem = { name: 'GPU-hours', kind: 'revenue', category: 'service_fee', unit: 'GPU_h',
+      quantity_source: 'linked:it_energy@1', escalation: 'opex' }
+    const kwa = { value: 1.275, unit: 'kW/GPU', source: 'NVIDIA DGX H100 system datasheet', source_year: 2023,
+                  range_low: 0.9, range_high: 1.85, status: 'assumed' as const }
+    mount(config({ ...gpu, price: 3.1 }))
+    api.getPreset.mockResolvedValue({ template_id: 'eh_datacenter', variants: OPTS.variants,
+      business_case: { inputs: { preset: 'eh_datacenter.gpu_cloud@1', lines: [gpu, CAPEX] },
+                       kw_per_gpu: 1.275, kw_per_gpu_assumed: kwa } })
+    fireEvent.click(await screen.findByRole('button', { name: 'Apply preset' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Replace' }))
+    await screen.findByText('Preset applied. Review the lines, then save.')
+    const field = screen.getByLabelText('kW per GPU') as HTMLInputElement
+    expect(field.value).toBe('1.275')
+    const pill = screen.getByTestId('bc-kw-provenance')
+    expect(pill.textContent).toBe('Assumed')
+    expect(pill.getAttribute('title')).toBe('kW per GPU: NVIDIA DGX H100 system datasheet, 2023 (range 0.9–1.85 kW/GPU)')
+    expect((screen.getByLabelText('Price, GPU-hours') as HTMLInputElement).value).toBe('3.1')
+    fireEvent.change(field, { target: { value: '1.4' } })
+    expect(screen.getByTestId('bc-kw-provenance').textContent).toBe('Stated')
+    api.putInputs.mockResolvedValue({ business_case: { ...config(gpu, CAPEX), kw_per_gpu: 1.4 }, digest: 'd2', status: 'ok' })
+    fireEvent.click(screen.getByRole('button', { name: 'Save the lines' }))
+    await waitFor(() => expect(api.putInputs).toHaveBeenCalled())
+    expect(api.putInputs.mock.calls[0][0]).toMatchObject({ kw_per_gpu: 1.4, kw_per_gpu_assumed: null })
+  })
   it('a linked line reads in words when the outputs are not offered, never the engine id', async () => {
     mount(config(H2), { outputs: null, outputs_reason: 'no_current_solve' })
     const src = await screen.findByLabelText('Quantity from, H2 sales') as HTMLSelectElement
