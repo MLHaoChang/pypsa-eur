@@ -623,6 +623,12 @@ def start_eh_study(
             if stale is not None:
                 raise _StaleImportCap(stale)
 
+    def keep_sidecars(digests) -> None:
+        """``on_sidecars``: the digests of the sidecars the study snapshotted,
+        the basis `edited_since` reads a later sidecar change against."""
+        with PyPSAService.get_solver_state_lock():
+            record["sidecar_digests"] = digests
+
     def fail(error: str) -> None:
         with PyPSAService.get_solver_state_lock():
             record.update(status="failed", report=None,
@@ -665,7 +671,7 @@ def start_eh_study(
                 on_solves=publish_solves,
                 on_copy_locked=take_revision,
                 source_ctx=study_ctx,
-                on_sidecars=lambda digests: record.__setitem__("sidecar_digests", digests),
+                on_sidecars=keep_sidecars,
                 **mc_kwargs,
             )
             pipeline = getattr(report, "pipeline", None)

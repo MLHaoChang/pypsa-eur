@@ -201,7 +201,9 @@ def edited_since(record, *, revision: int | None = None) -> bool | None:
         revision = dirty_state.revision()
     if int(revision) != captured:
         return True
-    if record.get("study") == "eh_study":
+    # The study record itself, not a campaign log entry of the same study
+    # (`campaign.record_entry`), which carries no report and no basis.
+    if record.get("study") == "eh_study" and "report" in record:
         return _eh_sidecars_changed(record)
     return False
 

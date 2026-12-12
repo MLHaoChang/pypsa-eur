@@ -340,6 +340,30 @@ def test_an_asset_write_after_the_study_reads_edited_on_both_routes(
     assert review == _tool(session_ctx(client))
 
 
+def test_an_island_save_after_the_study_reads_edited_on_every_reader(
+        client, install_network, monkeypatch, session_state, session_ctx):
+    """template-e2e 59 (GK A G1): an island save moves no edit counter, but
+    the study read the island sidecar, so its readers read it edited."""
+    import pathlib
+
+    from services.adequacy import grid_readiness as gr
+    from services.adequacy.island_config import SIDECAR_NAME
+
+    _done_study(client, install_network, monkeypatch, session_state, "island-after")
+    d = pathlib.Path(session_ctx(client).storage_dir)
+    assert session_state(client)["eh_study"]["sidecar_digests"] is not None
+    r0 = _rev(client)
+    study, review = _both(client)
+    assert study["edited_since_study"] is False
+    assert gr._active_study(d)[1] is False
+    (d / SIDECAR_NAME).write_text('{"edited": true}')
+    study, review = _both(client)
+    assert study["edited_since_study"] is True
+    assert review["edited_since_study"] is True
+    assert gr._active_study(d)[1] is True       # the readiness lole row's input
+    assert _rev(client) == r0
+
+
 def test_a_solve_after_the_study_is_stale_but_not_edited(
         client, install_network, monkeypatch, session_state, session_ctx):
     from services.adequacy.eh_report import EH_REPORT_STORE_KEY

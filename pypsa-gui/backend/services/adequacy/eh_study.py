@@ -1499,13 +1499,13 @@ def _run_eh_study(
         # save cannot tear them from the network they describe (te 59).
         snap, digests = front_runner._snapshot_sidecars(
             getattr(source_ctx, "storage_dir", None))
+        # Removed when the study ends, however it ends, from here on (GK A
+        # G4); the binding below is undone first (the stack unwinds in reverse).
+        if snap:
+            _cleanup.callback(shutil.rmtree, snap, ignore_errors=True)
         revision = dirty_state.revision(source_ctx) if source_ctx is not None else 0
         if on_copy_locked is not None:
             on_copy_locked(live)
-    # Removed when the study ends, however it ends (GK A G4); the binding
-    # below is undone first (the stack unwinds in reverse).
-    if snap:
-        _cleanup.callback(shutil.rmtree, snap, ignore_errors=True)
     # The copy is this study's alone now, so it is read outside the shared lock,
     # and every stage locks it with a lock of its own (template-e2e 12 (b)): a
     # solve holds the lock it is given for its whole build, solve and restore,

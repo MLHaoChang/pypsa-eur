@@ -210,6 +210,7 @@ def test_front_stage_reads_the_studys_snapshot(project, monkeypatch):
 def _record(d, digests, **kw):
     return {
         "study": "eh_study",
+        "report": None,
         "status": "done",
         "network_revision": 7,
         "project_dir": str(d) if d is not None else None,
@@ -231,7 +232,12 @@ def test_eh_record_reads_stale_after_a_sidecar_edit(project):
 def test_eh_record_without_a_basis_never_reads_fresh(project):
     _n, _live, d = project
     assert edited_since(_record(d, None), revision=7) is None  # saved, no basis
-    legacy = {"study": "eh_study", "status": "done", "network_revision": 7}
+    legacy = {
+        "study": "eh_study",
+        "status": "done",
+        "network_revision": 7,
+        "report": None,
+    }
     assert edited_since(legacy, revision=7) is None  # from before te 59
     assert edited_since(_record(None, None), revision=7) is False  # unsaved project
 
@@ -247,3 +253,11 @@ def test_readiness_input_reads_the_sidecar_edit_as_stale(project):
         assert gr._active_study(d)[1] is True
     finally:
         live.solver_state.pop("eh_study", None)
+
+
+def test_an_eh_campaign_entry_is_not_read_as_a_study_record(project):
+    """A campaign log entry of the EH study carries no basis and no report;
+    it reads by its revision alone, as before te 59."""
+    entry = {"study": "eh_study", "solves_charged": 3, "at": "t", "network_revision": 7}
+    assert edited_since(entry, revision=7) is False
+    assert edited_since(entry, revision=8) is True
