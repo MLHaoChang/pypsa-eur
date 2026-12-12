@@ -42,25 +42,41 @@ P_PV = 100.0  # MVA of the weak bus's GFL plant in the top-up case
 
 
 def _bess(bus, s):
-    return {"kind": "bess", "bus": bus, "p_mw": _v(s), "e_mwh": _v(2 * s), "s_mva": _v(s),
-            "k_sc": _v(1.2), "rx_sc": _v(0.1)}
+    return {
+        "kind": "bess",
+        "bus": bus,
+        "p_mw": _v(s),
+        "e_mwh": _v(2 * s),
+        "s_mva": _v(s),
+        "k_sc": _v(1.2),
+        "rx_sc": _v(0.1),
+    }
 
 
 def _campus(**bess):
     spec = _spec(caps=())
-    spec["campus"]["units"].update({uid: _bess(bus, s) for uid, (bus, s) in bess.items()})
+    spec["campus"]["units"].update(
+        {uid: _bess(bus, s) for uid, (bus, s) in bess.items()}
+    )
     return build_campus(spec)
 
 
 def _hourly(campus, periods=(2030,), off=()):
     """Every unit built in every period, except ``off`` ({period: unit ids not built})."""
     off = dict(off)
-    return pd.DataFrame([
-        {"unit_id": u, "period": p, "hour": 0,
-         "p_mw": -5.0 if campus.units.at[u, "kind"] == "load" else 1.0,
-         "status": 0 if u in off.get(p, ()) else 1}
-        for p in periods for u in campus.units.index
-    ])
+    return pd.DataFrame(
+        [
+            {
+                "unit_id": u,
+                "period": p,
+                "hour": 0,
+                "p_mw": -5.0 if campus.units.at[u, "kind"] == "load" else 1.0,
+                "status": 0 if u in off.get(p, ()) else 1,
+            }
+            for p in periods
+            for u in campus.units.index
+        ]
+    )
 
 
 def _units(campus, pv_mva=None):
@@ -71,13 +87,25 @@ def _units(campus, pv_mva=None):
         mva = float(row["s_mva"])
         if uid == "PV" and pv_mva is not None:
             mva = pv_mva
-        out.append(gcs.Unit(id=str(uid), kind=row["kind"], bus=str(row["bus"]), mva=mva,
-                            k_gfm_min=1.0 if row["kind"] == "bess" else None))
+        out.append(
+            gcs.Unit(
+                id=str(uid),
+                kind=row["kind"],
+                bus=str(row["bus"]),
+                mva=mva,
+                k_gfm_min=1.0 if row["kind"] == "bess" else None,
+            )
+        )
     return out
 
 
 def _rerun(campus, hourly=None, buses=("MV1", "MV2", "GRID")):
-    return campus_rerun(campus, _hourly(campus) if hourly is None else hourly, _units(campus), list(buses))
+    return campus_rerun(
+        campus,
+        _hourly(campus) if hourly is None else hourly,
+        _units(campus),
+        list(buses),
+    )
 
 
 # --- S1: DC 11 unchanged by the split -----------------------------------------
@@ -93,7 +121,9 @@ DC11_DIGEST = {
 @pytest.mark.parametrize("extra_bus", [False, True])
 def test_dc11_strength_is_byte_identical_to_master(extra_bus):
     per, groups, method, notes = _strength(_spec(extra_bus=extra_bus))
-    text = per.to_csv(index=False) + groups.to_csv(index=False) + method + "|".join(notes)
+    text = (
+        per.to_csv(index=False) + groups.to_csv(index=False) + method + "|".join(notes)
+    )
     assert hashlib.sha256(text.encode()).hexdigest() == DC11_DIGEST[extra_bus]
 
 
@@ -113,7 +143,9 @@ def test_with_no_gfm_the_rerun_is_dc11_s_fault_level_and_kept_gfl_sgens_add_noth
 def test_a_same_bus_gfm_unit_credits_k_times_its_rating():
     rerun = _rerun(_campus(B1=("MV2", S_B1)))[0]
     assert rerun({"B1": 1.0})["MV2"] - rerun({})["MV2"] == pytest.approx(S_B1, rel=1e-6)
-    assert rerun({"B1": 1.5})["MV2"] - rerun({})["MV2"] == pytest.approx(1.5 * S_B1, rel=1e-6)
+    assert rerun({"B1": 1.5})["MV2"] - rerun({})["MV2"] == pytest.approx(
+        1.5 * S_B1, rel=1e-6
+    )
 
 
 def test_a_remote_gfm_unit_credits_its_transfer_ratio_only():
@@ -194,8 +226,11 @@ def test_the_top_up_stops_at_the_first_set_that_holds_with_any_gfm_unit_out():
         return rerun(gfm)
 
     units = _units(campus, pv_mva=110.0)
-    strength = {"MV1": gcs.BusStrength(SK_MV1_WORST, 0.0), "MV2": gcs.BusStrength(SK_MV2, 0.0),
-                "GRID": gcs.BusStrength(1000.0, 0.0)}
+    strength = {
+        "MV1": gcs.BusStrength(SK_MV1_WORST, 0.0),
+        "MV2": gcs.BusStrength(SK_MV2, 0.0),
+        "GRID": gcs.BusStrength(1000.0, 0.0),
+    }
     prop = gcs.propose(units, strength, poc="GRID", rerun=counted)
     modes = prop.rows.set_index("unit")["mode"]
     assert modes["B1"].startswith("gfm") and modes["B2"].startswith("gfm")
@@ -240,19 +275,33 @@ def _digest(obj):
 
 def test_the_campus_and_its_net_are_not_changed():
     campus = _campus(B1=("MV2", S_B1))
-    before = (_digest(campus.units), _digest(campus.net.sgen), _digest(campus.net.bus),
-              _digest(campus.net.trafo), _digest(campus.net.ext_grid))
+    before = (
+        _digest(campus.units),
+        _digest(campus.net.sgen),
+        _digest(campus.net.bus),
+        _digest(campus.net.trafo),
+        _digest(campus.net.ext_grid),
+    )
     keep = copy.deepcopy(campus.net.sgen)
     rerun, _ = _rerun(campus)
     rerun({"B1": 1.0})
-    after = (_digest(campus.units), _digest(campus.net.sgen), _digest(campus.net.bus),
-             _digest(campus.net.trafo), _digest(campus.net.ext_grid))
+    after = (
+        _digest(campus.units),
+        _digest(campus.net.sgen),
+        _digest(campus.net.bus),
+        _digest(campus.net.trafo),
+        _digest(campus.net.ext_grid),
+    )
     assert after == before
     pd.testing.assert_frame_equal(campus.net.sgen, keep)
 
 
 def test_a_run_s_files_are_not_changed(sized):  # noqa: F811
-    before = {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in sized.iterdir() if p.is_file()}
+    before = {
+        p.name: hashlib.sha256(p.read_bytes()).hexdigest()
+        for p in sized.iterdir()
+        if p.is_file()
+    }
     campus = campus_study.load_run_campus(sized)
     units = _units(campus)
     buses = sorted({u.bus for u in units})
@@ -260,5 +309,23 @@ def test_a_run_s_files_are_not_changed(sized):  # noqa: F811
     got = rerun({u.id: 1.0 for u in units if u.kind == "bess"})
     assert set(got) == set(buses) and all(v > 0 for v in got.values())
     assert lines == [RERUN_PERIODS_LINE]  # the sized run has two periods
-    after = {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in sized.iterdir() if p.is_file()}
+    after = {
+        p.name: hashlib.sha256(p.read_bytes()).hexdigest()
+        for p in sized.iterdir()
+        if p.is_file()
+    }
     assert after == before
+
+
+def test_a_unit_the_net_does_not_carry_is_left_out_and_buses_are_read_once():
+    """
+    A unit with no sgen in the period's net (``here``) is neither judged nor credited; a bus
+    named twice, or not as a string, is read once.
+    """
+    campus = _campus(B1=("MV2", S_B1))
+    ghost = gcs.Unit(id="GHOST", kind="pv", bus="MV1", mva=5.0)
+    rerun, _ = campus_rerun(
+        campus, _hourly(campus), [*_units(campus), ghost], ["MV1", "MV1", "MV2"]
+    )
+    base, _ = _rerun(campus, buses=("MV1", "MV2"))
+    assert rerun({"B1": 1.0}) == base({"B1": 1.0})

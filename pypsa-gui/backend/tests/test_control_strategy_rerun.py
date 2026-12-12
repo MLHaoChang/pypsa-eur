@@ -176,3 +176,37 @@ def test_an_unreadable_input_is_a_422(ran, broken):
     with pytest.raises(HTTPException) as got:
         cst.proposal(ran)
     assert got.value.status_code == 422
+
+
+def test_a_contract_refusal_inside_a_rerun_call_is_a_422_never_cached(ran, monkeypatch):
+    from gridspine.drivers import campus_study as gcd
+
+    def builds(run, units, buses):
+        def rerun(gfm):
+            raise ce.ContractError("no finite fault level at ['MV'] in any case")
+
+        return rerun, []
+
+    monkeypatch.setattr(gcd, "strength_rerun_campus", builds)
+    for _ in range(2):
+        with pytest.raises(HTTPException) as got:
+            cst.proposal(ran)
+        assert (
+            got.value.status_code == 422 and "no finite fault level" in got.value.detail
+        )
+
+
+def test_the_cache_keeps_the_last_runs_and_drops_the_oldest(monkeypatch):
+    keys = [(f"run{i}",) for i in range(cst._RERUNS_KEEP + 1)]
+    monkeypatch.setattr(cst, "_rerun_key", lambda run, units, buses: keys[run])
+
+    from gridspine.drivers import campus_study as gcd
+
+    monkeypatch.setattr(
+        gcd, "strength_rerun_campus", lambda run, units, buses: (None, [])
+    )
+    for i in range(cst._RERUNS_KEEP):
+        cst._rerun(i, [], "PCC")
+    assert list(cst._RERUNS) == keys[: cst._RERUNS_KEEP]
+    cst._rerun(cst._RERUNS_KEEP, [], "PCC")
+    assert list(cst._RERUNS) == keys[1:]
