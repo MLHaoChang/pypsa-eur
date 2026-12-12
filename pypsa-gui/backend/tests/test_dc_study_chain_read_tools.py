@@ -399,3 +399,75 @@ def test_the_whole_fmeca_is_the_routes_byte_for_byte(rbd_network):
     assert len(route["rows"]) <= 50 and len(route["spofs"]) <= 50
     extra = {"rows_total", "rows_shown", "spof_total", "truncation", "workbook_url"}
     assert _canon({k: v for k, v in got.items() if k not in extra}) == _canon(route)
+
+
+# --- guards the mutant run (A8) found untested --------------------------------
+
+
+@pytest.mark.parametrize("tool", ("get_study_chain", "get_study_chain_assumptions"))
+def test_a_project_without_a_marker_names_no_template(world, tool):
+    (world["path"] / "eh_template.json").unlink(missing_ok=True)
+    err = _refusal(world, tool)
+    assert err["error_kind"] == "not_a_dc_project"
+    assert "this project's template is none" in err["message"]
+
+
+@pytest.mark.parametrize("tool", ("get_study_chain", "get_study_chain_assumptions"))
+def test_an_unreadable_marker_is_not_read_as_no_template(world, tool):
+    (world["path"] / "eh_template.json").write_text("{not json")
+    assert _refusal(world, tool)["error_kind"] == "study_chain_unreadable"
+
+
+@pytest.mark.parametrize("tool", TOOLS)
+def test_a_project_refusal_other_than_404_passes_unchanged(dc, monkeypatch, tool):
+    from fastapi import HTTPException
+
+    def refuse():
+        raise HTTPException(403, {"error_kind": "project_access_denied", "message": "no"})
+
+    monkeypatch.setattr(chat_tools, "_report_project", refuse)
+    err = _refusal(dc, tool)
+    assert (err["error_kind"], err["message"]) == ("project_access_denied", "no")
+
+
+def _fmeca_raises(dc, monkeypatch, exc):
+    import routers.results as res
+    from fastapi import HTTPException
+    from services.chat_dispatchers.study_chain_reads import get_fmeca
+    from services.pypsa_service import PyPSAService
+
+    def refuse():
+        raise exc
+
+    monkeypatch.setattr(res, "_fmeca_payload", refuse)
+    chat_tools.set_acting_user(dc["viewer"])
+    binding = PyPSAService.bind_request_context(dc["ctx"])
+    try:
+        with pytest.raises(HTTPException) as got:
+            get_fmeca()
+    finally:
+        PyPSAService.reset_request_context(binding)
+    return got.value
+
+
+@pytest.mark.parametrize(
+    "status,detail",
+    [(409, "busy"), (422, {"error_kind": "invalid_tool_args", "message": "m"})],
+)
+def test_only_an_untyped_422_is_fmeca_unavailable(dc, monkeypatch, status, detail):
+    from fastapi import HTTPException
+
+    got = _fmeca_raises(dc, monkeypatch, HTTPException(status, detail))
+    assert (got.status_code, got.detail) == (status, detail)
+
+
+def test_spofs_at_the_cap_are_no_truncation(rbd_network, monkeypatch):
+    import routers.results as res
+    from services.chat_dispatchers.study_chain_reads import FMECA_SPOF_CAP, FMECA_TOP_MAX
+
+    real = res._fmeca_payload
+    at_cap = [f"unit{i}" for i in range(FMECA_SPOF_CAP)]
+    monkeypatch.setattr(res, "_fmeca_payload", lambda: {**real(), "spofs": at_cap})
+    got = _result(rbd_network, "get_fmeca", {"top": FMECA_TOP_MAX})
+    assert got["rows_total"] <= FMECA_TOP_MAX
+    assert got["spofs"] == at_cap and got["truncation"] is None
