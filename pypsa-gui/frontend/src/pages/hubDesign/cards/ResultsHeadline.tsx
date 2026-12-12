@@ -186,6 +186,8 @@ export function ReliabilityBullet({ lole, target, ci: range, stale, freshnessUnk
   // The goal is the user's own number: written as the tile's basis writes it ("the goal is 3 h/yr").
   const goalWords = (v: number) => `${Number(v.toPrecision(6))} h/yr`
   const pass = target != null && lole <= target
+  // A goal near the axis start: its tick takes the unit, the 0 tick steps aside.
+  const goalNearZero = target != null && target / top < 0.2
   // A range that rounds to one value says nothing: it is left out, line and words.
   const ci = range && words(range[0]) !== words(range[1]) ? range : null
   const title = target != null
@@ -229,12 +231,17 @@ export function ReliabilityBullet({ lole, target, ci: range, stale, freshnessUnk
               style={{ left: x(target) }} />
           )}
         </div>
-        <div className="relative mt-1 h-3" aria-hidden="true" style={CHART_TICK}>
-          <span className="absolute left-0">0</span>
+        {/* DC COH 03: the goal tick carries the goal as the title writes it; the
+            axis end (a margin past the largest figure) is not labelled, so no
+            second figure reads as the goal. The 0 tick carries the axis unit (UX #1342);
+            a goal near zero drops it, and the goal tick carries the unit instead. */}
+        <div data-testid="hub-results-reliability-ticks" className="relative mt-1 h-3" aria-hidden="true" style={CHART_TICK}>
+          {!goalNearZero && <span className="absolute left-0">0 h/yr</span>}
           {target != null && (
-            <span className="absolute -translate-x-1/2 whitespace-nowrap" style={{ left: x(target) }}>Goal</span>
+            <span data-testid="hub-results-reliability-goal-tick"
+              className={`absolute whitespace-nowrap ${goalNearZero ? '' : '-translate-x-1/2'}`}
+              style={{ left: x(target) }}>Goal {goalWords(target)}</span>
           )}
-          <span className="absolute right-0">{words(top)}</span>
         </div>
         {ci && (
           <p data-testid="hub-results-reliability-ci-words" className="mt-1 text-[10.5px] text-muted">

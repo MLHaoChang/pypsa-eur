@@ -314,6 +314,19 @@ describe('ReliabilityBullet', () => {
     expect(frame.textContent).toContain('Expected shortfall (h/yr) · lower is better')
     expect(frame.textContent).toContain('Goal')
   })
+  it('the goal tick carries the goal as the title writes it, and no other number (DC COH 03)', () => {
+    render(<ReliabilityBullet lole={0.6} target={3} ci={null} stale={false} />)
+    const ticks = screen.getByTestId('hub-results-reliability-ticks')
+    expect(screen.getByTestId('hub-results-reliability-goal-tick').textContent).toBe('Goal 3 h/yr')
+    // The axis end (1.2 × the goal) read as a second goal figure.
+    expect(ticks.textContent).not.toMatch(/3\.6/)
+    // The axis names its unit (UX #1342).
+    expect(ticks.textContent).toBe('0 h/yrGoal 3 h/yr')
+  })
+  it('a goal close to zero drops the 0 tick rather than overlap it', () => {
+    render(<ReliabilityBullet lole={40} target={3} ci={null} stale={false} />)
+    expect(screen.getByTestId('hub-results-reliability-ticks').textContent).toBe('Goal 3 h/yr')
+  })
   it('a zero shortfall still draws a mark, and reads as the tile does', () => {
     render(<ReliabilityBullet lole={0} target={3} ci={null} stale={false} />)
     expect(screen.getByTestId('hub-results-reliability-bar').style.minWidth).toBe('3px')

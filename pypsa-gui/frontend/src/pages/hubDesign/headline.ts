@@ -2,7 +2,7 @@
 // numbers are the review's — `summary` / `findings[*].evidence`, read by
 // `review_report` from the report — and the report's own `mc_lole_h`; nothing
 // is re-computed here, only rounded for reading.
-import type { EhReferenceDesignReport, EhReview } from '../../api/simulation'
+import type { EhFeederBound, EhReferenceDesignReport, EhReview } from '../../api/simulation'
 import { certificationHeadline, certificationPayload, fmeaTopRows } from '../results/EhReferenceDesignPanel'
 import { displayName } from '../../utils/displayName'
 import { verdictWord } from './verdictWords'
@@ -71,6 +71,43 @@ function belowFloor(report: EhReferenceDesignReport | null, target: number): str
     : `${verdictWord('inconclusive')}: ${seen}, and a ${g(target)} h/yr goal allows none. Allow some shortfall (${where}) to decide it.`
 }
 
+/** Asset names with "the" before each; the names are the user's own, so
+ *  their case is kept (UX 46). */
+const withThe = (ids: string[]): string => ids.map((x) => `the ${displayName(x)}`).join(' and ')
+const capitalised = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1)
+
+/** DC COH 03: a verdict held by a feeder bound leads with the measure the
+ *  tile shows (expected over the year), rounded as it is read; the bound
+ *  follows as what it is, hours of that expectation the study did not
+ *  resolve (GK A 51), in short sentences (UX 46). */
+function feederHeld(fb: EhFeederBound, lole: number | null, target: number): string {
+  const shown = lole == null ? null : Number(lole.toFixed(1))
+  const expectedClause = lole == null || shown == null ? `${verdictWord('inconclusive')}.`
+    : `${verdictWord('inconclusive')}: ${lole < 0.05 ? 'no shortfall expected'
+      : `about ${lole.toFixed(1)} h/yr of shortfall expected`}, ${shown <= target ? 'under' : 'over'} the ${g(target)} h/yr goal.`
+  const pk = fb.pockets ?? []
+  if (!pk.length) {
+    return `${expectedClause} ${capitalised(withThe(fb.chained ?? []))} reaches a must-stay-on bus only through a bus with no supply of its own, which this check cannot bound. A feeder straight from a supplied bus would settle it.`
+  }
+  const buses = withThe(pk.flatMap((p) => p.buses))
+  const feeders = withThe(pk.flatMap((p) => p.feeders))
+  // A pocket with no recorded bound has no number: never "up to 0.0 h/yr" (GK A 52 N1).
+  const bounds = pk.map((p) => num(p.bound_h_per_year))
+  const amount = bounds.every((b) => b != null)
+    ? `up to ${bounds.reduce((a: number, b) => a + (b ?? 0), 0).toFixed(1)} h/yr` : 'hours'
+  const unresolved = `${expectedClause} ${capitalised(buses)}, behind ${feeders}, could add ${amount} that the study did not resolve`
+  // GK R2: a feeder without outage data is taken as always out; its data
+  // is the first thing that would settle it.
+  const unread = [...new Set(pk.flatMap((p) => p.no_data ?? []))]
+  if (unread.length === 1) {
+    return `${unresolved}. ${capitalised(withThe(unread))}'s outage rate is not known, so it is taken as always out. Outage data for ${withThe(unread)}, a second feeder, or a more reliable one would settle it.`
+  }
+  if (unread.length > 1) {
+    return `${unresolved}. The outage rates of ${withThe(unread)} are not known, so they are taken as always out. Outage data for them, a second feeder, or a more reliable one would settle it.`
+  }
+  return `${unresolved}, not counting ${pk.length > 1 ? 'their' : 'its'} own backup. A second feeder, or a more reliable one, would settle it.`
+}
+
 export function headline(review: OkReview, report: EhReferenceDesignReport | null): string {
   const s = review.summary ?? {}
   const verdict = typeof s.verdict === 'string' ? s.verdict : null
@@ -83,24 +120,7 @@ export function headline(review: OkReview, report: EhReferenceDesignReport | nul
   // GK A F6': a pass held back by a must-stay-on bus behind one feeder is
   // not a sampling question; more runs would not settle it.
   const fb = s.feeder_bound
-  if (verdict === 'inconclusive' && fb && target != null) {
-    const names = (xs: string[]) => xs.map(displayName).join(' and ')
-    const pk = fb.pockets ?? []
-    if (pk.length) {
-      const buses = names(pk.flatMap((p) => p.buses))
-      const feeders = pk.flatMap((p) => p.feeders)
-      const bound = pk.reduce((a, p) => a + (num(p.bound_h_per_year) ?? 0), 0)
-      const cut = `${verdictWord('inconclusive')}: ${buses} could be cut off up to ${bound.toFixed(1)} h/yr while ${names(feeders)} ${feeders.length > 1 ? 'are' : 'is'} out`
-      // GK R2: a feeder without outage data is taken as always out; its data
-      // is the first thing that would settle it.
-      const unread = [...new Set(pk.flatMap((p) => p.no_data ?? []))]
-      if (unread.length) {
-        return `${cut}, against the ${g(target)} h/yr goal. ${names(unread)}'s outage rate${unread.length > 1 ? 's are' : ' is'} not known, so ${unread.length > 1 ? 'they are' : 'it is'} taken as always out. Outage data for ${names(unread)}, a second feeder or a more reliable one would settle it.`
-      }
-      return `${cut} (${pk.length > 1 ? 'their' : 'its'} own backup not counted), over the ${g(target)} h/yr goal: a second feeder or a more reliable one would settle it.`
-    }
-    return `${verdictWord('inconclusive')}: ${names(fb.chained ?? [])} reaches a must-stay-on bus only through a bus with no supply of its own, which this check cannot bound: a feeder straight from a supplied bus would settle it.`
-  }
+  if (verdict === 'inconclusive' && fb && target != null) return feederHeld(fb, lole, target)
   // template-e2e 21: a goal under the smallest shortfall the run can show is
   // not a straddle; more runs settle it only up to the stated count.
   const floorLine = verdict === 'inconclusive' && target != null ? belowFloor(report, target) : null

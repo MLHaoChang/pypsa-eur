@@ -106,9 +106,60 @@ describe('headline (§5.5)', () => {
       feeder_bound: { pockets: [{ buses: ['it_bus'], feeders: ['site_transformer'],
         bound_h_per_year: 43.8 }], chained: [] } })
     const text = headline(rv, r)
-    expect(text).toMatch(/^Not decided: IT bus could be cut off up to 43\.8 h\/yr while Site transformer is out/)
-    expect(text).toMatch(/second feeder/)
+    // DC COH 03: the sentence leads with the tile's measure (expected over the
+    // year); the feeder bound follows as hours the study did not resolve (GK A 51).
+    expect(text).toBe('Not decided: about 15.0 h/yr of shortfall expected, under the 25 h/yr goal. '
+      + 'The IT bus, behind the Site transformer, could add up to 43.8 h/yr that the study did not resolve, '
+      + 'not counting its own backup. A second feeder, or a more reliable one, would settle it.')
     expect(text).not.toMatch(/straddles|simulation runs|it_bus/)
+  })
+
+  it('a feeder-held verdict with no expected shortfall says so before the bound (DC COH 03)', () => {
+    const rv = review({ verdict: 'inconclusive', mc_lole_h_per_year: 0.01, target_lole_h: 3,
+      feeder_bound: { pockets: [{ buses: ['it_bus'], feeders: ['a', 'b'], bound_h_per_year: 2 }], chained: [] } })
+    expect(headline(rv, report())).toMatch(
+      /^Not decided: no shortfall expected, under the 3 h\/yr goal\. The IT bus, behind the A and the B, could add up to 2\.0 h\/yr that the study did not resolve/)
+  })
+
+  it('a feeder-held verdict without an expected figure opens with the bound alone', () => {
+    const rv = review({ verdict: 'inconclusive', target_lole_h: 3,
+      feeder_bound: { pockets: [{ buses: ['it_bus'], feeders: ['f'], bound_h_per_year: 5 }], chained: [] } })
+    expect(headline(rv, report())).toMatch(/^Not decided\. The IT bus, behind the F, could add up to 5\.0 h\/yr that the study did not resolve/)
+  })
+
+  it('two feeders without data: one plural sentence, never a split possessive', () => {
+    const rv = review({ verdict: 'inconclusive', mc_lole_h_per_year: 0, target_lole_h: 3,
+      feeder_bound: { pockets: [{ buses: ['crit'], feeders: ['fa', 'fb'], no_data: ['fa', 'fb'],
+        bound_h_per_year: 8760 }], chained: [] } })
+    expect(headline(rv, report())).toMatch(/\. The outage rates of the Fa and the Fb are not known, so they are taken as always out\. Outage data for them, /)
+  })
+
+  it('a pocket without a recorded bound gives no number, never "up to 0.0 h/yr" (GK A 52 N1)', () => {
+    const rv = review({ verdict: 'inconclusive', mc_lole_h_per_year: 0.6, target_lole_h: 3,
+      feeder_bound: { pockets: [{ buses: ['it_bus'], feeders: ['f'], bound_h_per_year: 5 },
+        { buses: ['b2'], feeders: ['g'] }], chained: [] } } as never)
+    const text = headline(rv, report())
+    expect(text).toMatch(/The IT bus and the B2, behind the F and the G, could add hours that the study did not resolve/)
+    expect(text).not.toMatch(/0\.0 h\/yr|up to/)
+  })
+
+  it('two pockets with their bounds: "their own backup" (GK B 94)', () => {
+    const rv = review({ verdict: 'inconclusive', mc_lole_h_per_year: 0.6, target_lole_h: 3,
+      feeder_bound: { pockets: [{ buses: ['it_bus'], feeders: ['f'], bound_h_per_year: 2 },
+        { buses: ['b2'], feeders: ['g'], bound_h_per_year: 3 }], chained: [] } })
+    expect(headline(rv, report())).toMatch(/could add up to 5\.0 h\/yr that the study did not resolve, not counting their own backup\. A second feeder/)
+  })
+
+  it('under or over is read on the figure as shown', () => {
+    const rv = review({ verdict: 'inconclusive', mc_lole_h_per_year: 3.04, target_lole_h: 3,
+      feeder_bound: { pockets: [{ buses: ['it_bus'], feeders: ['f'], bound_h_per_year: 5 }], chained: [] } })
+    expect(headline(rv, report())).toMatch(/^Not decided: about 3\.0 h\/yr of shortfall expected, under the 3 h\/yr goal\. /)
+  })
+
+  it('an expected figure over the goal says over, not under', () => {
+    const rv = review({ verdict: 'inconclusive', mc_lole_h_per_year: 4, target_lole_h: 3,
+      feeder_bound: { pockets: [{ buses: ['it_bus'], feeders: ['f'], bound_h_per_year: 5 }], chained: [] } })
+    expect(headline(rv, report())).toMatch(/^Not decided: about 4\.0 h\/yr of shortfall expected, over the 3 h\/yr goal\. /)
   })
 
   it('a bound held by a feeder without outage data asks for its data (GK R2)', () => {
@@ -117,15 +168,16 @@ describe('headline (§5.5)', () => {
         bound_h_per_year: 8760 }], chained: [] } })
     const text = headline(rv, report())
     // UX 2 (4): cause first, no bracket, three sentences.
-    expect(text).toBe('Not decided: Crit could be cut off up to 8760.0 h/yr while Crit feeder is out, '
-      + 'against the 3 h/yr goal. Crit feeder\'s outage rate is not known, so it is taken as always out. '
-      + 'Outage data for Crit feeder, a second feeder or a more reliable one would settle it.')
+    expect(text).toBe('Not decided: no shortfall expected, under the 3 h/yr goal. '
+      + 'The Crit, behind the Crit feeder, could add up to 8760.0 h/yr that the study did not resolve. '
+      + 'The Crit feeder\'s outage rate is not known, so it is taken as always out. '
+      + 'Outage data for the Crit feeder, a second feeder, or a more reliable one would settle it.')
   })
 
   it('inconclusive held by a chained feeder says it cannot be bounded', () => {
     const rv = review({ verdict: 'inconclusive', mc_lole_h_per_year: 1, target_lole_h: 3,
       feeder_bound: { pockets: [], chained: ['crit_feeder'] } })
-    expect(headline(rv, report())).toMatch(/^Not decided: Crit feeder reaches .* cannot bound/)
+    expect(headline(rv, report())).toMatch(/^Not decided: about 1\.0 h\/yr of shortfall expected, under the 3 h\/yr goal\. The Crit feeder reaches .* cannot bound\. A feeder straight from a supplied bus would settle it\.$/)
   })
 
   it('pass: one decimal, under the goal', () => {

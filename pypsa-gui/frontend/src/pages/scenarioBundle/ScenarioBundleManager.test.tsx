@@ -153,6 +153,16 @@ describe('overrides', () => {
     await waitFor(() => expect(scenarioBundleApi.setOverrides).toHaveBeenCalledTimes(1))
     expect(scenarioBundleApi.setOverrides).toHaveBeenCalledWith('site', 2, { load_growth: 2, availability_target: 0.99 })
   })
+  it('the availability target shows its h/yr equivalent, as the Goal reads shortfall (DC COH 03)', async () => {
+    mount()
+    expect((await screen.findByTestId('bundle-2-availability_target-hours')).textContent).toBe('About 87.6 h/yr unavailable')
+    fireEvent.change(screen.getByTestId('bundle-2-availability_target'), { target: { value: '99.99' } })
+    expect(screen.getByTestId('bundle-2-availability_target-hours').textContent).toBe('About 0.876 h/yr unavailable')
+    fireEvent.change(screen.getByTestId('bundle-2-availability_target'), { target: { value: '' } })
+    expect(screen.queryByTestId('bundle-2-availability_target-hours')).toBeNull()
+    fireEvent.change(screen.getByTestId('bundle-2-availability_target'), { target: { value: '120' } })
+    expect(screen.queryByTestId('bundle-2-availability_target-hours')).toBeNull()
+  })
   it('opens a refusal with the field label, never the key', async () => {
     vi.mocked(scenarioBundleApi.setOverrides).mockRejectedValue({
       response: { status: 422, data: { detail: { error_kind: 'x', message: "load_growth 9 is outside 0.5 to 3.0" } } },

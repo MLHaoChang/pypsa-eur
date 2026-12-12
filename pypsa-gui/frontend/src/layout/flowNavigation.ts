@@ -233,12 +233,20 @@ export function openSolveStrategy(from?: string): void {
  *  or Expert's Solver settings › Network, scrolled to the Reliability block.
  *  Never flips the mode; Back returns to the view it left. */
 export function openReliabilityGoal(): void {
-  withReturn(null, () => {
-    const ui = useUIStore.getState()
-    ui.requestSolverBlock('goal')
-    if (ui.uiMode === 'guided') openSectionInGuided('scenarios')
-    else openSectionInExpert('scenarios')
-  })
+  withReturn(null, openGoalNow)
+}
+
+/** As `openReliabilityGoal`, with the Back pill naming the view it left
+ *  (DC COH 03: "Back to Cost, reliability and CO₂ front"). */
+export function openReliabilityGoalFrom(backLabel: string): void {
+  withReturn(null, openGoalNow, false, backLabel)
+}
+
+function openGoalNow(): void {
+  const ui = useUIStore.getState()
+  ui.requestSolverBlock('goal')
+  if (ui.uiMode === 'guided') openSectionInGuided('scenarios')
+  else openSectionInExpert('scenarios')
 }
 
 /** Show the "Cover the loss of a unit" inputs (DC chain 22): Expert's Solver
