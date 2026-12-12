@@ -319,13 +319,14 @@ export function keepStated(old: BusinessCaseConfig | null, preset: PresetCase): 
   const lines = preset.inputs.lines.map(l => {
     const o = before.get(l.name)
     if (!o || o.kind !== l.kind || o.unit !== l.unit || o.quantity_source !== l.quantity_source) return l
-    let next: LineItem = { ...l, assumed: { ...(l.assumed ?? {}) } }
+    // A line without an assumed record keeps none, as `keep_stated` does: one apply, one config.
+    let next: LineItem = l.assumed ? { ...l, assumed: { ...l.assumed } } : { ...l }
     for (const [col, byYear] of STATED) {
       if (o.assumed && col in o.assumed) continue
       const cells = o[byYear] ?? {}
       if (o[col] == null && !Object.keys(cells).length) continue
       next = { ...next, [col]: o[col] ?? null, [byYear]: { ...cells } }
-      delete next.assumed![col]
+      if (next.assumed) delete next.assumed[col]
       if (col === 'price') next.money_year = o.money_year ?? null
       kept += 1
     }

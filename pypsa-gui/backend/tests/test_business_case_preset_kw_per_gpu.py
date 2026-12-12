@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import copy
 import json
+import pathlib
 import shutil
 
 import pytest
@@ -234,6 +235,25 @@ def test_p2_keep_stated_leaves_its_arguments_alone():
     o, n = copy.deepcopy(old), copy.deepcopy(new)
     P.keep_stated(old, new)
     assert (old, new) == (o, n)
+
+
+#: The P2 case table both twins read (GK B (94)): `presets.keep_stated` here and
+#: `keepStated` in businessCaseModel.test.ts, so the two copies of the rule cannot drift.
+_KEEP_STATED = json.loads(
+    (
+        pathlib.Path(__file__).resolve().parents[2]
+        / "frontend/src/test/fixtures/keepStatedCases.json"
+    ).read_text(encoding="utf-8")
+)
+
+
+@pytest.mark.parametrize(
+    "case", _KEEP_STATED["cases"], ids=[c["name"] for c in _KEEP_STATED["cases"]]
+)
+def test_p2_the_shared_case_table(case):
+    out = P.keep_stated(case["old"], case.get("preset", _KEEP_STATED["preset"]))
+    got = {k: out.get(k) for k in ("kw_per_gpu", "kw_per_gpu_assumed")}
+    assert {"lines": out["inputs"]["lines"], **got} == case["expected"]
 
 
 def test_p2_the_chat_apply_keeps_a_typed_price_and_a_stated_kw(bc, template):

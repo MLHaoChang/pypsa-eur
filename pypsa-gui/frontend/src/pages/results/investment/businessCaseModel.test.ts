@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import type { BusinessCaseConfig, BusinessCaseOptions, CaseDefault, LineItem } from '../../../api/businessCase'
+import KEEP_STATED from '../../../test/fixtures/keepStatedCases.json'
 import {
-  edited, hintUnitWords, keepStated, parsePaste, priceUnitWords, placeRefusals, placeValidation, provenanceOf, refusalWords,
+  edited, hintUnitWords, keepStated, parsePaste, type PresetCase, priceUnitWords, placeRefusals, placeValidation, provenanceOf, refusalWords,
   sourceKind, takesVolumeClass, unitNotAllowed, unitsFor, VOLUME_SCOPE, withKind, yearsOf,
 } from './businessCaseModel'
 
@@ -193,5 +194,18 @@ describe('keepStated: the preset fills what is empty or assumed; a stated value 
     }
     const cells = line(keepStated(old([{ ...GPU, price_by_year: { '2030': 2.5 } }]), preset).config, 'GPU-hours')
     expect([cells.price, cells.price_by_year]).toEqual([null, { '2030': 2.5 }])
+  })
+})
+
+// The P2 case table `presets.keep_stated` reads too (GK B (94)), so the two copies of the rule cannot drift.
+describe('keepStated: the shared case table', () => {
+  type Case = { name: string; old: BusinessCaseConfig; preset?: PresetCase; kept: number
+                expected: { lines: LineItem[]; kw_per_gpu: number | null; kw_per_gpu_assumed: CaseDefault | null } }
+  const table = KEEP_STATED as unknown as { preset: PresetCase; cases: Case[] }
+  it.each(table.cases.map(c => [c.name, c] as const))('%s', (_, c) => {
+    const { config, kept } = keepStated(c.old, c.preset ?? table.preset)
+    expect({ lines: config.inputs.lines, kw_per_gpu: config.kw_per_gpu, kw_per_gpu_assumed: config.kw_per_gpu_assumed })
+      .toStrictEqual(c.expected)
+    expect(kept).toBe(c.kept)
   })
 })
