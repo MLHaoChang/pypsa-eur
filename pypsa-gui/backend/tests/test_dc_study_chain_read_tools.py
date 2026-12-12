@@ -208,7 +208,9 @@ def test_the_unknown_stage_guard_names_the_stages():
 @pytest.mark.parametrize("tool", ("get_study_chain", "get_study_chain_assumptions"))
 def test_a_non_dc_project_is_refused(world, tool):
     (world["path"] / "eh_template.json").write_text(json.dumps({"id": "eh_site"}))
-    assert _refusal(world, tool)["error_kind"] == "not_a_dc_project"
+    err = _refusal(world, tool)
+    assert err["error_kind"] == "not_a_dc_project"
+    assert "this project's template is eh_site" in err["message"]
 
 
 @pytest.mark.parametrize("tool", TOOLS)
