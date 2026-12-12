@@ -281,7 +281,7 @@ class SizingInputs:
         if self.xr_source not in XR_SOURCES:
             raise SizingLoopRefusal(f"xr_source must be one of {', '.join(XR_SOURCES)}, got {self.xr_source!r}")
         if self.uc_inner not in UC_INNER:
-            raise SizingLoopRefusal(f"uc_inner must be one of {', '.join(UC_INNER)}, got {self.uc_inner!r}")
+            raise SizingLoopRefusal(f"uc_inner must be one of {', '.join(UC_INNER)}, got {self.uc_inner}")
         if self.uc_inner == "relaxed" and not self.reduce:
             # GK A U4: a relaxed verdict is never certified; only the full-year solve after reduced rounds commits.
             raise SizingLoopRefusal("uc_inner relaxed needs reduce on: the full-year solve after the reduced rounds "
