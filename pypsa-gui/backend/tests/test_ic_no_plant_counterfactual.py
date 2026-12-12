@@ -199,3 +199,17 @@ def test_every_case_hashes_as_on_master_with_or_without_a_no_load_flag(flags):
             assert FC.finance_case_hash(dataclasses.replace(case, flags=with_flag)) == MASTER_HASHES[flags]
     # Any other new flag still moves it.
     assert FC.finance_case_hash(dataclasses.replace(case, flags=(*flags, "x"))) != MASTER_HASHES[flags]
+
+
+def test_a_site_with_load_keeps_each_basis_sentence(monkeypatch):
+    """The basis choice `_basis_key` took over from the inline expression (mutant survivor)."""
+    today = _block(monkeypatch, ["counterfactual_basis:site_today"])["basis"]
+    relaxed = _block(monkeypatch, ["counterfactual_basis:site_today", "baseline_island_rows_relaxed"])["basis"]
+    assert (today, relaxed) == (R.BASIS_TEXT["site_today"], R.BASIS_TEXT["site_today_no_island"])
+    assert _block(monkeypatch, ["baseline_island_rows_relaxed"])["basis"] == R.BASIS_TEXT["analytic"]
+
+
+def test_other_flags_keep_their_notes():
+    """The no-load guard in `flag_text` skips only the no-load flags (mutant survivor)."""
+    assert flag_text("baseline_island_rows_relaxed")
+    assert flag_text("baseline_typing_mismatch:pv")
