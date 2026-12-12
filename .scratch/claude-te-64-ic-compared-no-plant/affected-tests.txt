@@ -1,3 +1,17 @@
 # affected-tests 2026-12-12 05:28:02 102 files, 4 jobs
 tests/test_bess_degradation.py  PASS  61p 0f  18s
 tests/test_business_case_engine.py  PASS  126p 0f  25s
+tests/test_campus_ic_replacements.py  PASS  67p 0f  31s
+tests/test_chat_tools_investment_case.py  PASS  33p 0f  49s
+tests/test_business_case_guards.py  PASS  49p 0f  77s
+tests/test_dgs_extras_fields.py  PASS  37p 0f  40s
+tests/test_business_case_linked_outputs.py  PASS  80p 0f  118s
+tests/test_e1_planning_staged_dc.py  PASS  52p 0f  128s
+tests/test_dc_fuel_cell_candidate.py  PASS  47p 0f  182s
+tests/test_e1c_planning_ammonia.py  PASS  19p 0f  156s
+tests/test_e1b_planning_staged_hubs.py  PASS  33p 0f  180s
+tests/test_e1d_planning_single_year_ipp.py  PASS  86p 0f  139s
+tests/test_eh_h2_hub_staged_site_today.py  PASS  2p 0f  58s
+tests/test_eh_microgrid_case.py  PASS  3p 0f  22s
+tests/test_eh_datacenter_staged_case.py  PASS  17p 0f  245s
+tests/test_eh_ipp.py  PASS  50p 0f  177s
