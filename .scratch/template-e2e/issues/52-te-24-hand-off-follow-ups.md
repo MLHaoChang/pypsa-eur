@@ -22,3 +22,12 @@ Source: te 24 hand-off (#2092, #2097, #2117) (filed 2026-11-28 from the coordina
 Triage 2026-12-01: EH report network fingerprint and Biggest-risks overlap with te 18 undecided; rarely-runs threshold unstated.
 
 **2026-12-08** Owner decision TE52-RARE-1: the builder proposes a threshold for "rarely runs" (e.g. under 5% of hours) for owner approval; Biggest-risks is settled under te 18.
+
+**2026-12-12** (te 52 builder) Item 2 (Biggest risks reads class-B rows only) closed: settled under te 18 per owner decision TE52-RARE-1; see `18-headline-figures-disagree.md`. Items 4 (NPV in `money()`, Investment case headlines) and 6 (LCOE caveat cause counts only gensets with a capital or marginal cost) in PR A. Items 3 (LCOE notation) and 5 ("rarely runs" threshold) sent to the owner as questions.
+
+**2026-12-12** GK A (43) conditions for PR B (item 1, network fingerprint on the stored EH report):
+- B1. Stamp the fingerprint of the study's input: the live network read in te 59's P1 hold, before the pack overlay or any stage mutates the copy. Test: a finished study with no edits reads fresh against the live network.
+- B2. Freshness is three-valued: stale if the fingerprint or te 59's `study_basis` moved; unknown if the stamp is missing, unreadable, or its recipe version differs; never fresh by default. The stamp carries recipe name and version (FP-OLD-1).
+- B3. The load and http read do not hash the network on a polled path before knowing there is a report; read through `ctx_read` with a bounded acquire and a `held_here()` refusal, or a revision-keyed cached fingerprint. A busy network reads `network_busy`/unknown, never fresh.
+- B4. One recipe: if `portfolio.network_fingerprint` and `workflow_tools._network_input_fingerprint` differ, name the one used and why; it excludes inert settings the study does not read.
+- B5. PR B lands after te 59 item 2 (reworks the same hold in eh_study.py); rebase onto it.

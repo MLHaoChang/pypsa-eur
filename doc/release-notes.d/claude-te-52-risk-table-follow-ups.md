@@ -1,0 +1,1 @@
+* Fix(pypsa-gui): The investment case's NPV figures read in the one money notation ("-€ 2.4 m", in the case's currency), and the LCOE caveat names the backup's cost as a cause only when the gensets carry a capital or fuel cost.
