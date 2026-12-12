@@ -957,6 +957,60 @@ export interface GfmSettingsState {
   recommended_at?: string | null
 }
 
+/** One converter's proposed grid-connected control (gridspine `control_strategy.COLUMNS`).
+ *  `unit` is the campus unit id. Nulls are the engine's non-finite values. */
+export interface ControlStrategyRow {
+  unit: string
+  bus: string
+  escr_worst: number | null
+  band: 'very_weak' | 'weak' | 'moderate' | 'strong'
+  near_edge: boolean
+  /** gfm_vsm, gfm_droop, gfl_fw, gfl_qu or load. */
+  mode: string
+  q_mode: string | null
+  q_droop_pct: number | null
+  gfm_droop_pct_range: [number, number] | null
+  h_s_range: [number, number] | null
+  i_max_pu: number | null
+  rules: string[]
+  sources: string[]
+  note: string
+  /** The project element the unit is: not sent by the server yet; the unit name links only when both are. */
+  pypsa_name?: string | null
+  component?: string | null
+}
+
+/** The PoC summary: its effective strength before any grid-forming unit and with the proposal
+ *  (null: no grid-following source left to divide by). */
+export interface ControlStrategyPoc {
+  bus: string
+  escr_eff_before: number | null
+  escr_eff_after: number | null
+  gfm_units: string[]
+  note: string
+}
+
+/** `GET …/island/control-strategy` (DC 12 slice 12b): the proposal from the last campus run's grid strength. */
+export interface ControlStrategyState {
+  state: 'not_run' | 'stale' | 'unknown' | 'incomplete' | 'ready'
+  reason: string
+  label: string
+  rows: ControlStrategyRow[]
+  poc: ControlStrategyPoc | null
+  /** The effective strength per grid-following bus with the proposal (worst single grid-forming unit out). */
+  escr_eff: Record<string, number | null>
+  reachable: boolean | null
+  ledger: string[]
+  /** The buses with no worst-case fault level (state `incomplete`). */
+  missing: string[]
+  k_gfm_assumed: string[]
+  basis?: unknown
+}
+
+export interface ControlStrategyChange {
+  unit: string; pypsa_name: string; field: string; from: unknown; to: unknown; source?: string
+}
+
 export interface IslandCuts {
   limit: string
   max_trials: number
@@ -1511,6 +1565,20 @@ export const campusApi = {
   applyGfmSettings: (project: string, digest: string) =>
     client.post<{ changes: GfmChange[]; hub_resolve_needed: boolean; receipt: EditReceipt }>(
       `${base(project)}/island/gfm-settings/apply`, { digest }, quiet).then(r => r.data),
+
+  /** The proposed grid-connected control per converter, from the last campus run's grid strength. */
+  controlStrategy: (project: string) =>
+    client.get<ControlStrategyState>(`${base(project)}/island/control-strategy`, quiet).then(r => r.data),
+
+  /** The edit card for applying the proposal: old → new per unit and field, the ledger as notes. */
+  controlStrategyCard: (project: string) =>
+    client.get<EditCard>(`${base(project)}/island/control-strategy/card`, quiet).then(r => r.data),
+
+  /** Write the proposed controls into the island data and the campus file, with the digest of the
+   *  card the user approved; the response carries the receipt read back from both files. */
+  applyControlStrategy: (project: string, digest: string) =>
+    client.post<{ changes: ControlStrategyChange[]; hub_resolve_needed: boolean; ledger: string[]; receipt: EditReceipt }>(
+      `${base(project)}/island/control-strategy/apply`, { digest }, quiet).then(r => r.data),
 
   /** The island report: tables with their model, caveat and assumed rows. */
   islandReport: (project: string) =>

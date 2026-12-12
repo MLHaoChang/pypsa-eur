@@ -10,14 +10,17 @@
 // Guided shows the preset line and the mode; the settings sit under "More
 // control settings", which opens on its own when a setting is required and
 // empty or has an error (UX 29). Expert shows them open.
+// Both modes show the control-strategy proposal's "Proposed:" line for the unit
+// (DC 12c), in the Grid-forming tab's words; the mode below is where it is edited.
 import { useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Save } from 'lucide-react'
-import { isIslandConfigChanged } from '../../api/campusElectrical'
+import { campusApi, isIslandConfigChanged } from '../../api/campusElectrical'
 import { islandControlsApi, type IslandControlsState, type UnitControl } from '../../api/islandControls'
 import { AssumedChip, AssumedKey } from '../../components/AssumedChip'
 import { Btn } from '../../components/PageKit'
 import { ISLAND_KEY } from '../../pages/CampusIslandSection'
+import { CONTROL_STRATEGY_KEY, controlStrategyWords, rowForUnit } from '../../pages/controlStrategyWords'
 import { CONTROL_FIELD_WORDS, LIMIT_WORDS, UPS_CONTROL_FIELDS, UPS_TRANSFER_LABEL } from '../../pages/islandWords'
 import { controlModeLabel, presetLabel } from '../../plainNames'
 import { useUIStore } from '../../store/uiStore'
@@ -166,6 +169,12 @@ export default function ControlsBlock({ name }: { name: string }) {
 
   const state = island.data
   const uc = state?.unit_controls?.[name]
+  // The grid-connected control proposal (DC 12): one "Proposed:" line in both modes, in the panel's words.
+  const proposal = useQuery({
+    queryKey: CONTROL_STRATEGY_KEY(project ?? ''), queryFn: () => campusApi.controlStrategy(project as string),
+    enabled: !!project && !!uc && uc.kind !== 'ups', retry: false,
+  })
+  const proposed = rowForUnit(proposal.data, name)
   // A draft made on an older revision (restored after the settings changed elsewhere): Reload or Discard first.
   const draftStale = draft.base != null && state?.revision != null && draft.base !== state.revision
   const mode = draft.control ?? uc?.control ?? ''
@@ -255,6 +264,11 @@ export default function ControlsBlock({ name }: { name: string }) {
         {uc.preset && uc.kind !== 'ups' && uc.preset_scope === 'unit' && (
           <p className="text-[12px] text-muted mb-1" data-testid="controls-preset">
             From this unit's preset: {presetLabel(uc.preset)}.
+          </p>
+        )}
+        {proposed && uc.kind !== 'ups' && (
+          <p className="text-[12px] text-text mb-1" data-testid="controls-proposed">
+            Proposed: {controlStrategyWords(proposed, proposal.data?.escr_eff)}
           </p>
         )}
         {uc.kind !== 'ups' && (

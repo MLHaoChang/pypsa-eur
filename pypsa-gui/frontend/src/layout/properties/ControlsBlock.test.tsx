@@ -10,7 +10,8 @@ import type { IslandControlsState, UnitControl } from '../../api/islandControls'
 import { useUIStore } from '../../store/uiStore'
 import { CONTROL_FIELD_WORDS, LIMIT_WORDS } from '../../pages/islandWords'
 
-const api = vi.hoisted(() => ({ island: vi.fn(), patchIsland: vi.fn() }))
+const api = vi.hoisted(() => ({ island: vi.fn(), patchIsland: vi.fn(),
+  controlStrategy: vi.fn(() => Promise.resolve({ state: 'not_run', rows: [], missing: [], escr_eff: {} })) }))
 vi.mock('../../api/campusElectrical', async () => {
   const real = await vi.importActual<typeof import('../../api/campusElectrical')>('../../api/campusElectrical')
   return { ...real, campusApi: { ...real.campusApi, ...api } }
