@@ -234,7 +234,6 @@ def test_the_equipment_schedule_tool_is_a_read_and_serves_the_route_payload(hub,
 
     assert TOOL_ROUTES["campus_equipment_schedule"] == ["_service_call_"]
     assert safety_tier_for("campus_equipment_schedule") == "read"
-    schema = {t["name"]: t["input_schema"] if "input_schema" in t else t.get("parameters", {}) for t in TOOLS}
     desc = {t["name"]: t["description"] for t in TOOLS}["campus_equipment_schedule"]
     assert desc.rstrip().endswith("Safety: read.") and "missing" in desc and "assumptions" in desc
     calls = []
