@@ -29,8 +29,8 @@ interface DcSpec {
 
 const READ_ONLY_LINE = 'Read-only: you cannot change these values on this project.'
 const PUE_ERROR = 'PUE at design: enter 1 or more.'
-const SHARE_SUM_ERROR = 'Critical share (%): with the other shares, it adds up to more than 100 %. Lower it.'
-const SHARE_ERROR = 'Critical share (%): enter a value above 0 and up to 100.'
+const SHARE_SUM_ERROR = 'Critical load share (%): with the other shares, it adds up to more than 100 %. Lower it.'
+const SHARE_ERROR = 'Critical load share (%): enter a value above 0 and up to 100.'
 const IT_ERROR = `${DC_FIELD_LABEL.it_load}: enter a number above 0 (MW).`
 
 const INPUT = 'h-6 rounded border border-border bg-bg px-1.5 text-xs text-text'
@@ -69,7 +69,7 @@ function useMarks(project: string | null | undefined) {
 }
 
 const REFUSAL_LABEL: Record<string, string> = {
-  phases: DC_FIELD_LABEL.it_load, pue_at_design: DC_FIELD_LABEL.pue, critical_share: 'Critical share (%)',
+  phases: DC_FIELD_LABEL.it_load, pue_at_design: DC_FIELD_LABEL.pue, critical_share: 'Critical load share (%)',
   architecture: DC_FIELD_LABEL.architecture, backup: DC_FIELD_LABEL.backup,
 }
 
@@ -148,7 +148,7 @@ export function DcLoadFields() {
       {readOnly && <p role="status" data-testid="dc-read-only" className="text-muted">{READ_ONLY_LINE}</p>}
       {phases.map((p, i) => (
         <label key={p.cod} className="flex items-center gap-2">
-          <span className="w-28 text-muted">{itLabel(phases, i)}</span>
+          <span className="w-36 text-muted">{itLabel(phases, i)}</span>
           <input aria-label={itLabel(phases, i)} data-testid={`dc-it-${i}`} className={`${INPUT} w-20${itBad[i] ? ' border-red-600' : ''}`}
             inputMode="decimal" value={itText(i)} onChange={e => { const v = e.target.value; setIts(s => ({ ...s, [i]: v })) }}
             aria-invalid={itBad[i]} disabled={readOnly} />
@@ -158,15 +158,15 @@ export function DcLoadFields() {
       ))}
       {plant ? <PlantPueField project={project} label={DC_FIELD_LABEL.pue} /> : (
         <label className="flex items-center gap-2">
-          <span className="w-28 text-muted">{DC_FIELD_LABEL.pue}</span>
+          <span className="w-36 text-muted">{DC_FIELD_LABEL.pue}</span>
           <input aria-label={DC_FIELD_LABEL.pue} className={`${INPUT} w-20${pueBad ? ' border-red-600' : ''}`} inputMode="decimal"
             value={pueText} onChange={e => setPue(e.target.value)} aria-invalid={pueBad} disabled={readOnly} />
           {chip('pue_at_design')}
         </label>
       )}
       <label className="flex items-center gap-2">
-        <span className="w-28 text-muted">Critical share (%)</span>
-        <input aria-label="Critical share (%)" className={`${INPUT} w-20${shareBad ? ' border-red-600' : ''}`} inputMode="decimal"
+        <span className="w-36 text-muted">Critical load share (%)</span>
+        <input aria-label="Critical load share (%)" className={`${INPUT} w-20${shareBad ? ' border-red-600' : ''}`} inputMode="decimal"
           value={shareText} onChange={e => setShare(e.target.value)} aria-invalid={shareBad} disabled={readOnly} />
         {chip('critical_share')}
       </label>
@@ -217,7 +217,7 @@ export function DcBackupArchFields({ only }: { only?: 'architecture' } = {}) {
       {only !== 'architecture' && (
         <>
           <div className="flex items-center gap-2">
-            <span className="w-28 text-muted">{DC_FIELD_LABEL.backup}</span>
+            <span className="w-36 text-muted">{DC_FIELD_LABEL.backup}</span>
             <Seg value={mode} onChange={m => { if (!readOnly && m !== mode) save.mutate({ backup: { mode: m } }) }} options={DC_BACKUP_OPTIONS.map(([value, label]) => ({ value, label }))} />
             {chip('backup.mode')}
           </div>
@@ -225,7 +225,7 @@ export function DcBackupArchFields({ only }: { only?: 'architecture' } = {}) {
         </>
       )}
       <label className="flex items-center gap-2">
-        <span className="w-28 text-muted">{DC_FIELD_LABEL.architecture}</span>
+        <span className="w-36 text-muted">{DC_FIELD_LABEL.architecture}</span>
         <select aria-label={DC_FIELD_LABEL.architecture} className={INPUT} value={arch} disabled={readOnly || save.isPending}
           onChange={e => save.mutate({ architecture: e.target.value as DcArchitecture })}>
           {DC_ARCH_OPTIONS.map(([v, label]) => <option key={v} value={v}>{label}</option>)}

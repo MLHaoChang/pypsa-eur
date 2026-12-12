@@ -48,7 +48,7 @@ _TEMPLATE_VALUE = "template value"
 _DC_FIELD_LABELS = {
     "phases": "IT load by phase",
     "pue_at_design": "PUE at design",
-    "critical_share": "Critical share of the load",
+    "critical_share": "Critical load share",
     "backup.mode": "Backup mode",
     "architecture": "Power architecture",
 }
