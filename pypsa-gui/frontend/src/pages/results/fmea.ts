@@ -13,11 +13,10 @@ export interface ModesPayload {
   voll_eur_per_mwh?: number | null
   sweep_status?: string | null
   sweep_error?: string | null
-  /** Phase 12e (shipped-code review, findings 14 and S1): whether the sweep's
-   *  closing base re-solve put the user's plan back, and the solver's own word
-   *  on it for the message. The backend decides the boolean — it reads the
-   *  termination CONDITION, because `SolverStatus.ok` also covers
-   *  `time_limit` and `suboptimal`. The frontend must not re-derive it. */
+  /** template-e2e 59: the sweep solves a private copy and never touches the
+   *  user's network, so there is no closing re-solve; the backend reports
+   *  True with `not_needed (private copy)`. A False can only come from a
+   *  record written before that, and the tab renders no note for it. */
   sweep_base_restored?: boolean | null
   sweep_base_restore_status?: string | null
   /** template-e2e 24: `eh_study` when the rows are the last Energy Hub

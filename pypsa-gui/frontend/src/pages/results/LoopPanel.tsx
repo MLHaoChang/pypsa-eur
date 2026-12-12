@@ -283,6 +283,19 @@ export function restoredWord(
   return `restored (${payload.restore})`
 }
 
+/** The chip when the final re-solve did not put the held plan in place
+ *  (`base_restored === false`, only on `restore: 'final'`). The study ran on
+ *  a copy, so the user's network holds their own plan, not the last
+ *  iterate's; it matches the verdict (GK A (53) @15a43dfb ask 1). A solver
+ *  condition (`time_limit`, `infeasible`) is named, since it says whether to
+ *  re-run or raise the limit; a raised exception stays in the log (UX (47)). */
+export function notHeldWord(payload: { base_restore_status?: string | null }): string {
+  const word = payload.base_restore_status ?? ''
+  const why = word && !word.startsWith('raised') ? ` (${word})` : ''
+  return `Final re-solve failed${why}, so your network does not hold that `
+    + 'plan yet. Re-solve to hold it.'
+}
+
 /** Status chip colouring — a verdict is not a mood, but it is a signal. */
 const STATUS_CLASS: Record<string, string> = {
   running: 'bg-panel border border-border text-muted',
@@ -536,11 +549,8 @@ export function LoopPanel() {
                 >
                   {payload.solves_used} solve{payload.solves_used === 1 ? '' : 's'}
                 </span>
-                {/* The closing re-solve is wrapped in try/finally precisely
-                    because it CAN fail, and a false here means the network on
-                    screen is the LAST ITERATE's plan rather than the one the
-                    verdict describes — the single most misleading state this
-                    study has, and invisible unless it is said. */}
+                {/* A false here means the final re-solve did not put the
+                    verified plan in place: invisible unless it is said. */}
                 <span
                   className={'text-[10px] font-mono '
                     + (payload.base_restored ? 'text-muted' : 'text-danger')}
@@ -548,11 +558,7 @@ export function LoopPanel() {
                 >
                   {payload.base_restored
                     ? restoredWord(payload)
-                    : `NOT restored${payload.base_restore_status
-                        ? ` (${payload.base_restore_status})` : ''} — the closing re-solve `
-                      + 'did not put your plan back, so the '
-                      + 'network you are holding is the last iterate\'s plan, '
-                      + 'not the plan this verdict is about'}
+                    : notHeldWord(payload)}
                 </span>
               </div>
               {payload.status === 'not_confident' && (

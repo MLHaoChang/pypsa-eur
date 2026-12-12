@@ -16,6 +16,7 @@ import { basisSuffix, type CoptPayload } from './adequacy'
 import { blockerMessage, trim } from './McPanel'
 import {
   compact, entryHorizonYears, eur, leverSpelling, loleCell, restoreSentence,
+  notHeldWord,
   restoredWord,
   targetEcho, type LeverCopy,
 } from './LoopPanel'
@@ -405,11 +406,7 @@ export function MarginLoopPanel() {
                 >
                   {payload.base_restored
                     ? restoredWord(payload)
-                    : `NOT restored${payload.base_restore_status
-                        ? ` (${payload.base_restore_status})` : ''} — the closing re-solve `
-                      + 'did not put your plan back, so the '
-                      + 'network you are holding is the last iterate\'s '
-                      + 'margin, not the plan this verdict is about'}
+                    : notHeldWord(payload)}
                 </span>
               </div>
               {payload.status === 'not_confident' && (

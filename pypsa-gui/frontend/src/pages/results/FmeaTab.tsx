@@ -311,14 +311,6 @@ function FmeaWorksheet({ studyRows }: { studyRows: boolean }) {
             </>)}
           </span>
         )}
-        {(modes as ModesPayload | null | undefined)?.sweep_base_restored === false && (
-          <span className="text-[10px] text-warn" data-testid="sweep-not-restored">
-            The sweep's closing re-solve did not restore your plan
-            {(modes as ModesPayload).sweep_base_restore_status
-              ? ` (${(modes as ModesPayload).sweep_base_restore_status})` : ''}
-            {' '}— the network is on the last contingency. Re-run your solve.
-          </span>
-        )}
         {(modes as ModesPayload | null | undefined)?.sweep_error && (
           <span className="text-[10px] text-danger">
             {(modes as ModesPayload).sweep_error}

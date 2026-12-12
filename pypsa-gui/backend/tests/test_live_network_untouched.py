@@ -741,7 +741,7 @@ _CANNOT_RUN_HERE: dict[str, tuple[str | None, str]] = {
     # over every study (Phase 11, the swap guard), and a capacity-bound write
     # over every study (#2604, `study_write_refusal`, STUDY_KEYS).
     "reset_network": ("would publish its result over the new one", "the swap guard (kept)"),
-    "cleanup_orphan_vintages": ("then clean up the capacity bounds", "#2604 capacity-bound gate (kept)"),
+    "cleanup_orphan_vintages": ("then remove the orphan vintage rows and their capacity bounds", "#2604 capacity-bound gate (kept)"),
     "delete_vintage_bounds": ("then clear the capacity bounds", "#2604 capacity-bound gate (kept)"),
     "recalculate_line_lengths": (None, "the fixture's line already has its length"),
     "upload_snapshot_weightings_csv": (None, "runs; the stored weights read back unchanged here"),

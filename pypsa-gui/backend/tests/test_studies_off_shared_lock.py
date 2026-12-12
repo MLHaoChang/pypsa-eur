@@ -998,6 +998,33 @@ def test_k1_an_edit_between_the_preflight_and_the_copy_withholds_the_final_apply
 
 
 @pytest.mark.live_solve
+@pytest.mark.parametrize("which", ["frontier", "fmea"])
+def test_k1_an_edit_between_the_preflight_and_the_copy_reads_the_sweep_stale(
+    which, client, install_network, session_ctx, monkeypatch
+):
+    """GK A (53) @15a43dfb ask 2: the sweep's config was read at preflight, so
+    the record carries the preflight's revision, not the copy's hold's. An
+    edit between the two leaves the record stale."""
+    from services import dirty_state
+    from services.adequacy import private_study
+
+    setup, start, url, key = RUNNERS[which]
+    setup(client, install_network)
+    ctx = session_ctx(client)
+    real = private_study.enter_private_study
+
+    def _edit_then_copy(*a, **kw):
+        dirty_state.bump_revision(ctx)  # lands after the preflight read
+        return real(*a, **kw)
+
+    monkeypatch.setattr(private_study, "enter_private_study", _edit_then_copy)
+    start(client)
+    body = _poll_url(client, url)
+    assert body["status"] not in ("failed", "running"), body
+    assert _stale(ctx.solver_state[key], ctx) is True
+
+
+@pytest.mark.live_solve
 @pytest.mark.parametrize("which", list(_FINAL))
 def test_k1_a_final_re_solve_that_raises_is_reported(
     which, client, install_network, session_ctx, monkeypatch
