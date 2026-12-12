@@ -328,6 +328,28 @@ def test_the_location_refusal_comes_before_a_running_study(
     assert job["condition"] == CODE and job["error"].startswith(CODE), job
 
 
+def test_a_refusal_leaves_a_live_workers_context_state_alone(
+    client, install_network, tmp_projects_dir, idle_queue, monkeypatch
+):
+    """template-e2e 55: a context a live worker owns keeps that worker's state;
+    the refusal is on the job row only."""
+    import threading
+
+    jid, ctx = _queue_unlocated_paused(client, install_network, monkeypatch)
+    worker = threading.Thread()
+    prev = {k: ctx.solver_state.get(k) for k in ("thread", "status", "condition")}
+    ctx.solver_state.update(thread=worker, status="running", condition=None)
+    try:
+        client.post("/api/simulation/queue/resume")
+        job = _wait_terminal(client, jid)
+        assert ctx.solver_state.get("thread") is worker
+        assert ctx.solver_state.get("status") == "running"
+        assert ctx.solver_state.get("condition") is None
+    finally:
+        ctx.solver_state.update(prev)
+    assert job["status"] == "failed" and job["condition"] == CODE, job
+
+
 def test_any_other_dequeue_failure_keeps_queue_error_and_no_card(
     client, install_network, tmp_projects_dir, idle_queue, monkeypatch
 ):
