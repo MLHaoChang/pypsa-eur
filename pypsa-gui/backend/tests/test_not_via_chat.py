@@ -331,3 +331,23 @@ def test_finding_a_parameter_is_not_refused_as_a_guide_page(discovery, goal):
 def test_a_guide_page_ask_is_refused(discovery, goal):
     out = chat_tools.find_capabilities(goal)
     assert _GUIDE_PAGES_TITLE in [e['title'] for e in out.get('not_via_chat', [])]
+
+
+# project-io 05 S3 (R8): the model-import entry needs an ask to import; its guard
+# touches no other entry, with or without an import word in the goal.
+@pytest.mark.parametrize('goal,entry_id', [
+    ('Import my PLEXOS model', 'model_import'), ('Load my PSS/E case into a project', 'model_import'),
+    ('Create a user account for my colleague', 'admin_users_and_orgs'),
+    ('Open the solve queue and pause it', 'solve_queue_instance_controls'),
+    ('Pause the solve queue', 'solve_queue_instance_controls'),
+])
+def test_the_model_import_guard_touches_no_other_entry(discovery, goal, entry_id):
+    from services.not_via_chat import NOT_VIA_CHAT
+
+    expected = next(e for e in NOT_VIA_CHAT if e['id'] == entry_id)
+    assert chat_tools.find_capabilities(goal)['not_via_chat'][0]['title'] == expected['title']
+
+
+@pytest.mark.parametrize('goal', ['Explain the PLEXOS gaps', 'What did my PSS/E preview not carry?'])
+def test_a_model_file_noun_alone_is_not_refused(discovery, goal):
+    assert 'not_via_chat' not in chat_tools.find_capabilities(goal)

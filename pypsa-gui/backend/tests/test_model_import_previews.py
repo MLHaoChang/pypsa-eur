@@ -254,3 +254,100 @@ def test_a_future_stamp_beyond_the_ttl_is_unknown_and_pruned(root):
         store.load(USER, _sha(1), now=T0)
     store.clear_stale(now=T0)
     assert not list((root / USER).glob("*.json"))
+
+
+# The TTL is thirty minutes, as a number: neither a half nor a double of it.
+def test_a_preview_lives_thirty_minutes(root):
+    store.save(USER, _preview(), now=T0)
+    store.load(USER, A, now=T0 + 29 * 60 + 59)
+    store.load(USER, A, now=T0 - (29 * 60 + 59))
+    with pytest.raises(store.PreviewUnknown):
+        store.load(USER, A, now=T0 + 30 * 60 + 1)
+
+
+# R5: a write that fails after the temporary file exists drops it and is logged.
+def test_a_failed_replace_drops_the_temporary_file_and_is_logged(
+    root, monkeypatch, caplog
+):
+    def refused(*a, **k):
+        raise OSError(13, "Permission denied")
+
+    monkeypatch.setattr(store.os, "replace", refused)
+    with caplog.at_level(logging.WARNING, logger=store.log.name):
+        store.save(USER, _preview(), now=T0)
+    [record] = [
+        r
+        for r in caplog.records
+        if r.getMessage() == "model-import preview not kept for the assistant"
+    ]
+    assert record.exc_info and isinstance(record.exc_info[1], OSError)
+    assert not list((root / USER).glob(".tmp-*"))
+    with pytest.raises(store.PreviewUnknown):
+        store.load(USER, A, now=T0)
+
+
+def test_view_keeps_scalars_and_a_string_of_exactly_max_text():
+    edge = "x" * store.MAX_TEXT
+    got = store.view(
+        {
+            "sha256": A,
+            "assumed": [
+                {"asset": edge, "parameter": "p", "value": 12.5, "why": None},
+                {"asset": "y" * (store.MAX_TEXT + 1), "value": True},
+                {"asset": {"b": 1, "a": [2]}, "value": 3},
+            ],
+        }
+    )
+    assert got["rows"] == [
+        {
+            "row_id": "assumed-1",
+            "section": "assumed",
+            "asset": edge,
+            "parameter": "p",
+            "value": 12.5,
+            "why": None,
+        },
+        {
+            "row_id": "assumed-2",
+            "section": "assumed",
+            "asset": "y" * (store.MAX_TEXT - 1) + "…",
+            "parameter": None,
+            "value": True,
+            "why": None,
+        },
+        {
+            "row_id": "assumed-3",
+            "section": "assumed",
+            "asset": '{"a": [2], "b": 1}',
+            "parameter": None,
+            "value": 3,
+            "why": None,
+        },
+    ]
+
+
+def test_a_warning_row_is_its_text_only():
+    got = store.view({"sha256": A, "warnings": ["w one", 7, None]})
+    assert got["rows"] == [
+        {"row_id": "warning-1", "section": "warning", "text": "w one"},
+        {"row_id": "warning-2", "section": "warning", "text": 7},
+        {"row_id": "warning-3", "section": "warning", "text": None},
+    ]
+
+
+def test_view_lists_eight_files_and_counts_them_all():
+    names = [f"f{i}.raw" for i in range(11)]
+    got = store.view({"sha256": A, "files": names, "format_label": "PSS/E"})
+    assert got["files"] == names[:8]
+    assert got["files_total"] == 11
+    assert got["format_label"] == "PSS/E"
+    empty = store.view({"sha256": A})
+    assert empty["files"] == [] and empty["files_total"] == 0
+
+
+def test_exactly_max_rows_is_not_truncated():
+    got = store.view(
+        {"sha256": A, "warnings": [f"w{i}" for i in range(store.MAX_ROWS)]}
+    )
+    assert len(got["rows"]) == got["rows_total"] == store.MAX_ROWS
+    assert got["truncated"] is False

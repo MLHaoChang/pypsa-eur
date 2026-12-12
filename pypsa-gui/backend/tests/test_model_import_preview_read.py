@@ -241,3 +241,60 @@ def test_the_tool_is_a_read_that_reaches_no_write():
         if isinstance(r, APIRoute) and r.path.endswith("/preview/{sha256}")
     ]
     assert route.methods == {"GET"} and route.endpoint.__name__ == "read_preview"
+
+
+def test_a_preview_needs_a_signed_in_caller(anon_client, fake, monkeypatch):
+    saved = []
+    monkeypatch.setattr(previews, "save", lambda *a, **k: saved.append(a))
+    r = _preview(anon_client, SUGGEST)
+    assert r.status_code == 401
+    assert saved == []
+
+
+def test_a_real_preview_names_its_files(client, fake):
+    sha = _preview(client, SUGGEST).json()["sha256"]
+    got = _read(client, sha).json()
+    assert got["files"] == ["m.fake"] and got["files_total"] == 1
+    assert got["truncated"] is False
+
+
+@pytest.mark.parametrize(
+    "ui, dropped",
+    [
+        ({"model_import_preview": "a" * 64}, False),
+        ({"model_import_preview": "a" * 63}, True),
+        ({"panel": "network"}, False),
+    ],
+    ids=["sha", "not-a-sha", "no-key"],
+)
+def test_compose_logs_only_a_dropped_preview_key(caplog, ui, dropped):
+    from harness.compose import _format_ui_context
+
+    with caplog.at_level(logging.INFO, logger="pypsa_gui.chat"):
+        _format_ui_context(ui)
+    logged = [
+        r
+        for r in caplog.records
+        if r.getMessage() == "model_import_preview hint dropped: not a sha256"
+    ]
+    assert len(logged) == (1 if dropped else 0)
+
+
+# The middleware answers an anonymous call first; each handler still refuses one
+# on its own, before it stages, reads or keeps anything.
+def test_each_preview_handler_refuses_no_caller_itself(monkeypatch):
+    import asyncio
+
+    from routers import model_import as route
+
+    touched = []
+    monkeypatch.setattr(route.svc, "stage", lambda *a, **k: touched.append("stage"))
+    monkeypatch.setattr(previews, "save", lambda *a, **k: touched.append("save"))
+    monkeypatch.setattr(previews, "load", lambda *a, **k: touched.append("load"))
+    with pytest.raises(HTTPException) as err:
+        asyncio.run(route.preview_model(files=[], options=None, user=None))
+    assert err.value.status_code == 401
+    with pytest.raises(HTTPException) as err:
+        route.read_preview("a" * 64, user=None)
+    assert err.value.status_code == 401
+    assert touched == []
