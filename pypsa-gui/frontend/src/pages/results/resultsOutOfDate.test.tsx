@@ -13,6 +13,7 @@ const kinds = vi.hoisted(() => ({ stale: ['Optimisation'] as string[] }))
 vi.mock('../../hooks/useStaleRunKinds', () => ({ useStaleRunKinds: () => kinds.stale }))
 const projectRun = vi.hoisted(() => ({ busy: null as object | null }))
 vi.mock('../../hooks/useProjectRun', () => ({ useProjectRun: () => projectRun.busy }))
+vi.mock('../../hooks/useSiteLocationGate', () => ({ SITE_LOCATION_CODE: 'site_location_missing', useSiteLocationGate: () => ({ missing: false, message: null }) }))
 
 const hdr = (v?: string) => ({ get: (k: string) => (k.toLowerCase() === 'x-results-state' ? v : undefined) })
 

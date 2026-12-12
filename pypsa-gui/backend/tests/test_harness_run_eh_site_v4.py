@@ -364,6 +364,10 @@ def test_the_build_inside_a_run_solves_the_baseline_only_when_reserved(
     monkeypatch.setattr(
         run_envelope, "case_baseline_reserved", lambda task_id: reserved
     )
+    # The network is a stand-in with no buses; the location gate is not under test here.
+    from services import site_location
+
+    monkeypatch.setattr(site_location, "refusal", lambda *a, **k: None)
     token = assistant_tasks.RUN_CONTEXT.set(object())
     try:
         build = results._ic_build_case(
@@ -425,6 +429,10 @@ def test_the_build_reads_the_reservation_of_its_own_run(
     monkeypatch.setattr(
         PyPSAService, "get_lock", staticmethod(lambda: threading.Lock())
     )
+    # The network is a stand-in with no buses; the location gate is not under test here.
+    from services import site_location
+
+    monkeypatch.setattr(site_location, "refusal", lambda *a, **k: None)
     token = assistant_tasks.RUN_CONTEXT.set(object())
     run = harness_locks.enter_run("t-run")
     try:

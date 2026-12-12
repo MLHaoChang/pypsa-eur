@@ -3,7 +3,7 @@
 
 # 79 "Run the solve" is offered before the site has a location
 
-Status: needs-triage
+Status: done
 Review: UX
 Blocked by: none
 Size: S
@@ -20,3 +20,5 @@ In Expert, the results' not-run "Run the solve" (`pypsa-gui/frontend/src/pages/r
 - The te 55 journey step in `pypsa-gui/frontend/scripts/template-journeys.mjs` ("Results > Operation: Run the solve without a location ...") changes from "click, then toast" to "disabled, with the reason and the drawer link".
 
 ## Comments
+
+- te 62 (2026-12-12): done in this package: see issue 62 (NotSolved and Summary "Run the solve" disabled with the location message and a coordinates link; journey step updated).
