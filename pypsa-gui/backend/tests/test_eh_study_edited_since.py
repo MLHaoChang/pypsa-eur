@@ -341,7 +341,7 @@ def test_an_asset_write_after_the_study_reads_edited_on_both_routes(
 
 
 def test_an_island_save_after_the_study_reads_edited_on_every_reader(
-        client, install_network, monkeypatch, session_state, session_ctx):
+        client, install_network, monkeypatch, session_state, session_ctx, _auth_db):
     """template-e2e 59 (GK A G1): an island save moves no edit counter, but
     the study read the island sidecar, so its readers read it edited."""
     import pathlib
@@ -355,12 +355,14 @@ def test_an_island_save_after_the_study_reads_edited_on_every_reader(
     r0 = _rev(client)
     study, review = _both(client)
     assert study["edited_since_study"] is False
-    assert gr._active_study(d)[1] is False
+    with _as_session(client, _auth_db):
+        assert gr._active_study(d)[1] is False
     (d / SIDECAR_NAME).write_text('{"edited": true}')
     study, review = _both(client)
     assert study["edited_since_study"] is True
     assert review["edited_since_study"] is True
-    assert gr._active_study(d)[1] is True       # the readiness lole row's input
+    with _as_session(client, _auth_db):
+        assert gr._active_study(d)[1] is True   # the readiness lole row's input
     assert _rev(client) == r0
 
 
