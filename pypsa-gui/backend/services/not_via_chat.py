@@ -607,20 +607,31 @@ def _asks_about_range_flags(words: set[str]) -> bool:
 
 # project-io 05 S3 (GK B R8): chat explains a preview's gaps (read_import_preview),
 # so a model-file noun alone is not this entry: the ask must also be to import.
-_IMPORT_ASKS = frozenset({'import', 'importing', 'load', 'convert', 'bring', 'open', 'create'})
+_IMPORT_ASKS = frozenset({'import', 'imports', 'importing', 'load', 'convert', 'bring', 'open', 'create'})
 
 
 # A question about what an import did or will do ("why did my PLEXOS import leave
 # the relay unmapped?", "explain what importing this model will drop") is the
-# preview tool's, not a request to import, even with an import word in it. Only
-# the lead word decides (GK B R8 on #2664): an imperative ("Import this PLEXOS
+# preview tool's, not a request to import, even with an import word in it. The
+# question's form decides (GK B R8 on #2664): an imperative ("Import this PLEXOS
 # model and show me a preview") or a how-to ("How do I import ...") stays an ask.
-_IMPORT_EXPLAIN_LEADS = frozenset({'why', 'explain', 'what', 'which'})
+_IMPORT_EXPLAIN_LEADS = frozenset({'why', 'explain'})
+# `what`/`which` also lead how-tos ("What do I click to import ..."), so they
+# exempt only a question about what the import drops or leaves out.
+_IMPORT_ASK_LEADS = frozenset({'what', 'which'})
+_IMPORT_EXPLAINS = frozenset({
+    'drop', 'drops', 'dropped', 'carry', 'carried', 'leave', 'leaves', 'left', 'unmapped', 'gap',
+    'gaps', 'missing', 'skipped', 'warning', 'warnings', 'mean', 'means', 'assumed',
+})
 
 
 def _asks_to_import_a_model(words: set[str], goal: str) -> bool:
-    lead = re.findall(r'[a-z0-9]+', goal.lower())[:1]
-    return bool(words & _IMPORT_ASKS) and not (lead and lead[0] in _IMPORT_EXPLAIN_LEADS)
+    if not words & _IMPORT_ASKS:
+        return False
+    lead = re.findall(r'[a-z0-9]+', goal.lower())[0]
+    if lead in _IMPORT_EXPLAIN_LEADS:
+        return False
+    return not (lead in _IMPORT_ASK_LEADS and words & _IMPORT_EXPLAINS)
 
 
 def _asks_for_a_report_variant(words: set[str]) -> bool:

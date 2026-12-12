@@ -205,6 +205,9 @@ _IMPORT_TITLE = "Model import (PSS/E, PowerFactory, PLEXOS)"
         "Import my PLEXOS model",
         "Load my PSS/E case into a project",
         "How do I import my PLEXOS model?",
+        # GK B R8 on #2664: a what/which how-to with no explain word stays an ask.
+        "What is the fastest way to import my PLEXOS model?",
+        "Which button imports my PSS/E case?",
     ],
 )
 def test_an_ask_to_import_a_model_is_refused(discovery, goal):  # noqa: F811
@@ -224,6 +227,7 @@ def test_an_ask_to_import_a_model_is_refused(discovery, goal):  # noqa: F811
         "Import my PSS/E case and drop the old network",
         "Import my PLEXOS model even if it has warnings",
         "Load my PowerFactory model, skipped parts are fine",
+        "What do I click to import a PowerFactory model?",
     ],
 )
 def test_an_imperative_import_ask_is_refused(discovery, goal):  # noqa: F811
@@ -238,6 +242,7 @@ def test_an_imperative_import_ask_is_refused(discovery, goal):  # noqa: F811
         "Explain the PowerFactory gaps",
         "Why did my PLEXOS import leave the relay unmapped?",
         "Explain what importing this PLEXOS model will drop",
+        "What will importing my PLEXOS model leave unmapped?",
     ],
 )
 def test_an_ask_the_tool_can_answer_is_not_refused(discovery, goal):  # noqa: F811

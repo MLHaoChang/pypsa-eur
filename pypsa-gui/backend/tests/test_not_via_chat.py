@@ -360,3 +360,15 @@ def test_a_model_file_noun_alone_is_not_refused(discovery, goal):
 def test_a_model_noun_with_neither_an_import_nor_an_explain_word_is_not_the_import_refusal(discovery):
     out = chat_tools.find_capabilities('Compare my PLEXOS and PowerFactory models')
     assert 'Model import (PSS/E, PowerFactory, PLEXOS)' not in [e['title'] for e in out.get('not_via_chat', [])]
+
+
+@pytest.mark.parametrize('goal, hit', [
+    ('What is the fastest way to import my PLEXOS model?', True),
+    ('Which button imports my PSS/E case?', True),
+    ('What will importing my PLEXOS model leave unmapped?', False),
+    ('Why does importing my PLEXOS model take so long?', False),
+])
+def test_a_what_lead_exempts_only_a_question_about_what_the_import_leaves_out(discovery, goal, hit):
+    # GK B R8 on #2664: what/which also lead how-tos; only an explain word makes them explain asks.
+    titles = [e['title'] for e in chat_tools.find_capabilities(goal).get('not_via_chat', [])]
+    assert ('Model import (PSS/E, PowerFactory, PLEXOS)' in titles) is hit
