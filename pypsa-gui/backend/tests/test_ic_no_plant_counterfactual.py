@@ -176,3 +176,26 @@ def test_a_site_with_no_load_is_flagged_and_keeps_its_case_hash(reset_backend):
     # With its load, the same site is not flagged.
     n2, cfg2 = _solve(_f6_network(), _f6_com(vf=F6_VF))
     assert not FC._NO_LOAD_FLAGS & set(_case(n2, cfg2, _fin()).flags)
+
+
+#: finance_case_hash on master 583ea512 (before template-e2e 64) of the hand case in
+#: test_bess_degradation, with these flags (GK B N2 golden).
+MASTER_HASHES = {
+    (): "cf4b534c52763436",
+    ("counterfactual_basis:site_today", "baseline_removed:bess"): "8dac64fce0302f27",
+    ("load_shed_excluded:1.5",): "c129b830b961c971",
+}
+
+
+@pytest.mark.parametrize("flags", list(MASTER_HASHES))
+def test_every_case_hashes_as_on_master_with_or_without_a_no_load_flag(flags):
+    from tests.test_bess_degradation import _case
+
+    case = _case(None)
+    assert FC.finance_case_hash(dataclasses.replace(case, flags=flags)) == MASTER_HASHES[flags]
+    # The no-load flags leave the hash alone, wherever they sit in the list.
+    for f in sorted(FC._NO_LOAD_FLAGS):
+        for with_flag in ((*flags, f), (f, *flags)):
+            assert FC.finance_case_hash(dataclasses.replace(case, flags=with_flag)) == MASTER_HASHES[flags]
+    # Any other new flag still moves it.
+    assert FC.finance_case_hash(dataclasses.replace(case, flags=(*flags, "x"))) != MASTER_HASHES[flags]
