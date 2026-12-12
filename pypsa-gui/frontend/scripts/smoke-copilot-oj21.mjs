@@ -155,7 +155,7 @@ try {
   assert.deepEqual(await read(), [500, 450, 150000], 'native read-back')
   const words = await receipt.innerText()
   assert.match(words, /Read back from the project/)
-  assert.match(words, /Results are now stale/)
+  assert.match(words, /Results are now out of date/)
   assert(await page.getByTestId('chat-edit-undo').last().isVisible(), 'the receipt offers undo')
   shots.receipt = 'oj21-receipt-expert.png'
   await page.screenshot({ path: path.join(artifacts, shots.receipt) })

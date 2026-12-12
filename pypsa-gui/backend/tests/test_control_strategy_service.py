@@ -170,6 +170,207 @@ def test_a_weak_bus_proposes_q_of_v_for_the_gfl_unit_and_keeps_the_island_former
     )  # no rerun (A12-6)
 
 
+def test_a_ready_rows_bess_names_its_pypsa_unit_and_component_class(hub):
+    _run(hub)
+    bess = _row(cst.proposal(hub), _uid(hub, "bess"))
+    assert bess["pypsa_name"] == "bess" and bess["component"] == "StorageUnit"
+
+
+def test_the_component_index_is_read_once_per_network_file_state(hub, monkeypatch):
+    import os
+
+    import pypsa
+
+    _run(hub)
+    monkeypatch.setattr(cst, "_CLASSES", {})
+    real, reads = pypsa.Network, []
+
+    def counted(*a, **k):
+        reads.append(a)
+        return real(*a, **k)
+
+    monkeypatch.setattr(pypsa, "Network", counted)
+    nc = ce._network(hub)
+    cst.proposal(hub)
+    cst.proposal(hub)
+    n_first = len(reads)
+    assert n_first >= 1
+    cst.proposal(hub)
+    assert len(reads) == n_first  # unchanged file: no re-read
+    st = nc.stat()
+    os.utime(nc, ns=(st.st_atime_ns, st.st_mtime_ns + 1_000_000_000))
+    monkeypatch.setattr(
+        cst.ce, "_stale", lambda *a: False
+    )  # the touch alone is no edit here
+    cst.proposal(hub)
+    assert len(reads) == n_first + 1  # a changed file is read again
+
+
+def test_no_network_file_still_gives_a_ready_proposal_with_no_component(
+    hub, monkeypatch
+):
+    _run(hub)
+    monkeypatch.setattr(cst, "_CLASSES", {})
+    nc = project_registry.project_dir(hub) / "network.nc"
+    nc.unlink()
+    monkeypatch.setattr(cst.ce, "_stale", lambda *a: False)
+    monkeypatch.setattr(cst.ce, "_grid_code_changed", lambda *a: False)
+    prop = cst.proposal(hub)
+    bess = _row(prop, _uid(hub, "bess"))
+    assert prop["state"] == "ready"
+    assert bess["pypsa_name"] == "bess" and bess["component"] is None
+    assert cst._CLASSES == {}  # the failure is not cached
+
+
+def test_a_name_in_two_classes_takes_its_kinds_class_or_none(monkeypatch):
+    index = {
+        "pv1": {"Generator", "Link"},
+        "b1": {"StorageUnit", "Link"},
+        "g1": {"Generator", "Link"},  # a genset is drafted from either: still ambiguous
+        "solo": {"Store"},  # no kind is drafted from a Store
+        "wrong": {"Generator"},  # a bess is never drafted from a Generator
+        "fc": {"Link"},
+    }
+    monkeypatch.setattr(cst, "_class_index", lambda project: index)
+    got = cst._component_classes(
+        None,
+        {
+            "pv1": "pv",
+            "b1": "bess",
+            "g1": "genset",
+            "solo": "bess",
+            "wrong": "bess",
+            "fc": "fuel_cell",
+            "none": "pv",
+        },
+    )
+    assert got == {"pv1": "Generator", "b1": "StorageUnit", "fc": "Link"}
+
+
+def test_the_drafting_tables_the_lookup_reads_are_pinned():
+    """``_kind_classes`` reads gridspine's private drafting tables outside the guarded read: a
+    rename there fails here by name, not as a 500 on the proposal."""
+    assert cst.campus_draft._SERIES == (
+        ("generators", "generators_t", ("pv", "wind", "genset")),
+        ("storage_units", "storage_units_t", ("bess", "ups")),
+        ("loads", "loads_t", ("load",)),
+        ("links", "links_t", ("load", "fuel_cell", "genset")),
+    )
+    assert cst.campus_draft._COMPONENT == {
+        "generators": "Generator",
+        "storage_units": "StorageUnit",
+        "loads": "Load",
+        "links": "Link",
+    }
+    assert cst._kind_classes() == {
+        "pv": {"Generator"},
+        "wind": {"Generator"},
+        "genset": {"Generator", "Link"},
+        "bess": {"StorageUnit"},
+        "ups": {"StorageUnit"},
+        "load": {"Load", "Link"},
+        "fuel_cell": {"Link"},
+    }
+
+
+def _nc(tmp_path, name, *adds):
+    import pypsa
+
+    n = pypsa.Network()
+    n.add("Bus", "b")
+    for c, x in adds:
+        n.add(c, x, bus="b") if c != "Link" else n.add(c, x, bus0="b", bus1="b")
+    nc = tmp_path / f"{name}.nc"
+    n.export_to_netcdf(str(nc))
+    return nc
+
+
+def test_the_index_holds_every_drafted_table_and_no_store(tmp_path, monkeypatch):
+    nc = _nc(
+        tmp_path,
+        "all",
+        ("Generator", "gen"),
+        ("StorageUnit", "su"),
+        ("Link", "lk"),
+        ("Load", "ld"),
+        ("Store", "st"),
+        ("Link", "su"),
+    )
+    monkeypatch.setattr(cst, "_CLASSES", {})
+    monkeypatch.setattr(cst.ce, "_network", lambda project: nc)
+    assert cst._class_index(None) == {
+        "gen": {"Generator"},
+        "su": {"StorageUnit", "Link"},
+        "lk": {"Link"},
+        "ld": {"Load"},
+    }
+
+
+def test_the_index_cache_drops_its_oldest_file_at_the_bound(tmp_path, monkeypatch):
+    ncs = [_nc(tmp_path, f"n{i}", ("Generator", f"g{i}")) for i in range(3)]
+    monkeypatch.setattr(cst, "_CLASSES", {})
+    monkeypatch.setattr(cst, "_CLASSES_MAX", 2)
+    for nc in ncs:
+        monkeypatch.setattr(cst.ce, "_network", lambda project, nc=nc: nc)
+        cst._class_index(None)
+    assert [k[0] for k in cst._CLASSES] == [str(ncs[1]), str(ncs[2])]
+
+
+def test_an_ambiguous_name_takes_its_kinds_class_through_the_proposal(hub, monkeypatch):
+    """A Link and a Store share the bess's name: the bess still opens its StorageUnit."""
+    import pypsa
+
+    _run(hub)
+    nc = project_registry.project_dir(hub) / "network.nc"
+    n = pypsa.Network(str(nc))
+    n.add("Link", "bess", bus0="mv", bus1="mv")
+    n.add("Store", "bess", bus="mv")
+    n.export_to_netcdf(str(nc))
+    monkeypatch.setattr(cst, "_CLASSES", {})
+    monkeypatch.setattr(cst.ce, "_stale", lambda *a: False)
+    bess = _row(cst.proposal(hub), _uid(hub, "bess"))
+    assert bess["pypsa_name"] == "bess" and bess["component"] == "StorageUnit"
+
+
+def _no_index(hub, monkeypatch):
+    _run(hub)
+    monkeypatch.setattr(cst, "_CLASSES", {})
+    monkeypatch.setattr(cst.ce, "_stale", lambda *a: False)
+    monkeypatch.setattr(cst.ce, "_grid_code_changed", lambda *a: False)
+
+
+def test_a_corrupt_network_file_gives_no_component_and_logs_why(
+    hub, monkeypatch, caplog
+):
+    _no_index(hub, monkeypatch)
+    (project_registry.project_dir(hub) / "network.nc").write_bytes(b"not a netcdf file")
+    with caplog.at_level("WARNING", logger=cst.logger.name):
+        prop = cst.proposal(hub)
+    assert prop["state"] == "ready"
+    assert _row(prop, _uid(hub, "bess"))["component"] is None
+    (rec,) = [r for r in caplog.records if r.name == cst.logger.name]
+    assert rec.getMessage() == f"control strategy: no component classes for {hub.name}"
+    assert rec.exc_info and isinstance(rec.exc_info[1], ValueError)
+
+
+def test_a_network_file_gone_after_the_check_gives_no_component(hub, monkeypatch):
+    _no_index(hub, monkeypatch)
+    gone = project_registry.project_dir(hub) / "gone.nc"
+    monkeypatch.setattr(cst.ce, "_network", lambda project: gone)
+    assert _row(cst.proposal(hub), _uid(hub, "bess"))["component"] is None
+
+
+def test_a_programming_error_in_the_lookup_is_not_swallowed(hub, monkeypatch):
+    _no_index(hub, monkeypatch)
+
+    def broken(project):
+        raise KeyError("bug")
+
+    monkeypatch.setattr(cst, "_class_index", broken)
+    with pytest.raises(KeyError):
+        cst.proposal(hub)
+
+
 #: The remote-credit ledger line, whole (12b-3).
 REMOTE_LINE = (
     "the credit is IEC 60909's Type-A current-source term, solved on a max-case probe given the "

@@ -3,7 +3,7 @@
 
 # 12 Design the grid-connected control strategy (GFM vs GFL from grid strength), not only the island
 
-Status: ready-for-agent (thresholds signed off 2026-12-08, DC12-CONTROL-1; build as slices 12a, 12b, 12c)
+Status: done (slices 12a, 12b (#2685) and 12c (#2686) merged; follow-ups 22 and 23)
 Blocked by: none (walkthrough cs/02 adds the Controls block to the asset form; this fills it with a design)
 Source: DC template review 2026-11-24 (`../README.md`). Stage 8.
 Severity: major
@@ -72,6 +72,7 @@ Triage 2026-12-01: the SCR/ESCR-to-grid-forming/grid-following rule and threshol
 - S9: GK B OKs the 12b-3 service lines. Public SAGC (May 2026) and generic fixtures only.
 - Follow-ups from GK B (96)'s review of #2685 (non-blocking): the GFM-settings apply (`cit.apply_settings`, the island GFM route and its chat path) writes the same sidecar without `ce._lock`, so the control-strategy apply lock does not exclude it; the lock is a plain unbounded `threading.Lock`, so a sidecar PUT or PATCH waits out an uncached rerun inside an apply (the route's `preview` warms the per-run rerun cache before the lock, so in practice the apply reuses it).
 - GK B (96), #2685 @aff45ddf, not blocking: `campus_island_tuning.card_readback`'s `except (OSError, ValueError, KeyError, TypeError): return [None]*n` logs nothing. It predates 12b and is left as it is.
+- **2026-12-12** Slice 12c (#2686) done. GK B (96)'s two follow-ups are filed as issue 22 (the GFM-settings apply writes the sidecar outside the lock) and issue 23 (the sidecar lock is unbounded across a rerun). UX (48), not blocking: the Expert ledger's wording, and PV1's vendor note repeating its summary line. GK B (96), not blocking: `campus_island_tuning._card_refusal`'s dict branch runs before its 409 check (unreachable today). The panel's note words (`controlStrategyWords.ts` NOTE_WORDS) copy gridspine's NOTE_* strings; a reworded engine note falls back to the raw text.
 ## Spec (owner signed off 2026-12-08)
 
 Scope: a static, rule-based **screening proposal**. It decides, per converter, grid-forming (GFM) or grid-following (GFL), the Q mode and droop, a GFM droop/H range and a current headroom. It never claims dynamic stability: every row carries "screening; confirm in EMT/RMS" (GC-SCOPE-1). The thresholds are generic engineering, cited by source. A profile clause, when the profile states one, overrides the generic value and is cited instead.

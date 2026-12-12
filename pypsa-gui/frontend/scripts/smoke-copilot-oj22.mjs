@@ -158,7 +158,7 @@ try {
     assert.match(words, guided
       ? /^Every Generator with carrier Solar · 3 assets, 1 inactive · Capacity × 1\.2 \(\+20 %\)\. Read back from the project/
       : /3 assets, 1 inactive · p_nom × 1\.2 \(\+20 %\)\. Read back from the project/)
-    assert.match(words, /Results are now stale/)
+    assert.match(words, /Results are now out of date/)
     shots[`receipt-${mode}`] = `oj22-receipt-${mode}.png`
     await receipt.screenshot({ path: path.join(artifacts, shots[`receipt-${mode}`]) })
 

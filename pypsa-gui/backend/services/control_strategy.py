@@ -40,14 +40,17 @@ from fastapi import HTTPException
 from services import campus_electrical_service as ce
 from services import campus_island_tuning as cit
 
+logger = logging.getLogger(__name__)
+
 # Guarded like campus_electrical_service: a build without gridspine answers 503 from
 # ce.require_capacity_expansion before anything here touches the engine.
 try:
     from gridspine.drivers import campus_study as gcd
     from gridspine.schema import island as island_schema
+    from gridspine.producers import campus as campus_draft
     from gridspine.static import control_strategy as gcs
 except ImportError:  # pragma: no cover - build-shape branch
-    gcd = gcs = island_schema = None
+    gcd = gcs = island_schema = campus_draft = None
 
 #: The GFM controls of the island schema (``gridspine.schema.island.GFM_CONTROLS``).
 GFM_MODES = ("gfm_droop", "gfm_vsm")
@@ -209,10 +212,81 @@ def _jsonable(value):
     return value
 
 
+#: ``{(network path, mtime_ns, size): {pypsa name: {component class, ...}}}``: the class index of
+#: each network read, so a proposal re-reads the network only after it changed; bounded, oldest out.
+_CLASSES: dict = {}
+_CLASSES_MAX = 16
+_CLASSES_LOCK = threading.Lock()
+
+
+def _kind_classes() -> dict:
+    """``{campus kind: {component class, ...}}``: the classes the campus draft makes each kind from
+    (``gridspine.producers.campus._SERIES``)."""
+    out: dict = {}
+    for tbl, _, kinds in campus_draft._SERIES:
+        for k in kinds:
+            out.setdefault(k, set()).add(campus_draft._COMPONENT[tbl])
+    return out
+
+
+def _class_index(project) -> dict:
+    """``{pypsa name: {component class, ...}}`` of the project's network, cached per file state."""
+    import pypsa
+
+    nc = ce._network(project)
+    st = nc.stat()
+    key = (str(nc), st.st_mtime_ns, st.st_size)
+    with _CLASSES_LOCK:
+        index = _CLASSES.get(key)
+    if index is None:
+        with ce._netcdf_lock():
+            n = pypsa.Network(str(nc))
+        index = {}
+        for (
+            tbl,
+            c,
+        ) in (
+            campus_draft._COMPONENT.items()
+        ):  # the tables a campus unit is drafted from
+            for x in getattr(n, tbl).index:
+                index.setdefault(x, set()).add(c)
+        with _CLASSES_LOCK:
+            while len(_CLASSES) >= _CLASSES_MAX:
+                _CLASSES.pop(next(iter(_CLASSES)))
+            _CLASSES[key] = index
+    return index
+
+
+def _component_classes(project, kinds) -> dict:
+    """``{pypsa name: component class}`` for the frontend's unit opener, from ``kinds`` (``{pypsa
+    name: campus kind}``). As ``gridspine.producers.campus._find`` drafts a unit, a name takes the
+    one class it is found in that its kind is drafted from; a name in none such (a lone Store for
+    a bess), or in two (a genset both Generator and Link), is left out. A missing or corrupt
+    network leaves every name out: the links then show as plain text, and the proposal still
+    answers."""
+    try:
+        index = _class_index(project)
+    except (
+        HTTPException,
+        OSError,
+        ValueError,
+    ):  # no saved network, file gone, not a netCDF
+        logger.warning(
+            "control strategy: no component classes for %s", project.name, exc_info=True
+        )
+        return {}
+    by_kind, out = _kind_classes(), {}
+    for x, kind in kinds.items():
+        found = index.get(x, set())
+        fits = found & by_kind.get(kind, set())
+        if len(fits) == 1:
+            out[x] = next(iter(fits))
+    return out
+
+
 #: What reading the campus file, the run's manifest or the strength table raises when one is
 #: unreadable (a 422, 12b-3).
 UNREADABLE = (OSError, ValueError, TypeError, KeyError, AttributeError, yaml.YAMLError)
-logger = logging.getLogger(__name__)
 
 
 def _unreadable(exc) -> HTTPException:
@@ -406,6 +480,14 @@ def proposal(project) -> dict:
     rows = [
         {k: _jsonable(v) for k, v in r.items()} for r in prop.rows.to_dict("records")
     ]
+    names = {
+        r["unit"]: spec["units"].get(r["unit"], {}).get("pypsa_name") for r in rows
+    }
+    classes = _component_classes(
+        project, {x: spec["units"][uid].get("kind") for uid, x in names.items() if x}
+    )
+    for r in rows:
+        r.update(pypsa_name=names[r["unit"]], component=classes.get(names[r["unit"]]))
     k_lines = [LINE_K_GFM.format(unit=uid, k=k) for uid, k in assumed]
     out.update(
         state="ready",
