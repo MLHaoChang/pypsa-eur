@@ -123,7 +123,7 @@ sys.path.insert(
 )
 import eh_templates as T  # noqa: E402
 
-#: sha256 of json.dumps(meta_block(spec, None), sort_keys=True), taken on master (f5d21723).
+#: sha256 of json.dumps(meta_block(spec, None), sort_keys=True), taken on master (7dcd7db6).
 MASTER_META_HASH = {
     "eh_datacenter": "f4189ab55351d7bcaf0c1d3acb41ee6a877bb5904ee2e79649d4ddb37e9ab14f",
     "eh_datacenter_staged": "5f7d2d09d703eeed65df64a73cdc58b0f7c3796fc31ba07792513bebacab5bc2",
