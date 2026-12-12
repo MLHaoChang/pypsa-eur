@@ -49,13 +49,17 @@ def breakdown_rows(spec: DataCentreLoadSpec) -> list[dict]:
     return rows
 
 
+def _n(count: int, noun: str) -> str:
+    return f"{count} {noun}{'' if count == 1 else 's'}"
+
+
 def ledger_text(spec: DataCentreLoadSpec) -> str:
     parts = []
     for r in breakdown_rows(spec):
         kw = f"{r['kw_per_rack']:g} kW" if r["kw_per_rack"] else "no kW per rack"
         it = f" = {r['derived_it_mw']:g} MW" if r["derived_it_mw"] is not None else ""
         parts.append(
-            f"phase {r['phase']}: {r['halls']} halls × {r['pdus_per_hall']} PDUs × "
-            f"{r['racks_per_pdu']} racks × {kw}{it}"
+            f"phase {r['phase']}: {_n(r['halls'], 'hall')} × {_n(r['pdus_per_hall'], 'PDU')} × "
+            f"{_n(r['racks_per_pdu'], 'rack')} × {kw}{it}"
         )
     return "; ".join(parts)

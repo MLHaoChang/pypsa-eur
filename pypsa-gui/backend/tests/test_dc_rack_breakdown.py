@@ -177,3 +177,40 @@ def test_racks_leave_fingerprint_and_investment_digest_unchanged(tmp_path, tid):
             )
         )
     assert out[0] == out[1]
+
+
+# DC 05b GK A (53): the ledger row, the 10 % boundary and the creation-only rule.
+def test_ledger_row_text_and_note_are_pinned():
+    s = make(
+        [{"cod": "2027-01-01", "it_mw": 10.0}],
+        [{"halls": 1, "pdus_per_hall": 5, "racks_per_pdu": 10, "kw_per_rack": 100}],
+    )
+    (row,) = [
+        r
+        for r in dc_load_profile.ledger(s, None)
+        if r["item"] == "hall / PDU / rack breakdown"
+    ]
+    assert row["value"] == "phase 1: 1 hall × 5 PDUs × 10 racks × 100 kW = 5 MW"
+    assert row["note"] == dc_load_profile._ROW_NOTES["rack_breakdown"]
+    assert "typed IT MW wins" in row["note"] and row["source"] == "assumed"
+
+
+@pytest.mark.parametrize(
+    ("kw", "noted"), [(110.0, False), (110.5, True), (90.0, False), (89.5, True)]
+)
+def test_the_note_starts_beyond_exactly_ten_percent(kw, noted):
+    s = make(
+        [{"cod": "2027-01-01", "it_mw": 10.0}],
+        [{"halls": 1, "pdus_per_hall": 10, "racks_per_pdu": 10, "kw_per_rack": kw}],
+    )
+    assert (breakdown_rows(s)[0]["note"] is not None) is noted
+
+
+def test_racks_cannot_change_after_creation():
+    from services.dc_load_update import PATCH_KEYS, DcLoadUpdateError, update_dc_load
+
+    assert "racks" not in PATCH_KEYS
+    patch = {"racks": [{"halls": 1, "pdus_per_hall": 1, "racks_per_pdu": 1}]}
+    with pytest.raises(DcLoadUpdateError, match="not racks") as exc:
+        update_dc_load("unused", None, patch, None)
+    assert exc.value.field == "racks"
