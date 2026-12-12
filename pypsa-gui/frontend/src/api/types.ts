@@ -261,6 +261,16 @@ export interface SolverConfig {
   reserve_share_load?: number | null
   reserve_share_pv?: number | null
   reserve_share_wind?: number | null
+  /** Reserve products (DC chain 23): the fast product's share of the operating reserve; null/0 = off. */
+  reserve_fast_share?: number | null
+  /** Fast reserve response time in seconds; null = 10. */
+  reserve_fast_response_s?: number | null
+  /** Minutes a battery sustains its fast reserve; null = 10. */
+  reserve_fast_duration_min?: number | null
+  /** Spinning reserve response time in minutes (caps a unit at its ramp); null = 10. */
+  reserve_spinning_response_min?: number | null
+  /** Minutes a battery sustains its spinning reserve; null = 60. */
+  reserve_spinning_duration_min?: number | null
   /** Cover the loss of a unit (DC chain 22, `services/solver/scuc.py`): off by default. */
   scuc?: boolean
   /** Generator, StorageUnit or Link names whose loss is covered; empty = the largest of each. */

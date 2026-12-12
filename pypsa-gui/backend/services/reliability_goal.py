@@ -76,6 +76,12 @@ def valid_fraction(v: Any) -> bool:
     return n is not None and 0 <= n <= 1
 
 
+def valid_positive(v: Any) -> bool:
+    """A reserve product's response time or duration (chain 23): a finite number above 0."""
+    n = _number(v)
+    return n is not None and n > 0
+
+
 def invalid_goal_fields(data: dict) -> dict[str, Any]:
     """The goal fields in a stored config that ``PUT /solver_config`` would
     refuse, with their values, and likewise the minimum renewable fraction
@@ -88,7 +94,12 @@ def invalid_goal_fields(data: dict) -> dict[str, Any]:
               ("min_cfe_share", valid_fraction),
               ("reserve_share_load", valid_fraction),
               ("reserve_share_pv", valid_fraction),
-              ("reserve_share_wind", valid_fraction))
+              ("reserve_share_wind", valid_fraction),
+              ("reserve_fast_share", valid_fraction),
+              ("reserve_fast_response_s", valid_positive),
+              ("reserve_fast_duration_min", valid_positive),
+              ("reserve_spinning_response_min", valid_positive),
+              ("reserve_spinning_duration_min", valid_positive))
     return {k: data[k] for k, ok in checks
             if (data or {}).get(k) is not None and not ok(data[k])}
 
@@ -193,7 +204,9 @@ def goal_sources(goal: dict, overridden: set[str] | frozenset[str] = frozenset()
 # computed before the field existed still matches (homer-parity 01a R1).
 OFF_WHEN_FALSY = frozenset({"min_renewable_fraction", "min_cfe_share", "reserve_share_load",
                             "reserve_share_pv", "reserve_share_wind",
-                            "scuc", "scuc_contingencies", "scuc_response_min"})
+                            "scuc", "scuc_contingencies", "scuc_response_min",
+                            "reserve_fast_share", "reserve_fast_response_s", "reserve_fast_duration_min",
+                            "reserve_spinning_response_min", "reserve_spinning_duration_min"})
 # Opt-in LP fields whose 0 is a setting (the CO2 limit's 0 means no
 # emissions): left out only while None, for the same reason.
 OFF_WHEN_NONE = frozenset({"co2_limit_t_per_yr"})

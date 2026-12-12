@@ -210,8 +210,13 @@ load_profile.time_zone
 reliability.allowed_shortfall
 reliability.carbon_free_energy_target
 reliability.cover_the_loss_of_a_unit
+reliability.fast_reserve_duration
+reliability.fast_reserve_response_time
+reliability.fast_reserve_share
 reliability.losses_to_cover
 reliability.response_time
+reliability.spinning_reserve_duration
+reliability.spinning_reserve_response_time
 shunt_impedance.conductance
 shunt_impedance.connected_to
 shunt_impedance.name

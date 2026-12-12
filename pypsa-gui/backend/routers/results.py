@@ -980,7 +980,8 @@ def get_operating_reserve():
     if run is None:
         return _not_solved()
     n = run.network
-    return operating_reserve_result(n, shares_of(_solved_settings(run.state, n) or {}))
+    settings = _solved_settings(run.state, n) or {}
+    return operating_reserve_result(n, shares_of(settings), settings)
 
 
 @results_router.get("/emissions")
