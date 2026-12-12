@@ -1,7 +1,7 @@
 <!-- SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur> -->
 <!-- SPDX-License-Identifier: CC-BY-4.0 -->
 
-# 79 — Investment case line before a run, on a no-load project the registry does not call no-load
+# 80 — Investment case line before a run, on a no-load project the registry does not call no-load
 
 Status: needs-triage
 Review: UX + GK B
