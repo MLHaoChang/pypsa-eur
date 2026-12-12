@@ -193,41 +193,64 @@ def basis_lines(config, network=None) -> list[str]:
 
         gens, links = process_uc.committable_counts(network)
         if gens or links:
-            out.append(f"{gens + links} committable unit(s): committed as the project solve commits them (process "
-                       "and island UC keywords, MIP gap and time limit); on the reduced year, start-ups and min "
-                       "up/down times across representative-period joins are approximate")
+            k = gens + links
+            out.append(f"The {_plural(k, 'committable unit')} {'is' if k == 1 else 'are'} committed as the project "
+                       f"solve commits {'it' if k == 1 else 'them'}, with its process and island unit-commitment "
+                       "keywords, MIP gap and time limit; on the reduced year, start-ups and min up/down times "
+                       "across representative-period joins are approximate")
     from services.solver import scuc
 
     if scuc.enabled(config):
-        out.append("generator-contingency SCUC rows are in every solve, as in the project solve")
+        out.append("Every solve includes the generator-contingency rows (SCUC), as the project solve does.")
     if getattr(config, "solver_options", None) or not getattr(config, "presolve_enabled", True):
         out.append("the project's solver and presolve options are not merged; the loop uses its own solver_options")
     return out
 
 
-def _label_uc(out: dict, inp: SizingInputs) -> None:
-    """DC chain 25: `uc_inner`, the verdict row's `committed` units and its `committed_basis` (`UC_*`), the MIP
-    stops on the verdict (GK A U5), and `uc_line` for the basis note. A verdict whose units were committed only
-    relaxed says so in the verdict itself (U4): only a binary or the project's own linearised solve certifies."""
+#: A failed row's `kind` when its MIP hit the time limit with no incumbent (GK A U5).
+KIND_MIP_NO_INCUMBENT = "mip_time_limit_no_incumbent"
+
+
+def _plural(k: int, word: str) -> str:
+    return f"{k} {word}" + ("" if k == 1 else "s")
+
+
+def _who(row: dict) -> str:
+    return "Full year" if row.get("basis") == "full_year" else f"Round {row.get('round')}"
+
+
+def _label_uc(out: dict, inp: SizingInputs, config=None) -> None:
+    """DC chain 25: `uc_inner`, the verdict row's `committed` units and its `committed_basis` (`UC_*`), and
+    `uc_lines` for the basis note. GK A U5: each MIP stop is a basis sentence per solve, and the verdict says the
+    MIP stopped early; a time limit with no incumbent is the failed verdict's own sentence. U4: a verdict whose
+    units were committed only relaxed says so in the verdict itself. Wording: UX (48) on #2691."""
     out["uc_inner"] = inp.uc_inner
     rows = list(out.get("rounds", []))
     if out.get("final") and all(out["final"] is not r for r in rows):   # `final` is the verdict row: a round or
         rows.append(out["final"])                                        # the full-year solve's
-
     solved = [r for r in rows if "uc" in (r.get("info") or {})]
     basis = solved[-1]["info"] if solved else {}
     out["committed_basis"] = basis.get("uc")
     out["committed"] = basis.get("committed")
-    stops = [f"{'full year' if r.get('basis') == 'full_year' else 'round ' + str(r.get('round'))}: {r['info']['mip']}"
-             for r in rows if (r.get("info") or {}).get("mip")]
+    lines = []
+    stops = [r for r in rows if (r.get("info") or {}).get("mip")]
+    for r in stops:
+        lines.append(f"{_who(r)}: {r['info']['mip']}.")
     if stops:
-        out["verdict"] = f"{out['verdict']} (MIP: {'; '.join(stops)})"
+        out["verdict"] = (f"{out['verdict']}. The MIP stopped before proving optimality in "
+                          f"{_plural(len(stops), 'solve')}; the basis note names each.")
+    last = out.get("final") or {}
+    if out.get("status") == "failed" and last.get("kind") == KIND_MIP_NO_INCUMBENT:
+        limit = float(getattr(config, "mip_time_limit_s", 0) or 0)
+        who = "the full-year solve" if last.get("basis") == "full_year" else f"round {last.get('round')}"
+        out["verdict"] = f"Failed: {who} found no feasible solution before the {limit:g} s MIP time limit."
     if out["committed_basis"] == UC_RELAXED:
-        out["verdict"] = (f"{out['verdict']} (unit commitment relaxed, the speed path: committed-unit results are "
-                          "linearised, not binary)")
+        out["verdict"] = (f"{out['verdict']}. Unit commitment was relaxed for speed, so committed-unit results are "
+                          "linearised, not binary.")
     if inp.uc_inner == "relaxed" and any(r["info"].get("uc") == UC_RELAXED for r in solved):
-        out["uc_line"] = ("uc_inner relaxed: the inner rounds solve linearised unit commitment (the speed path); "
-                          "the full-year solve commits the units as the project solve does")
+        lines.append("The inner rounds use relaxed unit commitment for speed. The full-year solve commits the units "
+                     "as the project solve does.")
+    out["uc_lines"] = lines
 
 
 def _tsam_available() -> bool:
@@ -546,11 +569,11 @@ _GAP_BINDS = 1e-6
 def _mip_note(n, cfg, *, time_limit: bool) -> str | None:
     """GK A U5: the MIP's stop, named only where it binds: the time limit, or a gap above `_GAP_BINDS`."""
     gap = _achieved_gap(n)
-    at = f" at gap {gap:.3g}" if gap is not None else ""
     if time_limit:
-        return f"MIP stopped at its time limit ({float(getattr(cfg, 'mip_time_limit_s', 0) or 0):g} s){at}"
+        at = f", at gap {gap:.3g}" if gap is not None else ""
+        return f"the MIP stopped at its {float(getattr(cfg, 'mip_time_limit_s', 0) or 0):g} s time limit{at}"
     if gap is not None and gap > _GAP_BINDS:
-        return f"MIP stopped at gap {gap:.3g} (limit {float(getattr(cfg, 'mip_gap', 0.01)):.3g})"
+        return f"the MIP stopped at gap {gap:.3g}, within its {float(getattr(cfg, 'mip_gap', 0.01)):.3g} limit"
     return None
 
 
@@ -563,7 +586,7 @@ def _classify_mip(n, cfg, condition: str, info: dict) -> tuple[str, str]:
     if condition == "time_limit":
         limit = float(getattr(cfg, "mip_time_limit_s", 0) or 0)
         if not math.isfinite(float(n.objective)):
-            return "warning", f"MIP time limit {limit:g} s reached with no incumbent"
+            return "warning", f"no feasible solution before the {limit:g} s MIP time limit"
         info["mip"] = _mip_note(n, cfg, time_limit=True)
         return "ok", "optimal"
     note = _mip_note(n, cfg, time_limit=False)
@@ -634,7 +657,7 @@ def solve_once(base, config, inp: SizingInputs, state: dict, *, reduce: bool, so
             return {"status": status, "condition": condition, "info": info}
         status, condition = _classify_mip(n, cfg, condition, info)
         if status != "ok":
-            return {"status": status, "condition": condition, "info": info}
+            return {"status": status, "condition": condition, "info": info, "kind": KIND_MIP_NO_INCUMBENT}
         if info["uc"] != UC_NONE:
             info["committed"] = committed_units(n)
         return {"status": status, "condition": condition, "cost_eur": float(n.objective),
@@ -880,9 +903,8 @@ def _run(base, config, inp, solve, last, undo, *, max_rounds, freeze_after, stop
                           if r.get("basis") == "rounds"):
         lines.append("tsam not available: inner rounds solve the full year" if not _tsam_available()
                      else "the year reduction fell back to the full year for some inner rounds")
-    _label_uc(out, inp)
-    if out.get("uc_line"):
-        lines.append(out.pop("uc_line"))
+    _label_uc(out, inp, config)
+    lines.extend(out.pop("uc_lines"))
     out["basis_note"] = "; ".join([BASIS_NOTE, *lines])
     out["xr"], out["xr_source"] = inp.xr, inp.xr_source           # AS-17b: the X/R the Pst check used
     out["sheet"], out["sheet_paths"] = None, []

@@ -120,7 +120,7 @@ def test_the_relaxed_path_linearises_the_inner_rounds_and_says_so(calls, monkeyp
         and calls[0]["binaries"] == 0
     )
     assert (
-        "uc_inner relaxed: the inner rounds solve linearised unit commitment"
+        "The inner rounds use relaxed unit commitment for speed. The full-year solve commits"
         in out["basis_note"]
     )
     assert out["uc_inner"] == "relaxed"
@@ -161,8 +161,8 @@ def test_a_relaxed_verdict_names_the_linearised_results():
     out = {"verdict": "not converged: pst", "rounds": rows, "final": None}
     slr._label_uc(out, _inputs(reduce=True, uc_inner="relaxed"))
     assert out["verdict"] == (
-        "not converged: pst (unit commitment relaxed, the speed path: committed-unit "
-        "results are linearised, not binary)"
+        "not converged: pst. Unit commitment was relaxed for speed, so committed-unit "
+        "results are linearised, not binary."
     )
     assert out["committed_basis"] == slr.UC_RELAXED and out["committed"] == [
         {"name": "d"}
@@ -224,7 +224,7 @@ def test_a_time_limit_without_an_incumbent_fails_the_round():
     n, info = SimpleNamespace(objective=math.nan), {"uc": slr.UC_BINARY}
     assert slr._classify_mip(
         n, SimpleNamespace(mip_time_limit_s=30), "time_limit", info
-    ) == ("warning", "MIP time limit 30 s reached with no incumbent")
+    ) == ("warning", "no feasible solution before the 30 s MIP time limit")
 
 
 def test_a_time_limit_with_an_incumbent_passes_and_is_named(monkeypatch):
@@ -237,7 +237,7 @@ def test_a_time_limit_with_an_incumbent_passes_and_is_named(monkeypatch):
         info,
     )
     assert out == ("ok", "optimal")
-    assert info["mip"] == "MIP stopped at its time limit (30 s) at gap 0.031"
+    assert info["mip"] == "the MIP stopped at its 30 s time limit, at gap 0.031"
 
 
 def test_a_gap_is_named_only_where_it_binds(monkeypatch):
@@ -248,7 +248,7 @@ def test_a_gap_is_named_only_where_it_binds(monkeypatch):
         "ok",
         "optimal",
     )
-    assert info["mip"] == "MIP stopped at gap 0.004 (limit 0.01)"
+    assert info["mip"] == "the MIP stopped at gap 0.004, within its 0.01 limit"
     monkeypatch.setattr(slr, "_achieved_gap", lambda n: 0.0)
     info = {"uc": slr.UC_BINARY}
     slr._classify_mip(SimpleNamespace(objective=1.0), cfg, "optimal", info)
@@ -264,28 +264,35 @@ def test_the_verdict_names_each_mip_stop():
         {
             "round": 1,
             "basis": "rounds",
-            "info": {"uc": slr.UC_BINARY, "mip": "MIP stopped at gap 0.02"},
+            "info": {"uc": slr.UC_BINARY, "mip": "the MIP stopped at gap 0.02"},
         },
         {"round": 2, "basis": "rounds", "info": {"uc": slr.UC_BINARY}},
     ]
     final = {
         "round": 2,
         "basis": "full_year",
-        "info": {"uc": slr.UC_BINARY, "mip": "MIP stopped at its time limit"},
+        "info": {"uc": slr.UC_BINARY, "mip": "the MIP stopped at its time limit"},
     }
     out = {"verdict": "converged", "rounds": rows, "final": final}
     slr._label_uc(out, _inputs())
     assert out["verdict"] == (
-        "converged (MIP: round 1: MIP stopped at gap 0.02; full year: MIP stopped at its "
-        "time limit)"
+        "converged. The MIP stopped before proving optimality in 2 solves; the basis note "
+        "names each."
     )
+    assert out["uc_lines"] == [
+        "Round 1: the MIP stopped at gap 0.02.",
+        "Full year: the MIP stopped at its time limit.",
+    ]
     out = {
         "verdict": "not converged",
         "rounds": rows[:1],
         "final": rows[0],
     }  # the verdict row is a round
     slr._label_uc(out, _inputs())
-    assert out["verdict"] == "not converged (MIP: round 1: MIP stopped at gap 0.02)"
+    assert out["verdict"] == (
+        "not converged. The MIP stopped before proving optimality in 1 solve; the basis "
+        "note names each."
+    )
 
 
 # ── U6: weighted committed hours and start-ups ─────────────────────────────
@@ -443,8 +450,44 @@ def test_a_scuc_project_adds_its_rows_to_every_inner_solve(monkeypatch):
         out["final"] and out["final"].get("basis") == "full_year"
     )
     assert len(added) == solves >= 1
-    assert "generator-contingency SCUC rows are in every solve" in out["basis_note"]
+    assert (
+        "Every solve includes the generator-contingency rows (SCUC), as the project solve does."
+        in out["basis_note"]
+    )
     assert (
         "SCUC"
         not in run_sizing(_uc_net(), _config(), _inputs(), max_rounds=1)["basis_note"]
     )
+
+
+def test_a_time_limit_without_an_incumbent_is_the_failed_verdicts_sentence():
+    row = {
+        "round": 1,
+        "basis": "rounds",
+        "kind": slr.KIND_MIP_NO_INCUMBENT,
+        "info": {"uc": slr.UC_BINARY},
+    }
+    out = {
+        "status": "failed",
+        "verdict": "failed: round 1 solve did not reach an optimum (…)",
+        "rounds": [row],
+        "final": row,
+    }
+    slr._label_uc(out, _inputs(), _config(mip_time_limit_s=30))
+    assert (
+        out["verdict"]
+        == "Failed: round 1 found no feasible solution before the 30 s MIP time limit."
+    )
+
+
+def test_a_uc_run_pins_its_verdict_and_basis_line():
+    """UX (48) on #2691: one real loop's verdict and committed-unit basis line, word for word."""
+    out = run_sizing(_uc_net(), _config(), _inputs())
+    assert out["verdict"] == (
+        "converged (campus checks not run: campus_flow, campus_reactive, grid_readiness, gfm_tuning)"
+    )
+    assert (
+        "The 1 committable unit is committed as the project solve commits it, with its process and island "
+        "unit-commitment keywords, MIP gap and time limit; on the reduced year, start-ups and min up/down "
+        "times across representative-period joins are approximate"
+    ) in out["basis_note"]
