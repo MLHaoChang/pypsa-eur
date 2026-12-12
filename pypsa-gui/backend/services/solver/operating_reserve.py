@@ -35,6 +35,31 @@ with ``a``, ``b``, ``c`` the shares in `SolverConfig` (``reserve_share_load``, `
   deliberate change from O4's soc(t−1), which counts it twice). A Store-and-Link battery is not counted; the
   result lists it under ``not_counted``.
 
+Reserve products and deliverability (DC study chain 23). The row above is the **spinning** product (response
+``T`` = 10 min, sustained ``D`` = 60 min; ``reserve_spinning_response_min`` and ``reserve_spinning_duration_min``).
+``reserve_fast_share`` f in (0, 1] adds the **fast** product (``T`` = 10 s, ``D`` = 10 min; ``reserve_fast_*``),
+its own row ``ROW_FAST``: Σ fast holdings ≥ f·required(t). The defaults are assumed (generic engineering; the
+SAGC (May 2026) frames a seconds-scale and a 10-minute response) and the result names them as such. Per product:
+
+- A generator with a finite ``ramp_limit_up`` (per unit of p_nom per snapshot, as PyPSA reads it) holds its own
+  ``h ≥ 0``, at most its headroom in the forms above and at most what it can ramp within ``T``:
+  ``h ≤ (status·)p_nom·ramp_limit_up·T/Δ_t``, ``Δ_t`` the snapshot's own length in minutes (its generator
+  weighting; a weighting of 0 caps nothing there). A ramp limit of 0 holds 0. A unit with no finite ramp limit
+  (NaN, inf, unset) delivers its whole headroom within any ``T`` and keeps the aggregate form, so with the fast
+  product off and no finite ramp limit the LP is master's, byte for byte (GK A R4).
+- A battery holds its own ``r ≥ 0`` per product in the three forms above, and also ``D·r ≤ η_dispatch·soc(t)``:
+  what it holds can be sustained over the product's duration from the end-of-step SoC. Cancelled charge is
+  counted against the SoC as well (conservative). Its role applies to both products alike (`bess_roles`).
+- Nesting: fast ⊂ spinning. A MW delivered within 10 s is also delivered within 10 min, so one MW of headroom
+  counts in both rows; the fast row asks that f of the requirement be fast, not that it be held twice.
+- N-1 (`scuc`, chain 22): the contingency row adds the spinning requirement R(t) on top of the loss, and the fast
+  requirement f·R(t) ≤ R(t) is a part of that R(t), so it is not added again. The rows are exact in aggregate:
+  any holding that meets Σ_{j≠k} r_j ≥ loss_k + R, the fast row and the spinning row splits per unit into a loss
+  part and a reserve part whose fast MW lie in the reserve part (a unit's fast holding is within what it can
+  respond within ``scuc_response_min`` whenever that is at least the fast response time), so a MW never covers
+  both the loss and the fast need. The fast row is pre-contingency, like the spinning row; the contingency response is the spinning-time
+  (``scuc_response_min``) response, not the fast product.
+
 Rolling and myopic windows are per snapshot as well, so the rows are the same on every path (O8). Binding (O2)
 is read from the solved values only, by slack: held − required ≤ 1e-6·required + 1e-6 MW, the same rule on an
 LP and a MILP (a committable unit makes the solve a MILP, whose duals are absent or from a fixed relaxation).
@@ -43,7 +68,7 @@ LP and a MILP (a committable unit makes the solve a MILP, whose duals are absent
 from __future__ import annotations
 
 import math
-from typing import Any
+from typing import Any, NamedTuple
 
 import numpy as np
 import pandas as pd
@@ -82,6 +107,107 @@ def shares_of(cfg: Any) -> tuple[float, float, float] | None:
         out.append(f if math.isfinite(f) else 0.0)
     return tuple(out) if any(out) else None  # type: ignore[return-value]
 
+
+# ── products (DC study chain 23) ────────────────────────────────────────────
+
+SPINNING, FAST = "spinning", "fast"
+# Assumed defaults (generic engineering; the SAGC (May 2026) frames a fast and a 10-minute response): spinning
+# responds within 10 min and is sustained 60 min (until replacement reserve takes over); fast responds within
+# 10 s and is sustained 10 min (until spinning has arrived). Each is editable.
+SPIN_RESPONSE_MIN, SPIN_DURATION_MIN = 10.0, 60.0
+FAST_RESPONSE_S, FAST_DURATION_MIN = 10.0, 10.0
+PRODUCT_FIELDS = (
+    "reserve_fast_share",
+    "reserve_fast_response_s",
+    "reserve_fast_duration_min",
+    "reserve_spinning_response_min",
+    "reserve_spinning_duration_min",
+)
+ROW_FAST = f"{ROW}-fast"
+
+
+class Product(NamedTuple):
+    key: str  # SPINNING or FAST
+    share: float  # of the requirement R(t); spinning is R itself
+    response_min: float  # T: the ramp window
+    duration_h: float  # D: how long the reserve is sustained
+    assumed: tuple[str, ...]  # "response_s", "duration_min": the ones left at their default
+    row: str  # the requirement row
+    tag: str  # "" for spinning (master's names), "-fast" otherwise
+
+
+def _read(cfg: Any, key: str) -> Any:
+    return cfg.get(key) if isinstance(cfg, dict) else getattr(cfg, key, None)
+
+
+def _positive(cfg: Any, key: str) -> float | None:
+    """The setting when a positive finite number, else None (the default applies; the schema and
+    `reliability_goal.invalid_goal_fields` refuse a bad one)."""
+    v = _read(cfg, key)
+    try:
+        f = float(v) if v is not None and not isinstance(v, bool) else None
+    except (TypeError, ValueError):
+        return None
+    return f if f is not None and math.isfinite(f) and f > 0 else None
+
+
+def products_of(cfg: Any) -> list[Product]:
+    """[spinning] or [spinning, fast]: fast only when ``reserve_fast_share`` is a share in (0, 1]."""
+    cfg = cfg or {}
+    t, d = (_positive(cfg, k) for k in PRODUCT_FIELDS[3:5])
+    out = [
+        Product(
+            SPINNING,
+            1.0,
+            SPIN_RESPONSE_MIN if t is None else t,
+            (SPIN_DURATION_MIN if d is None else d) / 60.0,
+            tuple(k for k, v in (("response_s", t), ("duration_min", d)) if v is None),
+            ROW,
+            "",
+        )
+    ]
+    f = _positive(cfg, "reserve_fast_share")
+    if f is not None and f <= 1:
+        t, d = (_positive(cfg, k) for k in PRODUCT_FIELDS[1:3])
+        out.append(
+            Product(
+                FAST,
+                f,
+                (FAST_RESPONSE_S if t is None else t) / 60.0,
+                (FAST_DURATION_MIN if d is None else d) / 60.0,
+                tuple(k for k, v in (("response_s", t), ("duration_min", d)) if v is None),
+                ROW_FAST,
+                "-fast",
+            )
+        )
+    return out
+
+
+def _ramp_frame(n, sns, names, response_min: float) -> pd.DataFrame:
+    """ramp_limit_up(t)·T/Δ_t per unit of p_nom: what a unit can add within the response time, Δ_t the snapshot's
+    own length in minutes (its generator weighting). NaN where the ramp is not finite or Δ_t ≤ 0 (no cap)."""
+    ramp = _dense(n, "Generator", "ramp_limit_up", sns, names)
+    step = n.snapshot_weightings["generators"].reindex(sns).astype(float) * 60.0
+    rf = ramp.mul(response_min / step.where(step > 0, np.nan), axis=0)
+    return rf.where(np.isfinite(rf))
+
+
+def ramped_units(n, sns, names) -> list[str]:
+    """The units with a finite ramp limit at some snapshot: they hold reserve through their own variable."""
+    if not names:
+        return []
+    ramp = _dense(n, "Generator", "ramp_limit_up", sns, names)
+    return [g for g in names if np.isfinite(ramp[g].to_numpy()).any()]
+
+
+def _sustain_bound(m, r, soc, eta_d: pd.Series, duration_h: float, sus, name: str) -> None:
+    """D·r ≤ η_d·soc(t): the reserve is sustained over the product's duration from the end-of-step SoC (the
+    same soc(t) the step-energy bound reads, GK B F1). Cancelled charge is counted against the SoC too:
+    conservative, and the acceptance reads "no more than SOC ÷ duration"."""
+    import xarray as xr
+
+    eta = xr.DataArray(eta_d[sus].to_numpy(dtype=float), dims=["name"], coords={"name": sus})
+    m.add_constraints(r * duration_h - soc * eta <= 0, name=name)
 
 def _carrier(n, g) -> str:
     return _without_hydrogen_words(str(n.generators.at[g, "carrier"]))
@@ -179,15 +305,17 @@ def _wrap_with_operating_reserve(network, user_fn, cfg, log_queue=None):
     def wrapped(n, snapshots):
         if user_fn is not None:
             user_fn(n, snapshots)
-        add_rows(n, snapshots, shares, log_queue)
+        add_rows(n, snapshots, shares, log_queue, products)
 
+    products = products_of(cfg)
     return wrapped
 
 
-def add_rows(n, snapshots, shares, log_queue=None) -> None:
+def add_rows(n, snapshots, shares, log_queue=None, products=None) -> None:
     import xarray as xr
 
     a, b, c = shares
+    products = products or products_of({})
     m = n.model
     sel = assets(n)
     gvar = m.variables["Generator-p"] if "Generator-p" in m.variables else None
@@ -218,11 +346,22 @@ def add_rows(n, snapshots, shares, log_queue=None) -> None:
         return [x for x in wanted if var is not None and x in var.indexes["name"]]
 
     gens = n.generators
-    disp = names_in(gvar, sel["dispatchable"])
     stat = (
         m.variables["Generator-status"] if "Generator-status" in m.variables else None
     )
     gext = m.variables["Generator-p_nom"] if "Generator-p_nom" in m.variables else None
+    every = names_in(gvar, sel["dispatchable"])
+    # A committable and extendable unit without a finite p_nom_max holds none: it stays on the plain path below.
+    ext_all = set(names_in(gext, every))
+    no_max = {
+        g
+        for g in names_in(stat, every)
+        if g in ext_all and not math.isfinite(float(gens.at[g, "p_nom_max"]))
+    }
+    # A unit with a finite ramp limit holds reserve through its own variable per product (chain 23); every other
+    # unit keeps the aggregate form, so with no finite ramp the rows are master's.
+    ramped = [g for g in ramped_units(n, sns, every) if g not in no_max]
+    disp = [g for g in every if g not in set(ramped)]
     committed = names_in(stat, disp)
     extendable = [g for g in names_in(gext, disp) if g not in committed]
     both = [g for g in committed if g in set(names_in(gext, disp))]
@@ -274,12 +413,18 @@ def add_rows(n, snapshots, shares, log_queue=None) -> None:
             # The p term of these units is inside h, so it is added back to the −Σp above.
             lhs = lhs + h.sum("name") + pb.sum("name")
 
+    # Per product: the plain headroom above (it delivers in full: no ramp limit), plus each ramped unit's and
+    # each battery's own deliverable reserve.
+    held = {pr.key: lhs for pr in products}
+    for pr in products:
+        if ramped:
+            held[pr.key] = held[pr.key] + _ramped_rows(
+                n, m, sns, ramped, pr, gvar, stat, gext, da
+            ).sum("name")
+
     sus = names_in(svar, sel["storage_units"])
     if sus:
         su = n.storage_units
-        r = m.add_variables(
-            lower=0.0, coords=[sns, pd.Index(sus, name="name")], name=_AUX
-        )
         pdis = svar.sel(name=sus)
         pst = m.variables["StorageUnit-p_store"].sel(name=sus)
         soc = m.variables["StorageUnit-state_of_charge"].sel(name=sus)
@@ -291,17 +436,6 @@ def add_rows(n, snapshots, shares, log_queue=None) -> None:
         )
         ext = names_in(sext, sus)
         fix = [s for s in sus if s not in ext]
-        power = r + pdis - pst
-        if fix:
-            m.add_constraints(
-                power.sel(name=fix) <= da(su_avail[fix].mul(su.loc[fix, "p_nom"]), fix),
-                name=f"{_AUX}-power-fixed",
-            )
-        if ext:
-            m.add_constraints(
-                power.sel(name=ext) - sext.sel(name=ext) * da(su_avail, ext) <= 0,
-                name=f"{_AUX}-power-ext",
-            )
         w = n.snapshot_weightings["stores"].reindex(sns).astype(float)
         eta_d = su.loc[sus, "efficiency_dispatch"].astype(float)
         eta_s = su.loc[sus, "efficiency_store"].astype(float)
@@ -311,18 +445,36 @@ def add_rows(n, snapshots, shares, log_queue=None) -> None:
         store_coef = pd.DataFrame(
             {s: 1.0 - eta_d[s] * eta_s[s] for s in sus}, index=sns
         )
-        m.add_constraints(
-            r - pst * da(store_coef, sus) - soc * da(soc_coef, sus) <= 0,
-            name=f"{_AUX}-energy",
-        )
-        # Cancelling x MW of charge still leaves the step's end w·η_s·x short: w·η_s·r ≤ soc(t). At w·η_s = 0
-        # the row reads 0 ≤ soc and bounds nothing.
         cancel_coef = pd.DataFrame({s: w * eta_s[s] for s in sus}, index=sns)
-        m.add_constraints(
-            r * da(cancel_coef, sus) - soc <= 0,
-            name=f"{_AUX}-energy-cancel",
-        )
-        lhs = lhs + r.sum("name")
+        for pr in products:
+            aux = _AUX if not pr.tag else f"{ROW}{pr.tag}-StorageUnit-r"
+            r = m.add_variables(
+                lower=0.0, coords=[sns, pd.Index(sus, name="name")], name=aux
+            )
+            power = r + pdis - pst
+            if fix:
+                m.add_constraints(
+                    power.sel(name=fix)
+                    <= da(su_avail[fix].mul(su.loc[fix, "p_nom"]), fix),
+                    name=f"{aux}-power-fixed",
+                )
+            if ext:
+                m.add_constraints(
+                    power.sel(name=ext) - sext.sel(name=ext) * da(su_avail, ext) <= 0,
+                    name=f"{aux}-power-ext",
+                )
+            m.add_constraints(
+                r - pst * da(store_coef, sus) - soc * da(soc_coef, sus) <= 0,
+                name=f"{aux}-energy",
+            )
+            # Cancelling x MW of charge still leaves the step's end w·η_s·x short: w·η_s·r ≤ soc(t). At
+            # w·η_s = 0 the row reads 0 ≤ soc and bounds nothing.
+            m.add_constraints(
+                r * da(cancel_coef, sus) - soc <= 0,
+                name=f"{aux}-energy-cancel",
+            )
+            _sustain_bound(m, r, soc, eta_d, pr.duration_h, sus, f"{aux}-duration")
+            held[pr.key] = held[pr.key] + r.sum("name")
 
     load = _load_mw(n, sel["loads"], sns)
     need = 0
@@ -332,28 +484,105 @@ def add_rows(n, snapshots, shares, log_queue=None) -> None:
         need = need + b * gvar.sel(name=pv).sum("name")
     if c and wind:
         need = need + c * gvar.sel(name=wind).sum("name")
-    if isinstance(lhs, int) and isinstance(need, int):
-        _safe_log(
-            log_queue, f"{LABEL}: nothing to hold or to cover; no row ({ROW}) added."
+    for pr in products:
+        got = held[pr.key]
+        if isinstance(got, int) and isinstance(need, int):
+            _safe_log(
+                log_queue,
+                f"{LABEL}: nothing to hold or to cover; no row ({pr.row}) added.",
+            )
+            continue
+        k = pr.share
+        expr = got if isinstance(need, int) else got - (need if k == 1.0 else k * need)
+        rhs = (k * a * load - const).reindex(sns)
+        m.add_constraints(
+            expr
+            >= xr.DataArray(
+                rhs.to_numpy(), dims=["snapshot"], coords={"snapshot": coord}
+            ),
+            name=pr.row,
         )
-        return
-    expr = lhs if isinstance(need, int) else lhs - need
-    rhs = (a * load - const).reindex(sns)
-    m.add_constraints(
-        expr
-        >= xr.DataArray(rhs.to_numpy(), dims=["snapshot"], coords={"snapshot": coord}),
-        name=ROW,
-    )
     _safe_log(
         log_queue,
-        f"{LABEL} (row {ROW}, one per snapshot): headroom of {len(disp)} generator(s) and {len(sus)} storage "
+        f"{LABEL} (row {ROW}, one per snapshot): headroom of {len(every)} generator(s) and {len(sus)} storage "
         f"unit(s) ≥ {a:.0%} of load + {b:.0%} of PV + {c:.0%} of wind"
         + (
             f"; not counted: {', '.join(sel['not_counted'])} (a Store battery)"
             if sel["not_counted"]
             else ""
+        )
+        + "".join(
+            f"; {pr.key} reserve (row {pr.row}): {pr.share:.0%} of it, delivered within "
+            f"{pr.response_min * 60:g} s and sustained {pr.duration_h * 60:g} min"
+            for pr in products
+            if pr.tag
         ),
     )
+
+
+def _ramped_rows(n, m, sns, ramped, pr, gvar, stat, gext, da):
+    """h ≥ 0 per ramped unit and snapshot for product ``pr``: at most its headroom (in the operating reserve's
+    forms) and at most what it can ramp within the product's response time, (status·)p_nom·ramp·T/Δ_t."""
+    gens = n.generators
+    names = pd.Index(ramped, name="name")
+    h = m.add_variables(
+        lower=0.0, coords=[sns, names], name=f"{ROW}{pr.tag}-Generator-ramped"
+    )
+    p = gvar.sel(name=ramped)
+    avail = _avail(n, "Generator", sns, ramped)
+    rf = _ramp_frame(n, sns, ramped, pr.response_min)
+    # No finite cap at a snapshot: the headroom bounds it there (the cap reads the available share instead).
+    rf = rf.where(rf.notna(), avail)
+    is_com = set(ramped) & set(
+        stat.indexes["name"] if stat is not None else []
+    )
+    is_ext = set(ramped) & set(gext.indexes["name"] if gext is not None else [])
+    com = [g for g in ramped if g in is_com and g not in is_ext]
+    ext = [g for g in ramped if g in is_ext]
+    both = [g for g in ext if g in is_com]
+    fix = [g for g in ramped if g not in is_com and g not in is_ext]
+    tag = f"{ROW}{pr.tag}-Generator-ramped"
+    if com:
+        p_nom = gens.loc[com, "p_nom"]
+        m.add_constraints(
+            h.sel(name=com) + p.sel(name=com)
+            - stat.sel(name=com) * da(avail[com].mul(p_nom), com)
+            <= 0,
+            name=f"{tag}-status",
+        )
+        m.add_constraints(
+            h.sel(name=com) - stat.sel(name=com) * da(rf[com].mul(p_nom), com) <= 0,
+            name=f"{tag}-ramp-status",
+        )
+    if ext:
+        m.add_constraints(
+            h.sel(name=ext) + p.sel(name=ext) - gext.sel(name=ext) * da(avail, ext)
+            <= 0,
+            name=f"{tag}-capacity",
+        )
+        m.add_constraints(
+            h.sel(name=ext) - gext.sel(name=ext) * da(rf, ext) <= 0,
+            name=f"{tag}-ramp-capacity",
+        )
+    if both:
+        big = gens.loc[both, "p_nom_max"].astype(float)
+        m.add_constraints(
+            h.sel(name=both) + p.sel(name=both)
+            - stat.sel(name=both) * da(avail[both].mul(big), both)
+            <= 0,
+            name=f"{tag}-max-status",
+        )
+    if fix:
+        p_nom = gens.loc[fix, "p_nom"]
+        m.add_constraints(
+            h.sel(name=fix) + p.sel(name=fix) <= da(avail[fix].mul(p_nom), fix),
+            name=f"{tag}-fixed",
+        )
+        m.add_constraints(
+            h.sel(name=fix) <= da(rf[fix].mul(p_nom), fix), name=f"{tag}-ramp-fixed"
+        )
+    return h
+
 
 
 # ── the result ──────────────────────────────────────────────────────────────
@@ -392,9 +621,11 @@ def _label(t) -> str:
         return str(t)
 
 
-def operating_reserve_result(n, shares) -> dict[str, Any]:
+def operating_reserve_result(n, shares, cfg=None) -> dict[str, Any]:
     """Per snapshot required and held MW from the solved frames only (a missing column is None, O6), and the
-    snapshots where the reserve binds (O2). ``shares`` is the solve's (a, b, c), or None when it was off."""
+    snapshots where the reserve binds (O2). ``shares`` is the solve's (a, b, c), or None when it was off; ``cfg``
+    its settings (the product fields, chain 23), defaults when absent. The top level is the spinning product;
+    a ``products`` block (spinning, fast) is added only when the fast product is on (GK A R6)."""
     sns = n.snapshots
     sel = assets(n)
     out: dict[str, Any] = {
@@ -418,10 +649,15 @@ def operating_reserve_result(n, shares) -> dict[str, Any]:
             unknown.append(name)
         return s
 
-    # (name, kind, headroom) per unit: the terms `held` sums
-    parts: list[tuple[str, str, pd.Series]] = []
+    products = products_of(cfg)
+    # (name, kind, headroom) per unit and product: the terms `held` sums
+    by: dict[str, list[tuple[str, str, pd.Series]]] = {pr.key: [] for pr in products}
     avail = _avail(n, "Generator", sns, sel["dispatchable"])
     status = getattr(n.generators_t, "status", None)
+    ramped = set(ramped_units(n, sns, sel["dispatchable"]))
+    ramp_caps = {
+        pr.key: _ramp_frame(n, sns, sorted(ramped), pr.response_min) for pr in products
+    }
     for g in sel["dispatchable"]:
         if _committable(gens, g) and _unbounded_extendable(gens, g):
             continue  # holds none, as in the LP
@@ -429,15 +665,23 @@ def operating_reserve_result(n, shares) -> dict[str, Any]:
         if p is None:
             continue
         cap = avail[g] * _solved_p_nom(gens, g)
+        on = 1.0
         if _committable(gens, g):
             st = need(g, status)
             if st is None:
                 continue
             cap = cap * st
+            on = st
         # Solver noise (a dispatch within _ABS of its cap) holds 0; a real overdraw stays negative, as in the
         # LP row, so held and the units are one sum.
         room = cap - p
-        parts.append((str(g), "generator", room.mask(room.abs() <= _ABS, 0.0)))
+        for pr in products:
+            hold = room
+            if g in ramped:
+                # What it can ramp within T (the LP's ramped variable is ≥ 0, so a negative room reads 0).
+                lim = (ramp_caps[pr.key][g] * _solved_p_nom(gens, g) * on).fillna(np.inf)
+                hold = np.minimum(room, lim).clip(lower=0.0)
+            by[pr.key].append((str(g), "generator", hold.mask(hold.abs() <= _ABS, 0.0)))
     su = n.storage_units
     su_t = n.storage_units_t
     w = n.snapshot_weightings["stores"].reindex(sns).astype(float)
@@ -459,19 +703,14 @@ def operating_reserve_result(n, shares) -> dict[str, Any]:
         cancel = soc / ws.where(
             ws > 0, np.nan
         )  # w·η_s = 0: no bound (as the LP's 0 ≤ soc)
-        hold = np.minimum(np.minimum(power, energy), cancel.fillna(np.inf)).clip(
-            lower=0.0
-        )
-        parts.append((str(s), "storage_unit", hold))
-    # held is the exactly rounded sum of the units' headroom (order-free), so a binding hour's units add up
-    # to held_mw with `==`.
-    cols = np.array([v.to_numpy(dtype=float) for _, _, v in parts]).reshape(
-        len(parts), len(sns)
-    )
-    held = pd.Series(
-        [math.fsum(c) if np.isfinite(c).all() else float(c.sum()) for c in cols.T],
-        index=sns,
-    )
+        hold = np.minimum(np.minimum(power, energy), cancel.fillna(np.inf))
+        for pr in products:
+            sustain = eta_d * soc / pr.duration_h
+            by[pr.key].append(
+                (str(s), "storage_unit", np.minimum(hold, sustain).clip(lower=0.0))
+            )
+    parts = by[SPINNING]
+    held = _held(parts, sns)
     req = a * _load_mw(n, sel["loads"], sns)
     for share, names in ((b, sel["pv"]), (c, sel["wind"])):
         if not share:
@@ -505,7 +744,42 @@ def operating_reserve_result(n, shares) -> dict[str, Any]:
         out["per_snapshot"].append(row)
         if binds:
             out["binding"].append(_label(t))
+    if len(products) > 1:
+        out["products"] = [_product_block(pr, req, _held(by[pr.key], sns)) for pr in products]
     return out
+
+
+def _held(parts, sns) -> pd.Series:
+    """The exactly rounded sum of the units' headroom (order-free), so a binding hour's units add up to held_mw
+    with `==`."""
+    cols = np.array([v.to_numpy(dtype=float) for _, _, v in parts]).reshape(
+        len(parts), len(sns)
+    )
+    return pd.Series(
+        [math.fsum(c) if np.isfinite(c).all() else float(c.sum()) for c in cols.T],
+        index=sns,
+    )
+
+
+def _product_block(pr: Product, req: pd.Series, held: pd.Series) -> dict[str, Any]:
+    """One product's required (its share of R) and held MW per snapshot, by the same slack rule; ``assumed``
+    names the settings left at their default."""
+    rows, binding = [], []
+    for t in req.index:
+        r, h = pr.share * float(req[t]), float(held[t])
+        binds = r > 0 and h - r <= _REL * r + _ABS
+        rows.append({"snapshot": _label(t), "required_mw": r, "held_mw": h, "binding": binds})
+        if binds:
+            binding.append(_label(t))
+    return {
+        "key": pr.key,
+        "share": pr.share,
+        "response_s": pr.response_min * 60.0,
+        "duration_min": pr.duration_h * 60.0,
+        "assumed": list(pr.assumed),
+        "per_snapshot": rows,
+        "binding": binding,
+    }
 
 
 def infeasibility_lines(n, cfg) -> list[str]:

@@ -21,7 +21,8 @@ credible contingency ``k`` (the loss of one generator, battery or grid import) a
     minutes, taken from the snapshot spacing (its most common step), never assumed hourly.
   - a StorageUnit the operating reserve counts (electrical bus; with DC 04, a battery whose role takes reserve):
     the power it could still add, cancelling its charge included, capped by its stored energy, in the reserve's
-    three forms.
+    three forms, and sustained over the spinning product's duration, ``D_spin·r ≤ η_d·soc(t)`` (chain 23;
+    ``reserve_spinning_duration_min``, assumed 60 min).
 
 ``T`` is ``scuc_response_min`` (default 10 minutes: the post-contingency response window as the SAGC (May 2026)
 frames frequency containment, used here generically). The contingency list ``scuc_contingencies`` is editable:
@@ -52,7 +53,9 @@ from services.solver.operating_reserve import (
     _avail,
     _dense,
     _load_mw,
+    _sustain_bound,
     assets,
+    products_of,
     shares_of,
 )
 from services.solver.operational import _get
@@ -214,6 +217,7 @@ def _wrap_with_scuc(network, user_fn, cfg, log_queue=None):
     t = response_min(cfg)
     listed = contingencies(network, cfg)
     shares = shares_of(cfg)
+    duration_h = products_of(cfg)[0].duration_h
     network.meta[META_KEY] = {
         "response_min": t,
         "contingencies": [{"component": c, "name": x} for c, x in listed],
@@ -225,7 +229,7 @@ def _wrap_with_scuc(network, user_fn, cfg, log_queue=None):
             user_fn(n, snapshots)
         _close_last(n)
         t0 = time.perf_counter()
-        rows = add_rows(n, snapshots, listed, t, shares, log_queue)
+        rows = add_rows(n, snapshots, listed, t, shares, log_queue, duration_h)
         now = time.perf_counter()
         n.meta[META_KEY]["builds"].append(
             {
@@ -273,7 +277,7 @@ def finish(n) -> dict[str, Any] | None:
     return rec
 
 
-def add_rows(n, snapshots, listed, response, shares, log_queue=None) -> int:
+def add_rows(n, snapshots, listed, response, shares, log_queue=None, duration_h=None) -> int:
     """Add one row per contingency and snapshot; returns the number of rows added."""
     import xarray as xr
 
@@ -450,6 +454,12 @@ def add_rows(n, snapshots, listed, response, shares, log_queue=None) -> int:
         cancel_coef = pd.DataFrame({s: w * eta_s[s] for s in sus}, index=sns)
         m.add_constraints(
             rs * da(cancel_coef, sus) - soc <= 0, name=f"{_AUX_S}-energy-cancel"
+        )
+        # Sustained over the spinning product's duration, as the operating reserve's battery (chain 23, Q3).
+        _sustain_bound(
+            m, rs, soc, eta_d,
+            products_of({})[0].duration_h if duration_h is None else duration_h,
+            sus, f"{_AUX_S}-duration",
         )
         for s in sus:
             responders[("StorageUnit", s)] = rs.sel(name=s)
