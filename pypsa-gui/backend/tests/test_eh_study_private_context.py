@@ -261,3 +261,11 @@ def test_an_eh_campaign_entry_is_not_read_as_a_study_record(project):
     entry = {"study": "eh_study", "solves_charged": 3, "at": "t", "network_revision": 7}
     assert edited_since(entry, revision=7) is False
     assert edited_since(entry, revision=8) is True
+
+
+def test_another_studys_record_with_a_report_reads_by_its_revision(project):
+    """The sidecar basis is the EH study's alone: a margin or coupling loop
+    record also carries ``report`` but no basis, and reads as before."""
+    loop = {"status": "done", "report": {}, "network_revision": 7}
+    assert edited_since(loop, revision=7) is False
+    assert edited_since({**loop, "study": "margin_loop"}, revision=7) is False
