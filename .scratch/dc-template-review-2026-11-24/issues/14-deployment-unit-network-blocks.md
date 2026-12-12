@@ -316,3 +316,5 @@ S2-8 Island fan-out readers. Test that each of the two service readers (campus_e
 S2-9 No-layout identity. Keep the sha256 literal taken on master. Also pin that a marker with layout: null gives the same bytes. Put the chat path under one test (campus_draft_campus with a layout marker gives the expanded counts), since the spec names that file; that needs no dispatcher edit.
 
 Before the OK: mp-code-review against the issue, and scripts/coord/mutants.py on producers/campus.py, campus_sc.py, ingest/campus.py and dc_layout.draft_layout. Put survivors, or why each is equivalent, in the body. Keep it ≤ 1,500 lines (PR-SIZE-1). If it goes over, name the split first (e.g. the island fan-out moves to its own PR).
+
+- Status sweep 2026-12-12: Partial: S1 (#2461), S2 (#2474) and 14b island readers (#2547) landed. Left: S3 readers (schedule grouping, layout pin, report table) and S4 Guided/Expert surfaces.
