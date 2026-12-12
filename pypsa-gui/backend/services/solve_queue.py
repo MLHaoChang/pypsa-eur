@@ -1791,16 +1791,18 @@ class SolveQueue:
             # (template-e2e 55): a refused job never shows the context as
             # `running` nor wipes its results, and a project that is both
             # unlocated and mid-study reads the location refusal. The card goes
-            # onto the context here, results untouched, unless a live worker
-            # owns it (its state is that worker's; the job row says why).
+            # onto the context here, results untouched, unless a live worker or
+            # study owns it (its state is theirs; the job row says why).
             from services import site_location
+            from services.project_context import running_study_key
 
             _no_location = site_location.refusal(
                 n, pathlib.Path(job.storage_dir) if job.storage_dir else None)
             if _no_location:
                 _kind = _no_location["error_kind"]
                 with ctx.solver_state_lock:
-                    if ctx.solver_state.get("thread") is None:
+                    if (ctx.solver_state.get("thread") is None
+                            and running_study_key(ctx.solver_state) is None):
                         ctx.solver_state.update(
                             status="failed", condition=_kind,
                             last_failure=classify_failure("failed", _kind),

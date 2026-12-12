@@ -315,9 +315,13 @@ def test_the_location_refusal_comes_before_a_running_study(
     jid, ctx = _queue_unlocated_paused(client, install_network, monkeypatch)
     # A published, not-yet-started study thread reads as running.
     ctx.solver_state["mc"] = {"status": "running", "thread": threading.Thread()}
+    before = (ctx.solver_state.get("status"), ctx.solver_state.get("condition"))
     try:
         client.post("/api/simulation/queue/resume")
         job = _wait_terminal(client, jid)
+        # The study owns the context: its top-level state is left alone.
+        assert (ctx.solver_state.get("status"),
+                ctx.solver_state.get("condition")) == before
     finally:
         ctx.solver_state["mc"] = None
     assert job["status"] == "failed", job
