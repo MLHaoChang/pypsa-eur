@@ -76,17 +76,12 @@ TEMPLATE = "set_report_template"
 MAPPING = "set_report_mapping"
 IMPORT = "import_edited_report"
 EXPORTS = {"export_report_docx": "docx", "export_report_pdf": "pdf"}
-TOOLS = frozenset({CREATE, DELETE, TEMPLATE, MAPPING, IMPORT, *EXPORTS})
 _STATUS = (400, 404, 422)  # the route's own refusals of a request
 _ABSENT = {"state": "absent"}
 
 
 def _refused(exc) -> bool:
     return exc.status_code in _STATUS
-
-
-def _norm(value):
-    return json.loads(json.dumps(value, sort_keys=True))
 
 
 # ── the store, read through its own readers ─────────────────────────────────
@@ -120,7 +115,7 @@ def _light(root) -> dict:
         return {}
     return {
         p.name: _entry(root, p.name)
-        for p in sorted(base_dir.iterdir())
+        for p in base_dir.iterdir()
         if p.is_dir() and re.fullmatch(store.REPORT_ID_RE, p.name)
     }
 
@@ -150,17 +145,17 @@ def _digest(dump: dict) -> str:
     )
 
 
-def _deep(root, rid: str, version: int | None = None) -> dict:
-    """Meta, version files (with their hashes) and one version's facts, read
-    under the report's lock. ``version`` None is the meta's latest."""
+def _deep(root, rid: str) -> dict:
+    """Meta, version files (with their hashes) and the latest version's facts,
+    read under the report's lock."""
     from services.reports import store
 
     with store.report_lock(root, rid):
         meta = store.load_meta(root, rid)
         versions = store._version_numbers(store.report_dir(root, rid))
         shas = {n: store.version_sha256(root, rid, n) for n in versions}
-        want = meta.latest_version if version is None else version
-        doc = store.load_report(root, rid, want) if want in versions else None
+        latest = meta.latest_version
+        doc = store.load_report(root, rid, latest) if latest in versions else None
         return {
             "meta": meta.model_dump(mode="json"),
             "latest": meta.latest_version,
@@ -170,10 +165,10 @@ def _deep(root, rid: str, version: int | None = None) -> dict:
         }
 
 
-def _must_exist(root, rid: str, *, readable: bool = True) -> str:
-    """The id's report exists; absent is a refusal, an unreadable one is not
-    evidence (MARKER-UNREADABLE-1) unless ``readable`` is False (a delete
-    removes it as it is)."""
+def _must_exist(root, rid: str) -> str:
+    """The id's report exists; absent is a refusal. An unreadable one is not
+    absent (MARKER-UNREADABLE-1): the reads that follow raise, so the note is
+    an error and reads uncertain; a delete removes it as it is."""
     from services.reports import store
 
     try:
@@ -182,13 +177,7 @@ def _must_exist(root, rid: str, *, readable: bool = True) -> str:
         raise _Refused from exc
     if state == "absent":
         raise _Refused
-    if readable and state != "ok":
-        raise base._Unreadable(rid)
     return rid
-
-
-def _new_version(deep: dict) -> int:
-    return max([deep["latest"], *deep["versions"]]) + 1
 
 
 # ── the expected value ───────────────────────────────────────────────────────
@@ -210,7 +199,7 @@ def _want(tool: str, args: dict, project, root) -> dict:
     if tool in EXPORTS:
         return _want_export(tool, args, project, root)
     if tool == DELETE:
-        return {"report_id": _must_exist(root, args.get("report_id"), readable=False)}
+        return {"report_id": _must_exist(root, args.get("report_id"))}
     want = {"report_id": _must_exist(root, args.get("report_id"))}
     rid = want["report_id"]
     want["before"] = _deep(root, rid)
@@ -218,12 +207,13 @@ def _want(tool: str, args: dict, project, root) -> dict:
         doc = store.load_report(root, rid)
         if tool == TEMPLATE:
             file_id = args.get("file_id") or None
-            want.update(file_id=file_id, mode=None, language=None)
+            mode = language = None
             if file_id is not None:
                 _data, outline = routes._resolve_template(project, file_id)
-                want.update(mode=outline.mode, language=outline.language)
+                mode, language = outline.mode, outline.language
+            want.update(file_id=file_id, mode=mode, language=language)
             rebind = doc.template_file_id != file_id
-            want["new_version"] = _new_version(want["before"]) if rebind else None
+            want["new_version"] = doc.version + 1 if rebind else None
         elif tool == MAPPING:
             plan = args.get("plan")
             if not isinstance(plan, dict):
@@ -231,7 +221,7 @@ def _want(tool: str, args: dict, project, root) -> dict:
             body = dict(plan)
             if args.get("strict"):
                 body["strict"] = True
-            want["plan"] = _norm(routes._validated_plan(project, doc, body)[0])
+            want["plan"] = routes._validated_plan(project, doc, body)[0]
         else:  # IMPORT
             bind = bool(args.get("bind_as_template", True))
             file_id = args.get("file_id")
@@ -419,7 +409,7 @@ def read(note_: dict | None) -> dict:
         else:
             ids = [want["report_id"]]
         out["deep"] = {
-            rid: _deep(root, rid, want.get("load"))
+            rid: _deep(root, rid)
             for rid in ids
             if after.get(rid, _ABSENT)["state"] == "ok"
         }
@@ -489,7 +479,7 @@ def _check_mapping(note_, read_):
     if d is None:
         return False, {rid}, []
     extra = _version_extras(rid, want["before"], d, None)
-    return _norm(d["meta"]["mapping_plan"]) == want["plan"], {rid}, extra
+    return d["meta"]["mapping_plan"] == want["plan"], {rid}, extra
 
 
 def _check_import(note_, read_):
@@ -560,12 +550,7 @@ def project_raised(note_: dict | None) -> dict:
     """A call whose handler raised: failed only when the store is unchanged."""
     read_ = read(note_)
     verdict = classify(note_, read_)
-    if (
-        isinstance(read_, dict)
-        and "after" in read_
-        and note_
-        and read_["after"] == note_.get("before")
-    ):
+    if "after" in read_ and read_["after"] == note_.get("before"):
         return {"outcome": "failed", "reason": None}
     if verdict["reason"] in ("no_submission", "readback_failed"):
         return verdict

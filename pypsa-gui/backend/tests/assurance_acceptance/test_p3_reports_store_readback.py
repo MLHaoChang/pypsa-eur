@@ -1121,3 +1121,248 @@ def test_an_unreadable_target_after_the_call_is_not_a_read_failure(baseline, tem
     (store.report_dir(root, rid) / "meta.json").write_text("{")
     got = outcomes.project_write(note)
     assert (got["outcome"], got["reason"]) == ("uncertain", "not_as_requested")
+
+
+# ── survivors of the first mutant run (AA 41c, round 2) ─────────────────────
+
+
+def _args_for(tool, rid, tid="0" * 16):
+    return {
+        "create_evidence_report": {"title": "A"},
+        "delete_report": {"report_id": rid},
+        "set_report_template": {"report_id": rid},
+        "set_report_mapping": {"report_id": rid, "plan": {}},
+        "import_edited_report": {"report_id": rid, "file_id": tid},
+        "export_report_docx": {"report_id": rid},
+        "export_report_pdf": {"report_id": rid},
+    }[tool]
+
+
+@pytest.mark.parametrize(
+    "tool", sorted(TOOLS - {"create_evidence_report", "delete_report"})
+)
+def test_an_unreadable_meta_makes_every_tool_note_an_error(baseline, tool):
+    ctx, pid, root = baseline
+    rid = _new()
+    (store.report_dir(root, rid) / "meta.json").write_text("{")
+    assert outcomes.note_write(tool, _args_for(tool, rid)) == {
+        "tool": tool,
+        "error": True,
+    }
+
+
+@pytest.mark.parametrize("tool", sorted(TOOLS))
+def test_a_raised_call_with_an_unchanged_store_reads_failed_through_outcomes(
+    baseline, tool
+):
+    rid = _new()
+    note = outcomes.note_write(tool, _args_for(tool, rid))
+    assert outcomes.project_raised(note) == {
+        "version": outcomes.VERSION,
+        "outcome": "failed",
+        "reason": None,
+    }
+
+
+def test_project_write_of_no_note_does_not_raise():
+    assert isinstance(outcomes.project_write(None), dict)
+
+
+def test_the_listing_sees_a_version_bump_and_ignores_junk_names(baseline):
+    ctx, pid, root = baseline
+    rid = _new()
+    before = rs._light(root)
+    meta = store.load_meta(root, rid)
+    store._write_meta(
+        store.report_dir(root, rid), meta.model_copy(update={"latest_version": 5})
+    )
+    assert rs._changed(before, rs._light(root)) == {rid}
+    store._write_meta(store.report_dir(root, rid), meta)
+    assert rs._changed(before, rs._light(root)) == set()
+    rdir = store.report_dir(root, rid)
+    (rdir / "v7.json").write_text((rdir / "v1.json").read_text())
+    assert rs._changed(before, rs._light(root)) == {rid}
+    (store.reports_dir(root) / ("a" * 16 + "x")).mkdir()
+    assert list(rs._light(root)) == [rid]
+
+
+def test_a_report_folder_without_meta_that_vanishes_is_no_change():
+    assert rs._changed({"a": {"state": "absent"}}, {}) == set()
+    assert rs._changed({}, {"a": {"state": "absent"}}) == set()
+
+
+def test_the_digest_ignores_version_and_created_at_only():
+    d = {"a": 1, "version": 1, "created_at": "x"}
+    assert rs._digest(d) == rs._digest({"a": 1, "version": 2, "created_at": "y"})
+    assert rs._digest(d) != rs._digest({"a": 2, "version": 1, "created_at": "x"})
+
+
+@pytest.mark.parametrize("how", ["dict", "other_id"])
+def test_an_import_is_read_against_what_the_service_validates_and_pins(
+    baseline, monkeypatch, how
+):
+    from services.reports import roundtrip_service
+
+    real = roundtrip_service._merge_round_trip()
+
+    def merge(base, result):
+        merged = real(base, result)
+        if how == "dict":
+            return merged.model_dump()
+        return merged.model_copy(update={"report_id": "f" * 16})
+
+    ctx, pid, root = baseline
+    rid = _new()
+    fid = _upload(root, _edited(root, rid), kind="report_roundtrip", name="e.docx")
+    monkeypatch.setattr(roundtrip_service, "_merge_round_trip", lambda: merge)
+    assert (
+        _go("import_edited_report", {"report_id": rid, "file_id": fid})["outcome"]
+        == "completed"
+    )
+
+
+def test_an_export_with_no_report_to_default_to_is_refused_and_other_errors_are_not(
+    baseline, monkeypatch
+):
+    from fastapi import HTTPException
+
+    assert outcomes.note_write("export_report_docx", {})["refused"]
+    monkeypatch.setattr(
+        chat_tools,
+        "_newest_report_id",
+        lambda p: (_ for _ in ()).throw(HTTPException(409, {})),
+    )
+    assert outcomes.note_write("export_report_docx", {}) == {
+        "tool": "export_report_docx",
+        "error": True,
+    }
+
+
+def test_an_export_of_an_older_version_is_read_against_that_version(baseline):
+    ctx, pid, root = baseline
+    rid = _new()
+    store.save_version(root, store.load_report(root, rid))
+    assert (
+        _go("export_report_docx", {"report_id": rid, "version": 1})["outcome"]
+        == "completed"
+    )
+    note = outcomes.note_write("export_report_docx", {"report_id": rid, "version": 1})
+    from services.reports.report_job import disclosure_texts
+
+    want = disclosure_texts(store.load_report(root, rid, 1))
+    assert want and note["want"]["disclosures"] == want
+    assert note["want"]["version_sha256"] == store.version_sha256(root, rid, 1)
+
+
+def test_the_seal_reads_a_non_dict_level_as_nothing():
+    same = {"report_id": "x", "version": "x", "version_sha256": "x", "fmt": "docx"}
+    record = {
+        "manifest": {
+            "dataset": "x",
+            "render_spec": {"format": "docx"},
+            "artifact_sha256": "d",
+        }
+    }
+    assert not rs._sealed(record, "s", "s", same, "d")
+
+
+def test_bytes_that_are_not_a_word_document_are_not_the_docx(caplog):
+    with caplog.at_level("WARNING", logger=rs.logger.name):
+        assert rs._bytes_ok({"fmt": "docx", "disclosures": []}, b"junk") is False
+    assert len([r for r in caplog.records if r.name == rs.logger.name]) == 1
+    assert rs._bytes_ok({"fmt": "pdf"}, b"%PDFx") is False
+    assert rs._bytes_ok({"fmt": "pdf"}, b"%PDF-") is True
+
+
+def test_an_export_with_no_sealed_sidecar_is_a_new_file_that_is_not_the_request(
+    baseline,
+):
+    ctx, pid, root = baseline
+    rid = _new()
+    note = outcomes.note_write("export_report_docx", {"report_id": rid})
+    meta = chat_tools.export_report_docx(report_id=rid)
+    (root / "assistant_artifacts" / (meta["file_id"] + ".json")).unlink()
+    got = outcomes.project_write(note)
+    assert (got["outcome"], got["reason"]) == ("uncertain", "not_as_requested")
+
+
+def test_a_refused_export_is_read_without_candidates(baseline):
+    note = outcomes.note_write("export_report_docx", {"report_id": "0" * 16})
+    assert note["refused"]
+    assert "found" not in rs.read(note)
+    assert outcomes.project_write(note)["outcome"] == "failed"
+
+
+def test_a_note_for_no_arguments_is_an_ordinary_note(baseline):
+    note = rs.note("delete_report", None)
+    assert note.get("refused") and "error" not in note
+
+
+def test_only_the_new_report_is_judged_against_the_requested_title(baseline):
+    ctx, pid, root = baseline
+    _new("A")
+    broken = _new("Z")
+    (store.report_dir(root, broken) / "meta.json").write_text("{")
+    assert _go("create_evidence_report", {"title": "A"})["outcome"] == "completed"
+
+
+def test_a_delete_that_left_an_unreadable_meta_is_not_gone(baseline):
+    ctx, pid, root = baseline
+    rid = _new()
+    note = outcomes.note_write("delete_report", {"report_id": rid})
+    (store.report_dir(root, rid) / "meta.json").write_text("{")
+    got = outcomes.project_write(note)
+    assert (got["outcome"], got["reason"]) == ("uncertain", "not_as_requested")
+
+
+def test_a_delete_that_removed_nothing_reads_no_version_files(baseline, monkeypatch):
+    rid = _new()
+    note = outcomes.note_write("delete_report", {"report_id": rid})
+    monkeypatch.setattr(rs, "_deep", lambda *a: (_ for _ in ()).throw(OSError("x")))
+    assert outcomes.project_write(note)["outcome"] == "failed"
+
+
+def test_classify_reads_a_missing_or_failed_read_without_a_log(caplog):
+    note_ = {"tool": "delete_report", "before": {}, "want": {"report_id": "r"}}
+    with caplog.at_level("WARNING", logger=rs.logger.name):
+        for read_ in (None, {"error": "x"}):
+            assert rs.classify(note_, read_) == {
+                "outcome": "uncertain",
+                "reason": "readback_failed",
+            }
+    assert not [r for r in caplog.records if r.name == rs.logger.name]
+
+
+@pytest.mark.parametrize("n,shown", [(5, 5), (6, 5)])
+def test_paths_extra_are_capped_at_five(n, shown):
+    others = [f"{i:016x}" for i in range(n)]
+    ok = {"state": "ok"}
+    note_ = {
+        "tool": "delete_report",
+        "want": {"report_id": "r"},
+        "before": {"r": ok, **dict.fromkeys(others, ok)},
+    }
+    got = rs.classify(note_, {"after": {}})
+    assert got["paths_extra"] == others[:shown]
+
+
+def test_the_extras_and_the_good_reports_are_named_in_order():
+    before = _deep(versions=[1], shas={1: "a"})
+    after = _deep(versions=[1, 9, 2], shas={1: "a", 9: "b", 2: "c"})
+    assert rs._version_extras("r", before, after, None) == ["r/v2", "r/v9"]
+    note_ = {"tool": "create_evidence_report", "want": {"title": "T"}, "before": {}}
+    read_ = {
+        "after": {"b": {"state": "ok"}, "a": {"state": "ok"}},
+        "deep": {"b": _deep(doc__report_id="b"), "a": _deep(doc__report_id="a")},
+    }
+    assert rs.classify(note_, read_)["paths_extra"] == ["b"]
+
+
+def test_a_raised_call_whose_read_failed_reads_readback_failed(baseline, monkeypatch):
+    rid = _new()
+    note = outcomes.note_write("delete_report", {"report_id": rid})
+    monkeypatch.setattr(rs, "_light", lambda root: (_ for _ in ()).throw(OSError("x")))
+    assert rs.project_raised(note) == {
+        "outcome": "uncertain",
+        "reason": "readback_failed",
+    }
