@@ -3,7 +3,7 @@
 
 # 16a The FMECA worksheet in chat
 
-Status: needs-triage
+Status: done (absorbed by DC chain 38 PR A: `get_fmeca`)
 Review: GK B
 Blocked by: none
 Size: S

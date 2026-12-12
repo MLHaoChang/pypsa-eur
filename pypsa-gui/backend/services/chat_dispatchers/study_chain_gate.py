@@ -14,19 +14,13 @@ from types import SimpleNamespace
 from fastapi import HTTPException
 
 
-def study_chain_gate(stage: str = "") -> dict:
-    from services import run_gates, run_profiles, template_marker
+def dc_project():
+    """The active project as the report routes take it, refused unless it is
+    a data-centre template: the study chain serves those only. Shared by the
+    study-chain tools (DC chain 35, 38)."""
+    from services import run_profiles, template_marker
     from services.chat_tools import _report_project
-    from services.study_chain import record as R
 
-    if stage not in R.STAGES:
-        raise HTTPException(
-            422,
-            detail={
-                "error_kind": "unknown_study_chain_stage",
-                "message": f"stage must be one of {', '.join(R.STAGES)}, not {stage}.",
-            },
-        )
     try:
         proj = _report_project()
     except HTTPException as exc:
@@ -45,7 +39,7 @@ def study_chain_gate(stage: str = "") -> dict:
             409,
             detail={
                 "error_kind": "study_chain_unreadable",
-                "message": "The project's template marker cannot be read, so the stage cannot be checked.",
+                "message": "The project's template marker cannot be read, so the study chain cannot be read or checked.",
             },
         )
     template = (marker or {}).get("id")
@@ -58,6 +52,22 @@ def study_chain_gate(stage: str = "") -> dict:
                 f"this project's template is {template or 'none'}.",
             },
         )
+    return proj
+
+
+def study_chain_gate(stage: str = "") -> dict:
+    from services import run_gates, run_profiles
+    from services.study_chain import record as R
+
+    if stage not in R.STAGES:
+        raise HTTPException(
+            422,
+            detail={
+                "error_kind": "unknown_study_chain_stage",
+                "message": f"stage must be one of {', '.join(R.STAGES)}, not {stage}.",
+            },
+        )
+    proj = dc_project()
     env = run_gates.Env(
         task={},
         ctx=None,
