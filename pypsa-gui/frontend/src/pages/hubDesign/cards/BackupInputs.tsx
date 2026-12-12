@@ -12,8 +12,9 @@ import {
 } from '../../../api/campusElectrical'
 import { useUIStore } from '../../../store/uiStore'
 import { ISLAND_KEY } from '../../CampusIslandSection'
-import { ISLAND_REQUIREMENT_LABELS, type IslandRequirementNumber } from '../../islandWords'
+import { ISLAND_REQUIREMENT_LABELS, ISLAND_SOURCE_WORDS, type IslandRequirementNumber } from '../../islandWords'
 import { Btn } from '../../../components/PageKit'
+import { AssumedChip } from '../../../components/AssumedChip'
 import { usePanelSectionScroll } from '../../usePanelSectionScroll'
 
 export type Tagged = { value: number; source: IslandSource }
@@ -100,7 +101,10 @@ function BackupEditor({ name, config, revision, reload, embedded }: {
         <ul data-testid="island-backup-sources" className="flex flex-col gap-0.5 text-[11px] text-muted">
           {NUMBER_FIELDS.map(([f, label]) => (
             <li key={f} data-testid={`island-backup-source-${f}`}>
-              {label}: {tagged(f) == null ? '— not set' : `${tagged(f)!.value} · ${tagged(f)!.source === 'assumed' ? 'Assumed' : tagged(f)!.source}`}
+              {label}: {tagged(f) == null ? '— not set' : <>{tagged(f)!.value}{' · '}
+                {tagged(f)!.source === 'assumed'
+                  ? <AssumedChip bare testId={`island-backup-assumed-${f}`} />
+                  : ISLAND_SOURCE_WORDS[tagged(f)!.source]}</>}
             </li>
           ))}
         </ul>

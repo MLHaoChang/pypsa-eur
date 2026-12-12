@@ -14,6 +14,7 @@ import { openBackupInputs, showResultsTab } from '../layout/flowNavigation'
 import { Btn, PageSection, Tag } from '../components/PageKit'
 import { StatePill } from '../components/ResultState'
 import { VerdictChip } from '../components/gridReadiness/GridReadinessScorecard'
+import { ARCH_FIELD, ARCH_LABEL } from './dcWords'
 import { useUIStore } from '../store/uiStore'
 import { nk } from '../utils/queryKeys'
 import { money, SYMBOL } from '../utils/money'
@@ -72,6 +73,11 @@ const qty = (v: number | null | undefined, unit: string, digits = 3) => `${num(v
 const plural = (n: number, one: string, many: string) => `${n}${NBSP}${n === 1 ? one : many}`
 
 /** The stored backup mode of a data-centre project, or null when it has no `dc_load`. */
+function storedArch(meta: unknown): string {
+  const a = (meta as { dc_load?: { spec?: { architecture?: string } } } | null)?.dc_load?.spec?.architecture ?? 'ac'
+  return ARCH_LABEL[a as keyof typeof ARCH_LABEL] ?? a
+}
+
 function storedMode(meta: unknown): DcBackupMode | null {
   const dc = (meta as { dc_load?: { spec?: { backup?: { mode?: DcBackupMode } } } } | null)?.dc_load
   if (!dc?.spec) return null
@@ -102,7 +108,7 @@ export default function DcBackupSection({ name }: { name: string }) {
       <PageSection title="Backup" hint="Gensets, batteries or both for a grid outage">
         <div className="flex items-center gap-2" data-testid="dc-backup-mode" data-mode={mode}>
           <span className="text-[12px] text-muted" data-testid="dc-backup-mode-readonly">
-            {BACKUP_MODE_FIELD}: {MODE_LABEL[mode]}{' '}
+            {BACKUP_MODE_FIELD}: {MODE_LABEL[mode]} · {ARCH_FIELD}: {storedArch(meta)}{' '}
             <button type="button" data-testid="dc-backup-mode-open" className="text-link underline underline-offset-2"
               onClick={() => openBackupInputs('Grid study')}>Set in Assets &amp; sizing ›</button>
           </span>

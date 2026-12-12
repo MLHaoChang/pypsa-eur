@@ -33,7 +33,6 @@ import React from 'react'
 import {createRoot} from 'react-dom/client'
 import {QueryClient, QueryClientProvider} from '@tanstack/react-query'
 import {BackupAndPowerCard} from './pages/hubDesign/cards/BackupAndPowerCard'
-import {DcBackupArchReadOnly} from './pages/hubDesign/cards/DcSetupFields'
 import DcBackupSection from './pages/DcBackupSection'
 import {useUIStore} from './store/uiStore'
 import './index.css'
@@ -41,7 +40,7 @@ const q = new URLSearchParams(location.search)
 if (q.get('theme') === 'dark') document.documentElement.dataset.theme = 'dark'
 useUIStore.setState({ currentProject: 'Site A', uiMode: q.get('mode') } as any)
 const body = q.get('view') === 'study'
-  ? <><DcBackupSection name="Site A" /><div className="mt-2"><DcBackupArchReadOnly only="architecture" /></div></>
+  ? <DcBackupSection name="Site A" />
   : <BackupAndPowerCard />
 createRoot(document.getElementById('root')!).render(
   <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>

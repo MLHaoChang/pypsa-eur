@@ -12,7 +12,8 @@ import { openReliabilityGoalFrom } from '../../../layout/flowNavigation'
 import { useUIStore } from '../../../store/uiStore'
 import { ISLAND_KEY } from '../../CampusIslandSection'
 import { BackupInputs } from './BackupInputs'
-import { DcBackupArchFields, useDcSpec } from './DcSetupFields'
+import { AssumedOnlyKey, DEFAULT_VALUE_KEY } from '../../../components/AssumedChip'
+import { DcBackupArchFields, useDcAssumed, useDcSpec } from './DcSetupFields'
 
 export function BackupAndPowerCard({ origin = 'Backup and power' }: { origin?: string } = {}) {
   const project = useUIStore(s => s.currentProject)
@@ -22,6 +23,9 @@ export function BackupAndPowerCard({ origin = 'Backup and power' }: { origin?: s
     enabled: !!project, retry: false,
   })
   const { goal } = useReliabilityGoal()
+  const dcAssumed = useDcAssumed(project)
+  const reqs = (island.data?.config?.requirements ?? {}) as Record<string, { source?: string } | unknown>
+  const anyAssumed = dcAssumed.length > 0 || Object.values(reqs).some(v => (v as { source?: string })?.source === 'assumed')
   if (!project || (!spec && !island.data?.config)) return null
   return (
     <div data-testid="backup-and-power"
@@ -34,6 +38,7 @@ export function BackupAndPowerCard({ origin = 'Backup and power' }: { origin?: s
       </p>
       <DcBackupArchFields embedded />
       <BackupInputs embedded />
+      {anyAssumed && <AssumedOnlyKey words={DEFAULT_VALUE_KEY} testId="backup-assumed-key" />}
       {!island.isLoading && !island.data?.config && (
         <p data-testid="backup-requirements-unavailable" className="text-[12px] text-muted">
           Not yet available: backup requirements need the island settings, which this project does not have yet.

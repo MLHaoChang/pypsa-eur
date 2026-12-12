@@ -238,27 +238,8 @@ export function DcBackupArchFields({ only, embedded = false }: { only?: 'archite
       </label>
       <p className="text-muted" data-testid="dc-arch-hint">{ARCH_HINT[arch]}</p>
       {/* Expert Grid study: the architecture section right below keys this chip, one key for the block. */}
-      {only !== 'architecture' && key(['backup.mode', 'architecture'], 'dc-backup-arch-assumed-key')}
+      {only !== 'architecture' && !embedded && key(['backup.mode', 'architecture'], 'dc-backup-arch-assumed-key')}
       {refusal && <p role="alert" data-testid="dc-backup-arch-refusal" className="text-red-600">{refusal}</p>}
     </div>
-  )
-}
-
-/** Grid study's read-only lines for the backup mode and the power architecture: their one editor is the
- *  "Backup and power" card in Assets & sizing (COH 16). */
-export function DcBackupArchReadOnly({ only }: { only?: 'architecture' } = {}) {
-  const project = useUIStore(s => s.currentProject)
-  const spec = useDcSpec(project)
-  if (!project || !spec) return null
-  const mode = spec.backup?.mode ?? 'genset'
-  const arch = spec.architecture ?? 'ac'
-  const label = (opts: readonly (readonly [string, string])[], v: string) => opts.find(([k]) => k === v)?.[1] ?? v
-  return (
-    <p data-testid="dc-backup-arch-readonly" className="text-xs text-muted">
-      {only !== 'architecture' && <>{DC_FIELD_LABEL.backup}: {label(DC_BACKUP_OPTIONS, mode)} · </>}
-      {DC_FIELD_LABEL.architecture}: {label(DC_ARCH_OPTIONS, arch)}{' '}
-      <button type="button" data-testid="dc-backup-arch-open" className="text-link underline underline-offset-2"
-        onClick={() => openBackupInputs('Grid study')}>Set in Assets &amp; sizing ›</button>
-    </p>
   )
 }
