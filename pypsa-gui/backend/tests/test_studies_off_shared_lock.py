@@ -1021,7 +1021,9 @@ def test_k1_a_final_re_solve_that_raises_is_reported(
     assert body["status"] == "met", body
     assert body["base_restored"] is False
     assert body["base_restore_status"] == "raised: boom"
-    assert "the final re-solve failed (raised: boom)" in body["verdict"]
+    # UX (47): the exception stays in the log and the restore word only.
+    assert "the final re-solve failed, so your network" in body["verdict"]
+    assert "raised:" not in body["verdict"] and "boom" not in body["verdict"]
     assert "does not hold that plan yet. Re-solve to hold it." in body["verdict"]
     assert "APPLIED" not in body["verdict"]
     # The setting was written before the solve (the user asked to hold it).

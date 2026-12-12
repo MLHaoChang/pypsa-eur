@@ -602,7 +602,7 @@ def start_coupling_loop(
                     f"A plan meeting {target:g} h was verified at ε* = "
                     f"{cap_text}‱, and ens_cap_permyriad = {cap_text} was "
                     "written to your solver settings, but the final re-solve "
-                    f"failed ({_restore_word[0]}), so your network does not "
+                    "failed, so your network does not "
                     "hold that plan yet. Re-solve to hold it.")
             if restore == "final":
                 return (

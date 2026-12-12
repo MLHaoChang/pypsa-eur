@@ -888,9 +888,9 @@ def start_margin_loop(
                     f"A plan meeting {target:g} h was verified at a reserve "
                     f"margin of {m_star:.1%}, and reserve_margin = "
                     f"{format_lever_value(m_star)} was written to your solver "
-                    "settings, but the final re-solve failed "
-                    f"({_restore_word[0]}), so your network does not hold "
-                    "that plan yet. Re-solve to hold it."
+                    "settings, but the final re-solve failed, so your "
+                    "network does not hold that plan yet. Re-solve to hold "
+                    "it."
                     + _both_standards_clause())
             if restore == "final":
                 return (
