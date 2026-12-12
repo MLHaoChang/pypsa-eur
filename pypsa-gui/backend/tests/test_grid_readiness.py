@@ -900,6 +900,28 @@ def test_a_held_note_states_the_bound_once(tmp_path):
     assert "is within the 3 h/yr goal, with a CI of 0 to 3 h/yr" in row["note"]
 
 
+@pytest.mark.parametrize("fb, words", [
+    # A held record whose pockets are null (a chained-only bound) names no pocket and keeps the bound clause.
+    ({"pockets": None, "chained": ["g"]}, "adds up to 43.8 h/yr to the upper bound"),
+    # A pocket without a bound figure reads as 0 h/yr, never a crash.
+    ({"pockets": [{"buses": ["it_bus"], "feeders": ["f"]}], "chained": []},
+     "it_bus behind f could add up to 0 h/yr the study did not resolve"),
+])
+def test_a_held_note_survives_a_sparse_feeder_bound(tmp_path, fb, words):
+    d, n = _project(tmp_path, "eh_datacenter")
+    study = _held(_study(1.0, [0.0, 2.0]), verdict="inconclusive", feeder_bound=fb,
+                  critical_pocket_bound_h_per_year=43.8)
+    row = _rows(G.grid_readiness(d, n, PROFILE, eh_study=study, study_edited=False))["lole"]
+    assert row["verdict"] == "warn" and words in row["note"]
+
+
+def test_a_lower_bound_at_the_goal_reads_around_not_above(tmp_path):
+    d, n = _project(tmp_path, "eh_datacenter")
+    study = _held(_study(3.5, [3.0, 4.0]), verdict="inconclusive", feeder_bound=_FB)
+    row = _rows(G.grid_readiness(d, n, PROFILE, eh_study=study, study_edited=False))["lole"]
+    assert "is around the 3 h/yr goal, with a CI of 3 to 4 h/yr" in row["note"]
+
+
 def test_a_straddling_interval_reads_around_the_goal(tmp_path):
     d, n = _project(tmp_path, "eh_datacenter")
     study = _held(_study(2.0, [1.0, 4.0]), verdict="inconclusive", feeder_bound=_FB)
