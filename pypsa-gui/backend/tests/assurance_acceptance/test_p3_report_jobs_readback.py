@@ -3,8 +3,10 @@
 registry, the reports store and the study files. A successful return whose
 registry or store is not the one the request asks for is not completed."""
 
+import hashlib
 import importlib.util
 import io
+import json
 import math
 import pathlib
 import threading
@@ -574,6 +576,7 @@ REGEN_MISSES = {
         stored=_rstored(doc=_doc(sections={EXEC: "1", FMEA: "3", "z": "9"}))
     ),
     "other language": dict(stored=_rstored(doc=_doc(language="de"))),
+    "record version not the stored one": dict(view=_rview(version=3)),
     "no receipt": dict(stored=_rstored(generation=None)),
     "receipt of other language": dict(
         stored=_rstored(generation={"language": "de", "sections": [FMEA]})
@@ -601,6 +604,7 @@ def test_every_part_of_a_regenerate_is_read(name):
         kw = {**kw, "stored": _rstored(doc=_doc(sections={EXEC: "1", FMEA: "3"}))}
     verdict = _verdict(*_regen(**kw))
     assert verdict["outcome"] in ("uncertain", "failed"), verdict
+    assert verdict["reason"] == "not_as_requested", verdict
 
 
 def test_a_regenerate_that_changed_an_earlier_version_is_partial():
@@ -1002,7 +1006,8 @@ def test_a_dedup_hit_that_is_not_the_request_is_not_nothing_stored(env):
     note = _study_call(env)
     time.sleep(0.01)
     _export("docx", name="elsewhere.docx", data=_docx())  # moves its clock
-    assert outcomes.project_write(note)["outcome"] == "uncertain"
+    verdict = outcomes.project_write(note)
+    assert (verdict["outcome"], verdict["reason"]) == UNC
 
 
 def test_a_dedup_hit_of_the_requested_export_counts_as_stored(env):
@@ -1042,11 +1047,12 @@ def test_each_workbook_read_error_class_reads_not_a_workbook(bad, monkeypatch, c
     import openpyxl
 
     if isinstance(bad, str):
+        error = {"ValueError": ValueError, "OSError": OSError, "KeyError": KeyError}[
+            bad
+        ]
 
         def boom(*a, **k):
-            raise {"ValueError": ValueError, "OSError": OSError, "KeyError": KeyError}[
-                bad
-            ]("x")
+            raise error("x")
 
         monkeypatch.setattr(openpyxl, "load_workbook", boom)
         bad = _xlsx()
@@ -1066,6 +1072,7 @@ def test_a_workbook_and_html_with_or_without_doctype_read_ok():
     assert rj._format_ok("xlsx", _xlsx()) is True
     assert rj._format_ok("html", b"  <html><body>") is True
     assert rj._format_ok("html", b"<div>") is False
+    assert rj._format_ok("html", b"<!DOCTYPE xhtml><html>") is False
 
 
 @pytest.mark.parametrize(
@@ -1238,7 +1245,8 @@ def test_an_aux_that_does_not_name_a_study_is_not_the_report(env, raw):
     note = _study_call(env)
     studies.save_aux(env.root, SID, "report", raw)
     _export()
-    assert outcomes.project_write(note)["outcome"] == "uncertain"
+    verdict = outcomes.project_write(note)
+    assert (verdict["outcome"], verdict["reason"]) == UNC
 
 
 def test_a_study_report_of_another_study_with_no_export_is_uncertain(env):
@@ -1255,3 +1263,192 @@ def test_the_study_format_defaults_to_docx(env):
     )
     assert note["want"]["fmt"] == "docx"
     assert note["want"]["filename"] == f"decision_report_{SID[:8]}.docx"
+
+
+# ── survivors of the first mutant run (AA 41d) ───────────────────────────────
+
+
+def _edit_v1(env, rid, **fields):
+    path = store.report_dir(env.root, rid) / "v1.json"
+    doc = json.loads(path.read_text())
+    doc.update(fields)
+    path.write_text(json.dumps(doc))
+    return doc
+
+
+def test_a_latest_version_with_no_file_reads_no_document(env):
+    rid = _report(env)
+    (store.report_dir(env.root, rid) / "v1.json").unlink()
+    assert rj._stored(env.root, rid)["doc"] is None
+
+
+def test_a_changed_section_changes_its_digest_and_only_its_own(env):
+    rid = _report(env)
+    before = rj._stored(env.root, rid)["doc"]["sections"]
+    doc = json.loads((store.report_dir(env.root, rid) / "v1.json").read_text())
+    for section in doc["sections"]:
+        if section["section_id"] == EXEC:
+            section["heading"] = "Changed"
+    _edit_v1(env, rid, sections=doc["sections"])
+    after = rj._stored(env.root, rid)["doc"]["sections"]
+    assert after[EXEC] != before[EXEC] and after[FMEA] == before[FMEA]
+
+
+def test_the_generate_request_edge_cases(env, templates):
+    def want(**args):
+        return outcomes.note_write("generate_report", args)["want"]
+
+    assert want(template_file_id="")["template"] is None
+    assert want(title=None)["title"] == f"Study report — {PROJECT}"
+    tid = _upload(env.root, templates["corporate_untagged_de.docx"])
+    assert want(template_file_id=tid)["language"] == "de"
+    assert want(template_file_id=tid, language="fr")["language"] == "fr"
+
+
+def test_the_regenerate_language_is_the_argument_then_the_reports_then_en(env):
+    rid = _report(env, language="de")
+
+    def want(**args):
+        note = outcomes.note_write(
+            "regenerate_report_section",
+            {"report_id": rid, "section_id": FMEA, **args},
+        )
+        return note["want"]["language"]
+
+    assert want() == "de"
+    assert want(language="fr") == "fr"
+    _edit_v1(env, rid, language="")
+    assert want() == "en"
+
+
+def test_a_note_with_no_arguments_is_a_normal_note(env):
+    note = rj.note(rj.ABORT, None)
+    assert note["tool"] == rj.ABORT and "error" not in note
+
+
+def test_only_an_abort_note_is_bound_to_the_running_job(env):
+    env.install(EXEC)
+    chat_tools.generate_report(sections=[EXEC])
+    assert rj.note(rj.ABORT, {})["bound"] is True
+    assert rj.note(rj.GENERATE, {"sections": [EXEC]})["bound"] is False
+
+
+def test_a_record_that_started_before_the_call_is_not_new(env):
+    from routers import report_jobs as jobs
+
+    env.install(EXEC)
+    chat_tools.generate_report(sections=[EXEC])
+    note = rj.note(rj.GENERATE, {"sections": [EXEC]})
+    jobs._state()[jobs.JOB_KEY] = dict(rj._registry())  # another object, same start
+    verdict = rj.project(note)
+    _check(verdict, "failed", "not_as_requested")
+
+
+def test_an_abort_reads_no_report_of_the_store(env, monkeypatch):
+    _report(env)
+    note = rj.note(rj.ABORT, {})
+    chat_tools.abort_report_generation()
+    monkeypatch.setattr(rj, "_stored", lambda *a: 1 / 0)
+    _check(rj.project(note), "failed", "not_as_requested")
+
+
+def test_a_refused_note_reads_no_report_of_the_store(env, monkeypatch):
+    rid = _report(env)
+    note = rj.note(rj.REGENERATE, {"report_id": rid, "section_id": "nope"})
+    assert note["refused"] is True
+    monkeypatch.setattr(rj, "_stored", lambda *a: 1 / 0)
+    _check(rj.project(note), "failed", "not_as_requested")
+
+
+def test_a_running_regenerate_is_not_read_from_the_store(env, monkeypatch):
+    rid = _report(env)
+    env.install(FMEA)
+    args = {"report_id": rid, "section_id": FMEA}
+    note = rj.note(rj.REGENERATE, args)
+    chat_tools.regenerate_report_section(**args)
+    monkeypatch.setattr(rj, "_stored", lambda *a: 1 / 0)
+    _check(rj.project(note), "completed")
+
+
+def test_a_mapping_plan_that_is_not_an_object_is_not_a_plan():
+    assert _verdict(*_m(stored=_stored(plan=["x"])))["outcome"] == "uncertain"
+
+
+def test_a_refused_note_with_a_fresh_record_reads_failed():
+    note, read = _g(after={})
+    note["refused"] = True
+    verdict = _verdict(note, read)
+    assert (verdict["outcome"], verdict["reason"]) == FAIL
+
+
+@pytest.mark.parametrize("n", [1, 4, 5, 6, 9])
+def test_the_extra_paths_are_sorted_and_capped(n):
+    ids = [f"{i:016x}" for i in range(n, 0, -1)]
+    after = {RID: {"state": "ok"}, **{i: {"state": "ok"} for i in ids}}
+    verdict = _verdict(*_g(after=after))
+    assert verdict["outcome"] == "partial"
+    assert verdict["paths_extra"] == sorted(ids)[:5]
+
+
+def test_an_abort_of_a_job_that_ended_with_its_stop_set_is_partial():
+    _check(
+        _a(was=_v(), view=_view(status="done", stop=True)),
+        "partial",
+        "not_as_requested",
+    )
+
+
+@pytest.mark.parametrize("read_", [None, {"error": "x"}, "x"])
+def test_an_unreadable_read_is_no_classify_failure(read_, caplog):
+    verdict = rj.classify({"tool": rj.GENERATE}, read_)
+    assert (verdict["outcome"], verdict["reason"]) == ("uncertain", "readback_failed")
+    assert not caplog.records
+
+
+def test_a_study_call_that_raised_after_storing_an_export_is_uncertain(env):
+    _study(env)
+    note = _study_call(env)
+    _export()
+    verdict = outcomes.project_raised(note)
+    assert (verdict["outcome"], verdict["reason"]) == (
+        "uncertain",
+        "changed_before_error",
+    )
+    assert verdict["version"] == outcomes.VERSION
+
+
+def test_a_refused_study_call_that_raised_reads_failed(env):
+    _study(env)
+    args = {"project": PROJECT, "study_id": SID, "format": "pdf"}
+    note = outcomes.note_write("generate_study_report", args)
+    assert note["refused"] is True
+    verdict = outcomes.project_raised(note)
+    assert (verdict["outcome"], verdict["version"]) == ("failed", outcomes.VERSION)
+
+
+def test_no_note_reads_the_no_submission_verdict():
+    expected = {"outcome": "uncertain", "reason": "no_submission"}
+    assert rj.project_raised(None) == expected
+    assert rj.project(None) == expected
+    assert outcomes.project_write(None)["outcome"] == "uncertain"
+
+
+def test_the_aux_hash_is_the_files_and_a_rewrite_with_other_content_is_new(env):
+    from services.study import store as studies
+
+    _study(env)
+    _assemble(env, stamp="1")
+    note = _study_call(env)
+    _assemble(env, stamp="2")
+    _export()
+    path = studies._aux_path(env.root, SID, "report")
+    sha = hashlib.sha256(path.read_bytes()).hexdigest()
+    assert rj._study_state(env.root, SID)["sha"] == sha
+    assert outcomes.project_write(note)["outcome"] == "completed"
+
+
+def test_an_extra_export_beside_the_requested_one_is_partial(env):
+    note = _fresh(env)
+    _export("html", name="other.html")
+    verdict = outcomes.project_write(note)
+    assert (verdict["outcome"], verdict["reason"]) == ("partial", "extra_edits")

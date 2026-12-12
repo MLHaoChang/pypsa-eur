@@ -179,7 +179,7 @@ def _stored(root, rid: str) -> dict:
             "plan": meta.mapping_plan,
             "template_mode": meta.template_mode,
             "template_language": meta.template_language,
-            "generation": raw.get("generation") if isinstance(raw, dict) else None,
+            "generation": raw.get("generation"),
             "doc": None
             if doc is None
             else {
@@ -324,10 +324,11 @@ def _generated(want, view, d) -> bool:
 
 def _regenerated(want, view, d) -> bool:
     gen, doc = d["generation"], d["doc"]
-    sections = doc["sections"] if doc else {}
+    if doc is None:
+        return False
+    sections = doc["sections"]
     return (
-        doc is not None
-        and d["latest"] == view["version"] == want["base_version"] + 1
+        d["latest"] == view["version"] == want["base_version"] + 1
         and want["section"] in sections
         and {k: v for k, v in sections.items() if k != want["section"]}
         == want["others"]
@@ -404,7 +405,7 @@ def _abort_verdict(note_, read_) -> dict:
     was, view = note_["view"], read_["view"]
     if was is None and view is None:
         return {"outcome": "failed", "reason": "not_as_requested"}
-    if view is None or read_["record"] is not note_["record"]:
+    if read_["record"] is not note_["record"]:
         # the registry no longer holds the job (a restart): not evidenced
         return {"outcome": "uncertain", "reason": "readback_failed"}
     if not was["running"]:
@@ -413,7 +414,7 @@ def _abort_verdict(note_, read_) -> dict:
         return {"outcome": "uncertain", "reason": "not_as_requested"}
     if view["status"] == "aborted" and not view["running"]:
         return {"outcome": "cancelled", "reason": None}
-    if view["running"] and view["stop"] or view["status"] == "aborted":
+    if view["running"] and (view["stop"] or view["status"] == "aborted"):
         return {"outcome": "cancel_requested", "reason": "stop_unconfirmed"}
     if not view["running"]:  # it ended on its own before the stop took
         return {"outcome": "partial", "reason": "not_as_requested"}
@@ -467,12 +468,7 @@ def project_raised(note_: dict | None) -> dict:
     changed."""
     read_ = read(note_)
     verdict = classify(note_, read_)
-    if (
-        isinstance(read_, dict)
-        and "error" not in read_
-        and note_
-        and _unchanged(note_, read_)
-    ):
+    if "error" not in read_ and _unchanged(note_, read_):
         out = {"outcome": "failed", "reason": None}
     elif verdict["reason"] in ("no_submission", "readback_failed"):
         out = verdict
@@ -498,8 +494,6 @@ def _study_state(directory, study_id: str) -> dict:
     path = studies._aux_path(directory, study_id, _AUX)
     sha = named = None
     if path.exists():
-        if not path.is_file():
-            raise _Unreadable(path.name)
         data = path.read_bytes()
         sha = hashlib.sha256(data).hexdigest()
         raw = json.loads(data.decode("utf-8"))
@@ -520,7 +514,7 @@ def _study_note(args: dict) -> dict:
     sid = args.get("study_id")
     fmt = args.get("format", "docx")
     try:
-        if fmt not in _FORMATS or not isinstance(sid, str):
+        if fmt not in _FORMATS:
             raise _Refused
         try:
             directory = chat_tools._authorized_project(args.get("project")).directory
@@ -593,7 +587,7 @@ def _study_read(note_: dict) -> dict:
 
 def _study_verdict(note_, read_) -> dict:
     uploads = base.classify(
-        {"before": note_["uploads"], "refused": bool(note_.get("refused"))},
+        {"before": note_["uploads"]},
         {"after": read_["uploads"], "found": read_.get("found", {})},
     )
     if uploads["outcome"] == "failed" and (
@@ -605,8 +599,7 @@ def _study_verdict(note_, read_) -> dict:
         return uploads
     want, was, now = note_["want"], note_["study"], read_["study"]
     fresh = (
-        now["sha"] is not None
-        and now["sha"] != was["sha"]
+        now["sha"] != was["sha"]
         and now["study_id"] == want["study_id"]
         and now["ref"] == want["ref"]
     )
