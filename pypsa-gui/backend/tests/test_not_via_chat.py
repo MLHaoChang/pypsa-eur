@@ -367,6 +367,7 @@ def test_a_model_noun_with_neither_an_import_nor_an_explain_word_is_not_the_impo
     ('Which button imports my PSS/E case?', True),
     ('What will importing my PLEXOS model leave unmapped?', False),
     ('Why does importing my PLEXOS model take so long?', False),
+    ('Import my PLEXOS model even if it has warnings', True),
 ])
 def test_a_what_lead_exempts_only_a_question_about_what_the_import_leaves_out(discovery, goal, hit):
     # GK B R8 on #2664: what/which also lead how-tos; only an explain word makes them explain asks.
