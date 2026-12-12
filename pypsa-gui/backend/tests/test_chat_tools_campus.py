@@ -226,3 +226,19 @@ def test_the_copilot_says_least_cost_choice_rather_than_the_plans_step_name():
     desc = {t["name"]: t["description"] for t in TOOLS}["campus_get_milp"]
     assert "call it the least-cost choice, not C8" in desc
     assert "after the warm start" in desc
+
+
+def test_the_equipment_schedule_tool_is_a_read_and_serves_the_route_payload(hub, monkeypatch):
+    """DC review 09b: one source with GET .../equipment-schedule."""
+    from services import equipment_schedule
+
+    assert TOOL_ROUTES["campus_equipment_schedule"] == ["_service_call_"]
+    assert safety_tier_for("campus_equipment_schedule") == "read"
+    desc = {t["name"]: t["description"] for t in TOOLS}["campus_equipment_schedule"]
+    assert desc.rstrip().endswith("Safety: read.") and "missing" in desc and "assumptions" in desc
+    calls = []
+    monkeypatch.setattr(equipment_schedule, "for_project", lambda p: calls.append(p) or {"rows": [], "assumptions": [], "missing": ["m"], "stale": False})
+    out = chat_tools.DISPATCHERS["campus_equipment_schedule"](project_id="Chat Hub")
+    assert out["missing"] == ["m"]
+    (p,) = calls
+    assert isinstance(p, Project) and p.name == "Chat Hub"
