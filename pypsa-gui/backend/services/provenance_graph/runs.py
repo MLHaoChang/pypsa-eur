@@ -62,6 +62,15 @@ def input_fingerprint(
     return _pick(_digest_set(ctx, exact=exact), recorded)
 
 
+def vouching_versions() -> tuple[int, ...]:
+    """The versions of the recipes that may vouch for a recorded fingerprint, newest first: for a record
+    that names its recipe version (the EH report's input stamp, template-e2e 52). The recipes stay in
+    `workflow_tools`; this is their one read outside it (FP-OLD-1)."""
+    from services import workflow_tools
+
+    return tuple(r.version for r in workflow_tools.vouching_recipes())
+
+
 def input_digest_set(ctx, *, exact: bool = False) -> tuple[str | None, frozenset]:
     """`(newest, every vouching recipe's digest)` of the context's inputs from one walk, `(None, {})` when they
     cannot be read: for a caller matching several recorded values (FP-OLD-1)."""
