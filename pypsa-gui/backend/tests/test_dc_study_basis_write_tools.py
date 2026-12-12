@@ -372,6 +372,53 @@ def test_another_users_lock_is_refused(dc, as_user, tool, args):
 
 
 @pytest.mark.parametrize("tool,args", LOCKED_CALLS)
+def test_a_lock_taken_after_the_card_refuses_the_apply(dc, as_user, tool, args):
+    """The card's preview saw no lock; another user takes it before the apply.
+    Only the write gate stands between the apply and the store (GK B (96))."""
+    _ok(dc, "set_study_criterion", THD)
+    other = gate._member(dc["session_local"], gate._org_of(dc))
+    gate._grant(dc["session_local"], dc["project"], other, "editor", by=dc["editor"])
+    before = _meta(dc)
+
+    def take_lock():
+        held = as_user(other).post(f"/api/projects/{dc['project']}/lock")
+        assert held.status_code in (200, 201), held.text
+
+    err, cards, _ = _run(dc, tool, args, before_decision=take_lock)
+    assert cards, "the preview, before the lock, shows its card"
+    assert err is not None and err["error_kind"] == "project_locked"
+    assert _meta(dc) == before
+
+
+@pytest.mark.parametrize("tool,args", LOCKED_CALLS)
+def test_a_lock_taken_after_the_last_card_check_refuses_the_write(
+    dc, as_user, monkeypatch, tool, args
+):
+    """The apply re-checks the card (preview, foreign lock, digest) and the
+    chat dispatch checks the lock; a lock taken after those, as the dispatcher
+    reaches its write, meets only the route's write gate, which refuses."""
+    _ok(dc, "set_study_criterion", THD)
+    other = gate._member(dc["session_local"], gate._org_of(dc))
+    gate._grant(dc["session_local"], dc["project"], other, "editor", by=dc["editor"])
+    before = _meta(dc)
+    import sys
+
+    real = chat_scope.dc_project
+
+    def lock_at_the_write(*a, **k):
+        if sys._getframe(1).f_code.co_name == "basis_write":
+            held = as_user(other).post(f"/api/projects/{dc['project']}/lock")
+            assert held.status_code in (200, 201), held.text
+        return real(*a, **k)
+
+    monkeypatch.setattr(chat_scope, "dc_project", lock_at_the_write)
+    err, cards, _ = _run(dc, tool, args)
+    assert cards
+    assert err is not None and err["error_kind"] == "project_locked"
+    assert _meta(dc) == before
+
+
+@pytest.mark.parametrize("tool,args", LOCKED_CALLS)
 def test_a_harness_runs_lock_is_refused(dc, tool, args):
     from services.study_chain.chat_scope import dc_project
 
@@ -423,6 +470,10 @@ def test_a_settings_criterion_names_the_tool_that_sets_it(dc, cid):
     err = _refused(dc, "set_study_criterion", {"cid": cid, "value": 1.0, "note": "x"})
     assert err["error_kind"] == "criterion_set_in_settings"
     assert chat_scope.SETTINGS_ACTIONS[B.SETTINGS_CRITERIA[cid]] in err["message"]
+    assert (
+        f"({cid}) is set in {B.SETTINGS_CRITERIA[cid]}, not in the study basis: set it in "
+        in (err["message"])
+    )
     assert {
         "the goal": "set it in the reliability goal with update_solver_config.",
         "the finance settings": "set it in the finance settings with set_finance_inputs.",
@@ -446,8 +497,16 @@ def test_an_unknown_criterion_lists_the_ones_the_basis_holds(dc):
     import re
 
     listed = re.search(r"the study basis holds ([a-z_, ]+)\.", err["message"]).group(1)
-    expected = [c for c in B.CRITERIA if c not in B.SETTINGS_CRITERIA]
-    assert listed.split(", ") == expected
+    # A literal, not a mirror of the source (GK B (96)): the six criteria the
+    # study basis holds, availability, CO2, CFE and the cost basis left out.
+    assert listed.split(", ") == [
+        "poc_ramp",
+        "thd",
+        "pst",
+        "unbalance",
+        "frequency_band",
+        "voltage_band",
+    ]
 
 
 def test_a_non_dc_project_is_refused(dc):
