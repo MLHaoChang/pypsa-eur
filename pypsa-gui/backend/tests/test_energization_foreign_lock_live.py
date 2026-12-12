@@ -15,12 +15,19 @@ from sqlalchemy import select
 
 from db.models import ProjectLock
 from tests.test_project_locks import (  # noqa: F401 -- fixtures
-    _add_membership, _client_for, _create_org, _create_project, _create_user,
-    lock_env, session_local,
+    _add_membership,
+    _client_for,
+    _create_org,
+    _create_project,
+    _create_user,
+    lock_env,
+    session_local,
 )
 
 
-def test_user_b_edit_under_user_a_lock_is_409_naming_the_holder(session_local):
+def test_user_b_edit_under_user_a_lock_is_409_naming_the_holder(
+    session_local,  # noqa: F811 -- the imported fixture
+):
     org = _create_org(session_local)
     user_a = _create_user(session_local, email="a@example.com")
     user_b = _create_user(session_local, email="b@example.com")
@@ -41,5 +48,7 @@ def test_user_b_edit_under_user_a_lock_is_409_naming_the_holder(session_local):
         assert detail["lock"] == {"holder_email": user_a.email, "yours": False}
 
     with session_local() as db:
-        lock = db.scalar(select(ProjectLock).where(ProjectLock.project_id == project.id))
+        lock = db.scalar(
+            select(ProjectLock).where(ProjectLock.project_id == project.id)
+        )
         assert lock is not None and lock.holder_user_id == user_a.id
