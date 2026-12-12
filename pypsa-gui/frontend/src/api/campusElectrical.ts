@@ -1406,7 +1406,7 @@ export const campusApi = {
       energyPricePerMwh == null ? {} : { energy_price_per_mwh: energyPricePerMwh },
       { ...quiet, timeout: DC_BACKUP_ASSESS_TIMEOUT_MS }).then(r => r.data),
 
-  /** The latest run's PSS/E hand-off bundles (grid-compliance 23). */
+  /** The latest run's PSS/E handoff bundles (grid-compliance 23). */
   psse: (project: string) =>
     client.get<PsseBundles>(`${base(project)}/psse`, quiet).then(r => r.data),
 

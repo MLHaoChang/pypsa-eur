@@ -208,7 +208,7 @@ def create(db, user_id, base_row, forks_raw: list | None = None) -> dict:
                 raise B.BundleError("scenario_bundle_unreadable", found[0], 409)
             raise B.BundleError(
                 "scenario_bundle_exists",
-                "the project already has a scenario bundle; delete it first",
+                "the project already has its three futures; delete them first",
                 409,
             )
         meta[B.META_KEY] = {
@@ -290,7 +290,7 @@ def delete(db, base_row) -> dict:
         idx = _settle(base_dir)
         if idx is None:
             raise B.BundleError(
-                "scenario_bundle_missing", "the project has no scenario bundle", 404
+                "scenario_bundle_missing", "the project has no three futures yet", 404
             )
         if (idx.get("run") or {}).get("status") == "running":
             raise B.BundleError(
@@ -319,7 +319,7 @@ def set_overrides(db, base_row, slot: int, raw: Any) -> dict:
         idx = _settle(base_dir)
         if idx is None:
             raise B.BundleError(
-                "scenario_bundle_missing", "the project has no scenario bundle", 404
+                "scenario_bundle_missing", "the project has no three futures yet", 404
             )
         if (idx.get("run") or {}).get("status") == "running":
             raise B.BundleError(
@@ -562,7 +562,7 @@ def start(db, user_id, base_row) -> dict:
         idx = _settle(base_dir)
         if idx is None:
             raise B.BundleError(
-                "scenario_bundle_missing", "the project has no scenario bundle", 404
+                "scenario_bundle_missing", "the project has no three futures yet", 404
             )
         if idx.get("status") != "ready":
             raise B.BundleError(
