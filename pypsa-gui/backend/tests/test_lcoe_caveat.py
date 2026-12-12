@@ -118,3 +118,19 @@ def test_a_network_without_cost_columns_has_no_costed_backup():
         )
 
     assert backup_mw(_NoCosts()) == 0.0
+
+
+def test_a_fuel_price_series_makes_a_genset_costed():
+    """GK A C1 on #2662: a static marginal_cost of 0 with a positive series counts; an
+    all-zero series does not."""
+    from types import SimpleNamespace
+
+    def net(series):
+        n = _Net([["diesel", 2.0, 2.0, 0.0, 0.0], ["gas", 3.0, 3.0, 0.0, 0.0]])
+        n.generators.index = ["d1", "g1"]
+        n.generators_t = SimpleNamespace(marginal_cost=pd.DataFrame(series))
+        return n
+
+    assert backup_mw(net({"d1": [0.0, 90.0], "g1": [0.0, 0.0]})) == 2.0
+    assert backup_mw(net({"d1": [0.0, 0.0], "g1": [0.0, float("nan")]})) == 0.0
+    assert backup_mw(net({})) == 0.0

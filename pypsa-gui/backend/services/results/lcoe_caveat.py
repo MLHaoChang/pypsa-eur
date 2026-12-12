@@ -52,7 +52,7 @@ def critical_share(template: dict | None) -> float | None:
 def backup_mw(n) -> float:
     """The costed genset capacity in the design: the gas and diesel Generators'
     optimised capacity, or their entered capacity where the run did not optimise it.
-    A genset with no capital and no marginal cost adds nothing to the figure, so it
+    A genset with no capital and no marginal cost (static or series) adds nothing to the figure, so it
     does not count (te-e2e 52; GK nit on #2117): the cause sentence says the figure
     includes the backup's cost."""
     gens = getattr(n, "generators", None)
@@ -63,6 +63,11 @@ def backup_mw(n) -> float:
     for c in ("capital_cost", "marginal_cost"):
         if c in gens.columns:
             costed |= pd.to_numeric(gens[c], errors="coerce").fillna(0) > 0
+    # A fuel price given as a series (static marginal_cost 0) is a cost too (GK A C1).
+    series = getattr(getattr(n, "generators_t", None), "marginal_cost", None)
+    if isinstance(series, pd.DataFrame) and not series.empty:
+        priced = series.apply(pd.to_numeric, errors="coerce").gt(0).any()
+        costed |= priced.reindex(gens.index, fill_value=False).astype(bool)
     sel = gens[gens["carrier"].astype(str).isin(BACKUP_CARRIERS) & costed]
     col = "p_nom_opt" if "p_nom_opt" in sel.columns else "p_nom"
     vals = sel[col].fillna(sel["p_nom"]) if col == "p_nom_opt" else sel[col]
