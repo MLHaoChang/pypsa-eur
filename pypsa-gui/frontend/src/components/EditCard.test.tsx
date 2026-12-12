@@ -54,7 +54,8 @@ it('the receipt says read back, stale results and offers undo', async () => {
     rows: [{ ...typed, readback: 400 }], undo: { tool: 'undo_last', available: true } }
   render(<AssistantResultCard result={{ name: 'L2', _edit_receipt: receipt }} disabled={false} onRequest={onRequest} />)
   expect(screen.getByTestId('chat-edit-receipt').textContent).toContain('L2 s_nom 300 → 400 MVA. Read back')
-  expect(screen.getByTestId('chat-edit-stale')).toBeTruthy()
+  expect(screen.getByTestId('chat-edit-stale').textContent)
+    .toBe('Results are now out of date: they were computed before this change.')
   await userEvent.click(screen.getByTestId('chat-edit-undo'))
   expect(onRequest).toHaveBeenCalledWith('Undo that change with undo_last.')
 })

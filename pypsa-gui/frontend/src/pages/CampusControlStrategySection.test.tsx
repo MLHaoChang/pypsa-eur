@@ -12,7 +12,9 @@ import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import type { ControlStrategyRow, ControlStrategyState } from '../api/campusElectrical'
 import { useUIStore } from '../store/uiStore'
-import CampusControlStrategySection from './CampusControlStrategySection'
+import CampusControlStrategySection, { PREVIEW_STALE } from './CampusControlStrategySection'
+import { CAMPUS_KEY } from './CampusElectricalPanel'
+import { ISLAND_REPORT_KEY } from './CampusIslandSection'
 import ControlsBlock, { _resetDrafts } from '../layout/properties/ControlsBlock'
 import { SCREENING_LINE, SCREENING_LINE_EXPERT } from './controlStrategyWords'
 
@@ -184,16 +186,54 @@ describe('CampusControlStrategySection apply', () => {
     expect(requestRunSolve).toHaveBeenCalled()
   })
 
-  it('a refused apply shows the reason and closes the card', async () => {
+  it('a card made before the values changed is refused: Review again, and the card closes', async () => {
     api.controlStrategy.mockResolvedValue(READY)
     api.controlStrategyCard.mockResolvedValue(card)
-    api.applyControlStrategy.mockRejectedValue({ response: { status: 409, data: { detail: {
-      error_kind: 'edit_preview_stale', message: 'The proposal changed since the card was shown; nothing was applied.' } } } })
+    api.applyControlStrategy.mockRejectedValue({ response: { status: 422, data: { detail: {
+      error_kind: 'edit_preview_stale', message: 'The values changed since the card was shown; nothing was applied.' } } } })
     renderSection()
     await userEvent.click(await screen.findByTestId('cs-review'))
     await userEvent.click(await screen.findByTestId('cs-apply'))
-    expect((await screen.findByTestId('cs-refusal')).textContent).toMatch(/nothing was applied/)
+    expect((await screen.findByTestId('cs-refusal')).textContent).toBe(PREVIEW_STALE)
     expect(screen.queryByTestId('cs-card')).toBeNull()
+  })
+
+  it('a busy project (409) shows the reason and keeps the card to apply later', async () => {
+    api.controlStrategy.mockResolvedValue(READY)
+    api.controlStrategyCard.mockResolvedValue(card)
+    api.applyControlStrategy.mockRejectedValue({ response: { status: 409, data: {
+      detail: 'A study runs; wait for it before applying the control strategy' } } })
+    renderSection()
+    await userEvent.click(await screen.findByTestId('cs-review'))
+    await userEvent.click(await screen.findByTestId('cs-apply'))
+    expect((await screen.findByTestId('cs-refusal')).textContent).toMatch(/wait for it before applying/)
+    expect(screen.getByTestId('cs-card')).toBeTruthy()
+  })
+
+  it('the card table follows the mode: Expert names the engine field, Guided does not', async () => {
+    api.controlStrategy.mockResolvedValue(READY)
+    api.controlStrategyCard.mockResolvedValue(card)
+    for (const mode of ['expert', 'guided'] as const) {
+      useUIStore.setState({ uiMode: mode })
+      renderSection()
+      await userEvent.click(await screen.findByTestId('cs-review'))
+      const cell = await screen.findByTitle('control').catch(() => null)
+      expect(cell !== null).toBe(mode === 'expert')
+      cleanup()
+    }
+  })
+
+  it('an apply refreshes the campus state and the island report the Control chapter reads', async () => {
+    api.controlStrategy.mockResolvedValue(READY)
+    api.controlStrategyCard.mockResolvedValue(card)
+    api.applyControlStrategy.mockResolvedValue({ changes: [], hub_resolve_needed: false, ledger: [], receipt: null })
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const spy = vi.spyOn(qc, 'invalidateQueries')
+    render(<QueryClientProvider client={qc}><CampusControlStrategySection name="Hub" /></QueryClientProvider>)
+    await userEvent.click(await screen.findByTestId('cs-review'))
+    await userEvent.click(await screen.findByTestId('cs-apply'))
+    await waitFor(() => expect(spy).toHaveBeenCalledWith({ queryKey: ISLAND_REPORT_KEY('Hub') }))
+    expect(spy).toHaveBeenCalledWith({ queryKey: CAMPUS_KEY('Hub') })
   })
 })
 

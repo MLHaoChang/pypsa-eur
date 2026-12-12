@@ -170,6 +170,34 @@ def test_the_component_index_is_read_once_per_network_file_state(hub, monkeypatc
     assert len(reads) == n_first + 1  # a changed file is read again
 
 
+def test_no_network_file_still_gives_a_ready_proposal_with_no_component(hub, monkeypatch):
+    _run(hub)
+    monkeypatch.setattr(cst, "_CLASSES", {})
+    nc = project_registry.project_dir(hub) / "network.nc"
+    nc.unlink()
+    monkeypatch.setattr(cst.ce, "_stale", lambda *a: False)
+    monkeypatch.setattr(cst.ce, "_grid_code_changed", lambda *a: False)
+    prop = cst.proposal(hub)
+    bess = _row(prop, _uid(hub, "bess"))
+    assert prop["state"] == "ready"
+    assert bess["pypsa_name"] == "bess" and bess["component"] is None
+    assert cst._CLASSES == {}  # the failure is not cached
+
+
+def test_a_name_in_two_classes_takes_its_kinds_class_or_none(monkeypatch):
+    index = {
+        "pv1": {"Generator", "Link"},
+        "b1": {"StorageUnit", "Link"},
+        "g1": {"Generator", "Link"},  # a genset is drafted from either: still ambiguous
+        "solo": {"Store"},
+    }
+    monkeypatch.setattr(cst, "_class_index", lambda project: index)
+    got = cst._component_classes(
+        None, {"pv1": "pv", "b1": "bess", "g1": "genset", "solo": "bess", "none": "pv"}
+    )
+    assert got == {"pv1": "Generator", "b1": "StorageUnit", "solo": "Store"}
+
+
 def test_the_ledger_carries_the_remote_credit_line_and_the_assumed_k_gfm_min(hub):
     """P5: the user-facing evidence, pinned by its text."""
     _run(hub)

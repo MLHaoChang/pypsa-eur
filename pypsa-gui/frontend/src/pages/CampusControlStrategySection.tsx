@@ -15,13 +15,15 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Check, Play, X } from 'lucide-react'
-import { campusApi, errorText, type ControlStrategyRow } from '../api/campusElectrical'
+import { campusApi, errorText, isOtherKind, type ControlStrategyRow } from '../api/campusElectrical'
+import { errorKind } from '../api/memory'
 import type { FlowSectionId } from '../api/flow'
 import { Btn } from '../components/PageKit'
 import { EditCardTable, EditReceiptLine, type EditCard, type EditCardRow, type EditReceipt } from '../components/EditCard'
 import { openFlowTarget, openFlowTargetInPlace, withReturnFrom } from '../layout/flowNavigation'
 import { useUIStore } from '../store/uiStore'
 import { controlModeLabel } from '../plainNames'
+import { ISLAND_REPORT_KEY } from './CampusIslandSection'
 import {
   BAND_WORDS, CONTROL_STRATEGY_KEY, SCREENING_LINE, SCREENING_LINE_EXPERT, controlStrategyStateWords,
   controlStrategyWords, modeWords, pocWords, qModeWords,
@@ -29,6 +31,9 @@ import {
 
 /** The tab the unit links leave from: the Back pill names it. */
 export const CONTROL_STRATEGY_ORIGIN = 'Grid-forming'
+/** The apply's refusal of a card made before the values changed (`edit_preview_stale`). */
+export const PREVIEW_STALE = 'The values changed since you reviewed them. Review again.'
+const STATE_KEY = (name: string) => ['campusElectrical', 'state', name] as const   // CAMPUS_KEY (the panel's import graph reaches this file)
 
 const TH = 'text-left font-medium px-2'
 const TD = 'px-2'
@@ -80,6 +85,8 @@ export default function CampusControlStrategySection(
     qc.invalidateQueries({ queryKey: CONTROL_STRATEGY_KEY(name) })
     qc.invalidateQueries({ queryKey: ['campusElectrical', 'island', name] })
     qc.invalidateQueries({ queryKey: ['campusElectrical', 'gfmSettings', name] })
+    qc.invalidateQueries({ queryKey: STATE_KEY(name) })
+    qc.invalidateQueries({ queryKey: ISLAND_REPORT_KEY(name) })
   }
   const review = useMutation({
     mutationFn: () => campusApi.controlStrategyCard(name),
@@ -95,7 +102,14 @@ export default function CampusControlStrategySection(
       setApplied({ changes: out.changes.length, hubResolveNeeded: out.hub_resolve_needed })
       refresh()
     },
-    onError: e => { setCard(null); setRefusal(errorText(e)); refresh() },
+    onError: e => {
+      // A busy project (409: a job runs) keeps the card to apply once it ends; a card made before
+      // the values changed is gone and must be reviewed again.
+      const stale = errorKind(e) === 'edit_preview_stale'
+      if (stale || !isOtherKind(e)) setCard(null)
+      setRefusal(stale ? PREVIEW_STALE : errorText(e))
+      refresh()
+    },
   })
 
   const data = prop.data
@@ -138,7 +152,7 @@ export default function CampusControlStrategySection(
       )}
       {card && (
         <div className="mt-2 space-y-2" data-testid="cs-card">
-          <EditCardTable card={card} guided />
+          <EditCardTable card={card} guided={guided} />
           <div className="flex gap-2">
             <Btn onClick={() => apply.mutate(card.digest)} disabled={apply.isPending} data-testid="cs-apply">
               <Check size={13} /> Apply to the island data and the campus file

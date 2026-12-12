@@ -30,6 +30,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import math
 import threading
 
@@ -39,13 +40,16 @@ from fastapi import HTTPException
 from services import campus_electrical_service as ce
 from services import campus_island_tuning as cit
 
+logger = logging.getLogger(__name__)
+
 # Guarded like campus_electrical_service: a build without gridspine answers 503 from
 # ce.require_capacity_expansion before anything here touches the engine.
 try:
     from gridspine.schema import island as island_schema
+    from gridspine.producers import campus as campus_draft
     from gridspine.static import control_strategy as gcs
 except ImportError:  # pragma: no cover - build-shape branch
-    gcs = island_schema = None
+    gcs = island_schema = campus_draft = None
 
 #: The GFM controls of the island schema (``gridspine.schema.island.GFM_CONTROLS``).
 GFM_MODES = ("gfm_droop", "gfm_vsm")
@@ -207,16 +211,25 @@ def _jsonable(value):
     return value
 
 
-#: ``{(network path, mtime_ns, size): {pypsa name: component class}}``: the class index of each
-#: network read, so a proposal re-reads the network only after it changed; bounded, oldest out.
+#: ``{(network path, mtime_ns, size): {pypsa name: {component class, ...}}}``: the class index of
+#: each network read, so a proposal re-reads the network only after it changed; bounded, oldest out.
 _CLASSES: dict = {}
 _CLASSES_MAX = 16
 _CLASSES_LOCK = threading.Lock()
 
 
-def _component_classes(project, names) -> dict:
-    """``{pypsa name: component class}`` of the names found in the project's network, for the
-    frontend's unit opener; a name found in none of these classes is left out."""
+def _kind_classes() -> dict:
+    """``{campus kind: {component class, ...}}``: the classes the campus draft makes each kind from
+    (``gridspine.producers.campus._SERIES``)."""
+    out: dict = {}
+    for tbl, _, kinds in campus_draft._SERIES:
+        for k in kinds:
+            out.setdefault(k, set()).add(campus_draft._COMPONENT[tbl])
+    return out
+
+
+def _class_index(project) -> dict:
+    """``{pypsa name: {component class, ...}}`` of the project's network, cached per file state."""
     import pypsa
 
     nc = ce._network(project)
@@ -227,14 +240,35 @@ def _component_classes(project, names) -> dict:
     if index is None:
         with ce._netcdf_lock():
             n = pypsa.Network(str(nc))
-        frames = (("Generator", n.generators), ("StorageUnit", n.storage_units),
-                  ("Link", n.links), ("Store", n.stores))
-        index = {x: c for c, f in reversed(frames) for x in f.index}
+        index = {}
+        for c, f in (("Generator", n.generators), ("StorageUnit", n.storage_units),
+                     ("Link", n.links), ("Store", n.stores)):
+            for x in f.index:
+                index.setdefault(x, set()).add(c)
         with _CLASSES_LOCK:
             while len(_CLASSES) >= _CLASSES_MAX:
                 _CLASSES.pop(next(iter(_CLASSES)))
             _CLASSES[key] = index
-    return {x: index[x] for x in names if x in index}
+    return index
+
+
+def _component_classes(project, kinds) -> dict:
+    """``{pypsa name: component class}`` for the frontend's unit opener, from ``kinds`` (``{pypsa
+    name: campus kind}``). A name in two classes takes the one its kind is drafted from; one still
+    ambiguous, or found in none, is left out. An unreadable network leaves every name out: the
+    links then show as plain text, and the proposal still answers."""
+    try:
+        index = _class_index(project)
+    except Exception:  # noqa: BLE001 - a missing, locked or corrupt network never fails the proposal
+        logger.warning("control strategy: no component classes for %s", project.name, exc_info=True)
+        return {}
+    by_kind, out = _kind_classes(), {}
+    for x, kind in kinds.items():
+        found = index.get(x, set())
+        fits = found if len(found) == 1 else found & by_kind.get(kind, set())
+        if len(fits) == 1:
+            out[x] = next(iter(fits))
+    return out
 
 
 def proposal(project) -> dict:
@@ -300,7 +334,9 @@ def proposal(project) -> dict:
         {k: _jsonable(v) for k, v in r.items()} for r in prop.rows.to_dict("records")
     ]
     names = {r["unit"]: spec["units"].get(r["unit"], {}).get("pypsa_name") for r in rows}
-    classes = _component_classes(project, {x for x in names.values() if x})
+    classes = _component_classes(project, {
+        x: spec["units"][uid].get("kind") for uid, x in names.items() if x
+    })
     for r in rows:
         r.update(pypsa_name=names[r["unit"]], component=classes.get(names[r["unit"]]))
     k_lines = [LINE_K_GFM.format(unit=uid, k=k) for uid, k in assumed]
