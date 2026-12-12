@@ -1140,7 +1140,8 @@ def test_a_failure_while_setting_puts_back_what_was_set(monkeypatch):
     original = ir._check_change
     monkeypatch.setattr(ir, "_check_change", edits)
     msg = _unchanged(result, lambda: ir.apply_suggestions(result, [good.id, s.id]))
-    assert "nothing was changed" in msg
+    # The refusal names the edit that failed, not the last one put back.
+    assert "(min_up_time of G1); nothing was changed" in msg
 
 
 def test_a_float_too_large_for_a_number_is_refused_as_an_import_error():
@@ -1240,3 +1241,29 @@ def test_a_change_that_leaves_both_bounds_alone_is_not_checked_against_them():
     result = _result(s, p_min_pu=0.5, p_max_pu=0.4)
     ir.apply_suggestions(result, [s.id])
     assert result.network.generators.loc["G1", "p_nom"] == 120.0
+
+
+@pytest.mark.parametrize("component", ["Link", "StorageUnit"])
+def test_a_link_or_storage_minimum_stops_at_minus_one(component):
+    def result_with(value):
+        s = _applicable(
+            target="X",
+            change={"component": component, "name": "X", "attrs": {"p_min_pu": value}},
+            resolves=[],
+        )
+        result = _result(s)
+        n = result.network
+        if component == "Link":
+            n.add("Bus", "b2")
+            n.add("Link", "X", bus0="b", bus1="b2", p_nom=10)
+        else:
+            n.add("StorageUnit", "X", bus="b", p_nom=10)
+        return result, s
+
+    result, s = result_with(-1.0)
+    ir.apply_suggestions(result, [s.id])
+    assert result.network.components[component].static.loc["X", "p_min_pu"] == -1.0
+    result, s = result_with(-1.01)
+    assert "outside -1 to the maximum" in _unchanged(
+        result, lambda: ir.apply_suggestions(result, [s.id])
+    )

@@ -473,10 +473,12 @@ def _set_all(edits: list[_Edit]) -> None:
             e.table.loc[e.name, e.attr] = e.value
             done.append((e, old))
     except Exception as exc:
-        for e, old in reversed(done):
-            e.table.loc[e.name, e.attr] = old
+        failed = e
+        for put, old in reversed(done):
+            put.table.loc[put.name, put.attr] = old
         raise ImportFormatError(
-            f"A chosen suggestion could not be set ({e.attr} of {e.name}); nothing was changed."
+            f"A chosen suggestion could not be set ({failed.attr} of {failed.name}); "
+            "nothing was changed."
         ) from exc
 
 
@@ -548,13 +550,14 @@ def _check_change(network: Any, s: Suggestion, edits: list[_Edit]) -> tuple[Any,
             and name in dynamic["p_max_pu"].columns
         ):
             high = min(high, dynamic["p_max_pu"][name].min())
-        # A generator's minimum output is not negative; a link or storage may run backwards.
-        floor = 0.0 if component == "Generator" else -math.inf
+        # A generator's minimum output is not negative; a link or storage unit may run
+        # backwards, at most at its full capacity.
+        floor = 0.0 if component == "Generator" else -1.0
         if not floor <= low <= high:
             raise _cannot(
                 s,
                 f"the minimum output {_plain(low)!r} would be outside "
-                f"{'0' if floor == 0 else 'any value'} to the maximum {_plain(high)!r}",
+                f"{floor:g} to the maximum {_plain(high)!r}",
                 f"{where} p_min_pu, p_max_pu",
             )
     edits.extend(_Edit(df, name, attr, value) for attr, value in attrs.items())
