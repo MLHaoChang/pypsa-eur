@@ -8,7 +8,9 @@ import { projectsApi } from '../api/projects'
 import { networkApi } from '../api/network'
 import { formatApiDetail } from '../api/client'
 import { useUIStore } from '../store/uiStore'
-import { invalidateNetworkQueries, saveProjectQuietly, switchToProject } from '../utils/projectActions'
+import {
+  deleteProjectStoppingItsRun, invalidateNetworkQueries, saveProjectQuietly, switchToProject,
+} from '../utils/projectActions'
 import { evaluateMutation, readOnlyMessage, READ_ONLY_MUTATION_MESSAGE } from '../utils/mutationGuard'
 import type { ReadOnlyReason } from '../utils/lockState'
 import { useSolveQueue, useEnqueueSolve } from '../hooks/useSolveQueue'
@@ -329,6 +331,15 @@ function DeltaChips(
  * `descendants` array — which is why the detail is structured in the first
  * place — is what we render, and `message` is never surfaced.
  */
+/** True only for the delete route's "has child scenarios" 409. Its other
+ * 409s (a running study, a queued solve, a busy report, a lock) carry their
+ * own sentence and must not turn into the cascade prompt (template-e2e 60). */
+export function isDescendantsRefusal(detail: unknown): boolean {
+  if (!detail || typeof detail !== 'object') return false
+  const d = detail as { error_kind?: unknown; descendants?: unknown }
+  return d.error_kind === 'descendants_exist' || Array.isArray(d.descendants)
+}
+
 export function describeDescendants(detail: unknown, name: string): string {
   const kids = (detail && typeof detail === 'object' && Array.isArray((detail as { descendants?: unknown }).descendants))
     ? (detail as { descendants: unknown[] }).descendants.filter((d): d is string => typeof d === 'string')
@@ -679,12 +690,17 @@ export default function ScenariosPanel() {
     setCompareRailOpen(true)
   }
 
+  // Whether deleting `name` takes the open project with it: the project itself,
+  // or a cascade from one of its ancestors (template-e2e 60).
+  const takesOpenProject = (name: string, cascade: boolean): boolean =>
+    name === currentProject || (cascade && lineage.some(p => p.name === name))
+
   const deleteMut = useMutation({
     // Returns the full {deleted, failed} response — same shape as Projects.tsx
     // deleteMut so the two pages don't drift. `id` is the UUID-backed route key
     // (id||name); `name` is kept for display + the cascade re-prompt.
     mutationFn: (params: { id: string; name: string; cascade: boolean }) =>
-      projectsApi.delete(params.id, params.cascade),
+      deleteProjectStoppingItsRun(params.id, params.cascade, takesOpenProject(params.name, params.cascade)),
     onSuccess: async ({ deleted, failed }) => {
       setDeleting(null)
       qc.invalidateQueries({ queryKey: ['projects'] })
@@ -720,7 +736,8 @@ export default function ScenariosPanel() {
       const e = err as { response?: { status?: number; data?: { detail?: unknown } } }
       // Only re-prompt for cascade when this was a non-cascade attempt — a
       // 409 on a cascade=true call would otherwise loop the prompt.
-      if (e.response?.status === 409 && !params.cascade) {
+      if (e.response?.status === 409 && !params.cascade
+          && isDescendantsRefusal(e.response.data?.detail)) {
         setDeleting({
           id: params.id, name: params.name, cascade: true,
           message: describeDescendants(e.response.data?.detail, params.name),
@@ -898,7 +915,9 @@ export default function ScenariosPanel() {
       <ConfirmDialog
         open={deleting != null}
         title={deleting?.cascade ? 'Delete project and descendants' : 'Delete project'}
-        message={deleting?.message ?? ''}
+        message={!deleting ? '' : !takesOpenProject(deleting.name, deleting.cascade) ? deleting.message
+          : `${deleting.message} ${deleting.cascade ? 'The open project is one of them' : 'It is the open project'}, `
+            + 'so it closes now, and any study running on it stops.'}
         confirmLabel={deleting?.cascade ? 'Delete all' : 'Delete'}
         danger
         pending={deleteMut.isPending}

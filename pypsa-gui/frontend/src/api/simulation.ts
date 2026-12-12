@@ -1241,6 +1241,12 @@ export interface EhLeverOption {
   meets_target?: boolean | null
   ineffective?: boolean
   ineffective_reason?: string | null
+  /** True when the option is looser than the pack or connection permits
+   *  (an import rating above the connection's, an import cap above the
+   *  pack's); null when the lever has no such limit. */
+  exceeds_pack_cap?: boolean | null
+  /** The engine's plain-words note, e.g. why the pack does not permit it. */
+  autonomy_note?: string | null
 }
 
 export interface EhLeverTable {
