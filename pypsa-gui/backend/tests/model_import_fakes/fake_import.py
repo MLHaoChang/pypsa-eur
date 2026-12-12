@@ -42,12 +42,23 @@ def read_fake(paths, options):
             Assumed("Line North-South", "Thermal rating", 100.0, "the file gives none")
         ],
     )
-    if word in ("suggest", "suggest2"):  # project-io 05: one to accept, one advice only
+    # project-io 05: one to accept, one advice only. "suggest3" also resolves an
+    # Assumed row; "shadowed" gives G1 a time-varying p_min_pu, so apply refuses.
+    if word in ("suggest", "suggest2", "suggest3", "shadowed"):
         n.add("Generator", ["G1", "G2"], bus="North", p_nom=100.0)
         n.add("StorageUnit", "S1", bus="North", p_nom=10.0)
         report.unmapped.append(
             Unmapped("Generator G1 (Min Stable)", "needs unit commitment")
         )
+        resolves = ["Generator G1 (Min Stable)"]
+        if word == "suggest3":
+            report.assumed.append(
+                Assumed("Generator G1", "Unit commitment", False, "the file gives none")
+            )
+            resolves.append("Generator G1: Unit commitment")
+        if word == "shadowed":
+            n.set_snapshots(range(2))
+            n.generators_t.p_min_pu["G1"] = [0.1, 0.2]
         report.suggestions += [
             Suggestion(
                 target="G1",
@@ -65,7 +76,7 @@ def read_fake(paths, options):
                         "committable": True,
                     },
                 },
-                resolves=["Generator G1 (Min Stable)"],
+                resolves=resolves,
             ),
             Suggestion(
                 target="G2",

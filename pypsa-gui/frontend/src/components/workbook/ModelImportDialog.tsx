@@ -38,6 +38,7 @@ const makeSource = (applied: (n: number) => void): ImportSource<ModelPreview> =>
       applied(made.applied?.length ?? 0)
       return made
     }
+    applied(0)
     return { name: (await projectsApi.importBundle(files[0], name)).imported }
   },
   logLine: (files, created) => `Imported '${files.map(f => f.name).join(', ')}' as '${created}'`,

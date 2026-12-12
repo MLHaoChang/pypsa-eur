@@ -91,6 +91,11 @@ def test_an_accepted_suggestion_is_applied_and_recorded(client, _auth_db, fake, 
         if frame == "generators":
             mine, theirs = mine.drop(index="G1"), theirs.drop(index="G1")
         assert mine.equals(theirs), frame
+    for frame in ("generators_t", "storage_units_t"):
+        mine, theirs = getattr(n, frame), getattr(base, frame)
+        assert set(mine) == set(theirs), frame
+        for attr in mine:
+            assert mine[attr].equals(theirs[attr]), (frame, attr)
     # Q4/Q8: the stored report keeps what was applied, what it replaced, and what was skipped.
     stored = json.loads(
         (_dir(session_local, r.json()["project_id"]) / "import_report.json").read_text()
@@ -169,6 +174,46 @@ def test_a_value_out_of_the_app_s_range_is_refused(client, fake, store):
         and "at most 1" in r.json()["detail"]["message"]
     )
     assert store() == before
+
+
+def test_a_value_the_engine_refuses_at_apply_is_refused_and_nothing_is_made(
+    client, fake, store
+):
+    # 0.4 passes the app's range check, but G1 also has a time-varying p_min_pu,
+    # so apply_suggestions refuses (the static value would be ignored).
+    before = store()
+    shadowed = ("m.fake", b"shadowed")
+    body = _preview(client, shadowed).json()
+    g1, _, _ = _ids(body)
+    r = _import(client, shadowed, sha=body["sha256"], accepted=[g1["id"]])
+    assert r.status_code == 422 and _kind(r) == "import_suggestion_refused", r.text
+    message = r.json()["detail"]["message"]
+    assert "G1" in message and "p_min_pu" in message
+    assert store() == before
+
+
+def test_an_accepted_suggestion_carries_the_assumed_row_it_resolves(
+    client, _auth_db, fake, store
+):
+    _, session_local = _auth_db
+    named = ("m.fake", b"suggest3")
+    body = _preview(client, named).json()
+    g1, _, _ = _ids(body)
+    r = _import(client, named, sha=body["sha256"], accepted=[g1["id"]])
+    assert r.status_code == 201, r.text
+    stored = json.loads(
+        (_dir(session_local, r.json()["project_id"]) / "import_report.json").read_text()
+    )
+    (applied,) = stored["report"]["applied"]
+    assert [(a["asset"], a["parameter"]) for a in applied["resolved_assumed"]] == [
+        ("Generator G1", "Unit commitment")
+    ]
+    assert ("Generator G1", "Unit commitment") not in [
+        (a["asset"], a["parameter"]) for a in stored["report"]["assumed"]
+    ]
+    assert ("Line North-South", "Thermal rating") in [
+        (a["asset"], a["parameter"]) for a in stored["report"]["assumed"]
+    ]
 
 
 @pytest.mark.parametrize(
