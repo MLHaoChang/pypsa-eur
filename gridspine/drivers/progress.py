@@ -230,6 +230,8 @@ def _heartbeat_loop(ref, closed: threading.Event) -> None:
     # Progress alive. `HEARTBEAT_S` is read on every beat.
     # Only close() or collection stops it: anything a beat raises is logged
     # and the next beat tries again (GK A R3).
+    # The traceback is logged once per failure streak; a success re-arms it.
+    failing = False
     while not closed.wait(HEARTBEAT_S):
         progress = ref()
         if progress is None:
@@ -237,8 +239,13 @@ def _heartbeat_loop(ref, closed: threading.Event) -> None:
         try:
             if not progress._beat():
                 return
-        except Exception:
-            _log.exception("progress heartbeat failed; beating on")
+            failing = False
+        except Exception as exc:
+            if not failing:
+                failing = True
+                _log.exception("progress heartbeat failed; beating on")
+            else:
+                _log.warning("progress heartbeat still failing: %r", exc)
         del progress
 
 
