@@ -958,6 +958,10 @@ def _build_under(monkeypatch, *, in_run):
         FinanceInputs, "model_validate", classmethod(lambda cls, raw: raw)
     )
     monkeypatch.setattr(PyPSAService, "get_lock", staticmethod(lambda: _FlipLock(flip)))
+    # The network is a stand-in with no buses; the location gate is not under test here.
+    from services import site_location
+
+    monkeypatch.setattr(site_location, "refusal", lambda *a, **k: None)
     token = assistant_tasks.RUN_CONTEXT.set(object() if in_run else None)
     try:
         build = results._ic_build_case(

@@ -246,11 +246,12 @@ describe('InvestmentCaseView', () => {
     const h = (id: string) => screen.getByTestId(`ic-headline-${id}`).textContent ?? ''
     expect(h('project_irr_pre_tax')).toBe('8.50 %')
     expect(h('project_irr_post_tax')).toBe('not established')
-    expect(h('npv_at_wacc')).toMatch(/1,234,567\.80/)
+    // te-e2e 52: money in the one money notation (UX-RULES-1107).
+    expect(h('npv_at_wacc')).toBe('€\u00a01.2\u00a0m')
     expect(h('equity_irr_post_tax')).toBe('12.00 %')
     expect(h('equity_irr_pre_tax')).toBe('14.00 %')
     expect(h('equity_npv_post_tax')).toBe('not established')
-    expect(h('lifecycle_npv')).toMatch(/-5,000,000\.00|−5,000,000\.00/)
+    expect(h('lifecycle_npv')).toBe('-€\u00a05\u00a0m') // the minus before the symbol
     expect(h('payback_years')).toBe('7.3 years')
     expect(h('min_dscr')).toBe('1.30×')
     expect(h('avg_dscr')).toBe('1.45×')

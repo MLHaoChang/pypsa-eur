@@ -481,3 +481,16 @@ def test_failure_card_names_the_location_and_the_fix():
     assert card["category"] == "site_location_missing"
     assert "no location" in card["title"]
     assert "latitude" in card["hint"].lower() and "longitude" in card["hint"].lower()
+
+
+def test_a_scratch_network_with_no_project_directory_is_gated():
+    """Issue 62: no project directory means no anchor can exist, so only a placed bus locates it."""
+    import pypsa
+    from services import site_location
+
+    n = pypsa.Network()
+    n.add("Bus", "b")
+    refused = site_location.refusal(n, None)
+    assert refused is not None and refused["code"] == site_location.CODE
+    n.buses.loc["b", ["x", "y"]] = [13.4, 52.5]
+    assert site_location.refusal(n, None) is None
