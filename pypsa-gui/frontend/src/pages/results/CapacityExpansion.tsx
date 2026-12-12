@@ -1175,8 +1175,8 @@ export default function CapacityExpansion() {
         <p className="text-[11px] text-muted mb-3">
           Incremental investment cost of the <span className="font-medium text-text">new</span> capacity built by
           the optimiser{costMode === 'lifetime'
-            ? ' (Δ × overnight_cost discounted to year 0 via (1+r)^-(build_year − ref_year))'
-            : ' (Δ × annualised capital_cost)'}. Differs from the top-row CAPEX KPI, which covers <em>all</em>
+            ? ' (Δ × overnight cost discounted to year 0 via (1+r)^-(build year − reference year))'
+            : ' (Δ × yearly capital cost)'}. Differs from the top-row CAPEX KPI, which covers <em>all</em>
           installed capacity including assets that already existed.
         </p>
         {capexByClass.length === 0 ? (

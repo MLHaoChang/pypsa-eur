@@ -568,7 +568,7 @@ export default function LoadFlow() {
           <NotRecordedNote show={emissions.cap.active && emissions.cap.shadow_price_eur_per_tCO2 == null} />
           {emissions.total_tCO2 === 0 ? (
             <p className="text-[11px] text-muted mt-2">
-              All dispatched carriers have <code>co2_emissions = 0</code>. Set per-carrier
+              All dispatched carriers have a CO₂ emissions factor of 0. Set per-carrier
               emission intensities (tCO₂/MWh of primary energy) in the Carriers tab to
               activate this report.
             </p>
@@ -737,7 +737,7 @@ export default function LoadFlow() {
               <thead className="sticky top-0 bg-bg-2 z-10">
                 <tr className="border-b border-border">
                   <th className="text-left  px-2 py-1.5 text-[10px] font-semibold text-muted uppercase">Line</th>
-                  <th className="text-right px-2 py-1.5 text-[10px] font-semibold text-muted uppercase">s_nom (MW)</th>
+                  <th className="text-right px-2 py-1.5 text-[10px] font-semibold text-muted uppercase">Rating (MW)</th>
                   <th className="text-right px-2 py-1.5 text-[10px] font-semibold text-muted uppercase" title="Snapshots where the line was at +/- capacity (|mu| > 1e-6).">Binding</th>
                   <th className="text-right px-2 py-1.5 text-[10px] font-semibold text-muted uppercase" title="Peak shadow price across all snapshots. The most an extra MW of capacity would be worth at any single hour.">Max mu (€/MWh)</th>
                   <th className="text-right px-2 py-1.5 text-[10px] font-semibold text-muted uppercase" title="Average shadow price across binding snapshots only.">Mean mu when binding</th>
@@ -777,7 +777,7 @@ export default function LoadFlow() {
             </table>
           </div>
           <p className="text-[10px] text-muted mt-1.5">
-            Shadow prices are the LP duals of the s_nom capacity constraint — €/MWh marginal
+            Shadow prices are the LP duals of the rating constraint — €/MWh marginal
             benefit of one additional MW of line capacity. A line that binds at €1000/MWh in
             46 hours is roughly worth €46k/MW-year more capacity than one that never binds.
           </p>
@@ -820,12 +820,12 @@ export default function LoadFlow() {
                 <tr className="border-b border-border">
                   <th className="text-left  px-2 py-1.5 text-[10px] font-semibold text-muted uppercase">Generator</th>
                   <th className="text-left  px-2 py-1.5 text-[10px] font-semibold text-muted uppercase">Carrier</th>
-                  <th className="text-right px-2 py-1.5 text-[10px] font-semibold text-muted uppercase">p_nom (MW)</th>
+                  <th className="text-right px-2 py-1.5 text-[10px] font-semibold text-muted uppercase">Capacity (MW)</th>
                   <th className="text-right px-2 py-1.5 text-[10px] font-semibold text-muted uppercase">Starts</th>
                   <th className="text-right px-2 py-1.5 text-[10px] font-semibold text-muted uppercase">Shuts</th>
                   <th className="text-right px-2 py-1.5 text-[10px] font-semibold text-muted uppercase">Hours on</th>
-                  <th className="text-right px-2 py-1.5 text-[10px] font-semibold text-muted uppercase" title="Energy dispatched / (p_nom × hours_on). The operational CF when the unit was committed.">CF when on</th>
-                  <th className="text-right px-2 py-1.5 text-[10px] font-semibold text-muted uppercase" title="start_up_cost × n_starts + shut_down_cost × n_shuts">UC cost (€)</th>
+                  <th className="text-right px-2 py-1.5 text-[10px] font-semibold text-muted uppercase" title="Energy dispatched / (capacity × hours on). The operational CF when the unit was committed.">CF when on</th>
+                  <th className="text-right px-2 py-1.5 text-[10px] font-semibold text-muted uppercase" title="start-up cost × starts + shut-down cost × shut-downs">UC cost (€)</th>
                 </tr>
               </thead>
               <tbody>
@@ -895,8 +895,8 @@ export default function LoadFlow() {
                 </div>
                 <p className="text-[10px] text-muted mt-1">
                   Green = on, grey = off. Many short on-off cycles suggest tight min-up/min-down
-                  time constraints or marginal economics — review <code>start_up_cost</code> and
-                  <code>min_up_time</code> on those generators.
+                  time constraints or marginal economics — review the start-up cost and
+                  minimum up time on those generators.
                 </p>
               </div>
             )
@@ -1101,7 +1101,7 @@ export default function LoadFlow() {
                 <tr className="border-b border-border">
                   <th className="text-left  px-2 py-1.5 text-[10px] font-semibold text-muted uppercase">Bus</th>
                   <th className="text-left  px-2 py-1.5 text-[10px] font-semibold text-muted uppercase">Carrier</th>
-                  <th className="text-right px-2 py-1.5 text-[10px] font-semibold text-muted uppercase">v_nom (kV)</th>
+                  <th className="text-right px-2 py-1.5 text-[10px] font-semibold text-muted uppercase">Nominal voltage (kV)</th>
                   <th className="text-right px-2 py-1.5 text-[10px] font-semibold text-muted uppercase">Min (p.u.)</th>
                   <th className="text-right px-2 py-1.5 text-[10px] font-semibold text-muted uppercase">Max (p.u.)</th>
                   <th className="text-right px-2 py-1.5 text-[10px] font-semibold text-muted uppercase">Mean (p.u.)</th>
@@ -1300,7 +1300,7 @@ export default function LoadFlow() {
             </h3>
             <div className="flex items-center gap-2">
               <div className="inline-flex rounded border border-border overflow-hidden text-[10px]"
-                title="LP dual = raw shadow price of the power-balance constraint (PyPSA n.buses_t.marginal_price). Merit order = LP dual + curtailment_cost subsidy added back at hours where a renewable was the marginal dispatch unit. Use Merit order to see the physical merit-order price without the curtailment-cost dispatch incentive.">
+                title="LP dual = raw shadow price of the power-balance constraint (PyPSA n.buses_t.marginal_price). Merit order = LP dual + curtailment cost subsidy added back at hours where a renewable was the marginal dispatch unit. Use Merit order to see the physical merit-order price without the curtailment-cost dispatch incentive.">
                 <button onClick={() => setPriceSource('lp')}
                   className={`px-2 py-0.5 transition-colors ${priceSource === 'lp' ? 'bg-accent text-white' : 'bg-bg text-muted hover:text-accent'}`}>
                   LP dual
@@ -1329,7 +1329,7 @@ export default function LoadFlow() {
           {priceSource === 'lp' && priceChart.negativeHours > 0 && (
             <div className="mb-2 text-[10px] text-muted italic">
               {priceChart.negativeHours} snapshot{priceChart.negativeHours === 1 ? '' : 's'} contain at least one
-              negative-price bus. This is the LP shadow price; setting <code>curtailment_cost</code> on renewables
+              negative-price bus. This is the LP shadow price; setting a curtailment cost on renewables
               subsidises their dispatch by that amount, which the LP dual reflects as a negative price when the
               renewable is marginal. Switch to <span className="font-medium">Merit order</span> to see prices
               without that subsidy.
@@ -1404,7 +1404,7 @@ export default function LoadFlow() {
                     <th className="text-right px-2 py-1.5 text-[10px] font-semibold text-muted uppercase">Price (€/MWh)</th>
                     <th className="text-left  px-2 py-1.5 text-[10px] font-semibold text-muted uppercase">Marginal gen</th>
                     <th className="text-left  px-2 py-1.5 text-[10px] font-semibold text-muted uppercase">Carrier</th>
-                    <th className="text-right px-2 py-1.5 text-[10px] font-semibold text-muted uppercase">Gen MC</th>
+                    <th className="text-right px-2 py-1.5 text-[10px] font-semibold text-muted uppercase">Generator running cost</th>
                     <th className="text-right px-2 py-1.5 text-[10px] font-semibold text-muted uppercase">Dispatch</th>
                     <th className="text-left  px-2 py-1.5 text-[10px] font-semibold text-muted uppercase">Diagnosis</th>
                   </tr>

@@ -672,7 +672,7 @@ export default function AggregatedOverview({ weightCtx }: AggregatedOverviewProp
             <p className="text-[10px] text-muted mt-2">
               Each bar's CAPEX/OPEX is the period's full LP-objective contribution
               (PyPSA's <code>n.statistics()</code> per-period values × <code>investment_period_weightings.years</code>).
-              OPEX = dispatch cost (Σ marginal_cost × p) + curtailment penalty —
+              OPEX = dispatch cost (Σ running cost × output) + curtailment penalty —
               matches the "Total OPEX" KPI shown when you drill into that period.
             </p>
           </div>

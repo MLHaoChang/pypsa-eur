@@ -222,7 +222,7 @@ export function StepPeriodEconomics({
             />
             <span className="select-none">
               Auto-discount: overwrite <code>objective</code> per period at solve time using
-              <code> discount_rate</code> from solver settings. Stops the LP from front-loading
+              the discount rate from solver settings. Stops the LP from front-loading
               all CAPEX into period 1.
             </span>
           </label>
@@ -258,7 +258,7 @@ export function StepPeriodEconomics({
                   ))}
                   {advancedOpen && (
                     <th className="text-right px-2 py-1.5 text-[10px] font-semibold text-muted uppercase"
-                        title="Per-period upper bound on overnight CAPEX (€). LP enforces Σ overnight_cost × Δp_nom ≤ budget for all extendable assets with build_year=P. Leave 0 (or empty) for unconstrained.">Budget M€</th>
+                        title="Per-period upper bound on overnight CAPEX (€). LP enforces Σ overnight cost × added capacity ≤ budget for all extendable assets built in period P. Leave 0 (or empty) for unconstrained.">Budget M€</th>
                   )}
                 </tr>
               </thead>
@@ -468,7 +468,7 @@ export function StepPeriodEconomics({
                 what actually reaches the LP; the value you type here is
                 overridden at solve time and restored afterwards. With
                 Auto-discount OFF, what you type is what the LP uses.
-                <code>Load × · {'{carrier}'}</code> =
+                <code>Load × · {'{energy}'}</code> =
                 per-carrier load growth multiplier — loads of that carrier
                 are scaled independently per period at solve time
                 (<code>1.00</code> = unchanged, <code>1.10</code> = +10 %).
