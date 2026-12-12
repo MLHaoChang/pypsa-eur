@@ -85,6 +85,18 @@ describe('finished cue', () => {
     expect(screen.queryByTestId('eh-study-finished-cue')).toBeNull()
   })
 
+  it('appears when the study was already running at mount (cached) and then finishes', async () => {
+    vi.mocked(resultsApi.getEhStudy).mockResolvedValue(RUNNING as never)
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } })
+    // Cached before the panel mounts: studyStatus is 'running' on the first render.
+    client.setQueryData(nk('Demo', 'results', 'eh_study'), RUNNING)
+    await mount(client)
+    expect(screen.getByTestId('eh-run').textContent).toBe('Studying…')
+    setStudy(client, DONE)
+    const cue = await screen.findByTestId('eh-study-finished-cue')
+    expect(within(screen.getByRole('status')).getByRole('button', { name: 'Study finished · View report ›' })).toBe(cue)
+  })
+
   it('does not appear on a fresh mount with a done study', async () => {
     vi.mocked(resultsApi.getEhStudy).mockResolvedValue(DONE as never)
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })

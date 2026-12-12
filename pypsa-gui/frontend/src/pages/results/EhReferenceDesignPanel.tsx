@@ -1136,7 +1136,12 @@ export function EhReferenceDesignPanel() {
         ?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' })
     }
   }, [studyStatus])
+  // Reset on a project change only: the mount run must not wipe the
+  // `running` the effect above just recorded (a study running at mount).
+  const cueProject = useRef(currentProject)
   useEffect(() => {
+    if (cueProject.current === currentProject) return
+    cueProject.current = currentProject
     setFinishedCue(false)
     prevStudyStatus.current = null
   }, [currentProject])
