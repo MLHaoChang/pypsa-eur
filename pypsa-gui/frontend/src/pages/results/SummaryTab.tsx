@@ -239,7 +239,7 @@ export default function SummaryTab({ onOpenTab, onOpenGroup }: {
           <SourceRunLine testId="summary-source" source="study" at={study?.finished_at ?? null}
             outOfDate={(review.stale === true && !earlierSolve) || study?.edited_since_study === true}
             missing={{ run: 'dispatch', action: { label: 'Run the solve', onClick: () => requestDispatchSolve(), kind: 'run', disabled: runBusy || noLocation.missing }, busy: solveBusy }} />
-          {noLocation.message && <SiteLocationReason message={noLocation.message} testId="summary-site-location" />}
+          {noLocation.message && solveBusy == null && <SiteLocationReason message={noLocation.message} testId="summary-site-location" />}
         </div>
       )
     }
