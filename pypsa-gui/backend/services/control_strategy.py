@@ -31,6 +31,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import threading
 
 import yaml
 from fastapi import HTTPException
@@ -206,16 +207,34 @@ def _jsonable(value):
     return value
 
 
+#: ``{(network path, mtime_ns, size): {pypsa name: component class}}``: the class index of each
+#: network read, so a proposal re-reads the network only after it changed; bounded, oldest out.
+_CLASSES: dict = {}
+_CLASSES_MAX = 16
+_CLASSES_LOCK = threading.Lock()
+
+
 def _component_classes(project, names) -> dict:
     """``{pypsa name: component class}`` of the names found in the project's network, for the
     frontend's unit opener; a name found in none of these classes is left out."""
     import pypsa
 
-    with ce._netcdf_lock():
-        n = pypsa.Network(str(ce._network(project)))
-    frames = (("Generator", n.generators), ("StorageUnit", n.storage_units),
-              ("Link", n.links), ("Store", n.stores))
-    return {x: c for x in names for c, f in reversed(frames) if x in f.index}
+    nc = ce._network(project)
+    st = nc.stat()
+    key = (str(nc), st.st_mtime_ns, st.st_size)
+    with _CLASSES_LOCK:
+        index = _CLASSES.get(key)
+    if index is None:
+        with ce._netcdf_lock():
+            n = pypsa.Network(str(nc))
+        frames = (("Generator", n.generators), ("StorageUnit", n.storage_units),
+                  ("Link", n.links), ("Store", n.stores))
+        index = {x: c for c, f in reversed(frames) for x in f.index}
+        with _CLASSES_LOCK:
+            while len(_CLASSES) >= _CLASSES_MAX:
+                _CLASSES.pop(next(iter(_CLASSES)))
+            _CLASSES[key] = index
+    return {x: index[x] for x in names if x in index}
 
 
 def proposal(project) -> dict:

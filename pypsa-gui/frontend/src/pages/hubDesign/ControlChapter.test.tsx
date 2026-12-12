@@ -115,11 +115,23 @@ describe('ControlChapter (control-strategy 06)', () => {
     expect(screen.getByTestId('hub-chapter-control').className).toContain('opacity-60')
   })
 
-  it('is absent with no island study', async () => {
+  it('is absent with no island study and no control proposal yet (not_run)', async () => {
     api.islandReport.mockRejectedValue(new Error('409'))
     mount()
     await new Promise(r => setTimeout(r, 0))
+    expect(api.controlStrategy).toHaveBeenCalled()
     expect(screen.queryByTestId('hub-chapter-control')).toBeNull()
+  })
+
+  it('shows the heading and the control proposal with no island study', async () => {
+    api.islandReport.mockRejectedValue(new Error('409'))
+    api.controlStrategy.mockResolvedValue(PROPOSAL)
+    mount()
+    expect((await screen.findByTestId('cs-line-BESS1')).textContent)
+      .toBe('BESS1: grid-forming (droop): grid strength at its bus 2.4 → 3.4 with it.')
+    expect(screen.getByTestId('hub-chapter-control').textContent).toMatch(/^Control/)
+    expect(screen.queryByTestId('hub-chapter-control-tile')).toBeNull()
+    expect(screen.queryByTestId('hub-chapter-control-open')).toBeNull()
   })
 
   it('Guided: shows the control proposal below the island findings, in plain words', async () => {

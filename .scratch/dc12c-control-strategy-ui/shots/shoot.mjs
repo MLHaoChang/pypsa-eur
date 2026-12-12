@@ -1,4 +1,5 @@
-// DC 12c shots: the Grid-connected control section (each state, Guided and Expert), the review card,
+// DC 12c shots: the Grid-connected control section (each state; Guided in the hub's Control chapter,
+// Expert in Results' Grid-forming tab; light and dark), the review card,
 // the receipt, and the asset form's Controls block "Proposed:" line. Component harness (UX (av)): a
 // temporary harness page under pypsa-gui/frontend/src is served by vite and removed in `finally`; the
 // API routes are Playwright mocks with the section test's generic fixtures (no backend).
@@ -36,6 +37,8 @@ const READY = {
   ledger: ['bands on the worst-case ESCR (minimum IEC 60909 case, worst N-1), edges (2, 3, 5)', 'GFM is proposed automatically for BESS only'],
   missing: [], k_gfm_assumed: [],
 }
+// The Grid-forming tab's stored settings: none recommended yet.
+const GFM = { recommendation: null, recommended_at: null }
 const STATES = {
   not_run: { ...READY, state: 'not_run', rows: [], poc: null },
   stale: { ...READY, state: 'stale', rows: [], poc: null },
@@ -73,21 +76,23 @@ fs.writeFileSync(tsx, `import { createRoot } from 'react-dom/client'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import './index.css'
 import { useUIStore } from './store/uiStore'
-import CampusControlStrategySection from './pages/CampusControlStrategySection'
 import ControlsBlock from './layout/properties/ControlsBlock'
 const q = new URLSearchParams(location.search)
-// The chapter loads after the app's routes, in the app's own import order: imported first, a module
-// cycle through the hub's result cards reads a constant before it is set.
-const ControlChapter = q.get('view') === 'chapter'
-  ? (await import('./routes').then(() => import('./pages/hubDesign/ControlChapter'))).ControlChapter : () => null
-document.documentElement.dataset.theme = 'light'
+const view = q.get('view') ?? 'chapter'
+// The app's own theme switch (sets <html data-theme>).
+useUIStore.getState().setTheme((q.get('theme') ?? 'light') as 'light' | 'dark')
 useUIStore.setState({ uiMode: (q.get('mode') ?? 'guided') as 'guided' | 'expert', currentProject: 'Demo' })
+// The chapter and the tab load after the app's routes, in the app's own import order: imported
+// first, a module cycle through the hub's result cards reads a constant before it is set.
+const loaded = view === 'controls' ? null : await import('./routes').then(() => Promise.all([
+  import('./pages/hubDesign/ControlChapter'), import('./pages/results/ControlStudyTabs')]))
+const View = view === 'controls' ? () => <ControlsBlock name="BESS1" />
+  : view === 'tab' ? loaded![1].GridFormingTab : loaded![0].ControlChapter
 const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
 createRoot(document.getElementById('root')!).render(
   <QueryClientProvider client={qc}>
-    <div id="frame" style={{ width: q.get('view') === 'controls' ? 420 : 1100 }} className="bg-bg text-text p-4">
-      {q.get('view') === 'controls' ? <ControlsBlock name="BESS1" />
-        : q.get('view') === 'chapter' ? <ControlChapter /> : <CampusControlStrategySection name="Demo" />}
+    <div id="frame" style={{ width: view === 'controls' ? 420 : 1100 }} className="bg-bg text-text p-4">
+      <View />
     </div>
   </QueryClientProvider>)
 `)
@@ -97,7 +102,7 @@ try {
   vite = spawn(path.join(FE, 'node_modules/.bin/vite'), ['--port', String(PORT), '--host', '127.0.0.1', '--strictPort'], { cwd: FE, stdio: 'ignore' })
   const b = await chromium.launch({ channel: process.env.PW_CHANNEL || undefined })
   for (let i = 0; i < 60; i++) { try { if ((await fetch(`http://127.0.0.1:${PORT}/src/harness12c.tmp.html`)).ok) break } catch {} await new Promise(r => setTimeout(r, 1000)) }
-  const shoot = async ({ view = 'section', mode, state, name, step }) => {
+  const shoot = async ({ view, mode, theme, state, name, step }) => {
     const ctx = await b.newContext({ viewport: { width: 1200, height: 900 }, deviceScaleFactor: 2 })
     const p = await ctx.newPage()
     await p.route('**/api/campus-electrical/Demo/island/control-strategy', r => r.fulfill({ json: STATES[state] }))
@@ -106,25 +111,30 @@ try {
       { changes: [{ unit: 'BESS1', pypsa_name: 'BESS1', field: 'control', from: 'gfl_qu', to: 'gfm_droop' }], hub_resolve_needed: true, ledger: [], receipt: RECEIPT } }))
     await p.route('**/api/campus-electrical/Demo/island', r => r.fulfill({ json: ISLAND }))
     await p.route('**/api/campus-electrical/Demo/island/report', r => r.fulfill({ json: REPORT }))
+    await p.route('**/api/campus-electrical/Demo/island/gfm-settings', r => r.fulfill({ json: GFM }))
     await p.route('**/api/campus-electrical/Demo', r => r.fulfill({ json: { stale: false } }))
     p.on('pageerror', e => console.log('pageerror', e.message.slice(0, 300)))
     p.on('response', r => r.status() >= 400 && console.log('http', r.status(), r.url()))
-    await p.goto(`http://127.0.0.1:${PORT}/src/harness12c.tmp.html?view=${view}&mode=${mode}`)
+    await p.goto(`http://127.0.0.1:${PORT}/src/harness12c.tmp.html?view=${view}&mode=${mode}&theme=${theme}`)
     await p.waitForSelector(view === 'controls' ? '[data-testid=controls-proposed]' : state === 'ready' ? '[data-testid=cs-proposal]' : '[data-testid=cs-state]')
     if (step === 'card' || step === 'receipt') { await p.click('[data-testid=cs-review]'); await p.waitForSelector('[data-testid=cs-card]') }
     if (step === 'receipt') { await p.click('[data-testid=cs-apply]'); await p.waitForSelector('[data-testid=cs-resolve]') }
-    if (view === 'section' && mode === 'expert' && state === 'ready' && !step) await p.click('[data-testid=cs-expert] summary')
+    if (view !== 'controls' && mode === 'expert' && state === 'ready' && !step) await p.click('[data-testid=cs-expert] summary')
     await p.waitForTimeout(400)
     await p.locator('#frame').screenshot({ path: path.join(OUT, `${name}.png`) })
     await ctx.close()
   }
-  for (const mode of ['guided', 'expert']) {
-    for (const state of Object.keys(STATES)) await shoot({ mode, state, name: `section-${state}-${mode}` })
-    await shoot({ mode, state: 'ready', name: `review-card-${mode}`, step: 'card' })
-    await shoot({ mode, state: 'ready', name: `receipt-resolve-${mode}`, step: 'receipt' })
-    await shoot({ view: 'controls', mode, state: 'ready', name: `controls-block-proposed-${mode}` })
+  // Guided from the hub's Control chapter, Expert from Results' Grid-forming tab; light and dark.
+  for (const theme of ['light', 'dark']) {
+    const t = theme === 'dark' ? '-dark' : ''
+    for (const mode of ['guided', 'expert']) {
+      const view = mode === 'guided' ? 'chapter' : 'tab'
+      for (const state of Object.keys(STATES)) await shoot({ view, mode, theme, state, name: `section-${state}-${mode}${t}` })
+      await shoot({ view, mode, theme, state: 'ready', name: `review-card-${mode}${t}`, step: 'card' })
+      await shoot({ view, mode, theme, state: 'ready', name: `receipt-resolve-${mode}${t}`, step: 'receipt' })
+      await shoot({ view: 'controls', mode, theme, state: 'ready', name: `controls-block-proposed-${mode}${t}` })
+    }
   }
-  await shoot({ view: 'chapter', mode: 'guided', state: 'ready', name: 'control-chapter-guided' })
   await b.close()
 } finally {
   vite?.kill()

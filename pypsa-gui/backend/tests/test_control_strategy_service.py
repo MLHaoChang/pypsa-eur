@@ -142,6 +142,34 @@ def test_a_ready_rows_bess_names_its_pypsa_unit_and_component_class(hub):
     assert bess["pypsa_name"] == "bess" and bess["component"] == "StorageUnit"
 
 
+def test_the_component_index_is_read_once_per_network_file_state(hub, monkeypatch):
+    import os
+
+    import pypsa
+
+    _run(hub)
+    monkeypatch.setattr(cst, "_CLASSES", {})
+    real, reads = pypsa.Network, []
+
+    def counted(*a, **k):
+        reads.append(a)
+        return real(*a, **k)
+
+    monkeypatch.setattr(pypsa, "Network", counted)
+    nc = ce._network(hub)
+    cst.proposal(hub)
+    cst.proposal(hub)
+    n_first = len(reads)
+    assert n_first >= 1
+    cst.proposal(hub)
+    assert len(reads) == n_first  # unchanged file: no re-read
+    st = nc.stat()
+    os.utime(nc, ns=(st.st_atime_ns, st.st_mtime_ns + 1_000_000_000))
+    monkeypatch.setattr(cst.ce, "_stale", lambda *a: False)  # the touch alone is no edit here
+    cst.proposal(hub)
+    assert len(reads) == n_first + 1  # a changed file is read again
+
+
 def test_the_ledger_carries_the_remote_credit_line_and_the_assumed_k_gfm_min(hub):
     """P5: the user-facing evidence, pinned by its text."""
     _run(hub)
