@@ -43,23 +43,25 @@ SAGC (May 2026) frames a seconds-scale and a 10-minute response) and the result 
 
 - A generator with a finite ``ramp_limit_up`` (per unit of p_nom per snapshot, as PyPSA reads it) holds its own
   ``h ≥ 0``, at most its headroom in the forms above and at most what it can ramp within ``T``:
-  ``h ≤ (status·)p_nom·ramp_limit_up·T/Δ_t``, ``Δ_t`` the snapshot's own length in minutes (its generator
-  weighting; a weighting of 0 caps nothing there). A ramp limit of 0 holds 0. A unit with no finite ramp limit
+  ``h ≤ (status·)p_nom·ramp_limit_up·T/Δ_t``, ``Δ_t`` the snapshot's own length in minutes (its ``stores``
+  weighting, which linked representative days leave at the step length; a weighting of 0 caps nothing there). A ramp limit of 0 holds 0. A unit with no finite ramp limit
   (NaN, inf, unset) delivers its whole headroom within any ``T`` and keeps the aggregate form, so with the fast
   product off and no finite ramp limit the LP is master's, byte for byte (GK A R4).
 - A battery holds its own ``r ≥ 0`` per product in the three forms above, and also
   ``D·r − min(D, w(t))·p_store(t) ≤ η_dispatch·soc(t)``: what it holds can be sustained over the product's
   duration. A cancelled charge draws no stored energy but lasts only through the planned charge's own step, so it
   is credited for at most ``min(D, w(t))`` hours; the rest comes from the end-of-step SoC. A battery that is not
-  charging holds at most ``η_d·soc/D``. Its role applies to both products alike (`bess_roles`).
+  charging holds at most ``η_d·soc/D``. The row is added only when some step is shorter than ``D``; otherwise the
+  step-energy row implies it. Its role applies to both products alike (`bess_roles`).
 - Nesting: fast ⊂ spinning. A MW delivered within 10 s is also delivered within 10 min, so one MW of headroom
   counts in both rows; the fast row asks that f of the requirement be fast, not that it be held twice.
 - N-1 (`scuc`, chain 22): the contingency row adds the spinning requirement R(t) on top of the loss, and the fast
   requirement f·R(t) ≤ R(t) is a part of that R(t), so it is not added again. The rows are exact in aggregate:
   any holding that meets Σ_{j≠k} r_j ≥ loss_k + R, the fast row and the spinning row splits per unit into a loss
   part and a reserve part whose fast MW lie in the reserve part (a unit's fast holding is within what it can
-  respond within ``scuc_response_min`` whenever that is at least the fast response time), so a MW never covers
-  both the loss and the fast need. The fast row is pre-contingency, like the spinning row; the contingency response is the spinning-time
+  respond within ``scuc_response_min``, which `scuc` enforces as ``fast_j ≤ r_j`` for every unit holding its own
+  fast variable: a battery's fast holding then also lasts the spinning duration), so a MW never covers both the
+  loss and the fast need. The fast row is pre-contingency, like the spinning row; the contingency response is the spinning-time
   (``scuc_response_min``) response, not the fast product.
 
 Rolling and myopic windows are per snapshot as well, so the rows are the same on every path (O8). Binding (O2)
@@ -126,6 +128,9 @@ PRODUCT_FIELDS = (
     "reserve_spinning_duration_min",
 )
 ROW_FAST = f"{ROW}-fast"
+# The fast product's own per-unit variables (ramped generators, batteries); `scuc` links them to its responses.
+FAST_RAMPED = f"{ROW_FAST}-Generator-ramped"
+FAST_STORAGE = f"{ROW_FAST}-StorageUnit-r"
 
 
 class Product(NamedTuple):
@@ -187,9 +192,11 @@ def products_of(cfg: Any) -> list[Product]:
 
 def _ramp_frame(n, sns, names, response_min: float) -> pd.DataFrame:
     """ramp_limit_up(t)·T/Δ_t per unit of p_nom: what a unit can add within the response time, Δ_t the snapshot's
-    own length in minutes (its generator weighting). NaN where the ramp is not finite or Δ_t ≤ 0 (no cap)."""
+    own length in minutes. NaN where the ramp is not finite or Δ_t ≤ 0 (no cap). The length is the ``stores``
+    weighting, the hours a step lasts, as the storage rows read it: linked representative days scale the other
+    weightings by the days a day stands for, never this one (`linked_periods`)."""
     ramp = _dense(n, "Generator", "ramp_limit_up", sns, names)
-    step = n.snapshot_weightings["generators"].reindex(sns).astype(float) * 60.0
+    step = n.snapshot_weightings["stores"].reindex(sns).astype(float) * 60.0
     rf = ramp.mul(response_min / step.where(step > 0, np.nan), axis=0)
     return rf.where(np.isfinite(rf))
 
@@ -210,6 +217,11 @@ def _sustain_bound(m, r, pst, soc, eta_d: pd.Series, duration_h: float, w: pd.Se
     import xarray as xr
 
     idx = soc.indexes["snapshot"]
+    if (w.reindex(idx).astype(float) >= duration_h).all():
+        # Every step lasts at least D: the step-energy row r ≤ (1 − η_d·η_s)·p_store + η_d·soc/w already implies
+        # this one (η_d·soc/w ≤ η_d·soc/D and the charge credit is p_store), so no row is added and an hourly
+        # LP stays master's (GK A R4).
+        return
     eta = xr.DataArray(eta_d[sus].to_numpy(dtype=float), dims=["name"], coords={"name": sus})
     credit = xr.DataArray(
         np.minimum(duration_h, w.reindex(idx).astype(float).clip(lower=0.0)).to_numpy(),
@@ -457,7 +469,7 @@ def add_rows(n, snapshots, shares, log_queue=None, products=None) -> None:
         )
         cancel_coef = pd.DataFrame({s: w * eta_s[s] for s in sus}, index=sns)
         for pr in products:
-            aux = _AUX if not pr.tag else f"{ROW}{pr.tag}-StorageUnit-r"
+            aux = _AUX if not pr.tag else FAST_STORAGE
             r = m.add_variables(
                 lower=0.0, coords=[sns, pd.Index(sus, name="name")], name=aux
             )

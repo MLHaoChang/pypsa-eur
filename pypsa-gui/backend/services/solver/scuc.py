@@ -24,6 +24,10 @@ credible contingency ``k`` (the loss of one generator, battery or grid import) a
     three forms, and sustained over the spinning product's duration, ``D_spin·r − min(D_spin, w(t))·p_store(t) ≤ η_d·soc(t)`` (chain 23;
     ``reserve_spinning_duration_min``, assumed 60 min).
 
+With the fast reserve product on (chain 23), each unit's own fast holding (a ramped generator's or a battery's
+fast variable in `operating_reserve`) is bounded by its response here, ``fast_j ≤ r_j`` (row
+``scuc_contingency-fast-within-*``), so the MW that cover a loss are never also the fast MW.
+
 ``T`` is ``scuc_response_min`` (default 10 minutes: the post-contingency response window as the SAGC (May 2026)
 frames frequency containment, used here generically). The contingency list ``scuc_contingencies`` is editable:
 component names (Generator, StorageUnit or Link). Empty means the automatic list:
@@ -50,6 +54,8 @@ import pandas as pd
 
 from services.solver.bess_roles import is_battery
 from services.solver.operating_reserve import (
+    FAST_RAMPED,
+    FAST_STORAGE,
     _avail,
     _dense,
     _load_mw,
@@ -463,6 +469,20 @@ def add_rows(n, snapshots, listed, response, shares, log_queue=None, duration_h=
         )
         for s in sus:
             responders[("StorageUnit", s)] = rs.sel(name=s)
+
+    # The fast product (chain 23) is a part of R_op: a unit's fast holding stays within its response here, so the
+    # MW that cover the loss are never also the fast MW (GK A R3; `operating_reserve` docstring).
+    for var, comp in ((FAST_RAMPED, "Generator"), (FAST_STORAGE, "StorageUnit")):
+        if var not in m.variables:
+            continue
+        fv = m.variables[var]
+        names = [x for x in fv.indexes["name"] if (comp, x) in responders]
+        if names:
+            r_all = _AUX_G if comp == "Generator" else _AUX_S
+            m.add_constraints(
+                fv.sel(name=names) - m.variables[r_all].sel(name=names) <= 0,
+                name=f"{ROW}-fast-within-{comp}",
+            )
 
     # R_op(t): the operating-reserve requirement, so the same headroom never satisfies both rows (GK A S1).
     req_const = pd.Series(0.0, index=sns)

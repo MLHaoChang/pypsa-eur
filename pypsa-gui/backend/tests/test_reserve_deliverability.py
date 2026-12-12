@@ -541,3 +541,106 @@ def test_the_sustain_row_credits_the_charge_for_min_of_duration_and_step():
         }
     )
     assert (rhs, sign) == (0.0, "<=")
+
+
+# ── review follow-ups: hourly batteries stay master's; linked days; fast + N-1 on a battery ─────────────────
+
+MASTER_BATTERY_LP_SHA = "df55bd7cbf8e3c18192cc7d4d8e60caf9450d2ea35e8a4ad309daf6b24d12af2"
+MASTER_BATTERY_OBJECTIVE = 37750.0
+MASTER_SCUC_BATTERY_LP_SHA = "d22bbd103b3ea848aa74f0109c40369a59d5ea7e1587f5e2963a9150171130e7"
+
+
+def _lp_sha(n, tmp_path) -> str:
+    p = tmp_path / "m.lp"
+    n.model.to_file(p, io_api="lp")
+    return hashlib.sha256(p.read_bytes()).hexdigest()
+
+
+def test_an_hourly_battery_lp_is_masters_byte_for_byte(tmp_path):
+    # Every step lasts the spinning duration (60 min), so the sustain row is implied and not added (R4).
+    from tests.test_homer_operating_reserve import _network
+
+    cfg = {"reserve_share_load": 0.2}
+    n = _network(committable=False, battery=True)
+    n.optimize.create_model()
+    _fn(n, cfg)(n, n.snapshots)
+    assert _lp_sha(n, tmp_path) == MASTER_BATTERY_LP_SHA
+    n = _optimize(_network(committable=False, battery=True), cfg)
+    assert n.objective == pytest.approx(MASTER_BATTERY_OBJECTIVE, abs=1e-6)
+
+
+def test_an_hourly_scuc_battery_lp_is_masters_byte_for_byte(tmp_path):
+    from tests.test_homer_operating_reserve import _network
+
+    n = _network(committable=False, battery=True)
+    n.optimize.create_model()
+    scuc._wrap_with_scuc(n, None, SolverConfig(scuc=True, scuc_contingencies=["diesel"]), None)(
+        n, n.snapshots
+    )
+    assert _lp_sha(n, tmp_path) == MASTER_SCUC_BATTERY_LP_SHA
+
+
+def test_the_ramp_cap_reads_the_step_length_not_a_linked_days_weight():
+    # Linked representative days scale the generator and objective weightings by the days a day stands for (here
+    # 30) and keep the stores weighting at the step length: the cap is still 8·0.3·10/60 = 0.4 per hour step.
+    n = _ramped("fixed", steps_h=(1.0, 1.0, 1.0))
+    n.snapshot_weightings.loc[:, ["objective", "generators"]] = 30.0
+    n = _optimize(n, {"reserve_share_load": 1.0})
+    assert n.generators.p_nom_opt["dear"] == pytest.approx(LOAD - 0.4, abs=1e-6)
+
+
+def _battery_n1() -> pypsa.Network:
+    """15-minute steps. g1 (lost) serves the 10 MW load; a 60 MW battery (η_d 0.9) holds 10 MWh and neither charges nor
+    (at 1e6 per MWh) discharges; ``slow`` is extendable with ramp 1.5 p.u. per step: all of it within 10 min
+    (1.5·10/15 = 1), a sixtieth within 10 s."""
+    n = pypsa.Network()
+    n.set_snapshots(pd.date_range("2030-01-01", periods=2, freq="15min"))
+    n.snapshot_weightings.loc[:, :] = 0.25
+    n.add("Carrier", "gas")
+    n.add("Carrier", "battery")
+    n.add("Bus", "ac", carrier="AC")
+    n.add("Load", "site", bus="ac", p_set=10.0)
+    # g1 runs flat out (p_min_pu 1): it holds no headroom of its own and its loss stays 10 MW.
+    n.add("Generator", "g1", bus="ac", carrier="gas", p_nom=10.0, p_min_pu=1.0, marginal_cost=1.0)
+    n.add(
+        "Generator",
+        "slow",
+        bus="ac",
+        carrier="gas",
+        p_nom_extendable=True,
+        capital_cost=1_000.0,
+        marginal_cost=2_000.0,
+        ramp_limit_up=1.5,
+    )
+    n.add(
+        "StorageUnit",
+        "bess",
+        bus="ac",
+        carrier="battery",
+        p_nom=60.0,
+        max_hours=1.0,
+        p_min_pu=0.0,
+        efficiency_dispatch=0.9,
+        marginal_cost=1e6,
+        cyclic_state_of_charge=False,
+        state_of_charge_initial=10.0,
+    )
+    return n
+
+
+def test_a_batterys_fast_mw_never_also_cover_the_loss():
+    # R = 1.0·10 and all of it fast. N-1 of g1: bess (≤ 0.9·10/1 h = 9) + slow ≥ 10 + 10, so slow ≥ 11.
+    # Fast: bess's fast MW stay within its 9 MW response, so 9 + slow/60 ≥ 10 and slow = 60. Were the battery's
+    # 10-minute fast holding (up to 0.9·10/0.25 = 36) free of its response, slow would be 11.
+    cfg = SolverConfig(
+        reserve_share_load=1.0,
+        reserve_fast_share=1.0,
+        scuc=True,
+        scuc_contingencies=["g1"],
+    )
+    n = _battery_n1()
+    status, _ = n.optimize(
+        solver_name="highs", extra_functionality=build_lp_chain(n, cfg, queue.SimpleQueue())
+    )
+    assert status == "ok"
+    assert n.generators.p_nom_opt["slow"] == pytest.approx(60.0, abs=1e-6)
