@@ -244,7 +244,7 @@ describe('preset, add, save', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Replace' }))
     await screen.findByText('Preset applied. Values you typed were kept. Review the lines, then save.')
     const field = screen.getByLabelText('kW per GPU') as HTMLInputElement
-    expect(field.value).toBe('1.275')
+    await waitFor(() => expect(field.value).toBe('1.275'))
     const pill = screen.getByTestId('bc-kw-provenance')
     expect(pill.textContent).toBe('Assumed')
     expect(pill.getAttribute('title')).toBe('kW per GPU: NVIDIA DGX H100 system datasheet, 2023 (range 0.9–1.85 kW per GPU)')
