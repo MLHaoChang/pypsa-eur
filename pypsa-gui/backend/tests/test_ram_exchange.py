@@ -460,3 +460,12 @@ def test_no_derate_rows_change_and_stamp_nothing():
     n = _dispatch_network()
     assert X.apply_derates(n, _floor(10.0)) == []
     assert X.META_KEY not in n.meta
+
+
+def test_a_non_numeric_derate_is_refused_before_anything_changes():
+    n = _dispatch_network()
+    rows = _derate("cheap", 0.5) + [dict(_derate("dear", 0.5)[0], value="half")]
+    with pytest.raises(X.RamExchangeError, match="derate for dear"):
+        X.apply_derates(n, rows)
+    assert n.generators.at["cheap", "p_max_pu"] == 1.0
+    assert X.META_KEY not in n.meta

@@ -976,3 +976,50 @@ def test_dc17_the_ram_stage_hands_its_floor_to_planning(made, monkeypatch):
     # The planning record pins the RAM record upstream: a RAM rerun stales it.
     planning = study_chain.stored_records(made.dirs[2])["planning"]
     assert "ram" in planning["inputs"]["upstream"]
+
+
+def test_dc17_a_ram_record_without_a_floor_row_says_no_floor_was_held(
+    made, monkeypatch
+):
+    def derates_only(r):
+        study_chain.record_stage(
+            r.fork_dir,
+            "ram",
+            network_fingerprint=r.network_fingerprint,
+            constraints_out=[
+                {
+                    "key": "derate",
+                    "direction": "derate",
+                    "target": "g",
+                    "value": 0.9,
+                    "source": "RAM run x",
+                    "run": "x",
+                }
+            ],
+        )
+
+    monkeypatch.setitem(BC.STAGE_RUNNERS, "ram", derates_only)
+    BC.run_fork(
+        made.dirs[2], made.names[2], "r1", threading.Event(), solve=_solve_stub([])
+    )
+    notes = BC.read_result(made.dirs[2])["notes"]
+    assert f"{BC.NO_FLOOR_HELD}: the RAM record holds no firm floor" in notes
+
+
+def test_dc17_no_ram_record_says_so(tmp_path):
+    rows, reason = BC._ram_rows(SimpleNamespace(fork_dir=tmp_path))
+    assert (rows, reason) == ([], "the RAM stage has no record")
+
+
+def test_dc17_a_basis_target_in_another_unit_is_refused(made, monkeypatch):
+    monkeypatch.setattr(
+        study_chain,
+        "study_basis",
+        lambda d: {
+            "basis": {"criteria": {"availability": {"value": 0.999, "unit": "%"}}}
+        },
+    )
+    with pytest.raises(BC.StepRefused, match="in %, not h/yr"):
+        BC.run_fork(
+            made.dirs[0], made.names[0], "r1", threading.Event(), solve=_solve_stub([])
+        )

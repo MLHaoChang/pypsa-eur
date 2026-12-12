@@ -152,9 +152,15 @@ def _ram_target(r: StageRun) -> float | None:
     if B.AVAILABILITY_TARGET in r.overrides:
         return float(r.overrides[B.AVAILABILITY_TARGET])
     basis = study_chain.study_basis(r.fork_dir).get("basis") or {}
-    lole = ((basis.get("criteria") or {}).get("availability") or {}).get("value")
+    crit = (basis.get("criteria") or {}).get("availability") or {}
+    lole = crit.get("value")
     if lole is None:
         return None
+    if crit.get("unit") != "h/yr":
+        raise StepRefused(
+            "the study basis's availability criterion is in "
+            f"{crit.get('unit') or 'no unit'}, not h/yr"
+        )
     return AV.availability_from_lole(float(lole))
 
 

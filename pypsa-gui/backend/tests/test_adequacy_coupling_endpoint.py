@@ -1317,7 +1317,15 @@ def test_dc17_a_fresh_ram_floor_reaches_every_iterate_but_only_eps_is_held(
     assert body["status"] == "met", body
     assert margins and all(m == pytest.approx(0.5) for m in margins)
     assert body["ram"]["state"] == "fresh" and body["ram"]["run"] == "ram#1"
+    assert body["ram"]["because"] is None
     assert body["ram"]["applied"]["reserve_margin"] == pytest.approx(0.5)
+    # The verdict says the held plan included the floor and where it lives.
+    from services.adequacy.coupling_loop_runner import RAM_FLOOR_HELD_COPY_V1
+
+    assert body["verdict"].endswith(
+        RAM_FLOOR_HELD_COPY_V1.format(run="ram#1", margin="0.5")
+    )
+    assert "a plain Solve applies only the cap" in body["verdict"]
     cfg = client.get("/api/simulation/solver_config").json()
     assert cfg["ens_cap_permyriad"] == pytest.approx(100.0)
     assert cfg["reserve_margin"] is None
@@ -1352,3 +1360,68 @@ def test_dc17_a_stale_ram_record_applies_no_floor_and_says_so(
         "record_fingerprint": "fp",
         "applied": None,
     }
+    assert "firm floor" not in body["verdict"]
+
+
+def _poll_frontier(client, timeout: float = 120.0) -> dict:
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        r = client.get("/api/results/frontier")
+        if r.status_code == 200 and r.json().get("status") != "running":
+            return r.json()
+        time.sleep(0.05)
+    raise AssertionError("the frontier study did not finish")
+
+
+@pytest.mark.parametrize("state", ["fresh", "stale"])
+def test_dc17_the_frontier_record_names_the_ram_state_and_what_it_applied(
+    client, install_network, monkeypatch, state
+):
+    from services.adequacy import frontier
+
+    rows = [
+        {
+            "key": "firm_cover_mw",
+            "direction": "floor",
+            "value": 50.0,
+            "source": "RAM run ram#2",
+            "run": "ram#2",
+        }
+    ]
+    fresh = state == "fresh"
+    monkeypatch.setattr(
+        frontier,
+        "ram_for_study",
+        lambda ctx, d: {
+            "state": state,
+            "because": None if fresh else "network changed",
+            "rows": list(rows) if fresh else [],
+            "run": "ram#2" if fresh else None,
+            "record_fingerprint": "fp",
+        },
+    )
+    monkeypatch.setattr(frontier, "prm_peaks", lambda n, cfg: {"ALL": 100.0})
+    stubs = _Stubs(lole_seq=[0.5])
+    margins = []
+    solve = stubs.solve_once
+
+    def spy(cfg, n, lock, log_queue, sink):
+        margins.append(getattr(cfg, "reserve_margin", None))
+        return solve(cfg, n, lock, log_queue, sink)
+
+    stubs.solve_once = spy
+    _install_stubs(monkeypatch, stubs)
+    _setup(client, install_network)
+    r = client.post("/api/results/frontier", json={"targets_permyriad": [50.0]})
+    assert r.status_code == 200, r.text
+    body = _poll_frontier(client)
+    ram = body["ram"]
+    want = (state, None) if fresh else (state, "network changed")
+    assert (ram["state"], ram["because"]) == want
+    if fresh:
+        assert ram["run"] == "ram#2"
+        assert ram["applied"]["reserve_margin"] == pytest.approx(0.5)
+        assert margins and all(m == pytest.approx(0.5) for m in margins)
+    else:
+        assert ram["applied"] is None
+        assert margins and all(m is None for m in margins)

@@ -465,9 +465,14 @@ def test_dc17_a_ram_rerun_makes_a_planning_study_stale(proj):
 def test_dc17_an_unreadable_store_reads_unknown_not_unchanged(proj, monkeypatch):
     from services import study_state
 
-    def broken(d):
+    study = {"project_dir": str(proj), "ram": {"record_fingerprint": "fp"}}
+    meta = json.loads((proj / "metadata.json").read_text())
+    meta[study_chain.META_KEY] = "not a store"
+    (proj / "metadata.json").write_text(json.dumps(meta))
+    assert study_state._ram_record_changed(study) is None
+
+    def broken(d, key):
         raise OSError("unreadable")
 
-    monkeypatch.setattr(study_chain, "stored_records", broken)
-    study = {"project_dir": str(proj), "ram": {"record_fingerprint": "fp"}}
+    monkeypatch.setattr(project_meta, "read_key_checked", broken)
     assert study_state._ram_record_changed(study) is None

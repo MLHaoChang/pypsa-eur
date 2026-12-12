@@ -243,13 +243,19 @@ def _ram_record_changed(record: dict) -> bool | None:
     project_dir = record.get("project_dir")
     if not isinstance(ram, dict) or not project_dir:
         return False
-    from services import study_chain
+    from services import project_meta, study_chain
     from services.study_chain import record as R
 
     try:
-        now = study_chain.stored_records(project_dir).get("ram")
+        stored, problem = project_meta.read_key_checked(
+            project_dir, study_chain.META_KEY
+        )
     except OSError:
         return None
+    records, _attempts, parse_problem = study_chain._parse(stored)
+    if problem or parse_problem:
+        return None
+    now = study_chain._valid_records(records).get("ram")
     current = R.record_fingerprint(now) if now is not None else None
     return current != ram.get("record_fingerprint")
 
