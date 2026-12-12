@@ -558,35 +558,164 @@ def test_a_beat_writes_the_counts_as_they_are_now(tmp_path):
         p.close()
 
 
-def test_a_beat_racing_a_tick_never_rolls_the_counts_back(tmp_path, monkeypatch):
-    # GK A R1: the beat is forced in between the tick's new state and its
-    # write. It must wait for the lock and then write the newer counts.
-    rec = tmp_path / PROGRESS_RECORD
-    p = Progress(record=rec)
-    p.tick("dispatch", 1, 3)
+class _WatchedLock:
+    """The Progress lock, telling a test when another thread waits on it.
+
+    Removing the lock anywhere in Progress turns the waits below into a thread
+    that simply finishes, and the race it allowed shows on disk.
+    """
+
+    def __init__(self):
+        self._lock = threading.Lock()
+        self._cond = threading.Condition()
+        self._waiting = set()
+
+    def __enter__(self):
+        me = threading.get_ident()
+        with self._cond:
+            self._waiting.add(me)
+            self._cond.notify_all()
+        self._lock.acquire()
+        with self._cond:
+            self._waiting.discard(me)
+        return self
+
+    def __exit__(self, *exc):
+        self._lock.release()
+
+    def blocked_or_done(self, thread):
+        """Wait until `thread` waits on this lock or has finished."""
+        with self._cond:
+            ok = self._cond.wait_for(
+                lambda: thread.ident in self._waiting or not thread.is_alive(),
+                timeout=0.05,
+            )
+        while not ok:
+            thread.join(timeout=0.05)
+            with self._cond:
+                ok = thread.ident in self._waiting or not thread.is_alive()
+
+
+def _race(p, rec, monkeypatch, during):
+    """Run `during` in another thread while this thread's next record write
+    has built its body and not yet written it; return that thread."""
+    lock = p._lock = _WatchedLock()
     real_write = p._write
-    racer = []
+    other = []
 
     def write(path, text):
-        if path == rec and not racer:
-            t = threading.Thread(target=p._beat)
-            racer.append(t)
+        if path == rec and not other:
+            t = threading.Thread(target=during)
+            other.append(t)
             t.start()
-            # The beat cannot take the lock while the tick holds it.
-            free = p._lock.acquire(blocking=False)
-            if free:
-                p._lock.release()
-            assert not free
+            lock.blocked_or_done(t)
         real_write(path, text)
 
     monkeypatch.setattr(p, "_write", write)
+    return other
+
+
+def test_a_tick_during_a_beat_is_not_rolled_back(tmp_path, monkeypatch):
+    # GK A R1: the beat has read the counts; a tick comes in before its write.
+    # With the lock the tick waits and writes last; without it the beat's
+    # older counts land on top.
+    rec = tmp_path / PROGRESS_RECORD
+    p = Progress(record=rec)
+    p.tick("dispatch", 1, 3)
+    other = _race(p, rec, monkeypatch, lambda: p.tick("dispatch", 2, 3))
     try:
-        p.tick("dispatch", 2, 3)
-        racer[0].join(timeout=5)
-        assert not racer[0].is_alive()
+        assert p._beat() is True
+        other[0].join(timeout=5)
         assert _read(rec)["done"] == 2
     finally:
         p.close()
+
+
+def test_a_beat_during_a_tick_writes_the_newer_counts(tmp_path, monkeypatch):
+    rec = tmp_path / PROGRESS_RECORD
+    p = Progress(record=rec)
+    p.tick("dispatch", 1, 3)
+    other = _race(p, rec, monkeypatch, p._beat)
+    try:
+        p.tick("dispatch", 2, 3)
+        other[0].join(timeout=5)
+        assert _read(rec)["done"] == 2
+    finally:
+        p.close()
+
+
+def test_close_during_a_tick_leaves_no_record(tmp_path, monkeypatch):
+    # GK A R2: close() comes in while a tick is about to write. With the lock
+    # it waits and removes the record after; without it the tick writes the
+    # record back after close removed it.
+    rec = tmp_path / PROGRESS_RECORD
+    p = Progress(record=rec)
+    p.tick("dispatch", 1, 3)
+    other = _race(p, rec, monkeypatch, p.close)
+    p.tick("dispatch", 2, 3)
+    other[0].join(timeout=5)
+    assert not rec.exists() and not rec.with_name(PROGRESS_RUN).exists()
+
+
+def test_close_during_a_beat_leaves_no_record(tmp_path, monkeypatch):
+    rec = tmp_path / PROGRESS_RECORD
+    p = Progress(record=rec)
+    p.tick("dispatch", 1, 3)
+    other = _race(p, rec, monkeypatch, p.close)
+    p._beat()
+    other[0].join(timeout=5)
+    assert not rec.exists() and not rec.with_name(PROGRESS_RUN).exists()
+
+
+def test_a_write_failure_after_a_success_is_logged_again(tmp_path, monkeypatch, caplog):
+    real = progress_mod.os.replace
+    fail = [True]
+
+    def replace(src, dst):
+        if fail[0]:
+            raise OSError("disk full")
+        real(src, dst)
+
+    monkeypatch.setattr(progress_mod.os, "replace", replace)
+    p = Progress(record=tmp_path / PROGRESS_RECORD)
+    try:
+        p.tick("dispatch", 1, 3)
+        p.tick("dispatch", 2, 3)  # still failing: no second line
+        fail[0] = False
+        p.tick("dispatch", 3, 3)  # written: the failure is over
+        fail[0] = True
+        p._beat()  # fails anew: logged again
+        lines = [r for r in caplog.records if "not written" in r.getMessage()]
+        assert len(lines) == 2
+    finally:
+        fail[0] = False
+        p.close()
+
+
+def test_the_loop_survives_whatever_a_beat_raises(monkeypatch, caplog):
+    monkeypatch.setattr(progress_mod, "HEARTBEAT_S", 0.0)
+    calls = []
+
+    class Flaky:
+        def _beat(self):
+            calls.append(1)
+            if len(calls) == 1:
+                raise ValueError("not an OSError")
+            return False  # closed: the one way out besides collection
+
+    flaky = Flaky()
+    progress_mod._heartbeat_loop(lambda: flaky, threading.Event())
+    assert len(calls) == 2
+    assert any("heartbeat failed" in r.getMessage() for r in caplog.records)
+
+
+def test_an_integer_too_large_for_a_float_is_not_a_heartbeat(tmp_path):
+    (tmp_path / "loads.csv").write_text("snapshot\n")
+    (tmp_path / PROGRESS_RUN).write_text(RUN)
+    body = {"run": RUN, "stage": "dispatch", "done": 1, "total": 3}
+    text = json.dumps(body)[:-1] + ', "updated_at": 1' + "0" * 400 + "}"
+    (tmp_path / PROGRESS_RECORD).write_text(text)
+    assert stage_status(tmp_path)["stages"]["dispatch"]["total"] == 1
 
 
 def test_a_failed_write_does_not_stop_the_heartbeat(tmp_path, monkeypatch):

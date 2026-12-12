@@ -99,13 +99,13 @@ def _live_record(outdir: Path) -> dict:
     beat = body.get("updated_at")
     # A finite real number: a bool is not a time (GK A R4), NaN and inf are not
     # a heartbeat. One further ahead than the bound is a clock step, not a beat.
-    if (
-        isinstance(beat, bool)
-        or not isinstance(beat, (int, float))
-        or not math.isfinite(beat)
-    ):
+    if isinstance(beat, bool) or not isinstance(beat, (int, float)):
         return {}
-    if abs(time.time() - beat) > STALE_AFTER_S:
+    try:
+        beat = float(beat)  # an integer too large for a float overflows
+    except OverflowError:
+        return {}
+    if not math.isfinite(beat) or abs(time.time() - beat) > STALE_AFTER_S:
         return {}
     try:
         return {

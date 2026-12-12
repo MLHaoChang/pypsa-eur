@@ -132,15 +132,17 @@ class Progress:
         """Remove the record and its run name: the run has ended."""
         if self._record is None:
             return
+        # Set under the lock: a write in progress finishes first, and every
+        # write after checks the flag under the same lock, so none follows
+        # the removal below.
         with self._lock:
             self._closed.set()
         beat = self._heartbeat
         if beat is not None and beat is not threading.current_thread():
             # It wakes on the flag at once; bounded all the same.
             beat.join(timeout=5.0)
-        with self._lock:
-            self._remove(self._record)
-            self._remove(self._record.with_name(PROGRESS_RUN))
+        self._remove(self._record)
+        self._remove(self._record.with_name(PROGRESS_RUN))
 
     def _write_record(self, stage: str, done: int, total: int) -> None:
         if self._record is None:
@@ -199,6 +201,8 @@ class Progress:
             with os.fdopen(fd, "w") as f:
                 f.write(text)
             os.replace(tmp, path)
+            # Written again: a later failure is news, and is logged again.
+            self._write_failed = False
         except OSError as exc:
             # A live view: losing a write must not fail the run.
             if tmp is not None:
@@ -224,10 +228,17 @@ class Progress:
 def _heartbeat_loop(ref, closed: threading.Event) -> None:
     # A module function, not a bound method: the thread must not keep its
     # Progress alive. `HEARTBEAT_S` is read on every beat.
+    # Only close() or collection stops it: anything a beat raises is logged
+    # and the next beat tries again (GK A R3).
     while not closed.wait(HEARTBEAT_S):
         progress = ref()
-        if progress is None or not progress._beat():
+        if progress is None:
             return
+        try:
+            if not progress._beat():
+                return
+        except Exception:
+            _log.exception("progress heartbeat failed; beating on")
         del progress
 
 
