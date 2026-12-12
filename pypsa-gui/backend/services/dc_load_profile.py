@@ -65,7 +65,12 @@ SOURCES: dict[str, str] = {
     "compute": ("as entered; IT MW = accelerators × kW per accelerator (host share included) × "
                 "utilisation, reported beside the typed IT MW, never read by a solve"),
     "waste_heat_export": "as entered; accepted and stored, read by no solve (waste heat export is not modelled)",
-    "genset_extra": "as stored; the spec is limited to one genset, so the later ones of a legacy spec are dropped on load and read by nothing",
+    # Kept verbatim: SOURCES is stored in every marker, so a spec without these keys
+    # must write the same bytes as before (DC 05e). No ledger row reads the first three.
+    "workload_shift_window_h": "as entered; accepted and stored, moves no load (workload shifting is not modelled)",
+    "genset_power_mw": "as entered; accepted and stored, the backup fleet size comes from the template, not this value",
+    "genset_fuel_price_ref": "as entered; accepted and stored, fuel is priced by the backup block's fuel_price_per_mwh_fuel",
+    "genset_extra": "as entered; only the first genset is read by the backup proof, later ones are accepted and stored",
     "idle_hours_per_day": "assumed; illustrative daily restart/maintenance window",
     "pue": "assumed; PUE at or below the design temperature, slope above it",
     "architecture": ("assumed; conversion-loss chain from the defaults pack's power-architecture "

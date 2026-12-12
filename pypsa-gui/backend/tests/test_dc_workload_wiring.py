@@ -293,8 +293,7 @@ def test_stored_two_gensets_load_the_first_and_the_ledger_counts_the_rest():
         (
             "ignored: stored gensets after the first are not modelled",
             "1 more",
-            "as stored; the spec is limited to one genset, so the later ones of a legacy spec "
-            "are dropped on load and read by nothing",
+            "as entered; only the first genset is read by the backup proof, later ones are accepted and stored",
         )
     ]
 
