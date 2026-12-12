@@ -499,7 +499,9 @@ def load(owner, record_id, kind):
     except HTTPException as refused:
         # Revoked project access reads exactly like a record that never existed.
         if refused.status_code == 404:
-            kind = ProjectDeleted if isinstance(refused, ProjectDeleted) else AccessRevoked
+            kind = (
+                ProjectDeleted if isinstance(refused, ProjectDeleted) else AccessRevoked
+            )
             raise kind(404, "Record not found") from None
         raise
     return record
@@ -1872,7 +1874,9 @@ def capture_dispatch(owner, entity):
             "slots": slots,
             "raw": raw,
             "source_sha256": digest(raw),
-            "definition_hash": assurance_metrics.definition_hash(assurance_metrics.PROFILE),
+            "definition_hash": assurance_metrics.definition_hash(
+                assurance_metrics.PROFILE
+            ),
             "validity": {
                 "outcome": "completed"
                 if all(s["disposition"] == "answered" for s in slots)
@@ -1944,12 +1948,14 @@ def capture_scoped(owner, scope):
         )
         # A period-only request's window is that period's own first and last
         # labels, not the horizon's (AA 37).
-        own_index = [
-            v
-            for v in first["index"]
-            if scope.get("period") is None
-            or str(v).split("|", 1)[0] == str(scope["period"])
-        ] or first["index"]
+        from harness.profile_common import period_window
+
+        # (Explicit bounds are used as given; only the defaults need a lookup.)
+        lo, hi = (
+            (0, len(first["index"]) - 1)
+            if "start" in scope
+            else period_window(first["index"], scope)
+        )
         record = {
             "version": 1,
             "record_kind": "evidence",
@@ -1963,8 +1969,8 @@ def capture_scoped(owner, scope):
             "scope": {
                 "entity_id": scope["entity_id"],
                 "kind": "retained_run" if scope.get("retain") else "current_run",
-                "start": scope.get("start", own_index[0]),
-                "end": scope.get("end", own_index[-1]),
+                "start": scope.get("start", first["index"][lo]),
+                "end": scope.get("end", first["index"][hi]),
             },
             "facts": facts,
             "slots": slots,
@@ -1979,8 +1985,7 @@ def capture_scoped(owner, scope):
             # the keys above, so the public evidence shape is unchanged).
             **(
                 {"definition_hash": definition}
-                if (definition := calculations.scope_definition_hash(scope))
-                is not None
+                if (definition := calculations.scope_definition_hash(scope)) is not None
                 else {}
             ),
             # AA-13 (A2.8): the required warning slots, hidden like the keys
@@ -2026,7 +2031,9 @@ scoped_read = _scoped_read
 # cross-surface checks. No existing reader's output carries them (GK B (34) Q2).
 # AA-10 S7 adds the definition hash on the same terms.
 # AA-13 adds the required warning slots, which only the receipt shows.
-IDENTITY_KEYS = frozenset({"window", "solve_stamp", "definition_hash", "required_warnings"})
+IDENTITY_KEYS = frozenset(
+    {"window", "solve_stamp", "definition_hash", "required_warnings"}
+)
 
 
 def definition_changed(record):
@@ -2099,7 +2106,9 @@ def receipt_policy_ok(receipt):
     if version == POLICY_VERSION:
         return "derived" not in receipt and "predicates" not in receipt
     if version == DERIVED_POLICY_VERSION:
-        return "predicates" not in receipt and _entries_ok(receipt.get("derived"), derived)
+        return "predicates" not in receipt and _entries_ok(
+            receipt.get("derived"), derived
+        )
     if version == PREDICATE_POLICY_VERSION:
         return _entries_ok(receipt.get("predicates"), predicates) and (
             "derived" not in receipt or _entries_ok(receipt["derived"], derived)
@@ -2108,7 +2117,9 @@ def receipt_policy_ok(receipt):
         from harness.assurance_shapes import WarnedReceipt
 
         try:
-            WarnedReceipt.model_validate(receipt)  # closed: no derived entries, predicates or sections
+            WarnedReceipt.model_validate(
+                receipt
+            )  # closed: no derived entries, predicates or sections
         except ValueError:
             return False
         return True
@@ -2116,7 +2127,9 @@ def receipt_policy_ok(receipt):
         from harness.assurance_shapes import SectionedReceipt
 
         try:
-            SectionedReceipt.model_validate(receipt)  # closed: no derived entries or predicates
+            SectionedReceipt.model_validate(
+                receipt
+            )  # closed: no derived entries or predicates
         except ValueError:
             return False
         return "result_slots" not in receipt

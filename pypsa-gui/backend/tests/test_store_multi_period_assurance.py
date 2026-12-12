@@ -495,6 +495,13 @@ def test_the_notes_name_each_start_state_rule():
     assert start(_raw(CYCLE_P, CYCLE, cp=True), period="2040") == (
         "The window starts from the energy at the last time step of its period, because the store cycles within each period."
     )
+    # And at the second snapshot of period 1 (a = 1) too.
+    assert start(
+        _raw([-1.0] * 4, [10.0] * 4, cyclic=True),
+        period="2030",
+        start=HOURS[1],
+        end=HOURS[1],
+    ) == ("The window starts from the energy at the time step before the window.")
     # A global-cyclic window at period 2's first snapshot carries from the step before.
     assert start(_raw([-1.0] * 4, [10.0] * 4, cyclic=True), period="2040") == (
         "The window starts from the energy at the time step before the window."
@@ -663,3 +670,32 @@ def test_period_years_do_not_scale_the_answer(multi_case):
     assert values["store_charged_energy"] == pytest.approx(
         (w * np.clip(-p, 0, None)).sum(), abs=1e-9
     )
+
+
+def test_a_period_only_record_round_trips_through_follow_up_and_recovery_scopes(
+    multi_case,
+):
+    """What the follow-up (assurance_conversation) and recovery (assurance_recovery)
+    paths do with a record: carry its start/end into the request scope, validate it and
+    recalculate from the stored raw. The period's own window comes back, with its text."""
+    from harness import answer_numbers, assurance_scope, calculations
+
+    ctx = multi_case(e_cyclic_per_period=True, e_cyclic=False)
+    values, _, record = _capture(ctx, period="2040")
+    scope = assurance_scope.validate(
+        {
+            **record["request_scope"],
+            "version": 1,
+            "retain": True,
+            "start": record["scope"]["start"],
+            "end": record["scope"]["end"],
+        }
+    )
+    facts, slots = calculations.scoped_calculate(record["raw"], scope)
+    assert {s["disposition"] for s in slots} == {"answered"}
+    again = {f["metric"]: f["value"] for f in facts}
+    assert again["store_charged_energy"] == pytest.approx(
+        values["store_charged_energy"], rel=1e-9
+    )
+    text = answer_numbers.window(record["scope"]["start"], record["scope"]["end"])
+    assert text.startswith("period 2040, ") and "2030" not in text
