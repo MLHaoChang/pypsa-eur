@@ -518,3 +518,36 @@ def test_boundary_cells_read_as_words():
     exact = "x" * card.CELL_CHARS
     assert card._names(exact) == exact
     assert card._names(exact + "y").endswith("…")
+
+
+def test_an_untyped_dict_refusal_is_typed_with_its_message(dc):
+    from fastapi import HTTPException
+
+    with pytest.raises(HTTPException) as got:
+        _basis_write(dc, _raising(HTTPException(422, {"message": "too high"})))
+    assert got.value.detail == {
+        "error_kind": "invalid_study_basis",
+        "message": "too high",
+    }
+
+
+def test_an_unknown_criterion_id_is_named():
+    from fastapi import HTTPException
+
+    with pytest.raises(HTTPException) as got:
+        chat_scope.refuse_criterion("no_such_criterion")
+    assert got.value.detail["message"].startswith("no_such_criterion is not")
+
+
+def test_a_reset_with_an_unreadable_template_default_is_typed(dc, monkeypatch):
+    real = study_chain._basis_of
+
+    def no_default(project_dir, stored, **k):
+        if stored is None:
+            return None, "the template default cannot be read", None
+        return real(project_dir, stored, **k)
+
+    _ok(dc, "set_study_criterion", THD)
+    monkeypatch.setattr(study_chain, "_basis_of", no_default)
+    err = _refused(dc, "reset_study_criterion", {"cid": "thd"})
+    assert err["error_kind"] == "study_basis_unreadable"
