@@ -71,7 +71,6 @@ def test_the_issue_rows_are_declared():
         'intent_comparison': ('unbuilt', None),
         'dc_backup': ('unbuilt', None),
         'dc_architecture': ('unbuilt', None),
-        'study_chain_assumptions': ('unbuilt', None),
         'study_chain_data_request': ('unbuilt', None),
         'dc_operational_gap': ('manual', 'results'), 'results_headline_strip': ('manual', 'results'),
         'library_uploads_and_tariff_edit': ('manual', 'library'),
@@ -101,9 +100,8 @@ def test_the_issue_rows_are_declared():
         'dc_cooling_plant_outputs': ('unbuilt', None),  # DC 13 S2a (not_via_chat.d/)
         'admin_invite_link_revoke': ('out of chat', None),  # accounts-onboarding 02 (not_via_chat.d/)
         'assumed_values_network_wide': ('unbuilt', None),  # expert-catalogue 04c (not_via_chat.d/)
-        'study_chain_records': ('unbuilt', 'issues'),  # DC chain 01; chat tools in DC chain 38
-        'fmeca_worksheet': ('unbuilt', None),  # DC chain 16 (not_via_chat.d/); chat tool in 16a
         'cover_the_loss_of_a_unit_result': ('unbuilt', None),  # DC chain 22 B (not_via_chat.d/); issue 22b
+        'fmeca_workbook': ('manual', None),  # DC chain 38 (not_via_chat.d/): get_fmeca links it
     }
     assert 'grid_code_publish' not in entries  # GRIDCODE-CHAT-1: chat tools behind a card
     assert {k: (e['disposition'], e['panel']) for k, e in entries.items()} == expected

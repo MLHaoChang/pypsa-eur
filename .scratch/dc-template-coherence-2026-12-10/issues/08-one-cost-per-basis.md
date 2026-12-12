@@ -26,3 +26,7 @@ On the staged template one design's cost shows as four figures: Guided "Cost ove
 ## Likely files
 
 `frontend/src/pages/results/SummaryTab.tsx`, `frontend/src/pages/results/CapacityExpansion*.tsx`, `frontend/src/pages/hubDesign/cards/ResultsCard.tsx`, `backend/services/results/headline_kpis.py`, the canvas results overlay.
+
+## Comments
+
+- Status sweep 2026-12-12: Partial: cost basis stated and system cost tied to the LP objective (#2135, #2044). Left: canvas results overlay and remaining basis items.

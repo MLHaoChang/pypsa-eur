@@ -15,8 +15,7 @@ from fastapi import HTTPException
 
 
 def study_chain_gate(stage: str = "") -> dict:
-    from services import run_gates, run_profiles, template_marker
-    from services.chat_tools import _report_project
+    from services import run_gates, run_profiles
     from services.study_chain import record as R
 
     if stage not in R.STAGES:
@@ -27,37 +26,9 @@ def study_chain_gate(stage: str = "") -> dict:
                 "message": f"stage must be one of {', '.join(R.STAGES)}, not {stage}.",
             },
         )
-    try:
-        proj = _report_project()
-    except HTTPException as exc:
-        if exc.status_code != 404:
-            raise
-        raise HTTPException(
-            404,
-            detail={
-                "error_kind": "project_not_found",
-                "message": "The active project cannot be found or opened by this user.",
-            },
-        ) from exc
-    marker = template_marker.read_marker(proj.directory)
-    if marker is None and template_marker.present(proj.directory):
-        raise HTTPException(
-            409,
-            detail={
-                "error_kind": "study_chain_unreadable",
-                "message": "The project's template marker cannot be read, so the stage cannot be checked.",
-            },
-        )
-    template = (marker or {}).get("id")
-    if template not in run_profiles.DC_CHAIN_TEMPLATES:
-        raise HTTPException(
-            409,
-            detail={
-                "error_kind": "not_a_dc_project",
-                "message": "The study chain serves the data-centre templates only; "
-                f"this project's template is {template or 'none'}.",
-            },
-        )
+    from services.study_chain.chat_scope import dc_project
+
+    proj = dc_project()
     env = run_gates.Env(
         task={},
         ctx=None,

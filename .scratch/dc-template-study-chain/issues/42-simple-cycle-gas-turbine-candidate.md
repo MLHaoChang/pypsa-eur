@@ -3,7 +3,7 @@
 
 # 42 Simple-cycle gas turbine candidate
 
-Status: ready-for-agent
+Status: done
 Model: claude-opus-5-5
 Model tier: opus
 Review: GK A
@@ -60,3 +60,5 @@ GK A (45) plan GO, 2026-12-04, recorded verbatim:
 > G8 Paths: the hook runs through build_lp_chain on the plain solve, the sizing loop, relaxed planning UC (relax_for_plan, with continuous status) and the rolling path. One test each for relaxed and rolling.
 > G9 Tests as listed (the step load commits; the start hour ≤ 0.9167·P; the start-up row binds), plus a before/after table for both DC templates with the toggle on. Mutants on committable_ramp.py: the s_{t−1} vs s_t terms, the RSU/RSD terms, the mask, the first-snapshot row and the NaN default.
 > G10 File the follow-up issue for the genset sharing the OCGT cost rows, and name it in the body. Send me the PR number and head SHA.
+
+- Status sweep 2026-12-12: Done: shipped in #2372.

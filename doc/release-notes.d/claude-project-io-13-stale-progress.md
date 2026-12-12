@@ -1,0 +1,1 @@
+* Fix(gridspine): a run killed hard (SIGKILL, out of memory, a restarted container) no longer leaves its progress record overlaid on the status with an elapsed time that keeps growing. The live record now carries a heartbeat, and the status ignores a record whose heartbeat stopped more than five minutes ago.
