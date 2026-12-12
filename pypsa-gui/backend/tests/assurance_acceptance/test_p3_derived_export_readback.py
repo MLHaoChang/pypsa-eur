@@ -785,3 +785,135 @@ def test_a_stamp_that_is_not_a_finite_number_reads_uncertain(
 def test_the_project_dispatch_takes_no_note():
     got = dr.project(None)
     assert (got["outcome"], got["reason"]) == ("uncertain", "no_submission")
+
+
+# ── survivors of the first mutant run ───────────────────────────────────────
+
+
+def test_a_note_for_no_arguments_at_all_is_a_normal_note(
+    baseline, evidence, monkeypatch
+):
+    monkeypatch.setattr(
+        chat_tools,
+        "chat_session",
+        lambda: SimpleNamespace(discussed_refs={"run_id": "d"}),
+    )
+    note = dr.note("export_run_evidence", None)
+    assert "want" in note and not note.get("error")
+
+
+def test_the_expected_run_file_name_is_made_safe(baseline, evidence):
+    evidence["name"] = "run_a/../b.json"
+    note = dr.note("export_run_evidence", {"run_id": "a/../b"})
+    assert note["want"]["filename"] == dr._safe("run_a/../b.json")
+    assert "/" not in note["want"]["filename"]
+
+
+def test_a_nan_in_a_report_is_no_note_because_the_export_cannot_write_it(
+    baseline, reports, monkeypatch
+):
+    import harness.experiment_comparison as ec
+
+    monkeypatch.setattr(
+        ec,
+        "compare_experiments",
+        lambda *a: {"comparison_sha256": SHA, "x": float("nan")},
+    )
+    note = dr.note("export_experiment_comparison", EXP)
+    assert note == {"tool": "export_experiment_comparison", "error": True}
+
+
+def test_the_about_run_row_search_takes_the_first_run_row():
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "About"
+    ws.append(["Run", "first"])
+    ws.append(["Run", "second"])
+    out = io.BytesIO()
+    wb.save(out)
+    assert dr._xlsx_parse(out.getvalue())[2] == "first"
+
+
+@pytest.fixture
+def asset_spy(monkeypatch):
+    from services.asset_results import export as xls
+
+    calls = []
+
+    def build(n, cls, name, **kw):
+        calls.append(kw)
+        return _book(("About", "Key results", "Summary"))
+
+    monkeypatch.setattr(xls, "build_workbook", build)
+    return calls
+
+
+def test_the_asset_defaults_and_metrics_reach_the_builder(baseline, asset_spy):
+    dr.note("export_asset_results", ASSET)
+    assert asset_spy[-1]["source"] == "lopf"
+    assert asset_spy[-1]["mode"] == "chronological"
+    assert asset_spy[-1]["scope"] == "view"
+    assert asset_spy[-1]["metric_ids"] == []
+    dr.note(
+        "export_asset_results",
+        {**ASSET, "metrics": ["p", 2], "source": "s", "mode": "m", "scope": "all"},
+    )
+    assert asset_spy[-1] == {
+        "scope": "all",
+        "category": "summary",
+        "metric_ids": ["p", "2"],
+        "source": "s",
+        "mode": "m",
+        "from_iso": None,
+        "to_iso": None,
+        "period": None,
+        "project": asset_spy[-1]["project"],
+    }
+
+
+def test_the_default_asset_file_name_keeps_dash_and_underscore_only(
+    baseline, asset_spy
+):
+    ctx = baseline[0]
+    ctx.network.add("Generator", "a b.c-d_e", bus="B1")
+    note = dr.note(
+        "export_asset_results", {"component_class": "Generator", "name": "a b.c-d_e"}
+    )
+    assert note["want"]["filename"] == "a_b_c-d_e_summary.xlsx"
+
+
+def test_the_default_workbook_name_without_a_project_is_network(monkeypatch):
+    from services.pypsa_service import PyPSAService
+
+    monkeypatch.setattr(chat_tools, "_export_preflight", lambda _d: "")
+    monkeypatch.setattr(PyPSAService, "get_loaded_project", staticmethod(lambda: None))
+    assert dr._want_workbook({})["filename"] == "results_network.xlsx"
+
+
+def test_an_asset_workbook_with_the_same_row_counts_but_other_sheets_is_not_it(
+    baseline,
+):
+    note = outcomes.note_write("export_asset_results", ASSET)
+    key = note["want"]["key"]
+    wb = Workbook()
+    wb.remove(wb.active)
+    for title in ("About", "Key results", "Summary", "Renamed"):
+        ws = wb.create_sheet(title)
+        for _ in range(key["rows"].get(title, 1)):
+            ws.append([1])
+    out = io.BytesIO()
+    wb.save(out)
+    _save("G1_summary.xlsx", out.getvalue(), XLSX_MIME)
+    assert outcomes.project_write(note)["outcome"] == "uncertain"
+
+
+def test_an_unreadable_store_read_answers_readback_failed(
+    baseline, evidence, monkeypatch
+):
+    note = dr.note("export_run_evidence", {"run_id": "r1"})
+    monkeypatch.setattr(
+        upload_service,
+        "list_uploads",
+        lambda *a, **k: (_ for _ in ()).throw(OSError("x")),
+    )
+    assert dr.read(note) == {"error": "readback_failed"}
