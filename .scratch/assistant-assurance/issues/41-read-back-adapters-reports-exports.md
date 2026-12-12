@@ -18,3 +18,7 @@ These 23 effectful tools map to `unverified` in `harness/effect_map.py`: nothing
 `python -m harness.effect_map` prints the current table.
 
 Tools: `abort_report_generation`, `build_delivery`, `create_evidence_report`, `delete_report`, `export_asset_results`, `export_chat_summary`, `export_eh_report_docx`, `export_experiment_comparison`, `export_preview_png`, `export_report_docx`, `export_report_pdf`, `export_results_workbook`, `export_run_evidence`, `export_sensitivity_comparison`, `export_to_csv`, `export_to_excel`, `generate_report`, `generate_study_report`, `import_edited_report`, `propose_report_mapping`, `regenerate_report_section`, `set_report_mapping`, `set_report_template`.
+
+## Progress
+
+- 41b (branch `claude/aa41b-derived-export-readback`): `harness/derived_export_readback.py` reads back `export_run_evidence`, `export_experiment_comparison`, `export_sensitivity_comparison`, `export_asset_results` (content key) and `export_results_workbook` (weak: presence, About sheet, run id; never completed without a `run_id` argument). `export_eh_report_docx` stays `unverified` (timestamped name, random report id, live EH state).

@@ -128,7 +128,8 @@ NON_NETWORK_WRITES = frozenset({"export_asset_results"})
 
 
 # AA issue 11 (harness/effect_map.py): every effect-tier tool of this fragment
-# declares its postcondition; none has a read-back adapter yet.
+# declares its postcondition. AA 41b: export_asset_results is read back from
+# the uploads store (harness.derived_export_readback).
 EFFECTS = {
-    "export_asset_results": "unverified",
+    "export_asset_results": "read_back",
 }
