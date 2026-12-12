@@ -62,6 +62,32 @@ describe('ask the assistant about the import gaps', () => {
     expect(screen.queryByTestId('model-ask-btn')).toBeNull()
   })
 
+  it('is hidden when the preview has no gaps, assumptions, suggestions or warnings', async () => {
+    vi.mocked(modelImportApi.preview).mockResolvedValue({ ...preview(), unmapped: [] })
+    mount()
+    await screen.findByTestId('model-report')
+    expect(screen.queryByTestId('model-ask-btn')).toBeNull()
+  })
+
+  it.each([
+    ['unmapped', { unmapped: [{ source_item: 'Area 1', reason: 'areas are not modelled' }] }],
+    ['assumed', { unmapped: [], assumed: [{ asset: 'Bus 1', parameter: 'v_nom', value: 110, why: 'no base kV' }] }],
+    ['warnings', { unmapped: [], warnings: ['2 lines have no rating'] }],
+  ])('shows when the preview has %s rows', async (_kind, rows) => {
+    vi.mocked(modelImportApi.preview).mockResolvedValue({ ...preview(), ...rows } as ModelPreview)
+    mount()
+    expect(await screen.findByTestId('model-ask-btn')).toBeTruthy()
+  })
+
+  it('an unreadable stored copy reads as unchecked, without repeating the link', async () => {
+    vi.mocked(modelImportApi.readPreview).mockRejectedValue({
+      response: { status: 409, data: { detail: { error_kind: 'import_preview_unreadable', message: "This preview's stored copy cannot be read. Preview again, then ask." } } },
+    })
+    const { user } = mount()
+    await user.click(await screen.findByRole('button', { name: ASK_LABEL }))
+    expect((await screen.findByTestId('model-ask-expired')).textContent).toBe(`${ASK_UNCHECKED}Preview again`)
+  })
+
   it('opens the dock with a seeded question and puts only the sha in ui_context', async () => {
     const { user } = mount()
     await user.click(await screen.findByRole('button', { name: ASK_LABEL }))
@@ -74,7 +100,8 @@ describe('ask the assistant about the import gaps', () => {
 
   it('an expired preview says so in the dialog, with Preview again on the same line', async () => {
     vi.mocked(modelImportApi.readPreview).mockRejectedValue({
-      response: { status: 404, data: { detail: { error_kind: 'import_preview_unknown', message: ASK_EXPIRED } } },
+      // The backend's own message (for chat) ends "Preview again, then ask."; the dialog line does not repeat its link.
+      response: { status: 404, data: { detail: { error_kind: 'import_preview_unknown', message: 'This preview has expired. Preview again, then ask.' } } },
     })
     const { user } = mount()
     await user.click(await screen.findByRole('button', { name: ASK_LABEL }))

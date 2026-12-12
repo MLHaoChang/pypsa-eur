@@ -31,8 +31,8 @@ const REFUSAL_ACTION = { 'preview-again': 'Preview again', 'choose-file': 'Choos
 // project-io 05 S3: the words of "Ask the assistant about these gaps" (UX U1, U5).
 export const ASK_LABEL = 'Ask the assistant about these gaps'
 export const ASK_SEED = 'What do the gaps in this import preview mean for my study, and what should I check before I create the project?'
-export const ASK_EXPIRED = 'This preview has expired. Preview again, then ask.'
-export const ASK_UNCHECKED = 'This preview could not be checked. Preview again, then ask.'
+export const ASK_EXPIRED = 'This preview has expired.'
+export const ASK_UNCHECKED = 'This preview could not be checked.'
 const UNKNOWN_PREVIEW = 'import_preview_unknown'
 
 const isBundle = (files: File[]) => files.length === 1 && /\.pypsaproj\.zip$/i.test(files[0].name)
@@ -123,7 +123,9 @@ export function ModelImportDialog({ initialFiles, onClose }: { initialFiles: Fil
   const refusalShown = !!refusal && (!refusal.clash || clashNow)
   const refusalChoosesFile = refusalShown && !refusal?.clash && refusal?.action === 'choose-file'
   const useFree = (base: string) => setName(freeName(base, taken, numberedCopyName))
-  const canAsk = chatReady && !!shown && phase.step === 'preview' && !isBundle(files)
+  // Only a preview with rows to cite (gaps, assumptions, suggestions or warnings) offers the ask.
+  const hasRows = !!shown && [shown.unmapped, shown.assumed, shown.suggestions, shown.warnings].some(list => list.length > 0)
+  const canAsk = chatReady && hasRows && phase.step === 'preview' && !isBundle(files)
   const ask = async () => {
     if (!shown) return
     setAskNote(null)
@@ -133,8 +135,9 @@ export function ModelImportDialog({ initialFiles, onClose }: { initialFiles: Fil
       const res = (err as { response?: { status?: number; data?: { detail?: { error_kind?: string; message?: string } } } })
         .response
       const detail = res?.data?.detail
-      // Only the 404 means expired; an unreachable app or another refusal says so instead.
-      setAskNote(detail?.error_kind === UNKNOWN_PREVIEW ? ASK_EXPIRED : detail?.message || ASK_UNCHECKED)
+      // Only the 404 means expired; an unreachable app or another refusal reads as unchecked.
+      // The line's own "Preview again" link is the action, so the text does not repeat it.
+      setAskNote(detail?.error_kind === UNKNOWN_PREVIEW ? ASK_EXPIRED : ASK_UNCHECKED)
       return
     }
     setAskSha(shown.sha256)
