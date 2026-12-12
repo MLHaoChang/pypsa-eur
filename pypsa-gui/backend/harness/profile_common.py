@@ -139,21 +139,15 @@ def facts_and_slots(scope, definitions, available, reasons, requested_snapshots)
         }
         if answered:
             definition = definitions[metric]
-            facts.append(
-                {
-                    "path": "/" + metric,
-                    "entity_id": scope["entity_id"],
-                    "metric": metric,
-                    "value": value,
-                    "unit": definition["unit"],
-                    "formula_id": definition["formula_id"],
-                }
-            )
+            facts.append({
+                "path": "/" + metric,
+                "entity_id": scope["entity_id"],
+                "metric": metric,
+                "value": value,
+                "unit": definition["unit"],
+                "formula_id": definition["formula_id"],
+            })
         else:
-            slot["reason"] = (
-                reasons.get(metric, "unsupported_metric")
-                if metric in definitions
-                else "unsupported_metric"
-            )
+            slot["reason"] = reasons.get(metric, "unsupported_metric") if metric in definitions else "unsupported_metric"
         slots.append(slot)
     return facts, slots

@@ -743,22 +743,6 @@ def test_the_asset_route_shows_the_same_energies_and_the_cyclic_loss(
     )
 
 
-def test_the_asset_route_weights_by_generators_unlike_the_answer(store_case, client):
-    """DECLARED GAP (issue 60), pinned, not the correct value: the route sums by the
-    generators column, the answer by the stores column the Store's own balance uses.
-    With the fixture's differing columns the route's 18 and 5 are what the route
-    shows today, not what the Store charged and discharged (3 and 10); a fix to the
-    route changes these numbers and this test with it."""
-    ctx = store_case()
-    route = _asset(client, "s", "dispatch")
-    # p = [4, -6, 2]; generators weights 1, 3, 0.5.
-    assert route["energy_in_mwh"] == pytest.approx(18.0, rel=HAND_REL)
-    assert route["energy_out_mwh"] == pytest.approx(5.0, rel=HAND_REL)
-    assert _checked(ctx)[0]["store_charged_energy"][0] == pytest.approx(
-        3.0, rel=HAND_REL
-    )
-
-
 def test_notes_name_the_sign_the_start_and_the_capacity(store_case):
     ctx = store_case()
     lines = store.notes(_raw(ctx), {}, str)

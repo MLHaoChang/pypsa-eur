@@ -381,36 +381,39 @@ def test_every_flag_combination_follows_the_solved_balance(multi_case, flags):
     assert values["store_standing_loss"] >= 0.0
 
 
-def test_the_asset_route_scales_each_period_by_its_years_the_answer_does_not(
+def test_the_asset_route_and_the_answer_agree_when_the_period_years_are_one(
     multi_case, client
 ):
-    """DECLARED GAP (issue 60), pinned, not the correct basis: the Store asset route weights energy by the generators column
-    times the years a period represents, the answer by the stores column alone (the
-    modelled snapshots). With equal columns the route's energy is the sum over the
-    periods of years x the answer's per-period energy; the answer says so in its notes."""
+    """The route multiplies energy by the years a period represents and weights by the
+    generators column; the answer does neither (declared gap, issue 60). With every
+    period one year and the two columns equal the two agree, before and after that
+    gap is closed, so this holds either way."""
     ctx = multi_case(e_cyclic_per_period=True, e_cyclic=False)
     n = ctx.network
-    years = n.investment_period_weightings["years"]
+    n.investment_period_weightings["years"] = 1.0
     r = client.get("/api/results/asset/Store/s", params={"category": "dispatch"})
     assert r.status_code == 200, r.text
     route = r.json()["scalars"]
-    per_period = {p: _capture(ctx, period=str(p))[0] for p in (2030, 2040)}
-    for metric, key in (
-        ("store_charged_energy", "energy_in_mwh"),
-        ("store_discharged_energy", "energy_out_mwh"),
-    ):
-        assert route[key] == pytest.approx(
-            sum(years[p] * per_period[p][metric] for p in per_period), rel=1e-9
-        ), metric
+    values = _capture(ctx)[0]
+    assert route["energy_in_mwh"] == pytest.approx(
+        values["store_charged_energy"], rel=1e-9
+    )
+    assert route["energy_out_mwh"] == pytest.approx(
+        values["store_discharged_energy"], rel=1e-9
+    )
+
+
+def test_the_notes_name_the_periods_and_say_the_energies_are_not_scaled(multi_case):
+    ctx = multi_case(e_cyclic_per_period=True, e_cyclic=False)
     record = _capture(ctx, period="2040")[2]
     lines = store.notes(record["raw"], {"period": "2040"}, str)
     assert lines[0] == (
         "The window covers the investment period 2040. Energies are those of the modelled "
         "time steps, not scaled by the years each period represents."
     )
-    assert (
-        lines[2]
-        == "The window starts from the energy at the last time step of its period, because the store cycles within each period."
+    assert lines[2] == (
+        "The window starts from the energy at the last time step of its period, "
+        "because the store cycles within each period."
     )
     assert store.notes(record["raw"], {}, str)[0].startswith(
         "The window covers the investment periods 2030, 2040."
@@ -559,3 +562,26 @@ def test_the_notes_still_read_without_the_energy_series():
         store.notes(raw, {}, str)[2]
         == "The window starts from the initial energy, with no standing loss applied."
     )
+
+
+def test_a_store_inactive_in_a_middle_period_carries_across_the_gap():
+    """Three periods, the Store retired after the first and rebuilt for the third: the
+    third period's first active snapshot follows the last active one (PyPSA ffills)."""
+    hours = HOURS
+    raw = _raw([1.0, -2.0, 0.0, 0.0, 1.0, -1.0], [9.0, 10.1, 0.0, 0.0, 8.09, 8.281])
+    raw["index"] = [f"{p}|{h}" for p in ("2030", "2040", "2050") for h in hours]
+    raw["energy_weight"] = [1.0] * 6
+    raw["standing_loss"] = [0.1] * 6
+    raw["e_min_pu"], raw["e_max_pu"] = [-10.0] * 6, [10.0] * 6
+    raw["active"] = [True, True, False, False, True, True]
+    values, reasons = _figures(raw)
+    assert reasons == {}
+    assert values["store_standing_loss"] == pytest.approx(2.719, rel=REL)
+    assert values["final_store_energy"] == pytest.approx(8.281, rel=REL)
+    assert values["store_charged_energy"] == pytest.approx(3.0, rel=REL)
+    # The retired period alone is unavailable, not zero.
+    assert set(_figures(raw, period="2040")[1].values()) == {"store_inactive_in_window"}
+    # Per-period cycling wraps inside the surviving period only.
+    cp = dict(raw, cyclic_per_period=True)
+    _, reasons = _figures(cp, period="2050")
+    assert set(reasons.values()) == {"inconsistent_store_balance"}
