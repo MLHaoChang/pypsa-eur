@@ -3874,6 +3874,9 @@ def apply_business_case_preset(if_match: str, variant: str | None = None,
     assumed = [f"{ln['name']} {col}: {a['value']:g} {a['unit']} ({a['source_year']}; "
                f"{_short(a['source'], 70)})" for ln in lines
                for col, a in (ln.get("assumed") or {}).items()]
+    if kw := plan["new"].get("kw_per_gpu_assumed"):  # the case-level default (C#19, P3)
+        assumed.append(f"kW per GPU: {kw['value']:g} {kw['unit']} ({kw['source_year']}; "
+                       f"{_short(kw['source'], 70)})")
     return {"status": out.get("status"), "digest": out.get("digest"), "lines": len(lines),
             "preset": plan["new"]["inputs"].get("preset"),
             "break_even_line": plan["new"].get("break_even_line"),
