@@ -395,7 +395,11 @@ def test_a_run_on_each_template_reaches_a_loop_verdict_on_the_sampled_grid_impor
         for a in envelope["audit"]
         if a.get("tool") == "run_coupling_loop" and "reserved" in a
     ]
-    closing = 1 if loop["restore"] == "base" else 0
+    # template-e2e 59 (2): the loop runs on a private copy, so a closing
+    # solve is charged only when one ran (a `restore="final"` apply).
+    from services.adequacy.private_study import closing_solve_ran
+
+    closing = 1 if closing_solve_ran(loop.get("base_restore_status")) else 0
     assert (
         row["solves"]
         == loop["solves_used"] + int(loop.get("probe_solves") or 0) + closing

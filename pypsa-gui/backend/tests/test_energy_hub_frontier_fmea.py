@@ -385,11 +385,15 @@ def test_a_failed_fmea_base_solve_is_still_charged(monkeypatch):
 
 
 def test_no_caller_passes_anything_but_the_default_restore():
-    """AST guard: outside the EH study (and the sweep's own pass-through), a
-    `restore_base=` keyword may only be the literal True."""
+    """AST guard: outside the private-copy studies (and the sweeps' own
+    pass-through), a `restore_base=` keyword may only be the literal True.
+    template-e2e 59 (2): the frontier and FMEA-sweep runners solve a private
+    copy too, and class C passes the flag through to the shared sweep."""
     import ast
     root = pathlib.Path(__file__).resolve().parent.parent
-    allowed = {"services/adequacy/eh_study.py"}
+    allowed = {"services/adequacy/eh_study.py",
+               "services/adequacy/frontier_loop_runner.py",
+               "services/adequacy/fmea_sweep_runner.py"}
     offenders = []
     for path in list((root / "routers").rglob("*.py")) + \
             list((root / "services").rglob("*.py")):
@@ -405,7 +409,8 @@ def test_no_caller_passes_anything_but_the_default_restore():
                 if kw.arg == "restore_base":
                     literal_true = (isinstance(kw.value, ast.Constant)
                                     and kw.value.value is True)
-                    passthrough = (rel == "services/adequacy/sweep.py"
+                    passthrough = (rel in ("services/adequacy/sweep.py",
+                                           "services/adequacy/stress.py")
                                    and isinstance(kw.value, ast.Name)
                                    and kw.value.id == "restore_base")
                     if not (literal_true or passthrough):

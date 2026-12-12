@@ -94,7 +94,9 @@ def test_fmea_sweep_leaves_the_live_tables_equal(client, template, session_ctx):
     live = session_ctx(client).network
     sub_before = sorted(live.sub_networks.index)
     _run_sweep(client, template)
-    _assert_tables_equal(_tables(client), before, closing_resolve=True)
+    # template-e2e 59 (2): the study ran on a private copy, so there is no
+    # closing re-solve output either: every column, `*_nom_opt` included.
+    _assert_tables_equal(_tables(client), before)
     # No table serves SubNetwork, so the rows the topology pass added are
     # checked on the session's own network object.
     assert sorted(session_ctx(client).network.sub_networks.index) == sub_before
@@ -112,7 +114,9 @@ def test_fmea_sweep_restores_topology_columns_after_abort(client, template):
     assert sweep["status"] == "aborted", sweep
     # The closing re-solve still runs on the abort path.
     assert sweep["base_restored"] is True, sweep
-    _assert_tables_equal(_tables(client), before, closing_resolve=True)
+    # template-e2e 59 (2): the study ran on a private copy, so there is no
+    # closing re-solve output either: every column, `*_nom_opt` included.
+    _assert_tables_equal(_tables(client), before)
 
 
 @pytest.mark.live_solve
@@ -158,11 +162,16 @@ def test_after_a_sweep_status_reports_dispatch_fresh_without_a_foreground_condit
     # foreground solve (`condition` / `solve_time` null). The Expert greeting
     # (P22.9-FE) says exactly this; if the backend ever starts recording the
     # re-solve as a foreground solve, this fails and that copy is revisited.
+    #
+    # template-e2e 59 (2): the sweep solves a private copy and has no closing
+    # re-solve, so the live dispatch is left exactly as it was (`fresh` →
+    # the pre-sweep value, flipped) and still no foreground condition.
     st = client.get("/api/simulation/status").json()
     assert st["condition"] is None and st["solve_time"] is None, st
+    dispatch_before = st["dispatch"]
     _run_sweep(client, template)
     st = client.get("/api/simulation/status").json()
-    assert st["dispatch"] == "fresh", st
+    assert st["dispatch"] == dispatch_before, st
     assert st["condition"] is None, st
     assert st["solve_time"] is None, st
 
@@ -236,7 +245,9 @@ def test_coupling_loop_leaves_the_live_tables_equal(client, install_network):
     assert r.status_code == 200, r.text
     body = _poll_loop(client, timeout=600.0)
     assert body["base_restored"] is True, body
-    _assert_tables_equal(_tables(client), before, closing_resolve=True)
+    # template-e2e 59 (2): the study ran on a private copy, so there is no
+    # closing re-solve output either: every column, `*_nom_opt` included.
+    _assert_tables_equal(_tables(client), before)
 
 
 @pytest.mark.live_solve
@@ -253,7 +264,9 @@ def test_margin_loop_leaves_the_live_tables_equal(client, install_network):
     assert r.status_code == 200, r.text
     body = _poll_loop(client, timeout=600.0)
     assert body["base_restored"] is True, body
-    _assert_tables_equal(_tables(client), before, closing_resolve=True)
+    # template-e2e 59 (2): the study ran on a private copy, so there is no
+    # closing re-solve output either: every column, `*_nom_opt` included.
+    _assert_tables_equal(_tables(client), before)
 
 
 def _branchy_network():
