@@ -28,4 +28,4 @@ Filed with reasons, no code:
 - "Next: Goal" vs "Continue anyway": already one pattern in `NextSectionButton` ("Continue anyway: Goal").
 - financeModel label and run words: the issue names no strings (coordinator: no item).
 - Fold after 5 ("Pickup blocks"), "Calculation steps" and "Also set" help lines, depreciation labels with raw asset ids, formula hints (#2544), tax-equity share-bound messages, front x axis at zero EUE, `not_established` raw key: not located; need a concrete string from the owner or UX.
-- Dips and restarts in IT-load words: filed as `20-dips-restart-it-load-words.md` (needs a backend project-kind field first).
+- Dips and restarts in IT-load words: filed as `22-dips-restart-it-load-words.md` (needs a backend project-kind field first).
