@@ -3,7 +3,7 @@
 
 # 02e — The energization check does not say why its limit is below the schedule
 
-Status: ready-for-agent
+Status: in-review
 Model: claude-sonnet-5-5
 Review: GK B + UX
 Blocked by: none
@@ -27,6 +27,6 @@ reads "the 15 MW energized import, binding hour 2030-01-15".
 ## Wanted
 
 - The note names the cause: "15 MW energized import (the 2027 non-firm envelope, below the 25 MW schedule)".
-- On multi-period networks the binding hour is labelled by period: "period 2027, 15 Jan 00:00 (weather year 2030)".
+- On multi-period networks the binding hour is labelled by period: "period 2027, 2030-01-15 00:00 (weather-year date)".
 - A test on `eh_concentrator_staged`: the 2027 row's energized MW is 15, the schedule's is 25,
   and the note names the envelope and does not show a bare 2030 date.
