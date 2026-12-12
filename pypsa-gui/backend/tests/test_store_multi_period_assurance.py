@@ -143,6 +143,38 @@ def test_global_cyclic_wraps_the_first_snapshot_only():
     assert set(reasons.values()) == {"inconsistent_store_balance"}
 
 
+# Global e_cyclic on non-steady data: e0 = .9 e3 - p0 closes the horizon, and the
+# boundary between the periods is an ordinary carry (e2 = .9 e1 - p2).
+_E0 = 0.548 / 0.3439
+CYC_P = [1.0, -2.0, 1.0, -1.0]
+CYC_E = [_E0]
+for _p in CYC_P[1:]:
+    CYC_E.append(0.9 * CYC_E[-1] - _p)
+
+
+def test_global_cyclic_carries_across_the_period_boundary_on_non_steady_data():
+    assert CYC_E[0] == pytest.approx(0.9 * CYC_E[3] - CYC_P[0], rel=1e-9)
+    values, reasons = _figures(_raw(CYC_P, CYC_E, cyclic=True))
+    assert reasons == {}
+    assert values["final_store_energy"] == pytest.approx(CYC_E[3], rel=1e-9)
+    # A wrap at every period start (e2 = .9 e3 - p2) would not balance here.
+    assert CYC_E[2] != pytest.approx(0.9 * CYC_E[3] - CYC_P[2])
+
+
+def test_global_cyclic_wraps_to_the_last_active_energy():
+    e0 = 0.8 / 0.19
+    e1 = 0.9 * e0 + 2.0
+    raw = _raw(
+        [1.0, -2.0, 0.0, 0.0],
+        [e0, e1, 0.0, 0.0],
+        cyclic=True,
+        active=[True, True, False, False],
+    )
+    values, reasons = _figures(raw)
+    assert reasons == {}
+    assert values["final_store_energy"] == pytest.approx(e1, rel=1e-9)
+
+
 def test_a_window_inside_one_period_starts_from_the_previous_snapshot():
     values, reasons = _figures(
         _raw(P, CARRY), period="2040", start=HOURS[1], end=HOURS[1]
@@ -463,6 +495,10 @@ def test_the_notes_name_each_start_state_rule():
     assert start(_raw(CYCLE_P, CYCLE, cp=True), period="2040") == (
         "The window starts from the energy at the last time step of its period, because the store cycles within each period."
     )
+    # A global-cyclic window at period 2's first snapshot carries from the step before.
+    assert start(_raw([-1.0] * 4, [10.0] * 4, cyclic=True), period="2040") == (
+        "The window starts from the energy at the time step before the window."
+    )
     assert start(_raw([-1.0] * 4, [10.0] * 4, cyclic=True)) == (
         "The window starts from the energy at the last time step of the horizon, because the store is cyclic."
     )
@@ -498,16 +534,21 @@ def test_a_labelled_bound_names_one_snapshot_so_follow_ups_keep_their_window():
         == 2
     )
     whole = {"profile": store.PROFILE, "entity_id": "x"}
-    assert (
-        fact_identity.window(raw["index"], whole)
-        == {
-            "start": HOURS[0],
-            "end": HOURS[1],
-            "snapshots": 4,
-            "weight_basis": {},
-        }
-        or fact_identity.window(raw["index"], whole)["snapshots"] == 4
-    )
+    assert fact_identity.window(raw["index"], whole) == {
+        "start": HOURS[0],
+        "end": HOURS[1],
+        "snapshots": 4,
+        "weight_basis": {
+            "store_charged_energy": "stores",
+            "store_discharged_energy": "stores",
+            "store_net_energy": "derived",
+            "store_standing_loss": "stores",
+            "peak_store_charging": "none",
+            "peak_store_discharging": "none",
+            "final_store_energy": "none",
+            "peak_store_fill": "none",
+        },
+    }
     from harness import answer_numbers
 
     assert (
@@ -585,3 +626,35 @@ def test_a_store_inactive_in_a_middle_period_carries_across_the_gap():
     cp = dict(raw, cyclic_per_period=True)
     _, reasons = _figures(cp, period="2050")
     assert set(reasons.values()) == {"inconsistent_store_balance"}
+
+
+def test_a_period_only_request_records_that_periods_own_window(multi_case):
+    ctx = multi_case(e_cyclic_per_period=True, e_cyclic=False)
+    record = _capture(ctx, period="2040")[2]
+    idx = record["raw"]["index"]
+    own = [v for v in idx if v.startswith("2040|")]
+    assert record["scope"]["start"] == own[0] and record["scope"]["end"] == own[-1]
+    assert record["scope"]["start"].startswith("2040|")
+    # The follow-up window built from that record resolves within the period.
+    from harness.profile_common import period_window
+
+    a, b = period_window(idx, {"period": "2040", **{
+        "start": record["scope"]["start"], "end": record["scope"]["end"]}})
+    assert idx[a:b + 1] == own
+
+
+def test_period_years_do_not_scale_the_answer(multi_case):
+    ctx = multi_case(e_cyclic_per_period=True, e_cyclic=False)
+    n = ctx.network
+    n.investment_period_weightings["years"] = 7.0
+    _solve(ctx)
+    values, reasons, _ = _capture(ctx)
+    assert reasons == {}
+    p = n.stores_t.p["s"].to_numpy()
+    w = n.snapshot_weightings["stores"].to_numpy()
+    assert values["store_discharged_energy"] == pytest.approx(
+        (w * np.clip(p, 0, None)).sum(), abs=1e-9
+    )
+    assert values["store_charged_energy"] == pytest.approx(
+        (w * np.clip(-p, 0, None)).sum(), abs=1e-9
+    )

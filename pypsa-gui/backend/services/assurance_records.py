@@ -1942,6 +1942,14 @@ def capture_scoped(owner, scope):
             )
             else next(iter(raw["generators"].values()))
         )
+        # A period-only request's window is that period's own first and last
+        # labels, not the horizon's (AA 37).
+        own_index = [
+            v
+            for v in first["index"]
+            if scope.get("period") is None
+            or str(v).split("|", 1)[0] == str(scope["period"])
+        ] or first["index"]
         record = {
             "version": 1,
             "record_kind": "evidence",
@@ -1955,8 +1963,8 @@ def capture_scoped(owner, scope):
             "scope": {
                 "entity_id": scope["entity_id"],
                 "kind": "retained_run" if scope.get("retain") else "current_run",
-                "start": scope.get("start", first["index"][0]),
-                "end": scope.get("end", first["index"][-1]),
+                "start": scope.get("start", own_index[0]),
+                "end": scope.get("end", own_index[-1]),
             },
             "facts": facts,
             "slots": slots,

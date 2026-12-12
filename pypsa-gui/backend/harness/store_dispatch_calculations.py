@@ -348,6 +348,8 @@ def _start_text(raw, a, state):
         return "the energy at the last time step of its period, because the store cycles within each period"
     if raw["cyclic"] and not labelled:
         return "the energy at the last time step, because the store is cyclic"
+    if raw["cyclic"] and a > 0:
+        return "the energy at the time step before the window"
     if raw["cyclic"]:
         return "the energy at the last time step of the horizon, because the store is cyclic"
     return "the energy at the time step before the window"
