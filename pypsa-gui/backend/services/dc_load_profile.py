@@ -381,7 +381,7 @@ def ledger(spec: DataCentreLoadSpec, timezone: str | None,
         *([("ignored: waste heat export is not modelled", "not modelled", "waste_heat_export")]
           if spec.waste_heat_export else []),
         *([("ignored: stored gensets after the first are not modelled", f"{spec.legacy_gensets_dropped} more",
-             "genset_extra")] if spec.legacy_gensets_dropped else []),
+             "genset_legacy")] if spec.legacy_gensets_dropped else []),
         *([("project start", spec.project_start.isoformat(), "project_start")]
           if spec.project_start else []),
         *([("grid connection date", spec.connection_date.isoformat(), "connection_date")]
@@ -390,7 +390,9 @@ def ledger(spec: DataCentreLoadSpec, timezone: str | None,
     ]
     # The layout's notes stay out of SOURCES, which the envelope dumps (DC 14:
     # a block without a layout is byte-equal to before).
-    notes = {**SOURCES, **dc_layout.SOURCES} if spec.layout is not None else SOURCES
+    notes = {**SOURCES, **_ROW_NOTES}
+    if spec.layout is not None:
+        notes.update(dc_layout.SOURCES)
     out = [{"item": item, "value": value, "source": "assumed", "note": notes[key]}
            for item, value, key in rows]
     if spec.cooling is not None:
@@ -398,6 +400,14 @@ def ledger(spec: DataCentreLoadSpec, timezone: str | None,
 
         out += ledger_rows(spec)
     return out
+
+
+#: Notes of rows that are not in SOURCES (which the envelope dumps, so a block without
+#: them stays byte-equal to before): the legacy-genset row of a stored multi-genset spec (DC 05e).
+_ROW_NOTES = {
+    "genset_legacy": "as stored; the spec takes one genset: later ones in a stored spec are dropped "
+    "on load, refused on a new write, and read by no solve",
+}
 
 
 def _layout_rows(spec: DataCentreLoadSpec, layout) -> list[tuple[str, str, str]]:
