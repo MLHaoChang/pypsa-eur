@@ -609,10 +609,14 @@ describe('LoopPanel verdict', () => {
       // template-e2e 59 (GK A (53) @15a43dfb ask 1): the study ran on a copy,
       // so the network holds the user's own plan, never the last iterate's;
       // the chip matches the verdict and a raised exception stays in the log.
-      expect(s).toBe(
-        `Final re-solve failed${word.startsWith('raised') ? '' : ` (${word})`}, `
-        + 'so your network does not hold that plan yet. Re-solve to hold it.')
-      expect(s).not.toMatch(/last iterate|boom/i)
+      // UX (48): a short status word (the verdict says what to do), the
+      // condition in plain words, never the raw key or the exception.
+      expect(s).toBe(({
+        time_limit: 'not in place: final re-solve hit the time limit',
+        infeasible: 'not in place: final re-solve has no feasible answer',
+        'raised: boom': 'not in place: final re-solve failed',
+      } as Record<string, string>)[word])
+      expect(s).not.toMatch(/last iterate|boom|time_limit|raised/i)
       cleanup()
     }
   })

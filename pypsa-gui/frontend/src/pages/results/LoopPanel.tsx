@@ -17,6 +17,7 @@ import { basisSuffix, type CoptPayload } from './adequacy'
 import { blockerMessage, ciRange, trim } from './McPanel'
 import { signFirstEuro } from '../../utils/format'
 import { figureHint, figureName } from '../../utils/figureWords'
+import { REFERENCE_CONDITION_WORDS } from './OperationalGap'
 
 // ── The adequacy-coupled planning loop (Phase 7, plan §3 / spec §4) ──────────
 //
@@ -286,14 +287,14 @@ export function restoredWord(
 /** The chip when the final re-solve did not put the held plan in place
  *  (`base_restored === false`, only on `restore: 'final'`). The study ran on
  *  a copy, so the user's network holds their own plan, not the last
- *  iterate's; it matches the verdict (GK A (53) @15a43dfb ask 1). A solver
- *  condition (`time_limit`, `infeasible`) is named, since it says whether to
- *  re-run or raise the limit; a raised exception stays in the log (UX (47)). */
+ *  iterate's (GK A (53) @15a43dfb ask 1). A short status word: the verdict
+ *  below says what to do (UX (48), #1463). A known solver condition is put in
+ *  plain words, since it says whether to re-run or raise the limit; any other
+ *  word, a raised exception included, gets the generic text, never the raw
+ *  key. */
 export function notHeldWord(payload: { base_restore_status?: string | null }): string {
-  const word = payload.base_restore_status ?? ''
-  const why = word && !word.startsWith('raised') ? ` (${word})` : ''
-  return `Final re-solve failed${why}, so your network does not hold that `
-    + 'plan yet. Re-solve to hold it.'
+  const plain = REFERENCE_CONDITION_WORDS[payload.base_restore_status ?? '']
+  return `not in place: final re-solve ${plain ?? 'failed'}`
 }
 
 /** Status chip colouring — a verdict is not a mood, but it is a signal. */
