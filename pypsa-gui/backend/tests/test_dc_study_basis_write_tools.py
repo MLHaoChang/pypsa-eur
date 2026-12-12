@@ -206,6 +206,9 @@ def test_a_reset_puts_the_template_default_back(dc):
 
 
 def test_the_boundary_card_shows_each_field(dc):
+    from harness import study_basis_card as cards
+
+    before = _stored(dc)["boundary"]
     card, result = _ok(dc, "set_study_boundary", BOUNDARY)
     rows = {r["field"]: r for r in card["rows"]}
     assert set(rows) == {
@@ -218,6 +221,9 @@ def test_the_boundary_card_shows_each_field(dc):
     assert all(r["label"].startswith("System boundary · ") for r in rows.values())
     assert rows["boundary:assets_in"]["new"] == "campus"
     assert rows["boundary:poc"]["new"] == "bus POC"
+    # The previous values are the stored boundary's, not blanks.
+    assert rows["boundary:poc"]["old"] == cards._names(before["poc"]) != "not set"
+    assert rows["boundary:assets_in"]["old"] == cards._names(before["assets_in"])
     assert rows["boundary:grid_role"]["new"] == "Grid-connected"
     assert result["_edit_receipt"]["outcome"] == "verified"
     stored = _stored(dc)["boundary"]
