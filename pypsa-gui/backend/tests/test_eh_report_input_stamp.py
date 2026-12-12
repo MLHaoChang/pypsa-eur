@@ -87,6 +87,18 @@ def test_never_current_by_default(project):  # noqa: F811
     # No record, or a record from before the sidecar basis.
     assert unknown(report, rec=None) == "no_sidecar_basis"
     assert unknown(report, rec=_record(d, None)) == "no_sidecar_basis"
+    # A project with no directory: a later save may add sidecars (GK A (51) #4).
+    assert unknown(report, rec=_record(None, None)) == "no_sidecar_basis"
+
+
+def test_inputs_that_cannot_be_hashed_read_unknown(project, monkeypatch):  # noqa: F811
+    from services.provenance_graph import runs
+
+    n, live, d = project
+    report = _run(n, live)
+    monkeypatch.setattr(runs, "settled_input_fingerprint", lambda *a, **k: (True, None))
+    out = _fresh(report, _record(d, front_runner.study_basis(d)), live)
+    assert out == {"state": "unknown", "reason": "inputs_unreadable"}
 
 
 def _drop_cached_fingerprint(ctx):

@@ -1504,10 +1504,11 @@ def _run_eh_study(
         # as the study reads it, in the same hold as the copy and before the pack
         # overlay or any stage changes the copy. Only `source_ctx`'s own network
         # is stamped; anything else would hash a network the study did not read.
-        if source_ctx is not None and getattr(source_ctx, "network", None) is live:
-            stamp["input"] = report_mod.input_stamp(source_ctx)
+        # After the runner's own check, so a study it refuses hashes nothing.
         if on_copy_locked is not None:
             on_copy_locked(live)
+        if getattr(source_ctx, "network", None) is live:
+            stamp["input"] = report_mod.input_stamp(source_ctx)
 
     private = enter_private_study(network, lock=lock, source_ctx=source_ctx,
                                   cleanup=_cleanup, on_copy_locked=_copy_locked)

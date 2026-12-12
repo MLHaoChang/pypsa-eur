@@ -759,9 +759,7 @@ def input_stamp(ctx) -> dict[str, Any] | None:
     from services.provenance_graph import runs
     from services.workflow_tools import vouching_recipes
 
-    if ctx is None:
-        return None
-    digest = runs.input_fingerprint(ctx, exact=False)
+    digest = runs.input_fingerprint(ctx, exact=False)  # None for no context
     if not digest:
         return None
     return {"recipe": INPUT_STAMP_RECIPE, "version": vouching_recipes()[0].version,
@@ -805,11 +803,13 @@ def report_freshness(report: ReferenceDesignReport, record: dict | None, ctx,
         return {"state": "unknown", "reason": "inputs_unreadable"}
     if current != stamp["digest"]:
         return {"state": "stale", "reason": "network_changed"}
-    # The sidecar basis lives on the study record (te 59); a report with no
-    # record, or a record from before the basis, cannot be called current.
+    # The sidecar basis lives on the study record (te 59). A report with no
+    # record, a record from before the basis, or one from a project with no
+    # directory (whose sidecars a later save may add) cannot be called current
+    # (GK A (51) #4).
     rec = record if isinstance(record, dict) else {}
-    moved = (study_basis_changed(rec.get("project_dir"), rec.get("sidecar_digests"))
-             if "project_dir" in rec else None)
+    moved = (study_basis_changed(rec["project_dir"], rec.get("sidecar_digests"))
+             if rec.get("project_dir") else None)
     if moved:
         return {"state": "stale", "reason": "sidecars_changed"}
     if moved is None:
