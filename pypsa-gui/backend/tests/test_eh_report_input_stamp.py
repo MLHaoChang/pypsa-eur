@@ -74,6 +74,7 @@ def test_never_current_by_default(project):  # noqa: F811
         {**stamp, "version": -1},
         {**stamp, "recipe": "network_fingerprint"},
         {**stamp, "digest": ""},
+        {**stamp, "digest": 123},
         "v2:abc",
     ):
         assert (
