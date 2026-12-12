@@ -2464,26 +2464,26 @@ def _lole_row(inp: _Inputs) -> dict:
             verdict = "warn"
             why += f"; the reliability study did not certify a pass ({payload.get('verdict')})"
         if held:
-            # DC COH 03 (GK A 51): both measures in plain words, the expected
-            # shortfall against the goal first, then each pocket's bound as
-            # hours of that expectation the study did not resolve.
+            # DC COH 03 (GK A 51): both measures in plain words, one sentence
+            # each: the expected shortfall against the goal first, then each
+            # pocket's bound as hours of that expectation the study did not resolve.
             fb = payload["feeder_bound"]
             where = "within" if hi <= limit else ("above" if lo > limit else "around")
-            why += (f"; expected shortfall {mean:.3g} h/yr (CI {lo:.3g} to {hi:.3g} h/yr) is {where} "
-                    f"the {limit:g} h/yr goal")
-            for i, p in enumerate(fb.get("pockets") or []):
-                why += (f"{', and' if i else ', but'} {', '.join(map(str, p.get('buses') or []))} behind "
+            why += (f"; expected shortfall {mean:.3g} h/yr is {where} the {limit:g} h/yr goal, "
+                    f"with a CI of {lo:.3g} to {hi:.3g} h/yr")
+            for p in fb.get("pockets") or []:
+                why += (f"; {', '.join(map(str, p.get('buses') or []))} behind "
                         f"{', '.join(map(str, p.get('feeders') or []))} could add up to "
                         f"{_num(p.get('bound_h_per_year')) or 0.0:.3g} h/yr the study did not resolve")
+    # DC COH 03: a horizon summed from snapshot weights carries float noise
+    # (4.000000000000004); it is a count of years, read as one.
+    years = round(years, 6)
     return _row("lole", req, limit=limit, unit="h/yr", source=source,
-                # DC COH 03: a horizon summed from snapshot weights carries float
-                # noise (4.000000000000004); it is a count of years, read as one.
                 project_value={"lole_h_per_year": round(mean, 4),
                                "ci_h_per_year": None if hi is None else [round(lo, 4), round(hi, 4)],
-                               "horizon_years": round(years, 6)},
+                               "horizon_years": years},
                 verdict=verdict, assumed=assumed,
-                note=(f"Monte-Carlo LOLE annualised over {round(years, 6):g} modelled "
-                      f"year{'' if round(years, 6) == 1 else 's'}; {why}"),
+                note=f"Monte-Carlo LOLE annualised over {years:g} modelled year{'' if years == 1 else 's'}; {why}",
                 section="scenarios", target=target)
 
 

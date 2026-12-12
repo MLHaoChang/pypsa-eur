@@ -127,6 +127,19 @@ describe('headline (§5.5)', () => {
     expect(headline(rv, report())).toMatch(/^Not decided\. The IT bus, behind the F, could add up to 5\.0 h\/yr that the study did not resolve/)
   })
 
+  it('two feeders without data: one plural sentence, never a split possessive', () => {
+    const rv = review({ verdict: 'inconclusive', mc_lole_h_per_year: 0, target_lole_h: 3,
+      feeder_bound: { pockets: [{ buses: ['crit'], feeders: ['fa', 'fb'], no_data: ['fa', 'fb'],
+        bound_h_per_year: 8760 }], chained: [] } })
+    expect(headline(rv, report())).toMatch(/\. The outage rates of the Fa and the Fb are not known, so they are taken as always out\. Outage data for them, /)
+  })
+
+  it('under or over is read on the figure as shown', () => {
+    const rv = review({ verdict: 'inconclusive', mc_lole_h_per_year: 3.04, target_lole_h: 3,
+      feeder_bound: { pockets: [{ buses: ['it_bus'], feeders: ['f'], bound_h_per_year: 5 }], chained: [] } })
+    expect(headline(rv, report())).toMatch(/^Not decided: about 3\.0 h\/yr of shortfall expected, under the 3 h\/yr goal\. /)
+  })
+
   it('an expected figure over the goal says over, not under', () => {
     const rv = review({ verdict: 'inconclusive', mc_lole_h_per_year: 4, target_lole_h: 3,
       feeder_bound: { pockets: [{ buses: ['it_bus'], feeders: ['f'], bound_h_per_year: 5 }], chained: [] } })

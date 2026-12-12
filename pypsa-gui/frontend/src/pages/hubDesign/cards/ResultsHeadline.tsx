@@ -186,6 +186,8 @@ export function ReliabilityBullet({ lole, target, ci: range, stale, freshnessUnk
   // The goal is the user's own number: written as the tile's basis writes it ("the goal is 3 h/yr").
   const goalWords = (v: number) => `${Number(v.toPrecision(6))} h/yr`
   const pass = target != null && lole <= target
+  // A goal near the axis start: its tick takes the unit, the 0 tick steps aside.
+  const goalNearZero = target != null && target / top < 0.2
   // A range that rounds to one value says nothing: it is left out, line and words.
   const ci = range && words(range[0]) !== words(range[1]) ? range : null
   const title = target != null
@@ -234,10 +236,10 @@ export function ReliabilityBullet({ lole, target, ci: range, stale, freshnessUnk
             second figure reads as the goal. The 0 tick carries the axis unit (UX #1342);
             a goal near zero drops it, and the goal tick carries the unit instead. */}
         <div data-testid="hub-results-reliability-ticks" className="relative mt-1 h-3" aria-hidden="true" style={CHART_TICK}>
-          {(target == null || target / top >= 0.2) && <span className="absolute left-0">0 h/yr</span>}
+          {!goalNearZero && <span className="absolute left-0">0 h/yr</span>}
           {target != null && (
             <span data-testid="hub-results-reliability-goal-tick"
-              className={`absolute whitespace-nowrap ${target / top < 0.2 ? '' : '-translate-x-1/2'}`}
+              className={`absolute whitespace-nowrap ${goalNearZero ? '' : '-translate-x-1/2'}`}
               style={{ left: x(target) }}>Goal {goalWords(target)}</span>
           )}
         </div>
