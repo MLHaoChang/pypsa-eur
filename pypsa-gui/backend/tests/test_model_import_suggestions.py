@@ -8,14 +8,12 @@ import json
 import pypsa
 import pytest
 
-from tests.test_model_import import (  # noqa: F401 - fixtures
-    _dir,
-    _files,
-    _kind,
-    _preview,
-    fake,
-    store,
-)
+from tests import test_model_import as _mi
+from tests.test_model_import import _dir, _files, _kind, _preview
+
+# The import tests' fixtures, shared as module names so pytest finds them here.
+fake = _mi.fake
+store = _mi.store
 
 SUGGEST = ("m.fake", b"suggest")
 
@@ -83,7 +81,10 @@ def test_an_accepted_suggestion_is_applied_and_recorded(client, _auth_db, fake, 
     marked = provenance.get(n, "Generator", "G1")
     assert set(marked) == {"p_min_pu", "committable"}
     assert marked["p_min_pu"]["status"] == "customised"
-    assert marked["p_min_pu"]["source"] == "Fake Min Stable (suggestion accepted at import)"
+    assert (
+        marked["p_min_pu"]["source"]
+        == "Fake Min Stable (suggestion accepted at import)"
+    )
     assert provenance.get(base, "Generator", "G1") == {}
     for frame in ("generators", "storage_units", "buses", "lines"):
         mine, theirs = getattr(n, frame), getattr(base, frame)
@@ -114,7 +115,7 @@ def test_an_accepted_suggestion_is_applied_and_recorded(client, _auth_db, fake, 
 def test_nothing_accepted_applies_nothing(client, _auth_db, fake, store):
     _, session_local = _auth_db
     body = _preview(client, SUGGEST).json()
-    for raw in (None, "", "[]"):
+    for raw in (None, "", "  ", "[]"):
         r = _import(client, SUGGEST, sha=body["sha256"], raw=raw, name=f"None {raw!r}")
         assert r.status_code == 201, r.text
         stored = json.loads(
@@ -197,3 +198,13 @@ def test_a_real_duplicate_is_refused_not_merged(client, fake, store):
     r = _import(client, SUGGEST, sha=body["sha256"], accepted=[g1["id"], g1["id"]])
     assert r.status_code == 422 and _kind(r) == "import_suggestions_invalid"
     assert "twice" in r.json()["detail"]["message"]
+
+
+def test_exactly_the_cap_is_read_and_checked_not_refused_as_too_many(
+    client, fake, store
+):
+    body = _preview(client, SUGGEST).json()
+    ids = [f"{i:016x}" for i in range(500)]
+    r = _import(client, SUGGEST, sha=body["sha256"], accepted=ids)
+    # Read as 500 ids, none of which this import makes: a changed preview, not a 422.
+    assert r.status_code == 409 and _kind(r) == "import_suggestion_changed"
