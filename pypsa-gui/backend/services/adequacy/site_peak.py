@@ -424,7 +424,7 @@ def peak_check(n, island: dict | None, *, unset: dict[str, list[str]] | None = N
     are at the binding hour; ``peak_mw`` is the period's highest load and
     ``energized_max_mw`` its highest energized import. An empty list when the
     network has no import Link (an island-only site has no connection to check)."""
-    from services.adequacy.energization import energized_links
+    from services.adequacy.energization import energization_mw, energized_links
 
     links = import_links(n)
     if not links:
@@ -435,6 +435,7 @@ def peak_check(n, island: dict | None, *, unset: dict[str, list[str]] | None = N
     eff = {l: float(n.links.at[l, "efficiency"]) for l in links}
     energized = {l: _energized(n, l) for l in links}
     total_e = sum(energized.values())
+    sched = {l: energization_mw(n, l) for l in links if l in scheduled}
     delivered = sum(energized[l] * eff[l] for l in links)
     cap0 = delivered + firm_mw
     hours = _snapshot_hours(n)
@@ -463,7 +464,14 @@ def peak_check(n, island: dict | None, *, unset: dict[str, list[str]] | None = N
         missing = list((unset or {}).get(label, []))
         firm = [{"source": "gensets", "mw": firm_mw, "rule": rule},
                 {"source": "ride-through batteries", "mw": float(shave[j]), "rule": bess_rule}]
+        sched_t = None
+        if sched and all(e is not None and np.isfinite(e[t]) for e in sched.values()):
+            sched_t = float(sum(max(float(e[t]), 0.0) for e in sched.values()))
+        # Why the limit sits below the schedule: the Links' own rating × p_max_pu(t).
+        below = sched_t is not None and e_t < sched_t - 1e-9
         out.append({"period": label, "binding_snapshot": snapshot_words(snaps[t]),
+                    "binding_when": snapshot_words(snaps[t], period=label if len(_periods(n)) > 1 else None),
+                    "schedule_mw": sched_t, "below_schedule": below,
                     "load_mw": float(load[t]),
                     "energized_mw": e_t,
                     "efficiency": float(delivered[t]) / e_t if e_t > 0 else min(eff.values()),
@@ -477,14 +485,19 @@ def peak_check(n, island: dict | None, *, unset: dict[str, list[str]] | None = N
     return out
 
 
-def snapshot_words(snap) -> str:
+def snapshot_words(snap, period: str | None = None) -> str:
     """A snapshot as ISO date and minute ("2030-07-07 13:00"); a multi-period
     ``(period, timestamp)`` snapshot gives its timestamp (DC walkthrough 02:
-    never the tuple's Python text)."""
+    never the tuple's Python text). With ``period`` (a multi-period network) it
+    reads "period 2027, 15 Jan 00:00 (weather year 2030)", so the weather-year
+    date is never taken for the period's year."""
     ts = snap[-1] if isinstance(snap, tuple) else snap
     if not isinstance(ts, (pd.Timestamp, np.datetime64, datetime.datetime)):
         return str(ts)   # an integer or text snapshot index (GK A D3)
-    return pd.Timestamp(ts).strftime("%Y-%m-%d %H:%M")
+    ts = pd.Timestamp(ts)
+    if period is not None:
+        return f"period {period}, {ts.day} {ts.strftime('%b %H:%M')} (weather year {ts.year})"
+    return ts.strftime("%Y-%m-%d %H:%M")
 
 
 def describe(row: dict) -> str:
@@ -498,5 +511,9 @@ def describe(row: dict) -> str:
     firm = "".join(
         f" plus {'an unknown amount' if f['mw'] != f['mw'] else format(f['mw'], 'g') + ' MW'} "
         f"of firm {f['source']} ({f['rule']})" for f in sources)
-    return (f"the {row['energized_mw']:g} MW energized import{shown}{firm} "
+    why = ""
+    if row.get("below_schedule") and row.get("schedule_mw") is not None:
+        why = (f" (the {row['period']} non-firm envelope, below the "
+               f"{row['schedule_mw']:g} MW schedule)")
+    return (f"the {row['energized_mw']:g} MW energized import{why}{shown}{firm} "
             f"= {row['cap_mw']:.4g} MW")

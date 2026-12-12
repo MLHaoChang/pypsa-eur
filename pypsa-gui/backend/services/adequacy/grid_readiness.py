@@ -530,7 +530,7 @@ def _peak_rows(inp: _Inputs) -> list[dict]:
         if loss is not None and abs(float(loss["value"]) - r["efficiency"]) > 1e-9:
             loss_src += (f"; the network's {r['efficiency']:.4g} is used, not the ledger's "
                          f"{float(loss['value']):.4g} (the Link was edited)")
-        notes = [f"{r['period']}: binding hour {r['binding_snapshot']}, hourly-mean load "
+        notes = [f"{r['period']}: binding hour {r.get('binding_when', r['binding_snapshot'])}, hourly-mean load "
                  f"{r['load_mw']:.4g} MW against {describe(r)} (checked hour by hour; the period's "
                  f"peak is {r['peak_mw']:.4g} MW)",
                  "energization schedule" if r["scheduled"] else "no energization schedule: the connection's capacity",
