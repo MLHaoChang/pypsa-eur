@@ -25,7 +25,10 @@ def test_2027_limit_is_the_envelope_below_the_schedule(row):
     assert row["energized_mw"] == pytest.approx(15.0)
     assert row["schedule_mw"] == pytest.approx(25.0)
     text = describe(row)
-    assert "15 MW energized import (the 2027 non-firm envelope, below the 25 MW schedule)" in text
+    assert (
+        "15 MW energized import (the 2027 non-firm envelope, below the 25 MW schedule)"
+        in text
+    )
 
 
 def test_binding_hour_is_labelled_by_period(row):
@@ -36,5 +39,8 @@ def test_binding_hour_is_labelled_by_period(row):
 
 def test_snapshot_words_period_label():
     ts = pd.Timestamp("2030-01-15 00:00")
-    assert snapshot_words((2027, ts), period="2027") == "period 2027, 15 Jan 00:00 (weather year 2030)"
+    assert (
+        snapshot_words((2027, ts), period="2027")
+        == "period 2027, 15 Jan 00:00 (weather year 2030)"
+    )
     assert snapshot_words((2027, ts)) == "2030-01-15 00:00"
