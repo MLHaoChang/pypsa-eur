@@ -25,8 +25,8 @@
  * full, data-centre hub only (template-e2e 31): after the goal steps it runs the dispatch solve from Results > Summary,
  *        runs the Grid study and reads the PCC compliance table of the Grid code tab, edits an asset in an Expert
  *        panel and reads it back, and last re-imports the input workbook exported above as a new project (the
- *        new project opens, so it goes last). The investment case is not walked: the hub offers no
- *        working path to its NPV (.scratch/dc-template-coherence-2026-12-10/issues/01).
+ *        new project opens, so it goes last). After the dispatch solve it runs the investment case and the business
+ *        case from the GPU-cloud preset with DEMO prices to a project NPV, then a negative control (coherence 19 AC4).
  * No model, no paid inference (chat is out of scope, KEY-LATER-1).
  */
 import path from 'node:path'
@@ -106,6 +106,78 @@ async function openResultsTab(ctx, group, label) {
   await page.getByText(label, { exact: true }).locator('visible=true').first().click()
 }
 
+/** DEMO values for the business-case journey only (owner decision DCBC-REV-PRICE-1): illustrative, never a
+ *  preset, fixture or template value. The revenue price is the one cell a user types; the cost cells are typed only
+ *  while the preset leaves them empty (coherence 19b fills them), so the journey reaches an NPV either way. */
+const DEMO = {
+  revenue: { 'GPU-hours': 2.75 },  // DEMO price per GPU-hour, inside the preset's public hint range
+  empty: {  // DEMO cost cells, typed only when empty
+    'Quantity, Facility, shell and M&E': 10,
+    'Quantity, IT hardware': 6000,
+    'Price, IT hardware': 30000,
+    'Price, Staff': 8,
+    'Price, Network and bandwidth': 4,
+  },
+}
+
+/** The investment case from Results > Commercial & finance, then the business case: apply the GPU-cloud preset,
+ *  type the DEMO prices, save, run, and read the project NPV (`bc-kpi-project_npv`). The deliberate break is the
+ *  negative control: kW per GPU set to 0 must be refused with the validator's own words before anything runs. */
+async function investmentAndBusinessCase(ctx) {
+  const { page } = ctx
+  const tab = name => page.getByRole('tab', { name, exact: true })
+  await L.step(ctx, 'Investment case: run it from Results > Commercial & finance', async () => {
+    await openResultsTab(ctx, 'commercial', 'Investment case')
+    await tab('Investment case').click()
+    const panel = page.getByTestId('ic-run-panel').last()
+    await panel.getByTestId('ic-run').click()
+    await page.getByTestId('ic-headline-npv_at_wacc').last().waitFor({ timeout: 600000 })
+  })
+  await L.step(ctx, 'Business case: the GPU-cloud preset fills kW per GPU as Assumed', async () => {
+    await tab('Business case').click()
+    await page.getByLabel('Preset variant').selectOption('gpu_cloud')
+    await page.getByRole('button', { name: 'Apply preset' }).click()
+    const replace = page.getByRole('button', { name: 'Replace', exact: true })
+    if (await replace.isVisible().catch(() => false)) await replace.click()
+    await page.getByText('Preset applied. Review the lines, then save.').waitFor()
+    assert.equal(await page.getByTestId('bc-kw-provenance').innerText(), 'Assumed')
+    assert.ok(Number(await page.getByLabel('kW per GPU').inputValue()) > 0, 'the preset left kW per GPU empty')
+  })
+  await L.step(ctx, 'Business case: type the DEMO revenue price, save, run, and the project NPV shows', async () => {
+    for (const [line, price] of Object.entries(DEMO.revenue)) await page.getByLabel(`Price, ${line}`).fill(String(price))
+    for (const [label, v] of Object.entries(DEMO.empty)) {
+      const cell = page.getByLabel(label, { exact: true })
+      if ((await cell.count()) && !(await cell.inputValue())) await cell.fill(String(v))
+    }
+    await page.getByRole('button', { name: 'Save the lines' }).click()
+    await page.getByText('Lines saved.').waitFor({ timeout: 30000 })
+    await page.getByTestId('bc-run-button').click()
+    const npv = page.getByTestId('bc-kpi-project_npv')
+    await npv.waitFor({ timeout: 600000 })
+    const text = (await npv.innerText()).replace(/\s+/g, ' ')
+    assert.ok(/\d/.test(text) && !/Not established/i.test(text), `the project NPV is not established: ${text}`)
+    await L.shot(ctx, 'business-case-npv')
+  })
+  // Negative control (GK B P5): a deliberate break must fail with its specific refusal, every full run. If the
+  // refusal is removed, the save goes through and this step reports.
+  await L.step(ctx, 'control: kW per GPU 0 is refused "kW per GPU: enter a number above 0." and nothing is saved', async () => {
+    const field = page.getByLabel('kW per GPU')
+    const kept = await field.inputValue()
+    await field.fill('0')
+    await page.getByRole('button', { name: 'Save the lines' }).click()
+    const refusal = page.getByTestId('bc-kw-refusal')
+    const shown = await refusal.waitFor({ timeout: 30000 }).then(() => true, () => false)
+    assert.ok(shown, 'control: the deliberate break (kW per GPU 0) was not refused')
+    assert.equal(await refusal.innerText(), 'kW per GPU: enter a number above 0.')
+    assert.equal(await page.getByText('Lines saved.').count(), 0, 'control: the refused value was saved')
+    // Leave the case as it was and the page clean, so the next steps start as they do without these.
+    await field.fill(kept)
+    await page.getByRole('button', { name: 'Save the lines' }).click()
+    await page.getByText('Lines saved.').waitFor({ timeout: 30000 })
+    await page.reload()
+  })
+}
+
 async function extraJourneys(ctx, t, projectName) {
   const { page } = ctx
   // The campus file reads the hour-by-hour dispatch solve. On a hub the header Run is the reliability study, and the
@@ -125,6 +197,9 @@ async function extraJourneys(ctx, t, projectName) {
     // Either way the step ends solved: a missing button must not let it pass unchecked.
     await page.getByText(/Solve:\s*solved/).first().waitFor({ timeout: 60000 })
   })
+
+  // 1b. Investment case, then the business case from the data-centre preset to a project NPV (coherence 19 AC4).
+  await investmentAndBusinessCase(ctx)
 
   // 2. Grid study: run it, then the Grid code tab shows the PCC compliance table.
   await L.step(ctx, 'Grid study: run it, the Grid code table shows PCC compliance', async () => {

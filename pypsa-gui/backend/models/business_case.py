@@ -207,6 +207,28 @@ class Hint(BaseModel):
         return self
 
 
+class CaseDefault(BaseModel):
+    """A case-level run parameter a preset fills (coherence 19 AC3: kW per GPU), with its
+    source, unit and range. Always `assumed`, like a line's pack default; the user's
+    edit of the value drops it (it is then stated)."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True, allow_inf_nan=False)
+
+    value: Finite
+    unit: str = Field(min_length=1)
+    source: str = Field(min_length=1)
+    source_year: int
+    range_low: Finite
+    range_high: Finite
+    status: Literal["assumed"] = "assumed"
+
+    @model_validator(mode="after")
+    def _in_range(self) -> CaseDefault:
+        if not self.range_low <= self.value <= self.range_high:
+            raise ValueError("the default lies outside its own range")
+        return self
+
+
 class PresetRule(BaseModel):
     """What a preset's revenue row owns (G7, G-C3, G-C4). Written by the preset, read-only."""
 
