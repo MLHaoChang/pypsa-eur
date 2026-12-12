@@ -1452,3 +1452,18 @@ def test_an_extra_export_beside_the_requested_one_is_partial(env):
     _export("html", name="other.html")
     verdict = outcomes.project_write(note)
     assert (verdict["outcome"], verdict["reason"]) == ("partial", "extra_edits")
+
+
+@pytest.mark.parametrize("refused", [False, True])
+def test_a_moved_clock_of_another_export_reads_uncertain_with_its_reason(env, refused):
+    _study(env)
+    _export("docx", name="elsewhere.docx", data=_docx())
+    args = {"project": PROJECT, "study_id": SID, "format": "pdf" if refused else "docx"}
+    note = outcomes.note_write("generate_study_report", args)
+    assert bool(note.get("refused")) is refused
+    time.sleep(0.01)
+    if not refused:
+        _assemble(env)  # a fresh report, so the uploads verdict is the answer
+    _export("docx", name="elsewhere.docx", data=_docx())  # moves its clock
+    verdict = outcomes.project_write(note)
+    assert (verdict["outcome"], verdict["reason"]) == UNC
