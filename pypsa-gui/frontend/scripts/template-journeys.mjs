@@ -304,10 +304,13 @@ async function journey(t) {
       // The sidebar's Results row, not the canvas's "Results · Run a simulation to enable" pill; its section can
       // start collapsed on a longer template.
       const group = page.getByTestId('results-group-capacity')
-      if (!(await group.isVisible())) {
-        const row = page.getByTestId('sidebar-group-results').getByText('Results', { exact: true })
-        if (!(await row.isVisible())) await page.getByTestId('sidebar-section-results').click()
-        await row.click()
+      // The sidebar settles after the mode switch: open its Results section only while the row is still missing
+      // (a click on an already-open section would close it), and look again after each try.
+      const row = page.getByTestId('sidebar-group-results').getByText('Results', { exact: true })
+      for (let i = 0; i < 6 && !(await group.isVisible()); i++) {
+        if (await row.isVisible()) await row.click({ timeout: 3000 }).catch(() => {})
+        else await page.getByTestId('sidebar-section-results').click({ timeout: 3000 }).catch(() => {})
+        await page.waitForTimeout(500)
       }
       await group.click()
       await page.getByText('Operation', { exact: true }).locator('visible=true').first().click()
