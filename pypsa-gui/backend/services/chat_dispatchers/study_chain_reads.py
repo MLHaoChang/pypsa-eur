@@ -65,7 +65,7 @@ def get_fmeca(top: int | None = None) -> dict:
             detail={
                 "error_kind": "invalid_tool_args",
                 "message": f"top must be a whole number from {FMECA_TOP_MIN} to "
-                f"{FMECA_TOP_MAX}, not {top!r}.",
+                f"{FMECA_TOP_MAX}, not {top}.",
             },
         )
     active_project()  # the active project's access check, as every project read runs it
