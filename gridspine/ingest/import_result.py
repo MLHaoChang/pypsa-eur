@@ -32,7 +32,12 @@ Rules every importer keeps:
 - **Hints.** An importer that suspects a value is wrong ("likely kV, not V")
   adds a ``Suggestion`` with ``by="importer"``; the assistant adds its own
   with ``by="assistant"``. Suggestions are proposals the user accepts or
-  rejects in the preview: an importer never applies its own suggestion.
+  rejects in the preview: an importer never applies its own suggestion. A
+  suggestion with a ``change`` (component, network name, static attributes)
+  can be accepted; ``apply_suggestions`` applies accepted ones all or nothing
+  and moves each to ``report.applied`` with the values it replaced and the
+  rows it ``resolves``, so nothing the importer disclosed disappears. A
+  suggestion without a ``change`` is advice only.
 
 Engine cage (owner ruling, 2026-11-17): ``gridspine/ingest/*_import.py`` are
 the only modules outside ``producers/`` allowed to import ``pypsa``, because
@@ -371,12 +376,12 @@ def apply_suggestions(result: ImportResult, ids: Sequence[str]) -> None:
     change is checked against the network before any value is set: the
     component and the name exist; each attribute is a static column whose
     type fits the value, a number is finite, and no time series for that
-    asset would override it; unit commitment is not turned on for an
-    extendable asset; a minimum per-unit output stays within [0, the maximum];
-    and each ``resolves`` row is in the report. Then the values are set, each
-    suggestion moves to ``applied`` with the values it replaced and the rows
-    it resolved. A refusal raises ``ImportFormatError`` and leaves the network
-    and the report as they were.
+    asset would override it; unit commitment and an extendable capacity do
+    not end up together; a minimum per-unit output stays within [0, the
+    maximum]; and each ``resolves`` row is in the report. Then the values are
+    set, and each suggestion moves to ``applied`` with the values it replaced
+    and the rows it resolved. A refusal raises ``ImportFormatError`` and
+    leaves the network and the report as they were.
     """
     report = result.report
     by_id = {s.id: s for s in report.suggestions}
@@ -388,12 +393,11 @@ def apply_suggestions(result: ImportResult, ids: Sequence[str]) -> None:
                 "A chosen suggestion is not one this import makes; preview the files again."
             )
         if s.change is None:
-            raise ImportFormatError(
-                f"The suggestion for {s.target} ({s.parameter}) is advice only and cannot be applied."
-            )
+            raise _cannot(s, "it is advice only")
         chosen.append(s)
-    edits: list[tuple[Any, str, str, Any]] = []
+    edits: list[_Edit] = []
     done: list[Applied] = []
+    claimed: set[str] = set()
     for s in chosen:
         df, name = _check_change(result.network, s, edits)
         unmapped = [u for u in report.unmapped if u.source_item in s.resolves]
@@ -401,19 +405,38 @@ def apply_suggestions(result: ImportResult, ids: Sequence[str]) -> None:
         found = {u.source_item for u in unmapped} | {_assumed_key(a) for a in assumed}
         missing = [row for row in s.resolves if row not in found]
         if missing:
-            raise ImportFormatError(
-                f"The suggestion for {s.target} replaces {missing[0]!r}, which this import does not list."
-            )
+            raise _cannot(s, f"the import does not list {missing[0]!r}, which it replaces")
+        # A row two accepted suggestions both resolve is disclosed once, with the first.
+        unmapped = [u for u in unmapped if u.source_item not in claimed]
+        assumed = [a for a in assumed if _assumed_key(a) not in claimed]
+        claimed.update(s.resolves)
         before = {attr: _plain(df.at[name, attr]) for attr in s.change["attrs"]}
         done.append(Applied(s, before, unmapped, assumed))
-    for df, name, attr, value in edits:
-        df.loc[name, attr] = value
-    gone = {row for s in chosen for row in s.resolves}
-    report.unmapped = [u for u in report.unmapped if u.source_item not in gone]
-    report.assumed = [a for a in report.assumed if _assumed_key(a) not in gone]
+    for e in edits:
+        e.table.loc[e.name, e.attr] = e.value
+    report.unmapped = [u for u in report.unmapped if u.source_item not in claimed]
+    report.assumed = [a for a in report.assumed if _assumed_key(a) not in claimed]
     picked = {s.id for s in chosen}
     report.suggestions = [s for s in report.suggestions if s.id not in picked]
     report.applied.extend(done)
+
+
+@dataclass(frozen=True)
+class _Edit:
+    """One value ``apply_suggestions`` will set once every change has passed."""
+
+    table: Any
+    name: str
+    attr: str
+    value: Any
+
+
+def _cannot(s: Suggestion, why: str, detail: str = "") -> ImportFormatError:
+    """A refusal that leads with the suggestion in plain words; the engine names follow."""
+    tail = f" ({detail})" if detail else ""
+    return ImportFormatError(
+        f"The suggestion for {s.target} ({s.parameter}) cannot be applied: {why}{tail}."
+    )
 
 
 def _assumed_key(a: Assumed) -> str:
@@ -421,50 +444,45 @@ def _assumed_key(a: Assumed) -> str:
 
 
 def _plain(value: Any) -> Any:
-    """A table cell as a plain JSON value (numpy scalars have ``item``)."""
-    return value.item() if hasattr(value, "item") else value
+    """A table cell as a JSON value: a numpy scalar as Python, a missing number as None."""
+    value = value.item() if hasattr(value, "item") else value
+    if isinstance(value, float) and not math.isfinite(value):
+        return None
+    return value
 
 
-def _check_change(network: Any, s: Suggestion, edits: list) -> tuple[Any, str]:
-    """Refuse a change the network cannot take as it stands; queue its edits."""
+def _check_change(network: Any, s: Suggestion, edits: list[_Edit]) -> tuple[Any, str]:
+    """Refuse a change the network cannot take as it stands; else queue its edits."""
     component, name = s.change["component"], s.change["name"]
     attrs = s.change["attrs"]
+    where = f"{component} {name!r}"
     try:
         comp = network.components[component]
     except (KeyError, AttributeError):
         comp = None
     if comp is None or comp.name != component:
-        raise ImportFormatError(
-            f"The suggestion for {s.target} names an unknown kind of asset ({component})."
-        )
+        raise _cannot(s, "it names an unknown kind of asset", component)
     df, dynamic = comp.static, comp.dynamic
     if name not in df.index:
-        raise ImportFormatError(
-            f"The suggestion for {s.target} names {component} {name!r}, which the network does not hold."
-        )
+        raise _cannot(s, "the network does not hold that asset", where)
     for attr, value in attrs.items():
         if attr not in df.columns or not _fits(df[attr].dtype, value):
-            raise ImportFormatError(
-                f"The suggestion for {s.target} sets {component} {name!r} {attr!r}, "
-                f"which cannot take {value!r}."
-            )
+            raise _cannot(s, f"that asset cannot take {value!r} there", f"{where} {attr}")
         if attr in dynamic and name in dynamic[attr].columns:
-            raise ImportFormatError(
-                f"The suggestion for {s.target} sets {component} {name!r} {attr!r}, "
-                "which a time series already sets."
-            )
-        if any(e[0] is df and e[1] == name and e[2] == attr for e in edits):
-            raise ImportFormatError(
-                f"Two chosen suggestions change {component} {name!r} {attr!r}; choose one."
-            )
-    extendable = attrs.get(
-        "p_nom_extendable",
-        "p_nom_extendable" in df.columns and bool(df.at[name, "p_nom_extendable"]),
-    )
-    if attrs.get("committable") is True and extendable:
-        raise ImportFormatError(
-            f"The suggestion for {s.target} turns on unit commitment for {component} "
-            f"{name!r}, whose capacity is extendable."
+            raise _cannot(s, "a time series already sets that value", f"{where} {attr}")
+        if any(e.table is df and e.name == name and e.attr == attr for e in edits):
+            raise _cannot(s, "another chosen suggestion changes the same value; choose one", f"{where} {attr}")
+
+    def after(attr: str) -> bool:
+        if attr in attrs:
+            return bool(attrs[attr])
+        return attr in df.columns and bool(df.at[name, attr])
+
+    if ("committable" in attrs or "p_nom_extendable" in attrs) and after("committable") and after("p_nom_extendable"):
+        raise _cannot(
+            s,
+            "unit commitment and an extendable capacity do not go together",
+            f"{where} committable, p_nom_extendable",
         )
     if "p_min_pu" in attrs:
         low = attrs["p_min_pu"]
@@ -474,11 +492,12 @@ def _check_change(network: Any, s: Suggestion, edits: list) -> tuple[Any, str]:
             if "p_max_pu" in dynamic and name in dynamic["p_max_pu"].columns:
                 high = min(high, dynamic["p_max_pu"][name].min())
         if not 0 <= low <= (1.0 if high is None else high):
-            raise ImportFormatError(
-                f"The suggestion for {s.target} sets {component} {name!r} p_min_pu "
-                f"to {low!r}, outside [0, its maximum {high!r}]."
+            raise _cannot(
+                s,
+                f"the minimum output {low!r} is outside 0 to the maximum {_plain(high)!r}",
+                f"{where} p_min_pu",
             )
-    edits.extend((df, name, attr, value) for attr, value in attrs.items())
+    edits.extend(_Edit(df, name, attr, value) for attr, value in attrs.items())
     return df, name
 
 

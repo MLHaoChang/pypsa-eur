@@ -909,3 +909,52 @@ def test_apply_refuses_an_id_the_import_does_not_make():
     result = _result(_applicable())
     with pytest.raises(ImportFormatError, match="preview the files again"):
         ir.apply_suggestions(result, ["0" * 16])
+
+
+def test_a_refusal_leads_in_plain_words_and_names_the_engine_value():
+    s = _applicable()
+    result = _result(s)
+    result.network.generators_t.p_min_pu["G1"] = [0.1, 0.1]
+    with pytest.raises(ImportFormatError) as err:
+        ir.apply_suggestions(result, [s.id])
+    assert str(err.value) == (
+        "The suggestion for G1 (minimum stable level) cannot be applied: "
+        "a time series already sets that value (Generator 'G1' p_min_pu)."
+    )
+
+
+def test_making_a_committable_asset_extendable_is_refused():
+    s = _applicable(change=_gen_change(p_nom_extendable=True), resolves=[])
+    result = _result(s, committable=True)
+    before, frames = result.report.to_dict(), _frames(result.network)
+    with pytest.raises(ImportFormatError, match="extendable"):
+        ir.apply_suggestions(result, [s.id])
+    assert result.report.to_dict() == before
+    _same_frames(frames, _frames(result.network))
+
+
+def test_turning_unit_commitment_off_on_an_extendable_asset_is_allowed():
+    s = _applicable(change=_gen_change(committable=False), resolves=[])
+    result = _result(s, committable=True, p_nom_extendable=True)
+    ir.apply_suggestions(result, [s.id])
+    assert not result.network.generators.loc["G1", "committable"]
+
+
+def test_a_missing_old_value_is_kept_as_none():
+    s = _applicable(change=_gen_change(efficiency=0.4), resolves=[])
+    result = _result(s)
+    result.network.generators.loc["G1", "efficiency"] = float("nan")
+    ir.apply_suggestions(result, [s.id])
+    assert result.report.applied[0].before == {"efficiency": None}
+    json.dumps(result.report.to_dict(), allow_nan=False)
+
+
+def test_a_row_two_accepted_suggestions_resolve_is_disclosed_once():
+    a = _applicable()
+    b = dataclasses.replace(_g2(), resolves=a.resolves)
+    result = _result(a, b)
+    ir.apply_suggestions(result, [a.id, b.id])
+    first, second = result.report.applied
+    assert [u.source_item for u in first.resolved_unmapped] == list(a.resolves)
+    assert second.resolved_unmapped == []
+    assert [u.source_item for u in result.report.unmapped] == ["Switched shunt 7"]

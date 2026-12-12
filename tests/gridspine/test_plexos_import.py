@@ -1076,3 +1076,16 @@ def test_min_stable_of_an_extendable_generator_is_advice_only():
         (s,) = conv.r.suggestions
         assert (s.change is None) is extendable
         assert ("extendable" in s.why) is extendable
+
+
+def test_min_stable_change_names_the_asset_as_the_network_does():
+    # GK A G7: PLEXOS names are unique per class and generators are added first, so
+    # no Generator is renamed in a real file; the hydro case is in test_plexos_timeseries.
+    conv = _Converter(build([]), {}, import_result.ImportReport("plexos", ["x"]))
+    conv._offer_min_stable(
+        ("Generator", "G"), "Generator", "G (Generator)", 100.0, 1, {}, 0.4,
+        ["Min Stable Factor"],
+    )
+    (s,) = conv.r.suggestions
+    assert s.target == s.change["name"] == "G (Generator)"
+    assert s.resolves == ("Generator 'G' (Min Stable Factor)",)
