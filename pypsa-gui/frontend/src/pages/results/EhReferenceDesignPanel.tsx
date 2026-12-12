@@ -1348,13 +1348,6 @@ export function EhReferenceDesignPanel() {
       </button>
       {open && (
         <div className="p-3 flex flex-col gap-3">
-          {finishedCue && (
-            <button type="button" data-testid="eh-study-finished-cue"
-              onClick={viewReport}
-              className="self-start px-2.5 py-0.5 rounded-full border border-success/50 bg-bg text-[10px] font-semibold text-success shadow-sm hover:bg-success/10">
-              Study finished — view report
-            </button>
-          )}
           <div className="flex items-center gap-2">
             <GuideButton tourId="eh_study" testId="eh-guide-button" />
             <GuideButton tourId="eh_tagging" testId="eh-tagging-guide-button"
@@ -1591,6 +1584,13 @@ export function EhReferenceDesignPanel() {
                 title="Stops at the next stage boundary; the pack overlay is restored."
               >
                 <Square size={9} /> Abort
+              </button>
+            )}
+            {finishedCue && (
+              <button type="button" role="status" data-testid="eh-study-finished-cue"
+                onClick={viewReport}
+                className="px-2.5 py-0.5 rounded-full border border-success/50 bg-bg text-[10px] font-semibold text-success shadow-sm hover:bg-success/10">
+                Study finished · View report ›
               </button>
             )}
             {study?.status === 'aborted' && (
