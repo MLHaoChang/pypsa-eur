@@ -182,3 +182,12 @@ Rulings recorded by gatekeeper B sessions (B, B2, B3: harness, app backend, inve
 - A stated cause or label (e.g. "non-firm envelope", "no plant") is derived from the values that actually bind at that point, with a test per cause, including the case where two causes apply at once (#2652, te 64 plan).
 - A survivor called "unreachable" or "defensive" stays only if the code path shows it unreachable. A guard on a documented supported state (a schedule hour without a value) gets a test, and a truly dead guard is dropped (#2652, #2632).
 - An export read-back key includes the request's identifying fields as stored in the file (the About asset/class), not only its shape, such as sheet names and row counts (#2632).
+
+## Standing rulings (GK B (95), recorded 2026-12-12)
+
+- A dedup hit that moves a stored file's clock is a change. A read-back that finds no matching file then reads uncertain, never failed (#2656).
+- A store helper that walks every user's entries catches every exception per entry, including OverflowError from a huge-int stamp and RecursionError from nested JSON. One poisoned entry never fails another user's request (#2664).
+- An exemption from a not_via_chat refusal keys on the question form (lead word plus explain word), never on single common words. Imperative and how-to asks are tested as hits (#2664).
+- A gate kept wired to an empty set is pinned per reader with the set monkeypatched non-empty, or it is dropped (#2671).
+- A count or ledger test whose expected value calls the function under test is a mirror. Pin it with literal values (#2671).
+- Each write tool gets its own route-gate test. A lock test on one of three tools leaves the others' route bypass unpinned (#2679).

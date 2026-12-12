@@ -1,0 +1,4 @@
+{"kinds": {
+  "import_preview_unknown": {"surface": "inline", "why": "read_import_preview (GET /api/model-import/preview/{sha256}) has no live preview of that sha for this user: expired (30 minutes), never made, malformed or another user's, all one 404 body. The assistant says the preview has expired and asks the user to preview again, then ask."},
+  "import_preview_unreadable": {"surface": "inline", "why": "The stored copy of this preview exists but cannot be read or parsed (409, logged). The assistant asks the user to preview again, then ask; it never reads it as unknown."}
+}}

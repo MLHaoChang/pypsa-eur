@@ -426,6 +426,7 @@ def test_the_endpoint_list_covers_every_series_endpoint():
     aggregates.add("/co2_limit")
     # FMECA worksheet (DC chain 16): a table of failure modes and its workbook.
     aggregates.update({"/fmeca", "/fmeca.xlsx"})
+    aggregates.add("/running_study")  # te 59 item 3: which studies run now, not a series
     unclassified = declared - ranged - aggregates
     assert not unclassified, (
         f"unclassified /results endpoints: {sorted(unclassified)} — add each to "

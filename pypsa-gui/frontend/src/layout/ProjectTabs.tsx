@@ -2,6 +2,7 @@ import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Plus, X, FolderOpen, Loader } from 'lucide-react'
 import toast from 'react-hot-toast'
+import { toastBusyStudy } from '../utils/studySwitchToast'
 import { useUIStore } from '../store/uiStore'
 import { projectsApi } from '../api/projects'
 import { appLog } from '../store/simulationStore'
@@ -190,7 +191,7 @@ export default function ProjectTabs() {
           toast.error(`Finish or abort the running solve on '${currentProject}' before switching.`)
           break
         case 'busy-study':
-          toast.error(r.message)
+          toastBusyStudy(r, () => switchTo(target))
           break
         case 'not-found':
           toast.error(`'${target}' no longer exists`)
@@ -281,7 +282,7 @@ export default function ProjectTabs() {
           toast.error(`Finish or abort the running solve on '${currentProject}' before opening another project.`)
           break
         case 'busy-study':
-          toast.error(r.message)
+          toastBusyStudy(r, () => openExisting(target))
           break
         case 'not-found':
           toast.error(`'${target}' no longer exists`)

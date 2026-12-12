@@ -408,41 +408,47 @@ describe('abortRunningSim with a Guided study (template-e2e 25)', () => {
   })
 })
 
-describe('deleteProjectStoppingItsRun (template-e2e 60)', () => {
-  const STUDY = { response: { status: 409, data: { detail: "Cannot delete 'p' while the Guided study is running. Wait for it to finish, or abort it." } } }
+describe('deleteProjectStoppingItsRun (template-e2e 60, 59 item 3)', () => {
+  // Any study, not only the Guided one (template-e2e 59 item 3): a margin loop.
+  const STUDY = { response: { status: 409, data: { detail: 'A margin-loop study is running on \u201cp\u201d. Wait for it to finish, or abort it, then delete the project.' } } }
   const KIDS = { response: { status: 409, data: { detail: { error_kind: 'descendants_exist', message: 'x', descendants: ['k'] } } } }
   const OK = { deleted: ['p'], failed: [] }
+  const IDLE = { study: null, label: null, aborting: false, kind: null, study_id: null, running: [] }
+  const ROW = { study: 'margin_loop', label: 'a margin-loop study', aborting: false, kind: null, study_id: null }
 
   async function setup(stops = true) {
-    const { resultsApi, simulationApi } = await import('../api/simulation')
+    const { resultsApi } = await import('../api/simulation')
     const mod = await import('./projectActions')
     let aborted = false
     const spies = [
-      vi.spyOn(resultsApi, 'getEhStudy').mockImplementation(async () => (
-        { status: aborted && stops ? 'aborted' : 'running' } as never)),
-      vi.spyOn(resultsApi, 'abortEhStudy').mockImplementation(async () => {
+      vi.spyOn(resultsApi, 'getRunningStudy').mockImplementation(async () => (
+        aborted && stops ? IDLE : { ...ROW, aborting: aborted, running: [{ ...ROW, aborting: aborted }] })),
+      vi.spyOn(resultsApi, 'abortStudyAt').mockImplementation(async () => {
         aborted = true
-        return { status: 'x', aborting: true }
+        return { status: 'running', aborting: true }
       }),
-      vi.spyOn(simulationApi, 'getLockStatus').mockResolvedValue({ lock_held: false, worker_alive: false }),
       vi.spyOn(projectsApi, 'delete'),
     ]
     spies.forEach(x => x.mockClear()) // an earlier test's spy on the same method keeps its calls
-    const del = spies[3] as unknown as ReturnType<typeof vi.fn>
+    const del = spies[2] as unknown as ReturnType<typeof vi.fn>
     return { mod, abort: spies[1], del, restore: () => spies.forEach(x => x.mockRestore()) }
   }
 
-  it('on the study refusal, stops the open project\'s run and deletes again', async () => {
+  it('on the study refusal, stops the open project\'s margin-loop study and deletes again', async () => {
+    vi.useFakeTimers()
     const { mod, abort, del, restore } = await setup()
     del.mockRejectedValueOnce(STUDY).mockResolvedValueOnce(OK)
     try {
-      await expect(mod.deleteProjectStoppingItsRun('p', false, true)).resolves.toEqual(OK)
+      const out = mod.deleteProjectStoppingItsRun('p', false, true)
+      await vi.advanceTimersByTimeAsync(2_000)
+      await expect(out).resolves.toEqual(OK)
       expect(abort).toHaveBeenCalledTimes(1)
+      expect(abort).toHaveBeenCalledWith('/results/margin_loop/abort')
       expect(del).toHaveBeenCalledTimes(2)
       expect(del.mock.invocationCallOrder[0]).toBeLessThan(abort.mock.invocationCallOrder[0])
       expect(abort.mock.invocationCallOrder[0]).toBeLessThan(del.mock.invocationCallOrder[1])
       expect(del).toHaveBeenLastCalledWith('p', false)
-    } finally { restore() }
+    } finally { restore(); vi.useRealTimers() }
   })
 
   it('leaves the run alone when the delete goes through, or is refused for another reason', async () => {
@@ -469,13 +475,13 @@ describe('deleteProjectStoppingItsRun (template-e2e 60)', () => {
     } finally { restore() }
   })
 
-  it('does not delete again when the run will not stop', async () => {
+  it('does not delete again while the margin-loop study is still stopping after 60 s', async () => {
     vi.useFakeTimers()
     const { mod, del, restore } = await setup(false)
     del.mockRejectedValueOnce(STUDY)
     try {
       const out = mod.deleteProjectStoppingItsRun('p', false, true)
-      const settled = expect(out).rejects.toThrow('the study on this project did not stop. Try again in a moment.')
+      const settled = expect(out).rejects.toThrow('A margin-loop study is still stopping. Try again in a moment.')
       await vi.advanceTimersByTimeAsync(61_000)
       await settled
       expect(del).toHaveBeenCalledTimes(1)

@@ -688,6 +688,7 @@ V1_HASHES = {
     "list_components": "6e4521eb8f8ac1bc72ab54928c82adbab7b47bf4bb8f627ff00b10ceb2dfa353",
     "ui_open_panel": "8eb2ea3bf3d789177bbde47a11397fb5e26445d013125eb56cd71fc1d510525f",  # LC-14: guided_step, panel_section widened the input (additive); guided-results 09: results_tab gains "products" (additive); AA 33: results_period, results_week added (additive); GC-10: panel_section gains grid_compliance (additive)
     "update_component": "620554ac6bc2ecc1d9abf2620676d5e050b7c0f5ad50d0c0d00c1de13f908734",
+    "read_import_preview": "13b9bfcdb045ba5316e7b9cb18ddd4b58c3a16e0aa1f521ca82442e88e73f9de",  # project-io 05 S3: a new checked tool (additive)
 }
 
 

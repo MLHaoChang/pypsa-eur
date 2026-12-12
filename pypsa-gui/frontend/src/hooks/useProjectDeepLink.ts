@@ -18,6 +18,11 @@ export function openFailureMessage(r: SwitchResult): string {
   }
 }
 
+/** The running study's label when one refused the switch (the strip's "Abort and switch"). */
+function studyOf(r: SwitchResult): { study?: string } {
+  return r.status === 'busy-study' && r.label ? { study: r.label } : {}
+}
+
 /**
  * Post-login resume: when auth routes bounce the user back to `/app` with a
  * `?project=` query, activate that project exactly once per value and strip the
@@ -59,7 +64,7 @@ export function useProjectDeepLink(currentProject: string | null, qc: QueryClien
         r = { status: 'error', message: String((e as Error)?.message ?? e) }
       }
       if (r.status === 'switched' || r.status === 'noop') return
-      useUIStore.getState().setOpenFailure({ target: resumeProject, message: openFailureMessage(r) })
+      useUIStore.getState().setOpenFailure({ target: resumeProject, message: openFailureMessage(r), ...studyOf(r) })
     }
     void open().finally(strip)
   }, [currentProject, qc])
@@ -75,6 +80,6 @@ export async function retryOpen(qc: QueryClient) {
     r = { status: 'error', message: String((e as Error)?.message ?? e) }
   }
   if (r.status !== 'switched' && r.status !== 'noop') {
-    useUIStore.getState().setOpenFailure({ target: f.target, message: openFailureMessage(r) })
+    useUIStore.getState().setOpenFailure({ target: f.target, message: openFailureMessage(r), ...studyOf(r) })
   }
 }

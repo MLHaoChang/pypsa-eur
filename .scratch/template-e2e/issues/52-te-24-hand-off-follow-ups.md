@@ -31,3 +31,4 @@ Triage 2026-12-01: EH report network fingerprint and Biggest-risks overlap with 
 - B3. The load and http read do not hash the network on a polled path before knowing there is a report; read through `ctx_read` with a bounded acquire and a `held_here()` refusal, or a revision-keyed cached fingerprint. A busy network reads `network_busy`/unknown, never fresh.
 - B4. One recipe: if `portfolio.network_fingerprint` and `workflow_tools._network_input_fingerprint` differ, name the one used and why; it excludes inert settings the study does not read.
 - B5. PR B lands after te 59 item 2 (reworks the same hold in eh_study.py); rebase onto it.
+- PR B anchor (te 59, #2663): the hold moved to `services/adequacy/private_study.py` `enter_private_study`; fingerprint the live input in its `on_copy_locked(live)` callback (runs under the shared lock); assembly in eh_study.py unchanged.

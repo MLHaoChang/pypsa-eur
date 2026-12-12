@@ -1,0 +1,14 @@
+{
+ "entries": [
+  {
+   "id": "stop_study_before_switch",
+   "title": "Stop the running study before a project switch or delete",
+   "disposition": "out of chat",
+   "reason": "The app polls this before it switches or deletes a project, to stop the running study first. Chat reads and stops each study with its own study tools.",
+   "page": "Project tabs and the Projects page",
+   "panel": null,
+   "keywords": ["stopping"],
+   "routes": [["GET", "/api/results/running_study"]]
+  }
+ ]
+}

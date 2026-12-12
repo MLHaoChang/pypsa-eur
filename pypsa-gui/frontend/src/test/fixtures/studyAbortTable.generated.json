@@ -1,0 +1,66 @@
+{
+  "api_prefix": "/api",
+  "studies": [
+    {
+      "key": "fmea_sweep",
+      "label": "an FMEA sweep",
+      "abort_path": "/results/fmea_sweep/abort"
+    },
+    {
+      "key": "frontier",
+      "label": "a frontier study",
+      "abort_path": "/results/frontier/abort"
+    },
+    {
+      "key": "mc",
+      "label": "a sequential-MC study",
+      "abort_path": "/results/mc/abort"
+    },
+    {
+      "key": "coupling_loop",
+      "label": "a coupling-loop study",
+      "abort_path": "/results/coupling_loop/abort"
+    },
+    {
+      "key": "margin_loop",
+      "label": "a margin-loop study",
+      "abort_path": "/results/margin_loop/abort"
+    },
+    {
+      "key": "eh_study",
+      "label": "an Energy Hub study",
+      "abort_path": "/results/eh_study/abort"
+    },
+    {
+      "key": "investment_case",
+      "label": "an investment-case run",
+      "abort_path": "/results/investment_case/abort"
+    },
+    {
+      "key": "business_case",
+      "label": "a business-case run",
+      "abort_path": "/results/business_case/abort"
+    },
+    {
+      "key": "decision_study",
+      "label": "a decision study",
+      "abort_path": "/projects/{name}/studies/{study_id}/run/abort"
+    },
+    {
+      "key": "report_job",
+      "label": "report generation",
+      "abort_path": "/projects/{name}/reports/generate/abort"
+    },
+    {
+      "key": "front",
+      "label": "a cost/reliability/CO2 front study",
+      "abort_path": "/results/front/abort"
+    }
+  ],
+  "decision_study_kinds": {
+    "run": "/projects/{name}/studies/{study_id}/run/abort",
+    "tornado": "/projects/{name}/studies/{study_id}/findings/tornado/abort",
+    "supply_architectures": "/projects/{name}/studies/{study_id}/supply-architectures/abort",
+    "system_type_map": "/projects/{name}/studies/{study_id}/system-type-map/abort"
+  }
+}
