@@ -559,11 +559,9 @@ def test_a_beat_writes_the_counts_as_they_are_now(tmp_path):
 
 
 class _WatchedLock:
-    """The Progress lock, telling a test when another thread waits on it.
-
-    Removing the lock anywhere in Progress turns the waits below into a thread
-    that simply finishes, and the race it allowed shows on disk.
-    """
+    # The Progress lock, telling a test when another thread waits on it.
+    # Removing the lock anywhere in Progress turns the waits below into a
+    # thread that simply finishes, and the race it allowed shows on disk.
 
     def __init__(self):
         self._lock = threading.Lock()
@@ -597,8 +595,8 @@ class _WatchedLock:
 
 
 def _race(p, rec, monkeypatch, during):
-    """Run `during` in another thread while this thread's next record write
-    has built its body and not yet written it; return that thread."""
+    # Run `during` in another thread while this thread's next record write
+    # has built its body and not yet written it; return that thread.
     lock = p._lock = _WatchedLock()
     real_write = p._write
     other = []
