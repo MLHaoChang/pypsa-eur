@@ -1,6 +1,6 @@
 // Phase 2 plan Tasks 1.1–1.2: the asset library as data, and matching.
 import { describe, it, expect } from 'vitest'
-import { DEFAULT_LIBRARY, PACKING, validateLibrary, matchType, legendFor, type AssetType, type MatchContext, type MatchComponent } from './assetLibrary'
+import { withPlaceholderNote, DEFAULT_LIBRARY, PACKING, validateLibrary, matchType, legendFor, type AssetType, type MatchContext, type MatchComponent } from './assetLibrary'
 import { PLACEABLE_CLASSES } from './types'
 import { cssVar } from '../utils/cssTokens'
 import { isFallbackRule } from '../utils/assetTypes'
@@ -272,5 +272,11 @@ describe('data-centre plant kinds', () => {
     const t = DEFAULT_LIBRARY.find(x => x.id === 'dcCooling')!
     expect(t.size.Load).toEqual({ param: 'p_set', unit: 'MW' })
     expect(t.summary({ cls: 'Load', name: 'cooling', carrier: 'AC', amount: 12, unit: 'MW', count: 6, each: 1, areaM2: 0, params: {} })).toContain('placeholder')
+  })
+  it('notes the placeholder size in the legend only while a footprint is missing', () => {
+    const entries = [{ id: 'dcUps', label: 'Battery / UPS room', color: '', icon: 'battery' as const }, { id: 'bess', label: 'Battery storage', color: '', icon: 'battery' as const }]
+    const objs = [{ type: 'StorageUnit', name: 'ups_battery', kind: 'dcUps' }, { type: 'StorageUnit', name: 'b', kind: 'bess' }]
+    expect(withPlaceholderNote(entries, objs, undefined).map(e => e.label)).toEqual(['Battery / UPS room (placeholder size)', 'Battery storage'])
+    expect(withPlaceholderNote(entries, objs, { 'StorageUnit:ups_battery': { width_m: 5, depth_m: 4 } }).map(e => e.label)).toEqual(['Battery / UPS room', 'Battery storage'])
   })
 })

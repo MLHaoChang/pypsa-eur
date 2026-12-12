@@ -25,6 +25,7 @@ import { assetColourToken, colourOf } from '../utils/cssTokens'
 
 export type { Match, MatchComponent, MatchContext, Port, PyPSAClass } from '../utils/assetTypes'
 export { labelOf, legendFor, type LegendEntry } from '../utils/assetTypes'
+import type { LegendEntry } from '../utils/assetTypes'
 
 export type Zone = 'north' | 'west' | 'east' | 'northeast' | 'south' | 'roof'
 
@@ -312,7 +313,7 @@ const APPEARANCE: Record<string, SiteAppearance> = {
 const DC_TYPES: { before: string; spec: Omit<AssetTypeSpec, 'color' | 'colourToken'>; look: SiteAppearance }[] = [
   {
     before: 'load',
-    spec: { id: 'dcCooling', label: 'Cooling plant (placeholder size)', icon: 'power_to_heat', match: [{ cls: 'Load', name: /cool|chill/i, carrier: /^(ac|electricity|electric|el|power)?$/i }] },
+    spec: { id: 'dcCooling', label: 'Cooling plant', icon: 'power_to_heat', match: [{ cls: 'Load', name: /cool|chill/i, carrier: /^(ac|electricity|electric|el|power)?$/i }] },
     // Sized from the cooling load; the emissive anchor is what results colour by it.
     look: {
       zone: 'northeast',
@@ -323,7 +324,7 @@ const DC_TYPES: { before: string; spec: Omit<AssetTypeSpec, 'color' | 'colourTok
   },
   {
     before: 'feeder',
-    spec: { id: 'dcSubstation', label: 'HV/MV substation (placeholder size)', icon: 'transformer', match: [{ cls: 'Link', name: /transformer|substation|grid.?import/i }] },
+    spec: { id: 'dcSubstation', label: 'HV/MV substation', icon: 'transformer', match: [{ cls: 'Link', name: /transformer|substation|grid.?import/i }] },
     look: {
       zone: 'north', flags: { bay: true, infrastructure: true },
       size: { Link: { param: 'p_nom', unit: 'MVA' } },
@@ -334,7 +335,7 @@ const DC_TYPES: { before: string; spec: Omit<AssetTypeSpec, 'color' | 'colourTok
   },
   {
     before: 'switchyard',
-    spec: { id: 'dcSwitchgear', label: 'MV switchgear building (placeholder size)', icon: 'bus', match: [{ cls: 'Bus', name: /(^|[_\s-])mv([_\s-]|$)|switchgear/i }] },
+    spec: { id: 'dcSwitchgear', label: 'MV switchgear building', icon: 'bus', match: [{ cls: 'Bus', name: /(^|[_\s-])mv([_\s-]|$)|switchgear/i }] },
     look: {
       zone: 'north', flags: { infrastructure: true },
       size: { Bus: { param: 'none', unit: '' } },
@@ -344,7 +345,7 @@ const DC_TYPES: { before: string; spec: Omit<AssetTypeSpec, 'color' | 'colourTok
   },
   {
     before: 'bess',
-    spec: { id: 'dcUps', label: 'Battery / UPS room (placeholder size)', icon: 'battery', match: [{ cls: 'StorageUnit', name: /ups/i }] },
+    spec: { id: 'dcUps', label: 'Battery / UPS room', icon: 'battery', match: [{ cls: 'StorageUnit', name: /ups/i }] },
     look: {
       zone: 'east',
       size: { StorageUnit: { param: 'mwh', unit: 'MWh' } },
@@ -354,6 +355,24 @@ const DC_TYPES: { before: string; spec: Omit<AssetTypeSpec, 'color' | 'colourTok
     },
   },
 ]
+
+/** The DC kinds whose size is a placeholder until the user enters a footprint. */
+const PLACEHOLDER_KINDS: ReadonlySet<string> = new Set(DC_TYPES.map(d => d.spec.id))
+
+/**
+ * The legend with " (placeholder size)" on each DC kind that still has an
+ * object without a user footprint (`Class:name` in site.asset_footprints);
+ * the note goes once every object of the kind has one.
+ */
+export function withPlaceholderNote(
+  entries: readonly LegendEntry[],
+  objects: readonly { type: string; name: string; kind: string }[],
+  footprints: Readonly<Record<string, unknown>> | undefined,
+): LegendEntry[] {
+  return entries.map(e => PLACEHOLDER_KINDS.has(e.id) && objects.some(o => o.kind === e.id && !footprints?.[`${o.type}:${o.name}`])
+    ? { ...e, label: `${e.label} (placeholder size)` }
+    : e)
+}
 
 /** The shared types with the DC extras spliced in, and the extras' appearances. */
 function withDcTypes(types: readonly AssetTypeSpec[], appearance: Record<string, SiteAppearance>): { types: AssetTypeSpec[]; appearance: Record<string, SiteAppearance> } {
