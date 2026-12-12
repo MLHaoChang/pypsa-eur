@@ -295,7 +295,17 @@ async function journey(t) {
     // The solve queue refuses an unlocated project (template-e2e 50, 55): "Run the solve" from a result's
     // not-run state, before the site is located, fails fast on the location message and queues nothing.
     await L.step(ctx, 'Results > Operation: Run the solve without a location shows the location message and queues nothing', async () => {
-      await openResultsTab(ctx, 'capacity', 'Operation')
+      await L.chooseMode(ctx, 'Expert')
+      // The sidebar's Results row, not the canvas's "Results · Run a simulation to enable" pill; its section can
+      // start collapsed on a longer template.
+      const group = page.getByTestId('results-group-capacity')
+      if (!(await group.isVisible())) {
+        const row = page.getByTestId('sidebar-group-results').getByText('Results', { exact: true })
+        if (!(await row.isVisible())) await page.getByTestId('sidebar-section-results').click()
+        await row.click()
+      }
+      await group.click()
+      await page.getByText('Operation', { exact: true }).locator('visible=true').first().click()
       await page.getByRole('button', { name: /^Run the solve/ }).first().click({ timeout: 15000 })
       await page.getByText('The site has no location: set its latitude and longitude before running.').first()
         .waitFor({ timeout: 15000 })
