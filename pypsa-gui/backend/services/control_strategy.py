@@ -31,6 +31,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import threading
 
 import yaml
 from fastapi import HTTPException
@@ -218,17 +219,67 @@ def _unreadable(exc) -> HTTPException:
     )
 
 
+#: The reruns of the last few campus runs, keyed by the run and the digests of the files the
+#: rerun reads: a GET, its card and its apply each propose again, and a rerun is many IEC 60909
+#: solves. Each entry: ``(rerun or None, lines, {frozen GFM set: S_k'' per bus})``.
+_RERUNS: dict = {}
+_RERUNS_KEEP = 8
+_RERUNS_GUARD = threading.Lock()
+
+
+def _rerun_key(run, units, buses):
+    from gridspine.drivers import campus_study as gcd
+
+    files = (ce.cs.CAMPUS_MANIFEST, gcd.CAMPUS_YAML, gcd.HOURLY_CSV)
+    return (str(run), *(_sha(run / f) for f in files), tuple(units), tuple(buses))
+
+
 def _rerun(run, units, pcc):
     """``(rerun, lines)``: R5's short-circuit rerun on the run the proposal reads, at the GFL
     buses and the PoC. When the campus cannot carry it (``RerunUnavailable``, nothing else),
-    ``(None, [LINE_NO_RERUN])``: same-bus GFM credit only, the limitation named."""
+    ``(None, [LINE_NO_RERUN])``: same-bus GFM credit only, the limitation named. Any other
+    failure of the driver, an unreadable run file included, is a ContractError (a 422)."""
     from gridspine.drivers import campus_study as gcd
 
     buses = sorted({u.bus for u in units if u.kind in gcs.SOURCE_KINDS} | {pcc})
-    try:
-        return gcd.strength_rerun_campus(run, units, buses)
-    except gcd.RerunUnavailable as exc:
-        return None, [LINE_NO_RERUN.format(why=exc)]
+    key = _rerun_key(run, units, buses)
+    with _RERUNS_GUARD:
+        hit = _RERUNS.get(key)
+    if hit is None:
+        try:
+            with (
+                ce._netcdf_lock()
+            ):  # the run's network is read to check it is unchanged
+                one, lines = gcd.strength_rerun_campus(run, units, buses)
+        except gcd.RerunUnavailable as exc:
+            one, lines = None, [LINE_NO_RERUN.format(why=exc)]
+        except ce.ContractError:
+            raise
+        except Exception as exc:
+            raise ce.ContractError(f"the short-circuit rerun failed: {exc}") from exc
+        hit = (one, lines, {})
+        with _RERUNS_GUARD:
+            _RERUNS[key] = hit
+            while len(_RERUNS) > _RERUNS_KEEP:
+                _RERUNS.pop(next(iter(_RERUNS)))
+    one, lines, seen = hit
+    if one is None:
+        return None, list(lines)
+
+    def rerun(gfm):
+        k = frozenset(gfm.items())
+        if k not in seen:
+            try:
+                seen[k] = dict(one(gfm))
+            except ce.ContractError:
+                raise
+            except Exception as exc:
+                raise ce.ContractError(
+                    f"the short-circuit rerun failed: {exc}"
+                ) from exc
+        return dict(seen[k])
+
+    return rerun, list(lines)
 
 
 def proposal(project) -> dict:
@@ -258,7 +309,9 @@ def proposal(project) -> dict:
         )
         return out
     manifest = run / ce.cs.CAMPUS_MANIFEST
-    if not manifest.is_file():  # ce._stale reads a missing manifest as fresh; here it is unknown
+    if (
+        not manifest.is_file()
+    ):  # ce._stale reads a missing manifest as fresh; here it is unknown
         out.update(
             state="unknown",
             reason="The campus run has no manifest, so whether it is current cannot be told; "
@@ -267,7 +320,9 @@ def proposal(project) -> dict:
         return out
     try:
         used = ce._profile_used(run)
-        stale = used is None or ce._stale(project, d) or ce._grid_code_changed(project, d)
+        stale = (
+            used is None or ce._stale(project, d) or ce._grid_code_changed(project, d)
+        )
     except UNREADABLE as exc:
         raise _unreadable(exc) from exc
     if stale:

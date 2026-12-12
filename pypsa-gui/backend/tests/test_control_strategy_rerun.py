@@ -17,6 +17,13 @@ from tests.test_campus_scan_and_grid_code_since_run import SETTINGS, _publish
 NO_RERUN = "remote GFM not credited (no rerun)"
 
 
+@pytest.fixture(autouse=True)
+def _fresh_reruns():
+    cst._RERUNS.clear()
+    yield
+    cst._RERUNS.clear()
+
+
 @pytest.fixture
 def ran(hub):  # noqa: F811
     """A campus run of the shared hub with a second PCC transformer, so no N-1 islands the
@@ -57,11 +64,15 @@ def test_a_campus_run_carries_the_rerun_and_names_its_basis(ran, monkeypatch):
     }
 
 
-def test_a_rerun_limitation_falls_back_to_same_bus_credit_and_says_why(ran, monkeypatch):
+def test_a_rerun_limitation_falls_back_to_same_bus_credit_and_says_why(
+    ran, monkeypatch
+):
     from gridspine.drivers import campus_study as gcd
 
     def limited(run, units, buses):
-        raise gcd.RerunUnavailable("the tie to the grid is normally open: no grid infeed to rerun against")
+        raise gcd.RerunUnavailable(
+            "the tie to the grid is normally open: no grid infeed to rerun against"
+        )
 
     monkeypatch.setattr(gcd, "strength_rerun_campus", limited)
     prop = cst.proposal(ran)
@@ -80,24 +91,69 @@ def test_a_rerun_limitation_falls_back_to_same_bus_credit_and_says_why(ran, monk
         "other",
     ],
 )
-def test_any_other_rerun_failure_is_a_422_never_a_silent_fallback(ran, monkeypatch, exc):
+def test_any_other_rerun_failure_is_a_422_never_a_silent_fallback(
+    ran, monkeypatch, exc
+):
     """S4: only RerunUnavailable falls back. A plain ContractError (the project changed since the
-    run, a run file unreadable) is a 422; any other exception propagates."""
+    run, a run file invalid) and any other exception (a run file unreadable) are a 422."""
     from gridspine.drivers import campus_study as gcd
 
     def broken(run, units, buses):
         if exc == "contract":
-            raise ce.ContractError("the project changed since this campus run was prepared")
+            raise ce.ContractError(
+                "the project changed since this campus run was prepared"
+            )
         raise RuntimeError("boom")
 
     monkeypatch.setattr(gcd, "strength_rerun_campus", broken)
-    if exc == "contract":
-        with pytest.raises(HTTPException) as got:
-            cst.proposal(ran)
-        assert got.value.status_code == 422
-    else:
-        with pytest.raises(RuntimeError, match="boom"):
-            cst.proposal(ran)
+    with pytest.raises(HTTPException) as got:
+        cst.proposal(ran)
+    assert got.value.status_code == 422
+    assert ("boom" if exc == "other" else "the project changed") in got.value.detail
+
+
+def test_a_failure_inside_a_rerun_call_is_a_422(ran, monkeypatch):
+    from gridspine.drivers import campus_study as gcd
+
+    def builds(run, units, buses):
+        def rerun(gfm):
+            raise OSError("campus_hourly.csv: unreadable")
+
+        return rerun, []
+
+    monkeypatch.setattr(gcd, "strength_rerun_campus", builds)
+    with pytest.raises(HTTPException) as got:
+        cst.proposal(ran)
+    assert got.value.status_code == 422 and "unreadable" in got.value.detail
+
+
+def test_a_run_is_rerun_once_and_each_gfm_set_solved_once(ran, monkeypatch):
+    """A GET, its card and its apply each propose: the rerun of one run is built once and each GFM
+    set solved once, until a file the rerun reads changes."""
+    from gridspine.drivers import campus_study as gcd
+
+    built, solved = [], []
+    real = gcd.strength_rerun_campus
+
+    def spy(run, units, buses):
+        built.append(run)
+        one, lines = real(run, units, buses)
+
+        def rerun(gfm):
+            solved.append(frozenset(gfm))
+            return one(gfm)
+
+        return rerun, lines
+
+    monkeypatch.setattr(gcd, "strength_rerun_campus", spy)
+    first = cst.proposal(ran)
+    n = len(solved)
+    assert cst.proposal(ran) == first
+    assert len(built) == 1 and len(solved) == n == len(set(solved))
+    hourly = ce.campus_dir(ran) / "run" / gcd.HOURLY_CSV
+    hourly.write_text(hourly.read_text() + "\n")
+    cst.proposal(ran)
+    assert len(built) == 2
 
 
 def test_a_run_without_a_manifest_reads_unknown_and_proposes_nothing(ran):

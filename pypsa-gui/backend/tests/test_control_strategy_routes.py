@@ -41,8 +41,9 @@ def test_the_apply_route_checks_the_card_then_applies(client, router_hub, monkey
     monkeypatch.setattr(
         edit_card,
         "require_current",
-        lambda tool, args, card: checked.append((tool, card["digest"]))
-        or held.append(lock.locked()),
+        lambda tool, args, card: (
+            checked.append((tool, card["digest"])) or held.append(lock.locked())
+        ),
     )
     monkeypatch.setattr(
         edit_card, "receipt", lambda card, args: {"outcome": "verified"}
@@ -50,9 +51,11 @@ def test_the_apply_route_checks_the_card_then_applies(client, router_hub, monkey
     monkeypatch.setattr(
         cst,
         "apply",
-        lambda project: calls.append(project)
-        or held.append(lock.locked())
-        or {"changes": [], "ledger": ["l"]},
+        lambda project: (
+            calls.append(project)
+            or held.append(lock.locked())
+            or {"changes": [], "ledger": ["l"]}
+        ),
     )
     resp = client.post(f"{_BASE}/apply", json={"digest": "d1"})
     assert held == [True, True] and not lock.locked()  # 12b-3: held from check to write
@@ -158,8 +161,9 @@ def test_the_chat_apply_checks_the_approved_card(seam, monkeypatch):
     monkeypatch.setattr(
         edit_card,
         "require_current",
-        lambda tool, args, card: checked.append((tool, args, card))
-        or held.append(lock.locked()),
+        lambda tool, args, card: (
+            checked.append((tool, args, card)) or held.append(lock.locked())
+        ),
     )
     monkeypatch.setattr(
         cst, "apply", lambda p: held.append(lock.locked()) or {"changes": ["c"]}

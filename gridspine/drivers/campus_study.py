@@ -2189,21 +2189,18 @@ def campus_rerun(campus, hourly, units, buses):
     """``strength_rerun_campus`` on a built campus and its hourly table."""
     from gridspine.static.control_strategy import strength_rerun
 
-    try:
-        if campus.tie_normally_open:
-            raise ContractError("the tie to the grid is normally open: no grid infeed to rerun against")
-        buses = list(dict.fromkeys(map(str, buses)))
-        periods = []
-        for period, block in hourly.groupby("period"):
-            built = set(block.loc[block["status"] == 1, "unit_id"].astype(str))
-            hour, net, dispatch, loads, registry, _ = _gc03_fault_net(campus, block, keep_sgens=True)
-            names = set(net.sgen["name"].astype(str))
-            here = [u for u in units if u.id in names]
-            one = strength_rerun(net, dispatch, loads, hour, registry, _gc03_templates(campus, net), here,
-                                 buses, cap=STRENGTH_OUTAGE_CAP)
-            periods.append((built, one))
-    except ContractError as exc:
-        raise RerunUnavailable(str(exc)) from exc
+    if campus.tie_normally_open:
+        raise RerunUnavailable("the tie to the grid is normally open: no grid infeed to rerun against")
+    buses = list(dict.fromkeys(map(str, buses)))
+    periods = []
+    for _, block in hourly.groupby("period"):
+        built = set(block.loc[block["status"] == 1, "unit_id"].astype(str))
+        hour, net, dispatch, loads, registry, _ = _gc03_fault_net(campus, block, keep_sgens=True)
+        names = set(net.sgen["name"].astype(str))
+        here = [u for u in units if u.id in names]
+        one = strength_rerun(net, dispatch, loads, hour, registry, _gc03_templates(campus, net), here,
+                             buses, cap=STRENGTH_OUTAGE_CAP)
+        periods.append((built, one))
     if not periods:
         raise RerunUnavailable("the run has no period to rerun")
 

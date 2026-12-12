@@ -17,7 +17,9 @@ TOOLS = [
         "The proposed grid-connected control of each converter of a hub "
         "project, from the last campus run's grid strength (DC 11): {state, "
         "reason, label, rows, poc, escr_eff, reachable, ledger, missing, "
-        "k_gfm_assumed}. state: not_run (no strength study yet), stale (the "
+        "k_gfm_assumed, basis}. state: not_run (no strength study yet), "
+        "unknown (the run has no manifest, so whether it is current cannot "
+        "be told: run the campus study again), stale (the "
         "campus file, network, library or grid-code profile changed since "
         "the run: run the campus study again), incomplete (missing names the "
         "buses with no worst-case fault level) or ready. Each row: unit, bus, "
@@ -28,7 +30,10 @@ TOOLS = [
         "i_max_pu, rules, sources, note. poc: the PoC's effective ESCR before "
         "and after. It is a static screen: say 'screening; confirm in "
         "EMT/RMS', name every ledger line that says assumed (k_gfm_min, the "
-        "remote GFM credit), and say remote GFM units are not credited yet. "
+        "remote GFM credit). basis.rerun: iec60909 (GFM units credited at "
+        "their own buses by a short-circuit rerun) or same_bus_only (the "
+        "campus could not carry the rerun: say remote GFM units are not "
+        "credited, and why, from the ledger). "
         "409 for a project of another kind. Safety: read.",
         {"project_id": {"type": "string"}},
         ["project_id"],

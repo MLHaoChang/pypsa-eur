@@ -114,6 +114,9 @@ def _no_campus_run(monkeypatch):
         raise gcd.RerunUnavailable("the test run has no prepared campus")
 
     monkeypatch.setattr(gcd, "strength_rerun_campus", unavailable)
+    cst._RERUNS.clear()
+    yield
+    cst._RERUNS.clear()
 
 
 def _run(project, sk=None, q_c=0.0, extra=None):
