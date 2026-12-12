@@ -312,7 +312,7 @@ const APPEARANCE: Record<string, SiteAppearance> = {
 const DC_TYPES: { before: string; spec: Omit<AssetTypeSpec, 'color' | 'colourToken'>; look: SiteAppearance }[] = [
   {
     before: 'load',
-    spec: { id: 'dcCooling', label: 'Cooling plant', icon: 'power_to_heat', match: [{ cls: 'Load', name: /cool|chill/i, carrier: /^(ac|electricity|electric|el|power)?$/i }] },
+    spec: { id: 'dcCooling', label: 'Cooling plant (placeholder size)', icon: 'power_to_heat', match: [{ cls: 'Load', name: /cool|chill/i, carrier: /^(ac|electricity|electric|el|power)?$/i }] },
     // Sized from the cooling load; the emissive anchor is what results colour by it.
     look: {
       zone: 'northeast',
@@ -323,7 +323,7 @@ const DC_TYPES: { before: string; spec: Omit<AssetTypeSpec, 'color' | 'colourTok
   },
   {
     before: 'feeder',
-    spec: { id: 'dcSubstation', label: 'HV/MV substation', icon: 'transformer', match: [{ cls: 'Link', name: /transformer|substation|grid.?import/i }] },
+    spec: { id: 'dcSubstation', label: 'HV/MV substation (placeholder size)', icon: 'transformer', match: [{ cls: 'Link', name: /transformer|substation|grid.?import/i }] },
     look: {
       zone: 'north', flags: { bay: true, infrastructure: true },
       size: { Link: { param: 'p_nom', unit: 'MVA' } },
@@ -334,7 +334,7 @@ const DC_TYPES: { before: string; spec: Omit<AssetTypeSpec, 'color' | 'colourTok
   },
   {
     before: 'switchyard',
-    spec: { id: 'dcSwitchgear', label: 'MV switchgear building', icon: 'bus', match: [{ cls: 'Bus', name: /(^|[_\s-])mv([_\s-]|$)|switchgear/i }] },
+    spec: { id: 'dcSwitchgear', label: 'MV switchgear building (placeholder size)', icon: 'bus', match: [{ cls: 'Bus', name: /(^|[_\s-])mv([_\s-]|$)|switchgear/i }] },
     look: {
       zone: 'north', flags: { infrastructure: true },
       size: { Bus: { param: 'none', unit: '' } },
@@ -344,7 +344,7 @@ const DC_TYPES: { before: string; spec: Omit<AssetTypeSpec, 'color' | 'colourTok
   },
   {
     before: 'bess',
-    spec: { id: 'dcUps', label: 'UPS battery room', icon: 'battery', match: [{ cls: 'StorageUnit', name: /ups/i }] },
+    spec: { id: 'dcUps', label: 'Battery / UPS room (placeholder size)', icon: 'battery', match: [{ cls: 'StorageUnit', name: /ups/i }] },
     look: {
       zone: 'east',
       size: { StorageUnit: { param: 'mwh', unit: 'MWh' } },
