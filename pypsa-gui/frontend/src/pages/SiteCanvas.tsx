@@ -1107,7 +1107,7 @@ function SiteCanvas({ showFootprintEditor = true }: { showFootprintEditor?: bool
     )
   }
 
-  const legend = legendFor(objects)
+  const legend = legendFor(objects, DEFAULT_LIBRARY)
   // Where the library, not the model, is the limit (S4): one line in the overlay.
   const gapLine = libraryGapLine(libraryGaps(objects))
   const selectedName = selectedComponent?.name ?? null
