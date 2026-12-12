@@ -408,6 +408,81 @@ describe('abortRunningSim with a Guided study (template-e2e 25)', () => {
   })
 })
 
+describe('deleteProjectStoppingItsRun (template-e2e 60)', () => {
+  const STUDY = { response: { status: 409, data: { detail: "Cannot delete 'p' while the Guided study is running. Wait for it to finish, or abort it." } } }
+  const KIDS = { response: { status: 409, data: { detail: { error_kind: 'descendants_exist', message: 'x', descendants: ['k'] } } } }
+  const OK = { deleted: ['p'], failed: [] }
+
+  async function setup(stops = true) {
+    const { resultsApi, simulationApi } = await import('../api/simulation')
+    const mod = await import('./projectActions')
+    let aborted = false
+    const spies = [
+      vi.spyOn(resultsApi, 'getEhStudy').mockImplementation(async () => (
+        { status: aborted && stops ? 'aborted' : 'running' } as never)),
+      vi.spyOn(resultsApi, 'abortEhStudy').mockImplementation(async () => {
+        aborted = true
+        return { status: 'x', aborting: true }
+      }),
+      vi.spyOn(simulationApi, 'getLockStatus').mockResolvedValue({ lock_held: false, worker_alive: false }),
+      vi.spyOn(projectsApi, 'delete'),
+    ]
+    spies.forEach(x => x.mockClear()) // an earlier test's spy on the same method keeps its calls
+    const del = spies[3] as unknown as ReturnType<typeof vi.fn>
+    return { mod, abort: spies[1], del, restore: () => spies.forEach(x => x.mockRestore()) }
+  }
+
+  it('on the study refusal, stops the open project\'s run and deletes again', async () => {
+    const { mod, abort, del, restore } = await setup()
+    del.mockRejectedValueOnce(STUDY).mockResolvedValueOnce(OK)
+    try {
+      await expect(mod.deleteProjectStoppingItsRun('p', false, true)).resolves.toEqual(OK)
+      expect(abort).toHaveBeenCalledTimes(1)
+      expect(del).toHaveBeenCalledTimes(2)
+      expect(del.mock.invocationCallOrder[0]).toBeLessThan(abort.mock.invocationCallOrder[0])
+      expect(abort.mock.invocationCallOrder[0]).toBeLessThan(del.mock.invocationCallOrder[1])
+      expect(del).toHaveBeenLastCalledWith('p', false)
+    } finally { restore() }
+  })
+
+  it('leaves the run alone when the delete goes through, or is refused for another reason', async () => {
+    const { mod, abort, del, restore } = await setup()
+    try {
+      del.mockResolvedValueOnce(OK)
+      await expect(mod.deleteProjectStoppingItsRun('p', false, true)).resolves.toEqual(OK)
+      del.mockRejectedValueOnce(KIDS)
+      await expect(mod.deleteProjectStoppingItsRun('p', false, true)).rejects.toBe(KIDS)
+      del.mockRejectedValueOnce({ response: { status: 403, data: { detail: 'no' } } })
+      await expect(mod.deleteProjectStoppingItsRun('p', false, true)).rejects.toBeTruthy()
+      expect(abort).not.toHaveBeenCalled()
+      expect(del).toHaveBeenCalledTimes(3)
+    } finally { restore() }
+  })
+
+  it('never stops the run to delete another project', async () => {
+    const { mod, abort, del, restore } = await setup()
+    del.mockRejectedValueOnce(STUDY)
+    try {
+      await expect(mod.deleteProjectStoppingItsRun('q', true, false)).rejects.toBe(STUDY)
+      expect(abort).not.toHaveBeenCalled()
+      expect(del).toHaveBeenCalledTimes(1)
+    } finally { restore() }
+  })
+
+  it('does not delete again when the run will not stop', async () => {
+    vi.useFakeTimers()
+    const { mod, del, restore } = await setup(false)
+    del.mockRejectedValueOnce(STUDY)
+    try {
+      const out = mod.deleteProjectStoppingItsRun('p', false, true)
+      const settled = expect(out).rejects.toThrow('the study on this project did not stop. Try again in a moment.')
+      await vi.advanceTimersByTimeAsync(61_000)
+      await settled
+      expect(del).toHaveBeenCalledTimes(1)
+    } finally { restore(); vi.useRealTimers() }
+  })
+})
+
 // project-viewer-role 08: the lock route refuses a viewer with 403
 // `project_view_only`; that is the viewer reason, not "another user".
 describe('acquire lock refused for a viewer', () => {

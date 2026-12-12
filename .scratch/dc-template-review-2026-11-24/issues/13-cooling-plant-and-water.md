@@ -3,7 +3,7 @@
 
 # 13 Cooling as a plant (chillers, free cooling, thermal storage, water), not a load share
 
-Status: ready-for-agent
+Status: done (#2511, #2563, #2574, #2599; water cost 13b, edit marker 13c (issue 21), results tab issue 20)
 Model: claude-opus-5-5
 Review: GK A + UX
 Blocked by: none
@@ -45,3 +45,4 @@ Cooling is a load: `cooling = (1 − critical_share) × facility` on the MV bus 
 - 2026-12-10, GK A (49) on #2511 @3e23d4e2: the water cost goes with option (a). `outputs()` notes that the base water is not in the objective, opex, LCOE or NPV, and follow-up 13b names GK B. S2 shows no dry-against-evaporative cost until 13b lands. Carried to S2:
   - rollback of a plant-only patch (`update_dc_load` keeps a copy only when the series change);
   - `pq_check:121` and `grid_readiness:444`, which still read `pue_at_design`.
+- 2026-12-11, S2b (#2599): the UI. Guided block in section 5 (type, storage), Expert "Cooling plant" section in Campus electrical › Inputs (every field), labels from the new `dc_cooling` catalogue scope, results under the block (tiles, hourly PUE chart, before-solve / withheld / out-of-date states), section-4 PUE read only with its link, and the plant note under the architecture range note. A plant-only edit clears the solve, so the flow reads not run, not stale: follow-up 13c is issue 21. Moving the tiles to a Results tab after GR 07+08 is issue 20.

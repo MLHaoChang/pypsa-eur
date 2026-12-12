@@ -212,6 +212,8 @@ export interface NetworkMeta {
   loaded_project?: string | null
 }
 export interface SolverConfig {
+  /** Read-only: the commercial block's `If-Match` token (SC-UX 06d). */
+  commercial_revision?: string
   solver_name: string; mode: string; transmission_losses: boolean
   multi_investment_periods: boolean; solver_options: Record<string, unknown>
   extra_functionality_code: string
