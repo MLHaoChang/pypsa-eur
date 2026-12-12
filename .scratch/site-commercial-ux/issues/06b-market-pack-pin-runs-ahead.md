@@ -3,7 +3,7 @@
 
 # 06b The market-pack pin can run ahead of the saved config, with no route to reset it
 
-Status: ready-for-agent
+Status: done
 Blocked by: K8a backend (#1932)
 Source: GK B4 (4) residual on #1932 at 95933e62 (not blocking K8a).
 Review: GK B.
@@ -31,3 +31,5 @@ A discarded apply leaves no pin that blocks a later apply from adding its produc
 Triage 2026-12-01: two options listed, none chosen; choose (pin written with the save is recommended), then ready-for-agent.
 
 **2026-12-08** Owner decision SCU06B-PIN-1: the market-pack pin is written together with the config save.
+
+**2026-12-11** Done per SCU06B-PIN-1: apply holds the pin in the project's solver_state; `save_project` writes it right after `solver_config.json`; a reload clears it. Tests in `test_market_packs.py` cover apply→discard→apply, apply→save→apply, a failed config write and the 06d If-Match guard.
