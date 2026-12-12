@@ -92,7 +92,7 @@ export const OVERRIDE_LABELS: Record<keyof Overrides, string> = {
 export function labelled(message: string): string {
   let out = message
   for (const [k, label] of Object.entries(OVERRIDE_LABELS)) {
-    out = out.split(`'${k}'`).join(label).split(k).join(label)
+    out = out.split(`“${k}”`).join(label).split(k).join(label)
   }
   return out
 }

@@ -616,14 +616,14 @@ function useCommands(mode: PaletteMode): Command[] {
           // B8 instant switch: activate (pointer swap) + re-key reactive
           // queries to the target's RETAINED cache — no component-table
           // refetch. switchToProject owns the abort + outgoing-save + swap.
-          const tId = toast.loading(`Opening '${p.name}'…`)
+          const tId = toast.loading(`Opening “${p.name}”…`)
           setProjectSwitchInProgress(true)
           try {
             const r = await switchToProject(p.name, qc)
             switch (r.status) {
               case 'switched':
                 appLog('INFO', `Opened '${p.name}' via command palette`)
-                toast.success(`Opened '${p.name}'`, { id: tId })
+                toast.success(`Opened “${p.name}”`, { id: tId })
                 break
               case 'noop':
                 toast.dismiss(tId)
@@ -632,16 +632,16 @@ function useCommands(mode: PaletteMode): Command[] {
                 toast.error('Could not abort the running simulation. Try again in a moment.', { id: tId })
                 break
               case 'busy-solve':
-                toast.error(`Finish or abort the running solve on '${currentProject}' first.`, { id: tId })
+                toast.error(`Finish or abort the running solve on “${currentProject}” first.`, { id: tId })
                 break
               case 'busy-study':
                 toastBusyStudy(r, openProject, tId)
                 break
               case 'not-found':
-                toast.error(`'${p.name}' no longer exists`, { id: tId })
+                toast.error(`“${p.name}” no longer exists`, { id: tId })
                 break
               case 'error':
-                toast.error(`Could not open '${p.name}'`, { id: tId })
+                toast.error(`Could not open “${p.name}”`, { id: tId })
                 appLog('ERROR', `Palette open '${p.name}': ${r.message}`)
                 break
             }
@@ -665,19 +665,19 @@ function useCommands(mode: PaletteMode): Command[] {
         icon: <RotateCcw size={14} />,
         confirm: {
           title: 'Restore snapshot?',
-          message: `'${s.label || s.id}' will REPLACE the current network. `
+          message: `“${s.label || s.id}” will REPLACE the current network. `
             + 'Any unsaved changes are lost.',
           confirmLabel: 'Restore',
         },
         run: async () => {
           if (!currentProject) return
-          const tId = toast.loading(`Restoring '${s.label || s.id}'…`)
+          const tId = toast.loading(`Restoring “${s.label || s.id}”…`)
           try {
             await projectsApi.restoreSnapshot(currentProject, s.id)
             invalidateNetworkQueries(qc, currentProject)
             qc.invalidateQueries({ queryKey: ['snapshots-list', currentProject] })
             markProjectSaved(currentProject)
-            toast.success(`Restored '${s.label || s.id}'`, { id: tId })
+            toast.success(`Restored “${s.label || s.id}”`, { id: tId })
           } catch (e) {
             toast.error('Restore failed', { id: tId })
             appLog('ERROR', `Palette restore: ${String((e as Error).message ?? e)}`)

@@ -782,10 +782,10 @@ export const STUDY_FORK_LABELS = {
     ? `Made and used by the decision study “${study}”. Its results are that study’s; leave it to the study.`
     : 'Made by a decision study that no longer exists.'),
   deleteWarning: (fork: string, study: string | null) => (study
-    ? `'${fork}' belongs to the decision study “${study}”: it holds one of that study’s options. `
+    ? `“${fork}” belongs to the decision study “${study}”: it holds one of that study’s options. `
       + 'Deleting it removes the option’s results, and the study’s pages will say the option is not solved '
       + 'until you run the study again. Delete it anyway? This removes its files from disk.'
-    : `'${fork}' was made by a decision study that no longer exists. Delete it? This removes its files from disk.`),
+    : `“${fork}” was made by a decision study that no longer exists. Delete it? This removes its files from disk.`),
 } as const
 
 /** The range the robustness check moved a driver over (plan F1-F, F5; gate S9). */

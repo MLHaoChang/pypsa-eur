@@ -453,7 +453,7 @@ function FromFileTab({ onClose }: { onClose: () => void }) {
       setCurrentProject(res.imported)
       setProjectName(res.imported)
       appLog('INFO', `Imported '${res.imported}' via wizard (${res.summary.buses} buses)`)
-      toast.success(`Opened project '${res.imported}'`)
+      toast.success(`Opened project “${res.imported}”`)
       onClose()
       openInWorkbench(res.imported)
     },
@@ -596,7 +596,7 @@ function CloneTab({ existingProjects, onClose, initialSource }: {
       setProjectName(res.saved)
       qc.invalidateQueries({ queryKey: ['projects'] })
       appLog('INFO', `Cloned '${sourceId}' → '${res.saved}' via wizard`)
-      toast.success(`Cloned to '${res.saved}'`)
+      toast.success(`Cloned to “${res.saved}”`)
       onClose()
       openInWorkbench(res.saved)
     },
@@ -628,7 +628,7 @@ function CloneTab({ existingProjects, onClose, initialSource }: {
       // because we can't reliably distinguish "save failed" from "saved
       // partially". Tell the user explicitly.
       toast.error(
-        `Clone failed: ${msg}. The in-memory network may now be '${sourceId}' — reopen your original project to recover.`,
+        `Clone failed: ${msg}. The in-memory network may now be “${sourceId}” — reopen your original project to recover.`,
         { duration: 8000 },
       )
       appLog('ERROR', `Clone failed: ${msg}`)
@@ -786,7 +786,7 @@ function StudyTab({ existingProjects, onClose }: { existingProjects: ProjectInfo
       setProjectName(res.name)
       setSlidePanel('gridspine')
       appLog('INFO', `Created planning → dynamics study '${res.name}' (${res.config.hours} h, k=${res.config.k})`)
-      toast.success(`Created study '${res.name}'`)
+      toast.success(`Created study “${res.name}”`)
       onClose()
     },
     onError: (e: unknown) => {

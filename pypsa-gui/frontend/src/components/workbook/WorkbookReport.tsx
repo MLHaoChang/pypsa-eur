@@ -4,7 +4,7 @@
 // Long lists fold after five behind "(N more) Show all". No hash is shown.
 import { useState, type ReactNode } from 'react'
 import type { WorkbookContents } from '../../api/workbook'
-import { HEADINGS, SHOWN_AT_FIRST, assumedValue } from './workbookWords'
+import { HEADINGS, SHOWN_AT_FIRST, assumedValue, parameterWord } from './workbookWords'
 
 export function Fold<T>({ items, testId, row, onOpenChange }: {
   items: T[]; testId: string; row: (item: T, i: number) => ReactNode; onOpenChange?: (open: boolean) => void
@@ -71,7 +71,7 @@ export function WorkbookReport({ contents, headings = HEADINGS, testId = 'workbo
           <Fold items={report.assumed} testId="workbook-assumed-list"
             row={a => (
               <span className="text-muted">
-                <span className="text-text">{a.asset}</span> · {a.parameter} · {assumedValue(a.parameter, a.value)} · {a.why}
+                <span className="text-text">{a.asset}</span> · {parameterWord(a.parameter)} · {assumedValue(a.parameter, a.value)} · {a.why}
               </span>
             )} />
         </Section>
@@ -84,7 +84,7 @@ export function WorkbookReport({ contents, headings = HEADINGS, testId = 'workbo
       {!hideSuggestions && report.suggestions.length > 0 && (
         <Section title={H.suggestions} testId="workbook-suggestions">
           <Fold items={report.suggestions} testId="workbook-suggestions-list"
-            row={s => <span className="text-muted"><span className="text-text">{s.target}</span> · {s.parameter}: {s.why}</span>} />
+            row={s => <span className="text-muted"><span className="text-text">{s.target}</span> · {parameterWord(s.parameter)}: {s.why}</span>} />
         </Section>
       )}
       {rederived.length > 0 && (

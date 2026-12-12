@@ -5,7 +5,7 @@
 import { useState } from 'react'
 import type { ModelSuggestion } from '../../api/modelImport'
 import { Fold, Section } from './WorkbookReport'
-import { SHOWN_AT_FIRST, assumedValue } from './workbookWords'
+import { SHOWN_AT_FIRST, assumedValue, parameterWord } from './workbookWords'
 import { ADVICE_ONLY, CONFIDENCE_WORDS } from './modelImportWords'
 
 const TOGGLE = 'shrink-0 px-2 py-0.5 rounded border border-border text-[11px] text-text hover:bg-border/30 disabled:opacity-40'
@@ -35,7 +35,7 @@ export function ModelSuggestions({ title, suggestions, accepted, onChange, disab
             <div className="flex items-start gap-2 py-0.5" data-testid="model-suggestion-row">
               <div className="flex-1 min-w-0">
                 <div className="text-text">
-                  {s.target}: {s.parameter} {shownValue(s.parameter, s.current)} → {shownValue(s.parameter, s.proposed)}
+                  {s.target}: {parameterWord(s.parameter)} {shownValue(s.parameter, s.current)} → {shownValue(s.parameter, s.proposed)}
                 </div>
                 <div className="text-muted">{[s.why, s.source, CONFIDENCE_WORDS[s.confidence]].filter(Boolean).join(' · ')}</div>
                 {!s.applicable && <div className="text-muted">{ADVICE_ONLY}</div>}

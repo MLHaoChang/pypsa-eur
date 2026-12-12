@@ -348,12 +348,12 @@ export function describeDescendants(detail: unknown, name: string): string {
   if (kids.length === 0) {
     // Shape we don't recognise. Still a real 409, so still ask — just without
     // the names we couldn't read.
-    return `'${name}' still has child scenarios. Delete it and all of them?`
+    return `“${name}” still has child scenarios. Delete it and all of them?`
   }
   const shown = kids.slice(0, 5).join(', ')
   const rest = kids.length > 5 ? `, +${kids.length - 5} more` : ''
   const noun = kids.length === 1 ? 'child scenario' : 'child scenarios'
-  return `'${name}' has ${kids.length} ${noun} (${shown}${rest}). Delete it and all of them?`
+  return `“${name}” has ${kids.length} ${noun} (${shown}${rest}). Delete it and all of them?`
 }
 
 // ── Main panel ──────────────────────────────────────────────────────────────
@@ -506,7 +506,7 @@ export default function ScenariosPanel() {
     // store still points at the outgoing project — an autosave tick in that
     // window would write the new network under the old project's folder.
     setProjectSwitchInProgress(true)
-    const tId = toast.loading(`Switching to '${name}'…`)
+    const tId = toast.loading(`Switching to “${name}”…`)
     try {
       // Auto-save the outgoing project so unsaved edits aren't lost, with this
       // panel's unique confirm-on-failure UX (the shared switchToProject saves
@@ -517,8 +517,8 @@ export default function ScenariosPanel() {
         if (!saved) {
           toast.dismiss(tId)
           const proceed = window.confirm(
-            `Couldn't save changes to '${currentProject}'.\n\n` +
-            `Switch to '${name}' anyway? Unsaved edits on '${currentProject}' will be lost.`,
+            `Couldn't save changes to “${currentProject}”.\n\n` +
+            `Switch to “${name}” anyway? Unsaved edits on “${currentProject}” will be lost.`,
           )
           if (!proceed) {
             appLog('WARN', `Switch to '${name}' cancelled — '${currentProject}' did not save`)
@@ -541,7 +541,7 @@ export default function ScenariosPanel() {
       switch (r.status) {
         case 'switched':
           appLog('INFO', `Switched to scenario '${name}'`)
-          toast.success(`Now on '${name}'`, { id: tId })
+          toast.success(`Now on “${name}”`, { id: tId })
           break
         case 'noop':
           toast.dismiss(tId)
@@ -550,21 +550,21 @@ export default function ScenariosPanel() {
           toast.error('Could not abort the running simulation. Try again in a moment.', { id: tId })
           break
         case 'busy-solve':
-          toast.error(`Finish or abort the running solve on '${currentProject}' first.`, { id: tId })
+          toast.error(`Finish or abort the running solve on “${currentProject}” first.`, { id: tId })
           break
         case 'busy-study':
           toastBusyStudy(r, () => switchTo(name), tId)
           break
         case 'not-found':
-          toast.error(`'${name}' no longer exists`, { id: tId })
+          toast.error(`“${name}” no longer exists`, { id: tId })
           break
         case 'error':
-          toast.error(`Could not switch to '${name}'`, { id: tId })
+          toast.error(`Could not switch to “${name}”`, { id: tId })
           appLog('ERROR', `Switch to '${name}': ${r.message}`)
           break
       }
     } catch (e) {
-      toast.error(`Could not switch to '${name}'`, { id: tId })
+      toast.error(`Could not switch to “${name}”`, { id: tId })
       appLog('ERROR', `Switch to '${name}': ${String((e as Error).message ?? e)}`)
     } finally {
       setSwitching(null)
@@ -670,7 +670,7 @@ export default function ScenariosPanel() {
         }
         if (skippedActive) {
           toast.error(
-            `Skipped '${skippedActive}' — it could not be saved first, and the `
+            `Skipped “${skippedActive}” — it could not be saved first, and the `
             + `queue solves the saved file. Finish or abort the running solve, `
             + `then queue it on its own.`,
           )
@@ -729,8 +729,8 @@ export default function ScenariosPanel() {
       }
       if (deleted.length > 0) {
         toast.success(deleted.length > 1
-          ? `Deleted '${deleted[0]}' + ${deleted.length - 1} more`
-          : `Deleted '${deleted[0]}'`)
+          ? `Deleted “${deleted[0]}” + ${deleted.length - 1} more`
+          : `Deleted “${deleted[0]}”`)
       }
     },
     onError: (err, params) => {
@@ -790,7 +790,7 @@ export default function ScenariosPanel() {
                     <button
                       onClick={() => switchTo(p.name)}
                       className="text-ink-700 hover:text-accent underline-offset-2 hover:underline transition-colors"
-                      title={`Switch to '${p.name}'`}
+                      title={`Switch to “${p.name}”`}
                     >
                       {p.name}
                     </button>
@@ -885,11 +885,11 @@ export default function ScenariosPanel() {
                     setDeleting({
                       id: apiIdFor(name), name, cascade: false,
                       message: row?.missing
-                        ? `Remove the registry entry for '${name}'? Its files are already gone.`
+                        ? `Remove the registry entry for “${name}”? Its files are already gone.`
                         // Plan F1-F, F3: a study's own fork says whose it is.
                         : row?.study_owned
                         ? STUDY_FORK_LABELS.deleteWarning(name, row.owner_study_name ?? null)
-                        : `Delete '${name}'? This removes its files from disk.`,
+                        : `Delete “${name}”? This removes its files from disk.`,
                     })
                   }}
                 />
@@ -908,7 +908,7 @@ export default function ScenariosPanel() {
             qc.invalidateQueries({ queryKey: ['projects'] })
             // The compare rail renders the description alongside the KPIs.
             qc.invalidateQueries({ queryKey: ['compare-state', info.name] })
-            toast.success(`Updated '${info.name}'`)
+            toast.success(`Updated “${info.name}”`)
           }}
         />
       )}
@@ -939,7 +939,7 @@ export default function ScenariosPanel() {
             // (cold-miss) compare before the scenario existed — drop it so
             // the Compare panel reads the freshly-written state.
             qc.invalidateQueries({ queryKey: ['compare-state', info.name] })
-            toast.success(`Created scenario '${info.name}' from '${creating.base}'`)
+            toast.success(`Created scenario “${info.name}” from “${creating.base}”`)
             // The new scenario is on disk but the in-memory network is still
             // the parent's state. Don't auto-switch — leave that to the user.
           }}
@@ -1414,7 +1414,7 @@ function CreateScenarioDialog({ base, baseId, baseIsActive, onClose, onCreated }
           // point of the flush. `saveProjectQuietly` also declines while a
           // solve is running, which is the common way to land here.
           throw new Error(
-            `Couldn't save '${base}' first, so the scenario would branch from its `
+            `Couldn't save “${base}” first, so the scenario would branch from its `
             + `last saved state instead of what's on screen. `
             + `Finish or abort a running solve, then retry.`,
           )

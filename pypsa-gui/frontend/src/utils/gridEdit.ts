@@ -90,7 +90,7 @@ export function validateAndCoerce(
     if (!ctx.busNames.has(raw)) {
       return {
         ok: false,
-        error: `'${raw}' is not an existing bus name (names are case-sensitive).`,
+        error: `“${raw}” is not an existing bus name (names are case-sensitive).`,
       }
     }
     return { ok: true, value: raw }
@@ -106,7 +106,7 @@ export function validateAndCoerce(
   if (kind === 'closedSet') {
     const options = CLOSED_SETS[`${ctx.componentClass}.${column}`] ?? []
     if (!options.includes(raw)) {
-      return { ok: false, error: `'${raw}' is not one of ${options.join(', ')}.` }
+      return { ok: false, error: `“${raw}” is not one of ${options.join(', ')}.` }
     }
     return { ok: true, value: raw }
   }
@@ -114,7 +114,7 @@ export function validateAndCoerce(
   if (kind === 'boolean') {
     const t = raw.trim().toLowerCase()
     if (!BOOLEAN_TRUE.has(t) && !BOOLEAN_FALSE.has(t)) {
-      return { ok: false, error: `'${raw}' is not a boolean (try true/false, 1/0, yes/no).` }
+      return { ok: false, error: `“${raw}” is not a boolean (try true/false, 1/0, yes/no).` }
     }
     // Lower-cased before delegating so coerce.ts's case-sensitive test still
     // matches and that file stays unmodified (D2).
@@ -128,7 +128,7 @@ export function validateAndCoerce(
     if (!Number.isFinite(n)) {
       // A named behaviour change from coerce.ts:19, which returns null here and
       // so silently CLEARS the field on a typo (D12).
-      return { ok: false, error: `'${raw}' is not a number.` }
+      return { ok: false, error: `“${raw}” is not a number.` }
     }
     return { ok: true, value: n }
   }

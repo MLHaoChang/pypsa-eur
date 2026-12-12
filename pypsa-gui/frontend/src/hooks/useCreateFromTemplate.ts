@@ -119,7 +119,7 @@ export function useCreateFromTemplate(options?: CreateFromTemplateOptions) {
       setCurrentProject(res.imported)
       setProjectName(res.imported)
       appLog('INFO', `Created '${res.imported}' from template (${res.summary.buses} buses)`)
-      toast.success(`Created '${res.imported}' from template`)
+      toast.success(`Created “${res.imported}” from template`)
       for (const issue of res.solver_config_issues ?? []) {
         const msg = issueMessage(issue)
         appLog('WARN', msg)

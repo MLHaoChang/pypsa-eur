@@ -652,7 +652,7 @@ function FixCarrierZeroCo2Button({ carrierName, suggested, carriers }: {
     mutationFn: async () => {
       const current = carriers.find(c => c.name === carrierName)
       if (!current) {
-        throw new Error(`Carrier '${carrierName}' not loaded yet — try again.`)
+        throw new Error(`Carrier “${carrierName}” not loaded yet — try again.`)
       }
       await networkApi.updateCarrier(carrierName, { ...current, co2_emissions: suggested })
     },
@@ -670,7 +670,7 @@ function FixCarrierZeroCo2Button({ carrierName, suggested, carriers }: {
       qc.invalidateQueries({ queryKey: nk(project, 'preflight') })
       toast.success(`${carrierName} set to ${suggested} tCO₂/MWh`)
     },
-    onError: (e: Error) => toast.error(e.message || `Could not update '${carrierName}'.`),
+    onError: (e: Error) => toast.error(e.message || `Could not update “${carrierName}”.`),
   })
 
   return (
