@@ -107,7 +107,10 @@ export function visualFor(type: AssetType, state: AssetState, obj: { name: strin
     }
     case 'load': {
       const label = `${name} · ${mw(state.mw)}${state.peak ? ` · ${pct(state.mw / state.peak)} of ${num(state.peak)} MW peak` : ''}`
-      return state.peak ? { emissive: clamp01(state.mw / state.peak), label } : { label }
+      if (!state.peak) return { label }
+      const share = clamp01(state.mw / state.peak)
+      // A load with a gauge (the cooling plant) shows its share in the loading bands; the others glow.
+      return type.geometry.params.anchor === 'fill' ? { fill: share, fillColor: loadingColor(share * 100), label } : { emissive: share, label }
     }
     case 'branch': {
       const loading = state.cap ? (Math.abs(state.p0) / state.cap) * 100 : null

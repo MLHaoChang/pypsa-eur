@@ -45,7 +45,8 @@ export default function SiteLegend({ entries, results, shown = {} }: Props) {
       {bands.load && (
         <div data-testid="legend-load" className="text-[10.5px] text-ink-700">
           <LegendHeading>Load · MW of peak</LegendHeading>
-          <span>An asset's glow brightens with the MW it draws, up to its peak (cooling plant, data hall).</span>
+          <span>Data hall glow brightens with the MW it draws, up to its peak.</span>
+          <span className="flex flex-wrap items-center gap-1">Cooling plant gauge: <Swatch color={loadingColor(0)} /> &lt; 50 % <Swatch color={loadingColor(50)} /> 50–90 % <Swatch color={loadingColor(90)} /> ≥ 90 % of peak MW</span>
         </div>
       )}
       {bands.soc && (

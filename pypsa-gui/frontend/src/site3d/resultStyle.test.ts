@@ -149,10 +149,12 @@ describe('siteVisuals', () => {
 
 describe('the DC cooling plant', () => {
   const cooling = DEFAULT_LIBRARY.find(t => t.id === 'dcCooling')!
-  it('has a glow anchor and glows with its load against the load peak, naming the MW', () => {
-    expect(runTemplate(cooling.geometry, { amount: 12 }).anchors.emissive).toBeTruthy()
+  it('has a gauge and colours it by its load against the load peak, naming the MW', () => {
+    expect(runTemplate(cooling.geometry, { amount: 12 }).anchors.fill).toBeTruthy()
     const v = visualFor(cooling, { kind: 'load', mw: 3, peak: 6 }, { name: 'cooling', bus: 'dc_mv' })
-    expect(v.emissive).toBe(0.5)
+    expect(v.fill).toBe(0.5)
+    expect(v.fillColor).toBe(loadingColor(50))
+    expect(v.emissive).toBeUndefined()
     expect(v.label).toBe('cooling · 3.0 MW · 50 % of 6 MW peak')
   })
 })

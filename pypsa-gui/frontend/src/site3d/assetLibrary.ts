@@ -314,11 +314,11 @@ const DC_TYPES: { before: string; spec: Omit<AssetTypeSpec, 'color' | 'colourTok
   {
     before: 'load',
     spec: { id: 'dcCooling', label: 'Cooling plant', icon: 'power_to_heat', match: [{ cls: 'Load', name: /cool|chill/i, carrier: /^(ac|electricity|electric|el|power)?$/i }] },
-    // Sized from the cooling load; the emissive anchor is what results colour by it.
+    // Sized from the cooling load; the fill gauge is what results colour by it (loading bands).
     look: {
       zone: 'northeast',
       size: { Load: { param: 'p_set', unit: 'MW' } },
-      geometry: { template: 'unitGrid', params: { unitW: 8, unitD: 3, unitH: 3.5, per: 2, perRow: 4, gap: 2, extra: 'coolers', extraColor: '--color-scene-pcs', anchor: 'emissive' } },
+      geometry: { template: 'unitGrid', params: { unitW: 8, unitD: 3, unitH: 3.5, per: 2, perRow: 4, gap: 2, extra: 'coolers', extraColor: '--color-scene-pcs', anchor: 'fill' } },
       summary: s => `Cooling plant (placeholder size): ${fmt(s.amount, 'MW')} cooling load, ${plural(s.count, 'chiller')}`,
     },
   },
