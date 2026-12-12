@@ -140,7 +140,7 @@ describe('AssetTable (rendering)', () => {
     ])
   })
 
-  it('renders a real but tiny value in exponential rather than as 0.00', () => {
+  it('renders a real but tiny value as a bound rather than as 0.00', () => {
     // A capacity factor of 0.0008 pu and a genuine zero are different
     // results; rounding both to "0.00" would hide a barely-running asset
     // behind an idle one.
@@ -150,7 +150,7 @@ describe('AssetTable (rendering)', () => {
       series: { cf: [0.0008, 0] },
     })} />)
     const cells = screen.getAllByRole('cell')
-    expect(cells[1].textContent).toBe('8.00e-4')
+    expect(cells[1].textContent).toBe('<0.01')
     expect(cells[3].textContent).toBe('0.00')
   })
 
