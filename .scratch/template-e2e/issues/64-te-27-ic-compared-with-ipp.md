@@ -53,7 +53,7 @@ N6. Mutants: one per added branch (empty-loads test, both basis branches, the ke
 
 GK B (94) on the N1 plan point, 2026-12-12: Option A accepted (the engine's rule is "the network has no Load"; the
 registry's generation_only gate is a flow-scope rule). N1 narrowed to "agree on every shipped template", pinned by
-the template test. The before-run line for no-load projects the registry does not call no-load is follow-up issue 79.
+the template test. The before-run line for no-load projects the registry does not call no-load is follow-up issue 80 (renumbered: te 55 filed another 79 first).
 N2 golden: finance_case_hash of a master-built case (with and without existing flags) is byte-identical at the head.
 
 Done 2026-12-12 (branch `claude/te-64-ic-compared-no-plant`): "Compared with: no plant." / "Compared with: the
