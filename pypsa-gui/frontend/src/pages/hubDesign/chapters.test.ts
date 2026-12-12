@@ -1,5 +1,6 @@
 // The Guided report entry (UX S6, G4/G6): one tile per category, each a figure
 // or a state in words, never 0 or "—" for what did not run.
+import { OUT_OF_DATE_FIGURES_REASON } from '../../components/ResultsOutOfDate'
 import { describe, expect, it } from 'vitest'
 import { chapterTiles, equityNpvLine, NO_TAX_PACK_BASIS, type ChapterInputs } from './chapters'
 import type { InvestmentCaseReportPayload } from '../../api/types'
@@ -190,7 +191,7 @@ describe('chapterTiles', () => {
       // An edit after the solve: the net revenue's rule (current false) marks the tile out of date, though the status says fresh.
       t = byId({ ...NONE, operation: { status: solved, noLoad, current: false } })
       expect(t.operation).toMatchObject({ state: 'stale',
-        reason: 'Out of date: the inputs changed after the last run. Run again to see the figures.' })
+        reason: OUT_OF_DATE_FIGURES_REASON })
       t = byId({ ...NONE, operation: { status: solved, noLoad, current: true } })
       expect(t.operation.state).toBe('ready')
     }

@@ -7,6 +7,7 @@ import type { ResultStateKind } from '../../components/ResultState'
 import type { CampusState, GfmSettingsState, GridReadinessCount } from '../../api/campusElectrical'
 import type { InvestmentCaseReportPayload, InvestmentCaseStudy, SimulationStatus } from '../../api/types'
 import { RESULT_GROUPS, type ResultsGroup, type ResultsTab } from '../results/groups'
+import { OUT_OF_DATE_FIGURES_REASON } from '../../components/ResultsOutOfDate'
 import { signedMoney } from '../../utils/money'
 import { failureLine, runningLine } from '../campusRunProgress'
 import { headlines, payloadOf, studyStale } from '../results/investment/financeModel'
@@ -303,7 +304,7 @@ function dispatch(status: SimulationStatus | null, noLoad: boolean, solving = fa
     label, value: 'Solved', state: stale ? 'stale' : 'ready', open,
     basis: noLoad ? 'Every modelled hour dispatched; its net revenue is in the figure above'
       : 'Every modelled hour dispatched; its cost is in the yearly cost above',
-    reason: stale ? 'Out of date: the inputs changed after the last run. Run again to see the figures.' : undefined,
+    reason: stale ? OUT_OF_DATE_FIGURES_REASON : undefined,
   }
 }
 
