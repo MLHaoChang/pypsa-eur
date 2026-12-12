@@ -266,7 +266,7 @@ describe('preset, add, save', () => {
     mount(config(CAPEX))
     fireEvent.click(await screen.findByRole('button', { name: 'Apply preset' }))
     expect(screen.getByTestId('bc-preset-confirm').textContent).toMatch(
-      /^Replace the 1 line with the preset\? It fills empty and assumed values\. Values you typed stay\. Lines the preset does not have are removed\./)
+      /^Replace the 1 line with the preset\? It fills empty and assumed values\. Values you typed stay on lines that match the preset's\. Other lines are replaced or removed\./)
     expect(api.getPreset).not.toHaveBeenCalled()
   })
   it('adds an offered row with a unique name, and a blank line', async () => {

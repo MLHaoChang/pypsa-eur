@@ -110,7 +110,7 @@ async function openResultsTab(ctx, group, label) {
  *  preset, fixture or template value. The revenue price is the one cell a user types; the cost cells are typed only
  *  while the preset leaves them empty (coherence 19b fills them), so the journey reaches an NPV either way. */
 const DEMO = {
-  revenue: { 'GPU-hours': 2.5 },  // DEMO price per GPU-hour, inside the preset's public hint range
+  revenue: { 'GPU-hours': 2.75 },  // DEMO price per GPU-hour, inside the preset's public hint range
   empty: {  // DEMO cost cells, typed only when empty
     'Quantity, Facility, shell and M&E': 10,
     'Quantity, IT hardware': 6000,

@@ -381,7 +381,9 @@ export default function BusinessCaseLines() {
   const needsKwPerGpu = (draft?.inputs.lines ?? []).some(l => l.unit === 'GPU_h' && sourceKind(l.quantity_source) === 'linked')
   const setKwPerGpu = (v: number | null) => {
     // The user's value is stated: a preset's assumed record goes (C#19, P3).
-    setDraft(d => ({ ...(d ?? { inputs: { lines: [] } }), kw_per_gpu: v, kw_per_gpu_assumed: null }))
+    // (Only a changed value: as the chat's edit, so both paths agree.)
+    setDraft(d => ({ ...(d ?? { inputs: { lines: [] } }), kw_per_gpu: v,
+                     kw_per_gpu_assumed: v === d?.kw_per_gpu ? d?.kw_per_gpu_assumed ?? null : null }))
     setDirty(true); setRejected([]); setMessage(null)
   }
   const setVolumeFactor = (next: Record<string, number>, bad: Record<string, number> = vfBad) => {
@@ -539,7 +541,7 @@ export default function BusinessCaseLines() {
       {confirmPreset && (
         <div role="alert" className="text-warn flex flex-wrap gap-2 items-center" data-testid="bc-preset-confirm">
           Replace the {lines.length} line{lines.length === 1 ? '' : 's'} with the preset? It fills empty and assumed
-          values. Values you typed stay. Lines the preset does not have are removed.
+          values. Values you typed stay on lines that match the preset's. Other lines are replaced or removed.
           <button type="button" className={ACTION} onClick={() => { void applyPreset() }}>Replace</button>
           <button type="button" className={ACTION} onClick={() => setConfirmPreset(false)}>Cancel</button>
         </div>
