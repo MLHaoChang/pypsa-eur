@@ -91,8 +91,11 @@ function feederHeld(fb: EhFeederBound, lole: number | null, target: number): str
   }
   const buses = withThe(pk.flatMap((p) => p.buses))
   const feeders = withThe(pk.flatMap((p) => p.feeders))
-  const bound = pk.reduce((a, p) => a + (num(p.bound_h_per_year) ?? 0), 0)
-  const unresolved = `${expectedClause} ${capitalised(buses)}, behind ${feeders}, could add up to ${bound.toFixed(1)} h/yr that the study did not resolve`
+  // A pocket with no recorded bound has no number: never "up to 0.0 h/yr" (GK A 52 N1).
+  const bounds = pk.map((p) => num(p.bound_h_per_year))
+  const amount = bounds.every((b) => b != null)
+    ? `up to ${bounds.reduce((a: number, b) => a + (b ?? 0), 0).toFixed(1)} h/yr` : 'hours'
+  const unresolved = `${expectedClause} ${capitalised(buses)}, behind ${feeders}, could add ${amount} that the study did not resolve`
   // GK R2: a feeder without outage data is taken as always out; its data
   // is the first thing that would settle it.
   const unread = [...new Set(pk.flatMap((p) => p.no_data ?? []))]

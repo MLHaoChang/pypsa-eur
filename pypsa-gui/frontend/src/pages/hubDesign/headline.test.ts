@@ -134,6 +134,15 @@ describe('headline (§5.5)', () => {
     expect(headline(rv, report())).toMatch(/\. The outage rates of the Fa and the Fb are not known, so they are taken as always out\. Outage data for them, /)
   })
 
+  it('a pocket without a recorded bound gives no number, never "up to 0.0 h/yr" (GK A 52 N1)', () => {
+    const rv = review({ verdict: 'inconclusive', mc_lole_h_per_year: 0.6, target_lole_h: 3,
+      feeder_bound: { pockets: [{ buses: ['it_bus'], feeders: ['f'], bound_h_per_year: 5 },
+        { buses: ['b2'], feeders: ['g'] }], chained: [] } } as never)
+    const text = headline(rv, report())
+    expect(text).toMatch(/The IT bus and the B2, behind the F and the G, could add hours that the study did not resolve/)
+    expect(text).not.toMatch(/0\.0 h\/yr|up to/)
+  })
+
   it('under or over is read on the figure as shown', () => {
     const rv = review({ verdict: 'inconclusive', mc_lole_h_per_year: 3.04, target_lole_h: 3,
       feeder_bound: { pockets: [{ buses: ['it_bus'], feeders: ['f'], bound_h_per_year: 5 }], chained: [] } })

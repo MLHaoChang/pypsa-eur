@@ -2456,7 +2456,10 @@ def _lole_row(inp: _Inputs) -> dict:
         why = "pass needs the CI upper bound within the goal, fail the lower bound above it"
         pockets = (payload["feeder_bound"].get("pockets") or []) if held else []
         # DC COH 03: a held verdict names each pocket's bound below; said once.
-        if bound is not None and not pockets:
+        # A pocket with no recorded bound has no number there (GK A 52 N1), so
+        # the total stays in the generic clause.
+        every_bound = bool(pockets) and all(_num(p.get("bound_h_per_year")) is not None for p in pockets)
+        if bound is not None and not every_bound:
             why += (f"; a must-stay-on bus behind its feeder adds up to {bound:.3g} h/yr to the upper bound "
                     "(an upper bound, so it never makes a fail)")
         if chained and verdict == "pass":
@@ -2473,9 +2476,11 @@ def _lole_row(inp: _Inputs) -> dict:
             why += (f"; expected shortfall {mean:.3g} h/yr is {where} the {limit:g} h/yr goal, "
                     f"with a CI of {lo:.3g} to {hi:.3g} h/yr")
             for p in pockets:
+                pb = _num(p.get("bound_h_per_year"))
                 why += (f"; {', '.join(map(str, p.get('buses') or []))} behind "
-                        f"{', '.join(map(str, p.get('feeders') or []))} could add up to "
-                        f"{_num(p.get('bound_h_per_year')) or 0.0:.3g} h/yr the study did not resolve")
+                        f"{', '.join(map(str, p.get('feeders') or []))} could add "
+                        + (f"up to {pb:.3g} h/yr the study did not resolve" if pb is not None
+                           else "hours the study did not resolve, and its bound was not recorded"))
     # DC COH 03: a horizon summed from snapshot weights carries float noise
     # (4.000000000000004); it is a count of years, read as one.
     years = round(years, 6)
