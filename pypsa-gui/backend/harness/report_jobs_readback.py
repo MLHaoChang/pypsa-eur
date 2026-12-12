@@ -30,7 +30,8 @@ the job got:
   (stored document and generation receipt) and, with explicit ``sections``,
   the receipt's section list; regenerate: version ``base + 1``, every other
   section byte-equal to the base version, the receipt naming only the
-  requested section and language; mapping: a stored ``mapping_plan``.
+  requested section and language; mapping: a stored ``mapping_plan``
+  and the report's entry moved.
   Earlier version files must hash the same, and a store change beyond the
   target report is ``partial`` (extra edits). A ``failed`` job reads failed
   when the store did not change; an ``aborted`` one reads uncertain.
@@ -56,14 +57,20 @@ Left unverified, and why:
 - ``export_chat_summary``: its text is rendered inline from the live chat; there
   is no second renderer to compare with (not wired).
 
-Limits: while a job runs only its record is read (report id, mode, section,
-section count, project binding): the title, template, language, instruction,
-summaries, variant and the written prose land with the saved version, so they
-are read only once the job is ``done`` (and the instruction, summaries, variant
-and the default section set are not read at all; the mapping job's language is
-not stored). The assistant's call is always strict, so the plain evidence-only
-path of ``generate_report`` is not read. The study export is judged by its
-format and name, not by its content (the renderers read the live stale state).
+Limits: while a job runs only what its record and marker store is compared
+with the request: report id, mode, section, the explicit section count, whether
+a report variant was asked for (generate) and the report's version at the start
+(mapping). Neither the record nor the marker stores the title, the template, the
+language, the instruction or the summaries, so a running job started with other
+values for these reads completed; they are compared once the job is ``done``
+(title, template and language of a generate; language of a regenerate), and the
+instruction, the summaries, the variant's ranking, the default section set and
+the mapping job's language are never read. A mapping also needs the report's
+store entry to have moved (``update_meta`` bumps ``updated_at``, even for an
+identical re-proposal): a done record with nothing stored reads not completed.
+The assistant's call is always strict, so the plain evidence-only path of
+``generate_report`` is not read. The study export is judged by its format and
+name, not by its content (the renderers read the live stale state).
 """
 
 from __future__ import annotations
@@ -131,6 +138,7 @@ def _view(rec) -> dict | None:
         "section": rec.get("section"),
         "started_at": rec["started_at"],
         "version": rec.get("version"),
+        "variant": rec.get("variant"),
         "total": progress.get("total") if isinstance(progress, dict) else None,
         "stop": event is not None and event.is_set(),
         "running": record_is_running(rec),
@@ -226,6 +234,7 @@ def _want(tool: str, args: dict, project, root) -> dict:
             template_language=tlang,
             language=args.get("language") or tlang or "en",
             sections=[str(s) for s in sections] if sections else None,
+            variant=bool(args.get("variant")),
         )
         return want
     want["report_id"] = _must_exist(root, args.get("report_id"))
@@ -365,12 +374,16 @@ def _job_verdict(note_, read_) -> dict:
         return miss
     rid = view["report_id"]
     if tool == GENERATE:
-        if rid in note_["before"] or (
-            want["sections"] is not None and view["total"] != len(want["sections"])
+        if (
+            rid in note_["before"]
+            or (want["sections"] is not None and view["total"] != len(want["sections"]))
+            or (view["variant"] is not None) != want["variant"]
         ):
             return miss
-    elif rid != want["report_id"] or (
-        tool == REGENERATE and view["section"] != want["section"]
+    elif (
+        rid != want["report_id"]
+        or (tool == REGENERATE and view["section"] != want["section"])
+        or (tool == MAPPING and view["version"] != want["before"]["latest"])
     ):
         return miss
     status = view["status"]
@@ -381,7 +394,10 @@ def _job_verdict(note_, read_) -> dict:
             return {"outcome": "completed", "reason": None}
         return {"outcome": "uncertain", "reason": "not_as_requested"}
     d = read_.get("stored", {}).get(rid) if status == "done" else None
-    if d is None or not _DONE[tool](want, view, d):
+    # a mapping stores into the meta only: the report's entry must have moved
+    # (update_meta bumps updated_at, even for an identical re-proposal)
+    stored = d is not None and _DONE[tool](want, view, d)
+    if not stored or (tool == MAPPING and rid not in changed):
         return {"outcome": "uncertain", "reason": "not_as_requested"}
     before = want.get("before")
     extra = (

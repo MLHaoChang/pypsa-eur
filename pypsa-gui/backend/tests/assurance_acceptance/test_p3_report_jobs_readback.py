@@ -372,6 +372,7 @@ def _view(**kw):
         "section": None,
         "started_at": 100.0,
         "version": 1,
+        "variant": None,
         "total": 2,
         "stop": False,
         "running": False,
@@ -418,6 +419,7 @@ def _g(view=None, stored=None, want=None, before=None, bound=False, after=None):
             "template_language": None,
             "language": "en",
             "sections": [EXEC, FMEA],
+            "variant": False,
         }
         | (want or {}),
     }
@@ -453,6 +455,11 @@ GEN_MISSES = {
     "other mode": (dict(view=_view(mode="regenerate")), UNC),
     "an existing report id": (dict(before={RID: {"state": "ok", "n": 0}}), UNC),
     "other section count": (dict(view=_view(total=3)), UNC),
+    "a variant the request did not ask for": (
+        dict(view=_view(variant={"variant": "top_npv"})),
+        UNC,
+    ),
+    "a variant asked for that the record lacks": (dict(want={"variant": True}), UNC),
     "failed job": (dict(view=_view(status="failed")), UNC),
     "aborted job": (dict(view=_view(status="aborted")), UNC),
     "unknown status": (dict(view=_view(status="weird")), UNC),
@@ -616,13 +623,15 @@ def test_a_regenerate_that_changed_an_earlier_version_is_partial():
     assert verdict["paths_extra"] == [f"{RID}/v1"]
 
 
-def _m(view=None, stored=None):
+def _m(view=None, stored=None, moved=True):
+    after = {RID: {"state": "ok", "updated_at": 2 if moved else 1}}
     note, read = _g(
         view=view or _view(mode="mapping", total=1),
         stored=stored or _stored(plan={"entries": []}),
+        after=after,
     )
     note["tool"] = "propose_report_mapping"
-    note["before"] = {RID: {"state": "ok"}}
+    note["before"] = {RID: {"state": "ok", "updated_at": 1}}
     note["want"] = {"mode": "mapping", "report_id": RID, "before": _stored()}
     return note, read
 
@@ -1467,3 +1476,52 @@ def test_a_moved_clock_of_another_export_reads_uncertain_with_its_reason(env, re
     _export("docx", name="elsewhere.docx", data=_docx())  # moves its clock
     verdict = outcomes.project_write(note)
     assert (verdict["outcome"], verdict["reason"]) == UNC
+
+
+def test_a_mapping_that_moved_nothing_is_not_completed():
+    # a new done record, a plan in the meta, but the report's entry did not move
+    verdict = _verdict(*_m(moved=False))
+    assert (verdict["outcome"], verdict["reason"]) == UNC
+    assert _verdict(*_m(moved=True))["outcome"] == "completed"
+
+
+def test_a_mapping_record_of_another_report_version_is_not_this_request():
+    verdict = _verdict(*_m(view=_view(mode="mapping", version=2)))
+    assert verdict["outcome"] in ("uncertain", "failed")
+    assert verdict["reason"] == "not_as_requested"
+
+
+def test_a_done_mapping_record_with_nothing_stored_is_not_completed(env, mapping):
+    from routers import report_jobs as jobs
+
+    rt.propose_report_mapping(report_id=mapping)
+    env.hold.set()
+    _wait()  # the meta now holds a plan
+    note = rj.note(rj.MAPPING, {"report_id": mapping})
+    jobs._state()[jobs.JOB_KEY] = {
+        "status": "done",
+        "report_id": mapping,
+        "mode": "mapping",
+        "section": None,
+        "version": store.load_meta(env.root, mapping).latest_version,
+        "progress": {"done": 1, "total": 1, "current": None},
+        "started_at": time.time() + 1,
+        "stop_event": None,
+        "thread": None,
+    }
+    verdict = rj.project(note)
+    _check(verdict, "uncertain", "not_as_requested")
+
+
+def test_an_identical_re_proposal_is_completed(env, mapping):
+    rt.propose_report_mapping(report_id=mapping)
+    env.hold.set()
+    _wait()
+    first = store.load_meta(env.root, mapping).mapping_plan
+    env.install()
+    env.hold.set()
+    note = rj.note(rj.MAPPING, {"report_id": mapping})
+    rt.propose_report_mapping(report_id=mapping)
+    _wait()
+    assert store.load_meta(env.root, mapping).mapping_plan == first
+    _check(rj.project(note), "completed")
