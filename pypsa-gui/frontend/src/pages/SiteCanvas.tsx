@@ -58,7 +58,7 @@ import { emissiveFor, PICKED_COLOR } from '../site3d/resultStyle'
 import { HERO_MODELS } from '../site3d/heroes'
 import { HeroInstances, preloadHeroes, useHero } from '../site3d/heroLoader'
 import SceneErrorBoundary from '../site3d/SceneErrorBoundary'
-import { DEFAULT_LIBRARY, legendFor } from '../site3d/assetLibrary'
+import { DEFAULT_LIBRARY, legendFor, withPlaceholderNote } from '../site3d/assetLibrary'
 import { clickPicks } from '../site3d/groupEdit'
 import { matrixFor, placementFromMatrix } from '../site3d/placementMath'
 import { screenToGround, groundToScreen } from '../site3d/raycast'
@@ -1120,7 +1120,7 @@ function SiteCanvas({ showFootprintEditor = true }: { showFootprintEditor?: bool
     )
   }
 
-  const legend = legendFor(objects)
+  const legend = withPlaceholderNote(legendFor(objects, DEFAULT_LIBRARY), objects, sitesDoc.asset_footprints)
   // Where the library, not the model, is the limit (S4): one line in the overlay.
   const gapLine = libraryGapLine(libraryGaps(objects))
   const selectedName = selectedComponent?.name ?? null

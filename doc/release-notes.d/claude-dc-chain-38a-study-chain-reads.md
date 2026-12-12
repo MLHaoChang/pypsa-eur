@@ -1,0 +1,1 @@
+* Feat(pypsa-gui): The assistant can read the data-centre study chain: each stage's record and the study basis (`get_study_chain`), every assumption the runs used (`get_study_chain_assumptions`) and the FMECA worksheet with its single points of failure (`get_fmeca`, the workbook stays a download link).
