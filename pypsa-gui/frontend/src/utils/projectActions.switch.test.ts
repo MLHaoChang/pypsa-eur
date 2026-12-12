@@ -64,6 +64,8 @@ beforeEach(() => {
   getLockStatus.mockReset()
   getLockStatus.mockResolvedValue({ lock_held: false, worker_alive: false })
   getRunningStudy.mockReset()
+  getRunningStudy.mockResolvedValue({ study: null, label: null, aborting: false, kind: null,
+    study_id: null, running: [], project: { id: null, name: null } })
   abortEhStudy.mockReset()
   // As before this mock had it: an abort that throws, so abortRunningSim's
   // probe proceeds instead of polling 60 s (the A6 test below relies on it).
@@ -80,7 +82,8 @@ describe('switchToProject on a 409 from activate', () => {
       reject409({ error_kind: 'study_in_flight', study: 'frontier', message }),
     )
     const r = await switchToProject('B', qc)
-    expect(r).toEqual({ status: 'busy-study', message })
+    // The label from the abort table (review fix 2), so the toast offers "Abort and switch".
+    expect(r).toEqual({ status: 'busy-study', message, label: 'a frontier study' })
     expect(useUIStore.getState().currentProject).toBeNull()
   })
 
@@ -100,7 +103,7 @@ describe('switchToProject on a 409 from activate', () => {
     const r = await switchToProject('B', qc)
     expect(save).toHaveBeenCalledTimes(1)
     expect(activate).toHaveBeenCalledTimes(1)
-    expect(r).toEqual({ status: 'busy-study', message: switchMessage })
+    expect(r).toEqual({ status: 'busy-study', message: switchMessage, label: 'a frontier study' })
     expect(useUIStore.getState().currentProject).toBe('A')
   })
 
@@ -301,10 +304,13 @@ describe('switchToProject while a study runs on the current project', () => {
     expect(activate).toHaveBeenCalledWith('B')
   })
 
-  it('a failed probe leaves the switch to the backend refusal, as before', async () => {
+  it('a failed probe refuses the switch, as a delete does (review fix 3)', async () => {
     useUIStore.setState({ currentProject: 'A' })
     getRunningStudy.mockRejectedValue(new Error('Network Error'))
     activate.mockResolvedValue({ activated: 'B', evicted: [] })
-    await expect(switchToProject('B', qc)).resolves.toEqual({ status: 'switched' })
+    await expect(switchToProject('B', qc)).resolves.toEqual({ status: 'busy-study',
+      message: 'Could not check whether a study is running. Try again in a moment.' })
+    expect(activate).not.toHaveBeenCalled()
+    expect(useUIStore.getState().currentProject).toBe('A')
   })
 })

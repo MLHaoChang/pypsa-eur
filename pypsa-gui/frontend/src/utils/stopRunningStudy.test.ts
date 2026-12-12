@@ -28,13 +28,14 @@ const { stopRunningStudy } = await import('./projectActions')
 const { STUDY_ABORT_TABLE, studyAbortPath } = await import('./studyAbortTable')
 const { useUIStore } = await import('../store/uiStore')
 
-const IDLE = { study: null, label: null, aborting: false, kind: null, study_id: null, running: [] }
+const PROJECT = { id: null, name: 'Alpha' }
+const IDLE = { study: null, label: null, aborting: false, kind: null, study_id: null, running: [], project: PROJECT }
 const row = (study: string, extra: Partial<{ aborting: boolean; kind: string | null; study_id: string | null }> = {}) => ({
   study, label: STUDY_ABORT_TABLE.studies.find(s => s.key === study)!.label,
   aborting: false, kind: null, study_id: null, ...extra,
 })
 const probe = (...rows: ReturnType<typeof row>[]) =>
-  rows.length ? { ...rows[0], running: rows } : IDLE
+  rows.length ? { ...rows[0], running: rows, project: PROJECT } : IDLE
 
 beforeEach(() => {
   getRunningStudy.mockReset(); abortStudyAt.mockReset(); loading.mockReset(); dismiss.mockReset()
@@ -145,7 +146,7 @@ describe('stopRunningStudy', () => {
     expect(abortStudyAt).toHaveBeenCalledTimes(1)
   })
 
-  it('a probe failure refuses, and raw axios text never shows', async () => {
+  it('a later probe failure refuses as still stopping, and raw axios text never shows', async () => {
     getRunningStudy.mockResolvedValueOnce(probe(row('frontier')))
       .mockRejectedValue(new Error('Network Error'))
     vi.useFakeTimers()
@@ -154,5 +155,51 @@ describe('stopRunningStudy', () => {
     const r = await out
     expect(r).toEqual({ ok: false, label: 'a frontier study',
       message: 'A frontier study is still stopping. Try again in a moment.' })
+  })
+})
+
+describe('stopRunningStudy, review fixes', () => {
+  it('a failed FIRST probe says it could not check, not that anything is stopping', async () => {
+    getRunningStudy.mockRejectedValue(new Error('Network Error'))
+    await expect(stopRunningStudy('deleting')).resolves.toEqual({ ok: false, label: 'the study',
+      message: 'Could not check whether a study is running. Try again in a moment.' })
+    expect(abortStudyAt).not.toHaveBeenCalled()
+  })
+
+  it('a key that leaves the running list and starts again is aborted again', async () => {
+    const m = row('margin_loop'), rep = row('report_job')
+    getRunningStudy
+      .mockResolvedValueOnce(probe(m, rep))
+      .mockResolvedValueOnce(probe({ ...rep, aborting: true }))
+      .mockResolvedValueOnce(probe(m, { ...rep, aborting: true }))
+      .mockResolvedValue(IDLE)
+    vi.useFakeTimers()
+    const out = stopRunningStudy('switching')
+    await vi.advanceTimersByTimeAsync(3_000)
+    await expect(out).resolves.toEqual({ ok: true })
+    expect(abortStudyAt.mock.calls.map(c => c[0])).toEqual([
+      '/results/margin_loop/abort', '/projects/Alpha/reports/generate/abort', '/results/margin_loop/abort'])
+  })
+
+  it('the 60 s budget is checked before each abort POST, not only in the poll', async () => {
+    getRunningStudy.mockResolvedValue(probe(row('margin_loop'), row('report_job')))
+    abortStudyAt.mockImplementationOnce(() => new Promise(r => setTimeout(() => r({}), 61_000)))
+    vi.useFakeTimers()
+    const out = stopRunningStudy('deleting')
+    await vi.advanceTimersByTimeAsync(62_000)
+    await expect(out).resolves.toMatchObject({ ok: false, label: 'a margin-loop study' })
+    expect(abortStudyAt).toHaveBeenCalledTimes(1)
+  })
+
+  it("fills {name} from the backend's project, not the tab's", async () => {
+    useUIStore.setState({ currentProject: 'Alpha' })
+    const r = row('report_job')
+    getRunningStudy.mockResolvedValueOnce({ ...r, running: [r], project: { id: 'uuid-b', name: 'Beta' } })
+      .mockResolvedValue(IDLE)
+    vi.useFakeTimers()
+    const out = stopRunningStudy('switching')
+    await vi.advanceTimersByTimeAsync(1_000)
+    await out
+    expect(abortStudyAt).toHaveBeenCalledWith('/projects/uuid-b/reports/generate/abort')
   })
 })

@@ -65,6 +65,15 @@ describe('toastBusyStudy', () => {
     expect(error).toHaveBeenLastCalledWith('A margin-loop study is still stopping. Try again in a moment.')
   })
 
+  it('a switch that throws after the stop shows the label, never raw text or an unhandled rejection', async () => {
+    stopRunningStudy.mockResolvedValue({ ok: true })
+    const retry = vi.fn().mockRejectedValue(new Error('Request failed with status code 500'))
+    const { abortAndSwitch } = await import('./studySwitchToast')
+    await expect(abortAndSwitch(retry, 'a margin-loop study')).resolves.toBeUndefined()
+    expect(error).toHaveBeenLastCalledWith(
+      'A margin-loop study was stopped, but the switch did not finish. Try again in a moment.')
+  })
+
   it("the backend's own 409 sentence (no label) stays a plain toast, as before", () => {
     toastBusyStudy({ message: 'Cannot switch projects while a frontier study is running.' }, vi.fn(), 'tid')
     expect(error).toHaveBeenCalledWith('Cannot switch projects while a frontier study is running.', { id: 'tid' })

@@ -1215,6 +1215,8 @@ export interface RunningStudyProbe {
   kind: string | null
   study_id: string | null
   running: RunningStudyRow[]
+  /** The active project these run on, as the backend has it: `{name}` in an abort path. */
+  project?: { id: string | null; name: string | null }
 }
 
 export interface EhStudyPayload {

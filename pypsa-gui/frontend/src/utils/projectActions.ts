@@ -12,7 +12,7 @@ import { nk } from './queryKeys'
 import { flushPendingEdgeDeletes } from './pendingEdgeDeletes'
 import { flushPendingSitesToServer } from '../site3d/sitesStore'
 import { flushPendingMapLayoutToServer } from '../pages/mapLayoutStore'
-import { capitalised, studyAbortPath } from './studyAbortTable'
+import { capitalised, studyAbortPath, studyLabel } from './studyAbortTable'
 
 // Query keys invalidated by any operation that swaps the underlying PyPSA
 // network in memory (load, restore, import). Includes:
@@ -128,14 +128,19 @@ export type StopStudyResult = { ok: true } | { ok: false; label: string; message
 
 const STOP_TOAST_ID = 'stop-running-study'
 
+/** A failed first probe: nothing is known to be stopping, so say so. */
+export const STUDY_PROBE_FAILED = 'Could not check whether a study is running. Try again in a moment.'
+
 /**
  * Stop every study running on the active project and wait until none runs
  * (template-e2e 59 item 3). `abortRunningStudy` above sees only the Guided
  * study; this asks `GET /results/running_study`, POSTs each live study's own
- * abort path (`studyAbortTable`, pinned to the backend's table), never a
- * second abort to one already stopping, and polls until `study` is null,
- * bounded at 60 s. A timeout or a failed probe refuses with the study's label,
- * so the switch or delete does not go ahead while a study still runs.
+ * abort path (`studyAbortTable`, pinned to the backend's table, with `{name}`
+ * the project the backend reports), never a second abort to one already
+ * stopping, and polls until `study` is null. The 60 s budget is checked
+ * before every abort POST and every poll. A timeout or a failed probe refuses
+ * with the study's label, so the switch or delete does not go ahead while a
+ * study still runs; a failed first probe refuses with STUDY_PROBE_FAILED.
  */
 export async function stopRunningStudy(before: 'switching' | 'deleting'): Promise<StopStudyResult> {
   const BUDGET_MS = 60_000
@@ -150,29 +155,37 @@ export async function stopRunningStudy(before: 'switching' | 'deleting'): Promis
     probe = await resultsApi.getRunningStudy()
   } catch {
     appLog('WARN', 'Could not read which study is running.')
-    return refuse()
+    return { ok: false, label: 'the study', message: STUDY_PROBE_FAILED }
   }
   if (!probe?.study) return { ok: true }
   label = probe.label ?? 'the study'
   toast.loading(`Stopping ${label} before ${before}…`, { id: STOP_TOAST_ID })
+  // The keys already sent an abort. A key that leaves the running list is
+  // dropped, so a study that starts again under it is aborted again.
   const asked = new Set<string>()
+  const started = Date.now()
+  const overBudget = () => {
+    if (Date.now() - started < BUDGET_MS) return false
+    appLog('ERROR', `${capitalised(label ?? 'the study')} did not stop within 60 s of abort.`)
+    return true
+  }
   try {
-    const started = Date.now()
     while (probe?.study) {
-      for (const row of probe.running ?? []) {
+      const rows = probe.running ?? []
+      for (const key of [...asked]) if (!rows.some(r => r.study === key)) asked.delete(key)
+      const project = probe.project?.id || probe.project?.name || null
+      for (const row of rows) {
         if (row.aborting || asked.has(row.study)) continue
+        if (overBudget()) return refuse()
         asked.add(row.study)
-        const path = studyAbortPath(row, useUIStore.getState().currentProject)
+        const path = studyAbortPath(row, project)
         if (!path) continue
         appLog('INFO', `Stopping ${row.label} before ${before} projects…`)
         // A refused abort (the study finished in between, or a 5xx) is read
         // from the next probe: the poll, not the POST, decides.
         try { await resultsApi.abortStudyAt(path) } catch { /* the poll decides */ }
       }
-      if (Date.now() - started >= BUDGET_MS) {
-        appLog('ERROR', `${capitalised(label)} did not stop within 60 s of abort.`)
-        return refuse()
-      }
+      if (overBudget()) return refuse()
       await new Promise(r => setTimeout(r, POLL_MS))
       try {
         probe = await resultsApi.getRunningStudy()
@@ -586,12 +599,24 @@ export async function switchToProject(target: string, qc: QueryClient): Promise<
   }
 }
 
+/**
+ * The backend's own 409 sentence, with the study's label from the abort table
+ * when `detail.study` names a known key, so the toast offers "Abort and
+ * switch" on this path too (a study that started after the probe).
+ */
+function busyStudyFrom409(detail: { study?: unknown; message: string }): SwitchResult {
+  const label = typeof detail.study === 'string' ? studyLabel(detail.study) : null
+  return label ? { status: 'busy-study', message: detail.message, label }
+    : { status: 'busy-study', message: detail.message }
+}
+
 async function studyBlockingSwitch(currentProject: string | null): Promise<SwitchResult | null> {
   let probe
   try {
     probe = await resultsApi.getRunningStudy()
   } catch {
-    return null
+    // As a delete does: an unknown study state refuses rather than switching blind.
+    return { status: 'busy-study', message: STUDY_PROBE_FAILED }
   }
   const row = probe?.running?.find(r => r.study !== 'eh_study')
   if (!row) return null
@@ -648,7 +673,7 @@ async function switchToProjectInner(target: string, qc: QueryClient): Promise<Sw
       const err = e as { response?: { status?: number; data?: { detail?: { error_kind?: string; message?: string } } } }
       if (err.response?.status === 409) {
         const detail = err.response.data?.detail
-        if (detail?.error_kind === 'study_in_flight' && detail.message) return { status: 'busy-study', message: detail.message }
+        if (detail?.error_kind === 'study_in_flight' && detail.message) return busyStudyFrom409({ ...detail, message: detail.message })
         return { status: 'busy-solve' }
       }
       if (err.response?.status === 404) return { status: 'not-found' }
@@ -690,7 +715,7 @@ async function switchToProjectInner(target: string, qc: QueryClient): Promise<Sw
       const detail = err?.response?.data?.detail as
         { error_kind?: string; message?: string } | undefined
       if (detail?.error_kind === 'study_in_flight' && typeof detail.message === 'string') {
-        return { status: 'busy-study', message: detail.message }
+        return busyStudyFrom409({ ...detail, message: detail.message })
       }
       return { status: 'busy-solve' }
     }

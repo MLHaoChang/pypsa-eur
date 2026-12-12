@@ -74,6 +74,11 @@ def _live(state: dict, key: str, *, stop_event="new", **extra):
         state.pop(key, None)
 
 
+def _idle(body: dict) -> dict:
+    """The body without `project`, which every answer carries."""
+    return {k: v for k, v in body.items() if k != "project"}
+
+
 def _get(client) -> dict:
     r = client.get(URL)
     assert r.status_code == 200, r.text
@@ -87,7 +92,7 @@ def test_idle_project_reports_no_study(client, install_network):
     from tests.test_adequacy_study_swap_guard import _network
 
     install_network(_network())
-    assert _get(client) == IDLE
+    assert _idle(_get(client)) == IDLE
 
 
 @pytest.mark.parametrize("key", STUDY_KEYS)
@@ -150,7 +155,7 @@ def test_a_record_with_no_stop_event_reads_not_running(
 
     install_network(_network())
     with _live(session_state(client), "frontier", stop_event=None):
-        assert _get(client) == IDLE
+        assert _idle(_get(client)) == IDLE
 
 
 class _Unreadable(dict):
@@ -173,7 +178,7 @@ def test_an_unreadable_record_reads_not_running_never_a_500(
     st["mc"] = _Unreadable(status="running")
     try:
         with _live(st, "front", stop_event=_BadEvent()):
-            assert _get(client) == IDLE
+            assert _idle(_get(client)) == IDLE
     finally:
         st.pop("mc", None)
 
@@ -187,15 +192,47 @@ def test_another_projects_study_is_never_reported():
     from services.project_context import ProjectContext
     from services.pypsa_service import PyPSAService
 
-    a = ProjectContext(network=pypsa.Network())
-    b = ProjectContext(network=pypsa.Network())
+    a = ProjectContext(
+        network=pypsa.Network(), loaded_project="A", project_uuid="uuid-a"
+    )
+    b = ProjectContext(
+        network=pypsa.Network(), loaded_project="B", project_uuid="uuid-b"
+    )
     PyPSAService.activate_context(a)
     with _live(a.solver_state, "coupling_loop"):
         assert get_running_study()["study"] == "coupling_loop"
         PyPSAService.activate_context(b)
-        assert get_running_study() == IDLE
+        body = get_running_study()
+        assert _idle(body) == IDLE
+        assert body["project"] == {"id": "uuid-b", "name": "B"}
         PyPSAService.activate_context(a)
-        assert get_running_study()["study"] == "coupling_loop"
+        body = get_running_study()
+        assert body["study"] == "coupling_loop"
+        assert body["project"] == {"id": "uuid-a", "name": "A"}
+
+
+def test_the_project_is_the_backends_active_one(client, install_network, session_ctx):
+    """The frontend fills `{name}` in an abort path from `project`, not from
+    its own store, so a tab out of step with the backend aborts the project
+    the study actually runs on."""
+    from tests.test_adequacy_study_swap_guard import _network
+
+    install_network(_network())
+    ctx = session_ctx(client)
+    ctx.loaded_project, ctx.project_uuid = "Backend", "uuid-backend"
+    with _live(ctx.solver_state, "report_job"):
+        body = _get(client)
+    assert body["study"] == "report_job"
+    assert body["project"] == {"id": "uuid-backend", "name": "Backend"}
+
+
+def test_an_unbound_project_reports_null_ids(client, install_network, session_ctx):
+    from tests.test_adequacy_study_swap_guard import _network
+
+    install_network(_network())
+    ctx = session_ctx(client)
+    ctx.loaded_project, ctx.project_uuid = None, None
+    assert _get(client)["project"] == {"id": None, "name": None}
 
 
 # ── the abort table (T1) ──────────────────────────────────────────────────
