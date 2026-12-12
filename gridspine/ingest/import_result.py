@@ -337,6 +337,16 @@ class ImportReport:
 
     @classmethod
     def from_dict(cls, data: Mapping[str, Any]) -> ImportReport:
+        """A report from its dict; a malformed one is an ``ImportFormatError``."""
+        try:
+            return cls._from_dict(data)
+        except ImportFormatError:
+            raise
+        except (ValueError, TypeError, KeyError, AttributeError) as exc:
+            raise ImportFormatError(f"The import report is malformed: {exc}") from exc
+
+    @classmethod
+    def _from_dict(cls, data: Mapping[str, Any]) -> ImportReport:
         return cls(
             source_format=data["source_format"],
             source_files=data.get("source_files", []),
@@ -418,8 +428,7 @@ def apply_suggestions(result: ImportResult, ids: Sequence[str]) -> None:
         claimed.update(s.resolves)
         before = {attr: _plain(df.at[name, attr]) for attr in s.change["attrs"]}
         done.append(Applied(s, before, unmapped, assumed))
-    for e in edits:
-        e.table.loc[e.name, e.attr] = e.value
+    _set_all(edits)
     report.unmapped = [u for u in report.unmapped if u.source_item not in claimed]
     report.assumed = [a for a in report.assumed if _assumed_key(a) not in claimed]
     picked = {s.id for s in chosen}
@@ -457,8 +466,25 @@ def _plain(value: Any) -> Any:
     return value
 
 
+def _set_all(edits: list[_Edit]) -> None:
+    """Set every queued value; on any failure put back what was set, then refuse."""
+    done: list[tuple[_Edit, Any]] = []
+    try:
+        for e in edits:
+            old = e.table.at[e.name, e.attr]
+            e.table.loc[e.name, e.attr] = e.value
+            done.append((e, old))
+    except Exception as exc:
+        for e, old in reversed(done):
+            e.table.loc[e.name, e.attr] = old
+        raise ImportFormatError(
+            f"A chosen suggestion could not be set ({e.attr} of {e.name}); nothing was changed."
+        ) from exc
+
+
 def _check_change(network: Any, s: Suggestion, edits: list[_Edit]) -> tuple[Any, str]:
-    """Refuse a change the network cannot take as it stands; else queue its edits."""
+    """Refuse a change the network cannot take as it stands, with the changes already
+    queued for the same asset; else queue its edits."""
     component, name = s.change["component"], s.change["name"]
     attrs = s.change["attrs"]
     where = f"{component} {name!r}"
@@ -471,6 +497,7 @@ def _check_change(network: Any, s: Suggestion, edits: list[_Edit]) -> tuple[Any,
     df, dynamic = comp.static, comp.dynamic
     if name not in df.index:
         raise _cannot(s, "the network does not hold that asset", where)
+    queued = {e.attr: e.value for e in edits if e.table is df and e.name == name}
     for attr, value in attrs.items():
         if attr not in df.columns or not _fits(df[attr].dtype, value):
             raise _cannot(
@@ -478,47 +505,64 @@ def _check_change(network: Any, s: Suggestion, edits: list[_Edit]) -> tuple[Any,
             )
         if attr in dynamic and name in dynamic[attr].columns:
             raise _cannot(s, "a time series already sets that value", f"{where} {attr}")
-        if any(e.table is df and e.name == name and e.attr == attr for e in edits):
+        if attr in queued:
             raise _cannot(
                 s,
                 "another chosen suggestion changes the same value; choose one",
                 f"{where} {attr}",
             )
+    # The asset as it would be once every queued change and this one are set.
+    after = {**queued, **attrs}
 
-    def after(attr: str) -> bool:
-        if attr in attrs:
-            return bool(attrs[attr])
-        return attr in df.columns and bool(df.at[name, attr])
+    def would_be(attr: str) -> Any:
+        if attr in after:
+            return after[attr]
+        return df.at[name, attr] if attr in df.columns else None
 
     if (
-        ("committable" in attrs or "p_nom_extendable" in attrs)
-        and after("committable")
-        and after("p_nom_extendable")
+        ("committable" in after or "p_nom_extendable" in after)
+        and bool(would_be("committable"))
+        and bool(would_be("p_nom_extendable"))
     ):
         raise _cannot(
             s,
             "unit commitment and an extendable capacity do not go together",
             f"{where} committable, p_nom_extendable",
         )
-    if "p_min_pu" in attrs:
-        low = attrs["p_min_pu"]
-        high = attrs.get("p_max_pu")
-        if high is None and "p_max_pu" in df.columns:
-            high = df.at[name, "p_max_pu"]
-            if "p_max_pu" in dynamic and name in dynamic["p_max_pu"].columns:
-                high = min(high, dynamic["p_max_pu"][name].min())
-        if not 0 <= low <= (1.0 if high is None else high):
+    if (
+        ("p_min_pu" in attrs or "p_max_pu" in attrs)
+        and "p_min_pu" in df.columns
+        and "p_max_pu" in df.columns
+    ):
+        low, high = would_be("p_min_pu"), would_be("p_max_pu")
+        # A time series bounds every hour: its highest minimum, its lowest maximum.
+        if (
+            "p_min_pu" not in after
+            and "p_min_pu" in dynamic
+            and name in dynamic["p_min_pu"].columns
+        ):
+            low = max(low, dynamic["p_min_pu"][name].max())
+        if (
+            "p_max_pu" not in after
+            and "p_max_pu" in dynamic
+            and name in dynamic["p_max_pu"].columns
+        ):
+            high = min(high, dynamic["p_max_pu"][name].min())
+        # A generator's minimum output is not negative; a link or storage may run backwards.
+        floor = 0.0 if component == "Generator" else -math.inf
+        if not floor <= low <= high:
             raise _cannot(
                 s,
-                f"the minimum output {low!r} is outside 0 to the maximum {_plain(high)!r}",
-                f"{where} p_min_pu",
+                f"the minimum output {_plain(low)!r} would be outside "
+                f"{'0' if floor == 0 else 'any value'} to the maximum {_plain(high)!r}",
+                f"{where} p_min_pu, p_max_pu",
             )
     edits.extend(_Edit(df, name, attr, value) for attr, value in attrs.items())
     return df, name
 
 
 def _fits(dtype: Any, value: Any) -> bool:
-    """Whether ``value`` may go into a column of ``dtype`` unchanged in kind."""
+    """Whether ``value`` may go into a column of ``dtype`` unchanged in kind and size."""
     kind = getattr(dtype, "kind", "O")
     if kind == "b":
         return isinstance(value, bool)
@@ -526,9 +570,20 @@ def _fits(dtype: Any, value: Any) -> bool:
     if isinstance(value, bool):
         return False
     if kind in "iu":
-        return isinstance(value, int)
+        if not isinstance(value, int):
+            return False
+        bits = 8 * getattr(dtype, "itemsize", 8)
+        low, high = (
+            (-(2 ** (bits - 1)), 2 ** (bits - 1)) if kind == "i" else (0, 2**bits)
+        )
+        return low <= value < high
     if kind == "f":
-        return isinstance(value, (int, float)) and math.isfinite(value)
+        if not isinstance(value, (int, float)):
+            return False
+        try:
+            return math.isfinite(float(value))
+        except OverflowError:  # an int too large for a float
+            return False
     if kind == "O":
         return isinstance(value, str)
     return False

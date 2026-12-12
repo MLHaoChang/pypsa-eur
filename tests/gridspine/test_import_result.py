@@ -1090,3 +1090,135 @@ def test_a_whole_number_column_takes_a_whole_number():
     result = _result(s)
     ir.apply_suggestions(result, [s.id])
     assert result.network.generators.loc["G1", "min_up_time"] == 2
+
+
+# -- GK A (51) NOT OK @acf5dc89 asks 1-6
+
+
+def _unchanged(result, run):
+    before, frames = result.report.to_dict(), _frames(result.network)
+    with pytest.raises(ImportFormatError) as err:
+        run()
+    assert result.report.to_dict() == before
+    _same_frames(frames, _frames(result.network))
+    return str(err.value)
+
+
+@pytest.mark.parametrize("big", [2**70, -(2**70), 2**63])
+def test_an_int_too_large_for_its_column_is_refused_before_any_set(big):
+    good, s = _g2(), _applicable(change=_gen_change(min_up_time=big), resolves=[])
+    result = _result(good, s)
+    msg = _unchanged(result, lambda: ir.apply_suggestions(result, [good.id, s.id]))
+    assert "cannot take" in msg
+
+
+def test_a_failure_while_setting_puts_back_what_was_set(monkeypatch):
+    good, s = _g2(), _applicable(change=_gen_change(min_up_time=3), resolves=[])
+    result = _result(good, s)
+    real = ir._Edit
+
+    # The second queued edit cannot be written: its table refuses the set.
+    def edits(network, sug, queue):
+        out = original(network, sug, queue)
+        if sug is s:
+            e = queue[-1]
+            queue[-1] = _Broken(e.table, e.name, e.attr, e.value)
+        return out
+
+    class _BrokenTable:
+        def __init__(self, table):
+            self.table = table
+            self.at = table.at
+
+        @property
+        def loc(self):
+            raise RuntimeError("disk full")
+
+    def _Broken(table, name, attr, value):
+        return real(_BrokenTable(table), name, attr, value)
+
+    original = ir._check_change
+    monkeypatch.setattr(ir, "_check_change", edits)
+    msg = _unchanged(result, lambda: ir.apply_suggestions(result, [good.id, s.id]))
+    assert "nothing was changed" in msg
+
+
+def test_a_float_too_large_for_a_number_is_refused_as_an_import_error():
+    s = _applicable(change=_gen_change(p_nom=10**400), resolves=[])
+    result = _result(s)
+    assert "cannot take" in _unchanged(
+        result, lambda: ir.apply_suggestions(result, [s.id])
+    )
+
+
+def test_commitment_and_extendable_from_two_suggestions_are_refused():
+    a = _applicable(change=_gen_change(committable=True), resolves=[])
+    b = _applicable(
+        target="G1 size", change=_gen_change(p_nom_extendable=True), resolves=[]
+    )
+    for order in ([a.id, b.id], [b.id, a.id]):
+        result = _result(a, b)
+        assert "extendable" in _unchanged(
+            result, lambda: ir.apply_suggestions(result, order)
+        )
+
+
+@pytest.mark.parametrize(
+    "changes, network",
+    [
+        ([{"p_max_pu": 0.3}], {"p_min_pu": 0.4}),
+        ([{"p_min_pu": 0.5}, {"p_max_pu": 0.3}], {}),
+        ([{"p_max_pu": 0.3}, {"p_min_pu": 0.5}], {}),
+    ],
+)
+def test_a_maximum_below_the_minimum_is_refused_whichever_changes(changes, network):
+    sugs = [
+        _applicable(target=f"G1 #{i}", change=_gen_change(**c), resolves=[])
+        for i, c in enumerate(changes)
+    ]
+    result = _result(*sugs, **network)
+    msg = _unchanged(result, lambda: ir.apply_suggestions(result, [x.id for x in sugs]))
+    assert "outside" in msg
+
+
+def test_a_maximum_under_a_minimum_series_is_refused():
+    s = _applicable(change=_gen_change(p_max_pu=0.3), resolves=[])
+    result = _result(s)
+    result.network.generators_t.p_min_pu["G1"] = [0.1, 0.5]
+    assert "outside" in _unchanged(result, lambda: ir.apply_suggestions(result, [s.id]))
+
+
+def test_a_negative_minimum_is_allowed_on_a_link_not_on_a_generator():
+    link = _applicable(
+        target="L",
+        change={"component": "Link", "name": "L", "attrs": {"p_min_pu": -1.0}},
+        resolves=[],
+    )
+    result = _result(link)
+    result.network.add("Bus", "b2")
+    result.network.add("Link", "L", bus0="b", bus1="b2", p_nom=10)
+    ir.apply_suggestions(result, [link.id])
+    assert result.network.links.loc["L", "p_min_pu"] == -1.0
+    gen = _applicable(change=_gen_change(p_min_pu=-0.1), resolves=[])
+    result = _result(gen)
+    assert "outside 0" in _unchanged(
+        result, lambda: ir.apply_suggestions(result, [gen.id])
+    )
+
+
+@pytest.mark.parametrize(
+    "spoil",
+    [
+        lambda d: d["suggestions"][0].update(change={"component": "Generator"}),
+        lambda d: d["suggestions"][0].update(unknown_field=1),
+        lambda d: d["suggestions"][0].update(change="Generator G1"),
+        lambda d: d["applied"].append({"suggestion": {"target": "x"}, "before": {}}),
+        lambda d: d["applied"].append({"before": {}}),
+        lambda d: d["applied"].append("G1"),
+    ],
+)
+def test_a_malformed_stored_report_is_an_import_format_error(spoil):
+    data = _report(suggestions=[_applicable()]).to_dict()
+    spoil(data)
+    with pytest.raises(ImportFormatError, match="malformed"):
+        ImportReport.from_dict(data)
