@@ -27,4 +27,12 @@ describe('SiteLegend', () => {
     act(() => store.set({ idx: 0, iso: '', states: new Map() }))
     expect(screen.queryByTestId('legend-loading')).toBeNull()
   })
+
+  it('keys the glow of loads (cooling plant, data hall) in MW of peak only while a load shows', () => {
+    const store = createResultsStore()
+    render(<SiteLegend entries={entries} results={store} />)
+    expect(screen.queryByTestId('legend-load')).toBeNull()
+    act(() => store.set({ idx: 0, iso: 't', states: new Map<string, never>([['Load:cooling', { kind: 'load', mw: 3, peak: 6 } as never]]) }))
+    expect(screen.getByTestId('legend-load').textContent).toMatch(/MW of peak/)
+  })
 })
