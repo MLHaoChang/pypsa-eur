@@ -439,3 +439,20 @@ def test_a_network_without_a_schedule_grants_nothing(client, tmp_projects_dir):
     del ctx.network.links_t[E.ATTR]
     assert E.energization_frame(ctx.network) is None
     assert R._instances(ctx, edit("2030")) == {}
+
+
+def test_only_a_settings_energization_edit_reads_the_schedule(client, tmp_projects_dir):
+    from services import run_envelope as R
+
+    _, ctx, edit = _grant_ctx(client, "target_kind")
+    other_class = edit("2030")
+    other_class["target"]["component"] = (
+        "Link"  # not a Settings edit: a Link has no such column
+    )
+    other_attr = edit("2030")
+    other_attr["target"]["attr"] = (
+        "source"  # a Settings value that is not a schedule period
+    )
+    assert R._instances(ctx, edit("2030")) == {LINK: 55.0}
+    assert R._instances(ctx, other_class) == {LINK: None}  # the generic read, not the schedule
+    assert R._instances(ctx, other_attr) == {}

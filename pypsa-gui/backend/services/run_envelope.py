@@ -911,7 +911,7 @@ def _energization_instances(ctx, target):
     for link in links:
         if not fnmatch.fnmatchcase(str(link), target["name"]):
             continue
-        value = ((E.by_period(ctx.network, link) or {}).get("by_period") or {}).get(period)
+        value = E.by_period(ctx.network, link)["by_period"].get(period)  # the link is a column of the frame
         out[str(link)] = value if _number(value) else None
     return out
 
