@@ -2470,11 +2470,14 @@ def _lole_row(inp: _Inputs) -> dict:
                         f"{_num(p.get('bound_h_per_year')) or 0.0:.3g} h/yr while "
                         f"{', '.join(map(str, p.get('feeders') or []))} is out")
     return _row("lole", req, limit=limit, unit="h/yr", source=source,
+                # DC COH 03: a horizon summed from snapshot weights carries float
+                # noise (4.000000000000004); it is a count of years, read as one.
                 project_value={"lole_h_per_year": round(mean, 4),
                                "ci_h_per_year": None if hi is None else [round(lo, 4), round(hi, 4)],
-                               "horizon_years": years},
+                               "horizon_years": round(years, 6)},
                 verdict=verdict, assumed=assumed,
-                note=f"Monte-Carlo LOLE annualised over {years:g} modelled year(s); {why}",
+                note=(f"Monte-Carlo LOLE annualised over {round(years, 6):g} modelled "
+                      f"year{'' if round(years, 6) == 1 else 's'}; {why}"),
                 section="scenarios", target=target)
 
 

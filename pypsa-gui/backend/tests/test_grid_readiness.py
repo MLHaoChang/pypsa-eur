@@ -814,6 +814,21 @@ def test_the_lole_row(tmp_path, study, edited, verdict):
         assert "Stale" in row["note"]
 
 
+def test_the_period_count_is_whole(tmp_path):
+    # DC COH 03: a horizon summed from snapshot weights reads 4, never 4.000000000000004.
+    d, n = _project(tmp_path, "eh_datacenter")
+    row = _rows(G.grid_readiness(d, n, PROFILE, eh_study=_study(1.0, [0.0, 8.0], years=4.000000000000004),
+                                 study_edited=False))["lole"]
+    assert row["project_value"]["horizon_years"] == 4.0
+    assert "over 4 modelled years" in row["note"]
+
+
+def test_one_modelled_year_is_singular(tmp_path):
+    d, n = _project(tmp_path, "eh_datacenter")
+    row = _rows(G.grid_readiness(d, n, PROFILE, eh_study=_study(1.0, [0.0, 2.0]), study_edited=False))["lole"]
+    assert "over 1 modelled year." in row["note"]
+
+
 def test_the_lole_goal_is_the_one_the_study_certified_against(tmp_path):
     d, n = _project(tmp_path, "eh_datacenter")
     row = _rows(G.grid_readiness(d, n, PROFILE, eh_study=_study(1.0, [0.0, 2.0], target=1.5),
