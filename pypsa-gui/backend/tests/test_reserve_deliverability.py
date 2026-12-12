@@ -481,3 +481,63 @@ def test_products_of_reads_overrides_and_marks_only_defaults_assumed():
     assert spin.duration_h == 0.5 and "duration_min" not in spin.assumed
     assert fast.response_min == pytest.approx(10 / 60)
     assert products_of({}) and len(products_of({})) == 1
+
+
+# ── R2 amended: a cancelled charge is credited for at most the step ────────
+
+
+def _charging_quarter_hours() -> pypsa.Network:
+    """15-minute steps; a 20 MW battery (η_d 0.8, η_s 0.9) charging at 4 MW with soc(t) = 3 MWh."""
+    n = pypsa.Network()
+    n.set_snapshots(pd.date_range("2030-01-01", periods=2, freq="15min"))
+    n.snapshot_weightings.loc[:, :] = 0.25
+    n.add("Carrier", "battery")
+    n.add("Bus", "ac", carrier="AC")
+    n.add("Load", "site", bus="ac", p_set=5.0)
+    n.add("Generator", "g", bus="ac", p_nom=10.0, marginal_cost=1.0)
+    n.add(
+        "StorageUnit",
+        "bess",
+        bus="ac",
+        carrier="battery",
+        p_nom=20.0,
+        max_hours=1.0,
+        efficiency_dispatch=ETA_D,
+        efficiency_store=0.9,
+    )
+    return n
+
+
+def test_a_charging_battery_is_credited_its_cancelled_charge_for_at_most_the_step():
+    # D = 1 h, w = 0.25 h: (0.8·3 + min(1, 0.25)·4)/1 = 3.4 MW. Crediting the charge for all of D would give
+    # (0.8·3 + 4)/1 = 6.4; the step-energy bound is 4 + 0.8·(3/0.25 − 0.9·4) = 10.72, the PCS 24.
+    n = _charging_quarter_hours()
+    sns = n.snapshots
+    n.generators.loc["g", "p_nom"] = 9.0  # g at its cap: no headroom, so the row binds and names its holders
+    n.generators_t.p = pd.DataFrame({"g": 9.0}, index=sns)
+    n.loads_t.p = pd.DataFrame({"site": 5.0}, index=sns)
+    n.storage_units_t.p_dispatch = pd.DataFrame({"bess": 0.0}, index=sns)
+    n.storage_units_t.p_store = pd.DataFrame({"bess": 4.0}, index=sns)
+    n.storage_units_t.state_of_charge = pd.DataFrame({"bess": 3.0}, index=sns)
+    out = operating_reserve_result(n, (1.0, 0.0, 0.0))
+    bess = [h for h in out["per_snapshot"][0]["holders"] if h["name"] == "bess"]
+    assert bess[0]["held_mw"] == pytest.approx(3.4, abs=1e-9)
+
+
+def test_the_sustain_row_credits_the_charge_for_min_of_duration_and_step():
+    from tests.test_homer_operating_reserve import _terms
+
+    n = _charging_quarter_hours()
+    n.optimize.create_model()
+    _fn(n, {"reserve_share_load": 1.0, "reserve_spinning_duration_min": 40.0})(n, n.snapshots)
+    terms, rhs, sign = _terms(
+        n.model, "operating_reserve-StorageUnit-r-duration", n.snapshots[0], "bess"
+    )
+    assert terms == pytest.approx(
+        {
+            ("operating_reserve-StorageUnit-r", "bess"): 40 / 60,
+            ("StorageUnit-p_store", "bess"): -0.25,
+            ("StorageUnit-state_of_charge", "bess"): -ETA_D,
+        }
+    )
+    assert (rhs, sign) == (0.0, "<=")

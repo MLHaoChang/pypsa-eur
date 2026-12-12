@@ -21,7 +21,7 @@ credible contingency ``k`` (the loss of one generator, battery or grid import) a
     minutes, taken from the snapshot spacing (its most common step), never assumed hourly.
   - a StorageUnit the operating reserve counts (electrical bus; with DC 04, a battery whose role takes reserve):
     the power it could still add, cancelling its charge included, capped by its stored energy, in the reserve's
-    three forms, and sustained over the spinning product's duration, ``D_spin·r ≤ η_d·soc(t)`` (chain 23;
+    three forms, and sustained over the spinning product's duration, ``D_spin·r − min(D_spin, w(t))·p_store(t) ≤ η_d·soc(t)`` (chain 23;
     ``reserve_spinning_duration_min``, assumed 60 min).
 
 ``T`` is ``scuc_response_min`` (default 10 minutes: the post-contingency response window as the SAGC (May 2026)
@@ -457,9 +457,9 @@ def add_rows(n, snapshots, listed, response, shares, log_queue=None, duration_h=
         )
         # Sustained over the spinning product's duration, as the operating reserve's battery (chain 23, Q3).
         _sustain_bound(
-            m, rs, soc, eta_d,
+            m, rs, pst, soc, eta_d,
             products_of({})[0].duration_h if duration_h is None else duration_h,
-            sus, f"{_AUX_S}-duration",
+            w, sus, f"{_AUX_S}-duration",
         )
         for s in sus:
             responders[("StorageUnit", s)] = rs.sel(name=s)

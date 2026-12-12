@@ -47,9 +47,11 @@ SAGC (May 2026) frames a seconds-scale and a 10-minute response) and the result 
   weighting; a weighting of 0 caps nothing there). A ramp limit of 0 holds 0. A unit with no finite ramp limit
   (NaN, inf, unset) delivers its whole headroom within any ``T`` and keeps the aggregate form, so with the fast
   product off and no finite ramp limit the LP is master's, byte for byte (GK A R4).
-- A battery holds its own ``r ≥ 0`` per product in the three forms above, and also ``D·r ≤ η_dispatch·soc(t)``:
-  what it holds can be sustained over the product's duration from the end-of-step SoC. Cancelled charge is
-  counted against the SoC as well (conservative). Its role applies to both products alike (`bess_roles`).
+- A battery holds its own ``r ≥ 0`` per product in the three forms above, and also
+  ``D·r − min(D, w(t))·p_store(t) ≤ η_dispatch·soc(t)``: what it holds can be sustained over the product's
+  duration. A cancelled charge draws no stored energy but lasts only through the planned charge's own step, so it
+  is credited for at most ``min(D, w(t))`` hours; the rest comes from the end-of-step SoC. A battery that is not
+  charging holds at most ``η_d·soc/D``. Its role applies to both products alike (`bess_roles`).
 - Nesting: fast ⊂ spinning. A MW delivered within 10 s is also delivered within 10 min, so one MW of headroom
   counts in both rows; the fast row asks that f of the requirement be fast, not that it be held twice.
 - N-1 (`scuc`, chain 22): the contingency row adds the spinning requirement R(t) on top of the loss, and the fast
@@ -200,14 +202,22 @@ def ramped_units(n, sns, names) -> list[str]:
     return [g for g in names if np.isfinite(ramp[g].to_numpy()).any()]
 
 
-def _sustain_bound(m, r, soc, eta_d: pd.Series, duration_h: float, sus, name: str) -> None:
-    """D·r ≤ η_d·soc(t): the reserve is sustained over the product's duration from the end-of-step SoC (the
-    same soc(t) the step-energy bound reads, GK B F1). Cancelled charge is counted against the SoC too:
-    conservative, and the acceptance reads "no more than SOC ÷ duration"."""
+def _sustain_bound(m, r, pst, soc, eta_d: pd.Series, duration_h: float, w: pd.Series, sus, name: str) -> None:
+    """D·r − min(D, w(t))·p_store(t) ≤ η_d·soc(t): what the battery holds can be sustained over the product's
+    duration D. Cancelling the planned charge draws no stored energy, but the plan charges only through its own
+    step w(t), so the cancelled charge is credited for at most min(D, w(t)) hours and the rest comes from the
+    end-of-step SoC (the same soc(t) the step-energy bound reads, GK B F1; GK A R2 amended)."""
     import xarray as xr
 
+    idx = soc.indexes["snapshot"]
     eta = xr.DataArray(eta_d[sus].to_numpy(dtype=float), dims=["name"], coords={"name": sus})
-    m.add_constraints(r * duration_h - soc * eta <= 0, name=name)
+    credit = xr.DataArray(
+        np.minimum(duration_h, w.reindex(idx).astype(float).clip(lower=0.0)).to_numpy(),
+        dims=["snapshot"],
+        coords={"snapshot": soc.coords["snapshot"]},
+    )
+    m.add_constraints(r * duration_h - pst * credit - soc * eta <= 0, name=name)
+
 
 def _carrier(n, g) -> str:
     return _without_hydrogen_words(str(n.generators.at[g, "carrier"]))
@@ -473,7 +483,7 @@ def add_rows(n, snapshots, shares, log_queue=None, products=None) -> None:
                 r * da(cancel_coef, sus) - soc <= 0,
                 name=f"{aux}-energy-cancel",
             )
-            _sustain_bound(m, r, soc, eta_d, pr.duration_h, sus, f"{aux}-duration")
+            _sustain_bound(m, r, pst, soc, eta_d, pr.duration_h, w, sus, f"{aux}-duration")
             held[pr.key] = held[pr.key] + r.sum("name")
 
     load = _load_mw(n, sel["loads"], sns)
@@ -705,7 +715,8 @@ def operating_reserve_result(n, shares, cfg=None) -> dict[str, Any]:
         )  # w·η_s = 0: no bound (as the LP's 0 ≤ soc)
         hold = np.minimum(np.minimum(power, energy), cancel.fillna(np.inf))
         for pr in products:
-            sustain = eta_d * soc / pr.duration_h
+            credit = np.minimum(pr.duration_h, w.clip(lower=0.0))
+            sustain = (eta_d * soc + credit * pst) / pr.duration_h
             by[pr.key].append(
                 (str(s), "storage_unit", np.minimum(hold, sustain).clip(lower=0.0))
             )

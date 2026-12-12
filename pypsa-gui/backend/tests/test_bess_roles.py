@@ -481,15 +481,14 @@ def test_hourly_credit_is_the_shifting_set():
 
 
 def test_the_reserve_result_drops_a_load_side_battery_by_a_literal():
-    """Same dispatch, read twice: the battery's 3.61 MW and 7.22 MW of held reserve leave the result (chain 23:
-    η_d·soc/60 min, 0.95 × 3.8 and 0.95 × 7.6, below the step-energy bound's 4 and 7.61 while it charges)."""
+    """Same dispatch, read twice: the battery's 4 MW and 7.61 MW of held reserve leave the result."""
     n = _network("generation_side")
     _solve(n, reserve_share_load=0.2)
     held = [
         r["held_mw"]
         for r in operating_reserve_result(n, (0.2, 0.0, 0.0))["per_snapshot"]
     ]
-    assert held == pytest.approx([14.61, 18.22, 19.0, 18.22], abs=1e-6)
+    assert held == pytest.approx([15.0, 18.61, 19.0, 18.22], abs=1e-6)
     n.storage_units[R.COLUMN] = ["load_side"]
     held = [
         r["held_mw"]

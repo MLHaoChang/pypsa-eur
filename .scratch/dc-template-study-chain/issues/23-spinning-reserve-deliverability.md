@@ -48,3 +48,11 @@ R5. Fingerprint. The new SolverConfig fields (reserve_fast_share, the D and T ov
 R6. Result payload. Add the per-product block only when the fast product is on. With it off, `operating_reserve_result` is key-for-key master's, so evidence hashes don't move (GK A (38) L1, GK A (46)).
 R7. Roles. A load-side BESS holds 0 in both products, tested. A unit whose ramp limit is NaN/inf or missing keeps today's form, tested. A ramp_limit_up of 0 gives r = 0, never an unbounded r.
 R8. Template results. State before = after per template with the run evidence, as planned. List any existing-project behaviour change (finite ramp, sub-hourly snapshots where 60 min binds) in the release note.
+
+GK A (52), R2 amendment (2026-12-12), verbatim:
+
+R2 answer: (A), with one change. You're right that a cancelled charge uses no stored energy, so (B) is wrong. But the cancellation only lasts while the plan is charging. With sub-hourly snapshots and D_spin = 60 min, the charge planned in step t may end after w(t), and the rest of the sustained reserve must come from storage. So credit the cancelled charge for at most the step:
+
+  D_k·r − min(D_k, w(t))·p_store(t) ≤ η_d·soc(t)     (D_k and w(t) in hours, both constants, so it stays linear)
+
+When D_k ≤ w(t) this is exactly your (A): hourly snapshots with D_spin 60 and D_fast 10 both reduce to it, and the two existing tests stay unchanged. Add one test: 15-min snapshots, a charging battery, D_spin = 60 min, where the min(D, w) term binds below (A)'s value. Give it a literal, with η_d ≠ 1 and p_store, soc, w and D all distinct (GK A (47)). Record this R2 amendment under the issue's `## Comments` with the others, then push.
