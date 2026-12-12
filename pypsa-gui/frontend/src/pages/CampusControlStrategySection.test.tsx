@@ -235,17 +235,54 @@ describe('CampusControlStrategySection apply', () => {
     }
   })
 
-  it('an apply refreshes the campus state and the island report the Control chapter reads', async () => {
+  // Each read the apply can change: the proposal, the island settings, the GFM settings, the campus state
+  // and the island report the Control chapter reads.
+  const REFRESHED = [
+    ['campusElectrical', 'controlStrategy', 'Hub'], ['campusElectrical', 'island', 'Hub'],
+    ['campusElectrical', 'gfmSettings', 'Hub'], [...CAMPUS_KEY('Hub')], [...ISLAND_REPORT_KEY('Hub')],
+  ]
+  for (const fails of [false, true]) {
+    it(`an apply${fails ? ' refused' : ''} refreshes exactly the reads it can change`, async () => {
+      api.controlStrategy.mockResolvedValue(READY)
+      api.controlStrategyCard.mockResolvedValue(card)
+      if (fails) api.applyControlStrategy.mockRejectedValue({ response: { status: 409, data: { detail: 'busy' } } })
+      else api.applyControlStrategy.mockResolvedValue({ changes: [], hub_resolve_needed: false, ledger: [], receipt: null })
+      const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+      const spy = vi.spyOn(qc, 'invalidateQueries')
+      render(<QueryClientProvider client={qc}><CampusControlStrategySection name="Hub" /></QueryClientProvider>)
+      await userEvent.click(await screen.findByTestId('cs-review'))
+      expect(spy).not.toHaveBeenCalled()
+      await userEvent.click(await screen.findByTestId('cs-apply'))
+      await waitFor(() => expect(spy).toHaveBeenCalledTimes(REFRESHED.length))
+      expect(spy.mock.calls.map(c => [...(c[0] as { queryKey: readonly unknown[] }).queryKey])).toEqual(REFRESHED)
+    })
+  }
+
+  // A refusal served as #2685's dict detail shows its message, at each place a refusal is worded.
+  const refusal = (message: string) => ({ response: { status: 422, data: { detail: { error_kind: 'contract', message } } } })
+
+  it('a refused proposal read shows the message of a dict detail', async () => {
+    api.controlStrategy.mockRejectedValue(refusal('The campus file has no units.'))
+    renderSection()
+    expect((await screen.findByTestId('cs-error')).textContent).toBe('The campus file has no units.')
+  })
+
+  it('a refused Review shows the message of a dict detail', async () => {
+    api.controlStrategy.mockResolvedValue(READY)
+    api.controlStrategyCard.mockRejectedValue(refusal('No converter needs a change.'))
+    renderSection()
+    await userEvent.click(await screen.findByTestId('cs-review'))
+    expect((await screen.findByTestId('cs-refusal')).textContent).toBe('No converter needs a change.')
+  })
+
+  it('a refused Apply shows the message of a dict detail', async () => {
     api.controlStrategy.mockResolvedValue(READY)
     api.controlStrategyCard.mockResolvedValue(card)
-    api.applyControlStrategy.mockResolvedValue({ changes: [], hub_resolve_needed: false, ledger: [], receipt: null })
-    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-    const spy = vi.spyOn(qc, 'invalidateQueries')
-    render(<QueryClientProvider client={qc}><CampusControlStrategySection name="Hub" /></QueryClientProvider>)
+    api.applyControlStrategy.mockRejectedValue(refusal('The island settings are not valid.'))
+    renderSection()
     await userEvent.click(await screen.findByTestId('cs-review'))
     await userEvent.click(await screen.findByTestId('cs-apply'))
-    await waitFor(() => expect(spy).toHaveBeenCalledWith({ queryKey: ISLAND_REPORT_KEY('Hub') }))
-    expect(spy).toHaveBeenCalledWith({ queryKey: CAMPUS_KEY('Hub') })
+    expect((await screen.findByTestId('cs-refusal')).textContent).toBe('The island settings are not valid.')
   })
 })
 
@@ -253,16 +290,18 @@ describe('Controls block line', () => {
   const STATE = {
     config: null, study: null, revision: 'r1', controls: ['gfl_qu', 'gfm_droop'], control_fields: { gfl_qu: [], gfm_droop: [] },
     pf_choice: [], presets: {},
-    unit_controls: { BESS1: { kind: 'bess', control: 'gfl_qu', preset_scope: null, values: {}, sources: {} } },
+    unit_controls: { bess_a: { kind: 'bess', control: 'gfl_qu', preset_scope: null, values: {}, sources: {} } },
   }
+  // The block is opened by the project element name, which differs from the campus unit id.
+  const NAMED: ControlStrategyState = { ...READY, rows: READY.rows.map(r => r.unit === 'BESS1' ? { ...r, pypsa_name: 'bess_a' } : r) }
   for (const mode of ['guided', 'expert'] as const) {
     it(`${mode}: "Proposed: " with the panel row's own words`, async () => {
       _resetDrafts()
       useUIStore.setState({ uiMode: mode })
       api.island.mockResolvedValue(STATE)
-      api.controlStrategy.mockResolvedValue(READY)
+      api.controlStrategy.mockResolvedValue(NAMED)
       const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-      render(<QueryClientProvider client={qc}><ControlsBlock name="BESS1" /></QueryClientProvider>)
+      render(<QueryClientProvider client={qc}><ControlsBlock name="bess_a" /></QueryClientProvider>)
       const line = (await screen.findByTestId('controls-proposed')).textContent!
       cleanup()
       renderSection()
@@ -276,7 +315,7 @@ describe('Controls block line', () => {
     api.island.mockResolvedValue(STATE)
     api.controlStrategy.mockResolvedValue(NOT_READY.stale)
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-    render(<QueryClientProvider client={qc}><ControlsBlock name="BESS1" /></QueryClientProvider>)
+    render(<QueryClientProvider client={qc}><ControlsBlock name="bess_a" /></QueryClientProvider>)
     expect(await screen.findByTestId('controls-block')).toBeTruthy()
     await waitFor(() => expect(api.controlStrategy).toHaveBeenCalled())
     expect(screen.queryByTestId('controls-proposed')).toBeNull()

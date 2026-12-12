@@ -975,7 +975,7 @@ export interface ControlStrategyRow {
   rules: string[]
   sources: string[]
   note: string
-  /** The project element the unit is: not sent by the server yet; the unit name links only when both are. */
+  /** The project element the unit is (null when the network has no single class for it); the unit name links only when both are set. */
   pypsa_name?: string | null
   component?: string | null
 }

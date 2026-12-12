@@ -156,6 +156,16 @@ describe('the block', () => {
     expect(api.patchIsland.mock.calls[0]).toEqual(['Hub A', { units: { bess: { control: 'gfm_vsm' } } }, 'r1'])
   })
 
+  it('a save re-reads the control-strategy proposal, which reads the unit\'s control', async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const spy = vi.spyOn(client, 'invalidateQueries')
+    render(<QueryClientProvider client={client}><ControlsBlock name="bess" /></QueryClientProvider>)
+    const user = userEvent.setup()
+    await user.selectOptions(await screen.findByLabelText('Control mode'), 'gfm_vsm')
+    await user.click(screen.getByRole('button', { name: /Save controls/ }))
+    await waitFor(() => expect(spy).toHaveBeenCalledWith({ queryKey: ['campusElectrical', 'controlStrategy', 'Hub A'] }))
+  })
+
   it('a required empty setting opens the fold in Guided and blocks Save with a reason', async () => {
     useUIStore.setState({ uiMode: 'guided' })
     renderBlock()

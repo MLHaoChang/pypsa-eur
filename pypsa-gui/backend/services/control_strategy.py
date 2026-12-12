@@ -241,9 +241,8 @@ def _class_index(project) -> dict:
         with ce._netcdf_lock():
             n = pypsa.Network(str(nc))
         index = {}
-        for c, f in (("Generator", n.generators), ("StorageUnit", n.storage_units),
-                     ("Link", n.links), ("Store", n.stores)):
-            for x in f.index:
+        for tbl, c in campus_draft._COMPONENT.items():  # the tables a campus unit is drafted from
+            for x in getattr(n, tbl).index:
                 index.setdefault(x, set()).add(c)
         with _CLASSES_LOCK:
             while len(_CLASSES) >= _CLASSES_MAX:
@@ -254,18 +253,20 @@ def _class_index(project) -> dict:
 
 def _component_classes(project, kinds) -> dict:
     """``{pypsa name: component class}`` for the frontend's unit opener, from ``kinds`` (``{pypsa
-    name: campus kind}``). A name in two classes takes the one its kind is drafted from; one still
-    ambiguous, or found in none, is left out. An unreadable network leaves every name out: the
-    links then show as plain text, and the proposal still answers."""
+    name: campus kind}``). As ``gridspine.producers.campus._find`` drafts a unit, a name takes the
+    one class it is found in that its kind is drafted from; a name in none such (a lone Store for
+    a bess), or in two (a genset both Generator and Link), is left out. A missing or corrupt
+    network leaves every name out: the links then show as plain text, and the proposal still
+    answers."""
     try:
         index = _class_index(project)
-    except Exception:  # noqa: BLE001 - a missing, locked or corrupt network never fails the proposal
+    except (HTTPException, OSError, ValueError):  # no saved network, file gone, not a netCDF
         logger.warning("control strategy: no component classes for %s", project.name, exc_info=True)
         return {}
     by_kind, out = _kind_classes(), {}
     for x, kind in kinds.items():
         found = index.get(x, set())
-        fits = found if len(found) == 1 else found & by_kind.get(kind, set())
+        fits = found & by_kind.get(kind, set())
         if len(fits) == 1:
             out[x] = next(iter(fits))
     return out

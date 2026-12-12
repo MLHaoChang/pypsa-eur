@@ -184,7 +184,11 @@ export default function ControlsBlock({ name }: { name: string }) {
       // The revision the edits were made on (GK B3): a draft from an older one gets the server's 409.
       saveRevision(draft, state?.revision)),
     onMutate: () => { setRefusal(null); setStale(false) },
-    onSuccess: data => { qc.setQueryData(ISLAND_KEY(project as string), data); setDraft(EMPTY) },
+    onSuccess: data => {
+      qc.setQueryData(ISLAND_KEY(project as string), data); setDraft(EMPTY)
+      // The grid-connected proposal reads the unit's control: it is stale after this edit.
+      void qc.invalidateQueries({ queryKey: CONTROL_STRATEGY_KEY(project as string) })
+    },
     onError: (e: unknown) => {
       if (isIslandConfigChanged(e)) { setStale(true); return }
       const detail = (e as { response?: { data?: { detail?: unknown } } })?.response?.data?.detail
