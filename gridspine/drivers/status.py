@@ -77,6 +77,15 @@ def _n_selected(outdir: Path):
         return None
 
 
+def _is_progress_file(name: str) -> bool:
+    """The progress pair, or the temp file `Progress._write` leaves if a kill
+    lands mid-write (`<name>.<random>.tmp`): part of the pair, not an artifact."""
+    return name in (PROGRESS_RUN, PROGRESS_RECORD) or any(
+        name.startswith(base + ".") and name.endswith(".tmp")
+        for base in (PROGRESS_RUN, PROGRESS_RECORD)
+    )
+
+
 def _live_record(outdir: Path) -> dict:
     """The running run's live `progress.json`, or `{}`.
 
@@ -173,7 +182,7 @@ def stage_status(outdir, inputs: dict | None = None) -> dict:
     # study read as started (project-io 14).
     live = _live_record(outdir)
     started = outdir.is_dir() and (
-        bool(live) or any(f.name not in (PROGRESS_RUN, PROGRESS_RECORD) for f in outdir.iterdir())
+        bool(live) or any(not _is_progress_file(f.name) for f in outdir.iterdir())
     )
 
     stages, blocked = {}, False
