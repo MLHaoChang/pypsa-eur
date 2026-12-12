@@ -57,7 +57,7 @@ BOUNDARY_FIELDS = (
     ("assets_in", "Assets inside the boundary", _names),
     ("assets_out", "Assets outside the boundary", _names),
     ("grid_role", "Grid role", _words(ROLE_WORDS)),
-    ("note", "why", None),
+    ("note", "Why", None),
 )
 CRITERION_CELLS = {"source": _words(SOURCE_WORDS)}
 
