@@ -33,6 +33,20 @@ describe('SiteLegend', () => {
     render(<SiteLegend entries={entries} results={store} />)
     expect(screen.queryByTestId('legend-load')).toBeNull()
     act(() => store.set({ idx: 0, iso: 't', states: new Map<string, never>([['Load:cooling', { kind: 'load', mw: 3, peak: 6 } as never]]) }))
-    expect(screen.getByTestId('legend-load').textContent).toMatch(/MW of peak/)
+    expect(screen.getByTestId('legend-load').textContent).toMatch(/% of peak MW/)
+  })
+
+  it('names the data hall and cooling plant in the load key only when the site has them, and ignores a load without a peak', () => {
+    const store = createResultsStore()
+    const states = new Map<string, never>([['Load:L', { kind: 'load', mw: 3, peak: 6 } as never]])
+    const { rerender } = render(<SiteLegend entries={entries} results={store} />)
+    act(() => store.set({ idx: 0, iso: 't', states }))
+    const plain = screen.getByTestId('legend-load').textContent!
+    expect(plain).toMatch(/A load glows brighter/); expect(plain).not.toMatch(/Data hall|Cooling plant/)
+    rerender(<SiteLegend entries={[...entries, { id: 'load', label: 'Data hall', color: '#000', icon: 'load_elec' as const }, { id: 'dcCooling', label: 'Cooling plant', color: '#000', icon: 'power_to_heat' as const }]} results={store} />)
+    const dc = screen.getByTestId('legend-load').textContent!
+    expect(dc).toMatch(/Data hall glows/); expect(dc).toMatch(/Cooling plant gauge:/); expect(dc).toMatch(/≥ ?90 %/)
+    act(() => store.set({ idx: 0, iso: 't', states: new Map<string, never>([['Load:L', { kind: 'load', mw: 3, peak: null } as never]]) }))
+    expect(screen.queryByTestId('legend-load')).toBeNull()
   })
 })
