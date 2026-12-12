@@ -290,7 +290,10 @@ def test_a_second_create_is_refused(client, made):
         409,
         "scenario_bundle_exists",
     )
-    assert r.json()["detail"]["message"] == "This project already has its three futures. Delete them first."
+    assert (
+        r.json()["detail"]["message"]
+        == "This project already has its three futures. Delete them first."
+    )
 
 
 def test_two_concurrent_creates_make_one_bundle(client, eh_base):
@@ -1278,7 +1281,8 @@ def test_c10_routes_on_a_project_with_no_bundle(client, eh_base):
     assert _kind(client.post(f"{URL}/run")) == (404, "scenario_bundle_missing")
     # Shown as written (toast and chat): sentences, in the screen's word for the bundle.
     assert client.post(f"{URL}/run").json()["detail"]["message"] == (
-        "The three futures have not been made for this project yet.")
+        "The three futures have not been made for this project yet."
+    )
     r = client.post(f"{URL}/abort")
     assert (r.status_code, r.json()["bundle"]) == (200, None)
     assert BR._LOCK.acquire(timeout=30)

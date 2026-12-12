@@ -290,7 +290,9 @@ def delete(db, base_row) -> dict:
         idx = _settle(base_dir)
         if idx is None:
             raise B.BundleError(
-                "scenario_bundle_missing", "The three futures have not been made for this project yet.", 404
+                "scenario_bundle_missing",
+                "The three futures have not been made for this project yet.",
+                404,
             )
         if (idx.get("run") or {}).get("status") == "running":
             raise B.BundleError(
@@ -319,7 +321,9 @@ def set_overrides(db, base_row, slot: int, raw: Any) -> dict:
         idx = _settle(base_dir)
         if idx is None:
             raise B.BundleError(
-                "scenario_bundle_missing", "The three futures have not been made for this project yet.", 404
+                "scenario_bundle_missing",
+                "The three futures have not been made for this project yet.",
+                404,
             )
         if (idx.get("run") or {}).get("status") == "running":
             raise B.BundleError(
@@ -562,7 +566,9 @@ def start(db, user_id, base_row) -> dict:
         idx = _settle(base_dir)
         if idx is None:
             raise B.BundleError(
-                "scenario_bundle_missing", "The three futures have not been made for this project yet.", 404
+                "scenario_bundle_missing",
+                "The three futures have not been made for this project yet.",
+                404,
             )
         if idx.get("status") != "ready":
             raise B.BundleError(
