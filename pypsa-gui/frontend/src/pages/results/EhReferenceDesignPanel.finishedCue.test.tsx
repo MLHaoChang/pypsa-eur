@@ -1,6 +1,6 @@
 // Quick win (guided-mode spec §2.10, obstacles 1 and 4): the section is named
 // "Energy Hub reference design", and when a study finishes while the panel is
-// mounted a sticky "Study finished — view report" pill scrolls the report
+// mounted an in-flow "Study finished — view report" pill scrolls the report
 // into view (it sat below the fold with no cue that the run had ended).
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, render, screen, waitFor } from '@testing-library/react'
@@ -74,6 +74,8 @@ describe('finished cue', () => {
     expect(screen.queryByTestId('eh-study-finished-cue')).toBeNull()
     setStudy(client, DONE)
     const cue = await screen.findByTestId('eh-study-finished-cue')
+    // In flow, never sticky: a sticky pill sat over the report's stat line (template-e2e 44).
+    expect(cue.className).not.toMatch(/sticky|fixed|absolute/)
     expect(cue.textContent).toBe('Study finished — view report')
     await screen.findByTestId('eh-report')
     await user.click(cue)

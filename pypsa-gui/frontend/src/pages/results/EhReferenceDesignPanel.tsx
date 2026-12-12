@@ -1351,7 +1351,7 @@ export function EhReferenceDesignPanel() {
           {finishedCue && (
             <button type="button" data-testid="eh-study-finished-cue"
               onClick={viewReport}
-              className="sticky top-0 z-10 self-start px-2.5 py-0.5 rounded-full border border-success/50 bg-bg text-[10px] font-semibold text-success shadow-sm hover:bg-success/10">
+              className="self-start px-2.5 py-0.5 rounded-full border border-success/50 bg-bg text-[10px] font-semibold text-success shadow-sm hover:bg-success/10">
               Study finished — view report
             </button>
           )}

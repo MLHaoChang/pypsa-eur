@@ -3,7 +3,7 @@
 
 # 38 — FieldDrawer "Open in Expert" has no Back pill
 
-Status: ready-for-agent
+Status: done
 Model: claude-sonnet-5-5
 Review: UX
 Blocked by: none
@@ -18,3 +18,6 @@ UX 2 (non-blocking): after Open in Expert from the FieldDrawer there is no Back 
 ## Wanted
 
 Add the Back pill, matching other Guided-to-Expert hops.
+
+## Outcome
+Already working on master: the drawer hop sets the Back pill and it survives the cold Expert view; a regression test now pins it.
