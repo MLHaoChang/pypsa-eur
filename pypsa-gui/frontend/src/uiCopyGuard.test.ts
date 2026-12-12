@@ -15,6 +15,7 @@ import { createElement } from 'react'
 import { cleanup, render } from '@testing-library/react'
 import { afterEach, describe, expect, it } from 'vitest'
 import { StepPeriodEconomics } from './pages/modelHorizon/StepPeriodEconomics'
+import CampusFileForm from './pages/CampusFileForm'
 import { escapeRe, NAME_EDGE, NAME_END, snakeNameRule, word } from './catalogue/modelNameRule'
 
 const SRC = path.resolve(__dirname)
@@ -623,6 +624,13 @@ describe('UI copy guard: the rendered scan', () => {
     el.innerHTML = '<p title="Set p_nom first">Plain words</p><code>carrier</code><span>Run the study</span>'
     const hit = renderedFindings(el, [], nameRules({ model: ['p_nom', 'carrier'], template: ['it_load'], library: ['ipp_da_base'] }))
     expect(hit).toEqual(['model name: "p_nom" in "Set p_nom first"', 'model name (in <code>): "carrier" in "carrier"'])
+  })
+
+  it('the Campus file form renders plain words for a file with a connection point, buses and tagged numbers', () => {
+    const tree = { campus: { f_hz: 50, pcc: { bus: 'PCC', vn_kv: 110, sk_min_mva: { value: 1500, source: 'datasheet' } }, buses: [{ name: 'MV', vn_kv: 20 }] } }
+    const { container } = render(createElement(CampusFileForm, { tree, onChange: () => {} }))
+    expect(renderedStrings(container).length).toBeGreaterThan(8)
+    expect(renderedFindings(container)).toEqual([])
   })
 
   it('the Period economics panel renders no raw name, id or ticket number', () => {

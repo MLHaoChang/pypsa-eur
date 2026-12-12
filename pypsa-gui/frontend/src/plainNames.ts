@@ -108,7 +108,7 @@ export function roleNameProblems(
   const out: string[] = []
   for (const [label, same] of byLabel) {
     for (const id of same.slice(1)) {
-      if (!same.some((o) => o !== id && aliases[id] === o)) out.push(`${id} shares the name "${label}" with ${same[0]} and is not declared an alias`)
+      if (!same.some((o) => o !== id && (aliases[id] === o || aliases[o] === id))) out.push(`${id} shares the name "${label}" with ${same[0]} and is not declared an alias`)
     }
   }
   return out
