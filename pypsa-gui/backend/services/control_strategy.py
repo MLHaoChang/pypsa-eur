@@ -30,6 +30,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import math
 import threading
 
@@ -209,13 +210,34 @@ def _jsonable(value):
 
 #: What reading the campus file, the run's manifest or the strength table raises when one is
 #: unreadable (a 422, 12b-3).
-UNREADABLE = (OSError, ValueError, TypeError, KeyError, yaml.YAMLError)
+UNREADABLE = (OSError, ValueError, TypeError, KeyError, AttributeError, yaml.YAMLError)
+#: The error kinds of this module's 422s (pypsa-gui/tool-error-kinds.d/claude-dc12b2-strength-rerun.json).
+KIND_UNREADABLE = "control_strategy_input_unreadable"
+KIND_RERUN_FAILED = "control_strategy_rerun_failed"
+
+logger = logging.getLogger(__name__)
 
 
 def _unreadable(exc) -> HTTPException:
+    logger.warning("control strategy: an input cannot be read", exc_info=exc)
     return HTTPException(
         status_code=422,
-        detail=f"the campus file, the campus run or its strength results cannot be read: {exc}",
+        detail={
+            "error_kind": KIND_UNREADABLE,
+            "message": "the campus file, the campus run or its strength results cannot be "
+            f"read: {exc}",
+        },
+    )
+
+
+def _rerun_failed(exc) -> HTTPException:
+    logger.warning("control strategy: the short-circuit rerun failed", exc_info=exc)
+    return HTTPException(
+        status_code=422,
+        detail={
+            "error_kind": KIND_RERUN_FAILED,
+            "message": f"the short-circuit rerun failed: {exc}",
+        },
     )
 
 
@@ -238,7 +260,8 @@ def _rerun(run, units, pcc):
     """``(rerun, lines)``: R5's short-circuit rerun on the run the proposal reads, at the GFL
     buses and the PoC. When the campus cannot carry it (``RerunUnavailable``, nothing else),
     ``(None, [LINE_NO_RERUN])``: same-bus GFM credit only, the limitation named. Any other
-    failure of the driver, an unreadable run file included, is a ContractError (a 422)."""
+    failure of the driver, an unreadable run file included, is a 422 (``KIND_RERUN_FAILED``),
+    logged; a ContractError stays one (a 422 by the caller)."""
     from gridspine.drivers import campus_study as gcd
 
     buses = sorted({u.bus for u in units if u.kind in gcs.SOURCE_KINDS} | {pcc})
@@ -256,7 +279,7 @@ def _rerun(run, units, pcc):
         except ce.ContractError:
             raise
         except Exception as exc:
-            raise ce.ContractError(f"the short-circuit rerun failed: {exc}") from exc
+            raise _rerun_failed(exc) from exc
         hit = (one, lines, {})
         with _RERUNS_GUARD:
             _RERUNS[key] = hit
@@ -274,9 +297,7 @@ def _rerun(run, units, pcc):
             except ce.ContractError:
                 raise
             except Exception as exc:
-                raise ce.ContractError(
-                    f"the short-circuit rerun failed: {exc}"
-                ) from exc
+                raise _rerun_failed(exc) from exc
         return dict(seen[k])
 
     return rerun, list(lines)
@@ -319,6 +340,17 @@ def proposal(project) -> dict:
         )
         return out
     try:
+        m = json.loads(manifest.read_text())
+    except UNREADABLE as exc:
+        raise _unreadable(exc) from exc
+    if not isinstance(m, dict):  # ce._stale would fail on it; fail closed as unknown
+        out.update(
+            state="unknown",
+            reason="The campus run's manifest cannot be read, so whether it is current cannot "
+            "be told; run the campus study again",
+        )
+        return out
+    try:
         used = ce._profile_used(run)
         stale = (
             used is None or ce._stale(project, d) or ce._grid_code_changed(project, d)
@@ -333,7 +365,6 @@ def proposal(project) -> dict:
         )
         return out
     try:
-        m = json.loads(manifest.read_text())
         basis = {
             "campus_sha256": m.get("campus_sha256"),
             "network_sha256": m.get("network_sha256"),

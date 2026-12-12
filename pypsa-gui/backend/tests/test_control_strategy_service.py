@@ -925,3 +925,131 @@ def test_apply_takes_the_deadband_of_the_profile_the_run_was_held_to(hub, monkey
     cst.apply(hub)
     got = _campus(hub)["units"][_uid(hub, "pv")]["island"]["qu_points"]["value"]
     assert got == cst._qu_points(4.0, 1.0)
+
+
+# ── 12b-3: unreadable inputs, a manifest that is not a record (GK B (96) asks 2-4) ──
+
+
+@pytest.mark.parametrize(
+    "case, text, cls",
+    [
+        ("campus file a directory", None, IsADirectoryError),
+        ("campus not a mapping", "campus: 5\n", TypeError),
+        ("campus without units", "campus: {}\n", KeyError),
+        ("units not a mapping", "campus: {units: []}\n", AttributeError),
+        ("campus not YAML", "campus: [unclosed\n", yaml.YAMLError),
+    ],
+)
+def test_each_unreadable_campus_file_is_a_logged_422(
+    hub, monkeypatch, caplog, case, text, cls
+):
+    """Each class UNREADABLE names, raised by a campus file, is a 422 with its error kind and a
+    logged traceback (the freshness check is held fresh so the file reaches the reader)."""
+    _run(hub)
+    monkeypatch.setattr(ce, "_stale", lambda project, d: False)
+    campus = ce.campus_dir(hub) / ce.CAMPUS_FILE
+    campus.unlink()
+    if text is None:
+        campus.mkdir()
+    else:
+        campus.write_text(text)
+    with (
+        caplog.at_level("WARNING", logger=cst.__name__),
+        pytest.raises(HTTPException) as got,
+    ):
+        cst.proposal(hub)
+    assert got.value.status_code == 422
+    assert got.value.detail["error_kind"] == cst.KIND_UNREADABLE
+    (rec,) = [r for r in caplog.records if r.name == cst.__name__]
+    assert rec.exc_info and isinstance(rec.exc_info[1], cls)
+
+
+def test_a_manifest_that_is_not_json_is_a_422(hub):
+    run = _run(hub)
+    (run / ce.cs.CAMPUS_MANIFEST).write_text("{not json")
+    with pytest.raises(HTTPException) as got:
+        cst.proposal(hub)
+    assert got.value.status_code == 422
+    assert got.value.detail["error_kind"] == cst.KIND_UNREADABLE
+
+
+@pytest.mark.parametrize("text", ["[]", "null", '"x"', "3"])
+def test_a_manifest_that_is_not_a_record_reads_unknown(hub, text):
+    run = _run(hub)
+    (run / ce.cs.CAMPUS_MANIFEST).write_text(text)
+    prop = cst.proposal(hub)
+    assert (
+        prop["state"] == "unknown"
+        and prop["rows"] == []
+        and "manifest" in prop["reason"]
+    )
+
+
+def test_a_rerun_failure_is_logged(hub, monkeypatch, caplog):
+    from gridspine.drivers import campus_study as gcd
+
+    _run(hub)
+
+    def broken(run, units, buses):
+        raise RuntimeError("probe broke")
+
+    monkeypatch.setattr(gcd, "strength_rerun_campus", broken)
+    with (
+        caplog.at_level("WARNING", logger=cst.__name__),
+        pytest.raises(HTTPException) as got,
+    ):
+        cst.proposal(hub)
+    assert got.value.detail["error_kind"] == cst.KIND_RERUN_FAILED
+    (rec,) = [r for r in caplog.records if r.name == cst.__name__]
+    assert isinstance(rec.exc_info[1], RuntimeError)
+
+
+def test_the_read_tool_carries_the_error_kind(monkeypatch):
+    """Through loop.dispatch_tool_call, the proposal's 422 reaches the tool_error frame with its
+    error kind."""
+    from contextlib import contextmanager
+    from types import SimpleNamespace
+
+    from harness.loop import dispatch_tool_call
+    from harness.session import ChatSession
+    from services import chat_tools
+
+    @contextmanager
+    def acting():
+        yield "db", "user"
+
+    monkeypatch.setattr(chat_tools, "_acting", acting)
+    monkeypatch.setattr(
+        chat_tools,
+        "_gridspine_project",
+        lambda db, user, pid: SimpleNamespace(name=pid),
+    )
+
+    def refuse(project):
+        raise cst._unreadable(OSError("campus.yaml: unreadable"))
+
+    monkeypatch.setattr(cst, "proposal", refuse)
+    frames = list(
+        dispatch_tool_call(
+            ChatSession(model="m"),
+            {
+                "id": "tu_1",
+                "name": "campus_control_strategy",
+                "input": {"project_id": "p"},
+            },
+            [],
+            offered_tool_names={"campus_control_strategy"},
+        )
+    )
+    kinds = [p.get("error_kind") for e, p in frames if e == "tool_error"]
+    assert kinds == [cst.KIND_UNREADABLE], frames
+
+
+def test_the_rerun_line_leads_the_service_lines(hub):
+    """The rerun's own lines (here the fallback) come before the service's other lines."""
+    _run(hub)
+    ledger = cst.proposal(hub)["ledger"]
+    fallback = next(
+        i for i, line in enumerate(ledger) if line.startswith("no short-circuit rerun")
+    )
+    assert fallback < ledger.index(cst.LINE_NO_SERVICES)

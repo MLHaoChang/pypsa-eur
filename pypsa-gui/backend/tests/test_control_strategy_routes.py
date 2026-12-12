@@ -14,6 +14,32 @@ from fastapi import HTTPException
 from db.models import Project
 from services import control_strategy as cst
 from services.chat_dispatchers import campus_control_strategy as dispatch
+
+
+class _CountingLock:
+    """A lock that records each acquire, so a test sees one hold across both calls (two
+    ``with`` blocks would show two acquires and an unheld gap)."""
+
+    def __init__(self):
+        self.lock, self.acquires, self.events = threading.Lock(), 0, []
+
+    def __enter__(self):
+        self.lock.acquire()
+        self.acquires += 1
+        self.events.append(("acquire", self.acquires))
+        return self
+
+    def __exit__(self, *exc):
+        self.events.append(("release", self.acquires))
+        self.lock.release()
+
+    def locked(self):
+        return self.lock.locked()
+
+    def mark(self, what):
+        self.events.append((what, self.acquires))
+
+
 from tests.test_campus_island_service import hub as router_hub  # noqa: F401
 from tests.test_worksheet_foreign_lock import _is_lock_refusal, same_org_other_user  # noqa: F401
 
@@ -35,14 +61,16 @@ def test_the_apply_route_checks_the_card_then_applies(client, router_hub, monkey
     from harness import edit_card
 
     calls, checked, held = [], [], []
-    lock = threading.Lock()
+    lock = _CountingLock()
     monkeypatch.setattr(cst, "apply_lock", lambda project: lock)
     monkeypatch.setattr(edit_card, "preview", lambda *a, **kw: {"rows": []})
     monkeypatch.setattr(
         edit_card,
         "require_current",
         lambda tool, args, card: (
-            checked.append((tool, card["digest"])) or held.append(lock.locked())
+            checked.append((tool, card["digest"]))
+            or held.append(lock.locked())
+            or lock.mark("check")
         ),
     )
     monkeypatch.setattr(
@@ -54,11 +82,14 @@ def test_the_apply_route_checks_the_card_then_applies(client, router_hub, monkey
         lambda project: (
             calls.append(project)
             or held.append(lock.locked())
+            or lock.mark("apply")
             or {"changes": [], "ledger": ["l"]}
         ),
     )
     resp = client.post(f"{_BASE}/apply", json={"digest": "d1"})
     assert held == [True, True] and not lock.locked()  # 12b-3: held from check to write
+    # one hold from the check to the write: a single acquire, both calls inside it
+    assert lock.events == [("acquire", 1), ("check", 1), ("apply", 1), ("release", 1)]
     assert resp.status_code == 200
     assert resp.json() == {
         "changes": [],
@@ -113,7 +144,7 @@ def seam(monkeypatch):
 
     project, state = (
         SimpleNamespace(id=1, name="P"),
-        {"lock": None, "view": None, "applied": [], "apply_lock": threading.Lock()},
+        {"lock": None, "view": None, "applied": [], "apply_lock": _CountingLock()},
     )
 
     @contextmanager
@@ -162,17 +193,25 @@ def test_the_chat_apply_checks_the_approved_card(seam, monkeypatch):
         edit_card,
         "require_current",
         lambda tool, args, card: (
-            checked.append((tool, args, card)) or held.append(lock.locked())
+            checked.append((tool, args, card))
+            or held.append(lock.locked())
+            or lock.mark("check")
         ),
     )
     monkeypatch.setattr(
-        cst, "apply", lambda p: held.append(lock.locked()) or {"changes": ["c"]}
+        cst,
+        "apply",
+        lambda p: (
+            held.append(lock.locked()) or lock.mark("apply") or {"changes": ["c"]}
+        ),
     )
     dispatch.campus_apply_control_strategy("pid")
     assert checked == [
         ("campus_apply_control_strategy", {"project_id": "pid"}, {"digest": "d9"})
     ]
     assert held == [True, True] and not lock.locked()  # 12b-3: held from check to write
+    # one hold from the check to the write: a single acquire, both calls inside it
+    assert lock.events == [("acquire", 1), ("check", 1), ("apply", 1), ("release", 1)]
 
 
 def test_the_apply_tool_is_carded():
