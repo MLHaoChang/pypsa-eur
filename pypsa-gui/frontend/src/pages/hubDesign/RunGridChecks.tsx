@@ -36,7 +36,7 @@ export default function RunGridChecks({ project, again, disabled }: {
         <Play size={11} /> {run.isPending ? 'Starting…' : again ? 'Run the grid checks again' : 'Run grid checks'}
       </button>
       {refusal && (isNotSolvedRefusal(refusal)
-        ? <NotSolvedRefusal what="The grid checks" />
+        ? <NotSolvedRefusal what="The grid checks" refusal={refusal} bare />
         : <p className="text-[11.5px] text-danger" role="alert">{refusal}</p>)}
     </div>
   )

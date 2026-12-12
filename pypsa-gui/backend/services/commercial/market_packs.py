@@ -261,6 +261,41 @@ def write_pin(project_dir: Path, pack: MarketPack, applied: dict) -> None:
     )
 
 
+# SCU06B-PIN-1: an apply only edits the in-memory config, so its pin waits here (in
+# the project's solver_state) until a save writes it with the config; a discard
+# (anything that replaces the config from disk) clears it.
+PENDING_KEY = "pending_market_pack"
+
+
+def set_pending(
+    state: dict, project_dir: Path, pack: MarketPack, applied: dict
+) -> None:
+    state[PENDING_KEY] = {"dir": str(project_dir), "pack": pack, "applied": applied}
+
+
+def clear_pending(state: dict) -> None:
+    state.pop(PENDING_KEY, None)
+
+
+def effective_pin(project_dir: Path | None, state: dict) -> dict | None:
+    """The pin the in-memory config corresponds to: a pending apply, else the file."""
+    pend = state.get(PENDING_KEY)
+    if pend and project_dir is not None and pend["dir"] == str(project_dir):
+        return {
+            "version": PIN_VERSION,
+            "pack_id": pend["pack"].id,
+            "pack_hash": pend["pack"].pack_hash,
+            "applied": pend["applied"],
+        }
+    return read_pin(project_dir)
+
+
+def flush_pending(pending: dict | None, dest: Path) -> None:
+    """Write a pending pin beside the config a save just wrote."""
+    if pending:
+        write_pin(dest, pending["pack"], pending["applied"])
+
+
 def update_available(pack: MarketPack, pin: dict | None) -> bool:
     return (
         bool(pin)

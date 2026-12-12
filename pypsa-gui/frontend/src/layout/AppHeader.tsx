@@ -919,7 +919,9 @@ export default function AppHeader() {
 
   // `dispatch`: run this project's dispatch solve even where the header's Run is the study (template-e2e 18:
   // the Summary's and the out-of-date banner's "Run the solve" mean the LOPF whose figures they show).
-  const handleRunButton = async (opts?: { dispatch?: boolean }) => {
+  // `project`: the project's one run (DC coherence 04, DC-STUDY-RUN-1): in Guided on a project with a
+  // study, the study, whose run the investment case and the grid checks read; otherwise the dispatch solve.
+  const handleRunButton = async (opts?: { dispatch?: boolean; project?: boolean }) => {
     if (studyRunning && !jobRunning && !isRunning) {
       if (!studyAborting) abortStudy.mutate()
       return
@@ -950,7 +952,15 @@ export default function AppHeader() {
       toast.error(evaluateMutation(readOnly, readOnlyReason).blockedMessage ?? READ_ONLY_MUTATION_MESSAGE)
       return
     }
-    if (verdictRun && !opts?.dispatch) {
+    if (opts?.project && uiMode === 'guided' && studyEntry.hasStudy) {
+      if (goalStudy.built.body === null) {
+        toast.error(goalStudy.built.error ?? 'The study cannot start yet: see Readiness and run.')
+        return
+      }
+      goalStudy.run.mutate()
+      return
+    }
+    if (verdictRun && !opts?.dispatch && !opts?.project) {
       goalStudy.run.mutate()
       return
     }
@@ -1025,7 +1035,8 @@ export default function AppHeader() {
       toast('A Study runs from Run study, in its Planning → dynamics panel.')
       return
     }
-    void runHandlerRef.current({ dispatch: useUIStore.getState().runSolveDispatch })
+    const { runSolveDispatch, runSolveProject } = useUIStore.getState()
+    void runHandlerRef.current({ dispatch: runSolveDispatch, project: runSolveProject })
   }, [runSolveRequest, jobRunning, isRunning, jobQueued, studyRunning, isStudy])
 
   return (

@@ -3,7 +3,7 @@
 
 # Catalogue follow-ups from exp-cat 03b
 
-Status: ready-for-agent
+Status: done
 Model: claude-sonnet-5-5
 Review: UX
 Blocked by: none
@@ -26,3 +26,10 @@ Source: UX 37's review of #2197 (exp-cat 03b), from the 03b builder's hand-off
 - The collapsed read-out still shows raw enum options.
 - "Must-run" (Time Series) vs "Minimum output" (catalogue).
 - About 38 `uiCopyGuard.allow.json` rows remain for te 53.
+
+## Done
+
+Items 1-5 are fixed, each with a test. Item 4's "at the PoC" is now "at the connection point" on the SCR row (C#10's sweep drops that row). The source note's "fault level" stays: it is the grid term the user enters.
+Item 2: the drawer's panel head, View results and the Expert-only "Showing for" lens are hidden; the in-card "Connected to" sections stay.
+
+Not done, left open (the "Other gaps" list, each its own change): `openParameter` revealing committable under the Advanced fold; the Guided side of readiness "needs" (`lensNeeds`); raw enum options in the collapsed read-out; "Must-run" vs "Minimum output"; the `uiCopyGuard.allow.json` rows (te 53).

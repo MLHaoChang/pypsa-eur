@@ -21,9 +21,9 @@ Two more findings from the same journey (2026-12-10), after the dispatch solve w
 ## Acceptance criteria
 
 - [ ] From the data-centre hub a user can reach a finished investment case and a business case with a project NPV without leaving the app's own controls (a dispatch-solve path, or the card runs what it needs).
-- [ ] The "Run the solve" links on the Investment case card and the Grid connection card start the dispatch solve (`requestDispatchSolve`), not the study.
-- [ ] The business case on the DC hub reaches a project NPV from the preset: the preset fills its own prices and quantities, and kW per GPU has a field (or is read from the data-centre form).
-- [ ] `template-journeys.mjs --mode full` gains the CI step dropped from template-e2e 31: Investment case built from the preset, NPV shown (`bc-kpi-project_npv`), with a deliberate break shown failing.
+- [x] The "Run the solve" links on the Investment case card and the Grid connection card start the project's one run (`requestProjectRun`): the study in Guided on a hub, which the investment case and the grid checks now read (DC-STUDY-RUN-1, coherence 04); otherwise the dispatch solve, never the study again in Expert.
+- [ ] The business case on the DC hub reaches a project NPV from the preset: the preset fills the quantities, the cost lines and kW per GPU, and kW per GPU has a field; the user types only the revenue prices, asked with their public-range hint (owner decision DCBC-REV-PRICE-1, keeping DCBC-SCOPE-1 Q4). The kW per GPU field shipped with coherence 04's PR.
+- [ ] `template-journeys.mjs --mode full` gains the CI step (types demo revenue prices, DCBC-REV-PRICE-1) dropped from template-e2e 31: Investment case built from the preset, NPV shown (`bc-kpi-project_npv`), with a deliberate break shown failing.
 
 ## Likely files
 

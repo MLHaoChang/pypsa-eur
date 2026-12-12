@@ -1,0 +1,1 @@
+* Feat(pypsa-gui): The assistant's `export_to_csv`, `export_to_excel`, `export_preview_png` and `build_delivery` tools are now read back from the project's uploads (content compared with the file the request asks for), so a success is reported only when the stored file is the requested one (AA 41a).

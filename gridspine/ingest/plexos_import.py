@@ -281,6 +281,11 @@ def _when(raw: str, what: str) -> pd.Timestamp | str:
     return t
 
 
+_MIN_STABLE_SKIPPED = (
+    "minimum stable level needs unit commitment; offered as a suggestion"
+)
+
+
 def _label(obj: tuple[str, str]) -> str:
     return f"{obj[0]} {obj[1]!r}"
 
@@ -1623,7 +1628,7 @@ class _Converter:
             kw["carrier"] = carrier
             self.carriers.add(carrier)
             kw["marginal_cost"] = self._cost(obj, gen.name, fuels)
-            self._min_stable(obj, gen.name, cap.value)
+            stable = self._min_stable(obj, gen.name, cap.value)
             self._rating(obj, kw)
             sc = self.take(obj, "Start Cost")
             if sc is not None and self.unit_ok(sc, "$"):
@@ -1642,9 +1647,12 @@ class _Converter:
                         self.skip(row, "ramp limit must be above 0")
             self._dates(obj, gen.name, kw)
             self._outages(obj, gen.name, kw)
-            self.n.add(
-                "Generator", self.unique("Generator", gen.name, "Generator"), **kw
-            )
+            added = self.unique("Generator", gen.name, "Generator")
+            self.n.add("Generator", added, **kw)
+            if stable is not None:
+                self._offer_min_stable(
+                    obj, "Generator", added, cap.value, units, kw, *stable
+                )
             self.leftovers(obj)
 
     def _rating(self, obj, kw: dict) -> None:
@@ -1754,11 +1762,13 @@ class _Converter:
         )
         return total
 
-    def _min_stable(self, obj, name: str, cap: float) -> None:
+    def _min_stable(self, obj, name: str, cap: float) -> tuple[float, list[str]] | None:
         """
         Min Stable Factor (%) and Min Stable Level (MW): PLEXOS applies both as
         lower bounds while the unit runs, so the larger wins (GK A Q5). It binds
-        only with unit commitment, so it is offered as a suggestion, not set.
+        only with unit commitment, so it is offered as a suggestion, not set:
+        the per-unit value and the properties skipped for it, for
+        ``_offer_min_stable`` once the asset has its network name.
         """
         msf = self.take(obj, "Min Stable Factor")
         msl = self.take(obj, "Min Stable Level")
@@ -1778,7 +1788,7 @@ class _Converter:
             else:
                 vals.append((msl.value / cap, msl))
         if not vals:
-            return
+            return None
         pu = max(v for v, _ in vals)
         if len(vals) == 2 and not math.isclose(vals[0][0], vals[1][0]):
             self.assume(
@@ -1788,21 +1798,64 @@ class _Converter:
                 "Min Stable Factor and Min Stable Level disagree; the larger is used",
             )
         for _, row in vals:
-            self.skip(
-                row,
-                "minimum stable level needs unit commitment; offered as a suggestion",
+            self.skip(row, _MIN_STABLE_SKIPPED)
+        return pu, sorted({row.property for _, row in vals})
+
+    def _offer_min_stable(
+        self,
+        obj,
+        component: str,
+        name: str,
+        cap: float,
+        units: float,
+        kw: dict,
+        pu: float,
+        props: list[str],
+    ) -> None:
+        """
+        The minimum stable level as a suggestion on the asset ``name``.
+
+        A single generator's can be accepted: it turns on unit commitment with
+        that lower bound. A storage unit has no unit commitment, a block of
+        several units would commit as one (GK A G1), an extendable one cannot
+        commit (G3), and a minimum above the rated output (the Rating Factor,
+        or its lowest hour) cannot hold (G4); those stay advice only.
+        """
+        proposed = round(pu, 6)
+        why = (
+            f"PLEXOS minimum stable level: {pu:g} pu of Max Capacity ({pu * cap:g} MW). "
+            "It applies only while the unit runs, so it needs unit commitment, "
+            "which makes the solve slower"
+        )
+        change = None
+        if component != "Generator":
+            why += "; a storage unit has no unit commitment here, so it is not applied"
+        elif units != 1:
+            why += (
+                f"; the {units:g} units are one generator here and would start "
+                "and stop together, so it is not applied"
             )
+        elif kw.get("p_nom_extendable"):
+            why += "; its capacity is extendable, which unit commitment does not allow, so it is not applied"
+        elif proposed > (top := float(np.min(kw.get("p_max_pu", 1.0)))):
+            why += f"; it is above the rated output ({top:g} pu), so it is not applied"
+        else:
+            change = {
+                "component": component,
+                "name": name,
+                "attrs": {"p_min_pu": proposed, "committable": True},
+            }
         self.r.suggestions.append(
             Suggestion(
                 target=name,
                 parameter="minimum stable level (per unit of capacity, needs unit commitment)",
                 current=0.0,
-                proposed=round(pu, 6),
-                why=f"PLEXOS minimum stable level: {pu:g} pu of Max Capacity ({pu * cap:g} MW). "
-                "It applies only while the unit runs, so it needs unit commitment, "
-                "which makes the solve slower",
+                proposed=proposed,
+                why=why,
                 source="PLEXOS Min Stable Factor / Min Stable Level",
                 confidence="high",
+                change=change,
+                resolves=[f"{_label(obj)} ({', '.join(props)})"],
             )
         )
 
@@ -2092,9 +2145,14 @@ class _Converter:
                 self.used(inflow)
         kw["marginal_cost"] = self._cost(obj, name, fuels)
         self._rating(obj, kw)
-        self._min_stable(obj, name, cap.value)
+        stable = self._min_stable(obj, name, cap.value)
         self._dates(obj, name, kw)
-        self.n.add("StorageUnit", self.unique("StorageUnit", name, "Generator"), **kw)
+        added = self.unique("StorageUnit", name, "Generator")
+        self.n.add("StorageUnit", added, **kw)
+        if stable is not None:
+            self._offer_min_stable(
+                obj, "StorageUnit", added, cap.value, units, kw, *stable
+            )
         self.hydro_units += 1
         self.leftovers(obj)
         self.leftovers(st)
