@@ -389,8 +389,9 @@ def _own_mw(n, link: str) -> np.ndarray:
 
 def limit_cause(n, links, sched: dict, t: int) -> tuple[str | None, float]:
     """Why the energized import at snapshot ``t`` sits under the schedule:
-    ("envelope", 0) when every Link held under its schedule value has p_max_pu(t) < 1,
-    ("rating", MW) when each is held by its p_nom, ("mixed", 0) otherwise;
+    ("envelope", 0) when every Link under its schedule value E(t) has p_nom ≥ E(t) >
+    p_nom × p_max_pu(t), ("rating", MW) when each has p_nom < E(t) (the rating, summed),
+    ("mixed", 0) otherwise;
     (None, 0) when no Link is under its schedule."""
     kinds, rating = set(), 0.0
     for l in links:
@@ -400,11 +401,11 @@ def limit_cause(n, links, sched: dict, t: int) -> tuple[str | None, float]:
         own = float(_own_mw(n, l)[t])
         if own < max(float(e[t]), 0.0) - 1e-9:
             p_nom = float(n.links.at[l, "p_nom"])
-            if own < p_nom - 1e-9:
-                kinds.add("envelope")
-            else:
+            if p_nom < max(float(e[t]), 0.0) - 1e-9:
                 kinds.add("rating")
                 rating += p_nom
+            else:
+                kinds.add("envelope")
     if not kinds:
         return None, 0.0
     kind = next(iter(kinds)) if len(kinds) == 1 else "mixed"
@@ -496,7 +497,10 @@ def peak_check(n, island: dict | None, *, unset: dict[str, list[str]] | None = N
         sched_t = None
         if sched and all(e is not None and np.isfinite(e[t]) for e in sched.values()):
             sched_t = float(sum(max(float(e[t]), 0.0) for e in sched.values()))
-        below = sched_t is not None and e_t < sched_t - 1e-9
+        # Only the scheduled Links are compared with the schedule (an unscheduled
+        # import Link adds to ``e_t`` but not to ``sched_t``).
+        sched_e = float(sum(energized[l][t] for l in sched)) if sched else 0.0
+        below = sched_t is not None and sched_e < sched_t - 1e-9
         cause, rating_mw = limit_cause(n, links, sched, t) if below else (None, 0.0)
         out.append({"period": label, "binding_snapshot": snapshot_words(snaps[t]),
                     "binding_when": snapshot_words(snaps[t], period=label if multi else None),
@@ -547,7 +551,7 @@ def describe(row: dict) -> str:
     notes = []
     if row.get("below_schedule") and row.get("schedule_mw") is not None:
         what = {"envelope": f"the {row['period']} non-firm envelope",
-                "rating": f"the {row.get('rating_mw', 0):g} MW connection rating"
+                "rating": f"the Link's {row.get('rating_mw', 0):g} MW rating"
                 }.get(row.get("limit_cause"), "the import Links' own limits")
         notes.append(f"{what}, below the {row['schedule_mw']:g} MW schedule")
     if abs(eff - 1.0) > 1e-12:

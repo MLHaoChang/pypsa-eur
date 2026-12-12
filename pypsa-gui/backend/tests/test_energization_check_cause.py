@@ -112,7 +112,7 @@ def test_cause_is_the_rating_when_p_nom_holds_it_under_the_schedule():
     r = _row_2027(n)
     assert r["limit_cause"] == "rating" and r["energized_mw"] == pytest.approx(10.0)
     text = describe(r)
-    assert "the 10 MW connection rating, below the 25 MW schedule" in text
+    assert "the Link's 10 MW rating, below the 25 MW schedule" in text
     assert "envelope" not in text
 
 
@@ -138,6 +138,7 @@ def test_cause_is_neutral_when_links_mix():
     }  # "other": 5 MW rating
     kind, _ = SP.limit_cause(n, [link, "other"], sched, 0)
     assert kind == "mixed"
+    assert "the Link's" not in describe({**_row_2027(_year()), "limit_cause": kind})
     assert "the import Links' own limits, below the 25 MW schedule" in describe(
         {**_row_2027(_year()), "limit_cause": kind}
     )
@@ -148,3 +149,38 @@ def test_no_cause_when_nothing_is_under_the_schedule():
     link = SP.import_links(n)[0]
     sched = {link: np.full(len(n.snapshots), 1.0)}
     assert SP.limit_cause(n, [link], sched, 0) == (None, 0.0)
+
+
+def test_an_unscheduled_import_link_does_not_fake_a_cause():
+    """E1: ``e_t`` sums every import Link, the schedule only the scheduled ones."""
+    from unittest import mock
+
+    n = _year()
+    link = SP.import_links(n)[0]
+    n.add(
+        "Link",
+        "extra_import",
+        bus0=n.links.at[link, "bus0"],
+        bus1=n.links.at[link, "bus1"],
+        p_nom=7.0,
+    )
+    with mock.patch.object(SP, "import_links", lambda _n: [link, "extra_import"]):
+        r = _row_2027(n)
+    # the scheduled Link still sits at its envelope; the extra Link only adds to e_t
+    assert r["limit_cause"] == "envelope" and r["below_schedule"]
+    n.links_t.p_max_pu[link] = 1.0
+    n.links.loc[link, "p_nom"] = 100.0
+    with mock.patch.object(SP, "import_links", lambda _n: [link, "extra_import"]):
+        r = _row_2027(n)
+    assert not r["below_schedule"] and r["limit_cause"] is None
+
+
+def test_envelope_needs_p_nom_at_least_the_schedule():
+    n = _year()
+    link = SP.import_links(n)[0]
+    sched = {link: np.full(len(n.snapshots), 25.0)}
+    n.links.loc[link, "p_nom"] = 25.0
+    n.links_t.p_max_pu[link] = 0.6
+    assert SP.limit_cause(n, [link], sched, 0) == ("envelope", 0.0)
+    n.links.loc[link, "p_nom"] = 20.0
+    assert SP.limit_cause(n, [link], sched, 0) == ("rating", 20.0)
