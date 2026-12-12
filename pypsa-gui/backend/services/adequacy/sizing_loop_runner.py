@@ -195,9 +195,9 @@ def basis_lines(config, network=None) -> list[str]:
         if gens or links:
             k = gens + links
             out.append(f"The {_plural(k, 'committable unit')} {'is' if k == 1 else 'are'} committed as the project "
-                       f"solve commits {'it' if k == 1 else 'them'}, with its process and island unit-commitment "
-                       "keywords, MIP gap and time limit; on the reduced year, start-ups and min up/down times "
-                       "across representative-period joins are approximate")
+                       f"solve commits {'it' if k == 1 else 'them'}, with its unit-commitment settings, MIP gap and "
+                       "time limit. On the reduced year, start-ups and minimum up and down times across "
+                       "representative-period joins are approximate.")
     from services.solver import scuc
 
     if scuc.enabled(config):
@@ -238,7 +238,7 @@ def _label_uc(out: dict, inp: SizingInputs, config=None) -> None:
         lines.append(f"{_who(r)}: {r['info']['mip']}.")
     if stops:
         out["verdict"] = (f"{out['verdict']}. The MIP stopped before proving optimality in "
-                          f"{_plural(len(stops), 'solve')}; the basis note names each.")
+                          f"{_plural(len(stops), 'solve')}. The basis note names each.")
     last = out.get("final") or {}
     if out.get("status") == "failed" and last.get("kind") == KIND_MIP_NO_INCUMBENT:
         limit = float(getattr(config, "mip_time_limit_s", 0) or 0)

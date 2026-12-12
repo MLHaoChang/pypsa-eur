@@ -276,7 +276,7 @@ def test_the_verdict_names_each_mip_stop():
     out = {"verdict": "converged", "rounds": rows, "final": final}
     slr._label_uc(out, _inputs())
     assert out["verdict"] == (
-        "converged. The MIP stopped before proving optimality in 2 solves; the basis note "
+        "converged. The MIP stopped before proving optimality in 2 solves. The basis note "
         "names each."
     )
     assert out["uc_lines"] == [
@@ -290,7 +290,7 @@ def test_the_verdict_names_each_mip_stop():
     }  # the verdict row is a round
     slr._label_uc(out, _inputs())
     assert out["verdict"] == (
-        "not converged. The MIP stopped before proving optimality in 1 solve; the basis "
+        "not converged. The MIP stopped before proving optimality in 1 solve. The basis "
         "note names each."
     )
 
@@ -487,7 +487,7 @@ def test_a_uc_run_pins_its_verdict_and_basis_line():
         "converged (campus checks not run: campus_flow, campus_reactive, grid_readiness, gfm_tuning)"
     )
     assert (
-        "The 1 committable unit is committed as the project solve commits it, with its process and island "
-        "unit-commitment keywords, MIP gap and time limit; on the reduced year, start-ups and min up/down "
-        "times across representative-period joins are approximate"
+        "The 1 committable unit is committed as the project solve commits it, with its unit-commitment "
+        "settings, MIP gap and time limit. On the reduced year, start-ups and minimum up and down times "
+        "across representative-period joins are approximate."
     ) in out["basis_note"]
