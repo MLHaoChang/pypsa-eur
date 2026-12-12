@@ -8,7 +8,7 @@ vi.mock('../../api/projects', () => ({ projectsApi: { delete: api.del } }))
 vi.mock('../../api/client', () => ({ default: { post: api.rename }, formatApiDetail: (d: unknown, f: string) => (typeof d === 'string' ? d : f) }))
 vi.mock('../../api/network', () => ({ networkApi: { resetNetwork: api.reset } }))
 vi.mock('../ScenariosPanel', () => ({
-  describeDescendants: (_d: unknown, n: string) => `'${n}' has children. Delete it and all of them?`,
+  describeDescendants: (_d: unknown, n: string) => `“${n}” has children. Delete it and all of them?`,
   isDescendantsRefusal: (d: unknown) => !!d && typeof d === 'object' && 'descendants' in d,
 }))
 // The helper is tested in `projectActions.test.ts`; here only whether the
@@ -108,7 +108,7 @@ describe('DeleteProjectDialog', () => {
     api.del.mockResolvedValue({ deleted: ['Alpha'], failed: [] })
     const onClose = vi.fn()
     wrap(<DeleteProjectDialog project={P} onClose={onClose} />)
-    expect(screen.getByText(/Delete 'Alpha'\? This removes its files from disk\. It is the open project, so it closes now, and any study running on it stops\./)).toBeTruthy()
+    expect(screen.getByText(/Delete “Alpha”\? This removes its files from disk\. It is the open project, so it closes now, and any study running on it stops\./)).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Delete' }))
     await waitFor(() => expect(onClose).toHaveBeenCalled())
     expect(api.del).toHaveBeenCalledWith('p1', false)
@@ -146,7 +146,7 @@ describe('DeleteProjectDialog', () => {
     wrap(<DeleteProjectDialog project={P} onClose={vi.fn()} />)
     fireEvent.click(screen.getByRole('button', { name: 'Delete' }))
     // Exact: a project that is not open gets no open-project sentence (te 60).
-    expect(await screen.findByText("'Alpha' has children. Delete it and all of them?")).toBeTruthy()
+    expect(await screen.findByText("“Alpha” has children. Delete it and all of them?")).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Delete all' })).toBeTruthy()
   })
   it('the cascade confirm for the open project says its study stops (UX (46))', async () => {
@@ -155,7 +155,7 @@ describe('DeleteProjectDialog', () => {
     wrap(<DeleteProjectDialog project={P} onClose={vi.fn()} />)
     fireEvent.click(screen.getByRole('button', { name: 'Delete' }))
     expect(await screen.findByText(
-      "'Alpha' has children. Delete it and all of them? The open project is one of them, so it closes now, and any study running on it stops.",
+      "“Alpha” has children. Delete it and all of them? The open project is one of them, so it closes now, and any study running on it stops.",
     )).toBeTruthy()
   })
 })

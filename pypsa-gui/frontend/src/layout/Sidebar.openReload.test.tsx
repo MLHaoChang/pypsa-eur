@@ -96,7 +96,7 @@ describe('reopening the current project while a queue job owns it', () => {
     // current project, so it can never retarget itself.
     window.dispatchEvent(new CustomEvent('chat:open-project-picker'))
 
-    await userEvent.click(await screen.findByTitle("Open 'demo'"))
+    await userEvent.click(await screen.findByTitle("Open “demo”"))
 
     await waitFor(() => expect(vi.mocked(toast.error)).toHaveBeenCalled())
     const calls = vi.mocked(toast.error).mock.calls
