@@ -248,6 +248,8 @@ def options_plain_of(spec: FieldSpec) -> tuple[str, ...]:
 UNITLESS = frozenset(
     {
         ("Generator", "dc_ac_ratio"),
+        ("dc_cooling", "cop_design"),
+        ("dc_cooling", "cop_min"),
         ("Generator", "rx_max"),
         ("Generator", "rx_min"),
         ("GlobalConstraint", "constant"),

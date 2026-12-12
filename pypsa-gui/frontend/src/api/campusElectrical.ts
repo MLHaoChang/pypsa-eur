@@ -1216,6 +1216,8 @@ export interface DcArchitectureCompare {
   discount_rate_source: string; it_mw: number; capex_note: string
   /** Which inputs the cost ends range; lifetime and fixed O&M stay central. */
   range_note: string
+  /** Set when the cooling plant is on (DC 13); null otherwise. */
+  cooling_plant_note?: string | null
   variants: DcArchitectureVariant[]
   summary: { cheapest: DcArchitecture | null; cheapest_text: string
              most_services: DcArchitecture[]; most_services_text: string }
@@ -1264,7 +1266,55 @@ export interface DcLoadPatch {
   /** Re-derive the ambient fields not entered from this latitude's climate zone
    *  and rebuild the facility load (04b); an undo step. */
   site_latitude?: number
+  /** The cooling plant (DC 13): an object replaces the stored block whole (a field left out takes
+   *  its default, marked assumed); null turns the plant off and drops every phase's override. */
+  cooling?: CoolingPlantSpec | null
   overwrite_series?: boolean
+}
+
+/** The data-centre cooling plant's inputs (DC 13, `models.flex_archetypes.CoolingPlantSpec`).
+ *  Only the fields stated are stored; the rest take their assumed defaults. */
+export interface CoolingPlantSpec {
+  type?: 'dry' | 'evaporative'
+  /** MW thermal; null = sized to the peak IT heat. */
+  chiller_mw_th?: number | null
+  cop_design?: number
+  cop_design_temp_c?: number
+  cop_slope_per_k?: number
+  cop_min?: number
+  free_cooling_below_c?: number
+  free_cooling_fan_mw_e_per_mw_th?: number
+  storage_mwh_th?: number
+  storage_loss_per_h?: number
+  water_l_per_mwh_th?: number
+  wet_bulb_depression_k?: number
+  water_price_eur_per_m3?: number
+}
+
+/** One period of the plant's outputs. `water_cost_eur` is not shown until 13b prices it. */
+export interface CoolingPlantPeriod {
+  pue: number | null
+  water_m3: number
+  water_cost_eur: number
+  wue_l_per_kwh: number | null
+  chiller_mw_th: number
+  assumed: string[]
+  type: 'dry' | 'evaporative' | null
+  water_modelled: boolean
+}
+
+/** GET .../dc-cooling-plant: `plant` null with the plant off. `basis` is `solved` or an unsolved
+ *  estimate (never screen text); `run_state` is null before a solve. */
+export type DcCoolingPlantView = { plant: null } | {
+  plant: {
+    pue_hourly: (number | null)[]
+    snapshots: string[]
+    periods: Record<string, CoolingPlantPeriod>
+    notes: string[]
+  }
+  basis: string
+  run_state: 'fresh' | 'out_of_date' | null
+  cooling_plant_note: string
 }
 
 export const campusApi = {
@@ -1340,6 +1390,10 @@ export const campusApi = {
   setDcLoad: (project: string, body: DcLoadPatch) =>
     client.put<{ spec: Record<string, unknown>; series_changed: boolean }>(
       `${base(project)}/dc-load`, body, quiet).then(r => r.data),
+
+  /** The cooling plant's outputs on the open project (DC 13). Read only; 409 `project_not_open`. */
+  getDcCoolingPlant: (project: string) =>
+    client.get<DcCoolingPlantView>(`${base(project)}/dc-cooling-plant`, quiet).then(r => r.data),
 
   /** Size, prove and price the stored backup mode. Read only. */
   assessDcBackup: (project: string) =>

@@ -693,6 +693,172 @@ SETTINGS: tuple[Setting, ...] = (
         "source",
         {F.GRID_COMPLIANCE: "uses"},
     ),
+    # DC 13 S2b: the data-centre cooling plant (`models.flex_archetypes.CoolingPlantSpec`, defaults
+    # there). Written whole as `cooling` on PUT /api/campus-electrical/{name}/dc-load, whose body is
+    # untyped, so no `writes` (the coverage test walks typed bodies only).
+    Setting(
+        "dc_cooling",
+        _s(
+            "type",
+            "Cooling",
+            "How the plant rejects heat: dry coolers, or evaporative with water use.",
+            kind="enum",
+            **_opts(
+                (("dry", "Dry coolers"), ("evaporative", "Evaporative (uses water)"))
+            ),
+        ),
+        "operation",
+        {F.DISPATCH: "uses", F.FINANCE: "uses"},
+        default="dry",
+    ),
+    Setting(
+        "dc_cooling",
+        _s(
+            "chiller_mw_th",
+            "Chiller capacity",
+            "The chiller plant's cooling capacity; blank sizes it to the peak IT heat.",
+            unit="MW (thermal)",
+        ),
+        "size_limits",
+        {F.DISPATCH: "uses", F.FINANCE: "uses"},
+    ),
+    Setting(
+        "dc_cooling",
+        _s(
+            "cop_design",
+            "Chiller efficiency (COP)",
+            "Heat removed per unit of electricity, at and below the design temperature.",
+        ),
+        "operation",
+        {F.DISPATCH: "uses", F.FINANCE: "uses"},
+        default=5.0,
+    ),
+    Setting(
+        "dc_cooling",
+        _s(
+            "cop_design_temp_c",
+            "COP holds up to",
+            "The heat-rejection temperature up to which the COP holds.",
+            unit="°C",
+            depth="advanced",
+        ),
+        "operation",
+        {F.DISPATCH: "uses", F.FINANCE: "uses"},
+        default=25.0,
+    ),
+    Setting(
+        "dc_cooling",
+        _s(
+            "cop_slope_per_k",
+            "COP drop per degree above",
+            "How much the COP falls per degree above that temperature.",
+            unit="per °C",
+            depth="advanced",
+        ),
+        "operation",
+        {F.DISPATCH: "uses", F.FINANCE: "uses"},
+        default=0.12,
+    ),
+    Setting(
+        "dc_cooling",
+        _s(
+            "cop_min",
+            "Lowest COP",
+            "The COP never falls below this.",
+            depth="advanced",
+        ),
+        "operation",
+        {F.DISPATCH: "uses", F.FINANCE: "uses"},
+        default=2.0,
+    ),
+    Setting(
+        "dc_cooling",
+        _s(
+            "free_cooling_below_c",
+            "Free cooling below",
+            "At or below this temperature the fans cool without the chillers.",
+            unit="°C",
+        ),
+        "operation",
+        {F.DISPATCH: "uses", F.FINANCE: "uses"},
+        default=12.0,
+    ),
+    Setting(
+        "dc_cooling",
+        _s(
+            "free_cooling_fan_mw_e_per_mw_th",
+            "Free-cooling fan power",
+            "Fan electricity per unit of cooling in free-cooling hours.",
+            unit="MW per MW of cooling",
+            depth="advanced",
+        ),
+        "operation",
+        {F.DISPATCH: "uses", F.FINANCE: "uses"},
+        default=0.04,
+    ),
+    Setting(
+        "dc_cooling",
+        _s(
+            "storage_mwh_th",
+            "Storage size",
+            "Chilled-water storage; 0 means none.",
+            unit="MWh (thermal)",
+        ),
+        "size_limits",
+        {F.DISPATCH: "uses", F.FINANCE: "uses"},
+        default=0.0,
+    ),
+    Setting(
+        "dc_cooling",
+        _s(
+            "storage_loss_per_h",
+            "Storage loss",
+            "Share of the stored cold lost each hour.",
+            share=True,
+            depth="advanced",
+        ),
+        "operation",
+        {F.DISPATCH: "uses", F.FINANCE: "uses"},
+        default=0.005,
+    ),
+    Setting(
+        "dc_cooling",
+        _s(
+            "water_l_per_mwh_th",
+            "Water per MWh of heat rejected",
+            "Evaporative only: litres of water per MWh of heat rejected.",
+            unit="L/MWh (thermal)",
+            depth="advanced",
+        ),
+        "operation",
+        {F.DISPATCH: "uses", F.FINANCE: "uses"},
+        default=1800.0,
+    ),
+    Setting(
+        "dc_cooling",
+        _s(
+            "wet_bulb_depression_k",
+            "Wet bulb below air temperature by",
+            "Evaporative only: how far the wet bulb sits below the air temperature.",
+            unit="°C",
+            depth="advanced",
+        ),
+        "operation",
+        {F.DISPATCH: "uses", F.FINANCE: "uses"},
+        default=8.0,
+    ),
+    Setting(
+        "dc_cooling",
+        _s(
+            "water_price_eur_per_m3",
+            "Water price",
+            "Evaporative only: the price of water.",
+            unit="€/m³",
+        ),
+        "running_cost",
+        {F.DISPATCH: "uses", F.FINANCE: "uses"},
+        default=2.0,
+    ),
 )
 
 #: Body fields of the settings routes that are server-owned, each with its reason (spec §3.5).

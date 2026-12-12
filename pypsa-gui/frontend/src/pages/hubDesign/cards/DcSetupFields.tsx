@@ -7,13 +7,14 @@
  *  nothing changes. Shown only on a project created with a `dc_load`. */
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { campusApi, errorText, type DcArchitecture, type DcBackupMode, type DcLoadPatch } from '../../../api/campusElectrical'
+import { campusApi, errorText, type CoolingPlantSpec, type DcArchitecture, type DcBackupMode, type DcLoadPatch } from '../../../api/campusElectrical'
 import { resultsApi } from '../../../api/simulation'
 import { AssumedChip, AssumedOnlyKey, DEFAULT_VALUE_KEY } from '../../../components/AssumedChip'
 import { Btn, Seg } from '../../../components/PageKit'
 import { useUIStore } from '../../../store/uiStore'
 import { nk } from '../../../utils/queryKeys'
 import { invalidateNetworkQueries } from '../../../utils/projectActions'
+import { PlantPueField } from './coolingPlantData'
 import { ARCH_HINT, BACKUP_HINT, DC_ARCH_OPTIONS, DC_BACKUP_OPTIONS, DC_FIELD_LABEL } from '../dcLoadForm'
 
 interface DcSpec {
@@ -22,6 +23,8 @@ interface DcSpec {
   critical_share?: number
   architecture?: DcArchitecture
   backup?: { mode?: DcBackupMode }
+  /** DC 13: the cooling plant; set, PUE is the plant's result, not an input. */
+  cooling?: CoolingPlantSpec | null
 }
 
 const READ_ONLY_LINE = 'Read-only: you cannot change these values on this project.'
@@ -120,6 +123,7 @@ export function DcLoadFields() {
   const readOnly = useUIStore(s => s.readOnly)
   if (!project || !spec) return null
   const pueText = pue ?? String(spec.pue_at_design ?? '')
+  const plant = spec.cooling != null
   const shareText = share ?? String(Math.round((spec.critical_share ?? 0) * 1000) / 10)
   const phases = spec.phases ?? []
   const itText = (i: number) => its[i] ?? String(phases[i].it_mw)
@@ -128,12 +132,12 @@ export function DcLoadFields() {
     if (phases.some((p, i) => its[i] !== undefined && Number(its[i]) !== p.it_mw)) {
       out.phases = phases.map((_p, i) => ({ it_mw: Number(itText(i)) }))
     }
-    if (pue !== null && Number(pue) !== spec.pue_at_design) out.pue_at_design = Number(pue)
+    if (!plant && pue !== null && Number(pue) !== spec.pue_at_design) out.pue_at_design = Number(pue)
     if (share !== null && Number(share) / 100 !== spec.critical_share) out.critical_share = Number(share) / 100
     return out
   }
   const next = patch()
-  const pueBad = pue !== null && !(Number(pue) >= 1 && Number.isFinite(Number(pue)))
+  const pueBad = !plant && pue !== null && !(Number(pue) >= 1 && Number.isFinite(Number(pue)))
   const shareBad = share !== null && !(Number(share) > 0 && Number(share) <= 100)
   const itBad = phases.map((_p, i) => its[i] !== undefined && !(Number(its[i]) > 0 && Number.isFinite(Number(its[i]))))
   const anyItBad = itBad.some(Boolean)
@@ -152,19 +156,21 @@ export function DcLoadFields() {
           {chip('phases')}
         </label>
       ))}
-      <label className="flex items-center gap-2">
-        <span className="w-28 text-muted">{DC_FIELD_LABEL.pue}</span>
-        <input aria-label={DC_FIELD_LABEL.pue} className={`${INPUT} w-20${pueBad ? ' border-red-600' : ''}`} inputMode="decimal"
-          value={pueText} onChange={e => setPue(e.target.value)} aria-invalid={pueBad} disabled={readOnly} />
-        {chip('pue_at_design')}
-      </label>
+      {plant ? <PlantPueField project={project} label={DC_FIELD_LABEL.pue} /> : (
+        <label className="flex items-center gap-2">
+          <span className="w-28 text-muted">{DC_FIELD_LABEL.pue}</span>
+          <input aria-label={DC_FIELD_LABEL.pue} className={`${INPUT} w-20${pueBad ? ' border-red-600' : ''}`} inputMode="decimal"
+            value={pueText} onChange={e => setPue(e.target.value)} aria-invalid={pueBad} disabled={readOnly} />
+          {chip('pue_at_design')}
+        </label>
+      )}
       <label className="flex items-center gap-2">
         <span className="w-28 text-muted">Critical share (%)</span>
         <input aria-label="Critical share (%)" className={`${INPUT} w-20${shareBad ? ' border-red-600' : ''}`} inputMode="decimal"
           value={shareText} onChange={e => setShare(e.target.value)} aria-invalid={shareBad} disabled={readOnly} />
         {chip('critical_share')}
       </label>
-      {key(['phases', 'pue_at_design', 'critical_share'], 'dc-load-assumed-key')}
+      {key(plant ? ['phases', 'critical_share'] : ['phases', 'pue_at_design', 'critical_share'], 'dc-load-assumed-key')}
       {bad && (
         <p role="alert" data-testid="dc-load-invalid" className="text-red-600">
           {[anyItBad && IT_ERROR, pueBad && PUE_ERROR, shareBad && SHARE_ERROR].filter(Boolean).join(' ')}
