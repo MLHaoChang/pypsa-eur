@@ -13,6 +13,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from models import flex_archetypes as F
 from models.flex_archetypes import DataCentreLoadSpec
 from services import dc_load_profile as P
 
@@ -255,28 +256,6 @@ def test_compute_block_leaves_the_investment_case_digest_unchanged(tmp_path, tid
     assert digest({"compute": comp}, "a") == digest({}, "b")
 
 
-def test_unread_spec_fields_are_ledgered_when_given_and_silent_when_not():
-    s = spec(
-        workload_shift_window_h=6.0,
-        gensets=[
-            {
-                "power_mw": 2.0,
-                "fuel_price_ref": {
-                    "id": "fp",
-                    "version": 1,
-                    "hash": "abcdef0123",
-                    "source": "test",
-                },
-            }
-        ],
-    )
-    items = [r["item"] for r in P.ledger(s, None)]
-    for text in ("workload shift window", "genset power_mw", "genset fuel_price_ref"):
-        assert any(text in i for i in items), text
-    quiet = " ".join(r["item"] for r in P.ledger(spec(), None))
-    assert "shift window" not in quiet and "genset" not in quiet
-
-
 def _unread_rows(s):
     return [
         (r["item"], r["value"], r["note"])
@@ -285,40 +264,73 @@ def _unread_rows(s):
     ]
 
 
-_REF = {"id": "fp", "version": 1, "hash": "abcdef0123", "source": "test"}
+def test_removed_fields_are_gone_from_the_schema_and_the_ledger():
+    # DC 05e: nothing reads them, so the spec no longer takes them and the ledger no
+    # longer echoes them as ignored.
+    assert "workload_shift_window_h" not in F.DataCentreLoadSpec.model_fields
+    assert not {"power_mw", "fuel_price_ref"} & set(F.GensetSpec.model_fields)
+    assert _unread_rows(spec()) == []
+    assert _unread_rows(spec(gensets=[{"fuel": "gas"}])) == []
 
 
-def test_two_gensets_ledger_exact_rows():
-    s = spec(
+def test_stored_spec_with_the_removed_keys_loads_and_dumps_without_them():
+    old = spec(
         workload_shift_window_h=6.0,
-        gensets=[
-            {"power_mw": 2.0, "fuel": "diesel", "fuel_price_ref": _REF},
-            {"power_mw": 3.5, "fuel": "gas", "fuel_price_ref": _REF},
-        ],
+        gensets=[{"power_mw": 2.0, "fuel": "gas", "fuel_price_ref": {"id": "x"}}],
     )
+    clean = spec(gensets=[{"fuel": "gas"}])
+    assert old.model_dump(mode="json") == clean.model_dump(mode="json")
+    assert _unread_rows(old) == []
+
+
+def test_stored_two_gensets_load_the_first_and_the_ledger_counts_the_rest():
+    s = spec(
+        gensets=[{"power_mw": 2.0, "fuel": "diesel"}, {"power_mw": 3.5, "fuel": "gas"}]
+    )
+    assert [g.fuel for g in s.gensets] == ["diesel"]
+    assert "legacy_gensets_dropped" not in s.model_dump(mode="json")
     assert _unread_rows(s) == [
         (
-            "ignored: workload shift window is not modelled",
-            "6 h",
-            "as entered; accepted and stored, moves no load (workload shifting is not modelled)",
-        ),
-        (
-            "ignored: genset power_mw does not size the fleet",
-            "2 MW",
-            "as entered; accepted and stored, the backup fleet size comes from the template, not this value",
-        ),
-        (
-            "ignored: genset fuel_price_ref does not price fuel",
-            "not modelled",
-            "as entered; accepted and stored, fuel is priced by the backup block's fuel_price_per_mwh_fuel",
-        ),
-        (
-            "ignored: gensets after the first are not modelled",
+            "ignored: stored gensets after the first are not modelled",
             "1 more",
-            "as entered; only the first genset is read by the backup proof, later ones are accepted and stored",
-        ),
+            "as stored; the spec takes one genset: later ones in a stored spec are dropped "
+            "on load, refused on a new write, and read by no solve",
+        )
     ]
 
 
-def test_no_gensets_no_genset_rows():
+def test_specs_with_zero_or_one_genset_have_no_genset_rows():
     assert _unread_rows(spec()) == []
+    assert _unread_rows(spec(gensets=[{"fuel": "gas"}])) == []
+    one = spec(gensets=[{"fuel": "gas"}])
+    assert "legacy_gensets_dropped" not in one.model_fields_set
+
+
+@pytest.mark.parametrize(
+    "body, field",
+    [
+        ({"workload_shift_window_h": 6.0}, "dc_load.workload_shift_window_h"),
+        ({"legacy_gensets_dropped": 1}, "dc_load.legacy_gensets_dropped"),
+        ({"gensets": [{"fuel": "gas"}, {"fuel": "gas"}]}, "dc_load.gensets"),
+        ({"gensets": [{"power_mw": 2.0}]}, "dc_load.gensets.0.power_mw"),
+        (
+            {"gensets": [{"fuel_price_ref": {"id": "x"}}]},
+            "dc_load.gensets.0.fuel_price_ref",
+        ),
+    ],
+)
+def test_a_new_write_refuses_the_removed_keys_by_name(body, field):
+    from services.dc_load_profile import DcLoadError
+
+    with pytest.raises(DcLoadError) as exc:
+        T.dc_load_spec("eh_datacenter", body)
+    assert exc.value.field == field
+
+
+def test_a_dumped_spec_goes_back_through_the_write_path():
+    # An edit re-checks the stored dump, which carries the removed key as null.
+    first = T.dc_load_spec("eh_datacenter", {"gensets": [{"fuel": "gas"}]})
+    d = first.model_dump(mode="json")
+    assert d["workload_shift_window_h"] is None
+    again = T.dc_load_spec("eh_datacenter", d).model_dump(mode="json")
+    assert again["gensets"] == d["gensets"] and again["workload_shift_window_h"] is None

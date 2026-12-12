@@ -13,6 +13,8 @@ carries the sentence, so the Guided tile, the Expert strip and Investment's
 
 from __future__ import annotations
 
+import pandas as pd
+
 # Owner decision LCOE-CAVEAT-1 (option A): one fixed bound, in EUR per MWh.
 LCOE_CAVEAT_BOUND_EUR_PER_MWH = 300.0
 
@@ -48,13 +50,25 @@ def critical_share(template: dict | None) -> float | None:
 
 
 def backup_mw(n) -> float:
-    """The genset capacity in the design: the gas and diesel Generators' optimised
-    capacity, or their entered capacity where the run did not optimise it."""
+    """The costed genset capacity in the design: the gas and diesel Generators'
+    optimised capacity, or their entered capacity where the run did not optimise it.
+    A genset with no capital and no marginal cost (static or series) adds nothing to the figure, so it
+    does not count (te-e2e 52; GK nit on #2117): the cause sentence says the figure
+    includes the backup's cost."""
     gens = getattr(n, "generators", None)
     # No Generators, or none with a carrier: no gensets. An empty selection sums to 0.
     if gens is None or "carrier" not in gens.columns:
         return 0.0
-    sel = gens[gens["carrier"].astype(str).isin(BACKUP_CARRIERS)]
+    costed = pd.Series(False, index=gens.index)
+    for c in ("capital_cost", "marginal_cost"):
+        if c in gens.columns:
+            costed |= pd.to_numeric(gens[c], errors="coerce").fillna(0) > 0
+    # A fuel price given as a series (static marginal_cost 0) is a cost too (GK A C1).
+    series = getattr(getattr(n, "generators_t", None), "marginal_cost", None)
+    if isinstance(series, pd.DataFrame):
+        priced = series.apply(pd.to_numeric, errors="coerce").gt(0).any()
+        costed |= priced.reindex(gens.index, fill_value=False).astype(bool)
+    sel = gens[gens["carrier"].astype(str).isin(BACKUP_CARRIERS) & costed]
     col = "p_nom_opt" if "p_nom_opt" in sel.columns else "p_nom"
     vals = sel[col].fillna(sel["p_nom"]) if col == "p_nom_opt" else sel[col]
     return float(vals.clip(lower=0).sum())

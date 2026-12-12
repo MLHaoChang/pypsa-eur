@@ -3,7 +3,7 @@
 
 # 78 Expert: no "Study finished" cue when the study was already running at mount
 
-Status: in-review
+Status: done
 Model: claude-sonnet-5-5
 Review: UX
 Blocked by: none

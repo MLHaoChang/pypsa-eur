@@ -21,7 +21,8 @@ import { GridCodeSelect } from '../../components/GridCodeSelect'
 import { GoalStudyRun } from './shared/GoalStudyRun'
 import { NextSectionButton } from '../../components/NextSectionButton'
 import { sectionMeta } from '../../layout/flowSections'
-import { openFlowTarget, openFlowTargetInPlace, openSectionInExpert, withReturnFrom } from '../../layout/flowNavigation'
+import { SITE_LOCATION_CODE } from '../../hooks/useSiteLocationGate'
+import { openFlowTarget, openFlowTargetInPlace, openSiteAnchor, openSectionInExpert, withReturnFrom } from '../../layout/flowNavigation'
 import { PROCESS_UNIT_ITEM } from '../../layout/paletteData'
 import { SectionTitle } from '../../components/PageKit'
 
@@ -143,9 +144,9 @@ export function GenericSectionCard({ id }: { id: FlowSectionId }) {
             Not ready to run: {gate.reason}
             {gate.blocker && (<>
               <button type="button" data-testid="readiness-open"
-                onClick={() => openFlowTargetInPlace(gate.blocker!.target)}
+                onClick={() => gate.blocker!.code === SITE_LOCATION_CODE ? openSiteAnchor() : openFlowTargetInPlace(gate.blocker!.target)}
                 className="inline-flex items-center gap-1 text-link underline underline-offset-2">
-                Open here ›
+                {gate.blocker.code === SITE_LOCATION_CODE ? 'Set latitude and longitude ›' : 'Open here ›'}
               </button>
               <button type="button" data-testid="readiness-open-expert"
                 onClick={() => openFlowTarget(gate.blocker!.target)}

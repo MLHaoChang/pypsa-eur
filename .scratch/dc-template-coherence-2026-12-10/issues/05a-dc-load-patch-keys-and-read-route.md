@@ -25,3 +25,7 @@ After create, `services/dc_load_update.py:20-27` accepts only phases, PUE at des
 ## Likely files
 
 `backend/services/dc_load_update.py`, `backend/routers/` (the dc-load route), `backend/models/flex_archetypes.py`, `backend/tests/test_dc_load_update*.py`, `backend/smoke/assistant_route_parity_declarations.d/`.
+
+## Comments
+
+- Status sweep 2026-12-12: Partial: cooling-plant patch and read route landed (#2563). Left: workload kind, workload mix and ambient patch keys.

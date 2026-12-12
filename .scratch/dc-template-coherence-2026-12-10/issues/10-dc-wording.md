@@ -36,3 +36,7 @@ Parent: `../README.md` verdict row 9; stalls S1, S9, S13, S15.
 ## Likely files
 
 `frontend/src/api/intentComparison.ts`, `backend/services/adequacy/grid_readiness.py`, `backend/services/study_chain/record.py`, `backend/harness/workflows/dc-study-chain.md`, `project_templates/eh_templates.py`, `frontend/src/pages/hubDesign/` cards and tour.
+
+## Comments
+
+- Status sweep 2026-12-12: Partial: wording slices landed (#2600, #2601, #2616, #2617, #2618, #2630, #2646). Left: stage-id agreement, template-description and DC-only grid-check wording.

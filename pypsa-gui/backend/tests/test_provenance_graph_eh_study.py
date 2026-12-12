@@ -75,6 +75,9 @@ def _record(ctx, **payload_over):
         "study": "eh_study",
         "archetype": "strong_grid",
         "network_revision": int(ctx.network_revision or 0),
+        # The sidecar basis, as the runner records it (template-e2e 59).
+        "project_dir": ctx.storage_dir,
+        "sidecar_digests": _sidecar_digests(ctx.storage_dir),
         # The run choices, as the runner records them for the request Guided sends now.
         "pack_overrides": {"target_lole_h": 1.0, "certification_metric": "mc_lole"},
         "stages": None,
@@ -91,6 +94,12 @@ def _record(ctx, **payload_over):
             "sections": {"certification": {"status": "ok", "payload": payload}},
         },
     }
+
+
+def _sidecar_digests(project_dir):
+    from services.adequacy import front_runner
+
+    return front_runner.study_basis(project_dir) if project_dir else None
 
 
 def _goal(ctx, **over):

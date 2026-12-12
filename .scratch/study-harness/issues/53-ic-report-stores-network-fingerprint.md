@@ -3,7 +3,7 @@
 
 # 53 — The IC report stores the network fingerprint it was built on
 
-Status: ready-for-agent
+Status: done
 Model: claude-opus-5-5
 Review: GK A + GK B
 Blocked by: none
@@ -49,3 +49,5 @@ GK A (47), plan GO with conditions (2026-12-08):
 - G4 Sensitivity copies: state, and test or point to the code showing, that a sensitivity run never writes the stored report the step reads.
 - G5 Payload bytes: `network_fingerprint` appears in the stored report only when set. Older stored reports still validate.
 - G6 Scope note in the PR body: name the inputs outside the network that the IC depends on and whether existing checks cover them. File a follow-up for any that are uncovered.
+
+- Status sweep 2026-12-12: Done: shipped in #2446.
