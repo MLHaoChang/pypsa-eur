@@ -22,6 +22,7 @@ from tests.test_store_dispatch_assurance import (  # noqa: F401
     private_store,
 )
 from tests.test_workflow_tools import baseline  # noqa: F401
+from tests.test_conversation_scope import conversation  # noqa: F401
 from services import workflow_tools
 
 HOURS = [s.isoformat() for s in pd.date_range("2026-01-01", periods=2, freq="h")]
@@ -495,13 +496,21 @@ def test_the_notes_name_each_start_state_rule():
     assert start(_raw(CYCLE_P, CYCLE, cp=True), period="2040") == (
         "The window starts from the energy at the last time step of its period, because the store cycles within each period."
     )
-    # And at the second snapshot of period 1 (a = 1) too.
-    assert start(
-        _raw([-1.0] * 4, [10.0] * 4, cyclic=True),
-        period="2030",
-        start=HOURS[1],
-        end=HOURS[1],
-    ) == ("The window starts from the energy at the time step before the window.")
+    # a = 1 is the first snapshot of a later period only when periods are one step long.
+    one_step = {
+        **_raw([-1.0] * 2, [10.0] * 2, cyclic=True),
+        "index": [INDEX[0], INDEX[2]],
+        "energy_weight": [1.0] * 2,
+        "active": [True] * 2,
+        "p": [-1.0] * 2,
+        "e": [10.0] * 2,
+        "standing_loss": [0.1] * 2,
+        "e_min_pu": [-10.0] * 2,
+        "e_max_pu": [10.0] * 2,
+    }
+    assert start(one_step, period="2040") == (
+        "The window starts from the energy at the time step before the window."
+    )
     # A global-cyclic window at period 2's first snapshot carries from the step before.
     assert start(_raw([-1.0] * 4, [10.0] * 4, cyclic=True), period="2040") == (
         "The window starts from the energy at the time step before the window."
@@ -699,3 +708,36 @@ def test_a_period_only_record_round_trips_through_follow_up_and_recovery_scopes(
     )
     text = answer_numbers.window(record["scope"]["start"], record["scope"]["end"])
     assert text.startswith("period 2040, ") and "2030" not in text
+
+
+def test_a_period_only_answer_keeps_its_window_through_follow_up_and_restart(
+    multi_case, checked, conversation
+):
+    """Driven through the chat stream: a period-only answer, a follow-up that reuses
+    its recorded window (remember), and a restart that resumes it (persist -> candidate)."""
+    from tests.assurance_acceptance.support import approval, public_text
+    from tests.test_conversation_recovery import restart
+
+    ctx = multi_case(e_cyclic_per_period=True, e_cyclic=False)
+    values, _, record = _capture(ctx, period="2040")
+    charged = values["store_charged_energy"]
+    original = {**_scope(ctx, period="2040"), "metrics": ["store_charged_energy"]}
+    shown = round(charged, 3)
+    frames, _ = conversation(
+        "Check the store.", {"store_charged_energy": shown}, checked_scope=original
+    )
+    receipt = approval(frames)["receipt"]
+    assert receipt["request_complete"]
+    assert receipt["request_scope"]["period"] == "2040"
+    restart(checked, conversation)
+    frames, _ = conversation(
+        "Show those results again.",
+        {"store_charged_energy": shown},
+        binding_generation=8,
+    )
+    receipt = approval(frames)["receipt"]
+    assert receipt["request_complete"], receipt
+    kept = receipt["request_scope"]
+    assert kept["period"] == "2040"
+    assert kept["start"].startswith("2040|") and kept["end"].startswith("2040|")
+    assert "snapshot_not_in_window_scope" not in public_text(frames)
