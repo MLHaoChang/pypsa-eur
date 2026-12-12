@@ -3,7 +3,7 @@
 
 # 68 — DC IT-load edit: two wording nits
 
-Status: ready-for-agent
+Status: done
 Model: claude-sonnet-5-5
 Review: UX + GK B
 Blocked by: none
@@ -21,3 +21,7 @@ Found by: UX 36 review of #2162 (te 20 slice 1), 2026-11-30; not blocking
 
 1. Say the limit in words, for example "the site's peak draw (IT load times PUE)", with GK B's wording pass on backend strings.
 2. On a read-only project, drop the rewrite/undo sentence or replace it with the read-only reason.
+
+## Outcome
+
+Part 2 done (read-only Save note: "Read-only project: changes are off."). Part 1 not reproducible on master e8c9bfe0: no "site peak (IT load × PUE)" string exists in backend or frontend. The over-cap refusal is `eh_templates.py:1359` ("the {period} peak is N MW … above {describe(row)}") with `describe()` at `services/adequacy/site_peak.py:545`; neither names a PUE formula. No backend change, no GK B round (coordinator decision).
