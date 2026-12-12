@@ -3,7 +3,7 @@
 
 # 64 — Investment case "Compared with" line: a "; " and an energy bill for a plant with no load
 
-Status: ready-for-agent
+Status: done
 Model: claude-opus-5-5
 Review: UX + GK B
 Blocked by: none
@@ -50,3 +50,14 @@ N3. Stored records: words render at display from the flag or kind (SEALED-TEXT-1
 N4. flag_text for the new flag(s) is explicit, either a note or deliberately None, and tested. Add the projectFlagKeys `stated` entry plus the smoke exemption, and test that a no_plant flag without `no_plant` served is still caught.
 N5. Workbook "Compared with" row, reports/chapters and panel give the same sentence, with no "; ". Pin the wording once and assert all three against it. Run test_report_chapters at the head (GK B (87)).
 N6. Mutants: one per added branch (empty-loads test, both basis branches, the kept-assets split, BASIS_TEXT selection, the frontend comparedLine branches). Mutate each call site and list any survivors in the body.
+
+GK B (94) on the N1 plan point, 2026-12-12: Option A accepted (the engine's rule is "the network has no Load"; the
+registry's generation_only gate is a flow-scope rule). N1 narrowed to "agree on every shipped template", pinned by
+the template test. The before-run line for no-load projects the registry does not call no-load is follow-up issue 79.
+N2 golden: finance_case_hash of a master-built case (with and without existing flags) is byte-identical at the head.
+
+Done 2026-12-12 (branch `claude/te-64-ic-compared-no-plant`): "Compared with: no plant." / "Compared with: the
+existing equipment only." in the panel (Guided and Expert), the workbook and the report chapter, from one pin
+(`frontend/src/pages/results/investment/comparedWith.json`); no "; ". Shots: `shots/64-guided-compared.small.png`,
+`64-expert-compared.small.png`, `64-guided-before.small.png`, `64-expert-before.small.png`,
+`64-load-expert-after.small.png`.
