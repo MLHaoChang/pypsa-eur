@@ -584,6 +584,7 @@ class _WatchedLock:
 
     def blocked_or_done(self, thread):
         """Wait until `thread` waits on this lock or has finished."""
+
         def settled():
             return thread.ident in self._waiting or not thread.is_alive()
 
@@ -632,7 +633,9 @@ def test_a_tick_during_a_beat_is_not_rolled_back(tmp_path, monkeypatch):
         p.close()
 
 
-def test_a_beat_started_while_a_tick_writes_leaves_the_ticks_counts(tmp_path, monkeypatch):
+def test_a_beat_started_while_a_tick_writes_leaves_the_ticks_counts(
+    tmp_path, monkeypatch
+):
     rec = tmp_path / PROGRESS_RECORD
     p = Progress(record=rec)
     p.tick("dispatch", 1, 3)
@@ -851,8 +854,16 @@ def test_the_loop_ends_quietly_once_its_progress_is_gone(monkeypatch):
 def _pair_only(tmp_path, record=None, run=RUN, body=None):
     (tmp_path / PROGRESS_RUN).write_text(run)
     if body is None:
-        body = json.dumps({"run": RUN, "stage": "ingest", "done": 0, "total": 1,
-                           "updated_at": time.time(), **(record or {})})
+        body = json.dumps(
+            {
+                "run": RUN,
+                "stage": "ingest",
+                "done": 0,
+                "total": 1,
+                "updated_at": time.time(),
+                **(record or {}),
+            }
+        )
     (tmp_path / PROGRESS_RECORD).write_text(body)
     return stage_status(tmp_path)
 
