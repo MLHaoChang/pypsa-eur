@@ -1346,6 +1346,33 @@ def test_a_pin_pending_for_another_folder_is_dropped_on_save(
     assert MP.PENDING_KEY not in ctx.solver_state
 
 
+def test_a_foreign_pin_drop_spares_an_apply_that_landed_during_the_save(
+    install_network, api_project, project_storage_dir, monkeypatch
+):
+    from routers import projects as PRJ
+    from services.pypsa_service import PyPSAService
+    from tests.conftest import build_network
+
+    name = api_project("pinforeignrace")
+    install_network(build_network(), name=name)
+    ctx = PyPSAService.get_active_context()
+    pdir = project_storage_dir(name)
+    ctx.storage_dir = pdir
+    pack = MP.get("no-1-2026")
+    MP.set_pending(ctx.solver_state, pdir.parent / "elsewhere", pack, {"a": 1})
+    real = PRJ._carry_sidecars_on_move
+
+    def racing(*a, **k):
+        real(*a, **k)
+        # an apply for the bound folder lands after the save read its pending pin
+        MP.set_pending(ctx.solver_state, pdir, pack, {"later": 1})
+
+    monkeypatch.setattr(PRJ, "_carry_sidecars_on_move", racing)
+    PRJ._save_context(ctx, name, force=True, storage_dir=pdir)
+    assert ctx.solver_state[MP.PENDING_KEY]["applied"] == {"later": 1}
+    assert not (pdir / MP.PIN_FILE).exists()
+
+
 def test_an_apply_survives_an_edit_and_an_undo_and_the_save_writes_its_pin(
     client, install_network, project_storage_dir, session_ctx, monkeypatch
 ):
