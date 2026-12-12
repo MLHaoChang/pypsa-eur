@@ -1520,7 +1520,9 @@ def _run_eh_study(
     lock = study_ctx.mutation_lock
     _cleanup.enter_context(PyPSAService.solving_context(study_ctx))
     if on_sidecars is not None:
-        on_sidecars(digests)
+        # The freshness basis: the snapshot's inputs, the campus file by its
+        # effective frequency (GK A A1); the front keeps the byte digests.
+        on_sidecars(front_runner.study_basis(snap) if snap else None)
     if on_private_copy is not None:
         on_private_copy(network)
     # Private cfg: the pack target wins for every stage, the session config

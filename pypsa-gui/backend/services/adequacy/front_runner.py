@@ -87,6 +87,45 @@ def sidecars_changed(project_dir, basis) -> bool | None:
         return None
 
 
+# The EH study's freshness basis (template-e2e 59, GK A A1): the solve
+# sidecars' digests, except the campus file, which a solve reads only for its
+# `campus.f_hz` (`solver.island.campus_f_hz`); its entry is that effective
+# value, so a campus redraft that keeps the frequency leaves the study current.
+STUDY_BASIS_UNREADABLE = "unreadable"
+
+
+def study_basis(project_dir) -> dict[str, str]:
+    """The inputs an EH study read from ``project_dir``: the sidecars' sha256,
+    with the campus file's entry replaced by ``f_hz=<campus_f_hz>``, or
+    ``STUDY_BASIS_UNREADABLE`` when that cannot be read. No campus file and a
+    file stating 50 Hz are the same input."""
+    from services.campus_electrical_service import CAMPUS_FILE, SUBDIR
+    from services.solver.island import campus_f_hz
+
+    basis = dict(_digests(project_dir))
+    campus = f"{SUBDIR}/{CAMPUS_FILE}"
+    try:
+        basis[campus] = f"f_hz={float(campus_f_hz(project_dir))}"
+    except Exception:  # noqa: BLE001 — any refusal: the input is not known
+        basis[campus] = STUDY_BASIS_UNREADABLE
+    return basis
+
+
+def study_basis_changed(project_dir, basis) -> bool | None:
+    """``sidecars_changed`` on ``study_basis``: False for a project with no
+    directory; None when there is no basis, the files cannot be read, or the
+    campus frequency was or is unreadable."""
+    if basis is None or not project_dir:
+        return None if project_dir else False
+    try:
+        now = study_basis(project_dir)
+    except OSError:
+        return None
+    if STUDY_BASIS_UNREADABLE in basis.values() or STUDY_BASIS_UNREADABLE in now.values():
+        return None
+    return now != basis
+
+
 class FrontRequest(_BaseModel):
     # No budget field: the route always runs at MAX_FRONT_SOLVES (GK A), and
     # an unknown field is refused rather than ignored.

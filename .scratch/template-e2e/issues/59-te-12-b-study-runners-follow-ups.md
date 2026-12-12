@@ -32,3 +32,17 @@ G4. Open the try/finally that rmtree's the snapshot right after the hold, so a f
 G5. In the PR body, list every ProjectContext field you leave at its default, with one line each on why no stage reads it (project id, name, dirs, autosave hooks). Keep the eh_site pilot test green as you said, and also run test_front_runner and the eh_study/eh_study_runner test files at the head.
 
 G6. A `storage_dir` given to `run_front_study` is the snapshot. Check that the front's own `sidecar_digests` then equal the study's, and pin that equality in test (b).
+
+### GK A (52), #2653 campus basis amendment: GO on (A) with A1–A5 (2026-12-12)
+
+CI found that G1 made the study read stale after a campus draft (`test_dc_one_run_feeds_checks.py`): `draft()` writes `campus_input.yaml` from the study's run and then reads `edited_since`. A solve reads that file only for `campus.f_hz`.
+
+A1. The campus entry in the basis is the effective `campus_f_hz(dir)` value. When `campus_f_hz` raises (not YAML, a frequency other than 50/60, or IslandRefusal because gridspine is missing), that entry is a distinct "unreadable" marker. `_eh_sidecars_changed` then returns None (unknown), never False. "No file" and "file stating 50" are the same effective input, so they compare equal.
+
+A2. Add a guard test so the basis can't drift silently: under services/solver/ and services/results/ (and any module a study stage imports that reads a sidecar), no code other than `campus_f_hz` opens the campus file (CAMPUS_FILE / "campus_input.yaml"). A new reader must fail that test and force the basis to widen.
+
+A3. Tests: (i) a study, then a campus draft that keeps f_hz, reads fresh, and test_dc_one_run_feeds_checks goes green with its assertions unchanged; (ii) f_hz 50→60 reads stale; (iii) an invalid campus file reads unknown. The other sidecars stay byte digests, so re-run test_eh_record_reads_stale_after_a_sidecar_edit unchanged.
+
+A4. Leave the front's basis alone in this PR, as you propose, but file an issue: `front_edited_since` has the same self-staling with a campus draft. (Filed as issue 81.)
+
+A5. Record this amendment under issue 59's `## Comments` next to G1–G6. Send me the sha.

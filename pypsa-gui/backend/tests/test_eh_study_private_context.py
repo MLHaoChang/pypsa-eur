@@ -145,7 +145,7 @@ def test_study_writes_nothing_to_the_project_and_removes_its_snapshot(
     assert not mismatch and not errors
     # (e) the snapshot is gone once the study ends
     assert made and made[0] and not os.path.exists(made[0])
-    assert digests == [front_runner._digests(d)]
+    assert digests == [front_runner.study_basis(d)]
 
 
 def test_snapshot_is_removed_when_the_study_fails_before_its_first_stage(
@@ -200,8 +200,14 @@ def test_front_stage_reads_the_studys_snapshot(project, monkeypatch):
     assert seen, "the front stage ran"
     assert seen["island"] == ORIGINAL
     # G6: the front's basis is the study's
-    assert seen["digests"] == digests[0] == front_runner._digests(d)
-    assert store["eh_front"]["sidecar_digests"] == digests[0]
+    # the front's bytes are the study's snapshot's; the record's basis is the
+    # same inputs with the campus file by its frequency (GK A A1)
+    assert (
+        seen["digests"]
+        == store["eh_front"]["sidecar_digests"]
+        == front_runner._digests(d)
+    )
+    assert digests[0] == front_runner.study_basis(d)
 
 
 # ── G1: a sidecar the study read, changed since, reads stale ─────────────────
@@ -221,12 +227,12 @@ def _record(d, digests, **kw):
 
 def test_eh_record_reads_stale_after_a_sidecar_edit(project):
     _n, _live, d = project
-    record = _record(d, front_runner._digests(d))
+    record = _record(d, front_runner.study_basis(d))
     assert edited_since(record, revision=7) is False
     (d / ISLAND).write_bytes(b'{"edited": true}')
     assert edited_since(record, revision=7) is True
     # an edit of the network still reads True on its own
-    assert edited_since(_record(d, front_runner._digests(d)), revision=8) is True
+    assert edited_since(_record(d, front_runner.study_basis(d)), revision=8) is True
 
 
 def test_eh_record_without_a_basis_never_reads_fresh(project):
@@ -246,7 +252,7 @@ def test_readiness_input_reads_the_sidecar_edit_as_stale(project):
     from services.adequacy import grid_readiness as gr
 
     _n, live, d = project
-    live.solver_state["eh_study"] = _record(d, front_runner._digests(d))
+    live.solver_state["eh_study"] = _record(d, front_runner.study_basis(d))
     try:
         assert gr._active_study(d)[1] is False
         (d / ISLAND).write_bytes(b'{"edited": true}')
@@ -269,3 +275,108 @@ def test_another_studys_record_with_a_report_reads_by_its_revision(project):
     loop = {"status": "done", "report": {}, "network_revision": 7}
     assert edited_since(loop, revision=7) is False
     assert edited_since({**loop, "study": "margin_loop"}, revision=7) is False
+
+
+# ── A1/A3: the campus file enters the basis by its effective frequency ──────
+
+CAMPUS = "campus_electrical/campus_input.yaml"
+
+
+def _campus(d, text):
+    (d / "campus_electrical").mkdir(exist_ok=True)
+    (d / CAMPUS).write_text(text)
+
+
+def test_a_campus_redraft_that_keeps_the_frequency_leaves_the_study_current(project):
+    _n, _live, d = project
+    record = _record(d, front_runner.study_basis(d))  # no campus file: 50 Hz
+    _campus(d, "campus:\n  name: A\n  f_hz: 50\n")
+    assert edited_since(record, revision=7) is False  # no file == a file stating 50
+    _campus(d, "campus:\n  name: B redrafted\n  f_hz: 50\n  pcc: {bus: GRID}\n")
+    assert edited_since(record, revision=7) is False
+
+
+def test_a_campus_frequency_change_reads_stale(project):
+    _n, _live, d = project
+    _campus(d, "campus:\n  name: A\n  f_hz: 50\n")
+    record = _record(d, front_runner.study_basis(d))
+    _campus(d, "campus:\n  name: A\n  f_hz: 60\n")
+    assert edited_since(record, revision=7) is True
+
+
+def test_an_unreadable_campus_file_reads_unknown(project):
+    _n, _live, d = project
+    record = _record(d, front_runner.study_basis(d))
+    _campus(d, "campus: [not, a, mapping")
+    assert edited_since(record, revision=7) is None
+    # and a study that started on an unreadable campus file is never current
+    unreadable = _record(d, front_runner.study_basis(d))
+    assert front_runner.STUDY_BASIS_UNREADABLE in unreadable["sidecar_digests"].values()
+    _campus(d, "campus:\n  name: A\n  f_hz: 50\n")
+    assert edited_since(unreadable, revision=7) is None
+
+
+# ── A2: no solve-path reader of the campus file other than `campus_f_hz` ────
+
+# (module, enclosing function) allowed to name the campus file. Any other
+# reader on the solve path must fail here and widen `study_basis` first.
+_CAMPUS_READERS_ALLOWED = {
+    ("services/solver/island.py", "campus_f_hz"),
+    # its module-level error-message mapping, not a read of the file
+    ("services/adequacy/front.py", None),
+}
+
+
+def _campus_mentions(path: pathlib.Path):
+    import ast
+
+    tree = ast.parse(path.read_text())
+    out = []
+
+    def visit(node, fn):
+        for child in ast.iter_child_nodes(node):
+            name = fn
+            if isinstance(child, ast.FunctionDef | ast.AsyncFunctionDef):
+                name = child.name if fn is None else fn
+            hit = (
+                (isinstance(child, ast.Name) and child.id == "CAMPUS_FILE")
+                or (isinstance(child, ast.Attribute) and child.attr == "CAMPUS_FILE")
+                or (isinstance(child, ast.alias) and child.name == "CAMPUS_FILE")
+                or (
+                    isinstance(child, ast.Constant)
+                    and isinstance(child.value, str)
+                    and "campus_input.yaml" in child.value
+                )
+            )
+            if hit:
+                out.append((name, child.lineno))
+            visit(child, name)
+
+    visit(tree, None)
+    return out
+
+
+def test_the_campus_file_has_no_solve_path_reader_but_campus_f_hz():
+    root = pathlib.Path(__file__).resolve().parents[1]
+    files = sorted(
+        [
+            *(root / "services" / "solver").rglob("*.py"),
+            *(root / "services" / "results").rglob("*.py"),
+            *(root / "services" / "adequacy").glob("eh_*.py"),
+            root / "services" / "adequacy" / "front.py",
+            root / "services" / "adequacy" / "archetypes.py",
+            root / "services" / "solver_service.py",
+            root / "services" / "solve_snapshot.py",
+        ]
+    )
+    found = []
+    for f in files:
+        rel = f.relative_to(root).as_posix()
+        for fn, line in _campus_mentions(f):
+            if (rel, fn) in _CAMPUS_READERS_ALLOWED:
+                continue
+            found.append(f"{rel}:{line} ({fn})")
+    assert not found, (
+        "a solve-path module reads the campus file outside campus_f_hz; widen "
+        f"front_runner.study_basis to what it reads: {found}"
+    )

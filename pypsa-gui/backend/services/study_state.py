@@ -209,15 +209,16 @@ def edited_since(record, *, revision: int | None = None) -> bool | None:
 
 
 def _eh_sidecars_changed(record: dict) -> bool | None:
-    """Whether a solve sidecar the EH study read (its private snapshot's
-    digests, template-e2e 59 G1) has changed in the project since it started:
+    """Whether a solve input the EH study read (its private snapshot's
+    `front_runner.study_basis`, template-e2e 59 G1/A1) has changed in the
+    project since it started:
     an island save does not move the edit counter. None when the record has
     no basis (a saved project, or a record from before the snapshot); False
     for an unsaved project, as ``front_runner.sidecars_changed``."""
     if "project_dir" not in record:
         return None
-    from services.adequacy.front_runner import sidecars_changed
-    return sidecars_changed(record.get("project_dir"), record.get("sidecar_digests"))
+    from services.adequacy.front_runner import study_basis_changed
+    return study_basis_changed(record.get("project_dir"), record.get("sidecar_digests"))
 
 
 def finished_study_record(record) -> dict | None:

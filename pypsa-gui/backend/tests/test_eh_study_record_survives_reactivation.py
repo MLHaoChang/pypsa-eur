@@ -50,7 +50,7 @@ def fake_done(monkeypatch, *, gate: threading.Event | None = None,
             # (none for an unsaved project), template-e2e 59.
             from services.adequacy import front_runner
             d = getattr(kw.get("source_ctx"), "storage_dir", None)
-            on_sidecars(front_runner._digests(d) if d else None)
+            on_sidecars(front_runner.study_basis(d) if d else None)
         rep = _report()
         store = kw.get("store")
         if store is not None:
