@@ -75,7 +75,7 @@ describe('the Guided NPV figure runs the investment case', () => {
     vi.mocked(financeApi.getInvestmentCase).mockResolvedValue(
       { status: 'refused', error_code: 'not_solved', error: 'not_solved: solve first' } as never)
     mount()
-    expect((await screen.findByTestId('ic-need-solve')).textContent).toBe('A solved project — Run the solve')
+    expect((await screen.findByTestId('ic-need-solve')).textContent).toBe('A solved project: Run the solve')
     expect(npvBlock().textContent).not.toMatch(/not_solved|needs: a solved/)
   })
 

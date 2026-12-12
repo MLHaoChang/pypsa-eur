@@ -820,6 +820,37 @@ def _participants_payload(result, case) -> dict[str, Any]:
     }
 
 
+#: The tax section's reasons in words, each naming the input it lacks and where it is set
+#: (DC coherence 04): the codes stay in `result.reasons`, the note is what the user reads.
+_TAX_WORDS = {
+    "tax_pack_missing": "no tax pack is set: choose one in Finance inputs › Tax pack",
+    "input_missing:tax_losses": "tax losses are not set: choose how they are used in Finance inputs › Tax losses",
+    "input_missing:financing_fee_tax": (
+        "the financing fees' tax treatment is not set: choose it in Finance inputs › Financing fee tax"),
+    "capex_not_established": "the capital cost is not established, so nothing depreciates",
+    "operating_not_established": "the operating cash flow is not established, so there is no taxable income",
+    "debt_not_established": "the debt is not established, so its interest cannot be deducted",
+    "incentives_not_established": "the incentives are not established",
+    "tax_layers_missing": "the tax pack gives no tax layer for this case",
+}
+
+
+def tax_note(reasons) -> str:
+    """The tax section's note: each reason as a sentence part naming the missing input, never a code."""
+    words = []
+    for code in reasons or ():
+        if code in _TAX_WORDS:
+            words.append(_TAX_WORDS[code])
+        elif code.startswith("tax_input_missing:"):
+            name = code.split(":", 1)[1].replace("_", " ")
+            words.append(f"the tax pack needs {name}: set it in Finance inputs")
+        elif code.startswith("tax_basis_invalid:"):
+            words.append(f"the depreciation basis is not valid ({code.split(':', 1)[1].replace('_', ' ')})")
+        else:
+            words.append(code.replace("_", " "))
+    return "; ".join(words) or "not established"
+
+
 def _state(status: str, payload=None, note: str | None = None):
     from models.finance import IcSectionState
 
@@ -879,8 +910,7 @@ def assemble_finance_sections(result, case, *, case_id: str = "investment_case",
     tax_ok = result.sections.get("tax") == "ok"
     sections["tax"] = _state("ok" if tax_ok else "not_established",
                              _tax_payload(result, case, packs),
-                             None if tax_ok else "; ".join(result.reasons.get("tax", []))
-                             or "not established")
+                             None if tax_ok else tax_note(result.reasons.get("tax", [])))
 
     op_ok = (getattr(result.op, "status", {}) or {}).get("operating") == "ok"
     sections["participants"] = _state(

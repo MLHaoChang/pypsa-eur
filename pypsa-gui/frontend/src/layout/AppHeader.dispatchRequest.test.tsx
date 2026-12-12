@@ -117,6 +117,31 @@ describe('AppHeader — Expert with a study', () => {
   })
 })
 
+describe('AppHeader — the project\'s one run (DC coherence 04, DC-STUDY-RUN-1)', () => {
+  it('in Guided on a project with a study, starts the study, whose run the readers read', async () => {
+    useUIStore.setState({ uiMode: 'guided' })
+    wrap(<AppHeader />)
+    await act(async () => { useUIStore.getState().requestProjectRun() })
+    await vi.waitFor(() => expect(studyRun).toHaveBeenCalledTimes(1))
+    expect(enqueue).not.toHaveBeenCalled()
+  })
+
+  it('in Expert, queues the dispatch solve, never the study again', async () => {
+    wrap(<AppHeader />)
+    await act(async () => { useUIStore.getState().requestProjectRun() })
+    await vi.waitFor(() => expect(enqueue).toHaveBeenCalledWith('demo'))
+    expect(studyRun).not.toHaveBeenCalled()
+  })
+
+  it('after a project-run request, a plain request is the header Run again', async () => {
+    wrap(<AppHeader />)
+    await act(async () => { useUIStore.getState().requestProjectRun() })
+    await vi.waitFor(() => expect(enqueue).toHaveBeenCalledTimes(1))
+    await act(async () => { useUIStore.getState().requestRunSolve() })
+    await vi.waitFor(() => expect(studyRun).toHaveBeenCalledTimes(1))
+  })
+})
+
 describe('SolvedObjective — the solve toast', () => {
   it('in Guided shows the bare figure: no Expert basis words', async () => {
     useUIStore.setState({ uiMode: 'guided' })

@@ -128,6 +128,37 @@ describe('refusals sit on their row and column (G9)', () => {
     const row = await screen.findByTestId('bc-row-refusals')
     expect(row.textContent).toMatch(/^Life \(years\): Input should be/)
   })
+  it('asks kW per GPU beside a GPU-hour line linked to the model, and saves it (C#19)', async () => {
+    const gpu: LineItem = { name: 'GPU hours', kind: 'revenue', category: 'compute', unit: 'GPU_h',
+      quantity_source: 'linked:it_energy.it_load@1', escalation: 'opex' }
+    mount(config(gpu, CAPEX))
+    const field = await screen.findByLabelText('kW per GPU')
+    // Why the field is there (UX plan GO, point 4).
+    expect(screen.getByTestId('bc-kw-per-gpu').textContent).toMatch(/the GPU-hour line takes its quantity from the model/)
+    fireEvent.change(field, { target: { value: '1.2' } })
+    api.putInputs.mockResolvedValue({ business_case: { ...config(gpu, CAPEX), kw_per_gpu: 1.2 }, digest: 'd2', status: 'ok' })
+    fireEvent.click(screen.getByRole('button', { name: 'Save the lines' }))
+    await waitFor(() => expect(api.putInputs).toHaveBeenCalled())
+    expect(api.putInputs.mock.calls[0][0]!.kw_per_gpu).toBe(1.2)
+  })
+  it('a refused kW per GPU marks its field and says so in words', async () => {
+    const gpu: LineItem = { name: 'GPU hours', kind: 'revenue', category: 'compute', unit: 'GPU_h',
+      quantity_source: 'linked:it_energy.it_load@1', escalation: 'opex' }
+    mount(config(gpu))
+    fireEvent.change(await screen.findByLabelText('kW per GPU'), { target: { value: '0' } })
+    api.putInputs.mockRejectedValue(new BusinessCaseRejected({ code: 'business_case_inputs_invalid',
+      errors: [{ loc: ['body', 'business_case', 'kw_per_gpu'], msg: 'Input should be greater than 0' }] }))
+    fireEvent.click(screen.getByRole('button', { name: 'Save the lines' }))
+    expect((await screen.findByTestId('bc-kw-refusal')).textContent).toBe('kW per GPU: enter a number above 0.')
+    // Beside its field, not in the case-level list (shots on PR A).
+    expect(screen.queryByTestId('bc-case-refusals')).toBeNull()
+    expect(screen.getByLabelText('kW per GPU').getAttribute('aria-invalid')).toBe('true')
+  })
+  it('asks no kW per GPU without a linked GPU-hour line', async () => {
+    mount(config(H2, CAPEX))
+    await screen.findByLabelText('Unit, H2 sales')
+    expect(screen.queryByLabelText('kW per GPU')).toBeNull()
+  })
   it('says the lines are checked once the investment case has run', async () => {
     mount(config(H2), { refusals: null, refusals_reason: 'investment_case_missing' })
     expect((await screen.findByTestId('bc-refusals-reason')).textContent).toMatch(/Run the investment case/)

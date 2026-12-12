@@ -107,7 +107,7 @@ describe('the Investment tile before the study has results', () => {
     vi.mocked(financeApi.getInvestmentCase).mockResolvedValue(
       { status: 'refused', error_code: 'not_solved', error: 'not_solved: solve first' } as never)
     mount()
-    expect((await screen.findByTestId('ic-need-solve')).textContent).toBe('A solved project — Run the solve')
+    expect((await screen.findByTestId('ic-need-solve')).textContent).toBe('A solved project: Run the solve')
     expect(screen.getByTestId('hub-chapter-investment').textContent).not.toMatch(/not_solved|needs: a solved/)
   })
 
