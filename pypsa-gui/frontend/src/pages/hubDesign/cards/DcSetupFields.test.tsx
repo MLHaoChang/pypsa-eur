@@ -130,6 +130,7 @@ describe('DC set-up fields: states UX asked for', () => {
     renderIt(<><DcLoadFields /><DcBackupArchFields /></>)
     await screen.findByTestId('dc-load-fields')
     expect(screen.getAllByTestId('dc-read-only')).toHaveLength(2)
+    expect(screen.getByTestId('dc-load-save-note').textContent).not.toContain('Undo restores')
     expect((screen.getByLabelText('PUE at design') as HTMLInputElement).disabled).toBe(true)
     expect((screen.getByLabelText('Critical load share (%)') as HTMLInputElement).disabled).toBe(true)
     expect((screen.getByLabelText('Power architecture') as HTMLSelectElement).disabled).toBe(true)

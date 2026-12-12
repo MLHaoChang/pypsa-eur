@@ -152,7 +152,7 @@ export function DcLoadFields() {
           <input aria-label={itLabel(phases, i)} data-testid={`dc-it-${i}`} className={`${INPUT} w-20${itBad[i] ? ' border-red-600' : ''}`}
             inputMode="decimal" value={itText(i)} onChange={e => { const v = e.target.value; setIts(s => ({ ...s, [i]: v })) }}
             aria-invalid={itBad[i]} disabled={readOnly} />
-          <span className="text-muted">MW</span>
+          <span className="w-8 text-muted">MW</span>
           {chip('phases')}
         </label>
       ))}
@@ -161,6 +161,7 @@ export function DcLoadFields() {
           <span className="w-36 text-muted">{DC_FIELD_LABEL.pue}</span>
           <input aria-label={DC_FIELD_LABEL.pue} className={`${INPUT} w-20${pueBad ? ' border-red-600' : ''}`} inputMode="decimal"
             value={pueText} onChange={e => setPue(e.target.value)} aria-invalid={pueBad} disabled={readOnly} />
+          <span className="w-8" aria-hidden="true" />
           {chip('pue_at_design')}
         </label>
       )}
@@ -168,6 +169,7 @@ export function DcLoadFields() {
         <span className="w-36 text-muted">Critical load share (%)</span>
         <input aria-label="Critical load share (%)" className={`${INPUT} w-20${shareBad ? ' border-red-600' : ''}`} inputMode="decimal"
           value={shareText} onChange={e => setShare(e.target.value)} aria-invalid={shareBad} disabled={readOnly} />
+        <span className="w-8" aria-hidden="true" />
         {chip('critical_share')}
       </label>
       {key(plant ? ['phases', 'critical_share'] : ['phases', 'pue_at_design', 'critical_share'], 'dc-load-assumed-key')}
@@ -182,9 +184,9 @@ export function DcLoadFields() {
           Save
         </Btn>
         <span className="text-muted" data-testid="dc-load-save-note">
-          {!readOnly && !bad && Object.keys(next).length === 0
-            ? 'Nothing changed yet. '
-            : ''}Rewrites the IT load and cooling profile. Undo restores it.
+          {readOnly
+            ? 'Read-only project: changes are off.'
+            : <>{!bad && Object.keys(next).length === 0 ? 'Nothing changed yet. ' : ''}Rewrites the IT load and cooling profile. Undo restores it.</>}
         </span>
       </div>
       {refusal && <p role="alert" data-testid="dc-load-refusal" className="text-red-600">{refusal}</p>}
