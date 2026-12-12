@@ -259,6 +259,11 @@ RUN = "a" * 32
 
 
 def _write_record(outdir, record, run=RUN):
+    import time
+
+    # A live run's heartbeat keeps `updated_at` fresh; a test says otherwise
+    # by passing one.
+    record = {"updated_at": time.time(), **record}
     (outdir / PROGRESS_RUN).write_text(run)
     (outdir / PROGRESS_RECORD).write_text(json.dumps({"run": RUN, **record}))
 
@@ -397,3 +402,152 @@ def test_a_per_hour_stage_keeps_its_disk_count_and_gains_the_clock(tmp_path):
     lf = stage_status(tmp_path)["stages"]["loadflow"]
     assert (lf["state"], lf["done"], lf["total"]) == ("running", 1, 2)
     assert lf["elapsed_s"] >= 4
+
+
+# --------------------------------------------------------------------------
+# After a hard kill (project-io 13): a record no heartbeat keeps fresh is dead
+# --------------------------------------------------------------------------
+
+
+def test_a_record_left_by_a_killed_run_shows_no_growing_clock(tmp_path):
+    import time
+
+    from gridspine.drivers.status import STALE_AFTER_S
+
+    # SIGKILL two hours into the dispatch: close() never ran, the nonces still
+    # match, and the last heartbeat is older than the bound.
+    record = {
+        "stage": "dispatch",
+        "done": 1,
+        "total": 3,
+        "stage_started_at": time.time() - 7200,
+        "updated_at": time.time() - STALE_AFTER_S - 60,
+    }
+    first = _dispatch_running(tmp_path, record)["stages"]["dispatch"]
+    time.sleep(1.1)
+    second = stage_status(tmp_path)["stages"]["dispatch"]
+    assert first == second == {"state": "running", "done": 0, "total": 1}
+
+
+def test_a_record_without_a_heartbeat_is_not_overlaid(tmp_path):
+    (tmp_path / "loads.csv").write_text("snapshot\n")
+    (tmp_path / PROGRESS_RUN).write_text(RUN)
+    body = {"run": RUN, "stage": "dispatch", "done": 1, "total": 3}
+    (tmp_path / PROGRESS_RECORD).write_text(
+        json.dumps({**body, "stage_started_at": 0.0})
+    )
+    assert stage_status(tmp_path)["stages"]["dispatch"] == {
+        "state": "running",
+        "done": 0,
+        "total": 1,
+    }
+
+
+@pytest.mark.parametrize("updated_at", ["soon", None, [1]])
+def test_a_record_with_an_unreadable_heartbeat_is_not_overlaid(tmp_path, updated_at):
+    st = _dispatch_running(
+        tmp_path, {"stage": "dispatch", "done": 1, "total": 3, "updated_at": updated_at}
+    )
+    assert st["stages"]["dispatch"]["total"] == 1
+
+
+def test_a_heartbeat_just_inside_the_bound_is_live(tmp_path):
+    import time
+
+    from gridspine.drivers.status import STALE_AFTER_S
+
+    st = _dispatch_running(
+        tmp_path,
+        {
+            "stage": "dispatch",
+            "done": 1,
+            "total": 3,
+            "stage_started_at": time.time() - 600,
+            "updated_at": time.time() - STALE_AFTER_S + 30,
+        },
+    )
+    d = st["stages"]["dispatch"]
+    assert (d["done"], d["total"]) == (1, 3) and d["elapsed_s"] >= 599
+
+
+def test_the_bound_outlasts_several_missed_heartbeats():
+    from gridspine.drivers.status import STALE_AFTER_S
+
+    # A busy machine may delay a beat or two; it must not hide a live run.
+    assert STALE_AFTER_S >= 5 * progress_mod.HEARTBEAT_S
+
+
+def _wait_for(pred, timeout=5.0):
+    import time
+
+    end = time.monotonic() + timeout
+    while time.monotonic() < end:
+        if pred():
+            return True
+        time.sleep(0.02)
+    return pred()
+
+
+def test_the_heartbeat_moves_updated_at_between_ticks(tmp_path, monkeypatch):
+    monkeypatch.setattr(progress_mod, "HEARTBEAT_S", 0.05)
+    rec = tmp_path / PROGRESS_RECORD
+    p = Progress(record=rec)
+    try:
+        p.begin("dispatch", 3)
+        first = _read(rec)
+        # No tick: only the heartbeat can move it, and it moves nothing else.
+        assert _wait_for(lambda: _read(rec)["updated_at"] > first["updated_at"])
+        later = _read(rec)
+        assert {k: v for k, v in later.items() if k != "updated_at"} == {
+            k: v for k, v in first.items() if k != "updated_at"
+        }
+    finally:
+        p.close()
+
+
+def test_close_stops_the_heartbeat_and_it_writes_nothing_after(tmp_path, monkeypatch):
+    import time
+
+    monkeypatch.setattr(progress_mod, "HEARTBEAT_S", 0.02)
+    rec = tmp_path / PROGRESS_RECORD
+    p = Progress(record=rec)
+    p.begin("dispatch", 3)
+    thread = p._heartbeat
+    assert thread is not None and thread.is_alive()
+    p.close()
+    thread.join(timeout=2)
+    assert not thread.is_alive()
+    time.sleep(0.1)
+    assert not rec.exists() and not rec.with_name(PROGRESS_RUN).exists()
+
+
+def test_the_heartbeat_waits_for_the_first_record(tmp_path, monkeypatch):
+    import time
+
+    # Before the first begin/tick there is no record to keep fresh, and the
+    # heartbeat must not invent one.
+    monkeypatch.setattr(progress_mod, "HEARTBEAT_S", 0.02)
+    rec = tmp_path / PROGRESS_RECORD
+    p = Progress(record=rec)
+    try:
+        time.sleep(0.1)
+        assert not rec.exists()
+    finally:
+        p.close()
+
+
+def test_a_progress_without_a_record_has_no_heartbeat():
+    assert Progress()._heartbeat is None
+
+
+def test_a_dropped_progress_stops_its_heartbeat(tmp_path, monkeypatch):
+    import gc
+
+    monkeypatch.setattr(progress_mod, "HEARTBEAT_S", 0.02)
+    p = Progress(record=tmp_path / PROGRESS_RECORD)
+    p.begin("dispatch", 3)
+    thread = p._heartbeat
+    del p
+    gc.collect()
+    thread.join(timeout=2)
+    assert not thread.is_alive()

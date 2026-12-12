@@ -33,6 +33,11 @@ from gridspine.drivers.year_study import REASON_SEP, STAGES
 from gridspine.schema.contracts import ContractError
 
 #: The five states a stage can be in, in the order they appear in a run.
+#: A live record whose `updated_at` is older than this belongs to a dead run.
+#: Its heartbeat (`drivers.progress.HEARTBEAT_S`) beats ten times in it; the
+#: writer and this reader share the host's clock.
+STALE_AFTER_S = 300.0
+
 STAGE_STATES = ("pending", "running", "done", "failed", "aborted")
 
 
@@ -76,6 +81,11 @@ def _live_record(outdir: Path) -> dict:
     `{}` when there is none, it is unreadable, or it belongs to another run: its
     nonce must match `progress.run`, which the current run wrote when it began
     (a timestamp compare would trust two clocks).
+
+    `{}` too when the run is dead: a hard kill skips the run's cleanup and
+    leaves a record with a matching nonce, but also stops its heartbeat, so a
+    record whose `updated_at` is missing or older than `STALE_AFTER_S` is not
+    overlaid, and no elapsed time grows for a run that is gone (project-io 13).
     """
     try:
         body = json.loads((outdir / PROGRESS_RECORD).read_text())
@@ -83,6 +93,12 @@ def _live_record(outdir: Path) -> dict:
     except (OSError, ValueError):
         return {}
     if not isinstance(body, dict) or not run or body.get("run") != run:
+        return {}
+    try:
+        age = time.time() - float(body["updated_at"])
+    except (KeyError, TypeError, ValueError):
+        return {}
+    if not age <= STALE_AFTER_S:  # NaN is not live either
         return {}
     try:
         return {

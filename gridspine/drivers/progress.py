@@ -28,21 +28,32 @@ once every window is solved. The record is a live view, never an artifact:
   as this one's (a timestamp alone would trust two clocks);
 - `close()` removes both when the run ends, done or failed, so a finished run
   directory holds exactly what it held before the record existed;
-- a write that fails is logged once and never fails or slows the run.
+- a write that fails is logged once and never fails or slows the run;
+- a heartbeat thread rewrites its `updated_at` every `HEARTBEAT_S` while the
+  run lives, ticks or not. A hard kill (SIGKILL, OOM, a reclaimed container)
+  skips `close()` but also kills the heartbeat, so the reader knows a record
+  whose `updated_at` has stopped moving belongs to a dead run
+  (`drivers.status.STALE_AFTER_S`, project-io 13). Ticks alone cannot say
+  that: one unit commitment window can outlast any bound.
 """
 
 import json
 import logging
 import os
 import tempfile
+import threading
 import time
 import uuid
+import weakref
 from pathlib import Path
 
 #: The file name of the live record in a run directory.
 PROGRESS_RECORD = "progress.json"
 #: The file beside it that names the run the record belongs to.
 PROGRESS_RUN = "progress.run"
+
+#: Seconds between heartbeats of a live record.
+HEARTBEAT_S = 30.0
 
 _log = logging.getLogger(__name__)
 
@@ -74,6 +85,13 @@ class Progress:
         self._stage_started_at = None
         self._run_id = uuid.uuid4().hex
         self._write_failed = False
+        # The last record written, without its `updated_at`: what a heartbeat
+        # rewrites. The lock keeps a beat and a tick, or a beat and close(),
+        # from interleaving.
+        self._body = None
+        self._lock = threading.Lock()
+        self._closed = threading.Event()
+        self._heartbeat = None
         if self._record is not None:
             # A record left by an earlier run describes that run, not this one:
             # remove it, then name this run, so a leftover the removal missed
@@ -112,25 +130,47 @@ class Progress:
     def close(self) -> None:
         """Remove the record and its run name: the run has ended."""
         if self._record is not None:
-            self._remove(self._record)
-            self._remove(self._record.with_name(PROGRESS_RUN))
+            self._closed.set()
+            with self._lock:
+                self._remove(self._record)
+                self._remove(self._record.with_name(PROGRESS_RUN))
 
     def _write_record(self, stage: str, done: int, total: int) -> None:
         if self._record is None:
             return
-        self._write(
-            self._record,
-            json.dumps(
-                {
-                    "run": self._run_id,
-                    "stage": stage,
-                    "done": done,
-                    "total": total,
-                    "stage_started_at": self._stage_started_at,
-                    "updated_at": time.time(),
-                }
-            ),
-        )
+        with self._lock:
+            self._body = {
+                "run": self._run_id,
+                "stage": stage,
+                "done": done,
+                "total": total,
+                "stage_started_at": self._stage_started_at,
+            }
+            self._flush()
+        if self._heartbeat is None:
+            # Started by the first record, so there is always one to refresh.
+            # It holds this object weakly: a Progress dropped without close()
+            # still stops it.
+            self._heartbeat = threading.Thread(
+                target=_beat,
+                args=(weakref.ref(self), self._closed),
+                name="progress-heartbeat",
+                daemon=True,
+            )
+            self._heartbeat.start()
+
+    def _beat(self) -> bool:
+        """Rewrite the last record with a fresh `updated_at`; False stops the beat."""
+        with self._lock:
+            if self._closed.is_set() or self._write_failed:
+                return False
+            self._flush()
+            return not self._write_failed
+
+    def _flush(self) -> None:
+        # Under the lock: the last body, stamped now.
+        body = {**self._body, "updated_at": time.time()}
+        self._write(self._record, json.dumps(body))
 
     def _write(self, path: Path, text: str) -> None:
         # A unique temporary file in the SAME directory, then os.replace:
@@ -164,6 +204,16 @@ class Progress:
             return True
         step = max(1, int(total) // self.MAX_EVENTS_PER_STAGE)
         return done % step == 0
+
+
+def _beat(ref, closed: threading.Event) -> None:
+    # A module function, not a bound method: the thread must not keep its
+    # Progress alive. `HEARTBEAT_S` is read on every beat.
+    while not closed.wait(HEARTBEAT_S):
+        progress = ref()
+        if progress is None or not progress._beat():
+            return
+        del progress
 
 
 #: The instance every driver parameter defaults to: no callback, no stop.

@@ -3,7 +3,7 @@
 
 # 13 After a hard kill, the dispatch progress record stays and its elapsed time keeps growing
 
-Status: ready-for-agent
+Status: done
 Model: claude-opus-5-5
 Review: GK A
 Blocked by: none
@@ -16,8 +16,8 @@ Source: follow-up from 08, GK A review of #1816 (follow-up 1).
 
 ## Acceptance criteria
 
-- [ ] A record whose run is no longer alive is not overlaid: either a liveness bound (for example `updated_at` older than a stated limit while no queue job holds the project) or a check that the worker is alive.
-- [ ] A test leaves a record with a matching nonce and no live run, and the status shows no growing elapsed time.
+- [x] A record whose run is no longer alive is not overlaid: either a liveness bound (for example `updated_at` older than a stated limit while no queue job holds the project) or a check that the worker is alive.
+- [x] A test leaves a record with a matching nonce and no live run, and the status shows no growing elapsed time.
 
 ## Likely files
 
