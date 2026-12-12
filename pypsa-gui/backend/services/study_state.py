@@ -24,6 +24,7 @@ it here directly makes the predicate importable from anywhere, cycle-free, and
 identical on every side of the mesh — a guard that differs between callers is
 not a guard.
 """
+
 from __future__ import annotations
 
 from services.project_context import (
@@ -40,11 +41,19 @@ from services.pypsa_service import PyPSAService
 # study record, RE-EXPORTED from `project_context` (which owns the list, beside
 # RESULT_STATE_KEYS — see the note there). Order is the order a blocked caller
 # is told about them, so the cheapest-to-explain blocker comes first.
-__all__ = ["STUDY_KEYS", "STUDY_LABELS", "LIVE_NETWORK_STUDIES",
-           "record_is_running", "study_running", "running_study",
-           "blocking_study_detail", "study_in_flight_detail",
-           "refuse_edit_during_live_study", "edited_since",
-           "finished_study_record"]
+__all__ = [
+    "STUDY_KEYS",
+    "STUDY_LABELS",
+    "LIVE_NETWORK_STUDIES",
+    "record_is_running",
+    "study_running",
+    "running_study",
+    "blocking_study_detail",
+    "study_in_flight_detail",
+    "refuse_edit_during_live_study",
+    "edited_since",
+    "finished_study_record",
+]
 
 # What each study is called in a 409 message. A user who is told "a study is
 # running" cannot act; one who is told WHICH can go and abort it.
@@ -60,7 +69,7 @@ def study_running(key: str) -> bool:
     """
     try:
         st = PyPSAService.get_solver_state().get(key)
-    except Exception:                                         # noqa: BLE001
+    except Exception:  # noqa: BLE001
         return False
     return record_is_running(st)
 
@@ -86,14 +95,15 @@ def blocking_study_detail() -> str | None:
     key = running_study()
     if key is None:
         return None
-    return (f"{STUDY_LABELS.get(key, key)} is running and re-reads the "
-            "network between its own solves — a foreground solve now would "
-            "silently change the plan it is measuring. Wait for it to finish, "
-            "or abort it.")
+    return (
+        f"{STUDY_LABELS.get(key, key)} is running and re-reads the "
+        "network between its own solves — a foreground solve now would "
+        "silently change the plan it is measuring. Wait for it to finish, "
+        "or abort it."
+    )
 
 
-def study_in_flight_detail(state, doing: str, *,
-                           keys=STUDY_KEYS) -> dict | None:
+def study_in_flight_detail(state, doing: str, *, keys=STUDY_KEYS) -> dict | None:
     """The structured 409 for an action a live study forbids, or None.
 
     Whole-branch review, findings S5 and M12. Save and activate gated on
@@ -120,7 +130,7 @@ def study_in_flight_detail(state, doing: str, *,
             if record_is_running(state.get(k)):
                 key = k
                 break
-        except Exception:                                     # noqa: BLE001
+        except Exception:  # noqa: BLE001
             continue
     if key is None:
         return None
@@ -128,13 +138,18 @@ def study_in_flight_detail(state, doing: str, *,
     # first, then what to do, ending on the action asked for. One sentence
     # for every study, report generation included.
     label = STUDY_LABELS.get(key, key)
-    remedy = ("Wait for it to finish, or abort it" if key in ABORTABLE_STUDIES
-              else "Wait for it to finish")
+    remedy = (
+        "Wait for it to finish, or abort it"
+        if key in ABORTABLE_STUDIES
+        else "Wait for it to finish"
+    )
     return {
         "error_kind": "study_in_flight",
         "study": key,
-        "message": (f"{label[:1].upper()}{label[1:]} is running on this "
-                    f"project. {remedy}, then {doing}."),
+        "message": (
+            f"{label[:1].upper()}{label[1:]} is running on this "
+            f"project. {remedy}, then {doing}."
+        ),
     }
 
 
@@ -149,9 +164,9 @@ def refuse_edit_during_live_study() -> None:
     """
     from fastapi import HTTPException
 
-    detail = study_in_flight_detail(PyPSAService.get_solver_state(),
-                                    "edit the network",
-                                    keys=LIVE_NETWORK_STUDIES)
+    detail = study_in_flight_detail(
+        PyPSAService.get_solver_state(), "edit the network", keys=LIVE_NETWORK_STUDIES
+    )
     if detail:
         raise HTTPException(status_code=409, detail=detail)
 
@@ -198,6 +213,7 @@ def edited_since(record, *, revision: int | None = None) -> bool | None:
         return None
     if revision is None:
         from services import dirty_state
+
         revision = dirty_state.revision()
     if int(revision) != captured:
         return True
@@ -209,16 +225,20 @@ def edited_since(record, *, revision: int | None = None) -> bool | None:
         return False
     if record.get(FRESHNESS_KEY) == FRESHNESS_STUDY_BASIS:
         changed = _eh_sidecars_changed(record)
-        if changed is not True and _ram_record_changed(record):
+        if changed is True:
             return True
-        return changed
+        ram = _ram_record_changed(record)
+        if ram is True:
+            return True
+        return None if ram is None else changed
     return False
 
 
-def _ram_record_changed(record: dict) -> bool:
+def _ram_record_changed(record: dict) -> bool | None:
     """Whether the RAM stage record a planning study read (``record["ram"]``,
     DC chain 17) is no longer the project's: a RAM rerun or removal makes
-    the study stale (GK A R4). False for a study that read none."""
+    the study stale (GK A R4). False for a study that read none; None when
+    the store cannot be read."""
     ram = record.get("ram")
     project_dir = record.get("project_dir")
     if not isinstance(ram, dict) or not project_dir:
@@ -229,7 +249,7 @@ def _ram_record_changed(record: dict) -> bool:
     try:
         now = study_chain.stored_records(project_dir).get("ram")
     except OSError:
-        return False
+        return None
     current = R.record_fingerprint(now) if now is not None else None
     return current != ram.get("record_fingerprint")
 
@@ -244,6 +264,7 @@ def _eh_sidecars_changed(record: dict) -> bool | None:
     if "project_dir" not in record:
         return None
     from services.adequacy.front_runner import study_basis_changed
+
     return study_basis_changed(record.get("project_dir"), record.get("sidecar_digests"))
 
 
@@ -267,5 +288,9 @@ def finished_study_record(record) -> dict | None:
     if record.get("status") not in ("done", "failed", "aborted"):
         return None
     return copy.deepcopy(
-        {k: v for k, v in record.items()
-         if k not in ("thread", "stop_event") and not str(k).startswith("_")})
+        {
+            k: v
+            for k, v in record.items()
+            if k not in ("thread", "stop_event") and not str(k).startswith("_")
+        }
+    )

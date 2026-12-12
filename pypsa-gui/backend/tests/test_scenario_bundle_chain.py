@@ -884,14 +884,14 @@ def test_dc17_a_network_without_a_diagram_skips_ram_and_says_why(made):
     assert ram["record"]["reason"].startswith(BC.RAM_NO_DIAGRAM)
 
 
-def test_dc17_the_ram_stage_hands_its_floor_to_planning(made, monkeypatch):
-    """DC chain 17: the fork with an availability target records the RAM
-    exchange, each row citing its run, and planning holds the floor."""
+def _dc17_three_units(monkeypatch, q=0.05):
+    """A stub diagram over the fork copy's first three generators, two of
+    them added to the copy, each 10 MW at ``q``."""
     from services.adequacy import rbd
 
     def diagram(n):
         units = tuple(
-            rbd.Component(g, 0.05, 10.0, 10.0, "library")
+            rbd.Component(g, q, 10.0, 10.0, "library")
             for g in list(n.generators.index)[:3]
         )
         return rbd.RBDModel(
@@ -903,12 +903,54 @@ def test_dc17_the_ram_stage_hands_its_floor_to_planning(made, monkeypatch):
     real_apply = B.apply_overrides
 
     def apply(n, overrides, **kw):
-        # Two more units on the fork copy, so three units carry the floor.
         for g in ("x1", "x2"):
             n.add("Generator", g, bus=n.buses.index[0], p_nom=10.0)
         return real_apply(n, overrides, **kw)
 
     monkeypatch.setattr(B, "apply_overrides", apply)
+
+
+def test_dc17_without_an_override_the_target_is_the_basis_lole(made, monkeypatch):
+    _dc17_three_units(monkeypatch)
+    # 8.76 h/yr of expected shortfall is 0.999 availability.
+    # The criterion comes from the project's reliability goal; the RAM stage
+    # reads it through the study basis.
+    monkeypatch.setattr(
+        study_chain,
+        "study_basis",
+        lambda d: {
+            "basis": {"criteria": {"availability": {"value": 8.76, "unit": "h/yr"}}}
+        },
+    )
+    BC.run_fork(
+        made.dirs[0], made.names[0], "r1", threading.Event(), solve=_solve_stub([])
+    )
+    ram = _stage(made.dirs[0], "ram")
+    assert ram["status"] == "done", ram["record"]
+    stored = json.loads((made.dirs[0] / BC.RAM_FILE).read_text())
+    assert stored["target_availability"] == pytest.approx(0.999)
+    # 3 units at q = 0.05: P(>1 out) = 0.00725, P(>2 out) = 0.000125, so k = 2.
+    assert stored["floor"]["k"] == 2 and stored["floor"]["cover_mw"] == 20.0
+
+
+def test_dc17_a_fleet_that_must_all_be_out_skips_ram_and_planning_says_so(
+    made, monkeypatch
+):
+    _dc17_three_units(monkeypatch, q=0.5)
+    BC.run_fork(
+        made.dirs[2], made.names[2], "r1", threading.Event(), solve=_solve_stub([])
+    )
+    ram = _stage(made.dirs[2], "ram")
+    assert ram["status"] == "skipped"
+    assert ram["record"]["reason"].startswith(BC.RAM_NO_FLOOR)
+    notes = json.loads((made.dirs[2] / BC.RESULT_FILE).read_text())["notes"]
+    assert any(n.startswith(BC.NO_FLOOR_HELD) and BC.RAM_NO_FLOOR in n for n in notes)
+
+
+def test_dc17_the_ram_stage_hands_its_floor_to_planning(made, monkeypatch):
+    """DC chain 17: the fork with an availability target records the RAM
+    exchange, each row citing its run, and planning holds the floor."""
+    _dc17_three_units(monkeypatch)
     seen = []
 
     def solve(cfg, n, lock, stop_event, q, state_update):

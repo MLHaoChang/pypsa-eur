@@ -403,8 +403,15 @@ def test_a_unit_counts_no_more_than_the_block_above_it():
         ("grid", 40.0),
         ("g0", 10.0),
     ]
-    # 4 gensets at q = 0.03 (grid q = 0): P(>1 out) = 0.00519, P(>2 out) = 0.000106.
+    # The grid counts out with its link (q_eff = 1 - 1.0 x 0.99 = 0.01), the
+    # gensets at q = 0.03: P(>1 out) = 0.0062816, P(>2 out) = 0.0001564.
     f = X.firm_floor(model, ["grid", "g0", "g1", "g2", "g3"], 0.999)
+    assert f["units"][0] == {
+        "name": "grid",
+        "capacity_mw": 40.0,
+        "q": pytest.approx(0.01),
+    }
+    assert f["p_exceed"] == pytest.approx(0.0001564, abs=1e-7)
     assert (f["k"], f["cover_mw"]) == (2, 50.0)
 
 
@@ -414,3 +421,42 @@ def test_an_unusable_q_counts_as_out_even_on_an_unvalidated_diagram():
     f = X.firm_floor(_model(units, 20.0), ["nan_q", "ok"], 0.9)
     assert f["units"][0]["q"] == 1.0
     assert (f["k"], f["cover_mw"]) == (1, 50.0)
+
+
+def test_a_unit_is_out_when_its_step_up_is():
+    # g behind a step-up t: q_eff = 1 - 0.9 x 0.5 = 0.55, so one unit out is
+    # likelier than the 0.1 of g alone and the 0.9 target needs k = 1.
+    g, t, h = _unit("g", 30.0, 0.1), _unit("t", 30.0, 0.5), _unit("h", 20.0, 0.0)
+    supply = KofN(
+        "Supply", (Series("g via t", (g, t), capacity_mw=30.0), h), threshold_mw=10.0
+    )
+    model = RBDModel(
+        Series("System", (supply,)), assumptions={"critical_peak_mw": 10.0}
+    )
+    f = X.firm_floor(model, ["g", "h"], 0.9)
+    assert f["units"][0]["q"] == pytest.approx(0.55)
+    assert (f["k"], f["cover_mw"]) == (1, 30.0)
+
+
+def test_a_refused_derate_call_changes_nothing():
+    n = _dispatch_network()
+    rows = _derate("cheap", 0.5) + _derate("dear", 1.5)
+    with pytest.raises(X.RamExchangeError, match="dear"):
+        X.apply_derates(n, rows)
+    assert n.generators.at["cheap", "p_max_pu"] == 1.0
+    assert X.META_KEY not in n.meta
+    X.apply_derates(n, _derate("cheap", 0.5))
+    assert n.generators.at["cheap", "p_max_pu"] == 0.5
+
+
+def test_a_duplicate_derate_is_refused_before_anything_changes():
+    n = _dispatch_network()
+    with pytest.raises(X.RamExchangeError, match="more than one derate for cheap"):
+        X.apply_derates(n, _derate("cheap", 0.5) + _derate("cheap", 0.5))
+    assert n.generators.at["cheap", "p_max_pu"] == 1.0
+
+
+def test_no_derate_rows_change_and_stamp_nothing():
+    n = _dispatch_network()
+    assert X.apply_derates(n, _floor(10.0)) == []
+    assert X.META_KEY not in n.meta

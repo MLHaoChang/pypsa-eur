@@ -460,3 +460,14 @@ def test_dc17_a_ram_rerun_makes_a_planning_study_stale(proj):
     _record(proj, "ram", constraints_out=RAM_ROWS[:1])
     assert study_state._ram_record_changed(study) is True
     assert study_state._ram_record_changed({"project_dir": str(proj)}) is False
+
+
+def test_dc17_an_unreadable_store_reads_unknown_not_unchanged(proj, monkeypatch):
+    from services import study_state
+
+    def broken(d):
+        raise OSError("unreadable")
+
+    monkeypatch.setattr(study_chain, "stored_records", broken)
+    study = {"project_dir": str(proj), "ram": {"record_fingerprint": "fp"}}
+    assert study_state._ram_record_changed(study) is None

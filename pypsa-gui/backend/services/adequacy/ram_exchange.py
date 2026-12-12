@@ -9,7 +9,8 @@ availability target into the RAM stage's ``constraints_out`` rows:
   largest units is covered, each unit counted at no more than the blocks
   above it carry. ``k`` is the smallest count with
   ``P(more than k units out) <= 1 - target``, from the exact Poisson-binomial
-  over the units' forced unavailabilities (Billinton & Allan, *Reliability
+  over the units' effective unavailabilities (one minus each unit's block
+  derate, so its step-up branch and balance-of-plant blocks count) (Billinton & Allan, *Reliability
   Evaluation of Power Systems*, ch. 2, the capacity outage probability table
   in unit counts). A unit without outage data counts as always out (q = 1,
   the diagram's fail-closed rule), so missing data only raises ``k``;
@@ -151,8 +152,13 @@ def firm_floor(model, generators: Iterable[str], target_availability) -> dict:
         if isinstance(model, rbd.RBDModel)
         else float(rbd.capacity_mw(root) or 0.0)
     )
-    units = generator_units(model, generators)
-    pmf = outage_count_pmf(_q(c) for c in units)
+    gens = list(generators)
+    units = generator_units(model, gens)
+    # A unit is out when anything on its own path is out (its step-up branch,
+    # its balance-of-plant blocks): q_eff = 1 - its block derate (GK A 5).
+    path = _path_derates(model, gens)
+    q_eff = {c.name: 1.0 - path.get(c.name, 1.0 - _q(c)) for c in units}
+    pmf = outage_count_pmf(q_eff[c.name] for c in units)
     # tail[k] = P(more than k out) = 1 - cdf[k].
     tail = np.clip(1.0 - np.cumsum(pmf), 0.0, 1.0)
     allowed = 1.0 - a
@@ -163,7 +169,7 @@ def firm_floor(model, generators: Iterable[str], target_availability) -> dict:
         "p_exceed": float(tail[k]),
         "critical_peak_mw": peak,
         "units": [
-            {"name": c.name, "capacity_mw": float(c.capacity_mw), "q": _q(c)}
+            {"name": c.name, "capacity_mw": float(c.capacity_mw), "q": q_eff[c.name]}
             for c in units
         ],
         "cover_mw": None,
@@ -171,7 +177,7 @@ def firm_floor(model, generators: Iterable[str], target_availability) -> dict:
         "refused": None,
     }
     if units and k == len(units):
-        missing = [c.name for c in units if _q(c) >= 1.0]
+        missing = [c.name for c in units if q_eff[c.name] >= 1.0]
         out["refused"] = FLEET_ALL_OUT + (
             f" (no outage data for {', '.join(missing)})" if missing else ""
         )
@@ -182,9 +188,10 @@ def firm_floor(model, generators: Iterable[str], target_availability) -> dict:
     return out
 
 
-def block_derates(model, generators: Iterable[str]) -> dict[str, float]:
-    """``{generator: derate}`` (module docstring). Missing data gives 0.0,
-    never 1.0."""
+def _path_derates(model, generators: Iterable[str]) -> dict[str, float]:
+    """``block_derates`` without validating the diagram first, so
+    ``firm_floor`` reads a unit's own q fail-closed (``_q``) even on a
+    diagram nobody validated."""
     names = set(map(str, generators))
     out: dict[str, float] = {}
 
@@ -195,7 +202,10 @@ def block_derates(model, generators: Iterable[str]) -> dict[str, float]:
             return
         kids = rbd._children(b)
         if isinstance(b, rbd.Series):
-            avail = [rbd.availability(c) for c in kids]
+            avail = [
+                1.0 - _q(c) if isinstance(c, rbd.Component) else rbd.availability(c)
+                for c in kids
+            ]
             for i, c in enumerate(kids):
                 others = float(np.prod([x for j, x in enumerate(avail) if j != i]))
                 walk(c, factor * others)
@@ -203,13 +213,18 @@ def block_derates(model, generators: Iterable[str]) -> dict[str, float]:
             for c in kids:
                 walk(c, factor)
 
-    root = _root(model)
-    rbd.validate(root)
     # The top level's series siblings (the feeders, other supply blocks) are
     # not on a unit's own path: start each top-level block afresh.
-    for c in rbd._children(root):
+    for c in rbd._children(_root(model)):
         walk(c, 1.0)
     return {g: min(1.0, max(0.0, v)) for g, v in sorted(out.items())}
+
+
+def block_derates(model, generators: Iterable[str]) -> dict[str, float]:
+    """``{generator: derate}`` (module docstring). Missing data gives 0.0,
+    never 1.0."""
+    rbd.validate(_root(model))
+    return _path_derates(model, generators)
 
 
 def availability_check(model, target_availability) -> dict:
@@ -285,6 +300,8 @@ def apply_derates(n, rows: Iterable[Mapping]) -> list[dict]:
     (``n.meta[META_KEY]``, which survives ``n.copy()``), so a derate never
     compounds."""
     rows = [r for r in rows if r.get("key") == R.DERATE]
+    if not rows:
+        return []
     meta = getattr(n, "meta", None)
     if meta is None:
         n.meta = meta = {}
@@ -294,18 +311,31 @@ def apply_derates(n, rows: Iterable[Mapping]) -> list[dict]:
             f"({', '.join(sorted(meta[META_KEY]))}); applying them again "
             "would compound them"
         )
+    # Every row is checked before anything changes, so a refused call leaves
+    # the network as it was (GK A 3).
     gens = n.generators
-    unknown = sorted({str(r["target"]) for r in rows} - set(map(str, gens.index)))
+    targets = [str(r.get("target")) for r in rows]
+    dup = sorted({g for g in targets if targets.count(g) > 1})
+    if dup:
+        raise RamExchangeError(f"more than one derate for {', '.join(dup)}")
+    unknown = sorted(set(targets) - set(map(str, gens.index)))
     if unknown:
         raise RamExchangeError(
             f"derate target(s) not generators of this network: {', '.join(unknown)}"
         )
+    for g, r in zip(targets, rows):
+        try:
+            d = float(r["value"])
+        except (KeyError, TypeError, ValueError):
+            d = math.nan
+        if not (math.isfinite(d) and 0.0 <= d <= 1.0):
+            raise RamExchangeError(
+                f"derate for {g} must be in [0, 1], got {r.get('value')}"
+            )
     series = n.generators_t.p_max_pu
     changed: list[dict] = []
-    for r in rows:
-        g, d = str(r["target"]), float(r["value"])
-        if not (math.isfinite(d) and 0.0 <= d <= 1.0):
-            raise RamExchangeError(f"derate for {g} must be in [0, 1], got {d:g}")
+    for g, r in zip(targets, rows):
+        d = float(r["value"])
         if g in series.columns:
             before = float(series[g].max())
             series[g] = series[g].astype(float) * d

@@ -56,6 +56,9 @@ RESULT_FILE = "scenario_bundle_result.json"
 RAM_FILE = "scenario_bundle_ram.json"
 RAM_NO_TARGET = "no availability target in the study basis or the scenario"
 RAM_NO_DIAGRAM = "no reliability diagram for this network"
+RAM_NO_FLOOR = "no firm floor"
+#: The planning note when no RAM floor was held, followed by the reason.
+NO_FLOOR_HELD = "no firm floor held"
 NO_RUNNER = "no runner yet"
 
 
@@ -123,13 +126,17 @@ def _member(r: StageRun) -> tuple[dict | None, list[dict]]:
     return {B.BY_PERIOD: picked}, scenarios
 
 
-def _fork_network(r: StageRun):
+def _fork_network(r: StageRun, *, notes: bool = True):
     """A private copy of the fork's network with its overrides applied, and
-    the stress member it used."""
+    the stress member it used. ``notes``: keep the overrides' notes on the
+    run (planning does; the RAM stage, which applies the same overrides
+    first, does not, so each note is stated once)."""
     n = r.ctx.network.copy()
     member, scenarios = _member(r)
     try:
-        r.notes += B.apply_overrides(n, r.overrides, member=member, scenarios=scenarios)
+        said = B.apply_overrides(n, r.overrides, member=member, scenarios=scenarios)
+        if notes:
+            r.notes += said
     except B.BundleError as exc:
         raise StepRefused(exc.message) from exc
     return n, member
@@ -172,7 +179,7 @@ def _run_ram(r: StageRun) -> None:
     target = _ram_target(r)
     if target is None:
         return skip(RAM_NO_TARGET)
-    n, _member_unused = _fork_network(r)
+    n, _member_unused = _fork_network(r, notes=False)
     try:
         model = template_rbd(n)
     except ValueError as exc:
@@ -182,6 +189,10 @@ def _run_ram(r: StageRun) -> None:
         ex = X.constraints_out(model, n.generators.index, target, artefact_id)
     except (ValueError, X.RamExchangeError) as exc:
         raise StepRefused(f"the RAM exchange cannot be built: {exc}") from exc
+    if ex["floor"]["refused"]:
+        # No floor can be handed on: skipped with the cause, never done
+        # without its floor (GK A (53) on #2690, 2).
+        return skip(f"{RAM_NO_FLOOR}: {ex['floor']['refused']}")
     if r.stop_event.is_set():
         raise StepAborted()
     atomic_write_text(
@@ -212,15 +223,17 @@ def _run_ram(r: StageRun) -> None:
     )
 
 
-def _ram_rows(r: StageRun) -> list[dict]:
-    """The fork's RAM rows as planning reads them: the stored record's,
-    written by ``_run_ram`` earlier in this same walk."""
+def _ram_rows(r: StageRun) -> tuple[list[dict], str | None]:
+    """The fork's RAM rows as planning reads them, from the stored record
+    ``_run_ram`` wrote earlier in this same walk, and why there are none."""
     from services import study_chain
 
     rec = study_chain.stored_records(r.fork_dir).get("ram")
-    if rec is None or rec.get("status") != R.DONE:
-        return []
-    return list(rec.get("constraints_out") or [])
+    if rec is None:
+        return [], "the RAM stage has no record"
+    if rec.get("status") != R.DONE:
+        return [], f"the RAM stage was skipped ({rec.get('reason')})"
+    return list(rec.get("constraints_out") or []), None
 
 
 def _run_planning(r: StageRun) -> None:
@@ -239,13 +252,17 @@ def _run_planning(r: StageRun) -> None:
 
     n, member = _fork_network(r)
     cfg = copy.deepcopy(r.ctx.solver_state.get("solver_config"))
-    ram_rows = _ram_rows(r)
-    if ram_rows:
+    ram_rows, ram_reason = _ram_rows(r)
+    if not ram_rows:
+        r.notes.append(f"{NO_FLOOR_HELD}: {ram_reason}")
+    else:
         try:
             cfg, applied = with_ram_floor(cfg, ram_rows, prm_peaks(n, cfg))
         except ValueError as exc:
             raise StepRefused(f"the RAM firm floor cannot be held: {exc}") from exc
-        if applied is not None:
+        if applied is None:
+            r.notes.append(f"{NO_FLOOR_HELD}: the RAM record holds no firm floor")
+        else:
             r.notes.append(
                 f"firm floor from {applied['source']}: reserve margin "
                 f"{applied['reserve_margin']:.4g}"
