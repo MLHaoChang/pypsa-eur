@@ -1118,6 +1118,14 @@ export interface EhReadiness {
     by_class: { Generator: number; Link: number; StorageUnit: number }
     missing: { class: string; name: string }[]
   }
+  /** The pack's own value for each blank Expert-panel field (template-e2e 65). */
+  pack_values?: {
+    import_p_nom_mw: number | null
+    import_energy_mwh_per_year: number | null
+    mc_seed: number
+    dsr_buses: string[]
+    levers: Record<'storage_duration' | 'import_cap' | 'import_energy' | 'redundancy', boolean>
+  }
   import_p_nom_mw?: number | null
   /** The import available in every period when the connection is energized in steps. */
   import_firm_mw?: number | null

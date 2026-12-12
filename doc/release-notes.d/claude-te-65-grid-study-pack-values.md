@@ -1,0 +1,1 @@
+* Feat(pypsa-gui): The Expert Grid study panel's blank pack fields (import cap, import energy, MC seed, DSR buses, the four levers) now show the archetype pack's own value and unit, e.g. "40 MW", instead of "pack value".
