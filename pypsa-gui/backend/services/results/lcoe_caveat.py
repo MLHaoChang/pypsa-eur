@@ -65,7 +65,7 @@ def backup_mw(n) -> float:
             costed |= pd.to_numeric(gens[c], errors="coerce").fillna(0) > 0
     # A fuel price given as a series (static marginal_cost 0) is a cost too (GK A C1).
     series = getattr(getattr(n, "generators_t", None), "marginal_cost", None)
-    if isinstance(series, pd.DataFrame) and not series.empty:
+    if isinstance(series, pd.DataFrame):
         priced = series.apply(pd.to_numeric, errors="coerce").gt(0).any()
         costed |= priced.reindex(gens.index, fill_value=False).astype(bool)
     sel = gens[gens["carrier"].astype(str).isin(BACKUP_CARRIERS) & costed]
