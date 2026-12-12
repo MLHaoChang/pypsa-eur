@@ -1,0 +1,1 @@
+* Feat(pypsa-gui): The Site 3D library draws data-centre plant: cooling plant sized from its load, HV/MV substation transformers, MV switchgear building and UPS battery room, matched by component name (placeholder footprints).
