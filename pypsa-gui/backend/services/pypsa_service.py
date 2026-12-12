@@ -646,6 +646,10 @@ class PyPSAService:
             for key in STUDY_KEYS:
                 if not record_is_running(state.get(key)):
                     state[key] = None
+            if carry != "same":
+                # SCU06B-PIN-1: an unsaved market-pack apply belongs to the project
+                # it was made in; a new or copied context never inherits its pin.
+                state.pop("pending_market_pack", None)
             if carry == "fresh":
                 # The project being left keeps its results; the new one starts
                 # without them (load / import / restore re-read their own from

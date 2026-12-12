@@ -1026,7 +1026,11 @@ def test_the_stale_save_guard_still_holds_for_the_combined_write(
 def _seed(ctx, pdir):
     """A pending pin for `pdir`, as an apply leaves it."""
     pack = MP.get("no-1-2026")
-    MP.set_pending(ctx.solver_state, pdir, pack, {"reserve_products/x/id": "x"})
+    if getattr(ctx, "storage_dir", None) is None:
+        ctx.storage_dir = pdir  # a saved project's context is bound to its folder
+    MP.set_pending(
+        ctx.solver_state, ctx.storage_dir, pack, {"reserve_products/x/id": "x"}
+    )
     return pack
 
 
@@ -1147,29 +1151,106 @@ def test_the_save_reads_config_and_pin_under_the_solver_lock(
     assert held and all(held)
 
 
-def test_a_failed_pin_write_cuts_no_other_write_short_and_stays_pending(
+def test_a_failed_pin_write_is_a_warning_on_a_save_that_completed(
+    client, install_network, project_storage_dir, session_ctx, monkeypatch
+):
+    name, pdir = _live(client, install_network, project_storage_dir, monkeypatch)
+    ctx = session_ctx(client)
+    pack = MP.get("no-1-2026")
+    assert _apply(client, pack).status_code == 200
+    real = MP.write_pin
+    meta = pdir / "metadata.json"
+    before = meta.stat().st_mtime_ns
+    monkeypatch.setattr(
+        MP, "write_pin", lambda *a, **k: (_ for _ in ()).throw(OSError("full"))
+    )
+    r = client.post(f"/api/projects/{name}")
+    assert r.status_code == 200, r.text
+    assert "full" in r.json()["market_pack_pin_warning"]
+    assert meta.stat().st_mtime_ns > before  # a write after the pin's slot still ran
+    assert MP.PENDING_KEY in ctx.solver_state and not (pdir / MP.PIN_FILE).exists()
+    monkeypatch.setattr(MP, "write_pin", real)
+    assert client.post(f"/api/projects/{name}").status_code == 200
+    assert MP.read_pin(pdir)["pack_hash"] == pack.pack_hash
+
+
+def test_a_failed_pin_write_on_save_as_still_finishes_the_rebind(
+    client, install_network, project_storage_dir, session_ctx, monkeypatch
+):
+    name, _pdir = _live(client, install_network, project_storage_dir, monkeypatch)
+    assert _apply(client, MP.get("no-1-2026")).status_code == 200
+    monkeypatch.setattr(
+        MP, "write_pin", lambda *a, **k: (_ for _ in ()).throw(OSError("full"))
+    )
+    r = client.post("/api/projects/packas_fail", params={"rebind": True})
+    assert r.status_code == 200 and "market_pack_pin_warning" in r.json(), r.text
+    assert session_ctx(client).loaded_project == "packas_fail"
+    active = client.get("/api/projects/active")
+    if active.status_code == 200:
+        assert "packas_fail" in json.dumps(active.json())
+
+
+def test_save_as_moves_the_pin_and_clears_the_pending_one(
+    client, install_network, project_storage_dir, session_ctx, monkeypatch
+):
+    name, pdir = _live(client, install_network, project_storage_dir, monkeypatch)
+    pack = MP.get("no-1-2026")
+    assert _apply(client, pack).status_code == 200
+    r = client.post("/api/projects/packas_ok", params={"rebind": True})
+    assert r.status_code == 200, r.text
+    assert MP.read_pin(project_storage_dir("packas_ok"))["pack_hash"] == pack.pack_hash
+    assert MP.PENDING_KEY not in session_ctx(client).solver_state
+
+
+def test_a_new_or_templated_project_never_inherits_a_pending_pin(
+    client, install_network, project_storage_dir, session_ctx, monkeypatch
+):
+    name, pdir = _live(client, install_network, project_storage_dir, monkeypatch)
+    assert _apply(client, MP.get("no-1-2026")).status_code == 200
+    assert client.post("/api/network/reset").status_code == 200
+    assert MP.PENDING_KEY not in session_ctx(client).solver_state
+    r = client.post("/api/projects/packblank", params={"rebind": True})
+    assert r.status_code == 200, r.text
+    assert not (project_storage_dir("packblank") / MP.PIN_FILE).exists()
+
+    _live(client, install_network, project_storage_dir, monkeypatch, name="packtpl_src")
+    assert _apply(client, MP.get("no-1-2026")).status_code == 200
+    for tpl in ("3bus", "belgium", "eh_microgrid", "eh_h2_hub"):
+        r = client.post(
+            f"/api/projects/from_template/{tpl}", params={"name": "packtpl"}
+        )
+        if r.status_code in (200, 201):
+            break
+    else:
+        pytest.skip("no template example network is built here")
+    assert MP.PENDING_KEY not in session_ctx(client).solver_state
+    assert client.post("/api/projects/packtpl").status_code == 200
+    assert not (project_storage_dir("packtpl") / MP.PIN_FILE).exists()
+
+
+def test_the_clear_after_a_flush_spares_an_apply_that_landed_during_it(
     install_network, api_project, project_storage_dir, monkeypatch
 ):
     from routers.projects import _save_context
     from services.pypsa_service import PyPSAService
     from tests.conftest import build_network
 
-    name = api_project("pinfail")
+    name = api_project("pinrace")
     install_network(build_network(), name=name)
     ctx = PyPSAService.get_active_context()
     pdir = project_storage_dir(name)
     _seed(ctx, pdir)
     real = MP.write_pin
-    monkeypatch.setattr(
-        MP, "write_pin", lambda *a, **k: (_ for _ in ()).throw(OSError("full"))
-    )
-    with pytest.raises(OSError):
-        _save_context(ctx, name, force=True, storage_dir=pdir)
-    assert (pdir / "solver_config.json").exists() and (pdir / "metadata.json").exists()
-    assert MP.PENDING_KEY in ctx.solver_state
-    monkeypatch.setattr(MP, "write_pin", real)
+
+    def racing(project_dir, pack, applied):
+        real(project_dir, pack, applied)
+        MP.set_pending(
+            ctx.solver_state, ctx.storage_dir, pack, {"later": 1}
+        )  # an apply lands
+
+    monkeypatch.setattr(MP, "write_pin", racing)
     _save_context(ctx, name, force=True, storage_dir=pdir)
-    assert (pdir / MP.PIN_FILE).exists()
+    assert ctx.solver_state[MP.PENDING_KEY]["applied"] == {"later": 1}
 
 
 def test_a_reload_path_clears_a_pending_pin(
@@ -1204,22 +1285,37 @@ def test_a_reload_path_clears_a_pending_pin(
     assert MP.PENDING_KEY not in session_ctx(client).solver_state
 
 
-def test_a_pin_only_apply_is_saved_before_a_snapshot_restore(
+def test_a_pin_only_change_is_saved_before_a_snapshot_restore(
     client, install_network, project_storage_dir, session_ctx, monkeypatch
 ):
-    """The unsaved-work checks (restore, project switch) read `results_unsaved`: an
-    apply sets it, and the restore's save-first writes the pin to disk."""
+    """What a pin-only apply leaves (a pending pin and the edited flag) is written
+    by the restore's save-first, so the before-restore snapshot holds it."""
+    from services import dirty_state
+
     name, pdir = _live(client, install_network, project_storage_dir, monkeypatch)
-    assert client.post(f"/api/projects/{name}").status_code == 200
     pack = MP.get("no-1-2026")
     assert _apply(client, pack).status_code == 200
+    assert client.post(f"/api/projects/{name}").status_code == 200
     assert client.post(
         f"/api/projects/{name}/snapshots", json={"label": "x"}
     ).status_code in (200, 201)
-    snap = client.get(f"/api/projects/{name}/snapshots").json()[0]["id"]
-    assert (
-        client.post(f"/api/projects/{name}/snapshots/{snap}/restore").status_code == 200
+    snap = next(
+        x["id"]
+        for x in client.get(f"/api/projects/{name}/snapshots").json()
+        if x["label"] == "x"
     )
+    ctx = session_ctx(client)
+    MP.set_pending(ctx.solver_state, pdir, pack, {"only/the/pin": "1"})
+    dirty_state.mark_dirty(ctx)
+    r = client.post(f"/api/projects/{name}/snapshots/{snap}/restore")
+    assert r.status_code == 200, r.text
+    safety = [
+        d
+        for d in (pdir / "snapshots").iterdir()
+        if (d / "market_pack.json").exists()
+        and "only/the/pin" in (d / "market_pack.json").read_text()
+    ]
+    assert safety, "the before-restore snapshot lacks the pin-only change"
     assert MP.PENDING_KEY not in session_ctx(client).solver_state
 
 

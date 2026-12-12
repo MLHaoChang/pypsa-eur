@@ -3665,17 +3665,30 @@ def _write_context(
     )
 
     # SCU06B-PIN-1: the pin goes last, after the config and every other write, so a
-    # failed pin write cannot cut the save short; the pin stays pending and the next
-    # save retries it. Save a Copy (neither rebound nor the pin's own folder) leaves
-    # the live session's pending pin for the original project.
+    # failed pin write cannot cut the save short. It is written only for the
+    # project the pending apply was made in (`bound_dir`, read before any rebind);
+    # a pin pending for another folder is dropped. Save a Copy leaves the live
+    # session's pin pending for the original; a Save As (rebind) or a save into
+    # the pin's own folder clears it. A failed pin write is a warning on a save
+    # that otherwise completed: the pin stays pending and the next save retries.
+    pin_warning = None
     if pending_pin and cfg is not None:
         from services.commercial import market_packs  # noqa: PLC0415
-        market_packs.flush_pending(pending_pin, dest)
-        if loaded is None or rebind or pending_pin["dir"] == str(dest):
+        if pending_pin["dir"] != str(bound_dir):
             with ctx.solver_state_lock:
                 if ctx.solver_state.get("pending_market_pack") is pending_pin:
                     market_packs.clear_pending(ctx.solver_state)
-
+        else:
+            try:
+                market_packs.flush_pending(pending_pin, dest)
+            except OSError as exc:
+                pin_warning = f"The market-pack pin could not be written ({exc}); it stays pending."
+                change_log_service.log("warn", "Project", name, pin_warning)
+            else:
+                if rebind or pending_pin["dir"] == str(dest):
+                    with ctx.solver_state_lock:
+                        if ctx.solver_state.get("pending_market_pack") is pending_pin:
+                            market_packs.clear_pending(ctx.solver_state)
 
     return {
         "saved": name,
@@ -3683,6 +3696,7 @@ def _write_context(
         "ts_columns_saved": ts_columns_saved,
         "bus_count": len(n.buses),
         "snapshot_count": len(n.snapshots),
+        **({"market_pack_pin_warning": pin_warning} if pin_warning else {}),
     }
 
 
