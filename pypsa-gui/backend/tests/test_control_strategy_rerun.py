@@ -110,7 +110,7 @@ def test_any_other_rerun_failure_is_a_422_never_a_silent_fallback(
         cst.proposal(ran)
     assert got.value.status_code == 422
     if exc == "other":
-        assert got.value.detail["error_kind"] == cst.KIND_RERUN_FAILED
+        assert got.value.detail["error_kind"] == "control_strategy_rerun_failed"
         assert "boom" in got.value.detail["message"]
     else:
         assert "the project changed" in got.value.detail
@@ -129,7 +129,7 @@ def test_a_failure_inside_a_rerun_call_is_a_422(ran, monkeypatch):
     with pytest.raises(HTTPException) as got:
         cst.proposal(ran)
     assert got.value.status_code == 422
-    assert got.value.detail["error_kind"] == cst.KIND_RERUN_FAILED
+    assert got.value.detail["error_kind"] == "control_strategy_rerun_failed"
     assert "unreadable" in got.value.detail["message"]
 
 
@@ -182,7 +182,7 @@ def test_an_unreadable_input_is_a_422(ran, broken):
     with pytest.raises(HTTPException) as got:
         cst.proposal(ran)
     assert got.value.status_code == 422
-    assert got.value.detail["error_kind"] == cst.KIND_UNREADABLE
+    assert got.value.detail["error_kind"] == "control_strategy_input_unreadable"
 
 
 def test_a_contract_refusal_inside_a_rerun_call_is_a_422_never_cached(ran, monkeypatch):

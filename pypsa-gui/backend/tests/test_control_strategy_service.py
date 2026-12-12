@@ -961,7 +961,7 @@ def test_each_unreadable_campus_file_is_a_logged_422(
     ):
         cst.proposal(hub)
     assert got.value.status_code == 422
-    assert got.value.detail["error_kind"] == cst.KIND_UNREADABLE
+    assert got.value.detail["error_kind"] == "control_strategy_input_unreadable"
     (rec,) = [r for r in caplog.records if r.name == cst.__name__]
     assert rec.exc_info and isinstance(rec.exc_info[1], cls)
 
@@ -972,7 +972,7 @@ def test_a_manifest_that_is_not_json_is_a_422(hub):
     with pytest.raises(HTTPException) as got:
         cst.proposal(hub)
     assert got.value.status_code == 422
-    assert got.value.detail["error_kind"] == cst.KIND_UNREADABLE
+    assert got.value.detail["error_kind"] == "control_strategy_input_unreadable"
 
 
 @pytest.mark.parametrize("text", ["[]", "null", '"x"', "3"])
@@ -985,6 +985,39 @@ def test_a_manifest_that_is_not_a_record_reads_unknown(hub, text):
         and prop["rows"] == []
         and "manifest" in prop["reason"]
     )
+
+
+@pytest.mark.parametrize("text", ["[]", "null"])
+def test_apply_against_a_manifest_that_is_not_a_record_is_a_409(hub, text):
+    run = _run(hub)
+    (run / ce.cs.CAMPUS_MANIFEST).write_text(text)
+    before = _sidecar_of(hub)
+    with pytest.raises(HTTPException) as exc:
+        cst.apply(hub)
+    assert exc.value.status_code == 409 and _sidecar_of(hub) == before
+
+
+@pytest.mark.parametrize(
+    "make, kind",
+    [
+        (lambda: cst._unreadable(OSError("unreadable")), "control_strategy_input_unreadable"),
+        (lambda: cst._rerun_failed(RuntimeError("probe broke")), "control_strategy_rerun_failed"),
+    ],
+)
+def test_the_card_keeps_the_proposal_s_error_kind(hub, monkeypatch, make, kind):
+    """The card path (card_rows through cit._card_refusal) keeps the 422's kind and message."""
+    _run(hub)
+
+    def refuse(project):
+        raise make()
+
+    monkeypatch.setattr(cst, "proposal", refuse)
+    with pytest.raises(HTTPException) as got:
+        cst.card_rows(hub)
+    assert got.value.status_code == 422
+    assert got.value.detail["error_kind"] == kind
+    assert isinstance(got.value.detail["message"], str)
+    assert "error_kind" not in got.value.detail["message"]
 
 
 def test_a_rerun_failure_is_logged(hub, monkeypatch, caplog):
@@ -1001,12 +1034,19 @@ def test_a_rerun_failure_is_logged(hub, monkeypatch, caplog):
         pytest.raises(HTTPException) as got,
     ):
         cst.proposal(hub)
-    assert got.value.detail["error_kind"] == cst.KIND_RERUN_FAILED
+    assert got.value.detail["error_kind"] == "control_strategy_rerun_failed"
     (rec,) = [r for r in caplog.records if r.name == cst.__name__]
     assert isinstance(rec.exc_info[1], RuntimeError)
 
 
-def test_the_read_tool_carries_the_error_kind(monkeypatch):
+@pytest.mark.parametrize(
+    "make, kind",
+    [
+        (lambda: cst._unreadable(OSError("campus.yaml: unreadable")), "control_strategy_input_unreadable"),
+        (lambda: cst._rerun_failed(RuntimeError("probe broke")), "control_strategy_rerun_failed"),
+    ],
+)
+def test_the_read_tool_carries_the_error_kind(monkeypatch, make, kind):
     """Through loop.dispatch_tool_call, the proposal's 422 reaches the tool_error frame with its
     error kind."""
     from contextlib import contextmanager
@@ -1028,7 +1068,7 @@ def test_the_read_tool_carries_the_error_kind(monkeypatch):
     )
 
     def refuse(project):
-        raise cst._unreadable(OSError("campus.yaml: unreadable"))
+        raise make()
 
     monkeypatch.setattr(cst, "proposal", refuse)
     frames = list(
@@ -1044,7 +1084,7 @@ def test_the_read_tool_carries_the_error_kind(monkeypatch):
         )
     )
     kinds = [p.get("error_kind") for e, p in frames if e == "tool_error"]
-    assert kinds == [cst.KIND_UNREADABLE], frames
+    assert kinds == [kind], frames
 
 
 def test_the_rerun_line_leads_the_service_lines(hub):

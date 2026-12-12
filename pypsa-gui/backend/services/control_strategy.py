@@ -211,10 +211,6 @@ def _jsonable(value):
 #: What reading the campus file, the run's manifest or the strength table raises when one is
 #: unreadable (a 422, 12b-3).
 UNREADABLE = (OSError, ValueError, TypeError, KeyError, AttributeError, yaml.YAMLError)
-#: The error kinds of this module's 422s (pypsa-gui/tool-error-kinds.d/claude-dc12b2-strength-rerun.json).
-KIND_UNREADABLE = "control_strategy_input_unreadable"
-KIND_RERUN_FAILED = "control_strategy_rerun_failed"
-
 logger = logging.getLogger(__name__)
 
 
@@ -223,7 +219,8 @@ def _unreadable(exc) -> HTTPException:
     return HTTPException(
         status_code=422,
         detail={
-            "error_kind": KIND_UNREADABLE,
+            # its kind is in pypsa-gui/tool-error-kinds.d/claude-dc12b2-strength-rerun.json
+            "error_kind": "control_strategy_input_unreadable",
             "message": "the campus file, the campus run or its strength results cannot be "
             f"read: {exc}",
         },
@@ -235,7 +232,7 @@ def _rerun_failed(exc) -> HTTPException:
     return HTTPException(
         status_code=422,
         detail={
-            "error_kind": KIND_RERUN_FAILED,
+            "error_kind": "control_strategy_rerun_failed",
             "message": f"the short-circuit rerun failed: {exc}",
         },
     )
@@ -260,7 +257,7 @@ def _rerun(run, units, pcc):
     """``(rerun, lines)``: R5's short-circuit rerun on the run the proposal reads, at the GFL
     buses and the PoC. When the campus cannot carry it (``RerunUnavailable``, nothing else),
     ``(None, [LINE_NO_RERUN])``: same-bus GFM credit only, the limitation named. Any other
-    failure of the driver, an unreadable run file included, is a 422 (``KIND_RERUN_FAILED``),
+    failure of the driver, an unreadable run file included, is a 422 (``control_strategy_rerun_failed``),
     logged; a ContractError stays one (a 422 by the caller)."""
     from gridspine.drivers import campus_study as gcd
 
