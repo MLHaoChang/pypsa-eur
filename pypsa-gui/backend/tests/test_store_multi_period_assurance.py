@@ -638,9 +638,14 @@ def test_a_period_only_request_records_that_periods_own_window(multi_case):
     # The follow-up window built from that record resolves within the period.
     from harness.profile_common import period_window
 
-    a, b = period_window(idx, {"period": "2040", **{
-        "start": record["scope"]["start"], "end": record["scope"]["end"]}})
-    assert idx[a:b + 1] == own
+    a, b = period_window(
+        idx,
+        {
+            "period": "2040",
+            **{"start": record["scope"]["start"], "end": record["scope"]["end"]},
+        },
+    )
+    assert idx[a : b + 1] == own
 
 
 def test_period_years_do_not_scale_the_answer(multi_case):
