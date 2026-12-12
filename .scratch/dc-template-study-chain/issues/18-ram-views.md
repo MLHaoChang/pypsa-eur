@@ -34,3 +34,7 @@ Frontend reliability section
 - As described under What.
 
 Each PR states the before/after template results when it changes them (MONEY-YR-SEED-1 pattern).
+
+## Comments
+
+- Status sweep 2026-12-12: Partial: shortfall line (#2337), Guided reliability verdict (#2642) and SPOF sentences (#2367) landed. Left: Step 4 RAM view and Expert RBD block editor.

@@ -27,3 +27,7 @@ Guided §10 offers "Cost, reliability and CO₂ front: Not run yet … Run the s
 ## Likely files
 
 `frontend/src/pages/hubDesign/cards/ResultsCard.tsx`, `frontend/src/pages/hubDesign/cards/GoalCard.tsx`, `frontend/src/pages/results/openPanel.ts`, `project_templates/business_case_presets/eh_datacenter.json`.
+
+## Comments
+
+- Status sweep 2026-12-12: Partial: assistant setup card and no-key handling landed. Left: Guided front tile and study-basis link.
