@@ -349,15 +349,22 @@ def test_workbook_inspection_and_expansion_limit(baseline):
     assert failure.value.detail['error_kind'] == 'import_expansion_too_large'
 
 
-def test_preview_and_apply_obey_live_study_gate(baseline, session):
+def test_preview_is_allowed_during_a_study_and_apply_keeps_the_swap_guard(baseline, session):
+    # template-e2e 59 (2): the preview is no longer refused by the live-study
+    # edit gate (LIVE_NETWORK_STUDIES is empty: the studies solve a private
+    # copy). The apply replaces the whole network (`set_network`), so the swap
+    # guard over every study (STUDY_KEYS, unchanged) still refuses it, and the
+    # network is untouched.
     from services.study_state import LIVE_NETWORK_STUDIES
+    assert LIVE_NETWORK_STUDIES == frozenset()
     preview = chat_tools.preview_project_changes(case()['changes'])
     import threading
-    baseline[0].solver_state[next(iter(LIVE_NETWORK_STUDIES))] = {'status': 'running', 'thread': threading.Thread()}
-    with pytest.raises(HTTPException):
-        chat_tools.preview_project_changes(case()['changes'])
+    baseline[0].solver_state['fmea_sweep'] = {'status': 'running', 'thread': threading.Thread()}
+    chat_tools.preview_project_changes(case()['changes'])
     frames = dispatch(session, 'apply_project_changes', {'preview_id': preview['preview_id']})
-    assert any(e == 'tool_error' and d['error_kind'] == 'study_in_flight' for e, d in frames)
+    errors = [d for e, d in frames if e == 'tool_error']
+    assert errors and 'is running on this network' in str(errors[0])
+    assert not any(d.get('error_kind') == 'study_in_flight' for d in errors)
     assert PyPSAService.get_network().generators.at['G1', 'marginal_cost'] == 10
 
 

@@ -437,18 +437,15 @@ STUDY_KEYS = ("fmea_sweep", "frontier", "mc", "coupling_loop", "margin_loop",
 # The studies that re-solve the USER'S OWN network object in place, between
 # their iterates — so an edit landing mid-study is either overwritten by the
 # study's restore or measured as if it were the user's plan (P27a, A1). These
-# refuse component edits; the others do not, and the evidence is in the code:
-# `mc` snapshots the network under the lock and never mutates it
-# (`mc_loop_runner.py`, the `network.copy()` under `lock`), and `eh_study`
-# solves a private `network.copy()` (`eh_study.py`). `decision_study` solves
-# study-owned option forks through the queue, never the base network object
-# (`services/study/runner.py`). `front` (DC 01, the cost/reliability/CO2
-# front) is out too: `front._private_base` detaches the solver model and takes
-# one `network.copy()` under the lock, and every point solves a copy of that
-# copy, so the user's network object is only read. A key added to STUDY_KEYS
-# must be classified here on purpose.
-LIVE_NETWORK_STUDIES = frozenset({"fmea_sweep", "frontier", "coupling_loop",
-                                  "margin_loop"})
+# refuse component edits; the others do not. Since template-e2e 59 (2) there
+# are none: the margin, coupling, frontier and FMEA-sweep studies solve a
+# private copy (`private_study.enter_private_study`), as `eh_study` and
+# `front` do, `mc` only snapshots under the lock, and `decision_study` solves
+# study-owned forks through the queue. An edit during any of them is allowed
+# and reads the finished record stale (`study_state.edited_since`). The edit
+# gate stays wired to this set: a key added to STUDY_KEYS must be classified
+# here on purpose. Save, switch, load and delete stay gated on STUDY_KEYS.
+LIVE_NETWORK_STUDIES: frozenset[str] = frozenset()
 
 # What each study is called in a refusal. A user who is told "a study is
 # running" cannot act; one who is told WHICH can go and deal with it.

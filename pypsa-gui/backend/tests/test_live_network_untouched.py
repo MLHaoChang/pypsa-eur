@@ -425,29 +425,37 @@ def _bus_row(client, name):
     return next(b for b in r.json() if b["name"] == name)
 
 
-def test_edit_during_a_sweep_is_refused_over_http(client, install_network,
-                                                  session_state):
+def _finished_reads_stale(record, ctx) -> bool | None:
+    """The record, finished as the study would finish it, read by
+    `edited_since` against the edited project's own counter."""
+    from services import dirty_state
+    from services.study_state import edited_since
+
+    return edited_since({**record, "status": "done"},
+                        revision=dirty_state.revision(ctx))
+
+
+@pytest.mark.parametrize("key", ["fmea_sweep", "frontier", "coupling_loop",
+                                 "margin_loop"])
+def test_edit_during_a_study_is_allowed_and_reads_it_stale_over_http(
+        client, install_network, session_state, session_ctx, key):
+    """template-e2e 59 (2): the four studies that re-solved the live network
+    now solve a private copy, so an edit during one is no longer refused
+    (P27a's 409, flipped); it reads the finished record stale instead."""
+    from services import dirty_state
+
     install_network(_edit_net())
-    before = _bus_row(client, "B1")
-    with _LiveRecord(session_state(client), "fmea_sweep"):
+    _bus_row(client, "B1")
+    ctx = session_ctx(client)
+    with _LiveRecord(session_state(client), key) as live:
+        record = live.state[key]
+        record["network_revision"] = dirty_state.revision(ctx)
+        assert _finished_reads_stale(record, ctx) is False
         r = client.put("/api/network/buses/B1",
                        json={"name": "B1", "v_nom": 220.0})
-        assert r.status_code == 409, r.text
-        # The MIDDLEWARE refused it (its envelope carries `code`), before the
-        # handler's own chat-path check could — every /api/network/* and
-        # /api/io/* write meets this gate, not only the three CRUD handlers.
-        assert r.json().get("code") == "study_in_flight", r.json()
-        detail = r.json()["detail"]
-        assert isinstance(detail, dict), detail
-        assert detail["error_kind"] == "study_in_flight"
-        assert detail["study"] == "fmea_sweep"
-        assert detail["message"].startswith("Cannot edit the network while "
-                                            "an FMEA sweep is running"), detail
-        assert _bus_row(client, "B1") == before
-    # …and once the sweep is gone the same edit goes through.
-    r = client.put("/api/network/buses/B1", json={"name": "B1", "v_nom": 220.0})
-    assert r.status_code == 200, r.text
-    assert _bus_row(client, "B1")["v_nom"] == 220.0
+        assert r.status_code == 200, r.text
+        assert _bus_row(client, "B1")["v_nom"] == 220.0
+    assert _finished_reads_stale(record, ctx) is True
 
 
 def test_edit_during_an_eh_study_is_allowed(client, install_network,
@@ -495,39 +503,50 @@ def test_save_during_a_sweep_still_gets_the_save_sentence(client, api_project,
 # study record installed on the context THAT call resolves (outside a request:
 # the active context, the same one `PyPSAService.get_network()` returns).
 
-def _net_fingerprint(n):
-    return (sorted(n.buses.index), sorted(n.lines.index),
-            n.buses["v_nom"].to_dict())
-
-
-def _chat_refusal(install_network, tool, args, kwargs):
+def _chat_edit_during_a_study(tool, args, kwargs, key="fmea_sweep"):
+    """Call `tool` while a study record of ``key`` is live on the context it
+    resolves, with the chat seam's edit-counter bump (`harness/loop.py`:
+    `tool_edits_network` → `bump_revision`, before the handler). Returns the
+    HTTPException it raised (None when it ran), whether the network changed,
+    and the record."""
     from fastapi import HTTPException
 
-    from services import chat_tools
+    from services import chat_tools, dirty_state
+    from services.chat_tools_schema import tool_edits_network
     from services.project_context import running_study_key
     from services.pypsa_service import PyPSAService
 
-    n = install_network(_edit_net(), name=None)
-    assert PyPSAService.get_network() is n, "the tool would resolve another ctx"
-    before = _net_fingerprint(n)
-    with _LiveRecord(PyPSAService.get_solver_state(), "fmea_sweep"):
-        # The record is visible on the ctx the tool resolves.
-        assert running_study_key(PyPSAService.get_solver_state()) == "fmea_sweep"
-        with pytest.raises(HTTPException) as exc:
-            getattr(chat_tools, tool)(*args, **kwargs)
-        assert _net_fingerprint(PyPSAService.get_network()) == before, (
-            f"{tool} changed the network while refusing")
-    return exc.value
+    before = _rich_fingerprint(PyPSAService.get_network())
+    err = None
+    with _LiveRecord(PyPSAService.get_solver_state(), key) as live:
+        record = live.state[key]
+        record["network_revision"] = dirty_state.revision()
+        assert running_study_key(PyPSAService.get_solver_state()) == key
+        if tool_edits_network(tool):
+            dirty_state.bump_revision()
+        try:
+            chat_tools.DISPATCHERS[tool](*args, **kwargs)
+        except HTTPException as e:
+            err = e
+        changed = _rich_fingerprint(PyPSAService.get_network()) != before
+    return err, changed, record
 
 
-def test_edit_during_a_sweep_is_refused_from_the_chat_tool(install_network):
-    err = _chat_refusal(install_network, "update_component", ("Bus", "B1"),
-                        {"attrs": {"v_nom": 220.0}})
-    assert err.status_code == 409, err.detail
-    assert isinstance(err.detail, dict), err.detail
-    assert err.detail["error_kind"] == "study_in_flight"
-    assert err.detail["study"] == "fmea_sweep"
-    assert err.detail["message"].startswith("Cannot edit the network")
+def test_edit_during_a_sweep_is_allowed_from_the_chat_tool(install_network):
+    """template-e2e 59 (2): flipped from refused (P27a) — the sweep solves a
+    private copy; the chat edit goes through and reads the record stale."""
+    from services import dirty_state
+    from services.pypsa_service import PyPSAService
+    from services.study_state import edited_since
+
+    install_network(_rich_net(), name=None)
+    err, changed, record = _chat_edit_during_a_study(
+        "update_component", ("Bus", "B1"), {"attrs": {"v_nom": 220.0}})
+    assert err is None, err.detail
+    assert changed
+    assert PyPSAService.get_network().buses.at["B1", "v_nom"] == 220.0
+    assert edited_since({**record, "status": "done"},
+                        revision=dirty_state.revision()) is True
 
 
 # ── Every chat tool that reaches a network write, DERIVED (gate B1) ─────────
@@ -684,35 +703,30 @@ def test_the_derived_chat_write_list_has_arguments_for_every_tool():
 
 
 @pytest.mark.parametrize("tool", _derived_chat_writes())
-def test_every_chat_network_write_is_refused_during_a_sweep(install_network, tool):
+def test_every_chat_network_write_is_allowed_during_a_sweep(install_network, tool):
     """Through `chat_tools.DISPATCHERS` — the seam chat_service dispatches
-    through — with the record on the ctx the tool resolves."""
-    from fastapi import HTTPException
+    through — with the record on the ctx the tool resolves.
 
-    from services import chat_tools
-    from services.project_context import running_study_key
+    template-e2e 59 (2): flipped from refused (P27a) — no write is refused by
+    the study gate any more, every one is an edit the chat seam counts
+    (`tool_edits_network`), so the finished record reads stale."""
+    from services import dirty_state
+    from services.chat_tools_schema import tool_edits_network
     from services.pypsa_service import PyPSAService
+    from services.study_state import edited_since
 
     n = install_network(_rich_net(), name=None)
     assert PyPSAService.get_network() is n
     if tool in _WRITE_SETUP:
         _WRITE_SETUP[tool]()
     args, kwargs = _WRITE_ARGS[tool](n)
-    before = _rich_fingerprint(PyPSAService.get_network())
-    with _LiveRecord(PyPSAService.get_solver_state(), "fmea_sweep"):
-        assert running_study_key(PyPSAService.get_solver_state()) == "fmea_sweep"
-        err = None
-        try:
-            chat_tools.DISPATCHERS[tool](*args, **kwargs)
-        except HTTPException as e:
-            err = e
-        changed = _rich_fingerprint(PyPSAService.get_network()) != before
-    assert not changed, f"{tool} changed the live network during a sweep"
-    assert err is not None, f"{tool} was not refused during a sweep"
-    assert err.status_code == 409, (tool, err.status_code, err.detail)
-    assert isinstance(err.detail, dict), (tool, err.detail)
-    assert err.detail["error_kind"] == "study_in_flight", (tool, err.detail)
-    assert err.detail["study"] == "fmea_sweep"
+    err, _changed, record = _chat_edit_during_a_study(tool, args, kwargs)
+    assert err is None or not (
+        isinstance(err.detail, dict)
+        and err.detail.get("error_kind") == "study_in_flight"), (tool, err.detail)
+    assert tool_edits_network(tool), tool
+    assert edited_since({**record, "status": "done"},
+                        revision=dirty_state.revision()) is True, tool
 
 
 def test_the_seam_study_gate_is_exactly_the_derived_set():
@@ -848,18 +862,16 @@ _HANDLER_WRITES = [
 
 @pytest.mark.parametrize("tool,args,kwargs", _HANDLER_WRITES,
                          ids=[f"{t}-{a[0]}" for t, a, _ in _HANDLER_WRITES])
-def test_the_handler_chokepoints_refuse_a_bare_call_during_a_sweep(
+def test_the_handler_chokepoints_allow_a_bare_call_during_a_sweep(
         install_network, tool, args, kwargs):
-    from fastapi import HTTPException
-
+    """template-e2e 59 (2): flipped from refused (P27a) — the chokepoints are
+    still wired (`refuse_edit_during_live_study`), and no running study
+    refuses an edit now; the bare call edits the network."""
     from services import chat_tools
     from services.pypsa_service import PyPSAService
 
     install_network(_rich_net(), name=None)
     before = _rich_fingerprint(PyPSAService.get_network())
     with _LiveRecord(PyPSAService.get_solver_state(), "fmea_sweep"):
-        with pytest.raises(HTTPException) as exc:
-            getattr(chat_tools, tool)(*args, **kwargs)
-        assert _rich_fingerprint(PyPSAService.get_network()) == before
-    assert exc.value.status_code == 409
-    assert exc.value.detail["error_kind"] == "study_in_flight"
+        getattr(chat_tools, tool)(*args, **kwargs)
+        assert _rich_fingerprint(PyPSAService.get_network()) != before
