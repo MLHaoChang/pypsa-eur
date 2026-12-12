@@ -104,10 +104,12 @@ class DcPhase(BaseModel):
 
 
 class GensetSpec(BaseModel):
-    power_mw: float = Field(gt=0)
+    """The backup genset's fuel and run limits. Its size comes from the template and
+    sizing, its fuel price from the backup block (DC 05e removed ``power_mw`` and
+    ``fuel_price_ref``, which no solve read; a stored spec carrying them still loads)."""
+
     fuel: Literal["diesel", "gas", "hvo", "hydrogen"] = "diesel"
     run_hours_cap_per_year: float | None = Field(default=None, ge=0)
-    fuel_price_ref: TimeSeriesRef | None = None
     heat_rate_mwh_fuel_per_mwh_el: float = Field(default=2.8, gt=0)
 
 
@@ -249,8 +251,11 @@ class DataCentreLoadSpec(BaseModel):
     #: DC-07 S2: what curtailing the curtailable share costs (EUR/MWh). None
     #: (the default) keeps curtailment off; 0 only when given.
     curtailment_price_eur_per_mwh: float | None = Field(default=None, ge=0, allow_inf_nan=False)
-    workload_shift_window_h: float | None = Field(default=None, gt=0)
-    gensets: list[GensetSpec] = Field(default_factory=list)
+    #: At most one genset (DC 05e); the backup proof reads it.
+    gensets: list[GensetSpec] = Field(default_factory=list, max_length=1)
+    #: Gensets after the first in a stored (legacy) spec, dropped on load so the first
+    #: loads; the ledger names the count. Never dumped, never hashed, never written.
+    legacy_gensets_dropped: int = Field(default=0, ge=0, exclude=True)
     #: Accepted and stored, read by no solve (nothing models waste heat export):
     #: the ledger says so when it is true. Kept so a stored spec dumps and hashes as before.
     waste_heat_export: bool = False
@@ -302,6 +307,23 @@ class DataCentreLoadSpec(BaseModel):
                         "scgt_candidate", "fuel_cell_candidate", "layout", "cooling"):
                 if data.get(key) is None:
                     data.pop(key, None)
+            if "gensets" in data:
+                # ``workload_shift_window_h`` (removed, DC 05e) was dumped as null, before gensets:
+                # a spec stored without it keeps dumping and hashing byte-for-byte as before.
+                data = {k2: v for k, val in data.items()
+                        for k2, v in ((("workload_shift_window_h", None),) if k == "gensets" else ())
+                        + ((k, val),)}
+        return data
+
+    @model_validator(mode="before")
+    @classmethod
+    def _drop_legacy_gensets(cls, data):
+        """A stored spec with several gensets loads with the first (what the backup proof
+        always read); the count dropped is kept for the ledger. The create path refuses
+        the extra gensets and the removed keys by name (``dc_load_spec``)."""
+        if isinstance(data, dict) and isinstance(data.get("gensets"), list) and len(data["gensets"]) > 1:
+            data = {**data, "gensets": data["gensets"][:1],
+                    "legacy_gensets_dropped": len(data["gensets"]) - 1}
         return data
 
     @model_validator(mode="after")
