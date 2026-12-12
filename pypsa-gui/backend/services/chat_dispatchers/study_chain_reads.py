@@ -23,7 +23,7 @@ FMECA_SPOF_CAP = 50
 
 def get_study_chain(stage: str | None = None) -> dict:
     from routers.study_chain import get_study_chain as _h
-    from services.chat_dispatchers.study_chain_gate import dc_project
+    from services.study_chain.chat_scope import dc_project
     from services.chat_tools import _route
     from services.study_chain import record as R
 
@@ -43,7 +43,7 @@ def get_study_chain(stage: str | None = None) -> dict:
 
 def get_study_chain_assumptions() -> dict:
     from routers.study_chain import get_assumptions as _h
-    from services.chat_dispatchers.study_chain_gate import dc_project
+    from services.study_chain.chat_scope import dc_project
     from services.chat_tools import _route
 
     return _route(_h, proj=dc_project())

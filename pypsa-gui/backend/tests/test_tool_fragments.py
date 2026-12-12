@@ -753,7 +753,6 @@ PROXIES = {
     "explanation": ["get_asset_results", "get_results"],
     "ui_control": ["_acting"],
     "asset_results": ["_save_agent_export"],
-    "study_chain_gate": ["dc_project"],  # DC chain 38: shared by the study-chain read tools
 }
 
 

@@ -6,7 +6,7 @@
   "reason": "The FMECA workbook is an xlsx file the person downloads; chat cannot hand over a file. get_fmeca reads the same worksheet and gives the download link; the FMEA tab has the Download button.",
   "page": "Results, FMEA tab",
   "panel": null,
-  "keywords": ["fmeca", "workbook", "xlsx"],
+  "keywords": ["fmeca"],
   "routes": [["GET", "/api/results/fmeca.xlsx"]]
  }]
 }
