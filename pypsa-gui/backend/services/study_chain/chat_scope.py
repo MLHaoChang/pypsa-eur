@@ -177,29 +177,32 @@ def planned_basis(project_dir, change: str, args: dict) -> tuple[dict, dict]:
 
 
 def basis_write(tool: str, args: dict, handler, *call_args, cid: str | None = None):
-    """One study-basis write from chat (DC chain 38): the criterion refusal,
-    the approved card still current, the DC project writable by this user,
-    then the route function itself, its untyped refusals typed."""
+    """One study-basis write from chat (DC chain 38): the approved card still
+    current, the DC project writable by this user, the criterion refusal
+    (after the gates, as the route does), then the route function itself,
+    its untyped 422 and 409 typed."""
     from harness import edit_card as _ec
     from services import chat_tools as _ct
     from services.project_write_gate import require_writable
 
-    if cid is not None:
-        refuse_criterion(cid)
     approved = _ec.approved_digest()
     if approved is not None:
         _ec.require_current(tool, args, {"digest": approved})
     proj = dc_project()
     with _ct._acting() as (db, user):
         require_writable(db, user, proj)
+    if cid is not None:
+        refuse_criterion(cid)
     try:
         return _ct._route(handler, *call_args, proj=proj)
     except HTTPException as exc:
         detail = exc.detail
         if isinstance(detail, dict) and detail.get("error_kind"):
             raise
+        if exc.status_code not in (409, 422):
+            raise
         # The route's 422 and 409 carry a message only: type them as the card
-        # does, from the same service steps.
+        # does, from the same service steps. Other statuses pass unchanged.
         change = {
             "set_study_criterion": "override",
             "reset_study_criterion": "reset",

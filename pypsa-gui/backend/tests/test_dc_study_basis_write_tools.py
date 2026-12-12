@@ -279,6 +279,15 @@ def test_a_viewer_reset_is_refused(dc):
     assert err["error_kind"] == "project_view_only"
 
 
+def test_the_role_gate_runs_before_the_criterion_refusal(dc):
+    bad = {"cid": "no_such_criterion", "value": 1.0, "note": "n"}
+    assert _refused(dc, "set_study_criterion", bad)["error_kind"] == (
+        "unknown_study_criterion"
+    )
+    err = _refused(dc, "set_study_criterion", bad, user=dc["viewer"])
+    assert err["error_kind"] == "project_view_only"
+
+
 def test_another_users_lock_is_refused(dc, as_user):
     _ok(dc, "set_study_criterion", THD)
     other = gate._member(dc["session_local"], gate._org_of(dc))
@@ -321,7 +330,15 @@ def test_require_writable_runs_on_the_project_named(dc, monkeypatch):
 
     monkeypatch.setattr(project_write_gate, "require_writable", spy)
     _ok(dc, "set_study_criterion", THD)
-    assert seen and all(u == seen[0] for u in seen) and seen[0] is not None
+    from services.pypsa_service import PyPSAService
+    from services.study_chain.chat_scope import dc_project
+
+    binding = PyPSAService.bind_request_context(dc["ctx"])
+    try:
+        named = dc_project().uuid
+    finally:
+        PyPSAService.reset_request_context(binding)
+    assert seen and all(u == named for u in seen)
 
 
 # --- refusals name real actions (B6) -----------------------------------------
@@ -399,4 +416,4 @@ def test_an_unreadable_basis_is_typed(dc):
     stored[study_chain.META_KEY] = {"schema_version": 1, "basis": "garbage"}
     meta.write_text(json.dumps(stored))
     err = _refused(dc, "set_study_criterion", THD)
-    assert err["error_kind"] in {"study_basis_unreadable", "invalid_study_basis"}
+    assert err["error_kind"] == "study_basis_unreadable"
