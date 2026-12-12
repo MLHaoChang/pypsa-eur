@@ -1357,3 +1357,30 @@ def test_non_energy_hydro_model_is_not_converted():
     )
     assert reason in unmapped_reason(conv, "Generator 'G'")
     assert reason in unmapped_reason(conv, "Storage 'S'")
+
+
+def test_min_stable_of_a_hydro_unit_is_advice_only():
+    m = hydro_model(gen_rows=[("Generator", "G", "Min Stable Factor", 30, "%")])
+    conv = run(m, {"load.csv": hourly({"S": [10, 30]})})
+    (s,) = conv.report.suggestions
+    assert s.target == "G" and s.change is None
+    assert "storage unit" in s.why
+    assert s.resolves[0] in [u.source_item for u in conv.report.unmapped]
+
+
+def test_min_stable_names_the_asset_by_its_network_name():
+    # A battery "G" takes the storage-unit name first, so the hydro unit is renamed.
+    m = hydro_model(
+        gen_rows=[
+            ("Generator", "G", "Min Stable Factor", 30, "%"),
+            ("Battery", "G", "Units", 1, "-"),
+            ("Battery", "G", "Max Power", 10, "MW"),
+            ("Battery", "G", "Capacity", 40, "MWh"),
+        ],
+        objects=[("Battery", "G")],
+        members=[(("Battery", "G"), ("Node", "A"), "Node")],
+    )
+    conv = run(m, {"load.csv": hourly({"S": [10, 30]})})
+    (s,) = conv.report.suggestions
+    assert s.target == "G (Generator)"
+    assert s.target in conv.network.storage_units.index

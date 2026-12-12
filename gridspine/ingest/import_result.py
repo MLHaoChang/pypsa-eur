@@ -42,6 +42,7 @@ appears only as a type hint.
 
 from __future__ import annotations
 
+import hashlib
 import importlib
 import importlib.util
 import json
@@ -133,6 +134,13 @@ class Suggestion:
     ``current`` is ``None`` when the value is missing. ``source`` says where
     the proposed value comes from ("catalogue default", "typical for 110 kV
     lines", "sheet Lines, row 12").
+
+    ``change`` is what accepting it does to the network, as
+    ``{"component": "Generator", "name": <network name>, "attrs": {<static
+    column>: <value>}}``; ``None`` makes it advice only, which the user can
+    read but not accept. ``resolves`` names the report rows the change
+    replaces: an ``Unmapped.source_item``, or ``"<asset>: <parameter>"`` of an
+    ``Assumed`` row. ``apply_suggestions`` applies accepted ones.
     """
 
     target: str
@@ -143,8 +151,14 @@ class Suggestion:
     source: str
     confidence: str
     by: str = "importer"
+    change: dict[str, Any] | None = None
+    resolves: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
+        # Frozen: normalise the containers once, so a from_dict list compares equal.
+        object.__setattr__(self, "resolves", tuple(self.resolves))
+        if self.change is not None:
+            object.__setattr__(self, "change", _copy_change(self.change))
         self.validate()
 
     def validate(self) -> None:
@@ -158,6 +172,47 @@ class Suggestion:
             raise ValueError(f"Suggestion.confidence must be one of {CONFIDENCE}")
         if self.by not in SUGGESTED_BY:
             raise ValueError(f"Suggestion.by must be one of {SUGGESTED_BY}")
+        if self.change is not None:
+            _require_change(self.change)
+        for row in self.resolves:
+            _require_text(row, "Suggestion.resolves entry")
+
+    @property
+    def id(self) -> str:
+        """A stable id from the content, so a preview's choice can be checked at import."""
+        blob = json.dumps(asdict(self), sort_keys=True, allow_nan=False)
+        return hashlib.sha256(blob.encode("utf-8")).hexdigest()[:16]
+
+
+_CHANGE_KEYS = {"component", "name", "attrs"}
+
+
+def _copy_change(change: Any) -> Any:
+    if not isinstance(change, Mapping):
+        return change  # validate() refuses it with a reason
+    out = dict(change)
+    if isinstance(out.get("attrs"), Mapping):
+        out["attrs"] = dict(out["attrs"])
+    return out
+
+
+def _require_change(change: Any) -> None:
+    if not isinstance(change, dict) or set(change) != _CHANGE_KEYS:
+        raise ValueError(
+            f"Suggestion.change must have exactly the keys {sorted(_CHANGE_KEYS)}, got {change!r}"
+        )
+    _require_text(change["component"], "Suggestion.change component")
+    _require_text(change["name"], "Suggestion.change name")
+    attrs = change["attrs"]
+    if not isinstance(attrs, dict) or not attrs:
+        raise ValueError("Suggestion.change attrs must be a non-empty object")
+    for attr, value in attrs.items():
+        _require_text(attr, "Suggestion.change attribute")
+        if value is None or not isinstance(value, (str, int, float, bool)):
+            raise ValueError(
+                f"Suggestion.change value for {attr!r} must be a single value, got {value!r}"
+            )
+        _require_json(value, f"Suggestion.change value for {attr!r}")
 
 
 @dataclass
@@ -171,6 +226,8 @@ class ImportReport:
     assumed: list[Assumed] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
     suggestions: list[Suggestion] = field(default_factory=list)
+    #: Suggestions the user accepted, applied to the network (``apply_suggestions``).
+    applied: list[Suggestion] = field(default_factory=list)
 
     def __post_init__(self) -> None:
         _require_text(self.source_format, "ImportReport.source_format")
@@ -180,6 +237,7 @@ class ImportReport:
         self.assumed = list(self.assumed)
         self.warnings = list(self.warnings)
         self.suggestions = list(self.suggestions)
+        self.applied = list(self.applied)
         self.validate()
 
     def validate(self) -> None:
@@ -197,6 +255,7 @@ class ImportReport:
             (self.unmapped, Unmapped),
             (self.assumed, Assumed),
             (self.suggestions, Suggestion),
+            (self.applied, Suggestion),
         ):
             for item in items:
                 if not isinstance(item, kind):
@@ -208,7 +267,11 @@ class ImportReport:
     def to_dict(self) -> dict[str, Any]:
         """A JSON-ready dict; ``json.dumps(..., allow_nan=False)`` accepts it."""
         self.validate()
-        return asdict(self)
+        out = asdict(self)
+        for key in ("suggestions", "applied"):
+            for item in out[key]:
+                item["resolves"] = list(item["resolves"])
+        return out
 
     @classmethod
     def from_dict(cls, data: Mapping[str, Any]) -> ImportReport:
@@ -220,6 +283,7 @@ class ImportReport:
             assumed=[Assumed(**a) for a in data.get("assumed", [])],
             warnings=data.get("warnings", []),
             suggestions=[Suggestion(**s) for s in data.get("suggestions", [])],
+            applied=[Suggestion(**s) for s in data.get("applied", [])],
         )
 
 
@@ -244,6 +308,82 @@ class ImportResult:
             _require_sidecar_name(name)
             if not isinstance(content, bytes):
                 _require_json(content, f"sidecar {name!r}")
+
+
+def apply_suggestions(result: ImportResult, ids: Sequence[str]) -> None:
+    """
+    Apply the accepted suggestions to ``result``, all or nothing.
+
+    Each id must be a current suggestion's ``id`` with a ``change``. Every
+    change is checked against the network (the component, the name, each
+    attribute a static column whose type fits the value) before any value is
+    set. Then the values are set, each suggestion moves from ``suggestions``
+    to ``applied``, and the report rows it ``resolves`` are dropped. A refusal
+    raises ``ImportFormatError`` and leaves the network and report as they were.
+    """
+    report = result.report
+    by_id = {s.id: s for s in report.suggestions}
+    chosen: list[Suggestion] = []
+    for sid in dict.fromkeys(ids):
+        s = by_id.get(sid)
+        if s is None:
+            raise ImportFormatError(
+                "A chosen suggestion is not one this import makes; preview the files again."
+            )
+        if s.change is None:
+            raise ImportFormatError(
+                f"The suggestion for {s.target} ({s.parameter}) is advice only and cannot be applied."
+            )
+        chosen.append(s)
+    edits = []
+    for s in chosen:
+        component, name = s.change["component"], s.change["name"]
+        try:
+            comp = result.network.components[component]
+        except (KeyError, AttributeError):
+            comp = None
+        if comp is None or comp.name != component:
+            raise ImportFormatError(
+                f"The suggestion for {s.target} names an unknown kind of asset ({component})."
+            )
+        df = comp.static
+        if name not in df.index:
+            raise ImportFormatError(
+                f"The suggestion for {s.target} names {name!r}, which the network does not hold."
+            )
+        for attr, value in s.change["attrs"].items():
+            if attr not in df.columns or not _fits(df[attr].dtype, value):
+                raise ImportFormatError(
+                    f"The suggestion for {s.target} sets {attr!r}, which a "
+                    f"{component} cannot take as {value!r}."
+                )
+            edits.append((df, name, attr, value))
+    for df, name, attr, value in edits:
+        df.loc[name, attr] = value
+    gone = {row for s in chosen for row in s.resolves}
+    report.unmapped = [u for u in report.unmapped if u.source_item not in gone]
+    report.assumed = [
+        a for a in report.assumed if f"{a.asset}: {a.parameter}" not in gone
+    ]
+    picked = {id(s) for s in chosen}
+    report.suggestions = [s for s in report.suggestions if id(s) not in picked]
+    report.applied.extend(chosen)
+
+
+def _fits(dtype: Any, value: Any) -> bool:
+    """Whether ``value`` may go into a column of ``dtype`` unchanged in kind."""
+    kind = getattr(dtype, "kind", "O")
+    if kind == "b":
+        return isinstance(value, bool)
+    if isinstance(value, bool):
+        return False
+    if kind in "iu":
+        return isinstance(value, int)
+    if kind == "f":
+        return isinstance(value, (int, float))
+    if kind == "O":
+        return isinstance(value, str)
+    return False
 
 
 def _require_sidecar_name(name: Any) -> None:

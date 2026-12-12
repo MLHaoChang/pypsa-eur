@@ -987,3 +987,60 @@ def test_unlimited_max_flow_is_listed_once(unit):
     conv = convert(model, {})  # a row listed twice would raise in Ledger.put
     assert conv.network.links.empty
     check_ledger(model, conv)
+
+
+# -- project-io 05: the minimum stable level can be accepted in the preview
+
+
+def test_min_stable_suggestion_applies_to_a_single_generator():
+    rows = [
+        ("Generator", "G", "Max Capacity", 100, "MW"),
+        ("Generator", "G", "Min Stable Factor", 40, "%"),
+    ]
+    conv = convert(bus_gen(rows), {})
+    (s,) = conv.report.suggestions
+    assert s.change == {
+        "component": "Generator",
+        "name": "G",
+        "attrs": {"p_min_pu": 0.4, "committable": True},
+    }
+    # The row it resolves is the one the report lists as not carried.
+    assert s.resolves == ("Generator 'G' (Min Stable Factor)",)
+    assert s.resolves[0] in [u.source_item for u in conv.report.unmapped]
+    result = import_result.ImportResult(conv.network, conv.report)
+    import_result.apply_suggestions(result, [s.id])
+    g = conv.network.generators.loc["G"]
+    assert g["p_min_pu"] == 0.4 and bool(g["committable"])
+    assert conv.report.suggestions == [] and conv.report.applied == [s]
+    assert not unmapped_reason(conv, "Generator 'G' (Min Stable")
+
+
+def test_min_stable_resolves_both_rows_when_both_are_given():
+    rows = [
+        ("Generator", "G", "Max Capacity", 100, "MW"),
+        ("Generator", "G", "Min Stable Factor", 20, "%"),
+        ("Generator", "G", "Min Stable Level", 50, "MW"),
+    ]
+    conv = convert(bus_gen(rows), {})
+    (s,) = conv.report.suggestions
+    assert s.resolves == ("Generator 'G' (Min Stable Factor, Min Stable Level)",)
+    assert s.resolves[0] in [u.source_item for u in conv.report.unmapped]
+
+
+def test_min_stable_of_a_multi_unit_generator_is_advice_only():
+    model = build(
+        [("Node", "A"), ("Generator", "G")],
+        [
+            ("Node", "A", "Voltage", 220, "kV"),
+            ("Generator", "G", "Units", 3, "-"),
+            ("Generator", "G", "Max Capacity", 100, "MW"),
+            ("Generator", "G", "Min Stable Factor", 40, "%"),
+        ],
+        [(("Generator", "G"), ("Node", "A"), "Nodes")],
+    )
+    conv = convert(model, {})
+    (s,) = conv.report.suggestions
+    assert s.change is None and "3 units" in s.why
+    assert s.resolves == ("Generator 'G' (Min Stable Factor)",)
+    assert conv.network.generators.loc["G", "p_min_pu"] == 0
+

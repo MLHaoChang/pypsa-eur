@@ -648,3 +648,161 @@ def test_an_ambiguous_file_names_only_the_importers_that_claim_it(
     with pytest.raises(ImportFormatError) as e:
         ir.for_file(tmp_path / "w.xlsx", specs)
     assert "more than one format (AA file, BB file)" in str(e.value)
+
+
+# -- project-io 05: a suggestion's change, and applying accepted ones
+
+
+def _gen_change(**attrs):
+    return {
+        "component": "Generator",
+        "name": "G1",
+        "attrs": attrs or {"p_min_pu": 0.4, "committable": True},
+    }
+
+
+def _applicable(**over):
+    base = dict(
+        target="G1",
+        parameter="minimum stable level",
+        current=0.0,
+        proposed=0.4,
+        why="Min Stable Factor 40 %",
+        source="PLEXOS Min Stable Factor",
+        confidence="high",
+        change=_gen_change(),
+        resolves=["Generator 'G1' (Min Stable Factor)"],
+    )
+    base.update(over)
+    return Suggestion(**base)
+
+
+def _result(*suggestions):
+    import pypsa
+
+    n = pypsa.Network()
+    n.add("Bus", "b")
+    n.add("Generator", "G1", bus="b", p_nom=100)
+    n.add("Generator", "G2", bus="b", p_nom=50)
+    report = _report(
+        unmapped=[
+            Unmapped("Generator 'G1' (Min Stable Factor)", "needs unit commitment"),
+            Unmapped("Switched shunt 7", "no matching asset type yet"),
+        ],
+        suggestions=list(suggestions),
+    )
+    return ImportResult(network=n, report=report)
+
+
+def test_change_and_resolves_round_trip_through_strict_json():
+    report = _report(suggestions=[_applicable()], applied=[_applicable(target="G2")])
+    data = json.loads(json.dumps(report.to_dict(), allow_nan=False))
+    assert data["suggestions"][0]["resolves"] == ["Generator 'G1' (Min Stable Factor)"]
+    assert ImportReport.from_dict(data) == report
+
+
+def test_old_reports_without_change_or_applied_still_load():
+    data = _report(suggestions=[_suggestion()]).to_dict()
+    del data["applied"]
+    for s in data["suggestions"]:
+        del s["change"], s["resolves"]
+    report = ImportReport.from_dict(data)
+    assert report.applied == [] and report.suggestions[0].change is None
+
+
+def test_suggestion_id_is_stable_and_follows_the_content():
+    assert _applicable().id == _applicable().id
+    assert len(_applicable().id) == 16
+    assert _applicable().id != _applicable(proposed=0.5).id
+    assert _applicable().id != _applicable(change=_gen_change(p_min_pu=0.5)).id
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"component": "Generator", "name": "G1"},
+        {"component": "Generator", "name": "G1", "attrs": {}, "extra": 1},
+        {"component": "", "name": "G1", "attrs": {"p_min_pu": 0.4}},
+        {"component": "Generator", "name": "", "attrs": {"p_min_pu": 0.4}},
+        {"component": "Generator", "name": "G1", "attrs": {}},
+        {"component": "Generator", "name": "G1", "attrs": {"": 1}},
+        {"component": "Generator", "name": "G1", "attrs": {"p_min_pu": None}},
+        {"component": "Generator", "name": "G1", "attrs": {"p_min_pu": [0.4]}},
+        {"component": "Generator", "name": "G1", "attrs": {"p_min_pu": float("nan")}},
+        "Generator G1",
+    ],
+)
+def test_suggestion_refuses_a_bad_change(change):
+    with pytest.raises(ValueError, match="Suggestion.change"):
+        _applicable(change=change)
+
+
+def test_suggestion_refuses_an_empty_resolves_entry():
+    with pytest.raises(ValueError, match="resolves"):
+        _applicable(resolves=[""])
+
+
+def test_apply_sets_the_values_and_moves_the_suggestion():
+    s, other = _applicable(), _applicable(target="G2", change=None, resolves=[])
+    result = _result(s, other)
+    ir.apply_suggestions(result, [s.id])
+    g = result.network.generators.loc["G1"]
+    assert g["p_min_pu"] == 0.4 and bool(g["committable"]) is True
+    assert result.network.generators.loc["G2", "p_min_pu"] == 0.0
+    assert result.report.applied == [s]
+    assert result.report.suggestions == [other]
+    assert [u.source_item for u in result.report.unmapped] == ["Switched shunt 7"]
+
+
+def test_apply_drops_a_resolved_assumed_row():
+    s = _applicable(resolves=["Line 1-2: Thermal rating"])
+    result = _result(s)
+    ir.apply_suggestions(result, [s.id])
+    assert [a.asset for a in result.report.assumed] == ["Line 2-3"]
+
+
+def test_apply_with_no_ids_changes_nothing():
+    s = _applicable()
+    result = _result(s)
+    before = result.report.to_dict()
+    ir.apply_suggestions(result, [])
+    assert result.report.to_dict() == before
+    assert result.network.generators.loc["G1", "p_min_pu"] == 0.0
+
+
+def test_a_repeated_id_applies_once():
+    s = _applicable()
+    result = _result(s)
+    ir.apply_suggestions(result, [s.id, s.id])
+    assert result.report.applied == [s]
+
+
+@pytest.mark.parametrize(
+    "bad, match",
+    [
+        (dict(change=None), "advice only"),
+        (dict(change={"component": "Nope", "name": "G1", "attrs": {"x": 1}}), "unknown kind"),
+        (dict(change={"component": "generators", "name": "G1", "attrs": {"p_nom": 1}}), "unknown kind"),
+        (dict(change={"component": "Generator", "name": "G9", "attrs": {"p_nom": 1}}), "does not hold"),
+        (dict(change=_gen_change(no_such_attr=1.0)), "cannot take"),
+        (dict(change=_gen_change(committable=1)), "cannot take"),
+        (dict(change=_gen_change(p_min_pu=True)), "cannot take"),
+        (dict(change=_gen_change(p_min_pu="0.4")), "cannot take"),
+        (dict(change=_gen_change(carrier=3)), "cannot take"),
+    ],
+)
+def test_apply_refuses_and_leaves_everything_as_it_was(bad, match):
+    good = _applicable(target="G2", change={"component": "Generator", "name": "G2", "attrs": {"p_nom": 60}})
+    s = _applicable(**bad)
+    result = _result(good, s)
+    before = result.report.to_dict()
+    with pytest.raises(ImportFormatError, match=match):
+        ir.apply_suggestions(result, [good.id, s.id])
+    assert result.report.to_dict() == before
+    assert result.network.generators.loc["G2", "p_nom"] == 50
+
+
+def test_apply_refuses_an_id_the_import_does_not_make():
+    result = _result(_applicable())
+    with pytest.raises(ImportFormatError, match="preview the files again"):
+        ir.apply_suggestions(result, ["0" * 16])
