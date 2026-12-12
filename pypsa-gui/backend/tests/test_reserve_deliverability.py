@@ -21,14 +21,17 @@ from models.schemas import SolverConfigSchema
 from services.reliability_goal import goal_free_config, invalid_goal_fields
 from services.solver import scuc
 from services.solver.operating_reserve import (
+    ROW_FAST,
+    _product_block,
     _wrap_with_operating_reserve,
+    add_rows,
     operating_reserve_result,
     products_of,
     shares_of,
 )
 from services.solver_service import SolverConfig, build_lp_chain
 
-from tests.test_homer_operating_reserve import _mixed_fleet
+from tests.test_homer_operating_reserve import _mixed_fleet, _terms
 
 FIELDS = (
     "reserve_fast_share",
@@ -666,3 +669,151 @@ def test_a_batterys_fast_mw_never_also_cover_the_loss():
     )
     assert status == "ok"
     assert n.generators.p_nom_opt["slow"] == pytest.approx(60.0, abs=1e-6)
+
+
+# ── mutation follow-ups: settings parsing, rows and the product block's slack rule ─────────────
+
+
+def test_a_boolean_fast_share_is_not_a_share():
+    assert [pr.key for pr in products_of({"reserve_fast_share": True})] == ["spinning"]
+
+
+def test_a_fast_share_above_one_adds_no_fast_product():
+    assert [pr.key for pr in products_of({"reserve_fast_share": 1.5})] == ["spinning"]
+
+
+@pytest.mark.parametrize("bad", [float("inf"), 0.0])
+def test_a_non_positive_or_infinite_response_or_duration_falls_back_to_the_default(bad):
+    spin, fast = products_of(
+        {
+            "reserve_fast_share": 0.5,
+            "reserve_spinning_response_min": bad,
+            "reserve_spinning_duration_min": bad,
+            "reserve_fast_response_s": bad,
+            "reserve_fast_duration_min": bad,
+        }
+    )
+    assert (spin.response_min, spin.duration_h) == (10.0, 1.0)
+    assert fast.response_min == pytest.approx(10 / 60)
+    assert fast.duration_h == pytest.approx(10 / 60)
+    assert spin.assumed == fast.assumed == ("response_s", "duration_min")
+
+
+def test_add_rows_without_products_builds_the_spinning_row():
+    n = _master_fixture()
+    n.optimize.create_model()
+    add_rows(n, n.snapshots, (0.3, 0.1, 0.2))
+    assert "operating_reserve" in n.model.constraints
+    assert ROW_FAST not in n.model.constraints
+
+
+def test_the_fast_row_takes_its_share_of_the_pv_term_and_of_the_load_term():
+    n = pypsa.Network()
+    n.set_snapshots(pd.date_range("2030-01-01", periods=2, freq="h"))
+    for c in ("solar", "diesel"):
+        n.add("Carrier", c)
+    n.add("Bus", "ac", carrier="AC")
+    n.add("Load", "site", bus="ac", p_set=10.0)
+    n.add("Generator", "pv", bus="ac", carrier="solar", p_nom=30.0, p_max_pu=0.5)
+    n.add(
+        "Generator",
+        "ext",
+        bus="ac",
+        carrier="diesel",
+        p_nom_extendable=True,
+        capital_cost=1_000.0,
+        marginal_cost=250.0,
+    )
+    n.optimize.create_model()
+    cfg = {
+        "reserve_share_load": 0.2,
+        "reserve_share_pv": 0.3,
+        "reserve_fast_share": 0.5,
+    }
+    _fn(n, cfg)(n, n.snapshots)
+    t = n.snapshots[0]
+    terms, rhs, sign = _terms(n.model, ROW_FAST, t)
+    assert sign == ">=" and rhs == pytest.approx(0.5 * 0.2 * 10.0)
+    assert terms == pytest.approx(
+        {
+            ("Generator-p", "pv"): -0.5 * 0.3,
+            ("Generator-p", "ext"): -1.0,
+            ("Generator-p_nom", "ext"): 1.0,
+        }
+    )
+
+
+def test_a_committable_extendable_ramped_unit_is_capped_by_its_solved_size():
+    # p_nom 1 is only the starting size; g is built to p_nom_max 8, so it ramps 8·0.3·10/60 = 0.4 per hour step.
+    n = _ramped("both", steps_h=(1.0, 1.0, 1.0))
+    n.generators.loc["g", "p_nom"] = 1.0
+    n = _optimize(n, {"reserve_share_load": 1.0})
+    assert n.generators.p_nom_opt["g"] == pytest.approx(P_NOM, abs=1e-6)
+    assert n.generators.p_nom_opt["dear"] == pytest.approx(LOAD - 0.4, abs=1e-6)
+
+
+def test_an_offline_committable_ramped_unit_holds_nothing_in_either_product():
+    # Every cap of a committable ramped unit is scaled by its status, so status 0 holds 0 in both products.
+    n = _ramped("committable", steps_h=(1.0, 1.0, 1.0))
+    n.optimize.create_model()
+    _fn(n, {"reserve_share_load": 1.0, "reserve_fast_share": 1.0})(n, n.snapshots)
+    t = n.snapshots[1]
+    for tag, response_min in (("", 10.0), ("-fast", 10.0 / 60)):
+        h = (f"operating_reserve{tag}-Generator-ramped", "g")
+        terms, rhs, sign = _terms(
+            n.model, f"operating_reserve{tag}-Generator-ramped-status", t, "g"
+        )
+        assert (rhs, sign) == (0.0, "<=")
+        assert terms == pytest.approx(
+            {h: 1.0, ("Generator-p", "g"): 1.0, ("Generator-status", "g"): -P_NOM}
+        )
+        terms, rhs, sign = _terms(
+            n.model, f"operating_reserve{tag}-Generator-ramped-ramp-status", t, "g"
+        )
+        assert (rhs, sign) == (0.0, "<=")
+        assert terms == pytest.approx(
+            {h: 1.0, ("Generator-status", "g"): -P_NOM * RAMP * response_min / 60}
+        )
+
+
+def test_an_offline_committable_extendable_ramped_unit_holds_nothing():
+    # The status row caps h + p at status·p_nom_max (not the starting p_nom): status 0 holds 0.
+    n = _ramped("both", steps_h=(1.0, 1.0, 1.0))
+    n.generators.loc["g", "p_nom"] = 1.0
+    n.optimize.create_model()
+    _fn(n, {"reserve_share_load": 1.0, "reserve_fast_share": 1.0})(n, n.snapshots)
+    t = n.snapshots[1]
+    for tag in ("", "-fast"):
+        terms, rhs, sign = _terms(
+            n.model, f"operating_reserve{tag}-Generator-ramped-max-status", t, "g"
+        )
+        assert (rhs, sign) == (0.0, "<=")
+        assert terms == pytest.approx(
+            {
+                (f"operating_reserve{tag}-Generator-ramped", "g"): 1.0,
+                ("Generator-p", "g"): 1.0,
+                ("Generator-status", "g"): -P_NOM,
+            }
+        )
+
+
+def test_an_extendable_ramped_units_reserve_is_capped_by_its_available_share():
+    # p_max_pu 0.5 of p_nom_opt 6 less p 2: g holds at most 1, so dear holds the other 1 of the 2 MW need. The
+    # ramp (6·10/60 = 1 p.u.) does not bind.
+    n = _ramped("extendable", ramp=6.0, steps_h=(1.0, 1.0, 1.0))
+    n.generators.loc["g", ["p_max_pu", "p_nom_max"]] = [0.5, 6.0]
+    cfg = {"reserve_share_load": 1.0}
+    n = _optimize(n, cfg)
+    assert n.generators.p_nom_opt["g"] == pytest.approx(6.0, abs=1e-6)
+    assert n.generators.p_nom_opt["dear"] == pytest.approx(1.0, abs=1e-6)
+
+
+def test_the_fast_block_binds_only_when_held_is_within_slack_of_its_share():
+    fast = products_of({"reserve_fast_share": 0.5})[1]
+    sns = pd.date_range("2030-01-01", periods=3, freq="h")
+    req = pd.Series([4.0, 4.0, 0.0], index=sns)  # fast need 0.5·4 = 2, 2 and 0
+    held = pd.Series([0.5 * 2.0, 1.5 * 2.0, 0.0], index=sns)
+    out = _product_block(fast, req, held)
+    assert [r["binding"] for r in out["per_snapshot"]] == [True, False, False]
+    assert out["binding"] == [out["per_snapshot"][0]["snapshot"]]
+    assert [r["required_mw"] for r in out["per_snapshot"]] == [2.0, 2.0, 0.0]
