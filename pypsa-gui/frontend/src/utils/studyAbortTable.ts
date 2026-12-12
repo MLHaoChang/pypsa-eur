@@ -1,6 +1,6 @@
 // Where each study is stopped (template-e2e 59 item 3). The backend owns the
 // table (`STUDY_ABORT_PATHS` in services/project_context.py) and writes it to
-// `test/fixtures/studyAbortTable.generated.json`; `studyAbortTable.test.ts`
+// `test/fixtures/studyAbortTable.generated.json`; `stopRunningStudy.test.ts` ("the abort table")
 // holds this copy equal to that file, and the backend suite holds the file
 // equal to the backend table and every path to a mounted route.
 import type { RunningStudyRow } from '../api/simulation'

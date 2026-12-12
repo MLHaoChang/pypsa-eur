@@ -158,6 +158,30 @@ def test_a_record_with_no_stop_event_reads_not_running(
         assert _idle(_get(client)) == IDLE
 
 
+def test_a_finished_record_that_keeps_its_stop_event_is_not_listed(
+    client, install_network, session_state
+):
+    # Mutant review (T8): a done study's record keeps its stop_event, and
+    # must never read as running (nor be "stopped" again by a switch).
+    from tests.test_adequacy_study_swap_guard import _network
+
+    install_network(_network())
+    state = session_state(client)
+    done = threading.Thread(target=lambda: None, daemon=True)
+    done.start()
+    done.join(timeout=5)
+    state["margin_loop"] = {
+        "status": "done",
+        "thread": done,
+        "stop_event": threading.Event(),
+        "error": None,
+    }
+    try:
+        assert _idle(_get(client)) == IDLE
+    finally:
+        state.pop("margin_loop", None)
+
+
 class _Unreadable(dict):
     def get(self, *a, **kw):
         raise RuntimeError("torn record")
