@@ -121,7 +121,10 @@ def study_basis_changed(project_dir, basis) -> bool | None:
         now = study_basis(project_dir)
     except OSError:
         return None
-    if STUDY_BASIS_UNREADABLE in basis.values() or STUDY_BASIS_UNREADABLE in now.values():
+    if (
+        STUDY_BASIS_UNREADABLE in basis.values()
+        or STUDY_BASIS_UNREADABLE in now.values()
+    ):
         return None
     return now != basis
 
