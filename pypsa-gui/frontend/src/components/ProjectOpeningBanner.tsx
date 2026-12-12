@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { useUIStore } from '../store/uiStore'
 import { retryOpen } from '../hooks/useProjectDeepLink'
+import { AbortAndSwitchButton } from '../utils/studySwitchToast'
 
 // Quick opens finish before this and never show the strip (no flicker).
 export const OPENING_STRIP_DELAY_MS = 2000
@@ -33,6 +34,10 @@ export default function ProjectOpeningBanner() {
         <div className="flex-1 text-[11px] text-red-500">Could not open {name}. {failure.message}</div>
         <button type="button" onClick={() => void retryOpen(qc)}
                 className="rounded border border-border px-2 py-0.5 text-[11px] text-text hover:bg-border/40">Retry</button>
+        {failure.study && (
+          <AbortAndSwitchButton retry={() => retryOpen(qc)} label={failure.study}
+            className="rounded border border-border px-2 py-0.5 text-[11px] text-text hover:bg-border/40" />
+        )}
         <button type="button" aria-label="Dismiss" onClick={() => useUIStore.getState().setOpenFailure(null)}
                 className="px-1 text-[11px] text-muted">×</button>
       </div>

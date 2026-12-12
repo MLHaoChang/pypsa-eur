@@ -304,9 +304,6 @@ def _fmea(run) -> ViewData | None:
         notes.append(f"Contingency sweep: {p['sweep_status']}.")
     if p.get("sweep_error"):
         notes.append(f"Sweep error: {p['sweep_error']}.")
-    if p.get("sweep_base_restored") is False:
-        notes.append("The sweep's closing base re-solve failed: the network is still on its "
-                     "last contingency.")
     tables = [Table("Failure modes", "", frame, labels=len(_FMEA_LABELS))]
     if fmeca_table is not None:
         tables.append(fmeca_table)

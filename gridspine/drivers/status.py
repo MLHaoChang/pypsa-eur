@@ -77,6 +77,15 @@ def _n_selected(outdir: Path):
         return None
 
 
+def _is_progress_file(name: str) -> bool:
+    """The progress pair, or the temp file `Progress._write` leaves if a kill
+    lands mid-write (`<name>.<random>.tmp`): part of the pair, not an artifact."""
+    return name in (PROGRESS_RUN, PROGRESS_RECORD) or any(
+        name.startswith(base + ".") and name.endswith(".tmp")
+        for base in (PROGRESS_RUN, PROGRESS_RECORD)
+    )
+
+
 def _live_record(outdir: Path) -> dict:
     """The running run's live `progress.json`, or `{}`.
 
@@ -164,9 +173,18 @@ def stage_status(outdir, inputs: dict | None = None) -> dict:
     # A directory with nothing in it has not started; one with any artifact has.
     # Without this the first stage would read `running` for a study that was
     # only ever created — the difference the UI shows as a queued job.
-    started = outdir.is_dir() and any(outdir.iterdir())
-
+    #
+    # The progress pair (`progress.run`, `progress.json`) is written as a run
+    # begins, so it counts as started only while the record is live: a run that
+    # just began reads `running`. A hard kill (project-io 13) leaves the pair
+    # behind with a stopped heartbeat; `_live_record` — the one test of
+    # liveness — then says it is dead, and the pair alone must not make the
+    # study read as started (project-io 14).
     live = _live_record(outdir)
+    started = outdir.is_dir() and (
+        bool(live) or any(not _is_progress_file(f.name) for f in outdir.iterdir())
+    )
+
     stages, blocked = {}, False
     for stage in STAGES:
         complete, done, total = signals[stage]

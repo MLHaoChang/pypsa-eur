@@ -654,7 +654,8 @@ def _profiles_mutate(scenario: dict):
 
 def run_class_c_sweep(network, lock, cfg, scenarios: list[dict], *,
                       log_queue=None, final_state_update=None,
-                      stop_event=None) -> tuple[list[dict], dict]:
+                      stop_event=None,
+                      restore_base: bool = True) -> tuple[list[dict], dict]:
     """
     Class-C rows via the shared driver. occurrence = the scenario's
     empirical ``frequency_per_year``; severity = ΔEUE × VoLL per event;
@@ -671,6 +672,9 @@ def run_class_c_sweep(network, lock, cfg, scenarios: list[dict], *,
     * parametric → ``occurrence_basis="scenario:parametric"``
     * profiles (complete) → ``occurrence_basis="scenario:profiles"``
     * profiles incomplete → status ``profiles_incomplete`` (not solved)
+
+    ``restore_base=False`` is `run_contingency_sweep`'s: ONLY for a caller
+    that passes a private copy (the FMEA sweep runner, template-e2e 59).
     """
     from services.adequacy.sweep import run_contingency_sweep
 
@@ -758,7 +762,8 @@ def run_class_c_sweep(network, lock, cfg, scenarios: list[dict], *,
 
     swept = run_contingency_sweep(
         network, lock, cfg, contingencies, stop_event=stop_event,
-        log_queue=log_queue, final_state_update=final_state_update)
+        log_queue=log_queue, final_state_update=final_state_update,
+        restore_base=restore_base)
     for c in contingencies:
         # Phase 12e: aborted sweep carries only what it reached.
         res = swept["contingencies"].get(c["id"])

@@ -148,7 +148,7 @@ POST   /api/memory/items/{item_id}/{action}  none personal assistant memory
 POST   /api/memory/parameters  none personal assistant memory
 POST   /api/memory/suggestions/{item_id}/preview  none personal assistant memory
 POST   /api/model-import/import  none creates a new project the caller owns
-POST   /api/model-import/preview  none parses uploads, writes nothing
+POST   /api/model-import/preview  none parses uploads; keeps a per-user 30 min preview copy, no project data
 PATCH  /api/network/_bulk  write active
 POST   /api/network/buses  write active
 DELETE /api/network/buses/{name}  write active

@@ -17,8 +17,16 @@ from pydantic import BaseModel as _BaseModel
 from models.schemas import Finite as _Finite
 from services.pypsa_service import PyPSAService
 from services.adequacy.link_supply import nothing_to_sample
+from services.adequacy.private_study import (
+    FRESHNESS_KEY,
+    FRESHNESS_STUDY_BASIS,
+    write_if_current,
+)
 
 logger = logging.getLogger("pypsa_gui.results")
+
+# The study slot this runner publishes its record under (K3).
+KEY = "mc"
 
 
 class McElccAsset(_BaseModel):
@@ -145,6 +153,13 @@ def start_mc(
         # LC-37: the edit counter of the network this snapshot reads, as the
         # EH study keeps it; `edited_since_study` compares it.
         network_revision = dirty_state.revision()
+        # template-e2e 59 (2): and the solve sidecars this network goes with,
+        # snapshotted in the same hold, as the freshness basis the record
+        # carries (`study_state.edited_since`); the snapshot itself is not
+        # needed past the hold.
+        study_ctx = PyPSAService.get_active_context()
+        project_dir = getattr(study_ctx, "storage_dir", None)
+        sidecar_basis = _sidecar_basis(project_dir)
         vre_names = [nm for kind, nm in assets if kind == "vre"]
         # Walkthrough asset-investment 01: the goal's LOLE on this horizon,
         # by the loops' one conversion, for the verdict the result carries.
@@ -262,6 +277,9 @@ def start_mc(
     record: dict = {"status": "running", "result": None, "error": None,
                     "goal_sources": goal_sources,
                     "network_revision": network_revision,
+                    "project_dir": project_dir,
+                    "sidecar_digests": sidecar_basis,
+                    FRESHNESS_KEY: FRESHNESS_STUDY_BASIS,
                     "started_at": time.time(), "thread": None,
                     "stop_event": stop_event}
 
@@ -305,7 +323,8 @@ def start_mc(
                     # KeyError from the sampler cannot be mislabelled as a
                     # missing asset — and so the message names WHICH asset.
                     msg = str(exc.args[0]) if exc.args else str(exc)
-                    record.update(
+                    write_if_current(
+                        study_ctx, KEY, record,
                         status="failed", result=None, finished_at=time.time(),
                         error=f"unknown ELCC asset {name!r} "
                               f"(kind {kind!r}): {msg}")
@@ -318,7 +337,8 @@ def start_mc(
                     snapshot_fingerprint=snapshot_fp, seed=seed, draws=draws,
                     cov_target=cov_target, baseline=metrics, baseline_key=key,
                     stop_event=stop_event, grid_side=grid_side)
-            record.update(
+            write_if_current(
+                study_ctx, KEY, record,
                 status="aborted" if stop_event.is_set() else "done",
                 error=None, finished_at=time.time(),
                 result={
@@ -398,8 +418,9 @@ def start_mc(
                     "ram_note": RAM_NOTE,
                 })
         except Exception as exc:                              # noqa: BLE001
-            record.update(status="failed", result=None, error=str(exc),
-                          finished_at=time.time())
+            write_if_current(study_ctx, KEY, record, status="failed",
+                             result=None, error=str(exc),
+                             finished_at=time.time())
 
     # The loops' pattern: the record is already closed over; Phase 12e adds
     # the request's context (a bare Thread does not inherit the ContextVar the
@@ -412,6 +433,31 @@ def start_mc(
     return {"status": "running", "draws": draws, "seed": seed, "goal_sources": goal_sources,
             "cov_target": cov_target, "elcc_assets": len(assets),
             "elcc_portfolio": want_portfolio}
+
+
+def _sidecar_basis(project_dir) -> dict | None:
+    """The `front_runner.study_basis` of a snapshot of ``project_dir``'s solve
+    sidecars (None for an unsaved project); the snapshot is removed."""
+    import shutil
+
+    from services.adequacy import front_runner
+
+    try:
+        snap, _digests = front_runner._snapshot_sidecars(project_dir)
+    except OSError:
+        # No basis rather than a refused MC: a marked record without one
+        # reads unknown, never fresh (GK A K5).
+        logger.warning("mc: the sidecar snapshot failed", exc_info=True)
+        return None
+    if not snap:
+        return None
+    try:
+        return front_runner.study_basis(snap)
+    except OSError:
+        logger.warning("mc: the sidecar basis could not be read", exc_info=True)
+        return None
+    finally:
+        shutil.rmtree(snap, ignore_errors=True)
 
 
 def _goal_block(metrics: dict, target: dict, target_horizon) -> dict | None:

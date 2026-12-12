@@ -138,6 +138,10 @@ def clear_stale_staging(max_age_seconds: float = STALE_STAGING_SECONDS) -> None:
                 shutil.rmtree(p, ignore_errors=True)
         except OSError:
             continue
+    # S3: the assistant's copies of previews expire much sooner (30 min).
+    from services import model_import_previews
+
+    model_import_previews.clear_stale()
 
 
 @dataclass

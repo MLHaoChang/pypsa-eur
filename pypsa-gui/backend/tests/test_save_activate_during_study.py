@@ -77,7 +77,10 @@ def _assert_study_refusal(r, key):
     assert isinstance(detail, dict), detail
     assert detail["error_kind"] == "study_in_flight"
     assert detail["study"] == key
-    assert STUDY_LABELS[key] in detail["message"]
+    # The #2604 form (template-e2e 59 (2), UX): the label opens the sentence.
+    label = STUDY_LABELS[key]
+    assert detail["message"].startswith(
+        f"{label[:1].upper()}{label[1:]} is running on this project."), detail
     assert "abort" in detail["message"].lower()
 
 

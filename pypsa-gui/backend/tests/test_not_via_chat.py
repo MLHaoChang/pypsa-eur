@@ -75,7 +75,7 @@ def test_the_issue_rows_are_declared():
         'dc_operational_gap': ('manual', 'results'), 'results_headline_strip': ('manual', 'results'),
         'library_uploads_and_tariff_edit': ('manual', 'library'),
         'power_trace_spectrum': ('unbuilt', None),
-        'model_import': ('unbuilt', None),  # project-io 04; chat in issue 05 or later
+        'model_import': ('unbuilt', None),  # project-io 04; 05 S3 reads a preview (read_import_preview), never imports
         'parameter_catalogue': ('unbuilt', None),  # expert-catalogue 01a; the guide pages (find_parameter took the catalogue, 05)
         'import_range_flags': ('unbuilt', None),  # expert-catalogue 01a-3b (not_via_chat.d/)
         'report_comment_revisions': ('out of chat', None),  # 07g: the report viewer writes them
@@ -101,6 +101,7 @@ def test_the_issue_rows_are_declared():
         'admin_invite_link_revoke': ('out of chat', None),  # accounts-onboarding 02 (not_via_chat.d/)
         'assumed_values_network_wide': ('unbuilt', None),  # expert-catalogue 04c (not_via_chat.d/)
         'cover_the_loss_of_a_unit_result': ('unbuilt', None),  # DC chain 22 B (not_via_chat.d/); issue 22b
+        'stop_study_before_switch': ('out of chat', None),  # te 59 item 3 (not_via_chat.d/)
         'fmeca_workbook': ('manual', None),  # DC chain 38 (not_via_chat.d/): get_fmeca links it
     }
     assert 'grid_code_publish' not in entries  # GRIDCODE-CHAT-1: chat tools behind a card
@@ -328,3 +329,45 @@ def test_finding_a_parameter_is_not_refused_as_a_guide_page(discovery, goal):
 def test_a_guide_page_ask_is_refused(discovery, goal):
     out = chat_tools.find_capabilities(goal)
     assert _GUIDE_PAGES_TITLE in [e['title'] for e in out.get('not_via_chat', [])]
+
+
+# project-io 05 S3 (R8): the model-import entry needs an ask to import; its guard
+# touches no other entry, with or without an import word in the goal.
+@pytest.mark.parametrize('goal,entry_id', [
+    ('Import my PLEXOS model', 'model_import'), ('Load my PSS/E case into a project', 'model_import'),
+    ('Create a user account for my colleague', 'admin_users_and_orgs'),
+    ('Open the solve queue and pause it', 'solve_queue_instance_controls'),
+    ('Pause the solve queue', 'solve_queue_instance_controls'),
+])
+def test_the_model_import_guard_touches_no_other_entry(discovery, goal, entry_id):
+    from services.not_via_chat import NOT_VIA_CHAT
+
+    expected = next(e for e in NOT_VIA_CHAT if e['id'] == entry_id)
+    assert chat_tools.find_capabilities(goal)['not_via_chat'][0]['title'] == expected['title']
+
+
+@pytest.mark.parametrize('goal', [
+    'Explain the PLEXOS gaps', 'What did my PSS/E preview not carry?',
+    # GK B R8 on #2664: an import word in a question about the import is not an ask to import.
+    'Why did my PLEXOS import leave the relay unmapped?', 'Explain what importing this PLEXOS model will drop',
+])
+def test_a_model_file_noun_alone_is_not_refused(discovery, goal):
+    assert 'not_via_chat' not in chat_tools.find_capabilities(goal)
+
+
+def test_a_model_noun_with_neither_an_import_nor_an_explain_word_is_not_the_import_refusal(discovery):
+    out = chat_tools.find_capabilities('Compare my PLEXOS and PowerFactory models')
+    assert 'Model import (PSS/E, PowerFactory, PLEXOS)' not in [e['title'] for e in out.get('not_via_chat', [])]
+
+
+@pytest.mark.parametrize('goal, hit', [
+    ('What is the fastest way to import my PLEXOS model?', True),
+    ('Which button imports my PSS/E case?', True),
+    ('What will importing my PLEXOS model leave unmapped?', False),
+    ('Why does importing my PLEXOS model take so long?', False),
+    ('Import my PLEXOS model even if it has warnings', True),
+])
+def test_a_what_lead_exempts_only_a_question_about_what_the_import_leaves_out(discovery, goal, hit):
+    # GK B R8 on #2664: what/which also lead how-tos; only an explain word makes them explain asks.
+    titles = [e['title'] for e in chat_tools.find_capabilities(goal).get('not_via_chat', [])]
+    assert ('Model import (PSS/E, PowerFactory, PLEXOS)' in titles) is hit

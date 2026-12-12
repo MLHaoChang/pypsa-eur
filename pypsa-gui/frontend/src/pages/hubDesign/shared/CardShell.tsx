@@ -10,7 +10,6 @@ import type { HubStep } from '../hubDesignStore'
 import { useHubDesignStore } from '../hubDesignStore'
 import { useUIStore } from '../../../store/uiStore'
 import { useTerm } from './Term'
-import { LIVE_STUDY_EDIT, useLiveStudyRunning } from '../../../hooks/useLiveStudyRunning'
 import { useChatReadiness } from '../../../hooks/useChatProfiles'
 import { useReliabilityGoal } from '../../../hooks/useReliabilityGoal'
 
@@ -69,8 +68,6 @@ export function DelegateButton({ testId, text, display, label = 'Let the assista
   )
 }
 
-const EDIT_STEPS = new Set<HubStep>(['site', 'goal', 'improve'])
-
 const STEP_NAME: Record<HubStep, string> = {
   start: 'Start', site: 'Site', goal: 'Goal', results: 'Results', improve: 'Improve',
 }
@@ -91,12 +88,6 @@ export function CardShell({ step, testId, title, next, intro: introOverride, chi
   const intro = introOverride ?? stepIntro
   const { archetype } = useReliabilityGoal()
   const setStep = useHubDesignStore(s => s.setStep)
-  // A1-FE: the steps whose footer request edits the network (Site fixes the
-  // gaps, Improve applies a recommendation) and Goal (its VOLL fix) wait
-  // while a risk check re-solves the live network; the note says why.
-  const edits = EDIT_STEPS.has(step)
-  const liveStudy = useLiveStudyRunning(edits)
-  const footerEdits = step === 'site' || step === 'improve'
   return (
     <section data-testid={testId}
       className="flex flex-col gap-4 rounded-lg border border-border bg-panel p-5">
@@ -105,13 +96,9 @@ export function CardShell({ step, testId, title, next, intro: introOverride, chi
         <p className="text-[12px] text-muted leading-relaxed">{intro}</p>
       </header>
       <div className="flex flex-col gap-4">{children}</div>
-      {liveStudy && (
-        <p data-testid="hub-live-study-note" className="text-[12px] text-warn">{LIVE_STUDY_EDIT}</p>
-      )}
       <footer className="flex flex-wrap items-center gap-2 border-t border-border/60 pt-3">
         <AskButton testId={`hub-ask-${step}`} text={footerAskText(step)} />
-        <DelegateButton testId={`hub-delegate-${step}`} text={footerDelegateText(step, archetype)}
-          disabled={footerEdits && liveStudy} disabledTitle={LIVE_STUDY_EDIT} />
+        <DelegateButton testId={`hub-delegate-${step}`} text={footerDelegateText(step, archetype)} />
         {next && (
           <button type="button" data-testid={`hub-next-${step}`}
             onClick={() => setStep(next, { user: true })}

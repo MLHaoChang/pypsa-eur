@@ -1,0 +1,1 @@
+* Feat(pypsa-gui): Deleting the open project now stops any study running on it, not only the Guided study, and waits until it has stopped; switching away during a study other than the Guided one names the study and offers "Abort and switch"; the Guided Run card says "Aborting study…" while an abort is pending. New read-only route `GET /api/results/running_study`.

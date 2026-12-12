@@ -208,6 +208,23 @@ it('shows the sweep as running and surfaces its error', async () => {
   expect(await screen.findByText(/exceeds the sweep budget of 20/)).toBeTruthy()
 })
 
+// template-e2e 59 (2): the sweep runs on a copy, so an edit during it is
+// allowed; once it finishes, its rows read "Out of date" through ResultState
+// when the backend says the project changed since it started.
+it('a finished sweep edited since reads Out of date; a current one does not', async () => {
+  vi.mocked(resultsApi.getFmeaModes).mockResolvedValue({
+    per_mode: [COMPUTED], source: 'live', sweep_status: 'done', edited_since_sweep: true })
+  renderTab()
+  const box = await screen.findByTestId('fmea-sweep-out-of-date')
+  expect(box.textContent).toContain('Out of date')
+  cleanup()
+  vi.mocked(resultsApi.getFmeaModes).mockResolvedValue({
+    per_mode: [COMPUTED], source: 'live', sweep_status: 'done', edited_since_sweep: false })
+  renderTab()
+  await screen.findByText('g1')
+  expect(screen.queryByTestId('fmea-sweep-out-of-date')).toBeNull()
+})
+
 // Whole-branch review, M11: a refused sweep start showed axios' generic
 // "Request failed with status code 409" beside the interceptor's real detail;
 // the toast now carries the backend's own sentence, as the other panels do.
@@ -277,35 +294,17 @@ it('says a stopped sweep is stopped, and says it only then', async () => {
   expect(note).toMatch(/absent, not harmless/i)
 })
 
-// ★ Bite: drop either notice. A sweep whose closing re-solve failed leaves the
-// network on the last contingency while this table describes another plan, and
-// the `true`-but-not-optimal case is the one a bare boolean cannot express.
-// ★ Bite: drop the notice, or drop the solver's word from its copy. A sweep
-// whose closing re-solve did not put the plan back leaves the network on the
-// last contingency while this table describes another plan.
-//
-// The tab does NOT decide what counts as restored — `sweep_base_restored` is
-// the backend's judgement, made on the termination condition, because
-// `SolverStatus.ok` also covers `time_limit` and `suboptimal`. This tab used
-// to re-derive that reading for itself and get it wrong (review finding S1),
-// which is why both a raised restore and a time-limited one are checked here
-// through the SAME flag.
-it('warns, with the solver\'s word, when the plan was not put back', async () => {
+// template-e2e 59 (GK A (53) @15a43dfb ask 1): the sweep runs on a private
+// copy and never touches the user's network, so no record (not even one
+// written before the copy, with `sweep_base_restored: false`) may say the
+// network "is on the last contingency".
+it('never says the network was left on a contingency', async () => {
+  vi.mocked(resultsApi.getFmeaModes).mockResolvedValue({
+    per_mode: [COMPUTED], sweep_status: 'done', sweep_error: null,
+    sweep_base_restored: false, sweep_base_restore_status: 'time_limit' })
   renderTab()
   await screen.findByText('g1')
-  expect(screen.queryByTestId('sweep-not-restored')).toBeNull()
-  cleanup()
-
-  for (const word of ['raised: boom', 'time_limit', 'infeasible']) {
-    vi.mocked(resultsApi.getFmeaModes).mockResolvedValue({
-      per_mode: [COMPUTED], sweep_status: 'done', sweep_error: null,
-      sweep_base_restored: false, sweep_base_restore_status: word })
-    renderTab()
-    const note = (await screen.findByTestId('sweep-not-restored')).textContent ?? ''
-    expect(note).toMatch(/did not restore your plan/i)
-    expect(note).toContain(word)
-    cleanup()
-  }
+  expect(document.body.textContent).not.toMatch(/last contingency|did not restore/i)
 })
 
 it('lists the stress scenarios read-only and links to Scenarios & optimisation, where they are edited', async () => {

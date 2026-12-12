@@ -106,6 +106,7 @@ from services.solver.renewable_fraction import (
     target_of as _rf_target_of,
 )
 from services.solver.operating_reserve import (
+    PRODUCT_FIELDS as _OR_PRODUCT_FIELDS,
     SHARES as _OR_SHARES,
     _wrap_with_operating_reserve,
     shares_of as _or_shares_of,
@@ -260,6 +261,15 @@ class SolverConfig:
     reserve_share_load: float | None = None
     reserve_share_pv: float | None = None
     reserve_share_wind: float | None = None
+    # Reserve products (DC study chain 23): the fast product's share of the
+    # requirement (None/0 = no fast row), and the response time and sustain
+    # duration of each product (None = 10 s / 10 min for fast, 10 min / 60 min
+    # for spinning), `operating_reserve.products_of`.
+    reserve_fast_share: float | None = None
+    reserve_fast_response_s: float | None = None
+    reserve_fast_duration_min: float | None = None
+    reserve_spinning_response_min: float | None = None
+    reserve_spinning_duration_min: float | None = None
     # ── Generator-contingency SCUC (DC study chain 22) ────────────────────
     # Off by default. When on, each listed contingency (empty = the largest
     # committable unit, the largest responding battery, the grid import) must
@@ -1683,6 +1693,13 @@ def run_simulation(
                        if (_cfe_target := _cfe.target_of(config)) is not None else {}),
                     **({k: getattr(config, k, None) for k in _OR_SHARES}
                        if _or_shares_of(config) is not None else {}),
+                    # The reserve products (chain 23): a set one only, so a default solve's settings stay as they were.
+                    **({k: v for k in _OR_PRODUCT_FIELDS if (v := getattr(config, k, None)) is not None}
+                       if _or_shares_of(config) is not None else {}),
+                    # SCUC reads the spinning duration with the reserve off too: a set one is recorded then as well.
+                    **({"reserve_spinning_duration_min": _v}
+                       if _or_shares_of(config) is None and _scuc.enabled(config)
+                       and (_v := getattr(config, "reserve_spinning_duration_min", None)) is not None else {}),
                     # assistant-assurance 17: an integer (MIP) solve's bus
                     # prices are 0.0, not prices. Judged here, with the config
                     # this solve used; only when on, like the keys above.

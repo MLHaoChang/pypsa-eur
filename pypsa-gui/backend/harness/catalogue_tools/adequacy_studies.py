@@ -95,8 +95,9 @@ TOOLS = [
         "Several LP solves, minutes; returns {status:'running'} immediately — "
         "poll get_adequacy_results('fmea_sweep') for rows. Requires VOLL > 0 "
         "in solver settings (422 without). 409 while another study or a "
-        "foreground solve holds the network. The closing base re-solve leaves "
-        "the network and the foreground results in base state. "
+        "foreground solve holds the network. The sweep solves a copy of the "
+        "network: your network and the foreground results are not changed, "
+        "and an edit during it reads its rows out of date. "
         "Safety: execution.",
         {"scenarios": {"type": "array", "items": {"type": "object"}}},
     ),
@@ -140,8 +141,10 @@ TOOLS = [
         "horizon and state the basis when reporting. Omit `target_lole_h` / "
         "`draws` to use the project's reliability goal; the result's "
         "`goal_sources` says which values came from the goal (stored / "
-        "template / default) and which you overrode. `restore` decides where "
-        "the network is left: 'base' (default) or 'final'. Many solves, "
+        "template / default) and which you overrode. `restore`: 'base' "
+        "(default) leaves your network unchanged (the loop runs on a copy); "
+        "'final' writes the certified setting and re-solves your network once, "
+        "only when it was not edited during the run. Many solves, "
         "returns {status:'running'} — poll "
         "get_adequacy_results('coupling_loop') for iterations. 409 while "
         "another study or a foreground solve is running. Safety: execution.",
@@ -406,8 +409,8 @@ TOOLS = [
         "abort_adequacy_study",
         "Stop a running study at its next boundary. IDEMPOTENT and 200 even "
         "when the run has already finished; 404 only when that study never "
-        "ran in this session. The closing base restore STILL runs, so the "
-        "network is not left mid-contingency. Does NOT stop a foreground "
+        "ran in this session. The studies run on a copy, so your network is "
+        "not touched by an abort. Does NOT stop a foreground "
         "solve — that is abort_simulation. Safety: destructive.",
         {"study": {"type": "string", "enum": ADEQUACY_STUDY_ENUM}},
         ["study"],

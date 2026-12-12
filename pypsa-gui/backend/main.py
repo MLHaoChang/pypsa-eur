@@ -1075,13 +1075,12 @@ async def undo_snapshot_middleware(request: Request, call_next):
                 },
             )
         # ── Live-network study gate (P27a, A1) ─────────────────────────
-        # A sweep / frontier / coupling or margin loop re-solves the user's
-        # OWN network object between its iterates and puts its tables back at
-        # the end — so an edit landing mid-study is either measured as if it
-        # were the plan or overwritten by the restore. The request's context
-        # was bound above (`bind_request_context`), so `get_solver_state()`
-        # is THIS project's state. `eh_study` (a private copy) and `mc` (never
-        # mutates) are not in LIVE_NETWORK_STUDIES and do not block edits.
+        # Refuses an edit while a study that re-solves the user's OWN network
+        # object runs (LIVE_NETWORK_STUDIES). Since template-e2e 59 (2) every
+        # study solves a private copy, so the set is empty and an edit reads
+        # the finished record stale instead. The request's context was bound
+        # above (`bind_request_context`), so `get_solver_state()` is THIS
+        # project's state.
         if any(path.startswith(p) for p in _STUDY_EDIT_PREFIXES):
             from services.project_context import LIVE_NETWORK_STUDIES
             from services.pypsa_service import PyPSAService

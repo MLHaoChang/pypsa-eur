@@ -9,7 +9,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import toast from 'react-hot-toast'
 import { workbookApi, type WorkbookPreview } from '../../api/workbook'
 import { projectsApi } from '../../api/projects'
-import { switchToProject } from '../../utils/projectActions'
+import { stopRunningStudy, switchToProject } from '../../utils/projectActions'
 import { resultsApi } from '../../api/simulation'
 import { useUIStore } from '../../store/uiStore'
 import { WorkbookImportDialog, WorkbookImportHost } from './WorkbookImportDialog'
@@ -19,7 +19,7 @@ vi.mock('../../api/workbook', async (orig) => {
   return { ...actual, workbookApi: { preview: vi.fn(), import: vi.fn(), template: vi.fn(), project: vi.fn() } }
 })
 vi.mock('../../api/projects', () => ({ projectsApi: { list: vi.fn() }, bundleErrorMessage: vi.fn() }))
-vi.mock('../../utils/projectActions', () => ({ switchToProject: vi.fn() }))
+vi.mock('../../utils/projectActions', () => ({ switchToProject: vi.fn(), stopRunningStudy: vi.fn() }))
 vi.mock('../../api/simulation', () => ({ resultsApi: { getEhStudy: vi.fn() } }))
 vi.mock('react-hot-toast', () => ({ default: { error: vi.fn(), success: vi.fn() } }))
 
@@ -145,6 +145,19 @@ describe('import', () => {
     await waitFor(() => expect(onClose).toHaveBeenCalled())
     expect(switchToProject).toHaveBeenCalledTimes(2)
     expect(workbookApi.import).toHaveBeenCalledTimes(1)
+  })
+
+  it('not opened for a running study: the cause-first sentence and "Abort and switch" (te 59 item 3)', async () => {
+    const message = 'A margin-loop study is running on “Base”. Wait for it to finish, or abort it, then switch.'
+    vi.mocked(switchToProject).mockResolvedValueOnce({ status: 'busy-study', message, label: 'a margin-loop study' })
+    vi.mocked(stopRunningStudy).mockResolvedValue({ ok: true })
+    const user = mount()
+    await user.click(await screen.findByTestId('workbook-import-btn'))
+    const line = await screen.findByTestId('workbook-not-opened')
+    expect(line.textContent).toContain(`Created ‘Hub’, not opened: ${message}`)
+    await user.click(screen.getByTestId('study-switch-abort'))
+    await waitFor(() => expect(switchToProject).toHaveBeenCalledTimes(2))
+    expect(stopRunningStudy).toHaveBeenCalledWith('switching')
   })
 })
 

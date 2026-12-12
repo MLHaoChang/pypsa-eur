@@ -95,7 +95,9 @@ class _HeldSave:
 
 
 def _mutating_sweep(p_nom_before, mutated):
-    def run(n_, lock, cfg, *, stop_event=None, final_state_update=None):
+    # `restore_base`: the runner passes False since template-e2e 59 (2).
+    def run(n_, lock, cfg, *, stop_event=None, final_state_update=None,
+            restore_base=True):
         n_.generators["p_nom"] = 4321.0        # lock-free, like sweep.py
         mutated.set()
         for _ in range(100):

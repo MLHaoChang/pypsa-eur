@@ -30,13 +30,15 @@ class PrivateStudy:
     object (never solved by the study). ``digests`` are the snapshot's byte
     digests (the front's shape), ``basis`` the `study_basis` of the snapshot,
     read on access so a caller that never asks never reads the files
-    (None when there is no snapshot).
+    (None when there is no snapshot). ``project_dir`` is the project's
+    directory as read in the hold that took the snapshot (None: unsaved).
     """
 
     ctx: Any
     live: Any
     revision: int
     digests: dict | None
+    project_dir: str | None = None
 
     @property
     def network(self):
@@ -86,9 +88,8 @@ def enter_private_study(
     with lock:
         _detach_solver_model(network)
         live, copy = network, network.copy()
-        snap, digests = front_runner._snapshot_sidecars(
-            getattr(source_ctx, "storage_dir", None)
-        )
+        project_dir = getattr(source_ctx, "storage_dir", None)
+        snap, digests = front_runner._snapshot_sidecars(project_dir)
         if snap:
             cleanup.callback(shutil.rmtree, snap, ignore_errors=True)
         revision = dirty_state.revision(source_ctx) if source_ctx is not None else 0
@@ -100,4 +101,106 @@ def enter_private_study(
     # snapshot is removed (the stack unwinds in reverse).
     ctx = ProjectContext(network=copy, storage_dir=snap, network_revision=revision)
     cleanup.enter_context(PyPSAService.solving_context(ctx))
-    return PrivateStudy(ctx=ctx, live=live, revision=revision, digests=digests)
+    return PrivateStudy(
+        ctx=ctx, live=live, revision=revision, digests=digests, project_dir=project_dir
+    )
+
+
+# ── the study runners' shared words and checks (template-e2e 59 (2)) ────────
+
+# `base_restore_status` of a study that ran on a private copy and so had no
+# closing re-solve to make: the live network was never touched.
+RESTORE_NOT_NEEDED = "not_needed (private copy)"
+# `base_restore_status` of a `restore="final"` loop whose final apply was
+# withheld: the project was edited (or the study replaced) during the run, so
+# no setting was written and nothing was re-solved.
+FINAL_WITHHELD = "withheld (network edited during the run)"
+
+# The record key that says the record carries a `study_basis` freshness basis
+# (`project_dir`, `sidecar_digests`), read by `study_state.edited_since`.
+# Not "basis": the loops' records already use that key for the time basis.
+FRESHNESS_KEY = "freshness_basis"
+FRESHNESS_STUDY_BASIS = "study_basis"
+
+
+def closing_solve_ran(word) -> bool:
+    """Whether a record's ``base_restore_status`` names a closing solve that
+    ran: False when there was none (no word, a private copy, a withheld
+    final apply)."""
+    return word is not None and word not in (RESTORE_NOT_NEEDED, FINAL_WITHHELD)
+
+
+def pin_project(ctx) -> None:
+    """Bind ``ctx`` as the active project for the rest of this worker.
+
+    The worker runs in a copy of the request's contextvars, and a chat turn's
+    binding cell is shared by reference with that copy, so a project switch
+    in the turn would move ``get_solver_state()`` / ``get_solver_state_lock()``
+    (and the final apply's ``state_update``) to another project mid-study.
+    Clearing the cell and binding the captured project keeps every write on
+    the project the study started on (`run_gates._on`'s pattern). Call it
+    only in the worker's own context copy."""
+    from services.pypsa_service import PyPSAService
+
+    PyPSAService._turn_cell.set(None)
+    PyPSAService.bind_request_context(ctx)
+
+
+def write_if_current(ctx, key: str, record: dict, update=None, **fields) -> bool:
+    """A study worker's one way to write its record (K3): under the record's
+    lock (``ctx.solver_state_lock``), and only while ``record`` is still the
+    study slot ``key`` of ``ctx``. ``update(record)`` runs first, for a write
+    computed from the record; then ``fields`` are set. A replaced record is
+    never written. Returns whether the write landed."""
+    with ctx.solver_state_lock:
+        if ctx.solver_state.get(key) is not record:
+            return False
+        if update is not None:
+            update(record)
+        record.update(fields)
+        return True
+
+
+def mark_basis(record: dict, ctx, private: PrivateStudy, key: str) -> None:
+    """Put the study's freshness basis on ``record`` (while it is still the
+    slot ``key``'s): the project dir, the snapshot's `study_basis` (read once)
+    and the marker `edited_since` reads."""
+    basis = private.basis
+    write_if_current(
+        ctx,
+        key,
+        record,
+        project_dir=private.project_dir,
+        sidecar_digests=basis,
+        **{FRESHNESS_KEY: FRESHNESS_STUDY_BASIS},
+    )
+
+
+def is_current(ctx, key: str, record: dict) -> bool:
+    """Whether ``record`` is still the study slot ``key`` of ``ctx``."""
+    with ctx.solver_state_lock:
+        return ctx.solver_state.get(key) is record
+
+
+def final_apply_allowed(ctx, key: str, record: dict, revision: int) -> bool:
+    """A `restore="final"` loop's gate, read under the project's shared
+    mutation lock (the caller holds it). All three must hold:
+
+    - the project's revision is still the one its preflight read (any edit,
+      a solver-config write included, withholds it; GK A (53) 2);
+    - the solve sidecars the study read are unchanged: the record's
+      `study_basis` is checked as `study_state.edited_since` checks it, and a
+      stale (True) or unknown (None) basis withholds it (GK A (53) 1);
+    - the record is still the slot's own (K3).
+    """
+    from services import dirty_state
+    from services.adequacy.front_runner import study_basis_changed
+
+    if dirty_state.revision(ctx) != revision:
+        return False
+    if (
+        study_basis_changed(record.get("project_dir"), record.get("sidecar_digests"))
+        is not False
+    ):
+        return False
+    return is_current(ctx, key, record)

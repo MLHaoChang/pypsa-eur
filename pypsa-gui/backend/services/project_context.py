@@ -437,18 +437,42 @@ STUDY_KEYS = ("fmea_sweep", "frontier", "mc", "coupling_loop", "margin_loop",
 # The studies that re-solve the USER'S OWN network object in place, between
 # their iterates — so an edit landing mid-study is either overwritten by the
 # study's restore or measured as if it were the user's plan (P27a, A1). These
-# refuse component edits; the others do not, and the evidence is in the code:
-# `mc` snapshots the network under the lock and never mutates it
-# (`mc_loop_runner.py`, the `network.copy()` under `lock`), and `eh_study`
-# solves a private `network.copy()` (`eh_study.py`). `decision_study` solves
-# study-owned option forks through the queue, never the base network object
-# (`services/study/runner.py`). `front` (DC 01, the cost/reliability/CO2
-# front) is out too: `front._private_base` detaches the solver model and takes
-# one `network.copy()` under the lock, and every point solves a copy of that
-# copy, so the user's network object is only read. A key added to STUDY_KEYS
-# must be classified here on purpose.
-LIVE_NETWORK_STUDIES = frozenset({"fmea_sweep", "frontier", "coupling_loop",
-                                  "margin_loop"})
+# refuse component edits; the others do not. Since template-e2e 59 (2) there
+# are none: the margin, coupling, frontier and FMEA-sweep studies solve a
+# private copy (`private_study.enter_private_study`), as `eh_study` and
+# `front` do, `mc` only snapshots under the lock, and `decision_study` solves
+# study-owned forks through the queue. An edit during any of them is allowed
+# and reads the finished record stale (`study_state.edited_since`). The edit
+# gate stays wired to this set: a key added to STUDY_KEYS must be classified
+# here on purpose. Save, switch, load and delete stay gated on STUDY_KEYS.
+# Each study's relation to the user's network object (GK B K11): "live" re-solves
+# it in place between iterates, "private" solves a copy (or only reads the
+# network under the lock). Its keys are exactly STUDY_KEYS (pinned by a test);
+# LIVE_NETWORK_STUDIES is derived from it.
+#   fmea_sweep, frontier, coupling_loop, margin_loop: `private_study` copy.
+#   mc: snapshots arrays under the lock, solves nothing.
+#   eh_study, front: private copies (`enter_private_study`, `_private_base`).
+#   investment_case: the baseline re-solve runs on `_network_copy(n)`, planned
+#     and copied under the lock (`routers/results.py` `_ic_build_case`); the live
+#     network is only read.
+#   business_case: reads the solved network's linked outputs under the lock.
+#   decision_study: solves study-owned forks through the queue.
+#   report_job: reads.
+STUDY_NETWORK_MODE: dict[str, str] = {
+    "fmea_sweep": "private",
+    "frontier": "private",
+    "mc": "private",
+    "coupling_loop": "private",
+    "margin_loop": "private",
+    "eh_study": "private",
+    "investment_case": "private",
+    "business_case": "private",
+    "decision_study": "private",
+    "report_job": "private",
+    "front": "private",
+}
+LIVE_NETWORK_STUDIES: frozenset[str] = frozenset(
+    k for k, mode in STUDY_NETWORK_MODE.items() if mode == "live")
 
 # What each study is called in a refusal. A user who is told "a study is
 # running" cannot act; one who is told WHICH can go and deal with it.
@@ -486,6 +510,76 @@ STUDY_LABELS = {
 ABORTABLE_STUDIES = ("coupling_loop", "margin_loop", "mc", "frontier",
                      "fmea_sweep", "eh_study", "investment_case",
                      "business_case", "decision_study", "report_job", "front")
+
+# Where each study is stopped (template-e2e 59 item 3). The frontend stops
+# whatever runs before a project switch or delete through this table, and
+# reads it from `frontend/src/test/fixtures/studyAbortTable.generated.json`,
+# which `tests/test_running_study_route.py` holds equal to
+# `study_abort_table()`. The same tests fail a STUDY_KEYS entry with no path
+# here and a path that is not a mounted POST route. Paths are under
+# `/api`; `{name}` is the active project, `{study_id}` the record's.
+STUDY_ABORT_PATHS = {
+    "fmea_sweep": "/results/fmea_sweep/abort",
+    "frontier": "/results/frontier/abort",
+    "mc": "/results/mc/abort",
+    "coupling_loop": "/results/coupling_loop/abort",
+    "margin_loop": "/results/margin_loop/abort",
+    "eh_study": "/results/eh_study/abort",
+    "investment_case": "/results/investment_case/abort",
+    "business_case": "/results/business_case/abort",
+    "decision_study": "/projects/{name}/studies/{study_id}/run/abort",
+    "report_job": "/projects/{name}/reports/generate/abort",
+    "front": "/results/front/abort",
+}
+
+# A `decision_study` record runs one of four kinds, each with its own abort.
+DECISION_STUDY_ABORT_PATHS = {
+    "run": "/projects/{name}/studies/{study_id}/run/abort",
+    "tornado": "/projects/{name}/studies/{study_id}/findings/tornado/abort",
+    "supply_architectures": "/projects/{name}/studies/{study_id}/supply-architectures/abort",
+    "system_type_map": "/projects/{name}/studies/{study_id}/system-type-map/abort",
+}
+
+
+def study_abort_table() -> dict:
+    """The table both test suites read: key, label and abort path per study."""
+    return {
+        "api_prefix": "/api",
+        "studies": [{"key": k, "label": STUDY_LABELS[k],
+                     "abort_path": STUDY_ABORT_PATHS[k]} for k in STUDY_KEYS],
+        "decision_study_kinds": dict(DECISION_STUDY_ABORT_PATHS),
+    }
+
+
+def running_studies(state) -> list[dict]:
+    """
+    Every live study in ``state``, in STUDY_KEYS order, for
+    `GET /results/running_study`.
+
+    `aborting` is the live record's `stop_event.is_set()`. A record with no
+    stop event cannot be stopped from here, and a record that cannot be read
+    is skipped: both read as not running, never as an error.
+    """
+    out: list[dict] = []
+    if not state:
+        return out
+    for key in STUDY_KEYS:
+        try:
+            rec = state.get(key)
+            if not record_is_running(rec):
+                continue
+            ev = rec.get("stop_event")
+            if ev is None:
+                continue
+            aborting = bool(ev.is_set())
+            kind = study_id = None
+            if key == "decision_study":
+                kind, study_id = rec.get("kind", "run"), rec.get("study_id")
+        except Exception:                                     # noqa: BLE001
+            continue
+        out.append({"study": key, "label": STUDY_LABELS.get(key, key),
+                    "aborting": aborting, "kind": kind, "study_id": study_id})
+    return out
 
 
 def may_rewrite_user_ts(ctx: Any) -> bool:
