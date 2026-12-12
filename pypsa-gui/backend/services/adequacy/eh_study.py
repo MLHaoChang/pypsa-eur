@@ -1497,8 +1497,20 @@ def _run_eh_study(
     # registry of its own.
     from services.adequacy.private_study import enter_private_study
 
+    stamp: dict = {}
+
+    def _copy_locked(live) -> None:
+        # The report's input stamp (template-e2e 52, GK A B1): the live network
+        # as the study reads it, in the same hold as the copy and before the pack
+        # overlay or any stage changes the copy. Only `source_ctx`'s own network
+        # is stamped; anything else would hash a network the study did not read.
+        if source_ctx is not None and getattr(source_ctx, "network", None) is live:
+            stamp["input"] = report_mod.input_stamp(source_ctx)
+        if on_copy_locked is not None:
+            on_copy_locked(live)
+
     private = enter_private_study(network, lock=lock, source_ctx=source_ctx,
-                                  cleanup=_cleanup, on_copy_locked=on_copy_locked)
+                                  cleanup=_cleanup, on_copy_locked=_copy_locked)
     network, lock, study_ctx = private.network, private.lock, private.ctx
     snap, digests = private.storage_dir, private.digests
     if on_sidecars is not None:
@@ -1683,6 +1695,7 @@ def _run_eh_study(
         tea=tea_obj,
         gates=gates_obj,
         notes=pack_notes,
+        input_stamp=stamp.get("input"),
     )
     if store is not None:
         report_mod.store_eh_report(store, report)

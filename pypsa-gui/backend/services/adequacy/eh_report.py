@@ -49,6 +49,7 @@ EXPORT_KEYS: tuple[str, ...] = (
     "tea",
     "gates",
     "notes",
+    "input_stamp",
 )
 
 
@@ -590,6 +591,7 @@ def assemble_reference_design_report(
     tea: TeaBlock | None = None,
     gates: GatesBlock | None = None,
     notes: list[str] | None = None,
+    input_stamp: dict[str, Any] | None = None,
 ) -> ReferenceDesignReport:
     """Build the one product artifact from stage fragments + completeness."""
     sections: dict[str, SectionState] = {}
@@ -620,6 +622,7 @@ def assemble_reference_design_report(
         tea=tea,
         gates=gates,
         notes=list(notes or []),
+        input_stamp=input_stamp,
     )
 
 
@@ -742,8 +745,94 @@ def record_report(record: dict | None) -> dict | None:
     return rep if isinstance(rep, dict) else None
 
 
+#: The recipe a report's input stamp is read under (FP-OLD-1): the provenance
+#: graph's input fingerprint, the one a solve and a stage pin. It hashes what the
+#: study's solves read (the canonical network, the solve config, the stored
+#: series and the DC and reserve terms), which `portfolio.network_fingerprint`
+#: (adequacy rows only: no Links, so not the class-B import sweep) does not.
+INPUT_STAMP_RECIPE = "input_fingerprint"
+
+
+def input_stamp(ctx) -> dict[str, Any] | None:
+    """The stamp of `ctx`'s current inputs, or None when they cannot be hashed.
+    The caller holds the network lock (the study's hold), so this hashes afresh."""
+    from services.provenance_graph import runs
+    from services.workflow_tools import vouching_recipes
+
+    if ctx is None:
+        return None
+    digest = runs.input_fingerprint(ctx, exact=False)
+    if not digest:
+        return None
+    return {"recipe": INPUT_STAMP_RECIPE, "version": vouching_recipes()[0].version,
+            "digest": digest}
+
+
+def _stamp_is_readable(stamp) -> bool:
+    """A stamp this code can compare: the recipe it names, under a version that
+    may still vouch for a recorded digest (`vouching_recipes`)."""
+    from services.workflow_tools import vouching_recipes
+
+    return (isinstance(stamp, dict) and stamp.get("recipe") == INPUT_STAMP_RECIPE
+            and isinstance(stamp.get("digest"), str) and bool(stamp["digest"])
+            and stamp.get("version") in {r.version for r in vouching_recipes()})
+
+
+def report_freshness(report: ReferenceDesignReport, record: dict | None, ctx,
+                     quiet) -> dict[str, str | None]:
+    """Whether the network and sidecars still are what the study read (GK A on te 52).
+
+    ``{"state": "current" | "stale" | "unknown", "reason": ...}``. Stale when the
+    input digest or the study's sidecar basis (``front_runner.study_basis``) moved.
+    Unknown, never current, when the report has no readable stamp, there is no
+    open project, a write is in flight (``network_busy``), or the basis cannot be
+    read. The digest is read without waiting (``runs.settled_input_fingerprint``,
+    the polled read the Guided flow uses); `quiet` is that read's token."""
+    from services.adequacy.front_runner import study_basis_changed
+    from services.provenance_graph import runs
+
+    stamp = report.input_stamp
+    if stamp is None:
+        return {"state": "unknown", "reason": "no_stamp"}
+    if not _stamp_is_readable(stamp):
+        return {"state": "unknown", "reason": "stamp_unreadable"}
+    if ctx is None:
+        return {"state": "unknown", "reason": "no_project"}
+    settled, current = runs.settled_input_fingerprint(ctx, quiet, recorded=stamp["digest"])
+    if not settled:
+        return {"state": "unknown", "reason": "network_busy"}
+    if current is None:
+        return {"state": "unknown", "reason": "inputs_unreadable"}
+    if current != stamp["digest"]:
+        return {"state": "stale", "reason": "network_changed"}
+    # The sidecar basis lives on the study record (te 59); a report with no
+    # record, or a record from before the basis, cannot be called current.
+    rec = record if isinstance(record, dict) else {}
+    moved = (study_basis_changed(rec.get("project_dir"), rec.get("sidecar_digests"))
+             if "project_dir" in rec else None)
+    if moved:
+        return {"state": "stale", "reason": "sidecars_changed"}
+    if moved is None:
+        return {"state": "unknown", "reason": "no_sidecar_basis"}
+    return {"state": "current", "reason": None}
+
+
+def open_project_freshness(report: ReferenceDesignReport, record: dict | None) -> dict[str, str | None]:
+    """``report_freshness`` against the open project, read the way the Guided
+    flow's poll reads it: never waiting, never a write in flight."""
+    from services.pypsa_service import PyPSAService
+    from services.study_chain import _quiet
+
+    try:
+        ctx = PyPSAService.get_active_context()
+    except Exception:  # no project open, or none can be resolved
+        ctx = None
+    return report_freshness(report, record, ctx, lambda: _quiet(ctx))
+
+
 def eh_reference_design_http_payload(
-        store: dict, record: dict | None = None) -> tuple[dict | None, int]:
+        store: dict, record: dict | None = None, *,
+        freshness=None) -> tuple[dict | None, int]:
     """Return (body, status) for GET /results/eh_reference_design.
 
     TE2E-16: a later foreground solve clears the stored report, but the study
@@ -752,6 +841,9 @@ def eh_reference_design_http_payload(
     (true when it came from the record) and ``edited_since_study`` (the
     record's own value, as ``eh_review`` reports it), so a saved file says it
     is from an earlier run. Both keys are only added when ``record`` is given.
+    With ``freshness(report, record)`` given (``report_freshness`` bound to the
+    open project), ``inputs_freshness`` says whether the network the report was
+    computed on is still the current one (template-e2e 52).
     """
     report, stale = load_eh_report(store), False
     if report is None and record_report(record) is not None:
@@ -766,4 +858,7 @@ def eh_reference_design_http_payload(
     if isinstance(record, dict):
         body["stale"] = stale
         body["edited_since_study"] = record.get("edited_since_study")
+    if freshness is not None:
+        # Only now, with a report in hand, is the network read (GK A (42)).
+        body["inputs_freshness"] = freshness(report, record)
     return body, 200

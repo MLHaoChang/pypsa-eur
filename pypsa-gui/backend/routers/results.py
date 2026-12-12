@@ -3909,11 +3909,15 @@ def get_eh_reference_design():
     ``eh_reference_design_report`` in result state. 204 when no study has
     been stored yet (same convention as ``/results/adequacy``).
     """
-    from services.adequacy.eh_report import eh_reference_design_http_payload
+    from services.adequacy.eh_report import (
+        eh_reference_design_http_payload,
+        open_project_freshness,
+    )
 
     record = get_eh_study()
     body, status = eh_reference_design_http_payload(
-        _state, record if isinstance(record, dict) else None)
+        _state, record if isinstance(record, dict) else None,
+        freshness=open_project_freshness)
     if status == 204:
         return Response(status_code=204)
     return body

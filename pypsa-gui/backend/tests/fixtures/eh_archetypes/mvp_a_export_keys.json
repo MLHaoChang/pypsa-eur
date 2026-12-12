@@ -17,6 +17,7 @@
     "pipeline",
     "tea",
     "gates",
-    "notes"
+    "notes",
+    "input_stamp"
   ]
 }

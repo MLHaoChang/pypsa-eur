@@ -348,6 +348,11 @@ class ReferenceDesignReport(BaseModel):
     # Study-level disclosures that belong to no single section (e.g. the
     # DSR opt-in preflight, decision 15).
     notes: list[str] = Field(default_factory=list)
+    # The study's input (template-e2e 52, GK C1 on #2092): `{"recipe", "version",
+    # "digest"}` of the live network as the study read it, before any overlay
+    # (`eh_report.input_stamp`). None for a report from before the stamp or a
+    # study run with no project context: its freshness is unknown, never current.
+    input_stamp: dict[str, Any] | None = None
 
     @model_validator(mode="after")
     def _completeness_matches_sections(self) -> ReferenceDesignReport:
