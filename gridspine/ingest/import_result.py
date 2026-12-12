@@ -340,8 +340,6 @@ class ImportReport:
         """A report from its dict; a malformed one is an ``ImportFormatError``."""
         try:
             return cls._from_dict(data)
-        except ImportFormatError:
-            raise
         except (ValueError, TypeError, KeyError, AttributeError) as exc:
             raise ImportFormatError(f"The import report is malformed: {exc}") from exc
 
@@ -483,8 +481,10 @@ def _set_all(edits: list[_Edit]) -> None:
 
 
 def _check_change(network: Any, s: Suggestion, edits: list[_Edit]) -> tuple[Any, str]:
-    """Refuse a change the network cannot take as it stands, with the changes already
-    queued for the same asset; else queue its edits."""
+    """
+    Refuse a change the network cannot take as it stands, with the changes
+    already queued for the same asset; else queue its edits.
+    """
     component, name = s.change["component"], s.change["name"]
     attrs = s.change["attrs"]
     where = f"{component} {name!r}"

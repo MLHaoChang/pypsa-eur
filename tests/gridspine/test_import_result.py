@@ -1222,3 +1222,21 @@ def test_a_malformed_stored_report_is_an_import_format_error(spoil):
     spoil(data)
     with pytest.raises(ImportFormatError, match="malformed"):
         ImportReport.from_dict(data)
+
+
+def test_whole_numbers_fit_their_column_width_exactly():
+    import numpy as np
+
+    i64, i8, u8 = np.dtype("int64"), np.dtype("int8"), np.dtype("uint8")
+    assert ir._fits(i64, 2**40) and ir._fits(i64, -(2**63)) and ir._fits(i64, 2**63 - 1)
+    assert not ir._fits(i64, 2**63) and not ir._fits(i64, -(2**63) - 1)
+    assert ir._fits(i8, -128) and ir._fits(i8, 127) and not ir._fits(i8, 128)
+    assert ir._fits(u8, 0) and ir._fits(u8, 255) and not ir._fits(u8, -1)
+
+
+def test_a_change_that_leaves_both_bounds_alone_is_not_checked_against_them():
+    # The file's own p_min_pu > p_max_pu is the range check's business (01a-3b), not this change's.
+    s = _applicable(change=_gen_change(p_nom=120.0), resolves=[])
+    result = _result(s, p_min_pu=0.5, p_max_pu=0.4)
+    ir.apply_suggestions(result, [s.id])
+    assert result.network.generators.loc["G1", "p_nom"] == 120.0
