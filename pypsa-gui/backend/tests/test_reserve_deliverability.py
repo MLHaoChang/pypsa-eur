@@ -817,3 +817,46 @@ def test_the_fast_block_binds_only_when_held_is_within_slack_of_its_share():
     assert [r["binding"] for r in out["per_snapshot"]] == [True, False, False]
     assert out["binding"] == [out["per_snapshot"][0]["snapshot"]]
     assert [r["required_mw"] for r in out["per_snapshot"]] == [2.0, 2.0, 0.0]
+
+
+def _absorbing(ramp) -> pypsa.Network:
+    """Hour steps with no step length (stores weighting 0), so a finite ramp has no cap; g (p_min_pu −1) absorbs
+    8 MW of cheap PV and could swing 16 MW up; the 10 MW reserve need leaves dear nothing to hold."""
+    n = pypsa.Network()
+    n.set_snapshots(pd.date_range("2030-01-01", periods=2, freq="h"))
+    n.snapshot_weightings.loc[:, "stores"] = 0.0
+    for c in ("gas", "solar"):
+        n.add("Carrier", c)
+    n.add("Bus", "ac", carrier="AC")
+    n.add("Load", "site", bus="ac", p_set=10.0)
+    n.add("Generator", "pv", bus="ac", carrier="solar", p_nom=100.0)
+    n.add(
+        "Generator",
+        "g",
+        bus="ac",
+        carrier="gas",
+        p_nom=8.0,
+        p_min_pu=-1.0,
+        marginal_cost=10.0,
+        ramp_limit_up=ramp,
+    )
+    n.add(
+        "Generator",
+        "dear",
+        bus="ac",
+        carrier="gas",
+        p_nom_extendable=True,
+        capital_cost=1_000.0,
+        marginal_cost=1_000.0,
+    )
+    return n
+
+
+@pytest.mark.parametrize("ramp", [RAMP, np.nan])
+def test_a_ramped_unit_without_a_step_length_holds_its_whole_headroom(ramp):
+    cfg = {"reserve_share_load": 1.0}
+    n = _optimize(_absorbing(ramp), cfg)
+    assert n.generators_t.p["g"].tolist() == pytest.approx([-8.0, -8.0])
+    assert n.generators.p_nom_opt["dear"] == pytest.approx(0.0, abs=1e-6)
+    out = operating_reserve_result(n, shares_of(cfg), cfg)
+    assert [r["held_mw"] for r in out["per_snapshot"]] == pytest.approx([16.0, 16.0])

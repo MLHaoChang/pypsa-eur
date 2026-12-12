@@ -563,8 +563,8 @@ def _ramped_rows(n, m, sns, ramped, pr, gvar, stat, gext, da):
     p = gvar.sel(name=ramped)
     avail = _avail(n, "Generator", sns, ramped)
     rf = _ramp_frame(n, sns, ramped, pr.response_min)
-    # No finite cap at a snapshot: the headroom bounds it there (the cap reads the available share instead).
-    rf = rf.where(rf.notna(), avail)
+    # No finite cap at a snapshot: the headroom bounds it there (the cap reads avail − p_min_pu, never below it).
+    rf = rf.where(rf.notna(), avail - _dense(n, "Generator", "p_min_pu", sns, ramped))
     is_com = set(ramped) & set(stat.indexes["name"] if stat is not None else [])
     is_ext = set(ramped) & set(gext.indexes["name"] if gext is not None else [])
     com = [g for g in ramped if g in is_com and g not in is_ext]
