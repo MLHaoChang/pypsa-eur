@@ -1567,16 +1567,17 @@ def test_a_settled_loop_charges_its_closing_solve_only_when_one_ran(
 
 
 @pytest.mark.parametrize(
-    "word,rows",
+    "word,restore,rows",
     [
-        ("optimal", 1),  # the final apply ran: one ledger row for the hold
-        ("withheld (network edited during the run)", 0),  # nothing was held
-        ("not_needed (private copy)", 0),
-        (None, 0),
+        ("optimal", "final", 1),  # the final apply ran: one row for the hold
+        ("withheld (network edited during the run)", "final", 0),  # nothing held
+        ("not_needed (private copy)", "final", 0),
+        (None, "final", 0),
+        ("optimal", "base", 0),  # no hold asked for: no row, whatever ran
     ],
 )
 def test_a_held_loop_writes_its_ledger_row_only_when_the_final_solve_ran(
-    monkeypatch, word, rows
+    monkeypatch, word, restore, rows
 ):
     import types
 
@@ -1591,11 +1592,16 @@ def test_a_held_loop_writes_its_ledger_row_only_when_the_final_solve_ran(
         "tool": "run_margin_loop",
         "attempt_id": "a1",
         "engine": "rule",
-        "job": {"revision": 4, "before": None, "held_before": 0.1},
+        # The counter moved by the loop's own hold only when it held (H6).
+        "job": {
+            "revision": 4 if restore == "final" else 5,
+            "before": None,
+            "held_before": 0.1,
+        },
     }
     loop = {
         "status": "met",
-        "restore": "final",
+        "restore": restore,
         "lever_star": 0.2,
         "network_revision": 5,
         "base_restore_status": word,

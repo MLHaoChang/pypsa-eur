@@ -381,6 +381,11 @@ def test_k7_the_study_frees_the_shared_lock_and_leaves_the_live_network(
     assert _stale(record, ctx) is False
     (d / CUTS).write_text('[{"edited": true}]')
     assert _stale(record, ctx) is True
+    if which == "fmea":
+        # The risk table reads the sweep out of date too (UX: "Out of date").
+        r = client.get("/api/results/fmea_modes")
+        assert r.status_code == 200, r.text
+        assert r.json()["edited_since_sweep"] is True
 
 
 @pytest.mark.live_solve
@@ -907,3 +912,17 @@ def test_closing_solve_ran_literal_table(word, ran):
     from services.adequacy.private_study import closing_solve_ran
 
     assert closing_solve_ran(word) is ran
+
+
+def test_the_fmea_modes_sweep_freshness_reads_edited_since():
+    from services import dirty_state
+    from services.adequacy import copt_endpoint
+
+    now = dirty_state.revision()
+    done = {"status": "done", "network_revision": now}
+    assert copt_endpoint._edited_since_sweep(done) is False
+    assert (
+        copt_endpoint._edited_since_sweep({**done, "network_revision": now - 1}) is True
+    )
+    assert copt_endpoint._edited_since_sweep({**done, "status": "running"}) is None
+    assert copt_endpoint._edited_since_sweep(None) is None

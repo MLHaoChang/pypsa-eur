@@ -249,7 +249,20 @@ def build_fmea_modes_payload(
             # still on the last contingency.
             "sweep_base_restored": (sweep or {}).get("base_restored"),
             "sweep_base_restore_status": (sweep or {}).get("base_restore_status"),
-            "sweep_error": (sweep or {}).get("error")}
+            "sweep_error": (sweep or {}).get("error"),
+            "edited_since_sweep": _edited_since_sweep(sweep)}
+
+
+def _edited_since_sweep(sweep: dict | None) -> bool | None:
+    """template-e2e 59 (2): whether the project changed (an edit, or a solve
+    sidecar the sweep read) since a finished sweep started — the sweep runs on
+    a copy, so edits are allowed during it and its rows can go out of date.
+    None when there is no finished sweep or it cannot be told."""
+    if not sweep or sweep.get("status") not in ("done", "aborted"):
+        return None
+    from services.study_state import edited_since
+
+    return edited_since(sweep)
 
 
 def _sweep_fields(sweep: dict | None) -> dict:
@@ -257,7 +270,8 @@ def _sweep_fields(sweep: dict | None) -> dict:
     return {"sweep_status": (sweep or {}).get("status"),
             "sweep_base_restored": (sweep or {}).get("base_restored"),
             "sweep_base_restore_status": (sweep or {}).get("base_restore_status"),
-            "sweep_error": (sweep or {}).get("error")}
+            "sweep_error": (sweep or {}).get("error"),
+            "edited_since_sweep": _edited_since_sweep(sweep)}
 
 
 def _study_fmea_modes(
@@ -283,8 +297,8 @@ def _study_fmea_modes(
             "source": "eh_study",
             "voll_eur_per_mwh": float(voll) if voll is not None else None,
             # The sweep's state still travels: a sweep running over the study's
-            # rows must keep the worksheet polling, its abort control and the
-            # edit lock (useLiveStudyRunning) that read ``sweep_status``.
+            # rows must keep the worksheet polling and its abort control,
+            # which read ``sweep_status``.
             **_sweep_fields(sweep),
             "study_finished_at": finished_at,
             "edited_since_study": edited_since}
