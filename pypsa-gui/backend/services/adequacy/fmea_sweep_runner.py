@@ -61,6 +61,15 @@ def start_fmea_sweep(
     )
     from services.adequacy.sweep import SweepBudgetError, run_class_b_sweep
 
+    # GK A (53) 2: the edit counter the preflight reads against, read before
+    # any of them (`dirty_state.capture`, the one capture path). The study's
+    # record and its final-apply gate use it, so an edit landing between the
+    # preflight and the copy's hold reads the record stale and withholds a
+    # final apply.
+    from services import dirty_state as _dirty_state
+    _preflight = {}
+    preflight_revision = _dirty_state.capture(_preflight,
+                                              PyPSAService.get_active_context())
     cfg = solver_state.get("solver_config")
     if cfg is None or float(getattr(cfg, "voll", 0.0) or 0.0) <= 0:
         raise HTTPException(422, voll_refusal("the contingency sweep"))
@@ -72,7 +81,7 @@ def start_fmea_sweep(
     stop_event = _threading.Event()
     record: dict = {"status": "running", "rows": [], "error": None,
                     "base_restored": None, "base_restore_status": None,
-                    "network_revision": None,
+                    "network_revision": preflight_revision,
                     "started_at": time.time(), "thread": None,
                     "stop_event": stop_event}
 
@@ -81,7 +90,6 @@ def start_fmea_sweep(
     def worker():
         import contextlib
 
-        from services import dirty_state
         from services.adequacy.private_study import (
             RESTORE_NOT_NEEDED,
             enter_private_study,
@@ -101,15 +109,12 @@ def start_fmea_sweep(
         stack = contextlib.ExitStack()
         try:
             with stack:
-                # DC chain 16 (GK A F5): the edit counter when the sweep
-                # started, so the FMECA can tell whether its rows are still
-                # current — captured (`dirty_state.capture`) in the one hold
-                # that copies the network and snapshots the sidecars.
+                # The copy and the sidecar snapshot in ONE hold of the
+                # project's lock. DC chain 16 (GK A F5): the edit counter is
+                # the preflight's, so the FMECA can tell whether the rows are
+                # still current.
                 private = enter_private_study(
-                    n, lock=lock, source_ctx=study_ctx, cleanup=stack,
-                    on_copy_locked=lambda _live: write_if_current(
-                        study_ctx, KEY, record,
-                        update=lambda r: dirty_state.capture(r, study_ctx)))
+                    n, lock=lock, source_ctx=study_ctx, cleanup=stack)
                 mark_basis(record, study_ctx, private, KEY)
                 pn, plock = private.network, private.lock
                 rows, _restore_b = run_class_b_sweep(

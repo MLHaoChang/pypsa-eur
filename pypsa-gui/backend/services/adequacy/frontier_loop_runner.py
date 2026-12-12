@@ -65,6 +65,15 @@ def start_frontier(
         run_frontier_sweep,
     )
 
+    # GK A (53) 2: the edit counter the preflight reads against, read before
+    # any of them (`dirty_state.capture`, the one capture path). The study's
+    # record and its final-apply gate use it, so an edit landing between the
+    # preflight and the copy's hold reads the record stale and withholds a
+    # final apply.
+    from services import dirty_state as _dirty_state
+    _preflight = {}
+    preflight_revision = _dirty_state.capture(_preflight,
+                                              PyPSAService.get_active_context())
     cfg = solver_state.get("solver_config")
     if cfg is None or float(getattr(cfg, "voll", 0.0) or 0.0) <= 0:
         raise _unsupported_scope(voll_refusal("the cost vs availability study"))
@@ -104,10 +113,9 @@ def start_frontier(
                     "started_at": time.time(),
                     # LC-37: the edit counter when the study STARTED, as the
                     # EH study keeps it; `edited_since_study` compares it.
-                    "network_revision": None,
+                    "network_revision": preflight_revision,
                     "thread": None,
                     "stop_event": stop_event}
-    from services import dirty_state
     study_ctx = PyPSAService.get_active_context()
 
     def worker():
@@ -132,13 +140,10 @@ def start_frontier(
         stack = contextlib.ExitStack()
         try:
             with stack:
-                # The copy, the sidecar snapshot and the revision
-                # (`dirty_state.capture`) in ONE hold of the project's lock.
+                # The copy and the sidecar snapshot in ONE hold of the
+                # project's lock (the revision was read at preflight).
                 private = enter_private_study(
-                    n, lock=lock, source_ctx=study_ctx, cleanup=stack,
-                    on_copy_locked=lambda _live: write_if_current(
-                        study_ctx, KEY, record,
-                        update=lambda r: dirty_state.capture(r, study_ctx)))
+                    n, lock=lock, source_ctx=study_ctx, cleanup=stack)
                 mark_basis(record, study_ctx, private, KEY)
                 res = run_frontier_sweep(private.network, private.lock, cfg,
                                          targets, stop_event=stop_event,

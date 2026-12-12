@@ -30,13 +30,15 @@ class PrivateStudy:
     object (never solved by the study). ``digests`` are the snapshot's byte
     digests (the front's shape), ``basis`` the `study_basis` of the snapshot,
     read on access so a caller that never asks never reads the files
-    (None when there is no snapshot).
+    (None when there is no snapshot). ``project_dir`` is the project's
+    directory as read in the hold that took the snapshot (None: unsaved).
     """
 
     ctx: Any
     live: Any
     revision: int
     digests: dict | None
+    project_dir: str | None = None
 
     @property
     def network(self):
@@ -86,9 +88,8 @@ def enter_private_study(
     with lock:
         _detach_solver_model(network)
         live, copy = network, network.copy()
-        snap, digests = front_runner._snapshot_sidecars(
-            getattr(source_ctx, "storage_dir", None)
-        )
+        project_dir = getattr(source_ctx, "storage_dir", None)
+        snap, digests = front_runner._snapshot_sidecars(project_dir)
         if snap:
             cleanup.callback(shutil.rmtree, snap, ignore_errors=True)
         revision = dirty_state.revision(source_ctx) if source_ctx is not None else 0
@@ -100,7 +101,9 @@ def enter_private_study(
     # snapshot is removed (the stack unwinds in reverse).
     ctx = ProjectContext(network=copy, storage_dir=snap, network_revision=revision)
     cleanup.enter_context(PyPSAService.solving_context(ctx))
-    return PrivateStudy(ctx=ctx, live=live, revision=revision, digests=digests)
+    return PrivateStudy(
+        ctx=ctx, live=live, revision=revision, digests=digests, project_dir=project_dir
+    )
 
 
 # ── the study runners' shared words and checks (template-e2e 59 (2)) ────────
@@ -167,7 +170,7 @@ def mark_basis(record: dict, ctx, private: PrivateStudy, key: str) -> None:
         ctx,
         key,
         record,
-        project_dir=getattr(ctx, "storage_dir", None),
+        project_dir=private.project_dir,
         sidecar_digests=basis,
         **{FRESHNESS_KEY: FRESHNESS_STUDY_BASIS},
     )
@@ -181,9 +184,23 @@ def is_current(ctx, key: str, record: dict) -> bool:
 
 def final_apply_allowed(ctx, key: str, record: dict, revision: int) -> bool:
     """A `restore="final"` loop's gate, read under the project's shared
-    mutation lock (the caller holds it): the project's revision is still the
-    one the study's copy was taken at (any edit, a solver-config write
-    included, withholds it) and the record is still the slot's own."""
-    from services import dirty_state
+    mutation lock (the caller holds it). All three must hold:
 
-    return dirty_state.revision(ctx) == revision and is_current(ctx, key, record)
+    - the project's revision is still the one its preflight read (any edit,
+      a solver-config write included, withholds it; GK A (53) 2);
+    - the solve sidecars the study read are unchanged: the record's
+      `study_basis` is checked as `study_state.edited_since` checks it, and a
+      stale (True) or unknown (None) basis withholds it (GK A (53) 1);
+    - the record is still the slot's own (K3).
+    """
+    from services import dirty_state
+    from services.adequacy.front_runner import study_basis_changed
+
+    if dirty_state.revision(ctx) != revision:
+        return False
+    if (
+        study_basis_changed(record.get("project_dir"), record.get("sidecar_digests"))
+        is not False
+    ):
+        return False
+    return is_current(ctx, key, record)

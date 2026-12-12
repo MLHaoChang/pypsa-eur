@@ -192,12 +192,13 @@ def test_pilot_stepwise_mode_reaches_the_hand_off_with_one_card_per_write_or_run
         s["id"] for s in record["steps"] if harness_session_probe_carded(s)
     )
     loop = engine["result"]["loop"]
-    # template-e2e 59 (2): a loop on a private copy has no closing solve.
-    from services.adequacy.private_study import closing_solve_ran
-
-    assert engine["reserved"]["solves"] == int(loop.get("solves_used") or 0) + int(
-        loop.get("probe_solves") or 0
-    ) + (1 if closing_solve_ran(loop.get("base_restore_status")) else 0)
+    # template-e2e 59 (2), pinned (GK A (53) nit): the restore="base" loop
+    # runs on a private copy, so no closing solve is charged.
+    assert loop["base_restore_status"] == "not_needed (private copy)"
+    assert (
+        engine["reserved"]["solves"]
+        == int(loop.get("solves_used") or 0) + int(loop.get("probe_solves") or 0) + 0
+    )
     envelope_file = run_envelope.path_for(path)
     if envelope_file.exists():
         assert json.loads(envelope_file.read_text())["state"] != "granted"

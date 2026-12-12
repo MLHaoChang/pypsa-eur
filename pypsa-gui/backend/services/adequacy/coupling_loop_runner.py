@@ -178,6 +178,15 @@ def start_coupling_loop(
     # ── the synchronous 422 set ───────────────────────────────────────────
     # W3b-R: an omitted target or draws is the project's one stored goal
     # (its h/yr target on this network's horizon basis).
+    # GK A (53) 2: the edit counter the preflight reads against, read before
+    # any of them (`dirty_state.capture`, the one capture path). The study's
+    # record and its final-apply gate use it, so an edit landing between the
+    # preflight and the copy's hold reads the record stale and withholds a
+    # final apply.
+    from services import dirty_state as _dirty_state
+    _preflight = {}
+    preflight_revision = _dirty_state.capture(_preflight,
+                                              PyPSAService.get_active_context())
     from services.reliability_goal import active_loop_goal, no_target_hint
     target, draws, goal_sources = active_loop_goal(body, solver_state)
     try:
@@ -440,7 +449,7 @@ def start_coupling_loop(
         "finished_at": None,
         # LC-41b: the edit counter when the loop STARTED (as margin_loop_runner);
         # `edited_since_study` compares it.
-        "network_revision": None,
+        "network_revision": preflight_revision,
         "thread": None,
         "stop_event": stop_event,
     }
@@ -586,6 +595,15 @@ def start_coupling_loop(
                     "during the run. Nothing was written to your solver "
                     "settings and nothing was re-solved. To keep it, set "
                     f"ens_cap_permyriad = {cap_text} and re-solve.")
+            if restore == "final" and not base_restored:
+                # GK A (53) 3: the cap was written, the live re-solve did not
+                # put the plan in place; say so, never "applied".
+                return (
+                    f"A plan meeting {target:g} h was verified at ε* = "
+                    f"{cap_text}‱, and ens_cap_permyriad = {cap_text} was "
+                    "written to your solver settings, but the final re-solve "
+                    f"failed ({_restore_word[0]}), so your network does not "
+                    "hold that plan yet. Re-solve to hold it.")
             if restore == "final":
                 return (
                     f"A plan meeting {target:g} h was verified at ε* = "
@@ -706,17 +724,13 @@ def start_coupling_loop(
             private_stack[0] = topology
             try:
                 # template-e2e 59 (2): ONE hold of the project's lock copies
-                # the network, snapshots the solve sidecars and captures the
-                # revision (LC-41b, `dirty_state.capture`, in that hold);
-                # every iterate then solves the copy under the study's own
-                # lock.
+                # the network and snapshots the solve sidecars (the revision
+                # is the preflight's, LC-41b); every iterate then solves the
+                # copy under the study's own lock.
                 private = enter_private_study(
                     live_n, lock=shared_lock, source_ctx=study_ctx,
-                    cleanup=topology,
-                    on_copy_locked=lambda _live: write_if_current(
-                        study_ctx, KEY, record,
-                        update=lambda r: dirty_state.capture(r, study_ctx)))
-                private_revision[0] = private.revision
+                    cleanup=topology)
+                private_revision[0] = preflight_revision
                 mark_basis(record, study_ctx, private, KEY)
                 n, lock = private.network, private.lock
                 topology.enter_context(preserve_bus_topology(n, lock))

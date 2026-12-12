@@ -533,14 +533,12 @@ def test_restore_final_leaves_the_certified_cap_applied(
             pytest.approx(expected_cap))
 
 
-@pytest.mark.parametrize("restore_ok", [True, False])
 def test_a_not_confident_coupling_loop_restores_the_base_and_reports_the_nearest(
-        client, install_network, monkeypatch, restore_ok):
+        client, install_network, monkeypatch):
     """★ Adequacy loops 04, F3 (GK A (26)): ``not_confident`` with
     ``restore="final"`` still restores the user's OWN cap (``met`` is the only
     status that keeps a plan), leaves the solver config alone, and the
-    record's goal fields and verdict come from the nearest iterate. When that
-    closing re-solve fails, the verdict says so instead of "re-solved".
+    record's goal fields and verdict come from the nearest iterate.
 
     0.95 h against 1.0 h with a range of (0.85, 1.05) and an ``event_h`` of
     0.2 h is not confident at every iterate.
@@ -555,19 +553,15 @@ def test_a_not_confident_coupling_loop_restores_the_base_and_reports_the_nearest
     stubs = _Stubs(lole_seq=[0.95])
     _install_stubs(monkeypatch, stubs)
     import services.adequacy.mc as mc_mod
-    import services.solver_service as solver_mod
     plain = stubs.mc_adequacy
 
     def with_event(inputs, **kw):
         return {**plain(inputs, **kw), "event_h": 0.2}
 
-    def restore_fails(cfg, n, lock, stop_event, log_queue, **kw):
-        stubs.restore_cfgs.append(cfg)
-        return "error", "infeasible"
-
+    # template-e2e 59 (2), GK A (53) 3: the `restore_ok=False` case (a
+    # closing re-solve that fails) is gone with the closing re-solve; a
+    # failing final apply is tested in test_studies_off_shared_lock.py.
     monkeypatch.setattr(mc_mod, "mc_adequacy", with_event)
-    if not restore_ok:
-        monkeypatch.setattr(solver_mod, "run_simulation", restore_fails)
     _setup(client, install_network)
     before = client.get("/api/simulation/solver_config").json()
 

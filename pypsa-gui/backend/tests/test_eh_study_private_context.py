@@ -324,6 +324,12 @@ _CAMPUS_READERS_ALLOWED = {
     ("services/solver/island.py", "campus_f_hz"),
     # its module-level error-message mapping, not a read of the file
     ("services/adequacy/front.py", None),
+    # the basis itself: it names the campus file to put its f_hz in its place
+    ("services/adequacy/front_runner.py", "study_basis"),
+    # the grid-readiness page's readers (the PoC S_k'' row, the campus run's
+    # after-rows): they read the project, never a study's solve
+    ("services/adequacy/grid_readiness.py", "_poc_sk_min"),
+    ("services/adequacy/grid_readiness.py", "_campus_after_run"),
 }
 
 
@@ -362,9 +368,10 @@ def test_the_campus_file_has_no_solve_path_reader_but_campus_f_hz():
         [
             *(root / "services" / "solver").rglob("*.py"),
             *(root / "services" / "results").rglob("*.py"),
-            *(root / "services" / "adequacy").glob("eh_*.py"),
-            root / "services" / "adequacy" / "front.py",
-            root / "services" / "adequacy" / "archetypes.py",
+            # GK A (52) 2: every adequacy module, so the study runners that
+            # now read `study_basis` (sweep, stress, coupling, frontier, the
+            # four runners and mc) are covered too.
+            *(root / "services" / "adequacy").glob("*.py"),
             root / "services" / "solver_service.py",
             root / "services" / "solve_snapshot.py",
         ]

@@ -1442,8 +1442,8 @@ def post_fmea_sweep_abort():
 
     The shipped loop routes' contract verbatim: 200 sets the record's stop
     event and the engine stops at its next boundary — so an abort costs at
-    most the work already in flight, plus the closing restore, which still
-    runs. IDEMPOTENT and 200 even when the run is already finishing or
+    most the work already in flight; the study runs on a copy, so the user's
+    network is not touched (template-e2e 59). IDEMPOTENT and 200 even when the run is already finishing or
     finished: "stop" on something that has stopped is satisfied, and a 409
     there would make the button flicker into an error at exactly the moment it
     worked. 404 only when no run has ever been recorded — a client bug, not a
@@ -1463,9 +1463,8 @@ def post_fmea_sweep(body: FmeaSweepRequest | None = None):
     Start the contingency sweep — class B (link outages) plus any class-C
     scenarios in the body — in a worker thread: a sweep is several LP
     solves and must never block a request. 409 while a sweep or a
-    foreground solve is running. The closing base re-solve leaves the
-    network AND the foreground results in base state (it writes through
-    the real state sink).
+    foreground solve is running. The sweep solves a copy (template-e2e 59):
+    the network and the foreground results stay as the user left them.
     """
     from routers.simulation import _state_update
     from services.adequacy.fmea_sweep_runner import start_fmea_sweep
@@ -1501,8 +1500,8 @@ def post_frontier_abort():
 
     The shipped loop routes' contract verbatim: 200 sets the record's stop
     event and the engine stops at its next boundary — so an abort costs at
-    most the work already in flight, plus the closing restore, which still
-    runs. IDEMPOTENT and 200 even when the run is already finishing or
+    most the work already in flight; the study runs on a copy, so the user's
+    network is not touched (template-e2e 59). IDEMPOTENT and 200 even when the run is already finishing or
     finished: "stop" on something that has stopped is satisfied, and a 409
     there would make the button flicker into an error at exactly the moment it
     worked. 404 only when no run has ever been recorded — a client bug, not a
@@ -1565,8 +1564,8 @@ def post_mc_abort():
 
     The shipped loop routes' contract verbatim: 200 sets the record's stop
     event and the engine stops at its next boundary — so an abort costs at
-    most the work already in flight, plus the closing restore, which still
-    runs. IDEMPOTENT and 200 even when the run is already finishing or
+    most the work already in flight; the study runs on a copy, so the user's
+    network is not touched (template-e2e 59). IDEMPOTENT and 200 even when the run is already finishing or
     finished: "stop" on something that has stopped is satisfied, and a 409
     there would make the button flicker into an error at exactly the moment it
     worked. 404 only when no run has ever been recorded — a client bug, not a
@@ -1698,8 +1697,8 @@ def post_coupling_loop_abort():
     Ask a running coupling loop to stop (spec §3, plan [S8]).
 
     200 sets the record's stop event; the controller checks it before each
-    solve, so an abort costs at most the iterate already in flight and the
-    closing restore still runs. IDEMPOTENT and 200 even when the run is
+    solve, so an abort costs at most the iterate already in flight; the loop
+    runs on a copy, so the user's network is not touched. IDEMPOTENT and 200 even when the run is
     already finishing or finished: "stop" on something that has stopped is
     satisfied, and a 409 there would make the button flicker into an error at
     exactly the moment it worked. 404 only when no run has ever been recorded
@@ -1726,7 +1725,7 @@ def post_coupling_loop(body: CouplingLoopRequest | None = None):
     LP can lose load for tens of hours in the MC.
 
     ASYNCHRONOUS BY CONSTRUCTION: up to ``max_solves`` full capacity-expansion
-    solves plus an MC evaluation each, plus the closing restore — minutes to
+    solves plus an MC evaluation each, plus a final re-solve on "final" — minutes to
     tens of minutes.
 
     VALIDATION IS SYNCHRONOUS WHEREVER IT IS CHEAP, and here that is the whole
@@ -1791,8 +1790,8 @@ def post_margin_loop_abort():
     Ask a running margin loop to stop (the coupling loop's contract, §2).
 
     200 sets the record's stop event; the controller checks it before each
-    solve, so an abort costs at most the iterate already in flight and the
-    closing restore still runs. IDEMPOTENT and 200 even when the run is
+    solve, so an abort costs at most the iterate already in flight; the loop
+    runs on a copy, so the user's network is not touched. IDEMPOTENT and 200 even when the run is
     already finishing: "stop" on something that has stopped is satisfied.
     404 only when no run has ever been recorded.
     """

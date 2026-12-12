@@ -926,3 +926,103 @@ def test_the_fmea_modes_sweep_freshness_reads_edited_since():
     )
     assert copt_endpoint._edited_since_sweep({**done, "status": "running"}) is None
     assert copt_endpoint._edited_since_sweep(None) is None
+
+
+# ── GK A (53): the final apply on a stale basis, a preflight edit, a raise ──
+
+
+@pytest.mark.live_solve
+@pytest.mark.parametrize("which", list(_FINAL))
+@pytest.mark.parametrize("basis", ["stale", "unknown"])
+def test_k1_a_sidecar_save_during_the_run_withholds_the_final_apply(
+    which, basis, client, install_network, saved, monkeypatch
+):
+    setup, start, _url, key = RUNNERS[which]
+    star_key, field = _FINAL[which]
+    setup(client, install_network)
+    ctx, d = saved()
+    cfg_before = _cfg(client)
+    seen = _live_solves(monkeypatch, ctx)
+    gate = _Gate(monkeypatch)
+    start(client, restore="final")
+    assert gate.entered.wait(60)
+    record = ctx.solver_state[key]
+    try:
+        if basis == "stale":
+            (d / CUTS).write_text('[{"edited": true}]')  # an island save
+        else:
+            (d / "campus_electrical").mkdir()
+            (d / CAMPUS).write_text("campus: [not, a, mapping")  # unreadable
+    finally:
+        gate.release.set()
+    record["thread"].join(300)
+    assert record["status"] == "met", record.get("error")
+    assert record["base_restore_status"] == FINAL_WITHHELD
+    assert (
+        "but not applied: your network was edited during the run."
+        in (record["verdict"])
+    )
+    assert seen == [], "the live network was re-solved"
+    assert _cfg(client)[field] == cfg_before[field]
+    assert _stale(record, ctx) is (True if basis == "stale" else None)
+
+
+@pytest.mark.live_solve
+@pytest.mark.parametrize("which", list(_FINAL))
+def test_k1_an_edit_between_the_preflight_and_the_copy_withholds_the_final_apply(
+    which, client, install_network, session_ctx, monkeypatch
+):
+    from services import dirty_state
+    from services.adequacy import private_study
+
+    setup, start, url, key = RUNNERS[which]
+    field = _FINAL[which][1]
+    setup(client, install_network)
+    ctx = session_ctx(client)
+    cfg_before = _cfg(client)
+    seen = _live_solves(monkeypatch, ctx)
+    real = private_study.enter_private_study
+
+    def _edit_then_copy(*a, **kw):
+        dirty_state.bump_revision(ctx)  # lands after the preflight read
+        return real(*a, **kw)
+
+    monkeypatch.setattr(private_study, "enter_private_study", _edit_then_copy)
+    start(client, restore="final")
+    body = _poll_url(client, url)
+    assert body["status"] == "met", body
+    assert body["base_restore_status"] == FINAL_WITHHELD
+    assert seen == []
+    assert _cfg(client)[field] == cfg_before[field]
+    assert _stale(ctx.solver_state[key], ctx) is True
+
+
+@pytest.mark.live_solve
+@pytest.mark.parametrize("which", list(_FINAL))
+def test_k1_a_final_re_solve_that_raises_is_reported(
+    which, client, install_network, session_ctx, monkeypatch
+):
+    from services import solver_service
+
+    setup, start, url, _key = RUNNERS[which]
+    star_key, field = _FINAL[which]
+    setup(client, install_network)
+    ctx = session_ctx(client)
+    real = solver_service.run_simulation
+
+    def _raise_on_live(cfg, network, lock, *a, **kw):
+        if network is ctx.network:
+            raise RuntimeError("boom")
+        return real(cfg, network, lock, *a, **kw)
+
+    monkeypatch.setattr(solver_service, "run_simulation", _raise_on_live)
+    start(client, restore="final")
+    body = _poll_url(client, url)
+    assert body["status"] == "met", body
+    assert body["base_restored"] is False
+    assert body["base_restore_status"] == "raised: boom"
+    assert "the final re-solve failed (raised: boom)" in body["verdict"]
+    assert "does not hold that plan yet. Re-solve to hold it." in body["verdict"]
+    assert "APPLIED" not in body["verdict"]
+    # The setting was written before the solve (the user asked to hold it).
+    assert _cfg(client)[field] == pytest.approx(body[star_key])
