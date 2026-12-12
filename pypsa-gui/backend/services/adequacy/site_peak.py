@@ -387,29 +387,32 @@ def _own_mw(n, link: str) -> np.ndarray:
     return float(n.links.at[link, "p_nom"]) * np.clip(np.nan_to_num(pu, nan=1.0), 0.0, None)
 
 
-def limit_cause(n, links, sched: dict, t: int) -> tuple[str | None, float]:
-    """Why the energized import at snapshot ``t`` sits under the schedule:
-    ("envelope", 0) when every Link under its schedule value E(t) has p_nom ≥ E(t) >
-    p_nom × p_max_pu(t), ("rating", MW) when each has p_nom < E(t) (the rating, summed),
-    ("mixed", 0) otherwise;
-    (None, 0) when no Link is under its schedule."""
-    kinds, rating = set(), 0.0
-    for l in links:
-        e = sched.get(l)
-        if e is None or not np.isfinite(e[t]):
-            continue
+def limit_cause(n, sched: dict, t: int) -> tuple[str | None, float, int]:
+    """Why the energized import at snapshot ``t`` sits under the schedule, over the
+    scheduled Links (``sched``: {Link: E(t) array}, finite at ``t`` where it is called):
+    ("envelope", 0, 0) when every Link under its schedule value E(t) has p_nom ≥ E(t) >
+    p_nom × p_max_pu(t); ("rating", Σ p_nom, how many Links) when each has p_nom < E(t)
+    and p_max_pu(t) = 1; ("mixed", 0, 0) when the causes differ or both apply to a Link;
+    (None, 0, 0) when no Link is under its schedule value."""
+    kinds, rating, count = set(), 0.0, 0
+    for l, e in sched.items():
+        sched_l = max(float(e[t]), 0.0)
         own = float(_own_mw(n, l)[t])
-        if own < max(float(e[t]), 0.0) - 1e-9:
-            p_nom = float(n.links.at[l, "p_nom"])
-            if p_nom < max(float(e[t]), 0.0) - 1e-9:
-                kinds.add("rating")
-                rating += p_nom
-            else:
-                kinds.add("envelope")
+        if own >= sched_l - 1e-9:
+            continue
+        p_nom = float(n.links.at[l, "p_nom"])
+        if p_nom >= sched_l - 1e-9:
+            kinds.add("envelope")
+        elif own < p_nom - 1e-9:
+            kinds.add("mixed")   # the rating and p_max_pu(t) both hold it under
+        else:
+            kinds.add("rating")
+            rating += p_nom
+            count += 1
     if not kinds:
-        return None, 0.0
+        return None, 0.0, 0
     kind = next(iter(kinds)) if len(kinds) == 1 else "mixed"
-    return kind, (rating if kind == "rating" else 0.0)
+    return (kind, rating, count) if kind == "rating" else (kind, 0.0, 0)
 
 
 def delivered_mw(n) -> np.ndarray | None:
@@ -501,13 +504,14 @@ def peak_check(n, island: dict | None, *, unset: dict[str, list[str]] | None = N
         # import Link adds to ``e_t`` but not to ``sched_t``).
         sched_e = float(sum(energized[l][t] for l in sched)) if sched else 0.0
         below = sched_t is not None and sched_e < sched_t - 1e-9
-        cause, rating_mw = limit_cause(n, links, sched, t) if below else (None, 0.0)
+        cause, rating_mw, rating_links = limit_cause(n, sched, t) if below else (None, 0.0, 0)
         out.append({"period": label, "binding_snapshot": snapshot_words(snaps[t]),
                     "binding_when": snapshot_words(snaps[t], period=label if multi else None),
                     "binding_hour": snapshot_words(snaps[t], period=label if multi else None,
                                                    label_period=False),
                     "schedule_mw": sched_t, "below_schedule": below,
                     "limit_cause": cause, "rating_mw": rating_mw,
+                    "rating_links": rating_links,
                     "load_mw": float(load[t]),
                     "energized_mw": e_t,
                     "efficiency": float(delivered[t]) / e_t if e_t > 0 else min(eff.values()),
@@ -551,7 +555,9 @@ def describe(row: dict) -> str:
     notes = []
     if row.get("below_schedule") and row.get("schedule_mw") is not None:
         what = {"envelope": f"the {row['period']} non-firm envelope",
-                "rating": f"the Link's {row.get('rating_mw', 0):g} MW rating"
+                "rating": (f"the Link's {row.get('rating_mw', 0):g} MW rating"
+                           if row.get("rating_links", 1) == 1
+                           else f"the Links' {row.get('rating_mw', 0):g} MW combined rating")
                 }.get(row.get("limit_cause"), "the import Links' own limits")
         notes.append(f"{what}, below the {row['schedule_mw']:g} MW schedule")
     if abs(eff - 1.0) > 1e-12:

@@ -136,7 +136,7 @@ def test_cause_is_neutral_when_links_mix():
     sched = {
         k: np.full(len(n.snapshots), 30.0) for k in (link, "other")
     }  # "other": 5 MW rating
-    kind, _ = SP.limit_cause(n, [link, "other"], sched, 0)
+    kind, *_ = SP.limit_cause(n, sched, 0)
     assert kind == "mixed"
     assert "the Link's" not in describe({**_row_2027(_year()), "limit_cause": kind})
     assert "the import Links' own limits, below the 25 MW schedule" in describe(
@@ -148,7 +148,7 @@ def test_no_cause_when_nothing_is_under_the_schedule():
     n = _year()
     link = SP.import_links(n)[0]
     sched = {link: np.full(len(n.snapshots), 1.0)}
-    assert SP.limit_cause(n, [link], sched, 0) == (None, 0.0)
+    assert SP.limit_cause(n, sched, 0) == (None, 0.0, 0)
 
 
 def test_an_unscheduled_import_link_does_not_fake_a_cause():
@@ -181,6 +181,52 @@ def test_envelope_needs_p_nom_at_least_the_schedule():
     sched = {link: np.full(len(n.snapshots), 25.0)}
     n.links.loc[link, "p_nom"] = 25.0
     n.links_t.p_max_pu[link] = 0.6
-    assert SP.limit_cause(n, [link], sched, 0) == ("envelope", 0.0)
+    assert SP.limit_cause(n, sched, 0) == ("envelope", 0.0, 0)
     n.links.loc[link, "p_nom"] = 20.0
-    assert SP.limit_cause(n, [link], sched, 0) == ("rating", 20.0)
+    n.links_t.p_max_pu[link] = 1.0
+    assert SP.limit_cause(n, sched, 0) == ("rating", 20.0, 1)
+
+
+def _two_links(p_nom_a, p_nom_b, pu_a, pu_b, sched_mw):
+    n = _year()
+    a = SP.import_links(n)[0]
+    n.add(
+        "Link",
+        "second",
+        bus0=n.links.at[a, "bus0"],
+        bus1=n.links.at[a, "bus1"],
+        p_nom=p_nom_b,
+    )
+    n.links.loc[a, "p_nom"] = p_nom_a
+    n.links_t.p_max_pu[a] = pu_a
+    n.links.loc["second", "p_max_pu"] = pu_b
+    return n, {k: np.full(len(n.snapshots), sched_mw) for k in (a, "second")}
+
+
+def test_two_rating_links_sum_and_are_worded_in_the_plural():
+    n, sched = _two_links(10.0, 7.0, 1.0, 1.0, 25.0)
+    assert SP.limit_cause(n, sched, 0) == ("rating", 17.0, 2)
+    row = {
+        **_row_2027(_year()),
+        "limit_cause": "rating",
+        "rating_mw": 17.0,
+        "rating_links": 2,
+    }
+    text = describe(row)
+    assert "the Links' 17 MW combined rating, below the 25 MW schedule" in text
+    assert "the Link's" not in text
+
+
+def test_rating_mw_is_zero_unless_the_cause_is_the_rating(row):
+    assert row["limit_cause"] == "envelope" and row["rating_mw"] == 0.0
+    n, sched = _two_links(40.0, 5.0, 0.5, 1.0, 30.0)
+    assert SP.limit_cause(n, sched, 0) == ("mixed", 0.0, 0)
+
+
+def test_rating_and_p_max_pu_both_holding_it_under_reads_own_limits():
+    n = _year()
+    link = SP.import_links(n)[0]
+    n.links.loc[link, "p_nom"] = 20.0
+    n.links_t.p_max_pu[link] = 0.5  # the import is 10 MW against a 25 MW schedule
+    sched = {link: np.full(len(n.snapshots), 25.0)}
+    assert SP.limit_cause(n, sched, 0) == ("mixed", 0.0, 0)
