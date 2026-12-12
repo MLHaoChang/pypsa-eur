@@ -22,6 +22,7 @@ boundary the backend calls, and it must not import an engine to answer "how
 far did this get".
 """
 import json
+import math
 import time
 from pathlib import Path
 
@@ -32,12 +33,13 @@ from gridspine.drivers.progress import PROGRESS_RECORD, PROGRESS_RUN
 from gridspine.drivers.year_study import REASON_SEP, STAGES
 from gridspine.schema.contracts import ContractError
 
-#: The five states a stage can be in, in the order they appear in a run.
 #: A live record whose `updated_at` is older than this belongs to a dead run.
 #: Its heartbeat (`drivers.progress.HEARTBEAT_S`) beats ten times in it; the
-#: writer and this reader share the host's clock.
+#: writer and this reader share the host's clock. The solver releases the GIL
+#: while it solves (highspy), so a long solve does not stall the heartbeat.
 STALE_AFTER_S = 300.0
 
+#: The five states a stage can be in, in the order they appear in a run.
 STAGE_STATES = ("pending", "running", "done", "failed", "aborted")
 
 
@@ -84,8 +86,8 @@ def _live_record(outdir: Path) -> dict:
 
     `{}` too when the run is dead: a hard kill skips the run's cleanup and
     leaves a record with a matching nonce, but also stops its heartbeat, so a
-    record whose `updated_at` is missing or older than `STALE_AFTER_S` is not
-    overlaid, and no elapsed time grows for a run that is gone (project-io 13).
+    record whose `updated_at` is missing, not a finite number, or further than
+    `STALE_AFTER_S` from now either way is not overlaid, and no elapsed time grows for a run that is gone (project-io 13).
     """
     try:
         body = json.loads((outdir / PROGRESS_RECORD).read_text())
@@ -94,11 +96,16 @@ def _live_record(outdir: Path) -> dict:
         return {}
     if not isinstance(body, dict) or not run or body.get("run") != run:
         return {}
-    try:
-        age = time.time() - float(body["updated_at"])
-    except (KeyError, TypeError, ValueError):
+    beat = body.get("updated_at")
+    # A finite real number: a bool is not a time (GK A R4), NaN and inf are not
+    # a heartbeat. One further ahead than the bound is a clock step, not a beat.
+    if (
+        isinstance(beat, bool)
+        or not isinstance(beat, (int, float))
+        or not math.isfinite(beat)
+    ):
         return {}
-    if not age <= STALE_AFTER_S:  # NaN is not live either
+    if abs(time.time() - beat) > STALE_AFTER_S:
         return {}
     try:
         return {

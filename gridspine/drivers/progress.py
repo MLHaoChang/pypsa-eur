@@ -85,10 +85,11 @@ class Progress:
         self._stage_started_at = None
         self._run_id = uuid.uuid4().hex
         self._write_failed = False
-        # The last record written, without its `updated_at`: what a heartbeat
-        # rewrites. The lock keeps a beat and a tick, or a beat and close(),
-        # from interleaving.
-        self._body = None
+        # What the record shows now, (stage, done, total, stage_started_at),
+        # set by the run and stamped by every write. One lock serialises the
+        # run's writes, the heartbeat's and close(), so a beat never writes
+        # older counts over a tick nor a record after close (GK A R1, R2).
+        self._shown = None
         self._lock = threading.Lock()
         self._closed = threading.Event()
         self._heartbeat = None
@@ -129,47 +130,61 @@ class Progress:
 
     def close(self) -> None:
         """Remove the record and its run name: the run has ended."""
-        if self._record is not None:
+        if self._record is None:
+            return
+        with self._lock:
             self._closed.set()
-            with self._lock:
-                self._remove(self._record)
-                self._remove(self._record.with_name(PROGRESS_RUN))
+        beat = self._heartbeat
+        if beat is not None and beat is not threading.current_thread():
+            # It wakes on the flag at once; bounded all the same.
+            beat.join(timeout=5.0)
+        with self._lock:
+            self._remove(self._record)
+            self._remove(self._record.with_name(PROGRESS_RUN))
 
     def _write_record(self, stage: str, done: int, total: int) -> None:
         if self._record is None:
             return
         with self._lock:
-            self._body = {
-                "run": self._run_id,
-                "stage": stage,
-                "done": done,
-                "total": total,
-                "stage_started_at": self._stage_started_at,
-            }
+            if self._closed.is_set():
+                return
+            self._shown = (stage, done, total, self._stage_started_at)
             self._flush()
-        if self._heartbeat is None:
-            # Started by the first record, so there is always one to refresh.
-            # It holds this object weakly: a Progress dropped without close()
-            # still stops it.
-            self._heartbeat = threading.Thread(
-                target=_beat,
-                args=(weakref.ref(self), self._closed),
-                name="progress-heartbeat",
-                daemon=True,
-            )
-            self._heartbeat.start()
+            if self._heartbeat is None:
+                # Started by the first record, so there is always one to
+                # refresh. It holds this object weakly: a Progress dropped
+                # without close() still stops it.
+                self._heartbeat = threading.Thread(
+                    target=_heartbeat_loop,
+                    args=(weakref.ref(self), self._closed),
+                    name="progress-heartbeat",
+                    daemon=True,
+                )
+                self._heartbeat.start()
 
     def _beat(self) -> bool:
-        """Rewrite the last record with a fresh `updated_at`; False stops the beat."""
+        """Rewrite the record as it stands with a fresh `updated_at`.
+
+        False once closed, which ends the heartbeat. A failed write does not:
+        a disk briefly full must not make a live run read dead (GK A R3).
+        """
         with self._lock:
-            if self._closed.is_set() or self._write_failed:
+            if self._closed.is_set():
                 return False
             self._flush()
-            return not self._write_failed
+            return True
 
     def _flush(self) -> None:
-        # Under the lock: the last body, stamped now.
-        body = {**self._body, "updated_at": time.time()}
+        # Under the lock: the record built from what it shows now, stamped now.
+        stage, done, total, started_at = self._shown
+        body = {
+            "run": self._run_id,
+            "stage": stage,
+            "done": done,
+            "total": total,
+            "stage_started_at": started_at,
+            "updated_at": time.time(),
+        }
         self._write(self._record, json.dumps(body))
 
     def _write(self, path: Path, text: str) -> None:
@@ -206,7 +221,7 @@ class Progress:
         return done % step == 0
 
 
-def _beat(ref, closed: threading.Event) -> None:
+def _heartbeat_loop(ref, closed: threading.Event) -> None:
     # A module function, not a bound method: the thread must not keep its
     # Progress alive. `HEARTBEAT_S` is read on every beat.
     while not closed.wait(HEARTBEAT_S):
