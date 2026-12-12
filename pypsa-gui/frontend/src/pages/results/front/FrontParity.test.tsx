@@ -8,6 +8,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import type { ReactNode } from 'react'
 import { frontApi, type FrontRecord } from '../../../api/front'
 import { networkApi } from '../../../api/network'
+import { getReliabilityGoal } from '../../../api/flow'
 import { useUIStore } from '../../../store/uiStore'
 import { FrontPanel } from '../FrontPanel'
 import { FrontTile } from '../../hubDesign/cards/FrontTile'
@@ -77,6 +78,16 @@ describe('front parity', () => {
     fireEvent.click(screen.getByTestId('front-goal-change'))
     expect(useUIStore.getState().solverBlockRequest).toBe('goal')
     expect(useUIStore.getState().flowReturn?.label).toBe('Cost, reliability and CO₂ front')
+  })
+  it('an unset goal reads the site type\'s, with the same Assumed chip as the goal summary (UX 46)', async () => {
+    vi.mocked(getReliabilityGoal).mockResolvedValueOnce({
+      target_lole_h: { value: null, source: 'default', assumed: 3 }, ens_cap_permyriad: { value: null, source: 'default' },
+      mc_draws: { value: 500, source: 'user' }, site_archetype: { value: 'strong_grid', source: 'user' },
+    } as never)
+    await renderGuided()
+    await waitFor(() => expect(screen.getByTestId('hub-front-goal-assumed')).toBeTruthy())
+    expect(screen.getByTestId('hub-front-goal-value').textContent).toBe('3 h/yr')
+    expect(screen.getByTestId('hub-front-goal').textContent).not.toMatch(/assumed for the site type/)
   })
   it('Guided: the tile names the same goal and the same way to it (DC COH 03)', async () => {
     await renderGuided()
