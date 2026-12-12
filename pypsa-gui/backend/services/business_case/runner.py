@@ -93,7 +93,9 @@ class BusinessCaseConfig(BaseModel):
     def _checked(self) -> BusinessCaseConfig:
         a = self.kw_per_gpu_assumed
         if a is not None and a.value != self.kw_per_gpu:
-            raise ValueError("kw_per_gpu_assumed describes another value than kw_per_gpu")
+            raise ValueError(
+                "kw_per_gpu_assumed describes another value than kw_per_gpu"
+            )
         for k, v in self.capacity.items():
             if not k or not math.isfinite(v) or v <= 0.0:
                 raise ValueError(f"capacity of {k} must be a finite amount above 0")

@@ -242,12 +242,12 @@ describe('preset, add, save', () => {
                        kw_per_gpu: 1.275, kw_per_gpu_assumed: kwa } })
     fireEvent.click(await screen.findByRole('button', { name: 'Apply preset' }))
     fireEvent.click(await screen.findByRole('button', { name: 'Replace' }))
-    await screen.findByText('Preset applied. Review the lines, then save.')
+    await screen.findByText('Preset applied. Values you typed were kept. Review the lines, then save.')
     const field = screen.getByLabelText('kW per GPU') as HTMLInputElement
     expect(field.value).toBe('1.275')
     const pill = screen.getByTestId('bc-kw-provenance')
     expect(pill.textContent).toBe('Assumed')
-    expect(pill.getAttribute('title')).toBe('kW per GPU: NVIDIA DGX H100 system datasheet, 2023 (range 0.9–1.85 kW/GPU)')
+    expect(pill.getAttribute('title')).toBe('kW per GPU: NVIDIA DGX H100 system datasheet, 2023 (range 0.9–1.85 kW per GPU)')
     expect((screen.getByLabelText('Price, GPU-hours') as HTMLInputElement).value).toBe('3.1')
     fireEvent.change(field, { target: { value: '1.4' } })
     expect(screen.getByTestId('bc-kw-provenance').textContent).toBe('Stated')
@@ -265,7 +265,8 @@ describe('preset, add, save', () => {
   it('asks before a preset replaces lines', async () => {
     mount(config(CAPEX))
     fireEvent.click(await screen.findByRole('button', { name: 'Apply preset' }))
-    expect(screen.getByTestId('bc-preset-confirm').textContent).toMatch(/Replace the 1 line with the preset/)
+    expect(screen.getByTestId('bc-preset-confirm').textContent).toMatch(
+      /^Replace the 1 line with the preset\? It fills empty and assumed values\. Values you typed stay\. Lines the preset does not have are removed\./)
     expect(api.getPreset).not.toHaveBeenCalled()
   })
   it('adds an offered row with a unique name, and a blank line', async () => {

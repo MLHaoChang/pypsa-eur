@@ -449,9 +449,12 @@ export default function BusinessCaseLines() {
       if (!got.business_case) return
       // The lines, the preset stamp and kW per GPU, under one rule with the chat's apply (GK B P2 on
       // C#19): a value the user stated stays. The case-level receivable days stay too.
-      setDraft(d => keepStated(d, got.business_case!))
+      const { config, kept } = keepStated(draft, got.business_case)
+      setDraft(config)
       setDirty(true); setRejected([]); setOpen(new Set())
-      setMessage({ tone: 'ok', text: 'Preset applied. Review the lines, then save.' })
+      setMessage({ tone: 'ok', text: kept
+        ? 'Preset applied. Values you typed were kept. Review the lines, then save.'
+        : 'Preset applied. Review the lines, then save.' })
     } catch (e) {
       const code = e instanceof BusinessCaseRejected ? e.detail.code : undefined
       setMessage(code === 'finance_inputs_missing'
@@ -535,7 +538,8 @@ export default function BusinessCaseLines() {
       </div>
       {confirmPreset && (
         <div role="alert" className="text-warn flex flex-wrap gap-2 items-center" data-testid="bc-preset-confirm">
-          Replace the {lines.length} line{lines.length === 1 ? '' : 's'} with the preset?{dirty ? ' Your unsaved changes to them are lost.' : ''}
+          Replace the {lines.length} line{lines.length === 1 ? '' : 's'} with the preset? It fills empty and assumed
+          values. Values you typed stay. Lines the preset does not have are removed.
           <button type="button" className={ACTION} onClick={() => { void applyPreset() }}>Replace</button>
           <button type="button" className={ACTION} onClick={() => setConfirmPreset(false)}>Cancel</button>
         </div>
@@ -729,7 +733,7 @@ export default function BusinessCaseLines() {
                 const a = draft.kw_per_gpu_assumed
                 return (
                   <span className={`rounded px-1 ${a ? 'bg-warn/15 text-warn' : 'bg-accent/10 text-accent'}`}
-                        title={a ? `kW per GPU: ${a.source}, ${a.source_year} (range ${a.range_low}–${a.range_high} ${a.unit})`
+                        title={a ? `kW per GPU: ${a.source}, ${a.source_year} (range ${a.range_low}–${a.range_high} kW per GPU)`
                                  : 'Typed by you'}
                         data-testid="bc-kw-provenance">{a ? 'Assumed' : 'Stated'}</span>
                 )

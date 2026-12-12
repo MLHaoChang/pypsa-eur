@@ -311,8 +311,10 @@ const STATED: [('price' | 'quantity'), ('price_by_year' | 'quantity_by_year')][]
  *  name, kind, unit and quantity source match a line of `old` keeps that line's stated price (with its
  *  money year and per-year cells) and stated quantity (with its per-year cells). A stated kW per GPU
  *  stays; an assumed or empty one takes the preset's, and a preset with none leaves the old one. Only
- *  the lines, the preset stamp and kW per GPU move; every other case-level value stays. */
-export function keepStated(old: BusinessCaseConfig | null, preset: PresetCase): BusinessCaseConfig {
+ *  the lines, the preset stamp and kW per GPU move; every other case-level value stays. `kept` counts the
+ *  stated values that stayed where the preset had its own. */
+export function keepStated(old: BusinessCaseConfig | null, preset: PresetCase): { config: BusinessCaseConfig; kept: number } {
+  let kept = 0
   const before = new Map((old?.inputs.lines ?? []).map(l => [l.name, l]))
   const lines = preset.inputs.lines.map(l => {
     const o = before.get(l.name)
@@ -325,15 +327,17 @@ export function keepStated(old: BusinessCaseConfig | null, preset: PresetCase): 
       next = { ...next, [col]: o[col] ?? null, [byYear]: { ...cells } }
       delete next.assumed![col]
       if (col === 'price') next.money_year = o.money_year ?? null
+      kept += 1
     }
     return next
   })
   const stated = old?.kw_per_gpu != null && !old.kw_per_gpu_assumed
+  if (stated && preset.kw_per_gpu != null) kept += 1
   const kw = stated || preset.kw_per_gpu == null
     ? { kw_per_gpu: old?.kw_per_gpu ?? null, kw_per_gpu_assumed: old?.kw_per_gpu_assumed ?? null }
     : { kw_per_gpu: preset.kw_per_gpu, kw_per_gpu_assumed: preset.kw_per_gpu_assumed ?? null }
-  return { ...(old ?? {}), ...kw,
-           inputs: { ...(old?.inputs ?? {}), preset: preset.inputs.preset, lines } }
+  return { kept, config: { ...(old ?? {}), ...kw,
+                           inputs: { ...(old?.inputs ?? {}), preset: preset.inputs.preset, lines } } }
 }
 
 /** The kind's first category and a unit the source allows, when the kind changes. */

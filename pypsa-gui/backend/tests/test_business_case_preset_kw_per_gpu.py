@@ -181,8 +181,11 @@ def test_p2_a_typed_revenue_price_and_a_stated_kw_stay():
 def test_p2_an_empty_or_assumed_kw_takes_the_presets():
     assumed_old = {**P.kw_per_gpu("eh_datacenter", "gpu_cloud").model_dump(mode="json")}
     assumed_old.update(value=1.0, range_low=0.5)
-    for old in (None, {"kw_per_gpu": None}, {"kw_per_gpu": 1.0,
-                                             "kw_per_gpu_assumed": assumed_old}):
+    for old in (
+        None,
+        {"kw_per_gpu": None},
+        {"kw_per_gpu": 1.0, "kw_per_gpu_assumed": assumed_old},
+    ):
         out = P.keep_stated(old, _new())
         assert out["kw_per_gpu"] == KW and out["kw_per_gpu_assumed"]["value"] == KW
 
@@ -312,7 +315,9 @@ def test_p4_the_route_apply_moves_the_digest_not_the_network(
     d0 = client.get(INPUTS_URL).json()["digest"]
     fp = _fingerprints(session_ctx, client)
     r = client.put(
-        INPUTS_URL, json={"business_case": got["business_case"]}, headers={"If-Match": d0}
+        INPUTS_URL,
+        json={"business_case": got["business_case"]},
+        headers={"If-Match": d0},
     )
     assert r.status_code == 200, r.text
     assert client.get(INPUTS_URL).json()["digest"] != d0

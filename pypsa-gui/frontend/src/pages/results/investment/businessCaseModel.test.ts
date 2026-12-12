@@ -167,29 +167,31 @@ describe('keepStated: the preset fills what is empty or assumed; a stated value 
   const line = (c: BusinessCaseConfig, n: string) => c.inputs.lines.find(l => l.name === n)!
 
   it('keeps a typed revenue price with its money year, and a stated kW per GPU', () => {
-    const out = keepStated(old([{ ...GPU, price: 3.1, money_year: 2026 }], { kw_per_gpu: 1.5 }), preset)
+    const { config: out, kept } = keepStated(old([{ ...GPU, price: 3.1, money_year: 2026 }], { kw_per_gpu: 1.5 }), preset)
+    expect(kept).toBe(2)
     expect([line(out, 'GPU-hours').price, line(out, 'GPU-hours').money_year]).toEqual([3.1, 2026])
     expect([out.kw_per_gpu, out.kw_per_gpu_assumed]).toEqual([1.5, null])
     expect(out.inputs).toMatchObject({ receivable_days: 45, preset: 'eh_datacenter.gpu_cloud@1' })
   })
   it('an empty or assumed kW per GPU takes the preset\'s; a preset with none leaves the old one', () => {
     for (const o of [null, old([]), old([], { kw_per_gpu: 1.0, kw_per_gpu_assumed: { ...KWA, value: 1.0 } })]) {
-      const out = keepStated(o, preset)
+      const { config: out, kept } = keepStated(o, preset)
+      expect(kept).toBe(0)
       expect([out.kw_per_gpu, out.kw_per_gpu_assumed?.value]).toEqual([1.275, 1.275])
     }
     expect(keepStated(old([], { kw_per_gpu: 1.5 }), { ...preset, kw_per_gpu: null, kw_per_gpu_assumed: null })
-      .kw_per_gpu).toBe(1.5)
+      .config.kw_per_gpu).toBe(1.5)
   })
   it('cost lines follow the same rule: a typed price stays, an assumed one is the preset\'s', () => {
-    const typed = line(keepStated(old([{ ...FAC, price: 8e6, money_year: 2026, assumed: {} }]), preset), 'Facility')
+    const typed = line(keepStated(old([{ ...FAC, price: 8e6, money_year: 2026, assumed: {} }]), preset).config, 'Facility')
     expect([typed.price, typed.money_year, typed.assumed]).toEqual([8e6, 2026, {}])
-    expect(line(keepStated(old([{ ...FAC, price: 1 }]), preset), 'Facility').price).toBe(9.469e6)
+    expect(line(keepStated(old([{ ...FAC, price: 1 }]), preset).config, 'Facility').price).toBe(9.469e6)
   })
   it('a line of another shape is the preset\'s; per-year cells stay with their column', () => {
     for (const change of [{ unit: 'MWh' }, { kind: 'opex' }, { quantity_source: 'typed' }] as Partial<LineItem>[]) {
-      expect(line(keepStated(old([{ ...GPU, price: 3.1, ...change }]), preset), 'GPU-hours').price).toBeNull()
+      expect(line(keepStated(old([{ ...GPU, price: 3.1, ...change }]), preset).config, 'GPU-hours').price).toBeNull()
     }
-    const cells = line(keepStated(old([{ ...GPU, price_by_year: { '2030': 2.5 } }]), preset), 'GPU-hours')
+    const cells = line(keepStated(old([{ ...GPU, price_by_year: { '2030': 2.5 } }]), preset).config, 'GPU-hours')
     expect([cells.price, cells.price_by_year]).toEqual([null, { '2030': 2.5 }])
   })
 })

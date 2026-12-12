@@ -399,8 +399,14 @@ def _rows(old: dict | None, new: dict, picked: str, stamp: str) -> list[dict]:
             if a:  # its source with the year first, as a line's default (GK B P3)
                 src = f"{a.get('source_year')}, assumed: {a.get('source')}"
                 rows.append(
-                    _row([f"{key}_assumed"], f"{key.replace('_', ' ')} source",
-                         None, src, change, None)
+                    _row(
+                        [f"{key}_assumed"],
+                        f"{key.replace('_', ' ')} source",
+                        None,
+                        src,
+                        change,
+                        None,
+                    )
                 )
     b, a = (old or {}).get("break_even_line"), new.get("break_even_line")
     rows.append(
