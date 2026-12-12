@@ -737,3 +737,33 @@ def test_p5_a_finished_mc_record_reads_stale_after_an_island_sidecar_edit(
     assert _stale(record, ctx) is False
     (d / CUTS).write_text('[{"edited": true}]')
     assert _stale(record, ctx) is True
+
+
+def test_mc_basis_io_error_reads_no_basis_not_a_refused_start(tmp_path, monkeypatch):
+    # Review nit: the MC's snapshot runs inside the shared hold; an I/O error
+    # there leaves the record without a basis (unknown, K5), never a 500.
+    from services.adequacy import front_runner
+    from services.adequacy import mc_loop_runner
+
+    def boom(_):
+        raise OSError("disk")
+
+    monkeypatch.setattr(front_runner, "_snapshot_sidecars", boom)
+    assert mc_loop_runner._sidecar_basis(str(tmp_path)) is None
+    monkeypatch.undo()
+    monkeypatch.setattr(front_runner, "study_basis", boom)
+    assert mc_loop_runner._sidecar_basis(str(tmp_path)) is None
+
+
+def test_study_in_flight_sentence_no_longer_claims_a_live_resolve():
+    from services.study_state import study_in_flight_detail
+
+    class _Alive:
+        def is_alive(self):
+            return True
+
+    state = {"margin_loop": {"status": "running", "thread": _Alive()}}
+    d = study_in_flight_detail(state, "save the project")
+    assert d and d["study"] == "margin_loop"
+    assert "in-memory network" not in d["message"]
+    assert "Wait for it to finish, or abort it" in d["message"]

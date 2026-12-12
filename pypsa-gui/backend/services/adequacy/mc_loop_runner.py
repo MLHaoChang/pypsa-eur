@@ -442,11 +442,20 @@ def _sidecar_basis(project_dir) -> dict | None:
 
     from services.adequacy import front_runner
 
-    snap, _digests = front_runner._snapshot_sidecars(project_dir)
+    try:
+        snap, _digests = front_runner._snapshot_sidecars(project_dir)
+    except OSError:
+        # No basis rather than a refused MC: a marked record without one
+        # reads unknown, never fresh (GK A K5).
+        logger.warning("mc: the sidecar snapshot failed", exc_info=True)
+        return None
     if not snap:
         return None
     try:
         return front_runner.study_basis(snap)
+    except OSError:
+        logger.warning("mc: the sidecar basis could not be read", exc_info=True)
+        return None
     finally:
         shutil.rmtree(snap, ignore_errors=True)
 

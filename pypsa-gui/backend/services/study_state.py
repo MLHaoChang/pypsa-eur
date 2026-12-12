@@ -135,10 +135,9 @@ def study_in_flight_detail(state, doing: str, *,
         "error_kind": "study_in_flight",
         "study": key,
         "message": (
-            f"Cannot {doing} while {label} is running — it re-solves the "
-            "in-memory network between its own iterates (a sweep applies each "
-            "contingency in turn; a loop re-solves under each candidate), so "
-            f"a {verb} now would act on a mid-study plan rather than yours. "
+            f"Cannot {doing} while {label} is running on this project: the "
+            f"study belongs to it until it ends, so a {verb} now would leave "
+            "it running where you cannot follow or abort it. "
             "Wait for it to finish, or abort it, and retry."
         ),
     }
