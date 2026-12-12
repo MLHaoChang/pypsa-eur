@@ -3,7 +3,7 @@
 
 # 39 — shot 02/09-live-study-disabled-light.png predates the display-name wording
 
-Status: ready-for-agent
+Status: done
 Model: claude-haiku-5-5
 Review: UX
 Blocked by: none
