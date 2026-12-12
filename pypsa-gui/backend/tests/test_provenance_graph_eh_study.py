@@ -98,6 +98,7 @@ def _record(ctx, **payload_over):
 
 def _sidecar_digests(project_dir):
     from services.adequacy import front_runner
+
     return front_runner._digests(project_dir) if project_dir else None
 
 
