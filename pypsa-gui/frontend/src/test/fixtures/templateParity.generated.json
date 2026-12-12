@@ -3139,7 +3139,7 @@
     "reveal_when": null,
     "scale": 1.0,
     "scope": "Generator",
-    "short_help": "Most energy the generator may produce over the modelled horizon, e.g.",
+    "short_help": "Most energy the generator may produce over the modelled horizon, e.g. a fuel or water budget.",
     "unit_display": "MWh",
     "unit_storage": "MWh"
    },
@@ -3297,7 +3297,7 @@
     },
     "scale": 1.0,
     "scope": "Generator",
-    "short_help": "Resistance-to-reactance ratio (R/X) of the external grid at its strongest, e.g.",
+    "short_help": "Resistance-to-reactance ratio (R/X) of the external grid at its strongest, e.g. 0.1.",
     "unit_display": "",
     "unit_storage": ""
    },
@@ -3335,7 +3335,7 @@
     },
     "scale": 1.0,
     "scope": "Generator",
-    "short_help": "Resistance-to-reactance ratio (R/X) of the external grid at its weakest, e.g.",
+    "short_help": "Resistance-to-reactance ratio (R/X) of the external grid at its weakest, e.g. 0.15.",
     "unit_display": "",
     "unit_storage": ""
    },
@@ -3459,7 +3459,7 @@
     "reveal_when": null,
     "scale": 1.0,
     "scope": "Generator",
-    "short_help": "Harmonic current per order, as order:% of rated current, e.g.",
+    "short_help": "Harmonic current per order, as order:% of rated current, e.g. 5:20, 7:14.",
     "unit_display": "",
     "unit_storage": ""
    },
@@ -3497,7 +3497,7 @@
     "reveal_when": null,
     "scale": 100.0,
     "scope": "Generator",
-    "short_help": "Share of time the asset is out on a forced outage, e.g.",
+    "short_help": "Share of time the asset is out on a forced outage, e.g. 5 %.",
     "unit_display": "%",
     "unit_storage": "fraction"
    },
@@ -3977,7 +3977,7 @@
     "reveal_when": null,
     "scale": 1.0,
     "scope": "Line",
-    "short_help": "Upfront cost per MVA of capacity and km of route, as catalogues publish it (e.g.",
+    "short_help": "Upfront cost per MVA of capacity and km of route, as catalogues publish it (e.g. HVAC overhead).",
     "unit_display": "EUR/MVA/km",
     "unit_storage": "EUR/MVA/km"
    },
@@ -4491,7 +4491,7 @@
     "reveal_when": null,
     "scale": 100.0,
     "scope": "Line",
-    "short_help": "Share of time the asset is out on a forced outage, e.g.",
+    "short_help": "Share of time the asset is out on a forced outage, e.g. 5 %.",
     "unit_display": "%",
     "unit_storage": "fraction"
    },
@@ -6003,7 +6003,7 @@
     },
     "scale": 1.0,
     "scope": "Link",
-    "short_help": "Harmonic current per order, as order:% of rated current, e.g.",
+    "short_help": "Harmonic current per order, as order:% of rated current, e.g. 5:20, 7:14.",
     "unit_display": "",
     "unit_storage": ""
    },
@@ -6457,7 +6457,7 @@
     "reveal_when": null,
     "scale": 100.0,
     "scope": "Link",
-    "short_help": "Share of time the asset is out on a forced outage, e.g.",
+    "short_help": "Share of time the asset is out on a forced outage, e.g. 5 %.",
     "unit_display": "%",
     "unit_storage": "fraction"
    },
@@ -6872,7 +6872,7 @@
     "reveal_when": null,
     "scale": 1.0,
     "scope": "Load",
-    "short_help": "Harmonic current per order, as order:% of rated current, e.g.",
+    "short_help": "Harmonic current per order, as order:% of rated current, e.g. 5:20, 7:14.",
     "unit_display": "",
     "unit_storage": ""
    },
@@ -7615,7 +7615,7 @@
     "reveal_when": null,
     "scale": 1.0,
     "scope": "StorageUnit",
-    "short_help": "Cost per MWh dispatched, e.g.",
+    "short_help": "Cost per MWh dispatched, e.g. to model wear.",
     "unit_display": "EUR/MWh",
     "unit_storage": "EUR/MWh"
    },
@@ -7843,7 +7843,7 @@
     "reveal_when": null,
     "scale": 1.0,
     "scope": "StorageUnit",
-    "short_help": "Energy flowing into the store from outside, e.g.",
+    "short_help": "Energy flowing into the store from outside, e.g. river inflow for hydro.",
     "unit_display": "MW",
     "unit_storage": "MW"
    },
@@ -7881,7 +7881,7 @@
     "reveal_when": null,
     "scale": 100.0,
     "scope": "StorageUnit",
-    "short_help": "Share of time the asset is out on a forced outage, e.g.",
+    "short_help": "Share of time the asset is out on a forced outage, e.g. 5 %.",
     "unit_display": "%",
     "unit_storage": "fraction"
    },
@@ -8710,7 +8710,7 @@
     "reveal_when": null,
     "scale": 100.0,
     "scope": "Store",
-    "short_help": "Share of time the asset is out on a forced outage, e.g.",
+    "short_help": "Share of time the asset is out on a forced outage, e.g. 5 %.",
     "unit_display": "%",
     "unit_storage": "fraction"
    },
@@ -10106,7 +10106,7 @@
     "short_help": "Where a value came from. Read-only."
    }
   ],
-  "version": "de401ca77cbde92a649495fb442ee9a019fd4527f6754a7d4d0fd3d18233e942"
+  "version": "22c2c6c160104cb3d728f32938aac9706bd06cb4371657bad89d3a68b9efc1f6"
  },
  "schemas": {
   "Bus": {
