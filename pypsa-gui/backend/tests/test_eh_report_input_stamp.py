@@ -75,6 +75,8 @@ def test_never_current_by_default(project):  # noqa: F811
         {**stamp, "recipe": "network_fingerprint"},
         {**stamp, "digest": ""},
         {**stamp, "digest": 123},
+        {**stamp, "form": "exact"},
+        {k: v for k, v in stamp.items() if k != "form"},
         "v2:abc",
     ):
         assert (
@@ -196,9 +198,14 @@ def test_the_route_serves_inputs_freshness(client, install_network):
         release.set()
         t.join()
 
-    n.generators.loc[n.generators.index[0], "p_nom"] += 1.0
-    ctx.network_revision += 1
-    body = client.get("/api/results/eh_reference_design").json()
-    assert body["inputs_freshness"] == {"state": "stale", "reason": "network_changed"}
-    with runs._cache_lock:
-        runs._cache.clear()
+    try:
+        n.generators.loc[n.generators.index[0], "p_nom"] += 1.0
+        ctx.network_revision += 1
+        body = client.get("/api/results/eh_reference_design").json()
+        assert body["inputs_freshness"] == {
+            "state": "stale",
+            "reason": "network_changed",
+        }
+    finally:
+        with runs._cache_lock:
+            runs._cache.clear()
