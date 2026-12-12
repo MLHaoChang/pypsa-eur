@@ -273,3 +273,34 @@ def test_other_flags_keep_their_notes():
     """The no-load guard in `flag_text` skips only the no-load flags (mutant survivor)."""
     assert flag_text("baseline_island_rows_relaxed")
     assert flag_text("baseline_typing_mismatch:pv")
+
+
+@pytest.mark.live_solve
+def test_a_no_load_site_today_case_that_keeps_a_battery_is_the_existing_equipment_only(
+    reset_backend,
+):
+    """GK B on #2641: through `build_finance_case` with a real baseline. The site's
+    existing battery is kept by `plan_baseline`, the priced PV is removed; with no
+    Load, the case is compared with the existing equipment only."""
+    from services.finance.engine import run_case
+    from services.results import baseline as B
+    from tests.test_finance_baseline import _baseline_case, _site
+    from tests.test_finance_baseline import _solve as _solve_site
+
+    B.clear_cache()
+    try:
+        n, com = _site(pv_cost=500_000.0)
+        n.remove("Load", list(n.loads.index))
+        n, cfg = _solve_site(n, com)
+        case, base = _baseline_case(n, cfg)
+        assert ("StorageUnit", "bess") in base.plan.kept
+        assert "counterfactual_basis:site_today" in case.flags
+        assert "counterfactual_existing_only" in case.flags
+        assert "counterfactual_no_plant" not in case.flags
+        result = run_case(case)
+        assert "counterfactual_existing_only" in result.flags
+        block = R._counterfactual_block(result, case)
+        assert block["no_load_basis"] == "existing_only"
+        assert block["basis"] == f"compared with {WORDS['existing_only']}"
+    finally:
+        B.clear_cache()
