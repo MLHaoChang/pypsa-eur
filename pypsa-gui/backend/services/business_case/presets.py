@@ -17,6 +17,7 @@ Files are read on call, never at import, so a broken file cannot stop the app (P
 
 from __future__ import annotations
 
+import copy
 import json
 import pathlib
 import re
@@ -27,6 +28,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from models.business_case import (
     QUANTITY_SOURCE_PATTERN,
     BusinessCaseInputs,
+    CaseDefault,
     LineItem,
     Unit,
 )
@@ -66,6 +68,9 @@ class Variant(BaseModel):
 
     label: str = Field(min_length=1)
     lines: list[LineItem] = Field(min_length=1)
+    #: kW per GPU the variant's GPU-hour line needs (coherence 19 AC3), with its source;
+    #: the stored config checks it as any other kW per GPU (`config_or_422`, GK B P1).
+    kw_per_gpu: CaseDefault | None = None
 
 
 class OfferedRow(BaseModel):
@@ -177,6 +182,55 @@ def preset(
         lines=[ln.model_copy(deep=True) for ln in f.variants[variant].lines],
     )
     return case.with_cost_defaults(_pack(f), currency=currency)
+
+
+def kw_per_gpu(
+    template_id: str, variant: str, *, directory: pathlib.Path = PRESETS_DIR
+) -> CaseDefault | None:
+    """The variant's assumed kW per GPU, or None when it carries none."""
+    f = _for_template(template_id, directory)
+    if variant not in f.variants:
+        raise LookupError(f"'{template_id}' has no business-case preset '{variant}'")
+    return f.variants[variant].kw_per_gpu
+
+
+#: A line's stated columns that stay on a preset apply, each with its per-year cells.
+_STATED = (("price", "price_by_year"), ("quantity", "quantity_by_year"))
+#: What makes an old line the preset's line of the same name.
+_SAME_LINE = ("kind", "unit", "quantity_source")
+
+
+def keep_stated(old: dict | None, new: dict) -> dict:
+    """The one rule over values a case already holds, on every apply path (coherence 19,
+    GK B P2): the preset fills what is empty or assumed; a value the user stated stays.
+
+    `old` and `new` are stored configs (JSON mode). A line of `new` whose name, kind, unit
+    and quantity source match a line of `old` keeps that line's stated price (with its
+    money year and per-year cells) and its stated quantity (with its per-year cells); an
+    assumed column takes the preset's. A stated kW per GPU stays; an assumed or empty one
+    takes the preset's, and a preset with none leaves the old one. Returns a copy."""
+    out = copy.deepcopy(new)
+    old = old or {}
+    before = {ln["name"]: ln for ln in (old.get("inputs") or {}).get("lines") or []}
+    for ln in (out.get("inputs") or {}).get("lines") or []:
+        o = before.get(ln["name"])
+        if o is None or any(o.get(k) != ln.get(k) for k in _SAME_LINE):
+            continue
+        for col, by_year in _STATED:
+            if col in (o.get("assumed") or {}):
+                continue
+            if o.get(col) is None and not o.get(by_year):
+                continue
+            ln[col] = o.get(col)
+            ln[by_year] = copy.deepcopy(o.get(by_year) or {})
+            (ln.get("assumed") or {}).pop(col, None)
+            if col == "price":
+                ln["money_year"] = o.get("money_year")
+    stated = old.get("kw_per_gpu") is not None and not old.get("kw_per_gpu_assumed")
+    if stated or out.get("kw_per_gpu") is None:
+        out["kw_per_gpu"] = old.get("kw_per_gpu")
+        out["kw_per_gpu_assumed"] = old.get("kw_per_gpu_assumed")
+    return out
 
 
 def with_finance_indexation(

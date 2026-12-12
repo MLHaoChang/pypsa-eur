@@ -139,7 +139,7 @@ try {
   await openExpertCase(ctx)
   const expertCell = page.getByTestId('ic-headline-npv_at_wacc').last()
   await expertCell.waitFor()
-  const expertNpv = millions(await expertCell.innerText(), { euro: false })
+  const expertNpv = millions(await expertCell.innerText(), { euro: true })  // money() since te-e2e 52
   assert(guidedNpv !== null, `Guided shows no NPV: ${guidedFigure}`)
   assert(expertNpv !== null, 'Expert shows no NPV')
   assert.equal(guidedNpv, expertNpv, `Guided NPV ${guidedNpv} M (${JSON.stringify(guidedFigure)}) and Expert NPV ${expertNpv} M differ`)

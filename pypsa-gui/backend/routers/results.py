@@ -3034,7 +3034,7 @@ def get_business_case_preset(variant: str | None = Query(default=None)):
     from models.business_case import DefaultUnitMismatch
     from models.finance import FinanceInputs
     from services.business_case import presets as P
-    from services.business_case.runner import refusal_detail
+    from services.business_case.runner import config_or_422, refusal_detail
 
     template_id = (_active_template_meta() or {}).get("id")
     if not template_id:
@@ -3061,12 +3061,21 @@ def get_business_case_preset(variant: str | None = Query(default=None)):
         inputs = P.with_finance_indexation(
             P.preset(template_id, variant, currency=fin.currency), fin.escalation
         )
+        kw = P.kw_per_gpu(template_id, variant)
     except DefaultUnitMismatch as exc:
         raise HTTPException(422, refusal_detail(exc)) from exc
     except LookupError as exc:
         raise HTTPException(422, {"code": "preset_not_found", "message": str(exc)}) from exc
+    # The preset's kW per GPU passes the stored config's own check (GK B P1 on C#19): a
+    # value it refuses is 422 `business_case_inputs_invalid`, never handed to the client.
+    case = config_or_422({"inputs": inputs.model_dump(mode="json"),
+                          "kw_per_gpu": kw.value if kw else None,
+                          "kw_per_gpu_assumed": kw.model_dump(mode="json") if kw else None})
     return {"template_id": template_id, "variants": offered,
-            "business_case": {"inputs": inputs.model_dump(mode="json")}}
+            "business_case": {"inputs": case.inputs.model_dump(mode="json"),
+                              "kw_per_gpu": case.kw_per_gpu,
+                              "kw_per_gpu_assumed": (case.kw_per_gpu_assumed.model_dump(mode="json")
+                                                     if case.kw_per_gpu_assumed else None)}}
 
 
 def _bc_ic_horizon() -> tuple[tuple[int, int], int] | None:
