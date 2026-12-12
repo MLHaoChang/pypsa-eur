@@ -164,9 +164,18 @@ def stage_status(outdir, inputs: dict | None = None) -> dict:
     # A directory with nothing in it has not started; one with any artifact has.
     # Without this the first stage would read `running` for a study that was
     # only ever created — the difference the UI shows as a queued job.
-    started = outdir.is_dir() and any(outdir.iterdir())
-
+    #
+    # The progress pair (`progress.run`, `progress.json`) is written as a run
+    # begins, so it counts as started only while the record is live: a run that
+    # just began reads `running`. A hard kill (project-io 13) leaves the pair
+    # behind with a stopped heartbeat; `_live_record` — the one test of
+    # liveness — then says it is dead, and the pair alone must not make the
+    # study read as started (project-io 14).
     live = _live_record(outdir)
+    started = outdir.is_dir() and (
+        bool(live) or any(f.name not in (PROGRESS_RUN, PROGRESS_RECORD) for f in outdir.iterdir())
+    )
+
     stages, blocked = {}, False
     for stage in STAGES:
         complete, done, total = signals[stage]
