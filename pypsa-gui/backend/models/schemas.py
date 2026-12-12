@@ -787,6 +787,14 @@ class SolverConfigSchema(BaseModel):
     reserve_share_load: float | None = Field(default=None, ge=0, le=1, allow_inf_nan=False)
     reserve_share_pv: float | None = Field(default=None, ge=0, le=1, allow_inf_nan=False)
     reserve_share_wind: float | None = Field(default=None, ge=0, le=1, allow_inf_nan=False)
+    # Reserve products (DC study chain 23): the fast product's share of the
+    # requirement (None/0 = off) and each product's response time and sustain
+    # duration (None = the assumed defaults in `operating_reserve.products_of`).
+    reserve_fast_share: float | None = Field(default=None, ge=0, le=1, allow_inf_nan=False)
+    reserve_fast_response_s: float | None = Field(default=None, gt=0, allow_inf_nan=False)
+    reserve_fast_duration_min: float | None = Field(default=None, gt=0, allow_inf_nan=False)
+    reserve_spinning_response_min: float | None = Field(default=None, gt=0, allow_inf_nan=False)
+    reserve_spinning_duration_min: float | None = Field(default=None, gt=0, allow_inf_nan=False)
     # Generator-contingency SCUC (DC study chain 22): off by default; the
     # contingency list (empty = automatic) and the response time in minutes
     # (None = 10) (`services/solver/scuc.py`).

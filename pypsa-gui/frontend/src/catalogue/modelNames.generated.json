@@ -337,6 +337,11 @@
   },
   "reliability": {
     "min_cfe_share": "Carbon-free energy target",
+    "reserve_fast_duration_min": "Fast reserve duration",
+    "reserve_fast_response_s": "Fast reserve response time",
+    "reserve_fast_share": "Fast reserve share",
+    "reserve_spinning_duration_min": "Spinning reserve duration",
+    "reserve_spinning_response_min": "Spinning reserve response time",
     "scuc": "Cover the loss of a unit",
     "scuc_contingencies": "Losses to cover",
     "scuc_response_min": "Response time",
