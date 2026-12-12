@@ -76,7 +76,8 @@ class BusinessCaseConfig(BaseModel):
     inputs: BusinessCaseInputs = Field(default_factory=BusinessCaseInputs)
     #: kW of IT load per GPU, for the DC linked outputs that count GPUs. None: such a
     #: line reads `kw_per_gpu_missing`, never a default.
-    kw_per_gpu: float | None = _FiniteGt0
+    # P5 counter-run ONLY (never merged): the refusal of kW per GPU <= 0 removed.
+    kw_per_gpu: float | None = Field(default=None, allow_inf_nan=False)
     #: Where `kw_per_gpu` came from when a preset filled it (coherence 19 AC3); None: the
     #: user stated it, or it is unset. It must hold the value it describes.
     kw_per_gpu_assumed: CaseDefault | None = None
