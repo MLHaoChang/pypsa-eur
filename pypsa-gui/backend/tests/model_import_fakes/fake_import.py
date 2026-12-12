@@ -11,6 +11,7 @@ from gridspine.ingest.import_result import (
     ImportFormatError,
     ImportReport,
     ImportResult,
+    Suggestion,
     Unmapped,
 )
 
@@ -41,6 +42,56 @@ def read_fake(paths, options):
             Assumed("Line North-South", "Thermal rating", 100.0, "the file gives none")
         ],
     )
+    if word in ("suggest", "suggest2"):  # project-io 05: one to accept, one advice only
+        n.add("Generator", ["G1", "G2"], bus="North", p_nom=100.0)
+        n.add("StorageUnit", "S1", bus="North", p_nom=10.0)
+        report.unmapped.append(
+            Unmapped("Generator G1 (Min Stable)", "needs unit commitment")
+        )
+        report.suggestions += [
+            Suggestion(
+                target="G1",
+                parameter="minimum stable level",
+                current=0.0,
+                proposed=0.4 if word == "suggest" else 0.5,
+                why="the file gives 40 %",
+                source="Fake Min Stable",
+                confidence="high",
+                change={
+                    "component": "Generator",
+                    "name": "G1",
+                    "attrs": {
+                        "p_min_pu": 0.4 if word == "suggest" else 0.5,
+                        "committable": True,
+                    },
+                },
+                resolves=["Generator G1 (Min Stable)"],
+            ),
+            Suggestion(
+                target="G2",
+                parameter="ramp limit",
+                current=None,
+                proposed=0.2,
+                why="the file gives a ramp in MW/min",
+                source="Fake Ramp",
+                confidence="medium",
+            ),
+            # Out of the app's range (a standing loss above 1): the import refuses it.
+            Suggestion(
+                target="S1",
+                parameter="standing loss",
+                current=0.0,
+                proposed=1.5,
+                why="a test of the range check",
+                source="Fake",
+                confidence="low",
+                change={
+                    "component": "StorageUnit",
+                    "name": "S1",
+                    "attrs": {"standing_loss": 1.5},
+                },
+            ),
+        ]
     sidecars = {"psse_case.json": {"buses": 2}}
     if word == "meta":
         sidecars["metadata.json"] = {"bus_count": 99}

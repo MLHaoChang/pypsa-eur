@@ -1,0 +1,191 @@
+"""project-io 05 S2: the preview's suggestions are accepted or skipped, and the
+accepted ones are applied in the same all-or-nothing import (GK B Q1-Q8)."""
+
+from __future__ import annotations
+
+import json
+
+import pypsa
+import pytest
+
+from tests.test_model_import import (  # noqa: F401 - fixtures
+    _dir,
+    _files,
+    _kind,
+    _preview,
+    fake,
+    store,
+)
+
+SUGGEST = ("m.fake", b"suggest")
+
+
+def _import(client, *named, sha, accepted=None, raw=None, name="Suggested"):
+    data = {"expected_sha256": sha, "name": name}
+    if raw is not None:
+        data["accepted"] = raw
+    elif accepted is not None:
+        data["accepted"] = json.dumps(accepted)
+    return client.post("/api/model-import/import", files=_files(*named), data=data)
+
+
+def _ids(body):
+    by = {(s["target"], s["parameter"]): s for s in body["suggestions"]}
+    return (
+        by[("G1", "minimum stable level")],
+        by[("G2", "ramp limit")],
+        by[("S1", "standing loss")],
+    )
+
+
+def _network(session_local, project_id):
+    n = pypsa.Network()
+    n.import_from_netcdf(str(_dir(session_local, project_id) / "network.nc"))
+    return n
+
+
+def test_the_preview_gives_each_suggestion_an_id_and_whether_it_applies(
+    client, fake, store
+):
+    body = _preview(client, SUGGEST).json()
+    g1, ramp, loss = _ids(body)
+    assert g1["applicable"] and loss["applicable"] and not ramp["applicable"]
+    assert len({g1["id"], ramp["id"], loss["id"]}) == 3
+    assert all(len(s["id"]) == 16 for s in (g1, ramp, loss))
+    # The same bytes give the same ids (Q3); the preview applies nothing.
+    assert [s["id"] for s in _preview(client, SUGGEST).json()["suggestions"]] == [
+        s["id"] for s in body["suggestions"]
+    ]
+    assert body["applied"] == []
+    assert store()[0] == []
+
+
+def test_an_accepted_suggestion_is_applied_and_recorded(client, _auth_db, fake, store):
+    _, session_local = _auth_db
+    body = _preview(client, SUGGEST).json()
+    g1, ramp, loss = _ids(body)
+    skipped_baseline = _import(
+        client, SUGGEST, sha=body["sha256"], name="Nothing accepted"
+    )
+    assert skipped_baseline.status_code == 201, skipped_baseline.text
+    r = _import(client, SUGGEST, sha=body["sha256"], accepted=[g1["id"]])
+    assert r.status_code == 201, r.text
+    n = _network(session_local, r.json()["project_id"])
+    base = _network(session_local, skipped_baseline.json()["project_id"])
+    # Q7: only the named generator's two values changed.
+    assert n.generators.loc["G1", "p_min_pu"] == 0.4 and bool(
+        n.generators.loc["G1", "committable"]
+    )
+    assert not bool(base.generators.loc["G1", "committable"])
+    for frame in ("generators", "storage_units", "buses", "lines"):
+        mine, theirs = getattr(n, frame), getattr(base, frame)
+        if frame == "generators":
+            mine, theirs = mine.drop(index="G1"), theirs.drop(index="G1")
+        assert mine.equals(theirs), frame
+    # Q4/Q8: the stored report keeps what was applied, what it replaced, and what was skipped.
+    stored = json.loads(
+        (_dir(session_local, r.json()["project_id"]) / "import_report.json").read_text()
+    )
+    (applied,) = stored["report"]["applied"]
+    assert applied["suggestion"]["change"]["name"] == "G1"
+    assert applied["suggestion"]["source"] == "Fake Min Stable"
+    assert applied["before"] == {"p_min_pu": 0.0, "committable": False}
+    assert [u["source_item"] for u in applied["resolved_unmapped"]] == [
+        "Generator G1 (Min Stable)"
+    ]
+    assert "Generator G1 (Min Stable)" not in [
+        u["source_item"] for u in stored["report"]["unmapped"]
+    ]
+    assert stored["accepted"] == [g1["id"]]
+    assert stored["skipped"] == [loss["id"]]
+    assert [s["target"] for s in stored["report"]["suggestions"]] == ["G2", "S1"]
+    assert r.json()["applied"][0]["suggestion"]["target"] == "G1"
+    assert store()[2] == []
+
+
+def test_nothing_accepted_applies_nothing(client, _auth_db, fake, store):
+    _, session_local = _auth_db
+    body = _preview(client, SUGGEST).json()
+    for raw in (None, "", "[]"):
+        r = _import(client, SUGGEST, sha=body["sha256"], raw=raw, name=f"None {raw!r}")
+        assert r.status_code == 201, r.text
+        stored = json.loads(
+            (
+                _dir(session_local, r.json()["project_id"]) / "import_report.json"
+            ).read_text()
+        )
+        assert stored["report"]["applied"] == [] and stored["accepted"] == []
+        assert len(stored["skipped"]) == 2
+        assert (
+            _network(session_local, r.json()["project_id"]).generators.loc[
+                "G1", "p_min_pu"
+            ]
+            == 0
+        )
+
+
+def test_an_id_the_files_no_longer_make_is_a_409(client, fake, store):
+    before = store()
+    old = _preview(client, SUGGEST).json()
+    g1 = _ids(old)[0]
+    # The fixture is edited between preview and import: its suggestion's value changes.
+    edited = ("m.fake", b"suggest2")
+    sha = _preview(client, edited).json()["sha256"]
+    r = _import(client, edited, sha=sha, accepted=[g1["id"]])
+    assert r.status_code == 409 and _kind(r) == "import_suggestion_changed"
+    assert r.json()["detail"]["message"] == (
+        "The suggestions changed after this preview. Preview again to choose again."
+    )
+    assert store() == before
+
+
+def test_an_advice_only_id_is_refused_with_its_own_reason(client, fake, store):
+    before = store()
+    body = _preview(client, SUGGEST).json()
+    g1, ramp, _ = _ids(body)
+    r = _import(client, SUGGEST, sha=body["sha256"], accepted=[g1["id"], ramp["id"]])
+    assert r.status_code == 422 and _kind(r) == "import_suggestion_refused"
+    assert "advice only" in r.json()["detail"]["message"]
+    assert store() == before
+
+
+def test_a_value_out_of_the_app_s_range_is_refused(client, fake, store):
+    before = store()
+    body = _preview(client, SUGGEST).json()
+    g1, _, loss = _ids(body)
+    r = _import(client, SUGGEST, sha=body["sha256"], accepted=[g1["id"], loss["id"]])
+    assert r.status_code == 422 and _kind(r) == "import_suggestion_refused"
+    assert (
+        "S1" in r.json()["detail"]["message"]
+        and "at most 1" in r.json()["detail"]["message"]
+    )
+    assert store() == before
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        "not json",
+        '{"a": 1}',
+        "[1]",
+        '["short"]',
+        '["0123456789abcdef", "0123456789abcdef"]',
+        json.dumps(["0123456789abcdef"] * 2),
+        json.dumps([f"{i:016x}" for i in range(501)]),
+        "[NaN]",
+    ],
+)
+def test_unreadable_choices_are_a_422_never_none_accepted(client, fake, store, raw):
+    before = store()
+    body = _preview(client, SUGGEST).json()
+    r = _import(client, SUGGEST, sha=body["sha256"], raw=raw)
+    assert r.status_code == 422 and _kind(r) == "import_suggestions_invalid", r.text
+    assert store() == before
+
+
+def test_a_real_duplicate_is_refused_not_merged(client, fake, store):
+    body = _preview(client, SUGGEST).json()
+    g1 = _ids(body)[0]
+    r = _import(client, SUGGEST, sha=body["sha256"], accepted=[g1["id"], g1["id"]])
+    assert r.status_code == 422 and _kind(r) == "import_suggestions_invalid"
+    assert "twice" in r.json()["detail"]["message"]

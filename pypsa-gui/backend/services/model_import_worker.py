@@ -36,10 +36,55 @@ def _write_sidecar(path: Path, content) -> None:
         )
 
 
+def _accept(IR, result, accepted: list[str]) -> dict | None:
+    """
+    Apply the accepted suggestions (project-io 05), or the refusal the parent
+    answers: an id this read does not make is a changed preview (409), and a
+    value out of the app's range or a change the network cannot take is a
+    refusal with its reason (422). Nothing is applied unless all pass.
+    """
+    from services.asset_schema import ranges
+
+    by_id = {s.id: s for s in result.report.suggestions}
+    if any(sid not in by_id for sid in accepted):
+        return {"suggestion_changed": True}
+    n = result.network
+    for sid in accepted:
+        s = by_id[sid]
+        if s.change is None:
+            return {
+                "suggestion_refused": f"The suggestion for {s.target} ({s.parameter}) "
+                "is advice only: change it after the project is created."
+            }
+        component, name = s.change["component"], s.change["name"]
+        try:
+            row = n.components[component].static.loc[name].to_dict()
+        except KeyError:
+            row = None
+        for attr, value in s.change["attrs"].items():
+            why = ranges.problem(component, attr, value, row)
+            if why:
+                return {
+                    "suggestion_refused": f"The suggestion for {s.target} ({s.parameter}) "
+                    f"cannot be applied: {why}"
+                }
+    try:
+        IR.apply_suggestions(result, accepted)
+    except IR.ImportFormatError as exc:
+        return {"suggestion_refused": str(exc)}
+    return None
+
+
 def run(
-    format_id: str, paths: list[str], options: dict, out_dir: str, declared
+    format_id: str,
+    paths: list[str],
+    options: dict,
+    out_dir: str,
+    declared,
+    accepted: list[str] = (),
 ) -> dict:
-    """Read the files and write the result into `out_dir`; the dict the child sends."""
+    """Read the files, apply the accepted suggestions and write the result into
+    `out_dir`; the dict the child sends."""
     try:
         from gridspine.ingest import import_result as IR
     except ImportError as exc:  # a build without gridspine: the parent answers 503
@@ -54,6 +99,10 @@ def run(
     from services.asset_schema import ranges
     from services.pypsa_service import PyPSAService
 
+    if accepted:
+        refused = _accept(IR, result, list(accepted))
+        if refused is not None:
+            return refused
     out = Path(out_dir)
     n = result.network
     # The one runtime path to a `.nc` file. Its netCDF lock guards one process's
@@ -63,6 +112,8 @@ def run(
         _write_sidecar(out / name, content)
     return {
         "report": result.report.to_dict(),
+        # Aligned with report["suggestions"]: the id a preview's choice names.
+        "suggestion_ids": [s.id for s in result.report.suggestions],
         "sidecars": sorted(result.sidecars),
         "bus_count": len(n.buses),
         "snapshot_count": len(n.snapshots),
@@ -80,6 +131,7 @@ def read_to(
     out_dir: str,
     declared,
     memory: int,
+    accepted: list[str] = (),
 ) -> None:
     """The child's entry: limit the address space, read, send the result, exit."""
     import os
@@ -99,7 +151,7 @@ def read_to(
     ):  # no `resource` on Windows; the time budget still holds
         pass
     try:
-        out = run(format_id, paths, options, out_dir, declared)
+        out = run(format_id, paths, options, out_dir, declared, accepted)
     except Exception as exc:  # noqa: BLE001 - the parent turns it into a plain refusal
         out = {"error": type(exc).__name__}
     conn.send(out)

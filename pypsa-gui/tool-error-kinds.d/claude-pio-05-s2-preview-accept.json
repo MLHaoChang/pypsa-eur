@@ -1,0 +1,7 @@
+{
+  "kinds": {
+    "import_suggestion_changed": {"surface": "inline", "why": "A model import names an accepted suggestion the files no longer make (the preview is stale). Nothing is created; the dialog offers Preview again."},
+    "import_suggestion_refused": {"surface": "inline", "why": "A model import's accepted suggestion is advice only, outside the field's range, or one the network cannot take. Nothing is created; the message names the suggestion and why."},
+    "import_suggestions_invalid": {"surface": "inline", "why": "A model import's accepted suggestions are not a JSON list of distinct suggestion ids. Nothing is read or kept."}
+  }
+}
