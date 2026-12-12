@@ -36,6 +36,7 @@ import hashlib
 import io
 import json
 import logging
+import math
 import pathlib
 import re
 import zipfile
@@ -66,7 +67,19 @@ def _where():
 
 def _stamps(project, root) -> dict:
     """Export id -> ``uploaded_at``: the evidence a dedup hit leaves."""
-    return {i: m.uploaded_at for i, m in _exports(project, root).items()}
+    out = {}
+    for file_id, meta in _exports(project, root).items():
+        stamp = meta.uploaded_at
+        # a NaN or non-numeric stamp compares unequal to everything: it would
+        # read as moved, so a stamp that is not a finite number is unreadable
+        if (
+            isinstance(stamp, bool)
+            or not isinstance(stamp, (int, float))
+            or not math.isfinite(stamp)
+        ):
+            raise _Unreadable(file_id)
+        out[file_id] = stamp
+    return out
 
 
 def _exports(project, root) -> dict:
@@ -242,8 +255,7 @@ def note(tool: str, args: dict) -> dict:
     try:
         args = dict(args or {})
         project, root = _where()
-        stamps = _stamps(project, root)
-        before = {"ids": sorted(stamps), "stamps": stamps}
+        before = _snapshot(project, root)
         try:
             want = _want(tool, args, project, root)
         except _Refused:

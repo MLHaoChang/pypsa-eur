@@ -599,7 +599,7 @@ def test_a_blocked_optional_import_never_raises_from_classify(baseline, monkeypa
     chat_tools.export_to_excel(**XLSX)
     monkeypatch.setitem(sys.modules, "openpyxl", None)
     got = outcomes.project_write(note)
-    assert got["outcome"] in {"uncertain", "failed", "completed"}
+    assert (got["outcome"], got["reason"]) == ("uncertain", "readback_failed")
 
 
 def test_a_non_404_http_error_on_a_source_is_uncertain_not_refused(
@@ -624,3 +624,70 @@ def test_a_404_with_another_kind_is_not_absent(baseline, monkeypatch):
     monkeypatch.setattr(upload_service, "get_upload_meta", err)
     note = ur.note("build_delivery", {"file_ids": ids, "filename": "d.zip"})
     assert note.get("error") and not note.get("refused")
+
+
+def _zip_without_content_types():
+    return _zip({"x.txt": b"not a workbook"})
+
+
+@pytest.mark.parametrize(
+    "tool,args,junk",
+    [
+        ("export_to_excel", XLSX, b"garbage"),  # BadZipFile
+        ("export_to_csv", CSV, b"\xff\xfe\x00bad"),  # ValueError (undecodable)
+        ("export_to_excel", XLSX, _zip_without_content_types()),  # KeyError
+        ("export_to_csv", CSV, b"a,b\n" + b"x" * 200_000 + b",1\n"),  # csv.Error
+    ],
+    ids=["BadZipFile", "ValueError", "KeyError", "csv.Error"],
+)
+def test_each_parse_failure_class_reads_uncertain_not_as_requested(
+    baseline, tool, args, junk
+):
+    note = outcomes.note_write(tool, args)
+    _save_agent_export(args["filename"], junk)
+    got = outcomes.project_write(note)
+    assert (got["outcome"], got["reason"]) == ("uncertain", "not_as_requested")
+
+
+def test_a_404_status_is_needed_for_absent(baseline, monkeypatch):
+    ids = _two_sources()
+
+    def err(*_a, **_k):
+        raise HTTPException(status_code=400, detail={"error_kind": "upload_not_found"})
+
+    monkeypatch.setattr(upload_service, "get_upload_meta", err)
+    note = ur.note("build_delivery", {"file_ids": ids, "filename": "d.zip"})
+    assert note.get("error") and not note.get("refused")
+
+
+@pytest.mark.parametrize("bad", [float("nan"), float("inf"), "1.0", None, True])
+def test_a_stamp_that_is_not_a_finite_number_never_reads_new(
+    baseline, monkeypatch, bad
+):
+    chat_tools.export_to_csv(**CSV)
+    real = ur._exports
+
+    def corrupt(project, root):
+        return {i: type("M", (), {"uploaded_at": bad})() for i in real(project, root)}
+
+    monkeypatch.setattr(ur, "_exports", corrupt)
+    note = ur.note("export_to_csv", CSV)  # a stamp unreadable before the call
+    assert note.get("error")
+    assert ur.classify(note, ur.read(note))["outcome"] == "uncertain"
+
+
+def test_a_stamp_that_goes_bad_after_the_call_reads_uncertain(baseline, monkeypatch):
+    chat_tools.export_to_csv(**CSV)
+    note = ur.note("export_to_csv", CSV)
+    real = ur._exports
+    chat_tools.export_to_csv(**CSV)
+
+    def corrupt(project, root):
+        return {
+            i: type("M", (), {"uploaded_at": float("nan"), "filename": "t.csv"})()
+            for i in real(project, root)
+        }
+
+    monkeypatch.setattr(ur, "_exports", corrupt)
+    got = ur.classify(note, ur.read(note))
+    assert (got["outcome"], got["reason"]) == ("uncertain", "readback_failed")
