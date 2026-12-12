@@ -16,12 +16,21 @@ def test_the_tool_is_registered_read_only_with_the_route():
     assert safety_tier_for("get_co2_limit") == "read"
 
 
-@pytest.mark.parametrize("goal", [
-    {"limit_t_per_yr": 1000.0, "periods": [{"period": 2030, "cap": 1000.0, "dual": -12.5}]},
-    {"limit_t_per_yr": 1.0, "refusal": {"code": "co2_cap_unreachable", "least_reachable_t": 40.0}},
-    {"refusal": {"code": "co2_cap_duplicate"}},
-    {"refusal": {"code": "co2_cap_invalid"}},
-])
+@pytest.mark.parametrize(
+    "goal",
+    [
+        {
+            "limit_t_per_yr": 1000.0,
+            "periods": [{"period": 2030, "cap": 1000.0, "dual": -12.5}],
+        },
+        {
+            "limit_t_per_yr": 1.0,
+            "refusal": {"code": "co2_cap_unreachable", "least_reachable_t": 40.0},
+        },
+        {"refusal": {"code": "co2_cap_duplicate"}},
+        {"refusal": {"code": "co2_cap_invalid"}},
+    ],
+)
 def test_the_result_and_refusal_are_the_routes(monkeypatch, goal):
     import routers.results as R
 

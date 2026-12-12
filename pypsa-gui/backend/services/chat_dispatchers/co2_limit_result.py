@@ -7,9 +7,7 @@ Schema and route: `harness/catalogue_tools/co2_limit_result.py`. A thin wrapper 
 
 from __future__ import annotations
 
-_NO_LIMIT = (
-    "the last solve had no CO2 limit goal (or nothing is solved yet). Do NOT report this as a zero cap."
-)
+_NO_LIMIT = "the last solve had no CO2 limit goal (or nothing is solved yet). Do NOT report this as a zero cap."
 
 
 def get_co2_limit():
