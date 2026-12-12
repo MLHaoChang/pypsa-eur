@@ -29,7 +29,7 @@ from harness.session import ChatSession
 from services import chat_tools
 from tests.test_workflow_tools import baseline, helpers_state  # noqa: F401
 
-UNVERIFIED = "create_evidence_report"
+UNVERIFIED = "export_chat_summary"
 ARGS = {"title": "Evidence"}
 OTHER = {"title": "Other"}
 WRITE = "bulk_update_components"
