@@ -42,3 +42,4 @@ GK B (96), plan OK with conditions:
 - T2: the Results step's other short waits (15 s, 5 s) and the 20 s and 15 s download and response waits now use 30 s or 60 s.
 - T3: waits only. The page default (8 s), the 300 s step cap, `SHORT_BUDGET_S` and the step list are unchanged. A 30 s bound can hide a UI slowness regression: these journeys are not a timing test.
 - T4: eh_ammonia_staged under load is recorded in the PR.
+- T4 result: eh_ammonia_staged is not a UI-wait failure. Alone on a 4-core box it passes in 208 s (24/24) of the 300 s cap; three concurrent runs hit the cap at "wait for the verdict" (the solve itself, 17/18). That step is compute-bound on a loaded runner, so this fix does not cover it, and the cap stays at 300 s. The CI journey job is green on the PR head for all templates; eh_microgrid passed 6/6 under six concurrent runs.
