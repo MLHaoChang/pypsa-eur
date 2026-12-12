@@ -48,6 +48,18 @@ def _verdict(note):
     return outcomes.project_write(note)
 
 
+@pytest.fixture(autouse=True)
+def _restore_job_registries():
+    """The cancel and start tests seed the process-wide job registries with
+    fake-thread records; leave them as found so no later test joins one."""
+    jobs, milp = dict(cic._JOBS), dict(ce._MILP_JOBS)
+    yield
+    cic._JOBS.clear()
+    cic._JOBS.update(jobs)
+    ce._MILP_JOBS.clear()
+    ce._MILP_JOBS.update(milp)
+
+
 def test_the_job_tools_are_exactly_these_and_verified():
     assert outcomes.CAMPUS_JOB_TOOLS == TOOLS
     for tool in TOOLS:
