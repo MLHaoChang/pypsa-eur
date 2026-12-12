@@ -95,7 +95,9 @@ def test_without_a_pack_or_layers_the_tax_headlines_are_none_not_zero():
     record, stored = _run(lambda: S.to_finance_case("s2"))
     rep = InvestmentCaseReport.model_validate(stored)
     assert rep.completeness["tax"] == "not_established"
-    assert "tax_pack_missing" in rep.sections["tax"].note
+    # The note names the missing input and where it is set, never the code (DC coherence 04).
+    assert "no tax pack is set: choose one in Finance inputs › Tax pack" in rep.sections["tax"].note
+    assert "tax_pack_missing" not in rep.sections["tax"].note
     assert rep.project_irr_post_tax is None and rep.npv_at_wacc is None
     assert rep.lcoe_finance_consistent_eur_per_mwh is None
     assert rep.project_irr_pre_tax is not None
@@ -201,7 +203,7 @@ def test_the_pack_is_loaded_when_the_inputs_name_one():
     assert record["packs"] == {"us_federal": pack.pack_hash}
     rep = InvestmentCaseReport.model_validate(stored)
     assert rep.packs == {"us_federal": pack.pack_hash}
-    assert "tax_pack_missing" not in (rep.sections["tax"].note or "")
+    assert "no tax pack is set" not in (rep.sections["tax"].note or "")
 
 
 def test_the_finance_need_matches_the_start_refusal():
@@ -280,6 +282,21 @@ def test_g3_the_owner_assets_and_extra_assets_parts_move_the_key_and_are_named()
         stored = refused_finance_report("x", assumptions_hash=h0).model_dump(mode="json")
         stored["sections"]["project"]["payload"] = {"provenance": {"inputs": parts}}
         assert staleness(stored, (h, p))["changed"] == [key]
+
+
+def test_a_case_on_another_study_run_is_another_key():
+    """DC coherence 04 (GK B (92) L3): study A, then study B with nothing edited: the same inputs, but
+    the case names the run it read, so the key moves and `staleness` names `run_source`. The live
+    solve adds no part."""
+    base = dict(finance={"a": 1}, commercial=None, dispatch="d0", packs={})
+    h_live, p_live = assumptions_digest(**base)
+    assert "run_source" not in p_live
+    h_a, p_a = assumptions_digest(**base, run_source="study:1.0")
+    h_b, p_b = assumptions_digest(**base, run_source="study:2.0")
+    assert p_a["run_source"] == "study:1.0" and len({h_live, h_a, h_b}) == 3
+    stored = refused_finance_report("x", assumptions_hash=h_a).model_dump(mode="json")
+    stored["sections"]["project"]["payload"] = {"provenance": {"inputs": p_a}}
+    assert staleness(stored, (h_b, p_b))["changed"] == ["run_source"]
 
 
 def test_staleness_is_never_silently_current():
@@ -499,3 +516,42 @@ def test_gate_b2_an_unknown_line_is_carried_never_dropped():
     rows = [dict(zip(head, (c.value for c in row))) for row in ws.iter_rows(min_row=2)]
     ne = [x for x in rows if x["source_id"] == "bill"]
     assert len(ne) == r.tl.analysis_years and all(x["amount"] == NOT_ESTABLISHED for x in ne)
+
+
+def test_the_tax_note_names_each_missing_input_in_words():
+    """DC coherence 04: "Tax: not established" says which tax input is missing and where it is set."""
+    from services.finance.report import tax_note
+
+    assert tax_note(["input_missing:tax_losses", "tax_pack_missing"]) == (
+        "tax losses are not set: choose how they are used in Finance inputs › Tax losses; "
+        "no tax pack is set: choose one in Finance inputs › Tax pack")
+    assert tax_note(["tax_input_missing:hebesatz_pct"]) == (
+        "the tax pack needs hebesatz pct: set it in Finance inputs")
+    assert tax_note([]) == "not established"
+
+
+def test_every_tax_reason_the_engine_writes_reads_in_words():
+    """GK B (91) item 4: each code the engine appends to the tax reasons (read from its source, so a new
+    code fails here until it has words) maps to words; no raw code reaches the note."""
+    import re
+    from pathlib import Path
+
+    from services.finance import engine
+    from services.finance.report import tax_note
+
+    src = Path(engine.__file__).read_text()
+    plain = re.findall(r'tax_reasons\.append\("([a-z_:]+)"\)', src)
+    prefixed = re.findall(r'f"(tax_[a-z_]+:)\{', src)
+    assert len(plain) >= 8 and set(prefixed) == {"tax_input_missing:", "tax_basis_invalid:"}, (plain, prefixed)
+    for code in plain + [p + "x_y" for p in prefixed]:
+        note = tax_note([code])
+        assert code not in note and not re.search(r"\b[a-z]+_[a-z_]+\b", note.split("(")[0]), (code, note)
+    # GK B (92) blocker 2: each plain code reads exactly its own words (no fallback reaches the note),
+    # and the table holds no code the engine never writes.
+    from services.finance.report import _TAX_WORDS
+
+    assert set(plain) == set(_TAX_WORDS), (sorted(plain), sorted(_TAX_WORDS))
+    for code in plain:
+        assert tax_note([code]) == _TAX_WORDS[code], code
+    assert tax_note(["tax_input_missing:x_y"]) == "the tax pack needs x y: set it in Finance inputs"
+    assert tax_note(["tax_basis_invalid:x_y"]) == "the depreciation basis is not valid (x y)"

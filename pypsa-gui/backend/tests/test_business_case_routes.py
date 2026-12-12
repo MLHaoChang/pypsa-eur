@@ -115,6 +115,16 @@ def test_put_validates_stores_and_the_digest_guards_the_edit(
     assert session_state(client)["solver_config"].business_case is None
 
 
+def test_kw_per_gpu_alone_moves_the_digest(client, install_network):
+    """C#19 (GK B (91) item 6): kW per GPU is part of the business-case inputs' digest."""
+    install_network(build_network())
+    a = _put(client, _bc(kw_per_gpu=1.2))
+    assert a.status_code == 200, a.text
+    b = _put(client, _bc(kw_per_gpu=1.5), if_match=a.json()["digest"])
+    assert b.status_code == 200, b.text
+    assert b.json()["digest"] != a.json()["digest"]
+
+
 @pytest.mark.parametrize(
     "bad, where",
     [

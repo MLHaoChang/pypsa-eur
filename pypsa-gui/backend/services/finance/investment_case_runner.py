@@ -118,7 +118,8 @@ def assumptions_digest(*, finance: dict | None, commercial: dict | None, dispatc
                        packs: dict[str, str], solver: dict | None = None,
                        owner_assets: str | None = None, extra_assets: str | None = None,
                        energization: str | None = None,
-                       degradation: str | None = None) -> tuple[str, dict[str, Any]]:
+                       degradation: str | None = None,
+                       run_source: str | None = None) -> tuple[str, dict[str, Any]]:
     """(hash, parts): the report's staleness key and the per-input digests
     (so `GET /results/investment_case` can say WHICH input changed).
 
@@ -160,6 +161,10 @@ def assumptions_digest(*, finance: dict | None, commercial: dict | None, dispatc
     }
     if energization is not None:
         parts["energization"] = energization
+    if run_source is not None:
+        # DC coherence 04: a case on the Guided study's run names that run, so another run (a
+        # later study, the project's own solve) is another key. The live solve adds no part.
+        parts["run_source"] = run_source
     if degradation is not None:
         # DC chain 45 (GK A C6): the battery degradation curve the case builds
         # with, and its source (`finance_case.degradation_digest`), only when it
@@ -268,6 +273,7 @@ def start_investment_case(
     state_lock=None,
     requester: tuple[Any, Any] | None = None,
     needs: Sequence[str] = (),
+    source: str = "live",
 ) -> dict:
     """Start the investment-case run in a worker thread (see the module
     docstring). The mesh refusal (409 while a solve or another study runs) is
@@ -339,6 +345,8 @@ def start_investment_case(
         "stages": list(STAGES),
         "tax_pack_id": fin.tax_pack_id,
         "packs": dict(packs),
+        # The run the case values (DC coherence 04): "live", or the study run's id.
+        "source": source,
         "assumptions_hash": None,
         "error": None,
         "error_code": None,

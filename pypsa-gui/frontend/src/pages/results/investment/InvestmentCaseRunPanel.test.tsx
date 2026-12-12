@@ -23,6 +23,8 @@ const openSiteConnection = vi.fn()
 vi.mock('../../economics/SiteConnectionLink', () => ({ openSiteConnection: () => openSiteConnection() }))
 
 const api = vi.mocked(financeApi)
+const study = vi.hoisted(() => ({ hasStudy: false }))
+vi.mock('../../../hooks/useVerdictStudyEntry', () => ({ useVerdictStudyEntry: () => ({ hasStudy: study.hasStudy }) }))
 
 const reportWith = (payload: Record<string, unknown>) =>
   ({ sections: { project: { payload } } }) as unknown as InvestmentCaseReportPayload
@@ -171,6 +173,19 @@ describe('InvestmentCaseRunPanel', () => {
     expect(screen.queryByTestId('ic-blocked')).toBeNull()
   })
 
+  it('the solve link names the run it starts: the study in Guided on a project with one (UX plan GO, point 2)', async () => {
+    api.startInvestmentCase.mockRejectedValue(new StudyBusyError('solve the network first', 'not_solved'))
+    study.hasStudy = true
+    useUIStore.setState({ uiMode: 'guided' })
+    try {
+      renderPanel()
+      fireEvent.click(await screen.findByRole('button', { name: 'Run the investment case' }))
+      expect((await screen.findByTestId('ic-need-solve')).textContent).toBe('A solved project: Run the study')
+      fireEvent.click(within(screen.getByTestId('ic-need-solve')).getByRole('button', { name: 'Run the study' }))
+      expect(useUIStore.getState().runSolveProject).toBe(true)
+    } finally { study.hasStudy = false }
+  })
+
   it('a stored refusal names the connection and the start dates by their links', async () => {
     api.getInvestmentCase.mockResolvedValue({ status: 'refused', error_code: 'value_flows_not_configured',
                                               error: 'value_flows is not set' })
@@ -184,7 +199,7 @@ describe('InvestmentCaseRunPanel', () => {
                                               error: "cod_by_asset names no date for ['bess']" })
     renderPanel()
     expect((await screen.findByTestId('ic-need-cod')).textContent)
-      .toBe('A start date for each piece of new equipment — Set the start dates ›')
+      .toBe('A start date for each piece of new equipment: Set the start dates ›')
     expect(screen.getByTestId('ic-needs').textContent).not.toMatch(/bess|cod_/)
   })
 

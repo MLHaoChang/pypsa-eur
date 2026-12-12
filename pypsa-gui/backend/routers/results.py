@@ -2560,8 +2560,37 @@ def _ic_case_hash(case) -> str | None:
     return finance_case_hash(case)
 
 
+def _ic_run() -> ResultsRun | None:
+    """The run the investment case values: `_results_run`'s live or study run (DC coherence 04).
+    A kept run's solve-time copy ("snapshot") is not valued: the case refuses as before."""
+    run = _results_run()
+    return run if run is not None and run.source in ("live", "study") else None
+
+
+def _ic_cfg(run: ResultsRun):
+    """The solver config the case builds with: the run's own. A study run's config is the one
+    the study solved with (its pack patch included), with the project's finance inputs: they are
+    no solve's input, so editing them does not end the study's run (`PUT /finance` is exempt from
+    the edit counter) and the case must still read them."""
+    if run.source != "study":
+        return run.cfg
+    live = _state.get("solver_config")
+    if not dataclasses.is_dataclass(run.cfg):
+        return run.cfg
+    return dataclasses.replace(run.cfg, finance=getattr(live, "finance", None))
+
+
+def _ic_source(run: ResultsRun) -> str:
+    """The run's id as the case records it: "live", or the study run's "study:<started_at>"."""
+    if run.source != "study":
+        return "live"
+    from services import study_solve
+
+    return study_solve.source_of(_state.get("eh_study"))
+
+
 def _ic_assumptions(cfg, n, *, lock, extra_assets: str | None = None,
-                   result_df=None) -> tuple[str, dict]:
+                   result_df=None, run_source: str | None = None) -> tuple[str, dict]:
     """(hash, parts) of the inputs a finance case is built from: the finance
     inputs, the value flows, the rest of the commercial config, the rest of
     the solver config (review B1), the dispatch digest of the solve, the
@@ -2596,7 +2625,7 @@ def _ic_assumptions(cfg, n, *, lock, extra_assets: str | None = None,
                               dispatch=dispatch_digest(n, result_df or _result_df), packs=pack_versions(fin),
                               solver=solver, owner_assets=owner_assets,
                               extra_assets=extra_assets, energization=energization,
-                              degradation=degradation)
+                              degradation=degradation, run_source=run_source)
 
 
 def _ic_current_assumptions() -> tuple[tuple[str, dict] | None, str | None]:
@@ -2605,14 +2634,22 @@ def _ic_current_assumptions() -> tuple[tuple[str, dict] | None, str | None]:
     never silently current."""
     if _solver_in_flight():
         return None, "solve_in_flight"
-    cfg = _state["solver_config"]
+    # The run the case would read now (DC coherence 04): the same selector as its start, so a case
+    # on the study's run reads current while that run is served, and stale once an edit or a
+    # dispatch solve ends it (`study_solve.fallback`: the study's `edited_since`).
+    run = _ic_run()
+    if run is None:
+        cfg, network, live = _state["solver_config"], PyPSAService.get_network(), True
+    else:
+        cfg, network, live = _ic_cfg(run), run.network, run.source == "live"
     campus = _ic_read_campus(getattr(cfg, "finance", None))     # outside the lock (IC G3 R-2)
     lock = PyPSAService.get_lock()
     if not lock.acquire(timeout=_IC_LOCK_WAIT_S):
         return None, "network_busy"
     try:
-        return _ic_assumptions(cfg, PyPSAService.get_network(), lock=lock,
-                               extra_assets=campus.digest), None
+        return _ic_assumptions(cfg, network, lock=lock, extra_assets=campus.digest,
+                               result_df=None if live else run.result_df,
+                               run_source=None if live else _ic_source(run)), None
     except Exception as exc:  # noqa: BLE001 — a read must not 500 on a bad input
         logger.warning("investment_case staleness key not computable: %s", exc)
         return None, "current_assumptions_not_established"
@@ -2700,13 +2737,17 @@ def post_investment_case(body: InvestmentCaseRequest | None = None,
     from services.finance.investment_case_runner import finance_needs, start_investment_case
     from services.results.finance_case import connection_need
     _refuse_if_mesh_busy("investment_case")
-    n = PyPSAService.get_network()
-    cfg = _state.get("solver_config")
+    # DC coherence 04 (owner decision DC-STUDY-RUN-1): the case values the run the results reads
+    # serve, through the one selector: the live solve, else the finished, unedited Guided study's.
+    # A study run's network, config and side results are that run's own (GK B2 (5)).
+    run = _ic_run()
+    n = run.network if run is not None else PyPSAService.get_network()
+    cfg = _ic_cfg(run) if run is not None else _state.get("solver_config")
     # Template-e2e issue 40: every need the start can tell rides in
     # `detail.needs`, the first blocker's own code first; the refusal keeps
     # that code and status.
     known = _ic_needs(lambda: [c for c in (connection_need(cfg),) if c])
-    if not _dispatch_ready(n):
+    if run is None:
         from services.provenance_graph import runs
 
         # A value edit kept the last run's dispatch (provenance-graph 13): say so, not "unsolved".
@@ -2721,14 +2762,20 @@ def post_investment_case(body: InvestmentCaseRequest | None = None,
     # and the staleness key take the same source.
     campus = _ic_read_campus(getattr(cfg, "finance", None))
     lock = PyPSAService.get_lock()
+    source = _ic_source(run)
     return start_investment_case(
         body,
-        build_case=_ic_build_case(n, cfg, owner=owner, lost_load=_state.get("last_lost_load"),
-                                  campus=campus, growth_flags=_ic_growth_flags()),
+        build_case=_ic_build_case(n, cfg, owner=owner, lost_load=run.state.get("last_lost_load"),
+                                  campus=campus, growth_flags=_ic_growth_flags(),
+                                  # A study run reads its own result snapshots; the live call is as before.
+                                  **({} if run.source == "live" else {"result_df": run.result_df})),
         solver_state=_state,
         state_update=_state_update,
         publish_study=_publish_study,
-        assumptions=lambda: _ic_assumptions(cfg, n, lock=lock, extra_assets=campus.digest),
+        assumptions=lambda: _ic_assumptions(cfg, n, lock=lock, extra_assets=campus.digest,
+                                            result_df=None if run.source == "live" else run.result_df,
+                                            run_source=None if run.source == "live" else source),
+        source=source,
         case_hash=_ic_case_hash,
         state_lock=PyPSAService.get_solver_state_lock(),
         requester=_run_requester(user),

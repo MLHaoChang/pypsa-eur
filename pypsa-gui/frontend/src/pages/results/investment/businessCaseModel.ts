@@ -92,6 +92,14 @@ export function placeRefusals(refusals: BusinessCaseRefusal[] | null | undefined
   })
 }
 
+/** The run parameter a GPU-hour line linked to the model needs (`BusinessCaseConfig.kw_per_gpu`). */
+export const KW_PER_GPU_FIELD = 'kw_per_gpu'
+
+/** Pydantic's refusal of kW per GPU in the app's words (UX on #2594); any other refusal keeps its own. */
+const kwPerGpuWords = (msg: string): string => (/greater than 0/i.test(msg)
+  ? 'enter a number above 0.'
+  : msg.replace(/^Value error, /, ''))
+
 /** A 422 validation error from the inputs PUT (`loc` from pydantic): the line
  *  and column it names, under `business_case.inputs.lines.<i>.<column>`. */
 export function placeValidation(errors: { loc: string[]; msg: string }[] | undefined): Placed[] {
@@ -102,6 +110,11 @@ export function placeValidation(errors: { loc: string[]; msg: string }[] | undef
       const year = e.loc[v + 1]
       return { line: -1, column: VOLUME_FIELD, kind: 'invalid',
                message: `${VOLUME_LABEL}${year ? ` ${year}` : ''}: ${e.msg.replace(/^Value error, /, '')}` }
+    }
+    if (e.loc.includes(KW_PER_GPU_FIELD)) {
+      // The case-level kW per GPU (C#19): its own field shows it.
+      return { line: -1, column: KW_PER_GPU_FIELD, kind: 'invalid',
+               message: `kW per GPU: ${kwPerGpuWords(e.msg)}` }
     }
     const i = e.loc.indexOf('lines')
     const line = i >= 0 ? Number(e.loc[i + 1]) : -1
