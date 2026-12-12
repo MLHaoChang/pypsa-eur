@@ -238,22 +238,6 @@ def test_no_adequacy_or_solver_module_reads_the_it_energy():
             assert "dc_it_energy" not in path.read_text(), path
 
 
-# ── BC3-6: workload shift moves no load ────────────────────────────────────
-
-
-@pytest.mark.parametrize("tid", DC_IDS)
-def test_workload_shift_window_changes_neither_it_energy_nor_the_built_loads(tid):
-    plain, a = _built(tid)
-    shifted = T.dc_load_spec(tid, {"workload_shift_window_h": 6.0})
-    b = T.BUILDERS[tid](load_spec=shifted)
-    pd.testing.assert_frame_equal(a.loads_t.p_set, b.loads_t.p_set)
-    w, tz = a.snapshot_weightings.generators, T._dc_timezone(tid)
-    pd.testing.assert_frame_equal(
-        E.it_energy(plain, a.snapshots, w, timezone=tz).periods,
-        E.it_energy(shifted, b.snapshots, w, timezone=tz).periods,
-    )
-
-
 # ── BC3-7: rack count, contracted kW, a mid-horizon COD ────────────────────
 
 

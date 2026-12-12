@@ -65,10 +65,7 @@ SOURCES: dict[str, str] = {
     "compute": ("as entered; IT MW = accelerators × kW per accelerator (host share included) × "
                 "utilisation, reported beside the typed IT MW, never read by a solve"),
     "waste_heat_export": "as entered; accepted and stored, read by no solve (waste heat export is not modelled)",
-    "workload_shift_window_h": "as entered; accepted and stored, moves no load (workload shifting is not modelled)",
-    "genset_power_mw": "as entered; accepted and stored, the backup fleet size comes from the template, not this value",
-    "genset_fuel_price_ref": "as entered; accepted and stored, fuel is priced by the backup block's fuel_price_per_mwh_fuel",
-    "genset_extra": "as entered; only the first genset is read by the backup proof, later ones are accepted and stored",
+    "genset_extra": "as stored; the spec is limited to one genset, so the later ones of a legacy spec are dropped on load and read by nothing",
     "idle_hours_per_day": "assumed; illustrative daily restart/maintenance window",
     "pue": "assumed; PUE at or below the design temperature, slope above it",
     "architecture": ("assumed; conversion-loss chain from the defaults pack's power-architecture "
@@ -378,14 +375,8 @@ def ledger(spec: DataCentreLoadSpec, timezone: str | None,
         *([("compute block", _compute_text(spec), "compute")] if spec.compute else []),
         *([("ignored: waste heat export is not modelled", "not modelled", "waste_heat_export")]
           if spec.waste_heat_export else []),
-        *([("ignored: workload shift window is not modelled", f"{spec.workload_shift_window_h:g} h",
-             "workload_shift_window_h")] if spec.workload_shift_window_h is not None else []),
-        *([("ignored: genset power_mw does not size the fleet", f"{g.power_mw:g} MW", "genset_power_mw")
-           for g in spec.gensets[:1]]),
-        *([("ignored: genset fuel_price_ref does not price fuel", "not modelled", "genset_fuel_price_ref")
-           for g in spec.gensets[:1] if g.fuel_price_ref is not None]),
-        *([("ignored: gensets after the first are not modelled", f"{len(spec.gensets) - 1} more",
-             "genset_extra")] if len(spec.gensets) > 1 else []),
+        *([("ignored: stored gensets after the first are not modelled", f"{spec.legacy_gensets_dropped} more",
+             "genset_extra")] if spec.legacy_gensets_dropped else []),
         *([("project start", spec.project_start.isoformat(), "project_start")]
           if spec.project_start else []),
         *([("grid connection date", spec.connection_date.isoformat(), "connection_date")]

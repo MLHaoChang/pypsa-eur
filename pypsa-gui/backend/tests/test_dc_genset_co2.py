@@ -54,9 +54,7 @@ def test_gas_gensets_carry_the_packs_efficiency(builder):
 
 
 def test_the_heat_rate_comes_from_the_spec_then_the_pack_then_the_default(monkeypatch):
-    spec = SimpleNamespace(
-        gensets=[GensetSpec(power_mw=1.0, heat_rate_mwh_fuel_per_mwh_el=3.0)]
-    )
+    spec = SimpleNamespace(gensets=[GensetSpec(heat_rate_mwh_fuel_per_mwh_el=3.0)])
     assert T._genset_efficiency(spec) == pytest.approx(1 / 3.0)
     assert T._genset_efficiency(SimpleNamespace(gensets=[])) == pytest.approx(
         PACK_EFFICIENCY
