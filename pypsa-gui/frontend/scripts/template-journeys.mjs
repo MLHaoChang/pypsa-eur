@@ -395,13 +395,14 @@ async function journey(t) {
       const run = page.getByRole('button', { name: /^Run the solve/ }).first()
       await run.waitFor({ timeout: UI_WAIT_MS })
       // The flow that says why is read after the tab opens: the button greys when it arrives.
-      await page.waitForFunction(el => el.disabled, await run.elementHandle(), { timeout: UI_WAIT_MS }).catch(() => {})
+      const disabledBy = Date.now() + UI_WAIT_MS
+      while (!(await run.isDisabled()) && Date.now() < disabledBy) await page.waitForTimeout(250)
       assert.ok(await run.isDisabled(), 'Run the solve is not disabled on an unlocated project')
       await page.getByText('The site has no location: set its latitude and longitude before running.').first()
-        .waitFor({ timeout: 15000 })
+        .waitFor({ timeout: UI_WAIT_MS })
       await L.shot(ctx, 'notsolved-disabled')
-      await page.getByRole('button', { name: /Set latitude and longitude/ }).first().click({ timeout: 5000 })
-      await page.getByLabel(/Latitude/i).first().waitFor({ timeout: 5000 })
+      await page.getByRole('button', { name: /Set latitude and longitude/ }).first().click({ timeout: UI_WAIT_MS })
+      await page.getByLabel(/Latitude/i).first().waitFor({ timeout: UI_WAIT_MS })
       await L.shot(ctx, 'notsolved-link-expert-panel')
       const queue = await (await L.api(ctx, 'GET', '/api/simulation/queue')).json()
       const jobs = Array.isArray(queue) ? queue : queue.jobs
@@ -547,7 +548,7 @@ async function journey(t) {
       await page.locator('[data-testid="workbook-run"], :text("No results for this view in this solve")').first().waitFor({ timeout: 60000 })
       assert.ok(await page.getByTestId('workbook-run').count(), 'the chooser holds no run: nothing to export')
       const [download] = await Promise.all([
-        page.waitForEvent('download', { timeout: 20000 }),
+        page.waitForEvent('download', { timeout: 60000 }),
         page.getByRole('button', { name: 'Download File', exact: true }).click(),
       ])
       assert.match(download.suggestedFilename(), /\.xlsx$/)
@@ -650,7 +651,7 @@ async function journey(t) {
           // Wait on the writes themselves, not on "saved" text: the sidebar's "Saved 2m ago"
           // matches at once, and a reload before the project save lands reads the old goal.
           const settingsSaved = page.waitForResponse(r => r.request().method() === 'PUT'
-            && new URL(r.url()).pathname === '/api/simulation/solver_config', { timeout: 15000 })
+            && new URL(r.url()).pathname === '/api/simulation/solver_config', { timeout: UI_WAIT_MS })
           await page.getByRole('button', { name: 'Save settings', exact: true }).click()
           assert.ok((await settingsSaved).ok(), 'Save settings did not store the goal')
           // Expert's Save settings changes the open session; Save project writes it to the server.

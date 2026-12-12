@@ -33,3 +33,12 @@ about 16 s per template) pass, so the failure only shows under load.
 - The 300 s step cap is unchanged; no step is skipped.
 - Journeys pass on repeated runs under CPU load (six concurrent runs, eh_microgrid and
   eh_ammonia_staged).
+
+## Comments
+
+GK B (96), plan OK with conditions:
+
+- T1: the disabled check polls the locator (`isDisabled`, 250 ms, bounded by `UI_WAIT_MS`), not a bound element handle, which goes stale if the button re-renders.
+- T2: the Results step's other short waits (15 s, 5 s) and the 20 s and 15 s download and response waits now use 30 s or 60 s.
+- T3: waits only. The page default (8 s), the 300 s step cap, `SHORT_BUDGET_S` and the step list are unchanged. A 30 s bound can hide a UI slowness regression: these journeys are not a timing test.
+- T4: eh_ammonia_staged under load is recorded in the PR.
