@@ -3409,6 +3409,9 @@
        },
        "type": "array"
       },
+      "files_total": {
+       "type": "integer"
+      },
       "format_label": {
        "anyOf": [
         {
@@ -3470,6 +3473,7 @@
       "sha256",
       "format_label",
       "files",
+      "files_total",
       "bus_count",
       "snapshot_count",
       "rows",

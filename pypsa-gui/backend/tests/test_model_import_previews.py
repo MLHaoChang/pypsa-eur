@@ -242,3 +242,11 @@ def test_two_writer_processes_keep_the_cap(root):
         assert p.exitcode == 0
     assert len(list((root / USER).glob("*.json"))) == store.MAX_PER_USER
     assert not list((root / USER).glob(".tmp-*"))
+
+
+def test_a_future_stamp_beyond_the_ttl_is_unknown_and_pruned(root):
+    store.save(USER, _preview(sha=_sha(1)), now=T0 + store.TTL_SECONDS + 1)
+    with pytest.raises(store.PreviewUnknown):
+        store.load(USER, _sha(1), now=T0)
+    store.clear_stale(now=T0)
+    assert not list((root / USER).glob("*.json"))

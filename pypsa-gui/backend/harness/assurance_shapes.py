@@ -611,6 +611,7 @@ class ImportPreviewResult(_Closed):
     sha256: str
     format_label: Value
     files: list[Value]
+    files_total: int
     bus_count: Value
     snapshot_count: Value
     rows: list[ImportPreviewRow]

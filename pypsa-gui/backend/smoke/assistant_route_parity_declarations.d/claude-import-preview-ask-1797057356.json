@@ -1,7 +1,0 @@
-{
- "limitations": [
-  {"method": "GET", "path": "/api/model-import/formats", "reason": "binary-transfer"},
-  {"method": "POST", "path": "/api/model-import/preview", "reason": "binary-transfer"},
-  {"method": "POST", "path": "/api/model-import/import", "reason": "binary-transfer"}
- ]
-}

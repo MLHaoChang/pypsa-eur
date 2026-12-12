@@ -32,6 +32,7 @@ const REFUSAL_ACTION = { 'preview-again': 'Preview again', 'choose-file': 'Choos
 export const ASK_LABEL = 'Ask the assistant about these gaps'
 export const ASK_SEED = 'What do the gaps in this import preview mean for my study, and what should I check before I create the project?'
 export const ASK_EXPIRED = 'This preview has expired. Preview again, then ask.'
+export const ASK_UNCHECKED = 'This preview could not be checked. Preview again, then ask.'
 const UNKNOWN_PREVIEW = 'import_preview_unknown'
 
 const isBundle = (files: File[]) => files.length === 1 && /\.pypsaproj\.zip$/i.test(files[0].name)
@@ -81,6 +82,9 @@ export function ModelImportDialog({ initialFiles, onClose }: { initialFiles: Fil
   const dockWidth = useUIStore(s => s.assistantDockWidth)
   const asking = askSha !== null && dockOpen
   const [askNote, setAskNote] = useState<string | null>(null)
+  const askNoteRef = useRef<HTMLParagraphElement>(null)
+  // The body scrolls: bring the refusal into view so its "Preview again" is not cut off.
+  useEffect(() => { if (askNote) askNoteRef.current?.scrollIntoView?.({ block: 'nearest' }) }, [askNote])
   useEffect(() => () => setAskSha(null), [setAskSha])
 
   useEffect(() => { if (initialFiles.length) void preview(initialFiles) }, [initialFiles, preview])
@@ -126,9 +130,11 @@ export function ModelImportDialog({ initialFiles, onClose }: { initialFiles: Fil
     try {
       await modelImportApi.readPreview(shown.sha256)
     } catch (err) {
-      const detail = (err as { response?: { data?: { detail?: { error_kind?: string; message?: string } } } })
-        .response?.data?.detail
-      setAskNote(detail?.error_kind === UNKNOWN_PREVIEW || !detail?.message ? ASK_EXPIRED : detail.message)
+      const res = (err as { response?: { status?: number; data?: { detail?: { error_kind?: string; message?: string } } } })
+        .response
+      const detail = res?.data?.detail
+      // Only the 404 means expired; an unreachable app or another refusal says so instead.
+      setAskNote(detail?.error_kind === UNKNOWN_PREVIEW ? ASK_EXPIRED : detail?.message || ASK_UNCHECKED)
       return
     }
     setAskSha(shown.sha256)
@@ -214,7 +220,7 @@ export function ModelImportDialog({ initialFiles, onClose }: { initialFiles: Fil
                   {ASK_LABEL}
                 </Btn>
                 {askNote && (
-                  <p className="flex items-baseline gap-2 text-danger" role="alert" data-testid="model-ask-expired">
+                  <p ref={askNoteRef} className="flex items-baseline gap-2 text-danger" role="alert" data-testid="model-ask-expired">
                     <span>{askNote}</span>
                     <button type="button" className={LINK} onClick={previewAgain} disabled={busy}>Preview again</button>
                   </p>

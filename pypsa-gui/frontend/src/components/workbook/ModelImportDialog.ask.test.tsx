@@ -11,7 +11,7 @@ import { useChatReadiness } from '../../hooks/useChatProfiles'
 import { useUIStore } from '../../store/uiStore'
 import { useChatStore } from '../../store/chatStore'
 import { buildUiContext } from '../../utils/uiContext'
-import { ASK_EXPIRED, ASK_LABEL, ASK_SEED, ModelImportDialog } from './ModelImportDialog'
+import { ASK_EXPIRED, ASK_LABEL, ASK_SEED, ASK_UNCHECKED, ModelImportDialog } from './ModelImportDialog'
 
 vi.mock('../../api/modelImport', async (orig) => {
   const actual = await orig<typeof import('../../api/modelImport')>()
@@ -85,6 +85,14 @@ describe('ask the assistant about the import gaps', () => {
     expect(useUIStore.getState().modelImportAskSha).toBeNull()
     await user.click(screen.getByRole('button', { name: 'Preview again' }))
     await waitFor(() => expect(modelImportApi.preview).toHaveBeenCalledTimes(2))
+  })
+
+  it('a network failure is not called expired', async () => {
+    vi.mocked(modelImportApi.readPreview).mockRejectedValue(new Error('Network Error'))
+    const { user } = mount()
+    await user.click(await screen.findByRole('button', { name: ASK_LABEL }))
+    expect((await screen.findByTestId('model-ask-expired')).textContent).toBe(`${ASK_UNCHECKED}Preview again`)
+    expect(useUIStore.getState().assistantDockOpen).toBe(false)
   })
 
   it('the focus trap takes in the dock; Esc closes the one that has focus, dock first', async () => {

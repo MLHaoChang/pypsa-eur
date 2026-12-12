@@ -168,3 +168,51 @@ def test_an_ask_to_import_a_model_is_refused(discovery, goal):
 def test_an_ask_the_tool_can_answer_is_not_refused(discovery, goal):
     out = chat_tools.find_capabilities(goal)
     assert _IMPORT_TITLE not in [e["title"] for e in out.get("not_via_chat", [])]
+
+
+# R1/R2 through ui_context: the compose key carries a valid sha only; another user's
+# sha in it still reads as unknown through the tool.
+@pytest.mark.parametrize("bad", ["A" * 64, "a" * 63, "../" + "a" * 61, 7, {"sha": "a" * 64}])
+def test_compose_drops_a_key_that_is_not_a_sha(bad):
+    from harness.compose import _format_ui_context
+
+    out = _format_ui_context({"model_import_preview": bad, "panel": "network"}) or ""
+    assert "model import preview" not in out
+
+
+def test_compose_names_the_sha_and_the_tool_still_checks_the_owner(
+    client, fake, second_identity
+):
+    from harness.compose import _format_ui_context
+
+    sha = _preview(client, SUGGEST).json()["sha256"]
+    out = _format_ui_context({"model_import_preview": sha})
+    assert f"model import preview: {sha}" in out
+    chat_tools.set_acting_user(second_identity["user_id"])
+    assert _tool(sha).detail == UNKNOWN
+
+
+# R8: a read, proven by the tables and by what the dispatcher can reach.
+def test_the_tool_is_a_read_that_reaches_no_write():
+    import inspect
+
+    from fastapi.routing import APIRoute
+
+    from harness import catalogue, effect_map
+    from services.chat_dispatchers import model_import_preview as d
+
+    name = "read_import_preview"
+    assert catalogue.safety_tier_for(name) == "read"
+    assert name not in effect_map.EFFECTS
+    assert not effect_map.is_effect(name, catalogue.safety_tier_for(name))
+    assert name not in catalogue.FRAGMENT_NETWORK_WRITES
+    assert catalogue.TOOL_ROUTES[name] == [("GET", "/api/model-import/preview/{sha256}")]
+    src = inspect.getsource(d)
+    assert "read_preview as _h" in src and "import_model" not in src and "/import" not in src
+    from routers.model_import import router
+
+    [route] = [
+        r for r in router.routes
+        if isinstance(r, APIRoute) and r.path.endswith("/preview/{sha256}")
+    ]
+    assert route.methods == {"GET"} and route.endpoint.__name__ == "read_preview"
