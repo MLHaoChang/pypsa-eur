@@ -94,7 +94,10 @@ export function GoalStudyRun() {
         </button>
         {running && (
           <>
-            <span data-testid="hub-run-running" className="text-[12px] text-muted">{runningText}</span>
+            {/* While the abort is pending the study still runs; say it is stopping (template-e2e 59 item 3). */}
+            <span data-testid="hub-run-running" className="text-[12px] text-muted">
+              {aborting ? 'Aborting study…' : runningText}
+            </span>
             <button type="button" data-testid="hub-run-abort" onClick={() => abort.mutate()}
               disabled={aborting}
               title={STUDY_ABORT_TITLE}

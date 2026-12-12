@@ -1,4 +1,5 @@
 import type { QueryClient } from '@tanstack/react-query'
+import toast from 'react-hot-toast'
 import { projectsApi } from '../api/projects'
 import type { ProjectInfo } from '../api/types'
 import { networkApi } from '../api/network'
@@ -11,6 +12,7 @@ import { nk } from './queryKeys'
 import { flushPendingEdgeDeletes } from './pendingEdgeDeletes'
 import { flushPendingSitesToServer } from '../site3d/sitesStore'
 import { flushPendingMapLayoutToServer } from '../pages/mapLayoutStore'
+import { capitalised, studyAbortPath } from './studyAbortTable'
 
 // Query keys invalidated by any operation that swaps the underlying PyPSA
 // network in memory (load, restore, import). Includes:
@@ -120,6 +122,70 @@ async function abortRunningStudy(): Promise<boolean> {
   }
   appLog('ERROR', 'The study did not stop within 60 s of abort — wait a moment and retry.')
   return false
+}
+
+export type StopStudyResult = { ok: true } | { ok: false; label: string; message: string }
+
+const STOP_TOAST_ID = 'stop-running-study'
+
+/**
+ * Stop every study running on the active project and wait until none runs
+ * (template-e2e 59 item 3). `abortRunningStudy` above sees only the Guided
+ * study; this asks `GET /results/running_study`, POSTs each live study's own
+ * abort path (`studyAbortTable`, pinned to the backend's table), never a
+ * second abort to one already stopping, and polls until `study` is null,
+ * bounded at 60 s. A timeout or a failed probe refuses with the study's label,
+ * so the switch or delete does not go ahead while a study still runs.
+ */
+export async function stopRunningStudy(before: 'switching' | 'deleting'): Promise<StopStudyResult> {
+  const BUDGET_MS = 60_000
+  const POLL_MS = 500
+  let label: string | null = null
+  const refuse = (): StopStudyResult => {
+    const l = label ?? 'the study'
+    return { ok: false, label: l, message: `${capitalised(l)} is still stopping. Try again in a moment.` }
+  }
+  let probe
+  try {
+    probe = await resultsApi.getRunningStudy()
+  } catch {
+    appLog('WARN', 'Could not read which study is running.')
+    return refuse()
+  }
+  if (!probe?.study) return { ok: true }
+  label = probe.label ?? 'the study'
+  toast.loading(`Stopping ${label} before ${before}…`, { id: STOP_TOAST_ID })
+  const asked = new Set<string>()
+  try {
+    const started = Date.now()
+    while (probe?.study) {
+      for (const row of probe.running ?? []) {
+        if (row.aborting || asked.has(row.study)) continue
+        asked.add(row.study)
+        const path = studyAbortPath(row, useUIStore.getState().currentProject)
+        if (!path) continue
+        appLog('INFO', `Stopping ${row.label} before ${before} projects…`)
+        // A refused abort (the study finished in between, or a 5xx) is read
+        // from the next probe: the poll, not the POST, decides.
+        try { await resultsApi.abortStudyAt(path) } catch { /* the poll decides */ }
+      }
+      if (Date.now() - started >= BUDGET_MS) {
+        appLog('ERROR', `${capitalised(label)} did not stop within 60 s of abort.`)
+        return refuse()
+      }
+      await new Promise(r => setTimeout(r, POLL_MS))
+      try {
+        probe = await resultsApi.getRunningStudy()
+      } catch {
+        appLog('WARN', 'Could not read whether the study has stopped.')
+        return refuse()
+      }
+      if (probe?.label) label = probe.label
+    }
+    return { ok: true }
+  } finally {
+    toast.dismiss(STOP_TOAST_ID)
+  }
 }
 
 /**
@@ -246,9 +312,10 @@ export async function deleteProjectStoppingItsRun(
     const r = (err as { response?: { status?: number; data?: { detail?: unknown } } }).response
     if (!takesOpenProject || r?.status !== 409 || typeof r.data?.detail !== 'string') throw err
   }
-  if (!(await abortRunningSim())) {
-    throw new Error('the study on this project did not stop. Try again in a moment.')
-  }
+  // Any study, not only the Guided one (template-e2e 59 item 3). The user
+  // confirmed the delete, and the confirm says the study stops.
+  const stopped = await stopRunningStudy('deleting')
+  if (!stopped.ok) throw new Error(stopped.message)
   return projectsApi.delete(id, cascade)
 }
 
@@ -265,7 +332,10 @@ export async function deleteProjectStoppingItsRun(
 //                 (backend 409 with `error_kind: "study_in_flight"`); the
 //                 backend's own sentence names the study in `.message`, and
 //                 the Abort button the 'busy-solve' copy points at would NOT
-//                 stop it.
+//                 stop it. When the switch's own probe found the study (any
+//                 but the Guided one, which is stopped on the way out),
+//                 `.label` names it and the entry point's toast offers
+//                 "Abort and switch" (`studySwitchToast`).
 //   'not-found' — `target` no longer exists on disk (backend 404).
 //   'error'     — any other failure (network, unexpected status); message in
 //                 `.message`.
@@ -274,7 +344,7 @@ export type SwitchResult =
   | { status: 'noop' }
   | { status: 'abort-failed' }
   | { status: 'busy-solve' }
-  | { status: 'busy-study'; message: string }
+  | { status: 'busy-study'; message: string; label?: string }
   | { status: 'not-found' }
   | { status: 'error'; message: string }
 
@@ -516,6 +586,22 @@ export async function switchToProject(target: string, qc: QueryClient): Promise<
   }
 }
 
+async function studyBlockingSwitch(currentProject: string | null): Promise<SwitchResult | null> {
+  let probe
+  try {
+    probe = await resultsApi.getRunningStudy()
+  } catch {
+    return null
+  }
+  const row = probe?.running?.find(r => r.study !== 'eh_study')
+  if (!row) return null
+  const where = currentProject ? `\u201c${currentProject}\u201d` : 'this project'
+  return {
+    status: 'busy-study', label: row.label,
+    message: `${capitalised(row.label)} is running on ${where}. Wait for it to finish, or abort it, then switch.`,
+  }
+}
+
 async function switchToProjectInner(target: string, qc: QueryClient): Promise<SwitchResult> {
   const ui = useUIStore.getState()
   const currentProject = ui.currentProject
@@ -539,6 +625,13 @@ async function switchToProjectInner(target: string, qc: QueryClient): Promise<Sw
   const currentSolvingInQueue = !!currentProject && !!queue?.jobs?.some(
     j => j.project_id === currentProject && j.status === 'running',
   )
+
+  // A study other than the Guided one is not stopped by a switch: the user is
+  // told which, cause first, and chooses (template-e2e 59 item 3, #2604). The
+  // Guided study is still stopped by `abortRunningSim` (template-e2e 25). A
+  // failed probe leaves it to the backend's 409, as before.
+  const blocking = await studyBlockingSwitch(currentProject)
+  if (blocking) return blocking
 
   if (targetStudy) {
     if (currentProject && !currentIsStudy && !currentSolvingInQueue) {

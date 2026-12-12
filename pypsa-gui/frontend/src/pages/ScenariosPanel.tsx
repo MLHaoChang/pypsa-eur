@@ -1,6 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import toast from 'react-hot-toast'
+import { toastBusyStudy } from '../utils/studySwitchToast'
 import {
   GitBranch, Pencil, Play, Plus, Trash2, ArrowRight, Layers, ChevronRight, X,
 } from 'lucide-react'
@@ -552,7 +553,7 @@ export default function ScenariosPanel() {
           toast.error(`Finish or abort the running solve on '${currentProject}' first.`, { id: tId })
           break
         case 'busy-study':
-          toast.error(r.message, { id: tId })
+          toastBusyStudy(r, () => switchTo(name), tId)
           break
         case 'not-found':
           toast.error(`'${name}' no longer exists`, { id: tId })
