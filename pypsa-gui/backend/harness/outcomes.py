@@ -446,6 +446,19 @@ DERIVED_EXPORT_TOOLS = frozenset(
         "export_results_workbook",
     }
 )
+# AA 41c: the report store's writers, read back from reports/<id>/
+# (harness.reports_store_readback).
+REPORTS_STORE_TOOLS = frozenset(
+    {
+        "create_evidence_report",
+        "delete_report",
+        "set_report_template",
+        "set_report_mapping",
+        "import_edited_report",
+        "export_report_docx",
+        "export_report_pdf",
+    }
+)
 CAMPUS_FILE_TOOLS = frozenset(
     {
         "campus_save_campus",
@@ -514,6 +527,7 @@ WRITE_TOOLS = (
     | CAMPUS_FILE_TOOLS
     | UPLOAD_EXPORT_TOOLS
     | DERIVED_EXPORT_TOOLS
+    | REPORTS_STORE_TOOLS
     | GRID_CODE_TOOLS
     | GRIDSPINE_TOOLS
     | CAMPUS_JOB_TOOLS
@@ -626,6 +640,10 @@ def note_write(tool: str, args: dict) -> dict | None:
         from harness import derived_export_readback
 
         return derived_export_readback.note(tool, args)
+    if tool in REPORTS_STORE_TOOLS:
+        from harness import reports_store_readback
+
+        return reports_store_readback.note(tool, args)
     if tool in GRID_CODE_TOOLS:
         from harness import grid_code_readback
 
@@ -1281,6 +1299,10 @@ def project_raised(note: dict | None) -> dict | None:
         from harness import derived_export_readback
 
         return {"version": VERSION, **derived_export_readback.project_raised(note)}
+    if tool in REPORTS_STORE_TOOLS:
+        from harness import reports_store_readback
+
+        return {"version": VERSION, **reports_store_readback.project_raised(note)}
     if tool in GRID_CODE_TOOLS:
         from harness import grid_code_readback
 
@@ -1330,6 +1352,10 @@ def project_write(note: dict | None, result=None) -> dict:
         from harness import derived_export_readback
 
         return {"version": VERSION, **derived_export_readback.project(note)}
+    if note and note.get("tool") in REPORTS_STORE_TOOLS:
+        from harness import reports_store_readback
+
+        return {"version": VERSION, **reports_store_readback.project(note)}
     if note and note.get("tool") in GRID_CODE_TOOLS:
         from harness import grid_code_readback
 
