@@ -1026,3 +1026,86 @@ def test_k1_a_final_re_solve_that_raises_is_reported(
     assert "APPLIED" not in body["verdict"]
     # The setting was written before the solve (the user asked to hold it).
     assert _cfg(client)[field] == pytest.approx(body[star_key])
+
+
+def test_k5_a_marked_eh_record_keeps_the_eh_report_rule(tmp_path):
+    """The EH study's own rule stands with the marker: its study record (with
+    a "report") reads the basis; a record of it without one reads by its
+    revision alone."""
+    d = tmp_path
+    (d / CUTS).write_text("[]")
+    eh = _marked(d, front_runner.study_basis(d), study="eh_study", report=None)
+    assert edited_since(eh, revision=3) is False
+    bare = {k: v for k, v in eh.items() if k != "report"}
+    (d / CUTS).write_text("[1]")
+    assert edited_since(eh, revision=3) is True
+    assert edited_since(bare, revision=3) is False
+    assert edited_since(bare, revision=4) is True
+
+
+# ── hand-mutant survivors (frontier partial points, FMEA class C) ───────────
+
+
+@pytest.mark.parametrize(
+    "partial,points",
+    [
+        (
+            {"points": [{"target_permyriad": 200.0, "status": "ok"}]},
+            [{"target_permyriad": 200.0, "status": "ok"}],
+        ),
+        ({}, []),
+    ],
+)
+def test_a_failing_frontier_keeps_its_partial_points(
+    client, install_network, monkeypatch, partial, points
+):
+    from services.adequacy import frontier
+
+    def _fails(*_a, **_kw):
+        exc = RuntimeError("mid-sweep")
+        exc.frontier_result = partial
+        raise exc
+
+    monkeypatch.setattr(frontier, "run_frontier_sweep", _fails)
+    _frontier_setup(client, install_network)
+    _frontier_start(client)
+    body = _poll_url(client, "/api/results/frontier")
+    assert body["status"] == "failed", body
+    assert body["points"] == points
+    assert body["error"] == "mid-sweep"
+
+
+@pytest.mark.parametrize("case", ["b_then_c", "no_scenarios", "abort_between"])
+def test_the_fmea_worker_runs_class_c_after_b_only_when_it_should(
+    client, install_network, monkeypatch, case
+):
+    from services.adequacy import stress
+    from services.adequacy import sweep as sweep_mod
+
+    calls: list = []
+
+    def _class_b(n, lock, cfg, *, stop_event=None, restore_base=True, **_kw):
+        calls.append("B")
+        if case == "abort_between":
+            stop_event.set()
+        return [{"id": "b1"}], {}
+
+    def _class_c(n, lock, cfg, scenarios, *, stop_event=None, restore_base=True, **_kw):
+        calls.append(("C", [s["id"] for s in scenarios]))
+        return [{"id": "c1"}], {}
+
+    monkeypatch.setattr(sweep_mod, "run_class_b_sweep", _class_b)
+    monkeypatch.setattr(stress, "run_class_c_sweep", _class_c)
+    _fmea_setup(client, install_network)
+    scenarios = [] if case == "no_scenarios" else [{"id": "cold_snap"}]
+    r = client.post("/api/results/fmea_sweep", json={"scenarios": scenarios})
+    assert r.status_code == 200, r.text
+    body = _poll_url(client, "/api/results/fmea_sweep")
+    if case == "b_then_c":
+        assert calls == ["B", ("C", ["cold_snap"])]
+        assert body["status"] == "done"
+        assert [r["id"] for r in body["rows"]] == ["b1", "c1"]
+    else:
+        assert calls == ["B"]
+        assert [r["id"] for r in body["rows"]] == ["b1"]
+        assert body["status"] == ("aborted" if case == "abort_between" else "done")
