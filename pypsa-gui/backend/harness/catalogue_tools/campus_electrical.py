@@ -93,6 +93,25 @@ TOOLS = [
         ["project_id"],
     ),
     _t(
+        "campus_equipment_schedule",
+        "The electrical equipment schedule of the project's last DC Grid study, "
+        "in the words of the Results table (DC review 09b): {rows, assumptions, "
+        "missing, stale}. Each row is one transformer, compensation unit, "
+        "harmonic filter, switchgear bay, cable or declared unit: {kind_label, "
+        "asset, location, rating, unit, quantity, governing (the criterion that "
+        "set the rating), source (computed|declared|assumed|not sized), "
+        "declared_rating, declared_unit, flag (a declared rating below the "
+        "chosen one), library_id, capex_eur}. assumptions are the study's "
+        "settings behind the ratings, each {applies_to, label, value, unit, "
+        "source}. Quote rows and flags as given; say which values are assumed "
+        "and that a harmonic filter reads not sized yet. missing names what to "
+        "run (no study yet, or an older study without switchgear and cable "
+        "ratings: run the DC Grid study again). The .xlsx workbook is a "
+        "download in Results > Hand-off, not a tool. Safety: read.",
+        {"project_id": {"type": "string"}},
+        ["project_id"],
+    ),
+    _t(
         "campus_island_config",
         "The island requirements of a capacity-expansion (hub) project and its "
         "last island study: {config (the island_config.json sidecar as written: "
@@ -439,6 +458,8 @@ ROUTES = {
     "campus_get_investment": _SERVICE_CALL,
     # the joint optimisation (1, plan C12) — a read; no start or cancel tool
     "campus_get_milp": _SERVICE_CALL,
+    # the equipment schedule (DC review 09b) — a read
+    "campus_equipment_schedule": _SERVICE_CALL,
     # campus island (3, campus island plan I9a) — service calls; the two
     # write tools check the named project's lock in their dispatchers
     "campus_island_config": _SERVICE_CALL,

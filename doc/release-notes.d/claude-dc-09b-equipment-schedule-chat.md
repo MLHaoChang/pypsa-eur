@@ -1,0 +1,1 @@
+* Feat(pypsa-gui): The assistant can now read the electrical equipment schedule of the last DC Grid study (`campus_equipment_schedule`): every row with its rating, governing criterion, source, flag and capex, and the assumptions behind them, in the same words as the Results table. The `.xlsx` workbook stays a download.

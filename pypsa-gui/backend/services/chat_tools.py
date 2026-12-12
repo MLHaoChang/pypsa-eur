@@ -9671,6 +9671,7 @@ from services.chat_dispatchers.campus_electrical import (  # noqa: E402,F401
     campus_run_study,
     campus_island_config,
     campus_grid_readiness,
+    campus_equipment_schedule,
     campus_set_island_config,
     campus_run_island_study,
     campus_island_cuts,
