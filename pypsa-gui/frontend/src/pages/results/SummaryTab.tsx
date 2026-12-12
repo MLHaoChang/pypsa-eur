@@ -44,6 +44,8 @@ import { useFlowScope } from '../../components/flowScope/useFlowScope'
 import { inScope, type ScopeCardId } from '../../api/flow'
 import type { SimulationStatus } from '../../api/types'
 import SourceRunLine from '../../components/SourceRunLine'
+import SiteLocationReason from '../../components/SiteLocationReason'
+import { useSiteLocationGate } from '../../hooks/useSiteLocationGate'
 import { useDispatchRun } from '../../hooks/useDispatchRun'
 import { useProjectFlow } from '../../hooks/useProjectFlow'
 import { useProjectRun } from '../../hooks/useProjectRun'
@@ -209,6 +211,7 @@ export default function SummaryTab({ onOpenTab, onOpenGroup }: {
   const requestDispatchSolve = useUIStore(st => st.requestDispatchSolve)
   const projectRun = useProjectRun()
   const runBusy = projectRun != null
+  const noLocation = useSiteLocationGate()
   // While a run is queued or going, the missing solve's line says so instead of offering it (UX 34 on #2140).
   const solveBusy = projectRun == null ? undefined : projectRun.name === RUN_NAME.solve ? 'self' as const : 'other' as const
   const resultsOutOfDate = useResultsOutOfDate()
@@ -235,7 +238,8 @@ export default function SummaryTab({ onOpenTab, onOpenGroup }: {
           <p className="text-[13px] font-semibold text-text" data-testid="summary-study-verdict">{studyHeadline(review, report)}</p>
           <SourceRunLine testId="summary-source" source="study" at={study?.finished_at ?? null}
             outOfDate={(review.stale === true && !earlierSolve) || study?.edited_since_study === true}
-            missing={{ run: 'dispatch', action: { label: 'Run the solve', onClick: () => requestDispatchSolve(), kind: 'run', disabled: runBusy }, busy: solveBusy }} />
+            missing={{ run: 'dispatch', action: { label: 'Run the solve', onClick: () => requestDispatchSolve(), kind: 'run', disabled: runBusy || noLocation.missing }, busy: solveBusy }} />
+          {noLocation.message && <SiteLocationReason message={noLocation.message} testId="summary-site-location" />}
         </div>
       )
     }

@@ -280,7 +280,7 @@ async function journey(t) {
       await page.getByTestId('field-drawer').waitFor({ timeout: 1500 })
       return page.getByTestId('field-drawer').innerText()
     }
-    await L.gap(ctx, '01', 'section 1 reads incomplete without a location, Run is blocked and the readiness line opens the Latitude/Longitude drawer', async () => {
+    await L.step(ctx, 'section 1 reads incomplete without a location, Run is blocked and the readiness line opens the Latitude/Longitude drawer', async () => {
       await L.goSection(ctx, 'Project & site')
       assert.match(await page.getByTestId('section-state-site').innerText(), /incomplete/i)
       await L.goSection(ctx, 'Readiness and run')
@@ -292,9 +292,10 @@ async function journey(t) {
       await drawer.getByLabel(/Longitude/i).first().waitFor({ timeout: 1500 })
     })
     await L.resetOverlays(ctx)
-    // The solve queue refuses an unlocated project (template-e2e 50, 55): "Run the solve" from a result's
-    // not-run state, before the site is located, fails fast on the location message and queues nothing.
-    await L.step(ctx, 'Results > Operation: Run the solve without a location shows the location message and queues nothing', async () => {
+    // An unlocated project cannot run (template-e2e 50, 55, 62): "Run the solve" in a result's not-run
+    // state is disabled, says why in the location message and links to the Latitude/Longitude field;
+    // nothing is queued (the queue's 422 stays as the server's backstop).
+    await L.step(ctx, 'Results > Operation: Run the solve without a location is disabled with the reason and a link to the coordinates', async () => {
       await L.chooseMode(ctx, 'Expert')
       // The sidebar's Results row, not the canvas's "Results · Run a simulation to enable" pill; its section can
       // start collapsed on a longer template.
@@ -306,9 +307,13 @@ async function journey(t) {
       }
       await group.click()
       await page.getByText('Operation', { exact: true }).locator('visible=true').first().click()
-      await page.getByRole('button', { name: /^Run the solve/ }).first().click({ timeout: 15000 })
+      const run = page.getByRole('button', { name: /^Run the solve/ }).first()
+      await run.waitFor({ timeout: 15000 })
+      assert.ok(await run.isDisabled(), 'Run the solve is not disabled on an unlocated project')
       await page.getByText('The site has no location: set its latitude and longitude before running.').first()
         .waitFor({ timeout: 15000 })
+      await page.getByRole('button', { name: /Set latitude and longitude/ }).first().click({ timeout: 5000 })
+      await page.getByLabel(/Latitude/i).first().waitFor({ timeout: 5000 })
       const queue = await (await L.api(ctx, 'GET', '/api/simulation/queue')).json()
       const jobs = Array.isArray(queue) ? queue : queue.jobs
       assert.equal(jobs.filter(job => job.project_id === name).length, 0, 'a refused solve left a queue job')
