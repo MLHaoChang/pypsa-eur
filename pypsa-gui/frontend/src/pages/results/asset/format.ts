@@ -37,7 +37,10 @@ export function fmtNum(v: unknown, opts: NumFormatOptions = {}): string {
   // A real value that rounds to zero must not be shown as zero: a capacity
   // factor of 0.0008 pu and a genuine 0 are different results, and rendering
   // both as "0.00" hides a non-running asset behind a running one.
-  if (Math.abs(v) < TINY) return v.toExponential(2)
+  if (Math.abs(v) < TINY) {
+    const step = (10 ** -digits).toFixed(digits)
+    return v < 0 ? `>-${step}` : `<${step}`
+  }
   return v.toLocaleString('en-US', {
     minimumFractionDigits: digits,
     maximumFractionDigits: digits,
