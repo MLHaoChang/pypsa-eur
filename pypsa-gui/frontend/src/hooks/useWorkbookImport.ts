@@ -19,7 +19,8 @@ export type ImportPhase<P> =
   | { step: 'preview'; preview: P }
   | { step: 'importing'; preview: P }
   | { step: 'opening'; name: string }
-  | { step: 'not-opened'; name: string; reason: string }
+  // `study`: the running study's label, when one refused the open (template-e2e 59 item 3).
+  | { step: 'not-opened'; name: string; reason: string; study?: string }
 export type WorkbookPhase = ImportPhase<WorkbookPreview>
 
 /** What the flow needs of a previewable import: the workbook and the model-file imports both fit. */
@@ -77,8 +78,12 @@ export function useFileImport<P extends { sha256: string }>(source: ImportSource
     const ui = useUIStore.getState()
     ui.setProjectSwitchInProgress(true)
     try {
-      const reason = notOpenedReason(await switchToProject(name, qc))
-      if (reason) setPhase({ step: 'not-opened', name, reason })
+      const r = await switchToProject(name, qc)
+      const reason = notOpenedReason(r)
+      if (reason) {
+        setPhase({ step: 'not-opened', name, reason,
+          ...(r.status === 'busy-study' && r.label ? { study: r.label } : {}) })
+      }
       else onOpened(name)
     } catch {
       setPhase({ step: 'not-opened', name, reason: 'the app could not open it.' })

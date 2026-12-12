@@ -1197,6 +1197,28 @@ export interface EhStudyAssumption {
 }
 
 /** Study lifecycle record from GET /results/eh_study. */
+/** One live study on the active project (`GET /results/running_study`). */
+export interface RunningStudyRow {
+  study: string
+  label: string
+  aborting: boolean
+  /** A decision study's kind (`run`, `tornado`, …); null for every other key. */
+  kind: string | null
+  study_id: string | null
+}
+
+/** The first live study (all null when none runs) and every live one. */
+export interface RunningStudyProbe {
+  study: string | null
+  label: string | null
+  aborting: boolean
+  kind: string | null
+  study_id: string | null
+  running: RunningStudyRow[]
+  /** The active project these run on, as the backend has it: `{name}` in an abort path. */
+  project?: { id: string | null; name: string | null }
+}
+
 export interface EhStudyPayload {
   status: string
   study?: string
@@ -1926,6 +1948,14 @@ export const resultsApi = {
     client.post('/results/eh_study', body).then(r => r.data),
   abortEhStudy: () => client.post('/results/eh_study/abort')
     .then(r => r.data as { status: string; aborting: boolean }),
+  // Every study running on the active project (template-e2e 59 item 3): a
+  // switch or delete stops each through `utils/studyAbortTable` and polls
+  // until `study` is null. Quiet: the caller words its own failure.
+  getRunningStudy: () => client.get('/results/running_study', { skipErrorToast: true })
+    .then(r => r.data as RunningStudyProbe),
+  // POST one study's abort path from `utils/studyAbortTable` (already filled in).
+  abortStudyAt: (path: string) => client.post(path, undefined, { skipErrorToast: true })
+    .then(r => r.data as { status?: string; aborting?: boolean }),
   getEhReadiness: (archetype: EhArchetype, budgetSolves?: number,
     dtcAttribution?: EhDtcAttribution,
     preview?: { stages?: string[]; pack_overrides?: Record<string, unknown> }) =>

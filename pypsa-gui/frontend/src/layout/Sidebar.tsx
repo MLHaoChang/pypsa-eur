@@ -22,6 +22,7 @@ import { ImportZone } from '../pages/ImportExport'
 import { appLog, useSimulationStore } from '../store/simulationStore'
 import { formatApiDetail } from '../api/client'
 import toast from 'react-hot-toast'
+import { toastBusyStudy } from '../utils/studySwitchToast'
 import {
   invalidateNetworkQueries, saveProjectQuietly,
   resetBackendNetwork, slugify as slugifyName, downloadProjectBundle,
@@ -771,7 +772,7 @@ function ProjectSectionContent({
           toast.error(`Finish or abort the running solve on '${currentProject}' first.`, { id: tId })
           break
         case 'busy-study':
-          toast.error(r.message, { id: tId })
+          toastBusyStudy(r, () => handleOpenPick(name, opts), tId)
           break
         case 'not-found':
           toast.error(`'${name}' no longer exists`, { id: tId })

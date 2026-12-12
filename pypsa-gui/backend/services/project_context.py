@@ -511,6 +511,76 @@ ABORTABLE_STUDIES = ("coupling_loop", "margin_loop", "mc", "frontier",
                      "fmea_sweep", "eh_study", "investment_case",
                      "business_case", "decision_study", "report_job", "front")
 
+# Where each study is stopped (template-e2e 59 item 3). The frontend stops
+# whatever runs before a project switch or delete through this table, and
+# reads it from `frontend/src/test/fixtures/studyAbortTable.generated.json`,
+# which `tests/test_running_study_route.py` holds equal to
+# `study_abort_table()`. The same tests fail a STUDY_KEYS entry with no path
+# here and a path that is not a mounted POST route. Paths are under
+# `/api`; `{name}` is the active project, `{study_id}` the record's.
+STUDY_ABORT_PATHS = {
+    "fmea_sweep": "/results/fmea_sweep/abort",
+    "frontier": "/results/frontier/abort",
+    "mc": "/results/mc/abort",
+    "coupling_loop": "/results/coupling_loop/abort",
+    "margin_loop": "/results/margin_loop/abort",
+    "eh_study": "/results/eh_study/abort",
+    "investment_case": "/results/investment_case/abort",
+    "business_case": "/results/business_case/abort",
+    "decision_study": "/projects/{name}/studies/{study_id}/run/abort",
+    "report_job": "/projects/{name}/reports/generate/abort",
+    "front": "/results/front/abort",
+}
+
+# A `decision_study` record runs one of four kinds, each with its own abort.
+DECISION_STUDY_ABORT_PATHS = {
+    "run": "/projects/{name}/studies/{study_id}/run/abort",
+    "tornado": "/projects/{name}/studies/{study_id}/findings/tornado/abort",
+    "supply_architectures": "/projects/{name}/studies/{study_id}/supply-architectures/abort",
+    "system_type_map": "/projects/{name}/studies/{study_id}/system-type-map/abort",
+}
+
+
+def study_abort_table() -> dict:
+    """The table both test suites read: key, label and abort path per study."""
+    return {
+        "api_prefix": "/api",
+        "studies": [{"key": k, "label": STUDY_LABELS[k],
+                     "abort_path": STUDY_ABORT_PATHS[k]} for k in STUDY_KEYS],
+        "decision_study_kinds": dict(DECISION_STUDY_ABORT_PATHS),
+    }
+
+
+def running_studies(state) -> list[dict]:
+    """
+    Every live study in ``state``, in STUDY_KEYS order, for
+    `GET /results/running_study`.
+
+    `aborting` is the live record's `stop_event.is_set()`. A record with no
+    stop event cannot be stopped from here, and a record that cannot be read
+    is skipped: both read as not running, never as an error.
+    """
+    out: list[dict] = []
+    if not state:
+        return out
+    for key in STUDY_KEYS:
+        try:
+            rec = state.get(key)
+            if not record_is_running(rec):
+                continue
+            ev = rec.get("stop_event")
+            if ev is None:
+                continue
+            aborting = bool(ev.is_set())
+            kind = study_id = None
+            if key == "decision_study":
+                kind, study_id = rec.get("kind", "run"), rec.get("study_id")
+        except Exception:                                     # noqa: BLE001
+            continue
+        out.append({"study": key, "label": STUDY_LABELS.get(key, key),
+                    "aborting": aborting, "kind": kind, "study_id": study_id})
+    return out
+
 
 def may_rewrite_user_ts(ctx: Any) -> bool:
     """

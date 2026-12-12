@@ -8,6 +8,7 @@ import {
   SlidersHorizontal, MessageSquare, Compass, Gauge,
 } from 'lucide-react'
 import toast from 'react-hot-toast'
+import { toastBusyStudy } from '../utils/studySwitchToast'
 import { Dialog } from './Dialog'
 import { ConfirmDialog } from './ConfirmDialog'
 import { useUIStore } from '../store/uiStore'
@@ -607,7 +608,7 @@ function useCommands(mode: PaletteMode): Command[] {
         subtitle: isCurrent ? 'Currently open' : 'Switch to this project',
         hint: formatRelativeTime(p.created_at) ?? undefined,
         icon: <FolderOpen size={14} className={isCurrent ? 'text-accent' : ''} />,
-        run: async () => {
+        run: async function openProject() {
           if (isCurrent) {
             toast('Already on this project', { icon: '·' })
             return
@@ -634,7 +635,7 @@ function useCommands(mode: PaletteMode): Command[] {
                 toast.error(`Finish or abort the running solve on '${currentProject}' first.`, { id: tId })
                 break
               case 'busy-study':
-                toast.error(r.message, { id: tId })
+                toastBusyStudy(r, openProject, tId)
                 break
               case 'not-found':
                 toast.error(`'${p.name}' no longer exists`, { id: tId })
