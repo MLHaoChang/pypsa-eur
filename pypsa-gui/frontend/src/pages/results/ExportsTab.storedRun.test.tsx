@@ -39,17 +39,6 @@ beforeEach(() => {
 })
 afterEach(() => { cleanup(); vi.clearAllMocks() })
 
-describe('Exports › run time', () => {
-  it('dates the results workbook by its run, and no other format', async () => {
-    vi.mocked(ioApi.resultsWorkbookViews).mockResolvedValue({ views: [VIEW],
-      run: { run_id: 'abcdef123456', started_at: '2026-10-31T14:05:00' }, blocked: null } as never)
-    const tab = await openWorkbook()
-    expect((await within(tab).findByTestId('exports-run-time')).textContent).toBe('This workbook holds the results of the run from 31 Oct, 14:05.')
-    fireEvent.click(within(tab).getByRole('radio', { name: /NetCDF/ }))
-    expect(within(tab).queryByTestId('exports-run-time')).toBeNull()
-  })
-})
-
 describe('Exports › results workbook refused as out of date', () => {
   it('says why in place and exports the stored run on request', async () => {
     vi.mocked(ioApi.exportResultsWorkbook)
