@@ -472,20 +472,71 @@ def test_an_asset_workbook_with_another_key_is_not_completed(baseline, mutate):
     )
 
 
+def _asset_book(key, *, asset="G1", cls="Generator", sheets=None, bump=None) -> bytes:
+    """A workbook shaped like the key; asset/class None leave their About row out."""
+    wb = Workbook()
+    wb.remove(wb.active)
+    for title in sheets or key["sheets"]:
+        ws = wb.create_sheet(title)
+        if title == "About":
+            if asset is not None:
+                ws.append(["Asset", asset])
+            if cls is not None:
+                ws.append(["Component class", cls])
+        for _ in range(key["rows"].get(title, 1) + (title == bump)):
+            ws.append([1])
+    out = io.BytesIO()
+    wb.save(out)
+    return out.getvalue()
+
+
+def test_the_asset_workbook_built_like_the_key_is_completed(baseline):
+    note = outcomes.note_write("export_asset_results", ASSET)
+    _save("G1_summary.xlsx", _asset_book(note["want"]["key"]), XLSX_MIME)
+    assert outcomes.project_write(note)["outcome"] == "completed"
+
+
 def test_each_row_count_matters_on_its_own(baseline):
     note = outcomes.note_write("export_asset_results", ASSET)
     for sheet in ("Key results", "Summary"):
-        wb = Workbook()
-        wb.remove(wb.active)
-        for title in note["want"]["key"]["sheets"]:
-            ws = wb.create_sheet(title)
-            for _ in range(note["want"]["key"]["rows"].get(title, 1)):
-                ws.append([1])
-        wb[sheet].append([2])
-        out = io.BytesIO()
-        wb.save(out)
-        _save("G1_summary.xlsx", out.getvalue(), XLSX_MIME)
+        _save(
+            "G1_summary.xlsx",
+            _asset_book(note["want"]["key"], bump=sheet),
+            XLSX_MIME,
+        )
         assert outcomes.project_write(note)["outcome"] == "uncertain", sheet
+
+
+@pytest.mark.parametrize(
+    "kw",
+    [
+        {"asset": "G9"},
+        {"asset": None},
+        {"cls": "Load"},
+        {"cls": None},
+    ],
+    ids=["other-asset", "no-asset-row", "other-class", "no-class-row"],
+)
+def test_a_workbook_of_another_asset_or_class_is_not_it(baseline, kw):
+    note = outcomes.note_write(
+        "export_asset_results", {**ASSET, "filename": "probe.xlsx"}
+    )
+    _save("probe.xlsx", _asset_book(note["want"]["key"], **kw), XLSX_MIME)
+    assert _verdict(note, outcomes.project_write(note)) == (
+        "uncertain",
+        "not_as_requested",
+    )
+
+
+def test_a_real_export_of_another_asset_under_the_filename_is_not_completed(baseline):
+    baseline[0].network.add("Generator", "G9", bus="B1", p_nom=20, marginal_cost=10)
+    note = outcomes.note_write(
+        "export_asset_results", {**ASSET, "filename": "probe.xlsx"}
+    )
+    chat_tools.DISPATCHERS["export_asset_results"](
+        "Generator", "G9", filename="probe.xlsx"
+    )
+    assert outcomes.project_write(note)["outcome"] != "completed"
 
 
 @pytest.mark.parametrize(
@@ -831,7 +882,7 @@ def test_the_about_run_row_search_takes_the_first_run_row():
     ws.append(["Run", "second"])
     out = io.BytesIO()
     wb.save(out)
-    assert dr._xlsx_parse(out.getvalue())[2] == "first"
+    assert dr._xlsx_parse(out.getvalue())[2]["Run"] == "first"
 
 
 @pytest.fixture
@@ -895,15 +946,11 @@ def test_an_asset_workbook_with_the_same_row_counts_but_other_sheets_is_not_it(
 ):
     note = outcomes.note_write("export_asset_results", ASSET)
     key = note["want"]["key"]
-    wb = Workbook()
-    wb.remove(wb.active)
-    for title in ("About", "Key results", "Summary", "Renamed"):
-        ws = wb.create_sheet(title)
-        for _ in range(key["rows"].get(title, 1)):
-            ws.append([1])
-    out = io.BytesIO()
-    wb.save(out)
-    _save("G1_summary.xlsx", out.getvalue(), XLSX_MIME)
+    _save(
+        "G1_summary.xlsx",
+        _asset_book(key, sheets=[*key["sheets"], "Renamed"]),
+        XLSX_MIME,
+    )
     assert outcomes.project_write(note)["outcome"] == "uncertain"
 
 

@@ -107,7 +107,7 @@ def _want_run_evidence(args: dict) -> dict:
 
 
 def _comparison_want(report: dict, argument, prefix: str) -> dict:
-    if not isinstance(argument, str) or argument != report["comparison_sha256"]:
+    if argument != report["comparison_sha256"]:
         raise _Refused  # 409: the export refuses a stale or wrong digest
     payload = json.dumps(report, sort_keys=True, allow_nan=False, indent=2).encode(
         "utf-8"
@@ -155,7 +155,8 @@ def _want_sensitivity(args: dict) -> dict:
 
 
 def _xlsx_parse(data: bytes):
-    """(sheet names, rows by sheet name, About run) read-only. Raises the
+    """(sheet names, rows by sheet name, About fields) read-only; the first
+    row of each About field wins. Raises the
     parser's own errors for bytes that are not a workbook."""
     from openpyxl import load_workbook
 
@@ -167,13 +168,12 @@ def _xlsx_parse(data: bytes):
             for name in names
             if name in _SHEET_KEYS
         }
-        run = None
+        about = {}
         if "About" in names:
             for row in book["About"].iter_rows(values_only=True):
-                if row and row[0] == "Run" and len(row) > 1:
-                    run = row[1]
-                    break
-        return names, rows, run
+                if row and len(row) > 1:
+                    about.setdefault(row[0], row[1])
+        return names, rows, about
     finally:
         book.close()
 
@@ -213,11 +213,18 @@ def _want_asset_results(args: dict) -> dict:
     except (ValueError, KeyError, HTTPException) as exc:
         raise _Refused from exc  # unknown asset or class, nothing to export
     _preflight(blob)
-    names, rows, _run = _xlsx_parse(blob)
+    names, rows, _about = _xlsx_parse(blob)
     safe_name = "".join(ch if ch.isalnum() or ch in "-_" else "_" for ch in str(name))
     return {
         "kind": "xlsx_key",
-        "key": {"sheets": names, "rows": rows},
+        # the asset and class are the request's, so a workbook of another
+        # asset under the requested file name is not it
+        "key": {
+            "sheets": names,
+            "rows": rows,
+            "asset": str(name),
+            "class": str(cls),
+        },
         "filename": _safe(args.get("filename") or f"{safe_name}_{category}.xlsx"),
     }
 
@@ -258,7 +265,7 @@ def _matches(want: dict, project, root, meta) -> bool:
     if want["kind"] == "bytes":
         return _sha(data) == want["sha256"]
     try:
-        names, rows, run = _xlsx_parse(data)
+        names, rows, about = _xlsx_parse(data)
     except (zipfile.BadZipFile, KeyError, ValueError, InvalidFileException) as exc:
         # bytes that are not a readable workbook are not it
         logger.warning(
@@ -268,10 +275,15 @@ def _matches(want: dict, project, root, meta) -> bool:
         )
         return False
     if want["kind"] == "xlsx_key":
-        return {"sheets": names, "rows": rows} == want["key"]
+        return {
+            "sheets": names,
+            "rows": rows,
+            "asset": about.get("Asset"),
+            "class": about.get("Component class"),
+        } == want["key"]
     if "About" not in names:
         return False
-    return want["run_id"] is None or run == want["run_id"]
+    return want["run_id"] is None or about.get("Run") == want["run_id"]
 
 
 def _candidates(want, project, root) -> dict:
@@ -326,13 +338,10 @@ def classify(note_: dict | None, read_: dict | None) -> dict:
     Never raises. A weak workbook (no ``run_id`` argument) is never completed."""
     try:
         verdict = base.classify(note_, read_)
-        want = (note_ or {}).get("want") or {}
-        if (
-            verdict["outcome"] == "completed"
-            and want.get("kind") == "workbook"
-            and want.get("run_id") is None
-        ):
-            return {"outcome": "uncertain", "reason": "not_evidenced"}
+        if verdict["outcome"] == "completed":  # only a note with a want gets here
+            want = note_["want"]
+            if want["kind"] == "workbook" and want["run_id"] is None:
+                return {"outcome": "uncertain", "reason": "not_evidenced"}
         return verdict
     except Exception:  # noqa: BLE001 - an outcome is always returned
         logger.warning("derived export read-back: classify failed", exc_info=True)
