@@ -28,7 +28,8 @@ class PrivateStudy:
     ``mutation_lock`` the study's own lock, its ``storage_dir`` the sidecar
     snapshot (None for an unsaved project). ``live`` is the project's network
     object (never solved by the study). ``digests`` are the snapshot's byte
-    digests (the front's shape), ``basis`` the `study_basis` of the snapshot
+    digests (the front's shape), ``basis`` the `study_basis` of the snapshot,
+    read on access so a caller that never asks never reads the files
     (None when there is no snapshot).
     """
 
@@ -36,7 +37,6 @@ class PrivateStudy:
     live: Any
     revision: int
     digests: dict | None
-    basis: dict | None
 
     @property
     def network(self):
@@ -49,6 +49,13 @@ class PrivateStudy:
     @property
     def storage_dir(self):
         return self.ctx.storage_dir
+
+    @property
+    def basis(self) -> dict | None:
+        from services.adequacy import front_runner
+
+        snap = self.ctx.storage_dir
+        return front_runner.study_basis(snap) if snap else None
 
 
 def enter_private_study(
@@ -93,10 +100,7 @@ def enter_private_study(
     # snapshot is removed (the stack unwinds in reverse).
     ctx = ProjectContext(network=copy, storage_dir=snap, network_revision=revision)
     cleanup.enter_context(PyPSAService.solving_context(ctx))
-    basis = front_runner.study_basis(snap) if snap else None
-    return PrivateStudy(
-        ctx=ctx, live=live, revision=revision, digests=digests, basis=basis
-    )
+    return PrivateStudy(ctx=ctx, live=live, revision=revision, digests=digests)
 
 
 # ── the study runners' shared words and checks (template-e2e 59 (2)) ────────
