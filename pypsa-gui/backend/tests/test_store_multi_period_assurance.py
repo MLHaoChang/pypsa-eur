@@ -9,6 +9,8 @@ e[t] = 0.9 e[t-1] - p[t], the state before the first snapshot being fixed by
 the e_cyclic / e_cyclic_per_period / e_initial_per_period flags.
 """
 
+# ruff: noqa: F811 -- imported shared fixtures.
+
 import numpy as np
 import pandas as pd
 import pypsa
@@ -711,7 +713,9 @@ def test_a_period_only_record_round_trips_through_follow_up_and_recovery_scopes(
 
 
 def test_a_period_only_answer_keeps_its_window_through_follow_up_and_restart(
-    multi_case, checked, conversation
+    multi_case,
+    checked,
+    conversation,
 ):
     """Driven through the chat stream: a period-only answer, a follow-up that reuses
     its recorded window (remember), and a restart that resumes it (persist -> candidate)."""
