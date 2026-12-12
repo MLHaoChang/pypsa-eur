@@ -16,6 +16,7 @@ import { SkeletonLines } from '../Skeleton'
 import { useUIStore } from '../../store/uiStore'
 import { useOpenInWorkbench } from '../../hooks/useCreateFromTemplate'
 import { useWorkbookImport } from '../../hooks/useWorkbookImport'
+import { AbortAndSwitchButton } from '../../utils/studySwitchToast'
 import { numberedCopyName } from '../../utils/nameClashToast'
 import { WorkbookReport } from './WorkbookReport'
 import { freeName, nameProblem } from './workbookWords'
@@ -140,6 +141,7 @@ export function WorkbookImportDialog({ initialFile, onClose }: { initialFile: Fi
           <p role="status" className="flex items-baseline gap-2 text-warn" data-testid="workbook-not-opened">
             <span>Created ‘{phase.name}’, not opened: {phase.reason}</span>
             <button type="button" className={LINK} data-testid="workbook-try-open" onClick={() => { void open(phase.name) }}>Try again</button>
+            {phase.study && <AbortAndSwitchButton retry={() => open(phase.name)} label={phase.study} className={LINK} />}
           </p>
         )}
       </div>

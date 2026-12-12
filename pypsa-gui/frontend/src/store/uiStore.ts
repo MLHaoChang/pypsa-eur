@@ -679,8 +679,10 @@ interface UIStore {
   openingProject: string | null
   setOpeningProject: (target: string | null) => void
   // A deep-link open that failed: the target and why, shown with a Retry.
-  openFailure: { target: string; message: string } | null
-  setOpenFailure: (f: { target: string; message: string } | null) => void
+  // `study`: the running study's label when a study refused the switch, so
+  // the strip offers "Abort and switch" (template-e2e 59 item 3).
+  openFailure: { target: string; message: string; study?: string } | null
+  setOpenFailure: (f: { target: string; message: string; study?: string } | null) => void
   currentProject: string | null
   // Resume target for auth / projects-home flows. Prefer a stable UUID when a
   // caller knows it, but keep the project name as a compatible fallback so

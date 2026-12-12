@@ -1377,6 +1377,30 @@ def _abort_study(key: str, never_run_msg: str) -> dict:
     return {"status": status, "aborting": status == "running"}
 
 
+@results_router.get("/running_study")
+def get_running_study():
+    """
+    Which studies run on the active project now (template-e2e 59 item 3).
+
+    Read-only and takes no lock: a project switch or delete polls it to stop
+    every live study through `STUDY_ABORT_PATHS` and wait until none runs.
+    `study`, `label`, `aborting`, `kind` and `study_id` describe the first live
+    study (null when none runs); `running` lists every one, since report
+    generation runs beside another study. `project` is the active project
+    they run on ({id, name}, null when unbound): an abort path's `{name}` is
+    filled from it, never from the tab's own idea of which project is open.
+    """
+    from services.project_context import running_studies
+
+    ctx = PyPSAService.get_active_context()
+    project = {"id": getattr(ctx, "project_uuid", None),
+               "name": getattr(ctx, "loaded_project", None)}
+    rows = running_studies(ctx.solver_state)
+    first = rows[0] if rows else {"study": None, "label": None, "aborting": False,
+                                  "kind": None, "study_id": None}
+    return {**first, "running": rows, "project": project}
+
+
 def _publish_study(key: str, record: dict, thread: "_threading.Thread") -> None:
     """Claim the surface, publish the record and START the worker under ONE
     `solver_state_lock` hold — the same shape as `/simulation/run`'s claim.
