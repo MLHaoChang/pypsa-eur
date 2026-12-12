@@ -14,7 +14,7 @@ import { ISLAND_KEY } from '../../CampusIslandSection'
 import { BackupInputs } from './BackupInputs'
 import { DcBackupArchFields, useDcSpec } from './DcSetupFields'
 
-export function BackupAndPowerCard({ origin = 'Assets & sizing' }: { origin?: string } = {}) {
+export function BackupAndPowerCard({ origin = 'Backup and power' }: { origin?: string } = {}) {
   const project = useUIStore(s => s.currentProject)
   const spec = useDcSpec(project)
   const island = useQuery({
@@ -34,6 +34,11 @@ export function BackupAndPowerCard({ origin = 'Assets & sizing' }: { origin?: st
       </p>
       <DcBackupArchFields embedded />
       <BackupInputs embedded />
+      {!island.isLoading && !island.data?.config && (
+        <p data-testid="backup-requirements-unavailable" className="text-[12px] text-muted">
+          Not yet available: backup requirements need the island settings, which this project does not have yet.
+        </p>
+      )}
     </div>
   )
 }

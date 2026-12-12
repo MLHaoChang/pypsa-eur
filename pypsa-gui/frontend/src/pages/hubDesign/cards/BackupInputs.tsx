@@ -98,9 +98,9 @@ function BackupEditor({ name, config, revision, reload, embedded }: {
       </p>
       {set.length > 0 && (
         <ul data-testid="island-backup-sources" className="flex flex-col gap-0.5 text-[11px] text-muted">
-          {NUMBER_FIELDS.filter(([f]) => tagged(f) != null).map(([f, label]) => (
+          {NUMBER_FIELDS.map(([f, label]) => (
             <li key={f} data-testid={`island-backup-source-${f}`}>
-              {label}: {tagged(f)!.value} · {tagged(f)!.source === 'assumed' ? 'Assumed' : tagged(f)!.source}
+              {label}: {tagged(f) == null ? '— not set' : `${tagged(f)!.value} · ${tagged(f)!.source === 'assumed' ? 'Assumed' : tagged(f)!.source}`}
             </li>
           ))}
         </ul>
