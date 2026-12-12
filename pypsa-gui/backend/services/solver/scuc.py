@@ -283,7 +283,9 @@ def finish(n) -> dict[str, Any] | None:
     return rec
 
 
-def add_rows(n, snapshots, listed, response, shares, log_queue=None, duration_h=None) -> int:
+def add_rows(
+    n, snapshots, listed, response, shares, log_queue=None, duration_h=None
+) -> int:
     """Add one row per contingency and snapshot; returns the number of rows added."""
     import xarray as xr
 
@@ -463,9 +465,15 @@ def add_rows(n, snapshots, listed, response, shares, log_queue=None, duration_h=
         )
         # Sustained over the spinning product's duration, as the operating reserve's battery (chain 23, Q3).
         _sustain_bound(
-            m, rs, pst, soc, eta_d,
+            m,
+            rs,
+            pst,
+            soc,
+            eta_d,
             products_of({})[0].duration_h if duration_h is None else duration_h,
-            w, sus, f"{_AUX_S}-duration",
+            w,
+            sus,
+            f"{_AUX_S}-duration",
         )
         for s in sus:
             responders[("StorageUnit", s)] = rs.sel(name=s)

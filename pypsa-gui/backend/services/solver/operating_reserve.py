@@ -138,7 +138,9 @@ class Product(NamedTuple):
     share: float  # of the requirement R(t); spinning is R itself
     response_min: float  # T: the ramp window
     duration_h: float  # D: how long the reserve is sustained
-    assumed: tuple[str, ...]  # "response_s", "duration_min": the ones left at their default
+    assumed: tuple[
+        str, ...
+    ]  # "response_s", "duration_min": the ones left at their default
     row: str  # the requirement row
     tag: str  # "" for spinning (master's names), "-fast" otherwise
 
@@ -182,7 +184,9 @@ def products_of(cfg: Any) -> list[Product]:
                 f,
                 (FAST_RESPONSE_S if t is None else t) / 60.0,
                 (FAST_DURATION_MIN if d is None else d) / 60.0,
-                tuple(k for k, v in (("response_s", t), ("duration_min", d)) if v is None),
+                tuple(
+                    k for k, v in (("response_s", t), ("duration_min", d)) if v is None
+                ),
                 ROW_FAST,
                 "-fast",
             )
@@ -209,7 +213,9 @@ def ramped_units(n, sns, names) -> list[str]:
     return [g for g in names if np.isfinite(ramp[g].to_numpy()).any()]
 
 
-def _sustain_bound(m, r, pst, soc, eta_d: pd.Series, duration_h: float, w: pd.Series, sus, name: str) -> None:
+def _sustain_bound(
+    m, r, pst, soc, eta_d: pd.Series, duration_h: float, w: pd.Series, sus, name: str
+) -> None:
     """D·r − min(D, w(t))·p_store(t) ≤ η_d·soc(t): what the battery holds can be sustained over the product's
     duration D. Cancelling the planned charge draws no stored energy, but the plan charges only through its own
     step w(t), so the cancelled charge is credited for at most min(D, w(t)) hours and the rest comes from the
@@ -222,7 +228,9 @@ def _sustain_bound(m, r, pst, soc, eta_d: pd.Series, duration_h: float, w: pd.Se
         # this one (η_d·soc/w ≤ η_d·soc/D and the charge credit is p_store), so no row is added and an hourly
         # LP stays master's (GK A R4).
         return
-    eta = xr.DataArray(eta_d[sus].to_numpy(dtype=float), dims=["name"], coords={"name": sus})
+    eta = xr.DataArray(
+        eta_d[sus].to_numpy(dtype=float), dims=["name"], coords={"name": sus}
+    )
     credit = xr.DataArray(
         np.minimum(duration_h, w.reindex(idx).astype(float).clip(lower=0.0)).to_numpy(),
         dims=["snapshot"],
@@ -495,7 +503,9 @@ def add_rows(n, snapshots, shares, log_queue=None, products=None) -> None:
                 r * da(cancel_coef, sus) - soc <= 0,
                 name=f"{aux}-energy-cancel",
             )
-            _sustain_bound(m, r, pst, soc, eta_d, pr.duration_h, w, sus, f"{aux}-duration")
+            _sustain_bound(
+                m, r, pst, soc, eta_d, pr.duration_h, w, sus, f"{aux}-duration"
+            )
             held[pr.key] = held[pr.key] + r.sum("name")
 
     load = _load_mw(n, sel["loads"], sns)
@@ -543,7 +553,7 @@ def add_rows(n, snapshots, shares, log_queue=None, products=None) -> None:
 
 
 def _ramped_rows(n, m, sns, ramped, pr, gvar, stat, gext, da):
-    """h ≥ 0 per ramped unit and snapshot for product ``pr``: at most its headroom (in the operating reserve's
+    """One h ≥ 0 per ramped unit and snapshot for product ``pr``: at most its headroom (in the operating reserve's
     forms) and at most what it can ramp within the product's response time, (status·)p_nom·ramp·T/Δ_t."""
     gens = n.generators
     names = pd.Index(ramped, name="name")
@@ -555,9 +565,7 @@ def _ramped_rows(n, m, sns, ramped, pr, gvar, stat, gext, da):
     rf = _ramp_frame(n, sns, ramped, pr.response_min)
     # No finite cap at a snapshot: the headroom bounds it there (the cap reads the available share instead).
     rf = rf.where(rf.notna(), avail)
-    is_com = set(ramped) & set(
-        stat.indexes["name"] if stat is not None else []
-    )
+    is_com = set(ramped) & set(stat.indexes["name"] if stat is not None else [])
     is_ext = set(ramped) & set(gext.indexes["name"] if gext is not None else [])
     com = [g for g in ramped if g in is_com and g not in is_ext]
     ext = [g for g in ramped if g in is_ext]
@@ -567,7 +575,8 @@ def _ramped_rows(n, m, sns, ramped, pr, gvar, stat, gext, da):
     if com:
         p_nom = gens.loc[com, "p_nom"]
         m.add_constraints(
-            h.sel(name=com) + p.sel(name=com)
+            h.sel(name=com)
+            + p.sel(name=com)
             - stat.sel(name=com) * da(avail[com].mul(p_nom), com)
             <= 0,
             name=f"{tag}-status",
@@ -589,7 +598,8 @@ def _ramped_rows(n, m, sns, ramped, pr, gvar, stat, gext, da):
     if both:
         big = gens.loc[both, "p_nom_max"].astype(float)
         m.add_constraints(
-            h.sel(name=both) + p.sel(name=both)
+            h.sel(name=both)
+            + p.sel(name=both)
             - stat.sel(name=both) * da(avail[both].mul(big), both)
             <= 0,
             name=f"{tag}-max-status",
@@ -604,7 +614,6 @@ def _ramped_rows(n, m, sns, ramped, pr, gvar, stat, gext, da):
             h.sel(name=fix) <= da(rf[fix].mul(p_nom), fix), name=f"{tag}-ramp-fixed"
         )
     return h
-
 
 
 # ── the result ──────────────────────────────────────────────────────────────
@@ -701,7 +710,9 @@ def operating_reserve_result(n, shares, cfg=None) -> dict[str, Any]:
             hold = room
             if g in ramped:
                 # What it can ramp within T (the LP's ramped variable is ≥ 0, so a negative room reads 0).
-                lim = (ramp_caps[pr.key][g] * _solved_p_nom(gens, g) * on).fillna(np.inf)
+                lim = (ramp_caps[pr.key][g] * _solved_p_nom(gens, g) * on).fillna(
+                    np.inf
+                )
                 hold = np.minimum(room, lim).clip(lower=0.0)
             by[pr.key].append((str(g), "generator", hold.mask(hold.abs() <= _ABS, 0.0)))
     su = n.storage_units
@@ -768,7 +779,9 @@ def operating_reserve_result(n, shares, cfg=None) -> dict[str, Any]:
         if binds:
             out["binding"].append(_label(t))
     if len(products) > 1:
-        out["products"] = [_product_block(pr, req, _held(by[pr.key], sns)) for pr in products]
+        out["products"] = [
+            _product_block(pr, req, _held(by[pr.key], sns)) for pr in products
+        ]
     return out
 
 
@@ -791,7 +804,9 @@ def _product_block(pr: Product, req: pd.Series, held: pd.Series) -> dict[str, An
     for t in req.index:
         r, h = pr.share * float(req[t]), float(held[t])
         binds = r > 0 and h - r <= _REL * r + _ABS
-        rows.append({"snapshot": _label(t), "required_mw": r, "held_mw": h, "binding": binds})
+        rows.append(
+            {"snapshot": _label(t), "required_mw": r, "held_mw": h, "binding": binds}
+        )
         if binds:
             binding.append(_label(t))
     return {

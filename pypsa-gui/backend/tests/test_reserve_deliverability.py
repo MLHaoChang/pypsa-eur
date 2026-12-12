@@ -132,9 +132,9 @@ def test_an_infinite_ramp_keeps_todays_reserve_rows():
     _fn(n, MASTER_SHARES)(n, n.snapshots)
     ours = sorted(k for k in n.model.constraints if k.startswith("operating_reserve"))
     assert ours == [k for k in MASTER_CONSTRAINTS if k.startswith("operating_reserve")]
-    assert sorted(k for k in n.model.variables if k.startswith("operating_reserve")) == [
-        "operating_reserve-Generator-h"
-    ]
+    assert sorted(
+        k for k in n.model.variables if k.startswith("operating_reserve")
+    ) == ["operating_reserve-Generator-h"]
 
 
 # ── R1 / R7: ramp × response time, per snapshot ─────────────────────────────
@@ -197,7 +197,9 @@ def test_a_units_spinning_reserve_is_at_most_its_ramp_over_the_response_time(kin
     )
     assert n.generators.p_nom_opt["dear"] == pytest.approx(LOAD - 0.6, abs=1e-6)
     out = operating_reserve_result(
-        n, shares_of({"reserve_share_load": 1.0}), {"reserve_spinning_response_min": 15.0}
+        n,
+        shares_of({"reserve_share_load": 1.0}),
+        {"reserve_spinning_response_min": 15.0},
     )
     held_g = [
         next(h["held_mw"] for h in row["holders"] if h["name"] == "g")
@@ -228,7 +230,8 @@ def test_a_zero_ramp_limit_holds_no_reserve():
 @pytest.mark.parametrize("ramp", [np.nan, np.inf])
 def test_an_unlimited_ramp_holds_its_whole_headroom(ramp):
     n = _optimize(
-        _ramped("fixed", ramp=ramp), {"reserve_share_load": 1.0, "reserve_fast_share": 1.0}
+        _ramped("fixed", ramp=ramp),
+        {"reserve_share_load": 1.0, "reserve_fast_share": 1.0},
     )
     assert n.generators.p_nom_opt["dear"] == pytest.approx(0.0, abs=1e-6)
 
@@ -367,7 +370,8 @@ def test_fast_nests_in_spinning_so_n1_never_shares_its_mw():
     )
     n = _scuc_fleet()
     status, _ = n.optimize(
-        solver_name="highs", extra_functionality=build_lp_chain(n, cfg, queue.SimpleQueue())
+        solver_name="highs",
+        extra_functionality=build_lp_chain(n, cfg, queue.SimpleQueue()),
     )
     assert status == "ok"
     assert n.generators.p_nom_opt["fast"] == pytest.approx(2.0, abs=1e-6)
@@ -378,9 +382,12 @@ def test_fast_nests_in_spinning_so_n1_never_shares_its_mw():
 
 def test_scuc_battery_response_is_at_most_soc_over_the_spinning_duration():
     n = _battery()
-    cfg = SolverConfig(scuc=True, scuc_contingencies=["g"], reserve_spinning_duration_min=90.0)
+    cfg = SolverConfig(
+        scuc=True, scuc_contingencies=["g"], reserve_spinning_duration_min=90.0
+    )
     status, _ = n.optimize(
-        solver_name="highs", extra_functionality=build_lp_chain(n, cfg, queue.SimpleQueue())
+        solver_name="highs",
+        extra_functionality=build_lp_chain(n, cfg, queue.SimpleQueue()),
     )
     assert status == "ok"
     # Losing g (5 MW): bess responds at most 0.8·2/1.5; dear covers the rest.
@@ -453,9 +460,7 @@ def test_with_fast_off_the_result_is_masters_shape():
     out = operating_reserve_result(n, shares_of(MASTER_SHARES))
     assert set(out) == MASTER_RESULT_KEYS
     assert all(MASTER_ROW_KEYS <= set(r) for r in out["per_snapshot"])
-    assert all(
-        set(r) - MASTER_ROW_KEYS <= {"holders"} for r in out["per_snapshot"]
-    )
+    assert all(set(r) - MASTER_ROW_KEYS <= {"holders"} for r in out["per_snapshot"])
 
 
 def test_with_fast_on_the_result_adds_a_product_block_with_assumed_defaults():
@@ -513,7 +518,9 @@ def test_a_charging_battery_is_credited_its_cancelled_charge_for_at_most_the_ste
     # (0.8·3 + 4)/1 = 6.4; the step-energy bound is 4 + 0.8·(3/0.25 − 0.9·4) = 10.72, the PCS 24.
     n = _charging_quarter_hours()
     sns = n.snapshots
-    n.generators.loc["g", "p_nom"] = 9.0  # g at its cap: no headroom, so the row binds and names its holders
+    n.generators.loc["g", "p_nom"] = (
+        9.0  # g at its cap: no headroom, so the row binds and names its holders
+    )
     n.generators_t.p = pd.DataFrame({"g": 9.0}, index=sns)
     n.loads_t.p = pd.DataFrame({"site": 5.0}, index=sns)
     n.storage_units_t.p_dispatch = pd.DataFrame({"bess": 0.0}, index=sns)
@@ -529,7 +536,9 @@ def test_the_sustain_row_credits_the_charge_for_min_of_duration_and_step():
 
     n = _charging_quarter_hours()
     n.optimize.create_model()
-    _fn(n, {"reserve_share_load": 1.0, "reserve_spinning_duration_min": 40.0})(n, n.snapshots)
+    _fn(n, {"reserve_share_load": 1.0, "reserve_spinning_duration_min": 40.0})(
+        n, n.snapshots
+    )
     terms, rhs, sign = _terms(
         n.model, "operating_reserve-StorageUnit-r-duration", n.snapshots[0], "bess"
     )
@@ -545,9 +554,13 @@ def test_the_sustain_row_credits_the_charge_for_min_of_duration_and_step():
 
 # ── review follow-ups: hourly batteries stay master's; linked days; fast + N-1 on a battery ─────────────────
 
-MASTER_BATTERY_LP_SHA = "df55bd7cbf8e3c18192cc7d4d8e60caf9450d2ea35e8a4ad309daf6b24d12af2"
+MASTER_BATTERY_LP_SHA = (
+    "df55bd7cbf8e3c18192cc7d4d8e60caf9450d2ea35e8a4ad309daf6b24d12af2"
+)
 MASTER_BATTERY_OBJECTIVE = 37750.0
-MASTER_SCUC_BATTERY_LP_SHA = "d22bbd103b3ea848aa74f0109c40369a59d5ea7e1587f5e2963a9150171130e7"
+MASTER_SCUC_BATTERY_LP_SHA = (
+    "d22bbd103b3ea848aa74f0109c40369a59d5ea7e1587f5e2963a9150171130e7"
+)
 
 
 def _lp_sha(n, tmp_path) -> str:
@@ -574,9 +587,9 @@ def test_an_hourly_scuc_battery_lp_is_masters_byte_for_byte(tmp_path):
 
     n = _network(committable=False, battery=True)
     n.optimize.create_model()
-    scuc._wrap_with_scuc(n, None, SolverConfig(scuc=True, scuc_contingencies=["diesel"]), None)(
-        n, n.snapshots
-    )
+    scuc._wrap_with_scuc(
+        n, None, SolverConfig(scuc=True, scuc_contingencies=["diesel"]), None
+    )(n, n.snapshots)
     assert _lp_sha(n, tmp_path) == MASTER_SCUC_BATTERY_LP_SHA
 
 
@@ -601,7 +614,15 @@ def _battery_n1() -> pypsa.Network:
     n.add("Bus", "ac", carrier="AC")
     n.add("Load", "site", bus="ac", p_set=10.0)
     # g1 runs flat out (p_min_pu 1): it holds no headroom of its own and its loss stays 10 MW.
-    n.add("Generator", "g1", bus="ac", carrier="gas", p_nom=10.0, p_min_pu=1.0, marginal_cost=1.0)
+    n.add(
+        "Generator",
+        "g1",
+        bus="ac",
+        carrier="gas",
+        p_nom=10.0,
+        p_min_pu=1.0,
+        marginal_cost=1.0,
+    )
     n.add(
         "Generator",
         "slow",
@@ -640,7 +661,8 @@ def test_a_batterys_fast_mw_never_also_cover_the_loss():
     )
     n = _battery_n1()
     status, _ = n.optimize(
-        solver_name="highs", extra_functionality=build_lp_chain(n, cfg, queue.SimpleQueue())
+        solver_name="highs",
+        extra_functionality=build_lp_chain(n, cfg, queue.SimpleQueue()),
     )
     assert status == "ok"
     assert n.generators.p_nom_opt["slow"] == pytest.approx(60.0, abs=1e-6)
