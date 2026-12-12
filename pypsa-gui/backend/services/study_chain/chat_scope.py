@@ -120,8 +120,12 @@ def basis_refusal(exc: Exception, held_by_code: bool = False) -> HTTPException:
                 "was changed; it needs repair before it can be edited.",
             },
         )
-    kind = "criterion_held_by_grid_code" if held_by_code else "invalid_study_basis"
-    return HTTPException(422, detail={"error_kind": kind, "message": str(exc)})
+    # Literal dicts, so the error-kind manifest guard sees both kinds.
+    if held_by_code:
+        detail = {"error_kind": "criterion_held_by_grid_code", "message": str(exc)}
+    else:
+        detail = {"error_kind": "invalid_study_basis", "message": str(exc)}
+    return HTTPException(422, detail=detail)
 
 
 def planned_basis(project_dir, change: str, args: dict) -> tuple[dict, dict]:
