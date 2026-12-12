@@ -8,6 +8,7 @@ of not having it is one 404 body.
 from __future__ import annotations
 
 import logging
+import shutil
 
 import pytest
 from fastapi import HTTPException
@@ -156,8 +157,10 @@ def test_the_route_needs_a_signed_in_caller(anon_client):
 
 
 def test_the_store_keeps_the_answer_never_the_files(client, fake, seeded_identity):
-    sha = _preview(client, SUGGEST).json()["sha256"]
     folder = previews.root() / str(seeded_identity["user_id"])
+    # Earlier tests in the run share this user: start from an empty folder.
+    shutil.rmtree(folder, ignore_errors=True)
+    sha = _preview(client, SUGGEST).json()["sha256"]
     assert sorted(p.name for p in folder.iterdir()) == sorted(
         [f"{sha}.json", previews.LOCK_FILE]
     )
