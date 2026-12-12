@@ -79,6 +79,35 @@ def test_no_existence_oracle_through_route_and_tool(
     assert _read(client, sha).json() == {"detail": UNKNOWN}
 
 
+# GK B R3 on #2664: a poisoned entry in user A's folder reads as unreadable to A
+# (never a 500), and user B's preview and read stay 200.
+def test_a_poisoned_entry_breaks_no_one(
+    client, other_org_client, fake, second_identity
+):
+    folder = previews.root() / str(second_identity["user_id"])
+    folder.mkdir(parents=True, exist_ok=True)
+    huge, nested = "d" * 64, "e" * 64
+    (folder / f"{huge}.json").write_bytes(
+        b'{"saved_at": 1'
+        + b"0" * 400
+        + b', "preview": {"sha256": "'
+        + huge.encode()
+        + b'"}}'
+    )
+    (folder / f"{nested}.json").write_bytes(b"[" * 200_000 + b"]" * 200_000)
+    try:
+        for sha in (huge, nested):
+            got = _read(other_org_client, sha)
+            assert got.status_code == 409
+            assert got.json()["detail"]["error_kind"] == "import_preview_unreadable"
+        made = _preview(client, SUGGEST)
+        assert made.status_code == 200
+        assert _read(client, made.json()["sha256"]).status_code == 200
+    finally:
+        for sha in (huge, nested):
+            (folder / f"{sha}.json").unlink(missing_ok=True)
+
+
 # R1: a malformed sha reads no file, through the route and the tool. A sha with a
 # slash never reaches the route (it is another path); the tool gets it verbatim.
 @pytest.mark.parametrize(
@@ -171,7 +200,12 @@ _IMPORT_TITLE = "Model import (PSS/E, PowerFactory, PLEXOS)"
 
 
 @pytest.mark.parametrize(
-    "goal", ["Import my PLEXOS model", "Load my PSS/E case into a project"]
+    "goal",
+    [
+        "Import my PLEXOS model",
+        "Load my PSS/E case into a project",
+        "How do I import my PLEXOS model?",
+    ],
 )
 def test_an_ask_to_import_a_model_is_refused(discovery, goal):  # noqa: F811
     out = chat_tools.find_capabilities(goal)
@@ -179,7 +213,13 @@ def test_an_ask_to_import_a_model_is_refused(discovery, goal):  # noqa: F811
 
 
 @pytest.mark.parametrize(
-    "goal", ["What did my PLEXOS preview not carry?", "Explain the PowerFactory gaps"]
+    "goal",
+    [
+        "What did my PLEXOS preview not carry?",
+        "Explain the PowerFactory gaps",
+        "Why did my PLEXOS import leave the relay unmapped?",
+        "Explain what importing this PLEXOS model will drop",
+    ],
 )
 def test_an_ask_the_tool_can_answer_is_not_refused(discovery, goal):  # noqa: F811
     out = chat_tools.find_capabilities(goal)

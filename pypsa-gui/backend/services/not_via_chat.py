@@ -610,8 +610,18 @@ def _asks_about_range_flags(words: set[str]) -> bool:
 _IMPORT_ASKS = frozenset({'import', 'importing', 'load', 'convert', 'bring', 'open', 'create'})
 
 
+# A question about what an import did or will do ("why did my PLEXOS import leave
+# the relay unmapped?", "explain what importing this model will drop") is the
+# preview tool's, not a request to import, even with an import word in it.
+_IMPORT_EXPLAINS = frozenset({
+    'why', 'explain', 'mean', 'means', 'gap', 'gaps', 'unmapped', 'missing', 'drop', 'drops',
+    'dropped', 'leave', 'left', 'carry', 'carried', 'preview', 'warning', 'warnings', 'assumed',
+    'suggestion', 'suggestions', 'skipped',
+})
+
+
 def _asks_to_import_a_model(words: set[str]) -> bool:
-    return bool(words & _IMPORT_ASKS)
+    return bool(words & _IMPORT_ASKS) and not words & _IMPORT_EXPLAINS
 
 
 def _asks_for_a_report_variant(words: set[str]) -> bool:

@@ -348,6 +348,10 @@ def test_the_model_import_guard_touches_no_other_entry(discovery, goal, entry_id
     assert chat_tools.find_capabilities(goal)['not_via_chat'][0]['title'] == expected['title']
 
 
-@pytest.mark.parametrize('goal', ['Explain the PLEXOS gaps', 'What did my PSS/E preview not carry?'])
+@pytest.mark.parametrize('goal', [
+    'Explain the PLEXOS gaps', 'What did my PSS/E preview not carry?',
+    # GK B R8 on #2664: an import word in a question about the import is not an ask to import.
+    'Why did my PLEXOS import leave the relay unmapped?', 'Explain what importing this PLEXOS model will drop',
+])
 def test_a_model_file_noun_alone_is_not_refused(discovery, goal):
     assert 'not_via_chat' not in chat_tools.find_capabilities(goal)

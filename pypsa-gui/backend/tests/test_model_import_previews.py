@@ -118,6 +118,12 @@ def test_ttl_edge(root):
         b'{"saved_at": NaN, "preview": {"sha256": "' + A.encode() + b'"}}',
         b'{"saved_at": Infinity, "preview": {"sha256": "' + A.encode() + b'"}}',
         json.dumps({"preview": _preview()}).encode(),
+        b'{"saved_at": 1'
+        + b"0" * 400
+        + b', "preview": {"sha256": "'
+        + A.encode()
+        + b'"}}',
+        b"[" * 200_000 + b"]" * 200_000,
     ],
     ids=[
         "corrupt",
@@ -131,6 +137,8 @@ def test_ttl_edge(root):
         "stamp-nan",
         "stamp-inf",
         "no-stamp",
+        "stamp-huge-int",
+        "nested-too-deep",
     ],
 )
 def test_unreadable_entry_is_its_own_refusal(root, caplog, raw):
@@ -187,6 +195,54 @@ def test_a_write_drops_expired_entries(root):
     store.save(USER, _preview(sha=_sha(1)), now=T0)
     store.save(USER, _preview(sha=_sha(2)), now=T0 + store.TTL_SECONDS + 1)
     assert [p.stem for p in (root / USER).glob("*.json")] == [_sha(2)]
+
+
+# GK B R3 on #2664: clear_stale runs on every user's preview and import, so one
+# poisoned entry or folder must never raise, and other users' entries still clear.
+POISON = {
+    "huge": b'{"saved_at": 1' + b"0" * 400 + b', "preview": {}}',
+    "nested": b"[" * 200_000 + b"]" * 200_000,
+}
+
+
+def test_poisoned_entries_never_break_clear_stale_or_a_save(root):
+    (root / USER).mkdir(parents=True)
+    for name, raw in POISON.items():
+        (root / USER / f"{name}.json").write_bytes(raw)
+    store.save(OTHER, _preview(sha=_sha(1)), now=T0)
+    store.clear_stale(now=T0 + store.TTL_SECONDS + 1)
+    assert not list((root / OTHER).glob("*.json"))
+    store.save(USER, _preview(sha=_sha(2)), now=T0)
+    assert store.load(USER, _sha(2), now=T0)[0]["sha256"] == _sha(2)
+
+
+def test_clear_stale_logs_any_failure_per_folder_and_goes_on(root, monkeypatch, caplog):
+    store.save(USER, _preview(sha=_sha(1)), now=T0)
+    store.save(OTHER, _preview(sha=_sha(2)), now=T0)
+    real, seen = store._prune, []
+
+    def prune(folder, now, keep):
+        seen.append(folder.name)
+        if folder.name == USER:
+            raise RuntimeError("not an OSError")
+        real(folder, now, keep)
+
+    monkeypatch.setattr(store, "_prune", prune)
+    with caplog.at_level(logging.WARNING):
+        store.clear_stale(now=T0 + store.TTL_SECONDS + 1)
+    assert sorted(seen) == sorted([USER, OTHER])
+    assert not list((root / OTHER).glob("*.json"))
+    assert any(r.exc_info and USER in r.getMessage() for r in caplog.records)
+
+
+def test_clear_stale_logs_an_unlistable_root(root, monkeypatch, caplog):
+    def boom():
+        raise RuntimeError("store root gone")
+
+    monkeypatch.setattr(store, "root", boom)
+    with caplog.at_level(logging.WARNING):
+        store.clear_stale(now=T0)
+    assert any(r.exc_info for r in caplog.records)
 
 
 def test_clear_stale_drops_expired_entries_of_every_user(root):

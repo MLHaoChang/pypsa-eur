@@ -76,9 +76,13 @@ def _stamp(data: object) -> float:
     saved = data.get("saved_at")
     if isinstance(saved, bool) or not isinstance(saved, (int, float)):
         raise ValueError("preview entry has no numeric saved_at")
-    if not math.isfinite(saved):
+    try:
+        value = float(saved)
+    except OverflowError:  # an int too large for a float
+        raise ValueError("preview entry saved_at is out of range") from None
+    if not math.isfinite(value):
         raise ValueError("preview entry saved_at is not finite")
-    return float(saved)
+    return value
 
 
 def _expired(stamp: float, now: float) -> bool:
@@ -93,7 +97,7 @@ def _entries(folder: pathlib.Path) -> list[tuple[float, pathlib.Path]]:
     for p in folder.glob("*.json"):
         try:
             stamp = _stamp(json.loads(p.read_bytes()))
-        except (OSError, ValueError):
+        except (OSError, ValueError, RecursionError):  # nesting deep enough to recurse
             stamp = -math.inf
         out.append((stamp, p))
     return sorted(out, key=lambda e: (e[0], e[1].name))
@@ -164,7 +168,8 @@ def load(user_id: object, sha: object, *, now: float | None = None) -> tuple[dic
         preview = data.get("preview")
         if not isinstance(preview, dict) or preview.get("sha256") != sha:
             raise ValueError("preview entry does not hold this preview")
-    except ValueError as exc:  # JSONDecodeError and UnicodeDecodeError are ValueErrors
+    # JSONDecodeError and UnicodeDecodeError are ValueErrors; deep nesting recurses.
+    except (ValueError, RecursionError) as exc:
         log.warning("model-import preview %s unreadable", sha, exc_info=True)
         raise PreviewUnreadable(sha) from exc
     if _expired(stamp, time.time() if now is None else now):
@@ -177,15 +182,18 @@ def clear_stale(now: float | None = None) -> None:
     from harness.durable import file_lock
 
     stamp = time.time() if now is None else now
+    # Catch-all: it runs on every user's preview and import (clear_stale_staging),
+    # so one bad entry or folder must never fail anyone's request.
     try:
         folders = [p for p in root().iterdir() if p.is_dir()]
-    except OSError:
+    except Exception:
+        log.warning("model-import previews not listed", exc_info=True)
         return
     for folder in folders:
         try:
             with file_lock(str(folder / LOCK_FILE), busy="preview store busy"):
                 _prune(folder, stamp, MAX_PER_USER)
-        except (OSError, TimeoutError, ValueError):
+        except Exception:
             log.warning(
                 "model-import previews in %s not cleared", folder.name, exc_info=True
             )
