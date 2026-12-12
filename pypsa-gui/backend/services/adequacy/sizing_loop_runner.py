@@ -229,7 +229,7 @@ def _label_uc(out: dict, inp: SizingInputs, config=None) -> None:
     if out.get("final") and all(out["final"] is not r for r in rows):   # `final` is the verdict row: a round or
         rows.append(out["final"])                                        # the full-year solve's
     solved = [r for r in rows if "uc" in (r.get("info") or {})]
-    basis = solved[-1]["info"] if solved else {}
+    basis = (out.get("final") or {}).get("info") or {}           # the verdict row's own solve, never an earlier one
     out["committed_basis"] = basis.get("uc")
     out["committed"] = basis.get("committed")
     lines = []
@@ -244,13 +244,21 @@ def _label_uc(out: dict, inp: SizingInputs, config=None) -> None:
         limit = float(getattr(config, "mip_time_limit_s", 0) or 0)
         who = "the full-year solve" if last.get("basis") == "full_year" else f"round {last.get('round')}"
         out["verdict"] = f"Failed: {who} found no feasible solution before the {limit:g} s MIP time limit."
-    if out["committed_basis"] == UC_RELAXED:
+    if out["committed_basis"] == UC_RELAXED and out.get("status") != "failed":
         out["verdict"] = (f"{out['verdict']}. Unit commitment was relaxed for speed, so committed-unit results are "
                           "linearised, not binary.")
     if inp.uc_inner == "relaxed" and any(r["info"].get("uc") == UC_RELAXED for r in solved):
         lines.append("The inner rounds use relaxed unit commitment for speed. The full-year solve commits the units "
                      "as the project solve does.")
     out["uc_lines"] = lines
+
+
+def _join_basis(lines: list[str]) -> str:
+    """The basis note: lines joined by "; ", or by a space after a line that ends a sentence (GK A nit on #2691)."""
+    out = ""
+    for line in lines:
+        out = line if not out else f"{out}{' ' if out.endswith('.') else '; '}{line}"
+    return out
 
 
 def _tsam_available() -> bool:
@@ -595,15 +603,19 @@ def _classify_mip(n, cfg, condition: str, info: dict) -> tuple[str, str]:
     return "ok", condition
 
 
-def committed_units(n) -> list[dict]:
-    """DC chain 25: each committable unit's committed hours and start-ups over the solved snapshots, weighted
-    (GK A U6): hours weigh `status` by the `generators` snapshot weighting (the hours a reduced or linked-day
-    snapshot stands for); start-ups weigh `start_up` by the objective weighting, as the start cost is priced
-    (`process_uc.objective_weight`). On a linearised solve both are fractional."""
+def committed_units(n, base=None) -> list[dict]:
+    """DC chain 25: each committable unit's committed hours and start-ups over the year the solve represents (GK A
+    U6). Hours weigh `status` by the `generators` snapshot weighting (the hours a reduced or linked-day snapshot
+    stands for). Start-ups are a count: `start_up` times how many of the full year's snapshots each solved one
+    represents, its `generators` weighting over the same snapshot's in `base` (the unreduced network; 1 on the
+    full year or without `base`). Neither is discounted. On a linearised solve both are fractional."""
     from services.solver import process_uc
 
     w_h = n.snapshot_weightings["generators"].astype(float)
-    w_s = process_uc.objective_weight(n)
+    own = (base.snapshot_weightings["generators"].reindex(n.snapshots).astype(float) if base is not None
+           else w_h)
+    own = own.where(own > 0, w_h).fillna(w_h)                    # a snapshot the base lacks represents itself
+    w_s = w_h / own.where(own > 0, 1.0)
     out = []
     for comp, df, dyn in (("Generator", n.generators, n.generators_t), ("Link", n.links, n.links_t)):
         for name in df.index[process_uc.committable_mask(df)]:
@@ -659,7 +671,7 @@ def solve_once(base, config, inp: SizingInputs, state: dict, *, reduce: bool, so
         if status != "ok":
             return {"status": status, "condition": condition, "info": info, "kind": KIND_MIP_NO_INCUMBENT}
         if info["uc"] != UC_NONE:
-            info["committed"] = committed_units(n)
+            info["committed"] = committed_units(n, base)
         return {"status": status, "condition": condition, "cost_eur": float(n.objective),
                 "sizes": _sizes(n, inp.link), "info": info, "network": n}
     except KeyboardInterrupt:                                 # the watcher's interrupt: a stop request
@@ -905,7 +917,7 @@ def _run(base, config, inp, solve, last, undo, *, max_rounds, freeze_after, stop
                      else "the year reduction fell back to the full year for some inner rounds")
     _label_uc(out, inp, config)
     lines.extend(out.pop("uc_lines"))
-    out["basis_note"] = "; ".join([BASIS_NOTE, *lines])
+    out["basis_note"] = _join_basis([BASIS_NOTE, *lines])
     out["xr"], out["xr_source"] = inp.xr, inp.xr_source           # AS-17b: the X/R the Pst check used
     out["sheet"], out["sheet_paths"] = None, []
     # GK A U4: a relaxed verdict is never handed off; only a converged run committed as the project does has a sheet.

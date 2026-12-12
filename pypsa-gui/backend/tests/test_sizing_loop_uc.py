@@ -68,9 +68,9 @@ def test_uc_on_reports_committed_units_from_a_binary_solve(calls):
     assert all(r["info"]["uc"] == slr.UC_BINARY for r in out["rounds"])
     diesel = next(u for u in out["committed"] if u["name"] == "diesel")
     assert diesel["component"] == "Generator"
-    # Binary: whole hours on the unweighted generator column; each start weighs 4,380 (the objective weight).
+    # Binary, on the full year (generator weighting 1): whole hours, and start-ups a count (not the objective's 4,380).
     assert diesel["committed_h"] in (0.0, 1.0, 2.0)
-    assert diesel["starts"] / 4380.0 == pytest.approx(round(diesel["starts"] / 4380.0))
+    assert diesel["starts"] in (0.0, 1.0, 2.0)
     assert all(c["binaries"] > 0 for c in calls)
     assert not any(c["kw"].get("linearized_unit_commitment") for c in calls)
 
@@ -158,7 +158,11 @@ def test_a_relaxed_verdict_names_the_linearised_results():
             "info": {"uc": slr.UC_RELAXED, "committed": [{"name": "d"}]},
         }
     ]
-    out = {"verdict": "not converged: pst", "rounds": rows, "final": None}
+    out = {
+        "verdict": "not converged: pst",
+        "rounds": rows,
+        "final": rows[0],
+    }  # the verdict row
     slr._label_uc(out, _inputs(reduce=True, uc_inner="relaxed"))
     assert out["verdict"] == (
         "not converged: pst. Unit commitment was relaxed for speed, so committed-unit "
@@ -299,19 +303,31 @@ def test_the_verdict_names_each_mip_stop():
 
 
 def test_committed_hours_and_starts_use_the_snapshot_weightings():
+    """GK A U6: hours weigh by the `generators` weighting; start-ups are a count, each solved snapshot standing for
+    its weighting over the base network's (2 h snapshots here), never the discounted objective weighting."""
+    base = pypsa.Network()
+    base.set_snapshots(pd.RangeIndex(6))
+    base.snapshot_weightings["generators"] = 2.0  # 2 h snapshots on the full year
     n = pypsa.Network()
-    n.set_snapshots(pd.RangeIndex(3))
-    n.snapshot_weightings["generators"] = [1.0, 2.0, 5.0]
-    n.snapshot_weightings["objective"] = [2.0, 4.0, 10.0]
+    n.set_snapshots(pd.RangeIndex(3))  # a reduced year: snapshots 0, 1, 2 of the base
+    n.snapshot_weightings["generators"] = [
+        2.0,
+        4.0,
+        10.0,
+    ]  # each stands for 1, 2 and 5 base snapshots
+    n.snapshot_weightings["objective"] = [3.0, 6.0, 15.0]  # discounted: not a count
     n.add("Bus", "b")
     n.add("Generator", "g", bus="b", p_nom=1.0, committable=True)
     n.add("Generator", "plain", bus="b", p_nom=1.0)
     n.generators_t.status = pd.DataFrame({"g": [1.0, 0.0, 1.0]}, index=n.snapshots)
     n.generators_t.start_up = pd.DataFrame({"g": [1.0, 0.0, 1.0]}, index=n.snapshots)
-    # Hand values: hours 1·1 + 0·2 + 1·5 = 6; starts 1·2 + 0·4 + 1·10 = 12.
-    assert slr.committed_units(n) == [
-        {"component": "Generator", "name": "g", "committed_h": 6.0, "starts": 12.0}
+    # Hand values: hours 1·2 + 0·4 + 1·10 = 12; starts 1·1 + 0·2 + 1·5 = 6 (the objective weighting would give 18,
+    # the generators weighting 12).
+    assert slr.committed_units(n, base) == [
+        {"component": "Generator", "name": "g", "committed_h": 12.0, "starts": 6.0}
     ]
+    # Without a base (the full year), each snapshot represents itself: starts 2.
+    assert slr.committed_units(n)[0]["starts"] == 2.0
 
 
 # ── U2: the plain relax is restored even when the solve raises ─────────────
@@ -491,3 +507,55 @@ def test_a_uc_run_pins_its_verdict_and_basis_line():
         "settings, MIP gap and time limit. On the reduced year, start-ups and minimum up and down times "
         "across representative-period joins are approximate."
     ) in out["basis_note"]
+
+
+def test_a_failed_full_year_after_relaxed_rounds_reports_no_round_units(monkeypatch):
+    """GK A on #2691: the committed units are the verdict row's own; a full-year solve that fails after relaxed
+    rounds carries none, and its verdict gets no relaxed sentence."""
+    monkeypatch.setattr(
+        slr,
+        "forward_checks",
+        lambda r, s, inp: [{"name": "pst", "ok": True, "lever": "cut"}],
+    )
+
+    def solve(base, config, inp, state, *, reduce, **kw):
+        if reduce:
+            return {
+                "status": "ok",
+                "condition": "optimal",
+                "cost_eur": 1.0,
+                "sizes": {"trafo": 1.0},
+                "info": {"uc": slr.UC_RELAXED, "committed": [{"name": "diesel"}]},
+                "network": object(),
+            }
+        return {
+            "status": "warning",
+            "condition": "no feasible solution before the 30 s MIP time limit",
+            "info": {"uc": slr.UC_BINARY},
+            "kind": slr.KIND_MIP_NO_INCUMBENT,
+        }
+
+    out = run_sizing(
+        _uc_net(),
+        _config(mip_time_limit_s=30),
+        _inputs(reduce=True, uc_inner="relaxed"),
+        solve=solve,
+    )
+    assert out["status"] == "failed"
+    assert (
+        out["verdict"]
+        == "Failed: the full-year solve found no feasible solution before the 30 s MIP time limit."
+    )
+    assert out["committed"] is None and out["committed_basis"] is None
+
+
+def test_a_real_mip_with_no_incumbent_fails_its_round_end_to_end():
+    """GK A on #2691: solve_once → run_sizing with a time limit HiGHS cannot find an incumbent in."""
+    out = run_sizing(_uc_net(), _config(mip_time_limit_s=1e-6), _inputs())
+    assert out["status"] == "failed"
+    assert out["final"]["kind"] == slr.KIND_MIP_NO_INCUMBENT
+    assert (
+        out["verdict"]
+        == "Failed: round 1 found no feasible solution before the 1e-06 s MIP time limit."
+    )
+    assert out["sheet"] is None
