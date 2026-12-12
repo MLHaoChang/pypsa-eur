@@ -761,25 +761,24 @@ def input_stamp(ctx) -> dict[str, Any] | None:
     """The stamp of `ctx`'s current inputs, or None when they cannot be hashed.
     The caller holds the network lock (the study's hold), so this hashes afresh."""
     from services.provenance_graph import runs
-    from services.workflow_tools import vouching_recipes
 
     digest = runs.input_fingerprint(ctx, exact=False)  # None for no context
     if not digest:
         return None
     # "plain": the `exact=False` form, the one a stage pins (``study_chain``).
-    return {"recipe": INPUT_STAMP_RECIPE, "version": vouching_recipes()[0].version,
+    return {"recipe": INPUT_STAMP_RECIPE, "version": runs.vouching_versions()[0],
             "form": "plain", "digest": digest}
 
 
 def _stamp_is_readable(stamp) -> bool:
     """A stamp this code can compare: the recipe it names, under a version that
-    may still vouch for a recorded digest (`vouching_recipes`)."""
-    from services.workflow_tools import vouching_recipes
+    may still vouch for a recorded digest (`runs.vouching_versions`)."""
+    from services.provenance_graph import runs
 
     return (isinstance(stamp, dict) and stamp.get("recipe") == INPUT_STAMP_RECIPE
             and stamp.get("form") == "plain"
             and isinstance(stamp.get("digest"), str) and bool(stamp["digest"])
-            and stamp.get("version") in {r.version for r in vouching_recipes()})
+            and stamp.get("version") in runs.vouching_versions())
 
 
 def report_freshness(report: ReferenceDesignReport, record: dict | None, ctx,
