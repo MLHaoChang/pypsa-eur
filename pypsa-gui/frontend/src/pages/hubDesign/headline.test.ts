@@ -143,6 +143,13 @@ describe('headline (§5.5)', () => {
     expect(text).not.toMatch(/0\.0 h\/yr|up to/)
   })
 
+  it('two pockets with their bounds: "their own backup" (GK B 94)', () => {
+    const rv = review({ verdict: 'inconclusive', mc_lole_h_per_year: 0.6, target_lole_h: 3,
+      feeder_bound: { pockets: [{ buses: ['it_bus'], feeders: ['f'], bound_h_per_year: 2 },
+        { buses: ['b2'], feeders: ['g'], bound_h_per_year: 3 }], chained: [] } })
+    expect(headline(rv, report())).toMatch(/could add up to 5\.0 h\/yr that the study did not resolve, not counting their own backup\. A second feeder/)
+  })
+
   it('under or over is read on the figure as shown', () => {
     const rv = review({ verdict: 'inconclusive', mc_lole_h_per_year: 3.04, target_lole_h: 3,
       feeder_bound: { pockets: [{ buses: ['it_bus'], feeders: ['f'], bound_h_per_year: 5 }], chained: [] } })
