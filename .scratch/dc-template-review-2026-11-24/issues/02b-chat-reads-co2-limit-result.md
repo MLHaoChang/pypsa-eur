@@ -3,7 +3,7 @@
 
 # 02b Chat does not read the CO₂ limit goal's result
 
-Status: ready-for-agent
+Status: done
 Model: claude-sonnet-5-5
 Review: GK B
 Blocked by: none

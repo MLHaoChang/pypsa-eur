@@ -432,6 +432,7 @@ GET     /api/results/carrier_kpis                                               
 GET     /api/results/cfe_score                                                     -> get_cfe_score_api_results_cfe_score_get
 GET     /api/results/copt                                                          -> get_copt_api_results_copt_get
 GET     /api/results/cost_breakdown                                                -> get_cost_breakdown_api_results_cost_breakdown_get
+GET     /api/results/co2_limit                                                     -> get_co2_limit_api_results_co2_limit_get
 GET     /api/results/coupling_loop                                                 -> get_coupling_loop_api_results_coupling_loop_get
 POST    /api/results/coupling_loop                                                 -> post_coupling_loop_api_results_coupling_loop_post
 POST    /api/results/coupling_loop/abort                                           -> post_coupling_loop_abort_api_results_coupling_loop_abort_post
