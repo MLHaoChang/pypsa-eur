@@ -3,7 +3,7 @@
 // mounted an in-flow "Study finished · View report ›" pill scrolls the report
 // into view (it sat below the fold with no cue that the run had ended).
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { act, cleanup, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { resultsApi } from '../../api/simulation'
@@ -76,6 +76,8 @@ describe('finished cue', () => {
     const cue = await screen.findByTestId('eh-study-finished-cue')
     // In flow, never sticky: a sticky pill sat over the report's stat line (template-e2e 44).
     expect(cue.className).not.toMatch(/sticky|fixed|absolute/)
+    // A live region wraps the button, so the button keeps its own role (UX 46).
+    expect(within(screen.getByRole('status')).getByRole('button', { name: 'Study finished · View report ›' })).toBe(cue)
     expect(cue.textContent).toBe('Study finished · View report ›')
     await screen.findByTestId('eh-report')
     await user.click(cue)
