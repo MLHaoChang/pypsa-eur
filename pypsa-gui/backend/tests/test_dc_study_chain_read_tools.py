@@ -425,7 +425,9 @@ def test_a_project_refusal_other_than_404_passes_unchanged(dc, monkeypatch, tool
     from fastapi import HTTPException
 
     def refuse():
-        raise HTTPException(403, {"error_kind": "project_access_denied", "message": "no"})
+        raise HTTPException(
+            403, {"error_kind": "project_access_denied", "message": "no"}
+        )
 
     monkeypatch.setattr(chat_tools, "_report_project", refuse)
     err = _refusal(dc, tool)
@@ -465,7 +467,10 @@ def test_only_an_untyped_422_is_fmeca_unavailable(dc, monkeypatch, status, detai
 
 def test_spofs_at_the_cap_are_no_truncation(rbd_network, monkeypatch):
     import routers.results as res
-    from services.chat_dispatchers.study_chain_reads import FMECA_SPOF_CAP, FMECA_TOP_MAX
+    from services.chat_dispatchers.study_chain_reads import (
+        FMECA_SPOF_CAP,
+        FMECA_TOP_MAX,
+    )
 
     real = res._fmeca_payload
     at_cap = [f"unit{i}" for i in range(FMECA_SPOF_CAP)]
