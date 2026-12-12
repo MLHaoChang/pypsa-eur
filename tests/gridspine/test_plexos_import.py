@@ -987,3 +987,116 @@ def test_unlimited_max_flow_is_listed_once(unit):
     conv = convert(model, {})  # a row listed twice would raise in Ledger.put
     assert conv.network.links.empty
     check_ledger(model, conv)
+
+
+# -- project-io 05: the minimum stable level can be accepted in the preview
+
+
+def test_min_stable_suggestion_applies_to_a_single_generator():
+    rows = [
+        ("Generator", "G", "Max Capacity", 100, "MW"),
+        ("Generator", "G", "Min Stable Factor", 40, "%"),
+    ]
+    conv = convert(bus_gen(rows), {})
+    (s,) = conv.report.suggestions
+    assert s.change == {
+        "component": "Generator",
+        "name": "G",
+        "attrs": {"p_min_pu": 0.4, "committable": True},
+    }
+    # The row it resolves is the one the report lists as not carried.
+    assert s.resolves == ("Generator 'G' (Min Stable Factor)",)
+    assert s.resolves[0] in [u.source_item for u in conv.report.unmapped]
+    result = import_result.ImportResult(conv.network, conv.report)
+    import_result.apply_suggestions(result, [s.id])
+    g = conv.network.generators.loc["G"]
+    assert g["p_min_pu"] == 0.4 and bool(g["committable"])
+    assert conv.report.suggestions == []
+    assert [a.suggestion for a in conv.report.applied] == [s]
+    assert not unmapped_reason(conv, "Generator 'G' (Min Stable")
+
+
+def test_min_stable_resolves_both_rows_when_both_are_given():
+    rows = [
+        ("Generator", "G", "Max Capacity", 100, "MW"),
+        ("Generator", "G", "Min Stable Factor", 20, "%"),
+        ("Generator", "G", "Min Stable Level", 50, "MW"),
+    ]
+    conv = convert(bus_gen(rows), {})
+    (s,) = conv.report.suggestions
+    assert s.resolves == ("Generator 'G' (Min Stable Factor, Min Stable Level)",)
+    assert s.resolves[0] in [u.source_item for u in conv.report.unmapped]
+
+
+def test_min_stable_of_a_multi_unit_generator_is_advice_only():
+    model = build(
+        [("Node", "A"), ("Generator", "G")],
+        [
+            ("Node", "A", "Voltage", 220, "kV"),
+            ("Generator", "G", "Units", 2, "-"),
+            ("Generator", "G", "Max Capacity", 100, "MW"),
+            ("Generator", "G", "Min Stable Factor", 40, "%"),
+        ],
+        [(("Generator", "G"), ("Node", "A"), "Nodes")],
+    )
+    conv = convert(model, {})
+    (s,) = conv.report.suggestions
+    assert s.change is None and "2 units" in s.why
+    assert s.resolves == ("Generator 'G' (Min Stable Factor)",)
+    assert conv.network.generators.loc["G", "p_min_pu"] == 0
+
+
+@pytest.mark.parametrize("rating, applies", [(30, False), (40, True), (90, True)])
+def test_min_stable_above_the_rated_output_is_advice_only(rating, applies):
+    rows = [
+        ("Generator", "G", "Max Capacity", 100, "MW"),
+        ("Generator", "G", "Min Stable Factor", 40, "%"),
+        ("Generator", "G", "Rating Factor", rating, "%"),
+    ]
+    conv = convert(bus_gen(rows), {})
+    (s,) = conv.report.suggestions
+    assert (s.change is not None) is applies
+    assert ("above the rated output" in s.why) is not applies
+    if applies:
+        result = import_result.ImportResult(conv.network, conv.report)
+        import_result.apply_suggestions(result, [s.id])
+        assert conv.network.generators.loc["G", "p_min_pu"] == 0.4
+
+
+def test_min_stable_of_an_extendable_generator_is_advice_only():
+    # PLEXOS sets no extendable capacity today; the guard holds if that changes (GK A G3).
+    conv = _Converter(build([]), {}, import_result.ImportReport("plexos", ["x"]))
+    for extendable in (True, False):
+        conv.r.suggestions.clear()
+        conv._offer_min_stable(
+            ("Generator", "G"),
+            "Generator",
+            "G",
+            100.0,
+            1,
+            {"p_nom_extendable": extendable},
+            0.4,
+            ["Min Stable Factor"],
+        )
+        (s,) = conv.r.suggestions
+        assert (s.change is None) is extendable
+        assert ("extendable" in s.why) is extendable
+
+
+def test_min_stable_change_names_the_asset_as_the_network_does():
+    # GK A G7: PLEXOS names are unique per class and generators are added first, so
+    # no Generator is renamed in a real file; the hydro case is in test_plexos_timeseries.
+    conv = _Converter(build([]), {}, import_result.ImportReport("plexos", ["x"]))
+    conv._offer_min_stable(
+        ("Generator", "G"),
+        "Generator",
+        "G (Generator)",
+        100.0,
+        1,
+        {},
+        0.4,
+        ["Min Stable Factor"],
+    )
+    (s,) = conv.r.suggestions
+    assert s.target == s.change["name"] == "G (Generator)"
+    assert s.resolves == ("Generator 'G' (Min Stable Factor)",)
