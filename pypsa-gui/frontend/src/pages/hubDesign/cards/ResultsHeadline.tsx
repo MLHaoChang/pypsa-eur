@@ -231,12 +231,13 @@ export function ReliabilityBullet({ lole, target, ci: range, stale, freshnessUnk
         </div>
         {/* DC COH 03: the goal tick carries the goal as the title writes it; the
             axis end (a margin past the largest figure) is not labelled, so no
-            second figure reads as the goal. A goal near zero drops the 0 tick. */}
+            second figure reads as the goal. The 0 tick carries the axis unit (UX #1342);
+            a goal near zero drops it, and the goal tick carries the unit instead. */}
         <div data-testid="hub-results-reliability-ticks" className="relative mt-1 h-3" aria-hidden="true" style={CHART_TICK}>
-          {(target == null || target / top >= 0.15) && <span className="absolute left-0">0</span>}
+          {(target == null || target / top >= 0.2) && <span className="absolute left-0">0 h/yr</span>}
           {target != null && (
             <span data-testid="hub-results-reliability-goal-tick"
-              className={`absolute whitespace-nowrap ${target / top < 0.15 ? '' : '-translate-x-1/2'}`}
+              className={`absolute whitespace-nowrap ${target / top < 0.2 ? '' : '-translate-x-1/2'}`}
               style={{ left: x(target) }}>Goal {goalWords(target)}</span>
           )}
         </div>

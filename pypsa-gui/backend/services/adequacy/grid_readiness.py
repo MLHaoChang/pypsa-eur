@@ -2464,11 +2464,17 @@ def _lole_row(inp: _Inputs) -> dict:
             verdict = "warn"
             why += f"; the reliability study did not certify a pass ({payload.get('verdict')})"
         if held:
+            # DC COH 03 (GK A 51): both measures in plain words, the expected
+            # shortfall against the goal first, then each pocket's bound as
+            # hours of that expectation the study did not resolve.
             fb = payload["feeder_bound"]
-            for p in fb.get("pockets") or []:
-                why += (f"; {', '.join(map(str, p.get('buses') or []))} could be cut off up to "
-                        f"{_num(p.get('bound_h_per_year')) or 0.0:.3g} h/yr while "
-                        f"{', '.join(map(str, p.get('feeders') or []))} is out")
+            where = "within" if hi <= limit else ("above" if lo > limit else "around")
+            why += (f"; expected shortfall {mean:.3g} h/yr (CI {lo:.3g} to {hi:.3g} h/yr) is {where} "
+                    f"the {limit:g} h/yr goal")
+            for i, p in enumerate(fb.get("pockets") or []):
+                why += (f"{', and' if i else ', but'} {', '.join(map(str, p.get('buses') or []))} behind "
+                        f"{', '.join(map(str, p.get('feeders') or []))} could add up to "
+                        f"{_num(p.get('bound_h_per_year')) or 0.0:.3g} h/yr the study did not resolve")
     return _row("lole", req, limit=limit, unit="h/yr", source=source,
                 # DC COH 03: a horizon summed from snapshot weights carries float
                 # noise (4.000000000000004); it is a count of years, read as one.

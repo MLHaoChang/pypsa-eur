@@ -82,29 +82,32 @@ export function headline(review: OkReview, report: EhReferenceDesignReport | nul
   }
   // GK A F6': a pass held back by a must-stay-on bus behind one feeder is
   // not a sampling question; more runs would not settle it. DC COH 03: the
-  // sentence leads with the measure the tile shows (expected over the year)
-  // and names the single-outage bound as what holds the verdict back.
+  // sentence leads with the measure the tile shows (expected over the year);
+  // the feeder bound follows as what it is, hours of the expectation the
+  // study did not resolve (GK A 51), in short sentences (UX 46).
   const fb = s.feeder_bound
   if (verdict === 'inconclusive' && fb && target != null) {
-    const names = (xs: string[]) => xs.map(displayName).join(' and ')
+    // Asset names are the user's own: their case is kept after "the".
+    const the = (xs: string[]) => xs.map((x) => `the ${displayName(x)}`).join(' and ')
     const expected = lole == null ? `${verdictWord('inconclusive')}.`
       : `${verdictWord('inconclusive')}: ${lole < 0.05 ? 'no shortfall expected'
         : `about ${lole.toFixed(1)} h/yr of shortfall expected`}, ${lole <= target ? 'under' : 'over'} the ${g(target)} h/yr goal.`
     const pk = fb.pockets ?? []
     if (pk.length) {
-      const buses = names(pk.flatMap((p) => p.buses))
-      const feeders = pk.flatMap((p) => p.feeders)
+      const buses = the(pk.flatMap((p) => p.buses))
+      const feeders = the(pk.flatMap((p) => p.feeders))
       const bound = pk.reduce((a, p) => a + (num(p.bound_h_per_year) ?? 0), 0)
-      const cut = `${expected} Worst single outage: ${buses} could be cut off up to ${bound.toFixed(1)} h/yr while ${names(feeders)} ${feeders.length > 1 ? 'are' : 'is'} out`
+      const cut = `${expected} ${buses[0].toUpperCase()}${buses.slice(1)}, behind ${feeders}, could add up to ${bound.toFixed(1)} h/yr that the study did not resolve`
       // GK R2: a feeder without outage data is taken as always out; its data
       // is the first thing that would settle it.
       const unread = [...new Set(pk.flatMap((p) => p.no_data ?? []))]
       if (unread.length) {
-        return `${cut}. ${names(unread)}'s outage rate${unread.length > 1 ? 's are' : ' is'} not known, so ${unread.length > 1 ? 'they are' : 'it is'} taken as always out. Outage data for ${names(unread)}, a second feeder or a more reliable one would settle it.`
+        const many = unread.length > 1
+        return `${cut}. The ${the(unread).slice(4)}'s outage rate${many ? 's are' : ' is'} not known, so ${many ? 'they are' : 'it is'} taken as always out. Outage data for ${the(unread)}, a second feeder, or a more reliable one would settle it.`
       }
-      return `${cut} (${pk.length > 1 ? 'their' : 'its'} own backup not counted): a second feeder or a more reliable one would settle it.`
+      return `${cut}, not counting ${pk.length > 1 ? 'their' : 'its'} own backup. A second feeder, or a more reliable one, would settle it.`
     }
-    return `${expected} ${names(fb.chained ?? [])} reaches a must-stay-on bus only through a bus with no supply of its own, which this check cannot bound: a feeder straight from a supplied bus would settle it.`
+    return `${expected} The ${the(fb.chained ?? []).slice(4)} reaches a must-stay-on bus only through a bus with no supply of its own, which this check cannot bound. A feeder straight from a supplied bus would settle it.`
   }
   // template-e2e 21: a goal under the smallest shortfall the run can show is
   // not a straddle; more runs settle it only up to the stated count.

@@ -155,9 +155,9 @@ describe('overrides', () => {
   })
   it('the availability target shows its h/yr equivalent, as the Goal reads shortfall (DC COH 03)', async () => {
     mount()
-    expect((await screen.findByTestId('bundle-2-availability_target-hours')).textContent).toBe('Up to 87.6 h/yr unavailable')
+    expect((await screen.findByTestId('bundle-2-availability_target-hours')).textContent).toBe('About 87.6 h/yr unavailable')
     fireEvent.change(screen.getByTestId('bundle-2-availability_target'), { target: { value: '99.99' } })
-    expect(screen.getByTestId('bundle-2-availability_target-hours').textContent).toBe('Up to 0.876 h/yr unavailable')
+    expect(screen.getByTestId('bundle-2-availability_target-hours').textContent).toBe('About 0.876 h/yr unavailable')
     fireEvent.change(screen.getByTestId('bundle-2-availability_target'), { target: { value: '' } })
     expect(screen.queryByTestId('bundle-2-availability_target-hours')).toBeNull()
     fireEvent.change(screen.getByTestId('bundle-2-availability_target'), { target: { value: '120' } })

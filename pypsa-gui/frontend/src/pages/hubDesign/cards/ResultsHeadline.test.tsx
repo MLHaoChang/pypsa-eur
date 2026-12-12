@@ -320,6 +320,8 @@ describe('ReliabilityBullet', () => {
     expect(screen.getByTestId('hub-results-reliability-goal-tick').textContent).toBe('Goal 3 h/yr')
     // The axis end (1.2 × the goal) read as a second goal figure.
     expect(ticks.textContent).not.toMatch(/3\.6/)
+    // The axis names its unit (UX #1342).
+    expect(ticks.textContent).toBe('0 h/yrGoal 3 h/yr')
   })
   it('a goal close to zero drops the 0 tick rather than overlap it', () => {
     render(<ReliabilityBullet lole={40} target={3} ci={null} stale={false} />)

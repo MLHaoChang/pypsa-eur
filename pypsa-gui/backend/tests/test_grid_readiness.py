@@ -854,7 +854,11 @@ def test_a_certification_held_by_a_feeder_bound_never_reads_pass(tmp_path):
     study = _held(_study(1.0, [0.0, 2.0], target=3.0), verdict="inconclusive", feeder_bound=_FB)
     row = _rows(G.grid_readiness(d, n, PROFILE, eh_study=study, study_edited=False))["lole"]
     assert row["verdict"] == "warn" and row["limit"] == 3.0
-    assert "it_bus could be cut off up to 43.8 h/yr while site_transformer is out" in row["note"]
+    # DC COH 03 (GK A 51, option B): the note names both measures, the expected
+    # shortfall against the goal first, then the bound the study did not resolve.
+    assert ("Expected shortfall 1 h/yr (CI 0 to 2 h/yr) is within the 3 h/yr goal, but it_bus "
+            "behind site_transformer could add up to 43.8 h/yr the study did not resolve") in row["note"]
+    assert "cut off" not in row["note"]
 
 
 @pytest.mark.parametrize("bound, verdict", [(1.0, "pass"), (2.0, "warn")])
@@ -872,6 +876,24 @@ def test_a_chained_feeder_withholds_the_scorecards_pass(tmp_path):
         {"name": "g", "model": "unsampled", "chained": True, "upper_bound": False}])
     row = _rows(G.grid_readiness(d, n, PROFILE, eh_study=study, study_edited=False))["lole"]
     assert row["verdict"] == "warn" and "g" in row["note"]
+
+
+def test_each_pocket_adds_its_own_bound_to_the_note(tmp_path):
+    d, n = _project(tmp_path, "eh_datacenter")
+    fb = {"pockets": [{"buses": ["a"], "feeders": ["fa"], "bound_h_per_year": 2.0},
+                      {"buses": ["b"], "feeders": ["fb"], "bound_h_per_year": 5.0}], "chained": []}
+    study = _held(_study(3.5, [3.2, 4.0]), verdict="inconclusive", feeder_bound=fb)
+    row = _rows(G.grid_readiness(d, n, PROFILE, eh_study=study, study_edited=False))["lole"]
+    assert row["verdict"] == "fail"
+    assert ("Expected shortfall 3.5 h/yr (CI 3.2 to 4 h/yr) is above the 3 h/yr goal, but a behind fa could "
+            "add up to 2 h/yr the study did not resolve, and b behind fb could add up to 5 h/yr") in row["note"]
+
+
+def test_a_straddling_interval_reads_around_the_goal(tmp_path):
+    d, n = _project(tmp_path, "eh_datacenter")
+    study = _held(_study(2.0, [1.0, 4.0]), verdict="inconclusive", feeder_bound=_FB)
+    row = _rows(G.grid_readiness(d, n, PROFILE, eh_study=study, study_edited=False))["lole"]
+    assert row["verdict"] == "warn" and "(CI 1 to 4 h/yr) is around the 3 h/yr goal" in row["note"]
 
 
 def test_a_bound_never_turns_the_row_into_a_fail(tmp_path):

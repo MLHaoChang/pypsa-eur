@@ -243,7 +243,7 @@ function AvailabilityHours({ id, percent }: { id: string; percent: string }) {
   const p = Number(percent)
   if (!percent.trim() || !Number.isFinite(p) || p < 0 || p > 100) return null
   const hours = Number((((100 - p) / 100) * 8760).toPrecision(3))
-  return <span data-testid={`${id}-hours`} className="text-muted">Up to {hours} h/yr unavailable</span>
+  return <span data-testid={`${id}-hours`} className="text-muted">About {hours} h/yr unavailable</span>
 }
 
 type Draft = { stress_member: string; load_growth: string; fuel_price: string; availability_target: string }

@@ -69,13 +69,22 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.clearAllMocks() })
 
 describe('front parity', () => {
-  it('Expert: the lever is read against the Goal, which is set in one place (DC COH 03)', async () => {
-    useUIStore.setState({ uiMode: 'expert' })
+  it('Expert: the lever is read against the goal, set in one place (DC COH 03)', async () => {
+    useUIStore.setState({ uiMode: 'expert', activeSlidePanel: 'results' })
     await renderExpert()
-    await waitFor(() => expect(screen.getByTestId('front-goal-values').textContent).toBe('allowed shortfall 3 h/yr'))
-    expect(screen.getByTestId('front-goal-change').textContent).toBe('Change in Scenarios & optimisation ›')
+    await waitFor(() => expect(screen.getByTestId('front-goal').textContent)
+      .toBe('Judged against the goal: allowed shortfall 3 h/yr · Change it ›'))
+    fireEvent.click(screen.getByTestId('front-goal-change'))
+    expect(useUIStore.getState().solverBlockRequest).toBe('goal')
+    expect(useUIStore.getState().flowReturn?.label).toBe('Cost, reliability and CO₂ front')
   })
-
+  it('Guided: the tile names the same goal and the same way to it (DC COH 03)', async () => {
+    await renderGuided()
+    await waitFor(() => expect(screen.getByTestId('hub-front-goal-value').textContent).toBe('3 h/yr'))
+    fireEvent.click(screen.getByTestId('hub-front-goal-change'))
+    expect(useUIStore.getState().solverBlockRequest).toBe('goal')
+    expect(useUIStore.getState().flowReturn?.label).toBe('Cost, reliability and CO₂ front')
+  })
   it('Guided and Expert show the same rows, key and notices', async () => {
     serve(degenerateRecord())
     await renderExpert()
