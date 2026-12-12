@@ -552,7 +552,7 @@ async function journey(t) {
         if (await reason.waitFor({ timeout: 15000 }).then(() => true, () => false)) {
           assert.ok(await page.getByRole('button', { name: /^Run the solve/ }).first().isDisabled(), 'Run the solve is not disabled')
           await L.shot(ctx, 'summary-unlocated')
-        } else L.skip(ctx, 'Summary unlocated reason', 'the Summary shows no dispatch "Run the solve" for this template')
+        } else { await L.shot(ctx, 'summary-unlocated-missing'); L.skip(ctx, 'Summary unlocated reason', 'the Summary shows no dispatch "Run the solve" for this template') }
         // Put the location back, so the steps after this one run on a located project.
         const now = await (await L.api(ctx, 'GET', `/api/projects/${encodeURIComponent(name)}/site-anchor`)).json()
         const back = await L.api(ctx, 'PUT', `/api/projects/${encodeURIComponent(name)}/site-anchor`,
