@@ -77,6 +77,14 @@ def test_an_accepted_suggestion_is_applied_and_recorded(client, _auth_db, fake, 
         n.generators.loc["G1", "committable"]
     )
     assert not bool(base.generators.loc["G1", "committable"])
+    # Q8: Expert's provenance marks the accepted values as the user's choice, with the source.
+    from services.asset_schema import provenance
+
+    marked = provenance.get(n, "Generator", "G1")
+    assert set(marked) == {"p_min_pu", "committable"}
+    assert marked["p_min_pu"]["status"] == "customised"
+    assert marked["p_min_pu"]["source"] == "Fake Min Stable (suggestion accepted at import)"
+    assert provenance.get(base, "Generator", "G1") == {}
     for frame in ("generators", "storage_units", "buses", "lines"):
         mine, theirs = getattr(n, frame), getattr(base, frame)
         if frame == "generators":

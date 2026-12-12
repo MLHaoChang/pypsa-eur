@@ -72,6 +72,24 @@ def _accept(IR, result, accepted: list[str]) -> dict | None:
         IR.apply_suggestions(result, accepted)
     except IR.ImportFormatError as exc:
         return {"suggestion_refused": str(exc)}
+    # Expert shows an accepted value as the user's choice with its source, not a file value.
+    from datetime import UTC, datetime
+
+    from services.asset_schema import provenance
+
+    when = datetime.now(UTC).isoformat(timespec="seconds")
+    for done in result.report.applied:
+        s = done.suggestion
+        for attr in s.change["attrs"]:
+            provenance.record(
+                n,
+                s.change["component"],
+                s.change["name"],
+                attr,
+                status="customised",
+                source=f"{s.source} (suggestion accepted at import)",
+                approved_at=when,
+            )
     return None
 
 
