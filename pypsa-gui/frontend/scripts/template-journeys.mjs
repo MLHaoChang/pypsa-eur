@@ -170,7 +170,11 @@ async function investmentAndBusinessCase(ctx) {
     assert.ok(shown, 'control: the deliberate break (kW per GPU 0) was not refused')
     assert.equal(await refusal.innerText(), 'kW per GPU: enter a number above 0.')
     assert.equal(await page.getByText('Lines saved.').count(), 0, 'control: the refused value was saved')
+    // Leave the case as it was and the page clean, so the next steps start as they do without these.
     await field.fill(kept)
+    await page.getByRole('button', { name: 'Save the lines' }).click()
+    await page.getByText('Lines saved.').waitFor({ timeout: 30000 })
+    await page.reload()
   })
 }
 
