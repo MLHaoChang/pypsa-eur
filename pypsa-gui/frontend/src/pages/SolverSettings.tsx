@@ -541,7 +541,7 @@ export default function SolverSettings() {
             <p className="text-[10px] text-muted leading-relaxed">
               Solves each investment period sequentially at full hourly detail.
               Capacities decided in one period are frozen
-              (<code>extendable=False</code>, <code>p_nom = p_nom_opt</code>)
+              (<code>extendable=False</code>, <code>capacity = optimised capacity</code>)
               before the next period is optimised, so each period sees the
               earlier ones as fixed existing capacity. Matches the way real
               planners commit to investments — pure myopic has no forward
@@ -963,7 +963,7 @@ export default function SolverSettings() {
           </div>
         </div>
         <p className="text-[10px] text-muted mt-1.5">
-          Active only when at least one generator has <code>committable=True</code>.
+          Active only when at least one generator has a switch for “Must start and stop”.
           Tightening the gap can multiply solve time; loosening can leave dispatched
           units off that should be on. <code>0.01</code> is a sensible default.
         </p>
@@ -1333,7 +1333,7 @@ function FuelLimitsPerPeriod({ existingRows }: { existingRows: GlobalConstraint[
         </div>
         <p className="text-[11px] text-muted">
           No fuel-bearing carriers detected. Add carriers with{' '}
-          <code>co2_emissions &gt; 0</code> (or named like
+          a CO₂ emissions factor above zero (or named like
           <code> coal / gas / oil / biomass / nuclear / h2</code>) to use
           this shortcut. Visit the <span className="font-medium text-text">Carriers</span> tab
           (bottom panel) to set CO₂ intensities.
@@ -1359,7 +1359,7 @@ function FuelLimitsPerPeriod({ existingRows }: { existingRows: GlobalConstraint[
         Cap the total dispatch (MWh) of each fuel-bearing carrier per
         investment period. Blank cell = no cap. Each non-empty cell is
         saved as one <code>operational_limit</code> global constraint
-        named <code>fuel_limit_&lt;carrier&gt;_&lt;period&gt;</code>.
+        named <code>fuel_limit_&lt;fuel&gt;_&lt;period&gt;</code>.
       </p>
       <div className="border border-border rounded overflow-auto max-h-72">
         <table className="w-full text-xs">
@@ -1569,7 +1569,7 @@ function Co2PricePerPeriod({
         Override the default CO₂ price per period — e.g. 20 €/tCO₂ in 2026,
         25 €/tCO₂ in 2027. Empty cell falls back to the default above.
         Backend applies these via the time-varying{' '}
-        <code>generators_t.marginal_cost</code> at solve time, so the LP sees
+        each generator’s running-cost series at solve time, so the LP sees
         the right surcharge at every snapshot.
       </p>
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
@@ -2123,7 +2123,7 @@ export function Stage2Panel({
             {busOptions.map(b => <option key={b} value={b}>{b}</option>)}
           </select>
           <span className="text-[10px] text-muted">
-            Empty ⇒ backend picks the bus with the largest aggregate p_nom.
+            Empty ⇒ backend picks the bus with the largest total capacity.
           </span>
         </div>
         <div className="flex flex-col gap-0.5">
@@ -2326,7 +2326,7 @@ export function ClusteringSection() {
   const modeDesc: Record<ClusterMode, string> = {
     nodal:  `Keep the network as-is (${nBuses} buses).`,
     zone:   `One cluster per country (${nCountries} distinct, requires bus.country to be set).`,
-    region: `One cluster per sub-network. Buses with the same bus.sub_network value collapse together; blank values auto-fill from electrical connectivity. ${nSubNets === 0 ? 'No manual labels yet — full auto-determination.' : `${nSubNets} manual label${nSubNets === 1 ? '' : 's'}, rest auto-determined.`}`,
+    region: `One cluster per sub-network. Buses with the same sub-network collapse together; blank values auto-fill from electrical connectivity. ${nSubNets === 0 ? 'No manual labels yet — full auto-determination.' : `${nSubNets} manual label${nSubNets === 1 ? '' : 's'}, rest auto-determined.`}`,
     custom: 'Pick a PyPSA clustering algorithm and target cluster count.',
   }
 
@@ -2405,7 +2405,7 @@ export function ClusteringSection() {
                   onChange={e => setReq(r => ({ ...r, weighting: e.target.value as 'uniform' | 'load' }))}
                   className="flex-1 px-2 py-1 border border-border rounded text-xs bg-bg"
                 >
-                  <option value="load">By peak load (Σ p_set on each bus)</option>
+                  <option value="load">By peak load (sum of the demand on each bus)</option>
                   <option value="uniform">Uniform (every bus weighted 1)</option>
                 </select>
               </div>
@@ -2478,7 +2478,7 @@ export function ClusteringSection() {
                     className="px-2 py-1 border border-border rounded text-xs bg-bg"
                   >
                     <option value="none">None — equal similarity (uniform feature)</option>
-                    <option value="renewable_cf">Renewable CF — wind/solar p_max_pu time-series</option>
+                    <option value="renewable_cf">Renewable CF — wind/solar availability time series</option>
                   </select>
                   <span className="text-[10px] text-muted">
                     With <code>ward</code> linkage only <code>euclidean</code> affinity is accepted.

@@ -1004,3 +1004,7 @@ comparison guards (#2098), S4 `link-flow/1` (#2108) and S5 `store-dispatch/1` (t
 released domain profile has a ledger fragment under `metric_ledger.d/`, and every requested slot
 carries a disposition in the receipt. Scope stays the bounded grammar; independent domain review of
 the new rows stays pending (issue 29).
+
+### 2026-12-11 — AA 37: multi-period Stores and store route parity
+
+`store-dispatch/1` answers multi-period Stores (owner decision AA37-MULTIPERIOD-1): an optional `period` on the request scope picks one investment period, snapshots are labelled `<period>|<timestep>`, and the start state follows PyPSA's `define_store_constraints` (per-period cyclic, per-period initial energy, global cyclic, `e_initial`), counting only the periods the Store is active. Energies stay on the store weights, not scaled by period years. Route: the energy figures are verified against `/api/results/asset/Store/<name>` (equal weight columns), the loss against the route's net absorbed energy on a whole cyclic horizon. The route weights by the generators column times period years; two tests pin the gap. `StorageUnit` profiles still refuse multi-period networks.

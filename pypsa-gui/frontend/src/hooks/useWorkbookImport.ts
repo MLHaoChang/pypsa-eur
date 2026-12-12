@@ -25,8 +25,9 @@ export type WorkbookPhase = ImportPhase<WorkbookPreview>
 /** What the flow needs of a previewable import: the workbook and the model-file imports both fit. */
 export interface ImportSource<P extends { sha256: string }> {
   preview: (files: File[]) => Promise<P>
-  /** Creates the project (left closed) and says its name. */
-  create: (files: File[], sha256: string, name: string) => Promise<{ name: string }>
+  /** Creates the project (left closed) and says its name. `extra` carries the accepted
+   *  suggestion ids, which only the model import reads. */
+  create: (files: File[], sha256: string, name: string, extra?: { accepted?: string[] }) => Promise<{ name: string }>
   /** One line for the app log, once the project exists. */
   logLine: (files: File[], created: string) => string
 }
@@ -86,14 +87,14 @@ export function useFileImport<P extends { sha256: string }>(source: ImportSource
     }
   }, [qc, onOpened])
 
-  const importAs = useCallback(async (name: string) => {
+  const importAs = useCallback(async (name: string, extra?: { accepted?: string[] }) => {
     if (files.length === 0 || phase.step !== 'preview') return
     const p = phase.preview
     setRefusal(null)
     setPhase({ step: 'importing', preview: p })
     let created: string
     try {
-      created = (await source.create(files, p.sha256, name.trim())).name
+      created = (await source.create(files, p.sha256, name.trim(), extra)).name
     } catch (e) {
       setRefusal(workbookRefusal(e))
       setPhase({ step: 'preview', preview: p })

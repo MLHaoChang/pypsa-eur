@@ -51,7 +51,7 @@ Each condition is quoted verbatim from the gatekeepers' messages (GK B 65 sessio
   - viewers refused like updateAsset — MET: `services/_project_write_rules.py` row `PUT /api/projects/{name}/flow/energization  write path:name` (added after GK B 68; `tests/test_viewer_role_gate.py::test_viewer_route_table_is_total` failed without it), so `test_a_viewer_is_refused_every_gated_write_and_nothing_changes` now refuses it with `project_view_only`.
   - non-owners refused — MET: `ProjectAccessDep` (`routers/flow.py:383-386`) answers a non-member 404; `tests/test_project_route_acl_policy.py` passes with the route.
   - behind `_check_lock` — MET: `routers/flow.py:364-373`, called first at `:411`; `tests/test_write_surface_lock_policy.py` passes.
-  - not-via-chat fragment in its .d folder — MET: `services/not_via_chat.d/claude-template-e2e-02b-energization.json`.
+  - not-via-chat fragment in its .d folder — MET at 02b, since superseded: 02c made the route a chat tool (`set_energization_period`), so that fragment is gone and the route is served by the tool.
   - route-parity fragment in its .d folder — DEVIATION accepted by GK B 66 (moved to 02b-2): `smoke.assistant_route_parity --check` does not flag the route at the trial merge (it is classified via not-via-chat), so per D1 the declaration need not move into 02b-1.
 
 > E3. Value checks: refuse bool before the number check (bool is an int). Accept numpy floats, refuse NaN, ±inf, ≤0, str and None. Each refusal is a typed 422 with its own test that kills its mutant. A new error kind goes in its own tool-error-kinds.d fragment.

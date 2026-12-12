@@ -530,7 +530,7 @@ def _peak_rows(inp: _Inputs) -> list[dict]:
         if loss is not None and abs(float(loss["value"]) - r["efficiency"]) > 1e-9:
             loss_src += (f"; the network's {r['efficiency']:.4g} is used, not the ledger's "
                          f"{float(loss['value']):.4g} (the Link was edited)")
-        notes = [f"{r['period']}: binding hour {r['binding_snapshot']}, hourly-mean load "
+        notes = [f"{r['period']}: binding hour {r.get('binding_hour', r['binding_snapshot'])}, hourly-mean load "
                  f"{r['load_mw']:.4g} MW against {describe(r)} (checked hour by hour; the period's "
                  f"peak is {r['peak_mw']:.4g} MW)",
                  "energization schedule" if r["scheduled"] else "no energization schedule: the connection's capacity",
@@ -2454,7 +2454,12 @@ def _lole_row(inp: _Inputs) -> dict:
         lo, hi = lo / years, hi / years
         verdict = "pass" if hi + (bound or 0.0) <= limit else ("fail" if lo > limit else "warn")
         why = "pass needs the CI upper bound within the goal, fail the lower bound above it"
-        if bound is not None:
+        pockets = (payload["feeder_bound"].get("pockets") or []) if held else []
+        # DC COH 03: a held verdict names each pocket's bound below; said once.
+        # A pocket with no recorded bound has no number there (GK A 52 N1), so
+        # the total stays in the generic clause.
+        every_bound = bool(pockets) and all(_num(p.get("bound_h_per_year")) is not None for p in pockets)
+        if bound is not None and not every_bound:
             why += (f"; a must-stay-on bus behind its feeder adds up to {bound:.3g} h/yr to the upper bound "
                     "(an upper bound, so it never makes a fail)")
         if chained and verdict == "pass":
@@ -2464,17 +2469,27 @@ def _lole_row(inp: _Inputs) -> dict:
             verdict = "warn"
             why += f"; the reliability study did not certify a pass ({payload.get('verdict')})"
         if held:
-            fb = payload["feeder_bound"]
-            for p in fb.get("pockets") or []:
-                why += (f"; {', '.join(map(str, p.get('buses') or []))} could be cut off up to "
-                        f"{_num(p.get('bound_h_per_year')) or 0.0:.3g} h/yr while "
-                        f"{', '.join(map(str, p.get('feeders') or []))} is out")
+            # DC COH 03 (GK A 51): both measures in plain words, one sentence
+            # each: the expected shortfall against the goal first, then each
+            # pocket's bound as hours of that expectation the study did not resolve.
+            where = "within" if hi <= limit else ("above" if lo > limit else "around")
+            why += (f"; expected shortfall {mean:.3g} h/yr is {where} the {limit:g} h/yr goal, "
+                    f"with a CI of {lo:.3g} to {hi:.3g} h/yr")
+            for p in pockets:
+                pb = _num(p.get("bound_h_per_year"))
+                why += (f"; {', '.join(map(str, p.get('buses') or []))} behind "
+                        f"{', '.join(map(str, p.get('feeders') or []))} could add "
+                        + (f"up to {pb:.3g} h/yr the study did not resolve" if pb is not None
+                           else "hours the study did not resolve, and its bound was not recorded"))
+    # DC COH 03: a horizon summed from snapshot weights carries float noise
+    # (4.000000000000004); it is a count of years, read as one.
+    years = round(years, 6)
     return _row("lole", req, limit=limit, unit="h/yr", source=source,
                 project_value={"lole_h_per_year": round(mean, 4),
                                "ci_h_per_year": None if hi is None else [round(lo, 4), round(hi, 4)],
                                "horizon_years": years},
                 verdict=verdict, assumed=assumed,
-                note=f"Monte-Carlo LOLE annualised over {years:g} modelled year(s); {why}",
+                note=f"Monte-Carlo LOLE annualised over {years:g} modelled year{'' if years == 1 else 's'}; {why}",
                 section="scenarios", target=target)
 
 
@@ -3066,6 +3081,18 @@ def _after_note(text: str, units, unsized=()) -> str:
     return _note_sentences(text)
 
 
+_TRGC_TAG = re.compile(r" \(TRGC \d+\)$")
+
+
+def _own_reference(rows: list[dict], profile: dict | None) -> None:
+    """A requirement name cites TRGC clause numbers only under a grid code whose process is ``trgc``
+    (the SAGC chain); under RfG/DCC or a generic code the name stands without them."""
+    if (profile or {}).get("process") == "trgc":
+        return
+    for r in rows:
+        r["requirement"] = _TRGC_TAG.sub("", r["requirement"])
+
+
 def grid_readiness(project_dir, network, profile_id: str, *, profile_dirs=(),
                    eh_study: dict | None = None, study_edited: bool | None = None) -> dict:
     """The scorecard of the project at ``project_dir`` (``network`` its saved
@@ -3085,6 +3112,7 @@ def grid_readiness(project_dir, network, profile_id: str, *, profile_dirs=(),
         if build in CONN_BUILDERS:
             conn_built.update(r["id"] for r in out)
         rows += out
+    _own_reference(rows, inp.profile)
     excluded = []
     if (case := grid_case(inp)) != "grid":
         why = {**dict.fromkeys(sk_built, SK_OFF_GRID), **dict.fromkeys(_VS, VS_OFF_GRID), **dict.fromkeys(_STRENGTH, VS_OFF_GRID),

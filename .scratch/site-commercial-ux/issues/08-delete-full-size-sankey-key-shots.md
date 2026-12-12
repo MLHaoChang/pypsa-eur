@@ -3,7 +3,7 @@
 
 # 08 Delete the full-size `sankey-key` shots
 
-Status: ready-for-agent
+Status: done
 Model: claude-haiku-5-5
 Review: UX
 Blocked by: none
@@ -17,3 +17,5 @@ Delete `sankey-key-light.png` (216 KB) and `sankey-key-dark.png` (229 KB). The `
 ## Where
 
 `.scratch/site-commercial-ux/shots/`
+
+**2026-12-12** (coordinator): deleted both full-size files; nothing in the repo links them (only the `.small.png` copies). `pypsa-gui/frontend/scripts/sankey-key-shots.mjs` still writes full-size `sankey-key-<theme>.png` on a re-run: run `scripts/coord/shots.sh` on them and commit only the `.small.png`.

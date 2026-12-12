@@ -144,14 +144,14 @@ export function goalIsDefault(goal: ReliabilityGoal | null, k: GoalNumberField |
  *  shared sentence, as on the data-centre set-up (te 20 S2). */
 export const GOAL_DEFAULT_KEY = DEFAULT_VALUE_KEY
 
-export function useReliabilityGoal() {
+export function useReliabilityGoal(enabled = true) {
   const project = useUIStore(s => s.currentProject)
   const qc = useQueryClient()
   const key = reliabilityGoalKey(project)
   const q = useQuery({
     queryKey: key,
     queryFn: () => getReliabilityGoal(project as string),
-    enabled: !!project,
+    enabled: !!project && enabled,
     retry: false,
   })
   const goal = q.data ?? null
@@ -161,7 +161,7 @@ export function useReliabilityGoal() {
     onSuccess: () => invalidateReliabilityGoal(qc, project),
   })
   return {
-    project, goal, isPending: q.isPending && !!project, isError: q.isError, refetch: q.refetch,
+    project, goal, isPending: q.isPending && !!project && enabled, isError: q.isError, refetch: q.refetch,
     /** The site type every study runs (stored → template → strong_grid). */
     archetype: (goal?.site_archetype.value ?? 'strong_grid') as EhArchetype,
     /** The allowed shortfall in h/yr, or null when none is set. */

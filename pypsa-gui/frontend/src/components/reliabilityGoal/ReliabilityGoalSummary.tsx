@@ -98,7 +98,7 @@ export function ReliabilityGoalSummary({ items, testId, requireTarget = false, m
   return (
     <p data-testid={testId} className="text-[10px] text-muted">
       <span className="font-semibold">Reliability goal:</span>{' '}
-      <span data-testid={`${testId}-values`} className="font-mono">
+      <span data-testid={`${testId}-values`} className={goal ? 'font-mono' : undefined}>
         {goal ? parts.map((p, i) => (
           <Fragment key={i}>
             {i > 0 && ' · '}{p.text}

@@ -80,6 +80,13 @@ V1_INPUT_ADDITIONS: dict[str, dict[str, list[str]]] = {
         "results_tab": ["grid_risk", "bill", "contracts_revenue"]
     },  # G2P-13 (#1194); guided-results 08
 }
+# Optional RequestScope fields added after the freeze (AA-V1-CHANGE-1: optional
+# fields are additive). A returned shape embeds RequestScope (the scoped result),
+# so each name is stripped from that embedded copy before the returned-shape
+# comparison; the request_scope contract itself is checked as an accepted shape.
+V1_SCOPE_ADDITIONS = {
+    "period",  # AA 37: the investment period a multi-period Store window sits in
+}
 _META = {"version", "pending", "directions"}
 
 # JSON-schema keywords whose value may only widen in an additive change.
@@ -124,6 +131,12 @@ def build() -> dict:
     from harness.effects import EffectContract
     from services.assurance_records import INPUT_ADAPTERS, POLICY_VERSION
 
+    for name in sorted(V1_SCOPE_ADDITIONS):
+        field = RequestScope.model_fields.get(name)
+        if field is None or field.is_required():
+            raise ValueError(
+                f"V1_SCOPE_ADDITIONS: {name} is not an optional RequestScope field"
+            )
     scope_profiles = set(get_args(RequestScope.model_fields["profile"].annotation))
     if scope_profiles != set(calculations.PROFILES):
         raise ValueError(
@@ -211,6 +224,9 @@ def breaking_changes(old: dict, new: dict) -> list[str]:
     new = _without_enum_members(
         new, set(new.get("profiles", {})) - set(old.get("profiles", {}))
     )
+    # Both sides: the reviewed snapshot lists the additions, an older one did not.
+    old = _without_scope_properties(old, V1_SCOPE_ADDITIONS)
+    new = _without_scope_properties(new, V1_SCOPE_ADDITIONS)
     for key, value in old.items():
         where = f"$.{key}"
         if key in _META:
@@ -235,6 +251,21 @@ def breaking_changes(old: dict, new: dict) -> list[str]:
         else:
             found += _returns_breaks(value, new[key], where)
     return found
+
+
+def _without_scope_properties(value, names: set, key: str | None = None):
+    """``value`` with ``names`` dropped from the properties of every embedded
+    ``RequestScope`` definition (a ``$defs`` entry of that name)."""
+    if isinstance(value, dict):
+        out = {k: _without_scope_properties(v, names, k) for k, v in value.items()}
+        if key == "RequestScope" and isinstance(out.get("properties"), dict):
+            out["properties"] = {
+                k: v for k, v in out["properties"].items() if k not in names
+            }
+        return out
+    if isinstance(value, list):
+        return [_without_scope_properties(v, names) for v in value]
+    return value
 
 
 def _without_enum_members(value, members: set, key: str | None = None):

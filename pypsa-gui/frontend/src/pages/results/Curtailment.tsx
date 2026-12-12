@@ -171,7 +171,7 @@ export default function Curtailment() {
           <span className="ml-2 text-[10px] font-normal text-muted">{periodLabel}</span>
         </h3>
         <p className="text-[11px] text-muted mt-1">
-          Σ max(p_max_pu × optimised capacity − p, 0) — energy the LP rejected over the renewable
+          Σ max(availability × optimised capacity − output, 0) — energy the LP rejected over the renewable
           generation envelope.
         </p>
       </header>

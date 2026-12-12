@@ -149,6 +149,17 @@ def noun(n, singular: str, plural: str | None = None) -> str:
 
 
 def window(start, end) -> str:
+    """The window, naming the investment period(s) when a bound is a multi-period
+    label (`<period>|<timestep>`, as a whole-run record keeps its bounds)."""
+    (pa, sa), (pb, sb) = (str(v).partition("|")[::2] for v in (start, end))
+    if not (pa and pb and "|" in str(start) and "|" in str(end)):
+        return _window(start, end)
+    if pa != pb:
+        return f"period {pa} {sa} to period {pb} {sb}"
+    return f"period {pa}, {_window(sa, sb)}"
+
+
+def _window(start, end) -> str:
     """``utils/readableTime.ts`` ``readableWindow``: "1 Jan 2026, 00:00–01:00", or both dates when
     the window spans days. The snapshot's own wall time; an unparsed stamp ("2030") as recorded."""
     a, b = _STAMP.match(str(start)), _STAMP.match(str(end))

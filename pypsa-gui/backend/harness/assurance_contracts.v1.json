@@ -5512,6 +5512,19 @@
        ],
        "default": null
       },
+      "period": {
+       "anyOf": [
+        {
+         "maxLength": 16,
+         "minLength": 1,
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
       "profile": {
        "enum": [
         "generator-dispatch/1",
@@ -8069,6 +8082,20 @@
     ],
     "default": null,
     "title": "Metrics"
+   },
+   "period": {
+    "anyOf": [
+     {
+      "maxLength": 16,
+      "minLength": 1,
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ],
+    "default": null,
+    "title": "Period"
    },
    "profile": {
     "enum": [

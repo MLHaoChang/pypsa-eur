@@ -1,25 +1,39 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { cleanup, fireEvent, render as rtlRender, screen } from '@testing-library/react'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import type { ReactElement } from 'react'
+import { useUIStore } from '../../../store/uiStore'
 import { SITE_TEMPLATE } from '../testFixtures'
 import { AssumptionsBehindResult, SYNTHETIC_TEXT, assumptionRows } from './AssumptionsBehindResult'
 import * as hub from '../useHubData'
 
+vi.mock('../../decision/decisionQueries', () => ({
+  dq: { library: (p: string) => ({ queryKey: ['lib', p], retry: false,
+    queryFn: async () => ({ load_profiles: [
+      { profile_id: 'hospital', label: 'Hospital', source: 's', synthetic: true, note: '' },
+      { profile_id: 'metered', label: 'Metered', source: 's', synthetic: false, note: '' }] }) }) },
+}))
 vi.mock('../useHubData', () => ({ useHubTemplate: vi.fn(), useHubStudy: vi.fn() }))
 
 const run = { key: 'mc_draws', label: 'Simulation runs per check', shown: '500', reason: 'default', value: 500,
   source: 'default', section: 'goal', card: '', component: '', entity: '', field: '' }
 
+function render(ui: ReactElement) {
+  return rtlRender(<QueryClientProvider client={new QueryClient()}>{ui}</QueryClientProvider>)
+}
+const shapeRow = (v: string) => ({ item: 'load shape', value: v, source: 'synthetic' })
 function mount(template: unknown, study: unknown) {
   vi.mocked(hub.useHubTemplate).mockReturnValue({ template } as never)
   vi.mocked(hub.useHubStudy).mockReturnValue({ study } as never)
   return render(<AssumptionsBehindResult />)
 }
 afterEach(cleanup)
+beforeEach(() => { useUIStore.setState({ currentProject: 'p' } as never) })
 
 describe('AssumptionsBehindResult', () => {
-  it('lists ledger and run-assumed inputs with the synthetic line (same rows as the report)', () => {
-    mount(SITE_TEMPLATE, { status: 'done', assumptions: [run] })
-    expect(screen.getByTestId('results-assumptions-synthetic').textContent).toBe(SYNTHETIC_TEXT)
+  it('lists ledger and run-assumed inputs with the synthetic line (same rows as the report)', async () => {
+    mount({ ...SITE_TEMPLATE, ledger: [...SITE_TEMPLATE.ledger!, shapeRow('hospital')] }, { status: 'done', assumptions: [run] })
+    expect((await screen.findByTestId('results-assumptions-synthetic')).textContent).toBe(SYNTHETIC_TEXT)
     const rows = screen.getAllByTestId('results-assumptions-row')
     expect(rows).toHaveLength(2)
     expect(rows[0].textContent).toContain('Power factor and load damping: PF 0.98')
@@ -30,16 +44,46 @@ describe('AssumptionsBehindResult', () => {
     mount({ ...SITE_TEMPLATE, ledger: [] }, { status: 'done' })
     expect(screen.getByTestId('results-assumptions-none').textContent).toMatch(/did not record the defaults it assumed\./)
   })
-  it('hides the synthetic line once nothing assumed stands, and names a label-less row plainly', () => {
-    mount({ ...SITE_TEMPLATE, ledger: [{ item: 'power_factor', value: 0.9800000001, source: 'entered' },
-      { item: 'discount_rate', value: 0.0700000001, source: 'assumed' }] }, { status: 'done', assumptions: [] })
-    expect(screen.getByTestId('results-assumptions-synthetic')).toBeTruthy()
+  it('names a label-less row plainly', () => {
+    mount({ ...SITE_TEMPLATE, ledger: [{ item: 'discount_rate', value: 0.0700000001, source: 'assumed' }] }, { status: 'done', assumptions: [] })
     const row = screen.getByTestId('results-assumptions-row').textContent ?? ''
     expect(row).toContain('Discount rate: 0.07')
     expect(row).not.toContain('discount_rate')
-    cleanup()
-    mount({ ...SITE_TEMPLATE, ledger: [{ item: 'x', value: 1, source: 'entered' }] }, { status: 'done', assumptions: [] })
+  })
+  it('gates the synthetic line on the load profile being synthetic, not on assumed ledger rows', async () => {
+    mount({ ...SITE_TEMPLATE, ledger: [{ item: 'discount_rate', value: 0.07, source: 'assumed' }, shapeRow('metered')] },
+      { status: 'done', assumptions: [] })
+    await screen.findByTestId('results-assumptions-row')
+    await new Promise(r => setTimeout(r, 20))
     expect(screen.queryByTestId('results-assumptions-synthetic')).toBeNull()
+    cleanup()
+    mount({ ...SITE_TEMPLATE, ledger: [{ item: 'x', value: 1, source: 'entered' }, shapeRow('hospital')] }, { status: 'done', assumptions: [] })
+    expect(await screen.findByTestId('results-assumptions-synthetic')).toBeTruthy()
+  })
+  it('falls back to the ledger-source rule when the profile id is not in the library', async () => {
+    mount({ ...SITE_TEMPLATE, ledger: [{ item: 'discount_rate', value: 0.07, source: 'assumed' }, shapeRow('unheard_of')] },
+      { status: 'done', assumptions: [] })
+    expect(await screen.findByTestId('results-assumptions-synthetic')).toBeTruthy()
+    cleanup()
+    mount({ ...SITE_TEMPLATE, ledger: [{ item: 'x', value: 1, source: 'entered' }, shapeRow('unheard_of')] },
+      { status: 'done', assumptions: [] })
+    await screen.findByTestId('results-assumptions-none')
+    await new Promise(r => setTimeout(r, 20))
+    expect(screen.queryByTestId('results-assumptions-synthetic')).toBeNull()
+  })
+  it('lists the run assumptions of a project without a template marker, with the library-based synthetic line', async () => {
+    mount(null, { status: 'done', assumptions: [run] })
+    expect(screen.getByTestId('results-assumptions-row').textContent).toContain('Simulation runs per check: 500')
+    expect(await screen.findByTestId('results-assumptions-synthetic')).toBeTruthy()
+  })
+  it('gives a run row that names its field an Edit link, and a ledger row none', () => {
+    const goalRow = { ...run, section: 'loads' }
+    const unitRow = { ...run, key: 'pue', label: 'PUE', section: 'loads', component: 'Load', entity: 'it_load', field: 'p_set' }
+    mount({ ...SITE_TEMPLATE }, { status: 'done', assumptions: [goalRow, unitRow] })
+    const rows = screen.getAllByTestId('results-assumptions-row')
+    expect(rows[0].querySelector('[data-testid="results-assumptions-edit"]')).toBeNull()
+    expect(rows[1].querySelector('[data-testid="results-assumptions-edit"]')?.textContent).toBe('Edit in Expert ›')
+    expect(rows[2].querySelector('[data-testid="results-assumptions-edit"]')?.textContent).toBe('Edit ›')
   })
   it('folds after five rows', () => {
     const many = Array.from({ length: 7 }, (_, i) => ({ ...run, key: `k${i}`, label: `L${i}` }))
@@ -52,9 +96,11 @@ describe('AssumptionsBehindResult', () => {
   it('renders when the template arrives after a first empty render (hook order)', () => {
     vi.mocked(hub.useHubTemplate).mockReturnValue({ template: null } as never)
     vi.mocked(hub.useHubStudy).mockReturnValue({ study: null } as never)
-    const { rerender } = render(<AssumptionsBehindResult />)
+    const wrap = (ui: ReactElement) => <QueryClientProvider client={qc}>{ui}</QueryClientProvider>
+    const qc = new QueryClient()
+    const { rerender } = rtlRender(wrap(<AssumptionsBehindResult />))
     vi.mocked(hub.useHubTemplate).mockReturnValue({ template: SITE_TEMPLATE } as never)
-    rerender(<AssumptionsBehindResult />)
+    rerender(wrap(<AssumptionsBehindResult />))
     expect(screen.getByTestId('results-assumptions')).toBeTruthy()
   })
   it('reads a percent ledger value with its unit', () => {

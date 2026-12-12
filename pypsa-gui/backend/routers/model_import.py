@@ -52,6 +52,7 @@ async def import_model(
     expected_sha256: str = Form(...),
     name: str | None = Form(None),
     options: str | None = Form(None),
+    accepted: str | None = Form(None),
     db: DBSession = Depends(get_db),
     user: User | None = Depends(optional_user),
 ):
@@ -60,9 +61,13 @@ async def import_model(
 
     The files and options must be the ones the preview hashed (409
     ``import_file_changed``), and every check runs again: a preview is never
-    trusted. The project is not opened; the caller opens it.
+    trusted. ``accepted`` is the JSON list of suggestion ids the user accepted
+    (project-io 05); they are applied in the same read, all or nothing, and an
+    id this read does not make is 409 ``import_suggestion_changed``. The
+    project is not opened; the caller opens it.
     """
     user = project_registry.require_user(user)
+    chosen = svc.parse_accepted(accepted)
     # Creating needs a workspace the caller may create in: refuse before reading anything.
     project_registry._org_id_for(db, user)
     st = None
@@ -77,6 +82,7 @@ async def import_model(
                     "preview them again before importing.",
                 },
             )
+        st.accepted = chosen
         await run_in_threadpool(svc.read, st)
         body = svc.payload(st)
         # Off the event loop: the create writes the database and moves files.

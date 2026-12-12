@@ -21,7 +21,7 @@ import { useFilterableTable, TableSearchBox, SortHeader } from './useFilterableT
 import ReserveCommitments from './ReserveCommitments'
 
 // ── Storage cycling result tab ──────────────────────────────────────────────
-// Per-storage-unit cycle count (Σ |p| × Δt ÷ (2 × p_nom_opt × max_hours))
+// Per-storage-unit cycle count (Σ |p| × Δt ÷ (2 × p_nom_opt × duration))
 // computed directly from `storage_units_t.p` so the result is correct
 // regardless of whether `vintage_results` is populated. Aggregates per
 // carrier (battery / hydrogen / heat / pumped hydro) for the headline view
@@ -335,7 +335,7 @@ export default function StorageCycling() {
           <span className="ml-2 text-[10px] font-normal text-muted">{periodLabel}</span>
         </h3>
         <p className="text-[11px] text-muted mt-1">
-          Equivalent full cycles per storage unit. Cycle = Σ |p| × Δt ÷ (2 × optimised capacity × max_hours)
+          Equivalent full cycles per storage unit. Cycle = Σ |p| × Δt ÷ (2 × optimised capacity × duration)
           — counts charge AND discharge throughput so a battery doing one full discharge + one
           full recharge reads as exactly 1 cycle.
         </p>

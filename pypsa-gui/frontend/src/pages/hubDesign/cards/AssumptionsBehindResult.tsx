@@ -12,6 +12,8 @@ import { evidenceValue } from '../plainWords'
 import { AssumedChip } from '../../../components/AssumedChip'
 import type { EhStudyAssumption } from '../../../api/simulation'
 import { useHubStudy, useHubTemplate } from '../useHubData'
+import { editFor } from './WhyThisNumber'
+import { dq } from '../../decision/decisionQueries'
 import { studyChainApi, type AssumptionRow, type AssumptionStatus, type DataRequestProblem, type DataRequestResult } from '../../../api/studyChain'
 import { downloadBlob } from '../../results/shared'
 import { Btn } from '../../../components/PageKit'
@@ -32,7 +34,11 @@ function ledgerShown(value: string | number, unit?: string): string {
   return `${v}${unit ? ` ${unit}` : ''}`
 }
 
-interface Row { key: string, label: string, shown: string, source: string | null, note: string | null }
+interface Row {
+  key: string, label: string, shown: string, source: string | null, note: string | null
+  /** "Edit ›" for a study-run row that names its field; ledger rows have no field to open. */
+  edit: { label: string, run: () => void } | null
+}
 
 /** Ledger rows marked assumed first (as the report orders them), then what the study run assumed. */
 export function assumptionRows(
@@ -43,22 +49,39 @@ export function assumptionRows(
   for (const r of ledger ?? []) {
     if (r.source !== 'assumed') continue
     out.push({ key: `ledger/${r.item}`, label: r.label || paramLabel(r.item),
-      shown: ledgerShown(r.value, r.unit), source: r.note ?? null, note: null })
+      shown: ledgerShown(r.value, r.unit), source: r.note ?? null, note: null, edit: null })
   }
   for (const r of run ?? []) {
-    out.push({ key: `run/${r.key}`, label: r.label, shown: r.shown, source: r.reason, note: null })
+    // Same unit rule as "Why this number": a single named entity is the unit whose field opens.
+    const edit = editFor(r, r.entity && !r.entity.includes(', ') ? r.entity : null)
+    out.push({ key: `run/${r.key}`, label: r.label, shown: r.shown, source: r.reason, note: null, edit })
   }
   return out
+}
+
+/** True while the data stands on a synthetic load shape: the library's `LoadProfileInfo.synthetic` for the
+ *  ledger's "load shape" profile. A disclosure never hides on a lookup miss: with no library, or a profile id the
+ *  library does not know, the old rule (a ledger row still assumed or illustrative) decides. Without a template
+ *  there is no ledger, so any synthetic profile in the library discloses. */
+function useSyntheticLoad(ledger: { item: string, value: string | number, source: string }[] | undefined, hasTemplate: boolean): boolean {
+  const project = useUIStore(s => s.currentProject)
+  const lib = useQuery({ ...dq.library(project as string), enabled: !!project })
+  const profiles = lib.data?.load_profiles
+  if (!hasTemplate) return !!profiles?.some(p => p.synthetic)
+  const stated = (ledger ?? []).find(r => r.item === 'load shape')?.value
+  const known = profiles?.find(p => p.profile_id === stated)
+  return known ? known.synthetic : (ledger ?? []).some(r => r.source === 'assumed' || r.source === 'illustrative')
 }
 
 export function AssumptionsBehindResult({ testId = 'results-assumptions' }: { testId?: string }) {
   const { template } = useHubTemplate()
   const { study } = useHubStudy()
   const [open, setOpen] = useState(false)
-  if (!template) return null
-  const rows = assumptionRows(template.ledger, Array.isArray(study?.assumptions) ? study.assumptions : undefined)
-  // True only while a template default still stands: a ledger row not yet stated by the person.
-  const synthetic = (template.ledger ?? []).some(r => r.source === 'assumed' || r.source === 'illustrative')
+  const synthetic = useSyntheticLoad(template?.ledger, !!template)
+  // A project without a template marker still lists what its study run assumed.
+  const studyRows = Array.isArray(study?.assumptions) ? study.assumptions : undefined
+  if (!template && !studyRows) return null
+  const rows = assumptionRows(template?.ledger, studyRows)
   const notRecorded = !!study && study.status !== 'running' && study.assumptions === undefined
   return (
     <div data-testid={testId} className="flex flex-col gap-1 text-[11.5px]">
@@ -76,6 +99,10 @@ export function AssumptionsBehindResult({ testId = 'results-assumptions' }: { te
             <li key={r.key} data-testid={`${testId}-row`} className="flex flex-wrap items-baseline gap-x-2">
               <span className="text-text">{r.label}: {r.shown}</span>
               <AssumedChip source={r.source} note={r.note} testId={`${testId}-chip`} />
+              {r.edit && (
+                <button type="button" data-testid={`${testId}-edit`} onClick={r.edit.run}
+                  className="whitespace-nowrap text-[11px] text-link underline underline-offset-2">{r.edit.label}</button>
+              )}
             </li>
           ))}
         </ul>

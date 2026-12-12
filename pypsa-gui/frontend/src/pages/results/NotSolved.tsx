@@ -7,6 +7,8 @@ import ResultsOutOfDate from '../../components/ResultsOutOfDate'
 import { useResultsOutOfDate } from '../../hooks/useResultsOutOfDate'
 import { useStaleRunKinds } from '../../hooks/useStaleRunKinds'
 import { useVerdictStudyEntry } from '../../hooks/useVerdictStudyEntry'
+import SiteLocationReason from '../../components/SiteLocationReason'
+import { useSiteLocationGate } from '../../hooks/useSiteLocationGate'
 import { useUIStore } from '../../store/uiStore'
 
 /** Solving changes the network the study ran on, so its results go out of date (UX review N4). */
@@ -30,6 +32,7 @@ export default function NotSolved({ what, why, projectRun = false, bare = false 
   const requestProjectRun = useUIStore(s => s.requestProjectRun)
   const guided = useUIStore(s => s.uiMode === 'guided')
   const outOfDate = useResultsOutOfDate()
+  const noLocation = useSiteLocationGate()
   if (outOfDate) return <div className={pad}><ResultsOutOfDate /></div>
   const verb = /s$/.test(what) && !/ss$/.test(what) ? 'come' : 'comes'
   // A study whose network was edited after it ran is out of date, not "not run" (UX plan GO, point 3).
@@ -37,7 +40,9 @@ export default function NotSolved({ what, why, projectRun = false, bare = false 
     return (
       <div className={pad}>
         <ResultState state="stale" reason={studyEditedReason(what, projectRun.label)}
-          action={{ label: projectRun.label, onClick: () => requestProjectRun() }} />
+          action={{ label: projectRun.label, onClick: () => requestProjectRun(), disabled: noLocation.missing }}>
+          {noLocation.message && <SiteLocationReason message={noLocation.message} />}
+        </ResultState>
       </div>
     )
   }
@@ -47,9 +52,11 @@ export default function NotSolved({ what, why, projectRun = false, bare = false 
         state="not_run"
         reason={`${what} ${verb} from the hour-by-hour solve of the whole network, which has not run yet.${why ? ` ${why}` : ''}${guided && !projectRun ? ` ${SOLVE_MAKES_STUDY_STALE}` : ''}`}
         action={projectRun
-          ? { label: projectRun.label, onClick: () => requestProjectRun() }
-          : { label: 'Run the solve', onClick: requestRunSolve }}
-      />
+          ? { label: projectRun.label, onClick: () => requestProjectRun(), disabled: noLocation.missing }
+          : { label: 'Run the solve', onClick: requestRunSolve, disabled: noLocation.missing }}
+      >
+        {noLocation.message && <SiteLocationReason message={noLocation.message} />}
+      </ResultState>
     </div>
   )
 }

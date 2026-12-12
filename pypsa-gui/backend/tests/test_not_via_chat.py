@@ -83,7 +83,7 @@ def test_the_issue_rows_are_declared():
         'report_revision_drafts': ('out of chat', None),
         'report_chart_snapshots': ('manual', 'results'),
         'energization_timeline': ('unbuilt', None),  # DC review 06 (not_via_chat.d/)
-        'equipment_schedule': ('unbuilt', None),  # DC review 09 (not_via_chat.d/)
+        'equipment_schedule': ('manual', None),  # DC review 09b (not_via_chat.d/)
         'eh_study_why': ('unbuilt', None),  # guided-results 02a; a later slice adds the chat tool
         'entsoe_day_ahead_prices': ('manual', 'library'),  # SCU06 S1: spends the stored token
         'table_tonne_unit_marks': ('manual', None),  # ui-modern 05f (not_via_chat.d/)
@@ -97,7 +97,6 @@ def test_the_issue_rows_are_declared():
         'campus_control_settings_sheet_download': ('manual', None),  # DC 10a (not_via_chat.d/)
         'campus_background_harmonics': ('manual', None),  # grid-compliance 29 (not_via_chat.d/)
         'campus_tso_contingency_list': ('manual', None),  # grid-compliance 26 (not_via_chat.d/)
-        'co2_limit_goal_result': ('unbuilt', None),  # DC review 02 (not_via_chat.d/)
         'dc_load_after_creation': ('unbuilt', None),  # te 04 (not_via_chat.d/)
         'dc_cooling_plant_outputs': ('unbuilt', None),  # DC 13 S2a (not_via_chat.d/)
         'admin_invite_link_revoke': ('out of chat', None),  # accounts-onboarding 02 (not_via_chat.d/)

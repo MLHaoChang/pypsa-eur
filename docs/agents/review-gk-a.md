@@ -162,3 +162,13 @@ Rulings recorded by gatekeeper A sessions (A, A2: gridspine, DC, grid-to-process
 5. A freshness check is three-valued (fresh/stale/unknown), and any missing side is unknown (#2551).
 6. Per-period application of a stress or scenario member mutates a copy and copies back only that period's time-series hours, so static attributes are never compounded across periods (#2552).
 7. A split-element reader validates each share itself (finite, in (0,1]) as well as the sum, because a NaN sum passes a `>` tolerance check (#2547).
+
+## Standing rulings (GK A (50) and GK A (51), recorded 2026-12-12)
+
+1. A catalogue that restates an engine spec's fields and defaults is pinned to the spec by a test: keys, defaults, enum options, plus an explicit not-shown tuple (#2599).
+2. A rerun that records its inputs before computing deletes the previous run's non-input artifacts when the inputs differ, so a failed, stopped or in-flight rerun never reads current (#2585).
+3. A money or criticality reorder keeps master's floating-point order; pin it with == on an input where the orders differ (#2564).
+4. A freshness check that wraps an older two-valued helper treats the helper's "missing → fresh" as unknown (#2565).
+5. When two open PRs re-pin the same digest literal, the PR that merges second recomputes it at the trial merge with both changes present, names both PRs in the comment, and gets a GK re-review. Taking one side of the conflict is never a resolution (#2600/#2591, #2616).
+6. A reworded engine string is grepped for every old form it can print (each f-string branch), not only the main sentence (#2629).
+7. An apply that changes several values validates the cross-field rules (committable vs extendable, p_min ≤ p_max) on the would-be row (network plus every queued edit), and restores every touched cell on any exception during the set (#2622).

@@ -1,7 +1,8 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { archetypeLabel, BESS_ROLES, bessRoleLabel, bessRoleWord, controlModeLabel, islandScenarioLabel, ehRoleLabel, librarySeriesLabel, paramLabel } from './plainNames'
+import { EH_LINK_ROLES } from './layout/properties/cardKit'
+import { archetypeLabel, BESS_ROLES, roleNameProblems, bessRoleLabel, bessRoleWord, controlModeLabel, islandScenarioLabel, ehRoleLabel, librarySeriesLabel, paramLabel } from './plainNames'
 import { CLOSED_SETS, closedSetLabel } from './utils/attributeCatalog'
 
 const SNAKE = /\b[a-z]+(_[a-z0-9]+)+\b/
@@ -31,6 +32,18 @@ describe('plain names (RAW-NAMES-1)', () => {
       expect(ehRoleLabel(r)).not.toMatch(SNAKE)
     }
     expect(ehRoleLabel('grid_import')).toBe('Grid import')
+  })
+})
+
+describe('roles that share a display name (alias rule)', () => {
+  it('no two Energy Hub link roles, and no two battery roles, share a name unless declared aliases', () => {
+    expect(roleNameProblems(EH_LINK_ROLES, ehRoleLabel)).toEqual([])
+    expect(roleNameProblems(BESS_ROLES, bessRoleLabel)).toEqual([])
+  })
+  it('finds a repeated name, and accepts a declared alias', () => {
+    const label = (id: string) => ({ a: 'Import', b: 'import ', c: 'Other' } as Record<string, string>)[id]
+    expect(roleNameProblems(['a', 'b', 'c'], label, {})).toEqual(['b shares the name "import" with a and is not declared an alias'])
+    expect(roleNameProblems(['a', 'b', 'c'], label, { b: 'a' })).toEqual([])
   })
 })
 

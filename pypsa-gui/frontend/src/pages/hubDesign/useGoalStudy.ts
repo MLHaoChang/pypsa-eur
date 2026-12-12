@@ -17,16 +17,17 @@ import {
   importBlock, useTemplateForm, useHubReadiness, useHubSolverConfig, useHubStudy, useHubTemplate,
 } from './useHubData'
 
-export function useGoalStudy() {
+// `enabled` false (a project with no goal study, the header's Run) reads nothing.
+export function useGoalStudy(enabled = true) {
   const project = useUIStore(s => s.currentProject)
   const qc = useQueryClient()
-  const { study, running, isPending: studyPending } = useHubStudy()
+  const { study, running, isPending: studyPending } = useHubStudy(enabled)
   const { template, isPending: templatePending, isError: templateError,
-    refetch: refetchTemplate } = useHubTemplate()
-  const ready = !studyPending && !templatePending
+    refetch: refetchTemplate } = useHubTemplate(enabled)
+  const ready = enabled && !studyPending && !templatePending
   const { readiness } = useHubReadiness(template, running, ready)
-  const { data: solverConfig } = useHubSolverConfig()
-  const { archetype, goal, isError: goalError } = useReliabilityGoal()
+  const { data: solverConfig } = useHubSolverConfig(enabled)
+  const { archetype, goal, isError: goalError } = useReliabilityGoal(enabled)
   const [blocked, setBlocked] = useState<string | null>(null)
 
   // Until the goal is read, the site type the rules below depend on is not

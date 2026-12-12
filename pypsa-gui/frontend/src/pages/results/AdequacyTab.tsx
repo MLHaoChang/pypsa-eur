@@ -92,8 +92,8 @@ export default function AdequacyTab() {
           Reliability targets, screening, the cost-vs-availability frontier,
           sequential Monte Carlo, the planning loops that couple them, and the
           Energy Hub reference-design study that packages an archetype into one
-          report. The engines answer different questions about the same system —
-          where they disagree is the diagnostic, not a bug.
+          report. The engines answer different questions about the same system.
+          Where they disagree is the diagnostic, not a bug.
         </p>
       </header>
 
@@ -110,7 +110,7 @@ export default function AdequacyTab() {
           <button type="button" data-testid="adequacy-no-target-goal"
             className="font-medium text-link underline underline-offset-2"
             onClick={openReliabilityGoal}>reliability goal ›</button>{' '}
-          and re-solve to get one — or run the screening or the frontier below,
+          and re-solve to get one. Or run the screening or the frontier below,
           neither of which needs a target to say something useful about this
           network.
         </p>

@@ -11,7 +11,10 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import ts from 'typescript'
-import { describe, expect, it } from 'vitest'
+import { createElement } from 'react'
+import { cleanup, render } from '@testing-library/react'
+import { afterEach, describe, expect, it } from 'vitest'
+import { StepPeriodEconomics } from './pages/modelHorizon/StepPeriodEconomics'
 import { escapeRe, NAME_EDGE, NAME_END, snakeNameRule, word } from './catalogue/modelNameRule'
 
 const SRC = path.resolve(__dirname)
@@ -292,46 +295,7 @@ const read = (rel: string) => fs.readFileSync(path.join(SRC, rel), 'utf8')
  * The allow rows, pinned as an exact key set. A new row needs this list
  * changed too, in review; a row removed from the JSON is removed here.
  */
-const PINNED_ALLOW_KEYS = [
-  'pages/SolverSettings.tsx|p_nom',
-  'pages/SolverSettings.tsx|committable=',
-  'pages/SolverSettings.tsx|co2_emissions',
-  'pages/SolverSettings.tsx|carrier',
-  'pages/SolverSettings.tsx|marginal_cost',
-  'pages/SolverSettings.tsx|sub_network',
-  'pages/SolverSettings.tsx|p_set',
-  'pages/SolverSettings.tsx|p_max_pu',
-  'pages/modelHorizon/StepPeriodEconomics.tsx|discount_rate',
-  'pages/modelHorizon/StepPeriodEconomics.tsx|overnight_cost',
-  'pages/modelHorizon/StepPeriodEconomics.tsx|p_nom',
-  'pages/modelHorizon/StepPeriodEconomics.tsx|build_year',
-  'pages/results/AggregatedOverview.tsx|marginal_cost',
-  'pages/results/CapacityExpansion.tsx|overnight_cost',
-  'pages/results/CapacityExpansion.tsx|build_year',
-  'pages/results/CapacityExpansion.tsx|capital_cost',
-  'pages/results/Curtailment.tsx|p_max_pu',
-  'pages/results/Economics.tsx|marginal_cost',
-  'pages/results/Economics.tsx|capital_cost',
-  'pages/results/Economics.tsx|fom_cost',
-  'pages/results/Economics.tsx|overnight_cost',
-  'pages/results/LoadFlow.tsx|co2_emissions',
-  'pages/results/LoadFlow.tsx|s_nom',
-  'pages/results/LoadFlow.tsx|p_nom',
-  'pages/results/LoadFlow.tsx|start_up_cost',
-  'pages/results/LoadFlow.tsx|shut_down_cost',
-  'pages/results/LoadFlow.tsx|min_up_time',
-  'pages/results/LoadFlow.tsx|v_nom',
-  'pages/results/LoadFlow.tsx|curtailment_cost',
-  'pages/results/LoadFlow.tsx|MC',
-  'pages/results/StorageCycling.tsx|max_hours',
-  'utils/decisionVocabulary.ts|p_nom',
-  'utils/decisionVocabulary.ts|max_hours',
-  'utils/decisionVocabulary.ts|efficiency_store',
-  'utils/decisionVocabulary.ts|efficiency_dispatch',
-  'utils/decisionVocabulary.ts|grid_import',
-  'utils/decisionVocabulary.ts|p_set',
-  'utils/decisionVocabulary.ts|eh_role',
-]
+const PINNED_ALLOW_KEYS: string[] = []
 
 describe('UI copy guard: what it reads', () => {
   it('scans every .ts/.tsx under src/ except the pinned exclusions (exact set, against a filesystem walk)', () => {
@@ -477,10 +441,6 @@ describe('UI copy guard: the allowlist', () => {
     }
   })
 
-  it('the "MC" row spells out what MC stands for', () => {
-    const mc = ALLOW.find((r) => r.text === 'MC')
-    expect(mc?.reason).toMatch(/marginal cost/)
-  })
 })
 
 // The two whole-repo scans read every file under src/ and take ~4 s on a
@@ -596,5 +556,78 @@ describe('UI copy guard: solver output names (EC06-GEN-1)', () => {
   })
   it('both surfaces are scanned', () => {
     for (const file of OUTPUT_SURFACES) expect(scannedFiles()).toContain(file)
+  })
+})
+
+// ---------------------------------------------------------------------------
+// The rendered scan (template-e2e 53). The source scan above cannot see a name
+// built at run time or text a component assembles; this one reads what a panel
+// puts in the DOM: every text node and every copy attribute, run through the
+// same rules by wrapping each string as a one-line source file.
+// ---------------------------------------------------------------------------
+
+const RENDERED_ATTRS = [...COPY_ATTRS]
+
+/** The strings a rendered tree shows the user, with whether each sits inside <code>. */
+export function renderedStrings(root: HTMLElement): { text: string; inCode: boolean }[] {
+  const out: { text: string; inCode: boolean }[] = []
+  const walker = root.ownerDocument.createTreeWalker(root, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT)
+  for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+    if (n.nodeType === Node.TEXT_NODE) {
+      const text = (n.textContent ?? '').trim()
+      if (text) out.push({ text, inCode: !!(n.parentElement && n.parentElement.closest('code')) })
+    } else {
+      const el = n as HTMLElement
+      for (const a of RENDERED_ATTRS) {
+        const v = el.getAttribute(a)
+        if (v && v.trim()) out.push({ text: v, inCode: false })
+      }
+      if (el.tagName === 'INPUT') {
+        const v = (el as HTMLInputElement).placeholder
+        if (v && !RENDERED_ATTRS.includes('placeholder')) out.push({ text: v, inCode: false })
+      }
+    }
+  }
+  return out
+}
+
+/** Findings for one rendered tree; the same rules as `findings`, applied to the DOM strings. */
+export function renderedFindings(root: HTMLElement, allow: AllowRow[] = [], names = rules()): string[] {
+  const hits = new Set<string>()
+  for (const s of renderedStrings(root)) {
+    // A ". " lead makes every string a two-word literal, which the scan reads as copy.
+    const lit = JSON.stringify(`. ${s.text}`)
+    const src = s.inCode ? `export const a = <code>{${lit}}</code>` : `export const a = ${lit}`
+    for (const h of findings('rendered.tsx', src, allow, names)) hits.add(h.replace(/^rendered\.tsx:\d+ {2}/, '').replace(/ in ".*$/, ` in "${s.text.trim().slice(0, 80)}"`))
+  }
+  return [...hits]
+}
+
+describe('UI copy guard: the rendered scan', () => {
+  afterEach(() => cleanup())
+  const noop = () => {}
+  const props = {
+    periods: [2026, 2030], periodWeightings: [{ years: 4, objective: 4 }, { years: 5, objective: 5 }],
+    noPeriodsFallback: null, refPeriod: 2026, autoDiscountOn: true, discountRate: 0.05, inflationRate: 0.02,
+    bulkYears: '', onBulkYearsChange: noop, onApplyBulkYears: noop, applyBulkYearsPending: false,
+    bulkObjective: '', onBulkObjectiveChange: noop, onApplyBulkObjective: noop, applyBulkObjectivePending: false,
+    autoDiscountChecked: true, onAutoDiscountChange: noop, onPeriodColChange: noop, updatePeriodColPending: false,
+    loadCarriers: [{ key: 'AC', label: 'Electricity' }], loadScalersByCarrier: {}, legacyLoadScalers: {},
+    onLoadScalerChange: noop, loadScalerPending: false, loadGrowthPctPerYear: {}, loadGrowthBaseYear: 2026,
+    loadScalersDerived: {}, onLoadGrowthChange: noop, onLoadGrowthBaseYearChange: noop, loadGrowthPending: false,
+    loadGrowthError: null, capexBudgetPerPeriod: {}, onCapexBudgetChange: noop, capexBudgetPending: false,
+  }
+
+  it('a raw name in a rendered text node, attribute or <code> is a finding; plain words are not', () => {
+    const el = document.createElement('div')
+    el.innerHTML = '<p title="Set p_nom first">Plain words</p><code>carrier</code><span>Run the study</span>'
+    const hit = renderedFindings(el, [], nameRules({ model: ['p_nom', 'carrier'], template: ['it_load'], library: ['ipp_da_base'] }))
+    expect(hit).toEqual(['model name: "p_nom" in "Set p_nom first"', 'model name (in <code>): "carrier" in "carrier"'])
+  })
+
+  it('the Period economics panel renders no raw name, id or ticket number', () => {
+    const { container } = render(createElement(StepPeriodEconomics, props))
+    expect(renderedStrings(container).length).toBeGreaterThan(10)
+    expect(renderedFindings(container)).toEqual([])
   })
 })

@@ -65,6 +65,7 @@ def test_the_stronger_postconditions_match_the_outcome_sets():
         | outcomes.STORE_TOOLS
         | outcomes.CAMPUS_FILE_TOOLS
         | outcomes.UPLOAD_EXPORT_TOOLS
+        | outcomes.DERIVED_EXPORT_TOOLS
         | outcomes.GRID_CODE_TOOLS
         | outcomes.GRIDSPINE_TOOLS
         | outcomes.CAMPUS_JOB_TOOLS

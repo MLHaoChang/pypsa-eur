@@ -20,19 +20,19 @@ import type { MaturityClass, LedgerStatus, VerdictClass, Engine, ValueStreamsBas
 export interface VocabEntry { label: string; unit?: string; technical: string; note?: string }
 
 export const VOCAB: Record<string, VocabEntry> = {
-  battery_power: { label: 'Battery power', unit: 'MW', technical: 'p_nom (StorageUnit)' },
-  battery_hours: { label: 'Hours of storage', unit: 'h', technical: 'max_hours (StorageUnit)', note: 'Battery energy (MWh) is power × hours of storage.' },
-  battery_energy: { label: 'Battery energy', unit: 'MWh', technical: 'p_nom × max_hours (StorageUnit)' },
+  battery_power: { label: 'Battery power', unit: 'MW', technical: 'Storage power capacity' },
+  battery_hours: { label: 'Hours of storage', unit: 'h', technical: 'Storage duration', note: 'Battery energy (MWh) is power × hours of storage.' },
+  battery_energy: { label: 'Battery energy', unit: 'MWh', technical: 'Storage power × duration' },
   availability_profile: { label: 'Availability profile', unit: 'share of capacity', technical: 'p_max_pu' },
   upfront_cost: { label: 'Upfront cost', unit: 'EUR/kW or EUR/kWh', technical: 'overnight_cost', note: 'The guided flow never asks for an annuity.' },
   yearly_fixed_cost: { label: 'Yearly fixed cost', unit: 'EUR/kW/yr', technical: 'fom_cost' },
   running_cost: { label: 'Running cost', unit: 'EUR/MWh', technical: 'marginal_cost' },
   lifetime: { label: 'Lifetime', unit: 'years', technical: 'lifetime' },
   discount_rate: { label: 'Discount rate (real)', unit: '%', technical: 'discount_rate', note: 'Real terms: inflation is taken out.' },
-  round_trip_efficiency: { label: 'Round-trip efficiency', unit: '%', technical: 'efficiency_store × efficiency_dispatch' },
-  connection_limit: { label: 'Grid connection limit', unit: 'MW', technical: 'p_nom on the import Link (eh_role = grid_import)' },
+  round_trip_efficiency: { label: 'Round-trip efficiency', unit: '%', technical: 'Charging × discharging efficiency' },
+  connection_limit: { label: 'Grid connection limit', unit: 'MW', technical: 'Capacity of the grid import link' },
   run: { label: 'Run the optimisation', technical: 'Run LOPF' },
-  annual_mwh: { label: 'Yearly consumption', unit: 'MWh/yr', technical: 'Σ loads_t.p_set' },
+  annual_mwh: { label: 'Yearly consumption', unit: 'MWh/yr', technical: 'Sum of the demand series' },
   zone: { label: 'Country or grid zone', technical: 'Bus.country' },
   year: { label: 'Year modelled', technical: 'snapshots (8760 hours of one non-leap year)' },
   latitude: { label: 'Latitude (for the PV profile)', unit: '°', technical: 'synthetic PV profile' },
@@ -192,7 +192,7 @@ export const BASIS_SENTENCE = 'Real terms, before tax, without subsidy'
 /** Headline KPIs: plain words first, the technical term as a subtitle (gate S8 BC-S8-3). */
 export const KPI_LABELS: Record<string, { label: string; technical: string }> = {
   battery_npv: { label: 'Value of the battery today', technical: 'Battery NPV (net present value)' },
-  battery_p_nom_mw: { label: 'Battery power', technical: 'p_nom (StorageUnit)' },
+  battery_p_nom_mw: { label: 'Battery power', technical: 'Storage power capacity' },
   battery_payback_simple: { label: 'Years to pay back the battery', technical: 'simple payback' },
 }
 

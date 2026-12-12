@@ -3,14 +3,20 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import NotSolved, { isNotSolvedRefusal, NotSolvedRefusal } from './NotSolved'
 import { useUIStore } from '../../store/uiStore'
 
-const flow = vi.hoisted(() => ({ hasStudy: true, stale: [] as string[] }))
+const flow = vi.hoisted(() => ({ hasStudy: true, stale: [] as string[], noLocation: false }))
+const MESSAGE = 'The site has no location: set its latitude and longitude before running.'
+vi.mock('../../hooks/useSiteLocationGate', () => ({
+  SITE_LOCATION_CODE: 'site_location_missing',
+  useSiteLocationGate: () => ({ missing: flow.noLocation, message: flow.noLocation ? MESSAGE : null }),
+}))
+vi.mock('../../layout/flowNavigation', () => ({ openSiteAnchor: vi.fn() }))
 vi.mock('../../hooks/useVerdictStudyEntry', () => ({ useVerdictStudyEntry: () => ({ hasStudy: flow.hasStudy }) }))
 vi.mock('../../hooks/useStaleRunKinds', () => ({ useStaleRunKinds: () => flow.stale }))
 
 // The out-of-date state has its own test (resultsOutOfDate.test.tsx); here the run has not gone out of date.
 vi.mock('../../hooks/useResultsOutOfDate', () => ({ useResultsOutOfDate: () => false }))
 
-afterEach(cleanup)
+afterEach(() => { cleanup(); flow.noLocation = false })
 
 describe('NotSolved — a result tab before the solve (UX template audit H2)', () => {
   it('says what is missing and why, with no header instructions', () => {
@@ -25,6 +31,20 @@ describe('NotSolved — a result tab before the solve (UX template audit H2)', (
     render(<NotSolved what="Prices" />)
     fireEvent.click(screen.getByRole('button', { name: 'Run the solve' }))
     expect(useUIStore.getState().runSolveRequest).toBe(before + 1)
+  })
+
+  it('an unlocated project: the run is disabled, the shared reason shows, and its link opens the site coordinates', async () => {
+    flow.noLocation = true
+    const before = useUIStore.getState().runSolveRequest
+    render(<NotSolved what="Prices" />)
+    const run = screen.getByRole('button', { name: 'Run the solve' }) as HTMLButtonElement
+    expect(run.disabled).toBe(true)
+    fireEvent.click(run)
+    expect(useUIStore.getState().runSolveRequest).toBe(before)
+    expect(screen.getByText(MESSAGE)).toBeTruthy()
+    const { openSiteAnchor } = await import('../../layout/flowNavigation')
+    fireEvent.click(screen.getByRole('button', { name: /Set latitude and longitude/ }))
+    expect(openSiteAnchor).toHaveBeenCalled()
   })
 
   it('warns in Guided, and only there, that solving makes a finished study out of date (UX review N4)', () => {

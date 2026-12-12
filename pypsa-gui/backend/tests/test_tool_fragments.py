@@ -726,7 +726,6 @@ def test_every_proxy_reaches_chat_tools_at_call_time(monkeypatch):
 # helper outside this list, or a proxy aimed at another helper (which
 # `_proxies` skips), fails here rather than only in the lock and ACL tests.
 PROXIES = {
-    "report_templates": [],
     "emt_judgment": ["_campus_route"],
     "lv08_bcampus": [
         "_acting",
@@ -751,16 +750,8 @@ PROXIES = {
         "get_adequacy_results",
         "get_asset_health",
     ],
-    "energization": [],
-    "report_variants": [],
-    "study_chain_gate": [],
-    "grid_compliance": [],
-    "time_base_fidelity": [],
-    "multi_objective_front": [],
-    "expert_catalogue": [],
     "explanation": ["get_asset_results", "get_results"],
     "ui_control": ["_acting"],
-    "campus_control_strategy": [],
     "asset_results": ["_save_agent_export"],
 }
 
@@ -781,8 +772,11 @@ def test_every_dispatcher_fragments_proxies_are_pinned():
         )
         for stem, mod in F.discover(F.DISPATCH_PACKAGE).items()
     }
-    assert helpers == PROXIES
-    assert {stem: sorted(found.get(stem, [])) for stem in PROXIES} == PROXIES
+    # A fragment with no helper or proxy is not listed: adding one edits no shared table.
+    assert {stem: names for stem, names in helpers.items() if names} == PROXIES
+    assert {stem: sorted(names) for stem, names in found.items()} == {
+        stem: names for stem, names in PROXIES.items() if names
+    }
 
 
 def test_the_adequacy_tables_are_read_from_chat_tools_at_call_time(monkeypatch):
@@ -898,24 +892,6 @@ def _dispatcher_stems():
 
 def test_the_circular_import_cases_are_exactly_the_discovered_fragments():
     stems = _dispatcher_stems()
-    assert stems == [
-        "adequacy_studies",
-        "asset_results",
-        "campus_control_strategy",
-        "campus_electrical",
-        "emt_judgment",
-        "energization",
-        "expert_catalogue",
-        "explanation",
-        "grid_compliance",
-        "lv08_bcampus",
-        "multi_objective_front",
-        "report_templates",
-        "report_variants",
-        "study_chain_gate",
-        "time_base_fidelity",
-        "ui_control",
-    ]
     assert stems == sorted(F.discover(F.DISPATCH_PACKAGE))
 
 
