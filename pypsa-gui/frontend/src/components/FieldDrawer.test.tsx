@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import type { ReactElement } from 'react'
 import { useUIStore } from '../store/uiStore'
 import { FieldDrawer } from './FieldDrawer'
+import { FlowReturnButton } from '../layout/FlowReturnButton'
 import { openFlowTargetInPlace, returnToOrigin } from '../layout/flowNavigation'
 import { useGuideStore } from '../catalogue/guideStore'
 import * as catalogueApi from '../catalogue/api'
@@ -63,6 +64,14 @@ describe('FieldDrawer', () => {
     act(() => returnToOrigin())
     expect(useUIStore.getState().uiMode).toBe('guided')
     expect(useUIStore.getState().fieldDrawer).toMatchObject(target)
+  })
+
+  it('"Also in Expert ›" keeps the Back pill once the cold Expert view has settled (template-e2e 38)', async () => {
+    render(<><FieldDrawer>{() => <p>editor</p>}</FieldDrawer><FlowReturnButton /></>)
+    act(() => openFlowTargetInPlace(target))
+    fireEvent.click(screen.getByTestId('field-drawer-expert'))
+    await new Promise(r => setTimeout(r, 100))
+    expect(screen.getByTestId('flow-return').textContent).toContain('Back to Connection & grid')
   })
 
   it('"Also in Expert ›" opens the edit form at the field, for any asset class', () => {
