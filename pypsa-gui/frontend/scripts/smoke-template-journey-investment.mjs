@@ -153,7 +153,9 @@ try {
   // basis under the site-today sentence, the island-relaxed baseline under the counterfactual notes.
   const cf = report.sections?.project?.payload?.counterfactual ?? {}
   const statedNow = { 'counterfactual_basis:site_today': cf.counterfactual_basis === 'site_today',
-    baseline_island_rows_relaxed: Array.isArray(cf.notes) && cf.notes.length > 0 }
+    baseline_island_rows_relaxed: Array.isArray(cf.notes) && cf.notes.length > 0,
+    counterfactual_no_plant: cf.no_load_basis === 'no_plant',
+    counterfactual_existing_only: cf.no_load_basis === 'existing_only' }
   const stated = f => keys.stated.includes(f) && statedNow[f] === true
   const unworded = flags.filter(f => !stated(f) && !keys.worded.includes(f.split(':')[0]))
   assert.deepEqual(unworded, [], 'Every data-centre flag has words in projectFlagWords')

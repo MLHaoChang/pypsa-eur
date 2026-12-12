@@ -72,6 +72,8 @@
   ],
   "stated": [
     "baseline_island_rows_relaxed",
-    "counterfactual_basis:site_today"
+    "counterfactual_basis:site_today",
+    "counterfactual_no_plant",
+    "counterfactual_existing_only"
   ]
 }

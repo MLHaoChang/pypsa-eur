@@ -214,6 +214,7 @@ from services.commercial import contracts as _K
 from services.commercial import lp_bindings as _lp
 from services.commercial import participants as P
 from services.commercial.lp_bindings import same_party
+from services.finance import baseline_text as _baseline_text
 from services.finance.case import (
     CONTRACT_CLASS, DEGRADATION_SOURCE, UPFRONT_FROM_CAPITAL_COST, AssetFinance, AssetPart,
     ExtraOwnerAsset, FinanceCase, FinanceRefused, LpBasis, ProductShortfall, StorageYear, Template,
@@ -736,6 +737,30 @@ def _site_loads(n, parsed, sides) -> list[str]:
     electric = _lp._electric_bus_test(n, parsed)
     return [str(ld) for ld in n.loads.index
             if str(n.loads.at[ld, "bus"]) in sides.site and electric(str(n.loads.at[ld, "bus"]))]
+
+
+#: The flags `_no_load_flag` adds; `_canon` leaves them out of the case hash.
+_NO_LOAD_FLAGS = frozenset(_baseline_text.NO_LOAD_BASIS)
+#: The supply rows a site-today baseline can keep (template-e2e 64).
+_SUPPLY_COMPONENTS = ("Generator", "StorageUnit", "Store")
+
+
+def _no_load_flag(n, plan=None) -> str | None:
+    """A plant with no Load has no energy bill to compare with (owner decision
+    TRIAGE-1201, template-e2e 64); the same rule as the registry's `no_load`
+    (`flow_scope.no_load_plant`: the network has no Load). It is compared with
+    no plant: on the analytic basis, and on the site-today basis when the
+    baseline keeps no supply asset. A baseline that keeps one (an owned
+    existing row, or an extendable row at a size above zero) is compared with
+    the existing equipment only. None for a network with a Load."""
+    if not n.loads.empty:
+        return None
+    # `plan.fixed` holds every owned extendable row at its kept size, so a removed
+    # build with a size kept above zero is counted here too.
+    if plan is not None and (any(c in _SUPPLY_COMPONENTS for c, _ in plan.kept)
+                             or any(c in _SUPPLY_COMPONENTS and k > 0.0 for c, _, k in plan.fixed)):
+        return "counterfactual_existing_only"
+    return "counterfactual_no_plant"
 
 
 def _later_build_year(n, comp: str, name: str, first) -> tuple[int, float] | None:
@@ -2587,6 +2612,9 @@ def _build_finance_case(n, cfg, fin, *, result_df, lost_load=None,
             cf_lines, avoided, cf_hash = _counterfactual(n, cfg, parsed, sides, inputs, vf,
                                                          accs, actual, owned, contracts,
                                                          lost_load, base_year, flags, fin=fin)
+        no_load = _no_load_flag(n, baseline.plan if baseline is not None else None)
+        if no_load:
+            flags.append(no_load)
 
     # Grid-to-process 11: the lost product behind the `lost_production` lines,
     # on both sides of a site-today comparison.
@@ -2763,6 +2791,10 @@ def _canon(o):
             # case keeps its hash; stated, the report re-runs to state its figures.
             if o.inputs.island_outage is None and isinstance(out.get("inputs"), dict):
                 out["inputs"].pop("island_outage", None)
+            # template-e2e 64: the no-load flags only choose the report's words, so a
+            # no-load plant's case keeps its hash and its stored reports stay current.
+            if isinstance(out.get("flags"), list):
+                out["flags"] = [f for f in out["flags"] if f not in _NO_LOAD_FLAGS]
         # Walk 03 case B: an asset without a terminal-only life keeps its hash.
         if isinstance(o, AssetFinance) and o.terminal_lifetime_years is None:
             del out["terminal_lifetime_years"]

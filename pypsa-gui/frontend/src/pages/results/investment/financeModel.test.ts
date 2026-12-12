@@ -441,6 +441,19 @@ describe('the data-centre case flags in plain words (IBA-02)', () => {
       counterfactual: { basis: 'compared with an analytic baseline', counterfactual_basis: 'analytic' } } } } } as never
     expect(statedFlags(analytic)).toEqual(new Set())
   })
+  it('skips a no-load flag only when the counterfactual states it (template-e2e 64)', () => {
+    const withBasis = (v: unknown) => ({ sections: { project: { status: 'ok', payload: { counterfactual: {
+      basis: 'compared with no plant', counterfactual_basis: 'analytic', no_load_basis: v } } } } }) as never
+    expect(statedFlags(withBasis('no_plant'))).toEqual(new Set(['counterfactual_no_plant']))
+    expect(statedFlags(withBasis('existing_only'))).toEqual(new Set(['counterfactual_existing_only']))
+    expect(projectFlagWords(['counterfactual_no_plant'], statedFlags(withBasis('no_plant')))).toEqual([])
+    // Not served, or served as the other one: the flag is still caught as a line.
+    expect(projectFlagWords(['counterfactual_no_plant'])).toEqual([UNDESCRIBED_FLAG])
+    expect(projectFlagWords(['counterfactual_no_plant'], statedFlags(withBasis(null)))).toEqual([UNDESCRIBED_FLAG])
+    expect(projectFlagWords(['counterfactual_no_plant'], statedFlags(withBasis('existing_only'))))
+      .toEqual([UNDESCRIBED_FLAG])
+    expect(statedFlags(withBasis('constructor'))).toEqual(new Set())
+  })
   it('words the IRR sign check on each cash-flow stream (DC chain 04)', () => {
     const streams = ['project_pre_tax', 'project_post_tax', 'equity_pre_tax', 'equity_post_tax']
     expect(projectFlagWords(streams.map(s => `${s}:irr_multiple_sign_changes`))).toEqual([
@@ -477,7 +490,8 @@ describe('the data-centre case flags in plain words (IBA-02)', () => {
   it('keeps the handled flag keys and projectFlagKeys.json the same set', () => {
     expect(new Set(projectFlagKeys.worded)).toEqual(PROJECT_FLAG_KEYS)
     expect(projectFlagKeys.worded).toHaveLength(PROJECT_FLAG_KEYS.size)
-    expect(projectFlagKeys.stated).toEqual(['baseline_island_rows_relaxed', 'counterfactual_basis:site_today'])
+    expect(projectFlagKeys.stated).toEqual(['baseline_island_rows_relaxed', 'counterfactual_basis:site_today',
+                                            'counterfactual_no_plant', 'counterfactual_existing_only'])
   })
 })
 

@@ -581,7 +581,21 @@ BASIS_TEXT = {
                             "without the island requirements)",
     "analytic": "compared with the same site's bill, commodity and connection lines without "
                 "the owner's assets (analytic basis: existing assets not re-dispatched)",
+    # A plant with no load: no bill to compare with (owner decision TRIAGE-1201,
+    # template-e2e 64). The words are pinned with the panel's in
+    # frontend/src/pages/results/investment/comparedWith.json.
+    "no_plant": "compared with no plant",
+    "existing_only": "compared with the existing equipment only",
 }
+
+
+
+def _basis_key(flags, site_today: bool) -> str:
+    """The BASIS_TEXT key of a counterfactual with a load: site today (without
+    island capability when its island rows were relaxed), or analytic."""
+    if not site_today:
+        return "analytic"
+    return "site_today_no_island" if "baseline_island_rows_relaxed" in flags else "site_today"
 
 
 def _counterfactual_block(result, case) -> dict[str, Any]:
@@ -594,7 +608,9 @@ def _counterfactual_block(result, case) -> dict[str, Any]:
                          "the owner is the site party): incremental = total"}
     lines = [ln for t in case.counterfactual for ln in t.lines]
     site_today = "counterfactual_basis:site_today" in result.flags
-    from services.finance.baseline_text import flag_text
+    from services.finance.baseline_text import NO_LOAD_BASIS, flag_text
+
+    no_load = next((b for f, b in NO_LOAD_BASIS.items() if f in result.flags), None)
 
     return {
         "present": True,
@@ -602,8 +618,9 @@ def _counterfactual_block(result, case) -> dict[str, Any]:
         # decision 2026-10-15): the site as it stands today (a baseline
         # re-solve), or the analytic one (no re-dispatch).
         "counterfactual_basis": "site_today" if site_today else "analytic",
-        "basis": BASIS_TEXT[("site_today_no_island" if "baseline_island_rows_relaxed"
-                             in result.flags else "site_today") if site_today else "analytic"],
+        # A plant with no load (template-e2e 64): `no_plant` or `existing_only`; None otherwise.
+        "no_load_basis": no_load,
+        "basis": BASIS_TEXT[no_load or _basis_key(result.flags, site_today)],
         "notes": [t for t in (flag_text(f) for f in result.flags) if t],
         # The template starts: one per period, plus one at each listed CO2
         # price year inside a period's span (H2e sub-templates); `n_lines`

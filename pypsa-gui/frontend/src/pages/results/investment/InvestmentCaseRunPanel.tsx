@@ -8,9 +8,10 @@ import { useProjectRunLabel } from '../NotSolved'
 import { openSiteConnection } from '../../economics/SiteConnectionLink'
 import { openPanel } from '../openPanel'
 import {
-  BEFORE_RUN, comparedLine, COMPARES, couldNotFinish, NEED_ORDER, NEED_TEXT, NEEDS_LEAD, RUNNING, type Need,
+  beforeRunText, comparedLine, couldNotFinish, NEED_ORDER, NEED_TEXT, NEEDS_LEAD, RUNNING, type Need,
 } from './investmentCaseNeeds'
 import type { InvestmentCaseRun } from './useInvestmentCaseRun'
+import { useNoLoadPlant } from '../../../hooks/useVerdictStudyEntry'
 
 const OPEN: Record<Need, () => void> = {
   // The project's one run (C#04, C#19, DC-STUDY-RUN-1): the study in Guided with one, which the case
@@ -51,6 +52,7 @@ export default function InvestmentCaseRunPanel({ run, report, mode, known = [], 
 }) {
   const { running, starting, start, blocker } = run
   const runLabel = useProjectRunLabel()
+  const noLoad = useNoLoadPlant()
   const busy = running || starting
   // A need another read states stays listed while a wait or "could not
   // finish" line shows too (GK B3 4 on #1761): it is still missing.
@@ -78,9 +80,9 @@ export default function InvestmentCaseRunPanel({ run, report, mode, known = [], 
       ) : blocker?.kind === 'unknown' ? (
         <p className="text-danger" data-testid="ic-error">{couldNotFinish(mode, blocker.detail, blocker.internal)}</p>
       ) : needs.length > 0 || running ? null : report ? (
-        <p data-testid="ic-compared">{comparedLine(report)}</p>
+        <p data-testid="ic-compared">{comparedLine(report, noLoad)}</p>
       ) : report === null && run.loaded ? (
-        <p className="text-muted" data-testid="ic-not-run">{notRunText ?? (stateShown ? COMPARES : BEFORE_RUN)}</p>
+        <p className="text-muted" data-testid="ic-not-run">{notRunText ?? beforeRunText(noLoad, stateShown)}</p>
       ) : null}
       <button type="button" data-testid="ic-run" disabled={busy || disabled}
               className="px-2 py-1 rounded bg-accent text-on-accent disabled:opacity-50"
