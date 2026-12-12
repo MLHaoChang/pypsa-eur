@@ -1,3 +1,4 @@
+import contextlib
 import logging
 import logging.handlers
 import math
@@ -635,6 +636,51 @@ def _revision_or_none(network) -> int | None:
     return None
 
 
+def plan_uc(network, config, solver_options: dict, phase=lambda _msg: None, *,
+            solver_name: str | None = None) -> tuple[dict, dict]:
+    """The unit-commitment part of a planning solve, built once for `run_simulation` and the sizing loop's inner
+    solve (DC study chain 25, GK A U1): `(solver_options, process_uc_kwargs)`.
+
+    `solver_options` gains the MIP knobs (`mip_gap`, `mip_time_limit_s`) when a generator or link is committable;
+    `process_uc_kwargs` are the process units' planning keywords (`process_uc.planning_uc_kwargs`). A linearised
+    keyword on a modular committable unit is refused. The plain mode's relax (`process_uc.relax_for_plan`) and
+    the island's keywords (`full_solve_uc`) are the caller's, around its solve. `solver_name` is the solver the
+    knobs are mapped for (default the project's)."""
+    opts = solver_options
+    gens, links = _process_uc.committable_counts(network)
+    if gens or links:
+        # MIP knobs: only relevant when a unit is committable (the LP otherwise has no integer variables and the
+        # solver ignores mip_gap / time_limit). Same dispatcher pattern as presolve.
+        opts = _resolve_mip_kwargs(solver_name or config.solver_name, getattr(config, "mip_gap", 0.01),
+                                   getattr(config, "mip_time_limit_s", 0), opts)
+        phase(f"Unit commitment active: {gens} committable generator(s), {links} committable link(s), "
+              f"MIP gap {getattr(config, 'mip_gap', 0.01):.3g}"
+              + (f", time limit {int(getattr(config, 'mip_time_limit_s', 0))}s"
+                 if getattr(config, "mip_time_limit_s", 0) > 0 else ""))
+    # Process units (grid-to-process ticket 03): linearised UC in planning, unless `process_uc` keeps the plan
+    # binary. Nothing is written to the network; `{}` without a committable process unit.
+    proc = _process_uc.planning_uc_kwargs(network, config)
+    note = _process_uc.planning_uc_note(network, config)
+    if note:
+        phase(note)
+    _process_uc.refuse_linearised_modular(network, dict(proc))
+    return opts, proc
+
+
+@contextlib.contextmanager
+def full_solve_uc(network, config, process_uc_kwargs: dict, phase=lambda _msg: None):
+    """The UC keywords of one full-horizon solve: the island's fixed gensets (campus island I2c, committed for
+    this solve and restored after it) merged with `process_uc_kwargs`; both only set
+    linearized_unit_commitment=True, passed once. A modular committable unit was refused already (`plan_uc`, and
+    the island's inside `island.solve_uc`)."""
+    with _island_solve_uc(network, config) as island_kw:
+        uc_kwargs = _process_uc.merge_uc_kwargs(island_kw, process_uc_kwargs)
+        relaxed = _process_uc.island_relaxes_binary_note(network, config, island_kw)
+        if relaxed:
+            phase(relaxed)
+        yield uc_kwargs
+
+
 def build_lp_chain(network, config, log_queue):
     """The extra_functionality chain of a project solve: user code, then every LP wrap in order (objective
     scale last). `run_simulation` and the AS-06 sizing loop both build their LP from it, so the two cannot
@@ -1191,38 +1237,13 @@ def run_simulation(
                 if merged_solver_options != (config.solver_options or {}):
                     phase(f"Presolve: {'on' if config.presolve_enabled else 'off'} "
                           f"(solver={config.solver_name})")
-                # MIP knobs — only relevant when at least one generator or
-                # link is committable (the LP otherwise has no integer
-                # variables and the solver ignores mip_gap / time_limit). Same
-                # dispatcher pattern as presolve.
-                _n_cmt_gens, _n_cmt_links = _process_uc.committable_counts(network)
-                has_committable = bool(_n_cmt_gens or _n_cmt_links)
-                if has_committable:
-                    merged_solver_options = _resolve_mip_kwargs(
-                        config.solver_name,
-                        getattr(config, "mip_gap", 0.01),
-                        getattr(config, "mip_time_limit_s", 0),
-                        merged_solver_options,
-                    )
-                    phase(
-                        f"Unit commitment active: {_n_cmt_gens} committable generator(s), "
-                        f"{_n_cmt_links} committable link(s), MIP gap {getattr(config, 'mip_gap', 0.01):.3g}"
-                        + (f", time limit {int(getattr(config, 'mip_time_limit_s', 0))}s"
-                           if getattr(config, 'mip_time_limit_s', 0) > 0 else "")
-                    )
-                # Process units (grid-to-process ticket 03): linearised UC in
-                # planning, unless `process_uc` keeps the plan binary. Nothing
-                # is written to the network; `{}` without a committable
-                # process unit, so every other network solves as before.
-                proc_uc_kwargs = _process_uc.planning_uc_kwargs(network, config)
-                _proc_note = _process_uc.planning_uc_note(network, config)
-                if _proc_note:
-                    phase(_proc_note)
-                # The UC keywords the plan actually solved with (the full
-                # branch adds the island's); the binary check runs after a
-                # linearised plan, or a plain one on the year base.
+                # MIP knobs and the process units' planning keywords (`plan_uc`, one
+                # construction with the sizing loop's inner solve: DC chain 25). The
+                # UC keywords the plan actually solved with (the full branch adds the
+                # island's); the binary check runs after a linearised plan, or a
+                # plain one on the year base.
+                merged_solver_options, proc_uc_kwargs = plan_uc(network, config, merged_solver_options, phase)
                 plan_uc_kwargs = dict(proc_uc_kwargs)
-                _process_uc.refuse_linearised_modular(network, plan_uc_kwargs)
                 _uc_mode = _process_uc.planning_uc_mode(network, config)
                 _plain = _uc_mode == "plain"
                 # Solve-strategy dispatch. Three modes share the same lifecycle
@@ -1497,16 +1518,8 @@ def run_simulation(
                         # committed for this solve and restored after it.
                         # The process units' keyword composes with it: both
                         # only set linearized_unit_commitment=True, passed once.
-                        with _island_solve_uc(network, config) as island_uc_kwargs:
-                            uc_kwargs = _process_uc.merge_uc_kwargs(island_uc_kwargs,
-                                                                    proc_uc_kwargs)
+                        with full_solve_uc(network, config, proc_uc_kwargs, phase) as uc_kwargs:
                             plan_uc_kwargs = uc_kwargs
-                            # A modular committable unit was refused already: the process
-                            # units' keyword above, the island's inside _island_solve_uc.
-                            _relaxed = _process_uc.island_relaxes_binary_note(
-                                network, config, island_uc_kwargs)
-                            if _relaxed:
-                                phase(_relaxed)
                             status, condition = network.optimize(
                                 solver_name=config.solver_name,
                                 transmission_losses=tl_kwarg,

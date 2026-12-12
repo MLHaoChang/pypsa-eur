@@ -311,7 +311,9 @@ def test_committable_units_and_project_solver_options_are_named():
     n = _tiny()
     n.generators.loc["import", "committable"] = True
     lines = slr.basis_lines(_config(), n)
-    assert any(line.startswith("1 committable unit(s): solved as a MIP") and "representative-period joins" in line
+    # DC chain 25: the loop now commits as the project solve does (was "solved as a MIP with n.optimize's defaults").
+    assert any(line.startswith("1 committable unit(s): committed as the project solve commits them")
+               and "representative-period joins" in line
                for line in lines)
     assert not any("committable" in line for line in slr.basis_lines(_config(), _tiny()))
     out = run_sizing(_tiny(), _config(presolve_enabled=False), _inputs())
