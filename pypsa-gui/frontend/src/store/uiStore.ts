@@ -652,6 +652,9 @@ interface UIStore {
   workbookImportRequest: { file: File | null; id: number } | null
   /** A model file (or files) waiting in the model-import preview dialog. */
   modelImportRequest: { files: File[]; id: number } | null
+  /** project-io 05 S3: the sha of the model-import preview the assistant is asked
+   *  about, while that dialog is open; it rides in ui_context and raises the dock. */
+  modelImportAskSha: string | null
   /** A raw .nc/.xlsx/.m import replaced the loaded network and it belongs to no saved project yet: its file name. */
   unsavedNetwork: string | null
   // Multi-user edit lock (Task 14). `readOnly` is true when another user holds
@@ -843,6 +846,7 @@ interface UIStore {
   requestModelImport: (files: File[]) => void
   setUnsavedNetwork: (name: string | null) => void
   clearModelImportRequest: () => void
+  setModelImportAskSha: (sha: string | null) => void
   clearWorkbookImportRequest: () => void
   // Apply a derived lock state (from utils/lockState.lockStateFromAcquire).
   setLockState: (s: LockState) => void
@@ -938,6 +942,7 @@ export const useUIStore = create<UIStore>((set, get) => ({
   ioModalFormat: null,
   workbookImportRequest: null,
   modelImportRequest: null,
+  modelImportAskSha: null,
   unsavedNetwork: null,
   readOnly: false,
   lockHolderEmail: null,
@@ -1277,7 +1282,8 @@ export const useUIStore = create<UIStore>((set, get) => ({
   requestWorkbookImport: (file) => set(s => ({ workbookImportRequest: { file: file ?? null, id: (s.workbookImportRequest?.id ?? 0) + 1 } })),
   clearWorkbookImportRequest: () => set({ workbookImportRequest: null }),
   requestModelImport: (files) => set(s => ({ modelImportRequest: { files, id: (s.modelImportRequest?.id ?? 0) + 1 } })),
-  clearModelImportRequest: () => set({ modelImportRequest: null }),
+  clearModelImportRequest: () => set({ modelImportRequest: null, modelImportAskSha: null }),
+  setModelImportAskSha: (sha) => set({ modelImportAskSha: sha }),
   setUnsavedNetwork: (name) => set({ unsavedNetwork: name }),
   setLockState: (s) => set((state) => {
     const { readOnly, reason } = effectiveLockState(s.readOnly, state.solvingReadOnly, state.viewerReadOnly)

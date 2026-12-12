@@ -165,6 +165,7 @@ POST    /api/local-settings/reveal-log                                          
 DELETE  /api/mcp                                                                   -> mcp_delete_api_mcp_delete
 GET     /api/mcp                                                                   -> mcp_get_api_mcp_get
 POST    /api/mcp                                                                   -> mcp_post_api_mcp_post
+GET     /api/model-import/preview/{sha256}                                         -> read_preview_api_model_import_preview__sha256__get
 PATCH   /api/network/_bulk                                                         -> bulk_update_api_network__bulk_patch
 GET     /api/network/asset_costs                                                   -> get_asset_costs_api_network_asset_costs_get
 GET     /api/network/asset_schema/{component}                                      -> get_asset_schema_api_network_asset_schema__component__get

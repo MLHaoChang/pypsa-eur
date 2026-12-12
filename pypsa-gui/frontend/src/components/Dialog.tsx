@@ -27,6 +27,10 @@ interface DialogBaseProps extends Omit<HTMLAttributes<HTMLDivElement>, 'title' |
   dismissOnBackdrop?: boolean
   z?: number
   panelClassName?: string
+  /** A second region the focus trap takes in beside the panel (project-io 05 S3: the
+   *  assistant dock raised over the backdrop). Tab cycles the panel, then the region;
+   *  Escape with focus in the region calls its `onEscape`, not the dialog's `onClose`. */
+  alsoTrap?: { element: HTMLElement | null; onEscape: () => void } | null
 }
 
 // At least one of title / aria-label / aria-labelledby is required so a
@@ -48,9 +52,14 @@ export function Dialog({
   z = 9999,
   panelClassName = 'bg-bg rounded-xl shadow-2xl w-[420px] max-w-[95vw] overflow-hidden',
   className,
+  style,
+  alsoTrap = null,
   ...props
 }: DialogProps) {
   const panelRef = useRef<HTMLDivElement>(null)
+  // Read by the key handler, so a new region does not rebind it.
+  const alsoTrapRef = useRef(alsoTrap)
+  alsoTrapRef.current = alsoTrap
   const restoreRef = useRef<HTMLElement | null>(null)
   const titleId = useId()
 
@@ -122,22 +131,32 @@ export function Dialog({
   useEffect(() => {
     if (!open) return
     function onKeyDown(e: KeyboardEvent) {
+      const extra = alsoTrapRef.current?.element ?? null
+      const inExtra = !!extra && extra.contains(document.activeElement)
       if (e.key === 'Escape') {
         e.stopPropagation()
-        onClose()
+        if (inExtra) alsoTrapRef.current?.onEscape()
+        else onClose()
         return
       }
       if (e.key !== 'Tab') return
       const panel = panelRef.current
       if (!panel) return
-      const items = Array.from(panel.querySelectorAll<HTMLElement>(FOCUSABLE))
+      const items = [
+        ...Array.from(panel.querySelectorAll<HTMLElement>(FOCUSABLE)),
+        ...(extra ? Array.from(extra.querySelectorAll<HTMLElement>(FOCUSABLE)) : []),
+      ]
       if (items.length === 0) {
         e.preventDefault()
         return
       }
       const first = items[0]
       const last = items[items.length - 1]
-      if (e.shiftKey && document.activeElement === first) {
+      // With a second region, focus that left both (the page behind) comes back in.
+      if (extra && !panel.contains(document.activeElement) && !inExtra) {
+        e.preventDefault()
+        ;(e.shiftKey ? last : first).focus()
+      } else if (e.shiftKey && document.activeElement === first) {
         e.preventDefault()
         last.focus()
       } else if (!e.shiftKey && document.activeElement === last) {
@@ -154,7 +173,7 @@ export function Dialog({
   return (
     <div
       className={className ?? 'fixed inset-0 flex items-center justify-center'}
-      style={{ background: 'var(--scrim)', zIndex: z }}
+      style={{ background: 'var(--scrim)', zIndex: z, ...style }}
       onClick={e => {
         if (dismissOnBackdrop && e.target === e.currentTarget) onClose()
       }}
