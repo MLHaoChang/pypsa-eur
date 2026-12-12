@@ -1000,8 +1000,14 @@ def test_apply_against_a_manifest_that_is_not_a_record_is_a_409(hub, text):
 @pytest.mark.parametrize(
     "make, kind",
     [
-        (lambda: cst._unreadable(OSError("unreadable")), "control_strategy_input_unreadable"),
-        (lambda: cst._rerun_failed(RuntimeError("probe broke")), "control_strategy_rerun_failed"),
+        (
+            lambda: cst._unreadable(OSError("unreadable")),
+            "control_strategy_input_unreadable",
+        ),
+        (
+            lambda: cst._rerun_failed(RuntimeError("probe broke")),
+            "control_strategy_rerun_failed",
+        ),
     ],
 )
 def test_the_card_keeps_the_proposal_s_error_kind(hub, monkeypatch, make, kind):
@@ -1042,8 +1048,14 @@ def test_a_rerun_failure_is_logged(hub, monkeypatch, caplog):
 @pytest.mark.parametrize(
     "make, kind",
     [
-        (lambda: cst._unreadable(OSError("campus.yaml: unreadable")), "control_strategy_input_unreadable"),
-        (lambda: cst._rerun_failed(RuntimeError("probe broke")), "control_strategy_rerun_failed"),
+        (
+            lambda: cst._unreadable(OSError("campus.yaml: unreadable")),
+            "control_strategy_input_unreadable",
+        ),
+        (
+            lambda: cst._rerun_failed(RuntimeError("probe broke")),
+            "control_strategy_rerun_failed",
+        ),
     ],
 )
 def test_the_read_tool_carries_the_error_kind(monkeypatch, make, kind):
