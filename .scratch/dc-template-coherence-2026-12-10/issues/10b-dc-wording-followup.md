@@ -17,3 +17,15 @@ Left open after PRs #2600 (backend words) and the frontend-words PR. Each needs 
 - List: depreciation labels with raw asset ids, FMEA engine terms (`eh_stages.py`, held by te 42+12), formula hints (#2544), tax-equity share-bound messages, front x axis at zero EUE, `not_established` raw key.
 - Intent comparison names the gensets, not the fuel; a fuel-specific word needs the template's fuel from the backend.
 - Guided Grid plan tile shows two "Not run yet" pills after Run grid checks (UX nit from DC COH 04+19).
+
+## Progress
+
+Done: #2616 (readiness names cite TRGC numbers only under the trgc process), #2617 (tiny result values read as a bound), #2618 (one name for critical load share, PUE at design), the bundle wording slice (backend errors say "the three futures", "handoff" spelled one way), the SCR row (#2591).
+
+Filed with reasons, no code:
+- "Not run yet" twice on the Guided Grid plan tile: `Kpi` renders one pill; the second needs a live DC project after Run grid checks to find.
+- Tour counter "1/9" vs 10 sections: it counts the steps shown now, not sections; changing it is a design choice.
+- "Next: Goal" vs "Continue anyway": already one pattern in `NextSectionButton` ("Continue anyway: Goal").
+- financeModel label and run words: the issue names no strings (coordinator: no item).
+- Fold after 5 ("Pickup blocks"), "Calculation steps" and "Also set" help lines, depreciation labels with raw asset ids, formula hints (#2544), tax-equity share-bound messages, front x axis at zero EUE, `not_established` raw key: not located; need a concrete string from the owner or UX.
+- Dips and restarts in IT-load words: needs a project-kind field on `dips_restart` from the backend (new backend piece, not started).
