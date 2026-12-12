@@ -51,7 +51,8 @@ def get_study_chain_assumptions() -> dict:
 
 def get_fmeca(top: int | None = None) -> dict:
     from routers.results import get_fmeca as _h
-    from services.chat_tools import _report_project, _route
+    from services.chat_tools import _route
+    from services.study_chain.chat_scope import active_project
 
     top = FMECA_TOP_DEFAULT if top is None else top
     if (
@@ -67,7 +68,7 @@ def get_fmeca(top: int | None = None) -> dict:
                 f"{FMECA_TOP_MAX}, not {top!r}.",
             },
         )
-    _report_project()  # the active project's access check, as every project read runs it
+    active_project()  # the active project's access check, as every project read runs it
     try:
         out = _route(_h)
     except HTTPException as exc:

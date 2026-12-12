@@ -140,8 +140,8 @@ def test_each_tool_is_a_read_with_no_effect(tool):
 
     assert catalogue.safety_tier_for(tool) == "read"
     assert not effect_map.is_effect(tool, catalogue.safety_tier_for(tool))
-    assert tool in chat_tools.DISPATCHERS
-    params = inspect.signature(D.DISPATCHERS[tool]).parameters
+    assert inspect.unwrap(chat_tools.DISPATCHERS[tool]) is D.DISPATCHERS[tool]
+    params = inspect.signature(chat_tools.DISPATCHERS[tool]).parameters
     (schema,) = [t for t in catalogue.TOOLS if t["name"] == tool]
     assert set(params) == set(schema["input_schema"]["properties"])
 
@@ -154,7 +154,11 @@ def test_no_read_tool_reaches_a_write(rbd_network, monkeypatch, tool):
         raise AssertionError("a read tool wrote the project")
 
     monkeypatch.setattr(project_meta, "update_key", boom)
+    before = gate._disk(rbd_network["path"])
+    revision = getattr(rbd_network["ctx"], "revision", None)
     _result(rbd_network, tool)
+    assert gate._disk(rbd_network["path"]) == before
+    assert getattr(rbd_network["ctx"], "revision", None) == revision
 
 
 # --- get_study_chain ---------------------------------------------------------
@@ -182,7 +186,8 @@ def test_one_stage_is_that_stages_row_of_the_route(dc, as_user):
 
 def test_an_unknown_stage_is_refused_never_empty(dc):
     err = _refusal(dc, "get_study_chain", {"stage": "stage_nine"})
-    assert err["error_kind"] in {"unknown_study_chain_stage", "invalid_tool_args"}
+    assert err["error_kind"] == "unknown_study_chain_stage"
+    assert ", ".join(R.STAGES) in err["message"]
 
 
 def test_the_unknown_stage_guard_names_the_stages():
@@ -192,6 +197,7 @@ def test_the_unknown_stage_guard_names_the_stages():
 
     with pytest.raises(HTTPException) as exc:
         get_study_chain("stage_nine")
+    assert exc.value.status_code == 422
     assert exc.value.detail["error_kind"] == "unknown_study_chain_stage"
     assert ", ".join(R.STAGES) in exc.value.detail["message"]
 
@@ -205,7 +211,7 @@ def test_a_non_dc_project_is_refused(world, tool):
     assert _refusal(world, tool)["error_kind"] == "not_a_dc_project"
 
 
-@pytest.mark.parametrize("tool", ("get_study_chain", "get_study_chain_assumptions"))
+@pytest.mark.parametrize("tool", TOOLS)
 def test_a_missing_project_is_named(dc, monkeypatch, tool):
     from fastapi import HTTPException
 
@@ -318,6 +324,7 @@ def test_top_out_of_bounds_is_refused(top):
 
     with pytest.raises(HTTPException) as exc:
         get_fmeca(top)
+    assert exc.value.status_code == 422
     assert exc.value.detail["error_kind"] == "invalid_tool_args"
 
 
@@ -358,4 +365,37 @@ def test_a_network_without_a_diagram_is_fmeca_unavailable(dc):
     dc["ctx"].network = n
     err = _refusal(dc, "get_fmeca")
     assert err["error_kind"] == "fmeca_unavailable"
-    assert "update_component" in err.get("message", json.dumps(err))
+    assert "update_component" in err["message"]
+    assert "exactly one bus tagged eh_critical" in err["message"]  # the route's reason
+
+
+def test_fmeca_unavailable_is_a_422(dc, monkeypatch):
+    from fastapi import HTTPException
+
+    import routers.results as res
+    from services.chat_dispatchers.study_chain_reads import get_fmeca
+    from services.pypsa_service import PyPSAService
+
+    def refuse():
+        raise HTTPException(422, "no critical bus")
+
+    monkeypatch.setattr(res, "_fmeca_payload", refuse)
+    chat_tools.set_acting_user(dc["viewer"])
+    binding = PyPSAService.bind_request_context(dc["ctx"])
+    try:
+        with pytest.raises(HTTPException) as exc:
+            get_fmeca()
+    finally:
+        PyPSAService.reset_request_context(binding)
+    assert exc.value.status_code == 422
+    assert exc.value.detail["error_kind"] == "fmeca_unavailable"
+
+
+def test_the_whole_fmeca_is_the_routes_byte_for_byte(rbd_network):
+    from routers.results import get_fmeca
+
+    route = _route_fn(rbd_network, get_fmeca)
+    got = _result(rbd_network, "get_fmeca", {"top": 50})
+    assert len(route["rows"]) <= 50 and len(route["spofs"]) <= 50
+    extra = {"rows_total", "rows_shown", "spof_total", "truncation", "workbook_url"}
+    assert _canon({k: v for k, v in got.items() if k not in extra}) == _canon(route)

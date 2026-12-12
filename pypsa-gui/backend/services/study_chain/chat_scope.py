@@ -10,10 +10,10 @@ from __future__ import annotations
 from fastapi import HTTPException
 
 
-def dc_project():
-    """The active project as the report routes take it, refused unless it is
-    a data-centre template: the study chain serves those only."""
-    from services import run_profiles, template_marker
+def active_project():
+    """The active project as the report routes take it, authorized as the
+    routes' ``ProjectAccessDep`` authorizes it. A project that cannot be found
+    or opened is ``project_not_found``; every other refusal passes through."""
     from services.chat_tools import _report_project
 
     try:
@@ -28,6 +28,15 @@ def dc_project():
                 "message": "The active project cannot be found or opened by this user.",
             },
         ) from exc
+    return proj
+
+
+def dc_project():
+    """The active project as the report routes take it, refused unless it is
+    a data-centre template: the study chain serves those only."""
+    from services import run_profiles, template_marker
+
+    proj = active_project()
     marker = template_marker.read_marker(proj.directory)
     if marker is None and template_marker.present(proj.directory):
         raise HTTPException(
