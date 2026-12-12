@@ -16,6 +16,8 @@ import { basisSuffix, type CoptPayload } from './adequacy'
 import { blockerMessage, trim } from './McPanel'
 import {
   compact, entryHorizonYears, eur, leverSpelling, loleCell, restoreSentence,
+  notHeldWord,
+  restoredWord,
   targetEcho, type LeverCopy,
 } from './LoopPanel'
 
@@ -268,7 +270,7 @@ export function MarginLoopPanel() {
                 onClick={() => abort.mutate()}
                 data-testid="margin-loop-abort"
                 className="inline-flex items-center gap-1 px-2 py-1 border border-border rounded text-[10px] text-muted hover:border-danger hover:text-danger"
-                title="Stops between iterates — the iterate already in flight finishes, and the closing restore still runs."
+                title="Stops between iterates — the iterate already in flight finishes. Your network is not touched."
               >
                 <Square size={9} /> Abort
               </button>
@@ -332,7 +334,7 @@ export function MarginLoopPanel() {
               No reserve-margin loop has been run in this session. Nothing below
               is a result of zero: there is no result. A run costs one probing
               solve plus up to {MAX_LOOP_SOLVES} full capacity expansions with a
-              sampling study each, and it holds the network throughout.
+              sampling study each, and it runs on a copy of the network.
             </p>
           )}
 
@@ -403,12 +405,8 @@ export function MarginLoopPanel() {
                   data-testid="margin-loop-restored"
                 >
                   {payload.base_restored
-                    ? `restored (${payload.restore})`
-                    : `NOT restored${payload.base_restore_status
-                        ? ` (${payload.base_restore_status})` : ''} — the closing re-solve `
-                      + 'did not put your plan back, so the '
-                      + 'network you are holding is the last iterate\'s '
-                      + 'margin, not the plan this verdict is about'}
+                    ? restoredWord(payload)
+                    : notHeldWord(payload)}
                 </span>
               </div>
               {payload.status === 'not_confident' && (

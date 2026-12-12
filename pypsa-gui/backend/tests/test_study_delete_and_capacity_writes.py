@@ -124,7 +124,7 @@ def test_capacity_bounds_writes_refuse_during_a_study(
 _ACTION = {
     "put": "change the capacity bounds",
     "delete": "clear the capacity bounds",
-    "post": "clean up the capacity bounds",
+    "post": "remove the orphan vintage rows and their capacity bounds",
 }
 
 

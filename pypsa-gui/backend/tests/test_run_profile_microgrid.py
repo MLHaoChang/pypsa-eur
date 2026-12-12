@@ -1902,7 +1902,13 @@ def test_the_hand_off_run_on_each_template(
         for a in envelope["audit"]
         if a["event"] in ("eh_study", "mg_island", "engine")
     }
-    closing = 1
+    # template-e2e 59 (2): the loop runs on a private copy, so a closing
+    # solve is charged only when one ran (a `restore="final"` apply).
+    # Pinned (GK A (53) nit): a restore="base" loop on a private copy runs no
+    # closing solve, so it is charged none.
+    assert loop["restore"] == "base"
+    assert loop["base_restore_status"] == "not_needed (private copy)"
+    closing = 0
     looped = loop["solves_used"] + int(loop.get("probe_solves") or 0) + closing
     assert rows == {
         "eh_study": (2 + run_profiles.MG_CONTINGENCY_SOLVES * k, run_eh.charged(study)),
@@ -1917,7 +1923,7 @@ def test_the_hand_off_run_on_each_template(
     assert len(queued) == 1
     passed = 1 + rows["eh_study"][1] + rows["mg_island"][1]
     assert passed <= run_profiles.mg_pass_solves(k) == 5
-    assert run_envelope.solves_used(envelope) == passed + looped == 6
+    assert run_envelope.solves_used(envelope) == passed + looped == 5 + closing
     assert envelope["budget"]["solves"] == run_profiles.mg_budget(k) == 19
 
 

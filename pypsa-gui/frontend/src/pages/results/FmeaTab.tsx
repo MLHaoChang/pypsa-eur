@@ -34,7 +34,7 @@ import {
   type WorksheetSidecar,
   CRITICALITY_PER_YEAR_LABEL,
 } from './fmea'
-import { EXPERT_STUDY_INTRO, isStudySourced, modesSourceText, studyRepriceText, studyRowsOutOfDate } from './fmeaSourceWords'
+import { EXPERT_STUDY_INTRO, isStudySourced, modesSourceText, studyRepriceText, studyRowsOutOfDate, sweepRowsOutOfDate } from './fmeaSourceWords'
 import ResultState from '../../components/ResultState'
 import FmecaSection from './FmecaSection'
 import { OUT_OF_DATE_REASON } from '../../components/ResultsOutOfDate'
@@ -256,6 +256,11 @@ function FmeaWorksheet({ studyRows }: { studyRows: boolean }) {
           <ResultState state="stale" reason={OUT_OF_DATE_REASON} />
         </div>
       )}
+      {sweepRowsOutOfDate(modesPayload) && (
+        <div data-testid="fmea-sweep-out-of-date">
+          <ResultState state="stale" reason={OUT_OF_DATE_REASON} />
+        </div>
+      )}
 
       {unpricedCount > 0 ? (
         <p data-testid="fmea-unpriced-line" className="text-[11px] text-muted">
@@ -289,7 +294,7 @@ function FmeaWorksheet({ studyRows }: { studyRows: boolean }) {
             onClick={() => abortSweep.mutate()}
             data-testid="sweep-abort"
             className="inline-flex items-center gap-1 px-2 py-1 border border-border rounded text-[10px] text-muted hover:border-danger hover:text-danger"
-            title="Stops between contingencies — the solve already in flight finishes, the rows measured so far are kept, and the closing restore still runs."
+            title="Stops between contingencies — the solve already in flight finishes, the rows measured so far are kept. Your network is not touched."
           >
             <Square size={9} /> Abort
           </button>
@@ -304,14 +309,6 @@ function FmeaWorksheet({ studyRows }: { studyRows: boolean }) {
             before you aborted. The contingencies never reached are absent, not
             harmless.
             </>)}
-          </span>
-        )}
-        {(modes as ModesPayload | null | undefined)?.sweep_base_restored === false && (
-          <span className="text-[10px] text-warn" data-testid="sweep-not-restored">
-            The sweep's closing re-solve did not restore your plan
-            {(modes as ModesPayload).sweep_base_restore_status
-              ? ` (${(modes as ModesPayload).sweep_base_restore_status})` : ''}
-            {' '}— the network is on the last contingency. Re-run your solve.
           </span>
         )}
         {(modes as ModesPayload | null | undefined)?.sweep_error && (

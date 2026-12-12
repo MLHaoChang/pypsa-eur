@@ -6,7 +6,6 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { campusApi, errorText, type ContingencyList, type ContingencyReport } from '../../api/campusElectrical'
 import { Btn } from '../PageKit'
 import { useUIStore } from '../../store/uiStore'
-import { LIVE_STUDY_EDIT } from '../../hooks/useLiveStudyRunning'
 
 const KEY = (project: string) => ['campusElectrical', 'contingency_list', project] as const
 const STATE_KEY = (project: string) => ['campusElectrical', 'state', project] as const
@@ -149,7 +148,7 @@ export default function ContingencyListRow() {
 }
 
 /** Guided's read-only line on the Site card: what is stored, its report and the out-of-date sentence, and Edit › into the field drawer. */
-export function ContingencyListSummary({ onEdit, liveStudy }: { onEdit: () => void; liveStudy: boolean }) {
+export function ContingencyListSummary({ onEdit }: { onEdit: () => void }) {
   const project = useUIStore(s => s.currentProject) ?? ''
   const readOnly = useUIStore(s => s.readOnly)
   const stored = useQuery({ queryKey: KEY(project), queryFn: () => campusApi.contingencyList(project),
@@ -164,11 +163,8 @@ export function ContingencyListSummary({ onEdit, liveStudy }: { onEdit: () => vo
         {l.out_of_date_note && <span className="block text-warn">{l.out_of_date_note}</span>}
       </span>
       {!readOnly && (
-        <button type="button" data-testid="hub-site-contingency-list-edit" disabled={liveStudy} onClick={onEdit}
+        <button type="button" data-testid="hub-site-contingency-list-edit" onClick={onEdit}
           className="shrink-0 text-[11px] text-text underline disabled:opacity-50">Edit ›</button>
-      )}
-      {!readOnly && liveStudy && (
-        <span data-testid="hub-site-contingency-list-paused" className="basis-full text-[11px] text-muted">{LIVE_STUDY_EDIT}</span>
       )}
     </li>
   )

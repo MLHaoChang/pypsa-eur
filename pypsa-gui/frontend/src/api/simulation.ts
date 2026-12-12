@@ -505,12 +505,12 @@ export interface CouplingLoopPayload {
   max_solves: number
   restore: 'base' | 'final'
   base_restored: boolean
-  /** Phase 12e (shipped-code review, S1): the solver's own word on that
-   *  closing re-solve. `base_restored` used to read the solver STATUS, and
-   *  linopy's `SolverStatus.ok` also covers `time_limit` and `suboptimal` —
-   *  so a re-solve that hit the MIP time limit said "restored" while the
-   *  foreground was a time-limited dispatch. The backend now judges on the
-   *  termination CONDITION and this carries the word for the message. */
+  /** template-e2e 59: the loop solves a private copy, so this is
+   *  `not_needed (private copy)` unless `restore: 'final'` applied a met plan:
+   *  then `withheld (…)` when the apply was refused, the final re-solve's
+   *  termination CONDITION (never the solver STATUS, which reads `ok` on a
+   *  time limit), or `raised: …` when it raised. `base_restored` is false
+   *  only when that final re-solve did not put the plan in place. */
   base_restore_status?: string | null
   /** 95% CI upper bound cleared the target. Reported, never iterated for. */
   confident: boolean
@@ -631,12 +631,12 @@ export interface MarginLoopPayload {
   max_solves: number
   restore: 'base' | 'final'
   base_restored: boolean
-  /** Phase 12e (shipped-code review, S1): the solver's own word on that
-   *  closing re-solve. `base_restored` used to read the solver STATUS, and
-   *  linopy's `SolverStatus.ok` also covers `time_limit` and `suboptimal` —
-   *  so a re-solve that hit the MIP time limit said "restored" while the
-   *  foreground was a time-limited dispatch. The backend now judges on the
-   *  termination CONDITION and this carries the word for the message. */
+  /** template-e2e 59: the loop solves a private copy, so this is
+   *  `not_needed (private copy)` unless `restore: 'final'` applied a met plan:
+   *  then `withheld (…)` when the apply was refused, the final re-solve's
+   *  termination CONDITION (never the solver STATUS, which reads `ok` on a
+   *  time limit), or `raised: …` when it raised. `base_restored` is false
+   *  only when that final re-solve did not put the plan in place. */
   base_restore_status?: string | null
   confident: boolean
   /** The CERTIFIED MARGIN (a fraction), not `x` and not a cap. */
@@ -1900,8 +1900,9 @@ export const resultsApi = {
     client.post('/results/coupling_loop', body).then(r => r.data),
   // Asks a running loop to stop. IDEMPOTENT and 200 even when the run is
   // already finishing: the controller checks the stop event between iterates,
-  // so an abort costs at most the iterate in flight and the closing restore
-  // still runs. 404 only when no loop has ever been recorded.
+  // so an abort costs at most the iterate in flight; the loop ran on a
+  // private copy, so the user's network is left as it was. 404 only when no
+  // loop has ever been recorded.
   // Phase 12e: every study can be stopped. Same contract as the loops' —
   // 200 and idempotent whatever the run's state, 404 only if none was ever run.
   abortMc: () => client.post('/results/mc/abort')

@@ -908,9 +908,8 @@ def test_a_not_confident_iterate_at_the_ceiling_is_refused_without_another_solve
         assert "still missed" not in row["condition"], row
 
 
-@pytest.mark.parametrize("restore_ok", [True, False])
 def test_a_not_confident_margin_loop_restores_the_base_and_reports_the_nearest(
-        client, install_network, monkeypatch, restore_ok):
+        client, install_network, monkeypatch):
     """★ Adequacy loops 04, F3 (GK A (26)): ``not_confident`` with
     ``restore="final"`` still restores the user's OWN margin (``met`` is the
     only status that keeps a plan), leaves the solver config alone, and the
@@ -929,14 +928,10 @@ def test_a_not_confident_margin_loop_restores_the_base_and_reports_the_nearest(
     def with_event(inputs, **kw):
         return {**plain(inputs, **kw), "event_h": 0.2}
 
-    def restore_fails(cfg, n, lock, stop_event, log_queue, **kw):
-        stubs.restore_cfgs.append(cfg)
-        return "error", "infeasible"
-
+    # template-e2e 59 (2), GK A (53) 3: the `restore_ok=False` case (a
+    # closing re-solve that fails) is gone with the closing re-solve; a
+    # failing final apply is tested in test_studies_off_shared_lock.py.
     monkeypatch.setattr(mc_mod, "mc_adequacy", with_event)
-    if not restore_ok:
-        import services.solver_service as solver_mod
-        monkeypatch.setattr(solver_mod, "run_simulation", restore_fails)
     _setup(client, install_network, reserve_margin=0.10)
     before = client.get("/api/simulation/solver_config").json()
 
@@ -947,9 +942,12 @@ def test_a_not_confident_margin_loop_restores_the_base_and_reports_the_nearest(
     assert body["final"] is None, body
     nearest = body["nearest"]
     assert nearest is not None, body
-    assert len(stubs.restore_cfgs) == 1, stubs.restore_cfgs
-    assert stubs.restore_cfgs[0].reserve_margin == pytest.approx(0.10)
-    assert body["base_restored"] is restore_ok, body
+    # template-e2e 59 (2): the loop ran on a private copy — no closing
+    # re-solve at all (so a failing `run_simulation` changes nothing), and
+    # the user's network and config are untouched.
+    assert stubs.restore_cfgs == [], stubs.restore_cfgs
+    assert body["base_restored"] is True, body
+    assert body["base_restore_status"] == "not_needed (private copy)", body
     assert client.get("/api/simulation/solver_config").json() == before
     goal = nearest["mc"]["goal"]
     assert goal["event_h"] == pytest.approx(0.2)
@@ -958,8 +956,8 @@ def test_a_not_confident_margin_loop_restores_the_base_and_reports_the_nearest(
     assert body["verdict"] == not_confident_copy(
         nearest["mc"], 1.0,
         f"a reserve margin of {nearest['lever_value']:.1%}",
-        base_restored=restore_ok)
-    assert ("has been re-solved" in body["verdict"]) is restore_ok
+        base_restored=True)
+    assert "ran on a copy" in body["verdict"]
 
 
 def test_validation_failed_is_left_alone_when_the_margin_is_not_the_cause(
@@ -1121,11 +1119,13 @@ def test_restore_writes_the_margin_and_never_touches_a_user_set_cap(
     else:
         assert cfg["reserve_margin"] == pytest.approx(0.10)
 
-    assert len(stubs.restore_cfgs) == 1
-    closing = stubs.restore_cfgs[0]
-    assert getattr(closing, "ens_cap_permyriad") == pytest.approx(25.0)
-    assert getattr(closing, "reserve_margin") == pytest.approx(
-        m_star if restore == "final" else 0.10)
+    # template-e2e 59 (2): only the "final" apply re-solves (the live
+    # network); "base" ran on a private copy and has nothing to restore.
+    assert len(stubs.restore_cfgs) == (1 if restore == "final" else 0)
+    if restore == "final":
+        closing = stubs.restore_cfgs[0]
+        assert getattr(closing, "ens_cap_permyriad") == pytest.approx(25.0)
+        assert getattr(closing, "reserve_margin") == pytest.approx(m_star)
     # …and every iterate carried the user's cap too.
     assert all(getattr(c, "ens_cap_permyriad") == pytest.approx(25.0)
                for c in stubs.cfgs)
@@ -1169,7 +1169,7 @@ def test_a_met_verdict_without_a_cap_does_not_claim_two_standards(
 
 # ── ★ abort ───────────────────────────────────────────────────────────────
 
-def test_abort_stops_the_loop_and_the_restore_still_runs(
+def test_abort_stops_the_loop_and_needs_no_restore(
         client, install_network, monkeypatch):
     """★ Bite: make the abort route a no-op.
 
@@ -1191,7 +1191,10 @@ def test_abort_stops_the_loop_and_the_restore_still_runs(
     body = _poll(client)
     assert body["status"] == "aborted", body
     assert body["base_restored"] is True
-    assert len(stubs.restore_cfgs) == 1, "the closing restore did not run"
+    # template-e2e 59 (2): the loop ran on a private copy, so no closing
+    # re-solve runs (it used to: "the closing restore did not run").
+    assert stubs.restore_cfgs == [], stubs.restore_cfgs
+    assert body["base_restore_status"] == "not_needed (private copy)"
     assert body["solves_used"] < 8, "the abort did not shorten the run"
 
 

@@ -219,7 +219,7 @@ def test_the_not_confident_copy_names_the_settle_and_the_network_left():
     )
     assert "About 1200 draws would settle it, if the estimate and its range" in text
     assert "not a pass" in text
-    assert "the network you have now is your own plan, not that one" in text
+    assert "so your network is unchanged and does not hold that plan" in text
 
 
 def test_the_not_confident_copy_says_when_draws_alone_cannot_settle_it():
@@ -238,7 +238,7 @@ def test_the_not_confident_copy_does_not_claim_a_failed_re_solve():
     text = not_confident_copy(_nc_mc(), 2.0, "x", base_restored=False)
     assert "re-solved" not in text
     assert "did not complete" in text
-    assert "your own plan, not that one" not in text
+    assert "does not hold that plan" not in text
 
 
 def test_goal_fields_prefer_the_nearest_iterate():

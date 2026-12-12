@@ -245,7 +245,7 @@ def cleanup_orphan_vintages():
     removed_by_class: dict[str, list[str]] = {}
     removed_bounds_by_class: dict[str, list[str]] = {}
     with PyPSAService.get_lock():
-        _refuse_during_study("clean up the capacity bounds")
+        _refuse_during_study("remove the orphan vintage rows and their capacity bounds")
         for cls, spec in SUPPORTED_COMPONENTS.items():
             df = getattr(n, spec["attr"], None)
             if df is None or df.empty:
