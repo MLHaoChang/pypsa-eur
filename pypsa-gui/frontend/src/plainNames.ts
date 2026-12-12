@@ -88,6 +88,32 @@ const EH_ROLE_LABELS: Record<string, string> = {
 /** An Energy Hub Link role id in words; the id itself stays what the backend stores. */
 export const ehRoleLabel = (id: string): string => EH_ROLE_LABELS[id] ?? sentenceCase(id)
 
+/**
+ * Alias rule: two role ids may share one display name only when the id is declared here as an
+ * alias of the other (`alias id → canonical id`, both in the same list). Today every Energy Hub
+ * role has its own name, so the map is empty; a role that would repeat a name must either be
+ * reworded or declared, and `roleNameProblems` says which.
+ */
+export const ROLE_ALIASES: Record<string, string> = {}
+
+/** Role ids whose display name another role also has, and that are not declared aliases of it. */
+export function roleNameProblems(
+  ids: readonly string[], labelOf: (id: string) => string, aliases: Record<string, string> = ROLE_ALIASES,
+): string[] {
+  const byLabel = new Map<string, string[]>()
+  for (const id of ids.filter(Boolean)) {
+    const label = labelOf(id).trim().toLowerCase()
+    byLabel.set(label, [...(byLabel.get(label) ?? []), id])
+  }
+  const out: string[] = []
+  for (const [label, same] of byLabel) {
+    for (const id of same.slice(1)) {
+      if (!same.some((o) => o !== id && aliases[id] === o)) out.push(`${id} shares the name "${label}" with ${same[0]} and is not declared an alias`)
+    }
+  }
+  return out
+}
+
 /** A battery's role (DC chain 04), as `models.energy_hub.EH_BESS_ROLES` stores it; '' is unset. */
 export const BESS_ROLES = ['', 'load_side', 'generation_side', 'both'] as const
 export type BessRoleId = typeof BESS_ROLES[number]
