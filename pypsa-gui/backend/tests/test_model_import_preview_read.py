@@ -72,13 +72,17 @@ def test_no_existence_oracle_through_route_and_tool(
     chat_tools.set_acting_user(second_identity["user_id"])
     assert _tool(sha).detail == UNKNOWN
     real = previews.time.time
-    monkeypatch.setattr(previews.time, "time", lambda: real() + previews.TTL_SECONDS + 5)
+    monkeypatch.setattr(
+        previews.time, "time", lambda: real() + previews.TTL_SECONDS + 5
+    )
     assert _read(client, sha).json() == {"detail": UNKNOWN}
 
 
 # R1: a malformed sha reads no file, through the route and the tool. A sha with a
 # slash never reaches the route (it is another path); the tool gets it verbatim.
-@pytest.mark.parametrize("bad", ["A" * 64, "a" * 63, "a" * 65, "..%5C" + "a" * 59, "....", "a" * 63 + "%00"])
+@pytest.mark.parametrize(
+    "bad", ["A" * 64, "a" * 63, "a" * 65, "..%5C" + "a" * 59, "....", "a" * 63 + "%00"]
+)
 def test_a_malformed_sha_is_unknown_and_reads_nothing(client, monkeypatch, bad):
     reads = []
     # No path is built, so no file can be read.
@@ -104,7 +108,9 @@ def test_an_unreadable_entry_is_its_own_refusal(client, fake, seeded_identity, c
 
 
 # R5: a store write that fails never fails the preview; the tool then answers unknown.
-def test_a_failed_store_write_never_fails_the_preview(client, fake, monkeypatch, caplog):
+def test_a_failed_store_write_never_fails_the_preview(
+    client, fake, monkeypatch, caplog
+):
     def full(*a, **k):
         raise OSError(28, "No space left on device")
 
@@ -136,7 +142,10 @@ def test_instruction_like_text_stays_data(seeded_identity):
 
 
 def test_rows_are_capped_and_the_true_total_is_carried():
-    many = {"sha256": "e" * 64, "warnings": [f"w{i}" for i in range(previews.MAX_ROWS + 7)]}
+    many = {
+        "sha256": "e" * 64,
+        "warnings": [f"w{i}" for i in range(previews.MAX_ROWS + 7)],
+    }
     got = previews.view(many)
     assert len(got["rows"]) == previews.MAX_ROWS
     assert got["rows_total"] == previews.MAX_ROWS + 7 and got["truncated"] is True
@@ -149,15 +158,19 @@ def test_the_route_needs_a_signed_in_caller(anon_client):
 def test_the_store_keeps_the_answer_never_the_files(client, fake, seeded_identity):
     sha = _preview(client, SUGGEST).json()["sha256"]
     folder = previews.root() / str(seeded_identity["user_id"])
-    assert sorted(p.name for p in folder.iterdir()) == sorted([f"{sha}.json", previews.LOCK_FILE])
+    assert sorted(p.name for p in folder.iterdir()) == sorted(
+        [f"{sha}.json", previews.LOCK_FILE]
+    )
 
 
 # R8: the not-via-chat entry needs a model-file noun AND an ask to import.
 _IMPORT_TITLE = "Model import (PSS/E, PowerFactory, PLEXOS)"
 
 
-@pytest.mark.parametrize("goal", ["Import my PLEXOS model", "Load my PSS/E case into a project"])
-def test_an_ask_to_import_a_model_is_refused(discovery, goal):
+@pytest.mark.parametrize(
+    "goal", ["Import my PLEXOS model", "Load my PSS/E case into a project"]
+)
+def test_an_ask_to_import_a_model_is_refused(discovery, goal):  # noqa: F811
     out = chat_tools.find_capabilities(goal)
     assert [e["title"] for e in out.get("not_via_chat", [])][:1] == [_IMPORT_TITLE]
 
@@ -165,14 +178,16 @@ def test_an_ask_to_import_a_model_is_refused(discovery, goal):
 @pytest.mark.parametrize(
     "goal", ["What did my PLEXOS preview not carry?", "Explain the PowerFactory gaps"]
 )
-def test_an_ask_the_tool_can_answer_is_not_refused(discovery, goal):
+def test_an_ask_the_tool_can_answer_is_not_refused(discovery, goal):  # noqa: F811
     out = chat_tools.find_capabilities(goal)
     assert _IMPORT_TITLE not in [e["title"] for e in out.get("not_via_chat", [])]
 
 
 # R1/R2 through ui_context: the compose key carries a valid sha only; another user's
 # sha in it still reads as unknown through the tool.
-@pytest.mark.parametrize("bad", ["A" * 64, "a" * 63, "../" + "a" * 61, 7, {"sha": "a" * 64}])
+@pytest.mark.parametrize(
+    "bad", ["A" * 64, "a" * 63, "../" + "a" * 61, 7, {"sha": "a" * 64}]
+)
 def test_compose_drops_a_key_that_is_not_a_sha(bad):
     from harness.compose import _format_ui_context
 
@@ -206,13 +221,20 @@ def test_the_tool_is_a_read_that_reaches_no_write():
     assert name not in effect_map.EFFECTS
     assert not effect_map.is_effect(name, catalogue.safety_tier_for(name))
     assert name not in catalogue.FRAGMENT_NETWORK_WRITES
-    assert catalogue.TOOL_ROUTES[name] == [("GET", "/api/model-import/preview/{sha256}")]
+    assert catalogue.TOOL_ROUTES[name] == [
+        ("GET", "/api/model-import/preview/{sha256}")
+    ]
     src = inspect.getsource(d)
-    assert "read_preview as _h" in src and "import_model" not in src and "/import" not in src
+    assert (
+        "read_preview as _h" in src
+        and "import_model" not in src
+        and "/import" not in src
+    )
     from routers.model_import import router
 
     [route] = [
-        r for r in router.routes
+        r
+        for r in router.routes
         if isinstance(r, APIRoute) and r.path.endswith("/preview/{sha256}")
     ]
     assert route.methods == {"GET"} and route.endpoint.__name__ == "read_preview"

@@ -61,7 +61,11 @@ def store(_auth_db):
         )
         # S3 keeps each preview's own answer (never the files) under `previews/`;
         # tests/test_model_import_preview_read.py covers that store.
-        return rows, dirs, sorted(p.name for p in staging.iterdir() if p.name != "previews")
+        return (
+            rows,
+            dirs,
+            sorted(p.name for p in staging.iterdir() if p.name != "previews"),
+        )
 
     return state
 

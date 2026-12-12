@@ -69,7 +69,9 @@ def test_round_trip_and_digest_of_the_stored_bytes(root):
     assert preview == _preview(warnings=["w"])
     import hashlib
 
-    assert digest == hashlib.sha256((root / USER / f"{A}.json").read_bytes()).hexdigest()
+    assert (
+        digest == hashlib.sha256((root / USER / f"{A}.json").read_bytes()).hexdigest()
+    )
 
 
 # R4: a re-preview of the same sha with other content changes the digest.
@@ -234,7 +236,9 @@ def _writer(root_dir: str, start: int, n: int) -> None:
 
 def test_two_writer_processes_keep_the_cap(root):
     ctx = multiprocessing.get_context("spawn")
-    procs = [ctx.Process(target=_writer, args=(str(root), k * 20, 20)) for k in range(2)]
+    procs = [
+        ctx.Process(target=_writer, args=(str(root), k * 20, 20)) for k in range(2)
+    ]
     for p in procs:
         p.start()
     for p in procs:

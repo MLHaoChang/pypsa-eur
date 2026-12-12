@@ -14,7 +14,12 @@ import pytest
 from services import assurance_records
 from services import model_import_previews as previews
 from tests import test_model_import as _mi
-from tests.assurance_acceptance.support import approval, public_text, text_turn, tool_turn
+from tests.assurance_acceptance.support import (
+    approval,
+    public_text,
+    text_turn,
+    tool_turn,
+)
 from tests.test_answer_assurance import checked  # noqa: F401
 from tests.test_model_import import _preview
 
@@ -66,23 +71,37 @@ def _turn(checked, sha, draft):  # noqa: F811
     )
 
 
-def test_advice_citing_a_real_row_publishes_as_an_interpretation(checked, sha, reviewed):  # noqa: F811
+def test_advice_citing_a_real_row_publishes_as_an_interpretation(
+    checked,  # noqa: F811
+    sha,
+    reviewed,
+):  # noqa: F811
     frames = _turn(checked, sha, _draft())
     answer = approval(frames)
     assert answer["verdict"] == "passed", answer["receipt"].get("limitations")
     assert answer["receipt"]["reviewer_status"] == "passed"
     text = public_text(frames)
-    assert "Import preview row unmapped-1 (unmapped): source_item Relay R1; reason protection relays are not modelled." in text
+    assert (
+        "Import preview row unmapped-1 (unmapped): source_item Relay R1; reason protection relays are not modelled."
+        in text
+    )
     assert "Reviewed interpretation: " + ADVICE in text
     assert "nothing was accepted or applied" in text
     [evidence_id] = answer["receipt"]["evidence_ids"]
     record = assurance_records.evidence(assurance_records.actor_id(), evidence_id)
     assert record["scope"] == {
-        "kind": "import_preview", "sha256": sha, "returned": record["scope"]["returned"],
+        "kind": "import_preview",
+        "sha256": sha,
+        "returned": record["scope"]["returned"],
         "total_count": record["scope"]["total_count"],
     }
-    assert {"path": "/rows/unmapped-1", "entity_id": "unmapped-1", "metric": "unmapped",
-            "value": 1, "unit": "row"} in record["facts"]
+    assert {
+        "path": "/rows/unmapped-1",
+        "entity_id": "unmapped-1",
+        "metric": "unmapped",
+        "value": 1,
+        "unit": "row",
+    } in record["facts"]
 
 
 def test_advice_citing_a_row_that_does_not_exist_is_limited(checked, sha, reviewed):  # noqa: F811
@@ -93,7 +112,9 @@ def test_advice_citing_a_row_that_does_not_exist_is_limited(checked, sha, review
 
 
 def test_advice_naming_a_value_with_no_row_is_limited(checked, sha, reviewed):  # noqa: F811
-    frames = _turn(checked, sha, _draft(text="Set its minimum stable level to 0.4 per unit."))
+    frames = _turn(
+        checked, sha, _draft(text="Set its minimum stable level to 0.4 per unit.")
+    )
     answer = approval(frames)
     assert answer["verdict"] == "limited"
     assert answer["receipt"]["reviewer_status"] == "withheld_invalid_draft"
@@ -102,7 +123,10 @@ def test_advice_naming_a_value_with_no_row_is_limited(checked, sha, reviewed):  
 
 # R4: a re-preview that overwrites the sha with other content: the old record is unavailable.
 def test_an_overwritten_preview_no_longer_stands_behind_the_old_record(
-    checked, sha, reviewed, seeded_identity  # noqa: F811
+    checked,  # noqa: F811
+    sha,
+    reviewed,
+    seeded_identity,  # noqa: F811
 ):
     [evidence_id] = approval(_turn(checked, sha, _draft()))["receipt"]["evidence_ids"]
     owner = assurance_records.actor_id()

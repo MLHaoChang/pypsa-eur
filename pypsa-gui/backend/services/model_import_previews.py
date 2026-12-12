@@ -122,7 +122,9 @@ def save(user_id: object, preview: dict, *, now: float | None = None) -> None:
         stamp = time.time() if now is None else now
         folder = _user_dir(user_id)
         folder.mkdir(parents=True, exist_ok=True)
-        data = json.dumps({"saved_at": stamp, "preview": preview}, sort_keys=True).encode()
+        data = json.dumps(
+            {"saved_at": stamp, "preview": preview}, sort_keys=True
+        ).encode()
         with file_lock(str(folder / LOCK_FILE), busy="preview store busy"):
             fd, tmp = tempfile.mkstemp(dir=folder, prefix=".tmp-", suffix=".part")
             try:
@@ -184,7 +186,9 @@ def clear_stale(now: float | None = None) -> None:
             with file_lock(str(folder / LOCK_FILE), busy="preview store busy"):
                 _prune(folder, stamp, MAX_PER_USER)
         except (OSError, TimeoutError, ValueError):
-            log.warning("model-import previews in %s not cleared", folder.name, exc_info=True)
+            log.warning(
+                "model-import previews in %s not cleared", folder.name, exc_info=True
+            )
 
 
 # --- The assistant's view of one preview (route and tool alike). ---
@@ -219,15 +223,30 @@ def _row(section: str, n: int, raw: object) -> dict:
     elif section == "assumed":
         keys = ("asset", "parameter", "value", "why")
     else:
-        keys = ("id", "target", "parameter", "current", "proposed", "why", "source",
-                "confidence", "applicable")
-    return {"row_id": row_id, "section": section, **{k: _text(item.get(k)) for k in keys}}
+        keys = (
+            "id",
+            "target",
+            "parameter",
+            "current",
+            "proposed",
+            "why",
+            "source",
+            "confidence",
+            "applicable",
+        )
+    return {
+        "row_id": row_id,
+        "section": section,
+        **{k: _text(item.get(k)) for k in keys},
+    }
 
 
 def rows(preview: dict) -> list[dict]:
     """Every row of the preview, in a fixed order, each with a stable ``row_id``."""
     out = []
-    for section, key in zip(SECTIONS, ("unmapped", "assumed", "suggestions", "warnings")):
+    for section, key in zip(
+        SECTIONS, ("unmapped", "assumed", "suggestions", "warnings")
+    ):
         items = preview.get(key)
         for n, raw in enumerate(items if isinstance(items, list) else [], start=1):
             out.append(_row(section, n, raw))
