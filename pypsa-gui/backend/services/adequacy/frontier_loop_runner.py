@@ -23,6 +23,9 @@ from services.pypsa_service import PyPSAService
 
 logger = logging.getLogger("pypsa_gui.results")
 
+# The study slot this runner publishes its record under (K3).
+KEY = "frontier"
+
 
 class FrontierRequest(_BaseModel):
     # Reliability targets (‱) to sweep. Omitted → the default spread across
@@ -115,6 +118,7 @@ def start_frontier(
             enter_private_study,
             mark_basis,
             pin_project,
+            write_if_current,
         )
 
         # The project the study started on, whatever the request's turn
@@ -132,39 +136,42 @@ def start_frontier(
                 # (`dirty_state.capture`) in ONE hold of the project's lock.
                 private = enter_private_study(
                     n, lock=lock, source_ctx=study_ctx, cleanup=stack,
-                    on_copy_locked=lambda _live: dirty_state.capture(
-                        record, study_ctx))
-                mark_basis(record, study_ctx, private)
+                    on_copy_locked=lambda _live: write_if_current(
+                        study_ctx, KEY, record,
+                        update=lambda r: dirty_state.capture(r, study_ctx)))
+                mark_basis(record, study_ctx, private, KEY)
                 res = run_frontier_sweep(private.network, private.lock, cfg,
                                          targets, stop_event=stop_event,
                                          restore_base=False)
             voll = float(getattr(cfg, "voll", 0.0) or 0.0)
-            with PyPSAService.get_solver_state_lock():
-                record.update(
-                    status="aborted" if res.get("aborted") else "done",
-                    points=res["points"], warning=res["warning"],
-                    knee=knee_index(res["points"], voll),
-                    voll_eur_per_mwh=voll,
-                    # Phase 12e: whether the user's plan is the network they
-                    # hold, and the word why — here, always: the study never
-                    # touched it.
-                    base_restored=True,
-                    base_restore_status=RESTORE_NOT_NEEDED,
-                    finished_at=time.time(), error=None)
+            write_if_current(
+                study_ctx, KEY, record,
+                status="aborted" if res.get("aborted") else "done",
+                points=res["points"], warning=res["warning"],
+                knee=knee_index(res["points"], voll),
+                voll_eur_per_mwh=voll,
+                # Phase 12e: whether the user's plan is the network they
+                # hold, and the word why — here, always: the study never
+                # touched it.
+                base_restored=True,
+                base_restore_status=RESTORE_NOT_NEEDED,
+                finished_at=time.time(), error=None)
         except (FrontierBudgetError, FrontierConfigError) as exc:
-            with PyPSAService.get_solver_state_lock():
-                record.update(status="failed", points=[], error=str(exc),
-                              finished_at=time.time())
+            write_if_current(
+                study_ctx, KEY, record,
+                status="failed", points=[], error=str(exc),
+                finished_at=time.time())
         except Exception as exc:                              # noqa: BLE001
             # The engine attaches its partial record to the exception so the
             # completed points are not lost with it.
             partial = getattr(exc, "frontier_result", None) or {}
-            with PyPSAService.get_solver_state_lock():
-                record.update(status="failed",
-                              points=partial.get("points") or [],
-                              base_restored=True,
-                              base_restore_status=RESTORE_NOT_NEEDED,
-                              error=str(exc), finished_at=time.time())
+            write_if_current(
+                study_ctx, KEY, record,
+                status="failed",
+                points=partial.get("points") or [],
+                base_restored=True,
+                base_restore_status=RESTORE_NOT_NEEDED,
+                error=str(exc), finished_at=time.time())
 
     _ctx = _contextvars.copy_context()
     t = _threading.Thread(target=lambda: _ctx.run(worker), daemon=True,

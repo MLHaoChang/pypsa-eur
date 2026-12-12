@@ -25,6 +25,9 @@ from services.pypsa_service import PyPSAService
 
 logger = logging.getLogger("pypsa_gui.results")
 
+# The study slot this runner publishes its record under (K3).
+KEY = "coupling_loop"
+
 LOOP_WARNING_V1 = (
     "The map from the energy cap to MC-LOLE is a step function, not a curve: "
     "a range of caps produces the identical plan and therefore the identical "
@@ -168,6 +171,7 @@ def start_coupling_loop(
         final_apply_allowed,
         mark_basis,
         pin_project,
+        write_if_current,
     )
     from services.adequacy.sweep import _solve_once, preserve_bus_topology
 
@@ -454,8 +458,8 @@ def start_coupling_loop(
         list per iterate makes every snapshot immutable by construction — each
         GET's list is a prefix of the next, permanently.
         """
-        with PyPSAService.get_solver_state_lock():
-            record["iterations"] = record["iterations"] + [row]
+        write_if_current(study_ctx, KEY, record, update=lambda r: r.update(
+            iterations=r["iterations"] + [row]))
 
     # The solver's own word on the closing re-solve, for the payload. A cell
     # rather than a return value because `_restore_closing` returns a bool
@@ -487,16 +491,17 @@ def start_coupling_loop(
         final_cfg = dataclasses.replace(
             base_cfg, ens_cap_permyriad=float(eps_star))
         with shared_lock:
-            if not final_apply_allowed(study_ctx, "coupling_loop", record,
-                                       private_revision[0]):
-                _restore_word[0] = FINAL_WITHHELD
-                return True
             # Persisted through the normal config path (read-modify-write
             # under the solver-state lock, exactly as PUT /solver_config
             # does) BEFORE the solve: the user asked to hold ε*, and a
             # restore whose solve fails must still leave the setting they
             # will re-run with, with `base_restored` reporting the failure.
+            # The gate is read in the same state-lock hold (K1, K3).
             with PyPSAService.get_solver_state_lock():
+                if not final_apply_allowed(study_ctx, KEY, record,
+                                           private_revision[0]):
+                    _restore_word[0] = FINAL_WITHHELD
+                    return True
                 solver_state["solver_config"] = dataclasses.replace(
                     solver_state["solver_config"],
                     ens_cap_permyriad=float(eps_star))
@@ -649,34 +654,34 @@ def start_coupling_loop(
             # under: a GET landing between the status flip and the verdict
             # would otherwise serve a finished study with a running study's
             # empty final, which is the one shape the panel cannot render.
-            with PyPSAService.get_solver_state_lock():
-                record.update(
-                    status=status,
-                    iterations=iterations,
-                    final=(res or {}).get("final"),
-                    nearest=(res or {}).get("nearest"),
-                    confident=bool((res or {}).get("confident")),
-                    # Adequacy loops 04 (D3): the goal verdict's numbers the
-                    # gate reads, from the nearest (not-confident) or final
-                    # iterate.
-                    **goal_fields((res or {}).get("nearest"), (res or {}).get("final")),
-                    eps_star=eps_star,
-                    solves_used=int((res or {}).get("solves_used") or 0),
-                    resolution_floor_h=eval_state["floor"],
-                    base_restored=bool(base_restored),
-                    # The solver's word, so a restore that RAN and still did
-                    # not put the plan back can be named rather than merely
-                    # denied (12e shipped-code review, S1).
-                    base_restore_status=_restore_word[0],
-                    verdict=_verdict_copy(
-                        status, eps_star,
-                        (res or {}).get("iterations"),
-                        (res or {}).get("nearest"),
-                        base_restored=bool(base_restored)),
-                    warning=warning,
-                    error=err,
-                    finished_at=time.time(),
-                )
+            write_if_current(
+                study_ctx, KEY, record,
+                status=status,
+                iterations=iterations,
+                final=(res or {}).get("final"),
+                nearest=(res or {}).get("nearest"),
+                confident=bool((res or {}).get("confident")),
+                # Adequacy loops 04 (D3): the goal verdict's numbers the
+                # gate reads, from the nearest (not-confident) or final
+                # iterate.
+                **goal_fields((res or {}).get("nearest"), (res or {}).get("final")),
+                eps_star=eps_star,
+                solves_used=int((res or {}).get("solves_used") or 0),
+                resolution_floor_h=eval_state["floor"],
+                base_restored=bool(base_restored),
+                # The solver's word, so a restore that RAN and still did
+                # not put the plan back can be named rather than merely
+                # denied (12e shipped-code review, S1).
+                base_restore_status=_restore_word[0],
+                verdict=_verdict_copy(
+                    status, eps_star,
+                    (res or {}).get("iterations"),
+                    (res or {}).get("nearest"),
+                    base_restored=bool(base_restored)),
+                warning=warning,
+                error=err,
+                finished_at=time.time(),
+            )
 
     # The worker carries the REQUEST's context (the /simulation/run pattern):
     # the active project lives in a ContextVar and a bare Thread does not
@@ -709,18 +714,18 @@ def start_coupling_loop(
                 private = enter_private_study(
                     live_n, lock=shared_lock, source_ctx=study_ctx,
                     cleanup=topology,
-                    on_copy_locked=lambda _live: dirty_state.capture(
-                        record, study_ctx))
+                    on_copy_locked=lambda _live: write_if_current(
+                        study_ctx, KEY, record,
+                        update=lambda r: dirty_state.capture(r, study_ctx)))
                 private_revision[0] = private.revision
-                mark_basis(record, study_ctx, private)
+                mark_basis(record, study_ctx, private, KEY)
                 n, lock = private.network, private.lock
                 topology.enter_context(preserve_bus_topology(n, lock))
             except BaseException as exc:                      # noqa: BLE001
                 logger.exception("coupling loop: the private copy failed")
                 topology.close()
-                with PyPSAService.get_solver_state_lock():
-                    record.update(status="failed", error=str(exc),
-                                  finished_at=time.time())
+                write_if_current(study_ctx, KEY, record, status="failed",
+                                 error=str(exc), finished_at=time.time())
                 return
             _worker(topology)
 

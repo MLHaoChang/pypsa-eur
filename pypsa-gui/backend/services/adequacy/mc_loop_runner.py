@@ -17,9 +17,16 @@ from pydantic import BaseModel as _BaseModel
 from models.schemas import Finite as _Finite
 from services.pypsa_service import PyPSAService
 from services.adequacy.link_supply import nothing_to_sample
-from services.adequacy.private_study import FRESHNESS_KEY, FRESHNESS_STUDY_BASIS
+from services.adequacy.private_study import (
+    FRESHNESS_KEY,
+    FRESHNESS_STUDY_BASIS,
+    write_if_current,
+)
 
 logger = logging.getLogger("pypsa_gui.results")
+
+# The study slot this runner publishes its record under (K3).
+KEY = "mc"
 
 
 class McElccAsset(_BaseModel):
@@ -150,8 +157,8 @@ def start_mc(
         # snapshotted in the same hold, as the freshness basis the record
         # carries (`study_state.edited_since`); the snapshot itself is not
         # needed past the hold.
-        project_dir = getattr(PyPSAService.get_active_context(),
-                              "storage_dir", None)
+        study_ctx = PyPSAService.get_active_context()
+        project_dir = getattr(study_ctx, "storage_dir", None)
         sidecar_basis = _sidecar_basis(project_dir)
         vre_names = [nm for kind, nm in assets if kind == "vre"]
         # Walkthrough asset-investment 01: the goal's LOLE on this horizon,
@@ -316,7 +323,8 @@ def start_mc(
                     # KeyError from the sampler cannot be mislabelled as a
                     # missing asset — and so the message names WHICH asset.
                     msg = str(exc.args[0]) if exc.args else str(exc)
-                    record.update(
+                    write_if_current(
+                        study_ctx, KEY, record,
                         status="failed", result=None, finished_at=time.time(),
                         error=f"unknown ELCC asset {name!r} "
                               f"(kind {kind!r}): {msg}")
@@ -329,7 +337,8 @@ def start_mc(
                     snapshot_fingerprint=snapshot_fp, seed=seed, draws=draws,
                     cov_target=cov_target, baseline=metrics, baseline_key=key,
                     stop_event=stop_event, grid_side=grid_side)
-            record.update(
+            write_if_current(
+                study_ctx, KEY, record,
                 status="aborted" if stop_event.is_set() else "done",
                 error=None, finished_at=time.time(),
                 result={
@@ -409,8 +418,9 @@ def start_mc(
                     "ram_note": RAM_NOTE,
                 })
         except Exception as exc:                              # noqa: BLE001
-            record.update(status="failed", result=None, error=str(exc),
-                          finished_at=time.time())
+            write_if_current(study_ctx, KEY, record, status="failed",
+                             result=None, error=str(exc),
+                             finished_at=time.time())
 
     # The loops' pattern: the record is already closed over; Phase 12e adds
     # the request's context (a bare Thread does not inherit the ContextVar the

@@ -143,19 +143,34 @@ def pin_project(ctx) -> None:
     PyPSAService.bind_request_context(ctx)
 
 
-def mark_basis(record: dict, ctx, private: PrivateStudy) -> None:
-    """Put the study's freshness basis on ``record``: the project dir, the
-    snapshot's `study_basis` and the marker `edited_since` reads."""
-    from services.pypsa_service import PyPSAService
+def write_if_current(ctx, key: str, record: dict, update=None, **fields) -> bool:
+    """A study worker's one way to write its record (K3): under the record's
+    lock (``ctx.solver_state_lock``), and only while ``record`` is still the
+    study slot ``key`` of ``ctx``. ``update(record)`` runs first, for a write
+    computed from the record; then ``fields`` are set. A replaced record is
+    never written. Returns whether the write landed."""
+    with ctx.solver_state_lock:
+        if ctx.solver_state.get(key) is not record:
+            return False
+        if update is not None:
+            update(record)
+        record.update(fields)
+        return True
 
-    with PyPSAService.get_solver_state_lock():
-        record.update(
-            {
-                "project_dir": getattr(ctx, "storage_dir", None),
-                "sidecar_digests": private.basis,
-                FRESHNESS_KEY: FRESHNESS_STUDY_BASIS,
-            }
-        )
+
+def mark_basis(record: dict, ctx, private: PrivateStudy, key: str) -> None:
+    """Put the study's freshness basis on ``record`` (while it is still the
+    slot ``key``'s): the project dir, the snapshot's `study_basis` (read once)
+    and the marker `edited_since` reads."""
+    basis = private.basis
+    write_if_current(
+        ctx,
+        key,
+        record,
+        project_dir=getattr(ctx, "storage_dir", None),
+        sidecar_digests=basis,
+        **{FRESHNESS_KEY: FRESHNESS_STUDY_BASIS},
+    )
 
 
 def is_current(ctx, key: str, record: dict) -> bool:

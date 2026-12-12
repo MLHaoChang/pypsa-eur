@@ -20,6 +20,9 @@ from services.pypsa_service import PyPSAService
 
 logger = logging.getLogger("pypsa_gui.results")
 
+# The study slot this runner publishes its record under (K3).
+KEY = "fmea_sweep"
+
 
 class FmeaSweepRequest(_BaseModel):
     # Class-C scenarios, passed by the client from the authorized registry
@@ -84,6 +87,7 @@ def start_fmea_sweep(
             enter_private_study,
             mark_basis,
             pin_project,
+            write_if_current,
         )
 
         # The project the sweep started on, whatever the request's turn
@@ -103,9 +107,10 @@ def start_fmea_sweep(
                 # that copies the network and snapshots the sidecars.
                 private = enter_private_study(
                     n, lock=lock, source_ctx=study_ctx, cleanup=stack,
-                    on_copy_locked=lambda _live: dirty_state.capture(
-                        record, study_ctx))
-                mark_basis(record, study_ctx, private)
+                    on_copy_locked=lambda _live: write_if_current(
+                        study_ctx, KEY, record,
+                        update=lambda r: dirty_state.capture(r, study_ctx)))
+                mark_basis(record, study_ctx, private, KEY)
                 pn, plock = private.network, private.lock
                 rows, _restore_b = run_class_b_sweep(
                     pn, plock, cfg, stop_event=stop_event, restore_base=False)
@@ -118,23 +123,25 @@ def start_fmea_sweep(
                         pn, plock, cfg, scenarios, stop_event=stop_event,
                         restore_base=False)
                     rows = rows + rows_c
-            with PyPSAService.get_solver_state_lock():
-                record.update(
-                    status="aborted" if stop_event.is_set() else "done",
-                    rows=rows, finished_at=time.time(), error=None,
-                    # Phase 12e (shipped-code review, finding 1): whether the
-                    # user's plan is the network they hold, and the word why
-                    # — here, always: the sweep never touched it.
-                    base_restored=True,
-                    base_restore_status=RESTORE_NOT_NEEDED)
+            write_if_current(
+                study_ctx, KEY, record,
+                status="aborted" if stop_event.is_set() else "done",
+                rows=rows, finished_at=time.time(), error=None,
+                # Phase 12e (shipped-code review, finding 1): whether the
+                # user's plan is the network they hold, and the word why
+                # — here, always: the sweep never touched it.
+                base_restored=True,
+                base_restore_status=RESTORE_NOT_NEEDED)
         except (SweepBudgetError, StressValidationError) as exc:
-            with PyPSAService.get_solver_state_lock():
-                record.update(status="failed", rows=[], error=str(exc),
-                              finished_at=time.time())
+            write_if_current(
+                study_ctx, KEY, record,
+                status="failed", rows=[], error=str(exc),
+                finished_at=time.time())
         except Exception as exc:  # noqa: BLE001
-            with PyPSAService.get_solver_state_lock():
-                record.update(status="failed", rows=[], error=str(exc),
-                              finished_at=time.time())
+            write_if_current(
+                study_ctx, KEY, record,
+                status="failed", rows=[], error=str(exc),
+                finished_at=time.time())
 
     # The loops' pattern (see post_coupling_loop): the record is CLOSED OVER
     # so a context switch cannot redirect the worker's writes away from the

@@ -469,9 +469,7 @@ def _cfg(client) -> dict:
 
 @pytest.mark.live_solve
 @pytest.mark.parametrize("which", list(_FINAL))
-@pytest.mark.parametrize(
-    "when", ["during_the_solve", "after_the_loop", "slot_replaced"]
-)
+@pytest.mark.parametrize("when", ["during_the_solve", "after_the_loop"])
 def test_k1_an_edit_during_the_run_withholds_the_final_apply(
     which, when, client, install_network, session_ctx, monkeypatch
 ):
@@ -501,11 +499,7 @@ def test_k1_an_edit_during_the_run_withholds_the_final_apply(
         assert gate.entered.wait(60)
         record = ctx.solver_state[key]
         try:
-            if when == "during_the_solve":
-                dirty_state.bump_revision(ctx)
-            else:
-                with ctx.solver_state_lock:
-                    ctx.solver_state[key] = None
+            dirty_state.bump_revision(ctx)
         finally:
             gate.release.set()
     record["thread"].join(300)
@@ -602,6 +596,49 @@ def test_k3_a_project_switch_during_a_blocked_solve_moves_no_write(monkeypatch):
     )
     assert ctx_b.solver_state["solver_config"].reserve_margin is None
     assert len(seen) == 1 and seen[0][1] is ctx_a
+
+
+@pytest.mark.live_solve
+@pytest.mark.parametrize("which", list(RUNNERS))
+def test_k3_a_replaced_record_is_never_written(
+    which, client, install_network, session_ctx, monkeypatch
+):
+    """K3: the worker writes its record only while it is the slot's current
+    one. Once the slot is replaced mid-run, the new record stays exactly what
+    was put there, the old one stops changing, and (for a `restore="final"`
+    loop) nothing is written to the project or re-solved."""
+    setup, start, _url, key = RUNNERS[which]
+    setup(client, install_network)
+    ctx = session_ctx(client)
+    cfg_before = _cfg(client)
+    seen = _live_solves(monkeypatch, ctx)
+    gate = _Gate(monkeypatch)
+    start(client, restore="final")
+    assert gate.entered.wait(60)
+    old = ctx.solver_state[key]
+    new = {"status": "done", "replacement": True, "rows": [1, 2]}
+
+    def _frozen(rec):
+        return pickle.dumps(
+            {k: v for k, v in rec.items() if k not in ("thread", "stop_event")}
+        )
+
+    try:
+        with ctx.solver_state_lock:
+            ctx.solver_state[key] = new
+            old_bytes, new_bytes = _frozen(old), pickle.dumps(new)
+    finally:
+        gate.release.set()
+    old["thread"].join(300)
+    assert not old["thread"].is_alive()
+    assert ctx.solver_state[key] is new
+    assert pickle.dumps(new) == new_bytes
+    assert _frozen(old) == old_bytes
+    assert old["status"] == "running"
+    if which in _FINAL:
+        field = _FINAL[which][1]
+        assert seen == [], "the live network was re-solved"
+        assert _cfg(client)[field] == cfg_before[field]
 
 
 # ── P5 / K4 / K5: freshness ─────────────────────────────────────────────────

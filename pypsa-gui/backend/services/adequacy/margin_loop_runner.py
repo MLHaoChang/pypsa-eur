@@ -25,6 +25,9 @@ from services.pypsa_service import PyPSAService
 
 logger = logging.getLogger("pypsa_gui.results")
 
+# The study slot this runner publishes its record under (K3).
+KEY = "margin_loop"
+
 MARGIN_LOOP_WARNING_V1 = (
     "The map from the reserve margin to MC-LOLE is a step function, not a "
     "curve: a range of margins forces the identical build and therefore the "
@@ -137,6 +140,7 @@ def start_margin_loop(
         final_apply_allowed,
         mark_basis,
         pin_project,
+        write_if_current,
     )
     from services.adequacy.sweep import _solve_once, preserve_bus_topology
     from services.solver_service import _prm_margin, reserve_margin_facts
@@ -769,8 +773,9 @@ def start_margin_loop(
         verdict = (mc.get("goal") or {}).get("verdict")
         if _last_at_ceiling[0] and verdict in ("miss", "not_confident"):
             _ceiling_missed[0] = verdict
-        with PyPSAService.get_solver_state_lock():
-            record["iterations"] = record["iterations"] + [_translate(row)]
+        translated = _translate(row)
+        write_if_current(study_ctx, KEY, record, update=lambda r: r.update(
+            iterations=r["iterations"] + [translated]))
 
     # The solver's own word on the closing re-solve, for the payload. A cell
     # rather than a return value because `_restore_closing` returns a bool
@@ -801,16 +806,17 @@ def start_margin_loop(
         private_stack[0].close()
         final_cfg = dataclasses.replace(base_cfg, reserve_margin=float(m_star))
         with shared_lock:
-            if not final_apply_allowed(study_ctx, "margin_loop", record,
-                                       private_revision[0]):
-                _restore_word[0] = FINAL_WITHHELD
-                return True
             # Persisted through the normal config path (read-modify-write
             # under the solver-state lock, exactly as PUT /solver_config does)
             # BEFORE the solve: the user asked to hold m*, and a restore whose
             # solve fails must still leave the setting they will re-run with,
-            # with `base_restored` reporting the failure.
+            # with `base_restored` reporting the failure. The gate is read in
+            # the same state-lock hold as the write (K1, K3).
             with PyPSAService.get_solver_state_lock():
+                if not final_apply_allowed(study_ctx, KEY, record,
+                                           private_revision[0]):
+                    _restore_word[0] = FINAL_WITHHELD
+                    return True
                 solver_state["solver_config"] = dataclasses.replace(
                     solver_state["solver_config"], reserve_margin=float(m_star))
                 # LC-40 hold (see `dirty_state.hold`).
@@ -934,10 +940,8 @@ def start_margin_loop(
         try:
             try:
                 x0, m_tight = _position_x0()
-                with PyPSAService.get_solver_state_lock():
-                    record["probe_solves"] = 1
-                    record["margin0"] = to_margin(x0)
-                    record["margin_tight"] = m_tight
+                write_if_current(study_ctx, KEY, record, probe_solves=1,
+                                 margin0=to_margin(x0), margin_tight=m_tight)
                 res = run_coupling_loop(
                     solve_at, evaluate, target_lole_h=target, eps0=x0,
                     max_solves=max_solves, stop_event=stop_event,
@@ -1004,28 +1008,28 @@ def start_margin_loop(
             # under: a GET landing between the status flip and the verdict
             # would otherwise serve a finished study with a running study's
             # empty final, which is the one shape the panel cannot render.
-            with PyPSAService.get_solver_state_lock():
-                record.update(
-                    status=status,
-                    iterations=rows_out,
-                    final=final_out,
-                    nearest=nearest_out,
-                    confident=bool((res or {}).get("confident")),
-                    # Adequacy loops 04 (D3): the goal verdict's numbers the
-                    # gate reads, from the nearest (not-confident) or final
-                    # iterate.
-                    **goal_fields(nearest_out, final_out),
-                    lever_star=m_star,
-                    solves_used=int((res or {}).get("solves_used") or 0),
-                    resolution_floor_h=eval_state["floor"],
-                    base_restored=bool(base_restored),
-                    base_restore_status=_restore_word[0],
-                    verdict=_verdict_copy(status, m_star, rows_out, nearest_out,
-                                          base_restored=bool(base_restored)),
-                    warning=warning,
-                    error=err,
-                    finished_at=time.time(),
-                )
+            write_if_current(
+                study_ctx, KEY, record,
+                status=status,
+                iterations=rows_out,
+                final=final_out,
+                nearest=nearest_out,
+                confident=bool((res or {}).get("confident")),
+                # Adequacy loops 04 (D3): the goal verdict's numbers the
+                # gate reads, from the nearest (not-confident) or final
+                # iterate.
+                **goal_fields(nearest_out, final_out),
+                lever_star=m_star,
+                solves_used=int((res or {}).get("solves_used") or 0),
+                resolution_floor_h=eval_state["floor"],
+                base_restored=bool(base_restored),
+                base_restore_status=_restore_word[0],
+                verdict=_verdict_copy(status, m_star, rows_out, nearest_out,
+                                      base_restored=bool(base_restored)),
+                warning=warning,
+                error=err,
+                finished_at=time.time(),
+            )
 
     # The worker carries the REQUEST's context (the /simulation/run pattern):
     # the active project lives in a ContextVar and a bare Thread does not
@@ -1053,18 +1057,18 @@ def start_margin_loop(
                 private = enter_private_study(
                     live_n, lock=shared_lock, source_ctx=study_ctx,
                     cleanup=topology,
-                    on_copy_locked=lambda _live: dirty_state.capture(
-                        record, study_ctx))
+                    on_copy_locked=lambda _live: write_if_current(
+                        study_ctx, KEY, record,
+                        update=lambda r: dirty_state.capture(r, study_ctx)))
                 private_revision[0] = private.revision
-                mark_basis(record, study_ctx, private)
+                mark_basis(record, study_ctx, private, KEY)
                 n, lock = private.network, private.lock
                 topology.enter_context(preserve_bus_topology(n, lock))
             except BaseException as exc:                      # noqa: BLE001
                 logger.exception("margin loop: the private copy failed")
                 topology.close()
-                with PyPSAService.get_solver_state_lock():
-                    record.update(status="failed", error=str(exc),
-                                  finished_at=time.time())
+                write_if_current(study_ctx, KEY, record, status="failed",
+                                 error=str(exc), finished_at=time.time())
                 return
             _worker(topology)
 
