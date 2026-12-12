@@ -289,7 +289,7 @@ function FmeaWorksheet({ studyRows }: { studyRows: boolean }) {
             onClick={() => abortSweep.mutate()}
             data-testid="sweep-abort"
             className="inline-flex items-center gap-1 px-2 py-1 border border-border rounded text-[10px] text-muted hover:border-danger hover:text-danger"
-            title="Stops between contingencies — the solve already in flight finishes, the rows measured so far are kept, and the closing restore still runs."
+            title="Stops between contingencies — the solve already in flight finishes, the rows measured so far are kept; your network is not touched."
           >
             <Square size={9} /> Abort
           </button>

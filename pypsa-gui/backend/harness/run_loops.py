@@ -931,7 +931,9 @@ def engine_applied(path, ctx, step, loop):
     start = step["job"].get("revision")
     if isinstance(start, int) and now != start + int(held):
         return False
-    if not (held and loop.get("base_restore_status") is not None):
+    from services.adequacy.private_study import closing_solve_ran
+    # A withheld final apply (template-e2e 59) held nothing: no ledger row.
+    if not (held and closing_solve_ran(loop.get("base_restore_status"))):
         return True
     run_envelope.settle(path, step["attempt_id"], ctx, step["job"].get("before"))
     envelope = run_envelope.read(path) or {}

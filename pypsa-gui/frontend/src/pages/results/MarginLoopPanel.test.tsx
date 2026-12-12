@@ -635,6 +635,24 @@ describe('MarginLoopPanel verdict', () => {
     }
   })
 
+  // template-e2e 59: no closing re-solve on a private copy.
+  it('says the network is unchanged after a run on a copy, and names a withheld final', async () => {
+    vi.mocked(resultsApi.getMarginLoop).mockResolvedValue(
+      { ...MET, base_restored: true, base_restore_status: 'not_needed (private copy)' })
+    await openPanel()
+    let s = (await screen.findByTestId('margin-loop-restored')).textContent ?? ''
+    expect(s).toMatch(/unchanged/i)
+    expect(s).not.toMatch(/restored/i)
+    cleanup()
+    vi.mocked(resultsApi.getMarginLoop).mockResolvedValue({
+      ...MET, restore: 'final', base_restored: true,
+      base_restore_status: 'withheld (network edited during the run)',
+    })
+    await openPanel()
+    s = (await screen.findByTestId('margin-loop-restored')).textContent ?? ''
+    expect(s).toMatch(/not applied/i)
+  })
+
   it('renders the standing warning FROM THE PAYLOAD', async () => {
     vi.mocked(resultsApi.getMarginLoop).mockResolvedValue(
       { ...MET, warning: 'REWORDED-WARNING-V9' })

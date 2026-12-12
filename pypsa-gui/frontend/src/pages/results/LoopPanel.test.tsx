@@ -612,6 +612,27 @@ describe('LoopPanel verdict', () => {
     }
   })
 
+  // template-e2e 59: the loop solves a private copy, so there is no closing
+  // re-solve; the chip says the network is unchanged, never "restored", and a
+  // withheld final apply says it was not applied.
+  it('says the network is unchanged after a run on a copy, and names a withheld final', async () => {
+    vi.mocked(resultsApi.getCouplingLoop).mockResolvedValue(
+      { ...MET, base_restored: true, base_restore_status: 'not_needed (private copy)' })
+    await openPanel()
+    let s = (await screen.findByTestId('loop-restored')).textContent ?? ''
+    expect(s).toMatch(/unchanged/i)
+    expect(s).not.toMatch(/restored/i)
+    cleanup()
+    vi.mocked(resultsApi.getCouplingLoop).mockResolvedValue({
+      ...MET, restore: 'final', base_restored: true,
+      base_restore_status: 'withheld (network edited during the run)',
+    })
+    await openPanel()
+    s = (await screen.findByTestId('loop-restored')).textContent ?? ''
+    expect(s).toMatch(/not applied/i)
+    expect(s).toMatch(/edited during the run/i)
+  })
+
   it('reports ε* and the solves the search actually spent', async () => {
     vi.mocked(resultsApi.getCouplingLoop).mockResolvedValue(MET)
     await openPanel()

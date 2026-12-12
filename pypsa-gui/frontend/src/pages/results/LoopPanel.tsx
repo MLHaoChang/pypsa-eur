@@ -251,14 +251,36 @@ export function restoreSentence(
     ? lever.format(leverStar) : lever.symbol
   if (mode === 'final') {
     return `Keep the certified plan: ${lever.symbol} is written into your `
-      + `solver settings (${lever.field} = ${v}) and the closing re-solve `
-      + 'runs at that value, so the network you are left holding IS the plan '
-      + 'the verdict is about. Applied only on a met verdict — anything else '
-      + 'falls back.'
+      + `solver settings (${lever.field} = ${v}) and your network is re-solved `
+      + 'at that value, so the network you are left holding IS the plan '
+      + 'the verdict is about. Applied only on a met verdict, and only if the '
+      + 'network was not edited during the run — anything else leaves your '
+      + 'network unchanged.'
   }
-  return 'Leave your settings alone: the closing re-solve uses your original '
-    + 'config, so the network you are left holding is NOT the certified plan '
+  return 'Leave your settings alone: the study runs on a copy, so your original '
+    + 'network is left unchanged and is NOT the certified plan '
     + `— to keep that plan, set ${lever.field} = ${v} and re-solve.`
+}
+
+/**
+ * The restore chip's text when `base_restored` is true (template-e2e 59): the
+ * loops solve a private copy, so there is usually nothing to restore
+ * (`not_needed (private copy)`), and a `restore="final"` apply is withheld
+ * when the network was edited during the run (`withheld (…)`). Any other word
+ * is a closing re-solve that ran.
+ */
+export function restoredWord(
+  payload: { restore: 'base' | 'final', base_restore_status?: string | null },
+): string {
+  const word = payload.base_restore_status ?? ''
+  if (word.startsWith('not_needed')) {
+    return 'your network is unchanged (the study ran on a copy)'
+  }
+  if (word.startsWith('withheld')) {
+    return 'final not applied — your network was edited during the run, so '
+      + 'nothing was written or re-solved'
+  }
+  return `restored (${payload.restore})`
 }
 
 /** Status chip colouring — a verdict is not a mood, but it is a signal. */
@@ -376,7 +398,7 @@ export function LoopPanel() {
             plan meets your target on the <strong>MC's own LOLE</strong> rather
             than on the LP proxy's shed energy. Each iterate is a full capacity
             expansion plus a sampling run, so a study is minutes to tens of
-            minutes; it holds the network for its whole run.
+            minutes; it runs on a copy, so you can keep editing the network.
           </p>
 
           {/* ── the goal (h/yr; the backend puts it on the horizon basis) ── */}
@@ -398,7 +420,7 @@ export function LoopPanel() {
                 onClick={() => abort.mutate()}
                 data-testid="loop-abort"
                 className="inline-flex items-center gap-1 px-2 py-1 border border-border rounded text-[10px] text-muted hover:border-danger hover:text-danger"
-                title="Stops between iterates — the iterate already in flight finishes, and the closing restore still runs."
+                title="Stops between iterates — the iterate already in flight finishes; your network is not touched."
               >
                 <Square size={9} /> Abort
               </button>
@@ -459,7 +481,7 @@ export function LoopPanel() {
               No coupling loop has been run in this session. Nothing below is a
               result of zero: there is no result. A run costs up to{' '}
               {MAX_LOOP_SOLVES} full capacity expansions plus one sampling study
-              each, and it holds the network for its whole duration.
+              each, and it runs on a copy of the network.
             </p>
           )}
 
@@ -525,7 +547,7 @@ export function LoopPanel() {
                   data-testid="loop-restored"
                 >
                   {payload.base_restored
-                    ? `restored (${payload.restore})`
+                    ? restoredWord(payload)
                     : `NOT restored${payload.base_restore_status
                         ? ` (${payload.base_restore_status})` : ''} — the closing re-solve `
                       + 'did not put your plan back, so the '
