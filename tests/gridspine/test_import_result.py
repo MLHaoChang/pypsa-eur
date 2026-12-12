@@ -1078,3 +1078,15 @@ def test_an_assumed_row_two_suggestions_resolve_is_disclosed_once():
     first, second = result.report.applied
     assert [x.asset for x in first.resolved_assumed] == ["Line 1-2"]
     assert second.resolved_assumed == []
+
+
+def test_a_change_must_be_an_object_not_its_key_names():
+    with pytest.raises(ValueError, match="Suggestion.change"):
+        _applicable(change=["component", "name", "attrs"])
+
+
+def test_a_whole_number_column_takes_a_whole_number():
+    s = _applicable(change=_gen_change(min_up_time=2), resolves=[])
+    result = _result(s)
+    ir.apply_suggestions(result, [s.id])
+    assert result.network.generators.loc["G1", "min_up_time"] == 2
