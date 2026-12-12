@@ -268,6 +268,8 @@ def _rerun(run, units, pcc):
     key = _rerun_key(run, units, buses)
     with _RERUNS_GUARD:
         hit = _RERUNS.get(key)
+    # A hit skips the driver's _unchanged_project: proposal() has already held the network to this
+    # run's manifest (ce._stale), and the key carries the manifest's digest.
     if hit is None:
         try:
             with (

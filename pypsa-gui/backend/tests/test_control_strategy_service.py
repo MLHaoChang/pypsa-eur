@@ -172,8 +172,10 @@ def test_a_weak_bus_proposes_q_of_v_for_the_gfl_unit_and_keeps_the_island_former
 
 #: The remote-credit ledger line, whole (12b-3).
 REMOTE_LINE = (
-    "the credit is IEC 60909's Type-A current-source term on max-case network impedances, so a remote "
-    "GFM unit's transfer is slightly optimistic (assumed)"
+    "the credit is IEC 60909's Type-A current-source term, solved on a max-case probe given the "
+    "minimum case's grid impedance (S_sc scaled by c_max / c_min); its branches keep the max "
+    "case's impedances (lines at 20 degC), so a remote GFM unit's transfer is slightly optimistic "
+    "(assumed)"
 )
 
 

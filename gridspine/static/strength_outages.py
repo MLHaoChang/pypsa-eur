@@ -41,6 +41,7 @@ import copy
 import dataclasses
 import math
 
+import numpy as np
 import pandapower.shortcircuit as sc
 import pandas as pd
 
@@ -100,6 +101,12 @@ def _solve(net, bus_idx, buses, what):
     return pd.Series(net.res_bus_sc["skss_mw"].reindex(bus_idx).values, index=buses, dtype=float)
 
 
+#: IEC 60909-0 Table 1 voltage factors as pandapower applies them (lv_tol_percent 10 below 1 kV):
+#: the credit probe's grid impedance is put back to the minimum case's with c_max / c_min.
+C_MAX_HV, C_MIN_HV = 1.1, 1.0
+C_MAX_LV, C_MIN_LV = 1.1, 0.95
+
+
 def _credit(net, bus_idx, buses, sources, what):
     """S_k'' (MVA) the units ``sources`` ({sgen index: k}) add at ``bus_idx`` as IEC 60909
     Type-A current sources. Works on its own copy; ``net`` is not changed."""
@@ -113,6 +120,13 @@ def _credit(net, bus_idx, buses, sources, what):
     for lo, hi in (("s_sc_min_mva", "s_sc_max_mva"), ("rx_min", "rx_max")):
         if lo in eg.columns:
             eg[hi] = eg[lo]
+    # The probe is a max case, whose grid impedance is c_max * U^2 / S_sc; the minimum case's is
+    # c_min * U^2 / S_sc_min (IEC 60909-0 Table 1). Scaling S_sc by c_max / c_min gives the probe
+    # the minimum case's grid impedance, so a remote transfer is not raised by the c factor.
+    if "s_sc_max_mva" in eg.columns and len(eg):
+        vn = probe.bus["vn_kv"].reindex(eg["bus"]).to_numpy(dtype=float)
+        eg["s_sc_max_mva"] = eg["s_sc_max_mva"].to_numpy(dtype=float) * np.where(
+            vn < 1.0, C_MAX_LV / C_MIN_LV, C_MAX_HV / C_MIN_HV)
     ikss = []
     for on in (True, False):
         probe.sgen.loc[list(sources), "in_service"] = on

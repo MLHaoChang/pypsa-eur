@@ -678,10 +678,27 @@ def test_remote_gfm_credits_strictly_less_than_same_bus(case39):
     assert 0 < gain < float(t.units.at["W_BUS_35", "mbase_mva"])
 
 
+def test_below_1_kv_the_probe_takes_the_lv_minimum_case_grid_impedance():
+    """Below 1 kV the minimum case's c is 0.95 (IEC 60909-0 Table 1, 10 % tolerance)."""
+    n = pp.create_empty_network()
+    a, b, d = (pp.create_bus(n, 0.4, name=x) for x in "ABD")
+    pp.create_ext_grid(
+        n, a, s_sc_min_mva=10.0, rx_min=0.0, s_sc_max_mva=20.0, rx_max=0.3
+    )
+    pp.create_line_from_parameters(n, a, b, 0.1, 0.0, 0.08, 0.0, 1.0)
+    pp.create_line_from_parameters(n, a, d, 0.1, 0.0, 0.08, 0.0, 1.0)
+    remote = pp.create_sgen(n, d, p_mw=0.0, sn_mva=0.5, k=1.0, current_source=True)
+    x_g, x_ab = 0.95 * 0.4**2 / 10.0, 0.1 * 0.08
+    assert _credit(n, [b], ["B"], {remote: 1.0}, "t")["B"] == pytest.approx(
+        0.5 * x_g / (x_g + x_ab), rel=1e-9
+    )
+
+
 def test_remote_transfer_matches_the_hand_computed_impedance_ratio():
     """
     A12-3: grid at A, lines A-B and A-D (reactive); a current source at D adds
-    k * S_n * X_g / (X_g + X_AB) at B, with X_g = c_max * U^2 / S_sc_min (the max-case probe).
+    k * S_n * X_g / (X_g + X_AB) at B, with X_g = c_min * U^2 / S_sc_min: the minimum case's grid
+    impedance, which the max-case probe is given (c_max / c_min applied to S_sc; GK A on #2685).
     """
     n = pp.create_empty_network()
     a, b, d = (pp.create_bus(n, 110.0, name=x) for x in "ABD")
@@ -693,7 +710,7 @@ def test_remote_transfer_matches_the_hand_computed_impedance_ratio():
     remote = pp.create_sgen(n, d, p_mw=0.0, sn_mva=50.0, k=1.0, current_source=True)
     local = pp.create_sgen(n, b, p_mw=0.0, sn_mva=30.0, k=1.0, current_source=True)
     before = copy.deepcopy(n)
-    x_g, x_ab = 1.1 * 110.0**2 / 1000.0, 10.0 * 0.4
+    x_g, x_ab = 1.0 * 110.0**2 / 1000.0, 10.0 * 0.4
     assert _credit(n, [b], ["B"], {remote: 1.0}, "t")["B"] == pytest.approx(
         50.0 * x_g / (x_g + x_ab), rel=1e-9
     )

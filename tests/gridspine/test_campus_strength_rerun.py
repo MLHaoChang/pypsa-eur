@@ -28,9 +28,8 @@ from gridspine.static import strength_outages
 from tests.gridspine.test_campus_planning_strength import (
     SK_MV1_WORST,
     SK_MV2,
-    SN,
-    VK,
     Z_G,
+    Z_T,
     _spec,
     _strength,
     _v,
@@ -38,6 +37,8 @@ from tests.gridspine.test_campus_planning_strength import (
 )
 
 S_B1, S_B2, S_B3 = 40.0, 30.0, 10.0  # BESS ratings, MVA
+#: B1 (MV2) credited at MV1 in MV1's worst case (one of its transformers out): k S_n Z_G / (Z_G + Z_T).
+REMOTE_B1_AT_MV1 = S_B1 * Z_G / (Z_G + Z_T)
 P_PV = 100.0  # MVA of the weak bus's GFL plant in the top-up case
 
 
@@ -110,8 +111,10 @@ def _rerun(campus, hourly=None, buses=("MV1", "MV2", "GRID")):
 
 # --- S1: DC 11 unchanged by the split -----------------------------------------
 
-#: sha256 of _gc03_strength's (per PoC csv, groups csv, method, notes) on the hand campus, computed
-#: on master f331edbd28d0eed6678548bc916263e13882c31e before _gc03_fault_net was split out.
+#: sha256 of the tuple _gc03_strength returns on the hand campus, joined as text: the per-PoC table
+#: and the groups table as CSV, the outage method and the notes. Computed on master commit
+#: f331edbd28d0eed6678548bc916263e13882c31e (Merge pull request #2676), before _gc03_fault_net
+#: was split out; strength_campus writes those two tables as its CSVs.
 DC11_DIGEST = {
     False: "adb16ee22f6a82d60e887c141cdb46cd755a67e5ef7d45815bcf6586d2fc1c43",
     True: "450d663e2422c1d82911afa6d8860801ff93e7e41b730d657caff105fbf53675",
@@ -150,16 +153,29 @@ def test_a_same_bus_gfm_unit_credits_k_times_its_rating():
 
 def test_a_remote_gfm_unit_credits_its_transfer_ratio_only():
     """
-    B1 at MV2 credits MV1 through the grid node: |Z_fj / Z_ff| = Z_G / (Z_G + Z_T') in MV1's
-    worst case (one of its transformers out), Z_T' the transformer as 12a's max-case probe
-    solves it (K_T with c = 1.0: 0.95 / (1 + 0.6 x_T)). The wind GFL sgen beside B1 adds
-    nothing.
+    B1 at MV2 credits MV1 through the grid node: |Z_fj / Z_ff| = Z_G / (Z_G + Z_T) in MV1's
+    worst case (one of its transformers out), with the minimum case's grid and transformer
+    impedances (the probe's c_max / c_min correction, GK A on #2685). The wind GFL sgen beside
+    B1 adds nothing.
     """
     rerun = _rerun(_campus(B1=("MV2", S_B1)))[0]
     credit = rerun({"B1": 1.0})["MV1"] - rerun({})["MV1"]
-    z_t = 0.95 / (1 + 0.6 * VK) * VK / SN
-    assert credit == pytest.approx(S_B1 * Z_G / (Z_G + z_t), rel=1e-6)
+    assert credit == pytest.approx(REMOTE_B1_AT_MV1, rel=1e-6)
     assert 0 < credit < S_B1
+
+
+def test_an_in_service_uncredited_sgen_off_the_judged_buses_adds_nothing():
+    """
+    S2: with the rerun at MV1 and the PoC only, the wind GFL unit at MV2 is not judged and stays
+    in service beside B1, uncredited; the fuel cell at the PoC is judged. MV1 reads DC 11's value
+    plus B1's remote transfer alone: crediting every in-service sgen would add the wind unit's.
+    """
+    campus = _campus(B1=("MV2", S_B1))
+    rerun, _ = _rerun(campus, buses=("MV1", "GRID"))
+    assert rerun({})["MV1"] == pytest.approx(SK_MV1_WORST, rel=1e-9)
+    assert rerun({"B1": 1.0})["MV1"] == pytest.approx(
+        SK_MV1_WORST + REMOTE_B1_AT_MV1, rel=1e-6
+    )
 
 
 def test_an_uncredited_in_service_sgen_adds_exactly_zero(monkeypatch):
@@ -195,6 +211,7 @@ def test_a_gfm_unit_is_credited_only_in_the_periods_it_is_built(unbuilt):
     campus = _campus(B1=("MV2", S_B1))
     rerun, lines = _rerun(campus, _hourly(campus, (2030, 2040), {unbuilt: ("B1",)}))
     assert rerun({"B1": 1.0})["MV2"] == pytest.approx(336.5079, abs=1e-4)
+    assert rerun({"B1": 1.0})["MV1"] == pytest.approx(SK_MV1_WORST, rel=1e-9)
     assert lines == [RERUN_PERIODS_LINE]
 
 
@@ -203,6 +220,9 @@ def test_built_in_both_periods_it_is_credited_and_one_period_names_no_period_lin
     two, lines2 = _rerun(campus, _hourly(campus, (2030, 2040)))
     one, lines1 = _rerun(campus)
     assert two({"B1": 1.0})["MV2"] == pytest.approx(336.5079 + S_B1, abs=1e-4)
+    assert two({"B1": 1.0})["MV1"] == pytest.approx(
+        SK_MV1_WORST + REMOTE_B1_AT_MV1, rel=1e-6
+    )
     assert one({"B1": 1.0}) == two({"B1": 1.0})
     assert lines1 == [] and lines2 == [RERUN_PERIODS_LINE]
 
@@ -320,7 +340,7 @@ def test_a_run_s_files_are_not_changed(sized):  # noqa: F811
 def test_a_unit_the_net_does_not_carry_is_left_out_and_buses_are_read_once():
     """
     A unit with no sgen in the period's net (``here``) is neither judged nor credited; a bus
-    named twice, or not as a string, is read once.
+    named twice is read once.
     """
     campus = _campus(B1=("MV2", S_B1))
     ghost = gcs.Unit(id="GHOST", kind="pv", bus="MV1", mva=5.0)
