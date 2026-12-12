@@ -53,6 +53,9 @@ export default function AssistantDock() {
   const assistantDockPinned = useUIStore((s) => s.assistantDockPinned)
   const setAssistantDockPinned = useUIStore((s) => s.setAssistantDockPinned)
   const assistantDockWidth = useUIStore((s) => s.assistantDockWidth)
+  // project-io 05 S3: asked about a model-import preview, the dock sits above that
+  // dialog's backdrop, beside it, for as long as the dialog is open.
+  const raised = useUIStore((s) => s.modelImportAskSha !== null && s.modelImportRequest !== null)
   const setAssistantDockWidth = useUIStore((s) => s.setAssistantDockWidth)
   const dragRef = useRef<{ startX: number; startW: number } | null>(null)
 
@@ -239,7 +242,7 @@ export default function AssistantDock() {
             ? 'border-l border-border max-sm:absolute max-sm:inset-0 max-sm:z-30 max-sm:max-w-full'
             : 'w-10 shrink-0 overflow-visible border-l border-border'
         }`}
-        style={assistantDockOpen ? { width: `${assistantDockWidth}px` } : undefined}
+        style={assistantDockOpen ? { width: `${assistantDockWidth}px`, ...(raised ? { zIndex: 10001 } : {}) } : undefined}
         data-testid="assistant-dock"
         data-no-panel-close
       >

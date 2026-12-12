@@ -57,6 +57,9 @@ export interface UiContext {
   // SC-07 S2 — only while Site 3D shows a Site: which Site and part are
   // open. Names only; the server re-reads the scene for the [site 3d] block.
   site_scene?: { site_id: string; part: SitePart }
+  // project-io 05 S3 — only while the import dialog's "Ask the assistant" is on:
+  // the preview's sha256, nothing else. The server re-reads the rows by it.
+  model_import_preview?: string
 }
 
 export function buildUiContext(): UiContext | null {
@@ -103,6 +106,8 @@ export function buildUiContext(): UiContext | null {
   }
 
   if (s.canvasView === 'site' && s.activeSiteId) ctx.site_scene = { site_id: s.activeSiteId, part: s.sitePart }
+
+  if (s.modelImportAskSha && /^[0-9a-f]{64}$/.test(s.modelImportAskSha)) ctx.model_import_preview = s.modelImportAskSha
 
   const wf = useChatStore.getState().workflow
   if (wf) ctx.workflow = { id: wf.id, step: wf.step }

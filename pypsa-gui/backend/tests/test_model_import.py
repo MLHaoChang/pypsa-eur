@@ -59,7 +59,9 @@ def store(_auth_db):
             and staging not in p.parents
             and any(p.iterdir())
         )
-        return rows, dirs, sorted(p.name for p in staging.iterdir())
+        # S3 keeps each preview's own answer (never the files) under `previews/`;
+        # tests/test_model_import_preview_read.py covers that store.
+        return rows, dirs, sorted(p.name for p in staging.iterdir() if p.name != "previews")
 
     return state
 
@@ -672,7 +674,7 @@ def test_a_staging_write_that_fails_leaves_no_staging_folder(fake, monkeypatch):
     monkeypatch.setattr(pathlib.Path, "write_bytes", full)
     with pytest.raises(OSError):
         svc._stage_files(["m.fake"], {}, [("m.fake", b"ok")])
-    assert [p.name for p in svc.staging_root().iterdir()] == []
+    assert [p.name for p in svc.staging_root().iterdir() if p.name != "previews"] == []
 
 
 def test_staging_folders_a_killed_process_left_are_cleared(fake):

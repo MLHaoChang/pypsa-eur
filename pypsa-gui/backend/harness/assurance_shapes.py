@@ -224,6 +224,37 @@ class ScopedEvidence(_Evidence):
 
 # Keyed by `adapter_version`, as records.INPUT_ADAPTERS writes it; the two
 # calculated kinds by `source_kind`, since their adapter is a profile id.
+class ImportPreviewScope(_Closed):
+    """project-io 05 S3: the rows read_import_preview returned of one stored preview."""
+
+    kind: Literal["import_preview"]
+    sha256: str
+    returned: int
+    total_count: int
+
+
+class ImportPreviewRow(BaseModel):
+    """One preview row: its id and section, then that section's file-derived fields."""
+
+    model_config = ConfigDict(extra="allow")
+    row_id: str
+    section: Literal["unmapped", "assumed", "suggestion", "warning"]
+
+
+class ImportPreviewEvidence(_Closed):
+    """No project yet: the preview belongs to its user, so `project_id` is null."""
+
+    version: Literal[1]
+    evidence_id: str
+    project_id: None
+    source_kind: Literal["import_preview"]
+    adapter_version: Literal["import-preview/1"]
+    scope: ImportPreviewScope
+    facts: list[Fact]
+    rows: dict[str, ImportPreviewRow]
+    validity: Validity
+
+
 EVIDENCE = {
     "static-input/1": _input("static-input/1", StaticScope),
     "static-input-page/1": _input("static-input-page/1", StaticPageScope),
@@ -238,6 +269,7 @@ EVIDENCE = {
     "run-compare/1": _input("run-compare/1", RunComparisonScope, "run_comparison"),
     "calculated_result": CalculatedEvidence,
     "scoped_result": ScopedEvidence,
+    "import-preview/1": ImportPreviewEvidence,
 }
 
 
@@ -573,6 +605,21 @@ class EffectResult(_Closed):
     assurance: EffectAssurance = Field(alias="_assurance")
 
 
+class ImportPreviewResult(_Closed):
+    """read_import_preview: the route's own view, plus the assurance metadata."""
+
+    sha256: str
+    format_label: Value
+    files: list[Value]
+    bus_count: Value
+    snapshot_count: Value
+    rows: list[ImportPreviewRow]
+    rows_total: int
+    truncated: bool
+    note: str
+    assurance: ToolAssurance = Field(alias="_assurance")
+
+
 TOOL_RESULTS = {
     "get_aggregate_load": [AggregateResult, Uncertain],
     "get_component": [ComponentResult],
@@ -582,6 +629,7 @@ TOOL_RESULTS = {
     "list_components": [PageResult, Uncertain],
     "ui_open_panel": [Submitted],
     "update_component": [EffectResult],
+    "read_import_preview": [ImportPreviewResult, Uncertain],
 }
 
 

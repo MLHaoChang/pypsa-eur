@@ -3,7 +3,7 @@
 
 # 05 Assistant suggestions in the import preview (AI-IMPORT-1)
 
-Status: ready-for-agent
+Status: done
 Model: claude-opus-5-5
 Review: GK B + UX
 Blocked by: none (04 done)
@@ -92,3 +92,4 @@ Triage 2026-12-01: Owner decision TRIAGE-1201: add the assistant as well as impo
   R9. New GET route: rows in route chat disposition, the project-route ACL policy (user-scoped, not project-scoped; say so), write_surface_lock_policy (read, no lock) and golden route surfaces. Run test_route_chat_disposition, test_project_route_acl_policy, test_write_surface_lock_policy, test_golden_coverage, and assistant_inventory, route_parity and control_matrix `--check` at the trial merge. The tool fragment's probe test binds to `inspect.signature(DISPATCHERS[tool])`.
   R10. The error kinds live in your own tool-error-kinds.d fragment, carry `error_kind` (ERROR-KIND-KEY-1), and have status pins. A "banner" surface adds TOOL_ERROR_BANNER_KINDS and KIND_COPY in the same PR. Run test_tool_error_kind_manifest and ChatPanel.manifest at the trial merge.
   R11. Mutants: one per guard part on the store (TTL, cap, owner path, sha check, each except clause), the dispatcher, the route's owner check, the compose key validation, and each call site (the preview-handler write, the clear_stale_staging hook). List survivors in the body.
+- 2026-12-12, S3 built (session_01G7qCunKAf5RKZU2vvzAUbv): preview store, `read_import_preview` + `GET /api/model-import/preview/{sha256}`, skill `model-import-gaps`, ui_context `model_import_preview`, the dock beside the dialog. The routes held here move to `binary-transfer` limitations and the `model_import` not-via-chat entry. Status done when the S3 PR merges.

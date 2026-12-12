@@ -10,6 +10,9 @@ import toast from 'react-hot-toast'
 import { projectsApi } from '../../api/projects'
 import { bundlePreview, modelExtensions, modelImportApi, type ModelPreview } from '../../api/modelImport'
 import { Dialog } from '../Dialog'
+import { Btn } from '../PageKit'
+import { useChatReadiness } from '../../hooks/useChatProfiles'
+import { useChatStore } from '../../store/chatStore'
 import { SkeletonLines } from '../Skeleton'
 import { useUIStore } from '../../store/uiStore'
 import { useOpenInWorkbench } from '../../hooks/useCreateFromTemplate'
@@ -24,6 +27,12 @@ const TITLE = 'Import a model as a new project'
 const BTN = 'px-3 py-1.5 text-xs rounded border border-border text-text hover:bg-border/30 disabled:opacity-40'
 const LINK = 'shrink-0 text-text underline'
 const REFUSAL_ACTION = { 'preview-again': 'Preview again', 'choose-file': 'Choose other files', 'try-again': 'Try again' } as const
+
+// project-io 05 S3: the words of "Ask the assistant about these gaps" (UX U1, U5).
+export const ASK_LABEL = 'Ask the assistant about these gaps'
+export const ASK_SEED = 'What do the gaps in this import preview mean for my study, and what should I check before I create the project?'
+export const ASK_EXPIRED = 'This preview has expired. Preview again, then ask.'
+const UNKNOWN_PREVIEW = 'import_preview_unknown'
 
 const isBundle = (files: File[]) => files.length === 1 && /\.pypsaproj\.zip$/i.test(files[0].name)
 
@@ -64,6 +73,15 @@ export function ModelImportDialog({ initialFiles, onClose }: { initialFiles: Fil
   // "Preview again" keeps the chosen name; a new pick takes the new model's name.
   const keepName = useRef(false)
   const fileInput = useRef<HTMLInputElement>(null)
+  // S3: the assistant, asked about this preview, opens in the dock beside the dialog.
+  const chatReady = useChatReadiness().ready === true
+  const askSha = useUIStore(s => s.modelImportAskSha)
+  const setAskSha = useUIStore(s => s.setModelImportAskSha)
+  const dockOpen = useUIStore(s => s.assistantDockOpen)
+  const dockWidth = useUIStore(s => s.assistantDockWidth)
+  const asking = askSha !== null && dockOpen
+  const [askNote, setAskNote] = useState<string | null>(null)
+  useEffect(() => () => setAskSha(null), [setAskSha])
 
   useEffect(() => { if (initialFiles.length) void preview(initialFiles) }, [initialFiles, preview])
   const previewed = phase.step === 'preview' ? phase.preview : null
@@ -71,6 +89,9 @@ export function ModelImportDialog({ initialFiles, onClose }: { initialFiles: Fil
   useEffect(() => {
     if (!previewed || namedFor.current === previewed) return
     namedFor.current = previewed
+    setAskNote(null)
+    // A new preview while the assistant is asked: it now reads this one.
+    if (useUIStore.getState().modelImportAskSha !== null) setAskSha(isBundle(files) ? null : previewed.sha256)
     // Accepted suggestions that vanished from the new preview are dropped.
     const ids = new Set(previewed.suggestions.filter(s => s.applicable).map(s => s.id))
     setAccepted(a => a.filter(id => ids.has(id)))
@@ -78,7 +99,7 @@ export function ModelImportDialog({ initialFiles, onClose }: { initialFiles: Fil
     // A model with no name of its own (PLEXOS: "Unnamed Network") is named after its file.
     const stem = previewed.files[0]?.replace(/\.[^.]+$/, '')
     setName(/^unnamed network$/i.test(previewed.suggested_name.trim()) && stem ? stem : previewed.suggested_name)
-  }, [previewed])
+  }, [previewed, files, setAskSha])
 
   const shown = phase.step === 'preview' || phase.step === 'importing' ? phase.preview : null
   const requestClose = () => {
@@ -98,6 +119,27 @@ export function ModelImportDialog({ initialFiles, onClose }: { initialFiles: Fil
   const refusalShown = !!refusal && (!refusal.clash || clashNow)
   const refusalChoosesFile = refusalShown && !refusal?.clash && refusal?.action === 'choose-file'
   const useFree = (base: string) => setName(freeName(base, taken, numberedCopyName))
+  const canAsk = chatReady && !!shown && phase.step === 'preview' && !isBundle(files)
+  const ask = async () => {
+    if (!shown) return
+    setAskNote(null)
+    try {
+      await modelImportApi.readPreview(shown.sha256)
+    } catch (err) {
+      const detail = (err as { response?: { data?: { detail?: { error_kind?: string; message?: string } } } })
+        .response?.data?.detail
+      setAskNote(detail?.error_kind === UNKNOWN_PREVIEW || !detail?.message ? ASK_EXPIRED : detail.message)
+      return
+    }
+    setAskSha(shown.sha256)
+    useUIStore.getState().setAssistantDockOpen(true)
+    useChatStore.getState().seedComposer(ASK_SEED)
+  }
+  const previewAgain = () => { setAskNote(null); keepName.current = true; void preview(files) }
+  // Esc in the dock closes the dock (UX U2), and focus returns to the ask button.
+  const closeDock = () => { useUIStore.getState().setAssistantDockOpen(false); document.querySelector<HTMLElement>('[data-testid="model-ask-btn"]')?.focus() }
+  const dockEl = asking ? document.querySelector<HTMLElement>('[data-testid="assistant-dock"]') : null
+
   const refusalAction = () => {
     if (!refusal) return
     if (refusal.clash) useFree(refusal.clash)
@@ -110,6 +152,9 @@ export function ModelImportDialog({ initialFiles, onClose }: { initialFiles: Fil
   return (
     <Dialog open onClose={requestClose} title={TITLE} z={10000} dismissOnBackdrop={false} data-no-panel-close
       data-testid="model-import-dialog"
+      // While the assistant is asked, the backdrop stops at the dock, which sits above it.
+      {...(asking ? { className: 'fixed inset-y-0 left-0 flex items-center justify-center', style: { right: dockWidth } } : {})}
+      alsoTrap={asking ? { element: dockEl, onEscape: closeDock } : null}
       panelClassName="bg-bg rounded-lg shadow-2xl w-[40rem] max-w-[94vw] max-h-[85vh] flex flex-col overflow-hidden border border-border">
       <input ref={fileInput} type="file" multiple accept={accept} className="hidden" data-testid="model-file-input"
         onChange={e => { pick(e.target.files); e.target.value = '' }} />
@@ -163,6 +208,19 @@ export function ModelImportDialog({ initialFiles, onClose }: { initialFiles: Fil
               contents={{ report: { ...shown, source_format: shown.format_label, source_files: shown.files } }} />
             <ModelSuggestions title={MODEL_HEADINGS.suggestions} suggestions={shown.suggestions}
               accepted={accepted} onChange={setAccepted} disabled={phase.step === 'importing'} />
+            {canAsk && (
+              <div className="flex flex-col items-start gap-1.5" data-testid="model-ask">
+                <Btn type="button" data-testid="model-ask-btn" onClick={() => { void ask() }}>
+                  {ASK_LABEL}
+                </Btn>
+                {askNote && (
+                  <p className="flex items-baseline gap-2 text-danger" role="alert" data-testid="model-ask-expired">
+                    <span>{askNote}</span>
+                    <button type="button" className={LINK} onClick={previewAgain} disabled={busy}>Preview again</button>
+                  </p>
+                )}
+              </div>
+            )}
           </>
         )}
 

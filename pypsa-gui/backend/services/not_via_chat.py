@@ -605,6 +605,15 @@ def _asks_about_range_flags(words: set[str]) -> bool:
     return 'implausible' in words or ('range' in words and bool(words & _RANGE_FLAG_PAIRS))
 
 
+# project-io 05 S3 (GK B R8): chat explains a preview's gaps (read_import_preview),
+# so a model-file noun alone is not this entry: the ask must also be to import.
+_IMPORT_ASKS = frozenset({'import', 'importing', 'load', 'convert', 'bring', 'open', 'create'})
+
+
+def _asks_to_import_a_model(words: set[str]) -> bool:
+    return bool(words & _IMPORT_ASKS)
+
+
 def _asks_for_a_report_variant(words: set[str]) -> bool:
     """A report ranked by NPV or IRR: the phrase "report variant", or a report word with a
     ranking word and NPV or IRR. "A variant of this scenario" or "ranked generators" is not."""
@@ -642,6 +651,8 @@ def matches(words: set[str], limit: int = 2, goal: str = '') -> list[dict]:
         if entry['id'] == 'results_headline_strip' and not _asks_about_the_strip(words):
             continue
         if entry['id'] == 'import_range_flags' and not _asks_about_range_flags(words):
+            continue
+        if entry['id'] == 'model_import' and not _asks_to_import_a_model(words):
             continue
         if entry['id'] == 'report_variants' and not _asks_for_a_report_variant(words):
             continue
