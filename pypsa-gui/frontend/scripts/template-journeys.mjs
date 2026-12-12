@@ -40,6 +40,9 @@ const opt = (name, fallback) => { const i = args.indexOf(`--${name}`); return i 
 const mode = opt('mode', 'short')
 assert(['short', 'full'].includes(mode), '--mode must be short or full')
 const SHORT_BUDGET_S = 300
+// A wait on a UI condition (an element appears, enables, opens). It returns the moment the condition holds, so a
+// generous bound costs nothing on a fast run and stops a loaded CI runner failing a step on timing.
+const UI_WAIT_MS = 30000
 const RUN_TIMEOUT_MS = (mode === 'short' ? SHORT_BUDGET_S : 3000) * 1000
 
 const siteForm = async page => {
@@ -351,8 +354,8 @@ async function journey(t) {
     // wording change or a half fix cannot flip it. A drawer or an Expert jump leaves overlays: reset after each.
     const drawerText = async (section, opener = /^(Edit|Open here)/) => {
       await L.goSection(ctx, section)
-      await page.getByRole('button', { name: opener }).first().click({ timeout: 1500 })
-      await page.getByTestId('field-drawer').waitFor({ timeout: 1500 })
+      await page.getByRole('button', { name: opener }).first().click({ timeout: UI_WAIT_MS })
+      await page.getByTestId('field-drawer').waitFor({ timeout: UI_WAIT_MS })
       return page.getByTestId('field-drawer').innerText()
     }
     await L.step(ctx, 'section 1 reads incomplete without a location, Run is blocked and the readiness line opens the Latitude/Longitude drawer', async () => {
@@ -361,12 +364,12 @@ async function journey(t) {
       await L.goSection(ctx, 'Readiness and run')
       assert.ok(await page.getByTestId(t.run === false ? 'hub-run-solve' : 'hub-run-start').isDisabled(), 'Run is not blocked')
       await L.shot(ctx, 'readiness-link')
-      await page.getByTestId('hub-card-readiness').getByRole('button', { name: /location|latitude/i }).first().click({ timeout: 1500 })
+      await page.getByTestId('hub-card-readiness').getByRole('button', { name: /location|latitude/i }).first().click({ timeout: UI_WAIT_MS })
       await L.shot(ctx, 'readiness-link-drawer')
       const drawer = page.getByTestId('field-drawer')
-      await drawer.waitFor({ timeout: 1500 })
-      await drawer.getByLabel(/Latitude/i).first().waitFor({ timeout: 1500 })
-      await drawer.getByLabel(/Longitude/i).first().waitFor({ timeout: 1500 })
+      await drawer.waitFor({ timeout: UI_WAIT_MS })
+      await drawer.getByLabel(/Latitude/i).first().waitFor({ timeout: UI_WAIT_MS })
+      await drawer.getByLabel(/Longitude/i).first().waitFor({ timeout: UI_WAIT_MS })
     })
     await L.resetOverlays(ctx)
     // An unlocated project cannot run (template-e2e 50, 55, 62): "Run the solve" in a result's not-run
@@ -382,17 +385,17 @@ async function journey(t) {
       // The sidebar settles after the mode switch: open its Results section only while the row is still missing
       // (a click on an already-open section would close it), and look again after each try.
       const row = page.getByTestId('sidebar-group-results').getByText('Results', { exact: true })
-      for (let i = 0; i < 6 && !(await group.isVisible()); i++) {
-        if (await row.isVisible()) await row.click({ timeout: 3000 }).catch(() => {})
-        else await page.getByTestId('sidebar-section-results').click({ timeout: 3000 }).catch(() => {})
-        await page.waitForTimeout(500)
+      for (let i = 0; i < 20 && !(await group.isVisible()); i++) {
+        if (await row.isVisible()) await row.click({ timeout: UI_WAIT_MS }).catch(() => {})
+        else await page.getByTestId('sidebar-section-results').click({ timeout: UI_WAIT_MS }).catch(() => {})
+        await group.waitFor({ timeout: 1500 }).catch(() => {})
       }
-      await group.click()
-      await page.getByText('Operation', { exact: true }).locator('visible=true').first().click()
+      await group.click({ timeout: UI_WAIT_MS })
+      await page.getByText('Operation', { exact: true }).locator('visible=true').first().click({ timeout: UI_WAIT_MS })
       const run = page.getByRole('button', { name: /^Run the solve/ }).first()
-      await run.waitFor({ timeout: 15000 })
+      await run.waitFor({ timeout: UI_WAIT_MS })
       // The flow that says why is read after the tab opens: the button greys when it arrives.
-      for (let i = 0; i < 40 && !(await run.isDisabled()); i++) await page.waitForTimeout(250)
+      await page.waitForFunction(el => el.disabled, await run.elementHandle(), { timeout: UI_WAIT_MS }).catch(() => {})
       assert.ok(await run.isDisabled(), 'Run the solve is not disabled on an unlocated project')
       await page.getByText('The site has no location: set its latitude and longitude before running.').first()
         .waitFor({ timeout: 15000 })
@@ -417,13 +420,13 @@ async function journey(t) {
     if (!t.offgrid) await L.gap(ctx, '02', 'Guided section 3 edits "Connection limit (MW)" and Expert shows the new value under the same label', async () => {
       await L.goSection(ctx, 'Connection & grid')
       const field = page.getByLabel(/^Connection limit \(MW\)/).first()
-      await field.waitFor({ timeout: 1500 })
+      await field.waitFor({ timeout: UI_WAIT_MS })
       assert.ok(await field.isEditable(), 'Connection limit is read-only')
       const next = String(Number(await field.inputValue()) + 1)
       await field.fill(next)
       await field.blur()
       await L.chooseMode(ctx, 'Expert')
-      await page.locator('[data-testid="flow-section-connection"]').getByText('Grid connection', { exact: true }).first().click({ timeout: 1500 })
+      await page.locator('[data-testid="flow-section-connection"]').getByText('Grid connection', { exact: true }).first().click({ timeout: UI_WAIT_MS })
       const body = await page.locator('body').innerText()
       assert.match(body, /Connection limit \(MW\)/)
       assert.ok(body.includes(next), `Expert does not show ${next}`)
@@ -439,9 +442,9 @@ async function journey(t) {
     await L.gap(ctx, '04', 'the load drawer shows the load\'s own peak with the carrier\'s unit in the label, and its PUE or critical share', async () => {
       await drawerText('Loads & demand')
       const peak = page.getByTestId('field-drawer').getByLabel(/^Peak load \(.+\)/).first()
-      await peak.waitFor({ timeout: 1500 })
+      await peak.waitFor({ timeout: UI_WAIT_MS })
       assert.ok(Number(await peak.inputValue()) > 0, 'peak is empty or zero')
-      await page.getByLabel(t.dc ? /PUE/i : /Must stay on|critical share/i).first().waitFor({ timeout: 1500 })
+      await page.getByLabel(t.dc ? /PUE/i : /Must stay on|critical share/i).first().waitFor({ timeout: UI_WAIT_MS })
     })
     await L.resetOverlays(ctx)
     await L.gap(ctx, '05', 'no raw snake_case names in Guided sections 1-9, their drawers, the Expert summaries and the Grid study panel', async () => {
@@ -455,7 +458,7 @@ async function journey(t) {
       await page.waitForTimeout(2500)  // the blocks fill after the first paint
       found.push((await page.locator('[data-testid^="flow-section-"]').allInnerTexts()).join(' | '))
       try {
-        await page.locator('[data-testid="flow-section-scenarios"]').getByText('Grid study', { exact: true }).first().click({ timeout: 1500 })
+        await page.locator('[data-testid="flow-section-scenarios"]').getByText('Grid study', { exact: true }).first().click({ timeout: UI_WAIT_MS })
         found.push(await page.locator('body').innerText())
       } catch { /* no panel to scan */ }
       const own = new RegExp(`${L.esc(name)}|${L.esc(name.replace(/ /g, '_'))}`, 'g')  // a project name is the user's, not ours
@@ -470,7 +473,7 @@ async function journey(t) {
       assert.equal(await page.getByTestId('hub-goal-lole').inputValue(), assumed, 'the editor does not show the assumed goal')
       assert.doesNotMatch(await panelText(ctx), /No goal yet/)
       await L.chooseMode(ctx, 'Expert')
-      await page.locator('[data-testid="flow-section-scenarios"]').getByText('Grid study', { exact: true }).first().click({ timeout: 1500 })
+      await page.locator('[data-testid="flow-section-scenarios"]').getByText('Grid study', { exact: true }).first().click({ timeout: UI_WAIT_MS })
       assert.match(await page.locator('body').innerText(), new RegExp(`(allowed shortfall|LOLE|reliability goal)[^\\n]{0,80}\\b${assumed}\\b`, 'i'))
     })
     await L.resetOverlays(ctx)
@@ -494,7 +497,7 @@ async function journey(t) {
     await L.step(ctx, 'Guided section 9: the study size set to 2, and the running line counts live "N of 2 calculation steps"', async () => {
       await L.goSection(ctx, 'Readiness and run')
       const size = page.getByLabel(/calculation steps/i).first()
-      await size.waitFor({ timeout: 1500 })
+      await size.waitFor({ timeout: UI_WAIT_MS })
       await size.fill('2')
       await page.getByTestId('hub-run-start').click()
       // te 69: the running record carries its live count from the start (0 of 2), so this
@@ -621,7 +624,7 @@ async function journey(t) {
       })
       if (t.goal) {
         await L.gap(ctx, '06', 'Expert shows the saved goal of 2 and Guided shows the same value', async () => {
-          await page.locator('[data-testid="flow-section-scenarios"]').getByText('Grid study', { exact: true }).first().click({ timeout: 1500 })
+          await page.locator('[data-testid="flow-section-scenarios"]').getByText('Grid study', { exact: true }).first().click({ timeout: UI_WAIT_MS })
           assert.match(await page.locator('body').innerText(), /(allowed shortfall|LOLE|reliability goal)[^\n]{0,80}\b2\b/i)
           await L.chooseMode(ctx, 'Guided')
           await L.goSection(ctx, 'Scenarios & optimisation')

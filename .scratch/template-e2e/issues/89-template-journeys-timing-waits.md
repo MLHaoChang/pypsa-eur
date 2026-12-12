@@ -1,0 +1,35 @@
+<!-- SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur> -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
+
+# Template journeys fail on short fixed timeouts
+
+Status: done
+Review: GK B
+Blocked by: none
+Size: S
+Type: bug
+Source: CI job "GUI template journeys (browser)" on #2654, #2672, #2656, #2653
+
+## What is wrong
+
+Steps failed on PRs that touch no journey code, and passed on a re-run:
+
+- eh_microgrid, "Results > Operation: Run the solve without a location is disabled...": a
+  bare `group.click()` and the `Operation` click used the 8 s page default, and the sidebar
+  loop gave up after 6 tries of 0.5 s plus a 3 s click each.
+- Guided section 9 ("N of 2 calculation steps"): the study-size input waited 1.5 s.
+- The other readiness, drawer and Grid study waits in the script carried `{ timeout: 1500 }`.
+
+Cause: the waits are conditions (an element appears, a section opens) with bounds sized for
+an idle machine. On a loaded runner the page settles after the bound, so the step fails on
+timing. This is journey timing only: no app code was found racing. Local runs (idle,
+about 16 s per template) pass, so the failure only shows under load.
+
+## What done looks like
+
+- Every UI-condition wait uses `UI_WAIT_MS` (30 s) in `template-journeys.mjs`; each returns
+  as soon as its condition holds, so passing runs are no slower.
+- The Results step waits on the row, the group and the disabled state, not on fixed sleeps.
+- The 300 s step cap is unchanged; no step is skipped.
+- Journeys pass on repeated runs under CPU load (six concurrent runs, eh_microgrid and
+  eh_ammonia_staged).
