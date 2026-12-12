@@ -4,6 +4,7 @@ for the two exports, from the sealed upload. A successful return whose store
 is not the one the request asks for is not completed."""
 
 import copy
+import shutil
 import importlib.util
 import pathlib
 
@@ -817,6 +818,8 @@ def test_an_unreadable_meta_is_not_absent(baseline):
     assert note == {"tool": "set_report_template", "error": True}
     assert rs._entry(root, "0" * 16) == {"state": "absent"}
     (store.report_dir(root, rid) / "meta.json").unlink()
+    assert rs._entry(root, rid) == {"state": "unreadable"}
+    shutil.rmtree(store.report_dir(root, rid))
     assert rs._entry(root, rid) == {"state": "absent"}
 
 
@@ -1089,13 +1092,14 @@ def test_only_the_routes_own_refusals_read_as_refused(
     assert bool(note.get("error")) is not refused
 
 
-def test_a_report_folder_without_meta_is_absent_not_a_change(baseline):
+def test_a_stray_report_folder_beside_a_delete_is_an_extra_change(baseline):
     ctx, pid, root = baseline
     rid = _new()
     note = outcomes.note_write("delete_report", {"report_id": rid})
     chat_tools.delete_report(rid)
     (store.reports_dir(root) / ("b" * 16)).mkdir()
-    assert outcomes.project_write(note)["outcome"] == "completed"
+    got = outcomes.project_write(note)
+    assert (got["outcome"], got["paths_extra"]) == ("partial", ["b" * 16])
 
 
 def test_a_vanished_target_after_a_template_call_is_uncertain(baseline, templates):
@@ -1366,3 +1370,58 @@ def test_a_raised_call_whose_read_failed_reads_readback_failed(baseline, monkeyp
         "outcome": "uncertain",
         "reason": "readback_failed",
     }
+
+
+# ── GK B (95): dedup hits and entries that are not files ────────────────────
+
+
+def test_a_second_identical_report_exported_after_the_first_reads_uncertain(baseline):
+    a, b = _new("Same"), _new("Same")
+    chat_tools.export_report_docx(report_id=a)
+    note = outcomes.note_write("export_report_docx", {"report_id": b})
+    chat_tools.export_report_docx(report_id=b)
+    got = outcomes.project_write(note)
+    assert (got["outcome"], got["reason"]) == ("uncertain", "not_as_requested")
+
+
+def _replace_with_dir(root, rid, name):
+    path = store.report_dir(root, rid) / name
+    path.unlink()
+    path.mkdir()
+
+
+@pytest.mark.parametrize("name", ["meta.json", "v1.json"])
+@pytest.mark.parametrize(
+    "tool", sorted(TOOLS - {"create_evidence_report", "delete_report"})
+)
+def test_a_meta_or_version_that_is_a_directory_is_unreadable_for_every_reader(
+    baseline, tool, name
+):
+    ctx, pid, root = baseline
+    rid = _new()
+    _replace_with_dir(root, rid, name)
+    assert outcomes.note_write(tool, _args_for(tool, rid)) == {
+        "tool": tool,
+        "error": True,
+    }
+
+
+def test_a_delete_over_a_folder_that_stayed_is_not_gone(baseline):
+    ctx, pid, root = baseline
+    rid = _new()
+    note = outcomes.note_write("delete_report", {"report_id": rid})
+    shutil.rmtree(store.report_dir(root, rid))
+    store.report_dir(root, rid).mkdir()
+    (store.report_dir(root, rid) / "meta.json").mkdir()
+    got = outcomes.project_write(note)
+    assert (got["outcome"], got["reason"]) == ("uncertain", "not_as_requested")
+
+
+@pytest.mark.parametrize("name", ["meta.json", "v1.json"])
+def test_a_new_report_whose_files_are_directories_is_not_the_request(baseline, name):
+    ctx, pid, root = baseline
+    note = outcomes.note_write("create_evidence_report", {"title": "A"})
+    rid = chat_tools.create_evidence_report(title="A")["report_id"]
+    _replace_with_dir(root, rid, name)
+    got = outcomes.project_write(note)
+    assert (got["outcome"], got["reason"]) == ("uncertain", "not_as_requested")

@@ -44,7 +44,8 @@ service's own pure helpers, taken before the call):
   requested state read completed: the claim is true; the store, not the
   handler's run, is read.
 
-Absent is the store's own test (no ``meta.json``); a ``meta.json`` that does
+Absent is no report directory; a directory whose ``meta.json`` is missing, is
+not a file or does
 not load is unreadable and reads uncertain, never absent. Each report is read
 under ``store.report_lock``; a busy lock reads uncertain. A refused or raised
 call with an unchanged store reads failed; a changed store that is not the
@@ -88,12 +89,12 @@ def _refused(exc) -> bool:
 
 
 def _entry(root, rid: str) -> dict:
-    """One report's light state. Absent is the store's own test (no meta.json);
-    a meta.json that does not load is unreadable, not absent."""
+    """One report's light state. Absent is no report directory; a directory
+    whose meta.json is missing, not a file or does not load is unreadable."""
     from services.reports import store
 
     rdir = store.report_dir(root, rid)
-    if not (rdir / "meta.json").is_file():
+    if not rdir.exists():
         return dict(_ABSENT)
     try:
         meta = store.load_meta(root, rid)
@@ -267,6 +268,11 @@ def _want_export(tool: str, args: dict, project, root) -> dict:
         if version is None:
             version = deep["latest"]
         if version not in deep["versions"]:
+            # a version entry that exists but is no file is unreadable, not absent
+            if f"v{version}.json" in {
+                p.name for p in store.report_dir(root, rid).iterdir()
+            }:
+                raise base._Unreadable(version)
             raise _Refused
         doc = store.load_report(root, rid, version)
     except HTTPException as exc:
@@ -516,7 +522,14 @@ def classify(note_: dict | None, read_: dict | None) -> dict:
         if not isinstance(read_, dict) or "error" in read_:
             return {"outcome": "uncertain", "reason": "readback_failed"}
         if note_["tool"] in EXPORTS:
-            return base.classify(note_, read_)
+            verdict = base.classify(note_, read_)
+            # a dedup hit that is not the request still moved a stored file's
+            # clock: something was stored, so not "nothing stored"
+            if verdict["outcome"] == "failed" and (
+                read_["after"]["stamps"] != note_["before"]["stamps"]
+            ):
+                return {"outcome": "uncertain", "reason": "not_as_requested"}
+            return verdict
         changed = _changed(note_["before"], read_["after"])
         if note_.get("refused"):
             return {
