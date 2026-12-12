@@ -56,8 +56,8 @@ TOOLS = [
         "set_study_criterion",
         "Override one criterion of the active data-centre project's study basis "
         "as the user's choice, with why. Use only a value the user gave. The "
-        "value is a number for poc_ramp (MW/min), thd (%, at most 100), pst and "
-        "unbalance (%, at most 100), and a [low, high] pair for frequency_band "
+        "value is a number for poc_ramp (MW/min), thd (%, at most 100), pst "
+        "(unitless), unbalance (%, at most 100), and a [low, high] pair for frequency_band "
         "(Hz) and voltage_band (pu); never negative. Unit and pass rule stay. "
         "Answers the basis as get_study_chain reads it. Refused: a criterion "
         "the settings hold (criterion_set_in_settings, naming the tool that "

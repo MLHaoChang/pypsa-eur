@@ -82,12 +82,17 @@ def _plan(change: str, args: dict) -> tuple[dict, dict]:
     return current, after
 
 
-def _stored() -> dict:
-    """The basis as stored now, read afresh (the readback's source)."""
+# What a row reads back when the store cannot be read: never a card's `new`,
+# so the receipt reads uncertain, not empty (MARKER-UNREADABLE-1).
+UNREADABLE = "(the stored study basis cannot be read)"
+
+
+def _stored() -> dict | None:
+    """The basis as stored now, read afresh (the readback's source); None when
+    the store cannot be read."""
     from services import study_chain
 
-    view = study_chain.study_basis(_project().directory)
-    return view.get("basis") or {}
+    return study_chain.study_basis(_project().directory).get("basis")
 
 
 def _binding(args: dict) -> dict:
@@ -137,7 +142,10 @@ def _criterion_preview(change: str):
 
 
 def _criterion_readback(args: dict, rows: list[dict]) -> list[Any]:
-    stored = (_stored().get("criteria") or {}).get(args.get("cid")) or {}
+    basis = _stored()
+    if basis is None:
+        return [UNREADABLE for _ in rows]
+    stored = (basis.get("criteria") or {}).get(args.get("cid")) or {}
     out = []
     for row in rows:
         key = row["field"].rsplit(":", 1)[1]
@@ -162,7 +170,10 @@ def _boundary_preview(args: dict) -> list[dict]:
 
 
 def _boundary_readback(args: dict, rows: list[dict]) -> list[Any]:
-    stored = _stored().get("boundary") or {}
+    basis = _stored()
+    if basis is None:
+        return [UNREADABLE for _ in rows]
+    stored = basis.get("boundary") or {}
     cells = {key: cell for key, _, cell in BOUNDARY_FIELDS}
     out = []
     for row in rows:

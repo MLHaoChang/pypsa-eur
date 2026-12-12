@@ -249,6 +249,52 @@ def test_no_write_reads_back_not_completed(dc, monkeypatch):
     assert result["_edit_receipt"]["outcome"] != "verified"
 
 
+@pytest.mark.parametrize("keeps", ["value", "note"])
+def test_a_store_that_keeps_one_part_reads_not_completed(dc, monkeypatch, keeps):
+    """The store takes one requested part but keeps the other: each part of
+    the read-back is compared on its own (B4)."""
+    old = _stored(dc)["criteria"]["thd"]
+    real = study_chain.override_criterion
+
+    def half(d, cid, value, note):
+        if keeps == "value":
+            return real(d, cid, old["value"], note)
+        return real(d, cid, value, old.get("note") or "kept note")
+
+    monkeypatch.setattr(study_chain, "override_criterion", half)
+    _, result = _ok(dc, "set_study_criterion", THD)
+    assert result["_edit_receipt"]["outcome"] != "verified"
+
+
+@pytest.mark.parametrize(
+    "tool,args,fn",
+    [
+        ("set_study_criterion", THD, "override_criterion"),
+        ("set_study_boundary", BOUNDARY, "set_boundary"),
+    ],
+)
+def test_a_store_unreadable_at_read_back_reads_uncertain(
+    dc, monkeypatch, tool, args, fn
+):
+    from harness import study_basis_card as card
+
+    real = getattr(study_chain, fn)
+
+    def write_then_break(d, *a, **k):
+        out = real(d, *a, **k)
+        meta = dc["path"] / "metadata.json"
+        stored = json.loads(meta.read_text())
+        stored[study_chain.META_KEY] = {"schema_version": 1, "basis": "garbage"}
+        meta.write_text(json.dumps(stored))
+        return out
+
+    monkeypatch.setattr(study_chain, fn, write_then_break)
+    _, result = _ok(dc, tool, args)
+    receipt = result["_edit_receipt"]
+    assert receipt["outcome"] == "uncertain"
+    assert {r["readback"] for r in receipt["rows"]} == {card.UNREADABLE}
+
+
 def test_a_basis_that_moved_after_the_card_is_stale(dc):
     def move():
         study_chain.override_criterion(dc["path"], "thd", 3.0, "someone else")
@@ -301,17 +347,26 @@ def test_the_role_gate_runs_before_the_criterion_refusal(dc):
     assert err["error_kind"] == "project_view_only"
 
 
-def test_another_users_lock_is_refused(dc, as_user):
+LOCKED_CALLS = [
+    ("set_study_criterion", {**THD, "value": 2.5}),
+    ("set_study_boundary", BOUNDARY),
+    ("reset_study_criterion", {"cid": "thd"}),
+]
+
+
+@pytest.mark.parametrize("tool,args", LOCKED_CALLS)
+def test_another_users_lock_is_refused(dc, as_user, tool, args):
     _ok(dc, "set_study_criterion", THD)
     other = gate._member(dc["session_local"], gate._org_of(dc))
     gate._grant(dc["session_local"], dc["project"], other, "editor", by=dc["editor"])
     held = as_user(other).post(f"/api/projects/{dc['project']}/lock")
     assert held.status_code in (200, 201), held.text
-    err = _refused(dc, "reset_study_criterion", {"cid": "thd"})
+    err = _refused(dc, tool, args)
     assert err["error_kind"] == "project_locked"
 
 
-def test_a_harness_runs_lock_is_refused(dc):
+@pytest.mark.parametrize("tool,args", LOCKED_CALLS)
+def test_a_harness_runs_lock_is_refused(dc, tool, args):
     from services.study_chain.chat_scope import dc_project
 
     chat_tools.set_acting_user(dc["editor"])
@@ -325,7 +380,7 @@ def test_a_harness_runs_lock_is_refused(dc):
     _ok(dc, "set_study_criterion", THD)
     harness_locks.hold(project_uuid, "another-run")
     try:
-        err = _refused(dc, "reset_study_criterion", {"cid": "thd"})
+        err = _refused(dc, tool, args)
     finally:
         harness_locks.release(project_uuid, "another-run")
     assert err["error_kind"] == "project_locked"
@@ -362,6 +417,10 @@ def test_a_settings_criterion_names_the_tool_that_sets_it(dc, cid):
     err = _refused(dc, "set_study_criterion", {"cid": cid, "value": 1.0, "note": "x"})
     assert err["error_kind"] == "criterion_set_in_settings"
     assert chat_scope.SETTINGS_ACTIONS[B.SETTINGS_CRITERIA[cid]] in err["message"]
+    assert {
+        "the goal": "set it in the reliability goal with update_solver_config.",
+        "the finance settings": "set it in the finance settings with set_finance_inputs.",
+    }[B.SETTINGS_CRITERIA[cid]] in err["message"]
     err = _refused(dc, "reset_study_criterion", {"cid": cid})
     assert err["error_kind"] == "criterion_set_in_settings"
 
@@ -378,7 +437,11 @@ def test_an_unknown_criterion_lists_the_ones_the_basis_holds(dc):
         dc, "set_study_criterion", {"cid": "nope", "value": 1.0, "note": "x"}
     )
     assert err["error_kind"] == "unknown_study_criterion"
-    assert ", ".join(chat_scope.writable_criteria()) in err["message"]
+    import re
+
+    listed = re.search(r"the study basis holds ([a-z_, ]+)\.", err["message"]).group(1)
+    expected = [c for c in B.CRITERIA if c not in B.SETTINGS_CRITERIA]
+    assert listed.split(", ") == expected
 
 
 def test_a_non_dc_project_is_refused(dc):
