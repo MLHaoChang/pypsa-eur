@@ -17,6 +17,9 @@ import { useHubDesignStore } from './hubDesignStore'
 import RunGridChecks from './RunGridChecks'
 import ProductionTiles from '../results/ProductionTiles'
 import { useInScope } from '../../components/flowScope/useFlowScope'
+import { useDispatchRun } from '../../hooks/useDispatchRun'
+import { useProjectRun } from '../../hooks/useProjectRun'
+import { RUN_NAME } from '../../utils/runStatus'
 import { useNoLoadPlant } from '../../hooks/useVerdictStudyEntry'
 import { ControlChapter } from './ControlChapter'
 import { AddToScope } from '../../components/flowScope/ScopeCards'
@@ -86,11 +89,14 @@ export function useChapterTiles(reliability: ChapterInputs['reliability']) {
     enabled: !!project && !is409(campus.error), retry: false,
   })
   const noLoad = useNoLoadPlant()
+  const dispatchRun = useDispatchRun()
+  const solving = useProjectRun()?.name === RUN_NAME.solve
   const tiles = chapterTiles({
     investment: { study: icStudy.data ?? null, report: icRunning ? null : icReport.data ?? null },
     grid: { campus: campus.data ?? null, notHub: is409(campus.error), count: readiness.data?.count ?? null },
     reliability: { ...reliability, solved: status.isSuccess ? dispatchSolved(status.data) : undefined },
-    operation: { status: status.data ?? null, gfm: gfm.data ?? null, noLoad },
+    operation: { status: status.data ?? null, gfm: gfm.data ?? null, noLoad, solving,
+      current: dispatchRun?.solved ? dispatchRun.current : undefined },
   })
   // The stored report as the run panel reads it: null before a run (or while
   // one runs), undefined while it is not read yet (issue 22, S2b).

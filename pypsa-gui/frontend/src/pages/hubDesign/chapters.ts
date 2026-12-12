@@ -69,7 +69,13 @@ export interface ChapterInputs {
                  belowFloor?: boolean }
   /** `gfm`: the campus GFM settings (null when the project has no campus or no island). */
   /** `noLoad`: a plant with no load (template-e2e 27), whose figure above is its net revenue. */
-  operation: { status: SimulationStatus | null; gfm?: GfmSettingsState | null; noLoad?: boolean }
+  operation: {
+    status: SimulationStatus | null; gfm?: GfmSettingsState | null; noLoad?: boolean
+    /** The optimisation is running (the project run's solve): the tile shows it, never "Not run yet". */
+    solving?: boolean
+    /** The dispatch is current by the net revenue's rule (`useDispatchRun`); false marks a solved one out of date. */
+    current?: boolean
+  }
 }
 
 /** Why a study figure is dimmed (UX review N4): the network was solved or edited after the study. */
@@ -275,14 +281,14 @@ function control(gfm: GfmSettingsState | null | undefined): ChapterTile['control
   return { state: 'ready', text: `Grid-forming settings (heuristic screening): ${text}.` }
 }
 
-function operation({ status, gfm, noLoad = false }: ChapterInputs['operation']): Omit<ChapterTile, 'id' | 'group'> {
-  return { ...dispatch(status, noLoad), control: control(gfm) }
+function operation({ status, gfm, noLoad = false, solving = false, current }: ChapterInputs['operation']): Omit<ChapterTile, 'id' | 'group'> {
+  return { ...dispatch(status, noLoad, solving, current), control: control(gfm) }
 }
 
-function dispatch(status: SimulationStatus | null, noLoad: boolean): Omit<ChapterTile, 'id' | 'group'> {
+function dispatch(status: SimulationStatus | null, noLoad: boolean, solving = false, current?: boolean): Omit<ChapterTile, 'id' | 'group'> {
   const open: ChapterOpen = { panel: 'results', tab: 'dispatch' }
   const label = 'Hour-by-hour operation'
-  if (status?.running) {
+  if (status?.running || solving) {
     return { label, value: '', state: 'running', reason: 'The dispatch is being solved.', open }
   }
   const obj = num(status?.objective)
@@ -291,13 +297,13 @@ function dispatch(status: SimulationStatus | null, noLoad: boolean): Omit<Chapte
       reason: noLoad ? 'The hour-by-hour dispatch has not been solved.'
         : 'The hour-by-hour dispatch has not been solved; the reliability study does not solve it.' }
   }
-  const stale = status.dispatch === 'stale'
+  const stale = status.dispatch === 'stale' || current === false
   return {
     // Not the cost again (UX audit M9): the Results card's cost tile shows it.
     label, value: 'Solved', state: stale ? 'stale' : 'ready', open,
     basis: noLoad ? 'Every modelled hour dispatched; its net revenue is in the figure above'
       : 'Every modelled hour dispatched; its cost is in the yearly cost above',
-    reason: stale ? 'The network changed since the dispatch was solved.' : undefined,
+    reason: stale ? 'Out of date: the inputs changed after the last run. Run again to see the figures.' : undefined,
   }
 }
 

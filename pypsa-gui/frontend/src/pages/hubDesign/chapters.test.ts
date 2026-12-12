@@ -181,6 +181,21 @@ describe('chapterTiles', () => {
     expect(t.operation.state).toBe('stale')
   })
 
+  it('operation: running while the optimisation solves, out of date after an edit, load template and IPP (te 63)', () => {
+    const solved = { running: false, dispatch: 'fresh', objective: 3.2e6 } as never
+    for (const noLoad of [false, true]) {
+      // The project run is solving, the status not yet showing it: the true state, never "Not run yet".
+      let t = byId({ ...NONE, operation: { status: { running: false, dispatch: 'none' } as never, noLoad, solving: true } })
+      expect(t.operation.state).toBe('running')
+      // An edit after the solve: the net revenue's rule (current false) marks the tile out of date, though the status says fresh.
+      t = byId({ ...NONE, operation: { status: solved, noLoad, current: false } })
+      expect(t.operation).toMatchObject({ state: 'stale',
+        reason: 'Out of date: the inputs changed after the last run. Run again to see the figures.' })
+      t = byId({ ...NONE, operation: { status: solved, noLoad, current: true } })
+      expect(t.operation.state).toBe('ready')
+    }
+  })
+
   it('operation on a plant with no load points at its net revenue and names no study (template-e2e 27)', () => {
     let t = byId({ ...NONE, operation: { status: { running: false, dispatch: 'none' } as never, noLoad: true } })
     expect(t.operation.reason).toBe('The hour-by-hour dispatch has not been solved.')
