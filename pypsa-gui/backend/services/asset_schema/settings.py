@@ -416,7 +416,7 @@ SETTINGS: tuple[Setting, ...] = (
         _s(
             "reserve_spinning_response_min",
             "Spinning reserve response time",
-            "How soon spinning reserve must be delivered; a unit holds no more than it can ramp in this time.",
+            "How soon spinning reserve must be delivered. A unit holds no more than it can ramp in this time.",
             unit="min",
             depth="advanced",
         ),
