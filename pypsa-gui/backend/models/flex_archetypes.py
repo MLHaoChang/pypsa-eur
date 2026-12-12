@@ -81,6 +81,19 @@ class CoolingPlantSpec(BaseModel):
         return data
 
 
+class RackBreakdownSpec(BaseModel):
+    """DC 05b: an optional hall / PDU / rack breakdown of one phase's IT load, reported
+    beside the typed IT MW (``services.dc_rack_breakdown``); no bus, never read by a solve.
+    ``kw_per_rack`` falls back to the phase's ``rack_kw`` when unset."""
+
+    halls: int = Field(gt=0, le=1000)
+    pdus_per_hall: int = Field(gt=0, le=1000)
+    racks_per_pdu: int = Field(gt=0, le=1000)
+    kw_per_rack: float | None = Field(default=None, gt=0, allow_inf_nan=False)
+
+    _numbers = field_validator("kw_per_rack", mode="before")(_no_bool_numbers)
+
+
 class DcPhase(BaseModel):
     """One COD phase. ``it_mw`` is the IT load in service from ``cod`` on
     (cumulative, not the increment), as the staged template counts it."""
@@ -265,6 +278,10 @@ class DataCentreLoadSpec(BaseModel):
     #: DC 05: the optional compute block; reported next to the typed IT MW, never
     #: read by the LP (typed IT MW wins).
     compute: ComputeSpec | None = None
+    #: DC 05b: per phase (parallel to ``phases``) an optional hall / PDU / rack breakdown, None
+    #: for a phase without one; reported beside the typed IT MW, never read by the LP. Omitted
+    #: from the dump when unset (byte-equal stored specs).
+    racks: list[RackBreakdownSpec | None] | None = None
     #: Asset-sizing design intent A-E (AS-01); None = a backup_mode-only project.
     design_intent: DesignIntentSpec | None = None
     #: Backup on loss of grid (DC 03); the default keeps the genset fleet.
@@ -303,7 +320,7 @@ class DataCentreLoadSpec(BaseModel):
         they existed, so stored specs, sidecars and hashes stay byte-equal (GK A G8)."""
         data = handler(self)
         if isinstance(data, dict):
-            for key in ("project_start", "connection_date", "workload_mix", "compute", "ccgt_candidate",
+            for key in ("project_start", "connection_date", "workload_mix", "compute", "racks", "ccgt_candidate",
                         "scgt_candidate", "fuel_cell_candidate", "layout", "cooling"):
                 if data.get(key) is None:
                     data.pop(key, None)
@@ -336,6 +353,9 @@ class DataCentreLoadSpec(BaseModel):
         if self.cooling is None and any(p.cooling is not None for p in self.phases):
             raise ValueError("phases[].cooling overrides the spec-level cooling block; "
                              "set cooling first")
+        if self.racks is not None and len(self.racks) != len(self.phases):
+            raise ValueError("racks needs one entry per phase "
+                             f"({len(self.phases)}), got {len(self.racks)}; use null for a phase without one")
         if self.compute and len(self.compute.accelerator_counts) != len(self.phases):
             raise ValueError("compute.accelerator_counts needs one count per phase "
                              f"({len(self.phases)}), got {len(self.compute.accelerator_counts)}")

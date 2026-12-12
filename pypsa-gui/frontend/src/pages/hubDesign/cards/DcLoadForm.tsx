@@ -9,7 +9,7 @@ import { useUIStore } from '../../../store/uiStore'
 import { dcLoadRefusal, type TemplateCreate } from '../../../hooks/useCreateFromTemplate'
 import {
   ARCH_HINT, BACKUP_HINT, DC_ARCH_OPTIONS, DC_BACKUP_OPTIONS, DC_DEFAULTS, DC_FIELD_LABEL, STAGED_BESS_LINE,
-  ambientSourceText, validateAmbient, UTILISATION_OPTIONS, MIX_FIELDS, derivedMw, computeMismatch, itWord, dcFieldOf, dcLoadBody, DC_TEMPLATE_FIELDS, emptyAmbient, dcRefusalText, initialDcDraft, validateDc,
+  ambientSourceText, validateAmbient, UTILISATION_OPTIONS, MIX_FIELDS, derivedMw, computeMismatch, racksMw, racksMismatch, itWord, dcFieldOf, dcLoadBody, DC_TEMPLATE_FIELDS, emptyAmbient, dcRefusalText, initialDcDraft, validateDc,
   type DcDraft, type DcField, type DcUtilisation,
 } from '../dcLoadForm'
 import { emptyLocation, locationOf, validateLocation, writeCreatedLocation, type LocationDraft } from '../siteLocation'
@@ -34,6 +34,7 @@ export function DcLoadForm({ templateId, templateName, create, disabledReason, o
   const [draft, setDraft] = useState<DcDraft>(() => initialDcDraft(staged))
   const [server, setServer] = useState<{ field: DcField | null; text: string } | null>(null)
   const [computeOpen, setComputeOpen] = useState(false)
+  const [racksOpen, setRacksOpen] = useState(false)
   const [loc, setLoc] = useState<LocationDraft>(emptyLocation)
   const [amb, setAmb] = useState(emptyAmbient)
   const lat = locationOf(loc)?.lat ?? null
@@ -69,6 +70,8 @@ export function DcLoadForm({ templateId, templateName, create, disabledReason, o
   const phaseName = (i: number) => staged ? `${DC_DEFAULTS.phases[i].year}` : `${DC_DEFAULTS.singleYear}`
   const setMix = (k: keyof DcDraft['mix'], v: string) => set('mix', { ...draft.mix, [k]: v })
   const setCount = (i: number, v: string) => set('compute', { ...draft.compute, counts: draft.compute.counts.map((c, j) => j === i ? v : c) })
+  const setRack = (i: number, k: keyof DcDraft['racks'][number], v: string) =>
+    set('racks', draft.racks.map((r, j) => j === i ? { ...r, [k]: v } : r))
 
   return (
     <form data-testid="dc-load-form" aria-label={`${templateName} setup`}
@@ -195,6 +198,34 @@ export function DcLoadForm({ templateId, templateName, create, disabledReason, o
             )
           })}
           {note('compute')}
+        </div>
+      </details>
+
+      <details className="text-[11px]" data-testid="dc-form-racks" open={racksOpen || !!errors.racks || undefined}
+        onToggle={e => setRacksOpen(e.currentTarget.open)}>
+        <summary className="cursor-pointer list-none text-muted [&::-webkit-details-marker]:hidden">{racksOpen || errors.racks ? '▾' : '▸'} Halls, PDUs and racks (optional)</summary>
+        <div className="mt-1 flex flex-col gap-1">
+          <p className="text-muted">The breakdown never replaces the {itWord(staged).noun} IT load: it is shown beside it and adds no bus to the model. A blank kW per rack uses the phase’s own rack figure where the model has one.</p>
+          {draft.racks.map((r, i) => {
+            const derived = racksMw(r)
+            const mismatch = racksMismatch(derived, typedMw(i), staged)
+            return (
+              <div key={i} data-testid={`dc-form-racks-phase-${i}`} className="flex flex-wrap items-end gap-2">
+                <span className="font-semibold text-text">{phaseName(i)}</span>
+                {([['halls', 'Halls'], ['pdus', 'PDUs per hall'], ['racks', 'Racks per PDU'], ['kw', 'kW per rack']] as const).map(([k, label]) => (
+                  <label key={k} className="flex flex-col gap-1 font-semibold text-text">{label}
+                    <input data-testid={`dc-form-racks-${k}-${i}`} type="number" step="any" className={`${INPUT} w-24`}
+                      value={r[k]} onChange={e => setRack(i, k, e.target.value)} />
+                  </label>
+                ))}
+                <span data-testid={`dc-form-racks-derived-${i}`} className="text-muted">
+                  {Number.isFinite(derived) ? `${derived.toFixed(1)} MW IT` : '–'} · {itWord(staged).noun} {typedMw(i).toFixed(1)} MW IT ({itWord(staged).wins})
+                </span>
+                {mismatch && <span data-testid={`dc-form-racks-mismatch-${i}`} className="text-warn">{mismatch}</span>}
+              </div>
+            )
+          })}
+          {note('racks')}
         </div>
       </details>
 
