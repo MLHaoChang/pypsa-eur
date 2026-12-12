@@ -133,11 +133,6 @@ ROUTES = {
     "set_study_boundary": [("PUT", "/api/projects/{name}/study-chain/basis/boundary")],
 }
 
-# The project's metadata (the study basis), never the live network.
-NON_NETWORK_WRITES = frozenset(
-    {"set_study_criterion", "reset_study_criterion", "set_study_boundary"}
-)
-
 # The card's receipt reads the stored basis back (`harness/study_basis_card.py`);
 # no `harness.outcomes` adapter covers these tools, so the effect map's row is
 # the plain one.
