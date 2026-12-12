@@ -241,7 +241,12 @@ def _class_index(project) -> dict:
         with ce._netcdf_lock():
             n = pypsa.Network(str(nc))
         index = {}
-        for tbl, c in campus_draft._COMPONENT.items():  # the tables a campus unit is drafted from
+        for (
+            tbl,
+            c,
+        ) in (
+            campus_draft._COMPONENT.items()
+        ):  # the tables a campus unit is drafted from
             for x in getattr(n, tbl).index:
                 index.setdefault(x, set()).add(c)
         with _CLASSES_LOCK:
@@ -260,8 +265,14 @@ def _component_classes(project, kinds) -> dict:
     answers."""
     try:
         index = _class_index(project)
-    except (HTTPException, OSError, ValueError):  # no saved network, file gone, not a netCDF
-        logger.warning("control strategy: no component classes for %s", project.name, exc_info=True)
+    except (
+        HTTPException,
+        OSError,
+        ValueError,
+    ):  # no saved network, file gone, not a netCDF
+        logger.warning(
+            "control strategy: no component classes for %s", project.name, exc_info=True
+        )
         return {}
     by_kind, out = _kind_classes(), {}
     for x, kind in kinds.items():
@@ -334,10 +345,12 @@ def proposal(project) -> dict:
     rows = [
         {k: _jsonable(v) for k, v in r.items()} for r in prop.rows.to_dict("records")
     ]
-    names = {r["unit"]: spec["units"].get(r["unit"], {}).get("pypsa_name") for r in rows}
-    classes = _component_classes(project, {
-        x: spec["units"][uid].get("kind") for uid, x in names.items() if x
-    })
+    names = {
+        r["unit"]: spec["units"].get(r["unit"], {}).get("pypsa_name") for r in rows
+    }
+    classes = _component_classes(
+        project, {x: spec["units"][uid].get("kind") for uid, x in names.items() if x}
+    )
     for r in rows:
         r.update(pypsa_name=names[r["unit"]], component=classes.get(names[r["unit"]]))
     k_lines = [LINE_K_GFM.format(unit=uid, k=k) for uid, k in assumed]

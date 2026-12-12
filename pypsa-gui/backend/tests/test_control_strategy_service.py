@@ -165,12 +165,16 @@ def test_the_component_index_is_read_once_per_network_file_state(hub, monkeypatc
     assert len(reads) == n_first  # unchanged file: no re-read
     st = nc.stat()
     os.utime(nc, ns=(st.st_atime_ns, st.st_mtime_ns + 1_000_000_000))
-    monkeypatch.setattr(cst.ce, "_stale", lambda *a: False)  # the touch alone is no edit here
+    monkeypatch.setattr(
+        cst.ce, "_stale", lambda *a: False
+    )  # the touch alone is no edit here
     cst.proposal(hub)
     assert len(reads) == n_first + 1  # a changed file is read again
 
 
-def test_no_network_file_still_gives_a_ready_proposal_with_no_component(hub, monkeypatch):
+def test_no_network_file_still_gives_a_ready_proposal_with_no_component(
+    hub, monkeypatch
+):
     _run(hub)
     monkeypatch.setattr(cst, "_CLASSES", {})
     nc = project_registry.project_dir(hub) / "network.nc"
@@ -196,8 +200,15 @@ def test_a_name_in_two_classes_takes_its_kinds_class_or_none(monkeypatch):
     monkeypatch.setattr(cst, "_class_index", lambda project: index)
     got = cst._component_classes(
         None,
-        {"pv1": "pv", "b1": "bess", "g1": "genset", "solo": "bess", "wrong": "bess",
-         "fc": "fuel_cell", "none": "pv"},
+        {
+            "pv1": "pv",
+            "b1": "bess",
+            "g1": "genset",
+            "solo": "bess",
+            "wrong": "bess",
+            "fc": "fuel_cell",
+            "none": "pv",
+        },
     )
     assert got == {"pv1": "Generator", "b1": "StorageUnit", "fc": "Link"}
 
@@ -212,12 +223,18 @@ def test_the_drafting_tables_the_lookup_reads_are_pinned():
         ("links", "links_t", ("load", "fuel_cell", "genset")),
     )
     assert cst.campus_draft._COMPONENT == {
-        "generators": "Generator", "storage_units": "StorageUnit", "loads": "Load",
+        "generators": "Generator",
+        "storage_units": "StorageUnit",
+        "loads": "Load",
         "links": "Link",
     }
     assert cst._kind_classes() == {
-        "pv": {"Generator"}, "wind": {"Generator"}, "genset": {"Generator", "Link"},
-        "bess": {"StorageUnit"}, "ups": {"StorageUnit"}, "load": {"Load", "Link"},
+        "pv": {"Generator"},
+        "wind": {"Generator"},
+        "genset": {"Generator", "Link"},
+        "bess": {"StorageUnit"},
+        "ups": {"StorageUnit"},
+        "load": {"Load", "Link"},
         "fuel_cell": {"Link"},
     }
 
@@ -235,12 +252,23 @@ def _nc(tmp_path, name, *adds):
 
 
 def test_the_index_holds_every_drafted_table_and_no_store(tmp_path, monkeypatch):
-    nc = _nc(tmp_path, "all", ("Generator", "gen"), ("StorageUnit", "su"), ("Link", "lk"),
-             ("Load", "ld"), ("Store", "st"), ("Link", "su"))
+    nc = _nc(
+        tmp_path,
+        "all",
+        ("Generator", "gen"),
+        ("StorageUnit", "su"),
+        ("Link", "lk"),
+        ("Load", "ld"),
+        ("Store", "st"),
+        ("Link", "su"),
+    )
     monkeypatch.setattr(cst, "_CLASSES", {})
     monkeypatch.setattr(cst.ce, "_network", lambda project: nc)
     assert cst._class_index(None) == {
-        "gen": {"Generator"}, "su": {"StorageUnit", "Link"}, "lk": {"Link"}, "ld": {"Load"},
+        "gen": {"Generator"},
+        "su": {"StorageUnit", "Link"},
+        "lk": {"Link"},
+        "ld": {"Load"},
     }
 
 
@@ -277,7 +305,9 @@ def _no_index(hub, monkeypatch):
     monkeypatch.setattr(cst.ce, "_grid_code_changed", lambda *a: False)
 
 
-def test_a_corrupt_network_file_gives_no_component_and_logs_why(hub, monkeypatch, caplog):
+def test_a_corrupt_network_file_gives_no_component_and_logs_why(
+    hub, monkeypatch, caplog
+):
     _no_index(hub, monkeypatch)
     (project_registry.project_dir(hub) / "network.nc").write_bytes(b"not a netcdf file")
     with caplog.at_level("WARNING", logger=cst.logger.name):
