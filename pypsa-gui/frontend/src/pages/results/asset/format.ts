@@ -8,7 +8,7 @@
  * place and `1234.5678901` two centimetres away.
  */
 
-/** Small enough that `toFixed(2)` would render it as a misleading "0.00". */
+/** Half a step at two decimals: smaller would render as a misleading "0.00" (scaled to `digits` below). */
 const TINY = 0.005
 
 export interface NumFormatOptions {
@@ -37,7 +37,7 @@ export function fmtNum(v: unknown, opts: NumFormatOptions = {}): string {
   // A real value that rounds to zero must not be shown as zero: a capacity
   // factor of 0.0008 pu and a genuine 0 are different results, and rendering
   // both as "0.00" hides a non-running asset behind a running one.
-  if (Math.abs(v) < TINY) {
+  if (Math.abs(v) < TINY * 10 ** -(digits - 2)) {
     const step = (10 ** -digits).toFixed(digits)
     return v < 0 ? `>-${step}` : `<${step}`
   }
