@@ -124,8 +124,10 @@ LEDGER = (
     "the rerun credits each GFM unit as a current source at its own bus at its guaranteed minimum "
     f"k_gfm_min (assumed {K_GFM_MIN_DEFAULT:g} pu when the unit has none); IEC 60909's minimum case "
     "neglects converter infeed, so this credit is added deliberately (spec R5, GK A ruling)",
-    "the credit is IEC 60909's Type-A current-source term on max-case network impedances, so a remote "
-    "GFM unit's transfer is slightly optimistic (assumed)",
+    "the credit is IEC 60909's Type-A current-source term, solved on a max-case probe given the "
+    "minimum case's grid impedance (S_sc scaled by c_max / c_min); its branches keep the max "
+    "case's impedances (lines at 20 degC), so a remote GFM unit's transfer is slightly optimistic "
+    "(assumed)",
     f"Q droop {Q_DROOP_DEFAULT_PCT:g} % when the profile is silent, inside {SRC_Q}",
     f"GFM P-f droop range: the profile's range, else {F_DROOP_BAND_PCT[0]:g}-{F_DROOP_BAND_PCT[1]:g} % "
     f"({SRC_F}), intersected with GFM_BOUNDS {GFM_BOUNDS.droop_pct}; H {GFM_BOUNDS.h_s} s",
