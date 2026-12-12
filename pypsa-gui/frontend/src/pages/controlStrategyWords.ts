@@ -7,10 +7,10 @@ import { controlModeLabel } from '../plainNames'
 
 export const CONTROL_STRATEGY_KEY = (name: string) => ['campusElectrical', 'controlStrategy', name] as const
 
-/** The fixed screening line both modes show. */
+/** Guided's screening line. */
 export const SCREENING_LINE = 'Screening only: confirm it in a detailed grid study.'
-/** Expert's extra screening line, naming the study kind. */
-export const SCREENING_LINE_EXPERT = 'Screening only: confirm it in an EMT/RMS study.'
+/** Expert's one screening line in its place: the same words, naming the study kind. */
+export const SCREENING_LINE_EXPERT = 'Screening only: confirm it in a detailed grid study (EMT/RMS).'
 
 export const BAND_WORDS: Record<ControlStrategyRow['band'], string> = {
   very_weak: 'very weak', weak: 'weak', moderate: 'moderate', strong: 'strong',
@@ -47,26 +47,39 @@ export const strengthText = (v: number | null | undefined): string | null =>
 
 const isGfm = (mode: string) => mode.startsWith('gfm_')
 
-/** The band at the unit's bus, with "(near the edge)" when the value sits just above a band edge. */
-function bandAt(row: ControlStrategyRow): string {
-  const band = BAND_WORDS[row.band] ?? row.band.replace(/_/g, ' ')
-  return `the grid is ${band} at its bus${row.near_edge ? ' (near the edge)' : ''}`
+const BAND_ORDER: ControlStrategyRow['band'][] = ['very_weak', 'weak', 'moderate', 'strong']
+const bandWords = (band: string): string => BAND_WORDS[band as ControlStrategyRow['band']] ?? band.replace(/_/g, ' ')
+
+/** The band a near-edge value is close to. The engine (gridspine `control_strategy.band`) flags a
+ *  value within 10 % of an edge and reports the weaker band, so the neighbour is the next stronger one. */
+export function nearBand(band: ControlStrategyRow['band']): string | null {
+  const next = BAND_ORDER[BAND_ORDER.indexOf(band) + 1]
+  return next ? bandWords(next) : null
 }
 
-/** What the proposal says about one unit, without its name: "grid-forming (droop): grid strength
- *  at its bus 2.4 → 3.4 with it." The panel prefixes the unit's name; the Controls block "Proposed: ". */
+/** "The grid is weak at its bus", with ", close to moderate" when the value sits near a band edge. */
+function bandAt(row: ControlStrategyRow): string {
+  const near = row.near_edge ? nearBand(row.band) : null
+  return `The grid is ${bandWords(row.band)} at its bus${near ? `, close to ${near}` : ''}`
+}
+
+/** What the proposal says about one unit, without its name; the mode is its own sentence:
+ *  "grid-forming (droop). Grid strength at its bus goes from 2.4 to 3.4 when it is grid-forming."
+ *  The panel prefixes the unit's name; the Controls block "Proposed: ". */
 export function controlStrategyWords(row: ControlStrategyRow, escrEff: Record<string, number | null> = {}): string {
   const mode = modeWords(row.mode)
-  if (row.mode === 'load') return `${mode}: not screened here.`
+  if (row.mode === 'load') return `${mode}, so it is not screened here.`
   if (isGfm(row.mode)) {
     const before = strengthText(row.escr_worst)
     const after = strengthText(escrEff[row.bus])
-    if (before && after && before !== after) return `${mode}: grid strength at its bus ${before} → ${after} with it.`
-    return `${mode}: ${bandAt(row)}.`
+    if (before && after && before !== after) {
+      return `${mode}. Grid strength at its bus goes from ${before} to ${after} when it is grid-forming.`
+    }
+    return `${mode}. ${bandAt(row)}.`
   }
   const tail = row.band === 'very_weak' ? ' A detailed grid study must confirm it before it connects.'
     : row.band === 'strong' ? '' : ' The vendor confirms the control tuning.'
-  return `${mode}: ${bandAt(row)}.${tail}`
+  return `${mode}. ${bandAt(row)}.${tail}`
 }
 
 /** The connection point's summary line, or null without one. */

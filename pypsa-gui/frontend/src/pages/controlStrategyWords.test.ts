@@ -23,31 +23,36 @@ describe('controlStrategyWords', () => {
         expect(words).not.toMatch(ENGINE)
         expect(words.startsWith(MODE_WORDS[mode])).toBe(true)
         expect(words.endsWith('.')).toBe(true)
-        if (mode === 'load') expect(words).toBe(`${MODE_WORDS.load}: not screened here.`)
-        else if (mode.startsWith('gfm_')) expect(words).toBe(`${MODE_WORDS[mode]}: grid strength at its bus 2.4 → 3.4 with it.`)
-        else expect(words).toContain(`the grid is ${BAND_WORDS[band]} at its bus.`)
+        if (mode === 'load') expect(words).toBe(`${MODE_WORDS.load}, so it is not screened here.`)
+        else if (mode.startsWith('gfm_')) expect(words).toBe(`${MODE_WORDS[mode]}. Grid strength at its bus goes from 2.4 to 3.4 when it is grid-forming.`)
+        else expect(words).toContain(`. The grid is ${BAND_WORDS[band]} at its bus.`)
       })
     }
   }
 
   it('grid-following words follow the band', () => {
-    expect(controlStrategyWords(row({ band: 'strong' }))).toBe('grid-following with voltage control: the grid is strong at its bus.')
+    expect(controlStrategyWords(row({ band: 'strong' }))).toBe('grid-following with voltage control. The grid is strong at its bus.')
     expect(controlStrategyWords(row({ band: 'moderate' })))
-      .toBe('grid-following with voltage control: the grid is moderate at its bus. The vendor confirms the control tuning.')
+      .toBe('grid-following with voltage control. The grid is moderate at its bus. The vendor confirms the control tuning.')
     expect(controlStrategyWords(row({ band: 'very_weak' })))
-      .toBe('grid-following with voltage control: the grid is very weak at its bus. A detailed grid study must confirm it before it connects.')
+      .toBe('grid-following with voltage control. The grid is very weak at its bus. A detailed grid study must confirm it before it connects.')
     expect(controlStrategyWords(row({ band: 'weak', near_edge: true })))
-      .toBe('grid-following with voltage control: the grid is weak at its bus (near the edge). The vendor confirms the control tuning.')
+      .toBe('grid-following with voltage control. The grid is weak at its bus, close to moderate. The vendor confirms the control tuning.')
+    // the engine reports the weaker band near an edge, so the neighbour is the next stronger one
+    expect(controlStrategyWords(row({ band: 'very_weak', near_edge: true })))
+      .toContain('The grid is very weak at its bus, close to weak.')
+    expect(controlStrategyWords(row({ band: 'strong', near_edge: true })))
+      .toBe('grid-following with voltage control. The grid is strong at its bus.')
   })
 
   it('a grid-forming unit with no strength after names its band', () => {
     expect(controlStrategyWords(row({ mode: 'gfm_droop', band: 'weak' }), {}))
-      .toBe('grid-forming (droop): the grid is weak at its bus.')
+      .toBe('grid-forming (droop). The grid is weak at its bus.')
   })
 
   it('an unknown mode takes the Controls block label', () => {
     expect(controlStrategyWords(row({ mode: 'gfl_pf', band: 'strong' })))
-      .toBe('grid-following, fixed power factor: the grid is strong at its bus.')
+      .toBe('grid-following, fixed power factor. The grid is strong at its bus.')
   })
 })
 

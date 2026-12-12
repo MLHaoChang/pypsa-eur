@@ -138,7 +138,10 @@ export default function CampusControlStrategySection(
             ))}
           </ul>
           {poc && <p className="text-[12px] mt-1" data-testid="cs-poc">{poc}</p>}
-          <p className="text-[11.5px] text-muted mt-1" data-testid="cs-screening">{SCREENING_LINE}</p>
+          {/* one screening line per mode: Expert's names the study kind (UX (48)) */}
+          {guided
+            ? <p className="text-[11.5px] text-muted mt-1" data-testid="cs-screening">{SCREENING_LINE}</p>
+            : <p className="text-[11.5px] text-muted mt-1" data-testid="cs-screening-expert">{SCREENING_LINE_EXPERT}</p>}
           {!guided && <ExpertDetail rows={data.rows} ledger={data.ledger} />}
         </div>
       )}
@@ -177,7 +180,8 @@ export default function CampusControlStrategySection(
   )
 }
 
-/** Expert's detail under the shared lines: every column, the ledger and the EMT/RMS line. */
+/** Expert's detail under the shared lines: every column, each unit's notes and sources, and the ledger.
+ *  The table keeps every cell on one line; the long notes and sources sit under it (UX (48)). */
 function ExpertDetail({ rows, ledger }: { rows: ControlStrategyRow[]; ledger: string[] }) {
   return (
     <div className="mt-2" data-testid="cs-expert">
@@ -187,12 +191,12 @@ function ExpertDetail({ rows, ledger }: { rows: ControlStrategyRow[]; ledger: st
             {['unit', 'bus'].map(h => <th key={h} className={TH}>{h}</th>)}
             <th className={`${TH} text-right`}>ESCR</th>
             {['band', 'near edge', 'mode', 'Q mode'].map(h => <th key={h} className={TH}>{h}</th>)}
-            {['Q droop %', 'droop range %', 'H range s', 'i_max pu'].map(h => <th key={h} className={`${TH} text-right`}>{h}</th>)}
-            {['rules', 'sources', 'note'].map(h => <th key={h} className={TH}>{h}</th>)}
+            {['Q droop %', 'droop range %', 'H range s', 'current limit pu'].map(h => <th key={h} className={`${TH} text-right`}>{h}</th>)}
+            <th className={TH}>rules</th>
           </tr></thead>
           <tbody>
             {rows.map(r => (
-              <tr key={r.unit} className="align-top">
+              <tr key={r.unit}>
                 <td className={TD}>{r.unit}</td>
                 <td className={TD}>{r.bus}</td>
                 <td className={FIG}>{num(r.escr_worst)}</td>
@@ -205,11 +209,6 @@ function ExpertDetail({ rows, ledger }: { rows: ControlStrategyRow[]; ledger: st
                 <td className={FIG}>{range(r.h_s_range)}</td>
                 <td className={FIG}>{r.i_max_pu === null ? '—' : num(r.i_max_pu)}</td>
                 <td className={TD}>{r.rules.join(', ')}</td>
-                <td className={`${TD} whitespace-normal min-w-[16rem]`}>{r.sources.join(' · ')}</td>
-                <td className={`${TD} whitespace-normal min-w-[16rem]`}>
-                  {/* the engine joins its notes with "; ": one per line here (UX (aj)) */}
-                  {r.note.split('; ').map(n => <div key={n}>{n}</div>)}
-                </td>
               </tr>
             ))}
           </tbody>
@@ -218,13 +217,24 @@ function ExpertDetail({ rows, ledger }: { rows: ControlStrategyRow[]; ledger: st
       <p className="text-[11px] text-muted mt-1" data-testid="cs-dash-key">
         A dash: the setting does not apply to the unit's mode.
       </p>
+      <ul className="text-[11.5px] mt-2 space-y-1" data-testid="cs-notes">
+        {rows.map(r => (
+          <li key={r.unit} data-testid={`cs-notes-${r.unit}`}>
+            <span className="font-medium">{r.unit}</span>
+            <ul className="list-disc ml-5 text-muted">
+              {/* the engine joins its notes with "; ": one per line here (UX (aj)) */}
+              {r.note.split('; ').filter(Boolean).map(n => <li key={n}>{n}</li>)}
+              {r.sources.length > 0 && <li>Sources: {r.sources.join(' · ')}</li>}
+            </ul>
+          </li>
+        ))}
+      </ul>
       <details className="mt-2 text-[11.5px] text-muted">
         <summary>What the screen assumed</summary>
         <ul className="list-disc ml-5" data-testid="cs-ledger">
           {ledger.map(l => <li key={l}>{l}</li>)}
         </ul>
       </details>
-      <p className="text-[11.5px] text-muted mt-1" data-testid="cs-screening-expert">{SCREENING_LINE_EXPERT}</p>
     </div>
   )
 }

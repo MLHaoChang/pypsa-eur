@@ -1,8 +1,8 @@
 // The grid-connected control proposal in the Grid-forming tab (DC 12c). It holds the section to:
 // - each non-ready state shows one sentence naming the precondition or action (UX (aa), (ag));
 // - Guided says one plain-word line per converter (no ESCR/GFM/GFL), the connection point line
-//   and the fixed screening line; Expert adds the table, the ledger and the EMT/RMS line, and
-//   shows every text Guided shows (parity);
+//   and the fixed screening line; Expert adds the table, the notes and the ledger, says one screening
+//   line naming EMT/RMS in place of Guided's, and shows every other text Guided shows (parity);
 // - Review → Apply posts the card's digest, shows the receipt and the re-solve line with Solve;
 // - a unit name links to its properties with Back naming the Grid-forming tab;
 // - the asset form's Controls block says "Proposed: " with the panel row's own words.
@@ -95,9 +95,9 @@ describe('CampusControlStrategySection ready', () => {
     api.controlStrategy.mockResolvedValue(READY)
     const { container } = renderSection()
     expect((await screen.findByTestId('cs-line-BESS1')).textContent)
-      .toBe('BESS1: grid-forming (droop): grid strength at its bus 2.4 → 3.4 with it.')
+      .toBe('BESS1: grid-forming (droop). Grid strength at its bus goes from 2.4 to 3.4 when it is grid-forming.')
     expect(screen.getByTestId('cs-line-PV1').textContent)
-      .toBe('PV1: grid-following with voltage control: the grid is moderate at its bus. The vendor confirms the control tuning.')
+      .toBe('PV1: grid-following with voltage control. The grid is moderate at its bus. The vendor confirms the control tuning.')
     expect(screen.getByTestId('cs-poc').textContent)
       .toBe('At the connection point: grid strength 2.1 → 3.6 with 1 grid-forming unit.')
     expect(screen.getByTestId('cs-screening').textContent).toBe(SCREENING_LINE)
@@ -105,19 +105,26 @@ describe('CampusControlStrategySection ready', () => {
     expect(container.textContent).not.toMatch(/ESCR|GFM|GFL/)
   })
 
-  it('Expert: the same lines plus the table, the ledger and the EMT/RMS line', async () => {
+  it('Expert: the same lines plus the table, the notes, the ledger and one EMT/RMS screening line', async () => {
     useUIStore.setState({ uiMode: 'expert' })
     api.controlStrategy.mockResolvedValue(READY)
-    renderSection()
+    const { container } = renderSection()
     expect(await screen.findByTestId('cs-table')).toBeTruthy()
-    expect(screen.getByTestId('cs-screening').textContent).toBe(SCREENING_LINE)
+    expect(screen.queryByTestId('cs-screening')).toBeNull()
     expect(screen.getByTestId('cs-screening-expert').textContent).toBe(SCREENING_LINE_EXPERT)
+    expect(SCREENING_LINE_EXPERT).toBe('Screening only: confirm it in a detailed grid study (EMT/RMS).')
+    expect(container.textContent!.match(/Screening only/g)).toHaveLength(1)
     expect(screen.getByTestId('cs-ledger').textContent).toContain('bands on the worst-case ESCR')
     const head = screen.getByTestId('cs-table').querySelector('thead')!.textContent
-    for (const h of ['ESCR', 'band', 'near edge', 'mode', 'Q mode', 'Q droop %', 'droop range %', 'H range s', 'i_max pu',
-      'rules', 'sources', 'note']) expect(head).toContain(h)
-    // the engine's "; " chain is split into lines
-    expect(screen.getByTestId('cs-table').textContent).not.toContain('; ')
+    for (const h of ['ESCR', 'band', 'near edge', 'mode', 'Q mode', 'Q droop %', 'droop range %', 'H range s',
+      'current limit pu', 'rules']) expect(head).toContain(h)
+    // one line per row: the long notes and sources sit under the table, the engine's "; " chain split into lines
+    expect(screen.getByTestId('cs-table').className).toContain('whitespace-nowrap')
+    expect(screen.getByTestId('cs-table').textContent).not.toContain('generic engineering reference')
+    const notes = screen.getByTestId('cs-notes-BESS1')
+    expect(notes.textContent).toContain('Sources: generic engineering reference')
+    expect(notes.querySelectorAll('li')).toHaveLength(4)
+    expect(notes.textContent).not.toContain('; ')
   })
 
   it('parity: every text Guided shows, Expert shows too, in each state', async () => {
@@ -132,7 +139,10 @@ describe('CampusControlStrategySection ready', () => {
       const e = renderSection()
       await screen.findByTestId(data.state === 'ready' ? 'cs-proposal' : 'cs-state')
       const expert = new Set(texts(e.container))
-      for (const t of guided) expect(expert.has(t), `${data.state}: "${t}"`).toBe(true)
+      // Expert's one screening line stands in for Guided's: the same words, naming the study kind
+      const inExpert = (t: string) => (t === SCREENING_LINE ? SCREENING_LINE_EXPERT : t)
+      for (const t of guided) expect(expert.has(inExpert(t)), `${data.state}: "${t}"`).toBe(true)
+      if (data.state === 'ready') expect(expert.has(SCREENING_LINE_EXPERT)).toBe(true)
       cleanup()
     }
   })
