@@ -979,7 +979,8 @@ export const PROJECT_FLAG_KEYS: ReadonlySet<string> = new Set([
 
 /** The flags the report's own sentences already state, so the list leaves them out:
  *  - the site-today basis, when the counterfactual sentence is the site-today one;
- *  - `counterfactual_no_plant`, when the counterfactual sentence is the no-plant one;
+ *  - `counterfactual_no_plant` / `counterfactual_existing_only`, when the counterfactual
+ *    sentence is that no-load one (`no_load_basis`);
  *  - `baseline_island_rows_relaxed`, when the counterfactual notes are served: report.py words
  *    every case flag through `baseline_text.flag_text` into them, and this one always has words
  *    (a backend contract test pins it). */
@@ -988,8 +989,9 @@ export function statedFlags(report: InvestmentCaseReportPayload): ReadonlySet<st
   const raw = payloadOf(report, 'project').counterfactual
   return new Set([
     ...(cf?.basis === 'site_today' ? ['counterfactual_basis:site_today'] : []),
-    // The no-plant comparison is the counterfactual sentence itself (template-e2e 64).
-    ...(cf && isObj(raw) && raw.no_plant === true ? ['counterfactual_no_plant'] : []),
+    // A no-load plant's comparison is the counterfactual sentence itself (template-e2e 64).
+    ...(cf && isObj(raw) && raw.no_load_basis === 'no_plant' ? ['counterfactual_no_plant'] : []),
+    ...(cf && isObj(raw) && raw.no_load_basis === 'existing_only' ? ['counterfactual_existing_only'] : []),
     ...(cf && cf.notes.length > 0 ? ['baseline_island_rows_relaxed'] : []),
   ])
 }

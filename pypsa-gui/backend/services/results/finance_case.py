@@ -738,6 +738,28 @@ def _site_loads(n, parsed, sides) -> list[str]:
             if str(n.loads.at[ld, "bus"]) in sides.site and electric(str(n.loads.at[ld, "bus"]))]
 
 
+#: The flags `_no_load_flag` adds; `_canon` leaves them out of the case hash.
+_NO_LOAD_FLAGS = frozenset({"counterfactual_no_plant", "counterfactual_existing_only"})
+#: The supply rows a site-today baseline can keep (template-e2e 64).
+_SUPPLY_COMPONENTS = ("Generator", "StorageUnit", "Store")
+
+
+def _no_load_flag(n, plan=None) -> str | None:
+    """A plant with no Load has no energy bill to compare with (owner decision
+    TRIAGE-1201, template-e2e 64); the same rule as the registry's `no_load`
+    (`flow_scope.no_load_plant`: the network has no Load). It is compared with
+    no plant: on the analytic basis, and on the site-today basis when the
+    baseline keeps no supply asset. A baseline that keeps one (an owned
+    existing row, or an extendable row at a size above zero) is compared with
+    the existing equipment only. None for a network with a Load."""
+    if not n.loads.empty:
+        return None
+    if plan is not None and (any(c in _SUPPLY_COMPONENTS for c, _ in plan.kept)
+                             or any(c in _SUPPLY_COMPONENTS and k > 0.0 for c, _, k in plan.fixed)):
+        return "counterfactual_existing_only"
+    return "counterfactual_no_plant"
+
+
 def _later_build_year(n, comp: str, name: str, first) -> tuple[int, float] | None:
     """(build year, capacity) of the first capacity `name` builds in a build
     year after the `first` period through vintage bounds, or None. The bounds
@@ -2587,10 +2609,9 @@ def _build_finance_case(n, cfg, fin, *, result_df, lost_load=None,
             cf_lines, avoided, cf_hash = _counterfactual(n, cfg, parsed, sides, inputs, vf,
                                                          accs, actual, owned, contracts,
                                                          lost_load, base_year, flags, fin=fin)
-        # A plant with no site load has no energy bill: it is compared with no plant
-        # (owner decision TRIAGE-1201, template-e2e 64).
-        if not _site_loads(n, parsed, sides):
-            flags.append("counterfactual_no_plant")
+        no_load = _no_load_flag(n, baseline.plan if baseline is not None else None)
+        if no_load:
+            flags.append(no_load)
 
     # Grid-to-process 11: the lost product behind the `lost_production` lines,
     # on both sides of a site-today comparison.
@@ -2767,6 +2788,10 @@ def _canon(o):
             # case keeps its hash; stated, the report re-runs to state its figures.
             if o.inputs.island_outage is None and isinstance(out.get("inputs"), dict):
                 out["inputs"].pop("island_outage", None)
+            # template-e2e 64: the no-load flags only choose the report's words, so a
+            # no-load plant's case keeps its hash and its stored reports stay current.
+            if isinstance(out.get("flags"), list):
+                out["flags"] = [f for f in out["flags"] if f not in _NO_LOAD_FLAGS]
         # Walk 03 case B: an asset without a terminal-only life keeps its hash.
         if isinstance(o, AssetFinance) and o.terminal_lifetime_years is None:
             del out["terminal_lifetime_years"]

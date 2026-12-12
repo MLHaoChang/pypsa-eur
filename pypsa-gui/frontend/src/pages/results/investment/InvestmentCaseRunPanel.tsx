@@ -8,7 +8,7 @@ import { useProjectRunLabel } from '../NotSolved'
 import { openSiteConnection } from '../../economics/SiteConnectionLink'
 import { openPanel } from '../openPanel'
 import {
-  BEFORE_RUN, comparedLine, COMPARES, couldNotFinish, NEED_ORDER, NEED_TEXT, NEEDS_LEAD, RUNNING, type Need,
+  BEFORE_RUN, BEFORE_RUN_NO_LOAD, comparedLine, COMPARES, COMPARES_NO_LOAD, couldNotFinish, NEED_ORDER, NEED_TEXT, NEEDS_LEAD, RUNNING, type Need,
 } from './investmentCaseNeeds'
 import type { InvestmentCaseRun } from './useInvestmentCaseRun'
 import { useNoLoadPlant } from '../../../hooks/useVerdictStudyEntry'
@@ -82,7 +82,8 @@ export default function InvestmentCaseRunPanel({ run, report, mode, known = [], 
       ) : needs.length > 0 || running ? null : report ? (
         <p data-testid="ic-compared">{comparedLine(report, noLoad)}</p>
       ) : report === null && run.loaded ? (
-        <p className="text-muted" data-testid="ic-not-run">{notRunText ?? (stateShown ? COMPARES : BEFORE_RUN)}</p>
+        <p className="text-muted" data-testid="ic-not-run">{notRunText ?? (noLoad ? (stateShown ? COMPARES_NO_LOAD : BEFORE_RUN_NO_LOAD)
+          : (stateShown ? COMPARES : BEFORE_RUN))}</p>
       ) : null}
       <button type="button" data-testid="ic-run" disabled={busy || disabled}
               className="px-2 py-1 rounded bg-accent text-on-accent disabled:opacity-50"

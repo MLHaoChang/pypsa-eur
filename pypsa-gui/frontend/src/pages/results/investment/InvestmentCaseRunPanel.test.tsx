@@ -9,7 +9,7 @@ import { financeApi, SolverInFlightError, StudyBusyError } from '../../../api/fi
 import type { InvestmentCaseReportPayload } from '../../../api/types'
 import InvestmentCaseRunPanel from './InvestmentCaseRunPanel'
 import { useInvestmentCaseRun } from './useInvestmentCaseRun'
-import { BEFORE_RUN, blockerOf, comparedLine, needOf, NEED_ORDER } from './investmentCaseNeeds'
+import { BEFORE_RUN, BEFORE_RUN_NO_LOAD, blockerOf, comparedLine, needOf, NEED_ORDER } from './investmentCaseNeeds'
 import table from './investmentCaseNeeds.json'
 
 vi.mock('../../../api/finance', async (importOriginal) => {
@@ -53,13 +53,23 @@ describe('what the case compares (F3)', () => {
       .toBe("Compared with: the same site's energy bill and connection costs without the owner's new "
             + 'equipment. Existing equipment runs as it did and is not re-planned.')
   })
-  it('a plant with no load is compared with no plant, without an energy bill (TRIAGE-1201)', () => {
+  it('a plant with no load names its own comparison, never an energy bill (TRIAGE-1201)', () => {
     for (const basis of ['analytic', 'site_today']) {
       const cf = { present: true, counterfactual_basis: basis, basis: 'engine words' }
-      expect(comparedLine(reportWith({ counterfactual: { ...cf, no_plant: true } }))).toBe('Compared with: no plant.')
-      // A report stored before the report named it: the registry's no_load says the same.
-      expect(comparedLine(reportWith({ counterfactual: cf }), true)).toBe('Compared with: no plant.')
+      expect(comparedLine(reportWith({ counterfactual: { ...cf, no_load_basis: 'no_plant' } })))
+        .toBe('Compared with: no plant.')
+      expect(comparedLine(reportWith({ counterfactual: { ...cf, no_load_basis: 'existing_only' } })))
+        .toBe('Compared with: the existing equipment only.')
+      // The report's own field wins over the registry: a plant with load stays on its bill.
+      expect(comparedLine(reportWith({ counterfactual: { ...cf, no_load_basis: null } }), true))
+        .toMatch(/energy bill/)
     }
+    // A report stored before `no_load_basis`: the registry's no_load decides.
+    const stored = (basis: string) => reportWith({ counterfactual: { present: true, counterfactual_basis: basis } })
+    expect(comparedLine(stored('analytic'), true)).toBe('Compared with: no plant.')
+    expect(comparedLine(stored('site_today'), true))
+      .toBe("Compared with: the same site without the owner's new equipment.")
+    expect(comparedLine(stored('analytic'))).toMatch(/energy bill/)
     // No counterfactual at all stays "not compared", as the report says.
     expect(comparedLine(reportWith({ has_counterfactual: false }), true)).toMatch(/^Not compared/)
   })
@@ -308,10 +318,22 @@ describe('InvestmentCaseRunPanel', () => {
     study.noLoad = true
     try {
       for (const mode of ['guided', 'expert'] as const) {
-        renderPanel(mode, reportWith({ counterfactual: { present: true, counterfactual_basis: 'analytic' } }))
+        renderPanel(mode, reportWith({ counterfactual: { present: true, counterfactual_basis: 'analytic',
+                                                         no_load_basis: 'no_plant' } }))
         expect((await screen.findByTestId('ic-compared')).textContent).toBe('Compared with: no plant.')
         cleanup()
       }
     } finally { study.noLoad = false }
+  })
+  it('before a run, a no-load plant is not said to pay for its energy (UX on te 64)', async () => {
+    study.noLoad = true
+    try {
+      renderPanel('expert', null)
+      const line = (await screen.findByTestId('ic-not-run')).textContent ?? ''
+      expect(line).toBe(BEFORE_RUN_NO_LOAD)
+      expect(line).not.toMatch(/energy|bill/)
+    } finally { study.noLoad = false; cleanup() }
+    renderPanel('expert', null)
+    expect((await screen.findByTestId('ic-not-run')).textContent).toBe(BEFORE_RUN)
   })
 })

@@ -6,6 +6,7 @@ import type { InvestmentCaseReportPayload, InvestmentCaseStudy } from '../../../
 import { SolverInFlightError, StudyBusyError } from '../../../api/finance'
 import { hasNoCounterfactual, isObj } from './financeModel'
 import table from './investmentCaseNeeds.json'
+import comparedWith from './comparedWith.json'
 
 export type Need = 'solve' | 'connection' | 'cod' | 'finance'
 
@@ -34,6 +35,11 @@ export function needOf(code: string | null | undefined): Need | null {
 export const COMPARES = 'The investment case compares the site with this design against '
   + "the same site without the owner's new equipment, paying for its energy as it does today."
 export const BEFORE_RUN = `Not run yet. ${COMPARES}`
+/** The same, for a plant with no load: it pays no energy bill (template-e2e 64, UX). True on
+ *  either basis, whether or not the comparison keeps existing equipment. */
+export const COMPARES_NO_LOAD = 'The investment case compares the plant with this design against '
+  + "the same site without the owner's new equipment."
+export const BEFORE_RUN_NO_LOAD = `Not run yet. ${COMPARES_NO_LOAD}`
 export const RUNNING = 'Running the investment case…'
 export const NEEDS_LEAD = 'The investment case needs:'
 export const COULD_NOT_FINISH = 'The investment case could not finish.'
@@ -50,8 +56,15 @@ export function couldNotFinish(mode: 'guided' | 'expert', detail: string | null,
 
 const COMPARED = "Compared with: the same site's energy bill and connection costs without the owner's new equipment."
 const NOT_RE_PLANNED = 'Existing equipment runs as it did and is not re-planned.'
-/** A plant with no load has no energy bill to compare with (TRIAGE-1201, template-e2e 64). */
-const NO_PLANT = 'Compared with: no plant.'
+/** A plant with no load has no energy bill to compare with (TRIAGE-1201, template-e2e 64):
+ *  the report's `no_load_basis` names what it is compared with. */
+const NO_LOAD_LINE: Record<string, string> = {
+  no_plant: `Compared with: ${comparedWith.no_plant}.`,
+  existing_only: `Compared with: ${comparedWith.existing_only}.`,
+}
+/** A no-load plant's report stored before `no_load_basis` on the site-today basis: whether
+ *  the baseline kept equipment is not known, so the line says only what is true of both. */
+const NO_LOAD_UNKNOWN = "Compared with: the same site without the owner's new equipment."
 const NOT_COMPARED = "Not compared with anything. This is the design's own cash flow, not a saving against today."
 
 
@@ -60,15 +73,21 @@ const NOT_COMPARED = "Not compared with anything. This is the design's own cash 
  *  `counterfactual` supply cost — the same site's bill, commodity and
  *  connection lines without the owner's investable assets; report.py names
  *  the basis `analytic` or `site_today`). The engine's sentence is never shown.
- *  A plant with no load (the report's `no_plant`, or the registry's `no_load`
- *  for a report stored before it) is compared with no plant. */
+ *  A plant with no load is compared with no plant, or with its existing
+ *  equipment only (the report's `no_load_basis`); a report stored before that
+ *  field reads the registry's `no_load` (`noLoad`) instead. */
 export function comparedLine(report: InvestmentCaseReportPayload, noLoad = false): string {
   const payload = report.sections?.project?.payload
   const p = isObj(payload) ? payload : {}
   const cf = isObj(p.counterfactual) ? p.counterfactual : null
   if (hasNoCounterfactual(report)) return NOT_COMPARED
-  if (noLoad || cf?.no_plant === true) return NO_PLANT
   const basis = typeof cf?.counterfactual_basis === 'string' ? cf.counterfactual_basis : null
+  if (cf && 'no_load_basis' in cf) {
+    const line = typeof cf.no_load_basis === 'string' ? NO_LOAD_LINE[cf.no_load_basis] : undefined
+    if (line) return line
+  } else if (noLoad) {
+    return basis === 'site_today' ? NO_LOAD_UNKNOWN : NO_LOAD_LINE.no_plant
+  }
   return basis === 'analytic' ? `${COMPARED} ${NOT_RE_PLANNED}` : COMPARED
 }
 

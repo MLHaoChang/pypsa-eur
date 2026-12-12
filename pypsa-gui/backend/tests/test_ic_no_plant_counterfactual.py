@@ -2,18 +2,34 @@
 #
 # SPDX-License-Identifier: MIT
 """A plant with no load is compared with no plant (owner decision TRIAGE-1201,
-template-e2e 64): the adapter flags `counterfactual_no_plant`, and the report
-and the workbook say "compared with no plant", never an energy bill."""
+template-e2e 64), or, on the site-today basis when the baseline keeps a supply
+asset, with the existing equipment only (GK B plan GO). The adapter flags it;
+the report, the workbook and the report chapter say it in the words pinned in
+`frontend/src/pages/results/investment/comparedWith.json`, never an energy bill;
+the flags leave the case hash alone, so stored cases stay current."""
 
 from __future__ import annotations
 
+import dataclasses
+import io
+import json
+import pathlib
+import sys
 from types import SimpleNamespace
 
 import pytest
 
+from services import flow_scope
 from services.finance import report as R
+from services.finance.baseline_text import STATED_BY_BASIS, flag_text
+from services.results import finance_case as FC
 from tests.test_finance_case_adapter import F6_VF, _case, _f6_com, _f6_network, _fin
 from tests.test_value_flow_reconciliation import _solve
+
+BACKEND = pathlib.Path(__file__).resolve().parents[1]
+WORDS = json.loads((BACKEND.parent / "frontend/src/pages/results/investment/comparedWith.json")
+                   .read_text(encoding="utf-8"))
+FLAG_OF = {"no_plant": "counterfactual_no_plant", "existing_only": "counterfactual_existing_only"}
 
 
 def _block(monkeypatch, flags):
@@ -25,11 +41,14 @@ def _block(monkeypatch, flags):
     return R._counterfactual_block(result, case)
 
 
+# ── the words (N5) ────────────────────────────────────────────────────────────
+
+@pytest.mark.parametrize("kind", ["no_plant", "existing_only"])
 @pytest.mark.parametrize("basis", [[], ["counterfactual_basis:site_today"]])
-def test_the_no_plant_flag_names_no_plant_on_either_basis(monkeypatch, basis):
-    block = _block(monkeypatch, [*basis, "counterfactual_no_plant"])
-    assert block["no_plant"] is True
-    assert block["basis"] == "compared with no plant"
+def test_the_no_load_flag_names_its_comparison_on_either_basis(monkeypatch, kind, basis):
+    block = _block(monkeypatch, [*basis, FLAG_OF[kind]])
+    assert block["no_load_basis"] == kind
+    assert block["basis"] == f"compared with {WORDS[kind]}"
     assert "bill" not in block["basis"] and "; " not in block["basis"]
     # The basis code the gates read is unchanged.
     assert block["counterfactual_basis"] == ("site_today" if basis else "analytic")
@@ -37,16 +56,99 @@ def test_the_no_plant_flag_names_no_plant_on_either_basis(monkeypatch, basis):
 
 def test_a_site_with_load_keeps_its_bill_sentence(monkeypatch):
     block = _block(monkeypatch, [])
-    assert block["no_plant"] is False
+    assert block["no_load_basis"] is None
     assert "bill" in block["basis"]
 
 
+@pytest.mark.parametrize("kind", ["no_plant", "existing_only"])
+def test_the_workbook_and_the_report_chapter_say_the_same_words(monkeypatch, kind):
+    import openpyxl
+
+    from services.finance.export_xlsx import build_workbook
+    from services.reports import chapters
+    from tests.test_finance_export_xlsx import _report, _values
+    from tests.test_report_chapters import _collect
+    from tests.test_chat_tools_investment_case import _report as _ic_report
+
+    cf = _block(monkeypatch, [FLAG_OF[kind]])
+    words = f"compared with {WORDS[kind]}"
+    rep = _report()
+    rep.sections["project"].payload["counterfactual"] = cf
+    wb = openpyxl.load_workbook(io.BytesIO(build_workbook(rep)))
+    rows = {r[0]: r[1] for r in _values(wb["Summary"]) if r[0] == "Compared with"}
+    assert rows["Compared with"] == words
+    ic = _ic_report()
+    ic["sections"]["project"]["payload"]["counterfactual"] = cf
+    ev = _collect(ic_report=ic)
+    assert dict(ev.tables["investment_case"].rows)["Compared with"] == words
+    lines = chapters.investment_disclosures(ev.sections[chapters.INVESTMENT].payload)
+    assert f"Investment case — the incremental figures are {words}." in lines
+    assert not any("; " in ln for ln in lines if words in ln)
+
+
+# ── the flag text and the stated set (N4) ─────────────────────────────────────
+
+def test_the_no_load_flags_have_no_note_of_their_own():
+    assert STATED_BY_BASIS == FC._NO_LOAD_FLAGS == set(R.NO_LOAD_BASIS) == set(FLAG_OF.values())
+    for f in STATED_BY_BASIS:
+        assert flag_text(f) is None
+    stated = json.loads((BACKEND.parent / "frontend/src/pages/results/investment/projectFlagKeys.json")
+                        .read_text(encoding="utf-8"))["stated"]
+    assert STATED_BY_BASIS <= set(stated)
+
+
+# ── the rule (N1) ─────────────────────────────────────────────────────────────
+
+def _plan(kept=(), fixed=()):
+    return SimpleNamespace(kept=tuple(kept), fixed=tuple(fixed), removed=())
+
+
+def test_the_rule_on_a_network_with_no_load():
+    import pypsa
+
+    n = pypsa.Network()
+    n.add("Bus", "b")
+    assert FC._no_load_flag(n) == "counterfactual_no_plant"
+    assert FC._no_load_flag(n, _plan()) == "counterfactual_no_plant"
+    # The baseline keeps a supply asset: the existing equipment only.
+    for comp in ("Generator", "StorageUnit", "Store"):
+        assert FC._no_load_flag(n, _plan(kept=[(comp, "x")])) == "counterfactual_existing_only"
+        assert FC._no_load_flag(n, _plan(fixed=[(comp, "x", 2.0)])) == "counterfactual_existing_only"
+        assert FC._no_load_flag(n, _plan(fixed=[(comp, "x", 0.0)])) == "counterfactual_no_plant"
+    # A kept meter or a link is not a supply asset.
+    assert FC._no_load_flag(n, _plan(kept=[("Link", "x")], fixed=[("Link", "y", 3.0)])) \
+        == "counterfactual_no_plant"
+    n.add("Load", "l", bus="b", p_set=1.0)
+    assert FC._no_load_flag(n) is None
+    assert FC._no_load_flag(n, _plan(kept=[("Generator", "x")])) is None
+
+
+def test_every_shipped_template_flags_exactly_where_the_registry_says_no_load():
+    sys.path.insert(0, str(BACKEND / "project_templates"))
+    import eh_templates as T
+
+    seen = set()
+    for tid, build in sorted(T.BUILDERS.items()):
+        n = build()
+        registry = flow_scope.no_load_plant(T.TEMPLATE_META.get(tid), len(n.loads))
+        assert (FC._no_load_flag(n) is not None) == registry, tid
+        seen.add(registry)
+    assert seen == {True, False}
+
+
+# ── the hash (N2) ─────────────────────────────────────────────────────────────
+
 @pytest.mark.live_solve
-def test_a_site_with_no_load_is_flagged_no_plant(reset_backend):
+def test_a_site_with_no_load_is_flagged_and_keeps_its_case_hash(reset_backend):
     n = _f6_network()
     n.remove("Load", "load")
     n, cfg = _solve(n, _f6_com(vf=F6_VF))
-    assert "counterfactual_no_plant" in _case(n, cfg, _fin()).flags
-    # With its load, the same site is not.
+    case = _case(n, cfg, _fin())
+    assert "counterfactual_no_plant" in case.flags
+    # A case stored before the flag hashes the same: its report and business case stay current.
+    before = dataclasses.replace(case, flags=tuple(f for f in case.flags if f not in FC._NO_LOAD_FLAGS))
+    assert FC.finance_case_hash(before) == FC.finance_case_hash(case)
+    assert case.counterfactual_hash == before.counterfactual_hash
+    # With its load, the same site is not flagged.
     n2, cfg2 = _solve(_f6_network(), _f6_com(vf=F6_VF))
-    assert "counterfactual_no_plant" not in _case(n2, cfg2, _fin()).flags
+    assert not FC._NO_LOAD_FLAGS & set(_case(n2, cfg2, _fin()).flags)
