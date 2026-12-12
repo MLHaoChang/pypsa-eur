@@ -73,8 +73,8 @@ export function backupFromText(label: string, text: string): { value: number } |
   return { value: v }
 }
 
-function BackupEditor({ name, config, revision, reload }: {
-  name: string; config: IslandConfig; revision: string | null | undefined; reload: () => void
+function BackupEditor({ name, config, revision, reload, embedded }: {
+  embedded: boolean; name: string; config: IslandConfig; revision: string | null | undefined; reload: () => void
 }) {
   const viewerReadOnly = useUIStore(s => s.readOnly && s.readOnlyReason === 'viewer')
   const req = config.requirements
@@ -91,11 +91,20 @@ function BackupEditor({ name, config, revision, reload }: {
     'value' in r && r.value !== tagged(f as IslandRequirementNumber)?.value ? [[f, r.value]] : []))
   return (
     <Decision id="backup" title="Backup requirements">
-      <p data-testid="island-backup" className="text-[12px] text-text">
+      <p data-testid="island-backup" className={embedded ? 'sr-only' : 'text-[12px] text-text'}>
         {set.length
           ? `Backup: ${set.map(([f, w]) => w(tagged(f)!.value)).join(' · ')}${assumed ? ' (assumed)' : ''}`
           : 'Backup: not set'}
       </p>
+      {set.length > 0 && (
+        <ul data-testid="island-backup-sources" className="flex flex-col gap-0.5 text-[11px] text-muted">
+          {NUMBER_FIELDS.filter(([f]) => tagged(f) != null).map(([f, label]) => (
+            <li key={f} data-testid={`island-backup-source-${f}`}>
+              {label}: {tagged(f)!.value} · {tagged(f)!.source === 'assumed' ? 'Assumed' : tagged(f)!.source}
+            </li>
+          ))}
+        </ul>
+      )}
       {open ? (
         <div data-testid="island-backup-editor" className="flex flex-col gap-2">
           <div className="flex flex-wrap gap-3">
@@ -139,7 +148,7 @@ export function backupWords(config: IslandConfig): string {
 }
 
 /** Section 5's backup inputs; the one place they are edited. Absent with no island config. */
-export function BackupInputs() {
+export function BackupInputs({ embedded = false }: { embedded?: boolean } = {}) {
   const project = useUIStore(s => s.currentProject)
   const island = useQuery({
     queryKey: ISLAND_KEY(project ?? ''), queryFn: () => campusApi.island(project as string),
@@ -151,8 +160,8 @@ export function BackupInputs() {
   if (!project || !config) return null
   return (
     <div data-panel-section="island-backup" data-testid="backup-inputs"
-      className="flex flex-col gap-1 rounded border border-border bg-panel p-4">
-      <BackupEditor name={project} config={config} revision={island.data?.revision}
+      className={embedded ? 'flex flex-col gap-1' : 'flex flex-col gap-1 rounded border border-border bg-panel p-4'}>
+      <BackupEditor embedded={embedded} name={project} config={config} revision={island.data?.revision}
         reload={() => { void island.refetch() }} />
     </div>
   )

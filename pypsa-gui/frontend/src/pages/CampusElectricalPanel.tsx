@@ -63,7 +63,7 @@ import CampusUnitQCurveSection from './CampusUnitQCurveSection'
 import { GRID_CODE_CHANGED } from '../components/gridReadiness/GridReadinessScorecard'
 import CampusIslandSection, { ISLAND_REPORT_KEY, openCampusFile } from './CampusIslandSection'
 import DcArchitectureSection from './DcArchitectureSection'
-import { DcBackupArchFields } from './hubDesign/cards/DcSetupFields'
+import { DcBackupArchReadOnly } from './hubDesign/cards/DcSetupFields'
 import { DcCoolingPlantSection } from './hubDesign/cards/DcCoolingPlant'
 import DcBackupSection from './DcBackupSection'
 import SwitchgearRatingTable from './SwitchgearRatingTable'
@@ -295,7 +295,7 @@ function CampusView({ name, part }: { name: string; part: CampusPart }) {
         )}
         <CampusIslandSection name={name} />
         <DcBackupSection name={name} />
-        <DcBackupArchFields only="architecture" />
+        <DcBackupArchReadOnly only="architecture" />
         <DcArchitectureSection name={name} />
         <IntentComparisonSection name={name} gridCode={state.data.settings?.profile ?? null} />
         <GridComplianceSection name={name} />

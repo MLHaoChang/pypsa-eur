@@ -3,15 +3,15 @@
  *  strings, proves both legs over the outage window and prices the delta
  *  against the gensets. Shown only on a project created with a `dc_load`. */
 import { useState } from 'react'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery } from '@tanstack/react-query'
 import {
   campusApi, errorText,
   type DcBackupAssessment, type DcBackupMode, type DcBackupProof, type GridReadinessVerdict,
 } from '../api/campusElectrical'
 import { resultsApi } from '../api/simulation'
 import { RESERVE_SECTION, reservesApi, reserveRevenue, reservesUseDemo, revenueUnit } from '../api/reserves'
-import { showResultsTab } from '../layout/flowNavigation'
-import { Btn, PageSection, Seg, Tag } from '../components/PageKit'
+import { openBackupInputs, showResultsTab } from '../layout/flowNavigation'
+import { Btn, PageSection, Tag } from '../components/PageKit'
 import { StatePill } from '../components/ResultState'
 import { VerdictChip } from '../components/gridReadiness/GridReadinessScorecard'
 import { useUIStore } from '../store/uiStore'
@@ -79,7 +79,6 @@ function storedMode(meta: unknown): DcBackupMode | null {
 }
 
 export default function DcBackupSection({ name }: { name: string }) {
-  const qc = useQueryClient()
   const key = nk(name, 'adequacy', 'eh_template')
   const { data: meta } = useQuery({
     queryKey: key,
@@ -87,20 +86,12 @@ export default function DcBackupSection({ name }: { name: string }) {
     staleTime: Infinity,
   })
   const mode = storedMode(meta)
-  const [refusal, setRefusal] = useState<string | null>(null)
   const [result, setResult] = useState<DcBackupAssessment | null>(null)
   const [assessError, setAssessError] = useState<string | null>(null)
 
-  const save = useMutation({
-    mutationFn: (next: DcBackupMode) => campusApi.setDcBackup(name, { mode: next }),
-    onMutate: () => { setRefusal(null) },
-    onSuccess: () => { void qc.invalidateQueries({ queryKey: key }) },
-    // The control shows the stored mode, so a refused one never looks selected.
-    onError: e => setRefusal(errorText(e)),
-  })
   const assess = useMutation({
     mutationFn: () => campusApi.assessDcBackup(name),
-    onMutate: () => { setAssessError(null); setRefusal(null) },
+    onMutate: () => { setAssessError(null) },
     onSuccess: setResult,
     onError: e => setAssessError(errorText(e)),
   })
@@ -109,27 +100,16 @@ export default function DcBackupSection({ name }: { name: string }) {
   return (
     <div data-testid="dc-backup">
       <PageSection title="Backup" hint="Gensets, batteries or both for a grid outage">
-        <div className="flex items-center gap-2" role="group" aria-label={BACKUP_MODE_FIELD}
-             data-testid="dc-backup-mode" data-mode={mode}>
-          <Seg<DcBackupMode>
-            value={mode}
-            onChange={v => { if (v !== mode) save.mutate(v) }}
-            options={(['genset', 'bess', 'hybrid'] as const).map(v => ({
-              value: v, label: MODE_LABEL[v], disabled: save.isPending,
-            }))}
-            title={BACKUP_MODE_FIELD}
-          />
-          <Btn onClick={() => assess.mutate()} disabled={assess.isPending || save.isPending}
-               aria-describedby={save.isPending ? 'dc-backup-assess-wait' : undefined}>
+        <div className="flex items-center gap-2" data-testid="dc-backup-mode" data-mode={mode}>
+          <span className="text-[12px] text-muted" data-testid="dc-backup-mode-readonly">
+            {BACKUP_MODE_FIELD}: {MODE_LABEL[mode]}{' '}
+            <button type="button" data-testid="dc-backup-mode-open" className="text-link underline underline-offset-2"
+              onClick={() => openBackupInputs('Grid study')}>Set in Assets &amp; sizing ›</button>
+          </span>
+          <Btn onClick={() => assess.mutate()} disabled={assess.isPending}>
             <span data-testid="dc-backup-assess">{assess.isPending ? 'Assessing…' : 'Assess'}</span>
           </Btn>
-          {save.isPending && (
-            <span id="dc-backup-assess-wait" className="text-[12px] text-muted" data-testid="dc-backup-assess-wait">
-              Saving the {BACKUP_MODE_FIELD}. Assess is ready once it is saved.
-            </span>
-          )}
         </div>
-        {refusal && <p className="mt-1 text-[12px] text-danger" data-testid="dc-backup-refusal">{refusal}</p>}
         {assessError && <p className="mt-1 text-[12px] text-danger" data-testid="dc-backup-error">{assessError}</p>}
         {result && <Assessment result={result} stale={result.mode !== mode} stored={mode} />}
         <ReserveLine name={name} />
