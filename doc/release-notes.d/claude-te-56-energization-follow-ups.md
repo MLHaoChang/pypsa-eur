@@ -1,0 +1,1 @@
+* Fix(pypsa-gui): A run envelope that lists `set_energization_period` now admits an in-bounds edit (the grant records each period's MW), and the assistant's edit card shows the note when the MW is above the connection's rating.

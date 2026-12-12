@@ -878,6 +878,8 @@ def _instances(ctx, edit):
     JSON cannot hold (inf, NaN) is kept as None: no relative bound around it."""
     from harness.edit_card import _component_attr
     target = edit["target"]
+    if target["component"] == "Settings" and target["attr"].startswith("energization."):
+        return _energization_instances(ctx, target)
     try:
         frame = getattr(ctx.network, _component_attr(target["component"]))
     except Exception:  # noqa: BLE001 — an unknown class matches no instance
@@ -889,6 +891,27 @@ def _instances(ctx, edit):
         value = frame.at[name, target["attr"]] if target["attr"] in frame.columns else None
         value = value.item() if hasattr(value, "item") else value
         out[str(name)] = value if isinstance(value, str) or _number(value) else None
+    return out
+
+
+def _energization_instances(ctx, target):
+    """`at_grant` of a `set_energization_period` edit (`Settings`,
+    `energization.<period>`): the MW now of that period, for each Link with a
+    schedule whose name the glob matches. A period that varies, or has no
+    value, is None (no relative bound around it); an unreadable schedule
+    matches nothing."""
+    from services.adequacy import energization as E
+    period = target["attr"].partition(".")[2]
+    try:
+        links = list(E.energization_frame(ctx.network).columns)
+    except Exception:  # noqa: BLE001 — no readable schedule matches no instance
+        return {}
+    out = {}
+    for link in links:
+        if not fnmatch.fnmatchcase(str(link), target["name"]):
+            continue
+        value = ((E.by_period(ctx.network, link) or {}).get("by_period") or {}).get(period)
+        out[str(link)] = value if _number(value) else None
     return out
 
 

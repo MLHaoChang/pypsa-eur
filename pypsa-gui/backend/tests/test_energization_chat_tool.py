@@ -7,11 +7,14 @@ before dispatch. The route itself is pinned in `test_energization_route.py`."""
 
 from __future__ import annotations
 
+import numpy as np
+import pandas as pd
 import pytest
 from fastapi import HTTPException
 
 from harness import catalogue
 from services import chat_tools
+from services.adequacy import energization as E
 from tests import test_viewer_role_gate as gate
 from tests.test_energization_route import AS_BUILT, LINK, _create, _row
 
@@ -21,6 +24,19 @@ as_user = gate.as_user
 baseline = gate.baseline
 helpers_state = gate.helpers_state
 world = gate.world
+
+
+
+def _give_a_schedule(network) -> dict:
+    """A flat 20 MW schedule on `LINK` of the baseline network, so a refused
+    write is refused by its gate and not for want of a schedule. Returns the
+    schedule as `by_period` reads it."""
+    if LINK not in network.links.index:
+        network.add("Link", LINK, bus0=network.buses.index[0], bus1=network.buses.index[0], p_nom=50.0)
+    network.links_t[E.ATTR] = pd.DataFrame(20.0, index=network.snapshots, columns=[LINK])
+    schedule = (E.by_period(network, LINK) or {}).get("by_period")
+    assert schedule and all(v == 20.0 for v in schedule.values()), schedule
+    return schedule
 
 
 def _call(**args):
@@ -191,6 +207,7 @@ def test_a_viewer_is_refused_before_dispatch_and_nothing_changes(world, as_user)
 
     viewer = as_user(world["viewer"])
     assert viewer.post(f"/api/projects/{world['project']}/activate").status_code == 200
+    schedule = _give_a_schedule(world["ctx"].network)
     binding = PyPSAService.bind_request_context(world["ctx"])
     chat_tools.set_acting_user(world["viewer"])
     before = lc43_gates.state(world["path"])
@@ -219,3 +236,77 @@ def test_a_viewer_is_refused_before_dispatch_and_nothing_changes(world, as_user)
         e in {"tool_pending_confirmation", "tool_running"} for e, _ in frames
     )
     assert lc43_gates.state(world["path"]) == before
+    # The refusal is the gate's, not "no schedule": the schedule was there and is untouched.
+    assert (E.by_period(world["ctx"].network, LINK) or {}).get("by_period") == schedule
+
+
+def test_the_edit_card_carries_the_plan_note_above_the_rating(client, tmp_projects_dir):
+    from harness import edit_card
+
+    name = _create(client, "eh_datacenter_staged", "staged56_card_note")
+    plain = _in_context(
+        name,
+        lambda: edit_card.preview(TOOL, {"name": name, "link": LINK, "period": 2030, "mw": 30}, with_state=False),
+    )
+    assert [r["role"] for r in plain["rows"]] == ["typed"]
+    args = {"name": name, "link": LINK, "period": 2035, "mw": 500}
+    card = _in_context(name, lambda: edit_card.preview(TOOL, args, with_state=False))
+    typed, note = card["rows"]
+    assert (typed["role"], typed["new"]) == ("typed", 500.0)
+    assert note["role"] == "note" and "doesn't raise the link's capacity" in note["note"]
+    # The note is not a write: the receipt still verifies.
+    _call(**args)
+    assert _in_context(name, lambda: edit_card.receipt(card, args))["outcome"] == "verified"
+
+
+def test_a_period_that_varies_is_refused_through_chat_and_writes_nothing(
+    client, tmp_projects_dir
+):
+    from services.pypsa_service import PyPSAService
+
+    name = _create(client, "eh_datacenter_staged", "staged56_not_flat")
+    ctx = next(c for c in list(PyPSAService._contexts.values()) if c.loaded_project == name)
+    with PyPSAService.get_lock():
+        frame = E.energization_frame(ctx.network)
+        rows = np.flatnonzero(frame.index.get_level_values(0) == 2035)
+        frame.iloc[rows[:5], 0] = 30.0
+        frame.iloc[rows[5:], 0] = 40.0
+    info = client.get("/api/network/undo/info").json()
+    with pytest.raises(HTTPException) as exc:
+        _call(name=name, link=LINK, period=2035, mw=35)
+    assert exc.value.status_code == 422
+    assert exc.value.detail == {
+        "error_kind": "energization_period_not_flat",
+        "message": "2035 varies 30–40 MW: set it on the network.",
+    }
+    assert client.get("/api/network/undo/info").json() == info
+
+
+def test_an_envelope_that_lists_the_tool_admits_its_card_within_bounds(
+    client, tmp_projects_dir
+):
+    """Issue 56 (a): the grant records the period's MW (`at_grant`), so the
+    card of an in-bounds edit matches and one outside the bounds does not."""
+    from harness import edit_card
+    from services import run_envelope as R
+    from services.pypsa_service import PyPSAService
+
+    name = _create(client, "eh_datacenter_staged", "staged56_envelope")
+    ctx = next(c for c in list(PyPSAService._contexts.values()) if c.loaded_project == name)
+    edit = {
+        "tool": TOOL,
+        "target": {"component": "Settings", "name": LINK, "attr": "energization.2030"},
+        "bounds": {"min": 10, "max": 60},
+    }
+    R._check_edit(edit)
+    at_grant = R._instances(ctx, edit)
+    assert at_grant == {LINK: 55.0}
+    envelope = {"edits": [dict(edit, at_grant=at_grant)]}
+
+    def card(mw, period=2030):
+        args = {"name": name, "link": LINK, "period": period, "mw": mw}
+        return _in_context(name, lambda: edit_card.preview(TOOL, args, with_state=False))
+
+    assert R._match_edit(envelope, TOOL, card(30)) is None
+    assert R._match_edit(envelope, TOOL, card(70)) == "out_of_bounds"
+    assert R._match_edit(envelope, TOOL, card(30, period=2035)) == "outside_entry"
