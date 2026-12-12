@@ -20,7 +20,7 @@ vi.mock('../api/reserves', async () => {
   const real = await vi.importActual<typeof import('../api/reserves')>('../api/reserves')
   return { ...real, reservesApi: reserves }
 })
-const nav = vi.hoisted(() => ({ showResultsTab: vi.fn() }))
+const nav = vi.hoisted(() => ({ showResultsTab: vi.fn(), openBackupInputs: vi.fn() }))
 vi.mock('../layout/flowNavigation', () => nav)
 const ui = vi.hoisted(() => ({ uiMode: 'expert' as 'expert' | 'guided' }))
 vi.mock('../store/uiStore', () => ({ useUIStore: (sel: (s: typeof ui) => unknown) => sel(ui) }))
@@ -49,7 +49,8 @@ const text = (el: HTMLElement) => (el.textContent ?? '').replace(/\u00a0/g, ' ')
 
 function renderIt() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  return render(<QueryClientProvider client={client}><DcBackupSection name="DC A" /></QueryClientProvider>)
+  render(<QueryClientProvider client={client}><DcBackupSection name="DC A" /></QueryClientProvider>)
+  return client
 }
 
 describe('DcBackupSection', () => {
@@ -63,18 +64,16 @@ describe('DcBackupSection', () => {
     expect(screen.queryByTestId('dc-backup')).toBeNull()
   })
 
-  it('stores a mode on click and shows a refusal with the mode kept', async () => {
+  it('shows the stored mode read-only with a link to its one editor (COH 16)', async () => {
     const user = userEvent.setup()
-    results.getEhTemplate.mockResolvedValue(meta())
-    campus.setDcBackup.mockRejectedValue({ response: { status: 422, data: { detail: {
-      error_kind: 'dc_backup_invalid', message: 'peak: the gensets cover the peak above the import' } } } })
+    results.getEhTemplate.mockResolvedValue(meta('bess'))
     renderIt()
-    await user.click(await screen.findByRole('button', { name: 'Batteries' }))
-    expect(campus.setDcBackup).toHaveBeenCalledWith('DC A', { mode: 'bess' })
-    expect((await screen.findByTestId('dc-backup-refusal')).textContent).toContain('peak')
-    expect(screen.getByTestId('dc-backup-mode').getAttribute('data-mode')).toBe('genset')
+    expect(text(await screen.findByTestId('dc-backup-mode-readonly'))).toContain(`${BACKUP_MODE_FIELD}: ${MODE_LABEL.bess}`)
+    expect(screen.getByTestId('dc-backup-mode').getAttribute('data-mode')).toBe('bess')
+    expect(screen.queryByRole('button', { name: MODE_LABEL.hybrid })).toBeNull()
+    await user.click(screen.getByTestId('dc-backup-mode-open'))
+    expect(nav.openBackupInputs).toHaveBeenCalledWith('Grid study')
   })
-
   it('shows both verdicts, the sizing and a saving', async () => {
     const user = userEvent.setup()
     results.getEhTemplate.mockResolvedValue(meta('bess'))
@@ -141,20 +140,6 @@ describe('DcBackupSection', () => {
     expect(screen.queryByTestId('dc-backup-built')).toBeNull()
   })
 
-  it('gives a disabled Assess its reason while the mode saves', async () => {
-    const user = userEvent.setup()
-    results.getEhTemplate.mockResolvedValue(meta('genset'))
-    campus.setDcBackup.mockReturnValue(new Promise(() => {}))
-    renderIt()
-    expect(screen.queryByTestId('dc-backup-assess-wait')).toBeNull()
-    await user.click(await screen.findByRole('button', { name: MODE_LABEL.hybrid }))
-    const wait = await screen.findByTestId('dc-backup-assess-wait')
-    expect(text(wait)).toBe(`Saving the ${BACKUP_MODE_FIELD}. Assess is ready once it is saved.`)
-    const btn = screen.getByTestId('dc-backup-assess').closest('button')!
-    expect(btn.disabled).toBe(true)
-    expect(btn.getAttribute('aria-describedby')).toBe(wait.id)
-  })
-
   it.each(['guided', 'expert'] as const)('names the unreadable input, never a raw key (%s)', async mode => {
     const user = userEvent.setup()
     ui.uiMode = mode
@@ -191,14 +176,14 @@ describe('DcBackupSection', () => {
   it('says costs more, and marks the result out of date once the stored mode changes', async () => {
     const user = userEvent.setup()
     results.getEhTemplate.mockResolvedValueOnce(meta('bess')).mockResolvedValue(meta('hybrid'))
-    campus.setDcBackup.mockResolvedValue({ mode: 'hybrid' })
     const a = assessment()
     campus.assessDcBackup.mockResolvedValue({ ...a, cost: { ...a.cost, delta: 400_000 } })
-    renderIt()
+    const client = renderIt()
     await user.click(await screen.findByTestId('dc-backup-assess'))
     expect(text(await screen.findByTestId('dc-backup-cost'))).toContain('costs € 400 k more')
     expect(screen.queryByTestId('dc-backup-stale')).toBeNull()
-    await user.click(screen.getByRole('button', { name: 'Hybrid' }))
+    // The card in Assets & sizing changes the stored mode; the template meta is read again.
+    await client.invalidateQueries()
     expect(text(await screen.findByTestId('dc-backup-stale'))).toContain('Out of date')
     expect(text(screen.getByTestId('dc-backup-stale'))).toContain('This assessment is for Batteries. Assess again for Hybrid.')
     expect(screen.getByTestId('dc-backup-result').getAttribute('data-stale')).toBe('true')

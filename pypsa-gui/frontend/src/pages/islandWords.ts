@@ -1,3 +1,4 @@
+import type { IslandSource } from '../api/campusElectrical'
 // The island requirements in the user's words, shared by the Expert island
 // editor (`CampusIslandSection`) and Guided's Island requirements card, so
 // both modes name a field the same way (parity test in islandWords.test.ts).
@@ -10,6 +11,12 @@ export const ISLAND_REQUIREMENT_LABELS = {
   fuel_autonomy_h: 'Fuel autonomy (h)',
   genset_redundancy_n: 'Genset redundancy (N+k)',
 } as const
+
+/** A backup number's source in words (the card and the read-only lines). Typed on the API's source union,
+ *  so a new source without words fails to compile. */
+export const ISLAND_SOURCE_WORDS: Record<IslandSource, string> = {
+  measured: 'Measured', datasheet: 'Datasheet', assumed: 'Assumed',
+}
 
 export type IslandRequirementNumber = keyof typeof ISLAND_REQUIREMENT_LABELS
 

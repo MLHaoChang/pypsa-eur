@@ -12,6 +12,7 @@ import { resultsApi } from '../../../api/simulation'
 import { AssumedChip, AssumedOnlyKey, DEFAULT_VALUE_KEY } from '../../../components/AssumedChip'
 import { Btn, Seg } from '../../../components/PageKit'
 import { useUIStore } from '../../../store/uiStore'
+import { openBackupInputs } from '../../../layout/flowNavigation'
 import { nk } from '../../../utils/queryKeys'
 import { invalidateNetworkQueries } from '../../../utils/projectActions'
 import { PlantPueField } from './coolingPlantData'
@@ -204,7 +205,7 @@ export function DcLoadFields() {
 }
 
 /** Backup mode and power architecture, in the backup section. */
-export function DcBackupArchFields({ only }: { only?: 'architecture' } = {}) {
+export function DcBackupArchFields({ only, embedded = false }: { only?: 'architecture'; embedded?: boolean } = {}) {
   const project = useUIStore(s => s.currentProject)
   const spec = useDcSpec(project)
   const { save, refusal } = useSaveDcLoad(project ?? '')
@@ -214,7 +215,8 @@ export function DcBackupArchFields({ only }: { only?: 'architecture' } = {}) {
   const mode = spec.backup?.mode ?? 'genset'
   const arch = spec.architecture ?? 'ac'
   return (
-    <div data-testid="dc-backup-arch-fields" className="flex flex-col gap-1 rounded border border-border bg-panel p-4 text-xs">
+    <div data-testid="dc-backup-arch-fields"
+      className={`flex flex-col gap-1 text-xs${embedded ? '' : ' rounded border border-border bg-panel p-4'}`}>
       {readOnly && <p role="status" data-testid="dc-read-only" className="text-muted">{READ_ONLY_LINE}</p>}
       {only !== 'architecture' && (
         <>
@@ -236,7 +238,7 @@ export function DcBackupArchFields({ only }: { only?: 'architecture' } = {}) {
       </label>
       <p className="text-muted" data-testid="dc-arch-hint">{ARCH_HINT[arch]}</p>
       {/* Expert Grid study: the architecture section right below keys this chip, one key for the block. */}
-      {only !== 'architecture' && key(['backup.mode', 'architecture'], 'dc-backup-arch-assumed-key')}
+      {only !== 'architecture' && !embedded && key(['backup.mode', 'architecture'], 'dc-backup-arch-assumed-key')}
       {refusal && <p role="alert" data-testid="dc-backup-arch-refusal" className="text-red-600">{refusal}</p>}
     </div>
   )
