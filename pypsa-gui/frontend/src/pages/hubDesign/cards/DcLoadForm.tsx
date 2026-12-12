@@ -205,7 +205,7 @@ export function DcLoadForm({ templateId, templateName, create, disabledReason, o
         onToggle={e => setRacksOpen(e.currentTarget.open)}>
         <summary className="cursor-pointer list-none text-muted [&::-webkit-details-marker]:hidden">{racksOpen || errors.racks ? '▾' : '▸'} Halls, PDUs and racks (optional)</summary>
         <div className="mt-1 flex flex-col gap-1">
-          <p className="text-muted">The breakdown never replaces the {itWord(staged).noun} IT load: it is shown beside it and adds no bus to the model. A blank kW per rack uses the phase’s own rack figure where the model has one.</p>
+          <p className="text-muted">The breakdown never replaces the {itWord(staged).noun} IT load: it is shown beside it and adds no bus to the model.</p>
           {draft.racks.map((r, i) => {
             const derived = racksMw(r)
             const mismatch = racksMismatch(derived, typedMw(i), staged)
@@ -219,9 +219,9 @@ export function DcLoadForm({ templateId, templateName, create, disabledReason, o
                   </label>
                 ))}
                 <span data-testid={`dc-form-racks-derived-${i}`} className="text-muted">
-                  {Number.isFinite(derived) ? `${derived.toFixed(1)} MW IT` : '–'} · {itWord(staged).noun} {typedMw(i).toFixed(1)} MW IT ({itWord(staged).wins})
+                  {Number.isFinite(derived) ? `${derived.toFixed(1)} MW IT` : 'no MW until all four are filled'} · {itWord(staged).noun} {typedMw(i).toFixed(1)} MW IT ({itWord(staged).wins})
                 </span>
-                {mismatch && <span data-testid={`dc-form-racks-mismatch-${i}`} className="text-warn">{mismatch}</span>}
+                {mismatch && <span data-testid={`dc-form-racks-mismatch-${i}`} className="text-muted">{mismatch}</span>}
               </div>
             )
           })}

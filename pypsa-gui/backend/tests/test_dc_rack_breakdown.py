@@ -59,7 +59,7 @@ def test_mismatch_beyond_ten_percent_notes_and_typed_it_wins():
         [{"halls": 1, "pdus_per_hall": 5, "racks_per_pdu": 10, "kw_per_rack": 100}],
     )
     (r,) = breakdown_rows(s)
-    assert r["note"] and "typed IT is used" in r["note"]
+    assert r["note"] and "is the one used" in r["note"]
     assert s.phases[0].it_mw == 10.0
 
 

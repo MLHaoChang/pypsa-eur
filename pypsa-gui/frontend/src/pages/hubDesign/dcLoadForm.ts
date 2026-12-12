@@ -12,7 +12,7 @@ export const DC_TEMPLATES: readonly string[] = ['eh_datacenter', 'eh_datacenter_
 export type DcField = 'it_load' | 'pue' | 'backup' | 'architecture' | 'workload' | 'compute' | 'racks'
 export const DC_FIELD_LABEL: Record<DcField, string> = {
   it_load: 'IT load', pue: 'PUE at design', backup: BACKUP_MODE_FIELD, architecture: ARCH_FIELD,
-  workload: 'Workload', compute: 'Compute', racks: 'Hall, PDU and rack breakdown',
+  workload: 'Workload', compute: 'Compute', racks: 'Halls, PDUs and racks',
 }
 export const DC_ARCH_OPTIONS = Object.entries(ARCH_LABEL) as [DcArchitecture, string][]
 export const DC_BACKUP_OPTIONS = Object.entries(MODE_LABEL) as [DcBackupMode, string][]
@@ -75,7 +75,7 @@ export function computeMismatch(derived: number, typed: number, staged = false):
   return `Compute gives ${derived.toFixed(1)} MW. The ${itWord(staged).noun} IT load is ${typed.toFixed(1)} MW and is the one used.`
 }
 
-/** DC 05b: per phase, halls × PDUs per hall × racks per PDU × kW per rack (blank kW: the phase's own rack figure). */
+/** DC 05b: per phase, halls × PDUs per hall × racks per PDU × kW per rack . */
 export interface RackDraft { halls: string; pdus: string; racks: string; kw: string }
 export const emptyRacks = (staged: boolean): RackDraft[] =>
   Array.from({ length: staged ? 3 : 1 }, () => ({ halls: '', pdus: '', racks: '', kw: '' }))

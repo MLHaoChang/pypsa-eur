@@ -48,7 +48,7 @@ describe('rack breakdown draft', () => {
   it('refuses a half-filled or fractional phase, naming the field', () => {
     const d = initialDcDraft()
     d.racks[0] = { halls: '2', pdus: '', racks: '10', kw: '' }
-    expect(validateDc(d, 'eh_datacenter').racks).toMatch(/^Hall, PDU and rack breakdown: /)
+    expect(validateDc(d, 'eh_datacenter').racks).toMatch(/^Halls, PDUs and racks: /)
     d.racks[0] = { halls: '2.5', pdus: '5', racks: '10', kw: '' }
     expect(validateDc(d, 'eh_datacenter').racks).toBeTruthy()
   })

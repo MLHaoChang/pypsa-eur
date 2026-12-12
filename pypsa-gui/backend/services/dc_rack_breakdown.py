@@ -21,11 +21,14 @@ def breakdown_rows(spec: DataCentreLoadSpec) -> list[dict]:
         derived = racks * kw / 1000.0 if kw else None
         note = None
         if derived is None:
-            note = f"phase {k + 1}: no kW per rack (set it here or on the phase), so no IT MW check"
+            note = (
+                f"Phase {k + 1}: no kW per rack, so the racks give no IT MW. "
+                "Set kW per rack in the breakdown or on the phase."
+            )
         elif abs(derived - p.it_mw) / p.it_mw > MISMATCH_NOTE_ABOVE:
             note = (
-                f"phase {k + 1}: racks give {derived:g} MW IT, the typed IT is "
-                f"{p.it_mw:g} MW (typed IT is used)"
+                f"Phase {k + 1}: the racks give {derived:g} MW IT. "
+                f"The typed IT load, {p.it_mw:g} MW, is the one used."
             )
         rows.append(
             {
