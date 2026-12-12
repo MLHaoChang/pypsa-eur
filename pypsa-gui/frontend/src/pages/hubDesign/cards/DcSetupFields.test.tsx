@@ -19,6 +19,8 @@ const results = vi.hoisted(() => ({ getEhTemplate: vi.fn() }))
 vi.mock('../../../api/simulation', () => ({ resultsApi: results }))
 const ui = vi.hoisted(() => ({ currentProject: 'Site A' as string | null, readOnly: false }))
 vi.mock('../../../store/uiStore', () => ({ useUIStore: (sel: (s: typeof ui) => unknown) => sel(ui) }))
+// The PUE field links to the cooling plant (DC 13); the store mock has no subscribe for the real module.
+vi.mock('../../../layout/flowNavigation', () => ({ openCoolingPlant: vi.fn(), openCoolingPlantInExpert: vi.fn() }))
 
 const SPEC = { pue_at_design: 1.3, critical_share: 0.75, architecture: 'ac', backup: { mode: 'genset' } }
 const refusal = (data: unknown) => ({ response: { status: 422, data: { detail: data } } })

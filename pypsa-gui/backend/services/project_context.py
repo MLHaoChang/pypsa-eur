@@ -603,6 +603,26 @@ def study_swap_refusal(state, action: str) -> str | None:
             + remedy)
 
 
+def study_write_refusal(state, action: str, where: str = "this project") -> str | None:
+    """
+    The 409 detail for a WRITE or a DELETE a live study forbids, or None.
+
+    ``study_swap_refusal`` explains why replacing the network would detach the
+    study; that is untrue for an edit or a delete, where the network stays put.
+    This one names the cause first and what to do (template-e2e 60, UX (46)):
+    "An Energy Hub study is running on this project. Wait for it to finish,
+    or abort it, then change the capacity bounds." Kept a plain string: the
+    delete route's frontend reads a string detail as the study refusal.
+    """
+    key = running_study_key(state)
+    if key is None:
+        return None
+    label = STUDY_LABELS.get(key, key)
+    remedy = ("Wait for it to finish, or abort it" if key in ABORTABLE_STUDIES
+              else "Wait for it to finish")
+    return f"{label[:1].upper()}{label[1:]} is running on {where}. {remedy}, then {action}."
+
+
 @dataclass
 class ProjectSolverState:
     """
