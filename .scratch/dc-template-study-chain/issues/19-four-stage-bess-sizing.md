@@ -29,6 +29,7 @@ Each stage states its binding driver.
 - Every stage's result is no lower than its own driver (tests)
 - The table names the binding stage per quantity
 - Load-side and generation-side units (04) are sized separately
+- Adds its typed chat read tool over the BESS requirement table (DC chain 38 ruling, GK B (95))
 
 ## Files
 
