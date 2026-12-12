@@ -430,3 +430,91 @@ def test_an_unreadable_basis_is_typed(dc):
     meta.write_text(json.dumps(stored))
     err = _refused(dc, "set_study_criterion", THD)
     assert err["error_kind"] == "study_basis_unreadable"
+
+
+# --- gates the mutant run (B9) found untested ---------------------------------
+
+
+def _basis_write(dc, handler, approved=None, tool="set_study_criterion", args=THD):
+    from services.pypsa_service import PyPSAService
+
+    chat_tools.set_acting_user(dc["editor"])
+    binding = PyPSAService.bind_request_context(dc["ctx"])
+    token = edit_card._APPROVED.set(approved)
+    try:
+        return chat_scope.basis_write(tool, args, handler, cid=args.get("cid"))
+    finally:
+        edit_card._APPROVED.reset(token)
+        PyPSAService.reset_request_context(binding)
+
+
+def _raising(exc):
+    def handler(*a, **k):
+        raise exc
+
+    return handler
+
+
+@pytest.mark.parametrize(
+    "status,detail,kind",
+    [
+        (422, "bad value", "invalid_study_basis"),
+        (409, "unreadable", "study_basis_unreadable"),
+    ],
+)
+def test_an_untyped_route_refusal_is_typed(dc, status, detail, kind):
+    from fastapi import HTTPException
+
+    with pytest.raises(HTTPException) as got:
+        _basis_write(dc, _raising(HTTPException(status, detail)))
+    assert got.value.status_code == status
+    assert got.value.detail == {"error_kind": kind, "message": detail}
+
+
+@pytest.mark.parametrize(
+    "status,detail",
+    [
+        (404, "Project not found"),
+        (422, {"error_kind": "invalid_tool_args", "message": "m"}),
+    ],
+)
+def test_other_route_refusals_pass_unchanged(dc, status, detail):
+    from fastapi import HTTPException
+
+    with pytest.raises(HTTPException) as got:
+        _basis_write(dc, _raising(HTTPException(status, detail)))
+    assert (got.value.status_code, got.value.detail) == (status, detail)
+
+
+def test_a_stale_approved_digest_never_reaches_the_route(dc):
+    from fastapi import HTTPException
+
+    reached = []
+    with pytest.raises(HTTPException) as got:
+        _basis_write(dc, lambda *a, **k: reached.append(1), approved="0" * 64)
+    assert got.value.status_code == 409 and not reached
+    assert _basis_write(dc, lambda *a, **k: "written") == "written"
+
+
+def test_an_unreadable_metadata_file_is_typed(dc):
+    (dc["path"] / "metadata.json").write_text("{not json")
+    err = _refused(dc, "set_study_criterion", THD)
+    assert err["error_kind"] == "study_basis_unreadable"
+
+
+def test_an_empty_criterion_id_is_named_as_empty():
+    from fastapi import HTTPException
+
+    with pytest.raises(HTTPException) as got:
+        chat_scope.refuse_criterion("")
+    assert got.value.detail["message"].startswith("An empty id is not")
+
+
+def test_boundary_cells_read_as_words():
+    from harness import study_basis_card as card
+
+    assert card._names(None) == card._names({}) == "not set"
+    assert card._names([]) == "none"
+    exact = "x" * card.CELL_CHARS
+    assert card._names(exact) == exact
+    assert card._names(exact + "y").endswith("…")
