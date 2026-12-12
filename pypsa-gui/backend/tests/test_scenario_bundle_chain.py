@@ -584,7 +584,11 @@ def test_a_solved_network_without_a_lifecycle_cost_is_refused(made, monkeypatch)
 def test_the_table_carries_the_run_id_and_the_run_notes(made):
     _run(made, slots=(1,))
     table = BC.read_result(made.dirs[0])
-    assert (table["run_id"], table["notes"]) == ("r1", [])
+    # DC chain 17: planning says when no RAM floor was held (GK A on #2690, 4).
+    assert (table["run_id"], table["notes"]) == (
+        "r1",
+        [f"{BC.NO_FLOOR_HELD}: the RAM stage was skipped ({BC.RAM_NO_TARGET})"],
+    )
 
 
 def test_only_a_skipped_stage_that_reads_the_network_pins_it(made, monkeypatch):
