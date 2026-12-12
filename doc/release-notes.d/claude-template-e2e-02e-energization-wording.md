@@ -1,1 +1,1 @@
-* Fix(pypsa-gui): The energization check's note names why its limit is below the schedule (the non-firm envelope) and labels the binding hour by period ("period 2027, 15 Jan 00:00 (weather year 2030)").
+* Fix(pypsa-gui): The energization check's note names why its limit is below the schedule (the non-firm envelope) and labels the binding hour by period ("period 2027, 2030-01-15 00:00 (weather-year date)").

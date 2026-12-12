@@ -441,6 +441,7 @@ def peak_check(n, island: dict | None, *, unset: dict[str, list[str]] | None = N
     hours = _snapshot_hours(n)
     not_electric = [f"{l} on {b} ({c})" for l, b, c in load_split(n)[1]]
     snaps = list(n.snapshots)
+    multi = len(_periods(n)) > 1
     out = []
     shaving = without_backup(island)
     for label, mask in _periods(n):
@@ -470,7 +471,9 @@ def peak_check(n, island: dict | None, *, unset: dict[str, list[str]] | None = N
         # Why the limit sits below the schedule: the Links' own rating × p_max_pu(t).
         below = sched_t is not None and e_t < sched_t - 1e-9
         out.append({"period": label, "binding_snapshot": snapshot_words(snaps[t]),
-                    "binding_when": snapshot_words(snaps[t], period=label if len(_periods(n)) > 1 else None),
+                    "binding_when": snapshot_words(snaps[t], period=label if multi else None),
+                    "binding_hour": snapshot_words(snaps[t], period=label if multi else None,
+                                                   label_period=False),
                     "schedule_mw": sched_t, "below_schedule": below,
                     "load_mw": float(load[t]),
                     "energized_mw": e_t,
@@ -485,25 +488,26 @@ def peak_check(n, island: dict | None, *, unset: dict[str, list[str]] | None = N
     return out
 
 
-def snapshot_words(snap, period: str | None = None) -> str:
+def snapshot_words(snap, period: str | None = None, *, label_period: bool = True) -> str:
     """A snapshot as ISO date and minute ("2030-07-07 13:00"); a multi-period
     ``(period, timestamp)`` snapshot gives its timestamp (DC walkthrough 02:
     never the tuple's Python text). With ``period`` (a multi-period network) it
-    reads "period 2027, 15 Jan 00:00 (weather year 2030)", so the weather-year
-    date is never taken for the period's year."""
+    reads "period 2027, 2030-01-15 00:00 (weather-year date)", so the weather-year
+    date is never taken for the period's year; ``label_period=False`` drops the
+    "period 2027, " prefix where the caller already names the period."""
     ts = snap[-1] if isinstance(snap, tuple) else snap
     if not isinstance(ts, (pd.Timestamp, np.datetime64, datetime.datetime)):
         return str(ts)   # an integer or text snapshot index (GK A D3)
     ts = pd.Timestamp(ts)
     if period is not None:
-        return f"period {period}, {ts.day} {ts.strftime('%b %H:%M')} (weather year {ts.year})"
+        head = f"period {period}, " if label_period else ""
+        return f"{head}{ts.strftime('%Y-%m-%d %H:%M')} (weather-year date)"
     return ts.strftime("%Y-%m-%d %H:%M")
 
 
 def describe(row: dict) -> str:
     """The cap in words, as the 422 and the scorecard both say it."""
     eff = row["efficiency"]
-    shown = f" (× {eff:.4g} efficiency)" if abs(eff - 1.0) > 1e-12 else ""
     # A source that adds nothing is left out of the words (no gensets on a
     # Battery-backup site: DC walkthrough 02).
     # An unknown (NaN) size is said, not dropped (GK A D4).
@@ -511,9 +515,11 @@ def describe(row: dict) -> str:
     firm = "".join(
         f" plus {'an unknown amount' if f['mw'] != f['mw'] else format(f['mw'], 'g') + ' MW'} "
         f"of firm {f['source']} ({f['rule']})" for f in sources)
-    why = ""
+    notes = []
     if row.get("below_schedule") and row.get("schedule_mw") is not None:
-        why = (f" (the {row['period']} non-firm envelope, below the "
-               f"{row['schedule_mw']:g} MW schedule)")
-    return (f"the {row['energized_mw']:g} MW energized import{why}{shown}{firm} "
+        notes.append(f"the {row['period']} non-firm envelope, below the {row['schedule_mw']:g} MW schedule")
+    if abs(eff - 1.0) > 1e-12:
+        notes.append(f"× {eff:.4g} efficiency")
+    shown = f" ({' · '.join(notes)})" if notes else ""
+    return (f"the {row['energized_mw']:g} MW energized import{shown}{firm} "
             f"= {row['cap_mw']:.4g} MW")
