@@ -1231,6 +1231,30 @@ def _apply_ambient_source(merged: dict, raw: dict) -> None:
                                 else "site_location" if lat is not None else "default")
 
 
+def _refuse_removed_genset_keys(raw: dict) -> None:
+    """DC 05e: a new dc_load body names what the spec no longer takes (a stored spec that
+    carries them still loads; only a write is refused, never silently dropped)."""
+    from services.dc_load_profile import DcLoadError
+
+    # ``workload_shift_window_h: null`` is how a stored spec dumps (kept so it hashes as before);
+    # an edit sends the dump back, so only a value is a request for the removed field.
+    for key in ("workload_shift_window_h", "legacy_gensets_dropped"):
+        if raw.get(key) is not None:
+            raise DcLoadError(f"dc_load.{key}: not a field of the data-centre spec; leave it out",
+                              f"dc_load.{key}")
+    gensets = raw.get("gensets")
+    if isinstance(gensets, list):
+        if len(gensets) > 1:
+            raise DcLoadError("dc_load.gensets: at most one genset is modelled", "dc_load.gensets")
+        for i, g in enumerate(gensets):
+            for key in ("power_mw", "fuel_price_ref"):
+                if isinstance(g, dict) and key in g:
+                    raise DcLoadError(
+                        f"dc_load.gensets.{i}.{key}: not a field of a genset (its size comes from "
+                        "the template, its fuel price from the backup block); leave it out",
+                        f"dc_load.gensets.{i}.{key}")
+
+
 def dc_load_spec(template_id: str, raw: dict | None, planning: Planning | None = None):
     """The checked opt-in spec from a create body's ``dc_load`` (merged over
     ``dc_load_preset``), or ``DcLoadError`` naming the field. The staged
@@ -1246,6 +1270,7 @@ def dc_load_spec(template_id: str, raw: dict | None, planning: Planning | None =
         # te 20 S2, GK A P4: the server keeps which fields are the template's.
         raise DcLoadError("dc_load.assumed: set by the server, never sent; leave it out",
                           "dc_load.assumed")
+    _refuse_removed_genset_keys(raw)
     merged = {**dc_load_preset(template_id, planning), **raw}
     _apply_ambient_source(merged, raw)
     merged.setdefault("ai_workload", None)
