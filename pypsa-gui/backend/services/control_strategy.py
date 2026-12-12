@@ -63,8 +63,8 @@ GFM_START = {
 }
 
 LINE_NO_RERUN = (
-    "no short-circuit rerun in this build (slice 12b-2): only a GFM unit on the GFL unit's own "
-    "bus is credited; remote GFM units are not"
+    "no short-circuit rerun ({why}): only a GFM unit on the GFL unit's own bus is credited; "
+    "remote GFM units are not"
 )
 LINE_NO_SERVICES = (
     "the grid-code profile states no required frequency service in a form the rules read: "
@@ -206,9 +206,23 @@ def _jsonable(value):
     return value
 
 
+def _rerun(run, units, pcc):
+    """``(rerun, lines)``: R5's short-circuit rerun on the run the proposal reads, at the GFL
+    buses and the PoC. When the campus cannot carry it (``RerunUnavailable``, nothing else),
+    ``(None, [LINE_NO_RERUN])``: same-bus GFM credit only, the limitation named."""
+    from gridspine.drivers import campus_study as gcd
+
+    buses = sorted({u.bus for u in units if u.kind in gcs.SOURCE_KINDS} | {pcc})
+    try:
+        return gcd.strength_rerun_campus(run, units, buses)
+    except gcd.RerunUnavailable as exc:
+        return None, [LINE_NO_RERUN.format(why=exc)]
+
+
 def proposal(project) -> dict:
-    """``{state, reason, label, rows, poc, escr_eff, reachable, ledger, missing, k_gfm_assumed}``.
-    ``state``: ``not_run`` (no strength table for the last campus run), ``stale`` (the campus
+    """``{state, reason, label, rows, poc, escr_eff, reachable, ledger, missing, k_gfm_assumed,
+    basis}``. ``state``: ``not_run`` (no strength table for the last campus run), ``unknown`` (the
+    run has no manifest, so its freshness cannot be told), ``stale`` (the campus
     file, network, library or profile changed since that run), ``incomplete`` (a converter bus or
     the PoC has no finite worst-case S_k'': ``missing`` names them), or ``ready``."""
     ce.require_capacity_expansion(project)
@@ -223,11 +237,20 @@ def proposal(project) -> dict:
         "ledger": [],
         "missing": [],
         "k_gfm_assumed": [],
+        "basis": None,
     }
     run, d = _run(project), ce.campus_dir(project)
     if not (run / ce.cs.STRENGTH_CSV).is_file():
         out["reason"] = (
             "Run the campus study first: the control strategy reads its grid-strength results"
+        )
+        return out
+    manifest = run / ce.cs.CAMPUS_MANIFEST
+    if not manifest.is_file():  # ce._stale reads a missing manifest as fresh; here it is unknown
+        out.update(
+            state="unknown",
+            reason="The campus run has no manifest, so whether it is current cannot be told; "
+            "run the campus study again",
         )
         return out
     used = ce._profile_used(run)
@@ -238,11 +261,22 @@ def proposal(project) -> dict:
             "changed since the campus run; run the campus study again",
         )
         return out
-    spec = _spec(project)["campus"]
-    units, island, assumed = _units(spec)
-    pcc = str(spec["pcc"]["bus"])
-    strength, missing, no_row = _strength(run, {u.bus for u in units} | {pcc})
-    lines = [LINE_NO_RERUN]
+    try:
+        m = json.loads(manifest.read_text())
+        basis = {
+            "campus_sha256": m.get("campus_sha256"),
+            "network_sha256": m.get("network_sha256"),
+        }
+        spec = _spec(project)["campus"]
+        units, island, assumed = _units(spec)
+        pcc = str(spec["pcc"]["bus"])
+        strength, missing, no_row = _strength(run, {u.bus for u in units} | {pcc})
+    except (OSError, ValueError, TypeError, KeyError, yaml.YAMLError) as exc:
+        raise HTTPException(
+            status_code=422,
+            detail=f"the campus file or the strength results cannot be read: {exc}",
+        ) from exc
+    lines = []
     if pcc in no_row:  # a PoC row with a bad S_k'' stays missing (P2)
         sk = _value(spec["pcc"].get("sk_min_mva"))
         if isinstance(sk, (int, float)) and math.isfinite(sk) and sk > 0:
@@ -260,8 +294,17 @@ def proposal(project) -> dict:
     profile, _ = _profile(project, used["profile"])
     lines.append(LINE_NO_SERVICES)
     try:
+        rerun, rerun_lines = _rerun(run, units, pcc)
+        basis["rerun"] = "iec60909" if rerun is not None else "same_bus_only"
+        lines[:0] = rerun_lines
         prop = gcs.propose(
-            units, strength, poc=pcc, services=(), island=island, profile=profile
+            units,
+            strength,
+            poc=pcc,
+            services=(),
+            island=island,
+            profile=profile,
+            rerun=rerun,
         )
     except ce.ContractError as exc:
         raise ce._unprocessable(exc)
@@ -277,6 +320,7 @@ def proposal(project) -> dict:
         reachable=bool(prop.reachable),
         ledger=[*prop.ledger, *lines, *k_lines],
         k_gfm_assumed=[uid for uid, _ in assumed],
+        basis=basis,
     )
     return out
 
@@ -394,7 +438,7 @@ def _plan(project) -> dict:
     from services.adequacy.island_config import validate
 
     prop = proposal(project)
-    if prop["state"] in ("not_run", "stale"):
+    if prop["state"] in ("not_run", "stale", "unknown"):
         raise HTTPException(status_code=409, detail=prop["reason"])
     if prop["state"] != "ready":
         raise HTTPException(status_code=422, detail=prop["reason"])
@@ -470,6 +514,13 @@ def _plan(project) -> dict:
         "campus_text": campus_text,
         "sidecar_text": sidecar_text,
     }
+
+
+def apply_lock(project):
+    """The island sidecar's lock (``ce._lock``, the one its PUT and PATCH take), held by the
+    apply routes across ``edit_card.require_current`` and ``apply``: a second apply, or a sidecar
+    edit, waits until this one has written, and its own check then sees the new card."""
+    return ce._lock(ce._island_paths(project)[0])
 
 
 def apply(project) -> dict:

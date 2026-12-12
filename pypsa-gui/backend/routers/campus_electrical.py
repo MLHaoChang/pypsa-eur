@@ -1025,8 +1025,9 @@ def apply_control_strategy(
     project = _row(proj, db)
     with edit_card.for_project(project):
         card = edit_card.preview(CONTROL_APPLY_TOOL, {}, with_state=False)
-        edit_card.require_current(CONTROL_APPLY_TOOL, {}, {"digest": body.digest})
-        out = cst.apply(project)
+        with cst.apply_lock(project):
+            edit_card.require_current(CONTROL_APPLY_TOOL, {}, {"digest": body.digest})
+            out = cst.apply(project)
         return {**out, "receipt": edit_card.receipt(card, {})}
 
 

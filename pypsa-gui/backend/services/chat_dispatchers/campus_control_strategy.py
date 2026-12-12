@@ -25,17 +25,19 @@ def campus_apply_control_strategy(project_id: str) -> dict:
 
     # The card the user approved must still be this proposal's (its rows and binding), checked
     # again here, right before the write; the rows are recomputed, never taken from the call.
+    # The sidecar's lock is held from that check to the write (12b-3).
     approved = _ec.approved_digest()
-    if approved is not None:
-        _ec.require_current(
-            "campus_apply_control_strategy",
-            {"project_id": project_id},
-            {"digest": approved},
-        )
     with _ct._acting() as (db, user):
         project = _gridspine_project_for_write(db, user, project_id)
         require_writable(db, user, project)
-        return _cst.apply(project)
+        with _cst.apply_lock(project):
+            if approved is not None:
+                _ec.require_current(
+                    "campus_apply_control_strategy",
+                    {"project_id": project_id},
+                    {"digest": approved},
+                )
+            return _cst.apply(project)
 
 
 def campus_control_strategy_card(project_id: str) -> dict:

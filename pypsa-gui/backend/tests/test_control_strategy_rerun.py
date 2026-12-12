@@ -1,0 +1,113 @@
+# SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
+#
+# SPDX-License-Identifier: MIT
+"""DC 12 slice 12b-2: the control-strategy proposal on a real campus run carries R5's
+short-circuit rerun (``gridspine.drivers.campus_study.strength_rerun_campus``), read from the same
+run, and falls back to same-bus credit only on a rerun limitation. GK A conditions S4 and S5."""
+
+import pytest
+from fastapi import HTTPException
+
+from services import campus_electrical_service as ce
+from services import control_strategy as cst
+from tests.test_campus_electrical_service import hub, user_and_db  # noqa: F401 - fixtures
+from tests.test_campus_scan_and_grid_code_since_run import SETTINGS, _publish
+
+NO_RERUN = "remote GFM not credited (no rerun)"
+
+
+@pytest.fixture
+def ran(hub):  # noqa: F811
+    _publish(hub)
+    ce.draft(hub)
+    ce.run(hub, {**SETTINGS, "profile": "pq_test"})
+    return hub
+
+
+def test_a_campus_run_carries_the_rerun_and_names_its_basis(ran, monkeypatch):
+    from gridspine.drivers import campus_study as gcd
+
+    seen = []
+    real = gcd.strength_rerun_campus
+
+    def spy(run, units, buses):
+        seen.append(run)
+        return real(run, units, buses)
+
+    monkeypatch.setattr(gcd, "strength_rerun_campus", spy)
+    prop = cst.proposal(ran)
+    assert prop["state"] == "ready"
+    assert seen == [ce.campus_dir(ran) / "run"]  # the run the proposal reads (S5)
+    assert not any(NO_RERUN in r["note"] for r in prop["rows"])
+    assert not any(line.startswith("no short-circuit rerun") for line in prop["ledger"])
+    m = __import__("json").loads((seen[0] / ce.cs.CAMPUS_MANIFEST).read_text())
+    assert prop["basis"] == {
+        "campus_sha256": m["campus_sha256"],
+        "network_sha256": m["network_sha256"],
+        "rerun": "iec60909",
+    }
+
+
+def test_a_rerun_limitation_falls_back_to_same_bus_credit_and_says_why(ran, monkeypatch):
+    from gridspine.drivers import campus_study as gcd
+
+    def limited(run, units, buses):
+        raise gcd.RerunUnavailable("the tie to the grid is normally open: no grid infeed to rerun against")
+
+    monkeypatch.setattr(gcd, "strength_rerun_campus", limited)
+    prop = cst.proposal(ran)
+    assert prop["state"] == "ready" and prop["basis"]["rerun"] == "same_bus_only"
+    assert all(NO_RERUN in r["note"] for r in prop["rows"] if r["unit"] != "PoC")
+    assert (
+        "no short-circuit rerun (the tie to the grid is normally open: no grid infeed to rerun "
+        "against): only a GFM unit on the GFL unit's own bus is credited; remote GFM units are not"
+    ) in prop["ledger"]
+
+
+@pytest.mark.parametrize(
+    "exc",
+    [
+        "contract",
+        "other",
+    ],
+)
+def test_any_other_rerun_failure_is_a_422_never_a_silent_fallback(ran, monkeypatch, exc):
+    """S4: only RerunUnavailable falls back. A plain ContractError (the project changed since the
+    run, a run file unreadable) is a 422; any other exception propagates."""
+    from gridspine.drivers import campus_study as gcd
+
+    def broken(run, units, buses):
+        if exc == "contract":
+            raise ce.ContractError("the project changed since this campus run was prepared")
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(gcd, "strength_rerun_campus", broken)
+    if exc == "contract":
+        with pytest.raises(HTTPException) as got:
+            cst.proposal(ran)
+        assert got.value.status_code == 422
+    else:
+        with pytest.raises(RuntimeError, match="boom"):
+            cst.proposal(ran)
+
+
+def test_a_run_without_a_manifest_reads_unknown_and_proposes_nothing(ran):
+    """S5 / 12b-3: ce._stale reads a missing manifest as fresh; the proposal fails closed."""
+    (ce.campus_dir(ran) / "run" / ce.cs.CAMPUS_MANIFEST).unlink()
+    prop = cst.proposal(ran)
+    assert prop["state"] == "unknown" and prop["rows"] == [] and prop["basis"] is None
+    with pytest.raises(HTTPException) as got:
+        cst.apply(ran)
+    assert got.value.status_code == 409
+
+
+@pytest.mark.parametrize("broken", ["campus", "strength"])
+def test_an_unreadable_input_is_a_422(ran, broken):
+    """12b-3: an unreadable campus file or strength table is a 422, not a 500."""
+    if broken == "campus":
+        (ce.campus_dir(ran) / ce.CAMPUS_FILE).write_text("campus: [unclosed\n")
+    else:
+        (ce.campus_dir(ran) / "run" / ce.cs.STRENGTH_CSV).write_bytes(b"\xff\xfe\x00")
+    with pytest.raises(HTTPException) as got:
+        cst.proposal(ran)
+    assert got.value.status_code == 422

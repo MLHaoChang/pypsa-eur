@@ -60,6 +60,16 @@ Triage 2026-12-01: the SCR/ESCR-to-grid-forming/grid-following rule and threshol
   - `_stale` fails open when there is no manifest; make it fail closed or say why it can't;
   - unreadable inputs give a 500 rather than a 422;
   - the remote-credit ledger line is pinned only by substrings; pin the whole line.
+**2026-12-12** Slice 12b-2 plan: GK A (53) gave GO with conditions S1 to S9.
+- S1: `_gc03_fault_net(keep_sgens=False)` leaves DC 11 byte-identical; the `campus_strength.csv` digest computed on master is pinned, naming that master commit.
+- S2: with sgens kept, a GFL or other non-credited sgen at or near a judged bus adds exactly 0 to the rerun credit (test with a GFL sgen next to the BESS; a credit-every-sgen mutant fails).
+- S3: period-min; the ledger line appears only when there is more than one period; a 2-period case pins hand-checked per-bus values; max or last-period mutants fail.
+- S4: fall back to `rerun=None` only on the driver's `ContractError`; anything else and unreadable inputs give 422; the fallback note and ledger line appear only on that path; a catch-`Exception` mutant fails.
+- S5: the rerun reads the same run the proposal is built from, under `_unchanged_project`, and the proposal records that run's basis; a missing manifest fails closed; freshness is three-valued (missing reads unknown).
+- S6: the rerun count is pinned as a literal for the top-up fixture (<= #BESS + N-1); the top-up stops at the first unit reaching 3.3 including the worst single-GFM-out.
+- S7: no mutation of the caller's campus, net or run_dir files (digests before and after).
+- S8: every new test fails when its code is reverted; driver and service mutants in the PR body, each survivor with a reason.
+- S9: GK B OKs the 12b-3 service lines. Public SAGC (May 2026) and generic fixtures only.
 ## Spec (owner signed off 2026-12-08)
 
 Scope: a static, rule-based **screening proposal**. It decides, per converter, grid-forming (GFM) or grid-following (GFL), the Q mode and droop, a GFM droop/H range and a current headroom. It never claims dynamic stability: every row carries "screening; confirm in EMT/RMS" (GC-SCOPE-1). The thresholds are generic engineering, cited by source. A profile clause, when the profile states one, overrides the generic value and is cited instead.

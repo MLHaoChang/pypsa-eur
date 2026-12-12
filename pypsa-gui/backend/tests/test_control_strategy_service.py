@@ -86,6 +86,36 @@ def _installed(project):
     )
 
 
+def _manifest(project, run):
+    """The run's manifest as a campus run writes its pins: the campus file and network now."""
+    import hashlib
+
+    campus = ce.campus_dir(project) / ce.CAMPUS_FILE
+    text = yaml.safe_dump(yaml.safe_load(campus.read_text()), sort_keys=False)
+    nc = project_registry.project_dir(project) / "network.nc"
+    (run / ce.cs.CAMPUS_MANIFEST).write_text(
+        json.dumps(
+            {
+                "campus_sha256": hashlib.sha256(text.encode()).hexdigest(),
+                "network_sha256": ce._file_digest(nc),
+            }
+        )
+    )
+
+
+@pytest.fixture(autouse=True)
+def _no_campus_run(monkeypatch):
+    """These runs are a strength table and a manifest only, with no prepared campus to rerun on:
+    the proposal falls back as for a campus that cannot carry the rerun (the real rerun is
+    tests/test_control_strategy_rerun.py)."""
+    from gridspine.drivers import campus_study as gcd
+
+    def unavailable(run, units, buses):
+        raise gcd.RerunUnavailable("the test run has no prepared campus")
+
+    monkeypatch.setattr(gcd, "strength_rerun_campus", unavailable)
+
+
 def _run(project, sk=None, q_c=0.0, extra=None):
     """A campus run's strength table at the converters' bus (default: ESCR 2.5, weak), and the
     profile it was held to."""
@@ -99,6 +129,7 @@ def _run(project, sk=None, q_c=0.0, extra=None):
     import pandas as pd
 
     pd.DataFrame(rows).to_csv(run / ce.cs.STRENGTH_CSV, index=False)
+    _manifest(project, run)
     (run / ce.PROFILE_USED_FILE).write_text(
         json.dumps(
             {"profile": PROFILE, "sha256": ce.profile_fingerprint(project, PROFILE)}
@@ -149,7 +180,11 @@ def test_the_ledger_carries_the_remote_credit_line_and_the_assumed_k_gfm_min(hub
         in prop["ledger"]
     )
     assert prop["k_gfm_assumed"] == [_uid(hub, "bess")]
-    assert cst.LINE_NO_RERUN in prop["ledger"]
+    assert (
+        "no short-circuit rerun (the test run has no prepared campus): only a GFM unit on the GFL "
+        "unit's own bus is credited; remote GFM units are not"
+    ) in prop["ledger"]
+    assert prop["basis"]["rerun"] == "same_bus_only"
 
 
 def test_the_poc_without_a_strength_row_takes_the_grid_sk_min_and_says_so(hub):

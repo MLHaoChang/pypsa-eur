@@ -2060,14 +2060,49 @@ LV_C_NOTE = ("PoC below 1 kV: S_k'' carries the IEC 60909 voltage factor c_min =
 STRENGTH_OUTAGE_CAP = 200
 
 
-def _gc03_strength(campus, hourly):
-    """``strength_campus`` on a built campus and its hourly table: ``(per PoC,
-    groups, outage method, notes)``."""
+def _gc03_fault_net(campus, block, *, keep_sgens: bool):
+    """The IEC 60909 fault state of one period ``block`` of the hourly table:
+    ``(hour, net, dispatch, loads, registry, running)``. The fault state is
+    hour-independent (IEC 60909 neglects load, and apply_fault_state energises
+    every remaining unit whatever its dispatch), so the period's first hour
+    only carries the tables. A genset running in every hour of the period
+    (a missing, NaN or non-positive hour is not running: fail closed) is a
+    synchronous machine (``running``). ``keep_sgens`` False drops every
+    converter (DC 11); True keeps them, so a rerun can judge or credit each by
+    name (the minimum case adds no term for an uncredited sgen). ``campus`` is
+    not changed."""
     import copy
 
     from gridspine.ingest.pandapower_source import registry_from_net
     from gridspine.schema.campus import P_TOL_MW
     from gridspine.static.island_sc import genset_machine
+
+    units = campus.units
+    gensets = set(units.index[units["kind"] == "genset"].astype(str))
+    built = set(block.loc[block["status"] == 1, "unit_id"].astype(str))
+    hour = int(block["hour"].min())
+    sl = block[block["hour"] == hour][["unit_id", "p_mw", "status"]].reset_index(drop=True)
+    net, dispatch, loads, registry = _gc03_hour_net(copy.deepcopy(campus), sl, hour)
+    g_rows = block[block["unit_id"].astype(str).isin(gensets & built)]
+    producing = g_rows[(g_rows["status"] == 1) & (g_rows["p_mw"] > P_TOL_MW)]
+    hours = set(block["hour"])
+    by_unit = producing.groupby(producing["unit_id"].astype(str))["hour"]
+    running = {str(u) for u, h in by_unit if set(h) == hours}
+    for i in net.sgen.index[net.sgen["name"].astype(str).isin(running)]:
+        genset_machine(campus, net, i)
+    if keep_sgens:
+        net.sgen.drop(index=net.sgen.index[net.sgen["name"].astype(str).isin(running)], inplace=True)
+    else:
+        net.sgen.drop(index=net.sgen.index, inplace=True)
+    registry = registry_from_net(net)
+    dispatch = pd.DataFrame([{"unit_id": uid, "hour": hour, "p_mw": 0.0, "q_mvar": 0.0, "status": 1}
+                             for uid in registry.index], columns=["unit_id", "hour", "p_mw", "q_mvar", "status"])
+    return hour, net, dispatch, loads, registry, running
+
+
+def _gc03_strength(campus, hourly):
+    """``strength_campus`` on a built campus and its hourly table: ``(per PoC,
+    groups, outage method, notes)``."""
     from gridspine.static.strength import q_c_by_poc, strength_table
     from gridspine.static.strength_outages import outage_fault_levels
 
@@ -2104,23 +2139,7 @@ def _gc03_strength(campus, hourly):
         # The fault state is hour-independent: IEC 60909 neglects load, and
         # apply_fault_state energises every remaining unit whatever its
         # dispatch, so the period's first hour only carries the tables.
-        hour = int(block["hour"].min())
-        sl = block[block["hour"] == hour][["unit_id", "p_mw", "status"]].reset_index(drop=True)
-        net, dispatch, loads, registry = _gc03_hour_net(copy.deepcopy(campus), sl, hour)
-        # every converter out of the fault level, and a genset not running in
-        # every hour of the period (a missing, NaN or non-positive hour is
-        # not running: fail closed); a running genset is a synchronous machine
-        g_rows = block[block["unit_id"].astype(str).isin(gensets & built)]
-        producing = g_rows[(g_rows["status"] == 1) & (g_rows["p_mw"] > P_TOL_MW)]
-        hours = set(block["hour"])
-        by_unit = producing.groupby(producing["unit_id"].astype(str))["hour"]
-        running = {str(u) for u, h in by_unit if set(h) == hours}
-        for i in net.sgen.index[net.sgen["name"].astype(str).isin(running)]:
-            genset_machine(campus, net, i)
-        net.sgen.drop(index=net.sgen.index, inplace=True)
-        registry = registry_from_net(net)
-        dispatch = pd.DataFrame([{"unit_id": uid, "hour": hour, "p_mw": 0.0, "q_mvar": 0.0, "status": 1}
-                                 for uid in registry.index], columns=["unit_id", "hour", "p_mw", "q_mvar", "status"])
+        hour, net, dispatch, loads, registry, running = _gc03_fault_net(campus, block, keep_sgens=False)
         if running:
             notes.append(GENSET_SK_NOTE.format(period=period, names=", ".join(sorted(running))))
         if (gensets & built) - running:
@@ -2139,6 +2158,63 @@ def _gc03_strength(campus, hourly):
                  "P is the rated power of the converters built in the period; the fault state does not depend "
                  "on the hour (IEC 60909 neglects load)")
     return pd.concat(per_poc, ignore_index=True), pd.concat(groups, ignore_index=True), method, notes
+
+
+RERUN_PERIODS_LINE = ("rerun: the worst S_k'' over the periods; a GFM unit is credited only in the "
+                      "periods it is built in")
+
+
+class RerunUnavailable(ContractError):
+    """The campus cannot carry the R5 short-circuit rerun (a strength-producer
+    limitation): the caller falls back to same-bus GFM credit and ledgers why."""
+
+
+def strength_rerun_campus(run_dir, units, buses):
+    """``(rerun, lines)``: control strategy R5's short-circuit rerun
+    (``control_strategy.strength_rerun``) on a prepared campus run, and the
+    ledger lines it adds. Each period's fault state is DC 11's
+    (``_gc03_fault_net``) with the converters kept, so the proposed GFM units
+    are credited at their own buses and the judged GFL units go out by name.
+    A GFM unit is credited only in the periods it is built in; the result per
+    bus is the smallest S_k'' over the periods. Refused (ContractError) when
+    the project changed since the run; ``RerunUnavailable`` when the campus
+    cannot carry the rerun. Neither the run nor its files are changed."""
+    run_dir = Path(run_dir)
+    _unchanged_project(run_dir)
+    return campus_rerun(load_run_campus(run_dir), campus_tables(run_dir)[0], units, buses)
+
+
+def campus_rerun(campus, hourly, units, buses):
+    """``strength_rerun_campus`` on a built campus and its hourly table."""
+    from gridspine.static.control_strategy import strength_rerun
+
+    try:
+        if campus.tie_normally_open:
+            raise ContractError("the tie to the grid is normally open: no grid infeed to rerun against")
+        buses = list(dict.fromkeys(map(str, buses)))
+        periods = []
+        for period, block in hourly.groupby("period"):
+            built = set(block.loc[block["status"] == 1, "unit_id"].astype(str))
+            hour, net, dispatch, loads, registry, _ = _gc03_fault_net(campus, block, keep_sgens=True)
+            names = set(net.sgen["name"].astype(str))
+            here = [u for u in units if u.id in names]
+            one = strength_rerun(net, dispatch, loads, hour, registry, _gc03_templates(campus, net), here,
+                                 buses, cap=STRENGTH_OUTAGE_CAP)
+            periods.append((built, one))
+    except ContractError as exc:
+        raise RerunUnavailable(str(exc)) from exc
+    if not periods:
+        raise RerunUnavailable("the run has no period to rerun")
+
+    def rerun(gfm):
+        worst = {}
+        for built, one in periods:
+            got = one({u: k for u, k in gfm.items() if u in built})
+            for b in buses:
+                worst[b] = min(worst.get(b, math.inf), float(got[b]))
+        return worst
+
+    return rerun, [RERUN_PERIODS_LINE] if len(periods) > 1 else []
 
 
 def strength_campus(run_dir, profile: str = DEFAULT_PROFILE, profile_dirs=()) -> dict:
