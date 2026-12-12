@@ -3,7 +3,7 @@
 
 # 02e — The energization check does not say why its limit is below the schedule
 
-Status: in-review
+Status: done
 Model: claude-sonnet-5-5
 Review: GK B + UX
 Blocked by: none

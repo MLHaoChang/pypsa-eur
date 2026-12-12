@@ -133,6 +133,10 @@ Post each verdict as a PR comment, with the attribution footer: `UX OK @<full sh
 - (ar) A reason or note that explains a missing control is never truncated with the full text in a tooltip; it wraps (#2572).
 - (as) A shot harness that deletes a state's shot must replace it; every state keeps a shot (#2570).
 - (at) When a reviewer suggests wording for a fragment that code joins to a prefix or suffix, check the composed sentence the reader sees (case, punctuation, joiner). E.g. a lower-case hint after 'No reliability results. ' reads as a sentence starting lower case; join with a colon instead (UX 2 (1), #2499).
+- (au) role="status" never goes on an interactive element. Wrap the control in an always-mounted status span (#2624).
+- (av) A shot refused for "no backend" is answered with a component harness that uses an existing test's mocks (#2623, #2624, #2642).
+- (aw) A backend message with no frontend code map is user-visible text, and the refusal rules apply to it (#2630).
+- (ax) A threshold for "<0.01"-style labels derives from the digits shown (0.5 × 10^-digits), so the label is true for any precision (#2617).
 
 ## Master merges
 
