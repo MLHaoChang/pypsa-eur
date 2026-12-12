@@ -454,5 +454,7 @@ def test_only_a_settings_energization_edit_reads_the_schedule(client, tmp_projec
         "source"  # a Settings value that is not a schedule period
     )
     assert R._instances(ctx, edit("2030")) == {LINK: 55.0}
-    assert R._instances(ctx, other_class) == {LINK: None}  # the generic read, not the schedule
+    assert R._instances(ctx, other_class) == {
+        LINK: None
+    }  # the generic read, not the schedule
     assert R._instances(ctx, other_attr) == {}
