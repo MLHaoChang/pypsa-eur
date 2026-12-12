@@ -200,7 +200,7 @@ export function forOptimisticNote(
     ([b, n]) => b.trim().toUpperCase() === 'FOR' && n > 0)
   if (!hasFor) return null
   return 'FOR-based rows are OPTIMISTIC: forced outage rate excludes '
-    + 'reserve-shutdown hours, so 1 − FOR overstates firmness — and it '
+    + 'reserve-shutdown hours, so 1 − FOR overstates firmness. It '
     + 'overstates it most for the peakers that sit at the margin, which are '
     + 'exactly the units this standard is buying. EFORd is the correct UCAP '
     + 'derate; the tool never silently converts one into the other.'

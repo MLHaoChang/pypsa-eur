@@ -15,6 +15,8 @@ import {
 } from '../../components/workbook/workbookWords'
 import { saveProjectQuietly, slugify } from '../../utils/projectActions'
 import { nk } from '../../utils/queryKeys'
+import { useHubStudy } from '../hubDesign/useHubData'
+import { isoTime } from '../hubDesign/cards/WhyThisNumber'
 import {
   ResultsWorkbookPicker, WORKBOOK_DEFAULT, useWorkbookBlocked, useWorkbookRun, useWorkbookViews, workbookBlock,
   type WorkbookChoice,
@@ -39,6 +41,8 @@ export default function ExportsTab() {
   const [exportFilename, setExportFilename] = useState(slugify(projectName))
   const [exporting, setExporting] = useState(false)
   const [elapsed, setElapsed] = useState(0)
+  const { study } = useHubStudy()
+  const ranAt = isoTime(study?.finished_at)
   useEffect(() => {
     if (!exporting) { setElapsed(0); return }
     const t0 = Date.now()
@@ -184,6 +188,11 @@ export default function ExportsTab() {
           </div>
         ))}
       </div>
+      {ranAt && (
+        <p data-testid="exports-study-run-time" className="text-[11px] text-muted mb-2">
+          The study these exports carry last ran {ranAt}.
+        </p>
+      )}
       <p className="text-[10px] text-muted mb-4 flex items-start gap-1.5">
         <span className="shrink-0 mt-0.5">ⓘ</span>
         Files are downloaded to your browser's default download folder. To change the folder, update your browser settings.
