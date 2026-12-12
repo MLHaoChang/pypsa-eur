@@ -322,3 +322,60 @@ def test_p4_the_route_apply_moves_the_digest_not_the_network(
     assert r.status_code == 200, r.text
     assert client.get(INPUTS_URL).json()["digest"] != d0
     assert _fingerprints(session_ctx, client) == fp
+
+
+# ── P7: the mutants' edges ──────────────────────────────────────────────────
+
+
+def test_p7_an_unknown_variant_names_itself():
+    with pytest.raises(LookupError, match="has no business-case preset 'nope'"):
+        P.kw_per_gpu("eh_datacenter", "nope")
+
+
+def test_p7_keep_stated_takes_configs_without_lines_or_keys():
+    assert P.keep_stated(None, {"kw_per_gpu": None}) == {
+        "kw_per_gpu": None,
+        "kw_per_gpu_assumed": None,
+    }
+    assert P.keep_stated({"inputs": {}}, {"inputs": {}})["inputs"] == {}
+    # Raw lines may lack `assumed` and the per-year cells.
+    old = {"inputs": {"lines": [{**_gpu_hours(price=3.1)}]}}
+    for k in ("assumed", "price_by_year"):
+        old["inputs"]["lines"][0].pop(k)
+    new = _new()
+    _line(new, "GPU-hours").pop("assumed")
+    got = _line(P.keep_stated(old, new), "GPU-hours")
+    assert (got["price"], got["price_by_year"]) == (3.1, {})
+    assert config_or_422(P.keep_stated(old, new)).kw_per_gpu == KW
+
+
+def test_p7_an_old_line_with_nothing_typed_leaves_the_presets_values():
+    new = _new()
+    fac = _line(new, "Facility, shell and M&E")
+    old = {"inputs": {"lines": [{**fac, "price": None, "assumed": {}}]}}
+    assert (
+        _line(P.keep_stated(old, new), "Facility, shell and M&E")["price"]
+        == (fac["price"])
+    )
+
+
+def test_p7_an_assumed_kw_stays_when_the_preset_has_none():
+    a = P.kw_per_gpu("eh_datacenter", "gpu_cloud").model_dump(mode="json")
+    old = {"kw_per_gpu": KW, "kw_per_gpu_assumed": a}
+    out = P.keep_stated(old, _new(kw_per_gpu=None, kw_per_gpu_assumed=None))
+    assert (out["kw_per_gpu"], out["kw_per_gpu_assumed"]) == (KW, a)
+
+
+def test_p7_the_card_shows_a_stated_kw_kept_with_its_unit(bc, template):
+    _store({"inputs": {"lines": []}, "kw_per_gpu": 1.5})
+    card = preset_apply.plan({"if_match": _digest(), "variant": "gpu_cloud"})
+    rows = {r["label"]: r for r in card["rows"]}
+    assert rows["kw per gpu"]["change"] == "kept"
+    assert rows["kw per gpu"]["unit"] == "kW/GPU"
+    assert "kw per gpu source" not in rows
+
+
+def test_p7_read_cell_of_the_source_row_without_a_record_is_none():
+    row = {"path": ["kw_per_gpu_assumed"], "new": "x"}
+    assert preset_apply.read_cell(row, None) is None
+    assert preset_apply.read_cell(row, {"kw_per_gpu": 1.5}) is None
