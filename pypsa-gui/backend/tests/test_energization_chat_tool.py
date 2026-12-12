@@ -332,3 +332,110 @@ def test_an_envelope_that_lists_the_tool_admits_its_card_within_bounds(
     assert R._match_edit(envelope, TOOL, card(30)) is None
     assert R._match_edit(envelope, TOOL, card(70)) == "out_of_bounds"
     assert R._match_edit(envelope, TOOL, card(30, period=2035)) == "outside_entry"
+
+
+def _grant_ctx(client, label):
+    """A staged project's context and an edit entry for `energization.<period>`."""
+    from services.pypsa_service import PyPSAService
+
+    name = _create(client, "eh_datacenter_staged", f"staged56_{label}")
+    ctx = next(
+        c for c in list(PyPSAService._contexts.values()) if c.loaded_project == name
+    )
+
+    def edit(period="2030", glob=LINK, **bounds):
+        return {
+            "tool": TOOL,
+            "target": {
+                "component": "Settings",
+                "name": glob,
+                "attr": f"energization.{period}",
+            },
+            "bounds": bounds or {"min": 1},
+        }
+
+    return name, ctx, edit
+
+
+def test_the_grant_records_each_periods_mw_not_the_rating(client, tmp_projects_dir):
+    from services import run_envelope as R
+
+    _, ctx, edit = _grant_ctx(client, "per_period")
+    assert float(ctx.network.links.at[LINK, "p_nom"]) != 15.0
+    assert R._instances(ctx, edit("2027")) == {LINK: 15.0}
+    assert R._instances(ctx, edit("2030")) == {LINK: 55.0}
+    assert R._instances(ctx, edit("2099")) == {LINK: None}  # no such period: no value
+
+
+def test_a_varying_period_is_granted_with_no_value_so_a_relative_bound_refuses(
+    client, tmp_projects_dir
+):
+    from harness import edit_card
+    from services import run_envelope as R
+    from services.pypsa_service import PyPSAService
+
+    name, ctx, edit = _grant_ctx(client, "varies")
+    with PyPSAService.get_lock():
+        frame = E.energization_frame(ctx.network)
+        rows = np.flatnonzero(frame.index.get_level_values(0) == 2035)
+        frame.iloc[rows[:5], 0] = 30.0
+        frame.iloc[rows[5:], 0] = 40.0
+    entry = edit("2035", rel=0.5)
+    assert R._instances(ctx, entry) == {LINK: None}
+    # The period is flat again (as the network is edited), but was not at the grant.
+    with PyPSAService.get_lock():
+        frame.iloc[rows, 0] = 35.0
+    card = _in_context(
+        name,
+        lambda: edit_card.preview(
+            TOOL,
+            {"name": name, "link": LINK, "period": 2035, "mw": 35},
+            with_state=False,
+        ),
+    )
+    envelope = {"edits": [dict(entry, at_grant={LINK: None})]}
+    assert R._match_edit(envelope, TOOL, card) == "out_of_bounds"
+
+
+def test_the_grant_matches_the_glob_per_scheduled_link_only(client, tmp_projects_dir):
+    from services import run_envelope as R
+    from services.pypsa_service import PyPSAService
+
+    _, ctx, edit = _grant_ctx(client, "glob")
+    n = ctx.network
+    with PyPSAService.get_lock():
+        n.add(
+            "Link",
+            "grid_extra",
+            bus0=n.links.at[LINK, "bus0"],
+            bus1=n.links.at[LINK, "bus1"],
+            p_nom=10.0,
+        )
+        frame = E.energization_frame(n)
+        frame["grid_extra"] = 7.0
+        frame["ghost"] = 9.0  # a column with no Link
+        n.add(
+            "Link",
+            "unscheduled",
+            bus0=n.links.at[LINK, "bus0"],
+            bus1=n.links.at[LINK, "bus1"],
+            p_nom=10.0,
+        )
+    assert R._instances(ctx, edit("2030", glob="grid_*")) == {
+        LINK: 55.0,
+        "grid_extra": 7.0,
+    }
+    assert R._instances(ctx, edit("2030", glob=LINK)) == {LINK: 55.0}
+    assert R._instances(ctx, edit("2030", glob="*")) == {LINK: 55.0, "grid_extra": 7.0}
+    assert R._instances(ctx, edit("2030", glob="nothing_*")) == {}
+    assert R._instances(ctx, edit("2030", glob="unscheduled")) == {}
+    assert R._instances(ctx, edit("2030", glob="ghost")) == {}
+
+
+def test_a_network_without_a_schedule_grants_nothing(client, tmp_projects_dir):
+    from services import run_envelope as R
+
+    _, ctx, edit = _grant_ctx(client, "none")
+    del ctx.network.links_t[E.ATTR]
+    assert E.energization_frame(ctx.network) is None
+    assert R._instances(ctx, edit("2030")) == {}

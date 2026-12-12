@@ -903,7 +903,8 @@ def _energization_instances(ctx, target):
     from services.adequacy import energization as E
     period = target["attr"].partition(".")[2]
     try:
-        links = list(E.energization_frame(ctx.network).columns)
+        # Only a Link that exists: a stale column of the frame names no instance.
+        links = [c for c in E.energization_frame(ctx.network).columns if c in ctx.network.links.index]
     except Exception:  # noqa: BLE001 — no readable schedule matches no instance
         return {}
     out = {}
