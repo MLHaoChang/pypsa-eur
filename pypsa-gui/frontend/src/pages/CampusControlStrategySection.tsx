@@ -192,7 +192,6 @@ function ExpertDetail({ rows, ledger }: { rows: ControlStrategyRow[]; ledger: st
             <th className={`${TH} text-right`}>ESCR</th>
             {['band', 'near edge', 'mode', 'Q mode'].map(h => <th key={h} className={TH}>{h}</th>)}
             {['Q droop %', 'droop range %', 'H range s', 'current limit pu'].map(h => <th key={h} className={`${TH} text-right`}>{h}</th>)}
-            <th className={TH}>rules</th>
           </tr></thead>
           <tbody>
             {rows.map(r => (
@@ -208,7 +207,6 @@ function ExpertDetail({ rows, ledger }: { rows: ControlStrategyRow[]; ledger: st
                 <td className={FIG}>{range(r.gfm_droop_pct_range)}</td>
                 <td className={FIG}>{range(r.h_s_range)}</td>
                 <td className={FIG}>{r.i_max_pu === null ? '—' : num(r.i_max_pu)}</td>
-                <td className={TD}>{r.rules.join(', ')}</td>
               </tr>
             ))}
           </tbody>
@@ -224,6 +222,8 @@ function ExpertDetail({ rows, ledger }: { rows: ControlStrategyRow[]; ledger: st
             <ul className="list-disc ml-5 text-muted">
               {/* the engine joins its notes with "; ": one per line here (UX (aj)) */}
               {r.note.split('; ').filter(Boolean).map(n => <li key={n}>{n}</li>)}
+              {/* the rules sit here, not in a table column, so the table fits the panel (UX (48)) */}
+              {r.rules.length > 0 && <li>Rules: {r.rules.join(', ')}</li>}
               {r.sources.length > 0 && <li>Sources: {r.sources.join(' · ')}</li>}
             </ul>
           </li>

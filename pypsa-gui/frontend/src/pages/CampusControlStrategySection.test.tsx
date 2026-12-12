@@ -117,13 +117,15 @@ describe('CampusControlStrategySection ready', () => {
     expect(screen.getByTestId('cs-ledger').textContent).toContain('bands on the worst-case ESCR')
     const head = screen.getByTestId('cs-table').querySelector('thead')!.textContent
     for (const h of ['ESCR', 'band', 'near edge', 'mode', 'Q mode', 'Q droop %', 'droop range %', 'H range s',
-      'current limit pu', 'rules']) expect(head).toContain(h)
+      'current limit pu']) expect(head).toContain(h)
+    expect(head).not.toContain('rules')
     // one line per row: the long notes and sources sit under the table, the engine's "; " chain split into lines
     expect(screen.getByTestId('cs-table').className).toContain('whitespace-nowrap')
     expect(screen.getByTestId('cs-table').textContent).not.toContain('generic engineering reference')
     const notes = screen.getByTestId('cs-notes-BESS1')
     expect(notes.textContent).toContain('Sources: generic engineering reference')
-    expect(notes.querySelectorAll('li')).toHaveLength(4)
+    expect(notes.textContent).toContain('Rules: R5, R8, R9, R10')
+    expect(notes.querySelectorAll('li')).toHaveLength(5)
     expect(notes.textContent).not.toContain('; ')
   })
 
