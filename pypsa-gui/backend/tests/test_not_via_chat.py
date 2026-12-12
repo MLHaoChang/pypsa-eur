@@ -355,3 +355,8 @@ def test_the_model_import_guard_touches_no_other_entry(discovery, goal, entry_id
 ])
 def test_a_model_file_noun_alone_is_not_refused(discovery, goal):
     assert 'not_via_chat' not in chat_tools.find_capabilities(goal)
+
+
+def test_a_model_noun_with_neither_an_import_nor_an_explain_word_is_not_the_import_refusal(discovery):
+    out = chat_tools.find_capabilities('Compare my PLEXOS and PowerFactory models')
+    assert 'Model import (PSS/E, PowerFactory, PLEXOS)' not in [e['title'] for e in out.get('not_via_chat', [])]
