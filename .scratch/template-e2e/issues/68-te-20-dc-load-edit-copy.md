@@ -24,4 +24,4 @@ Found by: UX 36 review of #2162 (te 20 slice 1), 2026-11-30; not blocking
 
 ## Outcome
 
-Part 2 done (read-only Save note: "Read-only project: changes are off."). Part 1 not reproducible on master e8c9bfe0: no "site peak (IT load × PUE)" string exists in backend or frontend. The over-cap refusal is `eh_templates.py:1359` ("the {period} peak is N MW … above {describe(row)}") with `describe()` at `services/adequacy/site_peak.py:545`; neither names a PUE formula. No backend change, no GK B round (coordinator decision).
+Part 2 done (read-only project: no Save note, the card's read-only line already says why). Part 1 not reproducible on master e8c9bfe0: no "site peak (IT load × PUE)" string exists in backend or frontend. The over-cap refusal is `eh_templates.py:1359` ("the {period} peak is N MW … above {describe(row)}") with `describe()` at `services/adequacy/site_peak.py:545`; neither names a PUE formula. No backend change, no GK B round (coordinator decision).

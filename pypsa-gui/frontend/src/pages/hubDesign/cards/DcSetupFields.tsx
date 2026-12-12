@@ -183,11 +183,11 @@ export function DcLoadFields() {
           onClick={() => save.mutate(next, { onSuccess: reset })}>
           Save
         </Btn>
-        <span className="text-muted" data-testid="dc-load-save-note">
-          {readOnly
-            ? 'Read-only project: changes are off.'
-            : <>{!bad && Object.keys(next).length === 0 ? 'Nothing changed yet. ' : ''}Rewrites the IT load and cooling profile. Undo restores it.</>}
-        </span>
+        {!readOnly && (
+          <span className="text-muted" data-testid="dc-load-save-note">
+            {!bad && Object.keys(next).length === 0 ? 'Nothing changed yet. ' : ''}Rewrites the IT load and cooling profile. Undo restores it.
+          </span>
+        )}
       </div>
       {refusal && <p role="alert" data-testid="dc-load-refusal" className="text-red-600">{refusal}</p>}
       {edited && (
