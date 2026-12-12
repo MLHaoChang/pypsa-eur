@@ -49,7 +49,6 @@ EXPORT_KEYS: tuple[str, ...] = (
     "tea",
     "gates",
     "notes",
-    "input_stamp",
 )
 
 
@@ -642,7 +641,12 @@ def pipeline_from_records(
 def export_reference_design(report: ReferenceDesignReport) -> dict[str, Any]:
     """Stable-key export for golden fixtures / CSV/JSON download."""
     raw = report.model_dump(mode="json")
-    return {k: raw.get(k) for k in EXPORT_KEYS}
+    out = {k: raw.get(k) for k in EXPORT_KEYS}
+    # The input stamp (template-e2e 52) only when the study took one: a report
+    # without it keeps master's export shape.
+    if raw.get("input_stamp") is not None:
+        out["input_stamp"] = raw["input_stamp"]
+    return out
 
 
 def store_eh_report(store: dict, report: ReferenceDesignReport) -> None:
@@ -762,8 +766,9 @@ def input_stamp(ctx) -> dict[str, Any] | None:
     digest = runs.input_fingerprint(ctx, exact=False)  # None for no context
     if not digest:
         return None
+    # "plain": the `exact=False` form, the one a stage pins (``study_chain``).
     return {"recipe": INPUT_STAMP_RECIPE, "version": vouching_recipes()[0].version,
-            "digest": digest}
+            "form": "plain", "digest": digest}
 
 
 def _stamp_is_readable(stamp) -> bool:
@@ -772,6 +777,7 @@ def _stamp_is_readable(stamp) -> bool:
     from services.workflow_tools import vouching_recipes
 
     return (isinstance(stamp, dict) and stamp.get("recipe") == INPUT_STAMP_RECIPE
+            and stamp.get("form") == "plain"
             and isinstance(stamp.get("digest"), str) and bool(stamp["digest"])
             and stamp.get("version") in {r.version for r in vouching_recipes()})
 
@@ -785,7 +791,12 @@ def report_freshness(report: ReferenceDesignReport, record: dict | None, ctx,
     Unknown, never current, when the report has no readable stamp, there is no
     open project, a write is in flight (``network_busy``), or the basis cannot be
     read. The digest is read without waiting (``runs.settled_input_fingerprint``,
-    the polled read the Guided flow uses); `quiet` is that read's token."""
+    the polled read the Guided flow uses); `quiet` is that read's token.
+
+    The digest decides, not the edit counter: an edit undone reads current
+    again, and the record's ``edited_since_study`` (by revision) may still say
+    edited. One residual is the cache's: a REST edit whose revision bump has not
+    landed yet can read the last state's digest until it does (``study_chain._quiet``)."""
     from services.adequacy.front_runner import study_basis_changed
     from services.provenance_graph import runs
 

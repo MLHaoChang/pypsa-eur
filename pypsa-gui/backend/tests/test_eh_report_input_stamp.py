@@ -139,3 +139,66 @@ def test_the_payload_and_export_carry_the_stamp_and_its_freshness(project):  # n
     assert body["inputs_freshness"] == {"state": "current", "reason": None}
     body, _ = R.eh_reference_design_http_payload(store, record)
     assert "inputs_freshness" not in body  # only when asked for
+
+
+def _stored_report(ctx):
+    """A report stamped with the open project's current inputs, in its store."""
+    from models.energy_hub import ReferenceDesignReport
+
+    report = ReferenceDesignReport(
+        archetype="strong_grid",
+        pack_hash="a",
+        assumptions_hash="b",
+        input_stamp=R.input_stamp(ctx),
+    )
+    R.store_eh_report(ctx.solver_state, report)
+    return report
+
+
+def test_the_route_serves_inputs_freshness(client, install_network):
+    import threading
+
+    from services.provenance_graph import runs
+    from services.pypsa_service import PyPSAService
+    from tests.test_energy_hub_study import _ens_bind_network
+
+    n = install_network(_ens_bind_network())
+    ctx = PyPSAService.get_active_context()
+    report = _stored_report(ctx)
+    assert report.input_stamp["form"] == "plain"
+    body = client.get("/api/results/eh_reference_design").json()
+    assert body["input_stamp"] == report.input_stamp
+    # The digest matches; with no study record there is no sidecar basis.
+    assert body["inputs_freshness"] == {
+        "state": "unknown",
+        "reason": "no_sidecar_basis",
+    }
+
+    # A write in flight (the lock held elsewhere): never hashed, never current.
+    _drop_cached_fingerprint(ctx)
+    held, release = threading.Event(), threading.Event()
+
+    def hold():
+        with ctx.mutation_lock:
+            held.set()
+            release.wait(10)
+
+    t = threading.Thread(target=hold)
+    t.start()
+    try:
+        assert held.wait(10)
+        body = client.get("/api/results/eh_reference_design").json()
+        assert body["inputs_freshness"] == {
+            "state": "unknown",
+            "reason": "network_busy",
+        }
+    finally:
+        release.set()
+        t.join()
+
+    n.generators.loc[n.generators.index[0], "p_nom"] += 1.0
+    ctx.network_revision += 1
+    body = client.get("/api/results/eh_reference_design").json()
+    assert body["inputs_freshness"] == {"state": "stale", "reason": "network_changed"}
+    with runs._cache_lock:
+        runs._cache.clear()

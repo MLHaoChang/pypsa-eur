@@ -12,7 +12,7 @@ from __future__ import annotations
 import math
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, model_serializer, model_validator
 
 from services.asset_schema.settings import eh_custom_columns
 
@@ -352,7 +352,16 @@ class ReferenceDesignReport(BaseModel):
     # "digest"}` of the live network as the study read it, before any overlay
     # (`eh_report.input_stamp`). None for a report from before the stamp or a
     # study run with no project context: its freshness is unknown, never current.
+    # Left out of the dump when None, so a report without one is byte-equal to
+    # master's (`_omit_absent_stamp`, as DC 05b does for `racks`).
     input_stamp: dict[str, Any] | None = None
+
+    @model_serializer(mode="wrap")
+    def _omit_absent_stamp(self, handler):
+        out = handler(self)
+        if isinstance(out, dict) and out.get("input_stamp", ...) is None:
+            out.pop("input_stamp")
+        return out
 
     @model_validator(mode="after")
     def _completeness_matches_sections(self) -> ReferenceDesignReport:
