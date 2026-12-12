@@ -44,3 +44,34 @@ def test_snapshot_words_period_label():
         == "period 2027, 15 Jan 00:00 (weather year 2030)"
     )
     assert snapshot_words((2027, ts)) == "2030-01-15 00:00"
+
+
+def test_a_period_at_its_schedule_has_no_cause_suffix():
+    build = T.BUILDERS[TID].__globals__["build_eh_concentrator_staged"]
+    rows = peak_check(build(T, time_base="year"), None)
+    other = next(r for r in rows if r["period"] != "2027")
+    assert not other["below_schedule"]
+    assert "envelope" not in describe(other)
+
+
+def test_single_period_axis_keeps_the_plain_date():
+    """peak_check on a one-period view of the staged network (the mutant
+    ``> 1`` → ``>= 1`` would label it by period)."""
+    from unittest import mock
+
+    from services.adequacy import site_peak as SP
+
+    build = T.BUILDERS[TID].__globals__["build_eh_concentrator_staged"]
+    n = build(T, time_base="year")
+    with (
+        mock.patch.object(SP, "_periods", lambda n: SP._periods.__wrapped__(n)[:1])
+        if hasattr(SP._periods, "__wrapped__")
+        else mock.patch.object(
+            SP,
+            "_periods",
+            lambda n: [("all", __import__("numpy").ones(len(n.snapshots), bool))],
+        )
+    ):
+        row = peak_check(n, None)[0]
+    assert row["binding_when"] == row["binding_snapshot"]
+    assert not row["binding_when"].startswith("period")
