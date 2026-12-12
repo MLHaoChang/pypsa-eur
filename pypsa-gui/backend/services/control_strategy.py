@@ -43,10 +43,11 @@ from services import campus_island_tuning as cit
 # Guarded like campus_electrical_service: a build without gridspine answers 503 from
 # ce.require_capacity_expansion before anything here touches the engine.
 try:
+    from gridspine.drivers import campus_study as gcd
     from gridspine.schema import island as island_schema
     from gridspine.static import control_strategy as gcs
 except ImportError:  # pragma: no cover - build-shape branch
-    gcs = island_schema = None
+    gcd = gcs = island_schema = None
 
 #: The GFM controls of the island schema (``gridspine.schema.island.GFM_CONTROLS``).
 GFM_MODES = ("gfm_droop", "gfm_vsm")
@@ -247,8 +248,6 @@ _RERUNS_GUARD = threading.Lock()
 
 
 def _rerun_key(run, units, buses):
-    from gridspine.drivers import campus_study as gcd
-
     files = (ce.cs.CAMPUS_MANIFEST, gcd.CAMPUS_YAML, gcd.HOURLY_CSV)
     return (str(run), *(_sha(run / f) for f in files), tuple(units), tuple(buses))
 
@@ -259,8 +258,6 @@ def _rerun(run, units, pcc):
     ``(None, [LINE_NO_RERUN])``: same-bus GFM credit only, the limitation named. Any other
     failure of the driver, an unreadable run file included, is a 422 (``control_strategy_rerun_failed``),
     logged; a ContractError stays one (a 422 by the caller)."""
-    from gridspine.drivers import campus_study as gcd
-
     buses = sorted({u.bus for u in units if u.kind in gcs.SOURCE_KINDS} | {pcc})
     key = _rerun_key(run, units, buses)
     with _RERUNS_GUARD:
