@@ -2454,7 +2454,9 @@ def _lole_row(inp: _Inputs) -> dict:
         lo, hi = lo / years, hi / years
         verdict = "pass" if hi + (bound or 0.0) <= limit else ("fail" if lo > limit else "warn")
         why = "pass needs the CI upper bound within the goal, fail the lower bound above it"
-        if bound is not None:
+        pockets = (payload["feeder_bound"].get("pockets") or []) if held else []
+        # DC COH 03: a held verdict names each pocket's bound below; said once.
+        if bound is not None and not pockets:
             why += (f"; a must-stay-on bus behind its feeder adds up to {bound:.3g} h/yr to the upper bound "
                     "(an upper bound, so it never makes a fail)")
         if chained and verdict == "pass":
@@ -2467,11 +2469,10 @@ def _lole_row(inp: _Inputs) -> dict:
             # DC COH 03 (GK A 51): both measures in plain words, one sentence
             # each: the expected shortfall against the goal first, then each
             # pocket's bound as hours of that expectation the study did not resolve.
-            fb = payload["feeder_bound"]
             where = "within" if hi <= limit else ("above" if lo > limit else "around")
             why += (f"; expected shortfall {mean:.3g} h/yr is {where} the {limit:g} h/yr goal, "
                     f"with a CI of {lo:.3g} to {hi:.3g} h/yr")
-            for p in fb.get("pockets") or []:
+            for p in pockets:
                 why += (f"; {', '.join(map(str, p.get('buses') or []))} behind "
                         f"{', '.join(map(str, p.get('feeders') or []))} could add up to "
                         f"{_num(p.get('bound_h_per_year')) or 0.0:.3g} h/yr the study did not resolve")

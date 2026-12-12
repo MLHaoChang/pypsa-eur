@@ -889,6 +889,17 @@ def test_each_pocket_adds_its_own_bound_to_the_note(tmp_path):
             "add up to 2 h/yr the study did not resolve. bus_b behind fb could add up to 5 h/yr") in row["note"]
 
 
+def test_a_held_note_states_the_bound_once(tmp_path):
+    # The pocket sentence carries the bound; the generic bound clause steps aside.
+    d, n = _project(tmp_path, "eh_datacenter")
+    study = _held(_study(1.0, [0.0, 3.0], target=3.0), verdict="inconclusive", feeder_bound=_FB,
+                  critical_pocket_bound_h_per_year=43.8)
+    row = _rows(G.grid_readiness(d, n, PROFILE, eh_study=study, study_edited=False))["lole"]
+    assert row["verdict"] == "warn" and row["note"].count("43.8") == 1
+    # A CI upper bound at the goal is within it.
+    assert "is within the 3 h/yr goal, with a CI of 0 to 3 h/yr" in row["note"]
+
+
 def test_a_straddling_interval_reads_around_the_goal(tmp_path):
     d, n = _project(tmp_path, "eh_datacenter")
     study = _held(_study(2.0, [1.0, 4.0]), verdict="inconclusive", feeder_bound=_FB)
