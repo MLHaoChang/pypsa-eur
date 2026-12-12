@@ -21,7 +21,7 @@ import pytest
 
 from services import flow_scope
 from services.finance import report as R
-from services.finance.baseline_text import STATED_BY_BASIS, flag_text
+from services.finance.baseline_text import NO_LOAD_BASIS, STATED_BY_BASIS, flag_text
 from services.results import finance_case as FC
 from tests.test_finance_case_adapter import F6_VF, _case, _f6_com, _f6_network, _fin
 from tests.test_value_flow_reconciliation import _solve
@@ -89,7 +89,8 @@ def test_the_workbook_and_the_report_chapter_say_the_same_words(monkeypatch, kin
 # ── the flag text and the stated set (N4) ─────────────────────────────────────
 
 def test_the_no_load_flags_have_no_note_of_their_own():
-    assert STATED_BY_BASIS == FC._NO_LOAD_FLAGS == set(R.NO_LOAD_BASIS) == set(FLAG_OF.values())
+    assert STATED_BY_BASIS == FC._NO_LOAD_FLAGS == set(NO_LOAD_BASIS) == set(FLAG_OF.values())
+    assert {NO_LOAD_BASIS[f]: f for f in NO_LOAD_BASIS} == FLAG_OF
     for f in STATED_BY_BASIS:
         assert flag_text(f) is None
     stated = json.loads((BACKEND.parent / "frontend/src/pages/results/investment/projectFlagKeys.json")
@@ -121,6 +122,29 @@ def test_the_rule_on_a_network_with_no_load():
     n.add("Load", "l", bus="b", p_set=1.0)
     assert FC._no_load_flag(n) is None
     assert FC._no_load_flag(n, _plan(kept=[("Generator", "x")])) is None
+
+
+def test_the_rule_on_a_real_baseline_plan():
+    """`plan_baseline` itself: an owned extendable generator built beyond its
+    existing size is removed down to that size (kept above zero), and the
+    comparison is the existing equipment only; built from nothing, no plant."""
+    import pypsa
+
+    from services.results.baseline import plan_baseline
+
+    def plan(start):
+        n = pypsa.Network()
+        n.add("Bus", "b")
+        n.add("Generator", "pv", bus="b", p_nom=start, p_nom_extendable=True, overnight_cost=1e6)
+        n.generators.loc["pv", "p_nom_opt"] = 5.0
+        return n, plan_baseline(n, [("Generator", "pv")])
+
+    n, kept = plan(2.0)
+    assert ("Generator", "pv", 2.0) in kept.removed
+    assert FC._no_load_flag(n, kept) == "counterfactual_existing_only"
+    n, none = plan(0.0)
+    assert ("Generator", "pv", 0.0) in none.removed
+    assert FC._no_load_flag(n, none) == "counterfactual_no_plant"
 
 
 def test_every_shipped_template_flags_exactly_where_the_registry_says_no_load():

@@ -214,6 +214,7 @@ from services.commercial import contracts as _K
 from services.commercial import lp_bindings as _lp
 from services.commercial import participants as P
 from services.commercial.lp_bindings import same_party
+from services.finance import baseline_text as _baseline_text
 from services.finance.case import (
     CONTRACT_CLASS, DEGRADATION_SOURCE, UPFRONT_FROM_CAPITAL_COST, AssetFinance, AssetPart,
     ExtraOwnerAsset, FinanceCase, FinanceRefused, LpBasis, ProductShortfall, StorageYear, Template,
@@ -739,7 +740,7 @@ def _site_loads(n, parsed, sides) -> list[str]:
 
 
 #: The flags `_no_load_flag` adds; `_canon` leaves them out of the case hash.
-_NO_LOAD_FLAGS = frozenset({"counterfactual_no_plant", "counterfactual_existing_only"})
+_NO_LOAD_FLAGS = frozenset(_baseline_text.NO_LOAD_BASIS)
 #: The supply rows a site-today baseline can keep (template-e2e 64).
 _SUPPLY_COMPONENTS = ("Generator", "StorageUnit", "Store")
 
@@ -754,6 +755,8 @@ def _no_load_flag(n, plan=None) -> str | None:
     the existing equipment only. None for a network with a Load."""
     if not n.loads.empty:
         return None
+    # `plan.fixed` holds every owned extendable row at its kept size, so a removed
+    # build with a size kept above zero is counted here too.
     if plan is not None and (any(c in _SUPPLY_COMPONENTS for c, _ in plan.kept)
                              or any(c in _SUPPLY_COMPONENTS and k > 0.0 for c, _, k in plan.fixed)):
         return "counterfactual_existing_only"

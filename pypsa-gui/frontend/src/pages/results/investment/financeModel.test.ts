@@ -452,6 +452,7 @@ describe('the data-centre case flags in plain words (IBA-02)', () => {
     expect(projectFlagWords(['counterfactual_no_plant'], statedFlags(withBasis(null)))).toEqual([UNDESCRIBED_FLAG])
     expect(projectFlagWords(['counterfactual_no_plant'], statedFlags(withBasis('existing_only'))))
       .toEqual([UNDESCRIBED_FLAG])
+    expect(statedFlags(withBasis('constructor'))).toEqual(new Set())
   })
   it('words the IRR sign check on each cash-flow stream (DC chain 04)', () => {
     const streams = ['project_pre_tax', 'project_post_tax', 'equity_pre_tax', 'equity_post_tax']

@@ -37,9 +37,15 @@ export const COMPARES = 'The investment case compares the site with this design 
 export const BEFORE_RUN = `Not run yet. ${COMPARES}`
 /** The same, for a plant with no load: it pays no energy bill (template-e2e 64, UX). True on
  *  either basis, whether or not the comparison keeps existing equipment. */
-export const COMPARES_NO_LOAD = 'The investment case compares the plant with this design against '
-  + "the same site without the owner's new equipment."
+const WITHOUT_NEW = "the same site without the owner's new equipment"
+export const COMPARES_NO_LOAD = `The investment case compares the site with this design against ${WITHOUT_NEW}.`
 export const BEFORE_RUN_NO_LOAD = `Not run yet. ${COMPARES_NO_LOAD}`
+
+/** The line before a run: without "Not run yet" where the host already shows it (`stateShown`). */
+export function beforeRunText(noLoad: boolean, stateShown: boolean): string {
+  if (noLoad) return stateShown ? COMPARES_NO_LOAD : BEFORE_RUN_NO_LOAD
+  return stateShown ? COMPARES : BEFORE_RUN
+}
 export const RUNNING = 'Running the investment case…'
 export const NEEDS_LEAD = 'The investment case needs:'
 export const COULD_NOT_FINISH = 'The investment case could not finish.'
@@ -58,13 +64,13 @@ const COMPARED = "Compared with: the same site's energy bill and connection cost
 const NOT_RE_PLANNED = 'Existing equipment runs as it did and is not re-planned.'
 /** A plant with no load has no energy bill to compare with (TRIAGE-1201, template-e2e 64):
  *  the report's `no_load_basis` names what it is compared with. */
-const NO_LOAD_LINE: Record<string, string> = {
-  no_plant: `Compared with: ${comparedWith.no_plant}.`,
-  existing_only: `Compared with: ${comparedWith.existing_only}.`,
-}
+const NO_LOAD_LINE: ReadonlyMap<unknown, string> = new Map([
+  ['no_plant', `Compared with: ${comparedWith.no_plant}.`],
+  ['existing_only', `Compared with: ${comparedWith.existing_only}.`],
+])
 /** A no-load plant's report stored before `no_load_basis` on the site-today basis: whether
  *  the baseline kept equipment is not known, so the line says only what is true of both. */
-const NO_LOAD_UNKNOWN = "Compared with: the same site without the owner's new equipment."
+const NO_LOAD_UNKNOWN = `Compared with: ${WITHOUT_NEW}.`
 const NOT_COMPARED = "Not compared with anything. This is the design's own cash flow, not a saving against today."
 
 
@@ -83,10 +89,10 @@ export function comparedLine(report: InvestmentCaseReportPayload, noLoad = false
   if (hasNoCounterfactual(report)) return NOT_COMPARED
   const basis = typeof cf?.counterfactual_basis === 'string' ? cf.counterfactual_basis : null
   if (cf && 'no_load_basis' in cf) {
-    const line = typeof cf.no_load_basis === 'string' ? NO_LOAD_LINE[cf.no_load_basis] : undefined
+    const line = NO_LOAD_LINE.get(cf.no_load_basis)
     if (line) return line
   } else if (noLoad) {
-    return basis === 'site_today' ? NO_LOAD_UNKNOWN : NO_LOAD_LINE.no_plant
+    return basis === 'site_today' ? NO_LOAD_UNKNOWN : NO_LOAD_LINE.get('no_plant')!
   }
   return basis === 'analytic' ? `${COMPARED} ${NOT_RE_PLANNED}` : COMPARED
 }

@@ -977,6 +977,11 @@ export const PROJECT_FLAG_KEYS: ReadonlySet<string> = new Set([
   LIFE_ENDS.slice(0, -1), NOT_REPLACED.slice(0, -1), AFTER_HORIZON.slice(0, -1), LIFETIME_UNKNOWN.slice(0, -1),
 ])
 
+/** A no-load plant's `no_load_basis` -> the flag it states (backend baseline_text.NO_LOAD_BASIS). */
+const NO_LOAD_FLAG: ReadonlyMap<unknown, string> = new Map([
+  ['no_plant', 'counterfactual_no_plant'], ['existing_only', 'counterfactual_existing_only'],
+])
+
 /** The flags the report's own sentences already state, so the list leaves them out:
  *  - the site-today basis, when the counterfactual sentence is the site-today one;
  *  - `counterfactual_no_plant` / `counterfactual_existing_only`, when the counterfactual
@@ -990,8 +995,7 @@ export function statedFlags(report: InvestmentCaseReportPayload): ReadonlySet<st
   return new Set([
     ...(cf?.basis === 'site_today' ? ['counterfactual_basis:site_today'] : []),
     // A no-load plant's comparison is the counterfactual sentence itself (template-e2e 64).
-    ...(cf && isObj(raw) && raw.no_load_basis === 'no_plant' ? ['counterfactual_no_plant'] : []),
-    ...(cf && isObj(raw) && raw.no_load_basis === 'existing_only' ? ['counterfactual_existing_only'] : []),
+    ...(cf && isObj(raw) && NO_LOAD_FLAG.has(raw.no_load_basis) ? [NO_LOAD_FLAG.get(raw.no_load_basis)!] : []),
     ...(cf && cf.notes.length > 0 ? ['baseline_island_rows_relaxed'] : []),
   ])
 }

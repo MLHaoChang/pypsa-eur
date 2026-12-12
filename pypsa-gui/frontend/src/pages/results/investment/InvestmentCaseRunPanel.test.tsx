@@ -9,7 +9,7 @@ import { financeApi, SolverInFlightError, StudyBusyError } from '../../../api/fi
 import type { InvestmentCaseReportPayload } from '../../../api/types'
 import InvestmentCaseRunPanel from './InvestmentCaseRunPanel'
 import { useInvestmentCaseRun } from './useInvestmentCaseRun'
-import { BEFORE_RUN, BEFORE_RUN_NO_LOAD, blockerOf, comparedLine, needOf, NEED_ORDER } from './investmentCaseNeeds'
+import { BEFORE_RUN, BEFORE_RUN_NO_LOAD, beforeRunText, blockerOf, COMPARES, COMPARES_NO_LOAD, comparedLine, needOf, NEED_ORDER } from './investmentCaseNeeds'
 import table from './investmentCaseNeeds.json'
 
 vi.mock('../../../api/finance', async (importOriginal) => {
@@ -335,5 +335,28 @@ describe('InvestmentCaseRunPanel', () => {
     } finally { study.noLoad = false; cleanup() }
     renderPanel('expert', null)
     expect((await screen.findByTestId('ic-not-run')).textContent).toBe(BEFORE_RUN)
+  })
+  it('the before-run words: the host shows "Not run yet", or Guided its own line (te 64)', () => {
+    expect(beforeRunText(true, true)).toBe(COMPARES_NO_LOAD)
+    expect(beforeRunText(true, false)).toBe(BEFORE_RUN_NO_LOAD)
+    expect(beforeRunText(false, true)).toBe(COMPARES)
+    expect(beforeRunText(false, false)).toBe(BEFORE_RUN)
+    expect(COMPARES_NO_LOAD).not.toMatch(/energy|bill|plant/)
+  })
+  it("Guided's own before-run line stands on a no-load plant (te 64)", async () => {
+    study.noLoad = true
+    try {
+      render(<QueryClientProvider client={new QueryClient()}>
+        <InvestmentCaseRunPanel run={{ running: false, starting: false, loaded: true, start: () => {}, blocker: null } as never}
+          mode="guided" report={null} notRunText="NPV and IRR come from the investment case." />
+      </QueryClientProvider>)
+      expect((await screen.findByTestId('ic-not-run')).textContent).toBe('NPV and IRR come from the investment case.')
+    } finally { study.noLoad = false }
+  })
+  it('a no_load_basis the panel does not know falls back to the basis line', () => {
+    for (const v of ['constructor', 'toString', 'other', 7]) {
+      expect(comparedLine(reportWith({ counterfactual: { present: true, counterfactual_basis: 'analytic',
+                                                         no_load_basis: v } }))).toMatch(/energy bill/)
+    }
   })
 })
