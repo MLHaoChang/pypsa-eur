@@ -406,3 +406,42 @@ def test_a_project_folder_that_cannot_be_looked_into_reads_unreadable(
     state = study_chain.chain_state(proj, NET)
     assert state["problems"] == ["the template marker cannot be read"]
     assert state["ledger"]["compared"] is False
+
+
+# ── DC chain 17: what planning reads from the RAM stage (GK A R3, R4) ─────
+
+RAM_ROWS = [
+    {"key": R.FIRM_FLOOR, "direction": "floor", "value": 30.0,
+     "source": "RAM run ram#1", "run": "ram#1"},
+    {"key": R.DERATE, "direction": "derate", "target": "g", "value": 0.9,
+     "source": "RAM run ram#1", "run": "ram#1"},
+]
+
+
+def test_dc17_planning_reads_ram_rows_only_from_a_fresh_record(proj):
+    none = study_chain.ram_exchange(proj, NET)
+    assert (none["state"], none["rows"]) == (study_chain.RAM_NONE, [])
+    _record(proj, "inputs", ledger_keys=[IT])
+    _record(proj, "ram", constraints_out=RAM_ROWS)
+    fresh = study_chain.ram_exchange(proj, NET)
+    assert (fresh["state"], fresh["rows"], fresh["run"]) == ("fresh", RAM_ROWS, "ram#1")
+    stale = study_chain.ram_exchange(proj, NetworkProbe("net-b", None))
+    assert (stale["state"], stale["rows"]) == ("stale", [])
+    assert stale["because"]
+    unknown = study_chain.ram_exchange(proj, NetworkProbe(None, study_chain.BUSY))
+    assert (unknown["state"], unknown["rows"]) == ("unknown", [])
+    assert fresh["record_fingerprint"] == stale["record_fingerprint"]
+
+
+def test_dc17_a_ram_rerun_makes_a_planning_study_stale(proj):
+    from services import study_state
+
+    _record(proj, "inputs", ledger_keys=[IT])
+    _record(proj, "ram", constraints_out=RAM_ROWS)
+    read = study_chain.ram_exchange(proj, NET)
+    study = {"status": "done", "network_revision": 0, "project_dir": str(proj),
+             "ram": {k: v for k, v in read.items() if k != "rows"}}
+    assert study_state._ram_record_changed(study) is False
+    _record(proj, "ram", constraints_out=RAM_ROWS[:1])
+    assert study_state._ram_record_changed(study) is True
+    assert study_state._ram_record_changed({"project_dir": str(proj)}) is False

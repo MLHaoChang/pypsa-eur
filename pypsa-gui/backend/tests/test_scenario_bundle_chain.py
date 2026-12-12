@@ -299,9 +299,12 @@ def test_skipped_stages_say_no_runner_and_later_stages_stay_not_run(made):
     stages = {s["stage"]: s for s in study_chain.chain_state(made.dirs[0])["stages"]}
     for name in ("inputs", "planning"):
         assert stages[name]["status"] == "done"
-    for name in ("load", "time_base", "ram"):
+    for name in ("load", "time_base"):
         assert stages[name]["status"] == "skipped"
         assert stages[name]["record"]["reason"] == "no runner yet"
+    # DC chain 17: RAM has a runner; without a target it is skipped and says so.
+    assert stages["ram"]["status"] == "skipped"
+    assert stages["ram"]["record"]["reason"] == BC.RAM_NO_TARGET
     for name in ("dispatch", "dynamics", "report"):
         assert stages[name]["status"] == "not_run"
 
@@ -354,7 +357,7 @@ def test_the_records_carry_the_forks_overrides_as_assumptions(made):
         {
             "item": "Scenario availability target",
             "provenance": "user",
-            "moves_result": False,
+            "moves_result": True,
             "value": 0.99,
             "unit": "fraction",
             "source": "scenario override",
@@ -870,3 +873,56 @@ def test_c01_a_base_the_bundle_cannot_host_fails_planning_in_plain_words(made):
     assert reason.endswith(B.BUNDLE_NEXT_ACTION) and "internal error" not in reason
     planning = _stage(made.dirs[0], "planning")
     assert (planning["status"], planning["attempt"]["reason"]) == ("failed", reason)
+
+
+def test_dc17_a_network_without_a_diagram_skips_ram_and_says_why(made):
+    BC.run_fork(made.dirs[2], made.names[2], "r1", threading.Event(),
+                solve=_solve_stub([]))
+    ram = _stage(made.dirs[2], "ram")
+    assert ram["status"] == "skipped"
+    assert ram["record"]["reason"].startswith(BC.RAM_NO_DIAGRAM)
+
+
+def test_dc17_the_ram_stage_hands_its_floor_to_planning(made, monkeypatch):
+    """DC chain 17: the fork with an availability target records the RAM
+    exchange, each row citing its run, and planning holds the floor."""
+    from services.adequacy import rbd
+
+    def diagram(n):
+        units = tuple(rbd.Component(g, 0.05, 10.0, 10.0, "library")
+                      for g in list(n.generators.index)[:3])
+        return rbd.RBDModel(
+            rbd.Series("System", (rbd.KofN("Supply", units, threshold_mw=5.0),)),
+            assumptions={"critical_peak_mw": 5.0})
+
+    monkeypatch.setattr(rbd, "template_rbd", diagram)
+    real_apply = B.apply_overrides
+
+    def apply(n, overrides, **kw):
+        # Two more units on the fork copy, so three units carry the floor.
+        for g in ("x1", "x2"):
+            n.add("Generator", g, bus=n.buses.index[0], p_nom=10.0)
+        return real_apply(n, overrides, **kw)
+
+    monkeypatch.setattr(B, "apply_overrides", apply)
+    seen = []
+
+    def solve(cfg, n, lock, stop_event, q, state_update):
+        seen.append(cfg)
+        return ("ok", "optimal")
+
+    BC.run_fork(made.dirs[2], made.names[2], "r1", threading.Event(), solve=solve)
+    ram = _stage(made.dirs[2], "ram")
+    assert ram["status"] == "done", ram["record"]
+    rows = ram["record"]["constraints_out"]
+    assert rows and all(r["run"] == f"{BC.RAM_FILE}#r1" for r in rows)
+    stored = json.loads((made.dirs[2] / BC.RAM_FILE).read_text())
+    assert stored["target_availability"] == 0.99 and stored["rows"] == rows
+    # 3 units at q = 0.05: P(>0 out) = 0.142625, P(>1 out) = 0.00725, so k = 1.
+    assert "firm_cover_mw" in {r["key"] for r in rows}, stored["floor"]
+    floor = next(r for r in rows if r["key"] == "firm_cover_mw")
+    assert floor["value"] == 10.0
+    assert seen and seen[0].reserve_margin > 0
+    # The planning record pins the RAM record upstream: a RAM rerun stales it.
+    planning = study_chain.stored_records(made.dirs[2])["planning"]
+    assert "ram" in planning["inputs"]["upstream"]

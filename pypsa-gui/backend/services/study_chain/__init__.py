@@ -99,9 +99,14 @@ def network_probe(name: str, registry_key: str) -> NetworkProbe:
     lock and keeps the hash only if no write began meanwhile
     (``runs.settled_input_fingerprint``). The fingerprint is the plain form of
     the provenance graph's input fingerprint, the one a stage pins."""
+    return context_probe(_resident(name, registry_key))
+
+
+def context_probe(ctx) -> NetworkProbe:
+    """``network_probe`` on a context already in hand (a study worker's
+    pinned project); ``None`` reads as not open."""
     from services.provenance_graph import runs
 
-    ctx = _resident(name, registry_key)
     if ctx is None:
         return NetworkProbe(None, NOT_OPEN)
     settled, (fp, digests) = runs.settled_digest_set(ctx, lambda: _quiet(ctx))
@@ -564,6 +569,37 @@ def chain_state(project_dir, probe: NetworkProbe | None = None) -> dict:
         "ledger": {"compared": ledger is not None, "note": ledger_problem},
         "basis": _basis_view(project_dir, basis, basis_problem, basis_default, stored),
         "stages": stages,
+    }
+
+
+#: ``ram_exchange``'s state when the project holds no RAM record.
+RAM_NONE = "none"
+
+
+def ram_exchange(project_dir, probe: NetworkProbe | None = None) -> dict:
+    """The RAM stage's ``constraints_out`` as planning may read them (DC
+    chain 17, GK A R3): ``{"state", "because", "rows", "run",
+    "record_fingerprint"}``.
+
+    ``state`` is the RAM stage's freshness, ``fresh``, ``stale`` or
+    ``unknown``, or ``RAM_NONE`` when it has no record. ``rows`` are the
+    stored rows only when fresh; stale or unknown hands on none, and
+    ``because`` says why, so a reader can name what it left out."""
+    row = next(s for s in chain_state(project_dir, probe)["stages"]
+               if s["stage"] == "ram")
+    record = row.get("record")
+    if record is None:
+        return {"state": RAM_NONE, "because": "no RAM record", "rows": [],
+                "run": None, "record_fingerprint": None}
+    rows = list(record.get("constraints_out") or [])
+    runs = sorted({r["run"] for r in rows if r.get("run")})
+    fresh = row["freshness"] == R.FRESH
+    return {
+        "state": row["freshness"],
+        "because": row.get("stale_because") or row.get("problem"),
+        "rows": rows if fresh else [],
+        "run": runs[0] if len(runs) == 1 else None,
+        "record_fingerprint": R.record_fingerprint(record),
     }
 
 

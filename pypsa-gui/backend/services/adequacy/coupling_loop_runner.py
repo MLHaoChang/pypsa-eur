@@ -173,6 +173,7 @@ def start_coupling_loop(
         pin_project,
         write_if_current,
     )
+    from services.adequacy.frontier import ram_for_study, ram_planning_cfg
     from services.adequacy.sweep import _solve_once, preserve_bus_topology
 
     # ── the synchronous 422 set ───────────────────────────────────────────
@@ -511,9 +512,14 @@ def start_coupling_loop(
                                            private_revision[0]):
                     _restore_word[0] = FINAL_WITHHELD
                     return True
+                held = {"ens_cap_permyriad": float(eps_star)}
+                # DC chain 17: a met plan that held the RAM floor is held
+                # with it, so the setting re-runs the plan the verdict is
+                # about (the margin only ever rose; the record names it).
+                if (record.get("ram") or {}).get("applied"):
+                    held["reserve_margin"] = base_cfg.reserve_margin
                 solver_state["solver_config"] = dataclasses.replace(
-                    solver_state["solver_config"],
-                    ens_cap_permyriad=float(eps_star))
+                    solver_state["solver_config"], **held)
                 # LC-40 hold (see `dirty_state.hold`).
                 dirty_state.hold(record, study_ctx)
             try:
@@ -714,7 +720,7 @@ def start_coupling_loop(
     private_revision: list = [None]
 
     def worker():
-        nonlocal n, lock
+        nonlocal n, lock, base_cfg
         # The project the study started on, whatever the request's turn
         # switches to meanwhile (K3).
         pin_project(study_ctx)
@@ -734,6 +740,14 @@ def start_coupling_loop(
                 mark_basis(record, study_ctx, private, KEY)
                 n, lock = private.network, private.lock
                 topology.enter_context(preserve_bus_topology(n, lock))
+                # DC chain 17: the RAM stage's firm floor, from a fresh record
+                # only, raises every iterate's reserve margin (never lowers
+                # it) as the frontier's; the record names what it found.
+                ram = ram_for_study(study_ctx, private.project_dir)
+                base_cfg, applied = ram_planning_cfg(
+                    n, lock, base_cfg, ram.pop("rows"))
+                write_if_current(study_ctx, KEY, record,
+                                 ram={**ram, "applied": applied})
             except BaseException as exc:                      # noqa: BLE001
                 logger.exception("coupling loop: the private copy failed")
                 topology.close()

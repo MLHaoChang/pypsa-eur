@@ -208,8 +208,30 @@ def edited_since(record, *, revision: int | None = None) -> bool | None:
             return _eh_sidecars_changed(record)
         return False
     if record.get(FRESHNESS_KEY) == FRESHNESS_STUDY_BASIS:
-        return _eh_sidecars_changed(record)
+        changed = _eh_sidecars_changed(record)
+        if changed is not True and _ram_record_changed(record):
+            return True
+        return changed
     return False
+
+
+def _ram_record_changed(record: dict) -> bool:
+    """Whether the RAM stage record a planning study read (``record["ram"]``,
+    DC chain 17) is no longer the project's: a RAM rerun or removal makes
+    the study stale (GK A R4). False for a study that read none."""
+    ram = record.get("ram")
+    project_dir = record.get("project_dir")
+    if not isinstance(ram, dict) or not project_dir:
+        return False
+    from services import study_chain
+    from services.study_chain import record as R
+
+    try:
+        now = study_chain.stored_records(project_dir).get("ram")
+    except OSError:
+        return False
+    current = R.record_fingerprint(now) if now is not None else None
+    return current != ram.get("record_fingerprint")
 
 
 def _eh_sidecars_changed(record: dict) -> bool | None:

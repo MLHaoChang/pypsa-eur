@@ -62,6 +62,7 @@ def start_frontier(
         FrontierBudgetError,
         FrontierConfigError,
         knee_index,
+        ram_for_study,
         run_frontier_sweep,
     )
 
@@ -145,14 +146,20 @@ def start_frontier(
                 private = enter_private_study(
                     n, lock=lock, source_ctx=study_ctx, cleanup=stack)
                 mark_basis(record, study_ctx, private, KEY)
+                # DC chain 17: the RAM stage's firm floor, from a fresh
+                # record only; the record names what it found either way.
+                ram = ram_for_study(study_ctx, private.project_dir)
+                rows = ram.pop("rows")
+                write_if_current(study_ctx, KEY, record, ram=dict(ram))
                 res = run_frontier_sweep(private.network, private.lock, cfg,
                                          targets, stop_event=stop_event,
-                                         restore_base=False)
+                                         restore_base=False, ram_rows=rows)
             voll = float(getattr(cfg, "voll", 0.0) or 0.0)
             write_if_current(
                 study_ctx, KEY, record,
                 status="aborted" if res.get("aborted") else "done",
                 points=res["points"], warning=res["warning"],
+                ram={**ram, "applied": res.get("ram_floor")},
                 knee=knee_index(res["points"], voll),
                 voll_eur_per_mwh=voll,
                 # Phase 12e: whether the user's plan is the network they

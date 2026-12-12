@@ -622,3 +622,67 @@ def snapshot_hash(mc_inputs) -> str:
     h.update(b"\x1d")
     h.update(mc_inputs.residual.tobytes())
     return h.hexdigest()
+
+
+# ── the RAM stage's firm floor, read by planning (DC chain 17) ────────────
+
+def ram_floor_margin(cover_mw: float, peaks_mw) -> float:
+    """The reserve margin that holds the RAM firm floor in EVERY period:
+    ``max over P of cover / peak_P``, so ``(1 + m) * peak_P >= peak_P +
+    cover`` wherever the peak is lower than the diagram's critical peak too
+    (GK A ruling (b)). Conservative in periods with a higher peak.
+
+    ``peaks_mw`` maps each period to the planning reserve margin's own peak
+    (``solver.adequacy.reserve_margin_facts``). A period without a positive
+    peak is refused: no margin can hold a floor over a zero peak."""
+    cover = float(cover_mw)
+    if not (math.isfinite(cover) and cover >= 0.0):
+        raise ValueError(f"firm cover must be a finite MW >= 0, got {cover_mw!r}")
+    peaks = {P: float(v) for P, v in dict(peaks_mw).items()}
+    if not peaks:
+        raise ValueError("no period peak to hold the firm floor against")
+    bad = [str(P) for P, v in peaks.items() if not (math.isfinite(v) and v > 0.0)]
+    if bad:
+        raise ValueError(
+            f"no positive peak in period(s) {', '.join(bad)}: a reserve "
+            "margin cannot hold a firm floor there")
+    return max(cover / v for v in peaks.values())
+
+
+def with_ram_floor(cfg, rows, peaks_mw) -> tuple:
+    """``(cfg', applied)``: ``cfg`` with its ``reserve_margin`` raised to hold
+    the RAM firm floor among ``rows`` (``ram_floor_margin``), never lowered
+    (the sizing loop's never-loosen rule). Without a floor row, ``cfg`` comes
+    back as the same object and ``applied`` is None.
+
+    The planning LP then reads the floor through the existing reserve-margin
+    constraint, which credits DERATED capacity against this NAMEPLATE floor:
+    conservative twice over, and not the firm-capacity rule (issue 20)."""
+    import dataclasses
+
+    from services.adequacy.ram_exchange import floor_row
+
+    row = floor_row(rows)
+    if row is None:
+        return cfg, None
+    derived = ram_floor_margin(row["value"], peaks_mw)
+    raw = getattr(cfg, "reserve_margin", None)
+    try:
+        existing = float(raw) if raw is not None else None
+    except (TypeError, ValueError):
+        existing = None
+    if existing is not None and not math.isfinite(existing):
+        existing = None
+    margin = derived if existing is None else max(existing, derived)
+    applied = {
+        "run": row.get("run"),
+        "source": row.get("source"),
+        "cover_mw": float(row["value"]),
+        "derived_margin": derived,
+        "existing_margin": existing,
+        "reserve_margin": margin,
+        "kept_existing": existing is not None and existing >= derived,
+    }
+    if margin == existing:
+        return cfg, applied
+    return dataclasses.replace(cfg, reserve_margin=margin), applied
