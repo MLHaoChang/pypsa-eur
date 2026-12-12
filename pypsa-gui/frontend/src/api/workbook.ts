@@ -81,7 +81,7 @@ export function workbookRefusal(e: unknown): WorkbookRefusal {
   const detail = res?.data?.detail
   const kind = (detail as { error_kind?: unknown } | undefined)?.error_kind
   const said = formatApiDetail(detail, '')
-  if (status === 409 && kind === 'import_file_changed') return { message: said, action: 'preview-again' }
+  if (status === 409 && (kind === 'import_file_changed' || kind === 'import_suggestion_changed')) return { message: said, action: 'preview-again' }
   if (status === 409 && typeof detail === 'string' && CLASH.test(detail)) {
     const clash = CLASH.exec(detail)![1]
     return { message: `A project named “${clash}” already exists, so nothing was created.`, action: 'try-again', clash }
@@ -95,6 +95,9 @@ export function workbookRefusal(e: unknown): WorkbookRefusal {
       action: 'choose-file',
     }
   }
+  // project-io 05: a chosen suggestion is refused; the file is fine, so preview again and choose again.
+  if (status === 422 && (kind === 'import_suggestion_refused' || kind === 'import_suggestions_invalid') && said)
+    return { message: said, action: 'preview-again' }
   if ((status === 413 || status === 422) && said) return { message: said, action: 'choose-file' }
   if (status === 500 && kind === 'import_write_failed') {
     return { message: 'The project could not be written; nothing was created.', action: 'try-again' }

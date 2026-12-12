@@ -17,7 +17,8 @@ import { useFileImport, type ImportSource } from '../../hooks/useWorkbookImport'
 import { numberedCopyName } from '../../utils/nameClashToast'
 import { WorkbookReport } from './WorkbookReport'
 import { freeName, nameProblem } from './workbookWords'
-import { MODEL_HEADINGS } from './modelImportWords'
+import { MODEL_HEADINGS, createdToast, willApply } from './modelImportWords'
+import { ModelSuggestions } from './ModelSuggestions'
 
 const TITLE = 'Import a model as a new project'
 const BTN = 'px-3 py-1.5 text-xs rounded border border-border text-text hover:bg-border/30 disabled:opacity-40'
@@ -28,20 +29,28 @@ const isBundle = (files: File[]) => files.length === 1 && /\.pypsaproj\.zip$/i.t
 
 // A project bundle has its own routes (it keeps results and settings); a model file goes
 // through the model-import routes. Both show the same preview and both create a new project.
-const source: ImportSource<ModelPreview> = {
+// `applied` hears how many accepted suggestions the import applied (for the toast).
+const makeSource = (applied: (n: number) => void): ImportSource<ModelPreview> => ({
   preview: files => (isBundle(files) ? bundlePreview(files[0]) : modelImportApi.preview(files)),
-  create: async (files, sha, name) => {
-    if (!isBundle(files)) return modelImportApi.import(files, sha, name)
+  create: async (files, sha, name, extra) => {
+    if (!isBundle(files)) {
+      const made = await modelImportApi.import(files, sha, name, extra?.accepted ?? [])
+      applied(made.applied?.length ?? 0)
+      return made
+    }
+    applied(0)
     return { name: (await projectsApi.importBundle(files[0], name)).imported }
   },
   logLine: (files, created) => `Imported '${files.map(f => f.name).join(', ')}' as '${created}'`,
-}
+})
 
 export function ModelImportDialog({ initialFiles, onClose }: { initialFiles: File[]; onClose: () => void }) {
   const openInWorkbench = useOpenInWorkbench()
+  const appliedCount = useRef(0)
+  const source = useMemo(() => makeSource(n => { appliedCount.current = n }), [])
   const done = (name: string) => {
     onClose()
-    toast.success(`Created and opened ‘${name}’`)
+    toast.success(createdToast(name, appliedCount.current))
     openInWorkbench(name)
   }
   const { files, phase, refusal, busy, preview, importAs, open } = useFileImport(source, done)
@@ -51,6 +60,9 @@ export function ModelImportDialog({ initialFiles, onClose }: { initialFiles: Fil
   const accept = useMemo(() => modelExtensions(formats).join(','), [formats])
   const [name, setName] = useState('')
   const [confirmDiscard, setConfirmDiscard] = useState(false)
+  const [accepted, setAccepted] = useState<string[]>([])
+  // "Preview again" keeps the chosen name; a new pick takes the new model's name.
+  const keepName = useRef(false)
   const fileInput = useRef<HTMLInputElement>(null)
 
   useEffect(() => { if (initialFiles.length) void preview(initialFiles) }, [initialFiles, preview])
@@ -59,6 +71,10 @@ export function ModelImportDialog({ initialFiles, onClose }: { initialFiles: Fil
   useEffect(() => {
     if (!previewed || namedFor.current === previewed) return
     namedFor.current = previewed
+    // Accepted suggestions that vanished from the new preview are dropped.
+    const ids = new Set(previewed.suggestions.filter(s => s.applicable).map(s => s.id))
+    setAccepted(a => a.filter(id => ids.has(id)))
+    if (keepName.current) { keepName.current = false; return }
     // A model with no name of its own (PLEXOS: "Unnamed Network") is named after its file.
     const stem = previewed.files[0]?.replace(/\.[^.]+$/, '')
     setName(/^unnamed network$/i.test(previewed.suggested_name.trim()) && stem ? stem : previewed.suggested_name)
@@ -86,8 +102,8 @@ export function ModelImportDialog({ initialFiles, onClose }: { initialFiles: Fil
     if (!refusal) return
     if (refusal.clash) useFree(refusal.clash)
     else if (refusal.action === 'choose-file') chooseFiles()
-    else if (refusal.action === 'preview-again' && files.length) void preview(files)
-    else if (shown) void importAs(name)
+    else if (refusal.action === 'preview-again' && files.length) { keepName.current = true; void preview(files) }
+    else if (shown) void importAs(name, { accepted })
     else if (files.length) void preview(files)
   }
 
@@ -143,8 +159,10 @@ export function ModelImportDialog({ initialFiles, onClose }: { initialFiles: Fil
                 disabled={phase.step === 'importing'}
                 className="px-2.5 py-1.5 text-xs border border-border rounded bg-bg text-text focus:outline-none focus:border-accent" />
             </label>
-            <WorkbookReport headings={MODEL_HEADINGS} testId="model-report"
+            <WorkbookReport headings={MODEL_HEADINGS} testId="model-report" hideSuggestions
               contents={{ report: { ...shown, source_format: shown.format_label, source_files: shown.files } }} />
+            <ModelSuggestions title={MODEL_HEADINGS.suggestions} suggestions={shown.suggestions}
+              accepted={accepted} onChange={setAccepted} disabled={phase.step === 'importing'} />
           </>
         )}
 
@@ -176,11 +194,14 @@ export function ModelImportDialog({ initialFiles, onClose }: { initialFiles: Fil
               )}
             </span>
           )}
+          {shown?.suggestions.some(s => s.applicable) && (
+            <span className="text-[11px] text-muted" data-testid="model-suggestions-summary">{willApply(accepted.length)}</span>
+          )}
           <button type="button" className={BTN} onClick={requestClose} disabled={busy}>Cancel</button>
           {shown && (
             <button type="button" data-testid="model-import-btn"
               disabled={busy || problem !== null || clashNow}
-              onClick={() => { void importAs(name) }}
+              onClick={() => { void importAs(name, { accepted }) }}
               className="px-3 py-1.5 text-xs rounded bg-accent text-on-accent hover:opacity-90 disabled:opacity-40">
               {phase.step === 'importing' ? 'Creating…' : 'Create project'}
             </button>

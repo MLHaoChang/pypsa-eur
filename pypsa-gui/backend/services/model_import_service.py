@@ -36,6 +36,7 @@ import math
 import os
 import pathlib
 import shutil
+import re
 import tempfile
 import threading
 from dataclasses import dataclass, field
@@ -57,6 +58,9 @@ MAX_FILES = 8
 READ_SECONDS = 180.0
 READ_MEMORY = 4 * 1024 * 1024 * 1024
 MAX_OPTIONS = 16
+#: Suggestions one import may accept (project-io 05); a preview lists far fewer.
+MAX_ACCEPTED = 500
+_SUGGESTION_ID = re.compile(r"^[0-9a-f]{16}$")
 #: Reads running at once; each holds a child of up to READ_MEMORY for up to READ_SECONDS.
 MAX_CONCURRENT_READS = 2
 STALE_STAGING_SECONDS = 24 * 3600
@@ -145,6 +149,8 @@ class Staged:
     options: dict
     sha256: str
     format_id: str = ""
+    #: The suggestion ids the user accepted in the preview (project-io 05).
+    accepted: list[str] = field(default_factory=list)
     result: dict = field(default_factory=dict)
 
     @property
@@ -216,6 +222,36 @@ def parse_options(raw: str | None) -> dict:
                 },
             )
     return opts
+
+
+def parse_accepted(raw: str | None) -> list[str]:
+    """The accepted suggestion ids: a JSON list of distinct ids, at most `MAX_ACCEPTED`.
+    Unreadable is a 422, never "none accepted"; a repeated id is refused, not merged."""
+    if raw is None or not raw.strip():
+        return []
+
+    def bad(why: str):
+        _refuse(
+            422,
+            {
+                "error_kind": "import_suggestions_invalid",
+                "message": f"The chosen suggestions could not be read: {why}. Preview the files again.",
+            },
+        )
+
+    try:
+        ids = json.loads(raw, parse_constant=_no_constant)
+    except ValueError:
+        bad("they are not valid JSON")
+    if not isinstance(ids, list):
+        bad("they must be a list")
+    if len(ids) > MAX_ACCEPTED:
+        bad(f"at most {MAX_ACCEPTED} can be accepted at once")
+    if not all(isinstance(i, str) and _SUGGESTION_ID.match(i) for i in ids):
+        bad("each must be a suggestion id")
+    if len(set(ids)) != len(ids):
+        bad("the same suggestion is chosen twice")
+    return ids
 
 
 #: Names Windows reserves for devices, whatever the extension (the desktop build).
@@ -386,6 +422,7 @@ def _read_in_child(st: Staged) -> dict:
             str(st.out),
             tuple(declared()),
             READ_MEMORY,
+            list(st.accepted),
         ),
         daemon=True,
         name="model-import",
@@ -437,6 +474,22 @@ def read(st: Staged) -> Staged:
         _refuse(422, {"error_kind": "import_unreadable", "message": out["refused"]})
     if "unavailable" in out:
         _refuse(503, {"error_kind": "import_unavailable", "message": _UNAVAILABLE})
+    if "suggestion_changed" in out:
+        _refuse(
+            409,
+            {
+                "error_kind": "import_suggestion_changed",
+                "message": "The suggestions changed after this preview. Preview again to choose again.",
+            },
+        )
+    if "suggestion_refused" in out:
+        _refuse(
+            422,
+            {
+                "error_kind": "import_suggestion_refused",
+                "message": out["suggestion_refused"],
+            },
+        )
     if "report" not in out:
         why = (
             f" ({out['error']})"
@@ -510,7 +563,14 @@ def payload(st: Staged) -> dict:
         "unmapped": report.get("unmapped", []),
         "assumed": report.get("assumed", []),
         "warnings": report.get("warnings", []),
-        "suggestions": report.get("suggestions", []),
+        # Each with the id a choice names, and whether it can be accepted at all.
+        "suggestions": [
+            {**sug, "id": sid, "applicable": sug.get("change") is not None}
+            for sug, sid in zip(
+                report.get("suggestions", []), r.get("suggestion_ids", []), strict=True
+            )
+        ],
+        "applied": report.get("applied", []),
         "stored_files": [n for n in r["sidecars"] if n != METADATA_FILE],
         # 01a-3b: the child's ranges.import_flags of the read network.
         "range_flags": r.get("range_flags", []),
@@ -550,6 +610,18 @@ def _write_files(dest: pathlib.Path, st: Staged) -> None:
         "options": st.options,
         "sha256": st.sha256,
         "imported_at": datetime.now(tz=UTC).isoformat(),
+        # project-io 05: what the user chose in the preview. Applied ones are in
+        # report["applied"]; skipped ones stay in report["suggestions"].
+        "accepted": list(st.accepted),
+        "skipped": [
+            sid
+            for sug, sid in zip(
+                r["report"].get("suggestions", []),
+                r.get("suggestion_ids", []),
+                strict=True,
+            )
+            if sug.get("change") is not None
+        ],
         "report": r["report"],
     }
     atomic_write_text(dest / REPORT_FILE, json.dumps(report, indent=2, allow_nan=False))

@@ -6,8 +6,11 @@ import { useState, type ReactNode } from 'react'
 import type { WorkbookContents } from '../../api/workbook'
 import { HEADINGS, SHOWN_AT_FIRST, assumedValue } from './workbookWords'
 
-function Fold<T>({ items, testId, row }: { items: T[]; testId: string; row: (item: T, i: number) => ReactNode }) {
-  const [open, setOpen] = useState(false)
+export function Fold<T>({ items, testId, row, onOpenChange }: {
+  items: T[]; testId: string; row: (item: T, i: number) => ReactNode; onOpenChange?: (open: boolean) => void
+}) {
+  const [open, setOpenState] = useState(false)
+  const setOpen = (f: (o: boolean) => boolean) => { const next = f(open); setOpenState(next); onOpenChange?.(next) }
   const folded = items.length > SHOWN_AT_FIRST && !open
   return (
     <>
@@ -26,7 +29,7 @@ function Fold<T>({ items, testId, row }: { items: T[]; testId: string; row: (ite
   )
 }
 
-function Section({ title, testId, children }: { title: string; testId: string; children: ReactNode }) {
+export function Section({ title, testId, children }: { title: string; testId: string; children: ReactNode }) {
   return (
     <section className="flex flex-col gap-1" data-testid={testId}>
       <h3 className="text-[10px] font-bold uppercase tracking-wider text-muted">{title}</h3>
@@ -38,8 +41,10 @@ function Section({ title, testId, children }: { title: string; testId: string; c
 /** A model-file preview has no workbook-only parts: no re-derived costs, no "not carried" list. */
 type Shown = Pick<WorkbookContents, 'report'> & Partial<Pick<WorkbookContents, 'rederived' | 'not_carried'>>
 
-export function WorkbookReport({ contents, headings = HEADINGS, testId = 'workbook-report' }: {
+export function WorkbookReport({ contents, headings = HEADINGS, testId = 'workbook-report', hideSuggestions = false }: {
   contents: Shown
+  /** The model dialog shows its own suggestions, with Accept. */
+  hideSuggestions?: boolean
   headings?: Record<keyof typeof HEADINGS, string>
   testId?: string
 }) {
@@ -76,7 +81,7 @@ export function WorkbookReport({ contents, headings = HEADINGS, testId = 'workbo
           <Fold items={report.warnings} testId="workbook-warnings-list" row={w => <span className="text-warn">{w}</span>} />
         </Section>
       )}
-      {report.suggestions.length > 0 && (
+      {!hideSuggestions && report.suggestions.length > 0 && (
         <Section title={H.suggestions} testId="workbook-suggestions">
           <Fold items={report.suggestions} testId="workbook-suggestions-list"
             row={s => <span className="text-muted"><span className="text-text">{s.target}</span> · {s.parameter}: {s.why}</span>} />
