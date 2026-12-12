@@ -3,7 +3,7 @@
 
 # Run-entry follow-ups from te 17
 
-Status: ready-for-agent
+Status: done
 Model: claude-sonnet-5-5
 Review: UX
 Blocked by: none
@@ -18,3 +18,5 @@ Source: te 17 hand-off, brief v28 (filed 2026-11-28 from the coordinator's follo
 - UX notes: "Cannot run yet:" ends with a colon and no list follows when there is one reason.
 
 ## Comments
+
+- Done: `useGoalStudy(enabled)` reads nothing in the header unless the project has a goal study (`studyEntry.hasStudy`); the "N notes" pill already carried `whitespace-nowrap` on master (a test now pins it); the tooltip reads "Cannot run yet. <reason>".
