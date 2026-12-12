@@ -26,7 +26,7 @@ import { controlModeLabel } from '../plainNames'
 import { ISLAND_REPORT_KEY } from './CampusIslandSection'
 import {
   BAND_WORDS, CONTROL_STRATEGY_KEY, SCREENING_LINE, SCREENING_LINE_EXPERT, controlStrategyStateWords,
-  controlStrategyWords, modeWords, pocWords, qModeWords,
+  controlStrategyWords, modeWords, noteLines, pocWords, qModeWords,
 } from './controlStrategyWords'
 
 /** The tab the unit links leave from: the Back pill names it. */
@@ -220,8 +220,8 @@ function ExpertDetail({ rows, ledger }: { rows: ControlStrategyRow[]; ledger: st
           <li key={r.unit} data-testid={`cs-notes-${r.unit}`}>
             <span className="font-medium">{r.unit}</span>
             <ul className="list-disc ml-5 text-muted">
-              {/* the engine joins its notes with "; ": one per line here (UX (aj)) */}
-              {r.note.split('; ').filter(Boolean).map(n => <li key={n}>{n}</li>)}
+              {/* the engine's notes in words, one per line (UX (48)) */}
+              {noteLines(r.note).map(n => <li key={n}>{n}</li>)}
               {/* the rules sit here, not in a table column, so the table fits the panel (UX (48)) */}
               {r.rules.length > 0 && <li>Rules: {r.rules.join(', ')}</li>}
               {r.sources.length > 0 && <li>Sources: {r.sources.join(' · ')}</li>}

@@ -29,7 +29,7 @@ vi.mock('../api/campusElectrical', async () => {
 const row = (over: Partial<ControlStrategyRow>): ControlStrategyRow => ({
   unit: 'U1', bus: 'B1', escr_worst: 2.43, band: 'weak', near_edge: false, mode: 'gfm_droop', q_mode: 'inherent_qv',
   q_droop_pct: 4, gfm_droop_pct_range: [2, 12], h_s_range: [0.5, 10], i_max_pu: 1.2, rules: ['R5', 'R8', 'R9', 'R10'],
-  sources: ['generic engineering reference'], note: 'remote GFM not credited (no rerun); screening; confirm in EMT/RMS',
+  sources: ['generic engineering reference'], note: 'remote GFM not credited (no rerun); same-bus GFM credited at k_gfm_min; screening; confirm in EMT/RMS',
   ...over,
 })
 const READY: ControlStrategyState = {
@@ -125,7 +125,10 @@ describe('CampusControlStrategySection ready', () => {
     const notes = screen.getByTestId('cs-notes-BESS1')
     expect(notes.textContent).toContain('Sources: generic engineering reference')
     expect(notes.textContent).toContain('Rules: R5, R8, R9, R10')
-    expect(notes.querySelectorAll('li')).toHaveLength(5)
+    // the engine's notes in words; the screening label is dropped (the screening line says it once)
+    expect(notes.textContent).toContain('A grid-forming unit at another bus is not counted')
+    expect(notes.textContent).not.toMatch(/k_gfm_min|EMT\/RMS|screening/)
+    expect(notes.querySelectorAll('li')).toHaveLength(3)
     expect(notes.textContent).not.toContain('; ')
   })
 

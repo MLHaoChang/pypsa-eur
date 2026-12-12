@@ -2,7 +2,7 @@
 // engine term, and each non-ready state is one sentence naming the precondition or action.
 import { describe, expect, it } from 'vitest'
 import type { ControlStrategyRow } from '../api/campusElectrical'
-import {
+import { NOTE_WORDS, noteLines,
   BAND_WORDS, MODE_WORDS, controlStrategyStateWords, controlStrategyWords, pocWords, rowForUnit,
 } from './controlStrategyWords'
 
@@ -98,5 +98,35 @@ describe('rowForUnit', () => {
     expect(rowForUnit({ ...base, rows: [row({ unit: 'bess' })] }, 'bess')?.unit).toBe('bess')
     expect(rowForUnit({ ...base, state: 'stale', rows: [row({ unit: 'bess' })] }, 'bess')).toBeNull()
     expect(rowForUnit(undefined, 'bess')).toBeNull()
+  })
+})
+
+describe('noteLines', () => {
+  it('maps exactly these engine notes (gridspine control_strategy NOTE_PLL, NOTE_NO_RERUN, NOTE_LOAD, LABEL)', () => {
+    expect(Object.keys(NOTE_WORDS).sort()).toEqual([
+      'PLL and current-loop tuning must be stable at this ESCR; vendor to confirm',
+      'load converter, not a grid-forming source; not screened',
+      'remote GFM not credited (no rerun); same-bus GFM credited at k_gfm_min',
+      'screening; confirm in EMT/RMS',
+    ])
+  })
+
+  it('reads each full engine note in words and drops the load note and the screening label', () => {
+    const pll = 'PLL and current-loop tuning must be stable at this ESCR; vendor to confirm'
+    expect(noteLines(`${pll}; screening; confirm in EMT/RMS`)).toEqual([
+      'The PLL and current-loop tuning must be stable at this grid strength. The vendor confirms it.',
+    ])
+    expect(noteLines('load converter, not a grid-forming source; not screened; screening; confirm in EMT/RMS'))
+      .toEqual([])
+    expect(noteLines('remote GFM not credited (no rerun); same-bus GFM credited at k_gfm_min')).toEqual([
+      'A grid-forming unit at another bus is not counted, since the study did not re-run. ' +
+        'One at the same bus counts at its guaranteed minimum fault current.',
+    ])
+  })
+
+  it('shows an unmapped note as it comes, between mapped ones', () => {
+    expect(noteLines('EMT study required before any GFL connection; screening; confirm in EMT/RMS'))
+      .toEqual(['EMT study required before any GFL connection'])
+    expect(noteLines('')).toEqual([])
   })
 })

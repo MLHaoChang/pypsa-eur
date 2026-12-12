@@ -66,6 +66,41 @@ function bandAt(row: ControlStrategyRow): string {
 /** What the proposal says about one unit, without its name; the mode is its own sentence:
  *  "grid-forming (droop). Grid strength at its bus goes from 2.4 to 3.4 when it is grid-forming."
  *  The panel prefixes the unit's name; the Controls block "Proposed: ". */
+/** The engine's per-unit notes (gridspine/static/control_strategy.py NOTE_* and LABEL, joined with
+ *  "; ") in plain words, keyed by the full engine note. null drops a note the screen already says
+ *  (the screening line, the unit's mode). A note not listed here shows as the engine wrote it. */
+export const NOTE_WORDS: Record<string, string | null> = {
+  'PLL and current-loop tuning must be stable at this ESCR; vendor to confirm':
+    'The PLL and current-loop tuning must be stable at this grid strength. The vendor confirms it.',
+  'remote GFM not credited (no rerun); same-bus GFM credited at k_gfm_min':
+    'A grid-forming unit at another bus is not counted, since the study did not re-run. ' +
+    'One at the same bus counts at its guaranteed minimum fault current.',
+  'load converter, not a grid-forming source; not screened': null,
+  'screening; confirm in EMT/RMS': null,
+}
+
+/** A unit's engine note as lines: each full engine note found (they may hold "; " themselves) in
+ *  its words, dropped ones left out; any other "; "-separated part as it comes. */
+export function noteLines(note: string): string[] {
+  const keys = Object.keys(NOTE_WORDS).sort((a, b) => b.length - a.length)
+  const out: string[] = []
+  let rest = note
+  while (rest) {
+    const key = keys.find(k => rest === k || rest.startsWith(`${k}; `))
+    if (key !== undefined) {
+      const words = NOTE_WORDS[key]
+      if (words) out.push(words)
+      rest = rest.slice(key.length + 2)
+      continue
+    }
+    const cut = rest.indexOf('; ')
+    const part = (cut < 0 ? rest : rest.slice(0, cut)).trim()
+    if (part) out.push(part)
+    rest = cut < 0 ? '' : rest.slice(cut + 2)
+  }
+  return out
+}
+
 export function controlStrategyWords(row: ControlStrategyRow, escrEff: Record<string, number | null> = {}): string {
   const mode = modeWords(row.mode)
   if (row.mode === 'load') return `${mode}, so it is not screened here.`
