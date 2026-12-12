@@ -34,6 +34,20 @@ describe('FieldDrawer', () => {
     expect(screen.queryByTestId('field-drawer')).toBeNull()
   })
 
+  it('"Also in Expert ›" focuses the field once the cold Expert form has drawn it', async () => {
+    render(<FieldDrawer>{() => <p>editor</p>}</FieldDrawer>)
+    act(() => openFlowTargetInPlace(target))
+    HTMLElement.prototype.scrollIntoView = () => {}
+    fireEvent.click(screen.getByTestId('field-drawer-expert'))
+    // The form arrives after the click, as a freshly opened edit form does.
+    const wrap = document.createElement('div')
+    wrap.dataset.field = 'p_nom'
+    wrap.innerHTML = '<input id="late-p-nom" />'
+    document.body.appendChild(wrap)
+    await waitFor(() => expect(document.activeElement?.id).toBe('late-p-nom'))
+    wrap.remove()
+  })
+
   it('"Also in Expert ›" opens the same asset in Expert on click, and Back returns to the drawer', () => {
     render(<FieldDrawer>{() => <p>editor</p>}</FieldDrawer>)
     act(() => openFlowTargetInPlace(target))

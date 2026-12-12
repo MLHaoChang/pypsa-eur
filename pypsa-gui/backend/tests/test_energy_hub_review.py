@@ -140,6 +140,22 @@ def test_dominant_mode_dtc_unserved_levers_and_caveats():
 # ── tools ───────────────────────────────────────────────────────────────────
 
 
+def test_levers_best_option_skips_a_row_the_pack_does_not_permit():
+    """Te 49: the cheapest import_cap row sits above the connection's
+    rating, so the finding names the cheapest permitted row instead."""
+    rep = _report()
+    rep["sections"]["levers"] = {"status": "ok", "payload": {"options": [
+        {"kind": "import_cap", "value": 30, "unit": "MW", "status": "ok",
+         "cost_at_target_eur": 40e6, "meets_target": True, "exceeds_pack_cap": False},
+        {"kind": "import_cap", "value": 40, "unit": "MW", "status": "ok",
+         "cost_at_target_eur": 35e6, "meets_target": True, "exceeds_pack_cap": False},
+        {"kind": "import_cap", "value": 50, "unit": "MW", "status": "ok",
+         "cost_at_target_eur": 31.8e6, "meets_target": True, "exceeds_pack_cap": True}]}}
+    best = _by_id(review_report(rep, RECORD), "levers_best_option")
+    assert best["evidence"]["value"] == 40
+    assert best["evidence"]["spread_eur"] == pytest.approx(5e6)
+
+
 def test_tool_tiers_and_no_data(install_network):
     assert chat_service._safety_tier_for("review_eh_study") == "read"
     assert chat_service._safety_tier_for("get_feature_guide") == "read"

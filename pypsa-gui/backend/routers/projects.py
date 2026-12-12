@@ -4860,7 +4860,8 @@ def _delete_project_db(db, user, name: str, cascade: bool) -> dict:
     for t in [project, *child_projects]:
         t_ctx = PyPSAService.get_context(project_registry.registry_key(t))
         if t_ctx is not None:
-            PyPSAService.refuse_if_study_running(f"delete '{t.name}'", ctx=t_ctx)
+            PyPSAService.refuse_if_study_running(
+                "delete the project", ctx=t_ctx, swap=False, where=f"“{t.name}”")
 
     deleted: list[str] = []
     failed: list[str] = []

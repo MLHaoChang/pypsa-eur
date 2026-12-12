@@ -64,6 +64,7 @@ import { GRID_CODE_CHANGED } from '../components/gridReadiness/GridReadinessScor
 import CampusIslandSection, { ISLAND_REPORT_KEY, openCampusFile } from './CampusIslandSection'
 import DcArchitectureSection from './DcArchitectureSection'
 import { DcBackupArchFields } from './hubDesign/cards/DcSetupFields'
+import { DcCoolingPlantSection } from './hubDesign/cards/DcCoolingPlant'
 import DcBackupSection from './DcBackupSection'
 import SwitchgearRatingTable from './SwitchgearRatingTable'
 import CampusLibrarySection from './CampusLibrarySection'
@@ -274,6 +275,7 @@ function CampusView({ name, part }: { name: string; part: CampusPart }) {
           onProfilesChanged={() => qc.invalidateQueries({ queryKey: CAMPUS_KEY(name) })}
         />
         <CampusLibrarySection name={name} onChanged={() => qc.invalidateQueries({ queryKey: CAMPUS_KEY(name) })} />
+        <DcCoolingPlantSection />
       </>)}
       {part === 'study' && (<>
         {state.data.campus_yaml ? (

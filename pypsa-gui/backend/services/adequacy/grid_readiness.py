@@ -333,7 +333,7 @@ def _scr_rows(inp: _Inputs) -> list[dict]:
                         "assumed, not a grid-code value"),
                 section="connection", target=target)
     if inp.n is None:
-        return [_row("scr", "Short-circuit ratio at the PoC", project_value=None,
+        return [_row("scr", "Short-circuit ratio at the connection point", project_value=None,
                      verdict="unknown", assumed=True, note="The project has no saved network",
                      **base)]
     arch = _arch_offer(inp)
@@ -344,7 +344,7 @@ def _scr_rows(inp: _Inputs) -> list[dict]:
     if payload is None or payload.get("min_scr") is None:
         from services.adequacy.scr_gate import unattributed_converters
         off = unattributed_converters(inp.n, behind)
-        return [_row("scr", "Short-circuit ratio at the PoC", project_value=None,
+        return [_row("scr", "Short-circuit ratio at the connection point", project_value=None,
                      verdict="unknown", assumed=True,
                      note=("No short-circuit level and inverter capacity at every point of connection, "
                            "so the SCR is not known: enter the fault level and, where the network has no "
@@ -365,7 +365,7 @@ def _scr_rows(inp: _Inputs) -> list[dict]:
     capped = [r for r in payload["buses"] if r["bus"] in payload.get("capped_pocs", ())]
     others = "".join(f". At {r['bus']} (SCR {r['scr']:.4g}): {_capacity_words(r, label)}"
                      for r in capped if r is not low)
-    return [_row("scr", "Short-circuit ratio at the PoC", project_value=round(payload["min_scr"], 3),
+    return [_row("scr", "Short-circuit ratio at the connection point", project_value=round(payload["min_scr"], 3),
                  verdict=verdict, assumed=True,
                  note=(f"Lowest SCR, at {payload['min_bus']}: fault level over inverter-based capacity "
                        f"(MVA){extra}; " + ("fault level assumed" if fault_assumed

@@ -38,7 +38,7 @@ const DATA: GridReadiness = {
       limit: 4, unit: 'MW/min', project_value: 1404, verdict: 'fail',
       source: 'template ledger (assumed): 10 % of the connection per minute',
       note: 'before UPS/BESS smoothing (DC 03)', target: target('connection', 'Link', 'grid_import', 'connection_ramp') }),
-    row({ id: 'scr', requirement: 'Short-circuit ratio at the PoC', limit: 3, unit: 'SCR', project_value: 8.3,
+    row({ id: 'scr', requirement: 'Short-circuit ratio at the connection point', limit: 3, unit: 'SCR', project_value: 8.3,
       verdict: 'pass', target: target('connection', 'Bus', 'grid', 'eh_sk_mva') }),
     row({ id: 'reactive_range', requirement: 'Reactive power range at the PoC', verdict: 'warn',
       section: 'assets', target: target('assets', null, null, 'control') }),
@@ -168,7 +168,7 @@ describe('GridReadinessScorecard', () => {
       fieldWords={withLedgerWords([{ field: 'eh_sk_mva', label: 'Fault level at the connection point' }])} />)
     expect(screen.queryByTestId('gr-jump-ramp_rate')).toBeNull()
     await user.click(screen.getByTestId('gr-ask-scr'))
-    expect(useChatStore.getState().composerSeed).toContain('Short-circuit ratio at the PoC')
+    expect(useChatStore.getState().composerSeed).toContain('Short-circuit ratio at the connection point')
     expect(useChatStore.getState().composerSeed).not.toContain('can you do it for me')
     await user.click(screen.getByTestId('gr-ask-lole'))
     expect(useChatStore.getState().composerSeed)
@@ -202,9 +202,9 @@ describe('GridReadinessScorecard', () => {
   it('names each row button for a screen reader, and keeps open rows per mode', async () => {
     const user = userEvent.setup()
     const { unmount } = render(<GridReadinessScorecard data={DATA} mode="guided" />)
-    expect(screen.getByRole('button', { name: 'Ask the assistant about Short-circuit ratio at the PoC' }))
+    expect(screen.getByRole('button', { name: 'Ask the assistant about Short-circuit ratio at the connection point' }))
       .toBeTruthy()
-    await user.click(screen.getByRole('button', { name: 'Show the source of Short-circuit ratio at the PoC' }))
+    await user.click(screen.getByRole('button', { name: 'Show the source of Short-circuit ratio at the connection point' }))
     expect(screen.getByTestId('gr-detail-scr')).toBeTruthy()
     unmount()
     render(<GridReadinessScorecard data={DATA} mode="expert" />)
