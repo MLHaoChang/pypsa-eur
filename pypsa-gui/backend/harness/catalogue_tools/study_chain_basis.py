@@ -18,7 +18,7 @@ from __future__ import annotations
 
 from harness.catalogue_base import _t
 
-ORDER = 2026121203
+ORDER = 2026121204
 
 # Copies (schema fragments import only catalogue_base) that
 # `tests/test_dc_study_basis_write_tools.py` pins equal, in order, to their
