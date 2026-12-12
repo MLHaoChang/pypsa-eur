@@ -3,7 +3,7 @@
 
 # Study runner follow-ups from te 12(b)
 
-Status: ready-for-agent
+Status: done
 Model: claude-opus-5-5
 Review: GK A
 Blocked by: none
@@ -83,3 +83,5 @@ T5. `aborting` reads `stop_event.is_set()` on the live record. A record with no 
 T6. Route rows: route chat disposition (not-via-chat, with your reason), route-parity declaration, golden route surface, write_surface_lock_policy (read, no lock) and project-route ACL policy (say whether a viewer may read it; the abort it leads to is a write). Run test_route_chat_disposition, test_project_route_acl_policy, test_write_surface_lock_policy, test_golden_coverage, test_viewer_role_gate and `assistant_route_parity.py --check` at the trial merge.
 T7. Frontend: `stopRunningStudy` tests cover idle (no abort called), each key (the right path called), an abort that fails or times out (the switch or delete does not proceed silently), and `aborting=true` on entry (it waits, with no second abort).
 T8. Mutants: one per part of the route (key read, label, aborting, project scoping, error path), the map lookup, the wait loop's exit and timeout, and each call site (switch, delete). List the survivors in the body.
+
+Done (2026-12-12): item 1 (P1) in #2663, item 2 (P2–P6) in #2671, item 3 (stop a running study) in #2674. Follow-ups: 85 (sizing on study_basis), 86 (verdict names an engine key), 87 ("Check risks" second start), 88 (restore chip and withheld verdict name only what happened).
