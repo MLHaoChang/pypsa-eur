@@ -32,6 +32,7 @@ from services.project_context import (
     STUDY_LABELS,
     record_is_running,
 )
+from services.adequacy.private_study import FRESHNESS_KEY, FRESHNESS_STUDY_BASIS
 from services.pypsa_service import PyPSAService
 
 # The keys under the active project's solver state that hold a long-running
@@ -187,7 +188,12 @@ def edited_since(record, *, revision: int | None = None) -> bool | None:
 
     An EH study record also reads True when a solve sidecar it read (the
     island config, the DC spec, …) has changed since it started, and None
-    when it carries no basis to tell (template-e2e 59 G1).
+    when it carries no basis to tell (template-e2e 59 G1). So does any
+    finished record marked as carrying that basis (``freshness_basis:
+    "study_basis"``: the margin, coupling, frontier, FMEA-sweep and MC
+    studies, template-e2e 59 (2)); an unmarked record reads by its revision
+    alone, and a front record (byte digests, no marker) never meets this
+    check.
     """
     if not isinstance(record, dict):
         return None
@@ -203,7 +209,11 @@ def edited_since(record, *, revision: int | None = None) -> bool | None:
         return True
     # The study record itself, not a campaign log entry of the same study
     # (`campaign.record_entry`), which carries no report and no basis.
-    if record.get("study") == "eh_study" and "report" in record:
+    if record.get("study") == "eh_study":
+        if "report" in record:
+            return _eh_sidecars_changed(record)
+        return False
+    if record.get(FRESHNESS_KEY) == FRESHNESS_STUDY_BASIS:
         return _eh_sidecars_changed(record)
     return False
 

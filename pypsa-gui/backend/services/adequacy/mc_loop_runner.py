@@ -17,6 +17,7 @@ from pydantic import BaseModel as _BaseModel
 from models.schemas import Finite as _Finite
 from services.pypsa_service import PyPSAService
 from services.adequacy.link_supply import nothing_to_sample
+from services.adequacy.private_study import FRESHNESS_KEY, FRESHNESS_STUDY_BASIS
 
 logger = logging.getLogger("pypsa_gui.results")
 
@@ -145,6 +146,13 @@ def start_mc(
         # LC-37: the edit counter of the network this snapshot reads, as the
         # EH study keeps it; `edited_since_study` compares it.
         network_revision = dirty_state.revision()
+        # template-e2e 59 (2): and the solve sidecars this network goes with,
+        # snapshotted in the same hold, as the freshness basis the record
+        # carries (`study_state.edited_since`); the snapshot itself is not
+        # needed past the hold.
+        project_dir = getattr(PyPSAService.get_active_context(),
+                              "storage_dir", None)
+        sidecar_basis = _sidecar_basis(project_dir)
         vre_names = [nm for kind, nm in assets if kind == "vre"]
         # Walkthrough asset-investment 01: the goal's LOLE on this horizon,
         # by the loops' one conversion, for the verdict the result carries.
@@ -262,6 +270,9 @@ def start_mc(
     record: dict = {"status": "running", "result": None, "error": None,
                     "goal_sources": goal_sources,
                     "network_revision": network_revision,
+                    "project_dir": project_dir,
+                    "sidecar_digests": sidecar_basis,
+                    FRESHNESS_KEY: FRESHNESS_STUDY_BASIS,
                     "started_at": time.time(), "thread": None,
                     "stop_event": stop_event}
 
@@ -412,6 +423,22 @@ def start_mc(
     return {"status": "running", "draws": draws, "seed": seed, "goal_sources": goal_sources,
             "cov_target": cov_target, "elcc_assets": len(assets),
             "elcc_portfolio": want_portfolio}
+
+
+def _sidecar_basis(project_dir) -> dict | None:
+    """The `front_runner.study_basis` of a snapshot of ``project_dir``'s solve
+    sidecars (None for an unsaved project); the snapshot is removed."""
+    import shutil
+
+    from services.adequacy import front_runner
+
+    snap, _digests = front_runner._snapshot_sidecars(project_dir)
+    if not snap:
+        return None
+    try:
+        return front_runner.study_basis(snap)
+    finally:
+        shutil.rmtree(snap, ignore_errors=True)
 
 
 def _goal_block(metrics: dict, target: dict, target_horizon) -> dict | None:
