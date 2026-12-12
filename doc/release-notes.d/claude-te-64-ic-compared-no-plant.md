@@ -1,0 +1,1 @@
+* Fix(pypsa-gui): The investment case of a plant with no load (the Renewables IPP) now reads "Compared with: no plant." in Guided, Expert, the report and the workbook, instead of naming an energy bill the plant does not have; the analytic "Compared with" line no longer joins two sentences with "; ".

@@ -2587,6 +2587,10 @@ def _build_finance_case(n, cfg, fin, *, result_df, lost_load=None,
             cf_lines, avoided, cf_hash = _counterfactual(n, cfg, parsed, sides, inputs, vf,
                                                          accs, actual, owned, contracts,
                                                          lost_load, base_year, flags, fin=fin)
+        # A plant with no site load has no energy bill: it is compared with no plant
+        # (owner decision TRIAGE-1201, template-e2e 64).
+        if not _site_loads(n, parsed, sides):
+            flags.append("counterfactual_no_plant")
 
     # Grid-to-process 11: the lost product behind the `lost_production` lines,
     # on both sides of a site-today comparison.

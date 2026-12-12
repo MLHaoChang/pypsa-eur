@@ -23,8 +23,9 @@ const openSiteConnection = vi.fn()
 vi.mock('../../economics/SiteConnectionLink', () => ({ openSiteConnection: () => openSiteConnection() }))
 
 const api = vi.mocked(financeApi)
-const study = vi.hoisted(() => ({ hasStudy: false }))
-vi.mock('../../../hooks/useVerdictStudyEntry', () => ({ useVerdictStudyEntry: () => ({ hasStudy: study.hasStudy }) }))
+const study = vi.hoisted(() => ({ hasStudy: false, noLoad: false }))
+vi.mock('../../../hooks/useVerdictStudyEntry', () => ({ useVerdictStudyEntry: () => ({ hasStudy: study.hasStudy }),
+                                                       useNoLoadPlant: () => study.noLoad }))
 
 const reportWith = (payload: Record<string, unknown>) =>
   ({ sections: { project: { payload } } }) as unknown as InvestmentCaseReportPayload
@@ -50,7 +51,23 @@ describe('what the case compares (F3)', () => {
     expect(comparedLine(reportWith({ has_counterfactual: true,
       counterfactual: { present: true, counterfactual_basis: 'analytic', basis: 'engine words' } })))
       .toBe("Compared with: the same site's energy bill and connection costs without the owner's new "
-            + 'equipment. Existing equipment runs as it did; it is not re-planned.')
+            + 'equipment. Existing equipment runs as it did and is not re-planned.')
+  })
+  it('a plant with no load is compared with no plant, without an energy bill (TRIAGE-1201)', () => {
+    for (const basis of ['analytic', 'site_today']) {
+      const cf = { present: true, counterfactual_basis: basis, basis: 'engine words' }
+      expect(comparedLine(reportWith({ counterfactual: { ...cf, no_plant: true } }))).toBe('Compared with: no plant.')
+      // A report stored before the report named it: the registry's no_load says the same.
+      expect(comparedLine(reportWith({ counterfactual: cf }), true)).toBe('Compared with: no plant.')
+    }
+    // No counterfactual at all stays "not compared", as the report says.
+    expect(comparedLine(reportWith({ has_counterfactual: false }), true)).toMatch(/^Not compared/)
+  })
+  it('no line joins two sentences with "; "', () => {
+    for (const basis of ['analytic', 'site_today']) {
+      expect(comparedLine(reportWith({ counterfactual: { present: true, counterfactual_basis: basis } })))
+        .not.toContain('; ')
+    }
   })
   it('another or an unknown basis falls to the first sentence; the engine text never shows', () => {
     for (const basis of ['site_today', 'something_new', undefined]) {
@@ -286,5 +303,15 @@ describe('InvestmentCaseRunPanel', () => {
     renderPanel('guided', reportWith({ counterfactual: { present: true, counterfactual_basis: 'analytic' } }))
     expect((await screen.findByTestId('ic-compared')).textContent).toMatch(/not re-planned\.$/)
     expect(screen.queryByTestId('ic-not-run')).toBeNull()
+  })
+  it('a no-load plant reads "Compared with: no plant." in both modes (TRIAGE-1201)', async () => {
+    study.noLoad = true
+    try {
+      for (const mode of ['guided', 'expert'] as const) {
+        renderPanel(mode, reportWith({ counterfactual: { present: true, counterfactual_basis: 'analytic' } }))
+        expect((await screen.findByTestId('ic-compared')).textContent).toBe('Compared with: no plant.')
+        cleanup()
+      }
+    } finally { study.noLoad = false }
   })
 })

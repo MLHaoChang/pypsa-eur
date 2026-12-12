@@ -49,7 +49,9 @@ export function couldNotFinish(mode: 'guided' | 'expert', detail: string | null,
 }
 
 const COMPARED = "Compared with: the same site's energy bill and connection costs without the owner's new equipment."
-const NOT_RE_PLANNED = 'Existing equipment runs as it did; it is not re-planned.'
+const NOT_RE_PLANNED = 'Existing equipment runs as it did and is not re-planned.'
+/** A plant with no load has no energy bill to compare with (TRIAGE-1201, template-e2e 64). */
+const NO_PLANT = 'Compared with: no plant.'
 const NOT_COMPARED = "Not compared with anything. This is the design's own cash flow, not a saving against today."
 
 
@@ -57,12 +59,15 @@ const NOT_COMPARED = "Not compared with anything. This is the design's own cash 
  *  counterfactual basis (backend: services/finance/case.py, the
  *  `counterfactual` supply cost — the same site's bill, commodity and
  *  connection lines without the owner's investable assets; report.py names
- *  the basis `analytic` or `site_today`). The engine's sentence is never shown. */
-export function comparedLine(report: InvestmentCaseReportPayload): string {
+ *  the basis `analytic` or `site_today`). The engine's sentence is never shown.
+ *  A plant with no load (the report's `no_plant`, or the registry's `no_load`
+ *  for a report stored before it) is compared with no plant. */
+export function comparedLine(report: InvestmentCaseReportPayload, noLoad = false): string {
   const payload = report.sections?.project?.payload
   const p = isObj(payload) ? payload : {}
   const cf = isObj(p.counterfactual) ? p.counterfactual : null
   if (hasNoCounterfactual(report)) return NOT_COMPARED
+  if (noLoad || cf?.no_plant === true) return NO_PLANT
   const basis = typeof cf?.counterfactual_basis === 'string' ? cf.counterfactual_basis : null
   return basis === 'analytic' ? `${COMPARED} ${NOT_RE_PLANNED}` : COMPARED
 }
