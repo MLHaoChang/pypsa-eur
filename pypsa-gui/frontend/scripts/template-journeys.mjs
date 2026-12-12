@@ -282,7 +282,7 @@ async function journey(t) {
     }
     await L.step(ctx, 'section 1 reads incomplete without a location, Run is blocked and the readiness line opens the Latitude/Longitude drawer', async () => {
       await L.goSection(ctx, 'Project & site')
-      assert.match(await page.getByTestId('section-state-site').innerText(), /incomplete/i)
+      assert.equal(await page.getByTestId('section-state-project').getAttribute('data-state'), 'incomplete')
       await L.goSection(ctx, 'Readiness and run')
       assert.ok(await page.getByTestId('hub-run-start').isDisabled(), 'Run is not blocked')
       await L.shot(ctx, 'readiness-link')
