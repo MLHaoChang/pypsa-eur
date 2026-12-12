@@ -47,15 +47,17 @@ def _takes_project() -> bool:
 
 MASTER = {
     None: {
-        # moved by #2600: THD limit clause wording
-        "scorecard": "5f0c7c5aeced46412adba905200d381dcf8d5e98c3bad374f13fcd5015482834",
-        # moved by #2600: THD limit clause wording
-        "chapter": "5c71520994232c3eac0f5114b9bb82fb4d9646520234278d1ad87f92bdff503b",
+        # moved by #2600 (THD limit clause wording) and #2591 (SCR text "at the PoC" -> "at the connection point")
+        "scorecard": "93b26c91bbacf2408d2e03984ef0ffaef4fc592b7ca1f98615589e36640715f7",
+        # moved by #2600 (THD limit clause wording) and #2591 (SCR text "at the PoC" -> "at the connection point")
+        "chapter": "b85ab70baeeb723b6be302d96c630186dcf4ed1ca65eee5c78a444bfafda0970",
         "settings": "94c9abea905204f610365f212c1c2a80f2ab3578520fd460813fe1ab5e64b67f",
     },
     "us_ieee2800_nerc": {
-        "scorecard": "64edfb47ba43f4278dd50a38a1148b071d72ed73d5558f61734ef393fc0b0a92",
-        "chapter": "d26fae7917be3baf4fcd01d9ed57acf59eec589f30d9f153167caf3416b74cab",
+        # moved by #2591: SCR requirement text "at the PoC" -> "at the connection point"
+        "scorecard": "13aed51814991fbdbdf80e7cb4538789523211cf734e6e4a97d215f49bf12147",
+        # moved by #2591: SCR requirement text "at the PoC" -> "at the connection point"
+        "chapter": "f6ce5f70ec1c97bb2252c2de14e343a1de87e739c03fbc0a38c32508b6804705",
         "settings": "94c9abea905204f610365f212c1c2a80f2ab3578520fd460813fe1ab5e64b67f",
     },
 }

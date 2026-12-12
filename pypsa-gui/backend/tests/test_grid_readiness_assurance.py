@@ -148,7 +148,7 @@ def test_a_checked_answer_states_counts_and_a_line_per_row(hub, checked):
     answer = checked.client.get("/api/chat/answers/" + record["answer_id"]).json()
     assert {b["metric"]: b["value"] for b in answer["blocks"]} == values
     text = public_text(frames)
-    assert "from the project's saved network" in text and "Short-circuit ratio at the PoC" in text
+    assert "from the project's saved network" in text and "Short-circuit ratio at the connection point" in text
 
 
 def test_unsaved_edits_are_said(hub, checked):
