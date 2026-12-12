@@ -224,7 +224,7 @@ export function FrontierPanel({ goalMwh }: {
                 onClick={() => abort.mutate()}
                 data-testid="frontier-abort"
                 className="inline-flex items-center gap-1 px-2 py-1 border border-border rounded text-[10px] text-muted hover:border-danger hover:text-danger"
-                title="Stops between targets — the solve already in flight finishes, the points swept so far are kept; your network is not touched."
+                title="Stops between targets — the solve already in flight finishes, the points swept so far are kept. Your network is not touched."
               >
                 <Square size={9} /> Abort
               </button>

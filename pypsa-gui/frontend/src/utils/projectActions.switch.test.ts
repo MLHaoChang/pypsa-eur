@@ -209,11 +209,17 @@ describe('switchToProject with a planning → dynamics study', () => {
 describe('switchToProject and the hub-design queries (A6)', () => {
   it("A's eh_study / eh_review / fmea_modes go inactive; B's are fetched once each", async () => {
     const { createElement } = await import('react')
-    const { QueryClient, QueryClientProvider } = await import('@tanstack/react-query')
+    const { QueryClient, QueryClientProvider, useQuery } = await import('@tanstack/react-query')
     const { renderHook, waitFor } = await import('@testing-library/react')
     const { useHubStudy, useHubReview } = await import('../pages/hubDesign/useHubData')
-    const { useLiveStudyRunning } = await import('../hooks/useLiveStudyRunning')
     const { nk } = await import('./queryKeys')
+    // A project-keyed risk-table observer, as FmeaTab and the Improve card
+    // keep one (the retired A1-FE probe used to stand in for them here).
+    const useModes = () => {
+      const project = useUIStore(s => s.currentProject)
+      return useQuery({ queryKey: nk(project, 'results', 'fmea_modes'),
+        queryFn: () => getFmeaModes(), enabled: !!project })
+    }
 
     useUIStore.setState({ currentProject: 'A' })
     const per = (p: string | null) => p === 'A'
@@ -227,7 +233,7 @@ describe('switchToProject and the hub-design queries (A6)', () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     const wrapper = ({ children }: { children: React.ReactNode }) =>
       createElement(QueryClientProvider, { client }, children)
-    renderHook(() => ({ study: useHubStudy(), review: useHubReview(true), live: useLiveStudyRunning() }),
+    renderHook(() => ({ study: useHubStudy(), review: useHubReview(true), modes: useModes() }),
       { wrapper })
     await waitFor(() => expect(client.getQueryData(nk('A', 'results', 'fmea_modes'))).toBeTruthy())
     await waitFor(() => expect(client.getQueryData(nk('A', 'results', 'eh_review'))).toBeTruthy())

@@ -10,7 +10,6 @@ import { ExternalLink, ShieldAlert } from 'lucide-react'
 import { resultsApi, type EhReviewFinding } from '../../../api/simulation'
 import { fmeaModesRefetchInterval, useStartFmeaSweep } from '../../../hooks/useStartFmeaSweep'
 import { useStudyFinishedInvalidation } from '../../../hooks/useStudyFinishedInvalidation'
-import { LIVE_STUDY_EDIT, useLiveStudyRunning } from '../../../hooks/useLiveStudyRunning'
 import { useUIStore } from '../../../store/uiStore'
 import { nk } from '../../../utils/queryKeys'
 import { studyHasResults } from '../flow'
@@ -47,7 +46,10 @@ function OpenInExpert({ f, plan }: { f: EhReviewFinding; plan: ImprovePlan }) {
   )
 }
 
-function Finding({ f, liveStudy }: { f: EhReviewFinding; liveStudy: boolean }) {
+/** The one line beside a running risk check (template-e2e 59 (2)). */
+export const RISK_CHECK_EDIT_NOTE = "An edit now puts this risk check's result out of date."
+
+function Finding({ f }: { f: EhReviewFinding }) {
   const [why, setWhy] = useState(false)
   const { archetype } = useReliabilityGoal()
   const plan = improvePlan(f, archetype)
@@ -97,8 +99,7 @@ function Finding({ f, liveStudy }: { f: EhReviewFinding; liveStudy: boolean }) {
         </button>
         <OpenInExpert f={f} plan={plan} />
         {doTexts.length > 0 && (
-          <DelegateButton testId={`hub-improve-do-${f.id}`} text={doTexts} display={doLabels}
-            disabled={liveStudy} disabledTitle={LIVE_STUDY_EDIT} />
+          <DelegateButton testId={`hub-improve-do-${f.id}`} text={doTexts} display={doLabels} />
         )}
         <AskButton testId={`hub-improve-ask-${f.id}`} text={askText(f)} label="Ask" />
       </div>
@@ -136,7 +137,6 @@ export function ImproveCard() {
   const { template } = useHubTemplate()
   const { archetype } = useReliabilityGoal()
   const sweep = useStartFmeaSweep()
-  const liveStudy = useLiveStudyRunning()
   // P26: follow a sweep started here on FmeaTab's own query and options, so
   // /simulation/status is re-read when it ends (its closing re-solve leaves
   // fresh dispatch). FmeaTab does this only while it is open.
@@ -186,7 +186,7 @@ export function ImproveCard() {
         </p>
       ) : (
         <ul data-testid="hub-improve-list" className="flex flex-col gap-2">
-          {findings.map(f => <Finding key={f.id} f={f} liveStudy={liveStudy} />)}
+          {findings.map(f => <Finding key={f.id} f={f} />)}
         </ul>
       )}
       {cheaper && (
@@ -215,6 +215,13 @@ export function ImproveCard() {
           <p data-testid="hub-improve-fmea-started" className="text-muted">
             Started: the check runs in the background; the risk table fills in as it goes.
             {sweepRunning && ` Running for ${sweepElapsed}.`}
+          </p>
+        )}
+        {/* template-e2e 59 (2): the check runs on a copy, so edits are
+            allowed; the one line says what an edit does to its result. */}
+        {sweepRunning && (
+          <p data-testid="hub-improve-fmea-edit-note" className="text-[11px] text-muted">
+            {RISK_CHECK_EDIT_NOTE}
           </p>
         )}
         <div data-testid="hub-improve-stress-row" className="flex flex-wrap items-center gap-2">

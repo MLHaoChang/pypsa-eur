@@ -254,12 +254,12 @@ export function restoreSentence(
       + `solver settings (${lever.field} = ${v}) and your network is re-solved `
       + 'at that value, so the network you are left holding IS the plan '
       + 'the verdict is about. Applied only on a met verdict, and only if the '
-      + 'network was not edited during the run — anything else leaves your '
+      + 'network was not edited during the run. Anything else leaves your '
       + 'network unchanged.'
   }
   return 'Leave your settings alone: the study runs on a copy, so your original '
-    + 'network is left unchanged and is NOT the certified plan '
-    + `— to keep that plan, set ${lever.field} = ${v} and re-solve.`
+    + 'network is left unchanged and does not hold the certified plan. '
+    + `To keep that plan, set ${lever.field} = ${v} and re-solve.`
 }
 
 /**
@@ -274,11 +274,11 @@ export function restoredWord(
 ): string {
   const word = payload.base_restore_status ?? ''
   if (word.startsWith('not_needed')) {
-    return 'your network is unchanged (the study ran on a copy)'
+    return 'Your network is unchanged: the study ran on a copy.'
   }
   if (word.startsWith('withheld')) {
-    return 'final not applied — your network was edited during the run, so '
-      + 'nothing was written or re-solved'
+    return 'Final not applied: your network was edited during the run, so '
+      + 'nothing was written or re-solved.'
   }
   return `restored (${payload.restore})`
 }
@@ -420,7 +420,7 @@ export function LoopPanel() {
                 onClick={() => abort.mutate()}
                 data-testid="loop-abort"
                 className="inline-flex items-center gap-1 px-2 py-1 border border-border rounded text-[10px] text-muted hover:border-danger hover:text-danger"
-                title="Stops between iterates — the iterate already in flight finishes; your network is not touched."
+                title="Stops between iterates — the iterate already in flight finishes. Your network is not touched."
               >
                 <Square size={9} /> Abort
               </button>

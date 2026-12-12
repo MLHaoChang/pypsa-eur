@@ -208,6 +208,23 @@ it('shows the sweep as running and surfaces its error', async () => {
   expect(await screen.findByText(/exceeds the sweep budget of 20/)).toBeTruthy()
 })
 
+// template-e2e 59 (2): the sweep runs on a copy, so an edit during it is
+// allowed; once it finishes, its rows read "Out of date" through ResultState
+// when the backend says the project changed since it started.
+it('a finished sweep edited since reads Out of date; a current one does not', async () => {
+  vi.mocked(resultsApi.getFmeaModes).mockResolvedValue({
+    per_mode: [COMPUTED], source: 'live', sweep_status: 'done', edited_since_sweep: true })
+  renderTab()
+  const box = await screen.findByTestId('fmea-sweep-out-of-date')
+  expect(box.textContent).toContain('Out of date')
+  cleanup()
+  vi.mocked(resultsApi.getFmeaModes).mockResolvedValue({
+    per_mode: [COMPUTED], source: 'live', sweep_status: 'done', edited_since_sweep: false })
+  renderTab()
+  await screen.findByText('g1')
+  expect(screen.queryByTestId('fmea-sweep-out-of-date')).toBeNull()
+})
+
 // Whole-branch review, M11: a refused sweep start showed axios' generic
 // "Request failed with status code 409" beside the interceptor's real detail;
 // the toast now carries the backend's own sentence, as the other panels do.

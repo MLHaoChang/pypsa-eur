@@ -269,7 +269,7 @@ export function MarginLoopPanel() {
                 onClick={() => abort.mutate()}
                 data-testid="margin-loop-abort"
                 className="inline-flex items-center gap-1 px-2 py-1 border border-border rounded text-[10px] text-muted hover:border-danger hover:text-danger"
-                title="Stops between iterates — the iterate already in flight finishes; your network is not touched."
+                title="Stops between iterates — the iterate already in flight finishes. Your network is not touched."
               >
                 <Square size={9} /> Abort
               </button>

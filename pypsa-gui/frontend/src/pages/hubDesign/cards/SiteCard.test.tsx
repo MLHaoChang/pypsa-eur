@@ -285,44 +285,19 @@ describe('SiteCard next step', () => {
   })
 })
 
-// A1-FE (deferred spec 2026-09-28 §2.4): while an FMEA sweep re-solves the
-// live network, P27a's backend refuses every edit (409 `study_in_flight`). The
-// Site card's "Fix with the assistant" buttons — and its footer's "Let the
-// assistant do this", which fixes the gaps — are disabled with one plain
-// sentence instead of sending requests the backend will refuse.
-describe('SiteCard while a risk check runs (A1-FE)', () => {
-  const LIVE = 'A risk check is running: wait for it to finish or abort it before changing the network.'
-  const gaps = () => vi.mocked(resultsApi.getEhReadiness).mockResolvedValue(readiness({
-    import: { rule: 'eh_role', links: [], applied: false }, import_p_nom_mw: null,
-  }))
-
-  it('fix buttons disabled with the sentence while the sweep runs; enabled after', async () => {
-    gaps()
+// template-e2e 59 (2), UX: the risk check runs on a copy of the network, so
+// the Site card no longer waits for it (the A1-FE gate is retired): its fix
+// buttons stay enabled and there is no note, whatever the sweep is doing.
+describe('SiteCard while a risk check runs (gate retired)', () => {
+  it('keeps the fix buttons and the footer enabled while a sweep runs', async () => {
+    vi.mocked(resultsApi.getEhReadiness).mockResolvedValue(readiness({
+      import: { rule: 'eh_role', links: [], applied: false }, import_p_nom_mw: null,
+    }))
     vi.mocked(resultsApi.getFmeaModes).mockResolvedValue({ per_mode: [], sweep_status: 'running' } as never)
-    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-    render(<QueryClientProvider client={client}><SiteCard /></QueryClientProvider>)
-    const fix = await screen.findByTestId('hub-site-fix-grid') as HTMLButtonElement
-    await waitFor(() => expect(fix.disabled).toBe(true))
-    expect(fix.title).toBe(LIVE)
-    const footer = screen.getByTestId('hub-delegate-site') as HTMLButtonElement
-    expect(footer.disabled).toBe(true)
-    expect(screen.getByTestId('hub-live-study-note').textContent).toBe(LIVE)
-    await act(async () => {
-      client.setQueryData(nk('Demo', 'results', 'fmea_modes'),
-        { per_mode: [], sweep_status: 'done' })
-    })
-    await waitFor(() => expect(fix.disabled).toBe(false))
-    expect(fix.title).not.toBe(LIVE)
-    expect(footer.disabled).toBe(false)
-    expect(screen.queryByTestId('hub-live-study-note')).toBeNull()
-  })
-
-  it('no sweep → the fix buttons are enabled and there is no note', async () => {
-    gaps()
     mount()
     const fix = await screen.findByTestId('hub-site-fix-grid') as HTMLButtonElement
-    await waitFor(() => expect(resultsApi.getFmeaModes).toHaveBeenCalled())
     expect(fix.disabled).toBe(false)
+    expect((screen.getByTestId('hub-delegate-site') as HTMLButtonElement).disabled).toBe(false)
     expect(screen.queryByTestId('hub-live-study-note')).toBeNull()
   })
 })
