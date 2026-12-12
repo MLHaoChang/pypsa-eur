@@ -44,6 +44,13 @@ def fake_done(monkeypatch, *, gate: threading.Event | None = None,
             reached.set()
         if gate is not None:
             assert gate.wait(30)
+        on_sidecars = kw.get("on_sidecars")
+        if on_sidecars is not None:
+            # As the real driver: the digests of the sidecars it snapshotted
+            # (none for an unsaved project), template-e2e 59.
+            from services.adequacy import front_runner
+            d = getattr(kw.get("source_ctx"), "storage_dir", None)
+            on_sidecars(front_runner._digests(d) if d else None)
         rep = _report()
         store = kw.get("store")
         if store is not None:

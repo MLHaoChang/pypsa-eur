@@ -37,7 +37,8 @@ ORIGINAL = b'{"original": true}'
 
 def _pack():
     return default_strong_grid_pack().model_copy(
-        update={"availability": AvailabilityTarget(ens_cap_permyriad=1000.0)})
+        update={"availability": AvailabilityTarget(ens_cap_permyriad=1000.0)}
+    )
 
 
 @pytest.fixture
@@ -58,9 +59,15 @@ def project(tmp_path):
 def _run(n, live, **kw):
     kw.setdefault("stages", ("apply_pack", "ens_solve", "assemble"))
     return S.run_eh_study(
-        n, _pack(), SolverConfig(voll=150.0, ens_cap_permyriad=1000.0),
-        lock=PyPSAService.get_lock(), stop_event=kw.pop("stop_event", threading.Event()),
-        log_queue=queue.SimpleQueue(), source_ctx=live, **kw)
+        n,
+        _pack(),
+        SolverConfig(voll=150.0, ens_cap_permyriad=1000.0),
+        lock=PyPSAService.get_lock(),
+        stop_event=kw.pop("stop_event", threading.Event()),
+        log_queue=queue.SimpleQueue(),
+        source_ctx=live,
+        **kw,
+    )
 
 
 def _snapshots(monkeypatch) -> list:
@@ -76,7 +83,9 @@ def _snapshots(monkeypatch) -> list:
     return made
 
 
-def test_study_solves_see_a_private_context_with_the_projects_sidecars(project, monkeypatch):
+def test_study_solves_see_a_private_context_with_the_projects_sidecars(
+    project, monkeypatch
+):
     n, live, d = project
     real = solver_service.run_simulation
     seen: dict = {}
@@ -107,7 +116,9 @@ def test_study_solves_see_a_private_context_with_the_projects_sidecars(project, 
     assert ctx.network_revision == 7
     # G2: the very cfg every stage solves with, after the pack patch
     assert ctx.solver_state["solver_config"] is seen["cfg"]
-    patch, _ = arch.solver_config_patch_with_preflight(_pack(), network=n, dsr_buses=None)
+    patch, _ = arch.solver_config_patch_with_preflight(
+        _pack(), network=n, dsr_buses=None
+    )
     assert patch, "the strong-grid pack patches the solver config"
     for k, v in patch.items():
         assert getattr(seen["cfg"], k) == v
@@ -115,11 +126,14 @@ def test_study_solves_see_a_private_context_with_the_projects_sidecars(project, 
     assert PyPSAService.solve_target_context() is not ctx
 
 
-def test_study_writes_nothing_to_the_project_and_removes_its_snapshot(project, monkeypatch):
+def test_study_writes_nothing_to_the_project_and_removes_its_snapshot(
+    project, monkeypatch
+):
     n, live, d = project
     (d / "island_cuts.json").write_bytes(b"[]")
     before = {p.name: p.read_bytes() for p in d.iterdir()}
     import shutil
+
     ref = d.parent / "ref"
     shutil.copytree(d, ref)
     made = _snapshots(monkeypatch)
@@ -134,7 +148,9 @@ def test_study_writes_nothing_to_the_project_and_removes_its_snapshot(project, m
     assert digests == [front_runner._digests(d)]
 
 
-def test_snapshot_is_removed_when_the_study_fails_before_its_first_stage(project, monkeypatch):
+def test_snapshot_is_removed_when_the_study_fails_before_its_first_stage(
+    project, monkeypatch
+):
     n, live, _d = project
     made = _snapshots(monkeypatch)
 
@@ -173,8 +189,14 @@ def test_front_stage_reads_the_studys_snapshot(project, monkeypatch):
     monkeypatch.setattr(fr, "run_front_study", _front)
     store: dict = {}
     digests: list = []
-    _run(n, live, stages=("apply_pack", "ens_solve", "front", "assemble"),
-         store=store, budget_solves=20, on_sidecars=digests.append)
+    _run(
+        n,
+        live,
+        stages=("apply_pack", "ens_solve", "front", "assemble"),
+        store=store,
+        budget_solves=20,
+        on_sidecars=digests.append,
+    )
     assert seen, "the front stage ran"
     assert seen["island"] == ORIGINAL
     # G6: the front's basis is the study's
@@ -184,10 +206,16 @@ def test_front_stage_reads_the_studys_snapshot(project, monkeypatch):
 
 # ── G1: a sidecar the study read, changed since, reads stale ─────────────────
 
+
 def _record(d, digests, **kw):
-    return {"study": "eh_study", "status": "done", "network_revision": 7,
-            "project_dir": str(d) if d is not None else None,
-            "sidecar_digests": digests, **kw}
+    return {
+        "study": "eh_study",
+        "status": "done",
+        "network_revision": 7,
+        "project_dir": str(d) if d is not None else None,
+        "sidecar_digests": digests,
+        **kw,
+    }
 
 
 def test_eh_record_reads_stale_after_a_sidecar_edit(project):
@@ -202,10 +230,10 @@ def test_eh_record_reads_stale_after_a_sidecar_edit(project):
 
 def test_eh_record_without_a_basis_never_reads_fresh(project):
     _n, _live, d = project
-    assert edited_since(_record(d, None), revision=7) is None        # saved, no basis
+    assert edited_since(_record(d, None), revision=7) is None  # saved, no basis
     legacy = {"study": "eh_study", "status": "done", "network_revision": 7}
-    assert edited_since(legacy, revision=7) is None                  # from before te 59
-    assert edited_since(_record(None, None), revision=7) is False    # unsaved project
+    assert edited_since(legacy, revision=7) is None  # from before te 59
+    assert edited_since(_record(None, None), revision=7) is False  # unsaved project
 
 
 def test_readiness_input_reads_the_sidecar_edit_as_stale(project):
