@@ -103,11 +103,14 @@ def _criterion_rows(cid: str, old: dict, new: dict) -> list[dict]:
     from services.study_chain import basis as B
 
     spec = B.CRITERIA[cid]
-    label = f"{spec['label']} ({cid})"
+    # The label stands in for the cid (labels are unique, pinned by a test;
+    # the raw call with the cid is in the card's Details fold), in the study
+    # basis page's own words (UX 47). Only the parts that change are rows.
+    label = spec["label"]
     parts = (
         ("value", label, spec.get("unit") or ""),
-        ("note", f"{label} · why", ""),
-        ("source", f"{label} · source", ""),
+        ("note", f"{label} · Why", ""),
+        ("source", f"{label} · Source", ""),
     )
     return [
         _value_row(
@@ -120,6 +123,7 @@ def _criterion_rows(cid: str, old: dict, new: dict) -> list[dict]:
             unit=unit,
         )
         for key, text, unit in parts
+        if old.get(key) != new.get(key)
     ]
 
 

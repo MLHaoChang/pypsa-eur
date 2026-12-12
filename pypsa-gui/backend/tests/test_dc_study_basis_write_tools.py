@@ -166,11 +166,13 @@ def test_an_override_is_carded_written_and_read_back(dc):
     card, result = _ok(dc, "set_study_criterion", THD)
     rows = {r["field"]: r for r in card["rows"]}
     value = rows["basis:thd:value"]
-    assert value["label"] == f"{B.CRITERIA['thd']['label']} (thd)"
+    assert value["label"] == B.CRITERIA["thd"]["label"]
+    assert rows["basis:thd:note"]["label"].endswith(" · Why")
     assert value["unit"] == "%"
     assert value["old"] == old["value"] and value["new"] == 2.0
     assert rows["basis:thd:note"]["new"] == "the DSO's letter"
-    assert rows["basis:thd:source"]["new"] == "User choice"
+    # A part that does not change is no row (UX 47).
+    assert ("basis:thd:source" in rows) == (old["source"] != B.USER_CHOICE)
     assert card["binding"]["stored_basis"]
     assert result["_edit_receipt"]["outcome"] == "verified"
     stored = _stored(dc)["criteria"]["thd"]
@@ -179,6 +181,17 @@ def test_an_override_is_carded_written_and_read_back(dc):
         "the DSO's letter",
         B.USER_CHOICE,
     )
+
+
+def test_the_card_shows_only_the_parts_that_change(dc):
+    _ok(dc, "set_study_criterion", THD)
+    card, _ = _ok(dc, "set_study_criterion", {**THD, "value": 2.5})
+    assert [r["field"] for r in card["rows"]] == ["basis:thd:value"]
+
+
+def test_criterion_labels_are_unique_so_they_stand_in_for_the_id():
+    labels = [B.CRITERIA[c]["label"] for c in chat_scope.writable_criteria()]
+    assert len(set(labels)) == len(labels)
 
 
 def test_a_reset_puts_the_template_default_back(dc):
