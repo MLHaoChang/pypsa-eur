@@ -244,3 +244,25 @@ def test_snapshot_words_period_label_from_a_datetime64():
 def test_no_cause_words_without_a_schedule_value(row):
     text = describe({**row, "schedule_mw": None})
     assert "envelope" not in text and "schedule" not in text
+
+
+def test_an_hour_without_a_schedule_value_has_no_schedule_mw():
+    """A schedule hour without a value is a supported state: schedule_mw is None
+    (never NaN), nothing is below it, and the row serialises."""
+    import json
+    from unittest import mock
+
+    from services.adequacy import energization as EN
+
+    n = _year()
+    real = EN.energization_mw
+
+    def no_value(net, link):
+        e = real(net, link)
+        return None if e is None else np.full(len(e), np.nan)
+
+    with mock.patch.object(EN, "energization_mw", no_value):
+        r = _row_2027(n)
+    assert r["schedule_mw"] is None and r["below_schedule"] is False
+    assert r["limit_cause"] is None
+    json.dumps(r, allow_nan=False)
