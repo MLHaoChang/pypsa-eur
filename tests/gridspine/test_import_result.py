@@ -980,3 +980,101 @@ def test_a_row_two_accepted_suggestions_resolve_is_disclosed_once():
     assert [u.source_item for u in first.resolved_unmapped] == list(a.resolves)
     assert second.resolved_unmapped == []
     assert [u.source_item for u in result.report.unmapped] == ["Switched shunt 7"]
+
+
+# -- mutant killers (G8)
+
+
+def test_change_attrs_must_be_an_object():
+    with pytest.raises(ValueError, match="Suggestion.change"):
+        _applicable(
+            change={"component": "Generator", "name": "G1", "attrs": ["p_min_pu"]}
+        )
+
+
+def test_a_suggestion_keeps_its_own_copy_of_the_change():
+    change = _gen_change()
+    s = _applicable(change=change)
+    change["attrs"]["p_min_pu"] = 0.9
+    assert s.change["attrs"]["p_min_pu"] == 0.4
+
+
+def test_applied_checks_its_parts():
+    with pytest.raises(TypeError, match="Suggestion entry"):
+        ir.Applied({"target": "G1"}, {})
+    with pytest.raises(TypeError, match="Unmapped entry"):
+        ir.Applied(_applicable(), {"p_min_pu": 0.0, "committable": False}, ["row"])
+    with pytest.raises(TypeError, match="Assumed entry"):
+        ir.Applied(_applicable(), {"p_min_pu": 0.0, "committable": False}, [], ["row"])
+
+
+def test_a_text_value_is_set_and_its_old_value_kept():
+    s = _applicable(change=_gen_change(carrier="gas"), resolves=[])
+    result = _result(s)
+    ir.apply_suggestions(result, [s.id])
+    assert result.network.generators.loc["G1", "carrier"] == "gas"
+    assert result.report.applied[0].before == {"carrier": ""}
+
+
+def test_a_zero_minimum_is_allowed():
+    s = _applicable(change=_gen_change(p_min_pu=0.0, committable=True))
+    result = _result(s)
+    ir.apply_suggestions(result, [s.id])
+    assert bool(result.network.generators.loc["G1", "committable"])
+
+
+def test_a_change_that_leaves_commitment_alone_passes_on_a_committed_extendable_asset():
+    s = _applicable(change=_gen_change(p_nom=120.0), resolves=[])
+    result = _result(s, committable=True, p_nom_extendable=True)
+    ir.apply_suggestions(result, [s.id])
+    assert result.network.generators.loc["G1", "p_nom"] == 120.0
+
+
+def test_extendable_on_an_asset_without_unit_commitment_is_allowed():
+    s = _applicable(
+        target="S",
+        change={
+            "component": "StorageUnit",
+            "name": "S",
+            "attrs": {"p_nom_extendable": True},
+        },
+        resolves=[],
+    )
+    result = _result(s)
+    result.network.add("StorageUnit", "S", bus="b")
+    ir.apply_suggestions(result, [s.id])
+    assert bool(result.network.storage_units.loc["S", "p_nom_extendable"])
+
+
+def test_changes_to_different_values_go_together():
+    a = _applicable(change=_gen_change(p_min_pu=0.4), resolves=[])
+    b = _applicable(target="G1 size", change=_gen_change(p_nom=120.0), resolves=[])
+    c = _applicable(target="G2", change=_gen_change("G2", p_min_pu=0.2), resolves=[])
+    d = _applicable(
+        target="Link G1",
+        change={"component": "Link", "name": "G1", "attrs": {"p_min_pu": 0.1}},
+        resolves=[],
+    )
+    result = _result(a, b, c, d)
+    result.network.add("Bus", "b2")
+    result.network.add("Link", "G1", bus0="b", bus1="b2", p_nom=10)
+    ir.apply_suggestions(result, [a.id, b.id, c.id, d.id])
+    g = result.network.generators
+    assert (g.loc["G1", "p_min_pu"], g.loc["G1", "p_nom"], g.loc["G2", "p_min_pu"]) == (
+        0.4,
+        120.0,
+        0.2,
+    )
+    assert result.network.links.loc["G1", "p_min_pu"] == 0.1
+
+
+def test_an_assumed_row_two_suggestions_resolve_is_disclosed_once():
+    row = "Line 1-2: Thermal rating"
+    a = _applicable(resolves=[row])
+    b = _g2()
+    b = dataclasses.replace(b, resolves=(row,))
+    result = _result(a, b)
+    ir.apply_suggestions(result, [a.id, b.id])
+    first, second = result.report.applied
+    assert [x.asset for x in first.resolved_assumed] == ["Line 1-2"]
+    assert second.resolved_assumed == []

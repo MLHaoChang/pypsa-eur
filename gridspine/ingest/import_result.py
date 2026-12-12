@@ -214,7 +214,7 @@ def _require_change(change: Any) -> None:
         raise ValueError("Suggestion.change attrs must be a non-empty object")
     for attr, value in attrs.items():
         _require_text(attr, "Suggestion.change attribute")
-        if value is None or not isinstance(value, (str, int, float, bool)):
+        if not isinstance(value, (str, int, float, bool)):
             raise ValueError(
                 f"Suggestion.change value for {attr!r} must be a single value, got {value!r}"
             )
