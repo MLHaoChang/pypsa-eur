@@ -81,25 +81,30 @@ export function headline(review: OkReview, report: EhReferenceDesignReport | nul
     return `${verdictWord('fail')}: about ${lole.toFixed(1)} h/yr of shortfall vs a ${g(target)} h/yr goal, driven by ${topRisk(report)}`
   }
   // GK A F6': a pass held back by a must-stay-on bus behind one feeder is
-  // not a sampling question; more runs would not settle it.
+  // not a sampling question; more runs would not settle it. DC COH 03: the
+  // sentence leads with the measure the tile shows (expected over the year)
+  // and names the single-outage bound as what holds the verdict back.
   const fb = s.feeder_bound
   if (verdict === 'inconclusive' && fb && target != null) {
     const names = (xs: string[]) => xs.map(displayName).join(' and ')
+    const expected = lole == null ? `${verdictWord('inconclusive')}.`
+      : `${verdictWord('inconclusive')}: ${lole < 0.05 ? 'no shortfall expected'
+        : `about ${lole.toFixed(1)} h/yr of shortfall expected`}, ${lole <= target ? 'under' : 'over'} the ${g(target)} h/yr goal.`
     const pk = fb.pockets ?? []
     if (pk.length) {
       const buses = names(pk.flatMap((p) => p.buses))
       const feeders = pk.flatMap((p) => p.feeders)
       const bound = pk.reduce((a, p) => a + (num(p.bound_h_per_year) ?? 0), 0)
-      const cut = `${verdictWord('inconclusive')}: ${buses} could be cut off up to ${bound.toFixed(1)} h/yr while ${names(feeders)} ${feeders.length > 1 ? 'are' : 'is'} out`
+      const cut = `${expected} Worst single outage: ${buses} could be cut off up to ${bound.toFixed(1)} h/yr while ${names(feeders)} ${feeders.length > 1 ? 'are' : 'is'} out`
       // GK R2: a feeder without outage data is taken as always out; its data
       // is the first thing that would settle it.
       const unread = [...new Set(pk.flatMap((p) => p.no_data ?? []))]
       if (unread.length) {
-        return `${cut}, against the ${g(target)} h/yr goal. ${names(unread)}'s outage rate${unread.length > 1 ? 's are' : ' is'} not known, so ${unread.length > 1 ? 'they are' : 'it is'} taken as always out. Outage data for ${names(unread)}, a second feeder or a more reliable one would settle it.`
+        return `${cut}. ${names(unread)}'s outage rate${unread.length > 1 ? 's are' : ' is'} not known, so ${unread.length > 1 ? 'they are' : 'it is'} taken as always out. Outage data for ${names(unread)}, a second feeder or a more reliable one would settle it.`
       }
-      return `${cut} (${pk.length > 1 ? 'their' : 'its'} own backup not counted), over the ${g(target)} h/yr goal: a second feeder or a more reliable one would settle it.`
+      return `${cut} (${pk.length > 1 ? 'their' : 'its'} own backup not counted): a second feeder or a more reliable one would settle it.`
     }
-    return `${verdictWord('inconclusive')}: ${names(fb.chained ?? [])} reaches a must-stay-on bus only through a bus with no supply of its own, which this check cannot bound: a feeder straight from a supplied bus would settle it.`
+    return `${expected} ${names(fb.chained ?? [])} reaches a must-stay-on bus only through a bus with no supply of its own, which this check cannot bound: a feeder straight from a supplied bus would settle it.`
   }
   // template-e2e 21: a goal under the smallest shortfall the run can show is
   // not a straddle; more runs settle it only up to the stated count.

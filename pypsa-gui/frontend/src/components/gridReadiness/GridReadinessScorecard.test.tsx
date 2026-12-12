@@ -359,6 +359,10 @@ describe('fmt', () => {
     expect(fmt(4.95, '% of positive sequence')).toBe('4.95 % of positive sequence')
     expect(fmt(4, 'MW/min')).toBe('4 MW/min')
     expect(fmt(4, null)).toBe('4')
-    expect(fmt({ lole_h_per_year: 2.5, horizon_years: 10 } as never, null)).toBe('2.5 h/yr over 10 year(s)')
+    expect(fmt({ lole_h_per_year: 2.5, horizon_years: 10 } as never, null)).toBe('2.5 h/yr over 10 years')
+    // DC COH 03: a period count summed from snapshot weights prints whole.
+    expect(fmt({ lole_h_per_year: 0, horizon_years: 4.000000000000004 } as never, null)).toBe('0 h/yr over 4 years')
+    expect(fmt({ lole_h_per_year: 0, horizon_years: 1 } as never, null)).toBe('0 h/yr over 1 year')
+    expect(fmt({ lole_h_per_year: 0 } as never, null)).toBe('0 h/yr')
   })
 })

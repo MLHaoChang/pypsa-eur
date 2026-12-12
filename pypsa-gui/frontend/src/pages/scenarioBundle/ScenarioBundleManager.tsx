@@ -236,6 +236,16 @@ function ComparisonTable({ comparison, forks }: { comparison: Comparison | null;
   )
 }
 
+/** DC COH 03: the availability target in the Goal's own measure, hours per
+ *  year: (1 − target) × 8,760 h. Nothing while the field is blank or not a
+ *  percentage. */
+function AvailabilityHours({ id, percent }: { id: string; percent: string }) {
+  const p = Number(percent)
+  if (!percent.trim() || !Number.isFinite(p) || p < 0 || p > 100) return null
+  const hours = Number((((100 - p) / 100) * 8760).toPrecision(3))
+  return <span data-testid={`${id}-hours`} className="text-muted">Up to {hours} h/yr unavailable</span>
+}
+
 type Draft = { stress_member: string; load_growth: string; fuel_price: string; availability_target: string }
 
 const toDraft = (o: Overrides): Draft => ({
@@ -299,6 +309,7 @@ function FutureColumn({ project, fork, view, step, locked, onSaved }: {
           placeholder={BLANK_HINT}
           value={draft[k]} onChange={e => setDraft(d => ({ ...d, [k]: e.target.value }))}
           className="h-[26px] rounded-control border border-border bg-bg px-2 font-mono text-text" />
+        {pct && <AvailabilityHours id={id} percent={draft[k]} />}
       </label>
     )
   }

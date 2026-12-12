@@ -10,6 +10,7 @@ import { useUIStore } from '../../store/uiStore'
 import { useStudyFinishedInvalidation } from '../../hooks/useStudyFinishedInvalidation'
 import { frontKeys, FrontView, useFrontData } from './front/FrontView'
 import { startRefusal } from './front/frontModel'
+import { ReliabilityGoalSummary } from '../../components/reliabilityGoal/ReliabilityGoalSummary'
 
 /** The `resultsSectionRequest` that opens this panel and scrolls it into view
  *  (the Guided tile's "Run the study in Expert ›"). */
@@ -112,6 +113,9 @@ export function FrontPanel() {
               </button>
             )}
           </div>
+          {/* DC COH 03: the lever is a design setting; what each point's shortfall is
+              read against is the Goal's allowed shortfall, set in one place. */}
+          <ReliabilityGoalSummary items={['target']} testId="front-goal" />
           <p className="text-[10px] text-muted">
             One full solve per point, at most 16 in all. Stop keeps the points solved so far.
           </p>

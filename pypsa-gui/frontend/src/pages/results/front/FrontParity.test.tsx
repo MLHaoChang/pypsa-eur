@@ -19,6 +19,13 @@ vi.mock('../../../api/front', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../../api/front')>()
   return { ...actual, frontApi: { get: vi.fn(), getEh: vi.fn(), start: vi.fn(), abort: vi.fn(), apply: vi.fn() } }
 })
+vi.mock('../../../api/flow', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../../api/flow')>()),
+  getReliabilityGoal: vi.fn().mockResolvedValue({
+    target_lole_h: { value: 3, source: 'user' }, ens_cap_permyriad: { value: null, source: 'default' },
+    mc_draws: { value: 500, source: 'user' }, site_archetype: { value: 'strong_grid', source: 'user' },
+  }),
+}))
 vi.mock('../../../api/network', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../../api/network')>()
   return { ...actual, networkApi: { ...actual.networkApi, undoInfo: vi.fn() } }
@@ -62,6 +69,13 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.clearAllMocks() })
 
 describe('front parity', () => {
+  it('Expert: the lever is read against the Goal, which is set in one place (DC COH 03)', async () => {
+    useUIStore.setState({ uiMode: 'expert' })
+    await renderExpert()
+    await waitFor(() => expect(screen.getByTestId('front-goal-values').textContent).toBe('allowed shortfall 3 h/yr'))
+    expect(screen.getByTestId('front-goal-change').textContent).toBe('Change in Scenarios & optimisation ›')
+  })
+
   it('Guided and Expert show the same rows, key and notices', async () => {
     serve(degenerateRecord())
     await renderExpert()
