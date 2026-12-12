@@ -314,9 +314,9 @@ def test_a_corrupt_network_file_gives_no_component_and_logs_why(
         prop = cst.proposal(hub)
     assert prop["state"] == "ready"
     assert _row(prop, _uid(hub, "bess"))["component"] is None
-    assert [r.getMessage() for r in caplog.records if r.name == cst.logger.name] == [
-        f"control strategy: no component classes for {hub.name}"
-    ]
+    (rec,) = [r for r in caplog.records if r.name == cst.logger.name]
+    assert rec.getMessage() == f"control strategy: no component classes for {hub.name}"
+    assert rec.exc_info and isinstance(rec.exc_info[1], ValueError)
 
 
 def test_a_network_file_gone_after_the_check_gives_no_component(hub, monkeypatch):
