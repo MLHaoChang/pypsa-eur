@@ -71,6 +71,7 @@ Triage 2026-12-01: the SCR/ESCR-to-grid-forming/grid-following rule and threshol
 - S8: every new test fails when its code is reverted; driver and service mutants in the PR body, each survivor with a reason.
 - S9: GK B OKs the 12b-3 service lines. Public SAGC (May 2026) and generic fixtures only.
 - Follow-ups from GK B (96)'s review of #2685 (non-blocking): the GFM-settings apply (`cit.apply_settings`, the island GFM route and its chat path) writes the same sidecar without `ce._lock`, so the control-strategy apply lock does not exclude it; the lock is a plain unbounded `threading.Lock`, so a sidecar PUT or PATCH waits out an uncached rerun inside an apply (the route's `preview` warms the per-run rerun cache before the lock, so in practice the apply reuses it).
+- GK B (96), #2685 @aff45ddf, not blocking: `campus_island_tuning.card_readback`'s `except (OSError, ValueError, KeyError, TypeError): return [None]*n` logs nothing. It predates 12b and is left as it is.
 ## Spec (owner signed off 2026-12-08)
 
 Scope: a static, rule-based **screening proposal**. It decides, per converter, grid-forming (GFM) or grid-following (GFL), the Q mode and droop, a GFM droop/H range and a current headroom. It never claims dynamic stability: every row carries "screening; confirm in EMT/RMS" (GC-SCOPE-1). The thresholds are generic engineering, cited by source. A profile clause, when the profile states one, overrides the generic value and is cited instead.

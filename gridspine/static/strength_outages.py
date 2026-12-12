@@ -26,7 +26,9 @@ IEC 60909's minimum case neglects converter infeed (pandapower adds the
 current-source term in the maximum case only), so that credit is the Type-A
 current-source term solved on a probe copy: the same net with only those
 units as sgens, in the maximum case with the external grids' minimum
-short-circuit power, once with and once without them. The difference is
+short-circuit power scaled by c_max/c_min (so the probe's grid impedance,
+c_max * U^2 / S, is the minimum case's c_min * U^2 / S_sc_min; IEC 60909-0
+Table 1), once with and once without them. The difference is
 |sum_j Z_fj I_j| / |Z_ff| at each PoC: k * S_n for a unit at the PoC
 itself, less for a remote one. The probe's lines are at the maximum case's
 temperature, so a remote unit's transfer is slightly optimistic.
