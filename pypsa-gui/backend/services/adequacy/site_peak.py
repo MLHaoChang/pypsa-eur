@@ -376,11 +376,39 @@ def _energized(n, link: str) -> np.ndarray:
     hour without a schedule value is not capped by it (``capped_mw``)."""
     from services.adequacy.energization import capped_mw
 
+    return capped_mw(n, link, _own_mw(n, link))
+
+
+def _own_mw(n, link: str) -> np.ndarray:
+    """p_nom × the Link's own p_max_pu(t) in MW per snapshot, before the schedule."""
     ts = n.links_t.p_max_pu
     pu = (ts[link].reindex(n.snapshots).to_numpy(dtype=float) if link in ts.columns
           else np.full(len(n.snapshots), float(n.links.at[link, "p_max_pu"])))
-    own = float(n.links.at[link, "p_nom"]) * np.clip(np.nan_to_num(pu, nan=1.0), 0.0, None)
-    return capped_mw(n, link, own)
+    return float(n.links.at[link, "p_nom"]) * np.clip(np.nan_to_num(pu, nan=1.0), 0.0, None)
+
+
+def limit_cause(n, links, sched: dict, t: int) -> tuple[str | None, float]:
+    """Why the energized import at snapshot ``t`` sits under the schedule:
+    ("envelope", 0) when every Link held under its schedule value has p_max_pu(t) < 1,
+    ("rating", MW) when each is held by its p_nom, ("mixed", 0) otherwise;
+    (None, 0) when no Link is under its schedule."""
+    kinds, rating = set(), 0.0
+    for l in links:
+        e = sched.get(l)
+        if e is None or not np.isfinite(e[t]):
+            continue
+        own = float(_own_mw(n, l)[t])
+        if own < max(float(e[t]), 0.0) - 1e-9:
+            p_nom = float(n.links.at[l, "p_nom"])
+            if own < p_nom - 1e-9:
+                kinds.add("envelope")
+            else:
+                kinds.add("rating")
+                rating += p_nom
+    if not kinds:
+        return None, 0.0
+    kind = next(iter(kinds)) if len(kinds) == 1 else "mixed"
+    return kind, (rating if kind == "rating" else 0.0)
 
 
 def delivered_mw(n) -> np.ndarray | None:
@@ -468,13 +496,14 @@ def peak_check(n, island: dict | None, *, unset: dict[str, list[str]] | None = N
         sched_t = None
         if sched and all(e is not None and np.isfinite(e[t]) for e in sched.values()):
             sched_t = float(sum(max(float(e[t]), 0.0) for e in sched.values()))
-        # Why the limit sits below the schedule: the Links' own rating × p_max_pu(t).
         below = sched_t is not None and e_t < sched_t - 1e-9
+        cause, rating_mw = limit_cause(n, links, sched, t) if below else (None, 0.0)
         out.append({"period": label, "binding_snapshot": snapshot_words(snaps[t]),
                     "binding_when": snapshot_words(snaps[t], period=label if multi else None),
                     "binding_hour": snapshot_words(snaps[t], period=label if multi else None,
                                                    label_period=False),
                     "schedule_mw": sched_t, "below_schedule": below,
+                    "limit_cause": cause, "rating_mw": rating_mw,
                     "load_mw": float(load[t]),
                     "energized_mw": e_t,
                     "efficiency": float(delivered[t]) / e_t if e_t > 0 else min(eff.values()),
@@ -517,7 +546,10 @@ def describe(row: dict) -> str:
         f"of firm {f['source']} ({f['rule']})" for f in sources)
     notes = []
     if row.get("below_schedule") and row.get("schedule_mw") is not None:
-        notes.append(f"the {row['period']} non-firm envelope, below the {row['schedule_mw']:g} MW schedule")
+        what = {"envelope": f"the {row['period']} non-firm envelope",
+                "rating": f"the {row.get('rating_mw', 0):g} MW connection rating"
+                }.get(row.get("limit_cause"), "the import Links' own limits")
+        notes.append(f"{what}, below the {row['schedule_mw']:g} MW schedule")
     if abs(eff - 1.0) > 1e-12:
         notes.append(f"× {eff:.4g} efficiency")
     shown = f" ({' · '.join(notes)})" if notes else ""

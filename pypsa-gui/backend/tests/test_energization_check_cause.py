@@ -4,10 +4,12 @@
 why its limit (15 MW, the non-firm envelope) is below the 25 MW schedule, and
 labels the binding hour by period, never by a bare weather-year date."""
 
+import numpy as np
 import pandas as pd
 import pytest
 
 from project_templates import eh_templates as T
+from services.adequacy import site_peak as SP
 from services.adequacy.site_peak import describe, peak_check, snapshot_words
 
 TID = "eh_concentrator_staged"
@@ -90,3 +92,59 @@ def test_efficiency_and_cause_share_one_bracket(row):
     assert "(× 0.98 efficiency)" in describe(
         {**row, "below_schedule": False, "efficiency": 0.98}
     )
+
+
+def _year():
+    return T.BUILDERS[TID].__globals__["build_eh_concentrator_staged"](
+        T, time_base="year"
+    )
+
+
+def _row_2027(n):
+    return next(r for r in peak_check(n, None) if r["period"] == "2027")
+
+
+def test_cause_is_the_rating_when_p_nom_holds_it_under_the_schedule():
+    n = _year()
+    link = SP.import_links(n)[0]
+    n.links.loc[link, "p_nom"] = 10.0
+    n.links_t.p_max_pu[link] = 1.0
+    r = _row_2027(n)
+    assert r["limit_cause"] == "rating" and r["energized_mw"] == pytest.approx(10.0)
+    text = describe(r)
+    assert "the 10 MW connection rating, below the 25 MW schedule" in text
+    assert "envelope" not in text
+
+
+def test_cause_is_the_envelope_when_p_max_pu_holds_it_under(row):
+    assert row["limit_cause"] == "envelope"
+    assert "the 2027 non-firm envelope" in describe(row)
+
+
+def test_cause_is_neutral_when_links_mix():
+    n = _year()
+    link = SP.import_links(n)[0]
+    n.add(
+        "Link",
+        "other",
+        bus0=n.links.at[link, "bus0"],
+        bus1=n.links.at[link, "bus1"],
+        p_nom=5.0,
+    )
+    n.links.loc[link, "p_nom"] = 40.0
+    n.links_t.p_max_pu[link] = 0.5  # 20 MW: p_max_pu holds it under 30
+    sched = {
+        k: np.full(len(n.snapshots), 30.0) for k in (link, "other")
+    }  # "other": 5 MW rating
+    kind, _ = SP.limit_cause(n, [link, "other"], sched, 0)
+    assert kind == "mixed"
+    assert "the import Links' own limits, below the 25 MW schedule" in describe(
+        {**_row_2027(_year()), "limit_cause": kind}
+    )
+
+
+def test_no_cause_when_nothing_is_under_the_schedule():
+    n = _year()
+    link = SP.import_links(n)[0]
+    sched = {link: np.full(len(n.snapshots), 1.0)}
+    assert SP.limit_cause(n, [link], sched, 0) == (None, 0.0)
