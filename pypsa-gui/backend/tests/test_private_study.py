@@ -99,3 +99,20 @@ def test_no_source_context_reads_revision_zero(project):
             n, lock=live.mutation_lock, source_ctx=None, cleanup=stack
         )
         assert p.revision == 0 and p.storage_dir is None
+
+
+def test_basis_is_read_only_when_asked(project, monkeypatch):
+    # Byte-identical to the inline EH code (GK A K6): the old hold read the
+    # basis only for an `on_sidecars` caller.
+    n, live, _ = project
+
+    def boom(_):
+        raise OSError("read")
+
+    monkeypatch.setattr(front_runner, "study_basis", boom)
+    with contextlib.ExitStack() as stack:
+        p = enter_private_study(
+            n, lock=live.mutation_lock, source_ctx=live, cleanup=stack
+        )
+        with pytest.raises(OSError):
+            p.basis
