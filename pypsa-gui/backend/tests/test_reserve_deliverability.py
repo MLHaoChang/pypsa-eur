@@ -557,6 +557,8 @@ def test_the_sustain_row_credits_the_charge_for_min_of_duration_and_step():
 
 # ── review follow-ups: hourly batteries stay master's; linked days; fast + N-1 on a battery ─────────────────
 
+# Master's LP digests for the hourly battery fixture, alone and under SCUC: recorded on master f414197c and the
+# same on 6feb7739; master last changed operating_reserve.py / scuc.py in 1f97d639, which gives them too.
 MASTER_BATTERY_LP_SHA = (
     "df55bd7cbf8e3c18192cc7d4d8e60caf9450d2ea35e8a4ad309daf6b24d12af2"
 )
@@ -668,6 +670,15 @@ def test_a_batterys_fast_mw_never_also_cover_the_loss():
         extra_functionality=build_lp_chain(n, cfg, queue.SimpleQueue()),
     )
     assert status == "ok"
+    assert n.generators.p_nom_opt["slow"] == pytest.approx(60.0, abs=1e-6)
+
+
+def test_a_batterys_fast_mw_lie_within_its_spinning_mw_without_scuc():
+    # R = 10, all of it fast, no SCUC. Spinning: bess ≤ 0.9·10/1 h = 9, so slow ≥ 1. Fast ⊂ spinning on the one
+    # SoC: bess's fast MW ≤ its 9 spinning MW, so 9 + slow/60 ≥ 10 and slow = 60, as with SCUC above. Were the
+    # two sustain rows each to count the whole SoC, its fast holding could reach 0.9·10/0.25 = 36 and slow = 1.
+    cfg = {"reserve_share_load": 1.0, "reserve_fast_share": 1.0}
+    n = _optimize(_battery_n1(), cfg)
     assert n.generators.p_nom_opt["slow"] == pytest.approx(60.0, abs=1e-6)
 
 
@@ -819,9 +830,9 @@ def test_the_fast_block_binds_only_when_held_is_within_slack_of_its_share():
     assert [r["required_mw"] for r in out["per_snapshot"]] == [2.0, 2.0, 0.0]
 
 
-def _absorbing(ramp) -> pypsa.Network:
-    """Hour steps with no step length (stores weighting 0), so a finite ramp has no cap; g (p_min_pu −1) absorbs
-    8 MW of cheap PV and could swing 16 MW up; the 10 MW reserve need leaves dear nothing to hold."""
+def _absorbing(ramp, p_min_pu=-1.0, pv_mw=100.0) -> pypsa.Network:
+    """Hour steps with no step length (stores weighting 0), so a finite ramp has no cap; by default g (p_min_pu −1)
+    absorbs 8 MW of cheap PV and could swing 16 MW up; the 10 MW reserve need leaves dear nothing to hold."""
     n = pypsa.Network()
     n.set_snapshots(pd.date_range("2030-01-01", periods=2, freq="h"))
     n.snapshot_weightings.loc[:, "stores"] = 0.0
@@ -829,14 +840,14 @@ def _absorbing(ramp) -> pypsa.Network:
         n.add("Carrier", c)
     n.add("Bus", "ac", carrier="AC")
     n.add("Load", "site", bus="ac", p_set=10.0)
-    n.add("Generator", "pv", bus="ac", carrier="solar", p_nom=100.0)
+    n.add("Generator", "pv", bus="ac", carrier="solar", p_nom=pv_mw)
     n.add(
         "Generator",
         "g",
         bus="ac",
         carrier="gas",
         p_nom=8.0,
-        p_min_pu=-1.0,
+        p_min_pu=p_min_pu,
         marginal_cost=10.0,
         ramp_limit_up=ramp,
     )
@@ -852,11 +863,43 @@ def _absorbing(ramp) -> pypsa.Network:
     return n
 
 
-@pytest.mark.parametrize("ramp", [RAMP, np.nan])
-def test_a_ramped_unit_without_a_step_length_holds_its_whole_headroom(ramp):
+@pytest.mark.parametrize(
+    "ramp, p_min_pu, pv_mw, p, dear, held",
+    [
+        # Absorbing: g at −8 holds 8 − (−8) = 16 and dear holds nothing.
+        (RAMP, -1.0, 100.0, -8.0, 0.0, 16.0),
+        (np.nan, -1.0, 100.0, -8.0, 0.0, 16.0),
+        # p_min_pu 0: the PV serves the load, g idles at 0 and holds its 8; dear holds the other 2.
+        (RAMP, 0.0, 100.0, 0.0, 2.0, 10.0),
+        # Must-run (p_min_pu 0.4) above its minimum: 5 MW of PV leaves g at 5 > 3.2, holding 3; dear holds 7.
+        (RAMP, 0.4, 5.0, 5.0, 7.0, 10.0),
+    ],
+)
+def test_a_ramped_unit_without_a_step_length_holds_its_whole_headroom(
+    ramp, p_min_pu, pv_mw, p, dear, held
+):
     cfg = {"reserve_share_load": 1.0}
-    n = _optimize(_absorbing(ramp), cfg)
-    assert n.generators_t.p["g"].tolist() == pytest.approx([-8.0, -8.0])
-    assert n.generators.p_nom_opt["dear"] == pytest.approx(0.0, abs=1e-6)
+    n = _optimize(_absorbing(ramp, p_min_pu, pv_mw), cfg)
+    assert n.generators_t.p["g"].tolist() == pytest.approx([p, p])
+    assert n.generators.p_nom_opt["dear"] == pytest.approx(dear, abs=1e-6)
     out = operating_reserve_result(n, shares_of(cfg), cfg)
-    assert [r["held_mw"] for r in out["per_snapshot"]] == pytest.approx([16.0, 16.0])
+    assert [r["held_mw"] for r in out["per_snapshot"]] == pytest.approx([held, held])
+
+
+@pytest.mark.parametrize("d, recorded", [(None, 60.0), (45.0, 45.0)])
+def test_scuc_with_the_reserve_off_records_the_spinning_duration_it_read(d, recorded):
+    # SCUC sustains a battery's response over the spinning duration even with the operating reserve off.
+    from tests.test_homer_operating_reserve import _run
+
+    kw = dict(scuc=True, scuc_contingencies=["g1"])
+    if d is not None:
+        kw["reserve_spinning_duration_min"] = d
+    n = _battery_n1()
+    # The full solve refuses an unbounded extendable unit.
+    n.generators.loc["slow", "p_nom_max"] = 1_000.0
+    status, sink, log = _run(n, **kw)
+    assert status == "ok", log[-5:]
+    assert n.meta["scuc"]["spinning_duration_min"] == recorded
+    settings = sink["last_solve_settings"]
+    assert settings.get("reserve_spinning_duration_min") == d
+    assert not any(k.startswith("reserve_share") for k in settings)

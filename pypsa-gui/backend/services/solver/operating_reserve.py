@@ -54,7 +54,10 @@ SAGC (May 2026) frames a seconds-scale and a 10-minute response) and the result 
   charging holds at most ``η_d·soc/D``. The row is added only when some step is shorter than ``D``; otherwise the
   step-energy row implies it. Its role applies to both products alike (`bess_roles`).
 - Nesting: fast ⊂ spinning. A MW delivered within 10 s is also delivered within 10 min, so one MW of headroom
-  counts in both rows; the fast row asks that f of the requirement be fast, not that it be held twice.
+  counts in both rows; the fast row asks that f of the requirement be fast, not that it be held twice. A
+  battery's own fast holding is at most its spinning holding (``r_fast ≤ r_spin``, row ``…-within-spinning``), so
+  its fast MW draw on the same SoC as its spinning MW and are sustained the spinning duration, as `scuc`'s
+  ``fast_j ≤ r_j`` has them; without it the two sustain rows would each count the whole SoC.
 - N-1 (`scuc`, chain 22): the contingency row adds the spinning requirement R(t) on top of the loss, and the fast
   requirement f·R(t) ≤ R(t) is a part of that R(t), so it is not added again. The rows are exact in aggregate:
   any holding that meets Σ_{j≠k} r_j ≥ loss_k + R, the fast row and the spinning row splits per unit into a loss
@@ -476,6 +479,7 @@ def add_rows(n, snapshots, shares, log_queue=None, products=None) -> None:
             {s: 1.0 - eta_d[s] * eta_s[s] for s in sus}, index=sns
         )
         cancel_coef = pd.DataFrame({s: w * eta_s[s] for s in sus}, index=sns)
+        r_spin = None
         for pr in products:
             aux = _AUX if not pr.tag else FAST_STORAGE
             r = m.add_variables(
@@ -506,6 +510,12 @@ def add_rows(n, snapshots, shares, log_queue=None, products=None) -> None:
             _sustain_bound(
                 m, r, pst, soc, eta_d, pr.duration_h, w, sus, f"{aux}-duration"
             )
+            if r_spin is None:
+                r_spin = r
+            else:
+                # Fast ⊂ spinning on the one SoC: the fast MW are spinning MW, so they are sustained the spinning
+                # duration and the SoC is not counted twice (GK A R3; `scuc` adds the same ``fast_j ≤ r_j``).
+                m.add_constraints(r - r_spin <= 0, name=f"{aux}-within-spinning")
             held[pr.key] = held[pr.key] + r.sum("name")
 
     load = _load_mw(n, sel["loads"], sns)

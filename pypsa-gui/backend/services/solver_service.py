@@ -1696,6 +1696,10 @@ def run_simulation(
                     # The reserve products (chain 23): a set one only, so a default solve's settings stay as they were.
                     **({k: v for k in _OR_PRODUCT_FIELDS if (v := getattr(config, k, None)) is not None}
                        if _or_shares_of(config) is not None else {}),
+                    # SCUC reads the spinning duration with the reserve off too: a set one is recorded then as well.
+                    **({"reserve_spinning_duration_min": _v}
+                       if _or_shares_of(config) is None and _scuc.enabled(config)
+                       and (_v := getattr(config, "reserve_spinning_duration_min", None)) is not None else {}),
                     # assistant-assurance 17: an integer (MIP) solve's bus
                     # prices are 0.0, not prices. Judged here, with the config
                     # this solve used; only when on, like the keys above.

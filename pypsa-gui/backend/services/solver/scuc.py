@@ -226,6 +226,9 @@ def _wrap_with_scuc(network, user_fn, cfg, log_queue=None):
     duration_h = products_of(cfg)[0].duration_h
     network.meta[META_KEY] = {
         "response_min": t,
+        # The spinning duration a battery's response is sustained for (its sustain row), read even with the
+        # operating reserve off; recorded so the run states what it used.
+        "spinning_duration_min": duration_h * 60.0,
         "contingencies": [{"component": c, "name": x} for c, x in listed],
         "builds": [],
     }
