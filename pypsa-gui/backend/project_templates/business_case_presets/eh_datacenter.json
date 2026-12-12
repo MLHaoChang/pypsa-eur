@@ -9,6 +9,14 @@
   "variants": {
     "gpu_cloud": {
       "label": "GPU cloud (owned IT, sold per GPU-hour)",
+      "kw_per_gpu": {
+        "value": 1.275,
+        "unit": "kW/GPU",
+        "source": "NVIDIA DGX H100 system datasheet: 10.2 kW maximum for 8 GPUs, server share included",
+        "source_year": 2023,
+        "range_low": 0.9,
+        "range_high": 1.85
+      },
       "lines": [
         {
           "name": "GPU-hours",
