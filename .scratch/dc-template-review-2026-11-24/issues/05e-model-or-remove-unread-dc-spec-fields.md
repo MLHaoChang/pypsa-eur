@@ -3,7 +3,7 @@
 
 # 05e Model or remove the three disclosed-only DC spec fields, and multi-genset support
 
-Status: in-progress
+Status: done
 Model: claude-sonnet-5-5
 Review: GK A
 Blocked by: none
