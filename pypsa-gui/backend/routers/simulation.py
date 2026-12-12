@@ -998,6 +998,7 @@ def apply_market_pack(
             # edited so the next save (autosave included) writes the pin.
             if MP.effective_pin(storage, _state) != plan["planned_pin"]:
                 from services import dirty_state
+                dirty_state.mark_dirty()  # the unsaved-work checks read this
                 dirty_state.bump_revision()
     out = {k: v for k, v in plan.items() if k not in _PLAN_INTERNAL}
     return {**out, "plan_digest": body.plan_digest, "changed": len(plan["changes"])}

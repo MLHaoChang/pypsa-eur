@@ -1020,6 +1020,209 @@ def test_the_stale_save_guard_still_holds_for_the_combined_write(
     assert len(_products(client)) == len(MP.get("no-1-2026").products)
 
 
+# ── GK B on #2614: the pending pin's edges ───────────────────────────────────
+
+
+def _seed(ctx, pdir):
+    """A pending pin for `pdir`, as an apply leaves it."""
+    pack = MP.get("no-1-2026")
+    MP.set_pending(ctx.solver_state, pdir, pack, {"reserve_products/x/id": "x"})
+    return pack
+
+
+def test_save_a_copy_keeps_the_pending_pin_for_the_original(
+    client, install_network, project_storage_dir, session_ctx, monkeypatch
+):
+    name, pdir = _live(client, install_network, project_storage_dir, monkeypatch)
+    pack = MP.get("no-1-2026")
+    assert _apply(client, pack).status_code == 200
+    r = client.post("/api/projects/packcopy", params={"rebind": False})
+    assert r.status_code == 200, r.text
+    assert MP.read_pin(project_storage_dir("packcopy"))["pack_hash"] == pack.pack_hash
+    assert not (pdir / MP.PIN_FILE).exists()
+    assert MP.PENDING_KEY in session_ctx(client).solver_state  # the live session
+    assert client.post(f"/api/projects/{name}").status_code == 200
+    assert MP.read_pin(pdir)["pack_hash"] == pack.pack_hash
+    assert MP.PENDING_KEY not in session_ctx(client).solver_state
+
+
+def test_the_list_reads_a_pending_pin(
+    client, install_network, project_storage_dir, monkeypatch
+):
+    _live(client, install_network, project_storage_dir, monkeypatch)
+    pack = MP.get("no-1-2026")
+    assert _apply(client, pack).status_code == 200
+    packs = client.get("/api/simulation/commercial/market_packs").json()["packs"]
+    assert [p["pinned"] for p in packs if p["id"] == pack.id] == [True]
+
+
+def test_a_pin_only_apply_marks_the_project_edited(monkeypatch, tmp_path):
+    from services import dirty_state
+
+    pack = MP.get("no-1-2026")
+    SIM, calls = _route(monkeypatch, tmp_path, _commercial())
+    first = MP.plan_apply(pack, _commercial(), None)
+    # The config already holds the products; only the pin is new.
+    monkeypatch.setitem(
+        SIM._state,
+        "solver_config",
+        types.SimpleNamespace(commercial=first["commercial"]),
+    )
+    monkeypatch.setattr(
+        SIM, "_pack_context", lambda: (tmp_path, first["commercial"], "EUR")
+    )
+    before = dirty_state.revision()
+    dirty_state.clear()
+    out = SIM.apply_market_pack(
+        pack.id,
+        SIM.MarketPackApplyIn(
+            pack_hash=pack.pack_hash,
+            plan_digest=SIM.preview_market_pack(pack.id)["plan_digest"],
+        ),
+        db=None,
+        user=None,
+    )
+    assert out["changed"] == 0 and calls == []
+    assert dirty_state.revision() == before + 1 and dirty_state.is_dirty()
+
+
+def test_a_pending_pin_for_another_folder_is_ignored(tmp_path):
+    state: dict = {}
+    other = tmp_path / "other"
+    mine = tmp_path / "mine"
+    MP.set_pending(state, other, MP.get("no-1-2026"), {"a": 1})
+    assert MP.effective_pin(mine, state) is None
+    assert MP.effective_pin(other, state)["applied"] == {"a": 1}
+
+
+def test_a_queued_solve_save_neither_writes_nor_clears_the_pin(
+    install_network, api_project, project_storage_dir
+):
+    from routers.projects import _save_context
+    from services.pypsa_service import PyPSAService
+    from services.solver_service import SolverConfig
+    from tests.conftest import build_network
+
+    name = api_project("pinoverride")
+    install_network(build_network(), name=name)
+    ctx = PyPSAService.get_active_context()
+    pdir = project_storage_dir(name)
+    _seed(ctx, pdir)
+    _save_context(
+        ctx,
+        name,
+        force=True,
+        storage_dir=pdir,
+        solver_config_override=SolverConfig(voll=2222.0),
+    )
+    assert not (pdir / MP.PIN_FILE).exists()
+    assert MP.PENDING_KEY in ctx.solver_state
+    _save_context(ctx, name, force=True, storage_dir=pdir)
+    assert (pdir / MP.PIN_FILE).exists() and MP.PENDING_KEY not in ctx.solver_state
+
+
+def test_the_save_reads_config_and_pin_under_the_solver_lock(
+    install_network, api_project, project_storage_dir
+):
+    from routers.projects import _save_context
+    from services.pypsa_service import PyPSAService
+    from tests.conftest import build_network
+
+    name = api_project("pinlock")
+    install_network(build_network(), name=name)
+    ctx = PyPSAService.get_active_context()
+    pdir = project_storage_dir(name)
+    _seed(ctx, pdir)
+    seen = []
+
+    class Spy(dict):
+        def get(self, key, *a):
+            if key in ("solver_config", MP.PENDING_KEY):
+                seen.append((key, ctx.solver_state_lock._is_owned()))
+            return super().get(key, *a)
+
+    ctx.solver_state = Spy(ctx.solver_state)
+    _save_context(ctx, name, force=True, storage_dir=pdir)
+    held = [h for k, h in seen if k in ("solver_config", MP.PENDING_KEY)]
+    assert held and all(held)
+
+
+def test_a_failed_pin_write_cuts_no_other_write_short_and_stays_pending(
+    install_network, api_project, project_storage_dir, monkeypatch
+):
+    from routers.projects import _save_context
+    from services.pypsa_service import PyPSAService
+    from tests.conftest import build_network
+
+    name = api_project("pinfail")
+    install_network(build_network(), name=name)
+    ctx = PyPSAService.get_active_context()
+    pdir = project_storage_dir(name)
+    _seed(ctx, pdir)
+    real = MP.write_pin
+    monkeypatch.setattr(
+        MP, "write_pin", lambda *a, **k: (_ for _ in ()).throw(OSError("full"))
+    )
+    with pytest.raises(OSError):
+        _save_context(ctx, name, force=True, storage_dir=pdir)
+    assert (pdir / "solver_config.json").exists() and (pdir / "metadata.json").exists()
+    assert MP.PENDING_KEY in ctx.solver_state
+    monkeypatch.setattr(MP, "write_pin", real)
+    _save_context(ctx, name, force=True, storage_dir=pdir)
+    assert (pdir / MP.PIN_FILE).exists()
+
+
+def test_a_reload_path_clears_a_pending_pin(
+    client, install_network, project_storage_dir, session_ctx, monkeypatch
+):
+    """Each config-from-disk path drops a pending pin: hydrate, import, restore."""
+    from routers.projects import _hydrate_context_from_disk
+
+    name, pdir = _live(client, install_network, project_storage_dir, monkeypatch)
+    assert client.post(f"/api/projects/{name}").status_code == 200
+    ctx = session_ctx(client)
+    _seed(ctx, pdir)
+    _hydrate_context_from_disk(ctx, pdir, name)
+    assert MP.PENDING_KEY not in ctx.solver_state
+
+    _seed(ctx, pdir)
+    assert client.post(
+        f"/api/projects/{name}/snapshots", json={"label": "pin"}
+    ).status_code in (200, 201)
+    snap = client.get(f"/api/projects/{name}/snapshots").json()[0]["id"]
+    r = client.post(f"/api/projects/{name}/snapshots/{snap}/restore")
+    assert r.status_code == 200, r.text
+    assert MP.PENDING_KEY not in session_ctx(client).solver_state
+
+    blob = client.get(f"/api/projects/{name}/bundle").content
+    _seed(session_ctx(client), pdir)
+    r = client.post(
+        "/api/projects/import_bundle?name=packpin_imp2",
+        files={"file": ("a.pypsaproj.zip", blob, "application/zip")},
+    )
+    assert r.status_code in (200, 201), r.text
+    assert MP.PENDING_KEY not in session_ctx(client).solver_state
+
+
+def test_a_pin_only_apply_is_saved_before_a_snapshot_restore(
+    client, install_network, project_storage_dir, session_ctx, monkeypatch
+):
+    """The unsaved-work checks (restore, project switch) read `results_unsaved`: an
+    apply sets it, and the restore's save-first writes the pin to disk."""
+    name, pdir = _live(client, install_network, project_storage_dir, monkeypatch)
+    assert client.post(f"/api/projects/{name}").status_code == 200
+    pack = MP.get("no-1-2026")
+    assert _apply(client, pack).status_code == 200
+    assert client.post(
+        f"/api/projects/{name}/snapshots", json={"label": "x"}
+    ).status_code in (200, 201)
+    snap = client.get(f"/api/projects/{name}/snapshots").json()[0]["id"]
+    assert (
+        client.post(f"/api/projects/{name}/snapshots/{snap}/restore").status_code == 200
+    )
+    assert MP.PENDING_KEY not in session_ctx(client).solver_state
+
+
 # ── condition 7: tests for the mutants the first run left alive ────────────
 
 

@@ -3452,14 +3452,6 @@ def _write_context(
                        if solver_config_override is None else None)
     if cfg is not None:
         _atomic_write_text(dest / "solver_config.json", json.dumps(asdict(cfg), indent=2))
-        if pending_pin:
-            # After the config, so a failed config write leaves no pin; a pin that
-            # fails leaves the config, whose cells then read as user edits (closed).
-            from services.commercial import market_packs  # noqa: PLC0415
-            market_packs.flush_pending(pending_pin, dest)
-            with ctx.solver_state_lock:
-                if ctx.solver_state.get("pending_market_pack") is pending_pin:
-                    market_packs.clear_pending(ctx.solver_state)
         # Pin the Library versions the config references (WP1.1c).
         from services.library import bundle_pins
         bundle_pins.write_pins(dest, bundle_pins.collect_pins(asdict(cfg)))
@@ -3671,6 +3663,18 @@ def _write_context(
         ctx, loaded=loaded, name=name, rebind=rebind,
         dest=dest, db=db, user=user,
     )
+
+    # SCU06B-PIN-1: the pin goes last, after the config and every other write, so a
+    # failed pin write cannot cut the save short; the pin stays pending and the next
+    # save retries it. Save a Copy (neither rebound nor the pin's own folder) leaves
+    # the live session's pending pin for the original project.
+    if pending_pin and cfg is not None:
+        from services.commercial import market_packs  # noqa: PLC0415
+        market_packs.flush_pending(pending_pin, dest)
+        if loaded is None or rebind or pending_pin["dir"] == str(dest):
+            with ctx.solver_state_lock:
+                if ctx.solver_state.get("pending_market_pack") is pending_pin:
+                    market_packs.clear_pending(ctx.solver_state)
 
 
     return {
