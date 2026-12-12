@@ -5,6 +5,7 @@ import { fieldWords } from '../utils/flowItems'
 import { RECIPE_FIELD } from '../pages/hubDesign/holdWords'
 import { SCENARIO_BUNDLE_FIELD } from '../pages/scenarioBundle/bundleField'
 import { PANEL_SECTION, SECTION_OPEN, sectionMeta } from './flowSections'
+import { focusWhenShown } from '../catalogue/openParameter'
 import { useScorecardOpen } from '../components/gridReadiness/GridReadinessScorecard'
 
 // Showing a section or one flow item's field: the Guided cards, the Run's
@@ -575,6 +576,8 @@ export function openDrawerInExpert(target: FlowTarget): void {
     const type = target.component as PropertiesEditRequest['type'] | null
     if (type && EDITABLE_CLASSES.includes(type) && target.entity && target.field && target.field !== RECIPE_FIELD) {
       useUIStore.getState().requestPropertiesEdit({ type, name: target.entity, field: target.field })
+      // The edit form is cold in Expert: wait for the field's control, then focus it.
+      focusWhenShown(target.field)
     }
   })
 }

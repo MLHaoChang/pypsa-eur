@@ -26,7 +26,7 @@ def _scorecard(envelope=True):
             {"id": "ramp_rate", "requirement": "Load ramp rate at the PoC", "limit": 4.0, "unit": "MW/min",
              "source": "template ledger (assumed)", "project_value": 1404.0, "verdict": "fail",
              "assumed": True, "note": "n", "section": "connection", "target": {}},
-            {"id": "scr", "requirement": "Short-circuit ratio at the PoC", "limit": 3.0, "unit": "SCR",
+            {"id": "scr", "requirement": "Short-circuit ratio at the connection point", "limit": 3.0, "unit": "SCR",
              "source": "EH product rule", "project_value": 8.333, "verdict": "pass", "assumed": False,
              "note": "n", "section": "connection", "target": {}},
             {"id": "lole", "requirement": "LOLE within the goal", "limit": 3.0, "unit": "h/yr",

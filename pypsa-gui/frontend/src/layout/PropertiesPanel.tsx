@@ -2126,6 +2126,8 @@ function LoadPanel({ name }: { name: string }) {
 export default function PropertiesPanel({ showFootprintEditor = true }: { showFootprintEditor?: boolean }) {
   const { selectedComponent, setSelectedComponent, creationItem, rightPanelOpen, toggleRightPanel } = useUIStore()
   const qc = useQueryClient()
+  // A Guided drawer shows the card only: the drawer's own header already names the field.
+  const inGuidedDrawer = useUIStore(s => s.uiMode === 'guided' && s.fieldDrawer !== null)
 
   const deleteMut = useMutation({
     mutationFn: async () => {
@@ -2239,6 +2241,7 @@ export default function PropertiesPanel({ showFootprintEditor = true }: { showFo
 
   return (
     <aside className="max-sm:absolute max-sm:inset-y-0 max-sm:right-0 max-sm:z-20 max-sm:max-w-full shrink-0 bg-bg border-l border-border flex flex-col overflow-hidden shadow-lg" style={{ width: 300 }}>
+      {!inGuidedDrawer && (<>
       <div className="flex items-center justify-between px-3 h-10 border-b border-border bg-panel shrink-0">
         <div className="flex items-center gap-2">
           <div className="w-2 h-2 rounded-full bg-accent" />
@@ -2273,6 +2276,7 @@ export default function PropertiesPanel({ showFootprintEditor = true }: { showFo
           ><ExternalLink size={11} /> View results</button>
         )}
       </div>
+      </>)}
       <div className="flex-1 overflow-y-auto">
         {/* `key={...}` forces a remount when switching between two assets of the
             same type, resetting any in-flight edit/form state to a clean view. */}

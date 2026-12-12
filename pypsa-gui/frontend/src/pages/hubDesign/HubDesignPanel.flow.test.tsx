@@ -508,6 +508,7 @@ describe('the rail is the ten flow sections', () => {
     expect(useUIStore.getState().fieldDrawer?.entity).toBe('dc_it')
     expect(useUIStore.getState().selectedComponent).toEqual({ type: 'Load', name: 'dc_it' })
     // The secondary link takes the section to Expert and closes the drawer.
+    expect(screen.getByTestId('section-item-expert').textContent).toBe('Open in Expert ›')
     await user.click(screen.getByTestId('section-item-expert'))
     expect(useUIStore.getState().uiMode).toBe('expert')
     expect(useUIStore.getState().fieldDrawer).toBeNull()
