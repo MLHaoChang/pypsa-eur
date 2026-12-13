@@ -20,7 +20,7 @@
 // the study" while the project has no solve of its own (owner decision G5);
 // `study_only` stays for a figure that does not exist without that solve.
 import type { ReactNode } from 'react'
-import { kpiFigure, splitValueUnit } from '../utils/format'
+import { joinFigure, kpiFigure, splitValueUnit } from '../utils/format'
 import { StateAction, StatePill, type ResultAction, type ResultStateKind } from './ResultState'
 
 export type KpiTone = 'good' | 'warn' | 'bad'
@@ -82,11 +82,11 @@ export default function Kpi({
       <div className="text-[12px] leading-snug text-muted [overflow-wrap:anywhere]">{label}</div>
       {showsFigure ? (
         <div
-          data-kpi-value={parts.unit ? `${parts.value} ${parts.unit}` : parts.value}
+          data-kpi-value={joinFigure(parts)}
           role={valueLabel ? 'img' : undefined}
           title={valueLabel}
           aria-label={valueLabel}
-          className={`flex items-baseline gap-1 whitespace-nowrap ${state === 'stale' || dimmed ? 'opacity-60' : ''}`}
+          className={`flex items-baseline ${parts.unit?.startsWith('/') ? '' : 'gap-1'} whitespace-nowrap ${state === 'stale' || dimmed ? 'opacity-60' : ''}`}
         >
           <span
             className={`font-semibold leading-none tabular-nums text-text
