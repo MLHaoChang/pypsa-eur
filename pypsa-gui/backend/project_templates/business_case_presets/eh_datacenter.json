@@ -49,7 +49,7 @@
           "unit": "MW",
           "quantity_source": "linked:it_mw_added@1",
           "escalation": "capex",
-          "note": "Quantity: the MW of IT each COD phase adds, from the site's IT load. Price per MW of IT, excluding IT hardware (pack default, assumed).",
+          "note": "Quantity: the MW of IT each build phase adds, from the site's IT load. Price per MW of IT, excluding IT hardware (pack default, assumed).",
           "default_keys": {
             "price": "dc-business-case.facility.overnight",
             "life_years": "dc-business-case.facility.lifetime"
@@ -66,7 +66,7 @@
           "unit": "unit",
           "quantity_source": "linked:gpus_added@1",
           "escalation": "capex",
-          "note": "Quantity: the GPUs each COD phase adds, its IT MW divided by kW per GPU. Price per GPU (pack default, assumed). Set refresh_years to replace at end of life.",
+          "note": "Quantity: the GPUs each build phase adds, its IT MW divided by kW per GPU. Price per GPU (pack default, assumed). Set Refresh every (years) to replace it at end of life.",
           "default_keys": {
             "price": "dc-business-case.it_hardware.overnight",
             "life_years": "dc-business-case.it_hardware.lifetime"
