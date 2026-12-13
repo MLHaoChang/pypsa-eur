@@ -15,7 +15,7 @@ import { useUIStore } from '../../store/uiStore'
 import { nk } from '../../utils/queryKeys'
 import { useResultsFilter } from './filterContext'
 import { COST_UNAVAILABLE, FIGURE_NOT_COMPUTED, fmtCurrency, fmtEnergy } from './shared'
-import { kpiFigure, splitValueUnit } from '../../utils/format'
+import { joinFigure, kpiFigure, splitValueUnit } from '../../utils/format'
 import {
   capacityRows, costView, hasGridSupply, emissionsView, reserveMarginVerdict,
   type EmissionsPayload, type LostLoadPayload, type ReserveMarginSummary,
@@ -101,9 +101,9 @@ function Headline({ value, sub, valueLabel }: { value: string; sub?: ReactNode; 
   const parts = kpiFigure(raw.value, raw.unit)
   return (
     <div>
-      <div data-kpi-value={parts.unit ? `${parts.value} ${parts.unit}` : parts.value}
+      <div data-kpi-value={joinFigure(parts)}
         role={valueLabel ? 'img' : undefined} title={valueLabel} aria-label={valueLabel}
-        className="flex items-baseline gap-1 whitespace-nowrap">
+        className={`flex items-baseline ${parts.unit?.startsWith('/') ? '' : 'gap-1'} whitespace-nowrap`}>
         <span className="text-[22px] font-semibold leading-none text-text tabular-nums">{parts.value}</span>
         {parts.unit && <span className="text-[13px] text-muted">{parts.unit}</span>}
       </div>
