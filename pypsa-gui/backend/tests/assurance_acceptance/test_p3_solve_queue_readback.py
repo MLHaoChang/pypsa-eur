@@ -814,6 +814,37 @@ def test_a_dismiss_of_an_already_dismissed_job_is_a_no_op_not_completed(env):
     _check(out, "failed", "already_dismissed")
 
 
+def _undismiss_memory(job):
+    with sq.solve_queue._lock:
+        job.dismissed_by_user_id = None
+
+
+def _undismiss_row(job):
+    with SolveJobRowSession() as db:
+        db.get(SolveJobRow, job.id).dismissed_by_user_id = None
+        db.commit()
+
+
+@pytest.mark.parametrize("side", ["memory", "row"])
+def test_a_job_dismissed_in_one_store_only_is_not_already_dismissed(env, side):
+    """`already` needs BOTH stores to show the dismissal: one side alone is a
+    real change for the call to make, so it reads completed, not a no-op."""
+    job = _job(env.project, env.user, "failed")
+    chat_tools.solve_queue_dismiss(_id(job))
+    (_undismiss_memory if side == "memory" else _undismiss_row)(job)
+    note, out = _dismiss(job)
+    assert note["want"]["already"] is False
+    _check(out, "completed")
+
+
+def test_an_already_dismissed_job_with_the_scope_moving_meanwhile_is_uncertain(env):
+    job = _job(env.project, env.user, "failed")
+    chat_tools.solve_queue_dismiss(_id(job))
+    note, out = _dismiss(job, lambda **k: _set(job, "aborted"))
+    assert note["want"]["already"] is True
+    _check(out, "uncertain", "not_as_requested")
+
+
 def test_a_first_dismiss_is_not_flagged_already(env):
     job = _job(env.project, env.user, "failed")
     assert (
