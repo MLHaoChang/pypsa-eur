@@ -323,7 +323,6 @@ def test_assets_section(client, site, edit):
     assert "presence_assets" in _codes(body, "assets")
 
 
-
 def test_a_grid_generator_at_an_untied_point_of_connection_is_no_asset(client, site, edit):
     """Template-e2e 61 (GK A 54 (9)): a generator at a point of connection no
     Link reaches is the grid itself, as the report reads it. When it is the
@@ -332,13 +331,13 @@ def test_a_grid_generator_at_an_untied_point_of_connection_is_no_asset(client, s
     with edit() as n:
         n.remove("Generator", "gas")
         n.add("Bus", "poc", x=5.0, y=52.0, carrier="AC")
-        n.buses["eh_poc"] = False
-        n.buses["eh_poc"] = n.buses["eh_poc"].astype(object)
+        n.buses["eh_poc"] = pd.Series(False, index=n.buses.index, dtype=object)
         n.buses.loc["poc", "eh_poc"] = True
         n.add("Generator", "pcc_grid", bus="poc", carrier="grid", p_nom=80.0)
     body = _flow(client, name)
     assert _states(body)["assets"] == "incomplete"
     assert "presence_assets" in _codes(body, "assets")
+
 
 def test_profiles_section(client, site, edit):
     name = site()

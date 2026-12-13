@@ -99,13 +99,9 @@ _DC_MASTER = {
 )
 def test_a_marked_strong_grid_network_reads_as_on_master(request_):
     """GK A 54 (3): on an eh_role-marked network the request changes nothing."""
-    import sys
-    from pathlib import Path
+    from project_templates.eh_templates import build_eh_datacenter
 
-    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "project_templates"))
-    import eh_templates as T
-
-    sizing = R.sizing_summary_from_network(T.BUILDERS["eh_datacenter"](), request_)
+    sizing = R.sizing_summary_from_network(build_eh_datacenter(), request_)
     assert {k: v for k, v in sizing.items() if k != "assets"} == _DC_MASTER
     assert len(sizing["assets"]) == 3
 

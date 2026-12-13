@@ -134,6 +134,15 @@ def test_a_grid_generator_at_an_untied_point_of_connection_is_grid_supply_in_bot
     assert counted == []
 
 
+@pytest.mark.parametrize("name", ["poc_shed", "__voll_poc"])
+def test_a_slack_by_carrier_or_name_at_an_untied_poc_stays_a_site_asset(name):
+    """By its slack carrier alone (a plain name) or by its name alone."""
+    n, cap, _bus, grid_gens = _dc()
+    _untied_poc(n, (name, "load_shedding" if name == "poc_shed" else "AC"))
+    left_out, supply, _counted = _readers(n, cap)
+    assert supply == left_out == grid_gens
+
+
 def test_a_slack_at_an_untied_point_of_connection_stays_a_site_asset():
     """A slack there is not the grid (the report never calls it supply), so
     section 5 keeps listing it as before."""
