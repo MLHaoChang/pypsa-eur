@@ -170,7 +170,7 @@ describe('useCreateFromTemplate', () => {
     const { hook } = render('/app')
     act(() => hook.result.current.mutate('eh_datacenter_staged'))
     await waitFor(() => expect(calls).toContain(`tab:${NAME}`))
-    expect(toast.success).toHaveBeenCalledWith(`Created '${NAME}' from template`)
+    expect(toast.success).toHaveBeenCalledWith(`Created “${NAME}” from template`)
     expect(toast).toHaveBeenCalledWith(
       "The template's commercial settings were not applied: owner asset genset_9 is not in "
       + 'the network (value_flows_invalid). Set them again before running the investment case.',

@@ -49,7 +49,7 @@ try {
   const dialog = page.getByRole('dialog')
   await dialog.getByRole('button', { name: 'From template', exact: true }).click()
   await dialog.getByRole('button', { name: new RegExp(`^${TEMPLATE}(?! \\(staged)`) }).first().click()
-  await page.getByText(/Created '.+' from template/).first().waitFor({ timeout: 180000 })
+  await page.getByText(/Created [“'].+[”'] from template/).first().waitFor({ timeout: 180000 })
   await page.waitForURL(/\/app/, { timeout: 60000 })
   project = await page.evaluate(() => localStorage.getItem('network-diagram:current-project'))
   }

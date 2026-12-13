@@ -70,11 +70,11 @@ export default function SnapshotsPanel() {
       // Stamp now() — the project files just got rewritten.
       markProjectSaved(name)
       toast.success(
-        `Restored '${result.label || result.restored}' (${result.bus_count} buses)`,
+        `Restored “${result.label || result.restored}” (${result.bus_count} buses)`,
         { duration: 4000 },
       )
       appLog('INFO',
-        `Restored snapshot '${result.label || result.restored}' for project '${name}'`)
+        `Restored snapshot “${result.label || result.restored}” for project “${name}”`)
       setRestoreConfirm(null)
     },
     onError: (e: unknown) => {
@@ -294,9 +294,9 @@ function CreateSnapshotModal({
       projectsApi.createSnapshot(projectName, args.label, args.message),
     onSuccess: (snap) => {
       qc.invalidateQueries({ queryKey: ['snapshots-list', projectName] })
-      toast.success(`Snapshot '${snap.label || snap.id}' saved`)
+      toast.success(`Snapshot “${snap.label || snap.id}” saved`)
       appLog('INFO',
-        `Created snapshot '${snap.label || snap.id}' (${snap.bus_count} buses)`)
+        `Created snapshot “${snap.label || snap.id}” (${snap.bus_count} buses)`)
       onClose()
     },
     onError: (e: unknown) => {

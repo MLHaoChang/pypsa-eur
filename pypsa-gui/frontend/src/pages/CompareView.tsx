@@ -3539,7 +3539,7 @@ function UnsolvedBanner({ unsolved }: { unsolved: string[] }) {
       <AlertTriangle size={14} />
       <span>
         {unsolved.length === 1
-          ? `Scenario '${unsolved[0]}' has no fresh solve — load it and re-run before comparing.`
+          ? `Scenario “${unsolved[0]}” has no fresh solve — load it and re-run before comparing.`
           : `Neither scenario has a fresh solve — re-run both before comparing.`}
       </span>
     </div>

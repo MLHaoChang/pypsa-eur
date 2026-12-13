@@ -159,8 +159,8 @@ export function DeleteProjectDialog({ project, onClose }: { project: ProjectInfo
   const name = project?.name ?? ''
   const isOpenProject = useUIStore(s => s.currentProject) === name && name !== ''
   const base = project?.missing
-    ? `Remove the registry entry for '${name}'? Its files are already gone.`
-    : `Delete '${name}'? This removes its files from disk.`
+    ? `Remove the registry entry for “${name}”? Its files are already gone.`
+    : `Delete “${name}”? This removes its files from disk.`
   const stops = 'so it closes now, and any study running on it stops.'
   const message = cascade != null
     ? (isOpenProject ? `${cascade} The open project is one of them, ${stops}` : cascade)
@@ -183,7 +183,7 @@ export function DeleteProjectDialog({ project, onClose }: { project: ProjectInfo
       for (const n of deleted) qc.removeQueries({ queryKey: ['compare-state', n] })
       if (failed.length > 0) toast.error(`Could not delete: ${failed.join(', ')} (file lock?)`)
       if (deleted.length > 0) {
-        toast.success(deleted.length > 1 ? `Deleted '${deleted[0]}' + ${deleted.length - 1} more` : `Deleted '${deleted[0]}'`)
+        toast.success(deleted.length > 1 ? `Deleted “${deleted[0]}” + ${deleted.length - 1} more` : `Deleted “${deleted[0]}”`)
       }
       setCascade(null); onClose()
     },

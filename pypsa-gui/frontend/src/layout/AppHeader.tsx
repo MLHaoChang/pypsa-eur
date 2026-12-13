@@ -232,7 +232,7 @@ export default function AppHeader() {
           queryClient.invalidateQueries({ queryKey: ['results-summary', currentProject] })
           queryClient.invalidateQueries({ queryKey: nk(currentProject, 'meta') })
           queryClient.invalidateQueries({ queryKey: ['changelog'] })
-          toast.success(`Renamed to '${trimmed}'`)
+          toast.success(`Renamed to “${trimmed}”`)
         })
         .catch((e: { response?: { data?: { detail?: unknown } }; message?: string }) => {
           const detail = e.response?.data?.detail
@@ -442,7 +442,7 @@ export default function AppHeader() {
       const drainedDeletes = await flushPendingEdgeDeletes()
       if (drainedDeletes.flushed || drainedDeletes.failed) {
         appLog(drainedDeletes.failed ? 'WARN' : 'INFO',
-          `Committed ${drainedDeletes.flushed} pending edge delete(s) before saving '${name}'` +
+          `Committed ${drainedDeletes.flushed} pending edge delete(s) before saving “${name}”` +
           (drainedDeletes.failed ? ` · ${drainedDeletes.failed} failed` : ''))
       }
       const result = await projectsApi.save(name, false, true, expect, true)
@@ -551,7 +551,7 @@ export default function AppHeader() {
           if (bound && bound[2] === useUIStore.getState().currentProject) {
             useUIStore.getState().setProjectMismatch({ tab: bound[2], backend: bound[1] })
           }
-          toast.error(`Can't save '${bound?.[2] ?? 'the project'}': the backend is on a different project. Reload it to resync.`)
+          toast.error(`Can't save “${bound?.[2] ?? 'the project'}”: the backend is on a different project. Reload it to resync.`)
         } else if (structured) {
           toast.error(detail)
         } else {
@@ -1191,7 +1191,7 @@ export default function AppHeader() {
         title={readOnly
           ? (readOnlyMessage(readOnlyReason) ?? READ_ONLY_MUTATION_MESSAGE)
           : currentProject
-          ? `Save '${currentProject}' (Ctrl+S) — overwrites the saved project & clears revert history`
+          ? `Save “${currentProject}” (Ctrl+S) — overwrites the saved project & clears revert history`
           : 'Save (Ctrl+S) — you will be prompted to name the project'}
         className="flex items-center gap-1 px-2 py-1.5 rounded text-[11px] font-medium border border-border text-text hover:bg-border/30 transition-colors disabled:opacity-35 disabled:cursor-not-allowed"
       >

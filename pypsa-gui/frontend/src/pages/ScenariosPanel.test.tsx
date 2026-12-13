@@ -87,7 +87,7 @@ const rowFor = async (name: string): Promise<HTMLElement> => {
   const row = screen.getAllByText(name)
     .map(el => el.closest('.group'))
     .find(Boolean)
-  if (!row) throw new Error(`no tree row for '${name}'`)
+  if (!row) throw new Error(`no tree row for “${name}”`)
   return row as HTMLElement
 }
 
@@ -218,7 +218,7 @@ describe('deleting a project that still has children', () => {
     expect(within(dialog).getByText(/variant/)).toBeTruthy()
     // Exact: no open-project sentence for a subtree without the open project (te 60).
     expect(within(dialog).getByText(
-      "'base' has 1 child scenario (variant). Delete it and all of them?",
+      "“base” has 1 child scenario (variant). Delete it and all of them?",
     )).toBeTruthy()
     // The backend's own message ends with an API instruction. Never shown.
     expect(within(dialog).queryByText(/cascade=true/)).toBeNull()
@@ -236,7 +236,7 @@ describe('deleting a project that still has children', () => {
     await userEvent.click(within(row).getByTitle('Delete this scenario'))
     // Exact: a project that is not open gets no open-project sentence.
     expect(within(await screen.findByRole('dialog')).getByText(
-      "Delete 'base'? This removes its files from disk.",
+      "Delete “base”? This removes its files from disk.",
     )).toBeTruthy()
     await userEvent.click(await screen.findByRole('button', { name: 'Delete' }))
     await waitFor(() => expect(vi.mocked(toast.error)).toHaveBeenCalledWith(`Delete failed: ${sentence}`))
@@ -250,7 +250,7 @@ describe('deleting a project that still has children', () => {
     renderPanel()
     await userEvent.click(within(await rowFor('variant')).getByTitle('Delete this scenario'))
     expect(within(await screen.findByRole('dialog')).getByText(
-      "Delete 'variant'? This removes its files from disk.",
+      "Delete “variant”? This removes its files from disk.",
     )).toBeTruthy()
     await userEvent.click(await screen.findByRole('button', { name: 'Delete' }))
     await waitFor(() => expect(vi.mocked(deleteProjectStoppingItsRun)).toHaveBeenCalledWith('id-variant', false, false))
@@ -264,7 +264,7 @@ describe('deleting a project that still has children', () => {
     await userEvent.click(within(await rowFor('base')).getByTitle('Delete this scenario'))
     // The confirm says the run stops (UX (46)).
     expect(within(await screen.findByRole('dialog')).getByText(
-      "Delete 'base'? This removes its files from disk. It is the open project, so it closes now, and any study running on it stops.",
+      "Delete “base”? This removes its files from disk. It is the open project, so it closes now, and any study running on it stops.",
     )).toBeTruthy()
     await userEvent.click(await screen.findByRole('button', { name: 'Delete' }))
     await waitFor(() => expect(vi.mocked(deleteProjectStoppingItsRun)).toHaveBeenCalledWith('id-base', false, true))

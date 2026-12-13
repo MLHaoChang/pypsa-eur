@@ -2,6 +2,7 @@
 // tile, the wizard and the import dialog (excel-input-workbook S3).
 import type { SwitchResult } from '../../utils/projectActions'
 import { money } from '../../utils/money'
+import { fieldWord } from '../../catalogue/fieldWords'
 
 export const INPUT_WORKBOOK_LABEL = 'Input workbook (Excel)'
 export const INPUT_WORKBOOK_DESC = "This project's inputs on plain-named sheets, to edit in Excel and import as a new project"
@@ -26,6 +27,9 @@ export const HEADINGS = {
 
 /** Lists fold after this many rows behind "(N more) Show all". */
 export const SHOWN_AT_FIRST = 5
+
+/** A parameter as a row names it: the catalogue's field label for an engine key (`marginal_cost` → "Running cost"), else the text as given. */
+export const parameterWord = (parameter: string | null | undefined): string => (parameter ? (fieldWord(parameter) ?? parameter) : '')
 
 const isMoney = (parameter: string) => /€|EUR\b/.test(parameter)
 

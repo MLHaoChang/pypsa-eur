@@ -108,7 +108,7 @@ describe('project_rebound with to: null (a network import unbinds the tab)', () 
     expect(useUIStore.getState().currentProject).toBeNull()
     const said = toastFn.mock.calls.map(c => String(c[0]))
     expect(said).toContain(
-      "The assistant replaced the network — it is no longer 'Demo' and is not saved to a project yet. Save it under a name to keep it.")
+      "The assistant replaced the network — it is no longer “Demo” and is not saved to a project yet. Save it under a name to keep it.")
   })
 
   it('a null → null frame (already unbound) changes nothing and toasts nothing', async () => {

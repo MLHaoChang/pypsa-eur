@@ -757,7 +757,7 @@ function LoadItem({
         type="button"
         onClick={e => { e.stopPropagation(); onDownload() }}
         className="opacity-40 group-hover:opacity-100 hover:text-accent transition-all p-0.5 shrink-0"
-        title={`Download single-load template for '${load.name}'`}
+        title={`Download single-load template for “${load.name}”`}
       >
         <Download size={12} />
       </button>
@@ -765,7 +765,7 @@ function LoadItem({
         type="button"
         onClick={e => { e.stopPropagation(); onEdit('archetype') }}
         className="opacity-40 group-hover:opacity-100 hover:text-accent transition-all p-0.5 shrink-0"
-        title={`Edit the profile of '${load.name}' (archetype or upload)`}
+        title={`Edit the profile of “${load.name}” (archetype or upload)`}
         aria-label={`Edit the profile of ${load.name}`}
       >
         <SlidersHorizontal size={12} />
@@ -774,7 +774,7 @@ function LoadItem({
         type="button"
         onClick={e => { e.stopPropagation(); onEdit('upload') }}
         className="opacity-40 group-hover:opacity-100 hover:text-accent transition-all p-0.5 shrink-0"
-        title={`Upload a measured profile for '${load.name}'`}
+        title={`Upload a measured profile for “${load.name}”`}
         aria-label={`Upload a measured profile for ${load.name}`}
       >
         <Upload size={12} />
@@ -784,7 +784,7 @@ function LoadItem({
           type="button"
           onClick={e => { e.stopPropagation(); onDelete() }}
           className="opacity-40 group-hover:opacity-100 hover:text-danger transition-all p-0.5 shrink-0"
-          title={`Delete uploaded profile for '${load.name}'`}
+          title={`Delete uploaded profile for “${load.name}”`}
         >
           <Trash2 size={12} />
         </button>
@@ -861,7 +861,7 @@ function GenItem({ gen, meta, readiness, onGenerate, onTune, generating, hasActi
           type="button"
           onClick={e => { e.stopPropagation(); onDownload() }}
           className="opacity-40 group-hover:opacity-100 hover:text-accent transition-all p-0.5 shrink-0"
-          title={`Download single-generator ${fieldLabel(attrLabel)} template for '${gen.name}'`}
+          title={`Download single-generator ${fieldLabel(attrLabel)} template for “${gen.name}”`}
         >
           <Download size={12} />
         </button>
@@ -870,7 +870,7 @@ function GenItem({ gen, meta, readiness, onGenerate, onTune, generating, hasActi
             type="button"
             onClick={e => { e.stopPropagation(); onEdit() }}
             className="opacity-40 group-hover:opacity-100 hover:text-accent transition-all p-0.5 shrink-0"
-            title={`Edit the ${fieldLabel(attrLabel)} series of '${gen.name}'`}
+            title={`Edit the ${fieldLabel(attrLabel)} series of “${gen.name}”`}
             aria-label={`Edit the ${fieldLabel(attrLabel)} series of ${gen.name}`}
           >
             <SlidersHorizontal size={12} />
@@ -883,7 +883,7 @@ function GenItem({ gen, meta, readiness, onGenerate, onTune, generating, hasActi
             type="button"
             onClick={e => { e.stopPropagation(); fileRef.current?.click() }}
             className="opacity-40 group-hover:opacity-100 hover:text-accent transition-all p-0.5 shrink-0"
-            title={`Upload a measured ${fieldLabel(attrLabel)} file for '${gen.name}' (single-column file)`}
+            title={`Upload a measured ${fieldLabel(attrLabel)} file for “${gen.name}” (single-column file)`}
           >
             <Upload size={12} />
           </button>
@@ -893,7 +893,7 @@ function GenItem({ gen, meta, readiness, onGenerate, onTune, generating, hasActi
             type="button"
             onClick={e => { e.stopPropagation(); onDelete() }}
             className="opacity-40 group-hover:opacity-100 hover:text-danger transition-all p-0.5 shrink-0"
-            title={`Delete the ${fieldLabel(attrLabel)} series of '${gen.name}'`}
+            title={`Delete the ${fieldLabel(attrLabel)} series of “${gen.name}”`}
           >
             <Trash2 size={12} />
           </button>
@@ -995,7 +995,7 @@ function LinkItem({ link, meta, hasActive, activeRows, selected, checked, onClic
         type="button"
         onClick={e => { e.stopPropagation(); onDownload() }}
         className="opacity-40 group-hover:opacity-100 hover:text-accent transition-all p-0.5 shrink-0"
-        title={`Download single-link template for '${link.name}'`}
+        title={`Download single-link template for “${link.name}”`}
       >
         <Download size={12} />
       </button>
@@ -1004,7 +1004,7 @@ function LinkItem({ link, meta, hasActive, activeRows, selected, checked, onClic
           type="button"
           onClick={e => { e.stopPropagation(); onEdit() }}
           className="opacity-40 group-hover:opacity-100 hover:text-accent transition-all p-0.5 shrink-0"
-          title={`Edit the ${fieldLabel(attrLabel)} series of '${link.name}'`}
+          title={`Edit the ${fieldLabel(attrLabel)} series of “${link.name}”`}
           aria-label={`Edit the ${fieldLabel(attrLabel)} series of ${link.name}`}
         >
           <SlidersHorizontal size={12} />
@@ -1017,7 +1017,7 @@ function LinkItem({ link, meta, hasActive, activeRows, selected, checked, onClic
           type="button"
           onClick={e => { e.stopPropagation(); fileRef.current?.click() }}
           className="opacity-40 group-hover:opacity-100 hover:text-accent transition-all p-0.5 shrink-0"
-          title={`Upload a measured ${fieldLabel(attrLabel)} file for '${link.name}' (single-column file)`}
+          title={`Upload a measured ${fieldLabel(attrLabel)} file for “${link.name}” (single-column file)`}
         >
           <Upload size={12} />
         </button>
@@ -1027,7 +1027,7 @@ function LinkItem({ link, meta, hasActive, activeRows, selected, checked, onClic
           type="button"
           onClick={e => { e.stopPropagation(); onDelete() }}
           className="opacity-40 group-hover:opacity-100 hover:text-danger transition-all p-0.5 shrink-0"
-          title={`Delete the ${fieldLabel(attrLabel)} series of '${link.name}'`}
+          title={`Delete the ${fieldLabel(attrLabel)} series of “${link.name}”`}
         >
           <Trash2 size={12} />
         </button>
@@ -1493,7 +1493,7 @@ export default function TimeSeriesManager() {
       const target = pendingSingleGenRef.current
       pendingSingleGenRef.current = null
       if (target && !result.matched.includes(target)) {
-        setGenUploadError({ name: target, message: `The file has no column named '${target}'.` })
+        setGenUploadError({ name: target, message: `The file has no column named “${target}”.` })
         appLog('WARN', `Per-generator upload skipped: file missing column '${target}'`)
         return
       }
@@ -1532,7 +1532,7 @@ export default function TimeSeriesManager() {
       const target = pendingSingleLinkRef.current
       pendingSingleLinkRef.current = null
       if (target && !result.matched.includes(target)) {
-        toast.error(`File did not contain a column named '${target}'.`)
+        toast.error(`File did not contain a column named “${target}”.`)
         appLog('WARN', `Per-link upload skipped: file missing column '${target}'`)
         return
       }

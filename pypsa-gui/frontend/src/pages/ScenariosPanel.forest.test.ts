@@ -301,18 +301,18 @@ describe('describeDescendants', () => {
       { error_kind: 'descendants_exist', message: 'Pass ?cascade=true …', descendants: ['a', 'b'] },
       'base',
     )
-    expect(msg).toBe("'base' has 2 child scenarios (a, b). Delete it and all of them?")
+    expect(msg).toBe("“base” has 2 child scenarios (a, b). Delete it and all of them?")
   })
 
   it('uses the singular for one child', () => {
     expect(describeDescendants({ descendants: ['solo'] }, 'base'))
-      .toBe("'base' has 1 child scenario (solo). Delete it and all of them?")
+      .toBe("“base” has 1 child scenario (solo). Delete it and all of them?")
   })
 
   it('caps a long list rather than filling the toast', () => {
     const kids = ['a', 'b', 'c', 'd', 'e', 'f', 'g']
     expect(describeDescendants({ descendants: kids }, 'base'))
-      .toBe("'base' has 7 child scenarios (a, b, c, d, e, +2 more). Delete it and all of them?")
+      .toBe("“base” has 7 child scenarios (a, b, c, d, e, +2 more). Delete it and all of them?")
   })
 
   it('never renders the raw detail object', () => {
@@ -333,7 +333,7 @@ describe('describeDescendants', () => {
     // A 409 we could not parse is still a 409 — dropping the prompt would
     // leave the user with a delete button that silently does nothing.
     expect(describeDescendants('unexpected shape', 'base'))
-      .toBe("'base' still has child scenarios. Delete it and all of them?")
+      .toBe("“base” still has child scenarios. Delete it and all of them?")
   })
 
   it('never leaks the API instruction from the backend message', () => {

@@ -63,7 +63,7 @@ export function validateDraft(
 ): string | null {
   const id = d.id.trim()
   if (!ID_RE.test(id)) return 'Id must be 1–64 of a-z, 0-9, _ or -'
-  if (others.includes(id)) return `Id '${id}' is already used`
+  if (others.includes(id)) return `Id “${id}” is already used`
   const f = Number(d.frequency)
   if (d.frequency.trim() === '' || !Number.isFinite(f) || f <= 0 || f > 365) {
     return 'Frequency must be in (0, 365] events per year'
