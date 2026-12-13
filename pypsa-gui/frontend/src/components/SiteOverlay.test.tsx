@@ -196,4 +196,23 @@ describe('SiteOverlay — Arrange while loading', () => {
     rerender(<SiteOverlay {...base} />)
     expect(screen.queryByTestId('site-export-blender')).toBeNull()
   })
+
+  it('offers the period slider with a year readout and the hidden-count line, and only with two periods', () => {
+    const base = { sites: [site], site, onPickSite: () => {}, assetCount: 1, fit: { ...fit, over: false, outside: [] }, unplacedMembers: [], selectedPlacedKey: null, canArrange: false, onArrange: () => {}, onArrangeAll: () => {}, onResetPlacement: () => {} }
+    const onChange = vi.fn()
+    const { rerender } = render(<SiteOverlay {...base} periods={{ years: [0, 2027, 2030], value: 2027, hidden: 2, onChange }} />)
+    const slider = screen.getByTestId('period-slider') as HTMLInputElement
+    expect(slider.getAttribute('aria-valuetext')).toBe('2027')
+    expect(screen.getByText('· Built by: 2027')).toBeTruthy()
+    expect(screen.getByTestId('period-hidden').textContent).toContain('2 assets built after 2027 are hidden')
+    fireEvent.change(slider, { target: { value: '0' } })
+    expect(onChange).toHaveBeenCalledWith(0)
+    rerender(<SiteOverlay {...base} periods={{ years: [0, 2027, 2030], value: 0, hidden: 1, onChange }} />)
+    expect(screen.getByText('· Built by: Existing')).toBeTruthy()
+    expect(screen.getByTestId('period-hidden').textContent).toContain('1 asset built after the existing plant is hidden')
+    rerender(<SiteOverlay {...base} periods={{ years: [0, 2027, 2030], value: 2030, hidden: 0, onChange }} />)
+    expect(screen.queryByTestId('period-hidden')).toBeNull()
+    rerender(<SiteOverlay {...base} periods={{ years: [0], value: 0, hidden: 0, onChange }} />)
+    expect(screen.queryByTestId('period-slider')).toBeNull()
+  })
 })

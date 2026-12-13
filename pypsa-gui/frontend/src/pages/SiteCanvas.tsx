@@ -52,6 +52,7 @@ import {
   groundMode, hillshadeCanvas, terrainCellMetres, RIBBON_COLOR, AREA_COLOR, BUILDING_COLOR, OSM_ATTRIBUTION, type HeightAt,
 } from '../site3d/context'
 import { buildSiteLayout, objectKey, type SiteObject } from '../site3d/layout'
+import { hiddenKeys, periodYears } from '../site3d/periods'
 import { objectGeometry, type ObjectGeometry } from '../site3d/objectGeometry'
 import { emissiveFor, PICKED_COLOR } from '../site3d/resultStyle'
 import { HERO_MODELS } from '../site3d/heroes'
@@ -817,7 +818,19 @@ function SiteCanvas({ showFootprintEditor = true }: { showFootprintEditor?: bool
     : null),
   // eslint-disable-next-line react-hooks/exhaustive-deps -- theme: re-resolve the colour tokens
   [site, placementsIn, sitesDoc.asset_footprints, memberInputs, generators, storageUnits, stores, loads, transformers, lines, links, busCarrier, sizing, sceneBuildings, theme])
-  const objects: SiteObject[] = layout?.objects ?? []
+  const laidOut: SiteObject[] = layout?.objects ?? []
+  // The period slider hides what is built later; positions come from the full layout, so nothing moves.
+  const sitePeriod = useUIStore(s => s.sitePeriod)
+  const periodRows = useMemo(() => {
+    const lists: Record<string, readonly object[]> = { Generator: generators, StorageUnit: storageUnits, Store: stores, Transformer: transformers, Line: lines, Link: links }
+    const m = new Map<string, { build_year?: number }>()
+    for (const [cls, list] of Object.entries(lists)) for (const r of list as { name: string; build_year?: number }[]) m.set(`${cls}:${r.name}`, r)
+    return m
+  }, [generators, storageUnits, stores, transformers, lines, links])
+  const years = useMemo(() => periodYears(laidOut.map(o => periodRows.get(`${o.type}:${o.name}`)).filter((r): r is { build_year?: number } => !!r)), [laidOut, periodRows])
+  const period = years.length > 1 ? (sitePeriod != null && years.includes(sitePeriod) ? sitePeriod : years[years.length - 1]) : null
+  const hidden = useMemo(() => hiddenKeys(laidOut, (t, n) => periodRows.get(`${t}:${n}`), period), [laidOut, periodRows, period])
+  const objects = useMemo(() => (hidden.size ? laidOut.filter(o => !hidden.has(objectKey(o))) : laidOut), [laidOut, hidden])
   // The lens and needs-input marks (canvas/CanvasStates), the same rule as the SLD and the map.
   const markedAssets = useMemo<MarkedAsset[]>(() => {
     const lists: Record<string, readonly object[]> = { Generator: generators, StorageUnit: storageUnits, Store: stores, Load: loads, Transformer: transformers, Line: lines, Link: links }
@@ -1283,6 +1296,7 @@ function SiteCanvas({ showFootprintEditor = true }: { showFootprintEditor?: bool
           unplacedMembers={unplacedMembers}
           dispatchFresh={solved}
           libraryGaps={gapLine}
+          periods={period != null ? { years, value: period, hidden: hidden.size, onChange: y => useUIStore.getState().setSitePeriod(y) } : undefined}
           onSnapshot={currentProject ? () => setCaptureNonce(n => n + 1) : undefined}
           sceneExport={currentProject ? sceneExport : undefined}
           walking={walking}
