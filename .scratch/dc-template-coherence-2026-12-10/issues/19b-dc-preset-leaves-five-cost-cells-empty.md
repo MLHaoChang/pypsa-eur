@@ -35,3 +35,20 @@ A user who applies the preset therefore sees "Fix the N refusals above to run" u
 ## Likely files
 
 `pypsa-gui/backend/project_templates/business_case_presets/eh_datacenter.json`, `pypsa-gui/backend/services/business_case/presets.py`, `pypsa-gui/backend/services/business_case/preset_apply.py`, the defaults pack, `pypsa-gui/frontend/src/pages/results/investment/businessCaseModel.ts`, `pypsa-gui/frontend/scripts/template-journeys.mjs`.
+
+## Comments
+
+**GK B (96) plan GO with conditions (2026-12-13).** The capex quantity is read as additions: capex is cash at build time, and a stock read would book the whole fleet again in every period.
+
+- C1. Addition rule: add_p = max(0, stock_p − stock_{p−1}) / 1000. A drop books nothing. Name retirements and refresh as a limit, or name the existing lifecycle line that covers IT-hardware refresh. The first period's base is any existing IT capacity the network or run carries (brownfield), never 0 by default. Test a fixture whose stock is neither 0 nor equal to the first addition.
+- C2. Fixture values: the reader test uses a stock series where stock ≠ additions in every period, with a rise, a flat step and a drop (e.g. kW [2000, 5000, 5000, 3000] → MW [2, 3, 0, 0]). Expected values are literals, never built from `_it_periods` or the reader. A stock-for-additions mutant and a no-clip mutant are each killed.
+- C3. kW per GPU comes from the solve's own record (GK B2 (5)), never the live draft. Empty, zero, negative and non-finite values each refuse with their own reason, and each case is tested. State the GPU-count rule (fractional or ceil) and test it with a non-integer divisor.
+- C4. Basis: test `single_period` and `npv_multi_period`, showing where each addition lands, and that a single-period run books its addition once on the engine's own capex basis. A linked total where any period is withheld reads not available (GK B2 (5) S1).
+- C5. Units: the existing unit guard checks the reader's unit against the line's unit (MW for Facility, unit for IT hardware). Add a case where they disagree: the line refuses or converts, and never reads MW as kW silently.
+- C6. Registration is append-only. Every existing reader version, linked-quantity digest and IC digest stays byte-equal for a project without the preset, pinned by a literal computed on master in a fresh worktree. The new readers' versions and kW per GPU enter the IC digest and staleness.
+- C7. Pack rows: a new defaults-pack version lists every unpinned `load_defaults_pack()` caller and tests that the previous version's rows are byte-equal. Each row carries source, year, range and status assumed. A price whose year differs from the pack's base year states its conversion. A cell without a public source goes to the owner through the coordinator.
+- C8. Preset apply: both paths fill all five cells, with each test asserting the exact value. `keepStatedCases.json` gets one case each, read by both suites: a stated old line of another quantity source is replaced, and a stated line of the same shape is kept. Check native byte-identity under `project_templates/`.
+- C9. Acceptance: a fresh DC hub, apply the GPU-cloud preset, type only the GPU-hours price, and get a finite NPV with no refusal, asserted through the real route. The journey asserts the five cells, with a locator for each.
+- C10. Mutants: list the survivors of `mutants.py` on `linked_outputs.py` and `presets.py`. Add hand mutants on each new guard (clip, base period, kW per GPU refusal, unit check). Every added line is killed (UNPINNED-FIX-IS-NOT-OK-1).
+
+Slicing: one GK B PR.
