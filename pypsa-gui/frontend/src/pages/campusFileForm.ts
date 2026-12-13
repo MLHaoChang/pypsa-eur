@@ -30,6 +30,13 @@ const LABELS: Record<string, string> = {
   f_hz: 'Frequency (Hz)',
 }
 
+/** One row of a list in words ("Bus 1"): the singular of the list's key, else "Item 1". */
+const SINGULAR: Record<string, string> = {
+  buses: 'Bus', cables: 'Cable', lines: 'Line', transformers: 'Transformer', units: 'Unit', loads: 'Load',
+  compensation: 'Compensation device', series_capacitors: 'Series capacitor', params: 'Parameter',
+}
+export const itemLabel = (listKey: string, index: number): string => `${SINGULAR[listKey] ?? 'Item'} ${index + 1}`
+
 export const campusLabel = (key: string): string => LABELS[key] ?? sentenceCase(key)
 
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)

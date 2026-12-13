@@ -3,7 +3,7 @@
 // tree back; the caller turns it into YAML text and saves it.
 import { useEffect, useState } from 'react'
 import { Trash2 } from 'lucide-react'
-import { campusLabel, isTagged, parseEdit, type FormEdits, type Path, type Tree } from './campusFileForm'
+import { campusLabel, isTagged, itemLabel, parseEdit, type FormEdits, type Path, type Tree } from './campusFileForm'
 import { ISLAND_SOURCE_WORDS } from './islandWords'
 
 const INPUT = 'bg-bg border border-border rounded px-2 py-1 text-[12px] text-text'
@@ -73,8 +73,8 @@ function Tagged({ label, path, value, onSet }: Pick<Edit, 'onSet'> & { label: st
   )
 }
 
-function Node({ name, path, value, onSet, onRemove }: Edit & { name: string; path: Path; value: unknown }) {
-  const label = campusLabel(name)
+function Node({ name, label: given, path, value, onSet, onRemove }: Edit & { name: string; label?: string; path: Path; value: unknown }) {
+  const label = given ?? campusLabel(name)
   if (isTagged(value)) return <Tagged label={label} path={path} value={value} onSet={onSet} />
   if (Array.isArray(value)) {
     return (
@@ -82,8 +82,8 @@ function Node({ name, path, value, onSet, onRemove }: Edit & { name: string; pat
         <legend className="text-[11.5px] font-semibold px-1">{label}</legend>
         {value.map((item, i) => (
           <div key={i} className="flex flex-wrap items-end gap-2 py-1 border-b border-border last:border-0">
-            <Node name={`${label} ${i + 1}`} path={[...path, i]} value={item} onSet={onSet} onRemove={onRemove} />
-            <button type="button" aria-label={`Remove ${label.toLowerCase()} ${i + 1}`} className="text-muted hover:text-danger p-1"
+            <Node name={name} label={itemLabel(name, i)} path={[...path, i]} value={item} onSet={onSet} onRemove={onRemove} />
+            <button type="button" aria-label={`Remove ${itemLabel(name, i).toLowerCase()}`} className="text-muted hover:text-danger p-1"
                     onClick={() => onRemove([...path, i])}><Trash2 size={13} /></button>
           </div>
         ))}

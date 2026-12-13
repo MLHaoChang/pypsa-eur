@@ -1,7 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import CampusFileForm from './CampusFileForm'
-import { campusLabel, parseEdit } from './campusFileForm'
+import { campusLabel, itemLabel, parseEdit } from './campusFileForm'
 
 afterEach(() => cleanup())
 
@@ -16,6 +16,16 @@ export const SAMPLE = {
     buses: [{ name: 'MV', vn_kv: 20 }, { name: 'LV', vn_kv: 0.4 }],
   },
 }
+
+it('names list rows in the singular, "Bus 1", with an "Item n" fallback', () => {
+  render(<CampusFileForm tree={SAMPLE} onSet={() => {}} onRemove={() => {}} />)
+  expect(screen.getByText('Bus 1')).toBeTruthy()
+  expect(screen.getByText('Bus 2')).toBeTruthy()
+  expect(screen.queryByText('Buses 1')).toBeNull()
+  cleanup()
+  render(<CampusFileForm tree={{ campus: { mystery_rows: [{ a: 1 }] } }} onSet={() => {}} onRemove={() => {}} />)
+  expect(screen.getByText('Item 1')).toBeTruthy()
+})
 
 it('shows plain labels, never the file keys', () => {
   render(<CampusFileForm tree={SAMPLE} onSet={() => {}} onRemove={() => {}} />)
@@ -45,7 +55,7 @@ it('removes a list row and toggles a flag', () => {
   const onSet = vi.fn()
   const onRemove = vi.fn()
   render(<CampusFileForm tree={SAMPLE} onSet={onSet} onRemove={onRemove} />)
-  fireEvent.click(screen.getByLabelText('Remove buses 1'))
+  fireEvent.click(screen.getByLabelText('Remove bus 1'))
   expect(onRemove).toHaveBeenCalledWith(['campus', 'buses', 0])
   fireEvent.click(screen.getByLabelText('Connection is a normally open tie'))
   expect(onSet).toHaveBeenCalledWith(['campus', 'pcc', 'tie_normally_open'], true)
@@ -57,6 +67,8 @@ it('a file without a campus description says so', () => {
 })
 
 it('helpers: parseEdit keeps the old number on bad text, unknown keys read as sentence case', () => {
+  expect(itemLabel('buses', 0)).toBe('Bus 1')
+  expect(itemLabel('mystery_rows', 2)).toBe('Item 3')
   expect(parseEdit('x', 5)).toBe(5)
   expect(parseEdit('7.5', 5)).toBe(7.5)
   expect(campusLabel('earthing_transformers')).toBe('Earthing transformers')
