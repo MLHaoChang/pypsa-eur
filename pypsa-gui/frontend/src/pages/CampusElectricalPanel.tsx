@@ -30,7 +30,9 @@ import { EmtResults } from './CampusEmtResults'
 import GridComplianceSection from '../components/GridComplianceSection'
 import { assetLabel } from './results/investment/financeModel'
 import { SiteTypeSelect } from '../components/reliabilityGoal/SiteTypeSelect'
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { parse as parseYaml, stringify as stringifyYaml } from 'yaml'
+import CampusFileForm from './CampusFileForm'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Play, RefreshCw, Save, Square, Wand2, Workflow } from 'lucide-react'
 import {
@@ -325,7 +327,16 @@ function CampusFileSection({ name, state, onChange }: {
 }) {
   const [text, setText] = useState(state.campus_yaml ?? '')
   const [refusal, setRefusal] = useState<string | null>(null)
+  const [view, setView] = useState<'form' | 'text'>('form')
   useEffect(() => { setText(state.campus_yaml ?? '') }, [state.campus_yaml])
+  // The form edits the parsed file; the text stays the one thing that is saved.
+  const tree = useMemo(() => {
+    try {
+      const t = parseYaml(text)
+      return t && typeof t === 'object' && !Array.isArray(t) && (t as { campus?: unknown }).campus ? t : null
+    } catch { return null }
+  }, [text])
+  const showForm = view === 'form' && tree !== null
 
   const draft = useMutation({
     mutationFn: (overwrite: boolean) => campusApi.draft(name, overwrite),
@@ -366,14 +377,25 @@ function CampusFileSection({ name, state, onChange }: {
           Left out of the draft: <ul className="list-disc ml-5">{state.skipped.map(s => <li key={s}>{s}</li>)}</ul>
         </div>
       )}
-      <textarea
-        aria-label="Campus file"
-        className={`${INPUT} w-full font-mono text-[11.5px] h-[260px]`}
-        spellCheck={false}
-        value={text}
-        onChange={e => setText(e.target.value)}
-        placeholder="campus:\n  pcc: …"
-      />
+      {text.trim() !== '' && (
+        <div className="flex gap-1 mb-2" role="group" aria-label="Campus file view">
+          <Btn variant={showForm ? 'primary' : undefined} onClick={() => setView('form')} disabled={tree === null}
+               title={tree === null ? 'The text has no readable campus description yet; fix it in the text view' : undefined}>Form</Btn>
+          <Btn variant={showForm ? undefined : 'primary'} onClick={() => setView('text')}>Text</Btn>
+        </div>
+      )}
+      {showForm ? (
+        <CampusFileForm tree={tree} onChange={t => setText(stringifyYaml(t))} />
+      ) : (
+        <textarea
+          aria-label="Campus file"
+          className={`${INPUT} w-full font-mono text-[11.5px] h-[260px]`}
+          spellCheck={false}
+          value={text}
+          onChange={e => setText(e.target.value)}
+          placeholder="campus:\n  pcc: …"
+        />
+      )}
       <div className="flex justify-end mt-2">
         <Btn onClick={() => save.mutate()} disabled={save.isPending || !text.trim() || (has && !dirty)}>
           <Save size={13} /> Save campus file

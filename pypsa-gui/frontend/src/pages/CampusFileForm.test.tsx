@@ -55,3 +55,16 @@ it('helpers: setAt copies, parseEdit keeps the old number on bad text, unknown k
   expect(parseEdit('7.5', 5)).toBe(7.5)
   expect(campusLabel('earthing_transformers')).toBe('Earthing transformers')
 })
+
+it('a number can be cleared and retyped; text that is not a number is not passed up', () => {
+  const onChange = vi.fn()
+  render(<CampusFileForm tree={SAMPLE} onChange={onChange} />)
+  const field = screen.getByLabelText('Maximum short-circuit power (MVA)') as HTMLInputElement
+  fireEvent.change(field, { target: { value: '' } })
+  expect(field.value).toBe('')
+  expect(onChange).not.toHaveBeenCalled()
+  fireEvent.change(field, { target: { value: '12x' } })
+  expect(onChange).not.toHaveBeenCalled()
+  fireEvent.change(field, { target: { value: '2500' } })
+  expect(onChange.mock.calls[0][0].campus.pcc.sk_max_mva).toEqual({ value: 2500, source: 'assumed' })
+})

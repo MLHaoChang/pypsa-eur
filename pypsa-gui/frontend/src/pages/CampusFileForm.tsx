@@ -1,12 +1,29 @@
 // The Campus file as a form: one labelled field per value, a source choice beside
 // each number, one row per list item. It edits a parsed tree and hands the whole
 // tree back; the caller turns it into YAML text and saves it.
+import { useEffect, useState } from 'react'
 import { Trash2 } from 'lucide-react'
 import { campusLabel, isTagged, parseEdit, removeAt, setAt, SOURCES, type Path, type Tree } from './campusFileForm'
 
 const INPUT = 'bg-bg border border-border rounded px-2 py-1 text-[12px] text-text'
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
 const keyOf = (path: Path) => path.join('.')
+
+/** A text input that holds what is being typed ("", "1.", "-") and passes up only text that is a number. */
+function NumField({ label, value, className, onValue }: { label: string; value: unknown; className: string; onValue: (n: number) => void }) {
+  const [draft, setDraft] = useState(value == null ? '' : String(value))
+  useEffect(() => {
+    setDraft(d => (Number(d) === value && d.trim() !== '' ? d : value == null ? '' : String(value)))
+  }, [value])
+  return (
+    <input aria-label={label} className={className} inputMode="decimal" value={draft}
+           onChange={e => {
+             setDraft(e.target.value)
+             const n = Number(e.target.value)
+             if (e.target.value.trim() !== '' && Number.isFinite(n)) onValue(n)
+           }} />
+  )
+}
 
 interface Edit { tree: Tree; onChange: (tree: Tree) => void }
 
@@ -18,6 +35,14 @@ function Scalar({ label, path, value, tree, onChange }: Edit & { label: string; 
         <input type="checkbox" aria-label={label} checked={value} onChange={e => onChange(setAt(tree, path, e.target.checked))} />
         {label}
       </label>
+    )
+  }
+  if (typeof value === 'number') {
+    return (
+      <div className="flex flex-col gap-0.5 text-[11.5px] text-muted">
+        {label}
+        <NumField label={label} value={value} className={common.className} onValue={n => onChange(setAt(tree, path, n))} />
+      </div>
     )
   }
   return (
@@ -35,8 +60,8 @@ function Tagged({ label, path, value, tree, onChange }: Edit & { label: string; 
     <div className="flex flex-col gap-0.5 text-[11.5px] text-muted">
       {label}
       <div className="flex gap-1">
-        <input aria-label={label} className={`${INPUT} w-[110px]`} inputMode="decimal" value={value.value == null ? '' : String(value.value)}
-               onChange={e => onChange(setAt(tree, [...path, 'value'], parseEdit(e.target.value, value.value)))} />
+        <NumField label={label} value={value.value} className={`${INPUT} w-[110px]`}
+                  onValue={n => onChange(setAt(tree, [...path, 'value'], n))} />
         <select aria-label={`${label}: source`} className={INPUT} value={String(value.source)}
                 onChange={e => onChange(setAt(tree, [...path, 'source'], e.target.value))}>
           {!(SOURCES as readonly string[]).includes(String(value.source)) && <option value={String(value.source)}>{String(value.source)}</option>}
