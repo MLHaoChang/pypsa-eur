@@ -3,7 +3,7 @@
 
 # 38 Chat tools for the study chain
 
-Status: ready-for-agent
+Status: done; reads in #2658 (PR A), study-basis writes in PR B; run tools moved to 38c
 Model: claude-opus-5-5
 Model tier: opus
 Review: GK B
