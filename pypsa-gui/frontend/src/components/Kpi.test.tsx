@@ -31,8 +31,8 @@ describe('Kpi', () => {
 
   it('keeps the unit on the value line, never wrapping', () => {
     render(<Kpi label="System mean" value="136.64 €/MWh" />)
-    const value = screen.getByText('136.6')
-    const unit = screen.getByText('€/MWh')
+    const value = screen.getByText('€ 136.6') // the matcher normalizes the NBSP
+    const unit = screen.getByText('/MWh')
     expect(value.parentElement).toBe(unit.parentElement)
     expect(value.parentElement!.className).toMatch(/whitespace-nowrap/)
   })
@@ -88,7 +88,7 @@ describe('kpiFigure — the signed-off tile rounding (R1)', () => {
     ['1,234,567', 'tCO₂', '1.23', 'Mt CO₂'],
     ['424.2', 'tCO₂', '424', 't CO₂'],
     // price, h/yr and %: one decimal
-    ['136.64', '€/MWh', '136.6', '€/MWh'],
+    ['136.64', '€/MWh', '€\u00a0136.6', '/MWh'],  // PRICE-TILE-1
     ['0.000', '%', '0.0', '%'],
     ['19.83', '%', '19.8', '%'],
     ['0.6', 'h/yr', '0.6', 'h/yr'],
