@@ -144,6 +144,12 @@ Post each verdict as a PR comment, with the attribution footer: `UX OK @<full sh
 - (bc) A fixed per-control note never repeats the tab's read-only line (#2666, as #1064).
 - (bd) Exception text never goes into a verdict bracket. Check any f-string field that can hold "raised: {exc}" (#2671).
 - (be) A shot of a state no user can reach may be waived when the builder shows it is unreachable; the OK comment records the reason (#2648).
+- (bf) A legend line names only the asset types present in its `entries`; one generic sentence covers the others (#2681).
+- (bg) A status chip next to a verdict is a short status word and never repeats the verdict's sentence. A solver condition goes through `REFERENCE_CONDITION_WORDS`, never as the raw key (#2671).
+- (bh) Engine note strings shown to users go through a word map keyed by the full note. A note that says what the screen already says is dropped (#2686).
+- (bi) Joined reasons: check the composed "<prefix>: <reason>". Each reason is one full sentence, with no repeated prefix, no chained colons and no exception text (#2690; see (at), (bd)).
+- (bj) A form that edits a text file keeps the user's comments (yaml `parseDocument`/`setIn`, never a parse-and-dump round trip) (#2696).
+- (bk) Source words (measured/datasheet/assumed) come from `ISLAND_SOURCE_WORDS` everywhere, and Assumed is the one shown as a chip (#2689, #2696).
 
 ## Master merges
 
