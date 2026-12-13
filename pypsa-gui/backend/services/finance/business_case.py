@@ -166,7 +166,7 @@ VOLUME_KINDS = frozenset(
 )
 #: Installed capacity is not volume: lease-up never scales it, nor the IT capacity and
 #: GPUs a capex line buys (19b).
-FIXED_KINDS = frozenset({"capacity", "it_mw_added", "gpus_added"})
+FIXED_KINDS = frozenset({"capacity", *ADDITION_KINDS})
 #: Exported energy is generation-side: lower served load need not lower it (as the
 #: `energy_export` row), so a lease-up refuses a line on it.
 UNDETERMINED_KINDS = frozenset({"export"})

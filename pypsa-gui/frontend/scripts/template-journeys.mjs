@@ -123,7 +123,7 @@ const FILLED = {
     'Quantity from, Facility, shell and M&E': 'linked:it_mw_added@1',
     'Quantity from, IT hardware': 'linked:gpus_added@1',
   },
-  priced: ['Price, IT hardware'],
+  priced: { 'Price, IT hardware': 35402 },
 }
 
 /** The investment case from Results > Commercial & finance, then the business case: apply the GPU-cloud preset,
@@ -153,9 +153,9 @@ async function investmentAndBusinessCase(ctx) {
     for (const [label, source] of Object.entries(FILLED.linked)) {
       assert.equal(await page.getByLabel(label, { exact: true }).inputValue(), source, `${label}: not linked`)
     }
-    for (const label of FILLED.priced) {
+    for (const [label, price] of Object.entries(FILLED.priced)) {
       const v = Number((await page.getByLabel(label, { exact: true }).inputValue()).replace(/[^\d.]/g, ''))
-      assert.ok(v > 0, `${label}: the preset left it empty`)
+      assert.equal(v, price, `${label}: not the pack price`)
     }
     for (const [line, price] of Object.entries(DEMO.revenue)) await page.getByLabel(`Price, ${line}`).fill(String(price))
     await page.getByRole('button', { name: 'Save the lines' }).click()
