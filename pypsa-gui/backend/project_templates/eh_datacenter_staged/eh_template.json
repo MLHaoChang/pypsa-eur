@@ -1,5 +1,5 @@
 {
-  "description": "The data center campus planned from a projected load: IT grows 12 \u2192 24 \u2192 36 MW over 2027, 2030 and 2035 while the utility energizes a 55 MW connection in steps (15 MW until 2030). Genset and battery candidates per period, so the plan says what to build when. Multi-period; tagged for an Energy Hub study.",
+  "description": "The data center campus planned from a projected load: IT grows 12 \u2192 24 \u2192 36 MW over 2027, 2030 and 2035 while the utility energizes a 55 MW connection in steps (15 MW until 2030). The site peak is the IT load times PUE, so it is above the IT figures. Genset and battery candidates per period, so the plan says what to build when. Multi-period; tagged for an Energy Hub study.",
   "dtc_attribution": "per_load",
   "energization": [
     {
