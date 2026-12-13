@@ -45,9 +45,9 @@ same one an opened fork reads (GK A C3).
   names a start and a number of days. The class-C scenario's own mutation
   (``stress._parametric_mutate``) is applied to a copy, and its changed
   values are copied back for those hours only, inside the entry's month.
-- ``availability_target`` is a ledger row only. It has no LP effect, so it
-  never enters the network fingerprint (GK A (41)). The RAM stage reads it
-  once that stage has a runner.
+- ``availability_target`` is not applied to the network, so it never enters
+  the network fingerprint (GK A (41)). The RAM stage reads it (DC chain 17):
+  it sets the firm floor that planning holds, so it moves the result.
 """
 
 from __future__ import annotations
@@ -326,7 +326,7 @@ def assumptions(overrides: Mapping[str, Any]) -> list[dict]:
         {
             "item": r["item"],
             "provenance": "user",
-            "moves_result": r["key"] != LEDGER_PREFIX + AVAILABILITY_TARGET,
+            "moves_result": True,
             "value": r["value"],
             "source": r["source"],
             **({"unit": r["unit"]} if "unit" in r else {}),

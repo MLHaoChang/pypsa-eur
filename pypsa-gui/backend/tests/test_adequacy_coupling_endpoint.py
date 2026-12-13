@@ -15,6 +15,7 @@ record lifecycle, its abort and its restore. Exactly one test runs the real
 controller against a real network with real HiGHS solves (marked ``slow``), so
 the stubs are anchored to something that actually solves.
 """
+
 from __future__ import annotations
 
 import threading
@@ -40,6 +41,7 @@ SEED = 5
 
 # ── fixtures ──────────────────────────────────────────────────────────────
 
+
 def _network() -> pypsa.Network:
     """100 MW flat load, 60 MW of occurrence-bearing firm plant and an
     extendable peaker the LP can build to meet a tighter cap.
@@ -53,13 +55,32 @@ def _network() -> pypsa.Network:
     n.add("Carrier", "gas")
     n.add("Bus", "b", carrier="AC", country="AA")
     n.add("Load", "l", bus="b", p_set=100.0)
-    n.add("Generator", "firm", bus="b", carrier="gas", p_nom=60.0,
-          marginal_cost=10.0,
-          outage_rate_value=0.1, outage_rate_basis="EFORd", mttr_hours=4.0)
-    n.add("Generator", "peak", bus="b", carrier="gas", p_nom=0.0,
-          p_nom_extendable=True, p_nom_min=0.0, p_nom_max=200.0,
-          capital_cost=400.0, marginal_cost=250.0,
-          outage_rate_value=0.1, outage_rate_basis="EFORd", mttr_hours=4.0)
+    n.add(
+        "Generator",
+        "firm",
+        bus="b",
+        carrier="gas",
+        p_nom=60.0,
+        marginal_cost=10.0,
+        outage_rate_value=0.1,
+        outage_rate_basis="EFORd",
+        mttr_hours=4.0,
+    )
+    n.add(
+        "Generator",
+        "peak",
+        bus="b",
+        carrier="gas",
+        p_nom=0.0,
+        p_nom_extendable=True,
+        p_nom_min=0.0,
+        p_nom_max=200.0,
+        capital_cost=400.0,
+        marginal_cost=250.0,
+        outage_rate_value=0.1,
+        outage_rate_basis="EFORd",
+        mttr_hours=4.0,
+    )
     return n
 
 
@@ -93,9 +114,16 @@ def _fake_running(state: dict, key: str):
     release = threading.Event()
     t = threading.Thread(target=release.wait, daemon=True, name=f"fake-{key}")
     t.start()
-    state[key] = {"status": "running", "result": None, "rows": [], "points": [],
-                  "iterations": [], "error": None, "started_at": time.time(),
-                  "thread": t}
+    state[key] = {
+        "status": "running",
+        "result": None,
+        "rows": [],
+        "points": [],
+        "iterations": [],
+        "error": None,
+        "started_at": time.time(),
+        "thread": t,
+    }
     try:
         yield
     finally:
@@ -119,6 +147,7 @@ def _poll(client, timeout: float = 120.0) -> dict:
 
 # ── stub collaborators ────────────────────────────────────────────────────
 
+
 def _report(cap_mwh: float, ens_mwh: float, cost: float, binding: str) -> dict:
     return {
         "engine": "lp_proxy",
@@ -126,22 +155,26 @@ def _report(cap_mwh: float, ens_mwh: float, cost: float, binding: str) -> dict:
         "target": {
             "basis": "energy",
             "binding": binding,
-            "system": {"cap_mwh": cap_mwh, "achieved_ens_mwh": ens_mwh,
-                       "achieved_shed_hours": 2.0, "by_period": []},
+            "system": {
+                "cap_mwh": cap_mwh,
+                "achieved_ens_mwh": ens_mwh,
+                "achieved_shed_hours": 2.0,
+                "by_period": [],
+            },
             "zones": [],
         },
         "cost": {"total_system_cost_eur": cost, "period_basis": "horizon"},
     }
 
 
-def _metrics(lole: float, *, floor: float = 1.0 / DRAWS,
-             by_period=None) -> dict:
+def _metrics(lole: float, *, floor: float = 1.0 / DRAWS, by_period=None) -> dict:
     return {
         "lole_hours": lole,
         "lole_ci": (max(lole - 0.1, 0.0), lole + 0.1),
         "eue_mwh": lole * 10.0,
         "eue_ci": (0.0, lole * 20.0),
-        "by_period": by_period if by_period is not None
+        "by_period": by_period
+        if by_period is not None
         else {"ALL": {"lole_hours": lole, "eue_mwh": lole * 10.0}},
         "n_samples": DRAWS,
         "converged": True,
@@ -172,8 +205,11 @@ class _Stubs:
         sink["_status"] = "ok"
         sink["_condition"] = "optimal"
         sink["adequacy_report"] = _report(
-            cap_mwh=100.0, ens_mwh=40.0,
-            cost=1000.0 + 10.0 * len(self.solve_eps), binding=self.binding)
+            cap_mwh=100.0,
+            ens_mwh=40.0,
+            cost=1000.0 + 10.0 * len(self.solve_eps),
+            binding=self.binding,
+        )
 
     def mc_adequacy(self, inputs, **kw):
         self.mc_kwargs.append(dict(kw))
@@ -203,6 +239,7 @@ def _install_stubs(monkeypatch, stubs: _Stubs) -> None:
 
 # ── ★ 204 before any run ──────────────────────────────────────────────────
 
+
 def test_get_coupling_loop_is_204_before_any_run(client, install_network):
     """★ Bite: serve 200 with an empty record instead of 204.
 
@@ -221,38 +258,75 @@ _422_CASES = [
     # (id, network factory, cfg overrides, body, expected fragments)
     ("target_missing", _network, {}, {}, ["target_lole_h"]),
     ("target_zero", _network, {}, {"target_lole_h": 0.0}, ["target_lole_h"]),
-    ("target_negative", _network, {}, {"target_lole_h": -3.0},
-     ["target_lole_h"]),
+    ("target_negative", _network, {}, {"target_lole_h": -3.0}, ["target_lole_h"]),
     ("no_voll", _network, {"voll": 0.0}, {"target_lole_h": 1.0}, ["VOLL"]),
-    ("nothing_to_sample", _barren_network, {}, {"target_lole_h": 1.0},
-     ["nothing to sample"]),
-    ("draws_zero", _network, {}, {"target_lole_h": 1.0, "draws": 0},
-     ["draws"]),
-    ("draws_over_cap", _network, {},
-     {"target_lole_h": 1.0, "draws": MAX_DRAWS + 1}, ["draws"]),
-    ("max_solves_zero", _network, {},
-     {"target_lole_h": 1.0, "max_solves": 0}, ["max_solves"]),
-    ("max_solves_over_cap", _network, {},
-     {"target_lole_h": 1.0, "max_solves": MAX_LOOP_SOLVES + 1},
-     ["max_solves", str(MAX_LOOP_SOLVES)]),
-    ("restore_unknown", _network, {},
-     {"target_lole_h": 1.0, "restore": "sideways"}, ["restore"]),
-    ("strategy_rolling", _network, {"solve_strategy": "rolling"},
-     {"target_lole_h": 1.0}, ["rolling"]),
-    ("strategy_myopic", _network,
-     {"solve_strategy": "myopic", "multi_investment_periods": True},
-     {"target_lole_h": 1.0}, ["myopic"]),
+    (
+        "nothing_to_sample",
+        _barren_network,
+        {},
+        {"target_lole_h": 1.0},
+        ["nothing to sample"],
+    ),
+    ("draws_zero", _network, {}, {"target_lole_h": 1.0, "draws": 0}, ["draws"]),
+    (
+        "draws_over_cap",
+        _network,
+        {},
+        {"target_lole_h": 1.0, "draws": MAX_DRAWS + 1},
+        ["draws"],
+    ),
+    (
+        "max_solves_zero",
+        _network,
+        {},
+        {"target_lole_h": 1.0, "max_solves": 0},
+        ["max_solves"],
+    ),
+    (
+        "max_solves_over_cap",
+        _network,
+        {},
+        {"target_lole_h": 1.0, "max_solves": MAX_LOOP_SOLVES + 1},
+        ["max_solves", str(MAX_LOOP_SOLVES)],
+    ),
+    (
+        "restore_unknown",
+        _network,
+        {},
+        {"target_lole_h": 1.0, "restore": "sideways"},
+        ["restore"],
+    ),
+    (
+        "strategy_rolling",
+        _network,
+        {"solve_strategy": "rolling"},
+        {"target_lole_h": 1.0},
+        ["rolling"],
+    ),
+    (
+        "strategy_myopic",
+        _network,
+        {"solve_strategy": "myopic", "multi_investment_periods": True},
+        {"target_lole_h": 1.0},
+        ["myopic"],
+    ),
     # weights are 1.0, so the floor is exactly 1/draws = 0.05 h.
-    ("below_floor", _network, {},
-     {"target_lole_h": 0.001, "draws": 20}, ["20", "floor"]),
+    (
+        "below_floor",
+        _network,
+        {},
+        {"target_lole_h": 0.001, "draws": 20},
+        ["20", "floor"],
+    ),
 ]
 
 
 @pytest.mark.parametrize(
-    "case_id,factory,cfg,body,fragments",
-    _422_CASES, ids=[c[0] for c in _422_CASES])
+    "case_id,factory,cfg,body,fragments", _422_CASES, ids=[c[0] for c in _422_CASES]
+)
 def test_the_synchronous_422_set_is_complete(
-        client, install_network, case_id, factory, cfg, body, fragments):
+    client, install_network, case_id, factory, cfg, body, fragments
+):
     """★ Bite: drop the rolling/myopic strategy guard.
 
     Every one of these is knowable from the config and the snapshot ALONE, so
@@ -273,11 +347,14 @@ def test_the_synchronous_422_set_is_complete(
     # A refused request must not have started anything.
     assert client.get(LOOP_URL).status_code == 204
 
+
 # ── the refusal names the site type's assumed goal (walkthrough 01) ───────
+
 
 @pytest.mark.parametrize("archetype", ["off_grid", "weak_flexible"])
 def test_no_goal_refusal_names_the_site_types_assumed_goal(
-        client, install_network, archetype):
+    client, install_network, archetype
+):
     """GK A 30 1 / GK B3 2: with no goal set, the refusal still refuses (the
     loop never searches against an assumed goal) and names the site type's
     3 h/yr and where to type it."""
@@ -289,8 +366,7 @@ def test_no_goal_refusal_names_the_site_types_assumed_goal(
     assert client.get(LOOP_URL).status_code == 204
 
 
-def test_no_goal_refusal_on_a_strong_grid_has_no_assumed_goal(
-        client, install_network):
+def test_no_goal_refusal_on_a_strong_grid_has_no_assumed_goal(client, install_network):
     """strong_grid's pack has no target, so the refusal names none."""
     _setup(client, install_network, site_archetype="strong_grid")
     r = client.post(LOOP_URL, json={})
@@ -312,8 +388,10 @@ def test_a_stored_goal_passes_the_target_gate(client, install_network):
 
 # ── ★ the 409 mesh, including the two holes this phase fixes ──────────────
 
+
 def test_409_mesh_covers_every_study_pair_and_the_solve_entrypoints(
-        client, install_network, session_state):
+    client, install_network, session_state
+):
     """★ Bite: drop the study guards from the solve entrypoints.
 
     The mesh exists because each of these engines holds the foreground network
@@ -334,8 +412,10 @@ def test_409_mesh_covers_every_study_pair_and_the_solve_entrypoints(
         assert client.post(LOOP_URL, json=body).status_code == 409
         assert client.post("/api/results/frontier", json={}).status_code == 409
         assert client.post("/api/results/mc", json={}).status_code == 409
-        assert client.post("/api/results/fmea_sweep",
-                           json={"scenarios": []}).status_code == 409
+        assert (
+            client.post("/api/results/fmea_sweep", json={"scenarios": []}).status_code
+            == 409
+        )
         # ── hole fix: the foreground solve entrypoints ──
         rr = client.post("/api/simulation/run")
         assert rr.status_code == 409, rr.text
@@ -357,8 +437,7 @@ def test_409_mesh_covers_every_study_pair_and_the_solve_entrypoints(
         assert "frontier" in r.json()["detail"]
     # …and the already-shipped direction stays green.
     with _fake_running(st, "fmea_sweep"):
-        assert client.post("/api/results/frontier",
-                           json={}).status_code == 409
+        assert client.post("/api/results/frontier", json={}).status_code == 409
 
     # a foreground solve blocks the loop — a LIVE worker thread, not a
     # status string (whole-branch review S4: the gate is `_solver_in_flight()`)
@@ -377,8 +456,10 @@ def test_409_mesh_covers_every_study_pair_and_the_solve_entrypoints(
 
 # ── ★ mid-run GET consistency ─────────────────────────────────────────────
 
+
 def test_mid_run_gets_see_a_consistent_growing_iterations_list(
-        client, install_network, session_state, monkeypatch):
+    client, install_network, session_state, monkeypatch
+):
     """★ Bite: grow the record with ``record["iterations"].append(row)``.
 
     ``get_coupling_loop`` serves a SHALLOW copy of the record, so the list it
@@ -400,8 +481,10 @@ def test_mid_run_gets_see_a_consistent_growing_iterations_list(
     _install_stubs(monkeypatch, stubs)
     _setup(client, install_network)
 
-    r = client.post(LOOP_URL, json={"target_lole_h": 1.0, "draws": DRAWS,
-                                    "seed": SEED, "max_solves": 6})
+    r = client.post(
+        LOOP_URL,
+        json={"target_lole_h": 1.0, "draws": DRAWS, "seed": SEED, "max_solves": 6},
+    )
     assert r.status_code == 200, r.text
     assert r.json()["status"] == "running"
 
@@ -430,11 +513,12 @@ def test_mid_run_gets_see_a_consistent_growing_iterations_list(
 
     assert saw_running, "the worker finished before a single mid-run poll"
     assert any(len(a) < len(b) for a, b in zip(seen, seen[1:])), (
-        f"the iterations list never grew across polls: {[len(s) for s in seen]}")
+        f"the iterations list never grew across polls: {[len(s) for s in seen]}"
+    )
     # Every snapshot is a prefix of every later one — nothing is rewritten.
     for a, b in zip(seen, seen[1:]):
         assert len(a) <= len(b)
-        assert b[:len(a)] == a, "an earlier GET's rows changed retroactively"
+        assert b[: len(a)] == a, "an earlier GET's rows changed retroactively"
 
     final = _poll(client)
     assert final["status"] in ("budget_exhausted", "unreachable")
@@ -445,13 +529,16 @@ def test_mid_run_gets_see_a_consistent_growing_iterations_list(
         assert len(held) == size, (
             "a list a mid-run GET shallow-copied kept growing after the "
             f"response was built ({size} rows at capture, {len(held)} now) — "
-            "the record is being appended to in place")
+            "the record is being appended to in place"
+        )
 
 
 # ── ★ abort ───────────────────────────────────────────────────────────────
 
+
 def test_abort_stops_the_loop_and_needs_no_restore(
-        client, install_network, monkeypatch):
+    client, install_network, monkeypatch
+):
     """★ Bite: make the abort route a no-op (return 200 without setting the
     event).
 
@@ -469,8 +556,10 @@ def test_abort_stops_the_loop_and_needs_no_restore(
     # 404 before any record exists.
     assert client.post(ABORT_URL).status_code == 404
 
-    r = client.post(LOOP_URL, json={"target_lole_h": 1.0, "draws": DRAWS,
-                                    "seed": SEED, "max_solves": 8})
+    r = client.post(
+        LOOP_URL,
+        json={"target_lole_h": 1.0, "draws": DRAWS, "seed": SEED, "max_solves": 8},
+    )
     assert r.status_code == 200, r.text
 
     a = client.post(ABORT_URL)
@@ -490,10 +579,11 @@ def test_abort_stops_the_loop_and_needs_no_restore(
 
 # ── ★ restore semantics ───────────────────────────────────────────────────
 
-@pytest.mark.parametrize("restore,expected_cap",
-                         [("final", 100.0), ("base", None)])
+
+@pytest.mark.parametrize("restore,expected_cap", [("final", 100.0), ("base", None)])
 def test_restore_final_leaves_the_certified_cap_applied(
-        client, install_network, monkeypatch, restore, expected_cap):
+    client, install_network, monkeypatch, restore, expected_cap
+):
     """★ Bite: always restore the base config, ignoring ``restore``.
 
     ``restore="final"`` is the whole affordance of the phase: without it the
@@ -502,14 +592,17 @@ def test_restore_final_leaves_the_certified_cap_applied(
     the run still reports ``met`` and ``eps_star`` — only the config the user
     reads back is silently the old one.
     """
-    stubs = _Stubs(lole_seq=[0.5])       # iterate 0 meets → eps_star = eps0
+    stubs = _Stubs(lole_seq=[0.5])  # iterate 0 meets → eps_star = eps0
     _install_stubs(monkeypatch, stubs)
     _setup(client, install_network)
-    assert client.get("/api/simulation/solver_config"
-                      ).json()["ens_cap_permyriad"] is None
+    assert (
+        client.get("/api/simulation/solver_config").json()["ens_cap_permyriad"] is None
+    )
 
-    r = client.post(LOOP_URL, json={"target_lole_h": 1.0, "draws": DRAWS,
-                                    "seed": SEED, "restore": restore})
+    r = client.post(
+        LOOP_URL,
+        json={"target_lole_h": 1.0, "draws": DRAWS, "seed": SEED, "restore": restore},
+    )
     assert r.status_code == 200, r.text
 
     body = _poll(client)
@@ -530,11 +623,13 @@ def test_restore_final_leaves_the_certified_cap_applied(
     else:
         assert len(stubs.restore_cfgs) == 1
         assert getattr(stubs.restore_cfgs[0], "ens_cap_permyriad") == (
-            pytest.approx(expected_cap))
+            pytest.approx(expected_cap)
+        )
 
 
 def test_a_not_confident_coupling_loop_restores_the_base_and_reports_the_nearest(
-        client, install_network, monkeypatch):
+    client, install_network, monkeypatch
+):
     """★ Adequacy loops 04, F3 (GK A (26)): ``not_confident`` with
     ``restore="final"`` still restores the user's OWN cap (``met`` is the only
     status that keeps a plan), leaves the solver config alone, and the
@@ -553,6 +648,7 @@ def test_a_not_confident_coupling_loop_restores_the_base_and_reports_the_nearest
     stubs = _Stubs(lole_seq=[0.95])
     _install_stubs(monkeypatch, stubs)
     import services.adequacy.mc as mc_mod
+
     plain = stubs.mc_adequacy
 
     def with_event(inputs, **kw):
@@ -565,8 +661,10 @@ def test_a_not_confident_coupling_loop_restores_the_base_and_reports_the_nearest
     _setup(client, install_network)
     before = client.get("/api/simulation/solver_config").json()
 
-    r = client.post(LOOP_URL, json={"target_lole_h": 1.0, "draws": DRAWS,
-                                    "seed": SEED, "restore": "final"})
+    r = client.post(
+        LOOP_URL,
+        json={"target_lole_h": 1.0, "draws": DRAWS, "seed": SEED, "restore": "final"},
+    )
     assert r.status_code == 200, r.text
     body = _poll(client)
 
@@ -585,17 +683,20 @@ def test_a_not_confident_coupling_loop_restores_the_base_and_reports_the_nearest
     for k in ("event_h", "settle_draws", "settle_reason"):
         assert body[k] == goal[k], (k, body)
     assert body["verdict"] == not_confident_copy(
-        nearest["mc"], 1.0,
-        "the energy strictness ε = "
-        f"{format_lever_value(nearest['eps_permyriad'])}‱",
-        base_restored=True)
+        nearest["mc"],
+        1.0,
+        f"the energy strictness ε = {format_lever_value(nearest['eps_permyriad'])}‱",
+        base_restored=True,
+    )
     assert "ran on a copy" in body["verdict"]
 
 
 # ── ★ the duck-typed plan-hash probe ──────────────────────────────────────
 
+
 def test_the_plan_hash_probe_skips_the_mc_outright_on_a_plateau(
-        client, install_network, monkeypatch):
+    client, install_network, monkeypatch
+):
     """★ Bite: delete the ``evaluate.plan_hash`` assignment.
 
     Spec v1.2 §1 makes the probe MANDATORY for this route, and the reason is
@@ -615,21 +716,24 @@ def test_the_plan_hash_probe_skips_the_mc_outright_on_a_plateau(
     _install_stubs(monkeypatch, stubs)
     _setup(client, install_network)
 
-    r = client.post(LOOP_URL, json={"target_lole_h": 1.0, "draws": DRAWS,
-                                    "seed": SEED, "max_solves": 3})
+    r = client.post(
+        LOOP_URL,
+        json={"target_lole_h": 1.0, "draws": DRAWS, "seed": SEED, "max_solves": 3},
+    )
     assert r.status_code == 200, r.text
     body = _poll(client)
 
     assert body["solves_used"] == 3, body
     assert len(body["iterations"]) == 3
     assert len(stubs.mc_kwargs) == 1, (
-        "the MC ran once per iterate — the plan-hash probe never skipped it")
+        "the MC ran once per iterate — the plan-hash probe never skipped it"
+    )
     assert [row["plateau"] for row in body["iterations"]] == [False, True, True]
-    assert all(row["mc"] == body["iterations"][0]["mc"]
-               for row in body["iterations"])
+    assert all(row["mc"] == body["iterations"][0]["mc"] for row in body["iterations"])
 
 
 # ── payload shape on a completed run ──────────────────────────────────────
+
 
 def test_the_route_flags_an_edit_since_the_study(client, install_network, monkeypatch):
     """LC-41b: ``edited_since_study`` is False after the run, True after any
@@ -643,13 +747,16 @@ def test_the_route_flags_an_edit_since_the_study(client, install_network, monkey
     assert body["status"] == "met"
     assert body["edited_since_study"] is False
     # A solver-config write is an edit (LC40-COUNTER-1).
-    r = client.put("/api/simulation/solver_config", json={"solver_name": "highs", "voll": VOLL + 1})
+    r = client.put(
+        "/api/simulation/solver_config", json={"solver_name": "highs", "voll": VOLL + 1}
+    )
     assert r.status_code == 200, r.text
     assert client.get(LOOP_URL).json()["edited_since_study"] is True
 
 
 def test_the_final_hold_moves_the_counter_but_not_its_own_loop_stale(
-        client, install_network, monkeypatch, session_ctx):
+    client, install_network, monkeypatch, session_ctx
+):
     """LC-41b: ``restore="final"`` writes the solver config (LC-40), so it bumps
     the shared counter; the loop's own record re-captures it and reads False,
     while a study stored before the run reads stale."""
@@ -661,8 +768,10 @@ def test_the_final_hold_moves_the_counter_but_not_its_own_loop_stale(
     ctx = session_ctx(client)
     before = dirty_state.revision(ctx)
     earlier = {"status": "done", "network_revision": before}
-    r = client.post(LOOP_URL, json={"target_lole_h": 1.0, "draws": DRAWS,
-                                    "seed": SEED, "restore": "final"})
+    r = client.post(
+        LOOP_URL,
+        json={"target_lole_h": 1.0, "draws": DRAWS, "seed": SEED, "restore": "final"},
+    )
     assert r.status_code == 200, r.text
     body = _poll(client)
     assert body["status"] == "met" and body["base_restored"] is True
@@ -672,7 +781,8 @@ def test_the_final_hold_moves_the_counter_but_not_its_own_loop_stale(
 
 
 def test_the_completed_payload_carries_the_studys_own_shape(
-        client, install_network, monkeypatch):
+    client, install_network, monkeypatch
+):
     """No top-level ``engine``/``fidelity`` (plan [N4]): the product of this
     study is a CAP and a VERDICT, not a metric, and labelling it "mc" would
     misuse the sibling convention every other adequacy payload follows. The
@@ -681,8 +791,7 @@ def test_the_completed_payload_carries_the_studys_own_shape(
     _install_stubs(monkeypatch, stubs)
     _setup(client, install_network)
 
-    r = client.post(LOOP_URL, json={"target_lole_h": 1.0, "draws": DRAWS,
-                                    "seed": SEED})
+    r = client.post(LOOP_URL, json={"target_lole_h": 1.0, "draws": DRAWS, "seed": SEED})
     assert r.status_code == 200, r.text
     body = _poll(client)
 
@@ -705,9 +814,17 @@ def test_the_completed_payload_carries_the_studys_own_shape(
     assert "per period" not in body["warning"]
 
     row = body["iterations"][0]
-    assert set(row) == {"eps_permyriad", "solve_status", "condition",
-                        "cost_eur", "ens_mwh", "cap_mwh", "binding",
-                        "plateau", "mc"}
+    assert set(row) == {
+        "eps_permyriad",
+        "solve_status",
+        "condition",
+        "cost_eur",
+        "ens_mwh",
+        "cap_mwh",
+        "binding",
+        "plateau",
+        "mc",
+    }
     assert row["mc"]["engine"] == "mc"
     assert row["mc"]["fidelity"] == "sequential_mc"
     assert set(row["mc"]["by_period"]) == {"ALL"}
@@ -722,18 +839,22 @@ def test_the_completed_payload_carries_the_studys_own_shape(
     # about the call changed — but the explicitness is the point, and
     # `test_F1j_no_replay_call_site_can_forward_the_stop_flag` enforces it
     # statically over the source.
-    assert stubs.mc_kwargs == [{"draws": DRAWS, "seed": SEED,
-                                "max_draws": DRAWS, "stop_event": None}]
+    assert stubs.mc_kwargs == [
+        {"draws": DRAWS, "seed": SEED, "max_draws": DRAWS, "stop_event": None}
+    ]
 
 
 def test_a_multi_period_evaluation_adds_the_per_period_caveat(
-        client, install_network, monkeypatch):
+    client, install_network, monkeypatch
+):
     """[N5]: a scalar ε is enforced PER PERIOD while the target is a horizon
     SUM, so the two standards cannot be made to coincide and the per-iterate
     ``by_period`` is the only diagnostic. Say so where the number is read."""
     stubs = _Stubs(lole_seq=[0.5])
-    stubs.by_period = {"2030": {"lole_hours": 0.2, "eue_mwh": 2.0},
-                       "2040": {"lole_hours": 0.3, "eue_mwh": 3.0}}
+    stubs.by_period = {
+        "2030": {"lole_hours": 0.2, "eue_mwh": 2.0},
+        "2040": {"lole_hours": 0.3, "eue_mwh": 3.0},
+    }
     _install_stubs(monkeypatch, stubs)
     _setup(client, install_network)
 
@@ -744,13 +865,14 @@ def test_a_multi_period_evaluation_adds_the_per_period_caveat(
 
 
 def test_an_unreachable_verdict_names_all_three_mechanisms(
-        client, install_network, monkeypatch):
+    client, install_network, monkeypatch
+):
     """[N6]: the user's NEXT ACTION differs by mechanism, so a bare
     "unreachable" is unactionable. All three are named."""
     stubs = _Stubs(lole_seq=[9.0])
     stubs.solve_once = lambda cfg, n, lock, lq, sink: sink.update(
-        {"_status": "warning", "_condition": "infeasible",
-         "adequacy_report": None})
+        {"_status": "warning", "_condition": "infeasible", "adequacy_report": None}
+    )
     _install_stubs(monkeypatch, stubs)
     _setup(client, install_network)
 
@@ -765,7 +887,8 @@ def test_an_unreachable_verdict_names_all_three_mechanisms(
 
 
 def test_an_unreachable_verdict_says_so_when_the_cap_never_bound(
-        client, install_network, monkeypatch):
+    client, install_network, monkeypatch
+):
     """The commonest unreachable case is NOT one of the three mechanisms.
 
     Found by driving the loop live (QA round S17): on a network whose firm
@@ -789,15 +912,17 @@ def test_an_unreachable_verdict_says_so_when_the_cap_never_bound(
         # cap shrinks with eps; the LP sheds nothing at any of them, and the
         # plan (its cost) never moves — the live trajectory exactly.
         sink["adequacy_report"] = _report(
-            cap_mwh=7200.0 * eps / 1e4, ens_mwh=0.0, cost=360000.0,
-            binding="voll")
+            cap_mwh=7200.0 * eps / 1e4, ens_mwh=0.0, cost=360000.0, binding="voll"
+        )
 
     stubs.solve_once = _never_binds
     _install_stubs(monkeypatch, stubs)
     _setup(client, install_network)
 
-    client.post(LOOP_URL, json={"target_lole_h": 3.6, "draws": DRAWS,
-                                "eps0": 100.0, "max_solves": 4})
+    client.post(
+        LOOP_URL,
+        json={"target_lole_h": 3.6, "draws": DRAWS, "eps0": 100.0, "max_solves": 4},
+    )
     body = _poll(client)
     assert body["status"] == "unreachable", body
     verdict = body["verdict"].lower()
@@ -810,7 +935,8 @@ def test_an_unreachable_verdict_says_so_when_the_cap_never_bound(
 
 
 def test_never_bound_does_not_recommend_a_margin_the_user_already_set(
-        client, install_network, monkeypatch):
+    client, install_network, monkeypatch
+):
     """The never-bound advice must not name a lever already in force.
 
     Live today (found by the Phase-9 review): `report.binding` is computed
@@ -833,8 +959,9 @@ def test_never_bound_does_not_recommend_a_margin_the_user_already_set(
         stubs.solve_eps.append(eps)
         sink["_status"] = "ok"
         sink["_condition"] = "optimal"
-        rep = _report(cap_mwh=7200.0 * eps / 1e4, ens_mwh=0.0, cost=360000.0,
-                      binding="voll")
+        rep = _report(
+            cap_mwh=7200.0 * eps / 1e4, ens_mwh=0.0, cost=360000.0, binding="voll"
+        )
         # A margin WAS enforced on this solve, and its own block says so.
         rep["reserve_margin"] = {
             "margin": 0.15,
@@ -846,8 +973,10 @@ def test_never_bound_does_not_recommend_a_margin_the_user_already_set(
     _install_stubs(monkeypatch, stubs)
     _setup(client, install_network)
 
-    client.post(LOOP_URL, json={"target_lole_h": 3.6, "draws": DRAWS,
-                                "eps0": 100.0, "max_solves": 4})
+    client.post(
+        LOOP_URL,
+        json={"target_lole_h": 3.6, "draws": DRAWS, "eps0": 100.0, "max_solves": 4},
+    )
     body = _poll(client)
     assert body["status"] == "unreachable", body
     verdict = body["verdict"].lower()
@@ -857,8 +986,8 @@ def test_never_bound_does_not_recommend_a_margin_the_user_already_set(
     # covers demand" — so pin the prescription's absence and the
     # acknowledgement's presence, both verbatim.
     assert "a planning reserve margin, or the candidate" not in verdict, (
-        "the verdict prescribes a margin to a user who has one: "
-        + body["verdict"])
+        "the verdict prescribes a margin to a user who has one: " + body["verdict"]
+    )
     assert "reserve margin is already in force" in verdict, body["verdict"]
     # …and it must still hand the user the study that SEARCHES for the right
     # margin rather than leaving "raise the margin" as manual work.
@@ -867,7 +996,8 @@ def test_never_bound_does_not_recommend_a_margin_the_user_already_set(
 
 @pytest.mark.parametrize("with_margin", [False, True])
 def test_never_bound_names_the_study_that_can_move_the_number(
-        client, install_network, monkeypatch, with_margin):
+    client, install_network, monkeypatch, with_margin
+):
     """★ A dead end must name the way out, and name it clickably.
 
     Both never-bound verdicts diagnose correctly — the cap has no leverage,
@@ -898,8 +1028,9 @@ def test_never_bound_names_the_study_that_can_move_the_number(
         stubs.solve_eps.append(eps)
         sink["_status"] = "ok"
         sink["_condition"] = "optimal"
-        rep = _report(cap_mwh=7200.0 * eps / 1e4, ens_mwh=0.0, cost=360000.0,
-                      binding="voll")
+        rep = _report(
+            cap_mwh=7200.0 * eps / 1e4, ens_mwh=0.0, cost=360000.0, binding="voll"
+        )
         if with_margin:
             rep["reserve_margin"] = {
                 "margin": 0.15,
@@ -911,15 +1042,18 @@ def test_never_bound_names_the_study_that_can_move_the_number(
     _install_stubs(monkeypatch, stubs)
     _setup(client, install_network)
 
-    client.post(LOOP_URL, json={"target_lole_h": 3.6, "draws": DRAWS,
-                                "eps0": 100.0, "max_solves": 4})
+    client.post(
+        LOOP_URL,
+        json={"target_lole_h": 3.6, "draws": DRAWS, "eps0": 100.0, "max_solves": 4},
+    )
     body = _poll(client)
     assert body["status"] == "unreachable", body
     verdict = body["verdict"]
     assert "never bound" in verdict.lower(), verdict
     assert MARGIN_LOOP_PANEL_LABEL.lower() in verdict.lower(), (
         "the verdict diagnoses a dead end the margin loop exists to answer "
-        f"and never names it: {verdict!r}")
+        f"and never names it: {verdict!r}"
+    )
 
 
 def test_the_unreachable_copy_does_NOT_point_at_the_margin_loop():
@@ -935,14 +1069,15 @@ def test_the_unreachable_copy_does_NOT_point_at_the_margin_loop():
     Bite: append the same clause to UNREACHABLE_COPY_V1.
     """
     from routers.results import MARGIN_LOOP_PANEL_LABEL, UNREACHABLE_COPY_V1
+
     assert MARGIN_LOOP_PANEL_LABEL.lower() not in UNREACHABLE_COPY_V1.lower()
 
 
 # ── the real thing ────────────────────────────────────────────────────────
 
+
 @pytest.mark.slow
-def test_end_to_end_against_a_real_network_and_real_solves(
-        client, install_network):
+def test_end_to_end_against_a_real_network_and_real_solves(client, install_network):
     """The whole route with the REAL controller, the REAL sampler and REAL
     HiGHS solves — the anchor the stubs above are calibrated against.
 
@@ -954,15 +1089,21 @@ def test_end_to_end_against_a_real_network_and_real_solves(
     """
     _setup(client, install_network)
 
-    r = client.post(LOOP_URL, json={"target_lole_h": 4.0, "draws": DRAWS,
-                                    "seed": SEED, "max_solves": 2,
-                                    "eps0": 50.0})
+    r = client.post(
+        LOOP_URL,
+        json={
+            "target_lole_h": 4.0,
+            "draws": DRAWS,
+            "seed": SEED,
+            "max_solves": 2,
+            "eps0": 50.0,
+        },
+    )
     assert r.status_code == 200, r.text
     body = _poll(client, timeout=600.0)
 
     assert body["study"] == "coupling_loop"
-    assert body["status"] in ("met", "unreachable", "budget_exhausted",
-                              "failed"), body
+    assert body["status"] in ("met", "unreachable", "budget_exhausted", "failed"), body
     assert body["error"] is None, body["error"]
     assert "thread" not in body and "stop_event" not in body
     assert body["base_restored"] is True
@@ -973,8 +1114,11 @@ def test_end_to_end_against_a_real_network_and_real_solves(
         if row["mc"] is not None:
             assert row["mc"]["engine"] == "mc"
             assert row["mc"]["n_samples"] == DRAWS
-            assert row["mc"]["lole_ci"][0] <= row["mc"]["lole_hours"] \
+            assert (
+                row["mc"]["lole_ci"][0]
+                <= row["mc"]["lole_hours"]
                 <= row["mc"]["lole_ci"][1]
+            )
     if body["status"] == "met":
         assert body["eps_star"] is not None
         assert body["final"]["mc"]["lole_hours"] <= 4.0
@@ -984,8 +1128,7 @@ def test_end_to_end_against_a_real_network_and_real_solves(
 
 
 @pytest.mark.slow
-def test_the_real_plan_hash_probe_skips_the_mc_on_a_plateau(
-        client, install_network):
+def test_the_real_plan_hash_probe_skips_the_mc_on_a_plateau(client, install_network):
     """★-adjacent, and only provable end-to-end: the duck-typed
     ``evaluate.plan_hash`` of spec v1.2 §1.
 
@@ -1003,9 +1146,16 @@ def test_the_real_plan_hash_probe_skips_the_mc_on_a_plateau(
     fleet (spec §1.2) and the pinned ``max_draws=N`` call exist to guarantee.
     """
     _setup(client, install_network)
-    r = client.post(LOOP_URL, json={"target_lole_h": 0.1, "draws": DRAWS,
-                                    "seed": SEED, "max_solves": 2,
-                                    "eps0": 50.0})
+    r = client.post(
+        LOOP_URL,
+        json={
+            "target_lole_h": 0.1,
+            "draws": DRAWS,
+            "seed": SEED,
+            "max_solves": 2,
+            "eps0": 50.0,
+        },
+    )
     assert r.status_code == 200, r.text
     body = _poll(client, timeout=600.0)
 
@@ -1014,10 +1164,12 @@ def test_the_real_plan_hash_probe_skips_the_mc_on_a_plateau(
     assert first["plateau"] is False
     assert second["eps_permyriad"] < first["eps_permyriad"]
     assert second["binding"] != "system_cap", (
-        "the plateau pre-test only applies while the cap is NOT binding")
+        "the plateau pre-test only applies while the cap is NOT binding"
+    )
     assert second["plateau"] is True, "the plan hash did not recognise the plateau"
     assert second["mc"] == first["mc"], (
-        "the reused metrics are not bit-identical to the ones they reuse")
+        "the reused metrics are not bit-identical to the ones they reuse"
+    )
     # The cap fell under the energy floor while still missing, which is a
     # PROOF of unreachability rather than a spent budget.
     assert body["status"] == "unreachable", body
@@ -1027,9 +1179,11 @@ def test_the_real_plan_hash_probe_skips_the_mc_on_a_plateau(
 
 # ── ★ the number the user is told to type ─────────────────────────────────
 
+
 @pytest.mark.parametrize("restore", ["base", "final"])
 def test_the_verdict_names_the_cap_the_panel_tells_you_to_type(
-        client, install_network, monkeypatch, restore):
+    client, install_network, monkeypatch, restore
+):
     """★ One certified cap, one number — not two.
 
     The margin loop's browser round found this defect on its own panel; the
@@ -1053,9 +1207,16 @@ def test_the_verdict_names_the_cap_the_panel_tells_you_to_type(
     _install_stubs(monkeypatch, stubs)
     _setup(client, install_network)
 
-    r = client.post(LOOP_URL, json={"target_lole_h": 1.0, "draws": DRAWS,
-                                    "seed": SEED, "eps0": eps0,
-                                    "restore": restore})
+    r = client.post(
+        LOOP_URL,
+        json={
+            "target_lole_h": 1.0,
+            "draws": DRAWS,
+            "seed": SEED,
+            "eps0": eps0,
+            "restore": restore,
+        },
+    )
     assert r.status_code == 200, r.text
     body = _poll(client)
     assert body["status"] == "met", body
@@ -1063,14 +1224,17 @@ def test_the_verdict_names_the_cap_the_panel_tells_you_to_type(
     assert eps_star != float(f"{eps_star:g}"), (
         "the fixture certified a cap that six significant figures already "
         f"round-trip ({eps_star!r}) — this test cannot see the defect it "
-        "exists for; choose a cap with more digits")
+        "exists for; choose a cap with more digits"
+    )
     panel = format_lever_value(eps_star)
     assert f"ens_cap_permyriad = {panel}" in body["verdict"], (
         "the verdict names a different number from the one the panel tells "
-        f"the user to type: verdict={body['verdict']!r} panel={panel!r}")
+        f"the user to type: verdict={body['verdict']!r} panel={panel!r}"
+    )
 
 
 # ── ★ AA 21 — a cost that was not established reaches the row as None ─────
+
 
 class _NoCostStubs(_Stubs):
     """Every solve's report says its cost was not established."""
@@ -1078,18 +1242,22 @@ class _NoCostStubs(_Stubs):
     def solve_once(self, cfg, n, lock, log_queue, sink):
         super().solve_once(cfg, n, lock, log_queue, sink)
         sink["adequacy_report"]["cost"].update(
-            total_system_cost_eur=None, total_system_cost_reason="objective_not_finite")
+            total_system_cost_eur=None, total_system_cost_reason="objective_not_finite"
+        )
 
 
 def test_an_iterate_whose_cost_was_not_established_keeps_cost_none_never_0(
-        client, install_network, monkeypatch):
+    client, install_network, monkeypatch
+):
     """★ Bite: `float()` the null cost (the run dies) or read it as 0.0."""
-    stubs = _NoCostStubs(lole_seq=[9.0])                  # never meets
+    stubs = _NoCostStubs(lole_seq=[9.0])  # never meets
     _install_stubs(monkeypatch, stubs)
     _setup(client, install_network)
 
-    r = client.post(LOOP_URL, json={"target_lole_h": 1.0, "draws": DRAWS,
-                                    "seed": SEED, "max_solves": 2})
+    r = client.post(
+        LOOP_URL,
+        json={"target_lole_h": 1.0, "draws": DRAWS, "seed": SEED, "max_solves": 2},
+    )
     assert r.status_code == 200, r.text
     body = _poll(client)
 
@@ -1098,3 +1266,161 @@ def test_an_iterate_whose_cost_was_not_established_keeps_cost_none_never_0(
     assert all(row["solve_status"] == "ok" for row in rows), rows
     assert all(row["cost_eur"] is None for row in rows), rows
     assert body["final"] is None, body
+
+
+def test_dc17_a_fresh_ram_floor_reaches_every_iterate_but_only_eps_is_held(
+    client, install_network, monkeypatch
+):
+    """DC chain 17: the RAM floor raises each iterate's reserve margin, the
+    record's `ram` block names the run, and `restore="final"` holds ε* only
+    (GK A (53) on #2690, 1: a persisted margin would ratchet)."""
+    from services.adequacy import frontier
+
+    rows = [
+        {
+            "key": "firm_cover_mw",
+            "direction": "floor",
+            "value": 50.0,
+            "source": "RAM run ram#1",
+            "run": "ram#1",
+        }
+    ]
+    monkeypatch.setattr(
+        frontier,
+        "ram_for_study",
+        lambda ctx, d: {
+            "state": "fresh",
+            "because": None,
+            "rows": list(rows),
+            "run": "ram#1",
+            "record_fingerprint": "fp",
+        },
+    )
+    monkeypatch.setattr(frontier, "prm_peaks", lambda n, cfg: {"ALL": 100.0})
+    stubs = _Stubs(lole_seq=[0.5])
+    margins = []
+    solve = stubs.solve_once
+
+    def spy(cfg, n, lock, log_queue, sink):
+        margins.append(getattr(cfg, "reserve_margin", None))
+        return solve(cfg, n, lock, log_queue, sink)
+
+    stubs.solve_once = spy
+    _install_stubs(monkeypatch, stubs)
+    _setup(client, install_network)
+    r = client.post(
+        LOOP_URL,
+        json={"target_lole_h": 1.0, "draws": DRAWS, "seed": SEED, "restore": "final"},
+    )
+    assert r.status_code == 200, r.text
+    body = _poll(client)
+    assert body["status"] == "met", body
+    assert margins and all(m == pytest.approx(0.5) for m in margins)
+    assert body["ram"]["state"] == "fresh" and body["ram"]["run"] == "ram#1"
+    assert body["ram"]["because"] is None
+    assert body["ram"]["applied"]["reserve_margin"] == pytest.approx(0.5)
+    # The verdict says the held plan included the floor and where it lives.
+    from services.adequacy.coupling_loop_runner import RAM_FLOOR_HELD_COPY_V2
+
+    assert body["verdict"].endswith(RAM_FLOOR_HELD_COPY_V2.format(margin="0.5"))
+    assert "a plain Solve applies only the cap" in body["verdict"]
+    assert "ram#1" not in body["verdict"]
+    cfg = client.get("/api/simulation/solver_config").json()
+    assert cfg["ens_cap_permyriad"] == pytest.approx(100.0)
+    assert cfg["reserve_margin"] is None
+
+
+def test_dc17_a_stale_ram_record_applies_no_floor_and_says_so(
+    client, install_network, monkeypatch
+):
+    from services.adequacy import frontier
+
+    monkeypatch.setattr(
+        frontier,
+        "ram_for_study",
+        lambda ctx, d: {
+            "state": "stale",
+            "because": "network changed",
+            "rows": [],
+            "run": None,
+            "record_fingerprint": "fp",
+        },
+    )
+    stubs = _Stubs(lole_seq=[0.5])
+    _install_stubs(monkeypatch, stubs)
+    _setup(client, install_network)
+    r = client.post(LOOP_URL, json={"target_lole_h": 1.0, "draws": DRAWS, "seed": SEED})
+    assert r.status_code == 200, r.text
+    body = _poll(client)
+    assert body["ram"] == {
+        "state": "stale",
+        "because": "network changed",
+        "run": None,
+        "record_fingerprint": "fp",
+        "applied": None,
+    }
+    assert "firm floor" not in body["verdict"]
+
+
+def _poll_frontier(client, timeout: float = 120.0) -> dict:
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        r = client.get("/api/results/frontier")
+        if r.status_code == 200 and r.json().get("status") != "running":
+            return r.json()
+        time.sleep(0.05)
+    raise AssertionError("the frontier study did not finish")
+
+
+@pytest.mark.parametrize("state", ["fresh", "stale"])
+def test_dc17_the_frontier_record_names_the_ram_state_and_what_it_applied(
+    client, install_network, monkeypatch, state
+):
+    from services.adequacy import frontier
+
+    rows = [
+        {
+            "key": "firm_cover_mw",
+            "direction": "floor",
+            "value": 50.0,
+            "source": "RAM run ram#2",
+            "run": "ram#2",
+        }
+    ]
+    fresh = state == "fresh"
+    monkeypatch.setattr(
+        frontier,
+        "ram_for_study",
+        lambda ctx, d: {
+            "state": state,
+            "because": None if fresh else "network changed",
+            "rows": list(rows) if fresh else [],
+            "run": "ram#2" if fresh else None,
+            "record_fingerprint": "fp",
+        },
+    )
+    monkeypatch.setattr(frontier, "prm_peaks", lambda n, cfg: {"ALL": 100.0})
+    stubs = _Stubs(lole_seq=[0.5])
+    margins = []
+    solve = stubs.solve_once
+
+    def spy(cfg, n, lock, log_queue, sink):
+        margins.append(getattr(cfg, "reserve_margin", None))
+        return solve(cfg, n, lock, log_queue, sink)
+
+    stubs.solve_once = spy
+    _install_stubs(monkeypatch, stubs)
+    _setup(client, install_network)
+    r = client.post("/api/results/frontier", json={"targets_permyriad": [50.0]})
+    assert r.status_code == 200, r.text
+    body = _poll_frontier(client)
+    ram = body["ram"]
+    want = (state, None) if fresh else (state, "network changed")
+    assert (ram["state"], ram["because"]) == want
+    if fresh:
+        assert ram["run"] == "ram#2"
+        assert ram["applied"]["reserve_margin"] == pytest.approx(0.5)
+        assert margins and all(m == pytest.approx(0.5) for m in margins)
+    else:
+        assert ram["applied"] is None
+        assert margins and all(m is None for m in margins)
