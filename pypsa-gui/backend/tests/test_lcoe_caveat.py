@@ -255,3 +255,13 @@ def test_the_run_share_reads_the_same_gensets_as_the_capacity():
     )
     assert backup_mw(n) == 2.0  # d1 only: the series prices it
     assert backup_run_share(n) == 0.0  # g1, free and pv run, but none is the costed backup
+
+
+def test_a_costed_genset_without_a_dispatch_column_claims_nothing():
+    """No output read for the backup is no dispatch, never 0 % of hours."""
+    from types import SimpleNamespace
+
+    n = _Net([["diesel", 2.0, 2.0], ["grid", 50.0, 50.0]])
+    n.generators.index = ["d1", "grid"]
+    n.generators_t = SimpleNamespace(p=pd.DataFrame({"grid": [10.0, 10.0]}))
+    assert backup_run_share(n) is None
