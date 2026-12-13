@@ -175,7 +175,7 @@ def test_a_job_of_the_project_queued_by_another_user_is_partial(env):
 
 
 def test_a_job_of_the_project_in_the_wrong_kind_of_config_is_partial(env, monkeypatch):
-    monkeypatch.setattr(routes, "_config_snapshot_for", lambda k, d: CFG)
+    monkeypatch.setattr(routes, "config_snapshot", lambda k, d: CFG)
     _note, out = _go(
         "solve_queue_enqueue",
         {"project_id": NAME},
@@ -184,8 +184,18 @@ def test_a_job_of_the_project_in_the_wrong_kind_of_config_is_partial(env, monkey
     _check(out, "partial", "not_as_requested")
 
 
+def test_the_note_does_not_call_the_routes_snapshot_hook(env, monkeypatch):
+    """The route takes its snapshot under the held locks; the note must not
+    go through that hook (tests/test_harness_envelope_atomic.py spies on it)."""
+    calls = []
+    monkeypatch.setattr(routes, "_config_snapshot_for", lambda *a: calls.append(a))
+    note = outcomes.note_write("solve_queue_enqueue", {"project_id": NAME})
+    assert "want" in note
+    assert calls == []
+
+
 def test_a_config_the_route_cannot_name_is_not_compared(env, monkeypatch):
-    monkeypatch.setattr(routes, "_config_snapshot_for", lambda k, d: None)
+    monkeypatch.setattr(routes, "config_snapshot", lambda k, d: None)
     _note, out = _go(
         "solve_queue_enqueue",
         {"project_id": NAME},
@@ -384,6 +394,51 @@ def test_a_running_job_the_worker_settled_aborted_is_cancelled(env):
     _check(out, "cancelled")
 
 
+_UNPROVEN = [
+    k
+    for k in sq.KINDS
+    if k not in (sq.KIND_SOLVE, sq.KIND_GRIDSPINE, sq.KIND_PROFILE_GEN)
+]
+_PROVEN = [sq.KIND_SOLVE, sq.KIND_GRIDSPINE, sq.KIND_PROFILE_GEN]
+
+
+def _settled(env, kind, started):
+    """A running job of `kind` the worker then settles `aborted` (started or not)."""
+    job = _job(env.project, env.user, "running")
+    with sq.solve_queue._lock:
+        job.kind = kind
+        job.started_at = 5.0 if started else None
+    return job
+
+
+@pytest.mark.parametrize("kind", _PROVEN)
+def test_a_started_job_of_a_kind_that_aborts_after_its_work_is_cancelled(env, kind):
+    job = _settled(env, kind, True)
+    _note, out = _go(
+        "solve_queue_abort", {"job_id": _id(job)}, lambda **k: _set(job, "aborted")
+    )
+    _check(out, "cancelled")
+
+
+@pytest.mark.parametrize("kind", _UNPROVEN)
+def test_a_started_job_of_another_kind_is_only_cancel_requested(env, kind):
+    job = _settled(env, kind, True)
+    _note, out = _go(
+        "solve_queue_abort", {"job_id": _id(job)}, lambda **k: _set(job, "aborted")
+    )
+    _check(out, "cancel_requested", "stop_unconfirmed")
+    _local(out)
+
+
+@pytest.mark.parametrize("kind", sq.KINDS)
+def test_a_job_of_any_kind_that_never_started_is_cancelled(env, kind):
+    job = _job(env.project, env.user)
+    with sq.solve_queue._lock:
+        job.kind = kind
+    _note, out = _abort(job)
+    _check(out, "cancelled")
+
+
 def test_an_abort_of_another_job_leaves_the_requested_one_failed(env):
     """Probe: bound to the id the model gave, not to whichever job was aborted."""
     asked = _job(env.project, env.user)
@@ -510,11 +565,18 @@ def test_every_queued_job_the_caller_may_cancel_is_cancelled(env):
     assert sq.solve_queue._jobs[second.id].status == "aborted"
 
 
-def test_no_queued_job_is_completed(env):
+def test_no_queued_job_is_a_no_op_not_completed(env):
     note, out = _cancel_queued()
     assert note["want"]["candidates"] == set()
-    _check(out, "completed")
+    _check(out, "failed", "nothing_to_cancel")
     _local(out)
+
+
+def test_nothing_to_cancel_with_the_queue_moving_meanwhile_is_uncertain(env):
+    _note, out = _go(
+        "solve_queue_cancel_queued", {}, lambda **k: _job(env.near, env.other)
+    )
+    _check(out, "uncertain", "not_as_requested")
 
 
 def test_a_sweep_that_cancelled_nothing_is_failed(env):
@@ -645,8 +707,23 @@ def test_finished_jobs_cleared_from_memory_and_table_are_completed(admin):
     assert _row(live) is not None
 
 
-def test_nothing_to_clear_is_completed(admin):
-    _check(_clear()[1], "completed")
+def test_nothing_to_clear_is_a_no_op_not_completed(admin):
+    _job(admin.project, admin.user, "running")  # live, so not finished
+    note, out = _clear()
+    assert note["want"]["terminal"] == set()
+    _check(out, "failed", "nothing_to_clear")
+
+
+def test_nothing_to_clear_on_an_empty_queue_with_no_call(admin):
+    note = outcomes.note_write("solve_queue_clear_finished", {})
+    _check(outcomes.project_write(note), "failed", "nothing_to_clear")
+
+
+def test_nothing_to_clear_with_the_queue_moving_meanwhile_is_uncertain(admin):
+    _note, out = _go(
+        "solve_queue_clear_finished", {}, lambda **k: _job(admin.near, admin.other)
+    )
+    _check(out, "uncertain", "not_as_requested")
 
 
 def test_a_clear_that_removed_nothing_is_failed(admin):
@@ -729,6 +806,24 @@ def test_a_dismiss_that_hid_nothing_is_failed(env):
     _check(out, "failed", "not_as_requested")
 
 
+def test_a_dismiss_of_an_already_dismissed_job_is_a_no_op_not_completed(env):
+    job = _job(env.project, env.user, "failed")
+    chat_tools.solve_queue_dismiss(_id(job))
+    note, out = _dismiss(job)
+    assert note["want"]["already"] is True
+    _check(out, "failed", "already_dismissed")
+
+
+def test_a_first_dismiss_is_not_flagged_already(env):
+    job = _job(env.project, env.user, "failed")
+    assert (
+        outcomes.note_write("solve_queue_dismiss", {"job_id": _id(job)})["want"][
+            "already"
+        ]
+        is False
+    )
+
+
 def test_a_dismissal_by_another_user_is_not_it(env):
     job = _job(env.project, env.user, "failed")
 
@@ -801,6 +896,77 @@ def test_a_job_with_no_recorded_owner_is_not_dismissed(env):
 def test_a_dismiss_of_an_unknown_or_malformed_id_is_refused(env, job_id):
     note = outcomes.note_write("solve_queue_dismiss", {"job_id": job_id})
     assert note["refused"] is True
+
+
+# ── a row the request does not concern ──────────────────────────────────────
+
+
+def _poison_row(job, status="weird"):
+    with SolveJobRowSession() as db:
+        db.get(SolveJobRow, job.id).status = status
+        db.commit()
+
+
+def _poison_mem(job, status="weird"):
+    with sq.solve_queue._lock:
+        job.status = status
+
+
+@pytest.mark.parametrize("poison", [_poison_row, _poison_mem], ids=["row", "memory"])
+def test_a_bad_unrelated_row_does_not_change_an_abort_verdict(env, poison):
+    bad = _job(env.near, env.user)
+    poison(bad)
+    _note, out = _abort(_job(env.project, env.user))
+    _check(out, "cancelled")
+
+
+@pytest.mark.parametrize("poison", [_poison_row, _poison_mem], ids=["row", "memory"])
+def test_a_bad_unrelated_row_does_not_change_an_enqueue_verdict(env, poison):
+    poison(_job(env.near, env.user))
+    _check(_go("solve_queue_enqueue", {"project_id": NAME})[1], "completed")
+
+
+@pytest.mark.parametrize("poison", [_poison_row, _poison_mem], ids=["row", "memory"])
+def test_a_bad_unrelated_row_does_not_change_a_dismiss_verdict(env, poison):
+    poison(_job(env.near, env.user))
+    _check(_dismiss(_job(env.project, env.user, "failed"))[1], "completed")
+
+
+@pytest.mark.parametrize("poison", [_poison_row, _poison_mem], ids=["row", "memory"])
+def test_a_bad_unrelated_row_does_not_change_a_refusal(env, poison):
+    poison(_job(env.near, env.user))
+    note = outcomes.note_write("solve_queue_enqueue", {"project_id": "No Such"})
+    assert note["refused"] is True
+    _check(outcomes.project_write(note), "failed", "not_as_requested")
+
+
+@pytest.mark.parametrize("poison", [_poison_row, _poison_mem], ids=["row", "memory"])
+def test_a_bad_request_row_reads_uncertain(env, poison, caplog):
+    job = _job(env.project, env.user)
+    note = outcomes.note_write("solve_queue_abort", {"job_id": _id(job)})
+    assert "want" in note
+    poison(job)
+    out = outcomes.project_write(note)
+    _check(out, "uncertain", "readback_failed")
+    _one_warning(caplog)
+
+
+@pytest.mark.parametrize("poison", [_poison_row, _poison_mem], ids=["row", "memory"])
+def test_a_bad_request_row_before_the_call_is_no_note(env, poison):
+    job = _job(env.project, env.user, "failed")
+    poison(job)
+    assert outcomes.note_write("solve_queue_dismiss", {"job_id": _id(job)})["error"]
+    assert outcomes.note_write("solve_queue_enqueue", {"project_id": NAME})["error"]
+
+
+def test_a_bad_row_in_the_table_only_reads_uncertain_on_the_row_side(env):
+    """Kills dropping the row-side status check: memory alone is fine."""
+    job = _job(env.project, env.user)
+    note = outcomes.note_write("solve_queue_abort", {"job_id": _id(job)})
+    _poison_row(job)
+    _check(outcomes.project_write(note), "uncertain", "readback_failed")
+    _poison_row(job, "queued")
+    assert sr.read(note)["state"]["rows"][_id(job)]["status"] == "queued"
 
 
 # ── catch-alls and narrowed excepts ──────────────────────────────────────────

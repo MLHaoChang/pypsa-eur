@@ -17,27 +17,37 @@ org's project is not it).
 
 - ``solve_queue_enqueue``: the project's jobs gain exactly one new row (any
   status: the job may already have run) whose ``project_key`` is the resolved
-  project's, kind ``solve``, queued by the acting user, with the solver config
-  the route freezes (compared when the route can name one), and the memory
-  agrees. A job already queued or running for the project (``already_queued``)
+  project's, queued by the acting user (the kind is not compared), with the
+  solver config the route freezes (compared when the route can name one), and
+  the memory agrees. A job already queued or running for the project (``already_queued``)
   leaves no new row: uncertain, since the call may have done nothing.
 - ``solve_queue_requeue``: the same, for the source job's project key and the
   SOURCE job's config snapshot (the route reuses it), whatever the kind.
 - ``solve_queue_abort``: the job the id names. Queued before: ``cancelled`` needs
   memory and row both ``aborted``; running before: ``cancelled`` needs the worker
   to have settled it ``aborted`` in memory and row, ``cancel_requested``
-  (``stop_unconfirmed``) a still running job with its stop event set. A job that
+  (``stop_unconfirmed``) a still running job with its stop event set. Whether an
+  ``aborted`` job proves its work ended depends on its kind and start
+  (``outcomes._queue_stop_confirmed``): a job that never started, or of a kind
+  that writes ``aborted`` after its work returned (solve, gridspine,
+  profile_gen), is ``cancelled``; any other started kind (blender_scene,
+  campus, ic_sensitivity, scenario_bundle) is ``cancel_requested``. A job that
   ended another way meanwhile reads uncertain (late completion is not failure);
   one already finished, or running with no stop set, reads failed; a memory that
   no longer holds the job (a restart) reads uncertain.
 - ``solve_queue_cancel_queued``: every queued job the caller may cancel and write
-  to reads ``aborted`` in memory and row (``cancelled``; none queued is
-  ``completed``); another queued job aborted, or a running one stopped, is
+  to reads ``aborted`` in memory and row (``cancelled``); another queued job aborted, or a running one stopped, is
   ``partial`` (``extra_edits``).
 - ``solve_queue_clear_finished``: every job terminal before is gone from memory
   and from the table; a job still queued or running that vanished is ``partial``.
 - ``solve_queue_dismiss``: the table row of the named job is dismissed by the
   acting user (and the resident job too), by no other user.
+
+A call that had nothing to do reads ``failed`` with its own reason, as an undo
+with nothing to undo does (``nothing_to_undo``): ``nothing_to_cancel`` (nothing
+queued that the caller may cancel), ``nothing_to_clear`` (nothing finished),
+``already_dismissed`` (the job was dismissed by the user before the call). If
+anything else in scope changed meanwhile it reads uncertain.
 
 Verdicts of the two tools that read a stop event or a live status
 (``solve_queue_abort``, ``solve_queue_cancel_queued``) carry ``check:
@@ -51,11 +61,20 @@ Left unverified, and why:
 - ``force_reset_simulation``: it resets the foreground simulation of the open
   project, not the queue; no store of this slice holds its effect.
 
+Only the jobs of the request are judged: a row (or resident job) outside them,
+with a status this module does not know, does not change a verdict; one inside
+them reads uncertain.
+
 Limits: only the jobs of the request are compared (the project's for enqueue and
 requeue, the id's for abort and dismiss, the whole queue for the two bulk
 tools), so a concurrent enqueue of another project is not seen and a dispatcher
 moving an unrelated job during the call can turn a ``failed`` into ``uncertain``.
-Requeue does not bind the kind (the route does not carry the source's) or the
+A stop set before the call (a stop event already set on a running job) reads
+``cancel_requested`` with no call at all: the read cannot tell who set it.
+``solve_queue_cancel_queued`` reads the queue of this process only
+(``check: process_local``): another worker process's queued jobs are not seen,
+and the candidates are those the acting user may cancel. Requeue does not bind
+the kind (the route does not carry the source's) or the
 storage directory. The refusals the route makes only at call time (project lock,
 missing network, site location, viewer role on a requeue, study gate) are not
 anticipated: such a call raises and reads failed through ``project_raised``. A
@@ -96,10 +115,16 @@ class _Unreadable(Exception):
 # ── the two stores ───────────────────────────────────────────────────────────
 
 
-def _status(value) -> str:
-    if value not in _KNOWN:
-        raise _Unreadable("job status")
-    return value
+def _check(state: dict, ids) -> None:
+    """Raise unless every status of the given jobs, in either store, is known.
+
+    Only the jobs a call is judged on are checked: a row the request does not
+    concern, however odd, does not make the verdict unreadable."""
+    for part in ("mem", "rows"):
+        for i in ids:
+            facts = state[part].get(i)
+            if facts is not None and facts["status"] not in _KNOWN:
+                raise _Unreadable("job status")
 
 
 def _text(value) -> str | None:
@@ -114,7 +139,9 @@ def _memory() -> dict[str, dict]:
     with queue._lock:
         return {
             str(jid): {
-                "status": _status(job.status),
+                "status": job.status,
+                "kind": job.kind,
+                "started": job.started_at,
                 "key": job.project_key,
                 "config": job.solver_config_json,
                 "owner": _text(job.enqueued_by_user_id),
@@ -145,7 +172,7 @@ def _rows() -> dict[str, dict]:
         ).all()
     return {
         str(r.id): {
-            "status": _status(r.status),
+            "status": r.status,
             "key": r.project_key,
             "config": r.solver_config,
             "owner": _text(r.enqueued_by_user_id),
@@ -226,19 +253,22 @@ def _want(tool: str, args: dict, state: dict, db, user) -> dict:
             raise _Refused from exc
         key = project_registry.registry_key(project)
         folder = project_registry.project_dir(project)
+        _check(state, _ids_of(state, key))
         return {
             "key": key,
             "user": me,
-            "config": routes._config_snapshot_for(key, folder),
+            "config": routes.config_snapshot(key, folder),
             **_before(state, key),
         }
     if tool == CLEAR:
         if not user.is_super_admin:
             raise _Refused
         ids = set(state["mem"]) | set(state["rows"])
+        _check(state, ids)
         done = {i for i in ids if _live(state, i) in _TERMINAL}
         return {"terminal": done, "live": ids - done}
     if tool == CANCEL_QUEUED:
+        _check(state, set(state["mem"]) | set(state["rows"]))
         found = set()
         for i, facts in state["mem"].items():
             job = {"project_key": facts["key"]}
@@ -250,6 +280,7 @@ def _want(tool: str, args: dict, state: dict, db, user) -> dict:
                 found.add(i)
         return {"candidates": found}
     job = _job_id(args)
+    _check(state, {job})
     mem, row = state["mem"].get(job), state["rows"].get(job)
     known = mem or row
     if known is None:
@@ -268,7 +299,9 @@ def _want(tool: str, args: dict, state: dict, db, user) -> dict:
         owner = (mem or {}).get("owner") or (row or {}).get("owner")
         if owner != me:
             raise _Refused
-        return {"job": job, "user": me}
+        stores = [f for f in (mem, row) if f is not None]
+        done = all(f["dismissed"] == me for f in stores)
+        return {"job": job, "user": me, "already": done}
     # REQUEUE: the new job is the source's project, config and the actor's
     return {
         "job": job,
@@ -316,7 +349,10 @@ def read(note_: dict | None) -> dict:
     if not note_ or note_.get("error"):
         return {"error": "no_note"}
     try:
-        return {"state": _state()}
+        state = _state()
+        if not note_.get("refused"):  # only the jobs the call is judged on
+            _check(state, _scope(note_, note_["state"], state))
+        return {"state": state}
     except Exception:  # noqa: BLE001 - an unreadable store is not evidence
         logger.warning("solve queue read-back failed", exc_info=True)
         return {"error": "readback_failed"}
@@ -365,6 +401,15 @@ def _start_verdict(note_, read_, changed) -> dict:
     return {"outcome": "completed", "reason": None}
 
 
+def _stopped_for_good(facts: dict) -> bool:
+    """Whether the kind's own order proves an ``aborted`` job's work ended
+    (``outcomes._queue_stop_confirmed``, on the job's kind and start)."""
+    from harness import outcomes
+
+    detail = {"kind": facts["kind"], "started_at": facts["started"]}
+    return outcomes._queue_stop_confirmed({"detail": detail})
+
+
 def _abort_verdict(note_, read_, changed) -> dict:
     job = note_["want"]["job"]
     was, now = note_["state"], read_["state"]
@@ -380,9 +425,12 @@ def _abort_verdict(note_, read_, changed) -> dict:
         return _miss(changed)
     status = mem_a["status"]
     if status == "aborted":
-        if row_a is not None and row_a["status"] == "aborted":
+        if row_a is None or row_a["status"] != "aborted":
+            return {"outcome": "partial", "reason": "not_as_requested"}
+        if _stopped_for_good(mem_a):
             return {"outcome": "cancelled", "reason": None}
-        return {"outcome": "partial", "reason": "not_as_requested"}
+        # `aborted` does not prove this kind's work ended (it may still start)
+        return {"outcome": "cancel_requested", "reason": "stop_unconfirmed"}
     if status == "running" and mem_a["stop"]:
         return {"outcome": "cancel_requested", "reason": "stop_unconfirmed"}
     if status in _TERMINAL:  # it ended its own way first: late, not failed
@@ -429,7 +477,11 @@ def _cancel_queued_verdict(note_, read_, changed) -> dict:
             "reason": "extra_edits",
             "paths_extra": extra[:_MAX_PATHS],
         }
-    return {"outcome": "cancelled" if found else "completed", "reason": None}
+    if not found:  # nothing queued to cancel: a no-op, not a success
+        if changed:
+            return {"outcome": "uncertain", "reason": "not_as_requested"}
+        return {"outcome": "failed", "reason": "nothing_to_cancel"}
+    return {"outcome": "cancelled", "reason": None}
 
 
 def _clear_verdict(note_, read_, changed) -> dict:
@@ -452,6 +504,10 @@ def _clear_verdict(note_, read_, changed) -> dict:
             "reason": "extra_edits",
             "paths_extra": vanished[:_MAX_PATHS],
         }
+    if not want["terminal"]:  # nothing finished to clear: a no-op, not a success
+        if changed:
+            return {"outcome": "uncertain", "reason": "not_as_requested"}
+        return {"outcome": "failed", "reason": "nothing_to_clear"}
     return {"outcome": "completed", "reason": None}
 
 
@@ -462,6 +518,10 @@ def _dismiss_verdict(note_, read_, changed) -> dict:
         return _miss(changed)
     if mem is not None and mem["dismissed"] != want["user"]:
         return {"outcome": "partial", "reason": "not_as_requested"}
+    if want["already"]:  # it was dismissed by this user before: a no-op
+        if changed:
+            return {"outcome": "uncertain", "reason": "not_as_requested"}
+        return {"outcome": "failed", "reason": "already_dismissed"}
     return {"outcome": "completed", "reason": None}
 
 
