@@ -776,7 +776,11 @@ def post_intent_comparison(
         raise HTTPException(422, f"The comparison cannot run: {exc}")
     prepare = _intent_scenario(network, config, inputs, body.critical_mw)
     held = ("link", "ramp_mw_per_min", "envelope", "pq")
-    used = {"values": {k: resolved.get(k) for k in held} | {"xr": inputs["xr"]}, "sources": sources}
+    # DC chain 25 (GK A U3): the inner rounds' unit commitment is a recorded input, so a rerun in the other mode
+    # never reads as this one.
+    used = {"values": {k: resolved.get(k) for k in held} | {"xr": inputs["xr"],
+                                                            "uc_inner": inputs.get("uc_inner", "project")},
+            "sources": sources}
 
     # DC 10a: the fingerprint a picked row's control-settings sheet carries (`chosen_sheet`).
     from services.compare import chosen_sheet
