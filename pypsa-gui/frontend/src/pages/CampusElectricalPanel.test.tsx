@@ -186,18 +186,43 @@ describe('CampusElectricalPanel', () => {
     api.state.mockResolvedValue({ ...empty, campus_yaml: YAML })
     await userEvent.click(screen.getByRole('button', { name: 'Draft from project' }))
     await waitFor(() => expect(api.draft).toHaveBeenLastCalledWith('Hub A', false))
-    expect(await screen.findByLabelText('Campus file')).toBeTruthy()
+    expect(await screen.findByTestId('campus-file-form')).toBeTruthy()
+  })
+
+  it('Form is off, with its reason in view, while the text has no campus description', async () => {
+    api.state.mockResolvedValue({ ...empty, campus_yaml: 'campus: [unclosed' })
+    renderPanel()
+    expect(await screen.findByText(/no readable campus description yet\. Fix it in the Text view\./)).toBeTruthy()
+    expect((screen.getByRole('button', { name: 'Form' }) as HTMLButtonElement).disabled).toBe(true)
+    expect(screen.getByLabelText('Campus file')).toBeTruthy()
   })
 
   it('saves the edited campus file and shows the field a refusal names', async () => {
     api.state.mockResolvedValue({ ...empty, campus_yaml: YAML })
     api.save.mockRejectedValueOnce({ response: { status: 422, data: { detail: 'pcc: sk_min_mva (9) is above sk_max_mva (5)' } } })
     renderPanel()
+    await userEvent.click(await screen.findByRole('button', { name: 'Text' }))
     const editor = await screen.findByLabelText('Campus file')
     await userEvent.type(editor, '# edited')
     await userEvent.click(screen.getByRole('button', { name: 'Save campus file' }))
     await waitFor(() => expect(api.save).toHaveBeenCalledWith('Hub A', `${YAML}# edited`))
     expect(await screen.findByText(/sk_min_mva/)).toBeTruthy()
+  })
+
+  it('edits the campus file as a form and saves it as YAML text', async () => {
+    const rich = 'campus:\n  pcc:\n    bus: GRID # the grid bus\n    sk_min_mva: {value: 1500, source: datasheet}\n'
+    api.state.mockResolvedValue({ ...empty, campus_yaml: rich })
+    api.save.mockResolvedValue({ campus_yaml: rich })
+    renderPanel()
+    const field = await screen.findByLabelText('Minimum short-circuit power (MVA)')
+    await userEvent.clear(field)
+    await userEvent.type(field, '1234')
+    await userEvent.click(screen.getByRole('button', { name: 'Save campus file' }))
+    await waitFor(() => expect(api.save).toHaveBeenCalled())
+    const saved = String(api.save.mock.calls[0][1])
+    expect(saved).toMatch(/value: 1234\b/)
+    expect(saved).toMatch(/source: datasheet/)
+    expect(saved).toContain('# the grid bus') // a form edit keeps the file's comments
   })
 
   it('drafting again asks before overwriting the edits', async () => {

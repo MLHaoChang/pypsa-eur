@@ -30,7 +30,9 @@ import { EmtResults } from './CampusEmtResults'
 import GridComplianceSection from '../components/GridComplianceSection'
 import { assetLabel } from './results/investment/financeModel'
 import { SiteTypeSelect } from '../components/reliabilityGoal/SiteTypeSelect'
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { parseDocument } from 'yaml'
+import CampusFileForm from './CampusFileForm'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Play, RefreshCw, Save, Square, Wand2, Workflow } from 'lucide-react'
 import {
@@ -47,7 +49,7 @@ import { withReturnFrom } from '../layout/flowNavigation'
 import { GridCodeSelect } from '../components/GridCodeSelect'
 import { settingsFromDraft, useCampusDraft, useCampusRunNotice, type LostRun } from '../store/campusSettingsDraft'
 import { isNotSolvedRefusal, NotSolvedRefusal } from './results/NotSolved'
-import { Btn, Field, PageBody, PageSection, Tag } from '../components/PageKit'
+import { Btn, Field, PageBody, PageSection, Seg, Tag } from '../components/PageKit'
 import EmptyState from '../components/EmptyState'
 import ResultState from '../components/ResultState'
 import { ConnectionLimits } from '../components/gridReadiness/ConnectionLimits'
@@ -325,7 +327,22 @@ function CampusFileSection({ name, state, onChange }: {
 }) {
   const [text, setText] = useState(state.campus_yaml ?? '')
   const [refusal, setRefusal] = useState<string | null>(null)
+  const [view, setView] = useState<'form' | 'text'>('form')
   useEffect(() => { setText(state.campus_yaml ?? '') }, [state.campus_yaml])
+  // The form edits the YAML document in place (setIn / deleteIn), so comments and layout survive;
+  // the text stays the one thing that is saved.
+  const doc = useMemo(() => {
+    const d = parseDocument(text)
+    return d.errors.length === 0 && d.has('campus') ? d : null
+  }, [text])
+  const tree = useMemo(() => doc?.toJS() ?? null, [doc])
+  const showForm = view === 'form' && tree !== null
+  const editDoc = (change: (d: NonNullable<typeof doc>) => void) => {
+    if (!doc) return
+    const copy = parseDocument(text)
+    change(copy)
+    setText(copy.toString())
+  }
 
   const draft = useMutation({
     mutationFn: (overwrite: boolean) => campusApi.draft(name, overwrite),
@@ -366,14 +383,29 @@ function CampusFileSection({ name, state, onChange }: {
           Left out of the draft: <ul className="list-disc ml-5">{state.skipped.map(s => <li key={s}>{s}</li>)}</ul>
         </div>
       )}
-      <textarea
-        aria-label="Campus file"
-        className={`${INPUT} w-full font-mono text-[11.5px] h-[260px]`}
-        spellCheck={false}
-        value={text}
-        onChange={e => setText(e.target.value)}
-        placeholder="campus:\n  pcc: …"
-      />
+      {text.trim() !== '' && (
+        <div className="mb-2">
+          <Seg<'form' | 'text'> value={showForm ? 'form' : 'text'} onChange={setView}
+              options={[{ value: 'form', label: 'Form', disabled: tree === null }, { value: 'text', label: 'Text' }]} />
+          {tree === null && (
+            <p className="text-[11.5px] text-muted mt-1">The text has no readable campus description yet. Fix it in the Text view.</p>
+          )}
+        </div>
+      )}
+      {showForm ? (
+        <CampusFileForm tree={tree}
+          onSet={(path, value) => editDoc(d => d.setIn(path, value))}
+          onRemove={path => editDoc(d => d.deleteIn(path))} />
+      ) : (
+        <textarea
+          aria-label="Campus file"
+          className={`${INPUT} w-full font-mono text-[11.5px] h-[260px]`}
+          spellCheck={false}
+          value={text}
+          onChange={e => setText(e.target.value)}
+          placeholder="campus:\n  pcc: …"
+        />
+      )}
       <div className="flex justify-end mt-2">
         <Btn onClick={() => save.mutate()} disabled={save.isPending || !text.trim() || (has && !dirty)}>
           <Save size={13} /> Save campus file

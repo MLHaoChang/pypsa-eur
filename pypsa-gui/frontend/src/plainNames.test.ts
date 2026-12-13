@@ -44,6 +44,8 @@ describe('roles that share a display name (alias rule)', () => {
     const label = (id: string) => ({ a: 'Import', b: 'import ', c: 'Other' } as Record<string, string>)[id]
     expect(roleNameProblems(['a', 'b', 'c'], label, {})).toEqual(['b shares the name "import" with a and is not declared an alias'])
     expect(roleNameProblems(['a', 'b', 'c'], label, { b: 'a' })).toEqual([])
+    // the declaration holds whichever of the two ids is listed first
+    expect(roleNameProblems(['b', 'a', 'c'], label, { b: 'a' })).toEqual([])
   })
 })
 
