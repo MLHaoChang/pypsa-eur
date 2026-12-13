@@ -1320,12 +1320,11 @@ def test_dc17_a_fresh_ram_floor_reaches_every_iterate_but_only_eps_is_held(
     assert body["ram"]["because"] is None
     assert body["ram"]["applied"]["reserve_margin"] == pytest.approx(0.5)
     # The verdict says the held plan included the floor and where it lives.
-    from services.adequacy.coupling_loop_runner import RAM_FLOOR_HELD_COPY_V1
+    from services.adequacy.coupling_loop_runner import RAM_FLOOR_HELD_COPY_V2
 
-    assert body["verdict"].endswith(
-        RAM_FLOOR_HELD_COPY_V1.format(run="ram#1", margin="0.5")
-    )
+    assert body["verdict"].endswith(RAM_FLOOR_HELD_COPY_V2.format(margin="0.5"))
     assert "a plain Solve applies only the cap" in body["verdict"]
+    assert "ram#1" not in body["verdict"]
     cfg = client.get("/api/simulation/solver_config").json()
     assert cfg["ens_cap_permyriad"] == pytest.approx(100.0)
     assert cfg["reserve_margin"] is None

@@ -214,9 +214,14 @@ def test_forks_are_listed_as_bundle_children(client, made):
 def test_skipped_stages_say_no_runner_and_later_stages_stay_not_run(client, made):
     _run_all(made.dirs[:1])
     stages = {s["stage"]: s for s in study_chain.chain_state(made.dirs[0])["stages"]}
-    for name in ("load", "time_base", "ram"):
+    for name in ("load", "time_base"):
         assert stages[name]["status"] == "skipped"
         assert stages[name]["record"]["reason"] == "no runner yet"
+    # RAM has a runner (DC chain 17); with no availability target it skips.
+    from services.study_chain import bundle_chain as BC
+
+    assert stages["ram"]["status"] == "skipped"
+    assert stages["ram"]["record"]["reason"] == BC.RAM_NO_TARGET
     for name in ("dispatch", "dynamics", "report"):
         assert stages[name]["status"] == "not_run"
 

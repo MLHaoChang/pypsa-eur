@@ -587,7 +587,11 @@ def test_the_table_carries_the_run_id_and_the_run_notes(made):
     # DC chain 17: planning says when no RAM floor was held (GK A on #2690, 4).
     assert (table["run_id"], table["notes"]) == (
         "r1",
-        [f"{BC.NO_FLOOR_HELD}: the RAM stage was skipped ({BC.RAM_NO_TARGET})"],
+        # The composed note as the reader sees it (UX (48) on #2690, 2).
+        [
+            "No firm floor is held: the study basis and the scenario give no "
+            "availability target."
+        ],
     )
 
 
@@ -885,7 +889,8 @@ def test_dc17_a_network_without_a_diagram_skips_ram_and_says_why(made):
     )
     ram = _stage(made.dirs[2], "ram")
     assert ram["status"] == "skipped"
-    assert ram["record"]["reason"].startswith(BC.RAM_NO_DIAGRAM)
+    # The diagram's exception goes to the log, never the note (UX (48), 1).
+    assert ram["record"]["reason"] == BC.RAM_NO_DIAGRAM
 
 
 def _dc17_three_units(monkeypatch, q=0.05):
@@ -948,7 +953,7 @@ def test_dc17_a_fleet_that_must_all_be_out_skips_ram_and_planning_says_so(
     assert ram["status"] == "skipped"
     assert ram["record"]["reason"].startswith(BC.RAM_NO_FLOOR)
     notes = json.loads((made.dirs[2] / BC.RESULT_FILE).read_text())["notes"]
-    assert any(n.startswith(BC.NO_FLOOR_HELD) and BC.RAM_NO_FLOOR in n for n in notes)
+    assert ram["record"]["reason"] in notes
 
 
 def test_dc17_the_ram_stage_hands_its_floor_to_planning(made, monkeypatch):
@@ -1003,12 +1008,49 @@ def test_dc17_a_ram_record_without_a_floor_row_says_no_floor_was_held(
         made.dirs[2], made.names[2], "r1", threading.Event(), solve=_solve_stub([])
     )
     notes = BC.read_result(made.dirs[2])["notes"]
-    assert f"{BC.NO_FLOOR_HELD}: the RAM record holds no firm floor" in notes
+    assert BC.RAM_FLOOR_NONE in notes
 
 
 def test_dc17_no_ram_record_says_so(tmp_path):
     rows, reason = BC._ram_rows(SimpleNamespace(fork_dir=tmp_path))
-    assert (rows, reason) == ([], "the RAM stage has no record")
+    assert (rows, reason) == ([], BC.RAM_NO_RECORD)
+
+
+def test_dc17_units_with_no_outage_data_are_named_in_plain_words(made, monkeypatch):
+    """UX (48) on #2690: the refused floor's actionable cause is one more
+    sentence, not a bracketed tail."""
+    _dc17_three_units(monkeypatch, q=1.0)
+    BC.run_fork(
+        made.dirs[2], made.names[2], "r1", threading.Event(), solve=_solve_stub([])
+    )
+    reason = _stage(made.dirs[2], "ram")["record"]["reason"]
+    assert reason.startswith(f"{BC.RAM_NO_FLOOR} There is no outage data for ")
+    assert reason.endswith(".") and "(" not in reason
+
+
+def test_dc17_an_older_ram_skip_reason_reads_as_one_sentence(tmp_path):
+    study_chain.record_stage(tmp_path, "ram", status="skipped", reason="no runner yet")
+    rows, reason = BC._ram_rows(SimpleNamespace(fork_dir=tmp_path))
+    assert (rows, reason) == (
+        [],
+        "No firm floor is held: the RAM stage was skipped.",
+    )
+
+
+def test_dc17_a_basis_target_with_no_unit_is_refused_in_one_sentence(made, monkeypatch):
+    monkeypatch.setattr(
+        study_chain,
+        "study_basis",
+        lambda d: {"basis": {"criteria": {"availability": {"value": 0.999}}}},
+    )
+    with pytest.raises(BC.StepRefused) as err:
+        BC.run_fork(
+            made.dirs[0], made.names[0], "r1", threading.Event(), solve=_solve_stub([])
+        )
+    assert err.value.reason == (
+        "No firm floor is held: the study basis gives no unit for its "
+        "availability target."
+    )
 
 
 def test_dc17_a_basis_target_in_another_unit_is_refused(made, monkeypatch):

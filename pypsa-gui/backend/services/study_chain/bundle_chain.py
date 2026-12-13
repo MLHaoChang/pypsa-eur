@@ -42,6 +42,7 @@ from __future__ import annotations
 
 import copy
 import json
+import logging
 import pathlib
 import queue
 import threading
@@ -52,13 +53,24 @@ from typing import Any
 from services.study_chain import bundle as B
 from services.study_chain import record as R
 
+logger = logging.getLogger(__name__)
+
 RESULT_FILE = "scenario_bundle_result.json"
 RAM_FILE = "scenario_bundle_ram.json"
-RAM_NO_TARGET = "no availability target in the study basis or the scenario"
-RAM_NO_DIAGRAM = "no reliability diagram for this network"
-RAM_NO_FLOOR = "no firm floor"
-#: The planning note when no RAM floor was held, followed by the reason.
-NO_FLOOR_HELD = "no firm floor held"
+#: The RAM stage's skip reasons, each one sentence. Planning repeats the
+#: skipped stage's reason as its note, so each starts with NO_FLOOR_HELD
+#: (UX (48) on #2690).
+NO_FLOOR_HELD = "No firm floor is held"
+RAM_NO_TARGET = (
+    f"{NO_FLOOR_HELD}: the study basis and the scenario give no availability target."
+)
+RAM_NO_DIAGRAM = f"{NO_FLOOR_HELD}: there is no reliability diagram for this network."
+RAM_NO_FLOOR = (
+    f"{NO_FLOOR_HELD}: every unit in the diagram would have to be assumed out "
+    "to meet the target."
+)
+RAM_NO_RECORD = f"{NO_FLOOR_HELD}: the RAM stage has no record."
+RAM_FLOOR_NONE = f"{NO_FLOOR_HELD}: the RAM record holds none."
 NO_RUNNER = "no runner yet"
 
 
@@ -157,9 +169,13 @@ def _ram_target(r: StageRun) -> float | None:
     if lole is None:
         return None
     if crit.get("unit") != "h/yr":
+        unit = crit.get("unit")
         raise StepRefused(
-            "the study basis's availability criterion is in "
-            f"{crit.get('unit') or 'no unit'}, not h/yr"
+            f"{NO_FLOOR_HELD}: the study basis gives its availability target in "
+            f"{unit}, not h/yr."
+            if unit
+            else f"{NO_FLOOR_HELD}: the study basis gives no unit for its "
+            "availability target."
         )
     return AV.availability_from_lole(float(lole))
 
@@ -189,7 +205,9 @@ def _run_ram(r: StageRun) -> None:
     try:
         model = template_rbd(n)
     except ValueError as exc:
-        return skip(f"{RAM_NO_DIAGRAM}: {exc}")
+        # The cause is for the log, never the note (UX (48) on #2690, 1).
+        logger.info("RAM stage skipped, no reliability diagram: %s", exc)
+        return skip(RAM_NO_DIAGRAM)
     artefact_id = f"{RAM_FILE}#{r.run_id}"
     try:
         ex = X.constraints_out(model, n.generators.index, target, artefact_id)
@@ -198,7 +216,16 @@ def _run_ram(r: StageRun) -> None:
     if ex["floor"]["refused"]:
         # No floor can be handed on: skipped with the cause, never done
         # without its floor (GK A (53) on #2690, 2).
-        return skip(f"{RAM_NO_FLOOR}: {ex['floor']['refused']}")
+        refused = str(ex["floor"]["refused"])
+        logger.info("RAM stage skipped, no firm floor: %s", refused)
+        # The units with no outage data are a cause the user can act on.
+        head = " (no outage data for "
+        rest = refused[len(X.FLEET_ALL_OUT) :]
+        if rest.startswith(head) and rest.endswith(")"):
+            return skip(
+                f"{RAM_NO_FLOOR} There is no outage data for {rest[len(head) : -1]}."
+            )
+        return skip(RAM_NO_FLOOR)
     if r.stop_event.is_set():
         raise StepAborted()
     atomic_write_text(
@@ -236,9 +263,12 @@ def _ram_rows(r: StageRun) -> tuple[list[dict], str | None]:
 
     rec = study_chain.stored_records(r.fork_dir).get("ram")
     if rec is None:
-        return [], "the RAM stage has no record"
+        return [], RAM_NO_RECORD
     if rec.get("status") != R.DONE:
-        return [], f"the RAM stage was skipped ({rec.get('reason')})"
+        reason = str(rec.get("reason") or "")
+        if reason.startswith(NO_FLOOR_HELD):
+            return [], reason
+        return [], f"{NO_FLOOR_HELD}: the RAM stage was skipped."
     return list(rec.get("constraints_out") or []), None
 
 
@@ -260,14 +290,14 @@ def _run_planning(r: StageRun) -> None:
     cfg = copy.deepcopy(r.ctx.solver_state.get("solver_config"))
     ram_rows, ram_reason = _ram_rows(r)
     if not ram_rows:
-        r.notes.append(f"{NO_FLOOR_HELD}: {ram_reason}")
+        r.notes.append(ram_reason)
     else:
         try:
             cfg, applied = with_ram_floor(cfg, ram_rows, prm_peaks(n, cfg))
         except ValueError as exc:
             raise StepRefused(f"the RAM firm floor cannot be held: {exc}") from exc
         if applied is None:
-            r.notes.append(f"{NO_FLOOR_HELD}: the RAM record holds no firm floor")
+            r.notes.append(RAM_FLOOR_NONE)
         else:
             r.notes.append(
                 f"firm floor from {applied['source']}: reserve margin "

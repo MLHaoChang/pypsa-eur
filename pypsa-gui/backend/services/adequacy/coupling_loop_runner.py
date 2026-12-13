@@ -121,9 +121,10 @@ class CouplingLoopRequest(_BaseModel):
 
 #: DC chain 17 (GK A (53) on #2690): appended to a met verdict whose plan held
 #: a RAM firm floor. Only ε* is ever written to the settings, so the copy says
-#: where the floor lives.
-RAM_FLOOR_HELD_COPY_V1 = (
-    " The verified plan included the firm floor from RAM run {run} (reserve "
+#: where the floor lives. The RAM run's id is opaque, so it stays out of the
+#: copy (UX (48) on #2690, 3); the record keeps it as ``ram.applied.run``.
+RAM_FLOOR_HELD_COPY_V2 = (
+    " The verified plan included the RAM firm floor (reserve "
     "margin {margin}). That floor is not written to your solver settings: a "
     "plain Solve applies only the cap, and planning applies the floor again "
     "only from an up-to-date RAM record."
@@ -136,8 +137,7 @@ def ram_floor_copy(status: str, ram) -> str:
     applied = (ram or {}).get("applied") if isinstance(ram, dict) else None
     if status != "met" or not applied:
         return ""
-    return RAM_FLOOR_HELD_COPY_V1.format(
-        run=applied.get("run") or "unknown",
+    return RAM_FLOOR_HELD_COPY_V2.format(
         margin=f"{float(applied['reserve_margin']):.3g}",
     )
 
