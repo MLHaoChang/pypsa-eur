@@ -9,7 +9,6 @@ set are set by hand and mirrored to the table.
 """
 
 import threading
-import uuid
 from types import SimpleNamespace
 
 import pytest
@@ -334,7 +333,9 @@ def test_a_job_not_finished_is_not_requeued(env, status):
     assert note["refused"] is True
 
 
-@pytest.mark.parametrize("job_id", ["nope", None, str(uuid.uuid4())])
+@pytest.mark.parametrize(
+    "job_id", ["nope", None, "6f1d2c3e-4b5a-4c7d-8e9f-0a1b2c3d4e5f"]
+)
 def test_a_malformed_or_unknown_job_id_is_refused(env, job_id):
     note = outcomes.note_write("solve_queue_requeue", {"job_id": job_id})
     assert note["refused"] is True
@@ -454,7 +455,9 @@ def test_a_job_that_is_only_a_row_is_failed_when_finished_and_uncertain_when_liv
     _check(outcomes.project_write(note), "uncertain", "readback_failed")
 
 
-@pytest.mark.parametrize("job_id", ["nope", None, str(uuid.uuid4())])
+@pytest.mark.parametrize(
+    "job_id", ["nope", None, "6f1d2c3e-4b5a-4c7d-8e9f-0a1b2c3d4e5f"]
+)
 def test_an_abort_of_an_unknown_or_malformed_id_is_refused(env, job_id):
     note = outcomes.note_write("solve_queue_abort", {"job_id": job_id})
     assert note["refused"] is True
@@ -792,7 +795,9 @@ def test_a_job_with_no_recorded_owner_is_not_dismissed(env):
     assert outcomes.note_write("solve_queue_dismiss", {"job_id": _id(job)})["refused"]
 
 
-@pytest.mark.parametrize("job_id", ["nope", None, str(uuid.uuid4())])
+@pytest.mark.parametrize(
+    "job_id", ["nope", None, "6f1d2c3e-4b5a-4c7d-8e9f-0a1b2c3d4e5f"]
+)
 def test_a_dismiss_of_an_unknown_or_malformed_id_is_refused(env, job_id):
     note = outcomes.note_write("solve_queue_dismiss", {"job_id": job_id})
     assert note["refused"] is True
