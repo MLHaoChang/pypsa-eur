@@ -106,3 +106,79 @@ def test_the_results_row_says_not_established_in_the_readiness_cards_own_sentenc
     payload = R.sizing_summary_from_network(n, REQUEST)
     assert payload["grid_connection_refusal"] == card
     assert E._connection_cell(payload) == f"Not established: {card}"
+
+
+def _untied_poc(n, *gens):
+    """A bus marked as the point of connection that no Link reaches, holding
+    ``gens`` as (name, carrier) pairs."""
+    n.add("Bus", "poc_untied", carrier="AC")
+    if "eh_poc" not in n.buses.columns:
+        n.buses["eh_poc"] = False
+    n.buses["eh_poc"] = n.buses["eh_poc"].astype(object)
+    n.buses.loc["poc_untied", "eh_poc"] = True
+    for name, carrier in gens:
+        n.add("Generator", name, bus="poc_untied", p_nom=5.0, carrier=carrier)
+
+
+def test_a_grid_generator_at_an_untied_point_of_connection_is_grid_supply_in_both():
+    """Issue template-e2e 61 (b): the report reads a generator at the point of
+    connection with no Link to it as the grid itself ("unbounded"); section 5
+    leaves it out of the site's assets by the same rule."""
+    n, cap, _bus, grid_gens = _dc()
+    _untied_poc(n, ("poc_grid", "AC"))
+    assert F.untied_poc_buses(n) == {"poc_untied"}
+    left_out, supply, counted = _readers(n, cap)
+    assert R._connection(n, REQUEST)[0]["connection_check"] == "unbounded"
+    assert supply == grid_gens | {"poc_grid"}
+    assert left_out == grid_gens | {"poc_grid"}
+    assert counted == []
+
+
+def test_a_slack_at_an_untied_point_of_connection_stays_a_site_asset():
+    """A slack there is not the grid (the report never calls it supply), so
+    section 5 keeps listing it as before."""
+    n, cap, _bus, grid_gens = _dc()
+    _untied_poc(n, ("__voll_poc", "load"))
+    left_out, supply, _counted = _readers(n, cap)
+    assert supply == grid_gens
+    assert left_out == grid_gens
+
+
+def test_a_point_of_connection_a_link_reaches_is_not_untied():
+    n, cap, _bus, _gens = _dc()
+    _untied_poc(n, ("poc_grid", "AC"))
+    site_bus = str(n.links.at[cap.links[0], "bus1"])
+    # On any port: a multi-port Link's bus2 reaches the bus too.
+    n.add("Link", "poc_tie", bus0=site_bus, bus1=site_bus, bus2="poc_untied", p_nom=1.0)
+    assert F.untied_poc_buses(n) == set()
+
+
+def test_a_point_of_connection_only_a_line_reaches_stays_untied():
+    """The rule reads Links only, as the report did (GK A 54 (6)): a Line at
+    the point of connection leaves the generator there the grid itself."""
+    n, cap, _bus, grid_gens = _dc()
+    _untied_poc(n, ("poc_grid", "AC"))
+    site_bus = str(n.links.at[cap.links[0], "bus1"])
+    n.add("Line", "poc_line", bus0="poc_untied", bus1=site_bus, x=0.1, s_nom=10.0)
+    assert F.untied_poc_buses(n) == {"poc_untied"}
+    left_out, supply, _counted = _readers(n, cap)
+    assert R._connection(n, REQUEST)[0]["connection_check"] == "unbounded"
+    assert supply == left_out == grid_gens | {"poc_grid"}
+
+
+def test_a_product_slack_at_an_untied_point_of_connection_stays_a_site_asset():
+    n, cap, _bus, grid_gens = _dc()
+    _untied_poc(n, ("poc_buy", "AC"))
+    n.generators["process_role"] = n.generators.get("process_role", "")
+    n.generators["process_role"] = n.generators["process_role"].astype(object)
+    n.generators.loc["poc_buy", "process_role"] = "buy_in"
+    left_out, supply, _counted = _readers(n, cap)
+    assert supply == left_out == grid_gens
+
+
+def test_no_link_at_all_leaves_every_point_of_connection_untied():
+    n = T.BUILDERS["eh_datacenter"]()
+    n.remove("Link", n.links.index)
+    _untied_poc(n, ("poc_grid", "AC"))
+    assert "poc_untied" in F.untied_poc_buses(n)
+    assert ("Generator", "poc_grid") not in F._site_assets(n, [], set())
