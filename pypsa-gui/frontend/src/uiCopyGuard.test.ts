@@ -628,7 +628,7 @@ describe('UI copy guard: the rendered scan', () => {
 
   it('the Campus file form renders plain words for a file with a connection point, buses and tagged numbers', () => {
     const tree = { campus: { f_hz: 50, pcc: { bus: 'PCC', vn_kv: 110, sk_min_mva: { value: 1500, source: 'datasheet' } }, buses: [{ name: 'MV', vn_kv: 20 }] } }
-    const { container } = render(createElement(CampusFileForm, { tree, onChange: () => {} }))
+    const { container } = render(createElement(CampusFileForm, { tree, onSet: () => {}, onRemove: () => {} }))
     expect(renderedStrings(container).length).toBeGreaterThan(8)
     expect(renderedFindings(container)).toEqual([])
   })

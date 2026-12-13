@@ -3,7 +3,8 @@
 // tree back; the caller turns it into YAML text and saves it.
 import { useEffect, useState } from 'react'
 import { Trash2 } from 'lucide-react'
-import { campusLabel, isTagged, parseEdit, removeAt, setAt, SOURCES, type Path, type Tree } from './campusFileForm'
+import { campusLabel, isTagged, parseEdit, type FormEdits, type Path, type Tree } from './campusFileForm'
+import { ISLAND_SOURCE_WORDS } from './islandWords'
 
 const INPUT = 'bg-bg border border-border rounded px-2 py-1 text-[12px] text-text'
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
@@ -25,14 +26,14 @@ function NumField({ label, value, className, onValue }: { label: string; value: 
   )
 }
 
-interface Edit { tree: Tree; onChange: (tree: Tree) => void }
+type Edit = FormEdits
 
-function Scalar({ label, path, value, tree, onChange }: Edit & { label: string; path: Path; value: unknown }) {
+function Scalar({ label, path, value, onSet }: Pick<Edit, 'onSet'> & { label: string; path: Path; value: unknown }) {
   const common = { 'aria-label': label, className: `${INPUT} w-[160px]` }
   if (typeof value === 'boolean') {
     return (
       <label className="flex items-center gap-2 text-[12px]">
-        <input type="checkbox" aria-label={label} checked={value} onChange={e => onChange(setAt(tree, path, e.target.checked))} />
+        <input type="checkbox" aria-label={label} checked={value} onChange={e => onSet(path, e.target.checked)} />
         {label}
       </label>
     )
@@ -41,7 +42,7 @@ function Scalar({ label, path, value, tree, onChange }: Edit & { label: string; 
     return (
       <div className="flex flex-col gap-0.5 text-[11.5px] text-muted">
         {label}
-        <NumField label={label} value={value} className={common.className} onValue={n => onChange(setAt(tree, path, n))} />
+        <NumField label={label} value={value} className={common.className} onValue={n => onSet(path, n)} />
       </div>
     )
   }
@@ -50,40 +51,40 @@ function Scalar({ label, path, value, tree, onChange }: Edit & { label: string; 
       {label}
       <input {...common} inputMode={typeof value === 'number' ? 'decimal' : undefined}
              value={value == null ? '' : String(value)}
-             onChange={e => onChange(setAt(tree, path, parseEdit(e.target.value, value)))} />
+             onChange={e => onSet(path, parseEdit(e.target.value, value))} />
     </label>
   )
 }
 
-function Tagged({ label, path, value, tree, onChange }: Edit & { label: string; path: Path; value: { value: unknown; source: unknown } }) {
+function Tagged({ label, path, value, onSet }: Pick<Edit, 'onSet'> & { label: string; path: Path; value: { value: unknown; source: unknown } }) {
   return (
     <div className="flex flex-col gap-0.5 text-[11.5px] text-muted">
       {label}
       <div className="flex gap-1">
         <NumField label={label} value={value.value} className={`${INPUT} w-[110px]`}
-                  onValue={n => onChange(setAt(tree, [...path, 'value'], n))} />
+                  onValue={n => onSet([...path, 'value'], n)} />
         <select aria-label={`${label}: source`} className={INPUT} value={String(value.source)}
-                onChange={e => onChange(setAt(tree, [...path, 'source'], e.target.value))}>
-          {!(SOURCES as readonly string[]).includes(String(value.source)) && <option value={String(value.source)}>{String(value.source)}</option>}
-          {SOURCES.map(s => <option key={s} value={s}>{s[0].toUpperCase() + s.slice(1)}</option>)}
+                onChange={e => onSet([...path, 'source'], e.target.value)}>
+          {!(String(value.source) in ISLAND_SOURCE_WORDS) && <option value={String(value.source)}>Unrecognised source</option>}
+          {Object.entries(ISLAND_SOURCE_WORDS).map(([k, w]) => <option key={k} value={k}>{w}</option>)}
         </select>
       </div>
     </div>
   )
 }
 
-function Node({ name, path, value, tree, onChange }: Edit & { name: string; path: Path; value: unknown }) {
+function Node({ name, path, value, onSet, onRemove }: Edit & { name: string; path: Path; value: unknown }) {
   const label = campusLabel(name)
-  if (isTagged(value)) return <Tagged label={label} path={path} value={value} tree={tree} onChange={onChange} />
+  if (isTagged(value)) return <Tagged label={label} path={path} value={value} onSet={onSet} />
   if (Array.isArray(value)) {
     return (
       <fieldset className="border border-border rounded p-2 w-full" data-testid={`campus-form-${keyOf(path)}`}>
         <legend className="text-[11.5px] font-semibold px-1">{label}</legend>
         {value.map((item, i) => (
           <div key={i} className="flex flex-wrap items-end gap-2 py-1 border-b border-border last:border-0">
-            <Node name={`${label} ${i + 1}`} path={[...path, i]} value={item} tree={tree} onChange={onChange} />
+            <Node name={`${label} ${i + 1}`} path={[...path, i]} value={item} onSet={onSet} onRemove={onRemove} />
             <button type="button" aria-label={`Remove ${label.toLowerCase()} ${i + 1}`} className="text-muted hover:text-danger p-1"
-                    onClick={() => onChange(removeAt(tree, [...path, i]))}><Trash2 size={13} /></button>
+                    onClick={() => onRemove([...path, i])}><Trash2 size={13} /></button>
           </div>
         ))}
         {!value.length && <p className="text-[11.5px] text-muted">None yet.</p>}
@@ -96,23 +97,23 @@ function Node({ name, path, value, tree, onChange }: Edit & { name: string; path
         <legend className="text-[11.5px] font-semibold px-1">{label}</legend>
         <div className="flex flex-wrap gap-3">
           {Object.entries(value).map(([k, v]) => (
-            <Node key={k} name={k} path={[...path, k]} value={v} tree={tree} onChange={onChange} />
+            <Node key={k} name={k} path={[...path, k]} value={v} onSet={onSet} onRemove={onRemove} />
           ))}
         </div>
       </fieldset>
     )
   }
-  return <Scalar label={label} path={path} value={value} tree={tree} onChange={onChange} />
+  return <Scalar label={label} path={path} value={value} onSet={onSet} />
 }
 
 /** The form for a parsed Campus file (`{campus: {...}}`). */
-export default function CampusFileForm({ tree, onChange }: Edit) {
+export default function CampusFileForm({ tree, onSet, onRemove }: FormEdits & { tree: Tree }) {
   const campus = isObj(tree) ? tree.campus : undefined
-  if (!isObj(campus)) return <p className="text-[12px] text-danger">The file has no campus description to show as a form.</p>
+  if (!isObj(campus)) return <p className="text-[12px] text-muted">The file has no campus description to show as a form.</p>
   return (
     <div className="flex flex-col gap-3" data-testid="campus-file-form">
       {Object.entries(campus).map(([k, v]) => (
-        <Node key={k} name={k} path={['campus', k]} value={v} tree={tree} onChange={onChange} />
+        <Node key={k} name={k} path={['campus', k]} value={v} onSet={onSet} onRemove={onRemove} />
       ))}
     </div>
   )

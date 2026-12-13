@@ -1,7 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import CampusFileForm from './CampusFileForm'
-import { campusLabel, parseEdit, removeAt, setAt } from './campusFileForm'
+import { campusLabel, parseEdit } from './campusFileForm'
 
 afterEach(() => cleanup())
 
@@ -18,53 +18,59 @@ export const SAMPLE = {
 }
 
 it('shows plain labels, never the file keys', () => {
-  render(<CampusFileForm tree={SAMPLE} onChange={() => {}} />)
+  render(<CampusFileForm tree={SAMPLE} onSet={() => {}} onRemove={() => {}} />)
   expect(screen.getByLabelText('Minimum short-circuit power (MVA)')).toBeTruthy()
   expect(screen.getAllByLabelText('Nominal voltage (kV)').length).toBe(3)
   expect(document.body.textContent).not.toMatch(/sk_min_mva|vn_kv|pypsa_name/)
 })
 
-it('editing a number keeps its source; editing the source keeps the number', () => {
-  const onChange = vi.fn()
-  render(<CampusFileForm tree={SAMPLE} onChange={onChange} />)
+it('editing a number sets only its value; editing the source sets only the source', () => {
+  const onSet = vi.fn()
+  render(<CampusFileForm tree={SAMPLE} onSet={onSet} onRemove={() => {}} />)
   fireEvent.change(screen.getByLabelText('Minimum short-circuit power (MVA)'), { target: { value: '1200' } })
-  expect(onChange.mock.calls[0][0].campus.pcc.sk_min_mva).toEqual({ value: 1200, source: 'datasheet' })
+  expect(onSet).toHaveBeenLastCalledWith(['campus', 'pcc', 'sk_min_mva', 'value'], 1200)
   fireEvent.change(screen.getByLabelText('Minimum short-circuit power (MVA): source'), { target: { value: 'measured' } })
-  expect(onChange.mock.calls[1][0].campus.pcc.sk_min_mva).toEqual({ value: 1500, source: 'measured' })
-  expect(SAMPLE.campus.pcc.sk_min_mva.value).toBe(1500) // the input tree is not mutated
+  expect(onSet).toHaveBeenLastCalledWith(['campus', 'pcc', 'sk_min_mva', 'source'], 'measured')
+})
+
+it('source options read in words; an unknown source shows as "Unrecognised source", never raw', () => {
+  const tree = { campus: { pcc: { sk_min_mva: { value: 1, source: 'guess' } } } }
+  render(<CampusFileForm tree={tree} onSet={() => {}} onRemove={() => {}} />)
+  const select = screen.getByLabelText('Minimum short-circuit power (MVA): source') as HTMLSelectElement
+  expect([...select.options].map(o => o.text)).toEqual(['Unrecognised source', 'Measured', 'Datasheet', 'Assumed'])
+  expect(document.body.textContent).not.toMatch(/guess/)
 })
 
 it('removes a list row and toggles a flag', () => {
-  const onChange = vi.fn()
-  render(<CampusFileForm tree={SAMPLE} onChange={onChange} />)
+  const onSet = vi.fn()
+  const onRemove = vi.fn()
+  render(<CampusFileForm tree={SAMPLE} onSet={onSet} onRemove={onRemove} />)
   fireEvent.click(screen.getByLabelText('Remove buses 1'))
-  expect(onChange.mock.calls[0][0].campus.buses).toEqual([{ name: 'LV', vn_kv: 0.4 }])
+  expect(onRemove).toHaveBeenCalledWith(['campus', 'buses', 0])
   fireEvent.click(screen.getByLabelText('Connection is a normally open tie'))
-  expect(onChange.mock.calls[1][0].campus.pcc.tie_normally_open).toBe(true)
+  expect(onSet).toHaveBeenCalledWith(['campus', 'pcc', 'tie_normally_open'], true)
 })
 
 it('a file without a campus description says so', () => {
-  render(<CampusFileForm tree={{ other: 1 }} onChange={() => {}} />)
+  render(<CampusFileForm tree={{ other: 1 }} onSet={() => {}} onRemove={() => {}} />)
   expect(screen.getByText(/no campus description/)).toBeTruthy()
 })
 
-it('helpers: setAt copies, parseEdit keeps the old number on bad text, unknown keys read as sentence case', () => {
-  expect(setAt({ a: { b: 1 } }, ['a', 'b'], 2)).toEqual({ a: { b: 2 } })
-  expect(removeAt({ l: [1, 2, 3] }, ['l', 1])).toEqual({ l: [1, 3] })
+it('helpers: parseEdit keeps the old number on bad text, unknown keys read as sentence case', () => {
   expect(parseEdit('x', 5)).toBe(5)
   expect(parseEdit('7.5', 5)).toBe(7.5)
   expect(campusLabel('earthing_transformers')).toBe('Earthing transformers')
 })
 
 it('a number can be cleared and retyped; text that is not a number is not passed up', () => {
-  const onChange = vi.fn()
-  render(<CampusFileForm tree={SAMPLE} onChange={onChange} />)
+  const onSet = vi.fn()
+  render(<CampusFileForm tree={SAMPLE} onSet={onSet} onRemove={() => {}} />)
   const field = screen.getByLabelText('Maximum short-circuit power (MVA)') as HTMLInputElement
   fireEvent.change(field, { target: { value: '' } })
   expect(field.value).toBe('')
-  expect(onChange).not.toHaveBeenCalled()
+  expect(onSet).not.toHaveBeenCalled()
   fireEvent.change(field, { target: { value: '12x' } })
-  expect(onChange).not.toHaveBeenCalled()
+  expect(onSet).not.toHaveBeenCalled()
   fireEvent.change(field, { target: { value: '2500' } })
-  expect(onChange.mock.calls[0][0].campus.pcc.sk_max_mva).toEqual({ value: 2500, source: 'assumed' })
+  expect(onSet).toHaveBeenCalledWith(['campus', 'pcc', 'sk_max_mva', 'value'], 2500)
 })

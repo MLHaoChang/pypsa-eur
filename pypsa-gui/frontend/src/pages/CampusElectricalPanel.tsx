@@ -31,7 +31,7 @@ import GridComplianceSection from '../components/GridComplianceSection'
 import { assetLabel } from './results/investment/financeModel'
 import { SiteTypeSelect } from '../components/reliabilityGoal/SiteTypeSelect'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { parse as parseYaml, stringify as stringifyYaml } from 'yaml'
+import { parseDocument } from 'yaml'
 import CampusFileForm from './CampusFileForm'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Play, RefreshCw, Save, Square, Wand2, Workflow } from 'lucide-react'
@@ -49,7 +49,7 @@ import { withReturnFrom } from '../layout/flowNavigation'
 import { GridCodeSelect } from '../components/GridCodeSelect'
 import { settingsFromDraft, useCampusDraft, useCampusRunNotice, type LostRun } from '../store/campusSettingsDraft'
 import { isNotSolvedRefusal, NotSolvedRefusal } from './results/NotSolved'
-import { Btn, Field, PageBody, PageSection, Tag } from '../components/PageKit'
+import { Btn, Field, PageBody, PageSection, Seg, Tag } from '../components/PageKit'
 import EmptyState from '../components/EmptyState'
 import ResultState from '../components/ResultState'
 import { ConnectionLimits } from '../components/gridReadiness/ConnectionLimits'
@@ -329,14 +329,20 @@ function CampusFileSection({ name, state, onChange }: {
   const [refusal, setRefusal] = useState<string | null>(null)
   const [view, setView] = useState<'form' | 'text'>('form')
   useEffect(() => { setText(state.campus_yaml ?? '') }, [state.campus_yaml])
-  // The form edits the parsed file; the text stays the one thing that is saved.
-  const tree = useMemo(() => {
-    try {
-      const t = parseYaml(text)
-      return t && typeof t === 'object' && !Array.isArray(t) && (t as { campus?: unknown }).campus ? t : null
-    } catch { return null }
+  // The form edits the YAML document in place (setIn / deleteIn), so comments and layout survive;
+  // the text stays the one thing that is saved.
+  const doc = useMemo(() => {
+    const d = parseDocument(text)
+    return d.errors.length === 0 && d.has('campus') ? d : null
   }, [text])
+  const tree = useMemo(() => doc?.toJS() ?? null, [doc])
   const showForm = view === 'form' && tree !== null
+  const editDoc = (change: (d: NonNullable<typeof doc>) => void) => {
+    if (!doc) return
+    const copy = parseDocument(text)
+    change(copy)
+    setText(copy.toString())
+  }
 
   const draft = useMutation({
     mutationFn: (overwrite: boolean) => campusApi.draft(name, overwrite),
@@ -378,14 +384,18 @@ function CampusFileSection({ name, state, onChange }: {
         </div>
       )}
       {text.trim() !== '' && (
-        <div className="flex gap-1 mb-2" role="group" aria-label="Campus file view">
-          <Btn variant={showForm ? 'primary' : undefined} onClick={() => setView('form')} disabled={tree === null}
-               title={tree === null ? 'The text has no readable campus description yet; fix it in the text view' : undefined}>Form</Btn>
-          <Btn variant={showForm ? undefined : 'primary'} onClick={() => setView('text')}>Text</Btn>
+        <div className="mb-2">
+          <Seg<'form' | 'text'> value={showForm ? 'form' : 'text'} onChange={setView}
+              options={[{ value: 'form', label: 'Form', disabled: tree === null }, { value: 'text', label: 'Text' }]} />
+          {tree === null && (
+            <p className="text-[11.5px] text-muted mt-1">The text has no readable campus description yet. Fix it in the Text view.</p>
+          )}
         </div>
       )}
       {showForm ? (
-        <CampusFileForm tree={tree} onChange={t => setText(stringifyYaml(t))} />
+        <CampusFileForm tree={tree}
+          onSet={(path, value) => editDoc(d => d.setIn(path, value))}
+          onRemove={path => editDoc(d => d.deleteIn(path))} />
       ) : (
         <textarea
           aria-label="Campus file"

@@ -6,9 +6,9 @@ import { sentenceCase } from '../plainNames'
 
 export type Tree = unknown
 export type Path = (string | number)[]
+/** What the form asks of the file: set a value, or remove a list row. */
+export interface FormEdits { onSet: (path: Path, value: unknown) => void; onRemove: (path: Path) => void }
 
-/** The sources a number may carry, as the backend's `SOURCES` allows them. */
-export const SOURCES = ['measured', 'datasheet', 'assumed'] as const
 
 /** Plain names for the keys the Campus file uses most; any other key reads as sentence case. */
 const LABELS: Record<string, string> = {
@@ -37,27 +37,6 @@ const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 
 /** A `{value, source}` number. */
 export const isTagged = (v: unknown): v is { value: unknown; source: unknown } =>
   isObj(v) && 'value' in v && 'source' in v
-
-/** The tree with `value` set at `path` (a copy; the input is untouched). */
-export function setAt(tree: Tree, path: Path, value: unknown): Tree {
-  if (!path.length) return value
-  const [head, ...rest] = path
-  if (Array.isArray(tree)) {
-    const copy = [...tree]
-    copy[head as number] = setAt(copy[head as number], rest, value)
-    return copy
-  }
-  const obj = isObj(tree) ? tree : {}
-  return { ...obj, [head]: setAt(obj[head as string], rest, value) }
-}
-
-/** The tree with the list item at `path[-1]` removed. */
-export function removeAt(tree: Tree, path: Path): Tree {
-  const parent = path.slice(0, -1)
-  const at = path[path.length - 1] as number
-  const list = parent.reduce<unknown>((t, k) => (t as Record<string | number, unknown>)?.[k], tree)
-  return setAt(tree, parent, Array.isArray(list) ? list.filter((_, i) => i !== at) : list)
-}
 
 /** A typed value from the text of an input: a number when the field held one, else the text. */
 export function parseEdit(text: string, previous: unknown): unknown {
