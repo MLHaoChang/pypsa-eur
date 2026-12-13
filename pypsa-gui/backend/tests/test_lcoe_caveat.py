@@ -330,3 +330,8 @@ def test_a_negative_output_does_not_cancel_a_running_genset():
     """GK A (54) 2: one genset at 1 MW and another at -1 MW still means the backup runs."""
     n = _two_gensets({"d1": [1.0] + [0.0] * 9, "g1": [-1.0] + [0.0] * 9})
     assert backup_run_share(n) == pytest.approx(1 / 10)
+
+
+def test_a_zero_weight_snapshot_is_a_valid_one_of_no_hours():
+    n = _dispatched([1.0, 1.0] + [0.0] * 8, [0.0, 1.0] + [1.0] * 8)
+    assert backup_run_share(n) == pytest.approx(1 / 9)
