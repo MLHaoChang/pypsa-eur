@@ -23,9 +23,13 @@ vi.mock('../api/projects', () => ({
 const getEhStudy = vi.fn()
 const getEhReview = vi.fn()
 const getFmeaModes = vi.fn()
+const getRunningStudy = vi.fn()
+const abortEhStudy = vi.fn()
 vi.mock('../api/simulation', () => ({
   simulationApi: { getLockStatus: (...a: unknown[]) => getLockStatus(...a) },
   resultsApi: {
+    getRunningStudy: (...a: unknown[]) => getRunningStudy(...a),
+    abortEhStudy: (...a: unknown[]) => abortEhStudy(...a),
     getEhStudy: (...a: unknown[]) => getEhStudy(...a),
     getEhReview: (...a: unknown[]) => getEhReview(...a),
     getFmeaModes: (...a: unknown[]) => getFmeaModes(...a),
@@ -59,6 +63,13 @@ beforeEach(() => {
   save.mockResolvedValue({ ts_columns_saved: 0 })
   getLockStatus.mockReset()
   getLockStatus.mockResolvedValue({ lock_held: false, worker_alive: false })
+  getRunningStudy.mockReset()
+  getRunningStudy.mockResolvedValue({ study: null, label: null, aborting: false, kind: null,
+    study_id: null, running: [], project: { id: null, name: null } })
+  abortEhStudy.mockReset()
+  // As before this mock had it: an abort that throws, so abortRunningSim's
+  // probe proceeds instead of polling 60 s (the A6 test below relies on it).
+  abortEhStudy.mockRejectedValue(new Error('abortEhStudy not mocked'))
   useUIStore.setState({ currentProject: null })
 })
 
@@ -71,7 +82,8 @@ describe('switchToProject on a 409 from activate', () => {
       reject409({ error_kind: 'study_in_flight', study: 'frontier', message }),
     )
     const r = await switchToProject('B', qc)
-    expect(r).toEqual({ status: 'busy-study', message })
+    // The label from the abort table (review fix 2), so the toast offers "Abort and switch".
+    expect(r).toEqual({ status: 'busy-study', message, label: 'a frontier study' })
     expect(useUIStore.getState().currentProject).toBeNull()
   })
 
@@ -91,7 +103,7 @@ describe('switchToProject on a 409 from activate', () => {
     const r = await switchToProject('B', qc)
     expect(save).toHaveBeenCalledTimes(1)
     expect(activate).toHaveBeenCalledTimes(1)
-    expect(r).toEqual({ status: 'busy-study', message: switchMessage })
+    expect(r).toEqual({ status: 'busy-study', message: switchMessage, label: 'a frontier study' })
     expect(useUIStore.getState().currentProject).toBe('A')
   })
 
@@ -209,11 +221,17 @@ describe('switchToProject with a planning → dynamics study', () => {
 describe('switchToProject and the hub-design queries (A6)', () => {
   it("A's eh_study / eh_review / fmea_modes go inactive; B's are fetched once each", async () => {
     const { createElement } = await import('react')
-    const { QueryClient, QueryClientProvider } = await import('@tanstack/react-query')
+    const { QueryClient, QueryClientProvider, useQuery } = await import('@tanstack/react-query')
     const { renderHook, waitFor } = await import('@testing-library/react')
     const { useHubStudy, useHubReview } = await import('../pages/hubDesign/useHubData')
-    const { useLiveStudyRunning } = await import('../hooks/useLiveStudyRunning')
     const { nk } = await import('./queryKeys')
+    // A project-keyed risk-table observer, as FmeaTab and the Improve card
+    // keep one (the retired A1-FE probe used to stand in for them here).
+    const useModes = () => {
+      const project = useUIStore(s => s.currentProject)
+      return useQuery({ queryKey: nk(project, 'results', 'fmea_modes'),
+        queryFn: () => getFmeaModes(), enabled: !!project })
+    }
 
     useUIStore.setState({ currentProject: 'A' })
     const per = (p: string | null) => p === 'A'
@@ -227,7 +245,7 @@ describe('switchToProject and the hub-design queries (A6)', () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     const wrapper = ({ children }: { children: React.ReactNode }) =>
       createElement(QueryClientProvider, { client }, children)
-    renderHook(() => ({ study: useHubStudy(), review: useHubReview(true), live: useLiveStudyRunning() }),
+    renderHook(() => ({ study: useHubStudy(), review: useHubReview(true), modes: useModes() }),
       { wrapper })
     await waitFor(() => expect(client.getQueryData(nk('A', 'results', 'fmea_modes'))).toBeTruthy())
     await waitFor(() => expect(client.getQueryData(nk('A', 'results', 'eh_review'))).toBeTruthy())
@@ -251,5 +269,54 @@ describe('switchToProject and the hub-design queries (A6)', () => {
     await new Promise(res => setTimeout(res, 50))
     expect(getFmeaModes).toHaveBeenCalledTimes(1)
     expect(getEhStudy).toHaveBeenCalledTimes(2)
+  })
+})
+
+
+// ── template-e2e 59 item 3: any study other than the Guided one ───────────
+//
+// The Guided (EH) study is still stopped on the way out (template-e2e 25).
+// Any other study refuses the switch, cause first, and names the project; the
+// entry point's toast offers "Abort and switch" (`studySwitchToast`).
+describe('switchToProject while a study runs on the current project', () => {
+  const running = (study: string, label: string) => ({
+    study, label, aborting: false, kind: null, study_id: null,
+    running: [{ study, label, aborting: false, kind: null, study_id: null }],
+  })
+
+  it('a margin-loop study refuses the switch with the label, before any save or activate', async () => {
+    useUIStore.setState({ currentProject: 'A' })
+    getRunningStudy.mockResolvedValue(running('margin_loop', 'a margin-loop study'))
+    activate.mockResolvedValue({ activated: 'B', evicted: [] })
+    const r = await switchToProject('B', qc)
+    expect(r).toEqual({
+      status: 'busy-study', label: 'a margin-loop study',
+      message: 'A margin-loop study is running on \u201cA\u201d. Wait for it to finish, or abort it, then switch.',
+    })
+    expect(save).not.toHaveBeenCalled()
+    expect(activate).not.toHaveBeenCalled()
+    expect(useUIStore.getState().currentProject).toBe('A')
+  })
+
+  it('the Guided study is still stopped and the switch goes ahead (unchanged)', async () => {
+    useUIStore.setState({ currentProject: 'A' })
+    getRunningStudy.mockResolvedValue(running('eh_study', 'an Energy Hub study'))
+    getEhStudy.mockResolvedValueOnce({ status: 'running' }).mockResolvedValue({ status: 'aborted' })
+    abortEhStudy.mockResolvedValue({ status: 'running', aborting: true })
+    activate.mockResolvedValue({ activated: 'B', evicted: [] })
+    const r = await switchToProject('B', qc)
+    expect(r).toEqual({ status: 'switched' })
+    expect(abortEhStudy).toHaveBeenCalledTimes(1)
+    expect(activate).toHaveBeenCalledWith('B')
+  })
+
+  it('a failed probe refuses the switch, as a delete does (review fix 3)', async () => {
+    useUIStore.setState({ currentProject: 'A' })
+    getRunningStudy.mockRejectedValue(new Error('Network Error'))
+    activate.mockResolvedValue({ activated: 'B', evicted: [] })
+    await expect(switchToProject('B', qc)).resolves.toEqual({ status: 'busy-study',
+      message: 'Could not check whether a study is running. Try again in a moment.' })
+    expect(activate).not.toHaveBeenCalled()
+    expect(useUIStore.getState().currentProject).toBe('A')
   })
 })

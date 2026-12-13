@@ -16,6 +16,8 @@ import { withReturnFrom } from '../../layout/flowNavigation'
 import { useUIStore } from '../../store/uiStore'
 import { money } from '../../utils/money'
 import { CAMPUS_KEY } from '../CampusElectricalPanel'
+import CampusControlStrategySection from '../CampusControlStrategySection'
+import { CONTROL_STRATEGY_KEY } from '../controlStrategyWords'
 import { scenarioWords } from '../CampusIslandCutsSection'
 import { ISLAND_REPORT_KEY } from '../CampusIslandSection'
 
@@ -42,6 +44,9 @@ export function controlFindings(report: IslandReport | null | undefined): Contro
 
 const eur = (v: number) => `${v < 0 ? '−' : ''}${money(v, 'EUR')}`
 
+/** The chapter's name, as a unit link's Back pill reads it. */
+const CHAPTER_LABEL = 'Control'
+
 function openIsland(): void {
   withReturnFrom(() => {
     const ui = useUIStore.getState()
@@ -64,35 +69,46 @@ export function ControlChapter() {
     retry: false, enabled: !!project,
   })
   const stale = campus.data?.stale === true
+  // The grid-connected control proposal (the same query its section reads): a campus with no
+  // island study still shows the chapter once the proposal has a state past not_run.
+  const control = useQuery({
+    queryKey: CONTROL_STRATEGY_KEY(project ?? ''), queryFn: () => campusApi.controlStrategy(project!),
+    retry: false, enabled: !!project,
+  })
   const found = controlFindings(report.data)
-  if (!found) return null
+  const proposed = !!control.data && control.data.state !== 'not_run'
+  if (!found && !proposed) return null
   return (
     <div data-testid="hub-chapter-control"
       className={`flex flex-col gap-1.5 rounded-card border border-border/70 p-2 ${inScope ? '' : 'opacity-60'}`}>
       <span className="text-[11px] font-semibold uppercase tracking-wide text-muted">Control</span>
-      {/* The same inner tile as the other chapters' figures (Kpi). */}
-      <div className="flex flex-col gap-1 rounded-[8px] border border-border bg-bg-2 px-3 py-2.5"
-        data-testid="hub-chapter-control-tile">
-        <p className="flex flex-wrap items-center gap-2 text-[12px] text-muted">
-          <span>Cost of island capability</span>
-          {stale && <span data-testid="hub-chapter-control-stale"><StatePill state="stale" /></span>}
-        </p>
-        <ul className={`text-[11.5px] text-text ${stale ? 'opacity-60' : ''}`} data-testid="hub-chapter-control-costs">
-          {found.costs.map(c => (
-            <li key={c.scenario}>{scenarioWords(c.scenario)}: {c.eur != null ? eur(c.eur) : 'not solved'}</li>
-          ))}
-        </ul>
-        <p className="text-[11.5px] text-muted" data-testid="hub-chapter-control-limits">
-          {found.limits === 0 ? 'No island limit was reached.'
-            : `${found.limits} island limit${found.limits === 1 ? ' was' : 's were'} reached.`}
-        </p>
-      </div>
-      {inScope ? (
-        <button type="button" data-testid="hub-chapter-control-open" onClick={openIsland}
-          className="self-start text-[11.5px] text-link underline underline-offset-2">Open in Expert ›</button>
-      ) : (
-        <AddToScope card="control" option="island_checks" testId="hub-chapter-control-out-of-scope" />
-      )}
+      {found && (<>
+        {/* The same inner tile as the other chapters' figures (Kpi). */}
+        <div className="flex flex-col gap-1 rounded-[8px] border border-border bg-bg-2 px-3 py-2.5"
+          data-testid="hub-chapter-control-tile">
+          <p className="flex flex-wrap items-center gap-2 text-[12px] text-muted">
+            <span>Cost of island capability</span>
+            {stale && <span data-testid="hub-chapter-control-stale"><StatePill state="stale" /></span>}
+          </p>
+          <ul className={`text-[11.5px] text-text ${stale ? 'opacity-60' : ''}`} data-testid="hub-chapter-control-costs">
+            {found.costs.map(c => (
+              <li key={c.scenario}>{scenarioWords(c.scenario)}: {c.eur != null ? eur(c.eur) : 'not solved'}</li>
+            ))}
+          </ul>
+          <p className="text-[11.5px] text-muted" data-testid="hub-chapter-control-limits">
+            {found.limits === 0 ? 'No island limit was reached.'
+              : `${found.limits} island limit${found.limits === 1 ? ' was' : 's were'} reached.`}
+          </p>
+        </div>
+        {inScope ? (
+          <button type="button" data-testid="hub-chapter-control-open" onClick={openIsland}
+            className="self-start text-[11.5px] text-link underline underline-offset-2">Open in Expert ›</button>
+        ) : (
+          <AddToScope card="control" option="island_checks" testId="hub-chapter-control-out-of-scope" />
+        )}
+      </>)}
+      {/* The grid-connected control proposal: Results' Grid-forming tab is Expert only. */}
+      {project && <CampusControlStrategySection name={project} backLabel={CHAPTER_LABEL} />}
     </div>
   )
 }

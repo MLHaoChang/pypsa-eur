@@ -419,7 +419,7 @@ export function EditReceiptLine({ receipt, disabled, onRequest, guided = false }
         {receipt.section.label}: {FLOW_STATE_WORDS[receipt.section.state as FlowSectionState] ?? receipt.section.state}.
       </div>}
       {receipt.results_stale && <div className="text-muted" data-testid="chat-edit-stale">
-        Results are now stale: they were computed before this change.
+        Results are now out of date: they were computed before this change.
       </div>}
       {receipt.undo.available && (
         <button type="button" disabled={disabled} className="mt-1 text-accent disabled:opacity-40"

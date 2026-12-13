@@ -1,0 +1,1 @@
+* Feat(pypsa-gui): The assistant's report-job tools (generate a report, regenerate a section, propose a template mapping, abort a report job) and the study report are now checked against the job registry, the reports store and the study files, so a call that returns success but started or stored something else no longer reads as completed.

@@ -4,7 +4,6 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import ContingencyListRow, { ContingencyListSummary, reportLine, storedLine } from './ContingencyListRow'
 import { campusApi } from '../../api/campusElectrical'
 import { useUIStore } from '../../store/uiStore'
-import { LIVE_STUDY_EDIT } from '../../hooks/useLiveStudyRunning'
 
 const stored = { has_list: true as const, filename: 'tso.con', format: 'con' as const, uploaded_at: '2026-12-04T10:00:00+00:00',
   report: { matched: 3, excluded: [], unmatched: [
@@ -92,9 +91,9 @@ describe('ContingencyListRow', () => {
 
 describe('ContingencyListSummary (Guided Site card)', () => {
   const note = 'Out of date: the TSO contingency list changed after the campus run. Run the campus study again to see the result.'
-  function wrapSummary(onEdit = vi.fn(), liveStudy = false) {
+  function wrapSummary(onEdit = vi.fn()) {
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-    render(<QueryClientProvider client={qc}><ContingencyListSummary onEdit={onEdit} liveStudy={liveStudy} /></QueryClientProvider>)
+    render(<QueryClientProvider client={qc}><ContingencyListSummary onEdit={onEdit} /></QueryClientProvider>)
     return onEdit
   }
   beforeEach(() => {
@@ -117,11 +116,12 @@ describe('ContingencyListSummary (Guided Site card)', () => {
     expect((await screen.findByTestId('hub-site-contingency-list')).textContent).toBe('TSO contingency list: none')
     expect(screen.queryByTestId('hub-site-contingency-list-edit')).toBeNull()
   })
-  it('while a live study runs, disables Edit and says why in a visible line', async () => {
+  // template-e2e 59 (2): the live-study gate is retired; Edit has no paused state.
+  it('Edit is never paused by a running study', async () => {
     vi.spyOn(campusApi, 'contingencyList').mockResolvedValue({ has_list: false })
-    wrapSummary(vi.fn(), true)
+    wrapSummary()
     await screen.findByTestId('hub-site-contingency-list')
-    expect((screen.getByTestId('hub-site-contingency-list-edit') as HTMLButtonElement).disabled).toBe(true)
-    expect(screen.getByTestId('hub-site-contingency-list-paused').textContent).toBe(LIVE_STUDY_EDIT)
+    expect((screen.getByTestId('hub-site-contingency-list-edit') as HTMLButtonElement).disabled).toBe(false)
+    expect(screen.queryByTestId('hub-site-contingency-list-paused')).toBeNull()
   })
 })

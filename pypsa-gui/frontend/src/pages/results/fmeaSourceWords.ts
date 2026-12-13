@@ -56,3 +56,9 @@ export function studyRepriceText(modes: ModesPayload | null | undefined): string
 export function studyRowsOutOfDate(modes: ModesPayload | null | undefined): boolean {
   return isStudySourced(modes) && modes?.edited_since_study === true
 }
+
+/** True only when the live rows carry a finished sweep's rows and the backend
+ *  knows the project changed since that sweep started (template-e2e 59 (2)). */
+export function sweepRowsOutOfDate(modes: ModesPayload | null | undefined): boolean {
+  return !isStudySourced(modes) && modes?.edited_since_sweep === true
+}

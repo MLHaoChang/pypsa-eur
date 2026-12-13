@@ -86,6 +86,39 @@ def _installed(project):
     )
 
 
+def _manifest(project, run):
+    """The run's manifest as a campus run writes its pins: the campus file and network now."""
+    import hashlib
+
+    campus = ce.campus_dir(project) / ce.CAMPUS_FILE
+    text = yaml.safe_dump(yaml.safe_load(campus.read_text()), sort_keys=False)
+    nc = project_registry.project_dir(project) / "network.nc"
+    (run / ce.cs.CAMPUS_MANIFEST).write_text(
+        json.dumps(
+            {
+                "campus_sha256": hashlib.sha256(text.encode()).hexdigest(),
+                "network_sha256": ce._file_digest(nc),
+            }
+        )
+    )
+
+
+@pytest.fixture(autouse=True)
+def _no_campus_run(monkeypatch):
+    """These runs are a strength table and a manifest only, with no prepared campus to rerun on:
+    the proposal falls back as for a campus that cannot carry the rerun (the real rerun is
+    tests/test_control_strategy_rerun.py)."""
+    from gridspine.drivers import campus_study as gcd
+
+    def unavailable(run, units, buses):
+        raise gcd.RerunUnavailable("the test run has no prepared campus")
+
+    monkeypatch.setattr(gcd, "strength_rerun_campus", unavailable)
+    cst._RERUNS.clear()
+    yield
+    cst._RERUNS.clear()
+
+
 def _run(project, sk=None, q_c=0.0, extra=None):
     """A campus run's strength table at the converters' bus (default: ESCR 2.5, weak), and the
     profile it was held to."""
@@ -99,6 +132,7 @@ def _run(project, sk=None, q_c=0.0, extra=None):
     import pandas as pd
 
     pd.DataFrame(rows).to_csv(run / ce.cs.STRENGTH_CSV, index=False)
+    _manifest(project, run)
     (run / ce.PROFILE_USED_FILE).write_text(
         json.dumps(
             {"profile": PROFILE, "sha256": ce.profile_fingerprint(project, PROFILE)}
@@ -136,20 +170,231 @@ def test_a_weak_bus_proposes_q_of_v_for_the_gfl_unit_and_keeps_the_island_former
     )  # no rerun (A12-6)
 
 
+def test_a_ready_rows_bess_names_its_pypsa_unit_and_component_class(hub):
+    _run(hub)
+    bess = _row(cst.proposal(hub), _uid(hub, "bess"))
+    assert bess["pypsa_name"] == "bess" and bess["component"] == "StorageUnit"
+
+
+def test_the_component_index_is_read_once_per_network_file_state(hub, monkeypatch):
+    import os
+
+    import pypsa
+
+    _run(hub)
+    monkeypatch.setattr(cst, "_CLASSES", {})
+    real, reads = pypsa.Network, []
+
+    def counted(*a, **k):
+        reads.append(a)
+        return real(*a, **k)
+
+    monkeypatch.setattr(pypsa, "Network", counted)
+    nc = ce._network(hub)
+    cst.proposal(hub)
+    cst.proposal(hub)
+    n_first = len(reads)
+    assert n_first >= 1
+    cst.proposal(hub)
+    assert len(reads) == n_first  # unchanged file: no re-read
+    st = nc.stat()
+    os.utime(nc, ns=(st.st_atime_ns, st.st_mtime_ns + 1_000_000_000))
+    monkeypatch.setattr(
+        cst.ce, "_stale", lambda *a: False
+    )  # the touch alone is no edit here
+    cst.proposal(hub)
+    assert len(reads) == n_first + 1  # a changed file is read again
+
+
+def test_no_network_file_still_gives_a_ready_proposal_with_no_component(
+    hub, monkeypatch
+):
+    _run(hub)
+    monkeypatch.setattr(cst, "_CLASSES", {})
+    nc = project_registry.project_dir(hub) / "network.nc"
+    nc.unlink()
+    monkeypatch.setattr(cst.ce, "_stale", lambda *a: False)
+    monkeypatch.setattr(cst.ce, "_grid_code_changed", lambda *a: False)
+    prop = cst.proposal(hub)
+    bess = _row(prop, _uid(hub, "bess"))
+    assert prop["state"] == "ready"
+    assert bess["pypsa_name"] == "bess" and bess["component"] is None
+    assert cst._CLASSES == {}  # the failure is not cached
+
+
+def test_a_name_in_two_classes_takes_its_kinds_class_or_none(monkeypatch):
+    index = {
+        "pv1": {"Generator", "Link"},
+        "b1": {"StorageUnit", "Link"},
+        "g1": {"Generator", "Link"},  # a genset is drafted from either: still ambiguous
+        "solo": {"Store"},  # no kind is drafted from a Store
+        "wrong": {"Generator"},  # a bess is never drafted from a Generator
+        "fc": {"Link"},
+    }
+    monkeypatch.setattr(cst, "_class_index", lambda project: index)
+    got = cst._component_classes(
+        None,
+        {
+            "pv1": "pv",
+            "b1": "bess",
+            "g1": "genset",
+            "solo": "bess",
+            "wrong": "bess",
+            "fc": "fuel_cell",
+            "none": "pv",
+        },
+    )
+    assert got == {"pv1": "Generator", "b1": "StorageUnit", "fc": "Link"}
+
+
+def test_the_drafting_tables_the_lookup_reads_are_pinned():
+    """``_kind_classes`` reads gridspine's private drafting tables outside the guarded read: a
+    rename there fails here by name, not as a 500 on the proposal."""
+    assert cst.campus_draft._SERIES == (
+        ("generators", "generators_t", ("pv", "wind", "genset")),
+        ("storage_units", "storage_units_t", ("bess", "ups")),
+        ("loads", "loads_t", ("load",)),
+        ("links", "links_t", ("load", "fuel_cell", "genset")),
+    )
+    assert cst.campus_draft._COMPONENT == {
+        "generators": "Generator",
+        "storage_units": "StorageUnit",
+        "loads": "Load",
+        "links": "Link",
+    }
+    assert cst._kind_classes() == {
+        "pv": {"Generator"},
+        "wind": {"Generator"},
+        "genset": {"Generator", "Link"},
+        "bess": {"StorageUnit"},
+        "ups": {"StorageUnit"},
+        "load": {"Load", "Link"},
+        "fuel_cell": {"Link"},
+    }
+
+
+def _nc(tmp_path, name, *adds):
+    import pypsa
+
+    n = pypsa.Network()
+    n.add("Bus", "b")
+    for c, x in adds:
+        n.add(c, x, bus="b") if c != "Link" else n.add(c, x, bus0="b", bus1="b")
+    nc = tmp_path / f"{name}.nc"
+    n.export_to_netcdf(str(nc))
+    return nc
+
+
+def test_the_index_holds_every_drafted_table_and_no_store(tmp_path, monkeypatch):
+    nc = _nc(
+        tmp_path,
+        "all",
+        ("Generator", "gen"),
+        ("StorageUnit", "su"),
+        ("Link", "lk"),
+        ("Load", "ld"),
+        ("Store", "st"),
+        ("Link", "su"),
+    )
+    monkeypatch.setattr(cst, "_CLASSES", {})
+    monkeypatch.setattr(cst.ce, "_network", lambda project: nc)
+    assert cst._class_index(None) == {
+        "gen": {"Generator"},
+        "su": {"StorageUnit", "Link"},
+        "lk": {"Link"},
+        "ld": {"Load"},
+    }
+
+
+def test_the_index_cache_drops_its_oldest_file_at_the_bound(tmp_path, monkeypatch):
+    ncs = [_nc(tmp_path, f"n{i}", ("Generator", f"g{i}")) for i in range(3)]
+    monkeypatch.setattr(cst, "_CLASSES", {})
+    monkeypatch.setattr(cst, "_CLASSES_MAX", 2)
+    for nc in ncs:
+        monkeypatch.setattr(cst.ce, "_network", lambda project, nc=nc: nc)
+        cst._class_index(None)
+    assert [k[0] for k in cst._CLASSES] == [str(ncs[1]), str(ncs[2])]
+
+
+def test_an_ambiguous_name_takes_its_kinds_class_through_the_proposal(hub, monkeypatch):
+    """A Link and a Store share the bess's name: the bess still opens its StorageUnit."""
+    import pypsa
+
+    _run(hub)
+    nc = project_registry.project_dir(hub) / "network.nc"
+    n = pypsa.Network(str(nc))
+    n.add("Link", "bess", bus0="mv", bus1="mv")
+    n.add("Store", "bess", bus="mv")
+    n.export_to_netcdf(str(nc))
+    monkeypatch.setattr(cst, "_CLASSES", {})
+    monkeypatch.setattr(cst.ce, "_stale", lambda *a: False)
+    bess = _row(cst.proposal(hub), _uid(hub, "bess"))
+    assert bess["pypsa_name"] == "bess" and bess["component"] == "StorageUnit"
+
+
+def _no_index(hub, monkeypatch):
+    _run(hub)
+    monkeypatch.setattr(cst, "_CLASSES", {})
+    monkeypatch.setattr(cst.ce, "_stale", lambda *a: False)
+    monkeypatch.setattr(cst.ce, "_grid_code_changed", lambda *a: False)
+
+
+def test_a_corrupt_network_file_gives_no_component_and_logs_why(
+    hub, monkeypatch, caplog
+):
+    _no_index(hub, monkeypatch)
+    (project_registry.project_dir(hub) / "network.nc").write_bytes(b"not a netcdf file")
+    with caplog.at_level("WARNING", logger=cst.logger.name):
+        prop = cst.proposal(hub)
+    assert prop["state"] == "ready"
+    assert _row(prop, _uid(hub, "bess"))["component"] is None
+    (rec,) = [r for r in caplog.records if r.name == cst.logger.name]
+    assert rec.getMessage() == f"control strategy: no component classes for {hub.name}"
+    assert rec.exc_info and isinstance(rec.exc_info[1], ValueError)
+
+
+def test_a_network_file_gone_after_the_check_gives_no_component(hub, monkeypatch):
+    _no_index(hub, monkeypatch)
+    gone = project_registry.project_dir(hub) / "gone.nc"
+    monkeypatch.setattr(cst.ce, "_network", lambda project: gone)
+    assert _row(cst.proposal(hub), _uid(hub, "bess"))["component"] is None
+
+
+def test_a_programming_error_in_the_lookup_is_not_swallowed(hub, monkeypatch):
+    _no_index(hub, monkeypatch)
+
+    def broken(project):
+        raise KeyError("bug")
+
+    monkeypatch.setattr(cst, "_class_index", broken)
+    with pytest.raises(KeyError):
+        cst.proposal(hub)
+
+
+#: The remote-credit ledger line, whole (12b-3).
+REMOTE_LINE = (
+    "the credit is IEC 60909's Type-A current-source term, solved on a max-case probe given the "
+    "minimum case's grid impedance (S_sc scaled by c_max / c_min); its branches keep the max "
+    "case's impedances (lines at 20 degC), so a remote GFM unit's transfer is slightly optimistic "
+    "(assumed)"
+)
+
+
 def test_the_ledger_carries_the_remote_credit_line_and_the_assumed_k_gfm_min(hub):
     """P5: the user-facing evidence, pinned by its text."""
     _run(hub)
     prop = cst.proposal(hub)
-    assert (
-        "the credit is IEC 60909's Type-A current-source term on max-case network impedances, so a remote "
-        "GFM unit's transfer is slightly optimistic (assumed)"
-    ) in prop["ledger"]
+    assert REMOTE_LINE in prop["ledger"]
     assert (
         f"unit {_uid(hub, 'bess')}: k_gfm_min assumed 1 pu (the campus file gives no guaranteed value)"
         in prop["ledger"]
     )
     assert prop["k_gfm_assumed"] == [_uid(hub, "bess")]
-    assert cst.LINE_NO_RERUN in prop["ledger"]
+    assert (
+        "no short-circuit rerun (the test run has no prepared campus): only a GFM unit on the GFL "
+        "unit's own bus is credited; remote GFM units are not"
+    ) in prop["ledger"]
+    assert prop["basis"]["rerun"] == "same_bus_only"
 
 
 def test_the_poc_without_a_strength_row_takes_the_grid_sk_min_and_says_so(hub):
@@ -347,9 +592,8 @@ def test_the_record_keeps_every_ledger_line_across_a_second_apply(hub):
     _run(hub)
     out = cst.apply(hub)
     rec = cit.applied_record(hub)
-    remote = next(
-        line for line in out["ledger"] if "remote" in line and "optimistic" in line
-    )
+    remote = REMOTE_LINE
+    assert remote in out["ledger"]
     k_line = cst.LINE_K_GFM.format(unit=_uid(hub, "bess"), k=1.0)
     assert (
         remote in rec["ledger"]
@@ -384,6 +628,25 @@ def test_the_card_binding_changes_with_each_input(hub):
         json.dumps({"profile": "generic_assumed", "sha256": "x"})
     )
     assert cst.fingerprint(hub)["profile"] == "generic_assumed"
+
+
+def test_the_card_binding_changes_with_the_profile_s_content(hub, monkeypatch):
+    """12b-3: the same profile id with a changed file moves the binding (profile_sha256)."""
+    _run(hub)
+    first = cst.fingerprint(hub)
+    monkeypatch.setattr(ce, "profile_fingerprint", lambda project, pid: "changed")
+    second = cst.fingerprint(hub)
+    assert second["profile"] == first["profile"]
+    assert second["profile_sha256"] == "changed" != first["profile_sha256"]
+
+
+def test_the_apply_lock_is_the_island_sidecar_s_lock(hub):
+    """12b-3: the routes hold this lock from require_current to the write; it is the one the
+    sidecar's PUT and PATCH take, so neither a second apply nor an edit runs in between."""
+    lock = cst.apply_lock(hub)
+    assert lock is ce._lock(ce._island_paths(hub)[0])
+    assert lock.acquire(blocking=False)
+    lock.release()
 
 
 # ── the shared write tail (P3) ────────────────────────────────────────────────
@@ -865,3 +1128,183 @@ def test_apply_takes_the_deadband_of_the_profile_the_run_was_held_to(hub, monkey
     cst.apply(hub)
     got = _campus(hub)["units"][_uid(hub, "pv")]["island"]["qu_points"]["value"]
     assert got == cst._qu_points(4.0, 1.0)
+
+
+# ── 12b-3: unreadable inputs, a manifest that is not a record (GK B (96) asks 2-4) ──
+
+
+@pytest.mark.parametrize(
+    "case, text, cls",
+    [
+        ("campus file a directory", None, IsADirectoryError),
+        ("campus not a mapping", "campus: 5\n", TypeError),
+        ("campus without units", "campus: {}\n", KeyError),
+        ("units not a mapping", "campus: {units: []}\n", AttributeError),
+        ("campus not YAML", "campus: [unclosed\n", yaml.YAMLError),
+    ],
+)
+def test_each_unreadable_campus_file_is_a_logged_422(
+    hub, monkeypatch, caplog, case, text, cls
+):
+    """Each class UNREADABLE names, raised by a campus file, is a 422 with its error kind and a
+    logged traceback (the freshness check is held fresh so the file reaches the reader)."""
+    _run(hub)
+    monkeypatch.setattr(ce, "_stale", lambda project, d: False)
+    campus = ce.campus_dir(hub) / ce.CAMPUS_FILE
+    campus.unlink()
+    if text is None:
+        campus.mkdir()
+    else:
+        campus.write_text(text)
+    with (
+        caplog.at_level("WARNING", logger=cst.__name__),
+        pytest.raises(HTTPException) as got,
+    ):
+        cst.proposal(hub)
+    assert got.value.status_code == 422
+    assert got.value.detail["error_kind"] == "control_strategy_input_unreadable"
+    (rec,) = [r for r in caplog.records if r.name == cst.__name__]
+    assert rec.exc_info and isinstance(rec.exc_info[1], cls)
+
+
+def test_a_manifest_that_is_not_json_is_a_422(hub):
+    run = _run(hub)
+    (run / ce.cs.CAMPUS_MANIFEST).write_text("{not json")
+    with pytest.raises(HTTPException) as got:
+        cst.proposal(hub)
+    assert got.value.status_code == 422
+    assert got.value.detail["error_kind"] == "control_strategy_input_unreadable"
+
+
+@pytest.mark.parametrize("text", ["[]", "null", '"x"', "3"])
+def test_a_manifest_that_is_not_a_record_reads_unknown(hub, text):
+    run = _run(hub)
+    (run / ce.cs.CAMPUS_MANIFEST).write_text(text)
+    prop = cst.proposal(hub)
+    assert (
+        prop["state"] == "unknown"
+        and prop["rows"] == []
+        and "manifest" in prop["reason"]
+    )
+
+
+@pytest.mark.parametrize("text", ["[]", "null"])
+def test_apply_against_a_manifest_that_is_not_a_record_is_a_409(hub, text):
+    run = _run(hub)
+    (run / ce.cs.CAMPUS_MANIFEST).write_text(text)
+    before = _sidecar_of(hub)
+    with pytest.raises(HTTPException) as exc:
+        cst.apply(hub)
+    assert exc.value.status_code == 409 and _sidecar_of(hub) == before
+
+
+@pytest.mark.parametrize(
+    "make, kind",
+    [
+        (
+            lambda: cst._unreadable(OSError("unreadable")),
+            "control_strategy_input_unreadable",
+        ),
+        (
+            lambda: cst._rerun_failed(RuntimeError("probe broke")),
+            "control_strategy_rerun_failed",
+        ),
+    ],
+)
+def test_the_card_keeps_the_proposal_s_error_kind(hub, monkeypatch, make, kind):
+    """The card path (card_rows through cit._card_refusal) keeps the 422's kind and message."""
+    _run(hub)
+
+    def refuse(project):
+        raise make()
+
+    monkeypatch.setattr(cst, "proposal", refuse)
+    with pytest.raises(HTTPException) as got:
+        cst.card_rows(hub)
+    assert got.value.status_code == 422
+    assert got.value.detail["error_kind"] == kind
+    assert isinstance(got.value.detail["message"], str)
+    assert "error_kind" not in got.value.detail["message"]
+
+
+def test_a_rerun_failure_is_logged(hub, monkeypatch, caplog):
+    from gridspine.drivers import campus_study as gcd
+
+    _run(hub)
+
+    def broken(run, units, buses):
+        raise RuntimeError("probe broke")
+
+    monkeypatch.setattr(gcd, "strength_rerun_campus", broken)
+    with (
+        caplog.at_level("WARNING", logger=cst.__name__),
+        pytest.raises(HTTPException) as got,
+    ):
+        cst.proposal(hub)
+    assert got.value.detail["error_kind"] == "control_strategy_rerun_failed"
+    (rec,) = [r for r in caplog.records if r.name == cst.__name__]
+    assert isinstance(rec.exc_info[1], RuntimeError)
+
+
+@pytest.mark.parametrize(
+    "make, kind",
+    [
+        (
+            lambda: cst._unreadable(OSError("campus.yaml: unreadable")),
+            "control_strategy_input_unreadable",
+        ),
+        (
+            lambda: cst._rerun_failed(RuntimeError("probe broke")),
+            "control_strategy_rerun_failed",
+        ),
+    ],
+)
+def test_the_read_tool_carries_the_error_kind(monkeypatch, make, kind):
+    """Through loop.dispatch_tool_call, the proposal's 422 reaches the tool_error frame with its
+    error kind."""
+    from contextlib import contextmanager
+    from types import SimpleNamespace
+
+    from harness.loop import dispatch_tool_call
+    from harness.session import ChatSession
+    from services import chat_tools
+
+    @contextmanager
+    def acting():
+        yield "db", "user"
+
+    monkeypatch.setattr(chat_tools, "_acting", acting)
+    monkeypatch.setattr(
+        chat_tools,
+        "_gridspine_project",
+        lambda db, user, pid: SimpleNamespace(name=pid),
+    )
+
+    def refuse(project):
+        raise make()
+
+    monkeypatch.setattr(cst, "proposal", refuse)
+    frames = list(
+        dispatch_tool_call(
+            ChatSession(model="m"),
+            {
+                "id": "tu_1",
+                "name": "campus_control_strategy",
+                "input": {"project_id": "p"},
+            },
+            [],
+            offered_tool_names={"campus_control_strategy"},
+        )
+    )
+    kinds = [p.get("error_kind") for e, p in frames if e == "tool_error"]
+    assert kinds == [kind], frames
+
+
+def test_the_rerun_line_leads_the_service_lines(hub):
+    """The rerun's own lines (here the fallback) come before the service's other lines."""
+    _run(hub)
+    ledger = cst.proposal(hub)["ledger"]
+    fallback = next(
+        i for i, line in enumerate(ledger) if line.startswith("no short-circuit rerun")
+    )
+    assert fallback < ledger.index(cst.LINE_NO_SERVICES)

@@ -1,0 +1,7 @@
+{"kinds": {
+  "unknown_study_criterion": {"surface": "inline", "why": "set_study_criterion or reset_study_criterion (DC study chain 38) named a criterion id the study basis does not have. Nothing was changed; the message lists the ids the basis holds and the assistant asks which one the user meant."},
+  "criterion_set_in_settings": {"surface": "inline", "why": "set_study_criterion or reset_study_criterion (DC study chain 38) named availability, CO2, CFE or the cost basis, which the reliability goal and the finance settings hold. Nothing was changed; the message names the tool that sets it (update_solver_config or set_finance_inputs)."},
+  "criterion_held_by_grid_code": {"surface": "inline", "why": "set_study_criterion or reset_study_criterion (DC study chain 38): the project's set grid code states this criterion. Nothing was changed; the user changes the grid code in Grid connection, not the study basis."},
+  "invalid_study_basis": {"surface": "inline", "why": "A study-basis write (set_study_criterion, reset_study_criterion, set_study_boundary; DC study chain 38) was refused by the basis validator: a value out of its range or shape, a missing why (note), or a cited code's value unchanged. Nothing was changed; the assistant names the field and asks the user for a valid value."},
+  "study_basis_unreadable": {"surface": "inline", "why": "A study-basis write (DC study chain 38) found the stored study basis unreadable. Nothing was changed and the stored basis is never replaced by the default; the assistant says it needs repair."}
+}}

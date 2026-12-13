@@ -19,7 +19,7 @@ import { blockerMessage } from '../utils/blockerMessage'
  *  pending extra tick. */
 const extraTick = new WeakMap<Query, { running: boolean; extraAt?: number }>()
 
-/** The `fmea_modes` poll FmeaTab, the Improve card and the live-study probe
+/** The `fmea_modes` poll FmeaTab and the Improve card
  *  share (A5, deferred spec 2026-09-28 §2.2): 2 s while the sweep runs, 2 s
  *  ONCE more on the first sample after it leaves `running` (that sample can
  *  still carry the partial rows while the finished ones land), then off. */

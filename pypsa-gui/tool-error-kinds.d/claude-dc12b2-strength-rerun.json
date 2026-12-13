@@ -1,0 +1,12 @@
+{
+  "kinds": {
+    "control_strategy_input_unreadable": {
+      "surface": "inline",
+      "why": "campus_control_strategy (GET .../island/control-strategy, its card and apply) refuses with 422 when the campus file, the campus run's manifest or its strength table cannot be read; the assistant names the file and asks the user to run the campus study again or fix the campus file."
+    },
+    "control_strategy_rerun_failed": {
+      "surface": "inline",
+      "why": "campus_control_strategy refuses with 422 when the short-circuit rerun of the campus run (DC 12 R5) fails for a reason other than a named rerun limitation; the assistant says the proposal could not be computed, quotes the cause, and suggests running the campus study again."
+    }
+  }
+}

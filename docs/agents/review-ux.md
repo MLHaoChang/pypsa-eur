@@ -137,6 +137,13 @@ Post each verdict as a PR comment, with the attribution footer: `UX OK @<full sh
 - (av) A shot refused for "no backend" is answered with a component harness that uses an existing test's mocks (#2623, #2624, #2642).
 - (aw) A backend message with no frontend code map is user-visible text, and the refusal rules apply to it (#2630).
 - (ax) A threshold for "<0.01"-style labels derives from the digits shown (0.5 × 10^-digits), so the label is true for any precision (#2617).
+- (ay) A shot's file name names the state the image shows. A retake that cannot reproduce the state gets a new name, and the stale image is deleted (#2667).
+- (az) An "(placeholder …)" qualifier is computed per state, never baked into a fixed label (#2675).
+- (ba) A refusal text never repeats the action link beside it ("This preview has expired." + "Preview again") (#2664).
+- (bb) An actionable toast whose action discards work has no timeout. It clears when its condition ends or on an explicit "×" (#2674).
+- (bc) A fixed per-control note never repeats the tab's read-only line (#2666, as #1064).
+- (bd) Exception text never goes into a verdict bracket. Check any f-string field that can hold "raised: {exc}" (#2671).
+- (be) A shot of a state no user can reach may be waived when the builder shows it is unreachable; the OK comment records the reason (#2648).
 
 ## Master merges
 

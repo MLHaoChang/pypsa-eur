@@ -1,0 +1,1 @@
+* Feat(pypsa-gui): The stored Energy Hub reference-design report carries the input fingerprint of the network it was computed on, and `GET /results/eh_reference_design` says whether that network is still the open one (`inputs_freshness`: current, stale or unknown, never current by default).

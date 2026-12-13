@@ -553,7 +553,11 @@ def _round_for_reading(value):
 
 def _card_refusal(exc: HTTPException) -> HTTPException:
     """The apply's own refusal as the card's: a stale or missing recommendation (409) is
-    ``edit_preview_stale``, nothing to change ``nothing_to_change``, any other 422 ``invalid_edit_value``."""
+    ``edit_preview_stale``, nothing to change ``nothing_to_change``, any other 422 ``invalid_edit_value``.
+    A refusal that already names its kind (a ``{"error_kind", "message"}`` detail) keeps it."""
+    if isinstance(exc.detail, dict) and "error_kind" in exc.detail:
+        return HTTPException(exc.status_code, {"error_kind": exc.detail["error_kind"],
+                                               "message": str(exc.detail.get("message", ""))})
     text = str(exc.detail)
     if exc.status_code == 409:
         kind = "edit_preview_stale"

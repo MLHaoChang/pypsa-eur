@@ -2,8 +2,9 @@
 
 Mounted at /api/model-import, outside /api/io/: the undo, foreign-lock, harness-run,
 solver and live-study gates guard the OPEN network, and these routes never touch it.
-The format list reads the importer registry; a preview reads the uploads and writes
-nothing; an import creates a new project the caller owns and leaves it closed
+The format list reads the importer registry; a preview reads the uploads and keeps
+none of them, only its own answer for the assistant (project-io 05 S3,
+`services.model_import_previews`); an import creates a new project the caller owns and leaves it closed
 (IMPORT-FLOW-1: never an overwrite). The rules are in `services.model_import_service`.
 """
 
@@ -17,6 +18,7 @@ from db.models import User
 from db.session import get_db
 from deps import optional_user
 from services import change_log_service, project_registry
+from services import model_import_previews as previews
 from services import model_import_service as svc
 
 router = APIRouter()
@@ -35,15 +37,50 @@ async def preview_model(
     options: str | None = Form(None),
     user: User | None = Depends(optional_user),
 ):
-    """What an import of these files would create, and what it could not carry; nothing is kept."""
-    project_registry.require_user(user)
+    """What an import of these files would create, and what it could not carry; the files are not kept."""
+    user = project_registry.require_user(user)
     st = None
     try:
         st = await svc.stage(files, options)
         await run_in_threadpool(svc.read, st)
-        return svc.payload(st)
+        body = svc.payload(st)
     finally:
         svc.discard(st)
+    # S3: the assistant reads this answer back by its sha; a failed write is logged
+    # and never fails the preview.
+    await run_in_threadpool(previews.save, user.id, body)
+    return body
+
+
+_UNKNOWN = {
+    "error_kind": "import_preview_unknown",
+    "message": "This preview has expired. Preview again, then ask.",
+}
+
+
+@router.get("/preview/{sha256}")
+def read_preview(sha256: str, user: User | None = Depends(optional_user)):
+    """
+    The caller's own recent preview of these files, for the assistant (S3).
+
+    Another user's preview, an expired one, a malformed sha and one that never
+    existed are the same 404 ``import_preview_unknown``; a stored preview that
+    cannot be read is 409 ``import_preview_unreadable``, never unknown and never a 500.
+    """
+    user = project_registry.require_user(user)
+    try:
+        preview, _digest = previews.load(user.id, sha256)
+    except previews.PreviewUnknown:
+        raise HTTPException(404, dict(_UNKNOWN)) from None
+    except previews.PreviewUnreadable:
+        raise HTTPException(
+            409,
+            {
+                "error_kind": "import_preview_unreadable",
+                "message": "This preview's stored copy cannot be read. Preview again, then ask.",
+            },
+        ) from None
+    return previews.view(preview)
 
 
 @router.post("/import", status_code=201)

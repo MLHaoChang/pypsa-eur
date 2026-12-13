@@ -62,6 +62,10 @@ export const modelImportApi = {
     client.post<ModelImported>('/model-import/import',
       form(files, { expected_sha256: expectedSha256, name, ...(accepted.length ? { accepted: JSON.stringify(accepted) } : {}) }),
       { timeout: LONG, skipErrorToast: true }).then(r => r.data),
+  /** project-io 05 S3: whether the caller's preview `sha256` is still kept for the
+   *  assistant (30 minutes). A 404 `import_preview_unknown` means preview again. */
+  readPreview: (sha256: string) =>
+    client.get(`/model-import/preview/${sha256}`, { skipErrorToast: true }).then(() => undefined),
 }
 
 /** `.raw`-style extensions the registry lists, lowercase with the dot. */

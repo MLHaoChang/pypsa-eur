@@ -17,7 +17,6 @@ import { CfeTargetField, Co2LimitField, ReliabilityGoalEditor } from '../../../c
 import { VOLL_TEXT } from '../delegate'
 import { GOAL_VOLL_LABEL, NO_LOAD_INTRO } from './goalCardWords'
 import { CardShell, DelegateButton } from '../shared/CardShell'
-import { LIVE_STUDY_EDIT, useLiveStudyRunning } from '../../../hooks/useLiveStudyRunning'
 import { Term } from '../shared/Term'
 import { useGoalStudy } from '../useGoalStudy'
 import { ScopeCards } from '../../../components/flowScope/ScopeCards'
@@ -31,7 +30,6 @@ import { useHubTemplate } from '../useHubData'
 export function GoalCard() {
   const viewerReadOnly = useUIStore(s => s.readOnly && s.readOnlyReason === 'viewer')
   const { project, running, voll, vollMissing } = useGoalStudy()
-  const liveStudy = useLiveStudyRunning()
   const { goal, save } = useReliabilityGoal()
   const [edits, setEdits] = useState<GoalEdits>({})
   // Section 8's scope (W4a): with Reliability › goal & study off, the goal
@@ -159,8 +157,7 @@ export function GoalCard() {
             <>
               <span className="text-warn">not set: the study needs a price above zero</span>
               <DelegateButton testId="hub-goal-voll-fix" text={VOLL_TEXT}
-                label="Let the assistant set it"
-                disabled={liveStudy} disabledTitle={LIVE_STUDY_EDIT} />
+                label="Let the assistant set it" />
             </>
           ) : <span className="text-text">
             €{voll.toLocaleString('en-US')} per{' '}<Term k="mwh">MWh</Term>

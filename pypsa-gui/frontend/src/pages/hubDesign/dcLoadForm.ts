@@ -9,10 +9,10 @@ import { BACKUP_MODE_FIELD, MODE_LABEL } from '../DcBackupSection'
 export type DcTemplateId = 'eh_datacenter' | 'eh_datacenter_staged'
 export const DC_TEMPLATES: readonly string[] = ['eh_datacenter', 'eh_datacenter_staged']
 
-export type DcField = 'it_load' | 'pue' | 'backup' | 'architecture' | 'workload' | 'compute'
+export type DcField = 'it_load' | 'pue' | 'backup' | 'architecture' | 'workload' | 'compute' | 'racks'
 export const DC_FIELD_LABEL: Record<DcField, string> = {
   it_load: 'IT load', pue: 'PUE at design', backup: BACKUP_MODE_FIELD, architecture: ARCH_FIELD,
-  workload: 'Workload', compute: 'Compute',
+  workload: 'Workload', compute: 'Compute', racks: 'Halls, PDUs and racks',
 }
 export const DC_ARCH_OPTIONS = Object.entries(ARCH_LABEL) as [DcArchitecture, string][]
 export const DC_BACKUP_OPTIONS = Object.entries(MODE_LABEL) as [DcBackupMode, string][]
@@ -75,19 +75,34 @@ export function computeMismatch(derived: number, typed: number, staged = false):
   return `Compute gives ${derived.toFixed(1)} MW. The ${itWord(staged).noun} IT load is ${typed.toFixed(1)} MW and is the one used.`
 }
 
+/** DC 05b: per phase, halls × PDUs per hall × racks per PDU × kW per rack . */
+export interface RackDraft { halls: string; pdus: string; racks: string; kw: string }
+export const emptyRacks = (staged: boolean): RackDraft[] =>
+  Array.from({ length: staged ? 3 : 1 }, () => ({ halls: '', pdus: '', racks: '', kw: '' }))
+const rackUsed = (r: RackDraft) => r.halls.trim() !== '' || r.pdus.trim() !== '' || r.racks.trim() !== '' || r.kw.trim() !== ''
+const isCount = (v: string) => Number.isInteger(asNumber(v)) && asNumber(v) > 0
+/** IT MW the counts give; NaN until the three counts and a kW per rack (own or the phase's) are numbers. */
+export const racksMw = (r: RackDraft, phaseKw?: number) =>
+  asNumber(r.halls) * asNumber(r.pdus) * asNumber(r.racks) * (r.kw.trim() !== '' ? asNumber(r.kw) : (phaseKw ?? NaN)) / 1000
+/** The mismatch note beside the typed IT load, null within 10 %. */
+export function racksMismatch(derived: number, typed: number, staged = false): string | null {
+  if (!(Number.isFinite(derived) && typed > 0) || Math.abs(derived - typed) / typed <= MISMATCH_NOTE_ABOVE) return null
+  return `The racks give ${derived.toFixed(1)} MW. The ${itWord(staged).noun} IT load is ${typed.toFixed(1)} MW and is the one used.`
+}
+
 /** The fields the template fills when the create body leaves them out (te 20 S2). */
 export type DcTemplateField = 'it_load' | 'pue' | 'backup' | 'architecture'
 export const DC_TEMPLATE_FIELDS: DcTemplateField[] = ['it_load', 'pue', 'backup', 'architecture']
 
 export interface DcDraft {
   it_load: string; pue: string; backup: DcBackupMode; architecture: DcArchitecture
-  utilisation: DcUtilisation; mix: Record<MixKey, string>; compute: ComputeDraft
+  utilisation: DcUtilisation; mix: Record<MixKey, string>; compute: ComputeDraft; racks: RackDraft[]
   /** The template fields the user changed: only these go in the create body, so
    *  the rest stay the template's value and read as assumed (te 20 S2). */
   touched?: Partial<Record<DcTemplateField, true>>
 }
 export const initialDcDraft = (staged = false): DcDraft => ({
-  utilisation: 'ai_training', mix: { ...MIX_DEFAULTS }, compute: emptyCompute(staged),
+  utilisation: 'ai_training', mix: { ...MIX_DEFAULTS }, compute: emptyCompute(staged), racks: emptyRacks(staged),
   it_load: String(DC_DEFAULTS.itLoadMw), pue: String(DC_DEFAULTS.pue),
   backup: DC_DEFAULTS.backup, architecture: DC_DEFAULTS.architecture,
 })
@@ -153,6 +168,12 @@ export function validateDc(d: DcDraft, templateId: string): Partial<Record<DcFie
       || !(asNumber(d.compute.util) > 0 && asNumber(d.compute.util) <= 1)
     if (bad) e.compute = `${DC_FIELD_LABEL.compute}: give every accelerator count and the kW above 0. Give a utilisation above 0, up to 1. Or clear all compute fields.`
   }
+  if (d.racks.some(rackUsed)) {
+    if (d.racks.some(r => rackUsed(r) && !(isCount(r.halls) && isCount(r.pdus) && isCount(r.racks)))
+      || d.racks.some(r => r.kw.trim() !== '' && !(asNumber(r.kw) > 0))) {
+      e.racks = `${DC_FIELD_LABEL.racks}: give halls, PDUs per hall and racks per PDU as whole numbers above 0, and a kW per rack above 0 or blank. Or clear all rack fields of the phase.`
+    }
+  }
   return e
 }
 
@@ -185,6 +206,12 @@ export function dcLoadBody(
     dc.compute = { kw_per_accelerator: Number(d.compute.kw), utilisation: Number(d.compute.util),
       accelerator_counts: d.compute.counts.map(Number) }
   }
+  if (d.racks.some(rackUsed)) {
+    dc.racks = d.racks.map(r => !rackUsed(r) ? null : {
+      halls: Number(r.halls), pdus_per_hall: Number(r.pdus), racks_per_pdu: Number(r.racks),
+      ...(r.kw.trim() !== '' ? { kw_per_rack: Number(r.kw) } : {}),
+    })
+  }
   if (templateId !== 'eh_datacenter_staged' && touched.it_load) {
     // No COD: the server puts the phase in service from the modelled week's year (GK A 41 D2).
     dc.phases = [{ it_mw: Number(d.it_load) }]
@@ -200,6 +227,7 @@ export function dcFieldOf(key: string): DcField | null {
   if (key === 'dc_load.architecture') return 'architecture'
   if (key.startsWith('dc_load.utilisation') || key.startsWith('dc_load.workload_mix')) return 'workload'
   if (key.startsWith('dc_load.compute')) return 'compute'
+  if (key.startsWith('dc_load.racks')) return 'racks'
   return null
 }
 

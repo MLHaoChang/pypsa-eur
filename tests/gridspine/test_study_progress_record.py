@@ -15,6 +15,7 @@ and an elapsed time, never a state.
 
 import json
 import threading
+import time
 
 import pytest
 
@@ -259,6 +260,11 @@ RUN = "a" * 32
 
 
 def _write_record(outdir, record, run=RUN):
+    import time
+
+    # A live run's heartbeat keeps `updated_at` fresh; a test says otherwise
+    # by passing one.
+    record = {"updated_at": time.time(), **record}
     (outdir / PROGRESS_RUN).write_text(run)
     (outdir / PROGRESS_RECORD).write_text(json.dumps({"run": RUN, **record}))
 
@@ -397,3 +403,533 @@ def test_a_per_hour_stage_keeps_its_disk_count_and_gains_the_clock(tmp_path):
     lf = stage_status(tmp_path)["stages"]["loadflow"]
     assert (lf["state"], lf["done"], lf["total"]) == ("running", 1, 2)
     assert lf["elapsed_s"] >= 4
+
+
+# --------------------------------------------------------------------------
+# After a hard kill (project-io 13): a record no heartbeat keeps fresh is dead
+# --------------------------------------------------------------------------
+
+
+def test_a_record_left_by_a_killed_run_shows_no_growing_clock(tmp_path):
+    import time
+
+    # SIGKILL two hours into the dispatch: close() never ran, the nonces still
+    # match, and the last heartbeat is older than the bound.
+    record = {
+        "stage": "dispatch",
+        "done": 1,
+        "total": 3,
+        "stage_started_at": time.time() - 7200,
+        "updated_at": time.time() - 360,
+    }
+    first = _dispatch_running(tmp_path, record)["stages"]["dispatch"]
+    time.sleep(1.1)
+    second = stage_status(tmp_path)["stages"]["dispatch"]
+    assert first == second == {"state": "running", "done": 0, "total": 1}
+
+
+def test_a_record_without_a_heartbeat_is_not_overlaid(tmp_path):
+    (tmp_path / "loads.csv").write_text("snapshot\n")
+    (tmp_path / PROGRESS_RUN).write_text(RUN)
+    body = {"run": RUN, "stage": "dispatch", "done": 1, "total": 3}
+    (tmp_path / PROGRESS_RECORD).write_text(
+        json.dumps({**body, "stage_started_at": 0.0})
+    )
+    assert stage_status(tmp_path)["stages"]["dispatch"] == {
+        "state": "running",
+        "done": 0,
+        "total": 1,
+    }
+
+
+@pytest.mark.parametrize(
+    "updated_at", ["soon", None, [1], True, float("nan"), float("inf"), -float("inf")]
+)
+def test_a_record_with_an_unreadable_heartbeat_is_not_overlaid(tmp_path, updated_at):
+    # A bool is not a time, NaN and inf are not a heartbeat (GK A R4).
+    st = _dispatch_running(
+        tmp_path, {"stage": "dispatch", "done": 1, "total": 3, "updated_at": updated_at}
+    )
+    assert st["stages"]["dispatch"]["total"] == 1
+
+
+@pytest.mark.parametrize(
+    "offset, live",
+    [(-299, True), (-300, True), (-301, False), (299, True), (301, False)],
+)
+def test_the_bound_is_five_minutes_either_way(tmp_path, monkeypatch, offset, live):
+    # Pinned with literals, never via the constant (GK A R4). A beat further
+    # ahead than the bound is a clock step, not a live run.
+    import time
+
+    now = 1_000_000.0
+    monkeypatch.setattr(time, "time", lambda: now)
+    st = _dispatch_running(
+        tmp_path,
+        {
+            "stage": "dispatch",
+            "done": 1,
+            "total": 3,
+            "stage_started_at": now - 600,
+            "updated_at": now + offset,
+        },
+    )
+    d = st["stages"]["dispatch"]
+    if live:
+        assert (d["done"], d["total"], d["elapsed_s"]) == (1, 3, 600.0)
+    else:
+        assert d == {"state": "running", "done": 0, "total": 1}
+
+
+def test_a_stale_record_adds_no_live_field_anywhere(tmp_path):
+    import time
+
+    record = {
+        "stage": "dispatch",
+        "done": 1,
+        "total": 3,
+        "stage_started_at": time.time() - 7200,
+    }
+    stale = _dispatch_running(tmp_path, {**record, "updated_at": time.time() - 301})
+    (tmp_path / PROGRESS_RECORD).unlink()
+    (tmp_path / PROGRESS_RUN).unlink()
+    without = stage_status(tmp_path)
+    # A dead run's record changes nothing: the answer is the one without it.
+    assert stale == without
+
+
+def test_the_bound_outlasts_several_missed_heartbeats():
+    from gridspine.drivers.status import STALE_AFTER_S
+
+    # A busy machine may delay a beat or two; it must not hide a live run.
+    assert STALE_AFTER_S >= 5 * progress_mod.HEARTBEAT_S
+
+
+def _beats(monkeypatch):
+    """Count heartbeat writes: an Event per beat, so no test waits on timing."""
+    seen = []
+    cond = threading.Condition()
+    real = Progress._beat
+
+    def beat(self):
+        out = real(self)
+        with cond:
+            seen.append(out)
+            cond.notify_all()
+        return out
+
+    monkeypatch.setattr(Progress, "_beat", beat)
+    monkeypatch.setattr(progress_mod, "HEARTBEAT_S", 0.01)
+
+    def wait(n):
+        with cond:
+            assert cond.wait_for(lambda: len(seen) >= n, timeout=10)
+        return seen
+
+    return wait
+
+
+def test_the_heartbeat_moves_updated_at_between_ticks(tmp_path, monkeypatch):
+    wait = _beats(monkeypatch)
+    rec = tmp_path / PROGRESS_RECORD
+    p = Progress(record=rec)
+    try:
+        p.begin("dispatch", 3)
+        first = _read(rec)
+        wait(2)
+        later = _read(rec)
+        # No tick: only the heartbeat moved it, and it moved nothing else.
+        assert later["updated_at"] >= first["updated_at"]
+        assert {k: v for k, v in later.items() if k != "updated_at"} == {
+            k: v for k, v in first.items() if k != "updated_at"
+        }
+    finally:
+        p.close()
+
+
+def test_a_beat_writes_the_counts_as_they_are_now(tmp_path):
+    rec = tmp_path / PROGRESS_RECORD
+    p = Progress(record=rec)
+    try:
+        p.tick("dispatch", 1, 3)
+        p.tick("dispatch", 2, 3)
+        assert p._beat() is True
+        assert (_read(rec)["done"], _read(rec)["total"]) == (2, 3)
+    finally:
+        p.close()
+
+
+class _WatchedLock:
+    # The Progress lock, telling a test when another thread waits on it.
+    # Removing the lock anywhere in Progress turns the waits below into a
+    # thread that simply finishes, and the race it allowed shows on disk.
+
+    def __init__(self):
+        self._lock = threading.Lock()
+        self._cond = threading.Condition()
+        self._waiting = set()
+
+    def __enter__(self):
+        me = threading.get_ident()
+        with self._cond:
+            self._waiting.add(me)
+            self._cond.notify_all()
+        self._lock.acquire()
+        with self._cond:
+            self._waiting.discard(me)
+        return self
+
+    def __exit__(self, *exc):
+        self._lock.release()
+
+    def blocked_or_done(self, thread):
+        """Wait until `thread` waits on this lock or has finished."""
+
+        def settled():
+            return thread.ident in self._waiting or not thread.is_alive()
+
+        deadline = time.monotonic() + 10
+        while True:
+            with self._cond:
+                if self._cond.wait_for(settled, timeout=0.05):
+                    return
+            assert time.monotonic() < deadline, "thread neither waited nor finished"
+            thread.join(timeout=0.05)
+
+
+def _race(p, rec, monkeypatch, during):
+    # Run `during` in another thread while this thread's next record write
+    # has built its body and not yet written it; return that thread.
+    lock = p._lock = _WatchedLock()
+    real_write = p._write
+    other = []
+
+    def write(path, text):
+        if path == rec and not other:
+            t = threading.Thread(target=during)
+            other.append(t)
+            t.start()
+            lock.blocked_or_done(t)
+        real_write(path, text)
+
+    monkeypatch.setattr(p, "_write", write)
+    return other
+
+
+def test_a_tick_during_a_beat_is_not_rolled_back(tmp_path, monkeypatch):
+    # GK A R1: the beat has read the counts; a tick comes in before its write.
+    # With the lock the tick waits and writes last; without it the beat's
+    # older counts land on top.
+    rec = tmp_path / PROGRESS_RECORD
+    p = Progress(record=rec)
+    p.tick("dispatch", 1, 3)
+    other = _race(p, rec, monkeypatch, lambda: p.tick("dispatch", 2, 3))
+    try:
+        assert p._beat() is True
+        other[0].join(timeout=5)
+        assert not other[0].is_alive()
+        assert _read(rec)["done"] == 2
+    finally:
+        p.close()
+
+
+def test_a_beat_started_while_a_tick_writes_leaves_the_ticks_counts(
+    tmp_path, monkeypatch
+):
+    rec = tmp_path / PROGRESS_RECORD
+    p = Progress(record=rec)
+    p.tick("dispatch", 1, 3)
+    other = _race(p, rec, monkeypatch, p._beat)
+    try:
+        p.tick("dispatch", 2, 3)
+        other[0].join(timeout=5)
+        assert not other[0].is_alive()
+        assert _read(rec)["done"] == 2
+    finally:
+        p.close()
+
+
+def test_close_during_a_tick_leaves_no_record(tmp_path, monkeypatch):
+    # GK A R2: close() comes in while a tick is about to write. With the lock
+    # it waits and removes the record after; without it the tick writes the
+    # record back after close removed it.
+    rec = tmp_path / PROGRESS_RECORD
+    p = Progress(record=rec)
+    p.tick("dispatch", 1, 3)
+    other = _race(p, rec, monkeypatch, p.close)
+    p.tick("dispatch", 2, 3)
+    other[0].join(timeout=5)
+    assert not other[0].is_alive()
+    assert not rec.exists() and not rec.with_name(PROGRESS_RUN).exists()
+
+
+def test_close_during_a_beat_leaves_no_record(tmp_path, monkeypatch):
+    rec = tmp_path / PROGRESS_RECORD
+    p = Progress(record=rec)
+    p.tick("dispatch", 1, 3)
+    other = _race(p, rec, monkeypatch, p.close)
+    p._beat()
+    other[0].join(timeout=5)
+    assert not other[0].is_alive()
+    assert not rec.exists() and not rec.with_name(PROGRESS_RUN).exists()
+
+
+def test_a_write_failure_after_a_success_is_logged_again(tmp_path, monkeypatch, caplog):
+    real = progress_mod.os.replace
+    fail = [True]
+
+    def replace(src, dst):
+        if fail[0]:
+            raise OSError("disk full")
+        real(src, dst)
+
+    monkeypatch.setattr(progress_mod.os, "replace", replace)
+    p = Progress(record=tmp_path / PROGRESS_RECORD)
+    try:
+        p.tick("dispatch", 1, 3)
+        p.tick("dispatch", 2, 3)  # still failing: no second line
+        fail[0] = False
+        p.tick("dispatch", 3, 3)  # written: the failure is over
+        fail[0] = True
+        p._beat()  # fails anew: logged again
+        lines = [r for r in caplog.records if "not written" in r.getMessage()]
+        assert len(lines) == 2
+    finally:
+        fail[0] = False
+        p.close()
+
+
+def test_the_loop_survives_whatever_a_beat_raises(monkeypatch, caplog):
+    monkeypatch.setattr(progress_mod, "HEARTBEAT_S", 0.0)
+    calls = []
+
+    class Flaky:
+        def _beat(self):
+            calls.append(1)
+            if len(calls) == 1:
+                raise ValueError("not an OSError")
+            return False  # closed: the one way out besides collection
+
+    flaky = Flaky()
+    progress_mod._heartbeat_loop(lambda: flaky, threading.Event())
+    assert len(calls) == 2
+    assert any("heartbeat failed" in r.getMessage() for r in caplog.records)
+
+
+def test_an_integer_too_large_for_a_float_is_not_a_heartbeat(tmp_path):
+    (tmp_path / "loads.csv").write_text("snapshot\n")
+    (tmp_path / PROGRESS_RUN).write_text(RUN)
+    body = {"run": RUN, "stage": "dispatch", "done": 1, "total": 3}
+    text = json.dumps(body)[:-1] + ', "updated_at": 1' + "0" * 400 + "}"
+    (tmp_path / PROGRESS_RECORD).write_text(text)
+    assert stage_status(tmp_path)["stages"]["dispatch"]["total"] == 1
+
+
+def test_a_failed_write_does_not_stop_the_heartbeat(tmp_path, monkeypatch):
+    # GK A R3: a disk briefly full must not make a live run read dead.
+    rec = tmp_path / PROGRESS_RECORD
+    p = Progress(record=rec)
+    try:
+        p.begin("dispatch", 3)
+        before = _read(rec)["updated_at"]
+        real = progress_mod.os.replace
+        calls = []
+
+        def replace(src, dst):
+            calls.append(dst)
+            if len(calls) == 1:
+                raise OSError("disk full")
+            real(src, dst)
+
+        monkeypatch.setattr(progress_mod.os, "replace", replace)
+        assert p._beat() is True  # failed, logged, keeps beating
+        assert p._beat() is True  # and the next beat writes
+        assert len(calls) == 2 and _read(rec)["updated_at"] >= before
+    finally:
+        p.close()
+
+
+def test_after_close_no_beat_writes_and_the_thread_is_dead(tmp_path, monkeypatch):
+    wait = _beats(monkeypatch)
+    rec = tmp_path / PROGRESS_RECORD
+    p = Progress(record=rec)
+    p.begin("dispatch", 3)
+    thread = p._heartbeat
+    wait(1)
+    p.close()
+    # close() joined it, and a beat called after close writes nothing.
+    assert not thread.is_alive()
+    assert p._beat() is False
+    p.tick("dispatch", 2, 3)
+    assert not rec.exists() and not rec.with_name(PROGRESS_RUN).exists()
+
+
+def test_the_heartbeat_starts_with_the_first_record(tmp_path):
+    # Before the first begin/tick there is no record to keep fresh, and the
+    # heartbeat must not invent one.
+    p = Progress(record=tmp_path / PROGRESS_RECORD)
+    try:
+        assert p._heartbeat is None
+        p.begin("dispatch", 3)
+        assert p._heartbeat.is_alive()
+    finally:
+        p.close()
+
+
+def test_a_progress_without_a_record_has_no_heartbeat():
+    p = Progress()
+    p.tick("dispatch", 1, 3)
+    assert p._heartbeat is None
+
+
+def test_a_dropped_progress_stops_its_heartbeat_and_leaves_the_record(
+    tmp_path, monkeypatch
+):
+    import gc
+
+    # GK A R6: collected without close(), the thread exits within one beat;
+    # the record stays for the bound to age out.
+    monkeypatch.setattr(progress_mod, "HEARTBEAT_S", 0.01)
+    rec = tmp_path / PROGRESS_RECORD
+    p = Progress(record=rec)
+    p.begin("dispatch", 3)
+    thread = p._heartbeat
+    del p
+    gc.collect()
+    thread.join(timeout=5)
+    assert not thread.is_alive()
+    assert rec.exists() and rec.with_name(PROGRESS_RUN).exists()
+
+
+def test_a_bool_heartbeat_is_not_a_time_even_near_now(tmp_path, monkeypatch):
+    import time
+
+    # GK A R4: True would read as 1.0, which is "now" on this clock.
+    monkeypatch.setattr(time, "time", lambda: 1.0)
+    st = _dispatch_running(
+        tmp_path, {"stage": "dispatch", "done": 1, "total": 3, "updated_at": True}
+    )
+    assert st["stages"]["dispatch"]["total"] == 1
+
+
+class _FakeBeat:
+    def __init__(self):
+        self.joined = []
+
+    def join(self, timeout=None):
+        self.joined.append(timeout)
+
+
+def test_close_joins_the_heartbeat_bounded(tmp_path):
+    p = Progress(record=tmp_path / PROGRESS_RECORD)
+    p._heartbeat = beat = _FakeBeat()
+    p.close()
+    assert len(beat.joined) == 1 and beat.joined[0] is not None
+
+
+def test_close_before_any_record_has_no_heartbeat_to_join(tmp_path):
+    p = Progress(record=tmp_path / PROGRESS_RECORD)
+    p.close()  # no heartbeat yet: nothing to join, nothing raised
+    assert not (tmp_path / PROGRESS_RUN).exists()
+
+
+def test_close_from_the_heartbeat_thread_does_not_join_itself(tmp_path):
+    p = Progress(record=tmp_path / PROGRESS_RECORD)
+    p._heartbeat = threading.current_thread()
+    p.close()  # a self-join would raise RuntimeError
+    assert not (tmp_path / PROGRESS_RUN).exists()
+
+
+def test_the_loop_ends_quietly_once_its_progress_is_gone(monkeypatch):
+    monkeypatch.setattr(progress_mod, "HEARTBEAT_S", 0.0)
+    # Called directly: a collected Progress ends the loop, it never raises.
+    assert progress_mod._heartbeat_loop(lambda: None, threading.Event()) is None
+
+
+# --------------------------------------------------------------------------
+# project-io 14: the progress pair alone counts as started only while live
+# --------------------------------------------------------------------------
+
+
+def _pair_only(tmp_path, record=None, run=RUN, body=None):
+    (tmp_path / PROGRESS_RUN).write_text(run)
+    if body is None:
+        body = json.dumps(
+            {
+                "run": RUN,
+                "stage": "ingest",
+                "done": 0,
+                "total": 1,
+                "updated_at": time.time(),
+                **(record or {}),
+            }
+        )
+    (tmp_path / PROGRESS_RECORD).write_text(body)
+    return stage_status(tmp_path)
+
+
+def test_a_fresh_progress_pair_alone_reads_as_started(tmp_path):
+    st = _pair_only(tmp_path)
+    assert st["status"] == "running"
+    assert st["stages"]["ingest"]["state"] == "running"
+
+
+@pytest.mark.parametrize("how", ["stale", "other_run", "unreadable"])
+def test_a_dead_or_foreign_progress_pair_alone_reads_as_not_started(tmp_path, how):
+    kw = {
+        "stale": {"record": {"updated_at": time.time() - 3600}},
+        "other_run": {"run": "b" * 32},
+        "unreadable": {"body": "{not json"},
+    }[how]
+    st = _pair_only(tmp_path, **kw)
+    assert st["status"] == "not started"
+    assert {v["state"] for v in st["stages"].values()} == {"pending"}
+
+
+def test_a_stale_progress_pair_beside_an_artifact_reads_as_started(tmp_path):
+    (tmp_path / "loads.csv").write_text("snapshot\n")
+    st = _pair_only(tmp_path, record={"updated_at": time.time() - 3600})
+    assert st["status"] == "running"
+
+
+def test_a_temp_file_left_by_a_kill_mid_write_is_part_of_the_pair(tmp_path):
+    (tmp_path / (PROGRESS_RECORD + ".k3j9x.tmp")).write_text("{")
+    (tmp_path / (PROGRESS_RUN + ".q81zz.tmp")).write_text(RUN)
+    st = _pair_only(tmp_path, record={"updated_at": time.time() - 3600})
+    assert st["status"] == "not started"
+
+
+def test_the_heartbeat_traceback_is_logged_once_per_failure_streak(monkeypatch, caplog):
+    import gc  # noqa: F401
+
+    monkeypatch.setattr(progress_mod, "HEARTBEAT_S", 0.01)
+    p = Progress()
+    calls = {"n": 0}
+    outcomes = [
+        RuntimeError("a"),
+        RuntimeError("b"),
+        RuntimeError("c"),
+        True,
+        RuntimeError("d"),
+    ]
+
+    def beat():
+        calls["n"] += 1
+        o = outcomes[min(calls["n"], len(outcomes)) - 1]
+        if calls["n"] > len(outcomes):
+            return False
+        if isinstance(o, Exception):
+            raise o
+        return True
+
+    monkeypatch.setattr(p, "_beat", beat)
+    with caplog.at_level("WARNING"):
+        t = threading.Thread(
+            target=progress_mod._heartbeat_loop, args=(lambda: p, threading.Event())
+        )
+        t.start()
+        t.join(timeout=5)
+    assert not t.is_alive()
+    tracebacks = [r for r in caplog.records if r.exc_info]
+    assert len(tracebacks) == 2  # first of the streak, and the one after a success
+    assert len([r for r in caplog.records if "still failing" in r.getMessage()]) == 2

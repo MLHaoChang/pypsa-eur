@@ -68,6 +68,7 @@ INPUT_ADAPTERS = {
     "run_section": "run-section/1",
     "run_comparison": "run-compare/1",
     "aggregate_load": "aggregate-load/1",
+    "import_preview": "import-preview/1",  # project-io 05 S3
 }
 # AA-25: a partly converged run's key results: `run-metrics/1` plus AA-13's
 # required warning slot. Only such a run is captured with it; every other run
@@ -582,6 +583,74 @@ def capture_input(owner, args, result):
             "expires_at": time.time() + RETENTION_SECONDS,
         }
         save(record, record["evidence_id"])
+    return record
+
+
+def import_preview_source(owner, sha256):
+    """The stored preview `sha256` of `owner` and the digest of its bytes, or None."""
+    from services import model_import_previews as previews
+
+    try:
+        return previews.load(owner, sha256)
+    except (previews.PreviewUnknown, previews.PreviewUnreadable):
+        return None
+
+
+def _import_preview_facts(view):
+    """One fact per row the tool returned: the row is present, at /rows/<row_id>."""
+    return [
+        _fact(row["row_id"], row["section"], 1, "row", "rows", row["row_id"])
+        for row in view["rows"]
+    ]
+
+
+def capture_import_preview(owner, args, result, pending):
+    """read_import_preview (project-io 05 S3): the rows the tool returned, bound to
+    the digest of the stored preview bytes read before AND after the handler ran,
+    so a re-preview of the same sha with other content cannot stand behind it."""
+    from services import model_import_previews as previews
+
+    sha = args.get("sha256") if isinstance(args, dict) else None
+    if pending is None or not isinstance(result, dict):
+        return None
+    source = import_preview_source(owner, sha)
+    if source is None or source[1] != pending:
+        return None
+    view = previews.view(source[0])
+    # A raced or incorrect handler response cannot certify itself.
+    if any(result.get(k) != v for k, v in view.items()) or not view["rows"]:
+        return None
+    authorize(owner)
+    record = {
+        "version": 1,
+        "record_kind": "evidence",
+        "evidence_id": str(uuid.uuid4()),
+        "owner_id": owner,
+        "project_id": None,
+        "org_id": None,
+        "source_kind": "import_preview",
+        "adapter_version": INPUT_ADAPTERS["import_preview"],
+        "scope": {
+            "kind": "import_preview",
+            "sha256": sha,
+            "returned": len(view["rows"]),
+            "total_count": view["rows_total"],
+        },
+        "facts": _import_preview_facts(view),
+        # The rows the answer quotes; rendered by the server, never by the model.
+        "rows": {row["row_id"]: row for row in view["rows"]},
+        "source_sha256": pending,
+        "validity": {
+            "outcome": "completed",
+            "as_of": time.time(),
+            "coverage": "preview_rows",
+            "warnings": [
+                "Rows as the importer read the user's files; not a checked network value."
+            ],
+        },
+        "expires_at": time.time() + RETENTION_SECONDS,
+    }
+    save(record, record["evidence_id"])
     return record
 
 
@@ -1266,6 +1335,20 @@ def evidence(owner, evidence_id):
         current = False
     if not current:
         unavailable("evidence_unavailable")
+    if record["source_kind"] == "import_preview":
+        # S3: the stored preview must still be the bytes it was read from.
+        from services import model_import_previews as previews
+
+        source = import_preview_source(owner, record["scope"].get("sha256"))
+        if source is None or source[1] != record["source_sha256"]:
+            unavailable("evidence_unavailable")
+        view = previews.view(source[0])
+        if (
+            _import_preview_facts(view) != record["facts"]
+            or {r["row_id"]: r for r in view["rows"]} != record["rows"]
+        ):
+            unavailable("evidence_unavailable")
+        return record
     if record["source_kind"] == "scoped_result":
         from harness import calculations
 

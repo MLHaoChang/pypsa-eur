@@ -30,7 +30,9 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import math
+import threading
 
 import yaml
 from fastapi import HTTPException
@@ -38,13 +40,17 @@ from fastapi import HTTPException
 from services import campus_electrical_service as ce
 from services import campus_island_tuning as cit
 
+logger = logging.getLogger(__name__)
+
 # Guarded like campus_electrical_service: a build without gridspine answers 503 from
 # ce.require_capacity_expansion before anything here touches the engine.
 try:
+    from gridspine.drivers import campus_study as gcd
     from gridspine.schema import island as island_schema
+    from gridspine.producers import campus as campus_draft
     from gridspine.static import control_strategy as gcs
 except ImportError:  # pragma: no cover - build-shape branch
-    gcs = island_schema = None
+    gcd = gcs = island_schema = campus_draft = None
 
 #: The GFM controls of the island schema (``gridspine.schema.island.GFM_CONTROLS``).
 GFM_MODES = ("gfm_droop", "gfm_vsm")
@@ -63,8 +69,8 @@ GFM_START = {
 }
 
 LINE_NO_RERUN = (
-    "no short-circuit rerun in this build (slice 12b-2): only a GFM unit on the GFL unit's own "
-    "bus is credited; remote GFM units are not"
+    "no short-circuit rerun ({why}): only a GFM unit on the GFL unit's own bus is credited; "
+    "remote GFM units are not"
 )
 LINE_NO_SERVICES = (
     "the grid-code profile states no required frequency service in a form the rules read: "
@@ -206,9 +212,171 @@ def _jsonable(value):
     return value
 
 
+#: ``{(network path, mtime_ns, size): {pypsa name: {component class, ...}}}``: the class index of
+#: each network read, so a proposal re-reads the network only after it changed; bounded, oldest out.
+_CLASSES: dict = {}
+_CLASSES_MAX = 16
+_CLASSES_LOCK = threading.Lock()
+
+
+def _kind_classes() -> dict:
+    """``{campus kind: {component class, ...}}``: the classes the campus draft makes each kind from
+    (``gridspine.producers.campus._SERIES``)."""
+    out: dict = {}
+    for tbl, _, kinds in campus_draft._SERIES:
+        for k in kinds:
+            out.setdefault(k, set()).add(campus_draft._COMPONENT[tbl])
+    return out
+
+
+def _class_index(project) -> dict:
+    """``{pypsa name: {component class, ...}}`` of the project's network, cached per file state."""
+    import pypsa
+
+    nc = ce._network(project)
+    st = nc.stat()
+    key = (str(nc), st.st_mtime_ns, st.st_size)
+    with _CLASSES_LOCK:
+        index = _CLASSES.get(key)
+    if index is None:
+        with ce._netcdf_lock():
+            n = pypsa.Network(str(nc))
+        index = {}
+        for (
+            tbl,
+            c,
+        ) in (
+            campus_draft._COMPONENT.items()
+        ):  # the tables a campus unit is drafted from
+            for x in getattr(n, tbl).index:
+                index.setdefault(x, set()).add(c)
+        with _CLASSES_LOCK:
+            while len(_CLASSES) >= _CLASSES_MAX:
+                _CLASSES.pop(next(iter(_CLASSES)))
+            _CLASSES[key] = index
+    return index
+
+
+def _component_classes(project, kinds) -> dict:
+    """``{pypsa name: component class}`` for the frontend's unit opener, from ``kinds`` (``{pypsa
+    name: campus kind}``). As ``gridspine.producers.campus._find`` drafts a unit, a name takes the
+    one class it is found in that its kind is drafted from; a name in none such (a lone Store for
+    a bess), or in two (a genset both Generator and Link), is left out. A missing or corrupt
+    network leaves every name out: the links then show as plain text, and the proposal still
+    answers."""
+    try:
+        index = _class_index(project)
+    except (
+        HTTPException,
+        OSError,
+        ValueError,
+    ):  # no saved network, file gone, not a netCDF
+        logger.warning(
+            "control strategy: no component classes for %s", project.name, exc_info=True
+        )
+        return {}
+    by_kind, out = _kind_classes(), {}
+    for x, kind in kinds.items():
+        found = index.get(x, set())
+        fits = found & by_kind.get(kind, set())
+        if len(fits) == 1:
+            out[x] = next(iter(fits))
+    return out
+
+
+#: What reading the campus file, the run's manifest or the strength table raises when one is
+#: unreadable (a 422, 12b-3).
+UNREADABLE = (OSError, ValueError, TypeError, KeyError, AttributeError, yaml.YAMLError)
+
+
+def _unreadable(exc) -> HTTPException:
+    logger.warning("control strategy: an input cannot be read", exc_info=exc)
+    return HTTPException(
+        status_code=422,
+        detail={
+            # its kind is in pypsa-gui/tool-error-kinds.d/claude-dc12b2-strength-rerun.json
+            "error_kind": "control_strategy_input_unreadable",
+            "message": "the campus file, the campus run or its strength results cannot be "
+            f"read: {exc}",
+        },
+    )
+
+
+def _rerun_failed(exc) -> HTTPException:
+    logger.warning("control strategy: the short-circuit rerun failed", exc_info=exc)
+    return HTTPException(
+        status_code=422,
+        detail={
+            "error_kind": "control_strategy_rerun_failed",
+            "message": f"the short-circuit rerun failed: {exc}",
+        },
+    )
+
+
+#: The reruns of the last few campus runs, keyed by the run and the digests of the files the
+#: rerun reads: a GET, its card and its apply each propose again, and a rerun is many IEC 60909
+#: solves. Each entry: ``(rerun or None, lines, {frozen GFM set: S_k'' per bus})``.
+_RERUNS: dict = {}
+_RERUNS_KEEP = 8
+_RERUNS_GUARD = threading.Lock()
+
+
+def _rerun_key(run, units, buses):
+    files = (ce.cs.CAMPUS_MANIFEST, gcd.CAMPUS_YAML, gcd.HOURLY_CSV)
+    return (str(run), *(_sha(run / f) for f in files), tuple(units), tuple(buses))
+
+
+def _rerun(run, units, pcc):
+    """``(rerun, lines)``: R5's short-circuit rerun on the run the proposal reads, at the GFL
+    buses and the PoC. When the campus cannot carry it (``RerunUnavailable``, nothing else),
+    ``(None, [LINE_NO_RERUN])``: same-bus GFM credit only, the limitation named. Any other
+    failure of the driver, an unreadable run file included, is a 422 (``control_strategy_rerun_failed``),
+    logged; a ContractError stays one (a 422 by the caller)."""
+    buses = sorted({u.bus for u in units if u.kind in gcs.SOURCE_KINDS} | {pcc})
+    key = _rerun_key(run, units, buses)
+    with _RERUNS_GUARD:
+        hit = _RERUNS.get(key)
+    # A hit skips the driver's _unchanged_project: proposal() has already held the network to this
+    # run's manifest (ce._stale), and the key carries the manifest's digest.
+    if hit is None:
+        try:
+            with (
+                ce._netcdf_lock()
+            ):  # the run's network is read to check it is unchanged
+                one, lines = gcd.strength_rerun_campus(run, units, buses)
+        except gcd.RerunUnavailable as exc:
+            one, lines = None, [LINE_NO_RERUN.format(why=exc)]
+        except ce.ContractError:
+            raise
+        except Exception as exc:
+            raise _rerun_failed(exc) from exc
+        hit = (one, lines, {})
+        with _RERUNS_GUARD:
+            _RERUNS[key] = hit
+            while len(_RERUNS) > _RERUNS_KEEP:
+                _RERUNS.pop(next(iter(_RERUNS)))
+    one, lines, seen = hit
+    if one is None:
+        return None, list(lines)
+
+    def rerun(gfm):
+        k = frozenset(gfm.items())
+        if k not in seen:
+            try:
+                seen[k] = dict(one(gfm))
+            except ce.ContractError:
+                raise
+            except Exception as exc:
+                raise _rerun_failed(exc) from exc
+        return dict(seen[k])
+
+    return rerun, list(lines)
+
+
 def proposal(project) -> dict:
-    """``{state, reason, label, rows, poc, escr_eff, reachable, ledger, missing, k_gfm_assumed}``.
-    ``state``: ``not_run`` (no strength table for the last campus run), ``stale`` (the campus
+    """``{state, reason, label, rows, poc, escr_eff, reachable, ledger, missing, k_gfm_assumed,
+    basis}``. ``state``: ``not_run`` (no strength table for the last campus run), ``unknown`` (the
+    run has no manifest, so its freshness cannot be told), ``stale`` (the campus
     file, network, library or profile changed since that run), ``incomplete`` (a converter bus or
     the PoC has no finite worst-case S_k'': ``missing`` names them), or ``ready``."""
     ce.require_capacity_expansion(project)
@@ -223,6 +391,7 @@ def proposal(project) -> dict:
         "ledger": [],
         "missing": [],
         "k_gfm_assumed": [],
+        "basis": None,
     }
     run, d = _run(project), ce.campus_dir(project)
     if not (run / ce.cs.STRENGTH_CSV).is_file():
@@ -230,19 +399,53 @@ def proposal(project) -> dict:
             "Run the campus study first: the control strategy reads its grid-strength results"
         )
         return out
-    used = ce._profile_used(run)
-    if used is None or ce._stale(project, d) or ce._grid_code_changed(project, d):
+    manifest = run / ce.cs.CAMPUS_MANIFEST
+    if (
+        not manifest.is_file()
+    ):  # ce._stale reads a missing manifest as fresh; here it is unknown
+        out.update(
+            state="unknown",
+            reason="The campus run has no manifest, so whether it is current cannot be told; "
+            "run the campus study again",
+        )
+        return out
+    try:
+        m = json.loads(manifest.read_text())
+    except UNREADABLE as exc:
+        raise _unreadable(exc) from exc
+    if not isinstance(m, dict):  # ce._stale would fail on it; fail closed as unknown
+        out.update(
+            state="unknown",
+            reason="The campus run's manifest cannot be read, so whether it is current cannot "
+            "be told; run the campus study again",
+        )
+        return out
+    try:
+        used = ce._profile_used(run)
+        stale = (
+            used is None or ce._stale(project, d) or ce._grid_code_changed(project, d)
+        )
+    except UNREADABLE as exc:
+        raise _unreadable(exc) from exc
+    if stale:
         out.update(
             state="stale",
             reason="The campus file, the network, the library or the grid-code profile "
             "changed since the campus run; run the campus study again",
         )
         return out
-    spec = _spec(project)["campus"]
-    units, island, assumed = _units(spec)
-    pcc = str(spec["pcc"]["bus"])
-    strength, missing, no_row = _strength(run, {u.bus for u in units} | {pcc})
-    lines = [LINE_NO_RERUN]
+    try:
+        basis = {
+            "campus_sha256": m.get("campus_sha256"),
+            "network_sha256": m.get("network_sha256"),
+        }
+        spec = _spec(project)["campus"]
+        units, island, assumed = _units(spec)
+        pcc = str(spec["pcc"]["bus"])
+        strength, missing, no_row = _strength(run, {u.bus for u in units} | {pcc})
+    except UNREADABLE as exc:
+        raise _unreadable(exc) from exc
+    lines = []
     if pcc in no_row:  # a PoC row with a bad S_k'' stays missing (P2)
         sk = _value(spec["pcc"].get("sk_min_mva"))
         if isinstance(sk, (int, float)) and math.isfinite(sk) and sk > 0:
@@ -260,14 +463,31 @@ def proposal(project) -> dict:
     profile, _ = _profile(project, used["profile"])
     lines.append(LINE_NO_SERVICES)
     try:
+        rerun, rerun_lines = _rerun(run, units, pcc)
+        basis["rerun"] = "iec60909" if rerun is not None else "same_bus_only"
+        lines[:0] = rerun_lines
         prop = gcs.propose(
-            units, strength, poc=pcc, services=(), island=island, profile=profile
+            units,
+            strength,
+            poc=pcc,
+            services=(),
+            island=island,
+            profile=profile,
+            rerun=rerun,
         )
     except ce.ContractError as exc:
         raise ce._unprocessable(exc)
     rows = [
         {k: _jsonable(v) for k, v in r.items()} for r in prop.rows.to_dict("records")
     ]
+    names = {
+        r["unit"]: spec["units"].get(r["unit"], {}).get("pypsa_name") for r in rows
+    }
+    classes = _component_classes(
+        project, {x: spec["units"][uid].get("kind") for uid, x in names.items() if x}
+    )
+    for r in rows:
+        r.update(pypsa_name=names[r["unit"]], component=classes.get(names[r["unit"]]))
     k_lines = [LINE_K_GFM.format(unit=uid, k=k) for uid, k in assumed]
     out.update(
         state="ready",
@@ -277,6 +497,7 @@ def proposal(project) -> dict:
         reachable=bool(prop.reachable),
         ledger=[*prop.ledger, *lines, *k_lines],
         k_gfm_assumed=[uid for uid, _ in assumed],
+        basis=basis,
     )
     return out
 
@@ -394,7 +615,7 @@ def _plan(project) -> dict:
     from services.adequacy.island_config import validate
 
     prop = proposal(project)
-    if prop["state"] in ("not_run", "stale"):
+    if prop["state"] in ("not_run", "stale", "unknown"):
         raise HTTPException(status_code=409, detail=prop["reason"])
     if prop["state"] != "ready":
         raise HTTPException(status_code=422, detail=prop["reason"])
@@ -470,6 +691,13 @@ def _plan(project) -> dict:
         "campus_text": campus_text,
         "sidecar_text": sidecar_text,
     }
+
+
+def apply_lock(project):
+    """The island sidecar's lock (``ce._lock``, the one its PUT and PATCH take), held by the
+    apply routes across ``edit_card.require_current`` and ``apply``: a second apply, or a sidecar
+    edit, waits until this one has written, and its own check then sees the new card."""
+    return ce._lock(ce._island_paths(project)[0])
 
 
 def apply(project) -> dict:

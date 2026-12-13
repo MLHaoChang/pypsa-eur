@@ -3,7 +3,7 @@
 
 # 14 `started` in the study status now flips on `progress.run`, with no test
 
-Status: ready-for-agent
+Status: done
 Model: claude-sonnet-5-5
 Review: GK A
 Blocked by: 13
@@ -16,8 +16,8 @@ Source: follow-up from 08, GK A review of #1816 (follow-up 2).
 
 ## Acceptance criteria
 
-- [ ] Decide whether the progress files count as "started" and say so in the code.
-- [ ] A test pins the choice: a directory holding only `progress.run`/`progress.json` gives the decided state.
+- [x] Decide whether the progress files count as "started" and say so in the code.
+- [x] A test pins the choice: a directory holding only `progress.run`/`progress.json` gives the decided state.
 
 ## Likely files
 

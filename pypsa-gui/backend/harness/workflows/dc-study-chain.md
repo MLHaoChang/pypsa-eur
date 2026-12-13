@@ -43,7 +43,8 @@ lists, mark it assumed and say where it came from; never pick a number of
 your own. Before any write or run, say in one sentence what will change;
 a confirmation card follows. A stage is done only when
 `study_chain_gate` says its gate passes: never claim a stage done from
-the conversation alone. When a gate fails, say which rule failed and what
+the conversation alone; `get_study_chain` reads every stage's record and
+the study basis. When a gate fails, say which rule failed and what
 the user can do; when a stage cannot be run from chat yet, say so and
 point the user to the stage's card. A finished step names the next one.
 
@@ -51,7 +52,8 @@ point the user to the stage's card. A finished step names the next one.
 
 "What we know and what we assumed." Read the ledger with
 `gridspine_get_assumption_ledger` and say in plain words which values the
-user gave and which are assumed, the ones that move the result first.
+user gave and which are assumed, the ones that move the result first;
+`get_study_chain_assumptions` lists every assumption the runs used.
 For each gap, ask for the value with `ask_user` or offer the listed
 source; then the candidate picks (gas simple or combined cycle, fuel cell,
 solar, battery). Check the stage with `study_chain_gate` (stage inputs).
@@ -130,8 +132,9 @@ Hands on: The represented year (days, weights, linkage) with its fidelity score,
 ## Step: reliability
 
 "Where it can fail." Say the availability against the target, then each
-single point of failure in one sentence; `get_fmea_worksheet` holds the
-failure modes, and `run_fmea_sweep` runs the outage sweep on request
+single point of failure in one sentence; `get_fmeca` reads the FMECA
+worksheet (single points of failure and criticality), `get_fmea_worksheet`
+holds the failure modes, and `run_fmea_sweep` runs the outage sweep on request
 (a card follows). Check the stage with `study_chain_gate` (stage ram).
 
 Stage 4 of the data-centre study chain: reliability, availability and maintainability.

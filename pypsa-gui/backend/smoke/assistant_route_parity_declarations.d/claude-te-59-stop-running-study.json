@@ -1,0 +1,80 @@
+{
+ "limitations": [
+  {
+   "method": "GET",
+   "path": "/api/results/running_study",
+   "reason": "app-shell"
+  }
+ ],
+ "binding_overrides": [
+  {
+   "file": "api/simulation.ts",
+   "call": "client.post(path, undefined, { skipErrorToast: true })",
+   "routes": [
+    [
+     "POST",
+     "/api/projects/{name}/reports/generate/abort"
+    ],
+    [
+     "POST",
+     "/api/projects/{name}/studies/{study_id}/findings/tornado/abort"
+    ],
+    [
+     "POST",
+     "/api/projects/{name}/studies/{study_id}/run/abort"
+    ],
+    [
+     "POST",
+     "/api/projects/{name}/studies/{study_id}/supply-architectures/abort"
+    ],
+    [
+     "POST",
+     "/api/projects/{name}/studies/{study_id}/system-type-map/abort"
+    ],
+    [
+     "POST",
+     "/api/results/business_case/abort"
+    ],
+    [
+     "POST",
+     "/api/results/coupling_loop/abort"
+    ],
+    [
+     "POST",
+     "/api/results/eh_study/abort"
+    ],
+    [
+     "POST",
+     "/api/results/fmea_sweep/abort"
+    ],
+    [
+     "POST",
+     "/api/results/front/abort"
+    ],
+    [
+     "POST",
+     "/api/results/frontier/abort"
+    ],
+    [
+     "POST",
+     "/api/results/investment_case/abort"
+    ],
+    [
+     "POST",
+     "/api/results/margin_loop/abort"
+    ],
+    [
+     "POST",
+     "/api/results/mc/abort"
+    ]
+   ],
+   "reason": "abortStudyAt(path): the abort path studyAbortTable gives a running study's key, before a project switch or delete"
+  },
+  {
+   "file": "utils/studyAbortTable.ts",
+   "call": "'/api'",
+   "routes": [],
+   "reason": "the abort table's api_prefix, kept equal to the backend's table, not a request"
+  }
+ ]
+}

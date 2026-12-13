@@ -177,6 +177,14 @@ def test_a_tool_refused_by_a_live_study_costs_no_undo_step(
     monkeypatch.setattr(network_undo, "push_undo_snapshot",
                         lambda: (exported.append(1), real_push())[1])
 
+    # template-e2e 59 (2): no study is live today (LIVE_NETWORK_STUDIES is
+    # empty); the gate and this snapshot skip stay wired, so the sweep is
+    # classified live here, in every module that reads the set.
+    from services import project_context, study_state
+
+    live = frozenset({"fmea_sweep"})
+    monkeypatch.setattr(project_context, "LIVE_NETWORK_STUDIES", live)
+    monkeypatch.setattr(study_state, "LIVE_NETWORK_STUDIES", live)
     with _LiveRecord(PyPSAService.get_solver_state(), "fmea_sweep"):
         frames = list(chat_service._dispatch_real_tool_call(
             chat_service.ChatSession(),

@@ -332,22 +332,16 @@ describe('GoalCard on a plant with no load', () => {
   })
 })
 
-// A1-FE (deferred spec 2026-09-28 §2.4): the VOLL "Let the assistant set it"
-// button is disabled with one plain sentence while an FMEA sweep runs.
-describe('GoalCard while a risk check runs (A1-FE)', () => {
-  const LIVE = 'A risk check is running: wait for it to finish or abort it before changing the network.'
-  it('the VOLL fix is disabled with the sentence while the sweep runs; enabled after', async () => {
+// template-e2e 59 (2), UX: the risk check runs on a copy, so the VOLL fix no
+// longer waits for it (the A1-FE gate is retired).
+describe('GoalCard while a risk check runs (gate retired)', () => {
+  it('the VOLL fix stays enabled while a sweep runs', async () => {
     vi.mocked(simulationApi.getSolverConfig).mockResolvedValue({ voll: 0 } as never)
     vi.mocked(resultsApi.getFmeaModes).mockResolvedValue({ per_mode: [], sweep_status: 'running' } as never)
-    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-    render(<QueryClientProvider client={client}><GoalCard /></QueryClientProvider>)
+    mount()
     const fix = await screen.findByTestId('hub-goal-voll-fix') as HTMLButtonElement
-    await waitFor(() => expect(fix.disabled).toBe(true))
-    expect(fix.title).toBe(LIVE)
-    await act(async () => {
-      client.setQueryData(nk('Demo', 'results', 'fmea_modes'), { per_mode: [], sweep_status: 'done' })
-    })
-    await waitFor(() => expect(fix.disabled).toBe(false))
+    expect(fix.disabled).toBe(false)
+    expect(screen.queryByTestId('hub-live-study-note')).toBeNull()
   })
 })
 

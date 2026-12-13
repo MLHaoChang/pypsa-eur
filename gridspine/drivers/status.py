@@ -22,6 +22,7 @@ boundary the backend calls, and it must not import an engine to answer "how
 far did this get".
 """
 import json
+import math
 import time
 from pathlib import Path
 
@@ -31,6 +32,12 @@ from gridspine.drivers.freshness import compare as _compare_inputs
 from gridspine.drivers.progress import PROGRESS_RECORD, PROGRESS_RUN
 from gridspine.drivers.year_study import REASON_SEP, STAGES
 from gridspine.schema.contracts import ContractError
+
+#: A live record whose `updated_at` is older than this belongs to a dead run.
+#: Its heartbeat (`drivers.progress.HEARTBEAT_S`) beats ten times in it; the
+#: writer and this reader share the host's clock. The solver releases the GIL
+#: while it solves (highspy), so a long solve does not stall the heartbeat.
+STALE_AFTER_S = 300.0
 
 #: The five states a stage can be in, in the order they appear in a run.
 STAGE_STATES = ("pending", "running", "done", "failed", "aborted")
@@ -70,12 +77,26 @@ def _n_selected(outdir: Path):
         return None
 
 
+def _is_progress_file(name: str) -> bool:
+    """The progress pair, or the temp file `Progress._write` leaves if a kill
+    lands mid-write (`<name>.<random>.tmp`): part of the pair, not an artifact."""
+    return name in (PROGRESS_RUN, PROGRESS_RECORD) or any(
+        name.startswith(base + ".") and name.endswith(".tmp")
+        for base in (PROGRESS_RUN, PROGRESS_RECORD)
+    )
+
+
 def _live_record(outdir: Path) -> dict:
     """The running run's live `progress.json`, or `{}`.
 
     `{}` when there is none, it is unreadable, or it belongs to another run: its
     nonce must match `progress.run`, which the current run wrote when it began
     (a timestamp compare would trust two clocks).
+
+    `{}` too when the run is dead: a hard kill skips the run's cleanup and
+    leaves a record with a matching nonce, but also stops its heartbeat, so a
+    record whose `updated_at` is missing, not a finite number, or further than
+    `STALE_AFTER_S` from now either way is not overlaid, and no elapsed time grows for a run that is gone (project-io 13).
     """
     try:
         body = json.loads((outdir / PROGRESS_RECORD).read_text())
@@ -83,6 +104,17 @@ def _live_record(outdir: Path) -> dict:
     except (OSError, ValueError):
         return {}
     if not isinstance(body, dict) or not run or body.get("run") != run:
+        return {}
+    beat = body.get("updated_at")
+    # A finite real number: a bool is not a time (GK A R4), NaN and inf are not
+    # a heartbeat. One further ahead than the bound is a clock step, not a beat.
+    if isinstance(beat, bool) or not isinstance(beat, (int, float)):
+        return {}
+    try:
+        beat = float(beat)  # an integer too large for a float overflows
+    except OverflowError:
+        return {}
+    if not math.isfinite(beat) or abs(time.time() - beat) > STALE_AFTER_S:
         return {}
     try:
         return {
@@ -141,9 +173,18 @@ def stage_status(outdir, inputs: dict | None = None) -> dict:
     # A directory with nothing in it has not started; one with any artifact has.
     # Without this the first stage would read `running` for a study that was
     # only ever created — the difference the UI shows as a queued job.
-    started = outdir.is_dir() and any(outdir.iterdir())
-
+    #
+    # The progress pair (`progress.run`, `progress.json`) is written as a run
+    # begins, so it counts as started only while the record is live: a run that
+    # just began reads `running`. A hard kill (project-io 13) leaves the pair
+    # behind with a stopped heartbeat; `_live_record` — the one test of
+    # liveness — then says it is dead, and the pair alone must not make the
+    # study read as started (project-io 14).
     live = _live_record(outdir)
+    started = outdir.is_dir() and (
+        bool(live) or any(not _is_progress_file(f.name) for f in outdir.iterdir())
+    )
+
     stages, blocked = {}, False
     for stage in STAGES:
         complete, done, total = signals[stage]

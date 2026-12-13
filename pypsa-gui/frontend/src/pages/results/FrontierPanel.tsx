@@ -53,17 +53,13 @@ export interface FrontierPayload {
   reserve_margin?: number | null
   voll_eur_per_mwh?: number
   targets_permyriad?: number[]
-  /** Phase 12e: whether the closing base re-solve put the user's plan back —
-   *  the engine has always computed something here and the route used to
-   *  discard it. Since the shipped-code review this means the re-solve ran
-   *  AND its termination condition is one the fleet can be read against, not
-   *  merely that nothing raised. */
+  /** template-e2e 59: the sweep solves a private copy, so there is no
+   *  closing re-solve and the user's network is never touched; the backend
+   *  reports True with `not_needed (private copy)`. */
   base_restored?: boolean | null
   /** Phase 12e (shipped-code review, findings 13 and S1): the solver's own
-   *  word on that closing re-solve, for the message. Whether the plan is back
-   *  is `base_restored` and is decided in the BACKEND — the frontend used to
-   *  re-derive it from this string, which is how the reading that
-   *  `SolverStatus.ok` means optimal got into two panels at once. */
+   *  word on the closing re-solve, kept for records written before the
+   *  private copy. */
   base_restore_status?: string | null
 }
 
@@ -224,7 +220,7 @@ export function FrontierPanel({ goalMwh }: {
                 onClick={() => abort.mutate()}
                 data-testid="frontier-abort"
                 className="inline-flex items-center gap-1 px-2 py-1 border border-border rounded text-[10px] text-muted hover:border-danger hover:text-danger"
-                title="Stops between targets — the solve already in flight finishes, the points swept so far are kept, and the closing restore still runs."
+                title="Stops between targets — the solve already in flight finishes, the points swept so far are kept. Your network is not touched."
               >
                 <Square size={9} /> Abort
               </button>
@@ -233,14 +229,6 @@ export function FrontierPanel({ goalMwh }: {
               <span className="text-[10px] text-warn" data-testid="frontier-aborted">
                 Stopped — these are the targets swept before you aborted, not
                 the whole frontier. The knee is the knee of what was swept.
-              </span>
-            )}
-            {payload?.base_restored === false && (
-              <span className="text-[10px] text-warn" data-testid="frontier-not-restored">
-                The closing re-solve did not restore your plan
-                {payload.base_restore_status
-                  ? ` (${payload.base_restore_status})` : ''} — the network is
-                on the last swept target. Re-run your solve.
               </span>
             )}
             {rows.length > 0 && (

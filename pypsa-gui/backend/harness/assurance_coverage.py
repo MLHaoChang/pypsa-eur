@@ -47,6 +47,14 @@ ADAPTERS: dict[str, dict[str, str]] = {
         "validity": "peak and mean of the complete summed load profile, every member source rechecked",
         "progress": "tool_result", "artifact": "none", "status": "checked",
     },
+    "import_preview_rows": {
+        "effects": "none",
+        "validity": (
+            "rows of the user's own stored model-import preview as the importer read them, "
+            "stored bytes rechecked; advice about them is interpretation"
+        ),
+        "progress": "tool_result", "artifact": "none", "status": "checked",
+    },
     "checked_input_effect": {
         "effects": "static input update", "validity": "operation contract and independent read-back",
         "progress": "operation outcome", "artifact": "none", "status": "checked",
@@ -112,6 +120,7 @@ CHECKED_TOOL_ADAPTERS = {
     "get_aggregate_load": "aggregate_load_evidence",
     "update_component": "checked_input_effect",
     "ui_open_panel": "navigation_ack",
+    "read_import_preview": "import_preview_rows",  # project-io 05 S3
 }
 
 EXPLICIT_TOOL_ADAPTERS = {"ask_user": "user_choice"}

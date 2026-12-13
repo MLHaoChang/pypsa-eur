@@ -113,7 +113,7 @@ export default function BackgroundHarmonicsRow() {
 }
 
 /** Guided's read-only line on the Site card: what is stored, and Edit › into the field drawer. */
-export function BackgroundHarmonicsSummary({ onEdit, liveStudy }: { onEdit: () => void; liveStudy: boolean }) {
+export function BackgroundHarmonicsSummary({ onEdit }: { onEdit: () => void }) {
   const project = useUIStore(s => s.currentProject) ?? ''
   const readOnly = useUIStore(s => s.readOnly)
   const stored = useQuery({ queryKey: KEY(project), queryFn: () => campusApi.backgroundHarmonics(project),
@@ -134,7 +134,7 @@ export function BackgroundHarmonicsSummary({ onEdit, liveStudy }: { onEdit: () =
         )}
       </span>
       {!readOnly && (
-        <button type="button" data-testid="hub-site-background-harmonics-edit" disabled={liveStudy} onClick={onEdit}
+        <button type="button" data-testid="hub-site-background-harmonics-edit" onClick={onEdit}
           className="shrink-0 text-[11px] text-text underline disabled:opacity-50">Edit ›</button>
       )}
     </li>

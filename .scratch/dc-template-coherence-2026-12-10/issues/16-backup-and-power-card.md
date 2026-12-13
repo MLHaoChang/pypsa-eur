@@ -3,7 +3,7 @@
 
 # One "Backup and power" card in §5 Assets & sizing
 
-Status: ready-for-agent
+Status: done
 Type: enhancement
 Model: Sonnet. Review: UX.
 Size: M

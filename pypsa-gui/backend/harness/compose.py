@@ -366,6 +366,16 @@ def _format_ui_context(ui_context: dict[str, Any] | None) -> str | None:
         for line in (scene_block or "").split("\n")[1:]:
             add("site 3d", line.lstrip("- "))
 
+    # project-io 05 S3: the model-import preview the user is asking about, by its
+    # sha only (checked as 64 lowercase hex); the rows come from read_import_preview.
+    from services.model_import_previews import valid_sha
+
+    preview = ui_context.get("model_import_preview")
+    if valid_sha(preview):
+        lines.append(f"  model import preview: {preview} (read it with read_import_preview)")
+    elif preview is not None:
+        logger.info("model_import_preview hint dropped: not a sha256")
+
     # Guided only (§6.2). An Expert context — `ui_mode: 'expert'` or no key —
     # adds nothing here, so its block is byte-identical to before P25.
     mode = ui_context.get("ui_mode")

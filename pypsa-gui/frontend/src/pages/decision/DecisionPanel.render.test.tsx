@@ -13,8 +13,9 @@ import { EXPERT_WARNING, ERROR_COPY } from '../../utils/decisionVocabulary'
 
 const authMode = vi.hoisted(() => ({ authEnabled: false }))
 vi.mock('../../auth/AuthModeProvider', () => ({ useAuthMode: () => authMode }))
-const switchToProject = vi.hoisted(() => vi.fn(async () => ({ status: 'switched' })))
-vi.mock('../../utils/projectActions', () => ({ switchToProject }))
+const switchToProject = vi.hoisted(() => vi.fn(async (..._a: unknown[]): Promise<unknown> => ({ status: 'switched' })))
+const stopRunningStudy = vi.hoisted(() => vi.fn(async () => ({ ok: true })))
+vi.mock('../../utils/projectActions', () => ({ switchToProject, stopRunningStudy }))
 const toastMock = vi.hoisted(() => Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn() }))
 vi.mock('react-hot-toast', () => ({ default: toastMock }))
 const uploadFile = vi.hoisted(() => vi.fn())
@@ -188,6 +189,25 @@ describe('the Expert view', () => {
     await waitFor(() => expect(switchToProject).toHaveBeenCalled())
     expect(useUIStore.getState().uiMode).toBe('guided')
     expect(useUIStore.getState().activeSlidePanel).toBe('decision')
+  })
+
+  it('a running study: its own sentence and "Abort and switch", which stops it and opens the fork (te 59 item 3)', async () => {
+    const message = 'A margin-loop study is running on “Base”. Wait for it to finish, or abort it, then switch.'
+    switchToProject.mockResolvedValueOnce({ status: 'busy-study', message, label: 'a margin-loop study' })
+    useUIStore.setState({ uiMode: 'guided', activeSlidePanel: 'decision', resultsTabRequest: null })
+    useDecisionStore.setState({ active: REF, view: 'verdict' })
+    renderPanel()
+    await screen.findByTestId('verdict-class')
+    const btn = screen.getByTestId('expert-view')
+    await waitFor(() => expect((btn as HTMLButtonElement).disabled).toBe(false))
+    fireEvent.click(btn)
+    fireEvent.click(screen.getByRole('button', { name: 'Open anyway' }))
+    expect(await screen.findByText(message)).toBeTruthy()
+    const fork = switchToProject.mock.calls[0][0]
+    fireEvent.click(screen.getByTestId('study-switch-abort'))
+    await waitFor(() => expect(useUIStore.getState().uiMode).toBe('expert'))
+    expect(stopRunningStudy).toHaveBeenCalledWith('switching')
+    expect(switchToProject).toHaveBeenLastCalledWith(fork, expect.anything())
   })
 })
 

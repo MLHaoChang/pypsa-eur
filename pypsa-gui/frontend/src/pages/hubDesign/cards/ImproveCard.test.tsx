@@ -14,7 +14,7 @@ import { HUB_DESIGN_INITIAL, useHubDesignStore } from '../hubDesignStore'
 import { actionLabel, actionText, actionTexts, askText, stressScenarioText } from '../delegate'
 import { DC_TEMPLATE, REPORT, review } from '../testFixtures'
 import { goal } from '../../../test/fixtures/reliabilityGoal'
-import { ImproveCard } from './ImproveCard'
+import { ImproveCard, RISK_CHECK_EDIT_NOTE } from './ImproveCard'
 import { nk } from '../../../utils/queryKeys'
 
 vi.mock('../../../api/simulation', async (importOriginal) => {
@@ -246,9 +246,8 @@ describe('ImproveCard follows the sweep it started (P26)', () => {
     expect(vi.mocked(resultsApi.getFmeaModes).mock.calls.length).toBeGreaterThanOrEqual(2)
   })
 
-  // P27b (A1-FE): the card now reads the modes ONCE through
-  // useLiveStudyRunning (to disable its buttons while a risk check runs), so
-  // "not called" became "read at most once and never polled".
+  // template-e2e 59 (2): the A1-FE gate's one read is retired with the gate,
+  // so with no sweep started here the modes are not read at all.
   it('no sweep started from here → the modes are not polled', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     try {
@@ -256,7 +255,7 @@ describe('ImproveCard follows the sweep it started (P26)', () => {
       mount()
       await screen.findByTestId('hub-improve-fmea')
       await act(async () => { await vi.advanceTimersByTimeAsync(10_000) })
-      expect(vi.mocked(resultsApi.getFmeaModes).mock.calls.length).toBeLessThanOrEqual(1)
+      expect(vi.mocked(resultsApi.getFmeaModes).mock.calls.length).toBe(0)
     } finally { vi.useRealTimers() }
   })
 })
@@ -324,30 +323,33 @@ describe('ImproveCard sweep follow-up (A5)', () => {
     const other = () => vi.mocked(resultsApi.getFmeaModes).mock.calls.length
     const at = other()
     await act(async () => { await vi.advanceTimersByTimeAsync(10_000) })
-    // At most the one read the live-study probe makes (A1-FE) — never a poll.
-    expect(other() - at).toBeLessThanOrEqual(1)
+    // No read at all: the live-study probe (A1-FE) is retired.
+    expect(other() - at).toBe(0)
   })
 })
 
-// A1-FE (deferred spec 2026-09-28 §2.4): each finding's "Let the assistant do
-// this" (and the card's footer one) is disabled with one plain sentence while
-// an FMEA sweep re-solves the live network; the backend would refuse the edit.
-describe('ImproveCard while a risk check runs (A1-FE)', () => {
-  const LIVE = 'A risk check is running: wait for it to finish or abort it before changing the network.'
-  it('buttons disabled with the sentence while the sweep runs; enabled after', async () => {
-    vi.mocked(resultsApi.getFmeaModes).mockResolvedValue({ per_mode: [], sweep_status: 'running' } as never)
+// template-e2e 59 (2), UX: the risk check runs on a copy, so nothing waits
+// for it (the A1-FE gate is retired). The one muted line sits with the running
+// check and says what an edit does to its result.
+describe('ImproveCard while a risk check runs (gate retired)', () => {
+  it('buttons stay enabled; one muted line while the check runs, gone after', async () => {
+    sweep.isSuccess = true
+    vi.mocked(resultsApi.getFmeaModes)
+      .mockResolvedValueOnce({ per_mode: [], sweep_status: 'running' } as never)
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     render(<QueryClientProvider client={client}><ImproveCard /></QueryClientProvider>)
+    const note = await screen.findByTestId('hub-improve-fmea-edit-note')
+    expect(note.textContent).toBe(RISK_CHECK_EDIT_NOTE)
+    expect(RISK_CHECK_EDIT_NOTE).toBe("An edit now puts this risk check's result out of date.")
+    expect(note.className).toContain('text-muted')
     const doBtn = await screen.findByTestId('hub-improve-do-certification_fail') as HTMLButtonElement
-    await waitFor(() => expect(doBtn.disabled).toBe(true))
-    expect(doBtn.title).toBe(LIVE)
-    expect((screen.getByTestId('hub-delegate-improve') as HTMLButtonElement).disabled).toBe(true)
-    expect(screen.getByTestId('hub-live-study-note').textContent).toBe(LIVE)
+    expect(doBtn.disabled).toBe(false)
+    expect((screen.getByTestId('hub-delegate-improve') as HTMLButtonElement).disabled).toBe(false)
+    expect(screen.queryByTestId('hub-live-study-note')).toBeNull()
     await act(async () => {
       client.setQueryData(nk('Demo', 'results', 'fmea_modes'), { per_mode: [], sweep_status: 'done' })
     })
-    await waitFor(() => expect(doBtn.disabled).toBe(false))
-    expect(screen.queryByTestId('hub-live-study-note')).toBeNull()
+    await waitFor(() => expect(screen.queryByTestId('hub-improve-fmea-edit-note')).toBeNull())
   })
 })
 

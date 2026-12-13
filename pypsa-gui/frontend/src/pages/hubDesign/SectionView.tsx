@@ -12,8 +12,7 @@ import { useUIStore } from '../../store/uiStore'
 import { AssumptionsCard, isAssumedItem } from './AssumptionsCard'
 import { CommercialCard } from './cards/CommercialCard'
 import { SectionHoldings } from './SectionHoldings'
-import { BackupInputs } from './cards/BackupInputs'
-import { DcBackupArchFields } from './cards/DcSetupFields'
+import { BackupAndPowerCard } from './cards/BackupAndPowerCard'
 import { DcCoolingPlantBlock } from './cards/DcCoolingPlant'
 import { useSizedAssets } from './useHubData'
 import { ExpertOnlyLines } from './ExpertOnlyLines'
@@ -190,8 +189,7 @@ export function GenericSectionCard({ id }: { id: FlowSectionId }) {
       <SectionHoldings id={id} holds={s?.holds} total={s?.holds_total} pending={isPending} failed={isError}
         deferred={flow?.deferred === true} sized={sized} />
       {id === 'profiles' && <TimeBaseFidelity mode="guided" />}
-      {id === 'assets' && <BackupInputs />}
-      {id === 'assets' && <DcBackupArchFields />}
+      {id === 'assets' && <BackupAndPowerCard />}
       {id === 'assets' && <DcCoolingPlantBlock />}
       <div>
         <button type="button" data-testid={`section-open-expert-${id}`} onClick={() => openSectionInExpert(id)}

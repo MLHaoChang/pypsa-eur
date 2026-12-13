@@ -20,6 +20,7 @@ import { CAMPUS_KEY } from '../CampusElectricalPanel'
 import { ISLAND_KEY, ISLAND_REPORT_KEY, IslandReportView } from '../CampusIslandSection'
 import CampusIslandCutsSection from '../CampusIslandCutsSection'
 import CampusIslandGfmSection from '../CampusIslandGfmSection'
+import CampusControlStrategySection from '../CampusControlStrategySection'
 
 /** Next from the Control results (§3.3 A): Reliability when it is in scope, else Hand-off. */
 function ControlNext() {
@@ -138,6 +139,7 @@ export function GridFormingTab() {
         <Provenance at={gfm.data.recommended_at} stale={false} testId="grid-forming-from" />
       )}
       <p className="text-[11px] text-muted" data-testid="grid-forming-label">Heuristic screening, not a certificate.</p>
+      <CampusControlStrategySection name={name} />
       <CampusIslandGfmSection name={name} />
       <ControlNext />
     </div>
