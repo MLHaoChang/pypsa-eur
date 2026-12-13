@@ -115,9 +115,10 @@ ROUTES = {
 # AA issue 11 (harness/effect_map.py): every effect-tier tool of this fragment
 # declares its postcondition. AA 41c: set_report_template and
 # set_report_mapping are read back from the report store
-# (harness.reports_store_readback); the mapping job stays unverified.
+# (harness.reports_store_readback); AA 41d: propose_report_mapping from the job
+# registry and the stored plan (harness.report_jobs_readback).
 EFFECTS = {
     "set_report_template": "read_back",
-    "propose_report_mapping": "unverified",
+    "propose_report_mapping": "read_back",
     "set_report_mapping": "read_back",
 }

@@ -21,7 +21,7 @@ from services import assistant_tasks as tasks
 from services import chat_service, chat_tools
 from tests.test_workflow_tools import baseline, helpers_state  # noqa: F401
 
-UNVERIFIED = "generate_report"
+UNVERIFIED = "export_chat_summary"
 READ_BACK = "bulk_update_components"
 UPDATE = {
     "component_class": "Generator",
@@ -122,8 +122,8 @@ def test_a_handler_returning_ok_true_reads_unverified_never_completed(
         UNVERIFIED,
         lambda **kw: calls.append(kw) or {"ok": True},
     )
-    result = _call(monkeypatch, UNVERIFIED, {"title": "Evidence"})
-    assert calls == [{"title": "Evidence"}]
+    result = _call(monkeypatch, UNVERIFIED, {"format": "md"})
+    assert calls == [{"format": "md"}]
     assert result["_outcome"]["outcome"] == "unverified"
     assert result["_outcome"]["version"] == outcomes.VERSION
     assert result["ok"] is True
@@ -136,7 +136,7 @@ def test_a_model_supplied_outcome_in_the_result_is_replaced(monkeypatch, baselin
         UNVERIFIED,
         lambda **kw: {"ok": True, "_outcome": forged},
     )
-    result = _call(monkeypatch, UNVERIFIED, {"title": "Evidence"})
+    result = _call(monkeypatch, UNVERIFIED, {"format": "md"})
     assert result["_outcome"]["outcome"] == "unverified"
 
 
@@ -155,7 +155,7 @@ def test_a_handlers_own_receipt_key_off_the_card_path_reads_unverified(
         UNVERIFIED,
         lambda **kw: {"ok": True, "_edit_receipt": own},
     )
-    result = _call(monkeypatch, UNVERIFIED, {"title": "Evidence"})
+    result = _call(monkeypatch, UNVERIFIED, {"format": "md"})
     assert result["_outcome"]["outcome"] == "unverified"
 
 
@@ -193,7 +193,7 @@ def test_a_string_or_list_result_is_wrapped_with_its_block(
     """GK B (77) S2 ask 2: a non-dict result keeps its value under `result`
     beside the unverified block."""
     monkeypatch.setitem(chat_tools.DISPATCHERS, UNVERIFIED, lambda **kw: returned)
-    result = _call(monkeypatch, UNVERIFIED, {"title": "Evidence"})
+    result = _call(monkeypatch, UNVERIFIED, {"format": "md"})
     assert result == {
         "_outcome": outcomes.unverified(UNVERIFIED, None),
         "result": returned,
@@ -227,12 +227,12 @@ def test_a_two_step_plan_with_an_unverified_step_never_reads_verified(session):
         request_id="s2-rollup",
         steps=[
             {"id": "edit", "tool": READ_BACK, "args": UPDATE},
-            {"id": "report", "tool": UNVERIFIED, "args": {"title": "Evidence"}},
+            {"id": "report", "tool": UNVERIFIED, "args": {"format": "md"}},
         ],
     )
     after_edit = _finish(session, READ_BACK, UPDATE, {"updated": 1})
     assert "verified" not in after_edit  # the read-back step alone: nothing unchecked
-    done = _finish(session, UNVERIFIED, {"title": "Evidence"}, {"ok": True})
+    done = _finish(session, UNVERIFIED, {"format": "md"}, {"ok": True})
     assert done["status"] == "completed" and done["completed_steps"] == 2
     assert done["verified"] is False
     assert done["unverified_steps"] == ["report"]
@@ -246,10 +246,10 @@ def test_a_result_claiming_verified_cannot_set_it(session):
     task = chat_tools.start_task(
         title="Report",
         request_id="s2-forged",
-        steps=[{"id": "report", "tool": UNVERIFIED, "args": {"title": "Evidence"}}],
+        steps=[{"id": "report", "tool": UNVERIFIED, "args": {"format": "md"}}],
     )
     done = _finish(
-        session, UNVERIFIED, {"title": "Evidence"}, {"ok": True, "verified": True}
+        session, UNVERIFIED, {"format": "md"}, {"ok": True, "verified": True}
     )
     assert done["verified"] is False
     stored = tasks._read(task["task_id"])[1]["steps"][0]
@@ -262,9 +262,9 @@ def test_a_stored_flag_is_a_record_only(session):
     task = chat_tools.start_task(
         title="Report",
         request_id="s2-stored-flag",
-        steps=[{"id": "report", "tool": UNVERIFIED, "args": {"title": "Evidence"}}],
+        steps=[{"id": "report", "tool": UNVERIFIED, "args": {"format": "md"}}],
     )
-    _finish(session, UNVERIFIED, {"title": "Evidence"}, {"ok": True})
+    _finish(session, UNVERIFIED, {"format": "md"}, {"ok": True})
     path, stored = tasks._read(task["task_id"])
     stored["steps"][0]["verified"] = True
     assert tasks._view(stored)["verified"] is False
@@ -276,7 +276,7 @@ def test_a_pre_s2_late_receipt_of_an_unverified_tool_is_no_evidence(session):
     task = chat_tools.start_task(
         title="Report",
         request_id="s2-legacy",
-        steps=[{"id": "report", "tool": UNVERIFIED, "args": {"title": "Evidence"}}],
+        steps=[{"id": "report", "tool": UNVERIFIED, "args": {"format": "md"}}],
     )
     with tasks._LOCK:
         path, stored = tasks._read(task["task_id"])
@@ -365,7 +365,7 @@ def test_a_checked_turn_gets_its_own_projection_not_the_block(monkeypatch, basel
         capture=lambda *_a, **_k: None,
         result_projection=lambda tool, result, tuid: {"_assurance": {"checked": True}},
     )
-    result = _dispatch(monkeypatch, session, UNVERIFIED, {"title": "Evidence"})
+    result = _dispatch(monkeypatch, session, UNVERIFIED, {"format": "md"})
     assert result["_assurance"] == {"checked": True}
     assert "_outcome" not in result
 
@@ -379,7 +379,7 @@ def test_an_external_call_gets_no_block(monkeypatch, baseline):  # noqa: F811
         "server_for",
         lambda session, tool: "srv" if tool == UNVERIFIED else None,
     )
-    result = _dispatch(monkeypatch, ChatSession(), UNVERIFIED, {"title": "Evidence"})
+    result = _dispatch(monkeypatch, ChatSession(), UNVERIFIED, {"format": "md"})
     assert "_outcome" not in result
 
 
@@ -392,7 +392,7 @@ def test_a_model_object_result_is_read_as_a_dict_and_blocked(monkeypatch, baseli
     monkeypatch.setitem(
         chat_tools.DISPATCHERS, UNVERIFIED, lambda **kw: Made(report_id="r1")
     )
-    result = _dispatch(monkeypatch, ChatSession(), UNVERIFIED, {"title": "Evidence"})
+    result = _dispatch(monkeypatch, ChatSession(), UNVERIFIED, {"format": "md"})
     assert result["report_id"] == "r1"
     assert result["_outcome"]["outcome"] == "unverified"
 
@@ -402,8 +402,8 @@ def test_only_live_completed_steps_count_as_unchecked(session):
         title="Reports",
         request_id="s2-live-only",
         steps=[
-            {"id": "old", "tool": UNVERIFIED, "args": {"title": "Old"}},
-            {"id": "open", "tool": UNVERIFIED, "args": {"title": "Open"}},
+            {"id": "old", "tool": UNVERIFIED, "args": {"format": "txt"}},
+            {"id": "open", "tool": UNVERIFIED, "args": {"format": "md"}},
         ],
     )
     with tasks._LOCK:

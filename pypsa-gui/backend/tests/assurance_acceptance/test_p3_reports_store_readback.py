@@ -40,7 +40,7 @@ def test_the_report_store_tools_are_exactly_these_and_verified():
     for tool in TOOLS:
         assert effect_map.EFFECTS[tool] == "read_back", tool
         assert tool in outcomes.WRITE_TOOLS
-    assert effect_map.EFFECTS["propose_report_mapping"] == "unverified"
+    assert effect_map.EFFECTS["propose_report_mapping"] == "read_back"  # AA 41d
 
 
 def _fn(tool):
