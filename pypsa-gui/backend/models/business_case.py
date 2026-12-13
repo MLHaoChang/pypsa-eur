@@ -84,7 +84,7 @@ Unit = Literal[
     "GPU_h",
     "kW_month",
     "kW_year",
-    "MW",  # capex only, typed: a capacity priced per MW (GK B BC 07 Q2, P5)
+    "MW",  # capex only, typed or linked: a capacity priced per MW (GK B BC 07 Q2, P5; 19b)
     "MW_year",
     "unit",
     "unit_month",
@@ -96,7 +96,8 @@ Unit = Literal[
 def allowed_units(kind: str, source: str, output_units=()) -> tuple[str, ...]:
     """The units a line of `kind` may take from its quantity `source` (spec §4 "Units by
     source"): a share takes `share`; a linked line the units its output offers; a typed
-    line any but `share`, with `lump` capex only and `MW` typed capex only. The options
+    line any but `share`, with `lump` capex only and `MW` capex only (typed, or linked to
+    an output in MW, 19b). The options
     route and `_line_refusals`' `unit_not_allowed` both read this (GK B O1)."""
     if source == "share_of":
         return ("share",)
@@ -106,7 +107,7 @@ def allowed_units(kind: str, source: str, output_units=()) -> tuple[str, ...]:
         for u in pool
         if u != "share"
         and (u != "lump" or kind == "capex")
-        and (u != "MW" or (kind == "capex" and source == "typed"))
+        and (u != "MW" or (kind == "capex" and source in ("typed", "linked")))
     )
 
 

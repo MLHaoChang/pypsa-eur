@@ -110,17 +110,20 @@ async function openResultsTab(ctx, group, label) {
 }
 
 /** DEMO values for the business-case journey only (owner decision DCBC-REV-PRICE-1): illustrative, never a
- *  preset, fixture or template value. The revenue price is the one cell a user types; the cost cells are typed only
- *  while the preset leaves them empty (coherence 19b fills them), so the journey reaches an NPV either way. */
+ *  preset, fixture or template value. The revenue price is the one cell a user types: the preset fills every cost
+ *  cell (coherence 19b), and the journey asserts each one before it types anything. */
 const DEMO = {
   revenue: { 'GPU-hours': 2.75 },  // DEMO price per GPU-hour, inside the preset's public hint range
-  empty: {  // DEMO cost cells, typed only when empty
-    'Quantity, Facility, shell and M&E': 10,
-    'Quantity, IT hardware': 6000,
-    'Price, IT hardware': 30000,
-    'Price, Staff': 8,
-    'Price, Network and bandwidth': 4,
+}
+
+/** The cost cells the GPU-cloud preset fills (coherence 19b, GK B (96) C9), each with its own locator: the two
+ *  quantities linked to the site's IT load, and the prices from the defaults pack. */
+const FILLED = {
+  linked: {
+    'Quantity from, Facility, shell and M&E': 'linked:it_mw_added@1',
+    'Quantity from, IT hardware': 'linked:gpus_added@1',
   },
+  priced: ['Price, IT hardware'],
 }
 
 /** The investment case from Results > Commercial & finance, then the business case: apply the GPU-cloud preset,
@@ -147,11 +150,14 @@ async function investmentAndBusinessCase(ctx) {
     assert.ok(Number(await page.getByLabel('kW per GPU').inputValue()) > 0, 'the preset left kW per GPU empty')
   })
   await L.step(ctx, 'Business case: type the DEMO revenue price, save, run, and the project NPV shows', async () => {
-    for (const [line, price] of Object.entries(DEMO.revenue)) await page.getByLabel(`Price, ${line}`).fill(String(price))
-    for (const [label, v] of Object.entries(DEMO.empty)) {
-      const cell = page.getByLabel(label, { exact: true })
-      if ((await cell.count()) && !(await cell.inputValue())) await cell.fill(String(v))
+    for (const [label, source] of Object.entries(FILLED.linked)) {
+      assert.equal(await page.getByLabel(label, { exact: true }).inputValue(), source, `${label}: not linked`)
     }
+    for (const label of FILLED.priced) {
+      const v = Number((await page.getByLabel(label, { exact: true }).inputValue()).replace(/[^\d.]/g, ''))
+      assert.ok(v > 0, `${label}: the preset left it empty`)
+    }
+    for (const [line, price] of Object.entries(DEMO.revenue)) await page.getByLabel(`Price, ${line}`).fill(String(price))
     await page.getByRole('button', { name: 'Save the lines' }).click()
     await page.getByText('Lines saved.').waitFor({ timeout: 30000 })
     await page.getByTestId('bc-run-button').click()

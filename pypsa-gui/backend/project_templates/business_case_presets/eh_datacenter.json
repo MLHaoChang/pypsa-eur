@@ -1,7 +1,7 @@
 {
   "id": "eh_datacenter",
   "version": "1",
-  "pack": "generic_defaults@2026-11-10:sha256:e228b001de2d80f1d1e01e8488b271a9de0bc12cb89bac2247a4592b6e0ce67e",
+  "pack": "generic_defaults@2026-12-13:sha256:5358a9834444211515fc5e40a19d9ac0a50d57b5e85b986a0ec155b2cc2298a3",
   "templates": [
     "eh_datacenter",
     "eh_datacenter_staged"
@@ -47,8 +47,9 @@
           "kind": "capex",
           "category": "facility",
           "unit": "MW",
+          "quantity_source": "linked:it_mw_added@1",
           "escalation": "capex",
-          "note": "Quantity: MW of IT per COD phase. Price per MW of IT, excluding IT hardware (pack default, assumed).",
+          "note": "Quantity: the MW of IT each COD phase adds, from the site's IT load. Price per MW of IT, excluding IT hardware (pack default, assumed).",
           "default_keys": {
             "price": "dc-business-case.facility.overnight",
             "life_years": "dc-business-case.facility.lifetime"
@@ -63,12 +64,15 @@
           "kind": "capex",
           "category": "it_hardware",
           "unit": "unit",
+          "quantity_source": "linked:gpus_added@1",
           "escalation": "capex",
-          "note": "A lump per GPU or per MW IT. Set refresh_years to replace at end of life.",
+          "note": "Quantity: the GPUs each COD phase adds, its IT MW divided by kW per GPU. Price per GPU (pack default, assumed). Set refresh_years to replace at end of life.",
           "default_keys": {
+            "price": "dc-business-case.it_hardware.overnight",
             "life_years": "dc-business-case.it_hardware.lifetime"
           },
           "default_units": {
+            "price": "EUR/unit",
             "life_years": "years"
           }
         },

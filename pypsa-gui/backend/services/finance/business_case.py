@@ -57,6 +57,7 @@ from models.business_case import (
     takes_derating,
 )
 from services.business_case.linked_outputs import (
+    ADDITION_KINDS,
     LostProductionMap,
     NotEvaluated,
     Series,
@@ -163,8 +164,9 @@ VOLUME_KINDS = frozenset(
         "contracted_it_kw",
     }
 )
-#: Installed capacity is not volume: lease-up never scales it.
-FIXED_KINDS = frozenset({"capacity"})
+#: Installed capacity is not volume: lease-up never scales it, nor the IT capacity and
+#: GPUs a capex line buys (19b).
+FIXED_KINDS = frozenset({"capacity", "it_mw_added", "gpus_added"})
 #: Exported energy is generation-side: lower served load need not lower it (as the
 #: `energy_export` row), so a lease-up refuses a line on it.
 UNDETERMINED_KINDS = frozenset({"export"})
@@ -681,34 +683,40 @@ def build_business_case(
                     _to_base(None if b is None else share * b, first, base, r_capex)
                 )
         else:
-            q, pc = _quantity(ln, first, outputs), ln.cell("price", first)
-            v = None if q is None or pc.value is None else q * pc.value
-            v = _finite(
-                _to_base(
-                    v, (ln.money_year or base) if pc.escalates else first, base, r_capex
+            landed = []
+            for name, at in _landings(ln, outputs.get(ln.name), first, last):
+                q, pc = _quantity(ln, at, outputs), ln.cell("price", at)
+                v = None if q is None or pc.value is None else q * pc.value
+                v = _finite(
+                    _to_base(
+                        v,
+                        (ln.money_year or base) if pc.escalates else at,
+                        base,
+                        r_capex,
+                    )
                 )
+                landed.append((name, at, v))
+            taken = {a.name for a in assets} | {x.name for x in lines if x is not ln}
+            for name, at, v in landed[1:]:
+                if name in taken:
+                    # A later landing's own name meets an asset or line (C2's rule).
+                    i = next(j for j, x in enumerate(lines) if x is ln)
+                    raise NameDuplicate(f"lines[{i}].name")
+            for name, at, v in landed:
+                _book(ln, name, at, v, last, assets, dep, cod, rep, ic_case, tl)
+            # The line's total for the shares that read it; any landing withheld reads
+            # not available, never a partial sum (GK B2 (5) S1).
+            vals = [v for _n, _a, v in landed]
+            overnight[ln.name] = (
+                None
+                if None in vals
+                else vals[0]
+                if len(vals) == 1
+                else _finite(sum(vals))
             )
+            continue
         overnight[ln.name] = v
-        # The life values the terminal only (walk 03 case B); the refresh years, never
-        # the life, replace the line, so `lifetime_years` stays infinite.
-        assets.append(
-            AssetFinance(
-                ln.name, SOURCE, v, math.inf, terminal_lifetime_years=ln.life_years
-            )
-        )
-        dep[ln.name] = _depreciation_class(ln)
-        if first > tl.cod_year:
-            # A later stage (P5). With staged CODs every other asset states the case COD,
-            # as `cod_year_of` already reads it, so the earliest COD stays the case's.
-            for a in assets[:-1]:
-                cod.setdefault(a.name, ic_case.cod)
-            cod[ln.name] = _cod_in(ic_case.cod, first)
-        # A typed 0 buys nothing, so nothing is refreshed (no zero entry; C3).
-        if ln.refresh_years and v:
-            k = 1
-            while (y := first + math.floor(k * ln.refresh_years + 1e-9)) <= last:
-                rep.append((y, ln.name, v))
-                k += 1
+        _book(ln, ln.name, first, v, last, assets, dep, cod, rep, ic_case, tl)
 
     # Shares (G6, one level: their bases are never shares, `require_runnable`).
     for ln in lines:
@@ -751,6 +759,53 @@ def build_business_case(
     )
 
 
+def _landings(ln: LineItem, out, first: int, last: int) -> list[tuple[str, int]]:
+    """(asset name, year) of each addition a capex line books (19b C4). A line linked to
+    an addition output on a multi-period solve books each period's addition in the year
+    it lands: the period's first year, or the line's first year for a period already
+    running then; a period outside the line's span books nothing, and a later period
+    that adds nothing buys nothing. The first landing keeps the line's name; a later one
+    is `<name> (<year>)`. Every other line books once in its first year."""
+    if (
+        ln.source != "linked"
+        or _output_id(ln).split(".", 1)[0] not in ADDITION_KINDS
+        or not isinstance(out, Series)
+        or None in out.per_period
+    ):
+        return [(ln.name, first)]
+    at = []
+    for p in sorted(out.per_period):
+        if p > last or p + out.years.get(p, 1.0) <= first:
+            continue
+        y = max(int(p), first)
+        if at and not out.per_period[p]:
+            continue
+        at.append((ln.name if not at else f"{ln.name} ({y})", y))
+    return at or [(ln.name, first)]
+
+
+def _book(ln, name, at, v, last, assets, dep, cod, rep, ic_case, tl) -> None:
+    """One capex asset of line `ln`, bought in year `at` for `v` (base money)."""
+    # The life values the terminal only (walk 03 case B); the refresh years, never
+    # the life, replace the line, so `lifetime_years` stays infinite.
+    assets.append(
+        AssetFinance(name, SOURCE, v, math.inf, terminal_lifetime_years=ln.life_years)
+    )
+    dep[name] = _depreciation_class(ln)
+    if at > tl.cod_year:
+        # A later stage (P5). With staged CODs every other asset states the case COD,
+        # as `cod_year_of` already reads it, so the earliest COD stays the case's.
+        for a in assets[:-1]:
+            cod.setdefault(a.name, ic_case.cod)
+        cod[name] = _cod_in(ic_case.cod, at)
+    # A typed 0 buys nothing, so nothing is refreshed (no zero entry; C3).
+    if ln.refresh_years and v:
+        k = 1
+        while (y := at + math.floor(k * ln.refresh_years + 1e-9)) <= last:
+            rep.append((y, name, v))
+            k += 1
+
+
 def _cod_in(cod: date, year: int) -> date:
     try:
         return cod.replace(year=year)
@@ -769,6 +824,8 @@ def _bound(out) -> dict | None:
             "derived": out.derived,
             "per_period": sorted([str(k), v] for k, v in out.per_period.items()),
             "years": sorted([str(k), v] for k, v in out.years.items()),
+            # Only a series read with a parameter (19b C6), so every other digest stays.
+            **({"params": [list(x) for x in out.params]} if out.params else {}),
         }
     if isinstance(out, NotEvaluated):
         return {"id": out.output_id, "not_evaluated": out.reason}

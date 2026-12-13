@@ -289,7 +289,9 @@ def test_the_result_names_what_to_ask_and_each_default_compactly(bc, template):
         (a.get("line") or a.get("setting"), a.get("column")) for a in result["to_ask"]
     }
     assert ("GPU-hours", "price") in asks and ("kw_per_gpu", None) not in asks
-    assert ("IT hardware", "price") in asks and ("IT hardware", "quantity") in asks
+    # The IT hardware count is linked to the IT load (19b); its price is asked here
+    # because this case is in USD and the pack row in EUR (never converted).
+    assert ("IT hardware", "price") in asks and ("IT hardware", "quantity") not in asks
     assert ("Insurance", "share") not in asks  # a default is offered, never asked
     assert result["assumed_total"] == len(result["assumed"]) >= 4
     kw = [a for a in result["assumed"] if a.startswith("kW per GPU")]
@@ -350,14 +352,15 @@ def test_keep_all_leaves_each_default_assumed(bc, template):
 def test_a_two_cell_set_changes_exactly_those_cells(bc, template):
     chat_tools.apply_business_case_preset(_digest(), variant="gpu_cloud")
     before = _config()
-    tid = _say(bc, "2.5 USD/GPU_h; we buy 1000 units of IT hardware.")
+    tid = _say(bc, "2.5 USD/GPU_h; staff cost 4 USD/kW_month.")
     out = preset_card = edit_card.preview(
         "set_business_case_lines",
         {
             "if_match": _digest(),
-            "set": {"GPU-hours": {"price": 2.5}, "IT hardware": {"quantity": 1000}},
+            "set": {"GPU-hours": {"price": 2.5}, "Staff": {"price": 4}},
             "citations": [
-                _cite(tid, "2.5 USD/GPU_h", line="GPU-hours", unit="USD/GPU_h")
+                _cite(tid, "2.5 USD/GPU_h", line="GPU-hours", unit="USD/GPU_h"),
+                _cite(tid, "4 USD/kW_month", line="Staff", unit="USD/kW_month"),
             ],
         },
     )
@@ -366,16 +369,20 @@ def test_a_two_cell_set_changes_exactly_those_cells(bc, template):
     }
     assert changed == {
         ("GPU-hours", "GPU-hours · Price"),
-        ("IT hardware", "IT hardware · Quantity"),
+        ("Staff", "Staff · Price"),
     }, preset_card["rows"]
     assert not any(r["change"] == "removed" for r in out["rows"])
     chat_tools.set_business_case_lines(
         _digest(),
-        set={"GPU-hours": {"price": 2.5}, "IT hardware": {"quantity": 1000}},
-        citations=[_cite(tid, "2.5 USD/GPU_h", line="GPU-hours", unit="USD/GPU_h")],
+        set={"GPU-hours": {"price": 2.5}, "Staff": {"price": 4}},
+        citations=[
+            _cite(tid, "2.5 USD/GPU_h", line="GPU-hours", unit="USD/GPU_h"),
+            _cite(tid, "4 USD/kW_month", line="Staff", unit="USD/kW_month"),
+        ],
     )
     before["inputs"]["lines"][0]["price"] = 2.5
-    before["inputs"]["lines"][2]["quantity"] = 1000.0
+    # The IT hardware count is linked (19b), so the second cell is another price.
+    before["inputs"]["lines"][3]["price"] = 4.0
     assert _config() == before
 
 
@@ -503,7 +510,7 @@ def test_each_bad_set_is_a_typed_refusal_and_writes_nothing(
 def test_a_set_card_binds_its_values_and_its_digest(bc, template):
     # GK B F2: the card digest covers each row's new value.
     chat_tools.apply_business_case_preset(_digest(), variant="gpu_cloud")
-    tid = _say(bc, "2.5 USD/GPU_h, or maybe 3 USD/GPU_h.")
+    tid = _say(bc, "2.5 USD/GPU_h, or maybe 3 USD/GPU_h. Staff cost 4 USD/kW_month.")
     words = {2.5: "2.5 USD/GPU_h", 3.0: "3 USD/GPU_h"}
 
     def args(price, if_match=None):
@@ -522,7 +529,9 @@ def test_a_set_card_binds_its_values_and_its_digest(bc, template):
     # to another line leaves it valid, and the call's own if_match is then stale.
     stale = _digest()
     chat_tools.set_business_case_lines(
-        _digest(), set={"IT hardware": {"quantity": 1000}}
+        _digest(),
+        set={"Staff": {"price": 4}},
+        citations=[_cite(tid, "4 USD/kW_month", line="Staff", unit="USD/kW_month")],
     )
     assert _digest() != stale
     d = _refused(edit_card.require_current, tool, args(2.5, stale), card)
