@@ -198,7 +198,7 @@
           "category": "facility",
           "unit": "MW",
           "escalation": "capex",
-          "note": "Quantity: MW of IT per COD phase. Price per MW of IT, excluding IT hardware (pack default, assumed).",
+          "note": "Quantity: the MW of IT each build phase adds. Price per MW of IT, excluding IT hardware (pack default, assumed).",
           "default_keys": {
             "price": "dc-business-case.facility.overnight",
             "life_years": "dc-business-case.facility.lifetime"
