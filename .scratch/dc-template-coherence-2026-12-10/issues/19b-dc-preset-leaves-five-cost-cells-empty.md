@@ -3,9 +3,9 @@
 
 # 19b The data-centre preset leaves five cost cells empty
 
-Status: needs-triage
+Status: ready-for-agent
 Blocked by: none
-Owner decisions: DCBC-REV-PRICE-1 (the user types only the revenue prices), DCBC-SCOPE-1; the owner's answer to the 19 scope question (option 1: split this out of 19).
+Owner decisions: DCBC-REV-PRICE-1 (the user types only the revenue prices), DCBC-SCOPE-1; COH19-SPLIT-1 (split out of 19; 19 stays open until this lands).
 Source: issue 19 AC3, split off after #2634 (2026-12-12).
 
 ## Problem
