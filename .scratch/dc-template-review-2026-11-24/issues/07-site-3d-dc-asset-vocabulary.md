@@ -3,7 +3,7 @@
 
 # 07 The 3D site has no data-centre plant: cooling, substation, MV switchgear, phases
 
-Status: ready-for-agent
+Status: done
 Model: claude-sonnet-5-5
 Review: UX
 Blocked by: none
