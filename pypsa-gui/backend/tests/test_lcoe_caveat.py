@@ -7,7 +7,9 @@ import pytest
 
 from services.results.lcoe_caveat import (
     LCOE_CAVEAT_BOUND_EUR_PER_MWH,
+    RARELY_RUNS_SHARE,
     backup_mw,
+    backup_run_share,
     critical_share,
     lcoe_caveat,
 )
@@ -134,3 +136,87 @@ def test_a_fuel_price_series_makes_a_genset_costed():
     assert backup_mw(net({"d1": [0.0, 90.0], "g1": [0.0, 0.0]})) == 2.0
     assert backup_mw(net({"d1": [0.0, 0.0], "g1": [0.0, float("nan")]})) == 0.0
     assert backup_mw(net({})) == 0.0
+
+
+# TE52-RARE-1 (owner, 2026-12-13): "rarely runs" means the costed gensets produce power
+# in under 5 % of solved hours, snapshot-weighted.
+RARELY = f"{CAUSE}, which runs in under 5% of hours"
+
+
+def _dispatched(p, weights=None, *, costed=True):
+    """A hospital design with one diesel genset (costed or free) and a grid link,
+    dispatched as `p` (MW per snapshot) under `weights` (default 1 each)."""
+    from types import SimpleNamespace
+
+    cost = [] if costed else [0.0, 0.0]
+    n = _Net([["diesel", 2.0, 2.0, *cost], ["grid", 50.0, 50.0]])
+    n.generators.index = ["d1", "grid"]
+    snaps = pd.RangeIndex(len(p))
+    n.generators_t = SimpleNamespace(
+        p=pd.DataFrame({"d1": p, "grid": [10.0] * len(p)}, index=snaps)
+    )
+    if weights is not None:
+        n.snapshot_weightings = pd.DataFrame(
+            {"objective": weights, "generators": weights}, index=snaps
+        )
+    return n
+
+
+def _runs_in(k, of=1000):
+    return _dispatched([1.0] * k + [0.0] * (of - k))
+
+
+def test_the_threshold_is_the_owners():
+    assert RARELY_RUNS_SHARE == 0.05
+
+
+@pytest.mark.parametrize("k, rarely", [(49, True), (50, False), (51, False)])
+def test_rarely_runs_means_under_five_percent_of_hours(k, rarely):
+    n = _runs_in(k)
+    assert backup_run_share(n) == pytest.approx(k / 1000)
+    words = lcoe_caveat(413.0, "EUR/MWh", template=HOSPITAL, n=n)
+    if rarely:
+        assert words == f"Above €{NBSP}300/MWh, high for a hospital: {RARELY}."
+    else:
+        assert words == f"Above €{NBSP}300/MWh, high for a hospital: {CAUSE}."
+
+
+def test_snapshot_weights_decide_the_share():
+    # 1 running snapshot of 10 (10 % unweighted), but it weighs 1 h against 9 x 3 h.
+    light = _dispatched([1.0] + [0.0] * 9, [1.0] + [3.0] * 9)
+    assert backup_run_share(light) == pytest.approx(1 / 28)
+    assert RARELY in lcoe_caveat(413.0, "EUR/MWh", template=HOSPITAL, n=light)
+    # 1 running snapshot of 30 (3.3 % unweighted), but it weighs 2 h against 29 x 1 h.
+    heavy = _dispatched([1.0] + [0.0] * 29, [2.0] + [1.0] * 29)
+    assert backup_run_share(heavy) == pytest.approx(2 / 31)
+    assert "under 5%" not in lcoe_caveat(413.0, "EUR/MWh", template=HOSPITAL, n=heavy)
+
+
+def test_generator_weights_are_read_before_objective_weights():
+    n = _dispatched([1.0] + [0.0] * 9)
+    n.snapshot_weightings = pd.DataFrame(
+        {"objective": [1.0] * 10, "generators": [9.0] + [1.0] * 9}
+    )
+    assert backup_run_share(n) == pytest.approx(9 / 18)
+
+
+def test_output_below_one_kilowatt_is_not_running():
+    assert backup_run_share(_dispatched([0.0005, 0.0, 0.0])) == 0.0
+    assert backup_run_share(_dispatched([0.002, 0.0, 0.0])) == pytest.approx(1 / 3)
+
+
+def test_unsolved_snapshots_are_left_out():
+    n = _dispatched([1.0, 0.0, float("nan"), float("nan")])
+    assert backup_run_share(n) == pytest.approx(1 / 2)
+
+
+def test_without_dispatch_nothing_is_claimed():
+    assert backup_run_share(GENSETS) is None  # no generators_t
+    assert backup_run_share(_dispatched([float("nan")] * 3)) is None
+    assert backup_run_share(_dispatched([1.0, 0.0], [0.0, 0.0])) is None
+    words = lcoe_caveat(413.0, "EUR/MWh", template=HOSPITAL, n=GENSETS)
+    assert words == f"Above €{NBSP}300/MWh, high for a hospital: {CAUSE}."
+
+
+def test_a_free_genset_that_runs_is_not_the_backup():
+    assert backup_run_share(_dispatched([1.0, 0.0], costed=False)) is None

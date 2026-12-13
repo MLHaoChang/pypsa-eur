@@ -49,16 +49,23 @@ def critical_share(template: dict | None) -> float | None:
     return None
 
 
-def backup_mw(n) -> float:
-    """The costed genset capacity in the design: the gas and diesel Generators'
-    optimised capacity, or their entered capacity where the run did not optimise it.
-    A genset with no capital and no marginal cost (static or series) adds nothing to the figure, so it
-    does not count (te-e2e 52; GK nit on #2117): the cause sentence says the figure
+# Owner decision TE52-RARE-1: the backup "rarely runs" when the costed gensets produce
+# power in under this share of solved hours, snapshot-weighted.
+RARELY_RUNS_SHARE = 0.05
+
+# Output at or below this (MW, summed over the costed gensets) is solver noise, not running.
+RUN_TOL_MW = 0.001
+
+
+def _costed_backup(n) -> pd.DataFrame:
+    """The costed gensets: gas and diesel Generators with a capital or marginal cost
+    (static or series). A genset with neither adds nothing to the figure, so it does
+    not count (te-e2e 52; GK nit on #2117): the cause sentence says the figure
     includes the backup's cost."""
     gens = getattr(n, "generators", None)
-    # No Generators, or none with a carrier: no gensets. An empty selection sums to 0.
+    # No Generators, or none with a carrier: no gensets.
     if gens is None or "carrier" not in gens.columns:
-        return 0.0
+        return pd.DataFrame()
     costed = pd.Series(False, index=gens.index)
     for c in ("capital_cost", "marginal_cost"):
         if c in gens.columns:
@@ -68,10 +75,46 @@ def backup_mw(n) -> float:
     if isinstance(series, pd.DataFrame):
         priced = series.apply(pd.to_numeric, errors="coerce").gt(0).any()
         costed |= priced.reindex(gens.index, fill_value=False).astype(bool)
-    sel = gens[gens["carrier"].astype(str).isin(BACKUP_CARRIERS) & costed]
+    return gens[gens["carrier"].astype(str).isin(BACKUP_CARRIERS) & costed]
+
+
+def backup_mw(n) -> float:
+    """The costed genset capacity in the design: the costed gensets' optimised
+    capacity, or their entered capacity where the run did not optimise it."""
+    sel = _costed_backup(n)
+    if sel.empty:
+        return 0.0
     col = "p_nom_opt" if "p_nom_opt" in sel.columns else "p_nom"
     vals = sel[col].fillna(sel["p_nom"]) if col == "p_nom_opt" else sel[col]
     return float(vals.clip(lower=0).sum())
+
+
+def backup_run_share(n) -> float | None:
+    """The snapshot-weighted share of solved snapshots in which the costed gensets
+    together produce power (TE52-RARE-1). None without dispatch to read: no costed
+    genset with a dispatch column, no solved snapshot, or no weight."""
+    sel = _costed_backup(n)
+    p = getattr(getattr(n, "generators_t", None), "p", None)
+    if sel.empty or not isinstance(p, pd.DataFrame):
+        return None
+    cols = [g for g in sel.index if g in p.columns]
+    if not cols:
+        return None
+    disp = p[cols].apply(pd.to_numeric, errors="coerce")
+    solved = disp.notna().any(axis=1)
+    sw = getattr(n, "snapshot_weightings", None)
+    weights = pd.Series(1.0, index=p.index)
+    if isinstance(sw, pd.DataFrame):
+        for c in ("generators", "objective"):
+            if c in sw.columns:
+                weights = pd.to_numeric(sw[c], errors="coerce").reindex(p.index)
+                break
+    weights = weights.fillna(0).clip(lower=0)[solved]
+    total = float(weights.sum())
+    if not total > 0:
+        return None
+    running = disp[solved].fillna(0).clip(lower=0).sum(axis=1) > RUN_TOL_MW
+    return float(weights[running].sum()) / total
 
 
 def lcoe_caveat(value, unit, *, template: dict | None, n) -> str | None:
@@ -85,10 +128,14 @@ def lcoe_caveat(value, unit, *, template: dict | None, n) -> str | None:
         return None
     site = _SITE_WORD.get(str((template or {}).get("site_type")), "a site like this")
     if critical_share(template) is not None and backup_mw(n) > 0:
+        # Only what is checked: the gensets are in the design, so their cost is in the
+        # figure (GK B3). How often they run is claimed only when the dispatch shows
+        # it under the owner's share (TE52-RARE-1).
+        share = backup_run_share(n)
+        rarely = share is not None and share < RARELY_RUNS_SHARE
+        runs = f", which runs in under {RARELY_RUNS_SHARE:.0%} of hours" if rarely else ""
         return (
-            # Only what is checked: the gensets are in the design, so their cost is in
-            # the figure. How often they run is not checked, so it is not claimed (GK B3).
             f"{_bound_words()}, high for {site}: the figure includes the cost of "
-            "the backup kept for the critical load."
+            f"the backup kept for the critical load{runs}."
         )
     return f"{_bound_words()}, high for {site}."
