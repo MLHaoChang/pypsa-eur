@@ -214,7 +214,9 @@ def test_a_two_period_run_weighs_hours_not_discounted_years():
     period years, generator weights the hours of each snapshot."""
     from types import SimpleNamespace
 
-    snaps = pd.MultiIndex.from_product([[2030, 2040], [0, 1]], names=["period", "timestep"])
+    snaps = pd.MultiIndex.from_product(
+        [[2030, 2040], [0, 1]], names=["period", "timestep"]
+    )
     n = _Net([["diesel", 2.0, 2.0], ["grid", 50.0, 50.0]])
     n.generators.index = ["d1", "grid"]
     n.generators_t = SimpleNamespace(
@@ -274,16 +276,25 @@ def test_the_run_share_reads_the_same_gensets_as_the_capacity():
     """GK A (53) 2: one selection for both; a fuel-price series makes a genset costed."""
     from types import SimpleNamespace
 
-    n = _Net([["diesel", 2.0, 2.0, 0.0, 0.0], ["gas", 3.0, 3.0, 0.0, 0.0],
-              ["gas", 4.0, 4.0, 0.0, 0.0], ["solar", 5.0, 5.0, 0.0, 9.0]])
+    n = _Net(
+        [
+            ["diesel", 2.0, 2.0, 0.0, 0.0],
+            ["gas", 3.0, 3.0, 0.0, 0.0],
+            ["gas", 4.0, 4.0, 0.0, 0.0],
+            ["solar", 5.0, 5.0, 0.0, 9.0],
+        ]
+    )
     n.generators.index = ["d1", "g1", "free", "pv"]
     n.generators_t = SimpleNamespace(
         marginal_cost=pd.DataFrame({"d1": [0.0, 90.0], "g1": [0.0, 0.0]}),
-        p=pd.DataFrame({"d1": [0.0, 0.0], "g1": [1.0, 0.0], "free": [1.0, 1.0],
-                        "pv": [1.0, 1.0]}),
+        p=pd.DataFrame(
+            {"d1": [0.0, 0.0], "g1": [1.0, 0.0], "free": [1.0, 1.0], "pv": [1.0, 1.0]}
+        ),
     )
     assert backup_mw(n) == 2.0  # d1 only: the series prices it
-    assert backup_run_share(n) == 0.0  # g1, free and pv run, but none is the costed backup
+    assert (
+        backup_run_share(n) == 0.0
+    )  # g1, free and pv run, but none is the costed backup
 
 
 def test_a_costed_genset_without_a_dispatch_column_claims_nothing():
@@ -322,7 +333,9 @@ def test_a_doubtful_generator_weight_claims_nothing(bad):
 
 def test_a_weight_missing_after_reindex_claims_nothing():
     n = _dispatched([1.0] + [0.0] * 29)
-    n.snapshot_weightings = pd.DataFrame({"generators": [1.0] * 29})  # one snapshot short
+    n.snapshot_weightings = pd.DataFrame(
+        {"generators": [1.0] * 29}
+    )  # one snapshot short
     assert backup_run_share(n) is None
 
 
@@ -335,3 +348,9 @@ def test_a_negative_output_does_not_cancel_a_running_genset():
 def test_a_zero_weight_snapshot_is_a_valid_one_of_no_hours():
     n = _dispatched([1.0, 1.0] + [0.0] * 8, [0.0, 1.0] + [1.0] * 8)
     assert backup_run_share(n) == pytest.approx(1 / 9)
+
+
+@pytest.mark.parametrize("bad", [float("inf"), float("-inf")])
+def test_an_infinite_output_claims_nothing(bad):
+    """GK A (54) nit on #2699: an infinite output is as doubtful as a missing one."""
+    assert backup_run_share(_dispatched([bad] + [0.0] * 29)) is None

@@ -94,7 +94,7 @@ def backup_run_share(n) -> float | None:
     """The share of hours in which the costed gensets together produce power, weighted
     by `snapshot_weightings['generators']` (TE52-RARE-1). None whenever the dispatch is
     in doubt (GK A (53) 3, (54) 1): no costed genset, one of them without a dispatch
-    column, any output missing, or any weight missing, non-finite or negative."""
+    column, any output missing or infinite, or any weight missing, non-finite or negative."""
     sel = _costed_backup(n)
     p = getattr(getattr(n, "generators_t", None), "p", None)
     if sel.empty or not isinstance(p, pd.DataFrame):
@@ -102,7 +102,7 @@ def backup_run_share(n) -> float | None:
     if not sel.index.isin(p.columns).all():
         return None
     disp = p[list(sel.index)].apply(pd.to_numeric, errors="coerce")
-    if disp.empty or disp.isna().any(axis=None):
+    if disp.empty or not np.isfinite(disp.to_numpy(dtype=float)).all():
         return None
     # Hours are the generator weights; 'objective' carries the period discount, so it is
     # never read (GK A (53) 1). With no generator weights each snapshot is one hour.
@@ -136,7 +136,9 @@ def lcoe_caveat(value, unit, *, template: dict | None, n) -> str | None:
         # it under the owner's share (TE52-RARE-1).
         share = backup_run_share(n)
         rarely = share is not None and share < RARELY_RUNS_SHARE
-        runs = f", which runs in under {RARELY_RUNS_SHARE:.0%} of hours" if rarely else ""
+        runs = (
+            f", which runs in under {RARELY_RUNS_SHARE:.0%} of hours" if rarely else ""
+        )
         return (
             f"{_bound_words()}, high for {site}: the figure includes the cost of "
             f"the backup kept for the critical load{runs}."
