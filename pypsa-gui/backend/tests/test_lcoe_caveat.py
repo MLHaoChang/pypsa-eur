@@ -140,7 +140,7 @@ def test_a_fuel_price_series_makes_a_genset_costed():
 
 # TE52-RARE-1 (owner, 2026-12-13): "rarely runs" means the costed gensets produce power
 # in under 5 % of solved hours, snapshot-weighted.
-RARELY = f"{CAUSE}, which runs in under 5% of hours"
+RARELY = f"{CAUSE}. The backup runs in under 5% of hours"  # UX (49): its own sentence
 
 
 def _dispatched(p, weights=None, *, costed=True):

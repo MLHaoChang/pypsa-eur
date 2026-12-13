@@ -137,7 +137,9 @@ def lcoe_caveat(value, unit, *, template: dict | None, n) -> str | None:
         share = backup_run_share(n)
         rarely = share is not None and share < RARELY_RUNS_SHARE
         runs = (
-            f", which runs in under {RARELY_RUNS_SHARE:.0%} of hours" if rarely else ""
+            f". The backup runs in under {RARELY_RUNS_SHARE:.0%} of hours"
+            if rarely
+            else ""
         )
         return (
             f"{_bound_words()}, high for {site}: the figure includes the cost of "

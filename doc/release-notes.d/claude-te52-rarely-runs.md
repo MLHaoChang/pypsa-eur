@@ -1,1 +1,1 @@
-* Fix(pypsa-gui): The LCOE caveat says the critical-load backup "runs in under 5% of hours" only when the costed gensets produce power in under 5% of solved hours, snapshot-weighted (template-e2e 52).
+* Fix(pypsa-gui): The LCOE caveat adds "The backup runs in under 5% of hours." only when the costed gensets produce power in under 5% of solved hours, snapshot-weighted (template-e2e 52).
