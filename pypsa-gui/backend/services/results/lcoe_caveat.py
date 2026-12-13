@@ -90,9 +90,9 @@ def backup_mw(n) -> float:
 
 
 def backup_run_share(n) -> float | None:
-    """The snapshot-weighted share of solved snapshots in which the costed gensets
-    together produce power (TE52-RARE-1). None without dispatch to read: no costed
-    genset with a dispatch column, no solved snapshot, or no weight."""
+    """The share of solved hours in which the costed gensets together produce power,
+    weighted by `snapshot_weightings['generators']` (TE52-RARE-1). None without dispatch
+    to read: no costed genset with a dispatch column, no solved snapshot, or no weight."""
     sel = _costed_backup(n)
     p = getattr(getattr(n, "generators_t", None), "p", None)
     if sel.empty or not isinstance(p, pd.DataFrame):
@@ -101,14 +101,14 @@ def backup_run_share(n) -> float | None:
     if not cols:
         return None
     disp = p[cols].apply(pd.to_numeric, errors="coerce")
-    solved = disp.notna().any(axis=1)
+    # A snapshot with any costed genset's output missing is not solved (GK A (53) 3).
+    solved = disp.notna().all(axis=1)
+    # Hours are the generator weights; 'objective' carries the period discount, so it is
+    # never read (GK A (53) 1). A weight that is missing or unreadable counts as no hours.
     sw = getattr(n, "snapshot_weightings", None)
     weights = pd.Series(1.0, index=p.index)
-    if isinstance(sw, pd.DataFrame):
-        for c in ("generators", "objective"):
-            if c in sw.columns:
-                weights = pd.to_numeric(sw[c], errors="coerce").reindex(p.index)
-                break
+    if isinstance(sw, pd.DataFrame) and "generators" in sw.columns:
+        weights = pd.to_numeric(sw["generators"], errors="coerce").reindex(p.index)
     weights = weights.fillna(0).clip(lower=0)[solved]
     total = float(weights.sum())
     if not total > 0:

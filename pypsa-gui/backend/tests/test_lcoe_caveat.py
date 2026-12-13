@@ -192,16 +192,21 @@ def test_snapshot_weights_decide_the_share():
     assert "under 5%" not in lcoe_caveat(413.0, "EUR/MWh", template=HOSPITAL, n=heavy)
 
 
-def test_generator_weights_are_read_before_objective_weights():
+def test_hours_are_the_generator_weights_never_the_objective_ones():
+    # GK A (53) 1: 'objective' carries the period discount, so it is not hours.
     n = _dispatched([1.0] + [0.0] * 9)
     n.snapshot_weightings = pd.DataFrame(
         {"objective": [1.0] * 10, "generators": [9.0] + [1.0] * 9}
     )
     assert backup_run_share(n) == pytest.approx(9 / 18)
+    n.snapshot_weightings = pd.DataFrame({"objective": [9.0] + [1.0] * 9})
+    assert backup_run_share(n) == pytest.approx(1 / 10)  # no generator weights: 1 each
 
 
 def test_output_below_one_kilowatt_is_not_running():
     assert backup_run_share(_dispatched([0.0005, 0.0, 0.0])) == 0.0
+    assert backup_run_share(_dispatched([0.001, 0.0, 0.0])) == 0.0  # at the tolerance
+    assert backup_run_share(_dispatched([0.0011, 0.0, 0.0])) == pytest.approx(1 / 3)
     assert backup_run_share(_dispatched([0.002, 0.0, 0.0])) == pytest.approx(1 / 3)
 
 
@@ -220,3 +225,33 @@ def test_without_dispatch_nothing_is_claimed():
 
 def test_a_free_genset_that_runs_is_not_the_backup():
     assert backup_run_share(_dispatched([1.0, 0.0], costed=False)) is None
+
+
+def test_a_partly_unsolved_snapshot_is_left_out():
+    """GK A (53) 3: one genset's output missing makes the snapshot unsolved."""
+    from types import SimpleNamespace
+
+    n = _Net([["diesel", 2.0, 2.0], ["gas", 2.0, 2.0]])
+    n.generators.index = ["d1", "g1"]
+    n.generators_t = SimpleNamespace(
+        p=pd.DataFrame({"d1": [1.0, 0.0, 0.0], "g1": [float("nan"), 0.0, 0.0]})
+    )
+    assert backup_run_share(n) == 0.0  # the running snapshot is the unsolved one
+    n.generators_t.p["g1"] = float("nan")
+    assert backup_run_share(n) is None
+
+
+def test_the_run_share_reads_the_same_gensets_as_the_capacity():
+    """GK A (53) 2: one selection for both; a fuel-price series makes a genset costed."""
+    from types import SimpleNamespace
+
+    n = _Net([["diesel", 2.0, 2.0, 0.0, 0.0], ["gas", 3.0, 3.0, 0.0, 0.0],
+              ["gas", 4.0, 4.0, 0.0, 0.0], ["solar", 5.0, 5.0, 0.0, 9.0]])
+    n.generators.index = ["d1", "g1", "free", "pv"]
+    n.generators_t = SimpleNamespace(
+        marginal_cost=pd.DataFrame({"d1": [0.0, 90.0], "g1": [0.0, 0.0]}),
+        p=pd.DataFrame({"d1": [0.0, 0.0], "g1": [1.0, 0.0], "free": [1.0, 1.0],
+                        "pv": [1.0, 1.0]}),
+    )
+    assert backup_mw(n) == 2.0  # d1 only: the series prices it
+    assert backup_run_share(n) == 0.0  # g1, free and pv run, but none is the costed backup
