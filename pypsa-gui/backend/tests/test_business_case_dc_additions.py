@@ -205,6 +205,23 @@ def test_c4_multi_period_books_each_addition_where_it_lands():
     assert bc.case.inputs.depreciation_class_by_asset["Facility (2033)"] == "slm_10"
 
 
+@pytest.mark.parametrize(
+    ("added", "booked"),
+    [
+        # Every landing past the span: the line still reads, as not available.
+        ({2037: 4.0}, {"Facility": None}),
+        # A first period that adds nothing keeps the line's own name at zero.
+        ({2031: 0.0, 2033: 3.0}, {"Facility": 0.0, "Facility (2033)": 3000.0}),
+        # A landing in the span's last year books.
+        ({2031: 2.0, 2035: 3.0}, {"Facility": 2000.0, "Facility (2035)": 3000.0}),
+    ],
+)
+def test_c4_landings_at_the_edges_of_the_span(added, booked):
+    s = L.Series("it_mw_added", "MW", added, {p: 2.0 for p in added})
+    bc = bcm.build_business_case(_ic(), _inputs(_fac()), {"Facility": s})
+    assert _assets(bc) == booked
+
+
 def test_c4_a_period_running_at_the_lines_start_lands_in_its_first_year():
     s = L.Series("it_mw_added", "MW", {2031: 2.0, 2034: 3.0}, {2031: 3.0, 2034: 3.0})
     bc = bcm.build_business_case(_ic(), _inputs(_fac(start_year=2032)), {"Facility": s})
