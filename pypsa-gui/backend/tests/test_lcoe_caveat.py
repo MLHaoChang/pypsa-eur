@@ -196,11 +196,39 @@ def test_hours_are_the_generator_weights_never_the_objective_ones():
     # GK A (53) 1: 'objective' carries the period discount, so it is not hours.
     n = _dispatched([1.0] + [0.0] * 9)
     n.snapshot_weightings = pd.DataFrame(
-        {"objective": [1.0] * 10, "generators": [9.0] + [1.0] * 9}
+        {
+            "objective": [0.5] + [7.0] * 9,
+            "stores": [0.25] + [5.0] * 9,
+            "generators": [9.0] + [1.0] * 9,
+        }
     )
     assert backup_run_share(n) == pytest.approx(9 / 18)
-    n.snapshot_weightings = pd.DataFrame({"objective": [9.0] + [1.0] * 9})
+    n.snapshot_weightings = pd.DataFrame(
+        {"objective": [9.0] + [1.0] * 9, "stores": [3.0] + [2.0] * 9}
+    )
     assert backup_run_share(n) == pytest.approx(1 / 10)  # no generator weights: 1 each
+
+
+def test_a_two_period_run_weighs_hours_not_discounted_years():
+    """GK A (54) 3: periods 2030 and 2040; objective weights carry the discounted
+    period years, generator weights the hours of each snapshot."""
+    from types import SimpleNamespace
+
+    snaps = pd.MultiIndex.from_product([[2030, 2040], [0, 1]], names=["period", "timestep"])
+    n = _Net([["diesel", 2.0, 2.0], ["grid", 50.0, 50.0]])
+    n.generators.index = ["d1", "grid"]
+    n.generators_t = SimpleNamespace(
+        p=pd.DataFrame({"d1": [1.0, 0.0, 0.0, 0.0], "grid": [9.0] * 4}, index=snaps)
+    )
+    n.snapshot_weightings = pd.DataFrame(
+        {
+            "objective": [10.0, 10.0, 6.1, 6.1],
+            "stores": [4.0, 4.0, 4.0, 4.0],
+            "generators": [1.0, 3.0, 2.0, 2.0],
+        },
+        index=snaps,
+    )
+    assert backup_run_share(n) == pytest.approx(1 / 8)
 
 
 def test_output_below_one_kilowatt_is_not_running():
@@ -210,9 +238,10 @@ def test_output_below_one_kilowatt_is_not_running():
     assert backup_run_share(_dispatched([0.002, 0.0, 0.0])) == pytest.approx(1 / 3)
 
 
-def test_unsolved_snapshots_are_left_out():
-    n = _dispatched([1.0, 0.0, float("nan"), float("nan")])
-    assert backup_run_share(n) == pytest.approx(1 / 2)
+def test_any_unsolved_snapshot_claims_nothing():
+    """GK A (54) 1: doubtful dispatch reads None, never a share of what remains."""
+    assert backup_run_share(_dispatched([1.0, 0.0, float("nan"), float("nan")])) is None
+    assert backup_run_share(_dispatched([0.0] * 30 + [float("nan")])) is None
 
 
 def test_without_dispatch_nothing_is_claimed():
@@ -227,8 +256,8 @@ def test_a_free_genset_that_runs_is_not_the_backup():
     assert backup_run_share(_dispatched([1.0, 0.0], costed=False)) is None
 
 
-def test_a_partly_unsolved_snapshot_is_left_out():
-    """GK A (53) 3: one genset's output missing makes the snapshot unsolved."""
+def test_a_partly_unsolved_snapshot_claims_nothing():
+    """GK A (53) 3, (54) 1: one genset's output missing makes the whole share doubtful."""
     from types import SimpleNamespace
 
     n = _Net([["diesel", 2.0, 2.0], ["gas", 2.0, 2.0]])
@@ -236,7 +265,7 @@ def test_a_partly_unsolved_snapshot_is_left_out():
     n.generators_t = SimpleNamespace(
         p=pd.DataFrame({"d1": [1.0, 0.0, 0.0], "g1": [float("nan"), 0.0, 0.0]})
     )
-    assert backup_run_share(n) == 0.0  # the running snapshot is the unsolved one
+    assert backup_run_share(n) is None  # a run in the unsolved snapshot would be missed
     n.generators_t.p["g1"] = float("nan")
     assert backup_run_share(n) is None
 
@@ -265,3 +294,39 @@ def test_a_costed_genset_without_a_dispatch_column_claims_nothing():
     n.generators.index = ["d1", "grid"]
     n.generators_t = SimpleNamespace(p=pd.DataFrame({"grid": [10.0, 10.0]}))
     assert backup_run_share(n) is None
+
+
+def _two_gensets(p):
+    from types import SimpleNamespace
+
+    n = _Net([["diesel", 2.0, 2.0], ["gas", 2.0, 2.0]])
+    n.generators.index = ["d1", "g1"]
+    n.generators_t = SimpleNamespace(p=pd.DataFrame(p))
+    return n
+
+
+def test_a_costed_genset_missing_from_the_dispatch_claims_nothing():
+    """GK A (54) 1: the share would cover only the gensets that are present."""
+    assert backup_run_share(_two_gensets({"d1": [0.0] * 30, "g1": [0.0] * 30})) == 0.0
+    assert backup_run_share(_two_gensets({"d1": [0.0] * 30})) is None
+
+
+@pytest.mark.parametrize(
+    "bad", [float("nan"), float("inf"), -1.0], ids=["missing", "infinite", "negative"]
+)
+def test_a_doubtful_generator_weight_claims_nothing(bad):
+    """GK A (54) 1: a weight missing, non-finite or negative is no basis for hours."""
+    n = _dispatched([1.0] + [0.0] * 29, [bad] + [1.0] * 29)
+    assert backup_run_share(n) is None
+
+
+def test_a_weight_missing_after_reindex_claims_nothing():
+    n = _dispatched([1.0] + [0.0] * 29)
+    n.snapshot_weightings = pd.DataFrame({"generators": [1.0] * 29})  # one snapshot short
+    assert backup_run_share(n) is None
+
+
+def test_a_negative_output_does_not_cancel_a_running_genset():
+    """GK A (54) 2: one genset at 1 MW and another at -1 MW still means the backup runs."""
+    n = _two_gensets({"d1": [1.0] + [0.0] * 9, "g1": [-1.0] + [0.0] * 9})
+    assert backup_run_share(n) == pytest.approx(1 / 10)

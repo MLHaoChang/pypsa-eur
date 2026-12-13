@@ -13,6 +13,7 @@ carries the sentence, so the Guided tile, the Expert strip and Investment's
 
 from __future__ import annotations
 
+import numpy as np
 import pandas as pd
 
 # Owner decision LCOE-CAVEAT-1 (option A): one fixed bound, in EUR per MWh.
@@ -90,30 +91,32 @@ def backup_mw(n) -> float:
 
 
 def backup_run_share(n) -> float | None:
-    """The share of solved hours in which the costed gensets together produce power,
-    weighted by `snapshot_weightings['generators']` (TE52-RARE-1). None without dispatch
-    to read: no costed genset with a dispatch column, no solved snapshot, or no weight."""
+    """The share of hours in which the costed gensets together produce power, weighted
+    by `snapshot_weightings['generators']` (TE52-RARE-1). None whenever the dispatch is
+    in doubt (GK A (53) 3, (54) 1): no costed genset, one of them without a dispatch
+    column, any output missing, or any weight missing, non-finite or negative."""
     sel = _costed_backup(n)
     p = getattr(getattr(n, "generators_t", None), "p", None)
     if sel.empty or not isinstance(p, pd.DataFrame):
         return None
-    cols = [g for g in sel.index if g in p.columns]
-    if not cols:
+    if not sel.index.isin(p.columns).all():
         return None
-    disp = p[cols].apply(pd.to_numeric, errors="coerce")
-    # A snapshot with any costed genset's output missing is not solved (GK A (53) 3).
-    solved = disp.notna().all(axis=1)
+    disp = p[list(sel.index)].apply(pd.to_numeric, errors="coerce")
+    if disp.empty or disp.isna().any(axis=None):
+        return None
     # Hours are the generator weights; 'objective' carries the period discount, so it is
-    # never read (GK A (53) 1). A weight that is missing or unreadable counts as no hours.
+    # never read (GK A (53) 1). With no generator weights each snapshot is one hour.
     sw = getattr(n, "snapshot_weightings", None)
     weights = pd.Series(1.0, index=p.index)
     if isinstance(sw, pd.DataFrame) and "generators" in sw.columns:
         weights = pd.to_numeric(sw["generators"], errors="coerce").reindex(p.index)
-    weights = weights.fillna(0).clip(lower=0)[solved]
+    if not (np.isfinite(weights).all() and (weights >= 0).all()):
+        return None
     total = float(weights.sum())
     if not total > 0:
         return None
-    running = disp[solved].fillna(0).clip(lower=0).sum(axis=1) > RUN_TOL_MW
+    # Per genset, a negative output (a sign quirk) never cancels another genset's run.
+    running = disp.clip(lower=0).sum(axis=1) > RUN_TOL_MW
     return float(weights[running].sum()) / total
 
 
