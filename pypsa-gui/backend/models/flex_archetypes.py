@@ -81,6 +81,19 @@ class CoolingPlantSpec(BaseModel):
         return data
 
 
+class RackBreakdownSpec(BaseModel):
+    """DC 05b: an optional hall / PDU / rack breakdown of one phase's IT load, reported
+    beside the typed IT MW (``services.dc_rack_breakdown``); no bus, never read by a solve.
+    ``kw_per_rack`` falls back to the phase's ``rack_kw`` when unset."""
+
+    halls: int = Field(gt=0, le=1000)
+    pdus_per_hall: int = Field(gt=0, le=1000)
+    racks_per_pdu: int = Field(gt=0, le=1000)
+    kw_per_rack: float | None = Field(default=None, gt=0, allow_inf_nan=False)
+
+    _numbers = field_validator("kw_per_rack", mode="before")(_no_bool_numbers)
+
+
 class DcPhase(BaseModel):
     """One COD phase. ``it_mw`` is the IT load in service from ``cod`` on
     (cumulative, not the increment), as the staged template counts it."""
@@ -104,10 +117,12 @@ class DcPhase(BaseModel):
 
 
 class GensetSpec(BaseModel):
-    power_mw: float = Field(gt=0)
+    """The backup genset's fuel and run limits. Its size comes from the template and
+    sizing, its fuel price from the backup block (DC 05e removed ``power_mw`` and
+    ``fuel_price_ref``, which no solve read; a stored spec carrying them still loads)."""
+
     fuel: Literal["diesel", "gas", "hvo", "hydrogen"] = "diesel"
     run_hours_cap_per_year: float | None = Field(default=None, ge=0)
-    fuel_price_ref: TimeSeriesRef | None = None
     heat_rate_mwh_fuel_per_mwh_el: float = Field(default=2.8, gt=0)
 
 
@@ -249,8 +264,11 @@ class DataCentreLoadSpec(BaseModel):
     #: DC-07 S2: what curtailing the curtailable share costs (EUR/MWh). None
     #: (the default) keeps curtailment off; 0 only when given.
     curtailment_price_eur_per_mwh: float | None = Field(default=None, ge=0, allow_inf_nan=False)
-    workload_shift_window_h: float | None = Field(default=None, gt=0)
-    gensets: list[GensetSpec] = Field(default_factory=list)
+    #: At most one genset (DC 05e); the backup proof reads it.
+    gensets: list[GensetSpec] = Field(default_factory=list, max_length=1)
+    #: Gensets after the first in a stored (legacy) spec, dropped on load so the first
+    #: loads; the ledger names the count. Never dumped, never hashed, never written.
+    legacy_gensets_dropped: int = Field(default=0, ge=0, exclude=True)
     #: Accepted and stored, read by no solve (nothing models waste heat export):
     #: the ledger says so when it is true. Kept so a stored spec dumps and hashes as before.
     waste_heat_export: bool = False
@@ -260,6 +278,10 @@ class DataCentreLoadSpec(BaseModel):
     #: DC 05: the optional compute block; reported next to the typed IT MW, never
     #: read by the LP (typed IT MW wins).
     compute: ComputeSpec | None = None
+    #: DC 05b: per phase (parallel to ``phases``) an optional hall / PDU / rack breakdown, None
+    #: for a phase without one; reported beside the typed IT MW, never read by the LP. Omitted
+    #: from the dump when unset (byte-equal stored specs).
+    racks: list[RackBreakdownSpec | None] | None = None
     #: Asset-sizing design intent A-E (AS-01); None = a backup_mode-only project.
     design_intent: DesignIntentSpec | None = None
     #: Backup on loss of grid (DC 03); the default keeps the genset fleet.
@@ -298,10 +320,27 @@ class DataCentreLoadSpec(BaseModel):
         they existed, so stored specs, sidecars and hashes stay byte-equal (GK A G8)."""
         data = handler(self)
         if isinstance(data, dict):
-            for key in ("project_start", "connection_date", "workload_mix", "compute", "ccgt_candidate",
+            for key in ("project_start", "connection_date", "workload_mix", "compute", "racks", "ccgt_candidate",
                         "scgt_candidate", "fuel_cell_candidate", "layout", "cooling"):
                 if data.get(key) is None:
                     data.pop(key, None)
+            if "gensets" in data:
+                # ``workload_shift_window_h`` (removed, DC 05e) was dumped as null, before gensets:
+                # a spec stored without it keeps dumping and hashing byte-for-byte as before.
+                data = {k2: v for k, val in data.items()
+                        for k2, v in ((("workload_shift_window_h", None),) if k == "gensets" else ())
+                        + ((k, val),)}
+        return data
+
+    @model_validator(mode="before")
+    @classmethod
+    def _drop_legacy_gensets(cls, data):
+        """A stored spec with several gensets loads with the first (what the backup proof
+        always read); the count dropped is kept for the ledger. The create path refuses
+        the extra gensets and the removed keys by name (``dc_load_spec``)."""
+        if isinstance(data, dict) and isinstance(data.get("gensets"), list) and len(data["gensets"]) > 1:
+            data = {**data, "gensets": data["gensets"][:1],
+                    "legacy_gensets_dropped": len(data["gensets"]) - 1}
         return data
 
     @model_validator(mode="after")
@@ -314,6 +353,9 @@ class DataCentreLoadSpec(BaseModel):
         if self.cooling is None and any(p.cooling is not None for p in self.phases):
             raise ValueError("phases[].cooling overrides the spec-level cooling block; "
                              "set cooling first")
+        if self.racks is not None and len(self.racks) != len(self.phases):
+            raise ValueError("racks needs one entry per phase "
+                             f"({len(self.phases)}), got {len(self.racks)}; use null for a phase without one")
         if self.compute and len(self.compute.accelerator_counts) != len(self.phases):
             raise ValueError("compute.accelerator_counts needs one count per phase "
                              f"({len(self.phases)}), got {len(self.compute.accelerator_counts)}")

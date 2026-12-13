@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { BackupInputs } from './hubDesign/cards/BackupInputs'
+import { BackupAndPowerCard } from './hubDesign/cards/BackupAndPowerCard'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { AlertTriangle, Layers, Settings2 } from 'lucide-react'
 import toast from 'react-hot-toast'
@@ -179,7 +179,7 @@ export default function CapacityBoundsEditor() {
           No asset in this network is sized by the optimiser. Tick “{EXTENDABLE_LABEL}” on an asset to list it
           here.
         </div>
-        <BackupInputs />
+        <BackupAndPowerCard />
       </div>
     )
   }
@@ -187,7 +187,7 @@ export default function CapacityBoundsEditor() {
   return (
     <fieldset disabled={readOnly} data-testid="bounds-fieldset"
       className="flex flex-col gap-5 p-5 overflow-y-auto h-full text-sm min-w-0 border-0 m-0 disabled:opacity-60">
-      <BackupInputs />
+      <BackupAndPowerCard />
       <div className="text-[11.5px] text-muted -mt-2 leading-relaxed">
         Every extendable asset is listed here. Each can use a <span className="font-medium">single</span>{' '}
         min/max pair across the whole horizon, or <span className="font-medium">per-period</span> bounds

@@ -435,6 +435,41 @@ STORE_TOOLS = frozenset({"import_library_series", "set_active_profile"})
 UPLOAD_EXPORT_TOOLS = frozenset(
     {"export_to_csv", "export_to_excel", "export_preview_png", "build_delivery"}
 )  # AA 41a: harness.upload_export_readback
+# AA 41b: derived exports saved as agent_export uploads
+# (harness.derived_export_readback); export_eh_report_docx stays unverified.
+DERIVED_EXPORT_TOOLS = frozenset(
+    {
+        "export_run_evidence",
+        "export_experiment_comparison",
+        "export_sensitivity_comparison",
+        "export_asset_results",
+        "export_results_workbook",
+    }
+)
+# AA 41c: the report store's writers, read back from reports/<id>/
+# (harness.reports_store_readback).
+REPORTS_STORE_TOOLS = frozenset(
+    {
+        "create_evidence_report",
+        "delete_report",
+        "set_report_template",
+        "set_report_mapping",
+        "import_edited_report",
+        "export_report_docx",
+        "export_report_pdf",
+    }
+)
+# AA 41d: the report-job tools and the study report, read back from the job
+# registry, the reports store and the study files (harness.report_jobs_readback).
+REPORT_JOB_TOOLS = frozenset(
+    {
+        "generate_report",
+        "regenerate_report_section",
+        "propose_report_mapping",
+        "abort_report_generation",
+        "generate_study_report",
+    }
+)
 CAMPUS_FILE_TOOLS = frozenset(
     {
         "campus_save_campus",
@@ -502,6 +537,9 @@ WRITE_TOOLS = (
     | STORE_TOOLS
     | CAMPUS_FILE_TOOLS
     | UPLOAD_EXPORT_TOOLS
+    | DERIVED_EXPORT_TOOLS
+    | REPORTS_STORE_TOOLS
+    | REPORT_JOB_TOOLS
     | GRID_CODE_TOOLS
     | GRIDSPINE_TOOLS
     | CAMPUS_JOB_TOOLS
@@ -610,6 +648,18 @@ def note_write(tool: str, args: dict) -> dict | None:
         from harness import upload_export_readback
 
         return upload_export_readback.note(tool, args)
+    if tool in DERIVED_EXPORT_TOOLS:
+        from harness import derived_export_readback
+
+        return derived_export_readback.note(tool, args)
+    if tool in REPORTS_STORE_TOOLS:
+        from harness import reports_store_readback
+
+        return reports_store_readback.note(tool, args)
+    if tool in REPORT_JOB_TOOLS:
+        from harness import report_jobs_readback
+
+        return report_jobs_readback.note(tool, args)
     if tool in GRID_CODE_TOOLS:
         from harness import grid_code_readback
 
@@ -1261,6 +1311,18 @@ def project_raised(note: dict | None) -> dict | None:
         from harness import upload_export_readback
 
         return {"version": VERSION, **upload_export_readback.project_raised(note)}
+    if tool in DERIVED_EXPORT_TOOLS:
+        from harness import derived_export_readback
+
+        return {"version": VERSION, **derived_export_readback.project_raised(note)}
+    if tool in REPORTS_STORE_TOOLS:
+        from harness import reports_store_readback
+
+        return {"version": VERSION, **reports_store_readback.project_raised(note)}
+    if tool in REPORT_JOB_TOOLS:
+        from harness import report_jobs_readback
+
+        return {"version": VERSION, **report_jobs_readback.project_raised(note)}
     if tool in GRID_CODE_TOOLS:
         from harness import grid_code_readback
 
@@ -1306,6 +1368,18 @@ def project_write(note: dict | None, result=None) -> dict:
         from harness import upload_export_readback
 
         return {"version": VERSION, **upload_export_readback.project(note)}
+    if note and note.get("tool") in DERIVED_EXPORT_TOOLS:
+        from harness import derived_export_readback
+
+        return {"version": VERSION, **derived_export_readback.project(note)}
+    if note and note.get("tool") in REPORTS_STORE_TOOLS:
+        from harness import reports_store_readback
+
+        return {"version": VERSION, **reports_store_readback.project(note)}
+    if note and note.get("tool") in REPORT_JOB_TOOLS:
+        from harness import report_jobs_readback
+
+        return {"version": VERSION, **report_jobs_readback.project(note)}
     if note and note.get("tool") in GRID_CODE_TOOLS:
         from harness import grid_code_readback
 

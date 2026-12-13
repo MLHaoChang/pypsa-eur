@@ -14,6 +14,7 @@ import type {
 import type { CompletenessRow } from '../../../components/CompletenessChips'
 import type { FlowSectionId } from '../../../api/flow'
 import { fmtAmount } from './valueFlows'
+import { signedMoney } from '../../../utils/money'
 import { figureName } from '../../../utils/figureWords'
 import { fmtEnergy } from '../../../utils/format'
 
@@ -390,9 +391,18 @@ export function basisStatement(report: InvestmentCaseReportPayload): string | nu
 /** The keys the headline row already shows, so a section's detail omits them. */
 export const HEADLINE_KEYS = new Set(HEADLINES.flatMap(h => h.keys ?? []))
 
-export function fmtHeadline(kind: HeadlineKind, v: number | null): string {
+/** The case's currency as the project section states it ("EUR", "USD"), or null. */
+export function reportCurrency(report: InvestmentCaseReportPayload): string | null {
+  const v = payloadOf(report, 'project').currency
+  return typeof v === 'string' && v ? v : null
+}
+
+/** A headline figure in words. Money reads in the one money notation, "-€ 2.4 m" (te-e2e 52,
+ *  UX-RULES-1107); the case's currency, EUR when the report states none. */
+export function fmtHeadline(kind: HeadlineKind, v: number | null, currency?: string | null): string {
   if (v === null) return NOT_ESTABLISHED
   switch (kind) {
+    case 'money': return signedMoney(v, currency || 'EUR')
     case 'pct': return `${(v * 100).toFixed(2)} %`
     case 'ratio': return `${v.toFixed(2)}×`
     case 'years': return `${v.toFixed(1)} years`
@@ -977,15 +987,25 @@ export const PROJECT_FLAG_KEYS: ReadonlySet<string> = new Set([
   LIFE_ENDS.slice(0, -1), NOT_REPLACED.slice(0, -1), AFTER_HORIZON.slice(0, -1), LIFETIME_UNKNOWN.slice(0, -1),
 ])
 
+/** A no-load plant's `no_load_basis` -> the flag it states (backend baseline_text.NO_LOAD_BASIS). */
+const NO_LOAD_FLAG: ReadonlyMap<unknown, string> = new Map([
+  ['no_plant', 'counterfactual_no_plant'], ['existing_only', 'counterfactual_existing_only'],
+])
+
 /** The flags the report's own sentences already state, so the list leaves them out:
  *  - the site-today basis, when the counterfactual sentence is the site-today one;
+ *  - `counterfactual_no_plant` / `counterfactual_existing_only`, when the counterfactual
+ *    sentence is that no-load one (`no_load_basis`);
  *  - `baseline_island_rows_relaxed`, when the counterfactual notes are served: report.py words
  *    every case flag through `baseline_text.flag_text` into them, and this one always has words
  *    (a backend contract test pins it). */
 export function statedFlags(report: InvestmentCaseReportPayload): ReadonlySet<string> {
   const cf = counterfactualBasis(report)
+  const raw = payloadOf(report, 'project').counterfactual
   return new Set([
     ...(cf?.basis === 'site_today' ? ['counterfactual_basis:site_today'] : []),
+    // A no-load plant's comparison is the counterfactual sentence itself (template-e2e 64).
+    ...(cf && isObj(raw) && NO_LOAD_FLAG.has(raw.no_load_basis) ? [NO_LOAD_FLAG.get(raw.no_load_basis)!] : []),
     ...(cf && cf.notes.length > 0 ? ['baseline_island_rows_relaxed'] : []),
   ])
 }

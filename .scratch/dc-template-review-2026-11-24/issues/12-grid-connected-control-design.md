@@ -3,7 +3,7 @@
 
 # 12 Design the grid-connected control strategy (GFM vs GFL from grid strength), not only the island
 
-Status: ready-for-agent (thresholds signed off 2026-12-08, DC12-CONTROL-1; build as slices 12a, 12b, 12c)
+Status: done (slices 12a, 12b (#2685) and 12c (#2686) merged; follow-ups 22 and 23)
 Blocked by: none (walkthrough cs/02 adds the Controls block to the asset form; this fills it with a design)
 Source: DC template review 2026-11-24 (`../README.md`). Stage 8.
 Severity: major
@@ -60,6 +60,19 @@ Triage 2026-12-01: the SCR/ESCR-to-grid-forming/grid-following rule and threshol
   - `_stale` fails open when there is no manifest; make it fail closed or say why it can't;
   - unreadable inputs give a 500 rather than a 422;
   - the remote-credit ledger line is pinned only by substrings; pin the whole line.
+**2026-12-12** Slice 12b-2 plan: GK A (53) gave GO with conditions S1 to S9.
+- S1: `_gc03_fault_net(keep_sgens=False)` leaves DC 11 byte-identical; the `campus_strength.csv` digest computed on master is pinned, naming that master commit.
+- S2: with sgens kept, a GFL or other non-credited sgen at or near a judged bus adds exactly 0 to the rerun credit (test with a GFL sgen next to the BESS; a credit-every-sgen mutant fails).
+- S3: period-min; the ledger line appears only when there is more than one period; a 2-period case pins hand-checked per-bus values; max or last-period mutants fail.
+- S4: fall back to `rerun=None` only on the driver's `ContractError`; anything else and unreadable inputs give 422; the fallback note and ledger line appear only on that path; a catch-`Exception` mutant fails.
+- S5: the rerun reads the same run the proposal is built from, under `_unchanged_project`, and the proposal records that run's basis; a missing manifest fails closed; freshness is three-valued (missing reads unknown).
+- S6: the rerun count is pinned as a literal for the top-up fixture (<= #BESS + N-1); the top-up stops at the first unit reaching 3.3 including the worst single-GFM-out.
+- S7: no mutation of the caller's campus, net or run_dir files (digests before and after).
+- S8: every new test fails when its code is reverted; driver and service mutants in the PR body, each survivor with a reason.
+- S9: GK B OKs the 12b-3 service lines. Public SAGC (May 2026) and generic fixtures only.
+- Follow-ups from GK B (96)'s review of #2685 (non-blocking): the GFM-settings apply (`cit.apply_settings`, the island GFM route and its chat path) writes the same sidecar without `ce._lock`, so the control-strategy apply lock does not exclude it; the lock is a plain unbounded `threading.Lock`, so a sidecar PUT or PATCH waits out an uncached rerun inside an apply (the route's `preview` warms the per-run rerun cache before the lock, so in practice the apply reuses it).
+- GK B (96), #2685 @aff45ddf, not blocking: `campus_island_tuning.card_readback`'s `except (OSError, ValueError, KeyError, TypeError): return [None]*n` logs nothing. It predates 12b and is left as it is.
+- **2026-12-12** Slice 12c (#2686) done. GK B (96)'s two follow-ups are filed as issue 22 (the GFM-settings apply writes the sidecar outside the lock) and issue 23 (the sidecar lock is unbounded across a rerun). UX (48), not blocking: the Expert ledger's wording, and PV1's vendor note repeating its summary line. GK B (96), not blocking: `campus_island_tuning._card_refusal`'s dict branch runs before its 409 check (unreachable today). The panel's note words (`controlStrategyWords.ts` NOTE_WORDS) copy gridspine's NOTE_* strings; a reworded engine note falls back to the raw text.
 ## Spec (owner signed off 2026-12-08)
 
 Scope: a static, rule-based **screening proposal**. It decides, per converter, grid-forming (GFM) or grid-following (GFL), the Q mode and droop, a GFM droop/H range and a current headroom. It never claims dynamic stability: every row carries "screening; confirm in EMT/RMS" (GC-SCOPE-1). The thresholds are generic engineering, cited by source. A profile clause, when the profile states one, overrides the generic value and is cited instead.
@@ -139,3 +152,5 @@ One row per converter: `unit, bus, escr_worst, band, near_edge, mode (gfm_vsm|gf
 - **Q4** GFL PLL bound: a qualitative flag at moderate, weak and very weak buses; no numeric ceiling.
 
 The R4, R5, R8 and R9 values above stand as written.
+
+- Status sweep 2026-12-12: Partial: 12a (#2460) and 12b service, apply and chat tools (#2477) landed. Left: 12b-2 campus rerun and 12c Guided/Expert proposal UI with parity test.

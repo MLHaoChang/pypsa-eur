@@ -12,6 +12,7 @@ import { resultsApi } from '../../../api/simulation'
 import { AssumedChip, AssumedOnlyKey, DEFAULT_VALUE_KEY } from '../../../components/AssumedChip'
 import { Btn, Seg } from '../../../components/PageKit'
 import { useUIStore } from '../../../store/uiStore'
+import { openBackupInputs } from '../../../layout/flowNavigation'
 import { nk } from '../../../utils/queryKeys'
 import { invalidateNetworkQueries } from '../../../utils/projectActions'
 import { PlantPueField } from './coolingPlantData'
@@ -152,7 +153,7 @@ export function DcLoadFields() {
           <input aria-label={itLabel(phases, i)} data-testid={`dc-it-${i}`} className={`${INPUT} w-20${itBad[i] ? ' border-red-600' : ''}`}
             inputMode="decimal" value={itText(i)} onChange={e => { const v = e.target.value; setIts(s => ({ ...s, [i]: v })) }}
             aria-invalid={itBad[i]} disabled={readOnly} />
-          <span className="text-muted">MW</span>
+          <span className="w-8 text-muted">MW</span>
           {chip('phases')}
         </label>
       ))}
@@ -161,6 +162,7 @@ export function DcLoadFields() {
           <span className="w-36 text-muted">{DC_FIELD_LABEL.pue}</span>
           <input aria-label={DC_FIELD_LABEL.pue} className={`${INPUT} w-20${pueBad ? ' border-red-600' : ''}`} inputMode="decimal"
             value={pueText} onChange={e => setPue(e.target.value)} aria-invalid={pueBad} disabled={readOnly} />
+          <span className="w-8" aria-hidden="true" />
           {chip('pue_at_design')}
         </label>
       )}
@@ -168,6 +170,7 @@ export function DcLoadFields() {
         <span className="w-36 text-muted">Critical load share (%)</span>
         <input aria-label="Critical load share (%)" className={`${INPUT} w-20${shareBad ? ' border-red-600' : ''}`} inputMode="decimal"
           value={shareText} onChange={e => setShare(e.target.value)} aria-invalid={shareBad} disabled={readOnly} />
+        <span className="w-8" aria-hidden="true" />
         {chip('critical_share')}
       </label>
       {key(plant ? ['phases', 'critical_share'] : ['phases', 'pue_at_design', 'critical_share'], 'dc-load-assumed-key')}
@@ -181,11 +184,11 @@ export function DcLoadFields() {
           onClick={() => save.mutate(next, { onSuccess: reset })}>
           Save
         </Btn>
-        <span className="text-muted" data-testid="dc-load-save-note">
-          {!readOnly && !bad && Object.keys(next).length === 0
-            ? 'Nothing changed yet. '
-            : ''}Rewrites the IT load and cooling profile. Undo restores it.
-        </span>
+        {!readOnly && (
+          <span className="text-muted" data-testid="dc-load-save-note">
+            {!bad && Object.keys(next).length === 0 ? 'Nothing changed yet. ' : ''}Rewrites the IT load and cooling profile. Undo restores it.
+          </span>
+        )}
       </div>
       {refusal && <p role="alert" data-testid="dc-load-refusal" className="text-red-600">{refusal}</p>}
       {edited && (
@@ -202,7 +205,7 @@ export function DcLoadFields() {
 }
 
 /** Backup mode and power architecture, in the backup section. */
-export function DcBackupArchFields({ only }: { only?: 'architecture' } = {}) {
+export function DcBackupArchFields({ only, embedded = false }: { only?: 'architecture'; embedded?: boolean } = {}) {
   const project = useUIStore(s => s.currentProject)
   const spec = useDcSpec(project)
   const { save, refusal } = useSaveDcLoad(project ?? '')
@@ -212,7 +215,8 @@ export function DcBackupArchFields({ only }: { only?: 'architecture' } = {}) {
   const mode = spec.backup?.mode ?? 'genset'
   const arch = spec.architecture ?? 'ac'
   return (
-    <div data-testid="dc-backup-arch-fields" className="flex flex-col gap-1 rounded border border-border bg-panel p-4 text-xs">
+    <div data-testid="dc-backup-arch-fields"
+      className={`flex flex-col gap-1 text-xs${embedded ? '' : ' rounded border border-border bg-panel p-4'}`}>
       {readOnly && <p role="status" data-testid="dc-read-only" className="text-muted">{READ_ONLY_LINE}</p>}
       {only !== 'architecture' && (
         <>
@@ -234,7 +238,7 @@ export function DcBackupArchFields({ only }: { only?: 'architecture' } = {}) {
       </label>
       <p className="text-muted" data-testid="dc-arch-hint">{ARCH_HINT[arch]}</p>
       {/* Expert Grid study: the architecture section right below keys this chip, one key for the block. */}
-      {only !== 'architecture' && key(['backup.mode', 'architecture'], 'dc-backup-arch-assumed-key')}
+      {only !== 'architecture' && !embedded && key(['backup.mode', 'architecture'], 'dc-backup-arch-assumed-key')}
       {refusal && <p role="alert" data-testid="dc-backup-arch-refusal" className="text-red-600">{refusal}</p>}
     </div>
   )

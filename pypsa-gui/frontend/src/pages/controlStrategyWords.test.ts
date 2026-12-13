@@ -1,0 +1,132 @@
+// The control-strategy words (DC 12c): every band × mode reads in plain words with no
+// engine term, and each non-ready state is one sentence naming the precondition or action.
+import { describe, expect, it } from 'vitest'
+import type { ControlStrategyRow } from '../api/campusElectrical'
+import { NOTE_WORDS, noteLines,
+  BAND_WORDS, MODE_WORDS, controlStrategyStateWords, controlStrategyWords, pocWords, rowForUnit,
+} from './controlStrategyWords'
+
+const ENGINE = /ESCR|GFM|GFL|gfm_|gfl_|_/
+
+const row = (over: Partial<ControlStrategyRow> = {}): ControlStrategyRow => ({
+  unit: 'U1', bus: 'B1', escr_worst: 2.43, band: 'weak', near_edge: false, mode: 'gfl_qu', q_mode: 'q_of_v',
+  q_droop_pct: 4, gfm_droop_pct_range: null, h_s_range: null, i_max_pu: null, rules: ['R2'], sources: ['generic'],
+  note: 'screening; confirm in EMT/RMS', ...over,
+})
+
+describe('controlStrategyWords', () => {
+  const bands = Object.keys(BAND_WORDS) as ControlStrategyRow['band'][]
+  for (const band of bands) {
+    for (const mode of Object.keys(MODE_WORDS)) {
+      it(`${band} × ${mode} is plain words`, () => {
+        const words = controlStrategyWords(row({ band, mode }), { B1: 3.41 })
+        expect(words).not.toMatch(ENGINE)
+        expect(words.startsWith(MODE_WORDS[mode])).toBe(true)
+        expect(words.endsWith('.')).toBe(true)
+        if (mode === 'load') expect(words).toBe(`${MODE_WORDS.load}, so it is not screened here.`)
+        else if (mode.startsWith('gfm_')) expect(words).toBe(`${MODE_WORDS[mode]}. Grid strength at its bus goes from 2.4 to 3.4 when it is grid-forming.`)
+        else expect(words).toContain(`. The grid is ${BAND_WORDS[band]} at its bus.`)
+      })
+    }
+  }
+
+  it('grid-following words follow the band', () => {
+    expect(controlStrategyWords(row({ band: 'strong' }))).toBe('grid-following with voltage control. The grid is strong at its bus.')
+    expect(controlStrategyWords(row({ band: 'moderate' })))
+      .toBe('grid-following with voltage control. The grid is moderate at its bus. The vendor confirms the control tuning.')
+    expect(controlStrategyWords(row({ band: 'very_weak' })))
+      .toBe('grid-following with voltage control. The grid is very weak at its bus. A detailed grid study must confirm it before it connects.')
+    expect(controlStrategyWords(row({ band: 'weak', near_edge: true })))
+      .toBe('grid-following with voltage control. The grid is weak at its bus, close to moderate. The vendor confirms the control tuning.')
+    // the engine reports the weaker band near an edge, so the neighbour is the next stronger one
+    expect(controlStrategyWords(row({ band: 'very_weak', near_edge: true })))
+      .toContain('The grid is very weak at its bus, close to weak.')
+    expect(controlStrategyWords(row({ band: 'strong', near_edge: true })))
+      .toBe('grid-following with voltage control. The grid is strong at its bus.')
+  })
+
+  it('a grid-forming unit with no strength after names its band', () => {
+    expect(controlStrategyWords(row({ mode: 'gfm_droop', band: 'weak' }), {}))
+      .toBe('grid-forming (droop). The grid is weak at its bus.')
+  })
+
+  it('an unknown mode takes the Controls block label', () => {
+    expect(controlStrategyWords(row({ mode: 'gfl_pf', band: 'strong' })))
+      .toBe('grid-following, fixed power factor. The grid is strong at its bus.')
+  })
+})
+
+describe('pocWords', () => {
+  const poc = { bus: 'PCC', escr_eff_before: 2.1, escr_eff_after: 3.6, gfm_units: ['U1'], note: '' }
+  it('before → after with the grid-forming units', () => {
+    expect(pocWords(poc, true)).toBe('At the connection point: grid strength 2.1 → 3.6 with 1 grid-forming unit.')
+    expect(pocWords({ ...poc, gfm_units: ['U1', 'U2'] }, false)).toBe(
+      'At the connection point: grid strength 2.1 → 3.6 with 2 grid-forming units. '
+      + 'Storage alone cannot make every bus strong enough: a detailed grid study decides.')
+  })
+  it('null figures read in words', () => {
+    expect(pocWords({ ...poc, escr_eff_before: null }, true)).toBe('At the connection point: no grid-following source to screen.')
+    expect(pocWords({ ...poc, escr_eff_after: null }, true))
+      .toBe('At the connection point: grid strength 2.1, and every source is grid-forming.')
+    expect(pocWords({ ...poc, gfm_units: [] }, true))
+      .toBe('At the connection point: grid strength 2.1, and no unit needs to be grid-forming.')
+    expect(pocWords(null, true)).toBeNull()
+  })
+})
+
+describe('controlStrategyStateWords', () => {
+  it('one sentence per non-ready state, never "stale" or a code', () => {
+    const lines = (['not_run', 'stale', 'unknown', 'incomplete'] as const)
+      .map(state => controlStrategyStateWords({ state, missing: state === 'incomplete' ? ['MV1', 'MV2', 'LV3'] : [] })!)
+    expect(lines).toEqual([
+      'Not yet available: run the campus study first.',
+      'Out of date: the inputs changed after the last run. Run again to see the figures.',
+      'Not yet available: the last campus run kept no record of its inputs, so run the campus study again.',
+      'Not yet available: the grid-strength study gave no fault level at buses MV1, MV2 and LV3, so their control cannot be proposed.',
+    ])
+    for (const l of lines) expect(l).not.toMatch(/stale|incomplete|not_run|unknown/)
+    expect(controlStrategyStateWords({ state: 'incomplete', missing: ['MV1'] })).toContain('at bus MV1,')
+    expect(controlStrategyStateWords({ state: 'ready', missing: [] })).toBeNull()
+  })
+})
+
+describe('rowForUnit', () => {
+  const base = { state: 'ready' as const, reason: '', label: '', poc: null, escr_eff: {}, reachable: true, ledger: [],
+    missing: [], k_gfm_assumed: [] }
+  it('matches the project element name, else the campus id, only when ready', () => {
+    expect(rowForUnit({ ...base, rows: [row({ unit: 'u1', pypsa_name: 'bess A' })] }, 'bess A')?.unit).toBe('u1')
+    expect(rowForUnit({ ...base, rows: [row({ unit: 'bess' })] }, 'bess')?.unit).toBe('bess')
+    expect(rowForUnit({ ...base, state: 'stale', rows: [row({ unit: 'bess' })] }, 'bess')).toBeNull()
+    expect(rowForUnit(undefined, 'bess')).toBeNull()
+  })
+})
+
+describe('noteLines', () => {
+  it('maps exactly these engine notes (gridspine control_strategy NOTE_PLL, NOTE_NO_RERUN, NOTE_LOAD, LABEL)', () => {
+    expect(Object.keys(NOTE_WORDS).sort()).toEqual([
+      'PLL and current-loop tuning must be stable at this ESCR; vendor to confirm',
+      'load converter, not a grid-forming source; not screened',
+      'remote GFM not credited (no rerun); same-bus GFM credited at k_gfm_min',
+      'screening; confirm in EMT/RMS',
+    ])
+  })
+
+  it('reads each full engine note in words and drops the load note and the screening label', () => {
+    const pll = 'PLL and current-loop tuning must be stable at this ESCR; vendor to confirm'
+    expect(noteLines(`${pll}; screening; confirm in EMT/RMS`)).toEqual([
+      'The PLL and current-loop tuning must be stable at this grid strength. The vendor confirms it.',
+    ])
+    expect(noteLines('load converter, not a grid-forming source; not screened; screening; confirm in EMT/RMS'))
+      .toEqual([])
+    expect(noteLines('remote GFM not credited (no rerun); same-bus GFM credited at k_gfm_min')).toEqual([
+      'A grid-forming unit at another bus is not counted, since the study did not re-run. ' +
+        'One at the same bus counts at its guaranteed minimum fault current.',
+    ])
+  })
+
+  it('shows an unmapped note as it comes, between mapped ones', () => {
+    expect(noteLines('EMT study required before any GFL connection; screening; confirm in EMT/RMS'))
+      .toEqual(['EMT study required before any GFL connection'])
+    expect(noteLines('')).toEqual([])
+  })
+})

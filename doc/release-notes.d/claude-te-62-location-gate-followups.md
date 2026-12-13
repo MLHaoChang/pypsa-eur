@@ -1,0 +1,1 @@
+* Fix(pypsa-gui): An unlocated project's "Run the solve" (Expert results, Summary) is disabled with the site-location message and a "Set latitude and longitude" link, the readiness line opens the same coordinates, and a scratch network with no project directory is gated like a project.

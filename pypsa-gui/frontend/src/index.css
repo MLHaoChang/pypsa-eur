@@ -379,6 +379,10 @@
   --color-asset-offtake: #f59e0b;
   --color-asset-manifold: #0f766e;
   --color-asset-switchyard: #64748b;
+  --color-asset-dc-cooling: #0e9fb8;
+  --color-asset-dc-substation: #6d5bd0;
+  --color-asset-dc-switchgear: #8a6d3b;
+  --color-asset-dc-ups: #3f8f5f;
   /* Schematic bus and line colour by voltage (SLD, map). */
   --color-voltage-ehv: #dc2626; /* > 300 kV */
   --color-voltage-hv: #16a34a; /* 200–300 kV */
@@ -505,6 +509,10 @@
   --color-asset-offtake: #fbbf24;
   --color-asset-manifold: #14b8a6;
   --color-asset-switchyard: #7f8ea3;
+  --color-asset-dc-cooling: #35c2d9;
+  --color-asset-dc-substation: #9a8cf0;
+  --color-asset-dc-switchgear: #c4a15f;
+  --color-asset-dc-ups: #6bc48f;
   --color-voltage-ehv: #ff8b8b;
   --color-voltage-hv: #4ade80;
   --color-voltage-mv: #60a5fa;

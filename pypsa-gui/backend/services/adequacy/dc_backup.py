@@ -1390,7 +1390,7 @@ def assess(
         proofs[backup.mode] = _proof(
             n, island, sizing, backup, window, candidate_mw=hold, **run
         )
-    gspec = spec.gensets[0] if spec.gensets else GensetSpec(power_mw=unit)
+    gspec = spec.gensets[0] if spec.gensets else GensetSpec()
     capped = gspec.run_hours_cap_per_year is not None
     run_h = gspec.run_hours_cap_per_year if capped else backup.genset_run_hours_per_year
     # GK B K4: the spec's heat rate, else the pack's gas-genset efficiency

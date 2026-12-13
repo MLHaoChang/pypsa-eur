@@ -3,7 +3,7 @@
 
 # 65 — Grid study pack fields: show the pack's own values
 
-Status: ready-for-agent
+Status: done
 Model: claude-sonnet-5-5
 Review: UX + GK B
 Blocked by: none

@@ -19,7 +19,6 @@ import { SiteTypeSelect } from '../../../components/reliabilityGoal/SiteTypeSele
 import { siteFixText, type SiteFix } from '../delegate'
 import { bessRoleWord } from '../../../plainNames'
 import { CardShell, DelegateButton } from '../shared/CardShell'
-import { LIVE_STUDY_EDIT, useLiveStudyRunning } from '../../../hooks/useLiveStudyRunning'
 import { Term, type TermKey } from '../shared/Term'
 import { useConnectionLimit, useEnergization, useHubReadiness, useHubStudy, useHubTemplate } from '../useHubData'
 import { displayName } from '../../../utils/displayName'
@@ -141,8 +140,8 @@ const ROW_META: { k: SiteFix; term: TermKey; label: string }[] = [
   { k: 'bess_role', term: 'bess_role', label: 'Battery roles' },
 ]
 
-function SiteRow({ k, term, label, row, liveStudy }: {
-  k: SiteFix; term: TermKey; label: string; row: Row; liveStudy: boolean
+function SiteRow({ k, term, label, row }: {
+  k: SiteFix; term: TermKey; label: string; row: Row
 }) {
   return (
     <li className="flex flex-wrap items-center gap-2 text-[12px]">
@@ -151,14 +150,12 @@ function SiteRow({ k, term, label, row, liveStudy }: {
         <Term k={term}>{label}</Term>: <span className="text-text">{row.value}</span>
       </span>
       {row.gap && row.fix && (
-        <DelegateButton testId={`hub-site-fix-${k}`} text={row.fix} label="Fix with the assistant" hideWithoutAssistant
-          disabled={liveStudy} disabledTitle={LIVE_STUDY_EDIT} />
+        <DelegateButton testId={`hub-site-fix-${k}`} text={row.fix} label="Fix with the assistant" hideWithoutAssistant />
       )}
       {row.gap && row.link && (
         // The manual path, which works without the assistant: the battery's own role field, Back to here.
         <span className="basis-full">
-          <button type="button" data-testid={`hub-site-open-${k}`} disabled={liveStudy}
-            title={liveStudy ? LIVE_STUDY_EDIT : undefined}
+          <button type="button" data-testid={`hub-site-open-${k}`}
             onClick={() => openFlowTargetInPlace(row.link!.target)}
             className="text-[12px] text-accent underline disabled:opacity-50">{row.link.label} ›</button>
         </span>
@@ -171,19 +168,19 @@ function SiteRow({ k, term, label, row, liveStudy }: {
  *  drawer, the same editor Expert's Connection & grid shows. One row per import link. A staged site's
  *  link with an energization schedule reads its limit per period, edited as rows in that drawer
  *  (template-e2e 02b); a staged one without a schedule is shown with that reason and no Edit. */
-function ConnectionLimitRows({ liveStudy }: { liveStudy: boolean }) {
+function ConnectionLimitRows() {
   // The import links themselves, the record the editor writes, so a save shows here at once.
   const links = useImportLinks()
   const staged = useStagedConnection()
   const schedules = useEnergization()
   return <>{links.map(l => (
-    <ConnectionLimitRow key={l.name} link={l} named={links.length > 1} staged={staged} liveStudy={liveStudy}
+    <ConnectionLimitRow key={l.name} link={l} named={links.length > 1} staged={staged}
       schedule={schedules.find(e => e.link === l.name)} />
   ))}</>
 }
 
-function ConnectionLimitRow({ link, named, staged, liveStudy, schedule }: {
-  link: Link; named: boolean; staged: boolean; liveStudy: boolean; schedule?: FlowEnergization
+function ConnectionLimitRow({ link, named, staged, schedule }: {
+  link: Link; named: boolean; staged: boolean; schedule?: FlowEnergization
 }) {
   const unit = useCapacityUnit(link.name)
   // No Edit while the project is read-only (another user's edit lock, or a solve).
@@ -203,16 +200,11 @@ function ConnectionLimitRow({ link, named, staged, liveStudy, schedule }: {
           </ul>
         </span>
         {!readOnly && (
-          <button type="button" data-testid="hub-site-connection-limit-edit" disabled={liveStudy}
+          <button type="button" data-testid="hub-site-connection-limit-edit"
             onClick={openConnectionLimitEditor}
             className="shrink-0 text-[11px] text-text underline disabled:opacity-50">
             Edit ›
           </button>
-        )}
-        {!readOnly && liveStudy && (
-          <span data-testid="hub-site-connection-limit-paused" className="basis-full text-[11px] text-muted">
-            {LIVE_STUDY_EDIT}
-          </span>
         )}
       </li>
     )
@@ -226,16 +218,11 @@ function ConnectionLimitRow({ link, named, staged, liveStudy, schedule }: {
         {staged && <span className="text-muted"> (set per period by the energization schedule)</span>}
       </span>
       {!staged && (
-        <button type="button" data-testid="hub-site-connection-limit-edit" disabled={liveStudy}
+        <button type="button" data-testid="hub-site-connection-limit-edit"
           onClick={openConnectionLimitEditor}
           className="shrink-0 text-[11px] text-text underline disabled:opacity-50">
           Edit ›
         </button>
-      )}
-      {!staged && liveStudy && (
-        <span data-testid="hub-site-connection-limit-paused" className="basis-full text-[11px] text-muted">
-          {LIVE_STUDY_EDIT}
-        </span>
       )}
     </li>
   )
@@ -321,7 +308,6 @@ export function SiteCard() {
   // A generic site says what was entered, not a bus name (UX G2 note 7).
   const critical = template ? genericCritical(template) : null
   if (rows && critical) rows.critical = { value: critical, gap: false }
-  const liveStudy = useLiveStudyRunning()
 
   return (
     <CardShell step="site" testId="hub-card-site" title="Site" next="goal">
@@ -339,11 +325,11 @@ export function SiteCard() {
           <ul className="flex flex-col gap-2">
             {ROW_META.map(m => {
               const row = rows[m.k]
-              return row && <SiteRow key={m.k} {...m} row={row} liveStudy={liveStudy} />
+              return row && <SiteRow key={m.k} {...m} row={row} />
             })}
-            {archetype !== 'off_grid' && <ConnectionLimitRows liveStudy={liveStudy} />}
-            {archetype !== 'off_grid' && <BackgroundHarmonicsSummary liveStudy={liveStudy} onEdit={openBackgroundHarmonicsEditor} />}
-            {archetype !== 'off_grid' && <ContingencyListSummary liveStudy={liveStudy} onEdit={openContingencyListEditor} />}
+            {archetype !== 'off_grid' && <ConnectionLimitRows />}
+            {archetype !== 'off_grid' && <BackgroundHarmonicsSummary onEdit={openBackgroundHarmonicsEditor} />}
+            {archetype !== 'off_grid' && <ContingencyListSummary onEdit={openContingencyListEditor} />}
           </ul>
         ) : (
           isError ? (

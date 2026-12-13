@@ -27,11 +27,13 @@ not a guard.
 from __future__ import annotations
 
 from services.project_context import (
+    ABORTABLE_STUDIES,
     LIVE_NETWORK_STUDIES,
     STUDY_KEYS,
     STUDY_LABELS,
     record_is_running,
 )
+from services.adequacy.private_study import FRESHNESS_KEY, FRESHNESS_STUDY_BASIS
 from services.pypsa_service import PyPSAService
 
 # The keys under the active project's solver state that hold a long-running
@@ -122,24 +124,17 @@ def study_in_flight_detail(state, doing: str, *,
             continue
     if key is None:
         return None
-    if key == "report_job":
-        return {
-            "error_kind": "study_in_flight", "study": key,
-            "message": (f"Cannot {doing} while report generation is running. "
-                        "Wait for it to finish, or abort it, and retry."),
-        }
+    # The #2604 form (`project_context.study_write_refusal`): the cause
+    # first, then what to do, ending on the action asked for. One sentence
+    # for every study, report generation included.
     label = STUDY_LABELS.get(key, key)
-    verb = doing.split()[0]
+    remedy = ("Wait for it to finish, or abort it" if key in ABORTABLE_STUDIES
+              else "Wait for it to finish")
     return {
         "error_kind": "study_in_flight",
         "study": key,
-        "message": (
-            f"Cannot {doing} while {label} is running — it re-solves the "
-            "in-memory network between its own iterates (a sweep applies each "
-            "contingency in turn; a loop re-solves under each candidate), so "
-            f"a {verb} now would act on a mid-study plan rather than yours. "
-            "Wait for it to finish, or abort it, and retry."
-        ),
+        "message": (f"{label[:1].upper()}{label[1:]} is running on this "
+                    f"project. {remedy}, then {doing}."),
     }
 
 
@@ -184,6 +179,15 @@ def edited_since(record, *, revision: int | None = None) -> bool | None:
     (its verdict describes the held setting). ``PUT /finance`` is exempt: no adequacy
     or study reader reads the finance inputs. The claim is "edited
     since", never "changed" or "differs": an edit then its undo reads True.
+
+    An EH study record also reads True when a solve sidecar it read (the
+    island config, the DC spec, …) has changed since it started, and None
+    when it carries no basis to tell (template-e2e 59 G1). So does any
+    finished record marked as carrying that basis (``freshness_basis:
+    "study_basis"``: the margin, coupling, frontier, FMEA-sweep and MC
+    studies, template-e2e 59 (2)); an unmarked record reads by its revision
+    alone, and a front record (byte digests, no marker) never meets this
+    check.
     """
     if not isinstance(record, dict):
         return None
@@ -195,7 +199,30 @@ def edited_since(record, *, revision: int | None = None) -> bool | None:
     if revision is None:
         from services import dirty_state
         revision = dirty_state.revision()
-    return int(revision) != captured
+    if int(revision) != captured:
+        return True
+    # The study record itself, not a campaign log entry of the same study
+    # (`campaign.record_entry`), which carries no report and no basis.
+    if record.get("study") == "eh_study":
+        if "report" in record:
+            return _eh_sidecars_changed(record)
+        return False
+    if record.get(FRESHNESS_KEY) == FRESHNESS_STUDY_BASIS:
+        return _eh_sidecars_changed(record)
+    return False
+
+
+def _eh_sidecars_changed(record: dict) -> bool | None:
+    """Whether a solve input the EH study read (its private snapshot's
+    `front_runner.study_basis`, template-e2e 59 G1/A1) has changed in the
+    project since it started:
+    an island save does not move the edit counter. None when the record has
+    no basis (a saved project, or a record from before the snapshot); False
+    for an unsaved project, as ``front_runner.sidecars_changed``."""
+    if "project_dir" not in record:
+        return None
+    from services.adequacy.front_runner import study_basis_changed
+    return study_basis_changed(record.get("project_dir"), record.get("sidecar_digests"))
 
 
 def finished_study_record(record) -> dict | None:

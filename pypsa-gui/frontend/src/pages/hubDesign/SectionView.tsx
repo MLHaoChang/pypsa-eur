@@ -12,8 +12,7 @@ import { useUIStore } from '../../store/uiStore'
 import { AssumptionsCard, isAssumedItem } from './AssumptionsCard'
 import { CommercialCard } from './cards/CommercialCard'
 import { SectionHoldings } from './SectionHoldings'
-import { BackupInputs } from './cards/BackupInputs'
-import { DcBackupArchFields } from './cards/DcSetupFields'
+import { BackupAndPowerCard } from './cards/BackupAndPowerCard'
 import { DcCoolingPlantBlock } from './cards/DcCoolingPlant'
 import { useSizedAssets } from './useHubData'
 import { ExpertOnlyLines } from './ExpertOnlyLines'
@@ -21,7 +20,8 @@ import { GridCodeSelect } from '../../components/GridCodeSelect'
 import { GoalStudyRun } from './shared/GoalStudyRun'
 import { NextSectionButton } from '../../components/NextSectionButton'
 import { sectionMeta } from '../../layout/flowSections'
-import { openFlowTarget, openFlowTargetInPlace, openSectionInExpert, withReturnFrom } from '../../layout/flowNavigation'
+import { SITE_LOCATION_CODE } from '../../hooks/useSiteLocationGate'
+import { openFlowTarget, openFlowTargetInPlace, openSiteAnchor, openSectionInExpert, withReturnFrom } from '../../layout/flowNavigation'
 import { PROCESS_UNIT_ITEM } from '../../layout/paletteData'
 import { SectionTitle } from '../../components/PageKit'
 
@@ -143,9 +143,9 @@ export function GenericSectionCard({ id }: { id: FlowSectionId }) {
             Not ready to run: {gate.reason}
             {gate.blocker && (<>
               <button type="button" data-testid="readiness-open"
-                onClick={() => openFlowTargetInPlace(gate.blocker!.target)}
+                onClick={() => gate.blocker!.code === SITE_LOCATION_CODE ? openSiteAnchor() : openFlowTargetInPlace(gate.blocker!.target)}
                 className="inline-flex items-center gap-1 text-link underline underline-offset-2">
-                Open here ›
+                {gate.blocker.code === SITE_LOCATION_CODE ? 'Set latitude and longitude ›' : 'Open here ›'}
               </button>
               <button type="button" data-testid="readiness-open-expert"
                 onClick={() => openFlowTarget(gate.blocker!.target)}
@@ -189,8 +189,7 @@ export function GenericSectionCard({ id }: { id: FlowSectionId }) {
       <SectionHoldings id={id} holds={s?.holds} total={s?.holds_total} pending={isPending} failed={isError}
         deferred={flow?.deferred === true} sized={sized} />
       {id === 'profiles' && <TimeBaseFidelity mode="guided" />}
-      {id === 'assets' && <BackupInputs />}
-      {id === 'assets' && <DcBackupArchFields />}
+      {id === 'assets' && <BackupAndPowerCard />}
       {id === 'assets' && <DcCoolingPlantBlock />}
       <div>
         <button type="button" data-testid={`section-open-expert-${id}`} onClick={() => openSectionInExpert(id)}

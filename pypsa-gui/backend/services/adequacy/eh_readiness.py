@@ -237,6 +237,26 @@ def _finite_or_none(v) -> float | None:
     return f if math.isfinite(f) else None
 
 
+def _pack_values(pack: ArchetypePack, net, links) -> dict[str, Any]:
+    """The pack's effective value for each blank Expert-panel field."""
+    ov = pack.import_overlay
+    cap = ov.import_p_nom_mw
+    if cap is None and links:
+        cap = _finite_or_none(net.links.loc[list(links), "p_nom"].sum())
+    lv = pack.levers
+    return {
+        "import_p_nom_mw": cap,
+        "import_energy_mwh_per_year": ov.import_energy_mwh_per_year,
+        "mc_seed": pack.mc_seed,
+        # A pack never names DSR buses; the study runs with none until asked.
+        "dsr_buses": [],
+        "levers": {"storage_duration": bool(lv.storage_duration),
+                   "import_cap": bool(lv.import_cap),
+                   "import_energy": bool(getattr(lv, "import_energy", False)),
+                   "redundancy": bool(lv.redundancy)},
+    }
+
+
 def eh_readiness(network, pack: ArchetypePack, *, budget_solves: int,
                  stages=None, voll: float | None = None,
                  dtc_attribution: str | None = None) -> dict[str, Any]:
@@ -386,6 +406,11 @@ def eh_readiness(network, pack: ArchetypePack, *, budget_solves: int,
             "ens_cap_permyriad": pack.availability.ens_cap_permyriad,
             "certification_metric": pack.availability.certification_metric,
         },
+        # The pack's own values for the Expert panel's blank fields
+        # (template-e2e 65): what a blank field falls back to, with the unit
+        # carried by the client. An override the form sends for another field
+        # leaves these alone, so they stay the archetype's own.
+        "pack_values": _pack_values(pack, net, links),
         "outage_units": _outage_units(net, links),
         "import_p_nom_mw": _finite_or_none(
             net.links.loc[list(links), "p_nom"].sum()) if links else None,

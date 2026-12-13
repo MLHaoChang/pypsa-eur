@@ -3,7 +3,7 @@
 
 # 07 Smoothing controller, smoothed series and BESS schedule
 
-Status: ready-for-agent
+Status: done
 Model: claude-opus-5-5
 Model tier: opus
 Review: GK A
@@ -65,3 +65,5 @@ GK A (45) on Q4 (PR2 scope), 2026-12-04, verbatim:
 Owner question open (GK A, via the coordinator): Q1 replace vs max(floor, simulated). Built as max behind `envelope_floors.sizing_floor`.
 
 Owner decision DC07-FLOORS-1 (2026-12-04, via the coordinator), answering Q1: option 1. The BESS floors are max(closed-form, simulated), and both are shown. `envelope_floors.sizing_floor` stays as built (max). The reconciliation rows show both values side by side, and with a current run the sizing loop's smoothing check carries `floors: {closed_form, simulated}`. Without a run the check is unchanged.
+
+- Status sweep 2026-12-12: Done: shipped in #2379 and #2388 (stage-3 wiring is filed separately as 07b).

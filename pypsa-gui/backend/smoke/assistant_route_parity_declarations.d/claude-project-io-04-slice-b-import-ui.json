@@ -3,20 +3,17 @@
   {
    "method": "GET",
    "path": "/api/model-import/formats",
-   "reason": "held-by-spec",
-   "issue": ".scratch/project-io/issues/05-import-preview-suggestions.md"
+   "reason": "binary-transfer"
   },
   {
    "method": "POST",
    "path": "/api/model-import/preview",
-   "reason": "held-by-spec",
-   "issue": ".scratch/project-io/issues/05-import-preview-suggestions.md"
+   "reason": "binary-transfer"
   },
   {
    "method": "POST",
    "path": "/api/model-import/import",
-   "reason": "held-by-spec",
-   "issue": ".scratch/project-io/issues/05-import-preview-suggestions.md"
+   "reason": "binary-transfer"
   }
  ]
 }

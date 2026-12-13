@@ -562,6 +562,8 @@ def test_readiness_without_front_is_masters():
     PyPSAService.set_network(n)
     out = R.eh_readiness(n, _pack(10.0), budget_solves=30, voll=VOLL)
     assert "front" not in [r["stage"] for r in out["stages"]]
+    # `pack_values` is additive (template-e2e 65); everything else is master's.
+    out = {k: v for k, v in out.items() if k != "pack_values"}
     assert (
         _digest(json.dumps(out, sort_keys=True, default=str)) == MASTER_READINESS_DIGEST
     )

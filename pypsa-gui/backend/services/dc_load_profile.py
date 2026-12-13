@@ -31,7 +31,7 @@ import pandas as pd
 
 from models.dc_compute_spec import WorkloadMixSpec
 from models.flex_archetypes import AiWorkloadSpec, DataCentreLoadSpec, DcPhase
-from services import dc_layout
+from services import dc_layout, dc_rack_breakdown
 from services.dc_workload_shapes import shape_utilisation
 
 #: The key in a project's ``eh_template.json`` that carries the spec, the
@@ -65,6 +65,8 @@ SOURCES: dict[str, str] = {
     "compute": ("as entered; IT MW = accelerators × kW per accelerator (host share included) × "
                 "utilisation, reported beside the typed IT MW, never read by a solve"),
     "waste_heat_export": "as entered; accepted and stored, read by no solve (waste heat export is not modelled)",
+    # Kept verbatim: SOURCES is stored in every marker, so a spec without these keys
+    # must write the same bytes as before (DC 05e). No ledger row reads the first three.
     "workload_shift_window_h": "as entered; accepted and stored, moves no load (workload shifting is not modelled)",
     "genset_power_mw": "as entered; accepted and stored, the backup fleet size comes from the template, not this value",
     "genset_fuel_price_ref": "as entered; accepted and stored, fuel is priced by the backup block's fuel_price_per_mwh_fuel",
@@ -267,10 +269,18 @@ def _phase_envelope(w: AiWorkloadSpec, phase: DcPhase) -> dict:
     }
 
 
+def dc_rack_breakdown_by_phase(spec: DataCentreLoadSpec) -> list[dict | None]:
+    by = {r["phase"]: r for r in dc_rack_breakdown.breakdown_rows(spec)}
+    return [by.get(k + 1) for k in range(len(spec.phases))]
+
+
 def dynamic_envelope(spec: DataCentreLoadSpec) -> dict:
     """The per-phase dynamic envelope and its maximum over the phases."""
     w = workload(spec)
     phases = [_phase_envelope(w, p) for p in spec.phases]
+    for row, b in zip(phases, dc_rack_breakdown_by_phase(spec)):
+        if b is not None:
+            row["rack_breakdown"] = b
     worst = max(phases, key=lambda p: p["swing_mw"])
     return {
         "schema": ENVELOPE_SCHEMA,
@@ -376,16 +386,12 @@ def ledger(spec: DataCentreLoadSpec, timezone: str | None,
             for p in spec.phases), "rack_kw"),
         *([("workload shape", _mix_text(spec), "workload_mix")] if spec.utilisation != "ai_training" else []),
         *([("compute block", _compute_text(spec), "compute")] if spec.compute else []),
+        *([("hall / PDU / rack breakdown", dc_rack_breakdown.ledger_text(spec), "rack_breakdown")]
+          if any(spec.racks or []) else []),
         *([("ignored: waste heat export is not modelled", "not modelled", "waste_heat_export")]
           if spec.waste_heat_export else []),
-        *([("ignored: workload shift window is not modelled", f"{spec.workload_shift_window_h:g} h",
-             "workload_shift_window_h")] if spec.workload_shift_window_h is not None else []),
-        *([("ignored: genset power_mw does not size the fleet", f"{g.power_mw:g} MW", "genset_power_mw")
-           for g in spec.gensets[:1]]),
-        *([("ignored: genset fuel_price_ref does not price fuel", "not modelled", "genset_fuel_price_ref")
-           for g in spec.gensets[:1] if g.fuel_price_ref is not None]),
-        *([("ignored: gensets after the first are not modelled", f"{len(spec.gensets) - 1} more",
-             "genset_extra")] if len(spec.gensets) > 1 else []),
+        *([("ignored: stored gensets after the first are not modelled", f"{spec.legacy_gensets_dropped} more",
+             "genset_legacy")] if spec.legacy_gensets_dropped else []),
         *([("project start", spec.project_start.isoformat(), "project_start")]
           if spec.project_start else []),
         *([("grid connection date", spec.connection_date.isoformat(), "connection_date")]
@@ -394,7 +400,9 @@ def ledger(spec: DataCentreLoadSpec, timezone: str | None,
     ]
     # The layout's notes stay out of SOURCES, which the envelope dumps (DC 14:
     # a block without a layout is byte-equal to before).
-    notes = {**SOURCES, **dc_layout.SOURCES} if spec.layout is not None else SOURCES
+    notes = {**SOURCES, **_ROW_NOTES}
+    if spec.layout is not None:
+        notes.update(dc_layout.SOURCES)
     out = [{"item": item, "value": value, "source": "assumed", "note": notes[key]}
            for item, value, key in rows]
     if spec.cooling is not None:
@@ -402,6 +410,16 @@ def ledger(spec: DataCentreLoadSpec, timezone: str | None,
 
         out += ledger_rows(spec)
     return out
+
+
+#: Notes of rows that are not in SOURCES (which the envelope dumps, so a block without
+#: them stays byte-equal to before): the legacy-genset row of a stored multi-genset spec (DC 05e).
+_ROW_NOTES = {
+    "rack_breakdown": "as entered; halls × PDUs × racks × kW per rack (the phase's rack_kw when unset), "
+    "reported beside the typed IT MW, no bus and never read by a solve (typed IT MW wins)",
+    "genset_legacy": "as stored; the spec takes one genset: later ones in a stored spec are dropped "
+    "on load, refused on a new write, and read by no solve",
+}
 
 
 def _layout_rows(spec: DataCentreLoadSpec, layout) -> list[tuple[str, str, str]]:

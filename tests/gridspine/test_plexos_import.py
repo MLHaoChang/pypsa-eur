@@ -775,6 +775,10 @@ def test_min_stable_larger_wins_as_suggestion(msf, msl, expected, disagree):
     assert s.proposed == pytest.approx(expected) and s.target == "G"
     assert conv.network.generators.loc["G", "p_min_pu"] == 0
     assert f"({expected * 100:g} MW)" in s.why  # Max Capacity is 100 MW
+    # Plain words in the preview and the stored report: a percent, no "pu", no PLEXOS
+    # property name (UX 46 on #2626).
+    assert f"{expected * 100:g} % of the unit's capacity" in s.why
+    assert " pu" not in s.why and "Max Capacity" not in s.why
     assert (
         any(a.parameter == "minimum stable level" for a in conv.report.assumed)
         is disagree
@@ -1057,6 +1061,8 @@ def test_min_stable_above_the_rated_output_is_advice_only(rating, applies):
     (s,) = conv.report.suggestions
     assert (s.change is not None) is applies
     assert ("above the rated output" in s.why) is not applies
+    assert ("above the rated output (" + f"{rating:g} %)" in s.why) is not applies
+    assert " pu" not in s.why
     if applies:
         result = import_result.ImportResult(conv.network, conv.report)
         import_result.apply_suggestions(result, [s.id])

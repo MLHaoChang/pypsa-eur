@@ -688,6 +688,7 @@ V1_HASHES = {
     "list_components": "6e4521eb8f8ac1bc72ab54928c82adbab7b47bf4bb8f627ff00b10ceb2dfa353",
     "ui_open_panel": "8eb2ea3bf3d789177bbde47a11397fb5e26445d013125eb56cd71fc1d510525f",  # LC-14: guided_step, panel_section widened the input (additive); guided-results 09: results_tab gains "products" (additive); AA 33: results_period, results_week added (additive); GC-10: panel_section gains grid_compliance (additive)
     "update_component": "620554ac6bc2ecc1d9abf2620676d5e050b7c0f5ad50d0c0d00c1de13f908734",
+    "read_import_preview": "13b9bfcdb045ba5316e7b9cb18ddd4b58c3a16e0aa1f521ca82442e88e73f9de",  # project-io 05 S3: a new checked tool (additive)
 }
 
 
@@ -725,3 +726,33 @@ def test_a_listed_addition_the_live_schema_lacks_refuses_to_build(
     monkeypatch.setattr(contracts, "V1_INPUT_ADDITIONS", additions)
     with pytest.raises(ValueError, match=match):
         contracts.build()
+
+
+def test_a_listed_optional_scope_field_is_additive_and_any_other_scope_change_breaks(
+    frozen,
+):
+    """AA 37: `period` (V1_SCOPE_ADDITIONS) may appear in the embedded RequestScope of
+    a returned shape; an unlisted property there still fails the check."""
+    old = copy.deepcopy(frozen)
+    for shape in old["evidence_identity"].values():
+        scope = shape.get("$defs", {}).get("RequestScope")
+        if scope:
+            scope["properties"].pop("period", None)
+    assert (
+        old["evidence_identity"]["scoped_result"]
+        != frozen["evidence_identity"]["scoped_result"]
+    )
+    assert breaking_changes(old, frozen) == []
+    assert breaking_changes(frozen, old) == []
+    other = copy.deepcopy(frozen)
+    other["evidence_identity"]["scoped_result"]["$defs"]["RequestScope"]["properties"][
+        "window_label"
+    ] = {"type": "string"}
+    assert breaking_changes(old, other) == ["$.evidence_identity.scoped_result changed"]
+
+
+def test_a_scope_addition_must_be_an_optional_request_scope_field(monkeypatch):
+    for name in ("no_such_field", "project_id"):
+        monkeypatch.setattr(contracts, "V1_SCOPE_ADDITIONS", {name})
+        with pytest.raises(ValueError, match="V1_SCOPE_ADDITIONS"):
+            contracts.build()

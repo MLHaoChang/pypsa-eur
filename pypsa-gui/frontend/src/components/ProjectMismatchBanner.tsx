@@ -22,12 +22,16 @@ import {
 import { authEnabled } from '../auth/config'
 import { mismatchSentence } from '../utils/projectMismatch'
 import { nk } from '../utils/queryKeys'
+import { AbortAndSwitchButton } from '../utils/studySwitchToast'
 
 export default function ProjectMismatchBanner() {
   const mismatch = useUIStore(s => s.projectMismatch)
   const qc = useQueryClient()
   const [busy, setBusy] = useState<'reload' | 'switch' | null>(null)
   const [reloadError, setReloadError] = useState<string | null>(null)
+  // The running study's label when the switch was refused for it: the error
+  // line then offers "Abort and switch" (template-e2e 59 item 3).
+  const [studyLabel, setStudyLabel] = useState<string | null>(null)
   const [switchError, setSwitchError] = useState<string | null>(null)
   if (!mismatch) return null
   const { tab, backend } = mismatch
@@ -53,7 +57,7 @@ export default function ProjectMismatchBanner() {
   }
 
   const adopt = async () => {
-    setBusy('switch'); setReloadError(null); setSwitchError(null)
+    setBusy('switch'); setReloadError(null); setSwitchError(null); setStudyLabel(null)
     const ui = useUIStore.getState()
     ui.setProjectSwitchInProgress(true)
     try {
@@ -64,6 +68,7 @@ export default function ProjectMismatchBanner() {
       } else {
         setSwitchError(r?.status === 'busy-study' ? r.message
           : `Could not switch to ${backend} (${r?.status ?? 'error'}).`)
+        if (r?.status === 'busy-study' && r.label) setStudyLabel(r.label)
       }
     } catch (e) {
       setSwitchError(blockerMessage(e))
@@ -99,6 +104,7 @@ export default function ProjectMismatchBanner() {
         {switchError && (
           <span data-testid="project-mismatch-switch-error" className="max-w-md text-[11px] text-danger">
             {switchError}
+            {studyLabel && <>{' '}<AbortAndSwitchButton retry={adopt} label={studyLabel} /></>}
           </span>
         )}
       </div>

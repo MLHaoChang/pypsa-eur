@@ -68,6 +68,7 @@ INPUT_ADAPTERS = {
     "run_section": "run-section/1",
     "run_comparison": "run-compare/1",
     "aggregate_load": "aggregate-load/1",
+    "import_preview": "import-preview/1",  # project-io 05 S3
 }
 # AA-25: a partly converged run's key results: `run-metrics/1` plus AA-13's
 # required warning slot. Only such a run is captured with it; every other run
@@ -499,7 +500,9 @@ def load(owner, record_id, kind):
     except HTTPException as refused:
         # Revoked project access reads exactly like a record that never existed.
         if refused.status_code == 404:
-            kind = ProjectDeleted if isinstance(refused, ProjectDeleted) else AccessRevoked
+            kind = (
+                ProjectDeleted if isinstance(refused, ProjectDeleted) else AccessRevoked
+            )
             raise kind(404, "Record not found") from None
         raise
     return record
@@ -580,6 +583,74 @@ def capture_input(owner, args, result):
             "expires_at": time.time() + RETENTION_SECONDS,
         }
         save(record, record["evidence_id"])
+    return record
+
+
+def import_preview_source(owner, sha256):
+    """The stored preview `sha256` of `owner` and the digest of its bytes, or None."""
+    from services import model_import_previews as previews
+
+    try:
+        return previews.load(owner, sha256)
+    except (previews.PreviewUnknown, previews.PreviewUnreadable):
+        return None
+
+
+def _import_preview_facts(view):
+    """One fact per row the tool returned: the row is present, at /rows/<row_id>."""
+    return [
+        _fact(row["row_id"], row["section"], 1, "row", "rows", row["row_id"])
+        for row in view["rows"]
+    ]
+
+
+def capture_import_preview(owner, args, result, pending):
+    """read_import_preview (project-io 05 S3): the rows the tool returned, bound to
+    the digest of the stored preview bytes read before AND after the handler ran,
+    so a re-preview of the same sha with other content cannot stand behind it."""
+    from services import model_import_previews as previews
+
+    sha = args.get("sha256") if isinstance(args, dict) else None
+    if pending is None or not isinstance(result, dict):
+        return None
+    source = import_preview_source(owner, sha)
+    if source is None or source[1] != pending:
+        return None
+    view = previews.view(source[0])
+    # A raced or incorrect handler response cannot certify itself.
+    if any(result.get(k) != v for k, v in view.items()) or not view["rows"]:
+        return None
+    authorize(owner)
+    record = {
+        "version": 1,
+        "record_kind": "evidence",
+        "evidence_id": str(uuid.uuid4()),
+        "owner_id": owner,
+        "project_id": None,
+        "org_id": None,
+        "source_kind": "import_preview",
+        "adapter_version": INPUT_ADAPTERS["import_preview"],
+        "scope": {
+            "kind": "import_preview",
+            "sha256": sha,
+            "returned": len(view["rows"]),
+            "total_count": view["rows_total"],
+        },
+        "facts": _import_preview_facts(view),
+        # The rows the answer quotes; rendered by the server, never by the model.
+        "rows": {row["row_id"]: row for row in view["rows"]},
+        "source_sha256": pending,
+        "validity": {
+            "outcome": "completed",
+            "as_of": time.time(),
+            "coverage": "preview_rows",
+            "warnings": [
+                "Rows as the importer read the user's files; not a checked network value."
+            ],
+        },
+        "expires_at": time.time() + RETENTION_SECONDS,
+    }
+    save(record, record["evidence_id"])
     return record
 
 
@@ -1264,6 +1335,20 @@ def evidence(owner, evidence_id):
         current = False
     if not current:
         unavailable("evidence_unavailable")
+    if record["source_kind"] == "import_preview":
+        # S3: the stored preview must still be the bytes it was read from.
+        from services import model_import_previews as previews
+
+        source = import_preview_source(owner, record["scope"].get("sha256"))
+        if source is None or source[1] != record["source_sha256"]:
+            unavailable("evidence_unavailable")
+        view = previews.view(source[0])
+        if (
+            _import_preview_facts(view) != record["facts"]
+            or {r["row_id"]: r for r in view["rows"]} != record["rows"]
+        ):
+            unavailable("evidence_unavailable")
+        return record
     if record["source_kind"] == "scoped_result":
         from harness import calculations
 
@@ -1872,7 +1957,9 @@ def capture_dispatch(owner, entity):
             "slots": slots,
             "raw": raw,
             "source_sha256": digest(raw),
-            "definition_hash": assurance_metrics.definition_hash(assurance_metrics.PROFILE),
+            "definition_hash": assurance_metrics.definition_hash(
+                assurance_metrics.PROFILE
+            ),
             "validity": {
                 "outcome": "completed"
                 if all(s["disposition"] == "answered" for s in slots)
@@ -1942,6 +2029,16 @@ def capture_scoped(owner, scope):
             )
             else next(iter(raw["generators"].values()))
         )
+        # A period-only request's window is that period's own first and last
+        # labels, not the horizon's (AA 37).
+        from harness.profile_common import period_window
+
+        # (Explicit bounds are used as given; only the defaults need a lookup.)
+        lo, hi = (
+            (0, len(first["index"]) - 1)
+            if "start" in scope
+            else period_window(first["index"], scope)
+        )
         record = {
             "version": 1,
             "record_kind": "evidence",
@@ -1955,8 +2052,8 @@ def capture_scoped(owner, scope):
             "scope": {
                 "entity_id": scope["entity_id"],
                 "kind": "retained_run" if scope.get("retain") else "current_run",
-                "start": scope.get("start", first["index"][0]),
-                "end": scope.get("end", first["index"][-1]),
+                "start": scope.get("start", first["index"][lo]),
+                "end": scope.get("end", first["index"][hi]),
             },
             "facts": facts,
             "slots": slots,
@@ -1971,8 +2068,7 @@ def capture_scoped(owner, scope):
             # the keys above, so the public evidence shape is unchanged).
             **(
                 {"definition_hash": definition}
-                if (definition := calculations.scope_definition_hash(scope))
-                is not None
+                if (definition := calculations.scope_definition_hash(scope)) is not None
                 else {}
             ),
             # AA-13 (A2.8): the required warning slots, hidden like the keys
@@ -2018,7 +2114,9 @@ scoped_read = _scoped_read
 # cross-surface checks. No existing reader's output carries them (GK B (34) Q2).
 # AA-10 S7 adds the definition hash on the same terms.
 # AA-13 adds the required warning slots, which only the receipt shows.
-IDENTITY_KEYS = frozenset({"window", "solve_stamp", "definition_hash", "required_warnings"})
+IDENTITY_KEYS = frozenset(
+    {"window", "solve_stamp", "definition_hash", "required_warnings"}
+)
 
 
 def definition_changed(record):
@@ -2091,7 +2189,9 @@ def receipt_policy_ok(receipt):
     if version == POLICY_VERSION:
         return "derived" not in receipt and "predicates" not in receipt
     if version == DERIVED_POLICY_VERSION:
-        return "predicates" not in receipt and _entries_ok(receipt.get("derived"), derived)
+        return "predicates" not in receipt and _entries_ok(
+            receipt.get("derived"), derived
+        )
     if version == PREDICATE_POLICY_VERSION:
         return _entries_ok(receipt.get("predicates"), predicates) and (
             "derived" not in receipt or _entries_ok(receipt["derived"], derived)
@@ -2100,7 +2200,9 @@ def receipt_policy_ok(receipt):
         from harness.assurance_shapes import WarnedReceipt
 
         try:
-            WarnedReceipt.model_validate(receipt)  # closed: no derived entries, predicates or sections
+            WarnedReceipt.model_validate(
+                receipt
+            )  # closed: no derived entries, predicates or sections
         except ValueError:
             return False
         return True
@@ -2108,7 +2210,9 @@ def receipt_policy_ok(receipt):
         from harness.assurance_shapes import SectionedReceipt
 
         try:
-            SectionedReceipt.model_validate(receipt)  # closed: no derived entries or predicates
+            SectionedReceipt.model_validate(
+                receipt
+            )  # closed: no derived entries or predicates
         except ValueError:
             return False
         return "result_slots" not in receipt

@@ -1136,7 +1136,12 @@ export function EhReferenceDesignPanel() {
         ?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' })
     }
   }, [studyStatus])
+  // Reset on a project change only: the mount run must not wipe the
+  // `running` the effect above just recorded (a study running at mount).
+  const cueProject = useRef(currentProject)
   useEffect(() => {
+    if (cueProject.current === currentProject) return
+    cueProject.current = currentProject
     setFinishedCue(false)
     prevStudyStatus.current = null
   }, [currentProject])
@@ -1175,10 +1180,23 @@ export function EhReferenceDesignPanel() {
       setPackBudget(readiness.budget_solves)
     }
   }, [readiness, readinessBudget])
-  // A blank field shows the pack's value where the client has it, with its
-  // unit; the others only say "pack value" (the chip marks both).
-  const packPlaceholder = (key: keyof PackForm): string =>
-    key === 'budget' && packBudget != null ? `${packBudget} solves` : PACK_VALUE
+  // A blank field shows the pack's own value with its unit, from the
+  // readiness read (template-e2e 65); "pack value" only until it arrives.
+  const pv = readiness?.pack_values
+  const packPlaceholder = (key: keyof PackForm): string => {
+    if (key === 'budget') return packBudget != null ? `${packBudget} solves` : PACK_VALUE
+    if (!pv) return PACK_VALUE
+    if (key === 'importMw')
+      return pv.import_p_nom_mw != null ? `${pv.import_p_nom_mw} MW` : PACK_VALUE
+    if (key === 'importEnergy')
+      return pv.import_energy_mwh_per_year != null
+        ? `${pv.import_energy_mwh_per_year} MWh/yr` : 'no cap'
+    if (key === 'seed') return String(pv.mc_seed)
+    return PACK_VALUE
+  }
+  const dsrPlaceholder = pv ? (pv.dsr_buses.length ? pv.dsr_buses.join(', ') : 'none') : PACK_VALUE
+  const leverPlaceholder = (k: LeverKey): string =>
+    pv ? `pack: ${pv.levers[k] ? 'on' : 'off'}` : PACK_VALUE
 
   const { data: reportData } = useQuery({
     queryKey: reportKey,
@@ -1348,13 +1366,6 @@ export function EhReferenceDesignPanel() {
       </button>
       {open && (
         <div className="p-3 flex flex-col gap-3">
-          {finishedCue && (
-            <button type="button" data-testid="eh-study-finished-cue"
-              onClick={viewReport}
-              className="sticky top-0 z-10 self-start px-2.5 py-0.5 rounded-full border border-success/50 bg-bg text-[10px] font-semibold text-success shadow-sm hover:bg-success/10">
-              Study finished — view report
-            </button>
-          )}
           <div className="flex items-center gap-2">
             <GuideButton tourId="eh_study" testId="eh-guide-button" />
             <GuideButton tourId="eh_tagging" testId="eh-tagging-guide-button"
@@ -1472,7 +1483,7 @@ export function EhReferenceDesignPanel() {
                         type="text"
                         data-testid="eh-pack-dsr-buses"
                         value={form.dsrBuses}
-                        placeholder={PACK_VALUE}
+                        placeholder={dsrPlaceholder}
                         disabled={running}
                         onChange={setField('dsrBuses')}
                         className="w-40 px-1 py-0.5 border border-border rounded bg-bg text-[10px] font-mono text-text"
@@ -1515,7 +1526,7 @@ export function EhReferenceDesignPanel() {
                         }))}
                         className="px-1 py-0.5 border border-border rounded bg-bg text-[10px] text-text"
                       >
-                        <option value="">{PACK_VALUE}</option>
+                        <option value="">{leverPlaceholder(k)}</option>
                         <option value="on">on</option>
                         <option value="off">off</option>
                       </select>
@@ -1593,6 +1604,15 @@ export function EhReferenceDesignPanel() {
                 <Square size={9} /> Abort
               </button>
             )}
+            <span role="status">
+              {finishedCue && (
+                <button type="button" data-testid="eh-study-finished-cue"
+                  onClick={viewReport}
+                  className="px-2.5 py-0.5 rounded-full border border-success/50 bg-bg text-[10px] font-semibold text-success shadow-sm hover:bg-success/10">
+                  Study finished · View report ›
+                </button>
+              )}
+            </span>
             {study?.status === 'aborted' && (
               <span className="text-[10px] text-warn" data-testid="eh-aborted">
                 Stopped — the report reflects stages that finished before abort,

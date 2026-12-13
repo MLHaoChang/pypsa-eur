@@ -629,10 +629,37 @@ describe('MarginLoopPanel verdict', () => {
         { ...MET, base_restored: false, base_restore_status: word })
       await openPanel()
       const s = (await screen.findByTestId('margin-loop-restored')).textContent ?? ''
-      expect(s).toContain(word)
-      expect(s).toMatch(/did not put your plan back/i)
+      // template-e2e 59 (GK A (53) @15a43dfb ask 1): the study ran on a copy,
+      // so the network holds the user's own plan, never the last iterate's;
+      // the chip matches the verdict and a raised exception stays in the log.
+      // UX (48): a short status word (the verdict says what to do), the
+      // condition in plain words, never the raw key or the exception.
+      expect(s).toBe(({
+        time_limit: 'not in place: final re-solve hit the time limit',
+        infeasible: 'not in place: final re-solve has no feasible answer',
+        'raised: boom': 'not in place: final re-solve failed',
+      } as Record<string, string>)[word])
+      expect(s).not.toMatch(/last iterate|boom|time_limit|raised/i)
       cleanup()
     }
+  })
+
+  // template-e2e 59: no closing re-solve on a private copy.
+  it('says the network is unchanged after a run on a copy, and names a withheld final', async () => {
+    vi.mocked(resultsApi.getMarginLoop).mockResolvedValue(
+      { ...MET, base_restored: true, base_restore_status: 'not_needed (private copy)' })
+    await openPanel()
+    let s = (await screen.findByTestId('margin-loop-restored')).textContent ?? ''
+    expect(s).toMatch(/unchanged/i)
+    expect(s).not.toMatch(/restored/i)
+    cleanup()
+    vi.mocked(resultsApi.getMarginLoop).mockResolvedValue({
+      ...MET, restore: 'final', base_restored: true,
+      base_restore_status: 'withheld (network edited during the run)',
+    })
+    await openPanel()
+    s = (await screen.findByTestId('margin-loop-restored')).textContent ?? ''
+    expect(s).toMatch(/not applied/i)
   })
 
   it('renders the standing warning FROM THE PAYLOAD', async () => {

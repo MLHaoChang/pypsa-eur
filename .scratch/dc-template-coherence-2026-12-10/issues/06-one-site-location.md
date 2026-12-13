@@ -27,3 +27,7 @@ Parent: `../README.md` stalls S4, S6. Shots: `../shots/dc-02-guided-project-site
 ## Likely files
 
 `frontend/src/pages/hubDesign/cards/StartCard.tsx`, `frontend/src/pages/hubDesign/cards/DcLoadForm.tsx`, `backend/services/flow_service.py`, the 3D-site coordinate route, `backend/services/dc_load_update.py` (`site_latitude`).
+
+## Comments
+
+- Status sweep 2026-12-12: Partial: location in create form and Run gating landed (#1802, #2082). Left: bus coordinates and time zone from the location, Topology agreement.

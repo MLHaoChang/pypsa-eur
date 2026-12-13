@@ -1,0 +1,1 @@
+* Feat(pypsa-gui): One "Backup and power" card in Assets & sizing holds the backup mode, power architecture and the four backup requirements (each tagged with its source) with the reliability goal read-only ("Set in Goal ›"); Grid study shows the mode and architecture read-only with "Set in Assets & sizing ›".

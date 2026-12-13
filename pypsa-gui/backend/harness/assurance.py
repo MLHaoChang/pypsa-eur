@@ -240,6 +240,7 @@ CHECKED_TOOLS = frozenset(
         "list_components",
         "ui_open_panel",
         "update_component",
+        "read_import_preview",  # project-io 05 S3
     }
 )
 
@@ -307,6 +308,8 @@ class Turn:
         self.compare_digests = {}
         # get_aggregate_load: aggregate source digests, kept the same way.
         self.aggregate_digests = {}
+        # read_import_preview: digests of the stored preview bytes, kept the same way.
+        self.preview_digests = {}
 
     def review_interpretations(self, blocks, provider, model, ctx):
         if self.clarification is not None:
@@ -904,6 +907,21 @@ class Turn:
                 and isinstance(args.get("name"), str)
                 and 1 <= len(args["name"]) <= 128
             )
+        if tool_name == "read_import_preview":
+            from services import model_import_previews
+
+            if (
+                self.request_scope is not None
+                or not isinstance(args, dict)
+                or set(args) != {"sha256"}
+                or not model_import_previews.valid_sha(args["sha256"])
+            ):
+                return False
+            source = records.import_preview_source(self.owner, args["sha256"])
+            self.preview_digests.setdefault(records.digest(args), []).append(
+                source[1] if source else None
+            )
+            return True
         if tool_name == "list_components":
             if self.request_scope is not None or not isinstance(args, dict):
                 return False
@@ -1133,6 +1151,11 @@ class Turn:
             record = records.capture_aggregate(self.owner, args, result, pending.pop(0))
         elif tool_name == "get_component":
             record = records.capture_input(self.owner, args, result)
+        elif tool_name == "read_import_preview":
+            pending = self.preview_digests.get(records.digest(args)) or [None]
+            record = records.capture_import_preview(
+                self.owner, args, result, pending.pop(0)
+            )
         else:
             return
         if record is not None:
@@ -1169,6 +1192,9 @@ class Turn:
             return {"_assurance": metadata}
         # No arbitrary annotations, prose, links or artifact metadata pre-approval.
         scope = record["scope"]
+        if scope.get("kind") == "import_preview":
+            # The rows stay as the handler returned them (the loop keeps the result).
+            return {"_assurance": metadata}
         if scope.get("kind") == "static_page":
             rows = {}
             for fact in record["facts"]:
@@ -1404,6 +1430,19 @@ class Turn:
                 )
                 notes.add("series")
                 continue
+            if scope.get("kind") == "import_preview":
+                row = record["rows"][fact["entity_id"]]
+                quoted = "; ".join(
+                    f"{key} {_label(str(row[key]))}"
+                    for key in row
+                    if key not in ("row_id", "section") and row[key] is not None
+                )
+                lines.append(
+                    f"Import preview row {_label(fact['entity_id'])} "
+                    f"({_label(fact['metric'])}): {quoted}."
+                )
+                notes.add("import_preview")
+                continue
             if scope.get("kind") == "aggregate_load":
                 selection = (
                     f"section {_label(scope['entity_id'])}"
@@ -1470,6 +1509,9 @@ class Turn:
                     "run_comparison": "\nRecorded metric deltas are checked. Metrics in other "
                     "units or not in both runs are not.",
                     "aggregate": "\nConfigured load aggregate is checked. Per-step sums are not.",
+                    "import_preview": "\nPreview rows are quoted as the importer read the files. "
+                    "Advice about them is interpretation, not a checked value, and nothing "
+                    "was accepted or applied.",
                 }[note]
                 for note in (
                     "static",
@@ -1478,6 +1520,7 @@ class Turn:
                     "run_section",
                     "run_comparison",
                     "aggregate",
+                    "import_preview",
                 )
                 if note in (notes or {"static"})
             )

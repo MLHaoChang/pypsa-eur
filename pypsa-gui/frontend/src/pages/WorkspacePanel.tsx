@@ -5,6 +5,7 @@ import {
   Building2, GitBranch, LayoutGrid, Lock, LockOpen, Users,
 } from 'lucide-react'
 import toast from 'react-hot-toast'
+import { toastBusyStudy } from '../utils/studySwitchToast'
 import { projectsApi } from '../api/projects'
 import type { ProjectInfo } from '../api/types'
 import { useAuth } from '../auth/AuthProvider'
@@ -78,7 +79,10 @@ export default function WorkspacePanel() {
 
   async function open(name: string) {
     try {
-      await switchToProject(name, qc)
+      const r = await switchToProject(name, qc)
+      // A study on the open project refuses the switch: say which, with
+      // "Abort and switch" (template-e2e 59 item 3).
+      if (r.status === 'busy-study') toastBusyStudy(r, () => open(name))
     } catch (error) {
       toast.error(`Could not open “${name}”: ${(error as Error).message}`)
     }

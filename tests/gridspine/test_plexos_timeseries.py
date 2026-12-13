@@ -1401,4 +1401,4 @@ def test_min_stable_above_the_lowest_rated_hour_is_advice_only():
     conv = run(m, {"load.csv": hourly({"G": [90, 30]})})
     assert conv.network.generators_t.p_max_pu["G"].min() == pytest.approx(0.3)
     (s,) = conv.report.suggestions
-    assert s.change is None and "above the rated output (0.3 pu)" in s.why
+    assert s.change is None and "above the rated output (30 %)" in s.why

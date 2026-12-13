@@ -5,11 +5,12 @@
 // so "Back to Cost, reliability and CO₂ front" returns to this card.
 import { withReturnFrom } from '../../../layout/flowNavigation'
 import { useUIStore } from '../../../store/uiStore'
-import { FRONT_SECTION } from '../../results/FrontPanel'
+import { FRONT_SECTION, FRONT_TITLE } from '../../results/FrontPanel'
 import { FrontView, useFrontData } from '../../results/front/FrontView'
+import { FrontGoalHint } from '../../results/front/FrontGoalHint'
 
 /** The tile's title, which the Back pill names ("Back to Cost, reliability and CO₂ front"). */
-export const FRONT_TILE_TITLE = 'Cost, reliability and CO₂ front'
+export const FRONT_TILE_TITLE = FRONT_TITLE
 
 export function openFrontInExpert(): void {
   withReturnFrom(() => {
@@ -41,6 +42,8 @@ export function FrontTile() {
           Not run yet: the front re-optimises the design at several reliability levels and CO₂ limits, so you can pick one.
         </p>
       )}
+      {/* DC COH 03: the goal the front's points are read against, set in the Goal. */}
+      <FrontGoalHint testId="hub-front-goal" backLabel={FRONT_TILE_TITLE} />
       {link}
     </section>
   )

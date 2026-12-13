@@ -30,6 +30,7 @@ import { dq, invalidateDerived, studyKey } from './decisionQueries'
 import { entryState, expertTarget, maturityLabel, pollInterval, runsPack, sectionStatuses } from './decisionModel'
 import { useDecisionStore, type Draft, type StudyRef } from './decisionStore'
 import { Banner, Button, Card, Refusal } from './DecisionUi'
+import { AbortAndSwitchButton } from '../../utils/studySwitchToast'
 import DecisionHub from './DecisionHub'
 import Intake from './Intake'
 import Options from './Options'
@@ -244,12 +245,25 @@ function StudyView({ at, pollMs }: { at: StudyRef; pollMs: number }) {
   // ── the Expert view: the chosen option fork, after the warning ─────────
   const [expertFor, setExpertFor] = useState<string | null>(null)
   const [expertMsg, setExpertMsg] = useState<string | null>(null)
+  // A study on the open project refused the switch: its label and the switch
+  // to retry, for "Abort and switch" (template-e2e 59 item 3).
+  const [expertRetry, setExpertRetry] = useState<{ label: string; ref: string } | null>(null)
   const openExpert = async () => {
     if (!f || !s) return
     const target = expertTarget(f, s, expertFor)
     setExpertFor(null)
     if (!target) return
-    const res = await switchToProject(target.projectRef, qc)
+    await openExpertAt(target.projectRef)
+  }
+  const openExpertAt = async (ref: string) => {
+    setExpertRetry(null)
+    const res = await switchToProject(ref, qc)
+    if (res.status === 'busy-study' && res.label) {
+      // The cause-first sentence names the study; the generic refusal does not.
+      setExpertMsg(res.message)
+      setExpertRetry({ label: res.label, ref })
+      return
+    }
     if (res.status === 'switched' || res.status === 'noop') {
       // U3 "Open in Expert": the fork opens in Expert mode on Results ->
       // Investment, the tab that carries its investment case. The user's
@@ -322,7 +336,13 @@ function StudyView({ at, pollMs }: { at: StudyRef; pollMs: number }) {
           </Banner>
         </div>
       )}
-      {expertMsg && <div className="px-5 pt-3"><Banner tone="warn" title={expertMsg} /></div>}
+      {expertMsg && (
+        <div className="px-5 pt-3">
+          <Banner tone="warn" title={expertMsg}>
+            {expertRetry && <AbortAndSwitchButton retry={() => openExpertAt(expertRetry.ref)} label={expertRetry.label} />}
+          </Banner>
+        </div>
+      )}
       <div className="flex-1 min-h-0 overflow-y-auto p-5">
         {runsPack(s) && (current === 'ledger' || current === 'run' || current === 'verdict' || current === 'report') && (
           <StudyAssist step={current} project={project} studyId={studyId} />

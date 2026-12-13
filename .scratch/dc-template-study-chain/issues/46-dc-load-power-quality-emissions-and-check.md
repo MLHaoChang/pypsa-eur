@@ -56,3 +56,5 @@ GK A (45) plan verdict, 2026-12-04, verbatim:
 > P8 voltage_changes: hysteresis on turning points, a monotone ramp counts as one change, and sub-band noise is dropped. Test a ramp with a reversal inside the band, and a series exactly at the band edge. equivalent_rate refuses window_s ≤ 0 and an empty step list (no change gives Pst 0 explicitly).
 > P9 Basis: cite only public standards (IEC 61000-3-3/-3-6/-3-7, IEEE 519) and SAGC (May 2026). No client names or figures.
 > P10 TDD tests as listed, plus mutants.py on both modules: the exponent 3.2, the 60/window factor, the hysteresis comparison, the unknown→incomplete path and the worst-limit selection. Survivors are killed or argued in the body. Send me the PR number and head SHA.
+
+- Status sweep 2026-12-12: Partial: pq_check module and tests landed (#2377). Left: route, Guided card and Expert table (split to 46b).

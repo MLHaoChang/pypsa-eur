@@ -3,7 +3,7 @@
 
 # 03 Fuel-cell candidate
 
-Status: ready-for-agent
+Status: done
 Model: claude-opus-5-5
 Model tier: opus
 Review: GK A
@@ -50,3 +50,5 @@ F6 Fuel prices: the SOFC marginal cost derives from the same gas-price source th
 F7 CO2: SOFC t/MWh_el = gas intensity / 0.60, and PEM is 0, through the carrier and efficiency path. Where an emissions override per MWh_el exists, it wins (GK A (36)). The CO2 goal solves both ways.
 F8 Sources: cite DEA rows and technology-data v0.14.0 only, with no OEM names. Take the stack life from the sheet if it gives one; otherwise mark 5 y and 30 % as assumed and test the sensitivity (a stack-cost mutant moves the build decision, as in your rejection test). PEM: confirm the existing `fuel-cell.investment.*` rows are the LT-PEM CHP tech, or label the mismatch.
 F9 Literal tests, mutants.py on the pricing and schema modules with survivors argued, an mp-code-review against issue 03, and before/after for both DC templates in the body. Send me the PR number and head.
+
+- Status sweep 2026-12-12: Done: shipped in #2407.

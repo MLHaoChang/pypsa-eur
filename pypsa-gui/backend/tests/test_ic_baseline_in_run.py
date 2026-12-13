@@ -141,6 +141,11 @@ def build_for(monkeypatch):
     monkeypatch.setattr(
         PyPSAService, "get_lock", staticmethod(lambda: threading.Lock())
     )
+    # The network here is a stand-in with no buses; the location gate is not under test.
+    from services import site_location
+
+    monkeypatch.setattr(site_location, "active_refusal", lambda: None)
+    monkeypatch.setattr(site_location, "refusal", lambda *a, **k: None)
     build = results._ic_build_case(
         object(), SimpleNamespace(finance={}), owner=None, lost_load=None
     )

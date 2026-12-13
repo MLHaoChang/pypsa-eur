@@ -41,6 +41,7 @@ SERVED_BY_TOOL: dict[tuple[str, str], str] = {
     ('GET', '/api/results/run-evidence.json'): 'export_run_evidence',  # one run_evidence.export_bytes
     ('GET', '/api/campus-electrical/{name}'): 'campus_get_study',
     ('GET', '/api/campus-electrical/{name}/grid-codes'): 'campus_list_grid_codes',
+    ('GET', '/api/campus-electrical/{name}/equipment-schedule'): 'campus_equipment_schedule',
     ('GET', '/api/campus-electrical/{name}/grid-readiness'): 'campus_grid_readiness',
     ('GET', '/api/campus-electrical/{name}/island'): 'campus_island_config',
     ('GET', '/api/campus-electrical/{name}/island/cuts'): 'campus_island_cuts',

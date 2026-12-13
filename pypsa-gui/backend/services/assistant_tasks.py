@@ -1329,8 +1329,11 @@ def settle_engine(path, ticket, loop, state):
                 or step["status"] != "waiting" or (step.get("job") or {}).get("kind") != "engine"):
             return None
         if state == "ended":
+            from services.adequacy.private_study import closing_solve_ran
+            # The closing solve counts only when it ran: a loop on a private copy has none, and a
+            # withheld final apply re-solves nothing (template-e2e 59).
             spent = int(loop.get("solves_used") or 0) + int(loop.get("probe_solves") or 0) \
-                + (1 if loop.get("base_restore_status") is not None else 0)
+                + (1 if closing_solve_ran(loop.get("base_restore_status")) else 0)
             run_envelope.settle_engine_solves(path, ticket[2], spent)
             task = json.loads(Path(path).read_text())  # the solve count was written to it
             step = next(s for s in task["steps"] if s["id"] == ticket[1])

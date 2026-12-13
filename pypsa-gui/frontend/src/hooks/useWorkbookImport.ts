@@ -19,14 +19,16 @@ export type ImportPhase<P> =
   | { step: 'preview'; preview: P }
   | { step: 'importing'; preview: P }
   | { step: 'opening'; name: string }
-  | { step: 'not-opened'; name: string; reason: string }
+  // `study`: the running study's label, when one refused the open (template-e2e 59 item 3).
+  | { step: 'not-opened'; name: string; reason: string; study?: string }
 export type WorkbookPhase = ImportPhase<WorkbookPreview>
 
 /** What the flow needs of a previewable import: the workbook and the model-file imports both fit. */
 export interface ImportSource<P extends { sha256: string }> {
   preview: (files: File[]) => Promise<P>
-  /** Creates the project (left closed) and says its name. */
-  create: (files: File[], sha256: string, name: string) => Promise<{ name: string }>
+  /** Creates the project (left closed) and says its name. `extra` carries the accepted
+   *  suggestion ids, which only the model import reads. */
+  create: (files: File[], sha256: string, name: string, extra?: { accepted?: string[] }) => Promise<{ name: string }>
   /** One line for the app log, once the project exists. */
   logLine: (files: File[], created: string) => string
 }
@@ -76,8 +78,12 @@ export function useFileImport<P extends { sha256: string }>(source: ImportSource
     const ui = useUIStore.getState()
     ui.setProjectSwitchInProgress(true)
     try {
-      const reason = notOpenedReason(await switchToProject(name, qc))
-      if (reason) setPhase({ step: 'not-opened', name, reason })
+      const r = await switchToProject(name, qc)
+      const reason = notOpenedReason(r)
+      if (reason) {
+        setPhase({ step: 'not-opened', name, reason,
+          ...(r.status === 'busy-study' && r.label ? { study: r.label } : {}) })
+      }
       else onOpened(name)
     } catch {
       setPhase({ step: 'not-opened', name, reason: 'the app could not open it.' })
@@ -86,14 +92,14 @@ export function useFileImport<P extends { sha256: string }>(source: ImportSource
     }
   }, [qc, onOpened])
 
-  const importAs = useCallback(async (name: string) => {
+  const importAs = useCallback(async (name: string, extra?: { accepted?: string[] }) => {
     if (files.length === 0 || phase.step !== 'preview') return
     const p = phase.preview
     setRefusal(null)
     setPhase({ step: 'importing', preview: p })
     let created: string
     try {
-      created = (await source.create(files, p.sha256, name.trim())).name
+      created = (await source.create(files, p.sha256, name.trim(), extra)).name
     } catch (e) {
       setRefusal(workbookRefusal(e))
       setPhase({ step: 'preview', preview: p })

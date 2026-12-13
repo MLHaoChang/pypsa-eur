@@ -980,7 +980,8 @@ def get_operating_reserve():
     if run is None:
         return _not_solved()
     n = run.network
-    return operating_reserve_result(n, shares_of(_solved_settings(run.state, n) or {}))
+    settings = _solved_settings(run.state, n) or {}
+    return operating_reserve_result(n, shares_of(settings), settings)
 
 
 @results_router.get("/emissions")
@@ -1377,6 +1378,30 @@ def _abort_study(key: str, never_run_msg: str) -> dict:
     return {"status": status, "aborting": status == "running"}
 
 
+@results_router.get("/running_study")
+def get_running_study():
+    """
+    Which studies run on the active project now (template-e2e 59 item 3).
+
+    Read-only and takes no lock: a project switch or delete polls it to stop
+    every live study through `STUDY_ABORT_PATHS` and wait until none runs.
+    `study`, `label`, `aborting`, `kind` and `study_id` describe the first live
+    study (null when none runs); `running` lists every one, since report
+    generation runs beside another study. `project` is the active project
+    they run on ({id, name}, null when unbound): an abort path's `{name}` is
+    filled from it, never from the tab's own idea of which project is open.
+    """
+    from services.project_context import running_studies
+
+    ctx = PyPSAService.get_active_context()
+    project = {"id": getattr(ctx, "project_uuid", None),
+               "name": getattr(ctx, "loaded_project", None)}
+    rows = running_studies(ctx.solver_state)
+    first = rows[0] if rows else {"study": None, "label": None, "aborting": False,
+                                  "kind": None, "study_id": None}
+    return {**first, "running": rows, "project": project}
+
+
 def _publish_study(key: str, record: dict, thread: "_threading.Thread") -> None:
     """Claim the surface, publish the record and START the worker under ONE
     `solver_state_lock` hold — the same shape as `/simulation/run`'s claim.
@@ -1442,8 +1467,8 @@ def post_fmea_sweep_abort():
 
     The shipped loop routes' contract verbatim: 200 sets the record's stop
     event and the engine stops at its next boundary — so an abort costs at
-    most the work already in flight, plus the closing restore, which still
-    runs. IDEMPOTENT and 200 even when the run is already finishing or
+    most the work already in flight; the study runs on a copy, so the user's
+    network is not touched (template-e2e 59). IDEMPOTENT and 200 even when the run is already finishing or
     finished: "stop" on something that has stopped is satisfied, and a 409
     there would make the button flicker into an error at exactly the moment it
     worked. 404 only when no run has ever been recorded — a client bug, not a
@@ -1463,9 +1488,8 @@ def post_fmea_sweep(body: FmeaSweepRequest | None = None):
     Start the contingency sweep — class B (link outages) plus any class-C
     scenarios in the body — in a worker thread: a sweep is several LP
     solves and must never block a request. 409 while a sweep or a
-    foreground solve is running. The closing base re-solve leaves the
-    network AND the foreground results in base state (it writes through
-    the real state sink).
+    foreground solve is running. The sweep solves a copy (template-e2e 59):
+    the network and the foreground results stay as the user left them.
     """
     from routers.simulation import _state_update
     from services.adequacy.fmea_sweep_runner import start_fmea_sweep
@@ -1501,8 +1525,8 @@ def post_frontier_abort():
 
     The shipped loop routes' contract verbatim: 200 sets the record's stop
     event and the engine stops at its next boundary — so an abort costs at
-    most the work already in flight, plus the closing restore, which still
-    runs. IDEMPOTENT and 200 even when the run is already finishing or
+    most the work already in flight; the study runs on a copy, so the user's
+    network is not touched (template-e2e 59). IDEMPOTENT and 200 even when the run is already finishing or
     finished: "stop" on something that has stopped is satisfied, and a 409
     there would make the button flicker into an error at exactly the moment it
     worked. 404 only when no run has ever been recorded — a client bug, not a
@@ -1565,8 +1589,8 @@ def post_mc_abort():
 
     The shipped loop routes' contract verbatim: 200 sets the record's stop
     event and the engine stops at its next boundary — so an abort costs at
-    most the work already in flight, plus the closing restore, which still
-    runs. IDEMPOTENT and 200 even when the run is already finishing or
+    most the work already in flight; the study runs on a copy, so the user's
+    network is not touched (template-e2e 59). IDEMPOTENT and 200 even when the run is already finishing or
     finished: "stop" on something that has stopped is satisfied, and a 409
     there would make the button flicker into an error at exactly the moment it
     worked. 404 only when no run has ever been recorded — a client bug, not a
@@ -1698,8 +1722,8 @@ def post_coupling_loop_abort():
     Ask a running coupling loop to stop (spec §3, plan [S8]).
 
     200 sets the record's stop event; the controller checks it before each
-    solve, so an abort costs at most the iterate already in flight and the
-    closing restore still runs. IDEMPOTENT and 200 even when the run is
+    solve, so an abort costs at most the iterate already in flight; the loop
+    runs on a copy, so the user's network is not touched. IDEMPOTENT and 200 even when the run is
     already finishing or finished: "stop" on something that has stopped is
     satisfied, and a 409 there would make the button flicker into an error at
     exactly the moment it worked. 404 only when no run has ever been recorded
@@ -1726,7 +1750,7 @@ def post_coupling_loop(body: CouplingLoopRequest | None = None):
     LP can lose load for tens of hours in the MC.
 
     ASYNCHRONOUS BY CONSTRUCTION: up to ``max_solves`` full capacity-expansion
-    solves plus an MC evaluation each, plus the closing restore — minutes to
+    solves plus an MC evaluation each, plus a final re-solve on "final" — minutes to
     tens of minutes.
 
     VALIDATION IS SYNCHRONOUS WHEREVER IT IS CHEAP, and here that is the whole
@@ -1791,8 +1815,8 @@ def post_margin_loop_abort():
     Ask a running margin loop to stop (the coupling loop's contract, §2).
 
     200 sets the record's stop event; the controller checks it before each
-    solve, so an abort costs at most the iterate already in flight and the
-    closing restore still runs. IDEMPOTENT and 200 even when the run is
+    solve, so an abort costs at most the iterate already in flight; the loop
+    runs on a copy, so the user's network is not touched. IDEMPOTENT and 200 even when the run is
     already finishing: "stop" on something that has stopped is satisfied.
     404 only when no run has ever been recorded.
     """
@@ -3034,7 +3058,7 @@ def get_business_case_preset(variant: str | None = Query(default=None)):
     from models.business_case import DefaultUnitMismatch
     from models.finance import FinanceInputs
     from services.business_case import presets as P
-    from services.business_case.runner import refusal_detail
+    from services.business_case.runner import config_or_422, refusal_detail
 
     template_id = (_active_template_meta() or {}).get("id")
     if not template_id:
@@ -3061,12 +3085,21 @@ def get_business_case_preset(variant: str | None = Query(default=None)):
         inputs = P.with_finance_indexation(
             P.preset(template_id, variant, currency=fin.currency), fin.escalation
         )
+        kw = P.kw_per_gpu(template_id, variant)
     except DefaultUnitMismatch as exc:
         raise HTTPException(422, refusal_detail(exc)) from exc
     except LookupError as exc:
         raise HTTPException(422, {"code": "preset_not_found", "message": str(exc)}) from exc
+    # The preset's kW per GPU passes the stored config's own check (GK B P1 on C#19): a
+    # value it refuses is 422 `business_case_inputs_invalid`, never handed to the client.
+    case = config_or_422({"inputs": inputs.model_dump(mode="json"),
+                          "kw_per_gpu": kw.value if kw else None,
+                          "kw_per_gpu_assumed": kw.model_dump(mode="json") if kw else None})
     return {"template_id": template_id, "variants": offered,
-            "business_case": {"inputs": inputs.model_dump(mode="json")}}
+            "business_case": {"inputs": case.inputs.model_dump(mode="json"),
+                              "kw_per_gpu": case.kw_per_gpu,
+                              "kw_per_gpu_assumed": (case.kw_per_gpu_assumed.model_dump(mode="json")
+                                                     if case.kw_per_gpu_assumed else None)}}
 
 
 def _bc_ic_horizon() -> tuple[tuple[int, int], int] | None:
@@ -3900,11 +3933,15 @@ def get_eh_reference_design():
     ``eh_reference_design_report`` in result state. 204 when no study has
     been stored yet (same convention as ``/results/adequacy``).
     """
-    from services.adequacy.eh_report import eh_reference_design_http_payload
+    from services.adequacy.eh_report import (
+        eh_reference_design_http_payload,
+        open_project_freshness,
+    )
 
     record = get_eh_study()
     body, status = eh_reference_design_http_payload(
-        _state, record if isinstance(record, dict) else None)
+        _state, record if isinstance(record, dict) else None,
+        freshness=open_project_freshness)
     if status == 204:
         return Response(status_code=204)
     return body

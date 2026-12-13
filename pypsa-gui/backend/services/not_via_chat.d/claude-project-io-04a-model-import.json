@@ -3,7 +3,7 @@
   "id": "model_import",
   "title": "Model import (PSS/E, PowerFactory, PLEXOS)",
   "disposition": "unbuilt",
-  "reason": "Chat cannot read uploaded PSS/E, PowerFactory DGS or PLEXOS files yet. Import them from New project › Import file, which shows a preview before the project is made.",
+  "reason": "Chat cannot import PSS/E, PowerFactory DGS or PLEXOS files. Import them from New project › Import file; its preview offers Ask the assistant about the gaps.",
   "page": "New project › Import file",
   "panel": null,
   "keywords": ["psse", "pss", "plexos", "powerfactory", "dgs"],

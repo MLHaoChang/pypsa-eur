@@ -89,12 +89,16 @@ export function GoalStudyRun() {
           title={templateUnknown ? 'The template could not be read: retry below.'
             : !reliabilityOn ? outOfScopeTitle : undefined}
           className="inline-flex items-center gap-1.5 rounded bg-accent px-3 py-1.5 text-[12px] font-semibold text-white disabled:opacity-50">
-          {running ? <Loader2 size={12} className="animate-spin" /> : <Play size={12} />}
-          {running ? 'Studying…' : again ? 'Run again' : 'Run study'}
+          {/* While aborting, the pill says so; the button stops spinning (template-e2e 59 item 3, UX). */}
+          {running && !aborting ? <Loader2 size={12} className="animate-spin" /> : <Play size={12} />}
+          {running ? (aborting ? 'Run study' : 'Studying…') : again ? 'Run again' : 'Run study'}
         </button>
         {running && (
           <>
-            <span data-testid="hub-run-running" className="text-[12px] text-muted">{runningText}</span>
+            {/* While the abort is pending the study still runs; say it is stopping (template-e2e 59 item 3). */}
+            <span data-testid="hub-run-running" className="text-[12px] text-muted">
+              {aborting ? 'Aborting study…' : runningText}
+            </span>
             <button type="button" data-testid="hub-run-abort" onClick={() => abort.mutate()}
               disabled={aborting}
               title={STUDY_ABORT_TITLE}

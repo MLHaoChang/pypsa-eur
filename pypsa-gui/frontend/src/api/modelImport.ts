@@ -12,6 +12,16 @@ export interface ModelFormat {
   help?: string
 }
 
+/** A suggested change the user may accept at import (project-io 05). `applicable: false` is advice only. */
+export type ModelSuggestion = WorkbookReport['suggestions'][number] & {
+  id: string
+  applicable: boolean
+  change?: Record<string, unknown> | null
+  resolves?: string[]
+  confidence: 'high' | 'medium' | 'low'
+  by?: unknown
+}
+
 /** What the backend's preview says: counts per kind, then what was left out and assumed. */
 export interface ModelPreview {
   sha256: string
@@ -25,11 +35,11 @@ export interface ModelPreview {
   unmapped: WorkbookReport['unmapped']
   assumed: WorkbookReport['assumed']
   warnings: string[]
-  suggestions: WorkbookReport['suggestions']
+  suggestions: ModelSuggestion[]
   stored_files: string[]
 }
 
-export interface ModelImported extends ModelPreview { project_id: string; name: string }
+export interface ModelImported extends ModelPreview { project_id: string; name: string; applied?: { suggestion: ModelSuggestion }[] }
 
 // A preview reads every file; a large model takes a while.
 const LONG = 180000
@@ -46,10 +56,16 @@ export const modelImportApi = {
   /** Writes nothing. The dialog shows its own refusals (no toast). */
   preview: (files: File[]) =>
     client.post<ModelPreview>('/model-import/preview', form(files), { timeout: LONG, skipErrorToast: true }).then(r => r.data),
-  /** Creates the project and leaves it closed; `expectedSha256` is the preview's. */
-  import: (files: File[], expectedSha256: string, name: string) =>
-    client.post<ModelImported>('/model-import/import', form(files, { expected_sha256: expectedSha256, name }),
+  /** Creates the project and leaves it closed; `expectedSha256` is the preview's.
+   *  `accepted` (suggestion ids) is sent only when the user accepted any. */
+  import: (files: File[], expectedSha256: string, name: string, accepted: string[] = []) =>
+    client.post<ModelImported>('/model-import/import',
+      form(files, { expected_sha256: expectedSha256, name, ...(accepted.length ? { accepted: JSON.stringify(accepted) } : {}) }),
       { timeout: LONG, skipErrorToast: true }).then(r => r.data),
+  /** project-io 05 S3: whether the caller's preview `sha256` is still kept for the
+   *  assistant (30 minutes). A 404 `import_preview_unknown` means preview again. */
+  readPreview: (sha256: string) =>
+    client.get(`/model-import/preview/${sha256}`, { skipErrorToast: true }).then(() => undefined),
 }
 
 /** `.raw`-style extensions the registry lists, lowercase with the dot. */

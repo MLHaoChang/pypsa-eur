@@ -20,14 +20,11 @@ import { VerdictChip } from '../components/gridReadiness/GridReadinessScorecard'
 import { useUIStore } from '../store/uiStore'
 import { nk } from '../utils/queryKeys'
 import { money, SYMBOL } from './DcBackupSection'
+import { ARCH_FIELD, ARCH_LABEL } from './dcWords'
 import { ServiceSources } from '../components/gridReadiness/ServiceSources'
 
 const NBSP = ' '
-/** The section's own title; the create form shares it (DC 22). */
-export const ARCH_FIELD = 'Power architecture'
-export const ARCH_LABEL: Record<DcArchitecture, string> = {
-  ac: 'AC (LV UPS)', mv_ups: 'MV UPS', dc_800v: '800 VDC', sst: 'Solid-state transformer',
-}
+export { ARCH_FIELD, ARCH_LABEL }
 /** Grid-service chips: a short label and the full name for the tooltip (UX 2). */
 export const SERVICE_CHIP: Record<string, { short: string; full: string }> = {
   fast_frequency_response: { short: 'FFR', full: 'Fast frequency response' },

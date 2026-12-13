@@ -20,6 +20,9 @@ from services.pypsa_service import PyPSAService
 
 logger = logging.getLogger("pypsa_gui.results")
 
+# The study slot this runner publishes its record under (K3).
+KEY = "fmea_sweep"
+
 
 class FmeaSweepRequest(_BaseModel):
     # Class-C scenarios, passed by the client from the authorized registry
@@ -40,9 +43,9 @@ def start_fmea_sweep(
     Start the contingency sweep — class B (link outages) plus any class-C
     scenarios in the body — in a worker thread: a sweep is several LP
     solves and must never block a request. 409 while a sweep or a
-    foreground solve is running. The closing base re-solve leaves the
-    network AND the foreground results in base state (it writes through
-    the real state sink).
+    foreground solve is running. The sweep solves a private copy of the
+    network (template-e2e 59), so the network and the foreground results
+    stay as the user left them; ``state_update`` is not written.
     """
     # A missing site location blocks every solve-the-network run (STUDY-GATE-1,
     # issue 48): refuse before any worker, record or publish.
@@ -58,6 +61,15 @@ def start_fmea_sweep(
     )
     from services.adequacy.sweep import SweepBudgetError, run_class_b_sweep
 
+    # GK A (53) 2: the edit counter the preflight reads against, read before
+    # any of them (`dirty_state.capture`, the one capture path). The study's
+    # record and its final-apply gate use it, so an edit landing between the
+    # preflight and the copy's hold reads the record stale and withholds a
+    # final apply.
+    from services import dirty_state as _dirty_state
+    _preflight = {}
+    preflight_revision = _dirty_state.capture(_preflight,
+                                              PyPSAService.get_active_context())
     cfg = solver_state.get("solver_config")
     if cfg is None or float(getattr(cfg, "voll", 0.0) or 0.0) <= 0:
         raise HTTPException(422, voll_refusal("the contingency sweep"))
@@ -69,61 +81,77 @@ def start_fmea_sweep(
     stop_event = _threading.Event()
     record: dict = {"status": "running", "rows": [], "error": None,
                     "base_restored": None, "base_restore_status": None,
-                    "network_revision": None,
+                    "network_revision": preflight_revision,
                     "started_at": time.time(), "thread": None,
                     "stop_event": stop_event}
 
     study_ctx = PyPSAService.get_active_context()
 
     def worker():
+        import contextlib
+
+        from services.adequacy.private_study import (
+            RESTORE_NOT_NEEDED,
+            enter_private_study,
+            mark_basis,
+            pin_project,
+            write_if_current,
+        )
+
+        # The project the sweep started on, whatever the request's turn
+        # switches to meanwhile (K3).
+        pin_project(study_ctx)
+        # template-e2e 59 (2): both sweeps solve a PRIVATE copy under its own
+        # lock, so the user's network is never touched and there is no
+        # closing base re-solve to make (`restore_base=False`):
+        # `base_restored` is True and says why. The stack is closed (snapshot
+        # removed) before the record says the sweep is over.
+        stack = contextlib.ExitStack()
         try:
-            # DC chain 16 (GK A F5): the edit counter when the sweep started,
-            # so the FMECA can tell whether its rows are still current.
-            from services import dirty_state
-            dirty_state.capture(record, study_ctx, lock=lock)
-            # Class B first with a private final sink; the LAST sweep's
-            # closing base re-solve writes the REAL state sink, so
-            # /results/lost_load etc. reflect base afterwards.
-            rows, restore_b = run_class_b_sweep(
-                n, lock, cfg, stop_event=stop_event,
-                final_state_update=None if scenarios else state_update,
-            )
-            restore = restore_b
-            # Phase 12e: the worker runs TWO sweeps, so the flag is checked
-            # BETWEEN them. Without this, breaking out of class B's
-            # contingency loop returns here and class C runs in full — the
-            # abort would stop one sweep, not the study. When class C is
-            # skipped, class B ran with a private final sink, so the
-            # foreground results are the pre-study ones; that is correct and
-            # is what the user is looking at.
-            if scenarios and not stop_event.is_set():
-                rows_c, restore = run_class_c_sweep(
-                    n, lock, cfg, scenarios, stop_event=stop_event,
-                    final_state_update=state_update,
-                )
-                rows = rows + rows_c
-            record.update(
+            with stack:
+                # The copy and the sidecar snapshot in ONE hold of the
+                # project's lock. DC chain 16 (GK A F5): the edit counter is
+                # the preflight's, so the FMECA can tell whether the rows are
+                # still current.
+                private = enter_private_study(
+                    n, lock=lock, source_ctx=study_ctx, cleanup=stack)
+                mark_basis(record, study_ctx, private, KEY)
+                pn, plock = private.network, private.lock
+                rows, _restore_b = run_class_b_sweep(
+                    pn, plock, cfg, stop_event=stop_event, restore_base=False)
+                # Phase 12e: the worker runs TWO sweeps, so the flag is
+                # checked BETWEEN them. Without this, breaking out of class
+                # B's contingency loop returns here and class C runs in full
+                # — the abort would stop one sweep, not the study.
+                if scenarios and not stop_event.is_set():
+                    rows_c, _restore_c = run_class_c_sweep(
+                        pn, plock, cfg, scenarios, stop_event=stop_event,
+                        restore_base=False)
+                    rows = rows + rows_c
+            write_if_current(
+                study_ctx, KEY, record,
                 status="aborted" if stop_event.is_set() else "done",
                 rows=rows, finished_at=time.time(), error=None,
                 # Phase 12e (shipped-code review, finding 1): whether the
-                # closing base re-solve ran, and what the solver said. A
-                # sweep whose restore FAILED leaves the network on the last
-                # contingency while the foreground results describe another
-                # plan — the user has to be told, and before this the guard
-                # swallowed the exception and the record still read `done`.
-                base_restored=restore.get("base_restored"),
-                base_restore_status=restore.get("base_restore_status"))
+                # user's plan is the network they hold, and the word why
+                # — here, always: the sweep never touched it.
+                base_restored=True,
+                base_restore_status=RESTORE_NOT_NEEDED)
         except (SweepBudgetError, StressValidationError) as exc:
-            record.update(
-                status="failed", rows=[], error=str(exc), finished_at=time.time())
+            write_if_current(
+                study_ctx, KEY, record,
+                status="failed", rows=[], error=str(exc),
+                finished_at=time.time())
         except Exception as exc:  # noqa: BLE001
-            record.update(
-                status="failed", rows=[], error=str(exc), finished_at=time.time())
+            write_if_current(
+                study_ctx, KEY, record,
+                status="failed", rows=[], error=str(exc),
+                finished_at=time.time())
 
     # The loops' pattern (see post_coupling_loop): the record is CLOSED OVER
     # so a context switch cannot redirect the worker's writes away from the
-    # dict the poller reads, the request's context is carried so the closing
-    # restore's ``state_update`` lands in the right project, and the record is
+    # dict the poller reads, the request's context is carried (and pinned in
+    # the worker) so its writes land in the right project, and the record is
     # published and the thread started under ONE lock hold.
     _ctx = _contextvars.copy_context()
     t = _threading.Thread(target=lambda: _ctx.run(worker), daemon=True,
