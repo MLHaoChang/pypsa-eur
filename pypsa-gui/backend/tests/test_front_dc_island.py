@@ -377,3 +377,75 @@ def test_the_guided_front_stage_solves_an_island_project_against_its_sidecars(
     assert any(p["status"] == "ok" for p in points), points
     assert not any("island_refused" in str(p.get("status")) for p in points), points
     assert not any("island_refused" in str(p.get("condition")) for p in points), points
+
+
+
+
+@pytest.mark.parametrize(
+    "why, lead, label, target",
+    [
+        (
+            "island constraints are on, but the project has no island_config.json to read",
+            "Island requirements: not saved yet.",
+            "Save them in the Island block of Grid study (Expert)",
+            "island",
+        ),
+        (
+            "x is not a valid island config: units",
+            "Island requirements: saved but not valid.",
+            "Fix them in the Island block of Grid study (Expert)",
+            "island",
+        ),
+        (
+            "island_cuts.json is not valid: snapshots missing",
+            "Island requirements: the applied island cuts are not valid.",
+            "Apply or take back cuts in Grid study (Expert)",
+            "island_cuts",
+        ),
+        (
+            "something new",
+            "Island requirements: cannot be used for this solve.",
+            "Check them in the Island block of Grid study (Expert)",
+            "island",
+        ),
+    ],
+)
+def test_guided_reads_each_island_refusal_with_its_expert_link(why, lead, label, target):
+    # DC COH 11, UX (49): Guided's Island requirements card cannot create,
+    # fix or cut, so Guided's line leads in plain words and the fix is a
+    # cross-mode link that names Expert. `text` stays Expert's, byte for byte.
+    from services.adequacy.front import degenerate_findings, refusal_line
+
+    status = f"island_refused: {why}"
+    out = degenerate_findings(
+        [{"status": status}], "ens_cap", voll=1.0, outage_model=False, reference_co2=None,
+    )
+    assert out["text"] == refusal_line(status) + _TAIL
+    assert out["text_guided"] == lead + _TAIL
+    assert out["guided_links"] == [{"label": label, "target": target}]
+
+
+@pytest.mark.parametrize(
+    "why",
+    [
+        "campus_input.yaml is not valid YAML, so its f_hz cannot be read: bad snapshots",
+        "island constraints need evenly spaced snapshots; found steps of [1.0, 3.0] h",
+    ],
+)
+def test_a_line_with_no_guided_place_reads_the_same_in_both_modes(why):
+    from services.adequacy.front import degenerate_findings
+
+    out = degenerate_findings(
+        [{"status": f"island_refused: {why}"}], "ens_cap",
+        voll=1.0, outage_model=False, reference_co2=None,
+    )
+    assert out["text_guided"] == out["text"]
+    assert out["guided_links"] == []
+
+
+def test_a_front_with_solved_points_carries_no_guided_text():
+    # The fallback: readers use `text` when `text_guided` is absent.
+    from services.adequacy.front import degenerate_findings
+
+    out = degenerate_findings([], "ens_cap", voll=1.0, outage_model=False, reference_co2=None)
+    assert "text_guided" not in out and out["text"] is None
