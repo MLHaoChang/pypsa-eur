@@ -29,7 +29,8 @@ export function frontRunLoss(stored: readonly EhPipelineStage[] | null | undefin
 export function frontRunBlocked(preview: EhReadiness | null): string | null {
   const row = preview?.stages.find(r => r.stage === 'front')
   if (!row || row.prediction === 'run') return null
-  return row.reason ? `The front cannot run: ${row.reason}.` : 'The front cannot run at this study size.'
+  const reason = row.reason?.trim().replace(/[.:]+$/, '')
+  return reason ? `The front cannot run: ${reason}.` : 'The front cannot run at this study size.'
 }
 
 /** "A, B or C": the loss line's list. */

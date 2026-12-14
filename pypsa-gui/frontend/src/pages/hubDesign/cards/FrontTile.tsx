@@ -82,7 +82,7 @@ export function FrontTile() {
         </ResultState>
       ) : failed ? (
         <ResultState state="unavailable"
-          reason={`The last front study failed: ${g.study?.error ?? 'no reason was given'}. Run it again.`} />
+          reason="The last front study failed. Run it again." />
       ) : has ? (
         // Read-only (plan GO): a design is chosen in Expert, through the engineering detail.
         // Its out-of-date line has no button of its own: the tile's "Run the front again" sits below it.
@@ -99,7 +99,7 @@ export function FrontTile() {
         <div className="flex flex-col gap-1">
           {confirming && (
             <p role="status" data-testid="hub-front-loss" className="text-[11px] text-warn">
-              {`At this study size, the run with the front leaves out what the last study ran: it no longer ${listWords(loss)}. Run the front anyway, or raise Calculation steps in Readiness and run.`}
+              {`At this study size, running the front leaves out a stage the last study ran: it no longer ${listWords(loss)}. Run the front anyway, or raise Calculation steps in Readiness and run.`}
             </p>
           )}
           <div className="flex flex-wrap items-center gap-2">

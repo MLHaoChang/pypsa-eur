@@ -406,7 +406,7 @@ export function FrontView({ front, eh, testId, runStudy, readOnly = false, guide
               The Energy Hub study solved these designs on a copy of the project with its template's settings,
               so they cannot be put on the network from here.{' '}
               {/* Guided's tile (DC COH 11): the front study that gives usable designs is Expert's. */}
-              {readOnly ? 'To put one on the network, run the front study in Expert: Show the engineering detail.'
+              {readOnly ? 'To put one on the network, run the front study in Expert with Show the engineering detail, above.'
                 : 'Run the front study to get designs you can use.'}
             </p>
           )}

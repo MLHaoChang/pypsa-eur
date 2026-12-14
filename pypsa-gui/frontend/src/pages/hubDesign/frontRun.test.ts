@@ -41,6 +41,11 @@ describe('frontRunBlocked', () => {
     expect(frontRunBlocked(rd([['front', 'run']]))).toBeNull()
     expect(frontRunBlocked(rd([['front', 'skipped_budget', 'budget leaves room for fewer than two points']])))
       .toBe('The front cannot run: budget leaves room for fewer than two points.')
+    // A real readiness reason composes into one clean sentence: no "..", one colon.
+    const s = frontRunBlocked(rd([['front', 'skipped_budget', 'budget leaves room for fewer than two points.']]))!
+    expect(s).toBe('The front cannot run: budget leaves room for fewer than two points.')
+    expect(s).not.toContain('..')
+    expect(s.split(':').length).toBe(2)
     expect(frontRunBlocked(null)).toBeNull()
   })
 })

@@ -117,7 +117,7 @@ describe('Guided front tile', () => {
     fireEvent.click(await screen.findByTestId('hub-front-run'))
     expect(run).not.toHaveBeenCalled()
     expect(screen.getByTestId('hub-front-loss').textContent).toBe(
-      'At this study size, the run with the front leaves out what the last study ran: it no longer checks '
+      'At this study size, running the front leaves out a stage the last study ran: it no longer checks '
       + 'reliability over many sampled years. Run the front anyway, or raise Calculation steps in Readiness and run.')
     fireEvent.click(screen.getByTestId('hub-front-run'))
     expect(run).toHaveBeenCalledTimes(1)
@@ -127,7 +127,7 @@ describe('Guided front tile', () => {
     goal = { ...goal, study: { status: 'failed', stages: ['apply_pack', 'ens_solve', 'front'], error: 'solver crashed' } }
     render(wrap(<FrontTile />))
     expect(await screen.findByText('Not available for this run')).toBeTruthy()
-    expect(screen.getByText('The last front study failed: solver crashed. Run it again.')).toBeTruthy()
+    expect(screen.getByText('The last front study failed. Run it again.')).toBeTruthy()
   })
 
   it('a study refused for its island requirements: the plain lead and the fix in Expert', async () => {
