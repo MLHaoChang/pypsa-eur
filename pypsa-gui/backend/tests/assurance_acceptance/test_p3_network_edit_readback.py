@@ -926,6 +926,19 @@ def test_a_label_the_frame_no_longer_has_is_absent_not_unreadable(baseline):
     assert verdict["paths_not_done"] == [f"/snapshot_weightings/{SECOND}/objective"]
 
 
+def test_a_zero_weighting_for_a_label_the_frame_no_longer_has_is_not_completed(
+    baseline,
+):
+    """A missing label must not read as 0.0: asking for 0.0 there is not met by absence."""
+    note = _note("set_snapshot_weightings", _sw({SECOND: {"objective": 0.0}}))
+    chat_tools.set_snapshots(
+        "2027-01-01", "2027-01-01T03:00"
+    )  # SECOND is no longer a label
+    verdict = outcomes.project_write(note)
+    _check(verdict, "uncertain", "not_as_requested")
+    assert verdict["paths_not_done"] == [f"/snapshot_weightings/{SECOND}/objective"]
+
+
 def test_two_rows_under_one_label_are_unreadable_not_a_value():
     frame = pd.DataFrame({"objective": [1.0, 2.0]}, index=[5, 5])
     net = SimpleNamespace(snapshot_weightings=frame)
