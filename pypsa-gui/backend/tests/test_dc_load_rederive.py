@@ -347,3 +347,56 @@ def test_one_undo_restores_both_the_buses_and_the_ambient(
     assert np.allclose(_loads(ctx).to_numpy(), before.to_numpy())
     buses = client.get("/api/network/buses").json()
     assert all((b["x"], b["y"]) == (0.0, 0.0) for b in buses)
+
+
+def test_buses_fill_and_the_ambient_is_unchanged_keeps_the_fill_as_one_undo_step(
+    client, tmp_path, monkeypatch, tmp_projects_dir, project_row, session_ctx
+):
+    """GK B N1: the re-derive finds nothing to change, so it must not drop the
+    undo step the bus fill took."""
+    name = _make(
+        client,
+        tmp_path,
+        monkeypatch,
+        "eh_datacenter",
+        "dc_amb_same",
+        {"site_latitude": 52.0},
+    )
+    r = _confirm_at(client, name, 52.0, 13.4)
+    assert r.json()["site_location"]["buses"] == "placed"
+    assert r.json()["site_location"]["ambient"] == "unchanged"
+    assert all(
+        (b["x"], b["y"]) == (13.4, 52.0)
+        for b in client.get("/api/network/buses").json()
+    )
+    assert client.post("/api/network/undo").status_code == 200
+    assert all(
+        (b["x"], b["y"]) == (0.0, 0.0) for b in client.get("/api/network/buses").json()
+    )
+
+
+def test_a_failed_rederive_after_the_fill_keeps_the_fill_undoable(
+    client, tmp_path, monkeypatch, tmp_projects_dir, project_row, session_ctx
+):
+    from services import dc_load_update
+
+    name = _make(
+        client,
+        tmp_path,
+        monkeypatch,
+        "eh_datacenter",
+        "dc_amb_boom",
+        {"site_latitude": 52.0},
+    )
+
+    def boom(*_a, **_k):
+        raise RuntimeError("no")
+
+    monkeypatch.setattr(dc_load_update, "update_dc_load", boom)
+    r = _confirm_at(client, name, 24.7, 46.7)
+    assert r.json()["site_location"]["buses"] == "placed"
+    assert r.json()["site_location"]["ambient"] == "failed"
+    assert client.post("/api/network/undo").status_code == 200
+    assert all(
+        (b["x"], b["y"]) == (0.0, 0.0) for b in client.get("/api/network/buses").json()
+    )
