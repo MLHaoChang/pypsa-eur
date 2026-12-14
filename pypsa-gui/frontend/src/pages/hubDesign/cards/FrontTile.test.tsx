@@ -130,6 +130,16 @@ describe('Guided front tile', () => {
     expect(screen.getByText('The last front study failed: solver crashed. Run it again.')).toBeTruthy()
   })
 
+  it('a study refused for its island requirements: the plain lead and the fix in Expert', async () => {
+    goal = { ...goal, study: { status: 'failed', stages: ['apply_pack', 'ens_solve', 'front'],
+      error: 'ens_solve error: island_refused: island constraints are on, but the project has no island_config.json' } }
+    render(wrap(<FrontTile />))
+    expect(await screen.findByText('The study stopped before the front: the island requirements cannot be used for this solve.')).toBeTruthy()
+    fireEvent.click(screen.getByTestId('hub-front-fix-island'))
+    expect(useUIStore.getState().activeSlidePanel).toBe('campusStudy')
+    expect(useUIStore.getState().flowReturn?.label).toBe('Cost, reliability and CO₂ front')
+  })
+
   it('with a result: "Run the front again" and the engineering detail', async () => {
     vi.mocked(frontApi.getEh).mockResolvedValue(refused(true))
     render(wrap(<FrontTile />))

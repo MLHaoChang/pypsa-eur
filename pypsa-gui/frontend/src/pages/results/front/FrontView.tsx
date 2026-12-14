@@ -402,7 +402,10 @@ export function FrontView({ front, eh, testId, runStudy, readOnly = false, guide
           {!record.applicable && (
             <p className={muted} data-testid={`${testId}-read-only`}>
               The Energy Hub study solved these designs on a copy of the project with its template's settings,
-              so they cannot be put on the network from here. Run the front study to get designs you can use.
+              so they cannot be put on the network from here.{' '}
+              {/* Guided's tile (DC COH 11): the front study that gives usable designs is Expert's. */}
+              {readOnly ? 'To put one on the network, run the front study in Expert: Show the engineering detail.'
+                : 'Run the front study to get designs you can use.'}
             </p>
           )}
         </>

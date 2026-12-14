@@ -8,7 +8,7 @@
 // Cost, reliability and CO₂ front" returns to this card.
 import { useState } from 'react'
 import { Play } from 'lucide-react'
-import { withReturnFrom } from '../../../layout/flowNavigation'
+import { openIslandInExpertFrom, withReturnFrom } from '../../../layout/flowNavigation'
 import { useUIStore } from '../../../store/uiStore'
 import { useRunGate } from '../../../hooks/useRunGate'
 import ResultState from '../../../components/ResultState'
@@ -64,12 +64,22 @@ export function FrontTile() {
   }
   if (pending) return null
   const failed = !g.running && withFront && g.study?.status === 'failed' && !eh
+  const islandStop = /island_refused/.test(g.study?.error ?? '')
   return (
     <section className="flex flex-col gap-1.5 text-[12px]" data-testid="hub-front">
       <span className="font-semibold text-text">{FRONT_TILE_TITLE}</span>
       {frontRunning ? (
         <ResultState state="running" reason="The front study is running…"
           action={{ label: g.aborting ? 'Stopping…' : 'Stop', onClick: () => g.abort.mutate(), disabled: g.aborting }} />
+      ) : failed && islandStop ? (
+        // The study refused its island requirements before the front (the engine's island_refused):
+        // the plain lead, and the fix in Expert, as the front's own island lines read in Guided.
+        <ResultState state="unavailable" reason="The study stopped before the front: the island requirements cannot be used for this solve.">
+          <button type="button" data-testid="hub-front-fix-island" onClick={() => openIslandInExpertFrom(FRONT_TILE_TITLE)}
+            className="self-start text-[11px] font-medium text-text underline hover:text-accent">
+            Check them in the Island block of Grid study (Expert) ›
+          </button>
+        </ResultState>
       ) : failed ? (
         <ResultState state="unavailable"
           reason={`The last front study failed: ${g.study?.error ?? 'no reason was given'}. Run it again.`} />
