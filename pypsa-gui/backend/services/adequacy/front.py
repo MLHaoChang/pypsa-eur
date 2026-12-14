@@ -803,6 +803,7 @@ _ISLAND_OTHER = (
 # label names Expert. ``target`` is the place the link opens. Expert lines
 # with no Guided row (Solve strategy, campus inputs, Snapshot window) read
 # the same in both modes.
+GUIDED_LINK_TARGETS = frozenset({"island", "island_cuts"})
 _ISLAND_GUIDED = {
     _ISLAND_LINES[0][1]: (
         "Island requirements: not saved yet.",
@@ -870,16 +871,16 @@ def degenerate_findings(
             if rest
             else "No point solved, so there is no front to read."
         )
+        out = {"axes": axes, "all": False, "text": " ".join([*plain, text])}
         guided = [guided_refusal(line) for line in plain]
-        return {
-            "axes": axes,
-            "all": False,
-            "text": " ".join([*plain, text]),
-            # Guided's words (DC COH 11): the same sentence, its fix places
-            # as cross-mode links; readers fall back to ``text`` without it.
-            "text_guided": " ".join([*(lead for lead, _ in guided), text]),
-            "guided_links": [link for _, link in guided if link],
-        }
+        links = [link for _, link in guided if link]
+        if links:
+            # Guided's words (DC COH 11), only where a line has a Guided row:
+            # the same sentence, its fix places as cross-mode links. Readers
+            # fall back to ``text`` without them.
+            out["text_guided"] = " ".join([*(lead for lead, _ in guided), text])
+            out["guided_links"] = links
+        return out
     rel_b = [p["point"].get("reliability_binding") for p in ok]
     lever_words = "ENS target" if lever == "ens_cap" else "reserve margin"
     if not any(rel_b) and any(b is None for b in rel_b):
