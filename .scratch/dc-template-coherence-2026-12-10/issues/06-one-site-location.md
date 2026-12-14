@@ -18,11 +18,11 @@ Parent: `../README.md` stalls S4, S6. Shots: `../shots/dc-02-guided-project-site
 
 ## Acceptance criteria
 
-- [x] One site location, set in the create form or §1, fills the bus coordinates that are unset, the site time zone and the ambient derivation.
+- [ ] One site location, set in the create form or §1, fills the bus coordinates that are unset, the site time zone and the ambient derivation.
 - [x] The §1 blocker's link opens the field that clears it, not over it.
 - [x] The Topology check and the blocker agree after the location is set.
 - [x] The blocker names the input ("Site location"), not a bus field path.
-- [x] Test: set location → buses, time zone and ambient updated; shots of §1 before and after.
+- [ ] Test: set location → buses, time zone and ambient updated; shots of §1 before and after.
 
 ## Likely files
 
