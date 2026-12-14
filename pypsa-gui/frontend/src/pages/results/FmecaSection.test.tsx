@@ -218,7 +218,7 @@ describe('Step 4 RAM view (DC chain 18)', () => {
     vi.mocked(resultsApi.getFmeca).mockResolvedValue(payload(ROWS) as never)
     hub(2.1, { edited_since_study: true })
     renderIt('guided')
-    expect(await screen.findByText(/network changed since the reliability study/)).toBeTruthy()
+    expect(await screen.findByText('Out of date')).toBeTruthy()
   })
   it('labels criticality as one shared label (POLISH-PW-2)', () => {
     expect(FMECA_HEADERS).toContain('Criticality €/yr')

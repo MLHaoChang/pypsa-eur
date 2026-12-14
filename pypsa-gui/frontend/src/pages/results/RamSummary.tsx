@@ -21,10 +21,7 @@ export function RamSummary({ spofCount }: { spofCount: number | null }) {
   return (
     <div data-testid="ram-summary" className="mb-2 flex flex-col gap-1">
       {lole != null ? (
-        <>
-          {stale && <ResultState state="stale" reason="The network changed since the reliability study ran, so this shortfall may no longer hold." />}
-          <ReliabilityBullet lole={lole} target={target} ci={loleCi(report)} stale={stale} />
-        </>
+        <ReliabilityBullet lole={lole} target={target} ci={loleCi(report)} stale={stale} />
       ) : running ? (
         <ResultState state="running" reason="The reliability study is running." />
       ) : (
