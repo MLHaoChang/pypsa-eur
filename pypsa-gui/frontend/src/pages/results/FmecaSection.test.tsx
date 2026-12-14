@@ -176,3 +176,32 @@ describe('Guided sentences', () => {
     expect(screen.queryByTestId('fmeca-table')).toBeNull()
   })
 })
+
+describe('Step 4 RAM view (DC chain 18)', () => {
+  it('Expert shows everything Guided shows, then the table', async () => {
+    vi.mocked(resultsApi.getFmeca).mockResolvedValue(payload(ROWS) as never)
+    renderIt('expert')
+    const box = await screen.findByTestId('fmeca-guided')
+    expect(within(box).getAllByRole('listitem').length).toBeGreaterThan(0)
+    expect(screen.getByTestId('fmeca-fix-link')).toBeTruthy()
+    expect(screen.getByTestId('ram-summary-spof').textContent).toBe('1 single point of failure.')
+    expect(screen.getByTestId('fmeca-table')).toBeTruthy()
+  })
+  it('Guided has the summary and the fix link but no table', async () => {
+    vi.mocked(resultsApi.getFmeca).mockResolvedValue(payload(ROWS) as never)
+    renderIt('guided')
+    expect(await screen.findByTestId('fmeca-fix-link')).toBeTruthy()
+    expect(screen.getByTestId('ram-summary')).toBeTruthy()
+    expect(screen.queryByTestId('fmeca-table')).toBeNull()
+  })
+  it('offers no fix link when no element is a single point of failure', async () => {
+    vi.mocked(resultsApi.getFmeca).mockResolvedValue(payload([row({ name: 'genset_1' })]) as never)
+    renderIt('guided')
+    await screen.findByTestId('fmeca-guided')
+    expect(screen.queryByTestId('fmeca-fix-link')).toBeNull()
+    expect(screen.getByTestId('ram-summary-spof').textContent).toBe('No single point of failure.')
+  })
+  it('labels criticality as the one shared label (POLISH-PW-2)', () => {
+    expect(FMECA_HEADERS).toContain('Criticality (€ per year)')
+  })
+})
