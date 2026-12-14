@@ -379,8 +379,6 @@ def test_the_guided_front_stage_solves_an_island_project_against_its_sidecars(
     assert not any("island_refused" in str(p.get("condition")) for p in points), points
 
 
-
-
 @pytest.mark.parametrize(
     "why, lead, label, target",
     [
@@ -443,7 +441,20 @@ def test_a_line_with_no_guided_place_reads_the_same_in_both_modes(why):
     assert out["guided_links"] == []
 
 
-def test_a_front_with_solved_points_carries_no_guided_text():
+def test_the_guided_table_names_only_island_lines_and_every_link_names_expert():
+    # GK rule: a lookup map in user-facing text has a whole-dict test. A
+    # reworded Expert line would otherwise fall back to Expert words silently.
+    from services.adequacy import front
+
+    lines = {line for _, line in front._ISLAND_LINES} | {front._ISLAND_OTHER}
+    assert set(front._ISLAND_GUIDED) <= lines
+    assert len(front._ISLAND_GUIDED) == 4
+    for lead, label, target in front._ISLAND_GUIDED.values():
+        assert lead.startswith("Island requirements: ") and lead.endswith(".")
+        assert label.endswith("(Expert)") and target in ("island", "island_cuts")
+
+
+def test_a_front_with_no_points_carries_no_guided_text():
     # The fallback: readers use `text` when `text_guided` is absent.
     from services.adequacy.front import degenerate_findings
 
