@@ -484,6 +484,18 @@ PROJECT_LIFECYCLE_TOOLS = frozenset(
         "delete_project_snapshot",
     }
 )
+# AA 43 slice 1: the solve-queue tools, read back from the queue's memory and
+# its persisted rows (harness.solve_queue_readback).
+SOLVE_QUEUE_TOOLS = frozenset(
+    {
+        "solve_queue_abort",
+        "solve_queue_cancel_queued",
+        "solve_queue_clear_finished",
+        "solve_queue_dismiss",
+        "solve_queue_enqueue",
+        "solve_queue_requeue",
+    }
+)
 CAMPUS_FILE_TOOLS = frozenset(
     {
         "campus_save_campus",
@@ -554,6 +566,7 @@ WRITE_TOOLS = (
     | DERIVED_EXPORT_TOOLS
     | REPORTS_STORE_TOOLS
     | REPORT_JOB_TOOLS
+    | SOLVE_QUEUE_TOOLS
     | GRID_CODE_TOOLS
     | GRIDSPINE_TOOLS
     | CAMPUS_JOB_TOOLS
@@ -679,6 +692,10 @@ def note_write(tool: str, args: dict) -> dict | None:
         from harness import project_lifecycle_readback
 
         return project_lifecycle_readback.note(tool, args)
+    if tool in SOLVE_QUEUE_TOOLS:
+        from harness import solve_queue_readback
+
+        return solve_queue_readback.note(tool, args)
     if tool in GRID_CODE_TOOLS:
         from harness import grid_code_readback
 
@@ -1346,6 +1363,10 @@ def project_raised(note: dict | None) -> dict | None:
         from harness import project_lifecycle_readback
 
         return {"version": VERSION, **project_lifecycle_readback.project_raised(note)}
+    if tool in SOLVE_QUEUE_TOOLS:
+        from harness import solve_queue_readback
+
+        return {"version": VERSION, **solve_queue_readback.project_raised(note)}
     if tool in GRID_CODE_TOOLS:
         from harness import grid_code_readback
 
@@ -1407,6 +1428,10 @@ def project_write(note: dict | None, result=None) -> dict:
         from harness import project_lifecycle_readback
 
         return {"version": VERSION, **project_lifecycle_readback.project(note)}
+    if note and note.get("tool") in SOLVE_QUEUE_TOOLS:
+        from harness import solve_queue_readback
+
+        return {"version": VERSION, **solve_queue_readback.project(note)}
     if note and note.get("tool") in GRID_CODE_TOOLS:
         from harness import grid_code_readback
 
