@@ -186,3 +186,31 @@ def test_the_write_checks_the_projects_edit_lock_first(site, monkeypatch):
         with pytest.raises(HTTPException) as exc:
             call()
         assert exc.value.status_code == 409
+
+
+def test_chat_confirm_fills_the_buses_through_the_one_write_path(site, monkeypatch):
+    """DC COH 06 (GK B G1): chat `set_site_anchor` runs the same bus fill and
+    ambient re-derive as the route, and says what each part did."""
+    from services import site_location_apply
+
+    filled = []
+    monkeypatch.setattr(
+        site_location_apply,
+        "apply_confirmed_anchor",
+        lambda name, lat, lng, step=None: filled.append((name, lat, lng)) or ["B1"],
+    )
+    out = chat_tools.set_site_anchor(**NEW)
+    assert filled == [("Chat Site", 52.52, 13.405)]
+    assert out["site_location"]["anchor"] == "saved"
+    assert out["site_location"]["buses"] == "placed"
+
+
+def test_chat_confirm_is_refused_by_a_harness_hold_and_writes_nothing(site, monkeypatch):
+    from services import harness_locks
+
+    monkeypatch.setattr(harness_locks, "refuses", lambda _pid: True)
+    with pytest.raises(HTTPException) as exc:
+        chat_tools.set_site_anchor(**NEW)
+    assert exc.value.status_code == 409
+    assert exc.value.detail["error_kind"] == "project_locked"
+    assert not (site.directory / anchor.ANCHOR_FILE).exists()

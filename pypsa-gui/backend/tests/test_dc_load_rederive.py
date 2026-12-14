@@ -321,3 +321,29 @@ def test_confirming_the_anchor_reports_the_ambient_updated_with_literal_values(
     assert r.json()["site_location"]["ambient"] == "updated"
     spec = _marker(client, name)["spec"]
     assert spec["site_latitude"] == 24.7 and spec["ambient_annual_mean_c"] == 27.0
+
+
+def test_one_undo_restores_both_the_buses_and_the_ambient(
+    client, tmp_path, monkeypatch, tmp_projects_dir, project_row, session_ctx
+):
+    """GK B B1: a confirm on a data-centre project is one undo step, covering
+    the bus fill and the ambient re-derive together."""
+    name = _make(
+        client,
+        tmp_path,
+        monkeypatch,
+        "eh_datacenter",
+        "dc_amb_undo",
+        {"site_latitude": 52.0},
+    )
+    ctx = session_ctx(client)
+    before = _loads(ctx)
+    r = _confirm_at(client, name, 24.7, 46.7)
+    out = r.json()["site_location"]
+    assert out["buses"] == "placed" and out["ambient"] == "updated"
+    assert not _loads(ctx).equals(before)
+    assert client.post("/api/network/undo").status_code == 200
+    ctx = session_ctx(client)  # an undo re-keys the project's context
+    assert np.allclose(_loads(ctx).to_numpy(), before.to_numpy())
+    buses = client.get("/api/network/buses").json()
+    assert all((b["x"], b["y"]) == (0.0, 0.0) for b in buses)

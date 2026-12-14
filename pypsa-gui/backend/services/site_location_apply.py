@@ -24,6 +24,29 @@ def unset_buses(n) -> list[str]:
     return [b for b in n.buses.index if _bus_coord(n, b) is None]
 
 
+class UndoStep:
+    """One undo step for a whole confirm: the bus fill and the ambient re-derive
+    share it, so one undo restores both. Taken at the first change, never twice,
+    and dropped when nothing changed."""
+
+    def __init__(self) -> None:
+        self.pushed = False
+
+    def take(self) -> None:
+        from services.network_undo import push_undo_snapshot
+
+        if not self.pushed:
+            push_undo_snapshot()
+            self.pushed = True
+
+    def drop(self) -> None:
+        from services.undo_service import pop as pop_undo
+
+        if self.pushed:
+            pop_undo()
+            self.pushed = False
+
+
 def write_confirmed(project, body, expected_revision) -> dict:
     """`PUT .../site-anchor` for the route and the chat tool: the anchor, then
     (for a confirmed anchor) the buses and the ambient. The route's own lock and
@@ -51,8 +74,11 @@ def write_confirmed(project, body, expected_revision) -> dict:
     stored = doc.get("anchor")
     outcome = {"anchor": "saved", "buses": "not_confirmed", "ambient": "not_confirmed"}
     if stored and stored.get("confirmed"):
+        step = UndoStep()
         try:
-            names = apply_confirmed_anchor(project.name, stored["lat"], stored["lng"])
+            names = apply_confirmed_anchor(
+                project.name, stored["lat"], stored["lng"], step
+            )
             outcome["buses"] = (
                 "not_loaded" if names is None else "placed" if names else "unchanged"
             )
@@ -61,7 +87,7 @@ def write_confirmed(project, body, expected_revision) -> dict:
             outcome["buses"] = "failed"
         try:
             outcome["ambient"] = rederive_ambient(
-                project.name, project.directory, stored["lat"]
+                project.name, project.directory, stored["lat"], step
             )
         except Exception:  # noqa: BLE001
             logger.exception("re-deriving the ambient from the site location failed")
@@ -70,7 +96,7 @@ def write_confirmed(project, body, expected_revision) -> dict:
 
 
 def apply_confirmed_anchor(
-    project_name: str, lat: float, lng: float
+    project_name: str, lat: float, lng: float, step: UndoStep | None = None
 ) -> list[str] | None:
     """Fill the unset buses of the open project's network; return their names
     (empty: nothing was unset), or None when the project is not the open one.
@@ -78,10 +104,9 @@ def apply_confirmed_anchor(
     The residency is read inside the lock that does the write. One undo step,
     taken only when a bus changes."""
     from services import dirty_state
-    from services.network_undo import push_undo_snapshot
     from services.pypsa_service import PyPSAService
-    from services.undo_service import pop as pop_undo
 
+    step = step or UndoStep()
     if not (math.isfinite(lat) and math.isfinite(lng)):
         return []
     with PyPSAService.get_lock():
@@ -91,12 +116,12 @@ def apply_confirmed_anchor(
         names = unset_buses(ctx.network)
         if not names:
             return []
-        push_undo_snapshot()
+        step.take()
         try:
             ctx.network.buses.loc[names, "x"] = lng
             ctx.network.buses.loc[names, "y"] = lat
         except Exception:
-            pop_undo()
+            step.drop()
             raise
         dirty_state.bump_inputs(ctx)
         dirty_state.bump_revision(ctx)
@@ -104,7 +129,9 @@ def apply_confirmed_anchor(
     return names
 
 
-def rederive_ambient(project_name: str, project_dir, lat: float) -> str:
+def rederive_ambient(
+    project_name: str, project_dir, lat: float, step: UndoStep | None = None
+) -> str:
     """Re-draw a data-centre project's ambient from the anchor's latitude (the
     `PUT .../dc-load {site_latitude}` rule: fields the user entered stay). Returns
     ``updated``, ``unchanged``, ``not_applicable`` (not a data-centre project) or
@@ -116,12 +143,11 @@ def rederive_ambient(project_name: str, project_dir, lat: float) -> str:
     from services.adequacy.dc_backup import DcBackupError, project_spec
     from services.dc_load_update import DcLoadUpdateError, update_dc_load
     from services.dispatch_status import clear_dispatch
-    from services.network_undo import push_undo_snapshot
     from services.pypsa_service import PyPSAService
-    from services.undo_service import pop as pop_undo
 
     from routers.projects import _eh_templates_module
 
+    step = step or UndoStep()
     tpl = _eh_templates_module()
     if tpl is None:
         return "not_applicable"
@@ -134,8 +160,10 @@ def rederive_ambient(project_name: str, project_dir, lat: float) -> str:
         ctx = PyPSAService.get_active_context()
         resident = ctx.loaded_project == project_name and ctx.network is not None
         with PyPSAService.get_lock():
+            # A step the bus fill already took covers this change too.
+            fresh = resident and not step.pushed
             if resident:
-                push_undo_snapshot()
+                step.take()
             try:
                 out = update_dc_load(
                     project_dir,
@@ -144,8 +172,8 @@ def rederive_ambient(project_name: str, project_dir, lat: float) -> str:
                     ctx.network if resident else None,
                 )
             except Exception:
-                if resident:
-                    pop_undo()
+                if fresh:
+                    step.drop()
                 raise
             if out["series_changed"]:
                 clear_dispatch(ctx.network)
@@ -153,8 +181,8 @@ def rederive_ambient(project_name: str, project_dir, lat: float) -> str:
                 dirty_state.bump_revision(ctx)
                 dirty_state.mark_dirty(ctx)
                 return "updated"
-            if resident:
-                pop_undo()
+            if fresh:
+                step.drop()
             return "unchanged"
     except (DcLoadUpdateError, HTTPException):
         return "skipped"
