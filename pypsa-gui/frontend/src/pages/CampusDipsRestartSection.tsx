@@ -222,7 +222,7 @@ export default function CampusDipsRestartSection({ dips, dc = false }: { dips: D
       <PageSection title={DIPS_TITLE}>
         <p data-testid="dips-dc-none" className="px-4 py-3 text-[12px] text-muted">
           This data centre has no process units, so grid dips and restarts lose no product. How the IT load rides
-          through a dip is checked under grid compliance.
+          through a dip is checked under Grid compliance (TRGC).
         </p>
       </PageSection>
     )
