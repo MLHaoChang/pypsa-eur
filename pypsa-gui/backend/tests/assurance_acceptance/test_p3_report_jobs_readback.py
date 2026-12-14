@@ -1051,11 +1051,15 @@ def test_a_docx_that_does_not_read_is_logged_once(env, caplog):
     _one_warning(caplog)
 
 
-@pytest.mark.parametrize("bad", [b"junk", _docx(), "ValueError", "OSError", "KeyError"])
+@pytest.mark.parametrize("bad", [b"junk", "docx", "ValueError", "OSError", "KeyError"])
 def test_each_workbook_read_error_class_reads_not_a_workbook(bad, monkeypatch, caplog):
     import openpyxl
 
-    if isinstance(bad, str):
+    # The docx bytes carry a ZIP timestamp: build them here, not at collection,
+    # so every xdist worker collects the same test ids.
+    if bad == "docx":
+        bad = _docx()
+    elif isinstance(bad, str):
         error = {"ValueError": ValueError, "OSError": OSError, "KeyError": KeyError}[
             bad
         ]
@@ -1550,3 +1554,21 @@ def test_a_running_generate_is_read_for_the_variant_asked_and_carried(
         {"variant": "top_npv", "n": 3} if carried else None
     )
     _check(rj.project(note), outcome, reason)
+
+
+def test_no_parameter_of_this_file_is_a_zip_built_at_collection():
+    """Xdist needs the same ids on every worker. A param built at collection
+    from freshly zipped bytes (the ZIP header holds the time of the second)
+    gave each worker another id and failed shard collection: build such bytes
+    inside the test."""
+    seen = 0
+    for obj in list(globals().values()):
+        for mark in getattr(obj, "pytestmark", []) or []:
+            if mark.name != "parametrize":
+                continue
+            for values in mark.args[1]:
+                for v in values if isinstance(values, (tuple, list)) else [values]:
+                    v = getattr(v, "values", [v])[0] if hasattr(v, "marks") else v
+                    seen += 1
+                    assert not (isinstance(v, bytes) and v[:2] == b"PK"), mark.args[0]
+    assert seen
