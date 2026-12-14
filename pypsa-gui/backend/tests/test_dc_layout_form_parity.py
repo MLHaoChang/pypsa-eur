@@ -103,7 +103,9 @@ def test_each_suggested_n_is_what_the_backend_derives(case):
         )
 
 
-@pytest.mark.parametrize("case", _parity()["basis_cases"], ids=lambda c: json.dumps(c["basis"]))
+@pytest.mark.parametrize(
+    "case", _parity()["basis_cases"], ids=lambda c: json.dumps(c["basis"])
+)
 def test_each_suggested_n_on_an_edited_layout_is_what_the_backend_derives(case):
     b = case["basis"]
     if "duItMw" in b:
@@ -142,7 +144,9 @@ def _editor_payload(stored: dict) -> dict:
 
 @pytest.fixture
 def made(client, tmp_path, monkeypatch, tmp_projects_dir, project_row, session_ctx):
-    name = _make(client, tmp_path, monkeypatch, "eh_datacenter", "dc_s4", {"layout": {}})
+    name = _make(
+        client, tmp_path, monkeypatch, "eh_datacenter", "dc_s4", {"layout": {}}
+    )
     session_ctx(client)
     return name
 
@@ -150,13 +154,17 @@ def made(client, tmp_path, monkeypatch, tmp_projects_dir, project_row, session_c
 def test_the_editors_payload_round_trips_without_pinning_a_derived_count(client, made):
     before = _marker(client, made)
     assert before["layout"]["du"]["compute"]["count_source"] == "derived"
-    r = client.put(URL.format(made), json={"layout": _editor_payload(before["spec"]["layout"])})
+    r = client.put(
+        URL.format(made), json={"layout": _editor_payload(before["spec"]["layout"])}
+    )
     assert r.status_code == 200, r.text
     after = _marker(client, made)
     assert after["spec"]["layout"] == before["spec"]["layout"]
     assert after["layout"] == before["layout"]
     for where in ("du", "core"):
-        assert {r["count_source"] for r in after["layout"][where].values()} == {"derived"}
+        assert {r["count_source"] for r in after["layout"][where].values()} == {
+            "derived"
+        }
     assert after["layout"]["du_count_source"] == "compute group"
 
 
@@ -203,6 +211,9 @@ def test_create_posts_the_forms_layout_body(
     # Both templates size on the build-out IT load, 36 MW (owner C5).
     name = _make(client, tmp_path, monkeypatch, tid, "dc_s4c", {"layout": body})
     block = _marker(client, name)
-    assert (block["layout"]["du_count"], block["layout"]["du_count_source"]) == (n, source)
+    assert (block["layout"]["du_count"], block["layout"]["du_count_source"]) == (
+        n,
+        source,
+    )
     assert block["spec"]["layout"]["du_count"] == body.get("du_count")
     assert {r["count_source"] for r in block["layout"]["du"].values()} == {"derived"}
