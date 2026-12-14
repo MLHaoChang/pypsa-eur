@@ -13,10 +13,11 @@ import { networkApi } from '../../../api/network'
 import ResultState, { StateAction, StatePill } from '../../../components/ResultState'
 import AssetName from '../../../components/AssetName'
 import { useUIStore } from '../../../store/uiStore'
+import { openIslandInExpertFrom } from '../../../layout/flowNavigation'
 import { nk } from '../../../utils/queryKeys'
 import { CHART_AXIS, CHART_GRID } from '../shared'
 import {
-  applyRefusal, ciText, co2Scale, CO2_HIGH, CO2_LOW, costScale, fmtNum, frontNotices, frontRows, frontUnits,
+  applyRefusal, ciText, co2Scale, CO2_HIGH, CO2_LOW, costScale, fmtNum, frontGuidedLinks, frontNotices, frontRows, frontUnits,
   frontWords, niceTicks, OUT_OF_DATE_TEXT, pickSource, SOURCE_WORDS, type FrontRow, type Refusal,
 } from './frontModel'
 
@@ -266,7 +267,7 @@ function FrontTable({ record, rows, showUse, onUse, useDisabled, pendingIndex, t
 }
 
 /** The front of one or two records, with the source switch when both exist. */
-export function FrontView({ front, eh, testId, runStudy, readOnly = false }: {
+export function FrontView({ front, eh, testId, runStudy, readOnly = false, guidedBackLabel, defaultSource }: {
   front: FrontRecord | null
   eh: FrontRecord | null
   testId: string
@@ -274,11 +275,15 @@ export function FrontView({ front, eh, testId, runStudy, readOnly = false }: {
   readOnly?: boolean
   /** What "Run again" means here when the study's own figures are out of date. */
   runStudy?: { label: string; onClick: () => void }
+  /** Guided (DC COH 11): the island fix links open Expert, the Back pill naming this view. */
+  guidedBackLabel?: string
+  /** Which record shows first when both exist (the Guided tile: its own study's, DC COH 11). */
+  defaultSource?: FrontSource
 }) {
   const project = useUIStore(s => s.currentProject)
   const requestRunSolve = useUIStore(s => s.requestRunSolve)
   const qc = useQueryClient()
-  const [picked, setPicked] = useState<FrontSource | null>(null)
+  const [picked, setPicked] = useState<FrontSource | null>(defaultSource ?? null)
   const [refusal, setRefusal] = useState<(Refusal & { index: number }) | null>(null)
   const record = pickSource(front, eh, picked)
   const keys = frontKeys(project)
@@ -306,7 +311,10 @@ export function FrontView({ front, eh, testId, runStudy, readOnly = false }: {
   const rows = frontRows(record)
   const u = frontUnits(record)
   const canUse = record.applicable && !readOnly
-  const notices = frontNotices(record)
+  const uiMode = useUIStore(s => s.uiMode)
+  const notices = frontNotices(record, uiMode)
+  // DC COH 11: Guided's island fixes are in Expert; each link names this view on the Back pill.
+  const links = guidedBackLabel ? frontGuidedLinks(record, uiMode) : []
   const edited = record.edited_since_study === true
   const appliedHere = record.applied != null
 
@@ -358,6 +366,11 @@ export function FrontView({ front, eh, testId, runStudy, readOnly = false }: {
             <p key={t} data-testid={`${testId}-notice`}
               className="rounded border border-warn/40 px-2 py-1 text-[10px] text-warn">{t}</p>
           ))}
+          {links.map(l => (
+            <button key={l.label} type="button" data-testid={`${testId}-fix-${l.target}`}
+              onClick={() => openIslandInExpertFrom(guidedBackLabel!)}
+              className="self-start text-[11px] font-medium text-text underline hover:text-accent">{l.label} ›</button>
+          ))}
 
           {record.status === 'aborted' && (
             <p className="text-[10px] text-warn" data-testid={`${testId}-aborted`}>
@@ -391,7 +404,10 @@ export function FrontView({ front, eh, testId, runStudy, readOnly = false }: {
           {!record.applicable && (
             <p className={muted} data-testid={`${testId}-read-only`}>
               The Energy Hub study solved these designs on a copy of the project with its template's settings,
-              so they cannot be put on the network from here. Run the front study to get designs you can use.
+              so they cannot be put on the network from here.{' '}
+              {/* Guided's tile (DC COH 11): the front study that gives usable designs is Expert's. */}
+              {readOnly ? 'To put one on the network, run the front study in Expert with Show the engineering detail, above.'
+                : 'Run the front study to get designs you can use.'}
             </p>
           )}
         </>

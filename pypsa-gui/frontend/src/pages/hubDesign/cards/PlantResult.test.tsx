@@ -22,6 +22,10 @@ import { RUN_NAME } from '../../../utils/runStatus'
 import { OUT_OF_DATE_FIGURES_REASON, OUT_OF_DATE_REASON } from '../../../components/ResultsOutOfDate'
 
 vi.mock('../../../hooks/useProjectFlow', () => ({ useProjectFlow: vi.fn() }))
+// The front tile runs the Goal's study (DC COH 11); FrontTile.test covers it.
+vi.mock('./FrontTile', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./FrontTile')>()), FrontTile: () => null,
+}))
 vi.mock('../../../hooks/useProjectRun', () => ({ useProjectRun: vi.fn(() => null) }))
 vi.mock('../../../api/simulation', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../../api/simulation')>()

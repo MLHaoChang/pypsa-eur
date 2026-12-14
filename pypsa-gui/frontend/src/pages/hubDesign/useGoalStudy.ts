@@ -69,7 +69,9 @@ export function useGoalStudy(enabled = true) {
   const vollMissing = voll != null && !(voll > 0)
 
   const run = useMutation({
-    mutationFn: () => resultsApi.startEhStudy(built.body!),
+    // `stages` (DC COH 11): the front tile's run, the same body with the front stage added.
+    mutationFn: (stages: string[] | void) =>
+      resultsApi.startEhStudy(stages ? { ...built.body!, stages } : built.body!),
     onMutate: () => setBlocked(null),
     onSuccess: () => {
       for (const key of ehStudyQueryKeys(project)) void qc.invalidateQueries({ queryKey: key })
@@ -84,7 +86,7 @@ export function useGoalStudy(enabled = true) {
     // the default site type's instead of the template's recommended one.
     templateUnknown: templateError && !template,
     voll, vollMissing, built, run, abort, aborting,
-    steps: { text: steps, set: setSteps, invalid: stepsInvalid, hint, recommended, recommendedShort, packSteps },
+    steps: { text: steps, value: stepsValue, set: setSteps, invalid: stepsInvalid, hint, recommended, recommendedShort, packSteps },
     problem: built.error ?? blocked,
   }
 }

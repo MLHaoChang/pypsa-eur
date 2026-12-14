@@ -1,9 +1,0 @@
-{
- "limitations": [
-  {
-   "method": "GET",
-   "path": "/api/campus-electrical/{name}/equipment-schedule.xlsx",
-   "reason": "binary-transfer"
-  }
- ]
-}

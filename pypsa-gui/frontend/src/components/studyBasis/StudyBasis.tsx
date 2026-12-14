@@ -58,11 +58,14 @@ function BasisState({ state, isError, retry, testId, children }: {
 
 /** Guided: the criteria the Goal card's fields above do not set, in plain words,
  *  each "Assumed" while it is a user choice, and a link to Expert's full table. */
+/** The Goal card's study-basis heading, which the Back pill names after "See the full study basis ›". */
+export const STUDY_BASIS_CARD_TITLE = 'What this study must meet'
+
 export function StudyBasisCard() {
   const q = useStudyBasis()
   return (
     <section data-testid="study-basis-card" className="flex flex-col gap-1 pt-2 border-t border-border">
-      <span className="text-[11px] font-semibold uppercase tracking-wide text-muted">What this study must meet</span>
+      <span className="text-[11px] font-semibold uppercase tracking-wide text-muted">{STUDY_BASIS_CARD_TITLE}</span>
       <BasisState state={q.data} isError={q.isError} retry={() => void q.refetch()} testId="study-basis-card">
         {basis => {
           const rows = orderedCriteria(basis)
@@ -87,7 +90,7 @@ export function StudyBasisCard() {
           )
         }}
       </BasisState>
-      <button type="button" data-testid="study-basis-card-open" onClick={openStudyBasis}
+      <button type="button" data-testid="study-basis-card-open" onClick={() => openStudyBasis(STUDY_BASIS_CARD_TITLE)}
         className="self-start text-[12px] text-accent hover:underline">
         {SEE_FULL_BASIS} ›
       </button>

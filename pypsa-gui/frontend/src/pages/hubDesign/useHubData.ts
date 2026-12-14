@@ -178,7 +178,10 @@ export function importBlock(archetype: string, form: ReturnType<typeof useTempla
  *  `ready` = the study record and the template have been read, so the first
  *  request already carries the right overrides. */
 export function useHubReadiness(template: EhTemplateMeta | null, running: boolean,
-  ready: boolean, { observeOnly = false, budgetSolves }: { observeOnly?: boolean, budgetSolves?: number } = {}) {
+  ready: boolean, { observeOnly = false, budgetSolves, stages }: {
+    observeOnly?: boolean, budgetSolves?: number,
+    /** DC COH 11: preview a requested stage list (the front tile's); none = the pack's default. */
+    stages?: string[] } = {}) {
   const project = useUIStore(s => s.currentProject)
   // The stored site type (W3b-R); read before the first request so it never
   // asks for the default type's readiness first.
@@ -194,10 +197,10 @@ export function useHubReadiness(template: EhTemplateMeta | null, running: boolea
   const base = [...nk(project, 'results', 'eh_readiness'), archetype, 'hub-design',
     JSON.stringify(overrides ?? null)]
   const q = useQuery({
-    queryKey: [...base, ...(budgetSolves ? [budgetSolves] : [])],
+    queryKey: [...base, ...(budgetSolves ? [budgetSolves] : []), ...(stages ? [stages.join(',')] : [])],
     // `budgetSolves` (template-e2e 09 (a)): the preview at a study size; none = the pack's own.
     queryFn: () => resultsApi.getEhReadiness(archetype, budgetSolves, undefined,
-      { stages: undefined, pack_overrides: overrides }),
+      { stages, pack_overrides: overrides }),
     // A new size keeps the last size's preview until its own arrives (no flicker); anything else
     // (another project, site type or overrides) starts empty.
     placeholderData: (prev, prevQuery) => (budgetSolves && prevQuery

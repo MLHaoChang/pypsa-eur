@@ -8,6 +8,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { siteSceneApi, sceneErrorCopy, sceneErrorWantsReload, type SiteAnchorDoc } from '../api/siteScene'
 import { useUIStore } from '../store/uiStore'
 import { nk } from '../utils/queryKeys'
+import { invalidateNetworkQueries } from '../utils/projectActions'
 import { evaluateMutation } from '../utils/mutationGuard'
 import NumberField from './NumberField'
 import { PRIMARY_DISABLED, SECONDARY_DISABLED } from './buttonStyles'
@@ -92,6 +93,8 @@ export default function SiteAnchorField() {
       const doc = await siteSceneApi.putAnchor(project, anchor, q.data.revision)
       qc.setQueryData(nk(project, SITE_ANCHOR_ROOT), doc)
       void qc.invalidateQueries({ queryKey: nk(project, 'flow') })
+      // Placing the buses edits the network: the bus table and the Issues lists re-read it.
+      if (doc.site_location?.buses === 'placed') invalidateNetworkQueries(qc, project)
       setTouched(false)
     } catch (e) {
       setError({ copy: sceneErrorCopy(e), reload: sceneErrorWantsReload(e) })

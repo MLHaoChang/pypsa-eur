@@ -9,7 +9,9 @@ import { fileNameOf } from './resultsEvidence'
 // the action is.
 
 export interface SiteAnchor { lat: number; lng: number; source: 'manual' | 'geocode'; confirmed: boolean }
-export interface SiteAnchorDoc { version: 1; revision: number; anchor: SiteAnchor | null }
+/** What a confirmed anchor did beyond saving itself (DC COH 06), part by part. */
+export interface SiteLocationOutcome { anchor: string; buses: string; ambient: string }
+export interface SiteAnchorDoc { version: 1; revision: number; anchor: SiteAnchor | null; site_location?: SiteLocationOutcome }
 
 export type HeightEvidence = 'tagged' | 'levels' | 'fallback' | 'greenfield'
 

@@ -16,6 +16,10 @@ import { ResultsCard } from './ResultsCard'
 import { COMPARES } from '../../results/investment/investmentCaseNeeds'
 
 vi.mock('../../../hooks/useProjectFlow', () => ({ useProjectFlow: vi.fn() }))
+// The front tile runs the Goal's study (DC COH 11); FrontTile.test covers it.
+vi.mock('./FrontTile', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./FrontTile')>()), FrontTile: () => null,
+}))
 vi.mock('../../../api/finance', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../../api/finance')>()
   return { ...actual, financeApi: { ...actual.financeApi,

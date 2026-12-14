@@ -27,6 +27,18 @@ vi.mock('../../../api/flow', async (importOriginal) => ({
     mc_draws: { value: 500, source: 'user' }, site_archetype: { value: 'strong_grid', source: 'user' },
   }),
 }))
+// The tile's run (DC COH 11) is FrontTile.test's: here a goal study with nothing to run yet.
+vi.mock('../../hubDesign/useGoalStudy', () => ({
+  useGoalStudy: () => ({
+    study: null, running: false, template: null, templateUnknown: false, readiness: null, vollMissing: false,
+    built: { body: null, error: null }, problem: null, steps: { value: null },
+    run: { mutate: vi.fn(), isPending: false }, abort: { mutate: vi.fn() }, aborting: false,
+  }),
+}))
+vi.mock('../../hubDesign/useHubData', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../hubDesign/useHubData')>()),
+  useHubReadiness: () => ({ readiness: null, isError: false, refetch: vi.fn() }),
+}))
 vi.mock('../../../api/network', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../../api/network')>()
   return { ...actual, networkApi: { ...actual.networkApi, undoInfo: vi.fn() } }
@@ -164,7 +176,7 @@ describe('front parity', () => {
   it('Guided is read-only: no Use column, the same rows, the way to Expert', async () => {
     await renderGuided()
     expect(screen.queryByRole('button', { name: 'Use this design' })).toBeNull()
-    expect(screen.getByTestId('hub-front-run-in-expert').textContent).toBe('Run the study in Expert ›')
+    expect(screen.getByTestId('hub-front-detail').textContent).toBe('Show the engineering detail ›')
   })
 
   it.each([['expert', renderExpert, 'front-view'], ['guided', renderGuided, 'hub-front-view']] as const)(
@@ -207,10 +219,9 @@ describe('front parity', () => {
     expect(screen.getByTestId('hub-front-view-read-only')).toBeTruthy()
   })
 
-  it('"Run the study in Expert" opens the Expert panel, Back named after the tile', async () => {
-    serve(null)
+  it('"Show the engineering detail" opens the Expert panel, Back named after the tile', async () => {
     render(wrap(<FrontTile />))
-    fireEvent.click(await screen.findByTestId('hub-front-run-in-expert'))
+    fireEvent.click(await screen.findByTestId('hub-front-detail'))
     const ui = useUIStore.getState()
     expect(ui.uiMode).toBe('expert')
     expect(ui.activeSlidePanel).toBe('results')

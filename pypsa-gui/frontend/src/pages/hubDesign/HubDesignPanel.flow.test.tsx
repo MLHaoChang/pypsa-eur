@@ -217,6 +217,17 @@ describe('auto-advance (§5.6)', () => {
     expect(useUIStore.getState().activeSection).toBe('readiness')
   })
 
+  it('a run started from the front tile stays on Results, where its progress shows (DC COH 11)', async () => {
+    vi.mocked(resultsApi.getEhStudy).mockResolvedValue(DONE)
+    vi.mocked(resultsApi.getEhReview).mockResolvedValue(review())
+    mount()
+    await screen.findByTestId('hub-card-results')
+    useUIStore.getState().setActiveSection('results')
+    setStudy({ ...RUNNING, stages: ['apply_pack', 'ens_solve', 'front'] })
+    await act(async () => { await new Promise(r => setTimeout(r, 50)) })
+    expect(useUIStore.getState().activeSection).toBe('results')
+  })
+
   it('a new project resets the store and derives its own step', async () => {
     vi.mocked(resultsApi.getEhStudy).mockResolvedValue(DONE)
     vi.mocked(resultsApi.getEhReview).mockResolvedValue(review())

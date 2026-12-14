@@ -3,7 +3,7 @@
 
 # 63 — eh_site fuel price: an electrical word next to a thermal-less price still verifies
 
-Status: ready-for-agent
+Status: done
 Model: claude-sonnet-5-5
 Review: GK B
 Blocked by: none

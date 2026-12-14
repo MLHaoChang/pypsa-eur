@@ -470,6 +470,20 @@ REPORT_JOB_TOOLS = frozenset(
         "generate_study_report",
     }
 )
+# AA 43b: the project-lifecycle tools that write the project store (registry
+# rows, project folder files), read back from it
+# (harness.project_lifecycle_readback).
+PROJECT_LIFECYCLE_TOOLS = frozenset(
+    {
+        "update_project_layout",
+        "update_project_settings",
+        "update_project_scenario_metadata",
+        "rename_project",
+        "delete_project",
+        "create_project_snapshot",
+        "delete_project_snapshot",
+    }
+)
 # AA 43 slice 1: the solve-queue tools, read back from the queue's memory and
 # its persisted rows (harness.solve_queue_readback).
 SOLVE_QUEUE_TOOLS = frozenset(
@@ -540,6 +554,21 @@ CAMPUS_JOB_TOOLS = frozenset(
         "campus_cancel_island_cuts",
     }
 )
+# AA 43 slice c: network-edit tools read back from the live network
+# (harness.network_edit_readback).
+NETWORK_EDIT_TOOLS = frozenset(
+    {
+        "create_component",
+        "create_carrier",
+        "update_component",
+        "cascade_delete_bus",
+        "set_snapshots",
+        "set_multi_period_snapshots",
+        "set_investment_periods",
+        "set_snapshot_weightings",
+        "set_investment_period_weightings",
+    }
+)
 # Every tool that gets a write `_outcome`; the loop's projection reads this.
 WRITE_TOOLS = (
     ROW_WRITE_TOOLS
@@ -556,6 +585,8 @@ WRITE_TOOLS = (
     | GRID_CODE_TOOLS
     | GRIDSPINE_TOOLS
     | CAMPUS_JOB_TOOLS
+    | PROJECT_LIFECYCLE_TOOLS
+    | NETWORK_EDIT_TOOLS
 )
 _MAX_PATHS = 5
 
@@ -673,6 +704,10 @@ def note_write(tool: str, args: dict) -> dict | None:
         from harness import report_jobs_readback
 
         return report_jobs_readback.note(tool, args)
+    if tool in PROJECT_LIFECYCLE_TOOLS:
+        from harness import project_lifecycle_readback
+
+        return project_lifecycle_readback.note(tool, args)
     if tool in SOLVE_QUEUE_TOOLS:
         from harness import solve_queue_readback
 
@@ -689,6 +724,10 @@ def note_write(tool: str, args: dict) -> dict | None:
         from harness import job_readback
 
         return job_readback.note(tool, args)
+    if tool in NETWORK_EDIT_TOOLS:
+        from harness import network_edit_readback
+
+        return network_edit_readback.note(tool, args)
     if tool not in ROW_WRITE_TOOLS:
         return None
     from services import dirty_state
@@ -1340,6 +1379,10 @@ def project_raised(note: dict | None) -> dict | None:
         from harness import report_jobs_readback
 
         return {"version": VERSION, **report_jobs_readback.project_raised(note)}
+    if tool in PROJECT_LIFECYCLE_TOOLS:
+        from harness import project_lifecycle_readback
+
+        return {"version": VERSION, **project_lifecycle_readback.project_raised(note)}
     if tool in SOLVE_QUEUE_TOOLS:
         from harness import solve_queue_readback
 
@@ -1356,6 +1399,10 @@ def project_raised(note: dict | None) -> dict | None:
         from harness import job_readback
 
         return {"version": VERSION, **job_readback.project_raised(note)}
+    if tool in NETWORK_EDIT_TOOLS:
+        from harness import network_edit_readback
+
+        return {"version": VERSION, **network_edit_readback.project_raised(note)}
     return None
 
 
@@ -1401,6 +1448,10 @@ def project_write(note: dict | None, result=None) -> dict:
         from harness import report_jobs_readback
 
         return {"version": VERSION, **report_jobs_readback.project(note)}
+    if note and note.get("tool") in PROJECT_LIFECYCLE_TOOLS:
+        from harness import project_lifecycle_readback
+
+        return {"version": VERSION, **project_lifecycle_readback.project(note)}
     if note and note.get("tool") in SOLVE_QUEUE_TOOLS:
         from harness import solve_queue_readback
 
@@ -1417,6 +1468,10 @@ def project_write(note: dict | None, result=None) -> dict:
         from harness import job_readback
 
         return {"version": VERSION, **job_readback.project(note)}
+    if note and note.get("tool") in NETWORK_EDIT_TOOLS:
+        from harness import network_edit_readback
+
+        return {"version": VERSION, **network_edit_readback.project(note)}
     return {"version": VERSION, **classify_write(note, read_write(note))}
 
 
