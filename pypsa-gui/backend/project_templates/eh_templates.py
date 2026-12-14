@@ -1939,6 +1939,7 @@ def _dc_staged_meta(plan: _DcPlan, load_spec=None) -> dict:
             f"{' → '.join(f'{shown_it[y]:g}' for y in years)} MW over {_years_text(years)} while "
             f"the utility energizes a {_DC_POC_MW:g} MW connection in steps "
             f"({until}). "
+            "The site peak is the IT load times PUE, so it is above the IT figures. "
             "Genset and battery candidates per period, so the plan says what "
             "to build when. Multi-period; tagged for an Energy Hub study."),
         "recommended_archetype": "weak_flexible",

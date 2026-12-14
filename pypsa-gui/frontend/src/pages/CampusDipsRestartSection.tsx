@@ -185,7 +185,7 @@ function Timeline({ transition, events }: { transition: Transition; events: Rest
   )
 }
 
-export default function CampusDipsRestartSection({ dips }: { dips: DipsRestart | null | undefined }) {
+export default function CampusDipsRestartSection({ dips, dc = false }: { dips: DipsRestart | null | undefined; dc?: boolean }) {
   const mode = useUIStore(s => s.uiMode)
   if (dips == null) {
     return (
@@ -215,6 +215,18 @@ export default function CampusDipsRestartSection({ dips }: { dips: DipsRestart |
   const demo = dips.dip_trips.some(r => r.dip_stats_source === 'demo')
   const rowFor = (t: Transition, u: string) => restartOf(t).find(r => r.level === 'unit' && r.unit === u)
   const totalFor = (t: Transition) => restartOf(t).find(r => r.level === 'total')
+
+  // A data centre has no process units to restart: say so in its words instead of printing zero tonnes.
+  if (dc && units.length === 0) {
+    return (
+      <PageSection title={DIPS_TITLE}>
+        <p data-testid="dips-dc-none" className="px-4 py-3 text-[12px] text-muted">
+          This data centre has no process units, so grid dips and restarts lose no product. How the IT load rides
+          through a dip is checked under Grid compliance (TRGC).
+        </p>
+      </PageSection>
+    )
+  }
 
   return (
     <PageSection title={DIPS_TITLE}
