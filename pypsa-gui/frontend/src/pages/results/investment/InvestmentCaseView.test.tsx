@@ -257,7 +257,7 @@ describe('InvestmentCaseView', () => {
     expect(h('avg_dscr')).toBe('1.45×')
     expect(h('llcr')).toBe('not established')
     expect(h('plcr')).toBe('not established')
-    expect(h('lcoe')).toBe('55.50 per MWh')
+    expect(h('lcoe')).toBe('€\u00a055.5/MWh')
     // No PPA price solve was asked for (solve_ppa_status null): nothing to establish, said so (finance-2 walk).
     expect(h('ppa_price')).toMatch(/^n\/a: no PPA price was asked for/)
     // No storage in the case: no LCOS row; no basis stated: said so.

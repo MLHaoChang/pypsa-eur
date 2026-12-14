@@ -181,3 +181,4 @@ Rulings recorded by gatekeeper A sessions (A, A2: gridspine, DC, grid-to-process
 4. A "has a cost" test on a Generator reads the time-varying `generators_t.marginal_cost` as well as the static one (#2662 C1).
 5. A study moved off the shared lock re-reads the live revision under the lock of any final live apply, and withholds the apply if it moved (te 59 K1/K9, applying GK A (32) D1).
 6. A study's final live apply is also withheld when the study's sidecar basis reads stale or unknown. The basis revision is captured at preflight, not in the worker's hold (#2671 items 1–2, GK A (53)).
+7. A study never persists a value it derived from another stage's record (for example a RAM floor turned into reserve_margin) into the project's settings. Persist only the user's own choice (ε*), and re-derive the derived value from the fresh record at each solve. Otherwise a never-loosen max() ratchets, and the value outlives its source going stale (#2690, GK A (53)).

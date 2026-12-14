@@ -3,7 +3,7 @@
 // words only, the reserve "off (assumed)" until a share is set (RESERVE-SHOW-1),
 // the backup numbers saved through the island PATCH with the stored revision.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { simulationApi } from '../../../api/simulation'
@@ -35,6 +35,8 @@ const CONFIG: IslandConfig = {
     fuel_autonomy_h: { value: 48, source: 'datasheet' },
     genset_redundancy_n: { value: 1, source: 'datasheet' },
     rocof_window_ms: { value: 500, source: 'assumed' },
+    pickup_blocks: { value: Array.from({ length: 22 }, () => 5), source: 'assumed' },
+    gfm_margin: { value: 0.000001, source: 'assumed' },
   },
 }
 const state = (config: IslandConfig | null) =>
@@ -77,7 +79,15 @@ describe('IslandRequirementsCard', () => {
     expect(screen.getByTestId('island-renewable').textContent).toBe('Minimum renewable fraction: none (assumed)')
     expect(screen.getByTestId('island-backup').textContent)
       .toBe('Backup: ride-through 4 h · UPS 30 s · fuel 48 h · generators N+1 (assumed)')
-    expect(screen.getByTestId('island-remainder').textContent).toContain('Rate-of-change window (ms) 500 (assumed)')
+    expect(screen.getByTestId('island-remainder').textContent).toContain('Rate-of-change window (ms) 500 · Assumed')
+    // each "Also set" field has a line of help; a long list folds after 5; no scientific notation
+    expect(screen.getByTestId('island-remainder-rocof_window_ms').textContent).toMatch(/averaged/)
+    const pick = screen.getByTestId('island-remainder-pickup_blocks')
+    expect(pick.textContent).toContain('5, 5, 5, 5, 5 (17 more) Show all')
+    fireEvent.click(screen.getByTestId('island-remainder-fold'))
+    expect(screen.getByTestId('island-remainder-pickup_blocks').textContent).toContain('Show fewer')
+    expect(screen.getByTestId('island-remainder').textContent).not.toMatch(/e-0/)
+    expect(screen.getByTestId('island-remainder-gfm_margin').textContent).toContain('0.000001')
     const text = container.textContent ?? ''
     for (const id of ['ups_bridged', 'reserve_share', 'sustained_h', 'min_renewable', 'rocof_window']) {
       expect(text).not.toContain(id)

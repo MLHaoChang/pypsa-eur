@@ -68,6 +68,22 @@ const show = (mode: 'guided' | 'expert', dips: DipsRestart | null = payload()) =
 }
 
 describe('CampusDipsRestartSection', () => {
+  it.each(['guided', 'expert'] as const)('a data centre without process units reads in DC words in %s', mode => {
+    useUIStore.setState({ uiMode: mode })
+    render(<CampusDipsRestartSection dc dips={payload({ inputs: {}, dip_trips: [], restart: [] })} />)
+    const line = screen.getByTestId('dips-dc-none')
+    expect(line.textContent).toMatch(/no process units/)
+    expect(line.textContent).toMatch(/IT load/)
+    expect(screen.queryByTestId('dips-total')).toBeNull()
+    expect(screen.queryByText(/t\/yr/)).toBeNull()
+  })
+
+  it('a process campus keeps the process words', () => {
+    show('guided')
+    expect(screen.queryByTestId('dips-dc-none')).toBeNull()
+    expect(screen.getByTestId('dips-total')).toBeTruthy()
+  })
+
   it('shows each unit with its ok, fail and unknown verdicts, the ΔU in % ΔU', () => {
     show('expert')
     expect(screen.getByText(DIPS_TITLE)).toBeTruthy()

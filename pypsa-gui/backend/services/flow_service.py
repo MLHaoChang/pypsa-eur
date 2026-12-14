@@ -630,6 +630,22 @@ def site_equipment_on(n, bus: str, links: set[str]) -> list[str]:
     return found
 
 
+def untied_poc_buses(n) -> set[str]:
+    """The buses marked as the point of connection (``eh_poc``) that no Link
+    reaches on any port. A generator there is the grid itself with no limit
+    between: the report reads it as "unbounded" grid supply (SH 40's PCC
+    rule, GK A 33 S2), and section 5 leaves it out of the site's assets. The
+    one rule both read (issue template-e2e 61)."""
+    from services.adequacy.archetypes import _poc_buses
+
+    poc = _poc_buses(n)
+    if not poc or n.links.empty:
+        return poc
+    ports = [c for c in n.links.columns if c.startswith("bus") and c[3:].isdigit()]
+    reached = set(n.links[ports].astype(str).to_numpy().ravel())
+    return poc - reached
+
+
 def _export_only(n, link: str, bus: str) -> bool:
     """A Link that only delivers INTO ``bus``: an export to the grid, which
     carries no grid power into the site. ``bus`` is its ``bus1`` and on no
@@ -658,15 +674,24 @@ def _site_assets(n, imports, connection) -> list[tuple[str, str]]:
     the fence (a market Generator on an import Link's grid side) and the
     connection's own Links are the connection's, not assets of the site. A
     grid-side bus that also holds site equipment keeps its generators, as the
-    report counts them (`site_equipment_on`)."""
+    report counts them (`site_equipment_on`). A generator at a point of
+    connection no Link reaches is the grid itself (`untied_poc_buses`)."""
     links = set(imports)
     grid_side = {bus for bus in (str(n.links.at[i, "bus0"]) for i in imports if i in n.links.index)
                  if not site_equipment_on(n, bus, links)}
+    # The grid itself at a point of connection no Link reaches, as the report
+    # reads it (template-e2e 61); a slack there stays the site's.
+    grid_itself: set[str] = set()
+    untied = untied_poc_buses(n)
+    if untied:
+        from services.adequacy.eh_report import grid_candidates_on
+        grid_itself = {g for bus in untied for g in grid_candidates_on(n, bus)}
     out: list[tuple[str, str]] = []
     for klass, table, _field, _stock in _ASSET_TABLES:
         df = getattr(n, table)
         for name in df.index:
-            if klass == "Generator" and str(df.at[name, "bus"]) in grid_side:
+            if klass == "Generator" and (str(df.at[name, "bus"]) in grid_side
+                                         or str(name) in grid_itself):
                 continue
             if klass == "Link" and str(name) in connection:
                 continue

@@ -147,7 +147,7 @@ it('marks the mean on the price chart and the duration curve, rounded like the t
   await screen.findAllByText('424.24')
   const labels = Array.from(container.querySelectorAll('.recharts-reference-line text'))
     .map(t => t.textContent)
-  expect(labels).toEqual(['mean 424.2 €/MWh', 'mean 424.2 €/MWh'])
+  expect(labels).toEqual(['mean €\u00a0424.2/MWh', 'mean €\u00a0424.2/MWh'])
 })
 
 // ── "Add to report" on the hourly price chart ───────────────────────────────

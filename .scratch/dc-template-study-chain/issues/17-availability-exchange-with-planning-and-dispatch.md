@@ -3,7 +3,7 @@
 
 # 17 Availability exchange with planning and dispatch
 
-Status: ready-for-agent
+Status: done
 Model: claude-opus-5-5
 Model tier: opus
 Review: GK A
@@ -36,3 +36,21 @@ The availability figure is the agreed metric from issue 43: import it from `serv
 - As described under What.
 
 Each PR states the before/after template results when it changes them (MONEY-YR-SEED-1 pattern).
+
+## Comments
+
+GK A (53) plan GO, 2026-12-12, with rulings:
+
+- (a) The PRM mapping ships. It is doubly conservative (a derated left-hand side against an N-k nameplate floor). A basis line says so and points to issue 20; nothing claims it is the firm-capacity rule.
+- (b) The margin is m = max over periods of (top-k MW / peak_P), never a critical-peak conversion. A test covers a period whose peak is below the critical peak. The result discloses that it is conservative in periods with a higher peak.
+- (c) `apply_derates` is tested through a small dispatch LP. Wiring into the product's dispatch is left to 22/26, and nothing claims the derate reaches it until then.
+- R1: an exact Poisson-binomial, with k pinned to a hand-computed literal. Missing q = 1. A fleet with every unit counted out gives a "floor exceeds fleet" row naming the cause.
+- R2: applying derates twice never compounds. They are taken from a recorded base, work on the caller's copy, and refuse an unknown target.
+- R3: RAM rows apply only to a fresh record. A stale or unknown record applies none, and the payload says which state it found.
+- R4: the RAM run id and applied rows go into the planning inputs. Applying a floor moves the digests; an empty RAM record leaves them byte-equal.
+- R5: the margin is never loosened.
+- R6: one availability metric (`AGREED_METRIC`), pinned by a test.
+- R7: stored records stay byte-equal. The FIRM_FLOOR direction is validated. CUT_DIRECTIONS is untouched.
+- R8: `block_derates` is pinned to a hand-checked literal. Missing data is never 1.0.
+- R9: built on #2671 (merged).
+- R10: revert mutants and template before/after numbers in the PR body.

@@ -32,7 +32,7 @@
 import { createContext, useContext, useState, type CSSProperties, type ReactNode } from 'react'
 import { Area, Bar, Line, Pie, Scatter, Tooltip } from 'recharts'
 import { StatePill } from '../ResultState'
-import { kpiFigure, splitValueUnit } from '../../utils/format'
+import { joinFigure, kpiFigure, splitValueUnit } from '../../utils/format'
 
 // ── Carrier colours ──────────────────────────────────────────────────────────
 // Carrier key -> token suffix. Exact match wins, then a substring match (so
@@ -231,7 +231,7 @@ export const useChartNoteSlot = () => useContext(NoteCtx)
 export function chartFigure(formatted: string, word?: string): string {
   const { value, unit } = splitValueUnit(formatted)
   const f = kpiFigure(value, unit)
-  return [f.value, f.unit, word].filter(Boolean).join(' ')
+  return [joinFigure(f), word].filter(Boolean).join(' ')
 }
 
 // ── The frame ────────────────────────────────────────────────────────────────

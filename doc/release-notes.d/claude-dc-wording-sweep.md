@@ -1,0 +1,1 @@
+* Feat(pypsa-gui): Data-centre wording: the dips and restarts check reads in data-centre words (no process units, no tonnes) and the staged data-centre template says why its site peak is above the IT load.

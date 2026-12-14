@@ -14,9 +14,9 @@ import type {
 import type { CompletenessRow } from '../../../components/CompletenessChips'
 import type { FlowSectionId } from '../../../api/flow'
 import { fmtAmount } from './valueFlows'
-import { signedMoney } from '../../../utils/money'
+import { signedMoney, SYMBOL } from '../../../utils/money'
 import { figureName } from '../../../utils/figureWords'
-import { fmtEnergy } from '../../../utils/format'
+import { fmtEnergy, joinFigure, kpiFigure } from '../../../utils/format'
 
 /** The form's draft: a stored object, or a new one the server will judge. */
 export type FinanceDraft = Partial<FinanceInputs> & Record<string, unknown>
@@ -406,7 +406,11 @@ export function fmtHeadline(kind: HeadlineKind, v: number | null, currency?: str
     case 'pct': return `${(v * 100).toFixed(2)} %`
     case 'ratio': return `${v.toFixed(2)}×`
     case 'years': return `${v.toFixed(1)} years`
-    case 'price': return `${fmtAmount(v)} per MWh`
+    // PRICE-TILE-1: "€ 413.2/MWh", rounded as the LCOE tile rounds it.
+    case 'price': {
+      const sym = SYMBOL[currency || 'EUR'] ?? currency ?? '€'
+      return joinFigure(kpiFigure(String(v), '€/MWh')).replace('€', sym)
+    }
     default: return fmtAmount(v)
   }
 }

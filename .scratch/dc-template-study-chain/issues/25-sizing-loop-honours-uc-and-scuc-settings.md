@@ -3,7 +3,7 @@
 
 # 25 Sizing loop honours UC and SCUC settings
 
-Status: ready-for-agent
+Status: done
 Model: claude-opus-5-5
 Model tier: opus
 Review: GK A
@@ -33,3 +33,17 @@ Paths are relative to `pypsa-gui/backend/` unless they start with `gridspine/`, 
 - As described under What.
 
 Each PR states the before/after template results when it changes them (MONEY-YR-SEED-1 pattern).
+
+## Comments
+
+2026-12-12, GK A (53): plan GO with conditions.
+
+- U1 One construction: the UC keywords (MIP knobs, planning UC, island merge, linearised-modular refusal, plain relax) are built by one function that `run_simulation` and the loop's `solve_once` both call; a test pins identical solve kwargs over no committables, binary, linearised, island UC, and plain.
+- U2 Restore on every exit: `relax_for_plan`'s restore runs in a finally; committable flags are byte-equal after a solve that raises (test).
+- U3 `uc_inner` is a validated Literal (unknown value: 422) and is part of the loop's recorded inputs; check whether `SizingInputs` feeds a fingerprint or investment-case digest.
+- U4 A relaxed verdict is never certified: with `reduce=False` and "relaxed", the verdict line says committed-unit results are linearised; no apply or hand-off reads it as binary (tests).
+- U5 A MIP stopped by its gap or time limit is named on the row and the verdict where it binds; a time limit with no incumbent is a failed round.
+- U6 Committed hours and start-ups use the snapshot weightings (linked-day weights count); test with non-uniform weights and a hand value.
+- U7 Release note discloses that the default now commits the project's UC in the inner rounds; the PR states the DC template's solve-count and runtime deltas (MONEY-YR-SEED-1).
+- U8 Revert mutants for tests (a)–(e) and U1–U6, listed in the PR body with reasons for any survivors.
+- U9 No master test literal moves undisclosed; a moved one is recomputed here and its comment names the commit.

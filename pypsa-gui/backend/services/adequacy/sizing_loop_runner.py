@@ -43,6 +43,7 @@ GFM fault-current credit 1.2 pu, ESCR >= 3.
 """
 from __future__ import annotations
 
+import contextlib
 import copy
 import dataclasses
 import logging
@@ -74,6 +75,12 @@ ESCR_MIN = 3.0
 #: Where `SizingInputs.xr` came from (AS-17b): the request's own, the project's `poc_xr`, or `DEFAULT_XR`.
 XR_SOURCE_REQUEST, XR_SOURCE_PROJECT, XR_SOURCE_ASSUMED = "request", "project", "assumed"
 XR_SOURCES = (XR_SOURCE_REQUEST, XR_SOURCE_PROJECT, XR_SOURCE_ASSUMED)
+#: DC chain 25: how the inner rounds commit units. "project": as the project solve does (`solver_service.plan_uc`
+#: and `full_solve_uc`: process and island UC keywords, MIP gap and time limit). "relaxed": the speed path, the
+#: inner rounds solve linearised UC and the full-year solve commits as the project does.
+UC_INNER = ("project", "relaxed")
+#: A row's `info["uc"]`: how its solve committed units.
+UC_NONE, UC_BINARY, UC_LINEARISED, UC_RELAXED = "none", "binary", "linearised", "relaxed"
 #: What every result's sizes rest on, before the per-setting lines of `basis_lines`.
 BASIS_NOTE = ("the loop's LP matches the project solve's: the same extra_functionality chain "
               "(solver_service.build_lp_chain), energization and modelling assumptions, on a private copy")
@@ -186,12 +193,71 @@ def basis_lines(config, network=None) -> list[str]:
 
         gens, links = process_uc.committable_counts(network)
         if gens or links:
-            out.append(f"{gens + links} committable unit(s): solved as a MIP with n.optimize's defaults, not the "
-                       "project's unit-commitment keywords (process and island UC), MIP gap or time limit; on the "
-                       "reduced year, start-ups and min up/down times across representative-period joins are "
-                       "approximate")
+            k = gens + links
+            out.append(f"The {_plural(k, 'committable unit')} {'is' if k == 1 else 'are'} committed as the project "
+                       f"solve commits {'it' if k == 1 else 'them'}, with its unit-commitment settings, MIP gap and "
+                       "time limit. On the reduced year, start-ups and minimum up and down times across "
+                       "representative-period joins are approximate.")
+    from services.solver import scuc
+
+    if scuc.enabled(config):
+        out.append("Every solve includes the generator-contingency rows (SCUC), as the project solve does.")
     if getattr(config, "solver_options", None) or not getattr(config, "presolve_enabled", True):
         out.append("the project's solver and presolve options are not merged; the loop uses its own solver_options")
+    return out
+
+
+#: A failed row's `kind` when its MIP hit the time limit with no incumbent (GK A U5).
+KIND_MIP_NO_INCUMBENT = "mip_time_limit_no_incumbent"
+
+
+def _plural(k: int, word: str) -> str:
+    return f"{k} {word}" + ("" if k == 1 else "s")
+
+
+def _who(row: dict) -> str:
+    return "Full year" if row.get("basis") == "full_year" else f"Round {row.get('round')}"
+
+
+def _label_uc(out: dict, inp: SizingInputs, config=None) -> None:
+    """DC chain 25: `uc_inner`, the verdict row's `committed` units and its `committed_basis` (`UC_*`), and
+    `uc_lines` for the basis note. GK A U5: each MIP stop is a basis sentence per solve, and the verdict says the
+    MIP stopped early; a time limit with no incumbent is the failed verdict's own sentence. U4: a verdict whose
+    units were committed only relaxed says so in the verdict itself. Wording: UX (48) on #2691."""
+    out["uc_inner"] = inp.uc_inner
+    rows = list(out.get("rounds", []))
+    if out.get("final") and all(out["final"] is not r for r in rows):   # `final` is the verdict row: a round or
+        rows.append(out["final"])                                        # the full-year solve's
+    solved = [r for r in rows if "uc" in (r.get("info") or {})]
+    basis = (out.get("final") or {}).get("info") or {}           # the verdict row's own solve, never an earlier one
+    out["committed_basis"] = basis.get("uc")
+    out["committed"] = basis.get("committed")
+    lines = []
+    stops = [r for r in rows if (r.get("info") or {}).get("mip")]
+    for r in stops:
+        lines.append(f"{_who(r)}: {r['info']['mip']}.")
+    if stops:
+        out["verdict"] = (f"{out['verdict']}. The MIP stopped before proving optimality in "
+                          f"{_plural(len(stops), 'solve')}. The basis note names each.")
+    last = out.get("final") or {}
+    if out.get("status") == "failed" and last.get("kind") == KIND_MIP_NO_INCUMBENT:
+        limit = float(getattr(config, "mip_time_limit_s", 0) or 0)
+        who = "the full-year solve" if last.get("basis") == "full_year" else f"round {last.get('round')}"
+        out["verdict"] = f"Failed: {who} found no feasible solution before the {limit:g} s MIP time limit."
+    if out["committed_basis"] == UC_RELAXED and out.get("status") != "failed":
+        out["verdict"] = (f"{out['verdict']}. Unit commitment was relaxed for speed, so committed-unit results are "
+                          "linearised, not binary.")
+    if inp.uc_inner == "relaxed" and any(r["info"].get("uc") == UC_RELAXED for r in solved):
+        lines.append("The inner rounds use relaxed unit commitment for speed. The full-year solve commits the units "
+                     "as the project solve does.")
+    out["uc_lines"] = lines
+
+
+def _join_basis(lines: list[str]) -> str:
+    """The basis note: lines joined by "; ", or by a space after a line that ends a sentence (GK A nit on #2691)."""
+    out = ""
+    for line in lines:
+        out = line if not out else f"{out}{' ' if out.endswith('.') else '; '}{line}"
     return out
 
 
@@ -228,6 +294,8 @@ class SizingInputs:
     gfm_credit: float = GFM_CREDIT
     p_n_mw: float | None = None
     reduce: bool = True
+    #: DC chain 25: `UC_INNER`; "relaxed" needs `reduce` (its full-year solve is what commits binary).
+    uc_inner: str = "project"
     harmonics: Callable | None = None
     campus: dict = dataclasses.field(default_factory=dict)
     dyr_path: str | None = None
@@ -243,6 +311,12 @@ class SizingInputs:
             self.xr_source = XR_SOURCE_REQUEST
         if self.xr_source not in XR_SOURCES:
             raise SizingLoopRefusal(f"xr_source must be one of {', '.join(XR_SOURCES)}, got {self.xr_source!r}")
+        if self.uc_inner not in UC_INNER:
+            raise SizingLoopRefusal(f"uc_inner must be one of {', '.join(UC_INNER)}, got {self.uc_inner}")
+        if self.uc_inner == "relaxed" and not self.reduce:
+            # GK A U4: a relaxed verdict is never certified; only the full-year solve after reduced rounds commits.
+            raise SizingLoopRefusal("uc_inner relaxed needs reduce on: the full-year solve after the reduced rounds "
+                                    "is what commits the units as the project does")
 
 
 # ── inputs ──────────────────────────────────────────────────────────────────
@@ -305,6 +379,10 @@ def _check_inputs(n, inp: SizingInputs) -> None:
             raise SizingLoopRefusal(f"{name} must be > 0, got {v}")
     if float(_envelope_max(inp.envelope)["oscillation_period_s"]) <= 0:
         raise SizingLoopRefusal("the envelope's oscillation period must be > 0")
+    if inp.uc_inner == "relaxed":
+        from services.solver import process_uc
+
+        process_uc.refuse_linearised_modular(n, {"linearized_unit_commitment": True}, error=SizingLoopRefusal)
 
 
 # ── the reduced year ────────────────────────────────────────────────────────
@@ -453,6 +531,103 @@ def _sizes(n, link: str) -> dict:
     return sizes
 
 
+@contextlib.contextmanager
+def inner_uc(n, cfg, solver_options: dict | None, undo: list, *, solver_name: str, relaxed: bool):
+    """DC chain 25: `(optimize_kwargs, label)` for one inner solve of the copy `n`, built as run_simulation builds
+    them (GK A U1): `solver_service.plan_uc` (MIP knobs, process UC, the linearised-modular refusal), the plain
+    mode's relax (`process_uc.relax_for_plan`, its restore on `undo`, which the caller runs in a finally: U2) and
+    `solver_service.full_solve_uc` (the island's keywords) around the solve. `solver_options` are the loop's own
+    `optimize` keywords; their `solver_options` entry gains the MIP knobs. `relaxed` is the speed path."""
+    from services import solver_service as ss
+    from services.solver import process_uc
+
+    extra = dict(solver_options or {})
+    opts, proc = ss.plan_uc(n, cfg, dict(extra.pop("solver_options", None) or {}), solver_name=solver_name)
+    undo.append(process_uc.relax_for_plan(n, cfg))
+    with ss.full_solve_uc(n, cfg, proc) as uc_kwargs:
+        uc_kwargs, label = _inner_uc(n, uc_kwargs, relaxed)
+        yield {**uc_kwargs, **({"solver_options": opts} if opts else {}), **extra}, label
+
+
+def _inner_uc(n, uc_kwargs: dict, relaxed: bool) -> tuple[dict, str]:
+    """`(uc_kwargs, label)` of one solve after the plain relax: the speed path (`relaxed`) linearises every
+    committable unit; the label (`UC_*`) is what the solve committed with."""
+    from services.solver import process_uc
+
+    if not sum(process_uc.committable_counts(n)):
+        return uc_kwargs, UC_NONE
+    if relaxed:
+        return {**uc_kwargs, "linearized_unit_commitment": True}, UC_RELAXED
+    return uc_kwargs, UC_LINEARISED if uc_kwargs.get("linearized_unit_commitment") else UC_BINARY
+
+
+def _achieved_gap(n) -> float | None:
+    """The MIP's relative gap at its stop, where the solver reports one (HiGHS); else None."""
+    try:
+        gap = float(n.model.solver_model.getInfo().mip_gap)
+    except Exception:                                         # noqa: BLE001 - another solver, or no model kept
+        return None
+    return gap if math.isfinite(gap) else None
+
+
+#: An achieved gap at or below this is a proven optimum: the gap setting did not bind.
+_GAP_BINDS = 1e-6
+
+
+def _mip_note(n, cfg, *, time_limit: bool) -> str | None:
+    """GK A U5: the MIP's stop, named only where it binds: the time limit, or a gap above `_GAP_BINDS`."""
+    gap = _achieved_gap(n)
+    if time_limit:
+        at = f", at gap {gap:.3g}" if gap is not None else ""
+        return f"the MIP stopped at its {float(getattr(cfg, 'mip_time_limit_s', 0) or 0):g} s time limit{at}"
+    if gap is not None and gap > _GAP_BINDS:
+        return f"the MIP stopped at gap {gap:.3g}, within its {float(getattr(cfg, 'mip_gap', 0.01)):.3g} limit"
+    return None
+
+
+def _classify_mip(n, cfg, condition: str, info: dict) -> tuple[str, str]:
+    """`(status, condition)` of a binary-UC solve PyPSA returned "ok" (GK A U5). A MIP stopped by its time limit
+    passes only on an incumbent (a finite objective), as "optimal" with the stop in `info["mip"]`; with none it
+    is a failed round. A gap that binds is named in `info["mip"]` too. Other solves pass through."""
+    if info.get("uc") != UC_BINARY:
+        return "ok", condition
+    if condition == "time_limit":
+        limit = float(getattr(cfg, "mip_time_limit_s", 0) or 0)
+        if not math.isfinite(float(n.objective)):
+            return "warning", f"no feasible solution before the {limit:g} s MIP time limit"
+        info["mip"] = _mip_note(n, cfg, time_limit=True)
+        return "ok", "optimal"
+    note = _mip_note(n, cfg, time_limit=False)
+    if note:
+        info["mip"] = note
+    return "ok", condition
+
+
+def committed_units(n, base=None) -> list[dict]:
+    """DC chain 25: each committable unit's committed hours and start-ups over the year the solve represents (GK A
+    U6). Hours weigh `status` by the `generators` snapshot weighting (the hours a reduced or linked-day snapshot
+    stands for). Start-ups are a count: `start_up` times how many of the full year's snapshots each solved one
+    represents, its `generators` weighting over the same snapshot's in `base` (the unreduced network; 1 on the
+    full year or without `base`). Neither is discounted. On a linearised solve both are fractional."""
+    from services.solver import process_uc
+
+    w_h = n.snapshot_weightings["generators"].astype(float)
+    own = (base.snapshot_weightings["generators"].reindex(n.snapshots).astype(float) if base is not None
+           else w_h)
+    own = own.where(own > 0, w_h).fillna(w_h)                    # a snapshot the base lacks represents itself
+    w_s = w_h / own.where(own > 0, 1.0)
+    out = []
+    for comp, df, dyn in (("Generator", n.generators, n.generators_t), ("Link", n.links, n.links_t)):
+        for name in df.index[process_uc.committable_mask(df)]:
+            row = {"component": comp, "name": str(name)}
+            for key, attr, w in (("committed_h", "status", w_h), ("starts", "start_up", w_s)):
+                frame = dyn[attr] if attr in dyn else None
+                if frame is not None and name in frame.columns:
+                    row[key] = float((frame[name].astype(float) * w).sum())
+            out.append(row)
+    return out
+
+
 def solve_once(base, config, inp: SizingInputs, state: dict, *, reduce: bool, solver_name: str = "highs",
                solver_options: dict | None = None, stop_event=None, undo: list | None = None) -> dict:
     """One LP under `state` (cuts, frozen) on a copy of `base`; the result `run_sizing_loop` reads, plus the
@@ -480,7 +655,10 @@ def solve_once(base, config, inp: SizingInputs, state: dict, *, reduce: bool, so
     vintages = dict(_frozen_vintage_store())
     try:
         watcher.arm()
-        status, condition = n.optimize(solver_name=solver_name, **_prepare(n, cfg, undo), **(solver_options or {}))
+        kw = _prepare(n, cfg, undo)
+        with inner_uc(n, cfg, solver_options, undo, solver_name=solver_name,
+                      relaxed=inp.uc_inner == "relaxed" and reduce) as (uc_kw, info["uc"]):
+            status, condition = n.optimize(solver_name=solver_name, **kw, **uc_kw)
         watcher.disarm()
         # Reverse the objective scale (user or auto) on n.objective and the duals, as run_simulation does: every
         # round's `cost_eur` is in EUR (GK A A2-1 on #1466; the missing reversal predates it).
@@ -489,6 +667,11 @@ def solve_once(base, config, inp: SizingInputs, state: dict, *, reduce: bool, so
         _rescale_results_for_objective(n)
         if status != "ok":
             return {"status": status, "condition": condition, "info": info}
+        status, condition = _classify_mip(n, cfg, condition, info)
+        if status != "ok":
+            return {"status": status, "condition": condition, "info": info, "kind": KIND_MIP_NO_INCUMBENT}
+        if info["uc"] != UC_NONE:
+            info["committed"] = committed_units(n, base)
         return {"status": status, "condition": condition, "cost_eur": float(n.objective),
                 "sizes": _sizes(n, inp.link), "info": info, "network": n}
     except KeyboardInterrupt:                                 # the watcher's interrupt: a stop request
@@ -732,10 +915,13 @@ def _run(base, config, inp, solve, last, undo, *, max_rounds, freeze_after, stop
                           if r.get("basis") == "rounds"):
         lines.append("tsam not available: inner rounds solve the full year" if not _tsam_available()
                      else "the year reduction fell back to the full year for some inner rounds")
-    out["basis_note"] = "; ".join([BASIS_NOTE, *lines])
+    _label_uc(out, inp, config)
+    lines.extend(out.pop("uc_lines"))
+    out["basis_note"] = _join_basis([BASIS_NOTE, *lines])
     out["xr"], out["xr_source"] = inp.xr, inp.xr_source           # AS-17b: the X/R the Pst check used
     out["sheet"], out["sheet_paths"] = None, []
-    if out["status"] == "converged" and last.get("network") is not None:
+    # GK A U4: a relaxed verdict is never handed off; only a converged run committed as the project does has a sheet.
+    if out["status"] == "converged" and out.get("committed_basis") != UC_RELAXED and last.get("network") is not None:
         from services import control_settings
 
         try:

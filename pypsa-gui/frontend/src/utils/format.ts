@@ -32,11 +32,14 @@ export function fmtMwhNumber(mwh: number | null | undefined): string {
   return mwh.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 }
 
+const NBSP = '\u00a0'
+
 /** "€" + body with the minus in front of it: "-€16.31 M", never "€-16.31 M"
  *  (UX 2 (6)). A figure that rounds to zero keeps no sign. `body` is the
  *  unsigned magnitude as shown ("16.31 M", "830 k", "12"). */
-export function signFirstEuro(eur: number, body: string): string {
-  return `${eur < 0 && parseFloat(body) !== 0 ? '-' : ''}€${body}`
+export function signFirstEuro(eur: number, body: string, opts?: { space?: boolean }): string {
+  // `space`: a price's money notation, "-€ 12.0" (PRICE-TILE-1); amounts stay "-€16.31 M".
+  return `${eur < 0 && parseFloat(body) !== 0 ? '-' : ''}€${opts?.space ? NBSP : ''}${body}`
 }
 
 /** Euros scaled to B / M / k. The minus goes before the € ("-€16.31 M", never
@@ -119,5 +122,14 @@ export function kpiFigure(value: string, unit: string | undefined): { value: str
     : u !== undefined && ONE_DECIMAL(u)
     ? x.toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 })
     : sigFig3(x)
+  // PRICE-TILE-1 (owner, 2026-12-13): a price tile reads "€ 413.2/MWh", the euro sign before
+  // the figure in the one money notation, the per-unit after it.
+  if (u !== undefined && u.startsWith('€/')) return { value: signFirstEuro(sign ? -x : x, digits, { space: true }), unit: u.slice(1) }
   return { value: `${sign}${euro}${digits}`, unit: u }
+}
+
+/** A tile figure as one string: "47.2 MW", and a price flush with its per-unit, "€ 413.2/MWh". */
+export function joinFigure(parts: { value: string; unit: string | undefined }): string {
+  if (!parts.unit) return parts.value
+  return parts.unit.startsWith('/') ? `${parts.value}${parts.unit}` : `${parts.value} ${parts.unit}`
 }

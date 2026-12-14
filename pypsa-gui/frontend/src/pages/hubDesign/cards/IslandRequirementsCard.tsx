@@ -18,6 +18,7 @@ import {
   campusApi, errorText, isIslandConfigChanged, ISLAND_SCENARIOS,
   type IslandConfig, type IslandScenario,
 } from '../../../api/campusElectrical'
+import { AssumedChip } from '../../../components/AssumedChip'
 import { useUIStore } from '../../../store/uiStore'
 import { nk } from '../../../utils/queryKeys'
 import { invalidateReliabilityGoal, useReliabilityGoal } from '../../../hooks/useReliabilityGoal'
@@ -27,7 +28,7 @@ import {
 import { ISLAND_KEY } from '../../CampusIslandSection'
 import { islandScenarioLabel } from '../../../plainNames'
 import {
-  ISLAND_OTHER_REQUIREMENT_LABELS,
+  ISLAND_OTHER_REQUIREMENT_LABELS, ISLAND_SOURCE_WORDS,
 } from '../../islandWords'
 import { openBackupInputs, withReturnFrom } from '../../../layout/flowNavigation'
 import {
@@ -173,16 +174,60 @@ function openIslandInExpert(): void {
   })
 }
 
+/** One line of help under each "Also set" field, in the user's words. */
+const REMAINDER_HELP: Record<string, string> = {
+  rocof_window_ms: 'How long the rate of change of frequency is averaged before a limit is checked.',
+  gfm_margin: 'Spare grid-forming capacity kept above the load when the site runs islanded.',
+  ride_through_storage: 'The storage that carries the load through the islanding, before the gensets pick it up.',
+  pickup_blocks: 'The load steps (MW) the gensets pick up one after another after an islanding.',
+}
+const FOLD_AFTER = 5
+
+/** A value in fixed notation (never "1e-06"); a list folds after 5 behind "Show all". */
+function fixed(n: number): string {
+  return Number.isInteger(n) ? String(n) : n.toFixed(Math.abs(n) < 0.01 ? 6 : 3).replace(/0+$/, '').replace(/\.$/, '')
+}
+function RemainderValue({ value }: { value: unknown }) {
+  const [all, setAll] = useState(false)
+  if (!Array.isArray(value)) return <>{typeof value === 'number' ? fixed(value) : String(value)}</>
+  const items = value.map(v => (typeof v === 'number' ? fixed(v) : String(v)))
+  const shown = all ? items : items.slice(0, FOLD_AFTER)
+  return (
+    <>
+      {shown.join(', ')}{' '}
+      {items.length > FOLD_AFTER && (
+        <button type="button" data-testid="island-remainder-fold" onClick={() => setAll(!all)}
+          className="text-link underline">
+          {all ? 'Show fewer' : `(${items.length - FOLD_AFTER} more) Show all`}
+        </button>
+      )}
+    </>
+  )
+}
+
 function Remainder({ config }: { config: IslandConfig }) {
   const rest = Object.entries(ISLAND_OTHER_REQUIREMENT_LABELS).flatMap(([f, label]) => {
     const v = config.requirements[f] as Tagged | undefined
     if (v == null || typeof v !== 'object' || !('value' in v)) return []
-    return [`${label} ${v.value}${v.source === 'assumed' ? ' (assumed)' : ''}`]
+    return [{ f, label, value: v.value, source: v.source }]
   })
   return (
     <div className="flex flex-col gap-1">
       {rest.length > 0 && (
-        <p data-testid="island-remainder" className="text-[12px] text-muted">Also set: {rest.join(' · ')}</p>
+        <div data-testid="island-remainder" className="text-[12px] text-muted">
+          <p>Also set:</p>
+          <ul className="flex flex-col gap-0.5">
+            {rest.map(r => (
+              <li key={r.f} data-testid={`island-remainder-${r.f}`}>
+                {r.label} <RemainderValue value={r.value} />{' · '}
+                {r.source === 'assumed'
+                  ? <AssumedChip bare testId={`island-remainder-assumed-${r.f}`} />
+                  : ISLAND_SOURCE_WORDS[r.source as keyof typeof ISLAND_SOURCE_WORDS]}
+                <span className="block text-[11px]">{REMAINDER_HELP[r.f]}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
       )}
       <button type="button" data-testid="island-open-expert" className={`${BTN} self-start`}
         onClick={openIslandInExpert}>More in Expert › Grid study › Island ›</button>

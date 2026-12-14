@@ -117,6 +117,19 @@ from services.flow_service import _export_only as _export_only  # noqa: E402
 from services.flow_service import site_equipment_on as _site_side  # noqa: E402,F401
 
 
+def grid_candidates_on(n, bus: str) -> list[str]:
+    """The generators on ``bus`` that can be grid supply: all but a slack the
+    solve adds and a product's buy-in or shortfall. Read by the report's
+    connection and by section 5's site assets (template-e2e 61)."""
+    gens = n.generators
+    if gens.empty:
+        return []
+    here = [str(g) for g in gens.index[gens["bus"].astype(str) == bus]]
+    return [g for g in here if not _is_slack(g, str(gens.at[g, "carrier"] or ""))
+            and str(gens.at[g, "process_role"] if "process_role" in gens.columns else "")
+            not in _PRODUCT_SLACK_ROLES]
+
+
 def _import_peaks(n, links: tuple[str, ...]) -> dict[Any, float] | None:
     """The peak import through ``links`` per period (one key, None, on a
     single-period network): the max over snapshots of their summed ``p0``,
@@ -146,7 +159,12 @@ def _connection(n, request: dict | None) -> tuple[dict[str, Any], set[str]]:
     with no Link to it is the grid itself, with no limit between: "unbounded"
     (SH 40's PCC rule, GK A 33 S2)."""
     from services.adequacy.archetypes import _poc_buses
-    from services.flow_service import ImportCapacity, import_capacity, site_equipment_on
+    from services.flow_service import (
+        ImportCapacity,
+        import_capacity,
+        site_equipment_on,
+        untied_poc_buses,
+    )
 
     cap = import_capacity(n, request or _DEFAULT_REQUEST)
     if request is None and cap.links and _picked_by_carrier(n):
@@ -159,16 +177,13 @@ def _connection(n, request: dict | None) -> tuple[dict[str, Any], set[str]]:
     counted: list[str] = []
     unbounded = False
     gens = n.generators
+    # A grid-side bus is a Link's bus0, so only a PoC bus can be untied.
+    untied = untied_poc_buses(n)
     for bus in sorted(grid_side | _poc_buses(n)):
-        here = [str(g) for g in gens.index[gens["bus"].astype(str) == bus]] if not gens.empty else []
-        here = [g for g in here if not _is_slack(g, str(gens.at[g, "carrier"] or ""))
-                and str(gens.at[g, "process_role"] if "process_role" in gens.columns else "")
-                not in _PRODUCT_SLACK_ROLES]
+        here = grid_candidates_on(n, bus)
         if not here:
             continue
-        ports = [c for c in n.links.columns if c.startswith("bus") and c[3:].isdigit()]
-        touching = not n.links.empty and bool(n.links[ports].astype(str).eq(bus).any(axis=None))
-        if not touching:
+        if bus in untied:
             supply.update(here)
             unbounded = True
             continue
