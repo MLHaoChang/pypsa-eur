@@ -18,7 +18,6 @@ import { assetLabel, sentenceStart } from './investment/financeModel'
 import { downloadBlob } from './shared'
 import { CRITICALITY_PER_YEAR_LABEL } from './fmea'
 import { RamSummary } from './RamSummary'
-import { useHubDesignStore } from '../hubDesign/hubDesignStore'
 
 export interface FmecaRow {
   mode_id: string
@@ -177,19 +176,11 @@ function GuidedSentences({ rows }: { rows: FmecaRow[] }) {
   const [all, setAll] = useState(false)
   const lines = spofSentences(rows)
   const shown = all ? lines : lines.slice(0, FOLD_AFTER)
-  const setStep = useHubDesignStore(st => st.setStep)
-  const hasSpof = rows.some(r => r.spof)
   return (
     <div data-testid="fmeca-guided">
       <ul className="flex flex-col gap-1 text-[11px] text-text">
         {shown.map(s => <li key={s}>{s}</li>)}
       </ul>
-      {hasSpof && (
-        <button type="button" data-testid="fmeca-fix-link" onClick={() => setStep('improve', { user: true })}
-          className="mt-1 mr-3 text-[10.5px] text-link underline focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-focus)]">
-          Fix: open Improve
-        </button>
-      )}
       {!all && lines.length > FOLD_AFTER && (
         <button type="button" onClick={() => setAll(true)}
           className="mt-1 text-[10.5px] text-link underline focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-focus)]">
@@ -233,7 +224,7 @@ export default function FmecaSection() {
   } else if (guided) {
     body = <GuidedSentences rows={rows} />
   } else {
-    // Expert shows everything Guided does (the sentences and the fix link), then the table.
+    // Expert shows everything Guided does (the sentences, each with its recommendation), then the table.
     body = <><GuidedSentences rows={rows} /><div className="mt-2"><ExpertTable data={data as FmecaPayload} /></div></>
   }
 

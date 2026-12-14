@@ -262,4 +262,4 @@ export function buildManualRow(input: {
 }
 
 /** The one label for the annualised criticality column, in the FMEA tab and the EH panel. */
-export const CRITICALITY_PER_YEAR_LABEL = 'Criticality (€ per year)'
+export const CRITICALITY_PER_YEAR_LABEL = 'Criticality €/yr'
