@@ -13,10 +13,11 @@ import { networkApi } from '../../../api/network'
 import ResultState, { StateAction, StatePill } from '../../../components/ResultState'
 import AssetName from '../../../components/AssetName'
 import { useUIStore } from '../../../store/uiStore'
+import { openIslandInExpertFrom } from '../../../layout/flowNavigation'
 import { nk } from '../../../utils/queryKeys'
 import { CHART_AXIS, CHART_GRID } from '../shared'
 import {
-  applyRefusal, ciText, co2Scale, CO2_HIGH, CO2_LOW, costScale, fmtNum, frontNotices, frontRows, frontUnits,
+  applyRefusal, ciText, co2Scale, CO2_HIGH, CO2_LOW, costScale, fmtNum, frontGuidedLinks, frontNotices, frontRows, frontUnits,
   frontWords, niceTicks, OUT_OF_DATE_TEXT, pickSource, SOURCE_WORDS, type FrontRow, type Refusal,
 } from './frontModel'
 
@@ -266,7 +267,7 @@ function FrontTable({ record, rows, showUse, onUse, useDisabled, pendingIndex, t
 }
 
 /** The front of one or two records, with the source switch when both exist. */
-export function FrontView({ front, eh, testId, runStudy, readOnly = false }: {
+export function FrontView({ front, eh, testId, runStudy, readOnly = false, guidedBackLabel }: {
   front: FrontRecord | null
   eh: FrontRecord | null
   testId: string
@@ -274,6 +275,8 @@ export function FrontView({ front, eh, testId, runStudy, readOnly = false }: {
   readOnly?: boolean
   /** What "Run again" means here when the study's own figures are out of date. */
   runStudy?: { label: string; onClick: () => void }
+  /** Guided (DC COH 11): the island fix links open Expert, the Back pill naming this view. */
+  guidedBackLabel?: string
 }) {
   const project = useUIStore(s => s.currentProject)
   const requestRunSolve = useUIStore(s => s.requestRunSolve)
@@ -306,7 +309,10 @@ export function FrontView({ front, eh, testId, runStudy, readOnly = false }: {
   const rows = frontRows(record)
   const u = frontUnits(record)
   const canUse = record.applicable && !readOnly
-  const notices = frontNotices(record)
+  const uiMode = useUIStore(s => s.uiMode)
+  const notices = frontNotices(record, uiMode)
+  // DC COH 11: Guided's island fixes are in Expert; each link names this view on the Back pill.
+  const links = guidedBackLabel ? frontGuidedLinks(record, uiMode) : []
   const edited = record.edited_since_study === true
   const appliedHere = record.applied != null
 
@@ -357,6 +363,11 @@ export function FrontView({ front, eh, testId, runStudy, readOnly = false }: {
           {notices.map(t => (
             <p key={t} data-testid={`${testId}-notice`}
               className="rounded border border-warn/40 px-2 py-1 text-[10px] text-warn">{t}</p>
+          ))}
+          {links.map(l => (
+            <button key={l.label} type="button" data-testid={`${testId}-fix-${l.target}`}
+              onClick={() => openIslandInExpertFrom(guidedBackLabel!)}
+              className="self-start text-[11px] font-medium text-text underline hover:text-accent">{l.label} ›</button>
           ))}
 
           {record.status === 'aborted' && (

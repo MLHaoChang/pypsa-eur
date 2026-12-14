@@ -271,6 +271,19 @@ export function openStudyBasis(backLabel?: string): void {
   }, false, backLabel)
 }
 
+/** Grid study › Island in Expert, scrolled to the Island block (where island cuts are applied and
+ *  taken back, too); Back names the card it left (UX rule #1757). Guided's island fix links use it
+ *  (DC COH 11), since Guided's Island requirements card neither creates, fixes nor cuts. */
+export function openIslandInExpertFrom(backLabel: string): void {
+  withReturn(null, () => {
+    const ui = useUIStore.getState()
+    ui.requestPanelSection('campusStudy', 'island')
+    ui.setActiveSection('scenarios')
+    ui.setUiMode('expert')
+    ui.setSlidePanel('campusStudy')
+  }, false, backLabel)
+}
+
 /** Show the carbon-free energy target field (DC chain 24): Guided's Goal
  *  card, or Expert's Solver settings › the reliability goal editor, scrolled
  *  to the field. Never flips the mode; Back returns to the view it left. */

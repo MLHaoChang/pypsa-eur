@@ -19,6 +19,10 @@ import { useProjectFlow } from '../../../hooks/useProjectFlow'
 import { useProjectRun } from '../../../hooks/useProjectRun'
 
 vi.mock('../../../hooks/useProjectFlow', () => ({ useProjectFlow: vi.fn() }))
+// The front tile runs the Goal's study (DC COH 11); FrontTile.test covers it.
+vi.mock('./FrontTile', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./FrontTile')>()), FrontTile: () => null,
+}))
 vi.mock('../../../hooks/useProjectRun', () => ({ useProjectRun: vi.fn(() => null) }))
 
 function flowWith(by: Record<string, string | null>, req = { optimisation: true, study: true, loadflow: false }) {
