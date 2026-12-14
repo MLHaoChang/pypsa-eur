@@ -294,6 +294,10 @@ def grid_readiness_payload(source: dict | None) -> dict | None:
                 for e in source.get("excluded") or [] if isinstance(e, dict)]
     if excluded:
         payload["excluded"] = excluded
+    # DC 14 S3: the deployment-unit layout, only with one, so a report without
+    # it keeps its evidence hash.
+    if isinstance(source.get("dc_layout"), dict):
+        payload["campus_layout"] = dict(source["dc_layout"])
     return payload
 
 
@@ -337,6 +341,45 @@ def grid_readiness_table(payload: dict, source_path: str):
                          source_path=f"{source_path}/rows")
 
 
+#: The layout tables' ids (DC 14 S3), placed in this chapter by their source path.
+CAMPUS_LAYOUT = "grid_readiness_campus_layout"
+CAMPUS_LAYOUT_PHASES = "grid_readiness_du_in_service"
+#: A layout class in words; an unknown key reads as itself (GK A2 (6) N1).
+LAYOUT_CLASS_WORDS = {"compute": "Compute", "support": "Support", "chillers": "Chillers",
+                      "mechanical": "Mechanical"}
+LAYOUT_UNIT_WORDS = {"du": "Each deployment unit", "core": "Core unit"}
+
+
+def grid_readiness_tables(payload: dict, source_path: str) -> dict:
+    """The scorecard table, plus with a DC 14 layout the "Campus layout" table
+    and (staged) the DUs in service per phase."""
+    from services.dc_layout import SIZING_PF
+    from services.reports.evidence import EvidenceTable
+
+    out = {GRID_READINESS: grid_readiness_table(payload, source_path)}
+    lay = payload.get("campus_layout")
+    if not isinstance(lay, dict) or not isinstance(lay.get("rows"), list):
+        return out
+    out[CAMPUS_LAYOUT] = EvidenceTable(
+        table_id=CAMPUS_LAYOUT,
+        columns=["Unit", "Class", "Transformers", "LV", "Peak", "Loading"],
+        rows=[[LAYOUT_UNIT_WORDS.get(r["unit"], str(r["unit"])),
+               LAYOUT_CLASS_WORDS.get(r["class"], str(r["class"])),
+               f"{r['count']} × {r['mva']:g} MVA", f"{r['lv_kv']:g} kV",
+               f"{r['peak_mw']:.3f} MW", f"{r['loading_pct']:.1f} %"] for r in lay["rows"]],
+        caption=f"Campus layout: {lay['du_count']} deployment units and a core unit "
+                f"(loading is peak over count × MVA × {SIZING_PF:g})",
+        source_path=f"{source_path}/campus_layout/rows")
+    if isinstance(lay.get("in_service"), list):
+        out[CAMPUS_LAYOUT_PHASES] = EvidenceTable(
+            table_id=CAMPUS_LAYOUT_PHASES, columns=["Period", "IT", "Deployment units in service"],
+            rows=[[str(p["period"]), f"{p['it_mw']:g} MW", str(p["du_count"])]
+                  for p in lay["in_service"]],
+            caption="Deployment units in service per phase (the campus is studied at build-out)",
+            source_path=f"{source_path}/campus_layout/in_service")
+    return out
+
+
 def grid_readiness_disclosures(payload: dict) -> list[str]:
     head = "Grid readiness"
     s = payload.get("summary") or {}
@@ -367,6 +410,12 @@ def grid_readiness_disclosures(payload: dict) -> list[str]:
     if assumed:
         out.append(f"{head} — assumed limits, to confirm with the network operator: "
                    + "; ".join(assumed) + ".")
+    lay = payload.get("campus_layout")
+    if isinstance(lay, dict):
+        if lay.get("error"):
+            out.append(f"{head} — the campus layout is not shown: {lay['error']}.")
+        elif lay.get("n1_words"):
+            out.append(f"{head} — {lay['n1_words']}")
     return out
 
 

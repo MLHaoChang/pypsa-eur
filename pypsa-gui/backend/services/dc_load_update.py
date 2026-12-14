@@ -18,6 +18,11 @@ whole, so a field it leaves out takes its default and reads as assumed in the
 ledger. ``phases[i].cooling`` follows the same rule for that phase. A plant
 change rewrites the plant on the network even when the two series stay the
 same, and a failed update puts the plant back as it was.
+
+The deployment-unit layout (DC 14 S3): ``layout`` null removes it, an object
+replaces it whole (the ``cooling`` rule), checked and resolved by the create
+body's own path. It lives in the campus electrical net only (owner C1), so it
+moves the marker and never the network: no undo step, no revision bump.
 """
 
 from __future__ import annotations
@@ -35,6 +40,7 @@ PATCH_KEYS = (
     "architecture",
     "site_latitude",
     "cooling",
+    "layout",
 )
 #: The keys whose change rewrites the IT and cooling series or the cooling
 #: plant (one undo step).
@@ -108,6 +114,12 @@ def update_dc_load(
             provenance = _rederive_ambient(tpl, raw, value)
         elif key == "cooling":
             raw["cooling"] = _cooling(value, "dc_load.cooling")
+        elif key == "layout":
+            if value is not None and not isinstance(value, dict):
+                raise DcLoadUpdateError(
+                    "dc_load.layout: must be an object or null", "dc_load.layout"
+                )
+            raw["layout"] = value
         else:
             raw[key] = value
     if raw.get("cooling") is None:
@@ -173,6 +185,9 @@ def update_dc_load(
             else:
                 block.pop("network_backup_mode", None)
             meta["dc_load"] = {**old, **block}
+            # A removed layout takes its resolved counts with it (GK A (54) 8).
+            if "layout" not in block:
+                meta["dc_load"].pop("layout", None)
             stored = stored_list(old)
             # te 20 S2: a field the patch names is no longer the template's,
             # even at the same value. A project without a readable list (made

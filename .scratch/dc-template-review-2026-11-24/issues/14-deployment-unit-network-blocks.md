@@ -144,7 +144,7 @@ Why: the LP's question (how much energy and capacity, when) does not depend on t
 ### D4 Staged template (owner, C5)
 
 **Recommended.**
-- The electrical studies use the build-out layout: the last period's DU count, `ceil(phase IT / IT per DU)`, with the DU size fixed by the build-out.
+- The electrical studies use the build-out layout: the last period's DU count, `ceil(phase IT / IT per DU)`, with the DU size fixed by the build-out. Each drawn DU carries build-out IT / N, so a phase's count is `ceil(N × phase IT / build-out IT)` and the last phase gives exactly N (GK A (54) Q3).
 - The report lists the DUs in service per phase.
 - `eh_energization_mw` is unchanged.
 
@@ -178,7 +178,7 @@ Why: the LP's question (how much energy and capacity, when) does not depend on t
 | Sizing loop, `services/adequacy/sizing_loop_runner.py` | Sizes one link (`inp.link`, the PoC) against a library; writes `pq_s_n_mva` | Unchanged: it sizes the PoC in the lumped LP. DU transformers are typed in the layout, not optimised (out of scope). |
 | Transformer N-1 (FMEA / MC) | `site_transformer` outage data (`eh_templates.py:597`) | Unchanged in the LP (D2). The report notes that a single DU transformer outage loses at most `1/N` of IT, as a sentence, not an MC result. |
 | Smoothing / BESS, `services/solver/bess_roles.py`, `load_smoothing.py` | `eh_bess_role` | Unchanged (LP lumped). The expanded net places them per D3. |
-| Report, `services/reports/chapters.py:468`, `services/results/grid_risk_production.py:564` | `site_transformer` as the place word | Electrical chapter gets a "Campus layout" table (units, classes, ratings, peak load per class, loading %). The place word becomes "the DU transformers" only when a layout exists. |
+| Report, `services/reports/chapters.py:468`, `services/results/grid_risk_production.py:564` | `site_transformer` as the place word | The grid-readiness chapter gets a "Campus layout" table (units, classes, ratings, peak load per class, loading %), only when a layout exists; there is no electrical chapter. The `site_transformer` place word stays, because grid risk's MC runs on the lumped link; the 1/N sentence is added only with a layout (GK A (54) Q2). |
 | Chat | `campus_draft_campus` (`services/chat_dispatchers/campus_electrical.py:52`) | Passes the marker's layout to `draft_campus`. The DC load read shows the layout. |
 | EMT / RAW / DGS export | Generic over the campus net | Larger net. Issue 50's bus and branch count test counts the expanded net. |
 
@@ -187,10 +187,11 @@ Why: the LP's question (how much energy and capacity, when) does not depend on t
 - **Saved projects.** No layout means no change, so no migration is needed. The marker carries no schema version today (`template_marker.py` says cases read their base's marker). `layout` is optional, and a reader of an old marker sees none.
 - **LP fingerprints.** `workflow_tools._network_input_fingerprint` and `adequacy/portfolio.network_fingerprint` hash the network. The network is unchanged by a layout (D2), so LP runs do not go stale when only the layout changes. This is correct: the LP does not read it.
 - **Campus study.** `_stale` (`services/campus_electrical_service.py:975`) pins only the study's saved `campus.yaml` and `network.nc`, and a layout-only edit changes `eh_template.json`, which neither pin reads. S3 therefore adds a **layout pin**:
-  - The study manifest records the digest of the marker's layout, captured when the study runs (standing ruling 3).
+  - `draft()` records the digest of the marker's layout (`draft_layout`, canonical JSON) beside `campus.yaml`; the run copies that record into a run sidecar, never into gridspine's manifest. The run reads the saved `campus.yaml`, so a layout edit with no redraft stays stale (GK A (54) Q1, condition 1).
+  - Known edge: a layout campus drafted before S3 has no record and reads stale until it is drafted again.
   - Fresh when neither the manifest nor the marker has a layout.
   - Stale when the marker has a layout and the manifest has no digest, when the manifest has a digest and the marker has no layout (a removed layout), or when the digest moved.
-  - A no-layout manifest gets no new key, pinned against a literal (standing ruling 6).
+  - A no-layout run writes no layout sidecar, pinned against a literal (standing ruling 6).
   - A new study run rewrites `campus.yaml`, so `campus_sha256` and `campus_study_hash` (`:1244`) follow as usual.
 - **Report evidence.** `reports/evidence.evidence_hash` changes only for projects with a layout. A test pins the byte-identity of a no-layout report against a literal hash taken from master (ruling #1773 W1).
 - **EMT pack.** Per-file sha256 and `data_hash` change with the net, as for any campus change.
@@ -318,3 +319,27 @@ S2-9 No-layout identity. Keep the sha256 literal taken on master. Also pin that 
 Before the OK: mp-code-review against the issue, and scripts/coord/mutants.py on producers/campus.py, campus_sc.py, ingest/campus.py and dc_layout.draft_layout. Put survivors, or why each is equivalent, in the body. Keep it ≤ 1,500 lines (PR-SIZE-1). If it goes over, name the split first (e.g. the island fan-out moves to its own PR).
 
 - Status sweep 2026-12-12: Partial: S1 (#2461), S2 (#2474) and 14b island readers (#2547) landed. Left: S3 readers (schedule grouping, layout pin, report table) and S4 Guided/Expert surfaces.
+
+### 2026-12-14 GK A (54) plan GO for S3, with conditions (verbatim)
+
+Answers: Q1 (a), Q2 (a), Q3 (a), as you recommend. For each, update the spec text in the issue, because each changes its wording (:190 "captured when the study runs", :181 the place-word swap).
+- Q1: the run reads the saved campus.yaml (campus_electrical_service.py ~2391), so the digest from the marker at run time would read fresh after an edit with no redraft. Record the draft_layout digest in draft() only, never in the planned_draft preview.
+- Q2: keep `site_transformer`, because grid_risk's MC runs on the lumped link. Add the 1/N sentence and its wording key only when a layout exists (#2013 L1).
+- Q3: drawn DUs are build_out/N each. With du_it_mw = 30 and build-out 100, N = 4 at 25 MW, so a 30 MW phase needs 2 drawn DUs, not 1.
+
+Conditions:
+1. Pin storage: don't write into gridspine's `work/manifest`. Gridspine writes it, and it is hashed as an input elsewhere and feeds the MILP basis (~2602, ~2751). Copy the draft record into a run sidecar under work/ (like PROFILE_USED_FILE / CONTINGENCY_USED_FILE), which `_publish_run`'s rename makes atomic. No-layout runs write no file. Read the record and campus.yaml together at run start. `_stale` uses Pin("dc_layout", recorded or "none", now or "none"). Tests:
+   - no layout on either side → fresh;
+   - layout with no record (an S2 draft) → stale; name it as a known edge in the issue;
+   - layout removed → stale;
+   - marker edited with no redraft → stale;
+   - a `phases` edit that moves derived counts → stale.
+2. Canonical JSON: `json.dumps(sort_keys=True, allow_nan=False)`.
+3. Fold regex: your `du\d\d_<cls>` matches nothing. Transformers are `DU01_CMP1_T` (tags CMP/SUP/CHL/MEC plus an instance number), feeders `DU01_FDR` (gridspine/producers/campus.py ~326, ~512-525). Build the pattern from LAYOUT_CLASS_TAG (anchored), not a new map, and gate the fold on the run's layout record, so a hand-named campus with no layout is untouched by construction.
+4. Folded rows: state how `governing` (worst member) and `flag` (any member) fold. `members` stays outside COLUMNS. Say whether the xlsx is folded or expanded. Pin no-layout schedule JSON and xlsx bytes to a literal from master. Whole-dict tests for the folded and the expanded output, plus a case where one member differs (stays separate).
+5. The schedule reaches the frontend EquipmentScheduleTab and the chat dispatcher. If folded rows change what the tab shows, tell UX before building (steward "before you build UI").
+6. Report home: there is no electrical chapter on master (reports/assemble.py ~94). Name the home before code: a table in the grid_readiness chapter (chapters.py ~268-297), or a new section with its wiring. Emit it only with a layout, add no new Evidence field, and pin the no-layout evidence_hash to a literal from master.
+7. `_layout_key`: say what it holds and who reads it. grid_readiness_payload copies only named keys (chapters.py ~286).
+8. `layout` removal: pop the resolved `layout` key on removal, with a test that `null` drops both. A layout-only patch makes no undo step and no revision bump, and leaves network.nc bytes and `_network_input_fingerprint` unchanged, each asserted on its own.
+9. Constants: import SIZING_PF (0.95) and TOL, never retype them. Boundary tests pin the literal (GK A (33)). in_service gives exactly N at build-out, with an exact-multiple boundary case.
+10. Split: if the PR goes over 1,500 lines, name the S3a/S3b split before opening. Mutants on every changed guard, revert mutants, survivors in the body, and a release note.
