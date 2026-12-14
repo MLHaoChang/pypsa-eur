@@ -222,14 +222,22 @@ def test_confirming_the_site_anchor_rederives_the_ambient(
 ):
     """DC COH 06: the one site location also moves the ambient, keeping any
     ambient field the user entered."""
-    name = _make(client, tmp_path, monkeypatch, "eh_datacenter", "dc_amb_a",
-                 {"site_latitude": 52.0, "ambient_annual_mean_c": 12.0})
+    name = _make(
+        client,
+        tmp_path,
+        monkeypatch,
+        "eh_datacenter",
+        "dc_amb_a",
+        {"site_latitude": 52.0, "ambient_annual_mean_c": 12.0},
+    )
     old = _marker(client, name)["ambient"]["peak_pue"]
     rev = client.get(f"/api/projects/{name}/site-anchor").json()["revision"]
     r = client.put(
         f"/api/projects/{name}/site-anchor",
-        json={"anchor": {"lat": 24.7, "lng": 46.7, "source": "manual", "confirmed": True},
-              "expected_revision": rev},
+        json={
+            "anchor": {"lat": 24.7, "lng": 46.7, "source": "manual", "confirmed": True},
+            "expected_revision": rev,
+        },
     )
     assert r.status_code == 200, r.text
     spec = _marker(client, name)["spec"]

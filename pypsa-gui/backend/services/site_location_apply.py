@@ -60,7 +60,7 @@ def rederive_ambient(project_name: str, project_dir, lat: float) -> str:
     edited by hand). Never raises: the anchor write has already succeeded."""
     from services import dirty_state
     from services.adequacy.dc_backup import DcBackupError, project_spec
-    from services.dc_load_update import DcLoadUpdateError, update_dc_load
+    from services.dc_load_update import update_dc_load
     from services.dispatch_status import clear_dispatch
     from services.network_undo import push_undo_snapshot
     from services.pypsa_service import PyPSAService
@@ -84,7 +84,9 @@ def rederive_ambient(project_name: str, project_dir, lat: float) -> str:
                 push_undo_snapshot()
             try:
                 out = update_dc_load(
-                    project_dir, tpl, {"site_latitude": lat},
+                    project_dir,
+                    tpl,
+                    {"site_latitude": lat},
                     ctx.network if resident else None,
                 )
             except Exception:
