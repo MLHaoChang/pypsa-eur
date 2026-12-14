@@ -301,8 +301,8 @@ def test_a_delete_that_left_the_row_is_failed(baseline):
 
 def test_a_checked_turn_keeps_its_own_projection(baseline):
     # Checked turns get `_assurance`, not `_outcome`: the hook is gated on
-    # assurance_turn is None (loop.py), and update_component is not a write tool here.
-    assert "update_component" not in outcomes.WRITE_TOOLS
+    # assurance_turn is None (loop.py), and update_meta is not a write tool here.
+    assert "update_meta" not in outcomes.WRITE_TOOLS
     assert not outcomes.WRITE_TOOLS & outcomes.JOB_TOOLS
 
 

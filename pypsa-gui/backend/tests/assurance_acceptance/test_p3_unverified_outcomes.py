@@ -308,7 +308,7 @@ def test_an_unverified_tools_independent_re_read_still_reconciles(session, monke
     re-read of its target (GK B (77) S2 narrowing)."""
     from harness import edit_card
 
-    tool = "update_component"
+    tool = "update_meta"
     assert effect_map.EFFECTS[tool] == "unverified" and tool in edit_card.ADAPTERS
     task = chat_tools.start_task(
         title="Edit",
@@ -317,11 +317,7 @@ def test_an_unverified_tools_independent_re_read_still_reconciles(session, monke
             {
                 "id": "edit",
                 "tool": tool,
-                "args": {
-                    "component_class": "Generator",
-                    "name": "G1",
-                    "attrs": {"marginal_cost": 61.5},
-                },
+                "args": {"name": "Renamed network"},
             }
         ],
     )
