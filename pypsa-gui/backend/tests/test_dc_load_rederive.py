@@ -215,3 +215,24 @@ def test_a_default_ambient_becomes_site_location_on_the_first_latitude(
         "ambient_entered",
     ):
         assert got[k] == getattr(fresh, k), k
+
+
+def test_confirming_the_site_anchor_rederives_the_ambient(
+    client, tmp_path, monkeypatch, tmp_projects_dir, project_row, session_ctx
+):
+    """DC COH 06: the one site location also moves the ambient, keeping any
+    ambient field the user entered."""
+    name = _make(client, tmp_path, monkeypatch, "eh_datacenter", "dc_amb_a",
+                 {"site_latitude": 52.0, "ambient_annual_mean_c": 12.0})
+    old = _marker(client, name)["ambient"]["peak_pue"]
+    rev = client.get(f"/api/projects/{name}/site-anchor").json()["revision"]
+    r = client.put(
+        f"/api/projects/{name}/site-anchor",
+        json={"anchor": {"lat": 24.7, "lng": 46.7, "source": "manual", "confirmed": True},
+              "expected_revision": rev},
+    )
+    assert r.status_code == 200, r.text
+    spec = _marker(client, name)["spec"]
+    assert spec["site_latitude"] == 24.7
+    assert spec["ambient_annual_mean_c"] == 12.0  # entered: kept
+    assert _marker(client, name)["ambient"]["peak_pue"] != old

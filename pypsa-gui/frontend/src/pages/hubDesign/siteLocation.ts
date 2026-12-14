@@ -59,9 +59,10 @@ export async function writeCreatedLocation(project: string, d: LocationDraft): P
     // The bus calls name no project: they act on the live network. Write only
     // while this tab's project is the new one and the backend agrees.
     if (!(await projectOpen(project))) throw new Error('another project is open')
-    const buses = await networkApi.getBuses()
-    if (buses.length) {
-      await networkApi.bulkUpdate({ component_class: 'Bus', names: buses.map(b => b.name),
+    // Only buses never placed (PyPSA's 0/0 default): a placed bus keeps its coordinates.
+    const unset = (await networkApi.getBuses()).filter(b => b.x === 0 && b.y === 0)
+    if (unset.length) {
+      await networkApi.bulkUpdate({ component_class: 'Bus', names: unset.map(b => b.name),
                                     updates: { x: loc.lng, y: loc.lat } })
     }
     return null

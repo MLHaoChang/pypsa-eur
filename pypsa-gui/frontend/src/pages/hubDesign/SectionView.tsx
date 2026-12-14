@@ -45,7 +45,7 @@ function ItemRow({ item }: { item: FlowItem }) {
       {/* A study-chain row has no field to open and no Expert place that lists it. */}
       {item.source !== 'study_chain' && (<>
       <button type="button" data-testid="section-item-open"
-        onClick={() => openFlowTargetInPlace(item.target)}
+        onClick={() => item.code === SITE_LOCATION_CODE ? openSiteAnchor() : openFlowTargetInPlace(item.target)}
         title={`Open ${field ?? 'this field'} here`}
         className="shrink-0 inline-flex items-center gap-1 text-[11px] text-link underline underline-offset-2">
         Open here ›

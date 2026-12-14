@@ -1,0 +1,1 @@
+* Fix(pypsa-gui): Confirming the site location now places every bus that was never placed (a bus you placed keeps its coordinates) and re-derives a data-centre project's ambient from its latitude. The run blocker names "Site location" and its link opens the field in the Project & site card, not a drawer over it.

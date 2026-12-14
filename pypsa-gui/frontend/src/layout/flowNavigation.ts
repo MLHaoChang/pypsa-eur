@@ -491,7 +491,9 @@ export function openSiteAnchor(opts: { fromSite3D?: boolean } = {}): void {
   const jump = () => {
     const ui = useUIStore.getState()
     ui.requestSiteAnchor()
-    if (ui.uiMode === 'guided') openFlowTargetInPlaceNow(SITE_ANCHOR_TARGET)
+    // Guided: the field sits in the Project & site card, so show the card and
+    // scroll to it; a drawer over the card would cover the field it points at.
+    if (ui.uiMode === 'guided') { ui.setFieldDrawer(null); openSectionInGuided('project') }
     else openFlowTargetNow(SITE_ANCHOR_TARGET)
   }
   withReturn(SITE_ANCHOR_TARGET, jump, !!opts.fromSite3D)

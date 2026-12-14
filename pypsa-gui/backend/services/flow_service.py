@@ -1461,7 +1461,7 @@ def _presence(facts: _Facts, *, islanded: bool, study_requested: bool,
         out.append(_item(site_location.CODE, "error", site_location.MESSAGE,
                          "validation", PRESENCE_RULES[site_location.CODE][0],
                          title=ISSUE_TITLES.get(site_location.CODE),
-                         component="Bus", fld="x", blocking=True))
+                         fld="site_anchor", blocking=True))
         out[-1]["_blocks_loadflow"] = True
         out[-1]["_blocks_study"] = True
     elif facts.renewables_unplaced:

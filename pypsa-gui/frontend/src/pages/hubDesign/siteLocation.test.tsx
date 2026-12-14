@@ -19,7 +19,7 @@ beforeEach(() => {
   useUIStore.setState({ currentProject: 'p1', projectMismatch: null })
   vi.mocked(siteSceneApi.getAnchor).mockResolvedValue({ revision: 3, anchor: null } as never)
   vi.mocked(siteSceneApi.putAnchor).mockResolvedValue({} as never)
-  vi.mocked(networkApi.getBuses).mockResolvedValue([{ name: 'b1' }, { name: 'b2' }] as never)
+  vi.mocked(networkApi.getBuses).mockResolvedValue([{ name: 'b1', x: 0, y: 0 }, { name: 'b2', x: 0, y: 0 }, { name: 'b3', x: 8.5, y: 47.1 }] as never)
   vi.mocked(networkApi.bulkUpdate).mockResolvedValue({} as never)
 })
 afterEach(() => { cleanup(); vi.clearAllMocks() })

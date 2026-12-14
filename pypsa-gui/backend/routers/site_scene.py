@@ -114,7 +114,17 @@ async def put_site_anchor(request: Request, project: AuthorizedProject = Project
     body = await _json_body(request, MAX_SMALL_BODY)
     if not isinstance(body, dict):
         raise SceneError("invalid_input", "Site coordinates: send anchor and expected_revision")
-    return await _call(anchor.write_anchor, project.directory, body.get("anchor"), body.get("expected_revision"))
+    doc = await _call(anchor.write_anchor, project.directory, body.get("anchor"), body.get("expected_revision"))
+    stored = doc.get("anchor")
+    if stored and stored.get("confirmed"):
+        # One site location: the buses that were never placed take it (DC COH 06).
+        from services import site_location_apply
+
+        await run_in_threadpool(site_location_apply.apply_confirmed_anchor,
+                                project.name, stored["lat"], stored["lng"])
+        await run_in_threadpool(site_location_apply.rederive_ambient,
+                                project.name, project.directory, stored["lat"])
+    return doc
 
 
 def _unbound_keys(project: AuthorizedProject, scene: dict) -> list[str] | None:
