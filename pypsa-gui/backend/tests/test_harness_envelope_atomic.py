@@ -217,7 +217,9 @@ def test_a_solver_config_write_waits_for_the_compare_write_and_capture(eh, durin
     record = until(harness_runner.Runner("a"), path, task, lambda r: r["steps"][1]["status"] != "pending")
     inside.thread.join(timeout=10)
     assert fired and blocked == [True] and results and not isinstance(results[0], Exception), results
-    assert record["steps"][1]["status"] == "completed"
+    # The config write bumps the edit counter once it is let in; if that lands before the step's read-back
+    # (`network_edit_readback`, read between two counter reads) the step reads uncertain, not completed.
+    assert record["steps"][1]["status"] in ("completed", "uncertain"), record["steps"][1]
     chain = envelope_of(path)["chain"]
     assert len(chain) == 1 and chain[0]["fingerprint"] != run_envelope._fingerprint(ctx())  # the config is not in it
 
