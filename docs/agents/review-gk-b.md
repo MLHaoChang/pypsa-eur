@@ -191,3 +191,13 @@ Rulings recorded by gatekeeper B sessions (B, B2, B3: harness, app backend, inve
 - A gate kept wired to an empty set is pinned per reader with the set monkeypatched non-empty, or it is dropped (#2671).
 - A count or ledger test whose expected value calls the function under test is a mirror. Pin it with literal values (#2671).
 - Each write tool gets its own route-gate test. A lock test on one of three tools leaves the others' route bypass unpinned (#2679).
+
+## Standing rulings (GK B (96), recorded 2026-12-14)
+
+- A read-back verdict that saw no change against the pre-call state (a no-op clear, cancel or dismiss) never reads completed. With no no-op outcome in the vocabulary, `failed` with its own reason (`nothing_to_clear`, `already_dismissed`, following undo's `nothing_to_undo`) is accepted (#2703).
+- A read-back that walks a shared table judges only the request's rows. One poisoned unrelated row never turns every verdict uncertain; a bad request row reads uncertain (#2703; extends GK B (95)'s second ruling).
+- A queue abort or cancel read-back reuses `outcomes._queue_stop_confirmed`, never its own status check, so the per-kind rule holds in one place (#2703).
+- Two redundant gate layers (a card preview check and the route write gate) are pinned by a case that reaches only the inner one: a lock taken at the write step itself, mutated as a pair (#2679).
+- A tool-fragment ORDER is checked at the trial merge, not on the PR head: two PRs can take the same counter, and the collision fails every backend test at import (#2679, #2664).
+- A 422 or 409 detail that changes from a string to a dict is checked at every reader of the detail, the card refusal mapper included (`_card_refusal`'s `str(detail)`), not only routes and the frontend (#2685; extends #1261 R1).
+- An error kind is written as a literal in the detail dict. `test_tool_error_kind_manifest` scans only `"error_kind": "<literal>"`, so a named constant reads as stale (#2685).
