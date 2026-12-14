@@ -262,12 +262,13 @@ export function openScucSettings(): void {
 
 /** Show the study basis table (DC chain 40b): Expert's Solver settings ›
  *  Network, scrolled to the Study basis block. Guided's Goal card lists only
- *  the plain-word summary, so this opens Expert; Back returns to the card. */
-export function openStudyBasis(): void {
+ *  the plain-word summary, so this opens Expert; Back returns to the card,
+ *  named by `backLabel` (UX rule #1757: the origin card's own title). */
+export function openStudyBasis(backLabel?: string): void {
   withReturn(null, () => {
     useUIStore.getState().requestSolverBlock('basis')
     openSectionInExpert('scenarios')
-  })
+  }, false, backLabel)
 }
 
 /** Show the carbon-free energy target field (DC chain 24): Guided's Goal
