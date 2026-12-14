@@ -18,6 +18,7 @@ import {
   campusApi, errorText, isIslandConfigChanged, ISLAND_SCENARIOS,
   type IslandConfig, type IslandScenario,
 } from '../../../api/campusElectrical'
+import { AssumedChip } from '../../../components/AssumedChip'
 import { useUIStore } from '../../../store/uiStore'
 import { nk } from '../../../utils/queryKeys'
 import { invalidateReliabilityGoal, useReliabilityGoal } from '../../../hooks/useReliabilityGoal'
@@ -27,7 +28,7 @@ import {
 import { ISLAND_KEY } from '../../CampusIslandSection'
 import { islandScenarioLabel } from '../../../plainNames'
 import {
-  ISLAND_OTHER_REQUIREMENT_LABELS,
+  ISLAND_OTHER_REQUIREMENT_LABELS, ISLAND_SOURCE_WORDS,
 } from '../../islandWords'
 import { openBackupInputs, withReturnFrom } from '../../../layout/flowNavigation'
 import {
@@ -197,7 +198,7 @@ function RemainderValue({ value }: { value: unknown }) {
       {items.length > FOLD_AFTER && (
         <button type="button" data-testid="island-remainder-fold" onClick={() => setAll(!all)}
           className="text-link underline">
-          {all ? 'Show fewer' : `(${items.length - FOLD_AFTER} more) Show all`}
+          {all ? 'Show fewer' : `Show ${items.length - FOLD_AFTER} more`}
         </button>
       )}
     </>
@@ -208,7 +209,7 @@ function Remainder({ config }: { config: IslandConfig }) {
   const rest = Object.entries(ISLAND_OTHER_REQUIREMENT_LABELS).flatMap(([f, label]) => {
     const v = config.requirements[f] as Tagged | undefined
     if (v == null || typeof v !== 'object' || !('value' in v)) return []
-    return [{ f, label, value: v.value, assumed: v.source === 'assumed' }]
+    return [{ f, label, value: v.value, source: v.source }]
   })
   return (
     <div className="flex flex-col gap-1">
@@ -218,7 +219,10 @@ function Remainder({ config }: { config: IslandConfig }) {
           <ul className="flex flex-col gap-0.5">
             {rest.map(r => (
               <li key={r.f} data-testid={`island-remainder-${r.f}`}>
-                {r.label} <RemainderValue value={r.value} />{r.assumed ? ' (assumed)' : ''}
+                {r.label} <RemainderValue value={r.value} />{' · '}
+                {r.source === 'assumed'
+                  ? <AssumedChip bare testId={`island-remainder-assumed-${r.f}`} />
+                  : ISLAND_SOURCE_WORDS[r.source as keyof typeof ISLAND_SOURCE_WORDS]}
                 <span className="block text-[11px]">{REMAINDER_HELP[r.f]}</span>
               </li>
             ))}

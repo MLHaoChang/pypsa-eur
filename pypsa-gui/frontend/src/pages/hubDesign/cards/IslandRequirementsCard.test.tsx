@@ -79,11 +79,11 @@ describe('IslandRequirementsCard', () => {
     expect(screen.getByTestId('island-renewable').textContent).toBe('Minimum renewable fraction: none (assumed)')
     expect(screen.getByTestId('island-backup').textContent)
       .toBe('Backup: ride-through 4 h · UPS 30 s · fuel 48 h · generators N+1 (assumed)')
-    expect(screen.getByTestId('island-remainder').textContent).toContain('Rate-of-change window (ms) 500 (assumed)')
+    expect(screen.getByTestId('island-remainder').textContent).toContain('Rate-of-change window (ms) 500 · Assumed')
     // each "Also set" field has a line of help; a long list folds after 5; no scientific notation
     expect(screen.getByTestId('island-remainder-rocof_window_ms').textContent).toMatch(/averaged/)
     const pick = screen.getByTestId('island-remainder-pickup_blocks')
-    expect(pick.textContent).toContain('5, 5, 5, 5, 5 (17 more) Show all')
+    expect(pick.textContent).toContain('5, 5, 5, 5, 5 Show 17 more')
     fireEvent.click(screen.getByTestId('island-remainder-fold'))
     expect(screen.getByTestId('island-remainder-pickup_blocks').textContent).toContain('Show fewer')
     expect(screen.getByTestId('island-remainder').textContent).not.toMatch(/e-0/)
