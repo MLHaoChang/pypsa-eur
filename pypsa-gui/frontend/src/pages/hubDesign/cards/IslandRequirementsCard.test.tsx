@@ -83,7 +83,7 @@ describe('IslandRequirementsCard', () => {
     // each "Also set" field has a line of help; a long list folds after 5; no scientific notation
     expect(screen.getByTestId('island-remainder-rocof_window_ms').textContent).toMatch(/averaged/)
     const pick = screen.getByTestId('island-remainder-pickup_blocks')
-    expect(pick.textContent).toContain('5, 5, 5, 5, 5 Show 17 more')
+    expect(pick.textContent).toContain('5, 5, 5, 5, 5 (17 more) Show all')
     fireEvent.click(screen.getByTestId('island-remainder-fold'))
     expect(screen.getByTestId('island-remainder-pickup_blocks').textContent).toContain('Show fewer')
     expect(screen.getByTestId('island-remainder').textContent).not.toMatch(/e-0/)

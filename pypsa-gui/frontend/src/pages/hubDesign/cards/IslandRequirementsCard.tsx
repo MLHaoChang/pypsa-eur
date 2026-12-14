@@ -198,7 +198,7 @@ function RemainderValue({ value }: { value: unknown }) {
       {items.length > FOLD_AFTER && (
         <button type="button" data-testid="island-remainder-fold" onClick={() => setAll(!all)}
           className="text-link underline">
-          {all ? 'Show fewer' : `Show ${items.length - FOLD_AFTER} more`}
+          {all ? 'Show fewer' : `(${items.length - FOLD_AFTER} more) Show all`}
         </button>
       )}
     </>
