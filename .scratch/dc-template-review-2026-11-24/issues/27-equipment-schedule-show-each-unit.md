@@ -14,4 +14,5 @@ With a campus layout (DC 14 S3), Results › Equipment schedule folds identical 
 
 ## Acceptance
 
-- A "Show each unit" toggle on the schedule tab lists each unit'"s
+- A "Show each unit" toggle on the schedule tab lists each unit's rows; the xlsx download follows the same choice or says which view it holds.
+- Guided and Expert shots, folded and expanded.
