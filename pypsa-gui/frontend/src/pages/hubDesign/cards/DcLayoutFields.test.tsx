@@ -69,6 +69,8 @@ describe('DcLayoutFields (Expert)', () => {
     expect((screen.getByLabelText('Support (core unit) Impedance (%Z)') as HTMLInputElement).value).toBe('6')
     expect((screen.getByLabelText('Chillers share (%)') as HTMLInputElement).value).toBe('65')
     expect(screen.getByTestId('dc-layout-save').hasAttribute('disabled')).toBe(true)
+    // Not the set-up's own "Save" in the same panel (UX (49) #2731).
+    expect(screen.getByTestId('dc-layout-save').textContent).toBe('Save layout')
   })
 
   it('saves one patch of spec fields: entered values sent, derived counts absent', async () => {

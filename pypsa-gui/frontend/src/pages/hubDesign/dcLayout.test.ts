@@ -128,7 +128,7 @@ describe('editor body', () => {
     const d = layoutDraft(STORED)
     expect(layoutErrors(d)).toEqual([])
     expect(layoutErrors({ ...d, chiller_share: '80', mech_share: '30' })).toEqual(
-      ['Chillers share and Mechanical share add up to more than 100 (%). Lower one of them; support takes what is left.'])
+      ['Chillers share and Mechanical share add up to more than 100 %. Lower one of them. Support takes what is left.'])
     expect(layoutErrors({ ...d, chiller_share: '70', mech_share: '30' })).toEqual([])
     expect(layoutErrors({ ...d, feeder_km: '0' })).toEqual(['Feeder length (km): enter a number above 0.'])
     expect(layoutErrors({ ...d, du: { ...d.du, compute: { ...d.du.compute!, count: '1.5' } } })).toEqual(

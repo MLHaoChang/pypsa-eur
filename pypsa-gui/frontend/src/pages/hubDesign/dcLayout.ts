@@ -195,7 +195,7 @@ export function layoutErrors(d: LayoutDraft): string[] {
   if (!(num(d.feeder_km) > 0)) e.push('Feeder length (km): enter a number above 0.')
   const shares = [num(d.core_share), num(d.chiller_share), num(d.mech_share)]
   if (shares.some(s => !(s >= 0 && s <= 100))) e.push('Shares: each is a percentage from 0 to 100.')
-  else if (shares[1] + shares[2] > 100 + LAYOUT.tol) e.push('Chillers share and Mechanical share add up to more than 100 (%). Lower one of them; support takes what is left.')
+  else if (shares[1] + shares[2] > 100 + LAYOUT.tol) e.push('Chillers share and Mechanical share add up to more than 100 %. Lower one of them. Support takes what is left.')
   return e
 }
 

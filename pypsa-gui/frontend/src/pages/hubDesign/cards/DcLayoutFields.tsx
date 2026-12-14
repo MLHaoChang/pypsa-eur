@@ -114,7 +114,7 @@ export function DcLayoutFields() {
             <Btn variant="primary" data-testid="dc-layout-save"
               disabled={readOnly || save.isPending || !draft || errors.length > 0}
               onClick={() => saveLayout(layoutBody(d))}>
-              Save
+              Save layout
             </Btn>
             <Btn data-testid="dc-layout-remove" disabled={readOnly || save.isPending} onClick={() => setConfirm(true)}>
               Remove layout
