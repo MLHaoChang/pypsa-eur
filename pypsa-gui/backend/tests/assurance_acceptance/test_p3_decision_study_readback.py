@@ -481,7 +481,24 @@ def test_a_record_edited_and_still_there_is_not_deleted(st):
         rec["name"] = "edited"
         _put(st, rec)
 
-    assert _ok(_verdict(note, touch)) == ("failed", "not_as_requested")
+    # the record moved under the note: not "the same record still there"
+    assert _ok(_verdict(note, touch)) == ("uncertain", "not_as_requested")
+
+
+def test_a_record_recreated_under_the_same_id_is_not_a_real_delete_that_failed(st):
+    note = _noted(st, "delete_decision_study")
+
+    def recreate():
+        rec = _rec(st)
+        _path(st, st.sid).unlink()
+        _put(st, rec)  # same id, a new file
+
+    assert _ok(_verdict(note, recreate)) == ("uncertain", "not_as_requested")
+
+
+def test_a_record_that_did_not_move_and_is_still_there_is_failed(st):
+    note = _noted(st, "delete_decision_study")
+    assert _ok(_verdict(note, lambda: None)) == ("failed", "not_as_requested")
 
 
 def test_another_study_gone_or_present_changes_nothing(st):

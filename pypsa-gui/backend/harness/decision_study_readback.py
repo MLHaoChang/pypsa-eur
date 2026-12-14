@@ -150,16 +150,30 @@ def _kind(path) -> str:
     return "file" if stat.S_ISREG(mode) else "other"
 
 
+def _stamp(path):
+    """``[mtime_ns, ino, size, ctime_ns]`` of a file, None when it is not there."""
+    try:
+        st = os.stat(path)
+    except (FileNotFoundError, NotADirectoryError):
+        return None
+    except OSError as exc:
+        raise _Unreadable(str(path)) from exc
+    return [st.st_mtime_ns, st.st_ino, st.st_size, st.st_ctime_ns]
+
+
 def _delete_state(ident: dict, study_id: str) -> dict:
-    """The record's and each auxiliary record's kind, read under the lock."""
+    """The record's and each auxiliary record's kind, and the record's stamp (so
+    a record edited or re-created between the note and the read is not "the same
+    record still there"), read under the lock."""
     from services.study import store
 
     root = pathlib.Path(ident["dir"]) / "studies"
     with _locked():
         out = {"record": _kind(root / f"{study_id}.json")}
+        stamp = _stamp(root / f"{study_id}.json")
         for kind in store.AUX_KINDS:
             out[kind] = _kind(root / f"{study_id}.{kind}.json")
-    return {"state": "ok", "kinds": out}
+    return {"state": "ok", "kinds": out, "stamp": stamp}
 
 
 def _view(raw: dict, keys: dict) -> dict:
