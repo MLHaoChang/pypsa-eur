@@ -14,15 +14,36 @@ from tests.test_equipment_schedule import _run, cs
 
 
 def _t(asset, worst, governing="g", flag=None, capex=100.0, rating=4.0, location="L"):
-    return es._worst(worst, kind="transformer", asset=asset, location=location, rating=rating,
-                     unit="MVA", quantity=1, governing=governing, source="computed",
-                     flag=flag, library_id="lib1", capex_eur=capex)
+    return es._worst(
+        worst,
+        kind="transformer",
+        asset=asset,
+        location=location,
+        rating=rating,
+        unit="MVA",
+        quantity=1,
+        governing=governing,
+        source="computed",
+        flag=flag,
+        library_id="lib1",
+        capex_eur=capex,
+    )
 
 
 def _cable(asset, worst):
-    return es._worst(worst, kind="cable", asset=asset, location="MV - X, 0.3 km", rating=240.0,
-                     unit="mm² Cu", quantity=1, governing=f"u {worst}", source="computed",
-                     library_id="c1", capex_eur=10.0)
+    return es._worst(
+        worst,
+        kind="cable",
+        asset=asset,
+        location="MV - X, 0.3 km",
+        rating=240.0,
+        unit="mm² Cu",
+        quantity=1,
+        governing=f"u {worst}",
+        source="computed",
+        library_id="c1",
+        capex_eur=10.0,
+    )
 
 
 def _blank(**kw):
@@ -39,16 +60,39 @@ def test_identical_units_fold_to_one_row_whole_dict():
         _cable("DU02_FDR", 0.6),
     ]
     assert es._fold(rows) == [
-        {**_blank(kind="transformer", asset="DU01–DU02 compute transformers (2 × 2)",
-                  location="each unit: L", rating=4.0, unit="MVA", quantity=4, governing="g12",
-                  source="computed", flag="declared_below_chosen", library_id="lib1",
-                  capex_eur=400.0),
-         "_worst": 3.9,
-         "members": ["DU01_CMP1_T", "DU01_CMP2_T", "DU02_CMP1_T", "DU02_CMP2_T"]},
-        {**_blank(kind="cable", asset="DU01–DU02 feeders (2)",
-                  location="each unit: MV - X, 0.3 km", rating=240.0, unit="mm² Cu", quantity=2,
-                  governing="u 0.6", source="computed", library_id="c1", capex_eur=20.0),
-         "_worst": 0.6, "members": ["DU01_FDR", "DU02_FDR"]},
+        {
+            **_blank(
+                kind="transformer",
+                asset="DU01–DU02 compute transformers (2 × 2)",
+                location="each unit: L",
+                rating=4.0,
+                unit="MVA",
+                quantity=4,
+                governing="g12",
+                source="computed",
+                flag="declared_below_chosen",
+                library_id="lib1",
+                capex_eur=400.0,
+            ),
+            "_worst": 3.9,
+            "members": ["DU01_CMP1_T", "DU01_CMP2_T", "DU02_CMP1_T", "DU02_CMP2_T"],
+        },
+        {
+            **_blank(
+                kind="cable",
+                asset="DU01–DU02 feeders (2)",
+                location="each unit: MV - X, 0.3 km",
+                rating=240.0,
+                unit="mm² Cu",
+                quantity=2,
+                governing="u 0.6",
+                source="computed",
+                library_id="c1",
+                capex_eur=20.0,
+            ),
+            "_worst": 0.6,
+            "members": ["DU01_FDR", "DU02_FDR"],
+        },
     ]
 
 
@@ -56,9 +100,30 @@ def test_a_member_that_differs_stays_its_own_row():
     odd = _t("DU03_CMP1_T", 5.0, rating=6.3)
     rows = [_t("DU01_CMP1_T", 3.0), odd, _t("DU02_CMP1_T", 3.0), _t("DU04_CMP1_T", 3.0)]
     out = es._fold(rows)
-    assert [r["asset"] for r in out] == ["DU01, DU02, DU04 compute transformers (3 × 1)",
-                                         "DU03_CMP1_T"]
+    assert [r["asset"] for r in out] == [
+        "DU01, DU02, DU04 compute transformers (3 × 1)",
+        "DU03_CMP1_T",
+    ]
     assert out[1] is odd
+
+
+def test_every_members_flags_fold_once_in_name_order():
+    rows = [
+        _t("DU02_MEC1_T", 1.0, flag="b; a"),
+        _t("DU01_MEC1_T", 1.0, flag="a"),
+        _t("DU03_MEC1_T", 1.0),
+    ]
+    assert es._fold(rows)[0]["flag"] == "a; b"
+    assert es._fold([_t("DU01_MEC1_T", 1.0), _t("DU02_MEC1_T", 1.0)])[0]["flag"] is None
+
+
+def test_a_member_from_another_source_stays_its_own_row():
+    other = {**_t("DU02_CHL1_T", 1.0), "source": "declared"}
+    out = es._fold([_t("DU01_CHL1_T", 1.0), other, _t("DU03_CHL1_T", 1.0)])
+    assert [r["asset"] for r in out] == [
+        "DU01, DU03 chillers transformers (2 × 1)",
+        "DU02_CHL1_T",
+    ]
 
 
 def test_an_unknown_capex_or_quantity_is_unknown_in_the_fold():
@@ -68,18 +133,37 @@ def test_an_unknown_capex_or_quantity_is_unknown_in_the_fold():
 
 
 def test_core_and_hand_named_rows_are_never_folded():
-    rows = [_t("CORE_SUP1_T", 1.0), _t("CORE_SUP2_T", 1.0), _t("TR1", 1.0), _t("TR2", 1.0),
-            _t("DU1_CMP1_T", 1.0), _t("DU01_XYZ1_T", 1.0), _t("du01_CMP1_T", 1.0)]
+    rows = [
+        _t("CORE_SUP1_T", 1.0),
+        _t("CORE_SUP2_T", 1.0),
+        _t("TR1", 1.0),
+        _t("TR2", 1.0),
+        _t("DU1_CMP1_T", 1.0),
+        _t("DU01_XYZ1_T", 1.0),
+        _t("du01_CMP1_T", 1.0),
+    ]
     assert es._fold(rows) == rows
 
 
 def _du_sizing(run):
-    base = {"units": 1, "unit_rating_mva": 4.0, "max_s_intact_mva": 3.0, "max_s_n1_mva": 0.0,
-            "required_unit_mva": 3.6, "recommended_unit_mva": 4.0, "margin": 0.2,
-            "n_minus_1": False, "worst_period": 2030, "worst_hour": 5}
-    pd.DataFrame([{**base, "group": g, "required_unit_mva": 3.0 + i / 10}
-                  for i, g in enumerate(["DU01_CMP1_T", "DU02_CMP1_T"])]
-                 ).to_csv(run / cs.SIZING_TRAFO_CSV, index=False)
+    base = {
+        "units": 1,
+        "unit_rating_mva": 4.0,
+        "max_s_intact_mva": 3.0,
+        "max_s_n1_mva": 0.0,
+        "required_unit_mva": 3.6,
+        "recommended_unit_mva": 4.0,
+        "margin": 0.2,
+        "n_minus_1": False,
+        "worst_period": 2030,
+        "worst_hour": 5,
+    }
+    pd.DataFrame(
+        [
+            {**base, "group": g, "required_unit_mva": 3.0 + i / 10}
+            for i, g in enumerate(["DU01_CMP1_T", "DU02_CMP1_T"])
+        ]
+    ).to_csv(run / cs.SIZING_TRAFO_CSV, index=False)
 
 
 def test_build_folds_only_a_layout_run_and_expand_gives_the_units(tmp_path):
@@ -87,19 +171,26 @@ def test_build_folds_only_a_layout_run_and_expand_gives_the_units(tmp_path):
     _du_sizing(run)
     plain = es.build(run)
     assert [r["asset"] for r in plain["rows"] if r["kind"] == "transformer"] == [
-        "DU01_CMP1_T", "DU02_CMP1_T"]
+        "DU01_CMP1_T",
+        "DU02_CMP1_T",
+    ]
     assert all("_worst" not in r and "members" not in r for r in plain["rows"])
     (run / LAYOUT_USED_FILE).write_text('{"sha256": "x"}')
     assert es.build(run, expand=True) == plain
     folded = es.build(run)
     tr = [r for r in folded["rows"] if r["kind"] == "transformer"]
     assert [(r["asset"], r["quantity"], r["members"]) for r in tr] == [
-        ("DU01–DU02 compute transformers (2 × 1)", 2, ["DU01_CMP1_T", "DU02_CMP1_T"])]
-    assert tr[0]["governing"] == plain["rows"][1]["governing"]      # the worst (3.1 MVA) member
+        ("DU01–DU02 compute transformers (2 × 1)", 2, ["DU01_CMP1_T", "DU02_CMP1_T"])
+    ]
+    assert (
+        tr[0]["governing"] == plain["rows"][1]["governing"]
+    )  # the worst (3.1 MVA) member
     assert "_worst" not in tr[0]
     rest = [r for r in folded["rows"] if r["kind"] != "transformer"]
     assert rest == [r for r in plain["rows"] if r["kind"] != "transformer"]
     # The workbook takes the folded rows, in the schedule's columns only.
-    sheet = pd.read_excel(__import__("io").BytesIO(es.to_xlsx(folded)), sheet_name="Schedule")
+    sheet = pd.read_excel(
+        __import__("io").BytesIO(es.to_xlsx(folded)), sheet_name="Schedule"
+    )
     assert list(sheet.columns) == [es._HEAD[c] for c in es.COLUMNS]
     assert sheet["Asset"].tolist()[0] == "DU01–DU02 compute transformers (2 × 1)"

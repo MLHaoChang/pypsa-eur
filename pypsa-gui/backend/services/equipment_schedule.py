@@ -247,8 +247,8 @@ def _span(numbers: list[str]) -> str:
 
 def _folded(members: list[tuple[dict, str, str | None]], cls: str | None) -> dict:
     """One row for identical DU rows (DC 14 S3, GK A (54) 4): the governing
-    criterion of the worst member, the first flag in name order, quantity and
-    capex summed (unknown when any member's is), the member names in
+    criterion of the worst member, every member's flags (each once, in name
+    order, joined as the engine joins them), quantity and capex summed (unknown when any member's is), the member names in
     ``members`` (outside ``COLUMNS``)."""
     members = sorted(members, key=lambda m: m[0]["asset"])
     rows = [m[0] for m in members]
@@ -269,11 +269,14 @@ def _folded(members: list[tuple[dict, str, str | None]], cls: str | None) -> dic
     return {
         **rows[0],
         "asset": f"{_span(dus)} {what}",
-        "location": f"each unit: {rows[0]['location']}" if rows[0]["location"] else None,
+        "location": f"each unit: {rows[0]['location']}"
+        if rows[0]["location"]
+        else None,
         "quantity": total("quantity"),
         "capex_eur": total("capex_eur"),
         "governing": worst["governing"],
-        "flag": next((r["flag"] for r in rows if r["flag"] is not None), None),
+        "flag": "; ".join(dict.fromkeys(f for r in rows for f in flags_of(r["flag"])))
+        or None,
         "_worst": worst["_worst"],
         "members": [r["asset"] for r in rows],
     }
@@ -281,8 +284,8 @@ def _folded(members: list[tuple[dict, str, str | None]], cls: str | None) -> dic
 
 def _fold(rows: list) -> list:
     """The deployment units' identical transformer and feeder rows as one row
-    each: same kind, class, rating, unit, per-unit quantity, declared rating
-    and library entry. A member that differs stays its own row, never averaged;
+    each: same kind, class, rating, unit, per-unit quantity, source, declared
+    rating and library entry. A member that differs stays its own row, never averaged;
     every other row is untouched, in place."""
     from gridspine.producers.campus import LAYOUT_CLASS_TAG
 
@@ -291,20 +294,35 @@ def _fold(rows: list) -> list:
     out: list = []
     groups: dict[tuple, list] = {}
     for r in rows:
-        m = pattern.match(r["asset"] or "") if r["kind"] in ("transformer", "cable") else None
+        m = (
+            pattern.match(r["asset"] or "")
+            if r["kind"] in ("transformer", "cable")
+            else None
+        )
         if m is None:
             out.append(r)
             continue
         du, tag, k = m.groups()
-        key = (r["kind"], tag, r["rating"], r["unit"], r["quantity"],
-               r["declared_rating"], r["declared_unit"], r["library_id"])
+        key = (
+            r["kind"],
+            tag,
+            r["rating"],
+            r["unit"],
+            r["quantity"],
+            r["source"],
+            r["declared_rating"],
+            r["declared_unit"],
+            r["library_id"],
+        )
         if key not in groups:
             groups[key] = []
             out.append(key)
         groups[key].append((r, du, k))
     return [
-        item if isinstance(item, dict)
-        else groups[item][0][0] if len(groups[item]) == 1
+        item
+        if isinstance(item, dict)
+        else groups[item][0][0]
+        if len(groups[item]) == 1
         else _folded(groups[item], cls_of.get(item[1]))
         for item in out
     ]
@@ -727,7 +745,9 @@ _HEAD = {
 
 
 def to_xlsx(schedule: dict) -> bytes:
-    """Two sheets: ``Schedule`` (the rows, in order) and ``Assumptions``."""
+    """Two sheets: ``Schedule`` (the rows, in order) and ``Assumptions``. The
+    rows are the schedule's own, so a DC 14 layout run's are folded; each
+    folded asset names its unit span."""
     buf = io.BytesIO()
     with pd.ExcelWriter(buf, engine="openpyxl") as xw:
         pd.DataFrame(schedule["rows"], columns=COLUMNS).assign(

@@ -476,14 +476,27 @@ def report(block) -> dict | None:
         for kind, classes in (("du", layout.classes), ("core", layout.core.classes)):
             for cls, spec in classes.items():
                 got = resolved[kind][cls]
-                count, peak = _whole(got["count"], f"{kind}.{cls}.count"), float(got["demand_mw"])
-                rows.append({
-                    "unit": kind, "class": cls, "count": count, "mva": spec.mva,
-                    "lv_kv": spec.lv_kv, "peak_mw": round(peak, 3),
-                    "loading_pct": round(100 * peak / (count * spec.mva * SIZING_PF), 1),
-                    "count_source": got.get("count_source"),
-                })
-        phases = [(int(str(p["cod"])[:4]), float(p["it_mw"])) for p in block["spec"]["phases"]]
+                count = _whole(
+                    got["count"], f"{kind}.{cls}.count"
+                )  # ≥ 1: no zero division
+                peak = float(got["demand_mw"])
+                rows.append(
+                    {
+                        "unit": kind,
+                        "class": cls,
+                        "count": count,
+                        "mva": spec.mva,
+                        "lv_kv": spec.lv_kv,
+                        "peak_mw": round(peak, 3),
+                        "loading_pct": round(
+                            100 * peak / (count * spec.mva * SIZING_PF), 1
+                        ),
+                        "count_source": got.get("count_source"),
+                    }
+                )
+        phases = [
+            (int(str(p["cod"])[:4]), float(p["it_mw"])) for p in block["spec"]["phases"]
+        ]
     except (ValueError, KeyError, TypeError) as exc:
         return {"error": f"the marker's layout cannot be read ({exc})"}
     out = {

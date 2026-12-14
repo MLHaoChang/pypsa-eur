@@ -42,7 +42,9 @@ def _record_run(project):
     """The run's sidecar as a run copies it from the draft's record."""
     d = ce.campus_dir(project)
     (d / "run").mkdir(exist_ok=True)
-    (d / "run" / ce.LAYOUT_USED_FILE).write_text((d / ce.LAYOUT_DRAFTED_FILE).read_text())
+    (d / "run" / ce.LAYOUT_USED_FILE).write_text(
+        (d / ce.LAYOUT_DRAFTED_FILE).read_text()
+    )
 
 
 def test_the_digest_is_canonical_json_of_the_drafted_layout():
@@ -68,7 +70,9 @@ def test_the_run_copies_the_drafted_record_and_a_removed_layout_is_stale(hub):  
     # A campus drafted from a layout the marker no longer has.
     (d / ce.LAYOUT_DRAFTED_FILE).write_text(json.dumps({"sha256": "ab" * 32}))
     ce.run(hub, SETTINGS)
-    assert json.loads((d / "run" / ce.LAYOUT_USED_FILE).read_text()) == {"sha256": "ab" * 32}
+    assert json.loads((d / "run" / ce.LAYOUT_USED_FILE).read_text()) == {
+        "sha256": "ab" * 32
+    }
     assert ce.get_state(hub)["stale"] is True
 
 
@@ -105,7 +109,9 @@ def test_a_phases_edit_that_moves_the_derived_counts_is_stale(du_project):  # no
     _record_run(du_project)
     before = ce.project_layout(du_project)
     it = T.dc_load_spec("eh_datacenter", {}).phases[0].it_mw
-    _set_marker(du_project, {"layout": {}, "phases": [{"cod": "2030-01-01", "it_mw": it / 2}]})
+    _set_marker(
+        du_project, {"layout": {}, "phases": [{"cod": "2030-01-01", "it_mw": it / 2}]}
+    )
     assert ce.project_layout(du_project) != before
     assert not _fresh(du_project)
 
