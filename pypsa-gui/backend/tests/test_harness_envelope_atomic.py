@@ -217,9 +217,34 @@ def test_a_solver_config_write_waits_for_the_compare_write_and_capture(eh, durin
     record = until(harness_runner.Runner("a"), path, task, lambda r: r["steps"][1]["status"] != "pending")
     inside.thread.join(timeout=10)
     assert fired and blocked == [True] and results and not isinstance(results[0], Exception), results
-    assert record["steps"][1]["status"] == "completed"
+    # The config write bumps the edit counter once it is let in; if that lands before the step's read-back
+    # (`network_edit_readback`, read between two counter reads) the step reads uncertain, not completed.
+    assert record["steps"][1]["status"] in ("completed", "uncertain"), record["steps"][1]
     chain = envelope_of(path)["chain"]
     assert len(chain) == 1 and chain[0]["fingerprint"] != run_envelope._fingerprint(ctx())  # the config is not in it
+
+
+def test_a_foreign_edit_between_the_note_and_the_read_back_pauses_the_run(eh, monkeypatch):
+    """Deterministic companion of the race above: the counter moves between the step's note and its
+    read-back, so the step reads exactly uncertain/revision_moved and the run stops for the user."""
+    from harness import network_edit_readback
+
+    task, path = eh([edit_step(2)])
+    real = network_edit_readback.read
+    bumped = []
+
+    def moved(note):
+        bumped.append(True)
+        dirty_state.bump_revision()
+        return real(note)
+    monkeypatch.setattr(network_edit_readback, "read", moved)
+    record = until(harness_runner.Runner("a"), path, task, stopped)
+    assert bumped
+    step = record["steps"][1]
+    assert step["status"] == "uncertain", step
+    assert (step["write_outcome"]["outcome"], step["write_outcome"]["reason"]) == ("uncertain", "revision_moved")
+    # the user-visible change: the run stops for the user to inspect the write, not carrying on
+    assert record["run"]["status"] == "needs_user" and record["run"]["reason"] == "uncertain", record["run"]
 
 
 def test_a_solver_config_write_before_pickup_refuses(eh, gap):

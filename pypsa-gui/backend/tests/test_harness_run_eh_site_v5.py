@@ -703,6 +703,8 @@ def test_a_chp_and_a_fuel_supply_generator_are_never_written(fuel_run):
         # N3a: an electrical unit beyond the value's window is not its own
         "diesel EUR 172.40 per MWh; the site notes that the comparable grid tariff is "
         "quoted per MWh electrical",
+        # issue 63: the electrical word belongs to a later MWh
+        "diesel EUR 172.40 per MWh, unlike electricity MWh tariffs",
     ],
 )
 def test_the_electrical_unit_belongs_to_the_value_and_no_fuel_energy_is_priced(quote):

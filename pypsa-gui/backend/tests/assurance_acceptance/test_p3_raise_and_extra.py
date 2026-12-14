@@ -896,13 +896,13 @@ def test_an_effect_tool_outside_the_write_set_times_out_uncertain(
     from harness import budget as harness_budget
     from harness import catalogue
 
-    tool = "set_snapshots"
+    tool = "update_meta"
     assert catalogue.safety_tier_for(tool) in ("write", "destructive")
     assert tool not in outcomes.WRITE_TOOLS
     release = threading.Event()
     monkeypatch.setitem(chat_tools.DISPATCHERS, tool, lambda **_kw: release.wait(10))
     monkeypatch.setattr(harness_budget, "PER_TOOL_TIMEOUT_SECONDS", 0.2)
-    args = {"start": "2026-01-01", "end": "2026-01-02", "freq": "h"}
+    args = {"name": "Renamed network"}
     try:
         frames, _c = _frames(monkeypatch, tool, args)
     finally:

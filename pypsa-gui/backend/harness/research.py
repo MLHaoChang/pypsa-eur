@@ -792,10 +792,8 @@ _UNIT_WINDOW = 60
 
 def _states_electrical(text: str, value: float) -> bool:
     """`text` states `value` with an electrical unit after it, within
-    `_UNIT_WINDOW` characters and before the next number. Known edge (study
-    harness issue 63, GK B (70) N3b): the words in between are not parsed, so
-    "diesel EUR 60 per MWh, unlike electricity MWh tariffs" still passes; the
-    user's research card shows the quote before anything is written."""
+    `_UNIT_WINDOW` characters and before the next number. The electrical unit must attach to the value's
+    first MWh (study harness issue 63), so "diesel EUR 60 per MWh, unlike electricity MWh tariffs" is refused."""
     numbers = list(source_ledger._NUMBER.finditer(text))
     for i, match in enumerate(numbers):
         if not any(
@@ -804,9 +802,12 @@ def _states_electrical(text: str, value: float) -> bool:
         ):
             continue
         end = numbers[i + 1].start() if i + 1 < len(numbers) else len(text)
-        if _ELECTRICAL_UNIT.search(
-            text[match.end() : min(end, match.end() + _UNIT_WINDOW)]
-        ):
+        window = text[match.end() : min(end, match.end() + _UNIT_WINDOW)]
+        unit = _ELECTRICAL_UNIT.search(window)
+        first_mwh = re.search(r"MWh", window, re.IGNORECASE)
+        # Issue 63: the electrical word must belong to the value's own (first)
+        # MWh, not to a later MWh the sentence mentions for something else.
+        if unit and first_mwh and unit.start() <= first_mwh.start():
             return True
     return False
 
