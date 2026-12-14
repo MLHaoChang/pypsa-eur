@@ -31,3 +31,5 @@ Guided §10 offers "Cost, reliability and CO₂ front: Not run yet … Run the s
 ## Comments
 
 - Status sweep 2026-12-12: Partial: assistant setup card and no-key handling landed. Left: Guided front tile and study-basis link.
+- GK A (54) plan verdict 2026-12-14 (GK A (43)): the sidecars criterion landed in te 59 (45bbdeb0); an extra test must run the real `run_front_study` on an island project. NO-GO on a `/results/front` route that builds the Goal's levels from a bare pack (it would not compute what the Guided front stage computes: no pack applied, no Goal overrides, different point count, applicable records, Goal outside the fingerprint). Revised plan: the tile starts the Guided study with the `front` stage. GO on mode-worded island refusal lines (`text` byte-identical, `text_guided` beside it, frontend falls back to `text`).
+- UX (49) placement GO 2026-12-14: tile runs in place (blocked reason as visible text, running line beside Stop, out-of-date line and "Run the front again", shared unavailable sentence on failure); "Show the engineering detail ›" through withReturnFrom; Back pill "Back to What this study must meet".
