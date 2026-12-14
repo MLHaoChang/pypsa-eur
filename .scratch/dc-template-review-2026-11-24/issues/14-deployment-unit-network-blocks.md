@@ -189,6 +189,7 @@ Why: the LP's question (how much energy and capacity, when) does not depend on t
 - **Campus study.** `_stale` (`services/campus_electrical_service.py:975`) pins only the study's saved `campus.yaml` and `network.nc`, and a layout-only edit changes `eh_template.json`, which neither pin reads. S3 therefore adds a **layout pin**:
   - `draft()` records the digest of the marker's layout (`draft_layout`, canonical JSON) beside `campus.yaml`; the run copies that record into a run sidecar, never into gridspine's manifest. The run reads the saved `campus.yaml`, so a layout edit with no redraft stays stale (GK A (54) Q1, condition 1).
   - Known edge: a layout campus drafted before S3 has no record and reads stale until it is drafted again.
+  - Known edge, intended: a hand edit of `campus.yaml` after a draft keeps that draft's layout record. The record says which layout the file was drafted from; the edit itself is caught by the campus pin, and the next run reads the edited file.
   - Fresh when neither the manifest nor the marker has a layout.
   - Stale when the marker has a layout and the manifest has no digest, when the manifest has a digest and the marker has no layout (a removed layout), or when the digest moved.
   - A no-layout run writes no layout sidecar, pinned against a literal (standing ruling 6).

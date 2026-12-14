@@ -268,6 +268,29 @@ def test_the_one_transformer_out_share_is_the_project_s_own(du_it_mw, n):
     )
 
 
+def test_a_one_du_campus_says_so_not_one_over_one():
+    r = L.report(
+        _block(
+            "eh_datacenter",
+            {
+                "layout": {
+                    "du_count": 1,
+                    "classes": {
+                        "compute": {"mva": 50.0},
+                        "support": {},
+                        "chillers": {},
+                        "mechanical": {},
+                    },
+                }
+            },
+        )
+    )
+    assert r["du_count"] == 1
+    assert r["n1_words"] == (
+        "One DU transformer out of service can lose the whole IT load: the campus has one DU."
+    )
+
+
 def test_the_layout_tables_figures_are_right_aligned_and_words_left():
     from services.reports import assemble
 

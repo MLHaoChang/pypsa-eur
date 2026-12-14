@@ -285,7 +285,7 @@ def _folded(members: list[tuple[dict, str, str | None]], cls: str | None) -> dic
 def _fold(rows: list) -> list:
     """The deployment units' identical transformer and feeder rows as one row
     each: same kind, class, rating, unit, per-unit quantity, source, declared
-    rating and library entry. A member that differs stays its own row, never averaged;
+    rating, library entry and whether it was measured. A member that differs stays its own row, never averaged;
     every other row is untouched, in place."""
     from gridspine.producers.campus import LAYOUT_CLASS_TAG
 
@@ -313,6 +313,9 @@ def _fold(rows: list) -> list:
             r["declared_rating"],
             r["declared_unit"],
             r["library_id"],
+            # A member with no measure is not evaluated: it never folds into
+            # measured members, whose governing criterion would speak for it.
+            r["_worst"] is None,
         )
         if key not in groups:
             groups[key] = []

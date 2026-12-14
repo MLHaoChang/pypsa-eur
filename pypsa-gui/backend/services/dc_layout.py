@@ -505,6 +505,9 @@ def report(block) -> dict | None:
         "rows": rows,
         "n1_words": (
             f"One DU transformer out of service loses at most 1/{n} of the IT load."
+            if n > 1
+            else "One DU transformer out of service can lose the whole IT load: "
+            "the campus has one DU."
         ),
     }
     if len(phases) > 1:

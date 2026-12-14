@@ -157,8 +157,36 @@ def test_core_and_hand_named_rows_are_never_folded():
         _t("DU1_CMP1_T", 1.0),
         _t("DU01_XYZ1_T", 1.0),
         _t("du01_CMP1_T", 1.0),
+        # GK A (54) A2: anchored at both ends, two digits, the exact suffixes.
+        _t("DU01_CMP1_TX", 1.0),
+        _t("DU02_CMP1_TX", 1.0),
+        _cable("DU01_FDR2", 0.1),
+        _cable("DU02_FDR2", 0.1),
+        _t("DU001_CMP1_T", 1.0),
+        _t("DU002_CMP1_T", 1.0),
     ]
     assert es._fold(rows) == rows
+
+
+def test_flags_join_in_member_name_order_not_alphabetical():
+    rows = [_t("DU02_CMP1_T", 1.0, flag="a"), _t("DU01_CMP1_T", 1.0, flag="z; m")]
+    assert es._fold(rows)[0]["flag"] == "z; m; a"
+
+
+def test_an_unmeasured_member_never_folds_into_measured_ones():
+    # GK A (54) A4: the measured worst governs the measured rows only; the
+    # members with no measure fold among themselves, never under it.
+    rows = [
+        _t("DU01_CMP1_T", 3.0, "g1"),
+        _t("DU02_CMP1_T", None, "n2"),
+        _t("DU03_CMP1_T", 3.5, "g3"),
+        _t("DU04_CMP1_T", None, "n4"),
+    ]
+    out = es._fold(rows)
+    assert [(r["members"], r["governing"]) for r in out] == [
+        (["DU01_CMP1_T", "DU03_CMP1_T"], "g3"),
+        (["DU02_CMP1_T", "DU04_CMP1_T"], "n2"),
+    ]
 
 
 def _du_sizing(run):

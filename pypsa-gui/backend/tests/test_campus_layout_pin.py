@@ -12,6 +12,8 @@ from __future__ import annotations
 import hashlib
 import json
 
+import pytest
+
 import project_templates.eh_templates as T
 from services import campus_electrical_service as ce
 from services import dc_layout as L
@@ -120,3 +122,14 @@ def test_a_layout_campus_without_a_record_is_stale(du_project):  # noqa: F811
     # A campus drafted before S3 (the known edge in the issue).
     ce.draft(du_project)
     assert not _fresh(du_project)
+
+
+@pytest.mark.parametrize("bad", ["not json", '{"x": 1}', "[]", '{"sha256": 3}'])
+def test_an_unreadable_run_record_reads_stale_whatever_the_marker_holds(hub, bad):  # noqa: F811
+    # GK A (54) A1: fail closed. The hub has no layout, so a record read as
+    # "none" would read fresh.
+    ce.draft(hub)
+    ce.run(hub, SETTINGS)
+    assert ce.get_state(hub)["stale"] is False
+    (ce.campus_dir(hub) / "run" / ce.LAYOUT_USED_FILE).write_text(bad)
+    assert ce.get_state(hub)["stale"] is True
