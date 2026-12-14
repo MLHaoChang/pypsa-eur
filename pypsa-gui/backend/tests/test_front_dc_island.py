@@ -337,3 +337,43 @@ def test_refusal_line_maps_only_island_refusals():
         "block of Grid study. No point solved (infeasible), so there is no front to read."
     )
     assert out["text"].count("No point solved") == 1
+
+
+def _run_guided_front(client, timeout: float = 580.0) -> dict:
+    """The Guided study with its opt-in front stage (DC COH 11), the request
+    the Guided front tile sends: the pack's stages up to the solve, then the
+    front."""
+    body = {
+        "archetype": "weak_flexible",
+        "stages": ["apply_pack", "ens_solve", "front"],
+        "mc_draws": 10,
+    }
+    r = client.post("/api/results/eh_study", json=body)
+    assert r.status_code == 200, r.text
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        rec = client.get("/api/results/eh_study").json()
+        if rec.get("status") != "running":
+            return rec
+        time.sleep(0.2)
+    raise AssertionError("the Guided study never finished")
+
+
+def test_the_guided_front_stage_solves_an_island_project_against_its_sidecars(
+    client, tmp_projects_dir, session_ctx
+):
+    # DC COH 11 (GK A on #2554): the Guided study's front stage reads the
+    # project's sidecars through the study's snapshot, as the Expert front does,
+    # so an island project gets solved points, not the "not saved yet" refusal.
+    _create(client, "eh_datacenter")
+    assert (_project_dir(session_ctx, client) / "island_config.json").is_file()
+
+    study = _run_guided_front(client)
+    assert study.get("status") == "done", {k: study.get(k) for k in ("status", "error")}
+
+    r = client.get("/api/results/eh_front")
+    assert r.status_code == 200, r.status_code
+    points = r.json()["result"]["points"]
+    assert any(p["status"] == "ok" for p in points), points
+    assert not any("island_refused" in str(p.get("status")) for p in points), points
+    assert not any("island_refused" in str(p.get("condition")) for p in points), points
