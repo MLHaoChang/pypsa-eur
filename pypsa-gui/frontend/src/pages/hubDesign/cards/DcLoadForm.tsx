@@ -14,6 +14,7 @@ import {
 } from '../dcLoadForm'
 import { emptyLocation, locationOf, validateLocation, writeCreatedLocation, type LocationDraft } from '../siteLocation'
 import { SiteLocationFields, showLocationSaveFailure } from './SiteLocationFields'
+import { CLASS_LABEL, LARGE_CAMPUS_MW, LAYOUT_DEFAULTS, suggestDuCount, suggestionHint, type DuClass } from '../dcLayout'
 
 interface CreateMutation {
   mutate: (arg: TemplateCreate, opts?: { onError?: (e: unknown) => void }) => void
@@ -35,6 +36,9 @@ export function DcLoadForm({ templateId, templateName, create, disabledReason, o
   const [server, setServer] = useState<{ field: DcField | null; text: string } | null>(null)
   const [computeOpen, setComputeOpen] = useState(false)
   const [racksOpen, setRacksOpen] = useState(false)
+  const [layoutOpen, setLayoutOpen] = useState(false)
+  // Guided shows the class table's ratings only; Expert adds LV kV and impedance (UX (49) S4 3).
+  const expert = useUIStore(s => s.uiMode === 'expert')
   const [loc, setLoc] = useState<LocationDraft>(emptyLocation)
   const [amb, setAmb] = useState(emptyAmbient)
   const lat = locationOf(loc)?.lat ?? null
@@ -72,6 +76,13 @@ export function DcLoadForm({ templateId, templateName, create, disabledReason, o
   const setCount = (i: number, v: string) => set('compute', { ...draft.compute, counts: draft.compute.counts.map((c, j) => j === i ? v : c) })
   const setRack = (i: number, k: keyof DcDraft['racks'][number], v: string) =>
     set('racks', draft.racks.map((r, j) => j === i ? { ...r, [k]: v } : r))
+  // The layout is sized on the build-out IT load (owner C5): the largest phase.
+  const buildOutMw = staged ? Math.max(...DC_DEFAULTS.phases.map(p => p.mw)) : Number(draft.it_load)
+  const suggested = suggestDuCount(buildOutMw)
+  const layoutRows: [string, string, { mva: number; lv_kv: number; z_pct: number }][] = [
+    ...Object.entries(LAYOUT_DEFAULTS.classes).map(([k, c]) => [k, CLASS_LABEL[k as DuClass], c] as [string, string, typeof c]),
+    ...Object.entries(LAYOUT_DEFAULTS.core_classes).map(([k, c]) => [`core-${k}`, `${CLASS_LABEL[k as DuClass]} (core unit)`, c!] as [string, string, NonNullable<typeof c>]),
+  ]
 
   return (
     <form data-testid="dc-load-form" aria-label={`${templateName} setup`}
@@ -98,6 +109,11 @@ export function DcLoadForm({ templateId, templateName, create, disabledReason, o
           </span>
         )}
         {err('it_load')}
+        {buildOutMw >= LARGE_CAMPUS_MW && !draft.layout.on && (
+          <p data-testid="dc-form-large-campus" className="text-muted">
+            Large campus: you can model it as deployment units under Campus layout below.
+          </p>
+        )}
       </div>
 
       <div className="flex flex-col gap-1">
@@ -226,6 +242,55 @@ export function DcLoadForm({ templateId, templateName, create, disabledReason, o
             )
           })}
           {note('racks')}
+        </div>
+      </details>
+
+      <details className="text-[11px]" data-testid="dc-form-layout-section" open={layoutOpen || !!errors.layout || undefined}
+        onToggle={e => setLayoutOpen(e.currentTarget.open)}>
+        <summary className="cursor-pointer list-none text-muted [&::-webkit-details-marker]:hidden">{layoutOpen || errors.layout ? '▾' : '▸'} Campus layout (optional)</summary>
+        <div className="mt-1 flex flex-col gap-1">
+          <label className="inline-flex items-center gap-1.5 font-semibold text-text">
+            <input type="checkbox" data-testid="dc-form-layout" checked={draft.layout.on}
+              onChange={e => set('layout', { ...draft.layout, on: e.target.checked })} />
+            Model the campus as deployment units
+          </label>
+          <p className="text-muted">Each unit hangs on its own medium-voltage feeder, with one transformer group per load class. The energy model is unchanged; the electrical studies and the equipment schedule see each unit.</p>
+          {draft.layout.on && (
+            <>
+              <label htmlFor="dc-form-layout-du" className="font-semibold text-text">Deployment units (DU)</label>
+              <input id="dc-form-layout-du" data-testid="dc-form-layout-du" type="number" min={1} step={1} className={`${INPUT} w-24`}
+                placeholder={suggested === null ? '' : String(suggested)} value={draft.layout.du}
+                onChange={e => set('layout', { ...draft.layout, du: e.target.value })}
+                aria-invalid={!!errors.layout} aria-describedby="dc-form-layout-hint" />
+              <p id="dc-form-layout-hint" data-testid="dc-form-layout-hint" className="text-muted">
+                {suggestionHint(buildOutMw)}{draft.layout.du.trim() === '' ? ' Left blank, it is derived at create.' : ''}
+              </p>
+              <table data-testid="dc-form-layout-classes" className="mt-1 w-max border-collapse text-[11px]">
+                <thead>
+                  <tr className="text-left text-muted">
+                    <th className="pr-3 font-normal">Class</th>
+                    <th className="pr-3 font-normal">Transformers</th>
+                    <th className="pr-3 text-right font-normal">MVA</th>
+                    {expert && <th className="pr-3 text-right font-normal">LV kV</th>}
+                    {expert && <th className="pr-3 text-right font-normal">Impedance (%Z)</th>}
+                  </tr>
+                </thead>
+                <tbody>
+                  {layoutRows.map(([k, label, c]) => (
+                    <tr key={k} data-testid={`dc-form-layout-row-${k}`}>
+                      <td className="pr-3 text-text">{label}</td>
+                      <td className="pr-3 text-muted">sized at create</td>
+                      <td className="pr-3 text-right font-mono tabular-nums">{c.mva}</td>
+                      {expert && <td className="pr-3 text-right font-mono tabular-nums">{c.lv_kv}</td>}
+                      {expert && <td className="pr-3 text-right font-mono tabular-nums">{c.z_pct}</td>}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              <p className="text-muted">Ratings are assumed defaults. After create, edit them in Expert under the IT load’s Data-centre set-up.</p>
+            </>
+          )}
+          {err('layout')}
         </div>
       </details>
 

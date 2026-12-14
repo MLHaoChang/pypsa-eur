@@ -16,6 +16,7 @@ import { openBackupInputs } from '../../../layout/flowNavigation'
 import { nk } from '../../../utils/queryKeys'
 import { invalidateNetworkQueries } from '../../../utils/projectActions'
 import { PlantPueField } from './coolingPlantData'
+import type { LayoutResolved, LayoutSpec } from '../dcLayout'
 import { ARCH_HINT, BACKUP_HINT, DC_ARCH_OPTIONS, DC_BACKUP_OPTIONS, DC_FIELD_LABEL } from '../dcLoadForm'
 
 interface DcSpec {
@@ -26,6 +27,8 @@ interface DcSpec {
   backup?: { mode?: DcBackupMode }
   /** DC 13: the cooling plant; set, PUE is the plant's result, not an input. */
   cooling?: CoolingPlantSpec | null
+  /** DC 14: the deployment-unit layout as stored (spec fields only). */
+  layout?: LayoutSpec | null
 }
 
 const READ_ONLY_LINE = 'Read-only: you cannot change these values on this project.'
@@ -38,7 +41,7 @@ const INPUT = 'h-6 rounded border border-border bg-bg px-1.5 text-xs text-text'
 
 /** A DC load field the set-up marks (the server's `dc_load.assumed` names). */
 type DcAssumedField = 'phases' | 'pue_at_design' | 'critical_share' | 'backup.mode' | 'architecture'
-interface DcBlock { spec?: DcSpec; assumed?: DcAssumedField[] }
+interface DcBlock { spec?: DcSpec; assumed?: DcAssumedField[]; layout?: LayoutResolved }
 
 function useDcBlock(project: string | null | undefined): DcBlock | null {
   const { data } = useQuery({
@@ -52,6 +55,12 @@ function useDcBlock(project: string | null | undefined): DcBlock | null {
 /** The stored spec of a data-centre project, or null when it has no `dc_load`. */
 export function useDcSpec(project: string | null | undefined): DcSpec | null {
   return useDcBlock(project)?.spec ?? null
+}
+
+/** DC 14: the stored layout and its resolution (counts, N), or nulls without one. */
+export function useDcLayout(project: string | null | undefined): { spec: LayoutSpec | null; resolved: LayoutResolved | null; dc: boolean } {
+  const block = useDcBlock(project)
+  return { spec: block?.spec?.layout ?? null, resolved: block?.layout ?? null, dc: !!block?.spec }
 }
 
 /** The fields still at the template's value (te 20 S2): the server's list, which
@@ -71,11 +80,11 @@ function useMarks(project: string | null | undefined) {
 
 const REFUSAL_LABEL: Record<string, string> = {
   phases: DC_FIELD_LABEL.it_load, pue_at_design: DC_FIELD_LABEL.pue, critical_share: 'Critical load share (%)',
-  architecture: DC_FIELD_LABEL.architecture, backup: DC_FIELD_LABEL.backup,
+  architecture: DC_FIELD_LABEL.architecture, backup: DC_FIELD_LABEL.backup, layout: DC_FIELD_LABEL.layout,
 }
 
 /** A refusal opens with the label of the field it names, as the form errors do. */
-function refusalText(e: unknown): string {
+export function refusalText(e: unknown): string {
   const text = errorText(e)
   const field = (e as { response?: { data?: { detail?: { field?: string } } } })?.response?.data?.detail?.field
   if (field?.endsWith('critical_share') && /exceed/i.test(text)) return SHARE_SUM_ERROR
@@ -85,7 +94,7 @@ function refusalText(e: unknown): string {
   return label && !words.startsWith(label) ? `${label}: ${words}` : words
 }
 
-function useSaveDcLoad(project: string) {
+export function useSaveDcLoad(project: string) {
   const qc = useQueryClient()
   const [refusal, setRefusal] = useState<string | null>(null)
   const [edited, setEdited] = useState<DcLoadPatch | null>(null)

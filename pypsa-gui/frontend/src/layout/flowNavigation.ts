@@ -384,6 +384,22 @@ export function openCoolingPlantInExpert(): void {
   })
 }
 
+/** DC 14 S4: the campus layout's one editing home, the IT load's "Data-centre set-up" in Expert,
+ *  from the Guided summary in section 4; "Back to <origin>" returns (UX (49) S4 Q1). */
+export function openDcLayoutInExpert(origin: string): void {
+  withReturn(null, () => {
+    openFlowTargetNow({ section: 'loads', panel: null, component: 'Load', entity: 'it_load', field: null })
+    scrollToAnchor('dc-layout-block')
+  }, false, origin)
+}
+
+/** Scroll to a `data-anchor` once its panel has mounted (a few frames at most). */
+function scrollToAnchor(anchor: string, tries = 20): void {
+  const el = document.querySelector(`[data-anchor="${anchor}"]`)
+  if (el) { el.scrollIntoView({ block: 'start' }); return }
+  if (tries > 0) requestAnimationFrame(() => scrollToAnchor(anchor, tries - 1))
+}
+
 /** Show the N-1 security branch selector (Solver settings › Network): the
  *  section's panel in Expert, in place in Guided (never flips the mode). */
 export function openN1BranchSelector(): void {

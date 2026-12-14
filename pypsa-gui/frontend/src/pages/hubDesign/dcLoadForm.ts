@@ -5,14 +5,15 @@
 import type { DcArchitecture, DcBackupMode } from '../../api/campusElectrical'
 import { ARCH_FIELD, ARCH_LABEL } from '../DcArchitectureSection'
 import { BACKUP_MODE_FIELD, MODE_LABEL } from '../DcBackupSection'
+import { createLayoutBody, duCountError } from './dcLayout'
 
 export type DcTemplateId = 'eh_datacenter' | 'eh_datacenter_staged'
 export const DC_TEMPLATES: readonly string[] = ['eh_datacenter', 'eh_datacenter_staged']
 
-export type DcField = 'it_load' | 'pue' | 'backup' | 'architecture' | 'workload' | 'compute' | 'racks'
+export type DcField = 'it_load' | 'pue' | 'backup' | 'architecture' | 'workload' | 'compute' | 'racks' | 'layout'
 export const DC_FIELD_LABEL: Record<DcField, string> = {
   it_load: 'IT load', pue: 'PUE at design', backup: BACKUP_MODE_FIELD, architecture: ARCH_FIELD,
-  workload: 'Workload', compute: 'Compute', racks: 'Halls, PDUs and racks',
+  workload: 'Workload', compute: 'Compute', racks: 'Halls, PDUs and racks', layout: 'Campus layout',
 }
 export const DC_ARCH_OPTIONS = Object.entries(ARCH_LABEL) as [DcArchitecture, string][]
 export const DC_BACKUP_OPTIONS = Object.entries(MODE_LABEL) as [DcBackupMode, string][]
@@ -97,12 +98,15 @@ export const DC_TEMPLATE_FIELDS: DcTemplateField[] = ['it_load', 'pue', 'backup'
 export interface DcDraft {
   it_load: string; pue: string; backup: DcBackupMode; architecture: DcArchitecture
   utilisation: DcUtilisation; mix: Record<MixKey, string>; compute: ComputeDraft; racks: RackDraft[]
+  /** DC 14: the campus as deployment units; off by default (D7). A blank N is derived. */
+  layout: { on: boolean; du: string }
   /** The template fields the user changed: only these go in the create body, so
    *  the rest stay the template's value and read as assumed (te 20 S2). */
   touched?: Partial<Record<DcTemplateField, true>>
 }
 export const initialDcDraft = (staged = false): DcDraft => ({
   utilisation: 'ai_training', mix: { ...MIX_DEFAULTS }, compute: emptyCompute(staged), racks: emptyRacks(staged),
+  layout: { on: false, du: '' },
   it_load: String(DC_DEFAULTS.itLoadMw), pue: String(DC_DEFAULTS.pue),
   backup: DC_DEFAULTS.backup, architecture: DC_DEFAULTS.architecture,
 })
@@ -174,6 +178,10 @@ export function validateDc(d: DcDraft, templateId: string): Partial<Record<DcFie
       e.racks = `${DC_FIELD_LABEL.racks}: give halls, PDUs per hall and racks per PDU as whole numbers above 0, and a kW per rack above 0 or blank. Or clear all rack fields of the phase.`
     }
   }
+  if (d.layout.on) {
+    const du = duCountError(d.layout.du)
+    if (du) e.layout = du
+  }
   return e
 }
 
@@ -216,6 +224,8 @@ export function dcLoadBody(
     // No COD: the server puts the phase in service from the modelled week's year (GK A 41 D2).
     dc.phases = [{ it_mw: Number(d.it_load) }]
   }
+  // DC 14: no key at all while off, so a project without a layout is unchanged.
+  if (d.layout.on) dc.layout = createLayoutBody(d.layout.du)
   return { dc_load: dc }
 }
 
@@ -228,6 +238,7 @@ export function dcFieldOf(key: string): DcField | null {
   if (key.startsWith('dc_load.utilisation') || key.startsWith('dc_load.workload_mix')) return 'workload'
   if (key.startsWith('dc_load.compute')) return 'compute'
   if (key.startsWith('dc_load.racks')) return 'racks'
+  if (key.startsWith('dc_load.layout')) return 'layout'
   return null
 }
 
