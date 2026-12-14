@@ -3,7 +3,7 @@
 
 # Data-centre wording sweep
 
-Status: ready-for-agent
+Status: done
 Type: enhancement
 Model: Sonnet. Review: UX.
 Size: S

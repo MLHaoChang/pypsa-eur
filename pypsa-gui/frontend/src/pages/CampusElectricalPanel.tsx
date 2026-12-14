@@ -65,6 +65,7 @@ import CampusUnitQCurveSection from './CampusUnitQCurveSection'
 import { GRID_CODE_CHANGED } from '../components/gridReadiness/GridReadinessScorecard'
 import CampusIslandSection, { ISLAND_REPORT_KEY, openCampusFile } from './CampusIslandSection'
 import DcArchitectureSection from './DcArchitectureSection'
+import { useIsDcProject } from './useIsDcProject'
 import { DcCoolingPlantSection } from './hubDesign/cards/DcCoolingPlant'
 import DcBackupSection from './DcBackupSection'
 import SwitchgearRatingTable from './SwitchgearRatingTable'
@@ -918,6 +919,7 @@ function ResultsSection({ state, pending, name, show = 'all' }: { state: CampusS
   const grid = show !== 'electrical_design'
   const design = show !== 'grid_code'
   const r = state.results!
+  const isDc = useIsDcProject(name)
   const req = r.requirement
   // The investment's table re-solves every check with the assets in place; without it
   // the "with measures" column is part one's recommendation, and some checks are not re-checked.
@@ -1021,7 +1023,7 @@ function ResultsSection({ state, pending, name, show = 'all' }: { state: CampusS
 
       {grid && <CampusHarmonicEmissionSection emission={r.harmonic_emission} />}
 
-      {grid && <CampusDipsRestartSection dips={r.dips_restart} />}
+      {grid && <CampusDipsRestartSection dips={r.dips_restart} dc={isDc} />}
 
       {grid && <CampusPsseSection name={name} />}
       {grid && <CampusPowerFactorySection name={name} />}
