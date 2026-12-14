@@ -562,6 +562,21 @@ CAMPUS_JOB_TOOLS = frozenset(
         "campus_cancel_island_cuts",
     }
 )
+# AA 43 slice c: network-edit tools read back from the live network
+# (harness.network_edit_readback).
+NETWORK_EDIT_TOOLS = frozenset(
+    {
+        "create_component",
+        "create_carrier",
+        "update_component",
+        "cascade_delete_bus",
+        "set_snapshots",
+        "set_multi_period_snapshots",
+        "set_investment_periods",
+        "set_snapshot_weightings",
+        "set_investment_period_weightings",
+    }
+)
 # Every tool that gets a write `_outcome`; the loop's projection reads this.
 WRITE_TOOLS = (
     ROW_WRITE_TOOLS
@@ -579,6 +594,7 @@ WRITE_TOOLS = (
     | GRIDSPINE_TOOLS
     | CAMPUS_JOB_TOOLS
     | PROJECT_LIFECYCLE_TOOLS
+    | NETWORK_EDIT_TOOLS
     | LIBRARY_ITEM_TOOLS
     | UPLOAD_STORE_TOOLS
 )
@@ -726,6 +742,10 @@ def note_write(tool: str, args: dict) -> dict | None:
         from harness import job_readback
 
         return job_readback.note(tool, args)
+    if tool in NETWORK_EDIT_TOOLS:
+        from harness import network_edit_readback
+
+        return network_edit_readback.note(tool, args)
     if tool not in ROW_WRITE_TOOLS:
         return None
     from services import dirty_state
@@ -1405,6 +1425,10 @@ def project_raised(note: dict | None) -> dict | None:
         from harness import job_readback
 
         return {"version": VERSION, **job_readback.project_raised(note)}
+    if tool in NETWORK_EDIT_TOOLS:
+        from harness import network_edit_readback
+
+        return {"version": VERSION, **network_edit_readback.project_raised(note)}
     return None
 
 
@@ -1478,6 +1502,10 @@ def project_write(note: dict | None, result=None) -> dict:
         from harness import job_readback
 
         return {"version": VERSION, **job_readback.project(note)}
+    if note and note.get("tool") in NETWORK_EDIT_TOOLS:
+        from harness import network_edit_readback
+
+        return {"version": VERSION, **network_edit_readback.project(note)}
     return {"version": VERSION, **classify_write(note, read_write(note))}
 
 
