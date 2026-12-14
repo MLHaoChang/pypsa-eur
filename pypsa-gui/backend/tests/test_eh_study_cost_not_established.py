@@ -74,6 +74,7 @@ def _study(monkeypatch, report: dict) -> S._Study:
         period_basis=None,
         valued_to_year=None,
         ens_met=None,
+        request=None,
     )
     S._stage_ens_solve(st)
     return st

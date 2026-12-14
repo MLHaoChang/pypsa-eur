@@ -676,6 +676,10 @@ def start_eh_study(
                 on_copy_locked=take_revision,
                 source_ctx=study_ctx,
                 on_sidecars=keep_sidecars,
+                # Only what the pack is built from (`flow_service._pack_for`):
+                # the sizing section's connection reads it (template-e2e 61).
+                request={"archetype": archetype,
+                         "pack_overrides": body.pack_overrides},
                 **mc_kwargs,
             )
             pipeline = getattr(report, "pipeline", None)
