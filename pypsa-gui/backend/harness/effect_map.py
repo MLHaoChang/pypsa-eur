@@ -70,7 +70,8 @@ ADAPTERS: dict[str, frozenset[str]] = {
     | outcomes.SOLVE_QUEUE_TOOLS
     | outcomes.GRID_CODE_TOOLS
     | outcomes.GRIDSPINE_TOOLS
-    | outcomes.CAMPUS_JOB_TOOLS,
+    | outcomes.CAMPUS_JOB_TOOLS
+    | outcomes.PROJECT_LIFECYCLE_TOOLS,
     "snapshot": outcomes.SNAPSHOT_TOOLS,
     "job": outcomes.JOB_TOOLS,
 }

@@ -337,3 +337,179 @@ def test_refusal_line_maps_only_island_refusals():
         "block of Grid study. No point solved (infeasible), so there is no front to read."
     )
     assert out["text"].count("No point solved") == 1
+
+
+def _run_guided_front(client, timeout: float = 580.0) -> dict:
+    """The Guided study with its opt-in front stage (DC COH 11), the request
+    the Guided front tile sends: the pack's stages up to the solve, then the
+    front."""
+    body = {
+        "archetype": "weak_flexible",
+        "stages": ["apply_pack", "ens_solve", "front"],
+        "mc_draws": 10,
+    }
+    r = client.post("/api/results/eh_study", json=body)
+    assert r.status_code == 200, r.text
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        rec = client.get("/api/results/eh_study").json()
+        if rec.get("status") != "running":
+            return rec
+        time.sleep(0.2)
+    raise AssertionError("the Guided study never finished")
+
+
+def test_the_guided_front_stage_solves_an_island_project_against_its_sidecars(
+    client, tmp_projects_dir, session_ctx
+):
+    # DC COH 11 (GK A on #2554): the Guided study's front stage reads the
+    # project's sidecars through the study's snapshot, as the Expert front does,
+    # so an island project gets solved points, not the "not saved yet" refusal.
+    _create(client, "eh_datacenter")
+    assert (_project_dir(session_ctx, client) / "island_config.json").is_file()
+
+    study = _run_guided_front(client)
+    assert study.get("status") == "done", {k: study.get(k) for k in ("status", "error")}
+
+    r = client.get("/api/results/eh_front")
+    assert r.status_code == 200, r.status_code
+    points = r.json()["result"]["points"]
+    assert any(p["status"] == "ok" for p in points), points
+    assert not any("island_refused" in str(p.get("status")) for p in points), points
+    assert not any("island_refused" in str(p.get("condition")) for p in points), points
+
+
+@pytest.mark.parametrize(
+    "why, lead, label, target",
+    [
+        (
+            "island constraints are on, but the project has no island_config.json to read",
+            "Island requirements: not saved yet.",
+            "Save them in the Island block of Grid study (Expert)",
+            "island",
+        ),
+        (
+            "x is not a valid island config: units",
+            "Island requirements: saved but not valid.",
+            "Fix them in the Island block of Grid study (Expert)",
+            "island",
+        ),
+        (
+            "island_cuts.json is not valid: snapshots missing",
+            "Island requirements: the applied island cuts are not valid.",
+            "Apply or take back cuts in Grid study (Expert)",
+            "island_cuts",
+        ),
+        (
+            "something new",
+            "Island requirements: cannot be used for this solve.",
+            "Check them in the Island block of Grid study (Expert)",
+            "island",
+        ),
+    ],
+)
+def test_guided_reads_each_island_refusal_with_its_expert_link(
+    why, lead, label, target
+):
+    # DC COH 11, UX (49): Guided's Island requirements card cannot create,
+    # fix or cut, so Guided's line leads in plain words and the fix is a
+    # cross-mode link that names Expert. `text` stays Expert's, byte for byte.
+    from services.adequacy import front
+    from services.adequacy.front import degenerate_findings, refusal_line
+
+    status = f"island_refused: {why}"
+    out = degenerate_findings(
+        [{"status": status}],
+        "ens_cap",
+        voll=1.0,
+        outage_model=False,
+        reference_co2=None,
+    )
+    assert out["text"] == refusal_line(status) + _TAIL
+    assert out["text_guided"] == lead + _TAIL
+    assert out["guided_links"] == [{"label": label, "target": target}]
+    assert target in front.GUIDED_LINK_TARGETS
+
+
+def _findings(statuses):
+    from services.adequacy.front import degenerate_findings
+
+    return degenerate_findings(
+        [{"status": st} for st in statuses],
+        "ens_cap",
+        voll=1.0,
+        outage_model=False,
+        reference_co2=None,
+    )
+
+
+def test_a_front_with_no_guided_row_stores_only_the_engine_text():
+    # GK A (53) ruling 3 (on #2720): Guided's fields only where a line has a
+    # Guided row. An infeasible-only front, and the lines that read the same
+    # in both modes (Solve strategy, campus inputs, Snapshot window).
+    assert _findings(["infeasible"]) == {
+        "axes": {},
+        "all": False,
+        "text": "No point solved (infeasible), so there is no front to read.",
+    }
+    assert _findings(
+        [
+            f"island_refused: {_strategy(solve_strategy='rolling')}",
+            "island_refused: campus_input.yaml is not valid YAML, so its f_hz "
+            "cannot be read: bad snapshots",
+            "island_refused: island constraints need evenly spaced snapshots; "
+            "found steps of [1.0, 3.0] h",
+        ]
+    ) == {
+        "axes": {},
+        "all": False,
+        "text": (
+            "Island requirements: cannot be used with Solver settings: Solve strategy. "
+            "Island requirements: need at least two evenly spaced time steps in each "
+            "period. Change the Snapshot window in Model Horizon. "
+            "Island requirements: the campus electrical inputs could not be read."
+            + _TAIL
+        ),
+    }
+
+
+def test_the_guided_table_is_exactly_the_four_expert_fix_lines():
+    # GK rule: a lookup map in user-facing text has a whole-dict test.
+    from services.adequacy import front
+
+    assert front._ISLAND_GUIDED == {
+        "Island requirements: not saved yet. Save them in the Island block of Grid study.": (
+            "Island requirements: not saved yet.",
+            "Save them in the Island block of Grid study (Expert)",
+            "island",
+        ),
+        "Island requirements: saved but not valid. Fix them in the Island block of Grid study.": (
+            "Island requirements: saved but not valid.",
+            "Fix them in the Island block of Grid study (Expert)",
+            "island",
+        ),
+        "Island requirements: the applied island cuts are not valid. "
+        "Apply or take back cuts in Grid study.": (
+            "Island requirements: the applied island cuts are not valid.",
+            "Apply or take back cuts in Grid study (Expert)",
+            "island_cuts",
+        ),
+        "Island requirements: cannot be used for this solve. "
+        "Check them in the Island block of Grid study.": (
+            "Island requirements: cannot be used for this solve.",
+            "Check them in the Island block of Grid study (Expert)",
+            "island",
+        ),
+    }
+    assert front.GUIDED_LINK_TARGETS == frozenset({"island", "island_cuts"})
+    assert {t for _, _, t in front._ISLAND_GUIDED.values()} <= front.GUIDED_LINK_TARGETS
+
+
+def test_a_front_with_no_points_carries_no_guided_text():
+    # The fallback: readers use `text` when `text_guided` is absent.
+    from services.adequacy.front import degenerate_findings
+
+    out = degenerate_findings(
+        [], "ens_cap", voll=1.0, outage_model=False, reference_co2=None
+    )
+    assert "text_guided" not in out and out["text"] is None
