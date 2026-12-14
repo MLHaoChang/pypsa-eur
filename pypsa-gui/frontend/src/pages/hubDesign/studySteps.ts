@@ -15,7 +15,7 @@ export function parseSteps(text: string): number | null {
 }
 
 /** What a study stage does, as the hint names it: what is left out, never a stage id. */
-const STAGE_DOES: Record<string, string> = {
+export const STAGE_DOES: Record<string, string> = {
   frontier: 'maps cost against reliability',
   front: 'maps cost against reliability',
   mc_certify: 'checks reliability over many sampled years',

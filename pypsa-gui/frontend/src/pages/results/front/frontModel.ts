@@ -1,7 +1,8 @@
 // The multi-objective front in words and numbers (DC review 01, UX 28): one
 // model for the Expert panel and the Guided section-10 tile, so the two read
 // the same rows (Guided/Expert parity). Pure: no React, no fetching.
-import type { FrontPoint, FrontRecord, FrontSource } from '../../../api/front'
+import type { FrontGuidedLink, FrontPoint, FrontRecord, FrontSource } from '../../../api/front'
+import type { UiMode } from '../../../store/uiStore'
 import { SYMBOL } from '../../../utils/money'
 
 /** Owner ruling (ag), verbatim: the figures after "Use this design" are the old network's. */
@@ -225,16 +226,24 @@ export function co2Scale(rows: FrontRow[]): Co2Scale {
 
 /** The plain-word notices a front carries: the axes that never bound, the
  *  "every point is the same design" finding, the ranking basis, non-convexity. */
-export function frontNotices(record: FrontRecord): string[] {
+export function frontNotices(record: FrontRecord, mode: UiMode = 'expert'): string[] {
   const res = record.result
   if (!res) return []
   const out: string[] = []
   const d = res.degenerate
-  if (d?.text) out.push(d.text)
+  // DC COH 11: Guided reads its own words, falling back to `text` on a record without them.
+  const lead = mode === 'guided' ? (d?.text_guided ?? d?.text) : d?.text
+  if (lead) out.push(lead)
   for (const a of Object.values(d?.axes ?? {})) if (a?.text) out.push(a.text)
   if (res.reliability_basis_note) out.push(res.reliability_basis_note)
   if (res.warning) out.push(res.warning)
   return out
+}
+
+/** The Expert fix places a Guided front links to (its island refusals); none in Expert, whose words
+ *  name the place, or on a record without them. */
+export function frontGuidedLinks(record: FrontRecord, mode: UiMode): FrontGuidedLink[] {
+  return mode === 'guided' ? (record.result?.degenerate?.guided_links ?? []) : []
 }
 
 /** True when the front gives no trade-off to read (every point one design). */

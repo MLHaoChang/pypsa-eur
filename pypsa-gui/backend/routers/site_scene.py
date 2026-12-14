@@ -114,7 +114,10 @@ async def put_site_anchor(request: Request, project: AuthorizedProject = Project
     body = await _json_body(request, MAX_SMALL_BODY)
     if not isinstance(body, dict):
         raise SceneError("invalid_input", "Site coordinates: send anchor and expected_revision")
-    return await _call(anchor.write_anchor, project.directory, body.get("anchor"), body.get("expected_revision"))
+    from services import site_location_apply
+
+    return await _call(site_location_apply.write_confirmed, project, body.get("anchor"),
+                       body.get("expected_revision"))
 
 
 def _unbound_keys(project: AuthorizedProject, scene: dict) -> list[str] | None:

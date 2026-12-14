@@ -795,6 +795,38 @@ _ISLAND_OTHER = (
     "Check them in the Island block of Grid study."
 )
 
+# The same lines in Guided (DC COH 11, UX (49)): the place to fix these is
+# Expert's Island block of Grid study, since Guided's "Island requirements"
+# card neither creates the sidecar, nor fixes an invalid one, nor holds cuts
+# (UX rule af: a line never points to a place that cannot change the value).
+# So Guided reads the plain lead, and the action is a cross-mode link whose
+# label names Expert. ``target`` is the place the link opens. Expert lines
+# with no Guided row (Solve strategy, campus inputs, Snapshot window) read
+# the same in both modes.
+GUIDED_LINK_TARGETS = frozenset({"island", "island_cuts"})
+_ISLAND_GUIDED = {
+    _ISLAND_LINES[0][1]: (
+        "Island requirements: not saved yet.",
+        "Save them in the Island block of Grid study (Expert)",
+        "island",
+    ),
+    _ISLAND_LINES[1][1]: (
+        "Island requirements: saved but not valid.",
+        "Fix them in the Island block of Grid study (Expert)",
+        "island",
+    ),
+    _ISLAND_LINES[4][1]: (
+        "Island requirements: the applied island cuts are not valid.",
+        "Apply or take back cuts in Grid study (Expert)",
+        "island_cuts",
+    ),
+    _ISLAND_OTHER: (
+        "Island requirements: cannot be used for this solve.",
+        "Check them in the Island block of Grid study (Expert)",
+        "island",
+    ),
+}
+
 
 def refusal_line(status: str) -> str | None:
     """The plain line for a point refused before its solve, opening with the
@@ -803,6 +835,16 @@ def refusal_line(status: str) -> str | None:
         return None
     why = status[len(_ISLAND_REFUSED) :]
     return next((line for key, line in _ISLAND_LINES if key in why), _ISLAND_OTHER)
+
+
+def guided_refusal(line: str) -> tuple[str, dict | None]:
+    """An Expert refusal line as Guided reads it: ``(lead, link)``, the link
+    ``{"label", "target"}`` or None when the line reads the same in both modes."""
+    row = _ISLAND_GUIDED.get(line)
+    if row is None:
+        return line, None
+    lead, label, target = row
+    return lead, {"label": label, "target": target}
 
 
 def degenerate_findings(
@@ -829,11 +871,16 @@ def degenerate_findings(
             if rest
             else "No point solved, so there is no front to read."
         )
-        return {
-            "axes": axes,
-            "all": False,
-            "text": " ".join([*plain, text]),
-        }
+        out = {"axes": axes, "all": False, "text": " ".join([*plain, text])}
+        guided = [guided_refusal(line) for line in plain]
+        links = [link for _, link in guided if link]
+        if links:
+            # Guided's words (DC COH 11), only where a line has a Guided row:
+            # the same sentence, its fix places as cross-mode links. Readers
+            # fall back to ``text`` without them.
+            out["text_guided"] = " ".join([*(lead for lead, _ in guided), text])
+            out["guided_links"] = links
+        return out
     rel_b = [p["point"].get("reliability_binding") for p in ok]
     lever_words = "ENS target" if lever == "ens_cap" else "reserve margin"
     if not any(rel_b) and any(b is None for b in rel_b):

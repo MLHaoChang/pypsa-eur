@@ -22,6 +22,10 @@ import { BELOW_FLOOR_PILL, FEEDER_HELD_PILL, LCOE_NO_SOLVE, LCOE_OUT_OF_DATE, LC
 
 vi.mock('../../../hooks/useResultsOutOfDate', () => ({ useResultsOutOfDate: vi.fn(() => false) }))
 vi.mock('../../../hooks/useProjectFlow', () => ({ useProjectFlow: vi.fn() }))
+// The front tile runs the Goal's study (DC COH 11); FrontTile.test covers it.
+vi.mock('./FrontTile', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./FrontTile')>()), FrontTile: () => null,
+}))
 vi.mock('../../../api/finance', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../../api/finance')>()
   return { ...actual, financeApi: { ...actual.financeApi, getInvestmentCase: vi.fn(), getReport: vi.fn() } }

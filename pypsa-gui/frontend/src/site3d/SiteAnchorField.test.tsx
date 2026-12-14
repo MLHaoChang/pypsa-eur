@@ -10,6 +10,7 @@ vi.mock('../api/siteScene', async (orig) => ({
 
 import { siteSceneApi } from '../api/siteScene'
 import { useUIStore } from '../store/uiStore'
+import { nk } from '../utils/queryKeys'
 import SiteAnchorField, { anchorInputErrors, anchorSummary } from './SiteAnchorField'
 
 const conflict = () => {
@@ -58,6 +59,19 @@ describe('site coordinates', () => {
     fireEvent.click(screen.getByTestId('site-anchor-confirm'))
     await waitFor(() => expect(siteSceneApi.putAnchor).toHaveBeenCalledWith('p', { lat: 47.3, lng: 8.5, source: 'manual', confirmed: true }, 2))
     await waitFor(() => expect(screen.getByTestId('site-anchor-state').textContent).toBe('47.3, 8.5 · confirmed'))
+  })
+
+  it('re-reads the bus table when confirming placed buses (DC COH 06)', async () => {
+    vi.mocked(siteSceneApi.putAnchor).mockResolvedValue({ version: 1, revision: 3,
+      anchor: { lat: 47.3, lng: 8.5, source: 'manual', confirmed: true },
+      site_location: { anchor: 'saved', buses: 'placed', ambient: 'not_applicable' } })
+    const qc = new QueryClient()
+    const spy = vi.spyOn(qc, 'invalidateQueries')
+    render(<QueryClientProvider client={qc}><SiteAnchorField /></QueryClientProvider>)
+    await waitFor(() => expect(screen.getByTestId('site-anchor-state').textContent).toBe('Not set'))
+    type('site-anchor-lat', '47.3'); type('site-anchor-lng', '8.5')
+    fireEvent.click(screen.getByTestId('site-anchor-confirm'))
+    await waitFor(() => expect(spy).toHaveBeenCalledWith({ queryKey: nk('p', 'buses') }))
   })
 
   it('a refused write shows the server conflict text and Reload', async () => {
