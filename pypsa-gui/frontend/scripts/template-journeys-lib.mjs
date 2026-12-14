@@ -134,10 +134,10 @@ export async function createFromTemplate(ctx, cardName, { form } = {}) {
   await dialog.getByRole('button', { name: 'From template', exact: true }).click()
   await dialog.getByRole('button', { name: new RegExp(`^${esc(cardName)}${cardName.includes('(staged') ? '' : '(?! \\(staged)'}`) }).first().click()
   if (form) await form(page)
-  await page.getByText(/Created '.+' from template/).first().waitFor({ timeout: 180000 })
+  await page.getByText(/Created [“'].+[”'] from template/).first().waitFor({ timeout: 180000 })
   await page.waitForURL(/\/app/, { timeout: 60000 })
-  const toast = await page.getByText(/Created '.+' from template/).first().innerText()
-  return toast.match(/Created '(.+?)'/)[1]
+  const toast = await page.getByText(/Created [“'].+[”'] from template/).first().innerText()
+  return toast.match(/Created [“'](.+?)[”']/)[1]
 }
 
 export async function chooseMode(ctx, mode) {

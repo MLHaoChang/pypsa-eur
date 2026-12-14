@@ -2837,7 +2837,7 @@ export default function ChatPanel({ companionAccessTarget = null, companionChoic
           qc.invalidateQueries({ queryKey: nk(null, 'meta') })
           qc.invalidateQueries({ queryKey: nk(null, 'simulationStatus') })
           qc.invalidateQueries({ queryKey: nk(null, 'snapshots') })
-          toast(`The assistant replaced the network — it is no longer '${was}' and is not saved to a project yet. Save it under a name to keep it.`,
+          toast(`The assistant replaced the network — it is no longer “${was}” and is not saved to a project yet. Save it under a name to keep it.`,
             { icon: '🔀' })
         }
         // Render a small tool-line so the conversation explains what

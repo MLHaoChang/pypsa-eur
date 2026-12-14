@@ -125,7 +125,7 @@
  * PYPSAGUI_PROJECTS_ROOT>/" (the root only: gate B6-1).
  *
  * P31 (deferred spec 2026-09-28 §6) — P26 (every step), with one more check
- * on each template: right after "Created '<name>' from template" the toast's
+ * on each template: right after "Created “<name>” from template" the toast's
  * box and the assistant's `chat-send` box, sampled every frame while both are
  * on screen, never intersect (C2). Then the re-gate B4 path (as in P24) on the
  * P26 data-center project, whose "no failing eh_study response after
@@ -2947,7 +2947,7 @@ const P31_TOAST_SAMPLER = () => {
   requestAnimationFrame(tick)
 }
 
-/** C2: after "Created '<name>' from template" the toast and Send never
+/** C2: after "Created “<name>” from template" the toast and Send never
  *  intersect while both are on screen (and they WERE both on screen, so the
  *  check is not vacuous). */
 async function p31ToastCheck(page, label) {

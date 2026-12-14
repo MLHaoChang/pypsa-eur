@@ -109,7 +109,7 @@ describe('<DurationCurve>', () => {
       series: [price], unit: '€/MWh', format: (v: number) => `${v.toFixed(2)} €/MWh`, filename: 'prices_duration_curve' }
     const withMean = render(<DurationCurve {...props} mean={424.24} />)
     expect(Array.from(withMean.container.querySelectorAll('.recharts-reference-line text')).map(t => t.textContent))
-      .toEqual(['mean 424.2 €/MWh'])
+      .toEqual(['mean €\u00a0424.2/MWh'])
     cleanup()
     const without = render(<DurationCurve {...props} mean={null} />)
     expect(without.container.querySelector('.recharts-reference-line')).toBeNull()

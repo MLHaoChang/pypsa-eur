@@ -17,7 +17,9 @@ on the project meta (``metadata.json``, key ``study_chain``; see
 - ``assumptions``: ledger rows the stage introduced or relied on, each with a
   provenance and a "moves the result" flag;
 - ``constraints_out``: what the stage hands to planning or dispatch, a sizing
-  loop cut key (``CUT_DIRECTIONS``) or a derate, with source and direction.
+  loop cut key (``CUT_DIRECTIONS``), a derate or the RAM stage's firm-capacity
+  floor (``FIRM_FLOOR``, DC chain 17), with source and direction. A row may
+  cite the run that produced it (``run``).
 
 A record is written only when its stage succeeds (STAMP-AT-SUCCESS-1). A stage
 that is running or failed leaves an **attempt** beside it, and its last
@@ -112,6 +114,13 @@ UNKNOWN = "unknown"
 ARTEFACT_KINDS = ("series", "table", "run", "pack")
 PROVENANCES = ("library", "user", "imported", "measured", "assumed")
 DERATE = "derate"
+#: The RAM stage's firm-capacity floor (DC chain 17, ``adequacy/ram_exchange``),
+#: stored as its N-k cover: the MW of firm capacity required ON TOP OF each
+#: period's peak, so a period's floor is its own peak plus this value. An
+#: exchange key of its own, not a sizing-loop cut, so ``CUT_DIRECTIONS`` stays
+#: the sizing loop's. It only rises.
+FIRM_FLOOR = "firm_cover_mw"
+FIRM_FLOOR_DIRECTION = "floor"
 
 #: The parts of a ledger row a stage's result depends on. The wording
 #: (``item``, ``label``, ``note``) is left out, so a reworded row stays fresh.
@@ -227,6 +236,11 @@ def _constraint(raw: Any) -> dict:
     if key == DERATE:
         _need(direction == "derate", "a derate's direction is 'derate'")
         _text(raw.get("target"), "a derate's target")
+    elif key == FIRM_FLOOR:
+        _need(
+            direction == FIRM_FLOOR_DIRECTION,
+            f"a firm floor's direction is '{FIRM_FLOOR_DIRECTION}', not {direction}",
+        )
     else:
         _need(
             key in cuts,
@@ -249,6 +263,10 @@ def _constraint(raw: Any) -> dict:
     }
     if key == DERATE:
         out["target"] = raw["target"]
+    # The run a row came from (DC chain 17: every exchanged number cites its
+    # RAM run). Stored only when given, so older rows keep their bytes.
+    if raw.get("run") is not None:
+        out["run"] = _text(raw.get("run"), "a constraint's run")
     return out
 
 

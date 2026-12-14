@@ -505,9 +505,9 @@ export default function SolveQueuePanel() {
       // nothing (already_queued, routers/solve_queue.py). Claiming "Queued"
       // here would misreport a no-op as a new job.
       if (res?.already_queued) {
-        toast.success(`'${name}' is already in the queue — kept its existing job`)
+        toast.success(`“${name}” is already in the queue — kept its existing job`)
       } else {
-        toast.success(`Queued '${name}' to solve`)
+        toast.success(`Queued “${name}” to solve`)
       }
     } catch (e) {
       const resp = (e as { response?: { status?: number; data?: { detail?: string | { error_kind?: string; message?: string } } } })?.response
@@ -515,14 +515,14 @@ export default function SolveQueuePanel() {
       if (resp?.status === 409) {
         // A conflicting solver config answers with an object detail; the older 409s send a string.
         if (typeof detail === 'object' && detail?.error_kind === 'solve_config_conflict') {
-          toast.error(detail.message ?? `'${name}' already has a solve with other settings in the queue.`)
+          toast.error(detail.message ?? `“${name}” already has a solve with other settings in the queue.`)
         } else if (typeof detail === 'string') {
           toast.error(detail)
         } else toast.error('Cannot queue while a solve is in progress — wait for the queue to finish.')
       } else if (resp?.status === 404) {
-        toast.error(`'${name}' has no saved network yet — save it first.`)
+        toast.error(`“${name}” has no saved network yet — save it first.`)
       } else {
-        toast.error(`Could not queue '${name}': ${(e as Error)?.message ?? e}`)
+        toast.error(`Could not queue “${name}”: ${(e as Error)?.message ?? e}`)
       }
     } finally {
       setAdding(null)
@@ -605,7 +605,7 @@ export default function SolveQueuePanel() {
           toast.success('That project is already in the queue — kept its existing job')
           return
         }
-        toast.success(`Queued '${res.project_id ?? 'the project'}' to solve again`)
+        toast.success(`Queued “${res.project_id ?? 'the project'}” to solve again`)
       },
       onError: (e) => {
         const status = statusOf(e)
@@ -660,7 +660,7 @@ export default function SolveQueuePanel() {
             onClick={() => currentProject && addToQueue(currentProject)}
             disabled={!currentProject || viewer || !!adding || (currentProject != null && activeProjects.has(currentProject))}
             className="flex items-center gap-1.5 px-2.5 py-1 rounded text-[11px] font-semibold bg-accent text-white hover:bg-accent/90 disabled:opacity-40 transition-colors"
-            title={viewer ? readOnlyMessage('viewer') ?? undefined : currentProject ? `Save '${currentProject}' and add it to the solve queue` : 'No active project'}
+            title={viewer ? readOnlyMessage('viewer') ?? undefined : currentProject ? `Save “${currentProject}” and add it to the solve queue` : 'No active project'}
           >
             {adding === currentProject ? <Loader size={12} className="animate-spin" /> : <Play size={12} />}
             Queue current project
@@ -727,7 +727,7 @@ export default function SolveQueuePanel() {
                 onClick={() => addToQueue(t)}
                 disabled={!!adding}
                 className="flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] border border-border text-muted hover:text-accent hover:border-accent/40 disabled:opacity-40 transition-colors"
-                title={`Add '${t}' to the queue`}
+                title={`Add “${t}” to the queue`}
               >
                 {adding === t ? <Loader size={10} className="animate-spin" /> : <Plus size={10} />}
                 {t}

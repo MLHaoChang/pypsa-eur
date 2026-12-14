@@ -84,16 +84,16 @@ describe('openTimeSeriesFor', () => {
   it("a row with an editor takes its measured file there; a renewable's row keeps its upload", async () => {
     renderIt()
     act(() => openTimeSeriesFor('Generator', 'gt1'))
-    expect(await screen.findByTitle("Edit the availability series of 'gt1'")).toBeTruthy()
+    expect(await screen.findByTitle("Edit the availability series of “gt1”")).toBeTruthy()
     expect(screen.queryByTitle(/Upload a measured .* file for 'gt1'/)).toBeNull()
     act(() => openTimeSeriesFor('Generator', 'pv1'))
-    expect(await screen.findByTitle("Upload a measured availability file for 'pv1' (single-column file)")).toBeTruthy()
+    expect(await screen.findByTitle("Upload a measured availability file for “pv1” (single-column file)")).toBeTruthy()
   })
 
   it("says under the row why its upload was refused, with the template as the fix", async () => {
     renderIt()
     act(() => openTimeSeriesFor('Generator', 'pv1'))
-    const button = await screen.findByTitle("Upload a measured availability file for 'pv1' (single-column file)")
+    const button = await screen.findByTitle("Upload a measured availability file for “pv1” (single-column file)")
     const input = button.parentElement?.querySelector('input[type=file]') as HTMLInputElement
     await userEvent.upload(input, new File(['x'], 'pv1.csv'))
     const error = await screen.findByTestId('row-upload-error-pv1')

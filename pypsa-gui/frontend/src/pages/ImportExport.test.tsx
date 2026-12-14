@@ -51,7 +51,7 @@ describe('ImportZone guard', () => {
     expect(projectsApi.importBundle).not.toHaveBeenCalled()
     const dialog = await screen.findByRole('dialog')
     expect(dialog).toBeTruthy()
-    expect(screen.getByText(/replace the contents of 'Alpha'/)).toBeTruthy()
+    expect(screen.getByText(/replace the contents of “Alpha”/)).toBeTruthy()
     await userEvent.click(screen.getByRole('button', { name: 'Import' }))
     await waitFor(() => expect(projectsApi.importBundle).toHaveBeenCalled())
   })

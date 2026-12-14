@@ -20,11 +20,11 @@ interface Props {
 const Swatch = ({ color }: { color: string }) => <span aria-hidden className="inline-block h-2.5 w-2.5 rounded-sm" style={{ background: color }} />
 
 const bandsOf = (r: SiteResults) => {
-  let loading = false, soc = false
-  for (const st of r.states.values()) { if (st.kind === 'branch') loading = true; else if (st.kind === 'storage') soc = true }
-  return { loading, soc }
+  let loading = false, soc = false, load = false
+  for (const st of r.states.values()) { if (st.kind === 'branch') loading = true; else if (st.kind === 'storage') soc = true; else if (st.kind === 'load' && st.peak) load = true }
+  return { loading, soc, load }
 }
-const sameBands = (a: { loading: boolean; soc: boolean }, b: { loading: boolean; soc: boolean }) => a.loading === b.loading && a.soc === b.soc
+const sameBands = (a: { loading: boolean; soc: boolean; load: boolean }, b: { loading: boolean; soc: boolean; load: boolean }) => a.loading === b.loading && a.soc === b.soc && a.load === b.load
 
 const LEGEND_KEY = 'pypsa.siteLegendOpen'
 
@@ -32,6 +32,7 @@ export default function SiteLegend({ entries, results, shown = {} }: Props) {
   // Each band only while results of its kind show (branches, storage).
   const bands = useResultsSelector(results, useCallback(bandsOf, []), sameBands)
   const [open, setOpen] = useLegendOpen(LEGEND_KEY)
+  const hasHall = entries.some(e => e.id === 'load'), hasCooling = entries.some(e => e.id === 'dcCooling')
   return (
     <CanvasLegend testId="site-legend" open={open} onOpenChange={setOpen} title="Assets · type" maxHeight="50vh">
       <AssetTypeRows rows={entries} heading={false} />
@@ -40,6 +41,19 @@ export default function SiteLegend({ entries, results, shown = {} }: Props) {
         <div data-testid="legend-loading" className="text-[10.5px] text-ink-700">
           <LegendHeading>Loading · of rating</LegendHeading>
           <span className="flex flex-wrap items-center gap-1"><Swatch color={loadingColor(0)} /> &lt; 50 % <Swatch color={loadingColor(50)} /> 50–90 % <Swatch color={loadingColor(90)} /> ≥ 90 %</span>
+        </div>
+      )}
+      {bands.load && (
+        <div data-testid="legend-load" className="text-[10.5px] text-ink-700">
+          <LegendHeading>Load · % of peak MW</LegendHeading>
+          {hasHall && <span className="block">Data hall glows brighter with the MW it draws, up to its peak.</span>}
+          {hasCooling && (
+            <>
+              <span className="block">Cooling plant gauge:</span>
+              <span className="flex flex-wrap items-center gap-1"><Swatch color={loadingColor(0)} /> &lt; 50 % <Swatch color={loadingColor(50)} /> 50–90 % <Swatch color={loadingColor(90)} /> ≥ 90 %</span>
+            </>
+          )}
+          {!hasHall && !hasCooling && <span className="block">A load glows brighter with the MW it draws, up to its peak.</span>}
         </div>
       )}
       {bands.soc && (

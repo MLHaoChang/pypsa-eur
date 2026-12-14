@@ -506,7 +506,7 @@ function ProjectSectionContent({
       const drained = await flushPendingEdgeDeletes()
       if (drained.flushed || drained.failed) {
         appLog(drained.failed ? 'WARN' : 'INFO',
-          `Committed ${drained.flushed} pending edge delete(s) before saving '${name}'` +
+          `Committed ${drained.flushed} pending edge delete(s) before saving “${name}”` +
           (drained.failed ? ` · ${drained.failed} failed` : ''))
       }
       const cur = useUIStore.getState().currentProject
@@ -623,7 +623,7 @@ function ProjectSectionContent({
             useUIStore.getState().setProjectMismatch({ tab: bound[2], backend: bound[1] })
           }
           if (auto) appLog('WARN', `Autosave skipped — ${detail}`)
-          else toast.error(`Can't save '${name}': the backend is on a different project. Reload '${name}' to resync.`)
+          else toast.error(`Can't save “${name}”: the backend is on a different project. Reload “${name}” to resync.`)
         } else if (structured) {
           if (auto) appLog('WARN', `Autosave skipped — ${detail}`)
           else toast.error(detail)
@@ -715,7 +715,7 @@ function ProjectSectionContent({
 
   const handleOpenPick = async (name: string, opts?: { confirmed?: boolean }) => {
     setShowOpenModal(false)
-    const tId = toast.loading(`Opening '${name}'…`)
+    const tId = toast.loading(`Opening “${name}”…`)
     setProjectSwitchInProgress(true)
     try {
       // Re-load when name === currentProject: covers the "stale frontend, empty
@@ -750,7 +750,7 @@ function ProjectSectionContent({
         invalidateNetworkQueries(qc, name)
         setProjectName(name)
         appLog('INFO', `Reloaded project '${name}'`)
-        toast.success(`Opened '${name}'`, { id: tId })
+        toast.success(`Opened “${name}”`, { id: tId })
         return
       }
       // Different project → B8 instant switch (activate + re-key to the
@@ -760,7 +760,7 @@ function ProjectSectionContent({
       switch (r.status) {
         case 'switched':
           appLog('INFO', `Opened project '${name}'`)
-          toast.success(`Opened '${name}'`, { id: tId })
+          toast.success(`Opened “${name}”`, { id: tId })
           break
         case 'noop':
           toast.dismiss(tId)
@@ -769,17 +769,17 @@ function ProjectSectionContent({
           toast.error('Could not abort the running simulation. Try again in a moment.', { id: tId })
           break
         case 'busy-solve':
-          toast.error(`Finish or abort the running solve on '${currentProject}' first.`, { id: tId })
+          toast.error(`Finish or abort the running solve on “${currentProject}” first.`, { id: tId })
           break
         case 'busy-study':
           toastBusyStudy(r, () => handleOpenPick(name, opts), tId)
           break
         case 'not-found':
-          toast.error(`'${name}' no longer exists`, { id: tId })
+          toast.error(`“${name}” no longer exists`, { id: tId })
           break
         case 'error':
           appLog('ERROR', `Open '${name}' failed: ${r.message}`)
-          toast.error(`Could not open '${name}'`, { id: tId })
+          toast.error(`Could not open “${name}”`, { id: tId })
           break
       }
     } catch (e) {
@@ -791,7 +791,7 @@ function ProjectSectionContent({
       const detail = (e as { response?: { data?: { detail?: unknown } } })?.response?.data?.detail
       const msg = formatApiDetail(detail, (e as Error)?.message ?? String(e))
       appLog('ERROR', `Open '${name}' failed: ${msg}`)
-      toast.error(`Could not open '${name}': ${msg}`, { id: tId })
+      toast.error(`Could not open “${name}”: ${msg}`, { id: tId })
     } finally {
       setProjectSwitchInProgress(false)
     }
@@ -819,7 +819,7 @@ function ProjectSectionContent({
       setCurrentProject(res.imported)
       setProjectName(res.imported)
       appLog('INFO', `Opened project '${res.imported}' from disk (${file.name})`)
-      toast.success(`Opened '${res.imported}' (network + results when present)`)
+      toast.success(`Opened “${res.imported}” (network + results when present)`)
     } catch (e) {
       appLog('ERROR', `Open from disk failed: ${String((e as Error)?.message ?? e)}`)
       toast.error('Could not open project from file')
@@ -928,7 +928,7 @@ function ProjectSectionContent({
     setProjectName(name)
     qc.invalidateQueries({ queryKey: ['projects'] })
     invalidateNetworkQueries(qc, name)
-    toast.success(`Saved as project '${name}'`)
+    toast.success(`Saved as project “${name}”`)
   }
 
   const modals = (
@@ -953,8 +953,8 @@ function ProjectSectionContent({
           danger
           title="Re-load from disk?"
           message={pendingReload.depthKnown
-            ? `'${pendingReload.name}' will be re-read from disk. Unsaved changes in the current network are lost.`
-            : `Could not check '${pendingReload.name}' for unsaved changes — the backend did not answer. `
+            ? `“${pendingReload.name}” will be re-read from disk. Unsaved changes in the current network are lost.`
+            : `Could not check “${pendingReload.name}” for unsaved changes — the backend did not answer. `
               + 'Re-reading from disk will discard anything unsaved.'}
           confirmLabel="Re-load"
           onConfirm={() => {

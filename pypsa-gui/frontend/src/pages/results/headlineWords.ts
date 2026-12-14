@@ -85,7 +85,8 @@ export function headlineFigure(card: HeadlineCard): { value: string; basis?: str
     case 'kg/h': return { value: `${Math.round(v).toLocaleString('en-US')} kg/h`, basis: 'average over the solve' }
     case '%': return { value: `${v.toFixed(1)} %`, basis: card.detail ?? undefined }
     default: {
-      const unit = card.unit === 'EUR/MWh' ? '€/MWh' : card.unit ?? ''
+      // Any euro price (EUR/MWh, EUR/t) in the tile's form, so Kpi writes "€ 413.2/MWh" (PRICE-TILE-1).
+      const unit = card.unit?.replace(/^EUR\//, '€/') ?? ''
       return { value: `${v.toFixed(2)} ${unit}`.trim(), basis: card.id === 'lcoe' ? card.basis ?? 'investment case' : undefined }
     }
   }

@@ -3,7 +3,7 @@
 
 # Raw-names follow-ups from te 05
 
-Status: in-progress (PR 1: items 2-4, claude/te-53-raw-names-scan; PR 2: Campus YAML form editor)
+Status: done (#2631 items 2-4; PR 2: Campus YAML form editor, claude/te-53-campus-yaml-form)
 Model: claude-sonnet-5-5
 Review: UX
 Blocked by: none
@@ -21,3 +21,5 @@ Source: te 05 hand-off (filed 2026-11-28 from the coordinator's follow-up lists)
 ## Comments
 
 - 2026-12-12, PR 1: the 38 allow rows are reworded in source and deleted (`uiCopyGuard.allow.json` is `[]`); `renderedFindings` scans a rendered panel (Period economics first; the rendered scan caught a literal `{carrier}` in a `<code>` tag); `roleNameProblems` / `ROLE_ALIASES` in `plainNames.ts` is the alias rule. The Campus YAML form editor is the second PR.
+
+- 2026-12-13, PR 2: the Campus file panel has a Form/Text switch (`CampusFileForm.tsx`, `yaml@2.6.1` per YAML-DEP-1). Saving from the form rewrites the YAML, so comments in a hand-written file are lost; the Text view keeps the file as typed. The form reads a `{value, source}` number as a value plus a source choice. `roleNameProblems` now accepts a declared alias in either order.

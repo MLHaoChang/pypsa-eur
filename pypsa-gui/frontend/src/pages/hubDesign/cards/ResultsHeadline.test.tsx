@@ -437,7 +437,7 @@ describe('Results headline: hydrogen', () => {
     mount()
     const cost = await screen.findByTestId('hub-results-hydrogen-cost')
     expect(cost.textContent).toContain('Hydrogen cost')
-    expect(cost.textContent).toMatch(/€\/kg/)
+    expect(cost.textContent).toContain('€ 4.25/kg')
     expect(cost.querySelector('button')).toBeNull()
     expect((await screen.findByTestId('hub-results-hydrogen-output')).textContent).toMatch(/750\s?kg\/h/)
   })

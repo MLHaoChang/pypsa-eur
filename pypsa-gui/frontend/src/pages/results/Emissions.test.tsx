@@ -234,7 +234,7 @@ it('explains an unknown μ in the caps table under the table', async () => {
 it('shows no — note when every shadow price is recorded', async () => {
   mockCaps([cap('CO2Limit', 12)])
   renderPage()
-  expect(await findKpiValue('12.0 €/tCO₂')).toBeTruthy()
+  expect(await findKpiValue('€\u00a012.0/tCO₂')).toBeTruthy()
   expect(screen.queryByTestId('not-recorded-note')).toBeNull()
 })
 

@@ -5,6 +5,7 @@ handler keeps mesh refusal and the FastAPI decorator; this module owns the
 synchronous 422 set through ``publish_study``. State is injected so this
 module never imports ``routers.*``.
 """
+
 from __future__ import annotations
 
 import contextlib
@@ -68,8 +69,9 @@ NEVER_BOUND_WITH_MARGIN_COPY_V1 = (
     "the cap's failure, not the margin's. The loss of load the MC still sees "
     "comes from outages beyond what that margin buys. Raise the margin (or "
     "lower the target) rather than capping harder; the cap has no leverage "
-    "here either way. HOW MUCH to raise it by is what the \""
-    + MARGIN_LOOP_PANEL_LABEL + "\" on this tab searches for: the same "
+    'here either way. HOW MUCH to raise it by is what the "'
+    + MARGIN_LOOP_PANEL_LABEL
+    + '" on this tab searches for: the same '
     "target and the same sampler, on the lever that is actually shaping "
     "this plan."
 )
@@ -84,8 +86,9 @@ NEVER_BOUND_COPY_V1 = (
     "exactly why the cap has no leverage. What would move this number is firm "
     "capacity the LP sees no deterministic reason to build — a planning "
     "reserve margin, or the candidate unit itself. Capping harder will not. "
-    "You do not have to size that margin by hand: the \""
-    + MARGIN_LOOP_PANEL_LABEL + "\" on this tab runs this same search on "
+    'You do not have to size that margin by hand: the "'
+    + MARGIN_LOOP_PANEL_LABEL
+    + '" on this tab runs this same search on '
     "that lever and certifies what it finds against this same MC-LOLE "
     "target."
 )
@@ -114,6 +117,29 @@ class CouplingLoopRequest(_BaseModel):
     eps0: _Finite | None = None
     max_solves: int | None = None
     restore: str | None = None
+
+
+#: DC chain 17 (GK A (53) on #2690): appended to a met verdict whose plan held
+#: a RAM firm floor. Only ε* is ever written to the settings, so the copy says
+#: where the floor lives. The RAM run's id is opaque, so it stays out of the
+#: copy (UX (48) on #2690, 3); the record keeps it as ``ram.applied.run``.
+RAM_FLOOR_HELD_COPY_V2 = (
+    " The verified plan included the RAM firm floor (reserve "
+    "margin {margin}). That floor is not written to your solver settings: a "
+    "plain Solve applies only the cap, and planning applies the floor again "
+    "only from an up-to-date RAM record."
+)
+
+
+def ram_floor_copy(status: str, ram) -> str:
+    """The sentence a met verdict adds when its plan held a RAM floor, else
+    the empty string."""
+    applied = (ram or {}).get("applied") if isinstance(ram, dict) else None
+    if status != "met" or not applied:
+        return ""
+    return RAM_FLOOR_HELD_COPY_V2.format(
+        margin=f"{float(applied['reserve_margin']):.3g}",
+    )
 
 
 def start_coupling_loop(
@@ -173,6 +199,7 @@ def start_coupling_loop(
         pin_project,
         write_if_current,
     )
+    from services.adequacy.frontier import ram_for_study, ram_planning_cfg
     from services.adequacy.sweep import _solve_once, preserve_bus_topology
 
     # ── the synchronous 422 set ───────────────────────────────────────────
@@ -184,10 +211,13 @@ def start_coupling_loop(
     # preflight and the copy's hold reads the record stale and withholds a
     # final apply.
     from services import dirty_state as _dirty_state
+
     _preflight = {}
-    preflight_revision = _dirty_state.capture(_preflight,
-                                              PyPSAService.get_active_context())
+    preflight_revision = _dirty_state.capture(
+        _preflight, PyPSAService.get_active_context()
+    )
     from services.reliability_goal import active_loop_goal, no_target_hint
+
     target, draws, goal_sources = active_loop_goal(body, solver_state)
     try:
         target = float(target) if target is not None else None
@@ -201,7 +231,8 @@ def start_coupling_loop(
             "target of zero (or none) is not a standard — it is the demand "
             "that no draw ever sheds an hour, which no finite plan can buy. "
             "Set the reliability goal's allowed shortfall in Scenarios & "
-            "optimisation" + no_target_hint(solver_state))
+            "optimisation" + no_target_hint(solver_state),
+        )
 
     if draws < 1:
         raise HTTPException(422, "draws must be a positive number of samples")
@@ -209,7 +240,8 @@ def start_coupling_loop(
         raise HTTPException(
             422,
             f"draws={draws} exceeds the engine cap of {MAX_DRAWS} draws per "
-            "evaluation — and the loop pays that cost once per iterate")
+            "evaluation — and the loop pays that cost once per iterate",
+        )
     seed = getattr(body, "seed", None)
     seed = 0 if seed is None else int(seed)
 
@@ -220,7 +252,8 @@ def start_coupling_loop(
             422,
             f"max_solves must be between 1 and {MAX_LOOP_SOLVES} (got "
             f"{max_solves}) — each solve is a full capacity expansion, so the "
-            "budget is the wall-clock promise this request makes")
+            "budget is the wall-clock promise this request makes",
+        )
 
     restore = getattr(body, "restore", None) or "base"
     if restore not in ("base", "final"):
@@ -228,14 +261,14 @@ def start_coupling_loop(
             422,
             f"restore must be 'base' or 'final' (got {restore!r}): 'base' "
             "re-solves with your original config, 'final' leaves you holding "
-            "the certified plan at ε*")
+            "the certified plan at ε*",
+        )
 
     cfg = solver_state.get("solver_config")
     if cfg is None or float(getattr(cfg, "voll", 0.0) or 0.0) <= 0:
         # With no load-shedding slacks the cap constrains nothing and every
         # iterate collapses to the same unconstrained plan.
-        raise HTTPException(
-            422, voll_refusal("the reliability-targeted planning loop"))
+        raise HTTPException(422, voll_refusal("the reliability-targeted planning loop"))
 
     strategy = str(getattr(cfg, "solve_strategy", "full") or "full")
     if strategy in ("rolling", "myopic"):
@@ -246,7 +279,8 @@ def start_coupling_loop(
             "denominator, so every capped solve fails validation. The loop "
             "would spend its whole budget on failed iterates and report "
             "'unreachable' — which is a statement about the strategy, not "
-            "about the network. Use the full strategy, or unset the target.")
+            "about the network. Use the full strategy, or unset the target.",
+        )
 
     # The ONE snapshot the validation reads, taken under the mutation lock.
     # `keep_zero_capacity=True` from the very first call (spec §1.2): the
@@ -264,6 +298,7 @@ def start_coupling_loop(
     # Guarded at BOTH loops deliberately: this codebase already learned that a
     # guard repeated at seven call sites is the one the eighth route forgets.
     from services.validation_service import _check_nonfinite_bounds as _cnb
+
     for _iss in _cnb(n):
         raise HTTPException(422, _iss.message)
     with PyPSAService.get_lock():
@@ -296,7 +331,8 @@ def start_coupling_loop(
             f"floor of {floor_h:g} h at {draws} draws: a single shortfall "
             "hour in a single draw already exceeds it, so no verdict here "
             "could distinguish a compliant plan from a lucky sample. About "
-            f"{need} draws would resolve it.")
+            f"{need} draws would resolve it.",
+        )
 
     eps0 = getattr(body, "eps0", None)
     if eps0 is None:
@@ -347,12 +383,23 @@ def start_coupling_loop(
         come back as a status — the controller is specified never to see an
         exception from here, and a raise would cost the whole study."""
         sink: dict = {}
-        _solve_once(dataclasses.replace(base_cfg, ens_cap_permyriad=float(eps)),
-                    n, lock, None, sink)
+        _solve_once(
+            dataclasses.replace(base_cfg, ens_cap_permyriad=float(eps)),
+            n,
+            lock,
+            None,
+            sink,
+        )
         status = sink.get("_status")
-        out = {"status": status, "condition": sink.get("_condition"),
-               "cost_eur": None, "ens_mwh": None, "cap_mwh": None,
-               "binding": None, "report": None}
+        out = {
+            "status": status,
+            "condition": sink.get("_condition"),
+            "cost_eur": None,
+            "ens_mwh": None,
+            "cap_mwh": None,
+            "binding": None,
+            "report": None,
+        }
         if status not in ("ok", "optimal"):
             return out
         rep = sink.get("adequacy_report")
@@ -377,8 +424,11 @@ def start_coupling_loop(
             report=rep,
             # AA 21: a cost that was not established stays None, never 0;
             # the controller ranks a None cost last.
-            cost_eur=(None if rep["cost"].get("total_system_cost_eur") is None
-                      else float(rep["cost"]["total_system_cost_eur"])),
+            cost_eur=(
+                None
+                if rep["cost"].get("total_system_cost_eur") is None
+                else float(rep["cost"]["total_system_cost_eur"])
+            ),
             ens_mwh=float(sysblk["achieved_ens_mwh"]),
             cap_mwh=float(sysblk["cap_mwh"]),
             binding=rep["target"]["binding"],
@@ -402,11 +452,12 @@ def start_coupling_loop(
         # `stop_event` is NEVER passed here: this is a REPLAY of one batch
         # sequence (see `mc_adequacy`'s note), and the loop's own abort is
         # checked between iterates, never inside an evaluation.
-        metrics = mc_adequacy(mc_inputs, draws=draws, seed=seed,
-                              max_draws=draws, stop_event=None)
+        metrics = mc_adequacy(
+            mc_inputs, draws=draws, seed=seed, max_draws=draws, stop_event=None
+        )
         try:
             eval_state["floor"] = metrics.get("resolution_floor_h")
-        except AttributeError:                                # noqa: BLE001
+        except AttributeError:  # noqa: BLE001
             pass
         return _hash(mc_inputs), metrics
 
@@ -455,6 +506,7 @@ def start_coupling_loop(
     }
 
     from services import dirty_state
+
     study_ctx = PyPSAService.get_active_context()
 
     def on_iteration(row: dict) -> None:
@@ -467,8 +519,12 @@ def start_coupling_loop(
         list per iterate makes every snapshot immutable by construction — each
         GET's list is a prefix of the next, permanently.
         """
-        write_if_current(study_ctx, KEY, record, update=lambda r: r.update(
-            iterations=r["iterations"] + [row]))
+        write_if_current(
+            study_ctx,
+            KEY,
+            record,
+            update=lambda r: r.update(iterations=r["iterations"] + [row]),
+        )
 
     # The solver's own word on the closing re-solve, for the payload. A cell
     # rather than a return value because `_restore_closing` returns a bool
@@ -490,15 +546,14 @@ def start_coupling_loop(
         from services.adequacy.sweep import restore_is_clean
         from services.solver_service import run_simulation
 
-        use_final = (restore == "final" and met and eps_star is not None)
+        use_final = restore == "final" and met and eps_star is not None
         if not use_final:
             _restore_word[0] = RESTORE_NOT_NEEDED
             return True
         # The private solving context is undone FIRST, so the live re-solve
         # finds its project (`solve_target_context`), not the study's copy.
         private_stack[0].close()
-        final_cfg = dataclasses.replace(
-            base_cfg, ens_cap_permyriad=float(eps_star))
+        final_cfg = dataclasses.replace(base_cfg, ens_cap_permyriad=float(eps_star))
         with shared_lock:
             # Persisted through the normal config path (read-modify-write
             # under the solver-state lock, exactly as PUT /solver_config
@@ -507,24 +562,32 @@ def start_coupling_loop(
             # will re-run with, with `base_restored` reporting the failure.
             # The gate is read in the same state-lock hold (K1, K3).
             with PyPSAService.get_solver_state_lock():
-                if not final_apply_allowed(study_ctx, KEY, record,
-                                           private_revision[0]):
+                if not final_apply_allowed(study_ctx, KEY, record, private_revision[0]):
                     _restore_word[0] = FINAL_WITHHELD
                     return True
+                # Only ε* is held. A RAM floor stays the RAM record's: a
+                # persisted margin would ratchet under never-loosen and
+                # outlive a stale record (GK A (53) on #2690, 1).
                 solver_state["solver_config"] = dataclasses.replace(
-                    solver_state["solver_config"],
-                    ens_cap_permyriad=float(eps_star))
+                    solver_state["solver_config"], ens_cap_permyriad=float(eps_star)
+                )
                 # LC-40 hold (see `dirty_state.hold`).
                 dirty_state.hold(record, study_ctx)
             try:
                 status, condition = run_simulation(
-                    final_cfg, live_n, shared_lock, _threading.Event(),
-                    _queue.SimpleQueue(), state_update=state_update)
-            except Exception as exc:                          # noqa: BLE001
+                    final_cfg,
+                    live_n,
+                    shared_lock,
+                    _threading.Event(),
+                    _queue.SimpleQueue(),
+                    state_update=state_update,
+                )
+            except Exception as exc:  # noqa: BLE001
                 logger.exception(
                     "coupling loop: The final re-solve failed: the network "
                     "is left on the held cap unsolved and the foreground "
-                    "results do not describe the plan the verdict is about")
+                    "results do not describe the plan the verdict is about"
+                )
                 _restore_word[0] = f"raised: {exc}"
                 return False
         # The CONDITION, through the shared predicate — never `status`. This
@@ -542,20 +605,25 @@ def start_coupling_loop(
         if not restore_is_clean(word):
             logger.warning(
                 "coupling loop: the closing re-solve returned %r — it ran but "
-                "did not restore the plan the verdict is about", word)
+                "did not restore the plan the verdict is about",
+                word,
+            )
         return restore_is_clean(word)
 
-    def _verdict_copy(status: str, eps_star, rows=None, nearest=None,
-                      base_restored: bool = True) -> str:
+    def _verdict_copy(
+        status: str, eps_star, rows=None, nearest=None, base_restored: bool = True
+    ) -> str:
         _margin_bound = _margin_bound_flag[0]
         if status == "not_confident" and nearest is not None:
             # Adequacy loops 04 (D3/D4): never met; the study ran on a copy,
             # so the user's own network was never touched.
             return not_confident_copy(
-                nearest["mc"], target,
+                nearest["mc"],
+                target,
                 "the energy strictness ε = "
                 f"{format_lever_value(nearest['eps_permyriad'])}‱",
-                base_restored=base_restored)
+                base_restored=base_restored,
+            )
         if status == "unreachable":
             # WHICH unreachable? The three-mechanism copy assumes the cap was
             # doing something and the MC disagreed with it. The commonest case
@@ -564,10 +632,10 @@ def start_coupling_loop(
             # already covers demand — and telling that user to check storage
             # foresight and DSR sends them after mechanisms that are not
             # happening. It is diagnosable from the rows, so diagnose it.
-            solved = [r for r in (rows or [])
-                      if r.get("solve_status") in ("ok", "optimal")]
-            if solved and not any(r.get("binding") == "system_cap"
-                                  for r in solved):
+            solved = [
+                r for r in (rows or []) if r.get("solve_status") in ("ok", "optimal")
+            ]
+            if solved and not any(r.get("binding") == "system_cap" for r in solved):
                 # WHICH never-bound? `report.binding` is computed purely from
                 # the ENS caps, so it reads "voll" even when a reserve margin
                 # is what actually shaped the plan. Prescribing a margin to a
@@ -594,7 +662,8 @@ def start_coupling_loop(
                     f"{cap_text}‱, but not applied: your network was edited "
                     "during the run. Nothing was written to your solver "
                     "settings and nothing was re-solved. To keep it, set "
-                    f"ens_cap_permyriad = {cap_text} and re-solve.")
+                    f"ens_cap_permyriad = {cap_text} and re-solve."
+                )
             if restore == "final" and not base_restored:
                 # GK A (53) 3: the cap was written, the live re-solve did not
                 # put the plan in place; say so, never "applied".
@@ -603,7 +672,8 @@ def start_coupling_loop(
                     f"{cap_text}‱, and ens_cap_permyriad = {cap_text} was "
                     "written to your solver settings, but the final re-solve "
                     "failed, so your network does not "
-                    "hold that plan yet. Re-solve to hold it.")
+                    "hold that plan yet. Re-solve to hold it."
+                )
             if restore == "final":
                 return (
                     f"A plan meeting {target:g} h was verified at ε* = "
@@ -611,24 +681,31 @@ def start_coupling_loop(
                     f"reliability goal's energy strictness (solver settings "
                     f"ens_cap_permyriad = {cap_text}) and "
                     "re-solved — the network you are holding is the certified "
-                    "plan.")
+                    "plan."
+                )
             return (
                 f"A plan meeting {target:g} h was verified at ε* = "
                 f"{cap_text}‱. The study ran on a copy, so your network is "
                 "unchanged and does not hold that plan. To keep it, set "
-                f"ens_cap_permyriad = {cap_text} and re-solve.")
+                f"ens_cap_permyriad = {cap_text} and re-solve."
+            )
         if status == "aborted":
-            return ("The study was aborted between iterates. Any iterates "
-                    "already evaluated are shown; the study ran on a copy, so "
-                    "your network is unchanged.")
+            return (
+                "The study was aborted between iterates. Any iterates "
+                "already evaluated are shown; the study ran on a copy, so "
+                "your network is unchanged."
+            )
         if status == "budget_exhausted":
             return (
                 f"The solve budget ({max_solves}) was spent without verifying "
                 "a plan that meets the target. Nothing here says the target is "
                 "unreachable — only that this search did not reach it. Raise "
-                "max_solves, or start from a tighter eps0.")
-        return ("The study did not complete. The iterates recorded below are "
-                "what it managed before it stopped.")
+                "max_solves, or start from a tighter eps0."
+            )
+        return (
+            "The study did not complete. The iterates recorded below are "
+            "what it managed before it stopped."
+        )
 
     def _worker(topology) -> None:
         res: dict | None = None
@@ -636,10 +713,15 @@ def start_coupling_loop(
         try:
             try:
                 res = run_coupling_loop(
-                    solve_at, evaluate, target_lole_h=target, eps0=eps0,
-                    max_solves=max_solves, stop_event=stop_event,
-                    on_iteration=on_iteration)
-            except BaseException as exc:                      # noqa: BLE001
+                    solve_at,
+                    evaluate,
+                    target_lole_h=target,
+                    eps0=eps0,
+                    max_solves=max_solves,
+                    stop_event=stop_event,
+                    on_iteration=on_iteration,
+                )
+            except BaseException as exc:  # noqa: BLE001
                 # The controller is total by construction; this is the belt
                 # for a broken binding above, and it must never leave the
                 # record stuck on "running" for the rest of the session.
@@ -653,7 +735,7 @@ def start_coupling_loop(
                 # 04, D4) leaves the user's own config like every other
                 # status, since its nearest iterate is not the met plan.
                 base_restored = _restore_closing(status == "met", eps_star)
-            except BaseException:                             # noqa: BLE001
+            except BaseException:  # noqa: BLE001
                 logger.exception("coupling loop: the restore itself raised")
                 base_restored = False
             # The private study ends here (its copy's topology, its solving
@@ -664,15 +746,18 @@ def start_coupling_loop(
             if iterations is None:
                 iterations = record["iterations"]
             warning = MC_WARNING_V1 + " " + LOOP_WARNING_V1
-            if any(len((r.get("mc") or {}).get("by_period") or {}) > 1
-                   for r in iterations):
+            if any(
+                len((r.get("mc") or {}).get("by_period") or {}) > 1 for r in iterations
+            ):
                 warning += " " + MULTI_PERIOD_WARNING_V1
             # ONE atomic apply, under the same lock `on_iteration` rebinds
             # under: a GET landing between the status flip and the verdict
             # would otherwise serve a finished study with a running study's
             # empty final, which is the one shape the panel cannot render.
             write_if_current(
-                study_ctx, KEY, record,
+                study_ctx,
+                KEY,
+                record,
                 status=status,
                 iterations=iterations,
                 final=(res or {}).get("final"),
@@ -691,10 +776,13 @@ def start_coupling_loop(
                 # denied (12e shipped-code review, S1).
                 base_restore_status=_restore_word[0],
                 verdict=_verdict_copy(
-                    status, eps_star,
+                    status,
+                    eps_star,
                     (res or {}).get("iterations"),
                     (res or {}).get("nearest"),
-                    base_restored=bool(base_restored)),
+                    base_restored=bool(base_restored),
+                )
+                + ram_floor_copy(status, record.get("ram")),
                 warning=warning,
                 error=err,
                 finished_at=time.time(),
@@ -714,7 +802,7 @@ def start_coupling_loop(
     private_revision: list = [None]
 
     def worker():
-        nonlocal n, lock
+        nonlocal n, lock, base_cfg
         # The project the study started on, whatever the request's turn
         # switches to meanwhile (K3).
         pin_project(study_ctx)
@@ -728,30 +816,53 @@ def start_coupling_loop(
                 # is the preflight's, LC-41b); every iterate then solves the
                 # copy under the study's own lock.
                 private = enter_private_study(
-                    live_n, lock=shared_lock, source_ctx=study_ctx,
-                    cleanup=topology)
+                    live_n, lock=shared_lock, source_ctx=study_ctx, cleanup=topology
+                )
                 private_revision[0] = preflight_revision
                 mark_basis(record, study_ctx, private, KEY)
                 n, lock = private.network, private.lock
                 topology.enter_context(preserve_bus_topology(n, lock))
-            except BaseException as exc:                      # noqa: BLE001
+                # DC chain 17: the RAM stage's firm floor, from a fresh record
+                # only, raises every iterate's reserve margin (never lowers
+                # it) as the frontier's; the record names what it found.
+                ram = ram_for_study(study_ctx, private.project_dir)
+                base_cfg, applied = ram_planning_cfg(n, lock, base_cfg, ram.pop("rows"))
+                write_if_current(
+                    study_ctx, KEY, record, ram={**ram, "applied": applied}
+                )
+            except BaseException as exc:  # noqa: BLE001
                 logger.exception("coupling loop: the private copy failed")
                 topology.close()
-                write_if_current(study_ctx, KEY, record, status="failed",
-                                 error=str(exc), finished_at=time.time())
+                write_if_current(
+                    study_ctx,
+                    KEY,
+                    record,
+                    status="failed",
+                    error=str(exc),
+                    finished_at=time.time(),
+                )
                 return
             _worker(topology)
 
     _ctx = _contextvars.copy_context()
-    t = _threading.Thread(target=lambda: _ctx.run(worker), daemon=True,
-                          name="adequacy-coupling-loop")
+    t = _threading.Thread(
+        target=lambda: _ctx.run(worker), daemon=True, name="adequacy-coupling-loop"
+    )
     record["thread"] = t
     # Publish and START under one lock hold. `_study_running` tests
     # `thread.is_alive()`, and a registered-but-not-yet-started thread reports
     # False — so a second POST arriving in that window would read the record as
     # stale state, claim the surface, and put two loops on the same network.
     publish_study("coupling_loop", record, t)
-    return {"status": "running", "target_lole_h": target, "draws": draws,
-            "seed": seed, "eps0": eps0, "max_solves": max_solves,
-            "restore": restore, "basis": basis,
-            "resolution_floor_h": floor_h, "goal_sources": goal_sources}
+    return {
+        "status": "running",
+        "target_lole_h": target,
+        "draws": draws,
+        "seed": seed,
+        "eps0": eps0,
+        "max_solves": max_solves,
+        "restore": restore,
+        "basis": basis,
+        "resolution_floor_h": floor_h,
+        "goal_sources": goal_sources,
+    }

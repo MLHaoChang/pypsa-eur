@@ -10,7 +10,7 @@ import {
 } from 'recharts'
 import { Check, Download, FilePlus } from 'lucide-react'
 import Kpi from '../../components/Kpi'
-import { kpiFigure } from '../../utils/format'
+import { joinFigure, kpiFigure } from '../../utils/format'
 import type { ResultAction, ResultStateKind } from '../../components/ResultState'
 import toast from 'react-hot-toast'
 import { useQuery } from '@tanstack/react-query'
@@ -1388,7 +1388,7 @@ export function refLine(tone: RefTone, name: string, value: number, unit: string
     strokeWidth: 1,
     ifOverflow: 'extendDomain' as const,
     label: {
-      value: `${name} ${f.value}${f.unit ? ` ${f.unit}` : ''}`,
+      value: `${name} ${joinFigure(f)}`,
       position: 'insideTopRight' as const,
       fontSize: 10.5,
       fill: stroke,
@@ -1417,7 +1417,7 @@ export function extremeDot(x: string | number, y: number, name: string, unit: st
     stroke: 'var(--color-bg)',
     ifOverflow: 'extendDomain' as const,
     label: {
-      value: `${name} ${f.value}${f.unit ? ` ${f.unit}` : ''}`,
+      value: `${name} ${joinFigure(f)}`,
       position: 'top' as const,
       fontSize: 10.5,
       fill: 'var(--color-danger)',

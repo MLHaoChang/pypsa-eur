@@ -92,7 +92,7 @@ describe('reference lines (S4b)', () => {
   it('label the line with its figure rounded like the KPI tile', () => {
     const p = refLine('mean', 'mean', 136.64, '€/MWh')
     expect(p).toMatchObject({ y: 136.64 })
-    expect(p.label.value).toBe('mean 136.6 €/MWh')
+    expect(p.label.value).toBe('mean €\u00a0136.6/MWh')
   })
 })
 

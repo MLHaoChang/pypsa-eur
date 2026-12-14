@@ -335,9 +335,10 @@ def _stage_ens_solve(st: _Study) -> None:
             "Total system cost not established: the solve recorded no finite objective")
     else:
         st.sections["cost"] = ("ok", cost_payload, None)
-    # P5: sizing from the solved network (installed p_nom).
+    # P5: sizing from the solved network (installed p_nom). The study's own
+    # request picks the import Links, as its pack did (template-e2e 61).
     st.sections["sizing"] = (
-        "ok", report_mod.sizing_summary_from_network(network), None)
+        "ok", report_mod.sizing_summary_from_network(network, st.request), None)
     # P5: TEA/LCOE from cost ÷ (demand − ENS).
     ens_for_tea = float(ens_mwh) if ens_mwh is not None else None
     served = report_mod.served_energy_mwh_from_network(
@@ -1413,6 +1414,7 @@ def _run_eh_study(
     on_copy_locked=None,
     source_ctx=None,
     on_sidecars=None,
+    request: dict | None = None,
     _cleanup: contextlib.ExitStack,
 ) -> ReferenceDesignReport:
     """Synchronous EH study driver (HTTP worker: ``eh_study_runner``).
@@ -1435,6 +1437,12 @@ def _run_eh_study(
     on the study's thread, holding none of the study's locks; it must be
     quick and must not touch the network. An exception from it is logged and
     never changes the study.
+
+    ``request``, when given, is the study request ``pack`` was built from
+    (its ``archetype`` and ``pack_overrides``): the sizing section reads the
+    grid connection with it, so the import Links are the ones the pack
+    picked. Without it the report falls back to the network's own marks
+    (template-e2e 61).
 
     Stages execute in spec decision-18 order (``EH_PIPELINE_STAGES``) from
     the stage table ``_STAGE_HANDLERS``.
@@ -1551,6 +1559,9 @@ def _run_eh_study(
         dtc_attribution=dtc_attribution, storage_dir=snap, sidecar_digests=digests,
         requested=requested, records=records, budget_solves=budget_solves,
         pack_notes=pack_notes,
+        # The request the pack came from: the sizing section reads the grid
+        # connection with it (issue template-e2e 61).
+        request=request,
         # The request's ``mc`` options win; else the pack's ``mc_*`` fields
         # (master PR #53), whose defaults are the P13 study defaults.
         mc_draws=int(mc_draws if mc_draws is not None

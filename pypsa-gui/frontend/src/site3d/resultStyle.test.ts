@@ -4,6 +4,7 @@
 import { beforeAll, describe, it, expect } from 'vitest'
 import { emissiveFor, visualFor, siteVisuals, OUTSIDE_COLOR, HOVER_COLOR, WARN_COLOR, type AssetState } from './resultStyle'
 import { DEFAULT_LIBRARY } from './assetLibrary'
+import { runTemplate } from './templates'
 import { loadingColor, socColor } from '../components/CanvasResultsContext'
 
 // The glow colours are scene tokens (index.css); jsdom has no stylesheet, so set them.
@@ -143,5 +144,17 @@ describe('siteVisuals', () => {
     expect([...v.keys()]).toEqual(['Generator:PV', 'StorageUnit:BESS'])
     expect(v.get('Generator:PV')!.emissive).toBeCloseTo(0.5)
     expect(v.get('StorageUnit:BESS')!.fill).toBeCloseTo(0.5)
+  })
+})
+
+describe('the DC cooling plant', () => {
+  const cooling = DEFAULT_LIBRARY.find(t => t.id === 'dcCooling')!
+  it('has a gauge and colours it by its load against the load peak, naming the MW', () => {
+    expect(runTemplate(cooling.geometry, { amount: 12 }).anchors.fill).toBeTruthy()
+    const v = visualFor(cooling, { kind: 'load', mw: 3, peak: 6 }, { name: 'cooling', bus: 'dc_mv' })
+    expect(v.fill).toBe(0.5)
+    expect(v.fillColor).toBe(loadingColor(50))
+    expect(v.emissive).toBeUndefined()
+    expect(v.label).toBe('cooling · 3.0 MW · 50 % of 6 MW peak')
   })
 })

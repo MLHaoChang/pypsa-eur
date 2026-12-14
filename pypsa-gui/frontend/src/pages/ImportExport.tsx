@@ -189,7 +189,7 @@ export function ImportZone({ onSuccess }: { onSuccess: (summary: ImportSummary, 
       // undo-captured (backend _UNDO_PREFIXES excludes /api/projects/) — ask.
       setPendingImport({
         file,
-        message: `Importing this bundle will replace the contents of '${currentProject}'.`,
+        message: `Importing this bundle will replace the contents of “${currentProject}”.`,
       })
       return
     }
@@ -203,7 +203,7 @@ export function ImportZone({ onSuccess }: { onSuccess: (summary: ImportSummary, 
       // meant to protect. Stop, say so once, and leave the user's work alone.
       const saved = await saveProjectQuietly(currentProject)
       if (!saved) {
-        toast.error(`Could not save '${currentProject}' before importing — nothing was imported.`)
+        toast.error(`Could not save “${currentProject}” before importing — nothing was imported.`)
         return
       }
       importMut.mutate(file)

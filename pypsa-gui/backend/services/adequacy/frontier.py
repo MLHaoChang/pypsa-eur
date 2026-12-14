@@ -163,9 +163,48 @@ def _restore_base(network, lock, cfg, log_queue, final_state_update):
     return restore_is_clean(word), word
 
 
+def prm_peaks(network, cfg) -> dict:
+    """Each period's peak as the planning reserve margin reads it
+    (``solver.adequacy.reserve_margin_facts``, the same demand basis), so the
+    RAM floor's margin is held against the LP's own peak."""
+    from services.solver.adequacy import reserve_margin_facts
+
+    probe = dataclasses.replace(cfg, reserve_margin=1.0)
+    facts = reserve_margin_facts(network, probe)
+    return {P: float(per["peak_mw"]) for P, per in facts["stash"]["periods"].items()}
+
+
+def ram_for_study(ctx, project_dir) -> dict:
+    """What a planning study reads from the RAM stage (``study_chain.
+    ram_exchange``): the rows only when the record is fresh, else none with
+    the state and the reason, for the study record to name (GK A R3)."""
+    from services import study_chain
+
+    if not project_dir:
+        return {"state": study_chain.RAM_NONE, "because": "the project is not saved",
+                "rows": [], "run": None, "record_fingerprint": None}
+    return study_chain.ram_exchange(project_dir, study_chain.context_probe(ctx))
+
+
+def ram_planning_cfg(network, lock, cfg, ram_rows) -> tuple:
+    """``(cfg', applied)``: ``cfg`` holding the RAM firm floor among
+    ``ram_rows`` (``coupling.with_ram_floor``). No floor row: ``cfg``
+    unchanged and ``applied`` None, without reading the network."""
+    from services.adequacy.coupling import with_ram_floor
+    from services.adequacy.ram_exchange import floor_row
+
+    rows = list(ram_rows or ())
+    if floor_row(rows) is None:
+        return cfg, None
+    with lock:
+        peaks = prm_peaks(network, cfg)
+    return with_ram_floor(cfg, rows, peaks)
+
+
 def run_frontier_sweep(network, lock, cfg, targets: list[float], *,
                        log_queue=None, final_state_update=None,
-                       stop_event=None, restore_base: bool = True) -> dict:
+                       stop_event=None, restore_base: bool = True,
+                       ram_rows=()) -> dict:
     """
     Returns ``{"points": [...], "warning": str|None, "base_restored": bool,
     "base_restore_status": str|None, "aborted": bool}``. ``base_restored``
@@ -197,6 +236,13 @@ def run_frontier_sweep(network, lock, cfg, targets: list[float], *,
     instead of guessing. Validation failures raise BEFORE the try — nothing
     has been solved yet, so there is nothing to restore.
 
+    ``ram_rows`` (DC chain 17) are the RAM stage's ``constraints_out`` rows,
+    passed only from a FRESH RAM record. Their firm floor raises every point's
+    reserve margin (``coupling.with_ram_floor``, never lowered), so the sweep
+    and the coupling loop read the same number; ``result["ram_floor"]`` says
+    what was applied and from which run. The closing restore keeps the
+    caller's own ``cfg``: it puts back the plan the user had.
+
     ``restore_base=False`` is ONLY for a caller that passes a disposable
     private copy (the Energy Hub study, plan P12 / Q4): there is no
     foreground to restore, so the closing solve is skipped and
@@ -217,18 +263,19 @@ def run_frontier_sweep(network, lock, cfg, targets: list[float], *,
                 "unconstrained plan")
 
         warning = non_convexity_warning(network, cfg)
+        point_cfg, ram_floor = ram_planning_cfg(network, lock, cfg, ram_rows)
         points: list[dict] = []
         # Built up front and MUTATED in place so the record the exception path
         # hands back and the record the happy path returns are the same object.
         result = {"points": points, "warning": warning, "base_restored": False,
                   "base_restore_status": None,
-                  "aborted": False}
+                  "aborted": False, "ram_floor": ram_floor}
         try:
             for e in eps:
                 if stop_event is not None and stop_event.is_set():
                     result["aborted"] = True
                     break
-                sweep_cfg = dataclasses.replace(cfg, ens_cap_permyriad=e)
+                sweep_cfg = dataclasses.replace(point_cfg, ens_cap_permyriad=e)
                 sink: dict = {}
                 _solve_once(sweep_cfg, network, lock, log_queue, sink)
                 status = sink.get("_status")
