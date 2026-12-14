@@ -116,6 +116,11 @@ describe('editor body', () => {
     expect((layoutBody({ ...d, chiller_share: '70', mech_share: '30' }) as Record<string, any>).shares)
       .toEqual({ core_share: 0.1, chiller_share: 0.7, mech_share: 0.3 })
   })
+  it('rows follow the spec order, compute first, whatever the stored key order', () => {
+    const d = layoutDraft(STORED)
+    expect(Object.keys(d.du)).toEqual(['compute', 'support', 'chillers', 'mechanical'])
+    expect(Object.keys(d.core)).toEqual(['support', 'mechanical'])
+  })
   it('without a stored layout the draft is the defaults', () => {
     expect(layoutBody(layoutDraft(null))).toEqual(layoutBody(layoutDraft(STORED)))
   })

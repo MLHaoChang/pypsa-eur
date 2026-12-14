@@ -143,8 +143,9 @@ export function layoutDraft(spec: LayoutSpec | null | undefined): LayoutDraft {
   return {
     du_count: txt(spec?.du_count), du_it_mw: txt(spec?.du_it_mw),
     feeder_km: txt(spec?.feeder.length_km ?? LAYOUT_DEFAULTS.feeder_km),
-    du: Object.fromEntries(Object.entries(classes).map(([k, c]) => [k, classDraft(c)])),
-    core: Object.fromEntries(Object.entries(core).map(([k, c]) => [k, classDraft(c)])),
+    // In the spec's class order (compute first), not the stored JSON's sorted keys.
+    du: Object.fromEntries(LAYOUT.du_classes.filter(k => classes[k]).map(k => [k, classDraft(classes[k]!)])),
+    core: Object.fromEntries(LAYOUT.core_classes.filter(k => core[k]).map(k => [k, classDraft(core[k]!)])),
     core_share: pct(shares.core_share), chiller_share: pct(shares.chiller_share), mech_share: pct(shares.mech_share),
   }
 }
