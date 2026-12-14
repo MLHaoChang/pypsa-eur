@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { DcLayoutFields, DcLayoutSummary, REMOVE_TITLE, SAVE_NOTE } from './DcLayoutFields'
+import { DcLayoutFields, DcLayoutSummary } from './DcLayoutFields'
 
 const campus = vi.hoisted(() => ({ setDcLoad: vi.fn() }))
 vi.mock('../../../api/campusElectrical', async () => {
@@ -52,12 +52,15 @@ describe('DcLayoutFields (Expert)', () => {
     renderIt(<DcLayoutFields />)
     await userEvent.click(await screen.findByTestId('dc-layout-turn-on'))
     await waitFor(() => expect(campus.setDcLoad).toHaveBeenCalledWith('Site A', { layout: {} }))
-    expect(screen.getByTestId('dc-layout-save-note').textContent).toBe(SAVE_NOTE)
+    expect(screen.getByTestId('dc-layout-save-note').textContent).toBe(
+      'Saving puts the campus study out of date. Draft the campus file again with “Draft again” under Campus file, then run the study.')
   })
 
   it('shows the stored values, derived counts greyed, and Save waits for an edit', async () => {
     withLayout()
     renderIt(<DcLayoutFields />)
+    // The next step shows before any save, by the button.
+    expect((await screen.findByTestId('dc-layout-save-note')).textContent).toMatch(/^Saving puts the campus study out of date\. /)
     const du = await screen.findByLabelText('Deployment units (DU)') as HTMLInputElement
     expect(du.value).toBe('')
     expect(du.placeholder).toBe('5')
@@ -97,7 +100,7 @@ describe('DcLayoutFields (Expert)', () => {
     withLayout()
     renderIt(<DcLayoutFields />)
     await userEvent.click(await screen.findByTestId('dc-layout-remove'))
-    expect(screen.getAllByText(REMOVE_TITLE).length).toBeGreaterThan(0)
+    expect(screen.getAllByText('Remove the campus layout?').length).toBeGreaterThan(0)
     expect(screen.getAllByText('The schedule goes back to one row per transformer.').length).toBeGreaterThan(0)
     await userEvent.click(screen.getByRole('button', { name: 'Cancel' }))
     expect(campus.setDcLoad).not.toHaveBeenCalled()

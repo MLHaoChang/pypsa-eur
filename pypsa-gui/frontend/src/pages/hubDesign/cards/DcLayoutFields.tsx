@@ -22,7 +22,9 @@ import { useDcLayout, useDcSpec, useSaveDcLoad } from './DcSetupFields'
 const INPUT = 'h-6 rounded border border-border bg-bg px-1.5 text-xs text-text'
 /** The data anchor the Guided summary's jump scrolls to. */
 export const DC_LAYOUT_ANCHOR = 'dc-layout-block'
-export const SAVE_NOTE = 'Saving puts the campus study out of date: draft the campus file again, then run.'
+/** Before saving, by the button: the true next step (UX (49) S4 6 a); the panel's
+ *  own stale line keeps its wording in S4. "Draft again" is the Campus file button. */
+export const SAVE_NOTE = 'Saving puts the campus study out of date. Draft the campus file again with “Draft again” under Campus file, then run the study.'
 export const REMOVE_TITLE = 'Remove the campus layout?'
 export const REMOVE_WORDS = 'The schedule goes back to one row per transformer.'
 
