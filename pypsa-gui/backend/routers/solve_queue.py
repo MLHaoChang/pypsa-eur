@@ -50,6 +50,11 @@ class EnqueueRequest(BaseModel):
 
 
 def _config_snapshot_for(project_key: str, project_dir) -> str | None:
+    """The solver config this enqueue should freeze (see `config_snapshot`)."""
+    return config_snapshot(project_key, project_dir)
+
+
+def config_snapshot(project_key: str, project_dir) -> str | None:
     """
     The solver config this enqueue should freeze onto the job, as JSON.
 
