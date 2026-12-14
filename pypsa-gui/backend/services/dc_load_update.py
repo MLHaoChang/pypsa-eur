@@ -114,13 +114,7 @@ def update_dc_load(
             provenance = _rederive_ambient(tpl, raw, value)
         elif key == "cooling":
             raw["cooling"] = _cooling(value, "dc_load.cooling")
-        elif key == "layout":
-            if value is not None and not isinstance(value, dict):
-                raise DcLoadUpdateError(
-                    "dc_load.layout: must be an object or null", "dc_load.layout"
-                )
-            raw["layout"] = value
-        else:
+        else:  # ``layout`` too: replaced whole, checked by ``dc_load_spec``
             raw[key] = value
     if raw.get("cooling") is None:
         _drop_phase_cooling(raw["phases"], patch.get("phases"))

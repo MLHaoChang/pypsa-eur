@@ -214,3 +214,13 @@ def test_build_folds_only_a_layout_run_and_expand_gives_the_units(tmp_path):
     )
     assert list(sheet.columns) == [es._HEAD[c] for c in es.COLUMNS]
     assert sheet["Asset"].tolist()[0] == "DU01–DU02 compute transformers · 1 per unit"
+
+
+def test_one_unit_reads_as_itself_not_a_span():
+    out = es._fold([_t("DU01_CMP1_T", 1.0), _t("DU01_CMP2_T", 1.0)])
+    assert out[0]["asset"] == "DU01 compute transformers · 2 per unit"
+
+
+def test_a_row_without_an_asset_name_is_left_alone():
+    rows = [_t(None, 1.0), _t("DU01_CMP1_T", 1.0)]
+    assert es._fold(rows) == rows

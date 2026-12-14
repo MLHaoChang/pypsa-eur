@@ -142,6 +142,16 @@ def test_loading_is_peak_over_the_sizing_pf_rating():
     )
 
 
+def test_digest_of_no_layout_is_none_and_of_a_layout_its_canonical_json():
+    assert L.digest(None) is None
+    assert L.digest({"b": 1, "a": 2}) == hashlib.sha256(b'{"a": 2, "b": 1}').hexdigest()
+
+
+@pytest.mark.parametrize("block", [None, {}, {"envelope": {}}, {"spec": {}}])
+def test_a_block_without_a_layout_spec_reports_nothing(block):
+    assert L.report(block) is None
+
+
 def test_a_single_phase_layout_has_no_per_phase_table():
     assert "in_service" not in L.report(_block("eh_datacenter", {"layout": {}}))
 
@@ -289,6 +299,7 @@ def test_the_layout_reaches_the_docx_through_the_scorecard(tmp_path):
 
     card = _card(tmp_path, {"layout": {}})
     assert card["dc_layout"] == STAGED
+    assert card["envelope"] is True  # the key beside it is as before
     ev = _collect(grid_readiness=card)
     doc = assemble.evidence_only_document(ev, title="t", report_id="r", figure_pngs={})
     sec = next(s for s in doc.sections if s.section_id == C.GRID_READINESS)
