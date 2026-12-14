@@ -37,9 +37,10 @@ import yaml
 # gridspine still loads the router, and ``for_project`` answers 503.
 try:
     from gridspine.drivers import campus_study as cs
+    from gridspine.producers.campus import LAYOUT_CLASS_TAG
     from gridspine.templates.campus_assets import load_asset_library, value
 except ImportError:  # pragma: no cover - build-shape branch
-    cs = load_asset_library = value = None
+    cs = load_asset_library = value = LAYOUT_CLASS_TAG = None
 
 COLUMNS = [
     "kind",
@@ -231,8 +232,6 @@ def _worst(measure, **kw) -> dict:
 def _du_pattern() -> re.Pattern:
     """A deployment unit's transformer (``DU01_CMP1_T``) or feeder
     (``DU01_FDR``), from the draft's own class tags (DC 14 S2)."""
-    from gridspine.producers.campus import LAYOUT_CLASS_TAG
-
     tags = "|".join(re.escape(t) for t in LAYOUT_CLASS_TAG.values())
     return re.compile(rf"^DU(\d\d)_(?:({tags})(\d+)_T|FDR)$")
 
@@ -287,8 +286,6 @@ def _fold(rows: list) -> list:
     each: same kind, class, rating, unit, per-unit quantity, source, declared
     rating, library entry and whether it was measured. A member that differs stays its own row, never averaged;
     every other row is untouched, in place."""
-    from gridspine.producers.campus import LAYOUT_CLASS_TAG
-
     cls_of = {t: c for c, t in LAYOUT_CLASS_TAG.items()}
     pattern = _du_pattern()
     out: list = []
