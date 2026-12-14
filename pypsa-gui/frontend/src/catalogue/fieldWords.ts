@@ -13,7 +13,6 @@ export const FLOW_TARGET_WORDS: Record<string, string> = {
   connection_limit: 'Connection limit',
   business_case: 'Business case',
   variants: 'Project variants',
-  site_anchor: 'Site location',
 }
 
 /** Plain name for `field`, the most common across owners when `owner` is unknown or does not hold it. */

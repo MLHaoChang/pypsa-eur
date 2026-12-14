@@ -251,6 +251,10 @@ def test_a_confirmed_anchor_locates_the_base_and_the_start_is_not_refused_for_it
 ):
     base, _sid, post, _get = start
     _put_anchor(client, base, True)
+    # Confirming also places the unset buses (DC COH 06), an unsaved edit: save
+    # it, as a user does, so the study solves what is on disk.
+    saved = client.post(f"/api/projects/{base}", params={"force": True})
+    assert saved.status_code == 200, saved.text
     r = post()
     _not_the_location_code(r)
     assert r.status_code == 202, r.text
@@ -327,6 +331,9 @@ def test_a_draft_anchor_does_not_locate_the_sweep_baseline(client, baseline):
 def test_a_confirmed_anchor_locates_the_sweep_baseline(client, baseline):
     _ctx, project_id, _path = baseline
     _put_anchor(client, "Tool Baseline", True)
+    # Confirming also places the unset buses (DC COH 06): save that edit.
+    saved = client.post("/api/projects/Tool Baseline", params={"force": True})
+    assert saved.status_code == 200, saved.text
     out = wt.run_sensitivity_sweep(project_id, [case()])
     assert out["status"] == "submitted", out
 

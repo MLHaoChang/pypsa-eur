@@ -42,6 +42,11 @@ describe('writeCreatedLocation', () => {
     expect(networkApi.bulkUpdate).toHaveBeenCalledWith({ component_class: 'Bus', names: ['b1', 'b2'],
       updates: { x: 8.5, y: 47.4 } })
   })
+  it('leaves a placed bus alone and writes nothing when every bus is placed', async () => {
+    vi.mocked(networkApi.getBuses).mockResolvedValue([{ name: 'b1', x: 8.5, y: 47.1 }] as never)
+    expect(await writeCreatedLocation('p1', { lat: '47.4', lng: '8.5' })).toBeNull()
+    expect(networkApi.bulkUpdate).not.toHaveBeenCalled()
+  })
   it('waits for a slow project open instead of failing', async () => {
     useUIStore.setState({ currentProject: 'other' })
     const w = writeCreatedLocation('p1', { lat: '47.4', lng: '8.5' })

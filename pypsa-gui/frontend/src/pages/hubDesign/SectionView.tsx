@@ -33,7 +33,9 @@ function ItemRow({ item }: { item: FlowItem }) {
   const Icon = item.severity === 'error' ? XCircle : item.severity === 'warning' ? AlertTriangle : Info
   const tone = item.severity === 'error' ? 'text-danger' : item.severity === 'warning' ? 'text-warn' : 'text-muted'
   const words = useFieldWord()
-  const field = fieldWords(item.target, words, item.message)
+  // The site-location blocker names its input, "Site location", as the card does.
+  const field = item.code === SITE_LOCATION_CODE ? `${sectionMeta(item.target.section).label} › Site location`
+    : fieldWords(item.target, words, item.message)
   return (
     <li data-testid="section-item" data-severity={item.severity}
       className="flex items-start gap-2 text-[12px] text-text">
