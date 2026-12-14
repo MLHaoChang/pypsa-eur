@@ -262,12 +262,26 @@ export function openScucSettings(): void {
 
 /** Show the study basis table (DC chain 40b): Expert's Solver settings ›
  *  Network, scrolled to the Study basis block. Guided's Goal card lists only
- *  the plain-word summary, so this opens Expert; Back returns to the card. */
-export function openStudyBasis(): void {
+ *  the plain-word summary, so this opens Expert; Back returns to the card,
+ *  named by `backLabel` (UX rule #1757: the origin card's own title). */
+export function openStudyBasis(backLabel?: string): void {
   withReturn(null, () => {
     useUIStore.getState().requestSolverBlock('basis')
     openSectionInExpert('scenarios')
-  })
+  }, false, backLabel)
+}
+
+/** Grid study › Island in Expert, scrolled to the Island block (where island cuts are applied and
+ *  taken back, too); Back names the card it left (UX rule #1757). Guided's island fix links use it
+ *  (DC COH 11), since Guided's Island requirements card neither creates, fixes nor cuts. */
+export function openIslandInExpertFrom(backLabel: string): void {
+  withReturn(null, () => {
+    const ui = useUIStore.getState()
+    ui.requestPanelSection('campusStudy', 'island')
+    ui.setActiveSection('scenarios')
+    ui.setUiMode('expert')
+    ui.setSlidePanel('campusStudy')
+  }, false, backLabel)
 }
 
 /** Show the carbon-free energy target field (DC chain 24): Guided's Goal

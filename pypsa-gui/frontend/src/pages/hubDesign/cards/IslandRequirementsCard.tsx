@@ -30,7 +30,7 @@ import { islandScenarioLabel } from '../../../plainNames'
 import {
   ISLAND_OTHER_REQUIREMENT_LABELS, ISLAND_SOURCE_WORDS,
 } from '../../islandWords'
-import { openBackupInputs, withReturnFrom } from '../../../layout/flowNavigation'
+import { openBackupInputs, openIslandInExpertFrom } from '../../../layout/flowNavigation'
 import {
   backupWords, BTN, Decision, SAVE, SaveError, useIslandPatch, type Tagged,
 } from './BackupInputs'
@@ -158,20 +158,14 @@ function BackupSummary({ config }: { config: IslandConfig }) {
     <Decision id="backup" title="Backup requirements">
       <p data-testid="island-backup" className="text-[12px] text-text">{backupWords(config)}</p>
       <button type="button" data-testid="island-backup-edit" className={`${BTN} self-start`}
-        onClick={() => openBackupInputs('Island requirements')}>Edit in Assets &amp; sizing ›</button>
+        onClick={() => openBackupInputs(ISLAND_CARD_TITLE)}>Edit in Assets &amp; sizing ›</button>
     </Decision>
   )
 }
 
-/** Grid study › Island in Expert, scrolled to the Island block; Back returns here. */
+/** Grid study › Island in Expert, scrolled to the Island block; Back names this card (UX rule #1757). */
 function openIslandInExpert(): void {
-  withReturnFrom(() => {
-    const ui = useUIStore.getState()
-    ui.requestPanelSection('campusStudy', 'island')
-    ui.setActiveSection('scenarios')
-    ui.setUiMode('expert')
-    ui.setSlidePanel('campusStudy')
-  })
+  openIslandInExpertFrom(ISLAND_CARD_TITLE)
 }
 
 /** One line of help under each "Also set" field, in the user's words. */
@@ -235,6 +229,9 @@ function Remainder({ config }: { config: IslandConfig }) {
   )
 }
 
+/** The card's title, which the Back pill names after a jump to Expert. */
+export const ISLAND_CARD_TITLE = 'Island requirements'
+
 export function IslandRequirementsCard() {
   const project = useUIStore(s => s.currentProject)
   const { archetype } = useReliabilityGoal()
@@ -251,7 +248,7 @@ export function IslandRequirementsCard() {
     <section data-testid="hub-island-requirements"
       className="flex flex-col gap-4 rounded-lg border border-border bg-panel p-5">
       <header className="flex flex-col gap-1">
-        <h2 className="text-[15px] font-semibold text-text">Island requirements</h2>
+        <h2 className="text-[15px] font-semibold text-text">{ISLAND_CARD_TITLE}</h2>
         <p className="text-[12px] text-muted leading-relaxed">
           How the site runs without the grid: the reserve it holds, the islanding events it must pass and its backup.
         </p>

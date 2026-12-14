@@ -20,6 +20,10 @@ vi.mock('../../api/decisionStudies', async (orig) => ({
   ...(await orig<typeof import('../../api/decisionStudies')>()), decisionStudiesApi: api,
 }))
 // Guided's Results card before its study ran: the not-run branch, which mounts the card too.
+// The front tile runs the Goal's study (DC COH 11); FrontTile.test covers it.
+vi.mock('../hubDesign/cards/FrontTile', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../hubDesign/cards/FrontTile')>()), FrontTile: () => null,
+}))
 vi.mock('../hubDesign/useHubData', () => ({
   useHubStudy: () => ({ study: null, running: false }),
   useHubReview: () => ({ review: null }),

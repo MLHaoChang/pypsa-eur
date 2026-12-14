@@ -111,8 +111,9 @@ export default function HubDesignPanel() {
     const s = useHubDesignStore.getState()
     if (prev === 'running' && status === 'done') {
       if (!s.userMovedRail) s.setStep('results')
-    } else if (status === 'running') {
-      // The Run is in section 9 now (design §3.3): show its progress there.
+    } else if (status === 'running' && !(study?.stages ?? []).includes('front')) {
+      // The Run is in section 9 now (design §3.3): show its progress there. A front run starts
+      // from section 10's tile, which shows its own progress (DC COH 11): it stays there.
       useUIStore.getState().setActiveSection('readiness')
     }
     s.clearUserMoved()

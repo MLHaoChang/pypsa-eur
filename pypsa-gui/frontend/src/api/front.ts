@@ -51,6 +51,15 @@ export interface FrontDegenerate {
   axes?: Record<string, { text: string; levers?: string[]; unknown?: boolean }>
   all?: boolean
   text?: string | null
+  /** DC COH 11: the same finding in Guided's words; absent on older records (read `text`). */
+  text_guided?: string | null
+  /** The fix places Guided links to, in Expert (the island refusals). */
+  guided_links?: FrontGuidedLink[]
+}
+
+export interface FrontGuidedLink {
+  label: string
+  target: 'island' | 'island_cuts'
 }
 
 export interface FrontResult {

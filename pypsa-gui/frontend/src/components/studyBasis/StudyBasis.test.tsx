@@ -160,7 +160,7 @@ describe('Guided card and Expert table read the same basis', () => {
   it('Guided links to the full table in Expert', async () => {
     mount({ basis: BASIS, default: true, problem: null })
     fireEvent.click(await screen.findByTestId('study-basis-card-open'))
-    expect(nav.openStudyBasis).toHaveBeenCalled()
+    expect(nav.openStudyBasis).toHaveBeenCalledWith('What this study must meet')
   })
   it('an unreadable stored basis shows its problem, never the default', async () => {
     mount({ basis: null, default: false, problem: 'the stored study basis is invalid: criterion thd has no unit' })
