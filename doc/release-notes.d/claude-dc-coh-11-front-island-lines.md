@@ -1,0 +1,1 @@
+* Feat(pypsa-gui): The cost, reliability and CO₂ front's island refusal lines now carry Guided wording: a plain lead, plus a link to the Expert place that can fix it. A new test pins that the Guided study's front stage solves an island project against the project's own island settings.
