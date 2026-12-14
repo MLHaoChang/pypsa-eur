@@ -116,5 +116,43 @@
       "it_mw": 1000.0,
       "du_count": null
     }
+  ],
+  "basis_cases": [
+    {
+      "it_mw": 36.0,
+      "basis": {
+        "computeCount": 3
+      },
+      "du_count": 4
+    },
+    {
+      "it_mw": 36.0,
+      "basis": {
+        "computeMva": 5.0
+      },
+      "du_count": 4
+    },
+    {
+      "it_mw": 36.0,
+      "basis": {
+        "computeCount": 1,
+        "computeMva": 2.0
+      },
+      "du_count": 19
+    },
+    {
+      "it_mw": 36.0,
+      "basis": {
+        "duItMw": 6.0
+      },
+      "du_count": 6
+    },
+    {
+      "it_mw": 36.0,
+      "basis": {
+        "duItMw": 0.3
+      },
+      "du_count": null
+    }
   ]
 }

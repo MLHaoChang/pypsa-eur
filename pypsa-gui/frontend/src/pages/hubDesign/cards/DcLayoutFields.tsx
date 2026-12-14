@@ -14,14 +14,12 @@ import { Btn } from '../../../components/PageKit'
 import { ConfirmDialog } from '../../../components/ConfirmDialog'
 import { openDcLayoutInExpert } from '../../../layout/flowNavigation'
 import {
-  CLASS_LABEL, layoutBody, layoutDraft, layoutErrors, suggestionHint, summaryWords,
+  CLASS_LABEL, DC_LAYOUT_ANCHOR, draftBasis, layoutBody, layoutDraft, layoutErrors, suggestionHint, summaryWords,
   type ClassDraft, type CoreClass, type DuClass, type LayoutDraft,
 } from '../dcLayout'
 import { useDcLayout, useDcSpec, useSaveDcLoad } from './DcSetupFields'
 
 const INPUT = 'h-6 rounded border border-border bg-bg px-1.5 text-xs text-text'
-/** The data anchor the Guided summary's jump scrolls to. */
-export const DC_LAYOUT_ANCHOR = 'dc-layout-block'
 /** Before saving, by the button: the true next step (UX (49) S4 6 a); the panel's
  *  own stale line keeps its wording in S4. "Draft again" is the Campus file button. */
 export const SAVE_NOTE = 'Saving puts the campus study out of date. Draft the campus file again with “Draft again” under Campus file, then run the study.'
@@ -43,7 +41,7 @@ export function DcLayoutFields() {
   const on = layout != null
   const d = draft ?? layoutDraft(layout)
   const errors = draft ? layoutErrors(d) : []
-  const it = buildOutMw(spec.phases)
+  const itMw = buildOutMw(spec.phases)
   const setRow = (where: 'du' | 'core', k: string, f: keyof ClassDraft, v: string) =>
     setDraft({ ...d, [where]: { ...d[where], [k]: { ...(d[where] as Record<string, ClassDraft>)[k], [f]: v } } })
   const saveLayout = (body: Record<string, unknown> | null) =>
@@ -52,18 +50,17 @@ export function DcLayoutFields() {
   const row = (where: 'du' | 'core', k: string, c: ClassDraft) => {
     const label = where === 'du' ? CLASS_LABEL[k as DuClass] : `${CLASS_LABEL[k as CoreClass]} (core unit)`
     const sized = where === 'du' ? resolved?.du[k as DuClass] : resolved?.core[k as CoreClass]
+    // A class is its name over four inputs, so the table fits the Properties panel's width.
     return (
-      <tr key={`${where}-${k}`} data-testid={`dc-layout-row-${where}-${k}`}>
-        <td className="pr-2 text-text">{label}</td>
+      <div key={`${where}-${k}`} role="row" data-testid={`dc-layout-row-${where}-${k}`} className="contents">
+        <span role="rowheader" className="col-span-4 mt-1 text-text">{label}</span>
         {(['count', 'mva', 'lv_kv', 'z_pct'] as const).map(f => (
-          <td key={f} className="pr-2">
-            <input aria-label={`${label} ${COL[f]}`} data-testid={`dc-layout-${where}-${k}-${f}`}
-              className={`${INPUT} w-16 text-right font-mono tabular-nums`} inputMode="decimal" disabled={readOnly}
-              placeholder={f === 'count' && sized ? String(sized.count) : undefined}
-              value={c[f]} onChange={e => setRow(where, k, f, e.target.value)} />
-          </td>
+          <input key={f} role="cell" aria-label={`${label} ${COL[f]}`} data-testid={`dc-layout-${where}-${k}-${f}`}
+            className={`${INPUT} w-full min-w-0 text-right font-mono tabular-nums`} inputMode="decimal" disabled={readOnly}
+            placeholder={f === 'count' && sized ? String(sized.count) : undefined}
+            value={c[f]} onChange={e => setRow(where, k, f, e.target.value)} />
         ))}
-      </tr>
+      </div>
     )
   }
 
@@ -73,12 +70,12 @@ export function DcLayoutFields() {
       {!on ? (
         <>
           <p className="text-muted">The campus is one block. As deployment units, each unit hangs on its own feeder with one transformer group per load class.</p>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <Btn variant="primary" disabled={readOnly || save.isPending} data-testid="dc-layout-turn-on"
               onClick={() => saveLayout({})}>
               Model the campus as deployment units
             </Btn>
-            <span className="text-muted">{suggestionHint(it)}</span>
+            <span className="text-muted">{suggestionHint(itMw)}</span>
           </div>
         </>
       ) : (
@@ -90,20 +87,18 @@ export function DcLayoutFields() {
               value={d.du_count} onChange={e => setDraft({ ...d, du_count: e.target.value })} />
           </label>
           <p data-testid="dc-layout-du-hint" className="text-muted">
-            {suggestionHint(it)}{d.du_count.trim() === '' ? ' Left blank, it is derived from the IT load.' : ''}
+            {suggestionHint(itMw, draftBasis(d))}{d.du_count.trim() === '' ? ' Left blank, it is derived from the IT load.' : ''}
           </p>
-          <table data-testid="dc-layout-classes" className="w-max border-collapse">
-            <thead>
-              <tr className="text-left text-muted">
-                <th className="pr-2 font-normal">Class</th>
-                {(['count', 'mva', 'lv_kv', 'z_pct'] as const).map(f => <th key={f} className="pr-2 text-right font-normal">{COL[f]}</th>)}
-              </tr>
-            </thead>
-            <tbody>
-              {Object.entries(d.du).map(([k, c]) => row('du', k, c as ClassDraft))}
-              {Object.entries(d.core).map(([k, c]) => row('core', k, c as ClassDraft))}
-            </tbody>
-          </table>
+          <div role="table" aria-label="Transformer classes" data-testid="dc-layout-classes"
+            className="grid w-full grid-cols-4 items-end gap-x-1 gap-y-0.5">
+            <div role="row" className="contents">
+              {(['count', 'mva', 'lv_kv', 'z_pct'] as const).map(f => (
+                <span key={f} role="columnheader" className="text-right leading-tight text-muted">{COL[f]}</span>
+              ))}
+            </div>
+            {Object.entries(d.du).map(([k, c]) => row('du', k, c as ClassDraft))}
+            {Object.entries(d.core).map(([k, c]) => row('core', k, c as ClassDraft))}
+          </div>
           <p className="text-muted">A blank transformer count is sized from the load; the greyed number is the current size.</p>
           {([['core_share', 'Core share (%)'], ['chiller_share', 'Chillers share (%)'], ['mech_share', 'Mechanical share (%)'], ['feeder_km', 'Feeder length (km)']] as const).map(([k, label]) => (
             <label key={k} className="flex items-center gap-2">
@@ -118,7 +113,7 @@ export function DcLayoutFields() {
           <div className="flex items-center gap-2">
             <Btn variant="primary" data-testid="dc-layout-save"
               disabled={readOnly || save.isPending || !draft || errors.length > 0}
-              onClick={() => saveLayout(layoutBody(d) as Record<string, unknown>)}>
+              onClick={() => saveLayout(layoutBody(d))}>
               Save
             </Btn>
             <Btn data-testid="dc-layout-remove" disabled={readOnly || save.isPending} onClick={() => setConfirm(true)}>

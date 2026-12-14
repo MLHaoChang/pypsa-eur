@@ -84,7 +84,7 @@ const REFUSAL_LABEL: Record<string, string> = {
 }
 
 /** A refusal opens with the label of the field it names, as the form errors do. */
-export function refusalText(e: unknown): string {
+function refusalText(e: unknown): string {
   const text = errorText(e)
   const field = (e as { response?: { data?: { detail?: { field?: string } } } })?.response?.data?.detail?.field
   if (field?.endsWith('critical_share') && /exceed/i.test(text)) return SHARE_SUM_ERROR

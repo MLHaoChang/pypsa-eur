@@ -2,7 +2,7 @@
 // file the backend parity test runs against services/dc_layout.py (GK A (54) S4 b).
 import { describe, expect, it } from 'vitest'
 import {
-  LAYOUT_CASES, createLayoutBody, duCountError, layoutBody, layoutDraft, layoutErrors, suggestDuCount,
+  LAYOUT_BASIS_CASES, LAYOUT_CASES, createLayoutBody, draftBasis, duCountError, layoutBody, layoutDraft, layoutErrors, suggestDuCount,
   suggestionHint, summaryWords, type LayoutSpec,
 } from './dcLayout'
 import { dcFieldOf, dcLoadBody, initialDcDraft, validateDc } from './dcLoadForm'
@@ -31,6 +31,9 @@ describe('suggested N', () => {
   it.each(LAYOUT_CASES)('$it_mw MW → $du_count', ({ it_mw, du_count }) => {
     expect(suggestDuCount(it_mw)).toBe(du_count)
   })
+  it.each(LAYOUT_BASIS_CASES)('$it_mw MW on $basis → $du_count', ({ it_mw, basis, du_count }) => {
+    expect(suggestDuCount(it_mw, basis)).toBe(du_count)
+  })
   it('the file covers an exact multiple, the 1e-9 boundary and the cap', () => {
     const n = LAYOUT_CASES.map(c => c.du_count)
     expect(n).toContain(99)
@@ -38,9 +41,20 @@ describe('suggested N', () => {
     expect(LAYOUT_CASES.some(c => c.it_mw === 15.2 && c.du_count === 2)).toBe(true)
     expect(LAYOUT_CASES.some(c => c.it_mw === 7.600000002 && c.du_count === 2)).toBe(true)
   })
-  it('no IT load, no suggestion', () => {
+  it('no IT load, no suggestion and no hint', () => {
     expect(suggestDuCount(0)).toBeNull()
     expect(suggestDuCount(NaN)).toBeNull()
+    expect(suggestionHint(0)).toBe('')
+    expect(suggestionHint(NaN)).toBe('')
+  })
+  it('an edited layout sizes on its own compute row or IT per unit, as the backend', () => {
+    // 36 MW on 3 × 4 MVA × 0.95 = 11.4 MW per unit → 4; on 2 × 5 MVA = 9.5 → 4; on 6 MW per unit → 6.
+    expect(suggestionHint(36, { computeCount: 3 })).toBe('Suggested: 4, from 3 × 4 MVA of compute transformers per unit.')
+    expect(suggestDuCount(36, { computeMva: 5 })).toBe(4)
+    expect(suggestionHint(36, { duItMw: 6 })).toBe('Suggested: 6, from 6 MW of IT per unit.')
+    const d = layoutDraft(STORED)
+    expect(draftBasis(d)).toEqual({ computeCount: undefined, computeMva: 4 })
+    expect(draftBasis({ ...d, du_it_mw: '6' })).toEqual({ duItMw: 6 })
   })
   it('the hint names the number and the reason, or the cap', () => {
     expect(suggestionHint(36)).toBe('Suggested: 5, from 2 × 4 MVA of compute transformers per unit.')
@@ -109,7 +123,7 @@ describe('editor body', () => {
     const d = layoutDraft(STORED)
     expect(layoutErrors(d)).toEqual([])
     expect(layoutErrors({ ...d, chiller_share: '80', mech_share: '30' })).toEqual(
-      ['Chillers share and Mechanical share add up to more than 100 %: support carries the remainder.'])
+      ['Chillers share and Mechanical share add up to more than 100 (%). Lower one of them; support takes what is left.'])
     expect(layoutErrors({ ...d, chiller_share: '70', mech_share: '30' })).toEqual([])
     expect(layoutErrors({ ...d, feeder_km: '0' })).toEqual(['Feeder length (km): enter a number above 0.'])
     expect(layoutErrors({ ...d, du: { ...d.du, compute: { ...d.du.compute!, count: '1.5' } } })).toEqual(

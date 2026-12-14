@@ -86,6 +86,15 @@ describe('DcLayoutFields (Expert)', () => {
     expect(JSON.stringify(body)).not.toMatch(/"count"|count_source|demand_mw|units/)
   })
 
+  it('the hint follows an edited compute row, as the backend sizes N', async () => {
+    withLayout()
+    renderIt(<DcLayoutFields />)
+    expect((await screen.findByTestId('dc-layout-du-hint')).textContent).toBe(
+      'Suggested: 5, from 2 × 4 MVA of compute transformers per unit. Left blank, it is derived from the IT load.')
+    await userEvent.type(screen.getByLabelText('Compute Transformers'), '3')
+    expect(screen.getByTestId('dc-layout-du-hint').textContent).toMatch(/^Suggested: 4, from 3 × 4 MVA of compute/)
+  })
+
   it('a bad value is named before sending', async () => {
     withLayout()
     renderIt(<DcLayoutFields />)

@@ -22,6 +22,11 @@ export const LAYOUT_DEFAULTS = parity.defaults as {
   feeder_km: number
 }
 export const LAYOUT_CASES = parity.cases as { it_mw: number; du_count: number | null }[]
+/** Suggested N on an edited layout: its own compute row or IT per unit. */
+export const LAYOUT_BASIS_CASES = parity.basis_cases as { it_mw: number; basis: DuBasis; du_count: number | null }[]
+
+/** The Expert editor's data anchor, which the Guided summary's jump scrolls to. */
+export const DC_LAYOUT_ANCHOR = 'dc-layout-block'
 
 /** IT ≥ this many MW: the form points to the Campus layout section (D7, assumed). */
 export const LARGE_CAMPUS_MW = 20
@@ -45,20 +50,43 @@ export function fitCount(demandMw: number, groupMw: number): number | null {
 export const computeGroupMw = () =>
   LAYOUT.du_size_compute_count * LAYOUT_DEFAULTS.classes.compute.mva * LAYOUT.sizing_pf
 
-/** The suggested N for the build-out IT MW, as the backend derives it from the
- *  default layout's compute group; null when no N up to the cap fits. */
-export function suggestDuCount(buildOutItMw: number): number | null {
-  if (!(buildOutItMw > 0)) return null
-  return fitCount(buildOutItMw, computeGroupMw())
+/** What a unit is sized on when N is blank: IT MW per unit if entered, else
+ *  the compute group (count, default 2, × MVA), as `du_count` in services/dc_layout.py. */
+export interface DuBasis { duItMw?: number; computeCount?: number; computeMva?: number }
+
+/** The per-unit MW and its words for a basis; the default layout when none. */
+function basisOf(b: DuBasis = {}): { mw: number; words: string } {
+  if (b.duItMw != null) return { mw: b.duItMw, words: `${b.duItMw} MW of IT per unit` }
+  const count = b.computeCount ?? LAYOUT.du_size_compute_count
+  const mva = b.computeMva ?? LAYOUT_DEFAULTS.classes.compute.mva
+  return { mw: count * mva * LAYOUT.sizing_pf, words: `${count} × ${mva} MVA of compute transformers per unit` }
 }
 
-/** The hint under the DU field, which stays while typing (UX (49) S4 2). */
-export function suggestionHint(buildOutItMw: number): string {
-  const n = suggestDuCount(buildOutItMw)
-  const per = `${LAYOUT.du_size_compute_count} × ${LAYOUT_DEFAULTS.classes.compute.mva} MVA of compute transformers per unit`
+/** The suggested N for the build-out IT MW, as the backend derives it; null
+ *  without an IT load or when no N up to the cap fits. */
+export function suggestDuCount(buildOutItMw: number, basis?: DuBasis): number | null {
+  if (!(buildOutItMw > 0)) return null
+  const { mw } = basisOf(basis)
+  return mw > 0 ? fitCount(buildOutItMw, mw) : null
+}
+
+/** The hint under the DU field, which stays while typing (UX (49) S4 2); empty
+ *  until there is an IT load to size on. */
+export function suggestionHint(buildOutItMw: number, basis?: DuBasis): string {
+  if (!(buildOutItMw > 0)) return ''
+  const { mw, words } = basisOf(basis)
+  if (!(mw > 0)) return ''
+  const n = suggestDuCount(buildOutItMw, basis)
   return n === null
-    ? `No suggestion: this IT load needs more than ${LAYOUT.max_count} units of ${per}.`
-    : `Suggested: ${n}, from ${per}.`
+    ? `No suggestion: this IT load needs more than ${LAYOUT.max_count} units of ${words}.`
+    : `Suggested: ${n}, from ${words}.`
+}
+
+/** The basis an editor draft sizes on: its own IT per unit or compute row. */
+export function draftBasis(d: LayoutDraft): DuBasis {
+  const n = (s: string | undefined) => (s == null || s.trim() === '' ? undefined : Number(s))
+  const c = d.du.compute
+  return d.du_it_mw.trim() !== '' ? { duItMw: Number(d.du_it_mw) } : { computeCount: n(c?.count), computeMva: n(c?.mva) }
 }
 
 /** A whole number of units from 1 to the cap, or blank (derived). */
@@ -130,7 +158,7 @@ const classBody = (d: ClassDraft) => ({
 
 /** The PUT body's `layout`, built from spec fields only: never a resolved count,
  *  a demand or a source word (GK A (54) S4 a). */
-export function layoutBody(d: LayoutDraft): LayoutSpec | Record<string, unknown> {
+export function layoutBody(d: LayoutDraft): Record<string, unknown> {
   const body: Record<string, unknown> = {
     feeder: { length_km: Number(d.feeder_km) },
     classes: Object.fromEntries(Object.entries(d.du).map(([k, c]) => [k, classBody(c as ClassDraft)])),
@@ -166,7 +194,7 @@ export function layoutErrors(d: LayoutDraft): string[] {
   if (!(num(d.feeder_km) > 0)) e.push('Feeder length (km): enter a number above 0.')
   const shares = [num(d.core_share), num(d.chiller_share), num(d.mech_share)]
   if (shares.some(s => !(s >= 0 && s <= 100))) e.push('Shares: each is a percentage from 0 to 100.')
-  else if (shares[1] + shares[2] > 100 + LAYOUT.tol) e.push('Chillers share and Mechanical share add up to more than 100 %: support carries the remainder.')
+  else if (shares[1] + shares[2] > 100 + LAYOUT.tol) e.push('Chillers share and Mechanical share add up to more than 100 (%). Lower one of them; support takes what is left.')
   return e
 }
 

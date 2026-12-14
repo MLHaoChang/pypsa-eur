@@ -103,6 +103,23 @@ def test_each_suggested_n_is_what_the_backend_derives(case):
         )
 
 
+@pytest.mark.parametrize("case", _parity()["basis_cases"], ids=lambda c: json.dumps(c["basis"]))
+def test_each_suggested_n_on_an_edited_layout_is_what_the_backend_derives(case):
+    b = case["basis"]
+    if "duItMw" in b:
+        spec = S.DcLayoutSpec(du_it_mw=b["duItMw"])
+    else:
+        compute = {"mva": b.get("computeMva", 4.0), "lv_kv": 0.48, "z_pct": 6.0}
+        if "computeCount" in b:
+            compute["count"] = b["computeCount"]
+        spec = S.DcLayoutSpec(classes={"compute": compute, "support": {}})
+    if case["du_count"] is None:
+        with pytest.raises(L.DcLayoutError, match="more than 99"):
+            L.du_count(spec, case["it_mw"])
+    else:
+        assert L.du_count(spec, case["it_mw"])[0] == case["du_count"]
+
+
 def _editor_payload(stored: dict) -> dict:
     """What `layoutBody(layoutDraft(stored))` sends for an unedited layout
     (dcLayout.ts; dcLayout.test.ts pins the same shape): spec fields, with a
@@ -179,10 +196,12 @@ def test_remove_from_the_editor_drops_the_spec_and_the_resolved_block(client, ma
     [({}, 5, "compute group"), ({"du_count": 7}, 7, "entered")],
     ids=["derived", "entered"],
 )
+@pytest.mark.parametrize("tid", ["eh_datacenter", "eh_datacenter_staged"])
 def test_create_posts_the_forms_layout_body(
-    client, tmp_path, monkeypatch, tmp_projects_dir, project_row, body, n, source
+    client, tmp_path, monkeypatch, tmp_projects_dir, project_row, body, n, source, tid
 ):
-    name = _make(client, tmp_path, monkeypatch, "eh_datacenter", "dc_s4c", {"layout": body})
+    # Both templates size on the build-out IT load, 36 MW (owner C5).
+    name = _make(client, tmp_path, monkeypatch, tid, "dc_s4c", {"layout": body})
     block = _marker(client, name)
     assert (block["layout"]["du_count"], block["layout"]["du_count_source"]) == (n, source)
     assert block["spec"]["layout"]["du_count"] == body.get("du_count")
