@@ -267,7 +267,7 @@ function FrontTable({ record, rows, showUse, onUse, useDisabled, pendingIndex, t
 }
 
 /** The front of one or two records, with the source switch when both exist. */
-export function FrontView({ front, eh, testId, runStudy, readOnly = false, guidedBackLabel }: {
+export function FrontView({ front, eh, testId, runStudy, readOnly = false, guidedBackLabel, defaultSource }: {
   front: FrontRecord | null
   eh: FrontRecord | null
   testId: string
@@ -277,11 +277,13 @@ export function FrontView({ front, eh, testId, runStudy, readOnly = false, guide
   runStudy?: { label: string; onClick: () => void }
   /** Guided (DC COH 11): the island fix links open Expert, the Back pill naming this view. */
   guidedBackLabel?: string
+  /** Which record shows first when both exist (the Guided tile: its own study's, DC COH 11). */
+  defaultSource?: FrontSource
 }) {
   const project = useUIStore(s => s.currentProject)
   const requestRunSolve = useUIStore(s => s.requestRunSolve)
   const qc = useQueryClient()
-  const [picked, setPicked] = useState<FrontSource | null>(null)
+  const [picked, setPicked] = useState<FrontSource | null>(defaultSource ?? null)
   const [refusal, setRefusal] = useState<(Refusal & { index: number }) | null>(null)
   const record = pickSource(front, eh, picked)
   const keys = frontKeys(project)

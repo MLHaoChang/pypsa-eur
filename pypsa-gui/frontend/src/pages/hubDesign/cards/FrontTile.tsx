@@ -87,7 +87,7 @@ export function FrontTile() {
         // Read-only (plan GO): a design is chosen in Expert, through the engineering detail.
         // Its out-of-date line has no button of its own: the tile's "Run the front again" sits below it.
         <FrontView front={front} eh={eh} testId="hub-front-view" readOnly
-          guidedBackLabel={FRONT_TILE_TITLE} />
+          guidedBackLabel={FRONT_TILE_TITLE} defaultSource="eh_study" />
       ) : (
         <p className="text-[11px] text-muted" data-testid="hub-front-not-run">
           Not run yet: the front re-optimises the design at several reliability levels, so you can pick one.

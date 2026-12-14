@@ -161,6 +161,13 @@ describe('Guided front tile', () => {
     expect(ui.flowReturn?.label).toBe('Cost, reliability and CO₂ front')
   })
 
+  it("shows the tile's own study's front first when Expert's record exists too", async () => {
+    vi.mocked(frontApi.get).mockResolvedValue({ ...refused(false), source: 'front', applicable: true })
+    vi.mocked(frontApi.getEh).mockResolvedValue(refused(true))
+    render(wrap(<FrontTile />))
+    await waitFor(() => expect(screen.getByTestId('hub-front-view').getAttribute('data-source')).toBe('eh_study'))
+  })
+
   it('a record without Guided words falls back to the engine text, with no link', async () => {
     vi.mocked(frontApi.getEh).mockResolvedValue(refused(false))
     render(wrap(<FrontTile />))
