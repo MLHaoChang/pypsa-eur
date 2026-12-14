@@ -3,6 +3,7 @@
 """DC COH 06 (GK B C3): a viewer cannot confirm the site location, and so cannot
 move the anchor or the buses. The rule is `PUT /api/projects/{name}/site-anchor`
 in services/_project_write_rules.py."""
+
 # ruff: noqa: F811 -- imported pytest fixtures
 from __future__ import annotations
 
@@ -20,7 +21,12 @@ def test_a_viewer_is_refused_and_neither_the_anchor_nor_the_buses_move(world, as
     r = viewer.put(
         f"{base}/site-anchor",
         json={
-            "anchor": {"lat": 52.52, "lng": 13.4, "source": "manual", "confirmed": True},
+            "anchor": {
+                "lat": 52.52,
+                "lng": 13.4,
+                "source": "manual",
+                "confirmed": True,
+            },
             "expected_revision": doc.json()["revision"],
         },
     )
