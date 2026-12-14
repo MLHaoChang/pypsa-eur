@@ -244,3 +244,80 @@ def test_confirming_the_site_anchor_rederives_the_ambient(
     assert spec["site_latitude"] == 24.7
     assert spec["ambient_annual_mean_c"] == 12.0  # entered: kept
     assert _marker(client, name)["ambient"]["peak_pue"] != old
+
+
+def _confirm_at(client, name, lat, lng):
+    rev = client.get(f"/api/projects/{name}/site-anchor").json()["revision"]
+    return client.put(
+        f"/api/projects/{name}/site-anchor",
+        json={
+            "anchor": {"lat": lat, "lng": lng, "source": "manual", "confirmed": True},
+            "expected_revision": rev,
+        },
+    )
+
+
+def test_confirming_the_anchor_skips_the_ambient_when_the_series_were_hand_edited(
+    client, tmp_path, monkeypatch, tmp_projects_dir, project_row, session_ctx
+):
+    name = _make(
+        client,
+        tmp_path,
+        monkeypatch,
+        "eh_datacenter",
+        "dc_amb_h",
+        {"site_latitude": 52.0},
+    )
+    ctx = session_ctx(client)
+    ctx.network.loads_t.p_set["it_load"] = ctx.network.loads_t.p_set["it_load"] * 0.5
+    r = _confirm_at(client, name, 24.7, 46.7)
+    assert r.status_code == 200, r.text
+    assert r.json()["site_location"]["ambient"] == "skipped"
+    assert _marker(client, name)["spec"]["site_latitude"] == 52.0
+
+
+def test_confirming_the_anchor_skips_the_ambient_while_a_study_runs(
+    client, tmp_path, monkeypatch, tmp_projects_dir, project_row, session_ctx
+):
+    from fastapi import HTTPException
+
+    from services.pypsa_service import PyPSAService
+
+    name = _make(
+        client,
+        tmp_path,
+        monkeypatch,
+        "eh_datacenter",
+        "dc_amb_s",
+        {"site_latitude": 52.0},
+    )
+
+    def busy(*a, **k):
+        raise HTTPException(409, {"error_kind": "study_running"})
+
+    monkeypatch.setattr(
+        PyPSAService,
+        "refuse_if_study_running",
+        classmethod(lambda cls, *a, **k: busy()),
+    )
+    r = _confirm_at(client, name, 24.7, 46.7)
+    assert r.status_code == 200, r.text
+    assert r.json()["site_location"]["ambient"] == "skipped"
+    assert _marker(client, name)["spec"]["site_latitude"] == 52.0
+
+
+def test_confirming_the_anchor_reports_the_ambient_updated_with_literal_values(
+    client, tmp_path, monkeypatch, tmp_projects_dir, project_row, session_ctx
+):
+    name = _make(
+        client,
+        tmp_path,
+        monkeypatch,
+        "eh_datacenter",
+        "dc_amb_u",
+        {"site_latitude": 52.0},
+    )
+    r = _confirm_at(client, name, 24.7, 46.7)
+    assert r.json()["site_location"]["ambient"] == "updated"
+    spec = _marker(client, name)["spec"]
+    assert spec["site_latitude"] == 24.7 and spec["ambient_annual_mean_c"] == 27.0

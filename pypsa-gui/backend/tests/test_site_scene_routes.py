@@ -69,7 +69,9 @@ def test_a_saved_project_has_no_anchor_yet(client, geo):
 def test_anchor_put_is_compare_and_swap(client, geo):
     r = client.put("/api/projects/geo/site-anchor", json={"anchor": ANCHOR, "expected_revision": 0})
     assert r.status_code == 200, r.text
-    assert r.json() == {"version": 1, "revision": 1, "anchor": {**ANCHOR, "lat": 48.14, "lng": 11.58}}
+    body = r.json()
+    assert body.pop("site_location")["anchor"] == "saved"
+    assert body == {"version": 1, "revision": 1, "anchor": {**ANCHOR, "lat": 48.14, "lng": 11.58}}
     stale = client.put("/api/projects/geo/site-anchor", json={"anchor": ANCHOR, "expected_revision": 0})
     assert stale.status_code == 409
     assert stale.json()["detail"]["error_kind"] == "revision_conflict"
