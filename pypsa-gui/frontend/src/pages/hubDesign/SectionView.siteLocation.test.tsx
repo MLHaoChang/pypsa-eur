@@ -1,10 +1,11 @@
 // DC COH 06: the site-location blocker names "Site location", and its Guided
-// "Open here ›" shows the field in the Project & site card, with no drawer over it.
+// "Open here ›" opens the site-coordinate field itself (the site_anchor drawer), not the bus drawer over it.
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import type { FlowSection } from '../../api/flow'
 import { useUIStore } from '../../store/uiStore'
+import { SITE_ANCHOR_TARGET } from '../../layout/flowNavigation'
 import { SectionView } from './SectionView'
 
 const row = {
@@ -29,13 +30,12 @@ describe('the site-location blocker row', () => {
     expect(text).not.toContain('Bus')
     expect(text).not.toContain('Longitude')
   })
-  it('Guided: Open here shows the card and requests the field, with no drawer open', () => {
+  it('Guided: Open here opens the site-coordinate field, not the bus drawer', () => {
     useUIStore.setState({ uiMode: 'guided', fieldDrawer: { section: 'project', panel: 'overview', component: 'Bus', entity: 'b', field: 'x' } })
     render(<QueryClientProvider client={new QueryClient()}><SectionView id="project" /></QueryClientProvider>)
     fireEvent.click(screen.getByTestId('section-item-open'))
     const ui = useUIStore.getState()
-    expect(ui.fieldDrawer).toBeNull()
-    expect(ui.activeSection).toBe('project')
+    expect(ui.fieldDrawer).toEqual(SITE_ANCHOR_TARGET)
     expect(ui.siteAnchorRequest).toBe(true)
   })
 })

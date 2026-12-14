@@ -16,13 +16,12 @@ const inSite3D = (uiMode: 'guided' | 'expert') => useUIStore.setState({
 describe('Back to Site 3D', () => {
   beforeEach(() => inSite3D('guided'))
 
-  it('Guided: the coordinate field opens in its own card (no drawer over it), and Back restores Site, part and selection', () => {
+  it('Guided: the coordinate field opens in place, and Back restores Site, part and selection', () => {
     render(<FlowReturnButton />)
     act(() => openSiteAnchor({ fromSite3D: true }))
     const ui = useUIStore.getState()
     expect(ui.uiMode).toBe('guided')
-    expect(ui.fieldDrawer).toBeNull()
-    expect(ui.activeSection).toBe('project')
+    expect(ui.fieldDrawer).toEqual(SITE_ANCHOR_TARGET)
     expect(ui.siteAnchorRequest).toBe(true)
     expect(screen.getByTestId('flow-return').textContent).toContain('Back to Site 3D')
     act(() => useUIStore.setState({ activeSiteId: 'other', sitePart: 'map', sitePartSelection: null, canvasView: 'satellite' }))
