@@ -3,7 +3,7 @@
 
 # 22 test_model_import_preview_read fails under random test order
 
-Status: ready-for-agent
+Status: done
 Model: claude-sonnet-5-5
 Review: GK B
 Size: S

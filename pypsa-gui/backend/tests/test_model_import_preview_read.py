@@ -30,6 +30,14 @@ UNKNOWN = {
 }
 
 
+@pytest.fixture(autouse=True)
+def _own_preview_store(tmp_path, monkeypatch):
+    """Previews are keyed by content sha under the session-wide projects root, so an
+    earlier test (in this or another file) that previewed the same file leaves an entry
+    that makes "the tool answers unknown" false. Each test here gets an empty store."""
+    monkeypatch.setattr(previews, "root", lambda: tmp_path / "previews")
+
+
 def _read(client, sha):
     return client.get(f"/api/model-import/preview/{sha}")
 
