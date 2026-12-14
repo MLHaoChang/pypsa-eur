@@ -470,6 +470,20 @@ REPORT_JOB_TOOLS = frozenset(
         "generate_study_report",
     }
 )
+# AA 43b: the project-lifecycle tools that write the project store (registry
+# rows, project folder files), read back from it
+# (harness.project_lifecycle_readback).
+PROJECT_LIFECYCLE_TOOLS = frozenset(
+    {
+        "update_project_layout",
+        "update_project_settings",
+        "update_project_scenario_metadata",
+        "rename_project",
+        "delete_project",
+        "create_project_snapshot",
+        "delete_project_snapshot",
+    }
+)
 # AA 43 slice 1: the solve-queue tools, read back from the queue's memory and
 # its persisted rows (harness.solve_queue_readback).
 SOLVE_QUEUE_TOOLS = frozenset(
@@ -556,6 +570,7 @@ WRITE_TOOLS = (
     | GRID_CODE_TOOLS
     | GRIDSPINE_TOOLS
     | CAMPUS_JOB_TOOLS
+    | PROJECT_LIFECYCLE_TOOLS
 )
 _MAX_PATHS = 5
 
@@ -673,6 +688,10 @@ def note_write(tool: str, args: dict) -> dict | None:
         from harness import report_jobs_readback
 
         return report_jobs_readback.note(tool, args)
+    if tool in PROJECT_LIFECYCLE_TOOLS:
+        from harness import project_lifecycle_readback
+
+        return project_lifecycle_readback.note(tool, args)
     if tool in SOLVE_QUEUE_TOOLS:
         from harness import solve_queue_readback
 
@@ -1340,6 +1359,10 @@ def project_raised(note: dict | None) -> dict | None:
         from harness import report_jobs_readback
 
         return {"version": VERSION, **report_jobs_readback.project_raised(note)}
+    if tool in PROJECT_LIFECYCLE_TOOLS:
+        from harness import project_lifecycle_readback
+
+        return {"version": VERSION, **project_lifecycle_readback.project_raised(note)}
     if tool in SOLVE_QUEUE_TOOLS:
         from harness import solve_queue_readback
 
@@ -1401,6 +1424,10 @@ def project_write(note: dict | None, result=None) -> dict:
         from harness import report_jobs_readback
 
         return {"version": VERSION, **report_jobs_readback.project(note)}
+    if note and note.get("tool") in PROJECT_LIFECYCLE_TOOLS:
+        from harness import project_lifecycle_readback
+
+        return {"version": VERSION, **project_lifecycle_readback.project(note)}
     if note and note.get("tool") in SOLVE_QUEUE_TOOLS:
         from harness import solve_queue_readback
 
