@@ -37,9 +37,10 @@ import yaml
 # gridspine still loads the router, and ``for_project`` answers 503.
 try:
     from gridspine.drivers import campus_study as cs
+    from gridspine.producers.campus import LAYOUT_CLASS_TAG
     from gridspine.templates.campus_assets import load_asset_library, value
 except ImportError:  # pragma: no cover - build-shape branch
-    cs = load_asset_library = value = None
+    cs = load_asset_library = value = LAYOUT_CLASS_TAG = None
 
 COLUMNS = [
     "kind",
@@ -222,6 +223,111 @@ def _row(**kw) -> dict:
     return {c: kw.get(c) for c in COLUMNS}
 
 
+def _worst(measure, **kw) -> dict:
+    """A row with the measure its fold picks the worst member by (the required
+    unit MVA of a transformer, the utilisation of a cable); ``build`` drops it."""
+    return {**_row(**kw), "_worst": measure}
+
+
+def _du_pattern() -> re.Pattern:
+    """A deployment unit's transformer (``DU01_CMP1_T``) or feeder
+    (``DU01_FDR``), from the draft's own class tags (DC 14 S2)."""
+    tags = "|".join(re.escape(t) for t in LAYOUT_CLASS_TAG.values())
+    return re.compile(rf"^DU(\d\d)_(?:({tags})(\d+)_T|FDR)$")
+
+
+def _span(numbers: list[str]) -> str:
+    """``DU01–DU08`` for a run of units, else each one."""
+    ints = sorted(int(x) for x in numbers)
+    if len(ints) > 1 and ints == list(range(ints[0], ints[-1] + 1)):
+        return f"DU{ints[0]:02d}–DU{ints[-1]:02d}"
+    return ", ".join(f"DU{i:02d}" for i in ints)
+
+
+def _folded(members: list[tuple[dict, str, str | None]], cls: str | None) -> dict:
+    """One row for identical DU rows (DC 14 S3, GK A (54) 4): the governing
+    criterion of the worst member, every member's flags (each once, in name
+    order, joined as the engine joins them), quantity and capex summed (unknown when any member's is), the member names in
+    ``members`` (outside ``COLUMNS``)."""
+    members = sorted(members, key=lambda m: m[0]["asset"])
+    rows = [m[0] for m in members]
+    dus = sorted({m[1] for m in members})
+    ks = sorted({m[2] for m in members if m[2] is not None})
+    if cls is None:
+        what = "feeders"
+    elif len(rows) == len(dus) * len(ks):
+        what = f"{cls} transformers · {len(ks)} per unit"  # UX (49): Qty has the total
+    else:
+        what = f"{cls} transformers · {len(rows)} in all"
+    worst = max(rows, key=lambda r: -math.inf if r["_worst"] is None else r["_worst"])
+
+    def total(key):
+        vals = [r[key] for r in rows]
+        return None if any(v is None for v in vals) else sum(vals)
+
+    return {
+        **rows[0],
+        "asset": f"{_span(dus)} {what}",
+        "location": f"Each unit: {rows[0]['location'].replace(' / ', ' · ')}"
+        if rows[0]["location"]
+        else None,
+        "quantity": total("quantity"),
+        "capex_eur": total("capex_eur"),
+        "governing": worst["governing"],
+        "flag": "; ".join(dict.fromkeys(f for r in rows for f in flags_of(r["flag"])))
+        or None,
+        "_worst": worst["_worst"],
+        "members": [r["asset"] for r in rows],
+    }
+
+
+def _fold(rows: list) -> list:
+    """The deployment units' identical transformer and feeder rows as one row
+    each: same kind, class, rating, unit, per-unit quantity, source, declared
+    rating, library entry and whether it was measured. A member that differs stays its own row, never averaged;
+    every other row is untouched, in place."""
+    cls_of = {t: c for c, t in LAYOUT_CLASS_TAG.items()}
+    pattern = _du_pattern()
+    out: list = []
+    groups: dict[tuple, list] = {}
+    for r in rows:
+        m = (
+            pattern.match(r["asset"] or "")
+            if r["kind"] in ("transformer", "cable")
+            else None
+        )
+        if m is None:
+            out.append(r)
+            continue
+        du, tag, k = m.groups()
+        key = (
+            r["kind"],
+            tag,
+            r["rating"],
+            r["unit"],
+            r["quantity"],
+            r["source"],
+            r["declared_rating"],
+            r["declared_unit"],
+            r["library_id"],
+            # A member with no measure is not evaluated: it never folds into
+            # measured members, whose governing criterion would speak for it.
+            r["_worst"] is None,
+        )
+        if key not in groups:
+            groups[key] = []
+            out.append(key)
+        groups[key].append((r, du, k))
+    return [
+        item
+        if isinstance(item, dict)
+        else groups[item][0][0]
+        if len(groups[item]) == 1
+        else _folded(groups[item], cls_of.get(item[1]))
+        for item in out
+    ]
+
+
 def _tagged(field):
     return _num(value(field)) if isinstance(field, dict) else _num(field)
 
@@ -279,7 +385,8 @@ def _transformers(run: Path, spec: dict, lib: dict) -> list:
         ]
         declared = _num(r.unit_rating_mva)
         rows.append(
-            _row(
+            _worst(
+                _num(r.required_unit_mva),
                 kind="transformer",
                 asset=_text(r.group),
                 location=f"{t.get('hv_bus', '?')} / {t.get('lv_bus', '?')}"
@@ -512,7 +619,8 @@ def _cables(run: Path) -> list:
         runs = _num(r.runs) if chosen else _num(r.declared_runs)
         declared = _num(r.declared_i_ka)
         rows.append(
-            _row(
+            _worst(
+                _num(r.utilisation) if chosen else None,
                 kind="cable",
                 asset=_text(r.cable),
                 location=f"{r.from_bus} - {r.to_bus}, {_fmt(r.length_km, 'g', ' km')}",
@@ -568,10 +676,14 @@ def _filters() -> list:
     ]
 
 
-def build(run_dir, library_path=None) -> dict:
+def build(run_dir, library_path=None, *, expand: bool = False) -> dict:
     """The schedule of the study in ``run_dir`` (module docstring). A run
     from before ratings existed has no switchgear or cable rows; its
-    ``missing`` names what to re-run."""
+    ``missing`` names what to re-run. A run drafted from a DC 14 layout (its
+    ``dc_layout.LAYOUT_USED_FILE``) folds the deployment units' identical
+    rows (``_fold``) unless ``expand``; any other run is never folded."""
+    from services.dc_layout import LAYOUT_USED_FILE
+
     run = Path(run_dir)
     spec = yaml.safe_load((run / cs.CAMPUS_YAML).read_text())["campus"]
     kept = run / RATINGS_LIBRARY_FILE
@@ -585,6 +697,10 @@ def build(run_dir, library_path=None) -> dict:
     else:
         missing.append("switchgear and cable ratings: run the DC Grid study again")
     rows += _units(spec)
+    if not expand and (run / LAYOUT_USED_FILE).is_file():
+        rows = _fold(rows)
+    for r in rows:
+        r.pop("_worst", None)
     rows.sort(key=lambda r: KINDS.index(r["kind"]))
     assumptions = _assumptions(run)
     if assumptions:
@@ -629,7 +745,9 @@ _HEAD = {
 
 
 def to_xlsx(schedule: dict) -> bytes:
-    """Two sheets: ``Schedule`` (the rows, in order) and ``Assumptions``."""
+    """Two sheets: ``Schedule`` (the rows, in order) and ``Assumptions``. The
+    rows are the schedule's own, so a DC 14 layout run's are folded; each
+    folded asset names its unit span."""
     buf = io.BytesIO()
     with pd.ExcelWriter(buf, engine="openpyxl") as xw:
         pd.DataFrame(schedule["rows"], columns=COLUMNS).assign(

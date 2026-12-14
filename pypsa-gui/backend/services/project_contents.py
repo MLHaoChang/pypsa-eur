@@ -141,6 +141,10 @@ TABLE: tuple[Entry, ...] = (
         _f(f"campus_electrical/{p}", {BUNDLE}, "campus electrical study", group=CAMPUS)
         for p in (
             "campus_input.yaml",
+            # DC 14 S3: the layout the campus file was drafted from, and the
+            # one the run took (the layout pin; ``dc_layout``).
+            "dc_layout_drafted.json",
+            "run/dc_layout_used.json",
             "campus_assets.yaml",
             "run/campus_assets_used.yaml",
             "run/campus_investment.csv",

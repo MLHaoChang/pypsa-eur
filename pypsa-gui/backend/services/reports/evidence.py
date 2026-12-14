@@ -1124,7 +1124,7 @@ def _chapter_tables(sections: dict[str, EvidenceSection]) -> dict[str, EvidenceT
         out.update(C.island_tables(isl.payload, f"/sections/{C.ISLAND}/payload"))
     gr = sections.get(C.GRID_READINESS)
     if gr is not None and gr.status == "ok" and gr.payload:
-        out[C.GRID_READINESS] = C.grid_readiness_table(gr.payload, f"/sections/{C.GRID_READINESS}/payload")
+        out.update(C.grid_readiness_tables(gr.payload, f"/sections/{C.GRID_READINESS}/payload"))
     risk = sections.get(C.GRID_RISK)
     if risk is not None and risk.status == "ok" and risk.payload:
         out[C.GRID_RISK] = C.grid_risk_table(risk.payload, f"/sections/{C.GRID_RISK}/payload")
