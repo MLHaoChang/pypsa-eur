@@ -19,7 +19,8 @@ router's own pure helpers, taken before the call):
   rewritten (its stamp moved).
 - ``update_project_settings``: every requested key of the ``settings`` table in
   ``metadata.json`` holds the value the router's own request model gives it
-  (``null`` = the key is gone). Other keys are not judged. A rewrite that left
+  (``null`` = the key is gone). Other keys are not compared with the request, but
+a non-finite number in any stored key reads uncertain. A rewrite that left
   the table as it was reads completed only when the file's stamp moved.
 - ``update_project_scenario_metadata``: the registry row holds the description
   and category the router's helpers make of the request (stripped, ``null``
@@ -71,7 +72,9 @@ authority. A settings or layout write is judged by the file, not by what the
 open network shows. A snapshot's ``network.nc`` is compared with the project's
 file at read time, so a save between the call and the read reads uncertain. A
 non-dict layout reads not completed (the route takes an object). Directory
-removal is judged by the entry, not by every file under it. The registry is read
+removal is judged by the entry, not by every file under it. A project deleted and
+re-created under the same name in the same call reads partial/not_all_removed (safe,
+not a precise reason). The registry is read
 through a fresh database session per call.
 """
 
@@ -288,22 +291,25 @@ def _snapshots(directory) -> dict:
                 continue
             if not child.resolve().is_relative_to(root.resolve()):
                 continue
-        except OSError:
+            meta = _json_file(child / "snapshot.json")
+            value = meta.get("value")
+            if meta["state"] == "absent":
+                out[child.name] = {"state": "incomplete"}
+            elif meta["state"] != "ok" or not isinstance(value, dict):
+                out[child.name] = {"state": "unreadable"}
+            else:
+                out[child.name] = {
+                    "state": "ok",
+                    "label": value.get("label"),
+                    "message": value.get("message"),
+                    "manifest": _exists(child / "capture_manifest.json"),
+                }
+        except Exception:
+            # One poisoned entry (OSError, RecursionError from nested JSON, ...)
+            # must not hide the others: it reads unreadable, and only a verdict
+            # that depends on it is uncertain.
+            logger.warning("snapshot entry %s unreadable", child.name, exc_info=True)
             out[child.name] = {"state": "unreadable"}
-            continue
-        meta = _json_file(child / "snapshot.json")
-        value = meta.get("value")
-        if meta["state"] == "absent":
-            out[child.name] = {"state": "incomplete"}
-        elif meta["state"] != "ok" or not isinstance(value, dict):
-            out[child.name] = {"state": "unreadable"}
-        else:
-            out[child.name] = {
-                "state": "ok",
-                "label": value.get("label"),
-                "message": value.get("message"),
-                "manifest": _exists(child / "capture_manifest.json"),
-            }
     return out
 
 

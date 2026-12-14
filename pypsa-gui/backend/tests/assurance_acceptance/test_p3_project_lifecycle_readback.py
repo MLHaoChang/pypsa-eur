@@ -1081,3 +1081,49 @@ def test_project_raised_names_a_note_or_read_that_failed(alpha, monkeypatch):
         raising=False,
     )
     assert _got(pl.project_raised(note)) == ("uncertain", "readback_failed")
+
+
+# ── one unrelated poisoned snapshot never decides the verdict ───────────────
+
+
+def _poison(name, kind, monkeypatch):
+    bad = _dir(name) / "snapshots" / "2020-01-01T00-00-00-other"
+    bad.mkdir(parents=True)
+    if kind == "directory":
+        (bad / "snapshot.json").mkdir()
+    elif kind == "nested":
+        (bad / "snapshot.json").write_text("[" * 200000 + "]" * 200000)
+    else:
+        (bad / "snapshot.json").write_text("{}")
+        real = pl._json_file
+
+        def boom(path):
+            if "2020-01-01T00-00-00-other" in str(path):
+                raise OSError(5, "I/O error")
+            return real(path)
+
+        monkeypatch.setattr(pl, "_json_file", boom)
+    return bad
+
+
+@pytest.mark.parametrize("kind", ["directory", "nested", "oserror"])
+def test_an_unrelated_poisoned_snapshot_does_not_spoil_a_create(
+    alpha, kind, monkeypatch, caplog
+):
+    _poison("Alpha", kind, monkeypatch)
+    with caplog.at_level("WARNING", logger=pl.logger.name):
+        verdict = _go("create_project_snapshot", {"name": "Alpha", "label": "x"})
+    assert _got(verdict) == ("completed", None)
+    records = [r for r in caplog.records if r.name == pl.logger.name]
+    # one per walk of the folder: the note's and the read's
+    assert len(records) == 2 and all(r.exc_info for r in records)
+
+
+@pytest.mark.parametrize("kind", ["directory", "nested", "oserror"])
+def test_an_unrelated_poisoned_snapshot_does_not_spoil_a_delete(
+    snap, kind, monkeypatch
+):
+    _poison("Alpha", kind, monkeypatch)
+    assert _got(
+        _go("delete_project_snapshot", {"name": "Alpha", "snapshot_id": snap})
+    ) == ("completed", None)
