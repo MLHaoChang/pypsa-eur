@@ -495,6 +495,8 @@ def _right_columns(table_id: str, columns: list[str]) -> list[int]:
         return [1]
     if table_id == C.GRID_READINESS:
         return [i for i, c in enumerate(columns) if c in ("Limit", "Project", "After battery/UPS")]
+    if table_id in (C.CAMPUS_LAYOUT, C.CAMPUS_LAYOUT_PHASES):   # DC 14 S3: unit and class stay left
+        return [i for i, c in enumerate(columns) if c not in ("Unit", "Class", "Period")]
     return []
 
 

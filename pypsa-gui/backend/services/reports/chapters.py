@@ -365,17 +365,18 @@ def grid_readiness_tables(payload: dict, source_path: str) -> dict:
         columns=["Unit", "Class", "Transformers", "LV", "Peak", "Loading"],
         rows=[[LAYOUT_UNIT_WORDS.get(r["unit"], str(r["unit"])),
                LAYOUT_CLASS_WORDS.get(r["class"], str(r["class"])),
-               f"{r['count']} × {r['mva']:g} MVA", f"{r['lv_kv']:g} kV",
-               f"{r['peak_mw']:.3f} MW", f"{r['loading_pct']:.1f} %"] for r in lay["rows"]],
-        caption=f"Campus layout: {lay['du_count']} deployment units and a core unit "
+               f"{r['count']} × {r['mva']:g}{_NBSP}MVA", f"{r['lv_kv']:g}{_NBSP}kV",
+               f"{r['peak_mw']:.3f}{_NBSP}MW", f"{r['loading_pct']:.1f}{_NBSP}%"]
+              for r in lay["rows"]],
+        caption=f"Campus layout (deployment units, DU): {lay['du_count']} DUs and a core unit "
                 f"(loading is peak over count × MVA × {SIZING_PF:g})",
         source_path=f"{source_path}/campus_layout/rows")
     if isinstance(lay.get("in_service"), list):
         out[CAMPUS_LAYOUT_PHASES] = EvidenceTable(
             table_id=CAMPUS_LAYOUT_PHASES, columns=["Period", "IT", "Deployment units in service"],
-            rows=[[str(p["period"]), f"{p['it_mw']:g} MW", str(p["du_count"])]
+            rows=[[str(p["period"]), f"{p['it_mw']:g}{_NBSP}MW", str(p["du_count"])]
                   for p in lay["in_service"]],
-            caption="Deployment units in service per phase (the campus is studied at build-out)",
+            caption="Deployment units in service per phase",
             source_path=f"{source_path}/campus_layout/in_service")
     return out
 

@@ -121,8 +121,7 @@ STAGED = {
             "count_source": "derived",
         },
     ],
-    "n1_words": "One deployment-unit transformer out of service takes out at most one of the 5 "
-    "units, 1/5 of the IT load. This is a bound, not a Monte Carlo result.",
+    "n1_words": "One DU transformer out of service loses at most 1/5 of the IT load.",
     "in_service": [
         {"period": 2027, "it_mw": 12.0, "du_count": 2},
         {"period": 2030, "it_mw": 24.0, "du_count": 4},
@@ -191,22 +190,23 @@ def test_the_chapter_shows_the_layout_tables_and_sentence():
     assert t.rows[0] == [
         "Each deployment unit",
         "Compute",
-        "2 × 4 MVA",
-        "0.48 kV",
-        "6.899 MW",
-        "90.8 %",
+        "2 × 4 MVA",
+        "0.48 kV",
+        "6.899 MW",
+        "90.8 %",
     ]
     assert t.rows[4][:2] == ["Core unit", "Support"]
     assert t.caption == (
-        "Campus layout: 5 deployment units and a core unit "
+        "Campus layout (deployment units, DU): 5 DUs and a core unit "
         "(loading is peak over count × MVA × 0.95)"
     )
     p = ev.tables[C.CAMPUS_LAYOUT_PHASES]
     assert p.rows == [
-        ["2027", "12 MW", "2"],
-        ["2030", "24 MW", "4"],
-        ["2035", "36 MW", "5"],
+        ["2027", "12 MW", "2"],
+        ["2030", "24 MW", "4"],
+        ["2035", "36 MW", "5"],
     ]
+    assert p.caption == "Deployment units in service per phase"
     assert "Grid readiness — " + STAGED["n1_words"] in ev.required_disclosures
     # Both sit in the grid-readiness chapter, by their source path.
     for tid in (C.CAMPUS_LAYOUT, C.CAMPUS_LAYOUT_PHASES):
@@ -244,3 +244,65 @@ def test_a_no_layout_schedule_keeps_its_json_and_workbook(tmp_path):
     assert hashlib.sha256(cells.encode()).hexdigest() == (
         "9d031a8da8b2f2faf27c514056153da2059ceeef3a162581a38574052ba6a1e0"
     )
+
+
+@pytest.mark.parametrize(
+    "du_it_mw, n",
+    [(4.5, 8), (36 / 7, 7)],  # 36 MW of IT at the template's single phase
+)
+def test_the_one_transformer_out_share_is_the_project_s_own(du_it_mw, n):
+    r = L.report(_block("eh_datacenter", {"layout": {"du_it_mw": du_it_mw}}))
+    assert r["du_count"] == n
+    assert r["n1_words"] == (
+        f"One DU transformer out of service loses at most 1/{n} of the IT load."
+    )
+
+
+def test_the_layout_tables_figures_are_right_aligned_and_words_left():
+    from services.reports import assemble
+
+    cols = ["Unit", "Class", "Transformers", "LV", "Peak", "Loading"]
+    assert assemble._right_columns(C.CAMPUS_LAYOUT, cols) == [2, 3, 4, 5]
+    cols = ["Period", "IT", "Deployment units in service"]
+    assert assemble._right_columns(C.CAMPUS_LAYOUT_PHASES, cols) == [1, 2]
+
+
+def _card(tmp_path, body):
+    """The scorecard of the DC template with ``body``'s ``dc_load`` marker."""
+    tid = "eh_datacenter_staged"
+    n = T.BUILDERS[tid]()
+    T.write_sidecars(tmp_path, tid)
+    meta = json.loads((tmp_path / "eh_template.json").read_text())
+    meta["dc_load"] = _block(tid, body)
+    (tmp_path / "eh_template.json").write_text(json.dumps(meta))
+    return G.grid_readiness(tmp_path, n, "eu_rfg_dcc_ce")
+
+
+def test_a_no_layout_scorecard_has_no_layout_key(tmp_path):
+    assert "dc_layout" not in _card(tmp_path, {})
+
+
+def test_the_layout_reaches_the_docx_through_the_scorecard(tmp_path):
+    import docx
+
+    from services.reports import assemble, docx_writer
+
+    card = _card(tmp_path, {"layout": {}})
+    assert card["dc_layout"] == STAGED
+    ev = _collect(grid_readiness=card)
+    doc = assemble.evidence_only_document(ev, title="t", report_id="r", figure_pngs={})
+    sec = next(s for s in doc.sections if s.section_id == C.GRID_READINESS)
+    ids = [getattr(b, "table_id", None) for b in sec.blocks]
+    assert (
+        ids.index(C.GRID_READINESS)
+        < ids.index(C.CAMPUS_LAYOUT)
+        < ids.index(C.CAMPUS_LAYOUT_PHASES)
+    )
+    out = docx.Document(
+        io.BytesIO(docx_writer.render_document_docx(doc, figure_bytes={}))
+    )
+    cells = [c.text for t in out.tables for row in t.rows for c in row.cells]
+    assert "2 × 4 MVA" in cells and "Each deployment unit" in cells
+    text = "\n".join(p.text for p in out.paragraphs)
+    assert "Campus layout (deployment units, DU): 5 DUs and a core unit" in text
+    assert "One DU transformer out of service loses at most 1/5 of the IT load." in text

@@ -48,3 +48,12 @@ tests/test_chat_tools_campus_island.py  PASS  9p 0f  12s
 tests/test_chat_tools_campus_gfm_settings.py  PASS  8p 0f  14s
 tests/test_connection_per_period.py  PASS  3p 0f  12s
 tests/test_campus_voltage_stability_stage.py  PASS  5p 0f  106s
+tests/test_class_b_delta_eue_basis.py  PASS  13p 0f  45s
+tests/test_campus_scan_and_grid_code_since_run.py  PASS  22p 0f  263s
+tests/test_campus_judgment.py  PASS  40p 0f  621s
+tests/test_dc_architecture.py  PASS  51p 0f  61s
+tests/test_dc_cooling_plant_readers.py  PASS  25p 0f  37s
+tests/test_control_strategy_rerun.py  PASS  11p 0f  141s
+tests/test_dc_layout.py  PASS  80p 0f  55s
+tests/test_campus_electrical_service.py  PASS  135p 0f  1099s
+tests/test_dc_layout_readers.py  FAIL  24p 1f  33s

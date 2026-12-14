@@ -255,11 +255,11 @@ def _folded(members: list[tuple[dict, str, str | None]], cls: str | None) -> dic
     dus = sorted({m[1] for m in members})
     ks = sorted({m[2] for m in members if m[2] is not None})
     if cls is None:
-        what = f"feeders ({len(rows)})"
+        what = "feeders"
     elif len(rows) == len(dus) * len(ks):
-        what = f"{cls} transformers ({len(dus)} × {len(ks)})"
+        what = f"{cls} transformers · {len(ks)} per unit"  # UX (49): Qty has the total
     else:
-        what = f"{cls} transformers ({len(rows)})"
+        what = f"{cls} transformers · {len(rows)} in all"
     worst = max(rows, key=lambda r: -math.inf if r["_worst"] is None else r["_worst"])
 
     def total(key):
@@ -269,7 +269,7 @@ def _folded(members: list[tuple[dict, str, str | None]], cls: str | None) -> dic
     return {
         **rows[0],
         "asset": f"{_span(dus)} {what}",
-        "location": f"each unit: {rows[0]['location']}"
+        "location": f"Each unit: {rows[0]['location'].replace(' / ', ' · ')}"
         if rows[0]["location"]
         else None,
         "quantity": total("quantity"),

@@ -504,9 +504,7 @@ def report(block) -> dict | None:
         "du_count_source": resolved.get("du_count_source"),
         "rows": rows,
         "n1_words": (
-            f"One deployment-unit transformer out of service takes out at most one "
-            f"of the {n} units, 1/{n} of the IT load. This is a bound, not a "
-            "Monte Carlo result."
+            f"One DU transformer out of service loses at most 1/{n} of the IT load."
         ),
     }
     if len(phases) > 1:

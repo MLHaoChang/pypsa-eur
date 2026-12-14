@@ -343,3 +343,27 @@ Conditions:
 8. `layout` removal: pop the resolved `layout` key on removal, with a test that `null` drops both. A layout-only patch makes no undo step and no revision bump, and leaves network.nc bytes and `_network_input_fingerprint` unchanged, each asserted on its own.
 9. Constants: import SIZING_PF (0.95) and TOL, never retype them. Boundary tests pin the literal (GK A (33)). in_service gives exactly N at build-out, with an exact-multiple boundary case.
 10. Split: if the PR goes over 1,500 lines, name the S3a/S3b split before opening. Mutants on every changed guard, revert mutants, survivors in the body, and a release note.
+
+### 2026-12-14 GK A (54) on the S3 answers to C4, C6 and C7 (verbatim)
+
+C4, C6 and C7 are accepted as named, with one change to C4.
+- The fold's `flag` must not be the first member's flag. Reasons on a row are joined, never one hiding another (GK A (36), GK A2 (10)). Either fold only members whose flags are equal, so differing flags stay separate rows (my preference: it matches "rows that differ stay separate"), or join the distinct flags in name order. Test: two otherwise-equal members with different flags, so neither flag is lost.
+- Also pin `governing` with a case where members' `required_unit_mva` differ and the largest is not the first by name.
+Everything else in your answers stands: the report table goes in the grid_readiness chapter with a payload copy only when present, the `_layout_key` contents and its two readers are as named, and the folded xlsx, capex None, members outside COLUMNS, the anchored LAYOUT_CLASS_TAG pattern gated on the sidecar, and expand=True at service level are all fine. Record this under `## Comments` too.
+
+Builder: the fold joins the distinct flags in name order (the second option), and `source` is part of the fold key.
+
+### 2026-12-14 UX (49) plan GO for S3 with word changes (verbatim)
+
+1. Equipment schedule row.
+   - Asset: "(8 × 2)" is ambiguous. Use "·" for data in a cell (rule ak): "DU01–DU08 compute transformers · 2 per unit". Qty already carries the 16.
+   - Location: use "·", not "/", and capitalise: "Each unit: DU01_MV · DU01_CMP1". Bus ids as the network names them are fine.
+   - The xlsx gets the same words.
+2. Report Grid readiness chapter.
+   - Spell "DU" out once per chapter, at the first table: "Campus layout (deployment units, DU)". The second table title is "Deployment units in service per phase".
+   - The sentence must carry the real share, computed per project, never a literal "1/N": "One DU transformer out of service loses at most 1/8 of the IT load." Better still, "at most 12.5 % of the IT load". Pick one form and pin it with a test for N=8 and an odd N.
+   - Table cells: "2 × 3.2 MVA" with a non-breaking space before the unit. Loading is a figure right-aligned in mono (rule ap), and unit/class are text, left-aligned.
+3. Unchanged no-layout output pinned by byte literals: good.
+Send me the S4 form layout before you build it, as you planned. No shots are needed for S3 while no UI can create a layout. The PR body says so, and the report tables get one docx/xlsx text check in a test.
+
+Builder: the sentence uses the "1/N" form with the project's own N.

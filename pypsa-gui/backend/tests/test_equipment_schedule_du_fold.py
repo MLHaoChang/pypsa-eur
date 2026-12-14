@@ -63,8 +63,8 @@ def test_identical_units_fold_to_one_row_whole_dict():
         {
             **_blank(
                 kind="transformer",
-                asset="DU01–DU02 compute transformers (2 × 2)",
-                location="each unit: L",
+                asset="DU01–DU02 compute transformers · 2 per unit",
+                location="Each unit: L",
                 rating=4.0,
                 unit="MVA",
                 quantity=4,
@@ -80,8 +80,8 @@ def test_identical_units_fold_to_one_row_whole_dict():
         {
             **_blank(
                 kind="cable",
-                asset="DU01–DU02 feeders (2)",
-                location="each unit: MV - X, 0.3 km",
+                asset="DU01–DU02 feeders",
+                location="Each unit: MV - X, 0.3 km",
                 rating=240.0,
                 unit="mm² Cu",
                 quantity=2,
@@ -101,7 +101,7 @@ def test_a_member_that_differs_stays_its_own_row():
     rows = [_t("DU01_CMP1_T", 3.0), odd, _t("DU02_CMP1_T", 3.0), _t("DU04_CMP1_T", 3.0)]
     out = es._fold(rows)
     assert [r["asset"] for r in out] == [
-        "DU01, DU02, DU04 compute transformers (3 × 1)",
+        "DU01, DU02, DU04 compute transformers · 1 per unit",
         "DU03_CMP1_T",
     ]
     assert out[1] is odd
@@ -117,11 +117,27 @@ def test_every_members_flags_fold_once_in_name_order():
     assert es._fold([_t("DU01_MEC1_T", 1.0), _t("DU02_MEC1_T", 1.0)])[0]["flag"] is None
 
 
+def test_two_members_with_different_flags_lose_neither():
+    out = es._fold([_t("DU01_CMP1_T", 1.0, flag="x"), _t("DU02_CMP1_T", 1.0, flag="y")])
+    assert len(out) == 1 and out[0]["flag"] == "x; y"
+
+
+def test_an_uneven_group_says_how_many_in_all_and_the_buses_read_with_a_dot():
+    rows = [
+        _t("DU01_CMP1_T", 1.0, location="DU01_MV / DU01_CMP1"),
+        _t("DU01_CMP2_T", 1.0),
+        _t("DU02_CMP1_T", 1.0),
+    ]
+    out = es._fold(rows)[0]
+    assert out["asset"] == "DU01–DU02 compute transformers · 3 in all"
+    assert out["location"] == "Each unit: DU01_MV · DU01_CMP1"
+
+
 def test_a_member_from_another_source_stays_its_own_row():
     other = {**_t("DU02_CHL1_T", 1.0), "source": "declared"}
     out = es._fold([_t("DU01_CHL1_T", 1.0), other, _t("DU03_CHL1_T", 1.0)])
     assert [r["asset"] for r in out] == [
-        "DU01, DU03 chillers transformers (2 × 1)",
+        "DU01, DU03 chillers transformers · 1 per unit",
         "DU02_CHL1_T",
     ]
 
@@ -129,7 +145,7 @@ def test_a_member_from_another_source_stays_its_own_row():
 def test_an_unknown_capex_or_quantity_is_unknown_in_the_fold():
     out = es._fold([_t("DU01_SUP1_T", 1.0, capex=None), _t("DU02_SUP1_T", 1.0)])
     assert out[0]["capex_eur"] is None and out[0]["quantity"] == 2
-    assert out[0]["asset"] == "DU01–DU02 support transformers (2 × 1)"
+    assert out[0]["asset"] == "DU01–DU02 support transformers · 1 per unit"
 
 
 def test_core_and_hand_named_rows_are_never_folded():
@@ -180,7 +196,11 @@ def test_build_folds_only_a_layout_run_and_expand_gives_the_units(tmp_path):
     folded = es.build(run)
     tr = [r for r in folded["rows"] if r["kind"] == "transformer"]
     assert [(r["asset"], r["quantity"], r["members"]) for r in tr] == [
-        ("DU01–DU02 compute transformers (2 × 1)", 2, ["DU01_CMP1_T", "DU02_CMP1_T"])
+        (
+            "DU01–DU02 compute transformers · 1 per unit",
+            2,
+            ["DU01_CMP1_T", "DU02_CMP1_T"],
+        )
     ]
     assert (
         tr[0]["governing"] == plain["rows"][1]["governing"]
@@ -193,4 +213,4 @@ def test_build_folds_only_a_layout_run_and_expand_gives_the_units(tmp_path):
         __import__("io").BytesIO(es.to_xlsx(folded)), sheet_name="Schedule"
     )
     assert list(sheet.columns) == [es._HEAD[c] for c in es.COLUMNS]
-    assert sheet["Asset"].tolist()[0] == "DU01–DU02 compute transformers (2 × 1)"
+    assert sheet["Asset"].tolist()[0] == "DU01–DU02 compute transformers · 1 per unit"
