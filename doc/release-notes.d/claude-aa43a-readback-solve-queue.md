@@ -1,0 +1,1 @@
+* Feat(pypsa-gui): The assistant now checks six solve-queue tools (enqueue, requeue, abort, cancel queued, clear finished, dismiss) by reading the queue and its saved job rows back after the call, so a "done" that left the wrong job, project or user in the queue no longer reads as completed.
