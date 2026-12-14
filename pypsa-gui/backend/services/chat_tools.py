@@ -1525,7 +1525,7 @@ def set_site_anchor(name: str, lat: float, lng: float, source: str, confirmed: b
     confirm: the project's ACL, the native edit lock (409 `project_locked`), the
     anchor's validation and the revision compare-and-swap."""
     from routers.site_scene import _check_lock
-    from services.site_scene import anchor
+    from services import site_location_apply
     from services.site_scene.contract import SceneError
 
     body = {"lat": lat, "lng": lng, "source": source, "confirmed": confirmed}
@@ -1535,7 +1535,7 @@ def set_site_anchor(name: str, lat: float, lng: float, source: str, confirmed: b
         project = require_project_access(name, db=db, user=user)
         _check_lock(project, db, user)
         try:  # write_anchor validates the anchor and compares the revision under the scene mutex
-            return anchor.write_anchor(project.directory, body, expected_revision)
+            return site_location_apply.write_confirmed(project, body, expected_revision)
         except SceneError as exc:
             raise _scene_refusal(exc) from None
 
@@ -7475,7 +7475,7 @@ def reconstruct_network_from_image(
 
     try:
         result = asyncio.run(asyncio.wait_for(_ask_vision(), timeout=30.0))
-    except asyncio.TimeoutError as exc:  # noqa: PERF203
+    except TimeoutError as exc:  # noqa: PERF203
         raise HTTPException(
             status_code=504,
             detail={
