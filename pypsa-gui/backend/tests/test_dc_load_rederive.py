@@ -215,3 +215,188 @@ def test_a_default_ambient_becomes_site_location_on_the_first_latitude(
         "ambient_entered",
     ):
         assert got[k] == getattr(fresh, k), k
+
+
+def test_confirming_the_site_anchor_rederives_the_ambient(
+    client, tmp_path, monkeypatch, tmp_projects_dir, project_row, session_ctx
+):
+    """DC COH 06: the one site location also moves the ambient, keeping any
+    ambient field the user entered."""
+    name = _make(
+        client,
+        tmp_path,
+        monkeypatch,
+        "eh_datacenter",
+        "dc_amb_a",
+        {"site_latitude": 52.0, "ambient_annual_mean_c": 12.0},
+    )
+    old = _marker(client, name)["ambient"]["peak_pue"]
+    rev = client.get(f"/api/projects/{name}/site-anchor").json()["revision"]
+    r = client.put(
+        f"/api/projects/{name}/site-anchor",
+        json={
+            "anchor": {"lat": 24.7, "lng": 46.7, "source": "manual", "confirmed": True},
+            "expected_revision": rev,
+        },
+    )
+    assert r.status_code == 200, r.text
+    spec = _marker(client, name)["spec"]
+    assert spec["site_latitude"] == 24.7
+    assert spec["ambient_annual_mean_c"] == 12.0  # entered: kept
+    assert _marker(client, name)["ambient"]["peak_pue"] != old
+
+
+def _confirm_at(client, name, lat, lng):
+    rev = client.get(f"/api/projects/{name}/site-anchor").json()["revision"]
+    return client.put(
+        f"/api/projects/{name}/site-anchor",
+        json={
+            "anchor": {"lat": lat, "lng": lng, "source": "manual", "confirmed": True},
+            "expected_revision": rev,
+        },
+    )
+
+
+def test_confirming_the_anchor_skips_the_ambient_when_the_series_were_hand_edited(
+    client, tmp_path, monkeypatch, tmp_projects_dir, project_row, session_ctx
+):
+    name = _make(
+        client,
+        tmp_path,
+        monkeypatch,
+        "eh_datacenter",
+        "dc_amb_h",
+        {"site_latitude": 52.0},
+    )
+    ctx = session_ctx(client)
+    ctx.network.loads_t.p_set["it_load"] = ctx.network.loads_t.p_set["it_load"] * 0.5
+    r = _confirm_at(client, name, 24.7, 46.7)
+    assert r.status_code == 200, r.text
+    assert r.json()["site_location"]["ambient"] == "skipped"
+    assert _marker(client, name)["spec"]["site_latitude"] == 52.0
+
+
+def test_confirming_the_anchor_skips_the_ambient_while_a_study_runs(
+    client, tmp_path, monkeypatch, tmp_projects_dir, project_row, session_ctx
+):
+    from fastapi import HTTPException
+
+    from services.pypsa_service import PyPSAService
+
+    name = _make(
+        client,
+        tmp_path,
+        monkeypatch,
+        "eh_datacenter",
+        "dc_amb_s",
+        {"site_latitude": 52.0},
+    )
+
+    def busy(*a, **k):
+        raise HTTPException(409, {"error_kind": "study_running"})
+
+    monkeypatch.setattr(
+        PyPSAService,
+        "refuse_if_study_running",
+        classmethod(lambda cls, *a, **k: busy()),
+    )
+    r = _confirm_at(client, name, 24.7, 46.7)
+    assert r.status_code == 200, r.text
+    assert r.json()["site_location"]["ambient"] == "skipped"
+    assert _marker(client, name)["spec"]["site_latitude"] == 52.0
+
+
+def test_confirming_the_anchor_reports_the_ambient_updated_with_literal_values(
+    client, tmp_path, monkeypatch, tmp_projects_dir, project_row, session_ctx
+):
+    name = _make(
+        client,
+        tmp_path,
+        monkeypatch,
+        "eh_datacenter",
+        "dc_amb_u",
+        {"site_latitude": 52.0},
+    )
+    r = _confirm_at(client, name, 24.7, 46.7)
+    assert r.json()["site_location"]["ambient"] == "updated"
+    spec = _marker(client, name)["spec"]
+    assert spec["site_latitude"] == 24.7 and spec["ambient_annual_mean_c"] == 27.0
+
+
+def test_one_undo_restores_both_the_buses_and_the_ambient(
+    client, tmp_path, monkeypatch, tmp_projects_dir, project_row, session_ctx
+):
+    """GK B B1: a confirm on a data-centre project is one undo step, covering
+    the bus fill and the ambient re-derive together."""
+    name = _make(
+        client,
+        tmp_path,
+        monkeypatch,
+        "eh_datacenter",
+        "dc_amb_undo",
+        {"site_latitude": 52.0},
+    )
+    ctx = session_ctx(client)
+    before = _loads(ctx)
+    r = _confirm_at(client, name, 24.7, 46.7)
+    out = r.json()["site_location"]
+    assert out["buses"] == "placed" and out["ambient"] == "updated"
+    assert not _loads(ctx).equals(before)
+    assert client.post("/api/network/undo").status_code == 200
+    ctx = session_ctx(client)  # an undo re-keys the project's context
+    assert np.allclose(_loads(ctx).to_numpy(), before.to_numpy())
+    buses = client.get("/api/network/buses").json()
+    assert all((b["x"], b["y"]) == (0.0, 0.0) for b in buses)
+
+
+def test_buses_fill_and_the_ambient_is_unchanged_keeps_the_fill_as_one_undo_step(
+    client, tmp_path, monkeypatch, tmp_projects_dir, project_row, session_ctx
+):
+    """GK B N1: the re-derive finds nothing to change, so it must not drop the
+    undo step the bus fill took."""
+    name = _make(
+        client,
+        tmp_path,
+        monkeypatch,
+        "eh_datacenter",
+        "dc_amb_same",
+        {"site_latitude": 52.0},
+    )
+    r = _confirm_at(client, name, 52.0, 13.4)
+    assert r.json()["site_location"]["buses"] == "placed"
+    assert r.json()["site_location"]["ambient"] == "unchanged"
+    assert all(
+        (b["x"], b["y"]) == (13.4, 52.0)
+        for b in client.get("/api/network/buses").json()
+    )
+    assert client.post("/api/network/undo").status_code == 200
+    assert all(
+        (b["x"], b["y"]) == (0.0, 0.0) for b in client.get("/api/network/buses").json()
+    )
+
+
+def test_a_failed_rederive_after_the_fill_keeps_the_fill_undoable(
+    client, tmp_path, monkeypatch, tmp_projects_dir, project_row, session_ctx
+):
+    from services import dc_load_update
+
+    name = _make(
+        client,
+        tmp_path,
+        monkeypatch,
+        "eh_datacenter",
+        "dc_amb_boom",
+        {"site_latitude": 52.0},
+    )
+
+    def boom(*_a, **_k):
+        raise RuntimeError("no")
+
+    monkeypatch.setattr(dc_load_update, "update_dc_load", boom)
+    r = _confirm_at(client, name, 24.7, 46.7)
+    assert r.json()["site_location"]["buses"] == "placed"
+    assert r.json()["site_location"]["ambient"] == "failed"
+    assert client.post("/api/network/undo").status_code == 200
+    assert all(
+        (b["x"], b["y"]) == (0.0, 0.0) for b in client.get("/api/network/buses").json()
+    )
