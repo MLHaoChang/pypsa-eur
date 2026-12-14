@@ -52,7 +52,10 @@ files are never read, so a poisoned unrelated item changes no verdict. The
 version of a new row must be above the one before. A concurrent writer in the
 same organization reads as an extra edit. The attach read does not re-run the
 solver-config route's binding; it reads what the route stored. A call that
-raised between the note and the read is judged by the own row alone.
+raised between the note and the read is judged by the own row alone. A dedup hit
+whose requested meta differs from the stored one reads failed/meta_not_stored
+(the store keeps the old meta). Meta holding a NaN never compares equal, so such
+a new row reads uncertain/not_as_requested.
 """
 
 from __future__ import annotations
@@ -334,6 +337,9 @@ def _judge_item(note_: dict, read_: dict) -> dict:
             "meta"
         ]:
             return {"outcome": "uncertain", "reason": "not_as_requested"}
+    elif own["meta"] != want["meta"]:
+        # a dedup hit does not rewrite meta: the requested meta was not stored
+        return {"outcome": "failed", "reason": "meta_not_stored"}
     extra = sorted(
         f"/library/{k}"
         for k in set(before) | set(after)

@@ -340,6 +340,14 @@ def test_a_delete_that_raised_reads_failed_or_uncertain(baseline):
     assert _got(outcomes.project_raised(note)) == ("uncertain", "changed_before_error")
 
 
+def test_a_clear_that_raised_after_deleting_one_of_two_uploads_is_uncertain(baseline):
+    first = _add(b"a,b\n1,2\n", "a.csv")
+    _add(b"c,d\n3,4\n", "b.csv")
+    note = outcomes.note_write("clear_uploads", {})
+    chat_tools.delete_upload(file_id=first)  # the clear got this far, then raised
+    assert _got(outcomes.project_raised(note)) == ("uncertain", "changed_before_error")
+
+
 def test_a_raised_call_with_no_note_or_no_read_is_uncertain(baseline, monkeypatch):
     assert _got(us.project_raised({"tool": "clear_uploads", "error": True})) == (
         "uncertain",

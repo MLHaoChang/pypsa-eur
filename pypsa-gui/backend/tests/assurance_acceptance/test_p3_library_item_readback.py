@@ -174,9 +174,15 @@ def test_a_new_row_with_other_meta_is_not_completed(lib):
     assert _got(out) == ("uncertain", "not_as_requested"), out
 
 
-def test_a_dedup_hit_counts_as_stored_whatever_its_old_meta(lib):
+def test_a_dedup_hit_with_another_meta_did_not_store_the_requested_meta(lib):
     _store("nl", TARIFF, {"source": "first"})
     out = _go(_put_args(meta={"source": "second"}))
+    assert _got(out) == ("failed", "meta_not_stored"), out
+
+
+def test_a_dedup_hit_with_the_same_meta_is_completed(lib):
+    _store("nl", TARIFF, {"source": "first"})
+    out = _go(_put_args(meta={"source": "first"}))
     assert _got(out) == ("completed", None), out
 
 
