@@ -117,6 +117,15 @@ def _hires_rows(project_dir) -> list[dict]:
     return _hires(project_dir)["windows"]
 
 
+def _unchanged(project_dir, n, ramp_mw_per_min, digest: str) -> None:
+    """The run read from is still the current one: a 06 or 07 run written while a read was under way (the store
+    swaps files, it does not lock readers) raises `RunChanged` instead of serving rows of one run beside series
+    of another."""
+    _, again, _ = current_manifest(project_dir, n, ramp_mw_per_min)
+    if again is None or again["digest"] != digest:
+        raise RunChanged(digest)
+
+
 def state_view(project_dir, n, ramp_mw_per_min: float | None) -> dict:
     state, manifest, reason = current_manifest(project_dir, n, ramp_mw_per_min)
     if state == "none":
@@ -133,6 +142,7 @@ def state_view(project_dir, n, ramp_mw_per_min: float | None) -> dict:
     files = manifest["windows"]
     if len(rows) != len(files):
         raise RunChanged("the 06 and 07 runs disagree on their windows")
+    _unchanged(project_dir, n, ramp_mw_per_min, manifest["digest"])
     windows = [
         {
             "index": i,
@@ -161,21 +171,30 @@ def state_view(project_dir, n, ramp_mw_per_min: float | None) -> dict:
     }
 
 
-def _read_window(project_dir, name: str) -> dict[str, list[float]]:
+def _read_window(project_dir, name: str) -> dict[str, list[float | None]]:
     path = _root(project_dir) / name
     try:
         text = path.read_text(encoding="utf-8")
     except OSError as err:
         raise RunChanged(name) from err
     reader = csv.DictReader(io.StringIO(text))
-    cols: dict[str, list[float]] = {"time_s": [], **{k: [] for k in SERIES}}
+    cols: dict[str, list[float | None]] = {"time_s": [], **{k: [] for k in SERIES}}
     for row in reader:
         for key in cols:
-            cols[key].append(float(row[key]))
+            cols[key].append(_finite(row.get(key)))
     return cols
 
 
-def thin(cols: dict[str, list[float]], cap: int = MAX_POINTS) -> list[int]:
+def _finite(text) -> float | None:
+    """A cell as a float; an empty, missing or non-finite cell is None (JSON null), never NaN."""
+    try:
+        out = float(text)
+    except (TypeError, ValueError):
+        return None
+    return out if math.isfinite(out) else None
+
+
+def thin(cols: dict[str, list[float | None]], cap: int = MAX_POINTS) -> list[int]:
     """The indices kept (ascending, at most ``cap``): the first and last sample, the peak of the load, of the POC
     and of the BESS power by size, then an even stride over the rest."""
     n = len(cols["time_s"])
@@ -184,17 +203,21 @@ def thin(cols: dict[str, list[float]], cap: int = MAX_POINTS) -> list[int]:
     must = {0, n - 1}
     for key, size in (("load_mw", False), ("poc_mw", False), ("bess_mw", True)):
         series = cols[key]
-        must.add(max(range(n), key=lambda i: abs(series[i]) if size else series[i]))
+        must.add(max(range(n), key=lambda i: _rank(series[i], size)))
     room = cap - len(must)
     keep = set(must)
     for k in range(
         room
-    ):  # an even stride; a stride point already kept is replaced by the next free index
+    ):  # an even stride; a point already kept is replaced by the next free index
         i = int(k * n / room)
         while i in keep:
-            i += 1
+            i = (i + 1) % n  # n > cap, so a free index exists below n
         keep.add(i)
     return sorted(keep)
+
+
+def _rank(v: float | None, size: bool) -> float:
+    return -math.inf if v is None else abs(v) if size else v
 
 
 def window_view(project_dir, n, i: int, ramp_mw_per_min: float | None) -> dict:
@@ -204,8 +227,12 @@ def window_view(project_dir, n, i: int, ramp_mw_per_min: float | None) -> dict:
     files = manifest["windows"]
     if not 0 <= i < len(files):
         raise WindowOutOfRange(i)
-    row = _hires_rows(project_dir)[i]
+    rows = _hires_rows(project_dir)
+    if len(rows) != len(files):
+        raise RunChanged("the 06 and 07 runs disagree on their windows")
+    row = rows[i]
     cols = _read_window(project_dir, files[i])
+    _unchanged(project_dir, n, ramp_mw_per_min, manifest["digest"])
     keep = thin(cols)
     return {
         "index": i,
@@ -247,6 +274,7 @@ def export_csv(project_dir, n, ramp_mw_per_min: float | None) -> str:
         src = list(csv.DictReader(io.StringIO(path.read_text(encoding="utf-8"))))
     except OSError as err:
         raise RunChanged(SCHEDULE_CSV) from err
+    _unchanged(project_dir, n, ramp_mw_per_min, manifest["digest"])
     out = io.StringIO()
     w = csv.writer(out, lineterminator="\n")
     w.writerow(EXPORT_HEADER)
