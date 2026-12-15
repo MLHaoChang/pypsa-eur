@@ -4,6 +4,10 @@
    "surface": "inline",
    "why": "PUT /results/fmeca/common_cause: the open network has no reliability-block diagram (no critical bus, or more than one), so no member can be checked and nothing was written. The model says to tag one critical bus first."
   },
+  "cc_writes_closed": {
+   "surface": "inline",
+   "why": "PUT /results/fmeca/common_cause: saving groups is not open yet, because some views that read the stored groups do not yet say they are stored but not modelled there; nothing was written. The model says the groups cannot be saved in this build."
+  },
   "cc_no_project_folder": {
    "surface": "inline",
    "why": "PUT /results/fmeca/common_cause: the open network has no project folder to keep the groups in; nothing was written. The model says to save the project first."

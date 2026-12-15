@@ -1,6 +1,7 @@
 """DC study-chain 72: the common-cause groups sidecar, its routes, and the
 fmeca and MC reads of it."""
 
+# ruff: noqa: F811 -- imported pytest fixtures
 from __future__ import annotations
 
 import json
@@ -16,6 +17,13 @@ from services.adequacy.common_cause import CommonCauseError, CommonCauseGroup
 VOLL = 10000.0
 PAIR = ["genset_1", "genset_2"]
 BASELINE_KEY_NO_GROUPS = "4770cce6f6104f70016b954b1303eab9adc53b88327ce2400f22ca55cd6df34f"
+
+
+@pytest.fixture(autouse=True)
+def writes_open(monkeypatch):
+    """1a keeps the PUT closed until PR 1b's disclosures land; these tests
+    exercise the write behind it."""
+    monkeypatch.setattr(R, "WRITES_OPEN", True)
 
 
 def _g(name="gas", kind="gas_supply", members=None, beta=0.1) -> dict:
@@ -323,9 +331,16 @@ def test_inputs_changed_after_an_edit_only(tmp_path):
     assert R.inputs_changed(tmp_path, basis) is True
 
 
-def test_inputs_changed_is_none_when_unreadable(tmp_path):
+def test_an_unreadable_or_misshapen_file_reads_stale(tmp_path):
+    """GK A (55) Q2-2: no run read a file it could not parse, so whatever the
+    record holds, such a file reads stale."""
+    basis = R.inputs_basis(R.load_groups(tmp_path))
+    for data in (b"{not json", json.dumps({"schema": 1, "groups": 3}).encode()):
+        (tmp_path / R.CC_FILE).write_bytes(data)
+        assert R.inputs_changed(tmp_path, basis) is True
+    (tmp_path / R.CC_FILE).unlink()
     (tmp_path / R.CC_FILE).mkdir()
-    assert R.inputs_changed(tmp_path, {R.CC_FILE: ""}) is None
+    assert R.inputs_changed(tmp_path, {R.CC_FILE: ""}) is True
 
 
 def test_study_state_reads_a_run_stale_after_an_edit(tmp_path, monkeypatch):
@@ -343,9 +358,55 @@ def test_study_state_reads_a_run_stale_after_an_edit(tmp_path, monkeypatch):
     assert study_state.edited_since(rec) is True
     (tmp_path / R.CC_FILE).unlink()
     (tmp_path / R.CC_FILE).mkdir()
-    assert study_state.edited_since(rec) is None
+    assert study_state.edited_since(rec) is True
     # A record that read no RAM inputs is not judged by them.
     assert study_state.edited_since({**rec, "ram_inputs_basis": None}) is False
+
+
+def test_a_groups_edit_leaves_every_study_basis_as_it_was(tmp_path, monkeypatch):
+    """GK A (55) Q2-4: the groups are a RAM input, not a solve sidecar. The
+    ``study_basis`` the EH, front, FMEA-sweep and margin studies record is the
+    same whole dict before and after a groups edit, and a marked record that
+    read no groups stays current."""
+    from services import dirty_state, solve_capture, study_state
+    from services.adequacy import front_runner
+
+    assert R.CC_FILE not in solve_capture.sidecars()
+    before = front_runner.study_basis(tmp_path)
+    monkeypatch.setattr(dirty_state, "revision", lambda: 7)
+    marked = {
+        "status": "done", "network_revision": 7, "project_dir": str(tmp_path),
+        "sidecar_digests": before, "result": {"engine": "margin"},
+        study_state.FRESHNESS_KEY: study_state.FRESHNESS_STUDY_BASIS,
+    }
+    eh = {"status": "done", "network_revision": 7, "project_dir": str(tmp_path),
+          "sidecar_digests": before, "study": "eh_study", "report": {}}
+    assert (study_state.edited_since(marked), study_state.edited_since(eh)) == (False, False)
+    _save(tmp_path, [_g()])
+    assert front_runner.study_basis(tmp_path) == before
+    assert front_runner.study_basis_changed(tmp_path, before) is False
+    assert (study_state.edited_since(marked), study_state.edited_since(eh)) == (False, False)
+
+
+@pytest.mark.parametrize("engine, stale_with_file", [("mc", True), ("copt", False)])
+def test_an_mc_record_without_a_basis_reads_stale_once_a_file_exists(
+    tmp_path, monkeypatch, engine, stale_with_file
+):
+    """GK A (55) Q2-1: an MC record from before DC chain 72 (no
+    ``ram_inputs_basis``) read no groups. It is unchanged while there is no
+    file and stale once there is one; any other record is not judged by them."""
+    from services import dirty_state, study_state
+
+    monkeypatch.setattr(dirty_state, "revision", lambda: 7)
+    monkeypatch.setattr(study_state, "_eh_sidecars_changed", lambda r: False)
+    rec = {
+        "status": "done", "network_revision": 7, "project_dir": str(tmp_path),
+        study_state.FRESHNESS_KEY: study_state.FRESHNESS_STUDY_BASIS,
+        "result": {"engine": engine},
+    }
+    assert study_state.edited_since(rec) is False
+    _save(tmp_path, [_g()])
+    assert study_state.edited_since(rec) is stale_with_file
 
 
 def _fleet(names):
@@ -584,6 +645,35 @@ def test_put_without_a_project_folder_is_409(client, install_network, dc_network
     assert (g["saved"], g["version"], g["groups"]) == (False, 0, [])
 
 
+def test_the_put_is_closed_until_the_disclosures_land(
+    client, install_network, dc_network, ram_dir, monkeypatch
+):
+    """GK A (55): until PR 1b names stored groups where they are not modelled,
+    the PUT refuses with its literal kind and writes nothing."""
+    monkeypatch.setattr(R, "WRITES_OPEN", False)
+    _install(client, install_network, dc_network)
+    r = client.put("/api/results/fmeca/common_cause",
+                   json={"expected_version": 0, "groups": [_g()]})
+    assert r.status_code == 409, r.text
+    assert r.json()["detail"]["error_kind"] == "cc_writes_closed"
+    assert not (ram_dir / R.CC_FILE).exists()
+    assert client.get("/api/results/fmeca/common_cause").status_code == 200
+
+
+def test_a_viewer_cannot_write_the_groups(world, as_user):
+    """GK B (98): a viewer of the open project is refused by the role gate
+    and nothing is written. No other-org case: the route acts on the
+    caller's own active project, never on a named one."""
+    from services.project_write_gate import KIND
+
+    viewer = as_user(world["viewer"])
+    assert viewer.post(f"/api/projects/{world['project']}/activate").status_code == 200
+    r = viewer.put("/api/results/fmeca/common_cause",
+                   json={"expected_version": 0, "groups": [_g()]})
+    assert r.status_code == 403 and r.json()["detail"]["error_kind"] == KIND, r.text
+    assert not (world["path"] / R.CC_FILE).exists()
+
+
 def test_a_non_holder_cannot_write_the_groups(_auth_db, seeded_identity,
                                               foreign_locked_project, tmp_path,
                                               monkeypatch):
@@ -605,6 +695,7 @@ def test_a_non_holder_cannot_write_the_groups(_auth_db, seeded_identity,
 
 
 from tests.test_results_study_foreign_lock import foreign_locked_project  # noqa: E402,F401
+from tests.test_viewer_role_gate import as_user, baseline, world  # noqa: E402,F401
 
 
 # ── The fleet MC run ──────────────────────────────────────────────────────
@@ -646,6 +737,9 @@ def test_an_mc_run_reads_the_groups_and_reads_stale_after_an_edit(
                                    "summary": "1 of 1 common-cause groups modelled"}
     assert res["metrics"]["lole_hours"] != base["result"]["metrics"]["lole_hours"]
     assert body["edited_since_study"] is False
+    # Q2-3: an identical save writes nothing, so the run stays current.
+    assert _save(d, [_g(members=["g1", "g2"], beta=0.3)], expected=1).version == 1
+    assert client.get("/api/results/mc").json()["edited_since_study"] is False
     _save(d, [], expected=1)
     assert client.get("/api/results/mc").json()["edited_since_study"] is True
     body = run()

@@ -36,6 +36,10 @@ from services.adequacy.common_cause import CommonCauseGroup
 from services.atomic_io import atomic_write_text
 
 CC_FILE = "adequacy_common_cause.json"
+#: The PUT stays closed (409 ``cc_writes_closed``) until the views that read
+#: the stored groups without modelling them say so (DC chain 72 PR 1b flips
+#: it, GK A (55)): until then a stored group would go unnamed there.
+WRITES_OPEN = False
 #: The one lock both RAM-input sidecars are written under.
 LOCK_FILE = ".adequacy_ram_inputs.lock"
 SCHEMA = 1
@@ -290,10 +294,24 @@ def inputs_basis(stored: StoredGroups) -> dict:
     return {CC_FILE: stored.digest}
 
 
-def inputs_changed(project_dir, basis) -> bool | None:
+def record_basis(record: dict):
+    """The RAM-input basis ``record`` read: its ``ram_inputs_basis``, or for
+    an MC record from before DC chain 72 (a result with ``engine: "mc"`` and
+    no basis) the basis of "no groups file", since that run read none (GK A
+    (55) Q2-1). Any other record read none: None."""
+    basis = record.get("ram_inputs_basis")
+    if basis is not None:
+        return basis
+    result = record.get("result")
+    if isinstance(result, dict) and result.get("engine") == "mc":
+        return inputs_basis(StoredGroups(0, ()))
+    return None
+
+
+def inputs_changed(project_dir, basis) -> bool:
     """Whether the project's RAM inputs differ from ``basis`` (a run's
-    ``inputs_basis``): False for a run that recorded none (it read none);
-    None when they cannot be read now."""
+    ``inputs_basis``): False for a run that recorded none (it read none).
+    A file there but unreadable now is True: no run read it (Q2-2)."""
     if not isinstance(basis, dict) or not project_dir:
         return False
     try:
@@ -301,7 +319,7 @@ def inputs_changed(project_dir, basis) -> bool | None:
     except FileNotFoundError:
         data = None
     except OSError:
-        return None
+        return True
     now = hashlib.sha256(data).hexdigest() if data is not None else ""
     return now != basis.get(CC_FILE)
 
