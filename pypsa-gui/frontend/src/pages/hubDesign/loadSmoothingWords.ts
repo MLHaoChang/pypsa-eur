@@ -58,11 +58,21 @@ export const SETTING_LABELS: Record<string, string> = {
   soc_min_pu: 'SOC minimum (p.u.)', soc_max_pu: 'SOC maximum (p.u.)',
 }
 
+const HIRES_LABELS: Record<string, string> = {
+  seed: 'Seed', resolution_s: 'Resolution (s)', n_windows: 'Number of windows', window_s: 'Window length (s)',
+}
+
 export function settingRows(run: CurrentSmoothing): { key: string; label: string; value: string }[] {
   const out = Object.entries(SETTING_LABELS).map(([key, label]) => {
     const v = run.settings[key]
     return { key, label, value: v == null ? 'from the unit' : typeof v === 'number' ? num(v, 4) : String(v) }
   })
+  for (const [key, v] of Object.entries(run.load_settings ?? {})) {
+    if (v == null || typeof v === 'object') continue
+    const words = key.replace(/_/g, ' ')
+    out.push({ key: `hires_${key}`, label: HIRES_LABELS[key] ?? words.charAt(0).toUpperCase() + words.slice(1),
+      value: typeof v === 'number' ? num(v, 4) : String(v) })
+  }
   out.push({ key: 'ramp', label: 'Connection ramp limit (MW/min)', value: num(run.ramp_as_run, 3) })
   return out
 }

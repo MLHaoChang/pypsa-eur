@@ -1374,6 +1374,7 @@ export type DcLoadSmoothing =
     state: 'current'; digest: string; ramp_as_run: number; cutoff_hz: number; soc_band: [number, number]
     soc_source: string; settings: Record<string, number | string | null>
     requirements: SmoothingRequirement[]; reconciliation: Record<string, unknown>[]
+    load_settings: Record<string, number | string | null> | null
     schedule_note: string; notes: string[]; source: string
     windows: { index: number; snapshot: string; event: string; resolution_s: number; focus_s: number[] | null }[]
   }

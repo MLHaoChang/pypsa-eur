@@ -1,0 +1,1 @@
+* Feat(pypsa-gui): Step 2 of the DC study chain, "How the load moves": a card with the raw and smoothed load for one window, the BESS power under it, the BESS requirement rows, and in Expert every 06 and 07 setting, a window picker and CSV downloads (read-only until the settings form lands).
