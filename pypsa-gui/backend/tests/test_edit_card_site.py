@@ -502,3 +502,16 @@ def test_an_invalid_split_is_refused_422_value_flows_invalid(parties, split):
         chat_tools.define_participants(config=vf, replace=True)
     assert exc.value.status_code == 422
     assert exc.value.detail["error_kind"] == "value_flows_invalid"
+
+
+def test_the_replace_guard_names_the_splits_a_write_would_drop(parties):
+    vf = _with_split(parties)
+    edit = {k: v for k, v in vf.items() if k != "splits"}
+    edit["participants"] = [p for p in vf["participants"] if p["id"] != "tenant"]
+    with pytest.raises(HTTPException) as exc:
+        chat_tools.define_participants(config=edit)
+    assert exc.value.status_code == 409
+    assert exc.value.detail["error_kind"] == "value_flows_would_be_replaced"
+    assert exc.value.detail["splits_dropped"] == ["bill"]
+    assert "drop the split of bill" in exc.value.detail["message"]
+    assert _flows()["value_flows"]["splits"] == vf["splits"]
