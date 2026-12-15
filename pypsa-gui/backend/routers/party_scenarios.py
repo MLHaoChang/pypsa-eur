@@ -5,6 +5,7 @@ Read from each scenario's own stored investment-case report, as the results
 workbook's Scenarios sheet reads them: no recalculation. A router of its own,
 mounted at /api/results like the reserves and front readers.
 """
+
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -16,7 +17,9 @@ router = APIRouter()
 
 
 @router.get("/party-scenarios")
-def get_party_scenarios(party: str = Query(..., min_length=1), user: User = Depends(require_user)):
+def get_party_scenarios(
+    party: str = Query(..., min_length=1), user: User = Depends(require_user)
+):
     """`{"scenarios": [{name, project_id, state, npv, reason, message}]}` for `party`, one row per
     scenario of the open project (empty when it has none or nothing is solved). `state` is one of
     `services.results_workbook.party_scenarios.STATES`; `npv` is set only for `figure`."""

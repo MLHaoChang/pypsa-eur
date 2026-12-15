@@ -5,6 +5,7 @@ report already holds (`load_ic_report`, as `gather_scenarios` reads it): nothing
 is recalculated. A scenario with no figure reads as a state with a sentence,
 never 0.
 """
+
 from __future__ import annotations
 
 from typing import Any
@@ -12,8 +13,15 @@ from typing import Any
 from services.results_workbook.scenarios import Scenarios
 
 # How a scenario row reads: `figure` carries `npv`; the rest carry `message`.
-STATES = ("figure", "not_established", "not_run", "out_of_date", "not_comparable",
-          "no_report", "party_missing")
+STATES = (
+    "figure",
+    "not_established",
+    "not_run",
+    "out_of_date",
+    "not_comparable",
+    "no_report",
+    "party_missing",
+)
 
 _NO_REPORT = "it has no investment case yet"
 _PARTY_MISSING = "it does not have this party"
@@ -21,11 +29,14 @@ _OUT_OF_DATE = "its inputs changed since its investment case was run"
 
 
 def _party_row(report: Any, party: str) -> dict | None:
-    sections = (report.model_dump(mode="json").get("sections") or {})
+    sections = report.model_dump(mode="json").get("sections") or {}
     payload = ((sections.get("participants") or {}).get("payload")) or {}
     for row in payload.get("party_npv") or []:
-        if isinstance(row, dict) and str(row.get("participant", "")).strip().casefold() \
-                == party.strip().casefold():
+        if (
+            isinstance(row, dict)
+            and str(row.get("participant", "")).strip().casefold()
+            == party.strip().casefold()
+        ):
             return row
     return None
 
@@ -35,16 +46,24 @@ def party_scenario_rows(scen: Scenarios | None, party: str) -> list[dict]:
     from harness import sensitivity_comparison as sc
 
     out = []
-    for run in (scen.runs if scen else []):
-        row: dict = {"name": run.name, "project_id": run.project_id, "state": "figure",
-                     "npv": None, "reason": None, "message": None}
+    for run in scen.runs if scen else []:
+        row: dict = {
+            "name": run.name,
+            "project_id": run.project_id,
+            "state": "figure",
+            "npv": None,
+            "reason": None,
+            "message": None,
+        }
         if "case_unsolved" in run.reasons:
             row.update(state="not_run")
         elif "case_stale" in run.reasons:
             row.update(state="out_of_date", message=sc._REASONS["case_stale"])
         elif run.reasons:
-            row.update(state="not_comparable",
-                       message="; ".join(sc._REASONS[r] for r in run.reasons))
+            row.update(
+                state="not_comparable",
+                message="; ".join(sc._REASONS[r] for r in run.reasons),
+            )
         elif run.ic_report is None:
             row.update(state="no_report", message=_NO_REPORT)
         elif (run.case_state or {}).get("stale"):
