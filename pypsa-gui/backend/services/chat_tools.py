@@ -2801,7 +2801,13 @@ def define_participants(template: str | None = None, config: dict | None = None,
                          if state.get("status") == "ok" and isinstance(current, dict) else
                          "the project holds a stored value-flow config that does not "
                          "validate; ")
+                        + ("it would drop the split of "
+                           + ", ".join(x.split(":", 1)[1] for x in notes
+                                       if x.startswith("split_dropped:")) + "; "
+                           if any(x.startswith("split_dropped:") for x in notes) else "")
                         + "confirm with the user, then call again with replace=true"),
+            # K4: the board splits this write would drop, named before the user confirms.
+            "splits_dropped": [x.split(":", 1)[1] for x in notes if x.startswith("split_dropped:")],
             "current_participants": [str(x.get("id"))[:60] for x in
                                      (current.get("participants") or [])
                                      if isinstance(x, dict)][:10]

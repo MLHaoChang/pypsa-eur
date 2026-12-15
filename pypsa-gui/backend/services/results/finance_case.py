@@ -309,11 +309,14 @@ def _resolve_owner(vf, owner: str | None) -> tuple[str, list[tuple[str, str]]]:
 
 
 def _party_scope(ledger, vf, owner: str) -> tuple[tuple[str, str | None], ...]:
-    """K4: for each participant other than `owner`, None when every ledger
+    """K4, with board splits only: for each participant other than `owner`,
+    None when every ledger
     line of it runs with the owner and is established (so the owner case's
     cash with it, negated, is its whole cash), else the reason:
     `party_has_no_lines`, `party_lines_outside_owner_case` (a line with any
     other party, or with an unnamed one), `party_amount_unknown`."""
+    if not vf.splits:
+        return ()                               # a single-owner view, as before K4
     out: list[tuple[str, str | None]] = []
     every = [ln for lines in ledger.periods.values() for ln in lines]
     for part in vf.participants:
@@ -625,8 +628,7 @@ def _template_lines(accs: dict[str, _Acc], *, k: str, year: int, base_year: int,
             if abs(rest) > 1e-9:
                 lines.append(TemplateLine(key=key, amount=rest, **base))
             continue
-        if a.stream == "energy_export" and owner_gens and a.amount is not None \
-                and a.source != "split":           # a party's share is not generation
+        if a.stream == "energy_export" and owner_gens and a.amount is not None:
             lines += _export_by_generation(key, a, base, fin=fin, gen=gen, site_gens=site_gens,
                                            gen_links=gen_links, owner_gens=owner_gens,
                                            flags=flags)
@@ -1007,31 +1009,24 @@ def _c5_pair(g: str, s: float | None, share: float | None, k: str, base_year: in
 
 
 def _split_c5_pairs(g: str, share: float | None, actual: list[TemplateLine],
-                    cf: list[TemplateLine], vf, s_items: set[str], k: str,
+                    cf: list[TemplateLine], vf, site: str, s_items: set[str], k: str,
                     base_year: int) -> list[TemplateLine]:
     """K4: the split parties' part of `g`'s C5 bill effect. As `g` degrades,
     the bill the owner (the site) pays rises, and so does each party's
     recharge of it: per party q, S_q = Σ over the S items split to q of q's
     share × (counterfactual − actual) item cost; a pair −S_q·g degrading and
-    +S_q·g not (counterparty q), netting +S_q·g·(1 − f_k) to the owner."""
-    by_key = {ln.key: ln.amount for ln in cf}
+    +S_q·g not (counterparty q), netting +S_q·g·(1 − f_k) to the owner. An
+    item with no actual line costs 0 (the ledger drops zero legs, keeps
+    None)."""
+    act = {ln.key: ln.amount for ln in actual}
+    cfv = {ln.key: ln.amount for ln in cf}
     s_q: dict[str, float | None] = {}
-    for ln in actual:
-        if ln.source != "split" or not str(ln.source_id).startswith("bill:"):
-            continue
-        item = next((i for i in s_items if str(ln.source_id) == f"bill:{i}:{ln.counterparty}"),
-                    None)
-        if item is None:
-            continue
-        sp = P._split_for(vf, P._Source("bill", item, "", []))
-        q_share = None if sp is None else next(
-            (v for q, v in sp.shares.items() if same_party(q, ln.counterparty)), None)
-        act = next((x.amount for x in actual if x.key == f"bill:{item}"), None)
-        cfv = by_key.get(f"bill:{item}")
-        prev = s_q.get(ln.counterparty, 0.0)
-        # Owner-signed lines: (actual − counterfactual) = cf cost − actual cost.
-        s_q[ln.counterparty] = None if None in (prev, act, cfv, q_share) else \
-            prev + q_share * (act - cfv)
+    for item in sorted(s_items):
+        for q, q_share in _split_recharges(vf, item, site):
+            a, c = act.get(f"bill:{item}", 0.0), cfv.get(f"bill:{item}")
+            prev = s_q.get(q, 0.0)
+            # Owner-signed lines: (actual − counterfactual) = cf cost − actual cost.
+            s_q[q] = None if None in (prev, a, c) else prev + q_share * (a - c)
     out: list[TemplateLine] = []
     for q, sv in sorted(s_q.items()):
         v = None if (sv is None or share is None) else sv * share
@@ -1178,23 +1173,29 @@ def _price_co2(templates: list, counterfactual: list, co2, cod_year: int, flags:
     return split(list(templates)), split(list(counterfactual))
 
 
-def _split_counterfactual(actual: list[TemplateLine], vf, item_id: str,
-                          v: float | None) -> list[TemplateLine]:
-    """The counterfactual recharges of bill item `item_id` (counterfactual
-    cost `v`, + the site pays): for each actual split line of the item, its
-    party's share of `v`, paid to the site (the owner); None when `v` is."""
-    out: list[TemplateLine] = []
+def _split_recharges(vf, item_id: str, site: str) -> list[tuple[str, float]]:
+    """(party, share) of each non-site party the split of bill item
+    `item_id` names (`bill:<item>` over `bill`, as the ledger reads it)."""
     sp = P._split_for(vf, P._Source("bill", item_id, "", []))
     if sp is None:
-        return out
-    shares = {q.strip().casefold(): s for q, s in sp.shares.items()}
-    for ln in actual:
-        if ln.source != "split" or not str(ln.source_id).startswith(f"bill:{item_id}:"):
-            continue
-        share = shares.get(str(ln.counterparty).strip().casefold())
-        amount = None if v is None or share is None else share * v
-        out.append(dataclasses.replace(ln, amount=amount))
-    return out
+        return []
+    return [(q, v) for q, v in sorted(sp.shares.items(), key=lambda x: x[0].strip().casefold())
+            if not same_party(q, site) and v != 0]
+
+
+def _split_counterfactual(vf, site: str, item_id: str, stream: str, v: float | None,
+                          k: str, base_year: int) -> list[TemplateLine]:
+    """K4: the counterfactual recharges of bill item `item_id`
+    (counterfactual cost `v`, + the site pays): each split party's share of
+    `v`, paid to the site (the owner here), keyed as the ledger keys its
+    actual recharge so the engine nets the two. Built from the split itself,
+    so an item the actual bill takes to 0 (no actual line) still has its
+    counterfactual recharge; None when `v` is."""
+    return [TemplateLine(key=f"split:bill:{item_id}:{q}", stream=stream,
+                         amount=None if v is None else share * v, esc_class=_esc(stream),
+                         tariff_item=item_id, counterparty=q, source="split",
+                         source_id=f"bill:{item_id}:{q}", period=k, money_year=base_year)
+            for q, share in _split_recharges(vf, item_id, site)]
 
 
 def _counterfactual(n, cfg, parsed, sides, inputs, vf, ledger_accs: dict[str, dict[str, _Acc]],
@@ -1404,7 +1405,8 @@ def _counterfactual(n, cfg, parsed, sides, inputs, vf, ledger_accs: dict[str, di
                 # K4: each party's share of the item the site would still pay
                 # (the owner is the site party here), keyed like its actual
                 # recharge so the engine nets the two.
-                lines += _split_counterfactual(templates_actual[k], vf, item_id, v)
+                lines += _split_counterfactual(vf, inputs.site_party, item_id, stream, v,
+                                               k, base_year)
                 # S counts the items billed per kWh on the import volume (plan
                 # C5; review B7: levies and certificates too, by volume basis).
                 if item_id in s_items:
@@ -2744,7 +2746,8 @@ def _build_finance_case(n, cfg, fin, *, result_df, lost_load=None,
                 share = None if st is None else gen[g] / st
                 lines += _c5_pair(g, avoided[k], share, k, base_year, flags)
                 lines += _split_c5_pairs(g, share, actual[k], cf_lines.get(k, []), vf,
-                                         _s_items(parsed.import_tariff), k, base_year)
+                                         inputs.site_party, _s_items(parsed.import_tariff),
+                                         k, base_year)
                 flags += ["degradation_bill_first_order", "degradation_bill_volume_items_only"]
         f = factors[k]
         monthly: dict[str, float | None] = {}

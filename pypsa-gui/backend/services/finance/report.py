@@ -849,6 +849,9 @@ def _party_npv(result, case) -> list[dict[str, Any]]:
     cf_op = getattr(result, "op_counterfactual", None)
     cf = _cash_by_counterparty(cf_op, n) if cf_op is not None else {}
     rate = case.inputs.wacc_nominal
+    cf_net = (getattr(result, "op_incremental", None) or {}).get("counterfactual")
+    owner_blocked = cf_net is None or any(
+        str(f).startswith("counterfactual_not_established") for f in case.flags)
     out = []
     for party, reason in scope:
         def _of(by: dict) -> list[float] | None:
@@ -861,10 +864,16 @@ def _party_npv(result, case) -> list[dict[str, Any]]:
         value = None
         if reason is None and (a is None or c is None):
             reason = "party_amount_unknown"
+        if reason is None and cf_op is not None and owner_blocked:
+            # The owner's own incremental view is not established: the
+            # parties' shares of it would not add up to the site's.
+            reason = "counterfactual_not_established"
         if reason is None and rate is None:
             reason = "wacc_nominal_missing"
         if reason is None:
             value = npv(rate, [-(a[i] - c[i]) for i in range(n)])
+            if value is None:
+                reason = "party_npv_not_established"
         out.append({"participant": party, "npv": value,
                     "incremental": cf_op is not None, "reason": reason,
                     "basis": PARTY_NPV_BASIS})
