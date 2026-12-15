@@ -1315,12 +1315,14 @@ def _fmeca_payload() -> dict:
 
 
 class CommonCausePut(BaseModel):
-    """``PUT /fmeca/common_cause``: the version the edit was made against
-    (None replaces an unreadable file, and only that) and the whole list."""
+    """``PUT /fmeca/common_cause``: the version the edit was made against,
+    the whole list, and whether it replaces a file that cannot be read. The
+    store judges every field, so a wrong type is its literal kind."""
 
     model_config = ConfigDict(extra="forbid")
     expected_version: Any = None
     groups: Any = None
+    replace_unreadable: Any = False
 
 
 @results_router.get("/fmeca/common_cause")
@@ -1381,7 +1383,8 @@ def put_common_cause(body: CommonCausePut):
         ctx_read(PyPSAService.get_active_context(), read)
 
     try:
-        stored = save_groups(project_dir, body.expected_version, body.groups, check)
+        stored = save_groups(project_dir, body.expected_version, body.groups, check,
+                             replace_unreadable=body.replace_unreadable)
     except (RamInputError, common_cause.CommonCauseError) as exc:
         raise _ram_error(exc) from exc
     except ValueError as exc:

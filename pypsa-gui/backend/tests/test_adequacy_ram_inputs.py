@@ -70,20 +70,38 @@ def test_a_stale_expected_version_is_409_and_writes_nothing(tmp_path, expected):
     assert (tmp_path / R.CC_FILE).read_bytes() == before
 
 
-def test_expected_none_on_a_readable_or_absent_file_is_409(tmp_path):
+def test_replace_unreadable_on_a_readable_or_absent_file_is_409(tmp_path):
     with pytest.raises(R.RamInputError) as e:
-        _save(tmp_path, [], expected=None)
+        R.save_groups(tmp_path, 0, [], _ok, replace_unreadable=True)
     assert (_kind(e), e.value.detail()["current_version"]) == ("cc_version_changed", 0)
     _save(tmp_path, [_g()])
     with pytest.raises(R.RamInputError) as e:
-        _save(tmp_path, [], expected=None)
+        R.save_groups(tmp_path, 1, [], _ok, replace_unreadable=True)
     assert (_kind(e), e.value.detail()["current_version"]) == ("cc_version_changed", 1)
 
 
-@pytest.mark.parametrize("v", [-1, 1.0, True, "1"])
+def test_identical_groups_write_nothing_and_keep_the_version(tmp_path):
+    s1 = _save(tmp_path, [_g()])
+    mtime = (tmp_path / R.CC_FILE).stat().st_mtime_ns
+    s2 = _save(tmp_path, [_g(name=" gas ")], expected=1)
+    assert s2 == s1 and s2.version == 1
+    assert (tmp_path / R.CC_FILE).stat().st_mtime_ns == mtime
+    # A stale version is still refused, even for the same groups.
+    with pytest.raises(R.RamInputError) as e:
+        _save(tmp_path, [_g()], expected=0)
+    assert _kind(e) == "cc_version_changed"
+    assert _save(tmp_path, [_g(beta=0.2)], expected=1).version == 2
+
+
+@pytest.mark.parametrize("v", [-1, 1.0, True, "1", None])
 def test_an_expected_version_that_is_not_a_whole_number_is_422(tmp_path, v):
     with pytest.raises(R.RamInputError) as e:
         _save(tmp_path, [], expected=v)
+    assert (_kind(e), e.value.status) == ("cc_body_invalid", 422)
+    if v is not True:  # the flag takes only true or false
+        with pytest.raises(R.RamInputError) as e:
+            R.save_groups(tmp_path, 0, [], _ok, replace_unreadable=v)
+        assert _kind(e) == "cc_body_invalid"
     assert (_kind(e), e.value.status) == ("cc_body_invalid", 422)
 
 
@@ -105,6 +123,7 @@ def test_an_expected_version_that_is_not_a_whole_number_is_422(tmp_path, v):
         ([_g(members=["genset_1", 2])], "cc_members_invalid"),
         ([_g(members=["genset_1", " "])], "cc_members_invalid"),
         ([_g(members=["genset_1", "m" * (R.MAX_MEMBER + 1)])], "cc_members_invalid"),
+        ([_g(members=[f"m{i}" for i in range(R.MAX_MEMBERS + 1)])], "cc_members_invalid"),
         ([_g(beta="0.1")], "cc_beta_out_of_range"),
         ([_g(beta=True)], "cc_beta_out_of_range"),
         ([_g(beta=float("nan"))], "cc_beta_out_of_range"),
@@ -124,6 +143,8 @@ def test_the_shape_cap_is_exact(tmp_path):
     assert len(groups) == R.MAX_ENTRIES
     assert R.parse_groups([_g(name="x" * R.MAX_NAME)])[0].name == "x" * R.MAX_NAME
     assert R.parse_groups([_g(beta=0)])[0].beta == 0.0
+    many = [f"m{i}" for i in range(R.MAX_MEMBERS)]
+    assert len(R.parse_groups([_g(members=many)])[0].members) == R.MAX_MEMBERS
 
 
 def test_a_check_refusal_writes_nothing(tmp_path):
@@ -177,7 +198,7 @@ def test_the_write_holds_the_cross_process_lock(tmp_path, monkeypatch):
         R, "atomic_write_text",
         lambda p, t: (held.append("write"), p.write_text(t, encoding="utf-8")),
     )
-    _save(tmp_path, [])
+    _save(tmp_path, [_g()])
     assert held == [str(tmp_path / R.LOCK_FILE), "write", "released"]
 
 
@@ -223,14 +244,18 @@ def test_another_schema_is_its_own_409(tmp_path, schema):
     assert (_kind(e), e.value.status) == ("cc_sidecar_schema_unknown", 409)
 
 
-@pytest.mark.parametrize("data", [b"{not json", b'{"schema": 2, "version": 1}'])
-def test_expected_none_replaces_an_unreadable_file_only(tmp_path, data):
+@pytest.mark.parametrize(
+    "data, kind",
+    [(b"{not json", "cc_sidecar_unreadable"),
+     (b'{"schema": 2, "version": 1}', "cc_sidecar_schema_unknown")],
+)
+def test_a_write_over_an_unreadable_file_needs_the_flag(tmp_path, data, kind):
     (tmp_path / R.CC_FILE).write_bytes(data)
     with pytest.raises(R.RamInputError) as e:
         _save(tmp_path, [], expected=0)
-    assert e.value.kind == "cc_version_changed"
-    assert e.value.detail()["current_version"] is None
-    s = _save(tmp_path, [_g()], expected=None)
+    assert e.value.kind == kind
+    assert (tmp_path / R.CC_FILE).read_bytes() == data
+    s = R.save_groups(tmp_path, 0, [_g()], _ok, replace_unreadable=True)
     assert (s.version, len(s.groups)) == (1, 1)
 
 
@@ -292,7 +317,9 @@ def test_inputs_changed_after_an_edit_only(tmp_path):
     assert R.inputs_changed(tmp_path, basis) is True
     basis = R.inputs_basis(R.load_groups(tmp_path))
     assert R.inputs_changed(tmp_path, basis) is False
-    _save(tmp_path, [_g()], expected=1)  # same groups, new version
+    _save(tmp_path, [_g()], expected=1)  # the same groups: nothing written
+    assert R.inputs_changed(tmp_path, basis) is False
+    _save(tmp_path, [_g(beta=0.3)], expected=1)
     assert R.inputs_changed(tmp_path, basis) is True
 
 
@@ -499,7 +526,11 @@ def test_a_bad_file_is_its_kind_on_every_read_never_500(
         assert r.status_code == status, (url, r.text)
         assert r.json()["detail"]["error_kind"] == kind
     r = client.put("/api/results/fmeca/common_cause",
-                   json={"expected_version": None, "groups": []})
+                   json={"expected_version": 0, "groups": []})
+    assert (r.status_code, r.json()["detail"]["error_kind"]) == (status, kind)
+    assert (ram_dir / R.CC_FILE).read_bytes() == data
+    r = client.put("/api/results/fmeca/common_cause",
+                   json={"expected_version": 0, "groups": [], "replace_unreadable": True})
     assert r.status_code == 200, r.text
     assert client.get("/api/results/fmeca").status_code == 200
 

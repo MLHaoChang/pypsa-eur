@@ -14,8 +14,8 @@ version 0 with no groups. A file it cannot read (not JSON, not an object,
 wrong-typed fields, an entry that does not parse) is ``cc_sidecar_unreadable``
 and one of another schema is ``cc_sidecar_schema_unknown``: each a refusal
 with its own kind, never read as "no groups" (a silent drop would show a
-result the user did not ask for) and never a 500. A write with
-``expected_version`` None replaces an unreadable file, and only that.
+result the user did not ask for) and never a 500. A write refuses over such a
+file with the same kind unless it says ``replace_unreadable``.
 
 This module checks the SHAPE (``parse_groups``); the engine rules (members in
 the diagram, beta in [0, 1), disjoint groups, at most 10) are
@@ -41,6 +41,7 @@ LOCK_FILE = ".adequacy_ram_inputs.lock"
 SCHEMA = 1
 MAX_NAME = 80
 MAX_MEMBER = 200
+MAX_MEMBERS = 50
 #: The shape check's own cap on a request body; the engine's group cap
 #: (``common_cause.MAX_GROUPS``) is checked after it, with its own kind.
 MAX_ENTRIES = 100
@@ -107,12 +108,15 @@ def parse_groups(raw) -> tuple:
         if not isinstance(g["kind"], str):
             raise RamInputError("cc_kind_unknown", f"group {name}: the kind must be text")
         members = g["members"]
-        if not isinstance(members, list) or any(
-            _text(m, MAX_MEMBER) is None for m in members
+        if (
+            not isinstance(members, list)
+            or len(members) > MAX_MEMBERS
+            or any(_text(m, MAX_MEMBER) is None for m in members)
         ):
             raise RamInputError(
                 "cc_members_invalid",
-                f"group {name}: members must be a list of element names",
+                f"group {name}: members must be a list of at most {MAX_MEMBERS} "
+                "element names",
             )
         beta = g["beta"]
         if (
@@ -204,57 +208,74 @@ def load_groups(project_dir) -> StoredGroups:
     return StoredGroups(raw["version"], groups, hashlib.sha256(data).hexdigest())
 
 
-def _current_version(project_dir) -> int | None:
-    """The stored version, None when the file is unreadable or of another
-    schema (the case a ``None`` expected version replaces)."""
-    try:
-        return load_groups(project_dir).version
-    except RamInputError:
-        return None
-
-
 def save_groups(
     project_dir,
     expected_version,
     raw_groups,
     check: Callable[[tuple], object],
+    *,
+    replace_unreadable: bool = False,
 ) -> StoredGroups:
     """Parse ``raw_groups``, run ``check`` on them (the engine's rules against
     the caller's network; it raises with a kind) and write them as version
-    ``expected_version + 1``. 409 ``cc_version_changed`` when the stored
-    version is not ``expected_version``; ``expected_version`` None is
-    accepted only to replace an unreadable file."""
+    ``expected_version + 1``.
+
+    * 409 ``cc_version_changed`` (with ``current_version``) when the stored
+      version is not ``expected_version``.
+    * A file that cannot be read, or of another schema, refuses with its own
+      kind; ``replace_unreadable`` replaces it (as version 1), and only it: on
+      a readable file the flag is the same 409.
+    * Groups equal to the stored ones write nothing and keep the version, so
+      a run made before reads current (pinned).
+    """
     from harness.durable import file_lock
 
-    if expected_version is not None and not _is_version(expected_version):
+    if not _is_version(expected_version) or not isinstance(replace_unreadable, bool):
         raise RamInputError(
-            "cc_body_invalid", "expected_version must be a whole number from 0"
+            "cc_body_invalid",
+            "expected_version must be a whole number from 0, "
+            "replace_unreadable true or false",
         )
     groups = parse_groups(raw_groups)
     check(groups)
     project_dir = pathlib.Path(project_dir)
     try:
         with file_lock(project_dir / LOCK_FILE, busy="common-cause groups busy"):
-            stored = _write_checked(project_dir, expected_version, groups)
+            return _write_checked(
+                project_dir, expected_version, groups, replace_unreadable
+            )
     except TimeoutError:
         raise RamInputError(
             "cc_busy", "Another save of these groups is running. Try again.", 409
         ) from None
-    return stored
 
 
-def _write_checked(project_dir: pathlib.Path, expected_version, groups) -> StoredGroups:
-    """Compare and write; the caller holds the lock. Returns what it wrote."""
-    current = _current_version(project_dir)
-    if current != expected_version:
-        raise RamInputError(
-            "cc_version_changed",
-            "The common-cause groups changed since you opened them. "
-            "Reload and try again.",
-            409,
-            current_version=current,
-        )
-    version = (current or 0) + 1
+def _changed(current) -> RamInputError:
+    return RamInputError(
+        "cc_version_changed",
+        "The common-cause groups changed since you opened them. "
+        "Reload and try again.",
+        409,
+        current_version=current,
+    )
+
+
+def _write_checked(
+    project_dir: pathlib.Path, expected_version, groups, replace_unreadable: bool
+) -> StoredGroups:
+    """Compare and write; the caller holds the lock. Returns what is stored."""
+    try:
+        stored = load_groups(project_dir)
+    except RamInputError:
+        if not replace_unreadable:
+            raise
+        stored = None
+    if stored is not None:
+        if replace_unreadable or stored.version != expected_version:
+            raise _changed(stored.version)
+        if stored.groups == groups:
+            return stored
+    version = 1 if stored is None else stored.version + 1
     body = {"schema": SCHEMA, "version": version, "groups": group_dicts(groups)}
     atomic_write_text(
         project_dir / CC_FILE, json.dumps(body, indent=2, sort_keys=True)

@@ -56,10 +56,10 @@ export default function CommonCauseSection() {
   const [busy, setBusy] = useState(false)
   useEffect(() => { if (q.data) { setDrafts(q.data.groups.map(toDraft)); setStale(false) } }, [q.data])
 
-  const save = async (expected: number | null, groups: CommonCauseGroup[]) => {
+  const save = async (expected: number, groups: CommonCauseGroup[], replace = false) => {
     setBusy(true); setProblem(null)
     try {
-      await resultsApi.putCommonCause(expected, groups)
+      await resultsApi.putCommonCause(expected, groups, replace)
       await qc.invalidateQueries({ queryKey: nk(currentProject, 'results', 'fmeca') })
     } catch (e) {
       const r = ccRefusal(e)
@@ -86,7 +86,7 @@ export default function CommonCauseSection() {
     body = (
       <div role="alert" className="text-[10.5px]" data-testid="cc-unreadable">
         <p>{refusal.message}</p>
-        <button type="button" className={`${BTN} mt-1`} disabled={busy} onClick={() => save(null, [])}>
+        <button type="button" className={`${BTN} mt-1`} disabled={busy} onClick={() => save(0, [], true)}>
           Replace with no groups
         </button>
         {problem && <p className="mt-1 text-danger">{problem}</p>}

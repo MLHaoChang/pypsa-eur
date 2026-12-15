@@ -2001,8 +2001,8 @@ export const resultsApi = {
   // DC chain 72: the project's common-cause groups (Expert editor); fmeca and the MC read them.
   getCommonCause: () => client.get('/results/fmeca/common_cause', { skipErrorToast: true })
     .then(r => r.data as CommonCausePayload),
-  putCommonCause: (expected_version: number | null, groups: CommonCauseGroup[]) =>
-    client.put('/results/fmeca/common_cause', { expected_version, groups }, { skipErrorToast: true })
+  putCommonCause: (expected_version: number, groups: CommonCauseGroup[], replace_unreadable = false) =>
+    client.put('/results/fmeca/common_cause', { expected_version, groups, replace_unreadable }, { skipErrorToast: true })
       .then(r => r.data as { version: number; groups: CommonCauseGroup[] }),
   // All computed failure-mode rows (A + last sweep's B/C) on one list.
   getFmeaModes: () => client.get('/results/fmea_modes')

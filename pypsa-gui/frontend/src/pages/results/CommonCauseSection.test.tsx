@@ -79,7 +79,7 @@ describe('CommonCauseSection', () => {
     fireEvent.click(screen.getByLabelText(/genset.2 in group 1/i))
     fireEvent.click(screen.getByTestId('cc-save'))
     await waitFor(() => expect(resultsApi.putCommonCause).toHaveBeenCalledWith(3, [
-      { name: 'Group 1', kind: 'gas_supply', members: ['genset_1', 'genset_2'], beta: 0.25 }]))
+      { name: 'Group 1', kind: 'gas_supply', members: ['genset_1', 'genset_2'], beta: 0.25 }], false))
   })
   it('a 409 asks for a reload, and the reload clears it', async () => {
     vi.mocked(resultsApi.getCommonCause).mockResolvedValue(payload() as never)
@@ -106,7 +106,7 @@ describe('CommonCauseSection', () => {
     renderIt(); await openIt()
     expect((await screen.findByTestId('cc-unreadable')).textContent).toContain('cannot be read (not JSON)')
     fireEvent.click(screen.getByRole('button', { name: 'Replace with no groups' }))
-    await waitFor(() => expect(resultsApi.putCommonCause).toHaveBeenCalledWith(null, []))
+    await waitFor(() => expect(resultsApi.putCommonCause).toHaveBeenCalledWith(0, [], true))
   })
   it('an unsaved project cannot save', async () => {
     vi.mocked(resultsApi.getCommonCause).mockResolvedValue(payload({ saved: false, version: 0, groups: [] }) as never)
