@@ -122,6 +122,8 @@ export default function SiteAnchorField() {
       let current: SiteAnchor | null = doc.anchor
       if (doc.site_location?.timezone === 'stale') {
         // Read what is stored now: it is the anchor that moved ours, and the field must show it.
+        // This save's own anchor says nothing about it, so a failed read leaves it unknown (null).
+        current = null
         const now = await siteSceneApi.getAnchor(project).catch(() => null)
         if (now) { qc.setQueryData(nk(project, SITE_ANCHOR_ROOT), now); current = now.anchor }
       }

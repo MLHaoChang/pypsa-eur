@@ -106,6 +106,20 @@ describe('site coordinates', () => {
     }
   })
 
+  it('stale and the re-read fails: the warning, never "follows the newer location"', async () => {
+    vi.mocked(siteSceneApi.putAnchor).mockResolvedValue({ version: 1, revision: 3,
+      anchor: { lat: 47.3, lng: 8.5, source: 'manual', confirmed: true },
+      site_location: { anchor: 'saved', buses: 'placed', ambient: 'unchanged', timezone: 'stale' } })
+    view()
+    await waitFor(() => expect(screen.getByTestId('site-anchor-state').textContent).toBe('Not set'))
+    vi.mocked(siteSceneApi.getAnchor).mockRejectedValue(new Error('offline'))
+    type('site-anchor-lat', '47.3'); type('site-anchor-lng', '8.5')
+    fireEvent.click(screen.getByTestId('site-anchor-confirm'))
+    const warn = await screen.findByText(/so the time zone was not updated\. Confirm coordinates to update it\./)
+    expect(warn.className).toContain('text-warn')
+    expect(screen.queryByText(/follows the newer location/)).toBeNull()
+  })
+
   it('a refused write shows the server conflict text and Reload', async () => {
     vi.mocked(siteSceneApi.putAnchor).mockRejectedValue(conflict())
     view()
