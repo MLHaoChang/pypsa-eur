@@ -83,7 +83,13 @@ not compared (the stores normalise them); the steps of a task are compared only
 for the plain plan (a run's harness adds its own); other steps of a resolved task
 are not judged; a ledger's job and case fields are not compared (a later refresh
 moves them). The read does not tell who else changed a file between the call and
-the read: a changed file that still matches the request reads completed.
+the read: a changed file that still matches the request reads completed. The
+`unit` of a change is not compared (the store keeps and digests it; a replay is
+protected because the store refuses a different digest). One shared experiment
+`index.json` that cannot be read makes every start_experiment verdict of that
+project uncertain. A replay through the store's old project-wide request_id key
+reads completed when that key names the request's own plan and uncertain when it
+names another record.
 """
 
 from __future__ import annotations
@@ -385,13 +391,20 @@ def _own_entry(found: tuple, want: dict) -> tuple:
     """The index reduced to the request's own entry: another request's entry
     moving does not change what this call is judged on."""
     if found == (_ABSENT,):  # no index holds no entry: the same as an index without it
-        return (_OK, {"entry": None, "listed": False})
+        return (_OK, {"entry": None, "legacy": False, "listed": False})
     if found[0] != _OK:
         return found
     by_request, order = found[1].get("by_request"), found[1].get("order")
     if not isinstance(by_request, dict) or not isinstance(order, list):
         return (_BAD,)
-    return (_OK, {"entry": by_request.get(want["key"]), "listed": want["id"] in order})
+    # the store's own lookup (services/experiments.py): the hashed key, else the
+    # old project-wide raw request_id, which it still honours on purpose
+    entry = by_request.get(want["key"])
+    legacy = not entry and by_request.get(want["request_id"])
+    return (
+        _OK,
+        {"entry": entry or legacy or None, "legacy": bool(legacy), "listed": want["id"] in order},
+    )
 
 
 def _campaign() -> tuple:
@@ -654,6 +667,11 @@ def _plan_matches(record: dict, want: dict) -> bool:
 
 def _start_experiment(note_, now, changed) -> dict:
     found = now["record"]
+    idx = now["index"][1] if now["index"][0] == _OK else {}
+    if idx.get("legacy") and idx["entry"] != note_["want"]["id"]:
+        # the store replayed a record through its old project-wide key that
+        # this read does not open: it cannot be judged here
+        return _cannot()
     if found == (_ABSENT,):
         return _miss(changed)
     record = found[1]

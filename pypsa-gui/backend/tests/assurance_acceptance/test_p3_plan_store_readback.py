@@ -1174,6 +1174,38 @@ def test_an_index_that_maps_the_request_to_another_plan_is_partial(alpha):
     assert _got(_verdict(note, go)) == ("partial", "not_as_requested")
 
 
+def _legacy_index(entry_for):
+    """Re-key the index by the raw request_id, as the old project-wide store did."""
+    eid, _, index = _exp_paths()
+    data = _json(index)
+    key = next(iter(data["by_request"]))
+    del data["by_request"][key]
+    data["by_request"]["e1"] = entry_for(eid)
+    _json(index, data)
+
+
+def test_a_replay_through_the_legacy_index_key_of_the_same_record_is_completed(alpha):
+    _planned()
+    note = _note("start_experiment", _exp_args())
+    _legacy_index(lambda eid: eid)
+    chat_tools.start_experiment(**_exp_args())
+    assert _got(outcomes.project_write(note)) == ("completed", None)
+
+
+def test_a_replay_through_a_legacy_key_of_another_record_reads_uncertain(alpha):
+    _planned()
+    note = _note("start_experiment", _exp_args())
+    _legacy_index(lambda eid: OTHER_ID)
+    assert _got(outcomes.project_write(note)) == ("uncertain", "readback_failed")
+
+
+def test_a_legacy_key_that_is_not_a_string_reads_uncertain(alpha):
+    _planned()
+    note = _note("start_experiment", _exp_args())
+    _legacy_index(lambda eid: 7)
+    assert _got(outcomes.project_write(note)) == ("uncertain", "readback_failed")
+
+
 def test_an_index_that_lists_the_plan_in_no_order_is_partial(alpha):
     note = _note("start_experiment", _exp_args())
 
