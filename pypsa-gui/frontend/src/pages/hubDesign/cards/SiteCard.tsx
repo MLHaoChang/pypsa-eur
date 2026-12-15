@@ -169,7 +169,7 @@ function SiteRow({ k, term, label, row }: {
  *  drawer, the same editor Expert's Connection & grid shows. One row per import link. A staged site's
  *  link with an energization schedule reads its limit per period, edited as rows in that drawer
  *  (template-e2e 02b); a staged one without a schedule is shown with that reason and no Edit. */
-function ConnectionLimitRows() {
+export function ConnectionLimitRows() {
   // The import links themselves, the record the editor writes, so a save shows here at once.
   const links = useImportLinks()
   const staged = useStagedConnection()

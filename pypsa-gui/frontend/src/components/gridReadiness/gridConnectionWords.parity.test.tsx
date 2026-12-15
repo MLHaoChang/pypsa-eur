@@ -31,3 +31,12 @@ describe('the count reaches section 10 and the Summary through the same link', (
     }
   })
 })
+
+describe('every campus check has a label', () => {
+  it('names each check the API can return', () => {
+    const checks = ['pcc_reactive', 'pcc_voltage', 'campus_voltage', 'transformer_loading', 'switchgear', 'cable_loading',
+      'pcc_q_band', 'pcc_power_factor'] as const
+    for (const c of checks) expect(CHECK_LABEL[c]).toBeTruthy()
+    expect(Object.keys(CHECK_LABEL).sort()).toEqual([...checks].sort())
+  })
+})

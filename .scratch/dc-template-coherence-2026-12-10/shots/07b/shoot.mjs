@@ -18,6 +18,9 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import './index.css'
 import { useUIStore } from './store/uiStore'
 import { GridConnectionCard } from './components/gridReadiness/GridConnectionCard'
+import { ConnectionLimitRows } from './pages/hubDesign/cards/SiteCard'
+import SummaryTab from './pages/results/SummaryTab'
+import { ChaptersSection } from './pages/hubDesign/ChaptersSection'
 import { GridReadinessScorecard, useGridReadiness } from './components/gridReadiness/GridReadinessScorecard'
 const q = new URLSearchParams(location.search)
 document.documentElement.dataset.theme = q.get('theme') ?? 'light'
@@ -27,7 +30,11 @@ const Scorecard = () => { const { data } = useGridReadiness(); return data ? <Gr
 createRoot(document.getElementById('root')!).render(
   <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
     <div id="frame" style={{ width: 760 }} className="bg-bg text-text flex flex-col gap-3 p-3">
-      {q.get('view') === 'card' ? <GridConnectionCard mode={mode} /> : <Scorecard />}
+      {q.get('view') === 'card' ? <GridConnectionCard mode={mode} />
+        : q.get('view') === 'site' ? <GridConnectionCard mode={mode} limits={<ConnectionLimitRows />} />
+        : q.get('view') === 'summary' ? <SummaryTab onOpenTab={() => {}} onOpenGroup={() => {}} />
+        : q.get('view') === 'chapters' ? <ChaptersSection reliability={{ hasResults: false, running: false, lole: null, target: null, verdict: null } as never} />
+        : <Scorecard />}
     </div>
   </QueryClientProvider>)
 `)
@@ -69,17 +76,22 @@ try {
     await p.route('**/api/campus-electrical/Demo', r => r.fulfill({ json: campus }))
     await p.route('**/api/grid-compliance/Demo', r => r.fulfill({ json: comp(!!sagc) }))
     await p.route('**/api/network/undo/info', r => r.fulfill({ json: { depth: 0, unsaved: false, network_revision: 1 } }))
+    await p.route('**/api/simulation/queue', r => r.fulfill({ json: { jobs: [], paused: false } }))
+    await p.route('**/api/projects/Demo/flow', r => r.fulfill({ json: { sections: [{ section: 'connection', label: 'Connection & grid', state: 'ok', required: true, items: [],
+      connection_limit: { mw: 60, rating_mw: 60, refusal: null, links: ['Grid'] }, energization: [{ link: 'Grid', by_period: { '2030': 20, '2035': 60 } }] }] } }))
+    await p.route('**/api/network/links', r => r.fulfill({ json: [{ name: 'Grid', bus: 'PoC', carrier: 'AC', p_nom: 60, p_nom_extendable: false, p_nom_min: 0, p_nom_max: null }] }))
     await p.route('**/api/network/buses', r => r.fulfill({ json: noFault ? [] : [{ name: 'PoC', eh_poc: true, eh_sk_mva: 850 }] }))
-    p.on('pageerror', e => console.log('pageerror', String(e).slice(0, 300))); p.on('console', m => m.type() === 'error' && console.log('console', m.text().slice(0, 160)))
+    p.on('pageerror', e => console.log('pageerror', String(e.stack ?? e).slice(0, 700))); p.on('console', m => m.type() === 'error' && console.log('console', m.text().slice(0, 160)))
     await p.goto(`http://127.0.0.1:${PORT}/src/harness07b.tmp.html?view=${view}&mode=${mode}&theme=${theme}`)
-    await p.waitForSelector(view === 'card' ? '[data-testid=gc-card-verdict]' : '[data-testid=grid-readiness-scorecard]', { state: 'attached', timeout: 15000 }).catch(async e => { console.log((await p.locator('body').innerText()).slice(0, 500)); throw e })
+    await p.waitForSelector(view === 'card' || view === 'site' ? '[data-testid=gc-card-verdict]' : view === 'summary' ? '[data-testid=summary-row-grid]' : view === 'chapters' ? '[data-testid=hub-chapter-grid_plan-kpi]' : '[data-testid=grid-readiness-scorecard]', { state: 'attached', timeout: 15000 }).catch(async e => { console.log((await p.locator('body').innerText()).slice(0, 500)); throw e })
     if (process.env.DBG) console.log((await p.locator('body').innerText()).slice(0, 400))
     if (tab) await p.click(`[data-testid=gr-tab-${tab}]`)
     await p.waitForTimeout(700)
     await p.locator('#frame').screenshot({ path: path.join(OUT, `${name}-${mode}-${theme}.png`) })
     await ctx.close()
   }
-  for (const mode of ['guided', 'expert']) for (const theme of ['light', 'dark']) {
+  for (const mode of ['guided', 'expert']) for (const theme of ['light']) {
+    await shoot({ view: 'site', mode, theme, run: 'ready', name: 'inplace-card-limits' })
     await shoot({ view: 'card', mode, theme, run: 'not_run', name: 'card-before-run' })
     await shoot({ view: 'card', mode, theme, run: 'ready', name: 'card-after-run' })
     await shoot({ view: 'card', mode, theme, run: 'not_run', noFault: true, name: 'card-missing-input' })

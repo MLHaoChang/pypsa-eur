@@ -36,3 +36,6 @@ export const CHECK_LABEL: Record<ComplianceRow['check'], string> = {
 export const STATUS_TEXT: Record<CheckStatus, string> = {
   pass: 'pass', fail: 'fail', not_rated: 'not rated', not_rechecked: 'not re-checked', unknown: 'not checked',
 }
+
+/** A check the map does not know yet reads generically, never as its raw key. */
+export const GENERIC_CHECK_LABEL = 'Grid check'
