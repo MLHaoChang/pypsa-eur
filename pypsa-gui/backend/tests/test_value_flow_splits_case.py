@@ -141,3 +141,52 @@ def test_a_party_with_cash_outside_the_owner_case_has_no_npv(reset_backend):
     assert rows["landlord"]["npv"] is None
     assert rows["landlord"]["reason"] == "party_has_no_lines"
     assert rows["tenant"]["npv"] is not None
+
+
+@pytest.mark.live_solve
+def test_a_party_npv_not_established_says_why(reset_backend):
+    import dataclasses
+
+    from services.finance.engine import run_case
+    from services.finance.report import _party_npv
+
+    n, cfg = _solved(
+        _two_party([{"stream": "bill", "shares": {"site": 0.7, "tenant": TENANT}}])
+    )
+    case = _case(n, cfg, _fin(cod_by_asset={"pv": COD}))
+    r = run_case(case, layers=())
+    (row,) = _party_npv(r, case)
+    assert row["reason"] is None and row["npv"] is not None
+
+    def only(rows):
+        (row,) = rows
+        assert row["participant"] == "tenant" and row["npv"] is None, row
+        return row["reason"]
+
+    # The owner's own incremental view is not established.
+    blocked = dataclasses.replace(
+        case, flags=(*case.flags, "counterfactual_not_established:test")
+    )
+    assert only(_party_npv(r, blocked)) == "counterfactual_not_established"
+    # No rate to discount at.
+    no_rate = dataclasses.replace(
+        case, inputs=case.inputs.model_copy(update={"wacc_nominal": None})
+    )
+    assert only(_party_npv(r, no_rate)) == "wacc_nominal_missing"
+
+    # One of the tenant's lines has an unknown amount.
+    def unknown(t):
+        return dataclasses.replace(
+            t,
+            lines=tuple(
+                dataclasses.replace(ln, amount=None)
+                if ln.key == "split:bill:demand:tenant"
+                else ln
+                for ln in t.lines
+            ),
+        )
+
+    (t,) = case.templates
+    assert "split:bill:demand:tenant" in _lines(t)
+    gap = dataclasses.replace(case, templates=(unknown(t),))
+    assert only(_party_npv(run_case(gap, layers=()), gap)) == "party_amount_unknown"
