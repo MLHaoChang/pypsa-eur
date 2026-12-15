@@ -11,6 +11,7 @@
 // `fieldTags.generated.json`: an editor collapses only when every field it
 // writes is `commercial`. The finance editor holds the project currency, which
 // the binding reads, so it stays; the parties designer collapses.
+import { RevenueModelChoice } from './RevenueModelChoice'
 import { useQuery } from '@tanstack/react-query'
 import type { ReactNode } from 'react'
 import { commercialApi, libraryApi, type DesignerContext } from '../../api/commercial'
@@ -91,7 +92,7 @@ export function CommercialBlockBody({ id }: { id: CommercialBlockId }) {
       return <div className="flex flex-col gap-3"><FillFromPdf target="ppa" /><ContractsEditor /></div>
     case 'markets':
       // The market pack writes prices and reserve products the LP reads.
-      return <MarketsBody />
+      return <div className="flex flex-col gap-3"><RevenueModelChoice /><MarketsBody /></div>
     case 'finance':
       return (
         <div className="flex flex-col gap-3">

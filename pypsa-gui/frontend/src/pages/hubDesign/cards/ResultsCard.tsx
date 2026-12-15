@@ -29,6 +29,7 @@ import { simulationApi } from '../../../api/simulation'
 import { guidedCostWords } from '../../results/costBasis'
 import { nk } from '../../../utils/queryKeys'
 import StudyChainStepper from '../../../components/studyChain/StudyChainStepper'
+import { BusinessCaseTile } from './BusinessCaseTile'
 import { ChaptersSection } from '../ChaptersSection'
 import DownloadReport from '../DownloadReport'
 import SourceRunLine from '../../../components/SourceRunLine'
@@ -416,6 +417,7 @@ export function ResultsCard() {
           <FileText size={13} /> Show the engineering detail
         </button>
       </div>
+      <BusinessCaseTile />
       <ExportRow />
       <GridExtensionCard />
       <FrontTile />

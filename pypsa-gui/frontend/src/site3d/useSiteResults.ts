@@ -196,7 +196,7 @@ export function useSiteResults(input: SiteResultsInput): SiteResults {
           if (mw == null || !s) break
           const p = eff('StorageUnit', o.name, capOf(s as never, 'p_nom'))
           // max_hours 0: no energy rating, so no SoC share.
-          states.set(key, { kind: 'storage', mw, energy: rows.storage!.get(o.name) ?? null, energyCap: p != null && (s.max_hours ?? 0) > 0 ? p * s.max_hours : null })
+          states.set(key, { kind: 'storage', mw, energy: rows.storage!.get(o.name) ?? null, energyCap: p != null && (s.max_hours ?? 0) > 0 ? p * s.max_hours : null, power: p ?? null })
           break
         }
         case 'Store': {

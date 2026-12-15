@@ -3,7 +3,7 @@
 
 # One cost figure per stated basis; canvas results overlay
 
-Status: ready-for-agent
+Status: done
 Type: enhancement
 Model: Sonnet. Review: UX.
 Size: M
@@ -30,3 +30,7 @@ On the staged template one design's cost shows as four figures: Guided "Cost ove
 ## Comments
 
 - Status sweep 2026-12-12: Partial: cost basis stated and system cost tied to the LP objective (#2135, #2044). Left: canvas results overlay and remaining basis items.
+
+- 2026-12-15 (PR 1): build-up and Summary emissions state the total-cost basis; canvas overlay polls the status. Left (second PR): storage MW and MWh together on the canvas, Allowed range vs blank capacity bounds, shots.
+
+- 2026-12-15 (PR 2): canvas asset node and 3D label state MWh and MW together (no figure when the hours rating is unknown); Capacity bounds MAX placeholder reads "no limit" like Allowed range; shots in `shots/08-pr2/` (Summary both modes, Capacity expansion in Expert = resultTabs `capex`, canvas Results after a queued solve, both templates).
