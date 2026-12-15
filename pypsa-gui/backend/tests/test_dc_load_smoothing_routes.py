@@ -3,6 +3,8 @@
 # ruff: noqa: F811
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 import pytest
 
 from services.solver import load_smoothing_view as V
@@ -12,28 +14,40 @@ from tests.test_viewer_role_gate import as_user, baseline, world  # noqa: F401
 BASE = "/api/campus-electrical/Router Hub/dc-load/smoothing"
 
 
+def _open(monkeypatch, epochs=None):
+    """The project reads as open (network "net", no timezone) with a quiet network."""
+    import routers.campus_electrical as R
+    from services import study_chain
+
+    monkeypatch.setattr(R, "_smoothing_ctx", lambda proj: SimpleNamespace(network="net"))
+    seq = iter(epochs) if epochs is not None else None
+    monkeypatch.setattr(study_chain, "_quiet", lambda ctx: next(seq) if seq else 0)
+
+
 @pytest.fixture
 def served(monkeypatch):
-    import routers.campus_electrical as R
     from services.adequacy import grid_readiness as G
 
     seen = []
-    monkeypatch.setattr(R, "_smoothing_network", lambda proj: "net")
+    _open(monkeypatch)
     monkeypatch.setattr(G, "connection_ramp", lambda project: 3.0)
     monkeypatch.setattr(
         V,
         "state_view",
-        lambda d, n, ramp: seen.append(("state", n, ramp)) or {"state": "current"},
+        lambda d, n, ramp, *, timezone: seen.append(("state", n, ramp))
+        or {"state": "current"},
     )
     monkeypatch.setattr(
         V,
         "window_view",
-        lambda d, n, i, ramp: seen.append(("window", i, ramp)) or {"index": i},
+        lambda d, n, i, ramp, *, timezone: seen.append(("window", i, ramp))
+        or {"index": i},
     )
     monkeypatch.setattr(
         V,
         "export_csv",
-        lambda d, n, ramp: seen.append(("export", ramp)) or "a,b\n1,2\n",
+        lambda d, n, ramp, *, timezone: seen.append(("export", ramp))
+        or "a,b\n1,2\n",
     )
     return seen
 
@@ -82,14 +96,13 @@ def test_a_window_index_that_is_not_an_int_is_422(client, hub, served):
 def test_a_refusal_carries_a_literal_error_kind(
     client, hub, monkeypatch, exc, status, kind
 ):
-    import routers.campus_electrical as R
 
     def boom(*a, **k):
         raise exc
 
     from services.adequacy import grid_readiness as G
 
-    monkeypatch.setattr(R, "_smoothing_network", lambda proj: "net")
+    _open(monkeypatch)
     monkeypatch.setattr(G, "connection_ramp", lambda project: 3.0)
     for name in ("window_view", "export_csv"):
         monkeypatch.setattr(V, name, boom)
@@ -101,14 +114,13 @@ def test_a_refusal_carries_a_literal_error_kind(
 
 
 def test_the_stale_message_is_the_shared_sentence(client, hub, monkeypatch):
-    import routers.campus_electrical as R
 
     from services.adequacy import grid_readiness as G
 
-    monkeypatch.setattr(R, "_smoothing_network", lambda proj: "net")
+    _open(monkeypatch)
     monkeypatch.setattr(G, "connection_ramp", lambda project: 3.0)
     monkeypatch.setattr(
-        V, "export_csv", lambda *a: (_ for _ in ()).throw(V.RunNotCurrent("stale"))
+        V, "export_csv", lambda *a, **k: (_ for _ in ()).throw(V.RunNotCurrent("stale"))
     )
     assert client.get(f"{BASE}/export.csv").json()["detail"]["message"] == V.STALE_WORDS
 
@@ -127,15 +139,14 @@ def test_another_org_gets_404_on_every_route(client, hub, served, other_org_clie
 
 
 def test_a_viewer_reads_all_three(world, as_user, monkeypatch):
-    import routers.campus_electrical as R
 
     from services.adequacy import grid_readiness as G
 
-    monkeypatch.setattr(R, "_smoothing_network", lambda proj: "net")
+    _open(monkeypatch)
     monkeypatch.setattr(G, "connection_ramp", lambda project: 3.0)
-    monkeypatch.setattr(V, "state_view", lambda *a: {"state": "none"})
-    monkeypatch.setattr(V, "window_view", lambda *a: {"index": 0})
-    monkeypatch.setattr(V, "export_csv", lambda *a: "x\n")
+    monkeypatch.setattr(V, "state_view", lambda *a, **k: {"state": "none"})
+    monkeypatch.setattr(V, "window_view", lambda *a, **k: {"index": 0})
+    monkeypatch.setattr(V, "export_csv", lambda *a, **k: "x\n")
     viewer = as_user(world["viewer"])
     base = f"/api/campus-electrical/{world['project']}/dc-load/smoothing"
     assert viewer.post(f"/api/projects/{world['project']}/activate").status_code == 200
@@ -143,3 +154,17 @@ def test_a_viewer_reads_all_three(world, as_user, monkeypatch):
         viewer.get(u).status_code
         for u in (base, f"{base}/windows/0", f"{base}/export.csv")
     ] == [200] * 3
+
+
+def test_a_write_in_flight_is_retried_once_then_network_busy(client, hub, served, monkeypatch):
+    """GK B (98) 5: the network is read under the write epoch; a busy epoch twice is a 409, nothing served."""
+    _open(monkeypatch, epochs=[None, None])
+    r = client.get(BASE)
+    assert r.status_code == 409 and r.json()["detail"]["error_kind"] == "network_busy"
+    assert served == []
+
+
+def test_an_epoch_that_moves_during_the_read_is_read_again(client, hub, served, monkeypatch):
+    _open(monkeypatch, epochs=[2, 4, 4, 4])
+    assert client.get(BASE).json() == {"state": "current"}
+    assert served == [("state", "net", 3.0), ("state", "net", 3.0)]

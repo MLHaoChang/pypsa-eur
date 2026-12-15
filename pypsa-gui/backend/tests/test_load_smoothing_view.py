@@ -18,15 +18,20 @@ def stored(tmp_path, hires, monkeypatch):  # noqa: F811
     n = _network()
     _store(tmp_path, hires, n)
     monkeypatch.setattr(V, "project_spec", lambda project_dir: _spec())
+    monkeypatch.setattr(
+        V.dc_hires_settings,
+        "project_settings",
+        lambda project_dir: (HS, SmoothingSettings()),
+    )
     return tmp_path, n
 
 
 def test_no_run_reads_none_and_serves_nothing(tmp_path):
     n = _network()
-    assert V.state_view(tmp_path, n, RAMP) == {"state": "none", "message": V.NONE_WORDS}
+    assert V.state_view(tmp_path, n, RAMP, timezone=None) == {"state": "none", "message": V.NONE_WORDS}
     for call in (
-        lambda: V.window_view(tmp_path, n, 0, RAMP),
-        lambda: V.export_csv(tmp_path, n, RAMP),
+        lambda: V.window_view(tmp_path, n, 0, RAMP, timezone=None),
+        lambda: V.export_csv(tmp_path, n, RAMP, timezone=None),
     ):
         with pytest.raises(V.RunNotCurrent) as err:
             call()
@@ -35,7 +40,7 @@ def test_no_run_reads_none_and_serves_nothing(tmp_path):
 
 def test_a_current_run_lists_its_windows_and_requirements(stored):
     path, n = stored
-    out = V.state_view(path, n, RAMP)
+    out = V.state_view(path, n, RAMP, timezone=None)
     assert out["state"] == "current"
     assert [w["index"] for w in out["windows"]] == [0, 1]
     assert all(
@@ -60,7 +65,7 @@ def test_anything_moved_reads_stale_and_withholds_every_figure(
         n.storage_units.at["smooth", "efficiency_store"] = 0.9
     else:
         (path / "dc_hires" / "manifest.json").write_text("{}")
-    out = V.state_view(path, n, ramp)
+    out = V.state_view(path, n, ramp, timezone=None)
     assert out == {
         "state": "stale",
         "reason": "inputs_changed",
@@ -69,8 +74,8 @@ def test_anything_moved_reads_stale_and_withholds_every_figure(
     }
     assert set(out) == {"state", "reason", "message", "ramp_as_run"}
     for call in (
-        lambda: V.window_view(path, n, 0, ramp),
-        lambda: V.export_csv(path, n, ramp),
+        lambda: V.window_view(path, n, 0, ramp, timezone=None),
+        lambda: V.export_csv(path, n, ramp, timezone=None),
     ):
         with pytest.raises(V.RunNotCurrent) as err:
             call()
@@ -80,19 +85,19 @@ def test_anything_moved_reads_stale_and_withholds_every_figure(
 def test_a_run_whose_unit_is_gone_reads_stale(stored):
     path, n = stored
     n.storage_units[S.bess_roles.COLUMN] = ["generation_side"]
-    assert V.state_view(path, n, RAMP)["state"] == "stale"
+    assert V.state_view(path, n, RAMP, timezone=None)["state"] == "stale"
 
 
 @pytest.mark.parametrize("index", [-1, 2, 10**6])
 def test_a_window_outside_the_run_is_refused(stored, index):
     path, n = stored
     with pytest.raises(V.WindowOutOfRange):
-        V.window_view(path, n, index, RAMP)
+        V.window_view(path, n, index, RAMP, timezone=None)
 
 
 def test_a_long_window_is_thinned_to_the_cap(stored):
     path, n = stored
-    w = V.window_view(path, n, 0, RAMP)
+    w = V.window_view(path, n, 0, RAMP, timezone=None)
     assert w["points_total"] == 18000 and w["points"] == V.MAX_POINTS == 2000
     assert set(w["series"]) == {"time_s", *V.SERIES} and w["series"]["time_s"][0] == 0.0
     assert w["units"]["bess_mw"] == "MW" and "discharges" in w["bess_sign"]
@@ -142,12 +147,12 @@ def test_a_read_racing_a_new_run_gets_run_changed_never_mixed_data(stored, monke
 
     monkeypatch.setattr(V, "_read_window", swapped)
     with pytest.raises(V.RunChanged):
-        V.window_view(path, n, 0, RAMP)
+        V.window_view(path, n, 0, RAMP, timezone=None)
 
 
 def test_the_export_is_the_hourly_schedule_with_a_fixed_header(stored):
     path, n = stored
-    rows = list(csv.reader(io.StringIO(V.export_csv(path, n, RAMP))))
+    rows = list(csv.reader(io.StringIO(V.export_csv(path, n, RAMP, timezone=None))))
     assert (
         tuple(rows[0])
         == V.EXPORT_HEADER
@@ -176,11 +181,11 @@ def test_the_export_escapes_a_window_label_that_starts_with_equals(stored, monke
     path, n = stored
     rows = [
         {"snapshot": w["snapshot"], "event": "=HYPERLINK()"}
-        for w in V.state_view(path, n, RAMP)["windows"]
+        for w in V.state_view(path, n, RAMP, timezone=None)["windows"]
     ]
     monkeypatch.setattr(V, "_hires_rows", lambda p: rows)
     labels = {
-        r[1] for r in csv.reader(io.StringIO(V.export_csv(path, n, RAMP))) if r[1]
+        r[1] for r in csv.reader(io.StringIO(V.export_csv(path, n, RAMP, timezone=None))) if r[1]
     }
     assert labels == {
         "'=HYPERLINK()",
@@ -190,21 +195,21 @@ def test_the_export_escapes_a_window_label_that_starts_with_equals(stored, monke
 
 def test_settings_default_is_what_the_run_stored(stored):
     path, n = stored
-    assert V.state_view(path, n, RAMP)["settings"] == SmoothingSettings().model_dump(
+    assert V.state_view(path, n, RAMP, timezone=None)["settings"] == SmoothingSettings().model_dump(
         mode="json"
     )
 
 
 def test_a_ramp_that_still_matches_reads_current_and_echoes_the_ramp_as_run(stored):
     path, n = stored
-    out = V.state_view(path, n, RAMP)
+    out = V.state_view(path, n, RAMP, timezone=None)
     assert out["state"] == "current" and out["ramp_as_run"] == RAMP
     assert V.stored_ramp(path) == RAMP
 
 
 def test_a_changed_ramp_row_reads_stale_with_the_run_ramp_echoed(stored):
     path, n = stored
-    out = V.state_view(path, n, RAMP * 2)
+    out = V.state_view(path, n, RAMP * 2, timezone=None)
     assert (
         out["state"] == "stale"
         and out["reason"] == "inputs_changed"
@@ -215,7 +220,7 @@ def test_a_changed_ramp_row_reads_stale_with_the_run_ramp_echoed(stored):
 
 def test_no_readable_ramp_is_never_current(stored):
     path, n = stored
-    out = V.state_view(path, n, None)
+    out = V.state_view(path, n, None, timezone=None)
     assert out == {
         "state": "stale",
         "reason": "ramp_unknown",
@@ -223,8 +228,8 @@ def test_no_readable_ramp_is_never_current(stored):
         "ramp_as_run": RAMP,
     }
     for call in (
-        lambda: V.window_view(path, n, 0, None),
-        lambda: V.export_csv(path, n, None),
+        lambda: V.window_view(path, n, 0, None, timezone=None),
+        lambda: V.export_csv(path, n, None, timezone=None),
     ):
         with pytest.raises(V.RunNotCurrent):
             call()
@@ -232,7 +237,7 @@ def test_no_readable_ramp_is_never_current(stored):
 
 def test_the_export_header_carries_the_ramp_as_run(stored):
     path, n = stored
-    rows = list(csv.reader(io.StringIO(V.export_csv(path, n, RAMP))))
+    rows = list(csv.reader(io.StringIO(V.export_csv(path, n, RAMP, timezone=None))))
     assert rows[0][-1] == "ramp_as_run_mw_per_min" and {r[-1] for r in rows[1:]} == {
         "2.0"
     }
@@ -271,9 +276,9 @@ def test_an_unreadable_project_has_no_ramp(monkeypatch):
 
 def test_a_project_without_a_stored_spec_or_network_reads_stale(stored, monkeypatch):
     path, n = stored
-    assert V.state_view(path, None, RAMP)["reason"] == "inputs_changed"
+    assert V.state_view(path, None, RAMP, timezone=None)["reason"] == "inputs_changed"
     monkeypatch.setattr(V, "project_spec", lambda project_dir: None)
-    assert V.state_view(path, n, RAMP)["state"] == "stale"
+    assert V.state_view(path, n, RAMP, timezone=None)["state"] == "stale"
 
 
 def test_a_06_run_that_lost_its_windows_is_run_changed(stored, monkeypatch):
@@ -291,7 +296,7 @@ def test_06_and_07_disagreeing_on_their_windows_is_run_changed(stored, monkeypat
         lambda p: {"windows": [{"snapshot": "x", "event": "e", "resolution_s": 1}]},
     )
     with pytest.raises(V.RunChanged):
-        V.state_view(path, n, RAMP)
+        V.state_view(path, n, RAMP, timezone=None)
 
 
 def test_a_window_of_exactly_the_cap_is_served_whole():
@@ -303,7 +308,7 @@ def test_a_window_of_exactly_the_cap_is_served_whole():
 
 def test_a_current_run_echoes_the_06_settings(stored):
     path, n = stored
-    out = V.state_view(path, n, RAMP)["load_settings"]
+    out = V.state_view(path, n, RAMP, timezone=None)["load_settings"]
     assert out["seed"] == 5 and out["resolution_s"] == 0.2 and out["n_windows"] == 2
 
 
@@ -331,13 +336,13 @@ def test_a_06_rerun_while_a_window_is_read_is_run_changed(stored, monkeypatch):
 
     monkeypatch.setattr(V, "_read_window", rerun)
     with pytest.raises(V.RunChanged):
-        V.window_view(path, n, 0, RAMP)
+        V.window_view(path, n, 0, RAMP, timezone=None)
 
 
 def test_a_non_finite_or_empty_cell_reads_as_null_never_nan(stored):
     path, n = stored
     root = path / "dc_hires" / "smoothing"
-    name = V.current_manifest(path, n, RAMP)[1]["windows"][0]
+    name = V.current_manifest(path, n, RAMP, timezone=None)[1]["windows"][0]
     lines = (root / name).read_text().splitlines()
     cells = lines[1].split(",")
     cells[1], cells[2] = "nan", ""
@@ -346,8 +351,44 @@ def test_a_non_finite_or_empty_cell_reads_as_null_never_nan(stored):
     cols = V._read_window(path, name)
     assert cols["load_mw"][0] is None and cols["poc_mw"][0] is None
     assert cols["load_mw"][1] is not None
-    out = V.window_view(path, n, 0, RAMP)
+    out = V.window_view(path, n, 0, RAMP, timezone=None)
     assert out["series"]["load_mw"][0] is None
     import json
 
     json.dumps(out, allow_nan=False)
+
+
+@pytest.mark.parametrize(
+    "change", ["load_setting", "smoothing_setting", "no_settings", "timezone", "unit_picked"]
+)
+def test_currency_is_decided_from_the_projects_inputs_not_the_runs_copy(
+    stored, monkeypatch, change
+):
+    """DC 06b (GK B (98) 4): each project input moved on its own reads the run stale."""
+    path, n = stored
+    assert V.state_view(path, n, RAMP, timezone=None)["state"] == "current"
+    tz = None
+    settings = (HS, SmoothingSettings())
+    if change == "load_setting":
+        settings = (HS.model_copy(update={"seed": HS.seed + 1}), SmoothingSettings())
+    elif change == "smoothing_setting":
+        settings = (HS, SmoothingSettings(recovery_s=60.0))
+    elif change == "no_settings":
+        settings = None
+    elif change == "timezone":
+        tz = "Europe/Berlin"
+    else:  # a second load-side unit sorted first: the run is not the one this unit would get
+        n.add("StorageUnit", "a_first", bus="ac", carrier="battery", p_nom=60.0,
+              max_hours=1.0, efficiency_store=0.9, efficiency_dispatch=0.9)
+        n.storage_units.loc["a_first", S.bess_roles.COLUMN] = "load_side"
+        n.storage_units.sort_index(inplace=True)
+    monkeypatch.setattr(V.dc_hires_settings, "project_settings", lambda d: settings)
+    out = V.state_view(path, n, RAMP, timezone=tz)
+    assert (out["state"], out["reason"]) == ("stale", "inputs_changed")
+
+
+def test_the_run_unit_is_the_first_scheduled_one(stored):
+    _, n = stored
+    assert V.run_unit(n) == "smooth"
+    n.storage_units[S.bess_roles.COLUMN] = ["generation_side"]
+    assert V.run_unit(n) is None

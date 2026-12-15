@@ -1233,7 +1233,8 @@ def delete_published_grid_code(
 
 # ── the step-2 load views: the stored smoothing run (study-chain 09) ───────────
 
-def _smoothing_network(proj: AuthorizedProject):
+def _smoothing_ctx(proj: AuthorizedProject):
+    """The resident context of the project open in the foreground; 409 ``project_not_open`` otherwise."""
     from services.pypsa_service import PyPSAService
 
     ctx = PyPSAService.get_active_context()
@@ -1243,19 +1244,37 @@ def _smoothing_network(proj: AuthorizedProject):
             detail={"error_kind": "project_not_open",
                     "message": "dc_load: open the project to read its smoothing run", "field": None},
         )
-    return ctx.network
+    return ctx
+
+
+def _quiet_read(ctx, read):
+    """``read(network, timezone)`` under the context's write epoch (``study_chain._quiet``), never under the
+    mutation lock a solve holds: a write in flight, or one that lands during the read, is retried once, then
+    a 409 ``network_busy`` (GK B (98) 5)."""
+    from services import study_chain
+    from services.profile_gen.apply import commercial_timezone
+
+    for _ in range(2):
+        epoch = study_chain._quiet(ctx)
+        if epoch is None:
+            continue
+        out = read(ctx.network, commercial_timezone(ctx))
+        if study_chain._quiet(ctx) == epoch:
+            return out
+    raise HTTPException(409, detail={"error_kind": "network_busy",
+                                     "message": "The network is being changed; try again.", "field": None})
 
 
 def _smoothing_call(name, proj: AuthorizedProject, db: DBSession, *args):
     """Run view ``name`` on the open project's network with the connection ramp the server resolves from the
-    project's grid-readiness row (never one the caller sends)."""
+    project's grid-readiness row (never one the caller sends) and the project's ``commercial.timezone``."""
     from services.adequacy.grid_readiness import connection_ramp
     from services.solver import load_smoothing_view as v
 
-    n = _smoothing_network(proj)
+    ctx = _smoothing_ctx(proj)
     ramp = connection_ramp(_row(proj, db))
     try:
-        return getattr(v, name)(proj.directory, n, *args, ramp)
+        return _quiet_read(ctx, lambda n, tz: getattr(v, name)(proj.directory, n, *args, ramp, timezone=tz))
     except v.RunNotCurrent as err:
         if err.state == "stale":
             detail = {"error_kind": "smoothing_run_stale", "message": v.STALE_WORDS, "field": None}
@@ -1296,3 +1315,147 @@ def download_dc_load_smoothing(proj: AuthorizedProject = ProjectAccessDep, db: D
     text = _smoothing_call("export_csv", proj, db)
     return Response(text, media_type="text/csv",
                     headers={"Content-Disposition": content_disposition("bess-schedule.csv")})
+
+
+# ── the sub-second load settings and the Generate run (study-chain 06b) ──────
+
+class HiresSettingsBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    #: The ``revision`` the editor read (GET); a changed block is a 409 ``dc_hires_settings_changed``.
+    base: str
+    #: `models.dc_hires_spec.HiresLoadSettings`: the seed is required.
+    load: dict
+    #: `models.load_smoothing.SmoothingSettings`.
+    smoothing: dict
+
+
+def _hires_refuse(status: int, kind: str, message: str, field: str | None = None):
+    raise HTTPException(status, detail={"error_kind": kind, "message": message, "field": field})
+
+
+def _hires_settings_parse(raw_body: dict):
+    """The body's ``(base, load, smoothing)``; every refusal is a 422 ``dc_hires_settings_invalid`` naming the
+    field (``load.seed``, ``smoothing.recovery_s``, ``base``), never FastAPI's bare 422."""
+    from pydantic import ValidationError
+
+    from models.dc_hires_spec import HiresLoadSettings
+    from models.load_smoothing import SmoothingSettings
+
+    try:
+        body = HiresSettingsBody.model_validate(raw_body)
+    except ValidationError as err:
+        first = err.errors()[0]
+        loc = ".".join(str(p) for p in first.get("loc", ())) or None
+        _hires_refuse(422, "dc_hires_settings_invalid", first.get("msg", "invalid"), loc)
+    parsed = [body.base]
+    for group, model, raw in (("load", HiresLoadSettings, body.load),
+                              ("smoothing", SmoothingSettings, body.smoothing)):
+        try:
+            parsed.append(model.model_validate(raw))
+        except ValidationError as err:
+            first = err.errors()[0]
+            loc = ".".join(str(p) for p in first.get("loc", ()))
+            _hires_refuse(422, "dc_hires_settings_invalid", f"{group}: {first.get('msg', 'invalid')}",
+                          f"{group}.{loc}" if loc else group)
+    return parsed
+
+
+@router.get("/{name}/dc-load/hires-settings")
+def get_dc_hires_settings(proj: AuthorizedProject = ProjectAccessDep):
+    """The sub-second load settings the project stores (``load``: resolution, seed, windows and shape terms;
+    ``smoothing``: the controller), null while unset; ``revision`` to save against; ``assumed`` while the
+    stored block is the seed-1 defaults a Generate wrote; the defaults; each field's bounds; and the spec's
+    workload terms (read only). Read only, no lock."""
+    from services import dc_hires_settings
+    from services.solver.load_smoothing_view import project_spec
+
+    return dc_hires_settings.settings_view(proj.directory, project_spec(proj.directory))
+
+
+@router.put("/{name}/dc-load/hires-settings")
+def save_dc_hires_settings(
+    body: dict = Body(...),
+    proj: AuthorizedProject = ProjectAccessDep,
+    db: DBSession = Depends(get_db),
+    user: User | None = Depends(optional_user),
+):
+    """Store the sub-second load settings. Nothing runs: the stored load profile then reads out of date until
+    it is generated again. 422 ``dc_hires_settings_invalid`` names the field (the seed is required); 409
+    ``dc_hires_settings_changed`` when ``base`` is not the stored revision, ``dc_hires_settings_busy`` when the
+    marker stays locked, ``study_running`` while a study runs."""
+    from services import dc_hires_settings
+    from services.pypsa_service import PyPSAService
+
+    _check_lock(proj, db, user)
+    PyPSAService.refuse_if_study_running("change the load profile settings")
+    base, load, smoothing = _hires_settings_parse(body)
+    try:
+        dc_hires_settings.save(proj.directory, load, smoothing, base)
+    except dc_hires_settings.SettingsChanged:
+        _hires_refuse(409, "dc_hires_settings_changed",
+                      "The settings were changed since you opened them. Reload them and save again.", "base")
+    except dc_hires_settings.SettingsUnreadable:
+        _hires_refuse(409, "dc_load_spec_missing", "This project has no data-centre load to set.")
+    except TimeoutError:
+        _hires_refuse(409, "dc_hires_settings_busy", "The project settings are being saved. Try again.")
+    from services.solver.load_smoothing_view import project_spec
+
+    return dc_hires_settings.settings_view(proj.directory, project_spec(proj.directory))
+
+
+@router.post("/{name}/dc-load/hires-run")
+def run_dc_hires(
+    proj: AuthorizedProject = ProjectAccessDep,
+    db: DBSession = Depends(get_db),
+    user: User | None = Depends(optional_user),
+):
+    """Generate the load profile: the sub-second windows (DC 06) from the stored settings, then the smoothing
+    run (DC 07) for the first load-side BESS, both stored under ``<project>/dc_hires/``; answers the
+    ``state_view``. With no settings stored, the defaults with seed 1 are stored first, marked assumed.
+    Every input is read once, before anything is written. Refusals, in order, each writing nothing: 423 locked;
+    409 ``study_running``, ``project_not_open``, ``smoothing_ramp_unknown``, ``smoothing_no_scheduled_bess``,
+    ``dc_load_spec_missing``, ``load_profile_run_in_progress``, ``network_busy``, ``dc_hires_settings_busy``;
+    422 ``load_profile_unbuildable`` when the engine refuses the inputs."""
+    from services import dc_hires_settings
+    from services.adequacy.grid_readiness import connection_ramp
+    from services.pypsa_service import PyPSAService
+    from services.solver import load_smoothing_run as R
+    from services.solver import load_smoothing_store as S
+    from services.solver import load_smoothing_view as v
+
+    _check_lock(proj, db, user)
+    PyPSAService.refuse_if_study_running("generate the load profile")
+    ctx = _smoothing_ctx(proj)
+    ramp = connection_ramp(_row(proj, db))
+    if ramp is None:
+        _hires_refuse(409, "smoothing_ramp_unknown",
+                      "Set the connection ramp limit in Connection, then generate the load profile.")
+
+    def take(n, tz):
+        unit = v.run_unit(n)
+        return (unit, S._unit_params(n, unit) if unit is not None else None, tz)
+
+    unit, params, timezone = _quiet_read(ctx, take)
+    if unit is None:
+        _hires_refuse(409, "smoothing_no_scheduled_bess",
+                      "Add a load-side battery to smooth the load, then generate the load profile.")
+    spec = v.project_spec(proj.directory)
+    if spec is None:
+        _hires_refuse(409, "dc_load_spec_missing", "This project has no data-centre load to generate.")
+    try:
+        with R.single_flight(proj.directory):
+            try:
+                load, smoothing = dc_hires_settings.ensure(proj.directory)
+            except TimeoutError:
+                _hires_refuse(409, "dc_hires_settings_busy", "The project settings are being saved. Try again.")
+            except dc_hires_settings.SettingsUnreadable:
+                _hires_refuse(409, "dc_load_spec_missing", "This project has no data-centre load to generate.")
+            try:
+                R.generate_and_store(proj.directory, spec, load, smoothing,
+                                     ramp_mw_per_min=ramp, timezone=timezone, unit=params)
+            except ValueError as err:
+                _hires_refuse(422, "load_profile_unbuildable", f"The load profile cannot be made: {err}")
+    except R.RunInProgress:
+        _hires_refuse(409, "load_profile_run_in_progress",
+                      "The load profile is already being generated. Wait for it to finish.")
+    return _smoothing_call("state_view", proj, db)

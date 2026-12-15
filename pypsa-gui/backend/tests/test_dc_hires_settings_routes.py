@@ -1,0 +1,366 @@
+"""DC chain 06b: GET/PUT .../dc-load/hires-settings and POST .../dc-load/hires-run (GK B (98) plan amendments)."""
+
+# ruff: noqa: F811
+from __future__ import annotations
+
+import json
+import threading
+from types import SimpleNamespace
+
+import pytest
+from fastapi import HTTPException
+
+from db.models import Project
+from models.load_smoothing import SmoothingSettings
+from services import dc_hires_settings as DS
+from services import project_registry
+from services.solver import load_smoothing_run as RUN
+from services.template_marker import own_path
+from tests.test_campus_electrical_router import hub  # noqa: F401
+from tests.test_load_smoothing_store import HS, RAMP, _network, _spec
+from tests.test_viewer_role_gate import as_user, baseline, world  # noqa: F401
+
+API = "/api/campus-electrical/Router Hub/dc-load"
+SETTINGS = f"{API}/hires-settings"
+RUN_URL = f"{API}/hires-run"
+
+
+@pytest.fixture
+def project(hub, _auth_db):
+    """The hub's directory with a DC marker carrying the load spec."""
+    _engine, session_local = _auth_db
+    with session_local() as db:
+        row = db.query(Project).filter(Project.name == "Router Hub").one()
+        path = project_registry.project_dir(row)
+    path.mkdir(parents=True, exist_ok=True)
+    own_path(path).write_text(
+        json.dumps({"id": "dc", "dc_load": {"spec": _spec().model_dump(mode="json")}})
+    )
+    return path
+
+
+@pytest.fixture
+def ready(project, monkeypatch):
+    """Every POST precondition met: open (a load-side unit), a ramp, no study running."""
+    import routers.campus_electrical as R
+    from services import study_chain
+    from services.adequacy import grid_readiness as G
+
+    ctx = SimpleNamespace(network=_network())
+    monkeypatch.setattr(R, "_smoothing_ctx", lambda proj: ctx)
+    monkeypatch.setattr(study_chain, "_quiet", lambda c: 0)
+    monkeypatch.setattr(G, "connection_ramp", lambda row: RAMP)
+    return project, ctx
+
+
+def _settings(load=None, smoothing=None):
+    return {
+        "load": load or HS.model_dump(mode="json"),
+        "smoothing": smoothing or {},
+    }
+
+
+def _put(client, base, **kw):
+    return client.put(SETTINGS, json={"base": base, **_settings(**kw)})
+
+
+def _marker(path) -> dict:
+    return json.loads(own_path(path).read_text())
+
+
+def _kind(r):
+    return r.json()["detail"]["error_kind"]
+
+
+# ── settings ────────────────────────────────────────────────────────────────
+
+
+def test_unset_settings_read_as_none_with_defaults_bounds_and_workload(client, project):
+    out = client.get(SETTINGS).json()
+    assert out["revision"] == DS.NO_REVISION
+    assert out["load"] is None and out["smoothing"] is None and out["assumed"] is False
+    assert (
+        out["defaults"]["load"]["resolution_s"] == 0.1
+        and "seed" not in out["defaults"]["load"]
+    )
+    assert out["defaults"]["smoothing"] == SmoothingSettings().model_dump(mode="json")
+    assert out["bounds"]["load"]["resolution_s"] == {
+        "minimum": 0.02,
+        "maximum": 1.0,
+        "nullable": False,
+    }
+    assert out["bounds"]["smoothing"]["filter"]["enum"] == ["lowpass", "band"]
+    assert out["workload"] == {"utilisation": "ai_training", "workload_mix": None}
+
+
+def test_a_save_round_trips_and_moves_the_revision(client, project):
+    r = _put(client, DS.NO_REVISION, smoothing={"recovery_s": 120.0})
+    assert r.status_code == 200, r.text
+    out = client.get(SETTINGS).json()
+    assert out == r.json()
+    assert out["load"] == HS.model_dump(mode="json")
+    assert out["smoothing"]["recovery_s"] == 120.0 and out["assumed"] is False
+    assert out["revision"] not in (DS.NO_REVISION, None)
+    assert _marker(project)["dc_hires"]["load"]["seed"] == HS.seed
+    assert _marker(project)["dc_load"]["spec"]  # the rest of the marker is kept
+
+
+def test_a_save_against_a_stale_revision_is_409_and_changes_nothing(client, project):
+    first = _put(client, DS.NO_REVISION).json()["revision"]
+    _put(client, first, smoothing={"recovery_s": 100.0})
+    before = _marker(project)
+    r = _put(client, first, smoothing={"recovery_s": 50.0})
+    assert r.status_code == 409 and _kind(r) == "dc_hires_settings_changed"
+    assert r.json()["detail"]["field"] == "base"
+    assert _marker(project) == before
+
+
+@pytest.mark.parametrize(
+    "body, field",
+    [
+        ({"base": "none", **_settings(load={"resolution_s": 0.1})}, "load.seed"),
+        (
+            {"base": "none", **_settings(load={**HS.model_dump(), "bogus": 1})},
+            "load.bogus",
+        ),
+        (
+            {"base": "none", **_settings(smoothing={"recovery_s": 0})},
+            "smoothing.recovery_s",
+        ),
+        ({"base": "none", **_settings(load={"seed": True})}, "load.seed"),
+        (_settings(), "base"),
+        ({"base": "none", "extra": 1, **_settings()}, "extra"),
+    ],
+)
+def test_an_invalid_body_is_422_naming_the_field_and_writes_nothing(
+    client, project, body, field
+):
+    before = _marker(project)
+    r = client.put(SETTINGS, json=body)
+    assert r.status_code == 422 and _kind(r) == "dc_hires_settings_invalid", r.text
+    assert r.json()["detail"]["field"] == field
+    assert _marker(project) == before
+
+
+@pytest.mark.parametrize("name", ["resolution_s", "n_windows", "aux_share"])
+def test_each_side_of_a_stated_bound_is_what_the_save_enforces(client, project, name):
+    """The bounds GET states are the model's: just outside each is a 422 on that field, the bound itself saves."""
+    b = client.get(SETTINGS).json()["bounds"]["load"][name]
+    ok = {**HS.model_dump(), name: b["maximum"]}
+    if name == "resolution_s":
+        ok["window_s"] = 600.0
+    assert _put(client, DS.NO_REVISION, load=ok).status_code == 200
+    bad = {**ok, name: b["maximum"] * 2}
+    r = _put(client, client.get(SETTINGS).json()["revision"], load=bad)
+    assert r.status_code == 422 and r.json()["detail"]["field"] == f"load.{name}"
+
+
+def test_a_project_without_a_marker_is_refused_by_name(client, project):
+    own_path(project).unlink()
+    r = _put(client, DS.NO_REVISION)
+    assert r.status_code == 409 and _kind(r) == "dc_load_spec_missing"
+
+
+# ── access ──────────────────────────────────────────────────────────────────
+
+
+def test_a_locked_project_refuses_both_writes_with_423_and_writes_nothing(
+    client, ready, monkeypatch
+):
+    from routers import projects
+
+    path, _ = ready
+
+    def locked(*a, **k):
+        raise HTTPException(status_code=423, detail="locked by someone else")
+
+    monkeypatch.setattr(projects, "_check_project_lock", locked)
+    before = _marker(path)
+    assert _put(client, DS.NO_REVISION).status_code == 423
+    assert client.post(RUN_URL).status_code == 423
+    assert _marker(path) == before and not (path / "dc_hires").exists()
+
+
+def test_another_org_gets_404_on_every_route(client, project, other_org_client):
+    assert other_org_client.get(SETTINGS).status_code == 404
+    assert (
+        other_org_client.put(SETTINGS, json={"base": "none", **_settings()}).status_code
+        == 404
+    )
+    assert other_org_client.post(RUN_URL).status_code == 404
+
+
+def test_a_viewer_reads_the_settings_but_cannot_write(world, as_user):
+    viewer = as_user(world["viewer"])
+    base = f"/api/campus-electrical/{world['project']}/dc-load"
+    assert viewer.get(f"{base}/hires-settings").status_code == 200
+    assert (
+        viewer.put(
+            f"{base}/hires-settings", json={"base": "none", **_settings()}
+        ).status_code
+        == 403
+    )
+    assert viewer.post(f"{base}/hires-run").status_code == 403
+
+
+# ── Generate ────────────────────────────────────────────────────────────────
+
+
+def _study_running(monkeypatch):
+    from services.pypsa_service import PyPSAService
+
+    def refuse(*a, **k):
+        raise HTTPException(409, detail={"error_kind": "study_running", "message": "x"})
+
+    monkeypatch.setattr(PyPSAService, "refuse_if_study_running", refuse)
+
+
+def test_the_refusals_come_in_order_and_each_writes_nothing(client, ready, monkeypatch):
+    """GK B (98) 7: lock 423, study running, not open, ramp unknown, no scheduled BESS, no spec; each checked
+    on disk, not only by status."""
+    import routers.campus_electrical as R
+    from routers import projects
+    from services.adequacy import grid_readiness as G
+    from services.pypsa_service import PyPSAService
+    from services.solver import bess_roles
+    from services.solver import load_smoothing_view as V
+
+    path, ctx = ready
+    before = _marker(path)
+
+    def locked(*a, **k):
+        raise HTTPException(status_code=423, detail="locked")
+
+    def not_open(proj):
+        raise HTTPException(
+            409, detail={"error_kind": "project_not_open", "message": "x"}
+        )
+
+    monkeypatch.setattr(projects, "_check_project_lock", locked)
+    _study_running(monkeypatch)
+    monkeypatch.setattr(R, "_smoothing_ctx", not_open)
+    monkeypatch.setattr(G, "connection_ramp", lambda row: None)
+    ctx.network.storage_units[bess_roles.COLUMN] = ["generation_side"]
+    monkeypatch.setattr(V, "project_spec", lambda d: None)
+    lifts = [
+        lambda: monkeypatch.setattr(
+            projects, "_check_project_lock", lambda *a, **k: None
+        ),
+        lambda: monkeypatch.setattr(
+            PyPSAService, "refuse_if_study_running", lambda *a, **k: None
+        ),
+        lambda: monkeypatch.setattr(R, "_smoothing_ctx", lambda proj: ctx),
+        lambda: monkeypatch.setattr(G, "connection_ramp", lambda row: RAMP),
+        lambda: ctx.network.storage_units.__setitem__(bess_roles.COLUMN, ["load_side"]),
+        lambda: None,
+    ]
+    seen = []
+    for lift in lifts:
+        r = client.post(RUN_URL)
+        seen.append((r.status_code, "locked" if r.status_code == 423 else _kind(r)))
+        assert _marker(path) == before and not (path / "dc_hires").exists(), seen
+        lift()
+    assert seen == [
+        (423, "locked"),
+        (409, "study_running"),
+        (409, "project_not_open"),
+        (409, "smoothing_ramp_unknown"),
+        (409, "smoothing_no_scheduled_bess"),
+        (409, "dc_load_spec_missing"),
+    ]
+
+
+def test_a_second_run_while_one_is_running_is_409_and_writes_nothing(client, ready):
+    path, _ = ready
+    with RUN.single_flight(path):
+        r = client.post(RUN_URL)
+    assert r.status_code == 409 and _kind(r) == "load_profile_run_in_progress"
+    assert "dc_hires" not in _marker(path) and not (path / "dc_hires").exists()
+
+
+def test_single_flight_refuses_a_concurrent_holder_and_frees_on_exit(tmp_path):
+    entered, release = threading.Event(), threading.Event()
+
+    def hold():
+        with RUN.single_flight(tmp_path):
+            entered.set()
+            release.wait(5)
+
+    t = threading.Thread(target=hold)
+    t.start()
+    entered.wait(5)
+    with pytest.raises(RUN.RunInProgress), RUN.single_flight(tmp_path):
+        pass
+    release.set()
+    t.join()
+    with RUN.single_flight(tmp_path):
+        pass
+
+
+def _state(client) -> dict:
+    return client.get(f"{API}/smoothing").json()
+
+
+def test_generate_with_nothing_stored_writes_seed_1_assumed_and_reads_current(
+    client, ready, monkeypatch
+):
+    """GK B (98) (a): the defaults with seed 1, flagged assumed, under the marker lock; the run then reads current."""
+    path, _ = ready
+    r = client.post(RUN_URL)
+    assert r.status_code == 200, r.text
+    assert r.json()["state"] == "current"
+    stored = _marker(path)["dc_hires"]
+    assert stored["assumed"] is True and stored["load"]["seed"] == 1
+    out = client.get(SETTINGS).json()
+    assert out["assumed"] is True and out["load"]["seed"] == 1
+    assert _state(client)["state"] == "current"
+    # An Expert save clears the flag and marks the run out of date.
+    r = _put(client, out["revision"], load={**out["load"], "seed": 2})
+    assert r.json()["assumed"] is False
+    assert _state(client) | {"ramp_as_run": None} == {
+        "state": "stale",
+        "reason": "inputs_changed",
+        "message": "Out of date: the inputs changed after the last run. Run again to see the figures.",
+        "ramp_as_run": None,
+    }
+
+
+def test_generate_uses_the_stored_settings_and_a_moved_one_reads_stale(client, ready):
+    path, _ = ready
+    rev = _put(client, DS.NO_REVISION).json()["revision"]
+    assert client.post(RUN_URL).json()["state"] == "current"
+    hires = json.loads((path / "dc_hires" / "manifest.json").read_text())
+    assert hires["settings"] == HS.model_dump(mode="json")
+    rev = _put(client, rev, smoothing={"recovery_s": 120.0}).json()["revision"]
+    assert _state(client)["state"] == "stale"
+    assert client.post(RUN_URL).json()["state"] == "current"
+
+
+def test_a_save_that_lands_mid_run_reads_the_new_run_stale(client, ready, monkeypatch):
+    """GK B (98) 3: the run's digests are those of the inputs it read at the start; a PUT between generate and
+    store leaves a run made from the old settings, which then reads stale."""
+    from services.solver import load_smoothing_store as S
+
+    path, _ = ready
+    rev = _put(client, DS.NO_REVISION).json()["revision"]
+    real = S.store_run
+
+    def store_after_a_save(*a, **k):
+        assert _put(client, rev, smoothing={"recovery_s": 60.0}).status_code == 200
+        return real(*a, **k)
+
+    monkeypatch.setattr(S, "store_run", store_after_a_save)
+    r = client.post(RUN_URL)
+    assert r.status_code == 200 and r.json()["state"] == "stale"
+    assert r.json()["reason"] == "inputs_changed"
+
+
+def test_an_engine_refusal_is_422_by_name(client, ready, monkeypatch):
+    def boom(*a, **k):
+        raise ValueError("no hour to window")
+
+    monkeypatch.setattr(RUN.H, "generate_windows", boom)
+    _put(client, DS.NO_REVISION)
+    r = client.post(RUN_URL)
+    assert r.status_code == 422 and _kind(r) == "load_profile_unbuildable"
+    assert "no hour to window" in r.json()["detail"]["message"]
