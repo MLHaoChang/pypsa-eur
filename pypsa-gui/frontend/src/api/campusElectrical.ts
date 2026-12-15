@@ -1400,6 +1400,10 @@ export interface DcHiresSettings {
   load: Record<string, number> | null
   smoothing: Record<string, number | string | null> | null
   assumed: boolean
+  /** True while the stored block no longer validates: `load`/`smoothing` are then null and `stored` holds the
+   *  block as stored, for the editor to repair (never the defaults). */
+  stored_invalid: boolean
+  stored: { load: Record<string, number | string | null> | null; smoothing: Record<string, number | string | null> | null } | null
   defaults: { load: Record<string, number>; smoothing: Record<string, number | string | null> }
   bounds: { load: Record<string, SettingBounds>; smoothing: Record<string, SettingBounds> }
   workload: { utilisation: string; workload_mix: Record<string, number> | null } | null

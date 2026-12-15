@@ -31,6 +31,11 @@ export const RUN_REFUSALS: Record<string, string> = {
   load_profile_unbuildable: 'The load profile cannot be made from these settings.',
   load_profile_store_failed: 'The load profile could not be saved. Try again.',
 }
+/** The two refusals whose remedy is the settings form: Expert names it below, Guided links to it. */
+export const SETTINGS_REMEDY_KINDS = new Set(['dc_hires_settings_stored_invalid', 'load_profile_unbuildable'])
+export const REMEDY_EXPERT = ' Change them below and generate again.'
+export const REMEDY_GUIDED = ' Change them in Expert, then generate again.'
+export const SETTINGS_LINK = 'Load profile settings (Expert) ›'
 export const RUN_REFUSAL_OTHER = 'The load profile could not be generated. Try again.'
 /** The refusals that hold for a while: the button stays disabled meanwhile (rule 106). */
 export const RUN_WAIT_KINDS = new Set(['load_profile_run_in_progress', 'study_running'])
@@ -126,3 +131,41 @@ export function workloadRows(w: DcHiresSettings['workload']): { label: string; v
   }
   return out
 }
+
+export const SETTINGS_TITLE = 'Load profile settings'
+export const SETTINGS_HINT = 'The sub-second load and the controller the battery runs. Saving marks the stored run out of date.'
+export const SETTINGS_SAVE = 'Save settings'
+export const SETTINGS_SAVING = 'Saving…'
+export const SETTINGS_RESET = 'Reset to defaults'
+export const SETTINGS_RELOAD = 'Reload'
+export const SETTINGS_SAVED = 'Saved. Run again to see the figures.'
+export const SETTINGS_ASSUMED = 'Seed 1 (assumed)'
+export const SETTINGS_ASSUMED_NOTE = 'Nothing is stored yet: the settings below are the defaults, with seed 1 assumed. Saving stores them.'
+export const SETTINGS_INVALID_NOTE = 'The stored settings are no longer valid. They are shown as stored; fix the marked fields and save.'
+export const SETTINGS_UNREADABLE = 'The load profile settings could not be read. Try again in a moment.'
+export const FROM_THE_UNIT = 'from the unit'
+
+/** Save's refusals, one fixed sentence per `error_kind` (never the server's text). `field` names the 422's field. */
+export const SAVE_REFUSALS: Record<string, string> = {
+  dc_hires_settings_changed: 'The settings were changed since you opened them. Reload them, then save again.',
+  dc_hires_settings_busy: 'The project settings are being saved. Try again in a moment.',
+  dc_load_spec_missing: 'This project has no data-centre load to set.',
+  study_running: 'A study is running. Save the settings once it has finished.',
+}
+export const SAVE_REFUSAL_OTHER = 'The settings could not be saved. Try again.'
+export const SAVE_INVALID_FIELD = (label: string) => `${label} is not valid. Change it and save again.`
+export const SAVE_INVALID_OTHER = 'These settings are not valid together. Change them and save again.'
+
+/** Field labels of the form: the 06 load terms, then the 07 controller terms (rows `settingRows` also uses). */
+export const LOAD_FIELD_LABELS: Record<string, string> = {
+  seed: 'Seed', resolution_s: 'Resolution (s)', n_windows: 'Number of windows', window_s: 'Window length (s)',
+  cooling_time_constant_s: 'Cooling lag (s)', aux_share: 'Auxiliary share of overhead',
+  burst_rate_per_s: 'Burst rate (per s)', burst_share: 'Burst size (share of IT load)', burst_mean_s: 'Burst length (s)',
+  noise_share: 'Noise (share of IT load)', noise_corr_s: 'Noise correlation time (s)',
+}
+export const SMOOTHING_FIELD_LABELS: Record<string, string> = {
+  filter: 'Filter', cutoff_hz: 'Filter cut-off (Hz)', band_low_hz: 'Band low edge (Hz)', band_high_hz: 'Band high edge (Hz)',
+  recovery_s: 'SOC recovery time (s)', efficiency_store: 'Charge efficiency', efficiency_dispatch: 'Discharge efficiency',
+  soc_min_pu: 'SOC minimum (p.u.)', soc_max_pu: 'SOC maximum (p.u.)',
+}
+export const FILTER_OPTION_WORDS = FILTER_WORDS

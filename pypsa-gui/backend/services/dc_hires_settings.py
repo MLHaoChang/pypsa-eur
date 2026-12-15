@@ -152,7 +152,8 @@ def settings_view(project_dir, spec) -> dict:
     """What the Expert form reads: the effective settings (``assumed`` while they are the seed-1 defaults, nothing
     stored), the revision to save against, the defaults, each field's bounds, and the spec's workload terms (read
     only here; the load form edits them). A stored block that does not validate reads ``load``/``smoothing``
-    null with ``stored_invalid`` true."""
+    null with ``stored_invalid`` true, and ``stored`` then holds that block's own ``load`` and ``smoothing`` as
+    stored (never the defaults), for the editor to repair; ``stored`` is null otherwise."""
     block = stored_block(project_dir)
     eff = effective(block)
     return {
@@ -161,6 +162,12 @@ def settings_view(project_dir, spec) -> dict:
         "smoothing": eff[1].model_dump(mode="json") if eff else None,
         "assumed": bool(eff and eff[2]),
         "stored_invalid": eff is None,
+        "stored": None
+        if eff is not None or block is None
+        else {
+            k: block[k] if isinstance(block.get(k), dict) else None
+            for k in ("load", "smoothing")
+        },
         "defaults": {
             "load": {
                 k: f.default

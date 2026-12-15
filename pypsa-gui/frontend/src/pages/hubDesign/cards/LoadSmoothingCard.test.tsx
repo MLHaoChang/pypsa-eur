@@ -10,12 +10,12 @@ import { nk } from '../../../utils/queryKeys'
 import {
   DOWNLOAD_SCHEDULE, DOWNLOAD_SERIES, GENERATE_AGAIN_LABEL, GENERATE_LABEL, GENERATING_LABEL, GENERATING_STATUS, IDLE_NOTE,
   LOAD_TITLE, NEXT_LABEL, NOT_RUN_REASON, RAMP_LINK, RAMP_UNKNOWN_REASON, RUN_AGAIN_LABEL, RUN_REFUSAL_OTHER, RUN_REFUSALS,
-  SIGN_NOTE, STALE_REASON, UNAVAILABLE_REASON, WORKLOAD_TITLE, rowFigure, socBandText, windowLabel,
+  REMEDY_EXPERT, REMEDY_GUIDED, SAVE_REFUSALS, SETTINGS_ASSUMED, SETTINGS_LINK, SETTINGS_SAVED, SIGN_NOTE, STALE_REASON, UNAVAILABLE_REASON, WORKLOAD_TITLE, rowFigure, socBandText, windowLabel,
 } from '../loadSmoothingWords'
 
 const campus = vi.hoisted(() => ({
   getDcLoadSmoothing: vi.fn(), getDcLoadSmoothingWindow: vi.fn(), dcLoadSmoothingCsv: vi.fn(), runDcHires: vi.fn(),
-  getDcHiresSettings: vi.fn(),
+  getDcHiresSettings: vi.fn(), saveDcHiresSettings: vi.fn(),
 }))
 vi.mock('../../../api/campusElectrical', async () => {
   const real = await vi.importActual<typeof import('../../../api/campusElectrical')>('../../../api/campusElectrical')
@@ -229,7 +229,7 @@ describe('Generate (06b PR2a)', () => {
     renderIt()
     fireEvent.click(await screen.findByRole('button', { name: GENERATE_LABEL }))
     const status = screen.getByTestId('load-smoothing-generate-status')
-    await waitFor(() => expect(status.textContent).toBe(RUN_REFUSALS.load_profile_unbuildable))
+    await waitFor(() => expect(status.textContent).toContain(RUN_REFUSALS.load_profile_unbuildable))
     expect(screen.queryByText(/engine words/)).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: GENERATE_LABEL }))
     await waitFor(() => expect(status.textContent).toBe(GENERATING_STATUS))
@@ -312,5 +312,114 @@ describe('Generate (06b PR2a)', () => {
     renderIt(true)
     await screen.findByTestId('load-smoothing-requirements')
     expect(screen.queryByTestId('load-smoothing-workload')).toBeNull()
+  })
+
+  // ── 06b PR2b: the load profile settings form (Expert) ──
+  const SETTINGS = {
+    revision: 'none', assumed: true, stored_invalid: false, stored: null, workload: null,
+    load: { seed: 1, resolution_s: 0.1, n_windows: 3 }, smoothing: { filter: 'lowpass', cutoff_hz: null, recovery_s: 300 },
+    defaults: { load: { resolution_s: 0.1, n_windows: 3 }, smoothing: { filter: 'lowpass', cutoff_hz: null, recovery_s: 300 } },
+    bounds: {
+      load: { seed: { minimum: 0, nullable: false }, resolution_s: { minimum: 0.02, maximum: 1, nullable: false }, n_windows: { minimum: 1, maximum: 24, nullable: false } },
+      smoothing: { filter: { enum: ['lowpass', 'band'], nullable: false }, cutoff_hz: { exclusiveMinimum: 0, maximum: 25, nullable: true }, recovery_s: { exclusiveMinimum: 0, maximum: 3600, nullable: false } },
+    },
+  }
+  const saved = { ...SETTINGS, revision: 'r2', assumed: false }
+  const httpErr = (status: number, detail: object) => Object.assign(new Error('x'), { response: { status, data: { detail } } })
+
+  it('Guided has no settings form; Expert shows it with "Seed 1 (assumed)" while assumed, even with no run', async () => {
+    campus.getDcHiresSettings.mockResolvedValue(SETTINGS)
+    campus.getDcLoadSmoothing.mockResolvedValue({ state: 'none', message: 'm' })
+    renderIt()
+    await screen.findByRole('button', { name: GENERATE_LABEL })
+    expect(screen.queryByTestId('load-settings')).toBeNull()
+    cleanup()
+    renderIt(true)
+    const form = await screen.findByTestId('load-settings')
+    expect(within(form).getByText(SETTINGS_ASSUMED)).toBeTruthy()
+    expect((screen.getByTestId('load-settings-load-seed') as HTMLInputElement).value).toBe('1')
+    expect((screen.getByTestId('load-settings-smoothing-cutoff_hz') as HTMLInputElement).value).toBe('')
+  })
+  it('a save names the revision it read, sends numbers and nulls, and reads the run again', async () => {
+    campus.getDcHiresSettings.mockResolvedValue(SETTINGS)
+    campus.saveDcHiresSettings.mockResolvedValue(saved)
+    renderIt(true)
+    const resolution = await screen.findByTestId('load-settings-load-resolution_s')
+    fireEvent.change(resolution, { target: { value: '0.2' } })
+    fireEvent.click(screen.getByTestId('load-settings-save'))
+    await waitFor(() => expect(campus.saveDcHiresSettings).toHaveBeenCalledWith('Site A', {
+      base: 'none',
+      load: { seed: 1, resolution_s: 0.2, n_windows: 3 },
+      smoothing: { filter: 'lowpass', cutoff_hz: null, recovery_s: 300 },
+    }))
+    await waitFor(() => expect(screen.getByTestId('load-settings-status').textContent).toBe(SETTINGS_SAVED))
+    await waitFor(() => expect(campus.getDcLoadSmoothing.mock.calls.length).toBeGreaterThan(1))
+    expect(screen.queryByText(SETTINGS_ASSUMED)).toBeNull()
+  })
+  it('an out-of-bounds value marks the field and blocks Save; Reset fills the defaults without saving', async () => {
+    campus.getDcHiresSettings.mockResolvedValue({ ...SETTINGS, assumed: false, revision: 'r1' })
+    renderIt(true)
+    const n = await screen.findByTestId('load-settings-load-n_windows')
+    fireEvent.change(n, { target: { value: '30' } })
+    expect(n.getAttribute('aria-invalid')).toBe('true')
+    expect((screen.getByTestId('load-settings-save') as HTMLButtonElement).disabled).toBe(true)
+    fireEvent.click(screen.getByTestId('load-settings-reset'))
+    expect((n as HTMLInputElement).value).toBe('3')
+    expect(campus.saveDcHiresSettings).not.toHaveBeenCalled()
+  })
+  it.each([
+    ['dc_hires_settings_changed', 409], ['dc_hires_settings_busy', 409], ['dc_load_spec_missing', 409], ['study_running', 409],
+  ])('save refusal %s reads its fixed sentence, never the server text', async (kind, status) => {
+    campus.getDcHiresSettings.mockResolvedValue({ ...SETTINGS, assumed: false, revision: 'r1' })
+    campus.saveDcHiresSettings.mockRejectedValue(httpErr(status, { error_kind: kind, message: 'server words' }))
+    renderIt(true)
+    fireEvent.change(await screen.findByTestId('load-settings-load-n_windows'), { target: { value: '4' } })
+    fireEvent.click(screen.getByTestId('load-settings-save'))
+    await waitFor(() => expect(screen.getByTestId('load-settings-status').textContent).toBe(SAVE_REFUSALS[kind]))
+    expect(screen.queryByText(/server words/)).toBeNull()
+    expect(!!screen.queryByTestId('load-settings-reload')).toBe(kind === 'dc_hires_settings_changed')
+  })
+  it('a 422 names the field and marks it', async () => {
+    campus.getDcHiresSettings.mockResolvedValue({ ...SETTINGS, assumed: false, revision: 'r1' })
+    campus.saveDcHiresSettings.mockRejectedValue(httpErr(422, { error_kind: 'dc_hires_settings_invalid', message: 'm', field: 'load.resolution_s' }))
+    renderIt(true)
+    const r = await screen.findByTestId('load-settings-load-resolution_s')
+    fireEvent.change(r, { target: { value: '0.3' } })
+    fireEvent.click(screen.getByTestId('load-settings-save'))
+    await waitFor(() => expect(screen.getByTestId('load-settings-status').textContent).toBe('Resolution (s) is not valid. Change it and save again.'))
+    expect(r.getAttribute('aria-invalid')).toBe('true')
+  })
+  it('a stored block that no longer validates shows as stored, never as the defaults, and can be saved', async () => {
+    campus.getDcHiresSettings.mockResolvedValue({
+      ...SETTINGS, assumed: false, stored_invalid: true, revision: 'bad', load: null, smoothing: null,
+      stored: { load: { seed: 3, resolution_s: 7, n_windows: 3 }, smoothing: { filter: 'lowpass', cutoff_hz: null, recovery_s: 300 } },
+    })
+    campus.saveDcHiresSettings.mockResolvedValue(saved)
+    renderIt(true)
+    const r = await screen.findByTestId('load-settings-load-resolution_s') as HTMLInputElement
+    expect(r.value).toBe('7')
+    expect(r.getAttribute('aria-invalid')).toBe('true')
+    expect((screen.getByTestId('load-settings-load-seed') as HTMLInputElement).value).toBe('3')
+    expect(screen.getByTestId('load-settings-invalid-note')).toBeTruthy()
+    fireEvent.change(r, { target: { value: '0.1' } })
+    fireEvent.click(screen.getByTestId('load-settings-save'))
+    await waitFor(() => expect(campus.saveDcHiresSettings).toHaveBeenCalledWith('Site A', expect.objectContaining({ base: 'bad' })))
+  })
+  it.each(['dc_hires_settings_stored_invalid', 'load_profile_unbuildable'])('%s: Expert says "below", Guided says Expert and links to it', async kind => {
+    campus.getDcLoadSmoothing.mockResolvedValue({ state: 'none', message: 'm' })
+    campus.getDcHiresSettings.mockResolvedValue(SETTINGS)
+    campus.runDcHires.mockRejectedValue(refuse(kind))
+    renderIt(true)
+    fireEvent.click(await screen.findByRole('button', { name: GENERATE_LABEL }))
+    await waitFor(() => expect(screen.getByTestId('load-smoothing-generate-status').textContent).toBe(RUN_REFUSALS[kind] + REMEDY_EXPERT))
+    expect(screen.queryByTestId('load-smoothing-settings-link')).toBeNull()
+    cleanup()
+    renderIt()
+    fireEvent.click(await screen.findByRole('button', { name: GENERATE_LABEL }))
+    const link = await screen.findByTestId('load-smoothing-settings-link')
+    expect(screen.getByTestId('load-smoothing-generate-status').textContent).toBe(RUN_REFUSALS[kind] + REMEDY_GUIDED + ' ' + SETTINGS_LINK)
+    fireEvent.click(link)
+    expect(nav.withReturnFrom).toHaveBeenCalledWith(expect.any(Function), LOAD_TITLE)
+    expect(nav.openSectionInExpert).toHaveBeenCalledWith('loads')
   })
 })

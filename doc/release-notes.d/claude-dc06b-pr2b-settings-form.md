@@ -1,0 +1,1 @@
+* Feat(pypsa-gui): Expert can edit the load profile settings (seed, resolution, windows, shape terms and the smoothing controller) on the "How the load moves" card; a save marks the stored run out of date. A refused Generate on stored or unbuildable settings now says where to change them.

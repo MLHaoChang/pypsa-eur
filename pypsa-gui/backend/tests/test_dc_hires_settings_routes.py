@@ -80,7 +80,7 @@ def test_unset_settings_read_as_the_assumed_defaults_with_bounds_and_workload(
 ):
     out = client.get(SETTINGS).json()
     assert out["revision"] == DS.NO_REVISION
-    assert out["assumed"] is True and out["stored_invalid"] is False
+    assert out["assumed"] is True and out["stored_invalid"] is False and out["stored"] is None
     assert out["load"]["seed"] == 1 and out["load"]["resolution_s"] == 0.1
     assert out["smoothing"] == SmoothingSettings().model_dump(mode="json")
     assert (
@@ -523,6 +523,7 @@ def test_a_stored_block_that_no_longer_validates_is_kept_and_refused(client, rea
     own_path(path).write_text(json.dumps(meta))
     r = client.post(RUN_URL)
     assert r.status_code == 409 and _kind(r) == "dc_hires_settings_stored_invalid"
+    assert "in Expert, then generate again" in r.json()["detail"]["message"]
     assert _marker(path) == meta and not (path / "dc_hires").exists()
 
 
@@ -558,4 +559,5 @@ def test_a_stored_block_that_no_longer_validates_reads_as_invalid_not_assumed(
     out = client.get(SETTINGS).json()
     assert out["stored_invalid"] is True and out["assumed"] is False
     assert out["load"] is None and out["smoothing"] is None
+    assert out["stored"] == {"load": {"seed": 3, "resolution_s": 7}, "smoothing": {}}
     assert out["revision"] != DS.NO_REVISION

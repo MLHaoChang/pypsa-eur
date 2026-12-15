@@ -3,7 +3,7 @@
 
 # 07c The smoothing store takes the project's stored settings
 
-Status: in-progress
+Status: done
 Model: claude-opus-5-5
 Model tier: opus
 Review: GK A
