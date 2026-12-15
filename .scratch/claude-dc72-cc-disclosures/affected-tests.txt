@@ -281,3 +281,20 @@ tests/test_scenario_bundle_chain.py  PASS  64p 0f  155s
 tests/test_study_mesh_claim.py  PASS  10p 0f  17s
 tests/test_studies_off_shared_lock.py  PASS  61p 0f  122s
 tests/test_study_solve_file.py  PASS  29p 0f  34s
+tests/test_study_solve_fallback.py  PASS  27p 0f  99s
+tests/test_template_finance_defaults.py  PASS  53p 0f  78s
+tests/test_scenario_bundle_routes.py  PASS  111p 0f  270s
+tests/test_run_profile_h2_hub.py  PASS  94p 0f  418s
+tests/test_tool_error_kind_manifest.py  PASS  20p 0f  53s
+tests/test_run_profile_microgrid.py  PASS  73p 0f  403s
+tests/test_upload_cross_process_lock.py  PASS  2p 0f  13s
+tests/test_value_flow_config.py  PASS  59p 0f  56s
+tests/test_u2_wp1_spike.py  PASS  21p 0f  117s
+tests/test_tool_fragments.py  PASS  132p 0f  151s
+tests/test_workbook_no_run_words_parity.py  PASS  1p 0f  12s
+tests/test_value_flow_templates.py  PASS  48p 0f  71s
+tests/test_value_flow_reconciliation.py  PASS  28p 0f  147s
+tests/test_system_cost_assurance.py  PASS  65p 0f  320s
+tests/test_template_marker.py  PASS  105p 0f  357s
+tests/test_viewer_role_runners.py  PASS  32p 0f  190s
+DONE 296 pass, 2 fail, 3859s
