@@ -3,7 +3,13 @@
 // jumps to the field, Guided asks the assistant and says where Expert edits
 // it; dynamic requirements collapse; open/closed state survives a remount.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, render, screen, within } from '@testing-library/react'
+import { cleanup, render as rtlRender, screen, within } from '@testing-library/react'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import type { ReactElement } from 'react'
+
+// The scorecard asks whether the grid code puts Grid compliance in force (07b), so it needs a client.
+const render = (ui: ReactElement) => rtlRender(
+  <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>{ui}</QueryClientProvider>)
 import userEvent from '@testing-library/user-event'
 import type { GridReadiness, GridReadinessRow } from '../../api/campusElectrical'
 import { useChatStore } from '../../store/chatStore'

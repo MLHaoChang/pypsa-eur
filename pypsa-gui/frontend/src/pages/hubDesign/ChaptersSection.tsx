@@ -1,6 +1,7 @@
 // The Guided report entry (UX overhaul S6, G4/G6): the four category tiles
 // under the Results card, at Guided density, each opening its own detail.
 // Reads share the Expert views' query keys, so one cache serves both.
+import { OpenScorecardLink } from '../../components/gridReadiness/GridConnectionCard'
 import { useEffect, useRef } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import Kpi from '../../components/Kpi'
@@ -163,6 +164,9 @@ export function ChaptersSection({ reliability, headlined = [] }: {
               gridInScope
                 ? <RunGridChecks project={project} again={t.state !== 'not_run'} disabled={t.state === 'running'} />
                 : <AddToScope card="grid" option="grid_code" testId="hub-run-grid-checks-out-of-scope" />
+            )}
+            {t.id === 'grid_plan' && ['ready', 'stale'].includes(t.state) && (
+              <OpenScorecardLink testId="hub-chapter-grid_plan-scorecard" className="self-start text-[11.5px]" />
             )}
             {/* A headlined figure's way in is its link in the headline: one entry point per destination. */}
             {!headlined.includes(t.id) && (

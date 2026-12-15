@@ -31,7 +31,8 @@ import type { FlowEnergization, FlowTarget } from '../../../api/flow'
 import { energizationRows } from '../../../components/gridReadiness/EnergizationRows'
 import { EnergizationTimeline } from '../../../components/gridReadiness/EnergizationTimeline'
 import { withLedgerWords } from '../../../catalogue/fieldWords'
-import { GridReadinessScorecard, summaryText, useGridReadiness, useScorecardOpen }
+import { GridConnectionCard } from '../../../components/gridReadiness/GridConnectionCard'
+import { GridReadinessScorecard, useGridReadiness, useScorecardOpen }
   from '../../../components/gridReadiness/GridReadinessScorecard'
 
 // The site type is the stored reliability goal's (W3b-R): one select, also at
@@ -168,7 +169,7 @@ function SiteRow({ k, term, label, row }: {
  *  drawer, the same editor Expert's Connection & grid shows. One row per import link. A staged site's
  *  link with an energization schedule reads its limit per period, edited as rows in that drawer
  *  (template-e2e 02b); a staged one without a schedule is shown with that reason and no Edit. */
-function ConnectionLimitRows() {
+export function ConnectionLimitRows() {
   // The import links themselves, the record the editor writes, so a save shows here at once.
   const links = useImportLinks()
   const staged = useStagedConnection()
@@ -312,7 +313,7 @@ export function SiteCard() {
   return (
     <CardShell step="site" testId="hub-card-site" title="Site" next="goal">
       <SiteTypeSelect mode="guided" testId="hub-site-type" disabled={running}
-        label={<Term k="site_type">Grid connection</Term>} />
+        label={<Term k="site_type">Connection type</Term>} />
 
       {template?.site_type && <SiteSchedule template={template} />}
 
@@ -327,7 +328,6 @@ export function SiteCard() {
               const row = rows[m.k]
               return row && <SiteRow key={m.k} {...m} row={row} />
             })}
-            {archetype !== 'off_grid' && <ConnectionLimitRows />}
             {archetype !== 'off_grid' && <BackgroundHarmonicsSummary onEdit={openBackgroundHarmonicsEditor} />}
             {archetype !== 'off_grid' && <ContingencyListSummary onEdit={openContingencyListEditor} />}
           </ul>
@@ -340,6 +340,10 @@ export function SiteCard() {
         )}
       </div>
 
+      {!running && (
+        <GridConnectionCard mode="guided"
+          limits={archetype !== 'off_grid' ? <ConnectionLimitRows /> : undefined} />
+      )}
       {!running && <SiteGridReadiness template={template} />}
     </CardShell>
   )
@@ -368,7 +372,8 @@ function SiteGridReadiness({ template }: { template: EhTemplateMeta | null }) {
       <button type="button" aria-expanded={open} data-testid="hub-site-grid-readiness-toggle"
         onClick={() => toggle('guided:card', false)}
         className="flex items-center gap-1 px-3 py-2 text-left text-[12px] text-text">
-        <span className="font-semibold">Grid readiness:</span> {summaryText(data.count, 'guided')}
+        <span className="font-semibold">Scorecard</span>
+        <span className="text-muted" aria-hidden>{open ? '\u2212' : '+'}</span>
       </button>
       {open && <GridReadinessScorecard data={data} mode="guided" fieldWords={fieldWords} />}
       {open && <EnergizationTimeline />}

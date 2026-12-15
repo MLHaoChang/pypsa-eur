@@ -27,7 +27,6 @@
 // run is going on, and says once it ends whether the results it saved are the
 // run asked for.
 import { EmtResults } from './CampusEmtResults'
-import GridComplianceSection from '../components/GridComplianceSection'
 import { assetLabel } from './results/investment/financeModel'
 import { SiteTypeSelect } from '../components/reliabilityGoal/SiteTypeSelect'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
@@ -52,6 +51,8 @@ import { isNotSolvedRefusal, NotSolvedRefusal } from './results/NotSolved'
 import { Btn, Field, PageBody, PageSection, Seg, Tag } from '../components/PageKit'
 import EmptyState from '../components/EmptyState'
 import ResultState from '../components/ResultState'
+import { CHECK_LABEL, STATUS_TEXT } from '../components/gridReadiness/gridConnectionWords'
+import { GridConnectionCard } from '../components/gridReadiness/GridConnectionCard'
 import { ConnectionLimits } from '../components/gridReadiness/ConnectionLimits'
 import { SiteConnectionEditor } from './economics/SiteConnectionLink'
 import CampusGridCodeSection from './CampusGridCodeSection'
@@ -89,19 +90,6 @@ export const DEFAULT_SETTINGS: CampusSettings = {
   pcc_tap_control: 'campus',
 }
 
-const CHECK_LABEL: Record<ComplianceRow['check'], string> = {
-  pcc_reactive: 'PCC reactive power',
-  pcc_voltage: 'PCC voltage',
-  campus_voltage: 'Voltages inside the campus',
-  transformer_loading: 'Transformer loading',
-  switchgear: 'Switchgear short circuit',
-  cable_loading: 'Cable loading',
-  pcc_q_band: 'Reactive power band against active power at the PCC',
-  pcc_power_factor: 'Minimum power factor at the PCC',
-}
-const STATUS_TEXT: Record<CheckStatus, string> = {
-  pass: 'pass', fail: 'fail', not_rated: 'not rated', not_rechecked: 'not re-checked', unknown: 'not checked',
-}
 const STATUS_TONE: Record<CheckStatus, 'ok' | 'err' | 'neutral' | 'warn'> = {
   pass: 'ok', fail: 'err', not_rated: 'neutral', not_rechecked: 'warn', unknown: 'neutral',
 }
@@ -272,6 +260,7 @@ function CampusView({ name, part }: { name: string; part: CampusPart }) {
         {lead}
         <CampusFileSection name={name} state={state.data} onChange={refresh} />
         <GridConnectionSection name={name} state={state.data} />
+        <GridConnectionCard mode="expert" />
         <ConnectionLimits />
         <CampusGridCodeSection
           name={name}
@@ -301,7 +290,6 @@ function CampusView({ name, part }: { name: string; part: CampusPart }) {
         <DcBackupSection name={name} />
         <DcArchitectureSection name={name} />
         <IntentComparisonSection name={name} gridCode={state.data.settings?.profile ?? null} />
-        <GridComplianceSection name={name} />
       </>)}
       {part === 'results' && (state.data.results
         ? <ResultsSection state={state.data} pending={pending} name={name} />

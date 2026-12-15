@@ -17,6 +17,7 @@ import { nk } from '../../utils/queryKeys'
 import { AlertCircle, AlertTriangle, CheckCircle2, ChevronDown, ChevronRight, HelpCircle,
   MessageCircleQuestion } from 'lucide-react'
 import { create } from 'zustand'
+import { useState } from 'react'
 import { campusApi, type GridReadiness, type GridReadinessAfterUnit, type GridReadinessRow,
   type GridReadinessVerdict } from '../../api/campusElectrical'
 import type { FlowTarget } from '../../api/flow'
@@ -27,6 +28,10 @@ import { ask, ASK_TITLE } from '../../pages/hubDesign/delegate'
 import { NO_ASSISTANT } from '../../pages/hubDesign/shared/CardShell'
 import { displayName } from '../../utils/displayName'
 import { ServiceSources } from './ServiceSources'
+import { AfterRunChecks } from './AfterRunChecks'
+import { CONNECTION_WORDS, VERDICT_WORDS } from './gridConnectionWords'
+import GridComplianceSection from '../GridComplianceSection'
+import { GRID_COMPLIANCE_KEY, gridComplianceApi } from '../../api/gridCompliance'
 
 export type ScorecardMode = 'expert' | 'guided'
 
@@ -44,11 +49,11 @@ export const SECTION_LABELS: Record<string, string> = {
   results: 'Results & reports',
 }
 
-const VERDICT: Record<GridReadinessVerdict, { word: string; Icon: typeof CheckCircle2; cls: string }> = {
-  pass: { word: 'Pass', Icon: CheckCircle2, cls: 'bg-success/10 text-success border-success/25' },
-  warn: { word: 'Warn', Icon: AlertTriangle, cls: 'bg-warn/10 text-warn border-warn/25' },
-  fail: { word: 'Fail', Icon: AlertCircle, cls: 'bg-danger/10 text-danger border-danger/25' },
-  unknown: { word: 'Unknown', Icon: HelpCircle, cls: 'bg-bg-2 text-muted border-border' },
+const VERDICT_STYLE: Record<GridReadinessVerdict, { Icon: typeof CheckCircle2; cls: string }> = {
+  pass: { Icon: CheckCircle2, cls: 'bg-success/10 text-success border-success/25' },
+  warn: { Icon: AlertTriangle, cls: 'bg-warn/10 text-warn border-warn/25' },
+  fail: { Icon: AlertCircle, cls: 'bg-danger/10 text-danger border-danger/25' },
+  unknown: { Icon: HelpCircle, cls: 'bg-bg-2 text-muted border-border' },
 }
 
 /** Which groups and rows are open: kept across remounts, so the Issues
@@ -121,7 +126,8 @@ function sinceRunText(since: GridReadiness['profile']['since_run']): string | nu
 }
 
 export function VerdictChip({ verdict }: { verdict: GridReadinessVerdict }) {
-  const { word, Icon, cls } = VERDICT[verdict]
+  const { Icon, cls } = VERDICT_STYLE[verdict]
+  const word = VERDICT_WORDS[verdict]
   return (
     <span data-testid="gr-verdict" data-verdict={verdict}
       className={`shrink-0 inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[10.5px] font-medium ${cls}`}>
@@ -186,7 +192,8 @@ function AfterLine({ row }: { row: GridReadinessRow }) {
       </div>
     )
   }
-  const { word, Icon, cls } = VERDICT[after.verdict]
+  const { Icon, cls } = VERDICT_STYLE[after.verdict]
+  const word = VERDICT_WORDS[after.verdict]
   return (
     <div data-testid={`gr-after-${row.id}`} className="flex flex-wrap items-center gap-1 text-muted">
       {afterLabel(after)}: <span className="text-text">{fmt(after.value, row.unit)}</span>
@@ -255,12 +262,12 @@ function ScoreRow({ row, mode, onJump, fieldWords, noAssistant }: {
           <button type="button" data-testid={`gr-ask-${row.id}`}
             aria-label={`Ask the assistant about ${row.requirement}`}
             onClick={() => ask(`On the grid-readiness scorecard, explain "${row.requirement}": `
-              + `why it reads ${VERDICT[row.verdict].word.toLowerCase()}, what the limit and its source are, `
+              + `why it reads ${VERDICT_WORDS[row.verdict].toLowerCase()}, what the limit and its source are, `
               + 'and what I could change.'
               // DC 03: the after-mitigation value too, so both numbers are explained (UX review).
               + (row.after_battery?.value != null
                 ? ` ${afterLabel(row.after_battery)} it reads ${fmt(row.after_battery.value, row.unit)} `
-                  + `(${VERDICT[row.after_battery.verdict].word.toLowerCase()}): explain that number too.`
+                  + `(${VERDICT_WORDS[row.after_battery.verdict].toLowerCase()}): explain that number too.`
                 : '')
               // An unknown row's next step is its missing input (a study to run, a value
               // to enter): the Ask carries it, since Guided has no jump (UX review).
@@ -352,8 +359,34 @@ export function GridReadinessScorecard({ data, mode, onJump = () => {}, fieldWor
   const screening = data.rows.filter(r => !r.id.startsWith('dynamic:'))
   const dynamic = data.rows.filter(r => r.id.startsWith('dynamic:'))
   const sections = [...new Set(screening.map(r => r.section))]
+  const project = useUIStore(s => s.currentProject)
+  // 07b: Grid compliance (TRGC) is a tab of the scorecard, there only when the grid code puts the chain in force.
+  const compliance = useQuery({
+    queryKey: GRID_COMPLIANCE_KEY(project ?? ''), queryFn: () => gridComplianceApi.state(project ?? ''),
+    enabled: !!project, retry: false,
+  })
+  const hasCompliance = compliance.data?.applies === true
+  const [tab, setTab] = useState<'checks' | 'compliance'>('checks')
+  const shown = hasCompliance ? tab : 'checks'
   return (
     <div data-testid="grid-readiness-scorecard" className="flex flex-col">
+      {hasCompliance && (
+        <div role="tablist" className="flex gap-3 border-b border-border px-4">
+          {(['checks', 'compliance'] as const).map(t => (
+            <button key={t} type="button" role="tab" aria-selected={shown === t} data-testid={`gr-tab-${t}`}
+              tabIndex={shown === t ? 0 : -1} onClick={() => setTab(t)}
+              onKeyDown={e => { if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+                const next = t === 'checks' ? 'compliance' : 'checks'
+                setTab(next); (e.currentTarget.parentElement?.querySelector(`[data-testid="gr-tab-${next}"]`) as HTMLElement | null)?.focus()
+              } }}
+              className={`py-1.5 text-[12px] ${shown === t ? 'border-b-2 border-accent font-semibold text-text' : 'text-muted'}`}>
+              {t === 'checks' ? CONNECTION_WORDS.checksTab : CONNECTION_WORDS.complianceTab}
+            </button>
+          ))}
+        </div>
+      )}
+      {shown === 'compliance' && project && <GridComplianceSection name={project} />}
+      {shown === 'checks' && <>
       <div className="flex flex-col gap-0.5 px-4 py-2.5 text-[12px]">
         <div className="text-text">
           Screening against <span data-testid="gr-profile" className="font-semibold">
@@ -384,6 +417,8 @@ export function GridReadinessScorecard({ data, mode, onJump = () => {}, fieldWor
       <Group id="dynamic" title="Needs a dynamic (EMT) study" rows={dynamic} mode={mode} onJump={onJump}
         fieldWords={fieldWords} noAssistant={noAssistant} defaultOpen={false} />
       <Excluded rows={data.excluded ?? []} />
+      <AfterRunChecks count={data.count} />
+      </>}
     </div>
   )
 }

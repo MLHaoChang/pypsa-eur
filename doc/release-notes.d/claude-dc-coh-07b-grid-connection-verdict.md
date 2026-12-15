@@ -1,0 +1,1 @@
+* Feat(pypsa-gui): One "Grid connection" card in section 3 (Guided and Expert) with the one grid-readiness count and an "Open the scorecard" link; the scorecard lists the PCC grid checks as its after-the-run rows and carries Grid compliance (TRGC) as a tab under SAGC only.
