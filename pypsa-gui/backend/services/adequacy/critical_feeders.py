@@ -34,6 +34,12 @@ them:
     (``q`` None, ``upper_bound`` set unless chained). Never a ``fail`` and
     never a ``pass`` on the unread Link alone.
 
+  - ``sampled`` (DC COH 28, set by ``mc_pocket_specs``): an ``unsampled``
+    pocket with units of its own, not chained, every feeder read, and all
+    its supply one the MC carries. The certification's MC draws its feeders
+    and runs it on its own units and stores while they are out, so its hours
+    are in the LOLE and its CI; no bound.
+
   A parallel Line, or a Link without data whose outage cuts no critical bus
   off, is not a feeder: no row.
 
