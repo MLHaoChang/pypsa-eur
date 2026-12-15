@@ -8,7 +8,11 @@ used: a settings save that lands mid-run reads the new run stale by itself.
 
 One run per project at a time (`single_flight`): `store_windows` and `store_run` each swap their own folder,
 but two overlapping runs could leave one run's 07 manifest beside the other's 06 windows. A second run is
-refused (`RunInProgress`), never queued.
+refused (`RunInProgress`), never queued. The guard is per process: two API worker processes serving one project
+would not see each other's run (the app runs one worker; a shared lock would be needed before running more).
+
+An engine refusal of the inputs (a ValueError while making the windows or the run) is `Unbuildable`, kept apart
+from a failure to store them, so the route answers each by its own kind.
 
 No cycle estimate: ``requirements(active_hours=None)`` until a source for the active hours exists (GK B (98) (b)).
 """
@@ -37,6 +41,10 @@ class RunInProgress(Exception):
     """A load profile is already being generated for this project."""
 
 
+class Unbuildable(ValueError):
+    """The engine refuses to make the windows or the run from these inputs (a store failure is never this)."""
+
+
 @contextlib.contextmanager
 def single_flight(project_dir):
     key = str(pathlib.Path(project_dir).resolve())
@@ -63,19 +71,26 @@ def generate_and_store(
 ) -> str:
     """Make and store the 06 windows and the 07 run from exactly these inputs; the 07 run's digest.
     ``unit`` is `load_smoothing_store._unit_params` of the load-side unit, taken by the caller."""
-    hires = H.generate_windows(spec, load, timezone=timezone)
+    try:
+        hires = H.generate_windows(spec, load, timezone=timezone)
+    except ValueError as err:
+        raise Unbuildable(str(err)) from err
     H.store_windows(project_dir, hires)
-    envelope = dynamic_envelope(spec)
-    run = L.smooth_windows(
-        hires.windows,
-        smoothing,
-        ramp_mw_per_min=ramp_mw_per_min,
-        envelope=envelope,
-        unit_efficiency=(unit["efficiency_store"], unit["efficiency_dispatch"]),
-    )
-    rows = L.requirements(run, active_hours=None)
-    reconciliation = L.reconcile(rows, envelope, ramp_mw_per_min)
-    hourly = pd.Series({w.snapshot: w.hourly_mw for w in run.windows}).sort_index()
+    try:
+        envelope = dynamic_envelope(spec)
+        run = L.smooth_windows(
+            hires.windows,
+            smoothing,
+            ramp_mw_per_min=ramp_mw_per_min,
+            envelope=envelope,
+            unit_efficiency=(unit["efficiency_store"], unit["efficiency_dispatch"]),
+        )
+        rows = L.requirements(run, active_hours=None)
+        reconciliation = L.reconcile(rows, envelope, ramp_mw_per_min)
+        hourly = pd.Series({w.snapshot: w.hourly_mw for w in run.windows}).sort_index()
+        schedule = L.hourly_schedule(run, hourly)
+    except ValueError as err:
+        raise Unbuildable(str(err)) from err
     digest = S.run_digest(
         hires.digest,
         smoothing,
@@ -83,7 +98,5 @@ def generate_and_store(
         unit,
         [w.resolution_s for w in hires.windows],
     )
-    S.store_run(
-        project_dir, run, rows, reconciliation, L.hourly_schedule(run, hourly), digest
-    )
+    S.store_run(project_dir, run, rows, reconciliation, schedule, digest)
     return digest

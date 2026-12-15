@@ -1394,8 +1394,9 @@ def save_dc_hires_settings(
     from services.pypsa_service import PyPSAService
 
     _check_lock(proj, db, user)
-    PyPSAService.refuse_if_study_running("change the load profile settings")
+    # The body is checked first (GK B): a malformed save is a 422 naming its field even while a study runs.
     base, load, smoothing = _hires_settings_parse(body)
+    PyPSAService.refuse_if_study_running("change the load profile settings")
     try:
         dc_hires_settings.save(proj.directory, load, smoothing, base)
     except dc_hires_settings.SettingsChanged:
@@ -1424,7 +1425,9 @@ def run_dc_hires(
     409 ``study_running``, ``project_not_open``, ``smoothing_ramp_unknown``, ``smoothing_no_scheduled_bess``,
     ``dc_load_spec_missing``, ``load_profile_run_in_progress``, ``network_busy``,
     ``dc_hires_settings_stored_invalid`` (a stored block that no longer validates is kept, never defaulted);
-    422 ``load_profile_unbuildable`` when the engine refuses the inputs."""
+    422 ``load_profile_unbuildable`` when the engine refuses the inputs (the generate step only); 500
+    ``load_profile_store_failed`` when the run cannot be written. Both carry a fixed sentence, never the
+    engine's text. The run guard (`single_flight`) is per process."""
     from services import dc_hires_settings
     from services.adequacy.grid_readiness import connection_ramp
     from services.pypsa_service import PyPSAService
@@ -1459,8 +1462,10 @@ def run_dc_hires(
             try:
                 digest = R.generate_and_store(proj.directory, spec, load, smoothing,
                                               ramp_mw_per_min=ramp, timezone=timezone, unit=params)
-            except ValueError as err:
-                _hires_refuse(422, {"error_kind": "load_profile_unbuildable", "message": f"The load profile cannot be made: {err}"})
+            except R.Unbuildable:
+                _hires_refuse(422, {"error_kind": "load_profile_unbuildable", "message": "The load profile cannot be made from these settings. Change them in Expert, then generate it again."})
+            except OSError:
+                _hires_refuse(500, {"error_kind": "load_profile_store_failed", "message": "The load profile could not be saved. Try again."})
     except R.RunInProgress:
         _hires_refuse(409, {"error_kind": "load_profile_run_in_progress", "message": "The load profile is already being generated. Wait for it to finish."})
     # The run is stored: a read that cannot be made now (a write in flight, the project closed, a newer run)

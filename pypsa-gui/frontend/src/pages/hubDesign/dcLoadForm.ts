@@ -57,6 +57,10 @@ export const MIX_FIELDS: Record<DcUtilisation, [MixKey, string, string][]> = {
   mixed: [['training', 'Training share', 'share of IT MW, 0 to 1'], ['trough', 'Inference lowest load', 'share of IT MW, 0 to 1'], ['peak', 'Inference highest load', 'share of IT MW, 0 to 1'], ['peakHour', 'Inference peak hour', 'hour of day, 0 to 23']],
   flat: [['flat', 'Constant load', 'share of IT MW, 0 to 1']],
 }
+/** Each mix input's key in the stored spec's `workload_mix`. */
+export const MIX_SPEC_KEY: Record<MixKey, string> = {
+  trough: 'trough_share', peak: 'peak_share', peakHour: 'peak_hour', training: 'training_share', flat: 'flat_share',
+}
 export const MIX_DEFAULTS: Record<MixKey, string> = { trough: '0.4', peak: '0.85', peakHour: '20', training: '0.5', flat: '0.8' }
 export const MISMATCH_NOTE_ABOVE = 0.1
 
@@ -204,11 +208,8 @@ export function dcLoadBody(
   }
   if (d.utilisation !== 'ai_training') {
     dc.utilisation = d.utilisation
-    const KEY: Record<MixKey, string> = {
-      trough: 'trough_share', peak: 'peak_share', peakHour: 'peak_hour', training: 'training_share', flat: 'flat_share',
-    }
     // Only the chosen kind's inputs: an inference spec stores no flat share.
-    dc.workload_mix = Object.fromEntries(MIX_FIELDS[d.utilisation].map(([k]) => [KEY[k], Number(d.mix[k])]))
+    dc.workload_mix = Object.fromEntries(MIX_FIELDS[d.utilisation].map(([k]) => [MIX_SPEC_KEY[k], Number(d.mix[k])]))
   }
   if (computeUsed(d.compute)) {
     dc.compute = { kw_per_accelerator: Number(d.compute.kw), utilisation: Number(d.compute.util),

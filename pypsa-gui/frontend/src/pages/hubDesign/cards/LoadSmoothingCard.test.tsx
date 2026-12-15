@@ -2,27 +2,34 @@
 // picker, the sign note, the downloads and the Next link (UX 49 conditions 1-6).
 import type React from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { LoadSmoothingBlock } from './LoadSmoothingCard'
 import {
-  DOWNLOAD_SCHEDULE, DOWNLOAD_SERIES, IDLE_NOTE, NEXT_LABEL, RAMP_UNKNOWN_REASON, SIGN_NOTE, STALE_REASON, UNAVAILABLE_REASON,
-  rowFigure, socBandText, windowLabel,
+  DOWNLOAD_SCHEDULE, DOWNLOAD_SERIES, GENERATE_AGAIN_LABEL, GENERATE_LABEL, GENERATING_LABEL, GENERATING_STATUS, IDLE_NOTE,
+  LOAD_TITLE, NEXT_LABEL, NOT_RUN_REASON, RAMP_LINK, RAMP_UNKNOWN_REASON, RUN_AGAIN_LABEL, RUN_REFUSAL_OTHER, RUN_REFUSALS,
+  SIGN_NOTE, STALE_REASON, UNAVAILABLE_REASON, WORKLOAD_TITLE, rowFigure, socBandText, windowLabel,
 } from '../loadSmoothingWords'
 
-const campus = vi.hoisted(() => ({ getDcLoadSmoothing: vi.fn(), getDcLoadSmoothingWindow: vi.fn(), dcLoadSmoothingCsv: vi.fn() }))
+const campus = vi.hoisted(() => ({
+  getDcLoadSmoothing: vi.fn(), getDcLoadSmoothingWindow: vi.fn(), dcLoadSmoothingCsv: vi.fn(), runDcHires: vi.fn(),
+  getDcHiresSettings: vi.fn(),
+}))
 vi.mock('../../../api/campusElectrical', async () => {
   const real = await vi.importActual<typeof import('../../../api/campusElectrical')>('../../../api/campusElectrical')
   return { ...real, campusApi: campus }
 })
-const ui = vi.hoisted(() => ({ currentProject: 'Site A' as string | null, setActiveSection: vi.fn() }))
+const ui = vi.hoisted(() => ({ currentProject: 'Site A' as string | null, setActiveSection: vi.fn(), uiMode: 'guided' }))
 vi.mock('../../../store/uiStore', () => {
   const useUIStore = (sel: (s: typeof ui) => unknown) => sel(ui)
   useUIStore.getState = () => ui
   return { useUIStore }
 })
-const nav = vi.hoisted(() => ({ openSectionInExpert: vi.fn() }))
+const nav = vi.hoisted(() => ({
+  openSectionInExpert: vi.fn(), openSectionInGuided: vi.fn(),
+  withReturnFrom: vi.fn((jump: () => void, _label?: string) => jump()),
+}))
 vi.mock('../../../layout/flowNavigation', () => nav)
 const shared = vi.hoisted(() => ({ downloadBlob: vi.fn() }))
 vi.mock('../../results/shared', async () => ({ ...(await vi.importActual<object>('../../results/shared')), downloadBlob: shared.downloadBlob }))
@@ -158,5 +165,118 @@ describe('a current run', () => {
     renderIt()
     await screen.findByText(/has not been generated yet/)
     expect(screen.queryByText(NEXT_LABEL)).toBeNull()
+  })
+})
+
+const refuse = (kind: string, message = 'engine words: no hour to window') =>
+  Object.assign(new Error('x'), { response: { status: 422, data: { detail: { error_kind: kind, message } } } })
+
+describe('Generate (06b PR2a)', () => {
+  beforeEach(() => {
+    campus.runDcHires.mockReset()
+    campus.getDcHiresSettings.mockResolvedValue({ workload: null })
+    ui.uiMode = 'guided'
+  })
+  it('not run: the action sentence and the primary button; the answer\'s view replaces the state', async () => {
+    campus.getDcLoadSmoothing.mockResolvedValue({ state: 'none', message: 'm' })
+    campus.runDcHires.mockResolvedValue({ digest: 'd', view: RUN })
+    renderIt()
+    expect(await screen.findByText(NOT_RUN_REASON)).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: GENERATE_LABEL }))
+    expect(await screen.findByTestId('load-smoothing-requirements')).toBeTruthy()
+    expect(campus.runDcHires).toHaveBeenCalledWith('Site A')
+    expect(campus.getDcLoadSmoothing).toHaveBeenCalledTimes(1)
+  })
+  it('a null view reads the state again', async () => {
+    campus.getDcLoadSmoothing.mockResolvedValueOnce({ state: 'none', message: 'm' }).mockResolvedValue(RUN)
+    campus.runDcHires.mockResolvedValue({ digest: 'd', view: null })
+    renderIt()
+    fireEvent.click(await screen.findByRole('button', { name: GENERATE_LABEL }))
+    expect(await screen.findByTestId('load-smoothing-requirements')).toBeTruthy()
+    expect(campus.getDcLoadSmoothing).toHaveBeenCalledTimes(2)
+  })
+  it('while it runs the button says so, is busy and inert; the status sits outside the button', async () => {
+    campus.getDcLoadSmoothing.mockResolvedValue({ state: 'none', message: 'm' })
+    campus.runDcHires.mockReturnValue(new Promise(() => {}))
+    renderIt()
+    fireEvent.click(await screen.findByRole('button', { name: GENERATE_LABEL }))
+    const button = await screen.findByRole('button', { name: GENERATING_LABEL })
+    expect(button.getAttribute('aria-busy')).toBe('true')
+    expect((button as HTMLButtonElement).disabled).toBe(true)
+    expect(screen.getByTestId('load-smoothing-generate-status').textContent).toBe(GENERATING_STATUS)
+    expect(button.getAttribute('role')).toBeNull()
+  })
+  it('out of date: the rule-ag line and "Run again"', async () => {
+    campus.getDcLoadSmoothing.mockResolvedValue({ state: 'stale', reason: 'inputs_changed', message: 'm', ramp_as_run: 2 })
+    renderIt()
+    expect(await screen.findByText(STALE_REASON)).toBeTruthy()
+    expect(screen.getByRole('button', { name: RUN_AGAIN_LABEL })).toBeTruthy()
+  })
+  it.each(['guided', 'expert'])('ramp unknown (%s): no Generate, a Connection link in the mode, Back to this card', async mode => {
+    ui.uiMode = mode
+    campus.getDcLoadSmoothing.mockResolvedValue({ state: 'stale', reason: 'ramp_unknown', message: 'm', ramp_as_run: 2 })
+    renderIt(mode === 'expert')
+    fireEvent.click(await screen.findByRole('button', { name: RAMP_LINK }))
+    expect(screen.queryByTestId('load-smoothing-generate')).toBeNull()
+    expect(nav.withReturnFrom).toHaveBeenLastCalledWith(expect.any(Function), LOAD_TITLE)
+    const opened = mode === 'guided' ? nav.openSectionInGuided : nav.openSectionInExpert
+    expect(opened).toHaveBeenLastCalledWith('connection')
+  })
+  it('a refusal is its fixed sentence, never the engine\'s text, and clears on the next Generate', async () => {
+    campus.getDcLoadSmoothing.mockResolvedValue({ state: 'none', message: 'm' })
+    campus.runDcHires.mockRejectedValueOnce(refuse('load_profile_unbuildable')).mockReturnValue(new Promise(() => {}))
+    renderIt()
+    fireEvent.click(await screen.findByRole('button', { name: GENERATE_LABEL }))
+    const status = screen.getByTestId('load-smoothing-generate-status')
+    await waitFor(() => expect(status.textContent).toBe(RUN_REFUSALS.load_profile_unbuildable))
+    expect(screen.queryByText(/engine words/)).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: GENERATE_LABEL }))
+    await waitFor(() => expect(status.textContent).toBe(GENERATING_STATUS))
+  })
+  it.each(['study_running', 'load_profile_run_in_progress'])('%s keeps the button disabled while it says wait', async kind => {
+    campus.getDcLoadSmoothing.mockResolvedValue({ state: 'none', message: 'm' })
+    campus.runDcHires.mockRejectedValue(refuse(kind))
+    renderIt()
+    fireEvent.click(await screen.findByRole('button', { name: GENERATE_LABEL }))
+    await waitFor(() => expect(screen.getByTestId('load-smoothing-generate-status').textContent).toBe(RUN_REFUSALS[kind]))
+    expect((screen.getByRole('button', { name: GENERATE_LABEL }) as HTMLButtonElement).disabled).toBe(true)
+  })
+  it('an unknown refusal gets the general sentence', async () => {
+    campus.getDcLoadSmoothing.mockResolvedValue({ state: 'none', message: 'm' })
+    campus.runDcHires.mockRejectedValue(new Error('network'))
+    renderIt()
+    fireEvent.click(await screen.findByRole('button', { name: GENERATE_LABEL }))
+    await waitFor(() => expect(screen.getByTestId('load-smoothing-generate-status').textContent).toBe(RUN_REFUSAL_OTHER))
+  })
+  it('current: Guided has no button, Expert a quiet "Generate again"', async () => {
+    renderIt()
+    expect(await screen.findByTestId('load-smoothing-requirements')).toBeTruthy()
+    expect(screen.queryByTestId('load-smoothing-generate')).toBeNull()
+    cleanup()
+    renderIt(true)
+    expect(await screen.findByRole('button', { name: GENERATE_AGAIN_LABEL })).toBeTruthy()
+  })
+  it('Expert shows the workload mix read only, in the form\'s words; Guided and a null workload hide it', async () => {
+    campus.getDcHiresSettings.mockResolvedValue({
+      workload: { utilisation: 'inference', workload_mix: { trough_share: 0.4, peak_share: 0.85, peak_hour: 20 } },
+    })
+    renderIt(true)
+    const box = await screen.findByTestId('load-smoothing-workload')
+    expect(within(box).getByText(WORKLOAD_TITLE)).toBeTruthy()
+    expect(within(box).getByText('Inference')).toBeTruthy()
+    expect(within(box).getByText('Lowest load')).toBeTruthy()
+    expect(within(box).getByText('40 %')).toBeTruthy()
+    expect(within(box).getByText('20:00')).toBeTruthy()
+    expect(within(box).queryByText(/trough_share/)).toBeNull()
+    expect(box.querySelector('input')).toBeNull()
+    cleanup()
+    renderIt()
+    await screen.findByTestId('load-smoothing-requirements')
+    expect(screen.queryByTestId('load-smoothing-workload')).toBeNull()
+    cleanup()
+    campus.getDcHiresSettings.mockResolvedValue({ workload: null })
+    renderIt(true)
+    await screen.findByTestId('load-smoothing-requirements')
+    expect(screen.queryByTestId('load-smoothing-workload')).toBeNull()
   })
 })

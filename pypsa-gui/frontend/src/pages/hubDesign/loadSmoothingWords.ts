@@ -1,15 +1,39 @@
 /** Words and figures for the step-2 load card (study-chain 09). Public grid-code and generic engineering terms only. */
 import { ownerWord } from '../../catalogue/fieldWords'
-import type { DcLoadSmoothing, SmoothingRequirement } from '../../api/campusElectrical'
+import type { DcHiresSettings, DcLoadSmoothing, SmoothingRequirement } from '../../api/campusElectrical'
+import { MIX_FIELDS, MIX_SPEC_KEY, UTILISATION_OPTIONS, type DcUtilisation } from './dcLoadForm'
 
 export type CurrentSmoothing = Extract<DcLoadSmoothing, { state: 'current' }>
 
 export const LOAD_TITLE = 'How the load moves'
 export const NEXT_LABEL = 'Next: Time base ›'
-export const NOT_RUN_REASON = 'The load profile has not been generated yet.'
-export const STALE_REASON = 'Out of date: the inputs changed after the last run, so its figures are withheld.'
+export const NOT_RUN_REASON = 'The load profile has not been generated yet. Generate it to see how the load moves.'
+/** Rule ag: the line names the remedy, and its button uses the same verb ("Run again"). */
+export const STALE_REASON = 'Out of date: the inputs changed after the last run. Run again to see the figures.'
 export const RAMP_UNKNOWN_REASON =
-  'Out of date: the connection ramp limit cannot be read, so the last run cannot be checked against it. Set the connection ramp limit in Connection.'
+  'Out of date: the connection ramp limit cannot be read, so the last run cannot be checked against it.'
+export const RAMP_LINK = 'Set the connection ramp limit in Connection ›'
+export const GENERATE_LABEL = 'Generate the load profile'
+export const RUN_AGAIN_LABEL = 'Run again'
+export const GENERATE_AGAIN_LABEL = 'Generate again'
+export const GENERATING_LABEL = 'Generating…'
+export const GENERATING_STATUS = 'Generating the load profile. This can take a minute.'
+export const WORKLOAD_TITLE = 'Workload mix'
+
+/** Generate's refusals, one fixed sentence per `error_kind` (never the engine's text, UX). */
+export const RUN_REFUSALS: Record<string, string> = {
+  smoothing_ramp_unknown: 'Set the connection ramp limit in Connection, then generate the load profile.',
+  smoothing_no_scheduled_bess: 'Add a load-side battery to smooth the load, then generate the load profile.',
+  dc_load_spec_missing: 'This project has no data-centre load to generate.',
+  load_profile_run_in_progress: 'The load profile is already being generated. Wait for it to finish.',
+  study_running: 'A study is running. Generate the load profile once it has finished.',
+  dc_hires_settings_stored_invalid: 'The stored load profile settings are no longer valid.',
+  load_profile_unbuildable: 'The load profile cannot be made from these settings.',
+  load_profile_store_failed: 'The load profile could not be saved. Try again.',
+}
+export const RUN_REFUSAL_OTHER = 'The load profile could not be generated. Try again.'
+/** The refusals that hold for a while: the button stays disabled meanwhile (rule 106). */
+export const RUN_WAIT_KINDS = new Set(['load_profile_run_in_progress', 'study_running'])
 export const UNAVAILABLE_REASON = 'The load profile could not be read. Try again in a moment.'
 export const DOWNLOAD_SERIES = 'Download the load series (.csv)'
 export const DOWNLOAD_SCHEDULE = 'Download the BESS schedule (.csv)'
@@ -87,5 +111,18 @@ export function settingRows(run: CurrentSmoothing): { key: string; label: string
       value: typeof v === 'number' ? num(v, 4) : String(v) })
   }
   out.push({ key: 'ramp', label: 'Connection ramp limit (MW/min)', value: num(run.ramp_as_run, 3) })
+  return out
+}
+
+/** The spec's workload, read only: its kind, then each mix input the kind uses, in the DC load form's words. */
+export function workloadRows(w: DcHiresSettings['workload']): { label: string; value: string }[] {
+  if (!w) return []
+  const kind = w.utilisation as DcUtilisation
+  const out = [{ label: 'Workload', value: UTILISATION_OPTIONS.find(([k]) => k === kind)?.[1] ?? w.utilisation }]
+  for (const [key, label] of MIX_FIELDS[kind] ?? []) {
+    const v = w.workload_mix?.[MIX_SPEC_KEY[key]]
+    if (v == null) continue
+    out.push({ label, value: key === 'peakHour' ? `${String(v).padStart(2, '0')}:00` : `${num(v * 100, 0)} %` })
+  }
   return out
 }
