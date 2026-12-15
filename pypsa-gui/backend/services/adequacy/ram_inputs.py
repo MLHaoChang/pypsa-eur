@@ -200,7 +200,7 @@ def load_groups(project_dir) -> StoredGroups:
     if raw.get("schema") != SCHEMA:
         raise RamInputError(
             "cc_sidecar_schema_unknown",
-            f"The saved common-cause groups are in schema {raw.get('schema')!r}; "
+            f"The saved common-cause groups are in schema {raw.get('schema')}; "
             f"this version reads schema {SCHEMA}. Replace them to go on.",
             status=409,
         )
@@ -230,6 +230,7 @@ def save_groups(
     * A file that cannot be read, or of another schema, refuses with its own
       kind; ``replace_unreadable`` replaces it (as version 1), and only it: on
       a readable file the flag is the same 409.
+    * 409 ``cc_writes_closed`` while ``WRITES_OPEN`` is False.
     * Groups equal to the stored ones write nothing and keep the version, so
       a run made before reads current (pinned).
     """
@@ -246,6 +247,15 @@ def save_groups(
     project_dir = pathlib.Path(project_dir)
     try:
         with file_lock(project_dir / LOCK_FILE, busy="common-cause groups busy"):
+            # The write gate, read at write time under the lock: every write
+            # path comes through here (GK A (48)).
+            if not WRITES_OPEN:
+                raise RamInputError(
+                    "cc_writes_closed",
+                    "Common-cause groups cannot be saved yet: the views that "
+                    "read them do not all say so. Nothing was written.",
+                    409,
+                )
             return _write_checked(
                 project_dir, expected_version, groups, replace_unreadable
             )

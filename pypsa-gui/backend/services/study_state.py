@@ -235,6 +235,7 @@ def edited_since(record, *, revision: int | None = None) -> bool | None:
             return True
         # DC chain 72: the RAM inputs (common-cause groups) the run read.
         from services.adequacy.ram_inputs import inputs_changed, record_basis
+
         inputs = inputs_changed(record.get("project_dir"), record_basis(record))
         if inputs is True:
             return True

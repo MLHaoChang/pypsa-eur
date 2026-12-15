@@ -318,8 +318,8 @@ def baseline_key(inputs, *, draws, seed, cov_target, max_draws, batch,
     # without groups is the key it always was; two groupings with the same β
     # differ by their members, rates and repair times.
     for e in getattr(inputs, "common_cause", ()) or ():
-        h.update(f"\x1c{e.name!r}\x1f{float(e.q)!r}\x1f{float(e.mttr_hours)!r}"
-                 f"\x1f{tuple(e.members)!r}".encode())
+        h.update(f"\x1c{e.name!r}\x1f{float(e.q)!r}\x1f{float(e.mttr_hours)!r}"  # repr-ok: key
+                 f"\x1f{tuple(e.members)!r}".encode())  # repr-ok: hash key material
     h.update(f"\x1d{int(draws)}\x1f{seed!r}\x1f{float(cov_target)!r}\x1f"
              f"{int(max_draws)}\x1f{int(batch)}".encode())
     for k in sorted(sim_kwargs or {}):

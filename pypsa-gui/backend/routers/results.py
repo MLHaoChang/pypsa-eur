@@ -1373,16 +1373,10 @@ def put_common_cause(body: CommonCausePut):
     422 with a literal kind for a group the shape check or the engine
     (``common_cause._check_groups``, against the open network) refuses. A
     run made before the write reads stale: the sidecar is in its basis."""
-    from services.adequacy import common_cause, ram_inputs, rbd
+    from services.adequacy import common_cause, rbd
     from services.adequacy.ram_inputs import RamInputError, group_dicts, save_groups
     from services.network_read import ctx_read
 
-    if not ram_inputs.WRITES_OPEN:
-        raise HTTPException(409, {
-            "error_kind": "cc_writes_closed",
-            "message": "Common-cause groups cannot be saved yet: the views that "
-                       "read them do not all say so. Nothing was written.",
-        })
     project_dir = _ram_project_dir()
     if project_dir is None:
         raise HTTPException(409, {

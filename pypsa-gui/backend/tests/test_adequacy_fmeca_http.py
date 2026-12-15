@@ -34,9 +34,7 @@ def _sheet_rows(blob: bytes) -> list[dict]:
     values = list(ws.iter_rows(values_only=True))
     labels = [label for _key, label in fmeca.COLUMNS]
     # Row 1 is the basis note (GK A F4), row 2 the header.
-    assert str(values[0][0]).startswith(
-        "Criticality €/yr is an annualised upper bound"
-    )
+    assert str(values[0][0]).startswith("Criticality €/yr is an annualised upper bound")
     assert list(values[1]) == labels
     return [dict(zip(labels, v)) for v in values[2:]]
 

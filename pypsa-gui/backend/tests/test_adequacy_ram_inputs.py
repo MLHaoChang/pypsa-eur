@@ -16,13 +16,18 @@ from services.adequacy.common_cause import CommonCauseError, CommonCauseGroup
 
 VOLL = 10000.0
 PAIR = ["genset_1", "genset_2"]
-BASELINE_KEY_NO_GROUPS = "4770cce6f6104f70016b954b1303eab9adc53b88327ce2400f22ca55cd6df34f"
+# Last moved by master 5778188c (recorded there; DC chain 72 adds nothing
+# to the key without groups).
+BASELINE_KEY_NO_GROUPS = (
+    "4770cce6f6104f70016b954b1303eab9adc53b88327ce2400f22ca55cd6df34f"
+)
 
 
 @pytest.fixture(autouse=True)
 def writes_open(monkeypatch):
     """1a keeps the PUT closed until PR 1b's disclosures land; these tests
-    exercise the write behind it."""
+    exercise the write behind it. The shipped default is closed."""
+    assert R.WRITES_OPEN is False
     monkeypatch.setattr(R, "WRITES_OPEN", True)
 
 
@@ -132,7 +137,10 @@ def test_an_expected_version_that_is_not_a_whole_number_is_422(tmp_path, v):
         ([_g(members=["genset_1", 2])], "cc_members_invalid"),
         ([_g(members=["genset_1", " "])], "cc_members_invalid"),
         ([_g(members=["genset_1", "m" * (R.MAX_MEMBER + 1)])], "cc_members_invalid"),
-        ([_g(members=[f"m{i}" for i in range(R.MAX_MEMBERS + 1)])], "cc_members_invalid"),
+        (
+            [_g(members=[f"m{i}" for i in range(R.MAX_MEMBERS + 1)])],
+            "cc_members_invalid",
+        ),
         ([_g(beta="0.1")], "cc_beta_out_of_range"),
         ([_g(beta=True)], "cc_beta_out_of_range"),
         ([_g(beta=float("nan"))], "cc_beta_out_of_range"),
@@ -204,7 +212,8 @@ def test_the_write_holds_the_cross_process_lock(tmp_path, monkeypatch):
 
     monkeypatch.setattr(durable, "file_lock", spy)
     monkeypatch.setattr(
-        R, "atomic_write_text",
+        R,
+        "atomic_write_text",
         lambda p, t: (held.append("write"), p.write_text(t, encoding="utf-8")),
     )
     _save(tmp_path, [_g()])
@@ -255,8 +264,10 @@ def test_another_schema_is_its_own_409(tmp_path, schema):
 
 @pytest.mark.parametrize(
     "data, kind",
-    [(b"{not json", "cc_sidecar_unreadable"),
-     (b'{"schema": 2, "version": 1}', "cc_sidecar_schema_unknown")],
+    [
+        (b"{not json", "cc_sidecar_unreadable"),
+        (b'{"schema": 2, "version": 1}', "cc_sidecar_schema_unknown"),
+    ],
 )
 def test_a_write_over_an_unreadable_file_needs_the_flag(tmp_path, data, kind):
     (tmp_path / R.CC_FILE).write_bytes(data)
@@ -286,8 +297,10 @@ def _G(name="g", kind="gas_supply", members=("a", "b"), beta=0.1):
 @pytest.mark.parametrize(
     "groups, kind",
     [
-        ([_G(name=f"g{i}", members=()) for i in range(cc.MAX_GROUPS + 1)],
-         "cc_too_many_groups"),
+        (
+            [_G(name=f"g{i}", members=()) for i in range(cc.MAX_GROUPS + 1)],
+            "cc_too_many_groups",
+        ),
         (["x"], "cc_body_invalid"),
         ([_G(), _G(members=("c", "d"))], "cc_name_repeated"),
         ([_G(kind="weather")], "cc_kind_unknown"),
@@ -349,7 +362,9 @@ def test_study_state_reads_a_run_stale_after_an_edit(tmp_path, monkeypatch):
     monkeypatch.setattr(dirty_state, "revision", lambda: 7)
     monkeypatch.setattr(study_state, "_eh_sidecars_changed", lambda r: False)
     rec = {
-        "status": "done", "network_revision": 7, "project_dir": str(tmp_path),
+        "status": "done",
+        "network_revision": 7,
+        "project_dir": str(tmp_path),
         study_state.FRESHNESS_KEY: study_state.FRESHNESS_STUDY_BASIS,
         "ram_inputs_basis": R.inputs_basis(R.load_groups(tmp_path)),
     }
@@ -375,17 +390,32 @@ def test_a_groups_edit_leaves_every_study_basis_as_it_was(tmp_path, monkeypatch)
     before = front_runner.study_basis(tmp_path)
     monkeypatch.setattr(dirty_state, "revision", lambda: 7)
     marked = {
-        "status": "done", "network_revision": 7, "project_dir": str(tmp_path),
-        "sidecar_digests": before, "result": {"engine": "margin"},
+        "status": "done",
+        "network_revision": 7,
+        "project_dir": str(tmp_path),
+        "sidecar_digests": before,
+        "result": {"engine": "margin"},
         study_state.FRESHNESS_KEY: study_state.FRESHNESS_STUDY_BASIS,
     }
-    eh = {"status": "done", "network_revision": 7, "project_dir": str(tmp_path),
-          "sidecar_digests": before, "study": "eh_study", "report": {}}
-    assert (study_state.edited_since(marked), study_state.edited_since(eh)) == (False, False)
+    eh = {
+        "status": "done",
+        "network_revision": 7,
+        "project_dir": str(tmp_path),
+        "sidecar_digests": before,
+        "study": "eh_study",
+        "report": {},
+    }
+    assert (study_state.edited_since(marked), study_state.edited_since(eh)) == (
+        False,
+        False,
+    )
     _save(tmp_path, [_g()])
     assert front_runner.study_basis(tmp_path) == before
     assert front_runner.study_basis_changed(tmp_path, before) is False
-    assert (study_state.edited_since(marked), study_state.edited_since(eh)) == (False, False)
+    assert (study_state.edited_since(marked), study_state.edited_since(eh)) == (
+        False,
+        False,
+    )
 
 
 @pytest.mark.parametrize("engine, stale_with_file", [("mc", True), ("copt", False)])
@@ -400,7 +430,9 @@ def test_an_mc_record_without_a_basis_reads_stale_once_a_file_exists(
     monkeypatch.setattr(dirty_state, "revision", lambda: 7)
     monkeypatch.setattr(study_state, "_eh_sidecars_changed", lambda r: False)
     rec = {
-        "status": "done", "network_revision": 7, "project_dir": str(tmp_path),
+        "status": "done",
+        "network_revision": 7,
+        "project_dir": str(tmp_path),
         study_state.FRESHNESS_KEY: study_state.FRESHNESS_STUDY_BASIS,
         "result": {"engine": engine},
     }
@@ -415,8 +447,12 @@ def _fleet(names):
     from services.adequacy import copt, mc
 
     units = tuple(copt.CoptUnit(n, 10.0, 0.02, mttr_hours=24.0) for n in names)
-    return mc.MCInputs(units=units, residual=np.full(8, 5.0), weights=np.ones(8),
-                       periods=(("ALL", 0, 8),))
+    return mc.MCInputs(
+        units=units,
+        residual=np.full(8, 5.0),
+        weights=np.ones(8),
+        periods=(("ALL", 0, 8),),
+    )
 
 
 def test_no_groups_leaves_the_fleet_as_it_is():
@@ -439,14 +475,22 @@ def test_a_member_that_no_longer_exists_refuses_by_name():
 
 def test_a_fleet_group_is_applied_and_a_feeder_group_named():
     inputs = _fleet(["genset_1", "genset_2", "genset_3"])
-    groups = R.parse_groups([
-        _g(),
-        _g(name="board", kind="shared_switchgear",
-           members=["genset_3", "MV switchgear (dc_mv)"]),
-    ])
+    groups = R.parse_groups(
+        [
+            _g(),
+            _g(
+                name="board",
+                kind="shared_switchgear",
+                members=["genset_3", "MV switchgear (dc_mv)"],
+            ),
+        ]
+    )
     out, block = R.apply_to_fleet(inputs, groups, {"MV switchgear (dc_mv)"})
-    assert block == {"applied": ["gas"], "not_in_fleet": ["board"],
-                     "summary": "1 of 2 common-cause groups modelled"}
+    assert block == {
+        "applied": ["gas"],
+        "not_in_fleet": ["board"],
+        "summary": "1 of 2 common-cause groups modelled",
+    }
     want = cc.mc_inputs(inputs, groups[:1])
     assert (out.units, out.common_cause) == (want.units, want.common_cause)
     assert out.units[0].q < inputs.units[0].q
@@ -496,8 +540,11 @@ def test_fmeca_without_groups_is_unchanged(dc_network):
 
     body = _payload(dc_network)
     # Recorded from master 5778188c on this exact call: no groups is master.
-    assert hashlib.sha256(json.dumps(body, sort_keys=True, default=str).encode()).hexdigest() == (
-        "8c7dc432c468dc8544c13c90d342fd4d9da1d7f8b41148b1718c7b4365e64832")
+    assert hashlib.sha256(
+        json.dumps(body, sort_keys=True, default=str).encode()
+    ).hexdigest() == (
+        "8c7dc432c468dc8544c13c90d342fd4d9da1d7f8b41148b1718c7b4365e64832"
+    )
     assert body["system_availability"] == rbd.availability(
         rbd.template_rbd(dc_network).root
     )
@@ -549,8 +596,10 @@ def test_routes_round_trip_and_feed_fmeca(client, install_network, dc_network, r
     assert (body["version"], body["groups"], body["saved"]) == (0, [], True)
     assert body["kinds"] == list(cc.KINDS) and body["max_groups"] == cc.MAX_GROUPS
     assert {"name": "genset_1", "why": None} in body["candidates"]
-    r = client.put("/api/results/fmeca/common_cause",
-                   json={"expected_version": 0, "groups": [_g()]})
+    r = client.put(
+        "/api/results/fmeca/common_cause",
+        json={"expected_version": 0, "groups": [_g()]},
+    )
     assert r.status_code == 200, r.text
     assert r.json() == {"version": 1, "groups": [_g()]}
     assert client.get("/api/results/fmeca/common_cause").json()["groups"] == [_g()]
@@ -563,8 +612,11 @@ def test_put_answers_each_kind(client, install_network, dc_network, ram_dir):
     _install(client, install_network, dc_network)
     url = "/api/results/fmeca/common_cause"
     cases = [
-        ({"expected_version": 0, "groups": [_g(members=["genset_1", "gone"])]},
-         422, "cc_member_not_in_diagram"),
+        (
+            {"expected_version": 0, "groups": [_g(members=["genset_1", "gone"])]},
+            422,
+            "cc_member_not_in_diagram",
+        ),
         ({"expected_version": 0, "groups": [_g(beta=1)]}, 422, "cc_beta_out_of_range"),
         ({"expected_version": 0, "groups": [_g(kind="x")]}, 422, "cc_kind_unknown"),
         ({"expected_version": 0, "groups": [_g(name="")]}, 422, "cc_name_invalid"),
@@ -587,8 +639,10 @@ def test_put_refuses_a_network_without_a_diagram(client, install_network, ram_di
     n.set_snapshots(pd.date_range("2030-01-01", periods=2, freq="h"))
     n.add("Bus", "b")
     install_network(n)
-    r = client.put("/api/results/fmeca/common_cause",
-                   json={"expected_version": 0, "groups": [_g()]})
+    r = client.put(
+        "/api/results/fmeca/common_cause",
+        json={"expected_version": 0, "groups": [_g()]},
+    )
     assert r.status_code == 422
     assert r.json()["detail"]["error_kind"] == "cc_no_diagram"
     assert client.get("/api/results/fmeca/common_cause").status_code == 422
@@ -596,25 +650,37 @@ def test_put_refuses_a_network_without_a_diagram(client, install_network, ram_di
 
 @pytest.mark.parametrize(
     "data, status, kind",
-    [(b"{oops", 422, "cc_sidecar_unreadable"),
-     (b'{"schema": 0, "version": 1, "groups": []}', 409, "cc_sidecar_schema_unknown")],
+    [
+        (b"{oops", 422, "cc_sidecar_unreadable"),
+        (
+            b'{"schema": 0, "version": 1, "groups": []}',
+            409,
+            "cc_sidecar_schema_unknown",
+        ),
+    ],
 )
 def test_a_bad_file_is_its_kind_on_every_read_never_500(
     client, install_network, dc_network, ram_dir, data, status, kind
 ):
     _install(client, install_network, dc_network)
     (ram_dir / R.CC_FILE).write_bytes(data)
-    for url in ("/api/results/fmeca/common_cause", "/api/results/fmeca",
-                "/api/results/fmeca.xlsx"):
+    for url in (
+        "/api/results/fmeca/common_cause",
+        "/api/results/fmeca",
+        "/api/results/fmeca.xlsx",
+    ):
         r = client.get(url)
         assert r.status_code == status, (url, r.text)
         assert r.json()["detail"]["error_kind"] == kind
-    r = client.put("/api/results/fmeca/common_cause",
-                   json={"expected_version": 0, "groups": []})
+    r = client.put(
+        "/api/results/fmeca/common_cause", json={"expected_version": 0, "groups": []}
+    )
     assert (r.status_code, r.json()["detail"]["error_kind"]) == (status, kind)
     assert (ram_dir / R.CC_FILE).read_bytes() == data
-    r = client.put("/api/results/fmeca/common_cause",
-                   json={"expected_version": 0, "groups": [], "replace_unreadable": True})
+    r = client.put(
+        "/api/results/fmeca/common_cause",
+        json={"expected_version": 0, "groups": [], "replace_unreadable": True},
+    )
     assert r.status_code == 200, r.text
     assert client.get("/api/results/fmeca").status_code == 200
 
@@ -631,18 +697,28 @@ def test_fmeca_route_names_a_group_the_network_no_longer_admits(
     assert client.get("/api/results/fmeca/common_cause").status_code == 200
 
 
-def test_put_without_a_project_folder_is_409(client, install_network, dc_network,
-                                            monkeypatch):
+def test_put_without_a_project_folder_is_409(
+    client, install_network, dc_network, monkeypatch
+):
     import routers.results as rr
 
     monkeypatch.setattr(rr, "_ram_project_dir", lambda: None)
     _install(client, install_network, dc_network)
-    r = client.put("/api/results/fmeca/common_cause",
-                   json={"expected_version": 0, "groups": []})
+    r = client.put(
+        "/api/results/fmeca/common_cause", json={"expected_version": 0, "groups": []}
+    )
     assert r.status_code == 409
     assert r.json()["detail"]["error_kind"] == "cc_no_project_folder"
     g = client.get("/api/results/fmeca/common_cause").json()
     assert (g["saved"], g["version"], g["groups"]) == (False, 0, [])
+
+
+def test_the_store_refuses_every_write_while_closed(tmp_path, monkeypatch):
+    monkeypatch.setattr(R, "WRITES_OPEN", False)
+    with pytest.raises(R.RamInputError) as e:
+        _save(tmp_path, [_g()])
+    assert (_kind(e), e.value.status) == ("cc_writes_closed", 409)
+    assert not (tmp_path / R.CC_FILE).exists()
 
 
 def test_the_put_is_closed_until_the_disclosures_land(
@@ -652,8 +728,10 @@ def test_the_put_is_closed_until_the_disclosures_land(
     the PUT refuses with its literal kind and writes nothing."""
     monkeypatch.setattr(R, "WRITES_OPEN", False)
     _install(client, install_network, dc_network)
-    r = client.put("/api/results/fmeca/common_cause",
-                   json={"expected_version": 0, "groups": [_g()]})
+    r = client.put(
+        "/api/results/fmeca/common_cause",
+        json={"expected_version": 0, "groups": [_g()]},
+    )
     assert r.status_code == 409, r.text
     assert r.json()["detail"]["error_kind"] == "cc_writes_closed"
     assert not (ram_dir / R.CC_FILE).exists()
@@ -668,15 +746,17 @@ def test_a_viewer_cannot_write_the_groups(world, as_user):
 
     viewer = as_user(world["viewer"])
     assert viewer.post(f"/api/projects/{world['project']}/activate").status_code == 200
-    r = viewer.put("/api/results/fmeca/common_cause",
-                   json={"expected_version": 0, "groups": [_g()]})
+    r = viewer.put(
+        "/api/results/fmeca/common_cause",
+        json={"expected_version": 0, "groups": [_g()]},
+    )
     assert r.status_code == 403 and r.json()["detail"]["error_kind"] == KIND, r.text
     assert not (world["path"] / R.CC_FILE).exists()
 
 
-def test_a_non_holder_cannot_write_the_groups(_auth_db, seeded_identity,
-                                              foreign_locked_project, tmp_path,
-                                              monkeypatch):
+def test_a_non_holder_cannot_write_the_groups(
+    _auth_db, seeded_identity, foreign_locked_project, tmp_path, monkeypatch
+):
     from fastapi.testclient import TestClient
 
     import main
@@ -687,8 +767,10 @@ def test_a_non_holder_cannot_write_the_groups(_auth_db, seeded_identity,
     _engine, session_local = _auth_db
     with TestClient(main.app) as c:
         client = attach_session(c, session_local, seeded_identity["user_id"])
-        r = client.put("/api/results/fmeca/common_cause",
-                       json={"expected_version": 0, "groups": []})
+        r = client.put(
+            "/api/results/fmeca/common_cause",
+            json={"expected_version": 0, "groups": []},
+        )
     assert r.status_code == 409, r.text
     assert r.json()["detail"]["error_kind"] == "project_locked"
     assert not (tmp_path / R.CC_FILE).exists()
@@ -709,13 +791,16 @@ def test_an_mc_run_reads_the_groups_and_reads_stale_after_an_edit(
     from tests.test_adequacy_mc_endpoint import COV, DRAWS, SEED, _network, _poll
 
     install_network(_network())
-    r = client.post("/api/projects/ram-inputs-mc", params={"force": True, "rebind": True})
+    r = client.post(
+        "/api/projects/ram-inputs-mc", params={"force": True, "rebind": True}
+    )
     assert r.status_code == 200, r.text
     d = pathlib.Path(session_ctx(client).storage_dir)
 
     def run():
-        r = client.post("/api/results/mc",
-                        json={"draws": DRAWS, "seed": SEED, "cov_target": COV})
+        r = client.post(
+            "/api/results/mc", json={"draws": DRAWS, "seed": SEED, "cov_target": COV}
+        )
         assert r.status_code == 200, r.text
         body = _poll(client)
         assert body["status"] == "done", body
@@ -723,9 +808,15 @@ def test_an_mc_run_reads_the_groups_and_reads_stale_after_an_edit(
 
     base = run()
     # Recorded from master 5778188c on this exact run: no groups file is master.
-    assert base["result"]["common_cause"] == {"applied": [], "not_in_fleet": [], "summary": ""}
-    assert (base["result"]["metrics"]["lole_hours"], base["result"]["metrics"]["eue_mwh"]) == (
-        4.0625, 175.625)
+    assert base["result"]["common_cause"] == {
+        "applied": [],
+        "not_in_fleet": [],
+        "summary": "",
+    }
+    assert (
+        base["result"]["metrics"]["lole_hours"],
+        base["result"]["metrics"]["eue_mwh"],
+    ) == (4.0625, 175.625)
     assert "common_cause_modelled" not in (base["result"]["goal"] or {})
     assert base["edited_since_study"] is False
     _save(d, [_g(members=["g1", "g2"], beta=0.3)])
@@ -733,8 +824,11 @@ def test_an_mc_run_reads_the_groups_and_reads_stale_after_an_edit(
     assert client.get("/api/results/mc").json()["edited_since_study"] is True
     body = run()
     res = body["result"]
-    assert res["common_cause"] == {"applied": ["gas"], "not_in_fleet": [],
-                                   "summary": "1 of 1 common-cause groups modelled"}
+    assert res["common_cause"] == {
+        "applied": ["gas"],
+        "not_in_fleet": [],
+        "summary": "1 of 1 common-cause groups modelled",
+    }
     assert res["metrics"]["lole_hours"] != base["result"]["metrics"]["lole_hours"]
     assert body["edited_since_study"] is False
     # Q2-3: an identical save writes nothing, so the run stays current.
@@ -747,23 +841,31 @@ def test_an_mc_run_reads_the_groups_and_reads_stale_after_an_edit(
     assert body["edited_since_study"] is False
     # A renamed member refuses the run by name.
     _save(d, [_g(members=["g1", "g9"])], expected=2)
-    r = client.post("/api/results/mc", json={"draws": DRAWS, "seed": SEED, "cov_target": COV})
+    r = client.post(
+        "/api/results/mc", json={"draws": DRAWS, "seed": SEED, "cov_target": COV}
+    )
     assert r.status_code == 422, r.text
     assert r.json()["detail"]["error_kind"] == "cc_member_not_in_diagram"
     assert "g9" in r.json()["detail"]["message"]
 
 
-def test_an_mc_run_refuses_an_unreadable_groups_file(client, install_network, session_ctx):
+def test_an_mc_run_refuses_an_unreadable_groups_file(
+    client, install_network, session_ctx
+):
     import pathlib
 
     from tests.test_adequacy_mc_endpoint import COV, DRAWS, SEED, _network
 
     install_network(_network())
-    r = client.post("/api/projects/ram-inputs-bad", params={"force": True, "rebind": True})
+    r = client.post(
+        "/api/projects/ram-inputs-bad", params={"force": True, "rebind": True}
+    )
     assert r.status_code == 200, r.text
     d = pathlib.Path(session_ctx(client).storage_dir)
     (d / R.CC_FILE).write_bytes(b"{oops")
-    r = client.post("/api/results/mc", json={"draws": DRAWS, "seed": SEED, "cov_target": COV})
+    r = client.post(
+        "/api/results/mc", json={"draws": DRAWS, "seed": SEED, "cov_target": COV}
+    )
     assert r.status_code == 422, r.text
     assert r.json()["detail"]["error_kind"] == "cc_sidecar_unreadable"
 
@@ -779,7 +881,9 @@ def test_the_groups_are_registered_on_purpose():
     assert R.LOCK_FILE in PC.NOT_CARRIED
 
 
-def test_the_groups_survive_a_bundle_round_trip(client, api_project, project_storage_dir):
+def test_the_groups_survive_a_bundle_round_trip(
+    client, api_project, project_storage_dir
+):
     import io
     import zipfile
 
@@ -789,8 +893,10 @@ def test_the_groups_survive_a_bundle_round_trip(client, api_project, project_sto
     r = client.get(f"/api/projects/{name}/bundle")
     assert r.status_code == 200
     assert R.CC_FILE in zipfile.ZipFile(io.BytesIO(r.content)).namelist()
-    r = client.post("/api/projects/import_bundle?name=cc-bundle-in",
-                    files={"file": ("b.pypsaproj.zip", r.content, "application/zip")})
+    r = client.post(
+        "/api/projects/import_bundle?name=cc-bundle-in",
+        files={"file": ("b.pypsaproj.zip", r.content, "application/zip")},
+    )
     assert r.status_code in (200, 201), r.text
     dest = project_storage_dir("cc-bundle-in")
     assert (dest / R.CC_FILE).read_bytes() == raw
@@ -801,7 +907,9 @@ def test_the_groups_survive_a_save_as(client, api_project, project_storage_dir):
     name = api_project("cc-save")
     _save(project_storage_dir(name), [_g()])
     raw = (project_storage_dir(name) / R.CC_FILE).read_bytes()
-    r = client.post("/api/projects/cc-save-copy", params={"force": True, "rebind": True})
+    r = client.post(
+        "/api/projects/cc-save-copy", params={"force": True, "rebind": True}
+    )
     assert r.status_code == 200, r.text
     assert (project_storage_dir("cc-save-copy") / R.CC_FILE).read_bytes() == raw
 
@@ -816,7 +924,9 @@ def test_a_template_build_carries_no_groups(tmp_path):
         assert not (out / R.CC_FILE).exists(), tid
 
 
-def test_get_names_members_the_network_lost(client, install_network, dc_network, ram_dir):
+def test_get_names_members_the_network_lost(
+    client, install_network, dc_network, ram_dir
+):
     n = dc_network.copy()
     _install(client, install_network, n)
     _save(ram_dir, [_g(members=["genset_1", "genset_2"])])
@@ -827,7 +937,10 @@ def test_get_names_members_the_network_lost(client, install_network, dc_network,
     body = client.get("/api/results/fmeca/common_cause").json()
     assert body["unknown_members"] == {"gas": ["genset_2"]}
     r = client.get("/api/results/fmeca")
-    assert (r.status_code, r.json()["detail"]["error_kind"]) == (422, "cc_member_not_in_diagram")
+    assert (r.status_code, r.json()["detail"]["error_kind"]) == (
+        422,
+        "cc_member_not_in_diagram",
+    )
     assert "genset_2" in r.json()["detail"]["message"]
 
 
@@ -844,8 +957,10 @@ def test_the_routes_are_409_while_a_gated_write_runs(
     monkeypatch.setattr(network_read, "ctx_read", busy)
     r = client.get("/api/results/fmeca/common_cause")
     assert (r.status_code, r.json()["detail"]["error_kind"]) == (409, "network_busy")
-    r = client.put("/api/results/fmeca/common_cause",
-                   json={"expected_version": 0, "groups": [_g()]})
+    r = client.put(
+        "/api/results/fmeca/common_cause",
+        json={"expected_version": 0, "groups": [_g()]},
+    )
     assert (r.status_code, r.json()["detail"]["error_kind"]) == (409, "network_busy")
     assert not (ram_dir / R.CC_FILE).exists()
 
@@ -861,14 +976,23 @@ def test_the_elcc_key_hashes_the_events_only_when_there_are_any():
     cd = cc.mc_inputs(inputs, [_G(members=("c", "d"))])
     keys = {E.baseline_key(x, **kw) for x in (inputs, ab, cd)}
     assert len(keys) == 3
+    # The members' scaled rates are the same; only the events differ.
+    renamed = cc.mc_inputs(inputs, [_G(name="other", members=("a", "b"))])
+    assert E.baseline_key(renamed, **kw) != E.baseline_key(ab, **kw)
 
 
-def test_the_workbook_reads_the_groups_and_names_a_refusal(dc_network, tmp_path, monkeypatch):
+def test_the_workbook_reads_the_groups_and_names_a_refusal(
+    dc_network, tmp_path, monkeypatch
+):
     import contextlib
 
     from services.results_workbook import views_adequacy as V
 
-    run = SimpleNamespace(network=dc_network, cfg=SimpleNamespace(voll=VOLL), context=SimpleNamespace(storage_dir=tmp_path))
+    run = SimpleNamespace(
+        network=dc_network,
+        cfg=SimpleNamespace(voll=VOLL),
+        context=SimpleNamespace(storage_dir=tmp_path),
+    )
     lock = contextlib.nullcontext
     table, note = V._fmeca(run, {}, lock)
     base_rows = len(table.frame)
@@ -886,9 +1010,14 @@ def test_the_goal_block_says_how_many_groups_were_modelled():
     from services.adequacy.mc_loop_runner import _with_common_cause
 
     goal = {"target_lole_h": 1.0, "verdict": "meets"}
-    block = {"applied": ["a"], "not_in_fleet": ["b"],
-             "summary": "1 of 2 common-cause groups modelled"}
+    block = {
+        "applied": ["a"],
+        "not_in_fleet": ["b"],
+        "summary": "1 of 2 common-cause groups modelled",
+    }
     assert _with_common_cause(goal, block) == {
-        **goal, "common_cause_modelled": "1 of 2 common-cause groups modelled"}
+        **goal,
+        "common_cause_modelled": "1 of 2 common-cause groups modelled",
+    }
     assert _with_common_cause(goal, {**block, "summary": ""}) is goal
     assert _with_common_cause(None, block) is None
