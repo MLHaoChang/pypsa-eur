@@ -238,4 +238,50 @@ describe('ParticipantsDesigner — review round 1', () => {
     expect(screen.getAllByRole('button', { name: /Remove external/i })
       .filter(b => /retailer/i.test(b.getAttribute('aria-label') ?? '')).length).toBe(1)
   })
+
+  it('splits the grid bill 70/30 on the party board and saves shares that sum to 1 (K4)', async () => {
+    api.getValueFlows.mockResolvedValue({ digest: 'd0', status: 'ok', value_flows: {
+      template: 'custom', externals: ['retailer', 'dso', 'market'],
+      participants: [{ id: 'site', name: 'Landlord', role: 'site_owner' },
+                     { id: 'tenant', name: 'Tenant', role: 'offtaker' }] } } as never)
+    api.putValueFlows.mockResolvedValue({ value_flows: null, digest: 'd1', status: 'ok' })
+    const { container } = renderDesigner()
+    await screen.findByTestId('party-board-no-splits')
+    fireEvent.click(screen.getByRole('button', { name: 'Add split' }))
+    const site = screen.getByLabelText('Landlord share of Grid bill (every item) (%)')
+    expect((site as HTMLInputElement).value).toBe('100')
+    fireEvent.change(site, { target: { value: '70' } })
+    // 70 % alone: the row says what it needs and Save waits.
+    expect(screen.getByTestId('split-total-bill').textContent).toBe('70 %, needs 100 %')
+    const save = screen.getByRole('button', { name: 'Save participants' }) as HTMLButtonElement
+    expect(save.disabled).toBe(true)
+    expect(screen.getByTestId('vf-splits-not-ready')).toBeTruthy()
+    fireEvent.change(screen.getByLabelText('Tenant share of Grid bill (every item) (%)'),
+                     { target: { value: '30' } })
+    expect(screen.getByTestId('split-total-bill').textContent).toBe('100 %')
+    expect(save.disabled).toBe(false)
+    fireEvent.click(save)
+    await waitFor(() => expect(api.putValueFlows).toHaveBeenCalledTimes(1))
+    const [cfg] = api.putValueFlows.mock.calls[0]
+    expect(cfg.splits).toEqual([{ stream: 'bill', shares: { site: 0.7, tenant: expect.closeTo(0.3, 12) } }])
+    const shares = Object.values(cfg.splits![0].shares)
+    expect(shares.reduce((a, b) => a + b, 0)).toBe(1)
+    expectAllButtonsNamed(container)
+  })
+
+  it('shows a split problem beside the board and removes a split', async () => {
+    api.getValueFlows.mockResolvedValue({ digest: 'd0', status: 'ok', value_flows: {
+      template: 'custom', externals: [], splits: [{ stream: 'bill:energy', shares: { site: 1 } }],
+      participants: [{ id: 'site', name: 'Site', role: 'site_owner' }] } } as never)
+    api.putValueFlows.mockRejectedValue(Object.assign(new Error('422'), { response: { status: 422,
+      data: { detail: { code: 'value_flows_invalid',
+                        problems: ["split of 'bill:energy': 'x' is not a participant"] } } } }))
+    renderDesigner()
+    await screen.findByTestId('split-row-bill:energy')
+    fireEvent.click(screen.getByRole('button', { name: 'Save participants' }))
+    const board = screen.getByRole('heading', { name: 'Streams between parties' }).parentElement!
+    expect(await within(board).findByText(/'x' is not a participant/)).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Remove the split of Bill item · energy' }))
+    expect(screen.queryByTestId('split-row-bill:energy')).toBeNull()
+  })
 })

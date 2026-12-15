@@ -67,7 +67,7 @@ export function fillDraft(draft: Record<string, unknown>,
   return out
 }
 
-export type Section = 'participants' | 'assets' | 'payees' | 'hub'
+export type Section = 'participants' | 'assets' | 'payees' | 'hub' | 'splits'
 
 /** Where a server problem (PUT value_flows 422) is shown — anchored on the
  *  server's own phrasing (`participants.value_flows_problems`), so a party or
@@ -77,6 +77,8 @@ export function problemSection(problem: string): Section {
   // (`hub_members.0.contracted_mw: …`, WP3.6 review round 2 R1).
   const p = problem.trim().replace(/^value_flows is not valid \(/, '')
   const root = /^([a-z_]+)(\.\d+)?[.:\s]/.exec(p)?.[1]
+  if (root === 'splits') return 'splits'
+  if (/^split (of|names) |^stream '.*' is split twice/.test(p)) return 'splits'
   if (root === 'hub_members' || root === 'allocation') return 'hub'
   if (root === 'tariff_payees') return 'payees'
   if (root === 'asset_owners') return 'assets'
