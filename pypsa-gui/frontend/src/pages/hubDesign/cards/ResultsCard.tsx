@@ -28,6 +28,7 @@ import { networkApi } from '../../../api/network'
 import { simulationApi } from '../../../api/simulation'
 import { guidedCostWords } from '../../results/costBasis'
 import { nk } from '../../../utils/queryKeys'
+import StudyChainStepper from '../../../components/studyChain/StudyChainStepper'
 import { ChaptersSection } from '../ChaptersSection'
 import DownloadReport from '../DownloadReport'
 import SourceRunLine from '../../../components/SourceRunLine'
@@ -208,6 +209,8 @@ export function ResultsCard() {
     return (
       <CardShell step="results" next="improve" testId="hub-card-results" title="Results"
         intro={noLoad ? NO_LOAD_RESULTS_INTRO : undefined}>
+        {/* The study chain heads §10 (DC COH 17); a project without a chain shows nothing. */}
+        <StudyChainStepper />
         {/* A solve under the CO₂ limit that found no design says so first (DC review 02). */}
         <Co2LimitRefusal mode="guided" />
         {noLoad ? (
@@ -242,6 +245,7 @@ export function ResultsCard() {
 
   return (
     <CardShell step="results" next="improve" testId="hub-card-results" title="Results">
+      <StudyChainStepper />
       <Co2LimitRefusal mode="guided" />
       {/* One amber line (D-3): the edited fact subsumes solved-since. */}
       {study?.edited_since_study === true && (

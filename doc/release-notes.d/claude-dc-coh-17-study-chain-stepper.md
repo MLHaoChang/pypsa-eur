@@ -1,0 +1,1 @@
+* Feat(pypsa-gui): §10 Results opens with a study-chain stepper (Guided and Expert): the eight stages with their state, why a stage is out of date, links from done stages to their results, and a pointer to the study basis in Scenarios & optimisation.

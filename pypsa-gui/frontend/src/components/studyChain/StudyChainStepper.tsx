@@ -1,0 +1,140 @@
+// The study chain's stage stepper at the head of §10 Results (DC COH 17, owner decision DC-COH-D4).
+// The eight stages in the record's order, each with its state in ResultState words and, for a stage
+// that is out of date, why. A done stage links to its result; the study basis stays where it is set
+// and this only points to it. A project without a chain shows nothing.
+import { useQuery } from '@tanstack/react-query'
+import { StatePill, type NonValueState } from '../ResultState'
+import { useUIStore } from '../../store/uiStore'
+import { openSectionInGuided, openStudyBasis, showResultsTab } from '../../layout/flowNavigation'
+import { studyStagesApi, studyStagesKey, type StageRow } from '../../api/studyChain'
+
+type Mode = 'guided' | 'expert'
+
+/** Not a Results tab: the marker for the Control chapter's card (`hub-chapter-control`). */
+export const CONTROL_CHAPTER = 'control-chapter'
+
+/** The Results tab that shows each stage's result, per mode. A stage not listed has no link: the
+ *  inputs and the time base are read in their own sections, so they show their state only. In
+ *  Guided the dynamics result is the Control chapter's (the island view); Expert's is Grid-forming. */
+export const STAGE_VIEW: Record<Mode, Record<string, { tab: string, label: string }>> = {
+  guided: {
+    load: { tab: 'loadshape', label: 'Load shape' },
+    ram: { tab: 'adequacy', label: 'Adequacy' },
+    planning: { tab: 'capex', label: 'Capacity expansion' },
+    dispatch: { tab: 'dispatch', label: 'Dispatch' },
+    // Guided's dynamics result is the Control chapter on this page: scrolled to in place (CONTROL_CHAPTER).
+    dynamics: { tab: CONTROL_CHAPTER, label: 'Control' },
+    report: { tab: 'reports', label: 'Reports' },
+  },
+  expert: {
+    load: { tab: 'loadshape', label: 'Load shape' },
+    ram: { tab: 'adequacy', label: 'Adequacy' },
+    planning: { tab: 'capex', label: 'Capacity expansion' },
+    dispatch: { tab: 'dispatch', label: 'Dispatch' },
+    dynamics: { tab: 'grid_forming', label: 'Grid-forming' },
+    report: { tab: 'reports', label: 'Reports' },
+  },
+}
+
+/** Where the study basis is set, as each mode titles it. */
+export const BASIS_HOME: Record<Mode, string> = { guided: 'Goal', expert: 'Scenarios & optimisation' }
+
+const PILL: Partial<Record<StageRow['status'], NonValueState>> = {
+  not_run: 'not_run', running: 'running', out_of_date: 'stale', unreadable: 'unavailable',
+}
+
+/** The one sentence for a stage whose stored record cannot be read (never the backend's clause). */
+export const UNREADABLE_SENTENCE = 'Its stored result could not be read.'
+
+/** One cause of "out of date" as a clause; `label` names a stage. */
+export function becauseWords(code: string, label: (stage: string) => string): string {
+  if (code === 'network') return 'the network changed since it ran'
+  if (code.startsWith('ledger:')) return 'an assumption it read has changed'
+  if (code.startsWith('basis:')) return 'a study-basis criterion it judged has changed'
+  const m = /^upstream:([^:]+):(.+)$/.exec(code)
+  if (m) return m[2] === 'changed' ? `${label(m[1])} was run again` : `${label(m[1])} is not up to date`
+  return 'an input it read has changed'
+}
+
+function outOfDateSentence(row: StageRow, label: (s: string) => string): string {
+  const reasons = [...new Set(row.stale_because.map(c => becauseWords(c, label)))]
+  if (reasons.length === 0) return 'Out of date.'
+  const [last, ...rest] = [...reasons].reverse()
+  return `Out of date: ${rest.length ? `${rest.reverse().join(', ')} and ${last}` : last}.`
+}
+
+function StagePill({ row }: { row: StageRow }) {
+  const pill = PILL[row.status]
+  if (row.status === 'done') {
+    return <span className="rounded-full bg-success/12 px-2 py-0.5 text-[11px] font-semibold text-success whitespace-nowrap">Done</span>
+  }
+  if (row.status === 'skipped') return <span className="text-[11px] text-muted">Skipped</span>
+  if (row.status === 'failed') {
+    return <span className="rounded-full bg-danger/12 px-2 py-0.5 text-[11px] font-semibold text-danger whitespace-nowrap">Failed</span>
+  }
+  return pill ? <StatePill state={pill} /> : null
+}
+
+/** The sentence under a stage that is out of date, failed or unreadable. */
+function stageNote(row: StageRow, label: (s: string) => string): string | null {
+  if (row.status === 'out_of_date') return outOfDateSentence(row, label)
+  if (row.status === 'failed' && row.attempt?.reason) {
+    const r = row.attempt.reason.trim()
+    return `Failed: ${r}${/[.!?]$/.test(r) ? '' : '.'}`
+  }
+  if (row.status === 'unreadable') return UNREADABLE_SENTENCE
+  return null
+}
+
+export default function StudyChainStepper() {
+  const project = useUIStore(s => s.currentProject)
+  const mode: Mode = useUIStore(s => s.uiMode === 'expert' ? 'expert' : 'guided')
+  const { data } = useQuery({
+    queryKey: studyStagesKey(project),
+    queryFn: () => studyStagesApi.get(project as string),
+    enabled: !!project,
+  })
+  if (!data || !data.started || data.stages.length === 0) return null
+  const label = (s: string) => data.stages.find(r => r.stage === s)?.label ?? s
+  // Expert: the basis block in Solver settings; Guided: the Goal card, in place (its summary).
+  const openBasis = () => (mode === 'expert' ? openStudyBasis('Study chain') : openSectionInGuided('scenarios'))
+  return (
+    <section aria-label="Study chain" data-testid="study-chain-stepper"
+      className="rounded border border-border bg-surface px-3 py-2 text-[12px]">
+      <h3 className="mb-1 text-[12px] font-semibold">Study chain</h3>
+      <ol className="flex flex-col gap-1">
+        {data.stages.map((row, i) => {
+          const view = STAGE_VIEW[mode][row.stage]
+          const note = stageNote(row, label)
+          return (
+            <li key={row.stage} data-testid={`stage-${row.stage}`} data-status={row.status}
+              className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+              {/* The label and its pill wrap as one unit. */}
+              <span className="inline-flex items-center gap-2 whitespace-nowrap">
+                <span className="w-4 text-right text-muted">{i + 1}</span>
+                <span className="font-medium">{row.label}</span>
+                <StagePill row={row} />
+              </span>
+              {note && (
+                <span className="basis-full pl-6 text-[11px] text-muted" data-testid={`stage-${row.stage}-why`}>{note}</span>
+              )}
+              {row.status === 'done' && view && (
+                <button type="button" data-testid={`stage-${row.stage}-link`}
+                  onClick={() => view.tab === CONTROL_CHAPTER
+                    ? document.querySelector('[data-testid="hub-chapter-control"]')?.scrollIntoView({ block: 'start' })
+                    : showResultsTab(view.tab, { from: mode === 'expert' ? 'Study chain' : 'Results' })}
+                  className="text-link underline underline-offset-2">{view.label} ›</button>
+              )}
+            </li>
+          )
+        })}
+      </ol>
+      <p className="mt-1 text-[11px] text-muted" data-testid="study-chain-basis">
+        Study basis:{' '}
+        <button type="button" onClick={openBasis} className="text-link underline underline-offset-2">
+          Set in {BASIS_HOME[mode]} ›
+        </button>
+      </p>
+    </section>
+  )
+}

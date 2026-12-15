@@ -137,3 +137,35 @@ export const studyBasisApi = {
       { ...boundary, note }, { skipErrorToast: true } as never,
     ).then(r => r.data as StudyBasisState),
 }
+
+// ── Stage rows (DC COH 17), the `stages` of `GET /projects/{name}/study-chain` ──
+// (`services/study_chain/record.py`): one row per stage in run order, `label` the one word map
+// the harness workflow `dc-study-chain` shares (`STAGE_LABELS`).
+
+export type StageStatus =
+  'not_run' | 'running' | 'done' | 'out_of_date' | 'failed' | 'skipped' | 'unreadable'
+
+export interface StageRow {
+  stage: string
+  label: string
+  status: StageStatus
+  /** What moved since the record: `ledger:<key>`, `basis:<id>`, `network`, `upstream:<stage>:<status|changed>`. */
+  stale_because: string[]
+  problem: string | null
+  /** A running or failed attempt; `reason` says why a run failed. */
+  attempt?: { status: string, reason: string | null } | null
+}
+
+export interface StudyChainStages { started: boolean, readable: boolean, stages: StageRow[] }
+
+/** The stage rows' query key; under `studyBasisKey`, so every basis write refreshes it too. */
+export const studyStagesKey = (project: string | null) => [...studyBasisKey(project), 'stages']
+
+export const studyStagesApi = {
+  get: (project: string) =>
+    client.get(`/projects/${encodeURIComponent(project)}/study-chain`, { skipErrorToast: true } as never)
+      .then(r => {
+        const d = r.data as Partial<StudyChainStages>
+        return { started: d.started === true, readable: d.readable !== false, stages: d.stages ?? [] } as StudyChainStages
+      }),
+}
