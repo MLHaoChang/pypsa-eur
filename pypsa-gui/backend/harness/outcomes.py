@@ -492,6 +492,18 @@ LIBRARY_ITEM_TOOLS = frozenset(
 # AA 43e: the upload-removing tools, read back from the project's uploads/
 # folder (harness.upload_store_readback).
 UPLOAD_STORE_TOOLS = frozenset({"delete_upload", "clear_uploads"})
+# AA 43g: the grid-compliance tools, read back from the project's tracker file
+# (harness.grid_compliance_readback).
+GRID_COMPLIANCE_TOOLS = frozenset(
+    {
+        "grid_compliance_set_status",
+        "grid_compliance_set_data",
+        "grid_compliance_freeze",
+        "grid_compliance_log_comment",
+        "grid_compliance_answer_comment",
+        "grid_compliance_build_pack",
+    }
+)
 # AA 43d: the decision-study record tools, read back from the study's sidecar
 # (harness.decision_study_readback).
 DECISION_STUDY_TOOLS = frozenset(
@@ -619,6 +631,7 @@ WRITE_TOOLS = (
     | UPLOAD_STORE_TOOLS
     | PLAN_STORE_TOOLS
     | DECISION_STUDY_TOOLS
+    | GRID_COMPLIANCE_TOOLS
 )
 _MAX_PATHS = 5
 
@@ -748,6 +761,10 @@ def note_write(tool: str, args: dict) -> dict | None:
         from harness import upload_store_readback
 
         return upload_store_readback.note(tool, args)
+    if tool in GRID_COMPLIANCE_TOOLS:
+        from harness import grid_compliance_readback
+
+        return grid_compliance_readback.note(tool, args)
     if tool in DECISION_STUDY_TOOLS:
         from harness import decision_study_readback
 
@@ -1439,6 +1456,10 @@ def project_raised(note: dict | None) -> dict | None:
         from harness import upload_store_readback
 
         return {"version": VERSION, **upload_store_readback.project_raised(note)}
+    if tool in GRID_COMPLIANCE_TOOLS:
+        from harness import grid_compliance_readback
+
+        return {"version": VERSION, **grid_compliance_readback.project_raised(note)}
     if tool in DECISION_STUDY_TOOLS:
         from harness import decision_study_readback
 
@@ -1524,6 +1545,10 @@ def project_write(note: dict | None, result=None) -> dict:
         from harness import upload_store_readback
 
         return {"version": VERSION, **upload_store_readback.project(note)}
+    if note and note.get("tool") in GRID_COMPLIANCE_TOOLS:
+        from harness import grid_compliance_readback
+
+        return {"version": VERSION, **grid_compliance_readback.project(note)}
     if note and note.get("tool") in DECISION_STUDY_TOOLS:
         from harness import decision_study_readback
 
