@@ -187,6 +187,35 @@ def test_a_busy_lock_is_409_cc_busy(tmp_path, monkeypatch):
     assert (_kind(e), e.value.status) == ("cc_busy", 409)
 
 
+@pytest.mark.parametrize("where", ["lock", "write"])
+def test_an_os_error_on_the_lock_or_the_write_is_503_cc_write_failed(tmp_path, monkeypatch, where):
+    """GK B (99): a disk or permission fault on the lock or the write is a
+    named kind, never a bare 500, and the file on disk is unchanged."""
+    import contextlib
+
+    from harness import durable
+
+    _save(tmp_path, [_g()])
+    before = (tmp_path / R.CC_FILE).read_bytes()
+    if where == "lock":
+        @contextlib.contextmanager
+        def broken(*_a, **_k):
+            raise PermissionError("read-only folder")
+            yield  # pragma: no cover
+
+        monkeypatch.setattr(durable, "file_lock", broken)
+    else:
+        def broken(*_a, **_k):
+            raise OSError(28, "No space left on device")
+
+        monkeypatch.setattr(R, "atomic_write_text", broken)
+    with pytest.raises(R.RamInputError) as e:
+        _save(tmp_path, [_g(beta=0.2)], expected=1)
+    assert (_kind(e), e.value.status) == ("cc_write_failed", 503)
+    assert "Nothing was changed" in str(e.value)
+    assert (tmp_path / R.CC_FILE).read_bytes() == before
+
+
 def test_a_lock_linked_outside_the_folder_is_409_cc_lock_unsafe(tmp_path):
     """GK B (98): file_lock's own refusal keeps its own kind, never another
     refusal's, and nothing is written."""
@@ -1003,6 +1032,30 @@ def test_get_names_members_the_network_lost(
         "cc_member_not_in_diagram",
     )
     assert "genset_2" in r.json()["detail"]["message"]
+
+
+@pytest.mark.parametrize("repair", ["rename", "delete"])
+def test_a_put_repairs_a_group_the_network_outgrew(
+    client, install_network, dc_network, ram_dir, repair
+):
+    """GK B (99): the legacy repair path. A member renamed in the network
+    refuses the FMECA; a PUT against the version GET returned, naming the
+    new member or deleting the group, lets the FMECA run again."""
+    _install(client, install_network, dc_network.copy())
+    _save(ram_dir, [_g(members=["genset_1", "genset_2"])])
+    n2 = dc_network.copy()
+    n2.generators.rename(index={"genset_2": "genset_2b"}, inplace=True)
+    _install(client, install_network, n2)
+    assert client.get("/api/results/fmeca").status_code == 422
+    got = client.get("/api/results/fmeca/common_cause").json()
+    groups = [] if repair == "delete" else [_g(members=["genset_1", "genset_2b"])]
+    r = client.put(
+        "/api/results/fmeca/common_cause",
+        json={"expected_version": got["version"], "groups": groups},
+    )
+    assert r.status_code == 200, r.text
+    assert client.get("/api/results/fmeca/common_cause").json()["unknown_members"] == {}
+    assert client.get("/api/results/fmeca").status_code == 200
 
 
 def test_the_routes_are_409_while_a_gated_write_runs(

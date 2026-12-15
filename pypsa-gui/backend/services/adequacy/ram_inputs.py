@@ -263,6 +263,15 @@ def save_groups(
             "Nothing was written; remove that link to go on.",
             409,
         ) from None
+    except OSError as exc:
+        # After TimeoutError (a subclass): a disk or permission fault on the
+        # lock or the write is a named kind, never a bare 500 (GK B (99)).
+        raise RamInputError(
+            "cc_write_failed",
+            f"The groups could not be saved to the project folder "
+            f"({type(exc).__name__}). Nothing was changed.",
+            503,
+        ) from exc
 
 
 def _changed(current) -> RamInputError:
