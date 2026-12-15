@@ -2,7 +2,9 @@
 // The eight stages in the record's order, each with its state in ResultState words and, for a stage
 // that is out of date, why. A done stage links to its result; the study basis stays where it is set
 // and this only points to it. A project without a chain shows nothing.
+import { useEffect } from 'react'
 import { useQuery } from '@tanstack/react-query'
+import { useInScope } from '../flowScope/useFlowScope'
 import { StatePill, type NonValueState } from '../ResultState'
 import { useUIStore } from '../../store/uiStore'
 import { openSectionInGuided, openStudyBasis, showResultsTab } from '../../layout/flowNavigation'
@@ -89,6 +91,9 @@ function stageNote(row: StageRow, label: (s: string) => string): string | null {
 export default function StudyChainStepper() {
   const project = useUIStore(s => s.currentProject)
   const mode: Mode = useUIStore(s => s.uiMode === 'expert' ? 'expert' : 'guided')
+  const controlInScope = useInScope('control')
+  // A request not yet served must not fire later, when the chapter next mounts.
+  useEffect(() => () => useUIStore.getState().requestControlChapter(false), [])
   const { data } = useQuery({
     queryKey: studyStagesKey(project),
     queryFn: () => studyStagesApi.get(project as string),
@@ -118,10 +123,10 @@ export default function StudyChainStepper() {
               {note && (
                 <span className="basis-full pl-6 text-[11px] text-muted" data-testid={`stage-${row.stage}-why`}>{note}</span>
               )}
-              {row.status === 'done' && view && (
+              {row.status === 'done' && view && (view.tab !== CONTROL_CHAPTER || controlInScope) && (
                 <button type="button" data-testid={`stage-${row.stage}-link`}
                   onClick={() => view.tab === CONTROL_CHAPTER
-                    ? document.querySelector('[data-testid="hub-chapter-control"]')?.scrollIntoView({ block: 'start' })
+                    ? useUIStore.getState().requestControlChapter(true)
                     : showResultsTab(view.tab, { from: mode === 'expert' ? 'Study chain' : 'Results' })}
                   className="text-link underline underline-offset-2">{view.label} ›</button>
               )}

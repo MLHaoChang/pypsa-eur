@@ -60,16 +60,11 @@ describe('StudyChainStepper', () => {
     expect(Object.keys(STAGE_VIEW.expert)).toEqual(Object.keys(STAGE_VIEW.guided))
   })
 
-  it('Guided dynamics scrolls to the Control chapter in place', async () => {
-    const el = document.createElement('div')
-    el.setAttribute('data-testid', 'hub-chapter-control')
-    el.scrollIntoView = vi.fn()
-    document.body.appendChild(el)
+  it('Guided dynamics requests the Control chapter and opens no Results tab', async () => {
     mount(chain({ dynamics: 'done' }))
     fireEvent.click(await screen.findByTestId('stage-dynamics-link'))
     expect(nav.showResultsTab).not.toHaveBeenCalled()
-    expect(el.scrollIntoView).toHaveBeenCalled()
-    el.remove()
+    expect(useUIStore.getState().controlChapterRequest).toBe(true)
   })
 
   it('says why a stage failed', async () => {
