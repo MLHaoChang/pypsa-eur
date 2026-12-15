@@ -15,8 +15,8 @@ import { useUIStore } from '../../../store/uiStore'
 import { nk } from '../../../utils/queryKeys'
 import { CHART_AXIS, CHART_GRID, CHART_TOOLTIP, downloadBlob, yAxisLabel } from '../../results/shared'
 import {
-  DOWNLOAD_SCHEDULE, DOWNLOAD_SERIES, GUIDED_ROWS, LOAD_TITLE, NEXT_LABEL, NOT_RUN_REASON, RAMP_UNKNOWN_REASON,
-  SIGN_NOTE, STALE_REASON, UNAVAILABLE_REASON, isAssumedSource, rowFigure, settingRows, socBandText, windowLabel,
+  DOWNLOAD_SCHEDULE, DOWNLOAD_SERIES, GUIDED_ROWS, IDLE_NOTE, LOAD_TITLE, NEXT_LABEL, NOT_RUN_REASON, RAMP_UNKNOWN_REASON,
+  SIGN_NOTE, STALE_REASON, UNAVAILABLE_REASON, basisText, isAssumedSource, rowFigure, settingRows, socBandText, windowLabel,
   type CurrentSmoothing,
 } from '../loadSmoothingWords'
 
@@ -107,7 +107,7 @@ function Requirements({ run, expert }: { run: CurrentSmoothing; expert: boolean 
               <td className="py-1">{r.quantity}</td>
               <td className="py-1 text-right font-mono tabular-nums">{f.value} {f.unit}</td>
               <td className="py-1 pl-3 text-muted">
-                {isAssumedSource(r.source) ? <AssumedChip bare /> : null} {r.note}</td>
+                {isAssumedSource(r.source) ? <AssumedChip bare /> : null} {basisText(r)}</td>
             </tr>
           )
         })}
@@ -149,7 +149,7 @@ function Current({ project, run, expert }: { project: string; run: CurrentSmooth
           </tbody>
         </table>
       )}
-      <p className="text-[11px] text-muted">{run.schedule_note}</p>
+      <p data-testid="load-smoothing-idle" className="text-[11px] text-muted">{IDLE_NOTE}</p>
       <div className="flex flex-wrap items-center gap-3">
         {expert && (
           <button type="button" data-testid="load-smoothing-download-schedule" onClick={() => save('schedule')}

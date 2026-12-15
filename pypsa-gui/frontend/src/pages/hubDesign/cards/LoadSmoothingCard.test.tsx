@@ -7,7 +7,7 @@ import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { LoadSmoothingBlock } from './LoadSmoothingCard'
 import {
-  DOWNLOAD_SCHEDULE, DOWNLOAD_SERIES, NEXT_LABEL, RAMP_UNKNOWN_REASON, SIGN_NOTE, STALE_REASON, UNAVAILABLE_REASON,
+  DOWNLOAD_SCHEDULE, DOWNLOAD_SERIES, IDLE_NOTE, NEXT_LABEL, RAMP_UNKNOWN_REASON, SIGN_NOTE, STALE_REASON, UNAVAILABLE_REASON,
   rowFigure, socBandText, windowLabel,
 } from '../loadSmoothingWords'
 
@@ -111,6 +111,9 @@ describe('a current run', () => {
     expect(screen.getByTestId('load-smoothing-row-soc_band').textContent).toContain('20–80 %')
     expect(screen.getByTestId('load-smoothing-row-c_rate').textContent).toContain('0.5 C')
     expect(screen.getByTestId('load-smoothing-row-power_mw').textContent).toContain('12.35 MW')
+    expect(screen.getByTestId('load-smoothing-row-equivalent_cycles_per_year').textContent).toContain('1,235 cycles/yr')
+    expect(screen.getByTestId('load-smoothing-row-c_rate').textContent).toContain('battery power divided by its nameplate energy')
+    expect(screen.getByTestId('load-smoothing-idle').textContent).toBe(IDLE_NOTE)
     expect(screen.queryByTestId('load-smoothing-row-nameplate_mwh')).toBeNull()
     expect(within(screen.getByTestId('load-smoothing-windows')).getAllByRole('button')).toHaveLength(3)
     expect(screen.queryByTestId('load-smoothing-settings')).toBeNull()
@@ -123,7 +126,7 @@ describe('a current run', () => {
     expect(screen.getByTestId('load-smoothing-row-nameplate_mwh')).toBeTruthy()
     expect(within(screen.getByTestId('load-smoothing-windows')).getAllByRole('button')).toHaveLength(4)
     const settings = screen.getByTestId('load-smoothing-settings').textContent ?? ''
-    for (const w of ['Filter', 'Seed', 'Resolution (s)', 'Connection ramp limit (MW/min)', 'from the unit']) expect(settings).toContain(w)
+    for (const w of ['Filter', 'Low-pass', 'Seed', 'Resolution (s)', 'Connection ramp limit (MW/min)', 'from the unit']) expect(settings).toContain(w)
     expect(screen.getByText(DOWNLOAD_SCHEDULE)).toBeTruthy()
     expect(screen.getByText(DOWNLOAD_SERIES)).toBeTruthy()
   })

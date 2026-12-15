@@ -5,15 +5,15 @@ export type CurrentSmoothing = Extract<DcLoadSmoothing, { state: 'current' }>
 
 export const LOAD_TITLE = 'How the load moves'
 export const NEXT_LABEL = 'Next: Time base ›'
-export const NOT_RUN_REASON =
-  'The load profile has not been generated yet. It is generated from the load settings; the Generate button comes with the settings form.'
-export const STALE_REASON = 'Out of date: the inputs changed after the last run. Run again to see the figures.'
+export const NOT_RUN_REASON = 'The load profile has not been generated yet.'
+export const STALE_REASON = 'Out of date: the inputs changed after the last run, so its figures are withheld.'
 export const RAMP_UNKNOWN_REASON =
-  'Out of date: the connection ramp limit cannot be read, so the last run cannot be checked against it. Set the connection ramp, then run again.'
-export const UNAVAILABLE_REASON = 'The load profile could not be read. Open the project and try again.'
+  'Out of date: the connection ramp limit cannot be read, so the last run cannot be checked against it. Set the connection ramp limit in Connection.'
+export const UNAVAILABLE_REASON = 'The load profile could not be read. Try again in a moment.'
 export const DOWNLOAD_SERIES = 'Download the load series (.csv)'
 export const DOWNLOAD_SCHEDULE = 'Download the BESS schedule (.csv)'
-export const SIGN_NOTE = 'BESS power: positive = it discharges into the load, negative = it charges.'
+export const SIGN_NOTE = 'BESS power above zero discharges into the load. Below zero, the battery charges.'
+export const IDLE_NOTE = 'Outside the windows the battery is not simulated, so it is taken as idle and moves no energy.'
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 
@@ -39,7 +39,8 @@ export function rowFigure(r: SmoothingRequirement): { value: string; unit: strin
     case 'c_rate': return { value: num(r.value, 2), unit: 'C' }
     case 'soc_min_pu': case 'soc_max_pu': case 'soc_setpoint_pu':
       return { value: num(r.value == null ? null : r.value * 100, 0), unit: '%' }
-    default: return { value: num(r.value, r.id === 'equivalent_cycles_per_year' ? 0 : 2), unit: r.unit }
+    case 'equivalent_cycles_per_year': return { value: num(r.value, 0), unit: 'cycles/yr' }
+    default: return { value: num(r.value, 2), unit: r.unit }
   }
 }
 
@@ -47,6 +48,15 @@ export function rowFigure(r: SmoothingRequirement): { value: string; unit: strin
 export const GUIDED_ROWS = [
   'power_mw', 'energy_mwh', 'c_rate', 'equivalent_cycles_per_year', 'max_poc_ramp_mw_per_min',
 ] as const
+
+/** The basis sentences the engine writes as formulas, in words. */
+const BASIS: Record<string, string> = {
+  c_rate: 'battery power divided by its nameplate energy',
+  nameplate_mwh: 'usable energy divided by the state-of-charge band',
+}
+export const basisText = (r: SmoothingRequirement) => BASIS[r.id] ?? r.note
+
+const FILTER_WORDS: Record<string, string> = { lowpass: 'Low-pass', band: 'Band-pass' }
 
 export const isAssumedSource = (source: string) => source.toLowerCase().startsWith('assumed')
 
@@ -65,7 +75,7 @@ const HIRES_LABELS: Record<string, string> = {
 export function settingRows(run: CurrentSmoothing): { key: string; label: string; value: string }[] {
   const out = Object.entries(SETTING_LABELS).map(([key, label]) => {
     const v = run.settings[key]
-    return { key, label, value: v == null ? 'from the unit' : typeof v === 'number' ? num(v, 4) : String(v) }
+    return { key, label, value: v == null ? 'from the unit' : typeof v === 'number' ? num(v, 4) : (FILTER_WORDS[String(v)] ?? String(v)) }
   })
   for (const [key, v] of Object.entries(run.load_settings ?? {})) {
     if (v == null || typeof v === 'object') continue
