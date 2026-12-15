@@ -35,9 +35,15 @@ def read_inputs(project_dir, tpl, network=None) -> dict:
     def src(field: str) -> str:
         return TEMPLATE if field in assumed else USER
 
+    recorded = "user_set" in block  # stated at create or named by a patch
+
     def workload_src(key: str, value) -> str:
         if key in user_set:
             return USER
+        if recorded:
+            return TEMPLATE
+        # A project made before the record: a value off the preset was
+        # entered; one on it is read as the template's (inferred).
         return TEMPLATE if value == preset.get(key) else USER
 
     entered = set(spec.ambient_entered)

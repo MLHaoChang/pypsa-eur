@@ -14,6 +14,17 @@ from tests.test_dc_load_update import _make, _marker
 TEMPLATES = ["eh_datacenter", "eh_datacenter_staged"]
 
 
+def _create(client, tid, name, body=None):
+    """A second (or later) project in a test that already staged ``tid``."""
+    r = client.post(
+        f"/api/projects/from_template/{tid}",
+        params={"name": name},
+        json={"dc_load": body or {}},
+    )
+    assert r.status_code == 200, r.text
+    return r.json().get("name", name)
+
+
 def _put(client, name, body):
     return client.put(f"/api/campus-electrical/{name}/dc-load", json=body)
 
@@ -155,3 +166,78 @@ def test_ambient_and_site_latitude_in_one_patch(
     assert spec["ambient_entered"] == ["ambient_annual_mean_c"]
     assert spec["ambient_source"] == "site_location"
     assert spec["ambient_seasonal_amplitude_k"] != 9.0  # re-drawn from 62°N
+
+
+def test_an_extreme_ambient_mean_is_refused_by_its_label(
+    client, tmp_path, monkeypatch, tmp_projects_dir, project_row, session_ctx
+):
+    name = _make(client, tmp_path, monkeypatch, "eh_datacenter", "dc_wl_range")
+    session_ctx(client)
+    r = _put(client, name, {"ambient_annual_mean_c": 5000})
+    assert r.status_code == 422, r.text
+    assert r.json()["detail"]["message"].startswith("Ambient mean: ")
+
+
+@pytest.mark.parametrize("tid", TEMPLATES)
+def test_workload_source_is_recorded_at_create(
+    client, tmp_path, monkeypatch, tmp_projects_dir, project_row, session_ctx, tid
+):
+    # The preset's own kind, stated: the user's, not the template's.
+    stated = _make(
+        client,
+        tmp_path,
+        monkeypatch,
+        tid,
+        "dc_wl_stated",
+        {"utilisation": "ai_training"},
+    )
+    session_ctx(client)
+    assert _inputs(client, stated)["utilisation"]["source"] == "user"
+    assert _inputs(client, stated)["workload_mix"]["source"] == "template default"
+    # A different kind left out of the body keeps the template's source.
+    left = _create(client, tid, "dc_wl_left")
+    session_ctx(client)
+    assert _inputs(client, left)["utilisation"]["source"] == "template default"
+
+
+def test_a_preset_change_does_not_make_an_untouched_project_user(
+    client, tmp_path, monkeypatch, tmp_projects_dir, project_row, session_ctx
+):
+    from project_templates import eh_templates
+
+    name = _make(client, tmp_path, monkeypatch, "eh_datacenter", "dc_wl_preset")
+    session_ctx(client)
+    real = eh_templates.dc_load_preset
+
+    def changed(tid, planning=None):
+        return {**real(tid, planning), "utilisation": "inference"}
+
+    monkeypatch.setattr(eh_templates, "dc_load_preset", changed)
+    assert _inputs(client, name)["utilisation"]["source"] == "template default"
+
+
+def test_restating_an_ambient_value_leaves_the_generation_alone(
+    client, tmp_path, monkeypatch, tmp_projects_dir, project_row, session_ctx
+):
+    name = _make(client, tmp_path, monkeypatch, "eh_datacenter", "dc_wl_same")
+    ctx = session_ctx(client)
+    now = _marker(client, name)["spec"]["ambient_annual_mean_c"]
+    before = getattr(ctx, "input_generation", 0)
+    assert _put(client, name, {"ambient_annual_mean_c": now}).status_code == 200
+    assert getattr(ctx, "input_generation", 0) == before
+
+
+def test_a_put_to_a_closed_project_leaves_the_open_one_alone(
+    client, tmp_path, monkeypatch, tmp_projects_dir, project_row, session_ctx
+):
+    closed = _make(client, tmp_path, monkeypatch, "eh_datacenter", "dc_wl_closed")
+    _create(client, "eh_datacenter", "dc_wl_open")  # now open
+    ctx = session_ctx(client)
+    assert ctx.loaded_project != closed
+    now = _marker(client, closed)["spec"]["ambient_annual_mean_c"]
+    gen = getattr(ctx, "input_generation", 0)
+    dirty = getattr(ctx, "dirty", None)
+    r = _put(client, closed, {"ambient_annual_mean_c": now})
+    assert r.status_code == 200, r.text
+    assert getattr(ctx, "input_generation", 0) == gen
+    assert getattr(ctx, "dirty", None) == dirty

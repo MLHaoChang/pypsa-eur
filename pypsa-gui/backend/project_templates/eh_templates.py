@@ -1524,7 +1524,8 @@ def dc_load_create(template_id: str, raw, planning: Planning | None = None):
     return spec, assumed_fields(raw)
 
 
-def dc_load_meta(template_id: str, spec, assumed: list[str] | None = None) -> dict:
+def dc_load_meta(template_id: str, spec, assumed: list[str] | None = None,
+                 workload_stated: list[str] | None = None) -> dict:
     """The ``dc_load`` block a project created with the spec carries in its
     ``eh_template.json`` (spec, dynamic envelope, ledger, and at creation
     the ``assumed`` fields). A DC 14 layout passes through with its
@@ -1534,6 +1535,8 @@ def dc_load_meta(template_id: str, spec, assumed: list[str] | None = None) -> di
     block = meta_block(spec, _dc_timezone(template_id), spec._layout_resolved)
     if assumed is not None:
         block["assumed"] = list(assumed)
+    if workload_stated is not None:
+        block["user_set"] = list(workload_stated)  # DC COH 05a
     if spec.backup.mode != "genset":
         # The saved network carries the backup strings: the backup
         # assessment refuses it (DC-03, GK A Q1) and the card says so.

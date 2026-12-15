@@ -6,7 +6,7 @@
   "reason": "Reading the data-centre load inputs with their source (template default or entered) is not available from chat yet. Open the project and see them in the Data centre card of the set-up.",
   "page": "Set up site",
   "panel": null,
-  "keywords": ["ambient swing"],
+  "keywords": ["ambient"],
   "routes": [["GET", "/api/campus-electrical/{name}/dc-load"]]
  }]
 }

@@ -35,6 +35,18 @@ AMBIENT_KEYS = (
     "ambient_seasonal_amplitude_k",
     "ambient_diurnal_amplitude_k",
 )
+#: The plausible range of each ambient field and its unit (a value outside it
+#: is refused by its label, not by the peak check it would later trip).
+AMBIENT_RANGE = {
+    "ambient_annual_mean_c": (-60.0, 60.0),
+    "ambient_seasonal_amplitude_k": (0.0, 60.0),
+    "ambient_diurnal_amplitude_k": (0.0, 60.0),
+}
+AMBIENT_UNITS = {
+    "ambient_annual_mean_c": "°C",
+    "ambient_seasonal_amplitude_k": "K",
+    "ambient_diurnal_amplitude_k": "K",
+}
 #: What the workload and ambient keys are called in a refusal (never the key).
 LABELS = {
     "utilisation": "Workload",
@@ -179,8 +191,8 @@ def update_dc_load(
             or "cooling" not in network.loads_t.p_set.columns
         ):
             raise DcLoadUpdateError(
-                "dc_load: open the project to change the IT load, PUE, critical share "
-                "or cooling plant",
+                "dc_load: open the project to change the IT load, PUE, critical share, "
+                "cooling plant, workload or ambient",
                 None,
                 "project_not_open",
             )
@@ -244,8 +256,15 @@ def update_dc_load(
     return {
         "spec": meta["dc_load"]["spec"],
         "series_changed": series_changed,
-        "spec_changed": meta["dc_load"]["spec"] != old.get("spec"),
+        "spec_changed": _values(meta["dc_load"]["spec"]) != _values(old.get("spec")),
     }
+
+
+def _values(spec) -> dict:
+    """A stored spec without its ambient provenance: re-stating a value the
+    spec already holds moves the provenance only, not the inputs."""
+    drop = ("ambient_source", "ambient_entered")
+    return {k: v for k, v in (spec or {}).items() if k not in drop}
 
 
 def _ambient_value(value, key: str) -> float:
@@ -260,6 +279,12 @@ def _ambient_value(value, key: str) -> float:
     )
     if not ok:
         raise DcLoadUpdateError(f"{LABELS[key]}: enter a number", f"dc_load.{key}")
+    lo, hi = AMBIENT_RANGE[key]
+    if not lo <= value <= hi:
+        raise DcLoadUpdateError(
+            f"{LABELS[key]}: enter a value from {lo:g} to {hi:g} ({AMBIENT_UNITS[key]})",
+            f"dc_load.{key}",
+        )
     return float(value)
 
 
