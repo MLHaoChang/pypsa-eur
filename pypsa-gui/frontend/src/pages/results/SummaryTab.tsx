@@ -352,7 +352,7 @@ export default function SummaryTab({ onOpenTab, onOpenGroup }: {
           hint="From /results/emissions: dispatch × carrier CO₂ intensity ÷ efficiency. Caps are the primary-energy global constraints on co2_emissions; the price is their shadow price.">
           {e ? (
             <>
-              <Headline value={`${e.total_tCO2} tCO₂`} />
+              <Headline value={`${e.total_tCO2} tCO₂`} sub={totalCostBasis(multiPeriod)} />
               {e.caps.length ? e.caps.map(cap => (
                 <Line key={cap.name} label={`Cap ${cap.name}${cap.cap_tCO2 != null ? ` (${fmtTonnes(cap.cap_tCO2)})` : ''}`}
                   tone={cap.binding == null ? undefined : cap.binding ? 'warn' : 'ok'}

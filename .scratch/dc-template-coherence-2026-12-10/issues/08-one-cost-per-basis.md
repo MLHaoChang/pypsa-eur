@@ -30,3 +30,5 @@ On the staged template one design's cost shows as four figures: Guided "Cost ove
 ## Comments
 
 - Status sweep 2026-12-12: Partial: cost basis stated and system cost tied to the LP objective (#2135, #2044). Left: canvas results overlay and remaining basis items.
+
+- 2026-12-15 (PR 1): build-up and Summary emissions state the total-cost basis; canvas overlay polls the status. Left (second PR): storage MW and MWh together on the canvas, Allowed range vs blank capacity bounds, shots.

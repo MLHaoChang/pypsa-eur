@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
+import { STATUS_POLL_MS } from '../site3d/useDispatchFresh'
 import { Eye, EyeOff, ChevronLeft, ChevronRight, Play, Pause, Layers } from 'lucide-react'
 import { useUIStore } from '../store/uiStore'
 import { nk } from '../utils/queryKeys'
@@ -49,6 +50,8 @@ export default function SnapshotPicker() {
   const { data: status } = useQuery({
     queryKey: nk(currentProject, 'simulationStatus'), queryFn: simulationApi.getStatus,
     staleTime: 5_000,
+    // A solve run through the queue or API never touches this page: read it back, as the dispatch view does.
+    refetchInterval: STATUS_POLL_MS,
   })
   // AC PF status — when available, decorate the timestamp with a ✓ / ✗
   // glyph reflecting the current snapshot's convergence so users see
