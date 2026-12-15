@@ -619,3 +619,79 @@ def test_a_read_that_is_not_a_dict_is_uncertain():
 def test_a_refused_note_reads_nothing(gcw):
     assert gc.read({"tool": P + "build_pack", "refused": True}) == {"after": None}
     assert gc.read(None) == {"error": "no_note"}
+
+
+# -- guards the mutant run found untested -------------------------------------
+
+
+def _log_note():
+    return outcomes.note_write(P + "log_comment", LOG)
+
+
+def test_a_note_that_carries_an_error_is_read_as_no_note(gcw):
+    note = {**_log_note(), "error": "boom"}
+    assert gc.read(note) == {"error": "no_note"}
+
+
+def test_a_raised_call_whose_note_carries_an_error_is_uncertain(gcw):
+    note = {**_log_note(), "error": "boom"}
+    assert gc.project_raised(note) == {
+        "outcome": "uncertain",
+        "reason": "no_submission",
+    }
+
+
+def test_a_read_that_is_not_a_mapping_is_uncertain(gcw):
+    got = gc.classify(_log_note(), None)
+    assert _got(got) == ("uncertain", "readback_failed")
+
+
+def test_a_freeze_note_over_a_row_with_no_freeze_reads_no_model_set(gcw):
+    _log()  # the tracker row exists, with no freeze
+    note = outcomes.note_write(P + "freeze", {"code": CODE})
+    read = gc.read(note)
+    assert "error" not in read and "model_set" not in read
+
+
+def test_a_note_of_another_tool_never_reads_the_model_set(gcw):
+    _campus(gcw)
+    _call(P + "freeze", {"code": CODE})
+    assert "model_set" not in gc.read(_log_note())
+
+
+def test_an_answer_that_sends_only_a_pack_version_is_not_a_no_op(gcw):
+    cid = _log()
+    _call(P + "build_pack", {"code": CODE})
+    out = _go(P + "answer_comment", _answer(cid, pack_version=1))
+    assert _got(out) == ("completed", None)
+
+
+def test_an_answer_read_of_a_row_that_is_not_there_is_not_as_requested():
+    comment = {"comment_id": "C-001", "response": "old"}
+    out = _synthetic(
+        P + "answer_comment",
+        {"response": "x"},
+        {"comments": [comment]},
+        None,
+        comment_id="C-001",
+    )
+    assert _got(out) == ("failed", "not_as_requested")
+
+
+def test_a_changed_updated_at_alone_is_no_extra_edit():
+    before = {"comment_id": "C-001", "response": "old", "updated_at": "a"}
+    after = {"comment_id": "C-001", "response": "x", "updated_at": "b"}
+    out = _synthetic(
+        P + "answer_comment",
+        {"response": "x"},
+        {"comments": [before]},
+        {"comments": [after]},
+        comment_id="C-001",
+    )
+    assert _got(out) == ("completed", None)
+
+
+def test_a_data_list_of_exactly_two_hundred_items_is_completed(gcw):
+    items = [{"item_id": f"i{n}", "label": "x"} for n in range(200)]
+    out = _go(P + "set_data", {"code": CODE, "items": items})
+    assert _got(out) == ("completed", None)
