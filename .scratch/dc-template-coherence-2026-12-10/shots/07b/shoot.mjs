@@ -77,6 +77,8 @@ try {
     await p.route('**/api/grid-compliance/Demo', r => r.fulfill({ json: comp(!!sagc) }))
     await p.route('**/api/network/undo/info', r => r.fulfill({ json: { depth: 0, unsaved: false, network_revision: 1 } }))
     await p.route('**/api/simulation/queue', r => r.fulfill({ json: { jobs: [], paused: false } }))
+    await p.route('**/api/results/process_view', r => r.fulfill({ status: 404, json: { detail: 'none' } }))
+    await p.route('**/api/projects/Demo/flow/scope', r => r.fulfill({ json: { scope: { version: 1, groups: ['capacity', 'grid', 'control', 'reliability', 'commercial', 'handoff'], options: { capacity: [], grid: ['grid_code'], control: [], reliability: ['goal_study'], commercial: [], handoff: [] }, source: 'project', preset_id: 'x' }, cards: [], preset_id: 'x', preset_label: 'x', preset: { version: 1, groups: [], options: {} } } }))
     await p.route('**/api/projects/Demo/flow', r => r.fulfill({ json: { sections: [{ section: 'connection', label: 'Connection & grid', state: 'ok', required: true, items: [],
       connection_limit: { mw: 60, rating_mw: 60, refusal: null, links: ['Grid'] }, energization: [{ link: 'Grid', by_period: { '2030': 20, '2035': 60 } }] }] } }))
     await p.route('**/api/network/links', r => r.fulfill({ json: [{ name: 'Grid', bus: 'PoC', carrier: 'AC', p_nom: 60, p_nom_extendable: false, p_nom_min: 0, p_nom_max: null }] }))
@@ -92,6 +94,7 @@ try {
   }
   for (const mode of ['guided', 'expert']) for (const theme of ['light']) {
     await shoot({ view: 'site', mode, theme, run: 'ready', name: 'inplace-card-limits' })
+    if (mode === 'guided') await shoot({ view: 'chapters', mode, theme, run: 'ready', name: 'section10-grid-checks' })
     await shoot({ view: 'card', mode, theme, run: 'not_run', name: 'card-before-run' })
     await shoot({ view: 'card', mode, theme, run: 'ready', name: 'card-after-run' })
     await shoot({ view: 'card', mode, theme, run: 'not_run', noFault: true, name: 'card-missing-input' })
