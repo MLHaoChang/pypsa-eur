@@ -8,13 +8,13 @@ import { useState } from 'react'
 import { useUIStore } from '../../../store/uiStore'
 import { dcLoadRefusal, type TemplateCreate } from '../../../hooks/useCreateFromTemplate'
 import {
-  ARCH_HINT, BACKUP_HINT, DC_ARCH_OPTIONS, DC_BACKUP_OPTIONS, DC_DEFAULTS, DC_FIELD_LABEL, STAGED_BESS_LINE,
-  ambientSourceText, validateAmbient, UTILISATION_OPTIONS, MIX_FIELDS, derivedMw, computeMismatch, racksMw, racksMismatch, itWord, dcFieldOf, dcLoadBody, DC_TEMPLATE_FIELDS, emptyAmbient, dcRefusalText, initialDcDraft, validateDc,
-  type DcDraft, type DcField, type DcUtilisation,
+  DC_DEFAULTS, 
+  derivedMw, computeMismatch, racksMw, racksMismatch, itWord, dcFieldOf, dcLoadBody, DC_TEMPLATE_FIELDS, emptyAmbient, dcRefusalText, initialDcDraft, validateDc,
+  type DcDraft, type DcField,
 } from '../dcLoadForm'
 import { emptyLocation, locationOf, validateLocation, writeCreatedLocation, type LocationDraft } from '../siteLocation'
 import { SiteLocationFields, showLocationSaveFailure } from './SiteLocationFields'
-import { CLASS_LABEL, LARGE_CAMPUS_MW, LAYOUT_DEFAULTS, suggestDuCount, suggestionHint, type DuClass } from '../dcLayout'
+import { CLASS_LABEL, LAYOUT_DEFAULTS, suggestDuCount, suggestionHint, type DuClass } from '../dcLayout'
 
 interface CreateMutation {
   mutate: (arg: TemplateCreate, opts?: { onError?: (e: unknown) => void }) => void
@@ -40,14 +40,12 @@ export function DcLoadForm({ templateId, templateName, create, disabledReason, o
   // Guided shows the class table's ratings only; Expert adds LV kV and impedance (UX (49) S4 3).
   const expert = useUIStore(s => s.uiMode === 'expert')
   const [loc, setLoc] = useState<LocationDraft>(emptyLocation)
-  const [amb, setAmb] = useState(emptyAmbient)
   const lat = locationOf(loc)?.lat ?? null
-  const ambErrors = validateAmbient(amb)
   const locErrors = validateLocation(loc)
   const local = validateDc(draft, templateId)
   const errors: Partial<Record<DcField, string>> = { ...local }
   if (server?.field && !errors[server.field]) errors[server.field] = server.text
-  const nErrors = Object.keys(errors).length + Object.keys(locErrors).length + Object.keys(ambErrors).length
+  const nErrors = Object.keys(errors).length + Object.keys(locErrors).length
   const set = <K extends keyof DcDraft>(k: K, v: DcDraft[K]) => {
     const touched = (DC_TEMPLATE_FIELDS as string[]).includes(k) ? { ...draft.touched, [k]: true } : draft.touched
     setDraft({ ...draft, [k]: v, touched }); setServer(null)
@@ -56,7 +54,7 @@ export function DcLoadForm({ templateId, templateName, create, disabledReason, o
   const saveLocation = (project: string) => writeCreatedLocation(project, loc).then(m => { if (m) showLocationSaveFailure(m) })
   const submit = () => {
     if (nErrors || disabledReason) return
-    create.mutate({ templateId, params: dcLoadBody(draft, templateId, { lat, ambient: amb }), afterCreate: saveLocation }, {
+    create.mutate({ templateId, params: dcLoadBody(draft, templateId, { lat, ambient: emptyAmbient() }), afterCreate: saveLocation }, {
       onError: (e: unknown) => {
         const r = dcLoadRefusal(e)
         if (!r) return
@@ -72,7 +70,6 @@ export function DcLoadForm({ templateId, templateName, create, disabledReason, o
     ? <p role="status" data-testid={`dc-form-error-${f}`} className="text-[11px] text-danger">{errors[f]}</p> : null
   const typedMw = (i: number) => staged ? DC_DEFAULTS.phases[i].mw : Number(draft.it_load)
   const phaseName = (i: number) => staged ? `${DC_DEFAULTS.phases[i].year}` : `${DC_DEFAULTS.singleYear}`
-  const setMix = (k: keyof DcDraft['mix'], v: string) => set('mix', { ...draft.mix, [k]: v })
   const setCount = (i: number, v: string) => set('compute', { ...draft.compute, counts: draft.compute.counts.map((c, j) => j === i ? v : c) })
   const setRack = (i: number, k: keyof DcDraft['racks'][number], v: string) =>
     set('racks', draft.racks.map((r, j) => j === i ? { ...r, [k]: v } : r))
@@ -89,98 +86,14 @@ export function DcLoadForm({ templateId, templateName, create, disabledReason, o
       onSubmit={e => { e.preventDefault(); submit() }}
       className="flex flex-col gap-3 rounded-lg border border-accent/40 p-3 text-[12px]">
       <p className="text-muted">
-        Set up the {templateName}. Every value starts at the example’s own default, so you can create it as it is.
+        Set up the {templateName}. It is created with the example’s own defaults, so you can create it as it is.
       </p>
 
-      <div className="flex flex-col gap-1">
-        {staged
-          ? <span id="dc-form-it-label" className="font-semibold text-text">{DC_FIELD_LABEL.it_load}</span>
-          : <label htmlFor="dc-form-it" className="font-semibold text-text">{DC_FIELD_LABEL.it_load}</label>}
-        {staged ? (
-          <p aria-labelledby="dc-form-it-label" data-testid="dc-form-phases" className="text-muted">
-            {DC_DEFAULTS.phases.map(p => `${p.mw} MW from ${p.year}`).join(', ')}. Phases come from the build plan: change them there.
-          </p>
-        ) : (
-          <span className="inline-flex items-center gap-1.5">
-            <input id="dc-form-it" data-testid="dc-form-it" type="number" min={0} step="any" className={`${INPUT} w-24`}
-              value={draft.it_load} onChange={e => set('it_load', e.target.value)}
-              aria-invalid={!!errors.it_load} />
-            <span className="text-muted">MW of IT equipment, at the rack input</span>
-          </span>
-        )}
-        {err('it_load')}
-        {buildOutMw >= LARGE_CAMPUS_MW && !draft.layout.on && (
-          <p data-testid="dc-form-large-campus" className="text-muted">
-            Large campus: you can model it as deployment units under Campus layout below.
-          </p>
-        )}
-      </div>
+      <p data-testid="dc-form-after-create" className="text-muted">
+        The IT load, workload, PUE, critical share and ambient come with the example’s defaults, marked Assumed. Change them in the
+        Data centre card under Loads & demand once the project exists; backup and power architecture are in Backup & power.
+      </p>
 
-      <div className="flex flex-col gap-1">
-        <label htmlFor="dc-form-pue" className="font-semibold text-text">{DC_FIELD_LABEL.pue}</label>
-        <span className="inline-flex items-center gap-1.5">
-          <input id="dc-form-pue" data-testid="dc-form-pue" type="number" min={1} step="any" className={`${INPUT} w-24`}
-            value={draft.pue} onChange={e => set('pue', e.target.value)} aria-invalid={!!errors.pue} />
-          <span className="text-muted">facility energy per unit of IT energy, at or below 20 °C</span>
-        </span>
-        {err('pue')}
-      </div>
-
-      <div className="flex flex-col gap-1">
-        <label htmlFor="dc-form-backup" className="font-semibold text-text">{DC_FIELD_LABEL.backup}</label>
-        <select id="dc-form-backup" data-testid="dc-form-backup" className={`${INPUT} w-40`}
-          value={draft.backup} onChange={e => set('backup', e.target.value as DcDraft['backup'])}
-          aria-describedby="dc-form-backup-hint">
-          {DC_BACKUP_OPTIONS.map(([v, label]) => <option key={v} value={v}>{label}</option>)}
-        </select>
-        <p id="dc-form-backup-hint" data-testid="dc-form-backup-hint" className="text-muted">
-          {BACKUP_HINT[draft.backup]}
-          {staged && draft.backup === 'bess' && (
-            <span data-testid="dc-form-backup-staged"> {STAGED_BESS_LINE}</span>
-          )}
-        </p>
-        {err('backup')}
-      </div>
-
-      <div className="flex flex-col gap-1">
-        <label htmlFor="dc-form-arch" className="font-semibold text-text">{DC_FIELD_LABEL.architecture}</label>
-        <select id="dc-form-arch" data-testid="dc-form-arch" className={`${INPUT} w-56`}
-          value={draft.architecture} onChange={e => set('architecture', e.target.value as DcDraft['architecture'])}
-          aria-describedby="dc-form-arch-hints">
-          {DC_ARCH_OPTIONS.map(([v, label]) => <option key={v} value={v}>{label}</option>)}
-        </select>
-        <ul id="dc-form-arch-hints" data-testid="dc-form-arch-hints" className="flex flex-col gap-0.5">
-          {DC_ARCH_OPTIONS.map(([v, label]) => (
-            <li key={v} data-testid={`dc-form-arch-hint-${v}`} data-selected={draft.architecture === v}
-              className={draft.architecture === v ? 'text-text' : 'text-muted'}>
-              <span className="font-semibold">{label}:</span> {ARCH_HINT[v]}
-              {draft.architecture === v && (
-                <span data-testid="dc-form-arch-selected" className="ml-1.5 rounded border border-accent/50 px-1 text-[10px] text-accent">selected</span>
-              )}
-            </li>
-          ))}
-        </ul>
-        {err('architecture')}
-      </div>
-
-      <div className="flex flex-col gap-1">
-        <label htmlFor="dc-form-workload" className="font-semibold text-text">{DC_FIELD_LABEL.workload}</label>
-        <select id="dc-form-workload" data-testid="dc-form-workload" className={`${INPUT} w-40`}
-          value={draft.utilisation} onChange={e => set('utilisation', e.target.value as DcUtilisation)}>
-          {UTILISATION_OPTIONS.map(([v, label]) => <option key={v} value={v}>{label}</option>)}
-        </select>
-        {MIX_FIELDS[draft.utilisation].length > 0 && (
-          <div data-testid="dc-form-mix" className="flex flex-wrap gap-3">
-            {MIX_FIELDS[draft.utilisation].map(([k, label, unit]) => (
-              <label key={k} className="flex flex-col gap-1 font-semibold text-text">{label} <span className="font-normal text-muted">(assumed, {unit})</span>
-                <input data-testid={`dc-form-mix-${k}`} type="number" step="any" className={`${INPUT} w-24`}
-                  value={draft.mix[k]} onChange={e => setMix(k, e.target.value)} aria-invalid={!!errors.workload} />
-              </label>
-            ))}
-          </div>
-        )}
-        {note('workload')}
-      </div>
 
       <details className="text-[11px]" data-testid="dc-form-compute" open={computeOpen || !!errors.compute || undefined}
         onToggle={e => setComputeOpen(e.currentTarget.open)}>
@@ -295,20 +208,6 @@ export function DcLoadForm({ templateId, templateName, create, disabledReason, o
       </details>
 
       <SiteLocationFields value={loc} errors={locErrors} onChange={setLoc} />
-      <p data-testid="dc-form-ambient-source" className="text-[11px] text-muted">{ambientSourceText(lat, amb)}</p>
-      <details className="text-[11px]" data-testid="dc-form-ambient" open={Object.keys(ambErrors).length > 0 || undefined}>
-        <summary className="cursor-pointer text-muted">Ambient temperature (advanced)</summary>
-        <div className="mt-1 flex flex-wrap gap-3">
-          {([['mean', 'Annual mean (°C)'], ['seasonal', 'Seasonal swing (±°C)'], ['diurnal', 'Daily swing (±°C)']] as const).map(([k, label]) => (
-            <label key={k} className="flex flex-col gap-1 font-semibold text-text">{label}
-              <input data-testid={`dc-form-ambient-${k}`} type="number" step="any" className={`${INPUT} w-24`}
-                placeholder={lat != null ? 'from site' : 'default'} value={amb[k]} aria-invalid={!!ambErrors[k]}
-                onChange={e => setAmb({ ...amb, [k]: e.target.value })} />
-              {ambErrors[k] && <span role="alert" data-testid={`dc-form-ambient-error-${k}`} className="max-w-48 font-normal text-danger">{ambErrors[k]}</span>}
-            </label>
-          ))}
-        </div>
-      </details>
 
       {server && !server.field && (
         <p role="alert" data-testid="dc-form-error-other" className="text-[11px] text-danger">{server.text}</p>

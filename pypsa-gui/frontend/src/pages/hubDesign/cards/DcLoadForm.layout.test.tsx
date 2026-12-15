@@ -1,5 +1,5 @@
 // DC 14 S4: the create form's "Campus layout (optional)" section, in Guided and
-// Expert alike (one body), and the large-campus hint (UX (49) S4).
+// Expert alike (one body).
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -93,23 +93,5 @@ describe('Campus layout section', () => {
     }
     expect(bodies[0]).toEqual(bodies[1])
     expect(bodies[0]).toEqual({ dc_load: { layout: { du_count: 6 } } })
-  })
-})
-
-describe('large-campus hint', () => {
-  it('points to the section at 20 MW and above, while the layout is off', async () => {
-    mount()
-    expect(screen.getByTestId('dc-form-large-campus').textContent).toBe(
-      'Large campus: you can model it as deployment units under Campus layout below.')
-    const it = screen.getByTestId('dc-form-it')
-    await userEvent.clear(it)
-    await userEvent.type(it, '19.9')
-    expect(screen.queryByTestId('dc-form-large-campus')).toBeNull()
-    await userEvent.clear(it)
-    await userEvent.type(it, '20')
-    expect(screen.getByTestId('dc-form-large-campus')).toBeTruthy()
-    open()
-    await userEvent.click(screen.getByTestId('dc-form-layout'))
-    expect(screen.queryByTestId('dc-form-large-campus')).toBeNull()
   })
 })

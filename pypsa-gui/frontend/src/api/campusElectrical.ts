@@ -1315,6 +1315,12 @@ export interface DcLoadPatch {
   phases?: { it_mw: number }[]
   pue_at_design?: number
   critical_share?: number
+  /** DC COH 05a: the workload kind, its mix (the chosen kind's shares) and the three ambient fields. */
+  utilisation?: string
+  workload_mix?: Record<string, number> | null
+  ambient_annual_mean_c?: number
+  ambient_seasonal_amplitude_k?: number
+  ambient_diurnal_amplitude_k?: number
   backup?: { mode: DcBackupMode }
   architecture?: DcArchitecture
   /** Re-derive the ambient fields not entered from this latitude's climate zone
@@ -1328,6 +1334,23 @@ export interface DcLoadPatch {
   layout?: Record<string, unknown> | null
   overwrite_series?: boolean
 }
+
+/** One input of GET .../dc-load (DC COH 05a): its value, unit and where it comes from. */
+export interface DcLoadInput {
+  key: string
+  label: string
+  value: unknown
+  unit: string | null
+  source: 'template default' | 'user' | 'cooling plant (derived)'
+  /** Critical share only: the value as a percentage. */
+  display_value?: number
+  /** An ambient field not entered: it follows the site location. */
+  derived_from?: string
+  /** PUE with the plant on: the stated value the plant replaces. */
+  stated_value_unused?: number
+  value_note?: string
+}
+export interface DcLoadInputs { template: string; inputs: DcLoadInput[] }
 
 /** The data-centre cooling plant's inputs (DC 13, `models.flex_archetypes.CoolingPlantSpec`).
  *  Only the fields stated are stored; the rest take their assumed defaults. */
@@ -1496,6 +1519,10 @@ export const campusApi = {
   setDcLoad: (project: string, body: DcLoadPatch) =>
     client.put<{ spec: Record<string, unknown>; series_changed: boolean }>(
       `${base(project)}/dc-load`, body, quiet).then(r => r.data),
+
+  /** The DC load inputs with their source and unit (DC COH 05a). Read only; 422 `dc_load_invalid`. */
+  getDcLoad: (project: string) =>
+    client.get<DcLoadInputs>(`${base(project)}/dc-load`, quiet).then(r => r.data),
 
   /** The cooling plant's outputs on the open project (DC 13). Read only; 409 `project_not_open`. */
   getDcCoolingPlant: (project: string) =>

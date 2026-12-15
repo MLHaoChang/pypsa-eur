@@ -33,7 +33,7 @@ export function firstPeriod(view: DcCoolingPlantView | undefined) {
 
 /** Section 4's PUE with the plant on (owner DC-COH-D1-COOL; UX 43 point 2): the field keeps its
  *  label and is disabled, showing the plant's PUE; a line under it links to the plant, with Back. */
-export function PlantPueField({ project, label }: { project: string; label: string }) {
+export function PlantPueField({ project, label, origin = 'IT load' }: { project: string; label: string; origin?: string }) {
   const q = useCoolingPlant(project, true)
   const p = firstPeriod(q.data)
   const view = q.data && q.data.plant ? q.data : null
@@ -50,7 +50,7 @@ export function PlantPueField({ project, label }: { project: string; label: stri
           {storage ? ESTIMATE_LINE : 'Estimate before the solve'}</span>}
         {outOfDate && <span className="text-muted" data-testid="dc-pue-out-of-date">Out of date</span>}
       </label>
-      <button type="button" data-testid="dc-pue-set-by-plant" onClick={() => openCoolingPlant('IT load')}
+      <button type="button" data-testid="dc-pue-set-by-plant" onClick={() => openCoolingPlant(origin)}
         className="self-start pl-[7.5rem] text-left text-link underline">
         {PUE_SET_BY_PLANT} ›
       </button>

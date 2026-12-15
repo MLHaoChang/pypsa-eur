@@ -179,8 +179,8 @@ export default function LoadSeriesEditor({ project, component, mode, initialTab 
     return (
       <div className="text-xs" data-testid="load-series-editor">
         <p className="text-muted" data-testid="dc-owned-note">
-          This load follows the data-centre set-up{detail ? ` (${detail})` : ''}. Change the PUE and critical load share on the
-          IT load; a profile cannot replace this load. The IT load itself is fixed when the project is created.
+          This load follows the data-centre set-up{detail ? ` (${detail})` : ''}. Change the IT load, PUE and critical share in the
+          Data centre card; a profile cannot replace this load.
         </p>
         {dcBlock?.ambient && <p className="mt-1 text-muted" data-testid="dc-ambient-basis">{ambientBasisText(dcBlock.ambient)}</p>}
         {dcBlock?.ambient && (

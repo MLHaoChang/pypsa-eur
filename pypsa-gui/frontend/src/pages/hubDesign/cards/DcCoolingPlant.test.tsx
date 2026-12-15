@@ -7,11 +7,11 @@ import { cleanup, render, screen, waitFor, within } from '@testing-library/react
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { DcCoolingPlantBlock, DcCoolingPlantResults } from './DcCoolingPlant'
-import { DcLoadFields } from './DcSetupFields'
+import { DcLoadCard } from './DcLoadCard'
 import { COOLING_FIELD, COOLING_TYPE_FIELD, changes, coolingRefusal, parseField, shown } from '../coolingPlantForm'
 import { ownerWord } from '../../../catalogue/fieldWords'
 
-const campus = vi.hoisted(() => ({ setDcLoad: vi.fn(), getDcCoolingPlant: vi.fn() }))
+const campus = vi.hoisted(() => ({ setDcLoad: vi.fn(), getDcCoolingPlant: vi.fn(), getDcLoad: vi.fn() }))
 vi.mock('../../../api/campusElectrical', async () => {
   const real = await vi.importActual<typeof import('../../../api/campusElectrical')>('../../../api/campusElectrical')
   return { ...real, campusApi: campus }
@@ -47,7 +47,22 @@ function renderIt(el: React.ReactElement) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   return render(<QueryClientProvider client={client}>{el}</QueryClientProvider>)
 }
-const withCooling = (cooling: unknown) => results.getEhTemplate.mockResolvedValue({ dc_load: { spec: { ...BASE, cooling } } })
+const withCooling = (cooling: unknown) => {
+  results.getEhTemplate.mockResolvedValue({ dc_load: { spec: { ...BASE, cooling } } })
+  campus.getDcLoad.mockResolvedValue(dcLoadInputs(!!cooling))
+}
+/** GET .../dc-load as the Data centre card reads it: with the plant on, PUE is derived from the plant. */
+const dcLoadInputs = (plant: boolean) => ({ template: 'eh_dc_hub', inputs: [
+  { key: 'phases', label: 'IT load per phase', value: [{ cod: '2030-01-01', it_mw: 36 }], unit: 'MW', source: 'user' },
+  { key: 'utilisation', label: 'Workload', value: 'ai_training', unit: null, source: 'user' },
+  { key: 'workload_mix', label: 'Workload mix', value: null, unit: null, source: 'user' },
+  { key: 'critical_share', label: 'Critical share', value: 0.75, display_value: 75, unit: 'fraction', source: 'user' },
+  plant ? { key: 'pue_at_design', label: 'PUE at design', value: null, unit: 'ratio', source: 'cooling plant (derived)', stated_value_unused: 1.3 }
+    : { key: 'pue_at_design', label: 'PUE at design', value: 1.3, unit: 'ratio', source: 'user' },
+  { key: 'ambient_annual_mean_c', label: 'Ambient mean', value: 10, unit: '°C', source: 'user' },
+  { key: 'ambient_seasonal_amplitude_k', label: 'Ambient seasonal swing', value: 8, unit: 'K', source: 'user' },
+  { key: 'ambient_diurnal_amplitude_k', label: 'Ambient daily swing', value: 5, unit: 'K', source: 'user' },
+] })
 const typeSeg = () => within(screen.getByTitle('Cooling'))
 const storageSeg = () => within(screen.getByTitle('Chilled-water storage'))
 
@@ -225,20 +240,20 @@ describe('cooling plant results', () => {
 describe('section 4 PUE with the plant on', () => {
   it('is disabled, shows the plant PUE and says where it is set', async () => {
     withCooling({ type: 'dry' })
-    renderIt(<DcLoadFields />)
+    renderIt(<DcLoadCard />)
     const pue = await screen.findByLabelText('PUE at design') as HTMLInputElement
     expect(pue.disabled).toBe(true)
     await waitFor(() => expect(pue.value).toBe('1.23'))
     const link = screen.getByTestId('dc-pue-set-by-plant')
     expect(link.textContent).toBe('Set by the cooling plant in Assets & sizing ›')
     await userEvent.click(link)
-    expect(nav.openCoolingPlant).toHaveBeenCalledWith('IT load')
+    expect(nav.openCoolingPlant).toHaveBeenCalledWith('Data centre')
   })
 
   it('marks an unsolved figure as an estimate', async () => {
     withCooling({ type: 'dry', storage_mwh_th: 10 })
     campus.getDcCoolingPlant.mockResolvedValue(view({ basis: 'unsolved (storage not dispatched)', run_state: null }))
-    renderIt(<DcLoadFields />)
+    renderIt(<DcLoadCard />)
     expect((await screen.findByTestId('dc-pue-estimate')).textContent)
       .toBe('Estimate before the solve: storage not yet dispatched')
   })
@@ -246,13 +261,13 @@ describe('section 4 PUE with the plant on', () => {
   it('marks the plant PUE out of date when the solve is', async () => {
     withCooling({ type: 'dry' })
     campus.getDcCoolingPlant.mockResolvedValue(view({ run_state: 'out_of_date' }))
-    renderIt(<DcLoadFields />)
+    renderIt(<DcLoadCard />)
     expect((await screen.findByTestId('dc-pue-out-of-date')).textContent).toBe('Out of date')
     expect(screen.queryByTestId('dc-pue-estimate')).toBeNull()
   })
 
   it('stays editable with the plant off', async () => {
-    renderIt(<DcLoadFields />)
+    renderIt(<DcLoadCard />)
     const pue = await screen.findByLabelText('PUE at design') as HTMLInputElement
     expect(pue.disabled).toBe(false)
     expect(screen.queryByTestId('dc-pue-set-by-plant')).toBeNull()
