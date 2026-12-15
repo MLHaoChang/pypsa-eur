@@ -76,6 +76,7 @@ def test_the_stronger_postconditions_match_the_outcome_sets():
         | outcomes.NETWORK_EDIT_TOOLS
         | outcomes.LIBRARY_ITEM_TOOLS
         | outcomes.UPLOAD_STORE_TOOLS
+        | outcomes.PLAN_STORE_TOOLS
         | outcomes.DECISION_STUDY_TOOLS
     )
     assert by_kind["snapshot"] == set(outcomes.SNAPSHOT_TOOLS)

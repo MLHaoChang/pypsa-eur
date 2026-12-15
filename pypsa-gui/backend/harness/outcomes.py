@@ -509,6 +509,21 @@ SOLVE_QUEUE_TOOLS = frozenset(
         "solve_queue_requeue",
     }
 )
+# AA 43 slice f: the task, experiment and campaign tools, read back from the
+# plan stores (harness.plan_store_readback).
+PLAN_STORE_TOOLS = frozenset(
+    {
+        "start_task",
+        "cancel_task",
+        "resolve_task_step",
+        "start_experiment",
+        "prepare_experiment",
+        "advance_experiment",
+        "cancel_experiment",
+        "start_campaign",
+        "end_campaign",
+    }
+)
 CAMPUS_FILE_TOOLS = frozenset(
     {
         "campus_save_campus",
@@ -602,6 +617,7 @@ WRITE_TOOLS = (
     | NETWORK_EDIT_TOOLS
     | LIBRARY_ITEM_TOOLS
     | UPLOAD_STORE_TOOLS
+    | PLAN_STORE_TOOLS
     | DECISION_STUDY_TOOLS
 )
 _MAX_PATHS = 5
@@ -756,6 +772,10 @@ def note_write(tool: str, args: dict) -> dict | None:
         from harness import network_edit_readback
 
         return network_edit_readback.note(tool, args)
+    if tool in PLAN_STORE_TOOLS:
+        from harness import plan_store_readback
+
+        return plan_store_readback.note(tool, args)
     if tool not in ROW_WRITE_TOOLS:
         return None
     from services import dirty_state
@@ -1443,6 +1463,10 @@ def project_raised(note: dict | None) -> dict | None:
         from harness import network_edit_readback
 
         return {"version": VERSION, **network_edit_readback.project_raised(note)}
+    if tool in PLAN_STORE_TOOLS:
+        from harness import plan_store_readback
+
+        return {"version": VERSION, **plan_store_readback.project_raised(note)}
     return None
 
 
@@ -1524,6 +1548,10 @@ def project_write(note: dict | None, result=None) -> dict:
         from harness import network_edit_readback
 
         return {"version": VERSION, **network_edit_readback.project(note)}
+    if note and note.get("tool") in PLAN_STORE_TOOLS:
+        from harness import plan_store_readback
+
+        return {"version": VERSION, **plan_store_readback.project(note)}
     return {"version": VERSION, **classify_write(note, read_write(note))}
 
 
