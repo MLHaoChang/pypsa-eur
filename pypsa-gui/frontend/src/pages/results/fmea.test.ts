@@ -219,7 +219,7 @@ describe('zero_reason', () => {
 
 describe('criticality column label', () => {
   it('is one shared string in the FMEA tab and the EH panel', () => {
-    expect(CRITICALITY_PER_YEAR_LABEL).toBe('Criticality (€ per year)')
+    expect(CRITICALITY_PER_YEAR_LABEL).toBe('Criticality €/yr')
     for (const file of ['FmeaTab.tsx', 'EhReferenceDesignPanel.tsx']) {
       const src = readFileSync(`${__dirname}/${file}`, 'utf8')
       expect(src).toContain('CRITICALITY_PER_YEAR_LABEL')

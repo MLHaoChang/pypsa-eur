@@ -20,3 +20,4 @@ Issue 06 ships `models/dc_hires_spec.HiresLoadSettings` (resolution, seed, windo
 - The read route answers "stale" when the spec or settings changed since the run
 - Route-parity and write-lock fragments as the steward skill lists
 - 06b must also add the "Generate the load profile" button and the Expert edit controls (which mark the run out of date) to the 09 `LoadSmoothingCard` (coordinator decision 2026-12-15; 09 ships the card read-only).
+- When Generate lands, restore the stale lines to "…Run again to see the figures." (rule ag) and give not-run its action sentence and button (UX 49, on #2737).

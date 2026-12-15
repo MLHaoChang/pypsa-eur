@@ -10,7 +10,7 @@ import { resultsApi } from '../../api/simulation'
 
 vi.mock('../../api/simulation', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../api/simulation')>()
-  return { ...actual, resultsApi: { ...actual.resultsApi, getFmeca: vi.fn(), getFmecaXlsx: vi.fn() } }
+  return { ...actual, resultsApi: { ...actual.resultsApi, getFmeca: vi.fn(), getFmecaXlsx: vi.fn(), getEhStudy: vi.fn(), getEhReview: vi.fn(), getEhReferenceDesign: vi.fn() } }
 })
 
 const row = (over: Partial<FmecaRow>): FmecaRow => ({
@@ -40,7 +40,12 @@ function renderIt(mode: 'guided' | 'expert') {
   return render(<QueryClientProvider client={qc}><FmecaSection /></QueryClientProvider>)
 }
 
-beforeEach(() => { vi.mocked(resultsApi.getFmeca).mockReset() })
+beforeEach(() => {
+  vi.mocked(resultsApi.getFmeca).mockReset()
+  vi.mocked(resultsApi.getEhStudy).mockResolvedValue(null as never)
+  vi.mocked(resultsApi.getEhReview).mockResolvedValue(null as never)
+  vi.mocked(resultsApi.getEhReferenceDesign).mockResolvedValue(null as never)
+})
 afterEach(cleanup)
 
 describe('Expert FMECA table', () => {
@@ -50,7 +55,7 @@ describe('Expert FMECA table', () => {
     const table = await screen.findByTestId('fmeca-table')
     const heads = within(table).getAllByRole('columnheader').map(h => h.textContent)
     expect(heads).toEqual([...FMECA_HEADERS])
-    expect(heads).toContain('Criticality (€ per year)')
+    expect(heads).toContain('Criticality €/yr')
     expect(heads).not.toContain('SPOF')
   })
 
@@ -174,5 +179,48 @@ describe('Guided sentences', () => {
     fireEvent.click(within(box).getByRole('button', { name: '(2 more) Show all' }))
     expect(within(box).getAllByRole('listitem')).toHaveLength(7)
     expect(screen.queryByTestId('fmeca-table')).toBeNull()
+  })
+})
+
+describe('Step 4 RAM view (DC chain 18)', () => {
+  const hub = (lole: number | null, over: Record<string, unknown> = {}) => {
+    vi.mocked(resultsApi.getEhStudy).mockResolvedValue({ status: 'done', has_results: true, edited_since_study: false, ...over } as never)
+    vi.mocked(resultsApi.getEhReview).mockResolvedValue(
+      { status: 'ok', stale: false, summary: { mc_lole_h_per_year: lole, target_lole_h: 3 } } as never)
+    vi.mocked(resultsApi.getEhReferenceDesign).mockResolvedValue({} as never)
+  }
+  it('Expert shows everything Guided shows, then the table', async () => {
+    vi.mocked(resultsApi.getFmeca).mockResolvedValue(payload(ROWS) as never)
+    hub(2.1)
+    renderIt('expert')
+    const box = await screen.findByTestId('fmeca-guided')
+    expect(within(box).getAllByRole('listitem').length).toBeGreaterThan(0)
+    expect(screen.getByTestId('ram-summary-spof').textContent).toBe('1 single point of failure')
+    expect(screen.getByTestId('fmeca-table')).toBeTruthy()
+  })
+  it('Guided has the summary but no table, and shows the headline bullet for the same figure', async () => {
+    vi.mocked(resultsApi.getFmeca).mockResolvedValue(payload(ROWS) as never)
+    hub(2.1)
+    renderIt('guided')
+    expect((await screen.findByTestId('hub-results-reliability-chart')).textContent).toContain('Expected shortfall 2.1 h/yr, goal 3 h/yr')
+    expect(screen.queryByTestId('fmeca-table')).toBeNull()
+  })
+  it('counts single points in words', async () => {
+    vi.mocked(resultsApi.getFmeca).mockResolvedValue(payload([row({ name: 'genset_1' })]) as never)
+    hub(null)
+    renderIt('guided')
+    await screen.findByTestId('fmeca-guided')
+    expect(screen.getByTestId('ram-summary-spof').textContent).toBe('No single points of failure')
+    expect(screen.queryByTestId('fmeca-fix-link')).toBeNull()
+    expect(await screen.findByText(/has not run/)).toBeTruthy()
+  })
+  it('says the shortfall is out of date when the network changed', async () => {
+    vi.mocked(resultsApi.getFmeca).mockResolvedValue(payload(ROWS) as never)
+    hub(2.1, { edited_since_study: true })
+    renderIt('guided')
+    expect(await screen.findByText('Out of date')).toBeTruthy()
+  })
+  it('labels criticality as one shared label (POLISH-PW-2)', () => {
+    expect(FMECA_HEADERS).toContain('Criticality €/yr')
   })
 })
