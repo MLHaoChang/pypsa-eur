@@ -33,3 +33,14 @@ Model the outage of a single-feeder pocket's feeder inside the Monte Carlo (its 
 ## Related
 
 Issue 21 (eh_review feeder-bound wording) touches `eh_review.py` too: land 21 first, or take it into this package.
+
+## GK A (55) plan rulings
+
+Plan GO with option B: only pockets with supply of their own are sampled; pockets without keep the exact closed-form add. The pocket-stores addendum is included. Conditions C1–C9, S1–S6 and B1–B4 are mapped in the PR body.
+
+B5 (revised, 2026-12-15): answer A. The two-area (zonal) path also samples own-supply pockets, because the DC templates certify there. With no sampled pocket, zonal output is byte-identical to master (a whole-dict pin that covers the composed and bounded cases). Added conditions:
+- Z1: a cut-off pocket gets no area support. Covered by a hand oracle, and a mutant that routes support to the pocket is killed.
+- Z2: the two kernels agree on a fixture both can run.
+- Z3: the pocket stream tag differs from the area and link tags, and area and link draws are unchanged.
+- Z4: S1–S6 and B3/B4 hold on the zonal kernel, with mutants run on `mc_zonal.py`.
+- Z5: the PR body gives the staged template before and after.

@@ -118,7 +118,7 @@ The wide CI comes from the transformer's 72 h MTTR. Run time stays within the no
 
 **Freshness (C9).** Feeder q and MTTR come from the network's own Link columns (`outage_rate_value`, `mttr_hours` via `resolve_outage_params`), not a sidecar, so the EH record's network basis already covers them.
 
-**Two-area path.** This PR samples pockets there too: the DC templates certify on it, so the issue's template resolves only that way. With no sampled pocket it is byte-identical (the pocket path is guarded). GK A was asked to confirm this against B5.
+**Two-area path (GK A B5, revised: answer A).** This PR also samples pockets on the two-area path, because the DC templates certify there and the issue's template resolves only that way. With no sampled pocket the output is byte-identical: the pocket path is guarded, and a whole-dict golden from `298c73bf` pins it (`tests/fixtures/dc_coh_28_zonal_no_pocket.json`). Conditions Z1–Z4 are under Tests.
 
 **Skipped, and the risk it leaves**
 - Supply that reaches a pocket through a Link's `bus2` or later port is not read by `_carried_supply` (it reads `bus1` only). Such a pocket would be sampled without that supply, which overstates its shortfall. No template has one.
@@ -135,8 +135,8 @@ The wide CI comes from the transformer's 72 h MTTR. Run time stays within the no
 
 Review: GK A (lead, adequacy engine); UX (the eh_review finding title is a visible sentence).
 
-Session: session_01G7qCumyePbsowAiPQgexkm
+Session: session_01G7qCukEdFdbejSgDbDRnhV
 
 🤖 Generated with [Claude Code](https://claude.com/claude-code)
 
-https://claude.ai/code/session_01G7qCumyePbsowAiPQgexkm
+https://claude.ai/code/session_01G7qCukEdFdbejSgDbDRnhV
