@@ -406,7 +406,7 @@ _VF_WORDS = {"template": "Template", "participants": "Participants", "externals"
              "asset_owners": "Asset owners", "tariff_payees": "Who is paid each tariff item",
              "export_revenue_to": "Export revenue goes to", "hub_members": "Energy hub",
              "allocation.basis": "Allocation key", "allocation.shares": "Allocation shares",
-             "connection_fee_payee": "Connection fee payee"}
+             "connection_fee_payee": "Connection fee payee", "splits": "Stream split"}
 _VF_DERIVED = ("template_version", "built_digest", "built_inputs_digest")
 
 
@@ -420,12 +420,19 @@ def _vf_keyed(value_flows):
     if isinstance(keyed.get("asset_owners"), list):
         keyed["asset_owners"] = {f"{a.get('component')}:{a.get('asset_id')}": a.get("owner")
                                  for a in keyed["asset_owners"] if isinstance(a, dict)}
+    if isinstance(keyed.get("splits"), list):
+        # K4: one row per split stream, its shares the cell.
+        keyed["splits"] = {str(x.get("stream")): x.get("shares")
+                           for x in keyed["splits"] if isinstance(x, dict)}
     return keyed
 
 
 def _vf_cell(path: tuple, value):
     if path[0] == "participants" and len(path) == 2 and isinstance(value, dict):
         return f"{_short(str(value.get('role')))} · {_short(str(value.get('name')))}"
+    if path[0] == "splits" and len(path) == 2 and isinstance(value, dict):
+        return " · ".join(f"{_short(str(q))} {round(100 * float(v), 2):g}%"
+                          for q, v in sorted(value.items()) if isinstance(v, (int, float)))
     return _cell(path, value)
 
 

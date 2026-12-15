@@ -1,0 +1,1 @@
+* Feat(pypsa-gui): The value-flow config stores per-stream splits between parties (the bill, one bill item, the connection fees or the export price). The ledger books each party's share as a recharge with the site party, and the investment case reports each non-owner party's NPV against the counterfactual, with the reason when it cannot be read from the owner's case.

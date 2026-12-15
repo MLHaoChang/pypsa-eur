@@ -2779,6 +2779,20 @@ def define_participants(template: str | None = None, config: dict | None = None,
         value = None if clear else config
     state = _value_flow_call(_get)
     current = state.get("value_flows")
+    if isinstance(value, dict) and template is None and "splits" not in value:
+        # K4: a config without `splits` keeps the stored ones its parties
+        # still name; the rest are dropped with a note, never silently.
+        from services.commercial import participants as P
+
+        try:
+            parsed = P.parse_value_flows(value)
+        except P.ValueFlowsInvalid:
+            parsed = None                       # the PUT names the error
+        if parsed is not None:
+            carried, dropped = P.carry_splits(parsed, current)
+            if carried.splits:
+                value = {**value, "splits": [x.model_dump(mode="json") for x in carried.splits]}
+            notes += dropped
     if current is not None and _vf_normal(current) != _vf_normal(value) and not replace:
         raise HTTPException(status_code=409, detail={
             "error_kind": "value_flows_would_be_replaced",

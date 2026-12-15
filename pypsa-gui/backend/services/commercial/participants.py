@@ -52,6 +52,27 @@ def parse_value_flows(raw) -> ValueFlowConfig | None:
                                 f"{first.get('msg', str(exc))})") from exc
 
 
+def carry_splits(vf: ValueFlowConfig, stored) -> tuple[ValueFlowConfig, list[str]]:
+    """`vf` with the stored config's party-board splits (K4) carried over —
+    each one whose parties are all participants of `vf` — and a
+    `split_dropped:<stream>` note for each one that is not (never dropped
+    silently). A stored value that does not parse carries nothing."""
+    try:
+        old = parse_value_flows(stored)
+    except ValueFlowsInvalid:
+        return vf, []
+    if old is None or not old.splits:
+        return vf, []
+    ids = [x.id for x in vf.participants]
+    keep, notes = [], []
+    for sp in old.splits:
+        if all(_in(q, ids) for q in sp.shares):
+            keep.append(sp)
+        else:
+            notes.append(f"split_dropped:{sp.stream}")
+    return vf.model_copy(update={"splits": keep}), notes
+
+
 def value_flows_digest(raw) -> str:
     """The `If-Match` token of a stored value: sha256 of its canonical JSON
     (the raw value, so an unparseable stored value still has one)."""
@@ -174,6 +195,29 @@ def value_flows_problems(vf: ValueFlowConfig, commercial: CommercialConfig, n) -
             # A typo would silently fall back to the default payee.
             problems.append(f"tariff payee rule names item {rule.item_id!r}, which the import "
                             f"tariff does not have (items: {item_ids})")
+
+    split_seen: list[str] = []
+    for sp in vf.splits:
+        if sp.stream in split_seen:
+            problems.append(f"stream {sp.stream!r} is split twice")
+        split_seen.append(sp.stream)
+        _, _, item = sp.stream.partition(":")
+        if item and item_ids is not None and item not in item_ids:
+            problems.append(f"split names bill item {item!r}, which the import tariff does "
+                            f"not have (items: {item_ids})")
+        named: list[str] = []
+        for party in sp.shares:
+            if not _in(party, ids):
+                problems.append(f"split of {sp.stream!r}: {party!r} is not a participant")
+            elif _in(party, named):
+                problems.append(f"split of {sp.stream!r}: {party!r} is named twice "
+                                "(trimmed, case-insensitive)")
+            named.append(party)
+        if vf.allocation is not None and vf.hub_members:
+            # The hub key already splits every shared source (WP3.3a): a board
+            # split beside it would book the same bill twice.
+            problems.append(f"split of {sp.stream!r}: the hub allocation key already splits "
+                            "the shared sources; use one or the other")
 
     grouped = commercial.group_contract is not None
     if vf.template == "energy_hub" and not grouped:
@@ -620,7 +664,7 @@ def _sources(inputs: LedgerInputs, vf: ValueFlowConfig, p: str) -> list[_Source]
                 out.append(_Source("asset", f"{kind}:{tag}", stream,
                                    legs=[(owner, payee, value)], basis=basis, meta=meta,
                                    flags=[*a.flags, *extra]))
-    return out + _allocation_sources(out, inputs, vf, p)
+    return out + _allocation_sources(out, inputs, vf, p) + _split_sources(out, inputs, vf)
 
 
 # ── energy-hub allocation (WP3.3a) ─────────────────────────────────────────
@@ -748,6 +792,58 @@ def _allocation_sources(shared: list[_Source], inputs: LedgerInputs, vf: ValueFl
         if legs:
             out.append(_Source("allocation", f"{src.source}:{src.source_id}", src.stream,
                                legs=legs, meta=dict(src.meta), flags=flags))
+    return out
+
+
+# ── party-board splits (site-commercial-ux 04, K4) ─────────────────────────
+#
+# Outside a hub, a split names a shared source and the parties' shares of it:
+# the site party still pays (or is paid) the source, and each other party in
+# the split pays the site its share — a recharge line party → site (a revenue
+# share, negative, runs site → party). The site keeps the remainder (its own
+# share). `bill:<item>` wins over `bill`. Under a hub allocation key the key
+# splits every shared source, so a board split is not applied again.
+
+
+def _split_for(vf: ValueFlowConfig, src: _Source):
+    by = {sp.stream: sp for sp in vf.splits}
+    if src.source == "bill":
+        return by.get(f"bill:{src.source_id}") or by.get("bill")
+    return by.get(src.source)
+
+
+def _split_sources(shared: list[_Source], inputs: LedgerInputs,
+                   vf: ValueFlowConfig) -> list[_Source]:
+    if not vf.splits:
+        return []
+    site = inputs.site_party
+    hub_keyed = inputs.hub is not None and vf.allocation is not None and bool(vf.hub_members)
+    out: list[_Source] = []
+    for src in shared:
+        if src.source not in _SHARED:
+            continue
+        sp = _split_for(vf, src)
+        if sp is None:
+            continue
+        touched, amount = _hub_amount(src, site)
+        if not touched or amount == 0:
+            continue
+        if hub_keyed:
+            src.flags.append(f"split_skipped_hub_allocated:{sp.stream}")
+            continue
+        flags = [f"split:{sp.stream}"]
+        if amount is None:
+            flags.append(f"split_not_established:{src.source}:{src.source_id}")
+        # One source per party, so each party's recharge is its own line key
+        # downstream (an owner case keys lines by source id).
+        for q in sorted(sp.shares, key=lambda x: x.strip().casefold()):
+            if same_party(q, site) or sp.shares[q] == 0:
+                continue
+            leg = (q, site, None if amount is None else amount * sp.shares[q])
+            out.append(_Source("split", f"{src.source}:{src.source_id}:{q}", src.stream,
+                               legs=[leg], basis=src.basis,
+                               meta=dict(src.meta),
+                               flags=list(flags)))
     return out
 
 

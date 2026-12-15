@@ -809,16 +809,15 @@ def _lines_not_established(result) -> list[dict[str, Any]]:
     return out
 
 
-def _participants_payload(result, case) -> dict[str, Any]:
+def _cash_by_counterparty(op, n: int) -> dict[str, list[float] | None]:
+    """The owner's operating cash per counterparty and year; None for a
+    counterparty with an unknown line (never the sum of the rest)."""
     by_cp: dict[str, list[float] | None] = {}
-    n = result.tl.n
-    for key, arr in (result.op.lines or {}).items():
-        ln = result.op.line_meta.get(key)
+    for key, arr in (op.lines or {}).items():
+        ln = op.line_meta.get(key)
         if ln is None:
             continue
         if arr is None:
-            # A counterparty with an unknown line has an unknown total — never
-            # the sum of the rest (C12; P4 gate assessor B2).
             by_cp[ln.counterparty] = None
             continue
         if ln.counterparty in by_cp and by_cp[ln.counterparty] is None:
@@ -826,14 +825,63 @@ def _participants_payload(result, case) -> dict[str, Any]:
         acc = by_cp.setdefault(ln.counterparty, [0.0] * n)
         for i in range(n):
             acc[i] += float(arr[i])
+    return by_cp
+
+
+#: What a party's NPV is (K4), in words: the report states it beside the number.
+PARTY_NPV_BASIS = ("pre-tax operating cash with the owner, at the owner case's WACC "
+                   "(assumed; the party's own rate is not modelled)")
+
+
+def _party_npv(result, case) -> list[dict[str, Any]]:
+    """K4: each non-owner participant's NPV from the owner case — the owner's
+    cash with it, negated (against the counterfactual's when there is one, as
+    the owner's own NPV), discounted by `metrics.npv` at `wacc_nominal`. None
+    with a reason when the party has cash outside this case
+    (`case.party_scope`), an unknown year, or no rate."""
+    from services.finance.metrics import npv
+
+    scope = getattr(case, "party_scope", ()) or ()
+    if not scope:
+        return []
+    n = result.tl.n
+    actual = _cash_by_counterparty(result.op, n)
+    cf_op = getattr(result, "op_counterfactual", None)
+    cf = _cash_by_counterparty(cf_op, n) if cf_op is not None else {}
+    rate = case.inputs.wacc_nominal
+    out = []
+    for party, reason in scope:
+        def _of(by: dict) -> list[float] | None:
+            hits = [v for k, v in by.items() if str(k).strip().casefold() == party.strip().casefold()]
+            if any(v is None for v in hits):
+                return None
+            return [sum(v[i] for v in hits) for i in range(n)]
+
+        a, c = _of(actual), _of(cf)
+        value = None
+        if reason is None and (a is None or c is None):
+            reason = "party_amount_unknown"
+        if reason is None and rate is None:
+            reason = "wacc_nominal_missing"
+        if reason is None:
+            value = npv(rate, [-(a[i] - c[i]) for i in range(n)])
+        out.append({"participant": party, "npv": value,
+                    "incremental": cf_op is not None, "reason": reason,
+                    "basis": PARTY_NPV_BASIS})
+    return out
+
+
+def _participants_payload(result, case) -> dict[str, Any]:
+    by_cp = _cash_by_counterparty(result.op, result.tl.n)
     return {
-        "structure": "single_owner",
+        "structure": "multi_party" if getattr(case, "party_scope", ()) else "single_owner",
         "owner": case.owner,
         "counterparties": sorted(by_cp),
         "operating_cash_by_counterparty": {k: None if v is None else _series(v)
                                            for k, v in sorted(by_cp.items())},
         "counterparties_not_established": sorted(k for k, v in by_cp.items() if v is None),
         "declared_participants": [p.model_dump(mode="json") for p in case.inputs.participants],
+        "party_npv": _party_npv(result, case),
     }
 
 

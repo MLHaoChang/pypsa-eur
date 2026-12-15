@@ -424,3 +424,81 @@ def test_sites_a_long_name_changed_past_the_cap_is_uncertain_until_stored(client
     _, _, result = _dispatch(session, "set_project_sites", args)
     assert result["_edit_receipt"]["outcome"] == "verified"
     assert edit_card.receipt(card, args)["outcome"] == "verified"
+
+
+# ── K4: the party board's splits through define_participants ────────────────
+
+def _with_split(parties):
+    """btm_ppa saved, then a tenant added and a 60/40 bill split between the
+    site party and the tenant."""
+    _dispatch(parties, "define_participants", {"template": "btm_ppa"})
+    vf = dict(_flows()["value_flows"])
+    site = _commercial().get("site_party") or "site"
+    vf["participants"] = [*vf["participants"], {"id": "tenant", "name": "Tenant", "role": "offtaker"}]
+    vf["splits"] = [{"stream": "bill", "shares": {site: 0.6, "tenant": 0.4}}]
+    card = edit_card.preview("define_participants", {"config": vf, "replace": True})
+    row = {r["label"]: r for r in card["rows"]}["Stream split · bill"]
+    assert (row["old"], row["new"]) == (None, f"{site} 60% · tenant 40%")
+    _, _, result = _dispatch(parties, "define_participants", {"config": vf, "replace": True})
+    assert result["_edit_receipt"]["outcome"] == "verified"
+    return vf
+
+
+def test_a_chat_config_without_splits_keeps_the_stored_ones(parties):
+    vf = _with_split(parties)
+    edit = {k: v for k, v in vf.items() if k != "splits"}
+    edit["participants"] = [{**p, "name": p["name"] + " Ltd"} for p in vf["participants"]]
+    out = chat_tools.define_participants(config=edit, replace=True)
+    assert out["saved"] is True and not out["notes"]
+    assert _flows()["value_flows"]["splits"] == vf["splits"]
+
+
+def test_a_chat_replace_that_drops_a_split_party_says_so(parties):
+    vf = _with_split(parties)
+    edit = {k: v for k, v in vf.items() if k != "splits"}
+    edit["participants"] = [p for p in vf["participants"] if p["id"] != "tenant"]
+    out = chat_tools.define_participants(config=edit, replace=True)
+    assert out["notes"] == ["split_dropped:bill"]
+    assert _flows()["value_flows"]["splits"] == []
+
+
+def test_a_chat_template_rebuild_drops_a_split_whose_party_goes(parties):
+    _with_split(parties)
+    card = edit_card.preview("define_participants", {"template": "btm_ppa", "replace": True})
+    row = {r["label"]: r for r in card["rows"]}["Stream split · bill"]
+    assert row["old"] and row["new"] is None, "the card shows the split going"
+    out = chat_tools.define_participants(template="btm_ppa", replace=True)
+    assert "split_dropped:bill" in out["notes"]
+    assert _flows()["value_flows"]["splits"] == []
+
+
+def test_a_template_rebuild_carries_a_split_its_parties_survive(parties):
+    _dispatch(parties, "define_participants", {"template": "btm_ppa"})
+    vf = dict(_flows()["value_flows"])
+    a, b = sorted(p["id"] for p in vf["participants"])
+    vf["splits"] = [{"stream": "bill", "shares": {a: 0.5, b: 0.5}}]
+    chat_tools.define_participants(config=vf, replace=True)
+    import routers.simulation as sim
+
+    built = sim.build_value_flow_template(sim.TemplateIn(template="btm_ppa"))
+    assert built["config"]["splits"] == vf["splits"]
+    assert not any(x.startswith("split_dropped") for x in built["notes"])
+
+
+@pytest.mark.parametrize("split", [
+    {"stream": "bill", "shares": {"site": 0.6, "tenant": 0.3}},          # does not sum to 1
+    {"stream": "bill", "shares": {"site": 0.6, "nobody": 0.4}},          # not a participant
+    {"stream": "bill:nope", "shares": {"site": 1.0}},                    # not a tariff item
+    {"stream": "bill", "shares": {"tenant": 0.6, "Tenant ": 0.4}},       # one party twice
+])
+def test_an_invalid_split_is_refused_422_value_flows_invalid(parties, split):
+    _dispatch(parties, "define_participants", {"template": "btm_ppa"})
+    vf = dict(_flows()["value_flows"])
+    vf["participants"] = [*vf["participants"], {"id": "tenant", "name": "Tenant", "role": "offtaker"}]
+    site = _commercial().get("site_party") or "site"
+    vf["splits"] = [{**split, "shares": {(site if q == "site" else q): v
+                                         for q, v in split["shares"].items()}}]
+    with pytest.raises(HTTPException) as exc:
+        chat_tools.define_participants(config=vf, replace=True)
+    assert exc.value.status_code == 422
+    assert exc.value.detail["error_kind"] == "value_flows_invalid"
