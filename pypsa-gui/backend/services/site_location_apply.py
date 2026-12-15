@@ -57,7 +57,7 @@ def write_confirmed(project, body, expected_revision) -> dict:
     ``anchor`` ``saved``; ``buses`` ``placed`` | ``unchanged`` | ``not_loaded`` |
     ``failed``; ``ambient`` ``updated`` | ``unchanged`` | ``not_applicable`` |
     ``skipped`` | ``failed``; ``timezone`` ``set`` | ``unchanged`` | ``kept`` (the
-    user's own zone) | ``failed``. A part never claims more than it did."""
+    user's own zone) | ``stale`` | ``failed``. A part never claims more than it did."""
     import uuid
 
     from fastapi import HTTPException

@@ -85,6 +85,32 @@ def test_unopened_project_still_derives(
     )
 
 
+def test_an_anchor_moved_between_the_steps_gets_no_zone_and_no_set(
+    client, install_network, tmp_projects_dir, monkeypatch
+):
+    name = _open(client, install_network)
+    assert _confirm(client, name, lat=52.52, lng=13.4).status_code == 200
+
+    from services.site_scene import anchor
+
+    monkeypatch.setattr(site_timezone, "zone_for", lambda lat, lng: "Europe/Berlin")
+    real = anchor.set_timezone
+
+    def move_then_set(project_dir, zone, lat, lng):
+        # another writer moves the anchor between the save and the zone write
+        rev = anchor.read_anchor(project_dir)["revision"]
+        moved = {"lat": 35.7, "lng": 139.7, "source": "manual", "confirmed": True}
+        anchor.write_anchor(project_dir, moved, rev)
+        return real(project_dir, zone, lat, lng)
+
+    monkeypatch.setattr(anchor, "set_timezone", move_then_set)
+    body = _confirm(client, name, lat=48.0, lng=2.3).json()
+    assert body["site_location"]["timezone"] == "stale"
+    stored = _stored(client, name)
+    assert (stored["lat"], stored["lng"]) == (35.7, 139.7)
+    assert "timezone" not in stored
+
+
 def test_the_real_lookup_gives_the_dst_zone():
     pytest.importorskip("timezonefinder")
     assert site_timezone.zone_for(52.52, 13.4) == "Europe/Berlin"

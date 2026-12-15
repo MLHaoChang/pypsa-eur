@@ -40,7 +40,8 @@ def user_zone(project_name: str) -> str | None:
 def derive_and_store(
     project_name: str, project_dir: pathlib.Path, lat: float, lng: float
 ) -> str:
-    """``set`` | ``unchanged`` | ``kept`` (the user set one) | ``failed``."""
+    """``set`` | ``unchanged`` | ``kept`` (the user set one) | ``stale`` (the anchor
+    moved meanwhile, nothing written) | ``failed``."""
     from services.site_scene import anchor
 
     if user_zone(project_name):
@@ -48,4 +49,4 @@ def derive_and_store(
     zone = zone_for(lat, lng)
     if not zone:
         return "failed"
-    return "set" if anchor.set_timezone(project_dir, zone) else "unchanged"
+    return anchor.set_timezone(project_dir, zone, lat, lng)
