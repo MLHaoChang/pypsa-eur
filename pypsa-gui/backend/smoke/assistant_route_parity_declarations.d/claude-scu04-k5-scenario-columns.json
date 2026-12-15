@@ -1,1 +1,1 @@
-{"limitations": [{"method": "GET", "path": "/api/results/party-scenarios", "reason": "held-by-spec", "issue": ".scratch/site-commercial-ux/issues/15-k5-per-party-view.md"}]}
+{"needs_tool": [{"method": "GET", "path": "/api/results/party-scenarios", "family": "economics-investment"}]}

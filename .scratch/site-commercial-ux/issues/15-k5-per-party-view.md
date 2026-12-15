@@ -3,7 +3,7 @@
 
 # 15 Per-party "my view" against BAU (K5)
 
-Status: done
+Status: ready-for-agent
 Owner: SCU04-K4K5-1.
 Blocked by: none (K4 merged: #2746 backend, #2757 UI).
 Design: `.scratch/project-workflow/commercial-finance.md` §7 row K5 (line 213: Results > Commercial "my view" vs BAU; cross-scenario columns, owner decision C7). Parent: issue 04, which stays open for K5–K7.
