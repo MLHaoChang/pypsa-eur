@@ -205,10 +205,12 @@ def test_the_card_shows_variant_pack_every_line_value_source_and_kept_settings(
     assert rows["preset"]["new"].startswith("eh_datacenter preset 'gpu_cloud'")
     stamp = P.pinned_pack("eh_datacenter")
     assert rows["defaults pack"]["new"] == stamp
-    assert rows["old line"]["change"] == "removed" and "45" in rows["old line"]["old"]
+    # A stated line the preset lacks stays (GK B P2), and so its break-even choice.
+    assert rows["old line"]["change"] == "kept"
+    assert rows["old line · price"]["new"] == rows["old line · price"]["old"] == 45.0
     assert rows["kw per gpu"]["change"] == "kept" and rows["kw per gpu"]["new"] == 1.2
     assert rows["break-even line"]["old"] == "old line"
-    assert rows["break-even line"]["new"] == "GPU-hours"
+    assert rows["break-even line"]["new"] == "old line"
     assert rows["GPU-hours · price"]["new"] == preset_apply.EMPTY
     assert "linked:it_energy@1" in rows["GPU-hours"]["new"]
     assert rows["Insurance · quantity"]["new"] == 0.005
@@ -1219,12 +1221,12 @@ def test_the_break_even_line_is_never_a_share_of_revenue():
 
 def test_rows_mark_a_kept_name_replaced_and_a_break_even_change():
     old = {"inputs": {"lines": [_ln(quantity=1.0)]}, "break_even_line": "L"}
-    rows = {r["label"]: r for r in preset_apply._rows(old, old, "p", "s")}
+    rows = {r["label"]: r for r in preset_apply._rows(old, old, "p", "s", {"L"})}
     assert rows["L"]["change"] == "replaced" and rows["break-even line"]["change"] == (
         "kept"
     )
     new = {"inputs": {"lines": [_ln(name="M")]}, "break_even_line": "M"}
-    rows = {r["label"]: r for r in preset_apply._rows(old, new, "p", "s")}
+    rows = {r["label"]: r for r in preset_apply._rows(old, new, "p", "s", {"M"})}
     assert rows["M"]["change"] == "added" and rows["L"]["change"] == "removed"
     assert rows["break-even line"]["change"] == "changed"
 

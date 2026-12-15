@@ -74,6 +74,14 @@ describe('a not-established KPI names the first blocker (walk 03)', () => {
     expect(firstFix(kpis, pnl({ project_post_tax: [item('operating',
       'linked_output_not_evaluated:capacity.StorageUnit.bess:not_own_solve')] }))?.action)
       .toBe('Fix its linked output, which is not from a current solve of this project (solve the model again)')
+    // A GPUs-added line without a usable kW per GPU names the fix in the editor's words, never the code.
+    for (const [code, state] of [['kw_per_gpu_missing', 'not read without kW per GPU'],
+      ['kw_per_gpu_zero', 'not read with kW per GPU at 0'], ['kw_per_gpu_negative', 'not read with a negative kW per GPU'],
+      ['kw_per_gpu_not_finite', 'not read with kW per GPU out of range']]) {
+      expect(firstFix(kpis, pnl({ project_post_tax: [item('operating',
+        `linked_output_not_evaluated:gpus_added:${code}`)] }))?.action)
+        .toBe(`Fix its linked output, which is ${state} (kW per GPU: enter a number above 0)`)
+    }
   })
 })
 

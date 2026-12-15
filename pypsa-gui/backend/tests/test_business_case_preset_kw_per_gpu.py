@@ -399,3 +399,61 @@ def test_p7_read_cell_of_the_source_row_without_a_record_is_none():
     row = {"path": ["kw_per_gpu_assumed"], "new": "x"}
     assert preset_apply.read_cell(row, None) is None
     assert preset_apply.read_cell(row, {"kw_per_gpu": 1.5}) is None
+
+
+# ── DCCOH19B-Q7-1: a stated line the preset left out stays ────────────────
+
+
+def _staff(**kw) -> dict:
+    row = next(r for r in P.offered_rows("eh_datacenter") if r.label == "Staff")
+    return {**row.line.model_dump(mode="json"), **kw}
+
+
+def test_p2_the_chat_apply_keeps_a_stated_line_the_preset_lacks(bc, template):
+    _store({"inputs": {"lines": [_staff(price=4.0, money_year=2026)]}})
+    before = _line(_stored(), "Staff")
+    card = preset_apply.plan({"if_match": _digest(), "variant": "gpu_cloud"})
+    staff = [r for r in card["rows"] if r["line"] == "Staff"]
+    assert staff and {r["change"] for r in staff} == {"kept"}
+    assert all(r["old"] == r["new"] for r in staff)
+    assert "Staff" not in preset_apply.says(card["rows"])
+    stored = config_or_422(card["new"]).model_dump(mode="json")
+    for r in staff:
+        assert preset_apply.read_cell(r, stored) == r["new"]
+    chat_tools.apply_business_case_preset(_digest(), variant="gpu_cloud")
+    import routers.results as R  # the whole stored config: the chat read cuts lines
+
+    whole = dict(R.get_business_case_inputs())["business_case"]
+    names = [ln["name"] for ln in whole["inputs"]["lines"]]
+    assert names.count("Staff") == 1 and names[-1] == "Staff"
+    assert _line(whole, "Staff") == before
+
+
+def test_p2_the_chat_apply_drops_an_unstated_line_the_preset_lacks(bc, template):
+    _store({"inputs": {"lines": [_staff()]}})
+    card = preset_apply.plan({"if_match": _digest(), "variant": "gpu_cloud"})
+    assert {r["change"] for r in card["rows"] if r["line"] == "Staff"} == {"removed"}
+    assert "removed: Staff" in preset_apply.says(card["rows"])
+
+
+# ── kW per GPU is asked for a gpus_added reader as for a linked GPU-hour line ──
+
+
+def test_to_ask_names_kw_per_gpu_for_a_gpus_added_reader():
+    def asks(*lines) -> bool:
+        case = {"inputs": {"lines": list(lines)}}
+        return any(a.get("setting") == "kw_per_gpu" for a in preset_apply.to_ask(case))
+
+    typed_gpu_h = _gpu_hours(quantity_source="typed", quantity=1.0, price=3.0)
+    hw = {
+        "name": "IT hardware",
+        "kind": "capex",
+        "category": "it_hardware",
+        "unit": "unit",
+        "quantity_source": "linked:gpus_added@1",
+        "price": 8000.0,
+    }
+    assert asks(typed_gpu_h, hw)
+    assert not asks(typed_gpu_h)
+    assert not asks(typed_gpu_h, {**hw, "quantity_source": "linked:it_mw_added@1"})
+    assert asks(_gpu_hours(price=3.0))  # the linked GPU-hour line still asks

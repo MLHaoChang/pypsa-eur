@@ -287,7 +287,7 @@
         "unit": "kW_month",
         "quantity_source": "linked:contracted_it_kw@1",
         "escalation": "opex",
-        "note": "Per kW of contracted IT per month. No public per-kW source, so the preset leaves it out: add it and enter your price."
+        "note": "Per kW of contracted IT per month. No public per-kW source, so the preset leaves it out: enter your price."
       }
     },
     {
@@ -305,7 +305,7 @@
         "unit": "kW_month",
         "quantity_source": "linked:contracted_it_kw@1",
         "escalation": "opex",
-        "note": "Per kW of contracted IT per month. No public per-kW source, so the preset leaves it out: add it and enter your price."
+        "note": "Per kW of contracted IT per month. No public per-kW source, so the preset leaves it out: enter your price."
       }
     }
   ]

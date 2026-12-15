@@ -231,8 +231,8 @@ def _hint(h) -> str | None:
 
 def to_ask(case: dict) -> list[dict]:
     """The empty values the user must give (never invented): each line's price, its typed
-    quantity or share, and `kw_per_gpu` when a GPU-hour line needs it, with the unit and
-    the preset's hint."""
+    quantity or share, and `kw_per_gpu` when a linked GPU-hour line or a `gpus_added`
+    reader needs it, with the unit and the preset's hint."""
     out = []
     lines = (case.get("inputs") or {}).get("lines") or []
     for ln in lines:
@@ -288,7 +288,11 @@ def to_ask(case: dict) -> list[dict]:
                         "hint": None,
                     }
                 )
-    gpu = any(ln.get("unit") == "GPU_h" and _source(ln) == "linked" for ln in lines)
+    gpu = any(
+        (ln.get("unit") == "GPU_h" and _source(ln) == "linked")
+        or str(ln.get("quantity_source") or "").startswith("linked:gpus_added@")
+        for ln in lines
+    )
     if gpu and case.get("kw_per_gpu") is None:
         out.append({"setting": "kw_per_gpu", "per": "kW per GPU", "hint": None})
     return out
@@ -357,20 +361,26 @@ def _lines(doc: dict | None) -> dict[str, dict]:
     }
 
 
-def _rows(old: dict | None, new: dict, picked: str, stamp: str) -> list[dict]:
+def _rows(
+    old: dict | None, new: dict, picked: str, stamp: str, own: set[str]
+) -> list[dict]:
+    """The card's rows. `own` names the preset's lines; a stored line outside them that
+    `keep_stated` kept (a stated value stays, GK B P2) reads as kept, never removed."""
     rows = [
         _row(["preset"], "preset", None, picked, "set", None),
         _row(["defaults_pack"], "defaults pack", None, stamp, "set", None),
     ]
     o, n = _lines(old), _lines(new)
     for name, line in n.items():
-        change = "replaced" if name in o else "added"
+        kept = name in o and name not in own
+        change = "kept" if kept else "replaced" if name in o else "added"
         for suffix, label, value, unit in cells(line):
             path = ["inputs", "lines", name] + ([suffix] if suffix else [])
+            was = describe(o.get(name)) if not suffix else None
             r = _row(
                 path,
                 name if not suffix else f"{name} · {label}",
-                describe(o.get(name)) if not suffix else None,
+                value if kept else was,
                 value,
                 change,
                 name,
@@ -464,6 +474,7 @@ def plan(args: dict) -> dict:
     merged["kw_per_gpu"] = kw.value if kw else None
     merged["kw_per_gpu_assumed"] = kw.model_dump(mode="json") if kw else None
     # One rule with the card's Apply preset (GK B P2 on C#19): stated values stay.
+    own = {ln["name"] for ln in merged["inputs"]["lines"]}
     merged = P.keep_stated(old, merged)
     # The stored lease-up is case-level, not the preset's: it stays (BC 15, GK B2 C7).
     stored = (old or {}).get("inputs") or {}
@@ -498,7 +509,7 @@ def plan(args: dict) -> dict:
         picked = f"{template_id} preset '{variant}': {P.variants(template_id)[variant]}"
     else:
         picked = f"{template_id}: offered rows " + ", ".join(rows)
-    out = _rows(old, new, picked, stamp)
+    out = _rows(old, new, picked, stamp, own)
     tv_row = _terminal_row(cfg, new)
     if tv_row is not None:
         out.append(tv_row)
