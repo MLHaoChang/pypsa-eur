@@ -2878,6 +2878,10 @@ def _canon(o):
             # DC chain 45: a case without degradation keeps its hash.
             if not o.degradation:
                 del out["degradation"]
+            # K4 (party board): a case without other parties keeps its hash; with
+            # them it enters the hash, since the report reads it.
+            if not o.party_scope:
+                del out["party_scope"]
             if o.inputs.stage_capex_lead_years == 1 and isinstance(out.get("inputs"), dict):
                 out["inputs"].pop("stage_capex_lead_years", None)
             # The island-capability break-even's outage hours (2026-10-15): not stated, the

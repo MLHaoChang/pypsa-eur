@@ -2793,6 +2793,10 @@ def define_participants(template: str | None = None, config: dict | None = None,
             if carried.splits:
                 value = {**value, "splits": [x.model_dump(mode="json") for x in carried.splits]}
             notes += dropped
+    if value is None and isinstance(current, dict):
+        # K4 (GK B): clearing drops every stored split; name them as replace does.
+        notes += [f"split_dropped:{x.get('stream')}" for x in current.get("splits") or []
+                  if isinstance(x, dict)]
     if current is not None and _vf_normal(current) != _vf_normal(value) and not replace:
         raise HTTPException(status_code=409, detail={
             "error_kind": "value_flows_would_be_replaced",
