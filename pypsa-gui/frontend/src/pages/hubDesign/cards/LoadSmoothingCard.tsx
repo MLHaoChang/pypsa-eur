@@ -314,7 +314,7 @@ export function LoadSmoothingBlock({ expert = false }: { expert?: boolean }) {
       className={`flex flex-col gap-2 text-xs${expert ? '' : ' rounded border border-border bg-panel p-4'}`}>
       {!expert && <p className="font-medium text-text">{LOAD_TITLE}</p>}
       {expert && <WorkloadMix project={project} />}
-      {expert && <LoadSettingsForm project={project} />}
+      {expert && <LoadSettingsForm key={project} project={project} />}
       {body}
     </div>
   )

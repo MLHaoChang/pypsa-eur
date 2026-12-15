@@ -10,7 +10,7 @@ import { errorKind } from '../../../api/profiles'
 import { nk } from '../../../utils/queryKeys'
 import {
   FILTER_OPTION_WORDS, LOAD_FIELD_LABELS, SAVE_INVALID_FIELD, SAVE_INVALID_OTHER, SAVE_REFUSALS, SAVE_REFUSAL_OTHER,
-  SETTINGS_ASSUMED_NOTE, SETTINGS_UNSAVED, smoothingLabel, SETTINGS_HINT, SETTINGS_INVALID_NOTE, SETTINGS_RELOAD, SETTINGS_RESET,
+  SETTINGS_ASSUMED_NOTE, SETTINGS_NOT_STORED, SETTINGS_UNSAVED, smoothingLabel, SETTINGS_HINT, SETTINGS_INVALID_NOTE, SETTINGS_RELOAD, SETTINGS_RESET,
   SETTINGS_SAVE, SETTINGS_SAVED, SETTINGS_SAVING, SETTINGS_TITLE, SETTINGS_UNREADABLE,
 } from '../loadSmoothingWords'
 
@@ -26,14 +26,23 @@ function keysOf(d: DcHiresSettings): Record<Group, string[]> {
   return { load: ['seed', ...Object.keys(d.defaults.load)], smoothing: Object.keys(d.defaults.smoothing) }
 }
 
-/** What the form starts from: the effective settings, or while the stored block is invalid, the block as stored. */
-function startValues(d: DcHiresSettings): Values {
+/** What the form starts from: the effective settings, or while the stored block is invalid, the block as stored.
+ *  A key the stored block omits reads as its default (what the server would use), listed in `omitted` so the form
+ *  says it is not stored; the seed has no default and stays empty. */
+function startValues(d: DcHiresSettings): { values: Values; omitted: Set<string> } {
   const src = d.stored_invalid ? d.stored : { load: d.load, smoothing: d.smoothing }
-  const out: Values = {}
+  const values: Values = {}
+  const omitted = new Set<string>()
   for (const g of ['load', 'smoothing'] as const) {
-    for (const k of keysOf(d)[g]) out[id(g, k)] = text(src?.[g]?.[k])
+    for (const k of keysOf(d)[g]) {
+      const own = src?.[g]?.[k]
+      if (own === undefined && d.stored_invalid && k in d.defaults[g]) {
+        values[id(g, k)] = text((d.defaults[g] as Record<string, unknown>)[k])
+        omitted.add(id(g, k))
+      } else values[id(g, k)] = text(own)
+    }
   }
-  return out
+  return { values, omitted }
 }
 
 function defaultValues(d: DcHiresSettings, current: Values): Values {
@@ -60,9 +69,15 @@ function fieldError(g: Group, k: string, raw: string, b: SettingBounds | undefin
 
 function boundsHint(b: SettingBounds | undefined): string {
   if (!b || b.enum) return ''
-  const lo = b.minimum != null ? `${b.minimum}` : b.exclusiveMinimum != null ? `>${b.exclusiveMinimum}` : ''
-  const hi = b.maximum != null ? `${b.maximum}` : b.exclusiveMaximum != null ? `<${b.exclusiveMaximum}` : ''
-  return lo || hi ? `${lo}${lo && hi ? ' to ' : hi ? 'up to ' : ''}${hi}` : ''
+  const lo = b.minimum, xlo = b.exclusiveMinimum, hi = b.maximum, xhi = b.exclusiveMaximum
+  if (lo != null && hi != null) return `${lo} to ${hi}`
+  if (lo != null && xhi != null) return `${lo} to below ${xhi}`
+  if (xlo != null && hi != null) return `above ${xlo}, up to ${hi}`
+  if (xlo != null && xhi != null) return `above ${xlo}, below ${xhi}`
+  if (lo != null) return `${lo} or more`
+  if (xlo != null) return `above ${xlo}`
+  if (hi != null) return `up to ${hi}`
+  return xhi != null ? `below ${xhi}` : ''
 }
 
 /** Why a value is refused, in words under its field: "Between 0 and 1.", "Above 0 and at most 25." */
@@ -89,7 +104,8 @@ function Field({ g, k, label, value, bounds, invalid, after, onChange }: {
        <div className="flex items-center gap-2">
         {bounds?.enum ? (
           <select id={fid} data-testid={fid} value={value} aria-invalid={invalid} onChange={e => onChange(e.target.value)} className={cls}>
-            {bounds.nullable && <option value="">from the unit</option>}
+            {bounds.nullable ? <option value="">from the unit</option> : value === '' && <option value="" disabled>Choose…</option>}
+            {value !== '' && !bounds.enum.includes(value) && <option value={value} disabled>{value}</option>}
             {bounds.enum.map(o => <option key={o} value={o}>{FILTER_OPTION_WORDS[o] ?? o}</option>)}
           </select>
         ) : (
@@ -113,7 +129,8 @@ export function LoadSettingsForm({ project }: { project: string }) {
   const d = q.data
   const [values, setValues] = useState<Values>({})
   const [serverField, setServerField] = useState<string | null>(null)
-  const start = useMemo(() => (d ? startValues(d) : null), [d?.revision, d?.stored_invalid]) // eslint-disable-line react-hooks/exhaustive-deps
+  const begin = useMemo(() => (d ? startValues(d) : null), [project, d?.revision, d?.stored_invalid]) // eslint-disable-line react-hooks/exhaustive-deps
+  const start = begin?.values ?? null
   useEffect(() => { if (start) { setValues(start); setServerField(null) } }, [start])
   const m = useMutation({
     mutationFn: (body: Parameters<typeof campusApi.saveDcHiresSettings>[1]) => campusApi.saveDcHiresSettings(project, body),
@@ -170,7 +187,8 @@ export function LoadSettingsForm({ project }: { project: string }) {
         <div key={g} className="grid grid-cols-[minmax(0,14rem)_1fr] items-center gap-x-3 gap-y-1 text-[11px]">
           {keys[g].map(k => (
             <Field key={k} g={g} k={k} label={labelOf(g, k)} value={values[id(g, k)] ?? ''} bounds={d.bounds[g][k]}
-              invalid={bad(g, k) || serverBad(g, k)} after={g === 'load' && k === 'seed' && d.assumed && !dirty ? <AssumedChip bare testId="load-settings-seed-assumed" /> : undefined} onChange={v => edit(g, k, v)} />
+              invalid={bad(g, k) || serverBad(g, k)} after={g === 'load' && k === 'seed' && d.assumed && !dirty ? <AssumedChip bare testId="load-settings-seed-assumed" />
+        : begin?.omitted.has(id(g, k)) && values[id(g, k)] === start?.[id(g, k)] ? <span data-testid={`load-settings-${g}-${k}-omitted`} className="text-[10px] text-muted">{SETTINGS_NOT_STORED}</span> : undefined} onChange={v => edit(g, k, v)} />
           ))}
         </div>
       ))}

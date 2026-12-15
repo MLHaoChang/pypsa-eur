@@ -441,4 +441,57 @@ describe('Generate (06b PR2a)', () => {
     }
     expect(within(screen.getByTestId('load-settings')).getByLabelText('SOC recovery time (s)')).toBeTruthy()
   })
+  it('a stored block that omits keys shows their defaults as "Not stored", keeps the stored values, and saves', async () => {
+    campus.getDcHiresSettings.mockResolvedValue({
+      ...SETTINGS, assumed: false, stored_invalid: true, revision: 'bad', load: null, smoothing: null,
+      stored: { load: null, smoothing: {} },
+    })
+    campus.saveDcHiresSettings.mockResolvedValue(saved)
+    renderIt(true)
+    const sel = await screen.findByTestId('load-settings-smoothing-filter') as HTMLSelectElement
+    expect(sel.value).toBe('lowpass')
+    expect(screen.getByTestId('load-settings-smoothing-filter-omitted').textContent).toBe('Not stored: default')
+    expect((screen.getByTestId('load-settings-load-resolution_s') as HTMLInputElement).value).toBe('0.1')
+    const seed = screen.getByTestId('load-settings-load-seed') as HTMLInputElement
+    expect(seed.value).toBe('')
+    expect((screen.getByTestId('load-settings-save') as HTMLButtonElement).disabled).toBe(true)
+    expect(screen.getByTestId('load-settings-load-seed-reason').textContent).toBe('Enter a whole number, at least 0.')
+    fireEvent.change(seed, { target: { value: '4' } })
+    fireEvent.click(screen.getByTestId('load-settings-save'))
+    await waitFor(() => expect(campus.saveDcHiresSettings).toHaveBeenCalledWith('Site A', expect.objectContaining({
+      base: 'bad', load: expect.objectContaining({ seed: 4, resolution_s: 0.1 }),
+    })))
+  })
+  it('a stored filter that is not an option is shown, not read as Low-pass', async () => {
+    campus.getDcHiresSettings.mockResolvedValue({
+      ...SETTINGS, assumed: false, stored_invalid: true, revision: 'bad', load: null, smoothing: null,
+      stored: { load: { seed: 3 }, smoothing: { filter: 'sinc' } },
+    })
+    renderIt(true)
+    const sel = await screen.findByTestId('load-settings-smoothing-filter') as HTMLSelectElement
+    expect(sel.value).toBe('sinc')
+    expect(sel.getAttribute('aria-invalid')).toBe('true')
+  })
+  it('the form starts again for another project at the same revision, so one project\'s edits are never saved to another', async () => {
+    campus.getDcHiresSettings.mockResolvedValue(SETTINGS)
+    campus.saveDcHiresSettings.mockResolvedValue(saved)
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const tree = () => <QueryClientProvider client={client}><LoadSmoothingBlock expert /></QueryClientProvider>
+    const view = render(tree())
+    fireEvent.change(await screen.findByTestId('load-settings-load-n_windows'), { target: { value: '7' } })
+    ui.currentProject = 'Site B'
+    view.rerender(tree())
+    await waitFor(() => expect((screen.getByTestId('load-settings-load-n_windows') as HTMLInputElement).value).toBe('3'))
+    fireEvent.click(screen.getByTestId('load-settings-save'))
+    await waitFor(() => expect(campus.saveDcHiresSettings).toHaveBeenCalledWith('Site B', expect.objectContaining({
+      load: expect.objectContaining({ n_windows: 3 }),
+    })))
+  })
+  it('range hints are words', async () => {
+    campus.getDcHiresSettings.mockResolvedValue(SETTINGS)
+    renderIt(true)
+    const form = await screen.findByTestId('load-settings')
+    for (const w of ['0 or more', '0.02 to 1', '1 to 24', 'above 0, up to 3600']) expect(within(form).getAllByText(w).length).toBeGreaterThan(0)
+    expect(form.textContent).not.toMatch(/>0|<1/)
+  })
 })

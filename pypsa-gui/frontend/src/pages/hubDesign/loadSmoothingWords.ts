@@ -144,13 +144,14 @@ export const RUN_SETTINGS_TITLE = 'Settings used in the last run'
 export const SETTINGS_UNSAVED = 'Unsaved changes: save to use them.'
 export const FIELD_BOUNDS_REASON = (b: string) => b ? `Must be ${b}.` : 'Enter a number.'
 export const SETTINGS_ASSUMED_NOTE = 'Nothing is stored yet: the settings below are the defaults, with seed 1 assumed. Saving stores them.'
-export const SETTINGS_INVALID_NOTE = 'The stored settings are no longer valid. They are shown as stored; fix the marked fields and save.'
+export const SETTINGS_INVALID_NOTE = 'The stored settings are no longer valid. They are shown as stored. Fix the marked fields and save.'
 export const SETTINGS_UNREADABLE = 'The load profile settings could not be read. Try again in a moment.'
+export const SETTINGS_NOT_STORED = 'Not stored: default'
 export const FROM_THE_UNIT = 'from the unit'
 
 /** Save's refusals, one fixed sentence per `error_kind` (never the server's text). `field` names the 422's field. */
 export const SAVE_REFUSALS: Record<string, string> = {
-  dc_hires_settings_changed: 'The settings changed elsewhere.',
+  dc_hires_settings_changed: 'The settings changed elsewhere. Reloading drops your edits.',
   dc_hires_settings_busy: 'The project settings are being saved. Try again in a moment.',
   dc_load_spec_missing: 'This project has no data-centre load to set.',
   study_running: 'A study is running. Save the settings once it has finished.',
