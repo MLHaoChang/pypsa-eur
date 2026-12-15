@@ -1347,7 +1347,8 @@ def get_common_cause():
     try:
         candidates = ctx_read(PyPSAService.get_active_context(), read)
     except ValueError as exc:
-        raise HTTPException(422, str(exc)) from exc
+        # As the PUT: the network has no RBD to name members in.
+        raise HTTPException(422, {"error_kind": "cc_no_diagram", "message": str(exc)}) from exc
     known = {c["name"] for c in candidates}
     groups = stored.groups if stored else ()
     return {

@@ -193,14 +193,18 @@ def load_groups(project_dir) -> StoredGroups:
         raise _unreadable("not text") from None
     try:
         raw = json.loads(text)
-    except ValueError:
+    except (ValueError, RecursionError, OverflowError):
+        # A reader refuses every bad content by kind, a nesting too deep to
+        # parse included, never a 500 (GK B (95)).
         raise _unreadable("not JSON") from None
     if not isinstance(raw, dict):
         raise _unreadable("not an object")
-    if raw.get("schema") != SCHEMA:
+    schema = raw.get("schema")
+    # An int, never a bool or 1.0 standing in for schema 1 (GK B (98)).
+    if type(schema) is not int or schema != SCHEMA:
         raise RamInputError(
             "cc_sidecar_schema_unknown",
-            f"The saved common-cause groups are in schema {raw.get('schema')}; "
+            f"The saved common-cause groups are in schema {schema}; "
             f"this version reads schema {SCHEMA}. Replace them to go on.",
             status=409,
         )

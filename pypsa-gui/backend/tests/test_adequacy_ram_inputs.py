@@ -251,7 +251,15 @@ def test_a_directory_in_place_of_the_file_is_unreadable(tmp_path):
     assert _kind(e) == "cc_sidecar_unreadable"
 
 
-@pytest.mark.parametrize("schema", [0, 2, None, "1"])
+def test_a_nesting_too_deep_to_parse_is_unreadable(tmp_path):
+    """GK B (98): a deeply nested file is its kind, never a 500."""
+    (tmp_path / R.CC_FILE).write_bytes(b"[" * 200_000 + b"]" * 200_000)
+    with pytest.raises(R.RamInputError) as e:
+        R.load_groups(tmp_path)
+    assert (_kind(e), e.value.status) == ("cc_sidecar_unreadable", 422)
+
+
+@pytest.mark.parametrize("schema", [0, 2, None, "1", True, 1.0])
 def test_another_schema_is_its_own_409(tmp_path, schema):
     body = {"version": 1, "groups": []}
     if schema is not None:
@@ -645,7 +653,8 @@ def test_put_refuses_a_network_without_a_diagram(client, install_network, ram_di
     )
     assert r.status_code == 422
     assert r.json()["detail"]["error_kind"] == "cc_no_diagram"
-    assert client.get("/api/results/fmeca/common_cause").status_code == 422
+    g = client.get("/api/results/fmeca/common_cause")
+    assert (g.status_code, g.json()["detail"]["error_kind"]) == (422, "cc_no_diagram")
 
 
 @pytest.mark.parametrize(
