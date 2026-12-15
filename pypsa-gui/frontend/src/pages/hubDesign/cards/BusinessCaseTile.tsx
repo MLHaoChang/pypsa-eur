@@ -7,7 +7,7 @@ import { useUIStore } from '../../../store/uiStore'
 import { nk } from '../../../utils/queryKeys'
 import { kpiText, KPI_ORDER } from '../../results/investment/businessCaseReport'
 import { money } from '../../../utils/money'
-import { openSectionInGuided, withReturnFrom } from '../../../layout/flowNavigation'
+import { InputsLink } from '../../results/commercialResults'
 import { showBusinessCase } from '../../commercial/RevenueModelChoice'
 
 const SHOW = [['project_npv', 'NPV', 'amount'], ['payback_years', 'Payback', 'years']] as const
@@ -45,9 +45,7 @@ export function BusinessCaseTile() {
       ) : report && allMissing ? (
         <p className="text-muted" data-testid="hub-results-bc-missing">
           {kpiText(missing, 'amount', report.pnl, 'project_npv')}.
-          {financeFix && <>{' '}<button type="button" data-testid="hub-results-bc-finance"
-            onClick={() => withReturnFrom(() => openSectionInGuided('commercial'), 'Business case')}
-            className="text-link underline underline-offset-2">Finance inputs ›</button></>}</p>
+          {financeFix && <>{' '}<InputsLink block="finance" label="Finance inputs ›" backTo="Business case" testId="hub-results-bc-finance" /></>}</p>
       ) : report ? (
         <dl className="grid grid-cols-2 gap-2">
           {SHOW.map(([key, label, fmt]) => (
