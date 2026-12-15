@@ -3,7 +3,7 @@
 
 # 14 Campus as repeated deployment units on MV radial feeders (design spec)
 
-Status: ready-for-agent
+Status: done (S1–S4; S3 #2721, S4 #2731)
 Model: claude-opus-5-5
 Review: GK A + UX
 Blocked by: none (owner answered C1–C6, DC14-DU-1)

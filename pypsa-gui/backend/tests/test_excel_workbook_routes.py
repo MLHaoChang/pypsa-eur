@@ -247,10 +247,12 @@ def test_a_workbook_rate_the_rate_rule_refuses_creates_nothing(client, store):
 def test_an_older_layout_imports_as_a_new_project_named_after_its_file(
     client, _auth_db
 ):
+    # built once: openpyxl stamps the save time, so two builds can differ
+    data = _older_layout()
     r = client.post(
         "/api/workbook/import",
-        files={"file": ("C:/Users/me/Grid A.xlsx", _older_layout(), MIME)},
-        data={"expected_sha256": _sha(_older_layout())},
+        files={"file": ("C:/Users/me/Grid A.xlsx", data, MIME)},
+        data={"expected_sha256": _sha(data)},
     )
     assert r.status_code == 200, r.text
     assert r.json()["name"] == "Grid A"
