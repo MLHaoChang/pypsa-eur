@@ -1323,6 +1323,9 @@ export interface DcLoadPatch {
   /** The cooling plant (DC 13): an object replaces the stored block whole (a field left out takes
    *  its default, marked assumed); null turns the plant off and drops every phase's override. */
   cooling?: CoolingPlantSpec | null
+  /** DC 14: the deployment-unit layout, spec fields only, replaced whole; null removes it.
+   *  The campus electrical net reads it; the network and the undo stack stay as they are. */
+  layout?: Record<string, unknown> | null
   overwrite_series?: boolean
 }
 

@@ -32,6 +32,8 @@ data after IEC 60076.
 
 from __future__ import annotations
 
+import hashlib
+import json
 import math
 from dataclasses import dataclass
 
@@ -160,6 +162,31 @@ def du_count(layout: DcLayoutSpec, it_mw: float) -> tuple[int, str]:
             "dc_load.layout.du_count",
         )
     return n, basis
+
+
+#: The campus study's layout pin (GK A (54) Q1, condition 1): the digest of
+#: the layout the campus file was drafted from, beside it, and the one a run
+#: read, in the run. Neither is written without a layout.
+LAYOUT_DRAFTED_FILE = "dc_layout_drafted.json"
+LAYOUT_USED_FILE = "dc_layout_used.json"
+
+
+def in_service(n_du: int, phase_it_mw: list[float]) -> list[int]:
+    """The deployment units in service in each phase (owner C5, GK A (54) Q3):
+    every drawn DU carries the build-out IT / N, so a phase needs
+    ``fit_count(phase IT, build-out / N)`` of them and the build-out phase
+    exactly N (``fit_count``'s tolerance absorbs the float in ``N × (b / N)``)."""
+    per_du = max(phase_it_mw) / n_du
+    return [fit_count(it, per_du) for it in phase_it_mw]
+
+
+def digest(drafted: dict | None) -> str | None:
+    """The sha256 of a ``draft_layout`` dict as canonical JSON (sorted keys, no
+    NaN), or None without a layout: the campus study's layout pin."""
+    if drafted is None:
+        return None
+    text = json.dumps(drafted, sort_keys=True, allow_nan=False)
+    return hashlib.sha256(text.encode()).hexdigest()
 
 
 @dataclass(frozen=True)
@@ -427,3 +454,66 @@ def draft_layout(block) -> dict | None:
         )
         row["loads"][src] = float(frac[0])
     return {"feeder_km": layout.feeder.length_km, "units": units}
+
+
+# ── the report's layout table (DC 14 S3) ─────────────────────────────────────
+
+
+def report(block) -> dict | None:
+    """What the grid-readiness scorecard reports of a ``dc_load`` marker
+    block's layout (its ``dc_layout`` key, GK A (54) 7), or None without one:
+    every class group of a DU and of the core with its count, rating, LV kV,
+    peak and loading (peak over ``count × mva × SIZING_PF``); the DUs in
+    service per phase when there is more than one; the one-transformer-out
+    sentence. A layout the marker cannot be read back for gives ``error``."""
+    if not isinstance(block, dict) or (block.get("spec") or {}).get("layout") is None:
+        return None
+    try:
+        layout = DcLayoutSpec.model_validate(block["spec"]["layout"])
+        resolved = block["layout"]
+        n = _whole(resolved["du_count"], "du_count")
+        rows = []
+        for kind, classes in (("du", layout.classes), ("core", layout.core.classes)):
+            for cls, spec in classes.items():
+                got = resolved[kind][cls]
+                count = _whole(
+                    got["count"], f"{kind}.{cls}.count"
+                )  # ≥ 1: no zero division
+                peak = float(got["demand_mw"])
+                rows.append(
+                    {
+                        "unit": kind,
+                        "class": cls,
+                        "count": count,
+                        "mva": spec.mva,
+                        "lv_kv": spec.lv_kv,
+                        "peak_mw": round(peak, 3),
+                        "loading_pct": round(
+                            100 * peak / (count * spec.mva * SIZING_PF), 1
+                        ),
+                        "count_source": got.get("count_source"),
+                    }
+                )
+        phases = [
+            (int(str(p["cod"])[:4]), float(p["it_mw"])) for p in block["spec"]["phases"]
+        ]
+    except (ValueError, KeyError, TypeError) as exc:
+        return {"error": f"the marker's layout cannot be read ({exc})"}
+    out = {
+        "du_count": n,
+        "du_count_source": resolved.get("du_count_source"),
+        "rows": rows,
+        "n1_words": (
+            f"One DU transformer out of service loses at most 1/{n} of the IT load."
+            if n > 1
+            else "One DU transformer out of service can lose the whole IT load: "
+            "the campus has one DU."
+        ),
+    }
+    if len(phases) > 1:
+        counts = in_service(n, [it for _, it in phases])
+        out["in_service"] = [
+            {"period": year, "it_mw": it, "du_count": k}
+            for (year, it), k in zip(phases, counts)
+        ]
+    return out

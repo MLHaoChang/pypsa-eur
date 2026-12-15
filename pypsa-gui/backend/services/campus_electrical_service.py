@@ -96,6 +96,8 @@ from fastapi import HTTPException
 
 from services import grid_code_setting, project_registry
 from services.provenance_graph import Pin, pin_broken, pin_stale
+# DC 14 S3: the layout pin's records (beside the campus file, in the run).
+from services.dc_layout import LAYOUT_DRAFTED_FILE, LAYOUT_USED_FILE
 from services.gridspine_service import CAPACITY_EXPANSION, kind_of
 
 # Guarded like services/gridspine_service.py, for the same reason: the frozen
@@ -1085,7 +1087,32 @@ def _stale(project, d: Path) -> bool:
         *_library_pins(project, d),
         *_background_pins(project, d),
         *_contingency_pins(project, d),
+        _layout_pin(project, d),
     ])
+
+
+def _layout_record(path: Path) -> str:
+    """The layout digest a record names: "none" when there is no record (no
+    layout), "unreadable" when it does not parse."""
+    try:
+        rec = json.loads(path.read_text())
+    except FileNotFoundError:
+        return "none"
+    except (OSError, ValueError):
+        return "unreadable"
+    sha = rec.get("sha256") if isinstance(rec, dict) else None
+    return sha if isinstance(sha, str) else "unreadable"
+
+
+def _layout_pin(project, d: Path) -> Pin:
+    """The layout the run's campus file was drafted from against the marker's
+    now (DC 14 S3). Fresh with no layout on either side; a layout campus
+    drafted before the record existed reads stale until it is drafted again.
+    A marker layout that cannot be drafted raises in ``read``: stale."""
+    from services import dc_layout
+
+    return Pin("dc_layout", _layout_record(d / "run" / LAYOUT_USED_FILE),
+               lambda: dc_layout.digest(project_layout(project)) or "none")
 
 
 # ── the hub's own system cost ────────────────────────────────────────────────
@@ -1569,6 +1596,12 @@ def planned_draft(project, overwrite: bool = False) -> tuple[str, list]:
     The edit card calls this too, so its new values are the ones the write stores.
     A project whose ``dc_load`` marker carries a DC 14 layout is drafted as
     deployment units (``dc_layout.draft_layout``); without one, as before."""
+    text, skipped, _ = _planned_draft(project, overwrite)
+    return text, skipped
+
+
+def _planned_draft(project, overwrite: bool) -> tuple[str, list, dict | None]:
+    """``planned_draft`` plus the layout it drafted from (None: lumped)."""
     from services import dc_layout
     from services.solver.island import IslandRefusal, campus_f_hz
     from services.adequacy.island_config import SIDECAR_NAME, load_island_config
@@ -1588,10 +1621,11 @@ def planned_draft(project, overwrite: bool = False) -> tuple[str, list]:
                     f_hz = campus_f_hz(project_registry.project_dir(project)) if stated is not None else None
                 except (yaml.YAMLError, KeyError, TypeError, IslandRefusal):
                     pass                      # no stated frequency: draft as a first draft
-            result = cs.draft_from_project(nc, island=island, f_hz=f_hz, layout=project_layout(project))
+            layout = project_layout(project)
+            result = cs.draft_from_project(nc, island=island, f_hz=f_hz, layout=layout)
         except (ContractError, dc_layout.DcLayoutError) as exc:
             raise _unprocessable(exc)
-    return yaml.safe_dump(result.spec, sort_keys=False), result.skipped
+    return yaml.safe_dump(result.spec, sort_keys=False), result.skipped, layout
 
 
 def draft(project, overwrite: bool = False) -> dict:
@@ -1599,10 +1633,18 @@ def draft(project, overwrite: bool = False) -> dict:
     island data of the project's island sidecar when it has one (campus
     island plan I9b; owner, 2026-10-14). A redraft keeps the frequency of the
     campus file it replaces, so a 60 Hz campus gets 60 Hz line capacitance."""
-    text, skipped = planned_draft(project, overwrite)
+    from services import dc_layout
+
+    text, skipped, layout = _planned_draft(project, overwrite)
     d = campus_dir(project)
     _write_campus(project, text)
     (d / NOTES_FILE).write_text(json.dumps(skipped))
+    # The layout pin's record: only here, never at preview (GK A (54) Q1).
+    sha = dc_layout.digest(layout)
+    if sha is None:
+        (d / LAYOUT_DRAFTED_FILE).unlink(missing_ok=True)
+    else:
+        (d / LAYOUT_DRAFTED_FILE).write_text(json.dumps({"sha256": sha}))
     return {"campus_yaml": text, "skipped": skipped, "source": network_source(project)}
 
 
@@ -2395,6 +2437,8 @@ def run(project, settings: dict, *, progress=None, should_stop=None) -> dict:
     s = _settings(settings, profiles(project), project)
     nc = _job_network(project, study_run)
     spec = yaml.safe_load(campus.read_text())
+    # Read with the campus file: the layout this campus was drafted from.
+    drafted = _layout_record(d / LAYOUT_DRAFTED_FILE)
     published = d / "run"
     work = d / _RUN_PARTIAL
     criteria = SizingCriteria(margin=float(s["margin"]), n_minus_1=s["n_minus_1"])
@@ -2417,6 +2461,8 @@ def run(project, settings: dict, *, progress=None, should_stop=None) -> dict:
                 with _netcdf_lock():
                     cs.prepare_campus(work, spec, nc)
                     _write_island_tables(project, work, spec, nc)
+                if drafted != "none":
+                    (work / LAYOUT_USED_FILE).write_text(json.dumps({"sha256": drafted}))
                 stage("rank")
                 cs.rank_campus(work, k=s["k"])
                 stage("island_checks")

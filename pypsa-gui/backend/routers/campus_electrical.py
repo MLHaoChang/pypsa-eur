@@ -437,7 +437,9 @@ def save_dc_load(
     (te 04), or the cooling plant (DC 13): ``cooling`` null turns the plant
     off (with every phase's override), an object replaces the spec-level block
     whole (a field it leaves out takes its default, marked assumed in the
-    ledger), and ``phases[i].cooling`` does the same for one phase. The merged
+    ledger), and ``phases[i].cooling`` does the same for one phase. ``layout``
+    (DC 14) null removes the deployment-unit layout and an object replaces it
+    whole; it moves the marker only, never the network (no undo step). The merged
     spec passes the create body's checks over every phase; an IT load, PUE,
     critical-share or cooling-plant change rewrites the IT and cooling series
     and the plant on the open project's network
