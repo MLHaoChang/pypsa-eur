@@ -377,9 +377,9 @@ def test_each_engine_refusal_has_its_literal_kind(groups, kind):
 
 
 def test_the_engine_kinds_keep_their_messages():
-    with pytest.raises(CommonCauseError, match="needs two or more distinct members"):
+    with pytest.raises(CommonCauseError, match="needs two or more different elements"):
         cc._check_groups([_G(members=("a",))], _UNITS, {})
-    with pytest.raises(CommonCauseError, match="group g: a named twice"):
+    with pytest.raises(CommonCauseError, match="Members: group “g” names “a” twice"):
         cc._check_groups([_G(members=("a", "b", "a"))], _UNITS, {})
 
 

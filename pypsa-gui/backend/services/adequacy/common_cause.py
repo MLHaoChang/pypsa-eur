@@ -103,24 +103,27 @@ def _check_groups(groups, units_by_name: Mapping, refused: Mapping) -> tuple:
     if len(groups) > MAX_GROUPS:
         raise CommonCauseError(
             "cc_too_many_groups",
-            f"{len(groups)} common-cause groups; at most {MAX_GROUPS}",
+            f"Groups: {len(groups)} given, at most {MAX_GROUPS}.",
         )
-    names: set = set()
+    names: dict = {}
     owner: dict = {}
     for g in groups:
         if not isinstance(g, CommonCauseGroup):
-            raise CommonCauseError("cc_body_invalid", f"not a CommonCauseGroup: {g}")
+            raise CommonCauseError("cc_body_invalid", "Groups: an entry is not a group.")
         # "Gas" and "gas" are one name to a reader (GK B (98)).
         key = g.name.casefold() if isinstance(g.name, str) else g.name
         if key in names:
             raise CommonCauseError(
-                "cc_name_repeated", f"group {g.name}: name used twice"
+                "cc_name_repeated",
+                f"Name: “{names[key]}” and “{g.name}” are one name "
+                "(case is ignored). Give each group its own name.",
             )
-        names.add(key)
+        names[key] = g.name
         if g.kind not in KINDS:
             raise CommonCauseError(
                 "cc_kind_unknown",
-                f"group {g.name}: kind {g.kind} is not one of {KINDS}",
+                f"Kind: group “{g.name}” has “{g.kind}”, which is not "
+                f"one of {', '.join(k.replace('_', ' ') for k in KINDS)}.",
             )
         b = g.beta
         if (
@@ -129,39 +132,44 @@ def _check_groups(groups, units_by_name: Mapping, refused: Mapping) -> tuple:
             or not (math.isfinite(b) and 0.0 <= b < 1.0)
         ):
             raise CommonCauseError(
-                "cc_beta_out_of_range", f"group {g.name}: beta {b} must be in [0, 1)"
+                "cc_beta_out_of_range",
+                f"Beta: group “{g.name}” has {b}. It must be from 0 to below 1.",
             )
         members = tuple(g.members)
         twice = sorted({m for m in members if members.count(m) > 1})
         if twice:
             raise CommonCauseError(
                 "cc_member_repeated",
-                f"group {g.name}: {', '.join(map(str, twice))} named twice",
+                f"Members: group “{g.name}” names "
+                f"{', '.join(f'“{m}”' for m in twice)} twice.",
             )
         if len(members) < 2:
             raise CommonCauseError(
                 "cc_too_few_members",
-                f"group {g.name}: needs two or more distinct members",
+                f"Members: group “{g.name}” needs two or more different elements.",
             )
         for m in members:
             if m in refused:
                 raise CommonCauseError(
-                    "cc_member_refused", f"group {g.name}: {m} {refused[m]}"
+                    "cc_member_refused",
+                    f"Members: “{m}” in group “{g.name}” {refused[m]}.",
                 )
             if m not in units_by_name:
                 raise CommonCauseError(
                     "cc_member_not_in_diagram",
-                    f"group {g.name}: {m} is not in the diagram",
+                    f"Members: “{m}” in group “{g.name}” is not in the diagram.",
                 )
             if float(units_by_name[m].q) >= 1.0:
                 raise CommonCauseError(
                     "cc_member_unknown_reliability",
-                    f"group {g.name}: {m} has unknown reliability (q = 1)",
+                    f"Members: “{m}” in group “{g.name}” has no failure data, "
+                    "so its reliability is unknown.",
                 )
             if m in owner:
                 raise CommonCauseError(
                     "cc_member_in_two_groups",
-                    f"{m} is in groups {owner[m]} and {g.name}; groups must be disjoint",
+                    f"Members: “{m}” is in groups “{owner[m]}” and “{g.name}”. "
+                    "An element belongs to one group only.",
                 )
             owner[m] = g.name
     return groups
@@ -204,8 +212,8 @@ def diagram_root(b) -> tuple:
 
 def standby_members(root) -> dict:
     return {
-        c.name: "is in a standby block, whose chain has no place for a "
-        "shared event or a planned outage yet"
+        c.name: "is in a standby block, which cannot model a shared failure "
+        "or a planned outage yet"
         for sb in rbd._standbys(root)
         for c in rbd.components(sb)
     }
@@ -303,7 +311,7 @@ def mc_inputs(inputs: mc.MCInputs, groups) -> mc.MCInputs:
             )
         by_name[u.name] = u
     refused = {
-        u.name: "has its outages inside p_max_pu: no two-state chain to share"
+        u.name: "has its outages in its availability profile, so it has no failure chain to share"
         for u in units
         if getattr(u, "outages_in_availability", False)
     }

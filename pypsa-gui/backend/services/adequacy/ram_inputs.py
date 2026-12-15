@@ -89,25 +89,25 @@ def parse_groups(raw) -> tuple:
     does not have that shape. Kind and beta values are the engine's to
     judge; here only their types."""
     if not isinstance(raw, list):
-        raise RamInputError("cc_body_invalid", "groups must be a list")
+        raise RamInputError("cc_body_invalid", "Groups: the groups must be a list.")
     if len(raw) > MAX_ENTRIES:
-        raise RamInputError("cc_body_invalid", f"at most {MAX_ENTRIES} entries")
+        raise RamInputError("cc_body_invalid", f"Groups: at most {MAX_ENTRIES} entries.")
     out = []
     for i, g in enumerate(raw, start=1):
         if not isinstance(g, dict) or set(g) != {"name", "kind", "members", "beta"}:
             raise RamInputError(
                 "cc_body_invalid",
-                f"group {i}: needs exactly name, kind, members and beta",
+                f"Groups: group {i} needs exactly a name, a kind, members and a beta.",
             )
         name = _text(g["name"], MAX_NAME)
         if name is None:
             raise RamInputError(
                 "cc_name_invalid",
-                f"group {i}: the name must be 1 to {MAX_NAME} characters",
+                f"Name: group {i} needs a name of 1 to {MAX_NAME} characters.",
             )
         if not isinstance(g["kind"], str):
             raise RamInputError(
-                "cc_kind_unknown", f"group {name}: the kind must be text"
+                "cc_kind_unknown", f"Kind: group “{name}” needs a kind."
             )
         members = g["members"]
         if (
@@ -117,8 +117,8 @@ def parse_groups(raw) -> tuple:
         ):
             raise RamInputError(
                 "cc_members_invalid",
-                f"group {name}: members must be a list of at most {MAX_MEMBERS} "
-                "element names",
+                f"Members: group “{name}” takes a list of at most "
+                f"{MAX_MEMBERS} element names.",
             )
         beta = g["beta"]
         if (
@@ -127,7 +127,7 @@ def parse_groups(raw) -> tuple:
             or not math.isfinite(beta)
         ):
             raise RamInputError(
-                "cc_beta_out_of_range", f"group {name}: beta must be a number"
+                "cc_beta_out_of_range", f"Beta: group “{name}” needs a number."
             )
         out.append(
             CommonCauseGroup(
@@ -392,7 +392,8 @@ def apply_to_fleet(inputs, groups, diagram_names=frozenset()) -> tuple:
         if missing:
             raise common_cause.CommonCauseError(
                 "cc_member_not_in_diagram",
-                f"group {g.name}: {', '.join(missing)} not in the network any more",
+                f"Members: group “{g.name}” names "
+                f"{', '.join(f'“{m}”' for m in missing)}, no longer in the network.",
             )
     applied = tuple(g for g in groups if all(m in names for m in g.members))
     block = {
