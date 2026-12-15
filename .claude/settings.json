@@ -43,7 +43,8 @@
       "mcp__github__actions_run_trigger",
       "Edit(.github/workflows/codeql.yaml)",
       "Bash(cd pypsa-gui/frontend && npm install --save-exact yaml@2.6.1)",
-      "Bash(npm install --save-exact yaml@2.6.1)"
+      "Bash(npm install --save-exact yaml@2.6.1)",
+      "Bash(pip install timezonefinder==9.2.0)"
     ],
     "deny": [
       "mcp__claude-code-remote__create_environment",
