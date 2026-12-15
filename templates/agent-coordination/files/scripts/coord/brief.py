@@ -28,6 +28,9 @@ holds the ``create_session`` arguments as JSON; ``spawn.py <out>`` prints them.
 brief (default: the caller's own id from ``CLAUDE_CODE_REMOTE_SESSION_ID``;
 required when that is unset), so a session never depends on reading
 ``docs/agents/coordinator.md`` while a rotation PR is unmerged.
+``--prs N`` (PRs in the package) and ``--size`` (S/M/L): a package of Size M or
+larger, or with 2+ PRs, is briefed one PR per session. Live-session labels are cut
+at a word boundary, and sessions whose row says done, handed off or rotated are left out.
 ``--model``, ``--title`` and ``--team`` are only echoed back as the
 ``create_session`` arguments to pass.
 """
@@ -62,6 +65,22 @@ def template_blocks(text):
 CAP = 6  # files named per open PR in "Stay out of"
 
 
+LABEL_MAX = 70  # characters of a live-session label in "Stay out of"
+DONE_RE = re.compile(
+    r"\b(done|handed[ -]off|hand-?off|rotated|waiting on owner:\s*archive)\b", re.I
+)
+
+
+def short_label(text, limit=LABEL_MAX):
+    """``text`` cut at a word boundary within ``limit`` characters (never mid-word)."""
+    text = text.strip()
+    if len(text) <= limit:
+        return text
+    cut = text[: limit + 1]
+    head = cut.rsplit(None, 1)[0] if re.search(r"\s", cut) else cut[:limit]
+    return head.rstrip(" ,;:-—·") + " …"
+
+
 def stay_out(prs, session_lines, extra):
     """One line per open PR naming its changed files (first CAP, then "+N"), one line of live session titles."""
     out = []
@@ -71,7 +90,9 @@ def stay_out(prs, session_lines, extra):
         more = f" +{len(files) - CAP}" if len(files) > CAP else ""
         out.append(f"- open PR #{pr}: {top}{more}")
     if session_lines:
-        out.append("- live sessions: " + ", ".join(t[:70] for t in session_lines))
+        out.append(
+            "- live sessions: " + ", ".join(short_label(t) for t in session_lines)
+        )
     if extra:
         out.append(f"- {extra}")
     return "\n".join(out) if out else "none"
@@ -119,6 +140,17 @@ def main(argv=None):
     ap.add_argument(
         "--read", action="append", default=[], help="'path: why', repeatable"
     )
+    ap.add_argument(
+        "--prs",
+        type=int,
+        default=1,
+        help="PRs in the package (default 1)",
+    )
+    ap.add_argument(
+        "--size",
+        default="",
+        help="package size: S, M, L ... (M or larger: one PR per session)",
+    )
     ap.add_argument("--dependencies", default="none")
     ap.add_argument("--review", default="none required")
     ap.add_argument("--stream", default="", help="stream name, e.g. dc")
@@ -159,11 +191,17 @@ def main(argv=None):
         live = [
             l.strip()
             for l in Path(args.sessions).read_text().splitlines()
-            if l.strip() and "archived" not in l.lower()
+            if l.strip() and "archived" not in l.lower() and not DONE_RE.search(l)
         ]
     keys = [k.strip() for k in args.decisions.split(",") if k.strip()]
     if args.sha:
         task += f"\n\nStarts from master at `{args.sha}`."
+    if args.prs >= 2 or args.size.strip().upper()[:1] in {"M", "L", "X"}:
+        of = f" (one of {args.prs})" if args.prs >= 2 else ""
+        task += (
+            f"\n\nOne PR per session: this session covers one PR{of} and ends when it "
+            "merges; hand off to the coordinator with the next PR's plan (steward, Rotation)."
+        )
     values = {
         "Task": task,
         "Owner decisions": ", ".join(f"`{k}`" for k in keys),

@@ -190,7 +190,11 @@ def _slow_python(repo, output=""):
         f'#!/bin/sh\ncase "$*" in *test_costs*) echo "{output}"; sleep 30;; esac\nexit 0\n'
     )
     path.chmod(0o755)
-    return {"PREPUSH_PYTHON": str(path), "PREPUSH_MAPPED_CAP": "1", "PREPUSH_RANDOM_ORDER": "0"}
+    return {
+        "PREPUSH_PYTHON": str(path),
+        "PREPUSH_MAPPED_CAP": "1",
+        "PREPUSH_RANDOM_ORDER": "0",
+    }
 
 
 def test_mapped_tests_hitting_the_cap_are_cut_off_without_failing_the_push(repo):
@@ -261,3 +265,43 @@ def test_a_cut_line_names_the_test_files_it_skipped(repo):
     commit(repo, {"pypsa-gui/backend/services/costs.py": "x = 1\n"})
     r = prepush(repo, env=_slow_python(repo, "..s.  [ 40%]"))
     assert "not finished: tests/test_costs.py" in r.stdout, r.stdout
+
+
+def test_pixi_toml_without_lock_fails_and_with_lock_passes(repo):
+    commit(repo, {"pixi.toml": "[workspace]\n"})
+    r = prepush(repo, env={"PREPUSH_PYTHON": "/nonexistent/python"})
+    assert "FAIL pixi lock (pixi.toml changed without pixi.lock" in r.stdout
+    plan = prepush(repo, "--plan").stdout
+    assert "plan pixi lock" in plan
+    commit(repo, {"pixi.lock": "version: 6\n"})
+    r = prepush(repo, env={"PREPUSH_PYTHON": "/nonexistent/python"})
+    assert "pixi lock" not in r.stdout
+
+
+def test_ruff_comes_from_the_pre_commit_pin_installed_once(repo, tmp_path):
+    (repo / ".pre-commit-config.yaml").write_text(
+        "repos:\n  - repo: https://github.com/astral-sh/ruff-pre-commit\n"
+        "    rev: v9.9.9\n    hooks:\n      - id: ruff\n"
+    )
+    fake = repo / "fakepy"
+    fake.write_text(
+        "#!/bin/bash\n"
+        'echo "$@" >> "$FAKE_PIP_LOG"\n'
+        'tgt=""; while [ $# -gt 0 ]; do [ "$1" = --target ] && tgt=$2; shift; done\n'
+        'mkdir -p "$tgt/bin"; printf "#!/bin/bash\\nexit 0\\n" > "$tgt/bin/ruff"; chmod +x "$tgt/bin/ruff"\n'
+    )
+    fake.chmod(0o755)
+    git(repo, "add", ".")
+    git(repo, "commit", "-qm", "pin")
+    commit(repo, {"pypsa-gui/backend/services/costs.py": "x = 1\n"})
+    cache, pip_log = tmp_path / "cache", tmp_path / "pip.log"
+    env = {
+        "PREPUSH_PYTHON": str(fake),
+        "PREPUSH_RUFF_CACHE": str(cache),
+        "FAKE_PIP_LOG": str(pip_log),
+    }
+    for _ in range(2):
+        r = prepush(repo, env=env)
+        assert "PASS ruff" in r.stdout, r.stdout
+    assert (cache / "9.9.9" / "bin" / "ruff").exists()
+    assert pip_log.read_text().count("ruff==9.9.9") == 1  # installed once

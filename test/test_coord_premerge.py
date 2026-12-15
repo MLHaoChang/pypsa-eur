@@ -590,3 +590,18 @@ def test_quick_checks_green_without_the_test_workflow_checks_blocks(repos):
     assert res.returncode == 1
     assert "not created yet: Changes" in res.stdout
     assert "RESULT: blocked" in res.stdout
+
+
+def test_gk_gated_pr_without_survivors_section_reports_none_and_passes(repos):
+    remote, clone = repos
+    publish_pr(remote, {"gridspine/x.py": "x\n"})
+    res = run(clone)  # the fake gh's PR body has no survivors section
+    assert res.returncode == 0, res.stdout + res.stderr
+    assert "mutants: none reported" in res.stdout
+
+
+def test_ungated_pr_prints_no_mutants_line(repos):
+    remote, clone = repos
+    publish_pr(remote, {"scripts/coord/x.sh": "x\n"})
+    res = run(clone)
+    assert "mutants:" not in res.stdout
