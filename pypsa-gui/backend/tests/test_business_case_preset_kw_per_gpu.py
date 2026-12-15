@@ -437,6 +437,10 @@ def test_p2_a_kept_line_leaves_the_presets_other_inputs_alone():
     }
     assert out["inputs"]["preset"] == new["inputs"]["preset"] is not None
     assert [ln["name"] for ln in out["inputs"]["lines"]][-1] == "Staff"
+    # A config without inputs takes the kept line as its only one.
+    assert P.keep_stated({"inputs": {"lines": [_staff(price=4.0)]}}, {})["inputs"] == {
+        "lines": [_staff(price=4.0)]
+    }
 
 
 def test_p2_the_chat_apply_drops_an_unstated_line_the_preset_lacks(bc, template):
