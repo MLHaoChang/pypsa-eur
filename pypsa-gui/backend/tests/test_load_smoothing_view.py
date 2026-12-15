@@ -392,3 +392,15 @@ def test_the_run_unit_is_the_first_scheduled_one(stored):
     assert V.run_unit(n) == "smooth"
     n.storage_units[S.bess_roles.COLUMN] = ["generation_side"]
     assert V.run_unit(n) is None
+
+
+def test_a_moved_cod_year_reads_stale(stored, monkeypatch):
+    """GK B (98): the basis snapshots are the spec's COD year; moving it reads the run stale."""
+    from datetime import date
+
+    path, n = stored
+    moved = _spec()
+    moved.phases[0].cod = date(2029, 1, 1)
+    monkeypatch.setattr(V, "project_spec", lambda project_dir: moved)
+    out = V.state_view(path, n, RAMP, timezone=None)
+    assert (out["state"], out["reason"]) == ("stale", "inputs_changed")

@@ -364,3 +364,28 @@ def test_an_engine_refusal_is_422_by_name(client, ready, monkeypatch):
     r = client.post(RUN_URL)
     assert r.status_code == 422 and _kind(r) == "load_profile_unbuildable"
     assert "no hour to window" in r.json()["detail"]["message"]
+
+
+def test_a_save_naming_none_while_a_block_exists_is_409(client, project):
+    _put(client, DS.NO_REVISION)
+    before = _marker(project)
+    r = _put(client, DS.NO_REVISION, smoothing={"recovery_s": 50.0})
+    assert r.status_code == 409 and _kind(r) == "dc_hires_settings_changed"
+    assert _marker(project) == before
+
+
+def test_a_run_that_fails_midway_frees_the_lock_for_the_next(client, ready, monkeypatch):
+    """GK B (98): the run lock is released in a finally; a failed run leaves the next one free to run."""
+    from services.solver import load_smoothing_store as S
+
+    _put(client, DS.NO_REVISION)
+    real = S.store_run
+
+    def fail_once(*a, **k):
+        monkeypatch.setattr(S, "store_run", real)
+        raise ValueError("disk said no")
+
+    monkeypatch.setattr(S, "store_run", fail_once)
+    assert client.post(RUN_URL).status_code == 422
+    r = client.post(RUN_URL)
+    assert r.status_code == 200 and r.json()["state"] == "current", r.text
