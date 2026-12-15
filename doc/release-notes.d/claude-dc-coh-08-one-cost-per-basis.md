@@ -1,0 +1,1 @@
+* Fix(pypsa-gui): the System cost build-up and Summary emissions now state their basis in the same words as the total system cost, and the canvas Results overlay turns on after a solve run through the queue or API.

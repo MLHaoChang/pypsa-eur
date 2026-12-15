@@ -441,7 +441,7 @@ it('says a negative total system cost is revenue over cost, never a profit', asy
   expect(card.textContent).not.toMatch(/profit/i)
   // One sign position and one minus for the total in the view (UX 2 (5)): the build-up chart's
   // header reads as the tile does, never "€-4.55 M".
-  expect(screen.getByText('-€4.55 M per year')).toBeTruthy()
+  expect(screen.getByText('-€4.55 M in this solve')).toBeTruthy()
 })
 
 // ── Result states (UX overhaul S2) ──────────────────────────────────────────

@@ -48,7 +48,7 @@ export type AssetState =
   /** Generators: output. */
   | { kind: 'output'; mw: number; cap: number | null }
   /** StorageUnits and Stores: + discharging / − charging; energy in MWh. */
-  | { kind: 'storage'; mw: number; energy: number | null; energyCap: number | null }
+  | { kind: 'storage'; mw: number; energy: number | null; energyCap: number | null; /** Rated power in MW; null when the asset has none (a Store). */ power?: number | null }
   /** Loads: consumption, against the load's peak. */
   | { kind: 'load'; mw: number; peak: number | null }
   /** Conversion Links (electrolyser, heat pump, CHP, …): MW in at bus0. */
@@ -87,7 +87,7 @@ export function visualFor(type: AssetType, state: AssetState, obj: { name: strin
       const verb = state.mw > EPS ? `discharging ${mw(state.mw)}` : state.mw < -EPS ? `charging ${mw(-state.mw)}` : 'idle'
       if (state.energyCap && state.energy != null) {
         const share = clamp01(state.energy / state.energyCap)
-        return { fill: share, fillColor: socColor(share * 100), label: `${name} · ${verb} · ${FILL_WORD[type.id] ?? 'SoC'} ${pct(share)} of ${num(state.energyCap)} MWh` }
+        return { fill: share, fillColor: socColor(share * 100), label: `${name} · ${verb} · ${FILL_WORD[type.id] ?? 'SoC'} ${pct(share)} of ${num(state.energyCap)} MWh${state.power != null ? ` · ${num(state.power)} MW` : ''}` }
       }
       return { label: `${name} · ${verb}${state.energy != null ? ` · ${state.energy.toFixed(1)} MWh stored` : ''}` }
     }

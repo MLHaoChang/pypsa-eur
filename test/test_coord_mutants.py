@@ -259,3 +259,43 @@ def test_interrupt_kills_the_pytest_group(monkeypatch):
     with pytest.raises(KeyboardInterrupt):
         mutants.run_target("t.py", 5, python=sys.executable)
     assert killed and killed[0][0] == 4242
+
+
+def test_budget_stops_cleanly_with_partial_and_flushes_lines(
+    tmp_path, monkeypatch, capsys
+):
+    import time
+
+    git = _repo(tmp_path)
+    git("init", "-q", "-b", "master")
+    (tmp_path / "m.py").write_text("def f(x):\n    return x\n")
+    git("add", ".")
+    git("commit", "-qm", "base")
+    git("checkout", "-qb", "feat")
+    body = "def f(x):\n    if x > 1:\n        return x * 2\n    return x\n"
+    (tmp_path / "m.py").write_text(body)
+    git("add", ".")
+    git("commit", "-qm", "change")
+    monkeypatch.setattr(mutants, "REPO", tmp_path)
+
+    def slow(target, timeout, python=None):
+        time.sleep(0.3)
+        return "FAIL", "t::x"
+
+    monkeypatch.setattr(mutants, "run_target", slow)
+    # status PASS for the baseline is needed: first call passes, later ones fail
+    calls = iter(["PASS"])
+    monkeypatch.setattr(
+        mutants,
+        "run_target",
+        lambda t, to, python=None: time.sleep(0.3) or (next(calls, "FAIL"), "t::x"),
+    )
+    rc = mutants.main(
+        [str(tmp_path / "m.py"), "t.py", "--base", "master", "--budget", "0.2"]
+    )
+    out = capsys.readouterr().out
+    assert rc == 1
+    assert "KILLED" in out
+    assert "partial: 1 of " in out
+    assert (tmp_path / "m.py").read_text() == body
+    assert not (tmp_path / "m.py.mutants.bak").exists()

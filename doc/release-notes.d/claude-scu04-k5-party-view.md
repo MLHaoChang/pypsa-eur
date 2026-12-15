@@ -1,0 +1,1 @@
+* Feat(pypsa-gui): Results > Commercial shows "My view against the counterfactual" for each party on a multi-party site: a party switcher, the party's own lines (with the design, the counterfactual, change) and its NPV change, from the same figures as "NPV by party".

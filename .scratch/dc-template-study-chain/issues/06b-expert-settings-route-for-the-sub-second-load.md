@@ -3,7 +3,7 @@
 
 # 06b Expert settings route for the sub-second load
 
-Status: in-progress
+Status: done
 Review: GK B
 Blocked by: 06-synthetic-sub-second-dc-load.md
 Size: S

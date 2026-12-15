@@ -456,6 +456,15 @@ else
   reasons+=("verdicts: not read")
 fi
 
+# A GK-gated PR lists its mutant survivors (scripts/coord/mutants.py) in the body.
+# Missing is reported, not blocking.
+if [[ -n ${needs_gk:-} ]]; then
+  if ! command -v gh >/dev/null ||
+    ! gh api "repos/$gh_repo/pulls/$pr" --jq .body 2>/dev/null | tr -d '\r' | grep -qiE '^[#* >-]*survivors?\b'; then
+    echo "mutants: none reported"
+  fi
+fi
+
 echo
 echo "== checks"
 # Every check run on the head must be success or skipped. Anything else,

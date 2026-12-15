@@ -88,11 +88,32 @@ run() { # name cmd... (run in $PWD; log tail on failure); cap=<s> before the cal
 }
 backend_env() { PYTHONPATH="$root:$root/$backend" "$@"; }
 
+# --- pixi.lock ----------------------------------------------------------------
+# CI fails on a stale lock: a pixi.toml change needs a pixi.lock change in the same PR.
+# Regenerate it with the "Lock branch" workflow (steward, "pixi.toml changed").
+if grep -qx 'pixi.toml' <<<"$changed" && ! grep -qx 'pixi.lock' <<<"$changed"; then
+  if [ "$plan" = 1 ]; then echo "plan pixi lock: pixi.toml changed without pixi.lock (would FAIL)"
+  else result "pixi lock" FAIL "pixi.toml changed without pixi.lock; run the lock-branch workflow (steward)"; fi
+fi
+
 # --- ruff -----------------------------------------------------------------
+# CI installs the version pinned in .pre-commit-config.yaml (guards.yaml, same sed). Install it
+# once into a cached --target dir and run that binary; PREPUSH_RUFF overrides.
+ruff_pinned() { # prints the binary of the pinned ruff, installing it on first use; non-zero if unavailable
+  local ver dir pip_py
+  ver=$(sed -n '/ruff-pre-commit/,/hooks:/s/^ *rev: v\(.*\)$/\1/p' .pre-commit-config.yaml 2>/dev/null)
+  [ -n "$ver" ] || return 1
+  dir=${PREPUSH_RUFF_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/prepush-ruff}/$ver
+  if [ ! -x "$dir/bin/ruff" ]; then
+    pip_py=$py_bin; [ -x "$pip_py" ] || pip_py=$(command -v python3) || return 1
+    "$pip_py" -m pip install --quiet --disable-pip-version-check --target "$dir" "ruff==$ver" >&2 || return 1
+  fi
+  [ -x "$dir/bin/ruff" ] && echo "$dir/bin/ruff"
+}
 pyfiles=$(grep -E '\.py$' <<<"$changed" || true)
 if [ -n "$pyfiles" ]; then
   if [ "$plan" = 1 ]; then echo "plan ruff: $(tr '\n' ' ' <<<"$pyfiles")"
-  elif ruff_bin=${PREPUSH_RUFF:-$(command -v ruff || echo /root/.venv-pypsa-gui/bin/ruff)}; [ ! -x "$ruff_bin" ]; then
+  elif ruff_bin=${PREPUSH_RUFF:-$(ruff_pinned || command -v ruff || echo /root/.venv-pypsa-gui/bin/ruff)}; [ ! -x "$ruff_bin" ]; then
     missing ruff "ruff ($ruff_bin)"
   else
     bad=""

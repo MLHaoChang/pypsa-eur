@@ -3,13 +3,14 @@
  *  adds every 06 and 07 setting, every window and the downloads. Both read the one run through
  *  `GET .../dc-load/smoothing`. Generate (06b) runs the profile from the stored settings: a primary button while
  *  none is run or the run is out of date, a quiet one beside Expert's downloads. Expert also shows the spec's
- *  workload mix read only. The Expert edits come with the settings form (06b PR2b). */
+ *  workload mix read only, and the load profile settings form (06b PR2b, `LoadSettingsForm`). */
 import { useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { campusApi, type DcLoadSmoothing, type SmoothingWindow } from '../../../api/campusElectrical'
 import { AssumedChip } from '../../../components/AssumedChip'
 import { CHART_HEIGHT, ChartFrame, ChartSourceProvider, directLabel, seriesDash } from '../../../components/charts/chartTheme'
+import { LoadSettingsForm } from './LoadSettingsForm'
 import { PageSection } from '../../../components/PageKit'
 import ResultState from '../../../components/ResultState'
 import { errorKind } from '../../../api/profiles'
@@ -19,7 +20,7 @@ import { nk } from '../../../utils/queryKeys'
 import { CHART_AXIS, CHART_GRID, CHART_TOOLTIP, downloadBlob, yAxisLabel } from '../../results/shared'
 import {
   DOWNLOAD_SCHEDULE, DOWNLOAD_SERIES, GENERATE_AGAIN_LABEL, GENERATE_LABEL, GENERATING_LABEL, GENERATING_STATUS, GUIDED_ROWS,
-  IDLE_NOTE, LOAD_TITLE, NEXT_LABEL, NOT_RUN_REASON, RAMP_LINK, RAMP_UNKNOWN_REASON, RUN_AGAIN_LABEL, RUN_REFUSAL_OTHER,
+  IDLE_NOTE, LOAD_TITLE, REMEDY_EXPERT, REMEDY_GUIDED, RUN_SETTINGS_TITLE, SETTINGS_LINK, SETTINGS_REMEDY_KINDS, NEXT_LABEL, NOT_RUN_REASON, RAMP_LINK, RAMP_UNKNOWN_REASON, RUN_AGAIN_LABEL, RUN_REFUSAL_OTHER,
   RUN_REFUSALS, RUN_WAIT_KINDS, SIGN_NOTE, STALE_REASON, UNAVAILABLE_REASON, WORKLOAD_TITLE, basisText, isAssumedSource,
   rowFigure, settingRows, socBandText, windowLabel, workloadRows, type CurrentSmoothing,
 } from '../loadSmoothingWords'
@@ -62,13 +63,13 @@ export function useGenerate(project: string) {
   }, [waiting]) // eslint-disable-line react-hooks/exhaustive-deps
   const kind = m.isError ? errorKind(m.error) : null
   const refusal = m.isError ? (kind && RUN_REFUSALS[kind]) || RUN_REFUSAL_OTHER : null
-  return { run: () => m.mutate(project), busy: m.isPending, blocked: m.isPending || waiting, refusal }
+  return { run: () => m.mutate(project), busy: m.isPending, blocked: m.isPending || waiting, refusal, remedy: !!kind && SETTINGS_REMEDY_KINDS.has(kind) }
 }
 
 type Gen = ReturnType<typeof useGenerate>
 
 /** The button and its always-mounted status line (rule au): "Generating…" while it runs, else the refusal. */
-function GenerateControl({ gen, label, quiet = false }: { gen: Gen; label: string; quiet?: boolean }) {
+function GenerateControl({ gen, label, quiet = false, expert = false }: { gen: Gen; label: string; quiet?: boolean; expert?: boolean }) {
   const cls = quiet
     ? 'rounded border border-border px-2.5 py-1 text-[11px] text-muted hover:border-accent hover:text-accent disabled:opacity-50'
     : 'self-start rounded bg-accent px-3 py-1.5 text-[12px] font-semibold text-white disabled:opacity-50'
@@ -80,7 +81,11 @@ function GenerateControl({ gen, label, quiet = false }: { gen: Gen; label: strin
       </button>
       <span role="status" data-testid="load-smoothing-generate-status"
         className={`text-[11px] ${!gen.busy && gen.refusal ? 'text-danger' : 'text-muted'}`}>
-        {gen.busy ? GENERATING_STATUS : gen.refusal ?? ''}
+        {gen.busy ? GENERATING_STATUS : gen.refusal ? gen.refusal + (gen.remedy ? (expert ? REMEDY_EXPERT : REMEDY_GUIDED) : '') : ''}
+        {!gen.busy && gen.remedy && !expert && (
+          <>{' '}<button type="button" data-testid="load-smoothing-settings-link" onClick={openSettings}
+            className="text-link underline">{SETTINGS_LINK}</button></>
+        )}
       </span>
     </div>
   )
@@ -92,6 +97,11 @@ function openConnection() {
     if (useUIStore.getState().uiMode === 'guided') openSectionInGuided('connection')
     else openSectionInExpert('connection')
   }, LOAD_TITLE)
+}
+
+/** The settings remedy's link (Guided): Expert's load card, where the form is; Back names this card. */
+function openSettings() {
+  withReturnFrom(() => openSectionInExpert('loads'), LOAD_TITLE)
 }
 
 /** The spec's workload, read only (Expert): GET .../dc-load/hires-settings `workload`; hidden while none. */
@@ -224,7 +234,8 @@ function Current({ project, run, expert, gen }: { project: string; run: CurrentS
       <WindowCharts project={project} run={run} index={index} />
       <Requirements run={run} expert={expert} />
       {expert && (
-        <table data-testid="load-smoothing-settings" className="w-full text-xs">
+        <table data-testid="load-smoothing-settings" aria-label={RUN_SETTINGS_TITLE} className="w-full text-xs">
+          <caption className="pb-1 text-left font-medium text-text">{RUN_SETTINGS_TITLE}</caption>
           <thead><tr className="text-left text-muted"><th className="py-1 font-normal">Setting</th>
             <th className="py-1 text-right font-normal">Value</th></tr></thead>
           <tbody>
@@ -246,7 +257,7 @@ function Current({ project, run, expert, gen }: { project: string; run: CurrentS
           </button>
         )}
         {expert && <WindowDownload project={project} index={index} />}
-        {expert && <GenerateControl gen={gen} label={GENERATE_AGAIN_LABEL} quiet />}
+        {expert && <GenerateControl gen={gen} label={GENERATE_AGAIN_LABEL} quiet expert />}
         <button type="button" data-testid="load-smoothing-next" onClick={goNext}
           className="ml-auto text-[11px] text-link underline">{NEXT_LABEL}</button>
       </div>
@@ -281,7 +292,7 @@ export function LoadSmoothingBlock({ expert = false }: { expert?: boolean }) {
   else if (d.state === 'none') {
     body = (
       <ResultState state="not_run" reason={NOT_RUN_REASON}>
-        <GenerateControl gen={gen} label={GENERATE_LABEL} />
+        <GenerateControl gen={gen} label={GENERATE_LABEL} expert={expert} />
       </ResultState>
     )
   } else if (d.state === 'stale' && d.reason === 'ramp_unknown') {
@@ -294,7 +305,7 @@ export function LoadSmoothingBlock({ expert = false }: { expert?: boolean }) {
   } else if (d.state === 'stale') {
     body = (
       <ResultState state="stale" reason={STALE_REASON}>
-        <GenerateControl gen={gen} label={RUN_AGAIN_LABEL} />
+        <GenerateControl gen={gen} label={RUN_AGAIN_LABEL} expert={expert} />
       </ResultState>
     )
   } else body = <Current project={project} run={d} expert={expert} gen={gen} />
@@ -303,6 +314,7 @@ export function LoadSmoothingBlock({ expert = false }: { expert?: boolean }) {
       className={`flex flex-col gap-2 text-xs${expert ? '' : ' rounded border border-border bg-panel p-4'}`}>
       {!expert && <p className="font-medium text-text">{LOAD_TITLE}</p>}
       {expert && <WorkloadMix project={project} />}
+      {expert && <LoadSettingsForm key={project} project={project} />}
       {body}
     </div>
   )
