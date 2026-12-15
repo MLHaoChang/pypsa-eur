@@ -126,12 +126,15 @@ def _problems(splits, vf=None):
 
 
 def test_a_valid_split_has_no_problems():
-    assert _problems(
-        [
-            {"stream": "bill", "shares": {"landlord": 0.7, "tenant": 0.3}},
-            {"stream": "bill:energy", "shares": {"site": 0.5, "tenant": 0.5}},
-        ]
-    ) == []
+    assert (
+        _problems(
+            [
+                {"stream": "bill", "shares": {"landlord": 0.7, "tenant": 0.3}},
+                {"stream": "bill:energy", "shares": {"site": 0.5, "tenant": 0.5}},
+            ]
+        )
+        == []
+    )
 
 
 @pytest.mark.parametrize(
@@ -190,7 +193,8 @@ def test_a_split_beside_half_a_hub_key_applies_and_is_no_problem(drop):
         frozenset((MEMBERS[0], "hub"))
     }
     assert not any(
-        f.startswith("split_skipped_hub_allocated") for ln in led.periods["_"]
+        f.startswith("split_skipped_hub_allocated")
+        for ln in led.periods["_"]
         for f in ln.flags
     )
 
@@ -495,9 +499,10 @@ def test_a_bill_item_outside_an_item_split_has_no_recharge():
 
     vf = _vf([{"stream": "bill:energy", "shares": {"site": 0.7, "tenant": 0.3}}])
     assert _split_recharges(vf, "demand", "site") == []
-    assert _split_counterfactual(
-        vf, "site", "demand", "energy_import", 1_000.0, "_", 2030
-    ) == []
+    assert (
+        _split_counterfactual(vf, "site", "demand", "energy_import", 1_000.0, "_", 2030)
+        == []
+    )
     assert _split_recharges(vf, "energy", "site") == [("tenant", 0.3)]
 
 
