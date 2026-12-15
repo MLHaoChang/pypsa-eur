@@ -23,6 +23,8 @@ The Expert editors that issue 18 listed beyond the RBD table, built together wit
 
 ## Acceptance
 
+- Chat disposition of `GET /api/results/fmeca/common_cause` and `PUT /api/results/fmeca/common_cause` (route parity `held-by-spec` until the owner rules: UI pointer or a typed tool). Chat does not edit the groups; the not-via-chat entry points to the editor.
+
 - Each sidecar registered in `services/project_contents.py` with `carried_by` decided on purpose; tests that it survives a bundle round trip and Save-As.
 - PUT takes the expected version and answers 409 on a mismatch; 422 with a literal `error_kind` for every validator branch; lock route-gate test per write route; a corrupt or old-schema file reads 422/409 with its own kind, never 500.
 - UX layout as agreed in the issue 18 thread (UX 50): folded sections with counted summaries, "Beta (0 to below 1)", Add disabled at 10 groups with "Up to 10 groups.", ISO dates, an "Overlap" key with the hours as text, the grid scrolling in its own box with the element column fixed, Expert-only.
