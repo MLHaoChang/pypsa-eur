@@ -82,14 +82,18 @@ describe('RevenueModelChoice loading and reading', () => {
   it('shows no choice until the stored lines are in', async () => {
     api.getInputs.mockReturnValue(new Promise(() => {}))
     wrap(<RevenueModelChoice />)
-    expect(await screen.findByTestId('revenue-model-loading')).toBeTruthy()
+    const region = await screen.findByTestId('revenue-model-loading')
+    expect(region.getAttribute('role')).toBe('status')
+    expect(region.getAttribute('aria-busy')).toBe('true')
     expect(screen.queryByTestId('revenue-model-none')).toBeNull()
   })
 
   it('a failed read says so and offers Try again', async () => {
     api.getInputs.mockRejectedValueOnce(new Error('boom'))
     wrap(<RevenueModelChoice />)
-    expect((await screen.findByTestId('revenue-model-read-error')).textContent).toContain('could not be read')
+    const err = await screen.findByTestId('revenue-model-read-error')
+    expect(err.textContent).toContain('could not be read')
+    expect(err.querySelector('[role=alert]')?.querySelector('button')).toBeNull()
     fireEvent.click(screen.getByTestId('revenue-model-reload'))
     expect(await screen.findByTestId('revenue-model-none')).toBeTruthy()
   })

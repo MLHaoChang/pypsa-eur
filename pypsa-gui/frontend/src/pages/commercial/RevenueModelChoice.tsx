@@ -9,6 +9,7 @@ import { businessCaseApi, BusinessCaseRejected, StaleEditError } from '../../api
 import { useUIStore } from '../../store/uiStore'
 import { nk } from '../../utils/queryKeys'
 import { keepStated } from '../results/investment/businessCaseModel'
+import { useDelayedShow } from '../../components/Skeleton'
 import { openSectionInExpert, withReturnFrom } from '../../layout/flowNavigation'
 
 /** Open the business-case line table (Results › Investment) in Expert; Back returns here. */
@@ -16,6 +17,16 @@ export const showBusinessCase = (label?: string) => withReturnFrom(() => {
   openSectionInExpert('results')
   useUIStore.getState().requestResultsTab('investment')
 }, label)
+
+/** The loading state: a polite busy region, its words shown only after the usual delay (no flash). */
+function LoadingLine() {
+  const shown = useDelayedShow()
+  return (
+    <div role="status" aria-busy="true" data-testid="revenue-model-loading" className="text-[11px] text-muted">
+      {shown ? 'Loading how the site earns…' : null}
+    </div>
+  )
+}
 
 type Msg = { tone: 'ok' | 'error'; text: string; finance?: boolean }
 
@@ -47,15 +58,15 @@ export function RevenueModelChoice() {
     return (
       <fieldset className="space-y-2 rounded border border-border p-3" data-testid="revenue-model">
         <legend className="px-1 text-[12px] font-semibold text-text">How does the site earn?</legend>
-        <p role="alert" className="text-[11px] text-danger" data-testid="revenue-model-read-error">
-          The business case could not be read.{' '}
+        <p className="text-[11px] text-danger" data-testid="revenue-model-read-error">
+          <span role="alert">The business case could not be read.</span>{' '}
           <button type="button" data-testid="revenue-model-reload" onClick={() => { void inputs.refetch(); void options.refetch() }}
             className="text-link underline underline-offset-2">Try again</button></p>
       </fieldset>
     )
   }
   if (!options.data || !inputs.data) {
-    return <p className="text-[11px] text-muted" data-testid="revenue-model-loading">Loading how the site earns…</p>
+    return <LoadingLine />
   }
 
   const bc = inputs.data?.status === 'not_set' ? null : inputs.data?.business_case ?? null
