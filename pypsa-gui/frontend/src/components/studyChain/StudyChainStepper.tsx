@@ -58,11 +58,32 @@ export function becauseWords(code: string, label: (stage: string) => string): st
   return 'an input it read has changed'
 }
 
-function outOfDateSentence(row: StageRow, label: (s: string) => string): string {
-  const reasons = [...new Set(row.stale_because.map(c => becauseWords(c, label)))]
-  if (reasons.length === 0) return 'Out of date.'
-  const [last, ...rest] = [...reasons].reverse()
-  return `Out of date: ${rest.length ? `${rest.reverse().join(', ')} and ${last}` : last}.`
+/** An upstream code that names a stage still out of date (not one that was merely run again). */
+function waitingOn(code: string): string | null {
+  const m = /^upstream:([^:]+):(.+)$/.exec(code)
+  return m && m[2] !== 'changed' ? m[1] : null
+}
+
+/** The cause line and, when upstream stages are out of date, the "Waiting on" line. */
+export function outOfDateLines(row: StageRow, label: (s: string) => string): string[] {
+  const causes = [...new Set(row.stale_because.filter(c => waitingOn(c) === null).map(c => becauseWords(c, label)))]
+  const waiting = [...new Set(row.stale_because.map(waitingOn).filter((x): x is string => x !== null).map(label))]
+  const lines: string[] = []
+  if (causes.length === 0) lines.push('Out of date.')
+  else {
+    const [last, ...rest] = [...causes].reverse()
+    lines.push(`Out of date: ${rest.length ? `${rest.reverse().join(', ')} and ${last}` : last}.`)
+  }
+  if (waiting.length) lines.push(`Waiting on: ${waiting.join(', ')}.`)
+  return lines
+}
+
+/** A failed attempt's reason as a sentence; a stored code is put in words, never shown bare. */
+export function failedWords(reason: string): string {
+  const r = reason.trim()
+  if (r.toLowerCase() === 'stopped') return 'Failed: the run was stopped.'
+  if (/^[\w.-]+$/.test(r) && !/[.!?]$/.test(r)) return `Failed: the run ended with “${r.replace(/_/g, ' ')}”.`
+  return `Failed: ${r}${/[.!?]$/.test(r) ? '' : '.'}`
 }
 
 function StagePill({ row }: { row: StageRow }) {
@@ -78,13 +99,12 @@ function StagePill({ row }: { row: StageRow }) {
 }
 
 /** The sentence under a stage that is out of date, failed or unreadable. */
-function stageNote(row: StageRow, label: (s: string) => string): string | null {
-  if (row.status === 'out_of_date') return outOfDateSentence(row, label)
+function stageNote(row: StageRow, label: (s: string) => string): string[] | null {
+  if (row.status === 'out_of_date') return outOfDateLines(row, label)
   if (row.status === 'failed' && row.attempt?.reason) {
-    const r = row.attempt.reason.trim()
-    return `Failed: ${r}${/[.!?]$/.test(r) ? '' : '.'}`
+    return [failedWords(row.attempt.reason)]
   }
-  if (row.status === 'unreadable') return UNREADABLE_SENTENCE
+  if (row.status === 'unreadable') return [UNREADABLE_SENTENCE]
   return null
 }
 
@@ -121,7 +141,7 @@ export default function StudyChainStepper() {
                 <StagePill row={row} />
               </span>
               {note && (
-                <span className="basis-full pl-6 text-[11px] text-muted" data-testid={`stage-${row.stage}-why`}>{note}</span>
+                <span className="basis-full pl-6 text-[11px] text-muted" data-testid={`stage-${row.stage}-why`}>{note.map(l => <span key={l} className="block">{l}</span>)}</span>
               )}
               {row.status === 'done' && view && (view.tab !== CONTROL_CHAPTER || controlInScope) && (
                 <button type="button" data-testid={`stage-${row.stage}-link`}

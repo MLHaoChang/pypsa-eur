@@ -41,6 +41,20 @@ describe('StudyChainStepper', () => {
       .toBe('Out of date: an assumption it read has changed and Inputs and assumptions was run again.')
   })
 
+  it('splits the cause from the stages it waits on', async () => {
+    mount(chain({ ram: 'out_of_date' }, { ram: ['network', 'upstream:load:out_of_date', 'upstream:inputs:out_of_date'] }))
+    const lines = (await screen.findByTestId('stage-ram-why')).querySelectorAll('span')
+    expect([...lines].map(l => l.textContent)).toEqual([
+      'Out of date: the network changed since it ran.', 'Waiting on: Load and load-side BESS, Inputs and assumptions.'])
+  })
+
+  it('puts a stopped attempt in words', async () => {
+    const c = chain({ load: 'failed' })
+    c.stages[1].attempt = { status: 'failed', reason: 'stopped' }
+    mount(c)
+    expect((await screen.findByTestId('stage-load-why')).textContent).toBe('Failed: the run was stopped.')
+  })
+
   it('links a done stage with a view; inputs and time base show the pill only', async () => {
     mount(chain({ inputs: 'done', time_base: 'done', ram: 'done' }), 'expert')
     fireEvent.click(await screen.findByTestId('stage-ram-link'))
