@@ -14,28 +14,37 @@ BASE = "/api/campus-electrical/Router Hub/dc-load/smoothing"
 @pytest.fixture
 def served(monkeypatch):
     import routers.campus_electrical as R
+    from services.adequacy import grid_readiness as G
 
     seen = []
     monkeypatch.setattr(R, "_smoothing_network", lambda proj: "net")
-    monkeypatch.setattr(V, "state_view", lambda d, n, ramp=None: seen.append(("state", n, ramp)) or {"state": "current"})
-    monkeypatch.setattr(V, "window_view", lambda d, n, i, ramp=None: seen.append(("window", i, ramp)) or {"index": i})
-    monkeypatch.setattr(V, "export_csv", lambda d, n, ramp=None: seen.append(("export", ramp)) or "a,b\n1,2\n")
+    monkeypatch.setattr(G, "connection_ramp", lambda project: 3.0)
+    monkeypatch.setattr(V, "state_view", lambda d, n, ramp: seen.append(("state", n, ramp)) or {"state": "current"})
+    monkeypatch.setattr(V, "window_view", lambda d, n, i, ramp: seen.append(("window", i, ramp)) or {"index": i})
+    monkeypatch.setattr(V, "export_csv", lambda d, n, ramp: seen.append(("export", ramp)) or "a,b\n1,2\n")
     return seen
 
 
-def test_each_route_calls_its_view_and_passes_the_ramp(client, hub, served):  # noqa: F811
-    assert client.get(BASE, params={"ramp_mw_per_min": 3}).json() == {"state": "current"}
+def test_each_route_calls_its_view_with_the_servers_ramp(client, hub, served):  # noqa: F811
+    assert client.get(BASE).json() == {"state": "current"}
     assert client.get(f"{BASE}/windows/1").json() == {"index": 1}
     r = client.get(f"{BASE}/export.csv")
     assert r.status_code == 200 and r.text == "a,b\n1,2\n" and r.headers["content-type"].startswith("text/csv")
     assert 'filename="bess-schedule.csv"' in r.headers["content-disposition"]
-    assert served == [("state", "net", 3.0), ("window", 1, None), ("export", None)]
+    assert served == [("state", "net", 3.0), ("window", 1, 3.0), ("export", 3.0)]
 
 
-@pytest.mark.parametrize("ramp", ["0", "-1", "nan", "inf", "x"])
-def test_a_bad_ramp_is_422_before_any_read(client, hub, served, ramp):  # noqa: F811
-    assert client.get(BASE, params={"ramp_mw_per_min": ramp}).status_code == 422
-    assert served == []
+def test_a_ramp_the_caller_sends_is_ignored(client, hub, served):  # noqa: F811
+    client.get(BASE, params={"ramp_mw_per_min": 99})
+    assert served == [("state", "net", 3.0)]
+
+
+def test_a_project_without_a_readable_ramp_passes_none(client, hub, served, monkeypatch):  # noqa: F811
+    from services.adequacy import grid_readiness as G
+
+    monkeypatch.setattr(G, "connection_ramp", lambda project: None)
+    client.get(BASE)
+    assert served == [("state", "net", None)]
 
 
 def test_a_window_index_that_is_not_an_int_is_422(client, hub, served):  # noqa: F811
@@ -57,7 +66,10 @@ def test_a_refusal_carries_a_literal_error_kind(client, hub, monkeypatch, exc, s
     def boom(*a, **k):
         raise exc
 
+    from services.adequacy import grid_readiness as G
+
     monkeypatch.setattr(R, "_smoothing_network", lambda proj: "net")
+    monkeypatch.setattr(G, "connection_ramp", lambda project: 3.0)
     for name in ("window_view", "export_csv"):
         monkeypatch.setattr(V, name, boom)
     for url in (f"{BASE}/windows/-1", f"{BASE}/export.csv"):
@@ -68,7 +80,10 @@ def test_a_refusal_carries_a_literal_error_kind(client, hub, monkeypatch, exc, s
 def test_the_stale_message_is_the_shared_sentence(client, hub, monkeypatch):  # noqa: F811
     import routers.campus_electrical as R
 
+    from services.adequacy import grid_readiness as G
+
     monkeypatch.setattr(R, "_smoothing_network", lambda proj: "net")
+    monkeypatch.setattr(G, "connection_ramp", lambda project: 3.0)
     monkeypatch.setattr(V, "export_csv", lambda *a: (_ for _ in ()).throw(V.RunNotCurrent("stale")))
     assert client.get(f"{BASE}/export.csv").json()["detail"]["message"] == V.STALE_WORDS
 
@@ -87,7 +102,10 @@ def test_another_org_gets_404_on_every_route(client, hub, served, other_org_clie
 def test_a_viewer_reads_all_three(world, as_user, monkeypatch):  # noqa: F811
     import routers.campus_electrical as R
 
+    from services.adequacy import grid_readiness as G
+
     monkeypatch.setattr(R, "_smoothing_network", lambda proj: "net")
+    monkeypatch.setattr(G, "connection_ramp", lambda project: 3.0)
     monkeypatch.setattr(V, "state_view", lambda *a: {"state": "none"})
     monkeypatch.setattr(V, "window_view", lambda *a: {"index": 0})
     monkeypatch.setattr(V, "export_csv", lambda *a: "x\n")

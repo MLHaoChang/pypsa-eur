@@ -57,7 +57,7 @@ import uuid
 from types import SimpleNamespace
 from typing import Literal
 
-from fastapi import APIRouter, Body, Depends, File, Form, HTTPException, Query, UploadFile
+from fastapi import APIRouter, Body, Depends, File, Form, HTTPException, UploadFile
 from fastapi.responses import Response
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.orm import Session as DBSession
@@ -1246,11 +1246,16 @@ def _smoothing_network(proj: AuthorizedProject):
     return ctx.network
 
 
-def _smoothing_call(fn, *args):
+def _smoothing_call(name, proj: AuthorizedProject, db: DBSession, *args):
+    """Run view ``name`` on the open project's network with the connection ramp the server resolves from the
+    project's grid-readiness row (never one the caller sends)."""
+    from services.adequacy.grid_readiness import connection_ramp
     from services.solver import load_smoothing_view as v
 
+    n = _smoothing_network(proj)
+    ramp = connection_ramp(_row(proj, db))
     try:
-        return fn(*args)
+        return getattr(v, name)(proj.directory, n, *args, ramp)
     except v.RunNotCurrent as err:
         words = v.STALE_WORDS if err.state == "stale" else v.NONE_WORDS
         raise HTTPException(409, detail={"error_kind": f"smoothing_run_{err.state}", "message": words,
@@ -1266,35 +1271,26 @@ def _smoothing_call(fn, *args):
 
 
 @router.get("/{name}/dc-load/smoothing")
-def get_dc_load_smoothing(ramp_mw_per_min: float | None = Query(None, gt=0, allow_inf_nan=False),
-                          proj: AuthorizedProject = ProjectAccessDep):
+def get_dc_load_smoothing(proj: AuthorizedProject = ProjectAccessDep, db: DBSession = Depends(get_db)):
     """The stored smoothing run on the project open in the foreground: ``state`` (``none``, ``stale`` or
     ``current``) and, for a current run only, its settings, requirement rows, reconciliation and window list.
-    ``ramp_mw_per_min`` is the connection ramp the caller holds (default: the run's own). Read only, no lock."""
-    from services.solver import load_smoothing_view as v
-
-    n = _smoothing_network(proj)
-    return _smoothing_call(v.state_view, proj.directory, n, ramp_mw_per_min)
+    The run is current only when the connection ramp the server resolves from the project still matches the
+    run's (``ramp_as_run``); without a readable ramp it reads ``stale`` with ``reason`` ``ramp_unknown``.
+    Read only, no lock."""
+    return _smoothing_call("state_view", proj, db)
 
 
 @router.get("/{name}/dc-load/smoothing/windows/{index}")
-def get_dc_load_smoothing_window(index: int, ramp_mw_per_min: float | None = Query(None, gt=0, allow_inf_nan=False),
-                                 proj: AuthorizedProject = ProjectAccessDep):
+def get_dc_load_smoothing_window(index: int, proj: AuthorizedProject = ProjectAccessDep,
+                                 db: DBSession = Depends(get_db)):
     """One window of a current run: load, POC and BESS power, thinned to at most 2000 points. 409 when the
     run is stale or missing; 404 for an index outside the run's windows."""
-    from services.solver import load_smoothing_view as v
-
-    n = _smoothing_network(proj)
-    return _smoothing_call(v.window_view, proj.directory, n, index, ramp_mw_per_min)
+    return _smoothing_call("window_view", proj, db, index)
 
 
 @router.get("/{name}/dc-load/smoothing/export.csv")
-def download_dc_load_smoothing(ramp_mw_per_min: float | None = Query(None, gt=0, allow_inf_nan=False),
-                               proj: AuthorizedProject = ProjectAccessDep):
+def download_dc_load_smoothing(proj: AuthorizedProject = ProjectAccessDep, db: DBSession = Depends(get_db)):
     """The hourly BESS schedule of a current run as CSV. A stale or missing run is refused (409)."""
-    from services.solver import load_smoothing_view as v
-
-    n = _smoothing_network(proj)
-    text = _smoothing_call(v.export_csv, proj.directory, n, ramp_mw_per_min)
+    text = _smoothing_call("export_csv", proj, db)
     return Response(text, media_type="text/csv",
                     headers={"Content-Disposition": content_disposition("bess-schedule.csv")})

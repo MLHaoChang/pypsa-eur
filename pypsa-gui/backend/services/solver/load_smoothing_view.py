@@ -28,8 +28,10 @@ from services.solver import bess_roles
 from services.solver.load_smoothing_store import SCHEDULE_CSV, _read, _root, current_run
 
 MAX_POINTS = 2000
+REASON_CHANGED = "inputs_changed"
+REASON_RAMP_UNKNOWN = "ramp_unknown"
 SERIES = ("load_mw", "poc_mw", "bess_mw", "energy_mwh", "soc_pu")
-EXPORT_HEADER = ("snapshot", "window", "load_mw", "bess_mw", "poc_mw")
+EXPORT_HEADER = ("snapshot", "window", "load_mw", "bess_mw", "poc_mw", "ramp_as_run_mw_per_min")
 _FORMULA_LEAD = ("=", "+", "-", "@", "\t", "\r")
 
 STALE_WORDS = "Out of date: the inputs changed after the last run. Run again to see the figures."
@@ -66,7 +68,8 @@ def project_spec(project_dir) -> DataCentreLoadSpec | None:
         return None
 
 
-def _stored_ramp(project_dir) -> float | None:
+def stored_ramp(project_dir) -> float | None:
+    """The connection ramp (MW/min) the stored run was made for, echoed as ``ramp_as_run``."""
     stored = _read(_root(project_dir) / MANIFEST)
     try:
         ramp = float(stored["ramp_mw_per_min"]) if stored else None
@@ -75,21 +78,23 @@ def _stored_ramp(project_dir) -> float | None:
     return ramp if ramp is not None and math.isfinite(ramp) and ramp > 0 else None
 
 
-def current_manifest(project_dir, n, ramp_mw_per_min: float | None = None):
-    """``(state, manifest)``: the run's manifest only when its state is ``current``. ``ramp_mw_per_min`` is the
-    connection ramp the caller holds; without one, the run's own ramp is the one compared (so a ramp that has
-    since changed reads current until the caller passes it)."""
+def current_manifest(project_dir, n, ramp_mw_per_min: float | None):
+    """``(state, manifest, reason)``; the manifest only when the state is ``current``. ``ramp_mw_per_min`` is the
+    project's connection ramp as the server resolves it (`grid_readiness.connection_ramp`), never the caller's.
+    Without one (no readiness ramp row, or none that can be read) the run is never ``current``: it reads
+    ``stale`` with the reason ``ramp_unknown``; any other moved input reads ``stale`` with ``inputs_changed``."""
     if not (_root(project_dir) / MANIFEST).is_file():
-        return "none", None
+        return "none", None, None
     spec = project_spec(project_dir)
-    ramp = ramp_mw_per_min if ramp_mw_per_min is not None else _stored_ramp(project_dir)
-    if spec is None or ramp is None or n is None:
-        return "stale", None
+    if ramp_mw_per_min is None:
+        return "stale", None, REASON_RAMP_UNKNOWN
+    if spec is None or n is None:
+        return "stale", None, REASON_CHANGED
     for unit in bess_roles.scheduled(n):
-        manifest = current_run(project_dir, n, spec, ramp, unit)
+        manifest = current_run(project_dir, n, spec, ramp_mw_per_min, unit)
         if manifest is not None:
-            return "current", manifest
-    return "stale", None
+            return "current", manifest, None
+    return "stale", None, REASON_CHANGED
 
 
 def _hires_rows(project_dir) -> list[dict]:
@@ -100,12 +105,13 @@ def _hires_rows(project_dir) -> list[dict]:
     return rows
 
 
-def state_view(project_dir, n, ramp_mw_per_min: float | None = None) -> dict:
-    state, manifest = current_manifest(project_dir, n, ramp_mw_per_min)
+def state_view(project_dir, n, ramp_mw_per_min: float | None) -> dict:
+    state, manifest, reason = current_manifest(project_dir, n, ramp_mw_per_min)
     if state == "none":
         return {"state": "none", "message": NONE_WORDS}
     if manifest is None:
-        return {"state": "stale", "message": STALE_WORDS}
+        return {"state": "stale", "reason": reason, "message": STALE_WORDS,
+                "ramp_as_run": stored_ramp(project_dir)}
     rows = _hires_rows(project_dir)
     files = manifest["windows"]
     if len(rows) != len(files):
@@ -124,7 +130,7 @@ def state_view(project_dir, n, ramp_mw_per_min: float | None = None) -> dict:
         "state": "current",
         "digest": manifest["digest"],
         "settings": manifest["settings"],
-        "ramp_mw_per_min": manifest["ramp_mw_per_min"],
+        "ramp_as_run": manifest["ramp_mw_per_min"],
         "cutoff_hz": manifest["cutoff_hz"],
         "soc_band": manifest["soc_band"],
         "soc_source": manifest["soc_source"],
@@ -171,8 +177,8 @@ def thin(cols: dict[str, list[float]], cap: int = MAX_POINTS) -> list[int]:
     return sorted(keep)
 
 
-def window_view(project_dir, n, i: int, ramp_mw_per_min: float | None = None) -> dict:
-    state, manifest = current_manifest(project_dir, n, ramp_mw_per_min)
+def window_view(project_dir, n, i: int, ramp_mw_per_min: float | None) -> dict:
+    state, manifest, _ = current_manifest(project_dir, n, ramp_mw_per_min)
     if manifest is None:
         raise RunNotCurrent(state)
     files = manifest["windows"]
@@ -201,12 +207,13 @@ def safe_cell(text: str) -> str:
     return "'" + text if text.startswith(_FORMULA_LEAD) else text
 
 
-def export_csv(project_dir, n, ramp_mw_per_min: float | None = None) -> str:
-    """The hourly schedule of a current run: ``snapshot, window, load_mw, bess_mw, poc_mw`` (MW, positive BESS
-    power = discharge). A stale or missing run raises `RunNotCurrent`."""
-    state, manifest = current_manifest(project_dir, n, ramp_mw_per_min)
+def export_csv(project_dir, n, ramp_mw_per_min: float | None) -> str:
+    """The hourly schedule of a current run: ``snapshot, window, load_mw, bess_mw, poc_mw, ramp_as_run_mw_per_min`` (MW, positive BESS
+    power = discharge; the last column echoes the ramp the run was made for). A stale or missing run raises `RunNotCurrent`."""
+    state, manifest, _ = current_manifest(project_dir, n, ramp_mw_per_min)
     if manifest is None:
         raise RunNotCurrent(state)
+    ramp_as_run = manifest["ramp_mw_per_min"]
     labels = {r["snapshot"]: str(r["event"]) for r in _hires_rows(project_dir)}
     path = _root(project_dir) / SCHEDULE_CSV
     try:
@@ -219,7 +226,7 @@ def export_csv(project_dir, n, ramp_mw_per_min: float | None = None) -> str:
     for r in src:
         snap = r["snapshot"]
         label = labels.get(snap.replace(" ", "T"), labels.get(snap, ""))
-        w.writerow([snap, safe_cell(label), r["load_mw"], r["bess_mw"], r["poc_mw"]])
+        w.writerow([snap, safe_cell(label), r["load_mw"], r["bess_mw"], r["poc_mw"], ramp_as_run])
     return out.getvalue()
 
 
