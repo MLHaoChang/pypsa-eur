@@ -247,6 +247,13 @@ def test_the_callers_settings_are_what_counts_never_the_runs_copy(tmp_path, hire
     m = json.loads(path.read_text())
     m["settings"]["recovery_s"] = 60.0  # the run's own copy moved, the inputs did not
     path.write_text(json.dumps(m))
+    path6 = tmp_path / "dc_hires" / "manifest.json"
+    m6 = json.loads(
+        path6.read_text()
+    )  # so did the 06 run's own copy of its settings, timezone and cooling
+    m6.update(cooling="plant", timezone="Europe/Berlin")
+    m6["settings"]["seed"] = 6
+    path6.write_text(json.dumps(m6))
     assert S.current_run(tmp_path, n, _spec(), RAMP, "smooth", **CUR)
     moved = {**CUR, "smoothing": SmoothingSettings(recovery_s=60.0)}
     assert S.current_run(tmp_path, n, _spec(), RAMP, "smooth", **moved) is None
