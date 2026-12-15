@@ -74,3 +74,17 @@ describe('SnapshotPicker AC PF convergence badge (AA-12)', () => {
     }
   })
 })
+
+it('enables the Results toggle once a solve run through the queue lands, without switching the canvas on', async () => {
+  vi.mocked(simulationApi.getStatus)
+    .mockResolvedValueOnce({ status: 'idle', condition: null, solve_time: null } as never)
+    .mockResolvedValue({ status: 'completed', condition: 'optimal', solve_time: 1, dispatch: 'fresh' } as never)
+  useUIStore.setState({ resultsOverlayEnabled: false })
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  render(<QueryClientProvider client={qc}><SnapshotPicker /></QueryClientProvider>)
+  await screen.findByText('Run a simulation to enable')
+  const toggle = screen.getByRole('button', { name: /Results/ }) as HTMLButtonElement
+  expect(toggle.disabled).toBe(true)
+  await waitFor(() => expect(toggle.disabled).toBe(false), { timeout: 8000 })
+  expect(useUIStore.getState().resultsOverlayEnabled).toBe(false)
+}, 12000)

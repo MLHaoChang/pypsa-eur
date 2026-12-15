@@ -50,8 +50,8 @@ export default function SnapshotPicker() {
   const { data: status } = useQuery({
     queryKey: nk(currentProject, 'simulationStatus'), queryFn: simulationApi.getStatus,
     staleTime: 5_000,
-    // A solve run through the queue or API never touches this page: read it back, as the dispatch view does.
-    refetchInterval: STATUS_POLL_MS,
+    // A solve run through the queue or API never touches this page: poll only while the toggle is disabled.
+    refetchInterval: (q) => (q.state.data?.condition && q.state.data.solve_time != null ? false : STATUS_POLL_MS),
   })
   // AC PF status — when available, decorate the timestamp with a ✓ / ✗
   // glyph reflecting the current snapshot's convergence so users see
