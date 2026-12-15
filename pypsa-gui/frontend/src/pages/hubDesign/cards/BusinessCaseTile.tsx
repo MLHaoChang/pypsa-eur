@@ -20,10 +20,12 @@ export function BusinessCaseTile() {
   const inputs = useQuery({ queryKey: nk(project, 'results', 'business_case', 'inputs'),
                             queryFn: () => businessCaseApi.getInputs() })
   const study = useQuery({ queryKey: nk(project, 'results', 'business_case'),
-                           queryFn: () => businessCaseApi.getStudy() })
+                           queryFn: () => businessCaseApi.getStudy(),
+                           refetchInterval: q => (q.state.data?.status === 'running' ? 2000 : false) })
   const lines = inputs.data?.status === 'not_set' ? [] : inputs.data?.business_case?.inputs.lines ?? []
   if (lines.length === 0) return null
-  const report = study.data?.status === 'running' ? null : study.data?.report ?? null
+  const running = study.data?.status === 'running'
+  const report = running ? null : study.data?.report ?? null
   // A report the inputs have moved past shows no figure, never a stale NPV (rule ag).
   const outOfDate = !!report && study.data?.staleness?.stale === true
   const figure = (key: string, fmt: typeof SHOW[number][2]) => {
@@ -40,7 +42,9 @@ export function BusinessCaseTile() {
   return (
     <div data-testid="hub-results-business-case" className="flex flex-col gap-1.5 rounded border border-border p-3 text-[12px]">
       <span className="font-semibold text-text">Business case</span>
-      {outOfDate ? (
+      {running ? (
+        <p className="text-muted" data-testid="hub-results-bc-running">Running the business case. Its figures appear here when it finishes.</p>
+      ) : outOfDate ? (
         <p className="text-warn" data-testid="hub-results-bc-stale">{OUT_OF_DATE}</p>
       ) : report && allMissing ? (
         <p className="text-muted" data-testid="hub-results-bc-missing">

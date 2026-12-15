@@ -41,7 +41,22 @@ export function RevenueModelChoice() {
 
   const variants = Object.entries(options.data?.variants ?? {})
   // A template with no revenue model to offer shows nothing (an empty group is a dead end).
-  if (!options.data || variants.length === 0) return null
+  if (options.data && variants.length === 0) return null
+  // Never read "None" before the stored lines are in: wait, or say the read failed and offer a retry.
+  if (inputs.isError || options.isError) {
+    return (
+      <fieldset className="space-y-2 rounded border border-border p-3" data-testid="revenue-model">
+        <legend className="px-1 text-[12px] font-semibold text-text">How does the site earn?</legend>
+        <p role="alert" className="text-[11px] text-danger" data-testid="revenue-model-read-error">
+          The business case could not be read.{' '}
+          <button type="button" data-testid="revenue-model-reload" onClick={() => { void inputs.refetch(); void options.refetch() }}
+            className="text-link underline underline-offset-2">Try again</button></p>
+      </fieldset>
+    )
+  }
+  if (!options.data || !inputs.data) {
+    return <p className="text-[11px] text-muted" data-testid="revenue-model-loading">Loading how the site earns…</p>
+  }
 
   const bc = inputs.data?.status === 'not_set' ? null : inputs.data?.business_case ?? null
   const stamp = bc?.inputs.preset ?? null
@@ -65,7 +80,10 @@ export function RevenueModelChoice() {
         setMsg({ tone: 'ok', text: 'No business case: the site earns nothing in this study.' })
       } else {
         const got = await businessCaseApi.getPreset(id)
-        if (!got.business_case) return
+        if (!got.business_case) {
+          setMsg({ tone: 'error', text: 'Not applied: the preset could not be read. Try again in a moment.' })
+          return
+        }
         const { config, kept } = keepStated(bc, got.business_case)
         await businessCaseApi.putInputs(config, inputs.data.digest)
         setMsg({ tone: 'ok', text: `${options.data.variants[id]} applied.${kept ? ' The values you typed were kept.' : ''}`
