@@ -140,7 +140,7 @@ class StreamSplit(BaseModel):
     def _valid(self) -> "StreamSplit":
         head, sep, item = self.stream.partition(":")
         if head not in SPLIT_STREAMS or (sep and (head != "bill" or not item.strip())):
-            raise ValueError(f"unknown split stream {self.stream!r}: "
+            raise ValueError(f"unknown split stream {self.stream}: "
                              "bill, bill:<item_id>, connection or export_price")
         if not self.shares:
             raise ValueError("a split needs a non-empty shares map")

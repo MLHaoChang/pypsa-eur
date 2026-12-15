@@ -199,24 +199,24 @@ def value_flows_problems(vf: ValueFlowConfig, commercial: CommercialConfig, n) -
     split_seen: list[str] = []
     for sp in vf.splits:
         if sp.stream in split_seen:
-            problems.append(f"stream {sp.stream!r} is split twice")
+            problems.append(f"stream {sp.stream} is split twice")
         split_seen.append(sp.stream)
         _, _, item = sp.stream.partition(":")
         if item and item_ids is not None and item not in item_ids:
-            problems.append(f"split names bill item {item!r}, which the import tariff does "
+            problems.append(f"split names bill item {item}, which the import tariff does "
                             f"not have (items: {item_ids})")
         named: list[str] = []
         for party in sp.shares:
             if not _in(party, ids):
-                problems.append(f"split of {sp.stream!r}: {party!r} is not a participant")
+                problems.append(f"split of {sp.stream}: {party} is not a participant")
             elif _in(party, named):
-                problems.append(f"split of {sp.stream!r}: {party!r} is named twice "
+                problems.append(f"split of {sp.stream}: {party} is named twice "
                                 "(trimmed, case-insensitive)")
             named.append(party)
         if vf.allocation is not None and vf.hub_members:
             # The hub key already splits every shared source (WP3.3a): a board
             # split beside it would book the same bill twice.
-            problems.append(f"split of {sp.stream!r}: the hub allocation key already splits "
+            problems.append(f"split of {sp.stream}: the hub allocation key already splits "
                             "the shared sources; use one or the other")
 
     grouped = commercial.group_contract is not None
