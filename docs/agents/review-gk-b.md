@@ -211,3 +211,14 @@ Rulings recorded by gatekeeper B sessions (B, B2, B3: harness, app backend, inve
 - A delete read-back stamps any entry still present (stat or content), so a recreate or edit between the note and the read reads uncertain, never failed (#2728).
 - A read route that reads a file rewritten in place re-checks its digest after reading the rows and answers 409 `<x>_run_changed` rather than serving mixed runs (#2736).
 - The server decides whether a derived run is current, from all its inputs (the connection ramp included). It never takes that from a caller-supplied query parameter, and a missing input never reads current (#2736 plan).
+
+## Standing rulings (GK B (98), recorded 2026-12-15)
+
+- A stored input that no result reads is not shipped. The consumer lands before or with the editor (DC 18 B/C, #2744 plan).
+- A new key in a payload that a chat dispatcher forwards with `{**out}` is dropped or capped there, and a test larger than the cap pins it (#2744).
+- Generate or run writes no settings implicitly. With nothing stored it runs on defaults flagged assumed, and currency compares the effective settings (06b, #2750).
+- A long run is single-flight per project, released in `finally`. A store that writes data and then a manifest is never interleaved, and a mid-run settings change reads stale through the start snapshot's digest (#2750).
+- A field added to a hashed dataclass or serialised config is left out when empty, so existing hashes and sidecar bytes stay equal to master (#2746).
+- A read-back compares stored values within the validator's tolerance, never the rounded display cell (#2746).
+- An edit to a field the request did not send reads uncertain (another writer), never partial or failed (#2748; extends GK B (97)'s fifth ruling).
+- A preset re-apply keeps a stated line even when the preset no longer offers that row (P2, #2749).
