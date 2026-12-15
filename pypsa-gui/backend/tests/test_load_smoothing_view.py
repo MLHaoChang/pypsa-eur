@@ -411,3 +411,17 @@ def test_a_07_run_whose_06_manifest_is_gone_reads_stale(stored):
     (path / "dc_hires" / "manifest.json").unlink()
     out = V.state_view(path, n, RAMP, timezone=None)
     assert (out["state"], out["reason"]) == ("stale", "inputs_changed")
+
+
+def test_an_unreadable_cooling_plant_is_refused_by_name(stored, monkeypatch):
+    """Review: as `current_run` does (GK A S2-4), never read as stale."""
+    from services.dc_cooling_plant import CoolingPlantUnreadable
+
+    path, n = stored
+
+    def unreadable(*a, **k):
+        raise CoolingPlantUnreadable("plant", "cooling")
+
+    monkeypatch.setattr(V, "inputs_digest", unreadable)
+    with pytest.raises(CoolingPlantUnreadable):
+        V.state_view(path, n, RAMP, timezone=None)

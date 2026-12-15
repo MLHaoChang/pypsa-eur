@@ -1258,7 +1258,12 @@ def _quiet_read(ctx, read):
         epoch = study_chain._quiet(ctx)
         if epoch is None:
             continue
-        out = read(ctx.network, commercial_timezone(ctx))
+        try:
+            out = read(ctx.network, commercial_timezone(ctx))
+        except Exception:
+            if study_chain._quiet(ctx) == epoch:
+                raise  # the network held still: the refusal is the read's own
+            continue  # a write landed mid-read: what was raised may be a half-changed network's
         if study_chain._quiet(ctx) == epoch:
             return out
     raise HTTPException(409, detail={"error_kind": "network_busy",
@@ -1410,11 +1415,12 @@ def run_dc_hires(
     user: User | None = Depends(optional_user),
 ):
     """Generate the load profile: the sub-second windows (DC 06) from the stored settings, then the smoothing
-    run (DC 07) for the first load-side BESS, both stored under ``<project>/dc_hires/``; answers the
-    ``state_view``. With no settings stored, the defaults with seed 1 are stored first, marked assumed.
+    run (DC 07) for the first load-side BESS, both stored under ``<project>/dc_hires/``; answers the run's
+    ``digest`` and ``view`` (the ``state_view``, or null when it cannot be read just now). With no settings stored, the defaults with seed 1 are stored first, marked assumed.
     Every input is read once, before anything is written. Refusals, in order, each writing nothing: 423 locked;
     409 ``study_running``, ``project_not_open``, ``smoothing_ramp_unknown``, ``smoothing_no_scheduled_bess``,
-    ``dc_load_spec_missing``, ``load_profile_run_in_progress``, ``network_busy``, ``dc_hires_settings_busy``;
+    ``dc_load_spec_missing``, ``load_profile_run_in_progress``, ``network_busy``, ``dc_hires_settings_busy``,
+    ``dc_hires_settings_stored_invalid`` (a stored block that no longer validates is kept, never defaulted);
     422 ``load_profile_unbuildable`` when the engine refuses the inputs."""
     from services import dc_hires_settings
     from services.adequacy.grid_readiness import connection_ramp
@@ -1450,12 +1456,24 @@ def run_dc_hires(
                 _hires_refuse(409, "dc_hires_settings_busy", "The project settings are being saved. Try again.")
             except dc_hires_settings.SettingsUnreadable:
                 _hires_refuse(409, "dc_load_spec_missing", "This project has no data-centre load to generate.")
+            except dc_hires_settings.StoredSettingsInvalid:
+                _hires_refuse(409, "dc_hires_settings_stored_invalid",
+                              "The stored load profile settings are no longer valid. Fix them in Expert, then "
+                              "generate the load profile.")
             try:
-                R.generate_and_store(proj.directory, spec, load, smoothing,
-                                     ramp_mw_per_min=ramp, timezone=timezone, unit=params)
+                digest = R.generate_and_store(proj.directory, spec, load, smoothing,
+                                              ramp_mw_per_min=ramp, timezone=timezone, unit=params)
             except ValueError as err:
                 _hires_refuse(422, "load_profile_unbuildable", f"The load profile cannot be made: {err}")
     except R.RunInProgress:
         _hires_refuse(409, "load_profile_run_in_progress",
                       "The load profile is already being generated. Wait for it to finish.")
-    return _smoothing_call("state_view", proj, db)
+    # The run is stored: a read that cannot be made now (a write in flight, the project closed, a newer run)
+    # never turns a stored run into a failure. ``view`` is null then, and the card reads the state again.
+    try:
+        view = _smoothing_call("state_view", proj, db)
+    except HTTPException as err:
+        if err.status_code != 409:
+            raise
+        view = None
+    return {"digest": digest, "view": view}

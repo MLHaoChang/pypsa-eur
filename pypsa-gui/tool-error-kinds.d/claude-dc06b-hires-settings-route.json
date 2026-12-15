@@ -1,10 +1,40 @@
-{"kinds": {
- "dc_hires_settings_invalid": {"surface": "inline", "why": "PUT .../dc-load/hires-settings refuses a sub-second load or smoothing setting that is missing (the seed), unknown or out of its bounds, naming the field; nothing is stored."},
- "dc_hires_settings_changed": {"surface": "inline", "why": "PUT .../dc-load/hires-settings refuses a save made against settings changed since they were read; the editor reloads them and saves again."},
- "dc_hires_settings_busy": {"surface": "inline", "why": "The project's template marker stayed locked while the sub-second load settings were saved or a Generate stored its defaults; nothing changed, try again."},
- "dc_load_spec_missing": {"surface": "inline", "why": "The project has no data-centre load spec, so there is no load profile to set or generate."},
- "smoothing_ramp_unknown": {"surface": "inline", "why": "Generate the load profile refuses while the connection ramp limit cannot be read; set it in Connection first. Nothing is written."},
- "smoothing_no_scheduled_bess": {"surface": "inline", "why": "Generate the load profile refuses a network with no load-side battery to smooth the load. Nothing is written."},
- "load_profile_run_in_progress": {"surface": "inline", "why": "A load profile is already being generated for this project; the second request is refused, not queued."},
- "load_profile_unbuildable": {"surface": "inline", "why": "The sub-second load or smoothing engine refused the project's inputs, with its reason; nothing new reads current."}
-}}
+{
+ "kinds": {
+  "dc_hires_settings_invalid": {
+   "surface": "inline",
+   "why": "PUT .../dc-load/hires-settings refuses a sub-second load or smoothing setting that is missing (the seed), unknown or out of its bounds, naming the field; nothing is stored."
+  },
+  "dc_hires_settings_changed": {
+   "surface": "inline",
+   "why": "PUT .../dc-load/hires-settings refuses a save made against settings changed since they were read; the editor reloads them and saves again."
+  },
+  "dc_hires_settings_busy": {
+   "surface": "inline",
+   "why": "The project's template marker stayed locked while the sub-second load settings were saved or a Generate stored its defaults; nothing changed, try again."
+  },
+  "dc_load_spec_missing": {
+   "surface": "inline",
+   "why": "The project has no data-centre load spec, so there is no load profile to set or generate."
+  },
+  "smoothing_ramp_unknown": {
+   "surface": "inline",
+   "why": "Generate the load profile refuses while the connection ramp limit cannot be read; set it in Connection first. Nothing is written."
+  },
+  "smoothing_no_scheduled_bess": {
+   "surface": "inline",
+   "why": "Generate the load profile refuses a network with no load-side battery to smooth the load. Nothing is written."
+  },
+  "load_profile_run_in_progress": {
+   "surface": "inline",
+   "why": "A load profile is already being generated for this project; the second request is refused, not queued."
+  },
+  "load_profile_unbuildable": {
+   "surface": "inline",
+   "why": "The sub-second load or smoothing engine refused the project's inputs, with its reason; nothing new reads current."
+  },
+  "dc_hires_settings_stored_invalid": {
+   "surface": "inline",
+   "why": "Generate the load profile refuses while the project's stored sub-second settings no longer validate; they are kept, never replaced by defaults. Fix them in Expert first."
+  }
+ }
+}

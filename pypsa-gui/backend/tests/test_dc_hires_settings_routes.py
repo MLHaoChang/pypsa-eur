@@ -308,7 +308,7 @@ def test_generate_with_nothing_stored_writes_seed_1_assumed_and_reads_current(
     path, _ = ready
     r = client.post(RUN_URL)
     assert r.status_code == 200, r.text
-    assert r.json()["state"] == "current"
+    assert r.json()["view"]["state"] == "current"
     stored = _marker(path)["dc_hires"]
     assert stored["assumed"] is True and stored["load"]["seed"] == 1
     out = client.get(SETTINGS).json()
@@ -328,12 +328,12 @@ def test_generate_with_nothing_stored_writes_seed_1_assumed_and_reads_current(
 def test_generate_uses_the_stored_settings_and_a_moved_one_reads_stale(client, ready):
     path, _ = ready
     rev = _put(client, DS.NO_REVISION).json()["revision"]
-    assert client.post(RUN_URL).json()["state"] == "current"
+    assert client.post(RUN_URL).json()["view"]["state"] == "current"
     hires = json.loads((path / "dc_hires" / "manifest.json").read_text())
     assert hires["settings"] == HS.model_dump(mode="json")
     rev = _put(client, rev, smoothing={"recovery_s": 120.0}).json()["revision"]
     assert _state(client)["state"] == "stale"
-    assert client.post(RUN_URL).json()["state"] == "current"
+    assert client.post(RUN_URL).json()["view"]["state"] == "current"
 
 
 def test_a_save_that_lands_mid_run_reads_the_new_run_stale(client, ready, monkeypatch):
@@ -351,8 +351,8 @@ def test_a_save_that_lands_mid_run_reads_the_new_run_stale(client, ready, monkey
 
     monkeypatch.setattr(S, "store_run", store_after_a_save)
     r = client.post(RUN_URL)
-    assert r.status_code == 200 and r.json()["state"] == "stale"
-    assert r.json()["reason"] == "inputs_changed"
+    assert r.status_code == 200 and r.json()["view"]["state"] == "stale"
+    assert r.json()["view"]["reason"] == "inputs_changed"
 
 
 def test_an_engine_refusal_is_422_by_name(client, ready, monkeypatch):
@@ -374,7 +374,9 @@ def test_a_save_naming_none_while_a_block_exists_is_409(client, project):
     assert _marker(project) == before
 
 
-def test_a_run_that_fails_midway_frees_the_lock_for_the_next(client, ready, monkeypatch):
+def test_a_run_that_fails_midway_frees_the_lock_for_the_next(
+    client, ready, monkeypatch
+):
     """GK B (98): the run lock is released in a finally; a failed run leaves the next one free to run."""
     from services.solver import load_smoothing_store as S
 
@@ -388,4 +390,42 @@ def test_a_run_that_fails_midway_frees_the_lock_for_the_next(client, ready, monk
     monkeypatch.setattr(S, "store_run", fail_once)
     assert client.post(RUN_URL).status_code == 422
     r = client.post(RUN_URL)
-    assert r.status_code == 200 and r.json()["state"] == "current", r.text
+    assert r.status_code == 200 and r.json()["view"]["state"] == "current", r.text
+
+
+def test_a_stored_block_that_no_longer_validates_is_kept_and_refused(client, ready):
+    """Review: Generate never replaces the user's settings with defaults behind their back."""
+    path, _ = ready
+    meta = _marker(path)
+    meta["dc_hires"] = {
+        "load": {"seed": 3, "resolution_s": 7},
+        "smoothing": {},
+        "assumed": False,
+    }
+    own_path(path).write_text(json.dumps(meta))
+    r = client.post(RUN_URL)
+    assert r.status_code == 409 and _kind(r) == "dc_hires_settings_stored_invalid"
+    assert _marker(path) == meta and not (path / "dc_hires").exists()
+
+
+def test_a_stored_run_whose_state_cannot_be_read_now_is_still_a_200(
+    client, ready, monkeypatch
+):
+    """Review: a busy network after the store answers the digest with view null, never a failure."""
+    import routers.campus_electrical as R
+
+    _put(client, DS.NO_REVISION)
+    real = R._smoothing_call
+
+    def busy(*a, **k):
+        raise HTTPException(409, detail={"error_kind": "network_busy", "message": "x"})
+
+    monkeypatch.setattr(R, "_smoothing_call", busy)
+    r = client.post(RUN_URL)
+    assert (
+        r.status_code == 200
+        and r.json()["view"] is None
+        and len(r.json()["digest"]) == 64
+    )
+    monkeypatch.setattr(R, "_smoothing_call", real)
+    assert _state(client)["state"] == "current"

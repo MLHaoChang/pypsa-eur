@@ -28,6 +28,10 @@ class SettingsChanged(Exception):
     """The stored settings are not the revision the editor read."""
 
 
+class StoredSettingsInvalid(Exception):
+    """The stored block does not validate against the current models; it is kept for the user to fix."""
+
+
 class SettingsUnreadable(Exception):
     """The project has no template marker to store settings in."""
 
@@ -107,8 +111,9 @@ def save(
 
 
 def ensure(project_dir) -> tuple[HiresLoadSettings, SmoothingSettings]:
-    """The stored settings; with none stored (or none that validate), the defaults with seed 1, written with
-    ``assumed`` true under the same lock. Never written without the flag."""
+    """The stored settings; with none stored, the defaults with seed 1, written with ``assumed`` true under the
+    same lock (never without the flag). A stored block that no longer validates is `StoredSettingsInvalid`,
+    never overwritten: the user's settings are not replaced by defaults behind their back."""
     out = {}
 
     def mutate(old):
@@ -116,6 +121,8 @@ def ensure(project_dir) -> tuple[HiresLoadSettings, SmoothingSettings]:
         if parsed is not None:
             out["settings"] = parsed
             return None
+        if old is not None:
+            raise StoredSettingsInvalid(KEY)
         load, smoothing = HiresLoadSettings(seed=ASSUMED_SEED), SmoothingSettings()
         out["settings"] = (load, smoothing)
         return _encode(load, smoothing, True)

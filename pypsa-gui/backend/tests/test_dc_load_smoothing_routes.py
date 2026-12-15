@@ -168,3 +168,33 @@ def test_an_epoch_that_moves_during_the_read_is_read_again(client, hub, served, 
     _open(monkeypatch, epochs=[2, 4, 4, 4])
     assert client.get(BASE).json() == {"state": "current"}
     assert served == [("state", "net", 3.0), ("state", "net", 3.0)]
+
+
+def test_a_read_that_raises_while_a_write_lands_is_retried(client, hub, monkeypatch):
+    """Review: an exception from a half-changed network is retried, not served."""
+    from services.adequacy import grid_readiness as G
+
+    _open(monkeypatch, epochs=[2, 4, 4, 4])
+    monkeypatch.setattr(G, "connection_ramp", lambda project: 3.0)
+    calls = []
+
+    def flaky(*a, **k):
+        calls.append(1)
+        if len(calls) == 1:
+            raise KeyError("smooth")
+        return {"state": "current"}
+
+    monkeypatch.setattr(V, "state_view", flaky)
+    assert client.get(BASE).json() == {"state": "current"} and len(calls) == 2
+
+
+def test_a_read_that_raises_on_a_still_network_is_its_own_refusal(client, hub, monkeypatch):
+    from services.adequacy import grid_readiness as G
+
+    _open(monkeypatch)
+    monkeypatch.setattr(G, "connection_ramp", lambda project: 3.0)
+    monkeypatch.setattr(
+        V, "state_view", lambda *a, **k: (_ for _ in ()).throw(V.RunNotCurrent("none"))
+    )
+    r = client.get(BASE)
+    assert r.status_code == 409 and r.json()["detail"]["error_kind"] == "smoothing_run_none"

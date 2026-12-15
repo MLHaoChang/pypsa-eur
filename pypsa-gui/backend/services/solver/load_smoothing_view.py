@@ -25,6 +25,7 @@ import pathlib
 from models.flex_archetypes import DataCentreLoadSpec
 from services import dc_hires_settings
 from services.dc_hires_load import HIRES_DIR, MANIFEST, inputs_digest, load_windows
+from services.dc_cooling_plant import CoolingPlantUnreadable
 from services.solver import bess_roles
 from services.solver.load_smoothing_store import SCHEDULE_CSV, _read, _root, current_run
 
@@ -111,7 +112,10 @@ def current_manifest(project_dir, n, ramp_mw_per_min: float | None, *, timezone:
         return "stale", None, REASON_CHANGED
     load, smoothing = settings
     try:
-        digest = inputs_digest(spec, load, timezone=timezone, cooling=hires.get("cooling"))
+        # cooling=None: the identity the Generate path uses (the settings' lag), never the run's own copy.
+        digest = inputs_digest(spec, load, timezone=timezone, cooling=None)
+    except CoolingPlantUnreadable:
+        raise  # refused by name, as `current_run` does (GK A S2-4)
     except (TypeError, ValueError):
         return "stale", None, REASON_CHANGED
     if load_windows(project_dir, digest) is None:

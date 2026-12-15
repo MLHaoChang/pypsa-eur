@@ -1524,9 +1524,9 @@ export const campusApi = {
     client.put<DcHiresSettings>(`${base(project)}/dc-load/hires-settings`, body, quiet).then(r => r.data),
 
   /** Generate the load profile (the 06 windows, then the smoothing run) from the stored settings; answers the
-   *  smoothing state. */
+   *  run's digest and the smoothing state (`view` null when it cannot be read just now: read it again). */
   runDcHires: (project: string) =>
-    client.post<DcLoadSmoothing>(`${base(project)}/dc-load/hires-run`, undefined, quiet).then(r => r.data),
+    client.post<{ digest: string; view: DcLoadSmoothing | null }>(`${base(project)}/dc-load/hires-run`, undefined, quiet).then(r => r.data),
 
   /** Size, prove and price the stored backup mode. Read only. */
   assessDcBackup: (project: string) =>
