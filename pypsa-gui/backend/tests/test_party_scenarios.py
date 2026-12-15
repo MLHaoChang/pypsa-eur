@@ -30,11 +30,9 @@ def _run(name, *, reasons=(), report=None, stale=False):
 
 
 def test_rows_read_each_scenarios_own_report_and_say_why_when_there_is_no_figure():
-    tenant = lambda npv, reason=None: {
-        "participant": "Tenant",
-        "npv": npv,
-        "reason": reason,
-    }  # noqa: E731
+    def tenant(npv, reason=None):
+        return {"participant": "Tenant", "npv": npv, "reason": reason}
+
     scen = Scenarios(
         runs=[
             _run("a", report=_report(tenant(2_900_000.0))),
