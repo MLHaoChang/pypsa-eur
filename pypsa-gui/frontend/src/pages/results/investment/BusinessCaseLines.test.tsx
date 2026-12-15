@@ -154,6 +154,17 @@ describe('refusals sit on their row and column (G9)', () => {
     expect(screen.queryByTestId('bc-case-refusals')).toBeNull()
     expect(screen.getByLabelText('kW per GPU').getAttribute('aria-invalid')).toBe('true')
   })
+  it('asks kW per GPU for a line reading GPUs added, beside a typed GPU-hour line', async () => {
+    const typedGpu: LineItem = { name: 'GPU hours', kind: 'revenue', category: 'compute', unit: 'GPU_h',
+      quantity_source: 'typed', quantity: 1000, escalation: 'opex' }
+    const hw: LineItem = { ...CAPEX, name: 'IT hardware', unit: 'unit', quantity_source: 'linked:gpus_added@1' }
+    mount(config(typedGpu, hw))
+    expect(await screen.findByLabelText('kW per GPU')).toBeTruthy()
+    cleanup()
+    mount(config(typedGpu, CAPEX))
+    await screen.findByLabelText('Unit, GPU hours')
+    expect(screen.queryByLabelText('kW per GPU')).toBeNull()
+  })
   it('asks no kW per GPU without a linked GPU-hour line', async () => {
     mount(config(H2, CAPEX))
     await screen.findByLabelText('Unit, H2 sales')
@@ -266,15 +277,24 @@ describe('preset, add, save', () => {
     mount(config(CAPEX))
     fireEvent.click(await screen.findByRole('button', { name: 'Apply preset' }))
     expect(screen.getByTestId('bc-preset-confirm').textContent).toMatch(
-      /^Replace the 1 line with the preset\? It fills empty and assumed values\. Values you typed stay on lines that match the preset's\. Other lines are replaced or removed\./)
+      /^Replace the 1 line with the preset\? It fills empty and assumed values\. Values you typed stay on lines that match the preset's, and a line the preset lacks stays if you\s+typed a value in it\. Other lines are replaced or removed\./)
     expect(api.getPreset).not.toHaveBeenCalled()
   })
   it('adds an offered row with a unique name, and a blank line', async () => {
-    mount(config({ ...CAPEX, name: 'Staff', kind: 'opex', category: 'staff', unit: 'unit', assumed: {} }))
+    mount(config(CAPEX), { offered_rows: [{ ...OPTS.offered_rows[0], label: 'Staff costs' }] })
     fireEvent.change(await screen.findByTestId('bc-add'), { target: { value: '0' } })
-    expect(screen.getByLabelText('Unit, Staff 2')).toBeTruthy()
+    expect(screen.getByLabelText('Unit, Staff')).toBeTruthy()
     fireEvent.change(screen.getByTestId('bc-add'), { target: { value: 'blank:revenue' } })
     expect((screen.getByLabelText('Category, New line 1') as HTMLSelectElement).value).toBe('product_sale')
+  })
+  it('does not offer again an offered row already among the lines (a kept Staff line)', async () => {
+    mount(config({ ...CAPEX, name: 'Staff', kind: 'opex', category: 'staff', unit: 'unit', assumed: {} }))
+    const add = await screen.findByTestId('bc-add')
+    const staff = within(add).getByRole('option', { name: 'Staff (already a line)' }) as HTMLOptionElement
+    expect(staff.disabled).toBe(true)
+    fireEvent.change(add, { target: { value: '0' } })
+    expect(screen.queryByLabelText('Unit, Staff 2')).toBeNull()
+    expect(screen.getAllByLabelText(/^Unit, /)).toHaveLength(1)
   })
   it('the preset needs the finance inputs: the refusal links to them', async () => {
     mount(null)

@@ -378,7 +378,9 @@ export default function BusinessCaseLines() {
   const vf = draft?.inputs.volume_factor_by_year ?? {}
   // kW per GPU (C#19): the run parameter a GPU-hour line linked to the model's energy needs
   // (`kw_per_gpu_missing` otherwise); asked here, beside the lines that need it.
-  const needsKwPerGpu = (draft?.inputs.lines ?? []).some(l => l.unit === 'GPU_h' && sourceKind(l.quantity_source) === 'linked')
+  // A line reading GPUs added (`linked:gpus_added@<n>`) needs it too, as the chat's `to_ask` does.
+  const needsKwPerGpu = (draft?.inputs.lines ?? []).some(l => (l.unit === 'GPU_h' && sourceKind(l.quantity_source) === 'linked')
+    || l.quantity_source.startsWith('linked:gpus_added@'))
   const setKwPerGpu = (v: number | null) => {
     // The user's value is stated: a preset's assumed record goes (C#19, P3).
     // (Only a changed value: as the chat's edit, so both paths agree.)
@@ -471,7 +473,7 @@ export default function BusinessCaseLines() {
       setLines([...lines, blankLine(value.slice(6) as LineKind, names, opts)])
     } else {
       const row = opts?.offered_rows[Number(value)]
-      if (!row) return
+      if (!row || names.includes(row.label)) return
       const line = structuredClone(row.line)
       line.name = uniqueName(line.name, names)
       setLines([...lines, line])
@@ -525,7 +527,11 @@ export default function BusinessCaseLines() {
             <option value="">Add line…</option>
             {(opts?.offered_rows.length ?? 0) > 0 && (
               <optgroup label="Offered for this template">
-                {opts!.offered_rows.map((r, k) => <option key={k} value={String(k)}>{r.label}</option>)}
+                {/* An offered row already among the lines is not offered again (a kept Staff line, GK B P2). */}
+                {opts!.offered_rows.map((r, k) => (
+                  <option key={k} value={String(k)} disabled={names.includes(r.label)}>
+                    {names.includes(r.label) ? `${r.label} (already a line)` : r.label}</option>
+                ))}
               </optgroup>
             )}
             <optgroup label="Blank line">
@@ -541,7 +547,8 @@ export default function BusinessCaseLines() {
       {confirmPreset && (
         <div role="alert" className="text-warn flex flex-wrap gap-2 items-center" data-testid="bc-preset-confirm">
           Replace the {lines.length} line{lines.length === 1 ? '' : 's'} with the preset? It fills empty and assumed
-          values. Values you typed stay on lines that match the preset's. Other lines are replaced or removed.
+          values. Values you typed stay on lines that match the preset's, and a line the preset lacks stays if you
+          typed a value in it. Other lines are replaced or removed.
           <button type="button" className={ACTION} onClick={() => { void applyPreset() }}>Replace</button>
           <button type="button" className={ACTION} onClick={() => setConfirmPreset(false)}>Cancel</button>
         </div>

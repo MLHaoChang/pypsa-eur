@@ -306,25 +306,32 @@ export interface PresetCase {
 const STATED: [('price' | 'quantity'), ('price_by_year' | 'quantity_by_year')][] =
   [['price', 'price_by_year'], ['quantity', 'quantity_by_year']]
 
+/** The line holds a value in `col` (or its per-year cells) that is not assumed. */
+function isStated(line: LineItem, col: 'price' | 'quantity', byYear: 'price_by_year' | 'quantity_by_year'): boolean {
+  if (line.assumed && col in line.assumed) return false
+  return line[col] != null || Object.keys(line[byYear] ?? {}).length > 0
+}
+
 /** The one rule over values the case already holds, as the backend's `presets.keep_stated` (GK B P2 on
  *  C#19): the preset fills what is empty or assumed; a value the user stated stays. A preset line whose
  *  name, kind, unit and quantity source match a line of `old` keeps that line's stated price (with its
- *  money year and per-year cells) and stated quantity (with its per-year cells). A stated kW per GPU
- *  stays; an assumed or empty one takes the preset's, and a preset with none leaves the old one. Only
- *  the lines, the preset stamp and kW per GPU move; every other case-level value stays. `kept` counts the
- *  stated values that stayed where the preset had its own. */
+ *  money year and per-year cells) and stated quantity (with its per-year cells). An old line whose name
+ *  the preset lacks stays unchanged, after the preset's lines in its old order, when it holds a stated
+ *  value; one with nothing stated is dropped. A stated kW per GPU stays; an assumed or empty one takes
+ *  the preset's, and a preset with none leaves the old one. Only the lines, the preset stamp and kW per
+ *  GPU move; every other case-level value stays. `kept` counts the stated values that stayed where the
+ *  preset had its own, and each stated column of an old line the preset lacks. */
 export function keepStated(old: BusinessCaseConfig | null, preset: PresetCase): { config: BusinessCaseConfig; kept: number } {
   let kept = 0
   const before = new Map((old?.inputs.lines ?? []).map(l => [l.name, l]))
-  const lines = preset.inputs.lines.map(l => {
+  const own = preset.inputs.lines.map(l => {
     const o = before.get(l.name)
     if (!o || o.kind !== l.kind || o.unit !== l.unit || o.quantity_source !== l.quantity_source) return l
     // A line without an assumed record keeps none, as `keep_stated` does: one apply, one config.
     let next: LineItem = l.assumed ? { ...l, assumed: { ...l.assumed } } : { ...l }
     for (const [col, byYear] of STATED) {
-      if (o.assumed && col in o.assumed) continue
+      if (!isStated(o, col, byYear)) continue
       const cells = o[byYear] ?? {}
-      if (o[col] == null && !Object.keys(cells).length) continue
       next = { ...next, [col]: o[col] ?? null, [byYear]: { ...cells } }
       if (next.assumed) delete next.assumed[col]
       if (col === 'price') next.money_year = o.money_year ?? null
@@ -332,6 +339,14 @@ export function keepStated(old: BusinessCaseConfig | null, preset: PresetCase): 
     }
     return next
   })
+  const names = new Set(own.map(l => l.name))
+  const left = (old?.inputs.lines ?? []).filter(o => {
+    if (names.has(o.name)) return false
+    const n = STATED.filter(([col, byYear]) => isStated(o, col, byYear)).length
+    kept += n
+    return n > 0
+  })
+  const lines = [...own, ...left]
   const stated = old?.kw_per_gpu != null && !old.kw_per_gpu_assumed
   if (stated && preset.kw_per_gpu != null) kept += 1
   const kw = stated || preset.kw_per_gpu == null

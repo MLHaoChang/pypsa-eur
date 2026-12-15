@@ -175,6 +175,9 @@ class Series:
     #: Years each period stands for; empty on a flat network.
     years: dict
     derived: bool = False
+    #: The run parameters the series was read with, where they change it beyond its
+    #: values (the GPUs added: kW per GPU, C6); empty for every other output.
+    params: tuple = ()
 
     def for_year(self, year: int) -> float | None:
         """The quantity of calendar `year`: its period's, or the flat network's one value; None outside
@@ -490,6 +493,55 @@ def _read_contracted_it_kw(n, solve, name, unit, params) -> dict:
     }
 
 
+def _it_base_kw(n, solve) -> float:
+    """The IT kW already in service before the first period (C1's brownfield base): the
+    phase the spec has in service on 31 December of the year before the run's first
+    period (a flat network's one period is its snapshots' year, as DC 03 keys it), by
+    the in-service rule `phase_in_service`. 0 only when the spec has no phase in service
+    then, never as a default."""
+    from services.dc_it_energy import phase_in_service
+
+    spec, _timezone = solve.dc
+    first = _periods(n)[0]
+    if first is None:
+        first = pd.DatetimeIndex(n.snapshots)[0].year
+    live = phase_in_service(spec, pd.Timestamp(int(first) - 1, 12, 31).date())
+    return 0.0 if live is None else float(live.it_mw) * _KW_PER_MW
+
+
+def _it_added_kw(n, solve) -> dict:
+    """IT kW added in each period: max(0, stock − the stock before it), on the base of
+    `_it_base_kw` (C1). A drop books nothing: retirements and refresh are not
+    additions (an IT-hardware line's `refresh_years` re-buys on its own life)."""
+    prev = _it_base_kw(n, solve)
+    out = {}
+    for p, v in _it_periods(n, solve)["contracted_it_kw"].items():
+        out[p] = max(0.0, float(v) - prev)
+        prev = float(v)
+    return out
+
+
+def _read_it_mw_added(n, solve, name, unit, params) -> dict:
+    """MW of IT capacity added in each period, for a capex line priced per MW."""
+    return {p: kw / _KW_PER_MW for p, kw in _it_added_kw(n, solve).items()}
+
+
+def _read_gpus_added(n, solve, name, unit, params) -> dict:
+    """GPUs added in each period: the IT kW added ÷ the run's kW per GPU, fractional
+    (never rounded up), so the count scales with the IT load as the GPU-hours line's
+    does. Each unusable kW per GPU refuses with its own reason (C3)."""
+    kw = params.get("kw_per_gpu")
+    if kw is None:
+        raise _Unread("kw_per_gpu_missing")
+    if not math.isfinite(kw):
+        raise _Unread("kw_per_gpu_not_finite")
+    if kw == 0:
+        raise _Unread("kw_per_gpu_zero")
+    if kw < 0:
+        raise _Unread("kw_per_gpu_negative")
+    return {p: v / kw for p, v in _it_added_kw(n, solve).items()}
+
+
 _Reader = Callable[..., dict]
 _READERS_V1: dict[str, _Reader] = {
     "served_product": _read_served_product,
@@ -501,7 +553,14 @@ _READERS_V1: dict[str, _Reader] = {
     "capacity": _read_capacity,
     "it_energy": _read_it_energy,
     "contracted_it_kw": _read_contracted_it_kw,
+    # Appended (19b, C6): an addition per period, booked by a capex line where it lands.
+    "it_mw_added": _read_it_mw_added,
+    "gpus_added": _read_gpus_added,
 }
+#: The output kinds whose series is an addition per period (C1): a capex line linked to
+#: one books each period's addition in the year it lands
+#: (`finance.business_case.build_business_case`).
+ADDITION_KINDS = ("it_mw_added", "gpus_added")
 #: The reader of each kind, per catalogue version.
 READERS: dict[str, dict[str, _Reader]] = {CATALOGUE_VERSION: _READERS_V1}
 
@@ -602,6 +661,8 @@ def catalogue(n, solve: LinkedSolve | None = None) -> list[OutputSpec]:
         out.append(
             OutputSpec("contracted_it_kw", "Contracted IT capacity", ("kW_month",))
         )
+        out.append(OutputSpec("it_mw_added", "IT capacity added", ("MW",)))
+        out.append(OutputSpec("gpus_added", "GPUs added", ("unit",)))
     return out
 
 
@@ -641,7 +702,10 @@ def read(
         return NotEvaluated(output_id, str(exc))
     if any(v is None or not math.isfinite(v) for v in per_period.values()):
         return NotEvaluated(output_id, "not_finite")
-    return Series(output_id, unit, per_period, dict(period_years_map(n)), spec.derived)
+    used = (("kw_per_gpu", kw_per_gpu),) if spec.kind == "gpus_added" else ()
+    return Series(
+        output_id, unit, per_period, dict(period_years_map(n)), spec.derived, used
+    )
 
 
 def resolve(line, n, solve: LinkedSolve, **params) -> Series | NotEvaluated:
