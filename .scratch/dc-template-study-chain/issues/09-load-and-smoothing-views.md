@@ -34,3 +34,7 @@ Paths are relative to `pypsa-gui/backend/` unless they start with `gridspine/`, 
 - As described under What.
 
 Each PR states the before/after template results when it changes them (MONEY-YR-SEED-1 pattern).
+
+## Comments
+
+Coordinator decision (2026-12-15): 09 ships read-only. PR1 adds the read routes (state, one window, the hourly schedule CSV; the connection ramp is resolved on the server, `grid_readiness.connection_ramp`). PR2 adds `LoadSmoothingCard.tsx`: the chart, requirement rows, window picker, settings read from the stored run, CSV downloads and "Next: Time base ›". The "Generate the load profile" button and Expert edits that mark the run out of date move to 06b.

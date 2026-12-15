@@ -1,0 +1,6 @@
+{"kinds": {
+ "smoothing_run_none": {"surface": "inline", "why": "The smoothing views refuse a project whose load profile has not been generated; the assistant points to the Load step."},
+ "smoothing_run_stale": {"surface": "inline", "why": "The smoothing views refuse a run whose inputs changed or whose connection ramp cannot be read; the assistant says to run it again."},
+ "smoothing_run_changed": {"surface": "inline", "why": "The run was replaced while a view was being read; the assistant reads it again."},
+ "smoothing_window_not_found": {"surface": "inline", "why": "A window index outside the stored run; the assistant lists the windows first."}
+}}
