@@ -109,8 +109,7 @@ def current_manifest(
         return "stale", None, REASON_RAMP_UNKNOWN
     settings = dc_hires_settings.project_settings(project_dir)
     unit = run_unit(n) if n is not None else None
-    hires = _read(pathlib.Path(project_dir) / HIRES_DIR / MANIFEST)
-    if spec is None or settings is None or unit is None or hires is None:
+    if spec is None or settings is None or unit is None:
         return "stale", None, REASON_CHANGED
     load, smoothing = settings
     try:

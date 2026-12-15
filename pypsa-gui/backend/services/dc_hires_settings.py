@@ -55,10 +55,8 @@ def stored_block(project_dir) -> dict | None:
     return _block(read_marker(project_dir))
 
 
-def parse(block: dict | None) -> tuple[HiresLoadSettings, SmoothingSettings] | None:
-    """The block's settings, or None when it is missing or does not validate (a run never reads current then)."""
-    if block is None:
-        return None
+def parse(block: dict) -> tuple[HiresLoadSettings, SmoothingSettings] | None:
+    """A stored block's settings, or None when it does not validate (a run never reads current then)."""
     try:
         return (
             HiresLoadSettings.model_validate(block.get("load")),

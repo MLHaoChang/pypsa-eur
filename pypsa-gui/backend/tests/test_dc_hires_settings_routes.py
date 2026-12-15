@@ -462,3 +462,15 @@ def test_a_stored_run_whose_state_cannot_be_read_now_is_still_a_200(
     )
     monkeypatch.setattr(R, "_smoothing_call", real)
     assert _state(client)["state"] == "current"
+
+
+def test_a_stored_block_that_no_longer_validates_reads_as_invalid_not_assumed(
+    client, project
+):
+    meta = _marker(project)
+    meta["dc_hires"] = {"load": {"seed": 3, "resolution_s": 7}, "smoothing": {}}
+    own_path(project).write_text(json.dumps(meta))
+    out = client.get(SETTINGS).json()
+    assert out["stored_invalid"] is True and out["assumed"] is False
+    assert out["load"] is None and out["smoothing"] is None
+    assert out["revision"] != DS.NO_REVISION
