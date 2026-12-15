@@ -19,4 +19,5 @@ PR #2733 was built in a container with no app environment, so its shots show the
 
 - [ ] On `eh_datacenter_staged` after a chain run (01), shots of §10 Results in Guided and Expert, light and dark: a chain mid-way (done / out of date / not run) and one failed stage.
 - [ ] Each done stage's link opens the view the stage map names, and the Back pill names the stepper (Expert) or the Results card (Guided); note any link that lands elsewhere.
+- [ ] Guided: the Dynamics "Control ›" link scrolls to the Control chapter (it does nothing when the chapter is not rendered; UX (50) note).
 - [ ] Only `.small` copies are committed (`scripts/coord/shots.sh`).
