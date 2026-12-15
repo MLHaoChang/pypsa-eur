@@ -8,9 +8,10 @@ never 0.
 
 from __future__ import annotations
 
+import math
 from typing import Any
 
-from services.results_workbook.scenarios import Scenarios
+from services.results_workbook.scenarios import Scenarios, _results_text
 
 # How a scenario row reads: `figure` carries `npv`; the rest carry `message`.
 STATES = (
@@ -42,9 +43,9 @@ def _party_row(report: Any, party: str) -> dict | None:
 
 
 def party_scenario_rows(scen: Scenarios | None, party: str) -> list[dict]:
-    """One row per scenario of `scen`: name, project id, state and its figure or sentence."""
-    from harness import sensitivity_comparison as sc
-
+    """One row per scenario of `scen`: name, project id, state and its figure or sentence.
+    Party names are matched case-insensitively, as `_party_npv` matches them; when two
+    `party_npv` rows match, the first is read."""
     out = []
     for run in scen.runs if scen else []:
         row: dict = {
@@ -58,12 +59,10 @@ def party_scenario_rows(scen: Scenarios | None, party: str) -> list[dict]:
         if "case_unsolved" in run.reasons:
             row.update(state="not_run")
         elif "case_stale" in run.reasons:
-            row.update(state="out_of_date", message=sc._REASONS["case_stale"])
+            row.update(state="out_of_date", message=_results_text(run))
         elif run.reasons:
-            row.update(
-                state="not_comparable",
-                message="; ".join(sc._REASONS[r] for r in run.reasons),
-            )
+            # The workbook's own sentence: it also words the experiment cases' reasons.
+            row.update(state="not_comparable", message=_results_text(run))
         elif run.ic_report is None:
             row.update(state="no_report", message=_NO_REPORT)
         elif (run.case_state or {}).get("stale"):
@@ -72,9 +71,14 @@ def party_scenario_rows(scen: Scenarios | None, party: str) -> list[dict]:
             found = _party_row(run.ic_report, party)
             if found is None:
                 row.update(state="party_missing", message=_PARTY_MISSING)
-            elif isinstance(found.get("npv"), (int, float)):
+            elif isinstance(found.get("npv"), (int, float)) and math.isfinite(
+                found["npv"]
+            ):
                 row["npv"] = float(found["npv"])
             else:
-                row.update(state="not_established", reason=found.get("reason"))
+                row.update(
+                    state="not_established",
+                    reason=found.get("reason") or "party_npv_not_established",
+                )
         out.append(row)
     return out

@@ -80,3 +80,20 @@ def test_rows_read_each_scenarios_own_report_and_say_why_when_there_is_no_figure
 def test_no_scenarios_is_an_empty_list():
     assert party_scenario_rows(None, "Tenant") == []
     assert party_scenario_rows(Scenarios(runs=[]), "Tenant") == []
+
+
+def test_every_experiment_reason_is_worded_and_a_non_finite_npv_says_why():
+    from services.results_workbook.scenarios import EXPERIMENT_REASONS
+
+    for reason, text in EXPERIMENT_REASONS.items():
+        (row,) = party_scenario_rows(
+            Scenarios(runs=[_run("x", reasons=[reason])]), "Tenant"
+        )
+        assert row["state"] == "not_comparable" and row["message"] == text
+    bad = _report({"participant": "Tenant", "npv": float("nan"), "reason": None})
+    (row,) = party_scenario_rows(Scenarios(runs=[_run("n", report=bad)]), "Tenant")
+    assert (row["state"], row["npv"], row["reason"]) == (
+        "not_established",
+        None,
+        "party_npv_not_established",
+    )

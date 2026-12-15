@@ -24,12 +24,23 @@ def get_party_scenarios(
     scenario of the open project (empty when it has none or nothing is solved). `state` is one of
     `services.results_workbook.party_scenarios.STATES`; `npv` is set only for `figure`."""
     from routers.results import _dispatch_ready, _workbook_scenarios
-    from routers.simulation import _state
+    from routers.simulation import _solver_in_flight, _state
     from services import chat_tools
     from services.network_read import ctx_read
     from services.results_workbook.party_scenarios import party_scenario_rows
     from services.solver_service import PyPSAService
     from services.workflow_tools import solve_freshness
+
+    if (
+        _solver_in_flight()
+    ):  # the network carries the LP's transient transforms, as the workbook route
+        raise HTTPException(
+            409,
+            {
+                "error_kind": "results_workbook_stale",
+                "message": "A solve is running; read the scenario figures once it finishes.",
+            },
+        )
 
     def read(n):
         if not _dispatch_ready(n):
