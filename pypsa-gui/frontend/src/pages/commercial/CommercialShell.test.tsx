@@ -143,6 +143,9 @@ describe('Guided key parameters (§4) read the editors’ own queries', () => {
                        'site')[2].value).toBe('Energy bill (all items): Landlord 70 %, Tenant 30 %')
     // No site party: said so, never a made-up default.
     expect(partiesRows({ export_revenue_to: 'site_party' } as never, null)[1].value).toBe('The site party, Not set')
+    const vfSplit = { participants: [{ id: 'site', name: 'Site', role: 'site_owner' }], splits: [{ stream: 'bill:e1', shares: { site: 0.7 } }] }
+    expect(partiesRows(vfSplit as never, 'site', { tariff_items: [{ id: 'e1', kind: 'energy', default_payee: 'x', stream: 'energy_import' }] })[2].value)
+      .toBe('Energy bill: energy import: Site 70 %')
     expect(marketsRows({ export_price_ref: { id: 'ipp_da_base', version: 1 } } as never)[1].value)
       .toBe('Ipp da base (version 1)')
   })

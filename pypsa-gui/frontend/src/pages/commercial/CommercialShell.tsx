@@ -13,7 +13,7 @@
 // the binding reads, so it stays; the parties designer collapses.
 import { useQuery } from '@tanstack/react-query'
 import type { ReactNode } from 'react'
-import { commercialApi, libraryApi } from '../../api/commercial'
+import { commercialApi, libraryApi, type DesignerContext } from '../../api/commercial'
 import { financeApi } from '../../api/finance'
 import { simulationApi } from '../../api/simulation'
 import type { CommercialConfig, FinanceInputs, LibraryRef, TariffItem, ValueFlowConfig } from '../../api/types'
@@ -202,7 +202,8 @@ export function financeRows(fin: FinanceInputs | null | undefined, lpRate: numbe
   ]
 }
 
-export function partiesRows(vf: ValueFlowConfig | null | undefined, siteParty: string | null | undefined): Row[] {
+export function partiesRows(vf: ValueFlowConfig | null | undefined, siteParty: string | null | undefined,
+                            items?: { tariff_items: DesignerContext['tariff_items'] }): Row[] {
   const owners = vf?.asset_owners ?? []
   const names = new Map((vf?.participants ?? []).map(p => [p.id, p.name || p.id]))
   const who = (id: string) => names.get(id) ?? id
@@ -215,7 +216,7 @@ export function partiesRows(vf: ValueFlowConfig | null | undefined, siteParty: s
     // K4: the party board's splits, one stream per entry.
     { label: 'Stream splits',
       value: (vf?.splits ?? []).length === 0 ? 'None'
-        : (vf?.splits ?? []).map(sp => `${streamLabel(sp.stream)}: ${Object.entries(sp.shares)
+        : (vf?.splits ?? []).map(sp => `${streamLabel(sp.stream, items)}: ${Object.entries(sp.shares)
           .map(([q, v]) => `${who(q)} ${Math.round(v * 1e4) / 100} %`).join(', ')}`).join(' · ') },
   ]
 }
@@ -242,6 +243,8 @@ function KeyParameters({ id }: { id: CommercialBlockId }) {
                             enabled: id === 'finance' })
   const vf = useQuery({ queryKey: nk(project, 'value_flows', 'state'), queryFn: () => commercialApi.getValueFlows(),
                         enabled: id === 'parties', retry: false })
+  const designer = useQuery({ queryKey: nk(project, 'value_flows', 'designer'),
+                              queryFn: () => commercialApi.getDesigner(), enabled: id === 'parties', retry: false })
   const currency = useProjectCurrency()
   const importTitle = useSeriesTitle(id === 'markets' ? cfg.data?.import_price_ref : null)
   const exportTitle = useSeriesTitle(id === 'markets' ? cfg.data?.export_price_ref : null)
@@ -249,7 +252,7 @@ function KeyParameters({ id }: { id: CommercialBlockId }) {
     : id === 'contracts' ? contractsRows(cfg.data, currency)
       : id === 'markets' ? marketsRows(cfg.data, { import: importTitle, export: exportTitle })
         : id === 'finance' ? financeRows(fin.data?.finance, solver.data?.discount_rate)
-          : partiesRows(vf.data?.value_flows, cfg.data?.site_party)
+          : partiesRows(vf.data?.value_flows, cfg.data?.site_party, designer.data)
   return (
     <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-[11px]" data-testid={`commercial-key-${id}`}>
       {rows.map(r => (
