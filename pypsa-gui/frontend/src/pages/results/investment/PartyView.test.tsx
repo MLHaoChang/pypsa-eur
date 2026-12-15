@@ -43,6 +43,13 @@ describe('PartyView (K5)', () => {
     expect(screen.getByTestId('ic-party-view-line').textContent).toMatch(/-360.*-600.*240/)
   })
 
+  it('lists the owner last, as the project case, with no line table', () => {
+    render(<PartyView names={{ site: 'Landlord' }} report={report([5000, 2000])} />)
+    fireEvent.change(screen.getByTestId('ic-party-view-select'), { target: { value: 'site' } })
+    expect(screen.getByTestId('ic-party-view-owner').textContent).toBe('Landlord (owner): the project case above.')
+    expect(screen.queryByTestId('ic-party-view-lines')).toBeNull()
+  })
+
   it('reads a party it cannot value as not established, with the Finance link', () => {
     render(<PartyView report={report([null, 2000])} />)
     expect(screen.getByTestId('ic-party-view-npv').textContent).toContain('Not established: the WACC is not set.')

@@ -12,7 +12,7 @@ import { signedMoney } from '../../../utils/money'
 import { streamLabel } from '../../commercial/splitsModel'
 import { InputsLink } from '../commercialResults'
 import { streamWords } from './businessCaseWords'
-import { reportCurrency } from './financeModel'
+import { payloadOf, reportCurrency } from './financeModel'
 import { partyNpvRows, partyReasonWords, roundedNpv } from './PartyNpv'
 
 type Items = Pick<DesignerContext, 'tariff_items'>
@@ -66,7 +66,11 @@ export default function PartyView({ report, names = {}, items }: {
   const rows = partyNpvRows(report)
   const [chosen, setChosen] = useState<string | null>(null)
   if (rows.length === 0) return null
+  const ownerRaw = payloadOf(report, 'participants').owner
+  const owner = typeof ownerRaw === 'string' ? ownerRaw : null
+  const nameOf = (id: string) => names[id] ?? id
   const row = rows.find(r => r.participant === chosen) ?? rows[0]
+  const showOwner = owner !== null && chosen === owner
   const currency = reportCurrency(report)
   const lines = partyLineRows(report.cashflow_lines, row.participant, items)
   const money = (v: number) => signedMoney(roundedNpv(v), currency)
@@ -75,13 +79,18 @@ export default function PartyView({ report, names = {}, items }: {
       <div className="flex items-center justify-between">
         <h4 id="ic-party-view" className="font-semibold">My view against the counterfactual</h4>
         <label className="flex items-center gap-1 text-muted">Party
-          <select value={row.participant} data-testid="ic-party-view-select"
+          <select value={showOwner ? owner : row.participant} data-testid="ic-party-view-select"
                   onChange={e => setChosen(e.target.value)}>
             {rows.map(r => <option key={r.participant} value={r.participant}>
-              {names[r.participant] ?? r.participant}</option>)}
+              {nameOf(r.participant)}</option>)}
+            {owner !== null && <option value={owner}>{nameOf(owner)} (owner)</option>}
           </select>
         </label>
       </div>
+      {showOwner ? (
+        <p className="text-muted" data-testid="ic-party-view-owner">
+          {nameOf(owner)} (owner): the project case above.</p>
+      ) : (<>
       <p data-testid="ic-party-view-npv" data-established={row.npv !== null}
          className="text-muted">
         {row.npv === null ? partyReasonWords(row.reason) : 'NPV: see above.'}
@@ -90,7 +99,7 @@ export default function PartyView({ report, names = {}, items }: {
                       backTo="Investment" back={{ tab: 'investment', section: 'case' }} /></>}
       </p>
       {lines.length === 0
-        ? <p className="text-muted" data-testid="ic-party-view-empty">No money flows to or from {names[row.participant] ?? row.participant}.</p>
+        ? <p className="text-muted" data-testid="ic-party-view-empty">No money flows to or from {nameOf(row.participant)}.</p>
         : (
           <table className="w-full tabular-nums" data-testid="ic-party-view-lines">
             <thead><tr className="text-muted text-left">
@@ -108,6 +117,7 @@ export default function PartyView({ report, names = {}, items }: {
           </table>
         )}
       <p className="text-muted">Cash over the whole case, not discounted. A positive figure is cash the party receives.</p>
+      </>)}
     </section>
   )
 }
