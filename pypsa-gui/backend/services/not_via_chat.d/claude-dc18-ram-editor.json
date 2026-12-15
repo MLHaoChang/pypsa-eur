@@ -1,0 +1,12 @@
+{
+ "entries": [{
+  "id": "rbd_table",
+  "title": "Reliability-block diagram table",
+  "disposition": "unbuilt",
+  "reason": "Chat has no tool that reads the reliability-block diagram table. get_fmeca gives the failure modes and single points of failure derived from it; the Expert FMEA view lists the blocks.",
+  "page": "Results, FMEA tab (Expert)",
+  "panel": null,
+  "keywords": ["rbd", "blocks"],
+  "routes": [["GET", "/api/results/rbd"]]
+ }]
+}
