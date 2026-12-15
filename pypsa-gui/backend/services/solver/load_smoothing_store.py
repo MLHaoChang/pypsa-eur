@@ -14,17 +14,21 @@ aside copy; GK A2 (7)), so no reader sees a schedule from one run beside the man
 first, so a project without a run costs one stat), and when anything it fingerprints has moved: the stored 06
 run is not the one the current spec makes, or the ramp, the unit's parameters or the settings differ. A run
 with a measured trace (06 ``measured``) reads stale, since the trace is not re-read here; staleness is
-over-reported, never under-reported. The settings are compared as the caller passes them; with none passed
-(no project stores them until 09 / 06b), the run's own copy is used. A stale or missing run is never used: the floors keep the closed form
-(`smoothing_floors` gives None) and no schedule is written.
+over-reported, never under-reported. The 06 and smoothing settings and the timezone are required: the caller
+passes the project's (`dc_hires_settings.project_settings`, ``commercial.timezone``), never a run's own copy
+(DC 07c). `project_floors` and `apply_schedule_gated` take them from the project through
+`load_smoothing_view.current_manifest`, as the load card does. A stale or missing run is never used: the floors
+keep the closed form (`smoothing_floors` gives None) and no schedule is written.
 With the cooling plant on, a plant whose figures cannot be computed raises
 `dc_cooling_plant.CoolingPlantUnreadable` rather than reading as no run.
 
 `apply_schedule` writes s(t) as ``storage_units_t["eh_smoothing_mw"]`` for one load-side unit (`bess_roles`
 reads it), refusing by name a unit that is missing, not load-side only, or whose fixed power or energy is below
 the requirement (it could not follow the schedule). `apply_schedule_gated` is the user-action path: under the
-network lock it re-checks `current_run`, records an undo step, writes, and bumps the revision and the inputs.
-It has no caller outside tests until the route lands (09 / 06b, with its `_project_write_rules` row).
+network lock it refuses a project that is not the open one, re-checks that the run is current for the project's
+inputs, refuses while a study runs, records
+an undo step, writes, and bumps the revision and the inputs. It has no caller outside tests until its route
+lands (with its `_project_write_rules` row).
 """
 
 from __future__ import annotations
@@ -54,6 +58,11 @@ from services.solver.load_smoothing import (
     value,
     window_csv,
 )
+
+class ProjectNotOpen(LoadSmoothingError):
+    """The gated write's project is not the one whose network is loaded: its schedule is never written onto
+    another project's network."""
+
 
 SMOOTHING_DIR = "smoothing"
 SMOOTHING_SCHEMA = 1
@@ -182,10 +191,14 @@ def current_run(
     spec: DataCentreLoadSpec,
     ramp_mw_per_min: float,
     unit: str,
-    settings: SmoothingSettings | None = None,
+    *,
+    load: HiresLoadSettings,
+    smoothing: SmoothingSettings,
+    timezone: str | None,
 ) -> dict | None:
     """The stored run's manifest when it is current for these inputs, else None (see the module docstring).
-    A read: it takes no lock and writes nothing."""
+    ``load``, ``smoothing`` and ``timezone`` are the project's; the 06 digest is the one Generate makes from them
+    (``cooling=None``). A read: it takes no lock and writes nothing."""
     path = _root(project_dir) / MANIFEST
     if not path.is_file():
         return None
@@ -199,20 +212,12 @@ def current_run(
     ):
         return None
     try:
-        h_settings = HiresLoadSettings(**hires["settings"])
-        d6 = inputs_digest(
-            spec,
-            h_settings,
-            timezone=hires.get("timezone"),
-            cooling=hires.get("cooling"),
-        )
+        d6 = inputs_digest(spec, load, timezone=timezone, cooling=None)
         if d6 != hires.get("digest"):
             return None
-        if settings is None:
-            settings = SmoothingSettings(**stored["settings"])
         resolutions = [float(r["resolution_s"]) for r in hires["windows"]]
         digest = run_digest(
-            d6, settings, ramp_mw_per_min, _unit_params(n, unit), resolutions
+            d6, smoothing, ramp_mw_per_min, _unit_params(n, unit), resolutions
         )
     except CoolingPlantUnreadable:
         raise  # a plant whose figures cannot be read is refused by name, not "no run" (GK A S2-4)
@@ -293,22 +298,40 @@ def apply_schedule(n, unit: str, manifest: dict) -> pd.Series:
 
 
 def apply_schedule_gated(
-    project_dir, spec: DataCentreLoadSpec, ramp_mw_per_min: float, unit: str
+    project_dir, ramp_mw_per_min: float, *, timezone: str | None
 ) -> dict:
-    """The user-action write (GK A L5 and Q4 (ii)): under the network lock, re-check that the run is current,
-    record an undo step, write, then bump the revision and the inputs. A stale or missing run is refused."""
+    """The user-action write (GK A L5 and Q4 (ii)): under the network lock, refuse unless ``project_dir`` is the
+    open project with its network loaded (`ProjectNotOpen`), re-check that the run is current for
+    the project's inputs (`load_smoothing_view.current_manifest`: its spec, stored settings, ``timezone`` and
+    `run_unit`), refuse while a study runs (409 ``study_running``), record an undo step, write, then bump the
+    revision and the inputs. A stale or missing run is refused. Every refusal comes before any change."""
     from services import dirty_state, undo_service
     from services.dispatch_status import clear_dispatch
     from services.network_undo import push_undo_snapshot
     from services.pypsa_service import PyPSAService
+    from services.solver.load_smoothing_view import current_manifest, run_unit
 
     with PyPSAService.get_lock():
+        ctx = PyPSAService.get_active_context()
+        home = getattr(ctx, "storage_dir", None)
+        if (
+            home is None
+            or getattr(ctx, "network", None) is None
+            or pathlib.Path(home).resolve() != pathlib.Path(project_dir).resolve()
+        ):
+            raise ProjectNotOpen(
+                "the project is not the open one; open it, then apply the schedule"
+            )
         n = PyPSAService.get_network()
-        manifest = current_run(project_dir, n, spec, ramp_mw_per_min, unit)
-        if manifest is None:
+        state, manifest, _ = current_manifest(
+            project_dir, n, ramp_mw_per_min, timezone=timezone
+        )
+        if state != "current":
             raise LoadSmoothingError(
                 "the smoothing run is stale or missing; run the controller again"
             )
+        unit = run_unit(n)
+        PyPSAService.refuse_if_study_running("apply the smoothing schedule")
         before = n.storage_units_t.get(bess_roles.SCHEDULE)
         before = None if before is None else before.copy()
         token = push_undo_snapshot()
@@ -333,23 +356,15 @@ def apply_schedule_gated(
     return {"unit": unit, "network_revision": rev, "hours": len(manifest["schedule"])}
 
 
-def project_floors(project_dir, n, ramp_mw_per_min) -> dict | None:
-    """`smoothing_floors` of the project's current run for any load-side unit of ``n``, or None. A read: no
-    manifest costs one stat; the project's stored DC spec (``dc_load.spec``) is read only when one exists."""
-    if not (_root(project_dir) / MANIFEST).is_file() or ramp_mw_per_min is None:
+def project_floors(project_dir, n, ramp_mw_per_min, *, timezone: str | None) -> dict | None:
+    """`smoothing_floors` of the project's current run, or None: currency as the load card reads it
+    (`load_smoothing_view.current_manifest`: the project's spec, stored settings, ``timezone`` and `run_unit`).
+    A read: no manifest costs one stat."""
+    if ramp_mw_per_min is None:
         return None
-    from services.dc_load_profile import META_KEY
-    from services.template_marker import read_marker
+    from services.solver.load_smoothing_view import current_manifest
 
-    meta = read_marker(project_dir)
-    block = meta.get(META_KEY) if isinstance(meta, dict) else None
-    raw = block.get("spec") if isinstance(block, dict) else None
-    try:
-        spec = DataCentreLoadSpec.model_validate(raw)
-    except ValueError:
-        return None
-    for unit in bess_roles.scheduled(n):
-        manifest = current_run(project_dir, n, spec, ramp_mw_per_min, unit)
-        if manifest is not None:
-            return smoothing_floors(manifest)
-    return None
+    state, manifest, _ = current_manifest(
+        project_dir, n, ramp_mw_per_min, timezone=timezone
+    )
+    return smoothing_floors(manifest) if state == "current" else None

@@ -283,6 +283,23 @@ def test_the_projects_stored_solver_config_reaches_the_runner(
     )  # the pack-only import cap is stripped, lpf coerced
 
 
+@pytest.mark.parametrize("commercial, tz", [({"timezone": "Europe/Berlin"}, "Europe/Berlin"), (None, None)])
+def test_the_smoothing_floors_read_the_saved_configs_timezone(client, api_project, monkeypatch, commercial, tz):
+    """DC 07c: the smoothing run's currency is judged with the project's saved ``commercial.timezone``."""
+    name = api_project()
+    raw = {} if commercial is None else {"commercial": commercial}
+    monkeypatch.setattr("services.reliability_goal.stored_config", lambda d: raw)
+    seen = []
+    monkeypatch.setattr(
+        compare_router, "project_floors", lambda d, n, ramp, *, timezone: seen.append((ramp, timezone))
+    )
+    monkeypatch.setattr("services.adequacy.sizing_loop_runner.run_sizing", lambda *a, **k: _result())
+    r = _post(client, name, [{"intent": "A"}, {"intent": "B"}])
+    assert r.status_code < 300, r.text
+    _wait(client, name)
+    assert seen and seen[0] == (INPUTS["ramp_mw_per_min"], tz)
+
+
 def test_an_unbuildable_saved_config_is_422_not_defaults(
     client, api_project, monkeypatch
 ):

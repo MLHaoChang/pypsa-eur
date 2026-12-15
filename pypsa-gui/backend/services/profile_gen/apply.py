@@ -52,7 +52,8 @@ from __future__ import annotations
 import datetime as _dt
 from types import SimpleNamespace
 from dataclasses import dataclass
-from typing import Any, Literal, Mapping
+from typing import Any, Literal
+from collections.abc import Mapping
 
 import numpy as np
 import pandas as pd
@@ -177,7 +178,11 @@ def commercial_config(ctx) -> dict[str, Any]:
     timezone) as a plain dict, whether stored as a dict or a model; {} when
     unset."""
     state = getattr(ctx, "solver_state", None) or {}
-    cfg = state.get("solver_config") if isinstance(state, Mapping) else None
+    return config_commercial(state.get("solver_config") if isinstance(state, Mapping) else None)
+
+
+def config_commercial(cfg) -> dict[str, Any]:
+    """A solver config's commercial block as a plain dict, whether stored as a dict or a model; {} when unset."""
     commercial = getattr(cfg, "commercial", None)
     if commercial is None:
         return {}
@@ -1428,7 +1433,7 @@ def prepare_profile(
         warnings = [*warnings, *energy_warnings]
 
     if now is None:
-        applied_at = _dt.datetime.now(_dt.timezone.utc)
+        applied_at = _dt.datetime.now(_dt.UTC)
     elif isinstance(now, str):
         applied_at = _dt.datetime.fromisoformat(now)
     else:

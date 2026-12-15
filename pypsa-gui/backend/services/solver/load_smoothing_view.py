@@ -101,7 +101,9 @@ def current_manifest(
     settings the project stores (`dc_hires_settings`), ``timezone`` (the project's ``commercial.timezone``), the
     ramp, and the unit a run is made for (`run_unit`). The 06 windows are read back through
     `dc_hires_load.load_windows` with the digest these inputs give; the 07 run through `current_run` with the
-    stored smoothing settings. A missing input never reads current."""
+    same 06 settings, smoothing settings and timezone, so no run's own copy of its inputs decides currency (DC 07c;
+    `load_smoothing_store.project_floors` and `apply_schedule_gated` read currency here too). A missing input never
+    reads current."""
     if not (_root(project_dir) / MANIFEST).is_file():
         return "none", None, None
     spec = project_spec(project_dir)
@@ -121,7 +123,10 @@ def current_manifest(
         return "stale", None, REASON_CHANGED
     if load_windows(project_dir, digest) is None:
         return "stale", None, REASON_CHANGED
-    manifest = current_run(project_dir, n, spec, ramp_mw_per_min, unit, smoothing)
+    manifest = current_run(
+        project_dir, n, spec, ramp_mw_per_min, unit,
+        load=load, smoothing=smoothing, timezone=timezone,
+    )
     if manifest is None:
         return "stale", None, REASON_CHANGED
     return "current", manifest, None
