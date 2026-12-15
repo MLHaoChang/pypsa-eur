@@ -30,7 +30,7 @@ GO conditions for 43a (solve queue, GK B (96) NOT OK @299cf37a):
 
 ## Final disposition (slices a to g)
 
-Moved to `read_back` (PRs): solve queue (#2703), project lifecycle (#2717), network edits (#2723), decision-study records (#2728), library, tariffs and uploads (#2730), tasks, experiments and campaigns (#2735), grid compliance (slice g, the six `grid_compliance_*` tools). Run `python -m harness.effect_map` for the current table; the tools below stay `unverified`, each with its reason, and each needs its own ticket if the owner wants it.
+Moved to `read_back` (PRs): solve queue (#2703), project lifecycle (#2717), network edits (#2723), decision-study records (#2728), library, tariffs and uploads (#2730), tasks, experiments and campaigns, except the three tools in the table below (#2735), grid compliance (slice g, the six `grid_compliance_*` tools). Run `python -m harness.effect_map` for the current table; the tools below stay `unverified`, each with its reason, and each needs its own ticket if the owner wants it.
 
 | Tools | Reason left unverified |
 |---|---|
@@ -56,6 +56,9 @@ Moved to `read_back` (PRs): solve queue (#2703), project lifecycle (#2717), netw
 | `apply_library_reference`, `apply_document_values`, `apply_commercial_document_values`, `apply_demand_from_excel`, `apply_project_changes`, `apply_front_point`, `reconstruct_network_from_image`, `update_solver_config` | write the live in-memory network or state (network-edit territory), not a stored file |
 | `import_input_workbook`, `import_map_geometry`, `import_meter_data`, `export_eh_report_docx`, `export_chat_summary`, `preview_project_changes` | file or Library output from a parser or renderer with no second implementation to compare with |
 | `campus_apply_control_strategy`, `campus_rejudge_emt_pack`, `site_scene_apply`, `site_scene_cancel`, `fetch_site_context` | recompute, judge or fetch upstream; effect not a request-keyed row |
+| `resume_task` | its effect depends on a chat's in-flight turn and, for a run, on a continuation the runner takes; no end state in the checkpoint follows from the request |
+| `refresh_experiment` | saves what the live job and run evidence read now; the stored ledger is a re-derivation of those, so a read-back would re-run the tool's own observation |
+| `reconcile_experiment` | its outcome is chosen by the submission proof chain (`experiment_reconciliation._recover`), the tool's own computation |
 | `clear_audit_log`, `clear_chat_history` | their own no-op and rotation rules |
 | `propose_memory`, `discuss_project_run` | stage a proposal or bind a conversation; no stored effect to compare |
 

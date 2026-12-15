@@ -44,7 +44,16 @@ are not deterministic. ``freeze`` checks that the stored model set reads and
 filed under the freeze's id, not that the freeze is fresh against the current
 inputs (that hashes the network). Other deliverables and the in-force check
 are not judged. The write is not compared with a concurrent edit of the same
-row.
+row: a second comment logged in the same window leaves ours reading completed
+(there is no revision counter), and a comment edited by another call within the
+same clock second cannot be told from the new one. An answer whose unsent field
+moved, and a logged comment edited later, read ``uncertain`` (another writer's
+edit). An invalid row for another deliverable makes the store refuse the whole
+tracker, so the verdict reads ``uncertain`` rather than a per-row judgement. A
+model set that is corrupt or filed under another id reads ``uncertain`` /
+``readback_failed`` (only a missing file reads absent). A re-freeze in the same
+second stores an equal freeze, which reads ``uncertain`` / ``freeze_unchanged``
+and never completed: the read cannot tell it from a call that stored nothing.
 """
 
 from __future__ import annotations
@@ -52,6 +61,8 @@ from __future__ import annotations
 import logging
 
 logger = logging.getLogger(__name__)
+
+_MAX_PATHS = 5
 
 SET_STATUS = "grid_compliance_set_status"
 SET_DATA = "grid_compliance_set_data"
@@ -208,7 +219,13 @@ def _judge_answer(note_: dict, after: dict | None) -> dict:
         k for k in old if k not in sent and k != "updated_at" and old[k] != new[k]
     )
     if extra:
-        return {"outcome": "partial", "reason": "extra_edits", "fields_extra": extra}
+        # the tool writes only the sent fields (and the pack), so another
+        # field moving is another writer's edit between the note and the read
+        return {
+            "outcome": "uncertain",
+            "reason": "extra_edits",
+            "paths_extra": extra[:_MAX_PATHS],
+        }
     return {"outcome": "completed", "reason": None}
 
 
@@ -219,6 +236,9 @@ def _judge_log(note_: dict, after: dict | None) -> dict:
         return _fail("not_logged")
     hits = [c for c in new if all(c[k] == v for k, v in note_["want"].items())]
     if not hits:
+        if any(c["updated_at"] != c["created_at"] for c in new):
+            # logged, then edited by another call: not judgeable as a failure
+            return {"outcome": "uncertain", "reason": "not_as_requested"}
         return _fail("not_as_requested")
     if len(hits) > 1:
         return {"outcome": "uncertain", "reason": "ambiguous"}
@@ -256,7 +276,15 @@ def _judge(note_: dict, read_: dict) -> dict:
         from services.grid_compliance import catalogue as cat
 
         late = cat.RANK[want] >= cat.RANK[cat.SUBMITTED]
-        if (after or {}).get("status") != want or (late and not after["submissions"]):
+        before = note_["before"] or {}
+        # the store appends a submission only when none is on record yet
+        on_record = cat.RANK[before.get("status", "not_started")] >= cat.RANK[
+            cat.SUBMITTED
+        ] and bool(before.get("submissions"))
+        grew = len((after or {}).get("submissions", [])) > len(
+            before.get("submissions", [])
+        )
+        if (after or {}).get("status") != want or (late and not on_record and not grew):
             return _fail("not_set")
     elif tool == SET_DATA:
         if (after or {}).get("data") != note_["want"]:

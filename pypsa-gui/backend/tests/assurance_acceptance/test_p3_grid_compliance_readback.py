@@ -394,15 +394,15 @@ def test_an_answer_that_sent_no_field_is_nothing_to_change(gcw):
     assert _got(out) == ("failed", "nothing_to_change")
 
 
-def test_an_answer_that_also_changed_another_field_is_partial(gcw):
+def test_an_answer_that_also_changed_another_field_is_uncertain(gcw):
     cid = _log()
 
     def both():
         _call(P + "answer_comment", _answer(cid, response="Done.", revision="Rev B"))
 
     out = _go(P + "answer_comment", _answer(cid, response="Done."), mutate=both)
-    assert _got(out) == ("partial", "extra_edits")
-    assert out["fields_extra"] == ["revision"]
+    assert _got(out) == ("uncertain", "extra_edits")
+    assert out["paths_extra"] == ["revision"]
 
 
 def test_an_answer_to_a_comment_that_is_not_there_is_not_as_requested(gcw):
@@ -695,3 +695,45 @@ def test_a_data_list_of_exactly_two_hundred_items_is_completed(gcw):
     items = [{"item_id": f"i{n}", "label": "x"} for n in range(200)]
     out = _go(P + "set_data", {"code": CODE, "items": items})
     assert _got(out) == ("completed", None)
+
+
+# -- review fixes (GK B (98)) ------------------------------------------------
+
+
+def test_a_logged_comment_edited_by_another_call_is_uncertain(gcw, monkeypatch):
+    from services.grid_compliance import revision_log
+
+    ticks = iter(f"2026-11-01T10:00:0{n}+00:00" for n in range(10))
+    monkeypatch.setattr(revision_log, "_now", lambda: next(ticks))
+
+    def log_then_edit():
+        cid = _log()
+        _call(
+            P + "answer_comment",
+            _answer(cid, response="Edited.", status="responded"),
+        )
+
+    out = _go(P + "log_comment", LOG, mutate=log_then_edit)
+    assert _got(out) == ("uncertain", "not_as_requested")
+
+
+def _submitted_row(n):
+    return {"status": "submitted", "submissions": [{"model_set_id": "m"}] * n}
+
+
+def test_a_move_back_to_submitted_with_no_new_submission_is_failed():
+    before = {"status": "judged", "submissions": [{"model_set_id": "m"}]}
+    got = _synthetic(P + "set_status", "submitted", before, _submitted_row(1))
+    assert _got(got) == ("failed", "not_set")
+
+
+def test_a_move_back_to_submitted_with_a_new_submission_is_completed():
+    before = {"status": "judged", "submissions": [{"model_set_id": "m"}]}
+    got = _synthetic(P + "set_status", "submitted", before, _submitted_row(2))
+    assert _got(got) == ("completed", None)
+
+
+def test_a_set_to_submitted_that_was_already_on_record_is_completed():
+    before = _submitted_row(1)
+    got = _synthetic(P + "set_status", "submitted", before, _submitted_row(1))
+    assert _got(got) == ("completed", None)
