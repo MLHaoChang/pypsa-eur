@@ -6,6 +6,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { LoadSmoothingBlock } from './LoadSmoothingCard'
+import { nk } from '../../../utils/queryKeys'
 import {
   DOWNLOAD_SCHEDULE, DOWNLOAD_SERIES, GENERATE_AGAIN_LABEL, GENERATE_LABEL, GENERATING_LABEL, GENERATING_STATUS, IDLE_NOTE,
   LOAD_TITLE, NEXT_LABEL, NOT_RUN_REASON, RAMP_LINK, RAMP_UNKNOWN_REASON, RUN_AGAIN_LABEL, RUN_REFUSAL_OTHER, RUN_REFUSALS,
@@ -240,6 +241,39 @@ describe('Generate (06b PR2a)', () => {
     fireEvent.click(await screen.findByRole('button', { name: GENERATE_LABEL }))
     await waitFor(() => expect(screen.getByTestId('load-smoothing-generate-status').textContent).toBe(RUN_REFUSALS[kind]))
     expect((screen.getByRole('button', { name: GENERATE_LABEL }) as HTMLButtonElement).disabled).toBe(true)
+  })
+  it('a wait clears after a while: the button comes back and the state is read again', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      campus.getDcLoadSmoothing.mockResolvedValue({ state: 'none', message: 'm' })
+      campus.runDcHires.mockRejectedValue(refuse('study_running'))
+      renderIt()
+      fireEvent.click(await screen.findByRole('button', { name: GENERATE_LABEL }))
+      await waitFor(() => expect(screen.getByTestId('load-smoothing-generate-status').textContent).toBe(RUN_REFUSALS.study_running))
+      const reads = campus.getDcLoadSmoothing.mock.calls.length
+      await vi.advanceTimersByTimeAsync(5100)
+      await waitFor(() => expect((screen.getByRole('button', { name: GENERATE_LABEL }) as HTMLButtonElement).disabled).toBe(false))
+      expect(screen.getByTestId('load-smoothing-generate-status').textContent).toBe('')
+      expect(campus.getDcLoadSmoothing.mock.calls.length).toBeGreaterThan(reads)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+  it('a run started on one project lands in that project, and a switch clears its refusal', async () => {
+    campus.getDcLoadSmoothing.mockResolvedValue({ state: 'none', message: 'm' })
+    let finish: (v: unknown) => void = () => {}
+    campus.runDcHires.mockReturnValue(new Promise(r => { finish = r }))
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const tree = () => <QueryClientProvider client={client}><LoadSmoothingBlock /></QueryClientProvider>
+    const view = render(tree())
+    fireEvent.click(await screen.findByRole('button', { name: GENERATE_LABEL }))
+    ui.currentProject = 'Site B'
+    view.rerender(tree())
+    finish({ digest: 'd', view: RUN })
+    await waitFor(() => expect(client.getQueryData(nk('Site A', 'results', 'dc_load_smoothing'))).toEqual(RUN))
+    expect(client.getQueryData(nk('Site B', 'results', 'dc_load_smoothing'))).not.toEqual(RUN)
+    expect(campus.runDcHires).toHaveBeenCalledWith('Site A')
+    ui.currentProject = 'Site A'
   })
   it('an unknown refusal gets the general sentence', async () => {
     campus.getDcLoadSmoothing.mockResolvedValue({ state: 'none', message: 'm' })

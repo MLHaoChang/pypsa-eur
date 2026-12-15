@@ -425,7 +425,7 @@ def test_an_engine_refusal_is_422_by_name(client, ready, monkeypatch):
     assert "no hour to window" not in r.json()["detail"]["message"]  # a fixed sentence, never the engine's text (UX)
 
 
-@pytest.mark.parametrize("step", ["smooth_windows", "reconcile"])
+@pytest.mark.parametrize("step", ["smooth_windows"])
 def test_a_smoothing_engine_refusal_is_422_by_name_too(client, ready, monkeypatch, step):
     def boom(*a, **k):
         raise ValueError("engine words")

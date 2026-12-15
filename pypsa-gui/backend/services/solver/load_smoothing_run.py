@@ -11,8 +11,10 @@ but two overlapping runs could leave one run's 07 manifest beside the other's 06
 refused (`RunInProgress`), never queued. The guard is per process: two API worker processes serving one project
 would not see each other's run (the app runs one worker; a shared lock would be needed before running more).
 
-An engine refusal of the inputs (a ValueError while making the windows or the run) is `Unbuildable`, kept apart
-from a failure to store them, so the route answers each by its own kind.
+An engine refusal of the inputs (a ValueError from `generate_windows` or `smooth_windows`, the steps that check
+them) is `Unbuildable`, kept apart from a failure to store them, so the route answers each by its own kind. A
+ValueError from a later step is a bug, not the user's inputs, and stays a 500. A smoothing refusal leaves the new
+06 windows beside the old 07 run; the old run's digest names the old windows, so it reads stale.
 
 No cycle estimate: ``requirements(active_hours=None)`` until a source for the active hours exists (GK B (98) (b)).
 """
@@ -76,8 +78,8 @@ def generate_and_store(
     except ValueError as err:
         raise Unbuildable(str(err)) from err
     H.store_windows(project_dir, hires)
+    envelope = dynamic_envelope(spec)
     try:
-        envelope = dynamic_envelope(spec)
         run = L.smooth_windows(
             hires.windows,
             smoothing,
@@ -85,12 +87,12 @@ def generate_and_store(
             envelope=envelope,
             unit_efficiency=(unit["efficiency_store"], unit["efficiency_dispatch"]),
         )
-        rows = L.requirements(run, active_hours=None)
-        reconciliation = L.reconcile(rows, envelope, ramp_mw_per_min)
-        hourly = pd.Series({w.snapshot: w.hourly_mw for w in run.windows}).sort_index()
-        schedule = L.hourly_schedule(run, hourly)
     except ValueError as err:
         raise Unbuildable(str(err)) from err
+    rows = L.requirements(run, active_hours=None)
+    reconciliation = L.reconcile(rows, envelope, ramp_mw_per_min)
+    hourly = pd.Series({w.snapshot: w.hourly_mw for w in run.windows}).sort_index()
+    schedule = L.hourly_schedule(run, hourly)
     digest = S.run_digest(
         hires.digest,
         smoothing,

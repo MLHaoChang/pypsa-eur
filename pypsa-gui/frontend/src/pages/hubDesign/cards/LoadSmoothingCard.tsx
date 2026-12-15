@@ -43,15 +43,18 @@ export function useGenerate(project: string) {
   const qc = useQueryClient()
   const key = nk(project, 'results', 'dc_load_smoothing')
   const [waiting, setWaiting] = useState(false)
+  // The run's own project names the cache it lands in: a switch while it runs never writes it into another's.
   const m = useMutation({
-    mutationFn: () => campusApi.runDcHires(project),
-    onSuccess: out => {
-      if (out.view) qc.setQueryData(key, out.view)
-      else qc.invalidateQueries({ queryKey: key })
+    mutationFn: (p: string) => campusApi.runDcHires(p),
+    onSuccess: (out, p) => {
+      const own = nk(p, 'results', 'dc_load_smoothing')
+      if (out.view) qc.setQueryData(own, out.view)
+      else qc.invalidateQueries({ queryKey: own })
     },
     onError: err => { if (RUN_WAIT_KINDS.has(errorKind(err) ?? '')) setWaiting(true) },
   })
   const { reset } = m
+  useEffect(() => { reset(); setWaiting(false) }, [project, reset])
   useEffect(() => {
     if (!waiting) return
     const t = setTimeout(() => { setWaiting(false); reset(); qc.invalidateQueries({ queryKey: key }) }, WAIT_MS)
@@ -59,7 +62,7 @@ export function useGenerate(project: string) {
   }, [waiting]) // eslint-disable-line react-hooks/exhaustive-deps
   const kind = m.isError ? errorKind(m.error) : null
   const refusal = m.isError ? (kind && RUN_REFUSALS[kind]) || RUN_REFUSAL_OTHER : null
-  return { run: () => m.mutate(), busy: m.isPending, blocked: m.isPending || waiting, refusal }
+  return { run: () => m.mutate(project), busy: m.isPending, blocked: m.isPending || waiting, refusal }
 }
 
 type Gen = ReturnType<typeof useGenerate>
