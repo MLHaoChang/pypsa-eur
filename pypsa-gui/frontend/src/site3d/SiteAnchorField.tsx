@@ -39,15 +39,18 @@ export function anchorSummary(doc: SiteAnchorDoc | undefined): string {
   return `${fmt(a.lat)}, ${fmt(a.lng)} · ${a.confirmed ? 'confirmed' : 'not confirmed'}`
 }
 
-/** What a confirm could not do (DC COH 06): the part that failed or was not loaded, in words. */
-export function outcomeNote(o: SiteLocationOutcome | undefined): string | null {
-  if (!o) return null
-  const bits: string[] = []
-  if (o.buses === 'failed') bits.push('placing the buses failed')
-  if (o.buses === 'not_loaded') bits.push('the buses are placed when this project is open')
-  if (o.ambient === 'failed') bits.push('the ambient was not re-derived')
-  if (o.timezone === 'failed') bits.push('the time zone could not be derived')
-  return bits.length ? `Coordinates saved, but ${bits.join('; ')}.` : null
+export interface OutcomeLine { text: string; warn: boolean }
+
+/** What a confirm could not do (DC COH 06), one short sentence per part. A part that failed is a
+ *  warning; the buses waiting for the project to be opened is a deferral, not a failure. */
+export function outcomeNote(o: SiteLocationOutcome | undefined): OutcomeLine[] {
+  if (!o) return []
+  const lines: OutcomeLine[] = []
+  if (o.buses === 'failed') lines.push({ text: 'Placing the buses failed.', warn: true })
+  if (o.buses === 'not_loaded') lines.push({ text: 'The buses are placed when you open this project.', warn: false })
+  if (o.ambient === 'failed') lines.push({ text: 'The ambient temperature was not re-derived.', warn: true })
+  if (o.timezone === 'failed') lines.push({ text: 'The time zone could not be derived.', warn: true })
+  return lines.length ? [{ text: 'Coordinates saved.', warn: false }, ...lines] : []
 }
 
 export function useSiteAnchor() {
@@ -69,7 +72,7 @@ export default function SiteAnchorField() {
   const q = useSiteAnchor()
   const [lat, setLat] = useState(NaN)
   const [lng, setLng] = useState(NaN)
-  const [note, setNote] = useState<string | null>(null)
+  const [note, setNote] = useState<OutcomeLine[]>([])
   const [touched, setTouched] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<{ copy: string; reload: boolean } | null>(null)
@@ -102,7 +105,7 @@ export default function SiteAnchorField() {
 
   const write = async (anchor: SiteAnchorDoc['anchor']) => {
     if (!project || !q.data || blocked) return
-    setBusy(true); setError(null)
+    setBusy(true); setError(null); setNote([])
     try {
       const doc = await siteSceneApi.putAnchor(project, anchor, q.data.revision)
       qc.setQueryData(nk(project, SITE_ANCHOR_ROOT), doc)
@@ -133,10 +136,10 @@ export default function SiteAnchorField() {
       <div className="flex flex-wrap items-start gap-3">
         <NumberField label="Latitude" unit="°" value={lat} testId="site-anchor-lat" min={-90} max={90}
           disabled={!!blocked || busy} error={errs.lat}
-          onChange={v => { setTouched(true); setLat(v) }} />
+          onChange={v => { setTouched(true); setNote([]); setLat(v) }} />
         <NumberField label="Longitude" unit="°" value={lng} testId="site-anchor-lng" min={-180} max={180}
           disabled={!!blocked || busy} error={errs.lng}
-          onChange={v => { setTouched(true); setLng(v) }} />
+          onChange={v => { setTouched(true); setNote([]); setLng(v) }} />
       </div>
       <div className="flex flex-wrap items-center gap-2 text-[11px]">
         <button type="button" data-testid="site-anchor-confirm" onClick={confirm}
@@ -157,10 +160,14 @@ export default function SiteAnchorField() {
       </div>
       {server?.confirmed && doc_tz(q.data) && (
         <div data-testid="site-anchor-timezone" className="text-[11px] text-muted">
-          Site time zone: <span className="text-text">{doc_tz(q.data)}</span> (from the location; a zone you set in Site connection is kept)
+          Site time zone from the location: <span className="text-text">{doc_tz(q.data)}</span>. A zone you set in Site connection takes precedence.
         </div>
       )}
-      {note && <div data-testid="site-anchor-note" className="text-[11px] text-muted">{note}</div>}
+      {note.length > 0 && (
+        <div data-testid="site-anchor-note" className="text-[11px]">
+          {note.map(l => <div key={l.text} className={l.warn ? 'text-warn' : 'text-muted'}>{l.text}</div>)}
+        </div>
+      )}
       {blocked && <div data-testid="site-anchor-blocked" className="text-[11px] text-muted">{blocked}</div>}
       {!blocked && confirmReason && <div data-testid="site-anchor-confirm-reason" className="text-[11px] text-muted">{confirmReason}</div>}
       {error && (

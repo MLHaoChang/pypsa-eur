@@ -82,7 +82,10 @@ describe('site coordinates', () => {
     await waitFor(() => expect(screen.getByTestId('site-anchor-state').textContent).toBe('Not set'))
     type('site-anchor-lat', '47.3'); type('site-anchor-lng', '8.5')
     fireEvent.click(screen.getByTestId('site-anchor-confirm'))
-    await waitFor(() => expect(screen.getByTestId('site-anchor-note').textContent).toContain('placing the buses failed'))
+    await waitFor(() => expect(screen.getByTestId('site-anchor-note').textContent).toContain('Placing the buses failed.'))
+    expect(screen.getByText('Placing the buses failed.').className).toContain('text-warn')
+    type('site-anchor-lat', '48')
+    expect(screen.queryByTestId('site-anchor-note')).toBeNull()
     expect(screen.getByTestId('site-anchor-timezone').textContent).toContain('Europe/Zurich')
   })
 
