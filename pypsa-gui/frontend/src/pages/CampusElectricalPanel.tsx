@@ -67,6 +67,7 @@ import CampusIslandSection, { ISLAND_REPORT_KEY, openCampusFile } from './Campus
 import DcArchitectureSection from './DcArchitectureSection'
 import { useIsDcProject } from './useIsDcProject'
 import { DcCoolingPlantSection } from './hubDesign/cards/DcCoolingPlant'
+import { DcLoadSection } from './hubDesign/cards/DcLoadCard'
 import { LoadSmoothingSection } from './hubDesign/cards/LoadSmoothingCard'
 import DcBackupSection from './DcBackupSection'
 import SwitchgearRatingTable from './SwitchgearRatingTable'
@@ -278,6 +279,7 @@ function CampusView({ name, part }: { name: string; part: CampusPart }) {
           onProfilesChanged={() => qc.invalidateQueries({ queryKey: CAMPUS_KEY(name) })}
         />
         <CampusLibrarySection name={name} onChanged={() => qc.invalidateQueries({ queryKey: CAMPUS_KEY(name) })} />
+        <DcLoadSection />
         <DcCoolingPlantSection />
         <LoadSmoothingSection />
       </>)}

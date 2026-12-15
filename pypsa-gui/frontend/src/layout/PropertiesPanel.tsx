@@ -10,7 +10,7 @@ import { H2Icon } from '../components/AssetIcons'
 import { SkeletonLines } from '../components/Skeleton'
 import { AreaChart, Area, ResponsiveContainer, Tooltip } from 'recharts'
 import LoadSeriesEditor from '../components/series/LoadSeriesEditor'
-import { DcLoadFields } from '../pages/hubDesign/cards/DcSetupFields'
+import { DcLoadCard } from '../pages/hubDesign/cards/DcLoadCard'
 import { DcLayoutFields } from '../pages/hubDesign/cards/DcLayoutFields'
 import AvailabilityEditor from '../components/series/AvailabilityEditor'
 import { generatorSeriesEditors, useSeriesFields } from '../components/series/useSeriesFields'
@@ -2115,7 +2115,7 @@ function LoadPanel({ name }: { name: string }) {
       {currentProject && load.name === 'it_load' && (
         <div data-anchor="dc-setup-block">
           <Section title="Data-centre set-up">
-            <DcLoadFields />
+            <DcLoadCard embedded />
             <DcLayoutFields />
           </Section>
         </div>
