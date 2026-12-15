@@ -59,6 +59,7 @@ from services.solver.load_smoothing import (
     window_csv,
 )
 
+
 class ProjectNotOpen(LoadSmoothingError):
     """The gated write's project is not the one whose network is loaded: its schedule is never written onto
     another project's network."""
@@ -356,7 +357,9 @@ def apply_schedule_gated(
     return {"unit": unit, "network_revision": rev, "hours": len(manifest["schedule"])}
 
 
-def project_floors(project_dir, n, ramp_mw_per_min, *, timezone: str | None) -> dict | None:
+def project_floors(
+    project_dir, n, ramp_mw_per_min, *, timezone: str | None
+) -> dict | None:
     """`smoothing_floors` of the project's current run, or None: currency as the load card reads it
     (`load_smoothing_view.current_manifest`: the project's spec, stored settings, ``timezone`` and `run_unit`).
     A read: no manifest costs one stat."""

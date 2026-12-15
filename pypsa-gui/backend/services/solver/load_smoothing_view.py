@@ -124,8 +124,14 @@ def current_manifest(
     if load_windows(project_dir, digest) is None:
         return "stale", None, REASON_CHANGED
     manifest = current_run(
-        project_dir, n, spec, ramp_mw_per_min, unit,
-        load=load, smoothing=smoothing, timezone=timezone,
+        project_dir,
+        n,
+        spec,
+        ramp_mw_per_min,
+        unit,
+        load=load,
+        smoothing=smoothing,
+        timezone=timezone,
     )
     if manifest is None:
         return "stale", None, REASON_CHANGED

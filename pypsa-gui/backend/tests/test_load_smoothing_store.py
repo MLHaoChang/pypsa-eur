@@ -22,7 +22,11 @@ from services.solver import load_smoothing_store as S
 
 RAMP = 2.0  # MW/min
 HS = HiresLoadSettings(seed=5, n_windows=2, resolution_s=0.2)
-CUR = {"load": HS, "smoothing": SmoothingSettings(), "timezone": None}  # the inputs `_store` runs with
+CUR = {
+    "load": HS,
+    "smoothing": SmoothingSettings(),
+    "timezone": None,
+}  # the inputs `_store` runs with
 
 
 def _spec(it_mw=40.0) -> DataCentreLoadSpec:
@@ -185,14 +189,26 @@ def project(monkeypatch):
 
 @pytest.mark.parametrize(
     "change",
-    ["ramp", "spec", "unit", "settings", "load", "timezone", "measured", "schema", "malformed"],
+    [
+        "ramp",
+        "spec",
+        "unit",
+        "settings",
+        "load",
+        "timezone",
+        "measured",
+        "schema",
+        "malformed",
+    ],
 )
 def test_anything_moved_reads_stale(tmp_path, hires, project, change):
     n = _network()
     tz = None
     kw = dict(CUR)
     _store(tmp_path, hires, n)
-    assert S.project_floors(tmp_path, n, RAMP, timezone=None) is not None  # current before the move
+    assert (
+        S.project_floors(tmp_path, n, RAMP, timezone=None) is not None
+    )  # current before the move
     spec, ramp, root = _spec(), RAMP, tmp_path / "dc_hires"
     if change == "ramp":
         ramp = 2.5
@@ -235,7 +251,9 @@ def test_the_callers_settings_are_what_counts_never_the_runs_copy(tmp_path, hire
     moved = {**CUR, "smoothing": SmoothingSettings(recovery_s=60.0)}
     assert S.current_run(tmp_path, n, _spec(), RAMP, "smooth", **moved) is None
     with pytest.raises(TypeError):
-        S.current_run(tmp_path, n, _spec(), RAMP, "smooth")  # no fallback: the inputs are required
+        S.current_run(
+            tmp_path, n, _spec(), RAMP, "smooth"
+        )  # no fallback: the inputs are required
 
 
 @pytest.mark.parametrize(
@@ -253,7 +271,9 @@ def test_a_band_from_the_unit_reads_stale(tmp_path, hires, source, current):
     m = json.loads(path.read_text())
     m["soc_source"] = source
     path.write_text(json.dumps(m))
-    assert (S.current_run(tmp_path, n, _spec(), RAMP, "smooth", **CUR) is not None) is current
+    assert (
+        S.current_run(tmp_path, n, _spec(), RAMP, "smooth", **CUR) is not None
+    ) is current
 
 
 def test_a_run_without_its_06_manifest_reads_nothing(tmp_path, hires):
@@ -263,8 +283,12 @@ def test_a_run_without_its_06_manifest_reads_nothing(tmp_path, hires):
     assert S.current_run(tmp_path, n, _spec(), RAMP, "smooth", **CUR) is None
 
 
-@pytest.mark.parametrize("damage", ["no_digest", "windows_not_a_list", "window_without_resolution"])
-def test_a_malformed_06_manifest_reads_nothing_and_never_raises(tmp_path, hires, damage):
+@pytest.mark.parametrize(
+    "damage", ["no_digest", "windows_not_a_list", "window_without_resolution"]
+)
+def test_a_malformed_06_manifest_reads_nothing_and_never_raises(
+    tmp_path, hires, damage
+):
     """GK A C2: a 06 manifest that cannot be read back reads as no run."""
     n = _network()
     _store(tmp_path, hires, n)
@@ -293,7 +317,9 @@ def test_compare_and_the_card_agree_on_currency(tmp_path, hires, project, tz):
     n = _network()
     _store(tmp_path, hires, n)  # made with no commercial timezone
     config = SolverConfig() if tz is None else SolverConfig(commercial={"timezone": tz})
-    card_tz = commercial_timezone(SimpleNamespace(solver_state={"solver_config": config}))
+    card_tz = commercial_timezone(
+        SimpleNamespace(solver_state={"solver_config": config})
+    )
     compare_tz = config_commercial(config).get("timezone") or None
     assert compare_tz == card_tz
     state, _, _ = V.current_manifest(tmp_path, n, RAMP, timezone=card_tz)
@@ -412,7 +438,12 @@ def test_project_floors_come_from_the_current_run(tmp_path, hires, project):
         "power_floor_mw": by_id["power_mw"],
         "energy_floor_mwh": by_id["energy_mwh"],
     }
-    assert S.project_floors(tmp_path, _network(role="generation_side"), RAMP, timezone=None) is None
+    assert (
+        S.project_floors(
+            tmp_path, _network(role="generation_side"), RAMP, timezone=None
+        )
+        is None
+    )
 
 
 def test_project_floors_drop_after_a_settings_save(tmp_path, hires, project):
@@ -424,7 +455,9 @@ def test_project_floors_drop_after_a_settings_save(tmp_path, hires, project):
     assert S.project_floors(tmp_path, n, RAMP, timezone=None) is not None
     project[dc_hires_settings.KEY]["smoothing"]["recovery_s"] = 60.0
     assert S.project_floors(tmp_path, n, RAMP, timezone=None) is None
-    del project[dc_hires_settings.KEY]  # nothing stored: the seed-1 defaults, which this run was not made from
+    del project[
+        dc_hires_settings.KEY
+    ]  # nothing stored: the seed-1 defaults, which this run was not made from
     assert S.project_floors(tmp_path, n, RAMP, timezone=None) is None
 
 
@@ -432,8 +465,16 @@ def test_project_floors_take_only_the_run_unit(tmp_path, hires, project, monkeyp
     """The run is made for the first scheduled unit (`run_unit`); another unit's match is never taken."""
     n = _network()
     _store(tmp_path, hires, n)
-    n.add("StorageUnit", "first", bus="ac", carrier="battery", p_nom=60.0, max_hours=1.0,
-          efficiency_store=0.9, efficiency_dispatch=0.9)
+    n.add(
+        "StorageUnit",
+        "first",
+        bus="ac",
+        carrier="battery",
+        p_nom=60.0,
+        max_hours=1.0,
+        efficiency_store=0.9,
+        efficiency_dispatch=0.9,
+    )
     n.storage_units.loc["first", R.COLUMN] = "load_side"
     monkeypatch.setattr(R, "scheduled", lambda net: ["first", "smooth"])
     assert S.current_run(tmp_path, n, _spec(), RAMP, "smooth", **CUR) is not None
@@ -541,7 +582,9 @@ def test_apply_moves_the_lp_fingerprint(tmp_path, hires):
     n = _network()
     _store(tmp_path, hires, n)
     before = _fps(n)
-    S.apply_schedule(n, "smooth", S.current_run(tmp_path, n, _spec(), RAMP, "smooth", **CUR))
+    S.apply_schedule(
+        n, "smooth", S.current_run(tmp_path, n, _spec(), RAMP, "smooth", **CUR)
+    )
     after = _fps(n)
     assert before[0] != after[0] and before[1] != after[1]
 
@@ -652,7 +695,11 @@ def gate(monkeypatch, project, tmp_path):
     )
     monkeypatch.setattr(  # the open project: ``holder["home"]`` with ``holder["n"]`` loaded
         "services.pypsa_service.PyPSAService.get_active_context",
-        staticmethod(lambda: SimpleNamespace(storage_dir=str(holder["home"]), network=holder.get("n"))),
+        staticmethod(
+            lambda: SimpleNamespace(
+                storage_dir=str(holder["home"]), network=holder.get("n")
+            )
+        ),
     )
     monkeypatch.setattr("services.network_undo.push_undo_snapshot", push)
     monkeypatch.setattr("services.undo_service.discard", discard)
@@ -682,7 +729,9 @@ def gate(monkeypatch, project, tmp_path):
         if holder.get("busy"):
             from fastapi import HTTPException
 
-            raise HTTPException(409, {"error_kind": "study_running", "message": f"cannot {action}"})
+            raise HTTPException(
+                409, {"error_kind": "study_running", "message": f"cannot {action}"}
+            )
 
     monkeypatch.setattr(
         "services.pypsa_service.PyPSAService.refuse_if_study_running",
@@ -711,7 +760,9 @@ def test_the_gated_write_refuses_a_stale_run_before_any_change(tmp_path, hires, 
 
 
 @pytest.mark.parametrize("change", ["settings", "load", "timezone", "spec"])
-def test_the_gated_write_refuses_when_the_projects_inputs_moved(tmp_path, hires, gate, change):
+def test_the_gated_write_refuses_when_the_projects_inputs_moved(
+    tmp_path, hires, gate, change
+):
     """DC 07c: the gated write judges the run from the project's inputs, never the run's own copy."""
     from services import dc_hires_settings
 
@@ -741,13 +792,23 @@ def test_the_gated_write_refuses_by_name_while_a_study_runs(tmp_path, hires, gat
     _store(tmp_path, hires, holder["n"])
     with pytest.raises(HTTPException) as exc:
         S.apply_schedule_gated(tmp_path, RAMP, timezone=None)
-    assert exc.value.status_code == 409 and exc.value.detail["error_kind"] == "study_running"
-    assert calls == ["busy?"]  # refused before the undo step: nothing recorded, nothing written
-    assert holder["stack"] == [("user-edit",)] and R.SCHEDULE not in holder["n"].storage_units_t
+    assert (
+        exc.value.status_code == 409
+        and exc.value.detail["error_kind"] == "study_running"
+    )
+    assert calls == [
+        "busy?"
+    ]  # refused before the undo step: nothing recorded, nothing written
+    assert (
+        holder["stack"] == [("user-edit",)]
+        and R.SCHEDULE not in holder["n"].storage_units_t
+    )
 
 
 @pytest.mark.parametrize("where", ["another_project", "no_network"])
-def test_the_gated_write_refuses_a_project_that_is_not_the_open_one(tmp_path, hires, gate, where):
+def test_the_gated_write_refuses_a_project_that_is_not_the_open_one(
+    tmp_path, hires, gate, where
+):
     """GK A C1: a project's schedule is never written onto another project's network."""
     holder, calls = gate
     holder["n"] = n = _network()
