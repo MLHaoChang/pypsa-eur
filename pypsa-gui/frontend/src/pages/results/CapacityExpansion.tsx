@@ -25,6 +25,7 @@ import NotSolved from './NotSolved'
 import ResultState from '../../components/ResultState'
 import { retiredSize } from './retired'
 import { totalCostWords } from './headlineWords'
+import { totalCostBasis } from './costBasis'
 import { withheldCell } from './sectionWords'
 
 // ── Capacity Expansion tab ────────────────────────────────────────────────────
@@ -1080,7 +1081,7 @@ export default function CapacityExpansion() {
       {costWaterfall.length > 1 && (
         <ChartFrame
           title="System cost build-up"
-          figure={`${totalCostWords(costWaterfall[costWaterfall.length - 1]?.abs ?? 0).value} per year`}
+          figure={`${totalCostWords(costWaterfall[costWaterfall.length - 1]?.abs ?? 0).value} ${totalCostBasis((cost?.by_period?.length ?? 0) >= 2)}`}
           hint="horizon (all periods): how the total system cost builds up; ignores the period selector"
           right={
             <ChartActions
