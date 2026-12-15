@@ -7,10 +7,12 @@ import { useUIStore } from '../../../store/uiStore'
 import { nk } from '../../../utils/queryKeys'
 import { kpiText, KPI_ORDER } from '../../results/investment/businessCaseReport'
 import { money } from '../../../utils/money'
+import { openSectionInGuided, withReturnFrom } from '../../../layout/flowNavigation'
 import { showBusinessCase } from '../../commercial/RevenueModelChoice'
 
 const SHOW = [['project_npv', 'NPV', 'amount'], ['payback_years', 'Payback', 'years']] as const
 const OUT_OF_DATE = 'Out of date: the inputs changed after the last run. Run again to see the figures.'
+const FINANCE_REASONS = ['wacc_nominal_missing', 'cost_of_equity_missing']
 const FMT = Object.fromEntries(KPI_ORDER.map(k => [k.key, k.fmt]))
 
 export function BusinessCaseTile() {
@@ -31,11 +33,21 @@ export function BusinessCaseTile() {
     }
     return kpiText(k, FMT[key] ?? fmt, report?.pnl, key)
   }
+  // A reason shared by the figures shows once, under the title (rule ab).
+  const missing = report ? SHOW.map(([key]) => report.kpis?.[key]).find(k => k && k.status !== 'ok') : undefined
+  const allMissing = !!report && SHOW.every(([key]) => report.kpis?.[key]?.status !== 'ok')
+  const financeFix = !!missing && FINANCE_REASONS.includes(missing.reason ?? '')
   return (
     <div data-testid="hub-results-business-case" className="flex flex-col gap-1.5 rounded border border-border p-3 text-[12px]">
       <span className="font-semibold text-text">Business case</span>
       {outOfDate ? (
         <p className="text-warn" data-testid="hub-results-bc-stale">{OUT_OF_DATE}</p>
+      ) : report && allMissing ? (
+        <p className="text-muted" data-testid="hub-results-bc-missing">
+          {kpiText(missing, 'amount', report.pnl, 'project_npv')}.
+          {financeFix && <>{' '}<button type="button" data-testid="hub-results-bc-finance"
+            onClick={() => withReturnFrom(() => openSectionInGuided('commercial'), 'Business case')}
+            className="text-link underline underline-offset-2">Finance inputs ›</button></>}</p>
       ) : report ? (
         <dl className="grid grid-cols-2 gap-2">
           {SHOW.map(([key, label, fmt]) => (
@@ -47,7 +59,7 @@ export function BusinessCaseTile() {
         </dl>
       ) : (
         <p className="text-muted" data-testid="hub-results-bc-none">
-          Not established: the business case has not been run on this study yet.</p>
+          Not run yet. Run it from Show the business case, below.</p>
       )}
       <p className="text-[11px] text-muted" data-testid="hub-results-bc-basis">
         Investment case: two bases, not summed. The business case has its own NPV.</p>

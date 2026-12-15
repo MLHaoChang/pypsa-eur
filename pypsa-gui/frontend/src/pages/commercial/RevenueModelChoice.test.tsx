@@ -47,12 +47,22 @@ describe('RevenueModelChoice', () => {
     expect(digest).toBe('d0')
   })
 
+  it('never shows raw exception text', async () => {
+    api.getPreset.mockRejectedValue(new Error('Request failed with status code 500'))
+    wrap(<RevenueModelChoice />)
+    fireEvent.click(await screen.findByTestId('revenue-model-colocation'))
+    const t = (await screen.findByTestId('revenue-model-message')).textContent ?? ''
+    expect(t).toContain('could not be saved')
+    expect(t).not.toContain('500')
+  })
+
   it('names the missing finance inputs when the preset is refused', async () => {
     const { BusinessCaseRejected } = await import('../../api/businessCase')
     api.getPreset.mockRejectedValue(new BusinessCaseRejected({ code: 'finance_inputs_missing' }))
     wrap(<RevenueModelChoice />)
     fireEvent.click(await screen.findByTestId('revenue-model-colocation'))
-    expect((await screen.findByTestId('revenue-model-message')).textContent).toContain('finance inputs')
+    expect((await screen.findByTestId('revenue-model-message')).textContent).toContain('finance inputs are not set')
+    expect(screen.getByTestId('revenue-model-finance')).toBeTruthy()
     expect(api.putInputs).not.toHaveBeenCalled()
   })
 
@@ -61,7 +71,7 @@ describe('RevenueModelChoice', () => {
     wrap(<RevenueModelChoice />)
     expect((await screen.findByTestId('revenue-model-gpu_cloud') as HTMLInputElement).checked).toBe(true)
     fireEvent.click(screen.getByTestId('revenue-model-none'))
-    expect(screen.getByTestId('revenue-model-confirm').textContent).toContain('1 business-case lines')
+    expect(screen.getByTestId('revenue-model-confirm').textContent).toContain('1 business-case line,')
     expect(api.putInputs).not.toHaveBeenCalled()
     fireEvent.click(screen.getByTestId('revenue-model-confirm-yes'))
     await waitFor(() => expect(api.putInputs).toHaveBeenCalledWith(null, 'd1'))
@@ -84,6 +94,7 @@ describe('RevenueModelChoice refusals', () => {
       business_case: { inputs: { preset: null, lines: [line('Own fee')] } } })
     wrap(<RevenueModelChoice />)
     expect(await screen.findByTestId('revenue-model-custom')).toBeTruthy()
+    expect((screen.getByTestId('revenue-model-own') as HTMLInputElement).checked).toBe(true)
     expect((screen.getByTestId('revenue-model-none') as HTMLInputElement).checked).toBe(false)
   })
 })
@@ -114,7 +125,9 @@ describe('BusinessCaseTile', () => {
       project_npv: { value: null, status: 'not_established', reason: 'wacc_nominal_missing' },
       payback_years: { value: null, status: 'not_established', reason: 'never_recovers' } } } })
     wrap(<BusinessCaseTile />)
-    expect((await screen.findByTestId('hub-results-bc-project_npv')).textContent).toContain('the WACC is not set')
+    expect((await screen.findByTestId('hub-results-bc-missing')).textContent).toContain('the WACC is not set')
+    expect(screen.getByTestId('hub-results-bc-finance')).toBeTruthy()
+    expect(screen.queryByTestId('hub-results-bc-project_npv')).toBeNull()
   })
 
   it('shows no figure for a report the inputs have moved past', async () => {
@@ -129,6 +142,6 @@ describe('BusinessCaseTile', () => {
   it('says it has not been run when no report is stored', async () => {
     api.getInputs.mockResolvedValue(stored)
     wrap(<BusinessCaseTile />)
-    expect((await screen.findByTestId('hub-results-bc-none')).textContent).toContain('Not established')
+    expect((await screen.findByTestId('hub-results-bc-none')).textContent).toContain('Not run yet')
   })
 })

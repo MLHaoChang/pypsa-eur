@@ -17,7 +17,15 @@ export const showBusinessCase = (label?: string) => withReturnFrom(() => {
   useUIStore.getState().requestResultsTab('investment')
 }, label)
 
-type Msg = { tone: 'ok' | 'error'; text: string }
+type Msg = { tone: 'ok' | 'error'; text: string; finance?: boolean }
+
+/** Bring the finance inputs (7d) into view: the refusal's own fix, on its own line. */
+function showFinanceInputs() {
+  const block = document.querySelector('[data-testid="commercial-block-finance"]')
+  const edit = document.querySelector('[data-testid="commercial-edit-finance"]')
+  if (edit instanceof HTMLDetailsElement) edit.open = true
+  block?.scrollIntoView?.({ block: 'start' })
+}
 
 export function RevenueModelChoice() {
   const project = useUIStore(s => s.currentProject)
@@ -60,21 +68,25 @@ export function RevenueModelChoice() {
         if (!got.business_case) return
         const { config, kept } = keepStated(bc, got.business_case)
         await businessCaseApi.putInputs(config, inputs.data.digest)
-        setMsg({ tone: 'ok', text: `${options.data.variants[id]} applied${kept ? '; values you typed were kept' : ''}. `
-          + 'Its prices are assumed: edit them in the business-case lines.' })
+        setMsg({ tone: 'ok', text: `${options.data.variants[id]} applied.${kept ? ' The values you typed were kept.' : ''}`
+          + ' Its prices are assumed. Edit them in the business-case lines.' })
       }
       await refresh()
     } catch (e) {
       const code = e instanceof BusinessCaseRejected ? e.detail.code : undefined
       if (e instanceof StaleEditError) { await refresh(); setRetry(id) }
-      setMsg({ tone: 'error', text: e instanceof StaleEditError
-        ? 'The business case changed elsewhere, so nothing was saved.'
-        : code === 'finance_inputs_missing'
-          ? 'Not applied: set the finance inputs (7d) first; their currency prices the cost defaults.'
-          : `Not applied: ${e instanceof Error ? e.message : 'the preset could not be read'}.` })
+      if (e instanceof StaleEditError) {
+        setMsg({ tone: 'error', text: 'The business case changed elsewhere, so nothing was saved.' })
+      } else if (code === 'finance_inputs_missing') {
+        setMsg({ tone: 'error', finance: true,
+          text: 'Not applied: the finance inputs are not set. Their currency prices the cost defaults.' })
+      } else {
+        setMsg({ tone: 'error', text: 'Not applied: the model could not be saved. Try again in a moment.' })
+      }
     } finally { setBusy(false) }
   }
 
+  const n = bc?.inputs.lines.length ?? 0
   const choices: [string, string][] = [...variants, ['none', 'None (no business case)']]
   return (
     <fieldset className="space-y-2 rounded border border-border p-3" data-testid="revenue-model" disabled={busy}>
@@ -87,13 +99,21 @@ export function RevenueModelChoice() {
             {label}
           </label>
         ))}
-        {current === 'custom' && <p className="text-[11px] text-muted" data-testid="revenue-model-custom">
-          Your own business-case lines are stored; choosing a model keeps the values you typed.</p>}
+        {current === 'custom' && (
+          <>
+            <label className="flex items-center gap-2 text-[12px] text-text">
+              <input type="radio" name="revenue-model" data-testid="revenue-model-own" checked readOnly />
+              Your own lines
+            </label>
+            <p className="text-[11px] text-muted" data-testid="revenue-model-custom">
+              Your own business-case lines are stored. Choosing a model keeps the values you typed.</p>
+          </>
+        )}
       </div>
       {confirmNone && (
         <div role="alertdialog" aria-label="Remove the business case" data-testid="revenue-model-confirm"
           className="flex flex-wrap items-center gap-2 text-[11px] text-text">
-          <span>None removes the {bc?.inputs.lines.length} business-case lines, including values you typed.</span>
+          <span>None removes the {n} business-case {n === 1 ? 'line' : 'lines'}, including values you typed.</span>
           <button type="button" data-testid="revenue-model-confirm-yes" onClick={() => void choose('none', true)}
             className="rounded border border-border px-2 py-0.5 hover:border-accent">Remove the lines</button>
           <button type="button" onClick={() => setConfirmNone(false)}
@@ -105,11 +125,13 @@ export function RevenueModelChoice() {
           className="rounded border border-border px-2 py-0.5 text-[11px] hover:border-accent">Try again</button>
       )}
       {msg && <p role={msg.tone === 'error' ? 'alert' : 'status'} data-testid="revenue-model-message"
-        className={`text-[11px] ${msg.tone === 'error' ? 'text-danger' : 'text-muted'}`}>{msg.text}</p>}
+        className={`text-[11px] ${msg.tone === 'error' ? 'text-danger' : 'text-muted'}`}>{msg.text}
+        {msg.finance && <>{' '}<button type="button" data-testid="revenue-model-finance" onClick={showFinanceInputs}
+          className="text-link underline underline-offset-2">Finance inputs ›</button></>}</p>}
       <p className="text-[11px] text-muted">
         A model's prices are assumed until you type your own.
         {' '}<button type="button" data-testid="revenue-model-open-lines"
-          onClick={() => showBusinessCase('Commercial & parties')} className="text-link underline underline-offset-2">
+          onClick={() => showBusinessCase('How does the site earn?')} className="text-link underline underline-offset-2">
           Edit the prices in Expert ›</button>
       </p>
     </fieldset>
