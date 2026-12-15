@@ -182,3 +182,10 @@ Rulings recorded by gatekeeper A sessions (A, A2: gridspine, DC, grid-to-process
 5. A study moved off the shared lock re-reads the live revision under the lock of any final live apply, and withholds the apply if it moved (te 59 K1/K9, applying GK A (32) D1).
 6. A study's final live apply is also withheld when the study's sidecar basis reads stale or unknown. The basis revision is captured at preflight, not in the worker's hold (#2671 items 1–2, GK A (53)).
 7. A study never persists a value it derived from another stage's record (for example a RAM floor turned into reserve_margin) into the project's settings. Persist only the user's own choice (ε*), and re-derive the derived value from the fresh record at each solve. Otherwise a never-loosen max() ratchets, and the value outlives its source going stale (#2690, GK A (53)).
+
+## Standing rulings (GK A (54), recorded 2026-12-15)
+
+1. A new field in a stored result is emitted only where its value differs from the existing one (an optional Guided variant beside `text`), pinned by a whole-dict literal of the unchanged case (#2720, applying GK A (53) 3).
+2. A pin or record file that exists but does not parse, or has the wrong shape, reads stale whatever the other side holds, with a get_state test (#2721 A1).
+3. A name-pattern fold is tested with near-miss names (extra suffix, wider digit field) that must not fold; anchors alone are not proof (#2721 A2).
+4. A sidecar read by one engine (the MC) enters only that engine's record basis, gated on the file existing, never `solve_capture.sidecars()`, which feeds solve write-back and every study's digests (DC 72, applying GK A (43)).
