@@ -15,6 +15,7 @@ from services.adequacy.common_cause import CommonCauseError, CommonCauseGroup
 
 VOLL = 10000.0
 PAIR = ["genset_1", "genset_2"]
+BASELINE_KEY_NO_GROUPS = "4770cce6f6104f70016b954b1303eab9adc53b88327ce2400f22ca55cd6df34f"
 
 
 def _g(name="gas", kind="gas_supply", members=None, beta=0.1) -> dict:
@@ -149,7 +150,7 @@ def test_the_shape_cap_is_exact(tmp_path):
 
 def test_a_check_refusal_writes_nothing(tmp_path):
     def check(groups):
-        raise CommonCauseError("no", "cc_member_not_in_diagram")
+        raise CommonCauseError("cc_member_not_in_diagram", "no")
 
     with pytest.raises(CommonCauseError):
         _save(tmp_path, [_g()], check=check)
@@ -301,7 +302,6 @@ def test_each_engine_refusal_has_its_literal_kind(groups, kind):
 def test_the_engine_kinds_keep_their_messages():
     with pytest.raises(CommonCauseError, match="needs two or more distinct members"):
         cc._check_groups([_G(members=("a",))], _UNITS, {})
-    assert CommonCauseError("m").kind == "cc_invalid"
 
 
 # ── Run currency and the fleet ─────────────────────────────────────────────
@@ -362,7 +362,18 @@ def test_no_groups_leaves_the_fleet_as_it_is():
     inputs = _fleet(["genset_1", "genset_2"])
     out, block = R.apply_to_fleet(inputs, ())
     assert out is inputs
-    assert block == {"applied": [], "not_in_fleet": []}
+    assert block == {"applied": [], "not_in_fleet": [], "summary": ""}
+
+
+def test_a_member_that_no_longer_exists_refuses_by_name():
+    inputs = _fleet(["genset_1", "genset_2"])
+    groups = R.parse_groups([_g(members=["genset_1", "genset_9", "feeder_x"])])
+    with pytest.raises(CommonCauseError) as e:
+        R.apply_to_fleet(inputs, groups, {"feeder_x"})
+    assert e.value.kind == "cc_member_not_in_diagram"
+    assert "genset_9" in str(e.value) and "feeder_x" not in str(e.value)
+    with pytest.raises(CommonCauseError, match="feeder_x"):
+        R.apply_to_fleet(inputs, groups, set())
 
 
 def test_a_fleet_group_is_applied_and_a_feeder_group_named():
@@ -372,8 +383,9 @@ def test_a_fleet_group_is_applied_and_a_feeder_group_named():
         _g(name="board", kind="shared_switchgear",
            members=["genset_3", "MV switchgear (dc_mv)"]),
     ])
-    out, block = R.apply_to_fleet(inputs, groups)
-    assert block == {"applied": ["gas"], "not_in_fleet": ["board"]}
+    out, block = R.apply_to_fleet(inputs, groups, {"MV switchgear (dc_mv)"})
+    assert block == {"applied": ["gas"], "not_in_fleet": ["board"],
+                     "summary": "1 of 2 common-cause groups modelled"}
     want = cc.mc_inputs(inputs, groups[:1])
     assert (out.units, out.common_cause) == (want.units, want.common_cause)
     assert out.units[0].q < inputs.units[0].q
@@ -399,6 +411,12 @@ def dc_network():
     return T.BUILDERS["eh_datacenter"]()
 
 
+def fmeca_shock(name):
+    from services.adequacy import fmeca
+
+    return fmeca.shock_name(name)
+
+
 def _payload(n, groups=()):
     from services.adequacy.fmea_sweep_runner import build_fmeca_payload
 
@@ -412,8 +430,13 @@ def _payload(n, groups=()):
 def test_fmeca_without_groups_is_unchanged(dc_network):
     from services.adequacy import rbd
 
+    import hashlib
+    import json
+
     body = _payload(dc_network)
-    assert body["common_cause_groups"] == []
+    # Recorded from master 5778188c on this exact call: no groups is master.
+    assert hashlib.sha256(json.dumps(body, sort_keys=True, default=str).encode()).hexdigest() == (
+        "8c7dc432c468dc8544c13c90d342fd4d9da1d7f8b41148b1718c7b4365e64832")
     assert body["system_availability"] == rbd.availability(
         rbd.template_rbd(dc_network).root
     )
@@ -425,7 +448,6 @@ def test_fmeca_reads_the_groups(dc_network):
     groups = R.parse_groups([_g(members=["genset_1", "genset_2"], beta=0.2)])
     base, got = _payload(dc_network), _payload(dc_network, groups)
     model = rbd.template_rbd(dc_network)
-    assert got["common_cause_groups"] == ["gas"]
     assert got["system_availability"] == cc.availability(model.root, groups)
     assert got["system_availability"] != base["system_availability"]
     shock = fmeca.shock_name("gas")
@@ -472,7 +494,8 @@ def test_routes_round_trip_and_feed_fmeca(client, install_network, dc_network, r
     assert r.json() == {"version": 1, "groups": [_g()]}
     assert client.get("/api/results/fmeca/common_cause").json()["groups"] == [_g()]
     f = client.get("/api/results/fmeca")
-    assert f.status_code == 200 and f.json()["common_cause_groups"] == ["gas"]
+    assert f.status_code == 200
+    assert fmeca_shock("gas") in {r["name"] for r in f.json()["rows"]}
 
 
 def test_put_answers_each_kind(client, install_network, dc_network, ram_dir):
@@ -598,7 +621,6 @@ def test_an_mc_run_reads_the_groups_and_reads_stale_after_an_edit(
     r = client.post("/api/projects/ram-inputs-mc", params={"force": True, "rebind": True})
     assert r.status_code == 200, r.text
     d = pathlib.Path(session_ctx(client).storage_dir)
-    _save(d, [_g(members=["g1", "g2"], beta=0.3)])
 
     def run():
         r = client.post("/api/results/mc",
@@ -608,14 +630,33 @@ def test_an_mc_run_reads_the_groups_and_reads_stale_after_an_edit(
         assert body["status"] == "done", body
         return body
 
+    base = run()
+    # Recorded from master 5778188c on this exact run: no groups file is master.
+    assert base["result"]["common_cause"] == {"applied": [], "not_in_fleet": [], "summary": ""}
+    assert (base["result"]["metrics"]["lole_hours"], base["result"]["metrics"]["eue_mwh"]) == (
+        4.0625, 175.625)
+    assert "common_cause_modelled" not in (base["result"]["goal"] or {})
+    assert base["edited_since_study"] is False
+    _save(d, [_g(members=["g1", "g2"], beta=0.3)])
+    # A run made before the first save reads stale (no file → a file).
+    assert client.get("/api/results/mc").json()["edited_since_study"] is True
     body = run()
-    assert body["result"]["common_cause"] == {"applied": ["gas"], "not_in_fleet": []}
+    res = body["result"]
+    assert res["common_cause"] == {"applied": ["gas"], "not_in_fleet": [],
+                                   "summary": "1 of 1 common-cause groups modelled"}
+    assert res["metrics"]["lole_hours"] != base["result"]["metrics"]["lole_hours"]
     assert body["edited_since_study"] is False
     _save(d, [], expected=1)
     assert client.get("/api/results/mc").json()["edited_since_study"] is True
     body = run()
-    assert body["result"]["common_cause"] == {"applied": [], "not_in_fleet": []}
+    assert body["result"]["metrics"]["lole_hours"] == 4.0625
     assert body["edited_since_study"] is False
+    # A renamed member refuses the run by name.
+    _save(d, [_g(members=["g1", "g9"])], expected=2)
+    r = client.post("/api/results/mc", json={"draws": DRAWS, "seed": SEED, "cov_target": COV})
+    assert r.status_code == 422, r.text
+    assert r.json()["detail"]["error_kind"] == "cc_member_not_in_diagram"
+    assert "g9" in r.json()["detail"]["message"]
 
 
 def test_an_mc_run_refuses_an_unreadable_groups_file(client, install_network, session_ctx):
@@ -669,3 +710,91 @@ def test_the_groups_survive_a_save_as(client, api_project, project_storage_dir):
     r = client.post("/api/projects/cc-save-copy", params={"force": True, "rebind": True})
     assert r.status_code == 200, r.text
     assert (project_storage_dir("cc-save-copy") / R.CC_FILE).read_bytes() == raw
+
+
+def test_a_template_build_carries_no_groups(tmp_path):
+    from project_templates import eh_templates as T
+
+    for tid in T.TEMPLATE_META:
+        out = tmp_path / tid
+        out.mkdir()
+        T.write_sidecars(out, tid)
+        assert not (out / R.CC_FILE).exists(), tid
+
+
+def test_get_names_members_the_network_lost(client, install_network, dc_network, ram_dir):
+    n = dc_network.copy()
+    _install(client, install_network, n)
+    _save(ram_dir, [_g(members=["genset_1", "genset_2"])])
+    assert client.get("/api/results/fmeca/common_cause").json()["unknown_members"] == {}
+    n2 = dc_network.copy()
+    n2.generators.rename(index={"genset_2": "genset_2b"}, inplace=True)
+    _install(client, install_network, n2)
+    body = client.get("/api/results/fmeca/common_cause").json()
+    assert body["unknown_members"] == {"gas": ["genset_2"]}
+    r = client.get("/api/results/fmeca")
+    assert (r.status_code, r.json()["detail"]["error_kind"]) == (422, "cc_member_not_in_diagram")
+    assert "genset_2" in r.json()["detail"]["message"]
+
+
+def test_the_routes_are_409_while_a_gated_write_runs(
+    client, install_network, dc_network, ram_dir, monkeypatch
+):
+    from services import network_read
+
+    _install(client, install_network, dc_network)
+
+    def busy(ctx, fn):
+        raise network_read.NetworkBusy()
+
+    monkeypatch.setattr(network_read, "ctx_read", busy)
+    r = client.get("/api/results/fmeca/common_cause")
+    assert (r.status_code, r.json()["detail"]["error_kind"]) == (409, "network_busy")
+    r = client.put("/api/results/fmeca/common_cause",
+                   json={"expected_version": 0, "groups": [_g()]})
+    assert (r.status_code, r.json()["detail"]["error_kind"]) == (409, "network_busy")
+    assert not (ram_dir / R.CC_FILE).exists()
+
+
+def test_the_elcc_key_hashes_the_events_only_when_there_are_any():
+    from services.adequacy import elcc as E
+
+    kw = dict(draws=8, seed=0, cov_target=1.0, max_draws=64, batch=8)
+    inputs = _fleet(["a", "b", "c", "d"])
+    # Recorded from master 5778188c on this exact call: no groups is master.
+    assert E.baseline_key(inputs, **kw) == BASELINE_KEY_NO_GROUPS
+    ab = cc.mc_inputs(inputs, [_G(members=("a", "b"))])
+    cd = cc.mc_inputs(inputs, [_G(members=("c", "d"))])
+    keys = {E.baseline_key(x, **kw) for x in (inputs, ab, cd)}
+    assert len(keys) == 3
+
+
+def test_the_workbook_reads_the_groups_and_names_a_refusal(dc_network, tmp_path, monkeypatch):
+    import contextlib
+
+    from services.results_workbook import views_adequacy as V
+
+    run = SimpleNamespace(network=dc_network, cfg=SimpleNamespace(voll=VOLL), context=SimpleNamespace(storage_dir=tmp_path))
+    lock = contextlib.nullcontext
+    table, note = V._fmeca(run, {}, lock)
+    base_rows = len(table.frame)
+    _save(tmp_path, [_g()])
+    table, note = V._fmeca(run, {}, lock)
+    assert len(table.frame) == base_rows + 1  # the group's shock row
+    _save(tmp_path, [_g(members=["genset_1", "gone"])], expected=1)
+    table, note = V._fmeca(run, {}, lock)
+    assert table is None
+    assert note.startswith("FMECA: not shown, the common-cause groups are refused (")
+    assert "gone" in note
+
+
+def test_the_goal_block_says_how_many_groups_were_modelled():
+    from services.adequacy.mc_loop_runner import _with_common_cause
+
+    goal = {"target_lole_h": 1.0, "verdict": "meets"}
+    block = {"applied": ["a"], "not_in_fleet": ["b"],
+             "summary": "1 of 2 common-cause groups modelled"}
+    assert _with_common_cause(goal, block) == {
+        **goal, "common_cause_modelled": "1 of 2 common-cause groups modelled"}
+    assert _with_common_cause(goal, {**block, "summary": ""}) is goal
+    assert _with_common_cause(None, block) is None

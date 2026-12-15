@@ -106,7 +106,9 @@ def parse_groups(raw) -> tuple:
                 f"group {i}: the name must be 1 to {MAX_NAME} characters",
             )
         if not isinstance(g["kind"], str):
-            raise RamInputError("cc_kind_unknown", f"group {name}: the kind must be text")
+            raise RamInputError(
+                "cc_kind_unknown", f"group {name}: the kind must be text"
+            )
         members = g["members"]
         if (
             not isinstance(members, list)
@@ -166,8 +168,7 @@ def member_candidates(model) -> list:
 def _unreadable(why: str) -> RamInputError:
     return RamInputError(
         "cc_sidecar_unreadable",
-        f"The saved common-cause groups cannot be read ({why}). "
-        "Replace them to go on.",
+        f"The saved common-cause groups cannot be read ({why}). Replace them to go on.",
     )
 
 
@@ -253,8 +254,7 @@ def save_groups(
 def _changed(current) -> RamInputError:
     return RamInputError(
         "cc_version_changed",
-        "The common-cause groups changed since you opened them. "
-        "Reload and try again.",
+        "The common-cause groups changed since you opened them. Reload and try again.",
         409,
         current_version=current,
     )
@@ -277,9 +277,7 @@ def _write_checked(
             return stored
     version = 1 if stored is None else stored.version + 1
     body = {"schema": SCHEMA, "version": version, "groups": group_dicts(groups)}
-    atomic_write_text(
-        project_dir / CC_FILE, json.dumps(body, indent=2, sort_keys=True)
-    )
+    atomic_write_text(project_dir / CC_FILE, json.dumps(body, indent=2, sort_keys=True))
     # Read back under the lock: the digest is of the bytes on disk.
     return load_groups(project_dir)
 
@@ -308,20 +306,38 @@ def inputs_changed(project_dir, basis) -> bool | None:
     return now != basis.get(CC_FILE)
 
 
-def apply_to_fleet(inputs, groups) -> tuple:
+def apply_to_fleet(inputs, groups, diagram_names=frozenset()) -> tuple:
     """``(inputs, block)``: the adequacy MC's fleet with the groups whose
     members are all fleet units (``common_cause.mc_inputs``), and the block
-    its result carries, ``{"applied", "not_in_fleet"}`` by group name. A group
-    naming an element the fleet does not sample (a feeder, a switchboard) is
-    named as not applied, never dropped in silence; no groups leaves the
-    inputs as they are (bit-identical draws)."""
+    its result carries: ``applied`` and ``not_in_fleet`` by group name and the
+    ``summary`` "k of g groups modelled" ("" for no groups).
+
+    A group is applied whole or not at all (GK A (54) Q2). A member that is
+    neither a fleet unit nor in ``diagram_names`` (the network's diagram) no
+    longer exists: ``cc_member_not_in_diagram`` naming it, never a smaller
+    group. A group naming an element the fleet does not sample (a feeder, a
+    switchboard) is listed as not applied. No groups leaves the inputs as
+    they are (bit-identical draws)."""
     from services.adequacy import common_cause
 
     names = {u.name for u in inputs.units}
+    known = names | set(diagram_names)
+    for g in groups:
+        missing = [m for m in g.members if m not in known]
+        if missing:
+            raise common_cause.CommonCauseError(
+                "cc_member_not_in_diagram",
+                f"group {g.name}: {', '.join(missing)} not in the network any more",
+            )
     applied = tuple(g for g in groups if all(m in names for m in g.members))
     block = {
         "applied": [g.name for g in applied],
         "not_in_fleet": [g.name for g in groups if g not in applied],
+        "summary": (
+            f"{len(applied)} of {len(groups)} common-cause groups modelled"
+            if groups
+            else ""
+        ),
     }
     if applied:
         inputs = common_cause.mc_inputs(inputs, applied)

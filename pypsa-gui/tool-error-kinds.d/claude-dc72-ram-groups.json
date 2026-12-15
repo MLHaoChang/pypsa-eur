@@ -1,4 +1,84 @@
-{"kinds": {
-  "cc_no_diagram": {"surface": "inline", "why": "PUT /results/fmeca/common_cause: the open network has no reliability-block diagram (no critical bus, or more than one), so no group member can be checked and nothing was written. The model says to tag one critical bus first."},
-  "cc_no_project_folder": {"surface": "inline", "why": "PUT /results/fmeca/common_cause: the open network has no project folder to keep the groups in, so nothing was written. The model says to save the project first."}
-}}
+{
+ "kinds": {
+  "cc_no_diagram": {
+   "surface": "inline",
+   "why": "PUT /results/fmeca/common_cause: the open network has no reliability-block diagram (no critical bus, or more than one), so no member can be checked and nothing was written. The model says to tag one critical bus first."
+  },
+  "cc_no_project_folder": {
+   "surface": "inline",
+   "why": "PUT /results/fmeca/common_cause: the open network has no project folder to keep the groups in; nothing was written. The model says to save the project first."
+  },
+  "cc_body_invalid": {
+   "surface": "inline",
+   "why": "PUT /results/fmeca/common_cause: the body is not a list of groups with exactly name, kind, members and beta, or expected_version is not a whole number; nothing was written. The model fixes the body and retries."
+  },
+  "cc_name_invalid": {
+   "surface": "inline",
+   "why": "PUT /results/fmeca/common_cause: a group name is empty or longer than 80 characters; nothing was written. The model asks for a short name."
+  },
+  "cc_kind_unknown": {
+   "surface": "inline",
+   "why": "PUT /results/fmeca/common_cause: a group's kind is not gas supply, shared switchgear or shared cooling; nothing was written. The model picks one of the three."
+  },
+  "cc_members_invalid": {
+   "surface": "inline",
+   "why": "PUT /results/fmeca/common_cause: a group's members are not a list of at most 50 element names; nothing was written. The model names the members again."
+  },
+  "cc_beta_out_of_range": {
+   "surface": "inline",
+   "why": "PUT /results/fmeca/common_cause, and GET /results/fmeca, /results/fmeca.xlsx and POST /results/mc for a stored group: beta is not a number from 0 to below 1. The model asks for a beta in that range."
+  },
+  "cc_too_many_groups": {
+   "surface": "inline",
+   "why": "PUT /results/fmeca/common_cause: more than 10 groups; nothing was written. The model says the limit and asks which to keep."
+  },
+  "cc_name_repeated": {
+   "surface": "inline",
+   "why": "PUT /results/fmeca/common_cause: two groups share a name; nothing was written. The model asks for distinct names."
+  },
+  "cc_too_few_members": {
+   "surface": "inline",
+   "why": "PUT /results/fmeca/common_cause: a group has fewer than two distinct members (or one listed twice); nothing was written. The model asks for two or more."
+  },
+  "cc_member_refused": {
+   "surface": "inline",
+   "why": "PUT /results/fmeca/common_cause, and GET /results/fmeca, /results/fmeca.xlsx and POST /results/mc for a stored group: a member cannot share a cause (not credited, in a standby block, or with its outages inside its availability series). The model names the member and asks to remove it."
+  },
+  "cc_member_not_in_diagram": {
+   "surface": "inline",
+   "why": "PUT /results/fmeca/common_cause, and GET /results/fmeca, /results/fmeca.xlsx and POST /results/mc for a stored group: a member is not in the network's diagram any more (renamed or deleted); nothing is computed without it. The model names the member and asks to fix the group."
+  },
+  "cc_member_unknown_reliability": {
+   "surface": "inline",
+   "why": "PUT /results/fmeca/common_cause, and GET /results/fmeca, /results/fmeca.xlsx and POST /results/mc for a stored group: a member has no outage data, so a shared cause cannot be split from it. The model asks for its outage data first."
+  },
+  "cc_member_in_two_groups": {
+   "surface": "inline",
+   "why": "PUT /results/fmeca/common_cause, and GET /results/fmeca, /results/fmeca.xlsx and POST /results/mc for a stored group: one element sits in two groups; groups must be disjoint. The model asks which group keeps it."
+  },
+  "cc_already_applied": {
+   "surface": "inline",
+   "why": "POST /results/mc: the fleet already carries common-cause events, so the groups would apply twice; nothing ran. An internal fault: the model reports it."
+  },
+  "cc_unit_name_repeated": {
+   "surface": "inline",
+   "why": "POST /results/mc with groups stored: two fleet units share a name, so a member cannot be resolved; nothing ran. The model names the units."
+  },
+  "cc_busy": {
+   "surface": "inline",
+   "why": "PUT /results/fmeca/common_cause: another save of the groups holds the lock; nothing was written. The model retries once."
+  },
+  "cc_version_changed": {
+   "surface": "inline",
+   "why": "PUT /results/fmeca/common_cause: the groups changed since the version passed was read (or replace_unreadable was sent for a readable file); nothing was written. The model reads them again and retries."
+  },
+  "cc_sidecar_unreadable": {
+   "surface": "inline",
+   "why": "GET and PUT /results/fmeca/common_cause, and GET /results/fmeca, /results/fmeca.xlsx and POST /results/mc: the stored groups file cannot be read; nothing is computed past it. The model says so; a replace needs replace_unreadable."
+  },
+  "cc_sidecar_schema_unknown": {
+   "surface": "inline",
+   "why": "GET and PUT /results/fmeca/common_cause, and GET /results/fmeca, /results/fmeca.xlsx and POST /results/mc: the stored groups file is of another schema; nothing is computed past it. The model says so; a replace needs replace_unreadable."
+  }
+ }
+}

@@ -1328,8 +1328,8 @@ class CommonCausePut(BaseModel):
 @results_router.get("/fmeca/common_cause")
 def get_common_cause():
     """The project's common-cause groups for the Expert editor: ``{version,
-    groups, kinds, max_groups, candidates}``; ``candidates`` are the diagram's
-    elements a group may name. 409/422 with its kind for a saved file it
+    groups, unknown_members, kinds, max_groups, candidates, saved}``;
+    ``candidates`` are the diagram's elements a group may name. 409/422 with its kind for a saved file it
     cannot read; 422 when the network has no RBD."""
     from services.adequacy import common_cause, rbd
     from services.adequacy.ram_inputs import RamInputError, group_dicts, load_groups, member_candidates
@@ -1348,9 +1348,17 @@ def get_common_cause():
         candidates = ctx_read(PyPSAService.get_active_context(), read)
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
+    known = {c["name"] for c in candidates}
+    groups = stored.groups if stored else ()
     return {
         "version": stored.version if stored else 0,
-        "groups": group_dicts(stored.groups) if stored else [],
+        "groups": group_dicts(groups),
+        # A member renamed or deleted since the save, by group: the editor
+        # names it, and the FMECA and the MC refuse until it is fixed.
+        "unknown_members": {
+            g.name: [m for m in g.members if m not in known]
+            for g in groups if any(m not in known for m in g.members)
+        },
         "kinds": list(common_cause.KINDS),
         "max_groups": common_cause.MAX_GROUPS,
         "candidates": candidates,

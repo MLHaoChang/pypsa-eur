@@ -221,7 +221,7 @@ def start_mc(
         # fleet before anything else reads it; the bytes read are the run's
         # RAM-input basis, so an edit after this reads the run stale.
         inputs, common_cause_block, ram_inputs_basis = _common_cause(
-            inputs, project_dir)
+            n, inputs, project_dir)
         # Phase 12d: computed HERE, from the network, under the lock — the
         # worker never touches `n` (plan A9), and the must-take half of the
         # disclosure is not in the fleet (shipped-code review, finding 1).
@@ -285,6 +285,7 @@ def start_mc(
                     "project_dir": project_dir,
                     "sidecar_digests": sidecar_basis,
                     "ram_inputs_basis": ram_inputs_basis,
+                    "common_cause_not_in_fleet": common_cause_block["not_in_fleet"],
                     FRESHNESS_KEY: FRESHNESS_STUDY_BASIS,
                     "started_at": time.time(), "thread": None,
                     "stop_event": stop_event}
@@ -360,8 +361,9 @@ def start_mc(
                     "metrics": metrics,
                     # Walkthrough 01/08: the goal this run is judged against
                     # (the ONE LOLE-vs-goal rule) and the draws it may take.
-                    "goal": _goal_block(metrics, mc_goal["target_lole_h"],
-                                        target_horizon),
+                    "goal": _with_common_cause(
+                        _goal_block(metrics, mc_goal["target_lole_h"], target_horizon),
+                        common_cause_block),
                     "draws": {"first_batch": draws, "max": MAX_DRAWS,
                               "cov_target": cov_target},
                     "elcc": rows,
@@ -442,7 +444,15 @@ def start_mc(
             "elcc_portfolio": want_portfolio}
 
 
-def _common_cause(inputs, project_dir) -> tuple:
+def _with_common_cause(goal: dict | None, block: dict) -> dict | None:
+    """The goal block with "k of g groups modelled" when groups are stored
+    (GK A (54) Q2): a verdict never reads as covering a group it left out."""
+    if goal is None or not block["summary"]:
+        return goal
+    return {**goal, "common_cause_modelled": block["summary"]}
+
+
+def _common_cause(n, inputs, project_dir) -> tuple:
     """``(inputs, block, basis)``: the fleet with the project's common-cause
     groups (``ram_inputs.apply_to_fleet``), the result's block and the run's
     RAM-input basis. A file that cannot be read, or a group the fleet
@@ -453,13 +463,25 @@ def _common_cause(inputs, project_dir) -> tuple:
 
     try:
         stored = load_groups(project_dir) if project_dir else StoredGroups(0, ())
-        inputs, block = apply_to_fleet(inputs, stored.groups)
+        inputs, block = apply_to_fleet(inputs, stored.groups, _diagram_names(n))
     except RamInputError as exc:
         raise HTTPException(exc.status, exc.detail()) from exc
     except CommonCauseError as exc:
         raise HTTPException(
             422, {"error_kind": exc.kind, "message": str(exc)}) from exc
     return inputs, block, inputs_basis(stored) if project_dir else None
+
+
+def _diagram_names(n) -> set:
+    """The network's reliability-diagram element names (feeders, switchgear,
+    supply paths), so a group member outside the fleet is told apart from one
+    that no longer exists; empty when the network has no diagram."""
+    from services.adequacy import rbd
+
+    try:
+        return {c.name for c in rbd.components(rbd.template_rbd(n).root)}
+    except ValueError:
+        return set()
 
 
 def _sidecar_basis(project_dir) -> dict | None:

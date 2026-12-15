@@ -267,8 +267,9 @@ def build_fmeca_payload(n, cfg, *, sweep_record: dict | None, groups=()) -> dict
     priced = voll_is_set(cfg)
     voll = float(getattr(cfg, "voll", 0.0) or 0.0) if priced else None
     peak = float(model.assumptions["critical_peak_mw"])
-    # The model, not its root, so a not-credited member is refused by name.
-    common_cause.split_tree(model, groups)
+    # Validated once, on the model (not its root), so a not-credited member is
+    # refused by name before any row is built (GK A (54) 2).
+    availability = common_cause.availability(model, groups)
     table = fmeca.fmeca_table(
         model, critical_peak_mw=peak, voll_eur_per_mwh=voll, roles=roles,
         groups=groups,
@@ -291,8 +292,7 @@ def build_fmeca_payload(n, cfg, *, sweep_record: dict | None, groups=()) -> dict
         "critical_bus": model.assumptions.get("critical_bus"),
         "critical_peak_mw": peak,
         "voll_eur_per_mwh": voll,
-        "system_availability": common_cause.availability(model.root, groups),
-        "common_cause_groups": [g.name for g in groups],
+        "system_availability": availability,
         "criticality_basis": fmeca.CRITICALITY_BASIS,
         "criticality_basis_text": fmeca.CRITICALITY_BASIS_TEXT,
         "max_cut_order": table["max_order"],
