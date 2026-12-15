@@ -5,7 +5,7 @@
 // the anchor only admits "Create 3D site".
 import { useEffect, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { siteSceneApi, sceneErrorCopy, sceneErrorWantsReload, type SiteAnchorDoc, type SiteLocationOutcome } from '../api/siteScene'
+import { siteSceneApi, sceneErrorCopy, sceneErrorWantsReload, type SiteAnchor, type SiteAnchorDoc, type SiteLocationOutcome } from '../api/siteScene'
 import { useUIStore } from '../store/uiStore'
 import { nk } from '../utils/queryKeys'
 import { invalidateNetworkQueries } from '../utils/projectActions'
@@ -43,14 +43,20 @@ export interface OutcomeLine { text: string; warn: boolean }
 
 /** What a confirm could not do (DC COH 06), one short sentence per part. A part that failed is a
  *  warning; the buses waiting for the project to be opened is a deferral, not a failure. */
-export function outcomeNote(o: SiteLocationOutcome | undefined): OutcomeLine[] {
+export function outcomeNote(o: SiteLocationOutcome | undefined, current?: SiteAnchor | null): OutcomeLine[] {
   if (!o) return []
   const lines: OutcomeLine[] = []
   if (o.buses === 'failed') lines.push({ text: 'Placing the buses failed.', warn: true })
   if (o.buses === 'not_loaded') lines.push({ text: 'The buses are placed when you open this project.', warn: false })
   if (o.ambient === 'failed') lines.push({ text: 'The ambient temperature was not re-derived.', warn: true })
   if (o.timezone === 'failed') lines.push({ text: 'The time zone could not be derived.', warn: true })
-  if (o.timezone === 'stale') lines.push({ text: 'The location changed while the time zone was derived, so confirm it again.', warn: true })
+  if (o.timezone === 'stale') {
+    // The anchor moved during this save. If the newer anchor is confirmed it derived its own zone (nothing to do);
+    // if not, the zone was not updated and Confirm coordinates is the way to update it.
+    lines.push(current?.confirmed
+      ? { text: 'The location changed during this save. The time zone follows the newer location.', warn: false }
+      : { text: 'The location changed during this save, so the time zone was not updated. Confirm coordinates to update it.', warn: true })
+  }
   return lines.length ? [{ text: 'Coordinates saved.', warn: false }, ...lines] : []
 }
 
@@ -113,7 +119,13 @@ export default function SiteAnchorField() {
       void qc.invalidateQueries({ queryKey: nk(project, 'flow') })
       // Placing the buses edits the network: the bus table and the Issues lists re-read it.
       if (doc.site_location?.buses === 'placed') invalidateNetworkQueries(qc, project)
-      setNote(outcomeNote(doc.site_location))
+      let current: SiteAnchor | null = doc.anchor
+      if (doc.site_location?.timezone === 'stale') {
+        // Read what is stored now: it is the anchor that moved ours, and the field must show it.
+        const now = await siteSceneApi.getAnchor(project).catch(() => null)
+        if (now) { qc.setQueryData(nk(project, SITE_ANCHOR_ROOT), now); current = now.anchor }
+      }
+      setNote(outcomeNote(doc.site_location, current))
       setTouched(false)
     } catch (e) {
       setError({ copy: sceneErrorCopy(e), reload: sceneErrorWantsReload(e) })

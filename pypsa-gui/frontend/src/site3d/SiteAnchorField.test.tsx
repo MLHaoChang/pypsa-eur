@@ -89,11 +89,21 @@ describe('site coordinates', () => {
     expect(screen.getByTestId('site-anchor-timezone').textContent).toContain('Europe/Zurich')
   })
 
-  it('says so when the location moved while the time zone was derived (stale)', () => {
-    const lines = outcomeNote({ anchor: 'saved', buses: 'placed', ambient: 'unchanged', timezone: 'stale' })
-    expect(lines.map(l => l.text)).toEqual(['Coordinates saved.', 'The location changed while the time zone was derived, so confirm it again.'])
-    expect(lines[1].warn).toBe(true)
-    expect(outcomeNote({ anchor: 'saved', buses: 'placed', ambient: 'unchanged', timezone: 'set' })).toEqual([])
+  it('stale, newer anchor confirmed: a muted note, no action asked', () => {
+    const stale = { anchor: 'saved', buses: 'placed', ambient: 'unchanged', timezone: 'stale' }
+    const lines = outcomeNote(stale, { lat: 1, lng: 2, source: 'manual', confirmed: true })
+    expect(lines.map(l => l.text)).toEqual(['Coordinates saved.', 'The location changed during this save. The time zone follows the newer location.'])
+    expect(lines[1].warn).toBe(false)
+    expect(outcomeNote({ ...stale, timezone: 'set' })).toEqual([])
+  })
+
+  it('stale, newer anchor not confirmed: a warning that points at Confirm coordinates', () => {
+    const stale = { anchor: 'saved', buses: 'placed', ambient: 'unchanged', timezone: 'stale' }
+    for (const current of [{ lat: 1, lng: 2, source: 'manual' as const, confirmed: false }, null]) {
+      const lines = outcomeNote(stale, current)
+      expect(lines[1].text).toBe('The location changed during this save, so the time zone was not updated. Confirm coordinates to update it.')
+      expect(lines[1].warn).toBe(true)
+    }
   })
 
   it('a refused write shows the server conflict text and Reload', async () => {
