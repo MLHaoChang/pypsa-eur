@@ -57,7 +57,7 @@ import uuid
 from types import SimpleNamespace
 from typing import Literal
 
-from fastapi import APIRouter, Body, Depends, File, Form, HTTPException, UploadFile
+from fastapi import APIRouter, Body, Depends, File, Form, HTTPException, Query, UploadFile
 from fastapi.responses import Response
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.orm import Session as DBSession
@@ -1229,3 +1229,72 @@ def delete_published_grid_code(
 ):
     _check_lock(proj, db, user)
     return gc.delete_published(_row(proj, db), profile_id)
+
+
+# ── the step-2 load views: the stored smoothing run (study-chain 09) ───────────
+
+def _smoothing_network(proj: AuthorizedProject):
+    from services.pypsa_service import PyPSAService
+
+    ctx = PyPSAService.get_active_context()
+    if ctx.loaded_project != proj.name or ctx.network is None:
+        raise HTTPException(
+            status_code=409,
+            detail={"error_kind": "project_not_open",
+                    "message": "dc_load: open the project to read its smoothing run", "field": None},
+        )
+    return ctx.network
+
+
+def _smoothing_call(fn, *args):
+    from services.solver import load_smoothing_view as v
+
+    try:
+        return fn(*args)
+    except v.RunNotCurrent as err:
+        words = v.STALE_WORDS if err.state == "stale" else v.NONE_WORDS
+        raise HTTPException(409, detail={"error_kind": f"smoothing_run_{err.state}", "message": words,
+                                         "field": None}) from err
+    except v.RunChanged as err:
+        raise HTTPException(409, detail={"error_kind": "smoothing_run_changed",
+                                         "message": "The load profile was just regenerated. Read it again.",
+                                         "field": None}) from err
+    except v.WindowOutOfRange as err:
+        raise HTTPException(404, detail={"error_kind": "smoothing_window_not_found",
+                                         "message": "dc_load: no such window in the stored run",
+                                         "field": "index"}) from err
+
+
+@router.get("/{name}/dc-load/smoothing")
+def get_dc_load_smoothing(ramp_mw_per_min: float | None = Query(None, gt=0, allow_inf_nan=False),
+                          proj: AuthorizedProject = ProjectAccessDep):
+    """The stored smoothing run on the project open in the foreground: ``state`` (``none``, ``stale`` or
+    ``current``) and, for a current run only, its settings, requirement rows, reconciliation and window list.
+    ``ramp_mw_per_min`` is the connection ramp the caller holds (default: the run's own). Read only, no lock."""
+    from services.solver import load_smoothing_view as v
+
+    n = _smoothing_network(proj)
+    return _smoothing_call(v.state_view, proj.directory, n, ramp_mw_per_min)
+
+
+@router.get("/{name}/dc-load/smoothing/windows/{index}")
+def get_dc_load_smoothing_window(index: int, ramp_mw_per_min: float | None = Query(None, gt=0, allow_inf_nan=False),
+                                 proj: AuthorizedProject = ProjectAccessDep):
+    """One window of a current run: load, POC and BESS power, thinned to at most 2000 points. 409 when the
+    run is stale or missing; 404 for an index outside the run's windows."""
+    from services.solver import load_smoothing_view as v
+
+    n = _smoothing_network(proj)
+    return _smoothing_call(v.window_view, proj.directory, n, index, ramp_mw_per_min)
+
+
+@router.get("/{name}/dc-load/smoothing/export.csv")
+def download_dc_load_smoothing(ramp_mw_per_min: float | None = Query(None, gt=0, allow_inf_nan=False),
+                               proj: AuthorizedProject = ProjectAccessDep):
+    """The hourly BESS schedule of a current run as CSV. A stale or missing run is refused (409)."""
+    from services.solver import load_smoothing_view as v
+
+    n = _smoothing_network(proj)
+    text = _smoothing_call(v.export_csv, proj.directory, n, ramp_mw_per_min)
+    return Response(text, media_type="text/csv",
+                    headers={"Content-Disposition": content_disposition("bess-schedule.csv")})
