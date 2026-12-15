@@ -213,7 +213,8 @@ def test_a_cut_off_pockets_units_leave_the_hub():
 
 def test_a_pocket_store_built_in_a_later_period_serves_it_only_then():
     # Two periods; the pocket's battery exists only in the second, the hub's
-    # in both (Phase 12d series). The pocket rows must follow the stores the
+    # in both (Phase 12d series), big enough to carry the pocket if a row
+    # were mapped to the wrong store. The pocket rows must follow the stores the
     # block keeps, so the first period is the bare bus.
     half = H // 2
     series = np.r_[np.zeros(half), np.full(H - half, 5.0)]
@@ -226,7 +227,7 @@ def test_a_pocket_store_built_in_a_later_period_serves_it_only_then():
         capacity_series=series,
     )
     hub_store = StorageSpec(
-        name="hub_b", p_nom_mw=1.0, e_nom_mwh=1.0, eff_store=1.0, eff_dispatch=1.0
+        name="hub_b", p_nom_mw=5.0, e_nom_mwh=1e9, eff_store=1.0, eff_dispatch=1.0
     )
     base = _inputs(
         storage=(pocket_store, hub_store), pockets=(_pocket(stores=("ups",)),)
