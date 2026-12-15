@@ -290,7 +290,7 @@ def to_ask(case: dict) -> list[dict]:
                 )
     gpu = any(
         (ln.get("unit") == "GPU_h" and _source(ln) == "linked")
-        or str(ln.get("quantity_source") or "").startswith("linked:gpus_added@")
+        or str(ln.get("quantity_source")).startswith("linked:gpus_added@")
         for ln in lines
     )
     if gpu and case.get("kw_per_gpu") is None:
@@ -372,7 +372,7 @@ def _rows(
     ]
     o, n = _lines(old), _lines(new)
     for name, line in n.items():
-        kept = name in o and name not in own
+        kept = name not in own  # every other line of `new` is a stored one kept
         change = "kept" if kept else "replaced" if name in o else "added"
         for suffix, label, value, unit in cells(line):
             path = ["inputs", "lines", name] + ([suffix] if suffix else [])

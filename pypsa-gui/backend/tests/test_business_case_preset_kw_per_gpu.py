@@ -410,9 +410,12 @@ def _staff(**kw) -> dict:
 
 
 def test_p2_the_chat_apply_keeps_a_stated_line_the_preset_lacks(bc, template):
-    _store({"inputs": {"lines": [_staff(price=4.0, money_year=2026)]}})
+    _store({"inputs": {"lines": [_staff(price=4.0, money_year=2026), _gpu_hours()]}})
     before = _line(_stored(), "Staff")
     card = preset_apply.plan({"if_match": _digest(), "variant": "gpu_cloud"})
+    change = {r["label"]: r["change"] for r in card["rows"]}
+    # The preset's own lines read replaced (stored before) or added, never kept.
+    assert (change["GPU-hours"], change["IT hardware"]) == ("replaced", "added")
     staff = [r for r in card["rows"] if r["line"] == "Staff"]
     assert staff and {r["change"] for r in staff} == {"kept"}
     assert all(r["old"] == r["new"] for r in staff)
