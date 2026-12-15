@@ -156,7 +156,7 @@ def test_series_pair_hardly_changes():
     [
         ([_gas(members=("A", "Z"))], "Z is not in the diagram"),
         ([_gas(members=("A",))], "two or more"),
-        ([_gas(members=("A", "A"))], "two or more"),
+        ([_gas(members=("A", "A"))], "A named twice"),
         (
             [_gas(), _gas(name="gas2", kind="shared_cooling")],
             "A is in groups gas and gas2",
