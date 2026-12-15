@@ -1360,6 +1360,31 @@ export interface CoolingPlantPeriod {
   water_modelled: boolean
 }
 
+/** One row of the smoothing run's requirement table (BESS MW, MWh, C-rate, SOC band, cycles, ramp). */
+export interface SmoothingRequirement {
+  id: string; quantity: string; value: number | null; unit: string; source: string; note: string
+}
+
+/** GET .../dc-load/smoothing (study-chain 09). Only `current` carries figures; `stale` names its reason
+ *  (`inputs_changed` | `ramp_unknown`) and the ramp the run was made for. */
+export type DcLoadSmoothing =
+  | { state: 'none'; message: string }
+  | { state: 'stale'; reason: 'inputs_changed' | 'ramp_unknown'; message: string; ramp_as_run: number | null }
+  | {
+    state: 'current'; digest: string; ramp_as_run: number; cutoff_hz: number; soc_band: [number, number]
+    soc_source: string; settings: Record<string, number | string | null>
+    requirements: SmoothingRequirement[]; reconciliation: Record<string, unknown>[]
+    schedule_note: string; notes: string[]; source: string
+    windows: { index: number; snapshot: string; event: string; resolution_s: number; focus_s: number[] | null }[]
+  }
+
+/** GET .../dc-load/smoothing/windows/{i}: one window, thinned to at most 2000 points. */
+export interface SmoothingWindow {
+  index: number; snapshot: string; event: string; resolution_s: number; points_total: number; points: number
+  bess_sign: string; units: Record<string, string>
+  series: Record<'time_s' | 'load_mw' | 'poc_mw' | 'bess_mw' | 'energy_mwh' | 'soc_pu', number[]>
+}
+
 /** GET .../dc-cooling-plant: `plant` null with the plant off. `basis` is `solved` or an unsolved
  *  estimate (never screen text); `run_state` is null before a solve. */
 export type DcCoolingPlantView = { plant: null } | {
@@ -1451,6 +1476,20 @@ export const campusApi = {
   /** The cooling plant's outputs on the open project (DC 13). Read only; 409 `project_not_open`. */
   getDcCoolingPlant: (project: string) =>
     client.get<DcCoolingPlantView>(`${base(project)}/dc-cooling-plant`, quiet).then(r => r.data),
+
+  /** The stored smoothing run (study-chain 09). Read only; 409 `project_not_open`. */
+  getDcLoadSmoothing: (project: string) =>
+    client.get<DcLoadSmoothing>(`${base(project)}/dc-load/smoothing`, quiet).then(r => r.data),
+
+  /** One window of a current run; 409 `smoothing_run_stale` | `smoothing_run_none` | `smoothing_run_changed`,
+   *  404 `smoothing_window_not_found`. */
+  getDcLoadSmoothingWindow: (project: string, index: number) =>
+    client.get<SmoothingWindow>(`${base(project)}/dc-load/smoothing/windows/${index}`, quiet).then(r => r.data),
+
+  /** The hourly BESS schedule of a current run as a CSV blob. */
+  dcLoadSmoothingCsv: (project: string) =>
+    client.get<Blob>(`${base(project)}/dc-load/smoothing/export.csv`, { responseType: 'blob', ...quiet })
+      .then(r => r.data),
 
   /** Size, prove and price the stored backup mode. Read only. */
   assessDcBackup: (project: string) =>
