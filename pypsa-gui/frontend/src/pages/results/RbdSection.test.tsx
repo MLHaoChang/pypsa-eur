@@ -71,7 +71,7 @@ describe('RbdSection', () => {
     fireEvent.click(await screen.findByRole('button', { name: /Reliability block diagram/ }))
     expect(await screen.findByText('Members: “g9” in group “gas” is not in the diagram.')).toBeTruthy()
     // UX (51) 7: a link that unfolds the editor, not plain text.
-    expect(screen.getByRole('button', { name: 'Common-cause groups >' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Common-cause groups ›' })).toBeTruthy()
     expect(screen.queryByText(/critical load/)).toBeNull()
   })
   it('a figure cell that is not established reads in the text font', async () => {

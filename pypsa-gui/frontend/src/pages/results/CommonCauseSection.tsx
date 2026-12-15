@@ -36,7 +36,8 @@ export const CC_DIAGRAM = new Set(['cc_no_diagram', 'cc_diagram_invalid'])
 // UX (51) 8: no control here marks the bus, so the words say where it is done.
 export const NO_DIAGRAM_WORDS =
   'Groups need the diagram, and the diagram needs exactly one critical bus. Select the bus on the map and tick “Critical bus” in its properties.'
-export const CC_LINK_LABEL = 'Common-cause groups >'
+// review-ux: a link is marked “›”.
+export const CC_LINK_LABEL = 'Common-cause groups ›'
 export const STALE_WORDS = 'The groups changed since you opened them. Reload shows them and drops your unsaved changes.'
 /** Members shown before "(N more) Show all" folds the rest (UX (51) 2). */
 export const MEMBERS_SHOWN = 5
@@ -99,12 +100,27 @@ export default function CommonCauseSection() {
   useEffect(() => {
     if (scrollPending && open) { box.current?.scrollIntoView?.({ block: 'start', behavior: 'smooth' }); setScrollPending(false) }
   }, [scrollPending, open])
-  useEffect(() => { if (q.data) { setDrafts(q.data.groups.map(toDraft)); setStale(false) } }, [q.data])
+  // The version the drafts were read at, and whether the user changed them since: a refetch
+  // (focus, another save) never overwrites unsaved drafts; a newer version marks them stale.
+  const base = useRef(0)
+  const dirty = useRef(false)
+  const load = (data: CommonCausePayload) => {
+    dirty.current = false; base.current = data.version
+    setDrafts(data.groups.map(toDraft)); setStale(false); setShowAll(new Set())
+  }
+  useEffect(() => { dirty.current = false; setSaved(false); setProblem(null); setConfirmReplace(false) }, [currentProject])
+  useEffect(() => {
+    if (!q.data) return
+    if (!dirty.current) load(q.data)
+    else if (q.data.version !== base.current) setStale(true)
+  }, [q.data]) // eslint-disable-line react-hooks/exhaustive-deps
+  const change = (f: (ds: Draft[]) => Draft[]) => { dirty.current = true; setSaved(false); setDrafts(f) }
 
   const save = async (expected: number, groups: CommonCauseGroup[], replace = false) => {
     setBusy(true); setProblem(null); setSaved(false)
     try {
       await resultsApi.putCommonCause(expected, groups, replace)
+      dirty.current = false
       setSaved(true); setConfirmReplace(false)
       await qc.invalidateQueries({ queryKey: nk(currentProject, 'results', 'fmeca') })
     } catch (e) {
@@ -116,15 +132,12 @@ export default function CommonCauseSection() {
   // Set the drafts from the refetch itself: an unchanged payload keeps its reference.
   const reload = async () => {
     const r = await q.refetch()
-    if (r.data) { setDrafts(r.data.groups.map(toDraft)); setStale(false) }
+    if (r.data) load(r.data)
   }
-  const edit = (i: number, patch: Partial<Draft>) => {
-    setSaved(false)
-    setDrafts(ds => ds.map((d, j) => (j === i ? { ...d, ...patch } : d)))
-  }
+  const edit = (i: number, patch: (d: Draft) => Partial<Draft>) =>
+    change(ds => ds.map((d, j) => (j === i ? { ...d, ...patch(d) } : d)))
   const toggle = (i: number, m: string) => {
-    const has = drafts[i].members.includes(m)
-    edit(i, { members: has ? drafts[i].members.filter(x => x !== m) : [...drafts[i].members, m] })
+    edit(i, d => ({ members: d.members.includes(m) ? d.members.filter(x => x !== m) : [...d.members, m] }))
   }
 
   const refusal = ccRefusal(q.error)
@@ -146,6 +159,7 @@ export default function CommonCauseSection() {
           </button>
         ) : (
           // UX (51) 3: the replace discards the stored file, so it is confirmed by name.
+          // An unreadable file has no version to state: the replace flag stands for it (expected 0).
           <div className="mt-1" data-testid="cc-replace-confirm">
             <p>This deletes the saved groups file from the project folder. The groups in it cannot be recovered.</p>
             <div className="flex gap-2 mt-1">
@@ -178,17 +192,17 @@ export default function CommonCauseSection() {
             {drafts.map((g, i) => (
               <tr key={i} className="border-t border-border">
                 <td className="pr-2 py-1"><input aria-label={`Group ${i + 1} name`} className={`${INPUT} w-36`}
-                  value={g.name} onChange={e => edit(i, { name: e.target.value })} /></td>
+                  value={g.name} onChange={e => edit(i, () => ({ name: e.target.value }))} /></td>
                 <td className="pr-2"><select aria-label={`Group ${i + 1} kind`} className={INPUT} value={g.kind}
-                  onChange={e => edit(i, { kind: e.target.value })}>
+                  onChange={e => edit(i, () => ({ kind: e.target.value }))}>
                   {d.kinds.map(k => <option key={k} value={k}>{CC_KIND_WORDS[k] ?? sentenceStart(k.replace(/_/g, ' '))}</option>)}
                 </select></td>
                 <td className="pr-2"><input aria-label={`Group ${i + 1} ${BETA_LABEL}`} inputMode="decimal"
                   className={`${INPUT} w-20 text-right font-mono`} value={g.beta}
-                  onChange={e => edit(i, { beta: e.target.value })} /></td>
+                  onChange={e => edit(i, () => ({ beta: e.target.value }))} /></td>
                 <td className="pr-2">{g.members.length}</td>
                 <td><button type="button" className="text-link underline text-[10px]"
-                  onClick={() => { setSaved(false); setDrafts(ds => ds.filter((_, j) => j !== i)) }}>Remove</button></td>
+                  onClick={() => { setShowAll(new Set()); change(ds => ds.filter((_, j) => j !== i)) }}>Remove</button></td>
               </tr>))}
           </tbody>
         </table>
@@ -211,13 +225,13 @@ export default function CommonCauseSection() {
                   <button type="button" className="text-link underline"
                     onClick={() => setShowAll(s => new Set(s).add(i))}>Show all</button>)}
                 <button type="button" className="text-link underline"
-                  onClick={() => edit(i, { members: g.members.filter(m => !gone.includes(m)) })}>Remove them</button>
+                  onClick={() => edit(i, d => ({ members: d.members.filter(m => !gone.includes(m)) }))}>Remove them</button>
               </div>
             </div>)
         })}
         <div className="flex items-center gap-2 mt-1">
           <button type="button" className={BTN} disabled={full} data-testid="cc-add"
-            onClick={() => { setSaved(false); setDrafts(ds => [...ds, { name: `Group ${ds.length + 1}`, kind: d.kinds[0], members: [], beta: '0.1' }]) }}>
+            onClick={() => { change(ds => [...ds, { name: `Group ${ds.length + 1}`, kind: d.kinds[0], members: [], beta: '0.1' }]) }}>
             Add group
           </button>
           <span className="text-[10px] text-muted">{MAX_GROUPS_WORDS(d.max_groups)}</span>
@@ -252,7 +266,7 @@ export default function CommonCauseSection() {
           <p key={line} className="mt-1 text-[10px] text-muted" data-testid="cc-cannot-join">{line}</p>))}
         <div className="flex items-center gap-2 mt-2">
           <button type="button" className={BTN} disabled={busy || !d.saved || stale} data-testid="cc-save"
-            onClick={() => save(d.version, drafts.map(toGroup))}>Save groups</button>
+            onClick={() => save(base.current, drafts.map(toGroup))}>Save groups</button>
           {stale && (
             <span role="alert" className="text-[10.5px]" data-testid="cc-stale">
               {STALE_WORDS}{' '}

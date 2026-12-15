@@ -205,6 +205,7 @@ export default function FmecaSection() {
     queryFn: () => resultsApi.getFmeca(),
     retry: false,
   })
+  const groupRefusal = ccRefusal(error)
 
   const download = async () => {
     setBusy(true)
@@ -221,9 +222,9 @@ export default function FmecaSection() {
   let body
   if (isLoading) {
     body = <SkeletonLines what="the FMECA" testId="fmeca-loading" />
-  } else if (ccRefusal(error)) {
+  } else if (groupRefusal) {
     // DC chain 72: a saved group the network no longer admits, or a groups file that cannot be read.
-    body = <ResultState state="not_applicable" reason={ccRefusal(error)!.message} action={ccFixAction(ccRefusal(error)!)} />
+    body = <ResultState state="not_applicable" reason={groupRefusal.message} action={ccFixAction(groupRefusal)} />
   } else if (error) {
     body = isAxiosError(error) && error.response?.status === 422
       ? <ResultState state="not_applicable"
