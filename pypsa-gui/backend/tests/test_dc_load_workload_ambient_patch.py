@@ -87,13 +87,23 @@ def test_read_route_names_source_and_unit(
     ],
 )
 def test_a_bad_value_is_refused_by_label(
-    client, tmp_path, monkeypatch, tmp_projects_dir, project_row, session_ctx, body, label
+    client,
+    tmp_path,
+    monkeypatch,
+    tmp_projects_dir,
+    project_row,
+    session_ctx,
+    body,
+    label,
 ):
     name = _make(client, tmp_path, monkeypatch, "eh_datacenter", "dc_wl_bad")
     session_ctx(client)
     before = _marker(client, name)["spec"]
-    r = client.put(f"/api/campus-electrical/{name}/dc-load", content=_json(body),
-                   headers={"content-type": "application/json"})
+    r = client.put(
+        f"/api/campus-electrical/{name}/dc-load",
+        content=_json(body),
+        headers={"content-type": "application/json"},
+    )
     assert r.status_code == 422, r.text
     detail = r.json()["detail"]
     assert detail["message"].startswith(label)

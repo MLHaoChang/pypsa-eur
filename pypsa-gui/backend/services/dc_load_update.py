@@ -147,7 +147,9 @@ def update_dc_load(
             provenance = _rederive_ambient(tpl, raw, value)
         elif key == "cooling":
             raw["cooling"] = _cooling(value, "dc_load.cooling")
-        elif key == "workload_mix" and value is not None and not isinstance(value, dict):
+        elif (
+            key == "workload_mix" and value is not None and not isinstance(value, dict)
+        ):
             raise DcLoadUpdateError(
                 "Workload mix: must be an object or null (the assumed shape)",
                 "dc_load.workload_mix",
@@ -161,7 +163,9 @@ def update_dc_load(
         # conflicts with a phase's override is refused by field (C13-1).
         checked = tpl.dc_load_spec(tid, raw, planning)
     except DcLoadError as exc:
-        raise DcLoadUpdateError(_labelled(str(exc), exc.field, patch), exc.field) from None
+        raise DcLoadUpdateError(
+            _labelled(str(exc), exc.field, patch), exc.field
+        ) from None
     checked = checked.model_copy(update=provenance)
 
     series_changed = any(
@@ -255,9 +259,7 @@ def _ambient_value(value, key: str) -> float:
         and math.isfinite(value)
     )
     if not ok:
-        raise DcLoadUpdateError(
-            f"{LABELS[key]}: enter a number", f"dc_load.{key}"
-        )
+        raise DcLoadUpdateError(f"{LABELS[key]}: enter a number", f"dc_load.{key}")
     return float(value)
 
 
@@ -266,9 +268,7 @@ def _stated_ambient(raw: dict, patch: dict) -> dict:
     keeps its value through a later site move; the rest keep the source they
     had (site location or default); all three stated reads "entered"."""
     entered = [
-        k
-        for k in AMBIENT_KEYS
-        if k in patch or k in raw.get("ambient_entered", [])
+        k for k in AMBIENT_KEYS if k in patch or k in raw.get("ambient_entered", [])
     ]
     raw["ambient_entered"] = entered
     if len(entered) == len(AMBIENT_KEYS):

@@ -121,7 +121,5 @@ def _pue(spec, network, source: str, plant_mod) -> dict:
     if network is not None:
         out = plant_mod.outputs(network)
         periods = (out or {}).get("periods") or {}
-        row["value"] = {
-            label: p.get("pue") for label, p in periods.items()
-        } or None
+        row["value"] = {label: p.get("pue") for label, p in periods.items()} or None
     return row
