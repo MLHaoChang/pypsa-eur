@@ -404,3 +404,10 @@ def test_a_moved_cod_year_reads_stale(stored, monkeypatch):
     monkeypatch.setattr(V, "project_spec", lambda project_dir: moved)
     out = V.state_view(path, n, RAMP, timezone=None)
     assert (out["state"], out["reason"]) == ("stale", "inputs_changed")
+
+
+def test_a_07_run_whose_06_manifest_is_gone_reads_stale(stored):
+    path, n = stored
+    (path / "dc_hires" / "manifest.json").unlink()
+    out = V.state_view(path, n, RAMP, timezone=None)
+    assert (out["state"], out["reason"]) == ("stale", "inputs_changed")
