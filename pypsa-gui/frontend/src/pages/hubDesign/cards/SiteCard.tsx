@@ -16,7 +16,7 @@ import { kpiFigure } from '../../../utils/format'
 import { useHubDesignStore } from '../hubDesignStore'
 import { useReliabilityGoal } from '../../../hooks/useReliabilityGoal'
 import { SiteTypeSelect } from '../../../components/reliabilityGoal/SiteTypeSelect'
-import { ARCHETYPE_SHORT, siteFixText, type SiteFix } from '../delegate'
+import { siteFixText, type SiteFix } from '../delegate'
 import { bessRoleWord } from '../../../plainNames'
 import { CardShell, DelegateButton } from '../shared/CardShell'
 import { Term, type TermKey } from '../shared/Term'
@@ -313,7 +313,7 @@ export function SiteCard() {
   return (
     <CardShell step="site" testId="hub-card-site" title="Site" next="goal">
       <SiteTypeSelect mode="guided" testId="hub-site-type" disabled={running}
-        label={<Term k="site_type">Grid connection</Term>} />
+        label={<Term k="site_type">Connection type</Term>} />
 
       {template?.site_type && <SiteSchedule template={template} />}
 
@@ -341,7 +341,7 @@ export function SiteCard() {
       </div>
 
       {!running && (
-        <GridConnectionCard mode="guided" connectionType={ARCHETYPE_SHORT[archetype]}
+        <GridConnectionCard mode="guided"
           limits={archetype !== 'off_grid' ? <ConnectionLimitRows /> : undefined} />
       )}
       {!running && <SiteGridReadiness template={template} />}

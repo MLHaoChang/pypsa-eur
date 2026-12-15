@@ -530,39 +530,11 @@ describe('the chain only where SAGC/TRGC is in force (GRID-04)', () => {
     note: 'Grid compliance follows EU RfG. The SAGC/TRGC submission chain applies only when SAGC/TRGC is the project\'s grid code.',
   })
 
-  it('hides the chain and says why, with a link to the grid code that comes back to Grid study', async () => {
-    api.state.mockResolvedValue(off(0))
-    renderSection()
-    const box = await screen.findByTestId('gc-not-in-force')
-    expect(box.textContent).toContain('Grid compliance follows EU RfG.')
-    expect(screen.queryByTestId('gc-kept')).toBeNull()
-    expect(screen.queryByRole('combobox', { name: /Status/ })).toBeNull()
-    fireEvent.click(screen.getByRole('button', { name: 'Change the grid code ›' }))
-    expect(nav.withReturnFrom).toHaveBeenCalledWith(expect.any(Function), 'Grid study')
-    expect(store.setSlidePanel).toHaveBeenCalledWith('campusElectrical')
-    expect(store.requestPanelSection).toHaveBeenCalledWith('campusElectrical', 'grid_connection')
-    expect(nav.openSectionInGuided).not.toHaveBeenCalled()
-    expect(focus.focusGridCodeSelect).toHaveBeenCalledTimes(1)
-  })
-
-  it('in Guided the link lands on the Connection step, not the Expert panel', async () => {
-    store.uiMode = 'guided'
-    try {
-      api.state.mockResolvedValue(off(0))
-      renderSection()
-      fireEvent.click(await screen.findByRole('button', { name: 'Change the grid code ›' }))
-      expect(nav.withReturnFrom).toHaveBeenCalledWith(expect.any(Function), 'Grid study')
-      expect(nav.openSectionInGuided).toHaveBeenCalledWith('connection')
-      expect(store.setSlidePanel).not.toHaveBeenCalled()
-      expect(focus.focusGridCodeSelect).toHaveBeenCalledTimes(1)
-    } finally { store.uiMode = 'expert' }
-  })
-
-  it('names the records it keeps while hidden', async () => {
+  it('is absent, not empty, where the grid code does not put the chain in force', async () => {
     api.state.mockResolvedValue(off(3))
-    renderSection()
-    expect((await screen.findByTestId('gc-kept')).textContent)
-      .toBe('3 deliverables recorded are kept. They show again if you switch back.')
+    const { container } = renderSection()
+    await waitFor(() => expect(container.textContent).toBe(''))
+    expect(screen.queryByTestId('gc-not-in-force')).toBeNull()
   })
 
   it('keeps the chain for records from before the setting, and says so', async () => {

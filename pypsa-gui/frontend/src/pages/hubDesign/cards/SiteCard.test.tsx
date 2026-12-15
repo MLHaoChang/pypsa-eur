@@ -346,11 +346,11 @@ describe('SiteCard for a generic site (G2)', () => {
 // category, so this control is "Grid connection"; the read-out row it would
 // collide with is the "Connection point". Labels only — ids unchanged.
 describe('SiteCard labels', () => {
-  it('names the control Grid connection, with strong / weak or limited / none', async () => {
+  it('names the control Connection type, with strong / weak or limited / none', async () => {
     mount()
     await screen.findByTestId('hub-site-grid')
     const select = screen.getByTestId('hub-site-type') as HTMLSelectElement
-    expect(screen.getByRole('combobox', { name: /Grid connection/ })).toBe(select)
+    expect(screen.getByRole('combobox', { name: /Connection type/ })).toBe(select)
     expect(Array.from(select.options).map(o => [o.value, o.textContent])).toEqual([
       ['strong_grid', 'Strong: import whenever needed'],
       ['weak_flexible', 'Weak or limited'],
@@ -393,7 +393,8 @@ describe('SiteCard grid readiness', () => {
         field: 'eh_sk_mva', entity: 'grid', component: 'Bus', section: 'connection', panel: null }] })
     const user = mount()
     const toggle = await screen.findByTestId('hub-site-grid-readiness-toggle')
-    expect(toggle.textContent).toBe('Grid readiness: 0 things to look at · 1 not yet known')
+    expect(toggle.textContent).toContain('Scorecard')
+    expect(screen.getByTestId('gc-card-verdict').textContent).toContain('0 things to look at · 1 not yet known')
     expect(screen.queryByTestId('grid-readiness-scorecard')).toBeNull()
     await user.click(toggle)
     expect(screen.getByTestId('grid-readiness-scorecard')).toBeTruthy()

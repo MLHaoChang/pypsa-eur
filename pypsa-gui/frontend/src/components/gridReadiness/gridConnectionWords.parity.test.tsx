@@ -21,3 +21,13 @@ describe('one word map for the card and the scorecard', () => {
     expect(CONNECTION_WORDS.complianceTab).toBe('Grid compliance (TRGC)')
   })
 })
+
+describe('the count reaches section 10 and the Summary through the same link', () => {
+  it('both echoes carry the one scorecard link text', async () => {
+    const { readFileSync } = await import('node:fs')
+    for (const f of ['../../pages/results/SummaryTab.tsx', '../../pages/hubDesign/ChaptersSection.tsx']) {
+      const src = readFileSync(new URL(f, import.meta.url), 'utf8')
+      expect(src).toMatch(/CONNECTION_WORDS\.openScorecard|OpenScorecardLink/)
+    }
+  })
+})

@@ -374,7 +374,11 @@ export function GridReadinessScorecard({ data, mode, onJump = () => {}, fieldWor
         <div role="tablist" className="flex gap-3 border-b border-border px-4">
           {(['checks', 'compliance'] as const).map(t => (
             <button key={t} type="button" role="tab" aria-selected={shown === t} data-testid={`gr-tab-${t}`}
-              onClick={() => setTab(t)}
+              tabIndex={shown === t ? 0 : -1} onClick={() => setTab(t)}
+              onKeyDown={e => { if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+                const next = t === 'checks' ? 'compliance' : 'checks'
+                setTab(next); (e.currentTarget.parentElement?.querySelector(`[data-testid="gr-tab-${next}"]`) as HTMLElement | null)?.focus()
+              } }}
               className={`py-1.5 text-[12px] ${shown === t ? 'border-b-2 border-accent font-semibold text-text' : 'text-muted'}`}>
               {t === 'checks' ? CONNECTION_WORDS.checksTab : CONNECTION_WORDS.complianceTab}
             </button>

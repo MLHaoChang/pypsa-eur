@@ -25,8 +25,14 @@ export function AfterRunChecks({ count }: { count: { after_run: { state: string 
     <section data-testid="gr-after-run" aria-label={CONNECTION_WORDS.afterRun} className="border-t border-border px-4 py-2">
       <h4 className="text-[11px] font-semibold text-text">{CONNECTION_WORDS.afterRun}</h4>
       {count.after_run.state === 'not_run' || rows.length === 0 ? (
-        <p data-testid="gr-after-run-empty" className="text-[11px] text-muted">These fill in after the run.</p>
+        <p data-testid="gr-after-run-empty" className="text-[11px] text-muted">
+          Not run yet: these fill in after the campus study runs.</p>
       ) : (
+        <>
+        {count.after_run.state === 'stale' && (
+          <p data-testid="gr-after-run-stale" className="text-[11px] text-warn">
+            Out of date: the network changed since these checks ran. Run the campus study again.</p>
+        )}
         <ul className="mt-1 flex flex-col gap-0.5">
           {rows.map(r => {
             const status = r.status_with_measures
@@ -38,6 +44,7 @@ export function AfterRunChecks({ count }: { count: { after_run: { state: string 
             )
           })}
         </ul>
+        </>
       )}
     </section>
   )

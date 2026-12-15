@@ -5,7 +5,7 @@
 // link to the scorecard, the deep view. The opener is `showGridReadiness`: mode-aware, request-then-scroll,
 // with the Back pill naming where the user came from.
 import type { ReactNode } from 'react'
-import { showGridReadiness } from '../../layout/flowNavigation'
+import { openFaultLevelEditor, showGridReadiness } from '../../layout/flowNavigation'
 import { summaryText, useGridReadiness, type ScorecardMode } from './GridReadinessScorecard'
 import { usePocFaultBuses } from './ConnectionLimits'
 import { CONNECTION_WORDS } from './gridConnectionWords'
@@ -35,7 +35,7 @@ export function GridConnectionCard({ mode, connectionType, limits }: {
 }) {
   const { data } = useGridReadiness()
   const faults = usePocFaultBuses().map(b => b.value).filter((v): v is number => v != null)
-  const fault = faults.length ? `${Number(Math.min(...faults).toPrecision(6))} MVA` : 'not set'
+  const fault = faults.length ? `${Number(Math.min(...faults).toPrecision(6))} MVA` : null
   const code = data?.profile.title ?? data?.profile.id ?? null
   return (
     <section data-testid="grid-connection-card" aria-label={CONNECTION_WORDS.card}
@@ -44,7 +44,13 @@ export function GridConnectionCard({ mode, connectionType, limits }: {
       <ul className="flex flex-col gap-1">
         {connectionType && <Fact label={CONNECTION_WORDS.connectionType} value={connectionType} testId="gc-card-type" />}
         {limits}
-        <Fact label={CONNECTION_WORDS.faultLevel} value={fault} testId="gc-card-fault" />
+        {fault ? <Fact label={CONNECTION_WORDS.faultLevel} value={fault} testId="gc-card-fault" /> : (
+          <li data-testid="gc-card-fault" className="text-[12px]">
+            <button type="button" onClick={openFaultLevelEditor} className="text-link underline underline-offset-2">
+              Missing: {CONNECTION_WORDS.faultLevel} {'\u203A'}
+            </button>
+          </li>
+        )}
         {code && <Fact label={CONNECTION_WORDS.gridCode} value={code} testId="gc-card-code" />}
       </ul>
       {data && (
