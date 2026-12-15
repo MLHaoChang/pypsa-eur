@@ -548,9 +548,60 @@ def test_a_chained_feeder_alone_cannot_be_bounded():
 
 
 def test_a_bound_with_missing_fields_still_reads():
+    # Issue 21: a pocket with no recorded bound gives no number, never 0.
     f = _by_id(_bound_review("inconclusive", {"pockets": [{}]}),
                "certification_inconclusive")
-    assert f["title"].startswith("Certification not decided:  could be cut off up to 0")
+    assert f["title"].startswith("Certification not decided:")
+    assert "up to 0" not in f["title"]
+    assert "bound was not recorded" in f["title"]
+
+
+def _held_title(fb, mc_lole_h=10.49):
+    cert = {"verdict": "inconclusive", "target_lole_h": 25.0, "draws": 200,
+            "mc_lole_h": mc_lole_h, "feeder_bound": fb}
+    out = review_report(_report(sections={"certification": {
+        "status": "ok", "payload": cert}}), RECORD)
+    return _by_id(out, "certification_inconclusive")["title"]
+
+
+def test_the_held_title_leads_with_the_expected_shortfall_then_the_unresolved_hours():
+    # Issue 21: the Guided verdict's measure, not a single-outage cut-off.
+    t = _held_title(_BOUND)
+    assert t == ("Certification not decided: about 10.5 h/yr of shortfall "
+                 "expected, under the 25 h/yr goal; it_bus, behind "
+                 "site_transformer, could add up to 43.8 h/yr that the study "
+                 "did not resolve")
+    assert "cut off" not in t
+
+
+def test_two_pockets_each_state_their_unresolved_hours():
+    fb = {"pockets": [_BOUND["pockets"][0],
+                      {"buses": ["ups_bus"], "feeders": ["ups_feeder"],
+                       "bound_h_per_year": 2.0}],
+          "chained": [], "target_h_per_year": 25.0}
+    t = _held_title(fb, mc_lole_h=30.0)
+    assert t.startswith("Certification not decided: about 30.0 h/yr of shortfall "
+                        "expected, over the 25 h/yr goal; ")
+    assert "it_bus, behind site_transformer, could add up to 43.8 h/yr" in t
+    assert "ups_bus, behind ups_feeder, could add up to 2 h/yr" in t
+
+
+def test_a_pocket_without_a_bound_gives_no_number():
+    fb = {"pockets": [_BOUND["pockets"][0],
+                      {"buses": ["ups_bus"], "feeders": ["ups_feeder"]}],
+          "chained": [], "target_h_per_year": 25.0}
+    t = _held_title(fb, mc_lole_h=0.01)
+    assert "no shortfall expected, under the 25 h/yr goal" in t
+    assert "it_bus, behind site_transformer, could add up to 43.8 h/yr" in t
+    assert ("ups_bus, behind ups_feeder, could add hours that the study did "
+            "not resolve; its bound was not recorded") in t
+    assert "up to 0" not in t
+
+
+def test_a_held_title_without_an_expected_value_names_only_the_pocket():
+    t = _held_title(_BOUND, mc_lole_h=None)
+    assert t == ("Certification not decided: it_bus, behind site_transformer, "
+                 "could add up to 43.8 h/yr that the study did not resolve")
 
 
 def test_a_feeder_bound_on_a_pass_adds_no_inconclusive_finding():

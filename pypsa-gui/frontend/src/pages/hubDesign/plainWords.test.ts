@@ -6,8 +6,8 @@ import { GROUP_TITLES } from './holdWords'
 
 describe('plainWords', () => {
   it('a feeder-bound title names the bus and feeder as the project does (GK A F6\')', () => {
-    expect(plainWords('Certification not decided: it_bus could be cut off up to 43.8 h/yr while site_transformer is out'))
-      .toBe('Certification not decided: IT bus could be cut off up to 43.8 h/yr while Site transformer is out')
+    expect(plainWords('Certification not decided: about 10.5 h/yr of shortfall expected, under the 25 h/yr goal; it_bus, behind site_transformer, could add up to 43.8 h/yr that the study did not resolve'))
+      .toBe('Certification not decided: about 10.5 h/yr of shortfall expected, under the 25 h/yr goal; IT bus, behind Site transformer, could add up to 43.8 h/yr that the study did not resolve')
   })
 
   it('a bare dtc_planning (dtc_critical_unserved effect)', () => {
