@@ -73,7 +73,7 @@ export default function PartyView({ report, names = {}, items }: {
   return (
     <section aria-labelledby="ic-party-view" className="space-y-1" data-testid="ic-party-view">
       <div className="flex items-center justify-between">
-        <h4 id="ic-party-view" className="font-semibold">My view against today</h4>
+        <h4 id="ic-party-view" className="font-semibold">My view against the counterfactual</h4>
         <label className="flex items-center gap-1 text-muted">Party
           <select value={row.participant} data-testid="ic-party-view-select"
                   onChange={e => setChosen(e.target.value)}>
@@ -83,27 +83,26 @@ export default function PartyView({ report, names = {}, items }: {
         </label>
       </div>
       <p data-testid="ic-party-view-npv" data-established={row.npv !== null}
-         className={row.npv === null ? 'text-muted' : ''}>
-        Change from today (NPV):{' '}
-        {row.npv === null ? partyReasonWords(row.reason) : fmtHeadline('money', roundedNpv(row.npv), currency)}
+         className="text-muted">
+        {row.npv === null ? partyReasonWords(row.reason) : 'NPV: see above.'}
         {row.npv === null && row.reason === 'wacc_nominal_missing' && <>{' '}
           <InputsLink block="finance" label="Finance inputs ›" testId="ic-party-view-finance-link"
                       backTo="Investment" back={{ tab: 'investment', section: 'case' }} /></>}
       </p>
       {lines.length === 0
-        ? <p className="text-muted" data-testid="ic-party-view-empty">No money flows to or from this party.</p>
+        ? <p className="text-muted" data-testid="ic-party-view-empty">No money flows to or from {names[row.participant] ?? row.participant}.</p>
         : (
           <table className="w-full tabular-nums" data-testid="ic-party-view-lines">
             <thead><tr className="text-muted text-left">
               <th>Flow</th><th className="text-right">With the design</th>
-              <th className="text-right">Today</th><th className="text-right">Change</th>
+              <th className="text-right">Counterfactual</th><th className="text-right">Change against the counterfactual</th>
             </tr></thead>
             <tbody>{lines.map(l => (
               <tr key={l.label} data-testid="ic-party-view-line">
                 <td>{l.label}</td>
-                <td className="text-right">{money(l.withDesign)}</td>
-                <td className="text-right">{money(l.bau)}</td>
-                <td className="text-right">{money(l.change)}</td>
+                <td className="text-right font-mono">{money(l.withDesign)}</td>
+                <td className="text-right font-mono">{money(l.bau)}</td>
+                <td className="text-right font-mono">{money(l.change)}</td>
               </tr>))}
             </tbody>
           </table>

@@ -36,11 +36,10 @@ describe('PartyView (K5)', () => {
 
   it('shows the chosen party, its NPV from the payload and a switcher', () => {
     render(<PartyView names={{ landlord: 'Landlord Ltd' }} report={report([5000, 2000])} />)
-    expect(screen.getByTestId('ic-party-view-npv').textContent).toContain('€ 5 k')
+    expect(screen.getByTestId('ic-party-view-npv').textContent).toBe('NPV: see above.')
     expect(screen.getByTestId('ic-party-view-line').textContent).toContain('Network energy charge')
     expect(screen.getByTestId('ic-party-view-line').textContent).not.toMatch(/bill:|network_energy/)
     fireEvent.change(screen.getByTestId('ic-party-view-select'), { target: { value: 'tenant' } })
-    expect(screen.getByTestId('ic-party-view-npv').textContent).toContain('€ 2 k')
     expect(screen.getByTestId('ic-party-view-line').textContent).toMatch(/-360.*-600.*240/)
   })
 
