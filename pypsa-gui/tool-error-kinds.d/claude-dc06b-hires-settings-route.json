@@ -30,7 +30,7 @@
   },
   "load_profile_unbuildable": {
    "surface": "inline",
-   "why": "The sub-second load or smoothing engine refused the project's inputs, with its reason; nothing new reads current."
+   "why": "The sub-second load or smoothing engine refused the project's inputs (a fixed sentence, never the engine's text); nothing new reads current."
   },
   "dc_hires_settings_stored_invalid": {
    "surface": "inline",

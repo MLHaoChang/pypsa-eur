@@ -146,6 +146,45 @@ def test_an_invalid_body_is_422_naming_the_field_and_writes_nothing(
     assert _marker(project) == before
 
 
+def _stated_bounds():
+    from models.dc_hires_spec import HiresLoadSettings
+
+    out = []
+    for group, model in (("load", HiresLoadSettings), ("smoothing", SmoothingSettings)):
+        for name, row in DS._bounds(model).items():
+            out += [
+                (group, name, k, row[k])
+                for k in ("minimum", "exclusiveMinimum", "maximum", "exclusiveMaximum")
+                if k in row
+            ]
+    return out
+
+
+@pytest.mark.parametrize("group, name, key, bound", _stated_bounds())
+def test_just_outside_every_stated_bound_is_422_on_that_field(
+    client, project, group, name, key, bound
+):
+    """GK B (#2750): every bound GET states, minimums and exclusive bounds and the smoothing fields among them,
+    is one the save enforces, by name."""
+    base = {"load": HS.model_dump(), "smoothing": SmoothingSettings().model_dump()}
+    whole = isinstance(base[group][name], int) and not isinstance(
+        base[group][name], bool
+    )
+    step = 1 if whole else max(abs(bound) * 1e-3, 1e-6)
+    outside = {
+        "minimum": bound - step,
+        "exclusiveMinimum": bound,
+        "maximum": bound + step,
+        "exclusiveMaximum": bound,
+    }[key]
+    before = _marker(project)
+    r = _put(client, DS.NO_REVISION, **{group: {**base[group], name: outside}})
+    assert r.status_code == 422 and r.json()["detail"]["field"] == f"{group}.{name}", (
+        r.text
+    )
+    assert _marker(project) == before
+
+
 @pytest.mark.parametrize("name", ["resolution_s", "n_windows", "aux_share"])
 def test_each_side_of_a_stated_bound_is_what_the_save_enforces(client, project, name):
     """The bounds GET states are the model's: just outside each is a 422 on that field, the bound itself saves."""
@@ -396,7 +435,53 @@ def test_an_engine_refusal_is_422_by_name(client, ready, monkeypatch):
     _put(client, DS.NO_REVISION)
     r = client.post(RUN_URL)
     assert r.status_code == 422 and _kind(r) == "load_profile_unbuildable"
-    assert "no hour to window" in r.json()["detail"]["message"]
+    assert (
+        "no hour to window" not in r.json()["detail"]["message"]
+    )  # a fixed sentence, never the engine's text (UX)
+
+
+@pytest.mark.parametrize("step", ["smooth_windows"])
+def test_a_smoothing_engine_refusal_is_422_by_name_too(
+    client, ready, monkeypatch, step
+):
+    def boom(*a, **k):
+        raise ValueError("engine words")
+
+    monkeypatch.setattr(RUN.L, step, boom)
+    _put(client, DS.NO_REVISION)
+    r = client.post(RUN_URL)
+    assert r.status_code == 422 and _kind(r) == "load_profile_unbuildable"
+
+
+@pytest.mark.parametrize("where", ["store_windows", "store_run"])
+def test_a_store_failure_is_its_own_kind_not_unbuildable(
+    client, ready, monkeypatch, where
+):
+    """GK B (#2750): a storage error is ``load_profile_store_failed``, never a bare 500 nor ``unbuildable``; a
+    ValueError from a store step is not taken for an engine refusal either."""
+    target = RUN.H if where == "store_windows" else RUN.S
+
+    def disk_full(*a, **k):
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(target, where, disk_full)
+    _put(client, DS.NO_REVISION)
+    r = client.post(RUN_URL)
+    assert r.status_code == 500 and _kind(r) == "load_profile_store_failed", r.text
+    assert "space" not in r.json()["detail"]["message"]
+    r = client.post(RUN_URL)  # the run guard was let go
+    assert _kind(r) == "load_profile_store_failed"
+
+
+def test_a_malformed_save_is_422_even_while_a_study_runs(client, project, monkeypatch):
+    """GK B (#2750): the body is checked before the study-running refusal."""
+    _study_running(monkeypatch)
+    r = client.put(
+        SETTINGS, json={"base": DS.NO_REVISION, "load": {"seed": -1}, "smoothing": {}}
+    )
+    assert r.status_code == 422 and _kind(r) == "dc_hires_settings_invalid"
+    r = _put(client, DS.NO_REVISION)
+    assert r.status_code == 409 and _kind(r) == "study_running"
 
 
 def test_a_save_naming_none_while_a_block_exists_is_409(client, project):
@@ -418,10 +503,10 @@ def test_a_run_that_fails_midway_frees_the_lock_for_the_next(
 
     def fail_once(*a, **k):
         monkeypatch.setattr(S, "store_run", real)
-        raise ValueError("disk said no")
+        raise OSError("disk said no")
 
     monkeypatch.setattr(S, "store_run", fail_once)
-    assert client.post(RUN_URL).status_code == 422
+    assert _kind(client.post(RUN_URL)) == "load_profile_store_failed"
     r = client.post(RUN_URL)
     assert r.status_code == 200 and r.json()["view"]["state"] == "current", r.text
 
