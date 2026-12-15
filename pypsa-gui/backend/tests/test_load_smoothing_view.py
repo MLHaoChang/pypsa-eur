@@ -24,7 +24,10 @@ def stored(tmp_path, hires, monkeypatch):  # noqa: F811
 def test_no_run_reads_none_and_serves_nothing(tmp_path):
     n = _network()
     assert V.state_view(tmp_path, n, RAMP) == {"state": "none", "message": V.NONE_WORDS}
-    for call in (lambda: V.window_view(tmp_path, n, 0, RAMP), lambda: V.export_csv(tmp_path, n, RAMP)):
+    for call in (
+        lambda: V.window_view(tmp_path, n, 0, RAMP),
+        lambda: V.export_csv(tmp_path, n, RAMP),
+    ):
         with pytest.raises(V.RunNotCurrent) as err:
             call()
         assert err.value.state == "none"
@@ -35,13 +38,18 @@ def test_a_current_run_lists_its_windows_and_requirements(stored):
     out = V.state_view(path, n, RAMP)
     assert out["state"] == "current"
     assert [w["index"] for w in out["windows"]] == [0, 1]
-    assert all(w["resolution_s"] == 0.2 and w["snapshot"].startswith("20") for w in out["windows"])
+    assert all(
+        w["resolution_s"] == 0.2 and w["snapshot"].startswith("20")
+        for w in out["windows"]
+    )
     assert out["ramp_as_run"] == RAMP and out["requirements"]
     assert out["soc_band"] == [0.1, 0.9] and out["schedule_note"].startswith("s = 0")
 
 
 @pytest.mark.parametrize("change", ["ramp", "spec", "unit", "hires_file"])
-def test_anything_moved_reads_stale_and_withholds_every_figure(stored, monkeypatch, change):
+def test_anything_moved_reads_stale_and_withholds_every_figure(
+    stored, monkeypatch, change
+):
     path, n = stored
     ramp = RAMP
     if change == "ramp":
@@ -53,10 +61,17 @@ def test_anything_moved_reads_stale_and_withholds_every_figure(stored, monkeypat
     else:
         (path / "dc_hires" / "manifest.json").write_text("{}")
     out = V.state_view(path, n, ramp)
-    assert out == {"state": "stale", "reason": "inputs_changed", "message": V.STALE_WORDS,
-                   "ramp_as_run": out["ramp_as_run"]}
+    assert out == {
+        "state": "stale",
+        "reason": "inputs_changed",
+        "message": V.STALE_WORDS,
+        "ramp_as_run": out["ramp_as_run"],
+    }
     assert set(out) == {"state", "reason", "message", "ramp_as_run"}
-    for call in (lambda: V.window_view(path, n, 0, ramp), lambda: V.export_csv(path, n, ramp)):
+    for call in (
+        lambda: V.window_view(path, n, 0, ramp),
+        lambda: V.export_csv(path, n, ramp),
+    ):
         with pytest.raises(V.RunNotCurrent) as err:
             call()
         assert err.value.state == "stale"
@@ -83,7 +98,10 @@ def test_a_long_window_is_thinned_to_the_cap(stored):
     assert w["units"]["bess_mw"] == "MW" and "discharges" in w["bess_sign"]
     # poc + bess = load at every kept point (the controller's own identity)
     s = w["series"]
-    assert all(abs(p + b - load) < 1e-4 for p, b, load in zip(s["poc_mw"], s["bess_mw"], s["load_mw"]))
+    assert all(
+        abs(p + b - load) < 1e-4
+        for p, b, load in zip(s["poc_mw"], s["bess_mw"], s["load_mw"])
+    )
 
 
 def test_thinning_pins_the_cap_and_keeps_the_ends_and_the_peaks():
@@ -94,8 +112,14 @@ def test_thinning_pins_the_cap_and_keeps_the_ends_and_the_peaks():
     poc[777] = 55.0
     bess = [0.0] * n
     bess[9001] = -33.0  # the largest BESS power is a charge: kept by size
-    cols = {"time_s": list(range(n)), "load_mw": load, "poc_mw": poc, "bess_mw": bess,
-            "energy_mwh": [0.0] * n, "soc_pu": [0.5] * n}
+    cols = {
+        "time_s": list(range(n)),
+        "load_mw": load,
+        "poc_mw": poc,
+        "bess_mw": bess,
+        "energy_mwh": [0.0] * n,
+        "soc_pu": [0.5] * n,
+    }
     keep = V.thin(cols)
     assert len(keep) == V.MAX_POINTS == 2000
     assert keep == sorted(set(keep)) and keep[0] == 0 and keep[-1] == n - 1
@@ -110,7 +134,9 @@ def test_a_read_racing_a_new_run_gets_run_changed_never_mixed_data(stored, monke
     real = V._read_window
 
     def swapped(project_dir, name):
-        for f in root.glob("window-*.csv"):  # the store swaps a new run in between the two reads
+        for f in root.glob(
+            "window-*.csv"
+        ):  # the store swaps a new run in between the two reads
             f.unlink()
         return real(project_dir, name)
 
@@ -122,8 +148,21 @@ def test_a_read_racing_a_new_run_gets_run_changed_never_mixed_data(stored, monke
 def test_the_export_is_the_hourly_schedule_with_a_fixed_header(stored):
     path, n = stored
     rows = list(csv.reader(io.StringIO(V.export_csv(path, n, RAMP))))
-    assert tuple(rows[0]) == V.EXPORT_HEADER == ("snapshot", "window", "load_mw", "bess_mw", "poc_mw", "ramp_as_run_mw_per_min")
-    assert len(rows) == 3 and all(len(r) == 6 for r in rows)  # the header and one row per window hour
+    assert (
+        tuple(rows[0])
+        == V.EXPORT_HEADER
+        == (
+            "snapshot",
+            "window",
+            "load_mw",
+            "bess_mw",
+            "poc_mw",
+            "ramp_as_run_mw_per_min",
+        )
+    )
+    assert len(rows) == 3 and all(
+        len(r) == 6 for r in rows
+    )  # the header and one row per window hour
     assert [r[1] for r in rows[1:]] == ["job stop", "peak hour"]
 
 
@@ -135,15 +174,25 @@ def test_a_label_a_spreadsheet_would_run_is_escaped(text):
 
 def test_the_export_escapes_a_window_label_that_starts_with_equals(stored, monkeypatch):
     path, n = stored
-    rows = [{"snapshot": w["snapshot"], "event": "=HYPERLINK()"} for w in V.state_view(path, n, RAMP)["windows"]]
+    rows = [
+        {"snapshot": w["snapshot"], "event": "=HYPERLINK()"}
+        for w in V.state_view(path, n, RAMP)["windows"]
+    ]
     monkeypatch.setattr(V, "_hires_rows", lambda p: rows)
-    labels = {r[1] for r in csv.reader(io.StringIO(V.export_csv(path, n, RAMP))) if r[1]}
-    assert labels == {"'=HYPERLINK()", "window"}  # the header cell and the escaped label
+    labels = {
+        r[1] for r in csv.reader(io.StringIO(V.export_csv(path, n, RAMP))) if r[1]
+    }
+    assert labels == {
+        "'=HYPERLINK()",
+        "window",
+    }  # the header cell and the escaped label
 
 
 def test_settings_default_is_what_the_run_stored(stored):
     path, n = stored
-    assert V.state_view(path, n, RAMP)["settings"] == SmoothingSettings().model_dump(mode="json")
+    assert V.state_view(path, n, RAMP)["settings"] == SmoothingSettings().model_dump(
+        mode="json"
+    )
 
 
 def test_a_ramp_that_still_matches_reads_current_and_echoes_the_ramp_as_run(stored):
@@ -156,15 +205,27 @@ def test_a_ramp_that_still_matches_reads_current_and_echoes_the_ramp_as_run(stor
 def test_a_changed_ramp_row_reads_stale_with_the_run_ramp_echoed(stored):
     path, n = stored
     out = V.state_view(path, n, RAMP * 2)
-    assert out["state"] == "stale" and out["reason"] == "inputs_changed" and out["ramp_as_run"] == RAMP
+    assert (
+        out["state"] == "stale"
+        and out["reason"] == "inputs_changed"
+        and out["ramp_as_run"] == RAMP
+    )
     assert "requirements" not in out and "windows" not in out
 
 
 def test_no_readable_ramp_is_never_current(stored):
     path, n = stored
     out = V.state_view(path, n, None)
-    assert out == {"state": "stale", "reason": "ramp_unknown", "message": V.STALE_WORDS, "ramp_as_run": RAMP}
-    for call in (lambda: V.window_view(path, n, 0, None), lambda: V.export_csv(path, n, None)):
+    assert out == {
+        "state": "stale",
+        "reason": "ramp_unknown",
+        "message": V.STALE_WORDS,
+        "ramp_as_run": RAMP,
+    }
+    for call in (
+        lambda: V.window_view(path, n, 0, None),
+        lambda: V.export_csv(path, n, None),
+    ):
         with pytest.raises(V.RunNotCurrent):
             call()
 
@@ -172,12 +233,20 @@ def test_no_readable_ramp_is_never_current(stored):
 def test_the_export_header_carries_the_ramp_as_run(stored):
     path, n = stored
     rows = list(csv.reader(io.StringIO(V.export_csv(path, n, RAMP))))
-    assert rows[0][-1] == "ramp_as_run_mw_per_min" and {r[-1] for r in rows[1:]} == {"2.0"}
+    assert rows[0][-1] == "ramp_as_run_mw_per_min" and {r[-1] for r in rows[1:]} == {
+        "2.0"
+    }
 
 
 @pytest.mark.parametrize(
     "limit, case, want",
-    [(2.5, "grid", 2.5), (None, "grid", None), (0.0, "grid", None), (float("inf"), "grid", None), (2.5, "islanded", None)],
+    [
+        (2.5, "grid", 2.5),
+        (None, "grid", None),
+        (0.0, "grid", None),
+        (float("inf"), "grid", None),
+        (2.5, "islanded", None),
+    ],
 )
 def test_the_resolver_reads_the_ramp_rows_limit(monkeypatch, limit, case, want):
     from services.adequacy import grid_readiness as G
@@ -216,7 +285,9 @@ def test_a_06_run_that_lost_its_windows_is_run_changed(stored, monkeypatch):
 
 def test_06_and_07_disagreeing_on_their_windows_is_run_changed(stored, monkeypatch):
     path, n = stored
-    monkeypatch.setattr(V, "_hires_rows", lambda p: [{"snapshot": "x", "event": "e", "resolution_s": 1}])
+    monkeypatch.setattr(
+        V, "_hires_rows", lambda p: [{"snapshot": "x", "event": "e", "resolution_s": 1}]
+    )
     with pytest.raises(V.RunChanged):
         V.state_view(path, n, RAMP)
 

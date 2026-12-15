@@ -31,10 +31,19 @@ MAX_POINTS = 2000
 REASON_CHANGED = "inputs_changed"
 REASON_RAMP_UNKNOWN = "ramp_unknown"
 SERIES = ("load_mw", "poc_mw", "bess_mw", "energy_mwh", "soc_pu")
-EXPORT_HEADER = ("snapshot", "window", "load_mw", "bess_mw", "poc_mw", "ramp_as_run_mw_per_min")
+EXPORT_HEADER = (
+    "snapshot",
+    "window",
+    "load_mw",
+    "bess_mw",
+    "poc_mw",
+    "ramp_as_run_mw_per_min",
+)
 _FORMULA_LEAD = ("=", "+", "-", "@", "\t", "\r")
 
-STALE_WORDS = "Out of date: the inputs changed after the last run. Run again to see the figures."
+STALE_WORDS = (
+    "Out of date: the inputs changed after the last run. Run again to see the figures."
+)
 NONE_WORDS = "The load profile has not been generated yet. Generate it to see how the load moves."
 
 
@@ -110,8 +119,12 @@ def state_view(project_dir, n, ramp_mw_per_min: float | None) -> dict:
     if state == "none":
         return {"state": "none", "message": NONE_WORDS}
     if manifest is None:
-        return {"state": "stale", "reason": reason, "message": STALE_WORDS,
-                "ramp_as_run": stored_ramp(project_dir)}
+        return {
+            "state": "stale",
+            "reason": reason,
+            "message": STALE_WORDS,
+            "ramp_as_run": stored_ramp(project_dir),
+        }
     rows = _hires_rows(project_dir)
     files = manifest["windows"]
     if len(rows) != len(files):
@@ -169,7 +182,9 @@ def thin(cols: dict[str, list[float]], cap: int = MAX_POINTS) -> list[int]:
         must.add(max(range(n), key=lambda i: abs(series[i]) if size else series[i]))
     room = cap - len(must)
     keep = set(must)
-    for k in range(room):  # an even stride; a stride point already kept is replaced by the next free index
+    for k in range(
+        room
+    ):  # an even stride; a stride point already kept is replaced by the next free index
         i = int(k * n / room)
         while i in keep:
             i += 1
@@ -197,7 +212,14 @@ def window_view(project_dir, n, i: int, ramp_mw_per_min: float | None) -> dict:
         "points": len(keep),
         "kept": "first, last, peak load, peak POC, peak BESS power, even stride",
         "bess_sign": "positive = the BESS discharges into the load; negative = it charges",
-        "units": {"time_s": "s", "load_mw": "MW", "poc_mw": "MW", "bess_mw": "MW", "energy_mwh": "MWh", "soc_pu": "p.u."},
+        "units": {
+            "time_s": "s",
+            "load_mw": "MW",
+            "poc_mw": "MW",
+            "bess_mw": "MW",
+            "energy_mwh": "MWh",
+            "soc_pu": "p.u.",
+        },
         "series": {key: [cols[key][j] for j in keep] for key in ("time_s", *SERIES)},
     }
 
@@ -226,7 +248,16 @@ def export_csv(project_dir, n, ramp_mw_per_min: float | None) -> str:
     for r in src:
         snap = r["snapshot"]
         label = labels.get(snap.replace(" ", "T"), labels.get(snap, ""))
-        w.writerow([snap, safe_cell(label), r["load_mw"], r["bess_mw"], r["poc_mw"], ramp_as_run])
+        w.writerow(
+            [
+                snap,
+                safe_cell(label),
+                r["load_mw"],
+                r["bess_mw"],
+                r["poc_mw"],
+                ramp_as_run,
+            ]
+        )
     return out.getvalue()
 
 

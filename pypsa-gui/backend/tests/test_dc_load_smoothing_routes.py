@@ -19,9 +19,21 @@ def served(monkeypatch):
     seen = []
     monkeypatch.setattr(R, "_smoothing_network", lambda proj: "net")
     monkeypatch.setattr(G, "connection_ramp", lambda project: 3.0)
-    monkeypatch.setattr(V, "state_view", lambda d, n, ramp: seen.append(("state", n, ramp)) or {"state": "current"})
-    monkeypatch.setattr(V, "window_view", lambda d, n, i, ramp: seen.append(("window", i, ramp)) or {"index": i})
-    monkeypatch.setattr(V, "export_csv", lambda d, n, ramp: seen.append(("export", ramp)) or "a,b\n1,2\n")
+    monkeypatch.setattr(
+        V,
+        "state_view",
+        lambda d, n, ramp: seen.append(("state", n, ramp)) or {"state": "current"},
+    )
+    monkeypatch.setattr(
+        V,
+        "window_view",
+        lambda d, n, i, ramp: seen.append(("window", i, ramp)) or {"index": i},
+    )
+    monkeypatch.setattr(
+        V,
+        "export_csv",
+        lambda d, n, ramp: seen.append(("export", ramp)) or "a,b\n1,2\n",
+    )
     return seen
 
 
@@ -29,7 +41,11 @@ def test_each_route_calls_its_view_with_the_servers_ramp(client, hub, served):  
     assert client.get(BASE).json() == {"state": "current"}
     assert client.get(f"{BASE}/windows/1").json() == {"index": 1}
     r = client.get(f"{BASE}/export.csv")
-    assert r.status_code == 200 and r.text == "a,b\n1,2\n" and r.headers["content-type"].startswith("text/csv")
+    assert (
+        r.status_code == 200
+        and r.text == "a,b\n1,2\n"
+        and r.headers["content-type"].startswith("text/csv")
+    )
     assert 'filename="bess-schedule.csv"' in r.headers["content-disposition"]
     assert served == [("state", "net", 3.0), ("window", 1, 3.0), ("export", 3.0)]
 
@@ -39,7 +55,9 @@ def test_a_ramp_the_caller_sends_is_ignored(client, hub, served):  # noqa: F811
     assert served == [("state", "net", 3.0)]
 
 
-def test_a_project_without_a_readable_ramp_passes_none(client, hub, served, monkeypatch):  # noqa: F811
+def test_a_project_without_a_readable_ramp_passes_none(
+    client, hub, served, monkeypatch  # noqa: F811
+):  # noqa: F811
     from services.adequacy import grid_readiness as G
 
     monkeypatch.setattr(G, "connection_ramp", lambda project: None)
@@ -60,7 +78,9 @@ def test_a_window_index_that_is_not_an_int_is_422(client, hub, served):  # noqa:
         (V.RunChanged("x"), 409, "smoothing_run_changed"),
     ],
 )
-def test_a_refusal_carries_a_literal_error_kind(client, hub, monkeypatch, exc, status, kind):  # noqa: F811
+def test_a_refusal_carries_a_literal_error_kind(
+    client, hub, monkeypatch, exc, status, kind  # noqa: F811
+):  # noqa: F811
     import routers.campus_electrical as R
 
     def boom(*a, **k):
@@ -74,7 +94,9 @@ def test_a_refusal_carries_a_literal_error_kind(client, hub, monkeypatch, exc, s
         monkeypatch.setattr(V, name, boom)
     for url in (f"{BASE}/windows/-1", f"{BASE}/export.csv"):
         r = client.get(url)
-        assert r.status_code == status and r.json()["detail"]["error_kind"] == kind, r.text
+        assert r.status_code == status and r.json()["detail"]["error_kind"] == kind, (
+            r.text
+        )
 
 
 def test_the_stale_message_is_the_shared_sentence(client, hub, monkeypatch):  # noqa: F811
@@ -84,13 +106,17 @@ def test_the_stale_message_is_the_shared_sentence(client, hub, monkeypatch):  # 
 
     monkeypatch.setattr(R, "_smoothing_network", lambda proj: "net")
     monkeypatch.setattr(G, "connection_ramp", lambda project: 3.0)
-    monkeypatch.setattr(V, "export_csv", lambda *a: (_ for _ in ()).throw(V.RunNotCurrent("stale")))
+    monkeypatch.setattr(
+        V, "export_csv", lambda *a: (_ for _ in ()).throw(V.RunNotCurrent("stale"))
+    )
     assert client.get(f"{BASE}/export.csv").json()["detail"]["message"] == V.STALE_WORDS
 
 
 def test_a_project_that_is_not_open_is_409(client, hub):  # noqa: F811
     r = client.get(BASE)
-    assert r.status_code == 409 and r.json()["detail"]["error_kind"] == "project_not_open"
+    assert (
+        r.status_code == 409 and r.json()["detail"]["error_kind"] == "project_not_open"
+    )
 
 
 def test_another_org_gets_404_on_every_route(client, hub, served, other_org_client):  # noqa: F811
@@ -112,4 +138,7 @@ def test_a_viewer_reads_all_three(world, as_user, monkeypatch):  # noqa: F811
     viewer = as_user(world["viewer"])
     base = f"/api/campus-electrical/{world['project']}/dc-load/smoothing"
     assert viewer.post(f"/api/projects/{world['project']}/activate").status_code == 200
-    assert [viewer.get(u).status_code for u in (base, f"{base}/windows/0", f"{base}/export.csv")] == [200] * 3
+    assert [
+        viewer.get(u).status_code
+        for u in (base, f"{base}/windows/0", f"{base}/export.csv")
+    ] == [200] * 3
