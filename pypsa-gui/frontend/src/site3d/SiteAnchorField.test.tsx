@@ -11,7 +11,7 @@ vi.mock('../api/siteScene', async (orig) => ({
 import { siteSceneApi } from '../api/siteScene'
 import { useUIStore } from '../store/uiStore'
 import { nk } from '../utils/queryKeys'
-import SiteAnchorField, { anchorInputErrors, anchorSummary } from './SiteAnchorField'
+import SiteAnchorField, { anchorInputErrors, anchorSummary, outcomeNote } from './SiteAnchorField'
 
 const conflict = () => {
   const headers = new AxiosHeaders()
@@ -87,6 +87,13 @@ describe('site coordinates', () => {
     type('site-anchor-lat', '48')
     expect(screen.queryByTestId('site-anchor-note')).toBeNull()
     expect(screen.getByTestId('site-anchor-timezone').textContent).toContain('Europe/Zurich')
+  })
+
+  it('says so when the location moved while the time zone was derived (stale)', () => {
+    const lines = outcomeNote({ anchor: 'saved', buses: 'placed', ambient: 'unchanged', timezone: 'stale' })
+    expect(lines.map(l => l.text)).toEqual(['Coordinates saved.', 'The location changed while the time zone was derived, so confirm it again.'])
+    expect(lines[1].warn).toBe(true)
+    expect(outcomeNote({ anchor: 'saved', buses: 'placed', ambient: 'unchanged', timezone: 'set' })).toEqual([])
   })
 
   it('a refused write shows the server conflict text and Reload', async () => {

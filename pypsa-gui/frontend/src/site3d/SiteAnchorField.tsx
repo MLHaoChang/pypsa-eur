@@ -50,6 +50,7 @@ export function outcomeNote(o: SiteLocationOutcome | undefined): OutcomeLine[] {
   if (o.buses === 'not_loaded') lines.push({ text: 'The buses are placed when you open this project.', warn: false })
   if (o.ambient === 'failed') lines.push({ text: 'The ambient temperature was not re-derived.', warn: true })
   if (o.timezone === 'failed') lines.push({ text: 'The time zone could not be derived.', warn: true })
+  if (o.timezone === 'stale') lines.push({ text: 'The location changed while the time zone was derived, so confirm it again.', warn: true })
   return lines.length ? [{ text: 'Coordinates saved.', warn: false }, ...lines] : []
 }
 
