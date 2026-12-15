@@ -139,10 +139,10 @@ const LINKED_STATE: Record<string, string> = {
   stale: 'out of date',
   not_finite: 'out of range',
   // A GPUs-added line reads kW per GPU (C#19); the fix in the editor's words.
-  kw_per_gpu_missing: 'not read without kW per GPU (kW per GPU: enter a number above 0)',
-  kw_per_gpu_zero: 'not read with kW per GPU at 0 (kW per GPU: enter a number above 0)',
-  kw_per_gpu_negative: 'not read with a negative kW per GPU (kW per GPU: enter a number above 0)',
-  kw_per_gpu_not_finite: 'not read with kW per GPU out of range (kW per GPU: enter a number above 0)',
+  kw_per_gpu_missing: 'not read without kW per GPU (enter a kW per GPU above 0)',
+  kw_per_gpu_zero: 'not read with kW per GPU at 0 (enter a kW per GPU above 0)',
+  kw_per_gpu_negative: 'not read with a negative kW per GPU (enter a kW per GPU above 0)',
+  kw_per_gpu_not_finite: 'not read with kW per GPU out of range (enter a kW per GPU above 0)',
 }
 
 /** Words for each code family the report can serve (BC 17, GK B C3). Each is a noun

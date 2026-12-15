@@ -80,7 +80,7 @@ describe('a not-established KPI names the first blocker (walk 03)', () => {
       ['kw_per_gpu_not_finite', 'not read with kW per GPU out of range']]) {
       expect(firstFix(kpis, pnl({ project_post_tax: [item('operating',
         `linked_output_not_evaluated:gpus_added:${code}`)] }))?.action)
-        .toBe(`Fix its linked output, which is ${state} (kW per GPU: enter a number above 0)`)
+        .toBe(`Fix its linked output, which is ${state} (enter a kW per GPU above 0)`)
     }
   })
 })
