@@ -162,7 +162,7 @@ def member_candidates(model) -> list:
     for c in rbd.components(model.root):
         why = refused.get(c.name)
         if why is None and float(c.q) >= 1.0:
-            why = "has unknown reliability (q = 1)"
+            why = "has no failure data, so its reliability is unknown"
         out.append({"name": c.name, "why": why})
     return out
 

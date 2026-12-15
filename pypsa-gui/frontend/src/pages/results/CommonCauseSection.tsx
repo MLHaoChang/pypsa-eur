@@ -202,7 +202,7 @@ export default function CommonCauseSection() {
           return (
             <div key={i} className="mt-1 text-[10.5px]" data-testid="cc-unknown">
               <p role="alert">
-                “{g.name || `Group ${i + 1}`}” names elements no longer in the diagram: {shown.join(', ')}
+                “{g.name || `Group ${i + 1}`}” names elements no longer in the diagram: {shown.map(m => sentenceStart(assetLabel(m))).join(', ')}
                 {folded ? ` (${gone.length - MEMBERS_SHOWN} more)` : ''}.
                 The FMECA and the Monte Carlo refuse until they are removed.
               </p>

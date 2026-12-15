@@ -142,7 +142,7 @@ describe('CommonCauseSection', () => {
     const box = await screen.findByTestId('cc-unknown')
     // UX (51) 2: the alert is the sentence only; the button sits outside it.
     const alert = within(box).getByRole('alert')
-    expect(alert.textContent).toContain('“gas” names elements no longer in the diagram: genset_9.')
+    expect(alert.textContent).toContain('“gas” names elements no longer in the diagram: Genset 9.')
     expect(within(alert).queryByRole('button')).toBeNull()
     fireEvent.click(within(box).getByRole('button', { name: 'Remove them' }))
     expect(screen.queryByTestId('cc-unknown')).toBeNull()
@@ -155,7 +155,7 @@ describe('CommonCauseSection', () => {
       payload({ groups: [{ ...gas, members: ['genset_9'] }], unknown_members: { gas: ['genset_9'] } }) as never)
     renderIt(); await openIt()
     fireEvent.change(await screen.findByLabelText('Group 1 name'), { target: { value: 'Gas A' } })
-    expect(screen.getByTestId('cc-unknown').textContent).toContain('“Gas A” names elements no longer in the diagram: genset_9.')
+    expect(screen.getByTestId('cc-unknown').textContent).toContain('“Gas A” names elements no longer in the diagram: Genset 9.')
   })
   it.each([
     ['cc_no_diagram', NO_DIAGRAM_WORDS],
@@ -210,10 +210,10 @@ describe('CommonCauseSection', () => {
       payload({ groups: [{ ...gas, members: lost }], unknown_members: { gas: lost } }) as never)
     renderIt(); await openIt()
     const alert = within(await screen.findByTestId('cc-unknown')).getByRole('alert')
-    expect(alert.textContent).toContain('old_4 (2 more).')
-    expect(alert.textContent).not.toContain('old_5')
+    expect(alert.textContent).toContain('Old 4 (2 more).')
+    expect(alert.textContent).not.toContain('Old 5')
     fireEvent.click(screen.getByRole('button', { name: 'Show all' }))
-    expect(within(screen.getByTestId('cc-unknown')).getByRole('alert').textContent).toContain('old_6.')
+    expect(within(screen.getByTestId('cc-unknown')).getByRole('alert').textContent).toContain('Old 6.')
   })
   it('says Saved. after a save, without a version, until the next edit', async () => {
     vi.mocked(resultsApi.getCommonCause).mockResolvedValue(payload() as never)
