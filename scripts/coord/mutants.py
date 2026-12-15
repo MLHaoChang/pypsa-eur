@@ -27,7 +27,9 @@ Each mutant runs ``pytest -x -q <target>`` in its own process group under a
 timeout. A target is either ``test/`` (root) or ``pypsa-gui/backend`` tests,
 never a mix. The unmutated file must pass first. The original is backed up to
 ``<src>.mutants.bak`` and restored after every mutant, on exit and at the next
-start (a SIGKILL leaves the backup). It refuses a dirty ``<src.py>``.
+start (a SIGKILL leaves the backup). It refuses a dirty ``<src.py>``. Each KILLED/SURVIVED line is flushed as it is
+made; ``--budget <seconds>`` stops cleanly between mutants (the running one is capped to the
+time left), prints ``partial: N of M`` and exits 1.
 """
 
 import argparse
@@ -39,6 +41,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
@@ -348,6 +351,12 @@ def main(argv=None):
     ap.add_argument("target")
     ap.add_argument("--base", default="origin/master")
     ap.add_argument("--timeout", type=int, default=120)
+    ap.add_argument(
+        "--budget",
+        type=float,
+        default=0,
+        help="stop cleanly after this many seconds and print 'partial: N of M' (0: no limit)",
+    )
     a = ap.parse_args(argv)
 
     src = Path(a.src).resolve()
@@ -383,9 +392,10 @@ def main(argv=None):
             file=sys.stderr,
         )
         return 2
-    print(f"{len(todo)} mutants on {len(lines)} changed lines of {rel}")
+    print(f"{len(todo)} mutants on {len(lines)} changed lines of {rel}", flush=True)
 
-    survivors, timeouts, killed = [], [], 0
+    survivors, timeouts, killed, done = [], [], 0, 0
+    deadline = time.monotonic() + a.budget if a.budget > 0 else None
     shutil.copyfile(src, bak)
     old = {
         s: signal.signal(s, lambda *_: (_ for _ in ()).throw(KeyboardInterrupt()))
@@ -393,21 +403,28 @@ def main(argv=None):
     }
     try:
         for ln, orig, mut, text in todo:
+            left = None if deadline is None else deadline - time.monotonic()
+            if left is not None and left <= 0:
+                break
             src.write_text(text, encoding="utf-8")
             try:
-                status, first = run_target(a.target, a.timeout)
+                status, first = run_target(
+                    a.target,
+                    a.timeout if left is None else max(1, min(a.timeout, int(left))),
+                )
             finally:
                 shutil.copyfile(bak, src)
+            done += 1
             label = f"{rel}:{ln}  {orig} → {mut}"
             if status == "FAIL":
                 killed += 1
-                print(f"KILLED    {label}  [{first}]")
+                print(f"KILLED    {label}  [{first}]", flush=True)
             elif status == "PASS":
                 survivors.append(label)
-                print(f"SURVIVED  {label}")
+                print(f"SURVIVED  {label}", flush=True)
             else:
                 timeouts.append(label)
-                print(f"{status:<9} {label}")
+                print(f"{status:<9} {label}", flush=True)
     finally:
         shutil.copyfile(bak, src)
         bak.unlink(missing_ok=True)
@@ -416,13 +433,16 @@ def main(argv=None):
     print(
         f"\nkilled {killed}, survived {len(survivors)}, timeout/error {len(timeouts)}"
     )
+    partial = done < len(todo)
+    if partial:
+        print(f"partial: {done} of {len(todo)} (budget {a.budget:g} s)")
     if survivors:
         print("Survivors:")
         print("\n".join(survivors))
     if timeouts:
         print("TIMEOUT/ERROR:")
         print("\n".join(timeouts))
-    return 1 if survivors or timeouts else 0
+    return 1 if survivors or timeouts or partial else 0
 
 
 if __name__ == "__main__":

@@ -422,3 +422,9 @@ Eight sessions reached 300k context in 75–120 minutes. The causes were full-si
 - **A test that compares with a frozen base commit skipped in the shallow clones CI and the gate use.** A change passed both and turned master red.
   - Fix: the test fetches the base commit itself and fails, not skips, when `CI` or `PREMERGE` is set; `premerge.sh` exports `PREMERGE=1`.
   - Lives in: `scripts/coord/premerge.sh`. A skip that guards a gate should fail under CI.
+
+## 15 Dec 2026: retro: packages ran past the context limit with one PR merged (RETRO-1215-1)
+
+- **Two multi-PR packages hit the 300k context limit after one PR; a mutant run stopped twice with no output; local ruff differed from CI's pin; a `pixi.toml` change failed CI on a stale lock.** Brief labels were also cut mid-word and listed finished sessions.
+  - Fix: a package of Size M or larger, or with 2+ PRs, is briefed one PR per session (`brief.py --prs N`) and the session hands off at the PR boundary (steward, Rotation); `brief.py` cuts labels at word boundaries and drops finished sessions; `mutants.py` flushes each line and takes `--budget <seconds>` (prints `partial: N of M`), and `premerge.sh` prints `mutants: none reported` for a gated PR with no survivors section; the pre-push check installs the ruff version from the pre-commit config once and runs that binary; it fails a `pixi.toml` change without `pixi.lock`, and a dispatchable workflow regenerates a branch's lock (steward: merge master afterwards, since a `GITHUB_TOKEN` push starts no CI).
+  - Lives in: `scripts/coord/brief.py`, `mutants.py`, `premerge.sh` (the pre-push check and lock workflow are project-specific), the steward skill, Rotation and CI steps.

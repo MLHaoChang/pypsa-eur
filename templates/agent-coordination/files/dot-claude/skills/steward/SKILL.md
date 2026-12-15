@@ -18,6 +18,8 @@ Many sessions work on this repo in parallel. One **coordinator** session relays 
 3. **Wait for CI on the head.** Run the project's pre-push check (`scripts/coord/prepush.sh` in the reference repo, whose `affected-tests.py` runs the affected tests in parallel in the background and writes `.scratch/<branch>/affected-tests.txt` for you to commit with WIP, so a successor can read it: lint, the fixed contract tests, then the tests mapped to the changed files under a time cap, the repr guard) before every push; it passes, or the push message names the failing step and why it stays. You own CI for your PR: the coordinator does not watch it. Let every run on the current head finish. Each push cancels and restarts {{SLOW_CI_JOB}}, so batch fixes into one validated push.
    `subscribe_pr_activity` only to the PR whose CI you are driving now: each subscription costs a ~13k-char wake. For the other PRs of a stack, run `scripts/coord/ciwait.sh 118 <pr>` with the Bash tool's `run_in_background` instead.
    Done when every check run on the head SHA is completed.
+   **pixi.toml changed** (prepush fails a diff that changes `pixi.toml` without `pixi.lock`): regenerate the lock in CI, don't resolve locally. Push the branch, then `gh api -X POST repos/<owner>/<repo>/actions/workflows/lock-branch.yaml/dispatches -f ref=master -f 'inputs[branch]=<your claude/* branch>'` (`.github/workflows/lock-branch.yaml` runs an incremental `pixi lock` and commits `pixi.lock` to your branch). That push is made with `GITHUB_TOKEN`, which does not start CI: `git pull`, then merge `origin/master` (see [Merging master into a PR](#merging-master-into-a-pr)) and push; that push triggers CI. Never an empty commit. If master has not moved, make any real change (e.g. a note line) instead.
+
 4. **Fix red CI.** See [CI failures](#ci-failures). Loop back to step 3 after each push.
    Done when every check run is success or skipped.
 5. **Report green.** Run `scripts/coord/premerge.sh <pr>` right before reporting, then `send_message` the coordinator, starting with `premerge ok <full sha>`. Premerge's "reviewer verdicts" section shows which gatekeeper and UX OKs are current on the head; ask a reviewer again only when its OK is missing or stale. A clean master merge (its tree equals `git merge-tree --write-tree <old-head> <master>`) carries the OK: reviewers skip it, and builders don't ask for it. So does a later non-merge commit that changes no file in that reviewer's required set (premerge prints `carries (no <who>-gated file changed)`); a hand-resolved conflict still needs a re-OK. The message holds:
@@ -83,6 +85,8 @@ Run read-only helper agents (log reading, file sweeps, summaries of saved tool o
 A long context is a session's largest cost: every tool call re-reads it. Rotate when either holds:
 - the context-guard hook says "Context at <N>k (limit 300k)" (it repeats every +20k, so don't poll `get_session`);
 - a package's PR has merged and more slices remain.
+
+A package of Size M or larger, or with 2+ PRs, is briefed one PR per session (`brief.py --prs N`, owner decision RETRO-1215-1): hand off at a PR boundary. When your PR merges and more PRs remain, send the coordinator the hand-off note with the next PR's plan and stop; the coordinator opens the next session.
 
 Past 300k, first finish a tail you can do in a few turns within the hour (a master merge, or a small fix you have already diagnosed); if only CI is left, send `ci-only` (step 6). Anything bigger rotates now (owner decision ROTATE-TAIL-1).
 

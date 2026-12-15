@@ -140,3 +140,31 @@ def test_unknown_stream_is_silent(tmp_path):
         env={**os.environ, "CLAUDE_CODE_REMOTE_SESSION_ID": "cse_01TESTCOORD"},
     )
     assert r.returncode == 0 and "warning" not in r.stderr
+
+
+def test_prs_flag_briefs_one_pr_per_session(tmp_path):
+    text, _ = brief(tmp_path, "--task", "t", "--prs", "3")
+    assert "One PR per session: this session covers one PR (one of 3)" in text
+    assert "hand off to the coordinator with the next PR's plan" in text
+    text, _ = brief(tmp_path, "--task", "t", "--size", "M")
+    assert "One PR per session" in text
+    text, _ = brief(tmp_path, "--task", "t", "--size", "S")
+    assert "One PR per session" not in text
+
+
+def test_session_labels_cut_at_word_boundary_and_done_rows_dropped(tmp_path):
+    sessions = tmp_path / "s.txt"
+    long = "abc running DC preset coherence for the cost model and the long label tail"
+    sessions.write_text(
+        long + "\n"
+        "def idle Old work — done, waiting on owner: archive\n"
+        "ghi idle Other — handed off to next\n"
+        "jkl idle Third — rotated\n"
+    )
+    text, _ = brief(tmp_path, "--task", "t", "--sessions", str(sessions))
+    line = next(l for l in text.splitlines() if l.startswith("- live sessions:"))
+    label = line[len("- live sessions: ") :]
+    assert label.endswith(" …") and label[:-2] in long
+    assert long[len(label) - 2] == " "  # cut fell on a word boundary
+    for gone in ("Old work", "Other", "Third"):
+        assert gone not in text
