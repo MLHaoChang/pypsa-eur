@@ -25,6 +25,7 @@ holds through ``check``.
 
 from __future__ import annotations
 
+import errno
 import hashlib
 import json
 import math
@@ -268,12 +269,25 @@ def save_groups(
     except OSError as exc:
         # After TimeoutError (a subclass): a disk or permission fault on the
         # lock or the write is a named kind, never a bare 500 (GK B (99)).
+        # Words for the user (UX (51) rule 6); the class name only in the
+        # model-facing ``cause``, never str(exc), so no path leaks (GK B (99)).
         raise RamInputError(
             "cc_write_failed",
-            f"The groups could not be saved to the project folder "
-            f"({type(exc).__name__}). Nothing was changed.",
+            f"The groups could not be saved: {_write_failure_words(exc)}. "
+            "Nothing was changed.",
             503,
+            cause=type(exc).__name__,
         ) from exc
+
+
+def _write_failure_words(exc: OSError) -> str:
+    if isinstance(exc, PermissionError):
+        return "the project folder is not writable"
+    if isinstance(exc, FileNotFoundError):
+        return "the project folder is missing"
+    if exc.errno in (errno.ENOSPC, errno.EDQUOT):
+        return "the disk is full"
+    return "the disk or the project folder refused the write"
 
 
 def _changed(current) -> RamInputError:

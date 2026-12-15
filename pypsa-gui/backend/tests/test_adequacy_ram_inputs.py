@@ -187,10 +187,22 @@ def test_a_busy_lock_is_409_cc_busy(tmp_path, monkeypatch):
     assert (_kind(e), e.value.status) == ("cc_busy", 409)
 
 
-@pytest.mark.parametrize("error", [PermissionError, FileNotFoundError])
+@pytest.mark.parametrize(
+    "error, words",
+    [
+        (lambda p: PermissionError(p), "the project folder is not writable"),
+        (lambda p: FileNotFoundError(p), "the project folder is missing"),
+        (lambda p: OSError(28, "No space left", p), "the disk is full"),
+        (
+            lambda p: OSError(5, "I/O error", p),
+            "the disk or the project folder refused",
+        ),
+    ],
+    ids=["permission", "missing", "disk-full", "other"],
+)
 @pytest.mark.parametrize("where", ["lock", "write"])
 def test_an_os_error_on_the_lock_or_the_write_is_503_cc_write_failed(
-    tmp_path, monkeypatch, where, error
+    tmp_path, monkeypatch, where, error, words
 ):
     """GK B (99): a disk or permission fault on the lock or the write is a
     named kind, never a bare 500, and the file on disk is unchanged."""
@@ -217,9 +229,13 @@ def test_an_os_error_on_the_lock_or_the_write_is_503_cc_write_failed(
     with pytest.raises(R.RamInputError) as e:
         _save(tmp_path, [_g(beta=0.2)], expected=1)
     assert (_kind(e), e.value.status) == ("cc_write_failed", 503)
-    # The class name only, never str(exc): no path leaks (GK B (99)).
-    assert f"({error.__name__}). Nothing was changed." in str(e.value)
-    assert "secret-path" not in str(e.value)
+    # Words on screen (UX (51) rule 6), the class only in the model-facing
+    # cause, never str(exc): no path leaks (GK B (99)).
+    assert str(e.value).startswith(f"The groups could not be saved: {words}")
+    assert str(e.value).endswith("Nothing was changed.")
+    assert "Error" not in str(e.value)
+    assert e.value.detail()["cause"] == type(error("x")).__name__
+    assert "secret-path" not in repr(e.value.detail())
     assert (tmp_path / R.CC_FILE).read_bytes() == before
 
 
