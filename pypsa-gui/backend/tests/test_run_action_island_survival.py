@@ -1040,7 +1040,7 @@ def _eh(monkeypatch, section, edited=False):
     from services import study_state
 
     monkeypatch.setattr(run_eh, "own_record", lambda task, ctx: record)
-    monkeypatch.setattr(study_state, "edited_since", lambda rec, revision: edited)
+    monkeypatch.setattr(study_state, "edited_since", lambda rec, *, revision, ctx: edited)
 
 
 def _dtc(rows, status="ok"):
