@@ -3285,6 +3285,24 @@ def grid_readiness_for(project, profile: str | None = None, *, source: str = "li
     return out
 
 
+def connection_ramp(project) -> float | None:
+    """The project's connection ramp limit (MW/min): the scorecard's ``ramp_rate`` row, built alone with the same
+    `_ramp_row` the full scorecard uses, so the sizing paths and the load views share one source (study-chain 09).
+    None when the row has no limit, the project is islanded (its connection rows are excluded), or the inputs
+    cannot be read: the caller then claims nothing about the ramp. A read: no lock, nothing written."""
+    try:
+        d, n, profile, codes, _ = _project_inputs(project, None, "live")
+        prof, error = _load_profile(profile, (codes,))
+        inp = _Inputs(d, n, prof, error, None, None)
+        if grid_case(inp) == "islanded":
+            return None
+        limit = _ramp_row(inp).get("limit")
+    except Exception:  # noqa: BLE001 — an unreadable project reads as "no ramp", never a traceback
+        return None
+    ramp = float(limit) if limit is not None else None
+    return ramp if ramp is not None and ramp > 0 and ramp == ramp and ramp != float("inf") else None
+
+
 def ssti_screens_for(project) -> dict:
     """The SSTI screens of a registered project as its saved scorecard reads them, for the report pack
     (GC-08 slice B, GK A2 S1, S2): ``read`` (the run's files, ``_ssti_read``), ``rows`` (the scorecard's three
