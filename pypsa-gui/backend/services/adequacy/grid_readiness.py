@@ -117,6 +117,18 @@ def _load_words_key(inp) -> dict:
     return {} if words == _LOAD_WORDS["eh_datacenter"] else {"load_words": words}
 
 
+def _layout_key(inp) -> dict:
+    """``dc_layout`` for the report (DC 14 S3, ``dc_layout.report``): the
+    deployment-unit layout's class table, DUs in service per phase and the
+    one-transformer-out sentence. Only when the marker has a layout, so a
+    report without one keeps its evidence hash. Read by the scorecard's JSON
+    and by ``reports.chapters.grid_readiness_payload``."""
+    from services import dc_layout
+
+    out = dc_layout.report(inp.meta.get("dc_load"))
+    return {} if out is None else {"dc_layout": out}
+
+
 def _before_mitigation(inp) -> str:
     cushion = "UPS or battery" if _load_words(inp) != _SITE_LOAD else "battery"
     return (f"the {_load_words(inp)} is read at the point of connection before any {cushion} "
@@ -3142,7 +3154,8 @@ def grid_readiness(project_dir, network, profile_id: str, *, profile_dirs=(),
                 for r in rows)
     return {"schema": SCHEMA, "profile": {"id": profile_id, "title": (profile or {}).get("title"),
                                           "error": error},
-            "template_id": inp.meta.get("id"), **_load_words_key(inp), "envelope": inp.envelope is not None,
+            "template_id": inp.meta.get("id"), **_load_words_key(inp), **_layout_key(inp),
+            "envelope": inp.envelope is not None,
             "rows": rows, "excluded": excluded, "summary": {**counts, "assumed": sum(r["assumed"] for r in rows),
                                       "red_flags": counts["fail"] + counts["warn"],
                                       "pass_after_mitigation": after},

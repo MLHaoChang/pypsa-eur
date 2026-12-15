@@ -484,6 +484,14 @@ PROJECT_LIFECYCLE_TOOLS = frozenset(
         "delete_project_snapshot",
     }
 )
+# AA 43e: the Library item tools and attach_tariff, read back from the Library
+# store and the active commercial config (harness.library_item_readback).
+LIBRARY_ITEM_TOOLS = frozenset(
+    {"put_library_item", "import_urdb_tariff", "attach_tariff"}
+)
+# AA 43e: the upload-removing tools, read back from the project's uploads/
+# folder (harness.upload_store_readback).
+UPLOAD_STORE_TOOLS = frozenset({"delete_upload", "clear_uploads"})
 # AA 43d: the decision-study record tools, read back from the study's sidecar
 # (harness.decision_study_readback).
 DECISION_STUDY_TOOLS = frozenset(
@@ -592,6 +600,8 @@ WRITE_TOOLS = (
     | CAMPUS_JOB_TOOLS
     | PROJECT_LIFECYCLE_TOOLS
     | NETWORK_EDIT_TOOLS
+    | LIBRARY_ITEM_TOOLS
+    | UPLOAD_STORE_TOOLS
     | DECISION_STUDY_TOOLS
 )
 _MAX_PATHS = 5
@@ -714,6 +724,14 @@ def note_write(tool: str, args: dict) -> dict | None:
         from harness import project_lifecycle_readback
 
         return project_lifecycle_readback.note(tool, args)
+    if tool in LIBRARY_ITEM_TOOLS:
+        from harness import library_item_readback
+
+        return library_item_readback.note(tool, args)
+    if tool in UPLOAD_STORE_TOOLS:
+        from harness import upload_store_readback
+
+        return upload_store_readback.note(tool, args)
     if tool in DECISION_STUDY_TOOLS:
         from harness import decision_study_readback
 
@@ -1393,6 +1411,14 @@ def project_raised(note: dict | None) -> dict | None:
         from harness import project_lifecycle_readback
 
         return {"version": VERSION, **project_lifecycle_readback.project_raised(note)}
+    if tool in LIBRARY_ITEM_TOOLS:
+        from harness import library_item_readback
+
+        return {"version": VERSION, **library_item_readback.project_raised(note)}
+    if tool in UPLOAD_STORE_TOOLS:
+        from harness import upload_store_readback
+
+        return {"version": VERSION, **upload_store_readback.project_raised(note)}
     if tool in DECISION_STUDY_TOOLS:
         from harness import decision_study_readback
 
@@ -1466,6 +1492,14 @@ def project_write(note: dict | None, result=None) -> dict:
         from harness import project_lifecycle_readback
 
         return {"version": VERSION, **project_lifecycle_readback.project(note)}
+    if note and note.get("tool") in LIBRARY_ITEM_TOOLS:
+        from harness import library_item_readback
+
+        return {"version": VERSION, **library_item_readback.project(note)}
+    if note and note.get("tool") in UPLOAD_STORE_TOOLS:
+        from harness import upload_store_readback
+
+        return {"version": VERSION, **upload_store_readback.project(note)}
     if note and note.get("tool") in DECISION_STUDY_TOOLS:
         from harness import decision_study_readback
 

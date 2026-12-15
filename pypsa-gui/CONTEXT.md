@@ -137,6 +137,14 @@ word replaces the other: Site for the drawn plot and placements, campus study
 for the transformer, compensation, short-circuit and grid-code analysis.
 _Avoid_: campus (unqualified), plant, zone (a zone is the packer's placement band)
 
+**Deployment unit** (DU; DC 14, `dc_load.layout`):
+One repeated block of a data-centre campus on its own MV radial feeder, with one
+transformer group per load class (compute, support, chillers, mechanical); a
+**core unit** carries the site-wide services. The **campus layout** is N units
+plus the core. Only the campus study's electrical net and its readers see units;
+the energy model keeps one lumped campus. Shown as "DU" after the first use.
+_Avoid_: block, pod, hall (a hall is the rack breakdown's room)
+
 **Lineage** (campus study, campus-IC 04):
 One piece of campus equipment across its purchases: the first purchase and the
 **renewals** the campus study plans when its life ends (C14 `meta.lineage`,

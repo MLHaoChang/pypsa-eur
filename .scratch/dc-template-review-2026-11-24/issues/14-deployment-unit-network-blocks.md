@@ -144,7 +144,7 @@ Why: the LP's question (how much energy and capacity, when) does not depend on t
 ### D4 Staged template (owner, C5)
 
 **Recommended.**
-- The electrical studies use the build-out layout: the last period's DU count, `ceil(phase IT / IT per DU)`, with the DU size fixed by the build-out.
+- The electrical studies use the build-out layout: the last period's DU count, `ceil(phase IT / IT per DU)`, with the DU size fixed by the build-out. Each drawn DU carries build-out IT / N, so a phase's count is `ceil(N × phase IT / build-out IT)` and the last phase gives exactly N (GK A (54) Q3).
 - The report lists the DUs in service per phase.
 - `eh_energization_mw` is unchanged.
 
@@ -178,7 +178,7 @@ Why: the LP's question (how much energy and capacity, when) does not depend on t
 | Sizing loop, `services/adequacy/sizing_loop_runner.py` | Sizes one link (`inp.link`, the PoC) against a library; writes `pq_s_n_mva` | Unchanged: it sizes the PoC in the lumped LP. DU transformers are typed in the layout, not optimised (out of scope). |
 | Transformer N-1 (FMEA / MC) | `site_transformer` outage data (`eh_templates.py:597`) | Unchanged in the LP (D2). The report notes that a single DU transformer outage loses at most `1/N` of IT, as a sentence, not an MC result. |
 | Smoothing / BESS, `services/solver/bess_roles.py`, `load_smoothing.py` | `eh_bess_role` | Unchanged (LP lumped). The expanded net places them per D3. |
-| Report, `services/reports/chapters.py:468`, `services/results/grid_risk_production.py:564` | `site_transformer` as the place word | Electrical chapter gets a "Campus layout" table (units, classes, ratings, peak load per class, loading %). The place word becomes "the DU transformers" only when a layout exists. |
+| Report, `services/reports/chapters.py:468`, `services/results/grid_risk_production.py:564` | `site_transformer` as the place word | The grid-readiness chapter gets a "Campus layout" table (units, classes, ratings, peak load per class, loading %), only when a layout exists; there is no electrical chapter. The `site_transformer` place word stays, because grid risk's MC runs on the lumped link; the 1/N sentence is added only with a layout (GK A (54) Q2). |
 | Chat | `campus_draft_campus` (`services/chat_dispatchers/campus_electrical.py:52`) | Passes the marker's layout to `draft_campus`. The DC load read shows the layout. |
 | EMT / RAW / DGS export | Generic over the campus net | Larger net. Issue 50's bus and branch count test counts the expanded net. |
 
@@ -187,10 +187,12 @@ Why: the LP's question (how much energy and capacity, when) does not depend on t
 - **Saved projects.** No layout means no change, so no migration is needed. The marker carries no schema version today (`template_marker.py` says cases read their base's marker). `layout` is optional, and a reader of an old marker sees none.
 - **LP fingerprints.** `workflow_tools._network_input_fingerprint` and `adequacy/portfolio.network_fingerprint` hash the network. The network is unchanged by a layout (D2), so LP runs do not go stale when only the layout changes. This is correct: the LP does not read it.
 - **Campus study.** `_stale` (`services/campus_electrical_service.py:975`) pins only the study's saved `campus.yaml` and `network.nc`, and a layout-only edit changes `eh_template.json`, which neither pin reads. S3 therefore adds a **layout pin**:
-  - The study manifest records the digest of the marker's layout, captured when the study runs (standing ruling 3).
+  - `draft()` records the digest of the marker's layout (`draft_layout`, canonical JSON) beside `campus.yaml`; the run copies that record into a run sidecar, never into gridspine's manifest. The run reads the saved `campus.yaml`, so a layout edit with no redraft stays stale (GK A (54) Q1, condition 1).
+  - Known edge: a layout campus drafted before S3 has no record and reads stale until it is drafted again.
+  - Known edge, intended: a hand edit of `campus.yaml` after a draft keeps that draft's layout record. The record says which layout the file was drafted from; the edit itself is caught by the campus pin, and the next run reads the edited file.
   - Fresh when neither the manifest nor the marker has a layout.
   - Stale when the marker has a layout and the manifest has no digest, when the manifest has a digest and the marker has no layout (a removed layout), or when the digest moved.
-  - A no-layout manifest gets no new key, pinned against a literal (standing ruling 6).
+  - A no-layout run writes no layout sidecar, pinned against a literal (standing ruling 6).
   - A new study run rewrites `campus.yaml`, so `campus_sha256` and `campus_study_hash` (`:1244`) follow as usual.
 - **Report evidence.** `reports/evidence.evidence_hash` changes only for projects with a layout. A test pins the byte-identity of a no-layout report against a literal hash taken from master (ruling #1773 W1).
 - **EMT pack.** Per-file sha256 and `data_hash` change with the net, as for any campus change.
@@ -235,6 +237,7 @@ Each slice is one PR of up to about 1,500 lines (PR-SIZE-1), with a gatekeeper p
      - a no-layout manifest has no layout key (literal);
      - a no-layout report hash is pinned against a literal.
 4. **S4 Surfaces (UX, then GK A for the API).**
+   - Built (DC 14 builder (3)): `dcLayout.ts` + `dcLayoutParity.json` (constants and suggested-N cases, held equal to the backend by `test_dc_layout_form_parity.py`), the create form's "Campus layout (optional)" section, `DcLayoutFields.tsx` (Expert editor in the IT load's Data-centre set-up; Guided summary in section 4 with "Edit in Expert ›"). No route, engine or chat change. A layout save adds no undo step, so Remove asks once.
    - Files: `pypsa-gui/frontend/src/pages/hubDesign/cards/DcLoadForm.tsx`, `dcLoadForm.ts`, the Expert wizard section; chat read output.
    - Tests: form defaults equal the backend defaults (as `test_dc_load_form_defaults.py`); Guided and Expert post the same body; vitest for the on/off and the class table.
 
@@ -318,3 +321,77 @@ S2-9 No-layout identity. Keep the sha256 literal taken on master. Also pin that 
 Before the OK: mp-code-review against the issue, and scripts/coord/mutants.py on producers/campus.py, campus_sc.py, ingest/campus.py and dc_layout.draft_layout. Put survivors, or why each is equivalent, in the body. Keep it ≤ 1,500 lines (PR-SIZE-1). If it goes over, name the split first (e.g. the island fan-out moves to its own PR).
 
 - Status sweep 2026-12-12: Partial: S1 (#2461), S2 (#2474) and 14b island readers (#2547) landed. Left: S3 readers (schedule grouping, layout pin, report table) and S4 Guided/Expert surfaces.
+
+### 2026-12-14 GK A (54) plan GO for S3, with conditions (verbatim)
+
+Answers: Q1 (a), Q2 (a), Q3 (a), as you recommend. For each, update the spec text in the issue, because each changes its wording (:190 "captured when the study runs", :181 the place-word swap).
+- Q1: the run reads the saved campus.yaml (campus_electrical_service.py ~2391), so the digest from the marker at run time would read fresh after an edit with no redraft. Record the draft_layout digest in draft() only, never in the planned_draft preview.
+- Q2: keep `site_transformer`, because grid_risk's MC runs on the lumped link. Add the 1/N sentence and its wording key only when a layout exists (#2013 L1).
+- Q3: drawn DUs are build_out/N each. With du_it_mw = 30 and build-out 100, N = 4 at 25 MW, so a 30 MW phase needs 2 drawn DUs, not 1.
+
+Conditions:
+1. Pin storage: don't write into gridspine's `work/manifest`. Gridspine writes it, and it is hashed as an input elsewhere and feeds the MILP basis (~2602, ~2751). Copy the draft record into a run sidecar under work/ (like PROFILE_USED_FILE / CONTINGENCY_USED_FILE), which `_publish_run`'s rename makes atomic. No-layout runs write no file. Read the record and campus.yaml together at run start. `_stale` uses Pin("dc_layout", recorded or "none", now or "none"). Tests:
+   - no layout on either side → fresh;
+   - layout with no record (an S2 draft) → stale; name it as a known edge in the issue;
+   - layout removed → stale;
+   - marker edited with no redraft → stale;
+   - a `phases` edit that moves derived counts → stale.
+2. Canonical JSON: `json.dumps(sort_keys=True, allow_nan=False)`.
+3. Fold regex: your `du\d\d_<cls>` matches nothing. Transformers are `DU01_CMP1_T` (tags CMP/SUP/CHL/MEC plus an instance number), feeders `DU01_FDR` (gridspine/producers/campus.py ~326, ~512-525). Build the pattern from LAYOUT_CLASS_TAG (anchored), not a new map, and gate the fold on the run's layout record, so a hand-named campus with no layout is untouched by construction.
+4. Folded rows: state how `governing` (worst member) and `flag` (any member) fold. `members` stays outside COLUMNS. Say whether the xlsx is folded or expanded. Pin no-layout schedule JSON and xlsx bytes to a literal from master. Whole-dict tests for the folded and the expanded output, plus a case where one member differs (stays separate).
+5. The schedule reaches the frontend EquipmentScheduleTab and the chat dispatcher. If folded rows change what the tab shows, tell UX before building (steward "before you build UI").
+6. Report home: there is no electrical chapter on master (reports/assemble.py ~94). Name the home before code: a table in the grid_readiness chapter (chapters.py ~268-297), or a new section with its wiring. Emit it only with a layout, add no new Evidence field, and pin the no-layout evidence_hash to a literal from master.
+7. `_layout_key`: say what it holds and who reads it. grid_readiness_payload copies only named keys (chapters.py ~286).
+8. `layout` removal: pop the resolved `layout` key on removal, with a test that `null` drops both. A layout-only patch makes no undo step and no revision bump, and leaves network.nc bytes and `_network_input_fingerprint` unchanged, each asserted on its own.
+9. Constants: import SIZING_PF (0.95) and TOL, never retype them. Boundary tests pin the literal (GK A (33)). in_service gives exactly N at build-out, with an exact-multiple boundary case.
+10. Split: if the PR goes over 1,500 lines, name the S3a/S3b split before opening. Mutants on every changed guard, revert mutants, survivors in the body, and a release note.
+
+### 2026-12-14 GK A (54) on the S3 answers to C4, C6 and C7 (verbatim)
+
+C4, C6 and C7 are accepted as named, with one change to C4.
+- The fold's `flag` must not be the first member's flag. Reasons on a row are joined, never one hiding another (GK A (36), GK A2 (10)). Either fold only members whose flags are equal, so differing flags stay separate rows (my preference: it matches "rows that differ stay separate"), or join the distinct flags in name order. Test: two otherwise-equal members with different flags, so neither flag is lost.
+- Also pin `governing` with a case where members' `required_unit_mva` differ and the largest is not the first by name.
+Everything else in your answers stands: the report table goes in the grid_readiness chapter with a payload copy only when present, the `_layout_key` contents and its two readers are as named, and the folded xlsx, capex None, members outside COLUMNS, the anchored LAYOUT_CLASS_TAG pattern gated on the sidecar, and expand=True at service level are all fine. Record this under `## Comments` too.
+
+Builder: the fold joins the distinct flags in name order (the second option), and `source` is part of the fold key.
+
+### 2026-12-14 UX (49) plan GO for S3 with word changes (verbatim)
+
+1. Equipment schedule row.
+   - Asset: "(8 × 2)" is ambiguous. Use "·" for data in a cell (rule ak): "DU01–DU08 compute transformers · 2 per unit". Qty already carries the 16.
+   - Location: use "·", not "/", and capitalise: "Each unit: DU01_MV · DU01_CMP1". Bus ids as the network names them are fine.
+   - The xlsx gets the same words.
+2. Report Grid readiness chapter.
+   - Spell "DU" out once per chapter, at the first table: "Campus layout (deployment units, DU)". The second table title is "Deployment units in service per phase".
+   - The sentence must carry the real share, computed per project, never a literal "1/N": "One DU transformer out of service loses at most 1/8 of the IT load." Better still, "at most 12.5 % of the IT load". Pick one form and pin it with a test for N=8 and an odd N.
+   - Table cells: "2 × 3.2 MVA" with a non-breaking space before the unit. Loading is a figure right-aligned in mono (rule ap), and unit/class are text, left-aligned.
+3. Unchanged no-layout output pinned by byte literals: good.
+Send me the S4 form layout before you build it, as you planned. No shots are needed for S3 while no UI can create a layout. The PR body says so, and the report tables get one docx/xlsx text check in a test.
+
+Builder: the sentence uses the "1/N" form with the project's own N.
+
+### 2026-12-14 UX (49) plan GO for S4 layout (verbatim)
+
+> Choices:
+> - Q1 (a): a read-only Guided summary "8 DU · 2 × 4 MVA compute per unit" plus "Edit in Expert >". That link is cross-mode, so it goes through withReturn and the Back pill names the Guided card's own title.
+> - Q2 (a): "sized at create" now, the real counts after.
+> - Q3 (a): no toggle in S4. I'll file "Show each unit" as a follow-up.
+>
+> Wording and layout:
+> 1. Collapsible title: "Campus layout (deployment units, DU) (optional)" chains brackets (rule aj). Use "Campus layout (optional)", and let the first field carry the term: "Deployment units (DU)".
+> 2. N field: the placeholder is just the number ("8"). Put the reason under the field as hint text that stays while typing: "Suggested: 8, from 2 × 4 MVA of compute transformers per unit." When N is left empty, the ledger line says it was derived.
+> 3. Read-only class table at create: in Guided show Class · Transformers · MVA only. Expert adds LV kV and "Impedance (%Z)". Never use a bare "%Z" header.
+> 4. IT ≥ 20 MW hint: make it point to the control: "Large campus: you can model it as deployment units under Campus layout below." Plain text, not a link.
+> 5. Expert sub-section: label "Feeder length (km)", and label the shares in words (Core share · Chillers share · Mechanical share, in %). "Remove layout" discards entered classes, so either it is undoable through the existing undo step, or it asks once: "Remove the campus layout? The schedule goes back to one row per transformer." Then confirm with Remove / Cancel.
+> 6. After a save the campus study shows the existing stale line. Make sure it is the standard "Out of date: the inputs changed after the last run. Run again to see the figures." (rule ag).
+>
+> Shots, Guided and Expert: the create form with the layout off, on with N empty (hint and "sized at create"), and on with N typed; the ≥20 MW hint; the Guided after-create summary and its Back pill; the Expert sub-section, and the remove confirm or undo.
+
+### 2026-12-14 GK A (54) plan GO for S4, API side, with conditions (verbatim)
+
+> Post derived counts absent, never resolved, so the S1-1 derivation stays live.
+> a. Round trip: the PUT body is built from spec fields only. Add a GET→PUT round-trip test through the real routes: read a project whose marker holds a resolved layout (derived counts, demand_mw, the `layout` resolved block), send the editor's payload, and assert the stored spec is unchanged and no derived count is pinned (GLE-05 G5-1). If dc_load_spec accepts unknown or derived keys today, the test must show they are refused or stripped, never stored as entered values.
+> b. Suggested N: the hint's inputs (per-DU MVA, units per DU, SIZING_PF, TOL, the 99 cap) come from the backend's own constants. Either the shared case file is generated from them, or a pytest asserts the TS constants equal CLASS_DEFAULTS/SIZING_PF/TOL. Don't write "2 × 4 MVA × 0.95" literally in TS without a parity test. The case file includes exact multiples, the ±1e-9 boundary and the cap, and both pytest and vitest read the same file.
+> c. Defaults parity: compare to a hand-written expected dict as well as to the form constants, so a shared wrong value can't pass both (GK A2 (4)/(5)).
+> d. Remove: `{layout: null}` from the editor is tested end to end (the marker loses both spec.layout and the resolved block). Create with `{}` and `{du_count: N}` is tested through POST /from_template.
+> e. No chat change in S4 is fine. If any engine or route file changes after all, I re-review.

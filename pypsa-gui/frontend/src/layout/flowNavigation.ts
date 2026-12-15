@@ -1,4 +1,5 @@
 import type { FlowTarget, FlowSectionId, SitePart } from '../api/flow'
+import { DC_LAYOUT_ANCHOR } from '../pages/hubDesign/dcLayout'
 import { useUIStore, type CanvasView, type PropertiesEditRequest, type SitePartSelection, type SlidePanel } from '../store/uiStore'
 import { onManualNavigation } from '../utils/navigationEpoch'
 import { fieldWords } from '../utils/flowItems'
@@ -396,6 +397,23 @@ export function openCoolingPlantInExpert(): void {
     ui.setUiMode('expert')
     ui.setSlidePanel('campusElectrical')
   })
+}
+
+/** DC 14 S4: the campus layout's one editing home, the IT load's "Data-centre set-up" in Expert,
+ *  from the Guided summary in section 4; "Back to <origin>" returns (UX (49) S4 Q1). */
+export function openDcLayoutInExpert(origin: string): void {
+  withReturn(null, () => {
+    openFlowTargetNow({ section: 'loads', panel: null, component: 'Load', entity: 'it_load', field: null })
+    scrollToAnchor(DC_LAYOUT_ANCHOR)
+  }, false, origin)
+}
+
+/** Scroll to a `data-anchor` once its panel has mounted (a few frames at most), as the
+ *  assumptions list does for the DC set-up block: the Properties panel takes no section request. */
+function scrollToAnchor(anchor: string, tries = 20): void {
+  const el = document.querySelector(`[data-anchor="${anchor}"]`)
+  if (el) { el.scrollIntoView({ block: 'start' }); return }
+  if (tries > 0) requestAnimationFrame(() => scrollToAnchor(anchor, tries - 1))
 }
 
 /** Show the N-1 security branch selector (Solver settings › Network): the
