@@ -74,6 +74,18 @@ describe('site coordinates', () => {
     await waitFor(() => expect(spy).toHaveBeenCalledWith({ queryKey: nk('p', 'buses') }))
   })
 
+  it('shows the derived time zone and names a part that failed (DC COH 06)', async () => {
+    vi.mocked(siteSceneApi.putAnchor).mockResolvedValue({ version: 1, revision: 3,
+      anchor: { lat: 47.3, lng: 8.5, source: 'manual', confirmed: true, timezone: 'Europe/Zurich' },
+      site_location: { anchor: 'saved', buses: 'failed', ambient: 'not_applicable', timezone: 'set' } })
+    view()
+    await waitFor(() => expect(screen.getByTestId('site-anchor-state').textContent).toBe('Not set'))
+    type('site-anchor-lat', '47.3'); type('site-anchor-lng', '8.5')
+    fireEvent.click(screen.getByTestId('site-anchor-confirm'))
+    await waitFor(() => expect(screen.getByTestId('site-anchor-note').textContent).toContain('placing the buses failed'))
+    expect(screen.getByTestId('site-anchor-timezone').textContent).toContain('Europe/Zurich')
+  })
+
   it('a refused write shows the server conflict text and Reload', async () => {
     vi.mocked(siteSceneApi.putAnchor).mockRejectedValue(conflict())
     view()

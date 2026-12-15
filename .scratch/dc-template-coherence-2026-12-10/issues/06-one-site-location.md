@@ -18,7 +18,7 @@ Parent: `../README.md` stalls S4, S6. Shots: `../shots/dc-02-guided-project-site
 
 ## Acceptance criteria
 
-- [ ] One site location, set in the create form or §1, fills the bus coordinates that are unset, the site time zone and the ambient derivation.
+- [x] One site location, set in the create form or §1, fills the bus coordinates that are unset, the site time zone and the ambient derivation.
 - [x] The §1 blocker's link opens the field that clears it, not over it.
 - [x] The Topology check and the blocker agree after the location is set.
 - [x] The blocker names the input ("Site location"), not a bus field path.
@@ -32,3 +32,5 @@ Parent: `../README.md` stalls S4, S6. Shots: `../shots/dc-02-guided-project-site
 
 - Status sweep 2026-12-12: Partial: location in create form and Run gating landed (#1802, #2082). Left: bus coordinates and time zone from the location, Topology agreement.
 - 2026-12-14 (DC COH 06): confirming the anchor now places the unset buses and re-derives the ambient (`services/site_location_apply.py`); the blocker names "Site location" and opens the site_anchor field. Gaps: the **site time zone** is not derived (no coordinate-to-zone lookup in the repo; owner decision pending), and a project that is not open gets its anchor only (`buses: "not_loaded"`).
+
+- 2026-12-15 (DC COH 06 time zone, TZ-DEP-1): confirming derives the IANA zone with `timezonefinder` (`services/site_timezone.py`), stored as `anchor.timezone` (derived default; `commercial.timezone` set by the user is kept, outcome `timezone: set|unchanged|kept|failed`). Shown in §1. It does not change `commercial.timezone` or the load series. Open: §1 before/after shots; real-lookup test needs the package installed (PERMISSION sent).

@@ -5,7 +5,7 @@
 // the anchor only admits "Create 3D site".
 import { useEffect, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { siteSceneApi, sceneErrorCopy, sceneErrorWantsReload, type SiteAnchorDoc } from '../api/siteScene'
+import { siteSceneApi, sceneErrorCopy, sceneErrorWantsReload, type SiteAnchorDoc, type SiteLocationOutcome } from '../api/siteScene'
 import { useUIStore } from '../store/uiStore'
 import { nk } from '../utils/queryKeys'
 import { invalidateNetworkQueries } from '../utils/projectActions'
@@ -28,6 +28,8 @@ export function anchorInputErrors(lat: number, lng: number): { lat: string | nul
   }
 }
 
+const doc_tz = (d: SiteAnchorDoc | undefined) => d?.anchor?.timezone
+
 const fmt = (v: number) => v.toFixed(6).replace(/0+$/, '').replace(/\.$/, '')
 
 /** "47.3769, 8.5417 · confirmed", or "Not set": the one-line summary a card shows. */
@@ -35,6 +37,17 @@ export function anchorSummary(doc: SiteAnchorDoc | undefined): string {
   const a = doc?.anchor
   if (!a) return 'Not set'
   return `${fmt(a.lat)}, ${fmt(a.lng)} · ${a.confirmed ? 'confirmed' : 'not confirmed'}`
+}
+
+/** What a confirm could not do (DC COH 06): the part that failed or was not loaded, in words. */
+export function outcomeNote(o: SiteLocationOutcome | undefined): string | null {
+  if (!o) return null
+  const bits: string[] = []
+  if (o.buses === 'failed') bits.push('placing the buses failed')
+  if (o.buses === 'not_loaded') bits.push('the buses are placed when this project is open')
+  if (o.ambient === 'failed') bits.push('the ambient was not re-derived')
+  if (o.timezone === 'failed') bits.push('the time zone could not be derived')
+  return bits.length ? `Coordinates saved, but ${bits.join('; ')}.` : null
 }
 
 export function useSiteAnchor() {
@@ -56,6 +69,7 @@ export default function SiteAnchorField() {
   const q = useSiteAnchor()
   const [lat, setLat] = useState(NaN)
   const [lng, setLng] = useState(NaN)
+  const [note, setNote] = useState<string | null>(null)
   const [touched, setTouched] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<{ copy: string; reload: boolean } | null>(null)
@@ -95,6 +109,7 @@ export default function SiteAnchorField() {
       void qc.invalidateQueries({ queryKey: nk(project, 'flow') })
       // Placing the buses edits the network: the bus table and the Issues lists re-read it.
       if (doc.site_location?.buses === 'placed') invalidateNetworkQueries(qc, project)
+      setNote(outcomeNote(doc.site_location))
       setTouched(false)
     } catch (e) {
       setError({ copy: sceneErrorCopy(e), reload: sceneErrorWantsReload(e) })
@@ -140,6 +155,12 @@ export default function SiteAnchorField() {
           {q.isError ? 'Site coordinates could not be read: reload to try again' : anchorSummary(q.data)}
         </span>
       </div>
+      {server?.confirmed && doc_tz(q.data) && (
+        <div data-testid="site-anchor-timezone" className="text-[11px] text-muted">
+          Site time zone: <span className="text-text">{doc_tz(q.data)}</span> (from the location; a zone you set in Site connection is kept)
+        </div>
+      )}
+      {note && <div data-testid="site-anchor-note" className="text-[11px] text-muted">{note}</div>}
       {blocked && <div data-testid="site-anchor-blocked" className="text-[11px] text-muted">{blocked}</div>}
       {!blocked && confirmReason && <div data-testid="site-anchor-confirm-reason" className="text-[11px] text-muted">{confirmReason}</div>}
       {error && (
