@@ -858,6 +858,8 @@ export interface EhCriticalFeeder {
   pocket_unavailability?: number
   reason?: string | null
   chained?: boolean
+  /** Its far side is never supplied: always out (DC COH 28 keeps the pocket unsampled). */
+  dead?: boolean
   upper_bound?: boolean
   /** h/yr the pocket is cut off (an upper bound when `upper_bound`). */
   lole_h?: number | null

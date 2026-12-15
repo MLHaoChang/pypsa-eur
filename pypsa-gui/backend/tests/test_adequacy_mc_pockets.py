@@ -178,3 +178,13 @@ def test_the_units_draws_do_not_move_when_a_pocket_is_added():
 def test_a_feeder_chain_runs_at_its_stationary_unavailability(q):
     lole, _ = simulate(_inputs(pockets=(_pocket(q=q, mttr=6.0),)), draws=DRAWS, seed=21)
     _within(lole, q * H)
+
+
+def test_pocket_hours_and_energy_follow_the_snapshot_weights():
+    # review-gk: an energy sum needs non-unit snapshot weightings. Each
+    # modelled hour stands for 3 h: E[LOLE] = q · 3H, E[EUE] = q · 3H · 5 MW.
+    inputs = _inputs(pockets=(_pocket(),))
+    inputs = MCInputs(**{**inputs.__dict__, "weights": np.full(H, 3.0)})
+    lole, eue = simulate(inputs, draws=DRAWS, seed=7)
+    _within(lole, 0.1 * 3 * H)
+    _within(eue, 0.1 * 3 * H * 5.0)
