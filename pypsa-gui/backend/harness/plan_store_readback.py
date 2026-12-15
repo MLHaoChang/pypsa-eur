@@ -403,7 +403,11 @@ def _own_entry(found: tuple, want: dict) -> tuple:
     legacy = not entry and by_request.get(want["request_id"])
     return (
         _OK,
-        {"entry": entry or legacy or None, "legacy": bool(legacy), "listed": want["id"] in order},
+        {
+            "entry": entry or legacy or None,
+            "legacy": bool(legacy),
+            "listed": want["id"] in order,
+        },
     )
 
 
