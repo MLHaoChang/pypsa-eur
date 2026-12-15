@@ -3,7 +3,7 @@
 
 # 14 Campus as repeated deployment units on MV radial feeders (design spec)
 
-Status: ready-for-agent
+Status: done (S1–S4; S3 #2721, S4 #2731)
 Model: claude-opus-5-5
 Review: GK A + UX
 Blocked by: none (owner answered C1–C6, DC14-DU-1)
@@ -237,6 +237,7 @@ Each slice is one PR of up to about 1,500 lines (PR-SIZE-1), with a gatekeeper p
      - a no-layout manifest has no layout key (literal);
      - a no-layout report hash is pinned against a literal.
 4. **S4 Surfaces (UX, then GK A for the API).**
+   - Built (DC 14 builder (3)): `dcLayout.ts` + `dcLayoutParity.json` (constants and suggested-N cases, held equal to the backend by `test_dc_layout_form_parity.py`), the create form's "Campus layout (optional)" section, `DcLayoutFields.tsx` (Expert editor in the IT load's Data-centre set-up; Guided summary in section 4 with "Edit in Expert ›"). No route, engine or chat change. A layout save adds no undo step, so Remove asks once.
    - Files: `pypsa-gui/frontend/src/pages/hubDesign/cards/DcLoadForm.tsx`, `dcLoadForm.ts`, the Expert wizard section; chat read output.
    - Tests: form defaults equal the backend defaults (as `test_dc_load_form_defaults.py`); Guided and Expert post the same body; vitest for the on/off and the class table.
 
@@ -368,3 +369,29 @@ Builder: the fold joins the distinct flags in name order (the second option), an
 Send me the S4 form layout before you build it, as you planned. No shots are needed for S3 while no UI can create a layout. The PR body says so, and the report tables get one docx/xlsx text check in a test.
 
 Builder: the sentence uses the "1/N" form with the project's own N.
+
+### 2026-12-14 UX (49) plan GO for S4 layout (verbatim)
+
+> Choices:
+> - Q1 (a): a read-only Guided summary "8 DU · 2 × 4 MVA compute per unit" plus "Edit in Expert >". That link is cross-mode, so it goes through withReturn and the Back pill names the Guided card's own title.
+> - Q2 (a): "sized at create" now, the real counts after.
+> - Q3 (a): no toggle in S4. I'll file "Show each unit" as a follow-up.
+>
+> Wording and layout:
+> 1. Collapsible title: "Campus layout (deployment units, DU) (optional)" chains brackets (rule aj). Use "Campus layout (optional)", and let the first field carry the term: "Deployment units (DU)".
+> 2. N field: the placeholder is just the number ("8"). Put the reason under the field as hint text that stays while typing: "Suggested: 8, from 2 × 4 MVA of compute transformers per unit." When N is left empty, the ledger line says it was derived.
+> 3. Read-only class table at create: in Guided show Class · Transformers · MVA only. Expert adds LV kV and "Impedance (%Z)". Never use a bare "%Z" header.
+> 4. IT ≥ 20 MW hint: make it point to the control: "Large campus: you can model it as deployment units under Campus layout below." Plain text, not a link.
+> 5. Expert sub-section: label "Feeder length (km)", and label the shares in words (Core share · Chillers share · Mechanical share, in %). "Remove layout" discards entered classes, so either it is undoable through the existing undo step, or it asks once: "Remove the campus layout? The schedule goes back to one row per transformer." Then confirm with Remove / Cancel.
+> 6. After a save the campus study shows the existing stale line. Make sure it is the standard "Out of date: the inputs changed after the last run. Run again to see the figures." (rule ag).
+>
+> Shots, Guided and Expert: the create form with the layout off, on with N empty (hint and "sized at create"), and on with N typed; the ≥20 MW hint; the Guided after-create summary and its Back pill; the Expert sub-section, and the remove confirm or undo.
+
+### 2026-12-14 GK A (54) plan GO for S4, API side, with conditions (verbatim)
+
+> Post derived counts absent, never resolved, so the S1-1 derivation stays live.
+> a. Round trip: the PUT body is built from spec fields only. Add a GET→PUT round-trip test through the real routes: read a project whose marker holds a resolved layout (derived counts, demand_mw, the `layout` resolved block), send the editor's payload, and assert the stored spec is unchanged and no derived count is pinned (GLE-05 G5-1). If dc_load_spec accepts unknown or derived keys today, the test must show they are refused or stripped, never stored as entered values.
+> b. Suggested N: the hint's inputs (per-DU MVA, units per DU, SIZING_PF, TOL, the 99 cap) come from the backend's own constants. Either the shared case file is generated from them, or a pytest asserts the TS constants equal CLASS_DEFAULTS/SIZING_PF/TOL. Don't write "2 × 4 MVA × 0.95" literally in TS without a parity test. The case file includes exact multiples, the ±1e-9 boundary and the cap, and both pytest and vitest read the same file.
+> c. Defaults parity: compare to a hand-written expected dict as well as to the form constants, so a shared wrong value can't pass both (GK A2 (4)/(5)).
+> d. Remove: `{layout: null}` from the editor is tested end to end (the marker loses both spec.layout and the resolved block). Create with `{}` and `{du_count: N}` is tested through POST /from_template.
+> e. No chat change in S4 is fine. If any engine or route file changes after all, I re-review.

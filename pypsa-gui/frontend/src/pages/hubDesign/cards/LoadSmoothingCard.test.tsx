@@ -1,0 +1,162 @@
+// Study-chain 09: step 2, "How the load moves": the states, the Guided and Expert field sets, the window
+// picker, the sign note, the downloads and the Next link (UX 49 conditions 1-6).
+import type React from 'react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { LoadSmoothingBlock } from './LoadSmoothingCard'
+import {
+  DOWNLOAD_SCHEDULE, DOWNLOAD_SERIES, IDLE_NOTE, NEXT_LABEL, RAMP_UNKNOWN_REASON, SIGN_NOTE, STALE_REASON, UNAVAILABLE_REASON,
+  rowFigure, socBandText, windowLabel,
+} from '../loadSmoothingWords'
+
+const campus = vi.hoisted(() => ({ getDcLoadSmoothing: vi.fn(), getDcLoadSmoothingWindow: vi.fn(), dcLoadSmoothingCsv: vi.fn() }))
+vi.mock('../../../api/campusElectrical', async () => {
+  const real = await vi.importActual<typeof import('../../../api/campusElectrical')>('../../../api/campusElectrical')
+  return { ...real, campusApi: campus }
+})
+const ui = vi.hoisted(() => ({ currentProject: 'Site A' as string | null, setActiveSection: vi.fn() }))
+vi.mock('../../../store/uiStore', () => {
+  const useUIStore = (sel: (s: typeof ui) => unknown) => sel(ui)
+  useUIStore.getState = () => ui
+  return { useUIStore }
+})
+const nav = vi.hoisted(() => ({ openSectionInExpert: vi.fn() }))
+vi.mock('../../../layout/flowNavigation', () => nav)
+const shared = vi.hoisted(() => ({ downloadBlob: vi.fn() }))
+vi.mock('../../results/shared', async () => ({ ...(await vi.importActual<object>('../../results/shared')), downloadBlob: shared.downloadBlob }))
+vi.mock('recharts', async () => {
+  const real = await vi.importActual<typeof import('recharts')>('recharts')
+  return { ...real, ResponsiveContainer: ({ children }: { children: React.ReactElement }) => <div style={{ width: 400, height: 140 }}>{children}</div> }
+})
+
+const row = (id: string, quantity: string, value: number, unit: string, source = 'simulated', note = 'n') =>
+  ({ id, quantity, value, unit, source, note })
+const RUN = {
+  state: 'current', digest: 'abc', ramp_as_run: 2, cutoff_hz: 0.2, soc_band: [0.2, 0.8], soc_source: 'assumed (generic)',
+  settings: { filter: 'lowpass', cutoff_hz: null, recovery_s: 300, efficiency_store: 0.95 }, load_settings: { seed: 5, resolution_s: 0.1 },
+  requirements: [
+    row('power_mw', 'Power', 12.3456, 'MW'), row('energy_mwh', 'Energy', 3.2, 'MWh'),
+    row('nameplate_mwh', 'Nameplate', 4, 'MWh', 'assumed', 'usable / band'), row('c_rate', 'C-rate', 0.5, '1/h', 'simulated', 'power / nameplate'),
+    row('equivalent_cycles_per_year', 'Cycles', 1234.5, '1/yr'), row('max_poc_ramp_mw_per_min', 'Ramp', 1.9, 'MW/min'),
+  ],
+  reconciliation: [], schedule_note: 's = 0 in every hour without a window', notes: [], source: 's',
+  windows: [
+    { index: 0, snapshot: '2028-07-18T15:00:00', event: 'peak hour', resolution_s: 0.1, focus_s: null },
+    { index: 1, snapshot: '2028-07-18T02:00:00', event: 'job stop', resolution_s: 0.1, focus_s: null },
+    { index: 2, snapshot: '2028-01-03T09:00:00', event: 'ramp', resolution_s: 0.1, focus_s: null },
+    { index: 3, snapshot: '2028-02-03T09:00:00', event: 'idle', resolution_s: 0.1, focus_s: null },
+  ],
+}
+const WINDOW = {
+  index: 0, snapshot: '2028-07-18T15:00:00', event: 'peak hour', resolution_s: 0.1, points_total: 3, points: 3,
+  bess_sign: 'x', units: {}, series: { time_s: [0, 0.1, 0.2], load_mw: [50, 55, 50], poc_mw: [50, 51, 50], bess_mw: [0, 4, 0], energy_mwh: [0, 0, 0], soc_pu: [0.5, 0.5, 0.5] },
+}
+
+function renderIt(expert = false) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  return render(<QueryClientProvider client={client}><LoadSmoothingBlock expert={expert} /></QueryClientProvider>)
+}
+
+beforeEach(() => {
+  vi.clearAllMocks()
+  ui.currentProject = 'Site A'
+  campus.getDcLoadSmoothing.mockResolvedValue(RUN)
+  campus.getDcLoadSmoothingWindow.mockResolvedValue(WINDOW)
+})
+afterEach(cleanup)
+
+describe('the words', () => {
+  it('names a window by its event and hour, never an id', () => {
+    expect(windowLabel({ event: 'peak hour', snapshot: '2028-07-18T15:00:00' })).toBe('Peak hour · 18 Jul 15:00')
+  })
+  it('writes the SOC band as a range in per cent and the C-rate as C', () => {
+    expect(socBandText([0.2, 0.8])).toBe('20–80 %')
+    expect(rowFigure(row('c_rate', 'C-rate', 0.5, '1/h'))).toEqual({ value: '0.5', unit: 'C' })
+    expect(rowFigure(row('power_mw', 'Power', 12.3456, 'MW'))).toEqual({ value: '12.35', unit: 'MW' })
+  })
+})
+
+describe('the states', () => {
+  it('not run: names the state, offers no figures', async () => {
+    campus.getDcLoadSmoothing.mockResolvedValue({ state: 'none', message: 'm' })
+    renderIt()
+    expect(await screen.findByText(/has not been generated yet/)).toBeTruthy()
+    expect(screen.getByText('Not run yet')).toBeTruthy()
+    expect(screen.queryByTestId('load-smoothing-requirements')).toBeNull()
+  })
+  it.each([['inputs_changed', STALE_REASON], ['ramp_unknown', RAMP_UNKNOWN_REASON]])('stale (%s): the figures are withheld', async (reason, words) => {
+    campus.getDcLoadSmoothing.mockResolvedValue({ state: 'stale', reason, message: 'm', ramp_as_run: 2 })
+    renderIt()
+    expect(await screen.findByText(words)).toBeTruthy()
+    expect(screen.queryByTestId('load-smoothing-requirements')).toBeNull()
+    expect(screen.queryByTestId('load-smoothing-charts')).toBeNull()
+    expect(campus.getDcLoadSmoothingWindow).not.toHaveBeenCalled()
+  })
+  it('an error says the run cannot be read', async () => {
+    campus.getDcLoadSmoothing.mockRejectedValue(new Error('x'))
+    renderIt()
+    expect(await screen.findByText(UNAVAILABLE_REASON)).toBeTruthy()
+  })
+})
+
+describe('a current run', () => {
+  it('Guided: two panels and the sign note, the BESS rows, three chips, no settings or downloads', async () => {
+    renderIt()
+    expect(await screen.findByTestId('load-smoothing-charts')).toBeTruthy()
+    expect(screen.getByTestId('load-smoothing-load')).toBeTruthy()
+    expect(screen.getByTestId('load-smoothing-bess')).toBeTruthy()
+    expect(screen.getByTestId('load-smoothing-sign').textContent).toBe(SIGN_NOTE)
+    expect(screen.getByTestId('load-smoothing-row-soc_band').textContent).toContain('20–80 %')
+    expect(screen.getByTestId('load-smoothing-row-c_rate').textContent).toContain('0.5 C')
+    expect(screen.getByTestId('load-smoothing-row-power_mw').textContent).toContain('12.35 MW')
+    expect(screen.getByTestId('load-smoothing-row-equivalent_cycles_per_year').textContent).toContain('1,235 cycles/yr')
+    expect(screen.getByTestId('load-smoothing-row-c_rate').textContent).toContain('battery power divided by its nameplate energy')
+    expect(screen.getByTestId('load-smoothing-idle').textContent).toBe(IDLE_NOTE)
+    expect(screen.queryByTestId('load-smoothing-row-nameplate_mwh')).toBeNull()
+    expect(within(screen.getByTestId('load-smoothing-windows')).getAllByRole('button')).toHaveLength(3)
+    expect(screen.queryByTestId('load-smoothing-settings')).toBeNull()
+    expect(screen.queryByText(DOWNLOAD_SCHEDULE)).toBeNull()
+    expect(campus.getDcLoadSmoothingWindow).toHaveBeenCalledWith('Site A', 0)
+  })
+  it('Expert: every row, every window, the settings of 06 and 07, and both downloads', async () => {
+    renderIt(true)
+    expect(await screen.findByTestId('load-smoothing-settings')).toBeTruthy()
+    expect(screen.getByTestId('load-smoothing-row-nameplate_mwh')).toBeTruthy()
+    expect(within(screen.getByTestId('load-smoothing-windows')).getAllByRole('button')).toHaveLength(4)
+    const settings = screen.getByTestId('load-smoothing-settings').textContent ?? ''
+    for (const w of ['Filter', 'Low-pass', 'Seed', 'Resolution (s)', 'Charging efficiency', 'Connection ramp limit (MW/min)', 'from the unit']) expect(settings).toContain(w)
+    expect(screen.getByText(DOWNLOAD_SCHEDULE)).toBeTruthy()
+    expect(screen.getByText(DOWNLOAD_SERIES)).toBeTruthy()
+  })
+  it('picking a window reads that window', async () => {
+    renderIt(true)
+    await screen.findByTestId('load-smoothing-charts')
+    await userEvent.click(screen.getByRole('button', { name: 'Job stop · 18 Jul 02:00' }))
+    await waitFor(() => expect(campus.getDcLoadSmoothingWindow).toHaveBeenCalledWith('Site A', 1))
+  })
+  it('the downloads save the schedule and the series by their content names', async () => {
+    campus.dcLoadSmoothingCsv.mockResolvedValue(new Blob(['a']))
+    renderIt(true)
+    await userEvent.click(await screen.findByText(DOWNLOAD_SCHEDULE))
+    await waitFor(() => expect(shared.downloadBlob).toHaveBeenCalledWith('bess-schedule.csv', expect.any(Blob)))
+    await userEvent.click(screen.getByText(DOWNLOAD_SERIES))
+    await waitFor(() => expect(shared.downloadBlob).toHaveBeenCalledWith('load-series.csv', expect.any(Blob)))
+  })
+  it('"Next: Time base ›" opens step 3: the Guided card, or Expert', async () => {
+    renderIt()
+    await userEvent.click(await screen.findByText(NEXT_LABEL))
+    expect(ui.setActiveSection).toHaveBeenCalledWith('profiles')
+    cleanup()
+    renderIt(true)
+    await userEvent.click(await screen.findByText(NEXT_LABEL))
+    expect(nav.openSectionInExpert).toHaveBeenCalledWith('profiles')
+  })
+  it('shows no Next link before a run', async () => {
+    campus.getDcLoadSmoothing.mockResolvedValue({ state: 'none', message: 'm' })
+    renderIt()
+    await screen.findByText(/has not been generated yet/)
+    expect(screen.queryByText(NEXT_LABEL)).toBeNull()
+  })
+})

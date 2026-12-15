@@ -892,6 +892,19 @@ def study(monkeypatch):
         ("run_decision_study", fake_run),
     ):
         monkeypatch.setitem(chat_tools.DISPATCHERS, name, fake)
+    # The fake writes no sidecar, so the real read-back (AA 43d) would read the
+    # edit as not stored; these tests are about the explore flow, so the
+    # study-record read-back answers "stored" (its own tests read the real store).
+    from harness import decision_study_readback
+
+    monkeypatch.setattr(
+        decision_study_readback, "note", lambda tool, args: {"tool": tool}
+    )
+    monkeypatch.setattr(
+        decision_study_readback,
+        "project",
+        lambda note: {"outcome": "completed", "reason": None},
+    )
     # The ledger card's own adapter, on the fake study's rows: its old row,
     # the edited row, and what is stored after the write (the edit's receipt).
     import types

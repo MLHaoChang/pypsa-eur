@@ -95,7 +95,8 @@ def get_fmeca(top: int | None = None) -> dict:
             "failure; the FMEA tab and the workbook hold every row."
         )
     return {
-        **out,
+        # The RBD table is the Expert view's (DC chain 18); chat reads the worksheet.
+        **{k: v for k, v in out.items() if k != "rbd_rows"},
         "rows": shown,
         "rows_total": len(rows),
         "rows_shown": len(shown),

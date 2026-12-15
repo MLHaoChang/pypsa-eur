@@ -453,7 +453,7 @@ EFFECTS = {
     "run_coupling_loop": "unverified",
     "run_margin_loop": "unverified",
     "run_eh_study": "unverified",
-    "start_campaign": "unverified",
-    "end_campaign": "unverified",
+    "start_campaign": "read_back",  # harness.plan_store_readback
+    "end_campaign": "read_back",
     "abort_adequacy_study": "unverified",
 }

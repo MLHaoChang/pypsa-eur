@@ -1264,3 +1264,70 @@ def delete_published_grid_code(
 ):
     _check_lock(proj, db, user)
     return gc.delete_published(_row(proj, db), profile_id)
+
+
+# ── the step-2 load views: the stored smoothing run (study-chain 09) ───────────
+
+def _smoothing_network(proj: AuthorizedProject):
+    from services.pypsa_service import PyPSAService
+
+    ctx = PyPSAService.get_active_context()
+    if ctx.loaded_project != proj.name or ctx.network is None:
+        raise HTTPException(
+            status_code=409,
+            detail={"error_kind": "project_not_open",
+                    "message": "dc_load: open the project to read its smoothing run", "field": None},
+        )
+    return ctx.network
+
+
+def _smoothing_call(name, proj: AuthorizedProject, db: DBSession, *args):
+    """Run view ``name`` on the open project's network with the connection ramp the server resolves from the
+    project's grid-readiness row (never one the caller sends)."""
+    from services.adequacy.grid_readiness import connection_ramp
+    from services.solver import load_smoothing_view as v
+
+    n = _smoothing_network(proj)
+    ramp = connection_ramp(_row(proj, db))
+    try:
+        return getattr(v, name)(proj.directory, n, *args, ramp)
+    except v.RunNotCurrent as err:
+        if err.state == "stale":
+            detail = {"error_kind": "smoothing_run_stale", "message": v.STALE_WORDS, "field": None}
+        else:
+            detail = {"error_kind": "smoothing_run_none", "message": v.NONE_WORDS, "field": None}
+        raise HTTPException(409, detail=detail) from err
+    except v.RunChanged as err:
+        raise HTTPException(409, detail={"error_kind": "smoothing_run_changed",
+                                         "message": "The load profile was just regenerated. Read it again.",
+                                         "field": None}) from err
+    except v.WindowOutOfRange as err:
+        raise HTTPException(404, detail={"error_kind": "smoothing_window_not_found",
+                                         "message": "dc_load: no such window in the stored run",
+                                         "field": "index"}) from err
+
+
+@router.get("/{name}/dc-load/smoothing")
+def get_dc_load_smoothing(proj: AuthorizedProject = ProjectAccessDep, db: DBSession = Depends(get_db)):
+    """The stored smoothing run on the project open in the foreground: ``state`` (``none``, ``stale`` or
+    ``current``) and, for a current run only, its settings, requirement rows, reconciliation and window list.
+    The run is current only when the connection ramp the server resolves from the project still matches the
+    run's (``ramp_as_run``); without a readable ramp it reads ``stale`` with ``reason`` ``ramp_unknown``.
+    Read only, no lock."""
+    return _smoothing_call("state_view", proj, db)
+
+
+@router.get("/{name}/dc-load/smoothing/windows/{index}")
+def get_dc_load_smoothing_window(index: int, proj: AuthorizedProject = ProjectAccessDep,
+                                 db: DBSession = Depends(get_db)):
+    """One window of a current run: load, POC and BESS power, thinned to at most 2000 points. 409 when the
+    run is stale or missing; 404 for an index outside the run's windows."""
+    return _smoothing_call("window_view", proj, db, index)
+
+
+@router.get("/{name}/dc-load/smoothing/export.csv")
+def download_dc_load_smoothing(proj: AuthorizedProject = ProjectAccessDep, db: DBSession = Depends(get_db)):
+    """The hourly BESS schedule of a current run as CSV. A stale or missing run is refused (409)."""
+    text = _smoothing_call("export_csv", proj, db)
+    return Response(text, media_type="text/csv",
+                    headers={"Content-Disposition": content_disposition("bess-schedule.csv")})

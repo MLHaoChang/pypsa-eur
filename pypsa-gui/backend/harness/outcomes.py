@@ -484,6 +484,31 @@ PROJECT_LIFECYCLE_TOOLS = frozenset(
         "delete_project_snapshot",
     }
 )
+# AA 43e: the Library item tools and attach_tariff, read back from the Library
+# store and the active commercial config (harness.library_item_readback).
+LIBRARY_ITEM_TOOLS = frozenset(
+    {"put_library_item", "import_urdb_tariff", "attach_tariff"}
+)
+# AA 43e: the upload-removing tools, read back from the project's uploads/
+# folder (harness.upload_store_readback).
+UPLOAD_STORE_TOOLS = frozenset({"delete_upload", "clear_uploads"})
+# AA 43g: the grid-compliance tools, read back from the project's tracker file
+# (harness.grid_compliance_readback).
+GRID_COMPLIANCE_TOOLS = frozenset(
+    {
+        "grid_compliance_set_status",
+        "grid_compliance_set_data",
+        "grid_compliance_freeze",
+        "grid_compliance_log_comment",
+        "grid_compliance_answer_comment",
+        "grid_compliance_build_pack",
+    }
+)
+# AA 43d: the decision-study record tools, read back from the study's sidecar
+# (harness.decision_study_readback).
+DECISION_STUDY_TOOLS = frozenset(
+    {"update_decision_study", "set_study_parameter", "delete_decision_study"}
+)
 # AA 43 slice 1: the solve-queue tools, read back from the queue's memory and
 # its persisted rows (harness.solve_queue_readback).
 SOLVE_QUEUE_TOOLS = frozenset(
@@ -494,6 +519,21 @@ SOLVE_QUEUE_TOOLS = frozenset(
         "solve_queue_dismiss",
         "solve_queue_enqueue",
         "solve_queue_requeue",
+    }
+)
+# AA 43 slice f: the task, experiment and campaign tools, read back from the
+# plan stores (harness.plan_store_readback).
+PLAN_STORE_TOOLS = frozenset(
+    {
+        "start_task",
+        "cancel_task",
+        "resolve_task_step",
+        "start_experiment",
+        "prepare_experiment",
+        "advance_experiment",
+        "cancel_experiment",
+        "start_campaign",
+        "end_campaign",
     }
 )
 CAMPUS_FILE_TOOLS = frozenset(
@@ -587,6 +627,11 @@ WRITE_TOOLS = (
     | CAMPUS_JOB_TOOLS
     | PROJECT_LIFECYCLE_TOOLS
     | NETWORK_EDIT_TOOLS
+    | LIBRARY_ITEM_TOOLS
+    | UPLOAD_STORE_TOOLS
+    | PLAN_STORE_TOOLS
+    | DECISION_STUDY_TOOLS
+    | GRID_COMPLIANCE_TOOLS
 )
 _MAX_PATHS = 5
 
@@ -708,6 +753,22 @@ def note_write(tool: str, args: dict) -> dict | None:
         from harness import project_lifecycle_readback
 
         return project_lifecycle_readback.note(tool, args)
+    if tool in LIBRARY_ITEM_TOOLS:
+        from harness import library_item_readback
+
+        return library_item_readback.note(tool, args)
+    if tool in UPLOAD_STORE_TOOLS:
+        from harness import upload_store_readback
+
+        return upload_store_readback.note(tool, args)
+    if tool in GRID_COMPLIANCE_TOOLS:
+        from harness import grid_compliance_readback
+
+        return grid_compliance_readback.note(tool, args)
+    if tool in DECISION_STUDY_TOOLS:
+        from harness import decision_study_readback
+
+        return decision_study_readback.note(tool, args)
     if tool in SOLVE_QUEUE_TOOLS:
         from harness import solve_queue_readback
 
@@ -728,6 +789,10 @@ def note_write(tool: str, args: dict) -> dict | None:
         from harness import network_edit_readback
 
         return network_edit_readback.note(tool, args)
+    if tool in PLAN_STORE_TOOLS:
+        from harness import plan_store_readback
+
+        return plan_store_readback.note(tool, args)
     if tool not in ROW_WRITE_TOOLS:
         return None
     from services import dirty_state
@@ -1383,6 +1448,22 @@ def project_raised(note: dict | None) -> dict | None:
         from harness import project_lifecycle_readback
 
         return {"version": VERSION, **project_lifecycle_readback.project_raised(note)}
+    if tool in LIBRARY_ITEM_TOOLS:
+        from harness import library_item_readback
+
+        return {"version": VERSION, **library_item_readback.project_raised(note)}
+    if tool in UPLOAD_STORE_TOOLS:
+        from harness import upload_store_readback
+
+        return {"version": VERSION, **upload_store_readback.project_raised(note)}
+    if tool in GRID_COMPLIANCE_TOOLS:
+        from harness import grid_compliance_readback
+
+        return {"version": VERSION, **grid_compliance_readback.project_raised(note)}
+    if tool in DECISION_STUDY_TOOLS:
+        from harness import decision_study_readback
+
+        return {"version": VERSION, **decision_study_readback.project_raised(note)}
     if tool in SOLVE_QUEUE_TOOLS:
         from harness import solve_queue_readback
 
@@ -1403,6 +1484,10 @@ def project_raised(note: dict | None) -> dict | None:
         from harness import network_edit_readback
 
         return {"version": VERSION, **network_edit_readback.project_raised(note)}
+    if tool in PLAN_STORE_TOOLS:
+        from harness import plan_store_readback
+
+        return {"version": VERSION, **plan_store_readback.project_raised(note)}
     return None
 
 
@@ -1452,6 +1537,22 @@ def project_write(note: dict | None, result=None) -> dict:
         from harness import project_lifecycle_readback
 
         return {"version": VERSION, **project_lifecycle_readback.project(note)}
+    if note and note.get("tool") in LIBRARY_ITEM_TOOLS:
+        from harness import library_item_readback
+
+        return {"version": VERSION, **library_item_readback.project(note)}
+    if note and note.get("tool") in UPLOAD_STORE_TOOLS:
+        from harness import upload_store_readback
+
+        return {"version": VERSION, **upload_store_readback.project(note)}
+    if note and note.get("tool") in GRID_COMPLIANCE_TOOLS:
+        from harness import grid_compliance_readback
+
+        return {"version": VERSION, **grid_compliance_readback.project(note)}
+    if note and note.get("tool") in DECISION_STUDY_TOOLS:
+        from harness import decision_study_readback
+
+        return {"version": VERSION, **decision_study_readback.project(note)}
     if note and note.get("tool") in SOLVE_QUEUE_TOOLS:
         from harness import solve_queue_readback
 
@@ -1472,6 +1573,10 @@ def project_write(note: dict | None, result=None) -> dict:
         from harness import network_edit_readback
 
         return {"version": VERSION, **network_edit_readback.project(note)}
+    if note and note.get("tool") in PLAN_STORE_TOOLS:
+        from harness import plan_store_readback
+
+        return {"version": VERSION, **plan_store_readback.project(note)}
     return {"version": VERSION, **classify_write(note, read_write(note))}
 
 

@@ -1,0 +1,1 @@
+* Feat(pypsa-gui): The assistant's `put_library_item`, `import_urdb_tariff`, `attach_tariff`, `delete_upload` and `clear_uploads` are now read back from the Library, the active commercial config and the project's uploads folder, so a successful return that stored or removed something other than what was asked no longer reads as done (AA 43e).

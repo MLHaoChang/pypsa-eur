@@ -13,6 +13,8 @@ import { AssumptionsCard, isAssumedItem } from './AssumptionsCard'
 import { CommercialCard } from './cards/CommercialCard'
 import { SectionHoldings } from './SectionHoldings'
 import { BackupAndPowerCard } from './cards/BackupAndPowerCard'
+import { DcLayoutSummary } from './cards/DcLayoutFields'
+import { LoadSmoothingBlock } from './cards/LoadSmoothingCard'
 import { DcCoolingPlantBlock } from './cards/DcCoolingPlant'
 import { useSizedAssets } from './useHubData'
 import { ExpertOnlyLines } from './ExpertOnlyLines'
@@ -191,6 +193,8 @@ export function GenericSectionCard({ id }: { id: FlowSectionId }) {
       <SectionHoldings id={id} holds={s?.holds} total={s?.holds_total} pending={isPending} failed={isError}
         deferred={flow?.deferred === true} sized={sized} />
       {id === 'profiles' && <TimeBaseFidelity mode="guided" />}
+      {id === 'loads' && <DcLayoutSummary />}
+      {id === 'loads' && <LoadSmoothingBlock />}
       {id === 'assets' && <BackupAndPowerCard />}
       {id === 'assets' && <DcCoolingPlantBlock />}
       <div>

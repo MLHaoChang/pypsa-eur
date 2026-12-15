@@ -16,6 +16,9 @@ import { SkeletonLines } from '../../components/Skeleton'
 import { Term } from '../hubDesign/shared/Term'
 import { assetLabel, sentenceStart } from './investment/financeModel'
 import { downloadBlob } from './shared'
+import { CRITICALITY_PER_YEAR_LABEL } from './fmea'
+import { RamSummary } from './RamSummary'
+import RbdSection from './RbdSection'
 
 export interface FmecaRow {
   mode_id: string
@@ -43,19 +46,22 @@ export interface FmecaPayload {
   capped?: boolean
   max_cut_order: number
   sweep_reference: 'current' | 'stale' | 'unknown' | 'none'
+  /** DC chain 18: the reliability-block diagram's table rows and the units it does not credit. */
+  rbd_rows?: import('./RbdSection').RbdRow[]
+  not_credited?: { name: string; capacity_mw: number | null; note: string }[]
 }
 
 /** The table's headers, in the xlsx's order (UX 40, condition 3). */
 export const FMECA_HEADERS = [
   'Element', 'Role', 'Failure mode', 'Effect', 'Single point of failure', 'Lowest cut-set order',
-  'Occurrence (per year)', 'Severity (€)', 'Detection (1 to 10)', 'Criticality (€ per year)',
+  'Occurrence (per year)', 'Severity (€)', 'Detection (1 to 10)', CRITICALITY_PER_YEAR_LABEL,
   'Criticality from the contingency sweep (€ per year)', 'Contingency sweep basis', 'Recommendation',
 ] as const
 
 /** The key under the table (UX 40, condition 4). */
 export const FMECA_KEY = [
   'Detection: 1 means the failure is always noticed before it matters. 10 means only the demand finds it.',
-  'Criticality (€ per year): the yearly cost of the critical load this element leaves unserved in the '
+  `${CRITICALITY_PER_YEAR_LABEL}: the yearly cost of the critical load this element leaves unserved in the `
     + 'reliability diagram, an upper bound that loses the full critical peak for the expected outage hours.',
   'Criticality from the contingency sweep: what the last contingency sweep measured by switching this '
     + 'connection off and re-running the plan, on its own basis. It is shown only while the sweep is up to date.',
@@ -222,7 +228,8 @@ export default function FmecaSection() {
   } else if (guided) {
     body = <GuidedSentences rows={rows} />
   } else {
-    body = <ExpertTable data={data as FmecaPayload} />
+    // Expert shows everything Guided does (the sentences, each with its recommendation), then the table.
+    body = <><GuidedSentences rows={rows} /><div className="mt-2"><ExpertTable data={data as FmecaPayload} /></div></>
   }
 
   return (
@@ -245,7 +252,9 @@ export default function FmecaSection() {
           </div>
         )}
       </div>
+      {!isLoading && !error && <RamSummary spofCount={rows.filter(r => r.spof).length} />}
       {body}
+      {!guided && <RbdSection />}
     </section>
   )
 }
