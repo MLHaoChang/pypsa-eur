@@ -75,7 +75,8 @@ function GenerateControl({ gen, label, quiet = false }: { gen: Gen; label: strin
         aria-busy={gen.busy} className={cls}>
         {gen.busy ? GENERATING_LABEL : label}
       </button>
-      <span role="status" data-testid="load-smoothing-generate-status" className="text-[11px] text-muted">
+      <span role="status" data-testid="load-smoothing-generate-status"
+        className={`text-[11px] ${!gen.busy && gen.refusal ? 'text-danger' : 'text-muted'}`}>
         {gen.busy ? GENERATING_STATUS : gen.refusal ?? ''}
       </span>
     </div>
@@ -100,7 +101,7 @@ function WorkloadMix({ project }: { project: string }) {
   const rows = workloadRows(q.data?.workload ?? null)
   if (!rows.length) return null
   return (
-    <div data-testid="load-smoothing-workload" className="flex flex-col gap-0.5">
+    <div data-testid="load-smoothing-workload" className="flex flex-col gap-0.5 border-b border-border pb-2">
       <p className="font-medium text-text">{WORKLOAD_TITLE}</p>
       <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-[11px]">
         {rows.map(r => (
