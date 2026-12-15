@@ -54,6 +54,7 @@ from services.adequacy.mc import (
     MCInputs,
     _active_storage,
     _dispatch,
+    _PocketRun,
     block_store_arrays,
     mc_adequacy,
     sample_capacity,
@@ -363,9 +364,18 @@ def simulate_zonal_blocks(z: ZonalInputs, *, draws: int, seed,
     # placeholders they keep their slots without generating their paths twice.
     hub_units = tuple(_placeholder(u) if i in all_imp else u
                       for i, u in enumerate(units))
-    hub_t = np.ascontiguousarray(sample_capacity(
-        hub_units, H, draws, _fresh(ss), exclude=all_imp,
-        periods=hub.periods).T)
+    pockets = tuple(getattr(hub, "pockets", ()) or ())
+    if not pockets:
+        hub_t = np.ascontiguousarray(sample_capacity(
+            hub_units, H, draws, _fresh(ss), exclude=all_imp,
+            periods=hub.periods).T)
+        run = None
+    else:
+        # DC COH 28: the same hub paths, plus each must-stay-on pocket's own
+        # units and its feeders' cut-off path (``mc._PocketRun``).
+        hub_t, run = _PocketRun.sample(pockets, hub_units, H, draws,
+                                       _fresh(ss), exclude=all_imp,
+                                       periods=hub.periods)
     areas = [_AreaState(a, hub, units, ss, H, draws, grid_storage_enabled,
                         initial_soc_frac, track=trace is not None)
              for a in z.areas]
@@ -394,6 +404,8 @@ def simulate_zonal_blocks(z: ZonalInputs, *, draws: int, seed,
                         axis=1) if n_store else np.zeros((0, draws))
         for a in areas:
             a.start_block(start, end)
+        if run is not None:
+            run.start_block(all_stores, start, end, any_series=any_series)
         for h in range(start, end):
             offers = [a.offer(h) for a in areas]
             # float32 accumulation in Link-position order, like
@@ -404,17 +416,26 @@ def simulate_zonal_blocks(z: ZonalInputs, *, draws: int, seed,
                 cap32 = cap32 + offers[k][1].astype(np.float32)
             cap = cap32.astype(np.float64)
             deficit = residual_raw[h] - cap
+            if run is not None:
+                deficit = run.split(h, deficit)
             if n_store:
                 order = (single_order if n_store == 1
                          else np.argsort(soc, axis=0, kind="stable"))
-                deficit = _dispatch(deficit, soc, p_nom, e_nom, eff_s, eff_d,
-                                    order)
+                if run is None:
+                    deficit = _dispatch(deficit, soc, p_nom, e_nom, eff_s,
+                                        eff_d, order)
+                else:
+                    deficit = run.dispatch(h, deficit, soc, p_nom, e_nom,
+                                           eff_s, eff_d, order)
             for a, (o, i) in zip(areas, offers):
                 deficit = a.support(h, deficit, o, i)
             for a, (_o, i) in zip(areas, offers):
                 a.charge(h, i)
             w_h = weights[h]
-            lole += w_h * (deficit > SHORTFALL_TOL)
+            short = deficit > SHORTFALL_TOL
+            if run is not None:
+                short = run.account(short, eue, w_h)
+            lole += w_h * short
             eue += w_h * np.maximum(deficit, 0.0)
         out[label] = (lole, eue)
     if trace is not None:

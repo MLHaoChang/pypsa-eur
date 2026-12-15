@@ -842,8 +842,10 @@ export interface EhCriticalFeeder {
   /** composed: added to the LOLE; unsampled: own units, chained or beside a
    *  feeder without data, an upper bound when `upper_bound`; no_outage_data:
    *  its rate is not known and is taken as 1 (GK R2), so its pocket is
-   *  bounded (`upper_bound`) unless chained. */
-  model: 'composed' | 'unsampled' | 'no_outage_data'
+   *  bounded (`upper_bound`) unless chained; sampled: its outages are drawn in
+   *  the certification's MC, the bus on its own units and storage while cut
+   *  off (DC COH 28). */
+  model: 'composed' | 'unsampled' | 'no_outage_data' | 'sampled'
   buses: string[]
   pocket_buses?: string[]
   feeders?: string[]

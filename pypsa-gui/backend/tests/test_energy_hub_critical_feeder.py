@@ -320,11 +320,130 @@ def _with_backup(n):
     return n
 
 
-def test_a_critical_bus_with_its_own_units_is_bounded_not_composed():
-    # GK A F6': the pocket's own units are not simulated, so its composed
+def _with_must_take(n):
+    # A must-take unit is netted into the residual, so the MC cannot tell
+    # what it gives the pocket: the pocket stays bounded (DC COH 28).
+    n.add(
+        "Generator",
+        "crit_pv",
+        bus="crit",
+        carrier="solar",
+        p_nom=5.0,
+        p_max_pu=pd.Series(
+            ([0.0] * 12 + [0.5] * 12) * (HOURS // 24), index=n.snapshots
+        ),
+    )
+    return n
+
+
+def test_a_critical_bus_with_its_own_units_is_sampled_in_the_mc():
+    # DC COH 28: the 5 MW backup cannot carry the 10 MW hospital, so it is
+    # short whenever its feeder is out: 0.01 × 8,760 = 87.6 h/yr, drawn in
+    # the MC (inside its CI), one measure, a "fail", no bound beside it.
+    report = _run(_with_backup(_hub_with_one_critical_feeder()), _pack())
+    pay = report.sections["certification"].payload
+    [row] = pay["critical_feeders"]
+    assert (row["model"], row["upper_bound"]) == ("sampled", False)
+    lo, hi = (x / pay["horizon_years"] for x in pay["lole_ci"])
+    assert lo <= 87.6 <= hi
+    assert report.mc_lole_h == pytest.approx(87.6, rel=0.15)
+    assert pay["verdict"] == "fail"
+    assert pay["feeder_bound"] is None
+    assert pay["critical_pocket_bound_h_per_year"] is None
+    assert "sampled in the simulation for crit_feeder" in pay["critical_feeder_note"]
+
+
+def test_a_backup_able_to_carry_the_bus_clears_the_feeder_outage():
+    n = _with_backup(_hub_with_one_critical_feeder())
+    n.generators.at["crit_backup", "p_nom"] = 12.0
+    report = _run(n, _pack())
+    pay = report.sections["certification"].payload
+    assert pay["critical_feeders"][0]["model"] == "sampled"
+    assert report.mc_lole_h == pytest.approx(0.0, abs=1e-6)
+    assert pay["verdict"] == "pass" and pay["feeder_bound"] is None
+
+
+def _with_battery(n, *, role=None, p_nom=10.0, max_hours=1.0):
+    n.add(
+        "StorageUnit",
+        "crit_battery",
+        bus="crit",
+        carrier="battery",
+        p_nom=p_nom,
+        max_hours=max_hours,
+        efficiency_store=1.0,
+        efficiency_dispatch=1.0,
+    )
+    if role is not None:
+        n.storage_units["eh_bess_role"] = ""
+        n.storage_units.at["crit_battery", "eh_bess_role"] = role
+    return n
+
+
+def test_a_battery_behind_the_feeder_rides_through_the_start_of_each_outage():
+    # DC COH 28: a 10 MW / 10 MWh battery carries the 10 MW hospital for the
+    # first hour of each feeder outage, so the sampled figure sits under the
+    # 87.6 h/yr of the bare bus, and nothing is bounded.
+    report = _run(_with_battery(_hub_with_one_critical_feeder()), _pack())
+    pay = report.sections["certification"].payload
+    assert pay["critical_feeders"][0]["model"] == "sampled"
+    assert pay["feeder_bound"] is None
+    assert 0.0 < report.mc_lole_h < 87.6
+
+
+def test_a_load_side_ups_gives_the_bus_no_hourly_credit_and_does_not_block_sampling():
+    # Issue 07: a load-side battery's ride-through is sub-hourly; the MC
+    # credits it nothing an hour, so behind its feeder it is the bare bus.
+    report = _run(
+        _with_battery(_hub_with_one_critical_feeder(), role="load_side"), _pack()
+    )
+    pay = report.sections["certification"].payload
+    assert pay["critical_feeders"][0]["model"] == "sampled"
+    lo, hi = (x / pay["horizon_years"] for x in pay["lole_ci"])
+    assert lo <= 87.6 <= hi
+    assert pay["feeder_bound"] is None
+
+
+def test_a_backed_up_bus_whose_feeder_has_no_outage_data_keeps_its_bound():
+    # Issue 28: a pocket the study cannot resolve keeps today's wording.
+    n = _with_backup(_hub_with_one_critical_feeder())
+    n.links.at["crit_feeder", "outage_rate_value"] = float("nan")
+    n.links.at["crit_feeder", "mttr_hours"] = float("nan")
+    report = _run(n, _pack())
+    sec = report.sections["certification"]
+    pay = sec.payload
+    [row] = pay["critical_feeders"]
+    assert (row["model"], row["upper_bound"]) == ("no_outage_data", True)
+    assert pay["verdict"] == "inconclusive"
+    assert pay["feeder_bound"]["pockets"][0]["no_data"] == ["crit_feeder"]
+    assert "Outage data for crit_feeder" in sec.note
+
+
+def test_the_staged_data_centre_samples_its_site_transformer():
+    # Issue 28 on the template it came from: the IT bus behind its one
+    # transformer is drawn in the two-area MC, so the LOLE row has one
+    # measure and no unresolved bound beside it.
+    import sys
+    from pathlib import Path
+
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "project_templates"))
+    import eh_templates as T
+    from models.energy_hub import default_weak_flexible_pack
+
+    report = _run(T.build_eh_datacenter_staged(), default_weak_flexible_pack())
+    pay = report.sections["certification"].payload
+    assert pay["engine"] == "mc_zonal"
+    rows = {r["name"]: r for r in pay["critical_feeders"]}
+    assert rows["site_transformer"]["model"] == "sampled"
+    assert pay["feeder_bound"] is None
+    assert pay["critical_pocket_bound_h_per_year"] is None
+
+
+def test_a_critical_bus_with_a_unit_the_mc_cannot_carry_is_bounded_not_composed():
+    # GK A F6': the pocket's must-take unit is not simulated, so its composed
     # figure (units ignored) is an upper bound: 87.6 h/yr > 3 h/yr, so the
     # verdict is "inconclusive", never "fail", and nothing is added.
-    report = _run(_with_backup(_hub_with_one_critical_feeder()), _pack())
+    report = _run(_with_must_take(_hub_with_one_critical_feeder()), _pack())
     pay = report.sections["certification"].payload
     note = report.sections["certification"].note
     [row] = pay["critical_feeders"]
@@ -351,7 +470,7 @@ def test_a_critical_bus_with_its_own_units_is_bounded_not_composed():
 def test_a_bound_under_the_goal_does_not_block_a_pass():
     # 1e-5 × 8,760 ≈ 0.09 h/yr even with the backup ignored: under 3 h/yr.
     report = _run(
-        _with_backup(_hub_with_one_critical_feeder(feeder_rate=1e-5)), _pack()
+        _with_must_take(_hub_with_one_critical_feeder(feeder_rate=1e-5)), _pack()
     )
     pay = report.sections["certification"].payload
     assert pay["verdict"] == "pass", report.sections["certification"].note
@@ -361,7 +480,7 @@ def test_a_bound_under_the_goal_does_not_block_a_pass():
 
 def test_the_bound_is_the_composed_figure_for_the_same_feeder():
     composed = _run(_hub_with_one_critical_feeder(), _pack())
-    bounded = _run(_with_backup(_hub_with_one_critical_feeder()), _pack())
+    bounded = _run(_with_must_take(_hub_with_one_critical_feeder()), _pack())
     [c] = composed.sections["certification"].payload["critical_feeders"]
     [b] = bounded.sections["certification"].payload["critical_feeders"]
     assert (c["model"], b["model"]) == ("composed", "unsampled")
@@ -425,30 +544,29 @@ def _dc(rate=None):
 
 
 @pytest.mark.live_solve
-def test_data_centre_transformer_bound_as_shipped_is_inconclusive():
-    # site_transformer q = 0.005: 0.005 × 8,760 = 43.8 h/yr bound; with the
-    # hub's ≈ 21 h/yr that is over the 25 h/yr goal.
+def test_data_centre_transformer_outage_is_sampled_and_fails_the_goal():
+    # DC COH 28: site_transformer q = 0.005 (0.005 × 8,760 = 43.8 h/yr of IT
+    # bus outage, its UPS sub-hourly) is drawn in the MC; with the hub's
+    # ≈ 15 h/yr the expected shortfall is over the 25 h/yr goal: a fail on
+    # one measure, not an inconclusive beside a bound.
     report = _run(_dc(), _dc_pack())
     sec = report.sections["certification"]
     [row] = sec.payload["critical_feeders"]
     assert (row["name"], row["model"], row["upper_bound"]) == (
         "site_transformer",
-        "unsampled",
-        True,
+        "sampled",
+        False,
     )
-    assert row["lole_h"] == pytest.approx(43.8, rel=0.01)
-    assert sec.payload["verdict"] == "inconclusive", sec.note
-    assert "it_bus" in sec.note
+    assert sec.payload["verdict"] == "fail", sec.note
+    assert sec.payload["feeder_bound"] is None
 
 
 @pytest.mark.live_solve
-def test_data_centre_transformer_bound_under_the_goal_passes():
+def test_data_centre_with_a_reliable_transformer_passes():
     # 1e-5 × 8,760 ≈ 0.09 h/yr: the hub's ≈ 21 h/yr stays under 25 h/yr.
     report = _run(_dc(rate=1e-5), _dc_pack())
     sec = report.sections["certification"]
-    assert sec.payload["critical_feeders"][0]["lole_h"] == pytest.approx(
-        0.0876, rel=0.02
-    )
+    assert sec.payload["critical_feeders"][0]["model"] == "sampled"
     assert sec.payload["verdict"] == "pass", sec.note
 
 

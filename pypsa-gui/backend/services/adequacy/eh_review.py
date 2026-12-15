@@ -52,12 +52,14 @@ def _share_of_all_ranked(c: float, class_b: list, class_a) -> float | None:
 
 def _critical_feeder(sections: dict, name) -> dict | None:
     """The certification's critical-feeder row for Link ``name`` when its
-    outages were composed into the LOLE (``model == "composed"``) or bound it
+    outages were composed into the LOLE (``model == "composed"``), sampled
+    in it (``"sampled"``, DC COH 28) or bound it
     from above (``upper_bound``, GK A F6')."""
     scope = (((sections.get("certification") or {}).get("payload") or {})
              .get("fleet_scope") or {})
     for f in scope.get("critical_feeders") or []:
-        if f.get("name") == name and (f.get("model") == "composed"
+        if f.get("name") == name and (f.get("model") in ("composed",
+                                                         "sampled")
                                       or f.get("upper_bound")):
             return f
     return None
