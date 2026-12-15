@@ -34,6 +34,7 @@ import FinanceInputsEditor from '../results/investment/FinanceInputsEditor'
 import MarketPackCard from '../results/investment/MarketPackCard'
 import TariffSection from '../results/investment/TariffSection'
 import ParticipantsDesigner from './ParticipantsDesigner'
+import { streamLabel } from './splitsModel'
 import FIELD_TAGS from './fieldTags.generated.json'
 
 export const COMMERCIAL_BLOCKS = [
@@ -211,6 +212,11 @@ export function partiesRows(vf: ValueFlowConfig | null | undefined, siteParty: s
     { label: 'Export revenue goes to',
       value: !vf ? NOT_SET : vf.export_revenue_to === 'asset_owner' ? 'Each asset’s owner'
         : `The site party, ${siteParty ? who(siteParty) : NOT_SET}` },
+    // K4: the party board's splits, one stream per entry.
+    { label: 'Stream splits',
+      value: (vf?.splits ?? []).length === 0 ? 'None'
+        : (vf?.splits ?? []).map(sp => `${streamLabel(sp.stream)}: ${Object.entries(sp.shares)
+          .map(([q, v]) => `${who(q)} ${Math.round(v * 1e4) / 100} %`).join(', ')}`).join(' · ') },
   ]
 }
 

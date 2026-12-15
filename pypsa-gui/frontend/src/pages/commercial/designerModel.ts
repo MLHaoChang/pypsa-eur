@@ -78,7 +78,7 @@ export function problemSection(problem: string): Section {
   const p = problem.trim().replace(/^value_flows is not valid \(/, '')
   const root = /^([a-z_]+)(\.\d+)?[.:\s]/.exec(p)?.[1]
   if (root === 'splits') return 'splits'
-  if (/^split (of|names) |^stream '.*' is split twice/.test(p)) return 'splits'
+  if (/^split (of|names) |^stream \S+ is split twice/.test(p)) return 'splits'
   if (root === 'hub_members' || root === 'allocation') return 'hub'
   if (root === 'tariff_payees') return 'payees'
   if (root === 'asset_owners') return 'assets'

@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import type { ValueFlowConfig } from '../../api/types'
+import { STREAM_WORDS } from '../results/investment/businessCaseWords'
 import {
-  addSplit, normalisedSplits, removeSplit, setSharePct, splitsReady, streamLabel, streamOptions, totalPct,
+  SPLIT_STREAM_WORDS, splitProblemWords, addSplit, normalisedSplits, removeSplit, setSharePct, splitsReady, streamLabel, streamOptions, totalPct,
 } from './splitsModel'
 
 const base: ValueFlowConfig = { participants: [{ id: 'site', name: 'S', role: 'site_owner' }] }
@@ -11,7 +12,22 @@ describe('splitsModel (K4)', () => {
     expect(streamOptions({ tariff_items: [{ id: 'energy', kind: 'energy', default_payee: 'retailer',
                                             stream: 'energy_import' }] }).map(o => o.id))
       .toEqual(['bill', 'bill:energy', 'connection', 'export_price'])
-    expect(streamLabel('bill:energy')).toBe('Bill item · energy')
+    expect(streamLabel('bill:energy')).toBe('Bill item energy')
+  })
+
+  it('labels every stream from the bill\'s own words, never a key (rule 33)', () => {
+    const ctx = { tariff_items: [{ id: 'energy', kind: 'energy', default_payee: 'retailer',
+                                   stream: 'energy_import' }] }
+    for (const id of ['bill', 'connection', 'export_price'] as const) {
+      expect(SPLIT_STREAM_WORDS[id]).toBeTruthy()
+      expect(SPLIT_STREAM_WORDS[id]).not.toMatch(/_/)
+    }
+    expect(SPLIT_STREAM_WORDS.bill.startsWith(STREAM_WORDS.bill)).toBe(true)
+    expect(streamOptions(ctx).map(o => o.label)).toEqual([
+      'Energy bill (all items)', 'Bill item energy (Energy import)', 'Network capacity charge', 'Export sales'])
+    expect(splitProblemWords('stream connection is split twice', ctx)).toBe('Network capacity charge: It is split twice.')
+    expect(splitProblemWords('split names bill item peak, which the import tariff does not have (items: [])', ctx))
+      .toBe('Bill item peak: The import tariff has no such item.')
   })
 
   it('adds a split with the site holding it all, once per stream', () => {

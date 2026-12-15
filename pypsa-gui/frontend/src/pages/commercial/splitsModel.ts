@@ -39,13 +39,17 @@ export function streamOptions(ctx: Items): StreamOption[] {
 }
 
 /** A server problem about a split, opening with the stream's label instead of
- *  its key (`split of 'bill:energy': …` → `Bill item energy (…): …`). */
+ *  its key (`split of bill:energy: x is not a participant` →
+ *  `Bill item energy (Energy import): X is not a participant.`). */
 export function splitProblemWords(problem: string, ctx?: Items): string {
-  const m = /^split of '([^']+)': (.*)$/.exec(problem.trim())
+  const p = problem.trim()
+  const m = /^split of (bill(?::\S+?)?|connection|export_price): (.*)$/.exec(p)
   if (m) return `${streamLabel(m[1], ctx)}: ${m[2].charAt(0).toUpperCase()}${m[2].slice(1)}.`
-  const twice = /^stream '([^']+)' is split twice$/.exec(problem.trim())
+  const twice = /^stream (\S+) is split twice$/.exec(p)
   if (twice) return `${streamLabel(twice[1], ctx)}: It is split twice.`
-  return problem
+  const item = /^split names bill item (\S+), which the import tariff does not have/.exec(p)
+  if (item) return `${streamLabel(`bill:${item[1]}`, ctx)}: The import tariff has no such item.`
+  return p
 }
 
 const splitsOf = (cfg: ValueFlowConfig): StreamSplit[] => cfg.splits ?? []

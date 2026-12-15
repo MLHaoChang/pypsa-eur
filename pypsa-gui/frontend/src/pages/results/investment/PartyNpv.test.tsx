@@ -5,6 +5,7 @@ import PartyNpv, { partyNpvRows } from './PartyNpv'
 
 const report = (party_npv: unknown) => ({
   sections: { participants: { state: 'ok', payload: { owner: 'site', party_npv } } },
+  inputs: { currency: 'EUR' },
 }) as unknown as InvestmentCaseReportPayload
 
 afterEach(cleanup)
@@ -16,10 +17,18 @@ describe('PartyNpv (K4)', () => {
       { participant: 'landlord', npv: null, reason: 'party_lines_outside_owner_case', incremental: true, basis: 'x' },
     ])} />)
     expect(screen.getByTestId('ic-party-npv-tenant').getAttribute('data-established')).toBe('true')
-    expect(screen.getByTestId('ic-party-npv-tenant').textContent).toMatch(/1[.,]2/)
+    expect(screen.getByTestId('ic-party-npv-tenant').textContent).toBe('€\u00a01.2\u00a0m')
     const ll = screen.getByTestId('ic-party-npv-landlord')
-    expect(ll.textContent).toBe('not established (has money flows with parties other than the owner)')
-    expect(screen.getByTestId('ic-party-npv-basis').textContent).toContain('same counterfactual')
+    expect(ll.textContent).toBe("Not established: it has cash outside the owner's case.")
+    const basis = screen.getByTestId('ic-party-npv-basis').textContent
+    expect(basis).toContain("Pre-tax operating cash with the owner, at the owner case's WACC.")
+    expect(basis).toContain('Assumed')
+    expect(screen.getByTestId('ic-party-npv-edit-link').textContent).toBe('Edit in section 7 ›')
+  })
+
+  it('writes a loss with its sign first, in the headlines\' notation', () => {
+    render(<PartyNpv report={report([{ participant: 'tenant', npv: -350_000, reason: null }])} />)
+    expect(screen.getByTestId('ic-party-npv-tenant').textContent).toMatch(/^-€\u00a0350\u00a0k$/)
   })
 
   it('renders nothing for a single-party case or a malformed payload', () => {
