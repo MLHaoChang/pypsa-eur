@@ -492,6 +492,11 @@ LIBRARY_ITEM_TOOLS = frozenset(
 # AA 43e: the upload-removing tools, read back from the project's uploads/
 # folder (harness.upload_store_readback).
 UPLOAD_STORE_TOOLS = frozenset({"delete_upload", "clear_uploads"})
+# AA 43d: the decision-study record tools, read back from the study's sidecar
+# (harness.decision_study_readback).
+DECISION_STUDY_TOOLS = frozenset(
+    {"update_decision_study", "set_study_parameter", "delete_decision_study"}
+)
 # AA 43 slice 1: the solve-queue tools, read back from the queue's memory and
 # its persisted rows (harness.solve_queue_readback).
 SOLVE_QUEUE_TOOLS = frozenset(
@@ -597,6 +602,7 @@ WRITE_TOOLS = (
     | NETWORK_EDIT_TOOLS
     | LIBRARY_ITEM_TOOLS
     | UPLOAD_STORE_TOOLS
+    | DECISION_STUDY_TOOLS
 )
 _MAX_PATHS = 5
 
@@ -726,6 +732,10 @@ def note_write(tool: str, args: dict) -> dict | None:
         from harness import upload_store_readback
 
         return upload_store_readback.note(tool, args)
+    if tool in DECISION_STUDY_TOOLS:
+        from harness import decision_study_readback
+
+        return decision_study_readback.note(tool, args)
     if tool in SOLVE_QUEUE_TOOLS:
         from harness import solve_queue_readback
 
@@ -1409,6 +1419,10 @@ def project_raised(note: dict | None) -> dict | None:
         from harness import upload_store_readback
 
         return {"version": VERSION, **upload_store_readback.project_raised(note)}
+    if tool in DECISION_STUDY_TOOLS:
+        from harness import decision_study_readback
+
+        return {"version": VERSION, **decision_study_readback.project_raised(note)}
     if tool in SOLVE_QUEUE_TOOLS:
         from harness import solve_queue_readback
 
@@ -1486,6 +1500,10 @@ def project_write(note: dict | None, result=None) -> dict:
         from harness import upload_store_readback
 
         return {"version": VERSION, **upload_store_readback.project(note)}
+    if note and note.get("tool") in DECISION_STUDY_TOOLS:
+        from harness import decision_study_readback
+
+        return {"version": VERSION, **decision_study_readback.project(note)}
     if note and note.get("tool") in SOLVE_QUEUE_TOOLS:
         from harness import solve_queue_readback
 
