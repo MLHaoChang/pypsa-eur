@@ -1367,9 +1367,10 @@ def _hires_settings_parse(raw_body: dict):
 
 @router.get("/{name}/dc-load/hires-settings")
 def get_dc_hires_settings(proj: AuthorizedProject = ProjectAccessDep):
-    """The sub-second load settings the project stores (``load``: resolution, seed, windows and shape terms;
-    ``smoothing``: the controller), null while unset; ``revision`` to save against; ``assumed`` while the
-    stored block is the seed-1 defaults a Generate wrote; the defaults; each field's bounds; and the spec's
+    """The effective sub-second load settings (``load``: resolution, seed, windows and shape terms;
+    ``smoothing``: the controller): the stored ones, or the seed-1 defaults with ``assumed`` true while none are
+    stored (null with ``stored_invalid`` for a stored block that no longer validates); ``revision`` to save
+    against; the defaults; each field's bounds; and the spec's
     workload terms (read only). Read only, no lock."""
     from services import dc_hires_settings
     from services.solver.load_smoothing_view import project_spec
@@ -1414,12 +1415,14 @@ def run_dc_hires(
     db: DBSession = Depends(get_db),
     user: User | None = Depends(optional_user),
 ):
-    """Generate the load profile: the sub-second windows (DC 06) from the stored settings, then the smoothing
+    """Generate the load profile: the sub-second windows (DC 06) from the effective settings, then the smoothing
     run (DC 07) for the first load-side BESS, both stored under ``<project>/dc_hires/``; answers the run's
-    ``digest`` and ``view`` (the ``state_view``, or null when it cannot be read just now). With no settings stored, the defaults with seed 1 are stored first, marked assumed.
+    ``digest`` and ``view`` (the ``state_view``, or null when it cannot be read just now). It writes no
+    settings: with none stored it runs with the seed-1 defaults (assumed), so a sensitivity case never leaves
+    its base's marker.
     Every input is read once, before anything is written. Refusals, in order, each writing nothing: 423 locked;
     409 ``study_running``, ``project_not_open``, ``smoothing_ramp_unknown``, ``smoothing_no_scheduled_bess``,
-    ``dc_load_spec_missing``, ``load_profile_run_in_progress``, ``network_busy``, ``dc_hires_settings_busy``,
+    ``dc_load_spec_missing``, ``load_profile_run_in_progress``, ``network_busy``,
     ``dc_hires_settings_stored_invalid`` (a stored block that no longer validates is kept, never defaulted);
     422 ``load_profile_unbuildable`` when the engine refuses the inputs."""
     from services import dc_hires_settings
@@ -1451,11 +1454,7 @@ def run_dc_hires(
     try:
         with R.single_flight(proj.directory):
             try:
-                load, smoothing = dc_hires_settings.ensure(proj.directory)
-            except TimeoutError:
-                _hires_refuse(409, "dc_hires_settings_busy", "The project settings are being saved. Try again.")
-            except dc_hires_settings.SettingsUnreadable:
-                _hires_refuse(409, "dc_load_spec_missing", "This project has no data-centre load to generate.")
+                load, smoothing, _ = dc_hires_settings.for_run(proj.directory)
             except dc_hires_settings.StoredSettingsInvalid:
                 _hires_refuse(409, "dc_hires_settings_stored_invalid",
                               "The stored load profile settings are no longer valid. Fix them in Expert, then "

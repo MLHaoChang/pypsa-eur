@@ -1,14 +1,16 @@
 """DC chain 06b: the project's sub-second load settings, stored in its template marker.
 
-``meta["dc_hires"]`` holds ``{"load": HiresLoadSettings, "smoothing": SmoothingSettings, "assumed": bool}``.
-These are the settings a run must have been made from to read current (`load_smoothing_view.current_manifest`),
-so an Expert edit marks the stored run out of date without touching it.
+``meta["dc_hires"]`` holds ``{"load": HiresLoadSettings, "smoothing": SmoothingSettings, "assumed": false}``,
+written only by an Expert save. The *effective* settings (`effective`) are what a run is made from and what it
+must have been made from to read current (`load_smoothing_view.current_manifest`): the stored block, or, while
+none is stored, the defaults with seed 1, assumed (GK B (98) choice (a), amended). Nothing is written for the
+defaults: a Generate never detaches a sensitivity case from its base's marker by an implicit write. An Expert
+edit marks the stored run out of date without touching it; so does a change to the defaults while unset.
 
 ``revision`` is the sha256 of the stored block ("none" while unset). A save names the revision it read
 (``base``); a block changed since is `SettingsChanged` (409), so two editors never overwrite each other silently.
 
-``assumed`` is true only for the block `ensure` writes when a run is asked for with nothing stored: the
-defaults with seed 1 (GK B (98) choice (a)). It clears when the settings are saved.
+``assumed`` is true while nothing is stored (the effective settings are the seed-1 defaults).
 """
 
 from __future__ import annotations
@@ -66,8 +68,34 @@ def parse(block: dict | None) -> tuple[HiresLoadSettings, SmoothingSettings] | N
         return None
 
 
+def defaults() -> tuple[HiresLoadSettings, SmoothingSettings]:
+    return HiresLoadSettings(seed=ASSUMED_SEED), SmoothingSettings()
+
+
+def effective(
+    block: dict | None,
+) -> tuple[HiresLoadSettings, SmoothingSettings, bool] | None:
+    """``(load, smoothing, assumed)``: the stored block's settings, or the seed-1 defaults (assumed) while none is
+    stored; None for a stored block that does not validate (a run never reads current from it)."""
+    if block is None:
+        return (*defaults(), True)
+    parsed = parse(block)
+    return None if parsed is None else (*parsed, False)
+
+
 def project_settings(project_dir) -> tuple[HiresLoadSettings, SmoothingSettings] | None:
-    return parse(stored_block(project_dir))
+    """The effective settings a run must have been made from, or None (see `effective`)."""
+    out = effective(stored_block(project_dir))
+    return None if out is None else out[:2]
+
+
+def for_run(project_dir) -> tuple[HiresLoadSettings, SmoothingSettings, bool]:
+    """The effective settings a Generate runs with; read only. A stored block that no longer validates is
+    `StoredSettingsInvalid`: it is kept for the user to fix, never replaced by the defaults."""
+    out = effective(stored_block(project_dir))
+    if out is None:
+        raise StoredSettingsInvalid(KEY)
+    return out
 
 
 def _encode(
@@ -110,27 +138,6 @@ def save(
     return _write(project_dir, mutate)
 
 
-def ensure(project_dir) -> tuple[HiresLoadSettings, SmoothingSettings]:
-    """The stored settings; with none stored, the defaults with seed 1, written with ``assumed`` true under the
-    same lock (never without the flag). A stored block that no longer validates is `StoredSettingsInvalid`,
-    never overwritten: the user's settings are not replaced by defaults behind their back."""
-    out = {}
-
-    def mutate(old):
-        parsed = parse(old)
-        if parsed is not None:
-            out["settings"] = parsed
-            return None
-        if old is not None:
-            raise StoredSettingsInvalid(KEY)
-        load, smoothing = HiresLoadSettings(seed=ASSUMED_SEED), SmoothingSettings()
-        out["settings"] = (load, smoothing)
-        return _encode(load, smoothing, True)
-
-    _write(project_dir, mutate)
-    return out["settings"]
-
-
 def _bounds(model) -> dict:
     """Per field, the bounds the model's JSON schema states (``minimum``/``exclusiveMinimum``/... and ``enum``)."""
     keys = ("minimum", "exclusiveMinimum", "maximum", "exclusiveMaximum", "enum")
@@ -144,15 +151,18 @@ def _bounds(model) -> dict:
 
 
 def settings_view(project_dir, spec) -> dict:
-    """What the Expert form reads: the stored settings, the revision to save against, the defaults, each
-    field's bounds, and the spec's workload terms (read only here; the load form edits them)."""
+    """What the Expert form reads: the effective settings (``assumed`` while they are the seed-1 defaults, nothing
+    stored), the revision to save against, the defaults, each field's bounds, and the spec's workload terms (read
+    only here; the load form edits them). A stored block that does not validate reads ``load``/``smoothing``
+    null with ``stored_invalid`` true."""
     block = stored_block(project_dir)
-    parsed = parse(block)
+    eff = effective(block)
     return {
         "revision": revision(block),
-        "load": parsed[0].model_dump(mode="json") if parsed else None,
-        "smoothing": parsed[1].model_dump(mode="json") if parsed else None,
-        "assumed": bool(block.get("assumed")) if parsed else False,
+        "load": eff[0].model_dump(mode="json") if eff else None,
+        "smoothing": eff[1].model_dump(mode="json") if eff else None,
+        "assumed": bool(eff and eff[2]),
+        "stored_invalid": eff is None,
         "defaults": {
             "load": {
                 k: f.default

@@ -10,7 +10,7 @@
   },
   "dc_hires_settings_busy": {
    "surface": "inline",
-   "why": "The project's template marker stayed locked while the sub-second load settings were saved or a Generate stored its defaults; nothing changed, try again."
+   "why": "The project's template marker stayed locked while the sub-second load settings were saved; nothing changed, try again."
   },
   "dc_load_spec_missing": {
    "surface": "inline",

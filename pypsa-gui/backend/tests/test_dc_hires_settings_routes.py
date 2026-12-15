@@ -75,10 +75,14 @@ def _kind(r):
 # ── settings ────────────────────────────────────────────────────────────────
 
 
-def test_unset_settings_read_as_none_with_defaults_bounds_and_workload(client, project):
+def test_unset_settings_read_as_the_assumed_defaults_with_bounds_and_workload(
+    client, project
+):
     out = client.get(SETTINGS).json()
     assert out["revision"] == DS.NO_REVISION
-    assert out["load"] is None and out["smoothing"] is None and out["assumed"] is False
+    assert out["assumed"] is True and out["stored_invalid"] is False
+    assert out["load"]["seed"] == 1 and out["load"]["resolution_s"] == 0.1
+    assert out["smoothing"] == SmoothingSettings().model_dump(mode="json")
     assert (
         out["defaults"]["load"]["resolution_s"] == 0.1
         and "seed" not in out["defaults"]["load"]
@@ -301,21 +305,26 @@ def _state(client) -> dict:
     return client.get(f"{API}/smoothing").json()
 
 
-def test_generate_with_nothing_stored_writes_seed_1_assumed_and_reads_current(
+def test_generate_with_nothing_stored_writes_no_settings_and_reads_current(
     client, ready, monkeypatch
 ):
-    """GK B (98) (a): the defaults with seed 1, flagged assumed, under the marker lock; the run then reads current."""
+    """GK B (98) (a) amended: the seed-1 defaults run in memory; the marker stays byte-identical, the run reads
+    current, a later save or a change to the defaults reads it stale."""
     path, _ = ready
+    before = own_path(path).read_bytes()
     r = client.post(RUN_URL)
     assert r.status_code == 200, r.text
     assert r.json()["view"]["state"] == "current"
-    stored = _marker(path)["dc_hires"]
-    assert stored["assumed"] is True and stored["load"]["seed"] == 1
+    assert own_path(path).read_bytes() == before
+    hires = json.loads((path / "dc_hires" / "manifest.json").read_text())
+    assert hires["settings"]["seed"] == 1
     out = client.get(SETTINGS).json()
-    assert out["assumed"] is True and out["load"]["seed"] == 1
+    assert out["assumed"] is True and out["revision"] == DS.NO_REVISION
+    with monkeypatch.context() as m:  # the defaults move while nothing is stored
+        m.setattr(DS, "ASSUMED_SEED", 2)
+        assert _state(client)["state"] == "stale"
     assert _state(client)["state"] == "current"
-    # An Expert save clears the flag and marks the run out of date.
-    r = _put(client, out["revision"], load={**out["load"], "seed": 2})
+    r = _put(client, out["revision"], load=out["load"], smoothing={"recovery_s": 60.0})
     assert r.json()["assumed"] is False
     assert _state(client) | {"ramp_as_run": None} == {
         "state": "stale",
@@ -323,6 +332,30 @@ def test_generate_with_nothing_stored_writes_seed_1_assumed_and_reads_current(
         "message": "Out of date: the inputs changed after the last run. Run again to see the figures.",
         "ramp_as_run": None,
     }
+
+
+def test_generate_on_an_inheriting_case_leaves_its_marker_alone_and_follows_its_base(
+    client, ready, tmp_path, monkeypatch
+):
+    """GK B (98): no implicit write detaches a case from its base: the case has no own marker before or after,
+    the base's is byte-identical, and a later edit to the base's spec reads the run stale."""
+    from services import template_marker
+
+    path, _ = ready
+    base = tmp_path / "base"
+    base.mkdir()
+    base_marker = own_path(base)
+    base_marker.write_bytes(own_path(path).read_bytes())
+    own_path(path).unlink()
+    monkeypatch.setattr(template_marker, "source_path", lambda d: base_marker)
+    before = base_marker.read_bytes()
+    r = client.post(RUN_URL)
+    assert r.status_code == 200 and r.json()["view"]["state"] == "current", r.text
+    assert not own_path(path).exists() and base_marker.read_bytes() == before
+    meta = json.loads(before)
+    meta["dc_load"]["spec"] = _spec(it_mw=41.0).model_dump(mode="json")
+    base_marker.write_text(json.dumps(meta))
+    assert _state(client)["state"] == "stale"
 
 
 def test_generate_uses_the_stored_settings_and_a_moved_one_reads_stale(client, ready):
