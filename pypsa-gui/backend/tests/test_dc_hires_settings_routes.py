@@ -80,7 +80,11 @@ def test_unset_settings_read_as_the_assumed_defaults_with_bounds_and_workload(
 ):
     out = client.get(SETTINGS).json()
     assert out["revision"] == DS.NO_REVISION
-    assert out["assumed"] is True and out["stored_invalid"] is False and out["stored"] is None
+    assert (
+        out["assumed"] is True
+        and out["stored_invalid"] is False
+        and out["stored"] is None
+    )
     assert out["load"]["seed"] == 1 and out["load"]["resolution_s"] == 0.1
     assert out["smoothing"] == SmoothingSettings().model_dump(mode="json")
     assert (
