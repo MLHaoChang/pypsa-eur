@@ -305,3 +305,49 @@ def test_a_current_run_echoes_the_06_settings(stored):
     path, n = stored
     out = V.state_view(path, n, RAMP)["load_settings"]
     assert out["seed"] == 5 and out["resolution_s"] == 0.2 and out["n_windows"] == 2
+
+
+def test_a_window_of_3600_samples_with_the_peak_near_the_end_is_thinned_without_error():
+    n = 3600
+    load = [0.0] * n
+    load[3598] = 9.0
+    cols = {k: [0.0] * n for k in ("time_s", *V.SERIES)}
+    cols["load_mw"] = load
+    keep = V.thin(cols)
+    assert len(keep) == V.MAX_POINTS and keep == sorted(set(keep))
+    assert keep[0] == 0 and keep[-1] == n - 1 and 3598 in keep and max(keep) < n
+
+
+def test_a_06_rerun_while_a_window_is_read_is_run_changed(stored, monkeypatch):
+    path, n = stored
+    real = V._read_window
+
+    def rerun(project_dir, name):
+        out = real(project_dir, name)
+        (path / "dc_hires" / "manifest.json").write_text(
+            "{}"
+        )  # the 06 run is rewritten after the rows were read
+        return out
+
+    monkeypatch.setattr(V, "_read_window", rerun)
+    with pytest.raises(V.RunChanged):
+        V.window_view(path, n, 0, RAMP)
+
+
+def test_a_non_finite_or_empty_cell_reads_as_null_never_nan(stored):
+    path, n = stored
+    root = path / "dc_hires" / "smoothing"
+    name = V.current_manifest(path, n, RAMP)[1]["windows"][0]
+    lines = (root / name).read_text().splitlines()
+    cells = lines[1].split(",")
+    cells[1], cells[2] = "nan", ""
+    lines[1] = ",".join(cells)
+    (root / name).write_text("\n".join(lines) + "\n")
+    cols = V._read_window(path, name)
+    assert cols["load_mw"][0] is None and cols["poc_mw"][0] is None
+    assert cols["load_mw"][1] is not None
+    out = V.window_view(path, n, 0, RAMP)
+    assert out["series"]["load_mw"][0] is None
+    import json
+
+    json.dumps(out, allow_nan=False)
