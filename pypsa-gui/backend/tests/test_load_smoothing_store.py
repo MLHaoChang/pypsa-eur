@@ -704,7 +704,8 @@ def gate(monkeypatch, project, tmp_path):
         "services.pypsa_service.PyPSAService.get_active_context",
         staticmethod(
             lambda: SimpleNamespace(
-                storage_dir=str(holder["home"]), network=holder.get("n")
+                storage_dir=None if holder["home"] is None else str(holder["home"]),
+                network=holder.get("n"),
             )
         ),
     )
@@ -812,7 +813,7 @@ def test_the_gated_write_refuses_by_name_while_a_study_runs(tmp_path, hires, gat
     )
 
 
-@pytest.mark.parametrize("where", ["another_project", "no_network"])
+@pytest.mark.parametrize("where", ["another_project", "no_network", "no_project_open"])
 def test_the_gated_write_refuses_a_project_that_is_not_the_open_one(
     tmp_path, hires, gate, where
 ):
@@ -822,6 +823,8 @@ def test_the_gated_write_refuses_a_project_that_is_not_the_open_one(
     _store(tmp_path, hires, n)
     if where == "another_project":
         holder["home"] = tmp_path / "elsewhere"
+    elif where == "no_project_open":
+        holder["home"] = None
     else:
         holder["n"] = None
     with pytest.raises(S.ProjectNotOpen, match="not the open one"):

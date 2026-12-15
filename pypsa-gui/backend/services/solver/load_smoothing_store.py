@@ -363,8 +363,6 @@ def project_floors(
     """`smoothing_floors` of the project's current run, or None: currency as the load card reads it
     (`load_smoothing_view.current_manifest`: the project's spec, stored settings, ``timezone`` and `run_unit`).
     A read: no manifest costs one stat."""
-    if ramp_mw_per_min is None:
-        return None
     from services.solver.load_smoothing_view import current_manifest
 
     state, manifest, _ = current_manifest(
