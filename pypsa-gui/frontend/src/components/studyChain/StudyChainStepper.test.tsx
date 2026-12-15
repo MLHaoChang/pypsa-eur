@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import StudyChainStepper, { becauseWords, STAGE_VIEW } from './StudyChainStepper'
+import StudyChainStepper, { becauseWords, failedWords, FAILED_REASON_WORDS, STAGE_VIEW } from './StudyChainStepper'
 import * as nav from '../../layout/flowNavigation'
 import { studyStagesApi, type StageRow, type StageStatus, type StudyChainStages } from '../../api/studyChain'
 import { useUIStore } from '../../store/uiStore'
@@ -37,8 +37,8 @@ describe('StudyChainStepper', () => {
     expect(items).toEqual(ORDER.map(([s]) => `stage-${s}`))
     expect(screen.getByTestId('stage-load').textContent).toContain('Not run yet')
     expect(screen.getByTestId('stage-ram').textContent).toContain('Out of date')
-    expect(screen.getByTestId('stage-ram-why').textContent)
-      .toBe('Out of date: an assumption it read has changed and Inputs and assumptions was run again.')
+    const lines = [...screen.getByTestId('stage-ram-why').querySelectorAll('span')].map(l => l.textContent)
+    expect(lines).toEqual(['Out of date: an assumption it read has changed.', 'Inputs and assumptions ran again.'])
   })
 
   it('splits the cause from the stages it waits on', async () => {
@@ -46,6 +46,14 @@ describe('StudyChainStepper', () => {
     const lines = (await screen.findByTestId('stage-ram-why')).querySelectorAll('span')
     expect([...lines].map(l => l.textContent)).toEqual([
       'Out of date: the network changed since it ran.', 'Waiting on: Load and load-side BESS, Inputs and assumptions.'])
+  })
+
+  it('puts every known failure code in words and never shows an unknown code', () => {
+    expect(Object.keys(FAILED_REASON_WORDS)).toEqual(['stopped', 'internal error', 'solver error', 'no data'])
+    for (const code of Object.keys(FAILED_REASON_WORDS)) expect(failedWords(code)).toMatch(/^Failed: .+\.$/)
+    expect(failedWords('stopped')).toBe('Failed: the run was stopped.')
+    expect(failedWords('some_new_code')).toBe('Failed: the run did not finish.')
+    expect(failedWords('the solver did not converge')).toBe('Failed: the solver did not converge.')
   })
 
   it('puts a stopped attempt in words', async () => {

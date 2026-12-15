@@ -54,7 +54,7 @@ export function becauseWords(code: string, label: (stage: string) => string): st
   if (code.startsWith('ledger:')) return 'an assumption it read has changed'
   if (code.startsWith('basis:')) return 'a study-basis criterion it judged has changed'
   const m = /^upstream:([^:]+):(.+)$/.exec(code)
-  if (m) return m[2] === 'changed' ? `${label(m[1])} was run again` : `${label(m[1])} is not up to date`
+  if (m) return m[2] === 'changed' ? `${label(m[1])} ran again` : `${label(m[1])} is not up to date`
   return 'an input it read has changed'
 }
 
@@ -68,22 +68,27 @@ function waitingOn(code: string): string | null {
 export function outOfDateLines(row: StageRow, label: (s: string) => string): string[] {
   const causes = [...new Set(row.stale_because.filter(c => waitingOn(c) === null).map(c => becauseWords(c, label)))]
   const waiting = [...new Set(row.stale_because.map(waitingOn).filter((x): x is string => x !== null).map(label))]
-  const lines: string[] = []
-  if (causes.length === 0) lines.push('Out of date.')
-  else {
-    const [last, ...rest] = [...causes].reverse()
-    lines.push(`Out of date: ${rest.length ? `${rest.reverse().join(', ')} and ${last}` : last}.`)
-  }
+  const lines: string[] = causes.length === 0 ? ['Out of date.']
+    : causes.map((c, i) => i === 0 ? `Out of date: ${c}.` : `${c[0].toUpperCase()}${c.slice(1)}.`)
   if (waiting.length) lines.push(`Waiting on: ${waiting.join(', ')}.`)
   return lines
 }
 
-/** A failed attempt's reason as a sentence; a stored code is put in words, never shown bare. */
+/** The reasons the backend writes for a failed attempt, in words. */
+export const FAILED_REASON_WORDS: Record<string, string> = {
+  'stopped': 'the run was stopped',
+  'internal error': 'the run hit an internal error',
+  'solver error': 'the solver reported an error',
+  'no data': 'there was no data to run on',
+}
+
+/** A failed attempt's reason as a sentence; a phrase the backend wrote stays, a bare code never shows. */
 export function failedWords(reason: string): string {
   const r = reason.trim()
-  if (r.toLowerCase() === 'stopped') return 'Failed: the run was stopped.'
-  if (/^[\w.-]+$/.test(r) && !/[.!?]$/.test(r)) return `Failed: the run ended with “${r.replace(/_/g, ' ')}”.`
-  return `Failed: ${r}${/[.!?]$/.test(r) ? '' : '.'}`
+  const known = FAILED_REASON_WORDS[r.toLowerCase()]
+  if (known) return `Failed: ${known}.`
+  if (/\s/.test(r) && !/[_:]/.test(r)) return `Failed: ${r}${/[.!?]$/.test(r) ? '' : '.'}`
+  return 'Failed: the run did not finish.'
 }
 
 function StagePill({ row }: { row: StageRow }) {
