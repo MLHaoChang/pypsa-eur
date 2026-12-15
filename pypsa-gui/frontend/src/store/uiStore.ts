@@ -555,6 +555,9 @@ interface UIStore {
   bottomTabRequest: string | null
   // Chat / agent navigation: Results sub-tab id (capex, dispatch, …).
   resultsTabRequest: string | null
+  /** The Guided stepper asked for the Control chapter; the chapter scrolls to itself once mounted. */
+  controlChapterRequest: boolean
+  requestControlChapter: (on: boolean) => void
   /** A section within the requested Results tab (the Investment tab's
    *  `SECTIONS` ids, e.g. 'case'); consumed and cleared by that tab. */
   resultsSectionRequest: string | null
@@ -917,6 +920,8 @@ export const useUIStore = create<UIStore>((set, get) => ({
   compareRailWidth: storedCompareRailWidth(),
   bottomTabRequest: null,
   resultsTabRequest: null,
+  controlChapterRequest: false,
+  requestControlChapter: on => set({ controlChapterRequest: on }),
   resultsSectionRequest: null,
   resultsWindowRequest: null,
   resultsViewRequest: null,

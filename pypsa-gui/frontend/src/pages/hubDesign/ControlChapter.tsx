@@ -7,6 +7,7 @@
  * Shown when the report has a study; out of scope it stays visible, greyed, with "Outside scope · Add" (RC3).
  * The detail is Expert-only (Results › Island & ride-through), so its link says "Open in Expert ›".
  */
+import { useEffect, useRef } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { campusApi, type IslandReport } from '../../api/campusElectrical'
 import { AddToScope } from '../../components/flowScope/ScopeCards'
@@ -77,9 +78,18 @@ export function ControlChapter() {
   })
   const found = controlFindings(report.data)
   const proposed = !!control.data && control.data.state !== 'not_run'
+  // Request-then-scroll: the stepper asks; this block answers once it is mounted.
+  const wanted = useUIStore(s => s.controlChapterRequest)
+  const root = useRef<HTMLDivElement>(null)
+  const shown = !!found || proposed
+  useEffect(() => {
+    if (!wanted || !shown || !root.current) return
+    root.current.scrollIntoView?.({ block: 'start' })
+    useUIStore.getState().requestControlChapter(false)
+  }, [wanted, shown])
   if (!found && !proposed) return null
   return (
-    <div data-testid="hub-chapter-control"
+    <div ref={root} data-testid="hub-chapter-control"
       className={`flex flex-col gap-1.5 rounded-card border border-border/70 p-2 ${inScope ? '' : 'opacity-60'}`}>
       <span className="text-[11px] font-semibold uppercase tracking-wide text-muted">Control</span>
       {found && (<>
