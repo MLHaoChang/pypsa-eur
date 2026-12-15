@@ -1268,21 +1268,138 @@ def get_fmea_modes():
     return out
 
 
+def _ram_project_dir():
+    """The active project's folder, where its RAM-input sidecars live; None
+    for a network with no project folder (it has no saved inputs)."""
+    return getattr(PyPSAService.get_active_context(), "storage_dir", None)
+
+
+def _ram_error(exc) -> HTTPException:
+    """A ``RamInputError`` or a ``CommonCauseError`` as its literal kind."""
+    from services.adequacy.ram_inputs import RamInputError
+
+    if isinstance(exc, RamInputError):
+        return HTTPException(exc.status, exc.detail())
+    return HTTPException(422, {"error_kind": exc.kind, "message": str(exc)})
+
+
 def _fmeca_payload() -> dict:
     # AA 39: read through the context's write epoch (409 network_busy during
     # a gated write) and under the mutation lock, like /fmea_modes: a solve
     # scales the load frame in place for its duration.
+    from services.adequacy.common_cause import CommonCauseError
     from services.adequacy.fmea_sweep_runner import FmecaRefusal, build_fmeca_payload
+    from services.adequacy.ram_inputs import RamInputError, load_groups
     from services.network_read import ctx_read
+
+    # DC chain 72: the project's common-cause groups feed every row. A file
+    # that cannot be read, or a group the network no longer admits, is its
+    # own 422/409 kind, never dropped.
+    project_dir = _ram_project_dir()
+    try:
+        groups = load_groups(project_dir).groups if project_dir else ()
+    except RamInputError as exc:
+        raise _ram_error(exc) from exc
 
     def read(n):
         with PyPSAService.get_lock():
             return build_fmeca_payload(n, _state.get("solver_config"),
-                                       sweep_record=_state.get("fmea_sweep"))
+                                       sweep_record=_state.get("fmea_sweep"),
+                                       groups=groups)
     try:
         return ctx_read(PyPSAService.get_active_context(), read)
     except FmecaRefusal as exc:
         raise HTTPException(422, str(exc)) from exc
+    except CommonCauseError as exc:
+        raise _ram_error(exc) from exc
+
+
+class CommonCausePut(BaseModel):
+    """``PUT /fmeca/common_cause``: the version the edit was made against,
+    the whole list, and whether it replaces a file that cannot be read. The
+    store judges every field, so a wrong type is its literal kind."""
+
+    model_config = ConfigDict(extra="forbid")
+    expected_version: Any = None
+    groups: Any = None
+    replace_unreadable: Any = False
+
+
+@results_router.get("/fmeca/common_cause")
+def get_common_cause():
+    """The project's common-cause groups for the Expert editor: ``{version,
+    groups, unknown_members, kinds, max_groups, candidates, saved}``;
+    ``candidates`` are the diagram's elements a group may name. 409/422 with its kind for a saved file it
+    cannot read; 422 when the network has no RBD."""
+    from services.adequacy import common_cause, rbd
+    from services.adequacy.ram_inputs import RamInputError, group_dicts, load_groups, member_candidates
+    from services.network_read import ctx_read
+
+    project_dir = _ram_project_dir()
+    try:
+        stored = load_groups(project_dir) if project_dir else None
+    except RamInputError as exc:
+        raise _ram_error(exc) from exc
+
+    def read(n):
+        with PyPSAService.get_lock():
+            return member_candidates(rbd.template_rbd(n))
+    try:
+        candidates = ctx_read(PyPSAService.get_active_context(), read)
+    except ValueError as exc:
+        # As the PUT: the network has no RBD to name members in.
+        raise HTTPException(422, {"error_kind": "cc_no_diagram", "message": str(exc)}) from exc
+    known = {c["name"] for c in candidates}
+    groups = stored.groups if stored else ()
+    return {
+        "version": stored.version if stored else 0,
+        "groups": group_dicts(groups),
+        # A member renamed or deleted since the save, by group: the editor
+        # names it, and the FMECA and the MC refuse until it is fixed.
+        "unknown_members": {
+            g.name: [m for m in g.members if m not in known]
+            for g in groups if any(m not in known for m in g.members)
+        },
+        "kinds": list(common_cause.KINDS),
+        "max_groups": common_cause.MAX_GROUPS,
+        "candidates": candidates,
+        "saved": project_dir is not None,
+    }
+
+
+@results_router.put("/fmeca/common_cause")
+def put_common_cause(body: CommonCausePut):
+    """Replace the project's common-cause groups. 409 ``cc_version_changed``
+    (with ``current_version``) when they changed since ``expected_version``;
+    422 with a literal kind for a group the shape check or the engine
+    (``common_cause._check_groups``, against the open network) refuses. A
+    run made before the write reads stale: the sidecar is in its basis."""
+    from services.adequacy import common_cause, rbd
+    from services.adequacy.ram_inputs import RamInputError, group_dicts, save_groups
+    from services.network_read import ctx_read
+
+    project_dir = _ram_project_dir()
+    if project_dir is None:
+        raise HTTPException(409, {
+            "error_kind": "cc_no_project_folder",
+            "message": "Save the project first: its common-cause groups are kept with it.",
+        })
+
+    def check(groups):
+        def read(n):
+            with PyPSAService.get_lock():
+                common_cause.split_tree(rbd.template_rbd(n), groups)
+        ctx_read(PyPSAService.get_active_context(), read)
+
+    try:
+        stored = save_groups(project_dir, body.expected_version, body.groups, check,
+                             replace_unreadable=body.replace_unreadable)
+    except (RamInputError, common_cause.CommonCauseError) as exc:
+        raise _ram_error(exc) from exc
+    except ValueError as exc:
+        # template_rbd's refusal: the network has no RBD to name members in.
+        raise HTTPException(422, {"error_kind": "cc_no_diagram", "message": str(exc)}) from exc
+    return {"version": stored.version, "groups": group_dicts(stored.groups)}
 
 
 @results_router.get("/fmeca")

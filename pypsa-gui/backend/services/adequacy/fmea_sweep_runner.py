@@ -237,7 +237,7 @@ def _sweep_reference(sweep_record: dict | None) -> tuple[str, dict]:
     return "current", swept
 
 
-def build_fmeca_payload(n, cfg, *, sweep_record: dict | None) -> dict:
+def build_fmeca_payload(n, cfg, *, sweep_record: dict | None, groups=()) -> dict:
     """The FMECA worksheet (``GET /results/fmeca`` and its xlsx): one row per
     failure mode of the site's template RBD (``fmeca.fmeca_table``), each row
     with its SPOF flag and, for a SPOF, the redundancy step.
@@ -247,10 +247,16 @@ def build_fmeca_payload(n, cfg, *, sweep_record: dict | None) -> dict:
     cross-check that is never merged with the RBD's figure, and only while
     the sweep is current against the network's edits (GK A F4, F5).
 
+    ``groups`` are the project's common-cause groups (``ram_inputs.
+    load_groups``, DC chain 72): every row and the system availability are
+    computed with them, and a group the network no longer admits raises
+    ``common_cause.CommonCauseError`` with its kind (the route's 422), never
+    dropped in silence.
+
     ``n`` is read as given: the route reads it through ``ctx_read``.
     Raises ``ValueError`` when the network has no RBD (no critical bus): the
     route's 422."""
-    from services.adequacy import fmeca, rbd
+    from services.adequacy import common_cause, fmeca, rbd
     from services.adequacy.run_assumptions import voll_is_set, voll_missing_row
 
     try:
@@ -261,8 +267,12 @@ def build_fmeca_payload(n, cfg, *, sweep_record: dict | None) -> dict:
     priced = voll_is_set(cfg)
     voll = float(getattr(cfg, "voll", 0.0) or 0.0) if priced else None
     peak = float(model.assumptions["critical_peak_mw"])
+    # Validated once, on the model (not its root), so a not-credited member is
+    # refused by name before any row is built (GK A (54) 2).
+    availability = common_cause.availability(model, groups)
     table = fmeca.fmeca_table(
-        model, critical_peak_mw=peak, voll_eur_per_mwh=voll, roles=roles
+        model, critical_peak_mw=peak, voll_eur_per_mwh=voll, roles=roles,
+        groups=groups,
     )
     rows = table["rows"]
     sweep_state, swept = _sweep_reference(sweep_record)
@@ -282,7 +292,7 @@ def build_fmeca_payload(n, cfg, *, sweep_record: dict | None) -> dict:
         "critical_bus": model.assumptions.get("critical_bus"),
         "critical_peak_mw": peak,
         "voll_eur_per_mwh": voll,
-        "system_availability": rbd.availability(model.root),
+        "system_availability": availability,
         "criticality_basis": fmeca.CRITICALITY_BASIS,
         "criticality_basis_text": fmeca.CRITICALITY_BASIS_TEXT,
         "max_cut_order": table["max_order"],
@@ -314,7 +324,7 @@ def fmeca_workbook(payload: dict) -> bytes:
     ws = wb.active
     ws.title = "FMECA"
     # GK A F4: the basis on the worksheet itself, above its header.
-    put(ws, 1, 1, f"Criticality (€ per year) is an {fmeca.CRITICALITY_BASIS_TEXT}: "
+    put(ws, 1, 1, f"Criticality €/yr is an {fmeca.CRITICALITY_BASIS_TEXT}: "
                   f"{fmeca.CRITICALITY_FORMULA_TEXT}.")
     heading(ws, HEADER_ROW, [label for _key, label in fmeca.COLUMNS])
     for i, r in enumerate(payload.get("rows") or [], start=HEADER_ROW + 1):

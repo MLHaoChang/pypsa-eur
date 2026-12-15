@@ -311,16 +311,36 @@ def _fmea(run) -> ViewData | None:
     return ViewData(keys=keys, tables=tables, notes=notes)
 
 
+def _run_project_dir(run):
+    """The folder ``run``'s RAM inputs live in: a case's own saved context, the
+    active project's for the base (``Run.context`` None)."""
+    ctx = run.context
+    if ctx is None:
+        from services.pypsa_service import PyPSAService
+
+        ctx = PyPSAService.get_active_context()
+    return getattr(ctx, "storage_dir", None)
+
+
 def _fmeca(run, state: dict, get_lock) -> tuple[Table | None, str]:
     """DC chain 16: the FMECA worksheet's rows (`GET /results/fmeca`), in its
     order and under its columns; a network with no RBD says why instead."""
     from services.adequacy import fmeca
+    from services.adequacy.common_cause import CommonCauseError
     from services.adequacy.fmea_sweep_runner import FmecaRefusal, build_fmeca_payload
+    from services.adequacy.ram_inputs import RamInputError, load_groups
+    # DC chain 72: the run's own project's common-cause groups, as GET /fmeca
+    # reads them; a groups file or group the network refuses is a named note.
+    project_dir = _run_project_dir(run)
     try:
+        groups = load_groups(project_dir).groups if project_dir else ()
         with get_lock():
-            p = build_fmeca_payload(run.network, run.cfg, sweep_record=state.get("fmea_sweep"))
+            p = build_fmeca_payload(run.network, run.cfg, sweep_record=state.get("fmea_sweep"),
+                                    groups=groups)
     except FmecaRefusal as exc:
         return None, f"FMECA: no reliability-block diagram for this network ({exc})."
+    except (CommonCauseError, RamInputError) as exc:
+        return None, f"FMECA: not shown, the common-cause groups are refused ({exc})."
     frame = pd.DataFrame([fmeca.worksheet_cells(r) for r in p["rows"]],
                          columns=[label for _key, label in fmeca.COLUMNS])
     return (Table("FMECA", "", frame, labels=6),

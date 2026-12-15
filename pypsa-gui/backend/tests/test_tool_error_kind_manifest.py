@@ -166,7 +166,12 @@ def _workflow_refuse_kinds(tree: ast.AST) -> set[str]:
 # Typed refusals raised through a constructor or helper whose first argument is
 # the kind, which no dict or yield walk sees (template-e2e 02: the energization
 # route, reached from chat by set_energization_period).
-_TYPED_REFUSAL_CALLS = frozenset({"EnergizationEditError", "_energization_refused"})
+# DC chain 72: the common-cause groups' refusals (engine and store), which the
+# /results/fmeca and /results/mc routes answer with, and chat reaches through
+# get_fmeca and the MC reads.
+_TYPED_REFUSAL_CALLS = frozenset({
+    "EnergizationEditError", "_energization_refused", "CommonCauseError", "RamInputError",
+})
 
 
 def _typed_refusal_kinds(tree: ast.AST) -> set[str]:
