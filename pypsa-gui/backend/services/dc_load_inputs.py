@@ -118,7 +118,9 @@ def _pue(spec, network, source: str, plant_mod) -> dict:
     row["source"] = PLANT
     row["value"] = None
     row["stated_value_unused"] = spec.pue_at_design
-    if network is not None:
+    if network is None:
+        row["value_note"] = "open the project to read the plant's PUE"
+    else:
         out = plant_mod.outputs(network)
         periods = (out or {}).get("periods") or {}
         row["value"] = {label: p.get("pue") for label, p in periods.items()} or None

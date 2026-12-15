@@ -43,7 +43,7 @@ LABELS = {
     "ambient_seasonal_amplitude_k": "Ambient seasonal swing",
     "ambient_diurnal_amplitude_k": "Ambient daily swing",
 }
-#: The keys that stay in the stored list of user-set inputs (``user_set``).
+#: The keys whose patch is recorded in the marker's ``user_set`` list (read route: "user").
 WORKLOAD_KEYS = ("utilisation", "workload_mix", *AMBIENT_KEYS)
 #: The patch keys; anything else stays a creation input. ``phases`` changes
 #: only each phase's ``it_mw`` and ``cooling`` (te 20, DC 13): the COD dates

@@ -500,7 +500,11 @@ def save_dc_load(
                 dirty_state.bump_inputs(ctx)
                 dirty_state.bump_revision(ctx)
                 dirty_state.mark_dirty(ctx)
-            elif out.get("spec_changed") and any(k in patch for k in WORKLOAD_KEYS):
+            elif (
+                resident
+                and out.get("spec_changed")
+                and any(k in patch for k in WORKLOAD_KEYS)
+            ):
                 # DC COH 05a: a workload or ambient change moves the input
                 # fingerprint even when it left both series as they were.
                 dirty_state.bump_inputs(ctx)

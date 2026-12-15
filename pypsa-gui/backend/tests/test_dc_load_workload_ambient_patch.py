@@ -141,3 +141,17 @@ def test_a_later_site_move_keeps_a_stated_ambient_field(
     assert spec["ambient_source"] == "site_location"
     got = _inputs(client, name)
     assert got["ambient_seasonal_amplitude_k"]["derived_from"] == "site location"
+
+
+def test_ambient_and_site_latitude_in_one_patch(
+    client, tmp_path, monkeypatch, tmp_projects_dir, project_row, session_ctx
+):
+    name = _make(client, tmp_path, monkeypatch, "eh_datacenter", "dc_wl_both")
+    session_ctx(client)
+    r = _put(client, name, {"ambient_annual_mean_c": 4.0, "site_latitude": 62.0})
+    assert r.status_code == 200, r.text
+    spec = _marker(client, name)["spec"]
+    assert spec["ambient_annual_mean_c"] == 4.0
+    assert spec["ambient_entered"] == ["ambient_annual_mean_c"]
+    assert spec["ambient_source"] == "site_location"
+    assert spec["ambient_seasonal_amplitude_k"] != 9.0  # re-drawn from 62°N
