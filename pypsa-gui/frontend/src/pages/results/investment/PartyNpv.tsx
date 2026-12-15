@@ -26,7 +26,7 @@ const REASONS: Record<string, string> = {
   party_lines_outside_owner_case: "it has cash outside the owner's case",
   party_amount_unknown: 'a year of its cash is not established',
   counterfactual_not_established: "the owner's counterfactual is not established",
-  wacc_nominal_missing: 'the WACC is not set in Finance inputs',
+  wacc_nominal_missing: 'the WACC is not set',
   party_npv_not_established: 'its cash cannot be discounted at the WACC',
 }
 
@@ -101,6 +101,9 @@ export default function PartyNpv({ report, names = {} }: {
             <dd data-testid={`ic-party-npv-${r.participant}`} data-established={r.npv !== null}
                 className={r.npv === null ? 'text-muted' : ''}>
               {r.npv === null ? partyReasonWords(r.reason) : fmtHeadline('money', roundedNpv(r.npv), currency)}
+              {r.npv === null && r.reason === 'wacc_nominal_missing' && <>{' '}
+                <InputsLink block="finance" label="Finance inputs ›" testId="ic-party-npv-finance-link"
+                            backTo="Investment" back={{ tab: 'investment', section: 'case' }} /></>}
             </dd>
           </div>
         ))}

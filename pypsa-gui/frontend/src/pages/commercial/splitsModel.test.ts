@@ -12,7 +12,7 @@ describe('splitsModel (K4)', () => {
     expect(streamOptions({ tariff_items: [{ id: 'energy', kind: 'energy', default_payee: 'retailer',
                                             stream: 'energy_import' }] }).map(o => o.id))
       .toEqual(['bill', 'bill:energy', 'connection', 'export_price'])
-    expect(streamLabel('bill:energy')).toBe('Bill item energy')
+    expect(streamLabel('bill:energy')).toBe('Energy bill: one item')
   })
 
   it('labels every stream from the bill\'s own words, never a key (rule 33)', () => {
@@ -24,10 +24,10 @@ describe('splitsModel (K4)', () => {
     }
     expect(SPLIT_STREAM_WORDS.bill.startsWith(STREAM_WORDS.bill)).toBe(true)
     expect(streamOptions(ctx).map(o => o.label)).toEqual([
-      'Energy bill (all items)', 'Bill item energy (Energy import)', 'Network capacity charge', 'Export sales'])
+      'Energy bill (all items)', 'Energy bill: energy import', 'Network capacity charge', 'Export sales'])
     expect(splitProblemWords('stream connection is split twice', ctx)).toBe('Network capacity charge: It is split twice.')
     expect(splitProblemWords('split names bill item peak, which the import tariff does not have (items: [])', ctx))
-      .toBe('Bill item peak: The import tariff has no such item.')
+      .toBe('Energy bill: one item: The import tariff has no such item.')
   })
 
   it('words every server split refusal with the stream label and board names, no keys or raw numbers (UX 50)', () => {
@@ -37,7 +37,7 @@ describe('splitsModel (K4)', () => {
     const cases: [string, string][] = [
       ['split of bill: tenant is not a participant', 'Energy bill (all items): Tenant Ltd is not a party on this board.'],
       ['split of bill:energy: ghost is not a participant',
-        'Bill item energy (Energy import): ghost is not a party on this board.'],
+        'Energy bill: energy import: ghost is not a party on this board.'],
       ['split of connection: Tenant  is named twice (trimmed, case-insensitive)',
         'Network capacity charge: Tenant Ltd is named twice.'],
       ['split of export_price: the hub allocation key already splits the shared sources; use one or the other',
@@ -50,7 +50,7 @@ describe('splitsModel (K4)', () => {
     for (const [raw, words] of cases) {
       const out = splitProblemWords(raw, ctx, names)
       expect(out).toBe(words)
-      expect(out).not.toMatch(/bill:|export_price|got \d/)
+      expect(out).not.toMatch(/bill:\S|export_price|got \d/)
     }
   })
 
@@ -81,5 +81,23 @@ describe('splitsModel (K4)', () => {
     const out = normalisedSplits(c).splits![0].shares
     expect(Object.values(out).reduce((x, y) => x + y, 0)).toBe(1)
     expect(out.b).toBeCloseTo(0.3334, 12)
+  })
+
+  it('reads a bill item by the ledger\'s stream words, as section 7 and the business case do (UX 50)', () => {
+    const streams = ['energy_import', 'network_energy', 'network_capacity', 'demand_charge', 'retail_fixed', 'tax']
+    const ctx = { tariff_items: streams.map((st, i) => ({ id: `item_${i}`, kind: 'energy', default_payee: 'x', stream: st })) }
+    for (const [i, st] of streams.entries()) {
+      const label = streamLabel(`bill:item_${i}`, ctx)
+      expect(label).toBe(`${STREAM_WORDS.bill}: ${STREAM_WORDS[st].toLowerCase()}`)
+      expect(label).not.toMatch(/item_|_/)
+    }
+  })
+
+  it('numbers two items on one stream and falls back to one fixed sentence for an unmapped clause', () => {
+    const two = { tariff_items: [{ id: 'a', kind: 'energy', default_payee: 'x', stream: 'energy_import' },
+                                 { id: 'b', kind: 'energy', default_payee: 'x', stream: 'energy_import' }] }
+    expect(streamLabel('bill:b', two)).toBe('Energy bill: energy import (2)')
+    expect(splitProblemWords('split of connection: some new backend clause 0.85', two))
+      .toBe('Network capacity charge: this split cannot be saved as it is.')
   })
 })

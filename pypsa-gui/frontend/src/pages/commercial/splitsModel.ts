@@ -21,15 +21,20 @@ export const SPLIT_STREAM_WORDS: Record<'bill' | 'connection' | 'export_price', 
   export_price: STREAM_WORDS.export,
 }
 
-/** A stream's label: a bill item reads by its id and its stream's words. */
+/** A stream's label. A bill item reads by its stream's words, as the ledger
+ *  and the business case name it ("Energy bill: network energy charge"); the
+ *  item's own id never shows. Two items on one stream read "(1)", "(2)". */
 export function streamLabel(stream: string, ctx?: Items): string {
   if (stream.startsWith('bill:')) {
     const id = stream.slice(5)
-    const item = ctx?.tariff_items.find(i => i.id === id)
-    const words = item ? streamWords(item.stream) : null
-    return words ? `Bill item ${id} (${words})` : `Bill item ${id}`
+    const items = ctx?.tariff_items ?? []
+    const item = items.find(i => i.id === id)
+    const words = item ? streamWords(item.stream).toLowerCase() : 'one item'
+    const same = item ? items.filter(i => i.stream === item.stream) : []
+    const nth = same.length > 1 ? ` (${same.indexOf(item!) + 1})` : ''
+    return `${STREAM_WORDS.bill}: ${words}${nth}`
   }
-  return SPLIT_STREAM_WORDS[stream as keyof typeof SPLIT_STREAM_WORDS] ?? stream
+  return SPLIT_STREAM_WORDS[stream as keyof typeof SPLIT_STREAM_WORDS] ?? STREAM_WORDS.bill
 }
 
 /** The streams a split can name, in board order. */
@@ -42,7 +47,7 @@ export function streamOptions(ctx: Items): StreamOption[] {
  *  first, each party by its board name (`names`, id → name; the id where
  *  none), and no stream keys or raw share numbers (UX 50, condition 4).
  *  `split of bill:energy: x is not a participant` →
- *  `Bill item energy (Energy import): x is not a party on this board.` */
+ *  `Energy bill: energy import: x is not a party on this board.` */
 export function splitProblemWords(problem: string, ctx?: Items,
                                   names: Record<string, string> = {}): string {
   const p = problem.trim()
@@ -62,7 +67,7 @@ export function splitProblemWords(problem: string, ctx?: Items,
     if (rest.startsWith('the hub allocation key already splits')) {
       return `${label}: The energy hub's allocation key already shares this stream. Use one or the other.`
     }
-    return `${label}: ${rest}.`
+    return `${label}: this split cannot be saved as it is.`
   }
   const twice = /^stream (\S+) is split twice$/.exec(p)
   if (twice) return `${streamLabel(twice[1], ctx)}: It is split twice.`

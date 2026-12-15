@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest'
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, render, screen, within } from '@testing-library/react'
 import type { InvestmentCaseReportPayload } from '../../../api/types'
 import PartyNpv, { partyNpvRows } from './PartyNpv'
 
@@ -53,5 +53,12 @@ describe('PartyNpv (K4)', () => {
     expect(partyNpvRows(report([{ npv: 3 }, null]))).toEqual([])
     const { container } = render(<PartyNpv report={report([])} />)
     expect(container.innerHTML).toBe('')
+  })
+
+  it('puts the Finance inputs link on the line when the WACC is missing', () => {
+    render(<PartyNpv report={report([{ participant: 'tenant', npv: null, reason: 'wacc_nominal_missing' }])} />)
+    const row = screen.getByTestId('ic-party-npv-tenant')
+    expect(row.textContent).toMatch(/^Not established: the WACC is not set\.\s*Finance inputs ›$/)
+    expect(within(row).getByTestId('ic-party-npv-finance-link')).toBeTruthy()
   })
 })
