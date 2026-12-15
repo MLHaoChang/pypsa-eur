@@ -3,7 +3,7 @@
 
 # 09 Load and smoothing views
 
-Status: ready-for-agent
+Status: done
 Model: claude-sonnet-5-5
 Model tier: sonnet
 Review: UX + GK B
