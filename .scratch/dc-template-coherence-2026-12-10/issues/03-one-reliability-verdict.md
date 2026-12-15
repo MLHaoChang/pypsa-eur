@@ -3,7 +3,7 @@
 
 # One reliability verdict that agrees with its tiles
 
-Status: ready-for-agent
+Status: done
 Type: enhancement
 Model: Opus. Review: GK B + UX.
 Size: M
@@ -32,3 +32,7 @@ A first-time user reads the verdict and the tile as contradictory.
 ## Likely files
 
 `frontend/src/pages/hubDesign/cards/ResultsCard.tsx`, `frontend/src/pages/results/chapters.ts`, `services/adequacy/grid_readiness.py`, `frontend/src/pages/results/AdequacyTab.tsx`, `frontend/src/pages/results/front/FrontView.tsx`.
+
+## Comments
+
+- 2026-12-15, coordinator: done with #2642. Acceptance item 3 settled by owner decision DCCOH03-Q3-1: the readiness LOLE row keeps Warn while a single-feeder bound holds the certification (GK R1), both measures are named, and the engine work that lets the row pass on one measure is issue 28.
