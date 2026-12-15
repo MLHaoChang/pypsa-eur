@@ -150,6 +150,10 @@ Post each verdict as a PR comment, with the attribution footer: `UX OK @<full sh
 - (bi) Joined reasons: check the composed "<prefix>: <reason>". Each reason is one full sentence, with no repeated prefix, no chained colons and no exception text (#2690; see (at), (bd)).
 - (bj) A form that edits a text file keeps the user's comments (yaml `parseDocument`/`setIn`, never a parse-and-dump round trip) (#2696).
 - (bk) Source words (measured/datasheet/assumed) come from `ISLAND_SOURCE_WORDS` everywhere, and Assumed is the one shown as a chip (#2689, #2696).
+- (bl) A line that names a next action names one that exists today. "Run again" is wrong where nothing re-runs that result (#2737, DC 14 S4).
+- (bm) A sentence never quotes a link label after a colon. Write the label into the sentence, or point at the link ("…with Show the engineering detail, above") (#2722).
+- (bn) Before asking for a wording, grep this file for a standing form, e.g. rule 67's fold (#2704).
+- (bo) A shot that shows an extra line from the test harness is acceptable only when that combined state is reachable in the app. The OK comment says so (#2722).
 
 ## Master merges
 
