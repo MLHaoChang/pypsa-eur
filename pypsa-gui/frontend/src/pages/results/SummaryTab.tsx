@@ -63,9 +63,9 @@ const MAX_CAPACITY_ROWS = 6
 
 function fmtTonnes(t: number): string {
   const a = Math.abs(t)
-  if (a >= 1e6) return `${(t / 1e6).toFixed(2)} MtCO₂`
-  if (a >= 1e3) return `${(t / 1e3).toFixed(2)} ktCO₂`
-  return `${t.toFixed(a >= 1 ? 1 : 3)} tCO₂`
+  if (a >= 1e6) return `${(t / 1e6).toFixed(2)} Mt CO₂`
+  if (a >= 1e3) return `${(t / 1e3).toFixed(2)} kt CO₂`
+  return `${t.toFixed(a >= 1 ? 1 : 3)} t CO₂`
 }
 
 function fmtCapacity(v: number, unit: 'MW' | 'MWh'): string {
@@ -352,7 +352,7 @@ export default function SummaryTab({ onOpenTab, onOpenGroup }: {
           hint="From /results/emissions: dispatch × carrier CO₂ intensity ÷ efficiency. Caps are the primary-energy global constraints on co2_emissions; the price is their shadow price.">
           {e ? (
             <>
-              <Headline value={`${e.total_tCO2} tCO₂`} />
+              <Headline value={`${e.total_tCO2} tCO₂`} sub={totalCostBasis(multiPeriod)} />
               {e.caps.length ? e.caps.map(cap => (
                 <Line key={cap.name} label={`Cap ${cap.name}${cap.cap_tCO2 != null ? ` (${fmtTonnes(cap.cap_tCO2)})` : ''}`}
                   tone={cap.binding == null ? undefined : cap.binding ? 'warn' : 'ok'}

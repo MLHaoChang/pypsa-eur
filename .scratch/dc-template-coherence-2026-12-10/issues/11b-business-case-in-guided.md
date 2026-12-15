@@ -3,7 +3,7 @@
 
 # Business case from Guided: a revenue model in §7
 
-Status: ready-for-agent
+Status: in-review
 Blocked by: 04
 Type: enhancement
 Model: Sonnet. Review: GK B + UX.

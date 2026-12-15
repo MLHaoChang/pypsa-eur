@@ -1492,12 +1492,12 @@ def run_dc_hires(
             try:
                 load, smoothing, _ = dc_hires_settings.for_run(proj.directory)
             except dc_hires_settings.StoredSettingsInvalid:
-                _hires_refuse(409, {"error_kind": "dc_hires_settings_stored_invalid", "message": "The stored load profile settings are no longer valid."})
+                _hires_refuse(409, {"error_kind": "dc_hires_settings_stored_invalid", "message": "The stored load profile settings are no longer valid. Change them in Expert, then generate again."})
             try:
                 digest = R.generate_and_store(proj.directory, spec, load, smoothing,
                                               ramp_mw_per_min=ramp, timezone=timezone, unit=params)
             except R.Unbuildable:
-                _hires_refuse(422, {"error_kind": "load_profile_unbuildable", "message": "The load profile cannot be made from these settings."})
+                _hires_refuse(422, {"error_kind": "load_profile_unbuildable", "message": "The load profile cannot be made from these settings. Change them in Expert, then generate again."})
             except OSError:
                 _hires_refuse(500, {"error_kind": "load_profile_store_failed", "message": "The load profile could not be saved. Try again."})
     except R.RunInProgress:

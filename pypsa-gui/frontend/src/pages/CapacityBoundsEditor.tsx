@@ -404,7 +404,7 @@ function AssetRowEditor({
             key={inputKey('max')}
             type="number"
             defaultValue={row.max ?? ''}
-            placeholder="∞"
+            placeholder="no limit"
             onBlur={e => onMaxBlur(e.target.value)}
             className="w-20 px-1.5 py-0.5 border border-border rounded font-mono text-[11px] bg-bg text-right focus:outline-none focus:border-accent"
           />
