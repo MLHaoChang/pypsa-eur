@@ -237,6 +237,36 @@ def _sweep_reference(sweep_record: dict | None) -> tuple[str, dict]:
     return "current", swept
 
 
+def template_rbd_or_refuse(n):
+    """The site's template RBD; a network without exactly one critical bus is
+    the one refusal (``FmecaRefusal``, the routes' 422), shared by the FMECA
+    and the RBD table."""
+    from services.adequacy import rbd
+
+    try:
+        return rbd.template_rbd(n)
+    except ValueError as exc:
+        raise FmecaRefusal(str(exc)) from exc
+
+
+def build_rbd_payload(n) -> dict:
+    """The site's reliability-block diagram as the Expert table (``GET
+    /results/rbd``): ``rbd.rbd_table`` rows (tree rows, then the units the
+    diagram does not credit), the critical bus and the assumptions the model
+    carries. Read only; the blocks follow the network. Raises ``FmecaRefusal``
+    as ``build_fmeca_payload`` does."""
+    from services.adequacy import rbd
+
+    model = template_rbd_or_refuse(n)
+    return {
+        "rows": rbd.rbd_table(model),
+        "critical_bus": model.assumptions.get("critical_bus"),
+        "critical_peak_mw": model.assumptions.get("critical_peak_mw"),
+        "system_availability": rbd.availability(model.root),
+        "not_credited": [dict(nc) for nc in model.not_credited],
+    }
+
+
 def build_fmeca_payload(n, cfg, *, sweep_record: dict | None) -> dict:
     """The FMECA worksheet (``GET /results/fmeca`` and its xlsx): one row per
     failure mode of the site's template RBD (``fmeca.fmeca_table``), each row
@@ -253,10 +283,7 @@ def build_fmeca_payload(n, cfg, *, sweep_record: dict | None) -> dict:
     from services.adequacy import fmeca, rbd
     from services.adequacy.run_assumptions import voll_is_set, voll_missing_row
 
-    try:
-        model = rbd.template_rbd(n)
-    except ValueError as exc:
-        raise FmecaRefusal(str(exc)) from exc
+    model = template_rbd_or_refuse(n)
     roles = fmeca_roles(n, model)
     priced = voll_is_set(cfg)
     voll = float(getattr(cfg, "voll", 0.0) or 0.0) if priced else None

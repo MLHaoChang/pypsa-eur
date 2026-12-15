@@ -1996,6 +1996,8 @@ export const resultsApi = {
   // DC chain 16: the FMECA worksheet from the reliability-block diagram, and
   // the same rows as xlsx. Its states are drawn by FmecaSection, so no toast.
   getFmeca: () => client.get('/results/fmeca', { skipErrorToast: true }).then(r => r.data),
+  // DC chain 18: the same diagram as a read-only table (Expert, FMEA view).
+  getRbd: () => client.get('/results/rbd', { skipErrorToast: true }).then(r => r.data),
   getFmecaXlsx: () => client.get('/results/fmeca.xlsx', { skipErrorToast: true, responseType: 'blob' })
     .then(r => r.data as Blob),
   // All computed failure-mode rows (A + last sweep's B/C) on one list.

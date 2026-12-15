@@ -18,6 +18,7 @@ import { assetLabel, sentenceStart } from './investment/financeModel'
 import { downloadBlob } from './shared'
 import { CRITICALITY_PER_YEAR_LABEL } from './fmea'
 import { RamSummary } from './RamSummary'
+import RbdSection from './RbdSection'
 
 export interface FmecaRow {
   mode_id: string
@@ -250,6 +251,7 @@ export default function FmecaSection() {
       </div>
       {!isLoading && !error && <RamSummary spofCount={rows.filter(r => r.spof).length} />}
       {body}
+      {!guided && <RbdSection />}
     </section>
   )
 }

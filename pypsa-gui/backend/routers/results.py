@@ -1268,21 +1268,39 @@ def get_fmea_modes():
     return out
 
 
-def _fmeca_payload() -> dict:
+def _read_or_refuse(build) -> dict:
     # AA 39: read through the context's write epoch (409 network_busy during
     # a gated write) and under the mutation lock, like /fmea_modes: a solve
-    # scales the load frame in place for its duration.
-    from services.adequacy.fmea_sweep_runner import FmecaRefusal, build_fmeca_payload
+    # scales the load frame in place for its duration. The one RBD refusal
+    # (no or several critical buses) is the 422 of the FMECA and the RBD alike.
+    from services.adequacy.fmea_sweep_runner import FmecaRefusal
     from services.network_read import ctx_read
 
     def read(n):
         with PyPSAService.get_lock():
-            return build_fmeca_payload(n, _state.get("solver_config"),
-                                       sweep_record=_state.get("fmea_sweep"))
+            return build(n)
     try:
         return ctx_read(PyPSAService.get_active_context(), read)
     except FmecaRefusal as exc:
         raise HTTPException(422, str(exc)) from exc
+
+
+def _fmeca_payload() -> dict:
+    from services.adequacy.fmea_sweep_runner import build_fmeca_payload
+
+    return _read_or_refuse(lambda n: build_fmeca_payload(
+        n, _state.get("solver_config"), sweep_record=_state.get("fmea_sweep")))
+
+
+@results_router.get("/rbd")
+def get_rbd():
+    """The site's reliability-block diagram as a table (DC chain 18): the
+    blocks, their availability and downtime, and the units it does not credit.
+    Read only; the blocks follow the network. 422 when the network has no RBD
+    (no critical bus, or not one), as ``/fmeca``."""
+    from services.adequacy.fmea_sweep_runner import build_rbd_payload
+
+    return _read_or_refuse(build_rbd_payload)
 
 
 @results_router.get("/fmeca")
