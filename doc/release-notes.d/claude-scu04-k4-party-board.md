@@ -1,0 +1,1 @@
+* Feat(pypsa-gui): Section 7 has a "Streams between parties" board for splitting the energy bill, one bill item, the connection fees or the export price between parties. Save stays disabled, with the reason shown, until every split sums to 100 %. Results > Investment case shows each party's NPV, or why it is not established, with a link back to the board.
