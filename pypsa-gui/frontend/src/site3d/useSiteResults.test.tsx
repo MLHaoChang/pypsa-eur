@@ -189,7 +189,7 @@ describe('useSiteResults — the per-asset map (Task 5.3)', () => {
     await waitFor(() => expect(result.current.states.size).toBe(7))
     const m = result.current.states
     expect(m.get('Generator:PV')).toEqual({ kind: 'output', mw: 2, cap: 20 })
-    expect(m.get('StorageUnit:BESS 1')).toEqual({ kind: 'storage', mw: 10, energy: 80, energyCap: 80 })
+    expect(m.get('StorageUnit:BESS 1')).toEqual({ kind: 'storage', mw: 10, energy: 80, energyCap: 80, power: 40 })
     expect(m.get('Store:H2 tank')).toEqual({ kind: 'storage', mw: -2, energy: 60, energyCap: 120 })
     expect(m.get('Load:Hall A')).toEqual({ kind: 'load', mw: 4, peak: 10 })        // profile peak 8 × scaler 1.25
     expect(m.get('Link:Electrolyser')).toEqual({ kind: 'link', mw: 8, cap: 10 })
