@@ -518,7 +518,7 @@ def mc_pocket_specs(n, rows: list[dict], pockets: list[Pocket], inputs) -> tuple
                 r["model"] = SAMPLED
                 r["upper_bound"] = False
                 r["reason"] = (
-                    "sampled in the simulation: while it is out the "
+                    "sampled in the simulation: while it is out, the "
                     "must-stay-on bus runs on its own units and storage"
                 )
                 # Its hours are the MC's, not a closed-form figure.
@@ -721,28 +721,35 @@ def certification_note(rows: list[dict]) -> str | None:
             bounds.setdefault(r["model"], []).append(
                 f"{r['name']} at most {float(r['lole_h']):.3g} h/yr ({why})"
             )
+    sampled = by.get(SAMPLED)
     parts = []
-    if by.get(SAMPLED):
+    if sampled:
+        # UX (51): with a sampled feeder the note is plain sentences, no
+        # "; " chains. Without one it reads as before (GK A B1).
         parts.append(
-            f"sampled in the simulation for {', '.join(by[SAMPLED])}: while "
-            "every feeder of a must-stay-on bus is out (each at its own "
-            "outage rate and repair time) the bus runs on its own units and "
-            "storage, and its shortfall is part of the expected value and its "
-            "confidence interval"
+            f"sampled in the simulation for {', '.join(sampled)}. While every "
+            "feeder of a must-stay-on bus is out, the bus runs on its own "
+            "units and storage. Each feeder fails at its own outage rate and "
+            "repair time. The bus's shortfall is part of the expected value "
+            "and its confidence interval"
         )
-    if by.get(COMPOSED):
+    if by.get(COMPOSED) and sampled:
         parts.append(
-            f"added in closed form for {', '.join(by[COMPOSED])}: "
-            + CAVEAT
+            f"Added in closed form for {', '.join(by[COMPOSED])}: the loss "
+            "of supply at a must-stay-on bus with no supply of its own is "
+            "added to the expected shortfall, taking each feeder's outages "
+            "as independent. "
             # GK A B2: never one interval read as covering both methods.
-            + (
-                "; their expected hours are added to both ends of the "
-                "simulated confidence interval, which covers only the "
-                "sampled feeders"
-                if by.get(SAMPLED)
-                else ""
-            )
+            "Their expected hours are added to both ends of the simulated "
+            "confidence interval, which covers only the sampled feeders. "
+            "The interval does not cover the outage-rate inputs. The hub "
+            "simulation still counts that bus's load as demand while it is "
+            "cut off, so the hub's own shortfall is conservative in those "
+            "hours"
         )
+    elif by.get(COMPOSED):
+        parts.append(f"added in closed form for {', '.join(by[COMPOSED])}: "
+                     + CAVEAT)
     if by.get(UNSAMPLED):
         b = bounds.get(UNSAMPLED)
         parts.append(
@@ -753,6 +760,8 @@ def certification_note(rows: list[dict]) -> str | None:
             "data, so what it can carry while the feeder is out is not "
             "modelled" + (", bounded: " + ", ".join(b) if b else "")
         )
+        if sampled:
+            parts[-1] = "N" + parts[-1][1:]
     if by.get(NO_OUTAGE_DATA):
         b = bounds.get(NO_OUTAGE_DATA)
         parts.append(
@@ -761,6 +770,8 @@ def certification_note(rows: list[dict]) -> str | None:
             "is taken as certain for the upper bound"
             + (", bounded: " + ", ".join(b) if b else "")
         )
+    if sampled:
+        return "Must-stay-on feeders: " + ". ".join(parts) + "."
     return "Must-stay-on feeders: " + "; ".join(parts) + "."
 
 

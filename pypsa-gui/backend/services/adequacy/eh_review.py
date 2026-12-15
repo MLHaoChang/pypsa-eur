@@ -207,27 +207,32 @@ def review_report(report: dict, record: dict | None = None,
         goal = _num(fb.get("target_h_per_year"))
         if goal is None:
             goal = _num(cert.get("target_lole_h"))
-        lead = []
+        # UX (51): the verdict sentence first (word for word the Guided
+        # clause after its colon), then one sentence per pocket; no "; ".
+        lead = "Certification not decided."
         if lole is not None and goal is not None:
             shown = round(lole, 1)
-            lead.append(("no shortfall expected" if lole < 0.05 else
-                         f"about {lole:.1f} h/yr of shortfall expected")
-                        + f", {'under' if shown <= goal else 'over'} the "
-                        f"{goal:g} h/yr goal")
+            lead = ("Certification not decided: "
+                    + ("no shortfall expected" if lole < 0.05 else
+                       f"about {lole:.1f} h/yr of shortfall expected")
+                    + f", {'under' if shown <= goal else 'over'} the "
+                    f"{goal:g} h/yr goal.")
 
         def _unresolved(p: dict) -> str:
             pb = _num(p.get("bound_h_per_year"))
-            where = (f"{', '.join(map(str, p.get('buses') or []))}, behind "
-                     f"{', '.join(map(str, p.get('feeders') or []))}, could add ")
-            return where + (
-                f"up to {_fmt(pb, 'h/yr', 1)} that the study did not resolve"
-                if pb is not None else
-                "hours that the study did not resolve; its bound was not "
-                "recorded")
+            buses = (", ".join(map(str, p.get("buses") or []))
+                     or "A must-stay-on bus")
+            fs = [str(f) for f in p.get("feeders") or []]
+            out = (f"{', '.join(fs)} {'is' if len(fs) == 1 else 'are'}"
+                   if fs else "its feeder is")
+            return (f"{buses} could add up to {_fmt(pb, 'h/yr', 1)} while "
+                    f"{out} out. The study did not resolve these hours."
+                    if pb is not None else
+                    f"{buses} could add more hours while {out} out. The "
+                    "study did not record a bound.")
 
-        title = ("Certification not decided: "
-                 + "; ".join(lead + ([_unresolved(p) for p in pk] if pk else
-                                     [f"{', '.join(feeders)} cannot be bounded"])))
+        title = " ".join([lead] + ([_unresolved(p) for p in pk] if pk else
+                                   [f"{', '.join(feeders)} cannot be bounded."]))
         # GK R2: a feeder without outage data is taken as always out; its
         # data is then the first thing that settles the verdict.
         unread = sorted({str(f) for p in pk for f in (p.get("no_data") or [])})

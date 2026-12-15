@@ -543,7 +543,7 @@ def _bound_review(verdict, fb):
 def test_a_chained_feeder_alone_cannot_be_bounded():
     f = _by_id(_bound_review("inconclusive", {"chained": ["mid_feeder"]}),
                "certification_inconclusive")
-    assert f["title"] == "Certification not decided: mid_feeder cannot be bounded"
+    assert f["title"] == "Certification not decided. mid_feeder cannot be bounded."
     assert f["actions"] == []
 
 
@@ -551,9 +551,10 @@ def test_a_bound_with_missing_fields_still_reads():
     # Issue 21: a pocket with no recorded bound gives no number, never 0.
     f = _by_id(_bound_review("inconclusive", {"pockets": [{}]}),
                "certification_inconclusive")
-    assert f["title"].startswith("Certification not decided:")
+    assert f["title"] == ("Certification not decided. A must-stay-on bus could "
+                          "add more hours while its feeder is out. The study "
+                          "did not record a bound.")
     assert "up to 0" not in f["title"]
-    assert "bound was not recorded" in f["title"]
 
 
 def _held_title(fb, mc_lole_h=10.49):
@@ -568,9 +569,14 @@ def test_the_held_title_leads_with_the_expected_shortfall_then_the_unresolved_ho
     # Issue 21: the Guided verdict's measure, not a single-outage cut-off.
     t = _held_title(_BOUND)
     assert t == ("Certification not decided: about 10.5 h/yr of shortfall "
-                 "expected, under the 25 h/yr goal; it_bus, behind "
-                 "site_transformer, could add up to 43.8 h/yr that the study "
-                 "did not resolve")
+                 "expected, under the 25 h/yr goal. it_bus could add up to "
+                 "43.8 h/yr while site_transformer is out. The study did not "
+                 "resolve these hours.")
+    # UX (51) rule ah: the first sentence after the colon is the Guided
+    # verdict's clause (headline.ts feederHeld) word for word.
+    assert t.split(": ", 1)[1].split(". ")[0] == (
+        "about 10.5 h/yr of shortfall expected, under the 25 h/yr goal")
+    assert "; " not in t
     assert "cut off" not in t
 
 
@@ -581,9 +587,12 @@ def test_two_pockets_each_state_their_unresolved_hours():
           "chained": [], "target_h_per_year": 25.0}
     t = _held_title(fb, mc_lole_h=30.0)
     assert t.startswith("Certification not decided: about 30.0 h/yr of shortfall "
-                        "expected, over the 25 h/yr goal; ")
-    assert "it_bus, behind site_transformer, could add up to 43.8 h/yr" in t
-    assert "ups_bus, behind ups_feeder, could add up to 2 h/yr" in t
+                        "expected, over the 25 h/yr goal. ")
+    assert t.endswith(
+        "it_bus could add up to 43.8 h/yr while site_transformer is out. The "
+        "study did not resolve these hours. ups_bus could add up to 2 h/yr "
+        "while ups_feeder is out. The study did not resolve these hours.")
+    assert "; " not in t
 
 
 def test_a_pocket_without_a_bound_gives_no_number():
@@ -592,16 +601,17 @@ def test_a_pocket_without_a_bound_gives_no_number():
           "chained": [], "target_h_per_year": 25.0}
     t = _held_title(fb, mc_lole_h=0.01)
     assert "no shortfall expected, under the 25 h/yr goal" in t
-    assert "it_bus, behind site_transformer, could add up to 43.8 h/yr" in t
-    assert ("ups_bus, behind ups_feeder, could add hours that the study did "
-            "not resolve; its bound was not recorded") in t
+    assert "it_bus could add up to 43.8 h/yr while site_transformer is out" in t
+    assert t.endswith("ups_bus could add more hours while ups_feeder is out. "
+                      "The study did not record a bound.")
     assert "up to 0" not in t
 
 
 def test_a_held_title_without_an_expected_value_names_only_the_pocket():
     t = _held_title(_BOUND, mc_lole_h=None)
-    assert t == ("Certification not decided: it_bus, behind site_transformer, "
-                 "could add up to 43.8 h/yr that the study did not resolve")
+    assert t == ("Certification not decided. it_bus could add up to 43.8 h/yr "
+                 "while site_transformer is out. The study did not resolve "
+                 "these hours.")
 
 
 def test_a_feeder_bound_on_a_pass_adds_no_inconclusive_finding():

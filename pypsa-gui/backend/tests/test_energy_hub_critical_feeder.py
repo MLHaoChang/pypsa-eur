@@ -350,7 +350,18 @@ def test_a_critical_bus_with_its_own_units_is_sampled_in_the_mc():
     assert pay["verdict"] == "fail"
     assert pay["feeder_bound"] is None
     assert pay["critical_pocket_bound_h_per_year"] is None
-    assert "sampled in the simulation for crit_feeder" in pay["critical_feeder_note"]
+    # UX (51): the note as the user reads it, sentences with no "; ".
+    assert pay["critical_feeder_note"] == (
+        "Must-stay-on feeders: sampled in the simulation for crit_feeder. "
+        "While every feeder of a must-stay-on bus is out, the bus runs on its "
+        "own units and storage. Each feeder fails at its own outage rate and "
+        "repair time. The bus's shortfall is part of the expected value and "
+        "its confidence interval."
+    )
+    assert row["reason"] == (
+        "sampled in the simulation: while it is out, the must-stay-on bus "
+        "runs on its own units and storage"
+    )
 
 
 def test_a_backup_able_to_carry_the_bus_clears_the_feeder_outage():
@@ -666,9 +677,22 @@ def test_composed_and_sampled_pockets_are_each_counted_once():
     lo, hi = (x / pay["horizon_years"] for x in pay["lole_ci"])
     union = 87.6 + 87.6 - 87.6 * 87.6 / 8760
     assert lo <= union <= hi
-    note = pay["critical_feeder_note"]
-    assert "sampled in the simulation for crit_feeder" in note
-    assert "covers only the sampled feeders" in note
+    # GK A B2 / UX (51): the composed part says the CI covers only the
+    # sampled feeders, in sentences with no "; ".
+    assert pay["critical_feeder_note"] == (
+        "Must-stay-on feeders: sampled in the simulation for crit_feeder. "
+        "While every feeder of a must-stay-on bus is out, the bus runs on its "
+        "own units and storage. Each feeder fails at its own outage rate and "
+        "repair time. The bus's shortfall is part of the expected value and "
+        "its confidence interval. Added in closed form for crit2_feeder: the "
+        "loss of supply at a must-stay-on bus with no supply of its own is "
+        "added to the expected shortfall, taking each feeder's outages as "
+        "independent. Their expected hours are added to both ends of the "
+        "simulated confidence interval, which covers only the sampled "
+        "feeders. The interval does not cover the outage-rate inputs. The hub "
+        "simulation still counts that bus's load as demand while it is cut "
+        "off, so the hub's own shortfall is conservative in those hours."
+    )
 
 
 @pytest.mark.parametrize("case", ["composed", "reliable"])
@@ -694,3 +718,20 @@ def test_a_study_with_only_composed_pockets_is_unchanged(case):
         json.dumps({"payload": sec.payload, "note": sec.note}, default=str)
     )
     assert got == golden
+
+
+def test_a_note_with_a_sampled_feeder_keeps_every_part_a_sentence():
+    # UX (51): beside a sampled feeder the unsampled part is its own
+    # sentence, capitalised, and nothing is chained with "; ".
+    from services.adequacy.critical_feeders import certification_note
+
+    note = certification_note([
+        {"name": "a", "model": "sampled", "buses": ["x"]},
+        {"name": "b", "model": "unsampled", "buses": ["y"],
+         "upper_bound": True, "lole_h": 4.0},
+    ])
+    assert "; " not in note
+    assert ("its confidence interval. Not simulated for b: the must-stay-on "
+            "bus it feeds") in note
+    assert note.endswith("bounded: b at most 4 h/yr (upper bound: y's own "
+                         "units not counted).")
