@@ -38,17 +38,40 @@ export function streamOptions(ctx: Items): StreamOption[] {
     .map(id => ({ id, label: streamLabel(id, ctx) }))
 }
 
-/** A server problem about a split, opening with the stream's label instead of
- *  its key (`split of bill:energy: x is not a participant` →
- *  `Bill item energy (Energy import): x is not a participant.`). */
-export function splitProblemWords(problem: string, ctx?: Items): string {
+/** A server problem about a split, in the board's words: the stream's label
+ *  first, each party by its board name (`names`, id → name; the id where
+ *  none), and no stream keys or raw share numbers (UX 50, condition 4).
+ *  `split of bill:energy: x is not a participant` →
+ *  `Bill item energy (Energy import): x is not a party on this board.` */
+export function splitProblemWords(problem: string, ctx?: Items,
+                                  names: Record<string, string> = {}): string {
   const p = problem.trim()
+  // Matched trimmed and case-insensitive, as the server matches parties.
+  const who = (id: string) => {
+    const key = Object.keys(names).find(k => k.trim().toLowerCase() === id.trim().toLowerCase())
+    return key === undefined ? id.trim() : names[key]
+  }
   const m = /^split of (bill(?::\S+?)?|connection|export_price): (.*)$/.exec(p)
-  if (m) return `${streamLabel(m[1], ctx)}: ${m[2]}.`
+  if (m) {
+    const label = streamLabel(m[1], ctx)
+    const rest = m[2]
+    const missing = /^(.+?) is not a participant$/.exec(rest)
+    if (missing) return `${label}: ${who(missing[1])} is not a party on this board.`
+    const twice = /^(.+?) is named twice\b/.exec(rest)
+    if (twice) return `${label}: ${who(twice[1])} is named twice.`
+    if (rest.startsWith('the hub allocation key already splits')) {
+      return `${label}: The energy hub's allocation key already shares this stream. Use one or the other.`
+    }
+    return `${label}: ${rest}.`
+  }
   const twice = /^stream (\S+) is split twice$/.exec(p)
   if (twice) return `${streamLabel(twice[1], ctx)}: It is split twice.`
   const item = /^split names bill item (\S+), which the import tariff does not have/.exec(p)
   if (item) return `${streamLabel(`bill:${item[1]}`, ctx)}: The import tariff has no such item.`
+  if (/split shares must sum to 1/.test(p)) return 'Each split must sum to 100 %.'
+  if (/each share is between 0 and 1/.test(p)) return 'Each share must be between 0 % and 100 %.'
+  if (/unknown split stream/.test(p)) return 'A split names a stream this project does not have.'
+  if (/a split needs a non-empty shares map/.test(p)) return 'Each split needs at least one party.'
   return p
 }
 

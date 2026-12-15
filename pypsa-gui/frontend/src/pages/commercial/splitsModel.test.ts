@@ -30,6 +30,30 @@ describe('splitsModel (K4)', () => {
       .toBe('Bill item peak: The import tariff has no such item.')
   })
 
+  it('words every server split refusal with the stream label and board names, no keys or raw numbers (UX 50)', () => {
+    const ctx = { tariff_items: [{ id: 'energy', kind: 'energy', default_payee: 'retailer',
+                                   stream: 'energy_import' }] }
+    const names = { tenant: 'Tenant Ltd' }
+    const cases: [string, string][] = [
+      ['split of bill: tenant is not a participant', 'Energy bill (all items): Tenant Ltd is not a party on this board.'],
+      ['split of bill:energy: ghost is not a participant',
+        'Bill item energy (Energy import): ghost is not a party on this board.'],
+      ['split of connection: Tenant  is named twice (trimmed, case-insensitive)',
+        'Network capacity charge: Tenant Ltd is named twice.'],
+      ['split of export_price: the hub allocation key already splits the shared sources; use one or the other',
+        "Export sales: The energy hub's allocation key already shares this stream. Use one or the other."],
+      ['Value error, split shares must sum to 1, got 0.85', 'Each split must sum to 100 %.'],
+      ['Value error, each share is between 0 and 1', 'Each share must be between 0 % and 100 %.'],
+      ['Value error, unknown split stream bill:: bill, bill:<item_id>, connection or export_price',
+        'A split names a stream this project does not have.'],
+    ]
+    for (const [raw, words] of cases) {
+      const out = splitProblemWords(raw, ctx, names)
+      expect(out).toBe(words)
+      expect(out).not.toMatch(/bill:|export_price|got \d/)
+    }
+  })
+
   it('adds a split with the site holding it all, once per stream', () => {
     const one = addSplit(base, 'bill', 'site')
     expect(one.splits).toEqual([{ stream: 'bill', shares: { site: 1 } }])

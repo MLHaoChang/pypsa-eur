@@ -25,6 +25,7 @@ export default function StreamSplits({ cfg, ctx, participants, problems, onChang
   const chosen = free.some(o => o.id === pick) ? pick : (free[0]?.id ?? '')
   const site = participants.find(p => p.id.trim().toLowerCase() === ctx.site_party.trim().toLowerCase())
   const siteName = site?.name || ctx.site_party
+  const names = Object.fromEntries(participants.filter(p => p.name?.trim()).map(p => [p.id, p.name]))
   const both = splits.some(s => s.stream === 'bill') && splits.some(s => s.stream.startsWith('bill:'))
 
   return (
@@ -98,7 +99,7 @@ export default function StreamSplits({ cfg, ctx, participants, problems, onChang
       </div>
       {problems.length > 0 && (
         <ul role="alert" className="text-danger pl-3 list-disc" data-testid="party-board-problems">
-          {problems.map(p => <li key={p}>{splitProblemWords(p, ctx)}</li>)}
+          {problems.map(p => <li key={p}>{splitProblemWords(p, ctx, names)}</li>)}
         </ul>
       )}
     </div>
