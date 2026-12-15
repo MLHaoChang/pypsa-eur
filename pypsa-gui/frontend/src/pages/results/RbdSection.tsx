@@ -3,7 +3,6 @@
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { isAxiosError } from 'axios'
-import { ChevronDown, ChevronRight } from 'lucide-react'
 import ResultState from '../../components/ResultState'
 import { SkeletonLines } from '../../components/Skeleton'
 import { resultsApi } from '../../api/simulation'
@@ -33,6 +32,8 @@ const KIND_WORDS: Record<string, string> = {
   series: 'In series', parallel: 'In parallel', 'k-of-n': 'Some of several', standby: 'Standby',
   component: 'Single element', 'not credited': 'Not credited',
 }
+const FIGURE_HEADERS = new Set<string>(['Capacity (MW)', 'Availability (%)', 'Downtime (h per year)', 'Repair time (h)'])
+const FIG = 'pr-3 text-right font-mono tabular-nums'
 const FOLD_AFTER = 5
 const BOP_NOTE = 'balance-of-plant and protection values are assumed (library defaults, issue 14)'
 
@@ -49,6 +50,20 @@ export function noteWords(note: string): string {
     if (m) return `Failure rate ${m[1]} per year, repair ${m[2]} h.`
     return sentenceStart(assetLabel(part).replace(/λ/g, 'failure rate').replace(/\s\/yr/g, ' per year'))
   }).join(' ').replace(/\.\./g, '.')
+}
+
+/** The backend's rule text in words, one per block kind (series, parallel, k of n, threshold, standby). */
+export function ruleWords(rule: string): string {
+  if (!rule) return ''
+  if (rule === 'all up') return 'All must be up'
+  if (rule === 'any up') return 'Any one up'
+  let m = /^≥ ([\d.e+-]+) MW of (\d+)$/.exec(rule)
+  if (m) return `At least ${m[1]} MW from ${m[2]}`
+  m = /^(\d+) of (\d+)$/.exec(rule)
+  if (m) return `At least ${m[1]} of ${m[2]}`
+  m = /^1 \+ 1 cold standby, changeover fails ([\d.e+-]+) per demand$/.exec(rule)
+  if (m) return `One spare, switch-over fails ${m[1]} per demand`
+  return sentenceStart(rule)
 }
 
 const num = (v: number | null, digits = 2) =>
@@ -94,23 +109,23 @@ export default function RbdSection() {
           <button type="button" data-testid="rbd-assets-link"
             onClick={() => withReturnFrom(() => openSectionInExpert('assets'), 'FMEA')}
             className="text-link underline focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-focus)]">
-            Assets &gt;
+            Assets ›
           </button>
         </p>
         <div className="overflow-x-auto">
           <table className="w-full text-[10.5px]" data-testid="rbd-table">
             <thead><tr>{RBD_HEADERS.map(h => (
-              <th key={h} className="text-left font-medium text-muted py-1 pr-3 whitespace-nowrap">{h}</th>))}</tr></thead>
+              <th key={h} className={`${FIGURE_HEADERS.has(h) ? 'text-right' : 'text-left'} font-medium text-muted py-1 pr-3 whitespace-nowrap`}>{h}</th>))}</tr></thead>
             <tbody>
               {tree.map(r => (
                 <tr key={r.path} className="border-t border-border">
-                  <td className="py-1 pr-3" style={{ paddingLeft: `${r.depth * 12}px` }}>{assetLabel(r.name)}</td>
+                  <td className="py-1 pr-3" style={{ paddingLeft: `${r.depth * 12}px` }}>{sentenceStart(assetLabel(r.name))}</td>
                   <td className="pr-3">{KIND_WORDS[r.kind] ?? 'Other'}</td>
-                  <td className="pr-3">{r.rule}</td>
-                  <td className="pr-3">{num(r.capacity_mw)}</td>
-                  <td className="pr-3">{r.availability == null ? 'Not established' : num(r.availability * 100, 3)}</td>
-                  <td className="pr-3">{num(r.downtime_h_per_year)}</td>
-                  <td className="pr-3">{num(r.mttr_hours)}</td>
+                  <td className="pr-3">{ruleWords(r.rule)}</td>
+                  <td className={FIG}>{num(r.capacity_mw)}</td>
+                  <td className={FIG}>{r.availability == null ? 'Not established' : num(r.availability * 100, 3)}</td>
+                  <td className={FIG}>{num(r.downtime_h_per_year)}</td>
+                  <td className={FIG}>{num(r.mttr_hours)}</td>
                   <td className="pr-3">{sourceWords(r.source) && (
                     <span className="rounded border border-border-2 px-1">{sourceWords(r.source)}</span>)}</td>
                   <td className="pr-3">{noteWords(r.note)}</td>
@@ -139,7 +154,7 @@ export default function RbdSection() {
     <section className="border border-border rounded p-2 mt-1 bg-bg-2" data-testid="rbd-section">
       <button type="button" aria-expanded={open} onClick={() => setOpen(o => !o)}
         className="flex w-full items-center gap-1 text-left text-[10px] font-semibold text-muted uppercase tracking-wide focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-focus)]">
-        {open ? <ChevronDown size={11} aria-hidden="true" /> : <ChevronRight size={11} aria-hidden="true" />}
+        <span aria-hidden="true">{open ? '▾' : '▸'}</span>
         {summaryWords(data)}
       </button>
       {open && <div className="mt-1.5">{body}</div>}

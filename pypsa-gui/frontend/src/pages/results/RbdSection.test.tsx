@@ -3,7 +3,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { AxiosError, AxiosHeaders } from 'axios'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import RbdSection, { noteWords, RBD_HEADERS, sourceWords } from './RbdSection'
+import RbdSection, { noteWords, ruleWords, RBD_HEADERS, sourceWords } from './RbdSection'
 import { useUIStore } from '../../store/uiStore'
 import { resultsApi } from '../../api/simulation'
 
@@ -42,10 +42,10 @@ describe('RbdSection', () => {
     const heads = within(screen.getByTestId('rbd-table')).getAllByRole('columnheader').map(h => h.textContent)
     expect(heads).toEqual([...RBD_HEADERS])
     expect(heads).toContain('Downtime (h per year)')
-    expect(screen.getByText('grid import')).toBeTruthy()
+    expect(screen.getByText('Grid import')).toBeTruthy()
     expect(screen.getByText('Assumed')).toBeTruthy()
     expect(screen.getByText('Failure rate 0.0014 per year, repair 72 h.')).toBeTruthy()
-    expect(screen.getByTestId('rbd-follows').textContent).toBe('Blocks follow the network. Change them in Assets >')
+    expect(screen.getByTestId('rbd-follows').textContent).toBe('Blocks follow the network. Change them in Assets ›')
   })
   it('folds the not-credited list after five', async () => {
     vi.mocked(resultsApi.getFmeca).mockResolvedValue(payload(7) as never)
@@ -62,6 +62,23 @@ describe('RbdSection', () => {
     renderIt()
     fireEvent.click(await screen.findByRole('button', { name: /Reliability block diagram/ }))
     expect(await screen.findByText(/exactly one bus marked as the critical load/)).toBeTruthy()
+  })
+  it('words every rule kind', () => {
+    expect(ruleWords('all up')).toBe('All must be up')
+    expect(ruleWords('any up')).toBe('Any one up')
+    expect(ruleWords('≥ 37.9209 MW of 2')).toBe('At least 37.9209 MW from 2')
+    expect(ruleWords('2 of 3')).toBe('At least 2 of 3')
+    expect(ruleWords('1 + 1 cold standby, changeover fails 0.01 per demand'))
+      .toBe('One spare, switch-over fails 0.01 per demand')
+    expect(ruleWords('')).toBe('')
+  })
+  it('figure columns are right-aligned and mono', async () => {
+    vi.mocked(resultsApi.getFmeca).mockResolvedValue(payload() as never)
+    renderIt()
+    fireEvent.click(await screen.findByRole('button', { name: /Reliability block diagram/ }))
+    const head = screen.getByRole('columnheader', { name: 'Downtime (h per year)' })
+    expect(head.className).toContain('text-right')
+    expect(screen.getAllByText('7.9')[0].className).toContain('font-mono')
   })
   it('words: only a library or assumed source shows the chip; fixed notes are plain', () => {
     expect(sourceWords('asset')).toBe('')
