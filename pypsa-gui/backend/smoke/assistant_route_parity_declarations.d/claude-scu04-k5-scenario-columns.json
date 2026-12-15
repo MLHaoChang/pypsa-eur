@@ -1,1 +1,1 @@
-{"needs_tool": [{"method": "GET", "path": "/api/results/party-scenarios", "family": "economics-investment"}]}
+{"limitations": [{"method": "GET", "path": "/api/results/party-scenarios", "reason": "held-by-spec", "issue": ".scratch/site-commercial-ux/issues/15b-chat-reads-party-npv-across-scenarios.md"}]}
