@@ -286,7 +286,9 @@ def test_a_06_run_that_lost_its_windows_is_run_changed(stored, monkeypatch):
 def test_06_and_07_disagreeing_on_their_windows_is_run_changed(stored, monkeypatch):
     path, n = stored
     monkeypatch.setattr(
-        V, "_hires_rows", lambda p: [{"snapshot": "x", "event": "e", "resolution_s": 1}]
+        V,
+        "_hires",
+        lambda p: {"windows": [{"snapshot": "x", "event": "e", "resolution_s": 1}]},
     )
     with pytest.raises(V.RunChanged):
         V.state_view(path, n, RAMP)
@@ -297,3 +299,9 @@ def test_a_window_of_exactly_the_cap_is_served_whole():
     assert V.thin(cols) == list(range(V.MAX_POINTS))
     cols = {k: [0.0] * (V.MAX_POINTS + 1) for k in ("time_s", *V.SERIES)}
     assert len(V.thin(cols)) == V.MAX_POINTS
+
+
+def test_a_current_run_echoes_the_06_settings(stored):
+    path, n = stored
+    out = V.state_view(path, n, RAMP)["load_settings"]
+    assert out["seed"] == 5 and out["resolution_s"] == 0.2 and out["n_windows"] == 2
