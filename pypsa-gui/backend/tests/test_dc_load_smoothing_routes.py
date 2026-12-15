@@ -19,7 +19,9 @@ def _open(monkeypatch, epochs=None):
     import routers.campus_electrical as R
     from services import study_chain
 
-    monkeypatch.setattr(R, "_smoothing_ctx", lambda proj: SimpleNamespace(network="net"))
+    monkeypatch.setattr(
+        R, "_smoothing_ctx", lambda proj: SimpleNamespace(network="net")
+    )
     seq = iter(epochs) if epochs is not None else None
     monkeypatch.setattr(study_chain, "_quiet", lambda ctx: next(seq) if seq else 0)
 
@@ -34,20 +36,21 @@ def served(monkeypatch):
     monkeypatch.setattr(
         V,
         "state_view",
-        lambda d, n, ramp, *, timezone: seen.append(("state", n, ramp))
-        or {"state": "current"},
+        lambda d, n, ramp, *, timezone: (
+            seen.append(("state", n, ramp)) or {"state": "current"}
+        ),
     )
     monkeypatch.setattr(
         V,
         "window_view",
-        lambda d, n, i, ramp, *, timezone: seen.append(("window", i, ramp))
-        or {"index": i},
+        lambda d, n, i, ramp, *, timezone: (
+            seen.append(("window", i, ramp)) or {"index": i}
+        ),
     )
     monkeypatch.setattr(
         V,
         "export_csv",
-        lambda d, n, ramp, *, timezone: seen.append(("export", ramp))
-        or "a,b\n1,2\n",
+        lambda d, n, ramp, *, timezone: seen.append(("export", ramp)) or "a,b\n1,2\n",
     )
     return seen
 
@@ -156,7 +159,9 @@ def test_a_viewer_reads_all_three(world, as_user, monkeypatch):
     ] == [200] * 3
 
 
-def test_a_write_in_flight_is_retried_once_then_network_busy(client, hub, served, monkeypatch):
+def test_a_write_in_flight_is_retried_once_then_network_busy(
+    client, hub, served, monkeypatch
+):
     """GK B (98) 5: the network is read under the write epoch; a busy epoch twice is a 409, nothing served."""
     _open(monkeypatch, epochs=[None, None])
     r = client.get(BASE)
@@ -164,7 +169,9 @@ def test_a_write_in_flight_is_retried_once_then_network_busy(client, hub, served
     assert served == []
 
 
-def test_an_epoch_that_moves_during_the_read_is_read_again(client, hub, served, monkeypatch):
+def test_an_epoch_that_moves_during_the_read_is_read_again(
+    client, hub, served, monkeypatch
+):
     _open(monkeypatch, epochs=[2, 4, 4, 4])
     assert client.get(BASE).json() == {"state": "current"}
     assert served == [("state", "net", 3.0), ("state", "net", 3.0)]
@@ -188,7 +195,9 @@ def test_a_read_that_raises_while_a_write_lands_is_retried(client, hub, monkeypa
     assert client.get(BASE).json() == {"state": "current"} and len(calls) == 2
 
 
-def test_a_read_that_raises_on_a_still_network_is_its_own_refusal(client, hub, monkeypatch):
+def test_a_read_that_raises_on_a_still_network_is_its_own_refusal(
+    client, hub, monkeypatch
+):
     from services.adequacy import grid_readiness as G
 
     _open(monkeypatch)
@@ -197,4 +206,7 @@ def test_a_read_that_raises_on_a_still_network_is_its_own_refusal(client, hub, m
         V, "state_view", lambda *a, **k: (_ for _ in ()).throw(V.RunNotCurrent("none"))
     )
     r = client.get(BASE)
-    assert r.status_code == 409 and r.json()["detail"]["error_kind"] == "smoothing_run_none"
+    assert (
+        r.status_code == 409
+        and r.json()["detail"]["error_kind"] == "smoothing_run_none"
+    )

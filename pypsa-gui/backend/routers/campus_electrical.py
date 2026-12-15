@@ -1334,8 +1334,10 @@ class HiresSettingsBody(BaseModel):
     smoothing: dict
 
 
-def _hires_refuse(status: int, kind: str, message: str, field: str | None = None):
-    raise HTTPException(status, detail={"error_kind": kind, "message": message, "field": field})
+def _hires_refuse(status: int, detail: dict):
+    """Raise ``detail`` (a literal ``{"error_kind": ..., "message": ...}`` at each call, so the tool-error
+    manifest sees the kind) with ``field`` defaulting to None."""
+    raise HTTPException(status, detail={"field": None, **detail})
 
 
 def _hires_settings_parse(raw_body: dict):
@@ -1351,7 +1353,7 @@ def _hires_settings_parse(raw_body: dict):
     except ValidationError as err:
         first = err.errors()[0]
         loc = ".".join(str(p) for p in first.get("loc", ())) or None
-        _hires_refuse(422, "dc_hires_settings_invalid", first.get("msg", "invalid"), loc)
+        _hires_refuse(422, {"error_kind": "dc_hires_settings_invalid", "message": first.get("msg", "invalid"), "field": loc})
     parsed = [body.base]
     for group, model, raw in (("load", HiresLoadSettings, body.load),
                               ("smoothing", SmoothingSettings, body.smoothing)):
@@ -1360,8 +1362,7 @@ def _hires_settings_parse(raw_body: dict):
         except ValidationError as err:
             first = err.errors()[0]
             loc = ".".join(str(p) for p in first.get("loc", ()))
-            _hires_refuse(422, "dc_hires_settings_invalid", f"{group}: {first.get('msg', 'invalid')}",
-                          f"{group}.{loc}" if loc else group)
+            _hires_refuse(422, {"error_kind": "dc_hires_settings_invalid", "message": f"{group}: {first.get('msg', 'invalid')}", "field": f"{group}.{loc}" if loc else group})
     return parsed
 
 
@@ -1398,12 +1399,11 @@ def save_dc_hires_settings(
     try:
         dc_hires_settings.save(proj.directory, load, smoothing, base)
     except dc_hires_settings.SettingsChanged:
-        _hires_refuse(409, "dc_hires_settings_changed",
-                      "The settings were changed since you opened them. Reload them and save again.", "base")
+        _hires_refuse(409, {"error_kind": "dc_hires_settings_changed", "message": "The settings were changed since you opened them. Reload them and save again.", "field": "base"})
     except dc_hires_settings.SettingsUnreadable:
-        _hires_refuse(409, "dc_load_spec_missing", "This project has no data-centre load to set.")
+        _hires_refuse(409, {"error_kind": "dc_load_spec_missing", "message": "This project has no data-centre load to set."})
     except TimeoutError:
-        _hires_refuse(409, "dc_hires_settings_busy", "The project settings are being saved. Try again.")
+        _hires_refuse(409, {"error_kind": "dc_hires_settings_busy", "message": "The project settings are being saved. Try again."})
     from services.solver.load_smoothing_view import project_spec
 
     return dc_hires_settings.settings_view(proj.directory, project_spec(proj.directory))
@@ -1437,8 +1437,7 @@ def run_dc_hires(
     ctx = _smoothing_ctx(proj)
     ramp = connection_ramp(_row(proj, db))
     if ramp is None:
-        _hires_refuse(409, "smoothing_ramp_unknown",
-                      "Set the connection ramp limit in Connection, then generate the load profile.")
+        _hires_refuse(409, {"error_kind": "smoothing_ramp_unknown", "message": "Set the connection ramp limit in Connection, then generate the load profile."})
 
     def take(n, tz):
         unit = v.run_unit(n)
@@ -1446,27 +1445,24 @@ def run_dc_hires(
 
     unit, params, timezone = _quiet_read(ctx, take)
     if unit is None:
-        _hires_refuse(409, "smoothing_no_scheduled_bess",
-                      "Add a load-side battery to smooth the load, then generate the load profile.")
+        _hires_refuse(409, {"error_kind": "smoothing_no_scheduled_bess", "message": "Add a load-side battery to smooth the load, then generate the load profile."})
     spec = v.project_spec(proj.directory)
     if spec is None:
-        _hires_refuse(409, "dc_load_spec_missing", "This project has no data-centre load to generate.")
+        _hires_refuse(409, {"error_kind": "dc_load_spec_missing", "message": "This project has no data-centre load to generate."})
     try:
         with R.single_flight(proj.directory):
             try:
                 load, smoothing, _ = dc_hires_settings.for_run(proj.directory)
             except dc_hires_settings.StoredSettingsInvalid:
-                _hires_refuse(409, "dc_hires_settings_stored_invalid",
-                              "The stored load profile settings are no longer valid. Fix them in Expert, then "
-                              "generate the load profile.")
+                _hires_refuse(409, {"error_kind": "dc_hires_settings_stored_invalid", "message": "The stored load profile settings are no longer valid. Fix them in Expert, then "
+                              "generate the load profile."})
             try:
                 digest = R.generate_and_store(proj.directory, spec, load, smoothing,
                                               ramp_mw_per_min=ramp, timezone=timezone, unit=params)
             except ValueError as err:
-                _hires_refuse(422, "load_profile_unbuildable", f"The load profile cannot be made: {err}")
+                _hires_refuse(422, {"error_kind": "load_profile_unbuildable", "message": f"The load profile cannot be made: {err}"})
     except R.RunInProgress:
-        _hires_refuse(409, "load_profile_run_in_progress",
-                      "The load profile is already being generated. Wait for it to finish.")
+        _hires_refuse(409, {"error_kind": "load_profile_run_in_progress", "message": "The load profile is already being generated. Wait for it to finish."})
     # The run is stored: a read that cannot be made now (a write in flight, the project closed, a newer run)
     # never turns a stored run into a failure. ``view`` is null then, and the card reads the state again.
     try:

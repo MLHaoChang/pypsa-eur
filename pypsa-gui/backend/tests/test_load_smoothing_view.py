@@ -28,7 +28,10 @@ def stored(tmp_path, hires, monkeypatch):  # noqa: F811
 
 def test_no_run_reads_none_and_serves_nothing(tmp_path):
     n = _network()
-    assert V.state_view(tmp_path, n, RAMP, timezone=None) == {"state": "none", "message": V.NONE_WORDS}
+    assert V.state_view(tmp_path, n, RAMP, timezone=None) == {
+        "state": "none",
+        "message": V.NONE_WORDS,
+    }
     for call in (
         lambda: V.window_view(tmp_path, n, 0, RAMP, timezone=None),
         lambda: V.export_csv(tmp_path, n, RAMP, timezone=None),
@@ -185,7 +188,9 @@ def test_the_export_escapes_a_window_label_that_starts_with_equals(stored, monke
     ]
     monkeypatch.setattr(V, "_hires_rows", lambda p: rows)
     labels = {
-        r[1] for r in csv.reader(io.StringIO(V.export_csv(path, n, RAMP, timezone=None))) if r[1]
+        r[1]
+        for r in csv.reader(io.StringIO(V.export_csv(path, n, RAMP, timezone=None)))
+        if r[1]
     }
     assert labels == {
         "'=HYPERLINK()",
@@ -195,9 +200,9 @@ def test_the_export_escapes_a_window_label_that_starts_with_equals(stored, monke
 
 def test_settings_default_is_what_the_run_stored(stored):
     path, n = stored
-    assert V.state_view(path, n, RAMP, timezone=None)["settings"] == SmoothingSettings().model_dump(
-        mode="json"
-    )
+    assert V.state_view(path, n, RAMP, timezone=None)[
+        "settings"
+    ] == SmoothingSettings().model_dump(mode="json")
 
 
 def test_a_ramp_that_still_matches_reads_current_and_echoes_the_ramp_as_run(stored):
@@ -359,7 +364,8 @@ def test_a_non_finite_or_empty_cell_reads_as_null_never_nan(stored):
 
 
 @pytest.mark.parametrize(
-    "change", ["load_setting", "smoothing_setting", "no_settings", "timezone", "unit_picked"]
+    "change",
+    ["load_setting", "smoothing_setting", "no_settings", "timezone", "unit_picked"],
 )
 def test_currency_is_decided_from_the_projects_inputs_not_the_runs_copy(
     stored, monkeypatch, change
@@ -378,8 +384,16 @@ def test_currency_is_decided_from_the_projects_inputs_not_the_runs_copy(
     elif change == "timezone":
         tz = "Europe/Berlin"
     else:  # a second load-side unit sorted first: the run is not the one this unit would get
-        n.add("StorageUnit", "a_first", bus="ac", carrier="battery", p_nom=60.0,
-              max_hours=1.0, efficiency_store=0.9, efficiency_dispatch=0.9)
+        n.add(
+            "StorageUnit",
+            "a_first",
+            bus="ac",
+            carrier="battery",
+            p_nom=60.0,
+            max_hours=1.0,
+            efficiency_store=0.9,
+            efficiency_dispatch=0.9,
+        )
         n.storage_units.loc["a_first", S.bess_roles.COLUMN] = "load_side"
         n.storage_units.sort_index(inplace=True)
     monkeypatch.setattr(V.dc_hires_settings, "project_settings", lambda d: settings)

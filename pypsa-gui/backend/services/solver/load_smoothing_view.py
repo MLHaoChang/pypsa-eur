@@ -89,7 +89,9 @@ def stored_ramp(project_dir) -> float | None:
     return ramp if ramp is not None and math.isfinite(ramp) and ramp > 0 else None
 
 
-def current_manifest(project_dir, n, ramp_mw_per_min: float | None, *, timezone: str | None):
+def current_manifest(
+    project_dir, n, ramp_mw_per_min: float | None, *, timezone: str | None
+):
     """``(state, manifest, reason)``; the manifest only when the state is ``current``. ``ramp_mw_per_min`` is the
     project's connection ramp as the server resolves it (`grid_readiness.connection_ramp`), never the caller's.
     Without one (no readiness ramp row, or none that can be read) the run is never ``current``: it reads
@@ -143,7 +145,9 @@ def _hires_rows(project_dir) -> list[dict]:
     return _hires(project_dir)["windows"]
 
 
-def _unchanged(project_dir, n, ramp_mw_per_min, digest: str, *, timezone: str | None) -> None:
+def _unchanged(
+    project_dir, n, ramp_mw_per_min, digest: str, *, timezone: str | None
+) -> None:
     """The run read from is still the current one: a 06 or 07 run written while a read was under way (the store
     swaps files, it does not lock readers) raises `RunChanged` instead of serving rows of one run beside series
     of another."""
@@ -152,8 +156,12 @@ def _unchanged(project_dir, n, ramp_mw_per_min, digest: str, *, timezone: str | 
         raise RunChanged(digest)
 
 
-def state_view(project_dir, n, ramp_mw_per_min: float | None, *, timezone: str | None) -> dict:
-    state, manifest, reason = current_manifest(project_dir, n, ramp_mw_per_min, timezone=timezone)
+def state_view(
+    project_dir, n, ramp_mw_per_min: float | None, *, timezone: str | None
+) -> dict:
+    state, manifest, reason = current_manifest(
+        project_dir, n, ramp_mw_per_min, timezone=timezone
+    )
     if state == "none":
         return {"state": "none", "message": NONE_WORDS}
     if manifest is None:
@@ -246,8 +254,12 @@ def _rank(v: float | None, size: bool) -> float:
     return -math.inf if v is None else abs(v) if size else v
 
 
-def window_view(project_dir, n, i: int, ramp_mw_per_min: float | None, *, timezone: str | None) -> dict:
-    state, manifest, _ = current_manifest(project_dir, n, ramp_mw_per_min, timezone=timezone)
+def window_view(
+    project_dir, n, i: int, ramp_mw_per_min: float | None, *, timezone: str | None
+) -> dict:
+    state, manifest, _ = current_manifest(
+        project_dir, n, ramp_mw_per_min, timezone=timezone
+    )
     if manifest is None:
         raise RunNotCurrent(state)
     files = manifest["windows"]
@@ -287,10 +299,14 @@ def safe_cell(text: str) -> str:
     return "'" + text if text.startswith(_FORMULA_LEAD) else text
 
 
-def export_csv(project_dir, n, ramp_mw_per_min: float | None, *, timezone: str | None) -> str:
+def export_csv(
+    project_dir, n, ramp_mw_per_min: float | None, *, timezone: str | None
+) -> str:
     """The hourly schedule of a current run: ``snapshot, window, load_mw, bess_mw, poc_mw, ramp_as_run_mw_per_min`` (MW, positive BESS
     power = discharge; the last column echoes the ramp the run was made for). A stale or missing run raises `RunNotCurrent`."""
-    state, manifest, _ = current_manifest(project_dir, n, ramp_mw_per_min, timezone=timezone)
+    state, manifest, _ = current_manifest(
+        project_dir, n, ramp_mw_per_min, timezone=timezone
+    )
     if manifest is None:
         raise RunNotCurrent(state)
     ramp_as_run = manifest["ramp_mw_per_min"]
