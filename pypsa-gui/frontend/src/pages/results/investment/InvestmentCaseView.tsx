@@ -26,7 +26,7 @@ import {
 import { fmtAmount } from './valueFlows'
 import RevenueByStream from './RevenueByStream'
 import CaptureTable from './CaptureTable'
-import PartyNpv from './PartyNpv'
+import { PartyNpvBlock } from './PartyNpv'
 import { ScopeGate } from '../../../components/flowScope/ScopeGate'
 import { Tag } from '../../../components/PageKit'
 import { openPanel } from '../openPanel'
@@ -199,7 +199,7 @@ export function Headlines({ report }: { report: InvestmentCaseReportPayload }) {
         {cf.notes.map(n => <li key={n}>{n}</li>)}
       </ul>
     )}
-    <PartyNpv report={report} />
+    <PartyNpvBlock report={report} />
     {caveats.length > 0 && (
       <div role="note" className="text-warn space-y-0.5" data-testid="ic-baseline-caveat">
         {caveats.map(c => <p key={c}>{c}</p>)}

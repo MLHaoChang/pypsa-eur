@@ -281,7 +281,7 @@ describe('ParticipantsDesigner — review round 1', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save participants' }))
     const board = screen.getByRole('heading', { name: 'Streams between parties' }).parentElement!
     // The refusal opens with the stream's label, never its key.
-    expect(await within(board).findByText('Bill item energy (Energy import): X is not a participant.'))
+    expect(await within(board).findByText('Bill item energy (Energy import): x is not a participant.'))
       .toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Remove Bill item energy (Energy import) split' }))
     expect(screen.queryByTestId('split-row-bill:energy')).toBeNull()

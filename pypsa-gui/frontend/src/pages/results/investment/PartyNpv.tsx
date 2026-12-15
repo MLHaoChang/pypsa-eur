@@ -2,7 +2,11 @@
 // K4): read from the report's participants section (`party_npv`). A party the
 // owner's case cannot value reads "not established" with its reason in
 // words — never 0.
+import { useQuery } from '@tanstack/react-query'
+import { commercialApi } from '../../../api/commercial'
 import type { InvestmentCaseReportPayload } from '../../../api/types'
+import { useUIStore } from '../../../store/uiStore'
+import { nk } from '../../../utils/queryKeys'
 import { Tag } from '../../../components/PageKit'
 import { ISLAND_SOURCE_WORDS } from '../../islandWords'
 import { InputsLink } from '../commercialResults'
@@ -50,7 +54,29 @@ export function partyNpvRows(report: InvestmentCaseReportPayload): PartyNpvRow[]
   })
 }
 
-export default function PartyNpv({ report }: { report: InvestmentCaseReportPayload }) {
+/** A party NPV to whole currency units: the residue of two equal legs
+ *  (about 1e-5) reads as zero, never as a signed fraction of a cent. */
+export function roundedNpv(v: number): number {
+  return Math.round(v) || 0
+}
+
+/** The block as Results mounts it: party names from the stored value-flow
+ *  config (the board's names), ids where a name is not stored. */
+export function PartyNpvBlock({ report }: { report: InvestmentCaseReportPayload }) {
+  const project = useUIStore(s => s.currentProject)
+  const vf = useQuery({ queryKey: nk(project, 'value_flows', 'state'),
+                        queryFn: () => commercialApi.getValueFlows(), retry: false })
+  const names: Record<string, string> = {}
+  for (const p of vf.data?.value_flows?.participants ?? []) {
+    if (p && typeof p.id === 'string' && typeof p.name === 'string' && p.name.trim()) names[p.id] = p.name
+  }
+  return <PartyNpv report={report} names={names} />
+}
+
+export default function PartyNpv({ report, names = {} }: {
+  report: InvestmentCaseReportPayload
+  names?: Record<string, string>
+}) {
   const rows = partyNpvRows(report)
   if (rows.length === 0) return null
   const currency = reportCurrency(report)
@@ -65,16 +91,16 @@ export default function PartyNpv({ report }: { report: InvestmentCaseReportPaylo
       <dl className="grid grid-cols-[max-content_1fr] gap-x-3 gap-y-0.5">
         {typeof owner === 'string' && (
           <div className="contents">
-            <dt className="text-muted">{owner} (owner)</dt>
+            <dt className="text-muted">{names[owner] ?? owner} (owner)</dt>
             <dd className="text-muted">The project NPV above.</dd>
           </div>
         )}
         {rows.map(r => (
           <div key={r.participant} className="contents">
-            <dt className="text-muted">{r.participant}</dt>
+            <dt className="text-muted">{names[r.participant] ?? r.participant}</dt>
             <dd data-testid={`ic-party-npv-${r.participant}`} data-established={r.npv !== null}
                 className={r.npv === null ? 'text-muted' : ''}>
-              {r.npv === null ? partyReasonWords(r.reason) : fmtHeadline('money', r.npv, currency)}
+              {r.npv === null ? partyReasonWords(r.reason) : fmtHeadline('money', roundedNpv(r.npv), currency)}
             </dd>
           </div>
         ))}

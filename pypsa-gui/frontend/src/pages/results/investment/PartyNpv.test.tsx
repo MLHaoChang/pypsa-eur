@@ -31,6 +31,23 @@ describe('PartyNpv (K4)', () => {
     expect(screen.getByTestId('ic-party-npv-tenant').textContent).toMatch(/^-€\u00a0350\u00a0k$/)
   })
 
+  it('reads the residue of two equal legs as zero, never a signed fraction', () => {
+    render(<PartyNpv report={report([{ participant: 'landlord', npv: -0.000106, reason: null }])} />)
+    const cell = screen.getByTestId('ic-party-npv-landlord').textContent ?? ''
+    expect(cell).not.toMatch(/-|0\.0/)
+    expect(cell).toMatch(/^€\u00a00/)
+  })
+
+  it('names each party as the board does, the id where no name is stored', () => {
+    render(<PartyNpv names={{ landlord: 'Landlord Ltd' }} report={report([
+      { participant: 'landlord', npv: 1000, reason: null },
+      { participant: 'tenant', npv: 2000, reason: null },
+    ])} />)
+    const terms = [...document.querySelectorAll('dt')].map(d => d.textContent)
+    expect(terms).toContain('Landlord Ltd')
+    expect(terms).toContain('tenant')
+  })
+
   it('renders nothing for a single-party case or a malformed payload', () => {
     expect(partyNpvRows(report(undefined))).toEqual([])
     expect(partyNpvRows(report([{ npv: 3 }, null]))).toEqual([])
