@@ -355,17 +355,14 @@ def test_template_truncation_is_pinned(dc_network):
     assert all(r["lowest_cut_order"] != f">{fmeca.MAX_ORDER}" for r in p["rows"])
 
 
-def test_rbd_route_serves_the_template_table(client, install_network, dc_network):
-    install_network(dc_network.copy())
-    r = client.get("/api/results/rbd")
-    assert r.status_code == 200, r.text
-    body = r.json()
-    assert body["rows"] and body["rows"][0]["depth"] == 0
-    assert body["critical_bus"]
-    assert body["rows"] == rbd.rbd_table(rbd.template_rbd(dc_network))
+def test_payload_carries_the_rbd_table(dc_network):
+    got = _payload(dc_network)
+    assert got["rbd_rows"] == rbd.rbd_table(rbd.template_rbd(dc_network))
+    assert got["rbd_rows"][0]["depth"] == 0
 
 
-def test_rbd_route_refuses_like_the_fmeca(client, install_network):
+def test_the_rbd_table_refuses_with_the_fmeca(client, install_network):
+    # One refusal, one route: no critical bus is the same 422 for the table.
     import pandas as pd
     import pypsa
 
@@ -374,7 +371,4 @@ def test_rbd_route_refuses_like_the_fmeca(client, install_network):
     n.add("Bus", "b")
     n.add("Load", "l", bus="b", p_set=1.0)
     install_network(n)
-    a = client.get("/api/results/rbd")
-    b = client.get("/api/results/fmeca")
-    assert a.status_code == b.status_code == 422
-    assert a.json() == b.json()
+    assert client.get("/api/results/fmeca").status_code == 422

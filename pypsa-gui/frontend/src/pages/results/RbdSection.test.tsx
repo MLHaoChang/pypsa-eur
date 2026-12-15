@@ -3,24 +3,24 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { AxiosError, AxiosHeaders } from 'axios'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import RbdSection, { noteWords, RBD_HEADERS, sourceWords, type RbdPayload } from './RbdSection'
+import RbdSection, { noteWords, RBD_HEADERS, sourceWords } from './RbdSection'
 import { useUIStore } from '../../store/uiStore'
 import { resultsApi } from '../../api/simulation'
 
 vi.mock('../../api/simulation', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../api/simulation')>()
-  return { ...actual, resultsApi: { ...actual.resultsApi, getRbd: vi.fn() } }
+  return { ...actual, resultsApi: { ...actual.resultsApi, getFmeca: vi.fn() } }
 })
 
-const r = (o: Partial<RbdPayload['rows'][number]>) => ({
+const r = (o: Record<string, unknown>) => ({
   path: 'p', depth: 0, name: 'System', kind: 'series', rule: 'all up', capacity_mw: null,
   availability: 0.9991, unavailability: 0.0009, downtime_h_per_year: 7.9, mttr_hours: null,
   source: '', note: '', ...o,
 })
-const payload = (nc = 2): RbdPayload => ({
-  rows: [r({}), r({ path: 'p/g', depth: 1, name: 'grid_import', kind: 'component',
+const payload = (nc = 2) => ({
+  rbd_rows: 
+[r({}), r({ path: 'p/g', depth: 1, name: 'grid_import', kind: 'component',
     source: 'library (assumed): x', note: 'λ 0.0014 /yr, repair 72 h' })],
-  critical_bus: 'b', critical_peak_mw: 10, system_availability: 0.999,
   not_credited: Array.from({ length: nc }, (_, i) => ({ name: `unit_${i}`, capacity_mw: 1, note: 'no outage data' })),
 })
 
@@ -29,12 +29,12 @@ function renderIt() {
   return render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
     <RbdSection /></QueryClientProvider>)
 }
-beforeEach(() => { vi.mocked(resultsApi.getRbd).mockReset() })
+beforeEach(() => { vi.mocked(resultsApi.getFmeca).mockReset() })
 afterEach(cleanup)
 
 describe('RbdSection', () => {
   it('is collapsed with a counted summary, then opens to the table', async () => {
-    vi.mocked(resultsApi.getRbd).mockResolvedValue(payload() as never)
+    vi.mocked(resultsApi.getFmeca).mockResolvedValue(payload() as never)
     renderIt()
     const head = await screen.findByRole('button', { name: 'Reliability block diagram · 2 blocks · 2 not credited' })
     expect(screen.queryByTestId('rbd-table')).toBeNull()
@@ -48,7 +48,7 @@ describe('RbdSection', () => {
     expect(screen.getByTestId('rbd-follows').textContent).toBe('Blocks follow the network. Change them in Assets >')
   })
   it('folds the not-credited list after five', async () => {
-    vi.mocked(resultsApi.getRbd).mockResolvedValue(payload(7) as never)
+    vi.mocked(resultsApi.getFmeca).mockResolvedValue(payload(7) as never)
     renderIt()
     fireEvent.click(await screen.findByRole('button', { name: /Reliability block diagram/ }))
     const box = screen.getByTestId('rbd-not-credited')
@@ -57,7 +57,7 @@ describe('RbdSection', () => {
     expect(within(box).getAllByRole('listitem')).toHaveLength(7)
   })
   it('names the precondition when the network has no single critical bus', async () => {
-    vi.mocked(resultsApi.getRbd).mockRejectedValue(new AxiosError('x', '422', undefined, undefined,
+    vi.mocked(resultsApi.getFmeca).mockRejectedValue(new AxiosError('x', '422', undefined, undefined,
       { status: 422, data: {}, statusText: '', headers: {}, config: { headers: new AxiosHeaders() } }))
     renderIt()
     fireEvent.click(await screen.findByRole('button', { name: /Reliability block diagram/ }))

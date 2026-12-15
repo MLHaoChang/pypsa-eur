@@ -46,6 +46,9 @@ export interface FmecaPayload {
   capped?: boolean
   max_cut_order: number
   sweep_reference: 'current' | 'stale' | 'unknown' | 'none'
+  /** DC chain 18: the reliability-block diagram's table rows and the units it does not credit. */
+  rbd_rows?: import('./RbdSection').RbdRow[]
+  not_credited?: { name: string; capacity_mw: number | null; note: string }[]
 }
 
 /** The table's headers, in the xlsx's order (UX 40, condition 3). */

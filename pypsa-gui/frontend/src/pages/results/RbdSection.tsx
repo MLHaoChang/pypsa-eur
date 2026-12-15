@@ -12,6 +12,7 @@ import { useUIStore } from '../../store/uiStore'
 import { nk } from '../../utils/queryKeys'
 import { ISLAND_SOURCE_WORDS } from '../islandWords'
 import { assetLabel, sentenceStart } from './investment/financeModel'
+import type { FmecaPayload } from './FmecaSection'
 
 export interface RbdRow {
   path: string; depth: number; name: string; kind: string; rule: string
@@ -19,8 +20,7 @@ export interface RbdRow {
   downtime_h_per_year: number | null; mttr_hours: number | null; source: string; note: string
 }
 export interface RbdPayload {
-  rows: RbdRow[]; critical_bus: string | null; critical_peak_mw: number | null
-  system_availability: number | null
+  rows: RbdRow[]
   not_credited: { name: string; capacity_mw: number | null; note: string }[]
 }
 
@@ -64,11 +64,15 @@ export default function RbdSection() {
   const currentProject = useUIStore(s => s.currentProject)
   const [open, setOpen] = useState(false)
   const [all, setAll] = useState(false)
-  const { data, error, isLoading } = useQuery<RbdPayload>({
-    queryKey: nk(currentProject, 'results', 'rbd'),
-    queryFn: () => resultsApi.getRbd(),
+  // The FMECA payload carries the table (one source, one refusal); the same query the FMECA section reads.
+  const q = useQuery<FmecaPayload>({
+    queryKey: nk(currentProject, 'results', 'fmeca'),
+    queryFn: () => resultsApi.getFmeca(),
     retry: false,
   })
+  const { error, isLoading } = q
+  const data: RbdPayload | undefined = q.data
+    ? { rows: q.data.rbd_rows ?? [], not_credited: q.data.not_credited ?? [] } : undefined
   const refused = isAxiosError(error) && error.response?.status === 422
   const rows = data?.rows ?? []
   const tree = rows.filter(r => r.kind !== 'not credited')
