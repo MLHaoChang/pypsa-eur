@@ -767,6 +767,12 @@ export function AssetNode({ id, data, selected }: NodeProps) {
     const amount = d.sizing.unit === 'MWh' && d.cls === 'StorageUnit' ? ov.capacity * (d.maxHours ?? 0) : ov.capacity
     figure = formatSizing({ amount, unit: d.sizing.unit })
   }
+  // A battery sized in MWh also says its rated power, so MW and MWh read together; with no
+  // hours rating the power is unknown and nothing is added (never a dash).
+  if (d.cls === 'StorageUnit' && d.sizing?.unit === 'MWh' && (d.maxHours ?? 0) > 0) {
+    const mwh = ov?.capacity != null && Number.isFinite(ov.capacity) ? ov.capacity * d.maxHours! : d.sizing.amount
+    figure = `${figure} · ${formatSizing({ amount: mwh / d.maxHours!, unit: 'MW' })}`
+  }
 
   return (
     <div

@@ -38,7 +38,7 @@ describe('AssetNode', () => {
   it('shows the name, the sizing figure and the type as its tooltip', () => {
     const { container, getByText } = renderNode(BESS)
     getByText('BESS')
-    expect(container.querySelector('[data-testid="asset-figure"]')?.textContent).toBe('40 MWh')
+    expect(container.querySelector('[data-testid="asset-figure"]')?.textContent).toBe('40 MWh · 10 MW')
     expect(container.querySelector('[data-asset-node]')?.getAttribute('title')).toContain('Battery storage')
     expect(container.querySelector('svg')).not.toBeNull()   // the type icon
   })
@@ -49,7 +49,7 @@ describe('AssetNode', () => {
     }))
     getByText('▼ 2.5 MW')                      // charging
     getByText('SoC 75 %')
-    expect(container.querySelector('[data-testid="asset-figure"]')?.textContent).toBe('60 MWh')   // 15 MW × 4 h
+    expect(container.querySelector('[data-testid="asset-figure"]')?.textContent).toBe('60 MWh · 15 MW')   // 15 MW × 4 h
   })
 
   it('a generator injects (▲); a load consumes (▼)', () => {
