@@ -3,7 +3,7 @@
 
 # Study chain: a stage stepper at the head of §10 Results
 
-Status: ready-for-agent
+Status: in-progress (PR #2733; real-chain shots in 17b)
 Blocked by: 01
 Type: enhancement
 Model: Sonnet. Review: UX + GK B.
@@ -17,12 +17,12 @@ The study chain has no view: stage records exist only in the API (`GET /study-ch
 
 ## Acceptance criteria
 
-- [ ] On a project with a study chain, Guided and Expert §10 open with one stepper of the eight stages, in the record's order, each with its state in ResultState words (not run yet, done, out of date) and the reason a stage is out of date.
-- [ ] Each done stage links to its result in the existing Results tab (`showResultsTab` with request-then-scroll); a stage with no view yet says so in plain words, with no link (UX (af)).
-- [ ] The stepper shows "Study basis: Set in Scenarios & optimisation ›" and no basis editor.
-- [ ] Stage names come from one word map shared with the harness workflow `dc-study-chain` (see 10).
-- [ ] A project without a chain shows no stepper.
-- [ ] Shots on the staged template after a chain run (01), Guided and Expert, light and dark.
+- [x] On a project with a study chain, Guided and Expert §10 open with one stepper of the eight stages, in the record's order, each with its state in ResultState words (not run yet, done, out of date) and the reason a stage is out of date.
+- [x] Each done stage links to its result in the existing Results tab (`showResultsTab` with request-then-scroll); a stage with no view yet says so in plain words, with no link (UX (af)).
+- [x] The stepper shows "Study basis: Set in Scenarios & optimisation ›" and no basis editor.
+- [x] Stage names come from one word map shared with the harness workflow `dc-study-chain` (see 10).
+- [x] A project without a chain shows no stepper.
+- [ ] Shots on the staged template after a chain run (01), Guided and Expert, light and dark. PR #2733 carries shots of the stepper on a mocked chain response (`shots-17/`); the real-chain shots are [17b](17b-stepper-real-chain-shots.md).
 
 ## Likely files
 
