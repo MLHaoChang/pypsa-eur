@@ -77,24 +77,6 @@
           }
         },
         {
-          "name": "Staff",
-          "kind": "opex",
-          "category": "staff",
-          "unit": "kW_month",
-          "quantity_source": "linked:contracted_it_kw@1",
-          "escalation": "opex",
-          "note": "Per kW of contracted IT per month. No sourced default: enter the price."
-        },
-        {
-          "name": "Network and bandwidth",
-          "kind": "opex",
-          "category": "network",
-          "unit": "kW_month",
-          "quantity_source": "linked:contracted_it_kw@1",
-          "escalation": "opex",
-          "note": "Per kW of contracted IT per month. No sourced default: enter the price."
-        },
-        {
           "name": "Maintenance (non-energy)",
           "kind": "opex",
           "category": "maintenance",
@@ -289,5 +271,42 @@
       ]
     }
   },
-  "offered": []
+  "offered": [
+    {
+      "label": "Staff",
+      "units": [
+        "kW_month"
+      ],
+      "sources": [
+        "linked:contracted_it_kw@1"
+      ],
+      "line": {
+        "name": "Staff",
+        "kind": "opex",
+        "category": "staff",
+        "unit": "kW_month",
+        "quantity_source": "linked:contracted_it_kw@1",
+        "escalation": "opex",
+        "note": "Per kW of contracted IT per month. No public per-kW source, so the preset leaves it out: add it and enter your price."
+      }
+    },
+    {
+      "label": "Network and bandwidth",
+      "units": [
+        "kW_month"
+      ],
+      "sources": [
+        "linked:contracted_it_kw@1"
+      ],
+      "line": {
+        "name": "Network and bandwidth",
+        "kind": "opex",
+        "category": "network",
+        "unit": "kW_month",
+        "quantity_source": "linked:contracted_it_kw@1",
+        "escalation": "opex",
+        "note": "Per kW of contracted IT per month. No public per-kW source, so the preset leaves it out: add it and enter your price."
+      }
+    }
+  ]
 }

@@ -111,19 +111,22 @@ async function openResultsTab(ctx, group, label) {
 
 /** DEMO values for the business-case journey only (owner decision DCBC-REV-PRICE-1): illustrative, never a
  *  preset, fixture or template value. The revenue price is the one cell a user types: the preset fills every cost
- *  cell (coherence 19b), and the journey asserts each one before it types anything. */
+ *  cell it carries (coherence 19b), and the journey asserts each one before it types anything. */
 const DEMO = {
   revenue: { 'GPU-hours': 2.75 },  // DEMO price per GPU-hour, inside the preset's public hint range
 }
 
 /** The cost cells the GPU-cloud preset fills (coherence 19b, GK B (96) C9), each with its own locator: the two
- *  quantities linked to the site's IT load, and the prices from the defaults pack. */
+ *  quantities linked to the site's IT load, and the prices from the defaults pack. Staff and Network and
+ *  bandwidth have no public per-kW price, so the preset leaves them out as rows to add (owner decision
+ *  DCCOH19B-Q7-1): their price cells must not be there. */
 const FILLED = {
   linked: {
     'Quantity from, Facility, shell and M&E': 'linked:it_mw_added@1',
     'Quantity from, IT hardware': 'linked:gpus_added@1',
   },
   priced: { 'Price, IT hardware': 35402 },
+  absent: ['Price, Staff', 'Price, Network and bandwidth'],
 }
 
 /** The investment case from Results > Commercial & finance, then the business case: apply the GPU-cloud preset,
@@ -156,6 +159,9 @@ async function investmentAndBusinessCase(ctx) {
     for (const [label, price] of Object.entries(FILLED.priced)) {
       const v = Number((await page.getByLabel(label, { exact: true }).inputValue()).replace(/[^\d.]/g, ''))
       assert.equal(v, price, `${label}: not the pack price`)
+    }
+    for (const label of FILLED.absent) {
+      assert.equal(await page.getByLabel(label, { exact: true }).count(), 0, `${label}: the preset added it`)
     }
     for (const [line, price] of Object.entries(DEMO.revenue)) await page.getByLabel(`Price, ${line}`).fill(String(price))
     await page.getByRole('button', { name: 'Save the lines' }).click()

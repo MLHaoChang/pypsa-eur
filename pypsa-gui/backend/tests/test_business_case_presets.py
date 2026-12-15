@@ -58,7 +58,8 @@ def _all_lines():
 
 def test_every_preset_and_offered_row_validates_under_02():
     rows = list(_all_lines())
-    assert len(rows) == 2 * 18 + 10
+    # gpu_cloud 7 lines (Staff and Network are offered rows, DCCOH19B-Q7-1), colocation 9.
+    assert len(rows) == 2 * (7 + 9) + 10
     for where, ln in rows:
         assert LineItem.model_validate(ln.model_dump()) == ln, where
 
@@ -157,7 +158,8 @@ def test_the_dc_rows_are_spec_6_2():
     assert (it.category, it.life_years, it.price) == ("it_hardware", 5.0, 35402.0)
     assert (it.unit, it.quantity_source) == ("unit", "linked:gpus_added@1")
     assert not any(ln.category == "it_hardware" for ln in c.lines)
-    shares = {ln.category: (ln.quantity_source, ln.quantity) for ln in g.lines[5:]}
+    assert not {"staff", "network"} & {ln.category for ln in g.lines}  # Q7-1
+    shares = {ln.category: (ln.quantity_source, ln.quantity) for ln in g.lines[3:]}
     assert shares == {
         "maintenance": ("share_of:capex/facility", 0.015),
         "insurance": ("share_of:capex", 0.005),

@@ -75,6 +75,24 @@ def _assert_cells(cfg: dict) -> None:
     assert a["source"].startswith("assumed; Exxact Corporation")
     # The Facility price is the pack's as before, now stamped with the new pack.
     assert fac["price"] == 9469000.0 and fac["assumed"]["price"]["pack"] == STAMP
+    # Staff and Network and bandwidth have no public per-kW source, so the preset
+    # leaves them out and offers them as rows to add (owner decision DCCOH19B-Q7-1).
+    assert not {"Staff", "Network and bandwidth"} & set(lines)
+
+
+@pytest.mark.parametrize("template_id", ["eh_datacenter", "eh_datacenter_staged"])
+def test_q7_staff_and_network_are_offered_rows_without_a_price(template_id):
+    from services.business_case import presets
+
+    labels = ["Staff", "Network and bandwidth"]
+    assert set(labels) <= set(presets.offered_labels(template_id))
+    lines = presets.offered_case(template_id, labels, currency="EUR").lines
+    assert [
+        (ln.name, ln.kind, ln.unit, ln.quantity_source, ln.price) for ln in lines
+    ] == [
+        ("Staff", "opex", "kW_month", "linked:contracted_it_kw@1", None),
+        ("Network and bandwidth", "opex", "kW_month", "linked:contracted_it_kw@1", None),
+    ]
 
 
 @pytest.fixture
@@ -119,16 +137,23 @@ def test_c9_a_fresh_dc_hub_runs_on_the_gpu_hours_price_alone(
     # (`eh_templates._dc_finance`); the IC build needs the solve route's value flows,
     # which this fixture does not run. The preset, options and business-case routes
     # below are the real ones; the full-mode journey runs the whole chain.
+    from project_templates.eh_templates import TAX_DEFAULT
     from tests.fixtures.investment_case.sam import sam_case as S
+
+    # The hub's own tax pack (`eh_templates.TAX_DEFAULT`), with the fixture's PV on
+    # the class the hub gives solar (AfA 20 years) and no debt (the s2 sculpted loan
+    # does not establish on this case), so the post-tax project NPV establishes.
+    over = {**TAX_DEFAULT, "depreciation_class_by_asset": {"pv": "afa_20"}, "debt": []}
 
     def eur_case():
         case = S.to_finance_case("s2")
         return dataclasses.replace(
-            case, inputs=case.inputs.model_copy(update={"currency": "EUR"})
+            case,
+            inputs=case.inputs.model_copy(update={"currency": "EUR", **over}),
         )
 
     _fake_build(monkeypatch, case_fn=eur_case)
-    fin = {**_s2_inputs(), "currency": "EUR"}
+    fin = {**_s2_inputs(), "currency": "EUR", **over}
     assert _put_fin(client, fin).status_code == 200
     r = client.post(IC_URL, json={})
     assert r.status_code == 200, r.text

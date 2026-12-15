@@ -3,9 +3,9 @@
 
 # 19b The data-centre preset leaves five cost cells empty
 
-Status: ready-for-agent
+Status: done
 Blocked by: none
-Owner decisions: DCBC-REV-PRICE-1 (the user types only the revenue prices), DCBC-SCOPE-1; COH19-SPLIT-1 (split out of 19; 19 stays open until this lands).
+Owner decisions: DCBC-REV-PRICE-1 (the user types only the revenue prices), DCBC-SCOPE-1; COH19-SPLIT-1 (split out of 19; 19 stays open until this lands); DCCOH19B-Q7-1 (Staff and Network and bandwidth leave the GPU-cloud preset and stay offered rows: no public per-kW source).
 Source: issue 19 AC3, split off after #2634 (2026-12-12).
 
 ## Problem
@@ -52,3 +52,6 @@ A user who applies the preset therefore sees "Fix the N refusals above to run" u
 - C10. Mutants: list the survivors of `mutants.py` on `linked_outputs.py` and `presets.py`. Add hand mutants on each new guard (clip, base period, kW per GPU refusal, unit check). Every added line is killed (UNPINNED-FIX-IS-NOT-OK-1).
 
 Slicing: one GK B PR.
+
+**Builder (DC COH 19b (2), 2026-12-15).** Owner answer to Q7 (DCCOH19B-Q7-1): option 1. Staff and Network and bandwidth leave `gpu_cloud`'s default lines and are the preset file's offered rows, so AC2's "three prices" become one pack price (IT hardware) plus two rows the user adds with their own price. AC4 holds: `test_c9_a_fresh_dc_hub_runs_on_the_gpu_hours_price_alone` reaches a finite project NPV through the real routes. Its fixture finance takes the hub's own tax pack and no debt, because the s2 fixture's sculpted loan does not establish on this case. The journey asserts both price cells are absent.
+
