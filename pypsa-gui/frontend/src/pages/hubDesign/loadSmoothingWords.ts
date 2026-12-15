@@ -1,4 +1,5 @@
 /** Words and figures for the step-2 load card (study-chain 09). Public grid-code and generic engineering terms only. */
+import { ownerWord } from '../../catalogue/fieldWords'
 import type { DcLoadSmoothing, SmoothingRequirement } from '../../api/campusElectrical'
 
 export type CurrentSmoothing = Extract<DcLoadSmoothing, { state: 'current' }>
@@ -61,10 +62,11 @@ const FILTER_WORDS: Record<string, string> = { lowpass: 'Low-pass', band: 'Band-
 export const isAssumedSource = (source: string) => source.toLowerCase().startsWith('assumed')
 
 /** The settings Expert lists, in the order the run's controller reads them. */
-export const SETTING_LABELS: Record<string, string> = {
+export const SETTING_LABELS: Record<string, string | null> = {
   filter: 'Filter', cutoff_hz: 'Filter cut-off (Hz)', band_low_hz: 'Band low edge (Hz)',
   band_high_hz: 'Band high edge (Hz)', recovery_s: 'SOC recovery time (s)',
-  efficiency_store: 'Charge efficiency', efficiency_dispatch: 'Discharge efficiency',
+  // The unit's own terms take the catalogue's name for them (null: read from the catalogue).
+  efficiency_store: null, efficiency_dispatch: null,
   soc_min_pu: 'SOC minimum (p.u.)', soc_max_pu: 'SOC maximum (p.u.)',
 }
 
@@ -73,7 +75,8 @@ const HIRES_LABELS: Record<string, string> = {
 }
 
 export function settingRows(run: CurrentSmoothing): { key: string; label: string; value: string }[] {
-  const out = Object.entries(SETTING_LABELS).map(([key, label]) => {
+  const out = Object.entries(SETTING_LABELS).map(([key, own]) => {
+    const label = own ?? ownerWord(key, 'StorageUnit') ?? key
     const v = run.settings[key]
     return { key, label, value: v == null ? 'from the unit' : typeof v === 'number' ? num(v, 4) : (FILTER_WORDS[String(v)] ?? String(v)) }
   })

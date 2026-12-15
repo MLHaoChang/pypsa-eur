@@ -126,7 +126,7 @@ describe('a current run', () => {
     expect(screen.getByTestId('load-smoothing-row-nameplate_mwh')).toBeTruthy()
     expect(within(screen.getByTestId('load-smoothing-windows')).getAllByRole('button')).toHaveLength(4)
     const settings = screen.getByTestId('load-smoothing-settings').textContent ?? ''
-    for (const w of ['Filter', 'Low-pass', 'Seed', 'Resolution (s)', 'Connection ramp limit (MW/min)', 'from the unit']) expect(settings).toContain(w)
+    for (const w of ['Filter', 'Low-pass', 'Seed', 'Resolution (s)', 'Charging efficiency', 'Connection ramp limit (MW/min)', 'from the unit']) expect(settings).toContain(w)
     expect(screen.getByText(DOWNLOAD_SCHEDULE)).toBeTruthy()
     expect(screen.getByText(DOWNLOAD_SERIES)).toBeTruthy()
   })
