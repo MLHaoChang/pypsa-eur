@@ -293,7 +293,11 @@ def test_the_fmeca_is_the_routes_with_its_rows_capped(rbd_network):
     extra = {"rows_total", "rows_shown", "spof_total", "truncation", "workbook_url"}
     assert _canon(
         {k: v for k, v in got.items() if k not in extra | {"rows"}}
-    ) == _canon({k: v for k, v in route.items() if k != "rows"})
+    ) == _canon({k: v for k, v in route.items() if k not in ("rows", "rbd_rows")})
+    # DC chain 18: the RBD table belongs to the Expert view; chat never gets it,
+    # however many rows it has (more than the worksheet cap here).
+    assert len(route["rbd_rows"]) > 2
+    assert "rbd_rows" not in got
 
 
 def test_every_row_shown_names_no_truncation(rbd_network):
@@ -400,7 +404,9 @@ def test_the_whole_fmeca_is_the_routes_byte_for_byte(rbd_network):
     got = _result(rbd_network, "get_fmeca", {"top": 50})
     assert len(route["rows"]) <= 50 and len(route["spofs"]) <= 50
     extra = {"rows_total", "rows_shown", "spof_total", "truncation", "workbook_url"}
-    assert _canon({k: v for k, v in got.items() if k not in extra}) == _canon(route)
+    assert _canon({k: v for k, v in got.items() if k not in extra}) == _canon(
+        {k: v for k, v in route.items() if k != "rbd_rows"}
+    )
 
 
 # --- guards the mutant run (A8) found untested --------------------------------

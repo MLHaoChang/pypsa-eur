@@ -18,6 +18,7 @@ import { assetLabel, sentenceStart } from './investment/financeModel'
 import { downloadBlob } from './shared'
 import { CRITICALITY_PER_YEAR_LABEL } from './fmea'
 import { RamSummary } from './RamSummary'
+import RbdSection from './RbdSection'
 
 export interface FmecaRow {
   mode_id: string
@@ -45,6 +46,9 @@ export interface FmecaPayload {
   capped?: boolean
   max_cut_order: number
   sweep_reference: 'current' | 'stale' | 'unknown' | 'none'
+  /** DC chain 18: the reliability-block diagram's table rows and the units it does not credit. */
+  rbd_rows?: import('./RbdSection').RbdRow[]
+  not_credited?: { name: string; capacity_mw: number | null; note: string }[]
 }
 
 /** The table's headers, in the xlsx's order (UX 40, condition 3). */
@@ -250,6 +254,7 @@ export default function FmecaSection() {
       </div>
       {!isLoading && !error && <RamSummary spofCount={rows.filter(r => r.spof).length} />}
       {body}
+      {!guided && <RbdSection />}
     </section>
   )
 }

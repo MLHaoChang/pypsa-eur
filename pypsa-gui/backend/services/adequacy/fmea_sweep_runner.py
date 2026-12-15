@@ -290,6 +290,8 @@ def build_fmeca_payload(n, cfg, *, sweep_record: dict | None) -> dict:
         "capped": table["capped"],
         "sweep_reference": sweep_state,
         "not_credited": [dict(nc) for nc in model.not_credited],
+        # DC chain 18: the Expert RBD table, from the same model and the same refusal.
+        "rbd_rows": rbd.rbd_table(model),
         "assumptions": [] if priced else [voll_missing_row()],
     }
 
