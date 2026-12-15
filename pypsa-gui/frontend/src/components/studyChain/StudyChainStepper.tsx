@@ -10,6 +10,9 @@ import { studyStagesApi, studyStagesKey, type StageRow } from '../../api/studyCh
 
 type Mode = 'guided' | 'expert'
 
+/** Not a Results tab: the marker for the Control chapter's card (`hub-chapter-control`). */
+export const CONTROL_CHAPTER = 'control-chapter'
+
 /** The Results tab that shows each stage's result, per mode. A stage not listed has no link: the
  *  inputs and the time base are read in their own sections, so they show their state only. In
  *  Guided the dynamics result is the Control chapter's (the island view); Expert's is Grid-forming. */
@@ -19,7 +22,8 @@ export const STAGE_VIEW: Record<Mode, Record<string, { tab: string, label: strin
     ram: { tab: 'adequacy', label: 'Adequacy' },
     planning: { tab: 'capex', label: 'Capacity expansion' },
     dispatch: { tab: 'dispatch', label: 'Dispatch' },
-    dynamics: { tab: 'island', label: 'Island & ride-through' },
+    // Guided's dynamics result is the Control chapter on this page: scrolled to in place (CONTROL_CHAPTER).
+    dynamics: { tab: CONTROL_CHAPTER, label: 'Control' },
     report: { tab: 'reports', label: 'Reports' },
   },
   expert: {
@@ -38,6 +42,9 @@ export const BASIS_HOME: Record<Mode, string> = { guided: 'Goal', expert: 'Scena
 const PILL: Partial<Record<StageRow['status'], NonValueState>> = {
   not_run: 'not_run', running: 'running', out_of_date: 'stale', unreadable: 'unavailable',
 }
+
+/** The one sentence for a stage whose stored record cannot be read (never the backend's clause). */
+export const UNREADABLE_SENTENCE = 'Its stored result could not be read.'
 
 /** One cause of "out of date" as a clause; `label` names a stage. */
 export function becauseWords(code: string, label: (stage: string) => string): string {
@@ -71,8 +78,11 @@ function StagePill({ row }: { row: StageRow }) {
 /** The sentence under a stage that is out of date, failed or unreadable. */
 function stageNote(row: StageRow, label: (s: string) => string): string | null {
   if (row.status === 'out_of_date') return outOfDateSentence(row, label)
-  if (row.status === 'failed' && row.attempt?.reason) return `Failed: ${row.attempt.reason}`
-  if (row.status === 'unreadable' && row.problem) return row.problem
+  if (row.status === 'failed' && row.attempt?.reason) {
+    const r = row.attempt.reason.trim()
+    return `Failed: ${r}${/[.!?]$/.test(r) ? '' : '.'}`
+  }
+  if (row.status === 'unreadable') return UNREADABLE_SENTENCE
   return null
 }
 
@@ -110,8 +120,10 @@ export default function StudyChainStepper() {
               )}
               {row.status === 'done' && view && (
                 <button type="button" data-testid={`stage-${row.stage}-link`}
-                  onClick={() => showResultsTab(view.tab, { from: mode === 'expert' ? 'Study chain' : 'Results' })}
-                  className="text-accent hover:underline">{view.label} ›</button>
+                  onClick={() => view.tab === CONTROL_CHAPTER
+                    ? document.querySelector('[data-testid="hub-chapter-control"]')?.scrollIntoView({ block: 'start' })
+                    : showResultsTab(view.tab, { from: mode === 'expert' ? 'Study chain' : 'Results' })}
+                  className="text-link underline underline-offset-2">{view.label} ›</button>
               )}
             </li>
           )
@@ -119,7 +131,7 @@ export default function StudyChainStepper() {
       </ol>
       <p className="mt-1 text-[11px] text-muted" data-testid="study-chain-basis">
         Study basis:{' '}
-        <button type="button" onClick={openBasis} className="text-accent hover:underline">
+        <button type="button" onClick={openBasis} className="text-link underline underline-offset-2">
           Set in {BASIS_HOME[mode]} ›
         </button>
       </p>

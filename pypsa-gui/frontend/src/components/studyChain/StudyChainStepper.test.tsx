@@ -54,23 +54,36 @@ describe('StudyChainStepper', () => {
 
   it('pins the link map per mode', () => {
     expect(Object.fromEntries(Object.entries(STAGE_VIEW.guided).map(([k, v]) => [k, v.tab]))).toEqual({
-      load: 'loadshape', ram: 'adequacy', planning: 'capex', dispatch: 'dispatch', dynamics: 'island', report: 'reports',
+      load: 'loadshape', ram: 'adequacy', planning: 'capex', dispatch: 'dispatch', dynamics: 'control-chapter', report: 'reports',
     })
     expect(STAGE_VIEW.expert.dynamics.tab).toBe('grid_forming')
     expect(Object.keys(STAGE_VIEW.expert)).toEqual(Object.keys(STAGE_VIEW.guided))
   })
 
-  it('a Guided link names the Results card on the Back pill', async () => {
+  it('Guided dynamics scrolls to the Control chapter in place', async () => {
+    const el = document.createElement('div')
+    el.setAttribute('data-testid', 'hub-chapter-control')
+    el.scrollIntoView = vi.fn()
+    document.body.appendChild(el)
     mount(chain({ dynamics: 'done' }))
     fireEvent.click(await screen.findByTestId('stage-dynamics-link'))
-    expect(nav.showResultsTab).toHaveBeenCalledWith('island', { from: 'Results' })
+    expect(nav.showResultsTab).not.toHaveBeenCalled()
+    expect(el.scrollIntoView).toHaveBeenCalled()
+    el.remove()
   })
 
   it('says why a stage failed', async () => {
     const c = chain({ load: 'failed' })
     c.stages[1].attempt = { status: 'failed', reason: 'the solver did not converge' }
     mount(c)
-    expect((await screen.findByTestId('stage-load-why')).textContent).toBe('Failed: the solver did not converge')
+    expect((await screen.findByTestId('stage-load-why')).textContent).toBe('Failed: the solver did not converge.')
+  })
+
+  it('an unreadable stage gets the one fixed sentence', async () => {
+    const c = chain({ load: 'unreadable' })
+    c.stages[1].problem = 'the stored record does not fit the stage-record schema'
+    mount(c)
+    expect((await screen.findByTestId('stage-load-why')).textContent).toBe('Its stored result could not be read.')
   })
 
   it('points to the study basis as each mode titles its home, with no editor', async () => {
