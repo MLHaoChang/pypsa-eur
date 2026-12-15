@@ -308,6 +308,34 @@ def _resolve_owner(vf, owner: str | None) -> tuple[str, list[tuple[str, str]]]:
     return P.canonical_party(owner, vf), assets
 
 
+def _party_scope(ledger, vf, owner: str) -> tuple[tuple[str, str | None], ...]:
+    """K4, with board splits only: for each participant other than `owner`,
+    None when every ledger
+    line of it runs with the owner and is established (so the owner case's
+    cash with it, negated, is its whole cash), else the reason:
+    `party_has_no_lines`, `party_lines_outside_owner_case` (a line with any
+    other party, or with an unnamed one), `party_amount_unknown`."""
+    if not vf.splits:
+        return ()                               # a single-owner view, as before K4
+    out: list[tuple[str, str | None]] = []
+    every = [ln for lines in ledger.periods.values() for ln in lines]
+    for part in vf.participants:
+        if same_party(part.id, owner):
+            continue
+        mine = [ln for ln in every if same_party(ln.payer, part.id) or same_party(ln.payee, part.id)]
+        if not mine:
+            reason = "party_has_no_lines"
+        elif any(not same_party(ln.payee if same_party(ln.payer, part.id) else ln.payer, owner)
+                 for ln in mine):
+            reason = "party_lines_outside_owner_case"
+        elif any(ln.amount is None for ln in mine):
+            reason = "party_amount_unknown"
+        else:
+            reason = None
+        out.append((part.id, reason))
+    return tuple(out)
+
+
 # ── C3: the annual check ─────────────────────────────────────────────────────
 
 def _period_year_and_hours(n, p) -> tuple[int, float, int]:
@@ -980,6 +1008,36 @@ def _c5_pair(g: str, s: float | None, share: float | None, k: str, base_year: in
                          **common))
 
 
+def _split_c5_pairs(g: str, share: float | None, actual: list[TemplateLine],
+                    cf: list[TemplateLine], vf, site: str, s_items: set[str], k: str,
+                    base_year: int) -> list[TemplateLine]:
+    """K4: the split parties' part of `g`'s C5 bill effect. As `g` degrades,
+    the bill the owner (the site) pays rises, and so does each party's
+    recharge of it: per party q, S_q = Σ over the S items split to q of q's
+    share × (counterfactual − actual) item cost; a pair −S_q·g degrading and
+    +S_q·g not (counterparty q), netting +S_q·g·(1 − f_k) to the owner. An
+    item with no actual line costs 0 (the ledger drops zero legs, keeps
+    None)."""
+    act = {ln.key: ln.amount for ln in actual}
+    cfv = {ln.key: ln.amount for ln in cf}
+    s_q: dict[str, float | None] = {}
+    for item in sorted(s_items):
+        for q, q_share in _split_recharges(vf, item, site):
+            a, c = act.get(f"bill:{item}", 0.0), cfv.get(f"bill:{item}")
+            prev = s_q.get(q, 0.0)
+            # Owner-signed lines: (actual − counterfactual) = cf cost − actual cost.
+            s_q[q] = None if None in (prev, a, c) else prev + q_share * (a - c)
+    out: list[TemplateLine] = []
+    for q, sv in sorted(s_q.items()):
+        v = None if (sv is None or share is None) else sv * share
+        common = dict(stream="energy_import", esc_class="tariff", source=DEGRADATION_SOURCE,
+                      source_id=g, period=k, money_year=base_year, counterparty=q)
+        out += [TemplateLine(key=f"split_degradation:{g}:{q}", amount=None if v is None else -v,
+                             degrades_with=g, **common),
+                TemplateLine(key=f"split_degradation_base:{g}:{q}", amount=v, **common)]
+    return out
+
+
 def _cf_none(key: str, flag: str, k: str, base_year: int) -> TemplateLine:
     return TemplateLine(key=key, stream="other", amount=None, esc_class="tariff",
                         source="counterfactual", source_id=flag, period=k, money_year=base_year)
@@ -1113,6 +1171,31 @@ def _price_co2(templates: list, counterfactual: list, co2, cod_year: int, flags:
         return out
 
     return split(list(templates)), split(list(counterfactual))
+
+
+def _split_recharges(vf, item_id: str, site: str) -> list[tuple[str, float]]:
+    """(party, share) of each non-site party the split of bill item
+    `item_id` names (`bill:<item>` over `bill`, as the ledger reads it)."""
+    sp = P._split_for(vf, P._Source("bill", item_id, "", []))
+    if sp is None:
+        return []
+    return [(q, v) for q, v in sorted(sp.shares.items(), key=lambda x: x[0].strip().casefold())
+            if not same_party(q, site) and v != 0]
+
+
+def _split_counterfactual(vf, site: str, item_id: str, stream: str, v: float | None,
+                          k: str, base_year: int) -> list[TemplateLine]:
+    """K4: the counterfactual recharges of bill item `item_id`
+    (counterfactual cost `v`, + the site pays): each split party's share of
+    `v`, paid to the site (the owner here), keyed as the ledger keys its
+    actual recharge so the engine nets the two. Built from the split itself,
+    so an item the actual bill takes to 0 (no actual line) still has its
+    counterfactual recharge; None when `v` is."""
+    return [TemplateLine(key=f"split:bill:{item_id}:{q}", stream=stream,
+                         amount=None if v is None else share * v, esc_class=_esc(stream),
+                         tariff_item=item_id, counterparty=q, source="split",
+                         source_id=f"bill:{item_id}:{q}", period=k, money_year=base_year)
+            for q, share in _split_recharges(vf, item_id, site)]
 
 
 def _counterfactual(n, cfg, parsed, sides, inputs, vf, ledger_accs: dict[str, dict[str, _Acc]],
@@ -1319,6 +1402,11 @@ def _counterfactual(n, cfg, parsed, sides, inputs, vf, ledger_accs: dict[str, di
                     key=f"bill:{item_id}", stream=stream, amount=None if v is None else -v,
                     esc_class=_esc(stream), tariff_item=item_id, counterparty=payees[item_id],
                     source="bill", source_id=item_id, period=k, money_year=base_year))
+                # K4: each party's share of the item the site would still pay
+                # (the owner is the site party here), keyed like its actual
+                # recharge so the engine nets the two.
+                lines += _split_counterfactual(vf, inputs.site_party, item_id, stream, v,
+                                               k, base_year)
                 # S counts the items billed per kWh on the import volume (plan
                 # C5; review B7: levies and certificates too, by volume basis).
                 if item_id in s_items:
@@ -1372,7 +1460,8 @@ def _counterfactual(n, cfg, parsed, sides, inputs, vf, ledger_accs: dict[str, di
                      if a.source == "asset" and not _is_commodity(a)
                      and _asset_of(a) not in owned and _asset_of(a) not in replaced}
         for ln in templates_actual[k]:
-            if ln.source == "connection":
+            if ln.source == "connection" or (ln.source == "split"
+                                             and str(ln.source_id).startswith("connection:")):
                 lines.append(ln)
                 hash_connection.setdefault(k, []).append([ln.key, ln.amount])
             elif ln.source == "asset" and ln.key in not_owned:
@@ -2656,6 +2745,9 @@ def _build_finance_case(n, cfg, fin, *, result_df, lost_load=None,
                     continue
                 share = None if st is None else gen[g] / st
                 lines += _c5_pair(g, avoided[k], share, k, base_year, flags)
+                lines += _split_c5_pairs(g, share, actual[k], cf_lines.get(k, []), vf,
+                                         inputs.site_party, _s_items(parsed.import_tariff),
+                                         k, base_year)
                 flags += ["degradation_bill_first_order", "degradation_bill_volume_items_only"]
         f = factors[k]
         monthly: dict[str, float | None] = {}
@@ -2733,7 +2825,8 @@ def _build_finance_case(n, cfg, fin, *, result_df, lost_load=None,
                        counterfactual=tuple(counterfactual), lp_basis=lp,
                        counterfactual_hash=cf_hash, conservation_ok=conservation.ok,
                        extra_assets=extras, asset_cod=asset_cod,
-                       product_shortfall=shortfall)
+                       product_shortfall=shortfall,
+                       party_scope=_party_scope(ledger, vf, owner))
     # DC chain 45: each cycling battery's fading part takes the life its
     # dispatch's cycling gives it, before any reader schedules a re-buy.
     if degradation is None:
@@ -2785,6 +2878,10 @@ def _canon(o):
             # DC chain 45: a case without degradation keeps its hash.
             if not o.degradation:
                 del out["degradation"]
+            # K4 (party board): a case without other parties keeps its hash; with
+            # them it enters the hash, since the report reads it.
+            if not o.party_scope:
+                del out["party_scope"]
             if o.inputs.stage_capex_lead_years == 1 and isinstance(out.get("inputs"), dict):
                 out["inputs"].pop("stage_capex_lead_years", None)
             # The island-capability break-even's outage hours (2026-10-15): not stated, the

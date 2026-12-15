@@ -640,6 +640,12 @@ class FinanceCase:
     # part (already in `assets`). Empty without cycling, and then left out of
     # the case hash.
     degradation: tuple = ()  # of `degradation.BessDegradation` (which imports this module)
+    # K4 (party board): each participant other than the owner, with None when
+    # all its ledger lines run with the owner (its value is the owner case's
+    # cash with it, negated) or the reason it cannot be read from this case.
+    # Empty for a single party, and then left out of the case hash; read by
+    # the report.
+    party_scope: tuple[tuple[str, str | None], ...] = ()
 
 
 def cod_year_of(case: FinanceCase, name: str, cod_year: int) -> int:

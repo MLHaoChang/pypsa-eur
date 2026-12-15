@@ -2779,6 +2779,24 @@ def define_participants(template: str | None = None, config: dict | None = None,
         value = None if clear else config
     state = _value_flow_call(_get)
     current = state.get("value_flows")
+    if isinstance(value, dict) and template is None and "splits" not in value:
+        # K4: a config without `splits` keeps the stored ones its parties
+        # still name; the rest are dropped with a note, never silently.
+        from services.commercial import participants as P
+
+        try:
+            parsed = P.parse_value_flows(value)
+        except P.ValueFlowsInvalid:
+            parsed = None                       # the PUT names the error
+        if parsed is not None:
+            carried, dropped = P.carry_splits(parsed, current)
+            if carried.splits:
+                value = {**value, "splits": [x.model_dump(mode="json") for x in carried.splits]}
+            notes += dropped
+    if value is None and isinstance(current, dict):
+        # K4 (GK B): clearing drops every stored split; name them as replace does.
+        notes += [f"split_dropped:{x.get('stream')}" for x in current.get("splits") or []
+                  if isinstance(x, dict)]
     if current is not None and _vf_normal(current) != _vf_normal(value) and not replace:
         raise HTTPException(status_code=409, detail={
             "error_kind": "value_flows_would_be_replaced",
@@ -2787,7 +2805,13 @@ def define_participants(template: str | None = None, config: dict | None = None,
                          if state.get("status") == "ok" and isinstance(current, dict) else
                          "the project holds a stored value-flow config that does not "
                          "validate; ")
+                        + ("it would drop the split of "
+                           + ", ".join(x.split(":", 1)[1] for x in notes
+                                       if x.startswith("split_dropped:")) + "; "
+                           if any(x.startswith("split_dropped:") for x in notes) else "")
                         + "confirm with the user, then call again with replace=true"),
+            # K4: the board splits this write would drop, named before the user confirms.
+            "splits_dropped": [x.split(":", 1)[1] for x in notes if x.startswith("split_dropped:")],
             "current_participants": [str(x.get("id"))[:60] for x in
                                      (current.get("participants") or [])
                                      if isinstance(x, dict)][:10]

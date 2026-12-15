@@ -633,7 +633,7 @@ def compute_value_flows(n, cfg, *, result_df, lost_load=None) -> dict | None:
     ledger = P.build_ledger(inputs, vf)
     res = P.check_conservation(ledger, inputs, vf)
     totals = P.by_participant(ledger, vf)
-    template = T.template_status(vf, n, parsed)
+    template = T.template_status(P.template_view(vf), n, parsed)
     flags = sorted({*ledger.flags, *res.flags, *template})
     # The allocation's reasons ride its lines; the payload names them once.
     flags += sorted({f for lines in ledger.periods.values() for ln in lines
