@@ -1,4 +1,5 @@
 import { manualNavigation } from '../utils/navigationEpoch'
+import StudyChainStepper from '../components/studyChain/StudyChainStepper'
 import RunBoundView from './results/RunBoundView'
 import { useState, useEffect, useLayoutEffect, useMemo, useRef, useCallback } from 'react'
 import { useQuery } from '@tanstack/react-query'
@@ -850,6 +851,9 @@ export default function Results() {
           {selectedEntity && <> · selected {selectedEntity.type}: {selectedEntity.name}</>}
           {!discussedRun && <> · window {windowWords} · {periodWords}</>}
         </div>
+      )}
+      {uiMode !== 'guided' && (
+        <div className="mx-4 mt-2"><StudyChainStepper /></div>
       )}
       {discussedRun && (
         <div
