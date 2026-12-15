@@ -73,7 +73,7 @@ export default function PartyView({ report, names = {}, items }: {
   const showOwner = owner !== null && chosen === owner
   const currency = reportCurrency(report)
   const lines = partyLineRows(report.cashflow_lines, row.participant, items)
-  const money = (v: number) => signedMoney(roundedNpv(v), currency)
+  const fmtSigned = (v: number) => signedMoney(roundedNpv(v), currency)
   return (
     <section aria-labelledby="ic-party-view" className="space-y-1" data-testid="ic-party-view">
       <div className="flex items-center justify-between">
@@ -109,9 +109,9 @@ export default function PartyView({ report, names = {}, items }: {
             <tbody>{lines.map(l => (
               <tr key={l.label} data-testid="ic-party-view-line">
                 <td>{l.label}</td>
-                <td className="text-right font-mono">{money(l.withDesign)}</td>
-                <td className="text-right font-mono">{money(l.bau)}</td>
-                <td className="text-right font-mono">{money(l.change)}</td>
+                <td className="text-right font-mono">{fmtSigned(l.withDesign)}</td>
+                <td className="text-right font-mono">{fmtSigned(l.bau)}</td>
+                <td className="text-right font-mono">{fmtSigned(l.change)}</td>
               </tr>))}
             </tbody>
           </table>
