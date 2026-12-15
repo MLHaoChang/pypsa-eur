@@ -450,6 +450,7 @@ def save_dc_load(
     from services import dirty_state, project_registry
     from services.dc_load_update import (
         SERIES_KEYS,
+        WORKLOAD_KEYS,
         DcLoadUpdateError,
         update_dc_load,
     )
@@ -499,7 +500,12 @@ def save_dc_load(
                 dirty_state.bump_inputs(ctx)
                 dirty_state.bump_revision(ctx)
                 dirty_state.mark_dirty(ctx)
-            elif pushed:
+            elif out.get("spec_changed") and any(k in patch for k in WORKLOAD_KEYS):
+                # DC COH 05a: a workload or ambient change moves the input
+                # fingerprint even when it left both series as they were.
+                dirty_state.bump_inputs(ctx)
+                dirty_state.mark_dirty(ctx)
+            if pushed and not out["series_changed"]:
                 pop_undo()  # same values: nothing changed, no step
             return out
     except DcLoadUpdateError as exc:
@@ -516,6 +522,31 @@ def save_dc_load(
                 "message": "the project's template metadata is busy; try again",
             },
         ) from exc
+
+
+@router.get("/{name}/dc-load")
+def get_dc_load(proj: AuthorizedProject = ProjectAccessDep, db: DBSession = Depends(get_db)):
+    """The data-centre load inputs with their source and unit (DC COH 05a): IT
+    per phase, workload kind and mix, critical share (a fraction, with its %
+    for display), PUE at design and the three ambient fields. Each carries
+    ``source``: ``template default`` or ``user``; with the cooling plant on,
+    PUE reads ``cooling plant (derived)``. Read only. 422 ``dc_load_invalid``
+    for a project that is not a data centre with a load spec."""
+    from services import project_registry
+    from services.adequacy.dc_backup import DcBackupError
+    from services.dc_load_inputs import read_inputs
+    from services.pypsa_service import PyPSAService
+
+    ctx = PyPSAService.get_active_context()
+    net = ctx.network if ctx.loaded_project == proj.name else None
+    try:
+        with PyPSAService.get_lock():
+            return read_inputs(
+                project_registry.project_dir(_row(proj, db)), _eh_templates(), net
+            )
+    except DcBackupError as exc:
+        raise HTTPException(status_code=422, detail={
+            "error_kind": "dc_load_invalid", "message": str(exc), "field": exc.field}) from exc
 
 
 @router.get("/{name}/dc-cooling-plant")

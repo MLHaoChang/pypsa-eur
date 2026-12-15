@@ -1,0 +1,133 @@
+"""DC COH 05a: workload and ambient patch keys, and the DC inputs read route.
+
+PUT /api/campus-electrical/{name}/dc-load takes ``utilisation`` (workload kind),
+``workload_mix`` and the three ambient fields; GET returns the inputs with
+their source and unit.
+"""
+
+from __future__ import annotations
+
+import pytest
+
+from tests.test_dc_load_update import _make, _marker
+
+TEMPLATES = ["eh_datacenter", "eh_datacenter_staged"]
+
+
+def _put(client, name, body):
+    return client.put(f"/api/campus-electrical/{name}/dc-load", json=body)
+
+
+def _inputs(client, name):
+    r = client.get(f"/api/campus-electrical/{name}/dc-load")
+    assert r.status_code == 200, r.text
+    return {row["key"]: row for row in r.json()["inputs"]}
+
+
+@pytest.mark.parametrize("tid", TEMPLATES)
+def test_each_new_key_round_trips(
+    client, tmp_path, monkeypatch, tmp_projects_dir, project_row, session_ctx, tid
+):
+    name = _make(client, tmp_path, monkeypatch, tid, "dc_wl_rt")
+    session_ctx(client)
+    body = {
+        "utilisation": "inference",
+        "workload_mix": {},
+        "ambient_annual_mean_c": 18.5,
+        "ambient_seasonal_amplitude_k": 7.0,
+        "ambient_diurnal_amplitude_k": 4.0,
+    }
+    r = _put(client, name, body)
+    assert r.status_code == 200, r.text
+    spec = _marker(client, name)["spec"]
+    assert spec["utilisation"] == "inference"
+    assert spec["ambient_annual_mean_c"] == 18.5
+    assert spec["ambient_seasonal_amplitude_k"] == 7.0
+    assert spec["ambient_diurnal_amplitude_k"] == 4.0
+    assert spec["ambient_source"] == "entered"
+    got = _inputs(client, name)
+    assert got["utilisation"]["value"] == "inference"
+    assert got["utilisation"]["source"] == "user"
+    for k in ("ambient_annual_mean_c", "ambient_seasonal_amplitude_k"):
+        assert got[k]["source"] == "user"
+
+
+@pytest.mark.parametrize("tid", TEMPLATES)
+def test_read_route_names_source_and_unit(
+    client, tmp_path, monkeypatch, tmp_projects_dir, project_row, session_ctx, tid
+):
+    name = _make(client, tmp_path, monkeypatch, tid, "dc_wl_read")
+    session_ctx(client)
+    got = _inputs(client, name)
+    assert got["critical_share"]["unit"] == "fraction"
+    assert got["critical_share"]["display_unit"] == "%"
+    assert got["critical_share"]["display_value"] == pytest.approx(
+        got["critical_share"]["value"] * 100
+    )
+    assert got["phases"]["unit"] == "MW"
+    assert got["pue_at_design"]["source"] == "template default"
+    assert got["ambient_annual_mean_c"]["unit"] == "°C"
+    assert got["ambient_annual_mean_c"]["source"] == "template default"
+    assert got["utilisation"]["source"] == "template default"
+    r = _put(client, name, {"critical_share": 0.6})
+    assert r.status_code == 200, r.text
+    got = _inputs(client, name)
+    assert got["critical_share"]["source"] == "user"
+    assert got["pue_at_design"]["source"] == "template default"
+
+
+@pytest.mark.parametrize(
+    "body,label",
+    [
+        ({"utilisation": "bogus"}, "Workload: "),
+        ({"workload_mix": "x"}, "Workload mix: "),
+        ({"ambient_annual_mean_c": "warm"}, "Ambient mean: "),
+        ({"ambient_seasonal_amplitude_k": -1}, "Ambient seasonal swing: "),
+        ({"ambient_diurnal_amplitude_k": float("inf")}, "Ambient daily swing: "),
+    ],
+)
+def test_a_bad_value_is_refused_by_label(
+    client, tmp_path, monkeypatch, tmp_projects_dir, project_row, session_ctx, body, label
+):
+    name = _make(client, tmp_path, monkeypatch, "eh_datacenter", "dc_wl_bad")
+    session_ctx(client)
+    before = _marker(client, name)["spec"]
+    r = client.put(f"/api/campus-electrical/{name}/dc-load", content=_json(body),
+                   headers={"content-type": "application/json"})
+    assert r.status_code == 422, r.text
+    detail = r.json()["detail"]
+    assert detail["message"].startswith(label)
+    assert "dc_load." not in detail["message"].split(": ")[0]
+    assert _marker(client, name)["spec"] == before
+
+
+def _json(body):
+    import json
+
+    return json.dumps(body, allow_nan=True)
+
+
+def test_a_workload_patch_moves_the_input_generation(
+    client, tmp_path, monkeypatch, tmp_projects_dir, project_row, session_ctx
+):
+    name = _make(client, tmp_path, monkeypatch, "eh_datacenter", "dc_wl_fp")
+    ctx = session_ctx(client)
+    before = getattr(ctx, "input_generation", 0)
+    r = _put(client, name, {"ambient_annual_mean_c": 25.0})
+    assert r.status_code == 200, r.text
+    assert getattr(ctx, "input_generation", 0) > before
+
+
+def test_a_later_site_move_keeps_a_stated_ambient_field(
+    client, tmp_path, monkeypatch, tmp_projects_dir, project_row, session_ctx
+):
+    name = _make(client, tmp_path, monkeypatch, "eh_datacenter", "dc_wl_lat")
+    session_ctx(client)
+    assert _put(client, name, {"ambient_annual_mean_c": 3.0}).status_code == 200
+    assert _put(client, name, {"site_latitude": 60.0}).status_code == 200
+    spec = _marker(client, name)["spec"]
+    assert spec["ambient_annual_mean_c"] == 3.0
+    assert "ambient_annual_mean_c" in spec["ambient_entered"]
+    assert spec["ambient_source"] == "site_location"
+    got = _inputs(client, name)
+    assert got["ambient_seasonal_amplitude_k"]["derived_from"] == "site location"
