@@ -12,7 +12,7 @@ import { signedMoney } from '../../../utils/money'
 import { streamLabel } from '../../commercial/splitsModel'
 import { InputsLink } from '../commercialResults'
 import { streamWords } from './businessCaseWords'
-import { fmtHeadline, reportCurrency } from './financeModel'
+import { reportCurrency } from './financeModel'
 import { partyNpvRows, partyReasonWords, roundedNpv } from './PartyNpv'
 
 type Items = Pick<DesignerContext, 'tariff_items'>
@@ -107,7 +107,7 @@ export default function PartyView({ report, names = {}, items }: {
             </tbody>
           </table>
         )}
-      <p className="text-muted">Cash over the whole case, not discounted; a positive figure is cash the party receives.</p>
+      <p className="text-muted">Cash over the whole case, not discounted. A positive figure is cash the party receives.</p>
     </section>
   )
 }
