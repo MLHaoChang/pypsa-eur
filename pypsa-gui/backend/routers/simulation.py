@@ -1299,6 +1299,12 @@ def build_value_flow_template(body: TemplateIn):
     except T.TemplateRefused as exc:
         raise HTTPException(422 if exc.code == "template_unknown" else 409,
                             {"code": exc.code, "message": str(exc)}) from exc
+    # K4: the stored config's party-board splits carry over onto the build
+    # where their parties remain; the rest are named, never dropped silently.
+    from services.commercial import participants as P
+
+    result.config, dropped = P.carry_splits(result.config, commercial.get("value_flows"))
+    result.notes = [*result.notes, *dropped]
     out = _asdict(result)
     out["config"] = result.config.model_dump(mode="json")
     return out

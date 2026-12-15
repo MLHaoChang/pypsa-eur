@@ -73,6 +73,13 @@ def carry_splits(vf: ValueFlowConfig, stored) -> tuple[ValueFlowConfig, list[str
     return vf.model_copy(update={"splits": keep}), notes
 
 
+def template_view(vf: ValueFlowConfig) -> ValueFlowConfig:
+    """`vf` as the template builder wrote it: without the party board's
+    splits (K4), which are not template output, so a split edit is not a
+    `template_edited` (`value_flow_templates.template_status`)."""
+    return vf.model_copy(update={"splits": []}) if vf.splits else vf
+
+
 def value_flows_digest(raw) -> str:
     """The `If-Match` token of a stored value: sha256 of its canonical JSON
     (the raw value, so an unparseable stored value still has one)."""

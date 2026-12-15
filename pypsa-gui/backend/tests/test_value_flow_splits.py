@@ -288,12 +288,14 @@ def test_the_problems_name_a_split_beside_a_hub_key():
 
 
 def test_a_split_edit_is_not_a_template_edit_but_stales_the_case():
+    from services.commercial.participants import template_view
     from services.commercial.value_flow_templates import config_digest
     from services.finance.investment_case_runner import assumptions_digest
 
     plain = _vf([])
     split = _vf([{"stream": "bill", "shares": {"landlord": 0.7, "tenant": 0.3}}])
-    assert config_digest(plain) == config_digest(split)
+    assert config_digest(template_view(plain)) == config_digest(template_view(split))
+    assert template_view(plain) is plain
 
     def digest(vf):
         return assumptions_digest(

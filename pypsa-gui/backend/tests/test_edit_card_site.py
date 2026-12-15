@@ -459,7 +459,7 @@ def test_a_chat_replace_that_drops_a_split_party_says_so(parties):
     edit["participants"] = [p for p in vf["participants"] if p["id"] != "tenant"]
     out = chat_tools.define_participants(config=edit, replace=True)
     assert out["notes"] == ["split_dropped:bill"]
-    assert _flows()["value_flows"]["splits"] == []
+    assert _flows()["value_flows"].get("splits", []) == []  # an empty split list is not stored
 
 
 def test_a_chat_template_rebuild_drops_a_split_whose_party_goes(parties):
@@ -469,7 +469,7 @@ def test_a_chat_template_rebuild_drops_a_split_whose_party_goes(parties):
     assert row["old"] and row["new"] is None, "the card shows the split going"
     out = chat_tools.define_participants(template="btm_ppa", replace=True)
     assert "split_dropped:bill" in out["notes"]
-    assert _flows()["value_flows"]["splits"] == []
+    assert _flows()["value_flows"].get("splits", []) == []  # an empty split list is not stored
 
 
 def test_a_template_rebuild_carries_a_split_its_parties_survive(parties):
