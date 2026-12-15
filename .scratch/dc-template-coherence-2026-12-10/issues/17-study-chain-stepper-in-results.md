@@ -3,7 +3,7 @@
 
 # Study chain: a stage stepper at the head of §10 Results
 
-Status: in-progress (PR #2733; real-chain shots in 17b)
+Status: done (PR #2733; real-chain shots in 17b)
 Blocked by: 01
 Type: enhancement
 Model: Sonnet. Review: UX + GK B.
@@ -22,7 +22,7 @@ The study chain has no view: stage records exist only in the API (`GET /study-ch
 - [x] The stepper shows "Study basis: Set in Scenarios & optimisation ›" and no basis editor.
 - [x] Stage names come from one word map shared with the harness workflow `dc-study-chain` (see 10).
 - [x] A project without a chain shows no stepper.
-- [ ] Shots on the staged template after a chain run (01), Guided and Expert, light and dark. PR #2733 carries shots of the stepper on a mocked chain response (`shots-17/`); the real-chain shots are [17b](17b-stepper-real-chain-shots.md).
+- [x] Shots on the staged template after a chain run (01), Guided and Expert, light and dark. PR #2733 carries shots of the stepper on a mocked chain response (`shots-17/`); the real-chain shots are [17b](17b-stepper-real-chain-shots.md).
 
 ## Likely files
 
