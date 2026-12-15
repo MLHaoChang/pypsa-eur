@@ -1,9 +1,11 @@
 // DC chain 72: the Expert common-cause groups editor (UX 50's layout).
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { AxiosError, AxiosHeaders } from 'axios'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import CommonCauseSection, { BETA_LABEL, ccRefusal, ccRefusalReason, NO_DIAGRAM_WORDS, summaryWords } from './CommonCauseSection'
+import CommonCauseSection, {
+  BETA_LABEL, CC_LINK_LABEL, ccFixAction, ccRefusal, cannotJoinLines, NO_DIAGRAM_WORDS, openCommonCause, STALE_WORDS, summaryWords,
+} from './CommonCauseSection'
 import { useUIStore } from '../../store/uiStore'
 import { resultsApi } from '../../api/simulation'
 
@@ -61,6 +63,9 @@ describe('CommonCauseSection', () => {
     expect((screen.getByLabelText(/genset.1 in gas/i) as HTMLInputElement).checked).toBe(true)
     const ups = screen.getByLabelText(/ups.1 in gas/i) as HTMLInputElement
     expect(ups.disabled).toBe(true)
+    // UX (51) 1: the reason is visible text, not a tooltip.
+    expect(within(grid).getByRole('rowheader', { name: /Ups 1/ }).getAttribute('title')).toBeNull()
+    expect(screen.getByTestId('cc-cannot-join').textContent).toBe('Cannot join: Ups 1. It is in a standby block.')
   })
   it('disables Add at the cap and says so', async () => {
     const ten = Array.from({ length: 10 }, (_, i) => ({ ...gas, name: `g${i}` }))
@@ -86,7 +91,8 @@ describe('CommonCauseSection', () => {
     vi.mocked(resultsApi.putCommonCause).mockRejectedValue(refusal(409, 'cc_version_changed'))
     renderIt(); await openIt()
     fireEvent.click(screen.getByTestId('cc-save'))
-    expect((await screen.findByTestId('cc-stale')).textContent).toContain('The groups changed since you opened them.')
+    expect((await screen.findByTestId('cc-stale')).textContent).toContain(STALE_WORDS)
+    expect(STALE_WORDS).toBe('The groups changed since you opened them. Reload shows them and drops your unsaved changes.')
     expect((screen.getByTestId('cc-save') as HTMLButtonElement).disabled).toBe(true)
     fireEvent.click(screen.getByRole('button', { name: 'Reload' }))
     await waitFor(() => expect(screen.queryByTestId('cc-stale')).toBeNull())
@@ -106,6 +112,12 @@ describe('CommonCauseSection', () => {
     renderIt(); await openIt()
     expect((await screen.findByTestId('cc-unreadable')).textContent).toContain('cannot be read (not JSON)')
     fireEvent.click(screen.getByRole('button', { name: 'Replace with no groups' }))
+    // UX (51) 3: a confirm naming what goes; Cancel leaves the file alone.
+    expect(screen.getByTestId('cc-replace-confirm').textContent).toContain('deletes the saved groups file')
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(resultsApi.putCommonCause).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: 'Replace with no groups' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Delete and start empty' }))
     await waitFor(() => expect(resultsApi.putCommonCause).toHaveBeenCalledWith(0, [], true))
   })
   it('an unsaved project cannot save', async () => {
@@ -127,9 +139,12 @@ describe('CommonCauseSection', () => {
     renderIt()
     expect(await screen.findByRole('button', { name: /1 group · 1 needs fixing/ })).toBeTruthy()
     await openIt()
-    const alert = await screen.findByTestId('cc-unknown')
-    expect(alert.textContent).toContain('gas names elements no longer in the diagram: genset_9.')
-    fireEvent.click(within(alert).getByRole('button', { name: 'Remove them' }))
+    const box = await screen.findByTestId('cc-unknown')
+    // UX (51) 2: the alert is the sentence only; the button sits outside it.
+    const alert = within(box).getByRole('alert')
+    expect(alert.textContent).toContain('“gas” names elements no longer in the diagram: genset_9.')
+    expect(within(alert).queryByRole('button')).toBeNull()
+    fireEvent.click(within(box).getByRole('button', { name: 'Remove them' }))
     expect(screen.queryByTestId('cc-unknown')).toBeNull()
     fireEvent.click(screen.getByTestId('cc-save'))
     await waitFor(() => expect(resultsApi.putCommonCause).toHaveBeenCalledWith(
@@ -140,7 +155,7 @@ describe('CommonCauseSection', () => {
       payload({ groups: [{ ...gas, members: ['genset_9'] }], unknown_members: { gas: ['genset_9'] } }) as never)
     renderIt(); await openIt()
     fireEvent.change(await screen.findByLabelText('Group 1 name'), { target: { value: 'Gas A' } })
-    expect(screen.getByTestId('cc-unknown').textContent).toContain('Gas A names elements no longer in the diagram: genset_9.')
+    expect(screen.getByTestId('cc-unknown').textContent).toContain('“Gas A” names elements no longer in the diagram: genset_9.')
   })
   it.each([
     ['cc_no_diagram', NO_DIAGRAM_WORDS],
@@ -173,11 +188,47 @@ describe('CommonCauseSection', () => {
     expect((await screen.findByTestId('cc-problem')).textContent).toBe(msg)
   })
   it('points FMECA and RBD refusals to the editor only when the editor can fix them', () => {
-    expect(ccRefusalReason({ kind: 'cc_member_not_in_diagram', message: 'gas: genset_9 is gone.' }))
-      .toBe('gas: genset_9 is gone. Fix it under Common-cause groups.')
-    expect(ccRefusalReason({ kind: 'cc_sidecar_unreadable', message: 'Unreadable.' }))
-      .toBe('Unreadable. Fix it under Common-cause groups.')
-    expect(ccRefusalReason({ kind: 'cc_lock_unsafe', message: 'The lock links out.' })).toBe('The lock links out.')
-    expect(ccRefusalReason({ kind: 'cc_no_project_folder', message: 'No folder.' })).toBe('No folder.')
+    expect(ccFixAction({ kind: 'cc_member_not_in_diagram' })?.label).toBe(CC_LINK_LABEL)
+    expect(ccFixAction({ kind: 'cc_sidecar_unreadable' })?.label).toBe('Common-cause groups >')
+    expect(ccFixAction({ kind: 'cc_lock_unsafe' })).toBeUndefined()
+    expect(ccFixAction({ kind: 'cc_no_project_folder' })).toBeUndefined()
+  })
+  it('the pointer unfolds the box and scrolls to it', async () => {
+    const scroll = vi.fn()
+    Element.prototype.scrollIntoView = scroll
+    vi.mocked(resultsApi.getCommonCause).mockResolvedValue(payload() as never)
+    renderIt()
+    const head = await screen.findByRole('button', { name: /Common-cause groups/ })
+    expect(head.getAttribute('aria-expanded')).toBe('false')
+    act(() => openCommonCause())
+    await waitFor(() => expect(head.getAttribute('aria-expanded')).toBe('true'))
+    expect(scroll).toHaveBeenCalled()
+  })
+  it('folds a long list of missing members behind Show all', async () => {
+    const lost = Array.from({ length: 7 }, (_, k) => `old_${k}`)
+    vi.mocked(resultsApi.getCommonCause).mockResolvedValue(
+      payload({ groups: [{ ...gas, members: lost }], unknown_members: { gas: lost } }) as never)
+    renderIt(); await openIt()
+    const alert = within(await screen.findByTestId('cc-unknown')).getByRole('alert')
+    expect(alert.textContent).toContain('old_4 (2 more).')
+    expect(alert.textContent).not.toContain('old_5')
+    fireEvent.click(screen.getByRole('button', { name: 'Show all' }))
+    expect(within(screen.getByTestId('cc-unknown')).getByRole('alert').textContent).toContain('old_6.')
+  })
+  it('says Saved. after a save, without a version, until the next edit', async () => {
+    vi.mocked(resultsApi.getCommonCause).mockResolvedValue(payload() as never)
+    vi.mocked(resultsApi.putCommonCause).mockResolvedValue({ version: 4, groups: [gas] } as never)
+    renderIt(); await openIt()
+    fireEvent.click(screen.getByTestId('cc-save'))
+    expect((await screen.findByTestId('cc-saved')).textContent).toBe('Saved.')
+    expect(screen.getByTestId('cc-section').textContent).not.toMatch(/version|\b4\b/i)
+    fireEvent.change(screen.getByLabelText('Group 1 name'), { target: { value: 'gas b' } })
+    expect(screen.queryByTestId('cc-saved')).toBeNull()
+  })
+  it('one visible line per distinct cannot-join reason', () => {
+    expect(cannotJoinLines([
+      { name: 'ups_1', why: 'is in a standby block' }, { name: 'ups_2', why: 'is in a standby block' },
+      { name: 'bus_a', why: 'is not a failure element.' }, { name: 'g', why: null },
+    ])).toEqual(['Cannot join: Ups 1, Ups 2. Each is in a standby block.', 'Cannot join: Bus a. It is not a failure element.'])
   })
 })

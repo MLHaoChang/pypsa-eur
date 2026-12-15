@@ -65,11 +65,13 @@ describe('RbdSection', () => {
   })
   it('names a saved group the network no longer admits, not the critical bus', async () => {
     vi.mocked(resultsApi.getFmeca).mockRejectedValue(new AxiosError('x', '422', undefined, undefined,
-      { status: 422, data: { detail: { error_kind: 'cc_member_not_in_diagram', message: 'group gas: g9 is not in the diagram' } },
+      { status: 422, data: { detail: { error_kind: 'cc_member_not_in_diagram', message: 'Members: “g9” in group “gas” is not in the diagram.' } },
         statusText: '', headers: {}, config: { headers: new AxiosHeaders() } }))
     renderIt()
     fireEvent.click(await screen.findByRole('button', { name: /Reliability block diagram/ }))
-    expect(await screen.findByText('group gas: g9 is not in the diagram Fix it under Common-cause groups.')).toBeTruthy()
+    expect(await screen.findByText('Members: “g9” in group “gas” is not in the diagram.')).toBeTruthy()
+    // UX (51) 7: a link that unfolds the editor, not plain text.
+    expect(screen.getByRole('button', { name: 'Common-cause groups >' })).toBeTruthy()
     expect(screen.queryByText(/critical load/)).toBeNull()
   })
   it('a figure cell that is not established reads in the text font', async () => {

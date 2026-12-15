@@ -12,7 +12,7 @@ import { nk } from '../../utils/queryKeys'
 import { ISLAND_SOURCE_WORDS } from '../islandWords'
 import { assetLabel, sentenceStart } from './investment/financeModel'
 import type { FmecaPayload } from './FmecaSection'
-import { ccRefusal, ccRefusalReason } from './CommonCauseSection'
+import { ccRefusal, ccFixAction } from './CommonCauseSection'
 
 export interface RbdRow {
   path: string; depth: number; name: string; kind: string; rule: string
@@ -102,7 +102,7 @@ export default function RbdSection() {
   let body
   if (isLoading) body = <SkeletonLines what="the diagram" testId="rbd-loading" />
   else if (groupRefusal) {
-    body = <ResultState state="not_applicable" reason={ccRefusalReason(groupRefusal)} />
+    body = <ResultState state="not_applicable" reason={groupRefusal.message} action={ccFixAction(groupRefusal)} />
   } else if (refused) {
     body = <ResultState state="not_applicable"
       reason="The diagram needs exactly one bus marked as the critical load, and this network has none or several." />

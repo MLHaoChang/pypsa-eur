@@ -1,10 +1,11 @@
 // DC chain 72 (Expert, Step 4): the project's common-cause groups, which the
 // FMECA and the adequacy Monte Carlo read (GET/PUT /results/fmeca/common_cause).
 // A save states the version it was made against; a 409 asks for a reload.
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { isAxiosError } from 'axios'
-import ResultState from '../../components/ResultState'
+import { create } from 'zustand'
+import ResultState, { type ResultAction } from '../../components/ResultState'
 import { SkeletonLines } from '../../components/Skeleton'
 import { resultsApi, type CommonCauseGroup, type CommonCausePayload } from '../../api/simulation'
 import { useUIStore } from '../../store/uiStore'
@@ -32,12 +33,29 @@ export const CC_REPLACEABLE = new Set(['cc_sidecar_unreadable', 'cc_sidecar_sche
 // Refusals about the project folder, not the groups: the editor cannot fix them.
 export const CC_NOT_FIXABLE_HERE = new Set(['cc_lock_unsafe', 'cc_no_project_folder'])
 export const CC_DIAGRAM = new Set(['cc_no_diagram', 'cc_diagram_invalid'])
+// UX (51) 8: no control here marks the bus, so the words say where it is done.
 export const NO_DIAGRAM_WORDS =
-  'Groups need the diagram, and the diagram needs exactly one bus marked as the critical load.'
+  'Groups need the diagram, and the diagram needs exactly one critical bus. Select the bus on the map and tick “Critical bus” in its properties.'
+export const CC_LINK_LABEL = 'Common-cause groups >'
+export const STALE_WORDS = 'The groups changed since you opened them. Reload shows them and drops your unsaved changes.'
+/** Members shown before "(N more) Show all" folds the rest (UX (51) 2). */
+export const MEMBERS_SHOWN = 5
 
-/** The reason a FMECA or RBD refusal by the groups shows, pointing to the editor when it can fix it. */
-export function ccRefusalReason(r: { kind: string; message: string }): string {
-  return CC_NOT_FIXABLE_HERE.has(r.kind) ? r.message : `${r.message} Fix it under Common-cause groups.`
+// A request from the FMECA or RBD pointer: unfold the box and scroll to it (request-then-scroll).
+const useOpenRequest = create<{ seq: number }>(() => ({ seq: 0 }))
+export const openCommonCause = () => useOpenRequest.setState(s => ({ seq: s.seq + 1 }))
+
+/** The FMECA or RBD pointer to the editor for a group refusal: only when the editor can fix it (UX (51) 7). */
+export function ccFixAction(r: { kind: string }): ResultAction | undefined {
+  return CC_NOT_FIXABLE_HERE.has(r.kind) ? undefined : { label: CC_LINK_LABEL, onClick: openCommonCause }
+}
+
+/** One visible line per distinct reason an element cannot join (UX (51) 1). */
+export function cannotJoinLines(candidates: { name: string; why: string | null }[]): string[] {
+  const byWhy = new Map<string, string[]>()
+  for (const c of candidates) if (c.why) byWhy.set(c.why, [...(byWhy.get(c.why) ?? []), sentenceStart(assetLabel(c.name))])
+  return [...byWhy].map(([why, names]) =>
+    `Cannot join: ${names.join(', ')}. ${names.length === 1 ? 'It' : 'Each'} ${why.replace(/\.$/, '')}.`)
 }
 
 export function summaryWords(d: CommonCausePayload | undefined): string {
@@ -68,12 +86,26 @@ export default function CommonCauseSection() {
   const [problem, setProblem] = useState<string | null>(null)
   const [stale, setStale] = useState(false)
   const [busy, setBusy] = useState(false)
+  const [saved, setSaved] = useState(false)
+  const [confirmReplace, setConfirmReplace] = useState(false)
+  const [showAll, setShowAll] = useState<Set<number>>(new Set())
+  const box = useRef<HTMLElement>(null)
+  const seq = useOpenRequest(s => s.seq)
+  const seen = useRef(seq)
+  const [scrollPending, setScrollPending] = useState(false)
+  useEffect(() => {
+    if (seq !== seen.current) { seen.current = seq; setOpen(true); setScrollPending(true) }
+  }, [seq])
+  useEffect(() => {
+    if (scrollPending && open) { box.current?.scrollIntoView?.({ block: 'start', behavior: 'smooth' }); setScrollPending(false) }
+  }, [scrollPending, open])
   useEffect(() => { if (q.data) { setDrafts(q.data.groups.map(toDraft)); setStale(false) } }, [q.data])
 
   const save = async (expected: number, groups: CommonCauseGroup[], replace = false) => {
-    setBusy(true); setProblem(null)
+    setBusy(true); setProblem(null); setSaved(false)
     try {
       await resultsApi.putCommonCause(expected, groups, replace)
+      setSaved(true); setConfirmReplace(false)
       await qc.invalidateQueries({ queryKey: nk(currentProject, 'results', 'fmeca') })
     } catch (e) {
       const r = ccRefusal(e)
@@ -86,8 +118,10 @@ export default function CommonCauseSection() {
     const r = await q.refetch()
     if (r.data) { setDrafts(r.data.groups.map(toDraft)); setStale(false) }
   }
-  const edit = (i: number, patch: Partial<Draft>) =>
+  const edit = (i: number, patch: Partial<Draft>) => {
+    setSaved(false)
     setDrafts(ds => ds.map((d, j) => (j === i ? { ...d, ...patch } : d)))
+  }
   const toggle = (i: number, m: string) => {
     const has = drafts[i].members.includes(m)
     edit(i, { members: has ? drafts[i].members.filter(x => x !== m) : [...drafts[i].members, m] })
@@ -104,12 +138,22 @@ export default function CommonCauseSection() {
     body = <p role="alert" className="text-[10.5px]" data-testid="cc-refused">{refusal.message}</p>
   } else if (refusal) {
     body = (
-      <div role="alert" className="text-[10.5px]" data-testid="cc-unreadable">
-        <p>{refusal.message}</p>
-        <button type="button" className={`${BTN} mt-1`} disabled={busy} onClick={() => save(0, [], true)}>
-          Replace with no groups
-        </button>
-        {problem && <p className="mt-1 text-danger">{problem}</p>}
+      <div className="text-[10.5px]" data-testid="cc-unreadable">
+        <p role="alert">{refusal.message}</p>
+        {!confirmReplace ? (
+          <button type="button" className={`${BTN} mt-1`} onClick={() => setConfirmReplace(true)}>
+            Replace with no groups
+          </button>
+        ) : (
+          // UX (51) 3: the replace discards the stored file, so it is confirmed by name.
+          <div className="mt-1" data-testid="cc-replace-confirm">
+            <p>This deletes the saved groups file from the project folder. The groups in it cannot be recovered.</p>
+            <div className="flex gap-2 mt-1">
+              <button type="button" className={BTN} disabled={busy} onClick={() => save(0, [], true)}>Delete and start empty</button>
+              <button type="button" className={BTN} onClick={() => setConfirmReplace(false)}>Cancel</button>
+            </div>
+          </div>)}
+        {problem && <p role="alert" className="mt-1 text-danger">{problem}</p>}
       </div>)
   } else if (isAxiosError(q.error) && q.error.response?.status === 422) {
     body = <ResultState state="not_applicable" reason={NO_DIAGRAM_WORDS} />
@@ -144,7 +188,7 @@ export default function CommonCauseSection() {
                   onChange={e => edit(i, { beta: e.target.value })} /></td>
                 <td className="pr-2">{g.members.length}</td>
                 <td><button type="button" className="text-link underline text-[10px]"
-                  onClick={() => setDrafts(ds => ds.filter((_, j) => j !== i))}>Remove</button></td>
+                  onClick={() => { setSaved(false); setDrafts(ds => ds.filter((_, j) => j !== i)) }}>Remove</button></td>
               </tr>))}
           </tbody>
         </table>
@@ -152,17 +196,28 @@ export default function CommonCauseSection() {
           // Members the network no longer has (renamed or deleted since the save): the grid cannot show them.
           // Same rule as the backend's unknown_members: a member that is not a diagram candidate.
           const gone = g.members.filter(m => !known.has(m))
-          return gone.length > 0 && (
-            <p key={i} role="alert" className="mt-1 text-[10.5px]" data-testid="cc-unknown">
-              {g.name || `Group ${i + 1}`} names elements no longer in the diagram: {gone.join(', ')}.
-              The FMECA and the Monte Carlo refuse until they are removed.{' '}
-              <button type="button" className="text-link underline"
-                onClick={() => edit(i, { members: g.members.filter(m => !gone.includes(m)) })}>Remove them</button>
-            </p>)
+          if (gone.length === 0) return null
+          const folded = gone.length > MEMBERS_SHOWN && !showAll.has(i)
+          const shown = folded ? gone.slice(0, MEMBERS_SHOWN) : gone
+          return (
+            <div key={i} className="mt-1 text-[10.5px]" data-testid="cc-unknown">
+              <p role="alert">
+                “{g.name || `Group ${i + 1}`}” names elements no longer in the diagram: {shown.join(', ')}
+                {folded ? ` (${gone.length - MEMBERS_SHOWN} more)` : ''}.
+                The FMECA and the Monte Carlo refuse until they are removed.
+              </p>
+              <div className="flex gap-2">
+                {folded && (
+                  <button type="button" className="text-link underline"
+                    onClick={() => setShowAll(s => new Set(s).add(i))}>Show all</button>)}
+                <button type="button" className="text-link underline"
+                  onClick={() => edit(i, { members: g.members.filter(m => !gone.includes(m)) })}>Remove them</button>
+              </div>
+            </div>)
         })}
         <div className="flex items-center gap-2 mt-1">
           <button type="button" className={BTN} disabled={full} data-testid="cc-add"
-            onClick={() => setDrafts(ds => [...ds, { name: `Group ${ds.length + 1}`, kind: d.kinds[0], members: [], beta: '0.1' }])}>
+            onClick={() => { setSaved(false); setDrafts(ds => [...ds, { name: `Group ${ds.length + 1}`, kind: d.kinds[0], members: [], beta: '0.1' }]) }}>
             Add group
           </button>
           <span className="text-[10px] text-muted">{MAX_GROUPS_WORDS(d.max_groups)}</span>
@@ -181,7 +236,7 @@ export default function CommonCauseSection() {
                 {d.candidates.map(c => (
                   <tr key={c.name}>
                     <th scope="row" className="sticky left-0 z-10 bg-bg-2 text-left font-normal px-2 py-0.5 whitespace-nowrap border-t border-border"
-                      title={c.why ? sentenceStart(c.why) : undefined}>
+                    >
                       {sentenceStart(assetLabel(c.name))}{c.why && <span className="text-muted"> (cannot join)</span>}
                     </th>
                     {drafts.map((g, i) => (
@@ -193,14 +248,17 @@ export default function CommonCauseSection() {
               </tbody>
             </table>
           </div>)}
+        {drafts.length > 0 && cannotJoinLines(d.candidates).map(line => (
+          <p key={line} className="mt-1 text-[10px] text-muted" data-testid="cc-cannot-join">{line}</p>))}
         <div className="flex items-center gap-2 mt-2">
           <button type="button" className={BTN} disabled={busy || !d.saved || stale} data-testid="cc-save"
             onClick={() => save(d.version, drafts.map(toGroup))}>Save groups</button>
           {stale && (
             <span role="alert" className="text-[10.5px]" data-testid="cc-stale">
-              The groups changed since you opened them.{' '}
+              {STALE_WORDS}{' '}
               <button type="button" className="text-link underline" onClick={reload}>Reload</button>
             </span>)}
+          {saved && !stale && <span role="status" className="text-[10.5px] text-muted" data-testid="cc-saved">Saved.</span>}
         </div>
         {problem && <p role="alert" className="mt-1 text-[10.5px] text-danger" data-testid="cc-problem">{problem}</p>}
       </>
@@ -208,7 +266,7 @@ export default function CommonCauseSection() {
   }
 
   return (
-    <section className="border border-border rounded p-2 mt-1 bg-bg-2" data-testid="cc-section">
+    <section ref={box} className="border border-border rounded p-2 mt-1 bg-bg-2 scroll-mt-2" data-testid="cc-section">
       <button type="button" aria-expanded={open} onClick={() => setOpen(o => !o)}
         className="flex w-full items-center gap-1 text-left text-[10px] font-semibold text-muted uppercase tracking-wide focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-focus)]">
         <span aria-hidden="true">{open ? '▾' : '▸'}</span>
