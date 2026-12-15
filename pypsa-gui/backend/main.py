@@ -87,6 +87,7 @@ from routers import (
     adequacy_worksheet,
     eh_front,
     product_cost,
+    party_scenarios,
     flow,
     study_chain,
     time_base_fidelity,
@@ -1462,6 +1463,8 @@ app.include_router(scuc.router, prefix="/api/results", tags=["results"])
 app.include_router(eh_front.router, prefix="/api/results", tags=["results"])
 # The cost per tonne of ammonia (guided-results 10): read-only.
 app.include_router(product_cost.router, prefix="/api/results", tags=["results"])
+# One party's NPV across the scenarios (site-commercial-ux 15): read-only.
+app.include_router(party_scenarios.router, prefix="/api/results", tags=["results"])
 # Per-asset "Asset Detail" results (Phase 1). Mounted AFTER results_router so
 # the more specific /api/results/asset/... prefix registers without being
 # shadowed; the two routers don't share any literal path segments in practice

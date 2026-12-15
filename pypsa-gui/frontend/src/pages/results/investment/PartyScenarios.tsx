@@ -1,0 +1,71 @@
+// "Across scenarios" (site-commercial-ux 15, K5 slice 2): one party's NPV change
+// against the counterfactual in each of the project's scenarios, one row per
+// scenario. Each figure is the `party_npv` row of that scenario's own stored
+// report (no second calculation); a scenario without one says why in a sentence.
+import { useQuery } from '@tanstack/react-query'
+import { partyScenariosApi, type PartyScenarioRow } from '../../../api/partyScenarios'
+import { Skeleton, useDelayedShow } from '../../../components/Skeleton'
+import { useUIStore } from '../../../store/uiStore'
+import { nk } from '../../../utils/queryKeys'
+import { signedMoney } from '../../../utils/money'
+import { partyReasonWords, roundedNpv } from './PartyNpv'
+
+export const SCENARIOS_FAILED = 'The scenario figures could not be read. Try again in a moment.'
+
+const sentence = (text: string) => (/[.!?]$/.test(text) ? text : `${text}.`)
+
+/** What a scenario row without a figure reads as. */
+export function scenarioWords(r: PartyScenarioRow): string {
+  switch (r.state) {
+    case 'not_established': return partyReasonWords(r.reason)
+    case 'not_run': return 'Not run yet.'
+    case 'no_report': return 'Not run yet: its investment case has not been run.'
+    case 'out_of_date': return `Out of date: ${sentence(r.message ?? 'its inputs changed since it was run')}`
+    case 'not_comparable': return `Not comparable: ${sentence(r.message ?? 'it differs from the base')}`
+    case 'party_missing': return 'This party is not in that scenario.'
+    default: return 'Not established.'
+  }
+}
+
+export function PartyScenariosTable({ rows, currency }: { rows: PartyScenarioRow[]; currency: string | null }) {
+  if (rows.length === 0) return null
+  return (
+    <div className="space-y-1" data-testid="ic-party-view-scenarios">
+      <table className="w-full tabular-nums">
+        <caption className="sr-only">Across scenarios</caption>
+        <thead><tr className="text-muted text-left">
+          <th scope="col">Scenario</th>
+          <th scope="col" className="text-right">Change against the counterfactual</th>
+        </tr></thead>
+        <tbody>{rows.map(r => (
+          <tr key={r.project_id ?? r.name} data-testid="ic-party-view-scenario" data-state={r.state}>
+            <th scope="row" className="text-left font-normal">{r.name}</th>
+            {r.state === 'figure' && r.npv !== null
+              ? <td className="text-right font-mono">{signedMoney(roundedNpv(r.npv), currency)}</td>
+              : <td className="text-muted whitespace-normal">{scenarioWords(r)}</td>}
+          </tr>))}
+        </tbody>
+      </table>
+      <p className="text-muted">NPV change against the counterfactual per scenario, at each scenario's own WACC.</p>
+    </div>
+  )
+}
+
+export default function PartyScenarios({ party, currency }: { party: string; currency: string | null }) {
+  const project = useUIStore(s => s.currentProject)
+  const q = useQuery({ queryKey: nk(project, 'results', 'party-scenarios', party),
+                       queryFn: () => partyScenariosApi.get(party), retry: false })
+  const showSkeleton = useDelayedShow()
+  if (q.isPending) {
+    return (
+      <div role="status" aria-busy="true" data-testid="ic-party-view-scenarios-loading">
+        <span className="sr-only">Loading the scenario figures…</span>
+        {showSkeleton && <Skeleton className="h-3 w-full" />}
+      </div>
+    )
+  }
+  if (q.isError) {
+    return <p role="alert" className="text-muted" data-testid="ic-party-view-scenarios-error">{SCENARIOS_FAILED}</p>
+  }
+  return <PartyScenariosTable rows={q.data} currency={currency} />
+}
