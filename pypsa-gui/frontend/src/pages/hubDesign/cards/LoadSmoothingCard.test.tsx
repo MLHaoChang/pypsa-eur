@@ -10,7 +10,7 @@ import { nk } from '../../../utils/queryKeys'
 import {
   DOWNLOAD_SCHEDULE, DOWNLOAD_SERIES, GENERATE_AGAIN_LABEL, GENERATE_LABEL, GENERATING_LABEL, GENERATING_STATUS, IDLE_NOTE,
   LOAD_TITLE, NEXT_LABEL, NOT_RUN_REASON, RAMP_LINK, RAMP_UNKNOWN_REASON, RUN_AGAIN_LABEL, RUN_REFUSAL_OTHER, RUN_REFUSALS,
-  REMEDY_EXPERT, REMEDY_GUIDED, SAVE_REFUSALS, SETTINGS_ASSUMED, SETTINGS_LINK, SETTINGS_SAVED, SIGN_NOTE, STALE_REASON, UNAVAILABLE_REASON, WORKLOAD_TITLE, rowFigure, socBandText, windowLabel,
+  REMEDY_EXPERT, REMEDY_GUIDED, SAVE_REFUSALS, RUN_SETTINGS_TITLE, SETTINGS_LINK, SETTINGS_SAVED, SETTINGS_UNSAVED, settingRows, smoothingLabel, LOAD_FIELD_LABELS, SIGN_NOTE, STALE_REASON, UNAVAILABLE_REASON, WORKLOAD_TITLE, rowFigure, socBandText, windowLabel,
 } from '../loadSmoothingWords'
 
 const campus = vi.hoisted(() => ({
@@ -336,7 +336,7 @@ describe('Generate (06b PR2a)', () => {
     cleanup()
     renderIt(true)
     const form = await screen.findByTestId('load-settings')
-    expect(within(form).getByText(SETTINGS_ASSUMED)).toBeTruthy()
+    expect(within(form).getByTestId('load-settings-seed-assumed').textContent).toContain('Assumed')
     expect((screen.getByTestId('load-settings-load-seed') as HTMLInputElement).value).toBe('1')
     expect((screen.getByTestId('load-settings-smoothing-cutoff_hz') as HTMLInputElement).value).toBe('')
   })
@@ -354,7 +354,7 @@ describe('Generate (06b PR2a)', () => {
     }))
     await waitFor(() => expect(screen.getByTestId('load-settings-status').textContent).toBe(SETTINGS_SAVED))
     await waitFor(() => expect(campus.getDcLoadSmoothing.mock.calls.length).toBeGreaterThan(1))
-    expect(screen.queryByText(SETTINGS_ASSUMED)).toBeNull()
+    expect(screen.queryByTestId('load-settings-seed-assumed')).toBeNull()
   })
   it('an out-of-bounds value marks the field and blocks Save; Reset fills the defaults without saving', async () => {
     campus.getDcHiresSettings.mockResolvedValue({ ...SETTINGS, assumed: false, revision: 'r1' })
@@ -362,6 +362,8 @@ describe('Generate (06b PR2a)', () => {
     const n = await screen.findByTestId('load-settings-load-n_windows')
     fireEvent.change(n, { target: { value: '30' } })
     expect(n.getAttribute('aria-invalid')).toBe('true')
+    expect(screen.getByTestId('load-settings-load-n_windows-reason').textContent).toBe('Enter a whole number between 1 and 24.')
+    expect(screen.getByTestId('load-settings-status').textContent).toBe(SETTINGS_UNSAVED)
     expect((screen.getByTestId('load-settings-save') as HTMLButtonElement).disabled).toBe(true)
     fireEvent.click(screen.getByTestId('load-settings-reset'))
     expect((n as HTMLInputElement).value).toBe('3')
@@ -375,9 +377,11 @@ describe('Generate (06b PR2a)', () => {
     renderIt(true)
     fireEvent.change(await screen.findByTestId('load-settings-load-n_windows'), { target: { value: '4' } })
     fireEvent.click(screen.getByTestId('load-settings-save'))
-    await waitFor(() => expect(screen.getByTestId('load-settings-status').textContent).toBe(SAVE_REFUSALS[kind]))
+    await waitFor(() => expect(screen.getByTestId('load-settings-status').textContent).toContain(SAVE_REFUSALS[kind]))
     expect(screen.queryByText(/server words/)).toBeNull()
-    expect(!!screen.queryByTestId('load-settings-reload')).toBe(kind === 'dc_hires_settings_changed')
+    const reload = screen.queryByTestId('load-settings-reload')
+    expect(!!reload).toBe(kind === 'dc_hires_settings_changed')
+    if (reload) expect(reload.parentElement).toBe(screen.getByTestId('load-settings-status'))
   })
   it('a 422 names the field and marks it', async () => {
     campus.getDcHiresSettings.mockResolvedValue({ ...SETTINGS, assumed: false, revision: 'r1' })
@@ -421,5 +425,20 @@ describe('Generate (06b PR2a)', () => {
     fireEvent.click(link)
     expect(nav.withReturnFrom).toHaveBeenCalledWith(expect.any(Function), LOAD_TITLE)
     expect(nav.openSectionInExpert).toHaveBeenCalledWith('loads')
+  })
+  it('the form and the read-only table share their words, and the table says it is the last run\'s', async () => {
+    campus.getDcHiresSettings.mockResolvedValue(SETTINGS)
+    renderIt(true)
+    const table = await screen.findByTestId('load-smoothing-settings')
+    expect(within(table).getByText(RUN_SETTINGS_TITLE)).toBeTruthy()
+    await screen.findByTestId('load-settings')
+    const rows = settingRows(RUN as never)
+    for (const r of rows.filter(r => r.key !== 'ramp')) {
+      const key = r.key.replace(/^hires_/, '')
+      expect(r.label).toBe(r.key.startsWith('hires_') ? (LOAD_FIELD_LABELS[key] ?? r.label) : smoothingLabel(key))
+      const field = screen.queryByTestId(`load-settings-${r.key.startsWith('hires_') ? 'load' : 'smoothing'}-${key}`)
+      if (field) expect(within(screen.getByTestId('load-settings')).getByLabelText(r.label)).toBe(field)
+    }
+    expect(within(screen.getByTestId('load-settings')).getByLabelText('SOC recovery time (s)')).toBeTruthy()
   })
 })

@@ -107,6 +107,7 @@ def test_a_save_round_trips_and_moves_the_revision(client, project):
     out = client.get(SETTINGS).json()
     assert out == r.json()
     assert out["load"] == HS.model_dump(mode="json")
+    assert out["stored_invalid"] is False and out["stored"] is None
     assert out["smoothing"]["recovery_s"] == 120.0 and out["assumed"] is False
     assert out["revision"] not in (DS.NO_REVISION, None)
     assert _marker(project)["dc_hires"]["load"]["seed"] == HS.seed

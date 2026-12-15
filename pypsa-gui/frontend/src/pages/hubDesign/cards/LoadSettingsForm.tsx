@@ -2,15 +2,16 @@
  *  stores. GET/PUT .../dc-load/hires-settings. A save names the `revision` it read (`base`), marks the stored run
  *  out of date and so reads "Out of date…" with "Run again" next. A stored block that no longer validates shows
  *  as stored (`stored`), never as the defaults, with the fields that fail marked. */
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { campusApi, type DcHiresSettings, type SettingBounds } from '../../../api/campusElectrical'
+import { AssumedChip } from '../../../components/AssumedChip'
 import { errorKind } from '../../../api/profiles'
 import { nk } from '../../../utils/queryKeys'
 import {
   FILTER_OPTION_WORDS, LOAD_FIELD_LABELS, SAVE_INVALID_FIELD, SAVE_INVALID_OTHER, SAVE_REFUSALS, SAVE_REFUSAL_OTHER,
-  SETTINGS_ASSUMED, SETTINGS_ASSUMED_NOTE, SETTINGS_HINT, SETTINGS_INVALID_NOTE, SETTINGS_RELOAD, SETTINGS_RESET,
-  SETTINGS_SAVE, SETTINGS_SAVED, SETTINGS_SAVING, SETTINGS_TITLE, SETTINGS_UNREADABLE, SMOOTHING_FIELD_LABELS,
+  SETTINGS_ASSUMED_NOTE, SETTINGS_UNSAVED, smoothingLabel, SETTINGS_HINT, SETTINGS_INVALID_NOTE, SETTINGS_RELOAD, SETTINGS_RESET,
+  SETTINGS_SAVE, SETTINGS_SAVED, SETTINGS_SAVING, SETTINGS_TITLE, SETTINGS_UNREADABLE,
 } from '../loadSmoothingWords'
 
 type Group = 'load' | 'smoothing'
@@ -64,16 +65,28 @@ function boundsHint(b: SettingBounds | undefined): string {
   return lo || hi ? `${lo}${lo && hi ? ' to ' : hi ? 'up to ' : ''}${hi}` : ''
 }
 
-function Field({ g, k, label, value, bounds, invalid, note, onChange }: {
-  g: Group; k: string; label: string; value: string; bounds?: SettingBounds; invalid: boolean; note?: string; onChange: (v: string) => void
+/** Why a value is refused, in words under its field: "Between 0 and 1.", "Above 0 and at most 25." */
+function reasonText(k: string, b: SettingBounds | undefined): string {
+  if (b?.enum) return 'Choose one of the options.'
+  const lead = INTEGER_KEYS.has(k) ? 'Enter a whole number' : 'Enter a number'
+  const lo = b?.minimum != null ? ['at least', b.minimum] : b?.exclusiveMinimum != null ? ['above', b.exclusiveMinimum] : null
+  const hi = b?.maximum != null ? ['at most', b.maximum] : b?.exclusiveMaximum != null ? ['below', b.exclusiveMaximum] : null
+  if (b?.minimum != null && b?.maximum != null) return `${lead} between ${b.minimum} and ${b.maximum}.`
+  const parts = [lo, hi].filter(Boolean).map(x => `${x![0]} ${x![1]}`)
+  return parts.length ? `${lead}, ${parts.join(' and ')}.` : `${lead}.`
+}
+
+function Field({ g, k, label, value, bounds, invalid, after, onChange }: {
+  g: Group; k: string; label: string; value: string; bounds?: SettingBounds; invalid: boolean; after?: ReactNode; onChange: (v: string) => void
 }) {
   const fid = `load-settings-${g}-${k}`
-  const hint = note ?? boundsHint(bounds)
+  const hint = boundsHint(bounds)
   const cls = `rounded border bg-bg px-1.5 py-0.5 text-[11px] text-text ${invalid ? 'border-danger' : 'border-border'}`
   return (
     <div className="contents">
       <label htmlFor={fid} className="text-muted">{label}</label>
-      <div className="flex items-center gap-2">
+      <div className="flex flex-col gap-0.5">
+       <div className="flex items-center gap-2">
         {bounds?.enum ? (
           <select id={fid} data-testid={fid} value={value} aria-invalid={invalid} onChange={e => onChange(e.target.value)} className={cls}>
             {bounds.nullable && <option value="">from the unit</option>}
@@ -85,6 +98,9 @@ function Field({ g, k, label, value, bounds, invalid, note, onChange }: {
             className={`w-28 text-right font-mono tabular-nums ${cls}`} />
         )}
         {hint && <span className="text-[10px] text-muted">{hint}</span>}
+        {after}
+       </div>
+       {invalid && <span data-testid={`${fid}-reason`} className="text-[10px] text-danger">{reasonText(k, bounds)}</span>}
       </div>
     </div>
   )
@@ -116,7 +132,7 @@ export function LoadSettingsForm({ project }: { project: string }) {
   if (!d || !d.defaults || !d.bounds) return null
 
   const keys = keysOf(d)
-  const labelOf = (g: Group, k: string) => (g === 'load' ? LOAD_FIELD_LABELS : SMOOTHING_FIELD_LABELS)[k] ?? k.replace(/_/g, ' ')
+  const labelOf = (g: Group, k: string) => g === 'load' ? LOAD_FIELD_LABELS[k] ?? k.replace(/_/g, ' ') : smoothingLabel(k)
   const bad = (g: Group, k: string) => fieldError(g, k, values[id(g, k)] ?? '', d.bounds[g][k])
   const anyBad = (['load', 'smoothing'] as const).some(g => keys[g].some(k => bad(g, k)))
   const dirty = !!start && Object.keys(start).some(k => (values[k] ?? '') !== start[k])
@@ -142,7 +158,7 @@ export function LoadSettingsForm({ project }: { project: string }) {
   const refusal = !m.isError ? null
     : kind === 'dc_hires_settings_invalid' ? (invalidLabel ? SAVE_INVALID_FIELD(invalidLabel) : SAVE_INVALID_OTHER)
     : (kind && SAVE_REFUSALS[kind]) || SAVE_REFUSAL_OTHER
-  const status = m.isPending ? SETTINGS_SAVING : refusal ?? (m.isSuccess ? SETTINGS_SAVED : '')
+  const status = m.isPending ? SETTINGS_SAVING : refusal ?? (dirty ? SETTINGS_UNSAVED : m.isSuccess ? SETTINGS_SAVED : '')
 
   return (
     <div data-testid="load-settings" className="flex flex-col gap-2 border-b border-border pb-3">
@@ -154,7 +170,7 @@ export function LoadSettingsForm({ project }: { project: string }) {
         <div key={g} className="grid grid-cols-[minmax(0,14rem)_1fr] items-center gap-x-3 gap-y-1 text-[11px]">
           {keys[g].map(k => (
             <Field key={k} g={g} k={k} label={labelOf(g, k)} value={values[id(g, k)] ?? ''} bounds={d.bounds[g][k]}
-              invalid={bad(g, k) || serverBad(g, k)} note={g === 'load' && k === 'seed' && d.assumed && !dirty ? SETTINGS_ASSUMED : undefined} onChange={v => edit(g, k, v)} />
+              invalid={bad(g, k) || serverBad(g, k)} after={g === 'load' && k === 'seed' && d.assumed && !dirty ? <AssumedChip bare testId="load-settings-seed-assumed" /> : undefined} onChange={v => edit(g, k, v)} />
           ))}
         </div>
       ))}
@@ -167,12 +183,13 @@ export function LoadSettingsForm({ project }: { project: string }) {
           className="rounded border border-border px-2.5 py-1 text-[11px] text-muted hover:border-accent hover:text-accent">
           {SETTINGS_RESET}
         </button>
-        {kind === 'dc_hires_settings_changed' && (
-          <button type="button" data-testid="load-settings-reload" onClick={() => { resetSave(); void q.refetch() }}
-            className="text-[11px] text-link underline">{SETTINGS_RELOAD}</button>
-        )}
       </div>
-      <span role="status" data-testid="load-settings-status" className={`text-[11px] ${refusal ? 'text-danger' : 'text-muted'}`}>{status}</span>
+      <span role="status" data-testid="load-settings-status" className={`text-[11px] ${refusal ? 'text-danger' : 'text-muted'}`}>{status}
+        {kind === 'dc_hires_settings_changed' && (
+          <>{' '}<button type="button" data-testid="load-settings-reload" onClick={() => { resetSave(); void q.refetch() }}
+            className="text-link underline">{SETTINGS_RELOAD}</button></>
+        )}
+      </span>
     </div>
   )
 }

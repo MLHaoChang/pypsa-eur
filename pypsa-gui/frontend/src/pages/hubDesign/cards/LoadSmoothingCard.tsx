@@ -20,7 +20,7 @@ import { nk } from '../../../utils/queryKeys'
 import { CHART_AXIS, CHART_GRID, CHART_TOOLTIP, downloadBlob, yAxisLabel } from '../../results/shared'
 import {
   DOWNLOAD_SCHEDULE, DOWNLOAD_SERIES, GENERATE_AGAIN_LABEL, GENERATE_LABEL, GENERATING_LABEL, GENERATING_STATUS, GUIDED_ROWS,
-  IDLE_NOTE, LOAD_TITLE, REMEDY_EXPERT, REMEDY_GUIDED, SETTINGS_LINK, SETTINGS_REMEDY_KINDS, NEXT_LABEL, NOT_RUN_REASON, RAMP_LINK, RAMP_UNKNOWN_REASON, RUN_AGAIN_LABEL, RUN_REFUSAL_OTHER,
+  IDLE_NOTE, LOAD_TITLE, REMEDY_EXPERT, REMEDY_GUIDED, RUN_SETTINGS_TITLE, SETTINGS_LINK, SETTINGS_REMEDY_KINDS, NEXT_LABEL, NOT_RUN_REASON, RAMP_LINK, RAMP_UNKNOWN_REASON, RUN_AGAIN_LABEL, RUN_REFUSAL_OTHER,
   RUN_REFUSALS, RUN_WAIT_KINDS, SIGN_NOTE, STALE_REASON, UNAVAILABLE_REASON, WORKLOAD_TITLE, basisText, isAssumedSource,
   rowFigure, settingRows, socBandText, windowLabel, workloadRows, type CurrentSmoothing,
 } from '../loadSmoothingWords'
@@ -234,7 +234,8 @@ function Current({ project, run, expert, gen }: { project: string; run: CurrentS
       <WindowCharts project={project} run={run} index={index} />
       <Requirements run={run} expert={expert} />
       {expert && (
-        <table data-testid="load-smoothing-settings" className="w-full text-xs">
+        <table data-testid="load-smoothing-settings" aria-label={RUN_SETTINGS_TITLE} className="w-full text-xs">
+          <caption className="pb-1 text-left font-medium text-text">{RUN_SETTINGS_TITLE}</caption>
           <thead><tr className="text-left text-muted"><th className="py-1 font-normal">Setting</th>
             <th className="py-1 text-right font-normal">Value</th></tr></thead>
           <tbody>

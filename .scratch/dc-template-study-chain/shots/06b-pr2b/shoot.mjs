@@ -88,6 +88,13 @@ const shots = [
   ['expert-out-of-date', 'expert', stale, undefined, false, hiresSettings],
   ['expert-stored-invalid', 'expert', none, stored, true, invalidSet],
   ['guided-stored-invalid', 'guided', none, stored, true, invalidSet],
+  ['expert-invalid-field', 'expert', run, undefined, false, hiresSettings, async p => { await p.fill('[data-testid=load-settings-load-n_windows]', '30') }],
+  ['expert-409-reload', 'expert', run, undefined, false, hiresSettings, async p => {
+    await p.fill('[data-testid=load-settings-load-n_windows]', '5'); await p.click('[data-testid=load-settings-save]')
+    await p.waitForSelector('[data-testid=load-settings-reload]') }, { status: 409, json: { detail: { error_kind: 'dc_hires_settings_changed', message: 'x', field: 'base' } } }],
+  ['expert-after-save', 'expert', run, undefined, false, hiresSettings, async p => {
+    await p.fill('[data-testid=load-settings-load-n_windows]', '5'); await p.click('[data-testid=load-settings-save]')
+    await p.waitForSelector('[data-testid=load-smoothing] [data-state=stale]') }, { status: 200, json: { ...SET, revision: 'r2', load: { ...SET.load, n_windows: 5 } }, afterSave: stale }],
 ]
 
 let vite, b
@@ -96,13 +103,17 @@ try {
     server: { port: PORT, strictPort: true, host: '127.0.0.1', fs: { allow: [FE, OUT] } } })
   await vite.listen()
   b = await chromium.launch()
-  for (const theme of ['light', 'dark']) for (const [name0, mode, state, post, click, settings] of shots) {
+  for (const theme of ['light', 'dark']) for (const [name0, mode, state, post, click, settings, act, put] of shots) {
     const name = `${name0}-${theme}`
     const ctx = await b.newContext({ viewport: { width: 800, height: 1400 }, deviceScaleFactor: 1 })
     const p = await ctx.newPage()
     await p.route('**/api/campus-electrical/Demo/dc-load/smoothing/windows/*', r => r.fulfill({ json: window0 }))
-    await p.route('**/api/campus-electrical/Demo/dc-load/smoothing', r => r.fulfill({ json: state }))
-    await p.route('**/api/campus-electrical/Demo/dc-load/hires-settings', r => r.fulfill({ json: settings }))
+    let saved = false
+    await p.route('**/api/campus-electrical/Demo/dc-load/smoothing', r => r.fulfill({ json: saved && put?.afterSave ? put.afterSave : state }))
+    await p.route('**/api/campus-electrical/Demo/dc-load/hires-settings', r => {
+      if (r.request().method() === 'PUT') { saved = true; return r.fulfill({ status: put?.status ?? 200, json: put?.json ?? settings }) }
+      return r.fulfill({ json: settings })
+    })
     await p.route('**/api/campus-electrical/Demo/dc-load/hires-run', r => {
       if (post === NEVER) return // never resolves
       return r.fulfill({ status: post?.status ?? 200, json: post?.json ?? { digest: 'demo', view: run } })
@@ -116,6 +127,7 @@ try {
       await p.click('[data-testid=load-smoothing-generate]')
       await p.waitForFunction(() => document.querySelector('[data-testid=load-smoothing-generate-status]')?.textContent?.trim())
     }
+    if (act) await act(p)
     await p.mouse.move(0, 0)
     await p.waitForTimeout(500)
     await p.locator('[data-testid=load-smoothing]').screenshot({ path: path.join(OUT, `${name}.png`) })

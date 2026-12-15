@@ -163,7 +163,7 @@ def settings_view(project_dir, spec) -> dict:
         "assumed": bool(eff and eff[2]),
         "stored_invalid": eff is None,
         "stored": None
-        if eff is not None or block is None
+        if eff is not None
         else {
             k: block[k] if isinstance(block.get(k), dict) else None
             for k in ("load", "smoothing")
