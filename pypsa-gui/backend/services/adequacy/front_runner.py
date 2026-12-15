@@ -225,14 +225,20 @@ def start_front(body: FrontRequest, *, solver_state: dict, publish_study):
     def worker():
         import shutil
 
+        from services.adequacy.ram_inputs import not_modelled_note
+
         snap = None
         try:
             dirty_state.capture(record, study_ctx, lock=lock)
             snap, digests = _snapshot_sidecars(project_dir)
+            cc_note = not_modelled_note(project_dir)
             res = run_front_study(
                 n, lock, cfg, stop_event=stop_event, storage_dir=snap, **kw
             )
             res["sidecar_digests"] = digests
+            if cc_note:
+                # The front's MC treats every unit as independent (DC 72 1b).
+                res["common_cause_note"] = cc_note
             record.update(
                 status="aborted" if res.get("aborted") else "done",
                 result=res,

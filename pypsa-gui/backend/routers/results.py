@@ -1394,7 +1394,14 @@ def put_common_cause(body: CommonCausePut):
                     # The network has no RBD to name members in. Only this
                     # call's refusal is cc_no_diagram (GK B (98)).
                     raise RamInputError("cc_no_diagram", str(exc)) from exc
-                common_cause.split_tree(tree, groups)
+                try:
+                    common_cause.split_tree(tree, groups)
+                except common_cause.CommonCauseError:
+                    raise
+                except ValueError as exc:
+                    # rbd.validate: the network's own diagram data is bad (a
+                    # q outside [0, 1], a repeated component), never a 500.
+                    raise RamInputError("cc_diagram_invalid", str(exc)) from exc
         ctx_read(PyPSAService.get_active_context(), read)
 
     try:

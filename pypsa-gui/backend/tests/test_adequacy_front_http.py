@@ -655,3 +655,29 @@ def test_a_non_finite_solved_size_reads_none_in_the_point():
     caps = front._capacities(n)
     assert caps == {"generators:gas": None, "generators:clean": 7.0}
     json.dumps(caps, allow_nan=False)
+
+
+def test_the_front_names_stored_common_cause_groups(
+    client, install_network, session_ctx, tmp_path
+):
+    """DC chain 72 PR 1b: the front's MC treats every unit as independent,
+    so a project that stores common-cause groups gets the note; none stored,
+    no key."""
+    import json
+
+    from services.adequacy import ram_inputs
+
+    _setup(client, install_network)
+    ctx = session_ctx(client)
+    ctx.storage_dir = str(tmp_path)
+    try:
+        assert "common_cause_note" not in _run(client)["result"]
+        group = {"name": "gas", "kind": "gas_supply", "members": ["a", "b"], "beta": 0.1}
+        (tmp_path / ram_inputs.CC_FILE).write_text(
+            json.dumps({"schema": ram_inputs.SCHEMA, "version": 1, "groups": [group]})
+        )
+        assert _run(client)["result"]["common_cause_note"] == (
+            "1 common-cause group stored, not modelled here"
+        )
+    finally:
+        ctx.storage_dir = None

@@ -590,6 +590,9 @@ def _stage_mc_certify(st: _Study) -> None:
         "fleet_scope": frozen.scope,
         "import_model": scope.get("import_model"),
         "import_firmness": scope.get("import_firmness"),
+        # Stored common-cause groups the hub MC does not model (DC 72 1b).
+        **({"common_cause_note": st.common_cause_note}
+           if getattr(st, "common_cause_note", None) else {}),
     }
     if frozen.mc_inputs is None:
         return _not_established(
@@ -1533,6 +1536,9 @@ def _run_eh_study(
     cfg = copy.copy(cfg) if cfg is not None else SolverConfig()
     patch, pack_notes = arch.solver_config_patch_with_preflight(
         pack, network=network, dsr_buses=dsr_buses)
+    if private.common_cause_note:
+        # The report's notes are what the user reads (DC chain 72 1b).
+        pack_notes = [*pack_notes, private.common_cause_note]
     for k, v in patch.items():
         try:
             setattr(cfg, k, v)
@@ -1559,6 +1565,7 @@ def _run_eh_study(
         dtc_attribution=dtc_attribution, storage_dir=snap, sidecar_digests=digests,
         requested=requested, records=records, budget_solves=budget_solves,
         pack_notes=pack_notes,
+        common_cause_note=private.common_cause_note,
         # The request the pack came from: the sizing section reads the grid
         # connection with it (issue template-e2e 61).
         request=request,

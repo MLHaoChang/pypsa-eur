@@ -36,10 +36,6 @@ from services.adequacy.common_cause import CommonCauseGroup
 from services.atomic_io import atomic_write_text
 
 CC_FILE = "adequacy_common_cause.json"
-#: The PUT stays closed (409 ``cc_writes_closed``) until the views that read
-#: the stored groups without modelling them say so (DC chain 72 PR 1b flips
-#: it, GK A (55)): until then a stored group would go unnamed there.
-WRITES_OPEN = False
 #: The one lock both RAM-input sidecars are written under.
 LOCK_FILE = ".adequacy_ram_inputs.lock"
 SCHEMA = 1
@@ -234,7 +230,7 @@ def save_groups(
     * A file that cannot be read, or of another schema, refuses with its own
       kind; ``replace_unreadable`` replaces it (as version 1), and only it: on
       a readable file the flag is the same 409.
-    * 409 ``cc_writes_closed`` while ``WRITES_OPEN`` is False.
+    * 409 ``cc_lock_unsafe`` for a lock file linked outside the folder.
     * Groups equal to the stored ones write nothing and keep the version, so
       a run made before reads current (pinned).
     """
@@ -251,15 +247,6 @@ def save_groups(
     project_dir = pathlib.Path(project_dir)
     try:
         with file_lock(project_dir / LOCK_FILE, busy="common-cause groups busy"):
-            # The write gate, read at write time under the lock: every write
-            # path comes through here (GK A (48)).
-            if not WRITES_OPEN:
-                raise RamInputError(
-                    "cc_writes_closed",
-                    "Common-cause groups cannot be saved yet: the views that "
-                    "read them do not all say so. Nothing was written.",
-                    409,
-                )
             return _write_checked(
                 project_dir, expected_version, groups, replace_unreadable
             )

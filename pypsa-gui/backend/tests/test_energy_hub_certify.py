@@ -390,3 +390,47 @@ def test_below_floor_note_counts_one_draw_and_many_draws():
                                        n_samples=18)
     assert "at 1 draw:" in one and "at 1 draws" not in one
     assert "at 18 draws:" in many
+
+
+def test_stored_common_cause_groups_are_named_by_the_certification(tmp_path):
+    """DC chain 72 PR 1b: the hub MC treats every unit as independent, so a
+    project that stores common-cause groups gets the note in the certification
+    payload and in the report's notes; none stored, no note."""
+    import json
+
+    from services.adequacy import ram_inputs
+    from services.pypsa_service import PyPSAService
+
+    n = certifiable_weak_network()
+    pack = default_weak_flexible_pack().model_copy(update={
+        "availability": AvailabilityTarget(
+            ens_cap_permyriad=10.0, target_lole_h=8760.0,
+            certification_metric="mc_lole"),
+        "mc_draws": 50,
+    })
+    note = "1 common-cause group stored, not modelled here"
+
+    def run():
+        PyPSAService.set_network(n)
+        ctx = PyPSAService.get_active_context()
+        ctx.storage_dir = str(tmp_path)
+        try:
+            return S.run_eh_study(
+                n, pack, SolverConfig(voll=VOLL), lock=PyPSAService.get_lock(),
+                stop_event=threading.Event(), log_queue=queue.SimpleQueue(),
+                stages=None, budget_solves=30, source_ctx=ctx,
+            )
+        finally:
+            ctx.storage_dir = None
+
+    report = run()
+    assert "common_cause_note" not in report.sections["certification"].payload
+    assert note not in report.notes
+    group = {"name": "gas", "kind": "gas_supply", "members": ["a", "b"], "beta": 0.1}
+    (tmp_path / ram_inputs.CC_FILE).write_text(
+        json.dumps({"schema": ram_inputs.SCHEMA, "version": 1, "groups": [group]})
+    )
+    report = run()
+    assert report.completeness["certification"] == "ok"
+    assert report.sections["certification"].payload["common_cause_note"] == note
+    assert note in report.notes
