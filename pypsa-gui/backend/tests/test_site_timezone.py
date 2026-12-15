@@ -26,11 +26,15 @@ def test_confirm_sets_the_derived_zone_and_a_repeat_is_unchanged(
     assert body["site_location"]["timezone"] == "set"
     assert body["anchor"]["timezone"] == "Europe/Berlin"
     assert _stored(client, name)["timezone"] == "Europe/Berlin"
-    assert _confirm(client, name).json()["site_location"]["timezone"] == "set"  # new anchor doc
+    assert (
+        _confirm(client, name).json()["site_location"]["timezone"] == "set"
+    )  # new anchor doc
     assert _stored(client, name)["timezone"] == "Europe/Berlin"
 
 
-def test_a_user_set_zone_is_kept(client, install_network, tmp_projects_dir, monkeypatch):
+def test_a_user_set_zone_is_kept(
+    client, install_network, tmp_projects_dir, monkeypatch
+):
     monkeypatch.setattr(site_timezone, "zone_for", lambda lat, lng: "Europe/Berlin")
     monkeypatch.setattr(site_timezone, "user_zone", lambda name: "America/Chicago")
     name = _open(client, install_network)
@@ -53,23 +57,32 @@ def test_a_failed_lookup_still_saves_the_anchor_and_says_so(
     assert _stored(client, name)["confirmed"] is True
 
 
-def test_a_draft_anchor_derives_nothing(client, install_network, tmp_projects_dir, monkeypatch):
+def test_a_draft_anchor_derives_nothing(
+    client, install_network, tmp_projects_dir, monkeypatch
+):
     monkeypatch.setattr(site_timezone, "zone_for", lambda lat, lng: "Europe/Berlin")
     name = _open(client, install_network)
     rev = client.get(f"/api/projects/{name}/site-anchor").json()["revision"]
     r = client.put(
         f"/api/projects/{name}/site-anchor",
-        json={"anchor": {"lat": 1.0, "lng": 2.0, "source": "manual", "confirmed": False},
-              "expected_revision": rev},
+        json={
+            "anchor": {"lat": 1.0, "lng": 2.0, "source": "manual", "confirmed": False},
+            "expected_revision": rev,
+        },
     )
     assert r.json()["site_location"]["timezone"] == "not_confirmed"
 
 
-def test_unopened_project_still_derives(client, install_network, tmp_projects_dir, monkeypatch):
+def test_unopened_project_still_derives(
+    client, install_network, tmp_projects_dir, monkeypatch
+):
     monkeypatch.setattr(site_timezone, "zone_for", lambda lat, lng: "Asia/Tokyo")
     name = _open(client, install_network)
     monkeypatch.setattr(site_timezone, "user_zone", lambda n: None)
-    assert _confirm(client, name, lat=35.7, lng=139.7).json()["site_location"]["timezone"] == "set"
+    assert (
+        _confirm(client, name, lat=35.7, lng=139.7).json()["site_location"]["timezone"]
+        == "set"
+    )
 
 
 def test_the_real_lookup_gives_the_dst_zone():

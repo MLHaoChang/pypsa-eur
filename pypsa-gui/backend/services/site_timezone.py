@@ -37,7 +37,9 @@ def user_zone(project_name: str) -> str | None:
         return commercial_timezone(ctx)
 
 
-def derive_and_store(project_name: str, project_dir: pathlib.Path, lat: float, lng: float) -> str:
+def derive_and_store(
+    project_name: str, project_dir: pathlib.Path, lat: float, lng: float
+) -> str:
     """``set`` | ``unchanged`` | ``kept`` (the user set one) | ``failed``."""
     from services.site_scene import anchor
 

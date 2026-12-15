@@ -73,8 +73,12 @@ def write_confirmed(project, body, expected_revision) -> dict:
         raise HTTPException(status_code=409, detail=harness_locks.detail())
     doc = anchor.write_anchor(project.directory, body, expected_revision)
     stored = doc.get("anchor")
-    outcome = {"anchor": "saved", "buses": "not_confirmed", "ambient": "not_confirmed",
-               "timezone": "not_confirmed"}
+    outcome = {
+        "anchor": "saved",
+        "buses": "not_confirmed",
+        "ambient": "not_confirmed",
+        "timezone": "not_confirmed",
+    }
     if stored and stored.get("confirmed"):
         step = UndoStep()
         try:
