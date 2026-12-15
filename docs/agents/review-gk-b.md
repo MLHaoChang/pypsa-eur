@@ -201,3 +201,13 @@ Rulings recorded by gatekeeper B sessions (B, B2, B3: harness, app backend, inve
 - A tool-fragment ORDER is checked at the trial merge, not on the PR head: two PRs can take the same counter, and the collision fails every backend test at import (#2679, #2664).
 - A 422 or 409 detail that changes from a string to a dict is checked at every reader of the detail, the card refusal mapper included (`_card_refusal`'s `str(detail)`), not only routes and the frontend (#2685; extends #1261 R1).
 - An error kind is written as a literal in the detail dict. `test_tool_error_kind_manifest` scans only `"error_kind": "<literal>"`, so a named constant reads as stale (#2685).
+
+## Standing rulings (GK B (97), recorded 2026-12-15)
+
+- A set-to-X tool whose stored state already equals the request reads completed (GK B (24)). GK B (96)'s first ruling (a no-op never reads completed) covers clear, cancel, dismiss and delete only (#2723).
+- A foreign revision bump between the note and the read reads uncertain (`revision_moved`) even when every fact matches. A racy test may accept both outcomes only beside a deterministic companion test that pins uncertain (#2723).
+- A dedup or replay path is judged on every requested field, meta included, not only on the content hash. A dropped meta change reads failed (`meta_not_stored`) (#2730).
+- A read-back follows every lookup the write path honours, legacy keys included. A legacy key that names another record reads uncertain, never failed (#2735).
+- A delete read-back stamps any entry still present (stat or content), so a recreate or edit between the note and the read reads uncertain, never failed (#2728).
+- A read route that reads a file rewritten in place re-checks its digest after reading the rows and answers 409 `<x>_run_changed` rather than serving mixed runs (#2736).
+- The server decides whether a derived run is current, from all its inputs (the connection ramp included). It never takes that from a caller-supplied query parameter, and a missing input never reads current (#2736 plan).
