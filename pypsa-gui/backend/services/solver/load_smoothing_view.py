@@ -106,12 +106,15 @@ def current_manifest(project_dir, n, ramp_mw_per_min: float | None):
     return "stale", None, REASON_CHANGED
 
 
-def _hires_rows(project_dir) -> list[dict]:
+def _hires(project_dir) -> dict:
     hires = _read(pathlib.Path(project_dir) / HIRES_DIR / MANIFEST)
-    rows = hires.get("windows") if hires else None
-    if not isinstance(rows, list):
+    if not hires or not isinstance(hires.get("windows"), list):
         raise RunChanged("the 06 run is gone")
-    return rows
+    return hires
+
+
+def _hires_rows(project_dir) -> list[dict]:
+    return _hires(project_dir)["windows"]
 
 
 def state_view(project_dir, n, ramp_mw_per_min: float | None) -> dict:
@@ -125,7 +128,8 @@ def state_view(project_dir, n, ramp_mw_per_min: float | None) -> dict:
             "message": STALE_WORDS,
             "ramp_as_run": stored_ramp(project_dir),
         }
-    rows = _hires_rows(project_dir)
+    hires = _hires(project_dir)
+    rows = hires["windows"]
     files = manifest["windows"]
     if len(rows) != len(files):
         raise RunChanged("the 06 and 07 runs disagree on their windows")
@@ -143,6 +147,7 @@ def state_view(project_dir, n, ramp_mw_per_min: float | None) -> dict:
         "state": "current",
         "digest": manifest["digest"],
         "settings": manifest["settings"],
+        "load_settings": hires.get("settings"),
         "ramp_as_run": manifest["ramp_mw_per_min"],
         "cutoff_hz": manifest["cutoff_hz"],
         "soc_band": manifest["soc_band"],
