@@ -36,10 +36,6 @@ from services.adequacy.common_cause import CommonCauseGroup
 from services.atomic_io import atomic_write_text
 
 CC_FILE = "adequacy_common_cause.json"
-#: The PUT stays closed (409 ``cc_writes_closed``) until the views that read
-#: the stored groups without modelling them say so (DC chain 72 PR 1b flips
-#: it, GK A (55)): until then a stored group would go unnamed there.
-WRITES_OPEN = False
 #: The one lock both RAM-input sidecars are written under.
 LOCK_FILE = ".adequacy_ram_inputs.lock"
 SCHEMA = 1
@@ -234,11 +230,11 @@ def save_groups(
     * A file that cannot be read, or of another schema, refuses with its own
       kind; ``replace_unreadable`` replaces it (as version 1), and only it: on
       a readable file the flag is the same 409.
-    * 409 ``cc_writes_closed`` while ``WRITES_OPEN`` is False.
+    * 409 ``cc_lock_unsafe`` for a lock file linked outside the folder.
     * Groups equal to the stored ones write nothing and keep the version, so
       a run made before reads current (pinned).
     """
-    from harness.durable import file_lock
+    from harness.durable import LockPathError, file_lock
 
     if not _is_version(expected_version) or not isinstance(replace_unreadable, bool):
         raise RamInputError(
@@ -251,21 +247,21 @@ def save_groups(
     project_dir = pathlib.Path(project_dir)
     try:
         with file_lock(project_dir / LOCK_FILE, busy="common-cause groups busy"):
-            # The write gate, read at write time under the lock: every write
-            # path comes through here (GK A (48)).
-            if not WRITES_OPEN:
-                raise RamInputError(
-                    "cc_writes_closed",
-                    "Common-cause groups cannot be saved yet: the views that "
-                    "read them do not all say so. Nothing was written.",
-                    409,
-                )
             return _write_checked(
                 project_dir, expected_version, groups, replace_unreadable
             )
     except TimeoutError:
         raise RamInputError(
             "cc_busy", "Another save of these groups is running. Try again.", 409
+        ) from None
+    except LockPathError:
+        # A lock that leaves the project folder (a symlink): its own kind,
+        # never another refusal's (GK B (98)).
+        raise RamInputError(
+            "cc_lock_unsafe",
+            "The groups' lock file points outside the project folder. "
+            "Nothing was written; remove that link to go on.",
+            409,
         ) from None
 
 
@@ -336,6 +332,34 @@ def inputs_changed(project_dir, basis) -> bool:
         return True
     now = hashlib.sha256(data).hexdigest() if data is not None else ""
     return now != basis.get(CC_FILE)
+
+
+#: What a view that does not model the groups says when some are stored.
+NOT_MODELLED = "common-cause groups stored, not modelled here"
+
+
+def not_modelled_note(project_dir) -> str | None:
+    """The disclosure for an engine that never reads the groups (DC chain
+    72 PR 1b, GK A (54) item 6): None for no project folder, no file or no
+    groups; "N common-cause groups stored, not modelled here" otherwise. A
+    file that cannot be read is disclosed as such, never dropped: the view
+    does not read it, so it neither refuses nor stays silent."""
+    if not project_dir:
+        return None
+    try:
+        stored = load_groups(project_dir)
+    except RamInputError:
+        return f"{NOT_MODELLED} (the saved groups cannot be read)"
+    n = len(stored.groups)
+    if not n:
+        return None
+    return f"{n} common-cause group{'' if n == 1 else 's'} stored, not modelled here"
+
+
+def note_field(note: str | None) -> dict:
+    """``{"common_cause_note": note}``, or ``{}`` for no note: a record or
+    payload made with no groups stored keeps exactly the keys it had."""
+    return {"common_cause_note": note} if note else {}
 
 
 def apply_to_fleet(inputs, groups, diagram_names=frozenset()) -> tuple:

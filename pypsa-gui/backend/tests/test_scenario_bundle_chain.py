@@ -973,6 +973,17 @@ def test_dc17_the_ram_stage_hands_its_floor_to_planning(made, monkeypatch):
     assert rows and all(r["run"] == f"{BC.RAM_FILE}#r1" for r in rows)
     stored = json.loads((made.dirs[2] / BC.RAM_FILE).read_text())
     assert stored["target_availability"] == 0.99 and stored["rows"] == rows
+    # No groups stored: neither the file nor the record names any (1b).
+    assert set(stored) == {
+        "artefact_id",
+        "run_id",
+        "target_availability",
+        "floor",
+        "check",
+        "rows",
+        "basis_note",
+    }
+    assert not any("common-cause" in a["item"] for a in ram["record"]["assumptions"])
     # 3 units at q = 0.05: P(>0 out) = 0.142625, P(>1 out) = 0.00725, so k = 1.
     assert "firm_cover_mw" in {r["key"] for r in rows}, stored["floor"]
     floor = next(r for r in rows if r["key"] == "firm_cover_mw")
@@ -981,6 +992,34 @@ def test_dc17_the_ram_stage_hands_its_floor_to_planning(made, monkeypatch):
     # The planning record pins the RAM record upstream: a RAM rerun stales it.
     planning = study_chain.stored_records(made.dirs[2])["planning"]
     assert "ram" in planning["inputs"]["upstream"]
+
+
+def test_dc72_the_ram_stage_names_stored_groups_it_does_not_model(made, monkeypatch):
+    """DC chain 72 PR 1b: the exchange treats members as independent, so a
+    fork that stores common-cause groups says so in its RAM file and in the
+    stage's assumptions."""
+    from services.adequacy import ram_inputs
+
+    _dc17_three_units(monkeypatch)
+    group = {"name": "gas", "kind": "gas_supply", "members": ["a", "b"], "beta": 0.1}
+    (made.dirs[2] / ram_inputs.CC_FILE).write_text(
+        json.dumps({"schema": ram_inputs.SCHEMA, "version": 1, "groups": [group]})
+    )
+    BC.run_fork(
+        made.dirs[2],
+        made.names[2],
+        "r1",
+        threading.Event(),
+        solve=lambda *a, **k: ("ok", "optimal"),
+    )
+    ram = _stage(made.dirs[2], "ram")
+    assert ram["status"] == "done", ram["record"]
+    note = "1 common-cause group stored, not modelled here"
+    stored = json.loads((made.dirs[2] / BC.RAM_FILE).read_text())
+    assert stored["common_cause_note"] == note
+    assert {"item": note, "provenance": "assumed", "moves_result": True} in (
+        ram["record"]["assumptions"]
+    )
 
 
 def test_dc17_a_ram_record_without_a_floor_row_says_no_floor_was_held(

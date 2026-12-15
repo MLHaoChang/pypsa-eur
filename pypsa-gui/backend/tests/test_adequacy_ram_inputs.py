@@ -23,14 +23,6 @@ BASELINE_KEY_NO_GROUPS = (
 )
 
 
-@pytest.fixture(autouse=True)
-def writes_open(monkeypatch):
-    """1a keeps the PUT closed until PR 1b's disclosures land; these tests
-    exercise the write behind it. The shipped default is closed."""
-    assert R.WRITES_OPEN is False
-    monkeypatch.setattr(R, "WRITES_OPEN", True)
-
-
 def _g(name="gas", kind="gas_supply", members=None, beta=0.1) -> dict:
     return {"name": name, "kind": kind, "members": list(members or PAIR), "beta": beta}
 
@@ -195,6 +187,31 @@ def test_a_busy_lock_is_409_cc_busy(tmp_path, monkeypatch):
     assert (_kind(e), e.value.status) == ("cc_busy", 409)
 
 
+def test_a_lock_linked_outside_the_folder_is_409_cc_lock_unsafe(tmp_path):
+    """GK B (98): file_lock's own refusal keeps its own kind, never another
+    refusal's, and nothing is written."""
+    outside = tmp_path / "elsewhere"
+    outside.mkdir()
+    project = tmp_path / "p"
+    project.mkdir()
+    (project / R.LOCK_FILE).symlink_to(outside / "lock")
+    with pytest.raises(R.RamInputError) as e:
+        _save(project, [_g()])
+    assert (_kind(e), e.value.status) == ("cc_lock_unsafe", 409)
+    assert not (project / R.CC_FILE).exists()
+
+
+def test_file_lock_refuses_a_linked_lock_with_its_own_class(tmp_path):
+    from harness.durable import LockPathError, file_lock
+
+    (tmp_path / "x.lock").symlink_to(tmp_path / "sub" / "x.lock")
+    (tmp_path / "sub").mkdir()
+    with pytest.raises(LockPathError):
+        with file_lock(tmp_path / "x.lock"):
+            pass
+    assert issubclass(LockPathError, ValueError)
+
+
 def test_the_write_holds_the_cross_process_lock(tmp_path, monkeypatch):
     import contextlib
 
@@ -315,7 +332,9 @@ def _G(name="g", kind="gas_supply", members=("a", "b"), beta=0.1):
         ([_G(beta=1.0)], "cc_beta_out_of_range"),
         ([_G(beta=-0.1)], "cc_beta_out_of_range"),
         ([_G(members=("a",))], "cc_too_few_members"),
-        ([_G(members=("a", "a"))], "cc_too_few_members"),
+        ([_G(members=("a", "a"))], "cc_member_repeated"),
+        ([_G(members=("a", "b", "a"))], "cc_member_repeated"),
+        ([_G(name="Gas"), _G(name="gas", members=("c", "d"))], "cc_name_repeated"),
         ([_G(members=("a", "refused"))], "cc_member_refused"),
         ([_G(members=("a", "zz"))], "cc_member_not_in_diagram"),
         ([_G(members=("a", "unknown"))], "cc_member_unknown_reliability"),
@@ -331,6 +350,8 @@ def test_each_engine_refusal_has_its_literal_kind(groups, kind):
 def test_the_engine_kinds_keep_their_messages():
     with pytest.raises(CommonCauseError, match="needs two or more distinct members"):
         cc._check_groups([_G(members=("a",))], _UNITS, {})
+    with pytest.raises(CommonCauseError, match="group g: a named twice"):
+        cc._check_groups([_G(members=("a", "b", "a"))], _UNITS, {})
 
 
 # ── Run currency and the fleet ─────────────────────────────────────────────
@@ -413,17 +434,44 @@ def test_a_groups_edit_leaves_every_study_basis_as_it_was(tmp_path, monkeypatch)
         "study": "eh_study",
         "report": {},
     }
-    assert (study_state.edited_since(marked), study_state.edited_since(eh)) == (
-        False,
-        False,
-    )
+    # A coupling record that disclosed stored groups (1b): the note is not
+    # a basis, so an edit leaves it current too (GK A (55) C3).
+    noted = {
+        **marked,
+        "result": {"engine": "coupling"},
+        "common_cause_note": "1 common-cause group stored, not modelled here",
+    }
+    assert [study_state.edited_since(x) for x in (marked, eh, noted)] == [False] * 3
     _save(tmp_path, [_g()])
     assert front_runner.study_basis(tmp_path) == before
     assert front_runner.study_basis_changed(tmp_path, before) is False
-    assert (study_state.edited_since(marked), study_state.edited_since(eh)) == (
-        False,
-        False,
-    )
+    assert [study_state.edited_since(x) for x in (marked, eh, noted)] == [False] * 3
+
+
+def test_a_run_made_before_the_project_had_a_folder_reads_the_active_one(
+    tmp_path, monkeypatch
+):
+    """GK B (98): an MC run made while the project was unsaved recorded no
+    folder; once saved and given groups it reads stale, never current."""
+    from services import dirty_state, study_state
+    from services.pypsa_service import PyPSAService
+
+    monkeypatch.setattr(dirty_state, "revision", lambda: 7)
+    monkeypatch.setattr(study_state, "_eh_sidecars_changed", lambda r: False)
+    rec = {
+        "status": "done",
+        "network_revision": 7,
+        "project_dir": None,
+        study_state.FRESHNESS_KEY: study_state.FRESHNESS_STUDY_BASIS,
+        "ram_inputs_basis": R.inputs_basis(R.StoredGroups(0, ())),
+    }
+    ctx = PyPSAService.get_active_context()
+    monkeypatch.setattr(ctx, "storage_dir", None)
+    assert study_state.edited_since(rec) is False
+    monkeypatch.setattr(ctx, "storage_dir", str(tmp_path))
+    assert study_state.edited_since(rec) is False
+    _save(tmp_path, [_g()])
+    assert study_state.edited_since(rec) is True
 
 
 @pytest.mark.parametrize("engine, stale_with_file", [("mc", True), ("copt", False)])
@@ -722,31 +770,6 @@ def test_put_without_a_project_folder_is_409(
     assert (g["saved"], g["version"], g["groups"]) == (False, 0, [])
 
 
-def test_the_store_refuses_every_write_while_closed(tmp_path, monkeypatch):
-    monkeypatch.setattr(R, "WRITES_OPEN", False)
-    with pytest.raises(R.RamInputError) as e:
-        _save(tmp_path, [_g()])
-    assert (_kind(e), e.value.status) == ("cc_writes_closed", 409)
-    assert not (tmp_path / R.CC_FILE).exists()
-
-
-def test_the_put_is_closed_until_the_disclosures_land(
-    client, install_network, dc_network, ram_dir, monkeypatch
-):
-    """GK A (55): until PR 1b names stored groups where they are not modelled,
-    the PUT refuses with its literal kind and writes nothing."""
-    monkeypatch.setattr(R, "WRITES_OPEN", False)
-    _install(client, install_network, dc_network)
-    r = client.put(
-        "/api/results/fmeca/common_cause",
-        json={"expected_version": 0, "groups": [_g()]},
-    )
-    assert r.status_code == 409, r.text
-    assert r.json()["detail"]["error_kind"] == "cc_writes_closed"
-    assert not (ram_dir / R.CC_FILE).exists()
-    assert client.get("/api/results/fmeca/common_cause").status_code == 200
-
-
 def test_a_viewer_cannot_write_the_groups(world, as_user):
     """GK B (98): a viewer of the open project is refused by the role gate
     and nothing is written. No other-org case: the route acts on the
@@ -923,6 +946,35 @@ def test_the_groups_survive_a_save_as(client, api_project, project_storage_dir):
     assert (project_storage_dir("cc-save-copy") / R.CC_FILE).read_bytes() == raw
 
 
+def test_the_groups_survive_a_scenario_fork(client, api_project, project_storage_dir):
+    name = api_project("cc-fork")
+    _save(project_storage_dir(name), [_g()])
+    raw = (project_storage_dir(name) / R.CC_FILE).read_bytes()
+    r = client.post(f"/api/projects/{name}/scenarios", json={"name": "cc-fork-child"})
+    assert r.status_code in (200, 201), r.text
+    child = project_storage_dir("cc-fork-child")
+    assert (child / R.CC_FILE).read_bytes() == raw
+    assert R.load_groups(child).groups == R.parse_groups([_g()])
+
+
+def test_a_snapshot_restore_brings_the_groups_back(
+    client, api_project, project_storage_dir
+):
+    name = api_project("cc-snap")
+    d = project_storage_dir(name)
+    _save(d, [_g()])
+    raw = (d / R.CC_FILE).read_bytes()
+    r = client.post(f"/api/projects/{name}/snapshots", json={"label": "v1"})
+    assert r.status_code == 200, r.text
+    snap = r.json()["id"]
+    _save(d, [_g(beta=0.2)], expected=1)
+    assert (d / R.CC_FILE).read_bytes() != raw
+    r = client.post(f"/api/projects/{name}/snapshots/{snap}/restore")
+    assert r.status_code == 200, r.text
+    assert (d / R.CC_FILE).read_bytes() == raw
+    assert R.load_groups(d).version == 1
+
+
 def test_a_template_build_carries_no_groups(tmp_path):
     from project_templates import eh_templates as T
 
@@ -1039,3 +1091,151 @@ def test_the_goal_block_says_how_many_groups_were_modelled():
     }
     assert _with_common_cause(goal, {**block, "summary": ""}) is goal
     assert _with_common_cause(None, block) is None
+
+
+# ── Stored, not modelled here (PR 1b, GK A (54) item 6) ────────────────────
+
+
+def test_the_note_counts_the_stored_groups_and_is_none_without_them(tmp_path):
+    assert R.not_modelled_note(None) is None
+    assert R.not_modelled_note(tmp_path) is None
+    (tmp_path / R.CC_FILE).write_text(
+        json.dumps({"schema": R.SCHEMA, "version": 1, "groups": []})
+    )
+    assert R.not_modelled_note(tmp_path) is None
+    (tmp_path / R.CC_FILE).unlink()
+    _save(tmp_path, [_g()])
+    assert R.not_modelled_note(tmp_path) == (
+        "1 common-cause group stored, not modelled here"
+    )
+    _save(tmp_path, [_g(), _g("cool", "shared_cooling", ["genset_3", "genset_4"])], 1)
+    assert R.not_modelled_note(tmp_path) == (
+        "2 common-cause groups stored, not modelled here"
+    )
+
+
+@pytest.mark.parametrize("body", [b"{", json.dumps({"schema": 99}).encode()])
+def test_an_unreadable_file_is_disclosed_never_dropped(tmp_path, body):
+    (tmp_path / R.CC_FILE).write_bytes(body)
+    assert R.not_modelled_note(tmp_path) == (
+        "common-cause groups stored, not modelled here "
+        "(the saved groups cannot be read)"
+    )
+
+
+def test_copt_names_stored_groups_in_its_assumptions(
+    client, install_network, dc_network, ram_dir
+):
+    from services.adequacy.run_assumptions import common_cause_row
+
+    _install(client, install_network, dc_network)
+    before = client.get("/api/results/copt")
+    assert before.status_code == 200, before.text
+    assert before.json()["assumptions"] == []
+    _save(ram_dir, [_g()])
+    after = client.get("/api/results/copt")
+    assert after.status_code == 200, after.text
+    a, b = after.json(), before.json()
+    assert a.pop("assumptions") == [
+        common_cause_row("1 common-cause group stored, not modelled here")
+    ]
+    b.pop("assumptions")
+    assert a == b
+
+
+# ── 1b: every refusal on the PUT path keeps its own kind (GK B (99)) ───────
+
+
+def _put(client, groups, expected=0):
+    return client.put(
+        "/api/results/fmeca/common_cause",
+        json={"expected_version": expected, "groups": groups},
+    )
+
+
+def test_a_diagram_the_engine_refuses_is_422_cc_diagram_invalid(
+    client, install_network, dc_network, ram_dir, monkeypatch
+):
+    """A plain ValueError out of split_tree (its own diagram checks, after
+    template_rbd built the diagram) is its own kind, never a 500."""
+    _install(client, install_network, dc_network)
+
+    def bad(_b):
+        raise ValueError("component x: unavailability 2 must be in [0, 1]")
+
+    monkeypatch.setattr(cc, "diagram_root", bad)
+    r = _put(client, [_g()])
+    assert r.status_code == 422, r.text
+    assert r.json()["detail"]["error_kind"] == "cc_diagram_invalid"
+    assert not (ram_dir / R.CC_FILE).exists()
+
+
+def test_the_put_names_a_linked_lock(
+    client, install_network, dc_network, ram_dir, tmp_path_factory
+):
+    _install(client, install_network, dc_network)
+    (ram_dir / R.LOCK_FILE).symlink_to(tmp_path_factory.mktemp("away") / "lock")
+    r = _put(client, [_g()])
+    assert r.status_code == 409, r.text
+    assert r.json()["detail"]["error_kind"] == "cc_lock_unsafe"
+    assert not (ram_dir / R.CC_FILE).exists()
+
+
+def test_a_stored_file_with_names_equal_but_for_case_reads_and_is_refused_by_name(
+    client, install_network, dc_network, ram_dir
+):
+    """A file written before names were compared ignoring case still reads,
+    the FMECA refuses it by kind (never a 500), and saving it again is
+    refused, never merged."""
+    _install(client, install_network, dc_network)
+    groups = [_g("Gas"), _g("gas", members=["genset_3", "genset_4"])]
+    body = json.dumps({"schema": R.SCHEMA, "version": 1, "groups": groups})
+    (ram_dir / R.CC_FILE).write_text(body)
+    g = client.get("/api/results/fmeca/common_cause")
+    assert g.status_code == 200, g.text
+    assert [x["name"] for x in g.json()["groups"]] == ["Gas", "gas"]
+    f = client.get("/api/results/fmeca")
+    assert (f.status_code, f.json()["detail"]["error_kind"]) == (
+        422,
+        "cc_name_repeated",
+    )
+    r = _put(client, groups, expected=1)
+    assert (r.status_code, r.json()["detail"]["error_kind"]) == (
+        422,
+        "cc_name_repeated",
+    )
+    assert (ram_dir / R.CC_FILE).read_text() == body
+
+
+#: Every module that makes a LOLE-vs-goal verdict, and how it treats stored
+#: common-cause groups (GK A (55) C1). A new caller fails the guard below
+#: until it is classified here and given its disclosure.
+VERDICT_MAKERS = {
+    # The adequacy MC applies the groups: "k of g groups modelled".
+    ("services/adequacy/mc_loop_runner.py", "lole_verdict"): "models them",
+    # Coupling and margin loop iterates: the record's common_cause_note
+    # (private_study.mark_basis).
+    ("services/adequacy/coupling.py", "lole_verdict"): "loop record note",
+    # EH certification: the payload's common_cause_note and the report notes.
+    ("services/adequacy/eh_study.py", "certification_verdict"): "certification note",
+    ("services/adequacy/eh_study.py", "bounded_verdict"): "certification note",
+}
+
+
+def test_every_lole_verdict_maker_is_classified():
+    import ast
+    import pathlib
+
+    root = pathlib.Path(__file__).resolve().parents[1]
+    names = {name for _f, name in VERDICT_MAKERS}
+    found = set()
+    for top in ("services", "routers", "harness"):
+        for path in (root / top).rglob("*.py"):
+            tree = ast.parse(path.read_text(encoding="utf-8"))
+            for node in ast.walk(tree):
+                if isinstance(node, ast.Call):
+                    f = node.func
+                    name = getattr(f, "id", None) or getattr(f, "attr", None)
+                    if name in names:
+                        found.add((path.relative_to(root).as_posix(), name))
+    assert found == set(VERDICT_MAKERS)

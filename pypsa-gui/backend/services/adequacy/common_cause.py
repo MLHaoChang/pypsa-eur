@@ -110,11 +110,13 @@ def _check_groups(groups, units_by_name: Mapping, refused: Mapping) -> tuple:
     for g in groups:
         if not isinstance(g, CommonCauseGroup):
             raise CommonCauseError("cc_body_invalid", f"not a CommonCauseGroup: {g}")
-        if g.name in names:
+        # "Gas" and "gas" are one name to a reader (GK B (98)).
+        key = g.name.casefold() if isinstance(g.name, str) else g.name
+        if key in names:
             raise CommonCauseError(
                 "cc_name_repeated", f"group {g.name}: name used twice"
             )
-        names.add(g.name)
+        names.add(key)
         if g.kind not in KINDS:
             raise CommonCauseError(
                 "cc_kind_unknown",
@@ -130,7 +132,13 @@ def _check_groups(groups, units_by_name: Mapping, refused: Mapping) -> tuple:
                 "cc_beta_out_of_range", f"group {g.name}: beta {b} must be in [0, 1)"
             )
         members = tuple(g.members)
-        if len(set(members)) != len(members) or len(members) < 2:
+        twice = sorted({m for m in members if members.count(m) > 1})
+        if twice:
+            raise CommonCauseError(
+                "cc_member_repeated",
+                f"group {g.name}: {', '.join(map(str, twice))} named twice",
+            )
+        if len(members) < 2:
             raise CommonCauseError(
                 "cc_too_few_members",
                 f"group {g.name}: needs two or more distinct members",

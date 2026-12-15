@@ -32,6 +32,10 @@ class PrivateStudy:
     read on access so a caller that never asks never reads the files
     (None when there is no snapshot). ``project_dir`` is the project's
     directory as read in the hold that took the snapshot (None: unsaved).
+    ``common_cause_note`` is ``ram_inputs.not_modelled_note`` of that
+    directory, read in the same hold: the study's engines never model the
+    stored common-cause groups, so its record names them (DC chain 72 1b).
+    It is not a digest: a group edit never makes the study stale.
     """
 
     ctx: Any
@@ -39,6 +43,7 @@ class PrivateStudy:
     revision: int
     digests: dict | None
     project_dir: str | None = None
+    common_cause_note: str | None = None
 
     @property
     def network(self):
@@ -83,6 +88,7 @@ def enter_private_study(
     from services.adequacy import front_runner
     from services.adequacy.redundancy import _detach_solver_model
     from services.project_context import ProjectContext
+    from services.adequacy.ram_inputs import not_modelled_note
     from services.pypsa_service import PyPSAService
 
     with lock:
@@ -90,6 +96,7 @@ def enter_private_study(
         live, copy = network, network.copy()
         project_dir = getattr(source_ctx, "storage_dir", None)
         snap, digests = front_runner._snapshot_sidecars(project_dir)
+        cc_note = not_modelled_note(project_dir)
         if snap:
             cleanup.callback(shutil.rmtree, snap, ignore_errors=True)
         revision = dirty_state.revision(source_ctx) if source_ctx is not None else 0
@@ -102,7 +109,12 @@ def enter_private_study(
     ctx = ProjectContext(network=copy, storage_dir=snap, network_revision=revision)
     cleanup.enter_context(PyPSAService.solving_context(ctx))
     return PrivateStudy(
-        ctx=ctx, live=live, revision=revision, digests=digests, project_dir=project_dir
+        ctx=ctx,
+        live=live,
+        revision=revision,
+        digests=digests,
+        project_dir=project_dir,
+        common_cause_note=cc_note,
     )
 
 
@@ -164,7 +176,10 @@ def write_if_current(ctx, key: str, record: dict, update=None, **fields) -> bool
 def mark_basis(record: dict, ctx, private: PrivateStudy, key: str) -> None:
     """Put the study's freshness basis on ``record`` (while it is still the
     slot ``key``'s): the project dir, the snapshot's `study_basis` (read once)
-    and the marker `edited_since` reads."""
+    and the marker `edited_since` reads; ``common_cause_note`` when the
+    project stores common-cause groups."""
+    from services.adequacy.ram_inputs import note_field
+
     basis = private.basis
     write_if_current(
         ctx,
@@ -173,6 +188,9 @@ def mark_basis(record: dict, ctx, private: PrivateStudy, key: str) -> None:
         project_dir=private.project_dir,
         sidecar_digests=basis,
         **{FRESHNESS_KEY: FRESHNESS_STUDY_BASIS},
+        # Stored common-cause groups this study's engines do not model (DC
+        # chain 72 1b); no key at all without groups, so records stay as were.
+        **note_field(private.common_cause_note),
     )
 
 

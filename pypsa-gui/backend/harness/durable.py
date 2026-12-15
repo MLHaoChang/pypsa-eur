@@ -53,6 +53,12 @@ def transaction(directory, *, timeout=5):
 
 
 
+class LockPathError(ValueError):
+    """``file_lock``'s refusal of a lock that does not resolve to a file
+    directly inside its directory; a ``ValueError``, so callers that catch
+    that keep working, and its own class, so a caller can name it."""
+
+
 def holds(directory):
     """Whether this thread is inside transaction(directory)."""
     return str(directory) in getattr(_LOCAL, "held", set())
@@ -60,16 +66,16 @@ def holds(directory):
 @contextmanager
 def file_lock(path, *, timeout=5, busy="file lock busy"):
     """An exclusive cross-process lock on the file at `path` (msvcrt on
-    Windows, flock elsewhere); TimeoutError when it stays busy. ValueError
-    when the lock does not resolve to a file directly inside its directory
+    Windows, flock elsewhere); TimeoutError when it stays busy. LockPathError
+    (a ValueError) when the lock does not resolve to a file directly inside its directory
     (a symlinked lock leaving the store); spelled as realpath plus a prefix
     check, the form CodeQL reads as a py/path-injection barrier."""
     directory = os.path.realpath(os.path.dirname(path))
     full = os.path.realpath(path)
     if not full.startswith(directory + os.sep):
-        raise ValueError("lock file outside its directory")
+        raise LockPathError("lock file outside its directory")
     if os.path.dirname(full) != directory:
-        raise ValueError("lock file outside its directory")
+        raise LockPathError("lock file outside its directory")
     with open(full, "a+b") as stream:
         os.chmod(stream.name, 0o600)
         if os.name == "nt":

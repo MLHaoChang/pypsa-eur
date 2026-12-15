@@ -1388,7 +1388,20 @@ def put_common_cause(body: CommonCausePut):
     def check(groups):
         def read(n):
             with PyPSAService.get_lock():
-                common_cause.split_tree(rbd.template_rbd(n), groups)
+                try:
+                    tree = rbd.template_rbd(n)
+                except ValueError as exc:
+                    # The network has no RBD to name members in. Only this
+                    # call's refusal is cc_no_diagram (GK B (98)).
+                    raise RamInputError("cc_no_diagram", str(exc)) from exc
+                try:
+                    common_cause.split_tree(tree, groups)
+                except common_cause.CommonCauseError:
+                    raise
+                except ValueError as exc:
+                    # rbd.validate: the network's own diagram data is bad (a
+                    # q outside [0, 1], a repeated component), never a 500.
+                    raise RamInputError("cc_diagram_invalid", str(exc)) from exc
         ctx_read(PyPSAService.get_active_context(), read)
 
     try:
@@ -1396,9 +1409,6 @@ def put_common_cause(body: CommonCausePut):
                              replace_unreadable=body.replace_unreadable)
     except (RamInputError, common_cause.CommonCauseError) as exc:
         raise _ram_error(exc) from exc
-    except ValueError as exc:
-        # template_rbd's refusal: the network has no RBD to name members in.
-        raise HTTPException(422, {"error_kind": "cc_no_diagram", "message": str(exc)}) from exc
     return {"version": stored.version, "groups": group_dicts(stored.groups)}
 
 
@@ -1998,6 +2008,7 @@ def get_copt():
             PyPSAService.get_network(),
             _state.get("solver_config"),
             get_lock=PyPSAService.get_lock,
+            project_dir=_ram_project_dir(),
         )
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc

@@ -171,6 +171,13 @@ def refuse_edit_during_live_study() -> None:
         raise HTTPException(status_code=409, detail=detail)
 
 
+def _active_storage_dir():
+    """The active project's folder, or None (no project, or unsaved)."""
+    from services.pypsa_service import PyPSAService
+
+    return getattr(PyPSAService.get_active_context(), "storage_dir", None)
+
+
 def edited_since(record, *, revision: int | None = None) -> bool | None:
     """Has an edit seam been crossed since this study STARTED? (P33b 10b)
 
@@ -236,7 +243,11 @@ def edited_since(record, *, revision: int | None = None) -> bool | None:
         # DC chain 72: the RAM inputs (common-cause groups) the run read.
         from services.adequacy.ram_inputs import inputs_changed, record_basis
 
-        inputs = inputs_changed(record.get("project_dir"), record_basis(record))
+        # A run made before the project had a folder recorded none; groups
+        # can only be saved into a folder since, so the active project's
+        # is the one to read (GK B (98)), never "no folder, never stale".
+        project_dir = record.get("project_dir") or _active_storage_dir()
+        inputs = inputs_changed(project_dir, record_basis(record))
         if inputs is True:
             return True
         return None if ram is None else changed

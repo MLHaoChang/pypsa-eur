@@ -9,11 +9,20 @@ from __future__ import annotations
 
 from typing import Any, Callable
 
-from services.adequacy.run_assumptions import voll_is_set, voll_missing_row
+from services.adequacy.run_assumptions import common_cause_row, voll_is_set, voll_missing_row
 from services.adequacy.worksheet import mark_legacy_delta_eue
 
 # The per-mode figures that multiply by VOLL.
 _EUR_FIELDS = ("severity_eur", "criticality_eur_per_year")
+
+
+def _cc_rows(project_dir) -> list:
+    """The common-cause row when the project stores groups: the COPT
+    convolves independent units and never reads them (DC chain 72 PR 1b)."""
+    from services.adequacy.ram_inputs import not_modelled_note
+
+    note = not_modelled_note(project_dir)
+    return [common_cause_row(note)] if note else []
 
 
 def build_copt_payload(
@@ -21,8 +30,12 @@ def build_copt_payload(
     cfg,
     *,
     get_lock: Callable[[], Any],
+    project_dir=None,
 ) -> dict | None:
     """Return the ``/copt`` JSON body, or ``None`` for HTTP 204.
+
+    ``project_dir``: the project folder; stored common-cause groups add a
+    "not modelled here" row to ``assumptions``.
 
     Raises ``ValueError`` when the fleet walk refuses an outage rate — the
     router maps that to HTTP 422, matching ``/mc`` and both planning loops.
@@ -100,7 +113,7 @@ def build_copt_payload(
             for r in rows
         ],
         # What the screening assumed: VOLL not set (template-e2e 08).
-        "assumptions": [] if priced else [voll_missing_row()],
+        "assumptions": ([] if priced else [voll_missing_row()]) + _cc_rows(project_dir),
         "fleet": {
             "units": len(units),
             "must_take": n_must_take,

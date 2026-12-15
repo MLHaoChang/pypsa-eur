@@ -2493,6 +2493,10 @@ def _lole_row(inp: _Inputs) -> dict:
                         f"{', '.join(map(str, p.get('feeders') or []))} could add "
                         + (f"up to {pb:.3g} h/yr the study did not resolve" if pb is not None
                            else "hours the study did not resolve, and its bound was not recorded"))
+    if payload.get("common_cause_note"):
+        # DC chain 72 1b: the certification it reads did not model the
+        # project's stored common-cause groups, and this verdict says so.
+        why += f"; {payload['common_cause_note']}"
     # DC COH 03: a horizon summed from snapshot weights carries float noise
     # (4.000000000000004); it is a count of years, read as one.
     years = round(years, 6)
