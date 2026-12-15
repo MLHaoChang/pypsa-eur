@@ -729,3 +729,8 @@ def test_below_the_floor_without_a_floor_value_does_not_raise():
         "status": "ok", "payload": _floor_cert(resolution_floor_h=None)}}), RECORD),
         "certification_inconclusive")
     assert f["title"].startswith("Certification inconclusive: with 1 draw")
+
+
+def test_a_bound_without_its_own_goal_reads_the_certifications():
+    fb = {k: v for k, v in _BOUND.items() if k != "target_h_per_year"}
+    assert "under the 25 h/yr goal" in _held_title(fb)

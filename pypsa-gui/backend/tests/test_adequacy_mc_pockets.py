@@ -188,3 +188,122 @@ def test_pocket_hours_and_energy_follow_the_snapshot_weights():
     lole, eue = simulate(inputs, draws=DRAWS, seed=7)
     _within(lole, 0.1 * 3 * H)
     _within(eue, 0.1 * 3 * H * 5.0)
+
+
+def test_a_cut_off_pockets_units_leave_the_hub():
+    # Connected, the hub's 8 MW and the pocket's 3 MW carry the 10 MW site
+    # (1 MW of it the pocket's). Cut off, the pocket keeps its 3 MW, and
+    # the hub is 1 MW short: a shortfall every hour the feeder is out.
+    units = (
+        CoptUnit(name="hub_gen", capacity_mw=8.0, q=0.0, mttr_hours=10.0),
+        CoptUnit(name="it_genset", capacity_mw=3.0, q=0.0, mttr_hours=10.0),
+    )
+    lole, eue = simulate(
+        _inputs(
+            units=units,
+            residual=10.0,
+            pockets=(_pocket(load=1.0, units=("it_genset",)),),
+        ),
+        draws=DRAWS,
+        seed=13,
+    )
+    _within(lole, 0.1 * H)
+    _within(eue, 0.1 * H * 1.0)
+
+
+def test_a_pocket_store_built_in_a_later_period_serves_it_only_then():
+    # Two periods; the pocket's battery exists only in the second, the hub's
+    # in both (Phase 12d series). The pocket rows must follow the stores the
+    # block keeps, so the first period is the bare bus.
+    half = H // 2
+    series = np.r_[np.zeros(half), np.full(H - half, 5.0)]
+    pocket_store = StorageSpec(
+        name="ups",
+        p_nom_mw=5.0,
+        e_nom_mwh=1e9,
+        eff_store=1.0,
+        eff_dispatch=1.0,
+        capacity_series=series,
+    )
+    hub_store = StorageSpec(
+        name="hub_b", p_nom_mw=1.0, e_nom_mwh=1.0, eff_store=1.0, eff_dispatch=1.0
+    )
+    base = _inputs(
+        storage=(pocket_store, hub_store), pockets=(_pocket(stores=("ups",)),)
+    )
+    inputs = MCInputs(
+        **{**base.__dict__, "periods": (("P1", 0, half), ("P2", half, H))}
+    )
+    from services.adequacy.mc import _simulate_blocks
+
+    out = _simulate_blocks(inputs, draws=DRAWS, seed=17)
+    _within(out["P1"][0], 0.1 * half)
+    assert float(out["P2"][0].mean()) == pytest.approx(0.0, abs=1e-9)
+
+
+def _zonal(*, pockets, storage=(), pocket_units=(), residual=10.0):
+    # The two-area kernel with one area whose grid is unsampled: its import
+    # Link (8 MW, never failing) sees unbounded surplus. Weights of 2.
+    from services.adequacy.mc_zonal import GridArea, ZonalInputs
+
+    units = (
+        CoptUnit(name="link:imp", capacity_mw=8.0, q=0.0, mttr_hours=10.0),
+        *pocket_units,
+    )
+    hub = MCInputs(
+        **{
+            **_inputs(
+                units=units, storage=storage, pockets=pockets, residual=residual
+            ).__dict__,
+            "weights": np.full(H, 2.0),
+        }
+    )
+    return ZonalInputs(
+        hub=hub,
+        areas=(
+            GridArea(
+                grid=None,
+                import_idx=(0,),
+                firm_import_mw=np.zeros(H),
+                delivery_ratio=np.ones(H),
+            ),
+        ),
+    )
+
+
+def _zonal_lole_eue(z, seed):
+    from services.adequacy.mc_zonal import simulate_zonal_blocks
+
+    out = simulate_zonal_blocks(z, draws=DRAWS, seed=seed)
+    return (sum(v[0] for v in out.values()), sum(v[1] for v in out.values()))
+
+
+def test_the_two_area_kernel_takes_a_cut_off_pocket_out_of_the_hub():
+    # As in the single-area case: import 8 MW + the pocket's 3 MW carry the
+    # 10 MW site; cut off, the hub is 1 MW short (2 h per modelled hour).
+    genset = CoptUnit(name="it_genset", capacity_mw=3.0, q=0.0, mttr_hours=10.0)
+    lole, eue = _zonal_lole_eue(
+        _zonal(
+            pockets=(_pocket(load=1.0, units=("it_genset",)),), pocket_units=(genset,)
+        ),
+        seed=13,
+    )
+    _within(lole, 0.1 * 2 * H)
+    _within(eue, 0.1 * 2 * H * 1.0)
+
+
+def test_the_two_area_kernel_rides_a_pocket_through_on_its_battery():
+    # The single-area battery oracle, through the two-area hour loop: the
+    # import's surplus recharges the pocket's 2 h battery while connected.
+    store = StorageSpec(
+        name="ups", p_nom_mw=5.0, e_nom_mwh=10.0, eff_store=1.0, eff_dispatch=1.0
+    )
+    lole, eue = _zonal_lole_eue(
+        _zonal(pockets=(_pocket(stores=("ups",)),), residual=6.0, storage=(store,)),
+        seed=5,
+    )
+    expected = 2 * H * (0.9 / 90.0) * (0.9**2 / 0.1)
+    m, sem = _mean_sem(lole)
+    assert abs(m - expected) <= 1.96 * sem + 0.02 * expected, (m, sem, expected)
+    m_e, sem_e = _mean_sem(eue)
+    assert abs(m_e - 5.0 * expected) <= 1.96 * sem_e + 0.02 * 5.0 * expected
