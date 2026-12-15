@@ -11,7 +11,7 @@ import {
   type TsoComment,
 } from '../api/gridCompliance'
 import { openSectionInGuided, withReturnFrom } from '../layout/flowNavigation'
-import { focusGridCodeSelect, keptLine } from './GridCodeSelect'
+import { focusGridCodeSelect } from './GridCodeSelect'
 import { useUIStore } from '../store/uiStore'
 import { Btn, PageSection, Tag } from './PageKit'
 
@@ -103,22 +103,6 @@ function Shell(props: Omit<ComponentProps<typeof PageSection>, 'panelSection' | 
   return <PageSection panelSection="grid_compliance" title="Grid compliance (TRGC)" {...props} />
 }
 
-/** GRID-04: the TRGC chain is not in force under the project's grid code. Its records are kept, not shown. */
-function NotInForce({ state }: { state: ComplianceState }) {
-  return (
-    <Shell>
-      <div className="px-4 py-3 space-y-1 text-[11px] text-muted" data-testid="gc-not-in-force">
-        <p>{state.note} <GridCodeLink /></p>
-        {state.kept > 0 && (
-          <p data-testid="gc-kept">
-            {keptLine(state.kept)}
-          </p>
-        )}
-      </div>
-    </Shell>
-  )
-}
-
 export default function GridComplianceSection({ name }: { name: string }) {
   const q = useQuery({
     queryKey: GRID_COMPLIANCE_KEY(name),
@@ -133,7 +117,8 @@ export default function GridComplianceSection({ name }: { name: string }) {
     : null
   const accepted = data?.deliverables.filter(d => d.status === 'accepted').length ?? 0
   const started = data?.deliverables.filter(d => d.status !== 'not_started').length ?? 0
-  if (data && !data.applies) return <NotInForce state={data} />
+  // 07b: the chain is a tab of the scorecard under SAGC only; under any other grid code it is absent, not empty.
+  if (data && !data.applies) return null
   return (
     <Shell
       count={data ? `${accepted} of ${data.deliverables.length} accepted` : undefined}

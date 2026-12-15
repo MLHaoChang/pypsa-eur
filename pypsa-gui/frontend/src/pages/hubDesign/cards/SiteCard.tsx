@@ -16,7 +16,7 @@ import { kpiFigure } from '../../../utils/format'
 import { useHubDesignStore } from '../hubDesignStore'
 import { useReliabilityGoal } from '../../../hooks/useReliabilityGoal'
 import { SiteTypeSelect } from '../../../components/reliabilityGoal/SiteTypeSelect'
-import { siteFixText, type SiteFix } from '../delegate'
+import { ARCHETYPE_SHORT, siteFixText, type SiteFix } from '../delegate'
 import { bessRoleWord } from '../../../plainNames'
 import { CardShell, DelegateButton } from '../shared/CardShell'
 import { Term, type TermKey } from '../shared/Term'
@@ -31,7 +31,8 @@ import type { FlowEnergization, FlowTarget } from '../../../api/flow'
 import { energizationRows } from '../../../components/gridReadiness/EnergizationRows'
 import { EnergizationTimeline } from '../../../components/gridReadiness/EnergizationTimeline'
 import { withLedgerWords } from '../../../catalogue/fieldWords'
-import { GridReadinessScorecard, summaryText, useGridReadiness, useScorecardOpen }
+import { GridConnectionCard } from '../../../components/gridReadiness/GridConnectionCard'
+import { GridReadinessScorecard, useGridReadiness, useScorecardOpen }
   from '../../../components/gridReadiness/GridReadinessScorecard'
 
 // The site type is the stored reliability goal's (W3b-R): one select, also at
@@ -327,7 +328,6 @@ export function SiteCard() {
               const row = rows[m.k]
               return row && <SiteRow key={m.k} {...m} row={row} />
             })}
-            {archetype !== 'off_grid' && <ConnectionLimitRows />}
             {archetype !== 'off_grid' && <BackgroundHarmonicsSummary onEdit={openBackgroundHarmonicsEditor} />}
             {archetype !== 'off_grid' && <ContingencyListSummary onEdit={openContingencyListEditor} />}
           </ul>
@@ -340,6 +340,10 @@ export function SiteCard() {
         )}
       </div>
 
+      {!running && (
+        <GridConnectionCard mode="guided" connectionType={ARCHETYPE_SHORT[archetype]}
+          limits={archetype !== 'off_grid' ? <ConnectionLimitRows /> : undefined} />
+      )}
       {!running && <SiteGridReadiness template={template} />}
     </CardShell>
   )
@@ -368,7 +372,8 @@ function SiteGridReadiness({ template }: { template: EhTemplateMeta | null }) {
       <button type="button" aria-expanded={open} data-testid="hub-site-grid-readiness-toggle"
         onClick={() => toggle('guided:card', false)}
         className="flex items-center gap-1 px-3 py-2 text-left text-[12px] text-text">
-        <span className="font-semibold">Grid readiness:</span> {summaryText(data.count, 'guided')}
+        <span className="font-semibold">Scorecard</span>
+        <span className="text-muted" aria-hidden>{open ? '\u2212' : '+'}</span>
       </button>
       {open && <GridReadinessScorecard data={data} mode="guided" fieldWords={fieldWords} />}
       {open && <EnergizationTimeline />}

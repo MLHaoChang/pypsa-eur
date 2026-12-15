@@ -39,6 +39,7 @@ import { costTileLabel } from '../hubDesign/plainWords'
 import { NOT_RECORDED, NotRecordedDash, NotRecordedNote } from './NotRecorded'
 import { StatePill } from '../../components/ResultState'
 import { ScopeGate } from '../../components/flowScope/ScopeGate'
+import { CONNECTION_WORDS } from '../../components/gridReadiness/gridConnectionWords'
 import { useGridReadiness } from '../../components/gridReadiness/GridReadinessScorecard'
 import { useFlowScope } from '../../components/flowScope/useFlowScope'
 import { inScope, type ScopeCardId } from '../../api/flow'
@@ -485,7 +486,7 @@ function CardRows({ status, onOpenTab, onOpenGroup, isIn, headline, openReports,
                 {headline[g.id] ?? ROW_HINT[g.id] ?? ''}
                 {g.id === 'grid' && headline.grid && (
                   <>{' '}<button type="button" data-testid="summary-grid-scorecard" onClick={openScorecard}
-                    className="text-link underline underline-offset-2 hover:text-accent">Readiness › Grid readiness ›</button></>
+                    className="text-link underline underline-offset-2 hover:text-accent">{CONNECTION_WORDS.openScorecard}</button></>
                 )}
               </span>
               {hasResults && fresh !== 'fresh' && <StatePill state={fresh} />}

@@ -273,7 +273,7 @@ function ConnectionLimitLine({ link, named, staged, schedule, readiness, offGrid
 }
 
 /** The point-of-connection buses and their fault levels; the readiness check takes the lowest. */
-function usePocFaultBuses(): FaultBus[] {
+export function usePocFaultBuses(): FaultBus[] {
   const project = useUIStore(s => s.currentProject)
   const q = useQuery({ queryKey: nk(project, 'buses'), queryFn: networkApi.getBuses, enabled: !!project, staleTime: 30_000 })
   return (q.data ?? []).filter(b => b.eh_poc).map(b => {
