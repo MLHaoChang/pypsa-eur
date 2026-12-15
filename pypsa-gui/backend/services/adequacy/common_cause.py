@@ -58,7 +58,12 @@ MAX_GROUPS = 10
 
 
 class CommonCauseError(ValueError):
-    """Groups or windows the module refuses, naming what is wrong."""
+    """Groups or windows the module refuses, naming what is wrong; ``kind``
+    is the literal ``error_kind`` a route answers with (DC chain 72)."""
+
+    def __init__(self, message: str, kind: str = "cc_invalid"):
+        super().__init__(message)
+        self.kind = kind
 
 
 @dataclass(frozen=True)
@@ -97,19 +102,23 @@ def _check_groups(groups, units_by_name: Mapping, refused: Mapping) -> tuple:
     groups = tuple(groups)
     if len(groups) > MAX_GROUPS:
         raise CommonCauseError(
-            f"{len(groups)} common-cause groups; at most {MAX_GROUPS}"
+            f"{len(groups)} common-cause groups; at most {MAX_GROUPS}",
+            "cc_too_many_groups",
         )
     names: set = set()
     owner: dict = {}
     for g in groups:
         if not isinstance(g, CommonCauseGroup):
-            raise CommonCauseError(f"not a CommonCauseGroup: {g}")
+            raise CommonCauseError(f"not a CommonCauseGroup: {g}", "cc_body_invalid")
         if g.name in names:
-            raise CommonCauseError(f"group {g.name}: name used twice")
+            raise CommonCauseError(
+                f"group {g.name}: name used twice", "cc_name_repeated"
+            )
         names.add(g.name)
         if g.kind not in KINDS:
             raise CommonCauseError(
-                f"group {g.name}: kind {g.kind} is not one of {KINDS}"
+                f"group {g.name}: kind {g.kind} is not one of {KINDS}",
+                "cc_kind_unknown",
             )
         b = g.beta
         if (
@@ -117,24 +126,34 @@ def _check_groups(groups, units_by_name: Mapping, refused: Mapping) -> tuple:
             or not isinstance(b, (int, float))
             or not (math.isfinite(b) and 0.0 <= b < 1.0)
         ):
-            raise CommonCauseError(f"group {g.name}: beta {b} must be in [0, 1)")
+            raise CommonCauseError(
+                f"group {g.name}: beta {b} must be in [0, 1)", "cc_beta_out_of_range"
+            )
         members = tuple(g.members)
         if len(set(members)) != len(members) or len(members) < 2:
             raise CommonCauseError(
-                f"group {g.name}: needs two or more distinct members"
+                f"group {g.name}: needs two or more distinct members",
+                "cc_too_few_members",
             )
         for m in members:
             if m in refused:
-                raise CommonCauseError(f"group {g.name}: {m} {refused[m]}")
+                raise CommonCauseError(
+                    f"group {g.name}: {m} {refused[m]}", "cc_member_refused"
+                )
             if m not in units_by_name:
-                raise CommonCauseError(f"group {g.name}: {m} is not in the diagram")
+                raise CommonCauseError(
+                    f"group {g.name}: {m} is not in the diagram",
+                    "cc_member_not_in_diagram",
+                )
             if float(units_by_name[m].q) >= 1.0:
                 raise CommonCauseError(
-                    f"group {g.name}: {m} has unknown reliability (q = 1)"
+                    f"group {g.name}: {m} has unknown reliability (q = 1)",
+                    "cc_member_unknown_reliability",
                 )
             if m in owner:
                 raise CommonCauseError(
-                    f"{m} is in groups {owner[m]} and {g.name}; groups must be disjoint"
+                    f"{m} is in groups {owner[m]} and {g.name}; groups must be disjoint",
+                    "cc_member_in_two_groups",
                 )
             owner[m] = g.name
     return groups
@@ -263,13 +282,16 @@ def mc_inputs(inputs: mc.MCInputs, groups) -> mc.MCInputs:
         # and add a second event: an optimistic q.
         raise CommonCauseError(
             "these inputs already carry common-cause events; apply the "
-            "groups once, to the inputs without them"
+            "groups once, to the inputs without them",
+            "cc_already_applied",
         )
     units = tuple(inputs.units)
     by_name: dict = {}
     for u in units:
         if u.name in by_name:
-            raise CommonCauseError(f"unit name {u.name} is not unique in the fleet")
+            raise CommonCauseError(
+                f"unit name {u.name} is not unique in the fleet", "cc_unit_name_repeated"
+            )
         by_name[u.name] = u
     refused = {
         u.name: "has its outages inside p_max_pu: no two-state chain to share"

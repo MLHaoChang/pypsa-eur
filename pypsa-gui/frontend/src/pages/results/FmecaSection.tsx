@@ -19,6 +19,7 @@ import { downloadBlob } from './shared'
 import { CRITICALITY_PER_YEAR_LABEL } from './fmea'
 import { RamSummary } from './RamSummary'
 import RbdSection from './RbdSection'
+import CommonCauseSection, { ccRefusal } from './CommonCauseSection'
 
 export interface FmecaRow {
   mode_id: string
@@ -220,6 +221,9 @@ export default function FmecaSection() {
   let body
   if (isLoading) {
     body = <SkeletonLines what="the FMECA" testId="fmeca-loading" />
+  } else if (ccRefusal(error)) {
+    // DC chain 72: a saved group the network no longer admits, or a groups file that cannot be read.
+    body = <ResultState state="not_applicable" reason={`${ccRefusal(error)?.message} Fix it under Common-cause groups.`} />
   } else if (error) {
     body = isAxiosError(error) && error.response?.status === 422
       ? <ResultState state="not_applicable"
@@ -255,6 +259,7 @@ export default function FmecaSection() {
       {!isLoading && !error && <RamSummary spofCount={rows.filter(r => r.spof).length} />}
       {body}
       {!guided && <RbdSection />}
+      {!guided && <CommonCauseSection />}
     </section>
   )
 }

@@ -119,7 +119,7 @@ COLUMNS: tuple[tuple[str, str], ...] = (
     ("occurrence_per_year", "Occurrence (per year)"),
     ("severity_eur", "Severity (€)"),
     ("detection", "Detection (1 to 10)"),
-    ("criticality_eur_per_year", "Criticality (€ per year)"),
+    ("criticality_eur_per_year", "Criticality €/yr"),
     (
         "sweep_criticality_eur_per_year",
         "Criticality from the contingency sweep (€ per year)",

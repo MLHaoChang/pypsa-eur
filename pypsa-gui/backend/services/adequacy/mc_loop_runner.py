@@ -217,6 +217,11 @@ def start_mc(
                 cfg=solver_state.get("solver_config"))
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc
+        # DC chain 72: the project's common-cause groups, applied to the
+        # fleet before anything else reads it; the bytes read are the run's
+        # RAM-input basis, so an edit after this reads the run stale.
+        inputs, common_cause_block, ram_inputs_basis = _common_cause(
+            inputs, project_dir)
         # Phase 12d: computed HERE, from the network, under the lock — the
         # worker never touches `n` (plan A9), and the must-take half of the
         # disclosure is not in the fleet (shipped-code review, finding 1).
@@ -279,6 +284,7 @@ def start_mc(
                     "network_revision": network_revision,
                     "project_dir": project_dir,
                     "sidecar_digests": sidecar_basis,
+                    "ram_inputs_basis": ram_inputs_basis,
                     FRESHNESS_KEY: FRESHNESS_STUDY_BASIS,
                     "started_at": time.time(), "thread": None,
                     "stop_event": stop_event}
@@ -416,6 +422,7 @@ def start_mc(
                         if (getattr(s, "source", None) or "missing") != "missing"
                     ],
                     "ram_note": RAM_NOTE,
+                    "common_cause": common_cause_block,
                 })
         except Exception as exc:                              # noqa: BLE001
             write_if_current(study_ctx, KEY, record, status="failed",
@@ -433,6 +440,26 @@ def start_mc(
     return {"status": "running", "draws": draws, "seed": seed, "goal_sources": goal_sources,
             "cov_target": cov_target, "elcc_assets": len(assets),
             "elcc_portfolio": want_portfolio}
+
+
+def _common_cause(inputs, project_dir) -> tuple:
+    """``(inputs, block, basis)``: the fleet with the project's common-cause
+    groups (``ram_inputs.apply_to_fleet``), the result's block and the run's
+    RAM-input basis. A file that cannot be read, or a group the fleet
+    refuses, is its kind's 409/422: never a run without the groups."""
+    from services.adequacy.common_cause import CommonCauseError
+    from services.adequacy.ram_inputs import (
+        RamInputError, StoredGroups, apply_to_fleet, inputs_basis, load_groups)
+
+    try:
+        stored = load_groups(project_dir) if project_dir else StoredGroups(0, ())
+        inputs, block = apply_to_fleet(inputs, stored.groups)
+    except RamInputError as exc:
+        raise HTTPException(exc.status, exc.detail()) from exc
+    except CommonCauseError as exc:
+        raise HTTPException(
+            422, {"error_kind": exc.kind, "message": str(exc)}) from exc
+    return inputs, block, inputs_basis(stored) if project_dir else None
 
 
 def _sidecar_basis(project_dir) -> dict | None:

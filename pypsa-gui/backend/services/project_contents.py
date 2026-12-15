@@ -109,6 +109,9 @@ TABLE: tuple[Entry, ...] = (
     _f("adequacy_worksheet.json", _ALL, "the adequacy worksheet"),
     _f("adequacy_stress_scenarios.json", _ALL | {TEMPLATE}, "Class-C stress scenarios"),
     _f("asset_health.json", _ALL, "outage-rate provenance ledger (review S7)"),
+    # DC chain 72: the user's own groups over this network's element names;
+    # a template ships none (it would be a file nobody wrote).
+    _f("adequacy_common_cause.json", _ALL, "common-cause groups fmeca and the MC read"),
     _f("sites.json", _ALL, "3D site view: sites, boundaries, placements"),
     _f("site_anchor.json", _ALL, "the confirmed site anchor (SC-01a)"),
     _f("map_layout.json", _ALL, "map view: routed branches, dragged bubbles"),
@@ -215,6 +218,7 @@ NOT_CARRIED: dict[str, str] = {
     ".metadata.lock": "a lock file",
     ".lock": "a lock file",
     ".uploads.lock": "a lock file",
+    ".adequacy_ram_inputs.lock": "a lock file",
     "install.json": "the app install record, not a project file",
     "secret-key": "the app's session-signing key in the app-data dir (live-voice 18), never a project file",
     "chat.jsonl": "a per-conversation thread; forks copy it themselves",

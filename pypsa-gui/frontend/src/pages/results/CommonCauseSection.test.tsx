@@ -1,0 +1,122 @@
+// DC chain 72: the Expert common-cause groups editor (UX 50's layout).
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { AxiosError, AxiosHeaders } from 'axios'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import CommonCauseSection, { BETA_LABEL, ccRefusal, summaryWords } from './CommonCauseSection'
+import { useUIStore } from '../../store/uiStore'
+import { resultsApi } from '../../api/simulation'
+
+vi.mock('../../api/simulation', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../api/simulation')>()
+  return { ...actual, resultsApi: { ...actual.resultsApi, getCommonCause: vi.fn(), putCommonCause: vi.fn() } }
+})
+
+const KINDS = ['gas_supply', 'shared_switchgear', 'shared_cooling']
+const gas = { name: 'gas', kind: 'gas_supply', members: ['genset_1', 'genset_2'], beta: 0.1 }
+const payload = (o: Record<string, unknown> = {}) => ({
+  version: 3, groups: [gas], kinds: KINDS, max_groups: 10, saved: true,
+  candidates: [{ name: 'genset_1', why: null }, { name: 'genset_2', why: null },
+    { name: 'ups_1', why: 'is in a standby block' }],
+  ...o,
+})
+const refusal = (status: number, error_kind: string, message = 'm') =>
+  new AxiosError('x', String(status), undefined, undefined,
+    { status, data: { detail: { error_kind, message } }, statusText: '', headers: {}, config: { headers: new AxiosHeaders() } })
+
+function renderIt() {
+  useUIStore.setState({ uiMode: 'expert', currentProject: 'P' } as never)
+  return render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+    <CommonCauseSection /></QueryClientProvider>)
+}
+async function openIt() {
+  fireEvent.click(await screen.findByRole('button', { name: /Common-cause groups/ }))
+}
+beforeEach(() => {
+  vi.mocked(resultsApi.getCommonCause).mockReset()
+  vi.mocked(resultsApi.putCommonCause).mockReset()
+})
+afterEach(cleanup)
+
+describe('CommonCauseSection', () => {
+  it('is folded with a counted summary', async () => {
+    vi.mocked(resultsApi.getCommonCause).mockResolvedValue(payload() as never)
+    renderIt()
+    const head = await screen.findByRole('button', { name: 'Common-cause groups · 1 group' })
+    expect(head.getAttribute('aria-expanded')).toBe('false')
+    expect(screen.queryByTestId('cc-groups')).toBeNull()
+    expect(summaryWords(payload({ groups: [] }) as never)).toBe('Common-cause groups · 0 groups')
+  })
+  it('shows the beta label, kinds in words and a membership grid with the element column fixed', async () => {
+    vi.mocked(resultsApi.getCommonCause).mockResolvedValue(payload() as never)
+    renderIt(); await openIt()
+    expect(screen.getByRole('columnheader', { name: BETA_LABEL })).toBeTruthy()
+    expect(BETA_LABEL).toBe('Beta (0 to below 1)')
+    expect((screen.getByLabelText('Group 1 kind') as HTMLSelectElement).selectedOptions[0].textContent).toBe('Gas supply')
+    const grid = screen.getByTestId('cc-grid')
+    expect(grid.className).toContain('overflow-auto')
+    const rowHead = within(grid).getByRole('rowheader', { name: /Genset 1/ })
+    expect(rowHead.className).toContain('sticky')
+    expect(rowHead.className).toContain('left-0')
+    expect((screen.getByLabelText(/genset.1 in gas/i) as HTMLInputElement).checked).toBe(true)
+    const ups = screen.getByLabelText(/ups.1 in gas/i) as HTMLInputElement
+    expect(ups.disabled).toBe(true)
+  })
+  it('disables Add at the cap and says so', async () => {
+    const ten = Array.from({ length: 10 }, (_, i) => ({ ...gas, name: `g${i}` }))
+    vi.mocked(resultsApi.getCommonCause).mockResolvedValue(payload({ groups: ten }) as never)
+    renderIt(); await openIt()
+    expect((screen.getByTestId('cc-add') as HTMLButtonElement).disabled).toBe(true)
+    expect(screen.getByText('Up to 10 groups.')).toBeTruthy()
+  })
+  it('saves against the version it read', async () => {
+    vi.mocked(resultsApi.getCommonCause).mockResolvedValue(payload({ groups: [] }) as never)
+    vi.mocked(resultsApi.putCommonCause).mockResolvedValue({ version: 4, groups: [] } as never)
+    renderIt(); await openIt()
+    fireEvent.click(screen.getByTestId('cc-add'))
+    fireEvent.change(screen.getByLabelText(`Group 1 ${BETA_LABEL}`), { target: { value: '0.25' } })
+    fireEvent.click(screen.getByLabelText(/genset.1 in group 1/i))
+    fireEvent.click(screen.getByLabelText(/genset.2 in group 1/i))
+    fireEvent.click(screen.getByTestId('cc-save'))
+    await waitFor(() => expect(resultsApi.putCommonCause).toHaveBeenCalledWith(3, [
+      { name: 'Group 1', kind: 'gas_supply', members: ['genset_1', 'genset_2'], beta: 0.25 }]))
+  })
+  it('a 409 asks for a reload, and the reload clears it', async () => {
+    vi.mocked(resultsApi.getCommonCause).mockResolvedValue(payload() as never)
+    vi.mocked(resultsApi.putCommonCause).mockRejectedValue(refusal(409, 'cc_version_changed'))
+    renderIt(); await openIt()
+    fireEvent.click(screen.getByTestId('cc-save'))
+    expect((await screen.findByTestId('cc-stale')).textContent).toContain('The groups changed since you opened them.')
+    expect((screen.getByTestId('cc-save') as HTMLButtonElement).disabled).toBe(true)
+    fireEvent.click(screen.getByRole('button', { name: 'Reload' }))
+    await waitFor(() => expect(screen.queryByTestId('cc-stale')).toBeNull())
+  })
+  it('a 422 shows the backend message', async () => {
+    vi.mocked(resultsApi.getCommonCause).mockResolvedValue(payload() as never)
+    vi.mocked(resultsApi.putCommonCause).mockRejectedValue(
+      refusal(422, 'cc_beta_out_of_range', 'group gas: beta 1 must be in [0, 1)'))
+    renderIt(); await openIt()
+    fireEvent.click(screen.getByTestId('cc-save'))
+    expect((await screen.findByTestId('cc-problem')).textContent).toBe('group gas: beta 1 must be in [0, 1)')
+  })
+  it('an unreadable file offers a replacement', async () => {
+    vi.mocked(resultsApi.getCommonCause).mockRejectedValue(
+      refusal(422, 'cc_sidecar_unreadable', 'The saved common-cause groups cannot be read (not JSON).'))
+    vi.mocked(resultsApi.putCommonCause).mockResolvedValue({ version: 1, groups: [] } as never)
+    renderIt(); await openIt()
+    expect((await screen.findByTestId('cc-unreadable')).textContent).toContain('cannot be read (not JSON)')
+    fireEvent.click(screen.getByRole('button', { name: 'Replace with no groups' }))
+    await waitFor(() => expect(resultsApi.putCommonCause).toHaveBeenCalledWith(null, []))
+  })
+  it('an unsaved project cannot save', async () => {
+    vi.mocked(resultsApi.getCommonCause).mockResolvedValue(payload({ saved: false, version: 0, groups: [] }) as never)
+    renderIt(); await openIt()
+    expect(screen.getByTestId('cc-not-saved')).toBeTruthy()
+    expect((screen.getByTestId('cc-save') as HTMLButtonElement).disabled).toBe(true)
+  })
+  it('reads only cc_ kinds as group refusals', () => {
+    expect(ccRefusal(refusal(422, 'cc_member_refused', 'x'))).toEqual({ kind: 'cc_member_refused', message: 'x' })
+    expect(ccRefusal(refusal(422, 'network_busy'))).toBeNull()
+    expect(ccRefusal(new Error('x'))).toBeNull()
+  })
+})

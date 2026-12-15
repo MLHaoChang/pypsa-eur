@@ -1,0 +1,1 @@
+* Feat(pypsa-gui): Expert common-cause groups editor in the FMECA view. The groups are kept per project (`adequacy_common_cause.json`, carried by bundles, Save-As, forks and snapshots), read by the FMECA and the adequacy Monte Carlo, and an MC run made before an edit reads stale. The FMECA workbook's criticality header reads "Criticality €/yr".

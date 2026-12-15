@@ -35,7 +35,7 @@ def _sheet_rows(blob: bytes) -> list[dict]:
     labels = [label for _key, label in fmeca.COLUMNS]
     # Row 1 is the basis note (GK A F4), row 2 the header.
     assert str(values[0][0]).startswith(
-        "Criticality (€ per year) is an annualised upper bound"
+        "Criticality €/yr is an annualised upper bound"
     )
     assert list(values[1]) == labels
     return [dict(zip(labels, v)) for v in values[2:]]
@@ -193,7 +193,7 @@ def test_workbook_holds_the_payload_rows_in_order(dc_network):
     unpriced = _payload(dc_network, voll=0.0)
     got = _sheet_rows(fmeca_workbook(unpriced))
     _assert_same(got, _expected(unpriced["rows"]))
-    assert all(r["Criticality (€ per year)"] == NOT_ESTABLISHED for r in got)
+    assert all(r["Criticality €/yr"] == NOT_ESTABLISHED for r in got)
 
 
 def test_routes_serve_the_same_rows(client, install_network, dc_network):

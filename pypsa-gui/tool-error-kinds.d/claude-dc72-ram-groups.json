@@ -1,0 +1,4 @@
+{"kinds": {
+  "cc_no_diagram": {"surface": "inline", "why": "PUT /results/fmeca/common_cause: the open network has no reliability-block diagram (no critical bus, or more than one), so no group member can be checked and nothing was written. The model says to tag one critical bus first."},
+  "cc_no_project_folder": {"surface": "inline", "why": "PUT /results/fmeca/common_cause: the open network has no project folder to keep the groups in, so nothing was written. The model says to save the project first."}
+}}
