@@ -1,0 +1,142 @@
+Closes issue 28 (`.scratch/dc-template-coherence-2026-12-10/issues/28-feeder-outage-in-monte-carlo.md`, owner decision DCCOH03-Q3-1) and takes in issue 21 (`…/issues/21-eh-review-feeder-bound-wording.md`).
+
+## Changes proposed in this Pull Request
+
+**The Monte Carlo now samples a must-stay-on pocket's feeder outage (issue 28).** Before this change, a pocket with supply of its own behind one feeder (for example an IT bus behind one site transformer) was a separate upper bound next to the LOLE. That held the readiness row at Warn on a second measure.
+
+**How the sampling works (`mc.py`)**
+- `MCInputs.pockets` holds one `PocketSpec` per sampled pocket: its feeders `(name, q, mttr)`, its load, and the names of its own units and stores.
+- Each feeder runs the units' own two-state chain (`_unit_chain`), including the stationary restart per period.
+- Each pocket's feeder streams come from the batch's own seed child, under `(_POCKET_STREAM_KEY, crc32(pocket name))`. So a pocket's draws do not depend on the other pockets or their order, and every unit stream and the ELCC common-random-numbers contract stay bit-identical. Tests pin this. With no pockets, the code path is unchanged.
+- `PocketSpec` and `MCInputs` validate the pockets: feeder q in [0, 1), MTTR finite and > 0, load finite, non-negative and of length H, units and stores in the fleet and in one pocket only, names unique. Units resolve by name, so a rebuilt fleet (`common_cause.mc_inputs`) keeps its pockets.
+- `elcc.baseline_key` hashes the pockets only when there are any.
+- Per hour and draw, while every feeder is out (`_PocketRun`):
+  - the pocket's load and units leave the hub's balance;
+  - its stores serve only the pocket (zero power for the hub in those draws, with the same state of charge and order rule, no lookahead);
+  - a short hour counts once with the hub's, as one union. The unserved MWh go into the EUE.
+- So the expected value and its CI include those hours.
+
+**Both kernels.** `mc_zonal.simulate_zonal_blocks` runs the same helper. The DC templates certify on the two-area path.
+
+**Which pockets are sampled (`critical_feeders.mc_pocket_specs`).** A pocket is sampled when all of these hold:
+- it has its own supply;
+- it is not chained;
+- every feeder is read and live;
+- every unit or store at its buses is one the MC carries.
+
+A load-side UPS gets no hourly credit under the MC's existing rule (`bess_roles.hourly_credit`, issue 07), so it does not block sampling.
+
+Every other pocket keeps today's treatment and wording:
+- no data, chained, or a must-take unit at the bus → still a bound, Warn;
+- no supply of its own → still added in closed form.
+
+**Departure from the issue's wording (GK A: option B accepted).** Pockets with nothing of their own are not sampled. The closed form is exact there, while a sampled rare outage reads 0 with a [0, 0] CI (a reliable feeder: 0.0876 h/yr closed form, 0.0 sampled at 200 draws). These pockets are already in the LOLE with no bound, so the row still has one measure.
+- B1: a study with only such pockets is byte-identical to master. Its whole certification dict and note are pinned in `tests/fixtures/dc_coh_28_composed_only.json`, generated on `298c73bf`.
+- B2: when both methods appear in one study, the note says the composed hours are added to both ends of the simulated CI, which covers only the sampled feeders.
+
+**Readers.**
+- `eh_study` passes the specs into the certification run only (loops and ELCC keep the copper plate), and checks the feeders' transition probabilities and MTTR against the horizon.
+- New row model `sampled` with its note sentence; `loop_note` and the review's feeder remedy include it; the frontend type is updated.
+- `grid_readiness.py` and `headline.ts` need no change: with no `feeder_bound` they already read one measure. A readiness test pins this.
+
+**Issue 21 (`eh_review.py`).** The held-certification finding now matches the Guided verdict (`headline.ts` `feederHeld`): the expected shortfall against the goal first, then each pocket's hours that the study did not resolve. A pocket with no recorded bound gets no number ("its bound was not recorded"). **Visible sentence change**, so a UX review is requested. `plainWords.test.ts` has the new sample.
+
+**Staged DC template (`eh_datacenter_staged`, weak_flexible pack, apply_pack + ens_solve + mc_certify + assemble, 2000 draws):**
+
+| | before (`298c73bf`) | after |
+|---|---|---|
+| run time | 4.6 / 4.6 / 5.6 s | 4.8 / 5.4 / 5.6 s |
+| peak memory (maxrss) | 399 MB | 398–400 MB |
+| site_transformer | unsampled, bound 43.8 h/yr | sampled, no bound |
+| verdict | fail (10.5 h/yr + bound) | fail, 57.8 h/yr, CI 43.7–72.0 h/yr |
+
+The wide CI comes from the transformer's 72 h MTTR. Run time stays within the noise of the current budget.
+
+**Tests**
+- `test_adequacy_mc_pockets.py`, hand oracles within the CI:
+  - no backup: q·Σw;
+  - backup able to carry the pocket: q_f·q_b·Σw;
+  - backup smaller than the load;
+  - pocket battery: E[max(D−2, 0)] per outage;
+  - pocket battery withheld from the hub;
+  - two pockets as a union;
+  - non-unit weights;
+  - cut-off units leave the hub;
+  - per-block pocket stores;
+  - two-area kernel: cut-off units and battery;
+  - CRN unchanged.
+- `test_energy_hub_critical_feeder.py`:
+  - backup sampled (fail on one measure, 87.6 inside the CI);
+  - backup able to carry the bus → pass;
+  - battery ride-through;
+  - load-side UPS;
+  - no-data feeder with backup keeps its bound and wording;
+  - must-take unit keeps the bound (the old bounded tests moved onto it);
+  - the staged DC samples its transformer on the two-area path;
+  - the live DC tests updated.
+- `test_adequacy_mc_pockets_gk.py` (GK A conditions):
+  - C2 islanding with a fixed cut-off path: a pocket surplus never helps the hub; a short pocket relieves the hub by the same amount; an hour both are short counts once with the MWh summed;
+  - S1–S3 exact ride-through: 10 MWh at η 0.5 carries 2.5 MW for 2 h; a store drained by the hub before the cut covers 1 h; no recharge from the hub across a cut, recharge once the feeder is back;
+  - C1 streams: unit capacity identical, pocket order, per-batch, reproducible;
+  - S5 / C1(d): a zero-capacity unit and a zero-power pocket battery have ELCC 0; a pocket battery lowers the LOLE;
+  - C3 key: 9 distinct keys across field changes, no-pocket key unchanged;
+  - C4 reordered fleet;
+  - C5 every validation refusal.
+- `test_energy_hub_critical_feeder.py`, also:
+  - C6 per excluding case keeps today's bound, wording and held verdict: plain Store, uncounted storage unit, must-take, no data, chained;
+  - B3: a reliable sampled pocket under the floor gives the floor verdict;
+  - B4: composed beside sampled, closed-form add = the composed pocket's 87.6 h/yr only, union inside the CI;
+  - B1 golden.
+- Review tests: one pocket, two pockets, a pocket without a bound, no expected value, goal fallback. One readiness test: sampled feeder, pass or fail on the CI alone.
+- Affected tests: 99 files pass (`.scratch/claude-dc-coh-28-feeder-mc/affected-tests.txt`).
+
+**Mutants** (`scripts/coord/mutants.py`, base `298c73bf`):
+
+`mc.py`: 30 of 44 within budget, 7 survivors:
+- `:1093` ×2, `:1004` ×3: the any-series filter and keep rule on zero-power stores. Keeping a 0 MW store, or skipping the filter without series, gives identical arrays, so they are equivalent.
+- `:1097` (`> 0` → `>= 0`): killed after the per-block test was strengthened (checked by hand).
+- `:1117` `or ()`: equivalent, since the field defaults to `()`.
+- `:206` `q <= 0` → `q < 0`: equivalent; a q = 0 chain never goes down.
+
+`mc_zonal.py`: 17 killed, 3 survivors:
+- `:367` `or ()`: equivalent.
+- `:435` `>` → `>=` at `SHORTFALL_TOL`: a boundary.
+- `:425`: the no-pocket dispatch line, which the existing zonal suite covers outside this target.
+
+`critical_feeders.py`: 13 of 81 within budget. Survivors are the `df is None / empty` and `ldf` guards in `_carried_supply`, which are defensive and equivalent on any network with those tables.
+
+`eh_review.py`: 16 of 29; the `:208` goal fallback has been killed since by a new test.
+
+`eh_study.py`: 6 survivors, all `getattr(frozen, "mc_pockets", ()) or ()`: equivalent.
+
+`eh_stages.py`: no mutable lines.
+
+**Code review (mp-code-review), findings kept**
+- The finding title rounds the expected value to 0.1 and compares the rounded value, as `headline.ts` does. A mean in (24.95, 25] would print "25.0 … under the 25 h/yr goal". The finding only appears when the CI upper bound is within the goal, so the mean is never over it. I kept parity with the Guided sentence; fixing both belongs in one change.
+- `PocketSpec.feeders` stays a plain `(name, q, mttr)` tuple. The `if run is not None` branches stay explicit so the no-pocket path is byte-identical to before.
+- `mc_pocket_specs` updates the rows and Pockets it is given in place, as `_critical_pockets` already does for `lole_h`. Its docstring says so.
+
+**Freshness (C9).** Feeder q and MTTR come from the network's own Link columns (`outage_rate_value`, `mttr_hours` via `resolve_outage_params`), not a sidecar, so the EH record's network basis already covers them.
+
+**Two-area path.** This PR samples pockets there too: the DC templates certify on it, so the issue's template resolves only that way. With no sampled pocket it is byte-identical (the pocket path is guarded). GK A was asked to confirm this against B5.
+
+**Skipped, and the risk it leaves**
+- Supply that reaches a pocket through a Link's `bus2` or later port is not read by `_carried_supply` (it reads `bus1` only). Such a pocket would be sampled without that supply, which overstates its shortfall. No template has one.
+- A must-take unit at a pocket bus keeps the pocket bounded (it is netted into the residual and cannot be attributed).
+- Pockets on the two-area path see no grid support while cut off, which is correct: the feeder is out.
+
+## Checklist
+
+**Required:**
+- [x] Changes are tested locally and behave as expected.
+- [x] Code and workflow changes are documented.
+- [x] A release note is added as a new file under `doc/release-notes.d/` (see its `README.md`); `doc/release_notes.md` is not edited directly.
+- [x] The description is human-written and any AI-generated content is marked. (AI-generated: this PR was written by Claude Code.)
+
+Review: GK A (lead, adequacy engine); UX (the eh_review finding title is a visible sentence).
+
+Session: session_01G7qCumyePbsowAiPQgexkm
+
+🤖 Generated with [Claude Code](https://claude.com/claude-code)
+
+https://claude.ai/code/session_01G7qCumyePbsowAiPQgexkm
