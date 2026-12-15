@@ -482,15 +482,45 @@ def _participants_preview(args: dict) -> list[dict]:
     named = {("template",)} if kwargs.get("template") else set()
     rows = _doc_rows("Participants", _vf_keyed(old), _vf_keyed(new), _vf_label, depth=2, skip=_VF_DERIVED,
                      named=named, cell=_vf_cell)
+    for row in rows:
+        if _is_split_row(row):
+            # K4 (GK B): the requested shares, so the receipt judges the stored ones
+            # unrounded, not the 0.01 % cell.
+            row["shares"] = _walk(_vf_keyed(new), tuple(row["path"]))
     rows = _cap(rows, "participant settings")
     if not _changed(rows):
         _refuse("empty_edit", "The participants already have these values.")
     return rows
 
 
+def _is_split_row(row: dict) -> bool:
+    path = row.get("path") or []
+    return row.get("role") != "note" and len(path) == 2 and path[0] == "splits"
+
+
+def _same_shares(stored, wanted) -> bool:
+    """Both split share maps name the same parties with shares within the
+    validator's tolerance (`models.commercial`, 1e-9)."""
+    if not isinstance(stored, dict) or not isinstance(wanted, dict):
+        return _blank(stored) and _blank(wanted)
+    if set(stored) != set(wanted):
+        return False
+    try:
+        return all(abs(float(stored[q]) - float(wanted[q])) <= 1e-9 for q in wanted)
+    except (TypeError, ValueError):
+        return False
+
+
 def _participants_readback(args: dict, rows: list[dict]) -> list[Any]:
     stored = _vf_keyed(_stored_value_flows())
-    return [_read_cell(row, stored, _vf_cell) for row in rows]
+    out = []
+    for row in rows:
+        cell = _read_cell(row, stored, _vf_cell)
+        if _is_split_row(row) and "shares" in row and cell == row["new"] \
+                and not _same_shares(_walk(stored, tuple(row["path"])), row["shares"]):
+            cell = f"{cell} (stored shares differ)"
+        out.append(cell)
+    return out
 
 
 register("define_participants", Adapter("settings_edit", _participants_preview, _participants_readback,

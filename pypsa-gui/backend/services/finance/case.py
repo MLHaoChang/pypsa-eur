@@ -643,7 +643,8 @@ class FinanceCase:
     # K4 (party board): each participant other than the owner, with None when
     # all its ledger lines run with the owner (its value is the owner case's
     # cash with it, negated) or the reason it cannot be read from this case.
-    # Empty for a single party; read by the report only, outside the hash.
+    # Empty for a single party, and then left out of the case hash; read by
+    # the report.
     party_scope: tuple[tuple[str, str | None], ...] = ()
 
 

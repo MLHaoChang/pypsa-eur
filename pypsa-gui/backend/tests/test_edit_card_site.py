@@ -515,3 +515,34 @@ def test_the_replace_guard_names_the_splits_a_write_would_drop(parties):
     assert exc.value.detail["splits_dropped"] == ["bill"]
     assert "drop the split of bill" in exc.value.detail["message"]
     assert _flows()["value_flows"]["splits"] == vf["splits"]
+
+
+def test_clearing_names_the_splits_it_would_drop(parties):
+    vf = _with_split(parties)
+    with pytest.raises(HTTPException) as exc:
+        chat_tools.define_participants(clear=True)
+    assert exc.value.status_code == 409
+    assert exc.value.detail["splits_dropped"] == ["bill"]
+    assert "drop the split of bill" in exc.value.detail["message"]
+    assert _flows()["value_flows"]["splits"] == vf["splits"]
+    out = chat_tools.define_participants(clear=True, replace=True)
+    assert out["notes"] == ["split_dropped:bill"]
+
+
+def test_the_split_receipt_judges_the_stored_shares_unrounded(parties):
+    """A stored split that differs from the request by less than the card's
+    0.01 % rounding is not read back as verified (GK B ruling 3)."""
+    _dispatch(parties, "define_participants", {"template": "btm_ppa"})
+    vf = dict(_flows()["value_flows"])
+    site = _commercial().get("site_party") or "site"
+    vf["participants"] = [*vf["participants"], {"id": "tenant", "name": "Tenant", "role": "offtaker"}]
+    asked = {**vf, "splits": [{"stream": "bill", "shares": {site: 0.60004, "tenant": 0.39996}}]}
+    args = {"config": asked, "replace": True}
+    card = edit_card.preview("define_participants", args)
+    row = {r["label"]: r for r in card["rows"]}["Stream split · bill"]
+    assert row["new"] == f"{site} 60% · tenant 40%"
+    stored = {**vf, "splits": [{"stream": "bill", "shares": {site: 0.6, "tenant": 0.4}}]}
+    chat_tools.define_participants(config=stored, replace=True)
+    assert edit_card.receipt(card, args)["outcome"] != "verified"
+    chat_tools.define_participants(config=asked, replace=True)
+    assert edit_card.receipt(card, args)["outcome"] == "verified"

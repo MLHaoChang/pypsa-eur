@@ -40,6 +40,16 @@
     "dso_developer": "4",
     "energy_hub": "4"
    }
+  },
+  {
+   "code_sha": "1f2b9035fd775280",
+   "versions": {
+    "single_owner": "5",
+    "btm_ppa": "6",
+    "landlord_tenant": "5",
+    "dso_developer": "5",
+    "energy_hub": "5"
+   }
   }
  ]
 }

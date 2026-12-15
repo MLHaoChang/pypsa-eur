@@ -719,3 +719,15 @@ def test_an_unstated_currency_year_with_extras_is_flagged_and_the_text_softened(
     stated = _build(n, cfg, _fin(currency_year=2026), extras=(_ext(),))
     assert "extra_asset_money_year_unstated" not in stated.flags
     assert "extra_asset_money_year_unstated" not in _build(n, cfg, _fin()).flags   # no extras
+
+
+def test_a_case_without_other_parties_keeps_its_master_hash():
+    """K4 (GK B): `party_scope=()` is left out of the hash; a scope enters it,
+    since the report reads it."""
+    from services.results.finance_case import _canon, finance_case_hash
+
+    plain = _hash_fixture(party_scope=())
+    assert "party_scope" not in _canon(plain)
+    assert finance_case_hash(plain) == "64e7a34307ea1af3"                  # master 546f2cb
+    scoped = _hash_fixture(party_scope=(("tenant", None),))
+    assert finance_case_hash(scoped) != "64e7a34307ea1af3"
