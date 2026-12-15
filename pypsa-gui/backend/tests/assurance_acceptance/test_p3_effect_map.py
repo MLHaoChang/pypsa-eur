@@ -74,6 +74,7 @@ def test_the_stronger_postconditions_match_the_outcome_sets():
         | outcomes.CAMPUS_JOB_TOOLS
         | outcomes.PROJECT_LIFECYCLE_TOOLS
         | outcomes.NETWORK_EDIT_TOOLS
+        | outcomes.PLAN_STORE_TOOLS
     )
     assert by_kind["snapshot"] == set(outcomes.SNAPSHOT_TOOLS)
     # wait_for_job reads a job; it has no effect of its own, so no row.
