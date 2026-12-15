@@ -34,6 +34,13 @@ def assumed_fields(raw: dict) -> list[str]:
     return out
 
 
+def stated_workload(raw) -> list[str]:
+    """The workload keys a create body states (DC COH 05a): the read route's
+    "user" source for them, recorded as the ``assumed`` list is."""
+    keys = ("utilisation", "workload_mix")
+    return [k for k in keys if isinstance(raw, dict) and k in raw]
+
+
 def drop_changed(assumed: list[str], patch: dict) -> list[str]:
     """``assumed`` without the fields ``patch`` sets, whatever their value.
     A ``backup`` patch drops ``backup.mode`` only when it names the mode."""
