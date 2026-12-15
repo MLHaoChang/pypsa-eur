@@ -198,3 +198,31 @@ def test_an_unreadable_project_has_no_ramp(monkeypatch):
 
     monkeypatch.setattr(G, "_project_inputs", boom)
     assert G.connection_ramp("project") is None
+
+
+def test_a_project_without_a_stored_spec_or_network_reads_stale(stored, monkeypatch):
+    path, n = stored
+    assert V.state_view(path, None, RAMP)["reason"] == "inputs_changed"
+    monkeypatch.setattr(V, "project_spec", lambda project_dir: None)
+    assert V.state_view(path, n, RAMP)["state"] == "stale"
+
+
+def test_a_06_run_that_lost_its_windows_is_run_changed(stored, monkeypatch):
+    path, n = stored
+    monkeypatch.setattr(V, "_read", lambda p: {"windows": "gone"})
+    with pytest.raises(V.RunChanged):
+        V._hires_rows(path)
+
+
+def test_06_and_07_disagreeing_on_their_windows_is_run_changed(stored, monkeypatch):
+    path, n = stored
+    monkeypatch.setattr(V, "_hires_rows", lambda p: [{"snapshot": "x", "event": "e", "resolution_s": 1}])
+    with pytest.raises(V.RunChanged):
+        V.state_view(path, n, RAMP)
+
+
+def test_a_window_of_exactly_the_cap_is_served_whole():
+    cols = {k: [0.0] * V.MAX_POINTS for k in ("time_s", *V.SERIES)}
+    assert V.thin(cols) == list(range(V.MAX_POINTS))
+    cols = {k: [0.0] * (V.MAX_POINTS + 1) for k in ("time_s", *V.SERIES)}
+    assert len(V.thin(cols)) == V.MAX_POINTS

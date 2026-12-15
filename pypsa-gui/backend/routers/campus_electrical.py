@@ -1257,9 +1257,11 @@ def _smoothing_call(name, proj: AuthorizedProject, db: DBSession, *args):
     try:
         return getattr(v, name)(proj.directory, n, *args, ramp)
     except v.RunNotCurrent as err:
-        words = v.STALE_WORDS if err.state == "stale" else v.NONE_WORDS
-        raise HTTPException(409, detail={"error_kind": f"smoothing_run_{err.state}", "message": words,
-                                         "field": None}) from err
+        if err.state == "stale":
+            detail = {"error_kind": "smoothing_run_stale", "message": v.STALE_WORDS, "field": None}
+        else:
+            detail = {"error_kind": "smoothing_run_none", "message": v.NONE_WORDS, "field": None}
+        raise HTTPException(409, detail=detail) from err
     except v.RunChanged as err:
         raise HTTPException(409, detail={"error_kind": "smoothing_run_changed",
                                          "message": "The load profile was just regenerated. Read it again.",
