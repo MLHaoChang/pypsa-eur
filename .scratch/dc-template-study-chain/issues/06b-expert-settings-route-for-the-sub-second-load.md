@@ -24,3 +24,7 @@ Issue 06 ships `models/dc_hires_spec.HiresLoadSettings` (resolution, seed, windo
 - Follow-up from 09: the backend 409 messages (`STALE_WORDS`, `NONE_WORDS` in `services/solver/load_smoothing_view.py`) still say "Run again…". The card does not show them; align them when Generate lands.
 - Follow-up from 09: the Expert surface does not show the workload mix, because it lives in the load spec, not the 06 or 07 settings. Show it once the settings route exposes the spec.
 - Follow-up from 09: the Expert "load series" download is the thinned series (at most 2000 points a window), not the full-resolution one. Offer a full-resolution download if users need it.
+
+## Comments
+
+Plan GO by GK B (98), 2026-12-15. PR1 (backend): settings routes, Generate, currency from the project's inputs. PR2 (card): Generate button, Expert edits, stale and not-run lines, workload mix; blocked by 07c so no edit control ships before compare agrees with the view. The 409 wording (`STALE_WORDS`, `NONE_WORDS`) already says "Run again…" / "Generate it…" and stands now that Generate exists. The full-resolution download is filed as 06e.
