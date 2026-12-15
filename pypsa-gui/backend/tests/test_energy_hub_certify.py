@@ -424,7 +424,8 @@ def test_stored_common_cause_groups_are_named_by_the_certification(tmp_path):
             ctx.storage_dir = None
 
     report = run()
-    assert "common_cause_note" not in report.sections["certification"].payload
+    plain = report.sections["certification"].payload
+    assert "common_cause_note" not in plain
     assert note not in report.notes
     group = {"name": "gas", "kind": "gas_supply", "members": ["a", "b"], "beta": 0.1}
     (tmp_path / ram_inputs.CC_FILE).write_text(
@@ -432,5 +433,8 @@ def test_stored_common_cause_groups_are_named_by_the_certification(tmp_path):
     )
     report = run()
     assert report.completeness["certification"] == "ok"
-    assert report.sections["certification"].payload["common_cause_note"] == note
+    noted = report.sections["certification"].payload
+    assert noted["common_cause_note"] == note
+    # The note is the only key the groups add (GK A (55) C2).
+    assert set(noted) ^ set(plain) == {"common_cause_note"}
     assert note in report.notes

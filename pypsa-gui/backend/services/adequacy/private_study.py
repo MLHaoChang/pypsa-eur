@@ -109,8 +109,12 @@ def enter_private_study(
     ctx = ProjectContext(network=copy, storage_dir=snap, network_revision=revision)
     cleanup.enter_context(PyPSAService.solving_context(ctx))
     return PrivateStudy(
-        ctx=ctx, live=live, revision=revision, digests=digests,
-        project_dir=project_dir, common_cause_note=cc_note,
+        ctx=ctx,
+        live=live,
+        revision=revision,
+        digests=digests,
+        project_dir=project_dir,
+        common_cause_note=cc_note,
     )
 
 
@@ -174,6 +178,8 @@ def mark_basis(record: dict, ctx, private: PrivateStudy, key: str) -> None:
     slot ``key``'s): the project dir, the snapshot's `study_basis` (read once)
     and the marker `edited_since` reads; ``common_cause_note`` when the
     project stores common-cause groups."""
+    from services.adequacy.ram_inputs import note_field
+
     basis = private.basis
     write_if_current(
         ctx,
@@ -184,8 +190,7 @@ def mark_basis(record: dict, ctx, private: PrivateStudy, key: str) -> None:
         **{FRESHNESS_KEY: FRESHNESS_STUDY_BASIS},
         # Stored common-cause groups this study's engines do not model (DC
         # chain 72 1b); no key at all without groups, so records stay as were.
-        **({"common_cause_note": private.common_cause_note}
-           if private.common_cause_note else {}),
+        **note_field(private.common_cause_note),
     )
 
 

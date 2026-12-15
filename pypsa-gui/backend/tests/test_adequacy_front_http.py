@@ -671,13 +671,22 @@ def test_the_front_names_stored_common_cause_groups(
     ctx = session_ctx(client)
     ctx.storage_dir = str(tmp_path)
     try:
-        assert "common_cause_note" not in _run(client)["result"]
-        group = {"name": "gas", "kind": "gas_supply", "members": ["a", "b"], "beta": 0.1}
+        plain = _run(client)["result"]
+        assert "common_cause_note" not in plain
+        group = {
+            "name": "gas",
+            "kind": "gas_supply",
+            "members": ["a", "b"],
+            "beta": 0.1,
+        }
         (tmp_path / ram_inputs.CC_FILE).write_text(
             json.dumps({"schema": ram_inputs.SCHEMA, "version": 1, "groups": [group]})
         )
-        assert _run(client)["result"]["common_cause_note"] == (
+        noted = _run(client)["result"]
+        assert noted["common_cause_note"] == (
             "1 common-cause group stored, not modelled here"
         )
+        # The note is the only key the groups add (GK A (55) C2).
+        assert set(noted) ^ set(plain) == {"common_cause_note"}
     finally:
         ctx.storage_dir = None

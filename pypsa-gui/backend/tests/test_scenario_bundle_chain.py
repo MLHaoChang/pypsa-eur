@@ -974,7 +974,15 @@ def test_dc17_the_ram_stage_hands_its_floor_to_planning(made, monkeypatch):
     stored = json.loads((made.dirs[2] / BC.RAM_FILE).read_text())
     assert stored["target_availability"] == 0.99 and stored["rows"] == rows
     # No groups stored: neither the file nor the record names any (1b).
-    assert "common_cause_note" not in stored
+    assert set(stored) == {
+        "artefact_id",
+        "run_id",
+        "target_availability",
+        "floor",
+        "check",
+        "rows",
+        "basis_note",
+    }
     assert not any("common-cause" in a["item"] for a in ram["record"]["assumptions"])
     # 3 units at q = 0.05: P(>0 out) = 0.142625, P(>1 out) = 0.00725, so k = 1.
     assert "firm_cover_mw" in {r["key"] for r in rows}, stored["floor"]
@@ -986,9 +994,7 @@ def test_dc17_the_ram_stage_hands_its_floor_to_planning(made, monkeypatch):
     assert "ram" in planning["inputs"]["upstream"]
 
 
-def test_dc72_the_ram_stage_names_stored_groups_it_does_not_model(
-    made, monkeypatch
-):
+def test_dc72_the_ram_stage_names_stored_groups_it_does_not_model(made, monkeypatch):
     """DC chain 72 PR 1b: the exchange treats members as independent, so a
     fork that stores common-cause groups says so in its RAM file and in the
     stage's assumptions."""
@@ -1000,7 +1006,10 @@ def test_dc72_the_ram_stage_names_stored_groups_it_does_not_model(
         json.dumps({"schema": ram_inputs.SCHEMA, "version": 1, "groups": [group]})
     )
     BC.run_fork(
-        made.dirs[2], made.names[2], "r1", threading.Event(),
+        made.dirs[2],
+        made.names[2],
+        "r1",
+        threading.Event(),
         solve=lambda *a, **k: ("ok", "optimal"),
     )
     ram = _stage(made.dirs[2], "ram")

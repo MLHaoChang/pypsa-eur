@@ -1196,11 +1196,13 @@ def test_a_stored_file_with_names_equal_but_for_case_reads_and_is_refused_by_nam
     assert [x["name"] for x in g.json()["groups"]] == ["Gas", "gas"]
     f = client.get("/api/results/fmeca")
     assert (f.status_code, f.json()["detail"]["error_kind"]) == (
-        422, "cc_name_repeated"
+        422,
+        "cc_name_repeated",
     )
     r = _put(client, groups, expected=1)
     assert (r.status_code, r.json()["detail"]["error_kind"]) == (
-        422, "cc_name_repeated"
+        422,
+        "cc_name_repeated",
     )
     assert (ram_dir / R.CC_FILE).read_text() == body
 

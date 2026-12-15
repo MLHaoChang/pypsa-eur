@@ -584,6 +584,8 @@ def _stage_mc_certify(st: _Study) -> None:
     except Exception as exc:  # noqa: BLE001 — degrade like every other stage
         logger.exception("MC hub boundary failed")
         return _not_established(f"MC certification failed: {exc}")
+    from services.adequacy.ram_inputs import note_field
+
     scope = frozen.scope or {}
     disclosure = {
         "fleet_boundary": boundary,
@@ -591,8 +593,8 @@ def _stage_mc_certify(st: _Study) -> None:
         "import_model": scope.get("import_model"),
         "import_firmness": scope.get("import_firmness"),
         # Stored common-cause groups the hub MC does not model (DC 72 1b).
-        **({"common_cause_note": st.common_cause_note}
-           if getattr(st, "common_cause_note", None) else {}),
+        # getattr: a _Study built outside _run_eh_study (tests) has no note.
+        **note_field(getattr(st, "common_cause_note", None)),
     }
     if frozen.mc_inputs is None:
         return _not_established(

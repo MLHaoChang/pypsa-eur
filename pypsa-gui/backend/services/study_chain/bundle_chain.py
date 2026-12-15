@@ -184,7 +184,7 @@ def _run_ram(r: StageRun) -> None:
     """The fork's RAM exchange (module docstring)."""
     from services import study_chain
     from services.adequacy import ram_exchange as X
-    from services.adequacy.ram_inputs import not_modelled_note
+    from services.adequacy.ram_inputs import not_modelled_note, note_field
     from services.adequacy.rbd import template_rbd
     from services.atomic_io import atomic_write_text
 
@@ -232,7 +232,6 @@ def _run_ram(r: StageRun) -> None:
     # The exchange's diagram treats every member as independent: stored
     # common-cause groups are named, never silently ignored (DC chain 72 1b).
     cc_note = not_modelled_note(r.fork_dir)
-    cc_extra = {"common_cause_note": cc_note} if cc_note else {}
     cc_assumed = (
         [{"item": cc_note, "provenance": "assumed", "moves_result": True}]
         if cc_note
@@ -249,7 +248,7 @@ def _run_ram(r: StageRun) -> None:
                 "check": ex["check"],
                 "rows": ex["rows"],
                 "basis_note": X.BASIS_NOTE,
-                **cc_extra,
+                **note_field(cc_note),
             },
             indent=2,
         ),

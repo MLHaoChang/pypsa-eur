@@ -225,7 +225,7 @@ def start_front(body: FrontRequest, *, solver_state: dict, publish_study):
     def worker():
         import shutil
 
-        from services.adequacy.ram_inputs import not_modelled_note
+        from services.adequacy.ram_inputs import not_modelled_note, note_field
 
         snap = None
         try:
@@ -236,9 +236,8 @@ def start_front(body: FrontRequest, *, solver_state: dict, publish_study):
                 n, lock, cfg, stop_event=stop_event, storage_dir=snap, **kw
             )
             res["sidecar_digests"] = digests
-            if cc_note:
-                # The front's MC treats every unit as independent (DC 72 1b).
-                res["common_cause_note"] = cc_note
+            # The front's MC treats every unit as independent (DC 72 1b).
+            res.update(note_field(cc_note))
             record.update(
                 status="aborted" if res.get("aborted") else "done",
                 result=res,

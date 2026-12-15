@@ -356,6 +356,12 @@ def not_modelled_note(project_dir) -> str | None:
     return f"{n} common-cause group{'' if n == 1 else 's'} stored, not modelled here"
 
 
+def note_field(note: str | None) -> dict:
+    """``{"common_cause_note": note}``, or ``{}`` for no note: a record or
+    payload made with no groups stored keeps exactly the keys it had."""
+    return {"common_cause_note": note} if note else {}
+
+
 def apply_to_fleet(inputs, groups, diagram_names=frozenset()) -> tuple:
     """``(inputs, block)``: the adequacy MC's fleet with the groups whose
     members are all fleet units (``common_cause.mc_inputs``), and the block

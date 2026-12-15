@@ -67,8 +67,7 @@ def holds(directory):
 def file_lock(path, *, timeout=5, busy="file lock busy"):
     """An exclusive cross-process lock on the file at `path` (msvcrt on
     Windows, flock elsewhere); TimeoutError when it stays busy. LockPathError
-    (a ValueError)
-    when the lock does not resolve to a file directly inside its directory
+    (a ValueError) when the lock does not resolve to a file directly inside its directory
     (a symlinked lock leaving the store); spelled as realpath plus a prefix
     check, the form CodeQL reads as a py/path-injection barrier."""
     directory = os.path.realpath(os.path.dirname(path))

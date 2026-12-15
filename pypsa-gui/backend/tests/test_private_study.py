@@ -141,7 +141,10 @@ def test_the_hold_reads_the_common_cause_note_and_no_digest_of_it(project):
         # Groups saved at the end of the hold, after the copy: the note was
         # read with the copy, so it is still None (GK A (55) C4).
         p = enter_private_study(
-            n, lock=live.mutation_lock, source_ctx=live, cleanup=stack,
+            n,
+            lock=live.mutation_lock,
+            source_ctx=live,
+            cleanup=stack,
             on_copy_locked=lambda _live: _store_groups(d),
         )
         assert p.common_cause_note is None
@@ -150,12 +153,12 @@ def test_the_hold_reads_the_common_cause_note_and_no_digest_of_it(project):
         record = {}
         live.solver_state["cc_probe"] = record
         mark_basis(record, live, p, "cc_probe")
-        assert set(record) == {
-            "project_dir", "sidecar_digests", "freshness_basis"
-        }
+        assert set(record) == {"project_dir", "sidecar_digests", "freshness_basis"}
     assert (d / ram_inputs.CC_FILE).exists()
     with contextlib.ExitStack() as stack:
-        p = enter_private_study(n, lock=live.mutation_lock, source_ctx=live, cleanup=stack)
+        p = enter_private_study(
+            n, lock=live.mutation_lock, source_ctx=live, cleanup=stack
+        )
         note = "1 common-cause group stored, not modelled here"
         assert p.common_cause_note == note
         # Never part of the study's basis: a group edit stales no study.
