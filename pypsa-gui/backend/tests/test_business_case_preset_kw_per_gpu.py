@@ -429,6 +429,16 @@ def test_p2_the_chat_apply_keeps_a_stated_line_the_preset_lacks(bc, template):
     assert _line(whole, "Staff") == before
 
 
+def test_p2_a_kept_line_leaves_the_presets_other_inputs_alone():
+    new = _new()
+    out = P.keep_stated({"inputs": {"lines": [_staff(price=4.0)]}}, new)
+    assert {k: v for k, v in out["inputs"].items() if k != "lines"} == {
+        k: v for k, v in new["inputs"].items() if k != "lines"
+    }
+    assert out["inputs"]["preset"] == new["inputs"]["preset"] is not None
+    assert [ln["name"] for ln in out["inputs"]["lines"]][-1] == "Staff"
+
+
 def test_p2_the_chat_apply_drops_an_unstated_line_the_preset_lacks(bc, template):
     _store({"inputs": {"lines": [_staff()]}})
     card = preset_apply.plan({"if_match": _digest(), "variant": "gpu_cloud"})
