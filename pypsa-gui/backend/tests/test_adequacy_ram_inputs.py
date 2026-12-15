@@ -988,6 +988,15 @@ def test_the_elcc_key_hashes_the_events_only_when_there_are_any():
     # The members' scaled rates are the same; only the events differ.
     renamed = cc.mc_inputs(inputs, [_G(name="other", members=("a", "b"))])
     assert E.baseline_key(renamed, **kw) != E.baseline_key(ab, **kw)
+    # GK A (55) E1: the same event (name, q, repair time) on other members,
+    # with every unit rate unchanged, is another key.
+    import dataclasses
+
+    (event,) = ab.common_cause
+    moved = dataclasses.replace(
+        ab, common_cause=(dataclasses.replace(event, members=("c", "d")),)
+    )
+    assert E.baseline_key(moved, **kw) != E.baseline_key(ab, **kw)
 
 
 def test_the_workbook_reads_the_groups_and_names_a_refusal(
