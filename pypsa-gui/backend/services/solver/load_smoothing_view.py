@@ -23,7 +23,9 @@ import math
 import pathlib
 
 from models.flex_archetypes import DataCentreLoadSpec
-from services.dc_hires_load import HIRES_DIR, MANIFEST
+from services import dc_hires_settings
+from services.dc_hires_load import HIRES_DIR, MANIFEST, inputs_digest, load_windows
+from services.dc_cooling_plant import CoolingPlantUnreadable
 from services.solver import bess_roles
 from services.solver.load_smoothing_store import SCHEDULE_CSV, _read, _root, current_run
 
@@ -87,23 +89,48 @@ def stored_ramp(project_dir) -> float | None:
     return ramp if ramp is not None and math.isfinite(ramp) and ramp > 0 else None
 
 
-def current_manifest(project_dir, n, ramp_mw_per_min: float | None):
+def current_manifest(
+    project_dir, n, ramp_mw_per_min: float | None, *, timezone: str | None
+):
     """``(state, manifest, reason)``; the manifest only when the state is ``current``. ``ramp_mw_per_min`` is the
     project's connection ramp as the server resolves it (`grid_readiness.connection_ramp`), never the caller's.
     Without one (no readiness ramp row, or none that can be read) the run is never ``current``: it reads
-    ``stale`` with the reason ``ramp_unknown``; any other moved input reads ``stale`` with ``inputs_changed``."""
+    ``stale`` with the reason ``ramp_unknown``; any other moved input reads ``stale`` with ``inputs_changed``.
+
+    Currency is decided from the project's inputs, never from a run's own copy of them (DC 06b): the spec, the
+    settings the project stores (`dc_hires_settings`), ``timezone`` (the project's ``commercial.timezone``), the
+    ramp, and the unit a run is made for (`run_unit`). The 06 windows are read back through
+    `dc_hires_load.load_windows` with the digest these inputs give; the 07 run through `current_run` with the
+    stored smoothing settings. A missing input never reads current."""
     if not (_root(project_dir) / MANIFEST).is_file():
         return "none", None, None
     spec = project_spec(project_dir)
     if ramp_mw_per_min is None:
         return "stale", None, REASON_RAMP_UNKNOWN
-    if spec is None or n is None:
+    settings = dc_hires_settings.project_settings(project_dir)
+    unit = run_unit(n) if n is not None else None
+    if spec is None or settings is None or unit is None:
         return "stale", None, REASON_CHANGED
-    for unit in bess_roles.scheduled(n):
-        manifest = current_run(project_dir, n, spec, ramp_mw_per_min, unit)
-        if manifest is not None:
-            return "current", manifest, None
-    return "stale", None, REASON_CHANGED
+    load, smoothing = settings
+    try:
+        # cooling=None: the identity the Generate path uses (the settings' lag), never the run's own copy.
+        digest = inputs_digest(spec, load, timezone=timezone, cooling=None)
+    except CoolingPlantUnreadable:
+        raise  # refused by name, as `current_run` does (GK A S2-4)
+    except (TypeError, ValueError):
+        return "stale", None, REASON_CHANGED
+    if load_windows(project_dir, digest) is None:
+        return "stale", None, REASON_CHANGED
+    manifest = current_run(project_dir, n, spec, ramp_mw_per_min, unit, smoothing)
+    if manifest is None:
+        return "stale", None, REASON_CHANGED
+    return "current", manifest, None
+
+
+def run_unit(n) -> str | None:
+    """The load-side unit a run is made for: the first unit that takes the smoothing schedule, else None."""
+    units = bess_roles.scheduled(n)
+    return units[0] if units else None
 
 
 def _hires(project_dir) -> dict:
@@ -117,17 +144,23 @@ def _hires_rows(project_dir) -> list[dict]:
     return _hires(project_dir)["windows"]
 
 
-def _unchanged(project_dir, n, ramp_mw_per_min, digest: str) -> None:
+def _unchanged(
+    project_dir, n, ramp_mw_per_min, digest: str, *, timezone: str | None
+) -> None:
     """The run read from is still the current one: a 06 or 07 run written while a read was under way (the store
     swaps files, it does not lock readers) raises `RunChanged` instead of serving rows of one run beside series
     of another."""
-    _, again, _ = current_manifest(project_dir, n, ramp_mw_per_min)
+    _, again, _ = current_manifest(project_dir, n, ramp_mw_per_min, timezone=timezone)
     if again is None or again["digest"] != digest:
         raise RunChanged(digest)
 
 
-def state_view(project_dir, n, ramp_mw_per_min: float | None) -> dict:
-    state, manifest, reason = current_manifest(project_dir, n, ramp_mw_per_min)
+def state_view(
+    project_dir, n, ramp_mw_per_min: float | None, *, timezone: str | None
+) -> dict:
+    state, manifest, reason = current_manifest(
+        project_dir, n, ramp_mw_per_min, timezone=timezone
+    )
     if state == "none":
         return {"state": "none", "message": NONE_WORDS}
     if manifest is None:
@@ -142,7 +175,7 @@ def state_view(project_dir, n, ramp_mw_per_min: float | None) -> dict:
     files = manifest["windows"]
     if len(rows) != len(files):
         raise RunChanged("the 06 and 07 runs disagree on their windows")
-    _unchanged(project_dir, n, ramp_mw_per_min, manifest["digest"])
+    _unchanged(project_dir, n, ramp_mw_per_min, manifest["digest"], timezone=timezone)
     windows = [
         {
             "index": i,
@@ -220,8 +253,12 @@ def _rank(v: float | None, size: bool) -> float:
     return -math.inf if v is None else abs(v) if size else v
 
 
-def window_view(project_dir, n, i: int, ramp_mw_per_min: float | None) -> dict:
-    state, manifest, _ = current_manifest(project_dir, n, ramp_mw_per_min)
+def window_view(
+    project_dir, n, i: int, ramp_mw_per_min: float | None, *, timezone: str | None
+) -> dict:
+    state, manifest, _ = current_manifest(
+        project_dir, n, ramp_mw_per_min, timezone=timezone
+    )
     if manifest is None:
         raise RunNotCurrent(state)
     files = manifest["windows"]
@@ -232,7 +269,7 @@ def window_view(project_dir, n, i: int, ramp_mw_per_min: float | None) -> dict:
         raise RunChanged("the 06 and 07 runs disagree on their windows")
     row = rows[i]
     cols = _read_window(project_dir, files[i])
-    _unchanged(project_dir, n, ramp_mw_per_min, manifest["digest"])
+    _unchanged(project_dir, n, ramp_mw_per_min, manifest["digest"], timezone=timezone)
     keep = thin(cols)
     return {
         "index": i,
@@ -261,10 +298,14 @@ def safe_cell(text: str) -> str:
     return "'" + text if text.startswith(_FORMULA_LEAD) else text
 
 
-def export_csv(project_dir, n, ramp_mw_per_min: float | None) -> str:
+def export_csv(
+    project_dir, n, ramp_mw_per_min: float | None, *, timezone: str | None
+) -> str:
     """The hourly schedule of a current run: ``snapshot, window, load_mw, bess_mw, poc_mw, ramp_as_run_mw_per_min`` (MW, positive BESS
     power = discharge; the last column echoes the ramp the run was made for). A stale or missing run raises `RunNotCurrent`."""
-    state, manifest, _ = current_manifest(project_dir, n, ramp_mw_per_min)
+    state, manifest, _ = current_manifest(
+        project_dir, n, ramp_mw_per_min, timezone=timezone
+    )
     if manifest is None:
         raise RunNotCurrent(state)
     ramp_as_run = manifest["ramp_mw_per_min"]
@@ -274,7 +315,7 @@ def export_csv(project_dir, n, ramp_mw_per_min: float | None) -> str:
         src = list(csv.DictReader(io.StringIO(path.read_text(encoding="utf-8"))))
     except OSError as err:
         raise RunChanged(SCHEDULE_CSV) from err
-    _unchanged(project_dir, n, ramp_mw_per_min, manifest["digest"])
+    _unchanged(project_dir, n, ramp_mw_per_min, manifest["digest"], timezone=timezone)
     out = io.StringIO()
     w = csv.writer(out, lineterminator="\n")
     w.writerow(EXPORT_HEADER)

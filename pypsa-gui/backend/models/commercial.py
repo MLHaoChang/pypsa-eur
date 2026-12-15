@@ -179,6 +179,15 @@ class ValueFlowConfig(BaseModel):
     # The party board's per-stream splits (site-commercial-ux 04, K4).
     splits: list[StreamSplit] = Field(default_factory=list)
 
+    @model_serializer(mode="wrap")
+    def _omit_empty_splits(self, handler):
+        # K4: a config without splits serialises as before them, so stored
+        # configs, template sidecars and input fingerprints keep their bytes.
+        out = handler(self)
+        if isinstance(out, dict) and not self.splits:
+            out.pop("splits", None)
+        return out
+
 
 # ------------------------------------------------------------------ series refs
 

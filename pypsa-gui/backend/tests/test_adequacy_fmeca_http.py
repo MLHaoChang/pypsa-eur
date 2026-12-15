@@ -353,3 +353,22 @@ def test_template_truncation_is_pinned(dc_network):
     p = _payload(dc_network)
     assert p["truncated"] is False
     assert all(r["lowest_cut_order"] != f">{fmeca.MAX_ORDER}" for r in p["rows"])
+
+
+def test_payload_carries_the_rbd_table(dc_network):
+    got = _payload(dc_network)
+    assert got["rbd_rows"] == rbd.rbd_table(rbd.template_rbd(dc_network))
+    assert got["rbd_rows"][0]["depth"] == 0
+
+
+def test_the_rbd_table_refuses_with_the_fmeca(client, install_network):
+    # One refusal, one route: no critical bus is the same 422 for the table.
+    import pandas as pd
+    import pypsa
+
+    n = pypsa.Network()
+    n.set_snapshots(pd.date_range("2030-01-01", periods=2, freq="h"))
+    n.add("Bus", "b")
+    n.add("Load", "l", bus="b", p_set=1.0)
+    install_network(n)
+    assert client.get("/api/results/fmeca").status_code == 422

@@ -1,0 +1,89 @@
+"""DC chain 06b: generate the project's load profile (the 06 windows, then the 07 smoothing run) and store both.
+
+Orchestration only: it calls the 06 and 07 functions in the order `test_load_smoothing_store._store` pins
+(generate_windows, store_windows, smooth_windows, requirements, reconcile, hourly_schedule, run_digest,
+store_run). Every input is taken once by the caller and passed in (``spec``, the settings, the ramp, the
+timezone and the unit's parameters), never re-read before `store_run`, so the run's digests are those of what it
+used: a settings save that lands mid-run reads the new run stale by itself.
+
+One run per project at a time (`single_flight`): `store_windows` and `store_run` each swap their own folder,
+but two overlapping runs could leave one run's 07 manifest beside the other's 06 windows. A second run is
+refused (`RunInProgress`), never queued.
+
+No cycle estimate: ``requirements(active_hours=None)`` until a source for the active hours exists (GK B (98) (b)).
+"""
+
+from __future__ import annotations
+
+import contextlib
+import pathlib
+import threading
+
+import pandas as pd
+
+from models.dc_hires_spec import HiresLoadSettings
+from models.flex_archetypes import DataCentreLoadSpec
+from models.load_smoothing import SmoothingSettings
+from services import dc_hires_load as H
+from services.dc_load_profile import dynamic_envelope
+from services.solver import load_smoothing as L
+from services.solver import load_smoothing_store as S
+
+_GUARD = threading.Lock()
+_RUNNING: set[str] = set()
+
+
+class RunInProgress(Exception):
+    """A load profile is already being generated for this project."""
+
+
+@contextlib.contextmanager
+def single_flight(project_dir):
+    key = str(pathlib.Path(project_dir).resolve())
+    with _GUARD:
+        if key in _RUNNING:
+            raise RunInProgress(key)
+        _RUNNING.add(key)
+    try:
+        yield
+    finally:
+        with _GUARD:
+            _RUNNING.discard(key)
+
+
+def generate_and_store(
+    project_dir,
+    spec: DataCentreLoadSpec,
+    load: HiresLoadSettings,
+    smoothing: SmoothingSettings,
+    *,
+    ramp_mw_per_min: float,
+    timezone: str | None,
+    unit: dict,
+) -> str:
+    """Make and store the 06 windows and the 07 run from exactly these inputs; the 07 run's digest.
+    ``unit`` is `load_smoothing_store._unit_params` of the load-side unit, taken by the caller."""
+    hires = H.generate_windows(spec, load, timezone=timezone)
+    H.store_windows(project_dir, hires)
+    envelope = dynamic_envelope(spec)
+    run = L.smooth_windows(
+        hires.windows,
+        smoothing,
+        ramp_mw_per_min=ramp_mw_per_min,
+        envelope=envelope,
+        unit_efficiency=(unit["efficiency_store"], unit["efficiency_dispatch"]),
+    )
+    rows = L.requirements(run, active_hours=None)
+    reconciliation = L.reconcile(rows, envelope, ramp_mw_per_min)
+    hourly = pd.Series({w.snapshot: w.hourly_mw for w in run.windows}).sort_index()
+    digest = S.run_digest(
+        hires.digest,
+        smoothing,
+        ramp_mw_per_min,
+        unit,
+        [w.resolution_s for w in hires.windows],
+    )
+    S.store_run(
+        project_dir, run, rows, reconciliation, L.hourly_schedule(run, hourly), digest
+    )
+    return digest

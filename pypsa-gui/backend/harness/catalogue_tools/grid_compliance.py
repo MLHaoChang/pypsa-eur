@@ -177,4 +177,5 @@ NON_NETWORK_WRITES = frozenset(
     }
 )
 
-EFFECTS = {name: "unverified" for name in sorted(NON_NETWORK_WRITES)}
+# AA 43g: read back from the tracker file (harness.grid_compliance_readback).
+EFFECTS = {name: "read_back" for name in sorted(NON_NETWORK_WRITES)}

@@ -283,7 +283,7 @@ DATACLASS_FIELDS: dict[str, tuple[str, ...]] = {
     "services.finance.case.FinanceCase": (
         "inputs", "owner", "base_year", "cod", "templates", "assets", "flags", "counterfactual",
         "lp_basis", "counterfactual_hash", "conservation_ok", "extra_assets", "campus",
-        "asset_cod", "product_shortfall", "degradation"),
+        "asset_cod", "product_shortfall", "degradation", "party_scope"),
 }
 
 # The literal choices the guided study compiles to (IC S0b plan S7: C2 compiles

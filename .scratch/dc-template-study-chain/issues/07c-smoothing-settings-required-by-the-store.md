@@ -29,3 +29,7 @@ Once 09 or 06b stores the project's smoothing settings and 06 settings, `load_sm
 - `pypsa-gui/backend/services/solver/load_smoothing_store.py`
 - `pypsa-gui/backend/routers/compare.py`
 - `pypsa-gui/backend/tests/test_load_smoothing_store.py`
+
+## Comments
+
+06b (2026-12-15, GK B (98) ruling): 06b PR1 stores the project's settings (`services/dc_hires_settings.py`; effective settings = the stored block, else the seed-1 defaults, assumed) and the load view judges currency from them (`load_smoothing_view.current_manifest`, with the project's `commercial.timezone` and `run_unit`). `project_floors` and `apply_schedule_gated` still use the run's own copy, so after a settings save compare can feed a run the view calls stale. 07c closes that by taking `dc_hires_settings.project_settings`, the timezone and `run_unit`, and it blocks 06b PR2 (the card's edit controls).

@@ -76,7 +76,8 @@ ADAPTERS: dict[str, frozenset[str]] = {
     | outcomes.LIBRARY_ITEM_TOOLS
     | outcomes.UPLOAD_STORE_TOOLS
     | outcomes.PLAN_STORE_TOOLS
-    | outcomes.DECISION_STUDY_TOOLS,
+    | outcomes.DECISION_STUDY_TOOLS
+    | outcomes.GRID_COMPLIANCE_TOOLS,
     "snapshot": outcomes.SNAPSHOT_TOOLS,
     "job": outcomes.JOB_TOOLS,
 }

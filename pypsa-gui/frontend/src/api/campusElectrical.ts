@@ -1386,6 +1386,25 @@ export interface SmoothingWindow {
   series: Record<'time_s' | 'load_mw' | 'poc_mw' | 'bess_mw' | 'energy_mwh' | 'soc_pu', number[]>
 }
 
+/** One field's bounds, as the backend model's JSON schema states them. */
+export interface SettingBounds {
+  minimum?: number; exclusiveMinimum?: number; maximum?: number; exclusiveMaximum?: number
+  enum?: string[]; nullable: boolean
+}
+
+/** GET/PUT .../dc-load/hires-settings (study-chain 06b): the sub-second load (`load`) and smoothing settings
+ *  the project stores, null while unset. `revision` is what a save names as `base`; `assumed` while the stored
+ *  block is the seed-1 defaults a Generate wrote. `workload` is the spec's, read only here. */
+export interface DcHiresSettings {
+  revision: string
+  load: Record<string, number> | null
+  smoothing: Record<string, number | string | null> | null
+  assumed: boolean
+  defaults: { load: Record<string, number>; smoothing: Record<string, number | string | null> }
+  bounds: { load: Record<string, SettingBounds>; smoothing: Record<string, SettingBounds> }
+  workload: { utilisation: string; workload_mix: Record<string, number> | null } | null
+}
+
 /** GET .../dc-cooling-plant: `plant` null with the plant off. `basis` is `solved` or an unsolved
  *  estimate (never screen text); `run_state` is null before a solve. */
 export type DcCoolingPlantView = { plant: null } | {
@@ -1491,6 +1510,23 @@ export const campusApi = {
   dcLoadSmoothingCsv: (project: string) =>
     client.get<Blob>(`${base(project)}/dc-load/smoothing/export.csv`, { responseType: 'blob', ...quiet })
       .then(r => r.data),
+
+  /** The sub-second load and smoothing settings (study-chain 06b). Read only. */
+  getDcHiresSettings: (project: string) =>
+    client.get<DcHiresSettings>(`${base(project)}/dc-load/hires-settings`, quiet).then(r => r.data),
+
+  /** Store the settings; the stored run then reads out of date. 422 `dc_hires_settings_invalid` names the
+   *  field; 409 `dc_hires_settings_changed` when `base` is not the stored revision. */
+  saveDcHiresSettings: (
+    project: string,
+    body: { base: string; load: Record<string, number>; smoothing: Record<string, number | string | null> },
+  ) =>
+    client.put<DcHiresSettings>(`${base(project)}/dc-load/hires-settings`, body, quiet).then(r => r.data),
+
+  /** Generate the load profile (the 06 windows, then the smoothing run) from the stored settings; answers the
+   *  run's digest and the smoothing state (`view` null when it cannot be read just now: read it again). */
+  runDcHires: (project: string) =>
+    client.post<{ digest: string; view: DcLoadSmoothing | null }>(`${base(project)}/dc-load/hires-run`, undefined, quiet).then(r => r.data),
 
   /** Size, prove and price the stored backup mode. Read only. */
   assessDcBackup: (project: string) =>

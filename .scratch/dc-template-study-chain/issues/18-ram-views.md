@@ -3,7 +3,7 @@
 
 # 18 RAM views
 
-Status: ready-for-agent
+Status: done
 Model: claude-sonnet-5-5
 Model tier: sonnet
 Review: UX
@@ -38,3 +38,4 @@ Each PR states the before/after template results when it changes them (MONEY-YR-
 ## Comments
 
 - Status sweep 2026-12-12: Partial: shortfall line (#2337), Guided reliability verdict (#2642) and SPOF sentences (#2367) landed. Left: Step 4 RAM view and Expert RBD block editor.
+- Closed 2026-12-15 (coordinator): the Step 4 RAM view (#2727) and the read-only Expert RBD table (slice 2A) landed. Common-cause groups, the maintenance calendar and the xlsx criticality label moved to issue 72, because a saved group or window that no result reads must not ship (GK B (98)). The RBD table is read-only on purpose: the blocks follow the network and are changed in Assets.

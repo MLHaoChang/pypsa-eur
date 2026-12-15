@@ -58,11 +58,17 @@ def _split(led):
         {"stream": "bill", "shares": {"a": 0.7, "b": 0.2}},
         {"stream": "bill", "shares": {"a": 1.2, "b": -0.2}},
         {"stream": "bill", "shares": {"a": float("nan"), "b": 1.0}},
+        {"stream": "bill", "shares": {"a": -0.1, "b": 0.6, "c": 0.5}},
     ],
 )
 def test_an_invalid_split_does_not_parse(bad):
     with pytest.raises(ValidationError):
         StreamSplit.model_validate(bad)
+
+
+def test_a_zero_share_beside_the_whole_parses():
+    sp = StreamSplit.model_validate({"stream": "bill", "shares": {"a": 0.0, "b": 1.0}})
+    assert sp.shares == {"a": 0.0, "b": 1.0}
 
 
 def test_splits_default_to_none_and_round_trip():
@@ -90,6 +96,106 @@ def test_a_split_edit_changes_the_digest():
             }
         )
         == 3
+    )
+
+
+# ── the problems ────────────────────────────────────────────────────────────
+
+
+def _problems(splits, vf=None):
+    import pypsa
+
+    from models.commercial import CommercialConfig
+    from tests.test_value_flow_config import DEMAND, TOU
+
+    com = CommercialConfig.model_validate(
+        {
+            "poc_link": "x",
+            "site_party": "site",
+            "import_tariff": {
+                "id": "t",
+                "name": "t",
+                "jurisdiction": "US",
+                "valid_from": "2029-01-01",
+                "items": [TOU, DEMAND],
+            },
+        }
+    )
+    vf = vf if vf is not None else _vf(splits)
+    return P.value_flows_problems(vf, com, pypsa.Network())
+
+
+def test_a_valid_split_has_no_problems():
+    assert (
+        _problems(
+            [
+                {"stream": "bill", "shares": {"landlord": 0.7, "tenant": 0.3}},
+                {"stream": "bill:energy", "shares": {"site": 0.5, "tenant": 0.5}},
+            ]
+        )
+        == []
+    )
+
+
+@pytest.mark.parametrize(
+    ("splits", "needle"),
+    [
+        (
+            [
+                {"stream": "bill", "shares": {"landlord": 0.7, "tenant": 0.3}},
+                {"stream": "bill", "shares": {"landlord": 0.5, "tenant": 0.5}},
+            ],
+            "stream bill is split twice",
+        ),
+        (
+            [{"stream": "bill:peak", "shares": {"landlord": 0.7, "tenant": 0.3}}],
+            "split names bill item peak, which the import tariff does not have",
+        ),
+        (
+            [{"stream": "connection", "shares": {"landlord": 0.7, "ghost": 0.3}}],
+            "split of connection: ghost is not a participant",
+        ),
+        (
+            [{"stream": "bill", "shares": {"tenant": 0.7, "Tenant ": 0.3}}],
+            "split of bill: Tenant  is named twice",
+        ),
+    ],
+)
+def test_the_problems_name_a_bad_split(splits, needle):
+    probs = _problems(splits)
+    assert len([x for x in probs if needle in x]) == 1, probs
+
+
+@pytest.mark.parametrize("drop", ["hub_members", "allocation"])
+def test_a_split_beside_half_a_hub_key_applies_and_is_no_problem(drop):
+    # Only a whole key (an allocation AND hub members) splits the shared
+    # sources; beside half of one the board split is the split.
+    from tests.test_value_flow_allocation import MEMBERS, _v5_inputs
+    from tests.test_value_flow_allocation import _vf as _hub_vf
+
+    hub = _hub_vf("energy")
+    vf = hub.model_copy(
+        update={
+            drop: [] if drop == "hub_members" else None,
+            "splits": [
+                StreamSplit.model_validate(
+                    {"stream": "bill", "shares": {"hub": 0.5, MEMBERS[0]: 0.5}}
+                )
+            ],
+        }
+    )
+    probs = _problems([], vf=vf)
+    assert not any("hub allocation key already splits" in x for x in probs), probs
+    inputs, _g, _hp = _v5_inputs()
+    led = P.build_ledger(inputs, vf)
+    legs = _lines(led, source="split")
+    assert legs and {frozenset((ln.payer, ln.payee)) for ln in legs} == {
+        frozenset((MEMBERS[0], "hub"))
+    }
+    assert not any(
+        f.startswith("split_skipped_hub_allocated")
+        for ln in led.periods["_"]
+        for f in ln.flags
     )
 
 
@@ -240,6 +346,31 @@ def test_the_ledger_still_passes_its_checks_with_splits(splits):
     assert res.ok is True, res.periods["_"].checks
 
 
+def test_a_source_with_no_amount_has_no_split_lines():
+    inp = _inputs(
+        bill={"_": {"energy": 0.0, "export": -20.0, "demand": 30.0, "levy": 5.0}},
+        connection_fee={},
+    )
+    led = P.build_ledger(
+        inp,
+        _vf(
+            [
+                {"stream": "bill:energy", "shares": {"landlord": 0.7, "tenant": 0.3}},
+                {"stream": "connection", "shares": {"landlord": 0.5, "tenant": 0.5}},
+            ]
+        ),
+    )
+    assert _split(led) == set()
+
+
+def test_a_zero_share_makes_no_line_for_its_party():
+    led = P.build_ledger(
+        _inputs(),
+        _vf([{"stream": "bill:energy", "shares": {"landlord": 0.0, "tenant": 1.0}}]),
+    )
+    assert _split(led) == {("bill:energy:tenant", "tenant", "site", 100.0)}
+
+
 # ── beside a hub allocation key ─────────────────────────────────────────────
 
 
@@ -288,12 +419,14 @@ def test_the_problems_name_a_split_beside_a_hub_key():
 
 
 def test_a_split_edit_is_not_a_template_edit_but_stales_the_case():
+    from services.commercial.participants import template_view
     from services.commercial.value_flow_templates import config_digest
     from services.finance.investment_case_runner import assumptions_digest
 
     plain = _vf([])
     split = _vf([{"stream": "bill", "shares": {"landlord": 0.7, "tenant": 0.3}}])
-    assert config_digest(plain) == config_digest(split)
+    assert config_digest(template_view(plain)) == config_digest(template_view(split))
+    assert template_view(plain) is plain
 
     def digest(vf):
         return assumptions_digest(
@@ -345,6 +478,32 @@ def test_the_party_scope_reasons(lines, reason):
     )
     vf = _vf([{"stream": "bill", "shares": {"site": 0.7, "tenant": 0.3}}])
     assert dict(_party_scope(led, vf, "site"))["tenant"] == reason
+
+
+def test_a_party_that_only_receives_money_is_in_scope():
+    from services.results.finance_case import _party_scope
+
+    led = P.Ledger(
+        periods={"_": [_vfl("site", "tenant", 6.0)]},
+        tariff_payees={},
+        notes=[],
+        flags=[],
+        disclosures={},
+    )
+    vf = _vf([{"stream": "export_price", "shares": {"site": 0.25, "tenant": 0.75}}])
+    assert dict(_party_scope(led, vf, "site"))["tenant"] is None
+
+
+def test_a_bill_item_outside_an_item_split_has_no_recharge():
+    from services.results.finance_case import _split_counterfactual, _split_recharges
+
+    vf = _vf([{"stream": "bill:energy", "shares": {"site": 0.7, "tenant": 0.3}}])
+    assert _split_recharges(vf, "demand", "site") == []
+    assert (
+        _split_counterfactual(vf, "site", "demand", "energy_import", 1_000.0, "_", 2030)
+        == []
+    )
+    assert _split_recharges(vf, "energy", "site") == [("tenant", 0.3)]
 
 
 def test_no_splits_keeps_the_single_owner_view():

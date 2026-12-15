@@ -118,10 +118,7 @@ def config_digest(vf: ValueFlowConfig) -> str:
     an edit (WP3.2 review #8); its own `built_digest` left out."""
     dump = _canonical(vf.model_dump(mode="json", exclude_defaults=True))
     default = _canonical(ValueFlowConfig().model_dump(mode="json"))
-    # The party board's splits (K4) are not template output: editing them is
-    # not an edit of the built config.
-    dump = {k: v for k, v in dump.items()
-            if k not in ("built_digest", "splits") and default.get(k) != v}
+    dump = {k: v for k, v in dump.items() if k != "built_digest" and default.get(k) != v}
     return _digest(dump)
 
 
@@ -361,11 +358,11 @@ def _energy_hub(commercial: CommercialConfig, site: _Site) -> TemplateResult:
 
 
 TEMPLATES: dict[str, Template] = {t.name: t for t in (
-    Template("single_owner", "5", _single_owner),
-    Template("btm_ppa", "6", _btm_ppa),
-    Template("landlord_tenant", "5", _landlord_tenant),
-    Template("dso_developer", "5", _dso_developer),
-    Template("energy_hub", "5", _energy_hub),
+    Template("single_owner", "4", _single_owner),
+    Template("btm_ppa", "5", _btm_ppa),
+    Template("landlord_tenant", "4", _landlord_tenant),
+    Template("dso_developer", "4", _dso_developer),
+    Template("energy_hub", "4", _energy_hub),
 )}
 
 
@@ -402,8 +399,6 @@ def build(name: str, n, commercial: CommercialConfig, *, dsr_buses=()) -> Templa
     cfg = cfg.model_copy(update={"template": name, "template_version": f"{name}@{tpl.version}",
                                  "built_inputs_digest": inputs_digest(
                                      n, commercial, result.draft_contracts)})
-    cfg, dropped = P.carry_splits(cfg, commercial.value_flows)
-    result.notes = [*result.notes, *dropped]
     result.config = cfg.model_copy(update={"built_digest": config_digest(cfg)})
     return result
 
