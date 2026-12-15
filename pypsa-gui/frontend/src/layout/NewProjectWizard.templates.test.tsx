@@ -64,14 +64,14 @@ describe('NewProjectWizard — data-centre form', () => {
     expect(params).toEqual({ dc_load: {} })
   })
 
-  it('sends a field the user changed, and only that one (te 20 S2)', async () => {
+  it('sends a helper the user turned on, and only that one (te 20 S2; DC COH 05)', async () => {
     vi.mocked(projectsApi.createFromTemplate).mockResolvedValue({ imported: 'DC', summary: { buses: 3 } } as never)
     renderWizard()
     await userEvent.click(screen.getByRole('button', { name: /^Data Center Energy Hub(?! \(staged)/ }))
-    await userEvent.selectOptions(screen.getByTestId('dc-form-arch'), 'sst')
+    await userEvent.click(screen.getByTestId('dc-form-layout'))
     await userEvent.click(screen.getByTestId('dc-form-create'))
     await waitFor(() => expect(projectsApi.createFromTemplate).toHaveBeenCalled())
-    expect(vi.mocked(projectsApi.createFromTemplate).mock.calls[0][2]).toEqual({ dc_load: { architecture: 'sst' } })
+    expect(vi.mocked(projectsApi.createFromTemplate).mock.calls[0][2]).toEqual({ dc_load: { layout: expect.any(Object) } })
   })
 })
 
