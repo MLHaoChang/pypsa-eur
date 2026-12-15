@@ -184,6 +184,7 @@ def _run_ram(r: StageRun) -> None:
     """The fork's RAM exchange (module docstring)."""
     from services import study_chain
     from services.adequacy import ram_exchange as X
+    from services.adequacy.ram_inputs import not_modelled_note
     from services.adequacy.rbd import template_rbd
     from services.atomic_io import atomic_write_text
 
@@ -228,6 +229,15 @@ def _run_ram(r: StageRun) -> None:
         return skip(RAM_NO_FLOOR)
     if r.stop_event.is_set():
         raise StepAborted()
+    # The exchange's diagram treats every member as independent: stored
+    # common-cause groups are named, never silently ignored (DC chain 72 1b).
+    cc_note = not_modelled_note(r.fork_dir)
+    cc_extra = {"common_cause_note": cc_note} if cc_note else {}
+    cc_assumed = (
+        [{"item": cc_note, "provenance": "assumed", "moves_result": True}]
+        if cc_note
+        else []
+    )
     atomic_write_text(
         pathlib.Path(r.fork_dir) / RAM_FILE,
         json.dumps(
@@ -239,6 +249,7 @@ def _run_ram(r: StageRun) -> None:
                 "check": ex["check"],
                 "rows": ex["rows"],
                 "basis_note": X.BASIS_NOTE,
+                **cc_extra,
             },
             indent=2,
         ),
@@ -250,7 +261,7 @@ def _run_ram(r: StageRun) -> None:
         ledger_keys=r.ledger_keys,
         network_fingerprint=r.network_fingerprint,
         artefacts=[{"kind": "table", "id": artefact_id, "label": "RAM exchange"}],
-        assumptions=B.assumptions(r.overrides),
+        assumptions=B.assumptions(r.overrides) + cc_assumed,
         constraints_out=ex["rows"],
         criteria=judged,
     )

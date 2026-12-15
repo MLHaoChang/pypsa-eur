@@ -238,7 +238,7 @@ def save_groups(
     * Groups equal to the stored ones write nothing and keep the version, so
       a run made before reads current (pinned).
     """
-    from harness.durable import file_lock
+    from harness.durable import LockPathError, file_lock
 
     if not _is_version(expected_version) or not isinstance(replace_unreadable, bool):
         raise RamInputError(
@@ -266,6 +266,15 @@ def save_groups(
     except TimeoutError:
         raise RamInputError(
             "cc_busy", "Another save of these groups is running. Try again.", 409
+        ) from None
+    except LockPathError:
+        # A lock that leaves the project folder (a symlink): its own kind,
+        # never another refusal's (GK B (98)).
+        raise RamInputError(
+            "cc_lock_unsafe",
+            "The groups' lock file points outside the project folder. "
+            "Nothing was written; remove that link to go on.",
+            409,
         ) from None
 
 
@@ -336,6 +345,28 @@ def inputs_changed(project_dir, basis) -> bool:
         return True
     now = hashlib.sha256(data).hexdigest() if data is not None else ""
     return now != basis.get(CC_FILE)
+
+
+#: What a view that does not model the groups says when some are stored.
+NOT_MODELLED = "common-cause groups stored, not modelled here"
+
+
+def not_modelled_note(project_dir) -> str | None:
+    """The disclosure for an engine that never reads the groups (DC chain
+    72 PR 1b, GK A (54) item 6): None for no project folder, no file or no
+    groups; "N common-cause groups stored, not modelled here" otherwise. A
+    file that cannot be read is disclosed as such, never dropped: the view
+    does not read it, so it neither refuses nor stays silent."""
+    if not project_dir:
+        return None
+    try:
+        stored = load_groups(project_dir)
+    except RamInputError:
+        return f"{NOT_MODELLED} (the saved groups cannot be read)"
+    n = len(stored.groups)
+    if not n:
+        return None
+    return f"{n} common-cause group{'' if n == 1 else 's'} stored, not modelled here"
 
 
 def apply_to_fleet(inputs, groups, diagram_names=frozenset()) -> tuple:

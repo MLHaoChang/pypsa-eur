@@ -195,6 +195,31 @@ def test_a_busy_lock_is_409_cc_busy(tmp_path, monkeypatch):
     assert (_kind(e), e.value.status) == ("cc_busy", 409)
 
 
+def test_a_lock_linked_outside_the_folder_is_409_cc_lock_unsafe(tmp_path):
+    """GK B (98): file_lock's own refusal keeps its own kind, never another
+    refusal's, and nothing is written."""
+    outside = tmp_path / "elsewhere"
+    outside.mkdir()
+    project = tmp_path / "p"
+    project.mkdir()
+    (project / R.LOCK_FILE).symlink_to(outside / "lock")
+    with pytest.raises(R.RamInputError) as e:
+        _save(project, [_g()])
+    assert (_kind(e), e.value.status) == ("cc_lock_unsafe", 409)
+    assert not (project / R.CC_FILE).exists()
+
+
+def test_file_lock_refuses_a_linked_lock_with_its_own_class(tmp_path):
+    from harness.durable import LockPathError, file_lock
+
+    (tmp_path / "x.lock").symlink_to(tmp_path / "sub" / "x.lock")
+    (tmp_path / "sub").mkdir()
+    with pytest.raises(LockPathError):
+        with file_lock(tmp_path / "x.lock"):
+            pass
+    assert issubclass(LockPathError, ValueError)
+
+
 def test_the_write_holds_the_cross_process_lock(tmp_path, monkeypatch):
     import contextlib
 
@@ -315,7 +340,9 @@ def _G(name="g", kind="gas_supply", members=("a", "b"), beta=0.1):
         ([_G(beta=1.0)], "cc_beta_out_of_range"),
         ([_G(beta=-0.1)], "cc_beta_out_of_range"),
         ([_G(members=("a",))], "cc_too_few_members"),
-        ([_G(members=("a", "a"))], "cc_too_few_members"),
+        ([_G(members=("a", "a"))], "cc_member_repeated"),
+        ([_G(members=("a", "b", "a"))], "cc_member_repeated"),
+        ([_G(name="Gas"), _G(name="gas", members=("c", "d"))], "cc_name_repeated"),
         ([_G(members=("a", "refused"))], "cc_member_refused"),
         ([_G(members=("a", "zz"))], "cc_member_not_in_diagram"),
         ([_G(members=("a", "unknown"))], "cc_member_unknown_reliability"),
@@ -331,6 +358,8 @@ def test_each_engine_refusal_has_its_literal_kind(groups, kind):
 def test_the_engine_kinds_keep_their_messages():
     with pytest.raises(CommonCauseError, match="needs two or more distinct members"):
         cc._check_groups([_G(members=("a",))], _UNITS, {})
+    with pytest.raises(CommonCauseError, match="group g: a named twice"):
+        cc._check_groups([_G(members=("a", "b", "a"))], _UNITS, {})
 
 
 # ── Run currency and the fleet ─────────────────────────────────────────────
@@ -923,6 +952,35 @@ def test_the_groups_survive_a_save_as(client, api_project, project_storage_dir):
     assert (project_storage_dir("cc-save-copy") / R.CC_FILE).read_bytes() == raw
 
 
+def test_the_groups_survive_a_scenario_fork(client, api_project, project_storage_dir):
+    name = api_project("cc-fork")
+    _save(project_storage_dir(name), [_g()])
+    raw = (project_storage_dir(name) / R.CC_FILE).read_bytes()
+    r = client.post(f"/api/projects/{name}/scenarios", json={"name": "cc-fork-child"})
+    assert r.status_code in (200, 201), r.text
+    child = project_storage_dir("cc-fork-child")
+    assert (child / R.CC_FILE).read_bytes() == raw
+    assert R.load_groups(child).groups == R.parse_groups([_g()])
+
+
+def test_a_snapshot_restore_brings_the_groups_back(
+    client, api_project, project_storage_dir
+):
+    name = api_project("cc-snap")
+    d = project_storage_dir(name)
+    _save(d, [_g()])
+    raw = (d / R.CC_FILE).read_bytes()
+    r = client.post(f"/api/projects/{name}/snapshots", json={"label": "v1"})
+    assert r.status_code == 200, r.text
+    snap = r.json()["id"]
+    _save(d, [_g(beta=0.2)], expected=1)
+    assert (d / R.CC_FILE).read_bytes() != raw
+    r = client.post(f"/api/projects/{name}/snapshots/{snap}/restore")
+    assert r.status_code == 200, r.text
+    assert (d / R.CC_FILE).read_bytes() == raw
+    assert R.load_groups(d).version == 1
+
+
 def test_a_template_build_carries_no_groups(tmp_path):
     from project_templates import eh_templates as T
 
@@ -1039,3 +1097,53 @@ def test_the_goal_block_says_how_many_groups_were_modelled():
     }
     assert _with_common_cause(goal, {**block, "summary": ""}) is goal
     assert _with_common_cause(None, block) is None
+
+
+# ── Stored, not modelled here (PR 1b, GK A (54) item 6) ────────────────────
+
+
+def test_the_note_counts_the_stored_groups_and_is_none_without_them(tmp_path):
+    assert R.not_modelled_note(None) is None
+    assert R.not_modelled_note(tmp_path) is None
+    (tmp_path / R.CC_FILE).write_text(
+        json.dumps({"schema": R.SCHEMA, "version": 1, "groups": []})
+    )
+    assert R.not_modelled_note(tmp_path) is None
+    (tmp_path / R.CC_FILE).unlink()
+    _save(tmp_path, [_g()])
+    assert R.not_modelled_note(tmp_path) == (
+        "1 common-cause group stored, not modelled here"
+    )
+    _save(tmp_path, [_g(), _g("cool", "shared_cooling", ["genset_3", "genset_4"])], 1)
+    assert R.not_modelled_note(tmp_path) == (
+        "2 common-cause groups stored, not modelled here"
+    )
+
+
+@pytest.mark.parametrize("body", [b"{", json.dumps({"schema": 99}).encode()])
+def test_an_unreadable_file_is_disclosed_never_dropped(tmp_path, body):
+    (tmp_path / R.CC_FILE).write_bytes(body)
+    assert R.not_modelled_note(tmp_path) == (
+        "common-cause groups stored, not modelled here "
+        "(the saved groups cannot be read)"
+    )
+
+
+def test_copt_names_stored_groups_in_its_assumptions(
+    client, install_network, dc_network, ram_dir
+):
+    from services.adequacy.run_assumptions import common_cause_row
+
+    _install(client, install_network, dc_network)
+    before = client.get("/api/results/copt")
+    assert before.status_code == 200, before.text
+    assert before.json()["assumptions"] == []
+    _save(ram_dir, [_g()])
+    after = client.get("/api/results/copt")
+    assert after.status_code == 200, after.text
+    a, b = after.json(), before.json()
+    assert a.pop("assumptions") == [
+        common_cause_row("1 common-cause group stored, not modelled here")
+    ]
+    b.pop("assumptions")
+    assert a == b

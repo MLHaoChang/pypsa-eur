@@ -1,0 +1,12 @@
+{
+ "kinds": {
+  "cc_member_repeated": {
+   "surface": "inline",
+   "why": "PUT /results/fmeca/common_cause, and GET /results/fmeca, /results/fmeca.xlsx and POST /results/mc for a stored group: one group names the same member twice; nothing was written. The model names each member once."
+  },
+  "cc_lock_unsafe": {
+   "surface": "inline",
+   "why": "PUT /results/fmeca/common_cause: the groups' lock file in the project folder is a link that points outside it, so nothing was written. The model says the link must be removed from the project folder before the groups can be saved."
+  }
+ }
+}
