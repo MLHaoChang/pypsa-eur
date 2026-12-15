@@ -241,3 +241,57 @@ def test_a_put_to_a_closed_project_leaves_the_open_one_alone(
     assert r.status_code == 200, r.text
     assert getattr(ctx, "input_generation", 0) == gen
     assert getattr(ctx, "dirty", None) == dirty
+
+
+def test_a_bool_is_not_an_ambient_number(
+    client, tmp_path, monkeypatch, tmp_projects_dir, project_row, session_ctx
+):
+    name = _make(client, tmp_path, monkeypatch, "eh_datacenter", "dc_wl_bool")
+    session_ctx(client)
+    r = _put(client, name, {"ambient_annual_mean_c": True})
+    assert r.status_code == 422, r.text
+    assert r.json()["detail"]["message"] == "Ambient mean: enter a number"
+
+
+def test_user_set_keeps_earlier_patches_and_ignores_other_keys(
+    client, tmp_path, monkeypatch, tmp_projects_dir, project_row, session_ctx
+):
+    name = _make(client, tmp_path, monkeypatch, "eh_datacenter", "dc_wl_union")
+    session_ctx(client)
+    assert _put(client, name, {"utilisation": "inference"}).status_code == 200
+    assert _marker(client, name)["user_set"] == ["utilisation"]
+    assert _put(client, name, {"critical_share": 0.6}).status_code == 200
+    assert _marker(client, name)["user_set"] == ["utilisation"]
+    assert _put(client, name, {"workload_mix": None}).status_code == 200
+    assert _marker(client, name)["user_set"] == ["utilisation", "workload_mix"]
+    assert _inputs(client, name)["workload_mix"]["source"] == "user"
+
+
+def test_an_entered_ambient_field_has_no_derived_from(
+    client, tmp_path, monkeypatch, tmp_projects_dir, project_row, session_ctx
+):
+    name = _make(client, tmp_path, monkeypatch, "eh_datacenter", "dc_wl_derived")
+    session_ctx(client)
+    assert _put(client, name, {"site_latitude": 55.0}).status_code == 200
+    assert _put(client, name, {"ambient_annual_mean_c": 2.0}).status_code == 200
+    got = _inputs(client, name)
+    assert "derived_from" not in got["ambient_annual_mean_c"]
+    assert got["ambient_seasonal_amplitude_k"]["derived_from"] == "site location"
+
+
+def test_plant_pue_row_without_and_with_a_network():
+    from types import SimpleNamespace
+
+    from services.dc_load_inputs import PLANT, _pue
+
+    spec = SimpleNamespace(cooling=object(), pue_at_design=1.3)
+    row = _pue(spec, None, "template default", SimpleNamespace(outputs=None))
+    assert row["source"] == PLANT and row["value"] is None
+    assert "open the project" in row["value_note"]
+    plant = SimpleNamespace(outputs=lambda n: {"periods": {"2030": {"pue": 1.2}}})
+    assert _pue(spec, object(), "x", plant)["value"] == {"2030": 1.2}
+    empty = SimpleNamespace(outputs=lambda n: None)
+    assert _pue(spec, object(), "x", empty)["value"] is None
+    off = SimpleNamespace(cooling=None, pue_at_design=1.3)
+    row = _pue(off, None, "user", None)
+    assert row["source"] == "user" and row["value"] == 1.3
