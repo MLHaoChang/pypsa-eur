@@ -17,3 +17,7 @@ Stage 2 of the chain hands the synthetic sub-second series to 07 (smoothing) and
 ## Acceptance
 
 - The stage-2 record names the 06 run and its digest; a changed spec marks it stale
+
+## Comments
+
+From 06b (GK B (98), 2026-12-15): a Generate with no stored settings runs with the seed-1 defaults, assumed, and writes no settings. The 06 manifest records the seed it ran with but has no `assumed` key, so a past run cannot say on its own that its seed was assumed (GET `.../dc-load/hires-settings` says so only for the project's current settings). Carry the flag into the stage record, or add it in `store_windows` with GK A's review.
