@@ -19,7 +19,7 @@ export function scenarioWords(r: PartyScenarioRow): string {
   switch (r.state) {
     case 'not_established': return partyReasonWords(r.reason)
     case 'not_run': return 'Not run yet.'
-    case 'no_report': return 'Not run yet: its investment case has not been run.'
+    case 'no_report': return 'Not run yet: its investment case has no result.'
     case 'out_of_date': return `Out of date: ${sentence(r.message ?? 'its inputs changed since it was run')}`
     case 'not_comparable': return `Not comparable: ${sentence(r.message ?? 'it differs from the base')}`
     case 'party_missing': return 'This party is not in that scenario.'
