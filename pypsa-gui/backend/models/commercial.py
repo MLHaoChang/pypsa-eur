@@ -121,6 +121,37 @@ class HubMember(BaseModel):
     contracted_mw: float | None = Field(default=None, gt=0)
 
 
+#: The shared ledger sources a party-board split can name (site-commercial-ux
+#: 04, K4): the whole bill, one bill item, the connection fees, the export price.
+SPLIT_STREAMS = ("bill", "connection", "export_price")
+
+
+class StreamSplit(BaseModel):
+    """One stream's split across participants (the party board, K4): the site
+    party pays (or is paid) the shared source, and each other party in
+    `shares` pays the site its share of it. `stream` is `bill` (every bill
+    item), `bill:<item_id>` (one item; wins over `bill`), `connection` or
+    `export_price`."""
+
+    stream: str = Field(min_length=1)
+    shares: dict[str, float]
+
+    @model_validator(mode="after")
+    def _valid(self) -> "StreamSplit":
+        head, sep, item = self.stream.partition(":")
+        if head not in SPLIT_STREAMS or (sep and (head != "bill" or not item.strip())):
+            raise ValueError(f"unknown split stream {self.stream}: "
+                             "bill, bill:<item_id>, connection or export_price")
+        if not self.shares:
+            raise ValueError("a split needs a non-empty shares map")
+        if any(not (v == v) or v < 0 or v > 1 for v in self.shares.values()):
+            raise ValueError("each share is between 0 and 1")
+        total = sum(self.shares.values())
+        if abs(total - 1.0) > 1e-9:
+            raise ValueError(f"split shares must sum to 1, got {total}")
+        return self
+
+
 class ValueFlowConfig(BaseModel):
     """Participants and the assignment of every money flow (spec §7; P3 WP3.0).
 
@@ -145,6 +176,17 @@ class ValueFlowConfig(BaseModel):
     export_revenue_to: Literal["site_party", "asset_owner"] = "site_party"
     # Who is paid the connection agreement's fees; None = `dso` (WP3.1 review #4).
     connection_fee_payee: str | None = None
+    # The party board's per-stream splits (site-commercial-ux 04, K4).
+    splits: list[StreamSplit] = Field(default_factory=list)
+
+    @model_serializer(mode="wrap")
+    def _omit_empty_splits(self, handler):
+        # K4: a config without splits serialises as before them, so stored
+        # configs, template sidecars and input fingerprints keep their bytes.
+        out = handler(self)
+        if isinstance(out, dict) and not self.splits:
+            out.pop("splits", None)
+        return out
 
 
 # ------------------------------------------------------------------ series refs

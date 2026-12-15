@@ -29,6 +29,34 @@ from __future__ import annotations
 
 from services import dc_cooling_plant
 
+#: The ambient fields a patch may state (DC COH 05a); a stated one is "entered".
+AMBIENT_KEYS = (
+    "ambient_annual_mean_c",
+    "ambient_seasonal_amplitude_k",
+    "ambient_diurnal_amplitude_k",
+)
+#: The plausible range of each ambient field and its unit (a value outside it
+#: is refused by its label, not by the peak check it would later trip).
+AMBIENT_RANGE = {
+    "ambient_annual_mean_c": (-60.0, 60.0),
+    "ambient_seasonal_amplitude_k": (0.0, 60.0),
+    "ambient_diurnal_amplitude_k": (0.0, 60.0),
+}
+AMBIENT_UNITS = {
+    "ambient_annual_mean_c": "°C",
+    "ambient_seasonal_amplitude_k": "K",
+    "ambient_diurnal_amplitude_k": "K",
+}
+#: What the workload and ambient keys are called in a refusal (never the key).
+LABELS = {
+    "utilisation": "Workload",
+    "workload_mix": "Workload mix",
+    "ambient_annual_mean_c": "Ambient mean",
+    "ambient_seasonal_amplitude_k": "Ambient seasonal swing",
+    "ambient_diurnal_amplitude_k": "Ambient daily swing",
+}
+#: The keys whose patch is recorded in the marker's ``user_set`` list (read route: "user").
+WORKLOAD_KEYS = ("utilisation", "workload_mix", *AMBIENT_KEYS)
 #: The patch keys; anything else stays a creation input. ``phases`` changes
 #: only each phase's ``it_mw`` and ``cooling`` (te 20, DC 13): the COD dates
 #: and the count stay.
@@ -41,10 +69,20 @@ PATCH_KEYS = (
     "site_latitude",
     "cooling",
     "layout",
+    "utilisation",
+    "workload_mix",
+    *AMBIENT_KEYS,
 )
 #: The keys whose change rewrites the IT and cooling series or the cooling
 #: plant (one undo step).
-SERIES_KEYS = ("phases", "pue_at_design", "critical_share", "site_latitude", "cooling")
+SERIES_KEYS = (
+    "phases",
+    "pue_at_design",
+    "critical_share",
+    "site_latitude",
+    "cooling",
+    *WORKLOAD_KEYS,
+)
 _LOADS = ["it_load", "cooling"]
 
 
@@ -101,7 +139,14 @@ def update_dc_load(
         "ambient_source": spec.ambient_source,
         "ambient_entered": list(spec.ambient_entered),
     }
+    for key in AMBIENT_KEYS:
+        if key in patch:
+            raw[key] = _ambient_value(patch[key], key)
+    if any(k in patch for k in AMBIENT_KEYS):
+        provenance = _stated_ambient(raw, patch)
     for key, value in patch.items():
+        if key in AMBIENT_KEYS:
+            continue
         if key == "backup":
             if not isinstance(value, dict):
                 raise DcLoadUpdateError(
@@ -114,6 +159,13 @@ def update_dc_load(
             provenance = _rederive_ambient(tpl, raw, value)
         elif key == "cooling":
             raw["cooling"] = _cooling(value, "dc_load.cooling")
+        elif (
+            key == "workload_mix" and value is not None and not isinstance(value, dict)
+        ):
+            raise DcLoadUpdateError(
+                "Workload mix: must be an object or null (the assumed shape)",
+                "dc_load.workload_mix",
+            )
         else:  # ``layout`` too: replaced whole, checked by ``dc_load_spec``
             raw[key] = value
     if raw.get("cooling") is None:
@@ -123,7 +175,9 @@ def update_dc_load(
         # conflicts with a phase's override is refused by field (C13-1).
         checked = tpl.dc_load_spec(tid, raw, planning)
     except DcLoadError as exc:
-        raise DcLoadUpdateError(str(exc), exc.field) from None
+        raise DcLoadUpdateError(
+            _labelled(str(exc), exc.field, patch), exc.field
+        ) from None
     checked = checked.model_copy(update=provenance)
 
     series_changed = any(
@@ -137,8 +191,8 @@ def update_dc_load(
             or "cooling" not in network.loads_t.p_set.columns
         ):
             raise DcLoadUpdateError(
-                "dc_load: open the project to change the IT load, PUE, critical share "
-                "or cooling plant",
+                "dc_load: open the project to change the IT load, PUE, critical share, "
+                "cooling plant, workload or ambient",
                 None,
                 "project_not_open",
             )
@@ -179,6 +233,11 @@ def update_dc_load(
             else:
                 block.pop("network_backup_mode", None)
             meta["dc_load"] = {**old, **block}
+            named = [k for k in WORKLOAD_KEYS if k in patch]
+            if named:  # DC COH 05a: the read route's "user" source
+                meta["dc_load"]["user_set"] = sorted(
+                    {*(old.get("user_set") or []), *named}
+                )
             # A removed layout takes its resolved counts with it (GK A (54) 8).
             if "layout" not in block:
                 meta["dc_load"].pop("layout", None)
@@ -194,7 +253,65 @@ def update_dc_load(
             network.loads_t.p_set[_LOADS] = saved
             dc_cooling_plant.restore(network, plant)
         raise
-    return {"spec": meta["dc_load"]["spec"], "series_changed": series_changed}
+    return {
+        "spec": meta["dc_load"]["spec"],
+        "series_changed": series_changed,
+        "spec_changed": _values(meta["dc_load"]["spec"]) != _values(old.get("spec")),
+    }
+
+
+def _values(spec) -> dict:
+    """A stored spec without its ambient provenance: re-stating a value the
+    spec already holds moves the provenance only, not the inputs."""
+    drop = ("ambient_source", "ambient_entered")
+    return {k: v for k, v in (spec or {}).items() if k not in drop}
+
+
+def _ambient_value(value, key: str) -> float:
+    """A stated ambient field: a finite number (a string, a boolean or NaN is
+    refused, not coerced); the sign rule for the swings is the spec's own."""
+    import math
+
+    ok = (
+        not isinstance(value, bool)
+        and isinstance(value, (int, float))
+        and math.isfinite(value)
+    )
+    if not ok:
+        raise DcLoadUpdateError(f"{LABELS[key]}: enter a number", f"dc_load.{key}")
+    lo, hi = AMBIENT_RANGE[key]
+    if not lo <= value <= hi:
+        raise DcLoadUpdateError(
+            f"{LABELS[key]}: enter a value from {lo:g} to {hi:g} ({AMBIENT_UNITS[key]})",
+            f"dc_load.{key}",
+        )
+    return float(value)
+
+
+def _stated_ambient(raw: dict, patch: dict) -> dict:
+    """Provenance once the patch states ambient fields: each is "entered" and
+    keeps its value through a later site move; the rest keep the source they
+    had (site location or default); all three stated reads "entered"."""
+    entered = [
+        k for k in AMBIENT_KEYS if k in patch or k in raw.get("ambient_entered", [])
+    ]
+    raw["ambient_entered"] = entered
+    if len(entered) == len(AMBIENT_KEYS):
+        source = "entered"
+    else:
+        source = "site_location" if raw.get("site_latitude") is not None else "default"
+    raw["ambient_source"] = source
+    return {"ambient_source": source, "ambient_entered": entered}
+
+
+def _labelled(message: str, field: str | None, patch: dict) -> str:
+    """``message`` with its field key swapped for the label when the patch
+    named that key (DC COH 05a); other refusals read as they always did."""
+    key = (field or "").removeprefix("dc_load.").split(".")[0]
+    if key in LABELS and key in patch:
+        head, _, tail = message.partition(": ")
+        return f"{LABELS[key]}: {tail or head}"
+    return message
 
 
 def _rederive_ambient(tpl, raw: dict, latitude) -> dict:

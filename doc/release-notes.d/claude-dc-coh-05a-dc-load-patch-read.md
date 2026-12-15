@@ -1,0 +1,1 @@
+* Feat(pypsa-gui): The data-centre load patch (`PUT .../dc-load`) now takes workload kind, workload mix and the three ambient fields, and `GET .../dc-load` returns the load inputs with their source (template default or user) and unit.

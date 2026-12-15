@@ -58,13 +58,14 @@ def _all_lines():
 
 def test_every_preset_and_offered_row_validates_under_02():
     rows = list(_all_lines())
-    assert len(rows) == 2 * 18 + 10
+    # gpu_cloud 7 lines (Staff and Network are offered rows, DCCOH19B-Q7-1), colocation 9.
+    assert len(rows) == 2 * (7 + 9) + 10
     for where, ln in rows:
         assert LineItem.model_validate(ln.model_dump()) == ln, where
 
 
 def test_every_default_is_sourced_ranged_assumed_and_stamped():
-    pack = load_defaults_pack("2026-11-10")
+    pack = load_defaults_pack("2026-12-13")  # the eh_datacenter pin (19b)
     seen = 0
     for where, ln in _all_lines():
         assert set(ln.assumed) <= set(ln.default_keys), where
@@ -77,8 +78,8 @@ def test_every_default_is_sourced_ranged_assumed_and_stamped():
             assert d.unit == ln.default_units[col], where
             seen += 1
     assert seen == 2 * (
-        7 + 6
-    )  # gpu_cloud: facility 2, IT 1, 4 shares; colocation 2 + 4
+        8 + 6
+    )  # gpu_cloud: facility 2, IT 2 (price, life; 19b), 4 shares; colocation 2 + 4
 
 
 def test_no_revenue_row_has_a_price_or_a_default():
@@ -152,10 +153,13 @@ def test_the_dc_rows_are_spec_6_2():
         2025,
         20.0,
     )
+    assert fac.quantity_source == "linked:it_mw_added@1"  # 19b
     it = g.lines[2]
-    assert (it.category, it.life_years, it.price) == ("it_hardware", 5.0, None)
+    assert (it.category, it.life_years, it.price) == ("it_hardware", 5.0, 35402.0)
+    assert (it.unit, it.quantity_source) == ("unit", "linked:gpus_added@1")
     assert not any(ln.category == "it_hardware" for ln in c.lines)
-    shares = {ln.category: (ln.quantity_source, ln.quantity) for ln in g.lines[5:]}
+    assert not {"staff", "network"} & {ln.category for ln in g.lines}  # Q7-1
+    shares = {ln.category: (ln.quantity_source, ln.quantity) for ln in g.lines[3:]}
     assert shares == {
         "maintenance": ("share_of:capex/facility", 0.015),
         "insurance": ("share_of:capex", 0.005),
@@ -222,7 +226,24 @@ def _filled(variant: str) -> BusinessCaseInputs:
         "Network and bandwidth": {"price": 1.5},
     }
     lines = [
-        ln.model_copy(update=typed.get(ln.name, {})) for ln in c.lines
+        ln.model_copy(
+            update={
+                **{
+                    k: v
+                    for k, v in typed.get(ln.name, {}).items()
+                    # A linked line (the gpu_cloud Facility and IT hardware, 19b) reads
+                    # its quantity from the model (`_outputs`), never a typed one.
+                    if not (k == "quantity" and ln.source == "linked")
+                },
+                # A typed column is the user's: its pack record goes, as an edit does.
+                "assumed": {
+                    k: v
+                    for k, v in ln.assumed.items()
+                    if k not in typed.get(ln.name, {})
+                },
+            }
+        )
+        for ln in c.lines
     ]  # model_copy skips validation: re-validate below
     return BusinessCaseInputs.model_validate(
         {**c.model_dump(), "lines": [ln.model_dump() for ln in lines]}
@@ -274,6 +295,9 @@ def _outputs(it_gpu_h: float = 1.0e6, kw: float = 5000.0) -> dict:
         "Colocation lease": ckw,
         "Staff": ckw,
         "Network and bandwidth": ckw,
+        # The gpu_cloud capex quantities (19b), the numbers `_filled` typed before.
+        "Facility, shell and M&E": Series("it_mw_added", "MW", {None: 10.0}, {}),
+        "IT hardware": Series("gpus_added", "unit", {None: 1000.0}, {}),
     }
 
 
@@ -758,13 +782,29 @@ def test_f2_the_share_is_a_sold_share_never_lease_up():
     [
         lambda: _line(unit="MW"),
         lambda: _line(kind="opex", category="staff", unit="MW"),
-        lambda: _capex(
-            unit="MW", quantity=None, quantity_source="linked:capacity.Generator.pv@1"
+        lambda: _line(
+            kind="opex",
+            category="staff",
+            unit="MW",
+            quantity=None,
+            quantity_source="linked:capacity.Generator.pv@1",
         ),
     ],
 )
-def test_p5_mw_is_refused_off_a_typed_capex_line(line):
+def test_p5_mw_is_refused_off_a_capex_line(line):
     assert ("unit_not_allowed", "lines[0].unit") in _kinds(_inputs(line()))
+
+
+def test_p5_a_linked_capex_line_takes_mw_only_from_an_output_in_mw():
+    """19b: MW on a linked capex line is the IT capacity added's unit. Capacity in
+    service offers no MW, so a capex line on it in MW is refused by the catalogue check
+    (`allowed_units` on the output's own units, the options route and `read`)."""
+    from models.business_case import allowed_units
+
+    assert "MW" not in allowed_units(
+        "capex", "linked", ("MW_year", "kW_year", "kW_month")
+    )
+    assert allowed_units("capex", "linked", ("MW",)) == ("MW",)
 
 
 def test_p5_mw_runs_on_a_typed_capex_line():
@@ -823,7 +863,7 @@ def _filled_with(case: BusinessCaseInputs) -> BusinessCaseInputs:
     """`case` with the quantities typed, so only price faults remain on the facility."""
     lines = [
         ln.model_copy(update={"quantity": 10.0})
-        if ln.name == "Facility, shell and M&E"
+        if ln.name == "Facility, shell and M&E" and ln.source == "typed"
         else ln
         for ln in case.lines
     ]
@@ -942,16 +982,20 @@ def test_p7_the_models_import_with_a_broken_presets_dir(tmp_path):
 # ── P8: the pinned pack ──────────────────────────────────────────────────────
 
 
-def test_p8_each_preset_pins_the_2026_11_10_pack_byte_equal():
-    stamp = load_defaults_pack("2026-11-10").stamp
-    for f in sorted(P.PRESETS_DIR.glob("*.json")):
-        assert json.loads(f.read_text())["pack"] == stamp, f.name
+#: Each preset's pinned pack version: 2026-11-10, but the data-centre preset's
+#: 2026-12-13, which adds its IT hardware price (19b).
+PINS = {"eh_datacenter.json": "2026-12-13"}
+
+
+def test_p8_each_preset_pins_its_pack_byte_equal():
     hashes = json.loads(
         (BACKEND / "tests/fixtures/defaults_pack/pack_hashes.json").read_text()
     )
-    assert stamp.endswith(hashes["generic_defaults"]["2026-11-10"]), (
-        "2026-11-10 changed"
-    )
+    for f in sorted(P.PRESETS_DIR.glob("*.json")):
+        version = PINS.get(f.name, "2026-11-10")
+        stamp = load_defaults_pack(version).stamp
+        assert json.loads(f.read_text())["pack"] == stamp, f.name
+        assert stamp.endswith(hashes["generic_defaults"][version]), f"{version} changed"
 
 
 #: Unpinned `load_defaults_pack()` callers in the business-case code (GK B P8). None:

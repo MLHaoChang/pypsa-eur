@@ -91,9 +91,12 @@ def test_lump_is_capex_only(kind):
 
 
 @pytest.mark.parametrize("kind", ["revenue", "opex", "capex"])
-def test_mw_is_typed_capex_only(kind):
-    assert "MW" not in M.allowed_units(kind, "linked", ("MW", "MWh"))
+def test_mw_is_capex_only(kind):
+    # Linked capex takes MW from an output in MW (19b: the IT capacity added); revenue
+    # and opex never do, typed or linked.
+    assert ("MW" in M.allowed_units(kind, "linked", ("MW", "MWh"))) is (kind == "capex")
     assert ("MW" in M.allowed_units(kind, "typed")) is (kind == "capex")
+    assert "MW" not in M.allowed_units("capex", "linked", ("MWh",))
 
 
 @pytest.mark.parametrize("kind", ["revenue", "opex", "capex"])

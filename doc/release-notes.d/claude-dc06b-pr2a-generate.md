@@ -1,0 +1,1 @@
+* Feat(pypsa-gui): The data-centre load card generates the sub-second load profile and its smoothing run: Generate when none is run, Run again when it is out of date, with fixed refusal sentences. Expert shows the workload mix read only, and Generate tells an engine refusal apart from a storage failure.

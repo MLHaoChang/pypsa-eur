@@ -484,6 +484,7 @@ from services.compare.support import (  # noqa: F401
 )
 from services.solver_service import SolverConfig
 from services.solver.load_smoothing_store import project_floors
+from services.profile_gen.apply import config_commercial
 from routers.results import _result_df
 
 
@@ -763,7 +764,10 @@ def post_intent_comparison(
         inputs = project_inputs(sizing, project.directory)
         sources["xr"] = inputs["xr_source"]
         # DC chain 07: a current smoothing run raises the closed-form smoothing floors (`sizing_floor`).
-        inputs["simulated_floors"] = project_floors(project.directory, network, inputs.get("ramp_mw_per_min"))
+        # DC 07c: currency from the project's stored settings and the saved config's timezone, as the card reads it.
+        inputs["simulated_floors"] = project_floors(
+            project.directory, network, inputs.get("ramp_mw_per_min"),
+            timezone=config_commercial(config).get("timezone") or None)
         _check_inputs(network, SizingInputs(**inputs))
         if refusals(config):
             # Each line opens with its setting's label (UX 2): no "cannot run" prefix.

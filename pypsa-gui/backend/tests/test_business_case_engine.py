@@ -2133,7 +2133,7 @@ def test_bc15_v3_every_stream_and_linked_kind_has_exactly_one_volume_class():
         "it_energy",
         "contracted_it_kw",
     }
-    assert bcm.FIXED_KINDS == {"capacity"}
+    assert bcm.FIXED_KINDS == {"capacity", "it_mw_added", "gpus_added"}
     assert bcm.UNDETERMINED_KINDS == {"export"}
     kinds = {k for r in READERS.values() for k in r}
     sets = (bcm.VOLUME_KINDS, bcm.FIXED_KINDS, bcm.UNDETERMINED_KINDS)

@@ -202,7 +202,10 @@ def edited_since(record, *, revision: int | None = None) -> bool | None:
     "study_basis"``: the margin, coupling, frontier, FMEA-sweep and MC
     studies, template-e2e 59 (2)); an unmarked record reads by its revision
     alone, and a front record (byte digests, no marker) never meets this
-    check.
+    check. A marked record that read RAM inputs (``ram_inputs_basis``: the
+    MC's common-cause groups, DC chain 72) also reads True after they change;
+    an MC record from before them read none, so it reads True once a groups
+    file exists (GK A (55) Q2-1).
     """
     if not isinstance(record, dict):
         return None
@@ -229,6 +232,12 @@ def edited_since(record, *, revision: int | None = None) -> bool | None:
             return True
         ram = _ram_record_changed(record)
         if ram is True:
+            return True
+        # DC chain 72: the RAM inputs (common-cause groups) the run read.
+        from services.adequacy.ram_inputs import inputs_changed, record_basis
+
+        inputs = inputs_changed(record.get("project_dir"), record_basis(record))
+        if inputs is True:
             return True
         return None if ram is None else changed
     return False

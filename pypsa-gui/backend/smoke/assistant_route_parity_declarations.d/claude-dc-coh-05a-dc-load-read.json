@@ -1,0 +1,1 @@
+{"non_mutating_routes": [{"method": "GET", "path": "/api/campus-electrical/{name}/dc-load", "reason": "read only: the DC inputs with their source (DC COH 05a); the card (issue 05) binds it"}]}

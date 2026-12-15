@@ -65,6 +65,11 @@ two faces" §3 rule 4). The pack holds:
   plant, the plant's life), so the finance case re-buys the stack on its own life. The stack's 30 % share and its
   5-year life are `illustrative`. Every 2026-12-04 row is unchanged. Read by the `fuel_cell_new` Energy Hub
   data-centre candidate;
+- from version 2026-12-13, the data-centre IT hardware price per GPU (`dc-business-case.it_hardware.overnight`, DC
+  template coherence 19b): a public vendor list price for an 8-GPU H100 server divided by its 8 GPUs (range high an
+  8-GPU B200 server), 2026 USD at the ECB 2025 average rate (1.13 USD/EUR), so 2026 EUR. Assumed and illustrative:
+  the range low is the list price itself, since no public source states the discount large buyers get. Every 2026-12-07 row is unchanged. Read by the GPU-cloud business-case preset. The build
+  script is `.scratch/dc-template-coherence-2026-12-10/19b/make_pack_2026-12-13.py`;
 - finance defaults;
 - regional cost overlays (see [Regional versions](#regional-versions));
 - two illustrative tariffs;

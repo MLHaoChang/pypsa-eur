@@ -205,10 +205,12 @@ def test_the_card_shows_variant_pack_every_line_value_source_and_kept_settings(
     assert rows["preset"]["new"].startswith("eh_datacenter preset 'gpu_cloud'")
     stamp = P.pinned_pack("eh_datacenter")
     assert rows["defaults pack"]["new"] == stamp
-    assert rows["old line"]["change"] == "removed" and "45" in rows["old line"]["old"]
+    # A stated line the preset lacks stays (GK B P2), and so its break-even choice.
+    assert rows["old line"]["change"] == "kept"
+    assert rows["old line · price"]["new"] == rows["old line · price"]["old"] == 45.0
     assert rows["kw per gpu"]["change"] == "kept" and rows["kw per gpu"]["new"] == 1.2
     assert rows["break-even line"]["old"] == "old line"
-    assert rows["break-even line"]["new"] == "GPU-hours"
+    assert rows["break-even line"]["new"] == "old line"
     assert rows["GPU-hours · price"]["new"] == preset_apply.EMPTY
     assert "linked:it_energy@1" in rows["GPU-hours"]["new"]
     assert rows["Insurance · quantity"]["new"] == 0.005
@@ -284,12 +286,14 @@ def test_the_result_names_what_to_ask_and_each_default_compactly(bc, template):
     import json
 
     result = chat_tools.apply_business_case_preset(_digest(), variant="gpu_cloud")
-    assert result["digest"] == _digest() and result["lines"] == 9
+    assert result["digest"] == _digest() and result["lines"] == 7  # Q7-1
     asks = {
         (a.get("line") or a.get("setting"), a.get("column")) for a in result["to_ask"]
     }
     assert ("GPU-hours", "price") in asks and ("kw_per_gpu", None) not in asks
-    assert ("IT hardware", "price") in asks and ("IT hardware", "quantity") in asks
+    # The IT hardware count is linked to the IT load (19b); its price is asked here
+    # because this case is in USD and the pack row in EUR (never converted).
+    assert ("IT hardware", "price") in asks and ("IT hardware", "quantity") not in asks
     assert ("Insurance", "share") not in asks  # a default is offered, never asked
     assert result["assumed_total"] == len(result["assumed"]) >= 4
     kw = [a for a in result["assumed"] if a.startswith("kW per GPU")]
@@ -350,14 +354,15 @@ def test_keep_all_leaves_each_default_assumed(bc, template):
 def test_a_two_cell_set_changes_exactly_those_cells(bc, template):
     chat_tools.apply_business_case_preset(_digest(), variant="gpu_cloud")
     before = _config()
-    tid = _say(bc, "2.5 USD/GPU_h; we buy 1000 units of IT hardware.")
+    tid = _say(bc, "2.5 USD/GPU_h; IT hardware costs 30000 USD/unit.")
     out = preset_card = edit_card.preview(
         "set_business_case_lines",
         {
             "if_match": _digest(),
-            "set": {"GPU-hours": {"price": 2.5}, "IT hardware": {"quantity": 1000}},
+            "set": {"GPU-hours": {"price": 2.5}, "IT hardware": {"price": 30000}},
             "citations": [
-                _cite(tid, "2.5 USD/GPU_h", line="GPU-hours", unit="USD/GPU_h")
+                _cite(tid, "2.5 USD/GPU_h", line="GPU-hours", unit="USD/GPU_h"),
+                _cite(tid, "30000 USD/unit", line="IT hardware", unit="USD/unit"),
             ],
         },
     )
@@ -366,16 +371,21 @@ def test_a_two_cell_set_changes_exactly_those_cells(bc, template):
     }
     assert changed == {
         ("GPU-hours", "GPU-hours · Price"),
-        ("IT hardware", "IT hardware · Quantity"),
+        ("IT hardware", "IT hardware · Price"),
     }, preset_card["rows"]
     assert not any(r["change"] == "removed" for r in out["rows"])
     chat_tools.set_business_case_lines(
         _digest(),
-        set={"GPU-hours": {"price": 2.5}, "IT hardware": {"quantity": 1000}},
-        citations=[_cite(tid, "2.5 USD/GPU_h", line="GPU-hours", unit="USD/GPU_h")],
+        set={"GPU-hours": {"price": 2.5}, "IT hardware": {"price": 30000}},
+        citations=[
+            _cite(tid, "2.5 USD/GPU_h", line="GPU-hours", unit="USD/GPU_h"),
+            _cite(tid, "30000 USD/unit", line="IT hardware", unit="USD/unit"),
+        ],
     )
     before["inputs"]["lines"][0]["price"] = 2.5
-    before["inputs"]["lines"][2]["quantity"] = 1000.0
+    # The IT hardware count is linked (19b) and Staff is an offered row (Q7-1), so
+    # the second cell is the IT hardware price, asked in a USD case.
+    before["inputs"]["lines"][2]["price"] = 30000.0
     assert _config() == before
 
 
@@ -503,7 +513,9 @@ def test_each_bad_set_is_a_typed_refusal_and_writes_nothing(
 def test_a_set_card_binds_its_values_and_its_digest(bc, template):
     # GK B F2: the card digest covers each row's new value.
     chat_tools.apply_business_case_preset(_digest(), variant="gpu_cloud")
-    tid = _say(bc, "2.5 USD/GPU_h, or maybe 3 USD/GPU_h.")
+    tid = _say(
+        bc, "2.5 USD/GPU_h, or maybe 3 USD/GPU_h. IT hardware costs 30000 USD/unit."
+    )
     words = {2.5: "2.5 USD/GPU_h", 3.0: "3 USD/GPU_h"}
 
     def args(price, if_match=None):
@@ -522,7 +534,9 @@ def test_a_set_card_binds_its_values_and_its_digest(bc, template):
     # to another line leaves it valid, and the call's own if_match is then stale.
     stale = _digest()
     chat_tools.set_business_case_lines(
-        _digest(), set={"IT hardware": {"quantity": 1000}}
+        _digest(),
+        set={"IT hardware": {"price": 30000}},
+        citations=[_cite(tid, "30000 USD/unit", line="IT hardware", unit="USD/unit")],
     )
     assert _digest() != stale
     d = _refused(edit_card.require_current, tool, args(2.5, stale), card)
@@ -1207,12 +1221,12 @@ def test_the_break_even_line_is_never_a_share_of_revenue():
 
 def test_rows_mark_a_kept_name_replaced_and_a_break_even_change():
     old = {"inputs": {"lines": [_ln(quantity=1.0)]}, "break_even_line": "L"}
-    rows = {r["label"]: r for r in preset_apply._rows(old, old, "p", "s")}
+    rows = {r["label"]: r for r in preset_apply._rows(old, old, "p", "s", {"L"})}
     assert rows["L"]["change"] == "replaced" and rows["break-even line"]["change"] == (
         "kept"
     )
     new = {"inputs": {"lines": [_ln(name="M")]}, "break_even_line": "M"}
-    rows = {r["label"]: r for r in preset_apply._rows(old, new, "p", "s")}
+    rows = {r["label"]: r for r in preset_apply._rows(old, new, "p", "s", {"M"})}
     assert rows["M"]["change"] == "added" and rows["L"]["change"] == "removed"
     assert rows["break-even line"]["change"] == "changed"
 

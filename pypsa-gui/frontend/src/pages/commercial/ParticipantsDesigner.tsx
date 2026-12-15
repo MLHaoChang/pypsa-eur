@@ -20,6 +20,8 @@ import {
   removeHubMember, removeKindRule, resolvedPayee, ROLES, setOwner, setPayee, TEMPLATES, update,
   type Section, type TemplateName,
 } from './designerModel'
+import StreamSplits from './StreamSplits'
+import { normalisedSplits, splitsReady } from './splitsModel'
 
 const input = 'border border-border rounded px-1 py-0.5 text-[11px] bg-bg'
 
@@ -136,7 +138,7 @@ export default function ParticipantsDesigner() {
   }, [state.data, state.isFetching, ctx.data, cfg])
 
   const bySection = useMemo(() => {
-    const out: Record<Section, string[]> = { participants: [], assets: [], payees: [], hub: [] }
+    const out: Record<Section, string[]> = { participants: [], assets: [], payees: [], hub: [], splits: [] }
     for (const p of problems) out[problemSection(p)].push(p)
     return out
   }, [problems])
@@ -429,10 +431,21 @@ export default function ParticipantsDesigner() {
       )}
       {!hubShown && <Problems list={bySection.hub} />}
 
-      <div className="flex gap-2">
+      <section aria-labelledby="vf-d-splits" className="space-y-1">
+        <h4 id="vf-d-splits" className="font-semibold">Streams between parties</h4>
+        <StreamSplits cfg={cfg} ctx={c} participants={participants} problems={bySection.splits}
+                      onChange={setCfg} />
+      </section>
+
+      <div className="flex gap-2 items-center">
         <button type="button" className="px-2 py-1 rounded bg-accent text-on-accent disabled:opacity-50"
-                disabled={saving} onClick={() => save(cfg)}>Save participants</button>
+                disabled={saving || !splitsReady(cfg)}
+                onClick={() => save(normalisedSplits(cfg))}>Save participants</button>
         <button type="button" className="px-2 py-1 underline" onClick={reload}>Discard changes</button>
+        {!splitsReady(cfg) && (
+          <span className="text-warn" data-testid="vf-splits-not-ready">
+            Each split must sum to 100 % before Save.</span>
+        )}
       </div>
 
       {built && (

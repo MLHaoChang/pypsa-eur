@@ -569,6 +569,9 @@ export interface AssetOwnership {
   owner: string
 }
 export interface HubMember { link: string; participant: string; contracted_mw?: number | null }
+/** One stream's split across parties (the party board, K4): `bill`,
+ *  `bill:<item_id>`, `connection` or `export_price`; shares sum to 1. */
+export interface StreamSplit { stream: string; shares: Record<string, number> }
 export interface ValueFlowConfig {
   template?: 'single_owner' | 'btm_ppa' | 'landlord_tenant' | 'dso_developer' | 'energy_hub' | 'custom'
   template_version?: string | null
@@ -585,6 +588,7 @@ export interface ValueFlowConfig {
   export_revenue_to?: 'site_party' | 'asset_owner'
   /** Who is paid the connection agreement's fees; null = "dso". */
   connection_fee_payee?: string | null
+  splits?: StreamSplit[]
 }
 /**
  * GET/PUT /api/simulation/commercial/value_flows (IC P3 WP3.0). Send `digest` back as

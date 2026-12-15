@@ -406,7 +406,7 @@ _VF_WORDS = {"template": "Template", "participants": "Participants", "externals"
              "asset_owners": "Asset owners", "tariff_payees": "Who is paid each tariff item",
              "export_revenue_to": "Export revenue goes to", "hub_members": "Energy hub",
              "allocation.basis": "Allocation key", "allocation.shares": "Allocation shares",
-             "connection_fee_payee": "Connection fee payee"}
+             "connection_fee_payee": "Connection fee payee", "splits": "Stream split"}
 _VF_DERIVED = ("template_version", "built_digest", "built_inputs_digest")
 
 
@@ -420,12 +420,19 @@ def _vf_keyed(value_flows):
     if isinstance(keyed.get("asset_owners"), list):
         keyed["asset_owners"] = {f"{a.get('component')}:{a.get('asset_id')}": a.get("owner")
                                  for a in keyed["asset_owners"] if isinstance(a, dict)}
+    if isinstance(keyed.get("splits"), list):
+        # K4: one row per split stream, its shares the cell.
+        keyed["splits"] = {str(x.get("stream")): x.get("shares")
+                           for x in keyed["splits"] if isinstance(x, dict)}
     return keyed
 
 
 def _vf_cell(path: tuple, value):
     if path[0] == "participants" and len(path) == 2 and isinstance(value, dict):
         return f"{_short(str(value.get('role')))} · {_short(str(value.get('name')))}"
+    if path[0] == "splits" and len(path) == 2 and isinstance(value, dict):
+        return " · ".join(f"{_short(str(q))} {round(100 * float(v), 2):g}%"
+                          for q, v in sorted(value.items()) if isinstance(v, (int, float)))
     return _cell(path, value)
 
 
@@ -475,15 +482,45 @@ def _participants_preview(args: dict) -> list[dict]:
     named = {("template",)} if kwargs.get("template") else set()
     rows = _doc_rows("Participants", _vf_keyed(old), _vf_keyed(new), _vf_label, depth=2, skip=_VF_DERIVED,
                      named=named, cell=_vf_cell)
+    for row in rows:
+        if _is_split_row(row):
+            # K4 (GK B): the requested shares, so the receipt judges the stored ones
+            # unrounded, not the 0.01 % cell.
+            row["shares"] = _walk(_vf_keyed(new), tuple(row["path"]))
     rows = _cap(rows, "participant settings")
     if not _changed(rows):
         _refuse("empty_edit", "The participants already have these values.")
     return rows
 
 
+def _is_split_row(row: dict) -> bool:
+    path = row.get("path") or []
+    return row.get("role") != "note" and len(path) == 2 and path[0] == "splits"
+
+
+def _same_shares(stored, wanted) -> bool:
+    """Both split share maps name the same parties with shares within the
+    validator's tolerance (`models.commercial`, 1e-9)."""
+    if not isinstance(stored, dict) or not isinstance(wanted, dict):
+        return _blank(stored) and _blank(wanted)
+    if set(stored) != set(wanted):
+        return False
+    try:
+        return all(abs(float(stored[q]) - float(wanted[q])) <= 1e-9 for q in wanted)
+    except (TypeError, ValueError):
+        return False
+
+
 def _participants_readback(args: dict, rows: list[dict]) -> list[Any]:
     stored = _vf_keyed(_stored_value_flows())
-    return [_read_cell(row, stored, _vf_cell) for row in rows]
+    out = []
+    for row in rows:
+        cell = _read_cell(row, stored, _vf_cell)
+        if _is_split_row(row) and "shares" in row and cell == row["new"] \
+                and not _same_shares(_walk(stored, tuple(row["path"])), row["shares"]):
+            cell = f"{cell} (stored shares differ)"
+        out.append(cell)
+    return out
 
 
 register("define_participants", Adapter("settings_edit", _participants_preview, _participants_readback,

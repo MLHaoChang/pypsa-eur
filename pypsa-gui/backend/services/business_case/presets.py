@@ -200,6 +200,13 @@ _STATED = (("price", "price_by_year"), ("quantity", "quantity_by_year"))
 _SAME_LINE = ("kind", "unit", "quantity_source")
 
 
+def _is_stated(line: dict, col: str, by_year: str) -> bool:
+    """The line holds a value in `col` (or its per-year cells) that is not assumed."""
+    if col in (line.get("assumed") or {}):
+        return False
+    return line.get(col) is not None or bool(line.get(by_year))
+
+
 def keep_stated(old: dict | None, new: dict) -> dict:
     """The one rule over values a case already holds, on every apply path (coherence 19,
     GK B P2): the preset fills what is empty or assumed; a value the user stated stays.
@@ -207,25 +214,36 @@ def keep_stated(old: dict | None, new: dict) -> dict:
     `old` and `new` are stored configs (JSON mode). A line of `new` whose name, kind, unit
     and quantity source match a line of `old` keeps that line's stated price (with its
     money year and per-year cells) and its stated quantity (with its per-year cells); an
-    assumed column takes the preset's. A stated kW per GPU stays; an assumed or empty one
+    assumed column takes the preset's. An old line whose name the preset lacks stays
+    unchanged, after the preset's lines in its old order, when it holds a stated value; one
+    with nothing stated is dropped. A stated kW per GPU stays; an assumed or empty one
     takes the preset's, and a preset with none leaves the old one. Returns a copy."""
     out = copy.deepcopy(new)
     old = old or {}
-    before = {ln["name"]: ln for ln in (old.get("inputs") or {}).get("lines") or []}
-    for ln in (out.get("inputs") or {}).get("lines") or []:
+    old_lines = (old.get("inputs") or {}).get("lines") or []
+    before = {ln["name"]: ln for ln in old_lines}
+    lines = (out.get("inputs") or {}).get("lines") or []
+    for ln in lines:
         o = before.get(ln["name"])
         if o is None or any(o.get(k) != ln.get(k) for k in _SAME_LINE):
             continue
         for col, by_year in _STATED:
-            if col in (o.get("assumed") or {}):
-                continue
-            if o.get(col) is None and not o.get(by_year):
+            if not _is_stated(o, col, by_year):
                 continue
             ln[col] = o.get(col)
             ln[by_year] = copy.deepcopy(o.get(by_year) or {})
             (ln.get("assumed") or {}).pop(col, None)
             if col == "price":
                 ln["money_year"] = o.get("money_year")
+    names = {ln["name"] for ln in lines}
+    left = [
+        copy.deepcopy(o)
+        for o in old_lines
+        if o["name"] not in names
+        and any(_is_stated(o, col, by_year) for col, by_year in _STATED)
+    ]
+    if left:
+        out["inputs"] = {**(out.get("inputs") or {}), "lines": lines + left}
     stated = old.get("kw_per_gpu") is not None and not old.get("kw_per_gpu_assumed")
     if stated or out.get("kw_per_gpu") is None:
         out["kw_per_gpu"] = old.get("kw_per_gpu")

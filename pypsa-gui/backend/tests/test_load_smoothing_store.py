@@ -22,6 +22,11 @@ from services.solver import load_smoothing_store as S
 
 RAMP = 2.0  # MW/min
 HS = HiresLoadSettings(seed=5, n_windows=2, resolution_s=0.2)
+CUR = {
+    "load": HS,
+    "smoothing": SmoothingSettings(),
+    "timezone": None,
+}  # the inputs `_store` runs with
 
 
 def _spec(it_mw=40.0) -> DataCentreLoadSpec:
@@ -150,7 +155,7 @@ def test_the_digest_moves_with_every_input():
 def test_a_stored_run_reads_current_and_its_files_are_there(tmp_path, hires):
     n = _network()
     run, rows = _store(tmp_path, hires, n)
-    m = S.current_run(tmp_path, n, _spec(), RAMP, "smooth")
+    m = S.current_run(tmp_path, n, _spec(), RAMP, "smooth", **CUR)
     assert m is not None and m["requirements"] == json.loads(json.dumps(rows))
     assert [s for _, s in m["schedule"]] == [w.schedule_mw for w in run.windows]
     root = tmp_path / "dc_hires" / "smoothing"
@@ -165,23 +170,61 @@ def test_a_stored_run_reads_current_and_its_files_are_there(tmp_path, hires):
     )
 
 
+@pytest.fixture
+def project(monkeypatch):
+    """The project's marker as `project_floors` and the gated write read it: the DC spec and the stored
+    `dc_hires` settings block `_store` ran with. Tests move its values to move the project's inputs."""
+    from services import dc_hires_settings
+
+    meta = {
+        "dc_load": {"spec": _spec().model_dump(mode="json")},
+        dc_hires_settings.KEY: {
+            "load": HS.model_dump(mode="json"),
+            "smoothing": SmoothingSettings().model_dump(mode="json"),
+        },
+    }
+    monkeypatch.setattr("services.template_marker.read_marker", lambda d: meta)
+    return meta
+
+
 @pytest.mark.parametrize(
-    "change", ["ramp", "spec", "unit", "settings", "measured", "schema", "malformed"]
+    "change",
+    [
+        "ramp",
+        "spec",
+        "unit",
+        "settings",
+        "load",
+        "timezone",
+        "measured",
+        "schema",
+        "malformed",
+    ],
 )
-def test_anything_moved_reads_stale(tmp_path, hires, change):
+def test_anything_moved_reads_stale(tmp_path, hires, project, change):
     n = _network()
+    tz = None
+    kw = dict(CUR)
     _store(tmp_path, hires, n)
+    assert (
+        S.project_floors(tmp_path, n, RAMP, timezone=None) is not None
+    )  # current before the move
     spec, ramp, root = _spec(), RAMP, tmp_path / "dc_hires"
     if change == "ramp":
         ramp = 2.5
     elif change == "spec":
         spec = _spec(41.0)
+        project["dc_load"]["spec"] = spec.model_dump(mode="json")
     elif change == "unit":
         n.storage_units.loc["smooth", "efficiency_dispatch"] = 0.9
-    elif change == "settings":
-        m = json.loads((root / "smoothing" / "manifest.json").read_text())
-        m["settings"]["recovery_s"] = 60.0
-        (root / "smoothing" / "manifest.json").write_text(json.dumps(m))
+    elif change == "settings":  # a smoothing setting the project stores moved (DC 07c)
+        kw["smoothing"] = SmoothingSettings(recovery_s=60.0)
+        project["dc_hires"]["smoothing"] = kw["smoothing"].model_dump(mode="json")
+    elif change == "load":  # a 06 setting the project stores moved
+        kw["load"] = HS.model_copy(update={"seed": 6})
+        project["dc_hires"]["load"] = kw["load"].model_dump(mode="json")
+    elif change == "timezone":  # the project's commercial timezone moved
+        kw["timezone"] = tz = "Europe/Berlin"
     elif change == "measured":
         m = json.loads((root / "manifest.json").read_text())
         m["measured"] = {"sha256": "x"}
@@ -192,16 +235,32 @@ def test_anything_moved_reads_stale(tmp_path, hires, change):
         (root / "smoothing" / "manifest.json").write_text(json.dumps(m))
     else:
         (root / "smoothing" / "manifest.json").write_text("{not json")
-    assert S.current_run(tmp_path, n, spec, ramp, "smooth") is None
-    assert S.project_floors(tmp_path, n, ramp) is None
+    assert S.current_run(tmp_path, n, spec, ramp, "smooth", **kw) is None
+    assert S.project_floors(tmp_path, n, ramp, timezone=tz) is None
 
 
-def test_the_callers_settings_are_what_counts(tmp_path, hires):
+def test_the_callers_settings_are_what_counts_never_the_runs_copy(tmp_path, hires):
+    """DC 07c: the run's own copy of its settings is never read; only the inputs the caller passes count."""
     n = _network()
     _store(tmp_path, hires, n)
-    assert S.current_run(tmp_path, n, _spec(), RAMP, "smooth", SmoothingSettings())
-    moved = SmoothingSettings(recovery_s=60.0)
-    assert S.current_run(tmp_path, n, _spec(), RAMP, "smooth", moved) is None
+    path = tmp_path / "dc_hires" / "smoothing" / "manifest.json"
+    m = json.loads(path.read_text())
+    m["settings"]["recovery_s"] = 60.0  # the run's own copy moved, the inputs did not
+    path.write_text(json.dumps(m))
+    path6 = tmp_path / "dc_hires" / "manifest.json"
+    m6 = json.loads(
+        path6.read_text()
+    )  # so did the 06 run's own copy of its settings, timezone and cooling
+    m6.update(cooling="plant", timezone="Europe/Berlin")
+    m6["settings"]["seed"] = 6
+    path6.write_text(json.dumps(m6))
+    assert S.current_run(tmp_path, n, _spec(), RAMP, "smooth", **CUR)
+    moved = {**CUR, "smoothing": SmoothingSettings(recovery_s=60.0)}
+    assert S.current_run(tmp_path, n, _spec(), RAMP, "smooth", **moved) is None
+    with pytest.raises(TypeError):
+        S.current_run(
+            tmp_path, n, _spec(), RAMP, "smooth"
+        )  # no fallback: the inputs are required
 
 
 @pytest.mark.parametrize(
@@ -219,14 +278,60 @@ def test_a_band_from_the_unit_reads_stale(tmp_path, hires, source, current):
     m = json.loads(path.read_text())
     m["soc_source"] = source
     path.write_text(json.dumps(m))
-    assert (S.current_run(tmp_path, n, _spec(), RAMP, "smooth") is not None) is current
+    assert (
+        S.current_run(tmp_path, n, _spec(), RAMP, "smooth", **CUR) is not None
+    ) is current
 
 
 def test_a_run_without_its_06_manifest_reads_nothing(tmp_path, hires):
     n = _network()
     _store(tmp_path, hires, n)
     (tmp_path / "dc_hires" / "manifest.json").unlink()
-    assert S.current_run(tmp_path, n, _spec(), RAMP, "smooth") is None
+    assert S.current_run(tmp_path, n, _spec(), RAMP, "smooth", **CUR) is None
+
+
+@pytest.mark.parametrize(
+    "damage", ["no_digest", "windows_not_a_list", "window_without_resolution"]
+)
+def test_a_malformed_06_manifest_reads_nothing_and_never_raises(
+    tmp_path, hires, damage
+):
+    """GK A C2: a 06 manifest that cannot be read back reads as no run."""
+    n = _network()
+    _store(tmp_path, hires, n)
+    path = tmp_path / "dc_hires" / "manifest.json"
+    m = json.loads(path.read_text())
+    if damage == "no_digest":
+        del m["digest"]
+    elif damage == "windows_not_a_list":
+        m["windows"] = None
+    else:
+        m["windows"] = [{"name": "w0"}]
+    path.write_text(json.dumps(m))
+    assert S.current_run(tmp_path, n, _spec(), RAMP, "smooth", **CUR) is None
+
+
+@pytest.mark.parametrize("tz", [None, "Europe/Berlin"])
+def test_compare_and_the_card_agree_on_currency(tmp_path, hires, project, tz):
+    """GK A C3: compare's floors (the saved config's timezone) are taken exactly when the card reads the run
+    current (``commercial_timezone`` of the context holding that config); a moved timezone stales both."""
+    from types import SimpleNamespace
+
+    from services.profile_gen.apply import commercial_timezone, config_commercial
+    from services.solver import load_smoothing_view as V
+    from services.solver_service import SolverConfig
+
+    n = _network()
+    _store(tmp_path, hires, n)  # made with no commercial timezone
+    config = SolverConfig() if tz is None else SolverConfig(commercial={"timezone": tz})
+    card_tz = commercial_timezone(
+        SimpleNamespace(solver_state={"solver_config": config})
+    )
+    compare_tz = config_commercial(config).get("timezone") or None
+    assert compare_tz == card_tz
+    state, _, _ = V.current_manifest(tmp_path, n, RAMP, timezone=card_tz)
+    floors = S.project_floors(tmp_path, n, RAMP, timezone=compare_tz)
+    assert (floors is not None) is (state == "current") is (tz is None)
 
 
 def test_the_manifest_records_the_run(tmp_path, hires):
@@ -247,7 +352,7 @@ def test_a_second_run_replaces_the_first_whole(tmp_path, hires):
     root = tmp_path / "dc_hires" / "smoothing"
     first = sorted(p.name for p in root.glob("window-*.csv"))
     _store(tmp_path, hires, n, ramp=2.5)
-    m = S.current_run(tmp_path, n, _spec(), 2.5, "smooth")
+    m = S.current_run(tmp_path, n, _spec(), 2.5, "smooth", **CUR)
     assert m is not None and sorted(
         p.name for p in root.glob("window-*.csv")
     ) == sorted(m["windows"])
@@ -271,7 +376,7 @@ def test_an_interrupted_store_keeps_the_old_run(tmp_path, hires, monkeypatch):
         _store(tmp_path, hires, n, ramp=2.5)
     assert {p.name: p.read_bytes() for p in root.iterdir()} == before
     assert sorted(p.name for p in root.parent.iterdir() if p.name.startswith(".")) == []
-    assert S.current_run(tmp_path, n, _spec(), RAMP, "smooth") is not None
+    assert S.current_run(tmp_path, n, _spec(), RAMP, "smooth", **CUR) is not None
 
 
 def test_a_failed_swap_puts_the_old_run_back(tmp_path, hires, monkeypatch):
@@ -299,8 +404,8 @@ def test_no_manifest_reads_nothing_else(tmp_path, monkeypatch):
     monkeypatch.setattr(
         S, "inputs_digest", lambda *a, **k: pytest.fail("hashed without a manifest")
     )
-    assert S.current_run(tmp_path, _network(), _spec(), RAMP, "smooth") is None
-    assert S.project_floors(tmp_path, _network(), RAMP) is None
+    assert S.current_run(tmp_path, _network(), _spec(), RAMP, "smooth", **CUR) is None
+    assert S.project_floors(tmp_path, _network(), RAMP, timezone=None) is None
 
 
 # -- the floors -------------------------------------------------------------------------------------------------
@@ -329,26 +434,62 @@ def test_smoothing_floors_take_finite_non_negative_values(power, floors):
     assert (S.smoothing_floors({"requirements": rows}) is None) is (floors is None)
 
 
-def test_project_floors_come_from_the_current_run(tmp_path, hires, monkeypatch):
+def test_project_floors_come_from_the_current_run(tmp_path, hires, project):
     n = _network()
     _, rows = _store(tmp_path, hires, n)
-    monkeypatch.setattr(
-        "services.template_marker.read_marker",
-        lambda d: {"dc_load": {"spec": _spec().model_dump(mode="json")}},
-    )
     stored = json.loads(
         (tmp_path / "dc_hires" / "smoothing" / "manifest.json").read_text()
     )
     by_id = {r["id"]: r["value"] for r in stored["requirements"]}
-    assert S.project_floors(tmp_path, n, RAMP) == {
+    assert S.project_floors(tmp_path, n, RAMP, timezone=None) == {
         "power_floor_mw": by_id["power_mw"],
         "energy_floor_mwh": by_id["energy_mwh"],
     }
-    assert S.project_floors(tmp_path, _network(role="generation_side"), RAMP) is None
+    assert (
+        S.project_floors(
+            tmp_path, _network(role="generation_side"), RAMP, timezone=None
+        )
+        is None
+    )
+
+
+def test_project_floors_drop_after_a_settings_save(tmp_path, hires, project):
+    """GK B's #2750 probe: after the project's settings move, compare must not take the old run's floors."""
+    from services import dc_hires_settings
+
+    n = _network()
+    _store(tmp_path, hires, n)
+    assert S.project_floors(tmp_path, n, RAMP, timezone=None) is not None
+    project[dc_hires_settings.KEY]["smoothing"]["recovery_s"] = 60.0
+    assert S.project_floors(tmp_path, n, RAMP, timezone=None) is None
+    del project[
+        dc_hires_settings.KEY
+    ]  # nothing stored: the seed-1 defaults, which this run was not made from
+    assert S.project_floors(tmp_path, n, RAMP, timezone=None) is None
+
+
+def test_project_floors_take_only_the_run_unit(tmp_path, hires, project, monkeypatch):
+    """The run is made for the first scheduled unit (`run_unit`); another unit's match is never taken."""
+    n = _network()
+    _store(tmp_path, hires, n)
+    n.add(
+        "StorageUnit",
+        "first",
+        bus="ac",
+        carrier="battery",
+        p_nom=60.0,
+        max_hours=1.0,
+        efficiency_store=0.9,
+        efficiency_dispatch=0.9,
+    )
+    n.storage_units.loc["first", R.COLUMN] = "load_side"
+    monkeypatch.setattr(R, "scheduled", lambda net: ["first", "smooth"])
+    assert S.current_run(tmp_path, n, _spec(), RAMP, "smooth", **CUR) is not None
+    assert S.project_floors(tmp_path, n, RAMP, timezone=None) is None
 
 
 def test_an_unreadable_cooling_plant_is_refused_not_read_as_no_run(
-    tmp_path, hires, monkeypatch
+    tmp_path, hires, project, monkeypatch
 ):
     """GK A S2-4: the plant's own refusal reaches the callers by name (compare's
     422 path); any other ValueError in the digest still reads as no run."""
@@ -356,26 +497,22 @@ def test_an_unreadable_cooling_plant_is_refused_not_read_as_no_run(
 
     n = _network()
     _store(tmp_path, hires, n)
-    monkeypatch.setattr(
-        "services.template_marker.read_marker",
-        lambda d: {"dc_load": {"spec": _spec().model_dump(mode="json")}},
-    )
 
     def unreadable(*a, **k):
         raise CoolingPlantUnreadable("plant figures not finite", "dc_load.cooling")
 
     monkeypatch.setattr(S, "inputs_digest", unreadable)
     with pytest.raises(CoolingPlantUnreadable) as exc:
-        S.current_run(tmp_path, n, _spec(), RAMP, "smooth")
+        S.current_run(tmp_path, n, _spec(), RAMP, "smooth", **CUR)
     assert exc.value.field == "dc_load.cooling"
     with pytest.raises(CoolingPlantUnreadable):
-        S.project_floors(tmp_path, n, RAMP)
+        S.project_floors(tmp_path, n, RAMP, timezone=None)
 
     def other(*a, **k):
         raise ValueError("not the plant")
 
     monkeypatch.setattr(S, "inputs_digest", other)
-    assert S.current_run(tmp_path, n, _spec(), RAMP, "smooth") is None
+    assert S.current_run(tmp_path, n, _spec(), RAMP, "smooth", **CUR) is None
 
 
 def test_the_sizing_check_without_a_run_is_the_closed_form_exactly(monkeypatch):
@@ -437,7 +574,7 @@ def test_the_sizing_check_without_a_run_is_the_closed_form_exactly(monkeypatch):
 def test_apply_writes_the_window_hours_and_zero_elsewhere(tmp_path, hires):
     n = _network()
     run, _ = _store(tmp_path, hires, n)
-    m = S.current_run(tmp_path, n, _spec(), RAMP, "smooth")
+    m = S.current_run(tmp_path, n, _spec(), RAMP, "smooth", **CUR)
     series = S.apply_schedule(n, "smooth", m)
     got = n.storage_units_t[R.SCHEDULE]["smooth"]
     assert got.equals(series) and (got != 0).sum() == 2
@@ -452,7 +589,9 @@ def test_apply_moves_the_lp_fingerprint(tmp_path, hires):
     n = _network()
     _store(tmp_path, hires, n)
     before = _fps(n)
-    S.apply_schedule(n, "smooth", S.current_run(tmp_path, n, _spec(), RAMP, "smooth"))
+    S.apply_schedule(
+        n, "smooth", S.current_run(tmp_path, n, _spec(), RAMP, "smooth", **CUR)
+    )
     after = _fps(n)
     assert before[0] != after[0] and before[1] != after[1]
 
@@ -472,7 +611,7 @@ def test_apply_moves_the_lp_fingerprint(tmp_path, hires):
 )
 def test_apply_refuses_what_the_unit_cannot_follow(tmp_path, hires, kw, match):
     m = _store(tmp_path, hires, _network()) and S.current_run(
-        tmp_path, _network(), _spec(), RAMP, "smooth"
+        tmp_path, _network(), _spec(), RAMP, "smooth", **CUR
     )
     n = _network(**kw)
     with pytest.raises(L.LoadSmoothingError, match=match):
@@ -482,7 +621,7 @@ def test_apply_refuses_what_the_unit_cannot_follow(tmp_path, hires, kw, match):
 
 def test_the_energy_check_is_p_nom_times_max_hours(tmp_path, hires):
     m = _store(tmp_path, hires, _network()) and S.current_run(
-        tmp_path, _network(), _spec(), RAMP, "smooth"
+        tmp_path, _network(), _spec(), RAMP, "smooth", **CUR
     )
     energy = {r["id"]: r["value"] for r in m["requirements"]}["nameplate_mwh"]
     n = _network(p_nom=60.0, max_hours=1.01 * energy / 60.0)
@@ -491,7 +630,7 @@ def test_the_energy_check_is_p_nom_times_max_hours(tmp_path, hires):
 
 def test_a_non_finite_schedule_is_refused(tmp_path, hires):
     m = _store(tmp_path, hires, _network()) and S.current_run(
-        tmp_path, _network(), _spec(), RAMP, "smooth"
+        tmp_path, _network(), _spec(), RAMP, "smooth", **CUR
     )
     m = {**m, "schedule": [[m["schedule"][0][0], float("nan")], *m["schedule"][1:]]}
     n = _network()
@@ -502,7 +641,7 @@ def test_a_non_finite_schedule_is_refused(tmp_path, hires):
 
 def test_an_extendable_unit_takes_any_size(tmp_path, hires):
     m = _store(tmp_path, hires, _network()) and S.current_run(
-        tmp_path, _network(), _spec(), RAMP, "smooth"
+        tmp_path, _network(), _spec(), RAMP, "smooth", **CUR
     )
     n = _network(p_nom=0.0, extendable=True)
     assert (S.apply_schedule(n, "smooth", m) != 0).sum() == 2
@@ -515,7 +654,7 @@ def test_a_missing_unit_is_refused():
 
 def test_a_multi_period_network_takes_the_hour_in_each_period(tmp_path, hires):
     m = _store(tmp_path, hires, _network()) and S.current_run(
-        tmp_path, _network(), _spec(), RAMP, "smooth"
+        tmp_path, _network(), _spec(), RAMP, "smooth", **CUR
     )
     hours = pd.date_range("2028-01-01", periods=8784, freq="h")
     n = _network(snapshots=pd.MultiIndex.from_product([[2030, 2035], hours]))
@@ -527,9 +666,11 @@ def test_a_multi_period_network_takes_the_hour_in_each_period(tmp_path, hires):
 
 
 @pytest.fixture
-def gate(monkeypatch):
+def gate(monkeypatch, project, tmp_path):
+    from types import SimpleNamespace
+
     calls = []
-    holder = {}
+    holder = {"project": project, "home": tmp_path}
     stack = [("user-edit",)]  # the user's own last undo step
     holder["stack"] = stack
 
@@ -559,6 +700,15 @@ def gate(monkeypatch):
         "services.pypsa_service.PyPSAService.get_network",
         staticmethod(lambda: holder["n"]),
     )
+    monkeypatch.setattr(  # the open project: ``holder["home"]`` with ``holder["n"]`` loaded
+        "services.pypsa_service.PyPSAService.get_active_context",
+        staticmethod(
+            lambda: SimpleNamespace(
+                storage_dir=None if holder["home"] is None else str(holder["home"]),
+                network=holder.get("n"),
+            )
+        ),
+    )
     monkeypatch.setattr("services.network_undo.push_undo_snapshot", push)
     monkeypatch.setattr("services.undo_service.discard", discard)
     monkeypatch.setattr(
@@ -581,6 +731,20 @@ def gate(monkeypatch):
             raise RuntimeError("clear failed")
 
     monkeypatch.setattr("services.dispatch_status.clear_dispatch", clear)
+
+    def refuse_if_study_running(action, **k):
+        calls.append("busy?")
+        if holder.get("busy"):
+            from fastapi import HTTPException
+
+            raise HTTPException(
+                409, {"error_kind": "study_running", "message": f"cannot {action}"}
+            )
+
+    monkeypatch.setattr(
+        "services.pypsa_service.PyPSAService.refuse_if_study_running",
+        staticmethod(refuse_if_study_running),
+    )
     return holder, calls
 
 
@@ -588,9 +752,9 @@ def test_the_gated_write_records_undo_and_bumps(tmp_path, hires, gate):
     holder, calls = gate
     holder["n"] = _network()
     _store(tmp_path, hires, holder["n"])
-    out = S.apply_schedule_gated(tmp_path, _spec(), RAMP, "smooth")
+    out = S.apply_schedule_gated(tmp_path, RAMP, timezone=None)
     assert out == {"unit": "smooth", "network_revision": 7, "hours": 2}
-    assert calls == ["undo", "rev", "dirty", "clear", "inputs"]
+    assert calls == ["busy?", "undo", "rev", "dirty", "clear", "inputs"]
     assert (holder["n"].storage_units_t[R.SCHEDULE]["smooth"] != 0).sum() == 2
 
 
@@ -599,8 +763,74 @@ def test_the_gated_write_refuses_a_stale_run_before_any_change(tmp_path, hires, 
     holder["n"] = _network()
     _store(tmp_path, hires, holder["n"])
     with pytest.raises(L.LoadSmoothingError, match="stale or missing"):
-        S.apply_schedule_gated(tmp_path, _spec(), RAMP + 1.0, "smooth")
+        S.apply_schedule_gated(tmp_path, RAMP + 1.0, timezone=None)
     assert calls == [] and R.SCHEDULE not in holder["n"].storage_units_t
+
+
+@pytest.mark.parametrize("change", ["settings", "load", "timezone", "spec"])
+def test_the_gated_write_refuses_when_the_projects_inputs_moved(
+    tmp_path, hires, gate, change
+):
+    """DC 07c: the gated write judges the run from the project's inputs, never the run's own copy."""
+    from services import dc_hires_settings
+
+    holder, calls = gate
+    holder["n"] = _network()
+    _store(tmp_path, hires, holder["n"])
+    project, tz = holder["project"], None
+    if change == "settings":
+        project[dc_hires_settings.KEY]["smoothing"]["recovery_s"] = 60.0
+    elif change == "load":
+        project[dc_hires_settings.KEY]["load"]["seed"] = 6
+    elif change == "timezone":
+        tz = "Europe/Berlin"
+    else:
+        project["dc_load"]["spec"] = _spec(41.0).model_dump(mode="json")
+    with pytest.raises(L.LoadSmoothingError, match="stale or missing"):
+        S.apply_schedule_gated(tmp_path, RAMP, timezone=tz)
+    assert calls == [] and R.SCHEDULE not in holder["n"].storage_units_t
+
+
+def test_the_gated_write_refuses_by_name_while_a_study_runs(tmp_path, hires, gate):
+    from fastapi import HTTPException
+
+    holder, calls = gate
+    holder["n"] = _network()
+    holder["busy"] = True
+    _store(tmp_path, hires, holder["n"])
+    with pytest.raises(HTTPException) as exc:
+        S.apply_schedule_gated(tmp_path, RAMP, timezone=None)
+    assert (
+        exc.value.status_code == 409
+        and exc.value.detail["error_kind"] == "study_running"
+    )
+    assert calls == [
+        "busy?"
+    ]  # refused before the undo step: nothing recorded, nothing written
+    assert (
+        holder["stack"] == [("user-edit",)]
+        and R.SCHEDULE not in holder["n"].storage_units_t
+    )
+
+
+@pytest.mark.parametrize("where", ["another_project", "no_network", "no_project_open"])
+def test_the_gated_write_refuses_a_project_that_is_not_the_open_one(
+    tmp_path, hires, gate, where
+):
+    """GK A C1: a project's schedule is never written onto another project's network."""
+    holder, calls = gate
+    holder["n"] = n = _network()
+    _store(tmp_path, hires, n)
+    if where == "another_project":
+        holder["home"] = tmp_path / "elsewhere"
+    elif where == "no_project_open":
+        holder["home"] = None
+    else:
+        holder["n"] = None
+    with pytest.raises(S.ProjectNotOpen, match="not the open one"):
+        S.apply_schedule_gated(tmp_path, RAMP, timezone=None)
+    assert calls == [] and holder["stack"] == [("user-edit",)]
+    assert R.SCHEDULE not in n.storage_units_t
 
 
 def test_a_failed_gated_write_restores_and_drops_its_undo_step(tmp_path, hires, gate):
@@ -612,8 +842,8 @@ def test_a_failed_gated_write_restores_and_drops_its_undo_step(tmp_path, hires, 
     before = holder["n"].storage_units_t[R.SCHEDULE].copy()
     _store(tmp_path, hires, holder["n"])
     with pytest.raises(L.LoadSmoothingError, match="p_nom"):
-        S.apply_schedule_gated(tmp_path, _spec(), RAMP, "smooth")
-    assert calls == ["undo", "pop", "inputs"]
+        S.apply_schedule_gated(tmp_path, RAMP, timezone=None)
+    assert calls == ["busy?", "undo", "pop", "inputs"]
     assert holder["n"].storage_units_t[R.SCHEDULE].equals(before)
 
 
@@ -623,7 +853,7 @@ def test_a_skipped_undo_step_refuses_and_keeps_the_users_undo(tmp_path, hires, g
     holder["skip_undo"] = True
     _store(tmp_path, hires, holder["n"])
     with pytest.raises(L.LoadSmoothingError, match="undo step could not be recorded"):
-        S.apply_schedule_gated(tmp_path, _spec(), RAMP, "smooth")
+        S.apply_schedule_gated(tmp_path, RAMP, timezone=None)
     assert holder["stack"] == [("user-edit",)] and "pop" not in calls
     assert R.SCHEDULE not in holder["n"].storage_units_t
 
@@ -633,7 +863,7 @@ def test_a_failed_write_leaves_the_users_undo_on_top(tmp_path, hires, gate):
     holder["n"] = _network(p_nom=0.5)
     _store(tmp_path, hires, holder["n"])
     with pytest.raises(L.LoadSmoothingError, match="p_nom"):
-        S.apply_schedule_gated(tmp_path, _spec(), RAMP, "smooth")
+        S.apply_schedule_gated(tmp_path, RAMP, timezone=None)
     assert holder["stack"] == [("user-edit",)]
 
 
@@ -651,8 +881,8 @@ def test_a_failure_after_the_write_restores_the_frame_and_drops_the_step(
         before = n.storage_units_t[R.SCHEDULE].copy()
     _store(tmp_path, hires, n)
     with pytest.raises(RuntimeError, match="clear failed"):
-        S.apply_schedule_gated(tmp_path, _spec(), RAMP, "smooth")
-    assert calls == ["undo", "rev", "dirty", "clear", "pop", "inputs"]
+        S.apply_schedule_gated(tmp_path, RAMP, timezone=None)
+    assert calls == ["busy?", "undo", "rev", "dirty", "clear", "pop", "inputs"]
     assert holder["stack"] == [("user-edit",)]
     if prior:
         pd.testing.assert_frame_equal(n.storage_units_t[R.SCHEDULE], before)
@@ -682,8 +912,8 @@ def test_current_run_reads_while_the_lock_is_held_elsewhere(tmp_path, hires):
         assert held.wait(10)
         reader = threading.Thread(
             target=lambda: out.update(
-                m=S.current_run(tmp_path, n, _spec(), RAMP, "smooth"),
-                floors=S.project_floors(tmp_path, n, None),
+                m=S.current_run(tmp_path, n, _spec(), RAMP, "smooth", **CUR),
+                floors=S.project_floors(tmp_path, n, None, timezone=None),
             )
         )
         reader.start()
@@ -701,7 +931,7 @@ def test_a_rollback_drops_its_own_step_not_the_top(tmp_path, hires, gate):
     holder["later"] = ("another-edit",)
     _store(tmp_path, hires, holder["n"])
     with pytest.raises(L.LoadSmoothingError, match="p_nom"):
-        S.apply_schedule_gated(tmp_path, _spec(), RAMP, "smooth")
+        S.apply_schedule_gated(tmp_path, RAMP, timezone=None)
     assert holder["stack"] == [("user-edit",), ("another-edit",)]
 
 

@@ -2396,6 +2396,8 @@ def _materialise_from_template(template_id: str, name: str | None, params: dict 
                 raise HTTPException(422, {"error_kind": "planning_invalid",
                                           "code": "planning_invalid", "field": exc.field,
                                           "message": str(exc)}) from exc
+        from services.dc_assumed import stated_workload
+
         dc_spec, dc_assumed = None, None
         if "dc_load" in params:
             try:
@@ -2414,7 +2416,9 @@ def _materialise_from_template(template_id: str, name: str | None, params: dict 
         else:
             built_net = _planned_network(tpl_mod, template_key, planning, dc_spec)
             planned = (tpl_mod, planning, dc_spec)
-        dc = (built_net, tpl_mod.dc_load_meta(template_key, dc_spec, dc_assumed)
+        dc = (built_net, tpl_mod.dc_load_meta(
+                  template_key, dc_spec, dc_assumed,
+                  stated_workload(params.get("dc_load")))
               if dc_spec else None)
     elif params is not None:
         raise HTTPException(422, f"Template '{template_key}' takes no parameters.")

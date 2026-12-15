@@ -1,0 +1,1 @@
+{"kinds": {"load_profile_store_failed": {"surface": "inline", "why": "Generate made the load profile but could not write it to the project (a storage error); nothing new reads current, and the user tries again."}}}

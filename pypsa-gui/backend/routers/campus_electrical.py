@@ -450,6 +450,7 @@ def save_dc_load(
     from services import dirty_state, project_registry
     from services.dc_load_update import (
         SERIES_KEYS,
+        WORKLOAD_KEYS,
         DcLoadUpdateError,
         update_dc_load,
     )
@@ -499,7 +500,16 @@ def save_dc_load(
                 dirty_state.bump_inputs(ctx)
                 dirty_state.bump_revision(ctx)
                 dirty_state.mark_dirty(ctx)
-            elif pushed:
+            elif (
+                resident
+                and out.get("spec_changed")
+                and any(k in patch for k in WORKLOAD_KEYS)
+            ):
+                # DC COH 05a: a workload or ambient change moves the input
+                # fingerprint even when it left both series as they were.
+                dirty_state.bump_inputs(ctx)
+                dirty_state.mark_dirty(ctx)
+            if pushed and not out["series_changed"]:
                 pop_undo()  # same values: nothing changed, no step
             return out
     except DcLoadUpdateError as exc:
@@ -516,6 +526,31 @@ def save_dc_load(
                 "message": "the project's template metadata is busy; try again",
             },
         ) from exc
+
+
+@router.get("/{name}/dc-load")
+def get_dc_load(proj: AuthorizedProject = ProjectAccessDep, db: DBSession = Depends(get_db)):
+    """The data-centre load inputs with their source and unit (DC COH 05a): IT
+    per phase, workload kind and mix, critical share (a fraction, with its %
+    for display), PUE at design and the three ambient fields. Each carries
+    ``source``: ``template default`` or ``user``; with the cooling plant on,
+    PUE reads ``cooling plant (derived)``. Read only. 422 ``dc_load_invalid``
+    for a project that is not a data centre with a load spec."""
+    from services import project_registry
+    from services.adequacy.dc_backup import DcBackupError
+    from services.dc_load_inputs import read_inputs
+    from services.pypsa_service import PyPSAService
+
+    ctx = PyPSAService.get_active_context()
+    net = ctx.network if ctx.loaded_project == proj.name else None
+    try:
+        with PyPSAService.get_lock():
+            return read_inputs(
+                project_registry.project_dir(_row(proj, db)), _eh_templates(), net
+            )
+    except DcBackupError as exc:
+        raise HTTPException(status_code=422, detail={
+            "error_kind": "dc_load_invalid", "message": str(exc), "field": exc.field}) from exc
 
 
 @router.get("/{name}/dc-cooling-plant")
@@ -1233,7 +1268,8 @@ def delete_published_grid_code(
 
 # ── the step-2 load views: the stored smoothing run (study-chain 09) ───────────
 
-def _smoothing_network(proj: AuthorizedProject):
+def _smoothing_ctx(proj: AuthorizedProject):
+    """The resident context of the project open in the foreground; 409 ``project_not_open`` otherwise."""
     from services.pypsa_service import PyPSAService
 
     ctx = PyPSAService.get_active_context()
@@ -1243,19 +1279,42 @@ def _smoothing_network(proj: AuthorizedProject):
             detail={"error_kind": "project_not_open",
                     "message": "dc_load: open the project to read its smoothing run", "field": None},
         )
-    return ctx.network
+    return ctx
+
+
+def _quiet_read(ctx, read):
+    """``read(network, timezone)`` under the context's write epoch (``study_chain._quiet``), never under the
+    mutation lock a solve holds: a write in flight, or one that lands during the read, is retried once, then
+    a 409 ``network_busy`` (GK B (98) 5)."""
+    from services import study_chain
+    from services.profile_gen.apply import commercial_timezone
+
+    for _ in range(2):
+        epoch = study_chain._quiet(ctx)
+        if epoch is None:
+            continue
+        try:
+            out = read(ctx.network, commercial_timezone(ctx))
+        except Exception:
+            if study_chain._quiet(ctx) == epoch:
+                raise  # the network held still: the refusal is the read's own
+            continue  # a write landed mid-read: what was raised may be a half-changed network's
+        if study_chain._quiet(ctx) == epoch:
+            return out
+    raise HTTPException(409, detail={"error_kind": "network_busy",
+                                     "message": "The network is being changed; try again.", "field": None})
 
 
 def _smoothing_call(name, proj: AuthorizedProject, db: DBSession, *args):
     """Run view ``name`` on the open project's network with the connection ramp the server resolves from the
-    project's grid-readiness row (never one the caller sends)."""
+    project's grid-readiness row (never one the caller sends) and the project's ``commercial.timezone``."""
     from services.adequacy.grid_readiness import connection_ramp
     from services.solver import load_smoothing_view as v
 
-    n = _smoothing_network(proj)
+    ctx = _smoothing_ctx(proj)
     ramp = connection_ramp(_row(proj, db))
     try:
-        return getattr(v, name)(proj.directory, n, *args, ramp)
+        return _quiet_read(ctx, lambda n, tz: getattr(v, name)(proj.directory, n, *args, ramp, timezone=tz))
     except v.RunNotCurrent as err:
         if err.state == "stale":
             detail = {"error_kind": "smoothing_run_stale", "message": v.STALE_WORDS, "field": None}
@@ -1296,3 +1355,159 @@ def download_dc_load_smoothing(proj: AuthorizedProject = ProjectAccessDep, db: D
     text = _smoothing_call("export_csv", proj, db)
     return Response(text, media_type="text/csv",
                     headers={"Content-Disposition": content_disposition("bess-schedule.csv")})
+
+
+# ── the sub-second load settings and the Generate run (study-chain 06b) ──────
+
+class HiresSettingsBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    #: The ``revision`` the editor read (GET); a changed block is a 409 ``dc_hires_settings_changed``.
+    base: str
+    #: `models.dc_hires_spec.HiresLoadSettings`: the seed is required.
+    load: dict
+    #: `models.load_smoothing.SmoothingSettings`.
+    smoothing: dict
+
+
+def _hires_refuse(status: int, detail: dict):
+    """Raise ``detail`` (a literal ``{"error_kind": ..., "message": ...}`` at each call, so the tool-error
+    manifest sees the kind) with ``field`` defaulting to None."""
+    raise HTTPException(status, detail={"field": None, **detail})
+
+
+def _hires_settings_parse(raw_body: dict):
+    """The body's ``(base, load, smoothing)``; every refusal is a 422 ``dc_hires_settings_invalid`` naming the
+    field (``load.seed``, ``smoothing.recovery_s``, ``base``), never FastAPI's bare 422."""
+    from pydantic import ValidationError
+
+    from models.dc_hires_spec import HiresLoadSettings
+    from models.load_smoothing import SmoothingSettings
+
+    try:
+        body = HiresSettingsBody.model_validate(raw_body)
+    except ValidationError as err:
+        first = err.errors()[0]
+        loc = ".".join(str(p) for p in first.get("loc", ())) or None
+        _hires_refuse(422, {"error_kind": "dc_hires_settings_invalid", "message": first.get("msg", "invalid"), "field": loc})
+    parsed = [body.base]
+    for group, model, raw in (("load", HiresLoadSettings, body.load),
+                              ("smoothing", SmoothingSettings, body.smoothing)):
+        try:
+            parsed.append(model.model_validate(raw))
+        except ValidationError as err:
+            first = err.errors()[0]
+            loc = ".".join(str(p) for p in first.get("loc", ()))
+            _hires_refuse(422, {"error_kind": "dc_hires_settings_invalid", "message": f"{group}: {first.get('msg', 'invalid')}", "field": f"{group}.{loc}" if loc else group})
+    return parsed
+
+
+@router.get("/{name}/dc-load/hires-settings")
+def get_dc_hires_settings(proj: AuthorizedProject = ProjectAccessDep):
+    """The effective sub-second load settings (``load``: resolution, seed, windows and shape terms;
+    ``smoothing``: the controller): the stored ones, or the seed-1 defaults with ``assumed`` true while none are
+    stored (null with ``stored_invalid`` for a stored block that no longer validates); ``revision`` to save
+    against; the defaults; each field's bounds; and the spec's
+    workload terms (read only). Read only, no lock."""
+    from services import dc_hires_settings
+    from services.solver.load_smoothing_view import project_spec
+
+    return dc_hires_settings.settings_view(proj.directory, project_spec(proj.directory))
+
+
+@router.put("/{name}/dc-load/hires-settings")
+def save_dc_hires_settings(
+    body: dict = Body(...),
+    proj: AuthorizedProject = ProjectAccessDep,
+    db: DBSession = Depends(get_db),
+    user: User | None = Depends(optional_user),
+):
+    """Store the sub-second load settings. Nothing runs: the stored load profile then reads out of date until
+    it is generated again. 422 ``dc_hires_settings_invalid`` names the field (the seed is required); 409
+    ``dc_hires_settings_changed`` when ``base`` is not the stored revision, ``dc_hires_settings_busy`` when the
+    marker stays locked, ``study_running`` while a study runs."""
+    from services import dc_hires_settings
+    from services.pypsa_service import PyPSAService
+
+    _check_lock(proj, db, user)
+    # The body is checked first (GK B): a malformed save is a 422 naming its field even while a study runs.
+    base, load, smoothing = _hires_settings_parse(body)
+    PyPSAService.refuse_if_study_running("change the load profile settings")
+    try:
+        dc_hires_settings.save(proj.directory, load, smoothing, base)
+    except dc_hires_settings.SettingsChanged:
+        _hires_refuse(409, {"error_kind": "dc_hires_settings_changed", "message": "The settings were changed since you opened them. Reload them and save again.", "field": "base"})
+    except dc_hires_settings.SettingsUnreadable:
+        _hires_refuse(409, {"error_kind": "dc_load_spec_missing", "message": "This project has no data-centre load to set."})
+    except TimeoutError:
+        _hires_refuse(409, {"error_kind": "dc_hires_settings_busy", "message": "The project settings are being saved. Try again."})
+    from services.solver.load_smoothing_view import project_spec
+
+    return dc_hires_settings.settings_view(proj.directory, project_spec(proj.directory))
+
+
+@router.post("/{name}/dc-load/hires-run")
+def run_dc_hires(
+    proj: AuthorizedProject = ProjectAccessDep,
+    db: DBSession = Depends(get_db),
+    user: User | None = Depends(optional_user),
+):
+    """Generate the load profile: the sub-second windows (DC 06) from the effective settings, then the smoothing
+    run (DC 07) for the first load-side BESS, both stored under ``<project>/dc_hires/``; answers the run's
+    ``digest`` and ``view`` (the ``state_view``, or null when it cannot be read just now). It writes no
+    settings: with none stored it runs with the seed-1 defaults (assumed), so a sensitivity case never leaves
+    its base's marker.
+    Every input is read once, before anything is written. Refusals, in order, each writing nothing: 423 locked;
+    409 ``study_running``, ``project_not_open``, ``smoothing_ramp_unknown``, ``smoothing_no_scheduled_bess``,
+    ``dc_load_spec_missing``, ``load_profile_run_in_progress``, ``network_busy``,
+    ``dc_hires_settings_stored_invalid`` (a stored block that no longer validates is kept, never defaulted);
+    422 ``load_profile_unbuildable`` when the engine refuses the inputs (the generate step only); 500
+    ``load_profile_store_failed`` when the run cannot be written. Both carry a fixed sentence, never the
+    engine's text. The run guard (`single_flight`) is per process."""
+    from services import dc_hires_settings
+    from services.adequacy.grid_readiness import connection_ramp
+    from services.pypsa_service import PyPSAService
+    from services.solver import load_smoothing_run as R
+    from services.solver import load_smoothing_store as S
+    from services.solver import load_smoothing_view as v
+
+    _check_lock(proj, db, user)
+    PyPSAService.refuse_if_study_running("generate the load profile")
+    ctx = _smoothing_ctx(proj)
+    ramp = connection_ramp(_row(proj, db))
+    if ramp is None:
+        _hires_refuse(409, {"error_kind": "smoothing_ramp_unknown", "message": "Set the connection ramp limit in Connection, then generate the load profile."})
+
+    def take(n, tz):
+        unit = v.run_unit(n)
+        return (unit, S._unit_params(n, unit) if unit is not None else None, tz)
+
+    unit, params, timezone = _quiet_read(ctx, take)
+    if unit is None:
+        _hires_refuse(409, {"error_kind": "smoothing_no_scheduled_bess", "message": "Add a load-side battery to smooth the load, then generate the load profile."})
+    spec = v.project_spec(proj.directory)
+    if spec is None:
+        _hires_refuse(409, {"error_kind": "dc_load_spec_missing", "message": "This project has no data-centre load to generate."})
+    try:
+        with R.single_flight(proj.directory):
+            try:
+                load, smoothing, _ = dc_hires_settings.for_run(proj.directory)
+            except dc_hires_settings.StoredSettingsInvalid:
+                _hires_refuse(409, {"error_kind": "dc_hires_settings_stored_invalid", "message": "The stored load profile settings are no longer valid."})
+            try:
+                digest = R.generate_and_store(proj.directory, spec, load, smoothing,
+                                              ramp_mw_per_min=ramp, timezone=timezone, unit=params)
+            except R.Unbuildable:
+                _hires_refuse(422, {"error_kind": "load_profile_unbuildable", "message": "The load profile cannot be made from these settings."})
+            except OSError:
+                _hires_refuse(500, {"error_kind": "load_profile_store_failed", "message": "The load profile could not be saved. Try again."})
+    except R.RunInProgress:
+        _hires_refuse(409, {"error_kind": "load_profile_run_in_progress", "message": "The load profile is already being generated. Wait for it to finish."})
+    # The run is stored: a read that cannot be made now (a write in flight, the project closed, a newer run)
+    # never turns a stored run into a failure. ``view`` is null then, and the card reads the state again.
+    try:
+        view = _smoothing_call("state_view", proj, db)
+    except HTTPException as err:
+        if err.status_code != 409:
+            raise
+        view = None
+    return {"digest": digest, "view": view}
