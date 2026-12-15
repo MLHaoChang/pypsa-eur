@@ -226,7 +226,9 @@ def test_zero_planned_hours_beside_a_window_is_allowed():
 
 
 def test_place_maintenance_validates_its_groups():
-    with pytest.raises(cc.CommonCauseError, match="“Z” in group .* is not in the diagram"):
+    with pytest.raises(
+        cc.CommonCauseError, match="“Z” in group .* is not in the diagram"
+    ):
         mt.place_maintenance(_pair(), {"A": 1}, np.ones(10), [_gas(members=("A", "Z"))])
 
 

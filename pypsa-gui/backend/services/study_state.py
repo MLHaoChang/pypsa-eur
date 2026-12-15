@@ -171,14 +171,17 @@ def refuse_edit_during_live_study() -> None:
         raise HTTPException(status_code=409, detail=detail)
 
 
-def _active_storage_dir():
-    """The active project's folder, or None (no project, or unsaved)."""
-    from services.pypsa_service import PyPSAService
+def _storage_dir(ctx=None):
+    """``ctx``'s folder (the active project's when None), or None (no
+    project, or unsaved)."""
+    if ctx is None:
+        from services.pypsa_service import PyPSAService
 
-    return getattr(PyPSAService.get_active_context(), "storage_dir", None)
+        ctx = PyPSAService.get_active_context()
+    return getattr(ctx, "storage_dir", None)
 
 
-def edited_since(record, *, revision: int | None = None) -> bool | None:
+def edited_since(record, *, revision: int | None = None, ctx=None) -> bool | None:
     """Has an edit seam been crossed since this study STARTED? (P33b 10b)
 
     The record carries the project's `network_revision`, stored by
@@ -213,6 +216,10 @@ def edited_since(record, *, revision: int | None = None) -> bool | None:
     MC's common-cause groups, DC chain 72) also reads True after they change;
     an MC record from before them read none, so it reads True once a groups
     file exists (GK A (55) Q2-1).
+
+    ``ctx`` names the context the record belongs to, for a caller that reads
+    another project's records (with its ``revision``): a record without a
+    folder reads that context's groups, never the active project's.
     """
     if not isinstance(record, dict):
         return None
@@ -244,9 +251,11 @@ def edited_since(record, *, revision: int | None = None) -> bool | None:
         from services.adequacy.ram_inputs import inputs_changed, record_basis
 
         # A run made before the project had a folder recorded none; groups
-        # can only be saved into a folder since, so the active project's
-        # is the one to read (GK B (98)), never "no folder, never stale".
-        project_dir = record.get("project_dir") or _active_storage_dir()
+        # can only be saved into a folder since, so the record's own
+        # project's is the one to read (GK B (98)), never "no folder, never
+        # stale": the named ``ctx``'s, the active one's only when the caller
+        # names none (GK B (99)).
+        project_dir = record.get("project_dir") or _storage_dir(ctx)
         inputs = inputs_changed(project_dir, record_basis(record))
         if inputs is True:
             return True

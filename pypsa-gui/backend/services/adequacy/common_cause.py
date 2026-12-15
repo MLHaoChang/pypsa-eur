@@ -109,7 +109,9 @@ def _check_groups(groups, units_by_name: Mapping, refused: Mapping) -> tuple:
     owner: dict = {}
     for g in groups:
         if not isinstance(g, CommonCauseGroup):
-            raise CommonCauseError("cc_body_invalid", "Groups: an entry is not a group.")
+            raise CommonCauseError(
+                "cc_body_invalid", "Groups: an entry is not a group."
+            )
         # "Gas" and "gas" are one name to a reader (GK B (98)).
         key = g.name.casefold() if isinstance(g.name, str) else g.name
         if key in names:

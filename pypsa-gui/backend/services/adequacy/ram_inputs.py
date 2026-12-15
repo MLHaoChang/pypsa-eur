@@ -91,7 +91,9 @@ def parse_groups(raw) -> tuple:
     if not isinstance(raw, list):
         raise RamInputError("cc_body_invalid", "Groups: the groups must be a list.")
     if len(raw) > MAX_ENTRIES:
-        raise RamInputError("cc_body_invalid", f"Groups: at most {MAX_ENTRIES} entries.")
+        raise RamInputError(
+            "cc_body_invalid", f"Groups: at most {MAX_ENTRIES} entries."
+        )
     out = []
     for i, g in enumerate(raw, start=1):
         if not isinstance(g, dict) or set(g) != {"name", "kind", "members", "beta"}:

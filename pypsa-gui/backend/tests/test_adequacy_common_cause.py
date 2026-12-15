@@ -178,13 +178,17 @@ def test_bad_groups_are_refused(groups, match):
 
 def test_standby_member_is_refused():
     sb = rbd.Series("s", (rbd.Standby("sb", C("A", Q, MTTR), C("B", Q, MTTR)),))
-    with pytest.raises(cc.CommonCauseError, match="“A” in group .* is in a standby block"):
+    with pytest.raises(
+        cc.CommonCauseError, match="“A” in group .* is in a standby block"
+    ):
         cc.availability(sb, [_gas()])
 
 
 def test_unknown_reliability_member_is_refused():
     dead = rbd.Parallel("p", (C("A", 1.0, MTTR), C("B", Q, MTTR)))
-    with pytest.raises(cc.CommonCauseError, match="“A” in group .* has no failure data"):
+    with pytest.raises(
+        cc.CommonCauseError, match="“A” in group .* has no failure data"
+    ):
         cc.availability(dead, [_gas()])
 
 
@@ -210,7 +214,8 @@ def test_not_credited_member_is_refused():
         ),
     )
     with pytest.raises(
-        cc.CommonCauseError, match=r"“C” in group .* is not credited in the model \(variable"
+        cc.CommonCauseError,
+        match=r"“C” in group .* is not credited in the model \(variable",
     ):
         cc.availability(model, [_gas(members=("A", "C"))])
     assert cc.availability(model, [_gas()]) == pytest.approx(1 - U_PAIR, rel=1e-12)
@@ -226,7 +231,10 @@ def test_member_with_outages_in_p_max_pu_is_refused():
             ),
         )
     )
-    with pytest.raises(cc.CommonCauseError, match="“B” in group .* has its outages in its availability profile"):
+    with pytest.raises(
+        cc.CommonCauseError,
+        match="“B” in group .* has its outages in its availability profile",
+    ):
         cc.mc_inputs(inputs, [_gas()])
 
 
@@ -326,7 +334,9 @@ def test_exactly_ten_groups_are_allowed():
 
 @pytest.mark.parametrize("beta", [False, "0.1"])
 def test_beta_must_be_a_real_number(beta):
-    with pytest.raises(cc.CommonCauseError, match="Beta: group .* must be from 0 to below 1"):
+    with pytest.raises(
+        cc.CommonCauseError, match="Beta: group .* must be from 0 to below 1"
+    ):
         cc.availability(_pair(), [_gas(beta=beta)])
 
 
