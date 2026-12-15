@@ -30,7 +30,7 @@ export default function StreamSplits({ cfg, ctx, participants, problems, onChang
   return (
     <div className="space-y-1" data-testid="party-board-splits">
       <p className="text-muted">
-        {siteName} pays the supplier. Each other party pays {siteName} its share.
+        The supplier is paid by {siteName}. Each other party pays {siteName} its share.
         For export sales, {siteName} pays each party its share.</p>
       {splits.length === 0
         ? <p className="text-muted" data-testid="party-board-no-splits">

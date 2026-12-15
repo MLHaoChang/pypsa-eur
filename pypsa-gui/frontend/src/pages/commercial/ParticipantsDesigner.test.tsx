@@ -247,6 +247,8 @@ describe('ParticipantsDesigner — review round 1', () => {
     api.putValueFlows.mockResolvedValue({ value_flows: null, digest: 'd1', status: 'ok' })
     const { container } = renderDesigner()
     await screen.findByTestId('party-board-no-splits')
+    const lead = within(screen.getByTestId('party-board-splits')).getByText(/The supplier is paid by/)
+    expect(lead.textContent).toMatch(/^\s*The supplier is paid by \S/)   // never opens with a party name (UX 50)
     fireEvent.click(screen.getByRole('button', { name: 'Add split' }))
     const site = screen.getByLabelText('Landlord share of Energy bill (all items) (%)')
     expect((site as HTMLInputElement).value).toBe('100')
