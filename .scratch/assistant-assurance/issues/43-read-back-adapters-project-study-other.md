@@ -61,4 +61,4 @@ Moved to `read_back` (PRs): solve queue (#2703), project lifecycle (#2717), netw
 
 Reasons for the tools outside the project, network and decision-study families come from a read of each tool's dispatcher, not from a built adapter; a ticket would start by confirming them.
 
-Follow-up: `.scratch/assistant-assurance/issues/44-changed-before-error-phrase-wrong-for-non-network-stores.md`.
+Follow-up: `.scratch/assistant-assurance/issues/changed-before-error-phrase-wrong-for-non-network-stores.md`.
