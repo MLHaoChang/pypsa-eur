@@ -1,0 +1,1 @@
+* Fix(pypsa-gui): The data-centre smoothing run is judged against the project's stored load-profile settings and commercial time zone everywhere, so the intent comparison no longer takes an out-of-date run's battery floors after the settings change, and applying the smoothing schedule refuses while a study runs.
