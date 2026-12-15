@@ -601,3 +601,96 @@ def test_the_copper_plate_views_say_they_leave_the_feeder_out():
     assert not any(
         "certification does" in x for x in assemble_fleet(m, loop_scope(m)).fleet_notes
     )
+
+
+def _assert_still_bounded(report):
+    # Issue 28 / GK A C6: today's bound, wording and held verdict.
+    pay = report.sections["certification"].payload
+    [row] = pay["critical_feeders"]
+    assert (row["model"], row["upper_bound"]) == ("unsampled", True)
+    assert pay["verdict"] == "inconclusive" and pay["feeder_bound"] is not None
+    assert "own units not counted" in report.sections["certification"].note
+
+
+def test_a_plain_store_at_the_bus_keeps_the_pocket_bounded():
+    n = _hub_with_one_critical_feeder()
+    n.add("Store", "crit_store", bus="crit", e_nom=10.0)
+    _assert_still_bounded(_run(n, _pack()))
+
+
+def test_a_storage_unit_the_mc_does_not_count_keeps_the_pocket_bounded():
+    # p_max_pu 0 in every hour: the MC does not count it, the network has it.
+    n = _with_battery(_hub_with_one_critical_feeder())
+    n.storage_units.at["crit_battery", "p_max_pu"] = 0.0
+    n.storage_units.at["crit_battery", "p_min_pu"] = 0.0
+    _assert_still_bounded(_run(n, _pack()))
+
+
+def test_a_reliable_sampled_pocket_under_the_floor_is_never_a_pass():
+    # GK A B3: a feeder out 1e-6 of the time reads 0 with CI [0, 0]; a goal
+    # under the MC's resolution floor gives the floor verdict, not a pass.
+    n = _with_battery(_hub_with_one_critical_feeder(feeder_rate=1e-6))
+    report = _run(n, _pack(target_lole_h=1e-3))
+    pay = report.sections["certification"].payload
+    assert pay["critical_feeders"][0]["model"] == "sampled"
+    assert pay["below_floor"] is True
+    assert pay["verdict"] == "inconclusive"
+
+
+def test_composed_and_sampled_pockets_are_each_counted_once():
+    # GK A B4: crit (5 MW backup, short whenever its feeder is out) is
+    # sampled; crit2 (nothing of its own) is composed in closed form. The
+    # closed-form add is crit2's 87.6 h/yr alone; the total is the union.
+    n = _with_backup(_hub_with_one_critical_feeder())
+    n.add("Bus", "crit2", carrier="AC", eh_critical=True)
+    n.add("Load", "hospital2", bus="crit2", p_set=10.0)
+    n.add(
+        "Link",
+        "crit2_feeder",
+        bus0="island",
+        bus1="crit2",
+        p_nom=20.0,
+        efficiency=1.0,
+        carrier="AC",
+    )
+    for col, v in (("outage_rate_value", 0.01), ("mttr_hours", 8.0)):
+        n.links.at["crit2_feeder", col] = n.links.at["crit_feeder", col]
+    for col in ("outage_rate_basis", "eh_outage_rate_source"):
+        if col in n.links.columns:
+            n.links.at["crit2_feeder", col] = n.links.at["crit_feeder", col]
+    report = _run(n, _pack())
+    pay = report.sections["certification"].payload
+    models = {r["name"]: r["model"] for r in pay["critical_feeders"]}
+    assert models == {"crit_feeder": "sampled", "crit2_feeder": "composed"}
+    assert pay["critical_pocket_lole_h_per_year"] == pytest.approx(87.6, rel=1e-9)
+    lo, hi = (x / pay["horizon_years"] for x in pay["lole_ci"])
+    union = 87.6 + 87.6 - 87.6 * 87.6 / 8760
+    assert lo <= union <= hi
+    note = pay["critical_feeder_note"]
+    assert "sampled in the simulation for crit_feeder" in note
+    assert "covers only the sampled feeders" in note
+
+
+@pytest.mark.parametrize("case", ["composed", "reliable"])
+def test_a_study_with_only_composed_pockets_is_unchanged(case):
+    # GK A B1: pockets with nothing of their own stay in closed form, so the
+    # certification is the whole dict it was before DC COH 28 (pinned from
+    # master 298c73bf).
+    import json
+    from pathlib import Path
+
+    golden = json.loads(
+        (
+            Path(__file__).parent / "fixtures" / "dc_coh_28_composed_only.json"
+        ).read_text()
+    )[case]
+    n = (
+        _hub_with_one_critical_feeder()
+        if case == "composed"
+        else _hub_with_one_critical_feeder(feeder_rate=1e-5)
+    )
+    sec = _run(n, _pack()).sections["certification"]
+    got = json.loads(
+        json.dumps({"payload": sec.payload, "note": sec.note}, default=str)
+    )
+    assert got == golden

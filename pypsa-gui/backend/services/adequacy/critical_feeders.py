@@ -367,7 +367,8 @@ def critical_feeder_rows(
                     ),
                     "chained": chained,
                     # A feeder whose far side is never supplied: always out.
-                    "dead": lk in dead,
+                    # Only when so, so every other row is as it was (GK A B1).
+                    **({"dead": True} if lk in dead else {}),
                     "upper_bound": model == UNSAMPLED and not chained,
                     "lole_h": None,
                     "eue_mwh": None,
@@ -730,7 +731,18 @@ def certification_note(rows: list[dict]) -> str | None:
             "confidence interval"
         )
     if by.get(COMPOSED):
-        parts.append(f"added in closed form for {', '.join(by[COMPOSED])}: " + CAVEAT)
+        parts.append(
+            f"added in closed form for {', '.join(by[COMPOSED])}: "
+            + CAVEAT
+            # GK A B2: never one interval read as covering both methods.
+            + (
+                "; their expected hours are added to both ends of the "
+                "simulated confidence interval, which covers only the "
+                "sampled feeders"
+                if by.get(SAMPLED)
+                else ""
+            )
+        )
     if by.get(UNSAMPLED):
         b = bounds.get(UNSAMPLED)
         parts.append(

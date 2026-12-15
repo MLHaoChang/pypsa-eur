@@ -159,6 +159,9 @@ class MCInputs:
     # exactly as before, bit for bit.
     pockets: tuple = ()
 
+    def __post_init__(self):
+        _check_pockets(self)
+
 
 @dataclass(frozen=True)
 class PocketSpec:
@@ -179,6 +182,54 @@ class PocketSpec:
     units: tuple = ()
     stores: tuple = ()
 
+    def __post_init__(self):
+        # GK A C5: the units' own chain check for every feeder, and a load
+        # the dispatch can use.
+        if not self.feeders:
+            raise ValueError(f"pocket {self.name!r}: no feeder")
+        for f in self.feeders:
+            name, q, mttr = f
+            if not (math.isfinite(float(q)) and 0.0 <= float(q) < 1.0):
+                raise ValueError(f"feeder {name!r}: unavailability {q!r} is "
+                                 "not in [0, 1)")
+            if not (math.isfinite(float(mttr)) and float(mttr) > 0):
+                raise ValueError(f"feeder {name!r}: MTTR must be finite and > 0")
+            if float(q) != 0.0:
+                transition_probs(float(q), float(mttr), name=str(name))
+        load = np.asarray(self.load, dtype=float)
+        if load.ndim != 1 or not np.all(np.isfinite(load)) or np.any(load < 0):
+            raise ValueError(f"pocket {self.name!r}: load must be a finite, "
+                             "non-negative (H,) series")
+
+
+def _check_pockets(inputs) -> None:
+    """GK A C5: every pocket's load spans the horizon, its units and stores
+    are in the fleet, and no pocket, unit or store appears twice."""
+    pockets = tuple(inputs.pockets)
+    if not pockets:
+        return
+    H = np.asarray(inputs.residual).size  # noqa: N806
+    unit_names = {u.name for u in inputs.units}
+    store_names = {s.name for s in inputs.storage}
+    seen_p: set = set()
+    seen_u: set = set()
+    seen_s: set = set()
+    for p in pockets:
+        if p.name in seen_p:
+            raise ValueError(f"pocket {p.name!r} appears twice")
+        seen_p.add(p.name)
+        if np.asarray(p.load).size != H:
+            raise ValueError(f"pocket {p.name!r}: load has "
+                             f"{np.asarray(p.load).size} hours, expected {H}")
+        for x, have, seen, what in (
+                *((u, unit_names, seen_u, "unit") for u in p.units),
+                *((x, store_names, seen_s, "store") for x in p.stores)):
+            if x not in have:
+                raise ValueError(f"pocket {p.name!r}: {what} {x!r} is not in the fleet")
+            if x in seen:
+                raise ValueError(f"{what} {x!r} is in two pockets")
+            seen.add(x)
+
 
 #: The spawn key the pocket feeders' streams sit under. Far past any child
 #: index ``spawn`` gives, so no unit or common-cause stream is ever it.
@@ -187,19 +238,23 @@ _POCKET_STREAM_KEY = 0x0FEED28
 
 def _pocket_cuts(pockets, H, draws, seed, blocks) -> list:  # noqa: N803
     """Per pocket, ``(H, draws)`` bool, hour-major: every feeder down. Each
-    feeder runs ``_unit_chain`` on its own stream, spawned under
-    ``_POCKET_STREAM_KEY`` from ``seed``'s sequence without advancing it."""
+    feeder runs ``_unit_chain`` on its own stream, under
+    ``(_POCKET_STREAM_KEY, crc32(pocket name))`` from ``seed``'s sequence (the
+    batch's own child) without advancing it: a pocket's draws do not depend
+    on the other pockets or on their order (GK A C1)."""
+    import zlib
     from types import SimpleNamespace
 
     base = seed if isinstance(seed, np.random.SeedSequence) \
         else np.random.SeedSequence(seed)
-    root = np.random.SeedSequence(
-        entropy=base.entropy,
-        spawn_key=tuple(base.spawn_key) + (_POCKET_STREAM_KEY,))
-    streams = iter(root.spawn(sum(len(p.feeders) for p in pockets)))
     up = np.empty((H, draws), dtype=bool)
     cuts = []
     for p in pockets:
+        root = np.random.SeedSequence(
+            entropy=base.entropy,
+            spawn_key=(*base.spawn_key, _POCKET_STREAM_KEY,
+                       zlib.crc32(str(p.name).encode())))
+        streams = iter(root.spawn(len(p.feeders)))
         cut = np.ones((H, draws), dtype=bool)
         for name, q, mttr in p.feeders:
             stream = np.random.default_rng(next(streams))
