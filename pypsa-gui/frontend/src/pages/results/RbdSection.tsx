@@ -12,6 +12,7 @@ import { nk } from '../../utils/queryKeys'
 import { ISLAND_SOURCE_WORDS } from '../islandWords'
 import { assetLabel, sentenceStart } from './investment/financeModel'
 import type { FmecaPayload } from './FmecaSection'
+import { ccRefusal, ccRefusalReason } from './CommonCauseSection'
 
 export interface RbdRow {
   path: string; depth: number; name: string; kind: string; rule: string
@@ -34,6 +35,9 @@ const KIND_WORDS: Record<string, string> = {
 }
 const FIGURE_HEADERS = new Set<string>(['Capacity (MW)', 'Availability (%)', 'Downtime (h per year)', 'Repair time (h)'])
 const FIG = 'pr-3 text-right font-mono tabular-nums'
+const NOT_ESTABLISHED = 'Not established'
+// UX (50): a figure cell's "Not established" reads in the text font, not mono.
+const figClass = (text: string) => (text === NOT_ESTABLISHED ? 'pr-3 text-right' : FIG)
 const FOLD_AFTER = 5
 const BOP_NOTE = 'balance-of-plant and protection values are assumed (library defaults, issue 14)'
 
@@ -56,7 +60,7 @@ export function noteWords(note: string): string {
 export function ruleWords(rule: string): string {
   if (!rule) return ''
   if (rule === 'all up') return 'All must be up'
-  if (rule === 'any up') return 'Any one up'
+  if (rule === 'any up') return 'Any one must be up'
   let m = /^≥ ([\d.e+-]+) MW of (\d+)$/.exec(rule)
   if (m) return `At least ${m[1]} MW from ${m[2]}`
   m = /^(\d+) of (\d+)$/.exec(rule)
@@ -67,7 +71,7 @@ export function ruleWords(rule: string): string {
 }
 
 const num = (v: number | null, digits = 2) =>
-  v == null || !Number.isFinite(v) ? 'Not established' : String(Number(v.toPrecision(digits + 2)))
+  v == null || !Number.isFinite(v) ? NOT_ESTABLISHED : String(Number(v.toPrecision(digits + 2)))
 
 export function summaryWords(d: RbdPayload | undefined): string {
   if (!d) return 'Reliability block diagram'
@@ -88,7 +92,8 @@ export default function RbdSection() {
   const { error, isLoading } = q
   const data: RbdPayload | undefined = q.data
     ? { rows: q.data.rbd_rows ?? [], not_credited: q.data.not_credited ?? [] } : undefined
-  const refused = isAxiosError(error) && error.response?.status === 422
+  const groupRefusal = ccRefusal(error)
+  const refused = !groupRefusal && isAxiosError(error) && error.response?.status === 422
   const rows = data?.rows ?? []
   const tree = rows.filter(r => r.kind !== 'not credited')
   const nc = data?.not_credited ?? []
@@ -96,7 +101,9 @@ export default function RbdSection() {
 
   let body
   if (isLoading) body = <SkeletonLines what="the diagram" testId="rbd-loading" />
-  else if (refused) {
+  else if (groupRefusal) {
+    body = <ResultState state="not_applicable" reason={ccRefusalReason(groupRefusal)} />
+  } else if (refused) {
     body = <ResultState state="not_applicable"
       reason="The diagram needs exactly one bus marked as the critical load, and this network has none or several." />
   } else if (error) {
@@ -122,10 +129,9 @@ export default function RbdSection() {
                   <td className="py-1 pr-3" style={{ paddingLeft: `${r.depth * 12}px` }}>{sentenceStart(assetLabel(r.name))}</td>
                   <td className="pr-3">{KIND_WORDS[r.kind] ?? 'Other'}</td>
                   <td className="pr-3">{ruleWords(r.rule)}</td>
-                  <td className={FIG}>{num(r.capacity_mw)}</td>
-                  <td className={FIG}>{r.availability == null ? 'Not established' : num(r.availability * 100, 3)}</td>
-                  <td className={FIG}>{num(r.downtime_h_per_year)}</td>
-                  <td className={FIG}>{num(r.mttr_hours)}</td>
+                  {[num(r.capacity_mw), r.availability == null ? NOT_ESTABLISHED : num(r.availability * 100, 3),
+                    num(r.downtime_h_per_year), num(r.mttr_hours)].map((t, i) => (
+                    <td key={i} className={figClass(t)}>{t}</td>))}
                   <td className="pr-3">{sourceWords(r.source) && (
                     <span className="rounded border border-border-2 px-1">{sourceWords(r.source)}</span>)}</td>
                   <td className="pr-3">{noteWords(r.note)}</td>
