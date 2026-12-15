@@ -1,0 +1,1 @@
+* Feat(pypsa-gui): Step 4 reliability view shows the expected shortfall against the goal and the single-point-of-failure count in both modes; Guided gets a fix link to Improve, and Expert shows the same findings above the FMECA table.
