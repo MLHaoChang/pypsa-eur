@@ -511,7 +511,9 @@ def test_each_bad_set_is_a_typed_refusal_and_writes_nothing(
 def test_a_set_card_binds_its_values_and_its_digest(bc, template):
     # GK B F2: the card digest covers each row's new value.
     chat_tools.apply_business_case_preset(_digest(), variant="gpu_cloud")
-    tid = _say(bc, "2.5 USD/GPU_h, or maybe 3 USD/GPU_h. IT hardware costs 30000 USD/unit.")
+    tid = _say(
+        bc, "2.5 USD/GPU_h, or maybe 3 USD/GPU_h. IT hardware costs 30000 USD/unit."
+    )
     words = {2.5: "2.5 USD/GPU_h", 3.0: "3 USD/GPU_h"}
 
     def args(price, if_match=None):

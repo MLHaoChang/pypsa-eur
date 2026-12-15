@@ -91,7 +91,13 @@ def test_q7_staff_and_network_are_offered_rows_without_a_price(template_id):
         (ln.name, ln.kind, ln.unit, ln.quantity_source, ln.price) for ln in lines
     ] == [
         ("Staff", "opex", "kW_month", "linked:contracted_it_kw@1", None),
-        ("Network and bandwidth", "opex", "kW_month", "linked:contracted_it_kw@1", None),
+        (
+            "Network and bandwidth",
+            "opex",
+            "kW_month",
+            "linked:contracted_it_kw@1",
+            None,
+        ),
     ]
 
 
