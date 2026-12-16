@@ -411,12 +411,15 @@ def test_confirming_the_anchor_skips_the_ambient_while_the_registry_context_runs
     from services.pypsa_service import PyPSAService
 
     name = _make(
-        client, tmp_path, monkeypatch, "eh_datacenter", "dc_amb_r", {"site_latitude": 52.0}
+        client,
+        tmp_path,
+        monkeypatch,
+        "eh_datacenter",
+        "dc_amb_r",
+        {"site_latitude": 52.0},
     )
     own = session_ctx(client)
-    monkeypatch.setattr(
-        PyPSAService, "get_context", classmethod(lambda cls, key: own)
-    )
+    monkeypatch.setattr(PyPSAService, "get_context", classmethod(lambda cls, key: own))
 
     def refuse(cls, action="x", *, ctx=None, **k):
         if ctx is own:

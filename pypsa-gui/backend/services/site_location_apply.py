@@ -160,7 +160,10 @@ def _refusal_text(e) -> str:
 
 
 def rederive_ambient(
-    project_name: str, project_dir, lat: float, step: UndoStep | None = None,
+    project_name: str,
+    project_dir,
+    lat: float,
+    step: UndoStep | None = None,
     registry_key: str | None = None,
 ) -> tuple[str, str | None]:
     """Re-draw a data-centre project's ambient from the anchor's latitude (the
