@@ -530,7 +530,7 @@ def _eh_record(env):
     # it (only a restore="final" hold does), so the run's own LOLE loop leaves
     # the record readable; a user edit since the study does not.
     from services import dirty_state, study_state
-    if study_state.edited_since(record, revision=dirty_state.revision(env.ctx)) is not False:
+    if study_state.edited_since(record, revision=dirty_state.revision(env.ctx), ctx=env.ctx) is not False:
         return NoEvidence("inputs_changed", "the network was edited after the run's EH study, or the study recorded no revision")
     return record
 

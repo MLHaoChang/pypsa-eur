@@ -339,7 +339,7 @@ def _records(ctx) -> dict:
         "loadflow_ran": state.get("ac_pf_results") is not None,
         "loadflow_revision": state.get("ac_pf_network_revision"),
         "study_done": done,
-        "study_edited": study_state.edited_since(record, revision=revision)
+        "study_edited": study_state.edited_since(record, revision=revision, ctx=ctx)
         if done
         else None,
         "revision": revision,

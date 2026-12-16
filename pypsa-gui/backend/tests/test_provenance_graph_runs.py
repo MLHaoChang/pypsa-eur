@@ -1252,3 +1252,27 @@ def test_an_input_generation_of_none_reads_as_zero(solved):
     assert (
         runs.results_verdicts(runs.read(cached=True))["optimisation"].state == "fresh"
     )
+
+
+def test_the_study_record_is_judged_against_its_own_context(monkeypatch):
+    """GK A (55), DC 72 1c: the runs read names the context it reads, so a
+    folderless record never borrows the active project's folder."""
+    import types
+
+    from services import study_state
+
+    seen = {}
+
+    def edited_since(record, *, revision=None, ctx=None):
+        seen.update(record=record, revision=revision, ctx=ctx)
+        return False
+
+    monkeypatch.setattr(study_state, "edited_since", edited_since)
+    record = {"status": "done"}
+    ctx = types.SimpleNamespace(
+        network=types.SimpleNamespace(meta={}),
+        solver_state={"eh_study": record},
+        network_revision=4,
+    )
+    assert runs._records(ctx)["study_edited"] is False
+    assert seen == {"record": record, "revision": 4, "ctx": ctx}
