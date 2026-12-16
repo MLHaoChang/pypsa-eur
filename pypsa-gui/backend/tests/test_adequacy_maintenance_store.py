@@ -1250,3 +1250,28 @@ def test_a_window_holds_under_a_common_cause_shock():
     assert np.array_equal(out[:, ~mask], plain[:, ~mask])
     a_alone = mc.sample_capacity(shocked.units, H, 64, 9, exclude=frozenset({1}), **kw)
     assert np.array_equal(out[:, mask], a_alone[:, mask])
+
+
+def test_a_run_with_no_project_folder_reads_no_windows():
+    """No project folder: the fleet, an empty block and the basis as given,
+    without touching a file (mutant: ``if not project_dir`` → False)."""
+    from services.adequacy.mc_loop_runner import _maintenance
+
+    inputs, basis = object(), {"k": "v"}
+    out, block, out_basis = _maintenance(None, inputs, None, basis)
+    assert out is inputs and out_basis is basis
+    assert block == {"applied": [], "not_in_fleet": [], "summary": ""}
+
+
+def test_the_goal_reads_as_it_was_with_no_windows():
+    """No windows: the goal block gains no ``maintenance_modelled`` line
+    (mutant: ``not block["summary"]`` dropped)."""
+    from services.adequacy.mc_loop_runner import _with_maintenance
+
+    goal = {"met": True}
+    assert _with_maintenance(goal, {"summary": ""}) is goal
+    assert _with_maintenance(None, {"summary": "1 of 1"}) is None
+    assert _with_maintenance(goal, {"summary": "1 of 1"}) == {
+        "met": True,
+        "maintenance_modelled": "1 of 1",
+    }
