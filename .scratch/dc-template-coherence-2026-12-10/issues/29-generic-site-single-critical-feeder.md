@@ -11,7 +11,7 @@ Source: DC COH 28 (#2781), coordinator decision A on its pilot test.
 
 ## Problem
 
-In the generic EH site template (`project_templates/eh_site.py`), the critical bus hangs on one feeder, `critical_feeder`, with 0.005 unavailability and a 72 h repair. Behind that feeder it has nothing that carries it through an outage of hours.
+In the generic EH site template (`project_templates/eh_site.py`), the critical bus hangs on one feeder, `critical_feeder`, with 0.005 unavailability and a 72 h repair. Behind that feeder its only own supply is a UPS with minutes of energy (no `eh_bess_role`, so the MC credits it hourly and samples the pocket), which cannot carry it through an outage of hours.
 
 Before DC COH 28, the certification held this site at "inconclusive" under a 43.8 h/yr single-feeder bound (a medium review finding). Issue 28 makes the Monte Carlo sample that outage. Against a 2 h/yr goal the site now reads "Not certified" at about 43 h/yr (CI 27–59 h/yr in the harness pilot). That finding is high severity and stops a Guided run at the result gate.
 
@@ -30,3 +30,8 @@ The harness pilot test (`tests/test_harness_run_eh_site_v2.py`, `_second_critica
 - The chosen design and its certification verdict against the template's default goal, with the hand check.
 - The pilot test's site patch is removed if the template itself certifies.
 - Any verdict or description text the user sees has a UX OK.
+
+## Carried from #2781 (UX 51, non-blocking)
+
+- In the held-certification finding, say "The study did not resolve these hours." once, after the last pocket, not once per pocket.
+- In the certification note, write "Its expected hours" when the closed-form list names one feeder.

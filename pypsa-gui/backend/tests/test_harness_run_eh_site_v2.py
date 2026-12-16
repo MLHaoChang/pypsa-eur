@@ -385,7 +385,8 @@ CAPTURE_FIELDS = (
 
 def _second_critical_feeder(monkeypatch):
     """DC COH 28: the generic site's critical bus hangs on one feeder and its
-    only own supply is a load-side UPS (no hourly credit), so its honest
+    only own supply is a UPS with minutes of energy (no ``eh_bess_role``, so
+    the MC credits it hourly and samples the pocket), so its honest
     certification is "Not certified", 43.8 h/yr against the 2 h/yr goal
     (``test_energy_hub_critical_feeder``
     ``test_the_generic_site_template_fails_certification_on_its_one_feeder``).

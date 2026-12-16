@@ -21,7 +21,11 @@ from tests.test_assistant_tasks_study_brief import (  # noqa: F401
     wait_until,
 )
 from tests.test_harness_envelope import granted, on_run, profile  # noqa: F401
-from tests.test_harness_run_eh_site_v2 import _tick_to, goal_host  # noqa: F401
+from tests.test_harness_run_eh_site_v2 import (  # noqa: F401
+    _second_critical_feeder,
+    _tick_to,
+    goal_host,
+)
 from tests.test_harness_run_eh_site_v3 import SITE, _start, offline, overpass, site_host  # noqa: F401
 from tests.test_harness_run_report_handoff import fake_report  # noqa: F401
 from tests.test_harness_run_skeleton import site  # noqa: F401
@@ -76,6 +80,7 @@ def test_pilot_v3_fetches_the_named_site_offline_and_the_rule_passes(
     named in the intake. The inputs stage fetches it from the fixture (no
     network), the input gate's `eh.site.context` passes on it, and the run
     goes on to the hand-off with no site gap in its report."""
+    _second_critical_feeder(monkeypatch)  # DC COH 28: see its docstring
     path, record, fetch, rule = _pilot(
         site_host,
         session,
