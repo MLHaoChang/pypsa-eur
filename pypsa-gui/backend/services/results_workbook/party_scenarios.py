@@ -26,6 +26,18 @@ STATES = (
 
 _NO_REPORT = "it has no investment case yet"
 _PARTY_MISSING = "it does not have this party"
+_NOT_RUN = "Not run yet."
+# `reason` codes of a party's NPV that is not established, as the end of a sentence
+# (the Results table's words: `partyReasonWords` in PartyNpv.tsx).
+_NO_REASON_WORDS = "the case does not say why"
+_REASONS = {
+    "party_has_no_lines": "no money flows to or from it",
+    "party_lines_outside_owner_case": "it has cash outside the owner's case",
+    "party_amount_unknown": "a year of its cash is not established",
+    "counterfactual_not_established": "the owner's counterfactual is not established",
+    "wacc_nominal_missing": "the WACC is not set",
+    "party_npv_not_established": "its cash cannot be discounted at the WACC",
+}
 _OUT_OF_DATE = "its inputs changed since its investment case was run"
 
 
@@ -57,7 +69,7 @@ def party_scenario_rows(scen: Scenarios | None, party: str) -> list[dict]:
             "message": None,
         }
         if "case_unsolved" in run.reasons:
-            row.update(state="not_run")
+            row.update(state="not_run", message=_NOT_RUN)
         elif "case_stale" in run.reasons:
             row.update(state="out_of_date", message=_results_text(run))
         elif run.reasons:
@@ -76,9 +88,12 @@ def party_scenario_rows(scen: Scenarios | None, party: str) -> list[dict]:
             ):
                 row["npv"] = float(found["npv"])
             else:
+                reason = found.get("reason") or "party_npv_not_established"
+                why = _REASONS.get(reason) or _NO_REASON_WORDS
                 row.update(
                     state="not_established",
-                    reason=found.get("reason") or "party_npv_not_established",
+                    reason=reason,
+                    message=f"Not established: {why}.",
                 )
         out.append(row)
     return out
