@@ -17,7 +17,7 @@ Before DC COH 28, the certification held this site at "inconclusive" under a 43.
 
 This is the honest verdict, but the template is a starting point users open. A hospital site that fails certification out of the box on its own feeder design should at least be a deliberate choice.
 
-The harness pilot test (`tests/test_harness_run_eh_site_v2.py`, `_second_critical_feeder`) now gives its own site a parallel twin feeder, so it checks the hand-off rather than this verdict. `tests/test_energy_hub_critical_feeder.py::test_the_generic_site_template_fails_certification_on_its_one_feeder` pins today's template verdict.
+The harness pilot test (`tests/test_harness_run_eh_site_v2.py`, `_reliable_critical_feeder`, used by every pilot that runs this template to the hand-off) now gives its own site a feeder as reliable as two in parallel, so it checks the hand-off rather than this verdict. `tests/test_energy_hub_critical_feeder.py::test_the_generic_site_template_fails_certification_on_its_one_feeder` pins today's template verdict.
 
 ## Options to triage
 
@@ -28,7 +28,7 @@ The harness pilot test (`tests/test_harness_run_eh_site_v2.py`, `_second_critica
 ## Acceptance criteria
 
 - The chosen design and its certification verdict against the template's default goal, with the hand check.
-- The pilot test's site patch is removed if the template itself certifies.
+- The pilots' feeder patch (`_reliable_critical_feeder`) is removed if the template itself certifies.
 - Any verdict or description text the user sees has a UX OK.
 
 ## Carried from #2781 (UX 51, non-blocking)

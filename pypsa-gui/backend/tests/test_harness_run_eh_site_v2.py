@@ -383,16 +383,18 @@ CAPTURE_FIELDS = (
 )
 
 
-def _second_critical_feeder(monkeypatch):
+def _reliable_critical_feeder(monkeypatch):
     """DC COH 28: the generic site's critical bus hangs on one feeder and its
     only own supply is a UPS with minutes of energy (no ``eh_bess_role``, so
     the MC credits it hourly and samples the pocket), so its honest
     certification is "Not certified", 43.8 h/yr against the 2 h/yr goal
     (``test_energy_hub_critical_feeder``
     ``test_the_generic_site_template_fails_certification_on_its_one_feeder``).
-    The pilot checks the harness hand-off, not that template's verdict: its
-    site gets a parallel twin of the feeder (0.005**2 * 8760 = 0.22 h/yr),
-    so the run's own study can clear the result gate."""
+    The pilots check the harness hand-off, not that template's verdict: their
+    site's feeder gets the unavailability of two such feeders in parallel
+    (0.005**2 * 8760 = 0.22 h/yr), so the run's own study can clear the
+    result gate. The same feeder, so every other input (the investment
+    case's asset ledger included) is the template's."""
     from routers import projects
 
     load = projects._eh_site_module  # loads eh_site.py by file path
@@ -403,11 +405,7 @@ def _second_critical_feeder(monkeypatch):
 
         def build(params=None):
             n = real(params)
-            n.add("Link", "critical_feeder_b", bus0="site_mv", bus1="critical")
-            for col in n.links.columns:
-                n.links.at["critical_feeder_b", col] = n.links.at[
-                    "critical_feeder", col
-                ]
+            n.links.at["critical_feeder", "outage_rate_value"] = 0.005**2
             return n
 
         mod.build_eh_site = build
@@ -428,7 +426,7 @@ def test_pilot_envelope_mode_reaches_the_hand_off(
     from tests.test_harness_runner import Clicks, mail, run_records
 
     mail(monkeypatch)
-    _second_critical_feeder(monkeypatch)
+    _reliable_critical_feeder(monkeypatch)
     captured = spy_capture(monkeypatch)
     name = f"Pilot {uuid.uuid4().hex[:6]}"
     view = _start_v2([*goal_host["citations"], goal_host["goal"]], name)

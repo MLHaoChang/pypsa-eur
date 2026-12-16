@@ -150,11 +150,11 @@ def test_pilot_stepwise_mode_reaches_the_hand_off_with_one_card_per_write_or_run
     exactly once, and nothing runs inside an envelope (GK B (33) S2)."""
     from harness import run_report
     from tests.test_harness_run_report_handoff import runner as run_runner
-    from tests.test_harness_run_eh_site_v2 import _second_critical_feeder
+    from tests.test_harness_run_eh_site_v2 import _reliable_critical_feeder
     from tests.test_harness_runner import Clicks, mail, run_records
 
     mail(monkeypatch)
-    _second_critical_feeder(monkeypatch)  # DC COH 28: see its docstring
+    _reliable_critical_feeder(monkeypatch)  # DC COH 28: see its docstring
     captured = spy_capture(monkeypatch)
     view = _start_v2(
         [*goal_host["citations"], goal_host["goal"]], f"Pilot {uuid.uuid4().hex[:6]}"
