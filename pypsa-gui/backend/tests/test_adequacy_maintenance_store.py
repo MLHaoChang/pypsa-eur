@@ -5,6 +5,7 @@ FMECA calendar block and the MC's read of it (GK A (55) M1–M7, GK B (99)
 
 from __future__ import annotations
 
+import dataclasses
 import errno
 import hashlib
 import json
@@ -1000,4 +1001,203 @@ def test_the_standby_and_placement_refusals_carry_their_kinds():
     assert (
         kind(lambda: M.place_maintenance(pair, {"Z": 2}, stress))
         == "mw_component_not_in_diagram"
+    )
+
+
+# ── The MC's planned outages (GK A (55) M2) ───────────────────────────────
+
+
+def _units():
+    from services.adequacy.copt import CoptUnit
+
+    return (
+        CoptUnit("a", 10.0, 0.05, mttr_hours=10.0),
+        CoptUnit("b", 20.0, 0.1, mttr_hours=24.0),
+        CoptUnit("c", 5.0, 0.0, mttr_hours=10.0),
+    )
+
+
+def test_draws_outside_the_windows_are_bit_identical():
+    from services.adequacy import mc
+
+    H = 200
+    mask_b = np.zeros(H, dtype=bool)
+    mask_b[50:80] = True
+    mask_c = np.zeros(H, dtype=bool)
+    mask_c[10:12] = True
+    plain = mc.sample_capacity(_units(), H, 64, 7)
+    out = mc.sample_capacity(_units(), H, 64, 7, planned_out=((1, mask_b), (2, mask_c)))
+    keep = ~(mask_b | mask_c)
+    assert np.array_equal(plain[:, keep], out[:, keep])
+    # In the window the unit gives nothing, whatever its forced state.
+    b_alone = mc.sample_capacity(_units(), H, 64, 7, exclude=frozenset({0, 2}))
+    assert np.array_equal(out[:, mask_b], plain[:, mask_b] - b_alone[:, mask_b])
+    # The q = 0 unit takes no draw, in or out of its window.
+    assert np.array_equal(out[:, 10:12], plain[:, 10:12] - 5.0)
+
+
+def test_an_empty_plan_is_the_plain_sampler():
+    from services.adequacy import mc
+
+    assert np.array_equal(
+        mc.sample_capacity(_units(), 50, 16, 3),
+        mc.sample_capacity(_units(), 50, 16, 3, planned_out=()),
+    )
+
+
+def test_a_mask_of_the_wrong_length_refuses():
+    from services.adequacy import mc
+
+    with pytest.raises(ValueError, match="mask has shape"):
+        mc.sample_capacity(_units(), 50, 4, 3, planned_out=((0, np.zeros(49, bool)),))
+
+
+def test_a_pocket_unit_in_a_window_leaves_its_pockets_part_too():
+    from services.adequacy import mc
+
+    H = 60
+    mask = np.zeros(H, dtype=bool)
+    mask[20:30] = True
+    acc, (part,) = mc._sample_capacity(
+        _units(), H, 32, 5, groups=(frozenset({1}),), planned_out=((1, mask),)
+    )
+    assert not part[mask].any()
+    plain_acc, (plain_part,) = mc._sample_capacity(
+        _units(), H, 32, 5, groups=(frozenset({1}),)
+    )
+    assert np.array_equal(part[~mask], plain_part[~mask])
+    assert np.array_equal(acc[~mask], plain_acc[~mask])
+
+
+def test_simulate_applies_the_plan_and_none_is_bit_identical():
+    from services.adequacy import mc
+
+    H = 300
+    inputs = mc.MCInputs(
+        units=_units(),
+        residual=np.full(H, 20.0),
+        weights=np.ones(H),
+        periods=(("ALL", 0, H),),
+        nyears=H / 8760.0,
+    )
+    base = mc.mc_adequacy(inputs, draws=64, seed=1)
+    same = mc.mc_adequacy(dataclasses.replace(inputs, planned_out=()), draws=64, seed=1)
+    assert (
+        base["lole_hours"] == same["lole_hours"] and base["eue_mwh"] == same["eue_mwh"]
+    )
+    mask = np.zeros(H, dtype=bool)
+    mask[100:200] = True
+    out = mc.mc_adequacy(
+        dataclasses.replace(inputs, planned_out=((1, mask),)),
+        draws=64,
+        seed=1,
+    )
+    assert out["lole_hours"] > base["lole_hours"]
+
+
+def test_a_zero_capacity_candidate_has_no_credit_with_windows_present():
+    from services.adequacy import elcc
+    from tests.test_adequacy_mc_pockets_gk import _elcc_inputs
+
+    inputs = _elcc_inputs()
+    mask = np.zeros(400, dtype=bool)
+    mask[100:150] = True
+    with_plan = dataclasses.replace(inputs, planned_out=((0, mask), (1, mask)))
+    row = elcc.elcc_of_removal(
+        with_plan, nameplate_mw=0.0, seed=1, draws=32, exclude=frozenset({1})
+    )
+    assert row["elcc_mw"] == 0.0
+
+
+def test_the_elcc_key_hashes_the_plan_only_when_there_is_one():
+    from services.adequacy import elcc as E
+    from tests.test_adequacy_ram_inputs import BASELINE_KEY_NO_GROUPS, _fleet
+
+    kw = dict(draws=8, seed=0, cov_target=1.0, max_draws=64, batch=8)
+    inputs = _fleet(["a", "b", "c", "d"])
+    assert E.baseline_key(inputs, **kw) == BASELINE_KEY_NO_GROUPS
+    assert E.baseline_key(dataclasses.replace(inputs, planned_out=()), **kw) == (
+        BASELINE_KEY_NO_GROUPS
+    )
+    m1 = np.zeros(8, dtype=bool)
+    m1[2:4] = True
+    m2 = np.zeros(8, dtype=bool)
+    m2[2:5] = True
+    keys = {
+        E.baseline_key(dataclasses.replace(inputs, planned_out=p), **kw)
+        for p in (((0, m1),), ((1, m1),), ((0, m2),), ((0, m1), (1, m1)))
+    }
+    assert len(keys) == 4 and BASELINE_KEY_NO_GROUPS not in keys
+
+
+# ── The fleet MC run (GK A (55) E4/E5/E7) ──────────────────────────────────
+
+
+def test_an_mc_run_reads_the_windows_and_reads_stale_after_an_edit(
+    client, install_network, session_ctx
+):
+    import pathlib
+
+    from tests.test_adequacy_mc_endpoint import COV, DRAWS, SEED, _network, _poll
+
+    install_network(_network())
+    r = client.post("/api/projects/mw-mc", params={"force": True, "rebind": True})
+    assert r.status_code == 200, r.text
+    d = pathlib.Path(session_ctx(client).storage_dir)
+
+    def post():
+        return client.post(
+            "/api/results/mc", json={"draws": DRAWS, "seed": SEED, "cov_target": COV}
+        )
+
+    def run():
+        r = post()
+        assert r.status_code == 200, r.text
+        body = _poll(client)
+        assert body["status"] == "done", body
+        return body
+
+    base = run()
+    # No windows file is master: the literal of test_adequacy_ram_inputs.
+    res = base["result"]
+    assert "maintenance" not in res
+    assert (res["metrics"]["lole_hours"], res["metrics"]["eue_mwh"]) == (
+        4.0625,
+        175.625,
+    )
+    assert "maintenance_modelled" not in (res["goal"] or {})
+    assert base["edited_since_study"] is False
+    _save(d, [_w("g1", 0, 12)])
+    # A run made before the first save reads stale (no file → a file).
+    assert client.get("/api/results/mc").json()["edited_since_study"] is True
+    body = run()
+    res = body["result"]
+    assert res["maintenance"] == {
+        "applied": ["g1"],
+        "not_in_fleet": [],
+        "summary": "1 of 1 maintenance windows modelled",
+    }
+    if res["goal"] is not None:
+        assert (
+            res["goal"]["maintenance_modelled"] == "1 of 1 maintenance windows modelled"
+        )
+    assert res["metrics"]["lole_hours"] > 4.0625
+    assert body["edited_since_study"] is False
+    # An identical save writes nothing, so the run stays current.
+    assert _save(d, [_w("g1", 0, 12)], expected=1).version == 1
+    assert client.get("/api/results/mc").json()["edited_since_study"] is False
+    _save(d, [_w("g1", 0, 13)], expected=1)
+    assert client.get("/api/results/mc").json()["edited_since_study"] is True
+    # A renamed component refuses the run by name (never a smaller calendar).
+    _save(d, [_w("g9", 0, 5)], expected=2)
+    r = post()
+    assert r.status_code == 422, r.text
+    assert r.json()["detail"]["error_kind"] == "mw_component_not_in_diagram"
+    assert "g9" in r.json()["detail"]["message"]
+    # A file it cannot read refuses by its kind, never a run without it.
+    (d / R.MW_FILE).write_bytes(b"{not json")
+    r = post()
+    assert (r.status_code, r.json()["detail"]["error_kind"]) == (
+        422,
+        "mw_sidecar_unreadable",
     )
