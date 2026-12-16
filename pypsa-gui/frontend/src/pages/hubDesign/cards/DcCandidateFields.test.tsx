@@ -48,7 +48,7 @@ describe('DcCandidateFields', () => {
     expect((screen.getByLabelText('Fuel cell') as HTMLSelectElement).value).toBe('sofc')
     expect(screen.getByTestId('dc-candidate-ccgt-source').textContent).toBe(
       'Cost source: Defaults pack 2026-12-07 · Combined-cycle gas turbine (CCGT) overnight cost · Danish Energy Agency (2026) · Assumed')
-    expect(screen.getByTestId('dc-candidate-fuel_cell-source').textContent).toMatch(/· Assumed, illustrative$/)
+    expect(screen.getByTestId('dc-candidate-fuel_cell-source').textContent).toMatch(/· Assumed · illustrative$/)
     expect(screen.getByTestId('dc-candidate-fuel_cell-source').textContent).not.toContain(';')
   })
 
@@ -84,6 +84,14 @@ describe('DcCandidateFields', () => {
     const alert = await screen.findByTestId('dc-candidate-refusal')
     expect(alert.textContent).toMatch(/^Combined-cycle gas turbine \(CCGT\): /)
     expect(alert.textContent).not.toContain('dc_load')
+  })
+
+  it('opens a refusal without a field with the label of the row just changed', async () => {
+    campus.setDcLoad.mockRejectedValue({ response: { data: { detail: {
+      error_kind: 'dc_load_write_failed', message: 'The change could not be saved. Nothing changed; try again.' } } } })
+    renderIt(<DcCandidateFields />)
+    await userEvent.selectOptions(await screen.findByLabelText('Fuel cell'), 'pem')
+    expect((await screen.findByTestId('dc-candidate-refusal')).textContent).toMatch(/^Fuel cell: The change could not be saved/)
   })
 
   it('is read-only on a read-only project', async () => {

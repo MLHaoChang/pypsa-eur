@@ -164,15 +164,19 @@ export function DcCandidateFields() {
   const project = useUIStore(s => s.currentProject)
   const { data } = useDcLoadInputs(project)
   const { save, refusal } = useSaveDcLoad(project ?? '')
+  const [last, setLast] = useState<DcCandidateUnit>('ccgt')
   const readOnly = useUIStore(s => s.readOnly)
   const candidates = data?.candidates
+  // A refusal without a field (a running study, a busy or failed write) still opens with the row label.
+  const labels = Object.values(DC_CANDIDATE_LABEL) as string[]
+  const said = refusal && !labels.some(l => refusal.startsWith(`${l}: `)) ? `${DC_CANDIDATE_LABEL[last]}: ${refusal}` : refusal
   if (!project || !candidates) return null
   const off = readOnly || save.isPending
   const sourceLine = (unit: DcCandidateUnit) => {
     const { text, illustrative } = candidates[unit].cost_source
     return (
       <p className="pl-[9.5rem] text-muted" data-testid={`dc-candidate-${unit}-source`}>
-        Cost source: {text} · {ISLAND_SOURCE_WORDS.assumed}{illustrative ? ', illustrative' : ''}
+        Cost source: {text} · {ISLAND_SOURCE_WORDS.assumed}{illustrative ? ' · illustrative' : ''}
       </p>
     )
   }
@@ -186,7 +190,7 @@ export function DcCandidateFields() {
             <span className="w-36 text-muted">{DC_CANDIDATE_LABEL[unit]}</span>
             <input type="checkbox" aria-label={DC_CANDIDATE_LABEL[unit]} data-testid={`dc-candidate-${unit}`}
               checked={candidates[unit].value === true} disabled={off}
-              onChange={e => save.mutate({ [CANDIDATE_KEY[unit]]: e.target.checked ? true : null })} />
+              onChange={e => { setLast(unit); save.mutate({ [CANDIDATE_KEY[unit]]: e.target.checked ? true : null }) }} />
           </label>
           {sourceLine(unit)}
         </div>
@@ -196,14 +200,14 @@ export function DcCandidateFields() {
           <span className="w-36 text-muted">{DC_CANDIDATE_LABEL.fuel_cell}</span>
           <select aria-label={DC_CANDIDATE_LABEL.fuel_cell} data-testid="dc-candidate-fuel_cell" className={INPUT}
             value={typeof candidates.fuel_cell.value === 'string' ? candidates.fuel_cell.value : ''} disabled={off}
-            onChange={e => save.mutate({ fuel_cell_candidate: (e.target.value || null) as DcFuelCellKind | null })}>
+            onChange={e => { setLast('fuel_cell'); save.mutate({ fuel_cell_candidate: (e.target.value || null) as DcFuelCellKind | null }) }}>
             {DC_FUEL_CELL_OPTIONS.map(([v, label]) => <option key={v} value={v}>{label}</option>)}
           </select>
         </label>
         {sourceLine('fuel_cell')}
       </div>
       {save.isPending && <p role="status" data-testid="dc-candidate-saving" className="text-muted">Saving the change…</p>}
-      {refusal && <p role="alert" data-testid="dc-candidate-refusal" className="text-red-600">{refusal}</p>}
+      {said && <p role="alert" data-testid="dc-candidate-refusal" className="text-red-600">{said}</p>}
     </div>
   )
 }

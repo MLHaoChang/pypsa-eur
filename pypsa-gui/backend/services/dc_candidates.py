@@ -100,7 +100,7 @@ def _unit_params(n, keys) -> dict:
 def pinned_pack(n) -> str | None:
     """The defaults pack version the project's priced template generators came
     from (``asset_params`` provenance), or None when none says."""
-    params = ((n.meta or {}).get("asset_params") or {}).get("Generator") or {}
+    params = _params(n)
     for name in sorted(params):
         if not str(name).startswith("genset_new"):
             continue
@@ -406,6 +406,15 @@ def follow_network(ctx, project_dir=None) -> str | None:
             ctx.solver_state["solver_config"] = with_config(
                 old, finance(fields, tpl, tid, planning, new, keys)
             )
+        set_cfg = ctx.solver_state.get("solver_config")
+
+    def put_back() -> None:
+        # The marker stayed: the solver config goes back with it, unless a
+        # later writer replaced it meanwhile.
+        with PyPSAService.get_solver_state_lock():
+            if ctx.solver_state.get("solver_config") is set_cfg:
+                ctx.solver_state["solver_config"] = old
+
     try:
         with write_lock(project_dir):
             meta = _meta(project_dir)
@@ -420,9 +429,11 @@ def follow_network(ctx, project_dir=None) -> str | None:
             )
             _write_meta(project_dir, meta)
     except TimeoutError as exc:
+        put_back()
         logging.getLogger(__name__).warning("undo: candidates not restored: %s", exc)
         return "busy"
     except OSError as exc:
+        put_back()
         logging.getLogger(__name__).warning("undo: candidates not restored: %s", exc)
         return "write_failed"
     return None

@@ -468,3 +468,21 @@ def test_a_candidate_edit_makes_both_cases_read_stale(
     assert r.status_code == 200, r.text
     assert client.get(BC_URL).json()["staleness"]["stale"] is True
     assert client.get(STUDY_URL).json()["report"]["stale"] is True
+
+
+def test_the_card_and_the_refusals_use_the_same_row_words():
+    """The card's row labels and fuel-cell options (dcLoadForm.ts) are the
+    words a refusal opens with (services.dc_candidates): a parity check, so
+    the two never drift (review-ux.md)."""
+    import pathlib
+
+    from services import dc_candidates as C
+
+    ts = (
+        pathlib.Path(__file__).resolve().parents[2]
+        / "frontend/src/pages/hubDesign/dcLoadForm.ts"
+    ).read_text()
+    for unit, label in C.UNITS.values():
+        assert f"{unit}: '{label}'" in ts, unit
+    for kind, words in C.FUEL_CELL_WORDS.items():
+        assert f"['{kind}', '{words}']" in ts, kind
