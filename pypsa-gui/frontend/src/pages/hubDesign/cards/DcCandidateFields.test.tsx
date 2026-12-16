@@ -117,4 +117,38 @@ describe('DcCandidateFields', () => {
     expect((await screen.findByLabelText('Combined-cycle gas turbine (CCGT)') as HTMLInputElement).disabled).toBe(true)
     expect((screen.getByLabelText('Fuel cell') as HTMLSelectElement).disabled).toBe(true)
   })
+
+  it('says it is loading, then shows the candidates', async () => {
+    renderIt(<DcCandidateFields />)
+    expect(screen.getByTestId('dc-candidate-loading').textContent).toBe('Loading the candidates…')
+    expect(await screen.findByText('Candidates')).toBeTruthy()
+  })
+
+  it('shows a load failure with a retry that reads again', async () => {
+    campus.getDcLoad.mockRejectedValueOnce(new Error('down'))
+    renderIt(<DcCandidateFields />)
+    expect((await screen.findByTestId('dc-candidate-load-error')).textContent).toMatch(/could not be loaded/)
+    await userEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    expect(await screen.findByText('Candidates')).toBeTruthy()
+    expect(campus.getDcLoad).toHaveBeenCalledTimes(2)
+  })
+
+  it('blocks a project that is not open, with the reason', async () => {
+    campus.getDcLoad.mockResolvedValue({ template: 'eh_datacenter', inputs: [], candidates: CANDIDATES,
+      candidate_pack: { project: null, current: '2026-12-07', usable: false, reason: 'Open the project to change its candidates.' } })
+    renderIt(<DcCandidateFields />)
+    expect((await screen.findByTestId('dc-candidate-blocked')).textContent).toBe('Open the project to change its candidates.')
+    expect((screen.getByLabelText('Combined-cycle gas turbine (CCGT)') as HTMLInputElement).disabled).toBe(true)
+  })
+
+  it('drops a refusal when the project changes', async () => {
+    campus.setDcLoad.mockRejectedValue({ response: { data: { detail: { error_kind: 'dc_load_write_failed', message: 'The change could not be saved.' } } } })
+    const view = renderIt(<DcCandidateFields />)
+    await userEvent.click(await screen.findByLabelText('Combined-cycle gas turbine (CCGT)'))
+    expect(await screen.findByTestId('dc-candidate-refusal')).toBeTruthy()
+    ui.currentProject = 'Site B'
+    view.rerender(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><DcCandidateFields /></QueryClientProvider>)
+    await screen.findByText('Candidates')
+    expect(screen.queryByTestId('dc-candidate-refusal')).toBeNull()
+  })
 })

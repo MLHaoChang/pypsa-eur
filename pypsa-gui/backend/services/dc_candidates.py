@@ -97,18 +97,25 @@ def _unit_params(n, keys) -> dict:
 # ── the network ─────────────────────────────────────────────────────────────
 
 
-def pinned_pack(n) -> str | None:
-    """The defaults pack version the project's priced template generators came
-    from (``asset_params`` provenance), or None when none says."""
-    params = _params(n)
-    for name in sorted(params):
+def packs(n) -> list[str]:
+    """The defaults pack versions the project's priced template generators came
+    from (``asset_params`` provenance), sorted. Empty when no generator says
+    (deleted, every field overridden, or a project that predates provenance)."""
+    found = set()
+    for name, recs in _params(n).items():
         if not str(name).startswith("genset_new"):
             continue
-        for rec in (params[name] or {}).values():
+        for rec in (recs or {}).values():
             m = _PACK_SOURCE.match(str((rec or {}).get("source") or ""))
             if m:
-                return m.group(1)
-    return None
+                found.add(m.group(1))
+    return sorted(found)
+
+
+def pinned_pack(n) -> str | None:
+    """The one pack the project is priced from; None when none or several."""
+    found = packs(n)
+    return found[0] if len(found) == 1 else None
 
 
 def pack_reason(pinned: str, current: str) -> str:
@@ -119,29 +126,55 @@ def pack_reason(pinned: str, current: str) -> str:
     )
 
 
+def _pack_problem(n, tpl) -> str | None:
+    """Why a candidate cannot be added to ``n``, in words; None when it can.
+    Only a project priced from exactly the current pack takes one."""
+    current = tpl.TEMPLATE_PACK_VERSION
+    found = packs(n)
+    if len(found) == 1:
+        return None if found[0] == current else pack_reason(found[0], current)
+    if found:
+        return (
+            f"This project's costs come from several defaults packs ({', '.join(found)}). "
+            f"Candidates are priced from defaults pack {current} only. "
+            "Create a new project to study one."
+        )
+    return (
+        "This project does not say which defaults pack its costs come from. "
+        f"Candidates are priced from defaults pack {current} only. "
+        "Create a new project to study one."
+    )
+
+
 def pack_view(n, tpl) -> dict:
     """The project's pack (None when the network is not open or names none)
-    and whether a candidate can be added to it."""
-    pinned = pinned_pack(n) if n is not None else None
+    and whether a candidate can be added to it. A project that is not open
+    reads as not usable: its pack is not known."""
     current = tpl.TEMPLATE_PACK_VERSION
-    usable = pinned is None or pinned == current
+    if n is None:
+        return {
+            "project": None,
+            "current": current,
+            "usable": False,
+            "reason": "Open the project to change its candidates.",
+        }
+    reason = _pack_problem(n, tpl)
     return {
-        "project": pinned,
+        "project": pinned_pack(n),
         "current": current,
-        "usable": usable,
-        "reason": None if usable else pack_reason(pinned, current),
+        "usable": reason is None,
+        "reason": reason,
     }
 
 
 def check_pack(n, tpl, keys: list[str], new: dict) -> None:
-    """Refuse turning a candidate on in a project priced from another pack."""
+    """Refuse turning a candidate on in a project not priced from the current
+    pack (another, several, or none it names). Turning one off is allowed."""
     on = [k for k in keys if new[k] is not None]
-    pinned = pinned_pack(n)
-    if on and pinned is not None and pinned != tpl.TEMPLATE_PACK_VERSION:
+    reason = _pack_problem(n, tpl) if on else None
+    if reason:
         raise CandidateError(
-            f"{LABELS[on[0]]}: {pack_reason(pinned, tpl.TEMPLATE_PACK_VERSION)}",
-            f"dc_load.{on[0]}",
-            "dc_candidate_pack",
+            f"{LABELS[on[0]]}: {reason}", f"dc_load.{on[0]}", "dc_candidate_pack"
         )
 
 
@@ -282,7 +315,11 @@ def finance(cfg: dict, tpl, tid: str, planning, spec, keys: list[str]) -> dict:
     for field in ("degradation_by_asset", "depreciation_class_by_asset"):
         if isinstance(fin.get(field), dict):
             fin[field] = {a: v for a, v in fin[field].items() if not _is_unit(a, keys)}
-    out = {**cfg, "finance": fin, "finance_assumed": tpl.finance_assumed(fin)}
+    out = {
+        **cfg,
+        "finance": fin,
+        "finance_assumed": _assumed(tpl, fin),
+    }
     vf = (cfg.get("commercial") or {}).get("value_flows") or {}
     if isinstance(vf.get("asset_owners"), list):
         owners = [
@@ -339,23 +376,6 @@ def view(tpl, spec, user_set=()) -> dict:
 # ── undo ────────────────────────────────────────────────────────────────────
 
 
-def held(n, tpl) -> dict:
-    """The toggles the generators on ``n`` stand for (off is None)."""
-    out = {}
-    for key, (unit, _) in UNITS.items():
-        names = _names(n, [key])
-        if not names:
-            out[key] = None
-        elif key == "fuel_cell_candidate":
-            carrier = n.generators.at[names[0], "carrier"]
-            out[key] = next(
-                (k for k, v in tpl.FUEL_CELLS.items() if v["carrier"] == carrier), None
-            )
-        else:
-            out[key] = True
-    return out
-
-
 def _unit_rows(rows: list, key: str) -> list:
     return sorted(
         repr(sorted(r.items()))
@@ -364,99 +384,171 @@ def _unit_rows(rows: list, key: str) -> list:
     )
 
 
-def _unit_ids(fields: dict, key: str) -> list:
-    """The asset ids of ``key``'s unit in each finance entry (values aside: an
-    edit to them is the user's and stays)."""
-    fin = fields.get("finance") or {}
-    owners = (
-        ((fields.get("commercial") or {}).get("value_flows") or {}).get("asset_owners")
-    ) or []
-    return [
-        sorted(a for a in (fin.get(f) or {}) if _is_unit(a, [key]))
-        for f in ("degradation_by_asset", "depreciation_class_by_asset")
-    ] + [
-        sorted(o.get("asset_id") for o in owners if _is_unit(o.get("asset_id"), [key]))
-    ]
+def snapshot_config(ctx) -> dict | None:
+    """The solver config's finance fields for the undo stack (None when the
+    project has no solver config): an undo puts a toggled unit's finance
+    entries back as the user had them, not as the template has them."""
+    from services.pypsa_service import PyPSAService
+
+    with PyPSAService.get_solver_state_lock():
+        cfg = (getattr(ctx, "solver_state", None) or {}).get("solver_config")
+        return config_dict(cfg) if cfg is not None else None
 
 
-def follow_network(ctx, project_dir=None) -> str | None:
-    """After an undo (GK B (99) 1): the undo stack holds the network, not the
-    marker or the solver config, so each candidate's toggle, ledger rows and
-    finance entries follow the generators the restored network holds; the
-    business and investment cases never read a mixed state. Returns None when
-    they agree (or the project has no data-centre spec), else why the marker
-    was left as it is (``busy``, ``write_failed``)."""
-    import logging
+class UndoRefused(Exception):
+    """The candidates' marker rows could not be put back; nothing was."""
+
+
+def _ordered(then: dict, now: dict) -> dict:
+    """``now`` in the order ``then`` had its keys (others after), so putting a
+    unit's entries back leaves the stored file as it was."""
+    order = {k: i for i, k in enumerate(then)}
+    return dict(sorted(now.items(), key=lambda kv: order.get(kv[0], len(order))))
+
+
+def _assumed(tpl, fin: dict) -> dict:
+    """``tpl.finance_assumed(fin)`` with every key sorted, the order the
+    shipped files and a stored project hold (GK B (100) 4: the save is
+    unsorted, so a rebuilt record must not change the file's bytes)."""
+    import json
+
+    return json.loads(json.dumps(tpl.finance_assumed(fin), sort_keys=True))
+
+
+def _put_back(fields: dict, then: dict, keys: list[str]) -> dict:
+    """``fields`` with ``keys``' finance entries as ``then`` (the config at the
+    undo step) held them; every other entry stays as it is now."""
+    out = copy.deepcopy(fields)
+    fin, was = out.get("finance"), then.get("finance") or {}
+    if isinstance(fin, dict):
+        for f in ("degradation_by_asset", "depreciation_class_by_asset"):
+            if not isinstance(fin.get(f), dict):
+                continue
+            kept = {a: v for a, v in fin[f].items() if not _is_unit(a, keys)}
+            kept.update(
+                {a: v for a, v in (was.get(f) or {}).items() if _is_unit(a, keys)}
+            )
+            fin[f] = _ordered(was.get(f) or {}, kept)
+    vf = (out.get("commercial") or {}).get("value_flows") or {}
+    owners = vf.get("asset_owners")
+    if isinstance(owners, list):
+        then_vf = (then.get("commercial") or {}).get("value_flows") or {}
+        then_owners = then_vf.get("asset_owners") or []
+        kept = [o for o in owners if not _is_unit(o.get("asset_id"), keys)]
+        kept += [o for o in then_owners if _is_unit(o.get("asset_id"), keys)]
+        order = {o.get("asset_id"): i for i, o in enumerate(then_owners)}
+        vf["asset_owners"] = sorted(
+            kept, key=lambda o: order.get(o.get("asset_id"), len(order))
+        )
+    return out
+
+
+class UndoPlan:
+    """The candidate keys an undo changes: their stored toggle and ledger rows
+    are already back; ``finish`` puts the finance entries back, ``rollback``
+    puts the marker as it was when the network could not be restored."""
+
+    def __init__(self, project_dir, keys, before, then, tpl):
+        self.project_dir, self.keys, self.before = project_dir, keys, before
+        self.then, self.tpl = then, tpl
+
+    def finish(self, ctx) -> None:
+        from services.pypsa_service import PyPSAService
+
+        with PyPSAService.get_solver_state_lock():
+            old = ctx.solver_state.get("solver_config")
+            if old is None:
+                return
+            fields = config_dict(old)
+            if self.then is not None:
+                fields = _put_back(fields, self.then, self.keys)
+            else:  # no snapshot of the config: the template's entries
+                from services.adequacy.dc_backup import project_spec
+
+                tid, spec, planning = project_spec(self.project_dir, self.tpl)
+                fields = finance(fields, self.tpl, tid, planning, spec, self.keys)
+            fin = fields.get("finance")
+            if isinstance(fin, dict):
+                fields["finance_assumed"] = _assumed(self.tpl, fin)
+            ctx.solver_state["solver_config"] = with_config(old, fields)
+
+    def rollback(self) -> None:
+        from services.adequacy.dc_backup import _write_meta
+        from services.template_marker import write_lock
+
+        try:
+            with write_lock(self.project_dir):
+                _write_meta(self.project_dir, self.before)
+        except (OSError, TimeoutError):
+            import logging
+
+            logging.getLogger(__name__).warning(
+                "undo: candidates' marker rows not put back", exc_info=True
+            )
+
+
+def undo_plan(entry: dict, project_dir=None) -> UndoPlan | None:
+    """Before an undo restores the network (GK B (100) 1): put each candidate
+    whose stored toggle or ledger rows differ from the undo step's marker back
+    as the step held them, in one marker write. Raises ``UndoRefused`` (nothing
+    written) when the marker cannot be written, so the caller keeps the step.
+    None when no candidate differs or the project has no data-centre spec."""
+    import json
 
     from routers.projects import _eh_templates_module
-    from services.adequacy.dc_backup import (
-        DcBackupError,
-        _meta,
-        _write_meta,
-        project_spec,
-    )
+    from services.adequacy.dc_backup import DcBackupError, _meta, _write_meta
     from services.network_lengths import active_project_dir
-    from services.pypsa_service import PyPSAService
     from services.template_marker import write_lock
 
-    n = getattr(ctx, "network", None)
     project_dir = project_dir if project_dir is not None else active_project_dir()
     tpl = _eh_templates_module()
-    if n is None or project_dir is None or tpl is None:
+    raw = entry.get("template_meta")
+    if raw is None or project_dir is None or tpl is None:
         return None
     try:
-        tid, spec, planning = project_spec(project_dir, tpl)
-    except DcBackupError:
-        return None
-    now = held(n, tpl)
-    new = spec.model_copy(update=now)
-    with PyPSAService.get_solver_state_lock():
-        old = ctx.solver_state.get("solver_config")
-        fields = config_dict(old) if old is not None else {}
-        rows = _meta(project_dir).get("ledger", [])
-        keys = [
-            k
-            for k in KEYS
-            if now[k] != stated(spec)[k]
-            or _unit_rows(rows, k)
-            != _unit_rows(ledger([], tpl, tid, planning, new, [k]), k)
-            or _unit_ids(fields, k)
-            != _unit_ids(finance(fields, tpl, tid, planning, new, [k]), k)
-        ]
-        if not keys:
+        was = json.loads(raw.decode("utf-8"))
+        was_spec = was["dc_load"]["spec"]
+        was_rows = was.get("ledger", [])
+        if not isinstance(was_spec, dict) or not isinstance(was_rows, list):
             return None
-        if old is not None:
-            ctx.solver_state["solver_config"] = with_config(
-                old, finance(fields, tpl, tid, planning, new, keys)
-            )
-        set_cfg = ctx.solver_state.get("solver_config")
-
-    def put_back() -> None:
-        # The marker stayed: the solver config goes back with it, unless a
-        # later writer replaced it meanwhile.
-        with PyPSAService.get_solver_state_lock():
-            if ctx.solver_state.get("solver_config") is set_cfg:
-                ctx.solver_state["solver_config"] = old
-
+    except (UnicodeDecodeError, ValueError, KeyError, TypeError):
+        return None
     try:
         with write_lock(project_dir):
             meta = _meta(project_dir)
             stored = meta["dc_load"]["spec"]
+            rows = meta.get("ledger", [])
+            keys = [
+                k
+                for k in KEYS
+                if stored.get(k) != was_spec.get(k)
+                or _unit_rows(rows, k) != _unit_rows(was_rows, k)
+            ]
+            if not keys:
+                return None
+            before = copy.deepcopy(meta)
             for k in keys:
-                if now[k] is None:
-                    stored.pop(k, None)
+                if k in was_spec:
+                    stored[k] = was_spec[k]
                 else:
-                    stored[k] = now[k]
-            meta["ledger"] = ledger(
-                meta.get("ledger", []), tpl, tid, planning, new, keys
-            )
+                    stored.pop(k, None)
+            meta["ledger"] = [
+                r
+                for r in rows
+                if not (
+                    r.get("component") == "Generator"
+                    and _is_unit(r.get("entity"), keys)
+                )
+            ] + [
+                r
+                for r in was_rows
+                if r.get("component") == "Generator" and _is_unit(r.get("entity"), keys)
+            ]
             _write_meta(project_dir, meta)
-    except TimeoutError as exc:
-        put_back()
-        logging.getLogger(__name__).warning("undo: candidates not restored: %s", exc)
-        return "busy"
-    except OSError as exc:
-        put_back()
-        logging.getLogger(__name__).warning("undo: candidates not restored: %s", exc)
-        return "write_failed"
-    return None
+    except DcBackupError:
+        return None
+    except (OSError, TimeoutError) as exc:
+        raise UndoRefused(
+            "Nothing was undone: the project's files could not be written. Try again."
+        ) from exc
+    return UndoPlan(project_dir, keys, before, entry.get("candidate_config"), tpl)

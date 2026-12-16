@@ -110,13 +110,17 @@ def claim_push_slot(window_s: float = COALESCE_WINDOW_S) -> bool:
 
 
 def push(netcdf_bytes: bytes, user_ts_data: dict, template_meta: bytes | None = None,
-         profile_cutouts: dict | None = None) -> tuple:
+         profile_cutouts: dict | None = None,
+         candidate_config: dict | None = None) -> tuple:
     """
     Serialize network + time-series state and push onto the active stack.
     ``template_meta``: the project's ``eh_template.json`` bytes, which a
     series edit may change (``growth_placeholders``), restored with them.
     ``profile_cutouts``: the project's cutout record
     (``weather_prefs.snapshot_cutouts``), which a profile apply changes.
+    ``candidate_config``: the solver config's finance fields
+    (``dc_candidates.config_dict``), which a gas or fuel-cell candidate edit
+    changes (DC COH 12b).
 
     Evicts oldest entries when cumulative payload size would exceed MAX_BYTES.
     Always retains at least one entry so a single-step undo is always available
@@ -126,7 +130,8 @@ def push(netcdf_bytes: bytes, user_ts_data: dict, template_meta: bytes | None = 
     """
     payload = pickle.dumps({"netcdf": netcdf_bytes, "user_ts": user_ts_data,
                             "template_meta": template_meta,
-                            "profile_cutouts": profile_cutouts})
+                            "profile_cutouts": profile_cutouts,
+                            "candidate_config": candidate_config})
     size = len(payload)
     u = _active()
     with u.lock:
@@ -196,6 +201,7 @@ def pop_entry() -> dict | None:
     data = pickle.loads(payload)
     data.setdefault("template_meta", None)
     data.setdefault("profile_cutouts", None)
+    data.setdefault("candidate_config", None)
     return data
 
 
@@ -223,6 +229,7 @@ def peek_entry() -> tuple[str, int, dict] | None:
     entry = pickle.loads(payload)
     entry.setdefault("template_meta", None)
     entry.setdefault("profile_cutouts", None)
+    entry.setdefault("candidate_config", None)
     return hashlib.sha256(payload).hexdigest(), pops, entry
 
 

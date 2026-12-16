@@ -372,9 +372,16 @@ def test_a_finance_edit_made_during_the_build_is_kept(
         client, tmp_path, monkeypatch, project_row, STAGED, "c12_race", body
     )
     state = _state(d)
+    n = _build(STAGED, body)  # built before the hook: only the update's own build races
     build = tpl.BUILDERS[STAGED]
+    calls = []
 
     def racing(*a, **k):
+        import sys
+
+        if sys._getframe(1).f_code.co_name != "_apply_candidates":
+            return build(*a, **k)  # another build of the update: no race
+        calls.append(1)
         cfg = state["solver_config"]
         state["solver_config"] = dataclasses.replace(
             cfg, finance={**cfg.finance, "analysis_years": 17}
@@ -382,9 +389,8 @@ def test_a_finance_edit_made_during_the_build_is_kept(
         return build(*a, **k)
 
     monkeypatch.setitem(tpl.BUILDERS, STAGED, racing)
-    update_dc_load(
-        d, tpl, {"ccgt_candidate": True}, _build(STAGED, body), solver_state=state
-    )
+    update_dc_load(d, tpl, {"ccgt_candidate": True}, n, solver_state=state)
+    assert calls, "the edit must land inside the update's build"
     fin = state["solver_config"].finance
     assert fin["analysis_years"] == 17
     assert any(k.startswith("ccgt_new_") for k in fin["degradation_by_asset"])
@@ -423,6 +429,169 @@ def test_a_project_priced_from_another_pack_is_refused_a_new_candidate(
     # Turning one off prices nothing: it is allowed.
     update_dc_load(d, tpl, {"scgt_candidate": None}, n, solver_state=state)
     assert not any(g.startswith("scgt_new") for g in n.generators.index)
+
+
+def test_an_undo_gives_a_users_finance_value_back_not_the_templates(
+    client, tmp_path, monkeypatch, tmp_projects_dir, project_row, session_ctx
+):
+    """GK B (100) 1: the undo step holds the config as it was, so a degradation
+    the user set on a toggled unit comes back with the unit."""
+    from services import project_registry
+    from tests.test_dc_load_update import _make
+
+    name = _make(client, tmp_path, monkeypatch, STAGED, "c12_undo_user")
+    d = project_registry.project_dir(project_row(name))
+    url = f"/api/campus-electrical/{name}/dc-load"
+    assert client.put(url, json={"ccgt_candidate": True}).status_code == 200
+    ctx = session_ctx(client)
+    import dataclasses
+
+    cfg = ctx.solver_state["solver_config"]
+    asset = next(
+        a for a in cfg.finance["degradation_by_asset"] if a.startswith("ccgt_new_")
+    )
+    deg = {**cfg.finance["degradation_by_asset"], asset: 0.123}
+    ctx.solver_state["solver_config"] = dataclasses.replace(
+        cfg, finance={**cfg.finance, "degradation_by_asset": deg}
+    )
+    on_cfg, on_marker = _cfg(ctx.solver_state), _marker(d)
+    assert client.put(url, json={"ccgt_candidate": None}).status_code == 200
+    assert (
+        asset
+        not in _cfg(session_ctx(client).solver_state)["finance"]["degradation_by_asset"]
+    )
+    assert client.post("/api/network/undo").status_code == 200
+    ctx = session_ctx(client)
+    assert any(g.startswith("ccgt_new") for g in ctx.network.generators.index)
+    got = _cfg(ctx.solver_state)
+    assert got["finance"]["degradation_by_asset"][asset] == 0.123
+    drop = lambda c: {k: v for k, v in c.items() if k != "finance_assumed"}  # noqa: E731
+    assert drop(got) == drop(on_cfg)
+    assert got["finance_assumed"] == T.finance_assumed(got["finance"])
+    assert _marker(d)["spec"] == on_marker["spec"]
+    assert _rows(_marker(d)["ledger"]) == _rows(on_marker["ledger"])
+
+
+def test_an_undo_that_cannot_write_the_marker_changes_nothing_and_keeps_its_step(
+    client, tmp_path, monkeypatch, tmp_projects_dir, project_row, session_ctx
+):
+    """GK B (100) 1: no network without the unit beside rows and finance with it."""
+    from services import project_registry
+    from services.adequacy import dc_backup
+    from services.undo_service import depth
+    from tests.test_dc_load_update import _make
+
+    name = _make(client, tmp_path, monkeypatch, STAGED, "c12_undo_fail")
+    d = project_registry.project_dir(project_row(name))
+    url = f"/api/campus-electrical/{name}/dc-load"
+    assert client.put(url, json={"ccgt_candidate": True}).status_code == 200
+    ctx = session_ctx(client)
+    gens, cfg, marker = _generators(ctx.network), _cfg(ctx.solver_state), _marker(d)
+    steps = depth()
+    real = dc_backup._write_meta
+
+    def broken(*a, **k):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(dc_backup, "_write_meta", broken)
+    r = client.post("/api/network/undo")
+    assert r.status_code == 500 and "Nothing was undone" in r.text
+    assert "disk full" not in r.text
+    ctx = session_ctx(client)
+    pd.testing.assert_frame_equal(_generators(ctx.network), gens, check_dtype=False)
+    assert _cfg(ctx.solver_state) == cfg and _marker(d) == marker
+    assert depth() == steps
+    monkeypatch.setattr(dc_backup, "_write_meta", real)
+    assert client.post("/api/network/undo").status_code == 200
+    assert not any(
+        g.startswith("ccgt_new") for g in session_ctx(client).network.generators.index
+    )
+
+
+@pytest.mark.parametrize("tid", [SINGLE, STAGED])
+def test_a_candidate_turned_on_then_off_leaves_the_solver_config_byte_equal(
+    client, tmp_path, monkeypatch, tmp_projects_dir, project_row, session_ctx, tid
+):
+    """GK B (100) 4: the saved file's bytes, not only its content, are those of
+    a default project (the save is unsorted, so key order counts)."""
+    import dataclasses
+
+    from tests.test_dc_load_update import _make
+
+    name = _make(client, tmp_path, monkeypatch, tid, "c12_bytes")
+    url = f"/api/campus-electrical/{name}/dc-load"
+
+    def dumped():
+        cfg = session_ctx(client).solver_state["solver_config"]
+        return json.dumps(dataclasses.asdict(cfg), indent=2)
+
+    before = dumped()
+    for patch in (
+        {"ccgt_candidate": True, "fuel_cell_candidate": "pem"},
+        {"ccgt_candidate": None, "fuel_cell_candidate": None},
+    ):
+        assert client.put(url, json=patch).status_code == 200
+    import difflib
+
+    after = dumped()
+    assert after == before, "\n".join(
+        list(
+            difflib.unified_diff(
+                before.splitlines(), after.splitlines(), lineterm="", n=2
+            )
+        )[:30]
+    )
+
+
+@pytest.mark.parametrize("case", ["deleted", "overridden", "no_provenance", "mixed"])
+def test_a_pack_the_project_does_not_name_once_is_refused_in_words(
+    client, tmp_path, monkeypatch, tmp_projects_dir, project_row, session_ctx, case
+):
+    """GK B (100) 3: no silent fallback to the current pack. A project whose
+    priced genset is gone, fully overridden, has no provenance, or names two
+    packs is refused with ``dc_candidate_pack``; its view reads unusable."""
+    from services.dc_candidates import pack_view
+    from services.dc_load_update import DcLoadUpdateError, update_dc_load
+
+    d, tpl = _project(
+        client, tmp_path, monkeypatch, project_row, SINGLE, f"c12_{case}", {}
+    )
+    n, state = _build(SINGLE, {}), _state(d)
+    gens = n.meta["asset_params"]["Generator"]
+    if case == "deleted":
+        for name in [g for g in gens if g.startswith("genset_new")]:
+            del gens[name]
+    elif case == "overridden":
+        for name in [g for g in gens if g.startswith("genset_new")]:
+            for rec in gens[name].values():
+                rec["source"] = "user"
+    elif case == "no_provenance":
+        n.meta.pop("asset_params")
+    else:
+        recs = list(gens["genset_new"].values())
+        recs[0]["source"] = str(recs[0]["source"]).replace(
+            tpl.TEMPLATE_PACK_VERSION, "2026-10-05"
+        )
+        recs[-1]["source"] = str(recs[-1]["source"]).replace(
+            tpl.TEMPLATE_PACK_VERSION, "2026-11-01"
+        )
+    before = _generators(n)
+    with pytest.raises(DcLoadUpdateError) as exc:
+        update_dc_load(d, tpl, {"ccgt_candidate": True}, n, solver_state=state)
+    assert exc.value.kind == "dc_candidate_pack"
+    assert str(exc.value).startswith("Combined-cycle gas turbine (CCGT): ")
+    view = pack_view(n, tpl)
+    assert view["usable"] is False and view["project"] is None
+    assert view["reason"] and view["reason"] in str(exc.value)
+    pd.testing.assert_frame_equal(_generators(n), before)
+
+
+def test_a_project_that_is_not_open_reads_as_not_usable():
+    from services.dc_candidates import pack_view
+
+    view = pack_view(None, T)
+    assert view["usable"] is False
+    assert view["reason"] == "Open the project to change its candidates."
 
 
 def test_the_put_route_refuses_a_failed_write_in_words_after_a_full_rollback(

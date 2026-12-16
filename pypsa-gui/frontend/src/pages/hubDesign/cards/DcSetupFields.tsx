@@ -3,7 +3,7 @@
  *  (`DcBackupArchFields`). Each saves through `PUT .../dc-load`, which checks
  *  the merged spec as the create form does; a refusal names the field and
  *  nothing changes. Shown only on a project created with a `dc_load`. */
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { campusApi, errorText, type CoolingPlantSpec, type DcArchitecture, type DcBackupMode, type DcCandidateUnit, type DcFuelCellKind, type DcLoadPatch } from '../../../api/campusElectrical'
 import { resultsApi } from '../../../api/simulation'
@@ -95,6 +95,8 @@ export function useSaveDcLoad(project: string) {
   const qc = useQueryClient()
   const [refusal, setRefusal] = useState<string | null>(null)
   const [edited, setEdited] = useState<DcLoadPatch | null>(null)
+  // Another project's refusal never shows on this one.
+  useEffect(() => { setRefusal(null); setEdited(null) }, [project])
   const save = useMutation({
     mutationFn: (patch: DcLoadPatch) => campusApi.setDcLoad(project, patch),
     onMutate: () => { setRefusal(null); setEdited(null) },
@@ -162,9 +164,10 @@ export const CANDIDATES_LINE = 'A candidate is a unit the optimisation may build
  *  opens with the row label. */
 export function DcCandidateFields() {
   const project = useUIStore(s => s.currentProject)
-  const { data } = useDcLoadInputs(project)
+  const { data, isLoading, isError, refetch } = useDcLoadInputs(project)
   const { save, refusal } = useSaveDcLoad(project ?? '')
   const [last, setLast] = useState<DcCandidateUnit>('ccgt')
+  useEffect(() => { setLast('ccgt') }, [project])
   const readOnly = useUIStore(s => s.readOnly)
   const candidates = data?.candidates
   // A project priced from another defaults pack can only refuse a candidate: the block says why, once.
@@ -172,7 +175,17 @@ export function DcCandidateFields() {
   // A refusal without a field (a running study, a busy or failed write) still opens with the row label.
   const labels = Object.values(DC_CANDIDATE_LABEL) as string[]
   const said = refusal && !labels.some(l => refusal.startsWith(`${l}: `)) ? `${DC_CANDIDATE_LABEL[last]}: ${refusal}` : refusal
-  if (!project || !candidates) return null
+  if (!project) return null
+  if (isLoading) return <p role="status" data-testid="dc-candidate-loading" className="text-xs text-muted">Loading the candidates…</p>
+  if (isError) {
+    return (
+      <div role="alert" data-testid="dc-candidate-load-error" className="flex items-center gap-2 text-xs text-red-600">
+        <span>The candidates could not be loaded.</span>
+        <button type="button" className="underline" onClick={() => void refetch()}>Retry</button>
+      </div>
+    )
+  }
+  if (!candidates) return null
   const off = readOnly || save.isPending || !!blocked
   const sourceLine = (unit: DcCandidateUnit) => {
     const { text, illustrative } = candidates[unit].cost_source
