@@ -84,7 +84,7 @@ function TemplateDialog({ built, onClose, onUse }: {
               <div>{draftTypeWords(String(d.type))}</div>
               {draftNeeds(d).map(field => (
                 <label key={field} className="flex items-center gap-2">
-                  <span className="w-48">{draftFieldWords(field)}</span>
+                  <span className="w-48">{draftFieldWords(String(d.type), field)}</span>
                   <input type="number" min={0} step="any" className={input}
                          value={values[String(d.id)]?.[field] ?? ''}
                          onChange={e => {

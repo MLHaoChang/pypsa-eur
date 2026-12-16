@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { draftFieldWords, draftTypeWords, templateNote } from './templateNotes'
+import { CONTRACT_FIELDS } from '../results/investment/contractModel'
+import { currencyLabel, TYPE_WORDS } from '../results/investment/contractWords'
 
 describe('template notes', () => {
   it('words each note by its full code, never showing the code', () => {
@@ -10,14 +12,22 @@ describe('template notes', () => {
     expect(templateNote('site_keeps_stores_eaas_cannot_name:tank,tank2'))
       .toBe('The site keeps tank, tank2: an energy-as-a-service contract cannot name a store.')
     expect(templateNote('split_from_template:bill'))
-      .toBe('The template splits energy bill (all items) itself; check it on the board.')
+      .toBe('The template splits energy bill (all items) itself: check it on the board.')
     expect(templateNote('draft_needs:ppa_draft:price')).toBeNull()   // asked in the draft list
     expect(templateNote('brand_new_code:x')).not.toMatch(/brand_new_code|_/)
   })
 
   it('words the draft contracts and their unpriced fields', () => {
-    expect(draftTypeWords('eaas')).toBe('Energy-as-a-service contract')
-    expect(draftFieldWords('fee_eur_per_year')).toBe('Service fee (EUR/yr)')
-    expect(draftFieldWords('price')).toBe('Price (EUR/MWh)')
+    // 7b's words for the same contract (UX: one contract, one name and unit form).
+    expect(draftTypeWords('eaas')).toBe(TYPE_WORDS.eaas)
+    expect(draftTypeWords('ppa')).toBe('PPA')
+    expect(draftFieldWords('eaas', 'fee_eur_per_year')).toBe('fee (€ per year)')
+    expect(draftFieldWords('ppa', 'price')).toBe('price (€ per MWh)')
+    for (const [type, field] of [['ppa', 'price'], ['lease', 'annual_payment'],
+      ['eaas', 'fee_eur_per_year'], ['dr', 'availability_eur_per_mw_year'],
+      ['dr', 'activation_eur_per_mwh'], ['dr', 'contracted_mw']]) {
+      const label = CONTRACT_FIELDS[type as keyof typeof CONTRACT_FIELDS].find(f => f.key === field)!.label
+      expect(draftFieldWords(type, field)).toBe(currencyLabel(label, 'EUR'))
+    }
   })
 })

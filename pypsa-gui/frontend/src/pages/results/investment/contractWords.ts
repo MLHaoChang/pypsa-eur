@@ -2,7 +2,12 @@
 // the list, the editors and anything that later says the same thing (the chat,
 // the workbook) read one place (UX rule ah). No ids or enums reach the page.
 import type { ContractType } from './contractModel'
+import { SYMBOL } from '../../../utils/money'
 import type { DispatchRefusal } from './ppaDispatch'
+
+/** "price (per MWh)" in the project's currency: "price (€ per MWh)". */
+export const currencyLabel = (label: string, currency: string): string =>
+  label.replace(/\((per [^)]+)\)/, `(${SYMBOL[currency] ?? currency} $1)`)
 
 /** Each contract type, as the list, the "Add a contract" select and section 7's summary name it. */
 export const TYPE_WORDS: Record<ContractType, string> = {

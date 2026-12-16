@@ -3,6 +3,8 @@
 // keyed by its full code (`services.commercial.value_flow_templates` and
 // `participants.carry_splits`); the code itself never shows.
 import { streamLabel } from './splitsModel'
+import { CONTRACT_FIELDS } from '../results/investment/contractModel'
+import { currencyLabel, TYPE_WORDS, UNKNOWN_TYPE } from '../results/investment/contractWords'
 
 const list = (csv: string) => csv.split(',').join(', ')
 
@@ -38,7 +40,7 @@ const NOTE_WORDS: Record<string, (a: string[]) => string> = {
   split_dropped: a =>
     `The saved split of ${streamLabel(a.join(':')).toLowerCase()} was dropped: one of its parties is gone.`,
   split_from_template: a =>
-    `The template splits ${streamLabel(a.join(':')).toLowerCase()} itself; check it on the board.`,
+    `The template splits ${streamLabel(a.join(':')).toLowerCase()} itself: check it on the board.`,
 }
 
 /** A note's words; `null` for a note the dialog says another way (a draft's
@@ -50,22 +52,14 @@ export function templateNote(note: string): string | null {
   return words ? words(args) : 'The template left a note this view cannot word yet.'
 }
 
-export const DRAFT_TYPE_WORDS: Record<string, string> = {
-  ppa: 'Power purchase agreement',
-  lease: 'Lease',
-  dr: 'Demand response contract',
-  eaas: 'Energy-as-a-service contract',
-}
+/** A draft's type, as 7b's contract list names it (one contract, one name). */
+export const draftTypeWords = (type: string) =>
+  (TYPE_WORDS as Record<string, string>)[type] ?? UNKNOWN_TYPE
 
-export const DRAFT_FIELD_WORDS: Record<string, string> = {
-  price: 'Price (EUR/MWh)',
-  annual_payment: 'Annual payment (EUR/yr)',
-  fee_eur_per_year: 'Service fee (EUR/yr)',
-  fee_eur_per_mwh: 'Service fee (EUR/MWh)',
-  availability_eur_per_mw_year: 'Availability payment (EUR/MW/yr)',
-  activation_eur_per_mwh: 'Activation payment (EUR/MWh)',
-  contracted_mw: 'Contracted capacity (MW)',
+/** A draft's unpriced field, as 7b's editor labels it: its unit in euros, as the
+ *  drafts' fields are (`fee_eur_per_year`). */
+export function draftFieldWords(type: string, field: string): string {
+  const spec = (CONTRACT_FIELDS as Record<string, { key: string, label: string }[]>)[type]
+    ?.find(f => f.key === field)
+  return spec ? currencyLabel(spec.label, 'EUR') : field.replace(/_/g, ' ')
 }
-
-export const draftTypeWords = (type: string) => DRAFT_TYPE_WORDS[type] ?? 'Contract'
-export const draftFieldWords = (field: string) => DRAFT_FIELD_WORDS[field] ?? field.replace(/_/g, ' ')
