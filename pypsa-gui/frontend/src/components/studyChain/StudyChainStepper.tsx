@@ -54,15 +54,41 @@ export function becauseWords(code: string, label: (stage: string) => string): st
   if (code.startsWith('ledger:')) return 'an assumption it read has changed'
   if (code.startsWith('basis:')) return 'a study-basis criterion it judged has changed'
   const m = /^upstream:([^:]+):(.+)$/.exec(code)
-  if (m) return m[2] === 'changed' ? `${label(m[1])} was run again` : `${label(m[1])} is not up to date`
+  if (m) return m[2] === 'changed' ? `${label(m[1])} ran again` : `${label(m[1])} is not up to date`
   return 'an input it read has changed'
 }
 
-function outOfDateSentence(row: StageRow, label: (s: string) => string): string {
-  const reasons = [...new Set(row.stale_because.map(c => becauseWords(c, label)))]
-  if (reasons.length === 0) return 'Out of date.'
-  const [last, ...rest] = [...reasons].reverse()
-  return `Out of date: ${rest.length ? `${rest.reverse().join(', ')} and ${last}` : last}.`
+/** An upstream code that names a stage still out of date (not one that was merely run again). */
+function waitingOn(code: string): string | null {
+  const m = /^upstream:([^:]+):(.+)$/.exec(code)
+  return m && m[2] !== 'changed' ? m[1] : null
+}
+
+/** The cause line and, when upstream stages are out of date, the "Waiting on" line. */
+export function outOfDateLines(row: StageRow, label: (s: string) => string): string[] {
+  const causes = [...new Set(row.stale_because.filter(c => waitingOn(c) === null).map(c => becauseWords(c, label)))]
+  const waiting = [...new Set(row.stale_because.map(waitingOn).filter((x): x is string => x !== null).map(label))]
+  const lines: string[] = causes.length === 0 ? ['Out of date.']
+    : causes.map((c, i) => i === 0 ? `Out of date: ${c}.` : `${c[0].toUpperCase()}${c.slice(1)}.`)
+  if (waiting.length) lines.push(`Waiting on: ${waiting.join(', ')}.`)
+  return lines
+}
+
+/** The reasons the backend writes for a failed attempt, in words. */
+export const FAILED_REASON_WORDS: Record<string, string> = {
+  'stopped': 'the run was stopped',
+  'internal error': 'the run hit an internal error',
+  'solver error': 'the solver reported an error',
+  'no data': 'there was no data to run on',
+}
+
+/** A failed attempt's reason as a sentence; a phrase the backend wrote stays, a bare code never shows. */
+export function failedWords(reason: string): string {
+  const r = reason.trim()
+  const known = FAILED_REASON_WORDS[r.toLowerCase()]
+  if (known) return `Failed: ${known}.`
+  if (/\s/.test(r) && !/[_:]/.test(r)) return `Failed: ${r}${/[.!?]$/.test(r) ? '' : '.'}`
+  return 'Failed: the run did not finish.'
 }
 
 function StagePill({ row }: { row: StageRow }) {
@@ -78,13 +104,12 @@ function StagePill({ row }: { row: StageRow }) {
 }
 
 /** The sentence under a stage that is out of date, failed or unreadable. */
-function stageNote(row: StageRow, label: (s: string) => string): string | null {
-  if (row.status === 'out_of_date') return outOfDateSentence(row, label)
+function stageNote(row: StageRow, label: (s: string) => string): string[] | null {
+  if (row.status === 'out_of_date') return outOfDateLines(row, label)
   if (row.status === 'failed' && row.attempt?.reason) {
-    const r = row.attempt.reason.trim()
-    return `Failed: ${r}${/[.!?]$/.test(r) ? '' : '.'}`
+    return [failedWords(row.attempt.reason)]
   }
-  if (row.status === 'unreadable') return UNREADABLE_SENTENCE
+  if (row.status === 'unreadable') return [UNREADABLE_SENTENCE]
   return null
 }
 
@@ -121,7 +146,7 @@ export default function StudyChainStepper() {
                 <StagePill row={row} />
               </span>
               {note && (
-                <span className="basis-full pl-6 text-[11px] text-muted" data-testid={`stage-${row.stage}-why`}>{note}</span>
+                <span className="basis-full pl-6 text-[11px] text-muted" data-testid={`stage-${row.stage}-why`}>{note.map(l => <span key={l} className="block">{l}</span>)}</span>
               )}
               {row.status === 'done' && view && (view.tab !== CONTROL_CHAPTER || controlInScope) && (
                 <button type="button" data-testid={`stage-${row.stage}-link`}
