@@ -1430,7 +1430,7 @@ def run_turn(
             yield "session_done", {"reason": "turn_already_in_flight"}
             return
         session._turn_in_flight = True
-        session._undo_snapshotted = []
+        session.reset_turn_undo()
 
     _metric_incr("turns")
     _t_start = time.monotonic()
@@ -1750,7 +1750,7 @@ def run_turn(
             _metric_record_duration(time.monotonic() - _t_start)
             with session._lock:
                 session._turn_in_flight = False
-                session._undo_snapshotted = []
+                session.reset_turn_undo()
                 if session.assurance_turn is not None and session.assurance_context:
                     approved = session.assurance_turn.approved
                     if (
@@ -3014,8 +3014,12 @@ def _snapshot_for_turn_undo(session: ChatSession, tool_name: str) -> tuple | Non
         stack = PyPSAService.get_active_context().undo
     except Exception:  # noqa: BLE001 — never block a tool on undo machinery
         return
-    if any(stack is done for done in session._undo_snapshotted):
-        return
+    with session._undo_lock:
+        if any(stack is done for done in session._undo_snapshotted):
+            # This call relies on the step already there (AA 49 item 5).
+            if not any(stack is r for r in session._undo_relied):
+                session._undo_relied.append(stack)
+            return
     # Not while a live-network study runs. Every captured tool is refused then
     # (the study gate, or the swap refusal for an import or a re-cluster), and
     # the HTTP middleware returns that refusal BEFORE it snapshots. Snapshotting
@@ -3037,7 +3041,9 @@ def _snapshot_for_turn_undo(session: ChatSession, tool_name: str) -> tuple | Non
     from services.network_undo import push_undo_snapshot
 
     token = push_undo_snapshot()  # logs and swallows its own failures
-    session._undo_snapshotted.append(stack)
+    with session._undo_lock:
+        session._undo_snapshotted.append(stack)
+        _remove_by_identity(session._undo_relied, stack)  # a fresh step
     return token  # AA 39 (b): the write gate drops this step on a rollback
 
 
@@ -3051,9 +3057,15 @@ def _forget_turn_undo(session: ChatSession) -> None:
         stack = PyPSAService.get_active_context().undo
     except Exception:  # noqa: BLE001
         return
-    session._undo_snapshotted = [
-        done for done in session._undo_snapshotted if done is not stack
-    ]
+    with session._undo_lock:
+        _remove_by_identity(session._undo_snapshotted, stack)
+        _remove_by_identity(session._undo_relied, stack)
+
+
+def _remove_by_identity(items: list, target) -> None:
+    """Drop `target` from `items` in place, by identity (the caller holds
+    `session._undo_lock`)."""
+    items[:] = [item for item in items if item is not target]
 
 
 def _late_write_reader(note: dict, ctx: contextvars.Context):

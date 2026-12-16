@@ -3,7 +3,7 @@
 
 # Write gate: the checked-turn path and the change log
 
-Status: needs-triage
+Status: ready-for-agent
 Model: Opus
 Review: GK B
 Blocked by: AA 39 (b) (`harness/write_gate.py`)
@@ -25,3 +25,13 @@ GK B's review of #2256 (OK @c3d61f2d) named three more, none blocking:
 5. **Undo flag race on the late path.** `_drop_undo_step` sets `session._undo_snapshotted` from the worker thread, which can race the dispatch thread on the late path. The worst case is one extra undo push.
 
 ## Comments
+
+- Coordinator triage (from the AA 39 session): Size M, Opus, GK B, plan first, two PRs.
+  PR 1: the change log (item 2) defers its entry to the gate's commit inside
+  `change_log_service.log` (immediate when no gate is active); the gate pins the
+  handler to its ctx and re-checks the active ctx before the commit (item 3);
+  `chat_state` joins the rollback fingerprint (item 4); the undo-flag race (item 5)
+  is fixed under a per-session undo lock. PR 2: the checked-turn
+  `update_component` path (item 1, `harness/effects.py` `execute`,
+  `harness/loop.py` `invoke_handler`).
+
