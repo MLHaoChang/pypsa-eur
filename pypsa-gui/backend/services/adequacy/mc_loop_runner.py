@@ -222,6 +222,11 @@ def start_mc(
         # RAM-input basis, so an edit after this reads the run stale.
         inputs, common_cause_block, ram_inputs_basis = _common_cause(
             n, inputs, project_dir)
+        # DC chain 72 PR 2a: and its maintenance windows, from the same hold
+        # (the frozen basis): each on a fleet unit is that unit's planned
+        # outage; their bytes join the basis only when the file is there.
+        inputs, maintenance_block, ram_inputs_basis = _maintenance(
+            n, inputs, project_dir, ram_inputs_basis)
         # Phase 12d: computed HERE, from the network, under the lock — the
         # worker never touches `n` (plan A9), and the must-take half of the
         # disclosure is not in the fleet (shipped-code review, finding 1).
@@ -361,9 +366,9 @@ def start_mc(
                     "metrics": metrics,
                     # Walkthrough 01/08: the goal this run is judged against
                     # (the ONE LOLE-vs-goal rule) and the draws it may take.
-                    "goal": _with_common_cause(
+                    "goal": _with_maintenance(_with_common_cause(
                         _goal_block(metrics, mc_goal["target_lole_h"], target_horizon),
-                        common_cause_block),
+                        common_cause_block), maintenance_block),
                     "draws": {"first_batch": draws, "max": MAX_DRAWS,
                               "cov_target": cov_target},
                     "elcc": rows,
@@ -425,6 +430,8 @@ def start_mc(
                     ],
                     "ram_note": RAM_NOTE,
                     "common_cause": common_cause_block,
+                    **({"maintenance": maintenance_block}
+                       if maintenance_block["summary"] else {}),
                 })
         except Exception as exc:                              # noqa: BLE001
             write_if_current(study_ctx, KEY, record, status="failed",
@@ -450,6 +457,42 @@ def _with_common_cause(goal: dict | None, block: dict) -> dict | None:
     if goal is None or not block["summary"]:
         return goal
     return {**goal, "common_cause_modelled": block["summary"]}
+
+
+def _with_maintenance(goal: dict | None, block: dict) -> dict | None:
+    """The goal block with "k of w maintenance windows modelled" when
+    windows are stored: a verdict never reads as covering a window it left
+    out. No windows: the goal as it was."""
+    if goal is None or not block["summary"]:
+        return goal
+    return {**goal, "maintenance_modelled": block["summary"]}
+
+
+def _maintenance(n, inputs, project_dir, basis) -> tuple:
+    """``(inputs, block, basis)``: the fleet with the project's maintenance
+    windows as planned outages (``ram_inputs.apply_windows_to_fleet``), the
+    result's block, and ``basis`` with the windows file's digest when there
+    is one (else ``basis`` as given, byte-identical; GK A (55) M4). A file
+    that cannot be read, or a window the network refuses, is its kind's
+    409/422: never a run without the windows."""
+    from services.adequacy.maintenance import MaintenanceError
+    from services.adequacy.ram_inputs import (
+        MW_FILE, RamInputError, apply_windows_to_fleet, load_windows)
+
+    if not project_dir:
+        return inputs, {"applied": [], "not_in_fleet": [], "summary": ""}, basis
+    try:
+        stored = load_windows(project_dir)
+        inputs, block = apply_windows_to_fleet(
+            inputs, stored.windows, n.snapshots, _diagram_names(n))
+    except RamInputError as exc:
+        raise HTTPException(exc.status, exc.detail()) from exc
+    except MaintenanceError as exc:
+        raise HTTPException(
+            422, {"error_kind": exc.kind, "message": str(exc)}) from exc
+    if stored.digest:
+        basis = {**basis, MW_FILE: stored.digest}
+    return inputs, block, basis
 
 
 def _common_cause(n, inputs, project_dir) -> tuple:

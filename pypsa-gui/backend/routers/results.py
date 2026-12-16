@@ -1275,7 +1275,8 @@ def _ram_project_dir():
 
 
 def _ram_error(exc) -> HTTPException:
-    """A ``RamInputError`` or a ``CommonCauseError`` as its literal kind."""
+    """A ``RamInputError``, ``CommonCauseError`` or ``MaintenanceError`` as
+    its literal kind."""
     from services.adequacy.ram_inputs import RamInputError
 
     if isinstance(exc, RamInputError):
@@ -1289,15 +1290,18 @@ def _fmeca_payload() -> dict:
     # scales the load frame in place for its duration.
     from services.adequacy.common_cause import CommonCauseError
     from services.adequacy.fmea_sweep_runner import FmecaRefusal, build_fmeca_payload
-    from services.adequacy.ram_inputs import RamInputError, load_groups
+    from services.adequacy.maintenance import MaintenanceError
+    from services.adequacy.ram_inputs import RamInputError, load_groups, load_windows
     from services.network_read import ctx_read
 
-    # DC chain 72: the project's common-cause groups feed every row. A file
-    # that cannot be read, or a group the network no longer admits, is its
-    # own 422/409 kind, never dropped.
+    # DC chain 72: the project's common-cause groups feed every row, and its
+    # maintenance windows the calendar block. A file that cannot be read, or
+    # a group or window the network no longer admits, is its own 422/409
+    # kind, never dropped.
     project_dir = _ram_project_dir()
     try:
         groups = load_groups(project_dir).groups if project_dir else ()
+        windows = load_windows(project_dir).windows if project_dir else ()
     except RamInputError as exc:
         raise _ram_error(exc) from exc
 
@@ -1305,12 +1309,12 @@ def _fmeca_payload() -> dict:
         with PyPSAService.get_lock():
             return build_fmeca_payload(n, _state.get("solver_config"),
                                        sweep_record=_state.get("fmea_sweep"),
-                                       groups=groups)
+                                       groups=groups, windows=windows)
     try:
         return ctx_read(PyPSAService.get_active_context(), read)
     except FmecaRefusal as exc:
         raise HTTPException(422, str(exc)) from exc
-    except CommonCauseError as exc:
+    except (CommonCauseError, MaintenanceError) as exc:
         raise _ram_error(exc) from exc
 
 
@@ -1410,6 +1414,136 @@ def put_common_cause(body: CommonCausePut):
     except (RamInputError, common_cause.CommonCauseError) as exc:
         raise _ram_error(exc) from exc
     return {"version": stored.version, "groups": group_dicts(stored.groups)}
+
+
+class MaintenancePut(BaseModel):
+    """``PUT /fmeca/maintenance``: the version the edit was made against,
+    the whole list of windows, and whether it replaces a file that cannot be
+    read. The store judges every field, so a wrong type is its literal kind."""
+
+    model_config = ConfigDict(extra="forbid")
+    expected_version: Any = None
+    windows: Any = None
+    replace_unreadable: Any = False
+
+
+@results_router.get("/fmeca/maintenance")
+def get_maintenance():
+    """The project's maintenance windows for the Expert editor: ``{version,
+    windows, unknown_components, candidates, max_windows,
+    max_per_component, horizon_h, hours_of, saved}``. Hours are whole hours
+    ``[start_h, end_h)`` of a 365-day year (``hours_of``), every modelled
+    year. 409/422 with its kind for a saved file it cannot read; 422
+    ``mw_no_diagram`` when the network has no RBD."""
+    from services.adequacy import rbd
+    from services.adequacy.ram_inputs import (
+        MAX_PER_COMPONENT,
+        MAX_WINDOWS,
+        YEAR_H,
+        RamInputError,
+        load_windows,
+        member_candidates,
+        window_dicts,
+    )
+    from services.network_read import ctx_read
+
+    project_dir = _ram_project_dir()
+    try:
+        stored = load_windows(project_dir) if project_dir else None
+    except RamInputError as exc:
+        raise _ram_error(exc) from exc
+
+    def read(n):
+        with PyPSAService.get_lock():
+            return member_candidates(rbd.template_rbd(n))
+
+    try:
+        candidates = ctx_read(PyPSAService.get_active_context(), read)
+    except ValueError as exc:
+        raise HTTPException(
+            422, {"error_kind": "mw_no_diagram", "message": str(exc)}
+        ) from exc
+    known = {c["name"] for c in candidates}
+    windows = stored.windows if stored else ()
+    return {
+        "version": stored.version if stored else 0,
+        "windows": window_dicts(windows),
+        # A component renamed or deleted since the save: the editor names
+        # it, and the FMECA and the MC refuse until it is fixed.
+        "unknown_components": sorted(
+            {w.component for w in windows if w.component not in known}
+        ),
+        "candidates": candidates,
+        "max_windows": MAX_WINDOWS,
+        "max_per_component": MAX_PER_COMPONENT,
+        "horizon_h": YEAR_H,
+        "hours_of": "a 365-day year from 1 January 00:00; 29 February reads as 28 February",
+        "saved": project_dir is not None,
+    }
+
+
+@results_router.put("/fmeca/maintenance")
+def put_maintenance(body: MaintenancePut):
+    """Replace the project's maintenance windows. 409 ``mw_version_changed``
+    (with ``current_version``) when they changed since ``expected_version``;
+    422 with a literal kind for a window the shape check or the engine
+    (``maintenance.calendar_availability`` with the stored groups, against
+    the open network) refuses. A window naming a component no longer in the
+    network is refused (``mw_component_not_in_diagram``): the same PUT
+    without it saves the rest. 409 ``mw_writes_closed`` while saving is
+    closed (DC chain 72 PR 2a)."""
+    from services.adequacy import common_cause, maintenance, rbd
+    from services.adequacy.ram_inputs import (
+        YEAR_H,
+        RamInputError,
+        load_groups,
+        missing_components,
+        save_windows,
+        window_dicts,
+        windows_map,
+    )
+    from services.network_read import ctx_read
+
+    project_dir = _ram_project_dir()
+    if project_dir is None:
+        raise HTTPException(409, {
+            "error_kind": "mw_no_project_folder",
+            "message": "Save the project first: its maintenance windows are kept with it.",
+        })
+
+    def check(windows):
+        groups = load_groups(project_dir).groups
+
+        def read(n):
+            with PyPSAService.get_lock():
+                try:
+                    model = rbd.template_rbd(n)
+                except ValueError as exc:
+                    raise RamInputError("mw_no_diagram", str(exc)) from exc
+                try:
+                    known = {c.name for c in rbd.components(model.root)}
+                    missing_components(windows, known)
+                    maintenance.calendar_availability(
+                        model, windows_map(windows), groups, hours=YEAR_H, support={}
+                    )
+                except (maintenance.MaintenanceError, common_cause.CommonCauseError):
+                    # Both are ValueErrors with their own kind: pass them on
+                    # before the catch-all below renames them.
+                    raise
+                except ValueError as exc:
+                    # rbd.validate: the network's own diagram data is bad,
+                    # never a 500 (GK B (99) 1b (a)).
+                    raise RamInputError("mw_diagram_invalid", str(exc)) from exc
+
+        ctx_read(PyPSAService.get_active_context(), read)
+
+    try:
+        stored = save_windows(project_dir, body.expected_version, body.windows, check,
+                              replace_unreadable=body.replace_unreadable)
+    except (RamInputError, common_cause.CommonCauseError,
+            maintenance.MaintenanceError) as exc:
+        raise _ram_error(exc) from exc
+    return {"version": stored.version, "windows": window_dicts(stored.windows)}
 
 
 @results_router.get("/fmeca")

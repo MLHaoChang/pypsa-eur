@@ -50,7 +50,13 @@ from services.adequacy.metrics import HOURS_PER_YEAR
 
 
 class MaintenanceError(ValueError):
-    """Windows or placements the module refuses, naming the component."""
+    """Windows or placements the module refuses, naming the component.
+    ``kind`` is the literal ``error_kind`` a route answers with (DC chain 72
+    PR 2a, GK A (55) E1); the message is ``str(exc)``."""
+
+    def __init__(self, kind: str, message: str):
+        super().__init__(message)
+        self.kind = kind
 
 
 def _whole(x) -> bool:
@@ -85,34 +91,43 @@ def _masks(root, windows: Mapping, hours: int, refused: Mapping, support) -> dic
     comps = {c.name for c in rbd.components(root)}
     if not isinstance(support, Mapping):
         raise MaintenanceError(
+            "mw_support_invalid",
             "support must be the ram.Support map by component; pass {} to "
-            "assert that no component has planned hours per year"
+            "assert that no component has planned hours per year",
         )
     out = {}
     for name, spans in windows.items():
         if name in refused:
-            raise MaintenanceError(f"maintenance of {name}: {name} {refused[name]}")
+            raise MaintenanceError(
+                "mw_component_refused", f"maintenance of {name}: {name} {refused[name]}"
+            )
         if name not in comps:
-            raise MaintenanceError(f"maintenance window for {name}, not in the diagram")
+            raise MaintenanceError(
+                "mw_component_not_in_diagram",
+                f"maintenance window for {name}, not in the diagram",
+            )
         s = support.get(name)
         if s is not None and s.planned_hours_per_year > 0.0:
             raise MaintenanceError(
+                "mw_support_both",
                 f"maintenance of {name}: it has dated windows AND "
                 f"{s.planned_hours_per_year} h/yr planned maintenance in its "
-                "RAM support; give one, not both"
+                "RAM support; give one, not both",
             )
         mask = np.zeros(hours, dtype=bool)
         for start, end in spans:
             if not (_whole(start) and _whole(end) and 0 <= start < end <= hours):
                 raise MaintenanceError(
+                    "mw_window_invalid",
                     f"maintenance of {name}: window ({start}, {end}) must be "
                     f"whole hours with 0 <= start < end <= {hours}; a window "
-                    "across the year end is two windows"
+                    "across the year end is two windows",
                 )
             if mask[start:end].any():
                 raise MaintenanceError(
+                    "mw_window_overlap",
                     f"maintenance of {name}: window ({start}, {end}) overlaps "
-                    "another of its windows"
+                    "another of its windows",
                 )
             mask[start:end] = True
         out[name] = mask
@@ -134,7 +149,9 @@ def _hours(hours) -> int:
         isinstance(hours, (float, np.floating)) and float(hours).is_integer()
     )
     if not ok or hours < 1:
-        raise MaintenanceError(f"horizon {hours} h must be a positive whole number")
+        raise MaintenanceError(
+            "mw_horizon_invalid", f"horizon {hours} h must be a positive whole number"
+        )
     return int(hours)
 
 
@@ -149,9 +166,10 @@ def _calendar(b, windows, groups, hours, support) -> _Calendar:
         hidden = sorted(red[m] & standby.keys())
         if hidden:
             raise MaintenanceError(
+                "mw_redundant_standby",
                 f"maintenance of {m}: its redundant set holds standby block "
                 f"members {hidden}, whose outages the overlap count cannot "
-                "read yet"
+                "read yet",
             )
     return _Calendar(tree, events, masks, red, hours)
 
@@ -294,19 +312,29 @@ def place_maintenance(
     )
     stress = np.asarray(stress, dtype=float)
     if stress.ndim != 1 or not stress.size or not np.isfinite(stress).all():
-        raise MaintenanceError("stress must be a finite, non-empty hourly series")
+        raise MaintenanceError(
+            "mw_stress_invalid", "stress must be a finite, non-empty hourly series"
+        )
     if not _whole(step_h) or step_h < 1:
-        raise MaintenanceError(f"step {step_h} h must be a positive whole number")
+        raise MaintenanceError(
+            "mw_step_invalid", f"step {step_h} h must be a positive whole number"
+        )
     hours = stress.size
     for name, d in durations_h.items():  # all checked before the sort reads d
         if name in refused:
-            raise MaintenanceError(f"maintenance of {name}: {name} {refused[name]}")
+            raise MaintenanceError(
+                "mw_component_refused", f"maintenance of {name}: {name} {refused[name]}"
+            )
         if name not in red:
-            raise MaintenanceError(f"maintenance of {name}: not in the diagram")
+            raise MaintenanceError(
+                "mw_component_not_in_diagram",
+                f"maintenance of {name}: not in the diagram",
+            )
         if not _whole(d) or not 0 < d <= hours:
             raise MaintenanceError(
+                "mw_duration_invalid",
                 f"maintenance of {name}: duration {d} h must be whole hours "
-                f"in 1..{hours}"
+                f"in 1..{hours}",
             )
     csum = np.concatenate(([0.0], np.cumsum(stress)))
     placed: dict = {}
@@ -326,8 +354,9 @@ def place_maintenance(
                 best = (cost, start, end)
         if best is None:
             raise MaintenanceError(
+                "mw_placement_impossible",
                 f"maintenance of {name}: no {d} h window clear of "
-                f"{sorted(o for o in rivals if o in placed)}"
+                f"{sorted(o for o in rivals if o in placed)}",
             )
         placed[name] = (best[1], best[2])
     return placed

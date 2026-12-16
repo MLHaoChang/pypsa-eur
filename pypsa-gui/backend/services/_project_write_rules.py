@@ -330,6 +330,7 @@ POST   /api/results/eh_study/abort  write active
 POST   /api/results/fmea_sweep  write active
 POST   /api/results/fmea_sweep/abort  write active
 PUT    /api/results/fmeca/common_cause  write active
+PUT    /api/results/fmeca/maintenance  write active
 POST   /api/results/frontier  write active
 POST   /api/results/frontier/abort  write active
 POST   /api/results/front  write active

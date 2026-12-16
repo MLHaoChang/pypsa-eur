@@ -1,0 +1,32 @@
+{
+ "entries": [
+  {
+   "id": "maintenance_windows",
+   "title": "Maintenance windows",
+   "disposition": "manual",
+   "reason": "Chat does not edit maintenance windows (DC72-POINTER-1). Their editor sits in Results › Reliability › Stress & FMEA beside the common-cause groups (Expert), from DC chain 72 PR 2c.",
+   "page": "Results › Reliability › Stress & FMEA",
+   "panel": "results",
+   "keywords": [
+    "maintenance",
+    "window",
+    "planned",
+    "outage",
+    "calendar"
+   ],
+   "routes": [
+    [
+     "GET",
+     "/api/results/fmeca/maintenance"
+    ],
+    [
+     "PUT",
+     "/api/results/fmeca/maintenance"
+    ]
+   ]
+  }
+ ],
+ "goals": {
+  "Schedule a maintenance window for my transformer": "maintenance_windows"
+ }
+}

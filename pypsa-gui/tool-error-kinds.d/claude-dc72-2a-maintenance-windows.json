@@ -1,0 +1,112 @@
+{
+ "kinds": {
+  "mw_no_diagram": {
+   "surface": "inline",
+   "why": "PUT /results/fmeca/maintenance and GET /results/fmeca/maintenance: the open network has no reliability-block diagram (no critical bus, or more than one), so no component can be checked and nothing was written. The model says to tag one critical bus first."
+  },
+  "mw_no_project_folder": {
+   "surface": "inline",
+   "why": "PUT /results/fmeca/maintenance: the open network has no project folder to keep the windows in; nothing was written. The model says to save the project first."
+  },
+  "mw_body_invalid": {
+   "surface": "inline",
+   "why": "PUT /results/fmeca/maintenance: the body is not a list of windows with exactly component, start_h and end_h, or expected_version is not a whole number; nothing was written. The model fixes the body and retries."
+  },
+  "mw_component_invalid": {
+   "surface": "inline",
+   "why": "PUT /results/fmeca/maintenance: a window's component is empty or longer than 200 characters; nothing was written. The model names the element again."
+  },
+  "mw_window_invalid": {
+   "surface": "inline",
+   "why": "PUT /results/fmeca/maintenance, and GET /results/fmeca, /results/fmeca.xlsx and POST /results/mc for a stored window: a window's hours are not whole hours with 0 ≤ start < end ≤ 8760 (a window across the year end is two windows). The model asks for hours in that range."
+  },
+  "mw_too_many": {
+   "surface": "inline",
+   "why": "PUT /results/fmeca/maintenance: more than 100 windows; nothing was written. The model says the limit and asks which to keep."
+  },
+  "mw_too_many_for_component": {
+   "surface": "inline",
+   "why": "PUT /results/fmeca/maintenance: one component has more than 12 windows; nothing was written. The model asks which of its windows to keep."
+  },
+  "mw_window_overlap": {
+   "surface": "inline",
+   "why": "PUT /results/fmeca/maintenance, and GET /results/fmeca, /results/fmeca.xlsx and POST /results/mc for a stored window: two windows of one component overlap. The model asks to merge or move them."
+  },
+  "mw_component_refused": {
+   "surface": "inline",
+   "why": "PUT /results/fmeca/maintenance, and GET /results/fmeca, /results/fmeca.xlsx and POST /results/mc for a stored window: the component cannot take a dated window (not credited, or in a standby block). The model names it and asks to remove the window."
+  },
+  "mw_component_not_in_diagram": {
+   "surface": "inline",
+   "why": "PUT /results/fmeca/maintenance, and GET /results/fmeca, /results/fmeca.xlsx and POST /results/mc for a stored window: a window's component is not in the network's diagram any more (renamed or deleted); nothing is computed without it. The model names it and asks to fix or remove the window."
+  },
+  "mw_support_both": {
+   "surface": "inline",
+   "why": "PUT /results/fmeca/maintenance, and GET /results/fmeca, /results/fmeca.xlsx and POST /results/mc for a stored window: the component has dated windows and planned hours per year in its RAM support. The app keeps no planned hours per year today, so this cannot fire from a route; the model asks for one, not both."
+  },
+  "mw_support_invalid": {
+   "surface": "inline",
+   "why": "PUT /results/fmeca/maintenance, and GET /results/fmeca, /results/fmeca.xlsx and POST /results/mc for a stored window: the engine was called without a RAM support map (a code fault, not a user input). The model reports it."
+  },
+  "mw_redundant_standby": {
+   "surface": "inline",
+   "why": "PUT /results/fmeca/maintenance, and GET /results/fmeca, /results/fmeca.xlsx and POST /results/mc for a stored window: a component redundant to the windowed one sits in a standby block, whose outages the overlap count cannot read yet. The model names it and asks to remove the window."
+  },
+  "mw_horizon_invalid": {
+   "surface": "inline",
+   "why": "PUT /results/fmeca/maintenance, and GET /results/fmeca, /results/fmeca.xlsx and POST /results/mc for a stored window: the calendar horizon is not a positive whole number of hours (a code fault, not a user input). The model reports it."
+  },
+  "mw_horizon_not_hourly": {
+   "surface": "inline",
+   "why": "POST /results/mc with stored windows: the network's snapshots are not contiguous hours, so the windows' hours cannot be placed on them; nothing ran. The model says the windows need an hourly horizon."
+  },
+  "mw_stress_invalid": {
+   "surface": "inline",
+   "why": "the maintenance engine's placement helper (maintenance.place_maintenance), not reached by any route yet: the stress series is not finite and non-empty."
+  },
+  "mw_step_invalid": {
+   "surface": "inline",
+   "why": "the maintenance engine's placement helper (maintenance.place_maintenance), not reached by any route yet: the placement step is not a positive whole number of hours."
+  },
+  "mw_duration_invalid": {
+   "surface": "inline",
+   "why": "the maintenance engine's placement helper (maintenance.place_maintenance), not reached by any route yet: a duration is not whole hours within the horizon."
+  },
+  "mw_placement_impossible": {
+   "surface": "inline",
+   "why": "the maintenance engine's placement helper (maintenance.place_maintenance), not reached by any route yet: no window clear of the component's redundant set and groups."
+  },
+  "mw_diagram_invalid": {
+   "surface": "inline",
+   "why": "PUT /results/fmeca/maintenance: the network's own diagram data is invalid (an outage probability outside 0 to 1, a repeated component); nothing was written. The model names the problem and asks to fix the network's data."
+  },
+  "mw_busy": {
+   "surface": "inline",
+   "why": "PUT /results/fmeca/maintenance: another save of the windows holds the lock; nothing was written. The model says to try again."
+  },
+  "mw_version_changed": {
+   "surface": "inline",
+   "why": "PUT /results/fmeca/maintenance: the windows changed since expected_version (current_version says to what); nothing was written. The model reloads them and redoes the edit."
+  },
+  "mw_sidecar_unreadable": {
+   "surface": "inline",
+   "why": "PUT /results/fmeca/maintenance, and GET /results/fmeca, /results/fmeca.xlsx and POST /results/mc for a stored window and GET /results/fmeca/maintenance: the saved windows file cannot be read. The model says to replace them (replace_unreadable)."
+  },
+  "mw_sidecar_schema_unknown": {
+   "surface": "inline",
+   "why": "PUT /results/fmeca/maintenance, and GET /results/fmeca, /results/fmeca.xlsx and POST /results/mc for a stored window and GET /results/fmeca/maintenance: the saved windows file is in another schema. The model says to replace them (replace_unreadable)."
+  },
+  "mw_lock_unsafe": {
+   "surface": "inline",
+   "why": "PUT /results/fmeca/maintenance: the windows' lock file is a link outside the project folder; nothing was written. The model says to remove that link."
+  },
+  "mw_write_failed": {
+   "surface": "inline",
+   "why": "PUT /results/fmeca/maintenance: the disk or the project folder refused the write (not writable, missing, disk full, other; the class in cause); nothing was changed. The model says why in words."
+  },
+  "mw_writes_closed": {
+   "surface": "inline",
+   "why": "PUT /results/fmeca/maintenance: saving windows is closed until the Monte Carlo models them and every view that does not says so (DC chain 72 PR 2b); nothing was written. The model says windows cannot be saved yet."
+  }
+ }
+}

@@ -46,6 +46,14 @@ MAX_MEMBERS = 50
 #: The shape check's own cap on a request body; the engine's group cap
 #: (``common_cause.MAX_GROUPS``) is checked after it, with its own kind.
 MAX_ENTRIES = 100
+MW_FILE = "adequacy_maintenance.json"
+#: Window hours are hours of a 365-day year (Feb 29 reads as Feb 28).
+YEAR_H = 8760
+MAX_WINDOWS = 100
+MAX_PER_COMPONENT = 12
+#: DC chain 72 PR 2a keeps saving windows closed until the MC models them
+#: and every view that does not says so (PR 2b; GK A (55) M1).
+MW_WRITES_OPEN = False
 
 
 class RamInputError(ValueError):
@@ -69,6 +77,10 @@ class StoredGroups:
     groups: tuple
     #: sha256 of the bytes read ("" for no file): a run's basis.
     digest: str = ""
+
+    @property
+    def items(self) -> tuple:
+        return self.groups
 
 
 def _is_version(v) -> bool:
@@ -168,52 +180,229 @@ def member_candidates(model) -> list:
     return out
 
 
-def _unreadable(why: str) -> RamInputError:
+# ── Maintenance windows ───────────────────────────────────────────────────
+
+
+@dataclass(frozen=True, order=True)
+class Window:
+    """One component out for the whole hours ``[start_h, end_h)`` of a
+    365-day year (``YEAR_H`` hours), every modelled year."""
+
+    component: str
+    start_h: int
+    end_h: int
+
+
+@dataclass(frozen=True)
+class StoredWindows:
+    version: int
+    windows: tuple
+    #: sha256 of the bytes read ("" for no file): a run's basis.
+    digest: str = ""
+
+    @property
+    def items(self) -> tuple:
+        return self.windows
+
+
+def parse_windows(raw) -> tuple:
+    """``raw`` (a JSON list of ``{component, start_h, end_h}``) as
+    ``Window``s sorted by component and start, so the same set in another
+    order is the same save; or a ``RamInputError`` naming the first entry
+    that does not have that shape. Overlaps and whether the component may
+    take a window are the engine's (``maintenance._calendar``)."""
+    if not isinstance(raw, list):
+        raise RamInputError("mw_body_invalid", "Windows: the windows must be a list.")
+    if len(raw) > MAX_WINDOWS:
+        raise RamInputError("mw_too_many", f"Windows: at most {MAX_WINDOWS} windows.")
+    out = []
+    per: dict = {}
+    for i, w in enumerate(raw, start=1):
+        if not isinstance(w, dict) or set(w) != {"component", "start_h", "end_h"}:
+            raise RamInputError(
+                "mw_body_invalid",
+                f"Windows: window {i} needs exactly a component, a start_h and an end_h.",
+            )
+        comp = _text(w["component"], MAX_MEMBER)
+        if comp is None:
+            raise RamInputError(
+                "mw_component_invalid",
+                f"Component: window {i} needs an element name of 1 to "
+                f"{MAX_MEMBER} characters.",
+            )
+        start, end = w["start_h"], w["end_h"]
+        if not (_is_version(start) and _is_version(end) and start < end <= YEAR_H):
+            raise RamInputError(
+                "mw_window_invalid",
+                f"Hours: the window of “{comp}” must be whole hours with "
+                f"0 ≤ start < end ≤ {YEAR_H}; a window across the year end "
+                "is two windows.",
+            )
+        per[comp] = per.get(comp, 0) + 1
+        if per[comp] > MAX_PER_COMPONENT:
+            raise RamInputError(
+                "mw_too_many_for_component",
+                f"Windows: “{comp}” takes at most {MAX_PER_COMPONENT} windows.",
+            )
+        out.append(Window(comp, start, end))
+    return tuple(sorted(out))
+
+
+def window_dicts(windows) -> list:
+    """``windows`` as the sidecar and the API carry them."""
+    return [
+        {"component": w.component, "start_h": w.start_h, "end_h": w.end_h}
+        for w in windows
+    ]
+
+
+def windows_map(windows) -> dict:
+    """``{component: [(start_h, end_h), ...]}``, the engine's form
+    (``maintenance.calendar_availability``)."""
+    out: dict = {}
+    for w in windows:
+        out.setdefault(w.component, []).append((w.start_h, w.end_h))
+    return out
+
+
+@dataclass(frozen=True)
+class _Sidecar:
+    """One RAM-input sidecar for the shared load/save core: its file, the
+    key of its list, how to parse and write that list, the words its
+    refusals use, and each refusal's kind. The kinds are literals here, at
+    construction, so the error-kind manifest scan reads them
+    (``SIDECAR_KIND_FIELDS``; GK A (55) M7)."""
+
+    file: str
+    key: str
+    parse: Callable
+    dicts: Callable
+    make: Callable
+    noun: str  # "common-cause groups"
+    short: str  # "groups"
+    unreadable: str
+    schema_unknown: str
+    body_invalid: str
+    busy: str
+    lock_unsafe: str
+    write_failed: str
+    version_changed: str
+    #: True while saving is closed (read under the lock, at write time).
+    closed: Callable[[], bool] = lambda: False
+    writes_closed: str = ""
+    closed_text: str = ""
+
+
+#: The ``_Sidecar`` fields that hold a kind.
+SIDECAR_KIND_FIELDS = frozenset(
+    {
+        "unreadable",
+        "schema_unknown",
+        "body_invalid",
+        "busy",
+        "lock_unsafe",
+        "write_failed",
+        "version_changed",
+        "writes_closed",
+    }
+)
+
+_CC = _Sidecar(
+    file=CC_FILE,
+    key="groups",
+    parse=parse_groups,
+    dicts=group_dicts,
+    make=StoredGroups,
+    noun="common-cause groups",
+    short="groups",
+    unreadable="cc_sidecar_unreadable",
+    schema_unknown="cc_sidecar_schema_unknown",
+    body_invalid="cc_body_invalid",
+    busy="cc_busy",
+    lock_unsafe="cc_lock_unsafe",
+    write_failed="cc_write_failed",
+    version_changed="cc_version_changed",
+)
+_MW = _Sidecar(
+    file=MW_FILE,
+    key="windows",
+    parse=parse_windows,
+    dicts=window_dicts,
+    make=StoredWindows,
+    noun="maintenance windows",
+    short="windows",
+    unreadable="mw_sidecar_unreadable",
+    schema_unknown="mw_sidecar_schema_unknown",
+    body_invalid="mw_body_invalid",
+    busy="mw_busy",
+    lock_unsafe="mw_lock_unsafe",
+    write_failed="mw_write_failed",
+    version_changed="mw_version_changed",
+    closed=lambda: not MW_WRITES_OPEN,
+    writes_closed="mw_writes_closed",
+    closed_text=(
+        "Maintenance windows cannot be saved yet: the views that read them "
+        "do not all say so. Nothing was written."
+    ),
+)
+
+
+def _unreadable(why: str, spec: _Sidecar) -> RamInputError:
     return RamInputError(
-        "cc_sidecar_unreadable",
-        f"The saved common-cause groups cannot be read ({why}). Replace them to go on.",
+        spec.unreadable,
+        f"The saved {spec.noun} cannot be read ({why}). Replace them to go on.",
     )
+
+
+def _load(spec: _Sidecar, project_dir):
+    path = pathlib.Path(project_dir) / spec.file
+    try:
+        data = path.read_bytes()
+    except FileNotFoundError:
+        return spec.make(0, ())
+    except OSError:
+        raise _unreadable("the file cannot be opened", spec) from None
+    try:
+        text = data.decode("utf-8")
+    except UnicodeDecodeError:
+        raise _unreadable("not text", spec) from None
+    try:
+        raw = json.loads(text)
+    except (ValueError, RecursionError, OverflowError):
+        # A reader refuses every bad content by kind, a nesting too deep to
+        # parse included, never a 500 (GK B (95)).
+        raise _unreadable("not JSON", spec) from None
+    if not isinstance(raw, dict):
+        raise _unreadable("not an object", spec)
+    schema = raw.get("schema")
+    # An int, never a bool or 1.0 standing in for schema 1 (GK B (98)).
+    if type(schema) is not int or schema != SCHEMA:
+        raise RamInputError(
+            spec.schema_unknown,
+            f"The saved {spec.noun} are in schema {schema}; "
+            f"this version reads schema {SCHEMA}. Replace them to go on.",
+            status=409,
+        )
+    if not _is_version(raw.get("version")):
+        raise _unreadable("no version", spec)
+    try:
+        items = spec.parse(raw.get(spec.key))
+    except RamInputError as exc:
+        raise _unreadable(exc.message, spec) from None
+    return spec.make(raw["version"], items, hashlib.sha256(data).hexdigest())
 
 
 def load_groups(project_dir) -> StoredGroups:
     """The project's common-cause groups and their version; version 0 and
     no groups when it has none. ``RamInputError`` for a file it cannot read
     or of another schema (see the module docstring)."""
-    path = pathlib.Path(project_dir) / CC_FILE
-    try:
-        data = path.read_bytes()
-    except FileNotFoundError:
-        return StoredGroups(0, ())
-    except OSError:
-        raise _unreadable("the file cannot be opened") from None
-    try:
-        text = data.decode("utf-8")
-    except UnicodeDecodeError:
-        raise _unreadable("not text") from None
-    try:
-        raw = json.loads(text)
-    except (ValueError, RecursionError, OverflowError):
-        # A reader refuses every bad content by kind, a nesting too deep to
-        # parse included, never a 500 (GK B (95)).
-        raise _unreadable("not JSON") from None
-    if not isinstance(raw, dict):
-        raise _unreadable("not an object")
-    schema = raw.get("schema")
-    # An int, never a bool or 1.0 standing in for schema 1 (GK B (98)).
-    if type(schema) is not int or schema != SCHEMA:
-        raise RamInputError(
-            "cc_sidecar_schema_unknown",
-            f"The saved common-cause groups are in schema {schema}; "
-            f"this version reads schema {SCHEMA}. Replace them to go on.",
-            status=409,
-        )
-    if not _is_version(raw.get("version")):
-        raise _unreadable("no version")
-    try:
-        groups = parse_groups(raw.get("groups"))
-    except RamInputError as exc:
-        raise _unreadable(exc.message) from None
-    return StoredGroups(raw["version"], groups, hashlib.sha256(data).hexdigest())
+    return _load(_CC, project_dir)
+
+
+def load_windows(project_dir) -> StoredWindows:
+    """The project's maintenance windows and their version, as
+    ``load_groups`` reads the groups (``mw_*`` kinds)."""
+    return _load(_MW, project_dir)
 
 
 def save_groups(
@@ -237,32 +426,56 @@ def save_groups(
     * Groups equal to the stored ones write nothing and keep the version, so
       a run made before reads current (pinned).
     """
+    return _save(
+        _CC, project_dir, expected_version, raw_groups, check, replace_unreadable
+    )
+
+
+def save_windows(
+    project_dir,
+    expected_version,
+    raw_windows,
+    check: Callable[[tuple], object],
+    *,
+    replace_unreadable: bool = False,
+) -> StoredWindows:
+    """``save_groups`` for the maintenance windows (``mw_*`` kinds), under
+    the same lock. 409 ``mw_writes_closed`` while ``MW_WRITES_OPEN`` is
+    False, read under the lock at write time (GK A (55) M1)."""
+    return _save(
+        _MW, project_dir, expected_version, raw_windows, check, replace_unreadable
+    )
+
+
+def _save(spec, project_dir, expected_version, raw, check, replace_unreadable):
     from harness.durable import LockPathError, file_lock
 
     if not _is_version(expected_version) or not isinstance(replace_unreadable, bool):
         raise RamInputError(
-            "cc_body_invalid",
+            spec.body_invalid,
             "expected_version must be a whole number from 0, "
             "replace_unreadable true or false",
         )
-    groups = parse_groups(raw_groups)
-    check(groups)
+    items = spec.parse(raw)
+    check(items)
     project_dir = pathlib.Path(project_dir)
     try:
-        with file_lock(project_dir / LOCK_FILE, busy="common-cause groups busy"):
+        with file_lock(project_dir / LOCK_FILE, busy=f"{spec.noun} busy"):
             return _write_checked(
-                project_dir, expected_version, groups, replace_unreadable
+                spec, project_dir, expected_version, items, replace_unreadable
             )
     except TimeoutError:
         raise RamInputError(
-            "cc_busy", "Another save of these groups is running. Try again.", 409
+            spec.busy,
+            f"Another save of these {spec.short} is running. Try again.",
+            409,
         ) from None
     except LockPathError:
         # A lock that leaves the project folder (a symlink): its own kind,
         # never another refusal's (GK B (98)).
         raise RamInputError(
-            "cc_lock_unsafe",
-            "The groups' lock file points outside the project folder. "
+            spec.lock_unsafe,
+            f"The {spec.short}' lock file points outside the project folder. "
             "Nothing was written; remove that link to go on.",
             409,
         ) from None
@@ -272,8 +485,8 @@ def save_groups(
         # Words for the user (UX (51) rule 6); the class name only in the
         # model-facing ``cause``, never str(exc), so no path leaks (GK B (99)).
         raise RamInputError(
-            "cc_write_failed",
-            f"The groups could not be saved: {_write_failure_words(exc)}. "
+            spec.write_failed,
+            f"The {spec.short} could not be saved: {_write_failure_words(exc)}. "
             "Nothing was changed.",
             503,
             cause=type(exc).__name__,
@@ -290,43 +503,57 @@ def _write_failure_words(exc: OSError) -> str:
     return "the disk or the project folder refused the write"
 
 
-def _changed(current) -> RamInputError:
+def _changed(current, spec: _Sidecar) -> RamInputError:
     return RamInputError(
-        "cc_version_changed",
-        "The common-cause groups changed since you opened them. Reload and try again.",
+        spec.version_changed,
+        f"The {spec.noun} changed since you opened them. Reload and try again.",
         409,
         current_version=current,
     )
 
 
 def _write_checked(
-    project_dir: pathlib.Path, expected_version, groups, replace_unreadable: bool
-) -> StoredGroups:
+    spec: _Sidecar,
+    project_dir: pathlib.Path,
+    expected_version,
+    items,
+    replace_unreadable: bool,
+):
     """Compare and write; the caller holds the lock. Returns what is stored."""
+    if spec.closed():
+        raise RamInputError(spec.writes_closed, spec.closed_text, 409)
     try:
-        stored = load_groups(project_dir)
+        stored = _load(spec, project_dir)
     except RamInputError:
         if not replace_unreadable:
             raise
         stored = None
     if stored is not None:
         if replace_unreadable or stored.version != expected_version:
-            raise _changed(stored.version)
-        if stored.groups == groups:
+            raise _changed(stored.version, spec)
+        if stored.items == items:
             return stored
     version = 1 if stored is None else stored.version + 1
-    body = {"schema": SCHEMA, "version": version, "groups": group_dicts(groups)}
-    atomic_write_text(project_dir / CC_FILE, json.dumps(body, indent=2, sort_keys=True))
+    body = {"schema": SCHEMA, "version": version, spec.key: spec.dicts(items)}
+    atomic_write_text(
+        project_dir / spec.file, json.dumps(body, indent=2, sort_keys=True)
+    )
     # Read back under the lock: the digest is of the bytes on disk.
-    return load_groups(project_dir)
+    return _load(spec, project_dir)
 
 
 # ── Run currency and the fleet MC ─────────────────────────────────────────
 
 
-def inputs_basis(stored: StoredGroups) -> dict:
-    """What a run that read ``stored`` records as its RAM-input basis."""
-    return {CC_FILE: stored.digest}
+def inputs_basis(stored: StoredGroups, windows: StoredWindows | None = None) -> dict:
+    """What a run that read ``stored`` (and ``windows``) records as its
+    RAM-input basis. The windows' digest is a key only when their file was
+    there, so a basis made without one is byte-identical to before DC chain
+    72 PR 2a (GK A (55) M4, pinned)."""
+    basis = {CC_FILE: stored.digest}
+    if windows is not None and windows.digest:
+        basis[MW_FILE] = windows.digest
+    return basis
 
 
 def record_basis(record: dict):
@@ -356,7 +583,17 @@ def inputs_changed(project_dir, basis) -> bool:
     except OSError:
         return True
     now = hashlib.sha256(data).hexdigest() if data is not None else ""
-    return now != basis.get(CC_FILE)
+    if now != basis.get(CC_FILE):
+        return True
+    # The windows: a basis without the key read no file, so a file there now
+    # is a change; an unreadable one is too (GK A (55) M4).
+    try:
+        data = (pathlib.Path(project_dir) / MW_FILE).read_bytes()
+    except FileNotFoundError:
+        return MW_FILE in basis
+    except OSError:
+        return True
+    return hashlib.sha256(data).hexdigest() != basis.get(MW_FILE)
 
 
 #: What a view that does not model the groups says when some are stored.
@@ -423,4 +660,104 @@ def apply_to_fleet(inputs, groups, diagram_names=frozenset()) -> tuple:
     }
     if applied:
         inputs = common_cause.mc_inputs(inputs, applied)
+    return inputs, block
+
+
+def missing_components(windows, known) -> None:
+    """``MaintenanceError`` ``mw_component_not_in_diagram`` naming every
+    window component not in ``known`` (renamed or deleted since the save):
+    never a smaller calendar (GK A (55) E6)."""
+    from services.adequacy.maintenance import MaintenanceError
+
+    missing = sorted({w.component for w in windows} - set(known))
+    if missing:
+        raise MaintenanceError(
+            "mw_component_not_in_diagram",
+            "Component: "
+            + ", ".join(f"“{m}”" for m in missing)
+            + (" is" if len(missing) == 1 else " are")
+            + " no longer in the network; its maintenance windows cannot be read.",
+        )
+
+
+def hour_of_year(snapshots):
+    """Each snapshot's hour of a 365-day year (``Window`` hours): Feb 29
+    reads as Feb 28, and every later day of a leap year one day back, so a
+    window recurs on the same dates every modelled year (GK A (55) M3).
+    ``MaintenanceError`` ``mw_horizon_not_hourly`` unless the snapshots are
+    contiguous hourly timestamps."""
+    import pandas as pd
+
+    from services.adequacy.maintenance import MaintenanceError
+
+    idx = snapshots
+    if isinstance(idx, pd.MultiIndex):
+        idx = idx.get_level_values(-1)
+    try:
+        idx = pd.DatetimeIndex(idx)
+    except (TypeError, ValueError):
+        idx = None
+    step = pd.Timedelta(hours=1)
+    if (
+        idx is None
+        or not len(idx)
+        or (len(idx) > 1 and not (idx[1:] - idx[:-1] == step).all())
+    ):
+        raise MaintenanceError(
+            "mw_horizon_not_hourly",
+            "Maintenance windows: the network's snapshots are not contiguous "
+            "hours, so a window's hours cannot be placed on them.",
+        )
+    doy = idx.dayofyear.to_numpy()
+    leap = idx.is_leap_year
+    doy = doy - (leap & (doy >= 60)).astype(int)
+    return (doy - 1) * 24 + idx.hour.to_numpy()
+
+
+def apply_windows_to_fleet(
+    inputs, windows, snapshots, diagram_names=frozenset()
+) -> tuple:
+    """``(inputs, block)``: the adequacy MC's fleet with each window on a
+    fleet unit as that unit's planned outage (``MCInputs.planned_out``), and
+    the block its result carries: ``applied`` and ``not_in_fleet`` by
+    component and the ``summary`` "k of w maintenance windows modelled" (""
+    for none). A component neither a fleet unit nor in ``diagram_names``
+    refuses (``missing_components``); one the fleet does not sample (a
+    feeder) is listed as not applied. No windows leaves the inputs as they
+    are (bit-identical draws)."""
+    from dataclasses import replace
+
+    import numpy as np
+
+    from services.adequacy.maintenance import MaintenanceError
+
+    if not windows:
+        return inputs, {"applied": [], "not_in_fleet": [], "summary": ""}
+    index = {u.name: i for i, u in enumerate(inputs.units)}
+    missing_components(windows, set(index) | set(diagram_names))
+    hoy = hour_of_year(snapshots)
+    if len(hoy) != len(inputs.residual):
+        raise MaintenanceError(
+            "mw_horizon_not_hourly",
+            "Maintenance windows: the study's hours do not match the network's "
+            "snapshots, so a window's hours cannot be placed on them.",
+        )
+    by_comp = windows_map(windows)
+    planned = []
+    for comp in sorted(by_comp):
+        if comp not in index:
+            continue
+        mask = np.zeros(len(hoy), dtype=bool)
+        for start, end in by_comp[comp]:
+            mask |= (hoy >= start) & (hoy < end)
+        planned.append((index[comp], mask))
+    applied = [c for c in sorted(by_comp) if c in index]
+    n_applied = sum(len(by_comp[c]) for c in applied)
+    block = {
+        "applied": applied,
+        "not_in_fleet": [c for c in sorted(by_comp) if c not in index],
+        "summary": f"{n_applied} of {len(windows)} maintenance windows modelled",
+    }
+    if planned:
+        inputs = replace(inputs, planned_out=tuple(planned))
     return inputs, block

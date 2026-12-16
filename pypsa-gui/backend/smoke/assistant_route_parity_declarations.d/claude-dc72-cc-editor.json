@@ -1,4 +1,4 @@
 {"limitations": [
- {"method": "GET", "path": "/api/results/fmeca/common_cause", "reason": "held-by-spec", "issue": ".scratch/dc-template-study-chain/issues/72-ram-inputs-groups-and-windows-feed-fmeca-mc.md"},
- {"method": "PUT", "path": "/api/results/fmeca/common_cause", "reason": "held-by-spec", "issue": ".scratch/dc-template-study-chain/issues/72-ram-inputs-groups-and-windows-feed-fmeca-mc.md"}
+ {"method": "GET", "path": "/api/results/fmeca/common_cause", "reason": "ui-pointer", "decision": "DC72-POINTER-1"},
+ {"method": "PUT", "path": "/api/results/fmeca/common_cause", "reason": "ui-pointer", "decision": "DC72-POINTER-1"}
 ]}

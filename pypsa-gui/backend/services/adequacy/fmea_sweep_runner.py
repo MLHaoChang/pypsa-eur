@@ -237,7 +237,9 @@ def _sweep_reference(sweep_record: dict | None) -> tuple[str, dict]:
     return "current", swept
 
 
-def build_fmeca_payload(n, cfg, *, sweep_record: dict | None, groups=()) -> dict:
+def build_fmeca_payload(
+    n, cfg, *, sweep_record: dict | None, groups=(), windows=()
+) -> dict:
     """The FMECA worksheet (``GET /results/fmeca`` and its xlsx): one row per
     failure mode of the site's template RBD (``fmeca.fmeca_table``), each row
     with its SPOF flag and, for a SPOF, the redundancy step.
@@ -252,6 +254,14 @@ def build_fmeca_payload(n, cfg, *, sweep_record: dict | None, groups=()) -> dict
     computed with them, and a group the network no longer admits raises
     ``common_cause.CommonCauseError`` with its kind (the route's 422), never
     dropped in silence.
+
+    ``windows`` are the project's maintenance windows (``ram_inputs.
+    load_windows``, DC chain 72 PR 2a). With any, the payload carries a
+    ``maintenance`` block, the calendar view (``maintenance.
+    calendar_availability``); the rows and ``system_availability`` stay the
+    stationary figures (GK A (55) M5). With none, the payload is exactly as
+    before. A window on a component the network no longer has raises
+    ``maintenance.MaintenanceError`` naming it, never dropped.
 
     ``n`` is read as given: the route reads it through ``ctx_read``.
     Raises ``ValueError`` when the network has no RBD (no critical bus): the
@@ -275,6 +285,7 @@ def build_fmeca_payload(n, cfg, *, sweep_record: dict | None, groups=()) -> dict
         groups=groups,
     )
     rows = table["rows"]
+    calendar = _maintenance_block(model, groups, windows) if windows else None
     sweep_state, swept = _sweep_reference(sweep_record)
     for r in rows:
         fm = swept.get(r["name"]) or {}
@@ -303,6 +314,37 @@ def build_fmeca_payload(n, cfg, *, sweep_record: dict | None, groups=()) -> dict
         # DC chain 18: the Expert RBD table, from the same model and the same refusal.
         "rbd_rows": rbd.rbd_table(model),
         "assumptions": [] if priced else [voll_missing_row()],
+        **({"maintenance": calendar} if calendar is not None else {}),
+    }
+
+
+#: What the FMECA's calendar block says it is (GK A (55) M5); the xlsx
+#: carries the same words.
+MAINTENANCE_TEXT = (
+    "Calendar view with the saved maintenance windows: availability over a "
+    "365-day year with each window's component out. The rows and the system "
+    "availability above are stationary figures and do not include the windows."
+)
+
+
+def _maintenance_block(model, groups, windows) -> dict:
+    """The FMECA's ``maintenance`` block: the closed-form calendar
+    availability and overlap hours of ``windows`` (``ram_inputs.Window``s)
+    on ``model``. ``support={}``: the app keeps no planned hours per year,
+    so the both-given refusal cannot fire from here (GK A (55) M6)."""
+    from services.adequacy import maintenance, rbd
+    from services.adequacy.ram_inputs import YEAR_H, missing_components, windows_map
+
+    missing_components(windows, {c.name for c in rbd.components(model.root)})
+    availability, overlap_h = maintenance.calendar_availability(
+        model, windows_map(windows), groups, hours=YEAR_H, support={}
+    )
+    return {
+        "availability": availability,
+        "overlap_h": overlap_h,
+        "maintenance_h": sum(w.end_h - w.start_h for w in windows),
+        "windows": len(windows),
+        "text": MAINTENANCE_TEXT,
     }
 
 
@@ -360,6 +402,17 @@ def fmeca_workbook(payload: dict) -> bytes:
                       f"'{fmeca.NOT_ESTABLISHED}' unless they are a single point of failure"))
     if voll is None:
         lines.append(("Note", "VoLL is not set: no € figure is priced"))
+    calendar = payload.get("maintenance")
+    if calendar:
+        # GK A (55) M5: the calendar view, said to be one, beside the
+        # stationary figures above.
+        lines += [
+            ("Maintenance windows", f"{calendar['windows']} windows, "
+                                    f"{calendar['maintenance_h']} h out per year"),
+            ("Calendar availability", calendar["availability"]),
+            ("Overlap hours", calendar["overlap_h"]),
+            ("Calendar note", calendar["text"]),
+        ]
     for i, (k, v) in enumerate(lines, start=1):
         heading(ws=about, row=i, values=[k])
         put(about, i, 2, v)

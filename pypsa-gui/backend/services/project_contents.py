@@ -112,6 +112,8 @@ TABLE: tuple[Entry, ...] = (
     # DC chain 72: the user's own groups over this network's element names;
     # a template ships none (it would be a file nobody wrote).
     _f("adequacy_common_cause.json", _ALL, "common-cause groups fmeca and the MC read"),
+    # DC chain 72 PR 2a: likewise the user's own maintenance windows.
+    _f("adequacy_maintenance.json", _ALL, "maintenance windows fmeca and the MC read"),
     _f("sites.json", _ALL, "3D site view: sites, boundaries, placements"),
     _f("site_anchor.json", _ALL, "the confirmed site anchor (SC-01a)"),
     _f("map_layout.json", _ALL, "map view: routed branches, dragged bubbles"),

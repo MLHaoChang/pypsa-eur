@@ -158,6 +158,11 @@ class MCInputs:
     # (``critical_feeders``), each a ``PocketSpec``. Empty: the copper plate
     # exactly as before, bit for bit.
     pockets: tuple = ()
+    # DC chain 72 PR 2a: planned outages (``ram_inputs.
+    # apply_windows_to_fleet``), each ``(unit index, (H,) bool mask)``: the
+    # unit is out in the masked hours, its forced chain running on
+    # underneath. Empty: the draws exactly as before, bit for bit.
+    planned_out: tuple = ()
 
     def __post_init__(self):
         _check_pockets(self)
@@ -738,18 +743,20 @@ def _shock_paths(rng, units, common_cause, H, draws, blocks):  # noqa: N803
 
 
 def sample_capacity(units, H, draws, seed, *, exclude=frozenset(),  # noqa: N803
-                    periods=None, common_cause=()) -> np.ndarray:
+                    periods=None, common_cause=(), planned_out=()) -> np.ndarray:
     """
     Available capacity, ``(draws, H)`` float32, summed over the fleet.
     ``_sample_capacity`` does the work; see it for the stream contract.
     """
     acc, _ = _sample_capacity(units, H, draws, seed, exclude=exclude,
-                              periods=periods, common_cause=common_cause)
+                              periods=periods, common_cause=common_cause,
+                              planned_out=planned_out)
     return np.ascontiguousarray(acc.T)
 
 
 def _sample_capacity(units, H, draws, seed, *, exclude=frozenset(),  # noqa: N803
-                     periods=None, common_cause=(), groups=()) -> tuple:
+                     periods=None, common_cause=(), groups=(),
+                     planned_out=()) -> tuple:
     """
     ``(acc, parts)``, both hour-major ``(H, draws)`` float32: the fleet's
     available capacity, and per entry of ``groups`` (a set of unit
@@ -769,6 +776,11 @@ def _sample_capacity(units, H, draws, seed, *, exclude=frozenset(),  # noqa: N80
     A ``q = 0`` unit still occupies its slot and consumes NOTHING: identity is
     positional and consumption is per-stream, so the other units are unaffected
     either way.
+
+    ``planned_out`` (``MCInputs.planned_out``) takes a unit out in its masked
+    hours, after any common-cause shock and before both the total and every
+    pocket part; its chain still advances underneath, so no stream changes
+    and the hours outside the masks are bit-identical (GK A (55) M2).
 
     ``periods`` (default: one block over the whole horizon) restarts the chain
     from the stationary distribution at each block boundary — required by
@@ -795,6 +807,12 @@ def _sample_capacity(units, H, draws, seed, *, exclude=frozenset(),  # noqa: N80
     children = rng.spawn(len(units))
     shock, member_of = _shock_paths(rng, units, common_cause, H, draws, blocks)
     state_path = np.empty((H, draws), dtype=bool)
+    planned = {int(i): np.asarray(m, dtype=bool) for i, m in planned_out}
+    for i, m in planned.items():
+        if m.shape != (H,):
+            raise ValueError(
+                f"planned outage of unit {i}: mask has shape {m.shape}, "
+                f"expected ({H},)")
 
     for i, u in enumerate(units):
         prof = getattr(u, "profile", None)
@@ -837,7 +855,8 @@ def _sample_capacity(units, H, draws, seed, *, exclude=frozenset(),  # noqa: N80
         event = member_of.get(i)
         # Read only under ``included`` below: an excluded unit adds nothing.
         mine = [k for k, g in enumerate(groups) if i in g]
-        if q <= 0.0 and event is None:
+        out_mask = planned.get(i)
+        if q <= 0.0 and event is None and out_mask is None:
             # Deterministically up; children[i] is never advanced (see above).
             if included:
                 acc += cap
@@ -854,6 +873,9 @@ def _sample_capacity(units, H, draws, seed, *, exclude=frozenset(),  # noqa: N80
         if event is not None:
             # Down whenever its common-cause event is (issue 15).
             state_path &= shock[event]
+        if out_mask is not None:
+            # Out for maintenance in its windows (DC chain 72 PR 2a).
+            state_path[out_mask] = False
         if included:
             np.add(acc, cap, out=acc, where=state_path)
             for k in mine:
@@ -1176,6 +1198,8 @@ def _simulate_blocks(inputs: MCInputs, *, draws: int, seed,
     # tests' i.i.d. sampler) still runs a fleet without groups.
     shared = ({"common_cause": inputs.common_cause} if inputs.common_cause
               else {})
+    if getattr(inputs, "planned_out", ()):
+        shared["planned_out"] = inputs.planned_out
     pockets = tuple(getattr(inputs, "pockets", ()) or ())
     if not pockets:
         capacity = sample_capacity(inputs.units, H, draws, seed,

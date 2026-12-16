@@ -326,6 +326,12 @@ def baseline_key(inputs, *, draws, seed, cov_target, max_draws, batch,
         h.update(f"\x1b{p.name!r}\x1f{tuple(p.feeders)!r}\x1f"  # repr-ok: key
                  f"{tuple(p.units)!r}\x1f{tuple(p.stores)!r}\x1f".encode())  # repr-ok: key
         h.update(np.ascontiguousarray(p.load, dtype=np.float64).tobytes())
+    # DC chain 72 PR 2a (GK A (55) M2): the planned outages, only when there
+    # are any, so a key without windows is the key it always was.
+    for i, m in getattr(inputs, "planned_out", ()) or ():
+        m = np.asarray(m, dtype=bool)
+        h.update(f"\x1a{int(i)}\x1f{m.size}\x1f".encode())
+        h.update(np.packbits(m).tobytes())
     h.update(f"\x1d{int(draws)}\x1f{seed!r}\x1f{float(cov_target)!r}\x1f"
              f"{int(max_draws)}\x1f{int(batch)}".encode())
     for k in sorted(sim_kwargs or {}):
