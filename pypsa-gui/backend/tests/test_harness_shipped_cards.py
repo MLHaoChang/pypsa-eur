@@ -280,7 +280,7 @@ def test_the_approval_card_shows_every_case_and_change_in_file_order(
     )
     assert notes["case.ppa_price_minus_10.1"].startswith("  Solar PPA · price")
     assert notes["case.merchant_heavy.0"] == (
-        "  Wind PPA · share of the plant's output (0–1) · 0.7 → 0.3"
+        "  Wind PPA · share of the plant's output · 0.7 → 0.3"
     )
     assert notes["case.longer_ppa.0"] == "  Wind PPA · tenor (years) · 10 → 15 years"
     # UX (#1575): the Properties panel's unit (EUR/kW), the one money notation.

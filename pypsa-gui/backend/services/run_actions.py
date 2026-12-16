@@ -497,7 +497,7 @@ SHIPPED_REF_WORDS = {
 SHIPPED_CONTRACT_FIELD_WORDS = {
     "reference_price": "reference price series",
     "price": "price (per MWh)",
-    "share": "share of the plant's output (0–1)",
+    "share": "share of the plant's output",
     "tenor_years": "tenor (years)",
 }
 # The template's contracts by what they sell (eh_ipp.PPA: wind farm, PV plant).
