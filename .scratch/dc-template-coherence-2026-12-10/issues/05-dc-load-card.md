@@ -3,7 +3,7 @@
 
 # A Data centre card in §4 Loads & demand
 
-Status: ready-for-agent
+Status: done
 Blocked by: 05a
 Type: enhancement
 Model: Sonnet. Review: UX.

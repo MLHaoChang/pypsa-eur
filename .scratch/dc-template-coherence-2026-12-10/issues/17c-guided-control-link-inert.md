@@ -3,7 +3,7 @@
 
 # Guided stepper "Control ›" lands nowhere
 
-Status: ready-for-agent
+Status: done
 Blocked by: none
 Type: bug
 Review: UX
