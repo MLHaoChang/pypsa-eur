@@ -154,21 +154,21 @@ def test_series_pair_hardly_changes():
 @pytest.mark.parametrize(
     "groups, match",
     [
-        ([_gas(members=("A", "Z"))], "Z is not in the diagram"),
+        ([_gas(members=("A", "Z"))], "“Z” in group “gas” is not in the diagram"),
         ([_gas(members=("A",))], "two or more"),
-        ([_gas(members=("A", "A"))], "A named twice"),
+        ([_gas(members=("A", "A"))], "names “A” twice"),
         (
             [_gas(), _gas(name="gas2", kind="shared_cooling")],
-            "A is in groups gas and gas2",
+            "“A” is in groups “gas” and “gas2”",
         ),
-        ([_gas(beta=1.0)], r"\[0, 1\)"),
-        ([_gas(beta=-0.1)], r"\[0, 1\)"),
-        ([_gas(beta=float("nan"))], r"\[0, 1\)"),
-        ([_gas(beta=float("inf"))], r"\[0, 1\)"),
-        ([_gas(beta=True)], r"\[0, 1\)"),
-        ([_gas(kind="lightning")], "kind lightning"),
-        ([_gas(), _gas()], "name used twice"),
-        (["gas"], "not a CommonCauseGroup"),
+        ([_gas(beta=1.0)], "from 0 to below 1"),
+        ([_gas(beta=-0.1)], "from 0 to below 1"),
+        ([_gas(beta=float("nan"))], "from 0 to below 1"),
+        ([_gas(beta=float("inf"))], "from 0 to below 1"),
+        ([_gas(beta=True)], "from 0 to below 1"),
+        ([_gas(kind="lightning")], "“lightning”, which is not one of"),
+        ([_gas(), _gas()], "“gas” and “gas” are one name"),
+        (["gas"], "an entry is not a group"),
     ],
 )
 def test_bad_groups_are_refused(groups, match):
@@ -178,13 +178,17 @@ def test_bad_groups_are_refused(groups, match):
 
 def test_standby_member_is_refused():
     sb = rbd.Series("s", (rbd.Standby("sb", C("A", Q, MTTR), C("B", Q, MTTR)),))
-    with pytest.raises(cc.CommonCauseError, match="A is in a standby block"):
+    with pytest.raises(
+        cc.CommonCauseError, match="“A” in group .* is in a standby block"
+    ):
         cc.availability(sb, [_gas()])
 
 
 def test_unknown_reliability_member_is_refused():
     dead = rbd.Parallel("p", (C("A", 1.0, MTTR), C("B", Q, MTTR)))
-    with pytest.raises(cc.CommonCauseError, match="A has unknown reliability"):
+    with pytest.raises(
+        cc.CommonCauseError, match="“A” in group .* has no failure data"
+    ):
         cc.availability(dead, [_gas()])
 
 
@@ -193,7 +197,7 @@ def test_more_than_ten_groups_are_refused():
     groups = [
         _gas(members=(f"u{2 * i}", f"u{2 * i + 1}"), name=f"g{i}") for i in range(11)
     ]
-    with pytest.raises(cc.CommonCauseError, match="11 common-cause groups; at most 10"):
+    with pytest.raises(cc.CommonCauseError, match="Groups: 11 given, at most 10"):
         cc.availability(rbd.Parallel("p", comps), groups)
 
 
@@ -210,7 +214,8 @@ def test_not_credited_member_is_refused():
         ),
     )
     with pytest.raises(
-        cc.CommonCauseError, match=r"C is not credited in the model \(variable"
+        cc.CommonCauseError,
+        match=r"“C” in group .* is not credited in the model \(variable",
     ):
         cc.availability(model, [_gas(members=("A", "C"))])
     assert cc.availability(model, [_gas()]) == pytest.approx(1 - U_PAIR, rel=1e-12)
@@ -226,7 +231,10 @@ def test_member_with_outages_in_p_max_pu_is_refused():
             ),
         )
     )
-    with pytest.raises(cc.CommonCauseError, match="B has its outages inside p_max_pu"):
+    with pytest.raises(
+        cc.CommonCauseError,
+        match="“B” in group .* has its outages in its availability profile",
+    ):
         cc.mc_inputs(inputs, [_gas()])
 
 
@@ -326,7 +334,9 @@ def test_exactly_ten_groups_are_allowed():
 
 @pytest.mark.parametrize("beta", [False, "0.1"])
 def test_beta_must_be_a_real_number(beta):
-    with pytest.raises(cc.CommonCauseError, match=r"beta .* must be in \[0, 1\)"):
+    with pytest.raises(
+        cc.CommonCauseError, match="Beta: group .* must be from 0 to below 1"
+    ):
         cc.availability(_pair(), [_gas(beta=beta)])
 
 

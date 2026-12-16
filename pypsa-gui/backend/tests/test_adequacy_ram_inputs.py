@@ -187,6 +187,58 @@ def test_a_busy_lock_is_409_cc_busy(tmp_path, monkeypatch):
     assert (_kind(e), e.value.status) == ("cc_busy", 409)
 
 
+@pytest.mark.parametrize(
+    "error, words",
+    [
+        (lambda p: PermissionError(p), "the project folder is not writable"),
+        (lambda p: FileNotFoundError(p), "the project folder is missing"),
+        (lambda p: OSError(28, "No space left", p), "the disk is full"),
+        (
+            lambda p: OSError(5, "I/O error", p),
+            "the disk or the project folder refused",
+        ),
+    ],
+    ids=["permission", "missing", "disk-full", "other"],
+)
+@pytest.mark.parametrize("where", ["lock", "write"])
+def test_an_os_error_on_the_lock_or_the_write_is_503_cc_write_failed(
+    tmp_path, monkeypatch, where, error, words
+):
+    """GK B (99): a disk or permission fault on the lock or the write is a
+    named kind, never a bare 500, and the file on disk is unchanged."""
+    import contextlib
+
+    from harness import durable
+
+    _save(tmp_path, [_g()])
+    before = (tmp_path / R.CC_FILE).read_bytes()
+    if where == "lock":
+
+        @contextlib.contextmanager
+        def broken(*_a, **_k):
+            raise error(f"{tmp_path}/secret-path")
+            yield  # pragma: no cover
+
+        monkeypatch.setattr(durable, "file_lock", broken)
+    else:
+
+        def broken(*_a, **_k):
+            raise error(f"{tmp_path}/secret-path")
+
+        monkeypatch.setattr(R, "atomic_write_text", broken)
+    with pytest.raises(R.RamInputError) as e:
+        _save(tmp_path, [_g(beta=0.2)], expected=1)
+    assert (_kind(e), e.value.status) == ("cc_write_failed", 503)
+    # Words on screen (UX (51) rule 6), the class only in the model-facing
+    # cause, never str(exc): no path leaks (GK B (99)).
+    assert str(e.value).startswith(f"The groups could not be saved: {words}")
+    assert str(e.value).endswith("Nothing was changed.")
+    assert "Error" not in str(e.value)
+    assert e.value.detail()["cause"] == type(error("x")).__name__
+    assert "secret-path" not in repr(e.value.detail())
+    assert (tmp_path / R.CC_FILE).read_bytes() == before
+
+
 def test_a_lock_linked_outside_the_folder_is_409_cc_lock_unsafe(tmp_path):
     """GK B (98): file_lock's own refusal keeps its own kind, never another
     refusal's, and nothing is written."""
@@ -348,9 +400,9 @@ def test_each_engine_refusal_has_its_literal_kind(groups, kind):
 
 
 def test_the_engine_kinds_keep_their_messages():
-    with pytest.raises(CommonCauseError, match="needs two or more distinct members"):
+    with pytest.raises(CommonCauseError, match="needs two or more different elements"):
         cc._check_groups([_G(members=("a",))], _UNITS, {})
-    with pytest.raises(CommonCauseError, match="group g: a named twice"):
+    with pytest.raises(CommonCauseError, match="Members: group “g” names “a” twice"):
         cc._check_groups([_G(members=("a", "b", "a"))], _UNITS, {})
 
 
@@ -472,6 +524,43 @@ def test_a_run_made_before_the_project_had_a_folder_reads_the_active_one(
     assert study_state.edited_since(rec) is False
     _save(tmp_path, [_g()])
     assert study_state.edited_since(rec) is True
+
+
+@pytest.mark.parametrize("groups_in", ["named", "active"])
+def test_a_folderless_record_reads_its_own_contexts_folder(
+    tmp_path, monkeypatch, groups_in
+):
+    """GK B (99): a caller that names the record's context (another project
+    than the active one) reads that context's folder for a run made before
+    it had one, never the active project's; and the converse."""
+    import types
+
+    from services import dirty_state, study_state
+    from services.pypsa_service import PyPSAService
+
+    monkeypatch.setattr(dirty_state, "revision", lambda *_: 7)
+    monkeypatch.setattr(study_state, "_eh_sidecars_changed", lambda r: False)
+    rec = {
+        "status": "done",
+        "network_revision": 7,
+        "project_dir": None,
+        study_state.FRESHNESS_KEY: study_state.FRESHNESS_STUDY_BASIS,
+        "ram_inputs_basis": R.inputs_basis(R.StoredGroups(0, ())),
+    }
+    named_dir, active_dir = tmp_path / "named", tmp_path / "active"
+    named_dir.mkdir()
+    active_dir.mkdir()
+    named = types.SimpleNamespace(storage_dir=str(named_dir))
+    monkeypatch.setattr(
+        PyPSAService.get_active_context(), "storage_dir", str(active_dir)
+    )
+    _save(named_dir if groups_in == "named" else active_dir, [_g()])
+    # The named context's record follows its own folder only.
+    assert study_state.edited_since(rec, revision=7, ctx=named) is (
+        groups_in == "named"
+    )
+    # No context named: the active project's folder, as before.
+    assert study_state.edited_since(rec) is (groups_in == "active")
 
 
 @pytest.mark.parametrize("engine, stale_with_file", [("mc", True), ("copt", False)])
@@ -1005,6 +1094,30 @@ def test_get_names_members_the_network_lost(
     assert "genset_2" in r.json()["detail"]["message"]
 
 
+@pytest.mark.parametrize("repair", ["rename", "delete"])
+def test_a_put_repairs_a_group_the_network_outgrew(
+    client, install_network, dc_network, ram_dir, repair
+):
+    """GK B (99): the legacy repair path. A member renamed in the network
+    refuses the FMECA; a PUT against the version GET returned, naming the
+    new member or deleting the group, lets the FMECA run again."""
+    _install(client, install_network, dc_network.copy())
+    _save(ram_dir, [_g(members=["genset_1", "genset_2"])])
+    n2 = dc_network.copy()
+    n2.generators.rename(index={"genset_2": "genset_2b"}, inplace=True)
+    _install(client, install_network, n2)
+    assert client.get("/api/results/fmeca").status_code == 422
+    got = client.get("/api/results/fmeca/common_cause").json()
+    groups = [] if repair == "delete" else [_g(members=["genset_1", "genset_2b"])]
+    r = client.put(
+        "/api/results/fmeca/common_cause",
+        json={"expected_version": got["version"], "groups": groups},
+    )
+    assert r.status_code == 200, r.text
+    assert client.get("/api/results/fmeca/common_cause").json()["unknown_members"] == {}
+    assert client.get("/api/results/fmeca").status_code == 200
+
+
 def test_the_routes_are_409_while_a_gated_write_runs(
     client, install_network, dc_network, ram_dir, monkeypatch
 ):
@@ -1205,6 +1318,32 @@ def test_a_stored_file_with_names_equal_but_for_case_reads_and_is_refused_by_nam
         "cc_name_repeated",
     )
     assert (ram_dir / R.CC_FILE).read_text() == body
+
+
+@pytest.mark.parametrize("repair", ["rename", "drop"])
+def test_a_put_repairs_a_stored_file_with_names_equal_but_for_case(
+    client, install_network, dc_network, ram_dir, repair
+):
+    """GK B (99): the legacy repair path for a case-fold duplicate. Renaming
+    "gas" to "Gas 2", or dropping it, against the version GET returned,
+    saves, and the FMECA runs again."""
+    _install(client, install_network, dc_network)
+    groups = [_g("Gas"), _g("gas", members=["genset_3", "genset_4"])]
+    (ram_dir / R.CC_FILE).write_text(
+        json.dumps({"schema": R.SCHEMA, "version": 1, "groups": groups})
+    )
+    assert client.get("/api/results/fmeca").status_code == 422
+    version = client.get("/api/results/fmeca/common_cause").json()["version"]
+    fixed = [groups[0]] + (
+        [{**groups[1], "name": "Gas 2"}] if repair == "rename" else []
+    )
+    r = _put(client, fixed, expected=version)
+    assert r.status_code == 200, r.text
+    assert [
+        x["name"]
+        for x in client.get("/api/results/fmeca/common_cause").json()["groups"]
+    ] == [x["name"] for x in fixed]
+    assert client.get("/api/results/fmeca").status_code == 200
 
 
 #: Every module that makes a LOLE-vs-goal verdict, and how it treats stored

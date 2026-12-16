@@ -72,6 +72,8 @@ lightsim2grid==0.10.1
 PyYAML==6.0.3        # gridspine's unit-template library is YAML. `yaml` was
                      # already a hidden import (pypsa loads it lazily); it is
                      # now a direct, unguarded import of shipped code too.
+timezonefinder==9.2.0  # the site time zone from the confirmed site location
+                       # (services/site_timezone.py); pixi.toml's exact pin.
 
 # ── imported INSIDE a function body, so nothing above notices they are gone ──
 #

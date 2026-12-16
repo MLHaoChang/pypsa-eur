@@ -1053,7 +1053,9 @@ def test_the_runners_own_step_marker_is_gone_after_the_dispatch(monkeypatch, rai
         ),
     )
     fake = SimpleNamespace(wake=lambda path: None, _cards={})
-    session = SimpleNamespace(task_id="t", session_id="s", run_step_call=None)
+    session = SimpleNamespace(
+        task_id="t", session_id="s", run_step_call=None, reset_turn_undo=lambda: None
+    )
     step = {"id": "s1", "tool": "run_investment_case"}
     ctx = SimpleNamespace()
     try:

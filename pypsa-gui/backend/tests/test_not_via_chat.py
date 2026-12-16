@@ -90,6 +90,7 @@ def test_the_issue_rows_are_declared():
         'campus_pack_results_upload': ('manual', None),  # grid-compliance 22 (not_via_chat.d/)
         'investment_case_sensitivities': ('manual', 'results'),  # business-case 20 (not_via_chat.d/)
         'ammonia_cost_per_tonne': ('unbuilt', None),  # guided-results 10 (not_via_chat.d/)
+        'party_npv_across_scenarios': ('unbuilt', None),  # SCU04 K5 slice 2 (not_via_chat.d/)
         'scenario_bundle': ('manual', 'scenarios'),  # DC chain 31 (not_via_chat.d/)
         'campus_powerfactory_bundle_download': ('manual', None),  # grid-compliance 09 item 6 (not_via_chat.d/)
         'campus_control_settings_sheet_download': ('manual', None),  # DC 10a (not_via_chat.d/)
@@ -105,7 +106,7 @@ def test_the_issue_rows_are_declared():
         'cover_the_loss_of_a_unit_result': ('unbuilt', None),  # DC chain 22 B (not_via_chat.d/); issue 22b
         'stop_study_before_switch': ('out of chat', None),  # te 59 item 3 (not_via_chat.d/)
         'fmeca_workbook': ('manual', None),  # DC chain 38 (not_via_chat.d/): get_fmeca links it
-        'common_cause_groups': ('unbuilt', None),  # DC chain 72 (not_via_chat.d/); its editor is PR 1c
+        'common_cause_groups': ('manual', None),  # DC chain 72 (not_via_chat.d/); the Expert editor in the FMEA view
     }
     assert 'grid_code_publish' not in entries  # GRIDCODE-CHAT-1: chat tools behind a card
     assert {k: (e['disposition'], e['panel']) for k, e in entries.items()} == expected

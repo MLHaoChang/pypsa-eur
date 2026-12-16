@@ -2,8 +2,8 @@
  "entries": [{
   "id": "common_cause_groups",
   "title": "Common-cause groups",
-  "disposition": "unbuilt",
-  "reason": "Chat does not edit common-cause groups: the shared failure causes the FMECA and the Monte Carlo read. Their Expert editor in the FMEA view is in progress.",
+  "disposition": "manual",
+  "reason": "Chat does not edit common-cause groups: the shared failure causes the FMECA and the Monte Carlo read. Edit them under Common-cause groups in the FMEA view (Expert).",
   "page": "Results, FMEA tab (Expert)",
   "panel": null,
   "keywords": ["commoncause", "common", "cause", "beta", "shared"],

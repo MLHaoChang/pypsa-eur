@@ -8,9 +8,11 @@ import { fileNameOf } from './resultsEvidence'
 // cancel). Every call is quiet: the caller shows `sceneErrorCopy(err)` where
 // the action is.
 
-export interface SiteAnchor { lat: number; lng: number; source: 'manual' | 'geocode'; confirmed: boolean }
-/** What a confirmed anchor did beyond saving itself (DC COH 06), part by part. */
-export interface SiteLocationOutcome { anchor: string; buses: string; ambient: string }
+export interface SiteAnchor { lat: number; lng: number; source: 'manual' | 'geocode'; confirmed: boolean; timezone?: string }
+/** What a confirmed anchor did beyond saving itself (DC COH 06), part by part. `timezone` is
+ *  `set | unchanged | kept | stale | failed | not_confirmed`: `stale` means the anchor moved while
+ *  the zone was derived and nothing was written. */
+export interface SiteLocationOutcome { anchor: string; buses: string; ambient: string; timezone?: string }
 export interface SiteAnchorDoc { version: 1; revision: number; anchor: SiteAnchor | null; site_location?: SiteLocationOutcome }
 
 export type HeightEvidence = 'tagged' | 'levels' | 'fallback' | 'greenfield'

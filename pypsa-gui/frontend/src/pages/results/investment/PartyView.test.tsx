@@ -34,6 +34,18 @@ describe('PartyView (K5)', () => {
       { label: 'Network energy charge', withDesign: -360, bau: -600, change: 240 }])
   })
 
+  it('labels an energy-import line with no tariff item as outside the bill', () => {
+    // Hand oracle: tenant 30 % of a 450 commodity cost = 135 paid; BAU 0.
+    const imp = [
+      { ...line('tenant', 135), value_stream: 'energy_import' },
+      { ...line('tenant', 100), value_stream: 'energy_import', tariff_item: 'e1' },
+    ] as CashflowLine[]
+    const rows = partyLineRows(imp, 'tenant')
+    expect(rows.find(r => r.label === 'Energy import, outside the bill'))
+      .toEqual({ label: 'Energy import, outside the bill', withDesign: -135, bau: 0, change: -135 })
+    expect(rows.some(r => r.label === 'Energy import')).toBe(false)
+  })
+
   it('shows the chosen party, its NPV from the payload and a switcher', () => {
     render(<PartyView names={{ landlord: 'Landlord Ltd' }} report={report([5000, 2000])} />)
     expect(screen.getByTestId('ic-party-view-npv').textContent).toBe('NPV: see above.')

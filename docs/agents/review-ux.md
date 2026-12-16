@@ -154,6 +154,9 @@ Post each verdict as a PR comment, with the attribution footer: `UX OK @<full sh
 - (bm) A sentence never quotes a link label after a colon. Write the label into the sentence, or point at the link ("…with Show the engineering detail, above") (#2722).
 - (bn) Before asking for a wording, grep this file for a standing form, e.g. rule 67's fold (#2704).
 - (bo) A shot that shows an extra line from the test harness is acceptable only when that combined state is reachable in the app. The OK comment says so (#2722).
+- (bp) Re-check each plan-GO condition on the built PR, item by item. A dropped condition is NOT OK unless the PR body says why (#2764, #2733).
+- (bq) A range hint is words from one shared helper ("above 0, up to 3600", "0 to below 1", "0 or more"), never ">0" or "<1" (#2764).
+- (br) A backend refusal string that the chat reads follows (bl) like the card: it names only a next action that exists today (#2758).
 
 ## Master merges
 

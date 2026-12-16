@@ -2002,6 +2002,12 @@ export const resultsApi = {
   getFmeca: () => client.get('/results/fmeca', { skipErrorToast: true }).then(r => r.data),
   getFmecaXlsx: () => client.get('/results/fmeca.xlsx', { skipErrorToast: true, responseType: 'blob' })
     .then(r => r.data as Blob),
+  // DC chain 72: the project's common-cause groups (Expert editor); fmeca and the MC read them.
+  getCommonCause: () => client.get('/results/fmeca/common_cause', { skipErrorToast: true })
+    .then(r => r.data as CommonCausePayload),
+  putCommonCause: (expected_version: number, groups: CommonCauseGroup[], replace_unreadable = false) =>
+    client.put('/results/fmeca/common_cause', { expected_version, groups, replace_unreadable }, { skipErrorToast: true })
+      .then(r => r.data as { version: number; groups: CommonCauseGroup[] }),
   // All computed failure-mode rows (A + last sweep's B/C) on one list.
   getFmeaModes: () => client.get('/results/fmea_modes')
     .then(r => (r.status === 204 ? null : r.data)),
@@ -2314,4 +2320,17 @@ export function createLogStream(
     }
   }
   return () => es.close()
+}
+
+
+export interface CommonCauseGroup { name: string; kind: string; members: string[]; beta: number }
+export interface CommonCausePayload {
+  version: number
+  groups: CommonCauseGroup[]
+  kinds: string[]
+  max_groups: number
+  candidates: { name: string; why: string | null }[]
+  // Members renamed or deleted since the save, by group name.
+  unknown_members: Record<string, string[]>
+  saved: boolean
 }

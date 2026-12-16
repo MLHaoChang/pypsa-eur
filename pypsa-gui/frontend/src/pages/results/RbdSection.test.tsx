@@ -63,9 +63,31 @@ describe('RbdSection', () => {
     fireEvent.click(await screen.findByRole('button', { name: /Reliability block diagram/ }))
     expect(await screen.findByText(/exactly one bus marked as the critical load/)).toBeTruthy()
   })
+  it('names a saved group the network no longer admits, not the critical bus', async () => {
+    vi.mocked(resultsApi.getFmeca).mockRejectedValue(new AxiosError('x', '422', undefined, undefined,
+      { status: 422, data: { detail: { error_kind: 'cc_member_not_in_diagram', message: 'Members: “g9” in group “gas” is not in the diagram.' } },
+        statusText: '', headers: {}, config: { headers: new AxiosHeaders() } }))
+    renderIt()
+    fireEvent.click(await screen.findByRole('button', { name: /Reliability block diagram/ }))
+    expect(await screen.findByText('Members: “g9” in group “gas” is not in the diagram.')).toBeTruthy()
+    // UX (51) 7: a link that unfolds the editor, not plain text.
+    expect(screen.getByRole('button', { name: 'Common-cause groups ›' })).toBeTruthy()
+    expect(screen.queryByText(/critical load/)).toBeNull()
+  })
+  it('a figure cell that is not established reads in the text font', async () => {
+    vi.mocked(resultsApi.getFmeca).mockResolvedValue(payload() as never)
+    renderIt()
+    fireEvent.click(await screen.findByRole('button', { name: /Reliability block diagram/ }))
+    const cells = screen.getAllByText('Not established')
+    expect(cells.length).toBeGreaterThan(0)
+    for (const c of cells) {
+      expect(c.className).toContain('text-right')
+      expect(c.className).not.toContain('font-mono')
+    }
+  })
   it('words every rule kind', () => {
     expect(ruleWords('all up')).toBe('All must be up')
-    expect(ruleWords('any up')).toBe('Any one up')
+    expect(ruleWords('any up')).toBe('Any one must be up')
     expect(ruleWords('≥ 37.9209 MW of 2')).toBe('At least 37.9209 MW from 2')
     expect(ruleWords('2 of 3')).toBe('At least 2 of 3')
     expect(ruleWords('1 + 1 cold standby, changeover fails 0.01 per demand'))

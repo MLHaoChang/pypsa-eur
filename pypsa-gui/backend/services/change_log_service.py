@@ -104,16 +104,27 @@ def log(
     if _SUPPRESSED.get():
         return
     resolved_org = org_id if org_id is not None else _active_org_id()
-    with _lock:
-        _entries.append(LogEntry(
-            id=next(_id_seq),
-            timestamp=datetime.now(tz=timezone.utc).isoformat(),
-            action=action,
-            component_type=component_type,
-            name=name,
-            description=description,
-            org_id=resolved_org,
-        ))
+    timestamp = datetime.now(tz=timezone.utc).isoformat()
+
+    def append() -> None:
+        with _lock:
+            _entries.append(LogEntry(
+                id=next(_id_seq),
+                timestamp=timestamp,
+                action=action,
+                component_type=component_type,
+                name=name,
+                description=description,
+                org_id=resolved_org,
+            ))
+
+    # AA 49: inside a chat row write's backup/restore gate the entry waits for
+    # the commit, so a rolled-back call leaves no "Deleted X" behind. Anywhere
+    # else (HTTP routes, unstaged writes) it is appended at once.
+    from harness import write_gate
+
+    if not write_gate.defer_log(append):
+        append()
 
 
 def get_all(org_id: str | None = None) -> list[dict]:

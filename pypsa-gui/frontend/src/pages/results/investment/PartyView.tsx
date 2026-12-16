@@ -2,7 +2,7 @@
 // from the same report as "NPV by party". The NPV and its reason come from
 // `party_npv` (no second calculation); the lines are the report's cashflow
 // lines whose counterparty is the party, seen from the party's side.
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { commercialApi, type DesignerContext } from '../../../api/commercial'
 import type { CashflowLine, InvestmentCaseReportPayload } from '../../../api/types'
@@ -14,6 +14,7 @@ import { InputsLink } from '../commercialResults'
 import { streamWords } from './businessCaseWords'
 import { payloadOf, reportCurrency } from './financeModel'
 import { partyNpvRows, partyReasonWords, roundedNpv } from './PartyNpv'
+import PartyScenarios from './PartyScenarios'
 
 type Items = Pick<DesignerContext, 'tariff_items'>
 
@@ -26,6 +27,12 @@ export interface PartyLineRow {
 
 const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase()
 
+/** A line with no tariff item. An `energy_import` line without one is a grid-side
+ *  generator's commodity cost (participants.py, `opex:<tag>` source): a cashflow of
+ *  the party that no bill item charges, so it says so beside the "Energy bill" line. */
+const lineStreamLabel = (l: CashflowLine) =>
+  l.value_stream === 'energy_import' ? `${streamWords(l.value_stream)}, outside the bill` : streamWords(l.value_stream)
+
 /** The party's lines by stream, from its side (the owner's sign flipped). The
  *  report negates the counterfactual's lines, so a line's `counterfactual:`
  *  amount is already the party's BAU cash; the rest is the cash with the design. */
@@ -34,7 +41,7 @@ export function partyLineRows(lines: CashflowLine[] | undefined, party: string,
   const byLabel = new Map<string, PartyLineRow>()
   for (const l of lines ?? []) {
     if (!same(l.counterparty, party) || !Number.isFinite(l.amount)) continue
-    const label = l.tariff_item ? streamLabel(`bill:${l.tariff_item}`, ctx) : streamWords(l.value_stream)
+    const label = l.tariff_item ? streamLabel(`bill:${l.tariff_item}`, ctx) : lineStreamLabel(l)
     const row = byLabel.get(label) ?? { label, withDesign: 0, bau: 0, change: 0 }
     if (l.provenance?.source?.startsWith('counterfactual:')) row.bau += l.amount
     else row.withDesign -= l.amount
@@ -55,13 +62,16 @@ export function PartyViewBlock({ report }: { report: InvestmentCaseReportPayload
   for (const p of vf.data?.value_flows?.participants ?? []) {
     if (p && typeof p.id === 'string' && typeof p.name === 'string' && p.name.trim()) names[p.id] = p.name
   }
-  return <PartyView report={report} names={names} items={designer.data} />
+  return <PartyView report={report} names={names} items={designer.data}
+                    scenarios={(party, currency) => <PartyScenarios party={party} currency={currency} />} />
 }
 
-export default function PartyView({ report, names = {}, items }: {
+export default function PartyView({ report, names = {}, items, scenarios }: {
   report: InvestmentCaseReportPayload
   names?: Record<string, string>
   items?: Items
+  /** The scenario columns for the chosen party; the block mounts them with their own fetch. */
+  scenarios?: (party: string, currency: string | null) => ReactNode
 }) {
   const rows = partyNpvRows(report)
   const [chosen, setChosen] = useState<string | null>(null)
@@ -117,6 +127,7 @@ export default function PartyView({ report, names = {}, items }: {
           </table>
         )}
       <p className="text-muted">Cash over the whole case, not discounted. A positive figure is cash the party receives.</p>
+      {scenarios?.(row.participant, currency)}
       </>)}
     </section>
   )

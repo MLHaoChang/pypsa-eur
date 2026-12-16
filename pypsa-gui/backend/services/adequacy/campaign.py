@@ -154,7 +154,7 @@ def _snapshot(campaign: _Campaign, ctx, *, active: bool = True) -> dict:
     from services.project_context import record_is_running
     from services.study_state import edited_since
     revision = dirty_state.revision(ctx)
-    entries = [{**e, "edited_since_study": edited_since(e, revision=revision)}
+    entries = [{**e, "edited_since_study": edited_since(e, revision=revision, ctx=ctx)}
                for e in campaign.entries]
     latest = {e["study"]: e for e in entries}
     for study, e in latest.items():
