@@ -2497,6 +2497,9 @@ def _lole_row(inp: _Inputs) -> dict:
         # DC chain 72 1b: the certification it reads did not model the
         # project's stored common-cause groups, and this verdict says so.
         why += f"; {payload['common_cause_note']}"
+    if payload.get("maintenance_note"):
+        # DC chain 72 2b: nor its stored maintenance windows.
+        why += f"; {payload['maintenance_note']}"
     # DC COH 03: a horizon summed from snapshot weights carries float noise
     # (4.000000000000004); it is a count of years, read as one.
     years = round(years, 6)

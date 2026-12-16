@@ -51,9 +51,10 @@ MW_FILE = "adequacy_maintenance.json"
 YEAR_H = 8760
 MAX_WINDOWS = 100
 MAX_PER_COMPONENT = 12
-#: DC chain 72 PR 2a keeps saving windows closed until the MC models them
-#: and every view that does not says so (PR 2b; GK A (55) M1).
-MW_WRITES_OPEN = False
+#: Saving windows opened with DC chain 72 PR 2b: the MC models them and every
+#: view that does not says so (``maintenance_note``; GK A (55) M1). The closed
+#: branch stays, read under the lock at write time, for a later gate.
+MW_WRITES_OPEN = True
 
 
 class RamInputError(ValueError):
@@ -624,6 +625,32 @@ def note_field(note: str | None) -> dict:
     return {"common_cause_note": note} if note else {}
 
 
+#: What a view that does not model the windows says when some are stored.
+MW_NOT_MODELLED = "maintenance windows stored, not modelled here"
+
+
+def maintenance_note(project_dir) -> str | None:
+    """``not_modelled_note`` for the maintenance windows (DC chain 72 PR 2b):
+    None for no project folder, no file or no windows; "N maintenance
+    windows stored, not modelled here" otherwise, counts only (no component
+    or hours). A file that cannot be read is disclosed as such."""
+    if not project_dir:
+        return None
+    try:
+        stored = load_windows(project_dir)
+    except RamInputError:
+        return f"{MW_NOT_MODELLED} (the saved windows cannot be read)"
+    n = len(stored.windows)
+    if not n:
+        return None
+    return f"{n} maintenance window{'' if n == 1 else 's'} stored, not modelled here"
+
+
+def mw_note_field(note: str | None) -> dict:
+    """``{"maintenance_note": note}``, or ``{}`` for no note."""
+    return {"maintenance_note": note} if note else {}
+
+
 def apply_to_fleet(inputs, groups, diagram_names=frozenset()) -> tuple:
     """``(inputs, block)``: the adequacy MC's fleet with the groups whose
     members are all fleet units (``common_cause.mc_inputs``), and the block
@@ -714,6 +741,13 @@ def hour_of_year(snapshots):
     return (doy - 1) * 24 + idx.hour.to_numpy()
 
 
+#: The MC summary's tail when a window names an element it does not sample.
+NOT_IN_FLEET_WINDOWS = (
+    "; windows on storage or other elements the MC does not sample as units "
+    "are not modelled (storage stays fully credited)"
+)
+
+
 def apply_windows_to_fleet(
     inputs, windows, snapshots, diagram_names=frozenset()
 ) -> tuple:
@@ -753,11 +787,13 @@ def apply_windows_to_fleet(
         planned.append((index[comp], mask))
     applied = [c for c in sorted(by_comp) if c in index]
     n_applied = sum(len(by_comp[c]) for c in applied)
-    block = {
-        "applied": applied,
-        "not_in_fleet": [c for c in sorted(by_comp) if c not in index],
-        "summary": f"{n_applied} of {len(windows)} maintenance windows modelled",
-    }
+    not_in_fleet = [c for c in sorted(by_comp) if c not in index]
+    summary = f"{n_applied} of {len(windows)} maintenance windows modelled"
+    if not_in_fleet:
+        # GK A (56) on 2a: a window on storage is not a unit's planned outage;
+        # the storage walk still credits it in full, and the summary says so.
+        summary += NOT_IN_FLEET_WINDOWS
+    block = {"applied": applied, "not_in_fleet": not_in_fleet, "summary": summary}
     if planned:
         inputs = replace(inputs, planned_out=tuple(planned))
     return inputs, block

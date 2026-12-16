@@ -392,9 +392,29 @@ def test_below_floor_note_counts_one_draw_and_many_draws():
     assert "at 18 draws:" in many
 
 
-def test_stored_common_cause_groups_are_named_by_the_certification(tmp_path):
-    """DC chain 72 PR 1b: the hub MC treats every unit as independent, so a
-    project that stores common-cause groups gets the note in the certification
+#: DC chain 72: each stored RAM input a view does not model, as
+#: (file attr, body key, item, note key, note for one item).
+_NOT_MODELLED = [
+    pytest.param(
+        "CC_FILE", "groups",
+        {"name": "gas", "kind": "gas_supply", "members": ["a", "b"], "beta": 0.1},
+        "common_cause_note", "1 common-cause group stored, not modelled here",
+        id="groups",
+    ),
+    pytest.param(
+        "MW_FILE", "windows", {"component": "a", "start_h": 0, "end_h": 24},
+        "maintenance_note", "1 maintenance window stored, not modelled here",
+        id="windows",
+    ),
+]
+
+
+@pytest.mark.parametrize(("file", "key", "item", "field", "note"), _NOT_MODELLED)
+def test_stored_ram_inputs_are_named_by_the_certification(
+    tmp_path, file, key, item, field, note
+):
+    """DC chain 72 PR 1b (groups) and 2b (windows): the hub MC models neither,
+    so a project that stores either gets its note in the certification
     payload and in the report's notes; none stored, no note."""
     import json
 
@@ -408,8 +428,6 @@ def test_stored_common_cause_groups_are_named_by_the_certification(tmp_path):
             certification_metric="mc_lole"),
         "mc_draws": 50,
     })
-    note = "1 common-cause group stored, not modelled here"
-
     def run():
         PyPSAService.set_network(n)
         ctx = PyPSAService.get_active_context()
@@ -425,16 +443,15 @@ def test_stored_common_cause_groups_are_named_by_the_certification(tmp_path):
 
     report = run()
     plain = report.sections["certification"].payload
-    assert "common_cause_note" not in plain
+    assert field not in plain
     assert note not in report.notes
-    group = {"name": "gas", "kind": "gas_supply", "members": ["a", "b"], "beta": 0.1}
-    (tmp_path / ram_inputs.CC_FILE).write_text(
-        json.dumps({"schema": ram_inputs.SCHEMA, "version": 1, "groups": [group]})
+    (tmp_path / getattr(ram_inputs, file)).write_text(
+        json.dumps({"schema": ram_inputs.SCHEMA, "version": 1, key: [item]})
     )
     report = run()
     assert report.completeness["certification"] == "ok"
     noted = report.sections["certification"].payload
-    assert noted["common_cause_note"] == note
-    # The note is the only key the groups add (GK A (55) C2).
-    assert set(noted) ^ set(plain) == {"common_cause_note"}
+    assert noted[field] == note
+    # The note is the only key the input adds (GK A (55) C2).
+    assert set(noted) ^ set(plain) == {field}
     assert note in report.notes

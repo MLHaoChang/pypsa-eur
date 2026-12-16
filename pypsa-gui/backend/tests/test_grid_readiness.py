@@ -1579,3 +1579,22 @@ def test_a_sampled_feeder_leaves_one_measure_on_the_lole_row(tmp_path, ci, verdi
     row = _rows(G.grid_readiness(d, n, PROFILE, eh_study=study, study_edited=False))["lole"]
     assert row["verdict"] == verdict
     assert "did not resolve" not in row["note"] and "adds up to" not in row["note"]
+
+
+def test_the_lole_row_names_stored_windows_the_study_did_not_model(tmp_path):
+    """DC chain 72 PR 2b: the same for the certification's maintenance note,
+    beside the common-cause one when both are stored."""
+    d, n = _project(tmp_path, "eh_datacenter")
+    note = "2 maintenance windows stored, not modelled here"
+    plain = _study(1.0, [0.0, 2.0])
+    row = _rows(G.grid_readiness(d, n, PROFILE, eh_study=plain, study_edited=False))["lole"]
+    assert "maintenance" not in row["note"]
+    noted = _study(1.0, [0.0, 2.0])
+    payload = noted["report"]["sections"]["certification"]["payload"]
+    payload["maintenance_note"] = note
+    row = _rows(G.grid_readiness(d, n, PROFILE, eh_study=noted, study_edited=False))["lole"]
+    assert row["verdict"] == "pass" and note in row["note"]
+    payload["common_cause_note"] = "1 common-cause group stored, not modelled here"
+    row = _rows(G.grid_readiness(d, n, PROFILE, eh_study=noted, study_edited=False))["lole"]
+    cc = row["note"].index("1 common-cause group stored, not modelled here")
+    assert cc < row["note"].index(note)

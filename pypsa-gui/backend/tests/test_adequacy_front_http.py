@@ -657,11 +657,29 @@ def test_a_non_finite_solved_size_reads_none_in_the_point():
     json.dumps(caps, allow_nan=False)
 
 
-def test_the_front_names_stored_common_cause_groups(
-    client, install_network, session_ctx, tmp_path
+#: DC chain 72: each stored RAM input a view does not model, as
+#: (file attr, body key, item, note key, note for one item).
+_NOT_MODELLED = [
+    pytest.param(
+        "CC_FILE", "groups",
+        {"name": "gas", "kind": "gas_supply", "members": ["a", "b"], "beta": 0.1},
+        "common_cause_note", "1 common-cause group stored, not modelled here",
+        id="groups",
+    ),
+    pytest.param(
+        "MW_FILE", "windows", {"component": "a", "start_h": 0, "end_h": 24},
+        "maintenance_note", "1 maintenance window stored, not modelled here",
+        id="windows",
+    ),
+]
+
+
+@pytest.mark.parametrize(("file", "key", "item", "field", "note"), _NOT_MODELLED)
+def test_the_front_names_stored_ram_inputs(
+    client, install_network, session_ctx, tmp_path, file, key, item, field, note
 ):
-    """DC chain 72 PR 1b: the front's MC treats every unit as independent,
-    so a project that stores common-cause groups gets the note; none stored,
+    """DC chain 72 PR 1b (groups) and 2b (windows): the front's MC models
+    neither, so a project that stores either gets its note; none stored,
     no key."""
     import json
 
@@ -672,21 +690,13 @@ def test_the_front_names_stored_common_cause_groups(
     ctx.storage_dir = str(tmp_path)
     try:
         plain = _run(client)["result"]
-        assert "common_cause_note" not in plain
-        group = {
-            "name": "gas",
-            "kind": "gas_supply",
-            "members": ["a", "b"],
-            "beta": 0.1,
-        }
-        (tmp_path / ram_inputs.CC_FILE).write_text(
-            json.dumps({"schema": ram_inputs.SCHEMA, "version": 1, "groups": [group]})
+        assert field not in plain
+        (tmp_path / getattr(ram_inputs, file)).write_text(
+            json.dumps({"schema": ram_inputs.SCHEMA, "version": 1, key: [item]})
         )
         noted = _run(client)["result"]
-        assert noted["common_cause_note"] == (
-            "1 common-cause group stored, not modelled here"
-        )
-        # The note is the only key the groups add (GK A (55) C2).
-        assert set(noted) ^ set(plain) == {"common_cause_note"}
+        assert noted[field] == note
+        # The note is the only key the input adds (GK A (55) C2).
+        assert set(noted) ^ set(plain) == {field}
     finally:
         ctx.storage_dir = None

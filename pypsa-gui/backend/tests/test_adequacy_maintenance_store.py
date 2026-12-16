@@ -40,12 +40,10 @@ def _kind(excinfo) -> str:
     return excinfo.value.kind
 
 
-@pytest.fixture(autouse=True)
-def _writes_open(monkeypatch):
-    """2a keeps saving closed until the MC and the 2b disclosures land;
-    these tests exercise the write behind it. The shipped default is closed."""
-    assert R.MW_WRITES_OPEN is False
-    monkeypatch.setattr(R, "MW_WRITES_OPEN", True)
+def test_saving_windows_ships_open():
+    """DC chain 72 PR 2b: the MC models the windows and every view that does
+    not discloses them, so the shipped gate is open (GK A (55) M1)."""
+    assert R.MW_WRITES_OPEN is True
 
 
 # ── The store ──────────────────────────────────────────────────────────────
@@ -555,7 +553,10 @@ def test_a_window_on_an_element_the_fleet_does_not_sample_is_not_applied():
     )
     assert [i for i, _m in out.planned_out] == [0]
     assert block["not_in_fleet"] == ["site_transformer"]
-    assert block["summary"] == "1 of 2 maintenance windows modelled"
+    assert block["summary"] == (
+        "1 of 2 maintenance windows modelled; windows on storage or other elements "
+        "the MC does not sample as units are not modelled (storage stays fully credited)"
+    )
 
 
 def test_windows_follow_the_snapshots_hour_of_year():
@@ -714,7 +715,7 @@ def test_routes_round_trip_and_feed_fmeca(client, install_network, dc_network, r
     assert f.json()["maintenance"]["windows"] == 1
 
 
-def test_the_put_is_closed_until_the_disclosures_land(
+def test_the_put_refuses_while_the_gate_is_closed(
     client, install_network, dc_network, ram_dir, monkeypatch
 ):
     monkeypatch.setattr(R, "MW_WRITES_OPEN", False)
@@ -1275,3 +1276,105 @@ def test_the_goal_reads_as_it_was_with_no_windows():
         "met": True,
         "maintenance_modelled": "1 of 1",
     }
+
+
+# ── PR 2b: stored, not modelled here; review notes on 2a ─────────────────
+
+
+def test_a_failed_write_leaves_the_stored_file_byte_identical(tmp_path, monkeypatch):
+    """GK B (100) on 2a: after ``mw_write_failed`` the saved windows are
+    exactly what they were."""
+    _save(tmp_path, [_w()])
+    before = (tmp_path / R.MW_FILE).read_bytes()
+
+    def fail(*_a, **_k):
+        raise OSError(errno.EIO, "io")
+
+    monkeypatch.setattr(R, "atomic_write_text", fail)
+    with pytest.raises(R.RamInputError) as e:
+        _save(tmp_path, [_w(), _w("genset_2")], expected=1)
+    assert _kind(e) == "mw_write_failed"
+    assert (tmp_path / R.MW_FILE).read_bytes() == before
+
+
+def test_the_maintenance_note_counts_windows_and_is_none_without_them(tmp_path):
+    assert R.maintenance_note(None) is None
+    assert R.maintenance_note(tmp_path) is None
+    (tmp_path / R.MW_FILE).write_text(
+        json.dumps({"schema": R.SCHEMA, "version": 1, "windows": []})
+    )
+    assert R.maintenance_note(tmp_path) is None
+    (tmp_path / R.MW_FILE).unlink()
+    _save(tmp_path, [_w()])
+    assert R.maintenance_note(tmp_path) == (
+        "1 maintenance window stored, not modelled here"
+    )
+    _save(tmp_path, [_w(), _w("genset_2", 0, 5)], expected=1)
+    note = R.maintenance_note(tmp_path)
+    assert note == "2 maintenance windows stored, not modelled here"
+    # Counts only: no component, no hours (GK A (55) C7).
+    assert "genset" not in note and "100" not in note
+    assert R.mw_note_field(note) == {"maintenance_note": note}
+    assert R.mw_note_field(None) == {}
+
+
+@pytest.mark.parametrize("body", [b"{", json.dumps({"schema": 99}).encode()])
+def test_an_unreadable_windows_file_is_disclosed_never_dropped(tmp_path, body):
+    (tmp_path / R.MW_FILE).write_bytes(body)
+    assert R.maintenance_note(tmp_path) == (
+        "maintenance windows stored, not modelled here "
+        "(the saved windows cannot be read)"
+    )
+
+
+def test_window_components_match_exactly_never_casefolded():
+    """GK A (55) 1b C5: a window names an element by its exact name (PyPSA
+    names are case-sensitive), so "Genset_1" is its own component and the
+    group casefold rule does not reach the windows."""
+    windows = R.parse_windows([_w("genset_1", 0, 5), _w("Genset_1", 10, 15)])
+    assert [w.component for w in windows] == ["Genset_1", "genset_1"]
+    with pytest.raises(M.MaintenanceError) as e:
+        R.missing_components(windows, {"genset_1"})
+    assert e.value.kind == "mw_component_not_in_diagram"
+    assert "“Genset_1”" in str(e.value)
+
+
+def test_copt_names_stored_windows_in_its_assumptions(
+    client, install_network, dc_network, ram_dir
+):
+    from services.adequacy.run_assumptions import maintenance_row
+
+    _install(client, install_network, dc_network)
+    before = client.get("/api/results/copt")
+    assert before.status_code == 200, before.text
+    assert before.json()["assumptions"] == []
+    assert _put(client, [_w()]).status_code == 200
+    after = client.get("/api/results/copt")
+    assert after.status_code == 200, after.text
+    a, b = after.json(), before.json()
+    assert a.pop("assumptions") == [
+        maintenance_row("1 maintenance window stored, not modelled here")
+    ]
+    b.pop("assumptions")
+    assert a == b
+
+
+def test_the_workbook_fmea_sheet_says_the_windows_are_not_modelled(
+    dc_network, tmp_path
+):
+    import contextlib
+
+    from services.results_workbook import views_adequacy as V
+
+    run = SimpleNamespace(
+        network=dc_network,
+        cfg=SimpleNamespace(voll=VOLL),
+        context=SimpleNamespace(storage_dir=tmp_path),
+    )
+    lock = contextlib.nullcontext
+    table, plain = V._fmeca(run, {}, lock)
+    assert "maintenance" not in plain
+    _save(tmp_path, [_w()])
+    table2, noted = V._fmeca(run, {}, lock)
+    assert noted == plain + " FMECA: 1 maintenance window stored, not modelled here."
+    assert table2.frame.equals(table.frame)

@@ -169,3 +169,65 @@ def test_the_hold_reads_the_common_cause_note_and_no_digest_of_it(project):
         mark_basis(record, live, p, "cc_probe")
         assert record["common_cause_note"] == note
     live.solver_state.pop("cc_probe", None)
+
+
+def _store_windows(d, windows=None):
+    import json
+
+    from services.adequacy import ram_inputs
+
+    if windows is None:
+        windows = [{"component": "a", "start_h": 0, "end_h": 24}]
+    (d / ram_inputs.MW_FILE).write_text(
+        json.dumps({"schema": ram_inputs.SCHEMA, "version": 1, "windows": windows})
+    )
+
+
+def test_the_hold_reads_the_maintenance_note_and_no_digest_of_it(project):
+    """DC chain 72 2b: the private study's engines never model the stored
+    maintenance windows, so the hold reads their note with the copy and the
+    record carries it; never a digest, never in the snapshot."""
+    from services.adequacy import ram_inputs
+    from services.adequacy.private_study import mark_basis
+
+    n, live, d = project
+    with contextlib.ExitStack() as stack:
+        # Windows saved at the end of the hold, after the copy: still None.
+        p = enter_private_study(
+            n,
+            lock=live.mutation_lock,
+            source_ctx=live,
+            cleanup=stack,
+            on_copy_locked=lambda _live: _store_windows(d),
+        )
+        assert p.maintenance_note is None
+        record = {}
+        live.solver_state["mw_probe"] = record
+        mark_basis(record, live, p, "mw_probe")
+        assert set(record) == {"project_dir", "sidecar_digests", "freshness_basis"}
+    with contextlib.ExitStack() as stack:
+        p = enter_private_study(
+            n, lock=live.mutation_lock, source_ctx=live, cleanup=stack
+        )
+        note = "1 maintenance window stored, not modelled here"
+        assert p.maintenance_note == note
+        assert ram_inputs.MW_FILE not in (p.digests or {})
+        assert not os.path.exists(os.path.join(p.storage_dir, ram_inputs.MW_FILE))
+        record = {}
+        live.solver_state["mw_probe"] = record
+        mark_basis(record, live, p, "mw_probe")
+        assert record["maintenance_note"] == note
+        assert set(record) == {
+            "project_dir", "sidecar_digests", "freshness_basis", "maintenance_note"
+        }
+    live.solver_state.pop("mw_probe", None)
+
+
+def test_a_saved_empty_windows_file_adds_no_note(project):
+    n, live, d = project
+    _store_windows(d, [])
+    with contextlib.ExitStack() as stack:
+        p = enter_private_study(
+            n, lock=live.mutation_lock, source_ctx=live, cleanup=stack
+        )
+        assert p.maintenance_note is None

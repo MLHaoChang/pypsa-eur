@@ -1022,6 +1022,61 @@ def test_dc72_the_ram_stage_names_stored_groups_it_does_not_model(made, monkeypa
     )
 
 
+def test_dc72_the_ram_stage_names_stored_windows_it_does_not_model(made, monkeypatch):
+    """DC chain 72 PR 2b: nor does the exchange read the maintenance windows;
+    a fork that stores both says so for each, windows after groups."""
+    from services.adequacy import ram_inputs
+
+    _dc17_three_units(monkeypatch)
+    group = {"name": "gas", "kind": "gas_supply", "members": ["a", "b"], "beta": 0.1}
+    (made.dirs[2] / ram_inputs.CC_FILE).write_text(
+        json.dumps({"schema": ram_inputs.SCHEMA, "version": 1, "groups": [group]})
+    )
+    windows = [
+        {"component": "a", "start_h": 0, "end_h": 24},
+        {"component": "b", "start_h": 48, "end_h": 72},
+    ]
+    (made.dirs[2] / ram_inputs.MW_FILE).write_text(
+        json.dumps({"schema": ram_inputs.SCHEMA, "version": 1, "windows": windows})
+    )
+    BC.run_fork(
+        made.dirs[2],
+        made.names[2],
+        "r1",
+        threading.Event(),
+        solve=lambda *a, **k: ("ok", "optimal"),
+    )
+    ram = _stage(made.dirs[2], "ram")
+    assert ram["status"] == "done", ram["record"]
+    cc = "1 common-cause group stored, not modelled here"
+    mw = "2 maintenance windows stored, not modelled here"
+    stored = json.loads((made.dirs[2] / BC.RAM_FILE).read_text())
+    assert (stored["common_cause_note"], stored["maintenance_note"]) == (cc, mw)
+    assumed = [a["item"] for a in ram["record"]["assumptions"] if a["item"] in (cc, mw)]
+    assert assumed == [cc, mw]
+
+
+def test_dc72_the_ram_stage_adds_no_key_without_windows(made, monkeypatch):
+    from services.adequacy import ram_inputs
+
+    _dc17_three_units(monkeypatch)
+    (made.dirs[2] / ram_inputs.MW_FILE).write_text(
+        json.dumps({"schema": ram_inputs.SCHEMA, "version": 1, "windows": []})
+    )
+    BC.run_fork(
+        made.dirs[2],
+        made.names[2],
+        "r1",
+        threading.Event(),
+        solve=lambda *a, **k: ("ok", "optimal"),
+    )
+    stored = json.loads((made.dirs[2] / BC.RAM_FILE).read_text())
+    assert set(stored) == {
+        "artefact_id", "run_id", "target_availability", "floor", "check", "rows",
+        "basis_note",
+    }
+
+
 def test_dc17_a_ram_record_without_a_floor_row_says_no_floor_was_held(
     made, monkeypatch
 ):
