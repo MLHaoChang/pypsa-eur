@@ -2912,19 +2912,7 @@ def template_meta(template_id: str, planning: Planning | None = None, *, load_sp
             meta["ledger"] = [*meta["ledger"], *grid_readiness_ledger(template_id)]
     if template_id in _META_BUILT:
         _META_BUILT[template_id](meta)
-    if template_id in ("eh_datacenter", "eh_datacenter_staged") and _ccgt_offered(load_spec):
-        # DC study chain 02: the CCGT's assumed rows, only when the toggle offers it (off by default).
-        first = (p or NATIVE_PLANNING[template_id]).years[0] if template_id == "eh_datacenter_staged" else None
-        meta["ledger"] = [*meta["ledger"], *ccgt_ledger("ccgt_new" if first is None else f"ccgt_new_{first}")]
-    if template_id in ("eh_datacenter", "eh_datacenter_staged") and _scgt_offered(load_spec):
-        # DC study chain 42: the simple-cycle gas turbine's assumed rows, only when the toggle offers it.
-        first = (p or NATIVE_PLANNING[template_id]).years[0] if template_id == "eh_datacenter_staged" else None
-        meta["ledger"] = [*meta["ledger"], *scgt_ledger("scgt_new" if first is None else f"scgt_new_{first}")]
-    if template_id in ("eh_datacenter", "eh_datacenter_staged") and _fuel_cell_kind(load_spec):
-        # DC study chain 03: the fuel cell's assumed rows, only when the toggle offers it.
-        first = (p or NATIVE_PLANNING[template_id]).years[0] if template_id == "eh_datacenter_staged" else None
-        meta["ledger"] = [*meta["ledger"], *fuel_cell_ledger(
-            _fuel_cell_kind(load_spec), "fuel_cell_new" if first is None else f"fuel_cell_new_{first}")]
+    meta["ledger"] = [*meta.get("ledger", []), *candidate_ledger(template_id, p, load_spec)]
     meta["ledger"] = [*meta.get("ledger", []), *_finance_ledger(template_id, p, meta)]
     return meta
 
@@ -2994,6 +2982,47 @@ def island_config(template_id: str, planning: Planning | None = None,
          else BUILDERS[template_id](load_spec=genset, planning=planning))
     island, _sizing = _dc_backup(n, template_id, load_spec, planning)
     return island
+
+
+def candidate_ledger(template_id: str, planning: Planning | None, load_spec) -> list[dict]:
+    """The assumed rows of the candidates ``load_spec`` offers, only on a data centre (DC study chains 02, 42
+    and 03; off by default): the create path's rows, and the ones a candidate edit puts back (DC COH 12b). A
+    staged plan names the first period's unit."""
+    if template_id not in ("eh_datacenter", "eh_datacenter_staged"):
+        return []
+    first = (planning or NATIVE_PLANNING[template_id]).years[0] if template_id == "eh_datacenter_staged" else None
+
+    def entity(unit: str) -> str:
+        return unit if first is None else f"{unit}_{first}"
+
+    rows: list[dict] = []
+    if _ccgt_offered(load_spec):
+        rows += ccgt_ledger(entity("ccgt_new"))
+    if _scgt_offered(load_spec):
+        rows += scgt_ledger(entity("scgt_new"))
+    if _fuel_cell_kind(load_spec):
+        rows += fuel_cell_ledger(_fuel_cell_kind(load_spec), entity("fuel_cell_new"))
+    return rows
+
+
+#: The pack row each candidate's cost comes from (DC COH 12b): its overnight cost.
+_CANDIDATE_COST_ROW = {"ccgt": f"{CCGT_TECH}.investment.overnight", "scgt": f"{SCGT_TECH}.investment.overnight",
+                       "sofc": "sofc.stack.overnight", "pem": "pemfc.stack.overnight"}
+
+
+def candidate_cost_source(unit: str, kind: str | None = None) -> dict:
+    """Where a candidate's assumed cost comes from (DC COH 12b), for the Backup and power card:
+    ``{"text", "illustrative"}``, the text being the defaults pack, the cost row's own label and the
+    publisher it cites with that row's year, separated by "·" (the card adds the source word). ``kind`` picks
+    the fuel cell's row (the solid oxide one while it is off)."""
+    from services.library.defaults_pack.loader import load_defaults_pack
+
+    key = _CANDIDATE_COST_ROW[(kind or "sofc") if unit == "fuel_cell" else unit]
+    row = load_defaults_pack(TEMPLATE_PACK_VERSION).value(key)
+    cited = str(row.source or "").split(",")[0].strip() or "no source named"
+    year = f" ({row.source_year})" if row.source_year else ""
+    return {"text": " · ".join([f"Defaults pack {TEMPLATE_PACK_VERSION}", str(row.label), f"{cited}{year}"]),
+            "illustrative": bool(row.illustrative)}
 
 
 def write_sidecars(out_dir, template_id: str, planning: Planning | None = None, *,

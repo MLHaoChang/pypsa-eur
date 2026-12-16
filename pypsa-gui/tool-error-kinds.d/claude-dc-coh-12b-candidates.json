@@ -1,0 +1,8 @@
+{
+  "kinds": {
+    "dc_load_write_failed": {
+      "surface": "inline",
+      "why": "PUT /api/campus-electrical/{name}/dc-load refuses with 500 when the project's files cannot be written (DC COH 12b): the update has already put the network, the solver config and the marker back, so the message says nothing changed and to try again; the assistant reports it and retries once the user asks."
+    }
+  }
+}

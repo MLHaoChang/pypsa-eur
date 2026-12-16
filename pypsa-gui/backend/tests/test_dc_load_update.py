@@ -789,8 +789,10 @@ def test_any_failure_after_the_undo_push_leaves_the_undo_depth(
             raise OSError("disk")
 
         monkeypatch.setattr(dc_backup, "_write_meta", broken)
-        with pytest.raises(OSError):
-            _phases_put(client, name, [20.0])
+        # DC COH 12b (GK B (99) 7): a refusal in words after the rollback, never a bare 500.
+        r = _phases_put(client, name, [20.0])
+        assert r.status_code == 500
+        assert r.json()["detail"]["error_kind"] == "dc_load_write_failed"
     assert _same(_state(client, ctx, name), before)
 
 

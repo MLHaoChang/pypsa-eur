@@ -23,11 +23,18 @@ The deployment-unit layout (DC 14 S3): ``layout`` null removes it, an object
 replaces it whole (the ``cooling`` rule), checked and resolved by the create
 body's own path. It lives in the campus electrical net only (owner C1), so it
 moves the marker and never the network: no undo step, no revision bump.
+
+The gas and fuel-cell candidates (DC COH 12b): ``ccgt_candidate``,
+``scgt_candidate`` and ``fuel_cell_candidate`` move each changed unit's
+generators, assumed ledger rows and finance settings together
+(``services.dc_candidates``). They need the project open, since the finance
+settings are the live session's solver config; a failed update puts all
+three back.
 """
 
 from __future__ import annotations
 
-from services import dc_cooling_plant
+from services import dc_candidates, dc_cooling_plant
 
 #: The ambient fields a patch may state (DC COH 05a); a stated one is "entered".
 AMBIENT_KEYS = (
@@ -54,6 +61,7 @@ LABELS = {
     "ambient_annual_mean_c": "Ambient mean",
     "ambient_seasonal_amplitude_k": "Ambient seasonal swing",
     "ambient_diurnal_amplitude_k": "Ambient daily swing",
+    **dc_candidates.LABELS,
 }
 #: The keys whose patch is recorded in the marker's ``user_set`` list (read route: "user").
 WORKLOAD_KEYS = ("utilisation", "workload_mix", *AMBIENT_KEYS)
@@ -72,6 +80,7 @@ PATCH_KEYS = (
     "utilisation",
     "workload_mix",
     *AMBIENT_KEYS,
+    *dc_candidates.KEYS,
 )
 #: The keys whose change rewrites the IT and cooling series or the cooling
 #: plant (one undo step).
@@ -98,7 +107,13 @@ class DcLoadUpdateError(ValueError):
 
 
 def update_dc_load(
-    project_dir, tpl, patch: dict, network=None, *, overwrite_series: bool = False
+    project_dir,
+    tpl,
+    patch: dict,
+    network=None,
+    *,
+    overwrite_series: bool = False,
+    solver_state: dict | None = None,
 ) -> dict:
     """Apply ``patch`` to the stored spec and, when PUE or critical share
     moved, to ``network``'s it_load and cooling series. Returns
@@ -107,7 +122,10 @@ def update_dc_load(
     ``network`` is the live network to edit (None: the project is not open,
     which refuses a PUE or critical-share change). A series that no longer
     matches what the stored spec produces was edited by the user: it is
-    refused (``dc_series_edited``) unless ``overwrite_series``."""
+    refused (``dc_series_edited``) unless ``overwrite_series``.
+
+    ``solver_state`` is the live session's solver state (``solver_config``
+    in it), which a candidate change edits under the solver-state lock."""
     from services.adequacy.dc_backup import (
         DcBackupError,
         _meta,
@@ -159,6 +177,13 @@ def update_dc_load(
             provenance = _rederive_ambient(tpl, raw, value)
         elif key == "cooling":
             raw["cooling"] = _cooling(value, "dc_load.cooling")
+        elif key in dc_candidates.KEYS:
+            try:
+                raw[key] = dc_candidates.normalised(key, value)
+            except dc_candidates.CandidateError as exc:
+                raise DcLoadUpdateError(str(exc), exc.field) from None
+            if raw[key] is None:
+                raw.pop(key, None)  # off is absent: a default create's bytes
         elif (
             key == "workload_mix" and value is not None and not isinstance(value, dict)
         ):
@@ -183,6 +208,13 @@ def update_dc_load(
     series_changed = any(
         _stated(checked, k) != _stated(spec, k) for k in SERIES_KEYS if k in patch
     )
+    units = dc_candidates.changed(spec, checked)
+    if units and (network is None or solver_state is None):
+        raise DcLoadUpdateError(
+            f"{LABELS[units[0]]}: open the project to change a candidate",
+            f"dc_load.{units[0]}",
+            "project_not_open",
+        )
     saved = None
     if series_changed:
         if (
@@ -222,6 +254,19 @@ def update_dc_load(
         ) or not _same_plant(plant, dc_cooling_plant.capture(network))
         if not series_changed:
             saved = None
+    picked = None  # the candidates' network side and solver config, to put back
+    if units:
+        try:
+            picked = _apply_candidates(
+                tpl, tid, planning, checked, units, network, solver_state
+            )
+        except Exception as exc:
+            if saved is not None:
+                network.loads_t.p_set[_LOADS] = saved
+                dc_cooling_plant.restore(network, plant)
+            if isinstance(exc, dc_candidates.CandidateError):
+                raise DcLoadUpdateError(str(exc), exc.field, exc.kind) from None
+            raise
     try:
         with write_lock(project_dir):
             meta = _meta(project_dir)
@@ -233,14 +278,18 @@ def update_dc_load(
             else:
                 block.pop("network_backup_mode", None)
             meta["dc_load"] = {**old, **block}
-            named = [k for k in WORKLOAD_KEYS if k in patch]
-            if named:  # DC COH 05a: the read route's "user" source
+            named = [k for k in (*WORKLOAD_KEYS, *dc_candidates.KEYS) if k in patch]
+            if named:  # DC COH 05a, 12b: the read route's "user" source
                 meta["dc_load"]["user_set"] = sorted(
                     {*(old.get("user_set") or []), *named}
                 )
             # A removed layout takes its resolved counts with it (GK A (54) 8).
             if "layout" not in block:
                 meta["dc_load"].pop("layout", None)
+            if units:
+                meta["ledger"] = dc_candidates.ledger(
+                    meta.get("ledger", []), tpl, tid, planning, checked, units
+                )
             stored = stored_list(old)
             # te 20 S2: a field the patch names is no longer the template's,
             # even at the same value. A project without a readable list (made
@@ -252,12 +301,51 @@ def update_dc_load(
         if saved is not None:
             network.loads_t.p_set[_LOADS] = saved
             dc_cooling_plant.restore(network, plant)
+        if picked is not None:
+            _restore_candidates(network, solver_state, picked)
         raise
     return {
         "spec": meta["dc_load"]["spec"],
-        "series_changed": series_changed,
+        "series_changed": series_changed or bool(units),
         "spec_changed": _values(meta["dc_load"]["spec"]) != _values(old.get("spec")),
     }
+
+
+def _apply_candidates(tpl, tid, planning, checked, units, network, solver_state):
+    """Move ``units``' generators to those of a build with ``checked``, then
+    their finance settings in the live solver config, under its lock (read
+    there, so a concurrent finance edit to another unit stays). Returns what
+    ``_restore_candidates`` puts back; on a failure both are back already."""
+    from services.pypsa_service import PyPSAService
+
+    dc_candidates.check_pack(network, tpl, units, dc_candidates.stated(checked))
+    ref = tpl.BUILDERS[tid](planning=planning, load_spec=checked)
+    taken = dc_candidates.capture(network)
+    try:
+        dc_candidates.apply(network, ref, units)
+        with PyPSAService.get_solver_state_lock():
+            old = solver_state.get("solver_config")
+            if old is not None:
+                fields = dc_candidates.finance(
+                    dc_candidates.config_dict(old), tpl, tid, planning, checked, units
+                )
+                solver_state["solver_config"] = dc_candidates.with_config(old, fields)
+    except Exception:
+        dc_candidates.restore(network, taken)
+        raise
+    return {"network": taken, "config": old, "set": solver_state.get("solver_config")}
+
+
+def _restore_candidates(network, solver_state, picked: dict) -> None:
+    """Put back what ``_apply_candidates`` changed. The solver config goes
+    back only while it is still the one this update set: a later writer's
+    config is never overwritten."""
+    from services.pypsa_service import PyPSAService
+
+    dc_candidates.restore(network, picked["network"])
+    with PyPSAService.get_solver_state_lock():
+        if solver_state.get("solver_config") is picked["set"]:
+            solver_state["solver_config"] = picked["config"]
 
 
 def _values(spec) -> dict:

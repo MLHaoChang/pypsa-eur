@@ -62,8 +62,12 @@ def push_undo_snapshot():
             user_ts_payload = _serialize_user_ts()
             template_meta = growth_placeholders.snapshot_meta()
             profile_cutouts = _snapshot_cutouts()
+            from services import dc_candidates
+
+            candidate_config = dc_candidates.snapshot_config(
+                PyPSAService.get_active_context())
         return undo_service.push(netcdf_bytes, user_ts_payload, template_meta,
-                                 profile_cutouts)
+                                 profile_cutouts, candidate_config)
     except Exception as exc:
         # Log instead of swallowing silently so future regressions are visible.
         _logging.getLogger(__name__).warning("undo snapshot skipped: %s", exc)
@@ -117,6 +121,17 @@ def apply_undo():
         raise HTTPException(409, "Nothing to undo")
 
     netcdf_bytes, user_ts_data = result["netcdf"], result["user_ts"]
+    # The gas and fuel-cell candidates' stored rows go back first, in one marker
+    # write that can refuse: a step that cannot put them back stays on the stack
+    # and changes nothing (GK B (100) 1, DC COH 12b).
+    from services import dc_candidates
+
+    try:
+        candidate_plan = dc_candidates.undo_plan(result)
+    except dc_candidates.UndoRefused as exc:
+        undo_service.push(netcdf_bytes, user_ts_data, result["template_meta"],
+                          result["profile_cutouts"], result["candidate_config"])
+        raise HTTPException(500, str(exc)) from exc
     # PyPSA ≥ 1.0 import_from_netcdf also requires a path — round-trip via tempfile.
     with tempfile.NamedTemporaryFile(suffix=".nc", delete=False) as f:
         tmp = pathlib.Path(f.name)
@@ -169,6 +184,10 @@ def apply_undo():
                     n.name = prev_loaded
                 except Exception:
                     pass
+    except BaseException:
+        if candidate_plan is not None:
+            candidate_plan.rollback()
+        raise
     finally:
         tmp.unlink(missing_ok=True)
 
@@ -185,6 +204,9 @@ def apply_undo():
         from services.solver.load_growth import follow_network
 
         follow_network(PyPSAService.get_active_context())
+        # The candidates' finance entries go back with their marker rows (DC COH 12b).
+        if candidate_plan is not None:
+            candidate_plan.finish(PyPSAService.get_active_context())
     change_log_service.log("undo", "Network", "", "Undone last action")
     out = {"undone": True, "remaining": undo_service.depth()}
     if not_restored:

@@ -3,7 +3,7 @@
 
 # Create-only DC fields: workload, compute, ambient, candidates, layout
 
-Status: ready-for-agent
+Status: done
 Blocked by: 05, 16
 Type: enhancement
 Model: Sonnet. Review: GK B + UX.
@@ -24,11 +24,16 @@ This breaks "Expert never shows less than Guided" in spirit: neither mode can sh
 
 ## Acceptance criteria
 
-- [ ] The candidate toggles are editable in the §5 Backup and power card (16, DC-COH-D2), each with its assumed cost source.
-- [ ] The compute block either feeds the IT load when the user chooses "derive", or is removed from the form (R#05e owns the model-or-remove choice; this issue only removes the create-only dead end).
-- [ ] The layout is shown read-only in Expert with its source, until an editor is decided.
-- [ ] Each edit goes through the patch route with a refusal that names the field label.
+- [x] The candidate toggles are editable in the §5 Backup and power card (16, DC-COH-D2), each with its assumed cost source.
+- [x] The compute block either feeds the IT load when the user chooses "derive", or is removed from the form (R#05e owns the model-or-remove choice; this issue only removes the create-only dead end).
+- [x] The layout is shown read-only in Expert with its source, until an editor is decided.
+- [x] Each edit goes through the patch route with a refusal that names the field label.
 
 ## Likely files
 
 `backend/services/dc_load_update.py`, `backend/models/flex_archetypes.py`, `frontend/src/pages/hubDesign/cards/DcLoadForm.tsx`, `frontend/src/components/dc/DcSetupFields.tsx`.
+
+## Resolution
+
+- PR 1 (#2793): the compute block left the create form.
+- PR 2 (DC COH 12b): the candidates are editable in the §5 Backup and power card through the dc-load patch (`services/dc_candidates.py`), each with its cost source; refusals open with the row label; undo keeps network, ledger and finance in step. The layout (editable in Expert since DC 14 S4) shows its source.
