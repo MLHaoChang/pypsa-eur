@@ -527,8 +527,10 @@ def undo_plan(entry: dict, project_dir=None) -> UndoPlan | None:
     try:
         if not differing(_meta(project_dir)):
             return None
-    except (DcBackupError, OSError, KeyError, TypeError, ValueError):
+    except DcBackupError:
         return None
+    except (OSError, KeyError, TypeError, ValueError):
+        pass  # not a clean read: the locked path below decides, and refuses
     try:
         with write_lock(project_dir):
             meta = _meta(project_dir)

@@ -508,6 +508,32 @@ def test_an_undo_that_cannot_write_the_marker_changes_nothing_and_keeps_its_step
     )
 
 
+def test_an_undo_whose_marker_cannot_be_read_is_refused_and_keeps_its_step(
+    client, tmp_path, monkeypatch, tmp_projects_dir, project_row, session_ctx
+):
+    """GK B (100): a read error never reads as "no candidate differs"."""
+    from services.adequacy import dc_backup
+    from services.undo_service import depth
+    from tests.test_dc_load_update import _make
+
+    name = _make(client, tmp_path, monkeypatch, STAGED, "c12_undo_read")
+    url = f"/api/campus-electrical/{name}/dc-load"
+    assert client.put(url, json={"ccgt_candidate": True}).status_code == 200
+    gens = _generators(session_ctx(client).network)
+    steps = depth()
+
+    def unreadable(*a, **k):
+        raise OSError("io error")
+
+    monkeypatch.setattr(dc_backup, "_meta", unreadable)
+    r = client.post("/api/network/undo")
+    assert r.status_code == 500 and "Nothing was undone" in r.text
+    pd.testing.assert_frame_equal(
+        _generators(session_ctx(client).network), gens, check_dtype=False
+    )
+    assert depth() == steps
+
+
 @pytest.mark.parametrize("tid", [SINGLE, STAGED])
 def test_a_candidate_turned_on_then_off_leaves_the_solver_config_byte_equal(
     client, tmp_path, monkeypatch, tmp_projects_dir, project_row, session_ctx, tid
