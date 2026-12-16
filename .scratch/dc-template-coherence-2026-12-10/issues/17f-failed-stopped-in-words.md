@@ -3,7 +3,7 @@
 
 # Stepper: "Failed: stopped." in words
 
-Status: ready-for-agent
+Status: done
 Blocked by: none
 Type: enhancement
 Review: UX

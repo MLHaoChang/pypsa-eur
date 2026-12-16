@@ -3,7 +3,7 @@
 
 # One "Grid connection" verdict surface
 
-Status: ready-for-agent
+Status: done
 Blocked by: 07
 Type: enhancement
 Model: Sonnet. Review: UX.
