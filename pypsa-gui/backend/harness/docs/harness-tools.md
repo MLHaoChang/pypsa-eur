@@ -209,10 +209,11 @@ outside the model inputs and restores nothing, so the gate backs the network up,
 diffs every path, and puts back a call that changed a path its contract did not
 name: the operation records `failed` (`rolled_back_extra_edits`, with
 `paths_extra`) and the call is refused (`capability_unsupported`) with the
-network as it was. An unreadable diff rolls back too, and a call that is not
-gated on its context, or is over the gate's backup cap, is refused before its
-handler runs. `tests/assurance_acceptance/test_p3_write_gate_checked_turn.py`
-pins it. Deployment remains opt-in. Read the
+network as it was. An unreadable diff rolls back too, and a call with no gate
+note for its context is refused before its handler runs. Above the gate's backup
+cap the write runs unstaged and only the fingerprint judges it; the module note
+names that gap and the paths the diff does not see.
+`tests/assurance_acceptance/test_p3_write_gate_checked_turn.py` pins it. Deployment remains opt-in. Read the
 [implemented API and settings](../../../../.scratch/assistant-assurance/harness-contracts.md),
 [implementation boundary](../../../../.scratch/assistant-assurance/implementation-status.md)
 and [reliability design](../../../../.scratch/assistant-assurance/reliability-contract.md)

@@ -54,12 +54,24 @@ A checked turn's `update_component` goes through this gate too (AA 49 item 1):
 its effect contract names one row's attributes, yet `harness.effects.execute`
 only compares the input fingerprint afterwards, which misses an edit outside
 the model inputs (`n.meta`) and restores nothing. The loop wraps the handler
-here with `effects.gate_note` (the row-write note of the same cells) and
+here with `effects.note_for_gate` (the row-write note of the same cells) and
 `execute` reads the verdict: a rolled-back call records `failed`
 (`rolled_back_extra_edits`) and is refused with the network as it was. That
 note is `strict`: a diff the gate cannot read rolls back too, where an
 ordinary turn's write would stand. `execute` refuses before the handler when
-the call is not gated on its context or is over the cap.
+the call has no gate note for its context. Over the cap the checked write runs
+unstaged, as before the gate, and only the input fingerprint judges it: an
+extra input edit reads `uncertain` and stays, and an extra non-input edit is
+not seen. Refusing there would stop checked edits on large networks that work
+today (about 1,700 full-year series columns reach the cap).
+
+What the diff sees (`outcomes.state_map`): the snapshots and both weightings,
+`n.meta`, every component's static cells (so a new or dropped row, carriers
+included) and series, and the user series. It does not see the network's other
+attributes (`n.name`, the custom `_ic_link_limits` / `_objective` / ...
+attributes) or context fields beyond the network: an extra edit only there is
+not refused. The restore still puts them back when the call rolls back for
+another reason.
 """
 
 from __future__ import annotations

@@ -4211,7 +4211,7 @@ def _dispatch_real_tool_call(
         ):
             from harness import effects as _effects, write_gate
 
-            checked_note = _effects.gate_note(args or {})
+            checked_note = _effects.note_for_gate(args or {})
             if checked_note is not None and checked_note.get("ctx") is not None:
                 handler = write_gate.wrap(
                     handler,

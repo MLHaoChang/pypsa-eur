@@ -38,10 +38,13 @@ GK B's review of #2256 (OK @c3d61f2d) named three more, none blocking:
   `effects.execute` compared only the input fingerprint afterwards: an extra
   input cell read `uncertain` with both cells left changed, and an extra
   `n.meta` key read `completed`. The loop now wraps the checked
-  `update_component` in `write_gate.wrap` with `effects.gate_note` (strict: an
-  unreadable diff rolls back), and `execute` records `failed`
-  (`rolled_back_extra_edits`) and refuses; ungated or over-cap calls are refused
-  before the handler. GK B's PR 1 follow-ups: the change-log timestamp is taken
+  `update_component` in `write_gate.wrap` with `effects.note_for_gate` (strict:
+  an unreadable diff rolls back), and `execute` records `failed`
+  (`rolled_back_extra_edits`) and refuses; a call with no gate note for its
+  context is refused before the handler. Over the backup cap (about 1,700
+  full-year series columns) the write runs unstaged and only the fingerprint
+  judges it (GK B (99) condition 2), a gap the module note names with the paths
+  the diff does not see (`n.name`, custom `_*` attributes, context fields). GK B's PR 1 follow-ups: the change-log timestamp is taken
   in the deferred append, and the project re-check runs just before the commit.
   Tests: `tests/assurance_acceptance/test_p3_write_gate_checked_turn.py`, two
   more in `test_p3_write_gate_log_switch.py`. Left: the UI has no words for

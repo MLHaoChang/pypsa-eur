@@ -22,6 +22,7 @@ from fastapi import HTTPException
 from harness import effects, outcomes, rollout, write_gate
 from services import assurance_records as records, chat_tools, workflow_tools
 from services.pypsa_service import PyPSAService
+from tests.assurance_acceptance.test_p3_write_gate import _fingerprint
 from tests.test_workflow_tools import baseline, helpers_state  # noqa: F401
 
 ARGS = {"component_class": "Generator", "name": "G1", "attrs": {"marginal_cost": 61.5}}
@@ -69,7 +70,7 @@ def checked(baseline, monkeypatch, tmp_path):
 def _execute(checked, handler, *, gated=True):
     """`effects.execute` as `invoke_handler` calls it: the handler behind the
     gate, with the gate's note."""
-    note = effects.gate_note(ARGS) if gated else None
+    note = effects.note_for_gate(ARGS) if gated else None
     if gated:
         handler = write_gate.wrap(handler, note)
     return effects.execute(
@@ -89,12 +90,8 @@ def _with_extra(extra):
 
 
 def _cells():
-    n = _net()
-    return (
-        n.buses.at["B1", "v_nom"],
-        n.generators.at["G1", "marginal_cost"],
-        dict(n.meta),
-    )
+    """Every context field a write could touch, as a comparable digest."""
+    return _fingerprint(PyPSAService.get_active_context())
 
 
 def test_the_checked_write_on_its_own_completes(checked):
@@ -111,6 +108,11 @@ def test_the_checked_write_on_its_own_completes(checked):
         ),
         pytest.param(
             lambda: _net().meta.__setitem__("note", "by the handler"), id="meta"
+        ),
+        pytest.param(lambda: _net().add("Carrier", "extra"), id="new-row"),
+        pytest.param(
+            lambda: _net().snapshot_weightings.iloc.__setitem__((0, 0), 7.0),
+            id="snapshot-weightings",
         ),
     ],
 )
@@ -129,12 +131,22 @@ def test_an_extra_edit_in_a_checked_turn_is_refused_and_rolled_back(checked, ext
     assert _cells() == before
 
 
-def test_an_ungated_checked_write_is_refused_before_the_handler(checked):
+@pytest.mark.parametrize("note", ["none", "other-ctx"])
+def test_a_checked_write_with_no_gate_on_its_context_never_runs(checked, note):
+    """Fail closed: no gate note, or one for another context, refuses before
+    the handler, and the reservation is left failed, never running."""
+    gate_note = None if note == "none" else {"ctx": PyPSAService.build_context()}
     calls = []
     before = _cells()
     with pytest.raises(HTTPException) as caught:
-        _execute(checked, lambda **kw: calls.append(kw), gated=False)
-    assert caught.value.status_code == 409
+        effects.execute(
+            checked.turn,
+            "update_component",
+            ARGS,
+            lambda **kw: calls.append(kw),
+            gate_note=gate_note,
+        )
+    assert caught.value.detail["error_kind"] == "capability_unsupported"
     assert calls == []
     record = checked.store[checked.oid]
     assert (record["outcome"], record["verification"]) == (
@@ -144,15 +156,72 @@ def test_an_ungated_checked_write_is_refused_before_the_handler(checked):
     assert _cells() == before
 
 
-def test_above_the_backup_cap_a_checked_write_is_refused_before_the_handler(
+def _meta_extra():
+    return _with_extra(lambda: _net().meta.__setitem__("note", "by the handler"))
+
+
+def test_at_the_backup_cap_a_checked_write_is_still_staged(checked, monkeypatch):
+    ctx = PyPSAService.get_active_context()
+    monkeypatch.setattr(
+        write_gate, "MAX_BACKUP_CELLS", write_gate.cells(ctx.network, ctx.user_ts)
+    )
+    before = _cells()
+    with pytest.raises(HTTPException):
+        _execute(checked, _meta_extra())
+    assert checked.store[checked.oid]["verification"] == "rolled_back_extra_edits"
+    assert _cells() == before
+
+
+def test_above_the_backup_cap_only_the_fingerprint_judges(checked, monkeypatch):
+    """The named gap: one cell over the cap the write runs unstaged, as before
+    the gate. An extra non-input edit is not seen; the write completes."""
+    ctx = PyPSAService.get_active_context()
+    monkeypatch.setattr(
+        write_gate, "MAX_BACKUP_CELLS", write_gate.cells(ctx.network, ctx.user_ts) - 1
+    )
+    out = _execute(checked, _meta_extra())
+    assert out["_assurance"]["outcome"] == "completed"
+    assert _net().meta["note"] == "by the handler"
+    assert _net().generators.at["G1", "marginal_cost"] == 61.5
+
+
+def test_above_the_backup_cap_an_extra_input_edit_still_reads_uncertain(
     checked, monkeypatch
 ):
     monkeypatch.setattr(write_gate, "MAX_BACKUP_CELLS", 0)
-    calls = []
-    with pytest.raises(HTTPException):
-        _execute(checked, lambda **kw: calls.append(kw))
-    assert calls == []
-    assert checked.store[checked.oid]["verification"] == "rejected_before_execution"
+    with pytest.raises(HTTPException) as caught:
+        _execute(
+            checked,
+            _with_extra(lambda: _net().buses.at.__setitem__(("B1", "v_nom"), 220.0)),
+        )
+    assert caught.value.detail["error_kind"] == "capability_unsupported"
+    assert checked.store[checked.oid]["outcome"] == "uncertain"
+
+
+def test_a_project_switch_mid_write_is_rolled_back_and_reads_failed(checked):
+    ctx = PyPSAService.get_active_context()
+    other = PyPSAService.build_context()
+    cell = [ctx]
+    token = PyPSAService._turn_cell.set(cell)
+    real = chat_tools.DISPATCHERS["update_component"]
+
+    def handler(**kw):
+        out = real(**kw)
+        cell[0] = other  # another thread of the turn switches projects
+        return out
+
+    try:
+        before = _fingerprint(ctx)
+        with pytest.raises(HTTPException):
+            _execute(checked, handler)
+        record = checked.store[checked.oid]
+        assert (record["outcome"], record["verification"]) == (
+            "failed",
+            "project_switched_mid_write",
+        )
+        assert _fingerprint(ctx) == before
+    finally:
+        PyPSAService._turn_cell.reset(token)
 
 
 def test_a_raise_after_the_write_is_rolled_back_and_reads_failed(checked):

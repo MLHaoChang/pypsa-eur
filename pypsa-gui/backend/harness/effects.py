@@ -253,7 +253,7 @@ def reconcile(owner, operation_id, contract_sha256):
         return record
 
 
-def execute(turn, tool_name, args, handler, *, gate_note=None):
+def execute(turn, tool_name, args, handler, *, gate_note):
     """
     Runs inside the ordinary handler worker AFTER existing confirmation.
 
@@ -266,7 +266,9 @@ def execute(turn, tool_name, args, handler, *, gate_note=None):
     here. The input fingerprint alone misses an extra edit outside the model
     inputs (`n.meta`) and restores nothing; the gate diffs every path and puts
     an extra edit back, so the call is refused with the network as it was.
-    Without a gate on this context, or above its backup cap, nothing runs.
+    Without a gate note for this context nothing runs. Above the gate's backup
+    cap the gate stages nothing and only the fingerprint judges (a known gap,
+    `harness/write_gate.py`).
     """
     contract = turn.operation_contract
     from harness.rollout import effects_enabled
@@ -389,7 +391,7 @@ def execute(turn, tool_name, args, handler, *, gate_note=None):
         }
 
 
-def gate_note(args) -> dict | None:
+def note_for_gate(args) -> dict | None:
     """The write gate's note for a checked `update_component` (AA 49 item 1):
     the cells it names, as the row-write note of the same cell write, so the
     gate diffs and judges it as it does an ordinary turn's. `strict`: a diff
@@ -410,13 +412,5 @@ def gate_note(args) -> dict | None:
 
 
 def _gated(note, ctx) -> bool:
-    """The handler runs behind the write gate on `ctx`, and the gate can stage
-    it: above `MAX_BACKUP_CELLS` it neither diffs nor restores, so a checked
-    write there would rest on the input fingerprint alone."""
-    from harness import write_gate
-
-    return (
-        isinstance(note, dict)
-        and note.get("ctx") is ctx
-        and write_gate.cells(ctx.network, ctx.user_ts) <= write_gate.MAX_BACKUP_CELLS
-    )
+    """The loop wrapped the handler in the write gate with this note, on `ctx`."""
+    return isinstance(note, dict) and note.get("ctx") is ctx
