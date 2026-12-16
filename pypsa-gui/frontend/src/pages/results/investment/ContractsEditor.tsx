@@ -369,12 +369,13 @@ export default function ContractsEditor() {
     const unsaved = contracts.find(c => c.library_ref?.id === start.ref.id
       && c.library_ref?.version === start.ref.version && !savedIds.has(c.id))
     if (unsaved) {
-      setScrollTo(unsaved.id)
+      setScrollTo(unsaved.id); setOpen(contracts.indexOf(unsaved))
       setMessage({ tone: 'ok', text: `An unsaved copy of ${item} is already in the list: ${unsaved.id}.` })
       return
     }
     const added = startingPoint(start.payload, start.ref, contracts)
     setContracts([...contracts, added]); setErrors(new Map()); setScrollTo(added.id)
+    setOpen(contracts.length)                          // the copy's editor, to fill in its values
     const fill = unfilledPlaceholders(added)
     setMessage({ tone: 'ok', text: `Added ${added.id}, a copy of ${item}. `
       + (fill.length ? `${needOwnValues(fill)}, then save the contracts.` : 'Save the contracts to keep it.') })

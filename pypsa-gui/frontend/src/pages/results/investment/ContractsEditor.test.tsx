@@ -349,8 +349,8 @@ describe('ContractsEditor', () => {
   it('adds a Library contract as an unsaved copy: new id, library_ref kept, the fill-ins blank', async () => {
     startFromLibrary()
     renderEditor()
-    await openRow('CfD Cfd 7')
-    const added = screen.getByTestId('ce-contract-6')
+    // The copy opens by itself, to fill in its values.
+    const added = await screen.findByTestId('ce-contract-6')
     expect(useUIStore.getState().contractStart).toBeNull()
     expect(screen.getByRole('status').textContent).toBe('Added cfd_7, a copy of Library item “eu-cfd” v1. '
       + 'Generator owner, Counterparty and Assets (generators) need your own values, then save the contracts.')
@@ -376,8 +376,8 @@ describe('ContractsEditor', () => {
   it('refuses the save while a fill-in is left, untouched ids included; saves once each is replaced', async () => {
     startFromLibrary()
     renderEditor()
-    await openRow('CfD Cfd 7')
-    const added = screen.getByTestId('ce-contract-6')
+    // The copy opens by itself, to fill in its values.
+    const added = await screen.findByTestId('ce-contract-6')
     // The assets picker shown but left untouched: the marker stays.
     await within(added).findByRole('checkbox', { name: 'Contract cfd_7 assets (generators): wind' })
     fireEvent.change(await within(added).findByLabelText('Contract cfd_7 generator owner'), { target: { value: 'Wind BV' } })
@@ -425,8 +425,8 @@ describe('ContractsEditor', () => {
     startFromLibrary()
     useUIStore.setState({ activeSlidePanel: 'economics', flowReturn: null, libraryFocus: null })
     renderEditor()
-    await openRow('CfD Cfd 7')
-    const added = screen.getByTestId('ce-contract-6')
+    // The copy opens by itself, to fill in its values.
+    const added = await screen.findByTestId('ce-contract-6')
     fireEvent.click(within(added).getByRole('button', { name: 'Open “eu-cfd” v1 in the Commercial library' }))
     const ui = useUIStore.getState()
     expect(ui.activeSlidePanel).toBe('library')
@@ -437,8 +437,8 @@ describe('ContractsEditor', () => {
   it('labels a price copied from an illustrative item until the user changes it', async () => {
     startFromLibrary()
     renderEditor()
-    await openRow('CfD Cfd 7')
-    const added = screen.getByTestId('ce-contract-6')
+    // The copy opens by itself, to fill in its values.
+    const added = await screen.findByTestId('ce-contract-6')
     const strike = within(added).getByLabelText('Contract cfd_7 strike (€ per MWh)')
     await waitFor(() => expect(fieldRow(strike).textContent).toContain('Illustrative EU default'))
     expect(within(added).getByTestId('ce-illustrative-key').textContent).toBe(
@@ -462,7 +462,7 @@ describe('ContractsEditor', () => {
     lib.getItem.mockResolvedValue({ ref: CFD_REF, payload: structuredClone(CFD_ITEM) as never,
                                     meta: { source: 'upload' } })
     renderEditor()
-    await openRow('CfD Cfd 7')
+    await screen.findByTestId('ce-contract-6')
     await waitFor(() => expect(lib.getItem).toHaveBeenCalledWith('contract', 'eu-cfd', 1))
     await new Promise(r => setTimeout(r, 0))
     expect(screen.getByTestId('ce-contract-6')).toBeTruthy()
