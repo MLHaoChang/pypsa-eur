@@ -56,7 +56,9 @@ def carry_splits(vf: ValueFlowConfig, stored) -> tuple[ValueFlowConfig, list[str
     """`vf` with the stored config's party-board splits (K4) carried over —
     each one whose parties are all participants of `vf` — and a
     `split_dropped:<stream>` note for each one that is not (never dropped
-    silently). A stored value that does not parse carries nothing."""
+    silently). A split the template built itself (K6 `data_centre`) stays on
+    every stream no carried split names. A stored value that does not parse
+    carries nothing."""
     try:
         old = parse_value_flows(stored)
     except ValueFlowsInvalid:
@@ -70,7 +72,9 @@ def carry_splits(vf: ValueFlowConfig, stored) -> tuple[ValueFlowConfig, list[str
             keep.append(sp)
         else:
             notes.append(f"split_dropped:{sp.stream}")
-    return vf.model_copy(update={"splits": keep}), notes
+    carried = {sp.stream for sp in keep}
+    own = [sp for sp in vf.splits if sp.stream not in carried]
+    return vf.model_copy(update={"splits": keep + own}), notes
 
 
 def template_view(vf: ValueFlowConfig) -> ValueFlowConfig:

@@ -1,6 +1,7 @@
 """
 Value-flow templates: the five participant structures of spec §7 (Edge
-Investment Case P3 WP3.2).
+Investment Case P3 WP3.2) and the sector templates (site-commercial-ux 04,
+K6: data centre, C&I).
 
 Plan: docs/superpowers/plans/2026-09-29-edge-investment-case-p3.md WP3.2.
 
@@ -115,10 +116,13 @@ def config_digest(vf: ValueFlowConfig) -> str:
     """The digest a built config is stamped with: defaults left out (nested
     ones too, and a top-level value equal to its default in any order) and
     lists in canonical order, so a reordering or a new defaulted field is not
-    an edit (WP3.2 review #8); its own `built_digest` left out."""
+    an edit (WP3.2 review #8); its own `built_digest` left out, and the party
+    board's splits (K4: the ledger reads `participants.template_view`), so a
+    template's own split (`data_centre`) is not an edit either."""
     dump = _canonical(vf.model_dump(mode="json", exclude_defaults=True))
     default = _canonical(ValueFlowConfig().model_dump(mode="json"))
-    dump = {k: v for k, v in dump.items() if k != "built_digest" and default.get(k) != v}
+    dump = {k: v for k, v in dump.items()
+            if k not in ("built_digest", "splits") and default.get(k) != v}
     return _digest(dump)
 
 
@@ -209,10 +213,13 @@ def _single_owner(commercial: CommercialConfig, site: _Site) -> TemplateResult:
         "asset_owners": _owned(site.assets, me)}), notes=notes)
 
 
-def _btm_ppa(commercial: CommercialConfig, site: _Site) -> TemplateResult:
+def _site_ppa(commercial: CommercialConfig, site: _Site, name: str, default_seller: str,
+              notes: list[str], drafts: list[dict]) -> tuple[str, list[str], bool]:
+    """The seller of the site's behind-the-meter PPA and the site-side
+    generators it covers, and whether a saved one was found: the first saved
+    one the site buys, else a draft with no price over every site-side
+    generator (none drafted without one)."""
     me = commercial.site_party
-    notes: list[str] = []
-    drafts: list[dict] = []
     eligible = [c for c in commercial.contracts if c.type == "ppa"
                 and c.kind in ("as_consumed_btm", "pay_as_produced")
                 and same_party(c.buyer, me) and not same_party(c.seller, me)]
@@ -228,22 +235,31 @@ def _btm_ppa(commercial: CommercialConfig, site: _Site) -> TemplateResult:
         off = [a for a in ppa.asset_ids if a not in site.generators]
         if off:
             notes.append(f"ppa_assets_not_on_site:{ppa.id}:" + ",".join(off))
-    else:
-        covered = {a for c in commercial.contracts if c.type == "ppa" for a in c.asset_ids}
-        if covered & set(site.generators):
-            raise TemplateRefused(
-                "template_conflicting_ppa",
-                "a PPA not bought by the site already covers the site's generation; "
-                "btm_ppa would draft a second one on the same assets")
-        developer, assets = "developer", list(site.generators)
-        if not assets:
-            raise TemplateRefused("template_needs_site_generation",
-                                  "btm_ppa needs a site-side generator to sell as consumed")
+        return developer, assets, True
+    covered = {a for c in commercial.contracts if c.type == "ppa" for a in c.asset_ids}
+    if covered & set(site.generators):
+        raise TemplateRefused(
+            "template_conflicting_ppa",
+            "a PPA not bought by the site already covers the site's generation; "
+            f"{name} would draft a second one on the same assets")
+    assets = list(site.generators)
+    if assets:
         cid = _free_id(commercial, "ppa_draft")
         drafts.append({"type": "ppa", "id": cid, "kind": "as_consumed_btm", "price": None,
-                       "tenor_years": 15, "seller": developer, "buyer": me,
+                       "tenor_years": 15, "seller": default_seller, "buyer": me,
                        "asset_ids": assets})
         notes.append(f"draft_needs:{cid}:price")
+    return default_seller, assets, False
+
+
+def _btm_ppa(commercial: CommercialConfig, site: _Site) -> TemplateResult:
+    me = commercial.site_party
+    notes: list[str] = []
+    drafts: list[dict] = []
+    developer, assets, found = _site_ppa(commercial, site, "btm_ppa", "developer", notes, drafts)
+    if not found and not assets:
+        raise TemplateRefused("template_needs_site_generation",
+                              "btm_ppa needs a site-side generator to sell as consumed")
     dev_owned = [("Generator", a) for a in assets]
     kept = [name for _c, name in site.storage]
     if kept:
@@ -357,12 +373,87 @@ def _energy_hub(commercial: CommercialConfig, site: _Site) -> TemplateResult:
         "allocation": {"basis": "energy"}}), notes=notes)
 
 
+def _free_party(taken: list[str], base: str) -> str:
+    pid, i = base, 1
+    while any(same_party(pid, t) for t in taken):
+        i += 1
+        pid = f"{base}_{i}"
+    return pid
+
+
+def _data_centre(commercial: CommercialConfig, site: _Site) -> TemplateResult:
+    """K6-PARTIES-1: the operator (the site party) owns every site-side asset;
+    the IT tenant pays it the whole import bill as pass-through power (a
+    `bill` split; connection fees and export revenue stay with the operator)."""
+    me = commercial.site_party
+    tenant = _free_party([me], "it_tenant")
+    notes = ["it_tenant_pays_bill_pass_through"]
+    if not site.assets:
+        notes.append("no_site_side_assets")
+    return TemplateResult(config=ValueFlowConfig.model_validate({
+        "participants": [_participant(me, me, "site_owner"),
+                         _participant(tenant, "IT tenant", "tenant")],
+        "asset_owners": _owned(site.assets, me),
+        "splits": [{"stream": "bill", "shares": {tenant: 1.0}}]}), notes=notes)
+
+
+def _c_and_i(commercial: CommercialConfig, site: _Site) -> TemplateResult:
+    """K6-PARTIES-1: the occupier (the site party) buys behind the meter; an
+    energy service company owns the site's generation on a behind-the-meter
+    PPA and its batteries (StorageUnits) on an energy-as-a-service contract.
+    A missing contract is an unpriced draft."""
+    me = commercial.site_party
+    notes: list[str] = []
+    drafts: list[dict] = []
+    if not site.generators and not any(c == "StorageUnit" for c, _a in site.storage):
+        raise TemplateRefused("template_needs_site_generation_or_storage",
+                              "c_and_i needs a site-side generator or battery for the ESCO")
+    services = [c for c in commercial.contracts if c.type == "eaas"
+                and same_party(c.customer, me) and not same_party(c.provider, me)]
+    default = services[0].provider if services else _free_party([me], "esco")
+    esco, ppa_assets, found = _site_ppa(commercial, site, "c_and_i", default, notes, drafts)
+    owned = {("Generator", a) for a in ppa_assets}
+    by_name = {name: (c, name) for c, name in site.assets}
+    under_service: set[str] = set()
+    for c in services:
+        under_service |= set(c.asset_ids)
+        if same_party(c.provider, esco):
+            owned |= {by_name[a] for a in c.asset_ids if a in by_name}
+        else:
+            notes.append(f"eaas_of_another_party_site_keeps:{c.id}:{c.provider}")
+    for c in commercial.contracts:
+        if c.type == "lease" and same_party(c.lessee, me) and not same_party(c.lessor, esco):
+            # A leased asset is the lessor's business, never drafted onto the ESCO.
+            under_service |= set(c.asset_ids)
+            notes.append(f"lease_of_another_party_site_keeps:{c.id}:{c.lessor}")
+    batteries = [a for c, a in site.storage if c == "StorageUnit" and a not in under_service]
+    if batteries:
+        cid = _free_id(commercial, "eaas_draft")
+        drafts.append({"type": "eaas", "id": cid, "provider": esco, "customer": me,
+                       "fee_eur_per_year": None, "tenor_years": 15, "asset_ids": batteries})
+        notes.append(f"draft_needs:{cid}:fee_eur_per_year")
+        owned |= {("StorageUnit", a) for a in batteries}
+    stores = [a for c, a in site.storage if c == "Store" and a not in under_service]
+    if stores:
+        # An EaaS contract cannot name a Store (`lp_bindings._CONTRACT_ASSET_CLASSES`).
+        notes.append("site_keeps_stores_eaas_cannot_name:" + ",".join(stores))
+    esco_owned = [a for a in site.assets if a in owned]
+    name = esco if found or services else "Energy service company"
+    return TemplateResult(config=ValueFlowConfig.model_validate({
+        "participants": [_participant(me, me, "offtaker"),
+                         _participant(esco, name, "developer")],
+        "asset_owners": _owned(esco_owned, esco) + _owned(site.assets, me, skip=esco_owned),
+        "export_revenue_to": "asset_owner"}), draft_contracts=drafts, notes=notes)
+
+
 TEMPLATES: dict[str, Template] = {t.name: t for t in (
     Template("single_owner", "4", _single_owner),
     Template("btm_ppa", "5", _btm_ppa),
     Template("landlord_tenant", "4", _landlord_tenant),
     Template("dso_developer", "4", _dso_developer),
     Template("energy_hub", "4", _energy_hub),
+    Template("data_centre", "1", _data_centre),
+    Template("c_and_i", "1", _c_and_i),
 )}
 
 
