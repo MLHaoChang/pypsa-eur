@@ -58,7 +58,7 @@ describe('OffsitePpas', () => {
     expect(fin.textContent).toContain('SellerWind Far BV')
     expect(fin.textContent).toContain('BuyerMain site')
     await waitFor(() => expect(fin.textContent).toContain('Price€ 50 per MWh'))
-    expect(fin.textContent).toContain('Reference priceDe day ahead (version 2)')
+    expect(fin.textContent).toContain('Reference price seriesDe day ahead (version 2)')
     expect(fin.textContent).toContain('Settles the difference each interval on the covered output')
     expect(fin.textContent).toContain('Not paid in intervals with a negative reference price.')
     expect(within(fin).getByTestId('offsite-no-flow').textContent)

@@ -1,5 +1,5 @@
 {
-  "_comment": "One case table for which contracts the party board shows as offsite PPA cards (SCU04 K7b, GK B plan condition 1). backend/tests/test_offsite_ppa_cases.py validates each `contract` as the stored model and runs it through contracts.is_offsite_ppa; offsitePpas.test.ts runs it through isOffsitePpa. `expected` is the card's kind, or null for no card.",
+  "_comment": "One case table for which contracts the party board shows as offsite PPA cards (SCU04 K7b, GK B plan condition 1). backend/tests/test_offsite_ppa_cases.py validates each `contract` as the stored model and runs it through contracts.is_offsite_ppa; offsitePpas.test.ts runs it through offsiteKind. `expected` is the card's kind, or null for no card.",
   "cases": [
     {"name": "an on-site physical pay-as-produced PPA",
      "contract": {"type": "ppa", "id": "p1", "kind": "pay_as_produced", "price": 60, "tenor_years": 10, "seller": "Dev", "buyer": "site", "asset_ids": ["pv"]},

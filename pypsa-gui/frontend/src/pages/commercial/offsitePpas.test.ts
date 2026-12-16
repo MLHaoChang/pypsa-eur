@@ -4,7 +4,7 @@
 import { describe, expect, it } from 'vitest'
 import TABLE from './offsitePpaCases.json'
 import type { CommercialContract } from '../../api/types'
-import { boardParty, offsiteCards, offsiteKind } from './offsitePpas'
+import { boardParty, CARD_FIELDS, cardLabel, offsiteCards, offsiteKind } from './offsitePpas'
 
 describe('offsiteKind', () => {
   for (const c of TABLE.cases) {
@@ -55,5 +55,12 @@ describe('offsiteCards', () => {
   it('an empty or missing party is not set', () => {
     expect(boardParty('  ', PARTICIPANTS, EXTERNALS)).toBeNull()
     expect(boardParty(null, PARTICIPANTS, EXTERNALS)).toBeNull()
+  })
+})
+
+describe('cardLabel', () => {
+  it("reads 7b's own field words, without the unit the value carries", () => {
+    expect(CARD_FIELDS.map(cardLabel)).toEqual([
+      'Seller', 'Buyer', 'Price', 'Baseload', 'Reference price series', 'Sleeving party', 'Sleeving fee'])
   })
 })

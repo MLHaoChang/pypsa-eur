@@ -14,7 +14,7 @@ import { useProjectCurrency } from '../results/commercialResults'
 import { ACTION } from '../results/investment/actionStyle'
 import { NOT_ON_BOARD, OFFSITE_WORDS as W } from '../results/investment/contractWords'
 import { requestOpenContract } from '../results/investment/contractModel'
-import { offsiteCards, type CardParty, type OffsiteCard } from './offsitePpas'
+import { cardLabel as L, offsiteCards, type CardParty, type OffsiteCard } from './offsitePpas'
 
 const WARN_CHIP = 'border border-warn rounded px-1 text-warn text-[10px] whitespace-nowrap'
 const BACK_LABEL = 'Parties'
@@ -65,20 +65,20 @@ function Card({ card, currency, onEdit, blocked }: {
              aria-labelledby={`offsite-${card.id}-h`} data-testid={`offsite-card-${card.id}`}>
       <h5 id={`offsite-${card.id}-h`} className="font-semibold">{W.title[card.kind]} · {card.id}</h5>
       <dl className="grid grid-cols-[auto_1fr] gap-x-2 gap-y-0.5">
-        <Row label={W.seller}><Party p={card.seller} /></Row>
-        <Row label={W.buyer}><Party p={card.buyer} /></Row>
-        <Row label={W.price}>{perMwh(card.price)}</Row>
+        <Row label={L('seller')}><Party p={card.seller} /></Row>
+        <Row label={L('buyer')}><Party p={card.buyer} /></Row>
+        <Row label={L('price')}>{perMwh(card.price)}</Row>
         {card.baseload && (
-          <Row label={W.baseload}>{card.baseloadMw === null ? <NotSet /> : `${card.baseloadMw} MW`}</Row>
+          <Row label={L('baseload_mw')}>{card.baseloadMw === null ? <NotSet /> : `${card.baseloadMw} MW`}</Row>
         )}
         {card.kind === 'financial' && (
-          <Row label={W.reference}>
+          <Row label={L('reference_price')}>
             {card.reference ? librarySeriesLabel(card.reference.id, card.reference.version) : <NotSet />}
           </Row>
         )}
         {card.kind === 'sleeved' && <>
-          <Row label={W.sleevingParty}><Party p={card.sleevingParty} /></Row>
-          <Row label={W.sleevingFee}>{perMwh(card.sleevingFee)}</Row>
+          <Row label={L('sleeving_party')}><Party p={card.sleevingParty} /></Row>
+          <Row label={L('sleeving_fee_eur_per_mwh')}>{perMwh(card.sleevingFee)}</Row>
         </>}
       </dl>
       <p className="text-muted">{settles}</p>

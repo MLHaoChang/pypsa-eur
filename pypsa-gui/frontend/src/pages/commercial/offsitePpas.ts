@@ -3,6 +3,21 @@
 // backend (`contracts.offsite_ppa_kind`), pinned by `offsitePpaCases.json`.
 import type { CommercialContract, LibraryRef, PpaContract } from '../../api/types'
 import { sameParty } from '../results/investment/ppaDispatch'
+import { CONTRACT_FIELDS } from '../results/investment/contractModel'
+
+/** The PPA fields a card shows, in its row order. */
+export const CARD_FIELDS = ['seller', 'buyer', 'price', 'baseload_mw', 'reference_price',
+                            'sleeving_party', 'sleeving_fee_eur_per_mwh'] as const
+export type CardField = typeof CARD_FIELDS[number]
+
+/** A card row's label: 7b's own word for the field (`CONTRACT_FIELDS`, UX rule: one word map),
+ *  without its unit, which the value carries ("price (per MWh)" → "Price"). */
+export function cardLabel(key: CardField): string {
+  const spec = CONTRACT_FIELDS.ppa.find(f => f.key === key)
+  if (!spec) throw new Error(`7b has no PPA field ${key}`)
+  const word = spec.label.replace(/\s*\([^)]*\)\s*$/, '')
+  return word.charAt(0).toUpperCase() + word.slice(1)
+}
 
 export type OffsiteKind = 'financial' | 'sleeved'
 

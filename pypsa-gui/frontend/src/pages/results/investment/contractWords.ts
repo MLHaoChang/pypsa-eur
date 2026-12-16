@@ -66,12 +66,11 @@ export const TARIFF_GONE = 'A tariff no longer in this project'
 export const NOT_ON_BOARD = 'not on the party board'
 
 /** The party board's offsite PPA cards (SCU04 K7b, design §7b C9). A card's facts are
- *  label rows, so a missing value reads "not set" on its own row, never inside a sentence. */
+ *  label rows, so a missing value reads "not set" on its own row, never inside a sentence.
+ *  The row labels are 7b's own field words (`offsitePpas.cardLabel`). */
 export const OFFSITE_WORDS = {
   heading: 'Offsite PPAs',
   title: { financial: 'Financial PPA', sleeved: 'Sleeved PPA' },
-  seller: 'Seller', buyer: 'Buyer', price: 'Price', baseload: 'Baseload',
-  reference: 'Reference price', sleevingParty: 'Sleeving party', sleevingFee: 'Sleeving fee',
   notSet: 'not set',
   /** How the money runs, one sentence per settlement the 7b form offers (UX condition 4). */
   settles: {
