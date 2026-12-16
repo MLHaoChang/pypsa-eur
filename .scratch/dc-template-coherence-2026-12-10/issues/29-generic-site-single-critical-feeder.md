@@ -3,7 +3,7 @@
 
 # 29 The generic site template's critical bus has one feeder, so it reads "Not certified"
 
-Status: needs-triage
+Status: in progress
 Type: template
 Review: GK A (adequacy engine), UX (visible verdict)
 Confidentiality: SAGC-1. Public standards and generic engineering only.
@@ -18,6 +18,12 @@ Before DC COH 28, the certification held this site at "inconclusive" under a 43.
 This is the honest verdict, but the template is a starting point users open. A hospital site that fails certification out of the box on its own feeder design should at least be a deliberate choice.
 
 The harness pilot test (`tests/test_harness_run_eh_site_v2.py`, `_reliable_critical_feeder`, used by every pilot that runs this template to the hand-off) now gives its own site a feeder as reliable as two in parallel, so it checks the hand-off rather than this verdict. `tests/test_energy_hub_critical_feeder.py::test_the_generic_site_template_fails_certification_on_its_one_feeder` pins today's template verdict.
+
+## Owner decisions
+
+| Id | Date | Decision |
+| --- | --- | --- |
+| EH29-FEEDER-1 | 2026-12-16 | Add a second (N-1) feeder to the critical bus of `project_templates/eh_site.py`, same 0.005 unavailability and 72 h repair each (about 0.22 h/yr by hand). Not a genset or battery, not a description-only change. |
 
 ## Options to triage
 
