@@ -392,14 +392,31 @@ def _with_battery(n, *, role=None, p_nom=10.0, max_hours=1.0):
 
 
 def test_a_battery_behind_the_feeder_rides_through_the_start_of_each_outage():
-    # DC COH 28: a 10 MW / 10 MWh battery carries the 10 MW hospital for the
-    # first hour of each feeder outage, so the sampled figure sits under the
-    # 87.6 h/yr of the bare bus, and nothing is bounded.
-    report = _run(_with_battery(_hub_with_one_critical_feeder()), _pack())
+    # DC COH 28: a 12 MW / 48 MWh battery (derated by the pack to about
+    # 11.8 MW / 47 MWh) carries the 10 MW hospital for the first four hours
+    # of each feeder outage (mean 8 h), so the sampled figure sits well under
+    # the 87.6 h/yr of the bare bus and under the same bus with a load-side
+    # UPS (no hourly credit), and nothing is bounded. A 10 MW battery would
+    # not do: derated, it leaves each hour 0.2 MW short.
+    report = _run(
+        _with_battery(_hub_with_one_critical_feeder(), p_nom=12.0, max_hours=4.0),
+        _pack(),
+    )
     pay = report.sections["certification"].payload
     assert pay["critical_feeders"][0]["model"] == "sampled"
     assert pay["feeder_bound"] is None
-    assert 0.0 < report.mc_lole_h < 87.6
+    _lo, hi = (x / pay["horizon_years"] for x in pay["lole_ci"])
+    assert 0.0 < report.mc_lole_h and hi < 87.6
+    ups = _run(
+        _with_battery(
+            _hub_with_one_critical_feeder(),
+            role="load_side",
+            p_nom=12.0,
+            max_hours=4.0,
+        ),
+        _pack(),
+    )
+    assert report.mc_lole_h < ups.mc_lole_h
 
 
 def test_a_load_side_ups_gives_the_bus_no_hourly_credit_and_does_not_block_sampling():
@@ -725,13 +742,22 @@ def test_a_note_with_a_sampled_feeder_keeps_every_part_a_sentence():
     # sentence, capitalised, and nothing is chained with "; ".
     from services.adequacy.critical_feeders import certification_note
 
-    note = certification_note([
-        {"name": "a", "model": "sampled", "buses": ["x"]},
-        {"name": "b", "model": "unsampled", "buses": ["y"],
-         "upper_bound": True, "lole_h": 4.0},
-    ])
+    note = certification_note(
+        [
+            {"name": "a", "model": "sampled", "buses": ["x"]},
+            {
+                "name": "b",
+                "model": "unsampled",
+                "buses": ["y"],
+                "upper_bound": True,
+                "lole_h": 4.0,
+            },
+        ]
+    )
     assert "; " not in note
-    assert ("its confidence interval. Not simulated for b: the must-stay-on "
-            "bus it feeds") in note
-    assert note.endswith("bounded: b at most 4 h/yr (upper bound: y's own "
-                         "units not counted).")
+    assert (
+        "its confidence interval. Not simulated for b: the must-stay-on bus it feeds"
+    ) in note
+    assert note.endswith(
+        "bounded: b at most 4 h/yr (upper bound: y's own units not counted)."
+    )
