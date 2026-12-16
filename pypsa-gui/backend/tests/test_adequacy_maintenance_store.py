@@ -1450,7 +1450,9 @@ def test_window_candidates_cover_each_reason():
         return rbd.Component(name, q=q, mttr_hours=8.0)
 
     sb = rbd.Standby("sb", comp("run"), comp("spare"))
-    model = SimpleNamespace(root=rbd.Series("site", (comp("a"), comp("nodata", 1.0), sb)))
+    model = SimpleNamespace(
+        root=rbd.Series("site", (comp("a"), comp("nodata", 1.0), sb))
+    )
     assert R.member_candidates(model, for_windows=True) == [
         {"name": "a", "why": None},
         {"name": "nodata", "why": R.WINDOW_NO_DATA},
