@@ -513,17 +513,27 @@ def undo_plan(entry: dict, project_dir=None) -> UndoPlan | None:
             return None
     except (UnicodeDecodeError, ValueError, KeyError, TypeError):
         return None
+    def differing(meta) -> list[str]:
+        stored, rows = meta["dc_load"]["spec"], meta.get("ledger", [])
+        return [
+            k
+            for k in KEYS
+            if stored.get(k) != was_spec.get(k)
+            or _unit_rows(rows, k) != _unit_rows(was_rows, k)
+        ]
+
+    # An undo that leaves the candidates alone never takes the marker lock.
+    try:
+        if not differing(_meta(project_dir)):
+            return None
+    except (DcBackupError, OSError, KeyError, TypeError, ValueError):
+        return None
     try:
         with write_lock(project_dir):
             meta = _meta(project_dir)
             stored = meta["dc_load"]["spec"]
             rows = meta.get("ledger", [])
-            keys = [
-                k
-                for k in KEYS
-                if stored.get(k) != was_spec.get(k)
-                or _unit_rows(rows, k) != _unit_rows(was_rows, k)
-            ]
+            keys = differing(meta)
             if not keys:
                 return None
             before = copy.deepcopy(meta)
