@@ -34,6 +34,13 @@ describe('contract model', () => {
       .toEqual(['tariff: required'])
   })
 
+  it('requires the sleeving party and fee of a sleeved PPA only (the engine cannot settle one without them)', () => {
+    const base = { type: 'ppa', id: 'p', seller: 's', buyer: 'site', asset_ids: ['w'], tenor_years: 10, price: 50 }
+    expect(missingRequired({ ...base, kind: 'sleeved' } as never))
+      .toEqual(['sleeving party: required', 'sleeving fee (per MWh): required'])
+    expect(missingRequired({ ...base, kind: 'sleeved', sleeving_party: 'grid', sleeving_fee_eur_per_mwh: 0 } as never)).toEqual([])
+    expect(missingRequired({ ...base, kind: 'pay_as_produced' } as never)).toEqual([])
+  })
   it('names a blank required number and an empty pick (K7a: the row says what is missing)', () => {
     expect(missingRequired({ type: 'ppa', id: 'p', seller: 's', buyer: 'site', kind: 'pay_as_produced',
                              asset_ids: [], tenor_years: Number.NaN } as never))

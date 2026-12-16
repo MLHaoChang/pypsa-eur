@@ -74,10 +74,10 @@ export const OFFSITE_WORDS = {
   notSet: 'not set',
   /** How the money runs, one sentence per settlement the 7b form offers (UX condition 4). */
   settles: {
-    financial: 'Settles the difference each interval on the covered output: the buyer pays '
-      + 'the price less the reference price, and the seller pays the buyer when the reference is higher.',
-    baseload: 'Settles the difference each interval on the fixed baseload, not on the output: '
-      + 'the buyer pays the price less the reference price, and the seller pays the buyer when the reference is higher.',
+    financial: 'Settles the difference each interval on the covered output. The buyer pays '
+      + 'the price less the reference price; when the reference is higher, the seller pays the buyer.',
+    baseload: 'Settles the difference each interval on the fixed baseload, not on the output. '
+      + 'The buyer pays the price less the reference price; when the reference is higher, the seller pays the buyer.',
     sleeved: 'The buyer pays the seller the price on the delivered output, and pays the sleeving party '
       + 'its fee on all the output.',
   },

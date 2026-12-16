@@ -48,9 +48,13 @@ try {
   const shot = async (name, el) => {
     await p.waitForFunction(sel => ![...document.querySelectorAll(sel)].some(e => e.innerText.trim()),
                             TOAST, { timeout: 20000 }).catch(() => console.log(`${name}: a toast is still up`))
-    await el.evaluate(e => e.scrollIntoView({ block: 'center' }))
+    const els = Array.isArray(el) ? el : [el]
+    await els[els.length - 1].evaluate(e => e.scrollIntoView({ block: 'center' }))
     await p.waitForTimeout(300)
-    const box = await el.boundingBox()
+    const boxes = await Promise.all(els.map(e => e.boundingBox()))
+    const x0 = Math.min(...boxes.map(b => b.x)), y0 = Math.min(...boxes.map(b => b.y))
+    const box = { x: x0, y: y0, width: Math.max(...boxes.map(b => b.x + b.width)) - x0,
+                  height: Math.max(...boxes.map(b => b.y + b.height)) - y0 }
     const clip = { x: Math.max(box.x - 8, 0), y: Math.max(box.y - 8, 0), width: box.width + 16, height: box.height + 16 }
     await p.screenshot({ path: path.join(OUT, name), clip, animations: 'disabled' })
     console.log(path.join(OUT, name))
@@ -75,7 +79,7 @@ try {
     console.log('7b open contract:', (await opened.innerText()).slice(0, 80).replace(/\s+/g, ' '))
     const back = p.getByRole('button', { name: /^Back to Parties/ }).first()
     await back.waitFor({ timeout: 10000 })
-    await shot(`k7b-jump-7b-${THEME}.png`, opened)
+    await shot(`k7b-jump-7b-${THEME}.png`, [back, opened])
     await back.click()
     await offsite.waitFor({ timeout: 15000 })
     console.log('back on the board:', await offsite.isVisible())
