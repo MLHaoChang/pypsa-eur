@@ -3,7 +3,7 @@
 
 # 15a Label the bare "Energy import" line in the party view
 
-Status: ready-for-agent
+Status: done
 Parent: issue 15 (K5). Raised by UX (50) on #2765.
 Model: sonnet. Review: UX (50).
 
@@ -13,6 +13,6 @@ On the DC template with a landlord 70 / tenant 30 bill split, the tenant's "My v
 
 ## Acceptance criteria
 
-- [ ] Find where the line comes from (which report line, which counterparty rule).
-- [ ] Its label says what it is, for example "Energy import, outside the bill".
-- [ ] Hand-oracle test that pins the label.
+- [x] Find where the line comes from (which report line, which counterparty rule).
+- [x] Its label says what it is, for example "Energy import, outside the bill".
+- [x] Hand-oracle test that pins the label.
