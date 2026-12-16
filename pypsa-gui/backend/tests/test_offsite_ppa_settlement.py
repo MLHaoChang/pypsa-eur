@@ -82,6 +82,16 @@ def test_an_interval_cfd_suspended_at_negative_prices_turns_negative_by_hand():
     assert (_c(line.quantity_mwh), _c(line.amount)) == (5.0, -17.88)
 
 
+
+def test_a_reference_of_exactly_zero_is_paid_not_suspended_by_hand():
+    # Suspension is for a NEGATIVE price only. With the second interval at 0:
+    # (62.424 − 30) × 2 + (62.424 − 0) × 2 + (62.424 − 90) × 3
+    # = 64.848 + 124.848 − 82.728 = 106.968 on 7 MWh.
+    zero = pd.Series([30.0, 0.0, 90.0, 50.0], index=INDEX)
+    line = _one(K.settle(_cfd(suspend_on_negative_price=True), _inputs("cfd1", ref=zero)),
+                "cfd_difference")
+    assert (_c(line.quantity_mwh), _c(line.amount)) == (7.0, 106.968)
+
 def test_a_monthly_capture_cfd_settles_on_each_months_weighted_reference_by_hand():
     # January: capture (30 × 2 − 10 × 2) / 4 = 10, difference 52.424; the −10
     # interval is suspended, so 52.424 × 2 = 104.848. February: capture

@@ -16,7 +16,7 @@ import { NOT_ON_BOARD, OFFSITE_WORDS as W } from '../results/investment/contract
 import { requestOpenContract } from '../results/investment/contractModel'
 import { offsiteCards, type CardParty, type OffsiteCard } from './offsitePpas'
 
-const WARN_CHIP = 'border border-warn rounded px-1 text-warn text-[10px]'
+const WARN_CHIP = 'border border-warn rounded px-1 text-warn text-[10px] whitespace-nowrap'
 const BACK_LABEL = 'Parties'
 
 /** 7b, with contract `id` open when given: the Expert tab, or the Guided block opened and
