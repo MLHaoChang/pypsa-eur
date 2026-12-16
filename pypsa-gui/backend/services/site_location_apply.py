@@ -152,11 +152,13 @@ def apply_confirmed_anchor(
     return names
 
 
-def _refusal_text(e) -> str:
-    d = e.detail
-    if isinstance(d, dict):
-        d = d.get("message") or d.get("detail") or d.get("error_kind")
-    return str(d) if d else "The ambient temperature was not re-derived."
+# One clause each, lower case with a full stop: the §1 note composes
+# "The ambient temperature was not re-derived: <reason>".
+_SKIP_REASONS = {
+    "study_running": "a study is running on this project.",
+    "dc_series_edited": "the IT load or cooling series were edited by hand.",
+}
+_SKIP_FALLBACK = "the data-centre settings did not accept the change."
 
 
 def rederive_ambient(
@@ -224,6 +226,6 @@ def rederive_ambient(
                 step.drop()
             return "unchanged", None
     except DcLoadUpdateError as e:
-        return "skipped", str(e)
+        return "skipped", _SKIP_REASONS.get(e.kind, _SKIP_FALLBACK)
     except HTTPException as e:
-        return "skipped", _refusal_text(e)
+        return "skipped", _SKIP_REASONS["study_running"]

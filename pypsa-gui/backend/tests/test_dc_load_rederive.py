@@ -273,7 +273,7 @@ def test_confirming_the_anchor_skips_the_ambient_when_the_series_were_hand_edite
     r = _confirm_at(client, name, 24.7, 46.7)
     assert r.status_code == 200, r.text
     assert r.json()["site_location"]["ambient"] == "skipped"
-    assert r.json()["site_location"]["ambient_reason"]
+    assert "edited by hand" in r.json()["site_location"]["ambient_reason"]
     assert _marker(client, name)["spec"]["site_latitude"] == 52.0
 
 
@@ -430,5 +430,5 @@ def test_confirming_the_anchor_skips_the_ambient_while_the_registry_context_runs
     assert r.status_code == 200, r.text
     out = r.json()["site_location"]
     assert out["ambient"] == "skipped"
-    assert "study is running" in out["ambient_reason"]
+    assert out["ambient_reason"] == "a study is running on this project."
     assert _marker(client, name)["spec"]["site_latitude"] == 52.0
