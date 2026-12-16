@@ -1,0 +1,36 @@
+<!-- SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur> -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
+
+# 17 Contracts and offsite PPAs (K7)
+
+Status: ready-for-agent
+Owner: SCU04-K4K5-1.
+Blocked by: none (K4 merged). Independent of K6.
+Design: `.scratch/project-workflow/commercial-finance.md` §7 row K7 and §7b (C3: one contract list and one editor per type; C9: offsite PPA cards). Parent: issue 04.
+Model: opus. Review: GK B (finance; contract settlement) and UX.
+Size: L (contract editors for six types, pickers, offsite cards, settlement rules). Split before building: K7a the contract list and editors, K7b offsite PPA cards on the board.
+
+## Problem
+
+Contracts are edited type by type and name assets, loads and parties by typed text. Offsite PPAs (financial, virtual, sleeved) have no card on the party board.
+
+## User-visible impact
+
+Section 7b shows one contract list with one editor per type (PPA, CfD, DR, lease, EaaS, retail), and each contract picks its assets, loads and parties from lists. A financial or virtual PPA and a sleeved PPA show on the party board.
+
+## Acceptance criteria
+
+- [ ] One contract list in 7b; one editor per type (PPA, CfD, DR, lease, EaaS, retail). Assets come from section 5, loads from 4, parties from 7e, all through pickers.
+- [ ] A financial or virtual PPA is a CfD against a reference price with no physical flow; a sleeved PPA is a PPA of kind `sleeved` with its sleeving fee and party. Both show on the party board. A financial PPA never appears in the energy Sankey (test).
+- [ ] A PPA that changes dispatch is marked so (today only fixed-price, pay-as-produced, on-site, site as buyer). Any other PPA says on the form that it settles after the solve.
+- [ ] Gatekeeper review of settlement: hand-oracle tests for CfD and sleeved cash flows, and NPV sums unchanged for projects with no offsite contract.
+- [ ] Words follow K4's (stream words, board names, no ids). Money through the shared helper.
+- [ ] Real-app run with one financial and one sleeved PPA.
+
+## Likely files
+
+`pypsa-gui/frontend/src/pages/commercial/` (7b contract editors, board cards), `backend/models/commercial.py`, `services/commercial/` contract settlement, the Sankey builder (exclusion test).
+
+## Not here
+
+Sector templates (K6); market bundles (K8). Stay out of `services/adequacy/*` and the write gate (AA 49 PR 2).
