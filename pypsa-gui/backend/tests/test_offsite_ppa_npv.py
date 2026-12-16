@@ -24,7 +24,12 @@ from tests import test_finance_case_adapter as F
 from tests import test_value_flow_reconciliation as R
 
 # Master d2eb2d96 (HiGHS), full precision: the business case's pre-tax NPVs and each
-# party's net. Compared exactly (review-gk: an unchanged-vs-master pin is ==).
+# party's net. The NPVs are compared exactly (review-gk: an unchanged-vs-master pin
+# is ==). The party nets are compared to 1e-12 relative: in CI one net
+# (om_contractor) came out 1 ulp apart depending on which tests ran before it on
+# the worker (#2806, twice), so their last bit is not stable; 1e-12 still catches
+# any settlement change, which moves a net by cents or more.
+NET_REL = 1e-12
 PROJECT_PRE_TAX_NPV = 119377756.20550545
 EQUITY_PRE_TAX_NPV = 92020777.72291353
 PARTY_NET = {
@@ -61,7 +66,7 @@ def test_npv_and_party_sums_are_masters_with_no_offsite_contract(reset_backend):
     assert [K.offsite_ppa_kind(c) for c in stored] == [None, None]
     assert metrics["project_pre_tax_npv"] == PROJECT_PRE_TAX_NPV
     assert metrics["equity_pre_tax_npv"] == EQUITY_PRE_TAX_NPV
-    assert nets == PARTY_NET
+    assert nets == pytest.approx(PARTY_NET, rel=NET_REL, abs=0)
     # The contracts carry cash: the fixture can see a settlement change.
     assert nets["Solar BV"] > 0 and nets["Leasing GmbH"] > 0
 
@@ -83,4 +88,4 @@ def test_an_offsite_ppa_between_two_other_parties_leaves_the_sites_npv(reset_bac
     _cfg, metrics, nets = _run([sleeved])
     assert metrics["project_pre_tax_npv"] == PROJECT_PRE_TAX_NPV
     assert metrics["equity_pre_tax_npv"] == EQUITY_PRE_TAX_NPV
-    assert nets["site"] == PARTY_NET["site"]
+    assert nets["site"] == pytest.approx(PARTY_NET["site"], rel=NET_REL, abs=0)
