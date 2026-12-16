@@ -167,11 +167,13 @@ export function DcCandidateFields() {
   const [last, setLast] = useState<DcCandidateUnit>('ccgt')
   const readOnly = useUIStore(s => s.readOnly)
   const candidates = data?.candidates
+  // A project priced from another defaults pack can only refuse a candidate: the block says why, once.
+  const blocked = data?.candidate_pack?.usable === false ? data.candidate_pack.reason : null
   // A refusal without a field (a running study, a busy or failed write) still opens with the row label.
   const labels = Object.values(DC_CANDIDATE_LABEL) as string[]
   const said = refusal && !labels.some(l => refusal.startsWith(`${l}: `)) ? `${DC_CANDIDATE_LABEL[last]}: ${refusal}` : refusal
   if (!project || !candidates) return null
-  const off = readOnly || save.isPending
+  const off = readOnly || save.isPending || !!blocked
   const sourceLine = (unit: DcCandidateUnit) => {
     const { text, illustrative } = candidates[unit].cost_source
     return (
@@ -184,6 +186,7 @@ export function DcCandidateFields() {
     <div data-testid="dc-candidate-fields" className="flex flex-col gap-1 text-xs">
       <span className="font-semibold text-text">Candidates</span>
       <p className="text-muted">{CANDIDATES_LINE}</p>
+      {blocked && <p role="status" data-testid="dc-candidate-blocked" className="text-text">{blocked}</p>}
       {(['ccgt', 'scgt'] as const).map(unit => (
         <div key={unit}>
           <label className="flex items-center gap-2">
@@ -191,6 +194,7 @@ export function DcCandidateFields() {
             <input type="checkbox" aria-label={DC_CANDIDATE_LABEL[unit]} data-testid={`dc-candidate-${unit}`}
               checked={candidates[unit].value === true} disabled={off}
               onChange={e => { setLast(unit); save.mutate({ [CANDIDATE_KEY[unit]]: e.target.checked ? true : null }) }} />
+            {candidates[unit].assumed && <AssumedChip bare testId={`dc-assumed-${unit}`} />}
           </label>
           {sourceLine(unit)}
         </div>
@@ -203,6 +207,7 @@ export function DcCandidateFields() {
             onChange={e => { setLast('fuel_cell'); save.mutate({ fuel_cell_candidate: (e.target.value || null) as DcFuelCellKind | null }) }}>
             {DC_FUEL_CELL_OPTIONS.map(([v, label]) => <option key={v} value={v}>{label}</option>)}
           </select>
+          {candidates.fuel_cell.assumed && <AssumedChip bare testId="dc-assumed-fuel_cell" />}
         </label>
         {sourceLine('fuel_cell')}
       </div>

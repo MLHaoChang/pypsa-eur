@@ -111,15 +111,35 @@ def pinned_pack(n) -> str | None:
     return None
 
 
+def pack_reason(pinned: str, current: str) -> str:
+    """Why a candidate cannot be added, cause first (UX 52 on #2798)."""
+    return (
+        f"This project's costs come from defaults pack {pinned}. Candidates are priced "
+        f"from defaults pack {current} only. Create a new project to study one."
+    )
+
+
+def pack_view(n, tpl) -> dict:
+    """The project's pack (None when the network is not open or names none)
+    and whether a candidate can be added to it."""
+    pinned = pinned_pack(n) if n is not None else None
+    current = tpl.TEMPLATE_PACK_VERSION
+    usable = pinned is None or pinned == current
+    return {
+        "project": pinned,
+        "current": current,
+        "usable": usable,
+        "reason": None if usable else pack_reason(pinned, current),
+    }
+
+
 def check_pack(n, tpl, keys: list[str], new: dict) -> None:
     """Refuse turning a candidate on in a project priced from another pack."""
     on = [k for k in keys if new[k] is not None]
     pinned = pinned_pack(n)
     if on and pinned is not None and pinned != tpl.TEMPLATE_PACK_VERSION:
         raise CandidateError(
-            f"{LABELS[on[0]]}: this project's costs come from defaults pack {pinned}, and "
-            f"candidates are priced only from defaults pack {tpl.TEMPLATE_PACK_VERSION}, so it "
-            "cannot be added to this project. Create a new project to study it.",
+            f"{LABELS[on[0]]}: {pack_reason(pinned, tpl.TEMPLATE_PACK_VERSION)}",
             f"dc_load.{on[0]}",
             "dc_candidate_pack",
         )
@@ -300,13 +320,16 @@ def with_config(cfg, fields: dict):
 # ── the read route ──────────────────────────────────────────────────────────
 
 
-def view(tpl, spec) -> dict:
-    """Each toggle with its value and its cost source (``{"text",
-    "illustrative"}``; UX rules aj/ak: data separated by "·", no engine keys)."""
+def view(tpl, spec, user_set=()) -> dict:
+    """Each toggle with its value, its cost source (``{"text",
+    "illustrative"}``; UX rules aj/ak: data separated by "·", no engine keys)
+    and ``assumed``: off as the template left it, never stated (a create body
+    that turns it on, or a patch that names it, states it)."""
     on = stated(spec)
     return {
         UNITS[k][0]: {
             "value": on[k] if on[k] is not None else False,
+            "assumed": on[k] is None and k not in set(user_set),
             "cost_source": tpl.candidate_cost_source(UNITS[k][0], on[k]),
         }
         for k in KEYS

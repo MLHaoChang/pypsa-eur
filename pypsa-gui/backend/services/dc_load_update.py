@@ -278,8 +278,8 @@ def update_dc_load(
             else:
                 block.pop("network_backup_mode", None)
             meta["dc_load"] = {**old, **block}
-            named = [k for k in WORKLOAD_KEYS if k in patch]
-            if named:  # DC COH 05a: the read route's "user" source
+            named = [k for k in (*WORKLOAD_KEYS, *dc_candidates.KEYS) if k in patch]
+            if named:  # DC COH 05a, 12b: the read route's "user" source
                 meta["dc_load"]["user_set"] = sorted(
                     {*(old.get("user_set") or []), *named}
                 )

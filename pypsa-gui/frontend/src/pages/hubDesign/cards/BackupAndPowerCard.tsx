@@ -14,6 +14,7 @@ import { ISLAND_KEY } from '../../CampusIslandSection'
 import { BackupInputs } from './BackupInputs'
 import { AssumedOnlyKey, DEFAULT_VALUE_KEY } from '../../../components/AssumedChip'
 import { DcBackupArchFields, DcCandidateFields, useDcAssumed, useDcSpec } from './DcSetupFields'
+import { useDcLoadInputs } from './useDcLoadInputs'
 
 export function BackupAndPowerCard({ origin = 'Backup and power' }: { origin?: string } = {}) {
   const project = useUIStore(s => s.currentProject)
@@ -25,7 +26,8 @@ export function BackupAndPowerCard({ origin = 'Backup and power' }: { origin?: s
   const { goal } = useReliabilityGoal()
   const dcAssumed = useDcAssumed(project)
   const reqs = (island.data?.config?.requirements ?? {}) as Record<string, { source?: string } | unknown>
-  const anyAssumed = dcAssumed.length > 0 || Object.values(reqs).some(v => (v as { source?: string })?.source === 'assumed')
+  const candidates = useDcLoadInputs(project).data?.candidates
+  const anyAssumed = dcAssumed.length > 0 || Object.values(candidates ?? {}).some(c => c.assumed) || Object.values(reqs).some(v => (v as { source?: string })?.source === 'assumed')
   if (!project || (!spec && !island.data?.config)) return null
   return (
     <div data-testid="backup-and-power"

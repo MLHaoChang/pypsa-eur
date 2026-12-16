@@ -1343,7 +1343,14 @@ export type DcFuelCellKind = 'sofc' | 'pem'
 export type DcCandidateUnit = 'ccgt' | 'scgt' | 'fuel_cell'
 /** One candidate of GET .../dc-load (DC COH 12b): on (true, or the fuel cell's kind) or false, and where its
  *  assumed cost comes from, in words ("·" between the parts). */
-export interface DcCandidate { value: boolean | DcFuelCellKind; cost_source: { text: string; illustrative: boolean } }
+export interface DcCandidate {
+  value: boolean | DcFuelCellKind
+  /** Off as the template left it, never stated. */
+  assumed: boolean
+  cost_source: { text: string; illustrative: boolean }
+}
+/** The project's defaults pack and whether a candidate can be added under it (`reason` says why not). */
+export interface DcCandidatePack { project: string | null; current: string; usable: boolean; reason: string | null }
 
 /** One input of GET .../dc-load (DC COH 05a): its value, unit and where it comes from. */
 export interface DcLoadInput {
@@ -1360,7 +1367,7 @@ export interface DcLoadInput {
   stated_value_unused?: number
   value_note?: string
 }
-export interface DcLoadInputs { template: string; inputs: DcLoadInput[]; candidates?: Record<DcCandidateUnit, DcCandidate> }
+export interface DcLoadInputs { template: string; inputs: DcLoadInput[]; candidates?: Record<DcCandidateUnit, DcCandidate>; candidate_pack?: DcCandidatePack }
 
 /** The data-centre cooling plant's inputs (DC 13, `models.flex_archetypes.CoolingPlantSpec`).
  *  Only the fields stated are stored; the rest take their assumed defaults. */

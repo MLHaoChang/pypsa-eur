@@ -19,9 +19,9 @@ vi.mock('../../../store/uiStore', () => ({ useUIStore: (sel: (s: typeof ui) => u
 
 const SRC = (text: string, illustrative = false) => ({ text, illustrative })
 const CANDIDATES = {
-  ccgt: { value: false, cost_source: SRC('Defaults pack 2026-12-07 · Combined-cycle gas turbine (CCGT) overnight cost · Danish Energy Agency (2026)') },
-  scgt: { value: true, cost_source: SRC('Defaults pack 2026-12-07 · Simple-cycle gas turbine overnight cost · Danish Energy Agency (2026)') },
-  fuel_cell: { value: 'sofc', cost_source: SRC('Defaults pack 2026-12-07 · Solid-oxide fuel cell (SOFC, natural gas) stack overnight cost · Danish Energy Agency (2026)', true) },
+  ccgt: { value: false, assumed: true, cost_source: SRC('Defaults pack 2026-12-07 · Combined-cycle gas turbine (CCGT) overnight cost · Danish Energy Agency (2026)') },
+  scgt: { value: true, assumed: false, cost_source: SRC('Defaults pack 2026-12-07 · Simple-cycle gas turbine overnight cost · Danish Energy Agency (2026)') },
+  fuel_cell: { value: 'sofc', assumed: false, cost_source: SRC('Defaults pack 2026-12-07 · Solid-oxide fuel cell (SOFC, natural gas) stack overnight cost · Danish Energy Agency (2026)', true) },
 }
 
 function renderIt(el: React.ReactElement) {
@@ -92,6 +92,23 @@ describe('DcCandidateFields', () => {
     renderIt(<DcCandidateFields />)
     await userEvent.selectOptions(await screen.findByLabelText('Fuel cell'), 'pem')
     expect((await screen.findByTestId('dc-candidate-refusal')).textContent).toMatch(/^Fuel cell: The change could not be saved/)
+  })
+
+  it('marks a candidate the template left off as assumed, beside its control', async () => {
+    renderIt(<DcCandidateFields />)
+    expect(await screen.findByTestId('dc-assumed-ccgt')).toBeTruthy()
+    expect(screen.queryByTestId('dc-assumed-scgt')).toBeNull()
+    expect(screen.queryByTestId('dc-assumed-fuel_cell')).toBeNull()
+  })
+
+  it('disables the block with its reason on a project priced from another pack', async () => {
+    const reason = 'This project\u2019s costs come from defaults pack 2026-10-05. Candidates are priced from defaults pack 2026-12-07 only. Create a new project to study one.'
+    campus.getDcLoad.mockResolvedValue({ template: 'eh_datacenter', inputs: [], candidates: CANDIDATES,
+      candidate_pack: { project: '2026-10-05', current: '2026-12-07', usable: false, reason } })
+    renderIt(<DcCandidateFields />)
+    expect((await screen.findByTestId('dc-candidate-blocked')).textContent).toBe(reason)
+    expect((screen.getByLabelText('Combined-cycle gas turbine (CCGT)') as HTMLInputElement).disabled).toBe(true)
+    expect((screen.getByLabelText('Fuel cell') as HTMLSelectElement).disabled).toBe(true)
   })
 
   it('is read-only on a read-only project', async () => {

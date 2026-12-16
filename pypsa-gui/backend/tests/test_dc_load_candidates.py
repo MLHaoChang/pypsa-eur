@@ -301,6 +301,25 @@ def test_the_read_route_shows_each_candidate_with_its_cost_source(
         assert ";" not in text and "_" not in text  # words, never engine keys (UX 52 2)
     assert "PEM" in got["fuel_cell"]["cost_source"]["text"]
     assert got["fuel_cell"]["cost_source"]["illustrative"] is True
+    # Off as the template left it reads assumed; a stated one does not (UX 52 on #2798).
+    assert [got[k]["assumed"] for k in ("ccgt", "scgt", "fuel_cell")] == [
+        True,
+        True,
+        False,
+    ]
+    pack = client.get(f"/api/campus-electrical/{name}/dc-load").json()["candidate_pack"]
+    assert pack == {
+        "project": T.TEMPLATE_PACK_VERSION,
+        "current": T.TEMPLATE_PACK_VERSION,
+        "usable": True,
+        "reason": None,
+    }
+    r = client.put(
+        f"/api/campus-electrical/{name}/dc-load", json={"ccgt_candidate": None}
+    )
+    assert r.status_code == 200, r.text
+    got = client.get(f"/api/campus-electrical/{name}/dc-load").json()["candidates"]
+    assert got["ccgt"]["assumed"] is False  # turned off by the user: stated
     assert "(CCGT)" in got["ccgt"]["cost_source"]["text"]
 
 
@@ -393,6 +412,13 @@ def test_a_project_priced_from_another_pack_is_refused_a_new_candidate(
     assert exc.value.kind == "dc_candidate_pack"
     assert str(exc.value).startswith("Combined-cycle gas turbine (CCGT): ")
     assert "2026-10-05" in str(exc.value)
+    from services.dc_candidates import pack_view
+
+    view = pack_view(n, tpl)
+    assert view["usable"] is False and view["project"] == "2026-10-05"
+    assert view["reason"].startswith(
+        "This project's costs come from defaults pack 2026-10-05. "
+    )
     pd.testing.assert_frame_equal(_generators(n), before)
     # Turning one off prices nothing: it is allowed.
     update_dc_load(d, tpl, {"scgt_candidate": None}, n, solver_state=state)
