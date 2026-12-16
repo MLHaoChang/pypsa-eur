@@ -15,7 +15,8 @@ vi.mock('../../api/commercial', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../api/commercial')>()
   return { ...actual, commercialApi: { ...actual.commercialApi,
     getValueFlows: vi.fn(), getDesigner: vi.fn(), putValueFlows: vi.fn(),
-    buildTemplate: vi.fn(), appendContracts: vi.fn() } }
+    buildTemplate: vi.fn(), appendContracts: vi.fn(),
+    getCommercial: vi.fn(() => Promise.resolve(null)) } }
 })
 const api = vi.mocked(commercialApi)
 
