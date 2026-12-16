@@ -241,7 +241,9 @@ export interface DesignerContext {
   site_party: string
   assets: Array<{ component: AssetOwnership['component']; name: string; bus: string
                   side: 'site' | 'grid' | 'unclassified'; ownable: boolean; flags: string[]
-                  carrier: string }>
+                  carrier: string
+                  /** A generator the LP counts as on-site generation (`lp_bindings.site_generators`; SCU04 K7a). */
+                  site_generator?: boolean }>
   tariff_items: Array<{ id: string; kind: string; default_payee: string; stream: string }>
   contract_parties: string[]
   group_members: string[]

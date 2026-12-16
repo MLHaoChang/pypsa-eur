@@ -4,19 +4,27 @@
 // envelope series, curtailment, the capacity-fee item through the tariff
 // builder's item editor, available_from, group). Library pins are shown. The
 // server judges every combination: its 422 is shown at the contract it names.
-import { useEffect, useId, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { NumInput } from './NumInput'
 import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
 import { commercialApi, libraryApi } from '../../../api/commercial'
 import type { CommercialConfig, CommercialContract, ConnectionAgreement, LibraryRef } from '../../../api/types'
 import { useUIStore } from '../../../store/uiStore'
-import { withReturnFrom } from '../../../layout/flowNavigation'
+import { openFlowTarget, openFlowTargetInPlace, withReturnFrom } from '../../../layout/flowNavigation'
+import type { FlowTarget } from '../../../api/flow'
+import { networkApi } from '../../../api/network'
+import { money, signedMoney, SYMBOL, unitPrice } from '../../../utils/money'
+import { idWords, useProjectCurrency } from '../commercialResults'
+import { boundsHint } from '../../hubDesign/cards/LoadSettingsForm'
+import { MissingLink, NamesPicker, PartySelect, TariffSelect, type Option, type Source } from './ContractPickers'
+import { dispatchRefusals, sameParty, type DispatchRefusal } from './ppaDispatch'
+import { DISPATCH_REASON_WORDS, DISPATCH_WORDS, optionWord, tenorWords, TYPE_WORDS } from './contractWords'
 import { nk } from '../../../utils/queryKeys'
 import { ItemEditor } from './TariffBuilder'
 import { blankItem } from './tariffModel'
 import { SeriesSelect } from './SeriesSelect'
 import {
-  blankContract, CONNECTION, CONTRACT_FIELDS, CONTRACT_TYPES, contractErrors, contractType,
+  blankContract, CONNECTION, CONTRACT_ASSET_CLASSES, CONTRACT_FIELDS, OPEN_CONTRACT, CONTRACT_TYPES, contractErrors, contractType,
   isPlaceholder, missingRequired, needOwnValues, nextContractId, setField, startingPoint, unchangedPrices,
   unfilledPlaceholders, type ContractType, type FieldSpec,
 } from './contractModel'
@@ -33,50 +41,108 @@ function Errors({ list }: { list: string[] }) {
 /** A neutral chip: a state the user can read, not a problem (UX 27 on S2b). */
 const CHIP = 'border border-border rounded px-1 text-muted text-[10px]'
 
-function IdsInput({ label, value, onChange }: {
-  label: string; value: string[]; onChange: (v: string[]) => void
-}) {
-  // A fill-in marker shows as a blank to type over; leaving the field
-  // untouched keeps it, so the save still names it (SCU06 S2b).
-  const marked = value.some(isPlaceholder)
-  const shown = value.filter(x => !isPlaceholder(x)).join(', ')
-  const [text, setText] = useState(shown)
-  const [focused, setFocused] = useState(false)
-  useEffect(() => { if (!focused) setText(shown) }, [shown]) // eslint-disable-line react-hooks/exhaustive-deps
-  return (
-    <input aria-label={label} className={`${input} w-56`} value={text}
-           onFocus={() => setFocused(true)} onChange={e => setText(e.target.value)}
-           onBlur={() => { setFocused(false)
-                           if (marked && text === shown) return
-                           onChange(text.split(',').map(x => x.trim()).filter(Boolean)) }} />
-  )
+// ── the list row and the one jump out of 7b (SCU04 K7a) ─────────────────────
+
+type MissingWhat = 'asset' | 'load' | 'party' | 'tariff'
+const MISSING_WORDS: Record<MissingWhat, string> = {
+  asset: 'asset (section 5)', load: 'load (section 4)', party: 'party (7e Parties)', tariff: 'import tariff (7a)',
+}
+const sectionTarget = (section: 'assets' | 'loads'): FlowTarget =>
+  ({ section, panel: null, component: null, entity: null, field: null })
+/** Section 7's own blocks: the Expert tab, or the Guided block opened and scrolled to. */
+function openCommercialBlock(block: 'parties' | 'prices', expert: boolean) {
+  if (expert) { useUIStore.getState().requestEconomicsTab(block); return }
+  const edit = document.querySelector<HTMLDetailsElement>(`[data-testid="commercial-edit-${block}"]`)
+  if (edit) edit.open = true
+  document.querySelector<HTMLElement>(`[data-testid="commercial-block-${block}"]`)?.scrollIntoView?.({ block: 'start' })
+}
+const MISSING_TARGETS: Record<MissingWhat, (expert: boolean) => void> = {
+  asset: x => (x ? openFlowTarget : openFlowTargetInPlace)(sectionTarget('assets')),
+  load: x => (x ? openFlowTarget : openFlowTargetInPlace)(sectionTarget('loads')),
+  party: x => openCommercialBlock('parties', x),
+  tariff: x => openCommercialBlock('prices', x),
 }
 
+const PARTY_KEYS: Record<ContractType, string[]> = {
+  ppa: ['seller', 'buyer'], cfd: ['generator_owner', 'counterparty'], dr: ['counterparty'],
+  lease: ['lessor', 'lessee'], eaas: ['provider', 'customer'], retail: ['retailer', 'customer'],
+}
+const filled = (v: unknown): v is string => typeof v === 'string' && !!v.trim() && !isPlaceholder(v)
 
-function Field({ spec, contract, label, parties, series, set, illustrative = false }: {
-  spec: FieldSpec; contract: Record<string, unknown>; label: string; parties: string
-  series: LibraryRef[]; set: (value: unknown) => void
+const rowName = (c: CommercialContract, type: ContractType | null) =>
+  `${type ? TYPE_WORDS[type] : 'contract'} ${idWords(c.id ?? '')}`
+
+/** The row's money, through the shared helper: the price that defines the contract. */
+function rowMoney(c: Record<string, unknown>, type: ContractType, currency: string): string | null {
+  const num = (k: string) => (typeof c[k] === 'number' && Number.isFinite(c[k]) ? c[k] as number : null)
+  const per = (k: string, unit: string) => { const v = num(k); return v === null ? null : `${unitPrice(v, currency)} ${unit}` }
+  switch (type) {
+    case 'ppa': return c.pricing === 'market_plus_premium'
+      ? (num('premium_eur_per_mwh') === null ? null : `market ${signedMoney(num('premium_eur_per_mwh')!, currency)} per MWh`)
+      : per('price', 'per MWh')
+    case 'cfd': return per('strike', 'per MWh strike')
+    case 'dr': return per('availability_eur_per_mw_year', 'per MW-year')
+    case 'lease': { const v = num('annual_payment'); return v === null ? null : `${money(v, currency)} a year` }
+    case 'eaas': return per('fee_eur_per_mwh', 'per MWh') ?? (num('fee_eur_per_year') === null ? null
+      : `${money(num('fee_eur_per_year')!, currency)} a year`)
+    default: return null
+  }
+}
+
+/** "PPA · ppa_1 · Solar BV, Site · pv, wind · € 80 per MWh · 15 years" (UX condition 3). */
+function rowSummary(c: Record<string, unknown>, type: ContractType | null,
+                    party: (v: string) => string, currency: string): string {
+  if (!type) return `${String(c.type ?? 'contract')} · ${String(c.id ?? '')}`
+  const names = (k: string) => (Array.isArray(c[k]) ? (c[k] as unknown[]).filter(filled) : [])
+  const picked = type === 'dr' ? names('load_ids') : names('asset_ids')
+  const parts = [
+    TYPE_WORDS[type], idWords(String(c.id ?? '')),
+    PARTY_KEYS[type].map(k => c[k]).filter(filled).map(party).join(', '),
+    picked.length > 3 ? `${picked.slice(0, 3).join(', ')} and ${picked.length - 3} more` : picked.join(', '),
+    rowMoney(c, type, currency), tenorWords(c.tenor_years),
+  ]
+  return parts.filter(Boolean).join(' · ')
+}
+
+/** What a field's pickers read, shared by every contract's editor. */
+interface FieldCtx {
+  parties: Source<Option>; assets: Source<Option & { component: string }>; loads: Source<Option>
+  series: LibraryRef[]; tariff: { id: string; name: string } | null; currency: string
+  missing: (what: MissingWhat) => ReactNode
+}
+
+/** "price (per MWh)" in the project's currency: "price (€ per MWh)". */
+const moneyLabel = (label: string, currency: string): string =>
+  label.replace(/\((per [^)]+)\)/, `(${SYMBOL[currency] ?? currency} $1)`)
+
+function Field({ spec, contract, type, label, ctx, set, illustrative = false }: {
+  spec: FieldSpec; contract: Record<string, unknown>; type: ContractType; label: string; ctx: FieldCtx
+  set: (value: unknown) => void
   /** The value is still an illustrative Library default (SCU06 S2b, GK condition 4). */
   illustrative?: boolean
 }) {
   const v = contract[spec.key]
-  const name = `${label} ${spec.label}`
+  const shown = moneyLabel(spec.label, ctx.currency)
+  const name = `${label} ${shown}`
   // An integer field sends what was typed: 2.5 is the server's to refuse,
   // never truncated to 2 (WP3.7c review #6).
   let control
   switch (spec.kind) {
-    case 'number': case 'int':
+    case 'number': case 'int': {
       // NumInput keeps the typed text ("0.0" stays while typing 0.05 — WP4.7
       // review B1, the same controlled-number reset).
-      control = <NumInput step={spec.kind === 'int' ? 1 : 'any'} aria-label={name}
-                          className={`${input} w-28`} value={v} onChange={set} />
+      const hint = spec.bounds ? boundsHint(spec.bounds) : ''
+      control = <>
+        <NumInput step={spec.kind === 'int' ? 1 : 'any'} aria-label={name}
+                  className={`${input} w-28`} value={v} onChange={set} />
+        {hint && <span className="text-muted">{hint}</span>}</>
       break
+    }
     case 'select':
       control = <select aria-label={name} className={input} value={String(v ?? '')}
                         onChange={e => set(e.target.value || null)}>
         {!spec.required && <option value="">(default)</option>}
-        {spec.options!.map(o => <option key={o} value={o}>
-          {spec.optionLabels?.[o] ?? o.replace(/_/g, ' ')}</option>)}
+        {spec.options!.map(o => <option key={o} value={o}>{optionWord(spec.key, o)}</option>)}
       </select>
       break
     case 'bool':
@@ -84,26 +150,44 @@ function Field({ spec, contract, label, parties, series, set, illustrative = fal
                        checked={v == null ? Boolean(spec.defaultTrue) : Boolean(v)}
                        onChange={e => set(e.target.checked || (spec.defaultTrue ? false : null))} />
       break
-    case 'ids':
-      control = <IdsInput label={name} value={(v as string[] | undefined) ?? []} onChange={set} />
+    case 'assets': {
+      const classes = CONTRACT_ASSET_CLASSES[type]
+      const list = ctx.assets.list && (classes ? ctx.assets.list.filter(a => classes.includes(a.component))
+                                               : ctx.assets.list)
+      control = <NamesPicker label={name} what="assets" word="assets" value={(v as string[] | undefined) ?? []}
+                             source={{ ...ctx.assets, list }} onChange={set} missing={ctx.missing('asset')} />
+      break
+    }
+    case 'loads':
+      control = <NamesPicker label={name} what="loads" word="loads" value={(v as string[] | undefined) ?? []}
+                             source={ctx.loads} onChange={set} missing={ctx.missing('load')} />
+      break
+    case 'party':
+      control = <PartySelect label={name} value={v} required={!!spec.required} source={ctx.parties}
+                             onChange={set} missing={ctx.missing('party')} />
+      break
+    case 'tariff':
+      control = <TariffSelect label={name} value={v} tariff={ctx.tariff} onChange={set}
+                              missing={ctx.missing('tariff')} />
       break
     case 'series':
       control = <SeriesSelect label={name} value={(v as LibraryRef | null | undefined) ?? null}
-                              series={series} onChange={set} />
+                              series={ctx.series} onChange={set} />
       break
     default:
       control = <input aria-label={name} className={`${input} w-40`}
                        value={isPlaceholder(v) ? '' : String(v ?? '')}
-                       list={spec.kind === 'party' ? parties : undefined}
                        onChange={e => set(e.target.value)} />
   }
+  const multi = spec.kind === 'assets' || spec.kind === 'loads'
   return (
-    <label className="flex items-center gap-2">
-      <span className="w-48">{spec.label}{spec.required ? '' : ' (optional)'}</span>{control}
+    <div className={`flex gap-2 ${multi ? 'items-start' : 'items-center'}`}>
+      <span className="w-48 shrink-0">{shown}{spec.required ? '' : ' (optional)'}</span>
+      <span className="flex flex-wrap items-center gap-2">{control}</span>
       {(isPlaceholder(v) || (Array.isArray(v) && v.some(isPlaceholder))) && (
         <span className="text-muted" data-testid="ce-fill-in">Fill in your own</span>)}
       {illustrative && <span className={CHIP} data-testid="ce-illustrative">Illustrative EU default</span>}
-    </label>
+    </div>
   )
 }
 
@@ -209,13 +293,19 @@ function LibrarySource({ ref_ }: { ref_: NonNullable<CommercialContract['library
 export default function ContractsEditor() {
   const project = useUIStore(s => s.currentProject)
   const qc = useQueryClient()
-  const datalist = useId()
+  const mode = useUIStore(s => s.uiMode)
+  const currency = useProjectCurrency()
   const commercial = useQuery({ queryKey: nk(project, 'commercial', 'config'),
                                 queryFn: () => commercialApi.getCommercial() })
   const flows = useQuery({ queryKey: nk(project, 'value_flows', 'state'),
                            queryFn: () => commercialApi.getValueFlows(), retry: false })
   const series = useQuery({ queryKey: nk(project, 'library', 'series'),
                             queryFn: () => libraryApi.listSeries(), retry: false })
+  // The pickers' lists: section 5's assets (with the LP's on-site generators), section 4's loads.
+  const designer = useQuery({ queryKey: nk(project, 'value_flows', 'designer'),
+                              queryFn: () => commercialApi.getDesigner(), retry: false,
+                              enabled: !!commercial.data })
+  const loads = useQuery({ queryKey: nk(project, 'loads'), queryFn: networkApi.getLoads, retry: false })
   const [contracts, setContracts] = useState<CommercialContract[] | null>(null)
   // The stored list the edits started from: a save over a list changed since
   // (the assistant, a template's drafts) is refused, never overwritten (review #10).
@@ -226,6 +316,15 @@ export default function ContractsEditor() {
   // The Library fill-ins left at the last save: one line beside the save button (UX 27 on S2b).
   const [fillRefusal, setFillRefusal] = useState<string | null>(null)
   const [scrollTo, setScrollTo] = useState<string | null>(null)
+  // One editor open at a time, by position (UX condition 6); a removed contract can be put back.
+  const [open, setOpen] = useState<number | null>(null)
+  const [removed, setRemoved] = useState<{ at: number; contract: CommercialContract } | null>(null)
+  // The drafts belong to one project: a switch starts again from its stored list (GK B (99) ruling 3).
+  const [draftProject, setDraftProject] = useState(project)
+  if (draftProject !== project) {
+    setDraftProject(project); setContracts(null); setBaseline(null); setOpen(null); setRemoved(null)
+    setErrors(new Map()); setMessage(null); setFillRefusal(null)
+  }
   // The ids the stored list holds: any other contract in the form is not saved yet.
   const savedIds = useMemo(() => {
     try { return new Set((JSON.parse(baseline ?? '[]') as Array<{ id?: string }>).map(c => c.id)) }
@@ -234,10 +333,29 @@ export default function ContractsEditor() {
 
   useEffect(() => {
     if (commercial.data !== undefined && contracts === null && !commercial.isFetching) {
-      setContracts(tagged(commercial.data?.contracts ?? []))
+      const list = tagged(commercial.data?.contracts ?? [])
+      setContracts(list)
       setBaseline(JSON.stringify(commercial.data?.contracts ?? []))
+      const was = list.findIndex(c => c.id === OPEN_CONTRACT.get(project ?? ''))
+      setOpen(was >= 0 ? was : null)
     }
-  }, [commercial.data, commercial.isFetching, contracts])
+  }, [commercial.data, commercial.isFetching, contracts, project])
+  useEffect(() => {
+    if (!contracts) return
+    const id = open !== null ? contracts[open]?.id : undefined
+    if (id) OPEN_CONTRACT.set(project ?? '', id); else OPEN_CONTRACT.delete(project ?? '')
+  }, [open, contracts, project])
+  // A new stored revision (the assistant, a template) replaces an unedited form;
+  // an edited one keeps its edits and the save is refused as changed (review #10).
+  const stored = commercial.data === undefined || commercial.isFetching ? null
+    : JSON.stringify(commercial.data?.contracts ?? [])
+  const dirty = contracts !== null && baseline !== null
+    && JSON.stringify(contracts) !== JSON.stringify(tagged(JSON.parse(baseline) as CommercialContract[]))
+  useEffect(() => {
+    if (stored === null || baseline === null || stored === baseline || dirty) return
+    setContracts(tagged(JSON.parse(stored) as CommercialContract[])); setBaseline(stored)
+    setOpen(null); setRemoved(null)
+  }, [stored, baseline, dirty])
   // "Use as a starting point" in the Library: an unsaved copy at the end of
   // the list, saved only by "Save the contracts" (SCU06 S2b).
   const start = useUIStore(s => s.contractStart)
@@ -291,12 +409,36 @@ export default function ContractsEditor() {
   const cfg: CommercialConfig = commercial.data
   const site = cfg.site_party ?? 'site'
   const vf = flows.data?.status === 'ok' ? flows.data.value_flows : null
-  const parties = [...new Set([site, ...(vf?.participants ?? []).map(p => p.id), ...(vf?.externals ?? []),
-                               ...contracts.flatMap(c => ['seller', 'buyer', 'lessor', 'lessee', 'provider',
-                                 'customer', 'retailer', 'counterparty', 'generator_owner', 'sleeving_party']
-                                 .map(k => (c as unknown as Record<string, unknown>)[k])
-                                 .filter((x): x is string => typeof x === 'string' && !!x))])]
-  const refs = series.data ?? []
+  const board = (vf?.participants ?? []).map(p => ({ value: p.id, label: p.name || p.id }))
+  const partyList: Option[] | null = flows.isError || designer.isError ? null
+    : !flows.data || !designer.data ? null
+    : [...new Map<string, Option>([
+        [site, { value: site, label: board.find(p => sameParty(p.value, site))?.label ?? site }],
+        ...board.filter(p => !sameParty(p.value, site)).map(p => [p.value, p] as const),
+        ...(vf?.externals ?? designer.data.default_externals).map(e => [e, { value: e, label: e }] as const),
+      ]).values()]
+  const partyLabel = (v: string) => partyList?.find(o => o.value === v)?.label ?? v
+  const parties: Source<Option> = { list: partyList, error: flows.isError || designer.isError,
+    retry: () => { void flows.refetch(); void designer.refetch() } }
+  const assets: Source<Option & { component: string }> = {
+    list: designer.data ? designer.data.assets.filter(a => a.component !== 'Line' && a.component !== 'Transformer')
+      .map(a => ({ value: a.name, label: a.name, hint: a.carrier || undefined, component: a.component })) : null,
+    error: designer.isError, retry: () => { void designer.refetch() } }
+  const loadList: Source<Option> = {
+    list: loads.data ? loads.data.map(l => ({ value: l.name, label: l.name })) : null,
+    error: loads.isError, retry: () => { void loads.refetch() } }
+  const dispatchAssets = (designer.data?.assets ?? []).map(a => ({ name: a.name, component: a.component,
+                                                                  site_generator: a.site_generator }))
+  const refusals = dispatchRefusals(contracts as unknown as Record<string, unknown>[], site, dispatchAssets)
+  // The one jump out of 7b: to where the missing item can be added, Back returns here.
+  const away = dirty ? 'Save or discard the changes first, then add it.' : undefined
+  const missing = (what: MissingWhat): ReactNode => {
+    const go = MISSING_TARGETS[what]
+    return <MissingLink word={MISSING_WORDS[what]} blocked={away}
+                        open={() => go(mode === 'expert')} />
+  }
+  const ctx: FieldCtx = { parties, assets, loads: loadList, series: series.data ?? [], currency, missing,
+    tariff: cfg.import_tariff ? { id: cfg.import_tariff.id, name: cfg.import_tariff.name } : null }
 
   const save = async (patch: Partial<CommercialConfig>, what: string): Promise<boolean> => {
     setMessage(null); setErrors(new Map())
@@ -344,7 +486,9 @@ export default function ContractsEditor() {
     // After a save the stored form (the server may tag or normalise) is the
     // new baseline; the form keeps its state (the connection editor's included).
     if (await save({ contracts }, 'The contracts')) {
-      try { setBaseline(JSON.stringify((await commercialApi.getCommercial())?.contracts ?? [])) }
+      // The stored form replaces the draft, so the form shows only what the project holds.
+      try { const fresh = (await commercialApi.getCommercial())?.contracts ?? []
+            setContracts(tagged(fresh)); setBaseline(JSON.stringify(fresh)) }
       catch { setBaseline(null) }                      // unknown: the next save asks for a reload
     }
   }
@@ -365,57 +509,136 @@ export default function ContractsEditor() {
     if (clearErrors) setErrors(new Map())
   }
 
+  const discard = () => {
+    if (baseline === null) return
+    setContracts(tagged(JSON.parse(baseline) as CommercialContract[]))
+    setErrors(new Map()); setFillRefusal(null); setRemoved(null); setMessage(null)
+    setOpen(o => (o !== null && o < (JSON.parse(baseline) as unknown[]).length ? o : null))
+  }
+  const remove = (i: number) => {
+    setRemoved({ at: i, contract: contracts[i] })
+    edit(contracts.filter((_, j) => j !== i), true)
+    setOpen(null)
+  }
+  const undoRemove = () => {
+    if (!removed) return
+    const next = [...contracts]; next.splice(removed.at, 0, removed.contract)
+    edit(next, true); setOpen(removed.at); setRemoved(null)
+  }
+
   return (
     <div className="space-y-4 text-[11px]" data-testid="contracts-editor">
-      <datalist id={datalist}>{parties.map(p => <option key={p} value={p} />)}</datalist>
       {message && <p role="status" className={message.tone === 'ok' ? 'text-success' : 'text-danger'}>
         {message.text}</p>}
       <Errors list={errors.get(-1) ?? []} />
-      {contracts.map((c, i) => {
-        const label = `Contract ${c.id || i + 1}`
-        const rec = c as unknown as Record<string, unknown>
-        // An untagged (P0-era) contract by its fields; an unknown tag is shown
-        // read-only and kept unchanged (WP3.7c review #5).
-        const type = contractType(c)
-        const illustrative = illustrativePrices(c)
-        return (
-          <fieldset key={i} className="border border-border rounded p-2 space-y-1" data-testid={`ce-contract-${i}`}
-                    data-contract-id={c.id}>
-            <legend className="font-semibold">{type ? type.toUpperCase() : String(rec.type ?? 'contract')} {c.id}
-              {baseline !== null && !savedIds.has(c.id) && (
-                <span className={`${CHIP} ml-2 font-normal`} data-testid="ce-unsaved">Not saved yet</span>)}</legend>
-            {c.library_ref && <LibrarySource ref_={c.library_ref} />}
-            {type ? CONTRACT_FIELDS[type].filter(f => !f.when || f.when(rec)).map(f => (
-              <Field key={f.key} spec={f} contract={rec} label={label} parties={datalist} series={refs}
-                     illustrative={illustrative.has(f.key)}
-                     set={v => edit(contracts.map((x, j) => (j === i ? setField(x, f, v, type) : x)))} />
-            )) : (
-              <p className="text-muted">A contract type this editor does not know: kept as stored.</p>
-            )}
-            {illustrative.size > 0 && (
-              <p className="text-muted" data-testid="ce-illustrative-key">
-                Illustrative EU default: a value inside a published range, not your contract's. Replace it with your own.</p>)}
-            <Errors list={errors.get(i) ?? []} />
-            <button type="button" className={ACTION} aria-label={`Remove ${label}`}
-                    onClick={() => edit(contracts.filter((_, j) => j !== i), true)}>Remove</button>
-          </fieldset>
-        )
-      })}
+      {contracts.length > 0 && (
+        <p className="text-muted" data-testid="ce-dispatch-key">
+          <span className={CHIP}>{DISPATCH_WORDS.changes}</span>{' '}
+          <span className={CHIP}>{DISPATCH_WORDS.settles}</span>{' '}{DISPATCH_WORDS.key}</p>)}
+      <ul className="flex flex-col gap-1" aria-label="Contracts" data-testid="ce-list">
+        {contracts.map((c, i) => {
+          const rec = c as unknown as Record<string, unknown>
+          const type = contractType(c)
+          const isOpen = open === i
+          const left = missingRequired(c).map(m => m.replace(/: required$/, ''))
+          const edited = baseline !== null && !savedIds.has(c.id)
+          return (
+            <li key={i} className="border border-border rounded" data-testid={`ce-row-${i}`} data-contract-id={c.id}>
+              <div className="flex flex-wrap items-center gap-2 px-2 py-1">
+                <button type="button" className="text-left flex-1 min-w-0 hover:text-accent" aria-expanded={isOpen}
+                        aria-label={`${isOpen ? 'Close' : 'Open'} ${rowName(c, type)}`}
+                        onClick={() => setOpen(isOpen ? null : i)}>
+                  {rowSummary(rec, type, partyLabel, currency)}
+                </button>
+                {type === 'ppa' && <span className={CHIP} data-testid="ce-dispatch-chip">
+                  {rec.changes_dispatch === true && refusals.get(i) === null
+                    ? DISPATCH_WORDS.changes : DISPATCH_WORDS.settles}</span>}
+                {edited && <span className={CHIP} data-testid="ce-unsaved">Not saved yet</span>}
+                {left.length > 0 && (
+                  <button type="button" className={ACTION} data-testid="ce-row-missing" onClick={() => setOpen(i)}>
+                    Missing: {left.join(', ')} ›</button>)}
+              </div>
+              {isOpen && (
+                <ContractForm contract={c} index={i} type={type} ctx={ctx}
+                              refusal={refusals.get(i) ?? null} errors={errors.get(i) ?? []}
+                              illustrative={illustrativePrices(c)}
+                              set={(f, v, t) => edit(contracts.map((x, j) => (j === i ? setField(x, f, v, t) : x)))}
+                              onRemove={() => remove(i)} />)}
+              {!isOpen && (errors.get(i)?.length ?? 0) > 0 && (
+                <p className="px-2 pb-1 text-danger">This contract was refused: open it to see why.</p>)}
+            </li>
+          )
+        })}
+      </ul>
+      {contracts.length === 0 && <p className="text-muted">No contracts yet. Add one below.</p>}
+      {removed && (
+        <p role="status" data-testid="ce-removed">Removed {rowName(removed.contract, contractType(removed.contract))}.{' '}
+          <button type="button" className={ACTION} onClick={undoRemove}>Undo</button></p>)}
+      {dirty && (
+        <p className="text-warn" data-testid="ce-dirty">Unsaved changes: Save keeps them, Discard returns to the stored contracts.{' '}
+          <button type="button" className={ACTION} onClick={discard}>Discard</button></p>)}
       <div className="flex flex-wrap items-center gap-2 [&>button]:shrink-0">
         <label>Add a{' '}
           <select aria-label="New contract type" className={input} value={newType}
                   onChange={e => setNewType(e.target.value as ContractType)}>
-            {CONTRACT_TYPES.map(t => <option key={t} value={t}>{t.toUpperCase()}</option>)}</select></label>
-        <button type="button" className={ACTION} onClick={() => edit([...contracts,
-          blankContract(newType, nextContractId(contracts, newType), site)], true)}>Add contract</button>
+            {CONTRACT_TYPES.map(t => <option key={t} value={t}>{TYPE_WORDS[t]}</option>)}</select></label>
+        <button type="button" className={ACTION} onClick={() => {
+          edit([...contracts, blankContract(newType, nextContractId(contracts, newType), site)], true)
+          setOpen(contracts.length); setRemoved(null)
+        }}>Add contract</button>
         <button type="button" className="px-2 py-1 rounded bg-accent text-on-accent"
                 onClick={() => { void saveContracts() }}>Save the contracts</button>
         {fillRefusal && <span role="alert" className="text-danger min-w-[16rem] flex-1" data-testid="ce-fill-refusal">{fillRefusal}</span>}
         <button type="button" className={ACTION} onClick={() => { void reload() }}>
           Reload the contracts</button>
       </div>
-      <ConnectionEditor current={cfg.connection} series={refs} errors={errors.get(CONNECTION) ?? []}
+      <ConnectionEditor current={cfg.connection} series={ctx.series} errors={errors.get(CONNECTION) ?? []}
                         onSave={conn => save({ connection: conn }, 'The connection agreement')} />
     </div>
   )
+}
+
+/** One contract's editor, by its type (PPA, CfD, demand response, lease, EaaS, retail). */
+function ContractForm({ contract, index, type, ctx, refusal, errors, illustrative, set, onRemove }: {
+  contract: CommercialContract; index: number; type: ContractType | null; ctx: FieldCtx
+  refusal: DispatchRefusal | null; errors: string[]; illustrative: Set<string>
+  set: (f: FieldSpec, v: unknown, t: ContractType) => void; onRemove: () => void
+}) {
+  const rec = contract as unknown as Record<string, unknown>
+  const label = `Contract ${contract.id || index + 1}`
+  // An untagged (P0-era) contract by its fields; an unknown tag is shown
+  // read-only and kept unchanged (WP3.7c review #5).
+  if (!type) return (
+    <div className="px-2 pb-2 space-y-1" data-testid={`ce-contract-${index}`}>
+      <p className="text-muted">A contract type this editor does not know: kept as stored.</p>
+      <Errors list={errors} />
+      <button type="button" className={ACTION} aria-label={`Remove ${label}`} onClick={onRemove}>Remove</button>
+    </div>)
+  const fields = CONTRACT_FIELDS[type].filter(f => (!f.when || f.when(rec)))
+  // A PPA's dispatch box shows only where the solve can bind it; a stored tick the rule refuses stays shown, flagged.
+  const shown = fields.filter(f => f.key !== 'changes_dispatch' || refusal === null || rec.changes_dispatch === true)
+  return (
+    <fieldset className="px-2 pb-2 space-y-1" data-testid={`ce-contract-${index}`} data-contract-id={contract.id}>
+      <legend className="sr-only">{TYPE_WORDS[type]} {contract.id}</legend>
+      <h4 className="font-semibold">{TYPE_WORDS[type]}</h4>
+      {contract.library_ref && <LibrarySource ref_={contract.library_ref} />}
+      {shown.map(f => (
+        <Field key={f.key} spec={f} contract={rec} type={type} label={label} ctx={ctx}
+               illustrative={illustrative.has(f.key)} set={v => set(f, v, type)} />))}
+      {type === 'ppa' && <DispatchNote refusal={refusal} ticked={rec.changes_dispatch === true} />}
+      {illustrative.size > 0 && (
+        <p className="text-muted" data-testid="ce-illustrative-key">
+          Illustrative EU default: a value inside a published range, not your contract's. Replace it with your own.</p>)}
+      <Errors list={errors} />
+      <button type="button" className={ACTION} aria-label={`Remove ${label}`} onClick={onRemove}>Remove</button>
+    </fieldset>
+  )
+}
+
+function DispatchNote({ refusal, ticked }: { refusal: DispatchRefusal | null; ticked: boolean }) {
+  if (refusal === null) return <p className="text-muted" data-testid="ce-dispatch-note">{DISPATCH_WORDS.eligible}</p>
+  return (
+    <p className={ticked ? 'text-warn' : 'text-muted'} data-testid="ce-dispatch-note">
+      {DISPATCH_WORDS.ineligible(DISPATCH_REASON_WORDS[refusal])}
+      {ticked && <> {DISPATCH_WORDS.storedButRefused}</>}</p>)
 }

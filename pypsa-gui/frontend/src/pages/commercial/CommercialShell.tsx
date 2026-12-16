@@ -31,6 +31,7 @@ import { idWords, useProjectCurrency } from '../results/commercialResults'
 import { SiteConnectionSummary } from '../economics/SiteConnectionLink'
 import SolveAssumptionsSummary from '../economics/SolveAssumptionsSummary'
 import ContractsEditor from '../results/investment/ContractsEditor'
+import { DISPATCH_WORDS, TYPE_WORDS } from '../results/investment/contractWords'
 import FinanceInputsEditor from '../results/investment/FinanceInputsEditor'
 import MarketPackCard from '../results/investment/MarketPackCard'
 import TariffSection from '../results/investment/TariffSection'
@@ -161,9 +162,7 @@ export function pricesRows(cfg: CommercialConfig | null | undefined, projectCurr
   ]
 }
 
-const CONTRACT_WORD: Record<string, string> = {
-  ppa: 'PPA', cfd: 'CfD', dr: 'Demand response', lease: 'Lease', eaas: 'Energy as a service', retail: 'Retail',
-}
+const CONTRACT_WORD: Record<string, string> = TYPE_WORDS
 
 export function contractsRows(cfg: CommercialConfig | null | undefined, currency = 'EUR'): Row[] {
   const list = cfg?.contracts ?? []
@@ -172,7 +171,7 @@ export function contractsRows(cfg: CommercialConfig | null | undefined, currency
     const bits: string[] = []
     if (c.type === 'ppa') {
       bits.push(`price ${unitPrice(c.price, currency)}/MWh`)
-      if (c.changes_dispatch) bits.push('changes dispatch')
+      if (c.changes_dispatch) bits.push(DISPATCH_WORDS.changes.toLowerCase())
     }
     if (c.type === 'cfd') bits.push(`strike ${unitPrice(c.strike, currency)}/MWh`)
     if ('tenor_years' in c && typeof c.tenor_years === 'number') bits.push(`${c.tenor_years} years`)

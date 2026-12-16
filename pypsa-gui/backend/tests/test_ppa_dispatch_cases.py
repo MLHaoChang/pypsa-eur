@@ -1,0 +1,130 @@
+"""The PPA dispatch rule, one case table for the LP and the 7b form (SCU04 K7a,
+GK B plan condition 1).
+
+`frontend/src/pages/results/investment/ppaDispatchCases.json` holds every case;
+`ppaDispatch.test.ts` runs the same file through the form's `dispatchRefusal`.
+Here each case runs through `lp_bindings._ppa_dispatch_spec` on the edge
+fixture, and the table's asset list (what the form sees) is pinned against the
+designer context the form reads it from. The two network-level refusals
+(snapshots that are not dates, periods that are not years) are not in the
+table: the form cannot judge them and says so.
+"""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+from pydantic import ValidationError
+
+from models.commercial import CommercialConfig
+from services.commercial import lp_bindings as L
+from services.commercial import participants as P
+from tests.fixtures.investment_case.edge_15min import build_edge_15min
+
+TABLE = json.loads((Path(__file__).resolve().parents[2] / "frontend" / "src" / "pages" / "results"
+                    / "investment" / "ppaDispatchCases.json").read_text())
+
+# The model's own refusal (PpaContract), before the binding is reached.
+MODEL_REASON = {"financial_settlement": "a financial PPA settles after the solve"}
+# The LP's reason, by the table's code (the words the binding raises today).
+REASON = {
+    "site_not_buyer": "is not the buyer",
+    "not_pay_as_produced": "only pay_as_produced changes dispatch",
+    "not_fixed_price": "only a fixed price changes dispatch",
+    "volume_cap": "a volume cap is an annual limit",
+    "asset_twice": "an asset is listed twice",
+    "not_generator": "is not a Generator",
+    "not_on_site": "is not on-site",
+    "asset_in_two": "is in two changes_dispatch PPAs",
+}
+
+
+def _network():
+    n = build_edge_15min()
+    n.add("Carrier", "wind")
+    n.add("Carrier", "heat")
+    n.add("Generator", "wind", bus="site", carrier="wind", p_nom=10.0)
+    # A heat bus behind the meter: its collector is on site but makes no electricity.
+    n.add("Bus", "site_heat", carrier="heat")
+    n.add("Link", "boiler", bus0="site", bus1="site_heat", p_nom=5.0, carrier="heat")
+    n.add("Generator", "solar_heat", bus="site_heat", carrier="heat", p_nom=3.0)
+    return n
+
+
+def _cfg(contracts) -> CommercialConfig:
+    return CommercialConfig.model_validate({"poc_link": "import", "site_party": TABLE["site_party"],
+                                            "contracts": contracts})
+
+
+def _case_cfg(case) -> CommercialConfig:
+    earlier = [{**TABLE["base"], "id": f"earlier_{i}", "asset_ids": ids}
+               for i, ids in enumerate(case.get("earlier", []))]
+    cfg = _cfg([*earlier, {**TABLE["base"], **case["ppa"]}])
+    if "force_asset_ids" in case:
+        # The model refuses a repeated id itself; the LP's own branch is reached
+        # only by a config built around it, as a stored P0-era payload could be.
+        cfg.contracts[-1].asset_ids = list(case["force_asset_ids"])
+    return cfg
+
+
+def test_the_table_has_a_case_for_every_refusal():
+    assert {c["expected"] for c in TABLE["cases"]} - {None} == set(REASON) | set(MODEL_REASON)
+
+
+def test_the_form_sees_the_designer_context_the_backend_serves():
+    """`site_generator` is `lp_bindings.site_generators`, served by the designer route."""
+    n = _network()
+    ctx = P.designer_context(n, _cfg([]))
+    served = {a["name"]: a for a in ctx["assets"] if a["component"] in ("Generator", "StorageUnit")}
+    for a in TABLE["assets"]:
+        assert served[a["name"]]["component"] == a["component"], a["name"]
+        assert served[a["name"]]["site_generator"] is a["site_generator"], a["name"]
+    assert ctx["site_party"] == TABLE["site_party"]
+
+
+@pytest.mark.parametrize("case", TABLE["cases"], ids=lambda c: c["name"])
+def test_each_case_through_the_lp_binding(case):
+    if case["expected"] in MODEL_REASON:
+        with pytest.raises(ValidationError, match=MODEL_REASON[case["expected"]]):
+            _case_cfg(case)
+        return
+    n = _network()
+    cfg = _case_cfg(case)
+    if case["expected"] is None:
+        spec = L._ppa_dispatch_spec(n, cfg)
+        assert spec is not None and set(cfg.contracts[-1].asset_ids) <= set(spec)
+    else:
+        with pytest.raises(L.CommercialBindingError) as e:
+            L._ppa_dispatch_spec(n, cfg)
+        msg = str(e.value)
+        assert "'ppa_x'" in msg                   # this PPA, not an earlier one
+        assert REASON[case["expected"]] in msg
+
+
+# ── GK B plan condition 5: the 7b asset pickers' classes are the backend's ──
+
+_MODEL_TS = (Path(__file__).resolve().parents[2] / "frontend" / "src" / "pages" / "results"
+             / "investment" / "contractModel.ts")
+
+
+def frontend_asset_classes(src: str) -> dict[str, list[str]] | None:
+    """CONTRACT_ASSET_CLASSES as written in contractModel.ts (read tolerantly)."""
+    import re
+    m = re.search(r"CONTRACT_ASSET_CLASSES[^=]*=\s*\{(.*?)\n\}", src, re.S)
+    if not m:
+        return None
+    return {k: re.findall(r"'([A-Za-z]+)'", v)
+            for k, v in re.findall(r"(\w+):\s*\[([^\]]*)\]", m.group(1))}
+
+
+def test_the_pickers_asset_classes_are_the_bindings():
+    frames = {frame: comp for comp, frame in P._DESIGNER_FRAMES}
+    backend = {t: [frames[f] for f in fs] for t, fs in L._CONTRACT_ASSET_CLASSES.items()}
+    assert frontend_asset_classes(_MODEL_TS.read_text()) == backend
+
+
+def test_the_reader_sees_a_changed_class():
+    src = "export const CONTRACT_ASSET_CLASSES: X = {\n  ppa: ['Generator'],\n  lease: ['Store', 'Link'],\n}\n"
+    assert frontend_asset_classes(src) == {"ppa": ["Generator"], "lease": ["Store", "Link"]}
+    assert frontend_asset_classes("const OTHER = {}\n") is None
