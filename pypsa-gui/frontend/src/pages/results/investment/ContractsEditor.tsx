@@ -24,7 +24,7 @@ import { blankItem } from './tariffModel'
 import { SeriesSelect } from './SeriesSelect'
 import {
   blankContract, CONNECTION, CONTRACT_ASSET_CLASSES, CONTRACT_FIELDS, OPEN_CONTRACT, CONTRACT_TYPES, contractErrors, contractType,
-  isPlaceholder, missingRequired, needOwnValues, nextContractId, setField, startingPoint, unchangedPrices,
+  isPlaceholder, onOpenContractRequest, missingRequired, needOwnValues, nextContractId, setField, startingPoint, unchangedPrices,
   unfilledPlaceholders, type ContractType, type FieldSpec,
 } from './contractModel'
 import { ACTION } from './actionStyle'
@@ -363,6 +363,12 @@ export default function ContractsEditor() {
       if (was >= 0) setReveal(was)
     }
   }, [commercial.data, commercial.isFetching, contracts, project])
+  // A card on the party board asks for one contract (SCU04 K7b): open it, as a Back return does.
+  useEffect(() => onOpenContractRequest((p, id) => {
+    if (p !== (project ?? '') || !contracts) return
+    const at = contracts.findIndex(c => c.id === id)
+    if (at >= 0) { setOpen(at); setReveal(at) }
+  }), [contracts, project])
   useEffect(() => {
     if (!contracts) return
     const id = open !== null ? contracts[open]?.id : undefined

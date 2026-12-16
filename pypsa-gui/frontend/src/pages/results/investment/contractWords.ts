@@ -64,3 +64,31 @@ export const NOT_FOR_TYPE = 'not a kind this contract takes'
 export const UNKNOWN_TYPE = 'Contract of an unknown type'
 export const TARIFF_GONE = 'A tariff no longer in this project'
 export const NOT_ON_BOARD = 'not on the party board'
+
+/** The party board's offsite PPA cards (SCU04 K7b, design §7b C9). A card's facts are
+ *  label rows, so a missing value reads "not set" on its own row, never inside a sentence. */
+export const OFFSITE_WORDS = {
+  heading: 'Offsite PPAs',
+  title: { financial: 'Financial PPA', sleeved: 'Sleeved PPA' },
+  seller: 'Seller', buyer: 'Buyer', price: 'Price', baseload: 'Baseload',
+  reference: 'Reference price', sleevingParty: 'Sleeving party', sleevingFee: 'Sleeving fee',
+  notSet: 'not set',
+  /** How the money runs, one sentence per settlement the 7b form offers (UX condition 4). */
+  settles: {
+    financial: 'Settles the difference each interval on the covered output: the buyer pays '
+      + 'the price less the reference price, and the seller pays the buyer when the reference is higher.',
+    baseload: 'Settles the difference each interval on the fixed baseload, not on the output: '
+      + 'the buyer pays the price less the reference price, and the seller pays the buyer when the reference is higher.',
+    sleeved: 'The buyer pays the seller the price on the delivered output, and pays the sleeving party '
+      + 'its fee on all the output.',
+  },
+  suspended: 'Not paid in intervals with a negative reference price.',
+  noFlow: 'No energy flows under it: it is not in the Energy flow chart.',
+  edit: 'Edit in Contracts & PPAs',
+  emptyLead: 'No offsite PPA. Add a financial or sleeved PPA in',
+  emptyLink: 'Contracts & PPAs',
+  loading: 'Loading the offsite PPAs…',
+  unread: 'The offsite PPAs could not be read.',
+  retry: 'Try again',
+  saveFirst: 'Save or discard the party changes first, then open it.',
+} as const
