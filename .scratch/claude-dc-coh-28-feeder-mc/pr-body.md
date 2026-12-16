@@ -41,6 +41,16 @@ Every other pocket keeps today's treatment and wording:
 
 **Issue 21 (`eh_review.py`).** The held-certification finding now matches the Guided verdict (`headline.ts` `feederHeld`): the expected shortfall against the goal first, then each pocket's hours that the study did not resolve. A pocket with no recorded bound gets no number ("its bound was not recorded"). **Visible sentence change**, so a UX review is requested. `plainWords.test.ts` has the new sample.
 
+**Visible sentences, composed as the user reads them (UX 51).** Each one is plain sentences with no "; " chain. The finding's first sentence after its colon is the Guided verdict clause (`headline.ts` `feederHeld`) word for word, and a test pins that. Beside a sampled feeder, the note's other parts are sentences too. A study with no sampled feeder keeps today's note byte-identical (B1).
+
+- Finding, one pocket: "Certification not decided: about 10.5 h/yr of shortfall expected, under the 25 h/yr goal. it_bus could add up to 43.8 h/yr while site_transformer is out. The study did not resolve these hours."
+- Finding, two pockets (over the goal): "Certification not decided: about 30.0 h/yr of shortfall expected, over the 25 h/yr goal. it_bus could add up to 43.8 h/yr while site_transformer is out. The study did not resolve these hours. ups_bus could add up to 2 h/yr while ups_feeder is out. The study did not resolve these hours."
+- Finding, a pocket with no recorded bound: "Certification not decided: no shortfall expected, under the 25 h/yr goal. it_bus could add up to 43.8 h/yr while site_transformer is out. The study did not resolve these hours. ups_bus could add more hours while ups_feeder is out. The study did not record a bound."
+- Finding, no pocket data (chained feeder): "Certification not decided: about 10.5 h/yr of shortfall expected, under the 25 h/yr goal. mid_feeder cannot be bounded."
+- Note, sampled feeder: "Must-stay-on feeders: sampled in the simulation for site_transformer. While every feeder of a must-stay-on bus is out, the bus runs on its own units and storage. Each feeder fails at its own outage rate and repair time. The bus's shortfall is part of the expected value and its confidence interval."
+- Note, sampled beside closed form (GK B2): "Must-stay-on feeders: sampled in the simulation for site_transformer. While every feeder of a must-stay-on bus is out, the bus runs on its own units and storage. Each feeder fails at its own outage rate and repair time. The bus's shortfall is part of the expected value and its confidence interval. Added in closed form for ups_feeder: the loss of supply at a must-stay-on bus with no supply of its own is added to the expected shortfall, taking each feeder's outages as independent. Their expected hours are added to both ends of the simulated confidence interval, which covers only the sampled feeders. The interval does not cover the outage-rate inputs. The hub simulation still counts that bus's load as demand while it is cut off, so the hub's own shortfall is conservative in those hours."
+- Row reason, sampled: "sampled in the simulation: while it is out, the must-stay-on bus runs on its own units and storage"
+
 **Staged DC template (`eh_datacenter_staged`, weak_flexible pack, apply_pack + ens_solve + mc_certify + assemble, 2000 draws):**
 
 | | before (`298c73bf`) | after |
@@ -87,6 +97,13 @@ The wide CI comes from the transformer's 72 h MTTR. Run time stays within the no
   - B3: a reliable sampled pocket under the floor gives the floor verdict;
   - B4: composed beside sampled, closed-form add = the composed pocket's 87.6 h/yr only, union inside the CI;
   - B1 golden.
+- `test_adequacy_mc_pockets_zonal.py` (GK A Z conditions, two-area kernel):
+  - Z1: an area with a 40 MW surplus and a large store gives a cut-off pocket nothing. The pocket is 20 MW short for 3 h, which is exactly 3 h and 60 MWh, and the hub stays served. The trace's support MWh shows support reaching only the hub deficit. A hand-made mutant that routes area support to the pocket is killed. The import Link does not reach a cut-off pocket either.
+  - Z2: the two kernels give bit-identical results, not just results within the CI. Both draw the pocket stream from the same seed sequence. This holds for `_simulate_blocks` and for the whole `mc_adequacy` dict, with a never-failing Link and with one at q = 0.05.
+  - Z3: `_POCKET_STREAM_KEY` lies outside the grid and common-mode key ranges. Area and link paths, common-mode draws and every hour's offer are bit-identical with and without a pocket.
+  - Z4: S1, S2, S3 (a store drained by the hub before the cut; recharge only once the feeder is back), S4 (a never-failing pocket feeder changes nothing, trace included), S5 (a zero-power pocket battery changes nothing; a pocket battery lowers the LOLE), B3 (the kernel floor case reads inconclusive through `below_floor`) and B4 (an hour short for both counts once).
+  - B5: a whole-dict golden from `298c73bf` (`tests/fixtures/dc_coh_28_zonal_no_pocket.json`). It covers per-period LOLE and EUE, the trace, and the full `zonal_mc_adequacy` dict for a sampled Link, hub units, a battery, a sampled grid with its own store, and a common-mode event.
+- Ride-through test fix: the old 10 MW battery is derated by the pack to 9.8 MW. On a 10 MW bus each outage hour then stayed 0.2 MW short, so only the EUE moved and the test failed. The battery is now 12 MW / 48 MWh: the CI's upper end sits under the bare bus's 87.6 h/yr, and the LOLE sits under a load-side UPS of the same size.
 - Review tests: one pocket, two pockets, a pocket without a bound, no expected value, goal fallback. One readiness test: sampled feeder, pass or fail on the CI alone.
 - Affected tests: 99 files pass (`.scratch/claude-dc-coh-28-feeder-mc/affected-tests.txt`).
 
@@ -98,10 +115,10 @@ The wide CI comes from the transformer's 72 h MTTR. Run time stays within the no
 - `:1117` `or ()`: equivalent, since the field defaults to `()`.
 - `:206` `q <= 0` → `q < 0`: equivalent; a q = 0 chain never goes down.
 
-`mc_zonal.py`: 17 killed, 3 survivors:
-- `:367` `or ()`: equivalent.
-- `:435` `>` → `>=` at `SHORTFALL_TOL`: a boundary.
-- `:425`: the no-pocket dispatch line, which the existing zonal suite covers outside this target.
+`mc_zonal.py` (20 mutants on the changed lines, rerun against the zonal file): 18 killed, 2 survivors:
+- `:367` `or ()`: equivalent, since `MCInputs.pockets` defaults to `()`.
+- `:435` `>` → `>=` at `SHORTFALL_TOL`: a boundary; a deficit exactly at the tolerance does not occur.
+- The no-pocket dispatch line (`:425`) is now killed by the B5 golden.
 
 `critical_feeders.py`: 13 of 81 within budget. Survivors are the `df is None / empty` and `ldf` guards in `_carried_supply`, which are defensive and equivalent on any network with those tables.
 
