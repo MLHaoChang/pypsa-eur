@@ -2,7 +2,7 @@
 // Needs the seeded backend on :8010 and Vite on :5180 (run.sh starts both).
 //   NODE_PATH=$(npm root -g) PWFILE=<app-data>/dev-admin-password OUT=<dir> node shoot.mjs
 // THEME=light|dark (default light). Writes k7a-ppa-eligible.png, k7a-refusal.png,
-// k7a-refused-chip.png. Each shot is clipped to the editor inside its scroll
+// k7a-refused-chip.png, k7a-ppa-ineligible.png, k7a-dr-loads.png. Each shot is clipped to the editor inside its scroll
 // panel, so the status bar ("LP objective: —", bottom right) is never in it.
 import { createRequire } from 'node:module'
 import fs from 'node:fs'
@@ -35,7 +35,7 @@ try {
     await tab.click(); await p.waitForTimeout(500)
   }
   const editor = p.getByTestId('contracts-editor')
-  await editor.getByTestId('ce-row-2').getByTestId('ce-dispatch-chip').waitFor({ timeout: 30000 })
+  await editor.getByTestId('ce-row-3').getByTestId('ce-dispatch-chip').waitFor({ timeout: 30000 })
   // Let any toast ("Expert mode on", …) clear before shooting.
   await p.getByText('Expert mode on').waitFor({ state: 'hidden', timeout: 15000 }).catch(() => {})
   await p.waitForTimeout(800)
@@ -85,6 +85,17 @@ try {
   console.log(`seller row: label y=${lb.y.toFixed(1)} h=${lb.height.toFixed(1)}, select y=${sb.y.toFixed(1)} h=${sb.height.toFixed(1)}, `
     + `same row=${Math.abs((lb.y + lb.height / 2) - (sb.y + sb.height / 2)) < sb.height / 2}`)
   await shot('k7a-refusal.png', editor.getByTestId('ce-row-1'))
+
+  // 4. ppa_offtake's form: the site sells, so the rule refuses the dispatch; the buyer is
+  // off the board and one asset is gone from the network (both with a Missing link).
+  await editor.getByTestId('ce-row-3').getByRole('button', { expanded: false }).first().click()
+  await editor.getByTestId('ce-contract-3').getByTestId('ce-not-in-network').waitFor()
+  await shot('k7a-ppa-ineligible.png', editor.getByTestId('ce-row-3'))
+
+  // 5. dr_flex's form: its loads picker, the counterparty off the board.
+  await editor.getByTestId('ce-row-4').getByRole('button', { expanded: false }).first().click()
+  await editor.getByTestId('ce-contract-4').getByRole('checkbox', { name: /site_load/ }).waitFor()
+  await shot('k7a-dr-loads.png', editor.getByTestId('ce-row-4'))
 } catch (e) {
   // A failed run leaves the page as it was: debug.png (shrink it with shots.sh before reading).
   await p?.screenshot({ path: path.join(OUT, 'debug.png') }).catch(() => {})
