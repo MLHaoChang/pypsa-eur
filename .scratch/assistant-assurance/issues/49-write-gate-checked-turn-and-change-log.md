@@ -3,7 +3,7 @@
 
 # Write gate: the checked-turn path and the change log
 
-Status: ready-for-agent
+Status: done
 Model: Opus
 Review: GK B
 Blocked by: AA 39 (b) (`harness/write_gate.py`)
@@ -34,4 +34,16 @@ GK B's review of #2256 (OK @c3d61f2d) named three more, none blocking:
   is fixed under a per-session undo lock. PR 2: the checked-turn
   `update_component` path (item 1, `harness/effects.py` `execute`,
   `harness/loop.py` `invoke_handler`).
-
+- PR 2 (item 1): an extra edit was not refused by the strict contract alone.
+  `effects.execute` compared only the input fingerprint afterwards: an extra
+  input cell read `uncertain` with both cells left changed, and an extra
+  `n.meta` key read `completed`. The loop now wraps the checked
+  `update_component` in `write_gate.wrap` with `effects.gate_note` (strict: an
+  unreadable diff rolls back), and `execute` records `failed`
+  (`rolled_back_extra_edits`) and refuses; ungated or over-cap calls are refused
+  before the handler. GK B's PR 1 follow-ups: the change-log timestamp is taken
+  in the deferred append, and the project re-check runs just before the commit.
+  Tests: `tests/assurance_acceptance/test_p3_write_gate_checked_turn.py`, two
+  more in `test_p3_write_gate_log_switch.py`. Left: the UI has no words for
+  `project_switched_mid_write`; an entry logged off the gate's thread is written
+  at once.

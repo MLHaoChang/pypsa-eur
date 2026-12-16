@@ -200,7 +200,19 @@ approval. Unmapped strict tools fail closed: a checked turn runs only
 `assurance.CHECKED_TOOLS`, and `tests/test_checked_results_dispositions.py` proves
 every other catalogue tool is refused before its handler runs. Each result view
 declares `checked_profiles` and a `checked_gap` (`services/result_views.py`; plan in
-`.scratch/checked-results/audit.md`). Deployment remains opt-in. Read the
+`.scratch/checked-results/audit.md`).
+
+A checked turn's one effect, `update_component`, runs behind the same row-write
+gate as an ordinary turn's (`harness/write_gate.py`, AA 49 item 1). The input
+fingerprint `harness/effects.py` `execute` compares afterwards misses an edit
+outside the model inputs and restores nothing, so the gate backs the network up,
+diffs every path, and puts back a call that changed a path its contract did not
+name: the operation records `failed` (`rolled_back_extra_edits`, with
+`paths_extra`) and the call is refused (`capability_unsupported`) with the
+network as it was. An unreadable diff rolls back too, and a call that is not
+gated on its context, or is over the gate's backup cap, is refused before its
+handler runs. `tests/assurance_acceptance/test_p3_write_gate_checked_turn.py`
+pins it. Deployment remains opt-in. Read the
 [implemented API and settings](../../../../.scratch/assistant-assurance/harness-contracts.md),
 [implementation boundary](../../../../.scratch/assistant-assurance/implementation-status.md)
 and [reliability design](../../../../.scratch/assistant-assurance/reliability-contract.md)

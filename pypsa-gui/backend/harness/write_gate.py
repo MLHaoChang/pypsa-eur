@@ -43,11 +43,23 @@ today; the tool worker that runs the gate copies the turn's context.
 For the handler's run the gate pins the active context to its own (a fresh
 turn cell on its thread), so every `get_network()` in the handler resolves to
 the context it locked and backed up, even if another thread of the turn
-switches projects meanwhile. Before the commit it re-checks the active
-context: a switch during the handler rolls the write back and refuses
-(`project_switched_mid_write`), as a switch before the gate does (AA 49).
-Either refusal reads `failed` with that reason. Over the cap the write stands
-in the noted project; its read-back judges that project and names it.
+switches projects meanwhile. Just before the commit, after the diff is read,
+it re-checks the active context: a switch during the handler or the read-back
+rolls the write back and refuses (`project_switched_mid_write`), as a switch
+before the gate does (AA 49). Either refusal reads `failed` with that reason.
+Over the cap the write stands in the noted project; its read-back judges that
+project and names it.
+
+A checked turn's `update_component` goes through this gate too (AA 49 item 1):
+its effect contract names one row's attributes, yet `harness.effects.execute`
+only compares the input fingerprint afterwards, which misses an edit outside
+the model inputs (`n.meta`) and restores nothing. The loop wraps the handler
+here with `effects.gate_note` (the row-write note of the same cells) and
+`execute` reads the verdict: a rolled-back call records `failed`
+(`rolled_back_extra_edits`) and is refused with the network as it was. That
+note is `strict`: a diff the gate cannot read rolls back too, where an
+ordinary turn's write would stand. `execute` refuses before the handler when
+the call is not gated on its context or is over the cap.
 """
 
 from __future__ import annotations
@@ -308,12 +320,6 @@ def run(handler, note, args, kwargs, session, undo_token, dirty_before):
             finally:
                 _unpin(pin)
                 _DEFERRED_DISK.reset(token)
-            if PyPSAService.get_active_context() is not ctx:
-                # Switched during the handler: its writes landed on `ctx` (the
-                # pin), and they go back, with the queued log and disk steps.
-                _roll_back(ctx, saved, note, session, undo_token, dirty_before)
-                gate["refused"] = "project_switched_mid_write"
-                raise ProjectSwitched()
             try:
                 extra = outcomes.extra_paths(note, before, outcomes.read_write(note))
             except BaseException:
@@ -324,6 +330,19 @@ def run(handler, note, args, kwargs, session, undo_token, dirty_before):
                 _roll_back(ctx, saved, note, session, undo_token, dirty_before)
                 gate.update(rolled_back=True, paths_extra=extra)
                 return result
+            if not isinstance(extra, list) and note.get("strict"):
+                # A checked turn's write must be judged (AA 49 item 1): a diff
+                # that cannot be read goes back as an extra edit would.
+                _roll_back(ctx, saved, note, session, undo_token, dirty_before)
+                gate.update(rolled_back=True, unreadable=True)
+                return result
+            if PyPSAService.get_active_context() is not ctx:
+                # Switched during the handler or the read-back, checked last
+                # before the commit: the writes landed on `ctx` (the pin), and
+                # they go back, with the queued log and disk steps.
+                _roll_back(ctx, saved, note, session, undo_token, dirty_before)
+                gate["refused"] = "project_switched_mid_write"
+                raise ProjectSwitched()
             _run_deferred(queued)  # committed: the disk half now
             return result
         finally:
