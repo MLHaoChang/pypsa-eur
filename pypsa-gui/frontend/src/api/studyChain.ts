@@ -154,6 +154,8 @@ export interface StageRow {
   problem: string | null
   /** A running or failed attempt; `reason` says why a run failed. */
   attempt?: { status: string, reason: string | null } | null
+  /** The stage's stored record; `ran_at` is when it ran. */
+  record?: { ran_at?: string | null } | null
 }
 
 export interface StudyChainStages { started: boolean, readable: boolean, stages: StageRow[] }

@@ -5,6 +5,7 @@ import StudyChainStepper, { becauseWords, failedWords, FAILED_REASON_WORDS, STAG
 import * as nav from '../../layout/flowNavigation'
 import { studyStagesApi, type StageRow, type StageStatus, type StudyChainStages } from '../../api/studyChain'
 import { useUIStore } from '../../store/uiStore'
+import { simulationApi, resultsApi } from '../../api/simulation'
 
 vi.mock('../../layout/flowNavigation', () => ({
   showResultsTab: vi.fn(), openStudyBasis: vi.fn(), openSectionInGuided: vi.fn(),
@@ -21,8 +22,11 @@ function chain(status: Partial<Record<string, StageStatus>>, because: Record<str
   }))
   return { started: true, readable: true, stages }
 }
-function mount(data: StudyChainStages, mode: 'guided' | 'expert' = 'guided') {
+function mount(data: StudyChainStages, mode: 'guided' | 'expert' = 'guided', holdsResult = true) {
   useUIStore.setState({ currentProject: 'p', uiMode: mode } as never)
+  // What the tabs read: the project's solve and its reliability study.
+  vi.spyOn(simulationApi, 'getStatus').mockResolvedValue({ running: false, condition: holdsResult ? 'ok' : null } as never)
+  vi.spyOn(resultsApi, 'getEhStudy').mockResolvedValue((holdsResult ? { status: 'done' } : { status: 'none' }) as never)
   vi.spyOn(studyStagesApi, 'get').mockResolvedValue(data)
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   render(<QueryClientProvider client={qc}><StudyChainStepper /></QueryClientProvider>)
@@ -128,5 +132,27 @@ describe('StudyChainStepper', () => {
     expect(becauseWords('network', l)).toBe('the network changed since it ran')
     expect(becauseWords('basis:thd', l)).toContain('study-basis')
     expect(becauseWords('upstream:load:out_of_date', l)).toBe('load is not up to date')
+  })
+
+  it('a Done stage whose tab holds no result shows the copied-from line and no link, in both modes', async () => {
+    for (const mode of ['guided', 'expert'] as const) {
+      const c = chain({ ram: 'done', planning: 'done' })
+      c.stages.forEach(r => { if (r.status === 'done') r.record = { ran_at: '2026-12-10T09:30:00Z' } })
+      mount(c, mode, false)
+      const line = await screen.findByTestId('stage-planning-copied')
+      expect(line.textContent).toBe('Ran 2026-12-10, in the project this one was copied from')
+      expect(screen.getByTestId('stage-ram-copied')).toBeTruthy()
+      expect(screen.queryByTestId('stage-planning-link')).toBeNull()
+      expect(screen.queryByTestId('stage-ram-link')).toBeNull()
+      expect(screen.getByTestId('stage-planning').textContent).toContain('Done') // the pill stays
+      cleanup()
+    }
+  })
+
+  it('a Done stage whose tab holds the result links and shows no copied-from line', async () => {
+    mount(chain({ ram: 'done', planning: 'done' }), 'guided', true)
+    expect(await screen.findByTestId('stage-planning-link')).toBeTruthy()
+    expect(await screen.findByTestId('stage-ram-link')).toBeTruthy()
+    expect(screen.queryByTestId('stage-planning-copied')).toBeNull()
   })
 })

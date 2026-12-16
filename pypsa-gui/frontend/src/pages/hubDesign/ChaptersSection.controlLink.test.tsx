@@ -57,7 +57,7 @@ beforeEach(() => {
   vi.mocked(campusApi.islandReport).mockResolvedValue(REPORT)
   vi.mocked(campusApi.controlStrategy).mockResolvedValue({ state: 'not_run' } as never)
   vi.mocked(simulationApi.getStatus).mockResolvedValue(
-    { running: false, status: 'idle', condition: null, objective: null, solve_time: null, dispatch: 'none' })
+    { running: false, status: 'idle', condition: 'ok', objective: null, solve_time: null, dispatch: 'none' })
   vi.spyOn(studyStagesApi, 'get').mockResolvedValue(STAGES as never)
 })
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.clearAllMocks() })
