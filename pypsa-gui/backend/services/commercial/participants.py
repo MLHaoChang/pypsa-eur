@@ -57,23 +57,26 @@ def carry_splits(vf: ValueFlowConfig, stored) -> tuple[ValueFlowConfig, list[str
     each one whose parties are all participants of `vf` — and a
     `split_dropped:<stream>` note for each one that is not (never dropped
     silently). A split the template built itself (K6 `data_centre`) stays on
-    every stream no carried split names. A stored value that does not parse
-    carries nothing."""
+    every stream no carried split names, with a `split_from_template:<stream>`
+    note: a rebuild can bring back a split the user deleted on the board, and
+    says so (GK B, K6a plan). A stored value that does not parse carries
+    nothing."""
     try:
         old = parse_value_flows(stored)
     except ValueFlowsInvalid:
-        return vf, []
-    if old is None or not old.splits:
-        return vf, []
+        old = None
     ids = [x.id for x in vf.participants]
     keep, notes = [], []
-    for sp in old.splits:
+    for sp in (old.splits if old is not None else []):
         if all(_in(q, ids) for q in sp.shares):
             keep.append(sp)
         else:
             notes.append(f"split_dropped:{sp.stream}")
     carried = {sp.stream for sp in keep}
     own = [sp for sp in vf.splits if sp.stream not in carried]
+    notes += [f"split_from_template:{sp.stream}" for sp in own]
+    if not keep and not notes:
+        return vf, []
     return vf.model_copy(update={"splits": keep + own}), notes
 
 
