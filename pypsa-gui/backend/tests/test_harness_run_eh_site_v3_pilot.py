@@ -41,6 +41,7 @@ def _pilot(site_host, session, site, citations, monkeypatch):
     from tests.test_harness_runner import Clicks, mail
 
     mail(monkeypatch)
+    _second_critical_feeder(monkeypatch)  # DC COH 28: see its docstring
     name = f"Pilot {uuid.uuid4().hex[:6]}"
     view = _start(citations, name)
     run_envelope.decide(
@@ -80,7 +81,6 @@ def test_pilot_v3_fetches_the_named_site_offline_and_the_rule_passes(
     named in the intake. The inputs stage fetches it from the fixture (no
     network), the input gate's `eh.site.context` passes on it, and the run
     goes on to the hand-off with no site gap in its report."""
-    _second_critical_feeder(monkeypatch)  # DC COH 28: see its docstring
     path, record, fetch, rule = _pilot(
         site_host,
         session,
