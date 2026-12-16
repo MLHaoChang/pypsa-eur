@@ -186,19 +186,19 @@ class PocketSpec:
         # GK A C5: the units' own chain check for every feeder, and a load
         # the dispatch can use.
         if not self.feeders:
-            raise ValueError(f"pocket {self.name!r}: no feeder")
+            raise ValueError(f"pocket {self.name}: no feeder")
         for f in self.feeders:
             name, q, mttr = f
             if not (math.isfinite(float(q)) and 0.0 <= float(q) < 1.0):
-                raise ValueError(f"feeder {name!r}: unavailability {q!r} is "
+                raise ValueError(f"feeder {name}: unavailability {q} is "
                                  "not in [0, 1)")
             if not (math.isfinite(float(mttr)) and float(mttr) > 0):
-                raise ValueError(f"feeder {name!r}: MTTR must be finite and > 0")
+                raise ValueError(f"feeder {name}: MTTR must be finite and > 0")
             if float(q) != 0.0:
                 transition_probs(float(q), float(mttr), name=str(name))
         load = np.asarray(self.load, dtype=float)
         if load.ndim != 1 or not np.all(np.isfinite(load)) or np.any(load < 0):
-            raise ValueError(f"pocket {self.name!r}: load must be a finite, "
+            raise ValueError(f"pocket {self.name}: load must be a finite, "
                              "non-negative (H,) series")
 
 
@@ -216,18 +216,18 @@ def _check_pockets(inputs) -> None:
     seen_s: set = set()
     for p in pockets:
         if p.name in seen_p:
-            raise ValueError(f"pocket {p.name!r} appears twice")
+            raise ValueError(f"pocket {p.name} appears twice")
         seen_p.add(p.name)
         if np.asarray(p.load).size != H:
-            raise ValueError(f"pocket {p.name!r}: load has "
+            raise ValueError(f"pocket {p.name}: load has "
                              f"{np.asarray(p.load).size} hours, expected {H}")
         for x, have, seen, what in (
                 *((u, unit_names, seen_u, "unit") for u in p.units),
                 *((x, store_names, seen_s, "store") for x in p.stores)):
             if x not in have:
-                raise ValueError(f"pocket {p.name!r}: {what} {x!r} is not in the fleet")
+                raise ValueError(f"pocket {p.name}: {what} {x} is not in the fleet")
             if x in seen:
-                raise ValueError(f"{what} {x!r} is in two pockets")
+                raise ValueError(f"{what} {x} is in two pockets")
             seen.add(x)
 
 

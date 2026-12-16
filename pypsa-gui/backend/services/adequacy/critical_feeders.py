@@ -748,8 +748,7 @@ def certification_note(rows: list[dict]) -> str | None:
             "hours"
         )
     elif by.get(COMPOSED):
-        parts.append(f"added in closed form for {', '.join(by[COMPOSED])}: "
-                     + CAVEAT)
+        parts.append(f"added in closed form for {', '.join(by[COMPOSED])}: " + CAVEAT)
     if by.get(UNSAMPLED):
         b = bounds.get(UNSAMPLED)
         parts.append(
