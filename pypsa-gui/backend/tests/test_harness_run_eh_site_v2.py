@@ -404,7 +404,9 @@ def _second_critical_feeder(monkeypatch):
             n = real(params)
             n.add("Link", "critical_feeder_b", bus0="site_mv", bus1="critical")
             for col in n.links.columns:
-                n.links.at["critical_feeder_b", col] = n.links.at["critical_feeder", col]
+                n.links.at["critical_feeder_b", col] = n.links.at[
+                    "critical_feeder", col
+                ]
             return n
 
         mod.build_eh_site = build
