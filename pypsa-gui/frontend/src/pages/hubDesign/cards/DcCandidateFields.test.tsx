@@ -127,7 +127,7 @@ describe('DcCandidateFields', () => {
   it('shows a load failure with a retry that reads again', async () => {
     campus.getDcLoad.mockRejectedValueOnce(new Error('down'))
     renderIt(<DcCandidateFields />)
-    expect((await screen.findByTestId('dc-candidate-load-error')).textContent).toMatch(/could not be loaded/)
+    expect((await screen.findByTestId('dc-candidate-load-error')).textContent).toMatch(/could not be read/)
     await userEvent.click(screen.getByRole('button', { name: 'Retry' }))
     expect(await screen.findByText('Candidates')).toBeTruthy()
     expect(campus.getDcLoad).toHaveBeenCalledTimes(2)

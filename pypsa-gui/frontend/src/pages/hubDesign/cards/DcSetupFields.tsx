@@ -8,7 +8,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { campusApi, errorText, type CoolingPlantSpec, type DcArchitecture, type DcBackupMode, type DcCandidateUnit, type DcFuelCellKind, type DcLoadPatch } from '../../../api/campusElectrical'
 import { resultsApi } from '../../../api/simulation'
 import { AssumedChip, AssumedOnlyKey, DEFAULT_VALUE_KEY } from '../../../components/AssumedChip'
-import { Seg } from '../../../components/PageKit'
+import { Btn, Seg } from '../../../components/PageKit'
 import { useUIStore } from '../../../store/uiStore'
 import { openBackupInputs } from '../../../layout/flowNavigation'
 import { nk } from '../../../utils/queryKeys'
@@ -179,9 +179,9 @@ export function DcCandidateFields() {
   if (isLoading) return <p role="status" data-testid="dc-candidate-loading" className="text-xs text-muted">Loading the candidates…</p>
   if (isError) {
     return (
-      <div role="alert" data-testid="dc-candidate-load-error" className="flex items-center gap-2 text-xs text-red-600">
-        <span>The candidates could not be loaded.</span>
-        <button type="button" className="underline" onClick={() => void refetch()}>Retry</button>
+      <div role="alert" data-testid="dc-candidate-load-error" className="flex items-center gap-2 text-xs text-danger">
+        <span>The candidates could not be read.</span>
+        <Btn onClick={() => void refetch()}>Retry</Btn>
       </div>
     )
   }
@@ -225,7 +225,7 @@ export function DcCandidateFields() {
         {sourceLine('fuel_cell')}
       </div>
       {save.isPending && <p role="status" data-testid="dc-candidate-saving" className="text-muted">Saving the change…</p>}
-      {said && <p role="alert" data-testid="dc-candidate-refusal" className="text-red-600">{said}</p>}
+      {said && <p role="alert" data-testid="dc-candidate-refusal" className="text-danger">{said}</p>}
     </div>
   )
 }
