@@ -10,6 +10,17 @@ Design: `.scratch/project-workflow/commercial-finance.md` §7 row K6 and §7e (l
 Model: opus. Review: UX, plus GK B (the builders write `ValueFlowConfig` and draft contracts).
 Size: M (four builders, each with its own roles and draft-contract rules, plus the picker and the version-pin fixture). Split before building: K6a data centre and C&I, K6b e-mobility and IPP, or one PR per template.
 
+## Owner decisions
+
+| Id | Date | Decision |
+|---|---|---|
+| K6-PARTIES-1 | 2026-12-16 14:14Z | Data centre: the operator owns the site energy assets; the IT tenant pays pass-through power. C&I: the site occupier, plus an energy service company (ESCO) owning PV/BESS on a behind-the-meter PPA. E-mobility: the charge-point operator owns chargers/BESS; the host site provides land and grid connection for a revenue share. IPP: the producer owns generation/BESS; a corporate offtaker buys on a PPA. |
+
+## Structures (K6a)
+
+- **Data centre** (`data_centre`): the operator (the site party, site owner) owns every site-side asset; the IT tenant (tenant) pays the operator the whole import bill as pass-through power.
+- **C&I** (`c_and_i`): the occupier (the site party, offtaker) buys behind-the-meter; the ESCO (developer) owns the site's PV on a behind-the-meter PPA and its batteries on an energy-as-a-service contract, both drafted unpriced when missing.
+
 ## Problem
 
 The party board offers five structures: single owner, behind-the-meter PPA, landlord and tenant, DSO and developer, energy hub. A data centre, an e-mobility charge-point operator, a commercial and industrial (C&I) site and an independent power producer (IPP) must build their parties by hand.
