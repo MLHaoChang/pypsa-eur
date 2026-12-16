@@ -345,3 +345,25 @@ def test_a_pocket_spec_refuses_a_bad_feeder_or_load(feeders, load):
 def test_the_inputs_refuse_pockets_that_do_not_fit_the_fleet(pockets, storage):
     with pytest.raises(ValueError):
         _inputs(_fleet(), 6.0, pockets=pockets, storage=storage)
+
+
+@pytest.mark.parametrize("q", [0.0, 0.3])
+def test_e2_an_elcc_excluded_unit_in_a_pocket_gives_it_nothing(q):
+    # GK A E2: a unit the ELCC run leaves out is out of the hub and out of
+    # its pocket's own capacity alike, whether it can fail or not.
+    units = (
+        CoptUnit(name="hub_gen", capacity_mw=50.0, q=0.0, mttr_hours=5.0),
+        CoptUnit(name="it_genset", capacity_mw=7.0, q=q, mttr_hours=5.0),
+    )
+    pocket = PocketSpec(
+        name="it",
+        feeders=(("it_feeder", 0.2, 5.0),),
+        load=np.full(H, 3.0),
+        units=("it_genset",),
+    )
+    seed = np.random.SeedSequence(11)
+    cap_t, run = mc._PocketRun.sample((pocket,), units, H, 50, seed, exclude={1})
+    assert float(np.abs(run.own_t[0]).max()) == 0.0
+    assert np.array_equal(cap_t, np.full_like(cap_t, 50.0))
+    _cap, kept = mc._PocketRun.sample((pocket,), units, H, 50, seed)
+    assert float(kept.own_t[0].max()) == 7.0  # live without the exclusion

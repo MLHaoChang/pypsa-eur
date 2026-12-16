@@ -500,6 +500,17 @@ def mc_pocket_specs(n, rows: list[dict], pockets: list[Pocket], inputs) -> tuple
         units, stores, missing = _carried_supply(n, p, unit_names, store_names)
         if missing:
             continue
+        if not units and not stores:
+            # GK A E3: its own supply is only a battery the MC credits no
+            # hourly discharge (a load-side UPS), so it has nothing of its
+            # own an hour: the exact closed form, as a pocket with nothing
+            # of its own, never a sampled rare outage that reads 0.
+            p.bound = False
+            for r in rows:
+                if r["name"] in p.feeders:
+                    r["model"], r["reason"] = COMPOSED, None
+                    r["upper_bound"] = False
+            continue
         specs.append(
             PocketSpec(
                 name=", ".join(p.buses),

@@ -24,7 +24,7 @@ Closes issue 28 (`.scratch/dc-template-coherence-2026-12-10/issues/28-feeder-out
 - every feeder is read and live;
 - every unit or store at its buses is one the MC carries.
 
-A load-side UPS gets no hourly credit under the MC's existing rule (`bess_roles.hourly_credit`, issue 07), so it does not block sampling.
+A load-side UPS gets no hourly credit under the MC's existing rule (`bess_roles.hourly_credit`, issue 07), so it does not block sampling. A pocket whose only own supply is such a UPS has nothing of its own an hour, so it stays composed in closed form (GK A E3).
 
 Every other pocket keeps today's treatment and wording:
 - no data, chained, or a must-take unit at the bus → still a bound, Warn;
@@ -106,6 +106,13 @@ The wide CI comes from the transformer's 72 h MTTR. Run time stays within the no
 - Ride-through test fix: the old 10 MW battery is derated by the pack to 9.8 MW. On a 10 MW bus each outage hour then stayed 0.2 MW short, so only the EUE moved and the test failed. The battery is now 12 MW / 48 MWh: the CI's upper end sits under the bare bus's 87.6 h/yr, and the LOLE sits under a load-side UPS of the same size.
 - Review tests: one pocket, two pockets, a pocket without a bound, no expected value, goal fallback. One readiness test: sampled feeder, pass or fail on the CI alone.
 - Affected tests: 99 files pass (`.scratch/claude-dc-coh-28-feeder-mc/affected-tests.txt`).
+
+**GK A NOT OK @92e35aad: E1–E3 and the harness pilot.**
+- E3 (engine): a pocket whose only own supply is a battery the MC credits no hourly discharge (a load-side UPS) is no longer sampled. `mc_pocket_specs` keeps it composed: the exact closed form, no bound. Otherwise a reliable feeder would read 0 with a [0, 0] CI. Tests: a load-side UPS on the 0.01 feeder is composed at 87.6 h/yr and fails; on a 1e-5 feeder it is composed at 0.0876 h/yr, `mc_pocket_specs` returns no spec, and the row has no reason. The mutant dropping the check is killed (by hand). The single-area DC fixture, whose IT bus has only a sub-hourly UPS, is now composed at 43.8 h/yr. It still fails on one measure with no bound. The staged DC template on the two-area path still samples its transformer, so the Z5 table stands.
+- E1: `test_mc_pocket_specs_never_samples_a_chained_feeder` runs on the function's own contract (the same pocket with a carried backup is sampled unless its row is chained), and the mutant is killed. Through the study a chained pocket never reaches `mc_pocket_specs`, since `pocket_series` drops chained rows. So a study-level test (`test_a_chained_pocket_with_its_own_units_is_not_sampled`) could not kill it alone.
+- E2: `test_e2_an_elcc_excluded_unit_in_a_pocket_gives_it_nothing` (q = 0 and q > 0): an excluded pocket unit adds nothing to the hub or to the pocket. The `if included else []` mutant is equivalent: both uses of `mine` in `_sample_capacity` already sit under `if included:`.
+- Not done (non-blocking): refusing one feeder name in two pockets in `_check_pockets`.
+- Harness pilot (coordinator decision A). `test_pilot_envelope_mode_reaches_the_hand_off` runs the generic eh_site template. Its critical bus hangs on one feeder (0.005, 72 h), so sampled it is now an honest "Not certified" (about 43 h/yr against 2 h/yr), a high finding that stopped the run at the result gate. On master it was "inconclusive" under the 43.8 h/yr bound. The pilot checks the harness hand-off, not this template's verdict, so `_second_critical_feeder` gives only the pilot's own site a parallel twin feeder (0.005² × 8760 ≈ 0.22 h/yr). Its strictness is unchanged: completed, no blockers. `test_the_generic_site_template_fails_certification_on_its_one_feeder` keeps the template's finding: sampled, fail, 43.8 inside the CI. Follow-up: issue 29 (`.scratch/dc-template-coherence-2026-12-10/issues/29-generic-site-single-critical-feeder.md`, needs-triage, GK A and UX).
 
 **Mutants** (`scripts/coord/mutants.py`, base `298c73bf`):
 

@@ -419,17 +419,80 @@ def test_a_battery_behind_the_feeder_rides_through_the_start_of_each_outage():
     assert report.mc_lole_h < ups.mc_lole_h
 
 
-def test_a_load_side_ups_gives_the_bus_no_hourly_credit_and_does_not_block_sampling():
+def test_a_load_side_ups_gives_the_bus_no_hourly_credit_and_keeps_it_composed():
     # Issue 07: a load-side battery's ride-through is sub-hourly; the MC
     # credits it nothing an hour, so behind its feeder it is the bare bus.
+    # GK A E3: with nothing of its own an hour the pocket is not sampled;
+    # it keeps the exact closed form (87.6 h/yr), no bound.
     report = _run(
         _with_battery(_hub_with_one_critical_feeder(), role="load_side"), _pack()
     )
     pay = report.sections["certification"].payload
-    assert pay["critical_feeders"][0]["model"] == "sampled"
-    lo, hi = (x / pay["horizon_years"] for x in pay["lole_ci"])
-    assert lo <= 87.6 <= hi
+    [row] = pay["critical_feeders"]
+    assert (row["model"], row["upper_bound"]) == ("composed", False)
+    assert pay["critical_pocket_lole_h_per_year"] == pytest.approx(87.6, rel=1e-9)
     assert pay["feeder_bound"] is None
+    assert pay["verdict"] == "fail"
+
+
+def test_a_load_side_ups_on_a_reliable_feeder_is_not_a_sampled_zero():
+    # GK A E3: sampled, a rare outage would read 0 with a [0, 0] CI; the
+    # closed form gives the feeder's 0.0876 h/yr exactly.
+    from services.adequacy import critical_feeders as cf
+
+    seen = []
+    real = cf.mc_pocket_specs
+
+    def spy(*a, **k):
+        out = real(*a, **k)
+        seen.append(out)
+        return out
+
+    import unittest.mock as um
+
+    with um.patch.object(cf, "mc_pocket_specs", spy):
+        report = _run(
+            _with_battery(
+                _hub_with_one_critical_feeder(feeder_rate=1e-5), role="load_side"
+            ),
+            _pack(),
+        )
+    pay = report.sections["certification"].payload
+    [row] = pay["critical_feeders"]
+    assert (row["model"], row["upper_bound"]) == ("composed", False)
+    assert row["reason"] is None
+    assert pay["critical_pocket_lole_h_per_year"] == pytest.approx(0.0876, rel=1e-6)
+    assert seen and all(specs == () for specs in seen)
+
+
+def test_a_chained_pocket_with_its_own_units_is_not_sampled():
+    # GK A E1: a pocket reached only through a bus with no supply of its
+    # own stays unsampled even with a backup unit of its own.
+    n = _with_backup(_hub_with_one_critical_feeder(feeder_rate=1e-5))
+    n.add("Bus", "mid", carrier="AC")
+    n.links.at["crit_feeder", "bus0"] = "mid"
+    n.add(
+        "Link",
+        "mid_feeder",
+        bus0="island",
+        bus1="mid",
+        p_nom=20.0,
+        efficiency=1.0,
+        carrier="AC",
+    )
+    n.links.at["mid_feeder", "eh_role"] = ""
+    n.links.at["mid_feeder", "outage_rate_value"] = 1e-5
+    n.links.at["mid_feeder", "mttr_hours"] = 8.0
+    report = _run(n, _pack())
+    pay = report.sections["certification"].payload
+    [row] = pay["critical_feeders"]
+    assert (row["name"], row["chained"], row["model"]) == (
+        "crit_feeder",
+        True,
+        "unsampled",
+    )
+    assert pay["verdict"] == "inconclusive"
+    assert "sampled in the simulation" not in report.sections["certification"].note
 
 
 def test_a_backed_up_bus_whose_feeder_has_no_outage_data_keeps_its_bound():
@@ -572,9 +635,10 @@ def _dc(rate=None):
 
 
 @pytest.mark.live_solve
-def test_data_centre_transformer_outage_is_sampled_and_fails_the_goal():
+def test_data_centre_transformer_outage_is_in_the_lole_and_fails_the_goal():
     # DC COH 28: site_transformer q = 0.005 (0.005 × 8,760 = 43.8 h/yr of IT
-    # bus outage, its UPS sub-hourly) is drawn in the MC; with the hub's
+    # bus outage). Its UPS is sub-hourly, so the IT bus has nothing of its
+    # own an hour and keeps the exact closed form (GK A E3); with the hub's
     # ≈ 15 h/yr the expected shortfall is over the 25 h/yr goal: a fail on
     # one measure, not an inconclusive beside a bound.
     report = _run(_dc(), _dc_pack())
@@ -582,9 +646,10 @@ def test_data_centre_transformer_outage_is_sampled_and_fails_the_goal():
     [row] = sec.payload["critical_feeders"]
     assert (row["name"], row["model"], row["upper_bound"]) == (
         "site_transformer",
-        "sampled",
+        "composed",
         False,
     )
+    assert row["lole_h"] == pytest.approx(43.8, rel=1e-9)
     assert sec.payload["verdict"] == "fail", sec.note
     assert sec.payload["feeder_bound"] is None
 
@@ -594,7 +659,8 @@ def test_data_centre_with_a_reliable_transformer_passes():
     # 1e-5 × 8,760 ≈ 0.09 h/yr: the hub's ≈ 21 h/yr stays under 25 h/yr.
     report = _run(_dc(rate=1e-5), _dc_pack())
     sec = report.sections["certification"]
-    assert sec.payload["critical_feeders"][0]["model"] == "sampled"
+    # GK A E3: composed, so the rare outage is its exact 0.0876 h/yr.
+    assert sec.payload["critical_feeders"][0]["model"] == "composed"
     assert sec.payload["verdict"] == "pass", sec.note
 
 
@@ -761,3 +827,72 @@ def test_a_note_with_a_sampled_feeder_keeps_every_part_a_sentence():
     assert note.endswith(
         "bounded: b at most 4 h/yr (upper bound: y's own units not counted)."
     )
+
+
+@pytest.mark.parametrize("chained", [False, True])
+def test_mc_pocket_specs_never_samples_a_chained_feeder(chained):
+    # GK A E1, on the function's own contract: the same pocket with a
+    # backup the MC carries is sampled, unless its feeder row is chained.
+    from types import SimpleNamespace
+
+    import numpy as np
+
+    from services.adequacy import critical_feeders as cf
+
+    n = _with_backup(_hub_with_one_critical_feeder())
+    row = {
+        "name": "crit_feeder",
+        "model": "unsampled",
+        "upper_bound": not chained,
+        "chained": chained,
+        "q": 0.01,
+        "mttr_hours": 8.0,
+        "lole_h": 87.6,
+    }
+    pocket = cf.Pocket(
+        buses=["crit"],
+        feeders=["crit_feeder"],
+        u=0.01,
+        load=np.full(len(n.snapshots), 10.0),
+        bound=True,
+        own_units=True,
+        pocket_buses=["crit"],
+    )
+    inputs = SimpleNamespace(units=(SimpleNamespace(name="crit_backup"),), storage=())
+    specs = cf.mc_pocket_specs(n, [row], [pocket], inputs)
+    if chained:
+        assert specs == ()
+        assert (row["model"], pocket.bound) == ("unsampled", True)
+    else:
+        [spec] = specs
+        assert spec.units == ("crit_backup",)
+        assert (row["model"], pocket.bound) == ("sampled", False)
+
+
+def test_the_generic_site_template_fails_certification_on_its_one_feeder():
+    # DC COH 28 (GK A): the generic site's critical bus hangs on one feeder
+    # (0.005 unavailability, 72 h repair). Sampled, its outages are the
+    # honest "Not certified" against a 2 h/yr goal, near the 43.8 h/yr the
+    # old bound held as "inconclusive". The harness pilot gives its own
+    # site a second feeder; this keeps the template's finding.
+    from models.energy_hub import default_strong_grid_pack
+    from project_templates import eh_site as site
+
+    base = default_strong_grid_pack()
+    pack = base.model_copy(
+        update={
+            "availability": base.availability.model_copy(
+                update={"target_lole_h": 2.0, "certification_metric": "mc_lole"}
+            ),
+            "mc_draws": 200,
+        }
+    )
+    n = site.build_eh_site(site.site_params({"site_type": "hospital"}))
+    report = _run(n, pack)
+    pay = report.sections["certification"].payload
+    rows = {r["name"]: r["model"] for r in pay["critical_feeders"]}
+    assert rows == {"critical_feeder": "sampled"}
+    assert pay["verdict"] == "fail"
+    assert pay["feeder_bound"] is None
+    lo, hi = (x / pay["horizon_years"] for x in pay["lole_ci"])
+    assert lo <= 43.8 <= hi
