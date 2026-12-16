@@ -106,6 +106,7 @@ def test_the_issue_rows_are_declared():
         'stop_study_before_switch': ('out of chat', None),  # te 59 item 3 (not_via_chat.d/)
         'fmeca_workbook': ('manual', None),  # DC chain 38 (not_via_chat.d/): get_fmeca links it
         'common_cause_groups': ('manual', None),  # DC chain 72 (not_via_chat.d/); the Expert editor in the FMEA view
+        'maintenance_windows': ('manual', None),  # DC chain 72 PR 2a (not_via_chat.d/); the editor lands with PR 2c
     }
     assert 'grid_code_publish' not in entries  # GRIDCODE-CHAT-1: chat tools behind a card
     assert {k: (e['disposition'], e['panel']) for k, e in entries.items()} == expected

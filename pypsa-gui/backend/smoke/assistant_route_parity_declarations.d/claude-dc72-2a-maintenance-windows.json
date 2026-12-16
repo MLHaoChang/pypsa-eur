@@ -1,0 +1,4 @@
+{"limitations": [
+ {"method": "GET", "path": "/api/results/fmeca/maintenance", "reason": "held-by-spec", "issue": ".scratch/dc-template-study-chain/issues/72-ram-inputs-groups-and-windows-feed-fmeca-mc.md"},
+ {"method": "PUT", "path": "/api/results/fmeca/maintenance", "reason": "held-by-spec", "issue": ".scratch/dc-template-study-chain/issues/72-ram-inputs-groups-and-windows-feed-fmeca-mc.md"}
+]}
