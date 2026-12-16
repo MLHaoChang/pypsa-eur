@@ -1527,6 +1527,8 @@ def put_maintenance(body: MaintenancePut):
                         model, windows_map(windows), groups, hours=YEAR_H, support={}
                     )
                 except (maintenance.MaintenanceError, common_cause.CommonCauseError):
+                    # Both are ValueErrors with their own kind: pass them on
+                    # before the catch-all below renames them.
                     raise
                 except ValueError as exc:
                     # rbd.validate: the network's own diagram data is bad,

@@ -1201,3 +1201,52 @@ def test_an_mc_run_reads_the_windows_and_reads_stale_after_an_edit(
         422,
         "mw_sidecar_unreadable",
     )
+
+
+def test_the_routes_are_409_while_a_gated_write_runs(
+    client, install_network, dc_network, ram_dir, monkeypatch
+):
+    """GK B (98) 2, inherited: the network is read under the context's write
+    epoch, so a gated write in flight is 409 ``network_busy``, never a read
+    of a half-written network. (No other-org case: the routes act on the
+    caller's own active project, never a named one.)"""
+    from services import network_read
+
+    _install(client, install_network, dc_network)
+
+    def busy(ctx, fn):
+        raise network_read.NetworkBusy()
+
+    monkeypatch.setattr(network_read, "ctx_read", busy)
+    r = client.get(URL)
+    assert (r.status_code, r.json()["detail"]["error_kind"]) == (409, "network_busy")
+    r = _put(client, [_w()])
+    assert (r.status_code, r.json()["detail"]["error_kind"]) == (409, "network_busy")
+    assert not (ram_dir / R.MW_FILE).exists()
+
+
+def test_a_window_holds_under_a_common_cause_shock():
+    """GK A (55) M2: the window applies after the shock, so a unit in both
+    is out in its window and follows the shock outside it."""
+    from services.adequacy import common_cause as cc
+    from services.adequacy import mc
+    from services.adequacy.common_cause import CommonCauseGroup
+
+    H = 120
+    base = mc.MCInputs(
+        units=_units()[:2],
+        residual=np.zeros(H),
+        weights=np.ones(H),
+        periods=(("ALL", 0, H),),
+    )
+    shocked = cc.mc_inputs(
+        base, [CommonCauseGroup("gas", "gas_supply", ("a", "b"), 0.3)]
+    )
+    mask = np.zeros(H, dtype=bool)
+    mask[30:60] = True
+    kw = dict(common_cause=shocked.common_cause)
+    plain = mc.sample_capacity(shocked.units, H, 64, 9, **kw)
+    out = mc.sample_capacity(shocked.units, H, 64, 9, planned_out=((1, mask),), **kw)
+    assert np.array_equal(out[:, ~mask], plain[:, ~mask])
+    a_alone = mc.sample_capacity(shocked.units, H, 64, 9, exclude=frozenset({1}), **kw)
+    assert np.array_equal(out[:, mask], a_alone[:, mask])
