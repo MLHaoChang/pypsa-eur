@@ -256,10 +256,50 @@ describe('7b: the PPA dispatch rule on the form', () => {
     await pickersReady()
     expect((screen.getByLabelText('Contract ppa1 changes the dispatch') as HTMLInputElement).checked).toBe(true)
     expect(screen.getByTestId('ce-dispatch-note').textContent).toContain('which the solve will refuse')
-    expect(screen.getByTestId('ce-dispatch-chip').textContent).toBe('Settles after the solve')
+    // Flagged on the row too, not shown as a plain "settles" (review #2).
+    expect(screen.getByTestId('ce-dispatch-chip').textContent).toBe('Changes the dispatch: refused')
     save()
     await waitFor(() => expect(api.saveCommercial).toHaveBeenCalled())
     expect(saved()[0]).toMatchObject({ changes_dispatch: true, volume_cap_mwh_per_year: 1000 })
+  })
+})
+
+describe('7b: no guessed verdicts', () => {
+  it('while the assets load a ticked PPA keeps its box and gets no verdict; a failed read offers a retry', async () => {
+    stored([{ ...PPA, changes_dispatch: true }])
+    let resolve!: (v: unknown) => void
+    api.getDesigner.mockReturnValueOnce(new Promise(r => { resolve = r }) as never)
+    renderEditor()
+    await openRow('PPA Ppa1')
+    expect(screen.queryByTestId('ce-dispatch-chip')).toBeNull()
+    expect(screen.getByTestId('ce-dispatch-note').textContent).toMatch(/^Checking whether/)
+    expect((screen.getByLabelText('Contract ppa1 changes the dispatch') as HTMLInputElement).checked).toBe(true)
+    await act(async () => { resolve(structuredClone(DESIGNER)) })
+    await waitFor(() => expect(screen.getByTestId('ce-dispatch-chip').textContent).toBe('Changes the dispatch'))
+    cleanup(); OPEN_CONTRACT.clear()
+    api.getDesigner.mockRejectedValueOnce(new Error('down'))
+    renderEditor()
+    await openRow('PPA Ppa1')
+    const note = await screen.findByText(/is not known: the assets could not be read/)
+    expect(screen.queryByTestId('ce-dispatch-chip')).toBeNull()
+    fireEvent.click(within(note).getByRole('button', { name: 'Retry' }))
+    await waitFor(() => expect(screen.getByTestId('ce-dispatch-chip').textContent).toBe('Changes the dispatch'))
+  })
+
+  it('a stored asset of a class the type cannot take is named so, not "not in the network"', async () => {
+    stored([{ ...PPA, asset_ids: ['pv', 'bess'] }])
+    renderEditor()
+    await openRow('PPA Ppa1')
+    expect((await screen.findByTestId('ce-not-for-type')).textContent).toContain('bess')
+    expect(screen.queryByTestId('ce-not-in-network')).toBeNull()
+    expect(screen.queryByRole('button', { name: /^Missing: asset/ })).toBeNull()
+  })
+
+  it('a contract of an unknown type shows no raw type in its row', async () => {
+    stored([{ type: 'swap', id: 'x1' }])
+    renderEditor()
+    expect((await screen.findByTestId('ce-row-0')).textContent).toContain('Contract of an unknown type · X1')
+    expect(screen.getByTestId('ce-row-0').textContent).not.toContain('swap')
   })
 })
 

@@ -15,9 +15,14 @@ export type DispatchRefusal =
   | 'financial_settlement' | 'site_not_buyer' | 'not_pay_as_produced' | 'not_fixed_price'
   | 'volume_cap' | 'asset_twice' | 'not_generator' | 'not_on_site' | 'asset_in_two'
 
-/** `lp_bindings.same_party`: trimmed and case-insensitive. */
+/** Python's `str.casefold` for party names: lower case, plus the full folds
+ *  `toLowerCase` leaves out (ß → ss, final sigma, long s). */
+const casefold = (x: string): string =>
+  x.toLowerCase().replace(/ß/g, 'ss').replace(/ς/g, 'σ').replace(/ſ/g, 's')
+
+/** `lp_bindings.same_party`: trimmed and case-insensitive (casefold). */
 export const sameParty = (a: unknown, b: unknown): boolean =>
-  typeof a === 'string' && typeof b === 'string' && a.trim().toLowerCase() === b.trim().toLowerCase()
+  typeof a === 'string' && typeof b === 'string' && casefold(a.trim()) === casefold(b.trim())
 
 /** The first refusal for `ppa`, or null when it can bind. `earlier` are the
  *  asset ids of the dispatch PPAs before it in the list (the LP binds in order). */

@@ -62,11 +62,11 @@ def _network():
     return n
 
 
-def _cfg(contracts) -> CommercialConfig:
+def _cfg(contracts, site_party: str | None = None) -> CommercialConfig:
     return CommercialConfig.model_validate(
         {
             "poc_link": "import",
-            "site_party": TABLE["site_party"],
+            "site_party": site_party or TABLE["site_party"],
             "contracts": contracts,
         }
     )
@@ -77,7 +77,7 @@ def _case_cfg(case) -> CommercialConfig:
         {**TABLE["base"], "id": f"earlier_{i}", "asset_ids": ids}
         for i, ids in enumerate(case.get("earlier", []))
     ]
-    cfg = _cfg([*earlier, {**TABLE["base"], **case["ppa"]}])
+    cfg = _cfg([*earlier, {**TABLE["base"], **case["ppa"]}], case.get("site_party"))
     if "force_asset_ids" in case:
         # The model refuses a repeated id itself; the LP's own branch is reached
         # only by a config built around it, as a stored P0-era payload could be.
@@ -166,3 +166,62 @@ def test_the_reader_sees_a_changed_class():
         "lease": ["Store", "Link"],
     }
     assert frontend_asset_classes("const OTHER = {}\n") is None
+
+
+# ── the model's bounds on each contract number, as the 7b form words them (UX rule bq) ──
+
+_BOUND_TOKENS = {
+    "GE0": {"ge": 0},
+    "GT0": {"gt": 0},
+    "SHARE": {"gt": 0, "le": 1},
+    "{ minimum: 1 }": {"ge": 1},
+}
+
+
+def frontend_bounds(src: str) -> dict[tuple[str, str], dict]:
+    """(type, key) -> bounds for every spec in CONTRACT_FIELDS that has one."""
+    import re
+
+    body = src[
+        src.index("export const CONTRACT_FIELDS") : src.index(
+            "export const CONTRACT_TYPES"
+        )
+    ]
+    out = {}
+    for typ, block in re.findall(r"\n  (\w+): common\(\[(.*?)\n  \]\)", body, re.S):
+        for key, rest in re.findall(r"\{ key: '(\w+)'([^\n]*)", block):
+            m = re.search(r"bounds: (GE0|GT0|SHARE|\{ minimum: 1 \})", rest)
+            if m:
+                out[(typ, key)] = _BOUND_TOKENS[m.group(1)]
+    return out
+
+
+def test_every_bounded_contract_number_has_its_hint():
+    from models import commercial as M
+
+    models = {
+        "ppa": M.PpaContract,
+        "cfd": M.CfdContract,
+        "dr": M.DrContract,
+        "lease": M.LeaseContract,
+        "eaas": M.EaasContract,
+        "retail": M.RetailContract,
+    }
+    shown = frontend_bounds(_MODEL_TS.read_text())
+    for typ, model in models.items():
+        for key, field in model.model_fields.items():
+            want = {}
+            for meta in field.metadata:
+                for attr in ("ge", "gt", "le", "lt"):
+                    if getattr(meta, attr, None) is not None:
+                        want[attr] = getattr(meta, attr)
+            if want and key in {k for t, k in shown if t == typ} | _form_keys(typ):
+                assert shown.get((typ, key)) == want, (typ, key)
+
+
+def _form_keys(typ: str) -> set[str]:
+    import re
+
+    body = _MODEL_TS.read_text()
+    m = re.search(r"\n  %s: common\(\[(.*?)\n  \]\)" % typ, body, re.S)
+    return set(re.findall(r"\{ key: '(\w+)'", m.group(1))) if m else set()

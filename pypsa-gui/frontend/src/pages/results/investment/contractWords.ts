@@ -27,6 +27,10 @@ export const optionWord = (key: string, value: string): string =>
 export const DISPATCH_WORDS = {
   changes: 'Changes the dispatch',
   settles: 'Settles after the solve',
+  /** The row's flag for a stored tick the rule refuses. */
+  refusedChip: 'Changes the dispatch: refused',
+  checking: 'Checking whether this PPA can change the dispatch…',
+  unread: 'Whether this PPA can change the dispatch is not known: the assets could not be read.',
   key: 'Changes the dispatch: the solve prices this PPA into the plan. Settles after the solve: '
     + 'the bill and the ledger settle it on the solved dispatch.',
   /** Under an eligible PPA's checkbox: the two refusals the form cannot judge (GK B condition 2). */
@@ -55,4 +59,7 @@ export const tenorWords = (years: unknown): string | null =>
   typeof years === 'number' && Number.isFinite(years) ? `${years} ${years === 1 ? 'year' : 'years'}` : null
 
 export const NOT_IN_NETWORK = 'not in the network'
+/** A stored asset the network has, of a class this contract type cannot take. */
+export const NOT_FOR_TYPE = 'not a kind this contract takes'
+export const UNKNOWN_TYPE = 'Contract of an unknown type'
 export const NOT_ON_BOARD = 'not on the party board'

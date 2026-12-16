@@ -41,6 +41,7 @@ export const OPEN_CONTRACT = new Map<string, string>()
 
 const GE0: Bounds = { minimum: 0 }
 const SHARE: Bounds = { exclusiveMinimum: 0, maximum: 1 }
+const GT0: Bounds = { exclusiveMinimum: 0 }
 
 const common = (extra: FieldSpec[]): FieldSpec[] => [
   { key: 'id', label: 'name', kind: 'text', required: true },
@@ -83,7 +84,7 @@ export const CONTRACT_FIELDS: Record<ContractType, FieldSpec[]> = {
     { key: 'generator_owner', label: 'generator owner', kind: 'party' },
     { key: 'counterparty', label: 'counterparty', kind: 'party' },
     { key: 'asset_ids', label: 'assets (generators)', kind: 'assets', required: true },
-    { key: 'strike', label: 'strike (per MWh)', kind: 'number', required: true },
+    { key: 'strike', label: 'strike (per MWh)', kind: 'number', bounds: GE0, required: true },
     { key: 'tenor_years', label: 'tenor (years)', kind: 'int', required: true, bounds: { minimum: 1 } },
     { key: 'reference_price', label: 'reference price series', kind: 'series' },
     { key: 'reference', label: 'reference', kind: 'select', options: ['interval', 'monthly_capture'] },
@@ -97,26 +98,26 @@ export const CONTRACT_FIELDS: Record<ContractType, FieldSpec[]> = {
     // Demand response names loads; a stored asset list is shown (and refused by the server) until removed.
     { key: 'asset_ids', label: 'assets (refused: demand response names loads)', kind: 'assets',
       when: c => Array.isArray(c.asset_ids) && c.asset_ids.length > 0 },
-    { key: 'contracted_mw', label: 'contracted MW', kind: 'number' },
-    { key: 'availability_eur_per_mw_year', label: 'availability (per MW-year)', kind: 'number', required: true },
-    { key: 'activation_eur_per_mwh', label: 'activation (per MWh)', kind: 'number', required: true },
-    { key: 'max_events', label: 'max events', kind: 'int' },
-    { key: 'max_duration_h', label: 'max duration (h)', kind: 'number' },
-    { key: 'notice_h', label: 'notice (h)', kind: 'number' },
+    { key: 'contracted_mw', label: 'contracted MW', kind: 'number', bounds: GE0 },
+    { key: 'availability_eur_per_mw_year', label: 'availability (per MW-year)', kind: 'number', bounds: GE0, required: true },
+    { key: 'activation_eur_per_mwh', label: 'activation (per MWh)', kind: 'number', bounds: GE0, required: true },
+    { key: 'max_events', label: 'max events', kind: 'int', bounds: GE0 },
+    { key: 'max_duration_h', label: 'max duration (h)', kind: 'number', bounds: GT0 },
+    { key: 'notice_h', label: 'notice (h)', kind: 'number', bounds: GE0 },
   ]),
   lease: common([
     { key: 'lessor', label: 'lessor', kind: 'party', required: true },
     { key: 'lessee', label: 'lessee', kind: 'party', required: true },
     { key: 'asset_ids', label: 'assets', kind: 'assets', required: true },
-    { key: 'annual_payment', label: 'annual payment (per year)', kind: 'number', required: true },
+    { key: 'annual_payment', label: 'annual payment (per year)', kind: 'number', bounds: GE0, required: true },
     { key: 'tenor_years', label: 'tenor (years)', kind: 'int', required: true, bounds: { minimum: 1 } },
   ]),
   eaas: common([
     { key: 'provider', label: 'provider', kind: 'party', required: true },
     { key: 'customer', label: 'customer', kind: 'party', required: true },
     { key: 'asset_ids', label: 'assets', kind: 'assets', required: true },
-    { key: 'fee_eur_per_mwh', label: 'fee (per MWh)', kind: 'number' },
-    { key: 'fee_eur_per_year', label: 'fee (per year)', kind: 'number' },
+    { key: 'fee_eur_per_mwh', label: 'fee (per MWh)', kind: 'number', bounds: GE0 },
+    { key: 'fee_eur_per_year', label: 'fee (per year)', kind: 'number', bounds: GE0 },
     { key: 'tenor_years', label: 'tenor (years)', kind: 'int', required: true, bounds: { minimum: 1 } },
   ]),
   retail: common([

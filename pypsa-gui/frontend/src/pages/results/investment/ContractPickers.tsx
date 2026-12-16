@@ -5,7 +5,7 @@
 // marked, and is kept on save until the user removes it (GK B conditions 3–4).
 import type { ReactNode } from 'react'
 import { isPlaceholder } from './contractModel'
-import { NOT_IN_NETWORK, NOT_ON_BOARD } from './contractWords'
+import { NOT_FOR_TYPE, NOT_IN_NETWORK, NOT_ON_BOARD } from './contractWords'
 import { ACTION } from './actionStyle'
 
 /** A list the picker reads: null while it loads; `error` once it failed. */
@@ -31,14 +31,18 @@ export function MissingLink({ word, open, blocked }: { word: string; open: (() =
 }
 
 /** A multi-pick of names (assets or loads): one checkbox per option, stored names not offered kept and marked. */
-export function NamesPicker({ label, what, word, value, source, onChange, missing }: {
+export function NamesPicker({ label, what, word, value, source, onChange, missing, inNetwork }: {
   label: string; what: string; word: string; value: string[]; source: Source<Option>
   onChange: (v: string[]) => void; missing: ReactNode
+  /** Every name the network has, where `source` offers only some (an asset of another class). */
+  inNetwork?: Set<string>
 }) {
   const picked = value.filter(x => !isPlaceholder(x))
   const offered = new Set((source.list ?? []).map(o => o.value))
   // While the list loads or failed every stored name stays shown, unmarked (it is not known missing).
-  const gone = source.list ? picked.filter(x => !offered.has(x)) : []
+  const notOffered = source.list ? picked.filter(x => !offered.has(x)) : []
+  const gone = notOffered.filter(x => !inNetwork?.has(x))
+  const wrongKind = notOffered.filter(x => inNetwork?.has(x))
   const toggle = (name: string, on: boolean) => {
     const next = on ? [...value.filter(x => !isPlaceholder(x)), name] : value.filter(x => x !== name)
     onChange(next)
@@ -59,6 +63,12 @@ export function NamesPicker({ label, what, word, value, source, onChange, missin
           <input type="checkbox" aria-label={`${label}: ${name}, ${NOT_IN_NETWORK}`} checked
                  onChange={() => toggle(name, false)} />
           {name} <span className={CHIP}>{NOT_IN_NETWORK}</span>
+        </label>))}
+      {wrongKind.map(name => (
+        <label key={name} className="flex items-center gap-1" data-testid="ce-not-for-type">
+          <input type="checkbox" aria-label={`${label}: ${name}, ${NOT_FOR_TYPE}`} checked
+                 onChange={() => toggle(name, false)} />
+          {name} <span className={CHIP}>{NOT_FOR_TYPE}</span>
         </label>))}
       {(gone.length > 0 || source.list?.length === 0) && missing}
       {source.list !== null && picked.length === 0 && value.some(isPlaceholder) && (

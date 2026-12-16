@@ -17,7 +17,7 @@ import { idWords, useProjectCurrency } from '../commercialResults'
 import { boundsHint } from '../../hubDesign/cards/LoadSettingsForm'
 import { MissingLink, NamesPicker, PartySelect, TariffSelect, type Option, type Source } from './ContractPickers'
 import { dispatchRefusals, sameParty, type DispatchRefusal } from './ppaDispatch'
-import { DISPATCH_REASON_WORDS, DISPATCH_WORDS, optionWord, tenorWords, TYPE_WORDS } from './contractWords'
+import { DISPATCH_REASON_WORDS, DISPATCH_WORDS, optionWord, tenorWords, TYPE_WORDS, UNKNOWN_TYPE } from './contractWords'
 import { nk } from '../../../utils/queryKeys'
 import { ItemEditor } from './TariffBuilder'
 import { blankItem } from './tariffModel'
@@ -100,7 +100,7 @@ function rowMoney(c: Record<string, unknown>, type: ContractType, currency: stri
 /** "PPA · ppa_1 · Solar BV, Site · pv, wind · € 80 per MWh · 15 years" (UX condition 3). */
 function rowSummary(c: Record<string, unknown>, type: ContractType | null,
                     party: (v: string) => string, currency: string): string {
-  if (!type) return `${String(c.type ?? 'contract')} · ${String(c.id ?? '')}`
+  if (!type) return `${UNKNOWN_TYPE} · ${idWords(String(c.id ?? ''))}`
   const names = (k: string) => (Array.isArray(c[k]) ? (c[k] as unknown[]).filter(filled) : [])
   const picked = type === 'dr' ? names('load_ids') : names('asset_ids')
   const parts = [
@@ -163,7 +163,8 @@ function Field({ spec, contract, type, label, ctx, set, illustrative = false }: 
       const list = ctx.assets.list && (classes ? ctx.assets.list.filter(a => classes.includes(a.component))
                                                : ctx.assets.list)
       control = <NamesPicker label={name} what="assets" word="assets" value={(v as string[] | undefined) ?? []}
-                             source={{ ...ctx.assets, list }} onChange={set} missing={ctx.missing('asset')} />
+                             source={{ ...ctx.assets, list }} onChange={set} missing={ctx.missing('asset')}
+                             inNetwork={new Set((ctx.assets.list ?? []).map(o => o.value))} />
       break
     }
     case 'loads':
@@ -190,7 +191,7 @@ function Field({ spec, contract, type, label, ctx, set, illustrative = false }: 
   const multi = spec.kind === 'assets' || spec.kind === 'loads'
   return (
     <div className={`flex gap-2 ${multi ? 'items-start' : 'items-center'}`}>
-      <span className="w-48 shrink-0">{shown}{spec.required ? '' : ' (optional)'}</span>
+      <span className="w-48 shrink-0">{shown}{spec.required || spec.kind === 'bool' ? '' : ' (optional)'}</span>
       <span className="flex flex-wrap items-center gap-2">{control}</span>
       {(isPlaceholder(v) || (Array.isArray(v) && v.some(isPlaceholder))) && (
         <span className="text-muted" data-testid="ce-fill-in">Fill in your own</span>)}
@@ -449,7 +450,12 @@ export default function ContractsEditor() {
     error: loads.isError, retry: () => { void loads.refetch() } }
   const dispatchAssets = (designer.data?.assets ?? []).map(a => ({ name: a.name, component: a.component,
                                                                   site_generator: a.site_generator }))
-  const refusals = dispatchRefusals(contracts as unknown as Record<string, unknown>[], site, dispatchAssets)
+  // No verdict until the assets are read: a guess would flag a sound PPA (K7a review #1).
+  const refusals = designer.data
+    ? dispatchRefusals(contracts as unknown as Record<string, unknown>[], site, dispatchAssets)
+    : new Map<number, DispatchRefusal | null>()
+  const verdict = (i: number): Verdict => (designer.data ? refusals.get(i) ?? null
+    : designer.isError ? 'unread' : 'checking')
   // The one jump out of 7b: to where the missing item can be added, Back returns here.
   const away = dirty ? 'Save or discard the changes first, then add it.' : undefined
   const missing = (what: MissingWhat): ReactNode => {
@@ -570,9 +576,7 @@ export default function ContractsEditor() {
                         onClick={() => setOpen(isOpen ? null : i)}>
                   {rowSummary(rec, type, partyLabel, currency)}
                 </button>
-                {type === 'ppa' && <span className={CHIP} data-testid="ce-dispatch-chip">
-                  {rec.changes_dispatch === true && refusals.get(i) === null
-                    ? DISPATCH_WORDS.changes : DISPATCH_WORDS.settles}</span>}
+                {type === 'ppa' && <DispatchChip verdict={verdict(i)} ticked={rec.changes_dispatch === true} />}
                 {edited && <span className={CHIP} data-testid="ce-unsaved">Not saved yet</span>}
                 {left.length > 0 && (
                   <button type="button" className={ACTION} data-testid="ce-row-missing" onClick={() => setOpen(i)}>
@@ -580,7 +584,7 @@ export default function ContractsEditor() {
               </div>
               {isOpen && (
                 <ContractForm contract={c} index={i} type={type} ctx={ctx}
-                              refusal={refusals.get(i) ?? null} errors={errors.get(i) ?? []}
+                              verdict={verdict(i)} retry={() => { void designer.refetch() }} errors={errors.get(i) ?? []}
                               illustrative={illustrativePrices(c)}
                               set={(f, v, t) => edit(contracts.map((x, j) => (j === i ? setField(x, f, v, t) : x)))}
                               onRemove={() => remove(i)} />)}
@@ -619,9 +623,9 @@ export default function ContractsEditor() {
 }
 
 /** One contract's editor, by its type (PPA, CfD, demand response, lease, EaaS, retail). */
-function ContractForm({ contract, index, type, ctx, refusal, errors, illustrative, set, onRemove }: {
+function ContractForm({ contract, index, type, ctx, verdict, retry, errors, illustrative, set, onRemove }: {
   contract: CommercialContract; index: number; type: ContractType | null; ctx: FieldCtx
-  refusal: DispatchRefusal | null; errors: string[]; illustrative: Set<string>
+  verdict: Verdict; retry: () => void; errors: string[]; illustrative: Set<string>
   set: (f: FieldSpec, v: unknown, t: ContractType) => void; onRemove: () => void
 }) {
   const rec = contract as unknown as Record<string, unknown>
@@ -636,7 +640,8 @@ function ContractForm({ contract, index, type, ctx, refusal, errors, illustrativ
     </div>)
   const fields = CONTRACT_FIELDS[type].filter(f => (!f.when || f.when(rec)))
   // A PPA's dispatch box shows only where the solve can bind it; a stored tick the rule refuses stays shown, flagged.
-  const shown = fields.filter(f => f.key !== 'changes_dispatch' || refusal === null || rec.changes_dispatch === true)
+  // Unknown (the assets not read yet): the stored box only, never a guess either way.
+  const shown = fields.filter(f => f.key !== 'changes_dispatch' || verdict === null || rec.changes_dispatch === true)
   return (
     <fieldset className="px-2 pb-2 space-y-1" data-testid={`ce-contract-${index}`} data-contract-id={contract.id}>
       <legend className="sr-only">{TYPE_WORDS[type]} {contract.id}</legend>
@@ -645,7 +650,7 @@ function ContractForm({ contract, index, type, ctx, refusal, errors, illustrativ
       {shown.map(f => (
         <Field key={f.key} spec={f} contract={rec} type={type} label={label} ctx={ctx}
                illustrative={illustrative.has(f.key)} set={v => set(f, v, type)} />))}
-      {type === 'ppa' && <DispatchNote refusal={refusal} ticked={rec.changes_dispatch === true} />}
+      {type === 'ppa' && <DispatchNote verdict={verdict} ticked={rec.changes_dispatch === true} retry={retry} />}
       {illustrative.size > 0 && (
         <p className="text-muted" data-testid="ce-illustrative-key">
           Illustrative EU default: a value inside a published range, not your contract's. Replace it with your own.</p>)}
@@ -655,7 +660,25 @@ function ContractForm({ contract, index, type, ctx, refusal, errors, illustrativ
   )
 }
 
-function DispatchNote({ refusal, ticked }: { refusal: DispatchRefusal | null; ticked: boolean }) {
+/** A PPA's dispatch verdict: null when it can bind, its refusal, or not known yet. */
+type Verdict = DispatchRefusal | null | 'checking' | 'unread'
+
+function DispatchChip({ verdict, ticked }: { verdict: Verdict; ticked: boolean }) {
+  if (verdict === 'checking' || verdict === 'unread') return null
+  // A stored tick the rule refuses is flagged on the row too (K7a review #2).
+  if (ticked && verdict !== null) return (
+    <span className="border border-warn rounded px-1 text-warn text-[10px]" data-testid="ce-dispatch-chip">
+      {DISPATCH_WORDS.refusedChip}</span>)
+  return <span className={CHIP} data-testid="ce-dispatch-chip">
+    {ticked && verdict === null ? DISPATCH_WORDS.changes : DISPATCH_WORDS.settles}</span>
+}
+
+function DispatchNote({ verdict, ticked, retry }: { verdict: Verdict; ticked: boolean; retry: () => void }) {
+  const refusal = verdict
+  if (refusal === 'checking') return <p className="text-muted" data-testid="ce-dispatch-note">{DISPATCH_WORDS.checking}</p>
+  if (refusal === 'unread') return (
+    <p className="text-danger" data-testid="ce-dispatch-note" role="alert">{DISPATCH_WORDS.unread}{' '}
+      <button type="button" className={ACTION} onClick={retry}>Retry</button></p>)
   if (refusal === null) return <p className="text-muted" data-testid="ce-dispatch-note">{DISPATCH_WORDS.eligible}</p>
   return (
     <p className={ticked ? 'text-warn' : 'text-muted'} data-testid="ce-dispatch-note">

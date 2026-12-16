@@ -6,14 +6,14 @@ import { dispatchRefusal, dispatchRefusals, type DispatchAsset } from './ppaDisp
 import { DISPATCH_REASON_WORDS } from './contractWords'
 
 type Case = { name: string; ppa: Record<string, unknown>; expected: string | null
-              earlier?: string[][]; force_asset_ids?: string[] }
+              earlier?: string[][]; force_asset_ids?: string[]; site_party?: string }
 
 describe('the PPA dispatch rule, one table with the LP binding', () => {
   it.each((TABLE.cases as Case[]).map(c => [c.name, c] as const))('%s', (_name, c) => {
     const ppa = { ...TABLE.base, ...c.ppa, ...(c.force_asset_ids ? { asset_ids: c.force_asset_ids } : {}) }
     const earlier = (c.earlier ?? []).map((ids, i) => ({ ...TABLE.base, id: `earlier_${i}`, asset_ids: ids }))
     const all = [...earlier, ppa] as Record<string, unknown>[]
-    expect(dispatchRefusals(all, TABLE.site_party, TABLE.assets as DispatchAsset[]).get(all.length - 1))
+    expect(dispatchRefusals(all, c.site_party ?? TABLE.site_party, TABLE.assets as DispatchAsset[]).get(all.length - 1))
       .toBe(c.expected)
   })
 

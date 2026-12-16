@@ -1,5 +1,5 @@
 {
-  "_comment": "One case table for the PPA dispatch rule (SCU04 K7a, GK B plan condition 1). backend/tests/test_ppa_dispatch_cases.py runs every case through lp_bindings._ppa_dispatch_spec on the edge fixture plus `extra_assets`; ppaDispatch.test.ts runs it through dispatchRefusal. `assets` is the designer context the form sees, pinned against the backend. `earlier` lists the asset ids of dispatch PPAs saved before this one. `financial_settlement` is the model's refusal (PpaContract), reached before the binding. `force_asset_ids` bypasses the model's own duplicate refusal to reach the LP branch.",
+  "_comment": "One case table for the PPA dispatch rule (SCU04 K7a, GK B plan condition 1). backend/tests/test_ppa_dispatch_cases.py runs every case through lp_bindings._ppa_dispatch_spec on the edge fixture plus `extra_assets`; ppaDispatch.test.ts runs it through dispatchRefusal. `assets` is the designer context the form sees, pinned against the backend. A case's `site_party` overrides the table's. `earlier` lists the asset ids of dispatch PPAs saved before this one. `financial_settlement` is the model's refusal (PpaContract), reached before the binding. `force_asset_ids` bypasses the model's own duplicate refusal to reach the LP branch.",
   "site_party": "site",
   "assets": [
     {"name": "grid_supply", "component": "Generator", "site_generator": false},
@@ -22,6 +22,8 @@
     {"name": "financial settlement is checked before the buyer",
      "ppa": {"buyer": "Offtaker AG", "settlement": "financial", "reference_price": {"id": "da", "version": 1, "hash": "hash0001", "source": "upload"}},
      "expected": "financial_settlement"},
+    {"name": "the buyer compares casefolded, as Python does", "site_party": "Straße AG", "ppa": {"buyer": "STRASSE AG"},
+     "expected": null},
     {"name": "the site sells", "ppa": {"seller": "site", "buyer": "Offtaker AG"}, "expected": "site_not_buyer"},
     {"name": "baseload", "ppa": {"kind": "baseload", "baseload_mw": 5.0}, "expected": "not_pay_as_produced"},
     {"name": "sleeved", "ppa": {"kind": "sleeved", "sleeving_party": "Utility", "sleeving_fee_eur_per_mwh": 2.0},

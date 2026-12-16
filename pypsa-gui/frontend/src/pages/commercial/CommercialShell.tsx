@@ -31,7 +31,7 @@ import { idWords, useProjectCurrency } from '../results/commercialResults'
 import { SiteConnectionSummary } from '../economics/SiteConnectionLink'
 import SolveAssumptionsSummary from '../economics/SolveAssumptionsSummary'
 import ContractsEditor from '../results/investment/ContractsEditor'
-import { DISPATCH_WORDS, TYPE_WORDS } from '../results/investment/contractWords'
+import { DISPATCH_WORDS, tenorWords, TYPE_WORDS } from '../results/investment/contractWords'
 import FinanceInputsEditor from '../results/investment/FinanceInputsEditor'
 import MarketPackCard from '../results/investment/MarketPackCard'
 import TariffSection from '../results/investment/TariffSection'
@@ -174,7 +174,8 @@ export function contractsRows(cfg: CommercialConfig | null | undefined, currency
       if (c.changes_dispatch) bits.push(DISPATCH_WORDS.changes.toLowerCase())
     }
     if (c.type === 'cfd') bits.push(`strike ${unitPrice(c.strike, currency)}/MWh`)
-    if ('tenor_years' in c && typeof c.tenor_years === 'number') bits.push(`${c.tenor_years} years`)
+    const tenor = 'tenor_years' in c ? tenorWords(c.tenor_years) : null
+    if (tenor) bits.push(tenor)
     // An id that already names its type ("ppa_wind") is not prefixed twice ("PPA PPA wind").
     const type = CONTRACT_WORD[c.type] ?? c.type
     const name = idWords(c.id)
