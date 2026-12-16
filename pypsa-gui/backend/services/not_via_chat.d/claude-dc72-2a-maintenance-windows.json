@@ -4,9 +4,9 @@
    "id": "maintenance_windows",
    "title": "Maintenance windows",
    "disposition": "manual",
-   "reason": "Chat does not edit maintenance windows: the dated planned outages the FMECA calendar and the Monte Carlo read. They are edited in the FMEA view (Expert) once the editor lands (DC chain 72, issue 72).",
-   "page": "Results, FMEA tab (Expert)",
-   "panel": null,
+   "reason": "Chat does not edit maintenance windows (DC72-POINTER-1). Their editor sits in Results › Reliability › Stress & FMEA beside the common-cause groups (Expert), from DC chain 72 PR 2c.",
+   "page": "Results › Reliability › Stress & FMEA",
+   "panel": "results",
    "keywords": [
     "maintenance",
     "window",
