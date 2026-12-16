@@ -555,6 +555,12 @@ def cyclic_per_period(n: pypsa.Network) -> None:
 BRIDGE_S = 600.0
 
 
+#: DC COH 29 (EH29-FEEDER-1): two N-1 feeders to the critical bus, each with the
+#: 0.005 unavailability and 72 h repair, so the pair is out together for about
+#: 0.005**2 * 8760 = 0.22 h/yr.
+CRITICAL_FEEDERS = ("critical_feeder", "critical_feeder_2")
+
+
 def existing_assets(p: dict) -> tuple[str, ...]:
     ex = p["existing"]
     out = [f"genset_{i}" for i in range(1, ex["gensets"]["count"] + 1)]
@@ -564,7 +570,7 @@ def existing_assets(p: dict) -> tuple[str, ...]:
         out.append("site_battery")
     if ex["ups"]["mw"] > 0:
         out.append("ups_battery")
-    out.append("critical_feeder")
+    out.extend(CRITICAL_FEEDERS)
     return tuple(out)
 
 
@@ -604,8 +610,9 @@ def build_eh_site(params: dict | None = None) -> pypsa.Network:
     # The PoC and the critical feeder are loss-free (the ledger says so).
     n.add("Link", "grid_import", bus0="grid", bus1="site_mv", p_nom=p["connection_mw"],
           efficiency=1.0, carrier="AC")
-    n.add("Link", "critical_feeder", bus0="site_mv", bus1="critical",
-          p_nom=round(2.0 * p["critical_share"] * last_peak, 3), efficiency=1.0, carrier="AC")
+    for feeder in CRITICAL_FEEDERS:
+        n.add("Link", feeder, bus0="site_mv", bus1="critical",
+              p_nom=round(2.0 * p["critical_share"] * last_peak, 3), efficiency=1.0, carrier="AC")
 
     # The load at its LAST-stage size; each period scales it to its own peak.
     shape = _shape(p["load_profile"])
@@ -648,7 +655,8 @@ def build_eh_site(params: dict | None = None) -> pypsa.Network:
     n.buses.at["critical", "eh_critical"] = True
     n.links.at["grid_import", "eh_role"] = "grid_import"
     _T._outage(n, "links", "grid_import", 0.002, 12.0)
-    _T._outage(n, "links", "critical_feeder", 0.005, 72.0)
+    for feeder in CRITICAL_FEEDERS:
+        _T._outage(n, "links", feeder, 0.005, 72.0)
 
     def candidates(net, y):
         if cand["genset"]["enabled"]:
@@ -700,7 +708,7 @@ def finance_inputs(p: dict) -> dict:
     years = [s["year"] for s in p["stages"]]
     first = years[0]
     existing = existing_assets(p)
-    owned_gen = [a for a in existing if a != "critical_feeder"]
+    owned_gen = [a for a in existing if a not in CRITICAL_FEEDERS]
     cand = candidate_names(p)
     return {
         "currency": "EUR", "currency_year": 2025, "price_basis": "nominal",
@@ -934,11 +942,11 @@ def template_meta(p: dict, entered: list[str] | None = None) -> dict:
              "note": profile_note + "; replace with the site's metered load"},
             {"item": "critical share", "value": f"{p['critical_share']:g} of the load",
              "source": "assumed",
-             "note": "on its own bus behind a loss-free feeder, served first (DtC per load)"},
+             "note": "on its own bus behind two loss-free N-1 feeders, served first (DtC per load)"},
             {"item": "discount rate", "value": f"{DISCOUNT_RATE:.0%} nominal",
              "source": "assumed", "note": "the solve discounts each period's costs at it"},
             {"item": "PoC and feeder losses", "value": "efficiency 1.0 on grid_import and "
-                                                       "critical_feeder",
+                                                       "critical_feeder and critical_feeder_2 (N-1)",
              "source": "assumed",
              "note": "losses are not modelled, so the investment case's counterfactual bill "
                      "(the served load at the meter) is established"},

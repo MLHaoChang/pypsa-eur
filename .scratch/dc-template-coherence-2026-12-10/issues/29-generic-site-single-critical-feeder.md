@@ -41,3 +41,11 @@ The harness pilot test (`tests/test_harness_run_eh_site_v2.py`, `_reliable_criti
 
 - In the held-certification finding, say "The study did not resolve these hours." once, after the last pocket, not once per pocket.
 - In the certification note, write "Its expected hours" when the closed-form list names one feeder.
+
+## Result (EH29-FEEDER-1)
+
+The template's critical bus now has two feeders, `critical_feeder` and `critical_feeder_2`, each from `site_mv`, each sized to twice the critical peak, each 0.005 unavailability and 72 h repair.
+
+Hand check against the template's 2 h/yr goal: the bus is cut off only while both feeders are out, so 0.005 x 0.005 x 8760 h = 0.22 h/yr. That is about a tenth of the goal, so the certification verdict is "pass". The UPS (minutes of energy) cuts this a little further. The pass is pinned by `test_energy_hub_critical_feeder.py::test_the_generic_site_template_certifies_on_its_two_feeders` (upper confidence limit under 2 h/yr), which replaced the one-feeder "fail" test. The pilots' `_reliable_critical_feeder` patch is removed.
+
+The two UX (51) items carried from #2781 are done: "The study did not resolve these hours." once after the last pocket; "Its expected hours" when the closed-form list names one feeder.

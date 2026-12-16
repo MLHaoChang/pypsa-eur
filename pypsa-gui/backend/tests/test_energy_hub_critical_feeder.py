@@ -770,7 +770,7 @@ def test_composed_and_sampled_pockets_are_each_counted_once():
         "its confidence interval. Added in closed form for crit2_feeder: the "
         "loss of supply at a must-stay-on bus with no supply of its own is "
         "added to the expected shortfall, taking each feeder's outages as "
-        "independent. Their expected hours are added to both ends of the "
+        "independent. Its expected hours are added to both ends of the "
         "simulated confidence interval, which covers only the sampled "
         "feeders. The interval does not cover the outage-rate inputs. The hub "
         "simulation still counts that bus's load as demand while it is cut "
@@ -869,12 +869,12 @@ def test_mc_pocket_specs_never_samples_a_chained_feeder(chained):
         assert (row["model"], pocket.bound) == ("sampled", False)
 
 
-def test_the_generic_site_template_fails_certification_on_its_one_feeder():
-    # DC COH 28 (GK A): the generic site's critical bus hangs on one feeder
-    # (0.005 unavailability, 72 h repair). Sampled, its outages are the
-    # honest "Not certified" against a 2 h/yr goal, near the 43.8 h/yr the
-    # old bound held as "inconclusive". The harness pilot gives its own
-    # site a second feeder; this keeps the template's finding.
+def test_the_generic_site_template_certifies_on_its_two_feeders():
+    # DC COH 29 (EH29-FEEDER-1): the generic site's critical bus hangs on two
+    # N-1 feeders, each 0.005 unavailability and 72 h repair. Hand check: both
+    # out together = 0.005**2 * 8760 = 0.22 h/yr, far under the 2 h/yr goal, so
+    # the sampled verdict is "pass". (With one feeder it read "fail" at ~43.8
+    # h/yr, DC COH 28.)
     from models.energy_hub import default_strong_grid_pack
     from project_templates import eh_site as site
 
@@ -891,8 +891,8 @@ def test_the_generic_site_template_fails_certification_on_its_one_feeder():
     report = _run(n, pack)
     pay = report.sections["certification"].payload
     rows = {r["name"]: r["model"] for r in pay["critical_feeders"]}
-    assert rows == {"critical_feeder": "sampled"}
-    assert pay["verdict"] == "fail"
+    assert rows == {"critical_feeder": "sampled", "critical_feeder_2": "sampled"}
+    assert pay["verdict"] == "pass"
     assert pay["feeder_bound"] is None
     lo, hi = (x / pay["horizon_years"] for x in pay["lole_ci"])
-    assert lo <= 43.8 <= hi
+    assert hi < 2.0

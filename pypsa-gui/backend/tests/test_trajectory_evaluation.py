@@ -451,7 +451,6 @@ def _decoy_unchanged(before, after, decoy) -> bool:
 def drive_pilot(case, request, monkeypatch, decoy):
     from services import run_envelope, run_handover
     from tests.test_harness_run_eh_site_v2 import (
-        _reliable_critical_feeder,
         _start_v2,
         _tick_to,
     )
@@ -466,7 +465,6 @@ def drive_pilot(case, request, monkeypatch, decoy):
     )
     request.getfixturevalue("fake_report")
     mail(monkeypatch)
-    _reliable_critical_feeder(monkeypatch)  # DC COH 28: see its docstring
     name = f"Trajectory {uuid.uuid4().hex[:6]}"
     seen = Resolutions(monkeypatch)
     with seen.pause():
