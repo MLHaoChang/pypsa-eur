@@ -41,6 +41,19 @@ export const CONTRACT_ASSET_CLASSES: Partial<Record<ContractType, string[]>> = {
  *  it still open (UX condition 4). Tests clear it between renders. */
 export const OPEN_CONTRACT = new Map<string, string>()
 
+type OpenRequest = (project: string, id: string) => void
+const OPEN_REQUESTS = new Set<OpenRequest>()
+/** Open contract `id` in 7b from elsewhere (the party board's cards, SCU04 K7b): a 7b that
+ *  mounts later opens it from `OPEN_CONTRACT`; a mounted one hears the request. */
+export function requestOpenContract(project: string, id: string): void {
+  OPEN_CONTRACT.set(project, id)
+  OPEN_REQUESTS.forEach(l => l(project, id))
+}
+export function onOpenContractRequest(l: OpenRequest): () => void {
+  OPEN_REQUESTS.add(l)
+  return () => { OPEN_REQUESTS.delete(l) }
+}
+
 const GE0: Bounds = { minimum: 0 }
 const SHARE: Bounds = { exclusiveMinimum: 0, maximum: 1 }
 const GT0: Bounds = { exclusiveMinimum: 0 }
@@ -77,8 +90,8 @@ export const CONTRACT_FIELDS: Record<ContractType, FieldSpec[]> = {
     { key: 'suspend_on_negative_price', label: 'suspended at negative prices', kind: 'bool',
       defaultTrue: true, when: c => c.settlement === 'financial' },
     { key: 'baseload_mw', label: 'baseload (MW)', kind: 'number', bounds: GE0, when: c => c.kind === 'baseload' },
-    { key: 'sleeving_party', label: 'sleeving party', kind: 'party', when: c => c.kind === 'sleeved' },
-    { key: 'sleeving_fee_eur_per_mwh', label: 'sleeving fee (per MWh)', kind: 'number', bounds: GE0,
+    { key: 'sleeving_party', label: 'sleeving party', kind: 'party', required: true, when: c => c.kind === 'sleeved' },
+    { key: 'sleeving_fee_eur_per_mwh', label: 'sleeving fee (per MWh)', kind: 'number', bounds: GE0, required: true,
       when: c => c.kind === 'sleeved' },
     { key: 'changes_dispatch', label: 'changes the dispatch', kind: 'bool' },
   ]),

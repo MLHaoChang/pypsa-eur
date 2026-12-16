@@ -9,7 +9,7 @@ import { useUIStore } from '../../../store/uiStore'
 import { commercialApi, libraryApi } from '../../../api/commercial'
 import { networkApi } from '../../../api/network'
 import ContractsEditor from './ContractsEditor'
-import { OPEN_CONTRACT } from './contractModel'
+import { OPEN_CONTRACT, requestOpenContract } from './contractModel'
 import { expectAllButtonsNamed } from '../../../test-utils/accessibleName'
 
 vi.mock('../../../api/commercial', async (importOriginal) => {
@@ -93,6 +93,17 @@ function startFromLibrary() {
 afterEach(() => { cleanup(); vi.clearAllMocks() })
 
 describe('ContractsEditor', () => {
+  it('opens the contract a party board card asks for, in this project only (SCU04 K7b)', async () => {
+    renderEditor()
+    await screen.findByTestId('ce-row-5')
+    expect(screen.queryByTestId('ce-contract-3')).toBeNull()
+    act(() => requestOpenContract('Other', 'lease1'))
+    expect(screen.queryByTestId('ce-contract-3')).toBeNull()
+    act(() => requestOpenContract('Demo', 'lease1'))
+    expect(await screen.findByTestId('ce-contract-3')).toBeTruthy()
+    expect(OPEN_CONTRACT.get('Demo')).toBe('lease1')
+  })
+
   it('round-trips every P2 contract type unchanged and shows the Library pin', async () => {
     const { container } = renderEditor()
     await screen.findByTestId('ce-row-5')

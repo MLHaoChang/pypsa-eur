@@ -3,7 +3,7 @@
 
 # 17 Contracts and offsite PPAs (K7)
 
-Status: ready-for-agent
+Status: done
 Owner: SCU04-K4K5-1.
 Blocked by: none (K4 merged). Independent of K6.
 Design: `.scratch/project-workflow/commercial-finance.md` §7 row K7 and §7b (C3: one contract list and one editor per type; C9: offsite PPA cards). Parent: issue 04.
@@ -26,11 +26,11 @@ Section 7b shows one contract list with one editor per type (PPA, CfD, DR, lease
 ## Acceptance criteria
 
 - [x] (K7a) One contract list in 7b; one editor per type (PPA, CfD, DR, lease, EaaS, retail). Assets come from section 5, loads from 4, parties from 7e, all through pickers.
-- [ ] A financial or virtual PPA is a CfD against a reference price with no physical flow; a sleeved PPA is a PPA of kind `sleeved` with its sleeving fee and party. Both show on the party board. A financial PPA never appears in the energy Sankey (test).
+- [x] (K7b) A financial or virtual PPA is a CfD against a reference price with no physical flow; a sleeved PPA is a PPA of kind `sleeved` with its sleeving fee and party. Both show on the party board. A financial PPA never appears in the energy Sankey (test).
 - [x] (K7a) A PPA that changes dispatch is marked so (today only fixed-price, pay-as-produced, on-site, site as buyer). Any other PPA says on the form that it settles after the solve.
-- [ ] Gatekeeper review of settlement: hand-oracle tests for CfD and sleeved cash flows, and NPV sums unchanged for projects with no offsite contract.
+- [x] (K7b) Gatekeeper review of settlement: hand-oracle tests for CfD and sleeved cash flows, and NPV sums unchanged for projects with no offsite contract.
 - [x] (K7a) Words follow K4's (stream words, board names, no ids). Money through the shared helper.
-- [ ] Real-app run with one financial and one sleeved PPA.
+- [x] (K7b) Real-app run with one financial and one sleeved PPA.
 
 ## Likely files
 
