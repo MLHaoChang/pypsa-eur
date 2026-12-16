@@ -223,5 +223,5 @@ def _form_keys(typ: str) -> set[str]:
     import re
 
     body = _MODEL_TS.read_text()
-    m = re.search(r"\n  %s: common\(\[(.*?)\n  \]\)" % typ, body, re.S)
+    m = re.search(rf"\n  {typ}: common\(\[(.*?)\n  \]\)", body, re.S)
     return set(re.findall(r"\{ key: '(\w+)'", m.group(1))) if m else set()
