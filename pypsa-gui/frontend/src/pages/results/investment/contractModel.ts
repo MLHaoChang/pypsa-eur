@@ -99,7 +99,7 @@ export const CONTRACT_FIELDS: Record<ContractType, FieldSpec[]> = {
     { key: 'load_ids', label: 'loads', kind: 'loads', required: true },
     // Demand response names loads; a stored asset list is shown (and refused by the server) until removed.
     { key: 'asset_ids', label: 'assets', kind: 'assets',
-      note: 'The server refuses assets on a demand response: it names loads. Untick them.',
+      note: 'A demand response takes loads, not assets: untick these assets.',
       when: c => Array.isArray(c.asset_ids) && c.asset_ids.length > 0 },
     { key: 'contracted_mw', label: 'contracted MW', kind: 'number', bounds: GE0 },
     { key: 'availability_eur_per_mw_year', label: 'availability (per MW-year)', kind: 'number', bounds: GE0, required: true },
