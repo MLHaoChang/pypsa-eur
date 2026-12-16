@@ -1544,3 +1544,19 @@ def test_every_maintenance_note_caller_is_listed():
                     if name in ("maintenance_note", "mw_note_field"):
                         found.add((path.relative_to(root).as_posix(), name))
     assert found == NOTE_CALLERS
+
+
+def test_chat_study_report_carries_a_loop_records_maintenance_note():
+    """GK B (100) 6: the chat study report forwards each loop record whole
+    (``study_report._sections``), so the record's counts-only note reaches
+    chat as it is, and a record without one gains no key."""
+    from services.adequacy import study_report
+
+    note = "1 maintenance window stored, not modelled here"
+    records = {
+        "coupling_loop": {"status": "done", "maintenance_note": note},
+        "margin_loop": {"status": "done"},
+    }
+    rows = {r["id"]: r for r in study_report._sections(lambda s: records.get(s))}
+    assert rows["coupling_loop"]["payload"]["maintenance_note"] == note
+    assert "maintenance_note" not in rows["margin_loop"]["payload"]
