@@ -487,6 +487,27 @@ class UndoPlan:
             )
 
 
+def _refuse_if_unreadable(project_dir, was_spec: dict) -> None:
+    """The marker read gave no metadata. That is "no data-centre spec" only when
+    there is no marker; a marker that exists (or is inherited) but does not
+    parse leaves the candidates unchecked. The undo is refused when a candidate
+    could be at stake: the step's spec names one, or the network holds a
+    candidate unit now. An undo that touches no candidate keeps its established
+    reading (``template_meta`` unreadable)."""
+    from services import template_marker as tm
+    from services.pypsa_service import PyPSAService
+
+    if not (tm.own_path(project_dir).exists() or tm.inherits(project_dir)):
+        return
+    n = PyPSAService.get_network()
+    held_now = n is not None and any(_names(n, [k]) for k in KEYS)
+    if held_now or any(was_spec.get(k) is not None for k in KEYS):
+        raise UndoRefused(
+            "Nothing was undone: the project's template file could not be read. "
+            "Try again."
+        )
+
+
 def undo_plan(entry: dict, project_dir=None) -> UndoPlan | None:
     """Before an undo restores the network (GK B (100) 1): put each candidate
     whose stored toggle or ledger rows differ from the undo step's marker back
@@ -528,6 +549,7 @@ def undo_plan(entry: dict, project_dir=None) -> UndoPlan | None:
         if not differing(_meta(project_dir)):
             return None
     except DcBackupError:
+        _refuse_if_unreadable(project_dir, was_spec)
         return None
     except (OSError, KeyError, TypeError, ValueError):
         pass  # not a clean read: the locked path below decides, and refuses
@@ -559,6 +581,7 @@ def undo_plan(entry: dict, project_dir=None) -> UndoPlan | None:
             ]
             _write_meta(project_dir, meta)
     except DcBackupError:
+        _refuse_if_unreadable(project_dir, was_spec)
         return None
     except (OSError, TimeoutError) as exc:
         raise UndoRefused(
