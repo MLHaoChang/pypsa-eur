@@ -93,7 +93,7 @@ export const CONTRACT_FIELDS: Record<ContractType, FieldSpec[]> = {
   ]),
   dr: common([
     { key: 'counterparty', label: 'counterparty (pays)', kind: 'party' },
-    { key: 'load_ids', label: 'loads', kind: 'loads' },
+    { key: 'load_ids', label: 'loads', kind: 'loads', required: true },
     // Demand response names loads; a stored asset list is shown (and refused by the server) until removed.
     { key: 'asset_ids', label: 'assets (refused: demand response names loads)', kind: 'assets',
       when: c => Array.isArray(c.asset_ids) && c.asset_ids.length > 0 },

@@ -6,7 +6,6 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { useUIStore } from '../../../store/uiStore'
 import { commercialApi, libraryApi } from '../../../api/commercial'
 import { networkApi } from '../../../api/network'
-import * as nav from '../../../layout/flowNavigation'
 import ContractsEditor from './ContractsEditor'
 import { OPEN_CONTRACT } from './contractModel'
 
@@ -23,9 +22,6 @@ vi.mock('../../../api/network', async (importOriginal) => {
 })
 vi.mock('../commercialResults', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../commercialResults')>()), useProjectCurrency: () => 'EUR' }))
-vi.mock('../../../layout/flowNavigation', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../../../layout/flowNavigation')>()),
-  openFlowTarget: vi.fn(), openFlowTargetInPlace: vi.fn() }))
 
 const api = vi.mocked(commercialApi)
 const net = vi.mocked(networkApi)
@@ -202,15 +198,20 @@ describe('7b: pickers', () => {
     expect(saved()[0].seller).toBe('Old Seller')
   })
 
-  it('"Missing: asset ›" opens section 5 in place in Guided and in Expert, never with unsaved edits', async () => {
+  it('"Missing: asset ›" opens section 5\'s list with a way back to 7b, never with unsaved edits', async () => {
     stored([{ ...PPA, asset_ids: ['old_pv'] }])
     renderEditor()
     await openRow('PPA Ppa1')
     fireEvent.click(await screen.findByRole('button', { name: 'Missing: asset (section 5) ›' }))
-    expect(nav.openFlowTargetInPlace).toHaveBeenCalledWith(expect.objectContaining({ section: 'assets' }))
-    act(() => useUIStore.setState({ uiMode: 'expert' }))
+    // Guided: section 5's card, and a Back pill named for 7b.
+    expect(useUIStore.getState()).toMatchObject({ activeSection: 'assets', activeSlidePanel: 'hubDesign' })
+    expect(useUIStore.getState().flowReturn?.label).toBe('Contracts & PPAs')
+    // Expert: the Generators table; Back lands on the Contracts tab.
+    act(() => useUIStore.setState({ uiMode: 'expert', flowReturn: null, economicsTabRequest: null }))
     fireEvent.click(screen.getByRole('button', { name: 'Missing: asset (section 5) ›' }))
-    expect(nav.openFlowTarget).toHaveBeenCalledWith(expect.objectContaining({ section: 'assets' }))
+    expect(useUIStore.getState()).toMatchObject({ activeSection: 'assets', bottomTabRequest: 'Generators',
+                                                  economicsTabRequest: 'contracts' })
+    expect(useUIStore.getState().flowReturn?.label).toBe('Contracts & PPAs')
     fireEvent.change(screen.getByLabelText('Contract ppa1 price (€ per MWh)'), { target: { value: '70' } })
     expect(screen.queryByRole('button', { name: 'Missing: asset (section 5) ›' })).toBeNull()
     expect(screen.getByText('Save or discard the changes first, then add it.')).toBeTruthy()

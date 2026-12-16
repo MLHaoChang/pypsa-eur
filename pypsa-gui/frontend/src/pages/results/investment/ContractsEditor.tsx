@@ -10,8 +10,7 @@ import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
 import { commercialApi, libraryApi } from '../../../api/commercial'
 import type { CommercialConfig, CommercialContract, ConnectionAgreement, LibraryRef } from '../../../api/types'
 import { useUIStore } from '../../../store/uiStore'
-import { openFlowTarget, openFlowTargetInPlace, withReturnFrom } from '../../../layout/flowNavigation'
-import type { FlowTarget } from '../../../api/flow'
+import { openSectionInGuided, withReturnFrom } from '../../../layout/flowNavigation'
 import { networkApi } from '../../../api/network'
 import { money, signedMoney, SYMBOL, unitPrice } from '../../../utils/money'
 import { idWords, useProjectCurrency } from '../commercialResults'
@@ -47,8 +46,17 @@ type MissingWhat = 'asset' | 'load' | 'party' | 'tariff'
 const MISSING_WORDS: Record<MissingWhat, string> = {
   asset: 'asset (section 5)', load: 'load (section 4)', party: 'party (7e Parties)', tariff: 'import tariff (7a)',
 }
-const sectionTarget = (section: 'assets' | 'loads'): FlowTarget =>
-  ({ section, panel: null, component: null, entity: null, field: null })
+/** Section 5's or 4's list, where an asset or a load is added: the Guided card, or the
+ *  Expert table. Back returns to 7b, on its tab, with the contract still open. */
+function openList(section: 'assets' | 'loads', table: string, expert: boolean) {
+  withReturnFrom(() => {
+    const ui = useUIStore.getState()
+    if (expert) { ui.setActiveSection(section); ui.setSlidePanel(null); ui.requestBottomTab(table) }
+    else openSectionInGuided(section)
+  }, 'Contracts & PPAs')
+  // Pending until section 7 mounts again on Back: it opens on the Contracts tab.
+  if (expert) useUIStore.getState().requestEconomicsTab('contracts')
+}
 /** Section 7's own blocks: the Expert tab, or the Guided block opened and scrolled to. */
 function openCommercialBlock(block: 'parties' | 'prices', expert: boolean) {
   if (expert) { useUIStore.getState().requestEconomicsTab(block); return }
@@ -57,8 +65,8 @@ function openCommercialBlock(block: 'parties' | 'prices', expert: boolean) {
   document.querySelector<HTMLElement>(`[data-testid="commercial-block-${block}"]`)?.scrollIntoView?.({ block: 'start' })
 }
 const MISSING_TARGETS: Record<MissingWhat, (expert: boolean) => void> = {
-  asset: x => (x ? openFlowTarget : openFlowTargetInPlace)(sectionTarget('assets')),
-  load: x => (x ? openFlowTarget : openFlowTargetInPlace)(sectionTarget('loads')),
+  asset: x => openList('assets', 'Generators', x),
+  load: x => openList('loads', 'Loads', x),
   party: x => openCommercialBlock('parties', x),
   tariff: x => openCommercialBlock('prices', x),
 }
@@ -318,6 +326,16 @@ export default function ContractsEditor() {
   const [scrollTo, setScrollTo] = useState<string | null>(null)
   // One editor open at a time, by position (UX condition 6); a removed contract can be put back.
   const [open, setOpen] = useState<number | null>(null)
+  // A contract reopened on Back: shown, its Guided "More settings" opened, and scrolled to.
+  const [reveal, setReveal] = useState<number | null>(null)
+  useEffect(() => {
+    if (reveal === null) return
+    setReveal(null)
+    const el = document.querySelector<HTMLElement>(`[data-testid="ce-contract-${reveal}"]`)
+    const details = el?.closest('details')
+    if (details) details.open = true
+    el?.scrollIntoView?.({ block: 'center' })
+  }, [reveal])
   const [removed, setRemoved] = useState<{ at: number; contract: CommercialContract } | null>(null)
   // The drafts belong to one project: a switch starts again from its stored list (GK B (99) ruling 3).
   const [draftProject, setDraftProject] = useState(project)
@@ -338,6 +356,7 @@ export default function ContractsEditor() {
       setBaseline(JSON.stringify(commercial.data?.contracts ?? []))
       const was = list.findIndex(c => c.id === OPEN_CONTRACT.get(project ?? ''))
       setOpen(was >= 0 ? was : null)
+      if (was >= 0) setReveal(was)
     }
   }, [commercial.data, commercial.isFetching, contracts, project])
   useEffect(() => {

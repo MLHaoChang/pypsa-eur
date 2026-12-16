@@ -38,9 +38,9 @@ describe('contract model', () => {
     expect(missingRequired({ type: 'ppa', id: 'p', seller: 's', buyer: 'site', kind: 'pay_as_produced',
                              asset_ids: [], tenor_years: Number.NaN } as never))
       .toEqual(['assets (generators): required', 'tenor (years): required', 'price (per MWh): required'])
-    // A DR names no required pick; a stored asset list shows only while it holds one.
+    // A demand response names its loads (DR on assets is refused by the server).
     expect(missingRequired({ type: 'dr', id: 'd', availability_eur_per_mw_year: 1,
-                             activation_eur_per_mwh: 2 } as never)).toEqual([])
+                             activation_eur_per_mwh: 2 } as never)).toEqual(['loads: required'])
   })
 
   it('places a refusal at its contract, the connection agreement or the page', () => {
