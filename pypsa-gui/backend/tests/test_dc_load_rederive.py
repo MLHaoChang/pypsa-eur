@@ -273,6 +273,7 @@ def test_confirming_the_anchor_skips_the_ambient_when_the_series_were_hand_edite
     r = _confirm_at(client, name, 24.7, 46.7)
     assert r.status_code == 200, r.text
     assert r.json()["site_location"]["ambient"] == "skipped"
+    assert "edited by hand" in r.json()["site_location"]["ambient_reason"]
     assert _marker(client, name)["spec"]["site_latitude"] == 52.0
 
 
@@ -400,3 +401,34 @@ def test_a_failed_rederive_after_the_fill_keeps_the_fill_undoable(
     assert all(
         (b["x"], b["y"]) == (0.0, 0.0) for b in client.get("/api/network/buses").json()
     )
+
+
+def test_confirming_the_anchor_skips_the_ambient_while_the_registry_context_runs_a_study(
+    client, tmp_path, monkeypatch, tmp_projects_dir, project_row, session_ctx
+):
+    from fastapi import HTTPException
+
+    from services.pypsa_service import PyPSAService
+
+    name = _make(
+        client,
+        tmp_path,
+        monkeypatch,
+        "eh_datacenter",
+        "dc_amb_r",
+        {"site_latitude": 52.0},
+    )
+    own = session_ctx(client)
+    monkeypatch.setattr(PyPSAService, "get_context", classmethod(lambda cls, key: own))
+
+    def refuse(cls, action="x", *, ctx=None, **k):
+        if ctx is own:
+            raise HTTPException(409, "A study is running in this project.")
+
+    monkeypatch.setattr(PyPSAService, "refuse_if_study_running", classmethod(refuse))
+    r = _confirm_at(client, name, 24.7, 46.7)
+    assert r.status_code == 200, r.text
+    out = r.json()["site_location"]
+    assert out["ambient"] == "skipped"
+    assert out["ambient_reason"] == "a study is running on this project."
+    assert _marker(client, name)["spec"]["site_latitude"] == 52.0

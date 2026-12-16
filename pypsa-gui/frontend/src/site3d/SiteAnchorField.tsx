@@ -49,6 +49,9 @@ export function outcomeNote(o: SiteLocationOutcome | undefined, current?: SiteAn
   if (o.buses === 'failed') lines.push({ text: 'Placing the buses failed.', warn: true })
   if (o.buses === 'not_loaded') lines.push({ text: 'The buses are placed when you open this project.', warn: false })
   if (o.ambient === 'failed') lines.push({ text: 'The ambient temperature was not re-derived.', warn: true })
+  if (o.ambient === 'skipped') {
+    lines.push({ text: o.ambient_reason ? `The ambient temperature was not re-derived: ${o.ambient_reason}` : 'The ambient temperature was not re-derived.', warn: true })
+  }
   if (o.timezone === 'failed') lines.push({ text: 'The time zone could not be derived.', warn: true })
   if (o.timezone === 'stale') {
     // The anchor moved during this save. If the newer anchor is confirmed it derived its own zone (nothing to do);
