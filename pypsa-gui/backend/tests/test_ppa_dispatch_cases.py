@@ -123,6 +123,9 @@ def test_each_case_through_the_lp_binding(case):
             _case_cfg(case)
         return
     n = _network()
+    for a in case.get("extra_assets", []):
+        assert a["component"] == "Store", "only a Store is built here"
+        n.add("Store", a["name"], bus="site", carrier="solar", e_nom=1.0)
     cfg = _case_cfg(case)
     if case["expected"] is None:
         spec = L._ppa_dispatch_spec(n, cfg)

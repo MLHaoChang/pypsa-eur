@@ -35,11 +35,12 @@ export function dispatchRefusal(ppa: Record<string, unknown>, site: string,
   if (ppa.volume_cap_mwh_per_year != null) return 'volume_cap'
   const ids = Array.isArray(ppa.asset_ids) ? ppa.asset_ids.map(String) : []
   if (new Set(ids).size !== ids.length) return 'asset_twice'
-  const byName = new Map(assets.map(a => [a.name, a]))
+  // Names are unique per class only: a Store or Link may share a generator's name.
+  const generators = new Map(assets.filter(a => a.component === 'Generator').map(a => [a.name, a]))
   const taken = new Set(earlier)
   for (const id of ids) {
-    const a = byName.get(id)
-    if (!a || a.component !== 'Generator') return 'not_generator'
+    const a = generators.get(id)
+    if (!a) return 'not_generator'
     if (!a.site_generator) return 'not_on_site'
     if (taken.has(id)) return 'asset_in_two'
   }

@@ -1,5 +1,5 @@
 {
-  "_comment": "One case table for the PPA dispatch rule (SCU04 K7a, GK B plan condition 1). backend/tests/test_ppa_dispatch_cases.py runs every case through lp_bindings._ppa_dispatch_spec on the edge fixture plus `extra_assets`; ppaDispatch.test.ts runs it through dispatchRefusal. `assets` is the designer context the form sees, pinned against the backend. A case's `site_party` overrides the table's. `earlier` lists the asset ids of dispatch PPAs saved before this one. `financial_settlement` is the model's refusal (PpaContract), reached before the binding. `force_asset_ids` bypasses the model's own duplicate refusal to reach the LP branch.",
+  "_comment": "One case table for the PPA dispatch rule (SCU04 K7a, GK B plan condition 1). backend/tests/test_ppa_dispatch_cases.py runs every case through lp_bindings._ppa_dispatch_spec on the edge fixture plus a case's `extra_assets` (added to the network on the site bus, and listed after `assets` in the form's context); ppaDispatch.test.ts runs it through dispatchRefusal. `assets` is the designer context the form sees, pinned against the backend. A case's `site_party` overrides the table's. `earlier` lists the asset ids of dispatch PPAs saved before this one. `financial_settlement` is the model's refusal (PpaContract), reached before the binding. `force_asset_ids` bypasses the model's own duplicate refusal to reach the LP branch.",
   "site_party": "site",
   "assets": [
     {"name": "grid_supply", "component": "Generator", "site_generator": false},
@@ -13,6 +13,8 @@
   "cases": [
     {"name": "eligible", "ppa": {}, "expected": null},
     {"name": "eligible with two on-site generators", "ppa": {"asset_ids": ["pv", "wind"]}, "expected": null},
+    {"name": "eligible when a Store shares the generator's name", "ppa": {}, "expected": null,
+     "extra_assets": [{"name": "pv", "component": "Store", "site_generator": false}]},
     {"name": "the buyer is the site, other case and spaces", "ppa": {"buyer": " SITE "}, "expected": null},
     {"name": "an indexed price is still eligible on dated snapshots",
      "ppa": {"indexation_pct_per_year": 2.0, "base_year": 2030}, "expected": null},
