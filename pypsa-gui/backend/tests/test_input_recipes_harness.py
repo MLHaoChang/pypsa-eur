@@ -200,11 +200,16 @@ def test_effect_execute_accepts_a_v1_contract(effect, monkeypatch):
         "before_sha256": V1[0],
     }
     monkeypatch.setattr(effects, "operation", lambda owner, oid: dict(existing))
-    out = effects.execute(effect.turn, "update_component", effect.args, lambda **a: {})
+    note = {"ctx": effect.ctx}  # the gate's note; this test is about the digest
+    out = effects.execute(
+        effect.turn, "update_component", effect.args, lambda **a: {}, gate_note=note
+    )
     assert out["_assurance"]["outcome"] == "completed"
     edit(effect.ctx)
     with pytest.raises(HTTPException):
-        effects.execute(effect.turn, "update_component", effect.args, lambda **a: {})
+        effects.execute(
+            effect.turn, "update_component", effect.args, lambda **a: {}, gate_note=note
+        )
     assert effect.saved[-1]["verification"] == "rejected_before_execution"
 
 

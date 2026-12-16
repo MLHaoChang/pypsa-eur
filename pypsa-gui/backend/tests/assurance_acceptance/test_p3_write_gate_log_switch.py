@@ -414,3 +414,55 @@ def test_over_the_cap_a_relied_step_reverts_the_unstaged_write_too(
     n = _net()
     assert n.generators.at["G1", "marginal_cost"] == cost
     assert n.buses.at["B1", "v_nom"] == v_nom  # A's extra edit went too
+
+
+# ── PR 2 follow-ups (GK B on PR 1) ──────────────────────────────────────────
+
+
+def test_a_switch_during_the_read_back_rolls_back_and_refuses(turn_cell, monkeypatch):
+    """The re-check runs just before the commit: a switch after the handler,
+    while the gate reads the diff, is refused too, not only reported."""
+    ctx = PyPSAService.get_active_context()
+    other = PyPSAService.build_context()
+    note = outcomes.note_write("bulk_update_components", UPDATE)
+    before = _fingerprint(ctx)
+    real = outcomes.read_write
+
+    def switching_read(n):
+        turn_cell[0] = other  # another thread of the turn switches projects
+        return real(n)
+
+    monkeypatch.setattr(outcomes, "read_write", switching_read)
+    change_log_service.clear()
+    with pytest.raises(write_gate.ProjectSwitched):
+        write_gate.wrap(
+            lambda: chat_tools.bulk_update_components(
+                "Generator", ["G1"], {"marginal_cost": 61.5}
+            ),
+            note,
+            dirty_before=False,
+        )()
+    assert note["gate"]["refused"] == "project_switched_mid_write"
+    assert _fingerprint(ctx) == before
+    assert change_log_service.get_all() == []  # the queued entry went back too
+
+
+def test_a_deferred_entry_is_stamped_at_its_commit(baseline):
+    """The timestamp is taken with the id, so History's times keep the ids'
+    order even when an entry logged meanwhile commits first."""
+    change_log_service.clear()
+    queued: list = []
+    token = write_gate._DEFERRED_DISK.set(queued)
+    try:
+        change_log_service.log(
+            "delete", "Load", "early", "logged first, committed last"
+        )
+    finally:
+        write_gate._DEFERRED_DISK.reset(token)
+    time.sleep(0.002)
+    change_log_service.log("delete", "Load", "late", "written at once")
+    time.sleep(0.002)
+    write_gate._run_deferred(queued)
+    entries = sorted(change_log_service.get_all(), key=lambda e: e["id"])
+    assert [e["name"] for e in entries] == ["late", "early"]
+    assert entries[0]["timestamp"] < entries[1]["timestamp"]

@@ -4199,6 +4199,27 @@ def _dispatch_real_tool_call(
                     undo_token=undo_token,
                     dirty_before=dirty_before,
                 )
+        # AA 49 item 1: a checked turn's `update_component` goes through the same
+        # gate; `effects.execute` reads its verdict. A note of its own, so the
+        # ordinary turn's `_outcome` projection (`write_note`) stays off.
+        checked_note = None
+        if (
+            effect_fresh
+            and not external
+            and session.assurance_turn is not None
+            and tool_name == "update_component"
+        ):
+            from harness import effects as _effects, write_gate
+
+            checked_note = _effects.note_for_gate(args or {})
+            if checked_note is not None and checked_note.get("ctx") is not None:
+                handler = write_gate.wrap(
+                    handler,
+                    checked_note,
+                    session=session,
+                    undo_token=undo_token,
+                    dirty_before=dirty_before,
+                )
         # Provenance-graph 15: keep (marked) or clear the run, as the HTTP middleware does. Outside the
         # row-write gate, so the gate diffs the handler's own write and a rolled-back call settles nothing.
         if effect_fresh and not external and _settles_dispatch(tool_name):
@@ -4208,7 +4229,7 @@ def _dispatch_real_tool_call(
                 handler,
                 tool_name in ("update_component", "bulk_update_components")
                 and (args or {}).get("component_class") in VALUE_EDIT_CLASSES,
-                gate_note=write_note,
+                gate_note=write_note or checked_note,
             )
         timeout_effect = tier in guards.EFFECT_TIERS and session.assurance_turn is None
 
@@ -4256,7 +4277,9 @@ def _dispatch_real_tool_call(
                 if checked_turn is not None and tool_name == "update_component":
                     from harness.effects import execute
 
-                    return execute(checked_turn, tool_name, args, handler)
+                    return execute(
+                        checked_turn, tool_name, args, handler, gate_note=checked_note
+                    )
                 from harness.experiment_execution import invoke
 
                 reviewed = contextlib.nullcontext()

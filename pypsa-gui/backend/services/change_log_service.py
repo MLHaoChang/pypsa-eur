@@ -104,13 +104,14 @@ def log(
     if _SUPPRESSED.get():
         return
     resolved_org = org_id if org_id is not None else _active_org_id()
-    timestamp = datetime.now(tz=timezone.utc).isoformat()
 
     def append() -> None:
         with _lock:
+            # Taken with the id, at the append (AA 49): a deferred entry is
+            # stamped at its commit, so History's times keep the ids' order.
             _entries.append(LogEntry(
                 id=next(_id_seq),
-                timestamp=timestamp,
+                timestamp=datetime.now(tz=timezone.utc).isoformat(),
                 action=action,
                 component_type=component_type,
                 name=name,

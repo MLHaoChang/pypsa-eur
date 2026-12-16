@@ -1,0 +1,1 @@
+* Fix(pypsa-gui): In a checked assistant turn, an edit to a component that also changes something the request did not name is now refused and undone, instead of being reported as uncertain while the change stays. The change history now shows entries in the order they were committed.
