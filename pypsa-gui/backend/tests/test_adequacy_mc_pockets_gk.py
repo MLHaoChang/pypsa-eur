@@ -340,6 +340,14 @@ def test_a_pocket_spec_refuses_a_bad_feeder_or_load(feeders, load):
             ),
         ),
         ((_pocket("a"), _pocket("a")), ()),
+        # GK A: one feeder in two pockets.
+        (
+            (
+                _pocket("a"),
+                dataclasses.replace(_pocket("c"), feeders=(("a_f", 0.1, 10.0),)),
+            ),
+            (),
+        ),
     ],
 )
 def test_the_inputs_refuse_pockets_that_do_not_fit_the_fleet(pockets, storage):

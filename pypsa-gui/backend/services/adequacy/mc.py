@@ -214,10 +214,16 @@ def _check_pockets(inputs) -> None:
     seen_p: set = set()
     seen_u: set = set()
     seen_s: set = set()
+    seen_f: set = set()
     for p in pockets:
         if p.name in seen_p:
             raise ValueError(f"pocket {p.name} appears twice")
         seen_p.add(p.name)
+        for f in p.feeders:
+            # GK A: one feeder cut-off path belongs to one pocket only.
+            if f[0] in seen_f:
+                raise ValueError(f"feeder {f[0]} is in two pockets")
+            seen_f.add(f[0])
         if np.asarray(p.load).size != H:
             raise ValueError(f"pocket {p.name}: load has "
                              f"{np.asarray(p.load).size} hours, expected {H}")
@@ -829,7 +835,8 @@ def _sample_capacity(units, H, draws, seed, *, exclude=frozenset(),  # noqa: N80
         q = float(u.q)
         included = i not in exclude
         event = member_of.get(i)
-        mine = [k for k, g in enumerate(groups) if i in g] if included else []
+        # Read only under ``included`` below: an excluded unit adds nothing.
+        mine = [k for k, g in enumerate(groups) if i in g]
         if q <= 0.0 and event is None:
             # Deterministically up; children[i] is never advanced (see above).
             if included:
