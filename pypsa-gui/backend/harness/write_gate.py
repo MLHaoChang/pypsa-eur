@@ -27,8 +27,16 @@ is dropped only when this call pushed it, by identity (`undo_service.discard`).
 
 A delete's disk half (its site footprint and 3D placement,
 `network_crud.purge_component_side_data`) is deferred to the commit through
-`defer_disk`, so a rollback leaves the disk untouched. Not undone: the change
-log's entry.
+`defer_disk`, so a rollback leaves the disk untouched. The change log's entry
+waits for the commit the same way (`defer_log`, AA 49), so a rolled-back call
+leaves no "Deleted X" behind.
+
+For the handler's run the gate pins the active context to its own (a fresh
+turn cell on its thread), so every `get_network()` in the handler resolves to
+the context it locked and backed up, even if another thread of the turn
+switches projects meanwhile. Before the commit it re-checks the active
+context: a switch during the handler rolls the write back and refuses
+(`project_switched_mid_write`), as a switch before the gate does (AA 49).
 """
 
 from __future__ import annotations
@@ -76,6 +84,33 @@ def defer_disk(fn, *args) -> bool:
         return False
     queued.append((fn, args))
     return True
+
+
+def defer_log(append) -> bool:
+    """Queue a change-log `append()` for the staged write's commit (AA 49).
+    False when no staged write runs on this context: the caller appends now.
+    Unlike `defer_disk` a thread hop is not refused: the audit log must never
+    break a mutation, so off the gate's thread the entry is written at once."""
+    queued = _DEFERRED_DISK.get()
+    if queued is None:
+        return False
+    queued.append((append, ()))
+    return True
+
+
+def _pinned(ctx):
+    """Pin the active context to `ctx` on this thread (AA 49 item 3): a fresh
+    turn cell, so a switch another thread makes to the shared cell is not
+    seen by the handler. Returns the token for `_unpin`."""
+    from services.pypsa_service import PyPSAService
+
+    return PyPSAService._turn_cell.set([ctx])
+
+
+def _unpin(token) -> None:
+    from services.pypsa_service import PyPSAService
+
+    PyPSAService._turn_cell.reset(token)
 
 
 def _refuse_a_thread_hop() -> None:
@@ -188,10 +223,21 @@ def _drop_undo_step(ctx, session, token) -> None:
         return
     from services import undo_service
 
-    if undo_service.discard(token, ctx.undo) and session is not None:
-        session._undo_snapshotted = [
-            done for done in session._undo_snapshotted if done is not ctx.undo
-        ]
+    if session is None:
+        undo_service.discard(token, ctx.undo)
+        return
+    stack = ctx.undo
+    # Under the session's undo lock, so the dispatch thread's check-and-mark
+    # (`loop._snapshot_for_turn_undo`) sees either the step or its absence
+    # (AA 49 item 5). A later call that skipped its push for this step keeps
+    # it: the step still restores the state before that call.
+    with session._undo_lock:
+        if any(stack is r for r in session._undo_relied):
+            return
+        if undo_service.discard(token, stack):
+            session._undo_snapshotted[:] = [
+                done for done in session._undo_snapshotted if done is not stack
+            ]
 
 
 def wrap(handler, note: dict, *, session=None, undo_token=None, dirty_before=None):
@@ -234,9 +280,14 @@ def run(handler, note, args, kwargs, session, undo_token, dirty_before):
                 raise
             gate["staged"] = saved is not None
             if saved is None:
-                return handler(*args, **kwargs)
+                pin = _pinned(ctx)
+                try:
+                    return handler(*args, **kwargs)
+                finally:
+                    _unpin(pin)
             queued: list = []
             token = _DEFERRED_DISK.set(queued)
+            pin = _pinned(ctx)
             try:
                 result = handler(*args, **kwargs)
             except BaseException:
@@ -244,7 +295,14 @@ def run(handler, note, args, kwargs, session, undo_token, dirty_before):
                 gate["rolled_back_on_raise"] = True
                 raise
             finally:
+                _unpin(pin)
                 _DEFERRED_DISK.reset(token)
+            if PyPSAService.get_active_context() is not ctx:
+                # Switched during the handler: its writes landed on `ctx` (the
+                # pin), and they go back, with the queued log and disk steps.
+                _roll_back(ctx, saved, note, session, undo_token, dirty_before)
+                gate["refused"] = "project_switched_mid_write"
+                raise ProjectSwitched()
             try:
                 extra = outcomes.extra_paths(note, before, outcomes.read_write(note))
             except BaseException:

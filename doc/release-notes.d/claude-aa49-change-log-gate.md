@@ -1,0 +1,1 @@
+* Fix(pypsa-gui): A chat edit that is rolled back no longer leaves a "Deleted X" entry in the History tab, a project switch while the assistant edits can no longer land the edit in the other project, and a rolled-back edit no longer drops the undo step a later edit in the same turn relies on.

@@ -246,6 +246,14 @@ class ChatSession:
     # swap (undo, clustering), so it identifies "this project's stack" where a
     # name would not. Emptied at the start and end of every turn.
     _undo_snapshotted: list = field(default_factory=list)
+    # AA 49 item 5: the stacks a later call of this turn skipped its own push
+    # for, because the step above was already there. The write gate keeps a
+    # rolled-back call's step when a later call relies on it (dropping it
+    # would leave that call's edit with no undo step). `_undo_lock` guards
+    # both lists across the dispatch thread and the gate's worker; it is
+    # never held while anything else is awaited.
+    _undo_relied: list = field(default_factory=list)
+    _undo_lock: threading.Lock = field(default_factory=threading.Lock)
     # W-3 (ADR-0001) — whether the provider has EVER reported usage for this
     # session. `stream_options.include_usage` is a request, not a guarantee:
     # an OpenAI-compatible endpoint that omits the usage chunk leaves
