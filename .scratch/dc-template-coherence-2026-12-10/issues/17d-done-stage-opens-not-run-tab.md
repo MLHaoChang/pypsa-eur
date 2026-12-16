@@ -17,8 +17,14 @@ On a fork whose chain says Reliability and Capacity planning are Done, their lin
 
 ## Acceptance criteria
 
-- [ ] Decide the rule with UX and the owner (ask as options through the coordinator).
+- [x] Decide the rule with UX and the owner (ask as options through the coordinator). Decided: 17D-COPY-1.
 - [ ] A Done stage and the view it opens never contradict each other.
+
+## Owner decisions
+
+| ID | Date | Decision |
+|---|---|---|
+| 17D-COPY-1 | 2026-12-16 | Link a Done stage only when this project's tab holds the result; otherwise show a muted line instead of the link: "Ran 2026-12-10, in the project this one was copied from" (the stage's own run date). Stepper only: do not copy results, do not load the parent's run, do not reset the chain on copy. |
 
 ## Likely files
 
