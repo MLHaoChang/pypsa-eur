@@ -347,8 +347,7 @@ _MW = _Sidecar(
 )
 
 
-def _unreadable(why: str, spec: _Sidecar | None = None) -> RamInputError:
-    spec = spec or _CC
+def _unreadable(why: str, spec: _Sidecar) -> RamInputError:
     return RamInputError(
         spec.unreadable,
         f"The saved {spec.noun} cannot be read ({why}). Replace them to go on.",
@@ -504,8 +503,7 @@ def _write_failure_words(exc: OSError) -> str:
     return "the disk or the project folder refused the write"
 
 
-def _changed(current, spec: _Sidecar | None = None) -> RamInputError:
-    spec = spec or _CC
+def _changed(current, spec: _Sidecar) -> RamInputError:
     return RamInputError(
         spec.version_changed,
         f"The {spec.noun} changed since you opened them. Reload and try again.",

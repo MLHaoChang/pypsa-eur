@@ -957,3 +957,47 @@ def test_a_template_build_carries_no_windows(tmp_path):
         out.mkdir()
         T.write_sidecars(out, tid)
         assert not (out / R.MW_FILE).exists(), tid
+
+
+def test_the_standby_and_placement_refusals_carry_their_kinds():
+    """GK A (55) E1/M7: every MaintenanceError branch answers with its own
+    literal kind (the messages are pinned in test_adequacy_maintenance)."""
+    from services.adequacy import rbd
+    from tests.test_adequacy_maintenance import MTTR, Q, C
+
+    def kind(fn):
+        with pytest.raises(M.MaintenanceError) as e:
+            fn()
+        return e.value.kind
+
+    sb = rbd.Series("s", (rbd.Standby("sb", C("A", Q, MTTR), C("B", Q, MTTR)),))
+    beside = rbd.Parallel(
+        "p", (C("X", Q, MTTR), rbd.Standby("sb", C("A", Q, MTTR), C("B", Q, MTTR)))
+    )
+    pair = rbd.Parallel("p", (C("A", Q, MTTR), C("B", Q, MTTR)))
+    stress = np.ones(10)
+    cases = {
+        "mw_component_refused": lambda: M.calendar_availability(
+            sb, {"A": [(0, 5)]}, support={}
+        ),
+        "mw_redundant_standby": lambda: M.calendar_availability(
+            beside, {"X": [(0, 5)]}, support={}
+        ),
+        "mw_stress_invalid": lambda: M.place_maintenance(pair, {"A": 2}, np.array([])),
+        "mw_step_invalid": lambda: M.place_maintenance(
+            pair, {"A": 2}, stress, step_h=0
+        ),
+        "mw_duration_invalid": lambda: M.place_maintenance(pair, {"A": 11}, stress),
+        "mw_placement_impossible": lambda: M.place_maintenance(
+            pair, {"A": 6, "B": 6}, stress
+        ),
+    }
+    assert {k: kind(fn) for k, fn in cases.items()} == {k: k for k in cases}
+    assert (
+        kind(lambda: M.place_maintenance(sb, {"A": 2}, stress))
+        == "mw_component_refused"
+    )
+    assert (
+        kind(lambda: M.place_maintenance(pair, {"Z": 2}, stress))
+        == "mw_component_not_in_diagram"
+    )
