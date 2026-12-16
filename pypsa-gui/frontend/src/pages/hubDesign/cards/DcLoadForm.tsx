@@ -9,7 +9,7 @@ import { useUIStore } from '../../../store/uiStore'
 import { dcLoadRefusal, type TemplateCreate } from '../../../hooks/useCreateFromTemplate'
 import {
   DC_DEFAULTS, 
-  derivedMw, computeMismatch, racksMw, racksMismatch, itWord, dcFieldOf, dcLoadBody, DC_TEMPLATE_FIELDS, emptyAmbient, dcRefusalText, initialDcDraft, validateDc,
+  racksMw, racksMismatch, itWord, dcFieldOf, dcLoadBody, DC_TEMPLATE_FIELDS, emptyAmbient, dcRefusalText, initialDcDraft, validateDc,
   type DcDraft, type DcField,
 } from '../dcLoadForm'
 import { emptyLocation, locationOf, validateLocation, writeCreatedLocation, type LocationDraft } from '../siteLocation'
@@ -34,7 +34,6 @@ export function DcLoadForm({ templateId, templateName, create, disabledReason, o
   const staged = templateId === 'eh_datacenter_staged'
   const [draft, setDraft] = useState<DcDraft>(() => initialDcDraft(staged))
   const [server, setServer] = useState<{ field: DcField | null; text: string } | null>(null)
-  const [computeOpen, setComputeOpen] = useState(false)
   const [racksOpen, setRacksOpen] = useState(false)
   const [layoutOpen, setLayoutOpen] = useState(false)
   // Guided shows the class table's ratings only; Expert adds LV kV and impedance (UX (49) S4 3).
@@ -70,7 +69,6 @@ export function DcLoadForm({ templateId, templateName, create, disabledReason, o
     ? <p role="status" data-testid={`dc-form-error-${f}`} className="text-[11px] text-danger">{errors[f]}</p> : null
   const typedMw = (i: number) => staged ? DC_DEFAULTS.phases[i].mw : Number(draft.it_load)
   const phaseName = (i: number) => staged ? `${DC_DEFAULTS.phases[i].year}` : `${DC_DEFAULTS.singleYear}`
-  const setCount = (i: number, v: string) => set('compute', { ...draft.compute, counts: draft.compute.counts.map((c, j) => j === i ? v : c) })
   const setRack = (i: number, k: keyof DcDraft['racks'][number], v: string) =>
     set('racks', draft.racks.map((r, j) => j === i ? { ...r, [k]: v } : r))
   // The layout is sized on the build-out IT load (owner C5): the largest phase.
@@ -95,40 +93,6 @@ export function DcLoadForm({ templateId, templateName, create, disabledReason, o
       </p>
 
 
-      <details className="text-[11px]" data-testid="dc-form-compute" open={computeOpen || !!errors.compute || undefined}
-        onToggle={e => setComputeOpen(e.currentTarget.open)}>
-        <summary className="cursor-pointer list-none text-muted [&::-webkit-details-marker]:hidden">{computeOpen || errors.compute ? '▾' : '▸'} Derive IT from compute (optional)</summary>
-        <div className="mt-1 flex flex-col gap-1">
-          <p className="text-muted">The {itWord(staged).noun} IT load always wins. Compute is shown beside it and changes nothing in the model.</p>
-          <div className="flex flex-wrap gap-3">
-            <label className="flex flex-col gap-1 font-semibold text-text">kW per accelerator (host share included)
-              <input data-testid="dc-form-compute-kw" type="number" step="any" className={`${INPUT} w-24`}
-                value={draft.compute.kw} onChange={e => set('compute', { ...draft.compute, kw: e.target.value })} />
-            </label>
-            <label className="flex flex-col gap-1 font-semibold text-text">Utilisation (0 to 1)
-              <input data-testid="dc-form-compute-util" type="number" step="any" className={`${INPUT} w-24`}
-                value={draft.compute.util} onChange={e => set('compute', { ...draft.compute, util: e.target.value })} />
-            </label>
-          </div>
-          {draft.compute.counts.map((c, i) => {
-            const derived = derivedMw(draft.compute, i)
-            const mismatch = computeMismatch(derived, typedMw(i), staged)
-            return (
-              <div key={i} data-testid={`dc-form-compute-phase-${i}`} className="flex flex-wrap items-center gap-2">
-                <label className="flex items-center gap-1.5 font-semibold text-text">Accelerators from {phaseName(i)}
-                  <input data-testid={`dc-form-compute-count-${i}`} type="number" step="any" className={`${INPUT} w-28`}
-                    value={c} onChange={e => setCount(i, e.target.value)} />
-                </label>
-                <span data-testid={`dc-form-compute-derived-${i}`} className="text-muted">
-                  derived {Number.isFinite(derived) ? derived.toFixed(1) : '–'} MW IT · {itWord(staged).noun} {typedMw(i).toFixed(1)} MW IT ({itWord(staged).wins})
-                </span>
-                {mismatch && <span data-testid={`dc-form-compute-mismatch-${i}`} className="text-warn">{mismatch}</span>}
-              </div>
-            )
-          })}
-          {note('compute')}
-        </div>
-      </details>
 
       <details className="text-[11px]" data-testid="dc-form-racks" open={racksOpen || !!errors.racks || undefined}
         onToggle={e => setRacksOpen(e.currentTarget.open)}>

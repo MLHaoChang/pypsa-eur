@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  UTILISATION_OPTIONS, MIX_FIELDS, MIX_DEFAULTS, computeMismatch, derivedMw, dcLoadBody, dcFieldOf,
+  UTILISATION_OPTIONS, MIX_FIELDS, MIX_DEFAULTS, dcLoadBody, dcFieldOf,
   initialDcDraft, validateDc, emptyAmbient,
 } from './dcLoadForm'
 
@@ -33,27 +33,5 @@ describe('workload select', () => {
   })
   it('maps backend refusals to the field', () => {
     expect(dcFieldOf('dc_load.workload_mix.peak_hour')).toBe('workload')
-    expect(dcFieldOf('dc_load.compute.accelerator_counts')).toBe('compute')
-  })
-})
-
-describe('compute block', () => {
-  it('derives MW and stays off the body until used', () => {
-    expect(body().compute).toBeUndefined()
-    const d = initialDcDraft()
-    d.compute = { counts: ['10000'], kw: '1.5', util: '0.8' }
-    expect(derivedMw(d.compute, 0)).toBeCloseTo(12)
-    expect(body(d).compute).toEqual({ kw_per_accelerator: 1.5, utilisation: 0.8, accelerator_counts: [10000] })
-  })
-  it('a half-filled block is refused, opening with its label', () => {
-    const d = initialDcDraft()
-    d.compute = { counts: [''], kw: '1.5', util: '' }
-    expect(validateDc(d, 'eh_datacenter').compute).toMatch(/^Compute: .*Or clear all compute fields\.$/)
-  })
-  it('notes a mismatch only above 10 %, naming both figures', () => {
-    expect(computeMismatch(11, 10)).toBeNull()
-    expect(computeMismatch(11.01, 10)).toBe('Compute gives 11.0 MW. The typed IT load is 10.0 MW and is the one used.')
-    expect(computeMismatch(11.01, 10, true)).toMatch(/The planned IT load is 10\.0 MW/)
-    expect(computeMismatch(NaN, 10)).toBeNull()
   })
 })

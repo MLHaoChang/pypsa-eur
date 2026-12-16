@@ -10,10 +10,10 @@ import { createLayoutBody, duCountError } from './dcLayout'
 export type DcTemplateId = 'eh_datacenter' | 'eh_datacenter_staged'
 export const DC_TEMPLATES: readonly string[] = ['eh_datacenter', 'eh_datacenter_staged']
 
-export type DcField = 'it_load' | 'pue' | 'backup' | 'architecture' | 'workload' | 'compute' | 'racks' | 'layout'
+export type DcField = 'it_load' | 'pue' | 'backup' | 'architecture' | 'workload' | 'racks' | 'layout'
 export const DC_FIELD_LABEL: Record<DcField, string> = {
   it_load: 'IT load', pue: 'PUE at design', backup: BACKUP_MODE_FIELD, architecture: ARCH_FIELD,
-  workload: 'Workload', compute: 'Compute', racks: 'Halls, PDUs and racks', layout: 'Campus layout',
+  workload: 'Workload', racks: 'Halls, PDUs and racks', layout: 'Campus layout',
 }
 export const DC_ARCH_OPTIONS = Object.entries(ARCH_LABEL) as [DcArchitecture, string][]
 export const DC_BACKUP_OPTIONS = Object.entries(MODE_LABEL) as [DcBackupMode, string][]
@@ -64,21 +64,8 @@ export const MIX_SPEC_KEY: Record<MixKey, string> = {
 export const MIX_DEFAULTS: Record<MixKey, string> = { trough: '0.4', peak: '0.85', peakHour: '20', training: '0.5', flat: '0.8' }
 export const MISMATCH_NOTE_ABOVE = 0.1
 
-export interface ComputeDraft { counts: string[]; kw: string; util: string }
-export const emptyCompute = (staged: boolean): ComputeDraft => ({ counts: staged ? ['', '', ''] : [''], kw: '', util: '' })
-const computeUsed = (c: ComputeDraft) => c.kw.trim() !== '' || c.util.trim() !== '' || c.counts.some(x => x.trim() !== '')
-/** IT MW from accelerators × kW each (host included) × utilisation; NaN until the three are numbers. */
-export const derivedMw = (c: ComputeDraft, i: number) => {
-  const n = asNumber(c.counts[i] ?? ''), kw = asNumber(c.kw), u = asNumber(c.util)
-  return n * kw * u / 1000
-}
 /** What the IT load is called beside the derived figure: typed on the single-year form, the build plan's on the staged one. */
 export const itWord = (staged: boolean) => (staged ? { noun: 'planned', wins: 'plan wins' } : { noun: 'typed', wins: 'typed wins' })
-/** The mismatch note (muted, not an error), two plain sentences naming both figures; null within 10 %. */
-export function computeMismatch(derived: number, typed: number, staged = false): string | null {
-  if (!(Number.isFinite(derived) && typed > 0) || Math.abs(derived - typed) / typed <= MISMATCH_NOTE_ABOVE) return null
-  return `Compute gives ${derived.toFixed(1)} MW. The ${itWord(staged).noun} IT load is ${typed.toFixed(1)} MW and is the one used.`
-}
 
 /** DC 05b: per phase, halls × PDUs per hall × racks per PDU × kW per rack . */
 export interface RackDraft { halls: string; pdus: string; racks: string; kw: string }
@@ -101,7 +88,7 @@ export const DC_TEMPLATE_FIELDS: DcTemplateField[] = ['it_load', 'pue', 'backup'
 
 export interface DcDraft {
   it_load: string; pue: string; backup: DcBackupMode; architecture: DcArchitecture
-  utilisation: DcUtilisation; mix: Record<MixKey, string>; compute: ComputeDraft; racks: RackDraft[]
+  utilisation: DcUtilisation; mix: Record<MixKey, string>; racks: RackDraft[]
   /** DC 14: the campus as deployment units; off by default (D7). A blank N is derived. */
   layout: { on: boolean; du: string }
   /** The template fields the user changed: only these go in the create body, so
@@ -109,7 +96,7 @@ export interface DcDraft {
   touched?: Partial<Record<DcTemplateField, true>>
 }
 export const initialDcDraft = (staged = false): DcDraft => ({
-  utilisation: 'ai_training', mix: { ...MIX_DEFAULTS }, compute: emptyCompute(staged), racks: emptyRacks(staged),
+  utilisation: 'ai_training', mix: { ...MIX_DEFAULTS }, racks: emptyRacks(staged),
   layout: { on: false, du: '' },
   it_load: String(DC_DEFAULTS.itLoadMw), pue: String(DC_DEFAULTS.pue),
   backup: DC_DEFAULTS.backup, architecture: DC_DEFAULTS.architecture,
@@ -171,11 +158,6 @@ export function validateDc(d: DcDraft, templateId: string): Partial<Record<DcFie
   if (d.utilisation === 'inference' || d.utilisation === 'mixed') {
     if (asNumber(d.mix.trough) > asNumber(d.mix.peak)) e.workload = `${DC_FIELD_LABEL.workload}: the lowest load must not exceed the highest.`
   }
-  if (computeUsed(d.compute)) {
-    const bad = d.compute.counts.some(c => !(asNumber(c) > 0)) || !(asNumber(d.compute.kw) > 0)
-      || !(asNumber(d.compute.util) > 0 && asNumber(d.compute.util) <= 1)
-    if (bad) e.compute = `${DC_FIELD_LABEL.compute}: give every accelerator count and the kW above 0. Give a utilisation above 0, up to 1. Or clear all compute fields.`
-  }
   if (d.racks.some(rackUsed)) {
     if (d.racks.some(r => rackUsed(r) && !(isCount(r.halls) && isCount(r.pdus) && isCount(r.racks)))
       || d.racks.some(r => r.kw.trim() !== '' && !(asNumber(r.kw) > 0))) {
@@ -211,10 +193,6 @@ export function dcLoadBody(
     // Only the chosen kind's inputs: an inference spec stores no flat share.
     dc.workload_mix = Object.fromEntries(MIX_FIELDS[d.utilisation].map(([k]) => [MIX_SPEC_KEY[k], Number(d.mix[k])]))
   }
-  if (computeUsed(d.compute)) {
-    dc.compute = { kw_per_accelerator: Number(d.compute.kw), utilisation: Number(d.compute.util),
-      accelerator_counts: d.compute.counts.map(Number) }
-  }
   if (d.racks.some(rackUsed)) {
     dc.racks = d.racks.map(r => !rackUsed(r) ? null : {
       halls: Number(r.halls), pdus_per_hall: Number(r.pdus), racks_per_pdu: Number(r.racks),
@@ -237,7 +215,6 @@ export function dcFieldOf(key: string): DcField | null {
   if (key.startsWith('dc_load.backup')) return 'backup'
   if (key === 'dc_load.architecture') return 'architecture'
   if (key.startsWith('dc_load.utilisation') || key.startsWith('dc_load.workload_mix')) return 'workload'
-  if (key.startsWith('dc_load.compute')) return 'compute'
   if (key.startsWith('dc_load.racks')) return 'racks'
   if (key.startsWith('dc_load.layout')) return 'layout'
   return null
