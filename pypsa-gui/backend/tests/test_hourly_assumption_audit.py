@@ -32,6 +32,9 @@ ALLOWED: dict[str, tuple[int, str]] = {
                            "the docstrings naming the hour-year convention — a unit"),
     "adequacy/ram.py": (2, "docstrings: planned downtime (Ac − Ao)·8760 and Ao with PM/8760, "
                            "hours per year — a unit"),
+    "adequacy/ram_inputs.py": (2, "DC 72: YEAR_H = 8760, the maintenance-window year (hours "
+                                  "per year, a unit); hour_of_year's 1 h step REFUSES a "
+                                  "non-hourly horizon (mw_horizon_not_hourly), never reads one"),
     "study_chain/availability.py": (1, "docstring: LOLE = (1 − A)·8760 h/yr — a unit"),
     "adequacy/eh_study.py": (1, "modelled hours = nyears × 8760 (nyears is Σ weights / 8760, "
                                 "weights in hours) — a unit"),
@@ -213,6 +216,7 @@ def test_the_inventory_is_pinned():
     # DC chain 07: solver/load_smoothing.py (1), adjacent one-hour high-res windows.
     # DC chain 41: study_chain/data_request.py (2), the h and h/yr range [0, 8760] in the request sheets.
     # AA 42 2b: harness/pending_readback.py (1), the year-hours lower bound on a generated artifact.
-    assert sum(c for c, _ in ALLOWED.values()) == 115
-    assert len(ALLOWED) == 62
+    # DC 72 2a: adequacy/ram_inputs.py (2), the window year and the hourly-horizon refusal.
+    assert sum(c for c, _ in ALLOWED.values()) == 117
+    assert len(ALLOWED) == 63
     assert all(reason for _, reason in ALLOWED.values())
