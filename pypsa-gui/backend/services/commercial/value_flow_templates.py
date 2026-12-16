@@ -213,16 +213,22 @@ def _single_owner(commercial: CommercialConfig, site: _Site) -> TemplateResult:
         "asset_owners": _owned(site.assets, me)}), notes=notes)
 
 
+def _btm_ppas(commercial: CommercialConfig) -> list:
+    """The saved PPAs the site buys behind the meter from another party."""
+    me = commercial.site_party
+    return [c for c in commercial.contracts if c.type == "ppa"
+            and c.kind in ("as_consumed_btm", "pay_as_produced")
+            and same_party(c.buyer, me) and not same_party(c.seller, me)]
+
+
 def _site_ppa(commercial: CommercialConfig, site: _Site, name: str, default_seller: str,
-              notes: list[str], drafts: list[dict]) -> tuple[str, list[str], bool]:
+              notes: list[str], drafts: list[dict], skip=()) -> tuple[str, list[str], bool]:
     """The seller of the site's behind-the-meter PPA and the site-side
     generators it covers, and whether a saved one was found: the first saved
     one the site buys, else a draft with no price over every site-side
-    generator (none drafted without one)."""
+    generator not in `skip` (none drafted without one)."""
     me = commercial.site_party
-    eligible = [c for c in commercial.contracts if c.type == "ppa"
-                and c.kind in ("as_consumed_btm", "pay_as_produced")
-                and same_party(c.buyer, me) and not same_party(c.seller, me)]
+    eligible = _btm_ppas(commercial)
     if len(eligible) > 1:
         notes.append("several_btm_ppas_first_used:" + ",".join(c.id for c in eligible))
     ppa = eligible[0] if eligible else None
@@ -242,7 +248,7 @@ def _site_ppa(commercial: CommercialConfig, site: _Site, name: str, default_sell
             "template_conflicting_ppa",
             "a PPA not bought by the site already covers the site's generation; "
             f"{name} would draft a second one on the same assets")
-    assets = list(site.generators)
+    assets = [g for g in site.generators if g not in skip]
     if assets:
         cid = _free_id(commercial, "ppa_draft")
         drafts.append({"type": "ppa", "id": cid, "kind": "as_consumed_btm", "price": None,
@@ -381,12 +387,19 @@ def _free_party(taken: list[str], base: str) -> str:
     return pid
 
 
+def _named_parties(commercial: CommercialConfig) -> list[str]:
+    """The site party and every party a saved contract names: a party a
+    template adds takes an id none of them has."""
+    return [commercial.site_party] + [
+        p for c in commercial.contracts for _r, p in P._contract_parties(c) if p]
+
+
 def _data_centre(commercial: CommercialConfig, site: _Site) -> TemplateResult:
     """K6-PARTIES-1: the operator (the site party) owns every site-side asset;
     the IT tenant pays it the whole import bill as pass-through power (a
     `bill` split; connection fees and export revenue stay with the operator)."""
     me = commercial.site_party
-    tenant = _free_party([me], "it_tenant")
+    tenant = _free_party(_named_parties(commercial), "it_tenant")
     notes = ["it_tenant_pays_bill_pass_through"]
     if not site.assets:
         notes.append("no_site_side_assets")
@@ -408,12 +421,13 @@ def _c_and_i(commercial: CommercialConfig, site: _Site) -> TemplateResult:
     if not site.generators and not any(c == "StorageUnit" for c, _a in site.storage):
         raise TemplateRefused("template_needs_site_generation_or_storage",
                               "c_and_i needs a site-side generator or battery for the ESCO")
+    ppas = _btm_ppas(commercial)
     services = [c for c in commercial.contracts if c.type == "eaas"
                 and same_party(c.customer, me) and not same_party(c.provider, me)]
-    default = services[0].provider if services else _free_party([me], "esco")
-    esco, ppa_assets, found = _site_ppa(commercial, site, "c_and_i", default, notes, drafts)
-    owned = {("Generator", a) for a in ppa_assets}
+    esco = ppas[0].seller if ppas else services[0].provider if services else \
+        _free_party(_named_parties(commercial), "esco")
     by_name = {name: (c, name) for c, name in site.assets}
+    owned: set[tuple[str, str]] = set()
     under_service: set[str] = set()
     for c in services:
         under_service |= set(c.asset_ids)
@@ -426,6 +440,9 @@ def _c_and_i(commercial: CommercialConfig, site: _Site) -> TemplateResult:
             # A leased asset is the lessor's business, never drafted onto the ESCO.
             under_service |= set(c.asset_ids)
             notes.append(f"lease_of_another_party_site_keeps:{c.id}:{c.lessor}")
+    esco, ppa_assets, found = _site_ppa(commercial, site, "c_and_i", esco, notes, drafts,
+                                        skip=under_service)
+    owned |= {("Generator", a) for a in ppa_assets}
     batteries = [a for c, a in site.storage if c == "StorageUnit" and a not in under_service]
     if batteries:
         cid = _free_id(commercial, "eaas_draft")

@@ -21,8 +21,8 @@ export const TEMPLATE_WORDS: Record<TemplateName, string> = {
   landlord_tenant: 'Landlord and tenant',
   dso_developer: 'DSO and developer',
   energy_hub: 'Energy hub',
-  data_centre: 'Data centre: operator and IT tenant',
-  c_and_i: 'Commercial and industrial: occupier and energy service company',
+  data_centre: 'Data centre: the site and an IT tenant',
+  c_and_i: 'Commercial and industrial: the site and an energy service company',
 }
 
 /** The picker's groups: ownership structures, then sector templates (K6). */

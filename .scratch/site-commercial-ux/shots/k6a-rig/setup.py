@@ -24,15 +24,26 @@ from fastapi.testclient import TestClient  # noqa: E402
 from main import app  # noqa: E402
 from tests.fixtures.investment_case.edge_15min import build_edge_15min  # noqa: E402
 
-TARIFF = {"id": "t", "name": "Business tariff", "jurisdiction": "DE",
-          "valid_from": "2029-01-01",
-          "items": [{"id": "energy", "kind": "energy", "unit": "per_kwh",
-                     "periods": [{"name": "all", "rate": 0.2}]}]}
+TARIFF = {
+    "id": "t",
+    "name": "Business tariff",
+    "jurisdiction": "DE",
+    "valid_from": "2029-01-01",
+    "items": [
+        {
+            "id": "energy",
+            "kind": "energy",
+            "unit": "per_kwh",
+            "periods": [{"name": "all", "rate": 0.2}],
+        }
+    ],
+}
 
 
 def ok(resp, code=200):
     assert resp.status_code == code, (
-        f"{resp.request.method} {resp.request.url}: {resp.status_code} {resp.text[:500]}")
+        f"{resp.request.method} {resp.request.url}: {resp.status_code} {resp.text[:500]}"
+    )
     return resp
 
 
@@ -47,10 +58,24 @@ with TestClient(app) as c:
         nc = Path(tmp) / "edge.nc"
         build_edge_15min().export_to_netcdf(str(nc))
         data = nc.read_bytes()
-    ok(c.post("/api/io/import/netcdf",
-              files={"file": ("edge.nc", io.BytesIO(data), "application/x-netcdf")}))
+    ok(
+        c.post(
+            "/api/io/import/netcdf",
+            files={"file": ("edge.nc", io.BytesIO(data), "application/x-netcdf")},
+        )
+    )
     ok(c.post("/api/projects/Edge Site", params={"force": True, "rebind": True}))
-    ok(c.put("/api/simulation/solver_config", json={"commercial": {
-        "poc_link": "import", "site_party": "site", "import_tariff": TARIFF}}))
+    ok(
+        c.put(
+            "/api/simulation/solver_config",
+            json={
+                "commercial": {
+                    "poc_link": "import",
+                    "site_party": "site",
+                    "import_tariff": TARIFF,
+                }
+            },
+        )
+    )
     ok(c.post("/api/projects/Edge Site", params={"force": True}))
     print("seeded Edge Site")

@@ -81,8 +81,8 @@ try {
   // C&I: the PPA price and the battery service fee are needed before it is used.
   dialog = await build('c_and_i', 'ci')
   await shot(`k6a-c-and-i-needs-a-price-${THEME}.png`, dialog)
-  await dialog.getByLabel('price').fill('60')
-  await dialog.getByLabel('fee eur per year').fill('30000')
+  await dialog.getByLabel('Price (EUR/MWh)').fill('60')
+  await dialog.getByLabel('Service fee (EUR/yr)').fill('30000')
   await p.waitForTimeout(300)
   await dialog.getByRole('button', { name: 'Save contracts and use' }).click()
   await dialog.waitFor({ state: 'hidden', timeout: 15000 })

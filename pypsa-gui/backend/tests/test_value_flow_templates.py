@@ -503,6 +503,43 @@ def test_c_and_i_never_drafts_over_a_battery_the_site_leases():
     assert "lease_of_another_party_site_keeps:lease1:Leasing GmbH" in r.notes
 
 
+def test_c_and_i_never_drafts_a_generator_another_party_leases_or_serves():
+    """Spec review (K6a): a lease or another party's EaaS may name a
+    generator; the ESCO's PPA draft leaves it with the site."""
+    n = build_edge_15min()
+    n.add("Generator", "chp", bus="site", carrier="solar", p_nom=2.0)
+    n.add("Generator", "wind", bus="site", carrier="solar", p_nom=2.0)
+    lease = {**LEASE, "asset_ids": ["chp"]}
+    served = {**EAAS, "asset_ids": ["wind"]}
+    r = _build("c_and_i", n, _commercial(contracts=[lease, served]))
+    esco = r.config.participants[1].id
+    assert esco == "BatteryCo"                       # the site's battery-service provider
+    r = _build("c_and_i", n, _commercial(contracts=[lease]))
+    (ppa, eaas) = r.draft_contracts
+    assert ppa["asset_ids"] == ["pv", "wind"] and eaas["asset_ids"] == ["bess"]
+    assert _owners(r)["chp"] == "site" and _owners(r)["wind"] == "esco"
+    other = {**served, "provider": "WindCo"}
+    ppa_sun = {**PPA, "kind": "as_consumed_btm", "seller": "SunCo", "asset_ids": ["pv"]}
+    r = _build("c_and_i", n, _commercial(contracts=[ppa_sun, lease, other]))
+    assert _owners(r) == {"pv": "SunCo", "bess": "SunCo", "chp": "site", "wind": "site",
+                          "import": "site", "poc_site": "site"}
+    assert [d["asset_ids"] for d in r.draft_contracts] == [["bess"]]
+
+
+def test_a_new_party_id_never_takes_a_name_a_contract_already_uses():
+    """GK B (K6a plan) #7: a lessor called "esco" stays the lessor; the ESCO
+    is esco_2, and its battery draft leaves the leased battery alone."""
+    lease = {**LEASE, "lessor": "esco"}
+    r = _build("c_and_i", build_edge_15min(), _commercial(contracts=[lease]))
+    assert [p.id for p in r.config.participants] == ["site", "esco_2"]
+    assert _owners(r)["bess"] == "site"
+    assert [d["type"] for d in r.draft_contracts] == ["ppa"]
+    assert r.draft_contracts[0]["seller"] == "esco_2"
+    tenant_lease = {**LEASE, "lessor": "IT_tenant"}
+    r = _build("data_centre", build_edge_15min(), _commercial(contracts=[tenant_lease]))
+    assert [p.id for p in r.config.participants] == ["site", "it_tenant_2"]
+
+
 def test_c_and_i_leaves_a_store_with_the_site():
     n = build_edge_15min()
     n.add("Bus", "heat", carrier="AC")
@@ -797,6 +834,27 @@ def test_the_party_designer_words_every_registered_template():
     assert not any("_" in w for w in worded.values())
     listed = re.search(r"export const TEMPLATES = \[([^\]]*)\]", src).group(1)
     assert re.findall(r"'(\w+)'", listed) == list(T.TEMPLATES)
+
+
+def test_the_party_designer_words_every_template_note():
+    """UX review-ux (bh): every note code a builder (or the split carry-over)
+    emits has a sentence in the designer's word map, keyed by the full code."""
+    import re
+
+    root = Path(__file__).resolve().parents[1]
+    codes = set()
+    for src in (root / "services" / "commercial" / "value_flow_templates.py",
+                root / "services" / "commercial" / "participants.py"):
+        text = src.read_text()
+        if src.name == "participants.py":
+            text = text.split("def carry_splits", 1)[1].split("\ndef ", 1)[0]
+        codes |= set(re.findall(r'notes(?: \+=|\.append\()\s*\[?\s*f?"([a-z_]+)[:"]', text))
+        codes |= set(re.findall(r'notes(?:: list\[str\])? = \[f?"([a-z_]+)[:"]', text))
+    words = (root.parent / "frontend" / "src" / "pages" / "commercial"
+             / "templateNotes.ts").read_text()
+    worded = set(re.findall(r"^  (\w+): (?:\(\)|a) =>", words, re.M)) | {"draft_needs"}
+    assert len(codes) >= 18, sorted(codes)
+    assert codes <= worded, sorted(codes - worded)
 
 
 def _e2e(case, client, install_network, session_ctx):
