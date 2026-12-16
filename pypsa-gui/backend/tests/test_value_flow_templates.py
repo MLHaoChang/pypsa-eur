@@ -784,6 +784,21 @@ def test_every_chat_surface_names_the_registered_templates():
     assert list(literal) == [*names, "custom"]
 
 
+def test_the_party_designer_words_every_registered_template():
+    """UX (K6a plan) #3: every template the backend builds has board words in
+    the picker's map and one picker group, so the id never shows."""
+    import re
+
+    src = (Path(__file__).resolve().parents[2] / "frontend" / "src" / "pages" / "commercial"
+           / "designerModel.ts").read_text()
+    words = src.split("TEMPLATE_WORDS: Record<TemplateName, string> = {", 1)[1].split("}", 1)[0]
+    worded = dict(re.findall(r"^\s*(\w+): '([^']+)',$", words, re.M))
+    assert list(worded) == list(T.TEMPLATES)
+    assert not any("_" in w for w in worded.values())
+    listed = re.search(r"export const TEMPLATES = \[([^\]]*)\]", src).group(1)
+    assert re.findall(r"'(\w+)'", listed) == list(T.TEMPLATES)
+
+
 def _e2e(case, client, install_network, session_ctx):
     import routers.results as R
     import routers.simulation as sim_router
