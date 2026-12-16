@@ -82,7 +82,7 @@ const rowName = (c: CommercialContract, type: ContractType | null) =>
   `${type ? TYPE_WORDS[type] : 'contract'} ${c.id ?? ''}`
 
 /** The row's money, through the shared helper: the price that defines the contract. */
-function rowMoney(c: Record<string, unknown>, type: ContractType, currency: string): string | null {
+function rowPrice(c: Record<string, unknown>, type: ContractType, currency: string): string | null {
   const num = (k: string) => (typeof c[k] === 'number' && Number.isFinite(c[k]) ? c[k] as number : null)
   const per = (k: string, unit: string) => { const v = num(k); return v === null ? null : `${money(v, currency)} ${unit}` }
   switch (type) {
@@ -108,7 +108,7 @@ function rowSummary(c: Record<string, unknown>, type: ContractType | null,
     TYPE_WORDS[type], String(c.id ?? ''),
     PARTY_KEYS[type].map(k => c[k]).filter(filled).map(party).join(', '),
     picked.length > 3 ? `${picked.slice(0, 3).join(', ')} and ${picked.length - 3} more` : picked.join(', '),
-    rowMoney(c, type, currency), tenorWords(c.tenor_years),
+    rowPrice(c, type, currency), tenorWords(c.tenor_years),
   ]
   return parts.filter(Boolean).join(' · ')
 }
@@ -121,7 +121,7 @@ interface FieldCtx {
 }
 
 /** "price (per MWh)" in the project's currency: "price (€ per MWh)". */
-const moneyLabel = (label: string, currency: string): string =>
+const currencyLabel = (label: string, currency: string): string =>
   label.replace(/\((per [^)]+)\)/, `(${SYMBOL[currency] ?? currency} $1)`)
 
 function Field({ spec, contract, type, label, ctx, set, illustrative = false }: {
@@ -131,7 +131,7 @@ function Field({ spec, contract, type, label, ctx, set, illustrative = false }: 
   illustrative?: boolean
 }) {
   const v = contract[spec.key]
-  const shown = moneyLabel(spec.label, ctx.currency)
+  const shown = currencyLabel(spec.label, ctx.currency)
   const name = `${label} ${shown}`
   // An integer field sends what was typed: 2.5 is the server's to refuse,
   // never truncated to 2 (WP3.7c review #6).
@@ -487,7 +487,7 @@ export default function ContractsEditor() {
   }
   const saveContracts = async () => {
     // A blank required party or id is refused here (the model takes '').
-    const blank = new Map(contracts.map((c, i) => [i, missingRequired(c).map(m => moneyLabel(m, currency))] as const)
+    const blank = new Map(contracts.map((c, i) => [i, missingRequired(c).map(m => currencyLabel(m, currency))] as const)
       .filter(([, m]) => m.length))
     // A Library template's fill-in left in place: refused here in the server's words.
     setFillRefusal(null)
@@ -571,7 +571,7 @@ export default function ContractsEditor() {
           const rec = c as unknown as Record<string, unknown>
           const type = contractType(c)
           const isOpen = open === i
-          const left = missingRequired(c).map(m => moneyLabel(m.replace(/: required$/, ''), currency))
+          const left = missingRequired(c).map(m => currencyLabel(m.replace(/: required$/, ''), currency))
           const edited = baseline !== null && !savedIds.has(c.id)
           return (
             <li key={i} className="border border-border rounded" data-testid={`ce-row-${i}`} data-contract-id={c.id}>
