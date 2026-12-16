@@ -140,6 +140,12 @@ def _adequacy(run) -> ViewData | None:
         notes.append("System cost excluding shed is the objective less the shed cost: "
                      "annualised capex plus the horizon's opex. It is per year only when "
                      "the horizon is a full year (8,760 h); see its length above.")
+    from services.adequacy.ram_inputs import maintenance_note
+    # DC chain 72 2b: the lp_proxy EENS and the margin's firm MW never read the
+    # stored maintenance windows, so the sheet says so (counts only).
+    mw = maintenance_note(_run_project_dir(run))
+    if mw:
+        notes.append(f"Adequacy: {mw}.")
     return ViewData(keys=keys, tables=tables, notes=notes)
 
 
