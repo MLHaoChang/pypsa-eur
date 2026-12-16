@@ -156,7 +156,8 @@ def apply_confirmed_anchor(
 # "The ambient temperature was not re-derived: <reason>".
 _SKIP_REASONS = {
     "study_running": "a study is running on this project.",
-    "dc_series_edited": "the IT load or cooling series were edited by hand.",
+    "project_not_open": "the project is not open.",
+    "dc_series_edited": "the IT load or cooling series was edited by hand.",
 }
 _SKIP_FALLBACK = "the data-centre settings did not accept the change."
 
