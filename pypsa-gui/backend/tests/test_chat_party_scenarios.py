@@ -77,3 +77,53 @@ def test_a_running_solve_is_the_routes_409(monkeypatch):
         e.value.status_code == 409
         and e.value.detail["error_kind"] == "results_workbook_stale"
     )
+
+
+def _run(name, reasons=(), report=None, case_state=None):
+    from types import SimpleNamespace
+
+    return SimpleNamespace(
+        name=name,
+        project_id=name,
+        reasons=list(reasons),
+        ic_report=report,
+        case_state=case_state,
+    )
+
+
+def test_every_state_but_figure_carries_a_message_never_a_zero():
+    from services.results_workbook import party_scenarios as P
+
+    def payload(rows):
+        sections = {"participants": {"payload": {"party_npv": rows}}}
+        return type(
+            "R", (), {"model_dump": lambda self, mode=None: {"sections": sections}}
+        )()
+
+    def report(npv, reason=None):
+        return payload([{"participant": "tenant", "npv": npv, "reason": reason}])
+
+    runs = [
+        _run("fig", report=report(5.0)),
+        _run("unsolved", reasons=["case_unsolved"]),
+        _run("nope", report=report(None, "wacc_nominal_missing")),
+        _run("nocase"),
+        _run("other", report=report(1.0)),
+    ]
+    runs[3].ic_report = None
+    runs[4].ic_report = payload([{"participant": "x", "npv": 1.0}])
+    scen = type("S", (), {"runs": runs})()
+    rows = {r["name"]: r for r in P.party_scenario_rows(scen, "tenant")}
+    assert rows["fig"]["state"] == "figure" and rows["fig"]["npv"] == 5.0
+    assert (
+        rows["unsolved"]["state"] == "not_run"
+        and rows["unsolved"]["message"] == "Not run yet."
+    )
+    assert rows["nope"]["state"] == "not_established"
+    assert rows["nope"]["reason"] == "wacc_nominal_missing"
+    assert rows["nope"]["message"] == "Not established: the WACC is not set."
+    assert rows["nocase"]["state"] == "no_report" and rows["nocase"]["message"]
+    assert rows["other"]["state"] == "party_missing" and rows["other"]["message"]
+    for r in rows.values():
+        if r["state"] != "figure":
+            assert r["npv"] is None and r["message"]

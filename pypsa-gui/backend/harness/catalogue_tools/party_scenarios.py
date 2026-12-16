@@ -20,7 +20,7 @@ TOOLS = [
         "recalculated). Returns {scenarios: [{name, project_id, state, npv, reason, message}]}, one row per "
         "scenario. `state` is figure (then `npv` is the figure), or not_established, not_run, out_of_date, "
         "not_comparable, no_report (the scenario has no investment case yet) or party_missing (the scenario "
-        "does not have this party); every state but figure carries a `message` sentence: say it, and NEVER "
+        "does not have this party); every state but figure carries a `message` sentence (not_established also a `reason` code): say it, and NEVER "
         "report a missing figure as 0. An empty list means no scenarios or nothing solved. Refused with "
         "results_workbook_stale while a solve is running: read it again once the solve finishes. "
         "Safety: read.",
