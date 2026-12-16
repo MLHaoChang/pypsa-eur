@@ -367,7 +367,7 @@ def test_filter_steps_a_short_last_interval_at_its_length():
     # 0..0.1 s at 0.03 s: the grid ends 0.09, 0.1 (a 0.01 s last step)
     t = np.array([0.0, 0.03, 0.06, 0.09, 0.1])
     u = np.array([0.0, 1.0, 1.0, 1.0, 1.0])
-    y = critically_damped_lowpass(t, u, 5.0)
+    y = critically_damped_lowpass(list(t), list(u), 5.0)  # plain sequences too
     assert y == pytest.approx(
         [0.0, *_step_response(t[1:] - 0.03, 5.0)], abs=1e-12
     )
@@ -415,7 +415,7 @@ def test_bad_prefilter_cutoff_is_refused(fc):
 def test_prefilter_at_or_above_nyquist_is_refused():
     ref, test = _frame(V), _frame(V, source="test")
     # grid step 0.01 s -> Nyquist 50 Hz
-    with pytest.raises(ContractError, match="Nyquist"):
+    with pytest.raises(ContractError, match=r"Nyquist frequency 50\.0 Hz of the 0\.01 s grid"):
         benchmark(ref, test, ["V"], EVENTS, dt=0.01, prefilter_hz=50.0)
     benchmark(ref, test, ["V"], EVENTS, dt=0.01, prefilter_hz=49.9)
 
@@ -441,6 +441,17 @@ def test_sub_window_boundaries_match_the_stated_durations():
     assert ASSUMED_PREFILTER_HZ == 15.0
 
 
+def test_a_sample_on_the_split_starts_the_quasi_steady_part():
+    # 0.2 + 0.1 is 0.30000000000000004 in floating point; the 0.3 s sample is on
+    # the split and belongs to the quasi-steady part, as an event's sample does
+    rows = benchmark(
+        _frame(V), _frame(V, source="test"), ["V"], EVENTS, dt=0.01,
+        transient_s={"fault": 0.1},
+    )
+    got = {r["subwindow"]: r["samples"] for r in rows if r["window"] == "fault"}
+    assert got == {"transient": 10, "quasi_steady": 5}
+
+
 def test_sub_window_metrics_use_only_their_samples():
     # an error only inside the first 0.14 s of the fault
     err = np.where((T >= 0.2) & (T < 0.34), 0.05, 0.0)
@@ -458,6 +469,7 @@ def test_sub_window_metrics_use_only_their_samples():
     "transient_s, match",
     [
         ([("fault", 0.1)], "mapping"),
+        ({}, "non-empty mapping"),
         ({"fault": 0.0}, "above zero"),
         ({"fault": -0.1}, "above zero"),
         ({"fault": float("nan")}, "above zero"),
@@ -470,7 +482,7 @@ def test_sub_window_metrics_use_only_their_samples():
         ({"post_fault": 0.65}, "at or past"),
     ],
     ids=[
-        "not-mapping", "zero", "negative", "nan", "inf", "bool",
+        "not-mapping", "empty", "zero", "negative", "nan", "inf", "bool",
         "unknown-window", "first-window", "at-end", "past-end", "at-last-end",
     ],
 )

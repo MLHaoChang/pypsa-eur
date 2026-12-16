@@ -60,6 +60,7 @@ numpy only.
 from __future__ import annotations
 
 import math
+from collections.abc import Mapping
 
 import numpy as np
 
@@ -181,7 +182,7 @@ def _pairs(channels, reference, test):
     return pairs
 
 
-def _limits(tolerances, pairs, windows, split=()):
+def _limits(tolerances, pairs, windows, split_windows=()):
     tolerances = tolerances or {}
     if not isinstance(tolerances, dict):
         raise ContractError(
@@ -189,9 +190,9 @@ def _limits(tolerances, pairs, windows, split=()):
         )
     known = {r for r, _ in pairs}
     allowed = set(METRICS) | {f"{w}.{m}" for w in windows for m in METRICS}
-    if split:  # part keys only where a window is split
+    if split_windows:  # part keys only where a window is split
         allowed |= {f"{p}.{m}" for p in SUBWINDOWS for m in METRICS}
-        allowed |= {f"{w}.{p}.{m}" for w in split for p in SUBWINDOWS for m in METRICS}
+        allowed |= {f"{w}.{p}.{m}" for w in split_windows for p in SUBWINDOWS for m in METRICS}
     for ch, lims in tolerances.items():
         if ch not in known:
             raise ContractError(
@@ -218,8 +219,9 @@ def _limits(tolerances, pairs, windows, split=()):
 
     def limit(ch, window, metric, part=WHOLE):
         lims = tolerances.get(ch, {})
+        # "<window>.whole.<metric>" and "whole.<metric>" are refused above
         for key in (f"{window}.{part}.{metric}", f"{part}.{metric}"):
-            if part != WHOLE and key in lims:
+            if key in lims:
                 return lims[key]
         return lims.get(f"{window}.{metric}", lims.get(metric))
 
@@ -236,9 +238,9 @@ def _transient_split(transient_s, names, bounds):
     """``{window: (event time, split time)}`` for the windows split, checked."""
     if transient_s is None:
         return {}
-    if not isinstance(transient_s, dict):
+    if not isinstance(transient_s, Mapping) or not transient_s:
         raise ContractError(
-            f"transient_s must be a mapping of window to seconds, got {type(transient_s).__name__}"
+            f"transient_s must be a non-empty mapping of window to seconds, got {transient_s!r}"
         )
     split = {}
     for name, d in transient_s.items():
@@ -265,7 +267,7 @@ def _transient_split(transient_s, names, bounds):
     return split
 
 
-def _method(prefilter_hz, part, split):
+def _method(prefilter_hz, part, event_and_split):
     filt = (
         "no pre-filter"
         if prefilter_hz is None
@@ -275,7 +277,7 @@ def _method(prefilter_hz, part, split):
     if part == WHOLE:
         where = "whole window"
     else:
-        event, at = split
+        event, at = event_and_split
         d = at - event
         where = (
             f"transient sub-window: first {d:g} s after the event at {event:g} s"
