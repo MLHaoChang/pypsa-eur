@@ -239,7 +239,7 @@ def _run_ram(r: StageRun) -> None:
     cc_note = not_modelled_note(r.fork_dir)
     # Nor does it read the stored maintenance windows (DC chain 72 2b).
     mw_note = maintenance_note(r.fork_dir)
-    cc_assumed = [
+    not_modelled = [
         {"item": note, "provenance": "assumed", "moves_result": True}
         for note in (cc_note, mw_note)
         if note
@@ -268,7 +268,7 @@ def _run_ram(r: StageRun) -> None:
         ledger_keys=r.ledger_keys,
         network_fingerprint=r.network_fingerprint,
         artefacts=[{"kind": "table", "id": artefact_id, "label": "RAM exchange"}],
-        assumptions=B.assumptions(r.overrides) + cc_assumed,
+        assumptions=B.assumptions(r.overrides) + not_modelled,
         constraints_out=ex["rows"],
         criteria=judged,
     )

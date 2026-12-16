@@ -406,6 +406,8 @@ _NOT_MODELLED = [
         "maintenance_note", "1 maintenance window stored, not modelled here",
         id="windows",
     ),
+    # A saved `[]` adds nothing (GK A (56) G7, GK B (100) 2).
+    pytest.param("MW_FILE", "windows", None, "maintenance_note", None, id="no-windows"),
 ]
 
 
@@ -446,12 +448,18 @@ def test_stored_ram_inputs_are_named_by_the_certification(
     assert field not in plain
     assert note not in report.notes
     (tmp_path / getattr(ram_inputs, file)).write_text(
-        json.dumps({"schema": ram_inputs.SCHEMA, "version": 1, key: [item]})
+        json.dumps(
+            {"schema": ram_inputs.SCHEMA, "version": 1, key: [item] if item else []}
+        )
     )
     report = run()
     assert report.completeness["certification"] == "ok"
     noted = report.sections["certification"].payload
+    if note is None:
+        assert noted == plain
+        return
     assert noted[field] == note
-    # The note is the only key the input adds (GK A (55) C2).
-    assert set(noted) ^ set(plain) == {field}
+    # The note is the only key the input adds (GK A (55) C2), and the
+    # verdict it discloses is unchanged (GK A (56) G6).
+    assert {k: v for k, v in noted.items() if k != field} == plain
     assert note in report.notes

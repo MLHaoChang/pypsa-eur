@@ -661,16 +661,23 @@ def test_a_non_finite_solved_size_reads_none_in_the_point():
 #: (file attr, body key, item, note key, note for one item).
 _NOT_MODELLED = [
     pytest.param(
-        "CC_FILE", "groups",
+        "CC_FILE",
+        "groups",
         {"name": "gas", "kind": "gas_supply", "members": ["a", "b"], "beta": 0.1},
-        "common_cause_note", "1 common-cause group stored, not modelled here",
+        "common_cause_note",
+        "1 common-cause group stored, not modelled here",
         id="groups",
     ),
     pytest.param(
-        "MW_FILE", "windows", {"component": "a", "start_h": 0, "end_h": 24},
-        "maintenance_note", "1 maintenance window stored, not modelled here",
+        "MW_FILE",
+        "windows",
+        {"component": "a", "start_h": 0, "end_h": 24},
+        "maintenance_note",
+        "1 maintenance window stored, not modelled here",
         id="windows",
     ),
+    # A saved `[]` adds nothing (GK A (56) G7, GK B (100) 2).
+    pytest.param("MW_FILE", "windows", None, "maintenance_note", None, id="no-windows"),
 ]
 
 
@@ -692,11 +699,49 @@ def test_the_front_names_stored_ram_inputs(
         plain = _run(client)["result"]
         assert field not in plain
         (tmp_path / getattr(ram_inputs, file)).write_text(
-            json.dumps({"schema": ram_inputs.SCHEMA, "version": 1, key: [item]})
+            json.dumps(
+                {"schema": ram_inputs.SCHEMA, "version": 1, key: [item] if item else []}
+            )
         )
         noted = _run(client)["result"]
-        assert noted[field] == note
-        # The note is the only key the input adds (GK A (55) C2).
-        assert set(noted) ^ set(plain) == {field}
+        if note is None:
+            assert set(noted) == set(plain)
+        else:
+            assert noted[field] == note
+            # The note is the only key the input adds (GK A (55) C2).
+            assert set(noted) ^ set(plain) == {field}
+    finally:
+        ctx.storage_dir = None
+
+
+def test_the_front_note_is_the_windows_it_started_with(
+    client, install_network, session_ctx, tmp_path, monkeypatch
+):
+    """GK B (100) 1: windows saved while the front runs give its record no
+    count the run never saw; the note is read with the start snapshot."""
+    import json
+
+    from services.adequacy import front, ram_inputs
+
+    real = front.run_front_study
+
+    def save_midway(*a, **k):
+        (tmp_path / ram_inputs.MW_FILE).write_text(
+            json.dumps(
+                {
+                    "schema": ram_inputs.SCHEMA,
+                    "version": 1,
+                    "windows": [{"component": "a", "start_h": 0, "end_h": 24}],
+                }
+            )
+        )
+        return real(*a, **k)
+
+    monkeypatch.setattr(front, "run_front_study", save_midway)
+    _setup(client, install_network)
+    ctx = session_ctx(client)
+    ctx.storage_dir = str(tmp_path)
+    try:
+        assert "maintenance_note" not in _run(client)["result"]
     finally:
         ctx.storage_dir = None

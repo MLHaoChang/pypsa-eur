@@ -1587,13 +1587,17 @@ def test_the_lole_row_names_stored_windows_the_study_did_not_model(tmp_path):
     d, n = _project(tmp_path, "eh_datacenter")
     note = "2 maintenance windows stored, not modelled here"
     plain = _study(1.0, [0.0, 2.0])
-    row = _rows(G.grid_readiness(d, n, PROFILE, eh_study=plain, study_edited=False))["lole"]
-    assert "maintenance" not in row["note"]
+    base = _rows(G.grid_readiness(d, n, PROFILE, eh_study=plain, study_edited=False))["lole"]
+    assert "maintenance" not in base["note"]
     noted = _study(1.0, [0.0, 2.0])
     payload = noted["report"]["sections"]["certification"]["payload"]
     payload["maintenance_note"] = note
     row = _rows(G.grid_readiness(d, n, PROFILE, eh_study=noted, study_edited=False))["lole"]
-    assert row["verdict"] == "pass" and note in row["note"]
+    assert note in row["note"]
+    # GK A (56) G6: only the why-text moves; the verdict is the same.
+    assert {k: v for k, v in row.items() if k != "note"} == {
+        k: v for k, v in base.items() if k != "note"
+    }
     payload["common_cause_note"] = "1 common-cause group stored, not modelled here"
     row = _rows(G.grid_readiness(d, n, PROFILE, eh_study=noted, study_edited=False))["lole"]
     cc = row["note"].index("1 common-cause group stored, not modelled here")

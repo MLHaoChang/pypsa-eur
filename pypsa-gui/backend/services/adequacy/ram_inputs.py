@@ -164,24 +164,36 @@ def group_dicts(groups) -> list:
     ]
 
 
-def member_candidates(model) -> list:
+def member_candidates(model, *, for_windows: bool = False) -> list:
     """The elements of ``model`` (an ``rbd.RBDModel``) a group may name, in
     diagram order, as ``{name, why}``: ``why`` None for an element the engine
     admits, else the engine's own reason it is refused (standby, unknown
-    reliability). Not-credited elements are not in the diagram at all."""
+    reliability). Not-credited elements are not in the diagram at all.
+    ``for_windows``: the same elements, with the reasons in a window's words
+    (DC chain 72 2b, GK B (100)); the groups' words are unchanged."""
     from services.adequacy import common_cause, rbd
 
     refused = common_cause.standby_members(model.root)
     out = []
     for c in rbd.components(model.root):
         why = refused.get(c.name)
+        if why is not None and for_windows:
+            why = WINDOW_STANDBY
         if why is None and float(c.q) >= 1.0:
-            why = "has no failure data, so its reliability is unknown"
+            why = (
+                WINDOW_NO_DATA
+                if for_windows
+                else ("has no failure data, so its reliability is unknown")
+            )
         out.append({"name": c.name, "why": why})
     return out
 
 
 # ── Maintenance windows ───────────────────────────────────────────────────
+
+#: A window candidate's reasons (``member_candidates(for_windows=True)``).
+WINDOW_STANDBY = "is in a standby block, which cannot model a planned outage yet"
+WINDOW_NO_DATA = "has no failure data, so a window on it cannot be modelled"
 
 
 @dataclass(frozen=True, order=True)
@@ -743,8 +755,8 @@ def hour_of_year(snapshots):
 
 #: The MC summary's tail when a window names an element it does not sample.
 NOT_IN_FLEET_WINDOWS = (
-    "; windows on storage or other elements the MC does not sample as units "
-    "are not modelled (storage stays fully credited)"
+    "; windows on elements the MC does not sample as units (storage, feeders) "
+    "are not modelled; storage stays fully credited"
 )
 
 

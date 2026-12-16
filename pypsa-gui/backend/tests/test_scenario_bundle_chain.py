@@ -1072,7 +1072,12 @@ def test_dc72_the_ram_stage_adds_no_key_without_windows(made, monkeypatch):
     )
     stored = json.loads((made.dirs[2] / BC.RAM_FILE).read_text())
     assert set(stored) == {
-        "artefact_id", "run_id", "target_availability", "floor", "check", "rows",
+        "artefact_id",
+        "run_id",
+        "target_availability",
+        "floor",
+        "check",
+        "rows",
         "basis_note",
     }
 

@@ -218,7 +218,10 @@ def test_the_hold_reads_the_maintenance_note_and_no_digest_of_it(project):
         mark_basis(record, live, p, "mw_probe")
         assert record["maintenance_note"] == note
         assert set(record) == {
-            "project_dir", "sidecar_digests", "freshness_basis", "maintenance_note"
+            "project_dir",
+            "sidecar_digests",
+            "freshness_basis",
+            "maintenance_note",
         }
     live.solver_state.pop("mw_probe", None)
 
@@ -231,3 +234,59 @@ def test_a_saved_empty_windows_file_adds_no_note(project):
             n, lock=live.mutation_lock, source_ctx=live, cleanup=stack
         )
         assert p.maintenance_note is None
+
+
+def test_the_maintenance_note_is_the_runs_project_never_the_active_one(
+    project, tmp_path
+):
+    """GK A (56) G2: the note reads the study's own project folder. The
+    active project stores windows; a study of another project gets none."""
+    from services.project_context import ProjectContext
+
+    n, live, d = project
+    _store_windows(d)
+    other = tmp_path / "other"
+    other.mkdir()
+    src = ProjectContext(network=n, storage_dir=str(other), network_revision=3)
+    with contextlib.ExitStack() as stack:
+        p = enter_private_study(
+            n, lock=live.mutation_lock, source_ctx=src, cleanup=stack
+        )
+        assert p.maintenance_note is None
+    _store_windows(other, [])
+    (other / "adequacy_maintenance.json").write_bytes(b"{")
+    with contextlib.ExitStack() as stack:
+        p = enter_private_study(
+            n, lock=live.mutation_lock, source_ctx=src, cleanup=stack
+        )
+        # An unreadable file (real bytes): named, never dropped (GK B (100) 3).
+        assert p.maintenance_note == (
+            "maintenance windows stored, not modelled here "
+            "(the saved windows cannot be read)"
+        )
+
+
+def test_a_windows_edit_leaves_the_record_basis_byte_identical(project):
+    """GK A (56) G1: the note sits beside the basis, never in it; the whole
+    basis dict is the same with and without a windows file."""
+    from services.adequacy.private_study import mark_basis
+
+    n, live, d = project
+    records = []
+    for windows in (None, [{"component": "a", "start_h": 0, "end_h": 24}]):
+        if windows is not None:
+            _store_windows(d, windows)
+        with contextlib.ExitStack() as stack:
+            p = enter_private_study(
+                n, lock=live.mutation_lock, source_ctx=live, cleanup=stack
+            )
+            record = {}
+            live.solver_state["mw_basis"] = record
+            mark_basis(record, live, p, "mw_basis")
+            records.append(record)
+    live.solver_state.pop("mw_basis", None)
+    plain, noted = records
+    assert noted.pop("maintenance_note") == (
+        "1 maintenance window stored, not modelled here"
+    )
+    assert noted == plain
