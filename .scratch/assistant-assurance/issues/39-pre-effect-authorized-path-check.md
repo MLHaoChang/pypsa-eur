@@ -3,7 +3,7 @@
 
 # Pre-effect authorized-path check for ordinary writes
 
-Status: ready-for-agent
+Status: done. (a) #2248 (write-epoch seqlock) and (b) #2256 (`harness/write_gate.py`, row-write backup and roll-back) merged 2026-12-02; leftovers in [issue 49](49-write-gate-checked-turn-and-change-log.md).
 Model: Opus
 Review: GK B (plan first: the staging design per family)
 Blocked by: none
