@@ -222,3 +222,14 @@ Rulings recorded by gatekeeper B sessions (B, B2, B3: harness, app backend, inve
 - A read-back compares stored values within the validator's tolerance, never the rounded display cell (#2746).
 - An edit to a field the request did not send reads uncertain (another writer), never partial or failed (#2748; extends GK B (97)'s fifth ruling).
 - A preset re-apply keeps a stated line even when the preset no longer offers that row (P2, #2749).
+
+## Standing rulings (GK B (99), recorded 2026-12-16)
+
+- A derived annotation written after a compare-and-swap write re-checks, under the lock, that the stored record is still the one it was derived for. Otherwise it writes nothing and reads `stale`, never `set` (#2751).
+- A route that reuses a sibling's reader reuses its guards (the in-flight solve 409) and its sentence builder, never a second reason lookup (#2770).
+- An editor of a stored block resets its drafts on project as well as revision (#2764, #2779).
+- A form never shows a value or option it doesn't hold. While its inputs load or fail it shows loading or an error with a retry, never a default selection (#2764, #2769).
+- A change that touches the network and a finance sidecar (ledger, solver_config) is undone as one, or its undo is refused (DC COH 12b plan).
+- A checked write with no gate note for the locked context is refused before execution. Over the backup cap it keeps the fingerprint check as a named gap, never a refusal of ordinary edits (#2794).
+- A chat tool's description claims only fields the payload carries, and a test pins each state (#2790).
+- An OSError refusal gives its cause in words. The exception class goes only in a model-facing `cause`, never `str(exc)`, and no path appears anywhere in the detail (#2779).
