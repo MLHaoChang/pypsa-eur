@@ -67,7 +67,7 @@ function fieldError(g: Group, k: string, raw: string, b: SettingBounds | undefin
   return false
 }
 
-function boundsHint(b: SettingBounds | undefined): string {
+export function boundsHint(b: Partial<SettingBounds> | undefined): string {
   if (!b || b.enum) return ''
   const lo = b.minimum, xlo = b.exclusiveMinimum, hi = b.maximum, xhi = b.exclusiveMaximum
   if (lo != null && hi != null) return `${lo} to ${hi}`

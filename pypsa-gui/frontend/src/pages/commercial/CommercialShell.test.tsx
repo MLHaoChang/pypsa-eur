@@ -107,7 +107,7 @@ describe('Guided key parameters (§4) read the editors’ own queries', () => {
 
   it('7b, 7c, 7d and 7e', () => {
     renderWith(<CommercialShellGuided />)
-    expect(value('contracts', 'PPA Wind')).toBe('price €\u00a055/MWh · changes dispatch · 10 years')
+    expect(value('contracts', 'PPA Wind')).toBe('price €\u00a055/MWh · changes the dispatch · 10 years')
     // A series by its Library title, not its id.
     expect(value('markets', 'Export price')).toBe('Day-ahead export price')
     expect(value('markets', 'Wholesale import price')).toBe('Not set')

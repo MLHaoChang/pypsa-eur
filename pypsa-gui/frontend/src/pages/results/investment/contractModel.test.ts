@@ -26,10 +26,21 @@ describe('contract model', () => {
   })
 
   it('names blank required text and party fields', () => {
-    expect(missingRequired({ type: 'ppa', id: ' ', seller: '', buyer: 'site' } as never))
-      .toEqual(['id: required', 'seller: required'])
-    expect(missingRequired({ type: 'retail', id: 'r', retailer: 'x', customer: 'y', tariff_id: '' } as never))
-      .toEqual(['tariff id: required'])
+    expect(missingRequired({ type: 'ppa', id: ' ', seller: '', buyer: 'site', kind: 'pay_as_produced',
+                             price: 1, tenor_years: 1, asset_ids: ['pv'] } as never))
+      .toEqual(['name: required', 'seller: required'])
+    expect(missingRequired({ type: 'retail', id: 'r', retailer: 'x', customer: 'y', tariff_id: '',
+                             tenor_years: 2 } as never))
+      .toEqual(['tariff: required'])
+  })
+
+  it('names a blank required number and an empty pick (K7a: the row says what is missing)', () => {
+    expect(missingRequired({ type: 'ppa', id: 'p', seller: 's', buyer: 'site', kind: 'pay_as_produced',
+                             asset_ids: [], tenor_years: Number.NaN } as never))
+      .toEqual(['assets (generators): required', 'tenor (years): required', 'price (per MWh): required'])
+    // A demand response names its loads (DR on assets is refused by the server).
+    expect(missingRequired({ type: 'dr', id: 'd', availability_eur_per_mw_year: 1,
+                             activation_eur_per_mwh: 2 } as never)).toEqual(['loads: required'])
   })
 
   it('places a refusal at its contract, the connection agreement or the page', () => {
@@ -93,5 +104,14 @@ describe('contract model', () => {
 
   it('a price held as text is not the source\'s number: no label', () => {
     expect(unchangedPrices({ price: '55' } as never, { price: 55 })).toEqual([])
+  })
+})
+
+describe('the 7b selects in words (UX 52 ask 4)', () => {
+  it('every option a contract form offers has its words, so the fallback is never shown', async () => {
+    const { OPTION_WORDS } = await import('./contractWords')
+    for (const specs of Object.values(CONTRACT_FIELDS))
+      for (const f of specs) if (f.kind === 'select')
+        for (const o of f.options ?? []) expect(OPTION_WORDS[f.key]?.[o], `${f.key}.${o}`).toBeTruthy()
   })
 })

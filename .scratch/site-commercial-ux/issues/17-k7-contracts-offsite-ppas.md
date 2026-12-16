@@ -10,6 +10,11 @@ Design: `.scratch/project-workflow/commercial-finance.md` §7 row K7 and §7b (C
 Model: opus. Review: GK B (finance; contract settlement) and UX.
 Size: L (contract editors for six types, pickers, offsite cards, settlement rules). Split before building: K7a the contract list and editors, K7b offsite PPA cards on the board.
 
+## Split (SCU04 K7a / K7b)
+
+- **K7a** (this issue's first PR, branch `claude/scu04-k7a-contracts`): the 7b contract list and the editors. Criteria 1, 3 and 5, and the K7a half of 6 (a real-app run of the list, a PPA that can and one that cannot change the dispatch, and a demand response). No settlement, model or LP change. The dispatch rule is one case table, `frontend/src/pages/results/investment/ppaDispatchCases.json`, run by `backend/tests/test_ppa_dispatch_cases.py` through `lp_bindings._ppa_dispatch_spec` and by `ppaDispatch.test.ts` through the form's `dispatchRefusal`.
+- **K7b** (the next session): criteria 2 and 4, and the K7b half of 6. That covers offsite PPA cards (financial or virtual as a CfD against a reference, sleeved with its fee and party) on the party board, the Sankey exclusion test for a financial PPA, hand-oracle tests for CfD and sleeved cash flows, NPV sums unchanged with no offsite contract, and the real-app run with one financial and one sleeved PPA.
+
 ## Problem
 
 Contracts are edited type by type and name assets, loads and parties by typed text. Offsite PPAs (financial, virtual, sleeved) have no card on the party board.
@@ -20,11 +25,11 @@ Section 7b shows one contract list with one editor per type (PPA, CfD, DR, lease
 
 ## Acceptance criteria
 
-- [ ] One contract list in 7b; one editor per type (PPA, CfD, DR, lease, EaaS, retail). Assets come from section 5, loads from 4, parties from 7e, all through pickers.
+- [x] (K7a) One contract list in 7b; one editor per type (PPA, CfD, DR, lease, EaaS, retail). Assets come from section 5, loads from 4, parties from 7e, all through pickers.
 - [ ] A financial or virtual PPA is a CfD against a reference price with no physical flow; a sleeved PPA is a PPA of kind `sleeved` with its sleeving fee and party. Both show on the party board. A financial PPA never appears in the energy Sankey (test).
-- [ ] A PPA that changes dispatch is marked so (today only fixed-price, pay-as-produced, on-site, site as buyer). Any other PPA says on the form that it settles after the solve.
+- [x] (K7a) A PPA that changes dispatch is marked so (today only fixed-price, pay-as-produced, on-site, site as buyer). Any other PPA says on the form that it settles after the solve.
 - [ ] Gatekeeper review of settlement: hand-oracle tests for CfD and sleeved cash flows, and NPV sums unchanged for projects with no offsite contract.
-- [ ] Words follow K4's (stream words, board names, no ids). Money through the shared helper.
+- [x] (K7a) Words follow K4's (stream words, board names, no ids). Money through the shared helper.
 - [ ] Real-app run with one financial and one sleeved PPA.
 
 ## Likely files

@@ -1310,6 +1310,10 @@ def designer_context(n, commercial: CommercialConfig) -> dict:
     market's), the tariff items with the payee they resolve to by default, the
     parties the contracts name and the group members."""
     sides = classify_buses(n, commercial)
+    # The Generators a dispatch PPA may bind: the LP's own definition, so the 7b
+    # form's dispatch rule reads what the binding reads (SCU04 K7a).
+    from services.commercial.lp_bindings import site_generators
+    site_gen = set(site_generators(n, commercial))
     assets = []
     for comp, frame in _DESIGNER_FRAMES:
         df = getattr(n, frame)
@@ -1318,6 +1322,7 @@ def designer_context(n, commercial: CommercialConfig) -> dict:
             bus = str(df.at[name, "bus"] if "bus" in df.columns else df.at[name, "bus0"])
             assets.append({"component": comp, "name": str(name), "bus": bus, "side": side,
                            "ownable": side != "grid", "flags": flags,
+                           "site_generator": comp == "Generator" and str(name) in site_gen,
                            "carrier": str(df.at[name, "carrier"]) if "carrier" in df.columns
                            else ""})
     retail = [c for c in commercial.contracts if c.type == "retail"]
