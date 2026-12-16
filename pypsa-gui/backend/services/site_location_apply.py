@@ -228,5 +228,5 @@ def rederive_ambient(
             return "unchanged", None
     except DcLoadUpdateError as e:
         return "skipped", _SKIP_REASONS.get(e.kind, _SKIP_FALLBACK)
-    except HTTPException as e:
+    except HTTPException:
         return "skipped", _SKIP_REASONS["study_running"]
