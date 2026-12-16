@@ -2409,9 +2409,16 @@ def _materialise_from_template(template_id: str, name: str | None, params: dict 
                                           "message": str(exc)}) from exc
         if planning is None:
             built_net = tpl_mod.BUILDERS[template_key](load_spec=dc_spec)
-            if dc_spec is not None and dc_spec.backup.mode != "genset":
+            from services.dc_candidates import stated as _candidates
+
+            if dc_spec is not None and (
+                dc_spec.backup.mode != "genset"
+                or any(v is not None for v in _candidates(dc_spec).values())
+            ):
                 # The strings are in the network: write the sidecar built with
                 # them, not the example's (DC walkthrough 01). Gensets keep the copy.
+                # So does an offered candidate: its ledger rows and finance
+                # entries are in the sidecars built with it (DC COH 12b).
                 planned = (tpl_mod, None, dc_spec)
         else:
             built_net = _planned_network(tpl_mod, template_key, planning, dc_spec)

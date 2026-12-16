@@ -81,13 +81,22 @@ def _project(client, tmp_path, monkeypatch, project_row, tid, name, body):
     return project_registry.project_dir(project_row(made)), _eh_templates()
 
 
-def _files(d) -> tuple[dict, dict]:
-    """The marker's ledger and dc_load spec, and the saved solver settings."""
+def _state(d) -> dict:
+    """A session's solver state as a project load gives it from ``d``."""
+    from routers.projects import _solver_config_from_dict
+
+    return {"solver_config": _solver_config_from_dict(json.loads((d / "solver_config.json").read_text()))}
+
+
+def _cfg(state) -> dict:
+    from services.dc_candidates import config_dict
+
+    return config_dict(state["solver_config"])
+
+
+def _marker(d) -> dict:
     meta = json.loads((d / "eh_template.json").read_text())
-    return (
-        {"ledger": meta["ledger"], "spec": meta["dc_load"]["spec"]},
-        json.loads((d / "solver_config.json").read_text()),
-    )
+    return {"ledger": meta["ledger"], "spec": meta["dc_load"]["spec"]}
 
 
 def _rows(ledger) -> list:
@@ -104,14 +113,17 @@ def test_a_candidate_edit_equals_a_project_created_with_it(
     body, patch, want = CASES[case]
     d, tpl = _project(client, tmp_path, monkeypatch, project_row, tid, f"c12_{case}", body)
     ref, _ = _project(client, tmp_path, monkeypatch, project_row, tid, f"c12r_{case}", want)
-    n = _build(tid, body)
-    out = update_dc_load(d, tpl, patch, n)
+    n, state = _build(tid, body), _state(d)
+    out = update_dc_load(d, tpl, patch, n, solver_state=state)
     assert out["series_changed"] is True
     _assert_same_network(n, _build(tid, want))
-    (got_meta, got_cfg), (want_meta, want_cfg) = _files(d), _files(ref)
-    assert got_meta["spec"] == want_meta["spec"]  # off is stored as absent, not false
-    assert _rows(got_meta["ledger"]) == _rows(want_meta["ledger"])
-    assert got_cfg == want_cfg
+    got, wanted = _marker(d), _marker(ref)
+    assert got["spec"] == wanted["spec"]  # off is stored as absent, not false
+
+    assert _rows(got["ledger"]) == _rows(wanted["ledger"])
+    assert _cfg(state) == _cfg(_state(ref))
+    if not want:  # every candidate off: byte-equal to a default create (GK B 5)
+        assert got["ledger"] == wanted["ledger"]
 
 
 def test_an_unchanged_candidates_edited_finance_entries_survive(
@@ -121,14 +133,14 @@ def test_an_unchanged_candidates_edited_finance_entries_survive(
 
     body = {"fuel_cell_candidate": "sofc"}
     d, tpl = _project(client, tmp_path, monkeypatch, project_row, STAGED, "c12_keep", body)
-    cfg = json.loads((d / "solver_config.json").read_text())
-    fc = next(k for k in cfg["finance"]["degradation_by_asset"] if k.startswith("fuel_cell_new"))
-    cfg["finance"]["degradation_by_asset"][fc] = 0.5
-    (d / "solver_config.json").write_text(json.dumps(cfg))
-    update_dc_load(d, tpl, {"ccgt_candidate": True}, _build(STAGED, body))
-    after = json.loads((d / "solver_config.json").read_text())
-    assert after["finance"]["degradation_by_asset"][fc] == 0.5
-    assert any(k.startswith("ccgt_new_") for k in after["finance"]["degradation_by_asset"])
+    state = _state(d)
+    fin = state["solver_config"].finance
+    fc = next(k for k in fin["degradation_by_asset"] if k.startswith("fuel_cell_new"))
+    fin["degradation_by_asset"][fc] = 0.5
+    update_dc_load(d, tpl, {"ccgt_candidate": True}, _build(STAGED, body), solver_state=state)
+    after = state["solver_config"].finance["degradation_by_asset"]
+    assert after[fc] == 0.5
+    assert any(k.startswith("ccgt_new_") for k in after)
 
 
 def test_the_same_toggle_value_changes_nothing(
@@ -138,20 +150,22 @@ def test_the_same_toggle_value_changes_nothing(
 
     body = {"ccgt_candidate": True}
     d, tpl = _project(client, tmp_path, monkeypatch, project_row, SINGLE, "c12_same", body)
-    before = _files(d)
+    before, state = _marker(d), _state(d)
+    cfg = state["solver_config"]
     n = _build(SINGLE, body)
-    out = update_dc_load(d, tpl, {"ccgt_candidate": True}, n)
+    out = update_dc_load(d, tpl, {"ccgt_candidate": True}, n, solver_state=state)
     assert out["series_changed"] is False
     _assert_same_network(n, _build(SINGLE, body))
-    assert _files(d) == before
+    assert _marker(d) == before
+    assert state["solver_config"] is cfg
 
 
 @pytest.mark.parametrize(
     "patch,label",
     [
-        ({"fuel_cell_candidate": "alkaline"}, "Fuel cell candidate: "),
-        ({"ccgt_candidate": "yes"}, "CCGT candidate: "),
-        ({"scgt_candidate": 2}, "Simple-cycle gas turbine candidate: "),
+        ({"fuel_cell_candidate": "alkaline"}, "Fuel cell: "),
+        ({"ccgt_candidate": "yes"}, "Combined-cycle gas turbine (CCGT): "),
+        ({"scgt_candidate": 2}, "Simple-cycle gas turbine (SCGT): "),
     ],
 )
 def test_a_refusal_opens_with_the_field_label(
@@ -161,7 +175,7 @@ def test_a_refusal_opens_with_the_field_label(
 
     d, tpl = _project(client, tmp_path, monkeypatch, project_row, SINGLE, "c12_bad", {})
     with pytest.raises(DcLoadUpdateError) as exc:
-        update_dc_load(d, tpl, patch, _build(SINGLE, {}))
+        update_dc_load(d, tpl, patch, _build(SINGLE, {}), solver_state=_state(d))
     assert str(exc.value).startswith(label)
     assert exc.value.field == f"dc_load.{next(iter(patch))}"
 
@@ -172,9 +186,11 @@ def test_a_candidate_edit_needs_the_project_open(
     from services.dc_load_update import DcLoadUpdateError, update_dc_load
 
     d, tpl = _project(client, tmp_path, monkeypatch, project_row, SINGLE, "c12_closed", {})
-    with pytest.raises(DcLoadUpdateError) as exc:
-        update_dc_load(d, tpl, {"ccgt_candidate": True}, None)
-    assert exc.value.kind == "project_not_open"
+    for n, state in ((None, None), (_build(SINGLE, {}), None)):
+        with pytest.raises(DcLoadUpdateError) as exc:
+            update_dc_load(d, tpl, {"ccgt_candidate": True}, n, solver_state=state)
+        assert exc.value.kind == "project_not_open"
+        assert str(exc.value).startswith("Combined-cycle gas turbine (CCGT): ")
 
 
 @pytest.mark.parametrize("tid", [SINGLE, STAGED])
@@ -186,7 +202,8 @@ def test_a_failed_candidate_edit_leaves_network_and_files_as_they_were(
 
     body = {"fuel_cell_candidate": "sofc"}
     d, tpl = _project(client, tmp_path, monkeypatch, project_row, tid, "c12_fail", body)
-    before = _files(d)
+    before, state = _marker(d), _state(d)
+    cfg = state["solver_config"]
     n = _build(tid, body)
 
     def broken(*a, **k):
@@ -194,9 +211,12 @@ def test_a_failed_candidate_edit_leaves_network_and_files_as_they_were(
 
     monkeypatch.setattr(dc_backup, "_write_meta", broken)
     with pytest.raises(OSError):
-        update_dc_load(d, tpl, {"ccgt_candidate": True, "fuel_cell_candidate": "pem"}, n)
+        update_dc_load(
+            d, tpl, {"ccgt_candidate": True, "fuel_cell_candidate": "pem"}, n, solver_state=state
+        )
     _assert_same_network(n, _build(tid, body))
-    assert _files(d) == before
+    assert _marker(d) == before
+    assert state["solver_config"] is cfg
 
 
 def test_the_put_route_turns_a_candidate_on_in_one_undo_step(
@@ -213,7 +233,7 @@ def test_the_put_route_turns_a_candidate_on_in_one_undo_step(
     assert len(ctx.undo.stack) == depth + 1
     r = client.put(f"/api/campus-electrical/{name}/dc-load", json={"ccgt_candidate": "yes"})
     assert r.status_code == 422
-    assert r.json()["detail"]["message"].startswith("CCGT candidate: ")
+    assert r.json()["detail"]["message"].startswith("Combined-cycle gas turbine (CCGT): ")
     assert len(ctx.undo.stack) == depth + 1
 
 
@@ -229,3 +249,148 @@ def test_the_read_route_shows_each_candidate_with_its_cost_source(
     for k in ("ccgt", "scgt", "fuel_cell"):
         assert T.TEMPLATE_PACK_VERSION in got[k]["cost_source"]
     assert "PEM" in got["fuel_cell"]["cost_source"] or "pem" in got["fuel_cell"]["cost_source"]
+
+
+# ── GK B (99) plan conditions ────────────────────────────────────────────────
+
+
+def _generators(n) -> pd.DataFrame:
+    return n.generators.sort_index().sort_index(axis=1)
+
+
+@pytest.mark.parametrize("tid", [SINGLE, STAGED])
+def test_an_undone_candidate_edit_puts_network_ledger_and_finance_back(
+    client, tmp_path, monkeypatch, tmp_projects_dir, project_row, session_ctx, tid
+):
+    """GK B (99) 1: undo leaves no mixed state for the cases to read."""
+    from services import project_registry
+    from tests.test_dc_load_update import _make
+
+    name = _make(client, tmp_path, monkeypatch, tid, "c12_undo")
+    d = project_registry.project_dir(project_row(name))
+    ctx = session_ctx(client)
+    before_gens, before_marker = _generators(ctx.network), _marker(d)
+    before_cfg = _cfg(ctx.solver_state)
+    r = client.put(f"/api/campus-electrical/{name}/dc-load",
+                   json={"ccgt_candidate": True, "fuel_cell_candidate": "pem"})
+    assert r.status_code == 200, r.text
+    assert _marker(d) != before_marker
+    assert client.post("/api/network/undo").status_code == 200
+    ctx = session_ctx(client)
+    pd.testing.assert_frame_equal(_generators(ctx.network), before_gens, check_dtype=False)
+    assert _marker(d) == before_marker
+    assert _cfg(ctx.solver_state) == before_cfg
+
+
+def test_a_finance_edit_made_during_the_build_is_kept(
+    client, tmp_path, monkeypatch, tmp_projects_dir, project_row, session_ctx
+):
+    """GK B (99) 2: the solver config is read inside its lock, after the build,
+    so a finance edit that lands meanwhile is not lost."""
+    import dataclasses
+
+    from services.dc_load_update import update_dc_load
+
+    body = {"fuel_cell_candidate": "sofc"}
+    d, tpl = _project(client, tmp_path, monkeypatch, project_row, STAGED, "c12_race", body)
+    state = _state(d)
+    build = tpl.BUILDERS[STAGED]
+
+    def racing(*a, **k):
+        cfg = state["solver_config"]
+        state["solver_config"] = dataclasses.replace(
+            cfg, finance={**cfg.finance, "analysis_years": 17})
+        return build(*a, **k)
+
+    monkeypatch.setitem(tpl.BUILDERS, STAGED, racing)
+    update_dc_load(d, tpl, {"ccgt_candidate": True}, _build(STAGED, body), solver_state=state)
+    fin = state["solver_config"].finance
+    assert fin["analysis_years"] == 17
+    assert any(k.startswith("ccgt_new_") for k in fin["degradation_by_asset"])
+
+
+def test_a_project_priced_from_another_pack_is_refused_a_new_candidate(
+    client, tmp_path, monkeypatch, tmp_projects_dir, project_row, session_ctx
+):
+    """GK B (99) 3: no template stores a pack pin, so the project's pack is
+    the one its priced gensets name; a candidate is never priced from another."""
+    from services.dc_load_update import DcLoadUpdateError, update_dc_load
+
+    body = {"scgt_candidate": True}
+    d, tpl = _project(client, tmp_path, monkeypatch, project_row, SINGLE, "c12_pack", body)
+    n, state = _build(SINGLE, body), _state(d)
+    for rec in n.meta["asset_params"]["Generator"]["genset_new"].values():
+        rec["source"] = str(rec["source"]).replace(tpl.TEMPLATE_PACK_VERSION, "2026-10-05")
+    before = _generators(n)
+    with pytest.raises(DcLoadUpdateError) as exc:
+        update_dc_load(d, tpl, {"ccgt_candidate": True}, n, solver_state=state)
+    assert exc.value.kind == "dc_candidate_pack"
+    assert str(exc.value).startswith("Combined-cycle gas turbine (CCGT): ")
+    assert "2026-10-05" in str(exc.value)
+    pd.testing.assert_frame_equal(_generators(n), before)
+    # Turning one off prices nothing: it is allowed.
+    update_dc_load(d, tpl, {"scgt_candidate": None}, n, solver_state=state)
+    assert not any(g.startswith("scgt_new") for g in n.generators.index)
+
+
+def test_the_put_route_refuses_a_failed_write_in_words_after_a_full_rollback(
+    client, tmp_path, monkeypatch, tmp_projects_dir, project_row, session_ctx
+):
+    """GK B (99) 7: no bare 500."""
+    from services import project_registry
+    from services.adequacy import dc_backup
+    from tests.test_dc_load_update import _make
+
+    name = _make(client, tmp_path, monkeypatch, SINGLE, "c12_oserr")
+    d = project_registry.project_dir(project_row(name))
+    ctx = session_ctx(client)
+    gens, cfg, marker = _generators(ctx.network), ctx.solver_state["solver_config"], _marker(d)
+    depth = len(ctx.undo.stack)
+
+    def broken(*a, **k):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(dc_backup, "_write_meta", broken)
+    r = client.put(f"/api/campus-electrical/{name}/dc-load", json={"fuel_cell_candidate": "sofc"})
+    assert r.status_code == 500
+    assert r.json()["detail"]["error_kind"] == "dc_load_write_failed"
+    assert r.json()["detail"]["message"].startswith("The change could not be saved")
+    pd.testing.assert_frame_equal(_generators(ctx.network), gens)
+    assert ctx.solver_state["solver_config"] is cfg
+    assert _marker(d) == marker
+    assert len(ctx.undo.stack) == depth
+
+
+def test_a_candidate_edit_makes_both_cases_read_stale(
+    client, tmp_path, monkeypatch, tmp_projects_dir, project_row, session_ctx
+):
+    """GK B (99) 4: the investment case and the business case read stale from
+    the inputs, server-side, after a candidate change."""
+    import routers.results as R
+    from tests.test_business_case_routes import BC_URL, _bc, _bc_poll, _put
+    from tests.test_dc_load_update import _fake_dispatch, _make
+    from tests.test_investment_case_routes import (
+        STUDY_URL,
+        _fake_build,
+        _poll,
+        _put_fin,
+        _s2_inputs,
+    )
+
+    name = _make(client, tmp_path, monkeypatch, STAGED, "c12_stale")
+    ctx = session_ctx(client)
+    _fake_dispatch(ctx.network)
+    monkeypatch.setattr(R, "_dispatch_ready", lambda n: not n.generators_t.p.empty)
+    _fake_build(monkeypatch)
+    assert _put_fin(client, _s2_inputs()).status_code == 200
+    assert client.post(STUDY_URL, json={}).status_code == 200
+    assert _poll(client)["status"] == "done"
+    assert _put(client, _bc()).status_code == 200
+    assert client.post(BC_URL).status_code == 200
+    assert _bc_poll(client)["status"] == "done"
+    assert client.get(BC_URL).json()["staleness"]["stale"] is False
+    assert client.get(STUDY_URL).json()["report"]["stale"] is False
+    r = client.put(f"/api/campus-electrical/{name}/dc-load", json={"ccgt_candidate": True})
+    assert r.status_code == 200, r.text
+    assert client.get(BC_URL).json()["staleness"]["stale"] is True
+    assert client.get(STUDY_URL).json()["report"]["stale"] is True

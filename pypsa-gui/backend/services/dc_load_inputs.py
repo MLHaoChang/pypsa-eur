@@ -18,7 +18,7 @@ PLANT = "cooling plant (derived)"
 
 
 def read_inputs(project_dir, tpl, network=None) -> dict:
-    """``{"template", "inputs": [...]}`` for a data-centre project. ``network``
+    """``{"template", "inputs": [...], "candidates": {...}}`` for a data-centre project. ``network``
     (the open project's) supplies the plant's derived PUE; without it that
     value is None. Raises ``DcBackupError`` for a project with no dc_load."""
     from services import dc_cooling_plant
@@ -107,7 +107,10 @@ def read_inputs(project_dir, tpl, network=None) -> dict:
         if key not in entered and spec.ambient_source == "site_location":
             row["derived_from"] = "site location"
         inputs.append(row)
-    return {"template": tid, "inputs": inputs}
+    from services.dc_candidates import view
+
+    # DC COH 12b: each gas and fuel-cell candidate with its cost source in words.
+    return {"template": tid, "inputs": inputs, "candidates": view(tpl, spec)}
 
 
 def _pue(spec, network, source: str, plant_mod) -> dict:

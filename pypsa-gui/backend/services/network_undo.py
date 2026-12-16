@@ -185,6 +185,12 @@ def apply_undo():
         from services.solver.load_growth import follow_network
 
         follow_network(PyPSAService.get_active_context())
+        # The gas and fuel-cell candidates' ledger rows and finance settings
+        # follow the generators the network is back to (DC COH 12b).
+        from services import dc_candidates
+
+        candidates = dc_candidates.follow_network(PyPSAService.get_active_context())
+        not_restored = not_restored or candidates
     change_log_service.log("undo", "Network", "", "Undone last action")
     out = {"undone": True, "remaining": undo_service.depth()}
     if not_restored:
