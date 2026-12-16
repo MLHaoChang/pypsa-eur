@@ -140,7 +140,7 @@ describe('StudyChainStepper', () => {
       c.stages.forEach(r => { if (r.status === 'done') r.record = { ran_at: '2026-12-10T09:30:00Z' } })
       mount(c, mode, false)
       const line = await screen.findByTestId('stage-planning-copied')
-      expect(line.textContent).toBe('Ran 2026-12-10, in the project this one was copied from')
+      expect(line.textContent).toBe('Ran 2026-12-10, in the project this one was copied from.')
       expect(screen.getByTestId('stage-ram-copied')).toBeTruthy()
       expect(screen.queryByTestId('stage-planning-link')).toBeNull()
       expect(screen.queryByTestId('stage-ram-link')).toBeNull()

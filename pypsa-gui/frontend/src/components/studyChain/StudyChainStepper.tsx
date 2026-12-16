@@ -55,7 +55,7 @@ export const UNREADABLE_SENTENCE = 'Its stored result could not be read.'
  *  copy, the result did not (DC COH 17d, owner decision 17D-COPY-1). `at` is the stage's own run time. */
 export function copiedFromWords(at: string | null | undefined): string {
   const day = at && /^\d{4}-\d{2}-\d{2}/.test(at) ? at.slice(0, 10) : null
-  return day ? `Ran ${day}, in the project this one was copied from` : 'Ran in the project this one was copied from'
+  return day ? `Ran ${day}, in the project this one was copied from.` : 'Ran in the project this one was copied from.'
 }
 
 /** One cause of "out of date" as a clause; `label` names a stage. */
