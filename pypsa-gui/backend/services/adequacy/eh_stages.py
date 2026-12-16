@@ -97,6 +97,9 @@ class FixedPlanSnapshot:
     # Composed and bounded critical pockets (``critical_feeders.Pocket``), per snapshot;
     # the certification adds their loss of supply to the MC LOLE.
     critical_pockets: list = field(default_factory=list)
+    # DC COH 28: the pockets the certification's MC samples, on either path
+    # (``critical_feeders.mc_pocket_specs``).
+    mc_pockets: tuple = ()
 
 
 # ── the hub's fleet, not the copper plate ─────────────────────────────────
@@ -1199,6 +1202,9 @@ def freeze_fixed_plan(network, cfg, lock, *, overlay=None,
                 scope.note = _scope_note(scope, why)
             snap.critical_pockets = _critical_pockets(network, scope, inputs,
                                                       cfg=cfg)
+            from services.adequacy import critical_feeders as cf
+            snap.mc_pockets = cf.mc_pocket_specs(
+                network, scope.critical_feeders, snap.critical_pockets, inputs)
         except Exception as exc:  # noqa: BLE001 — the reason is the payload
             snap.mc_error = f"MC snapshot refused: {exc}"
             snap.copt_error = snap.mc_error

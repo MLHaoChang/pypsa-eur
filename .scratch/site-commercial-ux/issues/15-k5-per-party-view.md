@@ -3,7 +3,7 @@
 
 # 15 Per-party "my view" against BAU (K5)
 
-Status: ready-for-agent
+Status: done
 Owner: SCU04-K4K5-1.
 Blocked by: none (K4 merged: #2746 backend, #2757 UI).
 Design: `.scratch/project-workflow/commercial-finance.md` §7 row K5 (line 213: Results > Commercial "my view" vs BAU; cross-scenario columns, owner decision C7). Parent: issue 04, which stays open for K5–K7.
@@ -36,3 +36,7 @@ On a multi-party site, each party can read its own view: its lines, its NPV and 
 ## Likely files
 
 `pypsa-gui/frontend/src/pages/results/investment/` (a `PartyView.tsx` beside `PartyNpv.tsx`), the party-NPV payload route if it needs per-line data.
+
+## Slice 2 (scenario columns)
+
+`GET /api/results/party-scenarios` returns one party's NPV per scenario from each scenario's stored report; the table sits in `PartyView` (`PartyScenarios.tsx`). No chat tool reads it yet (held by this spec).

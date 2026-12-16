@@ -977,7 +977,7 @@ class Runner:
 
         def round_():
             from harness import send_reservation
-            session._undo_snapshotted = []  # the round is one undo step, as a chat turn is
+            session.reset_turn_undo()  # the round is one undo step, as a chat turn is
             try:
                 run_loops.run_round(path, ctx, session, provider=self._round_provider(path, session),
                                     recheck=lambda: self.recheck(task_id, path, ctx))
@@ -1054,7 +1054,7 @@ class Runner:
 
         def turn():
             from harness import send_reservation
-            session._undo_snapshotted = []
+            session.reset_turn_undo()
             try:
                 run_explore.run_turn(path, ctx, session, provider=self._round_provider(path, session),
                                      recheck=lambda: self.recheck(task_id, path, ctx),
@@ -1200,7 +1200,7 @@ class Runner:
 
         results = []
         carded, ran, errors = [], [], []
-        session._undo_snapshotted = []  # each runner step is its own undo step, as a chat turn is
+        session.reset_turn_undo()  # each runner step is its own undo step, as a chat turn is
         session._turn_in_flight = True
         session.run_step_call = tool_use_id  # the harness's own step (the case tool's admission, SH-14)
         try:

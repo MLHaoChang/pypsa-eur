@@ -34,6 +34,12 @@ them:
     (``q`` None, ``upper_bound`` set unless chained). Never a ``fail`` and
     never a ``pass`` on the unread Link alone.
 
+  - ``sampled`` (DC COH 28, set by ``mc_pocket_specs``): an ``unsampled``
+    pocket with units of its own, not chained, every feeder read, and all
+    its supply one the MC carries. The certification's MC draws its feeders
+    and runs it on its own units and stores while they are out, so its hours
+    are in the LOLE and its CI; no bound.
+
   A parallel Line, or a Link without data whose outage cuts no critical bus
   off, is not a feeder: no row.
 
@@ -57,6 +63,7 @@ import numpy as np
 COMPOSED = "composed"
 UNSAMPLED = "unsampled"
 NO_OUTAGE_DATA = "no_outage_data"
+SAMPLED = "sampled"
 
 CAVEAT = (
     "must-stay-on buses fed by one path inside the hub: their loss of supply "
@@ -87,6 +94,11 @@ class Pocket:
     bound: bool = False
     no_data: list[str] = field(default_factory=list)
     own_units: bool = False
+    # DC COH 28: every bus of the pocket (``buses`` holds the critical ones),
+    # and whether the certification's MC samples its feeders
+    # (``mc_pocket_specs``): then it is neither composed nor bounded.
+    pocket_buses: list[str] = field(default_factory=list)
+    sampled: bool = False
 
 
 def _cap(df, name: str, col: str) -> float:
@@ -354,6 +366,9 @@ def critical_feeder_rows(
                         + ("; " + reason if chained else "")
                     ),
                     "chained": chained,
+                    # A feeder whose far side is never supplied: always out.
+                    # Only when so, so every other row is as it was (GK A B1).
+                    **({"dead": True} if lk in dead else {}),
                     "upper_bound": model == UNSAMPLED and not chained,
                     "lole_h": None,
                     "eue_mwh": None,
@@ -383,6 +398,7 @@ def pocket_series(
                 bound=r["model"] != COMPOSED,
                 no_data=list(r.get("no_data_feeders") or []),
                 own_units=bool(r.get("own_units")),
+                pocket_buses=list(key),
             )
     if not pockets:
         return []
@@ -400,6 +416,125 @@ def pocket_series(
                 load += _cap(loads, str(l), "p_set")
         p.load = load
     return list(pockets.values())
+
+
+def _carried_supply(n, p: Pocket, unit_names: set, store_names: set):
+    """(units, stores, missing): what at the pocket's buses the MC carries,
+    by its names in ``MCInputs.units`` / ``.storage``, and the supply it
+    does not (a must-take generator netted into the residual, a plain Store,
+    a supplying Link outside the fleet) with any capacity. A load-side
+    battery the MC credits no hourly discharge (``bess_roles.hourly_credit``,
+    issue 07) is neither: it gives the pocket nothing an hour, as it gives
+    the hub nothing."""
+    from services.solver import bess_roles
+
+    inside = set(p.pocket_buses)
+    units: list[str] = []
+    stores: list[str] = []
+    missing: list[str] = []
+    for comp, attrs, carried, out in (
+        ("generators", ("p_nom", "p_nom_opt"), unit_names, units),
+        ("storage_units", ("p_nom", "p_nom_opt"), store_names, stores),
+        ("stores", ("e_nom", "e_nom_opt"), store_names, stores),
+    ):
+        df = getattr(n, comp, None)
+        if df is None or df.empty or "bus" not in df.columns:
+            continue
+        for x in df.index:
+            if str(df.at[x, "bus"]) not in inside:
+                continue
+            if str(x) in carried:
+                out.append(str(x))
+            elif comp != "generators" and not bess_roles.hourly_credit(
+                bess_roles.role_of(df, str(x))
+            ):
+                continue
+            elif any(_cap(df, str(x), a) > 0 for a in attrs if a in df.columns):
+                missing.append(str(x))
+    ldf = getattr(n, "links", None)
+    if ldf is not None and not ldf.empty:
+        for lk in ldf.index:
+            if str(lk) in p.feeders or str(ldf.at[lk, "bus0"]) in inside:
+                continue
+            if (
+                not _delivers_into(n, str(lk), str(ldf.at[lk, "bus1"]))
+                or str(ldf.at[lk, "bus1"]) not in inside
+            ):
+                continue
+            if f"link:{lk}" in unit_names:
+                units.append(f"link:{lk}")
+            elif max(_cap(ldf, str(lk), "p_nom"), _cap(ldf, str(lk), "p_nom_opt")) > 0:
+                missing.append(str(lk))
+    return units, stores, missing
+
+
+def mc_pocket_specs(n, rows: list[dict], pockets: list[Pocket], inputs) -> tuple:
+    """DC COH 28 (issue 28): the pockets the certification's MC samples, as
+    ``mc.PocketSpec``s, and their rows and ``Pocket``s marked ``sampled``.
+
+    A pocket is sampled when it has supply of its own (``own_units``), is
+    not chained, every feeder has usable outage data and a supplied far side,
+    and every unit or store at its buses is one the MC carries
+    (``inputs.units`` / ``inputs.storage``). Otherwise it keeps today's
+    treatment: a pocket with nothing of its own stays composed in closed form,
+    which is exact where a sampled rare outage would read 0; the rest stay
+    bounded with their wording."""
+    from services.adequacy.mc import PocketSpec
+
+    unit_names = {str(u.name) for u in getattr(inputs, "units", ()) or ()}
+    store_names = {str(s.name) for s in getattr(inputs, "storage", ()) or ()}
+    by_name = {str(r["name"]): r for r in rows}
+    specs = []
+    for p in pockets:
+        feeder_rows = [by_name.get(f) for f in p.feeders]
+        if (
+            not p.own_units
+            or p.no_data
+            or not feeder_rows
+            or any(
+                r is None or r.get("chained") or r.get("dead") or r.get("q") is None
+                for r in feeder_rows
+            )
+        ):
+            continue
+        units, stores, missing = _carried_supply(n, p, unit_names, store_names)
+        if missing:
+            continue
+        if not units and not stores:
+            # GK A E3: its own supply is only a battery the MC credits no
+            # hourly discharge (a load-side UPS), so it has nothing of its
+            # own an hour: the exact closed form, as a pocket with nothing
+            # of its own, never a sampled rare outage that reads 0.
+            p.bound = False
+            for r in rows:
+                if r["name"] in p.feeders:
+                    r["model"], r["reason"] = COMPOSED, None
+                    r["upper_bound"] = False
+            continue
+        specs.append(
+            PocketSpec(
+                name=", ".join(p.buses),
+                feeders=tuple(
+                    (str(r["name"]), float(r["q"]), float(r["mttr_hours"]))
+                    for r in feeder_rows
+                ),
+                load=np.asarray(p.load, dtype=float),
+                units=tuple(units),
+                stores=tuple(stores),
+            )
+        )
+        p.sampled, p.bound = True, False
+        for r in rows:
+            if r["name"] in p.feeders:
+                r["model"] = SAMPLED
+                r["upper_bound"] = False
+                r["reason"] = (
+                    "sampled in the simulation: while it is out, the "
+                    "must-stay-on bus runs on its own units and storage"
+                )
+                # Its hours are the MC's, not a closed-form figure.
+                r["lole_h"] = r["eue_mwh"] = None
+    return tuple(specs)
 
 
 def pocket_terms(
@@ -425,7 +560,7 @@ def compose(res: dict, pockets: list[Pocket], *, weights: np.ndarray, periods) -
     when the MC reports one (``by_period`` keyed by the period labels), the
     totals then being the sums; on the whole horizon otherwise. Bounded
     pockets are left out (``bounded_verdict``)."""
-    pockets = [p for p in pockets if not p.bound]
+    pockets = [p for p in pockets if not p.bound and not p.sampled]
     if not pockets:
         return res
     out = dict(res)
@@ -597,8 +732,33 @@ def certification_note(rows: list[dict]) -> str | None:
             bounds.setdefault(r["model"], []).append(
                 f"{r['name']} at most {float(r['lole_h']):.3g} h/yr ({why})"
             )
+    sampled = by.get(SAMPLED)
     parts = []
-    if by.get(COMPOSED):
+    if sampled:
+        # UX (51): with a sampled feeder the note is plain sentences, no
+        # "; " chains. Without one it reads as before (GK A B1).
+        parts.append(
+            f"sampled in the simulation for {', '.join(sampled)}. While every "
+            "feeder of a must-stay-on bus is out, the bus runs on its own "
+            "units and storage. Each feeder fails at its own outage rate and "
+            "repair time. The bus's shortfall is part of the expected value "
+            "and its confidence interval"
+        )
+    if by.get(COMPOSED) and sampled:
+        parts.append(
+            f"Added in closed form for {', '.join(by[COMPOSED])}: the loss "
+            "of supply at a must-stay-on bus with no supply of its own is "
+            "added to the expected shortfall, taking each feeder's outages "
+            "as independent. "
+            # GK A B2: never one interval read as covering both methods.
+            "Their expected hours are added to both ends of the simulated "
+            "confidence interval, which covers only the sampled feeders. "
+            "The interval does not cover the outage-rate inputs. The hub "
+            "simulation still counts that bus's load as demand while it is "
+            "cut off, so the hub's own shortfall is conservative in those "
+            "hours"
+        )
+    elif by.get(COMPOSED):
         parts.append(f"added in closed form for {', '.join(by[COMPOSED])}: " + CAVEAT)
     if by.get(UNSAMPLED):
         b = bounds.get(UNSAMPLED)
@@ -610,6 +770,8 @@ def certification_note(rows: list[dict]) -> str | None:
             "data, so what it can carry while the feeder is out is not "
             "modelled" + (", bounded: " + ", ".join(b) if b else "")
         )
+        if sampled:
+            parts[-1] = "N" + parts[-1][1:]
     if by.get(NO_OUTAGE_DATA):
         b = bounds.get(NO_OUTAGE_DATA)
         parts.append(
@@ -618,6 +780,8 @@ def certification_note(rows: list[dict]) -> str | None:
             "is taken as certain for the upper bound"
             + (", bounded: " + ", ".join(b) if b else "")
         )
+    if sampled:
+        return "Must-stay-on feeders: " + ". ".join(parts) + "."
     return "Must-stay-on feeders: " + "; ".join(parts) + "."
 
 
@@ -627,7 +791,7 @@ def loop_note(rows: list[dict]) -> str | None:
     names = [
         str(r["name"])
         for r in rows
-        if r["model"] in (COMPOSED, UNSAMPLED)
+        if r["model"] in (COMPOSED, UNSAMPLED, SAMPLED)
         or r.get("upper_bound")
         or r.get("chained")
     ]

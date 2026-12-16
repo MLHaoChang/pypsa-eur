@@ -21,7 +21,11 @@ from tests.test_assistant_tasks_study_brief import (  # noqa: F401
     wait_until,
 )
 from tests.test_harness_envelope import granted, on_run, profile  # noqa: F401
-from tests.test_harness_run_eh_site_v2 import _tick_to, goal_host  # noqa: F401
+from tests.test_harness_run_eh_site_v2 import (  # noqa: F401
+    _reliable_critical_feeder,
+    _tick_to,
+    goal_host,
+)
 from tests.test_harness_run_eh_site_v3 import SITE, _start, offline, overpass, site_host  # noqa: F401
 from tests.test_harness_run_report_handoff import fake_report  # noqa: F401
 from tests.test_harness_run_skeleton import site  # noqa: F401
@@ -37,6 +41,7 @@ def _pilot(site_host, session, site, citations, monkeypatch):
     from tests.test_harness_runner import Clicks, mail
 
     mail(monkeypatch)
+    _reliable_critical_feeder(monkeypatch)  # DC COH 28: see its docstring
     name = f"Pilot {uuid.uuid4().hex[:6]}"
     view = _start(citations, name)
     run_envelope.decide(

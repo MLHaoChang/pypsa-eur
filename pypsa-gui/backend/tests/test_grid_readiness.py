@@ -1562,3 +1562,20 @@ def test_requirement_names_cite_trgc_numbers_only_under_the_trgc_process(tmp_pat
     assert eu and not [x for x in eu if "TRGC" in x]
     sagc = [r["requirement"] for r in G.grid_readiness(d, n, "sagc_assumed")["rows"]]
     assert any("(TRGC 15)" in x for x in sagc) and any("(TRGC 19)" in x for x in sagc)
+
+
+_SAMPLED = [{"name": "site_transformer", "model": "sampled", "buses": ["it_bus"],
+             "upper_bound": False, "chained": False}]
+
+
+@pytest.mark.parametrize("ci, verdict", [([0.0, 2.0], "pass"), ([3.5, 5.0], "fail")])
+def test_a_sampled_feeder_leaves_one_measure_on_the_lole_row(tmp_path, ci, verdict):
+    # DC COH 28 (issue 28): the feeder's outage is in the MC's expected value
+    # and CI, so no bound is added and no unresolved hours are named.
+    d, n = _project(tmp_path, "eh_datacenter")
+    study = _held(_study(sum(ci) / 2, ci, target=3.0), verdict=verdict,
+                  critical_feeders=_SAMPLED, feeder_bound=None,
+                  critical_pocket_bound_h_per_year=None)
+    row = _rows(G.grid_readiness(d, n, PROFILE, eh_study=study, study_edited=False))["lole"]
+    assert row["verdict"] == verdict
+    assert "did not resolve" not in row["note"] and "adds up to" not in row["note"]

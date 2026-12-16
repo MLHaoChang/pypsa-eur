@@ -858,9 +858,8 @@ def test_k11_the_chat_chokepoint_refuses_an_edit_during_a_live_study(
 def test_k11_the_turn_undo_snapshot_is_skipped_during_a_live_study(
     install_network, monkeypatch
 ):
-    import types
-
     from harness import loop
+    from harness.session import ChatSession
     from services import network_undo
 
     pushed: list = []
@@ -868,12 +867,12 @@ def test_k11_the_turn_undo_snapshot_is_skipped_during_a_live_study(
         network_undo, "push_undo_snapshot", lambda: pushed.append(1) or "tok"
     )
     install_network(_edit_net(), name=None)
-    session = types.SimpleNamespace(_undo_snapshotted=[])
+    session = ChatSession()
     # Control: with no live study the snapshot is taken.
     loop._snapshot_for_turn_undo(session, "update_component")
     assert pushed == [1]
     _a_live_study(monkeypatch)
-    session = types.SimpleNamespace(_undo_snapshotted=[])
+    session = ChatSession()
     with _Running(PyPSAService.get_solver_state()):
         loop._snapshot_for_turn_undo(session, "update_component")
     assert pushed == [1], "a snapshot was taken during a live-network study"

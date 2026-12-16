@@ -3,7 +3,7 @@
 
 # Stepper: out-of-date reason split into cause and waiting-on
 
-Status: ready-for-agent
+Status: done
 Blocked by: none
 Type: enhancement
 Review: UX

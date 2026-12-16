@@ -11,7 +11,7 @@ vi.mock('../api/siteScene', async (orig) => ({
 import { siteSceneApi } from '../api/siteScene'
 import { useUIStore } from '../store/uiStore'
 import { nk } from '../utils/queryKeys'
-import SiteAnchorField, { anchorInputErrors, anchorSummary } from './SiteAnchorField'
+import SiteAnchorField, { anchorInputErrors, anchorSummary, outcomeNote } from './SiteAnchorField'
 
 const conflict = () => {
   const headers = new AxiosHeaders()
@@ -72,6 +72,54 @@ describe('site coordinates', () => {
     type('site-anchor-lat', '47.3'); type('site-anchor-lng', '8.5')
     fireEvent.click(screen.getByTestId('site-anchor-confirm'))
     await waitFor(() => expect(spy).toHaveBeenCalledWith({ queryKey: nk('p', 'buses') }))
+  })
+
+  it('shows the derived time zone and names a part that failed (DC COH 06)', async () => {
+    vi.mocked(siteSceneApi.putAnchor).mockResolvedValue({ version: 1, revision: 3,
+      anchor: { lat: 47.3, lng: 8.5, source: 'manual', confirmed: true, timezone: 'Europe/Zurich' },
+      site_location: { anchor: 'saved', buses: 'failed', ambient: 'not_applicable', timezone: 'set' } })
+    view()
+    await waitFor(() => expect(screen.getByTestId('site-anchor-state').textContent).toBe('Not set'))
+    type('site-anchor-lat', '47.3'); type('site-anchor-lng', '8.5')
+    fireEvent.click(screen.getByTestId('site-anchor-confirm'))
+    await waitFor(() => expect(screen.getByTestId('site-anchor-note').textContent).toContain('Placing the buses failed.'))
+    expect(screen.getByText('Placing the buses failed.').className).toContain('text-warn')
+    type('site-anchor-lat', '48')
+    expect(screen.queryByTestId('site-anchor-note')).toBeNull()
+    expect(screen.getByTestId('site-anchor-timezone').textContent).toContain('Europe/Zurich')
+  })
+
+  it('stale, newer anchor confirmed: a muted note, no action asked', () => {
+    const stale = { anchor: 'saved', buses: 'placed', ambient: 'unchanged', timezone: 'stale' }
+    const lines = outcomeNote(stale, { lat: 1, lng: 2, source: 'manual', confirmed: true })
+    expect(lines.map(l => l.text)).toEqual(['Coordinates saved.', 'The location changed during this save. The time zone follows the newer location.'])
+    expect(lines[1].warn).toBe(false)
+    expect(outcomeNote({ ...stale, timezone: 'set' })).toEqual([])
+    expect(outcomeNote({ anchor: 'saved', buses: 'placed', ambient: 'skipped', ambient_reason: 'a study is running on this project.' }).map(l => l.text))
+      .toContain('The ambient temperature was not re-derived: a study is running on this project.')
+  })
+
+  it('stale, newer anchor not confirmed: a warning that points at Confirm coordinates', () => {
+    const stale = { anchor: 'saved', buses: 'placed', ambient: 'unchanged', timezone: 'stale' }
+    for (const current of [{ lat: 1, lng: 2, source: 'manual' as const, confirmed: false }, null]) {
+      const lines = outcomeNote(stale, current)
+      expect(lines[1].text).toBe('The location changed during this save, so the time zone was not updated. Confirm coordinates to update it.')
+      expect(lines[1].warn).toBe(true)
+    }
+  })
+
+  it('stale and the re-read fails: the warning, never "follows the newer location"', async () => {
+    vi.mocked(siteSceneApi.putAnchor).mockResolvedValue({ version: 1, revision: 3,
+      anchor: { lat: 47.3, lng: 8.5, source: 'manual', confirmed: true },
+      site_location: { anchor: 'saved', buses: 'placed', ambient: 'unchanged', timezone: 'stale' } })
+    view()
+    await waitFor(() => expect(screen.getByTestId('site-anchor-state').textContent).toBe('Not set'))
+    vi.mocked(siteSceneApi.getAnchor).mockRejectedValue(new Error('offline'))
+    type('site-anchor-lat', '47.3'); type('site-anchor-lng', '8.5')
+    fireEvent.click(screen.getByTestId('site-anchor-confirm'))
+    const warn = await screen.findByText(/so the time zone was not updated\. Confirm coordinates to update it\./)
+    expect(warn.className).toContain('text-warn')
+    expect(screen.queryByText(/follows the newer location/)).toBeNull()
   })
 
   it('a refused write shows the server conflict text and Reload', async () => {

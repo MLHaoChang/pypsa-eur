@@ -56,7 +56,8 @@ def write_confirmed(project, body, expected_revision) -> dict:
     Returns the anchor document plus ``site_location``, each part's outcome:
     ``anchor`` ``saved``; ``buses`` ``placed`` | ``unchanged`` | ``not_loaded`` |
     ``failed``; ``ambient`` ``updated`` | ``unchanged`` | ``not_applicable`` |
-    ``skipped`` | ``failed``. A part never claims more than it did."""
+    ``skipped`` | ``failed``; ``timezone`` ``set`` | ``unchanged`` | ``kept`` (the
+    user's own zone) | ``stale`` | ``failed``. A part never claims more than it did."""
     import uuid
 
     from fastapi import HTTPException
@@ -72,7 +73,12 @@ def write_confirmed(project, body, expected_revision) -> dict:
         raise HTTPException(status_code=409, detail=harness_locks.detail())
     doc = anchor.write_anchor(project.directory, body, expected_revision)
     stored = doc.get("anchor")
-    outcome = {"anchor": "saved", "buses": "not_confirmed", "ambient": "not_confirmed"}
+    outcome = {
+        "anchor": "saved",
+        "buses": "not_confirmed",
+        "ambient": "not_confirmed",
+        "timezone": "not_confirmed",
+    }
     if stored and stored.get("confirmed"):
         step = UndoStep()
         try:
@@ -86,12 +92,29 @@ def write_confirmed(project, body, expected_revision) -> dict:
             logger.exception("placing the buses at the site location failed")
             outcome["buses"] = "failed"
         try:
-            outcome["ambient"] = rederive_ambient(
-                project.name, project.directory, stored["lat"], step
+            outcome["ambient"], reason = rederive_ambient(
+                project.name,
+                project.directory,
+                stored["lat"],
+                step,
+                registry_key=project.registry_key,
             )
+            if reason:
+                outcome["ambient_reason"] = reason
         except Exception:  # noqa: BLE001
             logger.exception("re-deriving the ambient from the site location failed")
             outcome["ambient"] = "failed"
+        try:
+            from services import site_timezone
+
+            outcome["timezone"] = site_timezone.derive_and_store(
+                project.name, project.directory, stored["lat"], stored["lng"]
+            )
+            if outcome["timezone"] == "set":
+                doc = anchor.read_anchor(project.directory)
+        except Exception:  # noqa: BLE001
+            logger.exception("deriving the site time zone failed")
+            outcome["timezone"] = "failed"
     return {**doc, "site_location": outcome}
 
 
@@ -129,14 +152,30 @@ def apply_confirmed_anchor(
     return names
 
 
+# One clause each, lower case with a full stop: the §1 note composes
+# "The ambient temperature was not re-derived: <reason>".
+_SKIP_REASONS = {
+    "study_running": "a study is running on this project.",
+    "project_not_open": "the project is not open.",
+    "dc_series_edited": "the IT load or cooling series was edited by hand.",
+}
+_SKIP_FALLBACK = "the data-centre settings did not accept the change."
+
+
 def rederive_ambient(
-    project_name: str, project_dir, lat: float, step: UndoStep | None = None
-) -> str:
+    project_name: str,
+    project_dir,
+    lat: float,
+    step: UndoStep | None = None,
+    registry_key: str | None = None,
+) -> tuple[str, str | None]:
     """Re-draw a data-centre project's ambient from the anchor's latitude (the
     `PUT .../dc-load {site_latitude}` rule: fields the user entered stay). Returns
     ``updated``, ``unchanged``, ``not_applicable`` (not a data-centre project) or
     ``skipped`` (a study is running, or the IT/cooling series were edited by
-    hand)."""
+    hand). Returns ``(outcome, reason)``; the reason is set only for ``skipped``
+    and says why. A study counts when it runs in the active context or in the
+    project's own registry context, as `PUT .../dc-load` checks."""
     from fastapi import HTTPException
 
     from services import dirty_state
@@ -150,12 +189,15 @@ def rederive_ambient(
     step = step or UndoStep()
     tpl = _eh_templates_module()
     if tpl is None:
-        return "not_applicable"
+        return "not_applicable", None
     try:
         project_spec(project_dir, tpl)
     except DcBackupError:
-        return "not_applicable"
+        return "not_applicable", None
     try:
+        own = PyPSAService.get_context(registry_key) if registry_key else None
+        if own is not None:
+            PyPSAService.refuse_if_study_running("move the site", ctx=own)
         PyPSAService.refuse_if_study_running("move the site")
         ctx = PyPSAService.get_active_context()
         resident = ctx.loaded_project == project_name and ctx.network is not None
@@ -180,9 +222,11 @@ def rederive_ambient(
                 dirty_state.bump_inputs(ctx)
                 dirty_state.bump_revision(ctx)
                 dirty_state.mark_dirty(ctx)
-                return "updated"
+                return "updated", None
             if fresh:
                 step.drop()
-            return "unchanged"
-    except (DcLoadUpdateError, HTTPException):
-        return "skipped"
+            return "unchanged", None
+    except DcLoadUpdateError as e:
+        return "skipped", _SKIP_REASONS.get(e.kind, _SKIP_FALLBACK)
+    except HTTPException:
+        return "skipped", _SKIP_REASONS["study_running"]

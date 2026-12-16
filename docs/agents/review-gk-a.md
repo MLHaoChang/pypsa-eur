@@ -189,3 +189,10 @@ Rulings recorded by gatekeeper A sessions (A, A2: gridspine, DC, grid-to-process
 2. A pin or record file that exists but does not parse, or has the wrong shape, reads stale whatever the other side holds, with a get_state test (#2721 A1).
 3. A name-pattern fold is tested with near-miss names (extra suffix, wider digit field) that must not fold; anchors alone are not proof (#2721 A2).
 4. A sidecar read by one engine (the MC) enters only that engine's record basis, gated on the file existing, never `solve_capture.sidecars()`, which feeds solve write-back and every study's digests (DC 72, applying GK A (43)).
+
+## Standing rulings (GK A (55), recorded 2026-12-16)
+
+1. A disclosure sink (a "stored, not modelled here" note) adds a key only when there is a note. It never enters a digest, study_basis or record basis. A guard test pins the set of verdict-making callers (#2772).
+2. A sampled-versus-closed-form choice keeps the exact closed form wherever sampling would read 0 with CI [0,0] (rare events), and the result names each pocket's method (DC COH 28 B).
+3. A record whose freshness depends on a project file and that may lack a project_dir reads the file through its own context (`ctx=`), never the active project's (#2779).
+4. An engine path that excludes a unit (ELCC baseline) is checked against every derived accumulator (pocket parts, groups), not only the total (#2781 E2).

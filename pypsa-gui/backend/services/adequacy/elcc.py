@@ -320,6 +320,12 @@ def baseline_key(inputs, *, draws, seed, cov_target, max_draws, batch,
     for e in getattr(inputs, "common_cause", ()) or ():
         h.update(f"\x1c{e.name!r}\x1f{float(e.q)!r}\x1f{float(e.mttr_hours)!r}"  # repr-ok: key
                  f"\x1f{tuple(e.members)!r}".encode())  # repr-ok: hash key material
+    # DC COH 28 (GK A C3): the sampled pockets, only when there are any, so
+    # a key without pockets is the key it always was.
+    for p in getattr(inputs, "pockets", ()) or ():
+        h.update(f"\x1b{p.name!r}\x1f{tuple(p.feeders)!r}\x1f"  # repr-ok: key
+                 f"{tuple(p.units)!r}\x1f{tuple(p.stores)!r}\x1f".encode())  # repr-ok: key
+        h.update(np.ascontiguousarray(p.load, dtype=np.float64).tobytes())
     h.update(f"\x1d{int(draws)}\x1f{seed!r}\x1f{float(cov_target)!r}\x1f"
              f"{int(max_draws)}\x1f{int(batch)}".encode())
     for k in sorted(sim_kwargs or {}):

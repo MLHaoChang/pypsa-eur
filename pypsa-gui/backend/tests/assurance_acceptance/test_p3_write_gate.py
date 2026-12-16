@@ -73,8 +73,9 @@ def _digest(value) -> str:
 
 
 # Fields a rollback may move, and why: the counters stay bumped (condition 9),
-# the locks and the epoch are the gate's own, the LRU stamp is no project state,
-# and the chat state is the record of the call itself.
+# the locks and the epoch are the gate's own, and the LRU stamp is no project state.
+# (The chat state's session is the record of the call itself, so it is compared
+# by identity, below: AA 49 item 4.)
 _MOVES = {
     "network_revision",
     "input_generation",
@@ -83,7 +84,6 @@ _MOVES = {
     "transient_lock",
     "write_epoch",
     "last_interacted_at",
-    "chat_state",
 }
 
 
@@ -103,6 +103,8 @@ def _fingerprint(ctx) -> dict:
                 {k: v for k, v in vars(n).items() if k not in write_gate._NOT_DATA}
             )
             out["network.model"] = id(getattr(n, "_model", None))
+        elif name == "chat_state":
+            out["chat_state"] = (id(value), id(value.session), value.persist_path)
         elif name == "undo":
             out["undo"] = (
                 len(value.stack),
