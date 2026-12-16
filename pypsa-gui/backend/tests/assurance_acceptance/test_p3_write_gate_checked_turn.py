@@ -288,3 +288,58 @@ def test_a_diff_the_gate_cannot_read_rolls_back_a_checked_write(checked, monkeyp
         "rolled_back_unreadable",
     )
     assert _cells() == before
+
+
+@pytest.mark.parametrize(
+    "said", [{"error": "refused"}, {"ok": False}], ids=["error", "ok-false"]
+)
+def test_a_handler_that_says_it_failed_reads_uncertain(checked, said):
+    """The fingerprint matches, yet the handler's own result says it did not
+    finish: never a completion receipt."""
+    real = chat_tools.DISPATCHERS["update_component"]
+
+    def handler(**kw):
+        real(**kw)
+        return said
+
+    with pytest.raises(HTTPException):
+        _execute(checked, handler)
+    assert checked.store[checked.oid]["outcome"] == "uncertain"
+
+
+def test_a_raise_the_gate_never_saw_reads_uncertain(checked):
+    """A gate note for this context, but no verdict on it: nothing says the
+    write went back, so the raise reads uncertain."""
+    note = effects.note_for_gate(ARGS)
+
+    def handler(**kw):
+        raise RuntimeError("before the gate ran")
+
+    with pytest.raises(RuntimeError):
+        effects.execute(checked.turn, "update_component", ARGS, handler, gate_note=note)
+    assert checked.store[checked.oid]["outcome"] == "uncertain"
+
+
+def test_an_ordinary_unreadable_diff_still_commits(baseline, monkeypatch):
+    """`strict` is the checked turn's alone: an ordinary row write whose diff
+    cannot be read stands, as before."""
+    monkeypatch.setattr(
+        outcomes, "read_write", lambda note: {"error": "readback_failed"}
+    )
+    note = outcomes.note_write(
+        "bulk_update_components",
+        {
+            "component_class": "Generator",
+            "names": ["G1"],
+            "updates": {"marginal_cost": 61.5},
+        },
+    )
+    write_gate.wrap(
+        lambda: chat_tools.bulk_update_components(
+            "Generator", ["G1"], {"marginal_cost": 61.5}
+        ),
+        note,
+        dirty_before=False,
+    )()
+    assert not note["gate"]["rolled_back"]
+    assert _net().generators.at["G1", "marginal_cost"] == 61.5
