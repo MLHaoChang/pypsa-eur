@@ -42,25 +42,60 @@ from tests.fixtures.investment_case.edge_15min import build_edge_15min  # noqa: 
 
 NAME = os.environ.get("K7A_SHOTS_PROJECT", "Edge Site")
 
-PPA = {"type": "ppa", "kind": "pay_as_produced", "pricing": "fixed", "price": 80.0,
-       "tenor_years": 15, "buyer": "site", "asset_ids": ["pv"]}
+PPA = {
+    "type": "ppa",
+    "kind": "pay_as_produced",
+    "pricing": "fixed",
+    "price": 80.0,
+    "tenor_years": 15,
+    "buyer": "site",
+    "asset_ids": ["pv"],
+}
 # The party board goes through its own route (PUT /solver_config refuses value_flows).
-BOARD = {"template": "custom",
-         "participants": [{"id": "site", "name": "Site", "role": "offtaker"},
-                          {"id": "developer", "name": "Solar Dev Co", "role": "developer"}]}
+BOARD = {
+    "template": "custom",
+    "participants": [
+        {"id": "site", "name": "Site", "role": "offtaker"},
+        {"id": "developer", "name": "Solar Dev Co", "role": "developer"},
+    ],
+}
 COMMERCIAL = {
     "poc_link": "import",
     "site_party": "site",
     "contracts": [
         {**PPA, "id": "ppa_solar", "seller": "developer", "changes_dispatch": True},
-        {**PPA, "id": "ppa_offsite", "seller": "Windpark Nord GmbH", "price": 72.0,
-         "changes_dispatch": False},
-        {**PPA, "id": "ppa_wind", "seller": "developer", "asset_ids": ["wind"], "price": 65.0,
-         "changes_dispatch": True},
-        {**PPA, "id": "ppa_offtake", "seller": "site", "buyer": "Offtaker AG", "price": 60.0,
-         "tenor_years": 10, "asset_ids": ["wind", "old_pv"]},
-        {"type": "dr", "id": "dr_flex", "counterparty": "grid_operator", "load_ids": ["site_load"],
-         "availability_eur_per_mw_year": 1000.0, "activation_eur_per_mwh": 100.0},
+        {
+            **PPA,
+            "id": "ppa_offsite",
+            "seller": "Windpark Nord GmbH",
+            "price": 72.0,
+            "changes_dispatch": False,
+        },
+        {
+            **PPA,
+            "id": "ppa_wind",
+            "seller": "developer",
+            "asset_ids": ["wind"],
+            "price": 65.0,
+            "changes_dispatch": True,
+        },
+        {
+            **PPA,
+            "id": "ppa_offtake",
+            "seller": "site",
+            "buyer": "Offtaker AG",
+            "price": 60.0,
+            "tenor_years": 10,
+            "asset_ids": ["wind", "old_pv"],
+        },
+        {
+            "type": "dr",
+            "id": "dr_flex",
+            "counterparty": "grid_operator",
+            "load_ids": ["site_load"],
+            "availability_eur_per_mw_year": 1000.0,
+            "activation_eur_per_mwh": 100.0,
+        },
     ],
 }
 
@@ -83,24 +118,62 @@ with TestClient(app) as c:
         nc = Path(tmp) / "edge.nc"
         build_edge_15min().export_to_netcdf(str(nc))
         data = nc.read_bytes()
-    ok(c.post("/api/io/import/netcdf",
-              files={"file": ("edge.nc", io.BytesIO(data), "application/x-netcdf")}))
+    ok(
+        c.post(
+            "/api/io/import/netcdf",
+            files={"file": ("edge.nc", io.BytesIO(data), "application/x-netcdf")},
+        )
+    )
     ok(c.post(f"/api/projects/{NAME}", params={"force": True, "rebind": True}))
-    ok(c.post("/api/network/generators",
-              json={"name": "wind", "bus": "site", "carrier": "wind", "p_nom": 10.0}), 201)
-    ok(c.post("/api/network/generators",
-              json={"name": "old_pv", "bus": "site", "carrier": "solar", "p_nom": 5.0}), 201)
-    ok(c.post("/api/network/loads", json={"name": "office", "bus": "site", "p_set": 2.0}), 201)
+    ok(
+        c.post(
+            "/api/network/generators",
+            json={"name": "wind", "bus": "site", "carrier": "wind", "p_nom": 10.0},
+        ),
+        201,
+    )
+    ok(
+        c.post(
+            "/api/network/generators",
+            json={"name": "old_pv", "bus": "site", "carrier": "solar", "p_nom": 5.0},
+        ),
+        201,
+    )
+    ok(
+        c.post(
+            "/api/network/loads", json={"name": "office", "bus": "site", "p_set": 2.0}
+        ),
+        201,
+    )
     # The board route checks every contract's parties, so the off-board contracts come after it.
-    onboard = [k for k in COMMERCIAL["contracts"]
-               if k["id"] not in ("ppa_offsite", "ppa_offtake", "dr_flex")]
-    ok(c.put("/api/simulation/solver_config", json={"commercial": {**COMMERCIAL, "contracts": onboard}}))
+    onboard = [
+        k
+        for k in COMMERCIAL["contracts"]
+        if k["id"] not in ("ppa_offsite", "ppa_offtake", "dr_flex")
+    ]
+    ok(
+        c.put(
+            "/api/simulation/solver_config",
+            json={"commercial": {**COMMERCIAL, "contracts": onboard}},
+        )
+    )
     digest = ok(c.get("/api/simulation/commercial/value_flows")).json()["digest"]
-    ok(c.put("/api/simulation/commercial/value_flows", json={"value_flows": BOARD},
-             headers={"If-Match": digest}))
+    ok(
+        c.put(
+            "/api/simulation/commercial/value_flows",
+            json={"value_flows": BOARD},
+            headers={"If-Match": digest},
+        )
+    )
     ok(c.put("/api/simulation/solver_config", json={"commercial": COMMERCIAL}))
     ok(c.put("/api/network/generators/wind", json={"name": "wind", "bus": "grid"}))
     ok(c.delete("/api/network/generators/old_pv"), 204)
     ok(c.post(f"/api/projects/{NAME}", params={"force": True}))
     stored = ok(c.get("/api/simulation/solver_config")).json()["commercial"]
-    print(NAME, [(k["id"], k.get("kind"), k.get("seller"), k.get("changes_dispatch")) for k in stored["contracts"]])
+    print(
+        NAME,
+        [
+            (k["id"], k.get("kind"), k.get("seller"), k.get("changes_dispatch"))
+            for k in stored["contracts"]
+        ],
+    )
