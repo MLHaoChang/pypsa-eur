@@ -49,6 +49,7 @@ const HAND = {
   '/api/results/fmeca': () => [200, { rows: [], spofs: [], voll_eur_per_mwh: null, truncated: false, max_cut_order: 3, sweep_reference: 'none' }],
   // DC chain 72: the Expert common-cause groups editor under the FMECA (no groups saved).
   '/api/results/fmeca/common_cause': () => [200, { version: 0, groups: [], unknown_members: {}, kinds: ['gas_supply', 'shared_switchgear', 'shared_cooling'], max_groups: 10, candidates: [], saved: true }],
+  '/api/results/fmeca/maintenance': () => [200, { version: 0, windows: [], unknown_components: [], candidates: [], max_windows: 40, max_per_component: 4, horizon_h: 8760, hours_of: '', saved: true }],
   '/api/auth/me': () => [200, { id: 'user-1', email: 'owner@example.com', status: 'active', is_super_admin: false, org_id: 'org-1', role: 'admin' }],
   '/api/chat/profiles': () => [200, { active_profile_id: 'fixture',
     profiles: [{ id: 'fixture', label: 'Fixture model', wire: 'openai', chat_ready: true }] }],
@@ -123,7 +124,7 @@ export const TAB_ROUTES = {
   storage: ['/api/results/displayed/storage', '/api/results/reserves'],
   grid_risk: ['/api/results/displayed/grid_risk'],
   products: ['/api/results/process_view', '/api/results/lcoh'],
-  fmea: ['/api/results/fmea_modes', `${P}/worksheet`, `${P}/stress_scenarios`, '/api/results/fmeca', '/api/results/fmeca/common_cause'],
+  fmea: ['/api/results/fmea_modes', `${P}/worksheet`, `${P}/stress_scenarios`, '/api/results/fmeca', '/api/results/fmeca/common_cause', '/api/results/fmeca/maintenance'],
   bill: ['/api/results/billing'],
   contracts_revenue: ['/api/results/billing', '/api/results/cfe_score'],
   investment: ['/api/simulation/commercial/poc', '/api/results/billing', '/api/results/value_flows', '/api/results/investment_case'],
