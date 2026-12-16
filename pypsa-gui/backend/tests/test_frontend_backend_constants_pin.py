@@ -56,3 +56,37 @@ def test_the_readers_survive_a_reformat_and_still_see_a_changed_value():
     assert frontend_import_roles(spread) == ["grid_import", "eh_import", "import"]
     assert frontend_import_roles("const IMPORT_ROLES: string[] = ['a']") == ["a"]
     assert frontend_import_roles("const IMPORT_ROLES = ['grid_import', 'x', 'import']") != list(EH_IMPORT_ROLES)
+
+
+_REASONS_BLOCK = re.compile(r"const\s+REASONS\s*:[^=]*=\s*\{(.*?)\n\}", re.S)
+_REASON_ROW = re.compile(r"""(\w+)\s*:\s*(['"])(.*?)\2\s*,""")
+_REASON_FRAME = re.compile(
+    r"return\s+`Not established: \$\{\(code && REASONS\[code\]\) \|\| '([^']*)'\}\.`"
+)
+
+
+def frontend_party_reasons(src: str) -> dict[str, str] | None:
+    """`REASONS` of PartyNpv.tsx as a dict; None when the block is not found."""
+    block = _REASONS_BLOCK.search(_COMMENT.sub("", src))
+    if not block:
+        return None
+    return {k: v for k, _q, v in _REASON_ROW.findall(block.group(1))}
+
+
+def test_party_reason_words_match_the_workbook_and_chat_rows():
+    """One cause sentence per reason across UI, chat and workbook (rule ah)."""
+    from services.results_workbook import party_scenarios as P
+
+    src = (PAGES / "results" / "investment" / "PartyNpv.tsx").read_text(
+        encoding="utf-8"
+    )
+    assert frontend_party_reasons(src) == P._REASONS
+    assert _REASON_FRAME.search(src), "the 'Not established: …' frame changed"
+    assert _REASON_FRAME.search(src).group(1) == P._NO_REASON_WORDS
+
+
+def test_the_party_reason_reader_sees_a_changed_word():
+    assert frontend_party_reasons(
+        "const REASONS: Record<string, string> = {\n  a_b: 'x y',\n  c: \"it's z\",\n}\n"
+    ) == {"a_b": "x y", "c": "it's z"}
+    assert frontend_party_reasons("const OTHER = {}") is None

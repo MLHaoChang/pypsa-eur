@@ -29,6 +29,7 @@ _PARTY_MISSING = "it does not have this party"
 _NOT_RUN = "Not run yet."
 # `reason` codes of a party's NPV that is not established, as the end of a sentence
 # (the Results table's words: `partyReasonWords` in PartyNpv.tsx).
+_NO_REASON_WORDS = "the case does not say why"
 _REASONS = {
     "party_has_no_lines": "no money flows to or from it",
     "party_lines_outside_owner_case": "it has cash outside the owner's case",
@@ -88,7 +89,7 @@ def party_scenario_rows(scen: Scenarios | None, party: str) -> list[dict]:
                 row["npv"] = float(found["npv"])
             else:
                 reason = found.get("reason") or "party_npv_not_established"
-                why = _REASONS.get(reason) or "the case does not say why"
+                why = _REASONS.get(reason) or _NO_REASON_WORDS
                 row.update(
                     state="not_established",
                     reason=reason,
