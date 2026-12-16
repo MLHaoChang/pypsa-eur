@@ -181,6 +181,9 @@ def test_c7_a_failed_bus_fill_still_saves_the_anchor_and_says_so(
 ):
     from services import site_location_apply
 
+    from services import site_timezone
+
+    monkeypatch.setattr(site_timezone, "zone_for", lambda lat, lng: "Europe/Berlin")
     name = _open(client, install_network)
 
     def boom(*_a, **_k):
@@ -193,6 +196,7 @@ def test_c7_a_failed_bus_fill_still_saves_the_anchor_and_says_so(
         "anchor": "saved",
         "buses": "failed",
         "ambient": "not_applicable",
+        "timezone": "set",
     }
     assert r.json()["anchor"]["confirmed"] is True
 

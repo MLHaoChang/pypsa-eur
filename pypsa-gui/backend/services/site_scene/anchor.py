@@ -109,6 +109,25 @@ def write_anchor(project_dir: pathlib.Path, body: Any, expected_revision: Any) -
     return doc
 
 
+def set_timezone(project_dir: pathlib.Path, zone: str, lat: float, lng: float) -> str:
+    """Record the zone derived for (lat, lng) on the stored anchor (no revision
+    bump: it annotates the same location). Written only while the stored anchor
+    is still that location: ``set`` | ``unchanged`` | ``stale`` (the anchor moved
+    or was cleared since the zone was derived; nothing written)."""
+    from services.site_scene.store import project_lock
+
+    with project_lock(project_dir):
+        doc = read_anchor(project_dir)
+        stored = doc.get("anchor")
+        if not stored or stored.get("lat") != lat or stored.get("lng") != lng:
+            return "stale"
+        if stored.get("timezone") == zone:
+            return "unchanged"
+        stored["timezone"] = zone
+        atomic_write_text(project_dir / ANCHOR_FILE, json.dumps(doc, sort_keys=True))
+    return "set"
+
+
 def admits_creation(doc: dict[str, Any]) -> bool:
     a = doc.get("anchor")
     return bool(a and a.get("confirmed"))

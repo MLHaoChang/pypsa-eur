@@ -56,7 +56,8 @@ def write_confirmed(project, body, expected_revision) -> dict:
     Returns the anchor document plus ``site_location``, each part's outcome:
     ``anchor`` ``saved``; ``buses`` ``placed`` | ``unchanged`` | ``not_loaded`` |
     ``failed``; ``ambient`` ``updated`` | ``unchanged`` | ``not_applicable`` |
-    ``skipped`` | ``failed``. A part never claims more than it did."""
+    ``skipped`` | ``failed``; ``timezone`` ``set`` | ``unchanged`` | ``kept`` (the
+    user's own zone) | ``stale`` | ``failed``. A part never claims more than it did."""
     import uuid
 
     from fastapi import HTTPException
@@ -72,7 +73,12 @@ def write_confirmed(project, body, expected_revision) -> dict:
         raise HTTPException(status_code=409, detail=harness_locks.detail())
     doc = anchor.write_anchor(project.directory, body, expected_revision)
     stored = doc.get("anchor")
-    outcome = {"anchor": "saved", "buses": "not_confirmed", "ambient": "not_confirmed"}
+    outcome = {
+        "anchor": "saved",
+        "buses": "not_confirmed",
+        "ambient": "not_confirmed",
+        "timezone": "not_confirmed",
+    }
     if stored and stored.get("confirmed"):
         step = UndoStep()
         try:
@@ -92,6 +98,17 @@ def write_confirmed(project, body, expected_revision) -> dict:
         except Exception:  # noqa: BLE001
             logger.exception("re-deriving the ambient from the site location failed")
             outcome["ambient"] = "failed"
+        try:
+            from services import site_timezone
+
+            outcome["timezone"] = site_timezone.derive_and_store(
+                project.name, project.directory, stored["lat"], stored["lng"]
+            )
+            if outcome["timezone"] == "set":
+                doc = anchor.read_anchor(project.directory)
+        except Exception:  # noqa: BLE001
+            logger.exception("deriving the site time zone failed")
+            outcome["timezone"] = "failed"
     return {**doc, "site_location": outcome}
 
 

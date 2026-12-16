@@ -197,6 +197,9 @@ pandapower = "==3.1.2"
 # `performance` extra, so the pair is the one pandapower tested against;
 # 1.0.0 is a major and is not adopted blind. Used only under gridspine/static/.
 lightsim2grid = "==0.10.1"
+# Exact pin (TZ-DEP-1): the site time zone (with DST) is derived from the
+# confirmed site location by `services/site_timezone.py`.
+timezonefinder = "==9.2.0"
 # The repository's own `gridspine/` package, installed editable so that
 # `import gridspine` works from ANY working directory — the pypsa-gui backend
 # runs from `pypsa-gui/backend` (increment-4 decision D5; the alternative was a
