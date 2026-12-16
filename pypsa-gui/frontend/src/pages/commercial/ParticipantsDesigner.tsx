@@ -17,7 +17,8 @@ import { useUIStore } from '../../store/uiStore'
 import { nk } from '../../utils/queryKeys'
 import {
   addExternal, clearHub, draftNeeds, fillDraft, initialConfig, ownerOf, payeeOf, problemSection,
-  removeHubMember, removeKindRule, resolvedPayee, ROLES, setOwner, setPayee, TEMPLATES, update,
+  removeHubMember, removeKindRule, resolvedPayee, ROLES, setOwner, setPayee, TEMPLATE_GROUPS,
+  TEMPLATE_WORDS, templateWords, update,
   type Section, type TemplateName,
 } from './designerModel'
 import StreamSplits from './StreamSplits'
@@ -59,7 +60,7 @@ function TemplateDialog({ built, onClose, onUse }: {
   const ready = filled.every(Boolean)
   const cfg = built.result.config
   return (
-    <Dialog open onClose={onClose} title={`Template: ${built.name.replace(/_/g, ' ')}`}
+    <Dialog open onClose={onClose} title={`Template: ${templateWords(built.name)}`}
             panelClassName="bg-bg rounded-card shadow-2xl w-[520px] max-w-[95vw] p-4 space-y-3">
       <div className="text-[11px] space-y-1">
         <p>Participants: {(cfg.participants ?? []).map(p => `${p.name} (${p.role})`).join(', ')}</p>
@@ -231,9 +232,13 @@ export default function ParticipantsDesigner() {
 
       <section aria-labelledby="vf-d-template" className="flex flex-wrap items-center gap-2">
         <h4 id="vf-d-template" className="font-semibold">Start from a template</h4>
-        <label>Template{' '}
+        <label>Party template{' '}
           <select className={input} value={pick} onChange={e => setPick(e.target.value as TemplateName)}>
-            {TEMPLATES.map(t => <option key={t} value={t}>{t.replace(/_/g, ' ')}</option>)}
+            {TEMPLATE_GROUPS.map(g => (
+              <optgroup key={g.label} label={g.label}>
+                {g.templates.map(t => <option key={t} value={t}>{TEMPLATE_WORDS[t]}</option>)}
+              </optgroup>
+            ))}
           </select>
         </label>
         <button type="button" className="underline" onClick={async () => {
