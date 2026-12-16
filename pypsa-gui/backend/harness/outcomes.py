@@ -834,11 +834,15 @@ def read_write(note: dict | None) -> dict:
     from services import dirty_state
     from services.pypsa_service import PyPSAService
 
+    gate = note.get("gate") or {}
     try:
-        ctx = PyPSAService.get_active_context()
+        active = PyPSAService.get_active_context()
+        # A write the gate ran was pinned to the noted context (AA 49), so its
+        # read judges that one even after the turn switched projects.
+        ctx = note["ctx"] if gate and not gate.get("refused") else active
         if ctx is not note["ctx"]:
             return {"error": "other_context"}
-        with PyPSAService.get_lock():
+        with ctx.mutation_lock:
             start = dirty_state.revision(ctx)
             df = _static(ctx.network, note["cls"])
             rows = {}
@@ -869,7 +873,10 @@ def read_write(note: dict | None) -> dict:
             end = dirty_state.revision(ctx)
     except Exception:  # noqa: BLE001 - an unreadable network reads uncertain
         return {"error": "readback_failed"}
-    return {"revision_start": start, "revision_end": end, "rows": rows, "state": state}
+    read = {"revision_start": start, "revision_end": end, "rows": rows, "state": state}
+    if ctx is not active:  # the write stands in a project no longer open
+        read["project"] = ctx.loaded_project
+    return read
 
 
 def _same(expected, actual) -> bool | None:
@@ -914,7 +921,15 @@ def _path(cls: str, item: dict) -> str:
 
 
 def classify_write(note: dict | None, read: dict | None) -> dict:
-    """Pure: completed / partial / failed / uncertain / denied for one write call."""
+    """Pure: completed / partial / failed / uncertain / denied for one write call.
+    A write that stands in a project no longer open names it (AA 49)."""
+    verdict = _classify_write(note, read)
+    if isinstance(read, dict) and "project" in read:
+        verdict["project"] = read["project"]
+    return verdict
+
+
+def _classify_write(note: dict | None, read: dict | None) -> dict:
 
     def out(outcome, reason=None, **extra):
         return {"outcome": outcome, "reason": reason, **extra}
@@ -1379,6 +1394,11 @@ def classify_raised(note: dict | None, read: dict | None) -> dict:
 
     if not note or note.get("error"):
         return out("uncertain", "no_submission")
+    refused = (note.get("gate") or {}).get("refused")
+    if refused:
+        # AA 49: the write gate refused a project switch, before the handler
+        # ran or by rolling it back: nothing it asked stands.
+        return out("failed", refused)
     if note.get("tool") == "undo_last":
         verdict = classify_undo(note, read)
         if verdict["outcome"] in ("failed", "uncertain"):

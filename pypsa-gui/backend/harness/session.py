@@ -422,6 +422,13 @@ class ChatSession:
             self._decision_events[token] = threading.Event()
         return pc
 
+    def reset_turn_undo(self) -> None:
+        """A new undo unit (a turn, a runner step): no stack pushed or relied
+        on yet (CH-3, AA 49 item 5)."""
+        with self._undo_lock:
+            self._undo_snapshotted = []
+            self._undo_relied = []
+
     def record_decision(self, token: str, decision: str,
                         ticked: list[str] | None = None) -> PendingConfirmation:
         """

@@ -1430,7 +1430,7 @@ def run_turn(
             yield "session_done", {"reason": "turn_already_in_flight"}
             return
         session._turn_in_flight = True
-        session._undo_snapshotted = []
+        session.reset_turn_undo()
 
     _metric_incr("turns")
     _t_start = time.monotonic()
@@ -1750,7 +1750,7 @@ def run_turn(
             _metric_record_duration(time.monotonic() - _t_start)
             with session._lock:
                 session._turn_in_flight = False
-                session._undo_snapshotted = []
+                session.reset_turn_undo()
                 if session.assurance_turn is not None and session.assurance_context:
                     approved = session.assurance_turn.approved
                     if (
@@ -3059,6 +3059,7 @@ def _forget_turn_undo(session: ChatSession) -> None:
         return
     with session._undo_lock:
         _remove_by_identity(session._undo_snapshotted, stack)
+        _remove_by_identity(session._undo_relied, stack)
 
 
 def _remove_by_identity(items: list, target) -> None:

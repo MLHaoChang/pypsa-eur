@@ -23,13 +23,22 @@ network's own attributes (`n.meta`, the snapshots and weightings, the custom
 provenance, the transient rows and the dirty flag. `id(n)`, the components'
 back-references and a live `_model` stay as they are. The edit counter and the
 input generation stay bumped (cache invalidation only). The turn's undo step
-is dropped only when this call pushed it, by identity (`undo_service.discard`).
+is dropped only when this call pushed it, by identity (`undo_service.discard`),
+and kept when a later call of the turn skipped its own push for it (AA 49:
+the step restores the state before that call too). Over the cap nothing rolls
+back, so such a kept step also reverts this call's unstaged write when the
+user undoes the later call.
 
 A delete's disk half (its site footprint and 3D placement,
 `network_crud.purge_component_side_data`) is deferred to the commit through
 `defer_disk`, so a rollback leaves the disk untouched. The change log's entry
 waits for the commit the same way (`defer_log`, AA 49), so a rolled-back call
-leaves no "Deleted X" behind.
+leaves no "Deleted X" behind. Both share one queue, run at the commit in call
+order, each step guarded: a step that raises is logged and never fails the
+commit or skips the steps after it. Known gap: an entry logged off the gate's
+thread is written at once (the audit log never refuses a write), so it stays
+even when the gated write later rolls back. No row-write handler hops threads
+today; the tool worker that runs the gate copies the turn's context.
 
 For the handler's run the gate pins the active context to its own (a fresh
 turn cell on its thread), so every `get_network()` in the handler resolves to
@@ -37,6 +46,8 @@ the context it locked and backed up, even if another thread of the turn
 switches projects meanwhile. Before the commit it re-checks the active
 context: a switch during the handler rolls the write back and refuses
 (`project_switched_mid_write`), as a switch before the gate does (AA 49).
+Either refusal reads `failed` with that reason. Over the cap the write stands
+in the noted project; its read-back judges that project and names it.
 """
 
 from __future__ import annotations
