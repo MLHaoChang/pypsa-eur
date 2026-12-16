@@ -1347,15 +1347,17 @@ def test_a_put_repairs_a_stored_file_with_names_equal_but_for_case(
 
 
 #: Every module that makes a LOLE-vs-goal verdict, and how it treats stored
-#: common-cause groups (GK A (55) C1). A new caller fails the guard below
-#: until it is classified here and given its disclosure.
+#: common-cause groups and maintenance windows (GK A (55) C1; DC 72 2b). A
+#: new caller fails the guard below until it is classified here and given
+#: its disclosure.
 VERDICT_MAKERS = {
-    # The adequacy MC applies the groups: "k of g groups modelled".
+    # The adequacy MC applies both: "k of g groups modelled", "k of w
+    # maintenance windows modelled".
     ("services/adequacy/mc_loop_runner.py", "lole_verdict"): "models them",
-    # Coupling and margin loop iterates: the record's common_cause_note
-    # (private_study.mark_basis).
+    # Coupling and margin loop iterates: the record's common_cause_note and
+    # maintenance_note (private_study.mark_basis).
     ("services/adequacy/coupling.py", "lole_verdict"): "loop record note",
-    # EH certification: the payload's common_cause_note and the report notes.
+    # EH certification: the payload's notes and the report notes.
     ("services/adequacy/eh_study.py", "certification_verdict"): "certification note",
     ("services/adequacy/eh_study.py", "bounded_verdict"): "certification note",
 }

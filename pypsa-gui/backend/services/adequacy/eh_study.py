@@ -587,7 +587,7 @@ def _stage_mc_certify(st: _Study) -> None:
     except Exception as exc:  # noqa: BLE001 — degrade like every other stage
         logger.exception("MC hub boundary failed")
         return _not_established(f"MC certification failed: {exc}")
-    from services.adequacy.ram_inputs import note_field
+    from services.adequacy.ram_inputs import mw_note_field, note_field
 
     scope = frozen.scope or {}
     disclosure = {
@@ -598,6 +598,8 @@ def _stage_mc_certify(st: _Study) -> None:
         # Stored common-cause groups the hub MC does not model (DC 72 1b).
         # getattr: a _Study built outside _run_eh_study (tests) has no note.
         **note_field(getattr(st, "common_cause_note", None)),
+        # Nor the stored maintenance windows (DC 72 2b).
+        **mw_note_field(getattr(st, "maintenance_note", None)),
     }
     if frozen.mc_inputs is None:
         return _not_established(
@@ -1555,6 +1557,9 @@ def _run_eh_study(
     if private.common_cause_note:
         # The report's notes are what the user reads (DC chain 72 1b).
         pack_notes = [*pack_notes, private.common_cause_note]
+    if private.maintenance_note:
+        # The same for the stored maintenance windows (DC chain 72 2b).
+        pack_notes = [*pack_notes, private.maintenance_note]
     for k, v in patch.items():
         try:
             setattr(cfg, k, v)
@@ -1582,6 +1587,7 @@ def _run_eh_study(
         requested=requested, records=records, budget_solves=budget_solves,
         pack_notes=pack_notes,
         common_cause_note=private.common_cause_note,
+        maintenance_note=private.maintenance_note,
         # The request the pack came from: the sizing section reads the grid
         # connection with it (issue template-e2e 61).
         request=request,

@@ -140,6 +140,12 @@ def _adequacy(run) -> ViewData | None:
         notes.append("System cost excluding shed is the objective less the shed cost: "
                      "annualised capex plus the horizon's opex. It is per year only when "
                      "the horizon is a full year (8,760 h); see its length above.")
+    from services.adequacy.ram_inputs import maintenance_note
+    # DC chain 72 2b: the lp_proxy EENS and the margin's firm MW never read the
+    # stored maintenance windows, so the sheet says so (counts only).
+    mw = maintenance_note(_run_project_dir(run))
+    if mw:
+        notes.append(f"Adequacy: {mw}.")
     return ViewData(keys=keys, tables=tables, notes=notes)
 
 
@@ -328,19 +334,23 @@ def _fmeca(run, state: dict, get_lock) -> tuple[Table | None, str]:
     from services.adequacy import fmeca
     from services.adequacy.common_cause import CommonCauseError
     from services.adequacy.fmea_sweep_runner import FmecaRefusal, build_fmeca_payload
-    from services.adequacy.ram_inputs import RamInputError, load_groups
+    from services.adequacy.ram_inputs import RamInputError, load_groups, maintenance_note
     # DC chain 72: the run's own project's common-cause groups, as GET /fmeca
     # reads them; a groups file or group the network refuses is a named note.
     project_dir = _run_project_dir(run)
+    # DC chain 72 2b: this sheet's rows are stationary and never read the
+    # stored maintenance windows, so it says so (counts only).
+    mw = maintenance_note(project_dir)
+    mw_tail = f" FMECA: {mw}." if mw else ""
     try:
         groups = load_groups(project_dir).groups if project_dir else ()
         with get_lock():
             p = build_fmeca_payload(run.network, run.cfg, sweep_record=state.get("fmea_sweep"),
                                     groups=groups)
     except FmecaRefusal as exc:
-        return None, f"FMECA: no reliability-block diagram for this network ({exc})."
+        return None, f"FMECA: no reliability-block diagram for this network ({exc}).{mw_tail}"
     except (CommonCauseError, RamInputError) as exc:
-        return None, f"FMECA: not shown, the common-cause groups are refused ({exc})."
+        return None, f"FMECA: not shown, the common-cause groups are refused ({exc}).{mw_tail}"
     frame = pd.DataFrame([fmeca.worksheet_cells(r) for r in p["rows"]],
                          columns=[label for _key, label in fmeca.COLUMNS])
     return (Table("FMECA", "", frame, labels=6),
@@ -348,7 +358,7 @@ def _fmeca(run, state: dict, get_lock) -> tuple[Table | None, str]:
             f"criticality (€ per year, {fmeca.CRITICALITY_BASIS_TEXT}: "
             f"{fmeca.CRITICALITY_FORMULA_TEXT}); a single point of failure is a minimal cut "
             "set of order 1" + (f"; cut sets above order {p['max_cut_order']} were left out"
-                            if p["truncated"] else "") + ".")
+                            if p["truncated"] else "") + "." + mw_tail)
 
 
 _view("adequacy", "Adequacy", _adequacy)
