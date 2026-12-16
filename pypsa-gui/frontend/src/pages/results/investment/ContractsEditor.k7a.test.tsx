@@ -54,7 +54,7 @@ function renderEditor() {
   return render(<QueryClientProvider client={qc}><ContractsEditor /></QueryClientProvider>)
 }
 const save = () => fireEvent.click(screen.getByRole('button', { name: 'Save the contracts' }))
-const saved = () => (api.saveCommercial.mock.calls[0][0] as { contracts: Array<Record<string, unknown>> }).contracts
+const saved = () => (api.saveCommercial.mock.calls[0][0] as unknown as { contracts: Array<Record<string, unknown>> }).contracts
 const openRow = async (name: string) => fireEvent.click(await screen.findByRole('button', { name: `Open ${name}` }))
 const pickersReady = () => screen.findByLabelText('Contract ppa1 assets (generators): pv')
 

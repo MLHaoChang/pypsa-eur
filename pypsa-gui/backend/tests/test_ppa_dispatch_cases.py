@@ -9,6 +9,7 @@ designer context the form reads it from. The two network-level refusals
 (snapshots that are not dates, periods that are not years) are not in the
 table: the form cannot judge them and says so.
 """
+
 from __future__ import annotations
 
 import json
@@ -22,8 +23,17 @@ from services.commercial import lp_bindings as L
 from services.commercial import participants as P
 from tests.fixtures.investment_case.edge_15min import build_edge_15min
 
-TABLE = json.loads((Path(__file__).resolve().parents[2] / "frontend" / "src" / "pages" / "results"
-                    / "investment" / "ppaDispatchCases.json").read_text())
+TABLE = json.loads(
+    (
+        Path(__file__).resolve().parents[2]
+        / "frontend"
+        / "src"
+        / "pages"
+        / "results"
+        / "investment"
+        / "ppaDispatchCases.json"
+    ).read_text()
+)
 
 # The model's own refusal (PpaContract), before the binding is reached.
 MODEL_REASON = {"financial_settlement": "a financial PPA settles after the solve"}
@@ -53,13 +63,20 @@ def _network():
 
 
 def _cfg(contracts) -> CommercialConfig:
-    return CommercialConfig.model_validate({"poc_link": "import", "site_party": TABLE["site_party"],
-                                            "contracts": contracts})
+    return CommercialConfig.model_validate(
+        {
+            "poc_link": "import",
+            "site_party": TABLE["site_party"],
+            "contracts": contracts,
+        }
+    )
 
 
 def _case_cfg(case) -> CommercialConfig:
-    earlier = [{**TABLE["base"], "id": f"earlier_{i}", "asset_ids": ids}
-               for i, ids in enumerate(case.get("earlier", []))]
+    earlier = [
+        {**TABLE["base"], "id": f"earlier_{i}", "asset_ids": ids}
+        for i, ids in enumerate(case.get("earlier", []))
+    ]
     cfg = _cfg([*earlier, {**TABLE["base"], **case["ppa"]}])
     if "force_asset_ids" in case:
         # The model refuses a repeated id itself; the LP's own branch is reached
@@ -69,14 +86,20 @@ def _case_cfg(case) -> CommercialConfig:
 
 
 def test_the_table_has_a_case_for_every_refusal():
-    assert {c["expected"] for c in TABLE["cases"]} - {None} == set(REASON) | set(MODEL_REASON)
+    assert {c["expected"] for c in TABLE["cases"]} - {None} == set(REASON) | set(
+        MODEL_REASON
+    )
 
 
 def test_the_form_sees_the_designer_context_the_backend_serves():
     """`site_generator` is `lp_bindings.site_generators`, served by the designer route."""
     n = _network()
     ctx = P.designer_context(n, _cfg([]))
-    served = {a["name"]: a for a in ctx["assets"] if a["component"] in ("Generator", "StorageUnit")}
+    served = {
+        a["name"]: a
+        for a in ctx["assets"]
+        if a["component"] in ("Generator", "StorageUnit")
+    }
     for a in TABLE["assets"]:
         assert served[a["name"]]["component"] == a["component"], a["name"]
         assert served[a["name"]]["site_generator"] is a["site_generator"], a["name"]
@@ -98,33 +121,48 @@ def test_each_case_through_the_lp_binding(case):
         with pytest.raises(L.CommercialBindingError) as e:
             L._ppa_dispatch_spec(n, cfg)
         msg = str(e.value)
-        assert "'ppa_x'" in msg                   # this PPA, not an earlier one
+        assert "'ppa_x'" in msg  # this PPA, not an earlier one
         assert REASON[case["expected"]] in msg
 
 
 # ── GK B plan condition 5: the 7b asset pickers' classes are the backend's ──
 
-_MODEL_TS = (Path(__file__).resolve().parents[2] / "frontend" / "src" / "pages" / "results"
-             / "investment" / "contractModel.ts")
+_MODEL_TS = (
+    Path(__file__).resolve().parents[2]
+    / "frontend"
+    / "src"
+    / "pages"
+    / "results"
+    / "investment"
+    / "contractModel.ts"
+)
 
 
 def frontend_asset_classes(src: str) -> dict[str, list[str]] | None:
     """CONTRACT_ASSET_CLASSES as written in contractModel.ts (read tolerantly)."""
     import re
+
     m = re.search(r"CONTRACT_ASSET_CLASSES[^=]*=\s*\{(.*?)\n\}", src, re.S)
     if not m:
         return None
-    return {k: re.findall(r"'([A-Za-z]+)'", v)
-            for k, v in re.findall(r"(\w+):\s*\[([^\]]*)\]", m.group(1))}
+    return {
+        k: re.findall(r"'([A-Za-z]+)'", v)
+        for k, v in re.findall(r"(\w+):\s*\[([^\]]*)\]", m.group(1))
+    }
 
 
 def test_the_pickers_asset_classes_are_the_bindings():
     frames = {frame: comp for comp, frame in P._DESIGNER_FRAMES}
-    backend = {t: [frames[f] for f in fs] for t, fs in L._CONTRACT_ASSET_CLASSES.items()}
+    backend = {
+        t: [frames[f] for f in fs] for t, fs in L._CONTRACT_ASSET_CLASSES.items()
+    }
     assert frontend_asset_classes(_MODEL_TS.read_text()) == backend
 
 
 def test_the_reader_sees_a_changed_class():
     src = "export const CONTRACT_ASSET_CLASSES: X = {\n  ppa: ['Generator'],\n  lease: ['Store', 'Link'],\n}\n"
-    assert frontend_asset_classes(src) == {"ppa": ["Generator"], "lease": ["Store", "Link"]}
+    assert frontend_asset_classes(src) == {
+        "ppa": ["Generator"],
+        "lease": ["Store", "Link"],
+    }
     assert frontend_asset_classes("const OTHER = {}\n") is None
