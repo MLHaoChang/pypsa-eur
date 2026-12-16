@@ -513,6 +513,7 @@ def undo_plan(entry: dict, project_dir=None) -> UndoPlan | None:
             return None
     except (UnicodeDecodeError, ValueError, KeyError, TypeError):
         return None
+
     def differing(meta) -> list[str]:
         stored, rows = meta["dc_load"]["spec"], meta.get("ledger", [])
         return [
