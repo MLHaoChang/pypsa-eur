@@ -106,6 +106,16 @@ def test_the_form_sees_the_designer_context_the_backend_serves():
     assert ctx["site_party"] == TABLE["site_party"]
 
 
+def test_only_a_generator_is_a_site_generator_even_by_a_shared_name():
+    """Names are unique per class only: a Store called like an on-site generator is not one."""
+    n = _network()
+    n.add("Store", "pv", bus="site", carrier="solar", e_nom=1.0)
+    ctx = P.designer_context(n, _cfg([]))
+    flags = {(a["component"], a["name"]): a["site_generator"] for a in ctx["assets"]}
+    assert flags[("Generator", "pv")] is True
+    assert flags[("Store", "pv")] is False
+
+
 @pytest.mark.parametrize("case", TABLE["cases"], ids=lambda c: c["name"])
 def test_each_case_through_the_lp_binding(case):
     if case["expected"] in MODEL_REASON:
