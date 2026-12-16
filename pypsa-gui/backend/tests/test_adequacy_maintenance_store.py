@@ -203,8 +203,16 @@ def test_the_groups_are_never_closed_by_the_windows_gate(tmp_path, monkeypatch):
             "mw_sidecar_unreadable",
             422,
         ),
-        (b'{"schema": 2, "version": 1, "windows": []}', "mw_sidecar_schema_unknown", 409),
-        (b'{"schema": true, "version": 1, "windows": []}', "mw_sidecar_schema_unknown", 409),
+        (
+            b'{"schema": 2, "version": 1, "windows": []}',
+            "mw_sidecar_schema_unknown",
+            409,
+        ),
+        (
+            b'{"schema": true, "version": 1, "windows": []}',
+            "mw_sidecar_schema_unknown",
+            409,
+        ),
         (b'{"version": 1, "windows": []}', "mw_sidecar_schema_unknown", 409),
         (b"[" * 100000, "mw_sidecar_unreadable", 422),
     ],
@@ -350,7 +358,11 @@ def test_the_support_refusals_keep_their_kinds(dc_model):
     with pytest.raises(M.MaintenanceError) as e:
         M.calendar_availability(dc_model, {}, (), support=None)
     assert _kind(e) == "mw_support_invalid"
-    both = {"genset_1": ram.Support(planned_hours_per_year=10.0, planned_events_per_year=1.0)}
+    both = {
+        "genset_1": ram.Support(
+            planned_hours_per_year=10.0, planned_events_per_year=1.0
+        )
+    }
     with pytest.raises(M.MaintenanceError) as e:
         M.calendar_availability(dc_model, {"genset_1": [(0, 5)]}, (), support=both)
     assert _kind(e) == "mw_support_both"
@@ -578,7 +590,10 @@ def _payload(n, windows=(), groups=()):
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         return build_fmeca_payload(
-            n, SimpleNamespace(voll=VOLL), sweep_record=None, groups=groups,
+            n,
+            SimpleNamespace(voll=VOLL),
+            sweep_record=None,
+            groups=groups,
             windows=windows,
         )
 
@@ -665,17 +680,26 @@ def _install(client, install_network, n):
 
 
 def _put(client, windows, expected=0, **kw):
-    return client.put(URL, json={"expected_version": expected, "windows": windows, **kw})
+    return client.put(
+        URL, json={"expected_version": expected, "windows": windows, **kw}
+    )
 
 
 def test_routes_round_trip_and_feed_fmeca(client, install_network, dc_network, ram_dir):
     _install(client, install_network, dc_network)
     body = client.get(URL).json()
-    assert {k: body[k] for k in ("version", "windows", "unknown_components", "saved")} == {
-        "version": 0, "windows": [], "unknown_components": [], "saved": True,
+    assert {
+        k: body[k] for k in ("version", "windows", "unknown_components", "saved")
+    } == {
+        "version": 0,
+        "windows": [],
+        "unknown_components": [],
+        "saved": True,
     }
     assert (body["horizon_h"], body["max_windows"], body["max_per_component"]) == (
-        8760, R.MAX_WINDOWS, R.MAX_PER_COMPONENT,
+        8760,
+        R.MAX_WINDOWS,
+        R.MAX_PER_COMPONENT,
     )
     assert "365-day year" in body["hours_of"]
     assert {"name": "genset_1", "why": None} in body["candidates"]
@@ -695,7 +719,10 @@ def test_the_put_is_closed_until_the_disclosures_land(
     monkeypatch.setattr(R, "MW_WRITES_OPEN", False)
     _install(client, install_network, dc_network)
     r = _put(client, [_w()])
-    assert (r.status_code, r.json()["detail"]["error_kind"]) == (409, "mw_writes_closed")
+    assert (r.status_code, r.json()["detail"]["error_kind"]) == (
+        409,
+        "mw_writes_closed",
+    )
     assert not (ram_dir / R.MW_FILE).exists()
 
 
@@ -706,11 +733,18 @@ def test_put_answers_each_kind(client, install_network, dc_network, ram_dir):
         ({"expected_version": "0", "windows": []}, 422, "mw_body_invalid"),
         ({"expected_version": 0, "windows": [_w(end=9000)]}, 422, "mw_window_invalid"),
         (
-            {"expected_version": 0, "windows": [_w(start=0, end=10), _w(start=5, end=20)]},
+            {
+                "expected_version": 0,
+                "windows": [_w(start=0, end=10), _w(start=5, end=20)],
+            },
             422,
             "mw_window_overlap",
         ),
-        ({"expected_version": 0, "windows": [_w("nope")]}, 422, "mw_component_not_in_diagram"),
+        (
+            {"expected_version": 0, "windows": [_w("nope")]},
+            422,
+            "mw_component_not_in_diagram",
+        ),
         ({"expected_version": 3, "windows": []}, 409, "mw_version_changed"),
     ]
     for body, status, kind in cases:
@@ -727,11 +761,17 @@ def test_put_runs_the_engine_with_the_stored_groups(
     stored group the network no longer admits refuses the save by its kind,
     never a 500."""
     _install(client, install_network, dc_network)
-    g = {"name": "gas", "kind": "gas_supply", "members": ["genset_1", "nope"], "beta": 0.1}
+    g = {
+        "name": "gas",
+        "kind": "gas_supply",
+        "members": ["genset_1", "nope"],
+        "beta": 0.1,
+    }
     R.save_groups(ram_dir, 0, [g], _ok)
     r = _put(client, [_w()])
     assert (r.status_code, r.json()["detail"]["error_kind"]) == (
-        422, "cc_member_not_in_diagram",
+        422,
+        "cc_member_not_in_diagram",
     )
 
 
@@ -746,10 +786,15 @@ def test_an_unexpected_value_error_in_the_diagram_is_mw_diagram_invalid(
 
     monkeypatch.setattr(M, "calendar_availability", bad)
     r = _put(client, [_w()])
-    assert (r.status_code, r.json()["detail"]["error_kind"]) == (422, "mw_diagram_invalid")
+    assert (r.status_code, r.json()["detail"]["error_kind"]) == (
+        422,
+        "mw_diagram_invalid",
+    )
 
 
-def test_without_a_diagram_both_routes_are_mw_no_diagram(client, install_network, ram_dir):
+def test_without_a_diagram_both_routes_are_mw_no_diagram(
+    client, install_network, ram_dir
+):
     import pypsa
 
     n = pypsa.Network()
@@ -770,7 +815,10 @@ def test_put_without_a_project_folder_is_409(
     monkeypatch.setattr(rr, "_ram_project_dir", lambda: None)
     _install(client, install_network, dc_network)
     r = _put(client, [_w()])
-    assert (r.status_code, r.json()["detail"]["error_kind"]) == (409, "mw_no_project_folder")
+    assert (r.status_code, r.json()["detail"]["error_kind"]) == (
+        409,
+        "mw_no_project_folder",
+    )
     assert client.get(URL).json()["saved"] is False
 
 
@@ -781,15 +829,21 @@ def test_an_unreadable_file_reads_409_or_422_never_500(
     (ram_dir / R.MW_FILE).write_bytes(b"{not json")
     for r in (client.get(URL), client.get("/api/results/fmeca")):
         assert (r.status_code, r.json()["detail"]["error_kind"]) == (
-            422, "mw_sidecar_unreadable",
+            422,
+            "mw_sidecar_unreadable",
         )
-    assert _put(client, [_w()]).json()["detail"]["error_kind"] == "mw_sidecar_unreadable"
+    assert (
+        _put(client, [_w()]).json()["detail"]["error_kind"] == "mw_sidecar_unreadable"
+    )
     r = _put(client, [_w()], replace_unreadable=True)
     assert r.status_code == 200 and r.json()["version"] == 1
-    (ram_dir / R.MW_FILE).write_text(json.dumps({"schema": 9, "version": 1, "windows": []}))
+    (ram_dir / R.MW_FILE).write_text(
+        json.dumps({"schema": 9, "version": 1, "windows": []})
+    )
     r = client.get(URL)
     assert (r.status_code, r.json()["detail"]["error_kind"]) == (
-        409, "mw_sidecar_schema_unknown",
+        409,
+        "mw_sidecar_schema_unknown",
     )
 
 
@@ -808,7 +862,8 @@ def test_get_names_components_the_network_lost_and_fmeca_refuses(
     assert client.get(URL).json()["unknown_components"] == ["genset_2"]
     r = client.get("/api/results/fmeca")
     assert (r.status_code, r.json()["detail"]["error_kind"]) == (
-        422, "mw_component_not_in_diagram",
+        422,
+        "mw_component_not_in_diagram",
     )
     assert "genset_2" in r.json()["detail"]["message"]
     r = _put(client, [_w("genset_2"), _w("genset_1", 0, 5)], expected=1)
@@ -853,7 +908,9 @@ from tests.test_viewer_role_gate import as_user, baseline, world  # noqa: E402,F
 # ── Carried with the project ───────────────────────────────────────────────
 
 
-def test_the_windows_survive_a_bundle_round_trip(client, api_project, project_storage_dir):
+def test_the_windows_survive_a_bundle_round_trip(
+    client, api_project, project_storage_dir
+):
     import io
     import zipfile
 
@@ -876,7 +933,9 @@ def test_the_windows_survive_a_save_as(client, api_project, project_storage_dir)
     name = api_project("mw-save")
     _save(project_storage_dir(name), [_w()])
     raw = (project_storage_dir(name) / R.MW_FILE).read_bytes()
-    r = client.post("/api/projects/mw-save-copy", params={"force": True, "rebind": True})
+    r = client.post(
+        "/api/projects/mw-save-copy", params={"force": True, "rebind": True}
+    )
     assert r.status_code == 200, r.text
     assert (project_storage_dir("mw-save-copy") / R.MW_FILE).read_bytes() == raw
 
