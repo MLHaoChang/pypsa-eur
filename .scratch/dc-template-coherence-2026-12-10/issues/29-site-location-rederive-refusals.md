@@ -3,7 +3,7 @@
 
 # Site-location ambient re-derive: running-study check and refusal reasons
 
-Status: ready-for-agent
+Status: done
 Type: bug
 Model: Sonnet. Review: GK B.
 Size: S

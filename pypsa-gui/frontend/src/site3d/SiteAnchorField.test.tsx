@@ -95,6 +95,8 @@ describe('site coordinates', () => {
     expect(lines.map(l => l.text)).toEqual(['Coordinates saved.', 'The location changed during this save. The time zone follows the newer location.'])
     expect(lines[1].warn).toBe(false)
     expect(outcomeNote({ ...stale, timezone: 'set' })).toEqual([])
+    expect(outcomeNote({ anchor: 'saved', buses: 'placed', ambient: 'skipped', ambient_reason: 'A study is running.' }).map(l => l.text))
+      .toContain('The ambient temperature was not re-derived: A study is running.')
   })
 
   it('stale, newer anchor not confirmed: a warning that points at Confirm coordinates', () => {
