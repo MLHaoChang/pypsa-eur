@@ -3,7 +3,7 @@
 
 # 15b Chat reads a party's NPV across scenarios
 
-Status: ready-for-agent
+Status: done
 Parent: 15 (K5 slice 2, `PartyScenarios.tsx`).
 
 ## Problem
@@ -12,4 +12,4 @@ Parent: 15 (K5 slice 2, `PartyScenarios.tsx`).
 
 ## Acceptance criteria
 
-- [ ] A read tool serves `GET /api/results/party-scenarios` with the route's own states and sentences, never 0 for a missing figure.
+- [x] A read tool serves `GET /api/results/party-scenarios` with the route's own states and sentences, never 0 for a missing figure.
