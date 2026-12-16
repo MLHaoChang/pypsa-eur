@@ -27,6 +27,12 @@ export interface PartyLineRow {
 
 const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase()
 
+/** A line with no tariff item. An `energy_import` line without one is a grid-side
+ *  generator's commodity cost (participants.py, `opex:<tag>` source): a cashflow of
+ *  the party that no bill item charges, so it says so beside the "Energy bill" line. */
+const lineStreamLabel = (l: CashflowLine) =>
+  l.value_stream === 'energy_import' ? `${streamWords(l.value_stream)}, outside the bill` : streamWords(l.value_stream)
+
 /** The party's lines by stream, from its side (the owner's sign flipped). The
  *  report negates the counterfactual's lines, so a line's `counterfactual:`
  *  amount is already the party's BAU cash; the rest is the cash with the design. */
@@ -35,7 +41,7 @@ export function partyLineRows(lines: CashflowLine[] | undefined, party: string,
   const byLabel = new Map<string, PartyLineRow>()
   for (const l of lines ?? []) {
     if (!same(l.counterparty, party) || !Number.isFinite(l.amount)) continue
-    const label = l.tariff_item ? streamLabel(`bill:${l.tariff_item}`, ctx) : streamWords(l.value_stream)
+    const label = l.tariff_item ? streamLabel(`bill:${l.tariff_item}`, ctx) : lineStreamLabel(l)
     const row = byLabel.get(label) ?? { label, withDesign: 0, bau: 0, change: 0 }
     if (l.provenance?.source?.startsWith('counterfactual:')) row.bau += l.amount
     else row.withDesign -= l.amount
