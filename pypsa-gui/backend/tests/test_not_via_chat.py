@@ -90,6 +90,7 @@ def test_the_issue_rows_are_declared():
         'campus_pack_results_upload': ('manual', None),  # grid-compliance 22 (not_via_chat.d/)
         'investment_case_sensitivities': ('manual', 'results'),  # business-case 20 (not_via_chat.d/)
         'ammonia_cost_per_tonne': ('unbuilt', None),  # guided-results 10 (not_via_chat.d/)
+        'party_npv_across_scenarios': ('unbuilt', None),  # SCU04 K5 slice 2 (not_via_chat.d/)
         'scenario_bundle': ('manual', 'scenarios'),  # DC chain 31 (not_via_chat.d/)
         'campus_powerfactory_bundle_download': ('manual', None),  # grid-compliance 09 item 6 (not_via_chat.d/)
         'campus_control_settings_sheet_download': ('manual', None),  # DC 10a (not_via_chat.d/)

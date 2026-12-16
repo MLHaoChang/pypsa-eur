@@ -1,0 +1,1 @@
+* Feat(pypsa-gui): Results > Investment > My view shows the chosen party's NPV change against the counterfactual in each scenario, one row per scenario, read from each scenario's stored case (no recalculation).

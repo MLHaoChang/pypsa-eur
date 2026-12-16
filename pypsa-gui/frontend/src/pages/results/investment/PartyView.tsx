@@ -2,7 +2,7 @@
 // from the same report as "NPV by party". The NPV and its reason come from
 // `party_npv` (no second calculation); the lines are the report's cashflow
 // lines whose counterparty is the party, seen from the party's side.
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { commercialApi, type DesignerContext } from '../../../api/commercial'
 import type { CashflowLine, InvestmentCaseReportPayload } from '../../../api/types'
@@ -14,6 +14,7 @@ import { InputsLink } from '../commercialResults'
 import { streamWords } from './businessCaseWords'
 import { payloadOf, reportCurrency } from './financeModel'
 import { partyNpvRows, partyReasonWords, roundedNpv } from './PartyNpv'
+import PartyScenarios from './PartyScenarios'
 
 type Items = Pick<DesignerContext, 'tariff_items'>
 
@@ -55,13 +56,16 @@ export function PartyViewBlock({ report }: { report: InvestmentCaseReportPayload
   for (const p of vf.data?.value_flows?.participants ?? []) {
     if (p && typeof p.id === 'string' && typeof p.name === 'string' && p.name.trim()) names[p.id] = p.name
   }
-  return <PartyView report={report} names={names} items={designer.data} />
+  return <PartyView report={report} names={names} items={designer.data}
+                    scenarios={(party, currency) => <PartyScenarios party={party} currency={currency} />} />
 }
 
-export default function PartyView({ report, names = {}, items }: {
+export default function PartyView({ report, names = {}, items, scenarios }: {
   report: InvestmentCaseReportPayload
   names?: Record<string, string>
   items?: Items
+  /** The scenario columns for the chosen party; the block mounts them with their own fetch. */
+  scenarios?: (party: string, currency: string | null) => ReactNode
 }) {
   const rows = partyNpvRows(report)
   const [chosen, setChosen] = useState<string | null>(null)
@@ -117,6 +121,7 @@ export default function PartyView({ report, names = {}, items }: {
           </table>
         )}
       <p className="text-muted">Cash over the whole case, not discounted. A positive figure is cash the party receives.</p>
+      {scenarios?.(row.participant, currency)}
       </>)}
     </section>
   )
