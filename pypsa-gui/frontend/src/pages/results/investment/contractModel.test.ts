@@ -106,3 +106,12 @@ describe('contract model', () => {
     expect(unchangedPrices({ price: '55' } as never, { price: 55 })).toEqual([])
   })
 })
+
+describe('the 7b selects in words (UX 52 ask 4)', () => {
+  it('every option a contract form offers has its words, so the fallback is never shown', async () => {
+    const { OPTION_WORDS } = await import('./contractWords')
+    for (const specs of Object.values(CONTRACT_FIELDS))
+      for (const f of specs) if (f.kind === 'select')
+        for (const o of f.options ?? []) expect(OPTION_WORDS[f.key]?.[o], `${f.key}.${o}`).toBeTruthy()
+  })
+})

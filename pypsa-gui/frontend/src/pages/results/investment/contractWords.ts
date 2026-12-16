@@ -62,4 +62,5 @@ export const NOT_IN_NETWORK = 'not in the network'
 /** A stored asset the network has, of a class this contract type cannot take. */
 export const NOT_FOR_TYPE = 'not a kind this contract takes'
 export const UNKNOWN_TYPE = 'Contract of an unknown type'
+export const TARIFF_GONE = 'A tariff no longer in this project'
 export const NOT_ON_BOARD = 'not on the party board'

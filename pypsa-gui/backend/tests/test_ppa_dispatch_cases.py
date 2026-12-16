@@ -235,3 +235,44 @@ def _form_keys(typ: str) -> set[str]:
     body = _MODEL_TS.read_text()
     m = re.search(rf"\n  {typ}: common\(\[(.*?)\n  \]\)", body, re.S)
     return set(re.findall(r"\{ key: '(\w+)'", m.group(1))) if m else set()
+
+
+# ── every choice the model allows has its words on the 7b form (UX 52 ask 4) ──
+
+_WORDS_TS = _MODEL_TS.with_name("contractWords.ts")
+
+
+def frontend_option_words(src: str) -> dict[str, set[str]]:
+    """OPTION_WORDS in contractWords.ts: field key -> the stored values it words."""
+    import re
+
+    body = src[src.index("export const OPTION_WORDS") :]
+    body = body[: body.index("\n}\n")]
+    return {
+        k: set(re.findall(r"(\w+): '", v))
+        for k, v in re.findall(r"\n  (\w+): \{(.*?)\}", body, re.S)
+    }
+
+
+def test_every_model_choice_has_its_words():
+    import typing
+
+    from models import commercial as M
+
+    words = frontend_option_words(_WORDS_TS.read_text())
+    for model, key in (
+        (M.PpaContract, "kind"),
+        (M.PpaContract, "pricing"),
+        (M.PpaContract, "settlement"),
+        (M.CfdContract, "reference"),
+    ):
+        ann = model.model_fields[key].annotation
+        allowed = {a for a in typing.get_args(ann) if isinstance(a, str)} or set(
+            typing.get_args(typing.get_args(ann)[0]) if typing.get_args(ann) else ()
+        )
+        assert allowed, (model.__name__, key)
+        assert allowed <= words.get(key, set()), (
+            model.__name__,
+            key,
+            allowed - words.get(key, set()),
+        )

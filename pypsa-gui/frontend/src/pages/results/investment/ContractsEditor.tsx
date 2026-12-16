@@ -10,10 +10,10 @@ import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
 import { commercialApi, libraryApi } from '../../../api/commercial'
 import type { CommercialConfig, CommercialContract, ConnectionAgreement, LibraryRef } from '../../../api/types'
 import { useUIStore } from '../../../store/uiStore'
-import { openSectionInGuided, withReturnFrom } from '../../../layout/flowNavigation'
+import { openSectionInGuided, withReturnFrom, withReturnFromEconomics } from '../../../layout/flowNavigation'
 import { networkApi } from '../../../api/network'
-import { money, signedMoney, SYMBOL, unitPrice } from '../../../utils/money'
-import { idWords, useProjectCurrency } from '../commercialResults'
+import { money, signedMoney, SYMBOL } from '../../../utils/money'
+import { useProjectCurrency } from '../commercialResults'
 import { boundsHint } from '../../hubDesign/cards/LoadSettingsForm'
 import { MissingLink, NamesPicker, PartySelect, TariffSelect, type Option, type Source } from './ContractPickers'
 import { dispatchRefusals, sameParty, type DispatchRefusal } from './ppaDispatch'
@@ -39,27 +39,28 @@ function Errors({ list }: { list: string[] }) {
 
 /** A neutral chip: a state the user can read, not a problem (UX 27 on S2b). */
 const CHIP = 'border border-border rounded px-1 text-muted text-[10px]'
+const WARN_CHIP = 'border border-warn rounded px-1 text-warn text-[10px]'
 
 // ── the list row and the one jump out of 7b (SCU04 K7a) ─────────────────────
 
 type MissingWhat = 'asset' | 'load' | 'party' | 'tariff'
 const MISSING_WORDS: Record<MissingWhat, string> = {
-  asset: 'asset (section 5)', load: 'load (section 4)', party: 'party (7e Parties)', tariff: 'import tariff (7a)',
+  asset: 'asset', load: 'load', party: 'party', tariff: 'import tariff',
 }
 /** Section 5's or 4's list, where an asset or a load is added: the Guided card, or the
  *  Expert table. Back returns to 7b, on its tab, with the contract still open. */
 function openList(section: 'assets' | 'loads', table: string, expert: boolean) {
-  withReturnFrom(() => {
+  withReturnFromEconomics(() => {
     const ui = useUIStore.getState()
     if (expert) { ui.setActiveSection(section); ui.setSlidePanel(null); ui.requestBottomTab(table) }
     else openSectionInGuided(section)
-  }, 'Contracts & PPAs')
-  // Pending until section 7 mounts again on Back: it opens on the Contracts tab.
-  if (expert) useUIStore.getState().requestEconomicsTab('contracts')
+  }, BACK_LABEL, 'contracts')
 }
+const BACK_LABEL = 'Contracts & PPAs'
 /** Section 7's own blocks: the Expert tab, or the Guided block opened and scrolled to. */
 function openCommercialBlock(block: 'parties' | 'prices', expert: boolean) {
-  if (expert) { useUIStore.getState().requestEconomicsTab(block); return }
+  // Expert: another tab, away from the open contract, so Back returns to it (UX 52 ask 2).
+  if (expert) { withReturnFromEconomics(() => useUIStore.getState().requestEconomicsTab(block), BACK_LABEL, 'contracts'); return }
   const edit = document.querySelector<HTMLDetailsElement>(`[data-testid="commercial-edit-${block}"]`)
   if (edit) edit.open = true
   document.querySelector<HTMLElement>(`[data-testid="commercial-block-${block}"]`)?.scrollIntoView?.({ block: 'start' })
@@ -78,12 +79,12 @@ const PARTY_KEYS: Record<ContractType, string[]> = {
 const filled = (v: unknown): v is string => typeof v === 'string' && !!v.trim() && !isPlaceholder(v)
 
 const rowName = (c: CommercialContract, type: ContractType | null) =>
-  `${type ? TYPE_WORDS[type] : 'contract'} ${idWords(c.id ?? '')}`
+  `${type ? TYPE_WORDS[type] : 'contract'} ${c.id ?? ''}`
 
 /** The row's money, through the shared helper: the price that defines the contract. */
 function rowMoney(c: Record<string, unknown>, type: ContractType, currency: string): string | null {
   const num = (k: string) => (typeof c[k] === 'number' && Number.isFinite(c[k]) ? c[k] as number : null)
-  const per = (k: string, unit: string) => { const v = num(k); return v === null ? null : `${unitPrice(v, currency)} ${unit}` }
+  const per = (k: string, unit: string) => { const v = num(k); return v === null ? null : `${money(v, currency)} ${unit}` }
   switch (type) {
     case 'ppa': return c.pricing === 'market_plus_premium'
       ? (num('premium_eur_per_mwh') === null ? null : `market ${signedMoney(num('premium_eur_per_mwh')!, currency)} per MWh`)
@@ -100,11 +101,11 @@ function rowMoney(c: Record<string, unknown>, type: ContractType, currency: stri
 /** "PPA · ppa_1 · Solar BV, Site · pv, wind · € 80 per MWh · 15 years" (UX condition 3). */
 function rowSummary(c: Record<string, unknown>, type: ContractType | null,
                     party: (v: string) => string, currency: string): string {
-  if (!type) return `${UNKNOWN_TYPE} · ${idWords(String(c.id ?? ''))}`
+  if (!type) return `${UNKNOWN_TYPE} · ${String(c.id ?? '')}`
   const names = (k: string) => (Array.isArray(c[k]) ? (c[k] as unknown[]).filter(filled) : [])
   const picked = type === 'dr' ? names('load_ids') : names('asset_ids')
   const parts = [
-    TYPE_WORDS[type], idWords(String(c.id ?? '')),
+    TYPE_WORDS[type], String(c.id ?? ''),
     PARTY_KEYS[type].map(k => c[k]).filter(filled).map(party).join(', '),
     picked.length > 3 ? `${picked.slice(0, 3).join(', ')} and ${picked.length - 3} more` : picked.join(', '),
     rowMoney(c, type, currency), tenorWords(c.tenor_years),
@@ -190,9 +191,11 @@ function Field({ spec, contract, type, label, ctx, set, illustrative = false }: 
   }
   const multi = spec.kind === 'assets' || spec.kind === 'loads'
   return (
-    <div className={`flex gap-2 ${multi ? 'items-start' : 'items-center'}`}>
-      <span className="w-48 shrink-0">{shown}{spec.required || spec.kind === 'bool' ? '' : ' (optional)'}</span>
-      <span className="flex flex-wrap items-center gap-2">{control}</span>
+    <div className="flex gap-2 items-start">
+      <span className={`w-48 shrink-0 ${multi ? '' : 'pt-0.5'}`}>{shown}{spec.required || spec.kind === 'bool' ? '' : ' (optional)'}</span>
+      <span className="flex flex-col gap-0.5">
+        <span className="flex flex-wrap items-center gap-2">{control}</span>
+        {spec.note && <span className="text-warn" data-testid="ce-field-note">{spec.note}</span>}</span>
       {(isPlaceholder(v) || (Array.isArray(v) && v.some(isPlaceholder))) && (
         <span className="text-muted" data-testid="ce-fill-in">Fill in your own</span>)}
       {illustrative && <span className={CHIP} data-testid="ce-illustrative">Illustrative EU default</span>}
@@ -484,7 +487,8 @@ export default function ContractsEditor() {
   }
   const saveContracts = async () => {
     // A blank required party or id is refused here (the model takes '').
-    const blank = new Map(contracts.map((c, i) => [i, missingRequired(c)] as const).filter(([, m]) => m.length))
+    const blank = new Map(contracts.map((c, i) => [i, missingRequired(c).map(m => moneyLabel(m, currency))] as const)
+      .filter(([, m]) => m.length))
     // A Library template's fill-in left in place: refused here in the server's words.
     setFillRefusal(null)
     const left = contracts.map(c => [c.id, unfilledPlaceholders(c)] as const).filter(([, f]) => f.length)
@@ -560,13 +564,14 @@ export default function ContractsEditor() {
       {contracts.length > 0 && (
         <p className="text-muted" data-testid="ce-dispatch-key">
           <span className={CHIP}>{DISPATCH_WORDS.changes}</span>{' '}
-          <span className={CHIP}>{DISPATCH_WORDS.settles}</span>{' '}{DISPATCH_WORDS.key}</p>)}
+          <span className={CHIP}>{DISPATCH_WORDS.settles}</span>{' '}
+          <span className={WARN_CHIP}>{DISPATCH_WORDS.refusedChip}</span>{' '}{DISPATCH_WORDS.key}</p>)}
       <ul className="flex flex-col gap-1" aria-label="Contracts" data-testid="ce-list">
         {contracts.map((c, i) => {
           const rec = c as unknown as Record<string, unknown>
           const type = contractType(c)
           const isOpen = open === i
-          const left = missingRequired(c).map(m => m.replace(/: required$/, ''))
+          const left = missingRequired(c).map(m => moneyLabel(m.replace(/: required$/, ''), currency))
           const edited = baseline !== null && !savedIds.has(c.id)
           return (
             <li key={i} className="border border-border rounded" data-testid={`ce-row-${i}`} data-contract-id={c.id}>
@@ -644,7 +649,7 @@ function ContractForm({ contract, index, type, ctx, verdict, retry, errors, illu
   const shown = fields.filter(f => f.key !== 'changes_dispatch' || verdict === null || rec.changes_dispatch === true)
   return (
     <fieldset className="px-2 pb-2 space-y-1" data-testid={`ce-contract-${index}`} data-contract-id={contract.id}>
-      <legend className="sr-only">{TYPE_WORDS[type]} {contract.id}</legend>
+      <legend className="sr-only">{rowName(contract, type)}</legend>
       <h4 className="font-semibold">{TYPE_WORDS[type]}</h4>
       {contract.library_ref && <LibrarySource ref_={contract.library_ref} />}
       {shown.map(f => (
@@ -667,7 +672,7 @@ function DispatchChip({ verdict, ticked }: { verdict: Verdict; ticked: boolean }
   if (verdict === 'checking' || verdict === 'unread') return null
   // A stored tick the rule refuses is flagged on the row too (K7a review #2).
   if (ticked && verdict !== null) return (
-    <span className="border border-warn rounded px-1 text-warn text-[10px]" data-testid="ce-dispatch-chip">
+    <span className={WARN_CHIP} data-testid="ce-dispatch-chip">
       {DISPATCH_WORDS.refusedChip}</span>)
   return <span className={CHIP} data-testid="ce-dispatch-chip">
     {ticked && verdict === null ? DISPATCH_WORDS.changes : DISPATCH_WORDS.settles}</span>

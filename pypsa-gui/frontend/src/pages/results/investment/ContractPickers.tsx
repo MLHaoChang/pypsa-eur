@@ -5,7 +5,7 @@
 // marked, and is kept on save until the user removes it (GK B conditions 3–4).
 import type { ReactNode } from 'react'
 import { isPlaceholder } from './contractModel'
-import { NOT_FOR_TYPE, NOT_IN_NETWORK, NOT_ON_BOARD } from './contractWords'
+import { NOT_FOR_TYPE, NOT_IN_NETWORK, NOT_ON_BOARD, TARIFF_GONE } from './contractWords'
 import { ACTION } from './actionStyle'
 
 /** A list the picker reads: null while it loads; `error` once it failed. */
@@ -113,7 +113,7 @@ export function TariffSelect({ label, value, tariff, onChange, missing }: {
       <select aria-label={label} className={input} value={stored} onChange={e => onChange(e.target.value)}>
         <option value="">Pick the tariff</option>
         {tariff && <option value={tariff.id}>{tariff.name || 'the import tariff'}</option>}
-        {stored && !known && <option value={stored}>{stored} (not the project's tariff)</option>}
+        {stored && !known && <option value={stored}>{TARIFF_GONE}</option>}
       </select>
       {(!tariff || (stored && !known)) && missing}
     </span>

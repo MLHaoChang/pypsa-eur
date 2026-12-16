@@ -96,7 +96,7 @@ describe('ContractsEditor', () => {
   it('round-trips every P2 contract type unchanged and shows the Library pin', async () => {
     const { container } = renderEditor()
     await screen.findByTestId('ce-row-5')
-    await openRow('PPA Ppa1')
+    await openRow('PPA ppa1')
     expect(screen.getByTestId('ce-contract-0').textContent).toContain('Copied from Library item “ppa_lib” v3')
     // Type-specific fields: the premium only under market_plus_premium.
     expect(screen.getByLabelText('Contract ppa1 premium (€ per MWh)')).toBeTruthy()
@@ -104,7 +104,7 @@ describe('ContractsEditor', () => {
     // The pickers loaded (designer and loads) before the save: still a byte-equal round trip.
     expect((await screen.findByRole('checkbox', { name: 'Contract ppa1 assets (generators): pv' }) as HTMLInputElement).checked).toBe(true)
     expect((await screen.findByLabelText('Contract ppa1 seller') as HTMLSelectElement).value).toBe('Solar BV')
-    await openRow('Demand response Dr1')
+    await openRow('Demand response dr1')
     expect((await screen.findByRole('checkbox', { name: 'Contract dr1 loads: site_load' }) as HTMLInputElement).checked).toBe(true)
     fireEvent.click(screen.getByRole('button', { name: 'Save the contracts' }))
     await waitFor(() => expect(api.saveCommercial).toHaveBeenCalledWith({ contracts: CONTRACTS }))
@@ -113,11 +113,11 @@ describe('ContractsEditor', () => {
 
   it('an edit writes the field; clearing an optional field removes it', async () => {
     renderEditor()
-    await openRow('Lease Lease1')
+    await openRow('Lease lease1')
     fireEvent.change(screen.getByLabelText('Contract lease1 annual payment (€ per year)'), { target: { value: '99000' } })
-    await openRow('Demand response Dr1')
+    await openRow('Demand response dr1')
     fireEvent.change(screen.getByLabelText('Contract dr1 max events'), { target: { value: '' } })
-    await openRow('Lease Lease1')                                  // the edits stay in the draft
+    await openRow('Lease lease1')                                  // the edits stay in the draft
     fireEvent.click(await screen.findByRole('checkbox', { name: 'Contract lease1 assets: pv' }))
     fireEvent.click(screen.getByRole('button', { name: 'Save the contracts' }))
     await waitFor(() => expect(api.saveCommercial).toHaveBeenCalled())
@@ -140,13 +140,13 @@ describe('ContractsEditor', () => {
       data: { detail: [{ loc: ['body', 'commercial', 'contracts', 0, 'ppa'],
                          msg: 'Value error, a baseload PPA settles price against the reference; market_plus_premium is refused' }] } } }))
     renderEditor()
-    await openRow('PPA Ppa1')
+    await openRow('PPA ppa1')
     fireEvent.change(screen.getByLabelText('Contract ppa1 kind'), { target: { value: 'baseload' } })
     fireEvent.click(screen.getByRole('button', { name: 'Save the contracts' }))
     const alert = await within(screen.getByTestId('ce-contract-0')).findByRole('alert')
     expect(alert.textContent).toContain('market_plus_premium is refused')
     expect(screen.getByTestId('ce-row-1').textContent).not.toContain('refused')
-    await openRow('CfD Cfd1')
+    await openRow('CfD cfd1')
     expect(within(screen.getByTestId('ce-contract-1')).queryByRole('alert')).toBeNull()
   })
 
@@ -170,7 +170,7 @@ describe('ContractsEditor', () => {
       { ...CONTRACTS[0], kind: 'sleeved', sleeving_party: 'Sleever', sleeving_fee_eur_per_mwh: 3,
         floor: 10, cap: 90 }] } as never)
     renderEditor()
-    await openRow('PPA Ppa1')
+    await openRow('PPA ppa1')
     expect(await screen.findByLabelText('Contract ppa1 sleeving party')).toBeTruthy()
     fireEvent.change(screen.getByLabelText('Contract ppa1 kind'), { target: { value: 'pay_as_produced' } })
     fireEvent.change(screen.getByLabelText('Contract ppa1 pricing'), { target: { value: 'fixed' } })
@@ -188,7 +188,7 @@ describe('ContractsEditor', () => {
       { ...CONTRACTS[0], pricing: 'fixed', premium_eur_per_mwh: undefined, seller: 'site',
         buyer: 'Offtaker' }] } as never)
     renderEditor()
-    await openRow('PPA Ppa1')
+    await openRow('PPA ppa1')
     expect(screen.queryByLabelText('Contract ppa1 suspended at negative prices')).toBeNull()
     fireEvent.change(screen.getByLabelText("Contract ppa1 share of the plant's output"), { target: { value: '0.7' } })
     fireEvent.change(screen.getByLabelText('Contract ppa1 settlement'), { target: { value: 'financial' } })
@@ -210,7 +210,7 @@ describe('ContractsEditor', () => {
     expect(alert.textContent).toContain('seller: required')
     expect(api.saveCommercial).not.toHaveBeenCalled()
     expect(screen.getByTestId('ce-row-0').textContent).not.toContain('refused')
-    await openRow('PPA Ppa1')
+    await openRow('PPA ppa1')
     expect(within(screen.getByTestId('ce-contract-0')).queryByRole('alert')).toBeNull()
   })
 
@@ -250,11 +250,11 @@ describe('ContractsEditor', () => {
     api.getCommercial.mockResolvedValue({ poc_link: 'import', site_party: 'site',
       contracts: [legacy, odd] } as never)
     renderEditor()
-    await openRow('CfD Old cfd')
+    await openRow('CfD old_cfd')
     const first = screen.getByTestId('ce-contract-0')
     expect(first.querySelector('legend')!.textContent).toBe('CfD old_cfd')
     expect((within(first).getByLabelText('Contract old_cfd strike (€ per MWh)') as HTMLInputElement).value).toBe('55')
-    await openRow('contract X1')
+    await openRow('contract x1')
     expect(screen.getByTestId('ce-contract-1').textContent).toContain('kept as stored')
     fireEvent.click(screen.getByRole('button', { name: 'Save the contracts' }))
     await waitFor(() => expect(api.saveCommercial).toHaveBeenCalledWith(
@@ -263,7 +263,7 @@ describe('ContractsEditor', () => {
 
   it('sends an integer field as typed, never truncated (#6)', async () => {
     renderEditor()
-    await openRow('Lease Lease1')
+    await openRow('Lease lease1')
     fireEvent.change(screen.getByLabelText('Contract lease1 tenor (years)'), { target: { value: '2.5' } })
     fireEvent.click(screen.getByRole('button', { name: 'Save the contracts' }))
     await waitFor(() => expect(api.saveCommercial).toHaveBeenCalled())
@@ -275,11 +275,11 @@ describe('ContractsEditor', () => {
     api.saveCommercial.mockRejectedValue(Object.assign(new Error('422'), { response: { status: 422,
       data: { detail: [{ loc: ['body', 'commercial', 'contracts', 1, 'cfd', 'strike'], msg: 'bad strike' }] } } }))
     renderEditor()
-    await openRow('CfD Cfd1')
+    await openRow('CfD cfd1')
     fireEvent.click(screen.getByRole('button', { name: 'Save the contracts' }))
     expect((await within(screen.getByTestId('ce-contract-1')).findByRole('alert')).textContent)
       .toContain('strike: bad strike')
-    await openRow('PPA Ppa1')
+    await openRow('PPA ppa1')
     fireEvent.click(screen.getByRole('button', { name: 'Remove Contract ppa1' }))
     await waitFor(() => expect(screen.queryAllByRole('alert')).toHaveLength(0))
   })
@@ -289,7 +289,7 @@ describe('ContractsEditor', () => {
       data: { detail: [{ loc: ['body', 'commercial', 'connection'], msg: 'Value error, needs an envelope' }] } } }))
     renderEditor()
     const conn = await screen.findByTestId('ce-connection')
-    await openRow('PPA Ppa1')
+    await openRow('PPA ppa1')
     fireEvent.click(within(conn).getByRole('button', { name: 'Save the connection agreement' }))
     expect((await within(conn).findByRole('alert')).textContent).toBe('Value error, needs an envelope')
     api.saveCommercial.mockRejectedValueOnce(Object.assign(new Error('422'), { response: { status: 422,
@@ -340,7 +340,7 @@ describe('ContractsEditor', () => {
       { id: 'old', provider: 'Heat Co', customer: 'site', fee_eur_per_mwh: 12, tenor_years: 8,
         asset_ids: ['bess'] }] } as never)
     renderEditor()
-    await openRow('Energy as a service Old')
+    await openRow('Energy as a service old')
     const box = screen.getByTestId('ce-contract-0')
     fireEvent.change(within(box).getByLabelText('Contract old fee (€ per MWh)'), { target: { value: '' } })
     expect(screen.getByTestId('ce-contract-0').querySelector('legend')!.textContent).toBe('Energy as a service old')
@@ -453,7 +453,7 @@ describe('ContractsEditor', () => {
     fireEvent.change(strike, { target: { value: '85' } })
     expect(fieldRow(strike).textContent).toContain('Illustrative EU default')
     // ppa1's pin is not illustrative (its item cannot be read): never labelled.
-    await openRow('PPA Ppa1')
+    await openRow('PPA ppa1')
     expect(within(screen.getByTestId('ce-contract-0')).queryByTestId('ce-illustrative')).toBeNull()
   })
 

@@ -73,9 +73,9 @@ describe('7b: the contract list', () => {
                        tenor_years: 1, asset_ids: ['bess'] }])
     renderEditor()
     const row = await screen.findByTestId('ce-row-0')
-    await waitFor(() => expect(row.textContent).toContain('PPA · Ppa1 · Solar BV, site · pv · € 80 per MWh · 15 years'))
-    expect(screen.getByTestId('ce-row-1').textContent).toContain('Demand response · Dr1 · grid_operator · site_load · € 1,000 per MW-year')
-    expect(screen.getByTestId('ce-row-2').textContent).toContain('Lease · Lease1 · Leasing GmbH, site · bess · € 120 k a year · 1 year')
+    await waitFor(() => expect(row.textContent).toContain('PPA · ppa1 · Solar BV, site · pv · € 80 per MWh · 15 years'))
+    expect(screen.getByTestId('ce-row-1').textContent).toContain('Demand response · dr1 · grid_operator · site_load · € 1 k per MW-year')
+    expect(screen.getByTestId('ce-row-2').textContent).toContain('Lease · lease1 · Leasing GmbH, site · bess · € 120 k a year · 1 year')
     // No editor is open until a row is opened; the type select names the types in words.
     expect(screen.queryByTestId('ce-contract-0')).toBeNull()
     const types = Array.from((screen.getByLabelText('New contract type') as HTMLSelectElement).options).map(o => o.text)
@@ -85,9 +85,9 @@ describe('7b: the contract list', () => {
   it('one editor open at a time; edits survive switching rows', async () => {
     stored([PPA, DR])
     renderEditor()
-    await openRow('PPA Ppa1')
+    await openRow('PPA ppa1')
     fireEvent.change(await screen.findByLabelText('Contract ppa1 price (€ per MWh)'), { target: { value: '70' } })
-    await openRow('Demand response Dr1')
+    await openRow('Demand response dr1')
     expect(screen.queryByTestId('ce-contract-0')).toBeNull()
     expect(screen.getByTestId('ce-contract-1')).toBeTruthy()
     expect(screen.getByTestId('ce-dirty').textContent).toContain('Unsaved changes')
@@ -99,16 +99,16 @@ describe('7b: the contract list', () => {
   it('Discard returns to the stored contracts; Remove has an undo', async () => {
     stored([PPA, DR])
     renderEditor()
-    await openRow('PPA Ppa1')
+    await openRow('PPA ppa1')
     fireEvent.change(await screen.findByLabelText('Contract ppa1 price (€ per MWh)'), { target: { value: '70' } })
     fireEvent.click(within(screen.getByTestId('ce-dirty')).getByRole('button', { name: 'Discard' }))
     expect(screen.queryByTestId('ce-dirty')).toBeNull()
     expect((screen.getByLabelText('Contract ppa1 price (€ per MWh)') as HTMLInputElement).value).toBe('80')
-    await openRow('Demand response Dr1')
+    await openRow('Demand response dr1')
     fireEvent.click(screen.getByRole('button', { name: 'Remove Contract dr1' }))
     expect(screen.queryByTestId('ce-row-1')).toBeNull()
     fireEvent.click(within(screen.getByTestId('ce-removed')).getByRole('button', { name: 'Undo' }))
-    expect(screen.getByTestId('ce-row-1').textContent).toContain('Dr1')
+    expect(screen.getByTestId('ce-row-1').textContent).toContain('dr1')
     expect(screen.queryByTestId('ce-dirty')).toBeNull()
   })
 
@@ -116,7 +116,7 @@ describe('7b: the contract list', () => {
     stored([{ ...PPA, price: undefined }])
     renderEditor()
     const missing = await screen.findByTestId('ce-row-missing')
-    expect(missing.textContent).toBe('Missing: price (per MWh) ›')
+    expect(missing.textContent).toBe('Missing: price (€ per MWh) ›')
     fireEvent.click(missing)
     expect(screen.getByTestId('ce-contract-0')).toBeTruthy()
     save()
@@ -128,7 +128,7 @@ describe('7b: the contract list', () => {
 describe('7b: pickers', () => {
   it('a PPA offers only generators; picking one writes its name', async () => {
     renderEditor()
-    await openRow('PPA Ppa1')
+    await openRow('PPA ppa1')
     await pickersReady()
     const group = screen.getByRole('group', { name: 'Contract ppa1 assets (generators)' })
     expect(within(group).queryByLabelText(/bess/)).toBeNull()
@@ -142,10 +142,10 @@ describe('7b: pickers', () => {
   it('a stored asset no longer in the network stays, marked, and is saved as stored', async () => {
     stored([{ ...PPA, asset_ids: ['pv', 'old_pv'] }])
     renderEditor()
-    await openRow('PPA Ppa1')
+    await openRow('PPA ppa1')
     const gone = await screen.findByTestId('ce-not-in-network')
     expect(gone.textContent).toContain('old_pv')
-    expect(screen.getByRole('button', { name: 'Missing: asset (section 5) ›' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Missing: asset ›' })).toBeTruthy()
     save()
     await waitFor(() => expect(api.saveCommercial).toHaveBeenCalled())
     expect(saved()[0].asset_ids).toEqual(['pv', 'old_pv'])
@@ -155,7 +155,7 @@ describe('7b: pickers', () => {
     let resolve!: (v: unknown) => void
     api.getDesigner.mockReturnValueOnce(new Promise(r => { resolve = r }) as never)
     renderEditor()
-    await openRow('PPA Ppa1')
+    await openRow('PPA ppa1')
     const group = screen.getByRole('group', { name: 'Contract ppa1 assets (generators)' })
     expect(group.textContent).toContain('Loading the assets…')
     expect(group.textContent).toContain('pv')
@@ -165,7 +165,7 @@ describe('7b: pickers', () => {
     cleanup(); OPEN_CONTRACT.clear()
     api.getDesigner.mockRejectedValueOnce(new Error('down'))
     renderEditor()
-    await openRow('PPA Ppa1')
+    await openRow('PPA ppa1')
     const failed = await screen.findByText(/The assets could not be read/)
     fireEvent.click(within(failed).getByRole('button', { name: 'Retry' }))
     await pickersReady()
@@ -174,7 +174,7 @@ describe('7b: pickers', () => {
   it('a demand response picks loads from section 4', async () => {
     stored([DR])
     renderEditor()
-    await openRow('Demand response Dr1')
+    await openRow('Demand response dr1')
     fireEvent.click(await screen.findByLabelText('Contract dr1 loads: office'))
     save()
     await waitFor(() => expect(api.saveCommercial).toHaveBeenCalled())
@@ -187,7 +187,7 @@ describe('7b: pickers', () => {
       participants: [{ id: 'site', name: 'Campus', role: 'host' }, { id: 'ipp', name: 'Solar IPP', role: 'owner' }],
       externals: ['grid_operator'] } } as never)
     renderEditor()
-    await openRow('PPA Ppa1')
+    await openRow('PPA ppa1')
     const seller = await screen.findByLabelText('Contract ppa1 seller') as HTMLSelectElement
     expect(Array.from(seller.options).map(o => o.text))
       .toEqual(['Pick a party', 'Campus', 'Solar IPP', 'grid_operator', 'Old Seller (not on the party board)'])
@@ -201,19 +201,18 @@ describe('7b: pickers', () => {
   it('"Missing: asset ›" opens section 5\'s list with a way back to 7b, never with unsaved edits', async () => {
     stored([{ ...PPA, asset_ids: ['old_pv'] }])
     renderEditor()
-    await openRow('PPA Ppa1')
-    fireEvent.click(await screen.findByRole('button', { name: 'Missing: asset (section 5) ›' }))
+    await openRow('PPA ppa1')
+    fireEvent.click(await screen.findByRole('button', { name: 'Missing: asset ›' }))
     // Guided: section 5's card, and a Back pill named for 7b.
     expect(useUIStore.getState()).toMatchObject({ activeSection: 'assets', activeSlidePanel: 'hubDesign' })
     expect(useUIStore.getState().flowReturn?.label).toBe('Contracts & PPAs')
     // Expert: the Generators table; Back lands on the Contracts tab.
     act(() => useUIStore.setState({ uiMode: 'expert', flowReturn: null, economicsTabRequest: null }))
-    fireEvent.click(screen.getByRole('button', { name: 'Missing: asset (section 5) ›' }))
-    expect(useUIStore.getState()).toMatchObject({ activeSection: 'assets', bottomTabRequest: 'Generators',
-                                                  economicsTabRequest: 'contracts' })
-    expect(useUIStore.getState().flowReturn?.label).toBe('Contracts & PPAs')
+    fireEvent.click(screen.getByRole('button', { name: 'Missing: asset ›' }))
+    expect(useUIStore.getState()).toMatchObject({ activeSection: 'assets', bottomTabRequest: 'Generators' })
+    expect(useUIStore.getState().flowReturn).toMatchObject({ label: 'Contracts & PPAs', economicsBack: 'contracts' })
     fireEvent.change(screen.getByLabelText('Contract ppa1 price (€ per MWh)'), { target: { value: '70' } })
-    expect(screen.queryByRole('button', { name: 'Missing: asset (section 5) ›' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Missing: asset ›' })).toBeNull()
     expect(screen.getByText('Save or discard the changes first, then add it.')).toBeTruthy()
   })
 })
@@ -221,7 +220,7 @@ describe('7b: pickers', () => {
 describe('7b: the PPA dispatch rule on the form', () => {
   it('an eligible PPA offers the box and says the solve still checks the network', async () => {
     renderEditor()
-    await openRow('PPA Ppa1')
+    await openRow('PPA ppa1')
     await pickersReady()
     expect(screen.getByLabelText('Contract ppa1 changes the dispatch')).toBeTruthy()
     expect(screen.getByTestId('ce-dispatch-note').textContent).toMatch(/^This PPA can change the dispatch\. The solve still checks/)
@@ -229,12 +228,14 @@ describe('7b: the PPA dispatch rule on the form', () => {
     fireEvent.click(screen.getByLabelText('Contract ppa1 changes the dispatch'))
     expect(screen.getByTestId('ce-dispatch-chip').textContent).toBe('Changes the dispatch')
     expect(screen.getByTestId('ce-dispatch-key').textContent).toContain('Changes the dispatch: the solve prices this PPA')
+    // All three chips are keyed, the flagged one too (UX 52 ask 3).
+    expect(screen.getByTestId('ce-dispatch-key').textContent).toContain('Changes the dispatch: refused')
   })
 
   it('an ineligible PPA has no box and says why, cause first', async () => {
     stored([{ ...PPA, buyer: 'Offtaker AG', seller: 'site' }])
     renderEditor()
-    await openRow('PPA Ppa1')
+    await openRow('PPA ppa1')
     await pickersReady()
     expect(screen.queryByLabelText('Contract ppa1 changes the dispatch')).toBeNull()
     expect(screen.getByTestId('ce-dispatch-note').textContent).toBe(
@@ -244,7 +245,7 @@ describe('7b: the PPA dispatch rule on the form', () => {
   it('a grid-side generator is refused by the on-site rule', async () => {
     stored([{ ...PPA, asset_ids: ['grid_supply'] }])
     renderEditor()
-    await openRow('PPA Ppa1')
+    await openRow('PPA ppa1')
     await screen.findByLabelText('Contract ppa1 assets (generators): grid_supply')
     expect(screen.getByTestId('ce-dispatch-note').textContent).toContain('Every asset must be an on-site generator')
   })
@@ -252,7 +253,7 @@ describe('7b: the PPA dispatch rule on the form', () => {
   it('a stored tick the rule refuses stays shown, flagged, and is saved as stored', async () => {
     stored([{ ...PPA, volume_cap_mwh_per_year: 1000, changes_dispatch: true }])
     renderEditor()
-    await openRow('PPA Ppa1')
+    await openRow('PPA ppa1')
     await pickersReady()
     expect((screen.getByLabelText('Contract ppa1 changes the dispatch') as HTMLInputElement).checked).toBe(true)
     expect(screen.getByTestId('ce-dispatch-note').textContent).toContain('which the solve will refuse')
@@ -264,13 +265,28 @@ describe('7b: the PPA dispatch rule on the form', () => {
   })
 })
 
+describe('7b: Back from a jump', () => {
+  it('Back from Expert lands on the Contracts tab; a party jump to 7e has a Back too', async () => {
+    const { returnToOrigin } = await import('../../../layout/flowNavigation')
+    stored([{ ...PPA, seller: 'Old Seller' }])
+    act(() => useUIStore.setState({ uiMode: 'expert', activeSlidePanel: 'economics', flowReturn: null }))
+    renderEditor()
+    await openRow('PPA ppa1')
+    fireEvent.click((await screen.findAllByRole('button', { name: 'Missing: party ›' }))[0])
+    expect(useUIStore.getState().economicsTabRequest).toBe('parties')
+    act(() => useUIStore.setState({ economicsTabRequest: null }))
+    act(() => returnToOrigin())
+    expect(useUIStore.getState()).toMatchObject({ activeSlidePanel: 'economics', economicsTabRequest: 'contracts' })
+  })
+})
+
 describe('7b: no guessed verdicts', () => {
   it('while the assets load a ticked PPA keeps its box and gets no verdict; a failed read offers a retry', async () => {
     stored([{ ...PPA, changes_dispatch: true }])
     let resolve!: (v: unknown) => void
     api.getDesigner.mockReturnValueOnce(new Promise(r => { resolve = r }) as never)
     renderEditor()
-    await openRow('PPA Ppa1')
+    await openRow('PPA ppa1')
     expect(screen.queryByTestId('ce-dispatch-chip')).toBeNull()
     expect(screen.getByTestId('ce-dispatch-note').textContent).toMatch(/^Checking whether/)
     expect((screen.getByLabelText('Contract ppa1 changes the dispatch') as HTMLInputElement).checked).toBe(true)
@@ -279,7 +295,7 @@ describe('7b: no guessed verdicts', () => {
     cleanup(); OPEN_CONTRACT.clear()
     api.getDesigner.mockRejectedValueOnce(new Error('down'))
     renderEditor()
-    await openRow('PPA Ppa1')
+    await openRow('PPA ppa1')
     const note = await screen.findByText(/is not known: the assets could not be read/)
     expect(screen.queryByTestId('ce-dispatch-chip')).toBeNull()
     fireEvent.click(within(note).getByRole('button', { name: 'Retry' }))
@@ -289,7 +305,7 @@ describe('7b: no guessed verdicts', () => {
   it('a stored asset of a class the type cannot take is named so, not "not in the network"', async () => {
     stored([{ ...PPA, asset_ids: ['pv', 'bess'] }])
     renderEditor()
-    await openRow('PPA Ppa1')
+    await openRow('PPA ppa1')
     expect((await screen.findByTestId('ce-not-for-type')).textContent).toContain('bess')
     expect(screen.queryByTestId('ce-not-in-network')).toBeNull()
     expect(screen.queryByRole('button', { name: /^Missing: asset/ })).toBeNull()
@@ -298,7 +314,7 @@ describe('7b: no guessed verdicts', () => {
   it('a contract of an unknown type shows no raw type in its row', async () => {
     stored([{ type: 'swap', id: 'x1' }])
     renderEditor()
-    expect((await screen.findByTestId('ce-row-0')).textContent).toContain('Contract of an unknown type · X1')
+    expect((await screen.findByTestId('ce-row-0')).textContent).toContain('Contract of an unknown type · x1')
     expect(screen.getByTestId('ce-row-0').textContent).not.toContain('swap')
   })
 })
@@ -307,7 +323,7 @@ describe('7b: drafts', () => {
   it('the open contract is still open after a jump away and back', async () => {
     stored([PPA, DR])
     const first = renderEditor()
-    await openRow('Demand response Dr1')
+    await openRow('Demand response dr1')
     first.unmount()
     renderEditor()
     expect(await screen.findByTestId('ce-contract-1')).toBeTruthy()
@@ -315,12 +331,12 @@ describe('7b: drafts', () => {
 
   it('a project switch starts again from that project\'s stored list', async () => {
     renderEditor()
-    await openRow('PPA Ppa1')
+    await openRow('PPA ppa1')
     fireEvent.change(await screen.findByLabelText('Contract ppa1 price (€ per MWh)'), { target: { value: '70' } })
     stored([DR])
     act(() => useUIStore.setState({ currentProject: 'Other' }))
     expect(await screen.findByTestId('ce-row-0')).toBeTruthy()
-    await waitFor(() => expect(screen.getByTestId('ce-row-0').textContent).toContain('Dr1'))
+    await waitFor(() => expect(screen.getByTestId('ce-row-0').textContent).toContain('dr1'))
     expect(screen.queryByTestId('ce-dirty')).toBeNull()
   })
 
@@ -330,6 +346,6 @@ describe('7b: drafts', () => {
     await screen.findByTestId('ce-row-0')
     stored([PPA, DR])
     await act(async () => { await qc.invalidateQueries() })
-    await waitFor(() => expect(screen.getByTestId('ce-row-1').textContent).toContain('Dr1'))
+    await waitFor(() => expect(screen.getByTestId('ce-row-1').textContent).toContain('dr1'))
   })
 })

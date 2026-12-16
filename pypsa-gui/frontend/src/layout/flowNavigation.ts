@@ -1,6 +1,6 @@
 import type { FlowTarget, FlowSectionId, SitePart } from '../api/flow'
 import { DC_LAYOUT_ANCHOR } from '../pages/hubDesign/dcLayout'
-import { useUIStore, type CanvasView, type PropertiesEditRequest, type SitePartSelection, type SlidePanel } from '../store/uiStore'
+import { useUIStore, type CanvasView, type EconomicsTab, type PropertiesEditRequest, type SitePartSelection, type SlidePanel } from '../store/uiStore'
 import { onManualNavigation } from '../utils/navigationEpoch'
 import { fieldWords } from '../utils/flowItems'
 import { RECIPE_FIELD } from '../pages/hubDesign/holdWords'
@@ -33,6 +33,8 @@ export interface FlowReturn {
   partSelection: SitePartSelection | null
   /** A jump from inside Results: the tab (and block) Back shows again. */
   resultsBack?: { tab: string; section?: string }
+  /** A jump from a section 7 (Economics) tab: the tab Back shows again (SCU04 K7a). */
+  economicsBack?: EconomicsTab
 }
 
 /** The return label for a jump that leaves Site 3D (SC-00 N, SITE3D-NAME-1). */
@@ -111,6 +113,13 @@ function withReturn(target: FlowTarget | null, jump: () => void, fromSite3D = fa
  *  (an Improve card: "Back to Improve"). */
 export function withReturnFrom(jump: () => void, label?: string): void { withReturn(null, jump, false, label) }
 
+/** `withReturnFrom` from a section 7 tab: Back shows that tab again, not the panel's first. */
+export function withReturnFromEconomics(jump: () => void, label: string, tab: EconomicsTab): void {
+  withReturn(null, jump, false, label)
+  const o = useUIStore.getState().flowReturn
+  if (o) useUIStore.setState({ flowReturn: { ...o, economicsBack: tab } })
+}
+
 /** A jump that leaves Site 3D: "Back to Site 3D" lands on the same Site, part and selection. */
 export function withReturnFromSite3D(jump: () => void): void { withReturn(null, jump, true) }
 
@@ -141,6 +150,7 @@ export function returnToOrigin(): void {
     ui.setSitePartSelection(o.partSelection)
   }
   if (o.panel === 'results' && o.resultsBack) ui.requestResultsTab(o.resultsBack.tab, o.resultsBack.section)
+  if (o.panel === 'economics' && o.economicsBack) ui.requestEconomicsTab(o.economicsBack)
   useUIStore.setState({ flowReturn: null })
   restoreScroll(o.scroll)
 }
