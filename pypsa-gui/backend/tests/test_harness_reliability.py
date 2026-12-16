@@ -344,6 +344,10 @@ def test_effect_cannot_certify_handler_return_or_replay_uncertainty(
     ctx = baseline[0]
     contract = effect_contract(ctx)
     calls = []
+    before = (
+        ctx.network.loads.at["L1", "p_set"],
+        ctx.network.generators.at["G1", "p_nom"],
+    )
 
     def approve(*args):
         if fault == "guard_revision":
@@ -376,7 +380,16 @@ def test_effect_cannot_certify_handler_return_or_replay_uncertainty(
         assert not calls
     else:
         result = checked.client.get("/api/chat/operations/" + contract["operation_id"])
-        assert result.json()["outcome"] == "uncertain"
+        if fault == "wrong_return":
+            assert result.json()["outcome"] == "uncertain"
+        else:
+            # The write gate (AA 49 item 1) puts an extra write or a raised
+            # call back: a known failure, with the network as it was.
+            assert result.json()["outcome"] == "failed"
+            assert (
+                ctx.network.loads.at["L1", "p_set"],
+                ctx.network.generators.at["G1", "p_nom"],
+            ) == before
         checked.run(effect_turns(contract), checked_operation=contract)
         assert len(calls) == 1
 
@@ -800,8 +813,11 @@ def test_reconciliation_requires_actual_finished_effect_and_no_client_verdict(
     contract = effect_contract(baseline[0])
 
     def partial(**args):
+        # The effect lands, then the handler says it did not finish: the record
+        # reads uncertain with the effect in place. (A raise would be rolled
+        # back by the write gate, AA 49 item 1, and read failed.)
         baseline[0].network.loads.at["L1", "p_set"] = 8
-        raise RuntimeError("checkpoint after complete effect failed")
+        return {"ok": False, "error": "checkpoint after complete effect failed"}
 
     monkeypatch.setitem(chat_tools.DISPATCHERS, "update_component", partial)
     frames = checked.run(effect_turns(contract), checked_operation=contract)
