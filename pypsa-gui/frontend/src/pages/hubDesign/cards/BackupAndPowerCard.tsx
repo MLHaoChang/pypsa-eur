@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 // The one "Backup and power" card in section 5, Assets & sizing, in Guided and Expert (DC COH 16): the
-// backup mode, the power architecture and the four backup requirements, with the reliability goal that
+// backup mode, the power architecture, the gas and fuel-cell candidates (DC COH 12b) and the four backup requirements, with the reliability goal that
 // drives backup sizing read-only above them. Grid study, the island card and the chat show these as
 // read-only lines that link here.
 import { useQuery } from '@tanstack/react-query'
@@ -13,7 +13,7 @@ import { useUIStore } from '../../../store/uiStore'
 import { ISLAND_KEY } from '../../CampusIslandSection'
 import { BackupInputs } from './BackupInputs'
 import { AssumedOnlyKey, DEFAULT_VALUE_KEY } from '../../../components/AssumedChip'
-import { DcBackupArchFields, useDcAssumed, useDcSpec } from './DcSetupFields'
+import { DcBackupArchFields, DcCandidateFields, useDcAssumed, useDcSpec } from './DcSetupFields'
 
 export function BackupAndPowerCard({ origin = 'Backup and power' }: { origin?: string } = {}) {
   const project = useUIStore(s => s.currentProject)
@@ -37,6 +37,7 @@ export function BackupAndPowerCard({ origin = 'Backup and power' }: { origin?: s
           onClick={() => openReliabilityGoalFrom(origin)}>Set in Goal ›</button>
       </p>
       <DcBackupArchFields embedded />
+      <DcCandidateFields />
       <BackupInputs embedded />
       {anyAssumed && <AssumedOnlyKey words={DEFAULT_VALUE_KEY} testId="backup-assumed-key" />}
       {!island.isLoading && !island.data?.config && (

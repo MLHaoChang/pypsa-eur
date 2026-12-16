@@ -28,6 +28,9 @@ export const REMOVE_WORDS = 'The schedule goes back to one row per transformer.'
 
 const buildOutMw = (phases: { it_mw: number }[] | undefined) => Math.max(0, ...(phases ?? []).map(p => p.it_mw))
 
+/** Where the layout comes from: stated in the project, or the template's lumped campus. */
+export const LAYOUT_SOURCE = { entered: 'Entered', template: 'Template default · lumped campus' } as const
+
 /** The Expert editor, under the IT load's "Data-centre set-up". */
 export function DcLayoutFields() {
   const project = useUIStore(s => s.currentProject)
@@ -67,6 +70,8 @@ export function DcLayoutFields() {
   return (
     <div data-anchor={DC_LAYOUT_ANCHOR} data-testid="dc-layout-fields" className="mt-3 flex flex-col gap-1 text-xs">
       <span className="font-semibold text-text">Campus layout</span>
+      {/* Issue 12: the layout's source in words, as the cards say it (UX 52 6). */}
+      <p className="text-muted" data-testid="dc-layout-source">Source: {on ? LAYOUT_SOURCE.entered : LAYOUT_SOURCE.template}</p>
       {!on ? (
         <>
           <p className="text-muted">The campus is one block. As deployment units, each unit hangs on its own feeder with one transformer group per load class.</p>

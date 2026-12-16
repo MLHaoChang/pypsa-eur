@@ -5,7 +5,7 @@
  *  nothing changes. Shown only on a project created with a `dc_load`. */
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { campusApi, errorText, type CoolingPlantSpec, type DcArchitecture, type DcBackupMode, type DcLoadPatch } from '../../../api/campusElectrical'
+import { campusApi, errorText, type CoolingPlantSpec, type DcArchitecture, type DcBackupMode, type DcCandidateUnit, type DcFuelCellKind, type DcLoadPatch } from '../../../api/campusElectrical'
 import { resultsApi } from '../../../api/simulation'
 import { AssumedChip, AssumedOnlyKey, DEFAULT_VALUE_KEY } from '../../../components/AssumedChip'
 import { Seg } from '../../../components/PageKit'
@@ -14,7 +14,9 @@ import { openBackupInputs } from '../../../layout/flowNavigation'
 import { nk } from '../../../utils/queryKeys'
 import { invalidateNetworkQueries } from '../../../utils/projectActions'
 import type { LayoutResolved, LayoutSpec } from '../dcLayout'
-import { ARCH_HINT, BACKUP_HINT, DC_ARCH_OPTIONS, DC_BACKUP_OPTIONS, DC_FIELD_LABEL } from '../dcLoadForm'
+import { ARCH_HINT, BACKUP_HINT, DC_ARCH_OPTIONS, DC_BACKUP_OPTIONS, DC_CANDIDATE_LABEL, DC_FIELD_LABEL, DC_FUEL_CELL_OPTIONS } from '../dcLoadForm'
+import { ISLAND_SOURCE_WORDS } from '../../islandWords'
+import { useDcLoadInputs } from './useDcLoadInputs'
 
 interface DcSpec {
   phases?: { cod: string; it_mw: number }[]
@@ -75,6 +77,7 @@ function useMarks(project: string | null | undefined) {
 const REFUSAL_LABEL: Record<string, string> = {
   phases: DC_FIELD_LABEL.it_load, pue_at_design: DC_FIELD_LABEL.pue, critical_share: 'Critical share',
   architecture: DC_FIELD_LABEL.architecture, backup: DC_FIELD_LABEL.backup, layout: DC_FIELD_LABEL.layout,
+  ccgt_candidate: DC_CANDIDATE_LABEL.ccgt, scgt_candidate: DC_CANDIDATE_LABEL.scgt, fuel_cell_candidate: DC_CANDIDATE_LABEL.fuel_cell,
 }
 
 /** A refusal opens with the label of the field it names, as the form errors do. */
@@ -146,6 +149,61 @@ export function DcBackupArchFields({ only, embedded = false }: { only?: 'archite
       {/* Expert Grid study: the architecture section right below keys this chip, one key for the block. */}
       {only !== 'architecture' && !embedded && key(['backup.mode', 'architecture'], 'dc-backup-arch-assumed-key')}
       {refusal && <p role="alert" data-testid="dc-backup-arch-refusal" className="text-red-600">{refusal}</p>}
+    </div>
+  )
+}
+
+const CANDIDATE_KEY = { ccgt: 'ccgt_candidate', scgt: 'scgt_candidate', fuel_cell: 'fuel_cell_candidate' } as const
+/** What a candidate is, true for every run that reads the network (UX 52 1). */
+export const CANDIDATES_LINE = 'A candidate is a unit the optimisation may build. Off, it is not in the model.'
+
+/** DC COH 12b: the gas and fuel-cell candidates in the Backup and power card, each with where its assumed
+ *  cost comes from as visible text. Each change saves through `PUT .../dc-load` (one undo step); a refusal
+ *  opens with the row label. */
+export function DcCandidateFields() {
+  const project = useUIStore(s => s.currentProject)
+  const { data } = useDcLoadInputs(project)
+  const { save, refusal } = useSaveDcLoad(project ?? '')
+  const readOnly = useUIStore(s => s.readOnly)
+  const candidates = data?.candidates
+  if (!project || !candidates) return null
+  const off = readOnly || save.isPending
+  const sourceLine = (unit: DcCandidateUnit) => {
+    const { text, illustrative } = candidates[unit].cost_source
+    return (
+      <p className="pl-[9.5rem] text-muted" data-testid={`dc-candidate-${unit}-source`}>
+        Cost source: {text} · {ISLAND_SOURCE_WORDS.assumed}{illustrative ? ', illustrative' : ''}
+      </p>
+    )
+  }
+  return (
+    <div data-testid="dc-candidate-fields" className="flex flex-col gap-1 text-xs">
+      <span className="font-semibold text-text">Candidates</span>
+      <p className="text-muted">{CANDIDATES_LINE}</p>
+      {(['ccgt', 'scgt'] as const).map(unit => (
+        <div key={unit}>
+          <label className="flex items-center gap-2">
+            <span className="w-36 text-muted">{DC_CANDIDATE_LABEL[unit]}</span>
+            <input type="checkbox" aria-label={DC_CANDIDATE_LABEL[unit]} data-testid={`dc-candidate-${unit}`}
+              checked={candidates[unit].value === true} disabled={off}
+              onChange={e => save.mutate({ [CANDIDATE_KEY[unit]]: e.target.checked ? true : null })} />
+          </label>
+          {sourceLine(unit)}
+        </div>
+      ))}
+      <div>
+        <label className="flex items-center gap-2">
+          <span className="w-36 text-muted">{DC_CANDIDATE_LABEL.fuel_cell}</span>
+          <select aria-label={DC_CANDIDATE_LABEL.fuel_cell} data-testid="dc-candidate-fuel_cell" className={INPUT}
+            value={typeof candidates.fuel_cell.value === 'string' ? candidates.fuel_cell.value : ''} disabled={off}
+            onChange={e => save.mutate({ fuel_cell_candidate: (e.target.value || null) as DcFuelCellKind | null })}>
+            {DC_FUEL_CELL_OPTIONS.map(([v, label]) => <option key={v} value={v}>{label}</option>)}
+          </select>
+        </label>
+        {sourceLine('fuel_cell')}
+      </div>
+      {save.isPending && <p role="status" data-testid="dc-candidate-saving" className="text-muted">Saving the change…</p>}
+      {refusal && <p role="alert" data-testid="dc-candidate-refusal" className="text-red-600">{refusal}</p>}
     </div>
   )
 }

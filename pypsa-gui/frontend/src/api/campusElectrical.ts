@@ -1332,8 +1332,18 @@ export interface DcLoadPatch {
   /** DC 14: the deployment-unit layout, spec fields only, replaced whole; null removes it.
    *  The campus electrical net reads it; the network and the undo stack stay as they are. */
   layout?: Record<string, unknown> | null
+  /** DC COH 12b: the gas and fuel-cell candidates; false or null leaves the unit out. Each change moves its
+   *  generators, assumed ledger rows and finance settings together (one undo step). */
+  ccgt_candidate?: boolean | null
+  scgt_candidate?: boolean | null
+  fuel_cell_candidate?: DcFuelCellKind | null
   overwrite_series?: boolean
 }
+export type DcFuelCellKind = 'sofc' | 'pem'
+export type DcCandidateUnit = 'ccgt' | 'scgt' | 'fuel_cell'
+/** One candidate of GET .../dc-load (DC COH 12b): on (true, or the fuel cell's kind) or false, and where its
+ *  assumed cost comes from, in words ("·" between the parts). */
+export interface DcCandidate { value: boolean | DcFuelCellKind; cost_source: { text: string; illustrative: boolean } }
 
 /** One input of GET .../dc-load (DC COH 05a): its value, unit and where it comes from. */
 export interface DcLoadInput {
@@ -1350,7 +1360,7 @@ export interface DcLoadInput {
   stated_value_unused?: number
   value_note?: string
 }
-export interface DcLoadInputs { template: string; inputs: DcLoadInput[] }
+export interface DcLoadInputs { template: string; inputs: DcLoadInput[]; candidates?: Record<DcCandidateUnit, DcCandidate> }
 
 /** The data-centre cooling plant's inputs (DC 13, `models.flex_archetypes.CoolingPlantSpec`).
  *  Only the fields stated are stored; the rest take their assumed defaults. */

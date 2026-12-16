@@ -28,7 +28,7 @@ import re
 #: card's row labels: a refusal opens with one (#1199).
 UNITS = {
     "ccgt_candidate": ("ccgt", "Combined-cycle gas turbine (CCGT)"),
-    "scgt_candidate": ("scgt", "Simple-cycle gas turbine (SCGT)"),
+    "scgt_candidate": ("scgt", "Open-cycle gas turbine (OCGT)"),
     "fuel_cell_candidate": ("fuel_cell", "Fuel cell"),
 }
 KEYS = tuple(UNITS)
@@ -132,8 +132,10 @@ def capture(n) -> dict:
     return {
         "rows": n.generators.loc[names].copy(),
         "columns": list(n.generators.columns),
-        "dynamic": {a: df.loc[:, df.columns.intersection(names)].copy()
-                    for a, df in gens.dynamic.items()},
+        "dynamic": {
+            a: df.loc[:, df.columns.intersection(names)].copy()
+            for a, df in gens.dynamic.items()
+        },
         "carriers": n.carriers.copy(),
         "params": _unit_params(n, KEYS),
     }
@@ -169,8 +171,11 @@ def apply(n, ref, keys: list[str]) -> None:
     gone = [c for c in carriers if c not in ref.carriers.index and not _used(n, c)]
     if gone:
         n.remove("Carrier", gone)
-    need = ref.carriers.loc[ref.carriers.index.intersection(rows["carrier"].unique())
-                            .difference(n.carriers.index)]
+    need = ref.carriers.loc[
+        ref.carriers.index.intersection(rows["carrier"].unique()).difference(
+            n.carriers.index
+        )
+    ]
     if len(need):
         n.add("Carrier", need.index, **{c: need[c] for c in need.columns})
     gens = ref.components["Generator"]
@@ -182,8 +187,11 @@ def apply(n, ref, keys: list[str]) -> None:
     )
     # A column only the removed units filled (their fuel curve, say) goes
     # with them, as a build without them never has it.
-    bare = [c for c in n.generators.columns
-            if c not in ref.generators.columns and n.generators[c].isna().all()]
+    bare = [
+        c
+        for c in n.generators.columns
+        if c not in ref.generators.columns and n.generators[c].isna().all()
+    ]
     if bare:
         n.generators.drop(columns=bare, inplace=True)
 
@@ -230,7 +238,11 @@ def ledger(rows: list, tpl, tid: str, planning, spec, keys: list[str]) -> list:
     """``rows`` with ``keys``' assumed rows replaced by those ``spec`` offers."""
     if not keys:
         return rows
-    kept = [r for r in rows if not (r.get("component") == "Generator" and _is_unit(r.get("entity"), keys))]
+    kept = [
+        r
+        for r in rows
+        if not (r.get("component") == "Generator" and _is_unit(r.get("entity"), keys))
+    ]
     return [*kept, *tpl.candidate_ledger(tid, planning, _only(spec, keys))]
 
 
@@ -251,12 +263,19 @@ def finance(cfg: dict, tpl, tid: str, planning, spec, keys: list[str]) -> dict:
         if isinstance(fin.get(field), dict):
             fin[field] = {a: v for a, v in fin[field].items() if not _is_unit(a, keys)}
     out = {**cfg, "finance": fin, "finance_assumed": tpl.finance_assumed(fin)}
-    vf = ((cfg.get("commercial") or {}).get("value_flows") or {})
+    vf = (cfg.get("commercial") or {}).get("value_flows") or {}
     if isinstance(vf.get("asset_owners"), list):
-        owners = [o for o in vf["asset_owners"] if not _is_unit(o.get("asset_id"), keys)]
-        out["commercial"] = {**cfg["commercial"], "value_flows": {**vf, "asset_owners": owners}}
+        owners = [
+            o for o in vf["asset_owners"] if not _is_unit(o.get("asset_id"), keys)
+        ]
+        out["commercial"] = {
+            **cfg["commercial"],
+            "value_flows": {**vf, "asset_owners": owners},
+        }
     only = _only(spec, keys)
-    return tpl._with_fuel_cell_owned(tpl._with_ccgt_degradation(out, tid, planning, only), tid, planning, only)
+    return tpl._with_fuel_cell_owned(
+        tpl._with_ccgt_degradation(out, tid, planning, only), tid, planning, only
+    )
 
 
 _CONFIG_FIELDS = ("finance", "commercial", "finance_assumed")
@@ -264,25 +283,32 @@ _CONFIG_FIELDS = ("finance", "commercial", "finance_assumed")
 
 def config_dict(cfg) -> dict:
     """The three solver-config fields ``finance`` reads, from a SolverConfig."""
-    return {f: copy.deepcopy(getattr(cfg, f, None)) for f in _CONFIG_FIELDS
-            if getattr(cfg, f, None) is not None}
+    return {
+        f: copy.deepcopy(getattr(cfg, f, None))
+        for f in _CONFIG_FIELDS
+        if getattr(cfg, f, None) is not None
+    }
 
 
 def with_config(cfg, fields: dict):
     """``cfg`` (a SolverConfig) with ``fields`` from ``finance``."""
-    return dataclasses.replace(cfg, **{f: fields.get(f) for f in _CONFIG_FIELDS if f in fields})
+    return dataclasses.replace(
+        cfg, **{f: fields.get(f) for f in _CONFIG_FIELDS if f in fields}
+    )
 
 
 # ── the read route ──────────────────────────────────────────────────────────
 
 
 def view(tpl, spec) -> dict:
-    """Each toggle with its value and its cost source, as words (UX rules
-    aj/ak: data separated by "·", no engine keys)."""
+    """Each toggle with its value and its cost source (``{"text",
+    "illustrative"}``; UX rules aj/ak: data separated by "·", no engine keys)."""
     on = stated(spec)
     return {
-        UNITS[k][0]: {"value": on[k] if on[k] is not None else False,
-                      "cost_source": tpl.candidate_cost_source(UNITS[k][0], on[k])}
+        UNITS[k][0]: {
+            "value": on[k] if on[k] is not None else False,
+            "cost_source": tpl.candidate_cost_source(UNITS[k][0], on[k]),
+        }
         for k in KEYS
     }
 
@@ -299,25 +325,35 @@ def held(n, tpl) -> dict:
             out[key] = None
         elif key == "fuel_cell_candidate":
             carrier = n.generators.at[names[0], "carrier"]
-            out[key] = next((k for k, v in tpl.FUEL_CELLS.items() if v["carrier"] == carrier), None)
+            out[key] = next(
+                (k for k, v in tpl.FUEL_CELLS.items() if v["carrier"] == carrier), None
+            )
         else:
             out[key] = True
     return out
 
 
 def _unit_rows(rows: list, key: str) -> list:
-    return sorted(repr(sorted(r.items())) for r in rows
-                  if r.get("component") == "Generator" and _is_unit(r.get("entity"), [key]))
+    return sorted(
+        repr(sorted(r.items()))
+        for r in rows
+        if r.get("component") == "Generator" and _is_unit(r.get("entity"), [key])
+    )
 
 
 def _unit_ids(fields: dict, key: str) -> list:
     """The asset ids of ``key``'s unit in each finance entry (values aside: an
     edit to them is the user's and stays)."""
     fin = fields.get("finance") or {}
-    owners = (((fields.get("commercial") or {}).get("value_flows") or {}).get("asset_owners")) or []
-    return [sorted(a for a in (fin.get(f) or {}) if _is_unit(a, [key]))
-            for f in ("degradation_by_asset", "depreciation_class_by_asset")] + [
-        sorted(o.get("asset_id") for o in owners if _is_unit(o.get("asset_id"), [key]))]
+    owners = (
+        ((fields.get("commercial") or {}).get("value_flows") or {}).get("asset_owners")
+    ) or []
+    return [
+        sorted(a for a in (fin.get(f) or {}) if _is_unit(a, [key]))
+        for f in ("degradation_by_asset", "depreciation_class_by_asset")
+    ] + [
+        sorted(o.get("asset_id") for o in owners if _is_unit(o.get("asset_id"), [key]))
+    ]
 
 
 def follow_network(ctx, project_dir=None) -> str | None:
@@ -330,7 +366,12 @@ def follow_network(ctx, project_dir=None) -> str | None:
     import logging
 
     from routers.projects import _eh_templates_module
-    from services.adequacy.dc_backup import DcBackupError, _meta, _write_meta, project_spec
+    from services.adequacy.dc_backup import (
+        DcBackupError,
+        _meta,
+        _write_meta,
+        project_spec,
+    )
     from services.network_lengths import active_project_dir
     from services.pypsa_service import PyPSAService
     from services.template_marker import write_lock
@@ -350,14 +391,21 @@ def follow_network(ctx, project_dir=None) -> str | None:
         old = ctx.solver_state.get("solver_config")
         fields = config_dict(old) if old is not None else {}
         rows = _meta(project_dir).get("ledger", [])
-        keys = [k for k in KEYS if now[k] != stated(spec)[k]
-                or _unit_rows(rows, k) != _unit_rows(ledger([], tpl, tid, planning, new, [k]), k)
-                or _unit_ids(fields, k) != _unit_ids(finance(fields, tpl, tid, planning, new, [k]), k)]
+        keys = [
+            k
+            for k in KEYS
+            if now[k] != stated(spec)[k]
+            or _unit_rows(rows, k)
+            != _unit_rows(ledger([], tpl, tid, planning, new, [k]), k)
+            or _unit_ids(fields, k)
+            != _unit_ids(finance(fields, tpl, tid, planning, new, [k]), k)
+        ]
         if not keys:
             return None
         if old is not None:
             ctx.solver_state["solver_config"] = with_config(
-                old, finance(fields, tpl, tid, planning, new, keys))
+                old, finance(fields, tpl, tid, planning, new, keys)
+            )
     try:
         with write_lock(project_dir):
             meta = _meta(project_dir)
@@ -367,7 +415,9 @@ def follow_network(ctx, project_dir=None) -> str | None:
                     stored.pop(k, None)
                 else:
                     stored[k] = now[k]
-            meta["ledger"] = ledger(meta.get("ledger", []), tpl, tid, planning, new, keys)
+            meta["ledger"] = ledger(
+                meta.get("ledger", []), tpl, tid, planning, new, keys
+            )
             _write_meta(project_dir, meta)
     except TimeoutError as exc:
         logging.getLogger(__name__).warning("undo: candidates not restored: %s", exc)

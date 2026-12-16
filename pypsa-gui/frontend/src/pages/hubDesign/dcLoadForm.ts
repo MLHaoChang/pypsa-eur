@@ -15,6 +15,11 @@ export const DC_FIELD_LABEL: Record<DcField, string> = {
   it_load: 'IT load', pue: 'PUE at design', backup: BACKUP_MODE_FIELD, architecture: ARCH_FIELD,
   workload: 'Workload', racks: 'Halls, PDUs and racks', layout: 'Campus layout',
 }
+/** DC COH 12b: the candidate rows' labels, the carrier names the network views use (UX 52 1). */
+export const DC_CANDIDATE_LABEL = {
+  ccgt: 'Combined-cycle gas turbine (CCGT)', scgt: 'Open-cycle gas turbine (OCGT)', fuel_cell: 'Fuel cell',
+} as const
+export const DC_FUEL_CELL_OPTIONS: [string, string][] = [['', 'Off'], ['sofc', 'Solid oxide (natural gas)'], ['pem', 'PEM (hydrogen)']]
 export const DC_ARCH_OPTIONS = Object.entries(ARCH_LABEL) as [DcArchitecture, string][]
 export const DC_BACKUP_OPTIONS = Object.entries(MODE_LABEL) as [DcBackupMode, string][]
 

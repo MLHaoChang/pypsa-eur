@@ -3010,18 +3010,19 @@ _CANDIDATE_COST_ROW = {"ccgt": f"{CCGT_TECH}.investment.overnight", "scgt": f"{S
                        "sofc": "sofc.stack.overnight", "pem": "pemfc.stack.overnight"}
 
 
-def candidate_cost_source(unit: str, kind: str | None = None) -> str:
-    """Where a candidate's assumed cost comes from, in words for the Backup and power card (DC COH 12b): the
-    defaults pack, the cost row's own label, the publisher it cites with that row's year, and whether the
-    pack marks it illustrative. ``kind`` picks the fuel cell's row (the solid oxide one while it is off)."""
+def candidate_cost_source(unit: str, kind: str | None = None) -> dict:
+    """Where a candidate's assumed cost comes from (DC COH 12b), for the Backup and power card:
+    ``{"text", "illustrative"}``, the text being the defaults pack, the cost row's own label and the
+    publisher it cites with that row's year, separated by "·" (the card adds the source word). ``kind`` picks
+    the fuel cell's row (the solid oxide one while it is off)."""
     from services.library.defaults_pack.loader import load_defaults_pack
 
     key = _CANDIDATE_COST_ROW[(kind or "sofc") if unit == "fuel_cell" else unit]
     row = load_defaults_pack(TEMPLATE_PACK_VERSION).value(key)
     cited = str(row.source or "").split(",")[0].strip() or "no source named"
     year = f" ({row.source_year})" if row.source_year else ""
-    return " · ".join([f"Defaults pack {TEMPLATE_PACK_VERSION}", str(row.label), f"{cited}{year}",
-                       "assumed, illustrative" if row.illustrative else "assumed"])
+    return {"text": " · ".join([f"Defaults pack {TEMPLATE_PACK_VERSION}", str(row.label), f"{cited}{year}"]),
+            "illustrative": bool(row.illustrative)}
 
 
 def write_sidecars(out_dir, template_id: str, planning: Planning | None = None, *,
