@@ -1756,9 +1756,11 @@ def _pilot(goal_host, session, site, monkeypatch, left=None):
     from services import run_handover
     from tests.test_harness_run_report_handoff import runner as run_runner
     from tests.test_harness_runner import Clicks, mail
+    from tests.test_harness_run_eh_site_v2 import _reliable_critical_feeder
     from tests.test_run_intake_grant import _new_task
 
     mail(monkeypatch)
+    _reliable_critical_feeder(monkeypatch)  # DC COH 28: see its docstring
     name = f"Pilot {uuid.uuid4().hex[:6]}"
     view = start(
         request_id=f"v4-{uuid.uuid4().hex[:6]}",

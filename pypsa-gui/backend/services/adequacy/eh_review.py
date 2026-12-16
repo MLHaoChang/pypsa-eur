@@ -52,12 +52,14 @@ def _share_of_all_ranked(c: float, class_b: list, class_a) -> float | None:
 
 def _critical_feeder(sections: dict, name) -> dict | None:
     """The certification's critical-feeder row for Link ``name`` when its
-    outages were composed into the LOLE (``model == "composed"``) or bound it
+    outages were composed into the LOLE (``model == "composed"``), sampled
+    in it (``"sampled"``, DC COH 28) or bound it
     from above (``upper_bound``, GK A F6')."""
     scope = (((sections.get("certification") or {}).get("payload") or {})
              .get("fleet_scope") or {})
     for f in scope.get("critical_feeders") or []:
-        if f.get("name") == name and (f.get("model") == "composed"
+        if f.get("name") == name and (f.get("model") in ("composed",
+                                                         "sampled")
                                       or f.get("upper_bound")):
             return f
     return None
@@ -195,14 +197,42 @@ def review_report(report: dict, record: dict | None = None,
         # certification does not simulate. More draws cannot clear it.
         fb = cert["feeder_bound"]
         pk = list(fb.get("pockets") or [])
-        names = [b for p in pk for b in (p.get("buses") or [])]
         feeders = [f for p in pk for f in (p.get("feeders") or [])]
         feeders += list(fb.get("chained") or [])
-        bound = sum(_num(p.get("bound_h_per_year")) or 0.0 for p in pk)
-        title = ("Certification not decided: "
-                 + (f"{', '.join(names)} could be cut off up to "
-                    f"{_fmt(bound, 'h/yr')} while {', '.join(feeders)} is out"
-                    if pk else f"{', '.join(feeders)} cannot be bounded"))
+        # Issue 21: the Guided verdict's measure (``headline.ts``
+        # ``feederHeld``): the expected shortfall against the goal first,
+        # then each pocket's hours of it the study did not resolve. A pocket
+        # with no recorded bound gets no number, never 0.
+        lole = _num(cert.get("mc_lole_h"))
+        goal = _num(fb.get("target_h_per_year"))
+        if goal is None:
+            goal = _num(cert.get("target_lole_h"))
+        # UX (51): the verdict sentence first (word for word the Guided
+        # clause after its colon), then one sentence per pocket; no "; ".
+        lead = "Certification not decided."
+        if lole is not None and goal is not None:
+            shown = round(lole, 1)
+            lead = ("Certification not decided: "
+                    + ("no shortfall expected" if lole < 0.05 else
+                       f"about {lole:.1f} h/yr of shortfall expected")
+                    + f", {'under' if shown <= goal else 'over'} the "
+                    f"{goal:g} h/yr goal.")
+
+        def _unresolved(p: dict) -> str:
+            pb = _num(p.get("bound_h_per_year"))
+            buses = (", ".join(map(str, p.get("buses") or []))
+                     or "A must-stay-on bus")
+            fs = [str(f) for f in p.get("feeders") or []]
+            out = (f"{', '.join(fs)} {'is' if len(fs) == 1 else 'are'}"
+                   if fs else "its feeder is")
+            return (f"{buses} could add up to {_fmt(pb, 'h/yr', 1)} while "
+                    f"{out} out. The study did not resolve these hours."
+                    if pb is not None else
+                    f"{buses} could add more hours while {out} out. The "
+                    "study did not record a bound.")
+
+        title = " ".join([lead] + ([_unresolved(p) for p in pk] if pk else
+                                   [f"{', '.join(feeders)} cannot be bounded."]))
         # GK R2: a feeder without outage data is taken as always out; its
         # data is then the first thing that settles the verdict.
         unread = sorted({str(f) for p in pk for f in (p.get("no_data") or [])})

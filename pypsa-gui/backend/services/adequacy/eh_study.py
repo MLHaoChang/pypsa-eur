@@ -408,6 +408,9 @@ def _max_mttr(frozen) -> float:
             units += list(area.grid.units)
         mttrs += [float(c.mttr_hours) for c in area.common_mode]
     mttrs += [float(u.mttr_hours) for u in units]
+    # DC COH 28: a sampled pocket's feeders repair on their own clock too.
+    mttrs += [float(f[2]) for p in (getattr(frozen, "mc_pockets", ()) or ())
+              for f in p.feeders]
     mttrs = [m for m in mttrs if math.isfinite(m)]
     return max(mttrs) if mttrs else 0.0
 
@@ -605,9 +608,12 @@ def _stage_mc_certify(st: _Study) -> None:
     for area in (getattr(zonal, "areas", None) or ()):
         if area.grid is not None:
             sampled += list(area.grid.units)
-    for u in sampled:
+    pocket_feeders = [(str(f[0]), float(f[1]), float(f[2]))
+               for p in (getattr(frozen, "mc_pockets", ()) or ())
+               for f in p.feeders]
+    for name, q, mttr in [(u.name, u.q, u.mttr_hours) for u in sampled] + pocket_feeders:
         try:
-            mc_mod.transition_probs(u.q, u.mttr_hours, name=u.name)
+            mc_mod.transition_probs(q, mttr, name=name)
         except ValueError as exc:
             return _not_established(str(exc), dict(disclosure))
     horizon_years = float(inputs.nyears)
@@ -626,13 +632,21 @@ def _stage_mc_certify(st: _Study) -> None:
              "max_mttr_hours": max_mttr})
 
     try:
+        # DC COH 28: the pockets' feeder outages are drawn in this run;
+        # every other MC reader keeps the copper plate.
+        mc_pockets = tuple(getattr(frozen, "mc_pockets", ()) or ())
         if zonal is not None:
+            if mc_pockets:
+                zonal = dataclasses.replace(zonal, hub=dataclasses.replace(
+                    zonal.hub, pockets=mc_pockets))
             res = zonal_mod.zonal_mc_adequacy(
                 zonal, draws=st.mc_draws, seed=st.mc_seed,
                 cov_target=st.mc_cov_target, stop_event=st.stop_event)
         else:
+            pocketed = (dataclasses.replace(inputs, pockets=mc_pockets)
+                        if mc_pockets else inputs)
             res = mc_mod.mc_adequacy(
-                inputs, draws=st.mc_draws, seed=st.mc_seed,
+                pocketed, draws=st.mc_draws, seed=st.mc_seed,
                 cov_target=st.mc_cov_target, stop_event=st.stop_event)
     except Exception as exc:  # noqa: BLE001 — degrade like every other stage
         logger.exception("MC certification failed")
