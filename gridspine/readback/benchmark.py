@@ -192,7 +192,9 @@ def _limits(tolerances, pairs, windows, split_windows=()):
     allowed = set(METRICS) | {f"{w}.{m}" for w in windows for m in METRICS}
     if split_windows:  # part keys only where a window is split
         allowed |= {f"{p}.{m}" for p in SUBWINDOWS for m in METRICS}
-        allowed |= {f"{w}.{p}.{m}" for w in split_windows for p in SUBWINDOWS for m in METRICS}
+        allowed |= {
+            f"{w}.{p}.{m}" for w in split_windows for p in SUBWINDOWS for m in METRICS
+        }
     for ch, lims in tolerances.items():
         if ch not in known:
             raise ContractError(
@@ -284,7 +286,9 @@ def _method(prefilter_hz, part, event_and_split):
             if part == TRANSIENT
             else f"quasi-steady sub-window: from {at:g} s, {d:g} s after the event at {event:g} s"
         ) + f" (duration {UNCHECKED})"
-    return f"{filt}; {where}; windowed ME, MAE, MXE; not a full IEC 61400-27-2 validation"
+    return (
+        f"{filt}; {where}; windowed ME, MAE, MXE; not a full IEC 61400-27-2 validation"
+    )
 
 
 def benchmark(
@@ -345,7 +349,9 @@ def benchmark(
             parts.append((w, name, WHOLE, sel, float(bounds[w]), float(bounds[w + 1])))
             continue
         at = split[name][1]
-        late = grid >= at - 1e-9 * step  # a sample at the split starts the quasi-steady part
+        late = (
+            grid >= at - 1e-9 * step
+        )  # a sample at the split starts the quasi-steady part
         for part, psel, t0, t1 in (
             (TRANSIENT, sel & ~late, float(bounds[w]), at),
             (QUASI_STEADY, sel & late, at, float(bounds[w + 1])),

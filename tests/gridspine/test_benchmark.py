@@ -315,15 +315,159 @@ STEP10 = np.where((T10 >= 0.3) & (T10 < 0.6), 0.5, 1.0)
 # Today's output for a small case, pinned whole (GK A G1): with neither option
 # the rows carry no ``subwindow`` key and the old METHOD and bounds.
 G1_ROWS = [
-    {'channel': 'V', 'test_channel': 'V', 'window': 'pre_fault', 't_start': 0.0, 't_end': 0.3, 'samples': 4, 'metric': 'me', 'value': 0.015000000000000013, 'at_s': None, 'unit': 'pu', 'limit': None, 'margin': None, 'status': 'unknown', 'method': 'whole-window metrics; no IEC pre-filter or sub-window split', 'detail': 'no tolerance given'},
-    {'channel': 'V', 'test_channel': 'V', 'window': 'pre_fault', 't_start': 0.0, 't_end': 0.3, 'samples': 4, 'metric': 'mae', 'value': 0.015000000000000013, 'at_s': None, 'unit': 'pu', 'limit': 0.05, 'margin': 0.03499999999999999, 'status': 'pass', 'method': 'whole-window metrics; no IEC pre-filter or sub-window split', 'detail': ''},
-    {'channel': 'V', 'test_channel': 'V', 'window': 'pre_fault', 't_start': 0.0, 't_end': 0.3, 'samples': 4, 'metric': 'mxe', 'value': 0.030000000000000027, 'at_s': 0.29999999999999993, 'unit': 'pu', 'limit': None, 'margin': None, 'status': 'unknown', 'method': 'whole-window metrics; no IEC pre-filter or sub-window split', 'detail': 'no tolerance given'},
-    {'channel': 'V', 'test_channel': 'V', 'window': 'fault', 't_start': 0.3, 't_end': 0.6, 'samples': 3, 'metric': 'me', 'value': 0.05000000000000008, 'at_s': None, 'unit': 'pu', 'limit': None, 'margin': None, 'status': 'unknown', 'method': 'whole-window metrics; no IEC pre-filter or sub-window split', 'detail': 'no tolerance given'},
-    {'channel': 'V', 'test_channel': 'V', 'window': 'fault', 't_start': 0.3, 't_end': 0.6, 'samples': 3, 'metric': 'mae', 'value': 0.05000000000000008, 'at_s': None, 'unit': 'pu', 'limit': 0.05, 'margin': -7.632783294297951e-17, 'status': 'fail', 'method': 'whole-window metrics; no IEC pre-filter or sub-window split', 'detail': ''},
-    {'channel': 'V', 'test_channel': 'V', 'window': 'fault', 't_start': 0.3, 't_end': 0.6, 'samples': 3, 'metric': 'mxe', 'value': 0.060000000000000164, 'at_s': 0.5999999999999999, 'unit': 'pu', 'limit': None, 'margin': None, 'status': 'unknown', 'method': 'whole-window metrics; no IEC pre-filter or sub-window split', 'detail': 'no tolerance given'},
-    {'channel': 'V', 'test_channel': 'V', 'window': 'post_fault', 't_start': 0.6, 't_end': 0.9999999999999998, 'samples': 4, 'metric': 'me', 'value': 0.08500000000000008, 'at_s': None, 'unit': 'pu', 'limit': None, 'margin': None, 'status': 'unknown', 'method': 'whole-window metrics; no IEC pre-filter or sub-window split', 'detail': 'no tolerance given'},
-    {'channel': 'V', 'test_channel': 'V', 'window': 'post_fault', 't_start': 0.6, 't_end': 0.9999999999999998, 'samples': 4, 'metric': 'mae', 'value': 0.08500000000000008, 'at_s': None, 'unit': 'pu', 'limit': 0.05, 'margin': -0.03500000000000007, 'status': 'fail', 'method': 'whole-window metrics; no IEC pre-filter or sub-window split', 'detail': ''},
-    {'channel': 'V', 'test_channel': 'V', 'window': 'post_fault', 't_start': 0.6, 't_end': 0.9999999999999998, 'samples': 4, 'metric': 'mxe', 'value': 0.10000000000000009, 'at_s': 0.9999999999999998, 'unit': 'pu', 'limit': None, 'margin': None, 'status': 'unknown', 'method': 'whole-window metrics; no IEC pre-filter or sub-window split', 'detail': 'no tolerance given'},
+    {
+        "channel": "V",
+        "test_channel": "V",
+        "window": "pre_fault",
+        "t_start": 0.0,
+        "t_end": 0.3,
+        "samples": 4,
+        "metric": "me",
+        "value": 0.015000000000000013,
+        "at_s": None,
+        "unit": "pu",
+        "limit": None,
+        "margin": None,
+        "status": "unknown",
+        "method": "whole-window metrics; no IEC pre-filter or sub-window split",
+        "detail": "no tolerance given",
+    },
+    {
+        "channel": "V",
+        "test_channel": "V",
+        "window": "pre_fault",
+        "t_start": 0.0,
+        "t_end": 0.3,
+        "samples": 4,
+        "metric": "mae",
+        "value": 0.015000000000000013,
+        "at_s": None,
+        "unit": "pu",
+        "limit": 0.05,
+        "margin": 0.03499999999999999,
+        "status": "pass",
+        "method": "whole-window metrics; no IEC pre-filter or sub-window split",
+        "detail": "",
+    },
+    {
+        "channel": "V",
+        "test_channel": "V",
+        "window": "pre_fault",
+        "t_start": 0.0,
+        "t_end": 0.3,
+        "samples": 4,
+        "metric": "mxe",
+        "value": 0.030000000000000027,
+        "at_s": 0.29999999999999993,
+        "unit": "pu",
+        "limit": None,
+        "margin": None,
+        "status": "unknown",
+        "method": "whole-window metrics; no IEC pre-filter or sub-window split",
+        "detail": "no tolerance given",
+    },
+    {
+        "channel": "V",
+        "test_channel": "V",
+        "window": "fault",
+        "t_start": 0.3,
+        "t_end": 0.6,
+        "samples": 3,
+        "metric": "me",
+        "value": 0.05000000000000008,
+        "at_s": None,
+        "unit": "pu",
+        "limit": None,
+        "margin": None,
+        "status": "unknown",
+        "method": "whole-window metrics; no IEC pre-filter or sub-window split",
+        "detail": "no tolerance given",
+    },
+    {
+        "channel": "V",
+        "test_channel": "V",
+        "window": "fault",
+        "t_start": 0.3,
+        "t_end": 0.6,
+        "samples": 3,
+        "metric": "mae",
+        "value": 0.05000000000000008,
+        "at_s": None,
+        "unit": "pu",
+        "limit": 0.05,
+        "margin": -7.632783294297951e-17,
+        "status": "fail",
+        "method": "whole-window metrics; no IEC pre-filter or sub-window split",
+        "detail": "",
+    },
+    {
+        "channel": "V",
+        "test_channel": "V",
+        "window": "fault",
+        "t_start": 0.3,
+        "t_end": 0.6,
+        "samples": 3,
+        "metric": "mxe",
+        "value": 0.060000000000000164,
+        "at_s": 0.5999999999999999,
+        "unit": "pu",
+        "limit": None,
+        "margin": None,
+        "status": "unknown",
+        "method": "whole-window metrics; no IEC pre-filter or sub-window split",
+        "detail": "no tolerance given",
+    },
+    {
+        "channel": "V",
+        "test_channel": "V",
+        "window": "post_fault",
+        "t_start": 0.6,
+        "t_end": 0.9999999999999998,
+        "samples": 4,
+        "metric": "me",
+        "value": 0.08500000000000008,
+        "at_s": None,
+        "unit": "pu",
+        "limit": None,
+        "margin": None,
+        "status": "unknown",
+        "method": "whole-window metrics; no IEC pre-filter or sub-window split",
+        "detail": "no tolerance given",
+    },
+    {
+        "channel": "V",
+        "test_channel": "V",
+        "window": "post_fault",
+        "t_start": 0.6,
+        "t_end": 0.9999999999999998,
+        "samples": 4,
+        "metric": "mae",
+        "value": 0.08500000000000008,
+        "at_s": None,
+        "unit": "pu",
+        "limit": 0.05,
+        "margin": -0.03500000000000007,
+        "status": "fail",
+        "method": "whole-window metrics; no IEC pre-filter or sub-window split",
+        "detail": "",
+    },
+    {
+        "channel": "V",
+        "test_channel": "V",
+        "window": "post_fault",
+        "t_start": 0.6,
+        "t_end": 0.9999999999999998,
+        "samples": 4,
+        "metric": "mxe",
+        "value": 0.10000000000000009,
+        "at_s": 0.9999999999999998,
+        "unit": "pu",
+        "limit": None,
+        "margin": None,
+        "status": "unknown",
+        "method": "whole-window metrics; no IEC pre-filter or sub-window split",
+        "detail": "no tolerance given",
+    },
 ]
 
 
@@ -338,10 +482,18 @@ def _g1_frames():
 def test_default_output_is_unchanged():
     ref, test = _g1_frames()
     assert benchmark(ref, test, ["V"], (0.3, 0.6), {"V": {"mae": 0.05}}) == G1_ROWS
-    assert benchmark(
-        ref, test, ["V"], (0.3, 0.6), {"V": {"mae": 0.05}},
-        prefilter_hz=None, transient_s=None,
-    ) == G1_ROWS
+    assert (
+        benchmark(
+            ref,
+            test,
+            ["V"],
+            (0.3, 0.6),
+            {"V": {"mae": 0.05}},
+            prefilter_hz=None,
+            transient_s=None,
+        )
+        == G1_ROWS
+    )
 
 
 def _step_response(t, fc):
@@ -368,9 +520,7 @@ def test_filter_steps_a_short_last_interval_at_its_length():
     t = np.array([0.0, 0.03, 0.06, 0.09, 0.1])
     u = np.array([0.0, 1.0, 1.0, 1.0, 1.0])
     y = critically_damped_lowpass(list(t), list(u), 5.0)  # plain sequences too
-    assert y == pytest.approx(
-        [0.0, *_step_response(t[1:] - 0.03, 5.0)], abs=1e-12
-    )
+    assert y == pytest.approx([0.0, *_step_response(t[1:] - 0.03, 5.0)], abs=1e-12)
 
 
 def test_filter_starts_steady_on_a_non_zero_constant():
@@ -390,9 +540,13 @@ def test_prefilter_changes_the_errors_it_should():
     # a 0.1 pu spike of one sample is smoothed down by the filter
     spike = V.copy()
     spike[700] += 0.1
-    raw = _rows(benchmark(_frame(V), _frame(spike, source="test"), ["V"], EVENTS), "mxe")
+    raw = _rows(
+        benchmark(_frame(V), _frame(spike, source="test"), ["V"], EVENTS), "mxe"
+    )
     flt = _rows(
-        benchmark(_frame(V), _frame(spike, source="test"), ["V"], EVENTS, prefilter_hz=15.0),
+        benchmark(
+            _frame(V), _frame(spike, source="test"), ["V"], EVENTS, prefilter_hz=15.0
+        ),
         "mxe",
     )
     assert raw["post_fault"]["value"] == pytest.approx(0.1)
@@ -415,14 +569,20 @@ def test_bad_prefilter_cutoff_is_refused(fc):
 def test_prefilter_at_or_above_nyquist_is_refused():
     ref, test = _frame(V), _frame(V, source="test")
     # grid step 0.01 s -> Nyquist 50 Hz
-    with pytest.raises(ContractError, match=r"Nyquist frequency 50\.0 Hz of the 0\.01 s grid"):
+    with pytest.raises(
+        ContractError, match=r"Nyquist frequency 50\.0 Hz of the 0\.01 s grid"
+    ):
         benchmark(ref, test, ["V"], EVENTS, dt=0.01, prefilter_hz=50.0)
     benchmark(ref, test, ["V"], EVENTS, dt=0.01, prefilter_hz=49.9)
 
 
 def test_sub_window_boundaries_match_the_stated_durations():
     rows = benchmark(
-        _frame(V), _frame(V, source="test"), ["V"], EVENTS, transient_s=ASSUMED_TRANSIENT_S
+        _frame(V),
+        _frame(V, source="test"),
+        ["V"],
+        EVENTS,
+        transient_s=ASSUMED_TRANSIENT_S,
     )
     got = {
         (r["window"], r["subwindow"]): (r["t_start"], r["t_end"], r["samples"])
@@ -445,7 +605,11 @@ def test_a_sample_on_the_split_starts_the_quasi_steady_part():
     # 0.2 + 0.1 is 0.30000000000000004 in floating point; the 0.3 s sample is on
     # the split and belongs to the quasi-steady part, as an event's sample does
     rows = benchmark(
-        _frame(V), _frame(V, source="test"), ["V"], EVENTS, dt=0.01,
+        _frame(V),
+        _frame(V, source="test"),
+        ["V"],
+        EVENTS,
+        dt=0.01,
         transient_s={"fault": 0.1},
     )
     got = {r["subwindow"]: r["samples"] for r in rows if r["window"] == "fault"}
@@ -456,10 +620,15 @@ def test_sub_window_metrics_use_only_their_samples():
     # an error only inside the first 0.14 s of the fault
     err = np.where((T >= 0.2) & (T < 0.34), 0.05, 0.0)
     rows = benchmark(
-        _frame(V), _frame(V + err, source="test"), ["V"], EVENTS,
+        _frame(V),
+        _frame(V + err, source="test"),
+        ["V"],
+        EVENTS,
         transient_s={"fault": 0.14},
     )
-    me = {(r["window"], r["subwindow"]): r["value"] for r in rows if r["metric"] == "me"}
+    me = {
+        (r["window"], r["subwindow"]): r["value"] for r in rows if r["metric"] == "me"
+    }
     assert me[("fault", "transient")] == pytest.approx(0.05)
     assert me[("fault", "quasi_steady")] == pytest.approx(0.0)
     assert me[("post_fault", "whole")] == pytest.approx(0.0)
@@ -482,28 +651,48 @@ def test_sub_window_metrics_use_only_their_samples():
         ({"post_fault": 0.65}, "at or past"),
     ],
     ids=[
-        "not-mapping", "empty", "zero", "negative", "nan", "inf", "bool",
-        "unknown-window", "first-window", "at-end", "past-end", "at-last-end",
+        "not-mapping",
+        "empty",
+        "zero",
+        "negative",
+        "nan",
+        "inf",
+        "bool",
+        "unknown-window",
+        "first-window",
+        "at-end",
+        "past-end",
+        "at-last-end",
     ],
 )
 def test_bad_transient_durations_are_refused(transient_s, match):
     with pytest.raises(ContractError, match=match):
-        benchmark(_frame(V), _frame(V, source="test"), ["V"], EVENTS, transient_s=transient_s)
+        benchmark(
+            _frame(V), _frame(V, source="test"), ["V"], EVENTS, transient_s=transient_s
+        )
 
 
 def test_sub_window_with_no_sample_is_refused():
     # 0.142 s leaves the fault's quasi-steady part 0.342..0.35 s, no sample at 0.01 s
     with pytest.raises(ContractError, match="quasi_steady.*no sample"):
         benchmark(
-            _frame(V), _frame(V, source="test"), ["V"], EVENTS, dt=0.01,
+            _frame(V),
+            _frame(V, source="test"),
+            ["V"],
+            EVENTS,
+            dt=0.01,
             transient_s={"fault": 0.142},
         )
 
 
 def _limit_of(tolerances, window="fault", sub="transient"):
     rows = benchmark(
-        _frame(V), _frame(V + 0.01, source="test"), ["V"], EVENTS,
-        tolerances={"V": tolerances}, transient_s=ASSUMED_TRANSIENT_S,
+        _frame(V),
+        _frame(V + 0.01, source="test"),
+        ["V"],
+        EVENTS,
+        tolerances={"V": tolerances},
+        transient_s=ASSUMED_TRANSIENT_S,
     )
     return {
         (r["window"], r["subwindow"]): r["limit"] for r in rows if r["metric"] == "mae"
@@ -528,7 +717,11 @@ def test_most_specific_tolerance_wins():
     for i in range(len(keys)):
         assert _limit_of({k: TIERS[k] for k in keys[i:]}) == TIERS[keys[i]]
     # the tiers aimed at other parts stay out
-    tol = {"fault.quasi_steady.mae": 9.0, "quasi_steady.mae": 8.0, "post_fault.mae": 7.0}
+    tol = {
+        "fault.quasi_steady.mae": 9.0,
+        "quasi_steady.mae": 8.0,
+        "post_fault.mae": 7.0,
+    }
     assert _limit_of({**tol, "mae": 4.0}) == 4.0
     assert _limit_of(tol, "fault", "quasi_steady") == 9.0
     assert _limit_of(tol, "post_fault", "quasi_steady") == 8.0
@@ -547,21 +740,31 @@ def test_tolerance_for_unsplit_or_unknown_sub_window_is_refused(key):
 def test_sub_window_keys_need_a_split():
     with pytest.raises(ContractError, match="allowed"):
         benchmark(
-            _frame(V), _frame(V, source="test"), ["V"], EVENTS,
+            _frame(V),
+            _frame(V, source="test"),
+            ["V"],
+            EVENTS,
             tolerances={"V": {"transient.mae": 1.0}},
         )
 
 
 def test_method_states_what_was_applied():
     rows = benchmark(
-        _frame(V), _frame(V, source="test"), ["V"], EVENTS,
-        prefilter_hz=15.0, transient_s={"fault": 0.14},
+        _frame(V),
+        _frame(V, source="test"),
+        ["V"],
+        EVENTS,
+        prefilter_hz=15.0,
+        transient_s={"fault": 0.14},
     )
     by = {(r["window"], r["subwindow"]): r["method"] for r in rows}
     for text in by.values():
         assert "2nd-order critically damped low-pass at 15 Hz" in text
         assert "assumed" in text and "not a full IEC 61400-27-2 validation" in text
-    assert "transient sub-window: first 0.14 s after the event at 0.2 s" in by[("fault", "transient")]
+    assert (
+        "transient sub-window: first 0.14 s after the event at 0.2 s"
+        in by[("fault", "transient")]
+    )
     assert "quasi-steady sub-window: from 0.34 s" in by[("fault", "quasi_steady")]
     assert "whole window" in by[("post_fault", "whole")]
     only_split = benchmark(
@@ -572,4 +775,6 @@ def test_method_states_what_was_applied():
         _frame(V), _frame(V, source="test"), ["V"], EVENTS, prefilter_hz=15.0
     )
     assert all("subwindow" not in r for r in only_filter)
-    assert all(r["method"] != METHOD and "whole window" in r["method"] for r in only_filter)
+    assert all(
+        r["method"] != METHOD and "whole window" in r["method"] for r in only_filter
+    )
