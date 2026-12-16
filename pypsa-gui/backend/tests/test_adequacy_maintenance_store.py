@@ -1446,16 +1446,27 @@ def test_window_candidates_speak_of_windows_and_group_words_stay(dc_network):
 def test_window_candidates_cover_each_reason():
     from services.adequacy import rbd
 
-    a = rbd.Component("a", q=0.01, mttr_hours=8.0)
-    nodata = rbd.Component("nodata", q=1.0, mttr_hours=8.0)
-    model = SimpleNamespace(root=rbd.Series("site", (a, nodata)))
+    def comp(name, q=0.01):
+        return rbd.Component(name, q=q, mttr_hours=8.0)
+
+    sb = rbd.Standby("sb", comp("run"), comp("spare"))
+    model = SimpleNamespace(root=rbd.Series("site", (comp("a"), comp("nodata", 1.0), sb)))
     assert R.member_candidates(model, for_windows=True) == [
         {"name": "a", "why": None},
         {"name": "nodata", "why": R.WINDOW_NO_DATA},
+        {"name": "run", "why": R.WINDOW_STANDBY},
+        {"name": "spare", "why": R.WINDOW_STANDBY},
     ]
-    assert R.member_candidates(model)[1]["why"] == (
-        "has no failure data, so its reliability is unknown"
+    standby = (
+        "is in a standby block, which cannot model a shared failure "
+        "or a planned outage yet"
     )
+    assert R.member_candidates(model) == [
+        {"name": "a", "why": None},
+        {"name": "nodata", "why": "has no failure data, so its reliability is unknown"},
+        {"name": "run", "why": standby},
+        {"name": "spare", "why": standby},
+    ]
 
 
 def _wb_run(network, tmp_path):
