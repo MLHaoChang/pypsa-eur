@@ -694,3 +694,15 @@ def test_a_compensator_is_listed_as_missing(tmp_path):
     t = _table(b)
     assert (t.at["ST1", "kind"], t.at["ST1", "status"]) == ("compensator", "missing")
     assert t.at[CB.GRID, "kind"] == "grid"
+
+
+def test_the_dc_load_sidecar_line_follows_the_load_rows(tmp_path):
+    camp, b = bundle(tmp_path / "b")
+    line = "The DC load model's electronic-load parameters and their sources are in"
+    gfm = pd.read_csv(b.path / "gfm_models.csv")
+    grid_id = tuple(__import__("json").loads(read(b, "manifest.json"))["event"]["trip_machine"])
+    no_load = b.assignment[b.assignment["kind"] != "load"]
+    for table, present in ((b.assignment, True), (no_load, False)):
+        out = tmp_path / f"README_{present}.md"
+        CB._readme(out, camp, "h18", grid_id, b.records, b.drafted, gfm, b.omitted, [], table)
+        assert (line in out.read_text()) is present
