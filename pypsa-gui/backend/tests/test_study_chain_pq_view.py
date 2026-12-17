@@ -68,7 +68,9 @@ def _snapshot(root):
     }
 
 
-def test_the_template_project_gets_a_verdict_without_input_and_nothing_is_written(project):
+def test_the_template_project_gets_a_verdict_without_input_and_nothing_is_written(
+    project,
+):
     before = _snapshot(project)
     out = P.build(project, _network(), None)
     assert out["windows_state"] == P.WINDOWS_CURRENT
@@ -89,7 +91,13 @@ def test_it_is_the_check_on_the_projects_own_inputs(project, run):
         Q.template_emission_set(_spec(), HS.aux_share),
         run.windows,
         B.default_basis(None, None),
-        {"sk_mva": SK, "vn_kv": VN, "xr": XR, "i_l_mva": IMPORT_MW, "i_l_source": G._TDD_IL_IMPORT},
+        {
+            "sk_mva": SK,
+            "vn_kv": VN,
+            "xr": XR,
+            "i_l_mva": IMPORT_MW,
+            "i_l_source": G._TDD_IL_IMPORT,
+        },
         tan_phi_swing=_spec().ai_workload.tan_phi_swing,
     )
     got = P.build(project, n, None)
@@ -113,7 +121,10 @@ def test_a_missing_poc_value_is_left_out_so_the_check_lists_it(project, monkeypa
     monkeypatch.setattr("services.project_settings.poc_xr", lambda d: None)
     poc = P.poc_inputs(project, _network(with_import=False))
     assert "xr" not in poc and "i_l_mva" not in poc
-    assert "pq:xr" in {g["key"] for g in P.build(project, _network(with_import=False), None)["data_gaps"]}
+    assert "pq:xr" in {
+        g["key"]
+        for g in P.build(project, _network(with_import=False), None)["data_gaps"]
+    }
 
 
 def test_no_network_is_no_sk_and_never_a_pass(project):
@@ -122,9 +133,13 @@ def test_no_network_is_no_sk_and_never_a_pass(project):
     assert "pq:sk_mva" in {g["key"] for g in out["data_gaps"]}
 
 
-def test_stale_windows_are_not_regenerated_and_the_verdict_is_incomplete(project, monkeypatch):
+def test_stale_windows_are_not_regenerated_and_the_verdict_is_incomplete(
+    project, monkeypatch
+):
     other = HS.model_copy(update={"seed": HS.seed + 1})
-    monkeypatch.setattr(V.dc_hires_settings, "project_settings", lambda d: (other, SmoothingSettings()))
+    monkeypatch.setattr(
+        V.dc_hires_settings, "project_settings", lambda d: (other, SmoothingSettings())
+    )
     before = _snapshot(project)
     out = P.build(project, _network(), None)
     assert out["windows_state"] == P.WINDOWS_STALE
@@ -136,7 +151,9 @@ def test_stale_windows_are_not_regenerated_and_the_verdict_is_incomplete(project
 
 def test_no_windows_ever_generated_reads_none(tmp_path, monkeypatch):
     monkeypatch.setattr(V, "project_spec", lambda d: _spec())
-    monkeypatch.setattr(V.dc_hires_settings, "project_settings", lambda d: (HS, SmoothingSettings()))
+    monkeypatch.setattr(
+        V.dc_hires_settings, "project_settings", lambda d: (HS, SmoothingSettings())
+    )
     out = P.build(tmp_path, _network(), None)
     assert out["windows_state"] == P.WINDOWS_NONE
     assert out["verdict"] != "pass"
@@ -148,7 +165,8 @@ def test_a_limit_tightened_in_the_stored_basis_flips_the_verdict(project):
     assert thd["verdict"] == "pass"
     view = study_chain.study_basis(project)
     study_chain.store_basis(
-        project, B.override(view["basis"], "thd", round(thd["value"] * 0.9, 6), "test: tighter")
+        project,
+        B.override(view["basis"], "thd", round(thd["value"] * 0.9, 6), "test: tighter"),
     )
     tight = P.build(project, _network(), None)
     assert _rows(tight)["thd"]["verdict"] == "fail"
@@ -193,7 +211,9 @@ def _url(api_project):
     return f"/api/projects/{api_project('pq_route')}/study-chain/power-quality"
 
 
-def test_the_route_serves_the_view_on_the_open_network(client, api_project, monkeypatch):
+def test_the_route_serves_the_view_on_the_open_network(
+    client, api_project, monkeypatch
+):
     seen = []
     _open(monkeypatch)
     monkeypatch.setattr(
@@ -232,7 +252,9 @@ def test_a_refusal_carries_its_error_kind(client, api_project, monkeypatch, exc,
     assert r.json()["detail"] == {"error_kind": kind, "message": "x", "field": None}
 
 
-def test_a_cooling_plant_it_cannot_read_is_refused_by_name(client, api_project, monkeypatch):
+def test_a_cooling_plant_it_cannot_read_is_refused_by_name(
+    client, api_project, monkeypatch
+):
     from services.dc_cooling_plant import CoolingPlantUnreadable
 
     _open(monkeypatch)
