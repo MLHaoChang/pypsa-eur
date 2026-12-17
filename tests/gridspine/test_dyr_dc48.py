@@ -1112,6 +1112,9 @@ def test_a_combined_cycle_unit_without_a_rated_power_is_refused(p_n):
 def test_the_steam_turbines_genrou_stand_in_is_disclosed(tmp_path):
     _, b = _gas(tmp_path, prime_mover="combined_cycle")
     text = read(b, "README.md")
-    assert "GENSAL for a round-rotor GENROU (assumed)" in _table(b).at["GEN1_ST", "note"]
+    # the model-assignment view words the note by this exact prefix (CampusModelAssignment.noteWords)
+    assert _table(b).at["GEN1_ST", "note"].startswith(
+        "steam turbine of combined-cycle GEN1; GENSAL for a round-rotor GENROU (assumed); typical or assumed values: "
+    )
     assert "no generic set exists (assumed)" in CB.LEDGER_CC and CB.LEDGER_CC in text
     assert "The EMT pack keeps the unit as one machine" in text

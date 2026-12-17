@@ -113,6 +113,15 @@ const withRows = (assignment: unknown) => listing({ bundles: [{ name: 'case_p203
   files: [{ name: 'case.raw', size: 1 }], assignment: assignment as never }] })
 
 describe('the model assignment of a PSS/E case (DC 48)', () => {
+  it('words a combined-cycle steam turbine row from the engine note (GK A D4)', async () => {
+    api.psse.mockResolvedValue(withRows([{ unit_id: 'GEN1_ST', kind: 'genset', records: 'GENSAL TGOV1 SEXS', status: 'placeholder',
+      note: 'steam turbine of combined-cycle GEN1; GENSAL for a round-rotor GENROU (assumed); typical or assumed values: GENSAL 12, TGOV1 7 (see Drafted values)' }]))
+    renderSection()
+    await screen.findByTestId('model-assignment-expert')
+    expect(screen.getByTestId('model-assignment-row-GEN1_ST').textContent).toMatch(
+      /GENSAL TGOV1 SEXSAssumed valuesThe steam turbine of GEN1, a machine of its own\. It follows GEN1 with a delay, on an assumed machine model\. Assumed values in GENSAL \(12\) and TGOV1 \(7\)\. The README lists each one\.$/)
+    expect(document.body.textContent).not.toContain('cannot word yet')
+  })
   it('Expert lists every unit in words, an unknown status or note through one fallback', async () => {
     api.psse.mockResolvedValue(withRows(ROWS))
     renderSection()

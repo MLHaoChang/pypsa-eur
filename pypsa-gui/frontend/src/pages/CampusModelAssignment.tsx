@@ -48,6 +48,11 @@ function list(items: string[]): string {
  *  `null` for a note that only repeats the row's status. */
 export function noteWords(note: string): string | null {
   if (note === '' || note === 'every value sourced' || note === 'no dynamic record') return null
+  const steam = /^steam turbine of combined-cycle (\S+); GENSAL for a round-rotor GENROU \(assumed\); (.+)$/.exec(note)
+  if (steam) {
+    const rest = noteWords(steam[2])
+    return `The steam turbine of ${steam[1]}, a machine of its own. It follows ${steam[1]} with a delay, on an assumed machine model.${rest ? ` ${rest}` : ''}`
+  }
   if (note.startsWith('infinite bus')) return 'The grid is an infinite source until the island trip.'
   const assumed = /^typical or assumed values: (.+) \(see Drafted values\)$/.exec(note)
   if (assumed) {
