@@ -8,35 +8,97 @@ import json
 
 from services.reports import assemble, chapters as C, evidence as E
 
-KW = dict(study_report=None, eh_report=None, worksheet=None, template_ledger={"ledger": []})
+KW = dict(
+    study_report=None, eh_report=None, worksheet=None, template_ledger={"ledger": []}
+)
 
 ROWS = [
-    {"key": "ledger:item:PUE", "stage": "inputs", "label": "PUE at design", "shown": "1.3",
-     "provenance": "assumed", "status": None, "moves_result": True, "source": "template value",
-     "fix": None, "stale": False, "unreadable": False, "conflicts_with": []},
-    {"key": "ledger:item:Tariff", "stage": "inputs", "label": "Tariff", "shown": "80 EUR/MWh",
-     "provenance": "user", "status": None, "moves_result": False, "source": None,
-     "fix": None, "stale": False, "unreadable": False, "conflicts_with": []},
-    {"key": "unreadable:ledger", "stage": "inputs", "label": "Ledger", "shown": "",
-     "provenance": "assumed", "moves_result": None, "source": "bad", "fix": None, "unreadable": True},
+    {
+        "key": "ledger:item:PUE",
+        "stage": "inputs",
+        "label": "PUE at design",
+        "shown": "1.3",
+        "provenance": "assumed",
+        "status": None,
+        "moves_result": True,
+        "source": "template value",
+        "fix": None,
+        "stale": False,
+        "unreadable": False,
+        "conflicts_with": [],
+    },
+    {
+        "key": "ledger:item:Tariff",
+        "stage": "inputs",
+        "label": "Tariff",
+        "shown": "80 EUR/MWh",
+        "provenance": "user",
+        "status": None,
+        "moves_result": False,
+        "source": None,
+        "fix": None,
+        "stale": False,
+        "unreadable": False,
+        "conflicts_with": [],
+    },
+    {
+        "key": "unreadable:ledger",
+        "stage": "inputs",
+        "label": "Ledger",
+        "shown": "",
+        "provenance": "assumed",
+        "moves_result": None,
+        "source": "bad",
+        "fix": None,
+        "unreadable": True,
+    },
 ]
 VIEW = {
-    "state": "current", "soc_band": [0.1, 0.9], "soc_source": "assumed", "ramp_as_run": 5.0,
-    "windows": [{"index": 0}, {"index": 1}], "schedule_note": "Hours without a window carry no schedule.",
+    "state": "current",
+    "soc_band": [0.1, 0.9],
+    "soc_source": "assumed",
+    "ramp_as_run": 5.0,
+    "windows": [{"index": 0}, {"index": 1}],
+    "schedule_note": "Hours without a window carry no schedule.",
     "notes": ["Cycles are an upper estimate."],
     "requirements": [
-        {"id": "power_mw", "quantity": "Power", "value": 12.5, "unit": "MW", "source": "simulated",
-         "note": "largest |battery power| over the windows"},
-        {"id": "cycles", "quantity": "Equivalent cycles per year", "value": None, "unit": "1/a",
-         "source": "simulated", "note": "needs the year's active hours"}],
-    "reconciliation": [{"id": "power_mw", "floor": 10.0, "simulated": 12.5, "delta": 2.5, "used": 12.5,
-                        "unit": "MW", "status": "meets floor", "reason": "filter lag"}],
+        {
+            "id": "power_mw",
+            "quantity": "Power",
+            "value": 12.5,
+            "unit": "MW",
+            "source": "simulated",
+            "note": "largest |battery power| over the windows",
+        },
+        {
+            "id": "cycles",
+            "quantity": "Equivalent cycles per year",
+            "value": None,
+            "unit": "1/a",
+            "source": "simulated",
+            "note": "needs the year's active hours",
+        },
+    ],
+    "reconciliation": [
+        {
+            "id": "power_mw",
+            "floor": 10.0,
+            "simulated": 12.5,
+            "delta": 2.5,
+            "used": 12.5,
+            "unit": "MW",
+            "status": "meets floor",
+            "reason": "filter lag",
+        }
+    ],
 }
 
 
 def _doc(**src):
     ev = E.collect_evidence(**KW, **src)
-    return ev, assemble.evidence_only_document(ev, title="t", report_id="r", figure_pngs={})
+    return ev, assemble.evidence_only_document(
+        ev, title="t", report_id="r", figure_pngs={}
+    )
 
 
 def _sec(doc, sid):
@@ -53,18 +115,29 @@ def test_without_the_sources_there_are_no_chapters_and_the_hash_is_unchanged():
     base = E.evidence_hash(ev)
     with_all = E.collect_evidence(**KW, study_assumptions={"rows": ROWS}, dc_load=VIEW)
     assert E.evidence_hash(with_all) == base
-    assert E.evidence_hash(E.collect_evidence(**KW, study_assumptions={}, dc_load={})) == base
+    assert (
+        E.evidence_hash(E.collect_evidence(**KW, study_assumptions={}, dc_load={}))
+        == base
+    )
 
 
 def test_missing_sources_say_not_established():
-    _, doc = _doc(study_assumptions={}, dc_load={"state": "none", "message": "Generate it first."})
+    _, doc = _doc(
+        study_assumptions={}, dc_load={"state": "none", "message": "Generate it first."}
+    )
     for sid in (C.STUDY_INPUTS, C.STUDY_LOAD):
         assert _sec(doc, sid).status == "not_established"
     assert "Generate it first." in _text(_sec(doc, C.STUDY_LOAD))
 
 
 def test_a_stale_run_is_not_established_and_prints_no_figure():
-    _, doc = _doc(dc_load={"state": "stale", "message": "Out of date: run again.", "requirements": VIEW["requirements"]})
+    _, doc = _doc(
+        dc_load={
+            "state": "stale",
+            "message": "Out of date: run again.",
+            "requirements": VIEW["requirements"],
+        }
+    )
     sec = _sec(doc, C.STUDY_LOAD)
     assert sec.status == "not_established" and "12.5" not in _text(sec)
 
@@ -73,7 +146,14 @@ def test_inputs_rows_are_the_routes_rows_in_order():
     ev, doc = _doc(study_assumptions={"rows": ROWS})
     t = ev.tables[C.STUDY_INPUTS]
     assert [r[1] for r in t.rows] == ["PUE at design", "Tariff", "Ledger"]
-    assert t.rows[0] == ["inputs", "PUE at design", "1.3", "Assumed", "Moves the result", "template value"]
+    assert t.rows[0] == [
+        "inputs",
+        "PUE at design",
+        "1.3",
+        "Assumed",
+        "Moves the result",
+        "template value",
+    ]
     assert t.rows[1][3:] == ["Entered", "Does not move the result", "not established"]
     assert t.rows[2][2] == "Not readable"
     assert "could not be read" in _text(_sec(doc, C.STUDY_INPUTS))
@@ -93,7 +173,10 @@ def test_load_requirements_are_printed_as_stored():
     assert rows[2][0] == "power_mw: closed-form floor" and rows[2][1] == "10.00 MW"
     assert "meets floor. filter lag" in rows[2][3]
     text = _text(_sec(doc, C.STUDY_LOAD))
-    assert "Cycles are an upper estimate." in text and "Run over 2 stored load windows" in text
+    assert (
+        "Cycles are an upper estimate." in text
+        and "Run over 2 stored load windows" in text
+    )
 
 
 def test_the_bess_sizing_line_says_not_established_with_no_stub_table():
@@ -108,8 +191,12 @@ def test_the_chapters_sit_between_method_and_limitations():
     chain = {"started": False, "problems": [], "stages": R.evaluate({}, [])}
     _, doc = _doc(study_chain=chain, study_assumptions={"rows": ROWS}, dc_load=VIEW)
     ids = [s.section_id for s in doc.sections]
-    assert ids.index(C.STUDY_METHOD) < ids.index(C.STUDY_INPUTS) < ids.index(C.STUDY_LOAD) \
+    assert (
+        ids.index(C.STUDY_METHOD)
+        < ids.index(C.STUDY_INPUTS)
+        < ids.index(C.STUDY_LOAD)
         < ids.index(C.STUDY_LIMITATIONS)
+    )
 
 
 def test_the_chapters_are_display_only():
@@ -125,29 +212,38 @@ def _canon(v):
     return json.dumps(v, sort_keys=True, separators=(",", ":"))
 
 
-def test_the_inputs_payload_equals_the_routes_payload(client, api_project, project_storage_dir):
+def test_the_inputs_payload_equals_the_routes_payload(
+    client, api_project, project_storage_dir
+):
     from routers import study_chain as router
     from services import study_chain
 
     name = api_project("inputs_parity")
     d = project_storage_dir(name)
-    (d / "eh_template.json").write_text(json.dumps({"ledger": [{"item": "PUE", "value": 1.3}]}))
+    (d / "eh_template.json").write_text(
+        json.dumps({"ledger": [{"item": "PUE", "value": 1.3}]})
+    )
     study_chain.record_stage(d, "inputs", ledger_keys=["item:PUE"])
     served = client.get(f"/api/projects/{name}/study-chain/assumptions").json()
     assert served["rows"], "the fixture must give the route something to serve"
     ev = E.collect_evidence(**KW, study_assumptions=served)
     assert _canon(ev.sections[C.STUDY_INPUTS].payload) == _canon(served)
     assert len(ev.tables[C.STUDY_INPUTS].rows) == len(served["rows"])
-    assert [r[1] for r in ev.tables[C.STUDY_INPUTS].rows] == [r["label"] for r in served["rows"]]
+    assert [r[1] for r in ev.tables[C.STUDY_INPUTS].rows] == [
+        r["label"] for r in served["rows"]
+    ]
     assert router.assumptions_payload  # the route and the report read one function
 
 
-def test_the_report_route_carries_both_chapters(client, api_project, project_storage_dir):
+def test_the_report_route_carries_both_chapters(
+    client, api_project, project_storage_dir
+):
     from tests.test_report_chapters import _post
 
     name = api_project("inputs_route")
     (project_storage_dir(name) / "eh_template.json").write_text(
-        json.dumps({"ledger": [{"item": "PUE", "value": 1}]}))
+        json.dumps({"ledger": [{"item": "PUE", "value": 1}]})
+    )
     by_id = {s["section_id"]: s for s in _post(client, name)["document"]["sections"]}
     assert by_id[C.STUDY_INPUTS]["status"] == "ok"
     assert by_id[C.STUDY_LOAD]["status"] == "not_established"
@@ -156,7 +252,13 @@ def test_the_report_route_carries_both_chapters(client, api_project, project_sto
 def test_a_source_that_is_not_the_expected_object_reads_not_established_and_never_raises():
     for bad in ([], "rows", 3, {"rows": "x"}, {"rows": None}):
         assert C.study_inputs_payload(bad) is None
-    for bad in ([], "current", 3, {"state": "current"}, {"state": "current", "requirements": "x"}):
+    for bad in (
+        [],
+        "current",
+        3,
+        {"state": "current"},
+        {"state": "current", "requirements": "x"},
+    ):
         assert C.study_load_payload(bad) is None
     assert C.study_load_reason([]) == C.NO_STUDY_LOAD
     assert C.study_load_reason({"state": "none"}) == C.NO_STUDY_LOAD
@@ -166,13 +268,20 @@ def test_a_run_with_no_schedule_note_prints_none_instead_of_the_word_none():
     view = {**VIEW, "schedule_note": None}
     lines = C.study_load_disclosures(C.study_load_payload(view))
     assert "None" not in " ".join(lines) and any("Run over 2" in x for x in lines)
-    assert any("Hours without a window" in x for x in C.study_load_disclosures(C.study_load_payload(VIEW)))
+    assert any(
+        "Hours without a window" in x
+        for x in C.study_load_disclosures(C.study_load_payload(VIEW))
+    )
 
 
 def test_a_current_run_stored_without_windows_reconciliation_or_notes_still_reports():
     lean = {"state": "current", "requirements": VIEW["requirements"]}
     payload = C.study_load_payload(lean)
-    assert payload["windows"] == 0 and payload["reconciliation"] == [] and payload["notes"] == []
+    assert (
+        payload["windows"] == 0
+        and payload["reconciliation"] == []
+        and payload["notes"] == []
+    )
     ev = E.collect_evidence(**KW, dc_load=lean)
     assert ev.sections[C.STUDY_LOAD].status == "ok"
     assert len(ev.tables[C.STUDY_LOAD].rows) == 2
@@ -180,13 +289,16 @@ def test_a_current_run_stored_without_windows_reconciliation_or_notes_still_repo
 
 def test_the_inputs_chapter_states_its_basis_for_a_listed_row():
     assert C.study_inputs_disclosures({"rows": ROWS[:2]}) == [
-        "Rows are as the study chain's assumptions summary lists them when this report was made."]
+        "Rows are as the study chain's assumptions summary lists them when this report was made."
+    ]
 
 
 def _project(tmp_path, name="p"):
     from types import SimpleNamespace
 
-    return SimpleNamespace(name=name, directory=str(tmp_path), registry_key=name, org_id=None, uuid="u")
+    return SimpleNamespace(
+        name=name, directory=str(tmp_path), registry_key=name, org_id=None, uuid="u"
+    )
 
 
 def test_the_load_run_is_read_only_for_the_open_project(tmp_path, monkeypatch):
@@ -197,20 +309,35 @@ def test_the_load_run_is_read_only_for_the_open_project(tmp_path, monkeypatch):
     from services.pypsa_service import PyPSAService
     from services.solver import load_smoothing_view as v
 
-    monkeypatch.setattr(study_chain_router, "assumptions_payload", lambda proj: {"rows": []})
+    monkeypatch.setattr(
+        study_chain_router, "assumptions_payload", lambda proj: {"rows": []}
+    )
     calls = []
     monkeypatch.setattr(grid_readiness, "connection_ramp", lambda row: 7.5)
-    monkeypatch.setattr(campus_electrical, "_quiet_read", lambda ctx, read: read("NET", "UTC"))
-    monkeypatch.setattr(v, "state_view", lambda d, n, ramp, timezone: calls.append((n, ramp, timezone))
-                        or {"state": "current", "requirements": []})
+    monkeypatch.setattr(
+        campus_electrical, "_quiet_read", lambda ctx, read: read("NET", "UTC")
+    )
+    monkeypatch.setattr(
+        v,
+        "state_view",
+        lambda d, n, ramp, timezone: (
+            calls.append((n, ramp, timezone))
+            or {"state": "current", "requirements": []}
+        ),
+    )
 
     def active(name, network):
-        monkeypatch.setattr(PyPSAService, "get_active_context",
-                            staticmethod(lambda: SimpleNamespace(loaded_project=name, network=network)))
+        monkeypatch.setattr(
+            PyPSAService,
+            "get_active_context",
+            staticmethod(lambda: SimpleNamespace(loaded_project=name, network=network)),
+        )
 
     active("p", "NET")
     got = reports._study_load_sources(_project(tmp_path), tmp_path)
-    assert got["dc_load"] == {"state": "current", "requirements": []} and calls == [("NET", 7.5, "UTC")]
+    assert got["dc_load"] == {"state": "current", "requirements": []} and calls == [
+        ("NET", 7.5, "UTC")
+    ]
     assert got["study_assumptions"] == {"rows": []}
     for name, network in (("other", "NET"), ("p", None)):
         active(name, network)
