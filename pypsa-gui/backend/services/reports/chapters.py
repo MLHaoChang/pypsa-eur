@@ -1054,6 +1054,6 @@ def study_load_disclosures(payload: dict) -> list[str]:
     if payload.get("schedule_note"):
         out.append(str(payload["schedule_note"]))
     out += payload["notes"]
-    if (payload.get('bess_sizing') is not None):
+    if payload.get("bess_sizing") is None:
         out.append(NO_BESS_SIZING)
     return out
