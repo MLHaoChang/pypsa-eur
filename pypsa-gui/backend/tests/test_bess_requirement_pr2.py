@@ -690,7 +690,7 @@ def test_a_sized_table_names_the_binding_stage_per_quantity_per_group(
 
 
 def test_a_quantity_raised_by_a_later_stage_names_that_stage():
-    from services.chat_dispatchers.bess_requirement import summary
+    from services.compare.bess_requirement_view import summary
 
     q = {
         "label": "Power",
@@ -710,7 +710,7 @@ def test_a_quantity_raised_by_a_later_stage_names_that_stage():
 
 
 def test_the_string_availability_line_carries_the_subsystem_caveat():
-    from services.chat_dispatchers.bess_requirement import summary
+    from services.compare.bess_requirement_view import summary
 
     a = {
         "label": "BESS string availability (subsystem)",
@@ -825,7 +825,7 @@ def test_the_summary_leads_with_what_makes_the_run_not_current(
 def test_the_forwarded_table_and_the_summary_are_capped(monkeypatch, table):
     import copy
 
-    from services.chat_dispatchers import bess_requirement as D
+    from services.compare import bess_requirement_view as D
 
     big = copy.deepcopy(table)
     big["groups"]["load_side"]["units"] = [f"u{i}" for i in range(D.UNITS_CAP + 5)]
@@ -1019,7 +1019,7 @@ def test_the_digest_moves_with_the_planning_horizon(tmp_path, monkeypatch):
 def test_caps_hold_exactly_at_the_cap_and_tolerate_absent_lists(table):
     import copy
 
-    from services.chat_dispatchers import bess_requirement as D
+    from services.compare import bess_requirement_view as D
 
     lines = D.summary(table, [f"lead {i}" for i in range(D.LINES_CAP - 8)])
     assert len(lines) == D.LINES_CAP and not lines[-1].startswith("…")
