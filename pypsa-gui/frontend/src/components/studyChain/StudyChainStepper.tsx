@@ -17,6 +17,7 @@ import { controlFindings } from '../../pages/hubDesign/ControlChapter'
 import { GFM_KEY } from '../../pages/CampusIslandGfmSection'
 import { ISLAND_REPORT_KEY } from '../../pages/CampusIslandSection'
 import { CONTROL_STRATEGY_KEY } from '../../pages/controlStrategyWords'
+import { STAGE_CARD_WORDS } from './stageCardWords'
 import { studyChainApi, studyAssumptionsKey, studyStagesApi, studyStagesKey, type AssumptionRow, type StageRow } from '../../api/studyChain'
 
 type Mode = 'guided' | 'expert'
@@ -243,6 +244,13 @@ export default function StudyChainStepper() {
                     ? useUIStore.getState().requestControlChapter(true)
                     : showResultsTab(view.tab, { from: mode === 'expert' ? 'Study chain' : 'Results' })}
                   className="text-link underline underline-offset-2">{view.label} ›</button>
+              )}
+              {mode === 'guided' && STAGE_CARD_WORDS[row.stage] && (
+                <span data-testid={`stage-${row.stage}-card`}
+                  className="basis-full ml-6 rounded border border-border bg-bg px-2 py-1 text-[11px]">
+                  <span className="block font-semibold" data-testid={`stage-${row.stage}-card-title`}>{STAGE_CARD_WORDS[row.stage].title}</span>
+                  <span className="block text-muted">{STAGE_CARD_WORDS[row.stage].sentence}</span>
+                </span>
               )}
             </li>
           )

@@ -3,7 +3,7 @@
 
 # 36 Guided stage cards and stepper
 
-Status: ready-for-agent
+Status: done
 Model: claude-sonnet-5-5
 Model tier: sonnet
 Review: UX

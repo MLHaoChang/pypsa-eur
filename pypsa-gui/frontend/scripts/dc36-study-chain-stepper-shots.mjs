@@ -59,7 +59,7 @@ createRoot(document.getElementById('root')!).render(
   await server.listen()
   browser = await chromium.launch({ headless: true, args: ['--no-sandbox'] })
   for (const state of STATES) for (const mode of ['guided', 'expert']) for (const theme of ['light', 'dark']) {
-    const page = await browser.newPage({ viewport: { width: 600, height: 420 }, deviceScaleFactor: 2 })
+    const page = await browser.newPage({ viewport: { width: 600, height: 800 }, deviceScaleFactor: 2 })
     page.on('pageerror', e => { pageErrors.push(e.message) })
     await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/${entry}.html?theme=${theme}&state=${state}&mode=${mode}`)
     await page.getByTestId('study-chain-stepper').waitFor()

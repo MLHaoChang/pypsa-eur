@@ -5,6 +5,7 @@ import StudyChainStepper, { assumedCounts, nextStage, becauseWords, failedWords,
 import * as nav from '../../layout/flowNavigation'
 import { studyChainApi, studyStagesApi, type AssumptionRow, type StageRow, type StageStatus, type StudyChainStages } from '../../api/studyChain'
 import { useUIStore } from '../../store/uiStore'
+import { STAGE_CARD_WORDS } from './stageCardWords'
 import { campusApi } from '../../api/campusElectrical'
 import { simulationApi, resultsApi } from '../../api/simulation'
 
@@ -244,5 +245,28 @@ describe('StudyChainStepper next, openers and assumed chips (DC 36)', () => {
     expect((await screen.findByTestId('stage-load-assumed')).textContent).toBe('Assumed · 2')
     expect(screen.queryByTestId('stage-ram-assumed')).toBeNull()
     expect(screen.getByTestId('study-chain-assumed-key').textContent).toContain('rests on an assumed input')
+  })
+})
+
+describe('Guided stage cards (DC 36 PR2)', () => {
+  const CARDS = ['time_base', 'ram', 'dispatch', 'dynamics']
+  it('shows a plain card for the four stages in Guided, beside the record\'s own status word', async () => {
+    mount(chain({ ram: 'done', dynamics: 'skipped' }))
+    await screen.findByTestId('study-chain-stepper')
+    for (const st of CARDS) expect(screen.getByTestId(`stage-${st}-card-title`).textContent).toBe(STAGE_CARD_WORDS[st].title)
+    expect(screen.getByTestId('stage-time_base-card-title').textContent).toBe('How the year is represented')
+    expect(screen.getByTestId('stage-dynamics').textContent).toContain('Skipped')
+    expect(screen.queryByTestId('stage-load-card')).toBeNull()
+  })
+  it('shows no card in Expert', async () => {
+    mount(chain({}), 'expert')
+    await screen.findByTestId('study-chain-stepper')
+    for (const st of CARDS) expect(screen.queryByTestId(`stage-${st}-card`)).toBeNull()
+  })
+  it('keeps the Assumed chip off a card whose only assumed row is a check:* row', async () => {
+    mount(chain({ ram: 'done' }), 'guided', true, true, true,
+      [{ key: 'check:pq', stage: 'ram', provenance: 'assumed' } as AssumptionRow])
+    await screen.findByTestId('stage-ram-card')
+    expect(screen.queryByTestId('stage-ram-assumed')).toBeNull()
   })
 })
