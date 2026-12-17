@@ -154,7 +154,7 @@ export default function MaintenanceSection() {
     body = (
       <>
         <p className="mb-1 text-[10.5px] text-muted">
-          Planned outages of one element for whole days. They are stored with the project; the study records name them but do not model them yet.
+          Planned outages of one element for whole days. They are stored with the project. The study records name them but do not model them yet.
         </p>
         {!d.saved && <p className="mb-1 text-[10.5px]" data-testid="mw-not-saved">Save the project to keep maintenance windows.</p>}
         {drafts.length > 0 && (
@@ -198,7 +198,7 @@ export default function MaintenanceSection() {
               raw: { component: eligible[0].name, start_h: 0, end_h: 24 } }])}>
             Add window
           </button>
-          <span className="text-[10px] text-muted">{MW_MAX_WORDS(d.max_windows)} Up to {d.max_per_component} per element. Dates are of a 365-day year; 29 February reads as 28 February.</span>
+          <span className="text-[10px] text-muted">{MW_MAX_WORDS(d.max_windows)} Up to {d.max_per_component} per element. Dates are of a 365-day year. 29 February reads as 28 February.</span>
         </div>
         {[...whys].map(([why, names]) => (
           <p key={why} className="mt-1 text-[10px] text-muted" data-testid="mw-cannot">
