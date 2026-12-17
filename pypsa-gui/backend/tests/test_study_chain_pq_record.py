@@ -489,3 +489,16 @@ def test_the_check_runs_again_under_the_metadata_lock_without_deadlock(project):
     PR.write(project, PR.build_record(out), guard=guard)
     assert seen == [out["fingerprint"]]
     assert PR.read(project)[0]["inputs"]["check"] == out["fingerprint"]
+
+
+def test_a_metadata_file_that_cannot_be_read_is_a_problem_never_no_record(project):
+    (project / "metadata.json").write_text("{not json")
+    got = PR.read(project)
+    assert got[0] is None and got[1] and got[1] != PR.SHAPE_PROBLEM
+
+
+def test_validate_refuses_a_fix_that_is_a_list(project):
+    rec = PR.build_record(P.checked(project, _dc_network(), None)[0])
+    bad = dict(rec, assumptions=[dict(rec["assumptions"][0], fix=["loads"])])
+    with pytest.raises(PR.CheckRecordError):
+        PR.validate(bad)

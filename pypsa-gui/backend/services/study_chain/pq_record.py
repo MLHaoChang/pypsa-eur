@@ -85,7 +85,7 @@ def _fix(target: Mapping) -> dict:
     ``section``, ``component``, ``entity``, ``field``)."""
     return {
         "card": CHECK,
-        **{k: target.get(k) or "" for k in ("section", "component", "entity", "field")},
+        **{k: target[k] for k in ("section", "component", "entity", "field")},
     }
 
 
