@@ -60,10 +60,20 @@ as the machine and converter records::
     I 'SEXS'   ID  TA/TB TB K TE EMIN EMAX /                            6 CONs
     I 'GENCLS' ID  H D /                                                2 CONs (H = 0: an infinite bus)
 
+A gas-fired campus (DC 48) adds three pinned layouts, from public parser
+tables like the WECC set below::
+
+    I 'GGOV1'  ID  Rselect Flag  R Tpelec ... Rup Rdown /               2 ICONs, 33 CONs
+    I 'ESST4B' ID  TR KPR KIR ... KC XL THETAP /                        17 CONs
+    I 'IEEEST' ID  MODE BUSR  A1 ... A6 T1 ... T6 KS LSMAX LSMIN VCU VCL / 2 ICONs, 17 CONs
+
 The WECC grid-forming records (REGFM_A1, REGFM_B1) are NOT written here:
-their PSS/E CON order is not verified, and a record in a guessed order is a
-plausible wrong converter. ``handoff/campus_bundle`` carries their
-parameters by name instead (owner decision, I8).
+their public specification gives the parameters but not the PSS/E ICON/CON
+order, and a record in a guessed order is a plausible wrong converter.
+``handoff/campus_bundle`` carries their parameters by name instead (owner
+decision, I8). They, the DC load's composite model and the exciter and
+stabiliser variants no public table pins are refused by name
+(``NO_PUBLIC_LAYOUT``).
 
 **The rest of the WECC set** (GC-04 PR3), from ``unit_params.wecc_params``:
 

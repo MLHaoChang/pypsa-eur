@@ -1,0 +1,2 @@
+# affected-tests 2026-12-17 08:54:33 2 files, 6 jobs
+tests/test_json_fragments.py  PASS  18p 0f  12s

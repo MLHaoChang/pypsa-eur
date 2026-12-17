@@ -35,6 +35,16 @@ its P_n to the inverter's S_n base; the rest are the WECC specifications'
 example values (PNNL-35110 for REGFM_A1, the UNIFI VSM specification for
 REGFM_B1).
 
+A genset's island block may name its models (DC 48): ``prime_mover``
+``gas_turbine`` or ``combined_cycle`` gives a ``GGOV1`` governor in place of
+DEGOV1 (a combined-cycle unit is its gas turbine only; the steam-cycle lag is
+not modelled), ``exciter: ESST4B`` the static exciter in place of SEXS, and
+``pss: true`` an ``IEEEST`` stabiliser. Their values come from
+``unit_params.CONTROL_SETS``, each with its source; the droop and rating are
+the campus's. ``model_assignment.csv`` and the README list every unit as
+modelled, placeholder, pending or missing (``model_assignment``); the DC load
+is a placeholder because its model is refused by name.
+
 **Omitted, and listed:** grid-following converters (REGCA1/REECA1 need the
 OEM's 45 parameters; none is invented), UPSs, STATCOMs, and gensets without
 island data.
