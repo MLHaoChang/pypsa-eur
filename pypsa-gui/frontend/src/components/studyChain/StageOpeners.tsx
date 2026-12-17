@@ -1,0 +1,44 @@
+// The openers on a stage: its input home, Power quality on Load, and the link to its result. One
+// definition for Guided's stepper rows and Expert's cards, so a stage has one entry point in both.
+import { openPowerQuality, openStageInputs, showResultsTab, STAGE_INPUT_HOME } from '../../layout/flowNavigation'
+import { useUIStore } from '../../store/uiStore'
+import type { StageRow } from '../../api/studyChain'
+import { CONTROL_CHAPTER, STAGE_VIEW, resultElsewhereWords, type Mode } from './stageChain'
+
+interface Props {
+  row: StageRow
+  next: string | null
+  mode: Mode
+  controlInScope: boolean
+  holds: (stage: string) => boolean | null
+}
+
+export default function StageOpeners({ row, next, mode, controlInScope, holds }: Props) {
+  const view = STAGE_VIEW[mode][row.stage]
+  return (
+    <>
+      {row.status === 'done' && view && holds(row.stage) === false && (
+        <span className="basis-full pl-6 text-[11px] text-muted" data-testid={`stage-${row.stage}-no-result`}>
+          {resultElsewhereWords(row.record?.ran_at)}
+        </span>
+      )}
+      {STAGE_INPUT_HOME[row.stage] && (
+        <button type="button" data-testid={`stage-${row.stage}-inputs`}
+          onClick={() => openStageInputs(row.stage)}
+          className="text-link underline underline-offset-2">
+          {row.stage === next ? `Next: ${STAGE_INPUT_HOME[row.stage].label}` : STAGE_INPUT_HOME[row.stage].label} ›</button>
+      )}
+      {row.stage === 'load' && (
+        <button type="button" data-testid="stage-load-pq" onClick={openPowerQuality}
+          className="text-link underline underline-offset-2">Power quality ›</button>
+      )}
+      {row.status === 'done' && view && holds(row.stage) === true && (view.tab !== CONTROL_CHAPTER || controlInScope) && (
+        <button type="button" data-testid={`stage-${row.stage}-link`}
+          onClick={() => view.tab === CONTROL_CHAPTER
+            ? useUIStore.getState().requestControlChapter(true)
+            : showResultsTab(view.tab, { from: mode === 'expert' ? 'Study chain' : 'Results' })}
+          className="text-link underline underline-offset-2">{view.label} ›</button>
+      )}
+    </>
+  )
+}
