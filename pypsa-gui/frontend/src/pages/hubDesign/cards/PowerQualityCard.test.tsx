@@ -239,7 +239,7 @@ describe('46c: the check record and the gap links', () => {
     api.get.mockResolvedValue({ ...CHECK, record_state: 'stale' })
     mount(<PowerQualityBlock />)
     expect((await screen.findByTestId('pq-record-status')).textContent)
-      .toBe('Out of date: the inputs changed after the check was recorded. Record the check again.')
+      .toBe('The inputs changed after the check was recorded. Record the check again.')
     cleanup()
     api.get.mockResolvedValue({ ...CHECK, record_state: 'current', recorded: true })
     mount(<PowerQualityBlock />)

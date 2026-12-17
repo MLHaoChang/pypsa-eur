@@ -139,7 +139,7 @@ export function pqRecordKey(state: PqRecordState): string {
 /** The one sentence beside a state that is not Recorded: its cause and the next action that exists (bl). */
 export const PQ_RECORD_NEXT: Record<Exclude<PqRecordState, 'current'>, string> = {
   none: 'Record the check to keep its verdict and missing inputs with the study.',
-  stale: 'Out of date: the inputs changed after the check was recorded. Record the check again.',
+  stale: 'The inputs changed after the check was recorded. Record the check again.',
   unknown: 'The record could not be compared with the current inputs. Record the check again.',
 }
 export const PQ_RECORD_ACTION = 'Record check'
