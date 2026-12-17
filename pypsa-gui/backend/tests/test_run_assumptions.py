@@ -572,7 +572,7 @@ def test_the_report_reads_the_runs_rows_or_says_not_recorded(
     monkeypatch.setattr(flow_service, "read_template", lambda d: {"id": "t"})
     monkeypatch.setattr(reports, "_current_eh_report", lambda: stored)
     out = reports._current_chapter_sources(
-        SimpleNamespace(directory=tmp_path, uuid="p1")
+        SimpleNamespace(directory=tmp_path, uuid="p1", name="p1", registry_key="p1")
     )
     assert out.get("run_assumptions") == want
 
@@ -838,7 +838,7 @@ def _growth_sources(monkeypatch, tmp_path, *, open_uuid, cfg, current=True):
         workflow_tools, "solve_freshness", lambda *a, **k: {"results_current": current}
     )
     return reports._current_chapter_sources(
-        SimpleNamespace(directory=tmp_path, uuid="p1")
+        SimpleNamespace(directory=tmp_path, uuid="p1", name="p1", registry_key="p1")
     )
 
 
