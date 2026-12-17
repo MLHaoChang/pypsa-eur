@@ -155,7 +155,7 @@ export default function MaintenanceSection() {
     body = (
       <>
         <p className="mb-1 text-[10.5px] text-muted">
-          Planned outages of one element for whole days, stored with the project. The FMECA and the Monte Carlo read them, so saving a window changes their results (such as LOLE and EUE) and earlier runs read stale. Other study records only name the windows.
+          Planned outages of one element for whole days, stored with the project. The FMECA and the Monte Carlo read them, so saving a window changes their results (such as LOLE and EUE), and earlier runs become out of date. Other study records only name the windows.
         </p>
         {!d.saved && <p className="mb-1 text-[10.5px]" data-testid="mw-not-saved">Save the project to keep maintenance windows.</p>}
         {drafts.length > 0 && (
