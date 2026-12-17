@@ -2137,6 +2137,12 @@ def _poc_sk_mva(n) -> float | None:
     return min(v for v, _ in vals) if vals else None
 
 
+#: Public readers of the governing PoC, for the power-quality check (DC 46b), so
+#: the check and the scorecard read the same S_k'' and voltage.
+poc_sk_mva = _poc_sk_mva
+poc_vn_kv = _poc_vn_kv
+
+
 def _governing_poc(n) -> tuple[str | None, int]:
     """The PoC bus whose S_k'' governs (the lowest), and how many PoCs there are. On a tie the first of the
     tied buses in `n.buses` index order governs (`min` keeps the first minimum); not the name order."""

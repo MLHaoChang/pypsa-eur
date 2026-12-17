@@ -70,6 +70,7 @@ import { useIsDcProject } from './useIsDcProject'
 import { DcCoolingPlantSection } from './hubDesign/cards/DcCoolingPlant'
 import { DcLoadSection } from './hubDesign/cards/DcLoadCard'
 import { LoadSmoothingSection } from './hubDesign/cards/LoadSmoothingCard'
+import { PowerQualitySection } from './hubDesign/cards/PowerQualityCard'
 import DcBackupSection from './DcBackupSection'
 import SwitchgearRatingTable from './SwitchgearRatingTable'
 import CampusLibrarySection from './CampusLibrarySection'
@@ -271,6 +272,7 @@ function CampusView({ name, part }: { name: string; part: CampusPart }) {
         <DcLoadSection />
         <DcCoolingPlantSection />
         <LoadSmoothingSection />
+        <PowerQualitySection />
       </>)}
       {part === 'study' && (<>
         {state.data.campus_yaml ? (
