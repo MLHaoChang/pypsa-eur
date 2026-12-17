@@ -1,7 +1,7 @@
 // DC chain 46b: "Power quality at the connection". Guided shows the verdict and the worst limit, Expert adds
 // the limit, emission and flicker tables; both read one query, so they agree (UX 52 conditions 1-7).
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { PowerQualityBlock, PowerQualitySection } from './PowerQualityCard'
 import {
@@ -10,12 +10,16 @@ import {
 } from '../powerQualityWords'
 import type { PowerQualityCheck } from '../../../api/studyChain'
 
-const api = vi.hoisted(() => ({ get: vi.fn() }))
+const api = vi.hoisted(() => ({ get: vi.fn(), record: vi.fn() }))
 vi.mock('../../../api/studyChain', async () => {
   const real = await vi.importActual<typeof import('../../../api/studyChain')>('../../../api/studyChain')
   return { ...real, powerQualityApi: api }
 })
-const ui = vi.hoisted(() => ({ currentProject: 'Site A' as string | null }))
+const nav = vi.hoisted(() => ({
+  openDrawerInExpert: vi.fn(), openFaultLevelEditor: vi.fn(), openFlowTargetInPlace: vi.fn(), openPocXr: vi.fn(),
+}))
+vi.mock('../../../layout/flowNavigation', () => nav)
+const ui = vi.hoisted(() => ({ currentProject: 'Site A' as string | null, readOnly: false }))
 vi.mock('../../../store/uiStore', () => {
   const useUIStore = (sel: (s: typeof ui) => unknown) => sel(ui)
   useUIStore.getState = () => ui
@@ -34,6 +38,7 @@ const CHECK: PowerQualityCheck = {
   indicative: true,
   demo_units: 2,
   recorded: false,
+  record_state: 'none',
   fingerprint: 'f',
   worst: { id: 'tdd', label: 'Total demand distortion', value: 4.78, limit: 4, unit: '% of I_L', margin: -0.78 },
   rows: [row('thd', 'pass', 1, 3), row('tdd', 'fail', 4.78, 4, '% of I_L'), row('pst', 'unknown', 0.16, 0.8, 'Pst')],
@@ -52,7 +57,10 @@ function mount(node: React.ReactNode) {
 
 const refusal = (kind: string) => Object.assign(new Error(kind), { response: { data: { detail: { error_kind: kind } } } })
 
-beforeEach(() => { ui.currentProject = 'Site A'; api.get.mockReset() })
+beforeEach(() => {
+  ui.currentProject = 'Site A'; ui.readOnly = false; api.get.mockReset(); api.record.mockReset()
+  Object.values(nav).forEach(f => f.mockReset())
+})
 afterEach(cleanup)
 
 describe('PowerQualityBlock', () => {
@@ -209,5 +217,95 @@ describe('words', () => {
   it('worstLine puts the index name before a flicker figure', () => {
     expect(worstLine({ id: 'pst', label: 'Short-term flicker severity', value: 0.9, limit: 0.8, unit: 'Pst', margin: -0.1 }))
       .toBe('Short-term flicker severity Pst 0.9 · limit Pst 0.8 · margin -13 %')
+  })
+})
+
+describe('46c: the check record and the gap links', () => {
+  const FIX = { section: 'loads', panel: null, component: 'Load', entity: 'cooling', field: 'harmonic_spectrum' }
+  const SPECTRUM = { key: 'pq:spectrum:cooling_drives', label: 'Harmonic spectrum of cooling drives',
+    why: 'not supplied', fix: FIX }
+
+  it.each([['none', 'Not recorded'], ['current', 'Recorded'], ['stale', 'Out of date']] as const)(
+    'state %s reads the short word %s with the chip key, never "stale"', async (state, word) => {
+      api.get.mockResolvedValue({ ...CHECK, record_state: state, recorded: state === 'current' })
+      mount(<PowerQualityBlock />)
+      const chip = await screen.findByTestId('pq-record-state')
+      expect(chip.textContent?.trim()).toBe(word)
+      expect(screen.getByTestId('pq-record-key').textContent).toContain('Out of date: an input changed')
+      expect(screen.getByTestId('pq-record').textContent?.toLowerCase()).not.toContain('stale')
+    })
+
+  it('Out of date names its cause and the next action; Recorded says nothing more', async () => {
+    api.get.mockResolvedValue({ ...CHECK, record_state: 'stale' })
+    mount(<PowerQualityBlock />)
+    expect((await screen.findByTestId('pq-record-status')).textContent)
+      .toBe('The inputs changed after the check was recorded. Record the check again.')
+    cleanup()
+    api.get.mockResolvedValue({ ...CHECK, record_state: 'current', recorded: true })
+    mount(<PowerQualityBlock />)
+    expect((await screen.findByTestId('pq-record-status')).textContent).toBe('')
+  })
+
+  it('Record check records the project and shows the answer as the card reads it', async () => {
+    api.get.mockResolvedValue(CHECK)
+    api.record.mockResolvedValue({ ...CHECK, record_state: 'current', recorded: true })
+    mount(<PowerQualityBlock />)
+    fireEvent.click(await screen.findByTestId('pq-record-action'))
+    await waitFor(() => expect(api.record).toHaveBeenCalledWith('Site A'))
+    expect(await screen.findByText('Recorded')).toBeTruthy()
+  })
+
+  it('a viewer sees the button disabled with the reason beside it', async () => {
+    ui.readOnly = true
+    api.get.mockResolvedValue(CHECK)
+    mount(<PowerQualityBlock />)
+    expect((await screen.findByTestId('pq-record-action')).hasAttribute('disabled')).toBe(true)
+    expect(screen.getByTestId('pq-record-status').textContent).toContain('cannot be recorded')
+  })
+
+  it('a spectrum gap links to its Load field: in place in Guided, in the panel in Expert', async () => {
+    api.get.mockResolvedValue({ ...CHECK, data_gaps: [SPECTRUM] })
+    mount(<PowerQualityBlock />)
+    const link = await screen.findByTestId('pq-gap-link')
+    expect(link.textContent).toBe('Missing: Harmonic spectrum of cooling drives ›')
+    fireEvent.click(link)
+    expect(nav.openFlowTargetInPlace).toHaveBeenCalledWith(FIX)
+    cleanup()
+    mount(<PowerQualityBlock expert />)
+    fireEvent.click(await screen.findByTestId('pq-gap-link'))
+    expect(nav.openDrawerInExpert).toHaveBeenCalledWith(FIX)
+  })
+
+  it.each([
+    ['pq:sk_mva', 'openFaultLevelEditor'], ['pq:vn_kv', 'openFaultLevelEditor'], ['pq:xr', 'openPocXr'],
+  ] as const)('the %s gap links to its home in Connection or Project info', async (key, fn) => {
+    api.get.mockResolvedValue({ ...CHECK, data_gaps: [{ key, label: 'x', why: 'x' }] })
+    mount(<PowerQualityBlock />)
+    fireEvent.click(await screen.findByTestId('pq-gap-link'))
+    expect(nav[fn]).toHaveBeenCalledTimes(1)
+  })
+
+  it('Out of date is muted, never red; Not compared appears in the key only while it shows', async () => {
+    api.get.mockResolvedValue({ ...CHECK, record_state: 'stale' })
+    mount(<PowerQualityBlock />)
+    expect((await screen.findByTestId('pq-record-state')).getAttribute('data-verdict')).toBe('open')
+    expect(screen.getByTestId('pq-record-key').textContent).not.toContain('Not compared')
+    cleanup()
+    api.get.mockResolvedValue({ ...CHECK, record_state: 'unknown' })
+    mount(<PowerQualityBlock />)
+    expect((await screen.findByTestId('pq-record-key')).textContent).toContain('Not compared')
+  })
+
+  it('a gap with no home stays plain text, never a dead link', async () => {
+    api.get.mockResolvedValue({ ...CHECK, data_gaps: [gap(1), { ...SPECTRUM, fix: null }] })
+    mount(<PowerQualityBlock />)
+    await screen.findByTestId('pq-gaps')
+    expect(screen.queryByTestId('pq-gap-link')).toBeNull()
+  })
+
+  it('an unreadable stored spectrum reads its own reason', async () => {
+    const { gapReason } = await import('../powerQualityWords')
+    expect(gapReason({ key: 'pq:spectrum:ups_rectifiers', label: 'Emission input of UPS rectifiers',
+      why: 'x', unreadable: true })).toContain('cannot be read')
   })
 })

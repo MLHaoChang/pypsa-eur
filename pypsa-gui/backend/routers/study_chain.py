@@ -116,18 +116,8 @@ def get_assumptions(proj: AuthorizedProject = ProjectAccessDep) -> dict:
     }
 
 
-@router.get("/{name}/study-chain/power-quality")
-def get_power_quality(proj: AuthorizedProject = ProjectAccessDep) -> dict:
-    """The DC load's power-quality check at the point of connection (DC chain
-    46b, ``services.study_chain.pq_view``): pass, fail or incomplete per limit,
-    the worst judged limit, the emission table, the flicker intervals and the
-    data gaps. Read only: the network is read under its write epoch
-    (``campus_electrical._quiet_read``), never under a lock, and nothing is
-    written; the 06 windows are read back, never regenerated."""
-    from routers.campus_electrical import _quiet_read
-    from services.dc_cooling_plant import CoolingPlantUnreadable
-    from services.study_chain import pq_check, pq_view
-
+def _pq_ctx(proj: AuthorizedProject):
+    """The open project's context, or 409 ``project_not_open``."""
     ctx = study_chain._resident(proj.name, proj.registry_key)
     if ctx is None or getattr(ctx, "network", None) is None:
         raise HTTPException(
@@ -138,8 +128,33 @@ def get_power_quality(proj: AuthorizedProject = ProjectAccessDep) -> dict:
                 "field": None,
             },
         )
+    return ctx
+
+
+def _pq_refusals() -> tuple[type[Exception], ...]:
+    """The refusals pq_view.checked raises when its inputs no longer serve a
+    check; a lock timeout, a store error or a bug is none of them."""
+    from services.dc_cooling_plant import CoolingPlantUnreadable
+    from services.study_chain import pq_check, pq_view
+
+    return (
+        pq_view.NotADataCentre,
+        pq_view.SettingsUnreadable,
+        pq_view.BasisUnreadable,
+        CoolingPlantUnreadable,
+        pq_check.PqCheckError,
+    )
+
+
+def _pq_read(ctx, read):
+    """``read(network, timezone)`` under the write epoch, each refusal of the
+    check (``pq_view``) a 409 with its error kind."""
+    from routers.campus_electrical import _quiet_read
+    from services.dc_cooling_plant import CoolingPlantUnreadable
+    from services.study_chain import pq_check, pq_view
+
     try:
-        return _quiet_read(ctx, lambda n, tz: pq_view.build(proj.directory, n, tz))
+        return _quiet_read(ctx, read)
     except pq_view.NotADataCentre as err:
         detail = {"error_kind": "pq_not_dc", "message": str(err), "field": None}
     except pq_view.SettingsUnreadable as err:
@@ -163,6 +178,90 @@ def get_power_quality(proj: AuthorizedProject = ProjectAccessDep) -> dict:
     except pq_check.PqCheckError as err:
         detail = {"error_kind": "pq_check_refused", "message": str(err), "field": None}
     raise HTTPException(409, detail)
+
+
+@router.get("/{name}/study-chain/power-quality")
+def get_power_quality(proj: AuthorizedProject = ProjectAccessDep) -> dict:
+    """The DC load's power-quality check at the point of connection (DC chain
+    46b, ``services.study_chain.pq_view``): pass, fail or incomplete per limit,
+    the worst judged limit, the emission table, the flicker intervals, the
+    data gaps and the check record's state (46c). Read only: the network is
+    read under its write epoch (``campus_electrical._quiet_read``), never
+    under a lock, and nothing is written; the 06 windows are read back, never
+    regenerated."""
+    from services.study_chain import pq_view
+
+    ctx = _pq_ctx(proj)
+    return _pq_read(ctx, lambda n, tz: pq_view.build(proj.directory, n, tz))
+
+
+#: The 409 of a record whose inputs moved while the check ran.
+PQ_INPUTS_MOVED = {
+    "error_kind": "pq_inputs_moved",
+    "message": "The project changed while the check ran. Record the check again.",
+    "field": None,
+}
+#: The 409 of a study-chain store that cannot be read (fixed words: the
+#: store's own problem text is never sent).
+PQ_STORE_UNREADABLE = {
+    "error_kind": "pq_record_store_unreadable",
+    "message": "The study chain's stored records cannot be read, so the check was not recorded.",
+    "field": None,
+}
+
+
+@router.post("/{name}/study-chain/power-quality/record")
+def record_power_quality(
+    proj: AuthorizedProject = ProjectAccessDep,
+    db: DBSession = Depends(get_db),
+    user: User | None = Depends(optional_user),
+) -> dict:
+    """Record the power-quality check (DC chain 46c, ``pq_record``): a check
+    record beside the stage records, never a stage. The check runs under the
+    network's write epoch with no lock held. Only the record write takes the
+    metadata lock, and under it the check's fingerprint is computed again
+    from every input (network, basis, spec, settings, 06 windows): one that
+    moved, or a network write in flight, is refused (409 ``pq_inputs_moved``),
+    so a record never pins inputs it did not judge. Answers the view as GET
+    reads it. Residual: a REST edit that lands wholly inside the recompute and
+    before its revision bump (``study_chain._quiet``)."""
+    from routers.scenario_bundle import _base_row, _write_gate
+    from services import harness_locks, project_meta
+    from services.profile_gen.apply import commercial_timezone
+    from services.study_chain import pq_record, pq_view
+
+    _write_gate(db, _base_row(db, proj), user)
+    if harness_locks.refuses(proj.uuid):
+        raise HTTPException(409, harness_locks.detail())
+    ctx = _pq_ctx(proj)
+    out, windows_state = _pq_read(
+        ctx, lambda n, tz: pq_view.checked(proj.directory, n, tz)
+    )
+
+    def guard(_stored):
+        epoch = study_chain._quiet(ctx)
+        try:
+            again = pq_view.checked(
+                proj.directory, ctx.network, commercial_timezone(ctx)
+            )[0]
+        except _pq_refusals() as exc:  # the check now refuses: its inputs moved
+            raise pq_record.InputsMoved("the check no longer runs") from exc
+        if (
+            epoch is None
+            or study_chain._quiet(ctx) != epoch
+            or again["fingerprint"] != out["fingerprint"]
+        ):
+            raise pq_record.InputsMoved("the inputs moved")
+
+    try:
+        pq_record.write(proj.directory, pq_record.build_record(out), guard=guard)
+    except pq_record.InputsMoved as exc:
+        raise HTTPException(409, PQ_INPUTS_MOVED) from exc
+    except study_chain.StudyChainStoreError as exc:
+        raise HTTPException(409, PQ_STORE_UNREADABLE) from exc
+    except TimeoutError as exc:
+        raise HTTPException(409, project_meta.busy_detail()) from exc
+    return pq_view.live(out, windows_state, pq_record.CURRENT)
 
 
 _XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"

@@ -314,6 +314,33 @@ def _record_rows(chain: Mapping | None) -> list[dict]:
     return out
 
 
+def _check_rows(pq_check: tuple | None) -> list[dict]:
+    """The gaps the recorded power-quality check carries (DC chain 46c,
+    ``pq_record``), under the load stage for display only, each with the
+    field that supplies it where the check named one. The record is compared
+    with the live check only by the power-quality card (it needs the open
+    network), so here its ``moves_result`` stays unknown and the row reads
+    stale: over-reporting staleness, never under (GK A P6)."""
+    record, problem = pq_check or (None, None)
+    if problem:
+        return [_unreadable("power-quality check record", "load", problem)]
+    return [
+        {
+            "key": f"check:{a['key']}",
+            "stage": "load",
+            "label": _sentence(str(a["item"])),
+            "shown": "",
+            "provenance": a["provenance"],
+            **_moves(None),
+            "stale": True,
+            "source": a.get("source"),
+            "fix": a.get("fix"),
+        }
+        for a in (record or {}).get("assumptions", [])
+        if a.get("provenance") == _GAP
+    ]
+
+
 def _conflicts(rows: list[dict]) -> None:
     """Rows of different sources that name the same input (the same label)
     with different values are each flagged with the other keys. Never merged."""
@@ -338,12 +365,13 @@ def merge_rows(
     chain: Mapping | None = None,
     links: frozenset[str] = frozenset(),
     dc_problem: str | None = None,
+    pq_check: tuple | None = None,
 ) -> list[dict]:
     """Every assumption, one row each, moving rows first, then unknown, then
     not moving; within an impact the chain's stage order, then the label.
 
     Merge rule: a row's key starts with its source (``ledger:``, ``dc_assumed:``,
-    ``load_profile:``, ``run:``, ``record:``), so two sources never overwrite
+    ``load_profile:``, ``run:``, ``record:``, ``check:``), so two sources never overwrite
     each other; inside one source a later duplicate key wins (as
     ``record.ledger_index``). The same input named by two sources with
     different values keeps both rows, each flagged ``conflicts_with``.
@@ -362,6 +390,7 @@ def merge_rows(
         if run_problem
         else _run_rows(run_assumptions, links),
         _record_rows(chain),
+        _check_rows(pq_check),
     ]
     merged: dict[str, dict] = {}
     for rows in parts:
@@ -398,6 +427,7 @@ def project_rows(
     count as current."""
     from services import study_chain, template_marker
     from services.dc_assumed import with_assumed
+    from services.study_chain import pq_record
 
     ledger, ledger_problem = study_chain._ledger(project_dir)
     marker = {}
@@ -422,4 +452,5 @@ def project_rows(
         run_assumptions=run_rows,
         run_problem=run_problem,
         chain=study_chain.chain_state(project_dir, probe),
+        pq_check=pq_record.read(project_dir),
     )
