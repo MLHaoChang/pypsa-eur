@@ -23,7 +23,9 @@ def _net() -> pypsa.Network:
 
 
 def _put(client, patch):
-    row = next(r for r in client.get("/api/network/loads").json() if r["name"] == "it_load")
+    row = next(
+        r for r in client.get("/api/network/loads").json() if r["name"] == "it_load"
+    )
     return client.put("/api/network/loads/it_load", json={**row, **patch})
 
 

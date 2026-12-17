@@ -3,7 +3,8 @@
  * flicker emissions judged at the point of connection against the study basis (GET .../study-chain/power-quality).
  * Guided shows the verdict and the worst limit; Expert adds the limit table with margins and sources, the
  * emission table, the flicker intervals and the missing inputs. Both read the one query, so they always agree.
- * Read only: nothing here writes, and an out-of-date load profile is pointed at Load smoothing, never regenerated.
+ * The one write is "Record check" (46c), which records the check beside the stage records; an out-of-date load
+ * profile is pointed at Load smoothing, never regenerated.
  */
 import { useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'

@@ -475,7 +475,9 @@ def test_a_topology_on_the_network_load_replaces_the_assumed_one(project):
     assert "network Load it_load" in ups["source"]
 
 
-@pytest.mark.parametrize("bad", ["5 20", "1: 3", "5: -1", "5: 3, 5: 4"])
+@pytest.mark.parametrize(
+    "bad", ["5 20", "1: 3", "5: -1", "5: 3, 5: 4", "5: nan", "5: inf", "5.5: 3"]
+)
 def test_a_malformed_network_spectrum_is_a_gap_never_the_demo_shape(project, bad):
     out = P.build(project, _dc_network(it=bad), None)
     ups = _emission(out, "ups_rectifiers")
@@ -514,9 +516,12 @@ def test_a_spectrum_gap_names_the_load_field_that_supplies_it(project):
         "field": "harmonic_spectrum",
     }
     bad = P.build(project, _dc_network(it="5 20"), None)
-    assert next(
-        g for g in bad["data_gaps"] if g["key"] == "pq:spectrum:ups_rectifiers"
-    )["fix"]["entity"] == "it_load"
+    assert (
+        next(g for g in bad["data_gaps"] if g["key"] == "pq:spectrum:ups_rectifiers")[
+            "fix"
+        ]["entity"]
+        == "it_load"
+    )
 
 
 def test_without_the_load_a_spectrum_gap_has_no_fix(project):
@@ -532,15 +537,25 @@ def test_without_the_load_a_spectrum_gap_has_no_fix(project):
     )
 
 
-
 def test_the_source_names_what_the_load_states(project):
-    spectrum = _emission(P.build(project, _dc_network(it="5: 3"), None), "ups_rectifiers")
-    assert spectrum["source"].startswith("harmonic spectrum from network Load it_load · ")
-    assert spectrum["harmonic_source"] == "active-front-end"  # the assumed topology stays
-    topo = _emission(P.build(project, _dc_network(it_source="12-pulse"), None), "ups_rectifiers")
-    assert topo["source"].startswith("harmonic source 12-pulse from network Load it_load · ")
+    spectrum = _emission(
+        P.build(project, _dc_network(it="5: 3"), None), "ups_rectifiers"
+    )
+    assert spectrum["source"].startswith(
+        "harmonic spectrum from network Load it_load · "
+    )
+    assert (
+        spectrum["harmonic_source"] == "active-front-end"
+    )  # the assumed topology stays
+    topo = _emission(
+        P.build(project, _dc_network(it_source="12-pulse"), None), "ups_rectifiers"
+    )
+    assert topo["source"].startswith(
+        "harmonic source 12-pulse from network Load it_load · "
+    )
     both = _emission(
-        P.build(project, _dc_network(it="5: 3", it_source="12-pulse"), None), "ups_rectifiers"
+        P.build(project, _dc_network(it="5: 3", it_source="12-pulse"), None),
+        "ups_rectifiers",
     )
     assert both["source"].startswith(
         "harmonic source 12-pulse and harmonic spectrum from network Load it_load · "
@@ -550,7 +565,9 @@ def test_the_source_names_what_the_load_states(project):
 def test_an_unreadable_gap_is_flagged_in_fixed_words(project):
     out = P.build(project, _dc_network(it="5: -1"), None)
     gap = next(g for g in out["data_gaps"] if g["key"] == "pq:spectrum:ups_rectifiers")
-    assert gap["unreadable"] is True and "-1" not in gap["why"] and "; " not in gap["why"]
+    assert (
+        gap["unreadable"] is True and "-1" not in gap["why"] and "; " not in gap["why"]
+    )
     ok = next(g for g in out["data_gaps"] if g["key"] == "pq:spectrum:cooling_drives")
     assert "unreadable" not in ok
 
@@ -558,7 +575,10 @@ def test_an_unreadable_gap_is_flagged_in_fixed_words(project):
 def test_loads_without_harmonic_columns_keep_the_template(project):
     n = _network()
     n.add("Load", ["it_load", "cooling"], bus="site")
-    assert P.build(project, n, None)["fingerprint"] == P.build(project, _network(), None)["fingerprint"]
+    assert (
+        P.build(project, n, None)["fingerprint"]
+        == P.build(project, _network(), None)["fingerprint"]
+    )
 
 
 def test_a_spectrum_column_on_other_loads_only_keeps_the_template(project):

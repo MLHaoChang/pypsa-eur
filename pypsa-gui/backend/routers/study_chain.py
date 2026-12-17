@@ -226,7 +226,9 @@ def record_power_quality(
     def guard(_stored):
         epoch = study_chain._quiet(ctx)
         try:
-            again = pq_view.checked(proj.directory, ctx.network, commercial_timezone(ctx))[0]
+            again = pq_view.checked(
+                proj.directory, ctx.network, commercial_timezone(ctx)
+            )[0]
         except Exception as exc:  # noqa: BLE001 - any refusal now means the inputs moved
             raise pq_record.InputsMoved("the check no longer runs") from exc
         if (

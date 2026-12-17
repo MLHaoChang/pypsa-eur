@@ -107,7 +107,10 @@ def validate(raw: Any) -> dict:
     for a in rows:
         _need(isinstance(a, Mapping), "an assumption must be an object")
         _need(a.get("provenance") in R.PROVENANCES, "an assumption needs a provenance")
-        _need(isinstance(a.get("moves_result"), bool), "moves_result must be true or false")
+        _need(
+            isinstance(a.get("moves_result"), bool),
+            "moves_result must be true or false",
+        )
         row = {
             "key": _text(a.get("key"), "assumption key"),
             "item": _text(a.get("item"), "assumption item"),
@@ -118,7 +121,8 @@ def validate(raw: Any) -> dict:
         if a.get("fix") is not None:
             fix = a["fix"]
             _need(
-                isinstance(fix, Mapping) and all(isinstance(v, str) for v in fix.values()),
+                isinstance(fix, Mapping)
+                and all(isinstance(v, str) for v in fix.values()),
                 "an assumption's fix must be an object of strings",
             )
             row["fix"] = dict(fix)
@@ -187,10 +191,14 @@ def write(
         _, _, problem = study_chain._parse(stored)
         if problem:
             raise study_chain.StudyChainStoreError(f"{problem}; not overwritten")
-        base = dict(stored) if stored is not None else {
-            "schema_version": R.SCHEMA_VERSION,
-            "records": {},
-        }
+        base = (
+            dict(stored)
+            if stored is not None
+            else {
+                "schema_version": R.SCHEMA_VERSION,
+                "records": {},
+            }
+        )
         checks = base.get(CHECKS_KEY, {})
         if not isinstance(checks, Mapping):
             raise study_chain.StudyChainStoreError(

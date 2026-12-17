@@ -128,10 +128,13 @@ export const PQ_RECORD_WORDS: Record<PqRecordState, string> = {
 }
 /** The chip key: what each state word means (review-ux line 53); "Not compared" only while it shows. */
 export function pqRecordKey(state: PqRecordState): string {
-  const words = ['Not recorded: no record of the check yet', 'Recorded: the record matches the current inputs',
-    'Out of date: an input changed after the check was recorded']
-  if (state === 'unknown') words.push('Not compared: the record could not be compared with the current inputs')
-  return words.join(' · ')
+  const meaning: Record<PqRecordState, string> = {
+    none: 'no record of the check yet', current: 'the record matches the current inputs',
+    stale: 'an input changed after the check was recorded',
+    unknown: 'the record could not be compared with the current inputs',
+  }
+  const shown: PqRecordState[] = state === 'unknown' ? ['none', 'current', 'stale', 'unknown'] : ['none', 'current', 'stale']
+  return shown.map((s) => `${PQ_RECORD_WORDS[s]}: ${meaning[s]}`).join(' · ')
 }
 /** The one sentence beside a state that is not Recorded: its cause and the next action that exists (bl). */
 export const PQ_RECORD_NEXT: Record<Exclude<PqRecordState, 'current'>, string> = {

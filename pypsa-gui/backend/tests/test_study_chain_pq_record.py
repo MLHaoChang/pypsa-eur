@@ -1,5 +1,6 @@
 # SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
 # SPDX-License-Identifier: MIT
+# ruff: noqa: F811 -- imported shared fixtures.
 """DC chain 46c: the power-quality check record. It is not a stage: it is
 stored beside the stage records, never pinned by one, and reads current only
 while the live check's fingerprint equals the one it pinned."""
@@ -87,7 +88,9 @@ def test_a_basis_write_keeps_the_check_record(project):
 
 def test_a_store_that_cannot_be_read_is_not_overwritten(project):
     out = P.checked(project, _network(), None)[0]
-    project_meta.update_key(project, study_chain.META_KEY, lambda _: {"schema_version": 99})
+    project_meta.update_key(
+        project, study_chain.META_KEY, lambda _: {"schema_version": 99}
+    )
     with pytest.raises(study_chain.StudyChainStoreError):
         PR.write(project, PR.build_record(out))
     assert _meta(project)[study_chain.META_KEY] == {"schema_version": 99}
@@ -131,7 +134,9 @@ def test_validate_refuses_a_record_of_the_wrong_shape(project, bad):
         PR.validate(raw)
 
 
-@pytest.mark.parametrize("drop", ["verdict", "inputs", "criteria_judged", "assumptions", "recorded_at"])
+@pytest.mark.parametrize(
+    "drop", ["verdict", "inputs", "criteria_judged", "assumptions", "recorded_at"]
+)
 def test_validate_refuses_a_record_missing_a_field(project, drop):
     rec = PR.build_record(P.checked(project, _network(), None)[0])
     with pytest.raises(PR.CheckRecordError):
@@ -225,9 +230,13 @@ def test_the_answer_keys_are_pinned(project):
 def test_the_recorded_gaps_join_the_projects_data_gaps(project):
     from services.study_chain import data_gaps
 
-    assert not [r for r in data_gaps.project_rows(project) if r["key"].startswith("check:pq")]
+    assert not [
+        r for r in data_gaps.project_rows(project) if r["key"].startswith("check:pq")
+    ]
     out = _recorded(project)
-    rows = [r for r in data_gaps.project_rows(project) if r["key"].startswith("check:pq")]
+    rows = [
+        r for r in data_gaps.project_rows(project) if r["key"].startswith("check:pq")
+    ]
     assert {r["key"] for r in rows} == {f"check:{g['key']}" for g in out["data_gaps"]}
     assert all(r["stage"] == "load" and r["provenance"] == "assumed" for r in rows)
     # the record's state is not compared here (no network): never counted as measured
@@ -311,13 +320,17 @@ def test_a_network_epoch_that_moved_before_the_write_is_409_and_nothing_stored(
     assert PR.read(writes[0]) == (None, None)
 
 
-def test_a_write_in_flight_at_the_guard_is_409(client, api_project, monkeypatch, canned):
+def test_a_write_in_flight_at_the_guard_is_409(
+    client, api_project, monkeypatch, canned
+):
     _, writes = canned
     _open(monkeypatch)
     epochs = iter([0, 0])
     monkeypatch.setattr(study_chain, "_quiet", lambda ctx: next(epochs, None))
     r = _post(client, api_project)
-    assert r.status_code == 409 and r.json()["detail"]["error_kind"] == "pq_inputs_moved"
+    assert (
+        r.status_code == 409 and r.json()["detail"]["error_kind"] == "pq_inputs_moved"
+    )
     assert PR.read(writes[0]) == (None, None)
 
 
@@ -361,7 +374,9 @@ def test_an_unreadable_store_is_409_in_fixed_words_and_kept(
     real = PR.write
 
     def store_breaks_first(d, rec, *, guard=None):
-        project_meta.update_key(d, study_chain.META_KEY, lambda _: {"schema_version": 99})
+        project_meta.update_key(
+            d, study_chain.META_KEY, lambda _: {"schema_version": 99}
+        )
         return real(d, rec, guard=guard)
 
     monkeypatch.setattr(PR, "write", store_breaks_first)
@@ -450,7 +465,11 @@ def test_write_refuses_a_record_of_the_wrong_shape(project):
 def test_merge_rows_without_a_check_record_has_no_check_rows():
     from services.study_chain import data_gaps
 
-    assert not [r for r in data_gaps.merge_rows() if r["key"].startswith(("check:", "unreadable:power"))]
+    assert not [
+        r
+        for r in data_gaps.merge_rows()
+        if r["key"].startswith(("check:", "unreadable:power"))
+    ]
 
 
 def test_a_recorded_spectrum_gap_keeps_its_load_field_in_the_data_gaps(project):
@@ -458,7 +477,8 @@ def test_a_recorded_spectrum_gap_keeps_its_load_field_in_the_data_gaps(project):
 
     _recorded(project, _dc_network())
     row = next(
-        r for r in data_gaps.project_rows(project)
+        r
+        for r in data_gaps.project_rows(project)
         if r["key"] == "check:pq:spectrum:cooling_drives"
     )
     assert row["fix"] == {
