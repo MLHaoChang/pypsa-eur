@@ -817,6 +817,19 @@ def test_e_mobility_lease_names_no_fuel_supply():
     assert _owners(r)["gas_supply"] == "site"
 
 
+def test_e_mobility_lease_names_no_network_branch():
+    """A lease names generators, storage and links only (`lp_bindings`); a
+    site-side Line stays with the site, off the lease."""
+    n = build_edge_15min()
+    n.add("Bus", "site2", carrier="AC", v_nom=20.0)
+    n.add("Line", "feeder", bus0="site", bus1="site2", x=0.1, r=0.01, s_nom=50.0)
+    commercial = _commercial()
+    assert ("Line", "feeder") in T._site(n, commercial).assets
+    r = T.build("e_mobility", n, commercial)
+    assert "feeder" not in r.draft_contracts[0]["asset_ids"]
+    assert _owners(r)["feeder"] == "site"
+
+
 def test_a_rebuild_keeps_the_host_s_connection_split_unless_a_stored_one_names_it():
     """GK B (K6b plan) #6: the template's connection split goes through
     `carry_splits` as the data centre's bill split does."""
