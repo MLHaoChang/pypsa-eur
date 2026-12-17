@@ -126,6 +126,8 @@ PUBLIC_ORDER = {
             "VCL",
         ),
     ),
+    # andes TGOV1 inputs and GridPACK tgov1.hpp split_line[3..9], all atof: no ICON.
+    "TGOV1": ((), ("R", "T1", "VMAX", "VMIN", "T2", "T3", "Dt")),
 }
 NEW = tuple(PUBLIC_ORDER)
 
@@ -293,7 +295,9 @@ def test_a_gas_turbine_or_combined_cycle_genset_gets_ggov1_with_its_droop_and_ra
 ):
     camp, b = _gas(tmp_path, prime_mover=mover)
     g = _record(b, "GGOV1")
-    assert g["r"] == 0.04 and g["trate"] == float(camp.units.at["GEN1", "p_mw"])
+    gt_share = 1.0 - UP.CC_ST_SHARE if mover == "combined_cycle" else 1.0
+    assert g["r"] == 0.04
+    assert g["trate"] == pytest.approx(float(camp.units.at["GEN1", "p_mw"]) * gt_share, abs=5e-6)
     assert g["kigov"] == 2.0
     assert (g["rselect"], g["fswitch"]) == (
         1,
@@ -307,7 +311,8 @@ def test_a_gas_turbine_or_combined_cycle_genset_gets_ggov1_with_its_droop_and_ra
     d = b.drafted[b.drafted["record"] == "GGOV1"].set_index("param")["source"]
     assert (
         d["r"].startswith("campus")
-        and d["trate"] == "campus P_n (MW)"
+        and d["trate"]
+        == ("campus P_n (MW)" if mover == "gas_turbine" else CB.GT_TRATE_SOURCE)
         and d["kpgov"] == UP.PLACEHOLDER
     )
 
@@ -711,7 +716,7 @@ def test_the_table_and_readme_list_the_same_placeholder_units(tmp_path):
     in_readme = {
         r[0].removeprefix("| ") for r in rows if len(r) == 5 and r[3] == "placeholder"
     }
-    assert in_readme == set(t.index[t["status"] == "placeholder"]) == {"PV1", "GEN1"}
+    assert in_readme == set(t.index[t["status"] == "placeholder"]) == {"PV1", "GEN1", "GEN1_ST"}
 
 
 def test_placeholder_reads_the_unit_params_tag_and_assumed():
@@ -816,3 +821,135 @@ def test_the_dc_load_sidecar_line_follows_the_load_rows(tmp_path):
             out, camp, "h18", grid_id, b.records, b.drafted, gfm, b.omitted, [], table
         )
         assert (line in out.read_text()) is present
+
+
+# --- the combined-cycle steam turbine (GK A D4) ------------------------------------
+#
+# Golden RAW and SEQ fixtures from master e5904fe2389fea9788ccdfe01837b40977d107c8,
+# where the RAW did not depend on the prime mover: a reciprocating, gas-turbine
+# or combined-cycle genset wrote the same bytes.
+
+#: The reference genset's line in the golden RAW (bus 3, 5 MW of 12.5 MVA in h18).
+_GEN1_RAW = "3,'1 ',     5.000,"
+
+
+def _sections(text, start):
+    """The RAW's lines, and the index of the first line starting with ``start``."""
+    lines = text.splitlines()
+    (i,) = [n for n, ln in enumerate(lines) if ln.startswith(start)]
+    return lines, i
+
+
+@pytest.mark.parametrize("mover", ["reciprocating", "gas_turbine"])
+def test_a_pack_without_a_combined_cycle_unit_keeps_masters_raw_and_seq(tmp_path, mover):
+    _, b = _gas(tmp_path, prime_mover=mover)
+    case = b.path.name
+    assert (b.path / f"{case}.raw").read_bytes() == (DATA / "campus_bundle.raw").read_bytes()
+    v35 = b.path / "psse_v35"
+    assert (v35 / f"{case}.raw").read_bytes() == (DATA / "campus_bundle_psse_v35.raw").read_bytes()
+    assert (v35 / f"{case}.seq").read_bytes() == (DATA / "campus_bundle_psse_v35.seq").read_bytes()
+
+
+@pytest.mark.parametrize("raw", ["campus_bundle.raw", "campus_bundle_psse_v35.raw"])
+def test_a_combined_cycle_unit_becomes_a_gas_and_a_steam_machine_at_its_bus(tmp_path, raw):
+    _, b = _gas(tmp_path, prime_mover="combined_cycle")
+    case = b.path.name
+    mine = (b.path / ("psse_v35" if "v35" in raw else "") / f"{case}.raw").read_text()
+    gold, i = _sections((DATA / raw).read_text(), _GEN1_RAW)
+    # The GT keeps two thirds of the dispatch and of MBASE; the ST, the next
+    # machine ID at the same bus, the third. Every other line is master's.
+    gt = gold[i].replace("     5.000,", "     3.333,").replace("   12.500,", "    8.333,")
+    st = (
+        gold[i]
+        .replace("3,'1 ',", "3,'2 ',")
+        .replace("     5.000,", "     1.667,")
+        .replace("   12.500,", "    4.167,")
+    )
+    assert gt != gold[i] and st != gold[i]
+    assert mine.splitlines() == gold[:i] + [gt, st] + gold[i + 1 :]
+
+
+def test_the_split_shares_add_up_and_cite_their_source():
+    assert UP.CC_ST_SHARE == pytest.approx(1 / 3)
+    assert UP.CC_ST_SHARE_SOURCE.endswith("(assumed)") and "one third" in UP.CC_ST_SHARE_SOURCE
+
+
+def test_a_combined_cycle_steam_turbine_follows_its_gas_turbine_through_a_lag(tmp_path):
+    camp, b = _gas(tmp_path, prime_mover="combined_cycle")
+    heads = [_parse(ln)[:3] for ln in _dyr(b)]
+    assert [h for h in heads if h[0] == 3] == [
+        (3, "GENSAL", "1"),
+        (3, "GGOV1", "1"),
+        (3, "SEXS", "1"),
+        (3, "GENSAL", "2"),
+        (3, "TGOV1", "2"),
+        (3, "SEXS", "2"),
+    ]
+    g, t = _record(b, "GGOV1"), _record(b, "TGOV1")
+    assert g["trate"] == pytest.approx(10.0 * 2 / 3, abs=5e-6)
+    # No free droop: the ST's R is its GT's, its limits the GT's valve limits.
+    assert (t["r"], t["vmax"], t["vmin"]) == (g["r"], g["vmax"], g["vmin"]) == (0.04, 1.0, 0.15)
+    assert (t["t1"], t["t2"], t["t3"], t["dt"]) == (30.0, 1.0, 1.0, 0.0)
+    d = b.drafted[b.drafted["unit"] == "GEN1_ST"]
+    src = d[d["record"] == "TGOV1"].set_index("param")["source"]
+    assert src["t1"] == UP.PLACEHOLDER
+    assert all(src[k].endswith("(assumed)") for k in ("r", "vmax", "vmin"))
+    gs = d[d["record"] == "GENSAL"].set_index("param")["source"]
+    assert all(s.endswith("(assumed)") for s in gs)
+    gt = b.drafted[(b.drafted["unit"] == "GEN1") & (b.drafted["record"] == "GENSAL")]
+    st = d[d["record"] == "GENSAL"]
+    assert list(st["value"]) == list(gt["value"])  # per unit on each machine's own base
+    assert b.records["TGOV1"] == 1 and b.records["GENSAL"] == 2
+    assert "GEN1_ST" not in camp.units.index  # the split is the bundle's, not the campus's
+
+
+def test_an_isochronous_combined_cycle_blocks_its_steam_turbine(tmp_path):
+    _, b = _gas(tmp_path, prime_mover="combined_cycle", governor="isochronous")
+    t = _record(b, "TGOV1")
+    assert t["vmax"] == t["vmin"] == pytest.approx(1.667 / 4.167, abs=1e-3)
+    assert t["r"] == CB.ISO_DROOP
+    src = b.drafted[(b.drafted["unit"] == "GEN1_ST") & (b.drafted["record"] == "TGOV1")]
+    src = src.set_index("param")["source"]
+    assert "blocked" in src["vmax"] and src["vmax"].endswith("(assumed)")
+
+
+def test_the_steam_turbine_has_its_own_assignment_row(tmp_path):
+    _, b = _gas(tmp_path, prime_mover="combined_cycle")
+    t = _table(b)
+    assert list(t.index[t["kind"] == "genset"]) == ["GEN1", "GEN1_ST"]
+    assert (t.at["GEN1_ST", "records"], t.at["GEN1_ST", "status"]) == ("GENSAL TGOV1 SEXS", "placeholder")
+    assert "steam turbine of combined-cycle GEN1" in t.at["GEN1_ST", "note"]
+    assert "TGOV1 " in t.at["GEN1_ST", "note"]
+    text = read(b, "README.md")
+    assert "| GEN1_ST | genset | GENSAL TGOV1 SEXS | placeholder |" in text
+    assert CB.LEDGER_CC in text and "not modelled" not in CB.LEDGER_CC
+    assert "A combined-cycle unit has two rows" in text
+
+
+def test_the_steam_turbine_line_is_stated_only_with_a_combined_cycle_unit(tmp_path):
+    _, b = _gas(tmp_path, prime_mover="gas_turbine")
+    assert "A combined-cycle unit has two rows" not in read(b, "README.md")
+
+
+def test_a_combined_cycle_unit_leaves_the_emt_pack_as_it_was(tmp_path):
+    _, a = _gas(tmp_path / "a", prime_mover="gas_turbine")
+    _, b = _gas(tmp_path / "b", prime_mover="combined_cycle")
+    files = sorted(p.relative_to(a.path) for p in (a.path / "emt").rglob("*") if p.is_file())
+    assert files == sorted(p.relative_to(b.path) for p in (b.path / "emt").rglob("*") if p.is_file())
+    for f in files:
+        assert (a.path / f).read_bytes() == (b.path / f).read_bytes(), f
+
+
+def test_a_steam_turbine_name_already_taken_is_refused(tmp_path):
+    s = spec(gen_island=genset() | {"prime_mover": "combined_cycle"})
+    other = {k: v for k, v in s["campus"]["units"]["GEN1"].items() if k != "island"}
+    s["campus"]["units"]["GEN1_ST"] = other
+    with pytest.raises(ContractError, match="GEN1_ST"):
+        bundle(tmp_path, s)
+
+
+def test_the_steam_turbine_takes_its_units_sequence_values_per_unit(tmp_path):
+    _, b = _gas(tmp_path, prime_mover="combined_cycle")
+    mine = (b.path / "psse_v35" / f"{b.path.name}.seq").read_text().splitlines()
+    gold, i = _sections((DATA / "campus_bundle_psse_v35.seq").read_text(), "3,'1 ',")
+    assert mine == gold[: i + 1] + [gold[i].replace("3,'1 ',", "3,'2 ',")] + gold[i + 1 :]

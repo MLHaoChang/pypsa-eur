@@ -661,12 +661,28 @@ _IEEEST_TYPICAL = {
     "t1": 0.2, "t2": 0.02, "t3": 0.2, "t4": 0.02, "t5": 10.0, "t6": 10.0, "ks": 10.0,
     "lsmax": 0.1, "lsmin": -0.1, "vcu": 0.0, "vcl": 0.0,
 }
+#: TGOV1 for a combined-cycle unit's steam turbine (GK A D4): the steam
+#: cycle's output follows the gas turbine's exhaust through the heat-recovery
+#: steam generator, a first-order lag T1 (form: IEEE Working Group on Prime
+#: Mover and Energy Supply Models, "Dynamic models for combined cycle plants
+#: in power system studies", IEEE Trans. Power Systems 9(3), 1994). T1 is a
+#: typical value until plant data; T2 = T3 cancels the lead-lag; Dt = 0 (no
+#: turbine damping). R, VMAX and VMIN are set by the bundle from the gas
+#: turbine (no free droop), so the values here are never written as they are.
+_TGOV1_TYPICAL = {"r": 0.04, "t1": 30.0, "vmax": 1.0, "vmin": 0.15, "t2": 1.0, "t3": 1.0, "dt": 0.0}
 
 #: model -> {field: (value, source)}.
 CONTROL_SETS = {
     model: {k: (v, PLACEHOLDER) for k, v in values.items()}
-    for model, values in (("GGOV1", _GGOV1_TYPICAL), ("ESST4B", _ESST4B_TYPICAL), ("IEEEST", _IEEEST_TYPICAL))
+    for model, values in (("GGOV1", _GGOV1_TYPICAL), ("ESST4B", _ESST4B_TYPICAL), ("IEEEST", _IEEEST_TYPICAL),
+                          ("TGOV1", _TGOV1_TYPICAL))
 }
+
+#: A combined-cycle unit's steam-turbine share of its rating and dispatch
+#: (GK A D4); the gas turbine has the rest.
+CC_ST_SHARE = 1.0 / 3.0
+CC_ST_SHARE_SOURCE = ("generic engineering: the steam turbine gives about one third of a combined cycle's output "
+                      "(Kehlhofer et al., Combined-Cycle Gas & Steam Turbine Power Plants, 3rd ed., 2009) (assumed)")
 
 
 def control_set(model: str) -> dict:
