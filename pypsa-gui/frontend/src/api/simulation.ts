@@ -2008,6 +2008,12 @@ export const resultsApi = {
   putCommonCause: (expected_version: number, groups: CommonCauseGroup[], replace_unreadable = false) =>
     client.put('/results/fmeca/common_cause', { expected_version, groups, replace_unreadable }, { skipErrorToast: true })
       .then(r => r.data as { version: number; groups: CommonCauseGroup[] }),
+  // DC chain 72 PR 2c: the project's maintenance windows (Expert editor); the study records disclose them.
+  getMaintenance: () => client.get('/results/fmeca/maintenance', { skipErrorToast: true })
+    .then(r => r.data as MaintenancePayload),
+  putMaintenance: (expected_version: number, windows: MaintenanceWindow[], replace_unreadable = false) =>
+    client.put('/results/fmeca/maintenance', { expected_version, windows, replace_unreadable }, { skipErrorToast: true })
+      .then(r => r.data as { version: number; windows: MaintenanceWindow[] }),
   // All computed failure-mode rows (A + last sweep's B/C) on one list.
   getFmeaModes: () => client.get('/results/fmea_modes')
     .then(r => (r.status === 204 ? null : r.data)),
@@ -2332,5 +2338,19 @@ export interface CommonCausePayload {
   candidates: { name: string; why: string | null }[]
   // Members renamed or deleted since the save, by group name.
   unknown_members: Record<string, string[]>
+  saved: boolean
+}
+
+export interface MaintenanceWindow { component: string; start_h: number; end_h: number }
+export interface MaintenancePayload {
+  version: number
+  windows: MaintenanceWindow[]
+  // Components renamed or deleted since the save.
+  unknown_components: string[]
+  candidates: { name: string; why: string | null }[]
+  max_windows: number
+  max_per_component: number
+  horizon_h: number
+  hours_of: string
   saved: boolean
 }
