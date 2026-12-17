@@ -213,7 +213,8 @@ _SITE = _rows(
         "genset_new_{y}": "New genset ({y})",
         "pv_new_{y}": "New solar ({y})",
     },
-    Link={"grid_import": "Grid connection", "critical_feeder": "Critical feeder"},
+    Link={"grid_import": "Grid connection", "critical_feeder": "Critical feeder",
+          "critical_feeder_2": "Second critical feeder"},
     Load={"general_load": "General load", "critical_load": "Critical load"},
     StorageUnit={
         "site_battery": "Site battery",
