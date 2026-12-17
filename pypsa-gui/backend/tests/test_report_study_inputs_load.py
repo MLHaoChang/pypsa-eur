@@ -380,8 +380,8 @@ def test_every_state_but_current_names_itself_and_prints_no_figure():
             "is out of date (ramp_unknown)",
             {"reason": "ramp_unknown", "message": "Run again."},
         ),
-        "unknown": ("state is not known ('unknown')", {}),
-        "weird": ("state is not known ('weird')", {}),
+        "unknown": ("state is not known (unknown)", {}),
+        "weird": ("state is not known (weird)", {}),
     }
     for state, (words, extra) in cases.items():
         _, doc = _doc(

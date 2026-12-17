@@ -1040,7 +1040,7 @@ def study_load_reason(view: dict | None) -> str:
     elif state == "current":
         words = "the high-resolution run is current but its figures could not be read"
     elif state:
-        words = f"the high-resolution run's state is not known ({state!r})"
+        words = f"the high-resolution run's state is not known ({state})"
     else:
         return own or NO_STUDY_LOAD
     return f"{words}: not established. {own}".strip()
