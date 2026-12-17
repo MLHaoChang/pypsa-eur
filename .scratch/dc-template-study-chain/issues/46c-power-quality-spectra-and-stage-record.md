@@ -3,7 +3,7 @@
 
 # 46c Power-quality check: per-unit spectra and the check record
 
-Status: ready-for-agent
+Status: done (#2825)
 Model: claude-opus-5-5
 Model tier: opus
 Review: GK A (study_chain engine), UX (surfaces)
