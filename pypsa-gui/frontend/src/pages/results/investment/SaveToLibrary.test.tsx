@@ -1,0 +1,68 @@
+// "Save to Library" for contracts and connection agreements (SCU 05, L1).
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { libraryApi } from '../../../api/commercial'
+import { PLACEHOLDER_MARK } from './contractModel'
+import { SaveToLibrary, libraryPayload } from './SaveToLibrary'
+import { savedWords } from './libraryWords'
+
+vi.mock('../../../api/commercial', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../../api/commercial')>()
+  return { ...actual, libraryApi: { ...actual.libraryApi, putItem: vi.fn(), listItems: vi.fn() } }
+})
+const put = vi.mocked(libraryApi.putItem)
+const list = vi.mocked(libraryApi.listItems)
+afterEach(() => { cleanup(); vi.clearAllMocks() })
+
+const PPA = { type: 'ppa', id: 'ppa1', price: 60, tenor_years: 15, asset_ids: ['pv'],
+  library_ref: { kind: 'contract', id: 'x', version: 1, hash: 'h' } }
+const show = () => render(
+  <QueryClientProvider client={new QueryClient()}>
+    <SaveToLibrary kind="contract" what="PPA ppa1" item={PPA} suggest="ppa1" />
+  </QueryClientProvider>)
+const button = () => screen.getByRole('button', { name: 'Save PPA ppa1 to the Library' }) as HTMLButtonElement
+const REF = (version: number) => ({ kind: 'contract', id: 'My PPA', version, hash: 'h2' }) as never
+
+describe('SaveToLibrary', () => {
+  it('leaves the pin out and turns this project\'s assets into the fill-in marker', () => {
+    expect(libraryPayload(PPA)).toEqual({ type: 'ppa', id: 'ppa1', price: 60, tenor_years: 15,
+      asset_ids: [`${PLACEHOLDER_MARK}asset`] })
+    expect(libraryPayload({ ...PPA, asset_ids: [] }).asset_ids).toEqual([])
+    expect(libraryPayload({ type: 'dr', load_ids: ['l1', 'l2'] })).toEqual({ type: 'dr', load_ids: [`${PLACEHOLDER_MARK}load`] })
+  })
+  it('saves a new item under the user\'s name and says so', async () => {
+    list.mockResolvedValue([]); put.mockResolvedValue(REF(1))
+    show()
+    fireEvent.change(screen.getByLabelText('Library name for PPA ppa1'), { target: { value: ' My PPA ' } })
+    fireEvent.click(button())
+    await waitFor(() => expect(screen.getByRole('status').textContent)
+      .toBe('Saved to the Library as “My PPA”, version 1. Everyone in your organisation can use it.'))
+    expect(put.mock.calls[0].slice(0, 2)).toEqual(['contract', 'My PPA'])
+  })
+  it('says a changed re-save made a new version, and an unchanged one changed nothing', async () => {
+    list.mockResolvedValue([{ kind: 'contract', id: 'ppa1', version: 1, hash: 'a' }] as never)
+    put.mockResolvedValue({ kind: 'contract', id: 'ppa1', version: 2, hash: 'b' } as never)
+    show(); fireEvent.click(button())
+    await waitFor(() => expect(screen.getByRole('status').textContent).toContain('version 2 (a new version of an existing item)'))
+    expect(savedWords('ppa1', { version: 2 }, 2)).toBe(
+      'Nothing changed: “ppa1” is already in the Library as version 2. Everyone in your organisation can use it.')
+  })
+  it('shows the server refusal as an error and saves nothing', async () => {
+    list.mockResolvedValue([]); put.mockRejectedValue({ response: { data: { detail: 'price: required' } } })
+    show(); fireEvent.click(button())
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toBe('Not saved to the Library: price: required'))
+  })
+  it('refuses a name with a slash in words, before any request', async () => {
+    show()
+    fireEvent.change(screen.getByLabelText('Library name for PPA ppa1'), { target: { value: 'a/b' } })
+    fireEvent.click(button())
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toContain('no “/”, “?” or “#”'))
+    expect(put).not.toHaveBeenCalled()
+  })
+  it('needs a name', () => {
+    show()
+    fireEvent.change(screen.getByLabelText('Library name for PPA ppa1'), { target: { value: '  ' } })
+    expect(button().disabled).toBe(true)
+  })
+})

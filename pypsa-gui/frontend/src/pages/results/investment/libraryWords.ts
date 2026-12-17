@@ -1,0 +1,31 @@
+// One sentence for "Save to Library", shared by the tariff builder and the contract
+// editor (SCU 05, UX 53): it names the user's name, never the stored id, and says
+// whether the save made a new version.
+import { libraryApi, type LibraryItemKind } from '../../../api/commercial'
+import type { LibraryItemRef } from '../../../api/types'
+
+/** The latest version stored under `name` before this save, or null when there is none (or it cannot be read). */
+export async function priorVersion(kind: LibraryItemKind, name: string): Promise<number | null> {
+  try {
+    const mine = (await libraryApi.listItems(kind)).filter(r => r.id === name).map(r => r.version)
+    return mine.length ? Math.max(...mine) : null
+  } catch { return null }
+}
+
+export function savedWords(name: string, saved: Pick<LibraryItemRef, 'version'>, prior: number | null): string {
+  if (prior != null && saved.version === prior) {
+    return `Nothing changed: “${name}” is already in the Library as version ${saved.version}. Everyone in your organisation can use it.`
+  }
+  return `Saved to the Library as “${name}”, version ${saved.version}`
+    + `${prior != null ? ' (a new version of an existing item)' : ''}. Everyone in your organisation can use it.`
+}
+
+/** The server's rule for a name (`routers/library._item_name`), said before the request: a "/" would never reach it. */
+export function nameProblem(name: string): string | null {
+  const n = name.trim()
+  if (!n) return 'Give the item a name.'
+  if (n === '.' || n === '..' || /[/?#]/.test(n) || /[\u0000-\u001f\u007f]/.test(n)) {
+    return 'The name must be printable, not “.” or “..”, and contain no “/”, “?” or “#”.'
+  }
+  return null
+}

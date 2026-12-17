@@ -30,6 +30,7 @@ import {
   unfilledPlaceholders, type ContractType, type FieldSpec,
 } from './contractModel'
 import { ACTION } from './actionStyle'
+import { SaveToLibrary } from './SaveToLibrary'
 
 const input = 'border border-border rounded px-1 py-0.5 text-[11px] bg-bg'
 
@@ -276,6 +277,8 @@ function ConnectionEditor({ current, series, errors, onSave }: {
                 onClick={async () => { if (await onSave(null)) setC(null) }}>
           Remove the connection agreement</button>
       </div>
+      <SaveToLibrary kind="connection_agreement" what="the connection agreement"
+                     item={c as unknown as Record<string, unknown>} suggest="" />
     </fieldset>
   )
 }
@@ -664,7 +667,10 @@ function ContractForm({ contract, index, type, ctx, verdict, retry, errors, illu
         <p className="text-muted" data-testid="ce-illustrative-key">
           Illustrative EU default: a value inside a published range, not your contract's. Replace it with your own.</p>)}
       <Errors list={errors} />
-      <button type="button" className={ACTION} aria-label={`Remove ${label}`} onClick={onRemove}>Remove</button>
+      <div className="flex flex-wrap items-start gap-3">
+        <button type="button" className={ACTION} aria-label={`Remove ${label}`} onClick={onRemove}>Remove</button>
+        <SaveToLibrary kind="contract" what={rowName(contract, type)} item={rec} suggest={contract.id || ''} />
+      </div>
     </fieldset>
   )
 }

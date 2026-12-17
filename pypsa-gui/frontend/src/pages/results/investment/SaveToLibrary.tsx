@@ -1,0 +1,74 @@
+// "Save to Library" for a contract / PPA or a connection agreement (SCU 05, L1),
+// a secondary button with a name field as in the tariff builder. The item is the form's current values, the
+// project's pin (`library_ref`) left out; the server judges it against the kind's
+// schema and a refusal is shown in its words. Saving an existing name makes a
+// new version; the Library is the organisation's, so every project in it can pick it.
+import { useState } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
+import { libraryApi, type LibraryItemKind } from '../../../api/commercial'
+import { formatApiDetail } from '../../../api/client'
+import { useUIStore } from '../../../store/uiStore'
+import { nk } from '../../../utils/queryKeys'
+import { PLACEHOLDER_MARK } from './contractModel'
+import { nameProblem, priorVersion, savedWords } from './libraryWords'
+
+const input = 'border border-border rounded px-1 py-0.5 text-[11px] bg-bg'
+// The contract's own `id` stays: the item schema requires it, and a pick renumbers it (startingPoint).
+// The project's pin and its own assets and loads do not travel: another project's
+// assets are never silently bound, so they become the fill-in marker the pick asks to replace.
+const MARKERS: Record<string, string> = { asset_ids: 'asset', load_ids: 'load' }
+export function libraryPayload(item: Record<string, unknown>): Record<string, unknown> {
+  const out: Record<string, unknown> = {}
+  for (const [k, v] of Object.entries(item)) {
+    if (k === 'library_ref') continue
+    out[k] = k in MARKERS && Array.isArray(v) && v.length > 0 ? [`${PLACEHOLDER_MARK}${MARKERS[k]}`] : v
+  }
+  return out
+}
+
+function words(e: unknown): string {
+  const d = (e as { response?: { data?: { detail?: unknown } } })?.response?.data?.detail
+  if (d != null) return formatApiDetail(d)
+  return e instanceof Error ? e.message : 'the request failed'
+}
+
+export function SaveToLibrary({ kind, what, item, suggest }: {
+  kind: Extract<LibraryItemKind, 'contract' | 'connection_agreement'>
+  what: string                       // "PPA ppa1", "the connection agreement"
+  item: Record<string, unknown>
+  suggest: string
+}) {
+  const project = useUIStore(s => s.currentProject)
+  const qc = useQueryClient()
+  const [name, setName] = useState(suggest)
+  const [busy, setBusy] = useState(false)
+  const [msg, setMsg] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null)
+  const save = async () => {
+    setBusy(true); setMsg(null)
+    const title = name.trim()
+    const bad = nameProblem(title)
+    if (bad) { setMsg({ tone: 'error', text: `Not saved to the Library: ${bad}` }); setBusy(false); return }
+    try {
+      const prior = await priorVersion(kind, title)
+      const ref = await libraryApi.putItem(kind, title, libraryPayload(item))
+      setMsg({ tone: 'ok', text: savedWords(title, ref, prior) })
+      await qc.invalidateQueries({ queryKey: nk(project, 'library') })
+    } catch (e) {
+      setMsg({ tone: 'error', text: `Not saved to the Library: ${words(e)}` })
+    } finally { setBusy(false) }
+  }
+  return (
+    <div className="space-y-1" data-testid={`save-lib-${kind}`}>
+      <div className="flex flex-wrap items-center gap-2">
+        <label>Library name{' '}
+          <input aria-label={`Library name for ${what}`} className={`${input} w-32`} value={name}
+                 onChange={e => setName(e.target.value)} /></label>
+        <button type="button" className="px-2 py-1 rounded border border-border"
+                disabled={busy || !name.trim()} aria-label={`Save ${what} to the Library`}
+                onClick={() => { void save() }}>Save to Library</button>
+      </div>
+      {msg && <p role={msg.tone === 'error' ? 'alert' : 'status'}
+                 className={msg.tone === 'error' ? 'text-danger' : 'text-success'}>{msg.text}</p>}
+    </div>
+  )
+}
