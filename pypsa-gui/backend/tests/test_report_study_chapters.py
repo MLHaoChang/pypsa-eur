@@ -142,3 +142,21 @@ def test_an_out_of_date_stage_names_its_cause_and_what_it_waits_on(tmp_path):
     notes = {s["stage"]: s["note"] for s in C.study_stages_payload(study_chain.chain_state(tmp_path))["stages"]}
     assert notes["inputs"] == "Out of date: an assumption it read has changed."
     assert notes["load"] == "Out of date. Waiting on: Inputs and assumptions."
+
+
+def test_the_status_words_cover_every_chain_status():
+    from services.study_chain import record as R
+
+    assert set(C.STAGE_STATUS_WORDS) == set(R.STATUSES)
+
+
+def test_an_unrecognised_status_reads_not_available_and_is_a_limitation():
+    chain = _chain()
+    for row in chain["stages"]:
+        row["status"] = "done"
+    chain["stages"][1]["status"] = "from_the_future"
+    ev = _evidence(chain)
+    method = {r[0]: r[1] for r in ev.tables[C.STUDY_METHOD].rows}
+    assert method["Load and load-side BESS"] == "Not available for this run"
+    assert ev.tables[C.STUDY_LIMITATIONS].rows == [
+        ["Load and load-side BESS", "Not available for this run", "Not established"]]
