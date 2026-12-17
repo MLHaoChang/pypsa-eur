@@ -156,15 +156,35 @@ def test_stage_four_binding_raises_power_energy_and_inverter_together():
     assert _stage(t, 1)["value"] == 20.0 and _stage(t, 2)["value"] == 8.0
 
 
-def test_stage_four_energy_keeps_the_duration_floor_at_the_final_power():
-    unit = Unit("ls", "load_side", p_mw=18.0, e_nom_mwh=10.0, min_hours=1.0)
+def test_the_duration_floor_takes_each_units_own_power_never_the_strings():
+    """GK A B3: a store's min_hours applies to its own solved power, not to the power the backup strings set."""
+    unit = Unit("ls", "load_side", p_mw=2.0, e_nom_mwh=4.0, min_hours=1.0)
     t = bfs.size(
         [unit],
         Drivers(backup=BACKUP, availability_target=0.9999, string_reliability=REL),
     )
+    dur = next(d for d in _stage(t, 2)["drivers"] if d["name"] == "duration")
+    assert dur["value"] == 2.0  # 2 MW x 1 h, not 20 MW of strings x 1 h
     assert _q(t, "power_mw")["value"] == 25.0
-    assert _q(t, "energy_mwh")["value"] == 25.0  # 25 MW x 1 h beats 5 x 2 MWh
+    assert (
+        _q(t, "energy_mwh")["value"] == 10.0
+    )  # 5 strings x 2 MWh: the strings' own energy
     assert _q(t, "energy_mwh")["binding_stage"] == 4
+    two = [
+        unit,
+        Unit("hc", "load_side", p_mw=10.0, e_nom_mwh=4.0, e_max_pu=0.5, min_hours=0.25),
+    ]
+    st = _stage(bfs.size(two, Drivers()), 2)
+    assert st["drivers"] == [
+        {
+            "name": "duration",
+            "label": "Technology minimum duration of the group's units",
+            "value": 3.25,  # 2 x 1 x 1 + 10 x 0.25 x 0.5
+            "unit": "MWh",
+            "basis": "usable: each unit's solved power x min_hours x (e_max_pu - e_min_pu)",
+            "source": "split_storage",
+        }
+    ]
 
 
 def _rbd(n, k):
@@ -219,7 +239,7 @@ def test_a_both_unit_is_in_each_group_and_there_is_no_cross_group_total():
     both = Unit("b", "both", p_mw=4.0, e_nom_mwh=8.0)
     t = bfs.size([both], Drivers())
     assert _g(t)["units"] == ["b"] and _g(t, "generation_side")["units"] == ["b"]
-    assert set(t) == {"schema", "site_metric", "groups"}
+    assert set(t) == {"schema", "site_metric", "notes", "groups"}
     assert set(t["groups"]) == set(bfs.GROUPS)
     assert not any("total" in k for g in t["groups"].values() for k in g["quantities"])
 
@@ -563,7 +583,8 @@ def test_units_may_come_as_any_iterable():
 
 def test_no_solved_driver_enters_the_load_side_group():
     t = bfs.size([LOAD], Drivers())
-    assert [d["name"] for s in _g(t)["stages"] for d in s["drivers"]] == []
+    # Only the units' own technology duration; the LP's solved sizes are generation-side drivers.
+    assert [d["name"] for s in _g(t)["stages"] for d in s["drivers"]] == ["duration"]
     assert _q(t, "power_mw")["status"] == "not_sized"
 
 
@@ -672,3 +693,172 @@ def test_a_store_without_min_hours_has_no_duration():
     n = _net()
     n.stores = n.stores.drop(columns="min_hours")
     assert bfs.units_from_network(n, {"charger:s": 1.0})[0].min_hours is None
+
+
+# ── GK A NOT OK fixes (B1-B4) ────────────────────────────────────────────────
+
+
+def test_a_zero_repair_time_is_refused():
+    with pytest.raises(BessFourStageError, match="mttr_hours: must be above 0"):
+        bfs.size(
+            [],
+            Drivers(
+                string_reliability=StringReliability(
+                    q=0.01, mttr_hours=0.0, source="assumed"
+                )
+            ),
+        )
+
+
+@pytest.mark.parametrize(
+    "kw,match",
+    [
+        (
+            {
+                "string_reliability": StringReliability(
+                    q=0.01, mttr_hours=0.0, source="assumed"
+                )
+            },
+            "mttr_hours",
+        ),
+        ({"backup_sizing": [4, 3]}, "a mapping"),
+        ({"backup_sizing": "N+1"}, "a mapping"),
+    ],
+)
+def test_the_hook_refuses_bad_stage_four_inputs_by_name(kw, match):
+    """GK A B1: never an exception out of run_sizing after the rounds solved."""
+    from services.adequacy import sizing_loop_runner as slr
+
+    out = {"final": {"sizes": {"charger:s": 6.0, "store:s": 4.0}}}
+    got = slr.bess_requirement(
+        _net(role="load_side"), out, _inputs(availability_target=0.99, **kw)
+    )
+    assert set(got) == {"refused"} and match in got["refused"]
+
+
+def test_an_rbd_refusal_is_the_modules_refusal(monkeypatch):
+    def boom(_):
+        raise ValueError("component x: MTTR 0 h must be positive")
+
+    monkeypatch.setattr(bfs.rbd, "availability", boom)
+    with pytest.raises(BessFourStageError, match="backup strings: component x"):
+        bfs.size(
+            [LOAD],
+            Drivers(backup=BACKUP, availability_target=0.99, string_reliability=REL),
+        )
+
+
+def test_role_less_stores_and_an_empty_group_are_named_in_the_result():
+    """GK A B2: whole-dict pins of the group-level and the result-level notes."""
+    t = bfs.size([Unit("plain", "", p_mw=3.0, e_nom_mwh=6.0)], Drivers())
+    assert t["notes"] == [
+        "1 solved split store(s) carry no battery role and count as generation side (an unset role takes "
+        "reserve and shifting); load-side ride-through and smoothing are not modelled on them (issue 73)"
+    ]
+    not_sized = {"status": "not_sized", "value": None, "binding": None}
+    assert _g(t) == {
+        "units": [],
+        "stages": [
+            {
+                "stage": 1,
+                "name": "power",
+                "quantity": "power_mw",
+                "drivers": [],
+                **not_sized,
+                "reason": "no power driver for this group",
+            },
+            {
+                "stage": 2,
+                "name": "energy",
+                "quantity": "energy_mwh",
+                "drivers": [],
+                **not_sized,
+                "reason": "no energy driver for this group",
+            },
+            {
+                "stage": 3,
+                "name": "inverter",
+                "quantity": "inverter_mva",
+                "drivers": [],
+                **not_sized,
+                "reason": "power is not sized",
+            },
+            {
+                "stage": 4,
+                "name": "availability",
+                "quantity": "strings",
+                "drivers": [],
+                **not_sized,
+                "reason": "no battery backup strings (genset backup or none given)",
+            },
+        ],
+        "quantities": {
+            key: {
+                "label": label,
+                "unit": unit,
+                "status": "not_sized",
+                "value": None,
+                "binding_stage": None,
+                "reason": reason,
+                "held": None,
+                "shortfall": None,
+                "short": None,
+            }
+            for key, label, unit, reason in [
+                ("power_mw", "Power", "MW", "no power driver for this group"),
+                (
+                    "energy_mwh",
+                    "Usable energy",
+                    "MWh",
+                    "no energy driver for this group",
+                ),
+                ("inverter_mva", "Inverter rating", "MVA", "power is not sized"),
+                (
+                    "strings",
+                    "Backup strings",
+                    "strings",
+                    "no battery backup strings (genset backup or none given)",
+                ),
+            ]
+        },
+        "availability": None,
+        "note": "no load-side battery in the network, so nothing is held against this requirement",
+    }
+    gen = _g(t, "generation_side")
+    assert gen["note"] is None and gen["units"] == ["plain"]
+    assert bfs.size([LOAD], Drivers())["notes"] == []
+    assert _g(bfs.size([LOAD], Drivers()), "generation_side")["note"] == (
+        "no generation-side battery in the network, so nothing is held against this requirement"
+    )
+
+
+def test_the_hook_names_role_less_split_stores():
+    from services.adequacy import sizing_loop_runner as slr
+
+    out = {"final": {"sizes": {"charger:s": 6.0, "store:s": 4.0}}}
+    got = slr.bess_requirement(_net(), out, _inputs())
+    assert len(got["notes"]) == 1 and got["notes"][0].startswith(
+        "1 solved split store(s) carry no battery role"
+    )
+
+
+@pytest.mark.parametrize(
+    "source,indicative",
+    [("placeholder", True), ("assumed", False), ("measured", False)],
+)
+def test_a_placeholder_reliability_marks_the_verdict_indicative(source, indicative):
+    """GK A B4."""
+    rel = StringReliability(q=0.02, mttr_hours=24.0, source=source)
+    a = _g(
+        bfs.size(
+            [LOAD],
+            Drivers(backup=BACKUP, availability_target=0.99, string_reliability=rel),
+        )
+    )["availability"]
+    assert a["meets_target"] is True
+    assert a["indicative"] is indicative
+    assert a["verdict_note"] == (
+        "indicative only: the per-string reliability is a placeholder"
+        if indicative
+        else None
+    )
