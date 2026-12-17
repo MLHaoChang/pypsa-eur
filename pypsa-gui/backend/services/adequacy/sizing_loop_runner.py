@@ -54,6 +54,7 @@ from typing import Callable
 import numpy as np
 import pandas as pd
 
+from services.adequacy import bess_four_stage as bfs
 from services.adequacy import sizing_loop as sl
 from services.adequacy.flicker_inputs import DEFAULT_XR, XR_ASSUMED
 from services.solver import sizing_cuts as sc
@@ -303,6 +304,11 @@ class SizingInputs:
     #: (`load_smoothing_store.smoothing_floors`); each raises its closed-form floor (`sizing_floor`). None: the
     #: closed form alone.
     simulated_floors: dict | None = None
+    #: DC chain 19, read only by the BESS requirement table (`bess_four_stage`), never by a solve: the
+    #: `dc_backup.size_bess` result, the issue 17 availability target (a fraction) and one string's reliability.
+    backup_sizing: dict | None = None
+    availability_target: float | None = None
+    string_reliability: bfs.StringReliability | None = None
 
     def __post_init__(self):
         if self.xr is None:
@@ -317,6 +323,11 @@ class SizingInputs:
             # GK A U4: a relaxed verdict is never certified; only the full-year solve after reduced rounds commits.
             raise SizingLoopRefusal("uc_inner relaxed needs reduce on: the full-year solve after the reduced rounds "
                                     "is what commits the units as the project does")
+        if isinstance(self.string_reliability, dict):           # a request body's JSON
+            try:
+                self.string_reliability = bfs.StringReliability(**self.string_reliability)
+            except TypeError as exc:
+                raise SizingLoopRefusal(f"string_reliability needs q, mttr_hours and source ({exc})") from None
 
 
 # ── inputs ──────────────────────────────────────────────────────────────────
@@ -795,9 +806,14 @@ def _escr(n, inp, sizes) -> dict:
                   value=escr, limit=inp.escr_min)
 
 
-def _smoothing(n, inp, sizes) -> dict:
+def _smoothing_floors(inp) -> tuple[dict, dict]:
+    """The closed-form smoothing floors and the floors the LP takes (raised by a current smoothing run)."""
     closed = floors_from_envelope(inp.envelope, inp.ramp_mw_per_min)
-    floors = floors_with_smoothing(closed, inp.simulated_floors)
+    return closed, floors_with_smoothing(closed, inp.simulated_floors)
+
+
+def _smoothing(n, inp, sizes) -> dict:
+    closed, floors = _smoothing_floors(inp)
     p_floor, e_floor = floors["power_floor_mw"], floors["energy_floor_mwh"]
     # DC07-FLOORS-1: the floor is the larger of the two, and both are shown. Without a run nothing is added.
     shown = {} if inp.simulated_floors is None else {
@@ -930,4 +946,22 @@ def _run(base, config, inp, solve, last, undo, *, max_rounds, freeze_after, stop
             out["warnings"].append(f"control-settings sheet not built: {exc}")
         if out["sheet"] is not None and inp.dyr_path:
             out["sheet_paths"] = [str(p) for p in control_settings.write_sheet(out["sheet"], inp.dyr_path)]
+    out["bess_requirement"] = bess_requirement(base, out, inp)
     return out
+
+
+def bess_requirement(n, out: dict, inp: SizingInputs) -> dict | None:
+    """DC chain 19: the four-stage BESS requirement table on the verdict row's solved sizes; None when no round
+    solved. An add-on: it enters no cut, fingerprint or basis. A refused input is `{"refused": reason}`."""
+    sizes = (out.get("final") or {}).get("sizes")
+    if not sizes:
+        return None
+    try:
+        _, floors = _smoothing_floors(inp)
+        drivers = bfs.Drivers(smoothing_power_mw=floors["power_floor_mw"],
+                              smoothing_energy_mwh=floors["energy_floor_mwh"], backup=inp.backup_sizing,
+                              availability_target=inp.availability_target,
+                              string_reliability=inp.string_reliability)
+        return bfs.size(bfs.units_from_network(n, sizes), drivers)
+    except bfs.BessFourStageError as exc:
+        return {"refused": str(exc)}

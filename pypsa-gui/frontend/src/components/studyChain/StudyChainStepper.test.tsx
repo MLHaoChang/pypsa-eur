@@ -1,15 +1,16 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import StudyChainStepper, { becauseWords, failedWords, FAILED_REASON_WORDS, STAGE_VIEW } from './StudyChainStepper'
+import StudyChainStepper, { assumedCounts, nextStage, becauseWords, failedWords, FAILED_REASON_WORDS, STAGE_VIEW } from './StudyChainStepper'
 import * as nav from '../../layout/flowNavigation'
-import { studyStagesApi, type StageRow, type StageStatus, type StudyChainStages } from '../../api/studyChain'
+import { studyChainApi, studyStagesApi, type AssumptionRow, type StageRow, type StageStatus, type StudyChainStages } from '../../api/studyChain'
 import { useUIStore } from '../../store/uiStore'
 import { campusApi } from '../../api/campusElectrical'
 import { simulationApi, resultsApi } from '../../api/simulation'
 
 vi.mock('../../layout/flowNavigation', () => ({
-  showResultsTab: vi.fn(), openStudyBasis: vi.fn(), openSectionInGuided: vi.fn(),
+  showResultsTab: vi.fn(), openStudyBasis: vi.fn(), openSectionInGuided: vi.fn(), openStageInputs: vi.fn(), openPowerQuality: vi.fn(),
+  STAGE_INPUT_HOME: { inputs: { section: 'project', label: 'Project inputs' }, time_base: { section: 'scenarios', label: 'Time base' } },
 }))
 
 const ORDER: [string, string][] = [
@@ -23,7 +24,7 @@ function chain(status: Partial<Record<string, StageStatus>>, because: Record<str
   }))
   return { started: true, readable: true, stages }
 }
-function mount(data: StudyChainStages, mode: 'guided' | 'expert' = 'guided', holdsResult = true, controlHeld = holdsResult, gfmHeld = controlHeld) {
+function mount(data: StudyChainStages, mode: 'guided' | 'expert' = 'guided', holdsResult = true, controlHeld = holdsResult, gfmHeld = controlHeld, assumptions: AssumptionRow[] = []) {
   useUIStore.setState({ currentProject: 'p', uiMode: mode } as never)
   // What the tabs read: the project's solve and its reliability study.
   vi.spyOn(simulationApi, 'getStatus').mockResolvedValue({ running: false, condition: holdsResult ? 'ok' : null } as never)
@@ -33,6 +34,7 @@ function mount(data: StudyChainStages, mode: 'guided' | 'expert' = 'guided', hol
   vi.spyOn(campusApi, 'gfmSettings').mockResolvedValue((gfmHeld ? { state: 'ready', recommendation: { status: 'recommended' } } : { state: 'ready', recommendation: null }) as never)
   vi.spyOn(resultsApi, 'getEhStudy').mockResolvedValue((holdsResult ? { status: 'done' } : { status: 'none' }) as never)
   vi.spyOn(studyStagesApi, 'get').mockResolvedValue(data)
+  vi.spyOn(studyChainApi, 'getAssumptions').mockResolvedValue(assumptions)
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   render(<QueryClientProvider client={qc}><StudyChainStepper /></QueryClientProvider>)
 }
@@ -192,5 +194,55 @@ describe('StudyChainStepper', () => {
     const text = (await screen.findByTestId('stage-planning-no-result')).textContent ?? ''
     expect(text).not.toMatch(/copied/i)
     expect(screen.queryByTestId('stage-planning-link')).toBeNull()
+  })
+})
+
+const arow = (key: string, stage: string, provenance: string): AssumptionRow =>
+  ({ key, stage, label: key, shown: '', provenance, moves_result: null, source: null, moves_source: 'unknown' }) as AssumptionRow
+
+describe('StudyChainStepper next, openers and assumed chips (DC 36)', () => {
+  it('names the first stage still to do as next', () => {
+    expect(nextStage(chain({ inputs: 'done', load: 'skipped' }).stages)).toBe('time_base')
+    expect(nextStage(chain(Object.fromEntries(ORDER.map(([s]) => [s, 'done']))).stages)).toBeNull()
+  })
+
+  it('opens the inputs and the time base through the opener', async () => {
+    mount(chain({}))
+    fireEvent.click(await screen.findByTestId('stage-time_base-inputs'))
+    expect(nav.openStageInputs).toHaveBeenCalledWith('time_base')
+    expect(screen.queryByTestId('stage-ram-inputs')).toBeNull()
+  })
+
+  it('shows no chip or key on a stage that has not run', async () => {
+    mount(chain({}), 'guided', true, true, true, [arow('a', 'load', 'assumed')])
+    await screen.findByTestId('stage-load')
+    expect(screen.queryByTestId('stage-load-assumed')).toBeNull()
+    expect(screen.queryByTestId('study-chain-assumed-key')).toBeNull()
+  })
+
+  it('folds Next into the opener where the row has one, else plain text', async () => {
+    mount(chain({ inputs: 'done', load: 'done' }))
+    expect((await screen.findByTestId('stage-time_base-inputs')).textContent).toBe('Next: Time base ›')
+    expect(screen.queryByTestId('stage-time_base-next')).toBeNull()
+    cleanup()
+    mount(chain({ inputs: 'done' }))
+    const n = await screen.findByTestId('stage-load-next')
+    expect(n.tagName).toBe('SPAN')
+    expect(screen.getByTestId('stage-inputs-inputs').textContent).toBe('Project inputs ›')
+  })
+
+  it('opens power quality from the load row', async () => {
+    mount(chain({}))
+    fireEvent.click(await screen.findByTestId('stage-load-pq'))
+    expect(nav.openPowerQuality).toHaveBeenCalled()
+  })
+
+  it('counts assumed rows per stage and skips the stale check rows', async () => {
+    const rows = [arow('a', 'load', 'assumed'), arow('b', 'load', 'assumed'), arow('check:pq', 'load', 'assumed'), arow('c', 'ram', 'user')]
+    expect(assumedCounts(rows)).toEqual({ load: 2 })
+    mount(chain({ load: 'done', ram: 'done' }), 'guided', true, true, true, rows)
+    expect((await screen.findByTestId('stage-load-assumed')).textContent).toBe('Assumed · 2')
+    expect(screen.queryByTestId('stage-ram-assumed')).toBeNull()
+    expect(screen.getByTestId('study-chain-assumed-key').textContent).toContain('rests on an assumed input')
   })
 })

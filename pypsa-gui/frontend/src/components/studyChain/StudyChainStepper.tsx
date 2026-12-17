@@ -7,8 +7,9 @@ import { useQuery } from '@tanstack/react-query'
 import { useInScope } from '../flowScope/useFlowScope'
 import { StatePill, type NonValueState } from '../ResultState'
 import { useUIStore } from '../../store/uiStore'
-import { openSectionInGuided, openStudyBasis, showResultsTab } from '../../layout/flowNavigation'
+import { openPowerQuality, openSectionInGuided, openStageInputs, openStudyBasis, showResultsTab, STAGE_INPUT_HOME } from '../../layout/flowNavigation'
 import { useResultsStatus } from '../../hooks/useResultsStatus'
+import { ISLAND_SOURCE_WORDS } from '../../pages/islandWords'
 import { useHubStudy } from '../../pages/hubDesign/useHubData'
 import { studyHasResults } from '../../pages/hubDesign/flow'
 import { campusApi } from '../../api/campusElectrical'
@@ -16,7 +17,7 @@ import { controlFindings } from '../../pages/hubDesign/ControlChapter'
 import { GFM_KEY } from '../../pages/CampusIslandGfmSection'
 import { ISLAND_REPORT_KEY } from '../../pages/CampusIslandSection'
 import { CONTROL_STRATEGY_KEY } from '../../pages/controlStrategyWords'
-import { studyStagesApi, studyStagesKey, type StageRow } from '../../api/studyChain'
+import { studyChainApi, studyAssumptionsKey, studyStagesApi, studyStagesKey, type AssumptionRow, type StageRow } from '../../api/studyChain'
 
 type Mode = 'guided' | 'expert'
 
@@ -106,6 +107,27 @@ export function failedWords(reason: string): string {
   return 'Failed: the run did not finish.'
 }
 
+/** The first stage still to do: the one the stepper points at as "Next". Skipped counts as settled. */
+export function nextStage(rows: StageRow[]): string | null {
+  return rows.find(r => r.status !== 'done' && r.status !== 'skipped')?.stage ?? null
+}
+
+/** How many assumptions each stage still stands on. A `check:*` row is the PQ check's, which reads
+ *  stale even for a current record, so it never counts here (it stays in the assumptions list). */
+export function assumedCounts(rows: AssumptionRow[] | undefined): Record<string, number> {
+  const out: Record<string, number> = {}
+  for (const r of rows ?? []) {
+    if (r.provenance !== 'assumed' || r.key.startsWith('check:')) continue
+    out[r.stage] = (out[r.stage] ?? 0) + 1
+  }
+  return out
+}
+
+/** The chip shows only on a stage that has a record (Done or Out of date). */
+export function showsAssumed(row: StageRow, counts: Record<string, number>): boolean {
+  return (row.status === 'done' || row.status === 'out_of_date') && (counts[row.stage] ?? 0) > 0
+}
+
 function StagePill({ row }: { row: StageRow }) {
   const pill = PILL[row.status]
   if (row.status === 'done') {
@@ -139,6 +161,12 @@ export default function StudyChainStepper() {
     queryFn: () => studyStagesApi.get(project as string),
     enabled: !!project,
   })
+  const assumptions = useQuery({
+    queryKey: studyAssumptionsKey(project),
+    queryFn: () => studyChainApi.getAssumptions(project as string),
+    enabled: !!project, retry: false,
+  })
+  const assumed = assumedCounts(assumptions.data)
   // Whether this project's tab holds the result, read from what the tab reads: the reliability tab
   // the study, the others the project's solve. Unknown while loading: neither link nor line.
   const solve = useResultsStatus(project).data
@@ -161,6 +189,7 @@ export default function StudyChainStepper() {
       ? (gfm.isPending || controlProposal.isPending ? null : !!gfm.data?.recommendation || proposalHeld)
     : (solve === undefined ? null : !!solve.condition)
   if (!data || !data.started || data.stages.length === 0) return null
+  const next = nextStage(data.stages)
   const label = (s: string) => data.stages.find(r => r.stage === s)?.label ?? s
   // Expert: the basis block in Solver settings; Guided: the Goal card, in place (its summary).
   const openBasis = () => (mode === 'expert' ? openStudyBasis('Study chain') : openSectionInGuided('scenarios'))
@@ -180,6 +209,15 @@ export default function StudyChainStepper() {
                 <span className="w-4 text-right text-muted">{i + 1}</span>
                 <span className="font-medium">{row.label}</span>
                 <StagePill row={row} />
+                {row.stage === next && !STAGE_INPUT_HOME[row.stage] && (
+                  <span data-testid={`stage-${row.stage}-next`} className="text-[11px] text-muted whitespace-nowrap">Next</span>
+                )}
+                {showsAssumed(row, assumed) && (
+                  <span data-testid={`stage-${row.stage}-assumed`}
+                    className="rounded-full bg-warn/12 px-2 py-0.5 text-[11px] text-warn whitespace-nowrap">
+                    {ISLAND_SOURCE_WORDS.assumed} · {assumed[row.stage]}
+                  </span>
+                )}
               </span>
               {note && (
                 <span className="basis-full pl-6 text-[11px] text-muted" data-testid={`stage-${row.stage}-why`}>{note.map(l => <span key={l} className="block">{l}</span>)}</span>
@@ -188,6 +226,16 @@ export default function StudyChainStepper() {
                 <span className="basis-full pl-6 text-[11px] text-muted" data-testid={`stage-${row.stage}-no-result`}>
                   {resultElsewhereWords(row.record?.ran_at)}
                 </span>
+              )}
+              {STAGE_INPUT_HOME[row.stage] && (
+                <button type="button" data-testid={`stage-${row.stage}-inputs`}
+                  onClick={() => openStageInputs(row.stage)}
+                  className="text-link underline underline-offset-2">
+                  {row.stage === next ? `Next: ${STAGE_INPUT_HOME[row.stage].label}` : STAGE_INPUT_HOME[row.stage].label} ›</button>
+              )}
+              {row.stage === 'load' && (
+                <button type="button" data-testid="stage-load-pq" onClick={openPowerQuality}
+                  className="text-link underline underline-offset-2">Power quality ›</button>
               )}
               {row.status === 'done' && view && holds(row.stage) === true && (view.tab !== CONTROL_CHAPTER || controlInScope) && (
                 <button type="button" data-testid={`stage-${row.stage}-link`}
@@ -200,6 +248,11 @@ export default function StudyChainStepper() {
           )
         })}
       </ol>
+      {data.stages.some(r => showsAssumed(r, assumed)) && (
+        <p className="mt-1 text-[11px] text-muted" data-testid="study-chain-assumed-key">
+          Assumed: a result of this stage rests on an assumed input.
+        </p>
+      )}
       <p className="mt-1 text-[11px] text-muted" data-testid="study-chain-basis">
         Study basis:{' '}
         <button type="button" onClick={openBasis} className="text-link underline underline-offset-2">

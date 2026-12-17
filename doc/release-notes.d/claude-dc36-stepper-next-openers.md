@@ -1,0 +1,1 @@
+* Feat(pypsa-gui): The study chain stepper marks the next stage to do, shows an "assumed" chip with the count of assumptions a stage stands on, and gives the inputs and time-base stages a mode-aware opener (in place in Guided).
