@@ -44,6 +44,7 @@ from typing import Callable
 from models.commercial import CommercialConfig, ValueFlowConfig
 from models.process_unit import bus_values, product_roles
 from services.commercial import participants as P
+from services.commercial.contracts import is_financial_ppa
 from services.commercial.lp_bindings import same_party
 
 _FRAMES = (("Generator", "generators"), ("StorageUnit", "storage_units"),
@@ -481,9 +482,10 @@ def _sold_ppas(commercial: CommercialConfig) -> list:
 def _ipp(commercial: CommercialConfig, site: _Site) -> TemplateResult:
     """K6-PARTIES-1: the producer (the site party) owns every site-side asset
     and sells its generation to a corporate offtaker on a PPA: the first saved
-    PPA the site sells, else an unpriced pay-as-produced draft settled as
-    financial against the site's export price series (no MWh paid twice); a
-    site without one is refused."""
+    PPA the site sells (taken as saved: a physical one the export price also
+    pays is noted, as the preflight warns), else an unpriced pay-as-produced
+    draft settled as financial against the site's export price series, so the
+    draft pays no MWh twice; a site without that series is refused."""
     me = commercial.site_party
     notes: list[str] = []
     drafts: list[dict] = []
@@ -506,6 +508,20 @@ def _ipp(commercial: CommercialConfig, site: _Site) -> TemplateResult:
         offtaker, name = sold[0].buyer, sold[0].buyer
         if any(same_party(offtaker, e) for e in _DEFAULT_EXTERNALS):
             notes.append(f"offtaker_is_default_external:{offtaker}")
+        off = [a for a in sold[0].asset_ids if a not in site.generators]
+        if off:
+            notes.append(f"ppa_assets_not_on_site:{sold[0].id}:" + ",".join(off))
+        # The preflight's `commercial.ppa_export_double_count` condition, said at
+        # build time: a saved PPA settled physically on MWh the site also earns
+        # the export price on (GK B (101), K6b review).
+        items = commercial.import_tariff.items if commercial.import_tariff is not None else []
+        earns_export = commercial.export_link is not None and (
+            commercial.export_price_ref is not None
+            or any(i.measured_on in ("export", "net") for i in items))
+        for c in sold:
+            if earns_export and not c.changes_dispatch and not is_financial_ppa(c) \
+                    and any(a in site.generators for a in c.asset_ids):
+                notes.append(f"sold_ppa_export_double_count:{c.id}")
     else:
         if commercial.export_price_ref is None:
             # A physical PPA sold off site would pay the producer again for MWh

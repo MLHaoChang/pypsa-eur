@@ -639,6 +639,30 @@ def test_ipp_takes_the_offtaker_from_the_ppa_the_site_sells():
     assert r.notes == ["several_sold_ppas_first_used:ppa2,ppa1"]
 
 
+def test_ipp_notes_a_sold_physical_ppa_the_export_price_also_pays():
+    """GK B (101): a saved PPA the site sells is taken as saved; settled
+    physically while the site earns the export price, the same MWh is paid
+    twice, which the build says (the preflight's condition), never refuses."""
+    export = {"export_link": "export", "export_price_ref": EXPORT_REF}
+    physical = {**PPA, "seller": "site", "buyer": "Acme Steel"}
+    r = _build("ipp", _exporting(), _commercial(contracts=[physical], **export))
+    assert r.notes == ["sold_ppa_export_double_count:ppa1"] and r.draft_contracts == []
+    financial = {**physical, "settlement": "financial", "reference_price": EXPORT_REF}
+    r = _build("ipp", _exporting(), _commercial(contracts=[financial], **export))
+    assert r.notes == []
+    r = _build("ipp", _exporting(), _commercial(
+        contracts=[{**physical, "changes_dispatch": True}], **export))
+    assert r.notes == []                                  # the LP sees the contract
+    r = _build("ipp", build_edge_15min(), _commercial(contracts=[physical]))
+    assert r.notes == []                                  # no export earnings
+
+
+def test_ipp_notes_a_sold_ppa_s_assets_off_the_site():
+    sold = {**PPA, "seller": "site", "buyer": "Acme Steel", "asset_ids": ["pv", "far_pv"]}
+    r = _build("ipp", build_edge_15min(), _commercial(contracts=[sold]))
+    assert r.notes == ["ppa_assets_not_on_site:ppa1:far_pv"]
+
+
 def test_ipp_notes_an_offtaker_that_is_a_default_external():
     sold = {**PPA, "seller": "site", "buyer": "retailer"}
     r = _build("ipp", build_edge_15min(), _commercial(contracts=[sold]))
@@ -934,6 +958,7 @@ def test_ipp_settles_its_financial_ppa_once_against_the_export_price(
     ref = n.links_t["ic_export_price"]["export"].to_numpy(float)
     pv = np.clip(n.generators_t.p["pv"].to_numpy(float), 0, None)
     hand = float((w * pv * np.where(ref >= 0, ref - 20.0, 0.0)).sum())
+    # Float sums in a different order: equal to the cent, not bit for bit.
     assert sum(ln.amount for ln in ppa) == pytest.approx(hand, abs=0.005)
     assert hand == pytest.approx(21_373.24, abs=0.005)
     # The export price is paid once, by the market, to the site: never to the offtaker.
@@ -1081,4 +1106,3 @@ def test_a_product_slack_is_never_an_owned_asset():
     assert ("Link", "hb") in owned
     assert "offtaker" in cfg.externals                          # the shortfall's payee
     assert not {("Generator", "grey"), ("Generator", "short")} & owned
-

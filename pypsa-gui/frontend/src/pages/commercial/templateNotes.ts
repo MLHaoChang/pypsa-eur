@@ -2,6 +2,7 @@
 // 04 K6a, K6b): its notes, its draft contracts and their unpriced fields. Each note is
 // keyed by its full code (`services.commercial.value_flow_templates` and
 // `participants.carry_splits`); the code itself never shows.
+import { externalWords } from './designerModel'
 import { streamLabel } from './splitsModel'
 import { CONTRACT_FIELDS } from '../results/investment/contractModel'
 import { currencyLabel, TYPE_WORDS, UNKNOWN_TYPE } from '../results/investment/contractWords'
@@ -40,7 +41,9 @@ const NOTE_WORDS: Record<string, (a: string[]) => string> = {
   several_sold_ppas_first_used: a =>
     `The site sells several PPAs (${list(a[0])}): the buyer of the first one is the offtaker.`,
   offtaker_is_default_external: a =>
-    `${a[0]} is also a default outside party: tariff items paid to it become flows to the offtaker.`,
+    `The offtaker, ${externalWords(a[0])}, is also a default outside party: tariff items paid to it become flows to the offtaker.`,
+  sold_ppa_export_double_count: a =>
+    `The site sells PPA ${a[0]} physically and also earns the export price on the same energy, so it is paid twice. Settle the PPA as financial, or let it change dispatch, in Contracts & PPAs.`,
   split_dropped: a =>
     `The saved split of ${streamLabel(a.join(':')).toLowerCase()} was dropped: one of its parties is gone.`,
   split_from_template: a =>
