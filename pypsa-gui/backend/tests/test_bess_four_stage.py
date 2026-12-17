@@ -608,6 +608,19 @@ def test_a_malformed_backup_is_refused_by_name(backup, match):
         bfs.size([LOAD], Drivers(backup=backup))
 
 
+@pytest.mark.parametrize(
+    "strings,strings_n",
+    [(1, 1), (3, 3), (6, 3), (1000, 1000)],
+    ids=["one-string", "N", "2N", "at-the-cap"],
+)
+def test_every_redundancy_tier_up_to_the_cap_is_accepted(strings, strings_n):
+    backup = {**BACKUP, "strings": strings, "strings_n": strings_n}
+    backup["p_mw"] = strings * backup["string_mw"]
+    t = bfs.size([LOAD], Drivers(backup=backup))
+    s4 = t["groups"]["load_side"]["stages"][3]
+    assert [(d["name"], d["value"]) for d in s4["drivers"]] == [("redundancy", strings)]
+
+
 def test_a_malformed_backup_in_the_hook_is_a_named_refusal():
     from services.adequacy import sizing_loop_runner as slr
 
