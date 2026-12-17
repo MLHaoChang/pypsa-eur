@@ -1,5 +1,5 @@
 // Words for what a party template's build returns (IC P3 WP3.2; site-commercial-ux
-// 04 K6a): its notes, its draft contracts and their unpriced fields. Each note is
+// 04 K6a, K6b): its notes, its draft contracts and their unpriced fields. Each note is
 // keyed by its full code (`services.commercial.value_flow_templates` and
 // `participants.carry_splits`); the code itself never shows.
 import { streamLabel } from './splitsModel'
@@ -37,6 +37,14 @@ const NOTE_WORDS: Record<string, (a: string[]) => string> = {
     `The site leases some assets from ${a[1]} (contract ${a[0]}), so it keeps them.`,
   site_keeps_stores_eaas_cannot_name: a =>
     `The site keeps ${list(a[0])}: an energy-as-a-service contract cannot name a store.`,
+  host_pays_connection: () =>
+    'The site host provides the grid connection and pays its connection fees.',
+  several_sold_ppas_first_used: a =>
+    `The site sells several PPAs; the template made the buyer of the first of ${list(a[0])} the offtaker.`,
+  offtaker_is_default_external: a =>
+    `${a[0]} is also a default outside party: tariff items paid to it become flows to the offtaker.`,
+  ipp_ppa_physical_no_export_price: () =>
+    'The offtaker\'s PPA is drafted as physical: the site has no export price series to settle a financial PPA against.',
   split_dropped: a =>
     `The saved split of ${streamLabel(a.join(':')).toLowerCase()} was dropped: one of its parties is gone.`,
   split_from_template: a =>

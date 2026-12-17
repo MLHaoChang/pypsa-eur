@@ -1,7 +1,7 @@
 """
 Value-flow templates: the five participant structures of spec §7 (Edge
 Investment Case P3 WP3.2) and the sector templates (site-commercial-ux 04,
-K6: data centre, C&I).
+K6: data centre, C&I, e-mobility, IPP).
 
 Plan: docs/superpowers/plans/2026-09-29-edge-investment-case-p3.md WP3.2.
 
@@ -463,6 +463,79 @@ def _c_and_i(commercial: CommercialConfig, site: _Site) -> TemplateResult:
         "export_revenue_to": "asset_owner"}), draft_contracts=drafts, notes=notes)
 
 
+def _sold_ppas(commercial: CommercialConfig) -> list:
+    """The saved PPAs the site sells to another party."""
+    me = commercial.site_party
+    return [c for c in commercial.contracts if c.type == "ppa"
+            and same_party(c.seller, me) and not same_party(c.buyer, me)]
+
+
+def _ipp(commercial: CommercialConfig, site: _Site) -> TemplateResult:
+    """K6-PARTIES-1: the producer (the site party) owns every site-side asset
+    and sells its generation to a corporate offtaker on a PPA: the first saved
+    PPA the site sells, else an unpriced pay-as-produced draft — financial
+    against the export price series when the site has one (no double count
+    with the export price), else physical (stated)."""
+    me = commercial.site_party
+    notes: list[str] = []
+    drafts: list[dict] = []
+    if not site.generators:
+        raise TemplateRefused("template_needs_site_generation",
+                              "ipp needs a site-side generator to sell to the offtaker")
+    sold = _sold_ppas(commercial)
+    sold_ids = {c.id for c in sold}
+    covered = {a for c in commercial.contracts if c.type == "ppa" and c.id not in sold_ids
+               for a in c.asset_ids}
+    if covered & set(site.generators):
+        raise TemplateRefused(
+            "template_conflicting_ppa",
+            "a PPA the site does not sell already covers the site's generation; "
+            "ipp would make the producer sell it again")
+    if sold:
+        if len(sold) > 1:
+            notes.append("several_sold_ppas_first_used:" + ",".join(c.id for c in sold))
+        offtaker, name = sold[0].buyer, sold[0].buyer
+        if any(same_party(offtaker, e) for e in _DEFAULT_EXTERNALS):
+            notes.append(f"offtaker_is_default_external:{offtaker}")
+    else:
+        offtaker, name = _free_party(_named_parties(commercial), "offtaker"), "Corporate offtaker"
+        cid = _free_id(commercial, "ppa_draft")
+        draft = {"type": "ppa", "id": cid, "kind": "pay_as_produced", "price": None,
+                 "tenor_years": 10, "seller": me, "buyer": offtaker,
+                 "asset_ids": list(site.generators)}
+        if commercial.export_price_ref is not None:
+            draft |= {"settlement": "financial",
+                      "reference_price": commercial.export_price_ref.model_dump(
+                          mode="json", exclude_none=True)}
+        else:
+            notes.append("ipp_ppa_physical_no_export_price")
+        drafts.append(draft)
+        notes.append(f"draft_needs:{cid}:price")
+    if not site.assets:
+        notes.append("no_site_side_assets")
+    return TemplateResult(config=ValueFlowConfig.model_validate({
+        "participants": [_participant(me, me, "site_owner"),
+                         _participant(offtaker, name, "offtaker")],
+        "asset_owners": _owned(site.assets, me)}), draft_contracts=drafts, notes=notes)
+
+
+def _e_mobility(commercial: CommercialConfig, site: _Site) -> TemplateResult:
+    """K6-PARTIES-1: the charge-point operator (the site party) owns every
+    site-side asset (chargers, batteries); the site host provides the land and
+    the grid connection, so it pays the connection fees (a `connection`
+    split)."""
+    me = commercial.site_party
+    host = _free_party(_named_parties(commercial), "host")
+    notes = ["host_pays_connection"]
+    if not site.assets:
+        notes.append("no_site_side_assets")
+    return TemplateResult(config=ValueFlowConfig.model_validate({
+        "participants": [_participant(me, me, "site_owner"),
+                         _participant(host, "Site host", "landlord")],
+        "asset_owners": _owned(site.assets, me),
+        "splits": [{"stream": "connection", "shares": {host: 1.0}}]}), notes=notes)
+
+
 TEMPLATES: dict[str, Template] = {t.name: t for t in (
     Template("single_owner", "4", _single_owner),
     Template("btm_ppa", "5", _btm_ppa),
@@ -471,6 +544,8 @@ TEMPLATES: dict[str, Template] = {t.name: t for t in (
     Template("energy_hub", "4", _energy_hub),
     Template("data_centre", "1", _data_centre),
     Template("c_and_i", "1", _c_and_i),
+    Template("e_mobility", "1", _e_mobility),
+    Template("ipp", "1", _ipp),
 )}
 
 
