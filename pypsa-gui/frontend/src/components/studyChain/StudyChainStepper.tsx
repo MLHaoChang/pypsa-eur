@@ -11,6 +11,10 @@ import { openSectionInGuided, openStudyBasis, showResultsTab } from '../../layou
 import { useResultsStatus } from '../../hooks/useResultsStatus'
 import { useHubStudy } from '../../pages/hubDesign/useHubData'
 import { studyHasResults } from '../../pages/hubDesign/flow'
+import { campusApi } from '../../api/campusElectrical'
+import { controlFindings } from '../../pages/hubDesign/ControlChapter'
+import { ISLAND_REPORT_KEY } from '../../pages/CampusIslandSection'
+import { CONTROL_STRATEGY_KEY } from '../../pages/controlStrategyWords'
 import { studyStagesApi, studyStagesKey, type StageRow } from '../../api/studyChain'
 
 type Mode = 'guided' | 'expert'
@@ -138,8 +142,16 @@ export default function StudyChainStepper() {
   // the study, the others the project's solve. Unknown while loading: neither link nor line.
   const solve = useResultsStatus(project).data
   const { study, isPending: studyPending } = useHubStudy()
+  // Guided's Dynamics opens the Control chapter, which shows the island report or a control proposal.
+  const controlReport = useQuery({ queryKey: ISLAND_REPORT_KEY(project ?? ''), retry: false,
+    queryFn: () => campusApi.islandReport(project as string), enabled: !!project && mode === 'guided' })
+  const controlProposal = useQuery({ queryKey: CONTROL_STRATEGY_KEY(project ?? ''), retry: false,
+    queryFn: () => campusApi.controlStrategy(project as string), enabled: !!project && mode === 'guided' })
+  const controlLoading = controlReport.isPending || controlProposal.isPending
   const holds = (stage: string): boolean | null => stage === 'ram'
     ? (studyPending ? null : studyHasResults(study))
+    : stage === 'dynamics' && mode === 'guided'
+      ? (controlLoading ? null : !!controlFindings(controlReport.data) || (!!controlProposal.data && controlProposal.data.state !== 'not_run'))
     : (solve === undefined ? null : !!solve.condition)
   if (!data || !data.started || data.stages.length === 0) return null
   const label = (s: string) => data.stages.find(r => r.stage === s)?.label ?? s

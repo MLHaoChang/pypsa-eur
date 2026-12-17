@@ -5,6 +5,7 @@ import StudyChainStepper, { becauseWords, failedWords, FAILED_REASON_WORDS, STAG
 import * as nav from '../../layout/flowNavigation'
 import { studyStagesApi, type StageRow, type StageStatus, type StudyChainStages } from '../../api/studyChain'
 import { useUIStore } from '../../store/uiStore'
+import { campusApi } from '../../api/campusElectrical'
 import { simulationApi, resultsApi } from '../../api/simulation'
 
 vi.mock('../../layout/flowNavigation', () => ({
@@ -22,10 +23,13 @@ function chain(status: Partial<Record<string, StageStatus>>, because: Record<str
   }))
   return { started: true, readable: true, stages }
 }
-function mount(data: StudyChainStages, mode: 'guided' | 'expert' = 'guided', holdsResult = true) {
+function mount(data: StudyChainStages, mode: 'guided' | 'expert' = 'guided', holdsResult = true, controlHeld = holdsResult) {
   useUIStore.setState({ currentProject: 'p', uiMode: mode } as never)
   // What the tabs read: the project's solve and its reliability study.
   vi.spyOn(simulationApi, 'getStatus').mockResolvedValue({ running: false, condition: holdsResult ? 'ok' : null } as never)
+  vi.spyOn(campusApi, 'islandReport').mockResolvedValue((controlHeld ? { caveat: '', missing: [], tables: [
+    { id: 'costs', group: 'study', columns: ['scenario', 'cost of island capability'], rows: [['base', 0], ['n-1', 5]] }] } : { caveat: '', missing: [], tables: [] }) as never)
+  vi.spyOn(campusApi, 'controlStrategy').mockResolvedValue({ state: 'not_run' } as never)
   vi.spyOn(resultsApi, 'getEhStudy').mockResolvedValue((holdsResult ? { status: 'done' } : { status: 'none' }) as never)
   vi.spyOn(studyStagesApi, 'get').mockResolvedValue(data)
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
@@ -154,5 +158,12 @@ describe('StudyChainStepper', () => {
     expect(await screen.findByTestId('stage-planning-link')).toBeTruthy()
     expect(await screen.findByTestId('stage-ram-link')).toBeTruthy()
     expect(screen.queryByTestId('stage-planning-copied')).toBeNull()
+  })
+
+  it('Guided Dynamics follows the Control chapter data, not the solve', async () => {
+    // A solved project whose Control chapter has no island report: no link, the line instead.
+    mount(chain({ dynamics: 'done' }), 'guided', true, false)
+    expect(await screen.findByTestId('stage-dynamics-copied')).toBeTruthy()
+    expect(screen.queryByTestId('stage-dynamics-link')).toBeNull()
   })
 })
