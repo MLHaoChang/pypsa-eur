@@ -33,6 +33,7 @@ import path from 'node:path'
 import fs from 'node:fs/promises'
 import JSZip from 'jszip'
 import * as L from './template-journeys-lib.mjs'
+import { recordModeSkips } from './template-journeys-skips.mjs'
 
 const { assert } = L
 const args = process.argv.slice(2)
@@ -683,6 +684,7 @@ async function journey(t) {
         })
       }
     }
+    recordModeSkips(ctx)
     // CI browser checks for the four journeys that had none (template-e2e 31): scheduled full mode only, on one
     // template (the data-centre hub, which has the campus grid study and the business-case preset).
     if (mode === 'full' && t.id === 'eh_datacenter') await extraJourneys(ctx, t, name)
@@ -708,6 +710,8 @@ try {
     const ok = !ctx.failed && !ctx.unexpected.length
     console.log(`${ok ? 'PASS' : 'FAIL'} ${t.id} (${mode}) run ${ctx.runSeconds ?? '-'}s steps ${ctx.steps.filter(s => s.ok && !s.xfail).length}/${ctx.steps.filter(s => !s.xfail).length}`
       + `, expected-fail gaps: ${ctx.xfails.map(x => x.id).join(',') || 'none'}`)
+    for (const k of ctx.skips) console.log(`   - skipped ${k.what}: ${k.why}`)
+    if (ctx.added.workbookS !== undefined) console.log(`   workbook slice ${ctx.added.workbookS}s`)
     for (const s of ctx.steps.filter(s => !s.ok)) console.log(`   x ${s.name}: ${s.error}`)
     if (ctx.failed && !ctx.steps.some(s => !s.ok)) console.log(`   x ${ctx.failed}`)
   }
