@@ -617,6 +617,10 @@ def test_ipp_without_an_export_price_drafts_nothing():
     with pytest.raises(T.TemplateRefused) as exc:
         T.build("ipp", build_edge_15min(), _commercial())
     assert exc.value.code == "template_needs_export_price"
+    assert str(exc.value) == (
+        "The site has no export price, and the independent power producer template settles "
+        "the offtaker's PPA against it. Set Export price in Commercial & parties, Markets & "
+        "value streams, then build again.")
 
 
 def test_ipp_takes_the_offtaker_from_the_ppa_the_site_sells():
@@ -660,13 +664,17 @@ def test_ipp_needs_site_generation():
     with pytest.raises(T.TemplateRefused) as exc:
         T.build("ipp", n, _commercial())
     assert exc.value.code == "template_needs_site_generation"
+    assert "; " not in str(exc.value) and "ipp" not in str(exc.value)
 
 
 def test_ipp_refuses_to_resell_generation_a_ppa_the_site_does_not_sell_covers():
     with pytest.raises(T.TemplateRefused) as exc:
         T.build("ipp", build_edge_15min(), _commercial(contracts=[PPA]))
     assert exc.value.code == "template_conflicting_ppa"
-    assert "ipp would make" in str(exc.value)
+    assert str(exc.value) == (
+        "Another party's PPA already covers the site's generation, so the independent power "
+        "producer template cannot sell it to an offtaker. Remove that PPA, or make the site "
+        "its seller, in Contracts & PPAs, then build again.")
 
 
 def test_an_unknown_template_is_refused():

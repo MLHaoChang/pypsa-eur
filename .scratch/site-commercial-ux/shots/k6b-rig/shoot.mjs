@@ -60,6 +60,16 @@ try {
   }
 
   const designer = p.getByTestId('vf-designer')
+  if (process.env.K6B_NO_EXPORT) {
+    // The site has no export price: building IPP is refused, in words.
+    await picker.getByLabel('Party template').selectOption('ipp')
+    await picker.getByRole('button', { name: 'Build' }).click()
+    await p.waitForTimeout(1500)
+    console.log('refused:', (await designer.innerText()).split('\n').slice(0, 2).join(' | '))
+    await shot(`k6b-ipp-refused-no-export-price-${THEME}.png`,
+               [designer.getByText(/no export price/).first(), picker])
+    process.exit(0)
+  }
   console.log('options:', JSON.stringify(await picker.locator('option').allTextContents()))
   await shot(`k6b-picker-${THEME}.png`, picker)
   const build = async (id, tag) => {

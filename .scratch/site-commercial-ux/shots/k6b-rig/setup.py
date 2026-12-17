@@ -89,7 +89,12 @@ with TestClient(app) as c:
                     "site_party": "site",
                     "import_tariff": TARIFF,
                     "export_link": "export",
-                    "export_price_ref": ref,
+                    # K6B_NO_EXPORT=1: no export price, so IPP is refused (the refusal shot).
+                    **(
+                        {}
+                        if os.environ.get("K6B_NO_EXPORT")
+                        else {"export_price_ref": ref}
+                    ),
                 }
             },
         )

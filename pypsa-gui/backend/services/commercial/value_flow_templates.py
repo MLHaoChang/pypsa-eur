@@ -221,7 +221,7 @@ def _btm_ppas(commercial: CommercialConfig) -> list:
             and same_party(c.buyer, me) and not same_party(c.seller, me)]
 
 
-def _refuse_a_ppa_over(commercial: CommercialConfig, site: _Site, whose: str, why: str,
+def _refuse_a_ppa_over(commercial: CommercialConfig, site: _Site, message: str,
                        keep=()) -> None:
     """Refuse when a saved PPA (other than those in `keep`) covers a site-side
     generator the template would put on a contract of its own."""
@@ -229,8 +229,7 @@ def _refuse_a_ppa_over(commercial: CommercialConfig, site: _Site, whose: str, wh
     covered = {a for c in commercial.contracts if c.type == "ppa" and c.id not in kept
                for a in c.asset_ids}
     if covered & set(site.generators):
-        raise TemplateRefused("template_conflicting_ppa",
-                              f"a PPA {whose} already covers the site's generation; {why}")
+        raise TemplateRefused("template_conflicting_ppa", message)
 
 
 def _site_ppa(commercial: CommercialConfig, site: _Site, name: str, default_seller: str,
@@ -254,7 +253,8 @@ def _site_ppa(commercial: CommercialConfig, site: _Site, name: str, default_sell
         if off:
             notes.append(f"ppa_assets_not_on_site:{ppa.id}:" + ",".join(off))
         return developer, assets, True
-    _refuse_a_ppa_over(commercial, site, "not bought by the site",
+    _refuse_a_ppa_over(commercial, site,
+                       "a PPA not bought by the site already covers the site's generation; "
                        f"{name} would draft a second one on the same assets")
     assets = [g for g in site.generators if g not in skip]
     if assets:
@@ -488,11 +488,17 @@ def _ipp(commercial: CommercialConfig, site: _Site) -> TemplateResult:
     notes: list[str] = []
     drafts: list[dict] = []
     if not site.generators:
-        raise TemplateRefused("template_needs_site_generation",
-                              "ipp needs a site-side generator to sell to the offtaker")
+        raise TemplateRefused(
+            "template_needs_site_generation",
+            "No generator sits on the site side of the grid connection, so the independent "
+            "power producer template has nothing to sell to an offtaker. Add a site-side "
+            "generator, then build again.")
     sold = _sold_ppas(commercial)
-    _refuse_a_ppa_over(commercial, site, "the site does not sell",
-                       "ipp would make the producer sell it again", keep=sold)
+    _refuse_a_ppa_over(
+        commercial, site,
+        "Another party's PPA already covers the site's generation, so the independent power "
+        "producer template cannot sell it to an offtaker. Remove that PPA, or make the site "
+        "its seller, in Contracts & PPAs, then build again.", keep=sold)
     if sold:
         # The first in stored order (`commercial.contracts`).
         if len(sold) > 1:
@@ -506,8 +512,9 @@ def _ipp(commercial: CommercialConfig, site: _Site) -> TemplateResult:
             # that also earn the export tariff or save its bill (GK B, K6b #1).
             raise TemplateRefused(
                 "template_needs_export_price",
-                "ipp drafts the offtaker's PPA as financial against the site's export "
-                "price series; set the export price first")
+                "The site has no export price, and the independent power producer template "
+                "settles the offtaker's PPA against it. Set Export price in Commercial & "
+                "parties, Markets & value streams, then build again.")
         offtaker, name = _free_party(_named_parties(commercial), "offtaker"), "Corporate offtaker"
         cid = _free_id(commercial, "ppa_draft")
         drafts.append({"type": "ppa", "id": cid, "kind": "pay_as_produced", "price": None,
