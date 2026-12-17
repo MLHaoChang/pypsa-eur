@@ -206,7 +206,7 @@ def _check_reliability(r: StringReliability) -> None:
     _num("string_reliability.mttr_hours", r.mttr_hours)
     if r.source not in RELIABILITY_SOURCES:
         raise BessFourStageError(
-            f"string_reliability.source: "{r.source}" is not one of {', '.join(RELIABILITY_SOURCES)}"
+            f"string_reliability.source: '{r.source}' is not one of {', '.join(RELIABILITY_SOURCES)}"
         )
 
 
