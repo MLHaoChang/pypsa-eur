@@ -625,3 +625,66 @@ def provenance_counts(templates: UnitTemplates) -> pd.Series:
     """How many (unit, param) values carry each tag — the ledger's headline."""
     counts = templates.params["source"].value_counts()
     return counts.reindex(sorted(SOURCES), fill_value=0).astype("int64")
+
+
+# ── control parameter sets for the gas-fired campus (DC 48) ──────────────────
+#
+# The governor, exciter and stabiliser a gas-turbine or combined-cycle genset
+# gets in the campus bundle. Each field carries its value AND its source: a
+# public citation, or ``PLACEHOLDER`` when no public, unit-independent value
+# exists. A unit drawn from a placeholder field is a ``placeholder`` unit in
+# the bundle's model assignment, never ``modelled``. The fields a campus
+# states (droop, rating) are overwritten from the campus with its own tag.
+# Field names and order are the .dyr layouts' (``handoff.dyr_writer``).
+
+#: The source tag of a value with no public, unit-independent citation.
+PLACEHOLDER = "placeholder (typical value, generic engineering)"
+
+#: A zero here switches a block off (no derivative term, no MW controller, no
+#: damping, no deadband, no lead-lag, no engine delay): a structural choice
+#: of the typical set, not a missing value.
+_GGOV1_TYPICAL = {
+    "rselect": 1, "fswitch": 0, "r": 0.04, "tpelec": 1.0, "maxerr": 0.05, "minerr": -0.05, "kpgov": 10.0,
+    "kigov": 2.0, "kdgov": 0.0, "tdgov": 1.0, "vmax": 1.0, "vmin": 0.15, "tact": 0.5, "kturb": 1.5,
+    "wfnl": 0.2, "tb": 0.1, "tc": 0.0, "teng": 0.0, "tfload": 3.0, "kpload": 2.0, "kiload": 0.67,
+    "ldref": 1.0, "dm": 0.0, "ropen": 0.1, "rclose": -0.1, "kimw": 0.0, "aset": 0.01, "ka": 10.0,
+    "ta": 0.1, "trate": 0.0, "db": 0.0, "tsa": 4.0, "tsb": 5.0, "rup": 99.0, "rdown": -99.0,
+}
+_ESST4B_TYPICAL = {
+    "tr": 0.0, "kpr": 3.15, "kir": 3.15, "vrmax": 1.0, "vrmin": -0.87, "ta": 0.02, "kpm": 1.0, "kim": 0.0,
+    "vmmax": 1.0, "vmmin": -0.87, "kg": 0.0, "kp": 6.73, "ki": 0.0, "vbmax": 11.63, "kc": 0.1, "xl": 0.0,
+    "thetap": 0.0,
+}
+#: IEEEST on rotor speed deviation (MODE 1), BUSR 0 (the unit's own bus).
+_IEEEST_TYPICAL = {
+    "mode": 1, "busr": 0, "a1": 0.0, "a2": 0.0, "a3": 0.0, "a4": 0.0, "a5": 0.0, "a6": 0.0,
+    "t1": 0.2, "t2": 0.02, "t3": 0.2, "t4": 0.02, "t5": 10.0, "t6": 10.0, "ks": 10.0,
+    "lsmax": 0.1, "lsmin": -0.1, "vcu": 0.0, "vcl": 0.0,
+}
+
+#: model -> {field: (value, source)}.
+CONTROL_SETS = {
+    model: {k: (v, PLACEHOLDER) for k, v in values.items()}
+    for model, values in (("GGOV1", _GGOV1_TYPICAL), ("ESST4B", _ESST4B_TYPICAL), ("IEEEST", _IEEEST_TYPICAL))
+}
+
+
+def control_set(model: str) -> dict:
+    """A copy of ``model``'s set, ``{field: (value, source)}``. An unknown
+    model, a value that is not a finite number, or a field without a source
+    is refused: nothing reaches a .dyr unsourced."""
+    if model not in CONTROL_SETS:
+        raise ContractError(f"no control parameter set for {model!r}; sets: {sorted(CONTROL_SETS)}")
+    out = {}
+    for k, (v, src) in CONTROL_SETS[model].items():
+        if not (isinstance(src, str) and src.strip()):
+            raise ContractError(f"{model}.{k}: no source; cite one or mark it {PLACEHOLDER!r}")
+        if not _is_number(v):  # a finite int or float, not a bool
+            raise ContractError(f"{model}.{k}: {v!r} is not a finite number")
+        out[k] = (v, src)
+    return out
+
+
+def is_placeholder(source: str) -> bool:
+    """True for a value tagged ``PLACEHOLDER``."""
+    return source == PLACEHOLDER
