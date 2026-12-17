@@ -11,6 +11,7 @@ from services.adequacy import bess_stage4_inputs as S4
 from services.compare import intent_jobs
 from tests.test_bess_four_stage import _inputs, _net
 from tests.test_reserve_products import _dc_project
+from tests.test_viewer_role_gate import baseline, helpers_state, world  # noqa: F401 (fixtures)
 
 RELIABILITY = {"q": 0.001, "mttr_hours": 8.0, "source": "datasheet"}
 SIZED = {"final": {"sizes": {"charger:s": 6.0, "store:s": 4.0}}}
@@ -199,18 +200,20 @@ def test_the_comparison_passes_the_stage4_inputs_and_keeps_them_out_of_the_finge
     monkeypatch.setattr("services.adequacy.sizing_loop_runner.run_sizing", fake_run)
     name = api_project()
     records = []
-    for target in (0.99, 0.999):
-        monkeypatch.setattr(
-            "services.adequacy.bess_stage4_inputs.stage4_inputs",
-            lambda n, d, inputs, t=target: {**inputs, "backup_sizing": None, "availability_target": t,
-                                             "bess_input_notes": [f"n{t}"]},
-        )
+    without = lambda n, d, inputs: dict(inputs)  # noqa: E731 (no stage-4 inputs at all)
+    for fill in (without,
+                 lambda n, d, inputs: {**inputs, "backup_sizing": None, "availability_target": 0.99,
+                                       "bess_input_notes": ["n0.99"]},
+                 lambda n, d, inputs: {**inputs, "backup_sizing": None, "availability_target": 0.999,
+                                       "bess_input_notes": ["n0.999"]}):
+        monkeypatch.setattr("services.adequacy.bess_stage4_inputs.stage4_inputs", fill)
         intent_jobs.clear()
         assert E._post(client, name, [{"intent": "A"}, {"intent": "B"}]).status_code == 202
         records.append(_done(client))
-    assert [s[1] for s in seen] == [0.99, 0.99, 0.999, 0.999]
-    assert seen[0][2] == ["n0.99"]
-    assert records[0]["fingerprint"] == records[1]["fingerprint"]
+    assert [s[1] for s in seen] == [None, None, 0.99, 0.99, 0.999, 0.999]
+    assert seen[0][2] == [] and seen[2][2] == ["n0.99"]
+    assert records[0]["fingerprint"] == records[1]["fingerprint"] == records[2]["fingerprint"]
+    assert json.dumps(records[0]["inputs"], sort_keys=True) == json.dumps(records[2]["inputs"], sort_keys=True)
     assert records[0]["inputs"] == records[1]["inputs"]
 
 
@@ -385,6 +388,24 @@ def test_out_of_date_names_each_change_since_the_run(client, api_project, table,
     assert run(fingerprint={"network_sha256": "x"}) == ["the saved network changed since the comparison ran"]
     assert run(bess_sources_sha256="then") == [
         "the backup setting or the study basis's availability target changed since the comparison ran"]
+    import pathlib
+
+    real = pathlib.Path.read_bytes
+
+    def unreadable(self):
+        if self.name == "network.nc":
+            raise PermissionError("no")
+        return real(self)
+
+    monkeypatch.setattr(pathlib.Path, "read_bytes", unreadable)
+    assert run(fingerprint={"network_sha256": "x"}, bess_sources_sha256="now") == []
+    monkeypatch.setattr(pathlib.Path, "read_bytes", real)
+    (seen[0] / "network.nc").rename(seen[0] / "network.nc.away")
+    try:
+        assert run(fingerprint={"network_sha256": sha}, bess_sources_sha256="now") == [
+            "the saved network changed since the comparison ran"]
+    finally:
+        (seen[0] / "network.nc.away").rename(seen[0] / "network.nc")
     monkeypatch.setattr("routers.compare._sidecars_changed", lambda d, rec: True)
     assert run() == ["the island settings, cuts or grid limits changed since the comparison ran"]
 
@@ -525,8 +546,13 @@ def test_refused_and_absent_tables_say_why(monkeypatch):
 )
 def test_the_summary_leads_with_what_makes_the_run_not_current(monkeypatch, extra, lead):
     D, _ = _tool(monkeypatch, _payload([{"intent": "A", "outcome": "pass", "bess_requirement": None}], **extra))
-    [r] = D.get_bess_requirement()["intents"]
+    got = D.get_bess_requirement()
+    [r] = got["intents"]
     assert r["summary"][: len(lead)] == lead and r["summary"][len(lead)].startswith("not built:")
+    assert got["summary"] == lead
+    # With no finished intent the run-level lines still reach the model.
+    D, _ = _tool(monkeypatch, _payload([], **extra))
+    assert D.get_bess_requirement()["summary"] == lead
 
 
 def test_the_forwarded_table_and_the_summary_are_capped(monkeypatch, table):
@@ -580,8 +606,119 @@ def test_the_description_claims_only_what_the_payload_carries():
     desc = json.dumps(C.TOOLS[0])
     top = re.search(r"Returns \{(.*?), intents: \[\{(.*?)\}\]\}", desc)
     assert top.group(1).split(", ") == ["job_id", "status", "error", "finished_at", "sidecars_changed",
-                                        "out_of_date"]
+                                        "out_of_date", "summary"]
     assert top.group(2).split(", ") == ["intent", "outcome", "bess_requirement", "summary"]
     for state in ("no_data", "running", "failed", "refused", "not sized", "out of date", "unknown_design_intent",
                   "units_more", "notes_more", "indicative", "subsystem"):
         assert state in desc, state
+
+
+def test_the_pick_record_does_not_carry_the_table(tmp_path, table, monkeypatch):
+    """GK A F7: `chosen_sheet.choose` writes the picked row without the BESS table."""
+    from services import control_settings
+    from services.compare import chosen_sheet
+
+    def files(sheet, j, c):
+        j.write_text("{}")
+        c.write_text("")
+        return [j, c]
+
+    monkeypatch.setattr(control_settings, "write_sheet_files", files)
+    row = {"intent": "A", "status": "converged", "outcome": "pass", "sheet": {"ok": True, "flags": []},
+           "bess_requirement": table}
+    record = {"job_id": "j", "status": "done", "rows": [row], "fingerprint": {"network_sha256": "x"},
+              "started_at": 1.0}
+    chosen = chosen_sheet.choose(tmp_path, record, "A")
+    assert "bess_requirement" not in chosen["row"] and chosen["row"]["intent"] == "A"
+    saved = json.loads((chosen_sheet.sheet_dir(tmp_path) / chosen_sheet.CHOSEN_FILE).read_text())
+    assert "bess_requirement" not in json.dumps(saved) and "Power" not in json.dumps(saved)
+
+
+def test_an_unknown_intent_reaches_the_model_as_a_typed_refusal(world):
+    """GK B 4: through the real tool dispatch, the model sees `unknown_design_intent` naming the held intents."""
+    from tests.test_dc_study_chain_read_tools import _refusal
+
+    _job(str(world["project"]), [_row("A", None), _row("B", None)])
+    err = _refusal(world, "get_bess_requirement", {"intent": "Z"})
+    assert err["error_kind"] == "unknown_design_intent" and "it holds A, B." in err["message"]
+
+
+# ── edges the mutant run found untested ──────────────────────────────────────
+
+
+def test_a_stored_planning_horizon_sets_the_backup_years(tmp_path, monkeypatch):
+    from project_templates import eh_templates as t
+    from services.adequacy import dc_backup
+
+    _basis(monkeypatch, None)
+    n = _dc_project(tmp_path, {"mode": "bess"})
+    years = []
+    real = dc_backup.size_bess
+    monkeypatch.setattr(dc_backup, "size_bess", lambda *a, **kw: years.append(kw["years"]) or real(*a, **kw))
+    S4.stage4_inputs(n, tmp_path, {})
+    meta = json.loads((tmp_path / dc_backup.META_FILE).read_text())
+    native = t.NATIVE_PLANNING["eh_datacenter"]
+    meta["planning"] = {"periods": [2030], "end_year": 2030 + native.analysis_years + 4}
+    (tmp_path / dc_backup.META_FILE).write_text(json.dumps(meta))
+    S4.stage4_inputs(n, tmp_path, {})
+    assert years[0] == native.analysis_years and years[1] != years[0]
+
+
+def test_a_basis_with_no_criteria_reads_as_no_target_and_still_digests(tmp_path, monkeypatch):
+    monkeypatch.setattr("services.study_chain.study_basis", lambda d: {"basis": {"criteria": None}})
+    assert S4.stage4_inputs(None, tmp_path, {})["bess_input_notes"][-1] == (
+        "stage 4: the study basis holds no availability target")
+    with_criteria_none = S4.sources_sha256(tmp_path)
+    monkeypatch.setattr("services.study_chain.study_basis", lambda d: {"basis": None, "problem": "x"})
+    assert S4.sources_sha256(tmp_path) == with_criteria_none
+
+
+def test_the_digest_moves_with_the_planning_horizon(tmp_path, monkeypatch):
+    from services.adequacy import dc_backup
+
+    _basis(monkeypatch, None)
+    _dc_project(tmp_path, {"mode": "bess"})
+    before = S4.sources_sha256(tmp_path)
+    meta = json.loads((tmp_path / dc_backup.META_FILE).read_text())
+    meta["planning"] = {"periods": [2030], "end_year": 2050}
+    (tmp_path / dc_backup.META_FILE).write_text(json.dumps(meta))
+    assert S4.sources_sha256(tmp_path) != before
+
+
+def test_caps_hold_exactly_at_the_cap_and_tolerate_absent_lists(table):
+    import copy
+
+    from services.chat_dispatchers import bess_requirement as D
+
+    lines = D.summary(table, [f"lead {i}" for i in range(D.LINES_CAP - 8)])
+    assert len(lines) == D.LINES_CAP and not lines[-1].startswith("…")
+    at = copy.deepcopy(table)
+    at["notes"] = [f"n{i}" for i in range(D.NOTES_CAP)]
+    at["groups"]["load_side"]["units"] = None
+    del at["groups"]["generation_side"]["units"]
+    out = D.capped_table(at)
+    assert "notes_more" not in out and len(out["notes"]) == D.NOTES_CAP
+    assert out["groups"]["load_side"]["units"] == [] == out["groups"]["generation_side"]["units"]
+    del at["notes"]
+    assert D.capped_table(at)["notes"] == []
+
+
+def test_an_intent_asked_of_a_run_with_no_finished_rows_says_so(client, api_project):
+    import threading
+
+    name = api_project()
+    go = threading.Event()
+    intent_jobs.start(_uuid(client, name), [_Spec("A")], lambda stop, note: go.wait(5) and {"rows": []})
+    try:
+        r = client.get(URL.format(name), params={"intent": "A"})
+        assert r.status_code == 422 and r.json()["detail"]["message"].endswith("it holds no finished intents yet.")
+    finally:
+        go.set()
+
+
+def test_the_record_keeps_the_sidecar_digests_for_the_currency_check():
+    intent_jobs.start("u-d", [_Spec("A")], lambda stop, note: {"rows": []}, sidecar_digests={"f": "1"},
+                      fingerprint={"network_sha256": "s"}, bess_sources_sha256="b")
+    got = intent_jobs.bess_requirements("u-d")
+    assert (got["sidecar_digests"], got["fingerprint"], got["bess_sources_sha256"]) == ({"f": "1"},
+                                                                                       {"network_sha256": "s"}, "b")

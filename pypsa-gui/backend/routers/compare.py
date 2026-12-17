@@ -771,6 +771,8 @@ def post_intent_comparison(
             timezone=config_commercial(config).get("timezone") or None)
         # DC chain 19 PR 2: the BESS table's stage-4 inputs from the project (backup strings, study-basis
         # target); read by the table only, never by a solve or the fingerprint below.
+        # The digest first: a project edit between the two reads then shows as out of date, never as current.
+        stage4_sha256 = sources_sha256(project.directory)
         inputs = stage4_inputs(network, project.directory, inputs)
         _check_inputs(network, SizingInputs(**inputs))
         if refusals(config):
@@ -820,7 +822,7 @@ def post_intent_comparison(
     started = False
     try:
         out = intent_jobs.start(project.uuid, body.intents, work, inputs=used, fingerprint=fingerprint,
-                                sidecar_digests=digests, bess_sources_sha256=sources_sha256(project.directory))
+                                sidecar_digests=digests, bess_sources_sha256=stage4_sha256)
         started = True
         return out
     except intent_jobs.JobBusy as exc:
@@ -882,8 +884,13 @@ def _bess_out_of_date(directory: pathlib.Path, rec: dict) -> list[str]:
     ran = (rec.get("fingerprint") or {}).get("network_sha256")
     nc_path = directory / "network.nc"
     if ran is not None:
-        with PyPSAService.get_netcdf_io_lock():
-            now = hashlib.sha256(nc_path.read_bytes()).hexdigest() if nc_path.exists() else None
+        try:
+            with PyPSAService.get_netcdf_io_lock():
+                now = hashlib.sha256(nc_path.read_bytes()).hexdigest()
+        except FileNotFoundError:
+            now = None                                 # a network that is gone has changed
+        except OSError:
+            now = ran                                  # one that cannot be read adds nothing
         if now != ran:
             reasons.append("the saved network changed since the comparison ran")
     if rec.get("sidecars_changed"):

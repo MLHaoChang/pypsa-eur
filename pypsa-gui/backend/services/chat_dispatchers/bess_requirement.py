@@ -27,12 +27,6 @@ def _stage_names() -> dict[int, str]:
     return {number: name for number, name, _ in bfs.STAGES}
 
 
-def _group_labels() -> dict[str, str]:
-    from services.adequacy import bess_four_stage as bfs
-
-    return bfs.GROUP_LABELS
-
-
 def _line(q: dict, names: dict[int, str]) -> str:
     """One quantity: its value and the stage that sets it, or 'not sized' with the reason (never 0)."""
     if q.get("status") != "sized":
@@ -61,7 +55,9 @@ def summary(table: dict | None, lead: list[str] = ()) -> list[str]:
         return lines + ["not built: this intent's sizing loop solved no round, or was aborted or failed"]
     if "refused" in table:
         return lines + [f"not built: {table['refused']}"]
-    names, labels = _stage_names(), _group_labels()
+    from services.adequacy.bess_four_stage import GROUP_LABELS as labels
+
+    names = _stage_names()
     for group, g in table["groups"].items():
         lines += [f"{labels.get(group, group)}: {_line(q, names)}" for q in g["quantities"].values()]
         if g.get("availability"):
@@ -107,8 +103,10 @@ def get_bess_requirement(intent: str | None = None) -> dict:
     if out is None:
         return _no_data("bess_requirement", _NONE_HELD)
     lead = _lead(out)
-    return {**out, "intents": [{**r, "bess_requirement": capped_table(r["bess_requirement"]),
-                                "summary": summary(r["bess_requirement"], lead)} for r in out["intents"]]}
+    # The run-level lines also stand alone, so a run with no finished intent still says them.
+    return {**out, "summary": lead,
+            "intents": [{**r, "bess_requirement": capped_table(r["bess_requirement"]),
+                         "summary": summary(r["bess_requirement"], lead)} for r in out["intents"]]}
 
 
 DISPATCHERS = {
