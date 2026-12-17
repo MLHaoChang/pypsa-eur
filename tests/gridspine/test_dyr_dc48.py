@@ -42,16 +42,88 @@ DATA = pathlib.Path(__file__).parent / "data"
 #: (the two agree), NOT read from DYR_CONTROLS. ICONs first: the integer
 #: fields GridPACK's parser reads with atoi.
 PUBLIC_ORDER = {
-    "GGOV1": (("Rselect", "Fswitch"), (
-        "R", "Tpelec", "maxerr", "minerr", "Kpgov", "KIgov", "Kdgov", "Tdgov", "VMAX", "VMIN", "Tact", "Kturb",
-        "Wfnl", "Tb", "Tc", "Teng", "Tfload", "Kpload", "KIload", "Ldref", "Dm", "Ropen", "Rclose", "KImw",
-        "Aset", "Ka", "Ta", "Trate", "db", "Tsa", "Tsb", "Rup", "Rdown")),
-    "ESST4B": ((), (
-        "TR", "KPR", "KIR", "VRMAX", "VRMIN", "TA", "KPM", "KIM", "VMMAX", "VMMIN", "KG", "KP", "KI", "VBMAX",
-        "KC", "XL", "THETAP")),
-    "IEEEST": (("MODE", "BUSR"), (
-        "A1", "A2", "A3", "A4", "A5", "A6", "T1", "T2", "T3", "T4", "T5", "T6", "KS", "LSMAX", "LSMIN", "VCU",
-        "VCL")),
+    "GGOV1": (
+        ("Rselect", "Fswitch"),
+        (
+            "R",
+            "Tpelec",
+            "maxerr",
+            "minerr",
+            "Kpgov",
+            "KIgov",
+            "Kdgov",
+            "Tdgov",
+            "VMAX",
+            "VMIN",
+            "Tact",
+            "Kturb",
+            "Wfnl",
+            "Tb",
+            "Tc",
+            "Teng",
+            "Tfload",
+            "Kpload",
+            "KIload",
+            "Ldref",
+            "Dm",
+            "Ropen",
+            "Rclose",
+            "KImw",
+            "Aset",
+            "Ka",
+            "Ta",
+            "Trate",
+            "db",
+            "Tsa",
+            "Tsb",
+            "Rup",
+            "Rdown",
+        ),
+    ),
+    "ESST4B": (
+        (),
+        (
+            "TR",
+            "KPR",
+            "KIR",
+            "VRMAX",
+            "VRMIN",
+            "TA",
+            "KPM",
+            "KIM",
+            "VMMAX",
+            "VMMIN",
+            "KG",
+            "KP",
+            "KI",
+            "VBMAX",
+            "KC",
+            "XL",
+            "THETAP",
+        ),
+    ),
+    "IEEEST": (
+        ("MODE", "BUSR"),
+        (
+            "A1",
+            "A2",
+            "A3",
+            "A4",
+            "A5",
+            "A6",
+            "T1",
+            "T2",
+            "T3",
+            "T4",
+            "T5",
+            "T6",
+            "KS",
+            "LSMAX",
+            "LSMIN",
+            "VCU",
+            "VCL",
+        ),
+    ),
 }
 NEW = tuple(PUBLIC_ORDER)
 
@@ -81,7 +153,9 @@ def test_the_icon_split_is_the_integer_fields_gridpack_parses_with_atoi():
     assert DYR_CONTROLS["IEEEST"][0] == ("mode", "busr")
     assert DYR_CONTROLS["ESST4B"][0] == ()
     for model in NEW:
-        assert {s.split()[0] for s in MODEL_PIN[model][3]} == {"andes", "GridPACK"}, model
+        assert {s.split()[0] for s in MODEL_PIN[model][3]} == {"andes", "GridPACK"}, (
+            model
+        )
 
 
 @pytest.mark.parametrize("model", NEW)
@@ -143,7 +217,10 @@ def test_a_layout_off_its_pin_is_refused(monkeypatch):
 
 def test_the_records_that_predate_the_pins_are_written_as_before():
     assert set(DYR_CONTROLS) - set(MODEL_PIN) == {"DEGOV1", "SEXS", "GENCLS"}
-    assert format_record(3, "1", "GENCLS", {"h": 0.0, "d": 0.0}) == "     3 'GENCLS' '1 '    0.00000   0.00000 /"
+    assert (
+        format_record(3, "1", "GENCLS", {"h": 0.0, "d": 0.0})
+        == "     3 'GENCLS' '1 '    0.00000   0.00000 /"
+    )
 
 
 # --- parameter sets --------------------------------------------------------------
@@ -209,19 +286,28 @@ def _record(b, model):
 
 
 @pytest.mark.parametrize("mover", ["gas_turbine", "combined_cycle"])
-def test_a_gas_turbine_or_combined_cycle_genset_gets_ggov1_with_its_droop_and_rating(tmp_path, mover):
+def test_a_gas_turbine_or_combined_cycle_genset_gets_ggov1_with_its_droop_and_rating(
+    tmp_path, mover
+):
     camp, b = _gas(tmp_path, prime_mover=mover)
     g = _record(b, "GGOV1")
     assert g["r"] == 0.04 and g["trate"] == float(camp.units.at["GEN1", "p_mw"])
     assert g["kigov"] == 2.0
-    assert (g["rselect"], g["fswitch"]) == (1, 0)  # electrical-power feedback; fuel-flow input not switched
+    assert (g["rselect"], g["fswitch"]) == (
+        1,
+        0,
+    )  # electrical-power feedback; fuel-flow input not switched
     assert not any("'DEGOV1'" in ln for ln in _dyr(b))
     assert (b.records["GGOV1"], b.records["DEGOV1"]) == (1, 0)
     text = read(b, "README.md")
     assert CB.LEDGER_GAS in text and CB.LEDGER[0] not in text
     assert (CB.LEDGER_CC in text) == (mover == "combined_cycle")
     d = b.drafted[b.drafted["record"] == "GGOV1"].set_index("param")["source"]
-    assert d["r"].startswith("campus") and d["trate"] == "campus P_n (MW)" and d["kpgov"] == UP.PLACEHOLDER
+    assert (
+        d["r"].startswith("campus")
+        and d["trate"] == "campus P_n (MW)"
+        and d["kpgov"] == UP.PLACEHOLDER
+    )
 
 
 def test_an_isochronous_gas_turbine_has_no_droop(tmp_path):
@@ -229,7 +315,10 @@ def test_an_isochronous_gas_turbine_has_no_droop(tmp_path):
     del g["droop_pct"]
     _, b = bundle(tmp_path, spec(gen_island=g))
     assert _record(b, "GGOV1")["r"] == 0.0
-    assert b.drafted.set_index(["record", "param"]).at[("GGOV1", "r"), "source"] == "campus (isochronous)"
+    assert (
+        b.drafted.set_index(["record", "param"]).at[("GGOV1", "r"), "source"]
+        == "campus (isochronous)"
+    )
 
 
 def test_a_modern_exciter_and_stabiliser_follow_the_genset_block(tmp_path):
@@ -248,20 +337,34 @@ def test_the_new_records_reach_the_psse_pack_too(tmp_path):
         assert f"'{model}'" in pack, model
 
 
-@pytest.mark.parametrize("bad, match", [
-    ({"prime_mover": "steam"}, "prime_mover is 'steam'"),
-    ({"exciter": "ESAC7B"}, "exciter is 'ESAC7B'"),
-    ({"pss": "yes"}, "pss must be true or false"),
-    ({"excitation": "none", "exciter": "ESST4B"}, "without excitation control has no exciter or stabiliser"),
-    ({"excitation": "none", "pss": True}, "without excitation control has no exciter or stabiliser"),
-    ({"excitation": "none", "exciter": "SEXS"}, "without excitation control has no exciter or stabiliser"),
-])
+@pytest.mark.parametrize(
+    "bad, match",
+    [
+        ({"prime_mover": "steam"}, "prime_mover is 'steam'"),
+        ({"exciter": "ESAC7B"}, "exciter is 'ESAC7B'"),
+        ({"pss": "yes"}, "pss must be true or false"),
+        (
+            {"excitation": "none", "exciter": "ESST4B"},
+            "without excitation control has no exciter or stabiliser",
+        ),
+        (
+            {"excitation": "none", "pss": True},
+            "without excitation control has no exciter or stabiliser",
+        ),
+        (
+            {"excitation": "none", "exciter": "SEXS"},
+            "without excitation control has no exciter or stabiliser",
+        ),
+    ],
+)
 def test_the_genset_model_fields_are_checked(tmp_path, bad, match):
     with pytest.raises(ContractError, match=match):
         _gas(tmp_path, **bad)
 
 
-def test_a_genset_without_excitation_control_and_no_exciter_or_pss_is_accepted(tmp_path):
+def test_a_genset_without_excitation_control_and_no_exciter_or_pss_is_accepted(
+    tmp_path,
+):
     _, b = _gas(tmp_path, excitation="none", prime_mover="gas_turbine", pss=False)
     assert [ln.split("'")[1] for ln in _dyr(b)] == ["GENCLS", "GENSAL", "GGOV1"]
 
@@ -269,11 +372,17 @@ def test_a_genset_without_excitation_control_and_no_exciter_or_pss_is_accepted(t
 def test_a_genset_block_that_does_not_state_its_models_validates_as_before():
     from gridspine.schema.island import validate_unit_island  # noqa: PLC0415
 
-    with_fields = genset() | {"prime_mover": "reciprocating", "exciter": "SEXS", "pss": False}
+    with_fields = genset() | {
+        "prime_mover": "reciprocating",
+        "exciter": "SEXS",
+        "pss": False,
+    }
     plain = validate_unit_island("G", "genset", genset())
     full = validate_unit_island("G", "genset", with_fields)
     assert not {"prime_mover", "exciter", "pss"} & set(plain)
-    assert {k: v for k, v in full.items() if k not in ("prime_mover", "exciter", "pss")} == plain
+    assert {
+        k: v for k, v in full.items() if k not in ("prime_mover", "exciter", "pss")
+    } == plain
 
 
 # --- byte identity (master 527e1a23) ----------------------------------------------
@@ -281,15 +390,22 @@ def test_a_genset_block_that_does_not_state_its_models_validates_as_before():
 
 def _without_assignment(text):
     head, _, rest = text.partition("## Model assignment\n")
-    return head + rest[rest.index("## Ledger\n"):]
+    return head + rest[rest.index("## Ledger\n") :]
 
 
 def test_a_pack_without_the_new_models_is_byte_identical_to_master(tmp_path):
     _, b = bundle(tmp_path)
     case = b.path.name
-    assert (b.path / f"{case}.dyr").read_bytes() == (DATA / "campus_bundle.dyr").read_bytes()  # v33
-    assert (b.path / "psse_v35" / f"{case}.dyr").read_bytes() == (DATA / "campus_bundle_psse_v35.dyr").read_bytes()
-    assert _without_assignment(read(b, "README.md")) == (DATA / "campus_bundle.README.md").read_text()
+    assert (b.path / f"{case}.dyr").read_bytes() == (
+        DATA / "campus_bundle.dyr"
+    ).read_bytes()  # v33
+    assert (b.path / "psse_v35" / f"{case}.dyr").read_bytes() == (
+        DATA / "campus_bundle_psse_v35.dyr"
+    ).read_bytes()
+    assert (
+        _without_assignment(read(b, "README.md"))
+        == (DATA / "campus_bundle.README.md").read_text()
+    )
 
 
 def test_stating_the_default_models_changes_nothing(tmp_path):
@@ -303,7 +419,9 @@ def test_stating_the_default_models_changes_nothing(tmp_path):
 
 
 def _table(b):
-    return pd.read_csv(b.path / CB.ASSIGNMENT, keep_default_na=False).set_index("unit_id")
+    return pd.read_csv(b.path / CB.ASSIGNMENT, keep_default_na=False).set_index(
+        "unit_id"
+    )
 
 
 def test_every_unit_has_one_assignment_row_with_a_known_status(tmp_path):
@@ -318,22 +436,43 @@ def test_every_unit_has_one_assignment_row_with_a_known_status(tmp_path):
 def test_the_statuses_of_the_reference_campus(tmp_path):
     _, b = bundle(tmp_path)
     t = _table(b)
-    assert t["status"].to_dict() == {"GRID": "modelled", "BESS1": "pending", "PV1": "placeholder",
-                                     "GEN1": "placeholder", "DC_LOAD": "placeholder"}
+    assert t["status"].to_dict() == {
+        "GRID": "modelled",
+        "BESS1": "pending",
+        "PV1": "placeholder",
+        "GEN1": "placeholder",
+        "DC_LOAD": "placeholder",
+    }
     assert t.at["GEN1", "records"] == "GENSAL DEGOV1 SEXS"
     text = read(b, "README.md")
-    assert "| GEN1 | genset | GENSAL DEGOV1 SEXS | placeholder |" in text and "| PV1 | pv | - | placeholder |" in text
+    assert (
+        "| GEN1 | genset | GENSAL DEGOV1 SEXS | placeholder |" in text
+        and "| PV1 | pv | - | placeholder |" in text
+    )
     man = __import__("json").loads(read(b, "manifest.json"))
-    assert man["files"] == [f"{b.path.name}.raw", f"{b.path.name}.dyr", "gfm_models.csv", CB.ASSIGNMENT,
-                            "README.md", "manifest.json"]
-    assert "parameters by name in gfm_models.csv, record pending" in t.at["BESS1", "note"]
-    assert "REGFM_A1: the public specification gives its parameters" in t.at["BESS1", "note"]
+    assert man["files"] == [
+        f"{b.path.name}.raw",
+        f"{b.path.name}.dyr",
+        "gfm_models.csv",
+        CB.ASSIGNMENT,
+        "README.md",
+        "manifest.json",
+    ]
+    assert (
+        "parameters by name in gfm_models.csv, record pending" in t.at["BESS1", "note"]
+    )
+    assert (
+        "REGFM_A1: the public specification gives its parameters"
+        in t.at["BESS1", "note"]
+    )
 
 
 def test_the_dc_load_is_a_placeholder_refused_by_name_in_the_table_and_readme(tmp_path):
     _, b = bundle(tmp_path)
     note = _table(b).at["DC_LOAD", "note"]
-    assert note.startswith("DC load model (constant-power electronic share): CMLDBLU2: no public parser table")
+    assert note.startswith(
+        "DC load model (constant-power electronic share): CMLDBLU2: no public parser table"
+    )
     assert f"| DC_LOAD | load | - | placeholder | {note} |" in read(b, "README.md")
 
 
@@ -345,7 +484,9 @@ def test_a_unit_without_parameters_is_missing_never_defaulted(tmp_path):
     assert (t.at["GEN1", "status"], t.at["GEN1", "records"]) == ("missing", "")
     assert "without island data" in t.at["GEN1", "note"]
     assert "| GEN1 | genset | - | missing |" in read(b, "README.md")
-    assert not any(f" '{m}' " in ln for ln in _dyr(b) for m in ("GENSAL", "DEGOV1", "GGOV1"))
+    assert not any(
+        f" '{m}' " in ln for ln in _dyr(b) for m in ("GENSAL", "DEGOV1", "GGOV1")
+    )
 
 
 def test_a_genset_is_modelled_only_when_every_value_is_sourced(tmp_path, monkeypatch):
@@ -354,15 +495,28 @@ def test_a_genset_is_modelled_only_when_every_value_is_sourced(tmp_path, monkeyp
     assert "GGOV1 34" in _table(b).at["GEN1", "note"]
     monkeypatch.setattr(CB, "_placeholder", lambda source: False)
     _, b = _gas(tmp_path / "b", prime_mover="gas_turbine")
-    assert (_table(b).at["GEN1", "status"], _table(b).at["GEN1", "note"]) == ("modelled", "every value sourced")
+    assert (_table(b).at["GEN1", "status"], _table(b).at["GEN1", "note"]) == (
+        "modelled",
+        "every value sourced",
+    )
 
 
 def test_the_table_and_readme_list_the_same_placeholder_units(tmp_path):
     _, b = _gas(tmp_path, prime_mover="combined_cycle", exciter="ESST4B", pss=True)
     t = _table(b)
-    rows = [ln.split(" | ") for ln in read(b, "README.md").splitlines() if ln.startswith("| ") and " | " in ln]
-    in_readme = {r[0].removeprefix("| ") for r in rows if len(r) == 5 and r[3] == "placeholder"}
-    assert in_readme == set(t.index[t["status"] == "placeholder"]) == {"PV1", "GEN1", "DC_LOAD"}
+    rows = [
+        ln.split(" | ")
+        for ln in read(b, "README.md").splitlines()
+        if ln.startswith("| ") and " | " in ln
+    ]
+    in_readme = {
+        r[0].removeprefix("| ") for r in rows if len(r) == 5 and r[3] == "placeholder"
+    }
+    assert (
+        in_readme
+        == set(t.index[t["status"] == "placeholder"])
+        == {"PV1", "GEN1", "DC_LOAD"}
+    )
 
 
 def test_placeholder_reads_the_unit_params_tag_and_assumed():
@@ -385,8 +539,16 @@ def test_a_fuel_cell_gets_exactly_the_generic_converter_pair(tmp_path):
     s["campus"]["units"]["PV1"]["kind"] = "fuel_cell"
     _, b = bundle(tmp_path, s)
     pack = (b.path / "psse_v35" / f"{b.path.name}.dyr").read_text()
-    models = sorted({ln.split("'")[1] for ln in pack.splitlines() if "'" in ln and " 'GEN" not in ln
-                     and ln.split("'")[1] not in DW.DYR_CONTROLS and ln.split("'")[1] not in DW.DYR_CONS})
+    models = sorted(
+        {
+            ln.split("'")[1]
+            for ln in pack.splitlines()
+            if "'" in ln
+            and " 'GEN" not in ln
+            and ln.split("'")[1] not in DW.DYR_CONTROLS
+            and ln.split("'")[1] not in DW.DYR_CONS
+        }
+    )
     assert models == ["REECA1", "REGCA1"]
     t = _table(b)
     assert (t.at["PV1", "kind"], t.at["PV1", "status"]) == ("fuel_cell", "placeholder")
@@ -398,24 +560,49 @@ def test_a_fuel_cell_behind_a_plant_controller_also_gets_repca1(tmp_path):
     s = spec()
     s["campus"]["units"]["PV1"]["kind"] = "fuel_cell"
     plant, ms = _plant_and_model_set()
-    b = CB.export_campus_bundle(tmp_path, build_campus(s), rows(), "h18", plant=plant, model_set=ms,
-                                variant="aggregated")
+    b = CB.export_campus_bundle(
+        tmp_path,
+        build_campus(s),
+        rows(),
+        "h18",
+        plant=plant,
+        model_set=ms,
+        variant="aggregated",
+    )
     pack = (b.path / "psse_v35" / f"{b.path.name}.dyr").read_text()
-    models = sorted({ln.split("'")[1] for ln in pack.splitlines() if "'" in ln
-                     and ln.split("'")[1] not in DW.DYR_CONTROLS and ln.split("'")[1] not in DW.DYR_CONS})
+    models = sorted(
+        {
+            ln.split("'")[1]
+            for ln in pack.splitlines()
+            if "'" in ln
+            and ln.split("'")[1] not in DW.DYR_CONTROLS
+            and ln.split("'")[1] not in DW.DYR_CONS
+        }
+    )
     assert models == ["REECA1", "REGCA1", "REPCA1"]
 
 
 def test_the_bundle_checks_the_new_models_at_its_own_version(monkeypatch, tmp_path):
-    monkeypatch.setitem(MODEL_PIN, "GGOV1", MODEL_PIN["GGOV1"][:2] + (35,) + MODEL_PIN["GGOV1"][3:])
-    with pytest.raises(ContractError, match="GGOV1 is a PSS/E library model from version 35; not in v33"):
+    monkeypatch.setitem(
+        MODEL_PIN, "GGOV1", MODEL_PIN["GGOV1"][:2] + (35,) + MODEL_PIN["GGOV1"][3:]
+    )
+    with pytest.raises(
+        ContractError,
+        match="GGOV1 is a PSS/E library model from version 35; not in v33",
+    ):
         _gas(tmp_path, prime_mover="gas_turbine")
 
 
 def test_a_compensator_is_listed_as_missing(tmp_path):
     s = spec()
     s["campus"]["compensation"] = [
-        {"name": "ST1", "bus": "MV2", "kind": "statcom", "q_mvar": {"value": 5.0, "source": "assumed"}}]
+        {
+            "name": "ST1",
+            "bus": "MV2",
+            "kind": "statcom",
+            "q_mvar": {"value": 5.0, "source": "assumed"},
+        }
+    ]
     _, b = bundle(tmp_path, s)
     t = _table(b)
     assert (t.at["ST1", "kind"], t.at["ST1", "status"]) == ("compensator", "missing")
