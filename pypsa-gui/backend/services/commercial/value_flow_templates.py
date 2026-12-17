@@ -78,6 +78,9 @@ class _Site:
     meter_links: set[str]
     member_assets: dict[str, list[tuple[str, str]]]   # group member Link → its assets
     dsr_buses: tuple[str, ...]
+    # Site-side Links with an end on the PoC side of a meter Link: the grid
+    # connection, never a charger (K6c).
+    connection_links: frozenset[str] = frozenset()
 
 
 @dataclass
@@ -157,9 +160,14 @@ def _site(n, commercial: CommercialConfig, dsr_buses=()) -> _Site:
             hits = [m for m, reg in region.items() if buses & reg]
             if len(hits) == 1:
                 members.setdefault(hits[0], []).append((comp, name))
+    poc = {str(n.links.at[m, c]) for m in sides.meter_links for c in ("bus0", "bus1")
+           if m in n.links.index and str(n.links.at[m, c]) in sides.site}
+    connection = frozenset(
+        name for comp, name in assets if comp == "Link" and name not in sides.meter_links
+        and {str(n.links.at[name, c]) for c in ("bus0", "bus1")} & poc)
     return _Site(assets=assets, generators=gens, storage=storage, loads=loads,
                  load_bus=load_bus, meter_links=sides.meter_links, member_assets=members,
-                 dsr_buses=tuple(dsr_buses or ()))
+                 dsr_buses=tuple(dsr_buses or ()), connection_links=connection)
 
 
 _PARTY_KEYS = ("seller", "buyer", "sleeving_party", "lessor", "lessee", "counterparty",
@@ -564,7 +572,8 @@ def _e_mobility(commercial: CommercialConfig, site: _Site) -> TemplateResult:
     the operator, a payment only (`contracts._lease`): the operator keeps the
     assets, their costs and their export. A saved lease to the site is that
     share; without one the lease is an unpriced draft naming the site's
-    chargers and batteries."""
+    generators, storage and conversion Links (chargers), never a meter Link,
+    the grid-connection Link or a fuel supply."""
     me = commercial.site_party
     notes = ["host_pays_connection"]
     drafts: list[dict] = []
@@ -574,9 +583,10 @@ def _e_mobility(commercial: CommercialConfig, site: _Site) -> TemplateResult:
     # asset leaves the operator's ownership of it unclear (GK B (101), K6c).
     _refuse_a_contract_over(
         commercial, "lease", [a for _c, a in site.assets], "template_conflicting_lease",
-        "A lease the site does not take covers a site asset, so the e-mobility template "
-        "cannot give it to the charge-point operator. Remove that lease, or make the site "
-        "its lessee, in Contracts & PPAs, then build again.", keep=leases)
+        "A saved lease covers a site asset without being one the site takes from another "
+        "party, so the e-mobility template cannot give that asset to the charge-point "
+        "operator. Remove that lease, or make the site its lessee and another party its "
+        "lessor, in Contracts & PPAs, then build again.", keep=leases)
     if leases:
         # The first in stored order (`commercial.contracts`).
         if len(leases) > 1:
@@ -591,14 +601,14 @@ def _e_mobility(commercial: CommercialConfig, site: _Site) -> TemplateResult:
             notes.append(f"lease_assets_not_on_site:{lease.id}:" + ",".join(off))
     else:
         leased = [a for c, a in site.assets if c in _LEASE_CLASSES
-                  and a not in site.meter_links
+                  and a not in site.meter_links and a not in site.connection_links
                   and (c != "Generator" or a in site.generators)]
         if not leased:
             raise TemplateRefused(
                 "template_needs_site_assets",
-                "No charger or battery sits on the site side of the grid connection, so the "
-                "e-mobility template has nothing for the site host's lease to name. Add a "
-                "site-side charger or battery, then build again.")
+                "No charger, generator or battery sits on the site side of the grid "
+                "connection, so the e-mobility template has nothing for the site host's lease "
+                "to name. Add one on the site side, then build again.")
         host, name = _free_party(_named_parties(commercial), "host"), "Site host"
         cid = _free_id(commercial, "host_lease_draft")
         drafts.append({"type": "lease", "id": cid, "lessor": host, "lessee": me,
@@ -620,8 +630,8 @@ TEMPLATES: dict[str, Template] = {t.name: t for t in (
     Template("energy_hub", "4", _energy_hub),
     Template("data_centre", "1", _data_centre),
     Template("c_and_i", "1", _c_and_i),
-    Template("e_mobility", "1", _e_mobility),
     Template("ipp", "1", _ipp),
+    Template("e_mobility", "1", _e_mobility),
 )}
 
 

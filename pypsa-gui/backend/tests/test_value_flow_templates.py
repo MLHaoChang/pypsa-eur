@@ -716,7 +716,7 @@ def test_e_mobility_operator_owns_the_assets_and_the_host_is_paid_on_a_draft_lea
     assert r.config.externals == list(T._DEFAULT_EXTERNALS)
     assert r.draft_contracts == [{
         "type": "lease", "id": "host_lease_draft", "lessor": "host", "lessee": "site",
-        "annual_payment": None, "tenor_years": 10, "asset_ids": ["pv", "bess", "poc_site"]}]
+        "annual_payment": None, "tenor_years": 10, "asset_ids": ["pv", "bess"]}]
     assert commercial.contracts == []
     assert r.notes == ["host_pays_connection", "draft_needs:host_lease_draft:annual_payment"]
 
@@ -815,6 +815,19 @@ def test_e_mobility_lease_names_no_fuel_supply():
     assert "gas_supply" not in r.draft_contracts[0]["asset_ids"]
     assert "chp" in r.draft_contracts[0]["asset_ids"]
     assert _owners(r)["gas_supply"] == "site"
+
+
+def test_e_mobility_with_only_its_grid_connection_is_refused():
+    """GK B (101), K6c #1: the PoC → site connection Link is the host's
+    connection, never a charger: a site with nothing else has no lease."""
+    n = build_edge_15min()
+    n.remove("Generator", "pv")
+    n.remove("StorageUnit", "bess")
+    commercial = _commercial()
+    assert [a for _c, a in T._site(n, commercial).assets] == ["import", "poc_site"]
+    with pytest.raises(T.TemplateRefused) as e:
+        T.build("e_mobility", n, commercial)
+    assert e.value.code == "template_needs_site_assets"
 
 
 def test_e_mobility_lease_names_no_network_branch():
@@ -1069,6 +1082,7 @@ E2E = {   # case: (template, contracts, hub network, solver patch, drafts expect
     "c_and_i_drafted": ("c_and_i", [PPA], False, None, 1),
     "ipp_drafted": ("ipp", [LEASE], False, None, 1),
     "e_mobility_drafted": ("e_mobility", [PPA], False, None, 1),
+    "single_owner_ppa": ("single_owner", [PPA], False, None, 0),     # e_mobility's twin
 }
 
 
@@ -1166,7 +1180,7 @@ def test_e_mobility_host_lease_is_a_payment_only(client, install_network, sessio
     assert float(n.snapshot_weightings.generators.sum()) == 168.0
     lease = body["draft_contracts"][0]
     assert (lease["lessor"], lease["lessee"], lease["asset_ids"]) == (
-        "host", "site", ["pv", "bess", "poc_site"])
+        "host", "site", ["pv", "bess"])
     # The lease changes no owner and no export payee: byte for byte as a
     # build of the same site with no host (single owner).
     plain = T.build("single_owner", _network(), CommercialConfig.model_validate(
@@ -1200,11 +1214,24 @@ def test_e_mobility_host_lease_is_a_payment_only(client, install_network, sessio
     assert {(ln.source, ln.value_stream) for ln in host} == {
         ("contract", "lease"), ("split", "network_capacity")}
     assert not [ln for ln in host if ln.asset is not None]
-    net = {"site": 0.0, "host": 0.0}
-    for ln in paid:
-        net[ln.payer] -= ln.amount
-        net[ln.payee] += ln.amount
-    assert net == pytest.approx({"site": -rent, "host": rent}, rel=1e-12)
+    # Each payment counted once: the host's net over every line it is on is
+    # the rent less the fee it carries, and the site's net moves by the
+    # opposite against the same site solved with no host (single owner; the
+    # lease and the split change no dispatch).
+    net = _nets(lines)
+    assert net["host"] == pytest.approx(rent - fee, rel=1e-12)
+    _b, alone, _n = _e2e("single_owner_ppa", client, install_network, session_ctx)
+    assert net["site"] - _nets([ln for p in alone.periods for ln in alone.periods[p]])[
+        "site"] == pytest.approx(fee - rent, rel=1e-9)
+
+
+def _nets(lines) -> dict[str, float]:
+    net: dict[str, float] = {}
+    for ln in lines:
+        net[ln.payer] = net.get(ln.payer, 0.0) - ln.amount
+        net[ln.payee] = net.get(ln.payee, 0.0) + ln.amount
+    return net
+
 
 def test_every_chat_surface_names_the_registered_templates():
     """GK B (99) ruling 7: a new template is offered wherever chat lists them."""

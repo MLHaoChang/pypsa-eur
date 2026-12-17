@@ -27,7 +27,7 @@ Size: M (four builders, each with its own roles and draft-contract rules, plus t
 
 ## Structures (K6c)
 
-- **E-mobility** (`e_mobility`): the charge-point operator (the site party, site owner) owns every site-side asset (chargers, batteries); the site host (landlord) provides the land and the grid connection and pays the connection fees (a `connection` split). The host's revenue share (owner K6C-LEASE-1) is a lease from the host to the operator: the first saved lease to the site, else an unpriced draft naming the site's chargers and batteries (never a meter link or a fuel supply). It is a payment only: the operator keeps ownership, asset costs and export. A site with nothing to lease is refused.
+- **E-mobility** (`e_mobility`): the charge-point operator (the site party, site owner) owns every site-side asset (chargers, batteries); the site host (landlord) provides the land and the grid connection and pays the connection fees (a `connection` split). The host's revenue share (owner K6C-LEASE-1) is a lease from the host to the operator: the first saved lease to the site, else an unpriced draft naming the site's generators, storage and conversion links (chargers), never a meter link, the grid-connection link or a fuel supply. It is a payment only: the operator keeps ownership, asset costs and export. A site with nothing to lease is refused.
 
 ## Problem
 

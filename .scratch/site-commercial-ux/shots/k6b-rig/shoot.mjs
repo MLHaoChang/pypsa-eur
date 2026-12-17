@@ -71,7 +71,7 @@ try {
     process.exit(0)
   }
   console.log('options:', JSON.stringify(await picker.locator('option').allTextContents()))
-  await shot(`${process.env.K6C ? 'k6c' : 'k6b'}-picker-${THEME}.png`, picker)
+  if (!process.env.K6C) await shot(`k6b-picker-${THEME}.png`, picker)
   const build = async (id, tag) => {
     await picker.getByLabel('Party template').selectOption(id)
     await picker.getByRole('button', { name: 'Build' }).click()
