@@ -107,8 +107,9 @@ describe('ParticipantsDesigner', () => {
                      'DSO and developer', 'Energy hub']],
       ['Sector', ['Data centre: the site and an IT tenant',
                   'Commercial and industrial: the site and an energy service company',
-                  'Independent power producer: the site and a corporate offtaker']]])
-    expect(picker.querySelectorAll('option')).toHaveLength(8)
+                  'Independent power producer: the site and a corporate offtaker',
+                  'E-mobility: the site and a site host']]])
+    expect(picker.querySelectorAll('option')).toHaveLength(9)
     expect(picker.textContent).not.toMatch(/_/)
   })
 

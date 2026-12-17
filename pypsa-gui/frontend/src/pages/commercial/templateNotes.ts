@@ -32,6 +32,12 @@ const NOTE_WORDS: Record<string, (a: string[]) => string> = {
     `Assets the members share stay with the hub: ${list(a[0])}.`,
   it_tenant_pays_bill_pass_through: () =>
     'The IT tenant pays the site the whole energy bill (pass-through power).',
+  host_pays_connection: () =>
+    'The site host provides the grid connection and pays its connection fees.',
+  several_host_leases_first_used: a =>
+    `The site takes several leases (${list(a[0])}): the lessor of the first one is the site host.`,
+  host_is_default_external: a =>
+    `The site host, ${externalWords(a[0])}, is also a default outside party: tariff items paid to it become flows to the site host.`,
   eaas_of_another_party_site_keeps: a =>
     `${a[1]} serves some of the site's assets under contract ${a[0]}, so the site keeps them.`,
   lease_of_another_party_site_keeps: a =>

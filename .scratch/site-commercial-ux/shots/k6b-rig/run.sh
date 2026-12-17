@@ -3,6 +3,7 @@
 # :8010 and Vite on :5180 (proxying /api to :8010), shoot, then stop both.
 #   .scratch/site-commercial-ux/shots/k6b-rig/run.sh <out-dir> [light|dark]
 # K6B_NO_EXPORT=1 seeds no export price and shoots only the IPP refusal.
+# K6C=1 shoots the e-mobility template (K6c) instead of IPP.
 # Modelled on .scratch/grid-compliance/shots/run.sh. PYTHON defaults to the
 # backend venv. The Vite config is copied into pypsa-gui/frontend for the run (a
 # config outside it cannot resolve its packages) and removed on exit; it is never

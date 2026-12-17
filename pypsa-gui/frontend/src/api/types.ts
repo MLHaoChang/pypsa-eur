@@ -574,7 +574,7 @@ export interface HubMember { link: string; participant: string; contracted_mw?: 
 export interface StreamSplit { stream: string; shares: Record<string, number> }
 export interface ValueFlowConfig {
   template?: 'single_owner' | 'btm_ppa' | 'landlord_tenant' | 'dso_developer' | 'energy_hub'
-    | 'data_centre' | 'c_and_i' | 'ipp' | 'custom'
+    | 'data_centre' | 'c_and_i' | 'ipp' | 'e_mobility' | 'custom'
   template_version?: string | null
   built_digest?: string | null
   /** What the builder read (site assets, contracts, PoC); `template_stale` when they differ. */

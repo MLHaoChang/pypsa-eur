@@ -11,7 +11,7 @@ export const ROLES: ParticipantRole[] = [
   'tenant', 'landlord', 'hub_member', 'offtaker', 'other',
 ]
 export const TEMPLATES = ['single_owner', 'btm_ppa', 'landlord_tenant', 'dso_developer',
-                          'energy_hub', 'data_centre', 'c_and_i', 'ipp'] as const
+                          'energy_hub', 'data_centre', 'c_and_i', 'ipp', 'e_mobility'] as const
 export type TemplateName = typeof TEMPLATES[number]
 
 /** The picker's words for each template (the board's party names; no ids). */
@@ -24,13 +24,14 @@ export const TEMPLATE_WORDS: Record<TemplateName, string> = {
   data_centre: 'Data centre: the site and an IT tenant',
   c_and_i: 'Commercial and industrial: the site and an energy service company',
   ipp: 'Independent power producer: the site and a corporate offtaker',
+  e_mobility: 'E-mobility: the site and a site host',
 }
 
 /** The picker's groups: ownership structures, then sector templates (K6). */
 export const TEMPLATE_GROUPS: { label: string, templates: TemplateName[] }[] = [
   { label: 'Structure',
     templates: ['single_owner', 'btm_ppa', 'landlord_tenant', 'dso_developer', 'energy_hub'] },
-  { label: 'Sector', templates: ['data_centre', 'c_and_i', 'ipp'] },
+  { label: 'Sector', templates: ['data_centre', 'c_and_i', 'ipp', 'e_mobility'] },
 ]
 
 /** The default external parties in plain words (`DEFAULT_EXTERNALS`, K6b). */

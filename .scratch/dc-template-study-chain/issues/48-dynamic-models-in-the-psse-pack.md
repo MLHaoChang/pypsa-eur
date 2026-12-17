@@ -3,7 +3,7 @@
 
 # 48 Dynamic models in the PSS/E pack
 
-Status: ready-for-agent (PR1 #2815, PR2 #2818 and the CC steam-turbine slice done; PR3 UI #2820 remains)
+Status: done (#2815, #2818, #2820 and the CC steam-turbine slice, GK A D4)
 Model: claude-opus-5-5
 Model tier: opus
 Review: GK A

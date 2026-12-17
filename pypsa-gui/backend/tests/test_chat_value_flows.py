@@ -79,6 +79,14 @@ def test_a_template_needing_contracts_is_not_saved(site):
     assert len(json.dumps(out, default=str)) < _CAP
 
 
+def test_the_e_mobility_template_drafts_the_host_lease_without_saving(site):
+    out = _define(template="e_mobility")
+    assert out["saved"] is False and out["status"] == "drafts_need_pricing"
+    (draft,) = out["draft_contracts"]
+    assert (draft["type"], draft["lessor"], draft["annual_payment"]) == ("lease", "host", None)
+    assert _stored(site)["value_flows"] is None                     # nothing saved
+
+
 def test_an_existing_different_config_is_not_replaced_silently(site):
     _define(template="single_owner")
     with pytest.raises(HTTPException) as exc:
