@@ -100,8 +100,10 @@ LEDGER = (
 )
 #: Replaces LEDGER's first entry when a gas-turbine or combined-cycle genset is in the pack (DC 48).
 LEDGER_GAS = ("campus bundle: a reciprocating genset's governor is DEGOV1, the PSS/E diesel-engine model; a gas "
-              "turbine's and a combined-cycle unit's is GGOV1. A combined-cycle unit is its gas turbine only: the "
-              "steam-cycle lag is not modelled")
+              "turbine's and a combined-cycle unit's is GGOV1")
+#: Added when a combined-cycle genset is in the pack (DC 48; GK A D4).
+LEDGER_CC = ("campus bundle: a combined-cycle unit is its gas turbine only (GGOV1): the steam-cycle lag is not "
+             "modelled")
 #: The DC load model a campus ``load`` unit would need: a composite load with
 #: a constant-power electronic share. Refused by name (``NO_PUBLIC_LAYOUT``).
 DC_LOAD_MODEL = "CMLDBLU2"
@@ -113,6 +115,8 @@ ASSIGNMENT = "model_assignment.csv"
 ASSIGNMENT_COLUMNS = ["unit_id", "kind", "records", "status", "note"]
 STATUSES = ("modelled", "placeholder", "pending", "missing")
 GRID = "GRID"
+#: The bundle's own .dyr is PSS/E v33 (its README says so); the PSS/E pack re-checks at v35.
+DYR_VERSION = 33
 
 
 @dataclasses.dataclass
@@ -121,7 +125,7 @@ class CampusBundle:
     records: dict          # model -> number of records written
     drafted: pd.DataFrame  # unit, record, param, value, source
     omitted: list          # (unit, why)
-    assignment: pd.DataFrame = None  # ASSIGNMENT_COLUMNS, one row per unit (DC 48)
+    assignment: pd.DataFrame  # ASSIGNMENT_COLUMNS, one row per unit (DC 48)
 
 
 def _source(campus, uid, param):
@@ -179,7 +183,7 @@ def _sourced_record(uid, num, mid, model, campus_values):
     """One record of a DC 48 model from its ``unit_params`` set, with the
     fields the campus states (``{field: (value, source)}``) overriding it."""
     values = control_set(model) | campus_values
-    rec = format_record(num, mid, model, {k: val for k, (val, _) in values.items()})
+    rec = format_record(num, mid, model, {k: val for k, (val, _) in values.items()}, version=DYR_VERSION)
     return rec, [(uid, model, k, float(val), src) for k, (val, src) in values.items()]
 
 
@@ -282,7 +286,10 @@ def export_campus_bundle(outdir, campus, rows, hour, ledger=(), *, plant=None, m
                            model_set=model_set, variant=variant, ratings=ratings)
     assignment = model_assignment(campus, net, drafted_df, gfm_df, omitted)
     assignment.to_csv(out / ASSIGNMENT, index=False)
-    own_ledger = (LEDGER_GAS, *LEDGER[1:]) if "GGOV1" in records else LEDGER
+    own_ledger = (LEDGER_GAS, *LEDGER[1:]) if records.get("GGOV1") else LEDGER
+    if any(b.get("prime_mover") == "combined_cycle" for u, b in campus.island["units"].items()
+           if u in campus.units.index and campus.units.at[u, "kind"] == "genset"):
+        own_ledger = (*own_ledger, LEDGER_CC)
     _readme(out / "README.md", campus, hour, grid_id, records, drafted_df, gfm_df, omitted,
             [*own_ledger, *ledger], assignment)
     manifest = {"case": case, "hour": str(hour), "f_hz": f_hz,
@@ -316,18 +323,19 @@ def model_assignment(campus, net, drafted, gfm, omitted) -> pd.DataFrame:
         if uid == GRID:
             rows.append((uid, kind, "GENCLS", "modelled", "infinite bus (H = 0) until the islanding trip"))
         elif len(own):
-            typical = own[own["source"].map(_placeholder)]["record"].value_counts().sort_index()
+            unsourced = own[own["source"].map(_placeholder)]["record"].value_counts().sort_index()
             rows.append((uid, kind, " ".join(dict.fromkeys(own["record"])),
-                         "placeholder" if len(typical) else "modelled",
-                         "typical or assumed values: " + ", ".join(f"{m} {n}" for m, n in typical.items())
-                         + " (see Drafted values)" if len(typical) else "every value sourced"))
+                         "placeholder" if len(unsourced) else "modelled",
+                         "typical or assumed values: " + ", ".join(f"{m} {n}" for m, n in unsourced.items())
+                         + " (see Drafted values)" if len(unsourced) else "every value sourced"))
         elif uid in set(gfm["unit_id"]):
             model = gfm.loc[gfm["unit_id"] == uid, "model"].iloc[0]
             rows.append((uid, kind, "", "pending", f"{model}: parameters by name in gfm_models.csv, record pending "
                                                     f"({_refusal(model)})"))
         elif grid_following(campus, uid):
             rows.append((uid, kind, "", "placeholder",
-                         "none in this .dyr; the PSS/E v35 pack writes the generic WECC converter set (assumed)"))
+                         "omitted from this .dyr (see Omissions); the PSS/E v35 pack gives it the generic WECC "
+                         "converter set (assumed), not OEM parameters"))
         else:
             rows.append((uid, kind, "", "missing", why.get(uid, "no dynamic record")))
     for uid in campus.units.index[campus.units["kind"] == "load"]:
@@ -344,7 +352,7 @@ def _placeholder(source) -> bool:
 def _refusal(model) -> str:
     """The writer's own refusal of ``model``: the reason is the writer's, not restated here."""
     try:
-        check_model(model, 35)
+        check_model(model, DYR_VERSION)
     except NoPublicLayout as e:
         return str(e)
     raise ContractError(f"{model} is now pinned; write its record instead of listing it")

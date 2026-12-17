@@ -31,7 +31,7 @@ from gridspine.handoff.dyr_writer import (
 )
 from gridspine.schema.contracts import ContractError
 from gridspine.templates import unit_params as UP
-from tests.gridspine.test_campus_bundle import bundle, read
+from tests.gridspine.test_campus_bundle import _plant_and_model_set, bundle, read, rows
 from tests.gridspine.test_island_flow import spec
 from tests.gridspine.test_island_schema import genset
 
@@ -199,12 +199,13 @@ def test_a_gas_turbine_or_combined_cycle_genset_gets_ggov1_with_its_droop_and_ra
     camp, b = _gas(tmp_path, prime_mover=mover)
     g = _record(b, "GGOV1")
     assert g["r"] == 0.04 and g["trate"] == float(camp.units.at["GEN1", "p_mw"])
-    assert g["kigov"] == 2.0 and g["rselect"] == 1
+    assert g["kigov"] == 2.0
+    assert (g["rselect"], g["fswitch"]) == (1, 0)  # electrical-power feedback; fuel-flow input not switched
     assert not any("'DEGOV1'" in ln for ln in _dyr(b))
     assert (b.records["GGOV1"], b.records["DEGOV1"]) == (1, 0)
     text = read(b, "README.md")
-    assert CB.LEDGER_GAS in text and "steam-cycle lag is not modelled" in text
-    assert CB.LEDGER[0] not in text
+    assert CB.LEDGER_GAS in text and CB.LEDGER[0] not in text
+    assert (CB.LEDGER_CC in text) == (mover == "combined_cycle")
     d = b.drafted[b.drafted["record"] == "GGOV1"].set_index("param")["source"]
     assert d["r"].startswith("campus") and d["trate"] == "campus P_n (MW)" and d["kpgov"] == UP.PLACEHOLDER
 
@@ -364,3 +365,23 @@ def test_a_fuel_cell_gets_exactly_the_generic_converter_pair(tmp_path):
     assert models == ["REECA1", "REGCA1"]
     t = _table(b)
     assert (t.at["PV1", "kind"], t.at["PV1", "status"]) == ("fuel_cell", "placeholder")
+
+
+def test_a_fuel_cell_behind_a_plant_controller_also_gets_repca1(tmp_path):
+    from gridspine.ingest.campus import build_campus  # noqa: PLC0415
+
+    s = spec()
+    s["campus"]["units"]["PV1"]["kind"] = "fuel_cell"
+    plant, ms = _plant_and_model_set()
+    b = CB.export_campus_bundle(tmp_path, build_campus(s), rows(), "h18", plant=plant, model_set=ms,
+                                variant="aggregated")
+    pack = (b.path / "psse_v35" / f"{b.path.name}.dyr").read_text()
+    models = sorted({ln.split("'")[1] for ln in pack.splitlines() if "'" in ln
+                     and ln.split("'")[1] not in DW.DYR_CONTROLS and ln.split("'")[1] not in DW.DYR_CONS})
+    assert models == ["REECA1", "REGCA1", "REPCA1"]
+
+
+def test_the_bundle_checks_the_new_models_at_its_own_version(monkeypatch, tmp_path):
+    monkeypatch.setitem(MODEL_PIN, "GGOV1", MODEL_PIN["GGOV1"][:2] + (35,) + MODEL_PIN["GGOV1"][3:])
+    with pytest.raises(ContractError, match="GGOV1 is a PSS/E library model from version 35; not in v33"):
+        _gas(tmp_path, prime_mover="gas_turbine")

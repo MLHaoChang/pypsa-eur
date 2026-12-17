@@ -640,6 +640,9 @@ def provenance_counts(templates: UnitTemplates) -> pd.Series:
 #: The source tag of a value with no public, unit-independent citation.
 PLACEHOLDER = "placeholder (typical value, generic engineering)"
 
+#: A zero here switches a block off (no derivative term, no MW controller, no
+#: damping, no deadband, no lead-lag, no engine delay): a structural choice
+#: of the typical set, not a missing value.
 _GGOV1_TYPICAL = {
     "rselect": 1, "fswitch": 0, "r": 0.04, "tpelec": 1.0, "maxerr": 0.05, "minerr": -0.05, "kpgov": 10.0,
     "kigov": 2.0, "kdgov": 0.0, "tdgov": 1.0, "vmax": 1.0, "vmin": 0.15, "tact": 0.5, "kturb": 1.5,

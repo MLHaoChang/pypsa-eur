@@ -1,2 +1,4 @@
 # affected-tests 2026-12-17 08:54:33 2 files, 6 jobs
 tests/test_json_fragments.py  PASS  18p 0f  12s
+tests/test_assistant_route_parity.py  PASS  49p 0f  43s
+DONE 2 pass, 0 fail, 43s
