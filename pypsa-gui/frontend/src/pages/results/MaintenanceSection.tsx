@@ -121,7 +121,7 @@ export default function MaintenanceSection() {
   const refusal = mwRefusal(q.error)
   let body
   if (q.isLoading) body = <SkeletonLines what="the windows" testId="mw-loading" />
-  else if (refusal?.kind === 'mw_no_diagram' || (!refusal && isAxiosError(q.error) && q.error.response?.status === 422)) {
+  else if (refusal?.kind === 'mw_no_diagram') {
     body = <ResultState state="not_applicable" reason={MW_NO_DIAGRAM_WORDS} />
   } else if (refusal && !MW_REPLACEABLE.has(refusal.kind)) {
     body = <p role="alert" className="text-[10.5px]" data-testid="mw-refused">{refusal.message}</p>
@@ -149,12 +149,13 @@ export default function MaintenanceSection() {
     const eligible = d.candidates.filter(c => !c.why)
     const known = new Set(d.candidates.map(c => c.name))
     const gone = [...new Set(drafts.map(x => x.component).filter(c => !known.has(c)))]
+    const whyOf = new Map(d.candidates.map(c => [c.name, c.why] as const))
     const whys = new Map<string, string[]>()
     for (const c of d.candidates) if (c.why) whys.set(c.why, [...(whys.get(c.why) ?? []), sentenceStart(assetLabel(c.name))])
     body = (
       <>
         <p className="mb-1 text-[10.5px] text-muted">
-          Planned outages of one element for whole days. They are stored with the project. The study records name them but do not model them yet.
+          Planned outages of one element for whole days, stored with the project. The FMECA and the Monte Carlo read them, so saving a window changes their results (such as LOLE and EUE) and earlier runs read stale. Other study records only name the windows.
         </p>
         {!d.saved && <p className="mb-1 text-[10.5px]" data-testid="mw-not-saved">Save the project to keep maintenance windows.</p>}
         {drafts.length > 0 && (
@@ -169,7 +170,11 @@ export default function MaintenanceSection() {
                   <td className="pr-2 py-1">
                     <select aria-label={`Window ${i + 1} element`} className={INPUT} value={w.component}
                       onChange={e => edit(i, { component: e.target.value })}>
-                      {!known.has(w.component) && <option value={w.component}>{sentenceStart(assetLabel(w.component))} (not in the diagram)</option>}
+                      {/* A stored element that cannot take a window now stays selected, with its reason; saving keeps it. */}
+                      {!eligible.some(c => c.name === w.component) && (
+                        <option value={w.component} disabled={known.has(w.component)}>
+                          {sentenceStart(assetLabel(w.component))} {known.has(w.component) ? `(cannot have a window: it ${whyOf.get(w.component)?.replace(/\.$/, '')})` : '(not in the diagram)'}
+                        </option>)}
                       {eligible.map(c => <option key={c.name} value={c.name}>{sentenceStart(assetLabel(c.name))}</option>)}
                     </select></td>
                   {w.aligned ? (<>

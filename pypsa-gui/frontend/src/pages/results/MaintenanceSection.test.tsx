@@ -92,6 +92,24 @@ describe('MaintenanceSection', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Remove them' }))
     expect(screen.queryByTestId('mw-windows')).toBeNull()
   })
+  it('shows a stored window on an element that cannot take one, with its reason, and saves it unchanged', async () => {
+    vi.mocked(resultsApi.getMaintenance).mockResolvedValue(payload({
+      windows: [{ component: 'ups_1', start_h: 0, end_h: 24 }] }) as never)
+    vi.mocked(resultsApi.putMaintenance).mockResolvedValue({ version: 3, windows: [] } as never)
+    renderIt(); await openIt()
+    const sel = screen.getByLabelText('Window 1 element') as HTMLSelectElement
+    expect(sel.value).toBe('ups_1')
+    expect(sel.selectedOptions[0].textContent).toContain('cannot have a window: it is in a standby block')
+    fireEvent.click(screen.getByTestId('mw-save'))
+    await waitFor(() => expect(resultsApi.putMaintenance).toHaveBeenCalledWith(
+      2, [{ component: 'ups_1', start_h: 0, end_h: 24 }], false))
+  })
+  it('says the Monte Carlo and the FMECA read the windows', async () => {
+    vi.mocked(resultsApi.getMaintenance).mockResolvedValue(payload() as never)
+    renderIt(); await openIt()
+    expect(screen.getByText(/The FMECA and the Monte Carlo read them/)).toBeTruthy()
+    expect(screen.queryByText(/do not model/)).toBeNull()
+  })
   it('keeps an hour-level stored window as hours', async () => {
     vi.mocked(resultsApi.getMaintenance).mockResolvedValue(payload({
       windows: [{ component: 'transformer_1', start_h: 10, end_h: 15 }] }) as never)
