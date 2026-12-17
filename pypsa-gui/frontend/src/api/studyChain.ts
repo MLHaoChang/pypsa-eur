@@ -169,3 +169,60 @@ export const studyStagesApi = {
         return { started: d.started === true, readable: d.readable !== false, stages: d.stages ?? [] } as StudyChainStages
       }),
 }
+
+/** DC chain 46b: one limit of the power-quality check at the point of connection. `unknown` means the
+ *  limit cannot be judged (an input is missing), never a pass. */
+export interface PqLimitRow {
+  id: string
+  label: string
+  value: number | null
+  limit: number | null
+  unit: string
+  margin: number | null
+  verdict: 'pass' | 'fail' | 'unknown'
+  source: string
+  note: string
+}
+
+export interface PqEmissionRow {
+  unit: string
+  label: string
+  rated_mva: number | null
+  harmonic_source: string | null
+  spectrum_source: string | null
+  thd_pct: number | null
+  source: string
+}
+
+export interface PqFlickerInterval {
+  unit: string
+  window: string
+  interval: number
+  step_mw: number
+  changes_per_min: number | null
+  pst: number | null
+  d_pct: number | null
+}
+
+export interface PqDataGap { key: string, label: string, why: string }
+
+/** `GET /study-chain/power-quality`: read only; the 06 windows are read back, never regenerated. */
+export interface PowerQualityCheck {
+  verdict: 'pass' | 'fail' | 'incomplete'
+  qualifier: string | null
+  worst: Pick<PqLimitRow, 'id' | 'label' | 'value' | 'limit' | 'unit' | 'margin'> | null
+  rows: PqLimitRow[]
+  emissions: PqEmissionRow[]
+  flicker: { units: PqFlickerInterval[] } | null
+  data_gaps: PqDataGap[]
+  windows_state: 'current' | 'stale' | 'none'
+  ledger: string[]
+}
+
+export const powerQualityKey = (project: string | null) => nk(project, 'study-chain', 'power-quality')
+
+export const powerQualityApi = {
+  get: (project: string) =>
+    client.get(`/projects/${encodeURIComponent(project)}/study-chain/power-quality`,
+      { skipErrorToast: true } as never).then(r => r.data as PowerQualityCheck),
+}

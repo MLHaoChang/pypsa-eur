@@ -11,6 +11,7 @@ import { campusApi, type DcLoadSmoothing, type SmoothingWindow } from '../../../
 import { AssumedChip } from '../../../components/AssumedChip'
 import { CHART_HEIGHT, ChartFrame, ChartSourceProvider, directLabel, seriesDash } from '../../../components/charts/chartTheme'
 import { LoadSettingsForm } from './LoadSettingsForm'
+import { powerQualityKey } from '../../../api/studyChain'
 import { PageSection } from '../../../components/PageKit'
 import ResultState from '../../../components/ResultState'
 import { errorKind } from '../../../api/profiles'
@@ -51,6 +52,8 @@ export function useGenerate(project: string) {
       const own = nk(p, 'results', 'dc_load_smoothing')
       if (out.view) qc.setQueryData(own, out.view)
       else qc.invalidateQueries({ queryKey: own })
+      // New 06 windows: the power-quality check's flicker reads them (DC 46b).
+      qc.invalidateQueries({ queryKey: powerQualityKey(p) })
     },
     onError: err => { if (RUN_WAIT_KINDS.has(errorKind(err) ?? '')) setWaiting(true) },
   })
