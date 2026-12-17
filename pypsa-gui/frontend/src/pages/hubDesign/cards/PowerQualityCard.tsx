@@ -18,7 +18,8 @@ import { useUIStore } from '../../../store/uiStore'
 import {
   PQ_CHIP_KEY, PQ_GAPS_FOLD, PQ_HEADLINE, PQ_HINT, PQ_INDICATIVE_CHIP, PQ_MARGIN_KEY, PQ_NOT_OPEN, PQ_READING,
   PQ_ROW_WORDS, PQ_SHOW_FEWER, PQ_TITLE, PQ_UNAVAILABLE, PQ_VERDICT_WORDS, PQ_WINDOWS_NONE, PQ_WINDOWS_STALE,
-  marginPct, pqFigure, pqGapsSummary, pqIndicativeKey, pqMore, withUnit, worstLine,
+  gapLabel, gapReason, marginPct, pqFigure, pqGapsSummary, pqIndicativeKey, pqMore, spectrumWords, unitWords,
+  withUnit, worstLine,
 } from '../powerQualityWords'
 
 export function usePowerQuality(project: string | null | undefined) {
@@ -92,7 +93,7 @@ function Gaps({ gaps, expert }: { gaps: PqDataGap[], expert: boolean }) {
       <ul className="flex flex-col gap-0.5 pl-3">
         {shown.map(g => (
           <li key={g.key} data-testid="pq-gap" className="text-muted">
-            Missing: <span className="text-text">{g.label}</span>{expert ? `. ${g.why}` : ''}
+            Missing: <span className="text-text">{gapLabel(g)}</span>.{expert && gapReason(g) ? ` ${gapReason(g)}` : ''}
           </li>
         ))}
       </ul>
@@ -114,7 +115,7 @@ const TD = 'px-1.5 py-1 text-left align-top'
 const TDN = 'px-1.5 py-1 text-right align-top font-mono tabular-nums'
 
 /** A header's unit, computed from the rows shown: "(%)" when they share one, else none (units sit in the cells). */
-const headUnit = (units: string[]) => (new Set(units).size === 1 ? ` (${units[0]})` : '')
+const headUnit = (units: string[]) => (new Set(units).size === 1 ? ` (${unitWords(units[0])})` : '')
 
 function LimitTable({ rows }: { rows: PqLimitRow[] }) {
   const one = new Set(rows.map(r => r.unit)).size === 1
@@ -158,11 +159,11 @@ function EmissionTable({ d }: { d: PowerQualityCheck }) {
             <td className={TD}>{e.label}</td>
             <td className={TDN}>{pqFigure(e.rated_mva)}</td>
             <td className={TD}>
-              {e.spectrum_source ?? e.harmonic_source ?? '—'}
+              {spectrumWords(e)}
               {String(e.spectrum_source ?? '').startsWith('demo') && <> <IndicativeChip /></>}
             </td>
             <td className={TDN}>{pqFigure(e.thd_pct)}</td>
-            <td className={`${TD} text-muted`}>{e.source}</td>
+            <td className={`${TD} text-muted`}>{[e.source, e.spectrum_source].filter(Boolean).join(' · ')}</td>
           </tr>
         ))}
       </tbody>

@@ -65,11 +65,11 @@ describe('PowerQualityBlock', () => {
     expect(screen.getByText(PQ_TITLE)).toBeTruthy()
     expect(screen.getByText(PQ_HEADLINE.fail)).toBeTruthy()
     expect(screen.getByTestId('pq-worst').textContent)
-      .toBe('Worst limit: Total demand distortion 4.78 % of I_L · limit 4 % of I_L · margin -20 %')
+      .toBe('Worst limit: Total demand distortion 4.78 % of demand current · limit 4 % of demand current · margin -20 %')
     expect(screen.getByTestId('pq-indicative')).toBeTruthy()
     expect(screen.getByTestId('pq-indicative-key').textContent).toBe(pqIndicativeKey(2))
     expect(screen.getByTestId('pq-key').textContent).toContain('Incomplete: a limit cannot be judged yet')
-    expect(screen.getByTestId('pq-gap').textContent).toBe('Missing: Input 1')
+    expect(screen.getByTestId('pq-gap').textContent).toBe('Missing: Input 1.')
     expect(screen.queryByTestId('pq-limits')).toBeNull()
     expect(api.get).toHaveBeenCalledWith('Site A')
   })
@@ -94,7 +94,7 @@ describe('PowerQualityBlock', () => {
     mount(<PowerQualityBlock expert />)
     const tdd = await screen.findByTestId('pq-row-tdd')
     const cells = tdd.querySelectorAll('td')
-    expect(cells[1].textContent).toBe('4.78 % of I_L')
+    expect(cells[1].textContent).toBe('4.78 % of demand current')
     expect(cells[1].className).toContain('text-right')
     expect(cells[1].className).toContain('font-mono')
     expect(cells[0].className).toContain('text-left')
@@ -103,10 +103,13 @@ describe('PowerQualityBlock', () => {
     const pst = screen.getByTestId('pq-row-pst')
     expect(within(pst).getByText('Not judged')).toBeTruthy()
     expect(pst.querySelectorAll('td')[1].textContent).toBe('Pst 0.16')
-    expect(screen.getByTestId('pq-emissions').textContent).toContain('demo default (active-front-end)')
+    const em = screen.getByTestId('pq-emissions').querySelectorAll('tbody td')
+    expect(em[2].textContent).toContain('Generic active front end shape')
+    expect(em[2].textContent).not.toContain('demo default')
+    expect(em[4].textContent).toContain('demo default (active-front-end)')
     expect(within(screen.getByTestId('pq-emissions')).getByTestId('pq-indicative')).toBeTruthy()
     expect(screen.getByTestId('pq-flicker').textContent).toContain('window 1')
-    expect(screen.getByTestId('pq-gap').textContent).toBe('Missing: Input 1. why 1')
+    expect(screen.getByTestId('pq-gap').textContent).toBe('Missing: Input 1.')
   })
 
   it('a header carries the unit when every row shown shares it', async () => {
@@ -178,6 +181,25 @@ describe('PowerQualityBlock', () => {
 })
 
 describe('words', () => {
+  it('a missing input reads its label and one full reason sentence, never the engine text', async () => {
+    const { gapLabel, gapReason } = await import('../powerQualityWords')
+    const g = { key: 'pq:spectrum:cooling_drives', label: 'Harmonic spectrum of cooling drives',
+      why: 'not supplied: the demo default (6-pulse) spectrum is used (harmonics.DEFAULT_SPECTRA, a demo shape)' }
+    expect(gapLabel(g)).toBe('Harmonic spectrum of cooling drives')
+    expect(gapReason(g)).toBe("A generic demo shape stands in until the supplier's current spectrum is given.")
+    expect(gapLabel({ key: 'pq:i_l', label: 'Maximum demand at the point of connection (I_L)', why: 'x' }))
+      .toBe('Maximum demand at the connection point')
+    expect(gapReason({ key: 'pq:spectrum:x', label: 'Emission input of x', why: 'x' })).toContain('no topology')
+    expect(gapReason({ key: 'pq:new_kind', label: 'New', why: 'x' })).toBeNull()
+  })
+  it('no word in the map carries a "; " chain or an engine key', async () => {
+    const words = await import('../powerQualityWords')
+    const all = Object.values(words).flatMap(v => (typeof v === 'string' ? [v] : typeof v === 'object' ? Object.values(v as object) : []))
+    for (const w of all.filter((x): x is string => typeof x === 'string')) {
+      expect(w).not.toContain('; ')
+      expect(w).not.toMatch(/I_L|DEFAULT_SPECTRA|demo default/)
+    }
+  })
   it('marginPct is the signed share of the limit, and a dash without one', () => {
     expect(marginPct({ margin: 2, limit: 3 })).toBe('+67 %')
     expect(marginPct({ margin: -0.78, limit: 4 })).toBe('-20 %')

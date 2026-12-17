@@ -409,6 +409,8 @@ def test_a_gap_names_its_unit_by_label_and_keeps_the_id_in_its_key(project):
     g = gaps["pq:spectrum:ups_rectifiers"]
     assert "ups_rectifiers" not in g["label"]
     assert "UPS rectifiers" in g["label"]
+    cooling = gaps["pq:spectrum:cooling_drives"]["label"]
+    assert cooling == "Harmonic spectrum of cooling drives", cooling
 
 
 def test_a_digest_that_cannot_be_formed_reads_stale(project, monkeypatch):

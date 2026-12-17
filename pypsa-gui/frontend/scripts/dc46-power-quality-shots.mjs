@@ -37,20 +37,20 @@ const q = new URLSearchParams(location.search)
 if (q.get('theme') === 'dark') document.documentElement.dataset.theme = 'dark'
 const state = q.get('state')
 const expert = q.get('mode') === 'expert'
-const IL = 'grid-code profile generic_assumed, not in the study basis: ieee519-2014 · import capacity as I_L (assumed; TDD optimistic)'
+const IL = 'grid-code profile generic_assumed, not in the study basis: ieee519-2014 · import capacity as I_L (assumed, TDD optimistic)'
 const PROFILE = 'grid-code profile generic_assumed, not in the study basis'
 const BASIS = 'user choice: generic placeholder until a real code is supplied'
 const row = (id, label, value, limit, unit, source, verdict) => ({ id, label, value, limit, unit, source, note: '',
   margin: value == null ? null : limit - value, verdict: verdict ?? (value == null ? 'unknown' : value > limit ? 'fail' : 'pass') })
 const demo = state !== 'pass'
-const spectrum = (topo) => demo ? 'demo default (' + topo + ')' : 'supplied spectrum'
+const spectrum = (topo) => demo ? 'demo default (' + topo + ')' : 'vendor'
 const emissions = [
   { unit: 'ups_rectifiers', label: 'UPS rectifiers (IT power supplies)', rated_mva: 43.4, harmonic_source: 'active-front-end',
     spectrum_source: spectrum('active-front-end'), thd_pct: 0.48, source: 'largest phase IT MW with UPS and distribution losses · assumed: power factor 0.95' },
-  { unit: 'cooling_drives', label: 'Cooling drives', rated_mva: 7.9, harmonic_source: 'vfd-6pulse',
-    spectrum_source: spectrum('vfd-6pulse'), thd_pct: 31.2, source: 'non-IT overhead at design PUE · assumed: power factor 0.95' },
+  { unit: 'cooling_drives', label: 'Cooling drives', rated_mva: 7.9, harmonic_source: '6-pulse',
+    spectrum_source: spectrum('6-pulse'), thd_pct: 31.2, source: 'non-IT overhead at design PUE · assumed: power factor 0.95' },
   { unit: 'auxiliary', label: 'Auxiliary load', rated_mva: 2.6, harmonic_source: 'linear',
-    spectrum_source: 'linear (no harmonic current)', thd_pct: 0, source: 'non-IT overhead at design PUE · assumed: power factor 0.95' },
+    spectrum_source: 'declared linear', thd_pct: 0, source: 'non-IT overhead at design PUE · assumed: power factor 0.95' },
 ]
 const tddFail = state === 'fail'
 const rows = [
@@ -66,11 +66,11 @@ const worst = judged.reduce((a, r) => (r.margin / r.limit < a.margin / a.limit ?
 const gaps = [
   ...(demo ? [
     { key: 'pq:spectrum:ups_rectifiers', label: 'Harmonic spectrum of UPS rectifiers (IT power supplies)', why: 'not supplied: the demo default (active-front-end) spectrum is used (harmonics.DEFAULT_SPECTRA, a demo shape)' },
-    { key: 'pq:spectrum:cooling_drives', label: 'Harmonic spectrum of Cooling drives', why: 'not supplied: the demo default (vfd-6pulse) spectrum is used (harmonics.DEFAULT_SPECTRA, a demo shape)' },
+    { key: 'pq:spectrum:cooling_drives', label: 'Harmonic spectrum of cooling drives', why: 'not supplied: the demo default (6-pulse) spectrum is used (harmonics.DEFAULT_SPECTRA, a demo shape)' },
   ] : []),
   { key: 'pq:power_factor:ups_rectifiers', label: 'Power factor of UPS rectifiers (IT power supplies)', why: 'assumed 0.95, rated MVA = MW / PF' },
-  { key: 'pq:power_factor:cooling_drives', label: 'Power factor of Cooling drives', why: 'assumed 0.95, rated MVA = MW / PF' },
-  { key: 'pq:power_factor:auxiliary', label: 'Power factor of Auxiliary load', why: 'assumed 0.95, rated MVA = MW / PF' },
+  { key: 'pq:power_factor:cooling_drives', label: 'Power factor of cooling drives', why: 'assumed 0.95, rated MVA = MW / PF' },
+  { key: 'pq:power_factor:auxiliary', label: 'Power factor of auxiliary load', why: 'assumed 0.95, rated MVA = MW / PF' },
   ...(state === 'incomplete' ? [
     { key: 'pq:windows', label: 'Sub-second load windows', why: 'none supplied: flicker from fast load steps is not judged' },
     { key: 'pq:xr', label: 'X/R at the point of connection', why: 'not supplied: flicker takes the X/R-free bound' },

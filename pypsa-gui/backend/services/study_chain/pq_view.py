@@ -37,7 +37,7 @@ from services.study_chain import pq_check
 WINDOWS_CURRENT, WINDOWS_STALE, WINDOWS_NONE = "current", "stale", "none"
 #: I_L as the import capacity: capacity is at least the maximum demand IEEE 519
 #: means, so TDD reads low (optimistic).
-IL_IMPORT_PROXY = "import capacity as I_L (assumed; TDD optimistic)"
+IL_IMPORT_PROXY = "import capacity as I_L (assumed, TDD optimistic)"
 #: Every key of ``build``'s answer.
 KEYS = frozenset(
     {
@@ -145,7 +145,15 @@ def _plain_gap(gap: dict, names: dict) -> dict:
     unit = gap["key"].rsplit(":", 1)[-1]
     if unit not in names or unit not in gap["label"]:
         return gap
-    return dict(gap, label=gap["label"].replace(unit, names[unit]))
+    return dict(gap, label=gap["label"].replace(unit, _mid_sentence(names[unit])))
+
+
+def _mid_sentence(label: str) -> str:
+    """A stage label as it reads inside a sentence: lower case first, unless
+    it opens with an acronym ("UPS rectifiers")."""
+    if len(label) > 1 and label[1].isupper():
+        return label
+    return label[:1].lower() + label[1:]
 
 
 def live(out: dict, windows_state: str) -> dict:
