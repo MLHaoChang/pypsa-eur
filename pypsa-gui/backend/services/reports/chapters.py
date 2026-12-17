@@ -15,6 +15,7 @@ A chapter is built only when its source was passed (``None`` = the project
 has no such source), so a report without them keeps its evidence hash; a
 source passed empty is a chapter stated not established.
 """
+
 from __future__ import annotations
 
 from decimal import ROUND_HALF_UP, Decimal
@@ -51,21 +52,37 @@ TITLES = {
 ISLAND_TABLES = ("requirements", "costs", "static_summary", "freq_summary")
 
 NO_TEMPLATE_LEDGER = "no template ledger for this project"
-NO_STUDY_METHOD = ("no study-chain record for this project: the stage pipeline is not established")
-NO_STUDY_INPUTS = ("the study chain's assumptions could not be read for this project: its inputs and "
-                   "assumptions are not established")
-NO_STUDY_LOAD = ("no current high-resolution load run is available for this project: its load and BESS "
-                 "requirements are not established")
+NO_STUDY_METHOD = (
+    "no study-chain record for this project: the stage pipeline is not established"
+)
+NO_STUDY_INPUTS = (
+    "the study chain's assumptions could not be read for this project: its inputs and "
+    "assumptions are not established"
+)
+NO_STUDY_LOAD = (
+    "no current high-resolution load run is available for this project: its load and BESS "
+    "requirements are not established"
+)
 #: The four-stage BESS sizing (DC chain 19) has no stored source yet; its rows are stated, never filled.
-NO_BESS_SIZING = ("Four-stage BESS sizing is not reported here yet: not established (no sizing result is read by this report)")
-NO_STUDY_LIMITATIONS = ("no study-chain record for this project: its limitations are not established")
+NO_BESS_SIZING = "Four-stage BESS sizing is not reported here yet: not established (no sizing result is read by this report)"
+NO_STUDY_LIMITATIONS = (
+    "no study-chain record for this project: its limitations are not established"
+)
 
-NO_INVESTMENT = ("no investment case has been stored for this project: run it from the "
-                 "Investment tab")
-NO_GRID_READINESS = ("no grid-readiness scorecard for this project: it needs a saved network")
-NO_GRID_RISK = ("no grid risk to production for this project: it needs a solve of the open project")
-NO_ISLAND = ("no island check and no grid-forming recommendation for this project: run the "
-             "campus study with island requirements")
+NO_INVESTMENT = (
+    "no investment case has been stored for this project: run it from the "
+    "Investment tab"
+)
+NO_GRID_READINESS = (
+    "no grid-readiness scorecard for this project: it needs a saved network"
+)
+NO_GRID_RISK = (
+    "no grid risk to production for this project: it needs a solve of the open project"
+)
+NO_ISLAND = (
+    "no island check and no grid-forming recommendation for this project: run the "
+    "campus study with island requirements"
+)
 
 
 def _num(v: Any) -> float | None:
@@ -87,14 +104,18 @@ def _g(v: Any) -> str:
 # ── the investment case ─────────────────────────────────────────────────────
 
 
-def investment_payload(report: dict | None, *, stale: bool | None = None) -> dict | None:
+def investment_payload(
+    report: dict | None, *, stale: bool | None = None
+) -> dict | None:
     """The chapter's facts from a stored investment case report (JSON), or
     None when it has none."""
     if not isinstance(report, dict) or not report.get("sections"):
         return None
     p = ((report.get("sections") or {}).get("project") or {}).get("payload") or {}
     cf = p.get("counterfactual") if isinstance(p.get("counterfactual"), dict) else {}
-    be = p.get("island_breakeven") if isinstance(p.get("island_breakeven"), dict) else {}
+    be = (
+        p.get("island_breakeven") if isinstance(p.get("island_breakeven"), dict) else {}
+    )
     irr_pre = report.get("project_irr_pre_tax", p.get("project_pre_tax_irr"))
     irr_post = report.get("project_irr_post_tax", p.get("project_post_tax_irr"))
     return {
@@ -111,7 +132,9 @@ def investment_payload(report: dict | None, *, stale: bool | None = None) -> dic
         "min_dscr": _num(report.get("min_dscr")),
         "basis_statement": p.get("basis_statement"),
         "compared_with": cf.get("basis") if cf.get("present", True) else None,
-        "no_counterfactual": cf.get("basis") if cf and not cf.get("present", True) else None,
+        "no_counterfactual": cf.get("basis")
+        if cf and not cf.get("present", True)
+        else None,
         "counterfactual_notes": [str(n) for n in cf.get("notes") or []],
         "island_breakeven_eur_per_year": _num(be.get("eur_per_year")),
         "island_breakeven_text": be.get("text"),
@@ -126,19 +149,41 @@ def investment_table(payload: dict, source_path: str):
     # A missing currency reads "report currency", never a silent € (GK B (72) cond. 4).
     cur = FW.unit("project_npv", payload.get("currency"))
     rows = [
-        (FW.name("project_npv"), F.fmt_number(payload.get("npv_at_wacc_eur"), unit=cur)),
-        (FW.name("project_npv_pre_tax"), F.fmt_number(payload.get("project_pre_tax_npv_eur"), unit=cur)),
-        ("Project IRR before tax", F.fmt_number(payload.get("project_irr_pre_tax_pct"), unit="%", digits=1)),
-        ("Project IRR after tax", F.fmt_number(payload.get("project_irr_post_tax_pct"), unit="%", digits=1)),
+        (
+            FW.name("project_npv"),
+            F.fmt_number(payload.get("npv_at_wacc_eur"), unit=cur),
+        ),
+        (
+            FW.name("project_npv_pre_tax"),
+            F.fmt_number(payload.get("project_pre_tax_npv_eur"), unit=cur),
+        ),
+        (
+            "Project IRR before tax",
+            F.fmt_number(payload.get("project_irr_pre_tax_pct"), unit="%", digits=1),
+        ),
+        (
+            "Project IRR after tax",
+            F.fmt_number(payload.get("project_irr_post_tax_pct"), unit="%", digits=1),
+        ),
         ("Payback (years)", F.fmt_number(payload.get("payback_years"), digits=1)),
         # `lcoe_eur_per_mwh` is the finance-consistent NOMINAL figure (`_investment_payload`).
-        (FW.name("lcoe_nominal"),
-         F.fmt_number(payload.get("lcoe_eur_per_mwh"),
-                      unit=FW.unit("lcoe_nominal", payload.get("currency")), digits=1)),
+        (
+            FW.name("lcoe_nominal"),
+            F.fmt_number(
+                payload.get("lcoe_eur_per_mwh"),
+                unit=FW.unit("lcoe_nominal", payload.get("currency")),
+                digits=1,
+            ),
+        ),
         ("Minimum DSCR", F.fmt_number(payload.get("min_dscr"), digits=2)),
-        ("Compared with", F.fmt_text(payload.get("compared_with")) if payload.get("compared_with")
-         else "nothing: incremental = total" if payload.get("no_counterfactual")
-         else F.fmt_text(None)),
+        (
+            "Compared with",
+            F.fmt_text(payload.get("compared_with"))
+            if payload.get("compared_with")
+            else "nothing: incremental = total"
+            if payload.get("no_counterfactual")
+            else F.fmt_text(None),
+        ),
         ("Price basis", F.fmt_text(payload.get("basis_statement"))),
     ]
     cod, years = payload.get("cod_year"), _num(payload.get("analysis_years"))
@@ -147,24 +192,37 @@ def investment_table(payload: dict, source_path: str):
         # be longer than the plan's periods the Guided results show; say so in years taken from the inputs.
         rows.append(("Valued over", f"{cod}–{cod + int(years)} ({int(years)} years)"))
     if payload.get("island_breakeven_text"):
-        rows.append((ISLAND_BREAKEVEN_LABEL, F.fmt_text(payload["island_breakeven_text"])))
-    return EvidenceTable(table_id=INVESTMENT, columns=["Item", "Value"], rows=[list(r) for r in rows],
-                         caption="Investment case: headline figures", source_path=source_path)
+        rows.append(
+            (ISLAND_BREAKEVEN_LABEL, F.fmt_text(payload["island_breakeven_text"]))
+        )
+    return EvidenceTable(
+        table_id=INVESTMENT,
+        columns=["Item", "Value"],
+        rows=[list(r) for r in rows],
+        caption="Investment case: headline figures",
+        source_path=source_path,
+    )
 
 
 def investment_disclosures(payload: dict) -> list[str]:
     out = []
     if payload.get("stale"):
-        out.append("Investment case — the inputs changed since the case ran; its figures are the "
-                   "last run's.")
+        out.append(
+            "Investment case — the inputs changed since the case ran; its figures are the "
+            "last run's."
+        )
     if payload.get("compared_with"):
-        out.append(f"Investment case — the incremental figures are {payload['compared_with']}.")
+        out.append(
+            f"Investment case — the incremental figures are {payload['compared_with']}."
+        )
     elif payload.get("no_counterfactual"):
         out.append(f"Investment case — {payload['no_counterfactual']}.")
     out += [f"Investment case — {n}" for n in payload.get("counterfactual_notes") or []]
     if payload.get("island_breakeven_text"):
-        out.append(f"Investment case: the {ISLAND_BREAKEVEN_LABEL.lower()} is a threshold the island "
-                   "capability would have to reach, not a value the case earns; it is not in the NPV.")
+        out.append(
+            f"Investment case: the {ISLAND_BREAKEVEN_LABEL.lower()} is a threshold the island "
+            "capability would have to reach, not a value the case earns; it is not in the NPV."
+        )
     return out
 
 
@@ -178,27 +236,41 @@ def island_payload(source: dict | None) -> dict | None:
         return None
     report = source.get("report") if isinstance(source.get("report"), dict) else None
     gfm = source.get("gfm") if isinstance(source.get("gfm"), dict) else None
-    tables = {t["id"]: {"title": t.get("title"), "model": t.get("model"), "columns": list(t.get("columns") or []),
-                        "rows": [list(r) for r in t.get("rows") or []]}
-              for t in (report or {}).get("tables") or [] if t.get("id") in ISLAND_TABLES}
+    tables = {
+        t["id"]: {
+            "title": t.get("title"),
+            "model": t.get("model"),
+            "columns": list(t.get("columns") or []),
+            "rows": [list(r) for r in t.get("rows") or []],
+        }
+        for t in (report or {}).get("tables") or []
+        if t.get("id") in ISLAND_TABLES
+    }
     rec = (gfm or {}).get("recommendation") if gfm else None
     # the last apply's record outlives the run's recommendation (#310 review)
     applied = (gfm or {}).get("applied") or (rec or {}).get("applied")
     if not tables and not rec and not applied:
         return None
-    out: dict[str, Any] = {"caveat": (report or {}).get("caveat"),
-                           "missing": list((report or {}).get("missing") or []), "tables": tables}
+    out: dict[str, Any] = {
+        "caveat": (report or {}).get("caveat"),
+        "missing": list((report or {}).get("missing") or []),
+        "tables": tables,
+    }
     if rec:
         out["gfm"] = {
-            "state": gfm.get("state"), "status": rec.get("status"), "label": rec.get("label"),
-            "simulations": rec.get("simulations"), "max_simulations": rec.get("max_simulations"),
+            "state": gfm.get("state"),
+            "status": rec.get("status"),
+            "label": rec.get("label"),
+            "simulations": rec.get("simulations"),
+            "max_simulations": rec.get("max_simulations"),
             "margin_pct": _pct(rec.get("margin")),
-            "settings": rec.get("settings") or {}, "capacity": list(rec.get("capacity") or []),
+            "settings": rec.get("settings") or {},
+            "capacity": list(rec.get("capacity") or []),
             "applied": applied,
         }
     elif gfm:
         out["gfm"] = {"state": gfm.get("state"), "reason": gfm.get("reason")}
-        if applied:                       # only with a record: other reports keep their evidence hash
+        if applied:  # only with a record: other reports keep their evidence hash
             out["gfm"]["applied"] = applied
     return out
 
@@ -211,36 +283,69 @@ def island_tables(payload: dict, source_path: str) -> dict:
         t = payload["tables"].get(tid)
         if not t:
             continue
-        rows = [[_g(v) if _num(v) is not None else F.fmt_text(v) for v in r] for r in t["rows"]]
+        rows = [
+            [_g(v) if _num(v) is not None else F.fmt_text(v) for v in r]
+            for r in t["rows"]
+        ]
         out[f"island_{tid}"] = EvidenceTable(
-            table_id=f"island_{tid}", columns=t["columns"], rows=rows,
+            table_id=f"island_{tid}",
+            columns=t["columns"],
+            rows=rows,
             caption=f"{t['title']} ({t['model']})" if t.get("model") else t["title"],
-            source_path=f"{source_path}/tables/{tid}")
+            source_path=f"{source_path}/tables/{tid}",
+        )
     gfm = payload.get("gfm") or {}
     rows = []
     for unit, s in sorted((gfm.get("settings") or {}).items()):
         cur, rec = s.get("current") or {}, s.get("recommended") or {}
         for field in ("droop_pct", "tau_f_s", "H_v_s", "i_max_pu", "H_equivalent_s"):
             if field in cur:
-                rows.append([unit, s.get("model", ""), field, _g(cur[field]), _g(rec.get(field, cur[field]))])
+                rows.append(
+                    [
+                        unit,
+                        s.get("model", ""),
+                        field,
+                        _g(cur[field]),
+                        _g(rec.get(field, cur[field])),
+                    ]
+                )
     if rows:
         out["island_gfm_settings"] = EvidenceTable(
             table_id="island_gfm_settings",
             # an incomplete search is never a verdict (#303): its settings are the best so far
-            columns=["Unit", "Control", "Setting", "Current",
-                     "Best found so far" if gfm.get("status") == "incomplete" else "Recommended"],
-            rows=rows, caption="Grid-forming settings (heuristic screening)",
-            source_path=f"{source_path}/gfm/settings")
+            columns=[
+                "Unit",
+                "Control",
+                "Setting",
+                "Current",
+                "Best found so far"
+                if gfm.get("status") == "incomplete"
+                else "Recommended",
+            ],
+            rows=rows,
+            caption="Grid-forming settings (heuristic screening)",
+            source_path=f"{source_path}/gfm/settings",
+        )
     # delta None: no finite amount passes (a collapse); the row's note says what it needs instead
-    cap = [[c.get("case", ""), c.get("kind", ""),
-            f"+{_g(c.get('delta'))} {c.get('unit', '')}".strip() if _num(c.get("delta")) is not None
+    cap = [
+        [
+            c.get("case", ""),
+            c.get("kind", ""),
+            f"+{_g(c.get('delta'))} {c.get('unit', '')}".strip()
+            if _num(c.get("delta")) is not None
             else F.fmt_text(c.get("note") or "no finite amount"),
-            F.fmt_text(c.get("binding"))] for c in gfm.get("capacity") or []]
+            F.fmt_text(c.get("binding")),
+        ]
+        for c in gfm.get("capacity") or []
+    ]
     if cap:
         out["island_gfm_capacity"] = EvidenceTable(
-            table_id="island_gfm_capacity", columns=["Case", "Kind", "Needed", "Binding check"], rows=cap,
+            table_id="island_gfm_capacity",
+            columns=["Case", "Kind", "Needed", "Binding check"],
+            rows=cap,
             caption="Capacity needed where no grid-forming setting passes",
-            source_path=f"{source_path}/gfm/capacity")
+            source_path=f"{source_path}/gfm/capacity",
+        )
     return out
 
 
@@ -257,7 +362,11 @@ def island_disclosures(payload: dict) -> list[str]:
     if payload.get("caveat"):
         out.append(f"Islanding and control — {payload['caveat']}")
     if payload.get("missing"):
-        out.append("Islanding and control — not established: " + ", ".join(payload["missing"]) + ".")
+        out.append(
+            "Islanding and control — not established: "
+            + ", ".join(payload["missing"])
+            + "."
+        )
     gfm = payload.get("gfm") or {}
     if gfm.get("status"):
         line = f"Islanding and control — {gfm.get('label') or 'heuristic screening'}: {_GFM_STATUS.get(gfm['status'], gfm['status'])}"
@@ -268,11 +377,15 @@ def island_disclosures(payload: dict) -> list[str]:
         out.append(f"Islanding and control — grid-forming settings: {gfm['reason']}.")
     applied = gfm.get("applied")
     if isinstance(applied, dict) and applied.get("hub_resolve_needed"):
-        out.append("Islanding and control — the recommended settings were applied to the island data; "
-                   "Re-solve the hub: these settings change its island rows.")
+        out.append(
+            "Islanding and control — the recommended settings were applied to the island data; "
+            "Re-solve the hub: these settings change its island rows."
+        )
     elif isinstance(applied, dict):
-        out.append("Islanding and control — the recommended settings were applied to the island data; "
-                   "island constraints are off, so the hub solve does not read them.")
+        out.append(
+            "Islanding and control — the recommended settings were applied to the island data; "
+            "island constraints are off, so the hub solve does not read them."
+        )
     return out
 
 
@@ -290,24 +403,49 @@ def grid_readiness_payload(source: dict | None) -> dict | None:
     rows = []
     for r in source["rows"]:
         value = r.get("project_value")
-        if isinstance(value, dict):          # LOLE: {lole_h_per_year, ci_h_per_year, horizon_years}
+        if isinstance(
+            value, dict
+        ):  # LOLE: {lole_h_per_year, ci_h_per_year, horizon_years}
             value = value.get("lole_h_per_year")
-        row = {"id": r.get("id"), "requirement": r.get("requirement"), "limit": r.get("limit"),
-               "unit": r.get("unit"), "project_value": value, "verdict": r.get("verdict"),
-               "assumed": bool(r.get("assumed")), "source": r.get("source")}
+        row = {
+            "id": r.get("id"),
+            "requirement": r.get("requirement"),
+            "limit": r.get("limit"),
+            "unit": r.get("unit"),
+            "project_value": value,
+            "verdict": r.get("verdict"),
+            "assumed": bool(r.get("assumed")),
+            "source": r.get("source"),
+        }
         after = r.get("after_battery")
-        if isinstance(after, dict):          # DC 03: the value once the battery/UPS has smoothed
-            row["after_battery"] = {"value": after.get("value"), "verdict": after.get("verdict")}
+        if isinstance(
+            after, dict
+        ):  # DC 03: the value once the battery/UPS has smoothed
+            row["after_battery"] = {
+                "value": after.get("value"),
+                "verdict": after.get("verdict"),
+            }
         rows.append(row)
-    payload = {"profile": dict(source.get("profile") or {}), "rows": rows,
-               "summary": dict(source.get("summary") or {}), "envelope": bool(source.get("envelope"))}
+    payload = {
+        "profile": dict(source.get("profile") or {}),
+        "rows": rows,
+        "summary": dict(source.get("summary") or {}),
+        "envelope": bool(source.get("envelope")),
+    }
     # What the scorecard calls the load whose step it reads ("AI-training load", "site load", ...).
     # Only when it names one, so a report without it keeps its evidence hash.
     if isinstance(source.get("load_words"), str) and source["load_words"].strip():
         payload["load_words"] = source["load_words"].strip()
     # Only when there are some, so a report without excluded rows keeps its evidence hash.
-    excluded = [{"id": e.get("id"), "requirement": e.get("requirement"), "reason": e.get("reason")}
-                for e in source.get("excluded") or [] if isinstance(e, dict)]
+    excluded = [
+        {
+            "id": e.get("id"),
+            "requirement": e.get("requirement"),
+            "reason": e.get("reason"),
+        }
+        for e in source.get("excluded") or []
+        if isinstance(e, dict)
+    ]
     if excluded:
         payload["excluded"] = excluded
     # DC 14 S3: the deployment-unit layout, only with one, so a report without
@@ -344,25 +482,46 @@ def grid_readiness_table(payload: dict, source_path: str):
     mitigated = any("after_battery" in r for r in payload["rows"])
     rows = []
     for r in payload["rows"]:
-        cells = [F.fmt_text(r["requirement"]), _cell(r["limit"], r["unit"]),
-                 _cell(r["project_value"], r["unit"]), _VERDICT_WORD.get(r["verdict"], str(r["verdict"]))]
+        cells = [
+            F.fmt_text(r["requirement"]),
+            _cell(r["limit"], r["unit"]),
+            _cell(r["project_value"], r["unit"]),
+            _VERDICT_WORD.get(r["verdict"], str(r["verdict"])),
+        ]
         if mitigated:
             cells.append(_after_cell(r))
-        rows.append([*cells, "assumed" if r["assumed"] else "", F.fmt_text(r["source"])])
-    columns = ["Requirement", "Limit", "Project", "Verdict",
-               *(["After battery/UPS"] if mitigated else []), "Assumed", "Source"]
+        rows.append(
+            [*cells, "assumed" if r["assumed"] else "", F.fmt_text(r["source"])]
+        )
+    columns = [
+        "Requirement",
+        "Limit",
+        "Project",
+        "Verdict",
+        *(["After battery/UPS"] if mitigated else []),
+        "Assumed",
+        "Source",
+    ]
     title = payload["profile"].get("title") or payload["profile"].get("id")
-    return EvidenceTable(table_id=GRID_READINESS, columns=columns,
-                         rows=rows, caption=f"Grid-readiness screening against {title}",
-                         source_path=f"{source_path}/rows")
+    return EvidenceTable(
+        table_id=GRID_READINESS,
+        columns=columns,
+        rows=rows,
+        caption=f"Grid-readiness screening against {title}",
+        source_path=f"{source_path}/rows",
+    )
 
 
 #: The layout tables' ids (DC 14 S3), placed in this chapter by their source path.
 CAMPUS_LAYOUT = "grid_readiness_campus_layout"
 CAMPUS_LAYOUT_PHASES = "grid_readiness_du_in_service"
 #: A layout class in words; an unknown key reads as itself (GK A2 (6) N1).
-LAYOUT_CLASS_WORDS = {"compute": "Compute", "support": "Support", "chillers": "Chillers",
-                      "mechanical": "Mechanical"}
+LAYOUT_CLASS_WORDS = {
+    "compute": "Compute",
+    "support": "Support",
+    "chillers": "Chillers",
+    "mechanical": "Mechanical",
+}
 LAYOUT_UNIT_WORDS = {"du": "Each deployment unit", "core": "Core unit"}
 
 
@@ -379,54 +538,90 @@ def grid_readiness_tables(payload: dict, source_path: str) -> dict:
     out[CAMPUS_LAYOUT] = EvidenceTable(
         table_id=CAMPUS_LAYOUT,
         columns=["Unit", "Class", "Transformers", "LV", "Peak", "Loading"],
-        rows=[[LAYOUT_UNIT_WORDS.get(r["unit"], str(r["unit"])),
-               LAYOUT_CLASS_WORDS.get(r["class"], str(r["class"])),
-               f"{r['count']} × {r['mva']:g}{_NBSP}MVA", f"{r['lv_kv']:g}{_NBSP}kV",
-               f"{r['peak_mw']:.3f}{_NBSP}MW", f"{r['loading_pct']:.1f}{_NBSP}%"]
-              for r in lay["rows"]],
+        rows=[
+            [
+                LAYOUT_UNIT_WORDS.get(r["unit"], str(r["unit"])),
+                LAYOUT_CLASS_WORDS.get(r["class"], str(r["class"])),
+                f"{r['count']} × {r['mva']:g}{_NBSP}MVA",
+                f"{r['lv_kv']:g}{_NBSP}kV",
+                f"{r['peak_mw']:.3f}{_NBSP}MW",
+                f"{r['loading_pct']:.1f}{_NBSP}%",
+            ]
+            for r in lay["rows"]
+        ],
         caption=f"Campus layout (deployment units, DU): {lay['du_count']} DUs and a core unit "
-                f"(loading is peak over count × MVA × {SIZING_PF:g})",
-        source_path=f"{source_path}/campus_layout/rows")
+        f"(loading is peak over count × MVA × {SIZING_PF:g})",
+        source_path=f"{source_path}/campus_layout/rows",
+    )
     if isinstance(lay.get("in_service"), list):
         out[CAMPUS_LAYOUT_PHASES] = EvidenceTable(
-            table_id=CAMPUS_LAYOUT_PHASES, columns=["Period", "IT", "Deployment units in service"],
-            rows=[[str(p["period"]), f"{p['it_mw']:g}{_NBSP}MW", str(p["du_count"])]
-                  for p in lay["in_service"]],
+            table_id=CAMPUS_LAYOUT_PHASES,
+            columns=["Period", "IT", "Deployment units in service"],
+            rows=[
+                [str(p["period"]), f"{p['it_mw']:g}{_NBSP}MW", str(p["du_count"])]
+                for p in lay["in_service"]
+            ],
             caption="Deployment units in service per phase",
-            source_path=f"{source_path}/campus_layout/in_service")
+            source_path=f"{source_path}/campus_layout/in_service",
+        )
     return out
 
 
 def grid_readiness_disclosures(payload: dict) -> list[str]:
     head = "Grid readiness"
     s = payload.get("summary") or {}
-    out = [f"{head} — an advisory screening, not a compliance study: nothing in it blocks a run, and a "
-           "fail is a red flag to take to the network operator. Unknown means an input is missing, "
-           "never a pass.",
-           f"{head} — {s.get('red_flags', 0)} red flag(s), {s.get('unknown', 0)} unknown, "
-           f"{s.get('assumed', 0)} on an assumed limit."]
+    out = [
+        f"{head} — an advisory screening, not a compliance study: nothing in it blocks a run, and a "
+        "fail is a red flag to take to the network operator. Unknown means an input is missing, "
+        "never a pass.",
+        f"{head} — {s.get('red_flags', 0)} red flag(s), {s.get('unknown', 0)} unknown, "
+        f"{s.get('assumed', 0)} on an assumed limit.",
+    ]
     if payload.get("excluded"):
-        out.append(f"{head} — left out as not applicable to this project, with no verdict and outside "
-                   "the counts: " + "; ".join(f"{e['requirement'] or e['id']} ({e['reason']})"
-                                                for e in payload["excluded"]) + ".")
+        out.append(
+            f"{head} — left out as not applicable to this project, with no verdict and outside "
+            "the counts: "
+            + "; ".join(
+                f"{e['requirement'] or e['id']} ({e['reason']})"
+                for e in payload["excluded"]
+            )
+            + "."
+        )
     if payload.get("envelope"):
         words = payload.get("load_words") or "AI-training load"
-        backup = "BESS" if words == "site load" else "UPS/BESS"   # no UPS on a non-data-centre site
-        side = "load-side" if words == "site load" else "IT-side"  # IT is data-centre wording
-        out.append(f"{head} — the ramp, oscillation and voltage-change rows read the {words} "
-                   f"envelope {side} at the point of connection, before {backup} smoothing: before "
-                   "mitigation, not final.")
+        backup = (
+            "BESS" if words == "site load" else "UPS/BESS"
+        )  # no UPS on a non-data-centre site
+        side = (
+            "load-side" if words == "site load" else "IT-side"
+        )  # IT is data-centre wording
+        out.append(
+            f"{head} — the ramp, oscillation and voltage-change rows read the {words} "
+            f"envelope {side} at the point of connection, before {backup} smoothing: before "
+            "mitigation, not final."
+        )
     if any("after_battery" in r for r in payload["rows"]):
-        out.append(f"{head} — {s.get('pass_after_mitigation', 0)} of {s.get('red_flags', 0)} red flag(s) "
-                   "pass after the site's battery/UPS smoothing (a closed-form screen, not a dynamic "
-                   "study); the Verdict column stays before mitigation.")
+        out.append(
+            f"{head} — {s.get('pass_after_mitigation', 0)} of {s.get('red_flags', 0)} red flag(s) "
+            "pass after the site's battery/UPS smoothing (a closed-form screen, not a dynamic "
+            "study); the Verdict column stays before mitigation."
+        )
     if any(str(r["id"]).startswith("dynamic:") for r in payload["rows"]):
-        out.append(f"{head} — the grid code's dynamic requirements need a dynamic (EMT) study; a "
-                   "steady-state screening never passes them.")
-    assumed = [str(r["requirement"]) for r in payload["rows"] if r["assumed"] and r["limit"] is not None]
+        out.append(
+            f"{head} — the grid code's dynamic requirements need a dynamic (EMT) study; a "
+            "steady-state screening never passes them."
+        )
+    assumed = [
+        str(r["requirement"])
+        for r in payload["rows"]
+        if r["assumed"] and r["limit"] is not None
+    ]
     if assumed:
-        out.append(f"{head} — assumed limits, to confirm with the network operator: "
-                   + "; ".join(assumed) + ".")
+        out.append(
+            f"{head} — assumed limits, to confirm with the network operator: "
+            + "; ".join(assumed)
+            + "."
+        )
     lay = payload.get("campus_layout")
     if isinstance(lay, dict):
         if lay.get("error"):
@@ -439,15 +634,18 @@ def grid_readiness_disclosures(payload: dict) -> list[str]:
 # ── template assumptions (metadata, never a measurement) ──────────────────
 
 
-def template_ledger_payload(meta: dict | None, run: dict | None = None,
-                           load_growth: dict | None = None) -> dict | None:
+def template_ledger_payload(
+    meta: dict | None, run: dict | None = None, load_growth: dict | None = None
+) -> dict | None:
     """Read assumptions as stored; disclose damaged or inconsistent metadata.
     ``run`` is what the last study run fell back on (template-e2e 08):
     ``{"recorded": bool, "rows": [...]}`` (``run_assumptions`` rows); None
     when no study ran, and then the payload is as before. ``load_growth`` is the open
     project's stored load growth (``load_growth_rows`` input; homer-parity 04e):
     its rows follow the ledger's."""
-    if not isinstance(meta, dict) or ("ledger" not in meta and "growth_inputs" not in meta):
+    if not isinstance(meta, dict) or (
+        "ledger" not in meta and "growth_inputs" not in meta
+    ):
         return None
     missing_ledger = "ledger" not in meta
     raw = meta.get("ledger", [])
@@ -458,44 +656,71 @@ def template_ledger_payload(meta: dict | None, run: dict | None = None,
     rows = []
     seen = set()
     for number, row in enumerate(raw, 1):
-        if not isinstance(row, dict) or not isinstance(row.get("item"), str) or not row["item"].strip():
+        if (
+            not isinstance(row, dict)
+            or not isinstance(row.get("item"), str)
+            or not row["item"].strip()
+        ):
             notices.append(f"Template ledger integrity: invalid row {number}.")
             continue
         item = row["item"]
         if item in seen:
-            notices.append(f"Template ledger integrity: duplicate item {item} (all rows retained).")
+            notices.append(
+                f"Template ledger integrity: duplicate item {item} (all rows retained)."
+            )
         seen.add(item)
-        rows.append({key: row.get(key) for key in ("item", "label", "value", "unit", "source", "note")})
+        rows.append(
+            {
+                key: row.get(key)
+                for key in ("item", "label", "value", "unit", "source", "note")
+            }
+        )
     growth = meta.get("growth_inputs", [])
     if not isinstance(growth, list):
         notices.append("Template ledger integrity: invalid growth inputs list.")
         growth = []
     unresolved = set()
     for number, record in enumerate(growth, 1):
-        if not isinstance(record, dict) or not isinstance(record.get("kind"), str) \
-                or not record["kind"].strip() or type(record.get("year")) is not int \
-                or type(record.get("set")) is not bool:
-            notices.append(f"Template ledger integrity: invalid growth record {number}.")
+        if (
+            not isinstance(record, dict)
+            or not isinstance(record.get("kind"), str)
+            or not record["kind"].strip()
+            or type(record.get("year")) is not int
+            or type(record.get("set")) is not bool
+        ):
+            notices.append(
+                f"Template ledger integrity: invalid growth record {number}."
+            )
             continue
         if record["set"] is False:
             item = f"placeholder {record['kind']} {record['year']}"
             if item in unresolved:
-                notices.append(f"Template ledger integrity: duplicate growth record {record['kind']} {record['year']}.")
+                notices.append(
+                    f"Template ledger integrity: duplicate growth record {record['kind']} {record['year']}."
+                )
             unresolved.add(item)
             if item not in seen:
-                notices.append(f"Template ledger integrity: unresolved {record['kind']} {record['year']} has no ledger row; "
-                               "its value is not established.")
+                notices.append(
+                    f"Template ledger integrity: unresolved {record['kind']} {record['year']} has no ledger row; "
+                    "its value is not established."
+                )
     for row in rows:
         if row["item"].startswith("placeholder ") and row["item"] not in unresolved:
-            notices.append(f"Template ledger integrity: {row['item']} has no matching unresolved growth record; "
-                           "the stored assumption is retained.")
+            notices.append(
+                f"Template ledger integrity: {row['item']} has no matching unresolved growth record; "
+                "the stored assumption is retained."
+            )
     rows.sort(key=lambda row: row["item"] not in unresolved)
     payload = {"rows": rows, "integrity": notices}
     if isinstance(run, dict):
         payload["run"] = {
             "recorded": bool(run.get("recorded")),
-            "rows": [{key: r.get(key) for key in ("label", "shown", "reason")}
-                     for r in run.get("rows") or [] if isinstance(r, dict) and r.get("label")]}
+            "rows": [
+                {key: r.get(key) for key in ("label", "shown", "reason")}
+                for r in run.get("rows") or []
+                if isinstance(r, dict) and r.get("label")
+            ],
+        }
     if load_growth:
         payload["load_growth"] = load_growth
     if missing_ledger:
@@ -514,7 +739,11 @@ def load_growth_rows(cfg, results_current: bool | None = None) -> dict | None:
     def num(v):
         return isinstance(v, (int, float)) and not isinstance(v, bool)
 
-    get = (lambda k: cfg.get(k)) if isinstance(cfg, dict) else (lambda k: getattr(cfg, k, None))
+    get = (
+        (lambda k: cfg.get(k))
+        if isinstance(cfg, dict)
+        else (lambda k: getattr(cfg, k, None))
+    )
     rates = get("load_growth_pct_per_year") or {}
     if not rates:
         return None
@@ -526,56 +755,120 @@ def load_growth_rows(cfg, results_current: bool | None = None) -> dict | None:
             continue
         have = scalers.get(carrier) or {}
         periods = {str(p): have.get(str(p)) for p in derived.get(carrier) or []}
-        carriers.append({"carrier": plain_carrier(carrier), "rate_pct": rate,
-                         "multipliers": {p: v for p, v in periods.items() if num(v)}})
+        carriers.append(
+            {
+                "carrier": plain_carrier(carrier),
+                "rate_pct": rate,
+                "multipliers": {p: v for p, v in periods.items() if num(v)},
+            }
+        )
     if not carriers:
         return None
-    return {"base_year": get("load_growth_base_year"), "carriers": carriers,
-            "results_current": results_current}
+    return {
+        "base_year": get("load_growth_base_year"),
+        "carriers": carriers,
+        "results_current": results_current,
+    }
 
 
 def template_ledger_table(payload: dict, source_path: str):
     from services.reports.evidence import EvidenceTable
 
-    rows = [[F.fmt_text(row.get("label") or row.get("item")), F.fmt_text(row.get("value")),
-             str(row.get("unit") or ""), F.fmt_text(row.get("source")), F.fmt_text(row.get("note"))]
-            for row in payload["rows"]]
+    rows = [
+        [
+            F.fmt_text(row.get("label") or row.get("item")),
+            F.fmt_text(row.get("value")),
+            str(row.get("unit") or ""),
+            F.fmt_text(row.get("source")),
+            F.fmt_text(row.get("note")),
+        ]
+        for row in payload["rows"]
+    ]
     growth = payload.get("load_growth")
     if isinstance(growth, dict):
         start = growth.get("base_year")
         source = "entered (current setting)"
         if growth.get("unreadable"):
-            rows.append(["Load growth", "could not be read", "", source,
-                         "the stored load growth settings could not be read for this report"])
+            rows.append(
+                [
+                    "Load growth",
+                    "could not be read",
+                    "",
+                    source,
+                    "the stored load growth settings could not be read for this report",
+                ]
+            )
             growth = {"carriers": []}
         elif growth.get("results_current") is False:
             source += " \u00b7 may differ from the results"
         from_year = f"from {start}" if start else "from the first investment period"
         for c in growth.get("carriers", []):
-            rows.append([f"Load growth \u00b7 {c['carrier']}", F.fmt_text(c["rate_pct"]), "% per year", source, from_year])
-            rows += [[f"Load multiplier \u00b7 {c['carrier']} \u00b7 {p}", F.fmt_text(round(v, 3)), "\u00d7", "derived from the growth rate", ""]
-                     for p, v in c["multipliers"].items()]
+            rows.append(
+                [
+                    f"Load growth \u00b7 {c['carrier']}",
+                    F.fmt_text(c["rate_pct"]),
+                    "% per year",
+                    source,
+                    from_year,
+                ]
+            )
+            rows += [
+                [
+                    f"Load multiplier \u00b7 {c['carrier']} \u00b7 {p}",
+                    F.fmt_text(round(v, 3)),
+                    "\u00d7",
+                    "derived from the growth rate",
+                    "",
+                ]
+                for p, v in c["multipliers"].items()
+            ]
     run = payload.get("run")
     if isinstance(run, dict):
-        rows += [[F.fmt_text(row.get("label")), F.fmt_text(row.get("shown")), "",
-                  "assumed by the run", F.fmt_text(row.get("reason"))]
-                 for row in run["rows"]]
+        rows += [
+            [
+                F.fmt_text(row.get("label")),
+                F.fmt_text(row.get("shown")),
+                "",
+                "assumed by the run",
+                F.fmt_text(row.get("reason")),
+            ]
+            for row in run["rows"]
+        ]
         if not run["rows"]:
             # An older study saved no list: "not recorded", never "none".
-            rows.append(["Inputs the study run assumed",
-                         "none" if run["recorded"] else "not recorded for this study",
-                         "", "assumed by the run", ""])
-    return EvidenceTable(table_id=TEMPLATE_LEDGER, columns=["Assumption", "Value", "Unit", "Source", "Note"],
-                         rows=rows, caption="Template assumptions (not measurements)", source_path=source_path)
+            rows.append(
+                [
+                    "Inputs the study run assumed",
+                    "none" if run["recorded"] else "not recorded for this study",
+                    "",
+                    "assumed by the run",
+                    "",
+                ]
+            )
+    return EvidenceTable(
+        table_id=TEMPLATE_LEDGER,
+        columns=["Assumption", "Value", "Unit", "Source", "Note"],
+        rows=rows,
+        caption="Template assumptions (not measurements)",
+        source_path=source_path,
+    )
 
 
 def template_ledger_disclosures(payload: dict) -> list[str]:
     growth = payload.get("load_growth")
-    stale = [] if not isinstance(growth, dict) or growth.get("results_current") is not False else [
-        "The load growth rows show the project's current settings. The results are out of date or not yet run, "
-        "so they may not reflect them."]
-    return ["Template assumptions are input metadata, not measured or validated results.",
-            *payload.get("integrity", []), *stale]
+    stale = (
+        []
+        if not isinstance(growth, dict) or growth.get("results_current") is not False
+        else [
+            "The load growth rows show the project's current settings. The results are out of date or not yet run, "
+            "so they may not reflect them."
+        ]
+    )
+    return [
+        "Template assumptions are input metadata, not measured or validated results.",
+        *payload.get("integrity", []),
+        *stale,
+    ]
 
 
 # ── Grid risk to production (grid-to-process ticket 13) ─────────────────────
@@ -586,8 +879,12 @@ def template_ledger_disclosures(payload: dict) -> list[str]:
 # parity with the tab's maps.
 
 _NBSP = " "
-GRID_RISK_PLACE_WORDS = {"campus_run": "campus study run", "site_transformer": "Site transformer",
-                         "grid_import": "Grid connection", "run": "Run"}
+GRID_RISK_PLACE_WORDS = {
+    "campus_run": "campus study run",
+    "site_transformer": "Site transformer",
+    "grid_import": "Grid connection",
+    "run": "Run",
+}
 GRID_RISK_FLAG_WORDS = {
     "no_inventory_credit": "no inventory credit, so it is conservative",
     "lower_bound": "some units are not known, so this is a lower bound",
@@ -606,8 +903,10 @@ def grid_risk_flag_words(flag: str) -> str:
     """A flag in plain words, never a key (the tab's `flagWords`)."""
     if flag.startswith("dip_stats_source:"):
         src = flag.split(":")[1]
-        return {"demo": "demo dip statistics", "user": "the operator's dip statistics"}.get(
-            src, "dip statistics of unknown source")
+        return {
+            "demo": "demo dip statistics",
+            "user": "the operator's dip statistics",
+        }.get(src, "dip statistics of unknown source")
     if flag.startswith("tier_unset:"):
         return f"no criticality tier on {flag.split(':')[1]}"
     return GRID_RISK_FLAG_WORDS.get(flag, flag.replace("_", " "))
@@ -616,7 +915,7 @@ def grid_risk_flag_words(flag: str) -> str:
 def _form_labels() -> dict[str, str]:
     try:
         from services.asset_schema.fields import fields_for
-    except ImportError:                          # pragma: no cover - the schema ships with the backend
+    except ImportError:  # pragma: no cover - the schema ships with the backend
         return {}
     out: dict[str, str] = {}
     for comp in ("Link", "Bus", "Generator"):
@@ -624,7 +923,9 @@ def _form_labels() -> dict[str, str]:
     return out
 
 
-def grid_risk_missing_word(word: str | None, labels: dict[str, str] | None = None) -> str:
+def grid_risk_missing_word(
+    word: str | None, labels: dict[str, str] | None = None
+) -> str:
     """The form's own word for a missing input: its field label, else the place's name (the tab's `missingWord`)."""
     if not word:
         return "input"
@@ -637,7 +938,7 @@ def _sig3(v: float) -> str:
 
 
 def fmt_tonnes_year(t: float) -> str:
-    """"1.2 kt/yr", "350 t/yr" (the tab's `fmtTonnesYear`)."""
+    """ "1.2 kt/yr", "350 t/yr" (the tab's `fmtTonnesYear`)."""
     a = abs(t)
     v, u = (t / 1e6, "Mt") if a >= 1e6 else (t / 1e3, "kt") if a >= 1e3 else (t, "t")
     return f"{_sig3(v)}{_NBSP}{u}/yr"
@@ -665,15 +966,23 @@ MONEY_SYMBOL = {"EUR": "€", "USD": "$", "GBP": "£"}
 def fmt_money_short(v: float, currency: str) -> str:
     """`money.ts` `money(v, currency)`, unsigned: "$ 4.13", "€ 350 k", "CHF 1.2 m"."""
     a = abs(v)
-    body = (f"{_sig(a / 1e6, 2)}{_NBSP}m" if a >= 1e6 else f"{_sig(a / 1e3, 3)}{_NBSP}k" if a >= 1e3
-            else _sig(a, 3))
+    body = (
+        f"{_sig(a / 1e6, 2)}{_NBSP}m"
+        if a >= 1e6
+        else f"{_sig(a / 1e3, 3)}{_NBSP}k"
+        if a >= 1e3
+        else _sig(a, 3)
+    )
     return f"{MONEY_SYMBOL.get(currency, currency)}{_NBSP}{body}"
 
 
 def _grid_risk_cell(c: Any) -> dict:
     c = c if isinstance(c, dict) else {}
-    return {"t_per_year": _num(c.get("t_per_year")), "eur_per_year": _num(c.get("eur_per_year")),
-            "eur_flag": c.get("eur_flag")}
+    return {
+        "t_per_year": _num(c.get("t_per_year")),
+        "eur_per_year": _num(c.get("eur_per_year")),
+        "eur_flag": c.get("eur_flag"),
+    }
 
 
 def _grid_risk_row_cell(c: Any) -> dict:
@@ -688,7 +997,11 @@ def _sub_row_flags(flags: list[str]) -> list[str]:
     """A line's or sub-row's flags to word, once each. A bound from an outage longer than the period is not one from
     unknown units, so the generic lower-bound words are left out beside it (the tab's `subRowFlags`)."""
     out = list(dict.fromkeys(flags))
-    return [f for f in out if f != "lower_bound"] if "outage_longer_than_period" in out else out
+    return (
+        [f for f in out if f != "lower_bound"]
+        if "outage_longer_than_period" in out
+        else out
+    )
 
 
 #: The lines whose rows the table lists under them (the island's two, one per N-1 site transformer).
@@ -699,29 +1012,62 @@ def grid_risk_payload(source: dict | None) -> dict | None:
     """The chapter's facts from `routers.results.grid_risk_production_of`: the lines (label, status, the missing
     inputs in the form's words, flags, basis, source files and stamp, per period), the island's two rows and the
     upper-bound total; None when there is no section (no solve)."""
-    if not isinstance(source, dict) or not source.get("available") or not isinstance(source.get("lines"), list):
+    if (
+        not isinstance(source, dict)
+        or not source.get("available")
+        or not isinstance(source.get("lines"), list)
+    ):
         return None
     labels = _form_labels()
     lines = []
     for ln in source["lines"]:
-        lines.append({
-            "key": ln.get("key"), "label": ln.get("label"), "status": ln.get("status"),
-            "stale": bool(ln.get("stale")),
-            "missing_words": [grid_risk_missing_word(m.get("word"), labels) for m in ln.get("missing_inputs") or []],
-            "missing": list(ln.get("missing") or []), "flags": list(ln.get("flags") or []),
-            "basis": ln.get("basis") or "", "source_files": list(ln.get("source_files") or []),
-            "stamp": dict(ln.get("stamp") or {}),
-            "by_period": {k: _grid_risk_cell(c) for k, c in (ln.get("by_period") or {}).items()},
-            "rows": [{"key": r.get("key"), "label": r.get("label"), "flags": list(r.get("flags") or []),
-                      "by_period": {k: _grid_risk_row_cell(c) for k, c in (r.get("by_period") or {}).items()}}
-                     for r in ln.get("rows") or []],
-        })
+        lines.append(
+            {
+                "key": ln.get("key"),
+                "label": ln.get("label"),
+                "status": ln.get("status"),
+                "stale": bool(ln.get("stale")),
+                "missing_words": [
+                    grid_risk_missing_word(m.get("word"), labels)
+                    for m in ln.get("missing_inputs") or []
+                ],
+                "missing": list(ln.get("missing") or []),
+                "flags": list(ln.get("flags") or []),
+                "basis": ln.get("basis") or "",
+                "source_files": list(ln.get("source_files") or []),
+                "stamp": dict(ln.get("stamp") or {}),
+                "by_period": {
+                    k: _grid_risk_cell(c)
+                    for k, c in (ln.get("by_period") or {}).items()
+                },
+                "rows": [
+                    {
+                        "key": r.get("key"),
+                        "label": r.get("label"),
+                        "flags": list(r.get("flags") or []),
+                        "by_period": {
+                            k: _grid_risk_row_cell(c)
+                            for k, c in (r.get("by_period") or {}).items()
+                        },
+                    }
+                    for r in ln.get("rows") or []
+                ],
+            }
+        )
     total = source.get("total") or {}
-    return {"periods": list(source.get("periods") or ["_"]), "unit": source.get("unit", "t/yr"),
-            "overlap_label": source.get("overlap_label"), "lines": lines,
-            "total": {"incomplete": bool(total.get("incomplete")),
-                      "lower_bound_lines": list(total.get("lower_bound_lines") or []),
-                      "by_period": {k: _grid_risk_cell(c) for k, c in (total.get("by_period") or {}).items()}}}
+    return {
+        "periods": list(source.get("periods") or ["_"]),
+        "unit": source.get("unit", "t/yr"),
+        "overlap_label": source.get("overlap_label"),
+        "lines": lines,
+        "total": {
+            "incomplete": bool(total.get("incomplete")),
+            "lower_bound_lines": list(total.get("lower_bound_lines") or []),
+            "by_period": {
+                k: _grid_risk_cell(c) for k, c in (total.get("by_period") or {}).items()
+            },
+        },
+    }
 
 
 def _grid_risk_status(line: dict) -> str:
@@ -731,7 +1077,9 @@ def _grid_risk_status(line: dict) -> str:
     return {"missing": "missing", "partial": "partial"}.get(line["status"], "complete")
 
 
-def _grid_risk_values(c: dict | None, missing_words: list[str] | None = None) -> tuple[str, str]:
+def _grid_risk_values(
+    c: dict | None, missing_words: list[str] | None = None
+) -> tuple[str, str]:
     if missing_words is not None:
         return ("Missing: " + "; ".join(missing_words or ["input"]), "—")
     if not c or c["t_per_year"] is None:
@@ -748,7 +1096,9 @@ def _grid_risk_values(c: dict | None, missing_words: list[str] | None = None) ->
 def _stamp_words(stamp: dict) -> str:
     parts = []
     if stamp.get("run_at"):
-        parts.append(f"run {str(stamp['run_at']).replace('T', ' ').replace('+00:00', ' UTC')}")
+        parts.append(
+            f"run {str(stamp['run_at']).replace('T', ' ').replace('+00:00', ' UTC')}"
+        )
     if stamp.get("solved_at"):
         parts.append(f"solved {str(stamp['solved_at']).replace('T', ' ')}")
     if stamp.get("network_sha256"):
@@ -772,60 +1122,125 @@ def grid_risk_table(payload: dict, source_path: str):
         lead = [_period_word(p)] if multi else []
         for ln in payload["lines"]:
             cell = ln["by_period"].get(p)
-            missing = ln["missing_words"] if ln["status"] == "missing" or not cell or cell["t_per_year"] is None \
+            missing = (
+                ln["missing_words"]
+                if ln["status"] == "missing" or not cell or cell["t_per_year"] is None
                 else None
+            )
             t, eur = _grid_risk_values(cell, missing)
             source = ", ".join(ln["source_files"])
             stamp = _stamp_words(ln["stamp"])
             if stamp:
                 source = f"{source} ({stamp})"
-            notes = "; ".join(grid_risk_flag_words(f) for f in _sub_row_flags(ln["flags"]) if f != "stale")
-            rows.append([*lead, F.fmt_text(ln["label"]), t, eur, _grid_risk_status(ln), notes, source])
+            notes = "; ".join(
+                grid_risk_flag_words(f)
+                for f in _sub_row_flags(ln["flags"])
+                if f != "stale"
+            )
+            rows.append(
+                [
+                    *lead,
+                    F.fmt_text(ln["label"]),
+                    t,
+                    eur,
+                    _grid_risk_status(ln),
+                    notes,
+                    source,
+                ]
+            )
             if ln["key"] in GRID_RISK_SUB_ROW_LINES and missing is None:
                 for r in ln["rows"]:
                     rc = r["by_period"].get(p)
                     rt, reur = _grid_risk_values(rc)
-                    rflags = _sub_row_flags([*r["flags"], *((rc or {}).get("flags") or [])])
-                    rows.append([*lead, f"– {r['label']}", rt, reur, "",
-                                 "; ".join(grid_risk_flag_words(f) for f in rflags), ""])
+                    rflags = _sub_row_flags(
+                        [*r["flags"], *((rc or {}).get("flags") or [])]
+                    )
+                    rows.append(
+                        [
+                            *lead,
+                            f"– {r['label']}",
+                            rt,
+                            reur,
+                            "",
+                            "; ".join(grid_risk_flag_words(f) for f in rflags),
+                            "",
+                        ]
+                    )
         tt, teur = _grid_risk_values(payload["total"]["by_period"].get(p))
-        status = "upper bound" + (", incomplete" if payload["total"]["incomplete"] else "")
+        status = "upper bound" + (
+            ", incomplete" if payload["total"]["incomplete"] else ""
+        )
         rows.append([*lead, "Total", tt, teur, status, "the lines may overlap", ""])
-    columns = [*(["Period"] if multi else []), "Line", "t/yr", "EUR/yr", "Status", "Notes", "Source"]
-    return EvidenceTable(table_id=GRID_RISK, columns=columns, rows=rows,
-                         caption="Grid risk to production: lost tonnes, then EUR, per year",
-                         source_path=f"{source_path}/lines")
+    columns = [
+        *(["Period"] if multi else []),
+        "Line",
+        "t/yr",
+        "EUR/yr",
+        "Status",
+        "Notes",
+        "Source",
+    ]
+    return EvidenceTable(
+        table_id=GRID_RISK,
+        columns=columns,
+        rows=rows,
+        caption="Grid risk to production: lost tonnes, then EUR, per year",
+        source_path=f"{source_path}/lines",
+    )
 
 
 def _bound_reason(flags: list[str]) -> str:
     """Why a line is a lower bound, in the tile's words (the tab's `boundReason`)."""
-    return ("the outage is longer than the period" if "outage_longer_than_period" in flags
-            else "some units are not known")
+    return (
+        "the outage is longer than the period"
+        if "outage_longer_than_period" in flags
+        else "some units are not known"
+    )
 
 
 def grid_risk_disclosures(payload: dict) -> list[str]:
     head = "Grid risk to production"
     lines = payload["lines"]
-    out = [f"{head}: each grid risk as lost tonnes, then EUR, per year, as expected values, not a forecast. "
-           "The total is an upper bound: the lines may overlap (the same event can sit in two lines)."]
+    out = [
+        f"{head}: each grid risk as lost tonnes, then EUR, per year, as expected values, not a forecast. "
+        "The total is an upper bound: the lines may overlap (the same event can sit in two lines)."
+    ]
     missing = [ln for ln in lines if ln["status"] == "missing"]
     if missing:
         n = len(missing)
-        out.append(f"{head}: incomplete, {n} {'line is' if n == 1 else 'lines are'} missing ("
-                   + "; ".join(f"{ln['label']}: Missing: {', '.join(ln['missing_words'] or ['input'])}"
-                               for ln in missing) + "). A missing line is not 0.")
-    partial = [f"{ln['label']} ({_bound_reason(ln['flags'])})" for ln in lines if ln["status"] == "partial"]
+        out.append(
+            f"{head}: incomplete, {n} {'line is' if n == 1 else 'lines are'} missing ("
+            + "; ".join(
+                f"{ln['label']}: Missing: {', '.join(ln['missing_words'] or ['input'])}"
+                for ln in missing
+            )
+            + "). A missing line is not 0."
+        )
+    partial = [
+        f"{ln['label']} ({_bound_reason(ln['flags'])})"
+        for ln in lines
+        if ln["status"] == "partial"
+    ]
     if partial:
         out.append(f"{head}: lower bound for {' · '.join(partial)}.")
     stale = [ln["label"] for ln in lines if ln["stale"]]
     if stale:
-        out.append(f"{head}: out of date for {' · '.join(stale)} (the inputs changed since the run).")
-    if any(c["t_per_year"] is not None and c["eur_per_year"] is None
-           for ln in lines for c in ln["by_period"].values()):
-        out.append(f"{head}: EUR is unavailable where no lost-production value is set; the tonnes stand.")
+        out.append(
+            f"{head}: out of date for {' · '.join(stale)} (the inputs changed since the run)."
+        )
+    if any(
+        c["t_per_year"] is not None and c["eur_per_year"] is None
+        for ln in lines
+        for c in ln["by_period"].values()
+    ):
+        out.append(
+            f"{head}: EUR is unavailable where no lost-production value is set; the tonnes stand."
+        )
     if len(payload["periods"]) > 1:
-        out.append(f"{head}: one row set per period; a period's figures are per year of that period, "
-                   "never a horizon total.")
+        out.append(
+            f"{head}: one row set per period; a period's figures are per year of that period, "
+            "never a horizon total."
+        )
     return out
 
 
@@ -836,9 +1251,15 @@ def grid_risk_disclosures(payload: dict) -> list[str]:
 # "Not run yet", "Out of date", "Not available for this run". `test_report_study_chapters` pins the parity with
 # the route.
 
-STAGE_STATUS_WORDS = {"done": "Done", "skipped": "Skipped", "failed": "Failed", "running": "Running",
-                      "not_run": "Not run yet", "out_of_date": "Out of date",
-                      "unreadable": "Not available for this run"}
+STAGE_STATUS_WORDS = {
+    "done": "Done",
+    "skipped": "Skipped",
+    "failed": "Failed",
+    "running": "Running",
+    "not_run": "Not run yet",
+    "out_of_date": "Out of date",
+    "unreadable": "Not available for this run",
+}
 
 
 def _because_words(code: str, label: dict[str, str]) -> str:
@@ -854,17 +1275,31 @@ def _because_words(code: str, label: dict[str, str]) -> str:
     m = re.fullmatch(r"upstream:([^:]+):(.+)", code)
     if m:
         name = label.get(m.group(1), m.group(1))
-        return f"{name} ran again" if m.group(2) == "changed" else f"{name} is not up to date"
+        return (
+            f"{name} ran again"
+            if m.group(2) == "changed"
+            else f"{name} is not up to date"
+        )
     return "an input it read has changed"
 
 
 def _stage_note(row: dict, label: dict[str, str]) -> str:
     status = row.get("status")
     if status == "out_of_date":
-        causes = list(dict.fromkeys(_because_words(c, label) for c in row.get("stale_because") or []
-                                    if not (c.startswith("upstream:") and not c.endswith(":changed"))))
-        waiting = list(dict.fromkeys(label.get(c.split(":")[1], c.split(":")[1]) for c in row.get("stale_because") or []
-                                     if c.startswith("upstream:") and not c.endswith(":changed")))
+        causes = list(
+            dict.fromkeys(
+                _because_words(c, label)
+                for c in row.get("stale_because") or []
+                if not (c.startswith("upstream:") and not c.endswith(":changed"))
+            )
+        )
+        waiting = list(
+            dict.fromkeys(
+                label.get(c.split(":")[1], c.split(":")[1])
+                for c in row.get("stale_because") or []
+                if c.startswith("upstream:") and not c.endswith(":changed")
+            )
+        )
         text = f"Out of date: {causes[0]}." if causes else "Out of date."
         text += "".join(f" {c[0].upper()}{c[1:]}." for c in causes[1:])
         return text + (f" Waiting on: {', '.join(waiting)}." if waiting else "")
@@ -883,24 +1318,41 @@ def study_stages_payload(chain: dict | None) -> dict | None:
     """The stage rows of the Study chain as stored; None when the chain could not be read at all."""
     if not isinstance(chain, dict) or not isinstance(chain.get("stages"), list):
         return None
-    label = {r.get("stage"): r.get("label") for r in chain["stages"] if isinstance(r, dict)}
+    label = {
+        r.get("stage"): r.get("label") for r in chain["stages"] if isinstance(r, dict)
+    }
     stages = []
     for row in chain["stages"]:
         if not isinstance(row, dict) or not row.get("stage"):
             continue
         record = row.get("record") if isinstance(row.get("record"), dict) else {}
-        stages.append({
-            "stage": row["stage"], "label": row.get("label") or row["stage"],
-            "status": row.get("status"), "freshness": row.get("freshness"),
-            "ran_at": record.get("ran_at"), "note": _stage_note(row, label),
-            "assumed": [{"item": a.get("item"), "value": a.get("value"), "unit": a.get("unit"),
-                         "moves_result": bool(a.get("moves_result"))}
-                        for a in record.get("assumptions") or []
-                        if isinstance(a, dict) and a.get("provenance") == "assumed"],
-        })
+        stages.append(
+            {
+                "stage": row["stage"],
+                "label": row.get("label") or row["stage"],
+                "status": row.get("status"),
+                "freshness": row.get("freshness"),
+                "ran_at": record.get("ran_at"),
+                "note": _stage_note(row, label),
+                "assumed": [
+                    {
+                        "item": a.get("item"),
+                        "value": a.get("value"),
+                        "unit": a.get("unit"),
+                        "moves_result": bool(a.get("moves_result")),
+                    }
+                    for a in record.get("assumptions") or []
+                    if isinstance(a, dict) and a.get("provenance") == "assumed"
+                ],
+            }
+        )
     if not stages:
         return None
-    return {"stages": stages, "started": bool(chain.get("started")), "problems": list(chain.get("problems") or [])}
+    return {
+        "stages": stages,
+        "started": bool(chain.get("started")),
+        "problems": list(chain.get("problems") or []),
+    }
 
 
 def study_method_table(payload: dict, source_path: str):
@@ -911,9 +1363,13 @@ def study_method_table(payload: dict, source_path: str):
         status = STAGE_STATUS_WORDS.get(st["status"], "Not available for this run")
         ran = str(st["ran_at"])[:10] if st.get("ran_at") else ""
         rows.append([st["label"], status, ran, st["note"]])
-    return EvidenceTable(table_id=STUDY_METHOD, columns=["Stage", "Status", "Ran", "Note"], rows=rows,
-                         caption="The study stages in run order, as the Study chain shows them",
-                         source_path=source_path)
+    return EvidenceTable(
+        table_id=STUDY_METHOD,
+        columns=["Stage", "Status", "Ran", "Note"],
+        rows=rows,
+        caption="The study stages in run order, as the Study chain shows them",
+        source_path=source_path,
+    )
 
 
 def study_method_disclosures(payload: dict) -> list[str]:
@@ -924,34 +1380,82 @@ def study_method_disclosures(payload: dict) -> list[str]:
     return out
 
 
-def study_limitations_payload(chain_payload: dict | None, run_assumed: list[dict] | None = None) -> dict | None:
+def study_limitations_payload(
+    chain_payload: dict | None, run_assumed: list[dict] | None = None
+) -> dict | None:
     """What the report cannot yet stand behind: stages not done, and assumed rows. ``chain_payload`` is
     ``study_stages_payload``'s; None when the chain was not read. ``uncompared`` names the done stages whose
     freshness could not be compared (the network not open or busy); ``problems`` says the chain reported one."""
     if chain_payload is None:
         return None
-    gaps = [{"stage": st["label"], "status": STAGE_STATUS_WORDS.get(st["status"], "Not available for this run"),
-             "note": st["note"]} for st in chain_payload["stages"] if st["status"] != "done"]
-    assumed = [{"stage": st["label"], **a} for st in chain_payload["stages"] for a in st["assumed"]]
-    assumed += [{"stage": "Study run", "item": r.get("label"), "value": r.get("shown"), "unit": None,
-                 "moves_result": None} for r in run_assumed or [] if isinstance(r, dict) and r.get("label")]
-    return {"gaps": gaps, "assumed": assumed,
-            "uncompared": [st["label"] for st in chain_payload["stages"]
-                           if st["status"] == "done" and st.get("freshness") != "fresh"],
-            "problems": bool(chain_payload["problems"])}
+    gaps = [
+        {
+            "stage": st["label"],
+            "status": STAGE_STATUS_WORDS.get(
+                st["status"], "Not available for this run"
+            ),
+            "note": st["note"],
+        }
+        for st in chain_payload["stages"]
+        if st["status"] != "done"
+    ]
+    assumed = [
+        {"stage": st["label"], **a}
+        for st in chain_payload["stages"]
+        for a in st["assumed"]
+    ]
+    assumed += [
+        {
+            "stage": "Study run",
+            "item": r.get("label"),
+            "value": r.get("shown"),
+            "unit": None,
+            "moves_result": None,
+        }
+        for r in run_assumed or []
+        if isinstance(r, dict) and r.get("label")
+    ]
+    return {
+        "gaps": gaps,
+        "assumed": assumed,
+        "uncompared": [
+            st["label"]
+            for st in chain_payload["stages"]
+            if st["status"] == "done" and st.get("freshness") != "fresh"
+        ],
+        "problems": bool(chain_payload["problems"]),
+    }
 
 
 def study_limitations_table(payload: dict, source_path: str):
     from services.reports.evidence import EvidenceTable
 
-    rows = [[g["stage"], g["status"], g["note"] or "Not established"] for g in payload["gaps"]]
+    rows = [
+        [g["stage"], g["status"], g["note"] or "Not established"]
+        for g in payload["gaps"]
+    ]
     for a in payload["assumed"]:
-        moves = {True: "moves the result", False: "does not move the result", None: ""}[a["moves_result"]]
-        shown = " ".join(x for x in (F.fmt_text(a.get("value")), str(a.get("unit") or "")) if x)
-        rows.append([a["stage"], "Assumed", f"{F.fmt_text(a.get('item'))}: {shown}" + (f" ({moves})" if moves else "")])
-    return EvidenceTable(table_id=STUDY_LIMITATIONS, columns=["Stage", "Limitation", "Detail"], rows=rows,
-                         caption="Stages not done and values assumed, listed from the study chain",
-                         source_path=source_path)
+        moves = {True: "moves the result", False: "does not move the result", None: ""}[
+            a["moves_result"]
+        ]
+        shown = " ".join(
+            x for x in (F.fmt_text(a.get("value")), str(a.get("unit") or "")) if x
+        )
+        rows.append(
+            [
+                a["stage"],
+                "Assumed",
+                f"{F.fmt_text(a.get('item'))}: {shown}"
+                + (f" ({moves})" if moves else ""),
+            ]
+        )
+    return EvidenceTable(
+        table_id=STUDY_LIMITATIONS,
+        columns=["Stage", "Limitation", "Detail"],
+        rows=rows,
+        caption="Stages not done and values assumed, listed from the study chain",
+        source_path=source_path,
+    )
 
 
 def study_limitations_disclosures(payload: dict) -> list[str]:
@@ -961,12 +1465,19 @@ def study_limitations_disclosures(payload: dict) -> list[str]:
     if not payload["gaps"] and not payload["assumed"]:
         out.append("Every stage is recorded as done and no assumed value is recorded.")
     else:
-        out.append("Stage status is as the Study chain recorded it when this report was made.")
+        out.append(
+            "Stage status is as the Study chain recorded it when this report was made."
+        )
     if payload.get("uncompared"):
-        out.append("Whether these stages are still current could not be compared: "
-                   + ", ".join(payload["uncompared"]) + ".")
+        out.append(
+            "Whether these stages are still current could not be compared: "
+            + ", ".join(payload["uncompared"])
+            + "."
+        )
     if payload.get("problems"):
-        out.append("The Study chain reported a problem (see the method chapter), so this list may be incomplete.")
+        out.append(
+            "The Study chain reported a problem (see the method chapter), so this list may be incomplete."
+        )
     return out
 
 
@@ -977,8 +1488,13 @@ def study_inputs_payload(source: dict | None) -> dict | None:
     return {"rows": [dict(r) for r in source["rows"] if isinstance(r, dict)]}
 
 
-_PROVENANCE_WORDS = {"assumed": "Assumed", "library": "Library", "user": "Entered", "imported": "Imported",
-                     "measured": "Measured"}
+_PROVENANCE_WORDS = {
+    "assumed": "Assumed",
+    "library": "Library",
+    "user": "Entered",
+    "imported": "Imported",
+    "measured": "Measured",
+}
 
 
 def study_inputs_table(payload: dict, source_path: str):
@@ -990,63 +1506,94 @@ def study_inputs_table(payload: dict, source_path: str):
             shown = "Not readable"
         else:
             shown = F.fmt_text(r.get("shown"))
-        moves = {True: "Moves the result", False: "Does not move the result"}.get(r.get("moves_result"),
-                                                                                  "Not known")
-        prov = _PROVENANCE_WORDS.get(r.get("provenance"), F.fmt_text(r.get("provenance")))
-        rows.append([F.fmt_text(r.get("stage")), F.fmt_text(r.get("label")), shown, prov, moves,
-                     F.fmt_text(r.get("source"))])
-    return EvidenceTable(table_id=STUDY_INPUTS,
-                         columns=["Stage", "Input", "Value", "Provenance", "Effect", "Source"], rows=rows,
-                         caption="Every input the study used and where it came from, as the Study chain lists it",
-                         source_path=source_path)
+        moves = {True: "Moves the result", False: "Does not move the result"}.get(
+            r.get("moves_result"), "Not known"
+        )
+        prov = _PROVENANCE_WORDS.get(
+            r.get("provenance"), F.fmt_text(r.get("provenance"))
+        )
+        rows.append(
+            [
+                F.fmt_text(r.get("stage")),
+                F.fmt_text(r.get("label")),
+                shown,
+                prov,
+                moves,
+                F.fmt_text(r.get("source")),
+            ]
+        )
+    return EvidenceTable(
+        table_id=STUDY_INPUTS,
+        columns=["Stage", "Input", "Value", "Provenance", "Effect", "Source"],
+        rows=rows,
+        caption="Every input the study used and where it came from, as the Study chain lists it",
+        source_path=source_path,
+    )
 
 
 def study_inputs_disclosures(payload: dict) -> list[str]:
     rows = payload["rows"]
     if not rows:
         return ["The assumptions summary lists no input row for this project."]
-    out = ["Rows are as the study chain's assumptions summary lists them when this report was made; they are "
-           "not covered by the report's staleness check."]
+    out = [
+        "Rows are as the study chain's assumptions summary lists them when this report was made; they are "
+        "not covered by the report's staleness check."
+    ]
     if any(r.get("unreadable") for r in rows):
-        out.append("A source that could not be read is listed as not readable, so this list may be incomplete.")
+        out.append(
+            "A source that could not be read is listed as not readable, so this list may be incomplete."
+        )
     return out
 
 
 def study_load_payload(view: dict | None) -> dict | None:
     """DC 07's stored smoothing run (``load_smoothing_view.state_view``), only for a current run; None for
     none, stale or an unreadable view. Its rows are stored as computed."""
-    if not isinstance(view, dict) or view.get("state") != "current" \
-            or not isinstance(view.get("requirements"), list):
+    if (
+        not isinstance(view, dict)
+        or view.get("state") != "current"
+        or not isinstance(view.get("requirements"), list)
+    ):
         return None
-    return {"digest": view.get("digest"),
-            "requirements": [dict(r) for r in view["requirements"] if isinstance(r, dict)],
-            "reconciliation": [dict(r) for r in view.get("reconciliation") or [] if isinstance(r, dict)],
-            "soc_band": view.get("soc_band"), "soc_source": view.get("soc_source"),
-            "ramp_as_run": view.get("ramp_as_run"), "windows": len(view.get("windows") or []),
-            "schedule_note": view.get("schedule_note"), "notes": [str(n) for n in view.get("notes") or []],
-            "bess_sizing": None}
+    return {
+        "digest": view.get("digest"),
+        "requirements": [dict(r) for r in view["requirements"] if isinstance(r, dict)],
+        "reconciliation": [
+            dict(r) for r in view.get("reconciliation") or [] if isinstance(r, dict)
+        ],
+        "soc_band": view.get("soc_band"),
+        "soc_source": view.get("soc_source"),
+        "ramp_as_run": view.get("ramp_as_run"),
+        "windows": len(view.get("windows") or []),
+        "schedule_note": view.get("schedule_note"),
+        "notes": [str(n) for n in view.get("notes") or []],
+        "bess_sizing": None,
+    }
 
 
 def study_load_reason(view: dict | None) -> str:
-    """Why there is no current run to report, in the run view's own words."""
+    """Why there is no current run to report, naming the run's state in DC 07's own words."""
     if not isinstance(view, dict):
         return NO_STUDY_LOAD
-    state = view.get("state")
-    words = {"none": "the high-resolution run has not been generated",
-             "stale": "the high-resolution run is out of date"}.get(state)
-    if words is None and state != "current":
-        words = f"the high-resolution run's state is not known ({state!r})" if state else None
-    if state == "current":
+    state, own = view.get("state"), str(view.get("message") or "").strip()
+    if state == "none":
+        words = "the high-resolution run has not been generated"
+    elif state == "stale":
+        why = f" ({view['reason']})" if view.get("reason") else ""
+        words = f"the high-resolution run is out of date{why}"
+    elif state == "current":
         words = "the high-resolution run is current but its figures could not be read"
-    detail = f" ({view['reason']})" if state == "stale" and view.get("reason") else ""
-    own = f" {view['message']}" if view.get("message") else ""
-    return f"{words}{detail}: not established.{own}" if words else (own.strip() or NO_STUDY_LOAD)
+    elif state:
+        words = f"the high-resolution run's state is not known ({state!r})"
+    else:
+        return own or NO_STUDY_LOAD
+    return f"{words}: not established. {own}".strip()
 
 
 def _stored(value: Any, unit: str | None = None) -> str:
     """A stored value as stored (``repr`` of the float, never rounded again); None is not established."""
-    if value is None or isinstance(value, bool):
-        return F.NOT_ESTABLISHED if value is None else F.fmt_text(value)
+    if value is None:
+        return F.NOT_ESTABLISHED
     text = repr(value) if isinstance(value, (int, float)) else F.fmt_text(value)
     return f"{text} {unit}" if unit else text
 
@@ -1056,21 +1603,39 @@ def study_load_table(payload: dict, source_path: str):
 
     rows = []
     for r in payload["requirements"]:
-        rows.append([F.fmt_text(r.get("quantity")), _stored(r.get("value"), r.get("unit")),
-                     F.fmt_text(r.get("source")), F.fmt_text(r.get("note"))])
+        rows.append(
+            [
+                F.fmt_text(r.get("quantity")),
+                _stored(r.get("value"), r.get("unit")),
+                F.fmt_text(r.get("source")),
+                F.fmt_text(r.get("note")),
+            ]
+        )
     for r in payload["reconciliation"]:
-        rows.append([f"{F.fmt_text(r.get('id'))}: closed-form floor",
-                     _stored(r.get("floor"), r.get("unit")), "closed form",
-                     f"simulated {_stored(r.get('simulated'), r.get('unit'))}, "
-                     f"{F.fmt_text(r.get('status'))}" + (f". {r['reason']}" if r.get("reason") else "")])
-    return EvidenceTable(table_id=STUDY_LOAD, columns=["Quantity", "Value", "Basis", "Note"], rows=rows,
-                         caption="Battery operating requirements from the high-resolution load windows",
-                         source_path=source_path)
+        rows.append(
+            [
+                f"{F.fmt_text(r.get('id'))}: closed-form floor",
+                _stored(r.get("floor"), r.get("unit")),
+                "closed form",
+                f"simulated {_stored(r.get('simulated'), r.get('unit'))}, "
+                f"{F.fmt_text(r.get('status'))}"
+                + (f". {r['reason']}" if r.get("reason") else ""),
+            ]
+        )
+    return EvidenceTable(
+        table_id=STUDY_LOAD,
+        columns=["Quantity", "Value", "Basis", "Note"],
+        rows=rows,
+        caption="Battery operating requirements from the high-resolution load windows",
+        source_path=source_path,
+    )
 
 
 def study_load_disclosures(payload: dict) -> list[str]:
-    out = [f"Run {F.fmt_text(payload.get('digest'))} over {payload['windows']} stored load windows. The figures are "
-           "as the run recorded them, not recomputed, and are not covered by the report's staleness check."]
+    out = [
+        f"Run {F.fmt_text(payload.get('digest'))} over {payload['windows']} stored load windows. The figures are "
+        "as the run recorded them, not recomputed, and are not covered by the report's staleness check."
+    ]
     if payload.get("schedule_note"):
         out.append(str(payload["schedule_note"]))
     out += payload["notes"]

@@ -483,3 +483,34 @@ def test_an_unreadable_ledger_file_reaches_the_report_as_a_not_readable_row(
     assert any(r.get("unreadable") for r in served["rows"])
     ev = E.collect_evidence(**KW, study_assumptions=served)
     assert any(r[2] == "Not readable" for r in ev.tables[C.STUDY_INPUTS].rows)
+
+
+def test_a_reason_is_shown_only_for_a_stale_run_and_a_bare_message_is_kept():
+    assert "(ramp_unknown)" in C.study_load_reason(
+        {"state": "stale", "reason": "ramp_unknown"}
+    )
+    assert "ramp_unknown" not in C.study_load_reason(
+        {"state": "none", "reason": "ramp_unknown"}
+    )
+    assert (
+        C.study_load_reason({"message": "Open the project first."})
+        == "Open the project first."
+    )
+    assert C.study_load_reason({"state": "stale"}).endswith(
+        "out of date: not established."
+    )
+
+
+def test_a_stored_value_that_is_missing_prints_not_established_never_the_word_none():
+    row = {
+        "id": "x",
+        "quantity": "Cycles",
+        "value": None,
+        "unit": "1/a",
+        "source": "s",
+        "note": "n",
+    }
+    assert C.study_load_table(
+        C.study_load_payload({**VIEW, "requirements": [row]}), "/p"
+    ).rows[0][1] == ("not established")
+    assert C._stored(0, "MW") == "0 MW" and C._stored(2.5) == "2.5"
