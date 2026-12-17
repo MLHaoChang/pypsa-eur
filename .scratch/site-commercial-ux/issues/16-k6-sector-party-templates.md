@@ -23,8 +23,11 @@ Size: M (four builders, each with its own roles and draft-contract rules, plus t
 
 ## Structures (K6b)
 
-- **E-mobility** (`e_mobility`): the charge-point operator (the site party, site owner) owns every site-side asset (chargers, batteries); the site host (landlord) provides the land and the grid connection and pays the connection fees (a `connection` split). The host's revenue share: pending owner answer.
-- **IPP** (`ipp`): the producer (the site party, site owner) owns every site-side asset; the corporate offtaker (offtaker) buys the site's generation on the first saved PPA the site sells, else an unpriced pay-as-produced draft, financial against the export price series when the site has one, else physical (noted).
+- **IPP** (`ipp`): the producer (the site party, site owner) owns every site-side asset; the corporate offtaker (offtaker) buys the site's generation on the first saved PPA the site sells (stored order), else an unpriced pay-as-produced draft settled as financial against the site's export price series. A site without one is refused (GK B: a physical PPA sold off site would be paid again by the export tariff or the bill).
+
+## Structures (K6c, next PR)
+
+- **E-mobility** (`e_mobility`): the charge-point operator (the site party, site owner) owns every site-side asset (chargers, batteries); the site host (landlord) provides the land and the grid connection and pays the connection fees (a `connection` split). The host's revenue share waits on the owner (recommended: a priced-later draft lease). Work so far: branch `claude/scu04-k6c-e-mobility`.
 
 ## Problem
 

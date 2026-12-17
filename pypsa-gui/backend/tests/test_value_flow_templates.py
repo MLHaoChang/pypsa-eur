@@ -87,7 +87,7 @@ def _build(name, n, commercial, **kw):
 def test_every_template_of_the_spec_is_registered():
     assert set(T.TEMPLATES) == {"single_owner", "btm_ppa", "landlord_tenant",
                                 "dso_developer", "energy_hub", "data_centre", "c_and_i",
-                                "e_mobility", "ipp"}
+                                "ipp"}
 
 
 def test_a_template_code_change_needs_a_version_bump():
@@ -140,7 +140,7 @@ def test_a_stale_poc_is_noted_not_silent():
 
 
 @pytest.mark.parametrize("name", ["single_owner", "btm_ppa", "landlord_tenant",
-                                  "dso_developer", "data_centre", "c_and_i", "e_mobility"])
+                                  "dso_developer", "data_centre", "c_and_i"])
 def test_every_template_lists_the_v1_contract_parties_as_externals(name):
     """Review #1: a config with contracts (V1: a PPA and a lease) passes the
     value-flows route — each party is a participant or an external, never both."""
@@ -576,7 +576,7 @@ def test_c_and_i_refuses_to_draft_over_a_ppa_the_site_does_not_buy():
     assert "c_and_i would draft" in str(exc.value)
 
 
-# K6b (K6-PARTIES-1): e-mobility and IPP.
+# K6b (K6-PARTIES-1): IPP.
 EXPORT_REF = {"id": "px", "version": 1, "hash": "abcdefabcdefabcd", "source": "test"}
 
 
@@ -585,59 +585,6 @@ def _exporting():
     n = build_edge_15min()
     n.add("Link", "export", bus0="poc", bus1="grid", p_nom=80.0)
     return n
-
-
-def test_e_mobility_operator_owns_the_assets_and_the_host_pays_the_connection():
-    commercial = _commercial()
-    r = _build("e_mobility", build_edge_15min(), commercial)
-    assert [(p.id, p.name, p.role) for p in r.config.participants] == [
-        ("site", "site", "site_owner"), ("host", "Site host", "landlord")]
-    assert _owners(r) == {"pv": "site", "bess": "site", "import": "site", "poc_site": "site"}
-    assert [(s.stream, s.shares) for s in r.config.splits] == [("connection", {"host": 1.0})]
-    assert r.config.export_revenue_to == "site_party"
-    assert r.config.connection_fee_payee is None
-    assert r.config.externals == list(T._DEFAULT_EXTERNALS)
-    assert r.draft_contracts == [] and commercial.contracts == []
-    assert r.notes == ["host_pays_connection"]
-
-
-def test_e_mobility_host_id_never_collides_with_a_named_party():
-    r = _build("e_mobility", build_edge_15min(), _commercial(site_party="Host"))
-    assert [p.id for p in r.config.participants] == ["Host", "host_2"]
-    lease = {**LEASE, "lessor": "host"}
-    r = _build("e_mobility", build_edge_15min(), _commercial(contracts=[lease]))
-    assert [p.id for p in r.config.participants] == ["site", "host_2"]
-    assert r.config.splits[0].shares == {"host_2": 1.0}
-    assert "host" in r.config.externals
-
-
-def test_e_mobility_host_owns_nothing_and_the_meter_links_stay_with_the_site():
-    r = T.build("e_mobility", build_edge_15min(), _commercial())
-    assert "host" not in _owners(r).values()
-    sides = P.classify_buses(build_edge_15min(), _commercial())
-    assert sides.meter_links and all(_owners(r)[m] == "site" for m in sides.meter_links)
-
-
-def test_a_rebuild_keeps_the_host_s_connection_split_unless_a_stored_one_names_it():
-    """GK B (K6b plan) #6: the template's connection split goes through
-    `carry_splits` as the data centre's bill split does."""
-    built = T.build("e_mobility", build_edge_15min(), _commercial()).config
-    split = lambda stream, shares: {"stream": stream, "shares": shares}    # noqa: E731
-    parts = [p.model_dump() for p in built.participants]
-    stored = {"participants": parts, "splits": [split("connection", {"site": 0.5, "host": 0.5})]}
-    out, notes = P.carry_splits(built, stored)
-    assert [(x.stream, x.shares) for x in out.splits] == [
-        ("connection", {"site": 0.5, "host": 0.5})]
-    assert notes == []                                # the stored split won
-    for nothing in (None, {"participants": parts}):
-        out, notes = P.carry_splits(built, nothing)
-        assert [(x.stream, x.shares) for x in out.splits] == [("connection", {"host": 1.0})]
-        assert notes == ["split_from_template:connection"]
-
-
-def test_e_mobility_without_site_assets_says_so():
-    r = T.build("e_mobility", build_edge_15min(), _commercial(poc_link="nope"))
-    assert r.notes == ["host_pays_connection", "no_site_side_assets"]
 
 
 def test_ipp_drafts_a_financial_ppa_to_a_corporate_offtaker_with_no_price():
@@ -784,7 +731,7 @@ def test_an_unsaved_draft_is_a_changed_input():
     assert T.template_status(r.config, n, _saved(r, _commercial())) == []
 
 
-@pytest.mark.parametrize("name", ["data_centre", "c_and_i", "e_mobility", "ipp"])
+@pytest.mark.parametrize("name", ["data_centre", "c_and_i", "ipp"])
 def test_a_sector_template_is_edited_stale_and_outdated_as_the_others(name):
     n, commercial = build_edge_15min(), _commercial()
     if name == "ipp":                                  # its draft settles on the export price
@@ -918,7 +865,6 @@ E2E = {   # case: (template, contracts, hub network, solver patch, drafts expect
     "data_centre": ("data_centre", [PPA, LEASE], False, None, 0),
     "c_and_i": ("c_and_i", [PPA, LEASE], False, None, 0),
     "c_and_i_drafted": ("c_and_i", [PPA], False, None, 1),
-    "e_mobility": ("e_mobility", [PPA, LEASE], False, None, 0),
     "ipp_drafted": ("ipp", [LEASE], False, None, 1),
 }
 

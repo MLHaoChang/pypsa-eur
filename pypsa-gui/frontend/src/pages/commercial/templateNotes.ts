@@ -37,8 +37,6 @@ const NOTE_WORDS: Record<string, (a: string[]) => string> = {
     `The site leases some assets from ${a[1]} (contract ${a[0]}), so it keeps them.`,
   site_keeps_stores_eaas_cannot_name: a =>
     `The site keeps ${list(a[0])}: an energy-as-a-service contract cannot name a store.`,
-  host_pays_connection: () =>
-    'The site host provides the grid connection and pays its connection fees.',
   several_sold_ppas_first_used: a =>
     `The site sells several PPAs (${list(a[0])}): the buyer of the first one is the offtaker.`,
   offtaker_is_default_external: a =>

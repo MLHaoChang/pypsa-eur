@@ -54,7 +54,7 @@
    }
   },
   {
-   "code_sha": "3300596168f54328",
+   "code_sha": "679156c816537860",
    "versions": {
     "single_owner": "4",
     "btm_ppa": "5",
@@ -63,7 +63,6 @@
     "energy_hub": "4",
     "data_centre": "1",
     "c_and_i": "1",
-    "e_mobility": "1",
     "ipp": "1"
    }
   }

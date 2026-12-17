@@ -1,4 +1,4 @@
-// K6b shots: the party template picker and the e-mobility and IPP templates built on a
+// K6b shots: the party template picker and the IPP template built on a
 // site in the real app (setup.py seeds it): picker, build dialog, board, per theme.
 import { createRequire } from 'node:module'
 import fs from 'node:fs'
@@ -71,15 +71,8 @@ try {
     console.log(tag, (await dialog.innerText()).replace(/\s+/g, ' ').slice(0, 400))
     return dialog
   }
-  // E-mobility: no drafts; the board shows the operator, the site host and the connection split.
-  let dialog = await build('e_mobility', 'em')
-  await shot(`k6b-e-mobility-built-${THEME}.png`, dialog)
-  await dialog.getByRole('button', { name: 'Use this template' }).click()
-  await dialog.waitFor({ state: 'hidden', timeout: 15000 })
-  await p.waitForTimeout(800)
-  await shot(`k6b-e-mobility-board-${THEME}.png`, designer)
   // IPP: the offtaker's PPA price is needed before it is used.
-  dialog = await build('ipp', 'ipp')
+  const dialog = await build('ipp', 'ipp')
   await shot(`k6b-ipp-needs-a-price-${THEME}.png`, dialog)
   await dialog.getByLabel('price (€ per MWh)').fill('65')
   await p.waitForTimeout(300)

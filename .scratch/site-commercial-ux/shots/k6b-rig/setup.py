@@ -4,8 +4,7 @@ Seed a scratch app-data dir for the K6b shots (SCU04 K6b, sector party templates
 One project, "Edge Site", from the edge fixture through POST /api/io/import/netcdf:
 a site with PV (`pv`) and a battery (`bess`) behind the `import` connection, an
 `export` Link with an export price series reference, site party "site", an import
-tariff and no contracts. E-mobility then builds without drafts; IPP drafts a
-financial PPA against the export price.
+tariff and no contracts. IPP drafts a financial PPA against the export price.
 
 run.sh then starts uvicorn on :8010 on the same dir.
 """

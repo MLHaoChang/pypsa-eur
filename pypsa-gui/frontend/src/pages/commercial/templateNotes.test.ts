@@ -13,8 +13,6 @@ describe('template notes', () => {
       .toBe('The site keeps tank, tank2: an energy-as-a-service contract cannot name a store.')
     expect(templateNote('split_from_template:bill'))
       .toBe('The template splits energy bill (all items) itself: check it on the board.')
-    expect(templateNote('host_pays_connection'))
-      .toBe('The site host provides the grid connection and pays its connection fees.')
     expect(templateNote('several_sold_ppas_first_used:ppa1,ppa2'))
       .toBe('The site sells several PPAs (ppa1, ppa2): the buyer of the first one is the offtaker.')
     expect(templateNote('offtaker_is_default_external:retailer'))
