@@ -427,7 +427,7 @@ def _study_load_sources(project: AuthorizedProject, d: pathlib.Path) -> dict[str
         logger.warning("reports: assumptions not read", exc_info=True)
         out["study_assumptions"] = {}
     ctx = PyPSAService.get_active_context()
-    if ctx.loaded_project != project.name or ctx.network is None:
+    if getattr(ctx, "loaded_project", None) != project.name or getattr(ctx, "network", None) is None:
         out["dc_load"] = {"message": "Open the project to read its load run."}
         return out
     from services.adequacy.grid_readiness import connection_ramp
