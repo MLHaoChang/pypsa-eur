@@ -15,6 +15,7 @@ missing; and a pack without the new models is byte-identical to master
 """
 
 import hashlib
+import json
 import pathlib
 
 import pandas as pd
@@ -450,7 +451,7 @@ def test_the_statuses_of_the_reference_campus(tmp_path):
         "| GEN1 | genset | GENSAL DEGOV1 SEXS | placeholder |" in text
         and "| PV1 | pv | - | placeholder |" in text
     )
-    man = __import__("json").loads(read(b, "manifest.json"))
+    man = json.loads(read(b, "manifest.json"))
     assert man["files"] == [
         f"{b.path.name}.raw",
         f"{b.path.name}.dyr",
@@ -542,7 +543,7 @@ def test_each_dc_load_bound_is_checked(field, value, ok):
             CB.check_dc_load(params)
 
 
-def test_vd1_at_its_upper_bound_with_vd2_above_vd1_is_refused():
+def test_vd2_must_be_strictly_below_vd1():
     CB.check_dc_load(dict(CB.DC_LOAD_PARAMS, Vd1=0.5000001, Vd2=0.5))
     with pytest.raises(ContractError, match="Vd2 = 0.5 pu must be below Vd1"):
         CB.check_dc_load(dict(CB.DC_LOAD_PARAMS, Vd1=0.5, Vd2=0.5))
@@ -589,10 +590,7 @@ def test_a_campus_without_loads_gets_no_sidecar_and_is_as_on_master(tmp_path):
     r = rows()
     _, b = bundle(tmp_path, s, r[r["unit_id"] != "DC_LOAD"])
     assert not (b.path / CB.DC_LOAD_CSV).exists()
-    assert (
-        CB.DC_LOAD_CSV
-        not in __import__("json").loads(read(b, "manifest.json"))["files"]
-    )
+    assert CB.DC_LOAD_CSV not in json.loads(read(b, "manifest.json"))["files"]
     assert {
         k: hashlib.sha256((b.path / k).read_bytes()).hexdigest()
         for k in NO_LOAD_MASTER_SHA256
@@ -810,9 +808,7 @@ def test_the_dc_load_sidecar_line_follows_the_load_rows(tmp_path):
     camp, b = bundle(tmp_path / "b")
     line = "The DC load model's electronic-load parameters and their sources are in"
     gfm = pd.read_csv(b.path / "gfm_models.csv")
-    grid_id = tuple(
-        __import__("json").loads(read(b, "manifest.json"))["event"]["trip_machine"]
-    )
+    grid_id = tuple(json.loads(read(b, "manifest.json"))["event"]["trip_machine"])
     no_load = b.assignment[b.assignment["kind"] != "load"]
     for table, present in ((b.assignment, True), (no_load, False)):
         out = tmp_path / f"README_{present}.md"

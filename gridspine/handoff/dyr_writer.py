@@ -280,10 +280,12 @@ REGFM_PARAMS = {
                  "kf", "kI", "ImaxF", "Tpf", "TQf", "TVf", "TIf", "Ke"),
 }
 REGFM_PARAMS_SOURCE = {
-    "REGFM_A1": "single source: PNNL-35110, Model Specification of Droop-Controlled, Grid-Forming "
-                "Inverters (REGFM_A1), Sep 2023, Table 1",
+    "REGFM_A1": "single source: PNNL-35110 (WECC-hosted copy PNNL-32278), Model Specification of "
+                "Droop-Controlled, Grid-Forming Inverters (REGFM_A1), Sep 2023, Table 1; its symbol set, "
+                "in ASCII",
     "REGFM_B1": "single source: UNIFI / WECC MVS, Virtual Synchronous Machine Grid-Forming Inverter "
-                "Model Specification (REGFM_B1), Jan 2024, Table 1",
+                "Model Specification (REGFM_B1), Jan 2024, Table 1; its symbol set, in ASCII "
+                "(w = omega, dw = delta omega)",
 }
 #: .dyr targets: the set written is the same for both; v33 refuses REECC1.
 DYR_VERSIONS = (33, 35)
