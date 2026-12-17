@@ -18,6 +18,9 @@ directory per hour, standing alone:
   ``REGFM_A1`` (droop) or ``REGFM_B1`` (VSM), in long form. They are not in
   the .dyr: those records' PSS/E CON order is not verified here, and a record
   in a guessed order imports cleanly as a wrong converter (owner decision);
+* ``dc_load_models.csv``: each campus load's DC load model (``CMLDBLU2``,
+  a composite load with a constant-power electronic share) by parameter name,
+  with sources; the record is refused by name, its layout unpinned (DC 48);
 * ``README.md``: the event, the records, every value drafted rather than
   given (with its source), what is omitted and why, and the ledger;
 * ``manifest.json``.
@@ -43,7 +46,8 @@ not modelled), ``exciter: ESST4B`` the static exciter in place of SEXS, and
 ``unit_params.CONTROL_SETS``, each with its source; the droop and rating are
 the campus's. ``model_assignment.csv`` and the README list every unit as
 modelled, placeholder, pending or missing (``model_assignment``); the DC load
-is a placeholder because its model is refused by name.
+is pending: its record is refused by name and its electronic-load parameters
+are in ``dc_load_models.csv`` (``DC_LOAD_PARAMS``).
 
 **Omitted, and listed:** grid-following converters (REGCA1/REECA1 need the
 OEM's 45 parameters; none is invented), UPSs, STATCOMs, and gensets without
@@ -85,8 +89,28 @@ REGFM_A1_EXAMPLE = {"XL": 0.15, "kpv": 0.0, "kiv": 5.86, "Emax": 1.15, "Emin": 0
 REGFM_B1_EXAMPLE = {"wFlag": 0, "VdrpFlag": 0, "QVFlag": 1, "PQFlag": 1, "FFlag": 1, "Re": 0.0, "XL": 0.1,
                     "kpv": 0.0, "kiv": 5.0, "dwmax": 0.05, "dwmin": -0.05, "kpPLL": 0.265, "kiPLL": 2.65,
                     "dwPLLmax": 0.2, "dwPLLmin": -0.2, "Tp": 0.0, "D1": 0.0, "D2": 100.0, "wD": 50.0,
-                    "ImaxSS": 1.0, "kf": 0.9, "kI": 2.0, "TQf": 0.02, "TVf": 0.02, "TIf": 0.02, "Ke": 1.0}
+                    "ImaxSS": 1.0, "kf": 0.9, "kI": 2.0, "Tpf": 0.02, "TQf": 0.02, "TVf": 0.02, "TIf": 0.02,
+                    "Ke": 1.0}
 SPEC = {"REGFM_A1": "PNNL-35110 example (assumed)", "REGFM_B1": "UNIFI VSM specification example (assumed)"}
+#: Each REGFM model's documented parameter list, in its specification's
+#: Table 1 order, without the set points the power flow initialises (Vref,
+#: Qref, Pref) and the rated angular frequency w0 the solver holds. Greek
+#: symbols are spelt in ASCII (w for omega, dw for delta omega). The PSS/E
+#: ICON/CON order is not in either document, so the record stays refused
+#: (``NO_PUBLIC_LAYOUT``); gfm_models.csv carries exactly these names.
+REGFM_PARAMS = {
+    "REGFM_A1": ("XL", "mq", "kpv", "kiv", "Emax", "Emin", "mp", "Pmax", "Pmin", "kppmax", "kipmax", "TPf", "TQf",
+                 "TVf", "Qmax", "Qmin", "VFlag", "QVFlag", "kpqmax", "Kiqmax", "ImaxF"),
+    "REGFM_B1": ("wFlag", "VdrpFlag", "QVFlag", "PQFlag", "FFlag", "ESFlag", "Re", "XL", "mq", "kpv", "kiv", "mp",
+                 "dwmax", "dwmin", "kpPLL", "kiPLL", "dwPLLmax", "dwPLLmin", "Tp", "H", "D1", "D2", "wD", "ImaxSS",
+                 "kf", "kI", "ImaxF", "Tpf", "TQf", "TVf", "TIf", "Ke"),
+}
+REGFM_PARAMS_SOURCE = {
+    "REGFM_A1": "PNNL-35110, Model Specification of Droop-Controlled, Grid-Forming Inverters (REGFM_A1), "
+                "Sep 2023, Table 1",
+    "REGFM_B1": "UNIFI / WECC MVS, Virtual Synchronous Machine Grid-Forming Inverter Model Specification "
+                "(REGFM_B1), Jan 2024, Table 1",
+}
 PENDING = ("REGFM_A1 / REGFM_B1 records await verification of their PSS/E CON order; their parameters are in "
            "gfm_models.csv by name, not in the .dyr")
 LEDGER = (
@@ -105,8 +129,20 @@ LEDGER_GAS = ("campus bundle: a reciprocating genset's governor is DEGOV1, the P
 LEDGER_CC = ("campus bundle: a combined-cycle unit is its gas turbine only (GGOV1): the steam-cycle lag is not "
              "modelled")
 #: The DC load model a campus ``load`` unit would need: a composite load with
-#: a constant-power electronic share. Refused by name (``NO_PUBLIC_LAYOUT``).
+#: a constant-power electronic share. Refused by name (``NO_PUBLIC_LAYOUT``);
+#: its electronic-load parameters go by name into ``DC_LOAD_CSV``.
 DC_LOAD_MODEL = "CMLDBLU2"
+DC_LOAD_CSV = "dc_load_models.csv"
+#: The electronic-load parameters of the composite load, named as in the WECC
+#: Composite Load Model Specification (MVS, April 2021), "Electronic Load
+#: Model" (Fel from its load-fraction list). Values: the WECC MVS interim
+#: data-centre representation (draft), IT/UPS electronic load: Fel 0.90 (its
+#: 0.80-0.90 range), PFel 1.0, Vd1 0.85 pu, Vd2 0.50 pu (its 0.50-0.52 range),
+#: frcel 0.85. A data centre's own ride-through replaces them.
+DC_LOAD_NAMES = "WECC Composite Load Model Specification (MVS, April 2021), Electronic Load Model"
+DC_LOAD_VALUES = "WECC MVS interim data center load representation in the CMLD (draft) (assumed)"
+DC_LOAD_PARAMS = {"Fel": 0.90, "PFel": 1.0, "Vd1": 0.85, "Vd2": 0.50, "frcel": 0.85}
+DC_LOAD_COLUMNS = ["unit_id", "model", "parameter", "value", "source"]
 #: The model assignment's columns and statuses. ``modelled``: every value of
 #: every record has a non-placeholder source; ``placeholder``: written, but
 #: some value is typical or assumed; ``pending``: parameters by name, record
@@ -222,7 +258,19 @@ def _gfm_rows(campus, uid, block, num, mid):
     rows += [{"unit_id": uid, "bus_number": num, "machine_id": mid, "model": model, "parameter": k,
               "value": float(val), "base": f"{s_n:g} MVA", "source": SPEC[model]}
              for k, val in example.items() if k not in own]
+    names = [r["parameter"] for r in rows]
+    if sorted(names) != sorted(REGFM_PARAMS[model]):
+        raise ContractError(f"{uid}: {model} parameters {names} are not the documented list "
+                            f"({REGFM_PARAMS_SOURCE[model]})")
     return rows
+
+
+def dc_load_rows(campus) -> pd.DataFrame:
+    """The DC load model's electronic-load parameters, by name with sources,
+    one block per campus ``load`` unit (``DC_LOAD_PARAMS``)."""
+    loads = campus.units.index[campus.units["kind"] == "load"]
+    return pd.DataFrame([(uid, DC_LOAD_MODEL, k, float(v), f"name: {DC_LOAD_NAMES}; value: {DC_LOAD_VALUES}")
+                         for uid in loads for k, v in DC_LOAD_PARAMS.items()], columns=DC_LOAD_COLUMNS)
 
 
 def export_campus_bundle(outdir, campus, rows, hour, ledger=(), *, plant=None, model_set=None,
@@ -280,6 +328,7 @@ def export_campus_bundle(outdir, campus, rows, hour, ledger=(), *, plant=None, m
     gfm_df = pd.DataFrame(gfm, columns=["unit_id", "bus_number", "machine_id", "model", "parameter", "value", "base",
                                         "source"])
     gfm_df.to_csv(out / "gfm_models.csv", index=False)
+    dc_load_rows(campus).to_csv(out / DC_LOAD_CSV, index=False)
     drafted_df = pd.DataFrame(drafted, columns=["unit", "record", "param", "value", "source"])
     from gridspine.handoff.psse_pack import SUBDIR, write_psse_pack  # noqa: PLC0415 (GC-04 pack, one call)
     psse = write_psse_pack(out / SUBDIR, hour_campus, case, lines, grid_id, plant=plant,
@@ -292,7 +341,7 @@ def export_campus_bundle(outdir, campus, rows, hour, ledger=(), *, plant=None, m
     _readme(out / "README.md", campus, hour, grid_id, records, drafted_df, gfm_df, omitted,
             [*own_ledger, *ledger], assignment)
     manifest = {"case": case, "hour": str(hour), "f_hz": f_hz,
-                "files": [f"{case}.raw", f"{case}.dyr", "gfm_models.csv", ASSIGNMENT, "README.md",
+                "files": [f"{case}.raw", f"{case}.dyr", "gfm_models.csv", DC_LOAD_CSV, ASSIGNMENT, "README.md",
                           "manifest.json"],
                 "records": records, "gfm_units": sorted(gfm_df["unit_id"].unique().tolist()),
                 "omitted": [u for u, _ in omitted], "pending_verification": PENDING,
@@ -338,9 +387,9 @@ def model_assignment(campus, net, drafted, gfm, omitted) -> pd.DataFrame:
         else:
             rows.append((uid, kind, "", "missing", why.get(uid, "no dynamic record")))
     for uid in campus.units.index[campus.units["kind"] == "load"]:
-        rows.append((uid, "load", "", "placeholder",
-                     f"DC load model (constant-power electronic share): {_refusal(DC_LOAD_MODEL)}; no record, "
-                     "the load is static in the .raw"))
+        rows.append((uid, "load", "", "pending",
+                     f"DC load model (constant-power electronic share): parameters by name in {DC_LOAD_CSV}, "
+                     f"record pending ({_refusal(DC_LOAD_MODEL)}); the load is static in the .raw"))
     return pd.DataFrame(rows, columns=ASSIGNMENT_COLUMNS)
 
 
@@ -391,5 +440,10 @@ def _readme(path, campus, hour, grid_id, records, drafted, gfm, omitted, ledger,
               "| unit | kind | records | status | note |", "|---|---|---|---|---|"]
     lines += [f"| {r.unit_id} | {r.kind} | {r.records or '-'} | {r.status} | {r.note} |"
               for r in assignment.itertuples()]
+    if (assignment["kind"] == "load").any():
+        lines += ["", f"The DC load model's electronic-load parameters and their sources are in {DC_LOAD_CSV}."]
+    if records.get("ESST4B"):
+        lines += ["", "ESST4B, a static exciter, stands in for the brushless exciter of avr_pmg and avr_shunt "
+                      "units (assumed)."]
     lines += ["", "## Ledger", ""] + [f"- {entry}" for entry in ledger]
     Path(path).write_text("\n".join(lines) + "\n")

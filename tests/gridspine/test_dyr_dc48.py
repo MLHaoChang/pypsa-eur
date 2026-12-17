@@ -33,7 +33,7 @@ from gridspine.schema.contracts import ContractError
 from gridspine.templates import unit_params as UP
 from tests.gridspine.test_campus_bundle import _plant_and_model_set, bundle, read, rows
 from tests.gridspine.test_island_flow import spec
-from tests.gridspine.test_island_schema import genset
+from tests.gridspine.test_island_schema import genset, gfm_bess, vsm_bess
 
 DATA = pathlib.Path(__file__).parent / "data"
 
@@ -441,7 +441,7 @@ def test_the_statuses_of_the_reference_campus(tmp_path):
         "BESS1": "pending",
         "PV1": "placeholder",
         "GEN1": "placeholder",
-        "DC_LOAD": "placeholder",
+        "DC_LOAD": "pending",
     }
     assert t.at["GEN1", "records"] == "GENSAL DEGOV1 SEXS"
     text = read(b, "README.md")
@@ -454,6 +454,7 @@ def test_the_statuses_of_the_reference_campus(tmp_path):
         f"{b.path.name}.raw",
         f"{b.path.name}.dyr",
         "gfm_models.csv",
+        CB.DC_LOAD_CSV,
         CB.ASSIGNMENT,
         "README.md",
         "manifest.json",
@@ -467,13 +468,99 @@ def test_the_statuses_of_the_reference_campus(tmp_path):
     )
 
 
-def test_the_dc_load_is_a_placeholder_refused_by_name_in_the_table_and_readme(tmp_path):
+def test_the_dc_load_is_pending_refused_by_name_in_the_table_and_readme(tmp_path):
     _, b = bundle(tmp_path)
     note = _table(b).at["DC_LOAD", "note"]
     assert note.startswith(
-        "DC load model (constant-power electronic share): CMLDBLU2: no public parser table"
+        "DC load model (constant-power electronic share): parameters by name in "
+        "dc_load_models.csv, record pending (CMLDBLU2: no public parser table"
     )
-    assert f"| DC_LOAD | load | - | placeholder | {note} |" in read(b, "README.md")
+    text = read(b, "README.md")
+    assert f"| DC_LOAD | load | - | pending | {note} |" in text
+    assert (
+        "The DC load model's electronic-load parameters and their sources are in "
+        "dc_load_models.csv." in text
+    )
+
+
+def test_the_dc_load_parameters_are_named_and_sourced_per_load(tmp_path):
+    _, b = bundle(tmp_path)
+    t = pd.read_csv(b.path / CB.DC_LOAD_CSV)
+    assert list(t.columns) == CB.DC_LOAD_COLUMNS
+    assert set(t["unit_id"]) == {"DC_LOAD"} and set(t["model"]) == {"CMLDBLU2"}
+    assert dict(zip(t["parameter"], t["value"])) == {
+        "Fel": 0.90,
+        "PFel": 1.0,
+        "Vd1": 0.85,
+        "Vd2": 0.50,
+        "frcel": 0.85,
+    }
+    assert set(t["source"]) == {
+        "name: WECC Composite Load Model Specification (MVS, April 2021), Electronic "
+        "Load Model; value: WECC MVS interim data center load representation in the "
+        "CMLD (draft) (assumed)"
+    }
+    assert CB._placeholder(t["source"].iloc[0])  # a typical value, never "modelled"
+    with pytest.raises(NoPublicLayout, match="CMLDBLU2"):
+        DW.check_model("CMLDBLU2", CB.DYR_VERSION)
+
+
+def test_the_dc_load_electronic_share_is_physical():
+    p = CB.DC_LOAD_PARAMS
+    assert 0 < p["Fel"] <= 1 and 0 < p["PFel"] <= 1 and 0 <= p["frcel"] <= 1
+    assert 0 < p["Vd2"] < p["Vd1"] < 1
+
+
+# --- REGFM: the documented parameter lists, record refused ------------------------
+
+#: The specifications' Table 1 symbols, as printed (Greek), without the set
+#: points (Vref, Qref, Pref) and w0. PNNL-35110 Sep 2023 (REGFM_A1) and the
+#: UNIFI / WECC MVS VSM specification Jan 2024 (REGFM_B1).
+REGFM_TABLE_1 = {
+    "REGFM_A1": "XL mq kpv kiv Emax Emin mp Pmax Pmin kppmax kipmax TPf TQf TVf Qmax Qmin "
+    "VFlag QVFlag kpqmax Kiqmax ImaxF",
+    "REGFM_B1": "ωFlag VdrpFlag QVFlag PQFlag FFlag ESFlag Re XL mq kpv kiv mp Δωmax Δωmin "
+    "kpPLL kiPLL ΔωPLLmax ΔωPLLmin Tp H D1 D2 ωD ImaxSS kf kI ImaxF Tpf TQf TVf TIf Ke",
+}
+
+
+def _ascii(symbol):
+    return symbol.replace("Δω", "dw").replace("ω", "w")
+
+
+@pytest.mark.parametrize("model,n", [("REGFM_A1", 21), ("REGFM_B1", 32)])
+def test_the_regfm_parameter_lists_are_the_specifications(model, n):
+    table = [_ascii(s) for s in REGFM_TABLE_1[model].split()]
+    assert list(CB.REGFM_PARAMS[model]) == table and len(table) == n
+    assert "Table 1" in CB.REGFM_PARAMS_SOURCE[model]
+
+
+@pytest.mark.parametrize("island,model", [(gfm_bess, "REGFM_A1"), (vsm_bess, "REGFM_B1")])
+def test_gfm_models_csv_carries_exactly_the_documented_list(tmp_path, island, model):
+    _, b = bundle(tmp_path, spec(bess_island=island()))
+    g = pd.read_csv(b.path / "gfm_models.csv")
+    assert set(g["model"]) == {model}
+    assert sorted(g["parameter"]) == sorted(CB.REGFM_PARAMS[model])
+    assert g["source"].notna().all() and (g["source"] != "").all()
+    assert _table(b).at["BESS1", "status"] == "pending"
+    with pytest.raises(NoPublicLayout, match=model):
+        DW.check_model(model, CB.DYR_VERSION)
+
+
+def test_a_regfm_row_set_off_the_documented_list_is_refused(tmp_path, monkeypatch):
+    monkeypatch.setitem(CB.REGFM_A1_EXAMPLE, "Xe", 0.15)
+    with pytest.raises(ContractError, match="not the documented list"):
+        bundle(tmp_path)
+
+
+def test_the_esst4b_stand_in_is_stated_only_when_written(tmp_path):
+    line = (
+        "ESST4B, a static exciter, stands in for the brushless exciter of avr_pmg and "
+        "avr_shunt units (assumed)."
+    )
+    _, a = _gas(tmp_path / "a", prime_mover="gas_turbine", exciter="ESST4B", pss=False)
+    _, b = _gas(tmp_path / "b", prime_mover="gas_turbine", exciter="SEXS", pss=False)
+    assert line in read(a, "README.md") and line not in read(b, "README.md")
 
 
 def test_a_unit_without_parameters_is_missing_never_defaulted(tmp_path):
@@ -515,7 +602,7 @@ def test_the_table_and_readme_list_the_same_placeholder_units(tmp_path):
     assert (
         in_readme
         == set(t.index[t["status"] == "placeholder"])
-        == {"PV1", "GEN1", "DC_LOAD"}
+        == {"PV1", "GEN1"}
     )
 
 
