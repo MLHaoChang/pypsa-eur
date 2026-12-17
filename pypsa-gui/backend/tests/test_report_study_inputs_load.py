@@ -1,0 +1,153 @@
+# SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
+# SPDX-License-Identifier: MIT
+"""DC chain 33 PR2: the "Inputs and assumptions" and "High-resolution load" report chapters."""
+
+from __future__ import annotations
+
+import json
+
+from services.reports import assemble, chapters as C, evidence as E
+
+KW = dict(study_report=None, eh_report=None, worksheet=None, template_ledger={"ledger": []})
+
+ROWS = [
+    {"key": "ledger:item:PUE", "stage": "inputs", "label": "PUE at design", "shown": "1.3",
+     "provenance": "assumed", "status": None, "moves_result": True, "source": "template value",
+     "fix": None, "stale": False, "unreadable": False, "conflicts_with": []},
+    {"key": "ledger:item:Tariff", "stage": "inputs", "label": "Tariff", "shown": "80 EUR/MWh",
+     "provenance": "user", "status": None, "moves_result": False, "source": None,
+     "fix": None, "stale": False, "unreadable": False, "conflicts_with": []},
+    {"key": "unreadable:ledger", "stage": "inputs", "label": "Ledger", "shown": "",
+     "provenance": "assumed", "moves_result": None, "source": "bad", "fix": None, "unreadable": True},
+]
+VIEW = {
+    "state": "current", "soc_band": [0.1, 0.9], "soc_source": "assumed", "ramp_as_run": 5.0,
+    "windows": [{"index": 0}, {"index": 1}], "schedule_note": "Hours without a window carry no schedule.",
+    "notes": ["Cycles are an upper estimate."],
+    "requirements": [
+        {"id": "power_mw", "quantity": "Power", "value": 12.5, "unit": "MW", "source": "simulated",
+         "note": "largest |battery power| over the windows"},
+        {"id": "cycles", "quantity": "Equivalent cycles per year", "value": None, "unit": "1/a",
+         "source": "simulated", "note": "needs the year's active hours"}],
+    "reconciliation": [{"id": "power_mw", "floor": 10.0, "simulated": 12.5, "delta": 2.5, "used": 12.5,
+                        "unit": "MW", "status": "meets floor", "reason": "filter lag"}],
+}
+
+
+def _doc(**src):
+    ev = E.collect_evidence(**KW, **src)
+    return ev, assemble.evidence_only_document(ev, title="t", report_id="r", figure_pngs={})
+
+
+def _sec(doc, sid):
+    return next(s for s in doc.sections if s.section_id == sid)
+
+
+def _text(sec):
+    return " ".join(str(getattr(b, "text", "")) for b in sec.blocks)
+
+
+def test_without_the_sources_there_are_no_chapters_and_the_hash_is_unchanged():
+    ev, doc = _doc()
+    assert not {C.STUDY_INPUTS, C.STUDY_LOAD} & {s.section_id for s in doc.sections}
+    base = E.evidence_hash(ev)
+    with_all = E.collect_evidence(**KW, study_assumptions={"rows": ROWS}, dc_load=VIEW)
+    assert E.evidence_hash(with_all) == base
+    assert E.evidence_hash(E.collect_evidence(**KW, study_assumptions={}, dc_load={})) == base
+
+
+def test_missing_sources_say_not_established():
+    _, doc = _doc(study_assumptions={}, dc_load={"state": "none", "message": "Generate it first."})
+    for sid in (C.STUDY_INPUTS, C.STUDY_LOAD):
+        assert _sec(doc, sid).status == "not_established"
+    assert "Generate it first." in _text(_sec(doc, C.STUDY_LOAD))
+
+
+def test_a_stale_run_is_not_established_and_prints_no_figure():
+    _, doc = _doc(dc_load={"state": "stale", "message": "Out of date: run again.", "requirements": VIEW["requirements"]})
+    sec = _sec(doc, C.STUDY_LOAD)
+    assert sec.status == "not_established" and "12.5" not in _text(sec)
+
+
+def test_inputs_rows_are_the_routes_rows_in_order():
+    ev, doc = _doc(study_assumptions={"rows": ROWS})
+    t = ev.tables[C.STUDY_INPUTS]
+    assert [r[1] for r in t.rows] == ["PUE at design", "Tariff", "Ledger"]
+    assert t.rows[0] == ["inputs", "PUE at design", "1.3", "Assumed", "Moves the result", "template value"]
+    assert t.rows[1][3:] == ["Entered", "Does not move the result", "not established"]
+    assert t.rows[2][2] == "Not readable"
+    assert "could not be read" in _text(_sec(doc, C.STUDY_INPUTS))
+
+
+def test_an_empty_row_list_says_no_row_listed_not_nothing_assumed():
+    _, doc = _doc(study_assumptions={"rows": []})
+    sec = _sec(doc, C.STUDY_INPUTS)
+    assert sec.status == "ok" and "lists no input row" in _text(sec)
+
+
+def test_load_requirements_are_printed_as_stored():
+    ev, doc = _doc(dc_load=VIEW)
+    rows = ev.tables[C.STUDY_LOAD].rows
+    assert rows[0][:2] == ["Power", "12.50 MW"]
+    assert rows[1][1] == "not established"
+    assert rows[2][0] == "power_mw: closed-form floor" and rows[2][1] == "10.00 MW"
+    assert "meets floor. filter lag" in rows[2][3]
+    text = _text(_sec(doc, C.STUDY_LOAD))
+    assert "Cycles are an upper estimate." in text and "Run over 2 stored load windows" in text
+
+
+def test_the_bess_sizing_line_says_not_established_with_no_stub_table():
+    ev, doc = _doc(dc_load=VIEW)
+    assert "Four-stage BESS sizing: not established" in _text(_sec(doc, C.STUDY_LOAD))
+    assert set(ev.tables) >= {C.STUDY_LOAD} and "bess" not in " ".join(ev.tables)
+
+
+def test_the_chapters_sit_between_method_and_limitations():
+    from services.study_chain import record as R
+
+    chain = {"started": False, "problems": [], "stages": R.evaluate({}, [])}
+    _, doc = _doc(study_chain=chain, study_assumptions={"rows": ROWS}, dc_load=VIEW)
+    ids = [s.section_id for s in doc.sections]
+    assert ids.index(C.STUDY_METHOD) < ids.index(C.STUDY_INPUTS) < ids.index(C.STUDY_LOAD) \
+        < ids.index(C.STUDY_LIMITATIONS)
+
+
+def test_the_chapters_are_display_only():
+    assert {"study_inputs", "study_load"} <= set(E.DISPLAY_ONLY_KINDS)
+    ev = E.collect_evidence(**KW, study_assumptions={"rows": ROWS}, dc_load=VIEW)
+    assert ev.sections[C.STUDY_INPUTS].status == "ok"
+    assert ev.not_established == E.collect_evidence(**KW).not_established
+    bad = E.collect_evidence(**KW, study_assumptions={}, dc_load={})
+    assert bad.not_established == E.collect_evidence(**KW).not_established
+
+
+def _canon(v):
+    return json.dumps(v, sort_keys=True, separators=(",", ":"))
+
+
+def test_the_inputs_payload_equals_the_routes_payload(client, api_project, project_storage_dir):
+    from routers import study_chain as router
+    from services import study_chain
+
+    name = api_project("inputs_parity")
+    d = project_storage_dir(name)
+    (d / "eh_template.json").write_text(json.dumps({"ledger": [{"item": "PUE", "value": 1.3}]}))
+    study_chain.record_stage(d, "inputs", ledger_keys=["item:PUE"])
+    served = client.get(f"/api/projects/{name}/study-chain/assumptions").json()
+    assert served["rows"], "the fixture must give the route something to serve"
+    ev = E.collect_evidence(**KW, study_assumptions=served)
+    assert _canon(ev.sections[C.STUDY_INPUTS].payload) == _canon(served)
+    assert len(ev.tables[C.STUDY_INPUTS].rows) == len(served["rows"])
+    assert [r[1] for r in ev.tables[C.STUDY_INPUTS].rows] == [r["label"] for r in served["rows"]]
+    assert router.assumptions_payload  # the route and the report read one function
+
+
+def test_the_report_route_carries_both_chapters(client, api_project, project_storage_dir):
+    from tests.test_report_chapters import _post
+
+    name = api_project("inputs_route")
+    (project_storage_dir(name) / "eh_template.json").write_text(
+        json.dumps({"ledger": [{"item": "PUE", "value": 1}]}))
+    by_id = {s["section_id"]: s for s in _post(client, name)["document"]["sections"]}
+    assert by_id[C.STUDY_INPUTS]["status"] == "ok"
+    assert by_id[C.STUDY_LOAD]["status"] == "not_established"
