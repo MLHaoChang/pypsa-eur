@@ -199,6 +199,27 @@ export function openTimeSeriesFor(
   withReturn(null, () => { openSectionInExpert('profiles'); ui.focusTimeSeries(type, name, opts) })
 }
 
+/** The study chain's input stages and where each is read or set (DC 36): one entry per stage. The
+ *  inputs are the project's own section; the time base is a solver setting. Any other stage has none. */
+export const STAGE_INPUT_HOME: Record<string, { section: FlowSectionId, panel?: string, label: string }> = {
+  inputs: { section: 'project', label: 'Project inputs' },
+  time_base: { section: 'scenarios', panel: 'simparams', label: 'Time base' },
+}
+
+/** Open a chain stage's inputs: in place in Guided (never flips the mode), in the section in Expert. */
+export function openStageInputs(stage: string): void {
+  const home = STAGE_INPUT_HOME[stage]
+  if (!home) return
+  const ui = useUIStore.getState()
+  if (ui.uiMode === 'guided') {
+    if (home.panel) {
+      openFlowTargetInPlace({ section: home.section, panel: home.panel, component: null, entity: null, field: null })
+    } else openSectionInGuided(home.section)
+    return
+  }
+  withReturn(null, () => openSectionInExpert(home.section))
+}
+
 /** Show the Economic assumptions block of Solver Settings (default lifetime,
  *  CO₂ price): the section's panel, on the Dispatch tab, scrolled to the block; in place in
  *  Guided (never flips the mode). */
