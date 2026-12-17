@@ -394,10 +394,16 @@ def _eh_disclosures(sections: dict[str, EvidenceSection],
     return out
 
 
+#: Chapters shown to a reader but outside the evidence hash (DC chain 33): the Study chain's stage state
+#: depends on whether the network is open, so it must not make a saved report read "evidence changed", and
+#: a report saved before these chapters existed stays current (MASTER-FIXTURE-IMMUTABLE-1).
+DISPLAY_ONLY_KINDS = ("study_method", "study_limitations")
+
+
 def _not_established(sections: dict[str, EvidenceSection]) -> list[str]:
     out: list[str] = []
     for section in sections.values():
-        if section.status == "ok":
+        if section.status == "ok" or section.kind in DISPLAY_ONLY_KINDS:
             continue
         if section.kind == "adequacy":
             study_id = section.study_id or section.section_id
@@ -1176,9 +1182,6 @@ def _chapter_disclosures(sections: dict[str, EvidenceSection]) -> list[str]:
     ledger = sections.get(C.TEMPLATE_LEDGER)
     if ledger is not None and ledger.payload:
         out += C.template_ledger_disclosures(ledger.payload)
-    method = sections.get(C.STUDY_METHOD)
-    if method is not None and method.status == "ok" and method.payload:
-        out += C.study_method_disclosures(method.payload)
     return out
 
 
@@ -1291,6 +1294,11 @@ def _canonical(value: Any) -> Any:
 
 def evidence_hash(evidence: Evidence) -> str:
     """sha256 of the canonical JSON — what a report compares to know it is stale."""
+    shown = {sid: s for sid, s in evidence.sections.items() if s.kind not in DISPLAY_ONLY_KINDS}
+    if len(shown) != len(evidence.sections):
+        evidence = evidence.model_copy(update={
+            "sections": shown,
+            "tables": {t: v for t, v in evidence.tables.items() if t not in DISPLAY_ONLY_KINDS}})
     payload = _canonical(evidence.model_dump(mode="python"))
     # Only when set (GK B3 P2): every other report's hash stays byte-equal.
     if evidence.no_reliability:

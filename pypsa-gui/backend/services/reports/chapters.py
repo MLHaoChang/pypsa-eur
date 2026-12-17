@@ -823,7 +823,7 @@ def grid_risk_disclosures(payload: dict) -> list[str]:
 #
 # Both chapters read the stage rows the Study chain stepper shows (`study_chain.chain_state`, the
 # same object `GET /study-chain` returns) and use its words (`StudyChainStepper.tsx`, `ResultState.tsx`):
-# "Not run yet", "Out of date", "Not available for this run". `test_study_chapters` pins the parity with
+# "Not run yet", "Out of date", "Not available for this run". `test_report_study_chapters` pins the parity with
 # the route.
 
 STAGE_STATUS_WORDS = {"done": "Done", "skipped": "Skipped", "failed": "Failed", "running": "Running",
@@ -916,7 +916,8 @@ def study_method_disclosures(payload: dict) -> list[str]:
 
 def study_limitations_payload(chain_payload: dict | None, run_assumed: list[dict] | None = None) -> dict | None:
     """What the report cannot yet stand behind: stages not done, and assumed rows. ``chain_payload`` is
-    ``study_stages_payload``'s; None when the chain was not read. Empty lists are a finding, stated as such."""
+    ``study_stages_payload``'s; None when the chain was not read. ``uncompared`` names the done stages whose
+    freshness could not be compared (the network not open or busy); ``problems`` says the chain reported one."""
     if chain_payload is None:
         return None
     gaps = [{"stage": st["label"], "status": STAGE_STATUS_WORDS.get(st["status"], "Not available for this run"),
@@ -924,7 +925,10 @@ def study_limitations_payload(chain_payload: dict | None, run_assumed: list[dict
     assumed = [{"stage": st["label"], **a} for st in chain_payload["stages"] for a in st["assumed"]]
     assumed += [{"stage": "Study run", "item": r.get("label"), "value": r.get("shown"), "unit": None,
                  "moves_result": None} for r in run_assumed or [] if isinstance(r, dict) and r.get("label")]
-    return {"gaps": gaps, "assumed": assumed}
+    return {"gaps": gaps, "assumed": assumed,
+            "uncompared": [st["label"] for st in chain_payload["stages"]
+                           if st["status"] == "done" and st.get("freshness") != "fresh"],
+            "problems": bool(chain_payload["problems"])}
 
 
 def study_limitations_table(payload: dict, source_path: str):
@@ -941,6 +945,16 @@ def study_limitations_table(payload: dict, source_path: str):
 
 
 def study_limitations_disclosures(payload: dict) -> list[str]:
+    """Each line says only what the chain recorded: a stage's record with no assumed value is "none recorded",
+    never "none assumed"."""
+    out = []
     if not payload["gaps"] and not payload["assumed"]:
-        return ["Every stage is done and no stage assumed a value."]
-    return ["Stage status is as the Study chain recorded it when this report was made."]
+        out.append("Every stage is recorded as done and no assumed value is recorded.")
+    else:
+        out.append("Stage status is as the Study chain recorded it when this report was made.")
+    if payload.get("uncompared"):
+        out.append("Whether these stages are still current could not be compared: "
+                   + ", ".join(payload["uncompared"]) + ".")
+    if payload.get("problems"):
+        out.append("The Study chain reported a problem (see the method chapter), so this list may be incomplete.")
+    return out

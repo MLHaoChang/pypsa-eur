@@ -488,8 +488,10 @@ def _current_chapter_sources(project: AuthorizedProject) -> dict[str, Any]:
         try:
             out["study_chain"] = study_chain.chain_state(
                 d, study_chain.network_probe(project.name, project.registry_key))
-        except Exception as exc:                            # noqa: BLE001 - stated as not established
-            logger.info("reports: study chain not read: %s", exc)
+        except (OSError, ValueError):
+            # chain_state returns problems and BUSY rather than raising; a real read failure is stated as
+            # not established, with its cause in the log. Any other error is a bug and surfaces.
+            logger.warning("reports: study chain not read", exc_info=True)
             out["study_chain"] = {}
     if (d / "island_config.json").is_file() \
             or (d / "campus_electrical" / "run" / "campus_freq_events.csv").is_file():
