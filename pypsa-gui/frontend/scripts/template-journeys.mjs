@@ -33,6 +33,7 @@ import path from 'node:path'
 import fs from 'node:fs/promises'
 import JSZip from 'jszip'
 import * as L from './template-journeys-lib.mjs'
+import { biggestRiskProblem } from './template-journeys-risk.mjs'
 
 const { assert } = L
 const args = process.argv.slice(2)
@@ -528,7 +529,8 @@ async function journey(t) {
       assert.match(verdict, /\d+(\.\d+)? h\/yr|No reliability goal is set|No reliability verdict for this site type/, `verdict is neither a goal result nor the no-goal notice: ${verdict.slice(0, 80)}`)
       const text = await panelText(ctx)
       assert.match(text, /(Yearly cost|Cost over the plan)[\s\S]{0,120}€\s*\d/, 'no cost in euro')
-      assert.match(text, /Biggest risks[^|]*\|[^|]*about €\s*\d/, 'no biggest risk with a cost')
+      const riskProblem = biggestRiskProblem(t.id, text)
+      assert.ok(!riskProblem, riskProblem)
       if (mode === 'short') assert.ok(seconds <= SHORT_BUDGET_S, `study took ${seconds}s, over the ${SHORT_BUDGET_S}s short budget`)
     })
     await L.step(ctx, 'section 10 (Results & reports) shows the same verdict the run page handed over', async () => {
