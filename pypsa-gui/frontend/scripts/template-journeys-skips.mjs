@@ -10,3 +10,8 @@ export const SHORT_MODE_SKIPS = [
 export function recordModeSkips(ctx) {
   if (ctx.mode === 'short') ctx.skips.push(...SHORT_MODE_SKIPS)
 }
+
+/** True only for a step named in SHORT_MODE_SKIPS, in short mode: an unknown name is never skipped. */
+export function isShortSkip(mode, what) {
+  return mode === 'short' && SHORT_MODE_SKIPS.some(k => k.what === what)
+}
