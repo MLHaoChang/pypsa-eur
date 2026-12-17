@@ -181,3 +181,39 @@ def test_a_current_run_stored_without_windows_reconciliation_or_notes_still_repo
 def test_the_inputs_chapter_states_its_basis_for_a_listed_row():
     assert C.study_inputs_disclosures({"rows": ROWS[:2]}) == [
         "Rows are as the study chain's assumptions summary lists them when this report was made."]
+
+
+def _project(tmp_path, name="p"):
+    from types import SimpleNamespace
+
+    return SimpleNamespace(name=name, directory=str(tmp_path), registry_key=name, org_id=None, uuid="u")
+
+
+def test_the_load_run_is_read_only_for_the_open_project(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    from routers import campus_electrical, reports, study_chain as study_chain_router
+    from services.adequacy import grid_readiness
+    from services.pypsa_service import PyPSAService
+    from services.solver import load_smoothing_view as v
+
+    monkeypatch.setattr(study_chain_router, "assumptions_payload", lambda proj: {"rows": []})
+    calls = []
+    monkeypatch.setattr(grid_readiness, "connection_ramp", lambda row: 7.5)
+    monkeypatch.setattr(campus_electrical, "_quiet_read", lambda ctx, read: read("NET", "UTC"))
+    monkeypatch.setattr(v, "state_view", lambda d, n, ramp, timezone: calls.append((n, ramp, timezone))
+                        or {"state": "current", "requirements": []})
+
+    def active(name, network):
+        monkeypatch.setattr(PyPSAService, "get_active_context",
+                            staticmethod(lambda: SimpleNamespace(loaded_project=name, network=network)))
+
+    active("p", "NET")
+    got = reports._study_load_sources(_project(tmp_path), tmp_path)
+    assert got["dc_load"] == {"state": "current", "requirements": []} and calls == [("NET", 7.5, "UTC")]
+    assert got["study_assumptions"] == {"rows": []}
+    for name, network in (("other", "NET"), ("p", None)):
+        active(name, network)
+        calls.clear()
+        out = reports._study_load_sources(_project(tmp_path), tmp_path)
+        assert "Open the project" in out["dc_load"]["message"] and calls == []
