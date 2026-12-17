@@ -243,7 +243,7 @@ def _split_combined_cycle(campus):
     if not cc:
         return campus
     share = CC_ST_SHARE
-    if not (isinstance(share, float) and math.isfinite(share) and 0.0 < share < 1.0):
+    if not (isinstance(share, float) and 0.0 < share < 1.0):  # NaN and inf fail the bounds
         raise ContractError(f"CC_ST_SHARE = {share!r}: the steam turbine's share must be a number in (0, 1)")
     net, units, island = copy.deepcopy(campus.net), campus.units.copy(), copy.deepcopy(campus.island)
     params = campus.params.copy()

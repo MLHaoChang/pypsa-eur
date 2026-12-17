@@ -1093,7 +1093,7 @@ def test_a_steam_turbine_share_outside_zero_one_is_refused(monkeypatch, share):
         CB._split_combined_cycle(_cc_campus())
 
 
-@pytest.mark.parametrize("col,value", [("sn_mva", 0.0), ("sn_mva", float("nan"))])
+@pytest.mark.parametrize("col,value", [("sn_mva", 0.0), ("sn_mva", float("nan")), ("sn_mva", float("inf"))])
 def test_a_combined_cycle_unit_without_a_rating_to_split_is_refused(col, value):
     camp = _cc_campus()
     camp.net.sgen.loc[camp.net.sgen["name"] == "GEN1", col] = value
@@ -1101,9 +1101,10 @@ def test_a_combined_cycle_unit_without_a_rating_to_split_is_refused(col, value):
         CB._split_combined_cycle(camp)
 
 
-def test_a_combined_cycle_unit_without_a_rated_power_is_refused():
+@pytest.mark.parametrize("p_n", [0.0, float("nan"), float("inf")])
+def test_a_combined_cycle_unit_without_a_rated_power_is_refused(p_n):
     camp = _cc_campus()
-    camp.units.at["GEN1", "p_mw"] = 0.0
+    camp.units.at["GEN1", "p_mw"] = p_n
     with pytest.raises(ContractError, match="never a zero-MBASE machine"):
         CB._split_combined_cycle(camp)
 
