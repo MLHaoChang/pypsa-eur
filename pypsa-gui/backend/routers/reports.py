@@ -480,6 +480,17 @@ def _current_chapter_sources(project: AuthorizedProject) -> dict[str, Any]:
                                       "rows": record.get("assumptions") or []}
         elif is_open and _current_eh_report() is not None:
             out["run_assumptions"] = {"recorded": False, "rows": []}
+    if template is not None:
+        # The Study chain's stages, as GET /study-chain returns them (DC chain 33); a chain that cannot be
+        # read is a chapter stated not established.
+        from services import study_chain
+
+        try:
+            out["study_chain"] = study_chain.chain_state(
+                d, study_chain.network_probe(project.name, project.registry_key))
+        except Exception as exc:                            # noqa: BLE001 - stated as not established
+            logger.info("reports: study chain not read: %s", exc)
+            out["study_chain"] = {}
     if (d / "island_config.json").is_file() \
             or (d / "campus_electrical" / "run" / "campus_freq_events.csv").is_file():
         import importlib

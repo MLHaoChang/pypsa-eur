@@ -29,8 +29,12 @@ ISLAND = "island"
 GRID_READINESS = "grid_readiness"
 GRID_RISK = "grid_risk"
 TEMPLATE_LEDGER = "template_ledger"
+STUDY_METHOD = "study_method"
+STUDY_LIMITATIONS = "study_limitations"
 
 TITLES = {
+    STUDY_METHOD: "Method and stage pipeline",
+    STUDY_LIMITATIONS: "Limitations",
     INVESTMENT: "Investment case",
     ISLAND: "Islanding and control",
     GRID_READINESS: "Grid readiness (screening)",
@@ -43,6 +47,8 @@ TITLES = {
 ISLAND_TABLES = ("requirements", "costs", "static_summary", "freq_summary")
 
 NO_TEMPLATE_LEDGER = "no template ledger for this project"
+NO_STUDY_METHOD = ("no study-chain record for this project: the stage pipeline is not established")
+NO_STUDY_LIMITATIONS = ("no study-chain record for this project: its limitations are not established")
 
 NO_INVESTMENT = ("no investment case has been stored for this project: run it from the "
                  "Investment tab")
@@ -811,3 +817,130 @@ def grid_risk_disclosures(payload: dict) -> list[str]:
         out.append(f"{head}: one row set per period; a period's figures are per year of that period, "
                    "never a horizon total.")
     return out
+
+
+# ── Method and limitations (DC chain 33) ────────────────────────────────────
+#
+# Both chapters read the stage rows the Study chain stepper shows (`study_chain.chain_state`, the
+# same object `GET /study-chain` returns) and use its words (`StudyChainStepper.tsx`, `ResultState.tsx`):
+# "Not run yet", "Out of date", "Not available for this run". `test_study_chapters` pins the parity with
+# the route.
+
+STAGE_STATUS_WORDS = {"done": "Done", "skipped": "Skipped", "failed": "Failed", "running": "Running",
+                      "not_run": "Not run yet", "out_of_date": "Out of date",
+                      "unreadable": "Not available for this run"}
+
+
+def _because_words(code: str, label: dict[str, str]) -> str:
+    """One cause of "out of date" as the stepper's clause (``becauseWords``)."""
+    import re
+
+    if code == "network":
+        return "the network changed since it ran"
+    if code.startswith("ledger:"):
+        return "an assumption it read has changed"
+    if code.startswith("basis:"):
+        return "a study-basis criterion it judged has changed"
+    m = re.fullmatch(r"upstream:([^:]+):(.+)", code)
+    if m:
+        name = label.get(m.group(1), m.group(1))
+        return f"{name} ran again" if m.group(2) == "changed" else f"{name} is not up to date"
+    return "an input it read has changed"
+
+
+def _stage_note(row: dict, label: dict[str, str]) -> str:
+    status = row.get("status")
+    if status == "out_of_date":
+        causes = list(dict.fromkeys(_because_words(c, label) for c in row.get("stale_because") or []
+                                    if not (c.startswith("upstream:") and not c.endswith(":changed"))))
+        waiting = list(dict.fromkeys(label.get(c.split(":")[1], c.split(":")[1]) for c in row.get("stale_because") or []
+                                     if c.startswith("upstream:") and not c.endswith(":changed")))
+        text = f"Out of date: {causes[0]}." if causes else "Out of date."
+        text += "".join(f" {c[0].upper()}{c[1:]}." for c in causes[1:])
+        return text + (f" Waiting on: {', '.join(waiting)}." if waiting else "")
+    if status == "skipped":
+        reason = ((row.get("record") or {}).get("reason") or "").strip()
+        return f"Skipped: {reason}" if reason else "Skipped."
+    if status == "failed":
+        reason = ((row.get("attempt") or {}).get("reason") or "").strip()
+        return f"Failed: {reason}" if reason else "Failed: the run did not finish."
+    if status == "unreadable":
+        return "Its stored result could not be read."
+    return ""
+
+
+def study_stages_payload(chain: dict | None) -> dict | None:
+    """The stage rows of the Study chain as stored; None when the chain could not be read at all."""
+    if not isinstance(chain, dict) or not isinstance(chain.get("stages"), list):
+        return None
+    label = {r.get("stage"): r.get("label") for r in chain["stages"] if isinstance(r, dict)}
+    stages = []
+    for row in chain["stages"]:
+        if not isinstance(row, dict) or not row.get("stage"):
+            continue
+        record = row.get("record") if isinstance(row.get("record"), dict) else {}
+        stages.append({
+            "stage": row["stage"], "label": row.get("label") or row["stage"],
+            "status": row.get("status"), "freshness": row.get("freshness"),
+            "ran_at": record.get("ran_at"), "note": _stage_note(row, label),
+            "assumed": [{"item": a.get("item"), "value": a.get("value"), "unit": a.get("unit"),
+                         "moves_result": bool(a.get("moves_result"))}
+                        for a in record.get("assumptions") or []
+                        if isinstance(a, dict) and a.get("provenance") == "assumed"],
+        })
+    if not stages:
+        return None
+    return {"stages": stages, "started": bool(chain.get("started")), "problems": list(chain.get("problems") or [])}
+
+
+def study_method_table(payload: dict, source_path: str):
+    from services.reports.evidence import EvidenceTable
+
+    rows = []
+    for st in payload["stages"]:
+        status = STAGE_STATUS_WORDS.get(st["status"], "Not available for this run")
+        ran = str(st["ran_at"])[:10] if st.get("ran_at") else ""
+        rows.append([st["label"], status, ran, st["note"]])
+    return EvidenceTable(table_id=STUDY_METHOD, columns=["Stage", "Status", "Ran", "Note"], rows=rows,
+                         caption="The study stages in run order, as the Study chain shows them",
+                         source_path=source_path)
+
+
+def study_method_disclosures(payload: dict) -> list[str]:
+    out = []
+    if not payload["started"]:
+        out.append("No study stage has run for this project yet.")
+    out += [f"Study chain: {p}" for p in payload["problems"]]
+    return out
+
+
+def study_limitations_payload(chain_payload: dict | None, run_assumed: list[dict] | None = None) -> dict | None:
+    """What the report cannot yet stand behind: stages not done, and assumed rows. ``chain_payload`` is
+    ``study_stages_payload``'s; None when the chain was not read. Empty lists are a finding, stated as such."""
+    if chain_payload is None:
+        return None
+    gaps = [{"stage": st["label"], "status": STAGE_STATUS_WORDS.get(st["status"], "Not available for this run"),
+             "note": st["note"]} for st in chain_payload["stages"] if st["status"] != "done"]
+    assumed = [{"stage": st["label"], **a} for st in chain_payload["stages"] for a in st["assumed"]]
+    assumed += [{"stage": "Study run", "item": r.get("label"), "value": r.get("shown"), "unit": None,
+                 "moves_result": None} for r in run_assumed or [] if isinstance(r, dict) and r.get("label")]
+    return {"gaps": gaps, "assumed": assumed}
+
+
+def study_limitations_table(payload: dict, source_path: str):
+    from services.reports.evidence import EvidenceTable
+
+    rows = [[g["stage"], g["status"], g["note"] or "Not established"] for g in payload["gaps"]]
+    for a in payload["assumed"]:
+        moves = {True: "moves the result", False: "does not move the result", None: ""}[a["moves_result"]]
+        shown = " ".join(x for x in (F.fmt_text(a.get("value")), str(a.get("unit") or "")) if x)
+        rows.append([a["stage"], "Assumed", f"{F.fmt_text(a.get('item'))}: {shown}" + (f" ({moves})" if moves else "")])
+    return EvidenceTable(table_id=STUDY_LIMITATIONS, columns=["Stage", "Limitation", "Detail"], rows=rows,
+                         caption="Stages not done and values assumed, listed from the study chain",
+                         source_path=source_path)
+
+
+def study_limitations_disclosures(payload: dict) -> list[str]:
+    if not payload["gaps"] and not payload["assumed"]:
+        return ["Every stage is done and no stage assumed a value."]
+    return ["A stage that is not done has no result in this report."]

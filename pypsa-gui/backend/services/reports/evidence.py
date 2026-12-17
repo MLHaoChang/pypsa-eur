@@ -70,7 +70,7 @@ ADEQUACY_SECTION_IDS: tuple[str, ...] = tuple(
     adequacy_section_id(s) for s in SECTION_ORDER)
 
 SectionKind = Literal["eh", "adequacy", "worksheet", "investment", "island", "grid_readiness", "grid_risk",
-                      "template_ledger", "network", "harness_run"]
+                      "template_ledger", "network", "harness_run", "study_method", "study_limitations"]
 SectionStatus = Literal["ok", "not_established", "skipped"]
 
 SECTION_TITLES: dict[str, str] = {
@@ -104,6 +104,8 @@ SECTION_TITLES: dict[str, str] = {
     "grid_readiness": "Grid readiness (screening)",
     "grid_risk": "Grid risk to production",
     "template_ledger": "Template assumptions",
+    "study_method": "Method and stage pipeline",
+    "study_limitations": "Limitations",
     # The network-study chapters (LC-21 option A, ``network_chapters``).
     "model_summary": "Model summary",
     "headline_results": "Headline results",
@@ -967,7 +969,8 @@ def _tables(sections: dict[str, EvidenceSection], headline: dict[str, Any],
 
 
 def _chapter_sections(ic_report, ic_stale, island, grid_readiness=None, template_ledger=None,
-                      grid_risk=None, run_assumptions=None, load_growth=None) -> dict[str, EvidenceSection]:
+                      grid_risk=None, run_assumptions=None, load_growth=None,
+                      study_chain=None) -> dict[str, EvidenceSection]:
     """The investment-case, island and grid-readiness chapters
     (``services/reports/chapters``), each only when its source was passed."""
     from services.reports import chapters as C
@@ -1015,6 +1018,20 @@ def _chapter_sections(ic_report, ic_stale, island, grid_readiness=None, template
                 kind="template_ledger", status="not_established" if payload.get("missing_ledger") else "ok",
                 source=source, engine="template_metadata", payload=payload,
                 note=" ".join(C.template_ledger_disclosures(payload)) if payload.get("missing_ledger") else None)
+    if study_chain is not None:
+        stages = C.study_stages_payload(study_chain)
+        source = "study-chain stage record (services.study_chain.chain_state)"
+        out[C.STUDY_METHOD] = _missing(C.STUDY_METHOD, "study_method", C.NO_STUDY_METHOD, source=source) \
+            if stages is None else EvidenceSection(
+                section_id=C.STUDY_METHOD, title=SECTION_TITLES[C.STUDY_METHOD], kind="study_method",
+                status="ok", source=source, engine="study_chain", payload=stages)
+        limits = C.study_limitations_payload(
+            stages, (run_assumptions or {}).get("rows") if isinstance(run_assumptions, dict) else None)
+        out[C.STUDY_LIMITATIONS] = _missing(C.STUDY_LIMITATIONS, "study_limitations", C.NO_STUDY_LIMITATIONS,
+                                            source=source) \
+            if limits is None else EvidenceSection(
+                section_id=C.STUDY_LIMITATIONS, title=SECTION_TITLES[C.STUDY_LIMITATIONS],
+                kind="study_limitations", status="ok", source=source, engine="study_chain", payload=limits)
     return out
 
 
@@ -1131,6 +1148,13 @@ def _chapter_tables(sections: dict[str, EvidenceSection]) -> dict[str, EvidenceT
     ledger = sections.get(C.TEMPLATE_LEDGER)
     if ledger is not None and ledger.status == "ok" and ledger.payload:
         out[C.TEMPLATE_LEDGER] = C.template_ledger_table(ledger.payload, f"/sections/{C.TEMPLATE_LEDGER}/payload")
+    method = sections.get(C.STUDY_METHOD)
+    if method is not None and method.status == "ok" and method.payload:
+        out[C.STUDY_METHOD] = C.study_method_table(method.payload, f"/sections/{C.STUDY_METHOD}/payload")
+    limits = sections.get(C.STUDY_LIMITATIONS)
+    if limits is not None and limits.status == "ok" and limits.payload is not None:
+        out[C.STUDY_LIMITATIONS] = C.study_limitations_table(limits.payload,
+                                                              f"/sections/{C.STUDY_LIMITATIONS}/payload")
     return out
 
 
@@ -1152,6 +1176,9 @@ def _chapter_disclosures(sections: dict[str, EvidenceSection]) -> list[str]:
     ledger = sections.get(C.TEMPLATE_LEDGER)
     if ledger is not None and ledger.payload:
         out += C.template_ledger_disclosures(ledger.payload)
+    method = sections.get(C.STUDY_METHOD)
+    if method is not None and method.status == "ok" and method.payload:
+        out += C.study_method_disclosures(method.payload)
     return out
 
 
@@ -1161,7 +1188,7 @@ def collect_evidence(*, study_report: dict | None, eh_report: dict | None,
                      grid_readiness: dict | None = None, template_ledger: dict | None = None,
                      grid_risk: dict | None = None, network: dict | None = None, harness_run: dict | None = None,
                      run_assumptions: dict | None = None, no_reliability: bool = False,
-                     load_growth: dict | None = None) -> Evidence:
+                     load_growth: dict | None = None, study_chain: dict | None = None) -> Evidence:
     """
     Union the adequacy write-up, the EH reference design and the worksheet.
 
@@ -1196,7 +1223,7 @@ def collect_evidence(*, study_report: dict | None, eh_report: dict | None,
         sections.update(_adequacy_sections(study_report))
     sections[WORKSHEET_SECTION] = _worksheet_section(worksheet)
     sections.update(_chapter_sections(ic_report, ic_stale, island, grid_readiness, template_ledger, grid_risk,
-                                      run_assumptions, load_growth))
+                                      run_assumptions, load_growth, study_chain))
     network_payloads = _network_sections(network, sections)
     harness_tables = _harness_section(harness_run, sections)
 
@@ -1213,7 +1240,8 @@ def collect_evidence(*, study_report: dict | None, eh_report: dict | None,
         disclosures += NC.disclosures(network_payloads)
     # The grid-readiness screening measures nothing (an advisory read of the inputs).
     if not any(s.status == "ok" for s in sections.values()
-               if s.kind not in ("worksheet", "grid_readiness", "template_ledger")):
+               if s.kind not in ("worksheet", "grid_readiness", "template_ledger",
+                                 "study_method", "study_limitations")):
         disclosures.insert(0, NOTHING_MEASURED_DISCLOSURE)
 
     not_established: list[str] = []
