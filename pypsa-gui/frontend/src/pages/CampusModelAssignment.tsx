@@ -51,7 +51,8 @@ export function noteWords(note: string): string | null {
   const steam = /^steam turbine of combined-cycle (\S+); GENSAL for a round-rotor GENROU \(assumed\); (.+)$/.exec(note)
   if (steam) {
     const rest = noteWords(steam[2])
-    return `The steam turbine of ${steam[1]}, a machine of its own. It follows ${steam[1]} with a delay, on an assumed machine model.${rest ? ` ${rest}` : ''}`
+    // the gas turbine is a genset, so its unitName is its id
+    return `The steam turbine of ${steam[1]} is modelled as a machine of its own. It follows ${steam[1]} with a delay and uses an assumed machine model.${rest ? ` ${rest}` : ''}`
   }
   if (note.startsWith('infinite bus')) return 'The grid is an infinite source until the island trip.'
   const assumed = /^typical or assumed values: (.+) \(see Drafted values\)$/.exec(note)

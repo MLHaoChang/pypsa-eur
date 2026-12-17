@@ -119,7 +119,7 @@ describe('the model assignment of a PSS/E case (DC 48)', () => {
     renderSection()
     await screen.findByTestId('model-assignment-expert')
     expect(screen.getByTestId('model-assignment-row-GEN1_ST').textContent).toMatch(
-      /GENSAL TGOV1 SEXSAssumed valuesThe steam turbine of GEN1, a machine of its own\. It follows GEN1 with a delay, on an assumed machine model\. Assumed values in GENSAL \(12\) and TGOV1 \(7\)\. The README lists each one\.$/)
+      /^GEN1_STgensetGENSAL TGOV1 SEXSAssumed valuesThe steam turbine of GEN1 is modelled as a machine of its own\. It follows GEN1 with a delay and uses an assumed machine model\. Assumed values in GENSAL \(12\) and TGOV1 \(7\)\. The README lists each one\.$/)
     expect(document.body.textContent).not.toContain('cannot word yet')
   })
   it('Expert lists every unit in words, an unknown status or note through one fallback', async () => {

@@ -42,9 +42,14 @@ const EVERY = [...ROWS,
   { unit_id: 'SC1', kind: 'compensator', records: '', status: 'missing', note: 'a STATCOM: no dynamic model is drafted for it' },
   { unit_id: 'X1', kind: 'genset', records: '', status: 'some_new_status', note: 'a note this view has no words for' },
 ]
+// DC 48 CC: a combined-cycle unit as its gas turbine and its own steam-turbine machine
+const CC = [...ROWS.filter(r => r.unit_id !== 'GT2'),
+  { unit_id: 'GEN1', kind: 'genset', records: 'GENSAL GGOV1 SEXS', status: 'placeholder', note: 'typical or assumed values: GENSAL 9, GGOV1 34, SEXS 5 (see Drafted values)' },
+  { unit_id: 'GEN1_ST', kind: 'genset', records: 'GENSAL TGOV1 SEXS', status: 'placeholder', note: 'steam turbine of combined-cycle GEN1; GENSAL for a round-rotor GENROU (assumed); typical or assumed values: GENSAL 12, SEXS 6, TGOV1 7 (see Drafted values)' },
+]
 const guided = q.get('mode') === 'guided'
 const state = q.get('state')
-const rows = state === 'older-run' ? null : state === 'every-status' ? EVERY : ROWS
+const rows = state === 'older-run' ? null : state === 'every-status' ? EVERY : state === 'cc' ? CC : ROWS
 createRoot(document.getElementById('root')!).render(
   <div className="bg-panel text-text text-[12px]" style={{padding:16,maxWidth:900}} data-testid="harness">
     <div className="flex items-center gap-3"><span>Period 2030, hour 12</span><span className="text-muted">7 files, 41 kB</span></div>
@@ -54,7 +59,7 @@ createRoot(document.getElementById('root')!).render(
   server = await createServer({ configFile: false, root, appType: 'mpa', plugins: [react(), tailwindcss()], server: { host: '127.0.0.1', port: 0 } })
   await server.listen()
   browser = await chromium.launch({ headless: true, args: ['--no-sandbox'] })
-  for (const theme of ['light', 'dark']) for (const [mode, state] of [['expert', 'today'], ['guided', 'today'], ['expert', 'every-status'], ['guided', 'every-status'], ['expert', 'older-run']]) {
+  for (const theme of ['light', 'dark']) for (const [mode, state] of [['expert', 'today'], ['guided', 'today'], ['expert', 'every-status'], ['guided', 'every-status'], ['expert', 'older-run'], ['expert', 'cc']]) {
     const page = await browser.newPage({ viewport: { width: 940, height: 420 }, deviceScaleFactor: 2 })
     page.on('pageerror', e => { pageErrors.push(e.message) })
     await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/${entry}.html?theme=${theme}&mode=${mode}&state=${state}`)
