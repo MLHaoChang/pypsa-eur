@@ -231,7 +231,7 @@ describe('46c: the check record and the gap links', () => {
       mount(<PowerQualityBlock />)
       const chip = await screen.findByTestId('pq-record-state')
       expect(chip.textContent?.trim()).toBe(word)
-      expect(screen.getByTestId('pq-record-key').textContent).toContain('Out of date: the inputs changed')
+      expect(screen.getByTestId('pq-record-key').textContent).toContain('Out of date: an input changed')
       expect(screen.getByTestId('pq-record').textContent?.toLowerCase()).not.toContain('stale')
     })
 
@@ -285,6 +285,17 @@ describe('46c: the check record and the gap links', () => {
     expect(nav[fn]).toHaveBeenCalledTimes(1)
   })
 
+  it('Out of date is muted, never red; Not compared appears in the key only while it shows', async () => {
+    api.get.mockResolvedValue({ ...CHECK, record_state: 'stale' })
+    mount(<PowerQualityBlock />)
+    expect((await screen.findByTestId('pq-record-state')).getAttribute('data-verdict')).toBe('open')
+    expect(screen.getByTestId('pq-record-key').textContent).not.toContain('Not compared')
+    cleanup()
+    api.get.mockResolvedValue({ ...CHECK, record_state: 'unknown' })
+    mount(<PowerQualityBlock />)
+    expect((await screen.findByTestId('pq-record-key')).textContent).toContain('Not compared')
+  })
+
   it('a gap with no home stays plain text, never a dead link', async () => {
     api.get.mockResolvedValue({ ...CHECK, data_gaps: [gap(1), { ...SPECTRUM, fix: null }] })
     mount(<PowerQualityBlock />)
@@ -295,6 +306,6 @@ describe('46c: the check record and the gap links', () => {
   it('an unreadable stored spectrum reads its own reason', async () => {
     const { gapReason } = await import('../powerQualityWords')
     expect(gapReason({ key: 'pq:spectrum:ups_rectifiers', label: 'Emission input of UPS rectifiers',
-      why: 'the value on network Load it_load cannot be read (x)' })).toContain('cannot be read')
+      why: 'x', unreadable: true })).toContain('cannot be read')
   })
 })

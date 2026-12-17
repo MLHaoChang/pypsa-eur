@@ -3,6 +3,7 @@
 import toast from 'react-hot-toast'
 import client, { formatApiDetail } from './client'
 import { nk } from '../utils/queryKeys'
+import type { FlowTarget } from './flow'
 
 export type AssumptionProvenance =
   'library' | 'user' | 'imported' | 'measured' | 'assumed' | 'client-supplied' | 'datasheet'
@@ -205,10 +206,12 @@ export interface PqFlickerInterval {
   d_pct: number | null
 }
 
-/** `fix`: the field that supplies the input, when the backend knows it (a unit's spectrum on its network Load, 46c). */
+/** `fix`: the field that supplies the input, when the backend knows it (a unit's spectrum on its network Load, 46c).
+ *  `unreadable`: the input is stored but cannot be read, so the unit is not judged. */
 export interface PqDataGap {
   key: string, label: string, why: string
-  fix?: { section: string, panel: string | null, component: string | null, entity: string | null, field: string | null } | null
+  fix?: FlowTarget | null
+  unreadable?: boolean
 }
 /** The check record against the live check (46c): never `current` without a live fingerprint to compare. */
 export type PqRecordState = 'none' | 'current' | 'stale' | 'unknown'

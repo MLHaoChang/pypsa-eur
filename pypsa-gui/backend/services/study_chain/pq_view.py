@@ -33,7 +33,7 @@ from __future__ import annotations
 
 import pathlib
 
-from services.study_chain import pq_check
+from services.study_chain import pq_check, pq_record
 
 #: ``windows_state`` values: the 06 windows are current, were made from other
 #: inputs (or cannot be read back), or were never generated.
@@ -100,12 +100,19 @@ def _windows(project_dir, spec, load, timezone):
     return WINDOWS_CURRENT, got[1]
 
 
+def _carrier(unit: str, n) -> str | None:
+    """The network Load that carries emission unit ``unit``; None when the
+    unit has none (``UNIT_LOADS``) or the network does not hold it."""
+    load = UNIT_LOADS.get(unit)
+    return load if n is not None and load in n.loads.index else None
+
+
 def _stored(n, load: str, attr: str) -> str | None:
-    """A Load's stored text attribute; None when absent or blank."""
+    """A Load's stored text attribute; None when absent or blank (NaN too)."""
     if attr not in n.loads.columns:
         return None
     v = n.loads.at[load, attr]
-    if v is None or (isinstance(v, float) and v != v) or not str(v).strip():
+    if v is None or v != v or not str(v).strip():
         return None
     return str(v).strip()
 
@@ -123,34 +130,30 @@ def network_emissions(emissions, n) -> tuple[list[dict], dict[str, str]]:
 
     out, unreadable = [], {}
     for e in emissions:
-        load = UNIT_LOADS.get(e["unit"])
-        if n is None or load is None or load not in n.loads.index:
-            out.append(e)
-            continue
-        spectrum = _stored(n, load, "harmonic_spectrum")
-        topology = _stored(n, load, "harmonic_source")
+        load = _carrier(e["unit"], n)
+        spectrum = _stored(n, load, "harmonic_spectrum") if load else None
+        topology = _stored(n, load, "harmonic_source") if load else None
         if spectrum is None and topology is None:
             out.append(e)
             continue
         try:
-            hm.unit_spectrum(topology or e["harmonic_source"], spectrum)
-        except ContractError as exc:
+            hm.unit_spectrum(topology, spectrum)
+        except ContractError:
+            # Fixed words, never the parser's text (it echoes the stored value).
             unreadable[e["unit"]] = (
-                f"the value on network Load {load} cannot be read ({exc}); "
-                "the unit is not judged until it is corrected"
+                f"The spectrum or topology stored on network Load {load} cannot be "
+                "read. The unit is not judged until it is corrected."
             )
             out.append(
                 dict(
                     e,
                     harmonic_source="",
                     harmonic_spectrum=None,
-                    source=f"unreadable input on network Load {load}; {e['source']}",
+                    source=f"unreadable input on network Load {load} · {e['source']}",
                 )
             )
             continue
-        stated = []
-        if topology is not None:
-            stated.append(f"harmonic source {topology}")
+        stated = [f"harmonic source {topology}"] if topology is not None else []
         if spectrum is not None:
             stated.append("harmonic spectrum")
         out.append(
@@ -158,7 +161,7 @@ def network_emissions(emissions, n) -> tuple[list[dict], dict[str, str]]:
                 e,
                 harmonic_source=topology or e["harmonic_source"],
                 harmonic_spectrum=spectrum,
-                source=f"{' and '.join(stated)} from network Load {load}; {e['source']}",
+                source=f"{' and '.join(stated)} from network Load {load} · {e['source']}",
             )
         )
     return out, unreadable
@@ -186,8 +189,6 @@ def poc_inputs(project_dir, n) -> dict:
 def build(project_dir, n, timezone: str | None) -> dict:
     """The app's view of ``checked``: the live read plus ``record_state``, the
     stored check record against this check's fingerprint (46c)."""
-    from services.study_chain import pq_record
-
     out, state = checked(project_dir, n, timezone)
     got = pq_record.read(project_dir)
     return live(out, state, pq_record.state(got, out["fingerprint"]))
@@ -228,16 +229,17 @@ def checked(project_dir, n, timezone: str | None) -> tuple[dict, str]:
 
 
 def _spectrum_gap(gap: dict, unreadable: dict, n) -> dict:
-    """A unit's spectrum gap with the reason its stored value cannot be read,
-    and ``fix``: the Load field that supplies it, when the network has the
-    Load (the Assets field is the one entry point, UX (53) 46c)."""
+    """A unit's spectrum gap: ``unreadable`` with its fixed reason when the
+    stored value cannot be read, and ``fix``, the Load field that supplies it,
+    when the network holds the Load (the Assets field is the one entry point,
+    UX (53) 46c). Other gaps are returned as they are."""
     if not gap["key"].startswith("pq:spectrum:"):
         return gap
     unit = gap["key"].rsplit(":", 1)[-1]
     if unit in unreadable:
-        gap = dict(gap, why=unreadable[unit])
-    load = UNIT_LOADS.get(unit)
-    if n is None or load is None or load not in n.loads.index:
+        gap = dict(gap, why=unreadable[unit], unreadable=True)
+    load = _carrier(unit, n)
+    if load is None:
         return gap
     return dict(
         gap,
@@ -268,7 +270,7 @@ def _mid_sentence(label: str) -> str:
     return label[:1].lower() + label[1:]
 
 
-def live(out: dict, windows_state: str, record_state: str = "none") -> dict:
+def live(out: dict, windows_state: str, record_state: str = pq_record.NONE) -> dict:
     """``pq_check.check``'s answer as the app reads it: no ``criteria_judged``
     (they are pinned only in the check record), the ``windows_state``, the
     ``record_state`` and ``recorded`` (true only while the record is current),
@@ -290,7 +292,7 @@ def live(out: dict, windows_state: str, record_state: str = "none") -> dict:
         if str(e.get("spectrum_source") or "").startswith("demo")
     )
     out.update(
-        recorded=record_state == "current",
+        recorded=record_state == pq_record.CURRENT,
         record_state=record_state,
         windows_state=windows_state,
         indicative=demo > 0,

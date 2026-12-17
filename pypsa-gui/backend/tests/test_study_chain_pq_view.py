@@ -523,4 +523,47 @@ def test_without_the_load_a_spectrum_gap_has_no_fix(project):
     out = P.build(project, _network(), None)
     gap = next(g for g in out["data_gaps"] if g["key"] == "pq:spectrum:cooling_drives")
     assert gap.get("fix") is None
-    assert all(g.get("fix") is None for g in out["data_gaps"] if not g["key"].startswith("pq:spectrum:"))
+    # the Loads there, a gap that is not a spectrum's never gets their field
+    out = P.build(project, _dc_network(), None)
+    assert all(
+        g.get("fix") is None
+        for g in out["data_gaps"]
+        if not g["key"].startswith("pq:spectrum:")
+    )
+
+
+
+def test_the_source_names_what_the_load_states(project):
+    spectrum = _emission(P.build(project, _dc_network(it="5: 3"), None), "ups_rectifiers")
+    assert spectrum["source"].startswith("harmonic spectrum from network Load it_load · ")
+    assert spectrum["harmonic_source"] == "active-front-end"  # the assumed topology stays
+    topo = _emission(P.build(project, _dc_network(it_source="12-pulse"), None), "ups_rectifiers")
+    assert topo["source"].startswith("harmonic source 12-pulse from network Load it_load · ")
+    both = _emission(
+        P.build(project, _dc_network(it="5: 3", it_source="12-pulse"), None), "ups_rectifiers"
+    )
+    assert both["source"].startswith(
+        "harmonic source 12-pulse and harmonic spectrum from network Load it_load · "
+    )
+
+
+def test_an_unreadable_gap_is_flagged_in_fixed_words(project):
+    out = P.build(project, _dc_network(it="5: -1"), None)
+    gap = next(g for g in out["data_gaps"] if g["key"] == "pq:spectrum:ups_rectifiers")
+    assert gap["unreadable"] is True and "-1" not in gap["why"] and "; " not in gap["why"]
+    ok = next(g for g in out["data_gaps"] if g["key"] == "pq:spectrum:cooling_drives")
+    assert "unreadable" not in ok
+
+
+def test_loads_without_harmonic_columns_keep_the_template(project):
+    n = _network()
+    n.add("Load", ["it_load", "cooling"], bus="site")
+    assert P.build(project, n, None)["fingerprint"] == P.build(project, _network(), None)["fingerprint"]
+
+
+def test_a_spectrum_column_on_other_loads_only_keeps_the_template(project):
+    n = _network()
+    n.add("Load", "offices", bus="site")
+    n.loads["harmonic_spectrum"] = ["5: 3"]
+    out = P.build(project, n, None)
+    assert out["demo_units"] == 2

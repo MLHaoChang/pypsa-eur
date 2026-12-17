@@ -205,7 +205,7 @@ def test_an_unreadable_store_reads_none(project):
         ("a", "b", PR.STALE),
     ],
 )
-def test_state_is_three_valued_and_never_current_without_a_live_fingerprint(
+def test_state_is_four_valued_and_never_current_without_a_live_fingerprint(
     project, stored, live, want
 ):
     rec = PR.build_record(P.checked(project, _network(), None)[0])
@@ -256,6 +256,7 @@ def test_the_default_basis_still_judges_after_a_record(project):
 
 # ── the POST route ───────────────────────────────────────────────────────────
 
+from routers.study_chain import PQ_INPUTS_MOVED, PQ_STORE_UNREADABLE  # noqa: E402
 from tests.test_study_chain_pq_view import _open  # noqa: E402
 
 
@@ -301,30 +302,71 @@ def test_a_network_epoch_that_moved_before_the_write_is_409_and_nothing_stored(
 ):
     _, writes = canned
     _open(monkeypatch)
-    # _quiet_read before and after, run's own read between; the guard sees it move
+    # _quiet_read before and after the check; the guard's own read sees it move
     epochs = iter([0, 0, 0])
     monkeypatch.setattr(study_chain, "_quiet", lambda ctx: next(epochs, 2))
     r = _post(client, api_project)
     assert r.status_code == 409
-    assert r.json()["detail"]["error_kind"] == "pq_inputs_moved"
+    assert r.json()["detail"] == PQ_INPUTS_MOVED
     assert PR.read(writes[0]) == (None, None)
 
 
-def test_a_basis_stored_while_the_check_ran_is_409(
+def test_a_write_in_flight_at_the_guard_is_409(client, api_project, monkeypatch, canned):
+    _, writes = canned
+    _open(monkeypatch)
+    epochs = iter([0, 0])
+    monkeypatch.setattr(study_chain, "_quiet", lambda ctx: next(epochs, None))
+    r = _post(client, api_project)
+    assert r.status_code == 409 and r.json()["detail"]["error_kind"] == "pq_inputs_moved"
+    assert PR.read(writes[0]) == (None, None)
+
+
+def test_an_input_moved_with_no_epoch_change_is_409(
     client, api_project, monkeypatch, canned
 ):
-    _, writes = canned
+    """A REST edit moves no epoch: the guard's recomputed fingerprint catches
+    a spectrum saved, a setting changed or a window regenerated mid-check."""
+    out, writes = canned
+    moved = (dict(out, fingerprint="moved"), "current")
+    calls = iter([(out, "current")])
+    monkeypatch.setattr(P, "checked", lambda d, n, tz: next(calls, moved))
+    _open(monkeypatch)
+    r = _post(client, api_project)
+    assert r.status_code == 409 and r.json()["detail"] == PQ_INPUTS_MOVED
+    assert PR.read(writes[0]) == (None, None)
+
+
+def test_a_check_that_no_longer_runs_at_the_guard_is_409(
+    client, api_project, monkeypatch, canned
+):
+    out, writes = canned
+    calls = iter([(out, "current")])
+
+    def then_refused(d, n, tz):
+        got = next(calls, None)
+        if got is None:
+            raise P.NotADataCentre("gone")
+        return got
+
+    monkeypatch.setattr(P, "checked", then_refused)
+    _open(monkeypatch)
+    r = _post(client, api_project)
+    assert r.status_code == 409 and r.json()["detail"] == PQ_INPUTS_MOVED
+
+
+def test_an_unreadable_store_is_409_in_fixed_words_and_kept(
+    client, api_project, monkeypatch, canned
+):
     _open(monkeypatch)
     real = PR.write
 
-    def basis_moves_first(d, rec, *, guard=None):
-        study_chain.override_criterion(d, "thd", 1.0, "test: moved")
+    def store_breaks_first(d, rec, *, guard=None):
+        project_meta.update_key(d, study_chain.META_KEY, lambda _: {"schema_version": 99})
         return real(d, rec, guard=guard)
 
-    monkeypatch.setattr(PR, "write", basis_moves_first)
+    monkeypatch.setattr(PR, "write", store_breaks_first)
     r = _post(client, api_project)
-    assert r.status_code == 409
-    assert r.json()["detail"]["error_kind"] == "pq_inputs_moved"
+    assert r.status_code == 409 and r.json()["detail"] == PQ_STORE_UNREADABLE
 
 
 def test_a_write_in_flight_is_network_busy_and_nothing_stored(
@@ -373,3 +415,77 @@ def test_another_org_cannot_record(api_project, other_org_client):
     name = api_project("pq_record")
     url = f"/api/projects/{name}/study-chain/power-quality/record"
     assert other_org_client.post(url).status_code == 404
+
+
+# ── survivors of the first mutant run ────────────────────────────────────────
+
+
+def _store(project_dir, value):
+    project_meta.update_key(project_dir, study_chain.META_KEY, lambda _: value)
+
+
+def test_a_check_record_under_a_store_of_another_schema_is_not_read(project):
+    rec = PR.build_record(P.checked(project, _network(), None)[0])
+    _store(project, {"schema_version": 99, "checks": {PR.CHECK: rec}})
+    got = PR.read(project)
+    assert got[0] is None and got[1] and got[1] != PR.SHAPE_PROBLEM
+
+
+def test_checks_that_are_not_an_object_read_as_the_shape_problem(project):
+    _store(project, {"schema_version": R.SCHEMA_VERSION, "records": {}, "checks": []})
+    assert PR.read(project) == (None, PR.SHAPE_PROBLEM)
+
+
+def test_checks_without_this_check_read_as_no_record(project):
+    _store(project, {"schema_version": R.SCHEMA_VERSION, "records": {}, "checks": {}})
+    assert PR.read(project) == (None, None)
+
+
+def test_write_refuses_a_record_of_the_wrong_shape(project):
+    with pytest.raises(PR.CheckRecordError):
+        PR.write(project, {"verdict": "pass"})
+    assert PR.read(project) == (None, None)
+
+
+def test_merge_rows_without_a_check_record_has_no_check_rows():
+    from services.study_chain import data_gaps
+
+    assert not [r for r in data_gaps.merge_rows() if r["key"].startswith(("check:", "unreadable:power"))]
+
+
+def test_a_recorded_spectrum_gap_keeps_its_load_field_in_the_data_gaps(project):
+    from services.study_chain import data_gaps
+
+    _recorded(project, _dc_network())
+    row = next(
+        r for r in data_gaps.project_rows(project)
+        if r["key"] == "check:pq:spectrum:cooling_drives"
+    )
+    assert row["fix"] == {
+        "card": PR.CHECK,
+        "section": "loads",
+        "component": "Load",
+        "entity": "cooling",
+        "field": "harmonic_spectrum",
+    }
+
+
+def test_validate_refuses_a_fix_that_is_not_an_object_of_strings(project):
+    rec = PR.build_record(P.checked(project, _dc_network(), None)[0])
+    bad = dict(rec, assumptions=[dict(rec["assumptions"][0], fix={"entity": 3})])
+    with pytest.raises(PR.CheckRecordError):
+        PR.validate(bad)
+
+
+def test_the_check_runs_again_under_the_metadata_lock_without_deadlock(project):
+    """The route's guard recomputes the check while ``write`` holds the
+    metadata lock: every read it makes is lock-free."""
+    out = P.checked(project, _network(), None)[0]
+    seen = []
+
+    def guard(stored):
+        seen.append(P.checked(project, _network(), None)[0]["fingerprint"])
+
+    PR.write(project, PR.build_record(out), guard=guard)
+    assert seen == [out["fingerprint"]]
+    assert PR.read(project)[0]["inputs"]["check"] == out["fingerprint"]

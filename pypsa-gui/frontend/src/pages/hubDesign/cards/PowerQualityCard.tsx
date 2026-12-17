@@ -11,7 +11,6 @@ import { AlertCircle, CheckCircle2, HelpCircle } from 'lucide-react'
 import {
   powerQualityApi, powerQualityKey, studyAssumptionsKey, type PowerQualityCheck, type PqDataGap, type PqLimitRow,
 } from '../../../api/studyChain'
-import type { FlowTarget } from '../../../api/flow'
 import {
   openDrawerInExpert, openFaultLevelEditor, openFlowTargetInPlace, openPocXr,
 } from '../../../layout/flowNavigation'
@@ -21,9 +20,9 @@ import ResultState, { StatePill } from '../../../components/ResultState'
 import { useUIStore } from '../../../store/uiStore'
 import {
   PQ_CHIP_KEY, PQ_GAPS_FOLD, PQ_HEADLINE, PQ_HINT, PQ_INDICATIVE_CHIP, PQ_MARGIN_KEY, PQ_NOT_OPEN, PQ_READING,
-  PQ_RECORD_ACTION, PQ_RECORD_KEY, PQ_RECORD_NEXT, PQ_RECORD_READ_ONLY, PQ_RECORD_WORDS, PQ_RECORDING,
+  PQ_RECORD_ACTION, PQ_RECORD_NEXT, PQ_RECORD_READ_ONLY, PQ_RECORD_WORDS, PQ_RECORDING,
   PQ_ROW_WORDS, PQ_SHOW_FEWER, PQ_TITLE, PQ_UNAVAILABLE, PQ_VERDICT_WORDS, PQ_WINDOWS_NONE, PQ_WINDOWS_STALE,
-  gapLabel, gapReason, pqGapHome, marginPct, pqFigure, pqGapsSummary, pqIndicativeKey, pqMore, spectrumWords, unitWords,
+  gapLabel, gapReason, pqGapHome, pqRecordKey, marginPct, pqFigure, pqGapsSummary, pqIndicativeKey, pqMore, spectrumWords, unitWords,
   withUnit, worstLine,
 } from '../powerQualityWords'
 
@@ -92,9 +91,8 @@ function openGapHome(g: PqDataGap, expert: boolean) {
   if (home === 'fault_level') openFaultLevelEditor()
   else if (home === 'poc_xr') openPocXr()
   else if (home === 'fix' && g.fix) {
-    const target = g.fix as FlowTarget
-    if (expert) openDrawerInExpert(target)
-    else openFlowTargetInPlace(target)
+    if (expert) openDrawerInExpert(g.fix)
+    else openFlowTargetInPlace(g.fix)
   }
 }
 
@@ -115,7 +113,8 @@ function RecordBar({ d, project }: { d: PowerQualityCheck, project: string }) {
   const { reset } = m
   useEffect(() => { reset() }, [project, reset])
   const state = d.record_state
-  const tone = state === 'current' ? 'pass' : state === 'stale' ? 'fail' : 'open'
+  // Out of date is a state the person can change: muted, never red (review-ux).
+  const tone = state === 'current' ? 'pass' : 'open'
   return (
     <div data-testid="pq-record" data-state={state} className="flex flex-col gap-1">
       <div className="flex flex-wrap items-center gap-2">
@@ -129,7 +128,7 @@ function RecordBar({ d, project }: { d: PowerQualityCheck, project: string }) {
           {m.isPending ? PQ_RECORDING : readOnly ? PQ_RECORD_READ_ONLY : state !== 'current' ? PQ_RECORD_NEXT[state] : ''}
         </span>
       </div>
-      <p data-testid="pq-record-key" className="text-[10.5px] text-muted">{PQ_RECORD_KEY}</p>
+      <p data-testid="pq-record-key" className="text-[10.5px] text-muted">{pqRecordKey(state)}</p>
     </div>
   )
 }

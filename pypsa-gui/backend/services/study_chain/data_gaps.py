@@ -316,9 +316,11 @@ def _record_rows(chain: Mapping | None) -> list[dict]:
 
 def _check_rows(pq_check: tuple | None) -> list[dict]:
     """The gaps the recorded power-quality check carries (DC chain 46c,
-    ``pq_record``), under the load stage for display only. The record is
-    never compared here, so its ``moves_result`` stays unknown and the row
-    reads stale."""
+    ``pq_record``), under the load stage for display only, each with the
+    field that supplies it where the check named one. The record is compared
+    with the live check only by the power-quality card (it needs the open
+    network), so here its ``moves_result`` stays unknown and the row reads
+    stale: over-reporting staleness, never under (GK A P6)."""
     record, problem = pq_check or (None, None)
     if problem:
         return [_unreadable("power-quality check record", "load", problem)]
@@ -332,7 +334,7 @@ def _check_rows(pq_check: tuple | None) -> list[dict]:
             **_moves(None),
             "stale": True,
             "source": a.get("source"),
-            "fix": None,
+            "fix": a.get("fix"),
         }
         for a in (record or {}).get("assumptions", [])
         if a.get("provenance") == _GAP

@@ -72,11 +72,21 @@ def build_record(out: Mapping, *, now=None) -> dict:
                     "provenance": "assumed",
                     "moves_result": True,
                     "source": g["why"],
+                    **({"fix": _fix(g["fix"])} if g.get("fix") else {}),
                 }
                 for g in out["data_gaps"]
             ],
         }
     )
+
+
+def _fix(target: Mapping) -> dict:
+    """A gap's field target in the data-gap rows' ``fix`` shape (``card``,
+    ``section``, ``component``, ``entity``, ``field``)."""
+    return {
+        "card": CHECK,
+        **{k: target.get(k) or "" for k in ("section", "component", "entity", "field")},
+    }
 
 
 def validate(raw: Any) -> dict:
@@ -98,15 +108,21 @@ def validate(raw: Any) -> dict:
         _need(isinstance(a, Mapping), "an assumption must be an object")
         _need(a.get("provenance") in R.PROVENANCES, "an assumption needs a provenance")
         _need(isinstance(a.get("moves_result"), bool), "moves_result must be true or false")
-        assumptions.append(
-            {
-                "key": _text(a.get("key"), "assumption key"),
-                "item": _text(a.get("item"), "assumption item"),
-                "provenance": a["provenance"],
-                "moves_result": a["moves_result"],
-                "source": a.get("source"),
-            }
-        )
+        row = {
+            "key": _text(a.get("key"), "assumption key"),
+            "item": _text(a.get("item"), "assumption item"),
+            "provenance": a["provenance"],
+            "moves_result": a["moves_result"],
+            "source": a.get("source"),
+        }
+        if a.get("fix") is not None:
+            fix = a["fix"]
+            _need(
+                isinstance(fix, Mapping) and all(isinstance(v, str) for v in fix.values()),
+                "an assumption's fix must be an object of strings",
+            )
+            row["fix"] = dict(fix)
+        assumptions.append(row)
     return {
         "verdict": raw["verdict"],
         "recorded_at": _text(raw.get("recorded_at"), "recorded_at"),

@@ -99,7 +99,7 @@ export const GAP_REASONS: Record<string, string> = {
 }
 export const gapKind = (g: PqDataGap) => {
   const kind = g.key.replace(/^pq:/, '').split(':')[0]
-  if (kind === 'spectrum' && g.why.includes('cannot be read')) return 'unreadable'
+  if (g.unreadable) return 'unreadable'
   return kind === 'spectrum' && !g.label.startsWith('Harmonic spectrum') ? 'emission' : kind
 }
 export const gapLabel = (g: PqDataGap) => GAP_LABELS[gapKind(g)] ?? g.label
@@ -126,14 +126,18 @@ export { fmt as pqFigure }
 export const PQ_RECORD_WORDS: Record<PqRecordState, string> = {
   none: 'Not recorded', current: 'Recorded', stale: 'Out of date', unknown: 'Not compared',
 }
-export const PQ_RECORD_KEY =
-  'Not recorded: the check has not been recorded yet · Recorded: the record matches the current inputs · '
-  + 'Out of date: the inputs changed after the check was recorded'
+/** The chip key: what each state word means (review-ux line 53); "Not compared" only while it shows. */
+export function pqRecordKey(state: PqRecordState): string {
+  const words = ['Not recorded: no record of the check yet', 'Recorded: the record matches the current inputs',
+    'Out of date: an input changed after the check was recorded']
+  if (state === 'unknown') words.push('Not compared: the record could not be compared with the current inputs')
+  return words.join(' · ')
+}
 /** The one sentence beside a state that is not Recorded: its cause and the next action that exists (bl). */
 export const PQ_RECORD_NEXT: Record<Exclude<PqRecordState, 'current'>, string> = {
   none: 'Record the check to keep its verdict and missing inputs with the study.',
   stale: 'Out of date: the inputs changed after the check was recorded. Record the check again.',
-  unknown: 'The record cannot be compared with the inputs right now. Open the project to compare it.',
+  unknown: 'The record could not be compared with the current inputs. Record the check again.',
 }
 export const PQ_RECORD_ACTION = 'Record check'
 export const PQ_RECORDING = 'Recording the check…'

@@ -186,6 +186,13 @@ PQ_INPUTS_MOVED = {
     "message": "The project changed while the check ran. Record the check again.",
     "field": None,
 }
+#: The 409 of a study-chain store that cannot be read (fixed words: the
+#: store's own problem text is never sent).
+PQ_STORE_UNREADABLE = {
+    "error_kind": "pq_record_store_unreadable",
+    "message": "The study chain's stored records cannot be read, so the check was not recorded.",
+    "field": None,
+}
 
 
 @router.post("/{name}/study-chain/power-quality/record")
@@ -196,32 +203,37 @@ def record_power_quality(
 ) -> dict:
     """Record the power-quality check (DC chain 46c, ``pq_record``): a check
     record beside the stage records, never a stage. The check runs under the
-    network's write epoch with no lock held; only the record write takes the
-    metadata lock, and it is refused (409 ``pq_inputs_moved``) when the
-    network's epoch or the stored basis moved since the check ran, so a
-    record never pins inputs it did not judge. Answers the view as GET reads
-    it."""
+    network's write epoch with no lock held. Only the record write takes the
+    metadata lock, and under it the check's fingerprint is computed again
+    from every input (network, basis, spec, settings, 06 windows): one that
+    moved, or a network write in flight, is refused (409 ``pq_inputs_moved``),
+    so a record never pins inputs it did not judge. Answers the view as GET
+    reads it. Residual: a REST edit that lands wholly inside the recompute and
+    before its revision bump (``study_chain._quiet``)."""
     from routers.scenario_bundle import _base_row, _write_gate
     from services import harness_locks, project_meta
+    from services.profile_gen.apply import commercial_timezone
     from services.study_chain import pq_record, pq_view
 
     _write_gate(db, _base_row(db, proj), user)
     if harness_locks.refuses(proj.uuid):
         raise HTTPException(409, harness_locks.detail())
     ctx = _pq_ctx(proj)
+    out, windows_state = _pq_read(
+        ctx, lambda n, tz: pq_view.checked(proj.directory, n, tz)
+    )
 
-    def basis_raw(stored):
-        return stored.get(study_chain.BASIS_KEY) if isinstance(stored, dict) else None
-
-    def run(n, tz):
-        stored, _ = project_meta.read_key_checked(proj.directory, study_chain.META_KEY)
+    def guard(_stored):
         epoch = study_chain._quiet(ctx)
-        return epoch, basis_raw(stored), pq_view.checked(proj.directory, n, tz)
-
-    epoch, basis, (out, windows_state) = _pq_read(ctx, run)
-
-    def guard(stored):
-        if epoch is None or study_chain._quiet(ctx) != epoch or basis_raw(stored) != basis:
+        try:
+            again = pq_view.checked(proj.directory, ctx.network, commercial_timezone(ctx))[0]
+        except Exception as exc:  # noqa: BLE001 - any refusal now means the inputs moved
+            raise pq_record.InputsMoved("the check no longer runs") from exc
+        if (
+            epoch is None
+            or study_chain._quiet(ctx) != epoch
+            or again["fingerprint"] != out["fingerprint"]
+        ):
             raise pq_record.InputsMoved("the inputs moved")
 
     try:
@@ -229,7 +241,7 @@ def record_power_quality(
     except pq_record.InputsMoved as exc:
         raise HTTPException(409, PQ_INPUTS_MOVED) from exc
     except study_chain.StudyChainStoreError as exc:
-        raise HTTPException(409, {"message": str(exc)}) from exc
+        raise HTTPException(409, PQ_STORE_UNREADABLE) from exc
     except TimeoutError as exc:
         raise HTTPException(409, project_meta.busy_detail()) from exc
     return pq_view.live(out, windows_state, pq_record.CURRENT)

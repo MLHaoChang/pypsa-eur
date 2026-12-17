@@ -1,3 +1,12 @@
-{"kinds": {
- "pq_inputs_moved": {"surface": "inline", "why": "POST study-chain/power-quality/record when the network or the study basis changed while the check ran; nothing is recorded and the assistant says to record the check again."}
-}}
+{
+ "kinds": {
+  "pq_inputs_moved": {
+   "surface": "inline",
+   "why": "POST study-chain/power-quality/record when an input of the check (the network, the study basis, the load spec or settings, the sub-second windows) changed while it ran; nothing is recorded and the assistant says to record the check again."
+  },
+  "pq_record_store_unreadable": {
+   "surface": "inline",
+   "why": "POST study-chain/power-quality/record when the stored study chain cannot be read; it is never overwritten and nothing is recorded."
+  }
+ }
+}
