@@ -60,6 +60,7 @@ import copy
 import dataclasses
 import json
 import math
+from fractions import Fraction
 from pathlib import Path
 
 import pandas as pd
@@ -112,13 +113,19 @@ LEDGER = (
 #: Replaces LEDGER's first entry when a gas-turbine or combined-cycle genset is in the pack (DC 48).
 LEDGER_GAS = ("campus bundle: a reciprocating genset's governor is DEGOV1, the PSS/E diesel-engine model; a gas "
               "turbine's and a combined-cycle unit's is GGOV1")
+#: The GT:ST split as a ratio for the ledger, from ``CC_ST_SHARE`` (1/3 reads 2:1).
+_CC_RATIO = Fraction(1.0 - CC_ST_SHARE).limit_denominator(100) / Fraction(CC_ST_SHARE).limit_denominator(100)
 #: Added when a combined-cycle genset is in the pack (DC 48; GK A D4).
 LEDGER_CC = ("campus bundle: a combined-cycle unit is two machines at its bus, its gas turbine (GGOV1) and its "
-             "steam turbine <unit>_ST (TGOV1), split 2:1 by rating and dispatch (assumed). The steam turbine has no "
+             f"steam turbine <unit>_ST (TGOV1), split {_CC_RATIO.numerator}:{_CC_RATIO.denominator} by rating and "
+             "dispatch (assumed). The steam turbine has no "
              "droop of its own: it follows the gas turbine through the steam-cycle lag T1 (placeholder) with the gas "
              "turbine's droop and valve limits, and is blocked at its dispatch behind an isochronous gas turbine "
              "(assumed). Its machine is GENSAL with the unit's per-unit values, standing in for a round-rotor "
              "GENROU, for which no generic set exists (assumed). The EMT pack keeps the unit as one machine")
+#: Added with ``LEDGER_CC`` (GK A (57) N4).
+LEDGER_CC_LIMITS = ("campus bundle: a steam turbine's TGOV1 VMAX and VMIN are its gas turbine's GGOV1 limits, which "
+                    "are per unit of the gas turbine's Trate, applied per unit of the steam turbine's MBASE (assumed)")
 #: The steam turbine of combined-cycle unit ``u`` is machine ``u + ST_SUFFIX``.
 ST_SUFFIX = "_ST"
 #: The gas turbine's GGOV1 Trate once its steam turbine is split off.
@@ -446,7 +453,7 @@ def export_campus_bundle(outdir, campus, rows, hour, ledger=(), *, plant=None, m
     assignment.to_csv(out / ASSIGNMENT, index=False)
     own_ledger = (LEDGER_GAS, *LEDGER[1:]) if records.get("GGOV1") else LEDGER
     if any(b.get("prime_mover") == "combined_cycle" for b in campus.island["units"].values()):  # gensets only
-        own_ledger = (*own_ledger, LEDGER_CC)
+        own_ledger = (*own_ledger, LEDGER_CC, LEDGER_CC_LIMITS)
     _readme(out / "README.md", campus, hour, grid_id, records, drafted_df, gfm_df, omitted,
             [*own_ledger, *ledger], assignment)
     manifest = {"case": case, "hour": str(hour), "f_hz": f_hz,

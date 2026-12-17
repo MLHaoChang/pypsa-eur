@@ -1151,7 +1151,13 @@ def test_a_steam_turbine_share_outside_zero_one_is_refused(monkeypatch, share):
 
 
 @pytest.mark.parametrize(
-    "col,value", [("sn_mva", 0.0), ("sn_mva", float("nan")), ("sn_mva", float("inf"))]
+    "col,value",
+    [
+        ("sn_mva", 0.0),
+        ("sn_mva", -1.0),
+        ("sn_mva", float("nan")),
+        ("sn_mva", float("inf")),
+    ],
 )
 def test_a_combined_cycle_unit_without_a_rating_to_split_is_refused(col, value):
     camp = _cc_campus()
@@ -1181,3 +1187,67 @@ def test_the_steam_turbines_genrou_stand_in_is_disclosed(tmp_path):
     )
     assert "no generic set exists (assumed)" in CB.LEDGER_CC and CB.LEDGER_CC in text
     assert "The EMT pack keeps the unit as one machine" in text
+
+
+# --- GK A (57) review N1-N4 ----------------------------------------------------
+
+
+def test_the_split_scales_finite_q_limits_and_q_dispatch():
+    camp = _cc_campus()
+    at = camp.net.sgen["name"] == "GEN1"
+    camp.net.sgen.loc[at, ["q_mvar", "max_q_mvar", "min_q_mvar"]] = [3.0, 6.0, -4.5]
+    sg = CB._split_combined_cycle(camp).net.sgen.set_index("name")
+    assert sg.loc[
+        "GEN1", ["q_mvar", "max_q_mvar", "min_q_mvar"]
+    ].tolist() == pytest.approx([2.0, 4.0, -3.0])
+    assert sg.loc[
+        "GEN1_ST", ["q_mvar", "max_q_mvar", "min_q_mvar"]
+    ].tolist() == pytest.approx([1.0, 2.0, -1.5])
+
+
+def test_a_combined_cycle_campus_through_plant_and_ratings_counts_the_st_once(tmp_path):
+    from gridspine.handoff.test_battery import PackRatings
+
+    plant, ms = _plant_and_model_set()
+    r = PackRatings(90.0, 99.0, "plant nameplate (test)", "a" * 64)
+    camp = build_campus(spec(gen_island=genset() | {"prime_mover": "combined_cycle"}))
+    b = CB.export_campus_bundle(
+        tmp_path / "wired",
+        camp,
+        rows(),
+        "h18",
+        plant=plant,
+        model_set=ms,
+        variant="aggregated",
+        ratings=r,
+    )
+    _, plain = _gas(tmp_path / "plain", prime_mover="combined_cycle")
+    case = b.path.name
+    v35, v35_plain = b.path / "psse_v35", plain.path / "psse_v35"
+    # plant= and ratings= add the plant's records and ratings, never a machine: the RAW and seq are the plain CC's
+    for ext in ("raw", "seq"):
+        assert (v35 / f"{case}.{ext}").read_bytes() == (
+            v35_plain / f"{case}.{ext}"
+        ).read_bytes(), ext
+    dyr = (v35 / f"{case}.dyr").read_text()
+    assert (
+        dyr.count("'TGOV1'") == 1
+        and dyr.count("'GGOV1'") == 1
+        and dyr.count("'GENSAL'") == 2
+    )
+    assert dyr.count("'REPCA1'") == 1
+    man = json.loads((v35 / "manifest.json").read_text())
+    assert {k: man[k] for k in r.as_dict()} == r.as_dict()
+    assert _table(b).equals(_table(plain))
+
+
+def test_the_ledger_derives_the_split_and_states_the_st_limits_basis(tmp_path):
+    assert "split 2:1 by rating and dispatch" in CB.LEDGER_CC
+    assert CB._CC_RATIO == 2
+    _, b = _gas(tmp_path, prime_mover="combined_cycle")
+    text = read(b, "README.md")
+    assert CB.LEDGER_CC_LIMITS in text
+    assert "per unit of the gas turbine's Trate" in CB.LEDGER_CC_LIMITS
+    assert CB.LEDGER_CC_LIMITS.endswith("(assumed)")
+    _, g = _gas(tmp_path / "gt", prime_mover="gas_turbine")
+    assert CB.LEDGER_CC_LIMITS not in read(g, "README.md")
