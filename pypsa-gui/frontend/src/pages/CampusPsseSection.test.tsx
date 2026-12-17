@@ -102,54 +102,62 @@ describe('the PSS/E case section of the grid-code results', () => {
 
 // DC 48: the per-unit model assignment of each case.
 const ROWS = [
-  { unit_id: 'GRID', kind: 'grid', records: 'GENCLS', status: 'modelled', note: 'infinite bus' },
-  { unit_id: 'GT1', kind: 'gas', records: 'GENROU GGOV1 ESST4B IEEEST', status: 'placeholder', note: 'typical or assumed values: GGOV1 3' },
-  { unit_id: 'BESS1', kind: 'battery', records: '', status: 'pending', note: 'REGFM_A1: record pending' },
-  { unit_id: 'SC1', kind: 'compensator', records: '', status: 'missing', note: 'no dynamic record' },
-  { unit_id: 'X1', kind: 'gas', records: '', status: 'someday', note: '' },
+  { unit_id: 'GRID', kind: 'grid', records: 'GENCLS', status: 'modelled', note: 'infinite bus (H = 0) until the islanding trip' },
+  { unit_id: 'GT1', kind: 'genset', records: 'GENROU GGOV1 ESST4B IEEEST', status: 'placeholder', note: 'typical or assumed values: ESST4B 12, GGOV1 31 (see Drafted values)' },
+  { unit_id: 'BESS1', kind: 'bess', records: '', status: 'pending', note: 'REGFM_A1: parameters by name in gfm_models.csv, record pending (no layout)' },
+  { unit_id: 'SC1', kind: 'compensator', records: '', status: 'missing', note: 'a STATCOM: no dynamic model is drafted for it' },
+  { unit_id: 'X1', kind: 'new_kind', records: '', status: 'someday', note: 'something new' },
 ]
 const withRows = (assignment: unknown) => listing({ bundles: [{ name: 'case_p2030_h12', period: 2030, hour: 12, size: 1,
   files: [{ name: 'case.raw', size: 1 }], assignment: assignment as never }] })
 
 describe('the model assignment of a PSS/E case (DC 48)', () => {
-  it('Expert lists every unit with its records and status, an unknown status as written', async () => {
+  it('Expert lists every unit in words, an unknown status or note through one fallback', async () => {
     api.psse.mockResolvedValue(withRows(ROWS))
     renderSection()
     const table = await screen.findByTestId('model-assignment-expert')
-    expect(table.querySelector('summary')!.textContent).toMatch(/5 units · 1 modelled, 1 placeholder, 1 pending, 1 no model, 1 someday/)
-    expect(screen.getByTestId('model-assignment-row-GT1').textContent).toMatch(/GENROU GGOV1 ESST4B IEEEST.*placeholder/)
-    expect(screen.getByTestId('model-assignment-row-BESS1').textContent).toMatch(/—.*pending.*REGFM_A1/)
-    expect(screen.getByTestId('model-assignment-row-X1').textContent).toMatch(/someday/)
+    expect(table.querySelector('summary')!.textContent).toBe(
+      'Model assignment · 5 units: 1 modelled, 1 with assumed values, 1 not written yet, 1 with no model, 1 with an unknown status')
+    expect(screen.getByTestId('model-assignment-row-GRID').textContent).toMatch(/^Grid connectiongridGENCLSModelledThe grid is an infinite source/)
+    expect(screen.getByTestId('model-assignment-row-GT1').textContent).toMatch(/GENROU GGOV1 ESST4B IEEESTAssumed valuesAssumed values in ESST4B \(12\) and GGOV1 \(31\)\. The README lists each one\./)
+    expect(screen.getByTestId('model-assignment-row-BESS1').textContent).toBe('BESS1battery—Not written yetIts REGFM_A1 parameters are in gfm_models.csv. The record waits for a public PSS/E layout.')
+    expect(screen.getByTestId('model-assignment-row-SC1').textContent).toMatch(/No modelNo dynamic model is drafted for a STATCOM\./)
+    expect(screen.getByTestId('model-assignment-row-X1').textContent).toBe('X1new kind—UnknownThe study gave a note this view cannot word yet.')
+    const text = document.body.textContent!
+    for (const raw of ['someday', 'placeholder', 'pending', 'something new', 'infinite bus']) expect(text).not.toContain(raw)
+    expect(screen.getByTestId('model-assignment-key').textContent).toMatch(/Key:.*Modelled.*Assumed values.*Not written yet.*No model.*Unknownthe study gave a status this view cannot word yet/)
     expect(screen.queryByTestId('model-assignment-guided')).toBeNull()
     // the grid's own equivalent is not a campus unit: nothing campus-side is fully sourced
     expect(screen.getByTestId('model-assignment-honest').textContent).toMatch(/No campus unit has a model with every value sourced/)
   })
 
-  it('Guided groups the units by status in plain words', async () => {
+  it('Guided groups the units under the same status words', async () => {
     store.uiMode = 'guided'
-    api.psse.mockResolvedValue(withRows(ROWS))
+    api.psse.mockResolvedValue(withRows([...ROWS, { ...ROWS[1], unit_id: 'GT2' }, { ...ROWS[1], unit_id: 'PV1', kind: 'pv' }]))
     renderSection()
     await screen.findByTestId('model-assignment-guided')
-    expect(screen.getByTestId('model-assignment-group-modelled').textContent).toBe('Modelled, every value sourced: the grid connection')
-    expect(screen.getByTestId('model-assignment-group-placeholder').textContent).toMatch(/^Typical or assumed values.*: GT1$/)
-    expect(screen.getByTestId('model-assignment-group-pending').textContent).toBe('Model named, record not written yet: BESS1')
-    expect(screen.getByTestId('model-assignment-group-missing').textContent).toBe('No dynamic model: SC1')
-    expect(screen.getByTestId('model-assignment-group-someday').textContent).toBe('someday: X1')
+    expect(screen.getByTestId('model-assignment-group-modelled').textContent).toBe('ModelledGrid connection')
+    expect(screen.getByTestId('model-assignment-group-placeholder').textContent).toBe('Assumed valuesGT1, GT2 and PV1')
+    expect(screen.getByTestId('model-assignment-group-pending').textContent).toBe('Not written yetBESS1')
+    expect(screen.getByTestId('model-assignment-group-missing').textContent).toBe('No modelSC1')
+    expect(screen.getByTestId('model-assignment-group-unknown').textContent).toBe('UnknownX1')
+    expect(screen.getByTestId('model-assignment-key')).toBeTruthy()
     expect(screen.queryByTestId('model-assignment-expert')).toBeNull()
     expect(screen.getByTestId('model-assignment-honest')).toBeTruthy()
   })
 
-  it('drops the no-sourced-unit line once a campus unit is modelled', async () => {
-    api.psse.mockResolvedValue(withRows([...ROWS, { unit_id: 'GT2', kind: 'gas', records: 'GENROU', status: 'modelled', note: '' }]))
+  it('drops the no-sourced-unit line once a campus unit is modelled, and a note that repeats the status', async () => {
+    api.psse.mockResolvedValue(withRows([ROWS[0], { unit_id: 'GT2', kind: 'genset', records: 'GENROU', status: 'modelled', note: 'every value sourced' }]))
     renderSection()
     await screen.findByTestId('model-assignment-expert')
     expect(screen.queryByTestId('model-assignment-honest')).toBeNull()
+    expect(screen.getByTestId('model-assignment-row-GT2').textContent).toBe('GT2gensetGENROUModelled—')
   })
 
   it('says a case from an older run has no list, and shows nothing when the field is absent', async () => {
     api.psse.mockResolvedValue(withRows(null))
     renderSection()
-    expect((await screen.findByTestId('model-assignment-none')).textContent).toMatch(/older run/)
+    expect((await screen.findByTestId('model-assignment-none')).textContent).toMatch(/older run\. Run the study again in the Grid study panel/)
     cleanup()
     api.psse.mockResolvedValue(listing())
     renderSection()

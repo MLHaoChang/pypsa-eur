@@ -32,14 +32,19 @@ const q = new URLSearchParams(location.search)
 if (q.get('theme') === 'dark') document.documentElement.dataset.theme = 'dark'
 const ROWS = [
   { unit_id: 'GRID', kind: 'grid', records: 'GENCLS', status: 'modelled', note: 'infinite bus (H = 0) until the islanding trip' },
-  { unit_id: 'GT1', kind: 'gas', records: 'GENROU GGOV1 ESST4B IEEEST', status: 'placeholder', note: 'typical or assumed values: ESST4B 12, GGOV1 31, IEEEST 9 (see Drafted values)' },
-  { unit_id: 'GT2', kind: 'gas', records: 'GENROU GGOV1 ESST4B IEEEST', status: 'placeholder', note: 'typical or assumed values: ESST4B 12, GGOV1 31, IEEEST 9 (see Drafted values)' },
-  { unit_id: 'BESS1', kind: 'battery', records: '', status: 'pending', note: 'REGFM_A1: parameters by name in gfm_models.csv, record pending' },
+  { unit_id: 'GT1', kind: 'genset', records: 'GENROU GGOV1 ESST4B IEEEST', status: 'placeholder', note: 'typical or assumed values: ESST4B 12, GGOV1 31, IEEEST 9 (see Drafted values)' },
+  { unit_id: 'GT2', kind: 'genset', records: 'GENROU GGOV1 ESST4B IEEEST', status: 'placeholder', note: 'typical or assumed values: ESST4B 12, GGOV1 31, IEEEST 9 (see Drafted values)' },
+  { unit_id: 'BESS1', kind: 'bess', records: '', status: 'pending', note: 'REGFM_A1: parameters by name in gfm_models.csv, record pending (no public layout)' },
   { unit_id: 'PV1', kind: 'pv', records: '', status: 'placeholder', note: 'omitted from this .dyr (see Omissions); the PSS/E v35 pack gives it the generic WECC converter set (assumed), not OEM parameters' },
   { unit_id: 'LOAD1', kind: 'load', records: '', status: 'placeholder', note: 'DC load model (constant-power electronic share): no public layout; no record, the load is static in the .raw' },
 ]
+const EVERY = [...ROWS,
+  { unit_id: 'SC1', kind: 'compensator', records: '', status: 'missing', note: 'a STATCOM: no dynamic model is drafted for it' },
+  { unit_id: 'X1', kind: 'genset', records: '', status: 'some_new_status', note: 'a note this view has no words for' },
+]
 const guided = q.get('mode') === 'guided'
-const rows = q.get('state') === 'old' ? null : ROWS
+const state = q.get('state')
+const rows = state === 'older-run' ? null : state === 'every-status' ? EVERY : ROWS
 createRoot(document.getElementById('root')!).render(
   <div className="bg-panel text-text text-[12px]" style={{padding:16,maxWidth:900}} data-testid="harness">
     <div className="flex items-center gap-3"><span>Period 2030, hour 12</span><span className="text-muted">7 files, 41 kB</span></div>
@@ -49,8 +54,8 @@ createRoot(document.getElementById('root')!).render(
   server = await createServer({ configFile: false, root, appType: 'mpa', plugins: [react(), tailwindcss()], server: { host: '127.0.0.1', port: 0 } })
   await server.listen()
   browser = await chromium.launch({ headless: true, args: ['--no-sandbox'] })
-  for (const theme of ['light', 'dark']) for (const [mode, state] of [['expert', 'rows'], ['guided', 'rows'], ['expert', 'old']]) {
-    const page = await browser.newPage({ viewport: { width: 940, height: 300 }, deviceScaleFactor: 2 })
+  for (const theme of ['light', 'dark']) for (const [mode, state] of [['expert', 'today'], ['guided', 'today'], ['expert', 'every-status'], ['guided', 'every-status'], ['expert', 'older-run']]) {
+    const page = await browser.newPage({ viewport: { width: 940, height: 420 }, deviceScaleFactor: 2 })
     page.on('pageerror', e => { pageErrors.push(e.message) })
     await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/${entry}.html?theme=${theme}&mode=${mode}&state=${state}`)
     await page.getByTestId('harness').waitFor()
