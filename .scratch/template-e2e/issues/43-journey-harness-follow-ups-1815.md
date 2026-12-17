@@ -3,7 +3,7 @@
 
 # 43 Journey harness follow-ups from #1815 (G5)
 
-Status: ready-for-agent
+Status: done
 Model: claude-sonnet-5-5
 Review: GK B
 Blocked by: te 30 (workbook re-measure item only)
