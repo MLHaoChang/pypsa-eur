@@ -107,9 +107,16 @@ def _direct(n, pack):
     from services.adequacy.eh_study import _private_copy
 
     cfg = _state.get("solver_config")
-    return jsonable_encoder(eh_readiness(
-        _private_copy(n), pack, budget_solves=DEFAULT_EH_BUDGET_SOLVES,
-        stages=None, voll=getattr(cfg, "voll", None), dtc_attribution=None))
+    return jsonable_encoder(
+        eh_readiness(
+            _private_copy(n),
+            pack,
+            budget_solves=DEFAULT_EH_BUDGET_SOLVES,
+            stages=None,
+            voll=getattr(cfg, "voll", None),
+            dtc_attribution=None,
+        )
+    )
 
 
 def test_the_whole_preview_runs_on_the_networks_limit(preview, install_network):
@@ -119,14 +126,18 @@ def test_the_whole_preview_runs_on_the_networks_limit(preview, install_network):
 
     n = _network(45.0)
     body = preview("route", n)
-    capped = apply_pack_overrides(_PACK_FACTORY["weak_flexible"](),
-                                  {"import_p_nom_mw": 45.0})
+    capped = apply_pack_overrides(
+        _PACK_FACTORY["weak_flexible"](), {"import_p_nom_mw": 45.0}
+    )
     assert body == _direct(n, capped)
     assert body != _direct(n, _PACK_FACTORY["weak_flexible"]())
 
 
-@pytest.mark.parametrize("build", [lambda: _network(45.0), lambda: _no_link(_network())],
-                         ids=["45mw", "no_link"])
+@pytest.mark.parametrize(
+    "build",
+    [lambda: _network(45.0), lambda: _no_link(_network())],
+    ids=["45mw", "no_link"],
+)
 def test_strong_grid_preview_is_unchanged(preview, build):
     # GK A 57 P3: no import cap in the pack, so the whole body is master's.
     from services.adequacy.eh_study_runner import _PACK_FACTORY
