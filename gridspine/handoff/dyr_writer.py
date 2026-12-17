@@ -60,12 +60,13 @@ as the machine and converter records::
     I 'SEXS'   ID  TA/TB TB K TE EMIN EMAX /                            6 CONs
     I 'GENCLS' ID  H D /                                                2 CONs (H = 0: an infinite bus)
 
-A gas-fired campus (DC 48) adds three pinned layouts, from public parser
-tables like the WECC set below::
+A gas-fired campus (DC 48) adds four pinned layouts, from public parser
+tables like the WECC set below (TGOV1 is a combined-cycle unit's steam turbine)::
 
     I 'GGOV1'  ID  Rselect Flag  R Tpelec ... Rup Rdown /               2 ICONs, 33 CONs
     I 'ESST4B' ID  TR KPR KIR ... KC XL THETAP /                        17 CONs
     I 'IEEEST' ID  MODE BUSR  A1 ... A6 T1 ... T6 KS LSMAX LSMIN VCU VCL / 2 ICONs, 17 CONs
+    I 'TGOV1'  ID  R T1 VMAX VMIN T2 T3 Dt /                            7 CONs
 
 The WECC grid-forming records (REGFM_A1, REGFM_B1) are NOT written here:
 their public specification gives the parameters but not the PSS/E ICON/CON
@@ -186,6 +187,8 @@ DYR_CONTROLS = {
         "a1", "a2", "a3", "a4", "a5", "a6", "t1", "t2", "t3", "t4", "t5", "t6", "ks", "lsmax", "lsmin",
         "vcu", "vcl",
     )),
+    # DC 48 (GK A D4): the combined-cycle steam turbine's governor.
+    "TGOV1": ((), ("r", "t1", "vmax", "vmin", "t2", "t3", "dt")),
 }
 
 
@@ -247,6 +250,8 @@ MODEL_PIN = {
     "GGOV1": (2, 33, 33, (_ANDES, _GRIDPACK.format("ggov1.hpp"))),
     "ESST4B": (0, 17, 33, (_ANDES, _GRIDPACK.format("esst4b.hpp"))),
     "IEEEST": (2, 17, 33, (_ANDES, _GRIDPACK.format("ieeest.hpp"))),
+    # DC 48 (GK A D4): andes and GridPACK agree; GridPACK reads every field with atof.
+    "TGOV1": (0, 7, 33, (_ANDES, _GRIDPACK.format("tgov1.hpp"))),
 }
 PIN_NOTE = (
     "dyr ICON/CON counts and order from public parser tables; "

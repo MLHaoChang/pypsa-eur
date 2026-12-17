@@ -40,8 +40,11 @@ REGFM_B1).
 
 A genset's island block may name its models (DC 48): ``prime_mover``
 ``gas_turbine`` or ``combined_cycle`` gives a ``GGOV1`` governor in place of
-DEGOV1 (a combined-cycle unit is its gas turbine only; the steam-cycle lag is
-not modelled), ``exciter: ESST4B`` the static exciter in place of SEXS, and
+DEGOV1. A combined-cycle unit is two machines at its bus (GK A D4): its gas
+turbine (GGOV1) and its steam turbine ``<id>_ST`` (TGOV1), split by
+``unit_params.CC_ST_SHARE``; the steam turbine follows the gas turbine through
+the steam-cycle lag, with no droop of its own (``_steam_governor``). Only such
+a unit changes the .raw. ``exciter: ESST4B`` the static exciter in place of SEXS, and
 ``pss: true`` an ``IEEEST`` stabiliser. Their values come from
 ``unit_params.CONTROL_SETS``, each with its source; the droop and rating are
 the campus's. ``model_assignment.csv`` and the README list every unit as
@@ -57,6 +60,7 @@ import copy
 import dataclasses
 import json
 import math
+from fractions import Fraction
 from pathlib import Path
 
 import pandas as pd
@@ -67,7 +71,8 @@ from gridspine.handoff.dyr_writer import (DYR_CONS, REGFM_PARAMS, REGFM_PARAMS_S
 from gridspine.handoff.raw_writer import write_raw
 from gridspine.schema.contracts import ContractError
 from gridspine.static.campus_flow import apply_hour
-from gridspine.templates.unit_params import _check_physics, control_set, is_placeholder
+from gridspine.templates.unit_params import (CC_ST_SHARE, CC_ST_SHARE_SOURCE, _check_physics, control_set,
+                                             is_placeholder)
 
 TYPICAL = "typical (assumed)"
 #: GENSAL values a campus genset does not state: a medium-speed salient-pole
@@ -108,9 +113,23 @@ LEDGER = (
 #: Replaces LEDGER's first entry when a gas-turbine or combined-cycle genset is in the pack (DC 48).
 LEDGER_GAS = ("campus bundle: a reciprocating genset's governor is DEGOV1, the PSS/E diesel-engine model; a gas "
               "turbine's and a combined-cycle unit's is GGOV1")
+#: The GT:ST split as a ratio for the ledger, from ``CC_ST_SHARE`` (1/3 reads 2:1).
+_CC_RATIO = Fraction(1.0 - CC_ST_SHARE).limit_denominator(100) / Fraction(CC_ST_SHARE).limit_denominator(100)
 #: Added when a combined-cycle genset is in the pack (DC 48; GK A D4).
-LEDGER_CC = ("campus bundle: a combined-cycle unit is its gas turbine only (GGOV1): the steam-cycle lag is not "
-             "modelled")
+LEDGER_CC = ("campus bundle: a combined-cycle unit is two machines at its bus, its gas turbine (GGOV1) and its "
+             f"steam turbine <unit>_ST (TGOV1), split {_CC_RATIO.numerator}:{_CC_RATIO.denominator} by rating and "
+             "dispatch (assumed). The steam turbine has no "
+             "droop of its own: it follows the gas turbine through the steam-cycle lag T1 (placeholder) with the gas "
+             "turbine's droop and valve limits, and is blocked at its dispatch behind an isochronous gas turbine "
+             "(assumed). Its machine is GENSAL with the unit's per-unit values, standing in for a round-rotor "
+             "GENROU, for which no generic set exists (assumed). The EMT pack keeps the unit as one machine")
+#: Added with ``LEDGER_CC`` (GK A (57) N4).
+LEDGER_CC_LIMITS = ("campus bundle: a steam turbine's TGOV1 VMAX and VMIN are its gas turbine's GGOV1 limits, which "
+                    "are per unit of the gas turbine's Trate, applied per unit of the steam turbine's MBASE (assumed)")
+#: The steam turbine of combined-cycle unit ``u`` is machine ``u + ST_SUFFIX``.
+ST_SUFFIX = "_ST"
+#: The gas turbine's GGOV1 Trate once its steam turbine is split off.
+GT_TRATE_SOURCE = "campus P_n (MW) x the gas turbine's share (assumed)"
 #: The DC load model a campus ``load`` unit would need: a composite load with
 #: a constant-power electronic share. Refused by name (``NO_PUBLIC_LAYOUT``);
 #: its electronic-load parameters go by name into ``DC_LOAD_CSV``.
@@ -166,15 +185,23 @@ def _genset_records(campus, uid, block, num, mid, mbase):
     _check_physics(uid, "GENSAL", gensal, True, mbase)
     src = {"h_s": _source(campus, uid, "H_s"), "xd": _source(campus, uid, "xd_sat"),
            "xd_pp": _source(campus, uid, "xd_pp")}
+    steam_of = block.get(_STEAM_OF)
+    if steam_of is not None:  # the CC unit's per-unit values, on the steam turbine's own base
+        src = dict.fromkeys(DYR_CONS["GENSAL"], f"{steam_of}'s, on the steam turbine's base (assumed)")
     drafted = [(uid, "GENSAL", k, gensal[k], src.get(k, TYPICAL)) for k in DYR_CONS["GENSAL"]]
     lines = [f"{num:>6d} 'GENSAL' '{mid:<2s}' " + "".join(f"{gensal[k]:10.5f}" for k in DYR_CONS["GENSAL"]) + " /"]
 
     iso = block.get("governor") == "isochronous"
     droop = 0.0 if iso else float(v["droop_pct"]) / 100.0
-    if block.get("prime_mover", "reciprocating") != "reciprocating":
+    if steam_of is not None:
+        rec, dr = _sourced_record(uid, num, mid, "TGOV1", _steam_governor(campus, uid, steam_of, iso, droop, mbase))
+        lines.append(rec)
+        drafted += dr
+    elif block.get("prime_mover", "reciprocating") != "reciprocating":
+        cc = block.get("prime_mover") == "combined_cycle"
         rec, dr = _sourced_record(uid, num, mid, "GGOV1", {
             "r": (droop, "campus (isochronous)" if iso else _source(campus, uid, "droop_pct")),
-            "trate": (float(campus.units.at[uid, "p_mw"]), "campus P_n (MW)"),
+            "trate": (float(campus.units.at[uid, "p_mw"]), GT_TRATE_SOURCE if cc else "campus P_n (MW)"),
         })
         lines.append(rec)
         drafted += dr
@@ -197,6 +224,88 @@ def _genset_records(campus, uid, block, num, mid, mbase):
             lines.append(rec)
             drafted += dr
     return lines, drafted
+
+
+#: The island-block key of a split-off steam turbine: its combined-cycle unit.
+#: Set only by ``_split_combined_cycle``, never read from campus data.
+_STEAM_OF = "_steam_turbine_of"
+#: The sgen and unit columns that scale with a machine's share of the unit.
+_SPLIT_SGEN = ("p_mw", "q_mvar", "sn_mva", "max_q_mvar", "min_q_mvar")
+_SPLIT_PARAMS = ("p_mw", "s_mva")
+
+
+def _split_combined_cycle(campus):
+    """The hour campus with each combined-cycle genset split in two machines
+    at its bus (GK A D4): the gas turbine keeps its id and ``1 - CC_ST_SHARE``
+    of its rating and dispatch; the steam turbine ``<id>_ST`` takes the rest,
+    appended after every other machine, so no other machine's RAW record or
+    per-bus ID moves (the RAW's ID counter runs in table order). Per-unit and
+    time values are the unit's on each machine's own base, so P, Q, H x MBASE
+    and MBASE / x''d summed over the two are the unit's. A campus without one
+    is returned as it is (the RAW stays master's). A share outside (0, 1), and
+    a unit without a positive rating and MBASE to split, are refused."""
+    blocks = campus.island["units"]
+    cc = [u for u in campus.units.index[campus.units["kind"] == "genset"]
+          if (blocks.get(u) or {}).get("prime_mover") == "combined_cycle"]
+    if not cc:
+        return campus
+    share = CC_ST_SHARE
+    if not (isinstance(share, float) and 0.0 < share < 1.0):  # NaN and inf fail the bounds
+        raise ContractError(f"CC_ST_SHARE = {share!r}: the steam turbine's share must be a number in (0, 1)")
+    net, units, island = copy.deepcopy(campus.net), campus.units.copy(), copy.deepcopy(campus.island)
+    params = campus.params.copy()
+    names = set(units.index) | set(net.sgen["name"]) | set(net.gen["name"])
+    for gt in cc:
+        st = gt + ST_SUFFIX
+        if st in names:
+            raise ContractError(f"combined-cycle {gt}: its steam turbine would be {st!r}, a name the campus "
+                                "already uses; rename that unit")
+        at = net.sgen.index[net.sgen["name"] == gt]
+        if len(at) != 1:
+            raise ContractError(f"combined-cycle {gt}: expected one machine in the network, found {len(at)}")
+        mbase, p_n = float(net.sgen.at[at[0], "sn_mva"]), float(units.at[gt, "p_mw"])
+        if not (math.isfinite(mbase) and mbase > 0 and math.isfinite(p_n) and p_n > 0):
+            raise ContractError(f"combined-cycle {gt}: MBASE {mbase} / P_n {p_n} MW; a positive rating is needed to "
+                                "split it, never a zero-MBASE machine")
+        row = net.sgen.loc[at[0]].copy()
+        row["name"] = st
+        for col in _SPLIT_SGEN:
+            row[col] = row[col] * share
+            net.sgen.at[at[0], col] = net.sgen.at[at[0], col] * (1.0 - share)
+        net.sgen.loc[net.sgen.index.max() + 1] = row  # last: no other machine's ID moves
+        units.loc[st] = units.loc[gt]
+        for col in ("p_mw", "s_mva"):
+            units.at[st, col] = units.at[gt, col] * share
+            units.at[gt, col] = units.at[gt, col] * (1.0 - share)
+        own = params[params["element"] == gt].copy()
+        own["element"] = st
+        scaled = own["param"].isin(_SPLIT_PARAMS)
+        own.loc[scaled, "value"] = own.loc[scaled, "value"] * share
+        own.loc[scaled, "source"] = CC_ST_SHARE_SOURCE
+        mine = (params["element"] == gt) & params["param"].isin(_SPLIT_PARAMS)
+        params.loc[mine, "value"] = params.loc[mine, "value"] * (1.0 - share)
+        params.loc[mine, "source"] = CC_ST_SHARE_SOURCE
+        params = pd.concat([params, own], ignore_index=True)
+        island["units"][st] = {k: v for k, v in island["units"][gt].items() if k != "prime_mover"} | {_STEAM_OF: gt}
+    return dataclasses.replace(campus, net=net, units=units, params=params, island=island)
+
+
+def _steam_governor(campus, uid, gt, iso, droop, mbase):
+    """The steam turbine's TGOV1 fields the gas turbine sets (GK A D4): no
+    droop of its own. Behind a droop gas turbine it takes that droop and the
+    GGOV1 valve limits, so its change is the gas turbine's, scaled by the
+    split and lagged by T1. Behind an isochronous one it is blocked at its
+    dispatch (VMAX = VMIN); R is then inactive and set to ``ISO_DROOP``."""
+    if iso:
+        sgen = campus.net.sgen.set_index("name")
+        pm0 = float(sgen.at[uid, "p_mw"]) * float(sgen.at[uid, "scaling"]) / mbase
+        why = f"blocked at its dispatch behind isochronous {gt} (assumed)"
+        return {"r": (ISO_DROOP, f"inactive while blocked, 1 / {ISO_DROOP} (assumed)"),
+                "vmax": (pm0, why), "vmin": (pm0, why)}
+    ggov1 = control_set("GGOV1")
+    return {"r": (droop, f"{gt}'s GGOV1 droop: the steam turbine follows its gas turbine (assumed)"),
+            "vmax": (ggov1["vmax"][0], f"{gt}'s GGOV1 vmax (assumed)"),
+            "vmin": (ggov1["vmin"][0], f"{gt}'s GGOV1 vmin (assumed)")}
 
 
 def _sourced_record(uid, num, mid, model, campus_values):
@@ -292,7 +401,8 @@ def export_campus_bundle(outdir, campus, rows, hour, ledger=(), *, plant=None, m
     out.mkdir(parents=True, exist_ok=True)
     hour_campus = dataclasses.replace(campus, net=copy.deepcopy(campus.net))
     apply_hour(hour_campus, rows)
-    net = hour_campus.net
+    raw_campus = _split_combined_cycle(hour_campus)  # the EMT pack keeps the unit whole
+    net = raw_campus.net
     f_hz = float(net.f_hz)
     write_raw(net, out / f"{case}.raw", title=f"{campus.name} hour {hour}", f_hz=f_hz)
 
@@ -305,16 +415,16 @@ def export_campus_bundle(outdir, campus, rows, hour, ledger=(), *, plant=None, m
             records["GENCLS"] += 1
             grid_id = (num, mid)
             continue
-        if uid not in campus.units.index:
+        if uid not in raw_campus.units.index:
             omitted.append((uid, "a STATCOM: no dynamic model is drafted for it"))
             continue
-        kind = campus.units.at[uid, "kind"]
-        block = campus.island["units"].get(uid)
+        kind = raw_campus.units.at[uid, "kind"]
+        block = raw_campus.island["units"].get(uid)
         if kind == "genset":
             if block is None:
                 omitted.append((uid, "a genset without island data: no H, droop or excitation to draft from"))
                 continue
-            gl, gd = _genset_records(campus, uid, block, num, mid, mbase)
+            gl, gd = _genset_records(raw_campus, uid, block, num, mid, mbase)
             lines += gl
             drafted += gd
             for ln in gl:
@@ -323,7 +433,7 @@ def export_campus_bundle(outdir, campus, rows, hour, ledger=(), *, plant=None, m
         elif kind == "ups":
             omitted.append((uid, "a UPS: it rides on its battery and feeds no network model"))
         elif block is not None and block.get("control") in ("gfm_droop", "gfm_vsm"):
-            gfm += _gfm_rows(campus, uid, block, num, mid)
+            gfm += _gfm_rows(raw_campus, uid, block, num, mid)
         else:
             omitted.append((uid, "a grid-following converter: REGCA1/REECA1 need the OEM's parameters, none is "
                                  "invented"))
@@ -337,13 +447,13 @@ def export_campus_bundle(outdir, campus, rows, hour, ledger=(), *, plant=None, m
         dc_load.to_csv(out / DC_LOAD_CSV, index=False)
     drafted_df = pd.DataFrame(drafted, columns=["unit", "record", "param", "value", "source"])
     from gridspine.handoff.psse_pack import SUBDIR, write_psse_pack  # noqa: PLC0415 (GC-04 pack, one call)
-    psse = write_psse_pack(out / SUBDIR, hour_campus, case, lines, grid_id, plant=plant,
+    psse = write_psse_pack(out / SUBDIR, raw_campus, case, lines, grid_id, plant=plant,
                            model_set=model_set, variant=variant, ratings=ratings)
-    assignment = model_assignment(campus, net, drafted_df, gfm_df, omitted)
+    assignment = model_assignment(raw_campus, net, drafted_df, gfm_df, omitted)
     assignment.to_csv(out / ASSIGNMENT, index=False)
     own_ledger = (LEDGER_GAS, *LEDGER[1:]) if records.get("GGOV1") else LEDGER
     if any(b.get("prime_mover") == "combined_cycle" for b in campus.island["units"].values()):  # gensets only
-        own_ledger = (*own_ledger, LEDGER_CC)
+        own_ledger = (*own_ledger, LEDGER_CC, LEDGER_CC_LIMITS)
     _readme(out / "README.md", campus, hour, grid_id, records, drafted_df, gfm_df, omitted,
             [*own_ledger, *ledger], assignment)
     manifest = {"case": case, "hour": str(hour), "f_hz": f_hz,
@@ -378,10 +488,13 @@ def model_assignment(campus, net, drafted, gfm, omitted) -> pd.DataFrame:
         own = drafted[drafted["unit"] == uid]
         if len(own):
             unsourced = own[own["source"].map(_placeholder)]["record"].value_counts().sort_index()
+            steam_of = campus.island["units"][uid].get(_STEAM_OF)  # a drafted unit has an island block
             rows.append((uid, kind, " ".join(dict.fromkeys(own["record"])),
                          "placeholder" if len(unsourced) else "modelled",
-                         "typical or assumed values: " + ", ".join(f"{m} {n}" for m, n in unsourced.items())
-                         + " (see Drafted values)" if len(unsourced) else "every value sourced"))
+                         (f"steam turbine of combined-cycle {steam_of}; GENSAL for a round-rotor GENROU (assumed); "
+                          if steam_of else "")
+                         + ("typical or assumed values: " + ", ".join(f"{m} {n}" for m, n in unsourced.items())
+                            + " (see Drafted values)" if len(unsourced) else "every value sourced")))
         elif uid in set(gfm["unit_id"]):
             model = gfm.loc[gfm["unit_id"] == uid, "model"].iloc[0]
             rows.append((uid, kind, "", "pending", f"{model}: parameters by name in gfm_models.csv, record pending "
@@ -451,5 +564,11 @@ def _readme(path, campus, hour, grid_id, records, drafted, gfm, omitted, ledger,
     if records.get("ESST4B"):
         lines += ["", "ESST4B, a static exciter, stands in for the brushless exciter of avr_pmg and avr_shunt "
                       "units (assumed)."]
+    if records.get("TGOV1"):
+        lines += ["", f"A combined-cycle unit has two rows: its gas turbine (GGOV1) under its own id and its steam "
+                      f"turbine (TGOV1), <id>{ST_SUFFIX}, a machine of its own in the .raw at the same bus. The split "
+                      "and the steam turbine's droop and limits are assumed, its lag T1 a placeholder; its GENSAL "
+                      "stands in for a round-rotor GENROU, for which no generic set exists (assumed). The EMT pack "
+                      "keeps the unit as one machine, so its machine count is one lower (see the Ledger)."]
     lines += ["", "## Ledger", ""] + [f"- {entry}" for entry in ledger]
     Path(path).write_text("\n".join(lines) + "\n")

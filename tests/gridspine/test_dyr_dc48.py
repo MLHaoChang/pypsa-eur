@@ -31,6 +31,7 @@ from gridspine.handoff.dyr_writer import (
     check_model,
     format_record,
 )
+from gridspine.ingest.campus import build_campus
 from gridspine.schema.contracts import ContractError
 from gridspine.templates import unit_params as UP
 from tests.gridspine.test_campus_bundle import _plant_and_model_set, bundle, read, rows
@@ -126,6 +127,8 @@ PUBLIC_ORDER = {
             "VCL",
         ),
     ),
+    # andes TGOV1 inputs and GridPACK tgov1.hpp split_line[3..9], all atof: no ICON.
+    "TGOV1": ((), ("R", "T1", "VMAX", "VMIN", "T2", "T3", "Dt")),
 }
 NEW = tuple(PUBLIC_ORDER)
 
@@ -293,7 +296,11 @@ def test_a_gas_turbine_or_combined_cycle_genset_gets_ggov1_with_its_droop_and_ra
 ):
     camp, b = _gas(tmp_path, prime_mover=mover)
     g = _record(b, "GGOV1")
-    assert g["r"] == 0.04 and g["trate"] == float(camp.units.at["GEN1", "p_mw"])
+    gt_share = 2 / 3 if mover == "combined_cycle" else 1.0
+    assert g["r"] == 0.04
+    assert g["trate"] == pytest.approx(
+        float(camp.units.at["GEN1", "p_mw"]) * gt_share, abs=5e-6
+    )
     assert g["kigov"] == 2.0
     assert (g["rselect"], g["fswitch"]) == (
         1,
@@ -307,7 +314,12 @@ def test_a_gas_turbine_or_combined_cycle_genset_gets_ggov1_with_its_droop_and_ra
     d = b.drafted[b.drafted["record"] == "GGOV1"].set_index("param")["source"]
     assert (
         d["r"].startswith("campus")
-        and d["trate"] == "campus P_n (MW)"
+        and d["trate"]
+        == (
+            "campus P_n (MW)"
+            if mover == "gas_turbine"
+            else "campus P_n (MW) x the gas turbine's share (assumed)"
+        )
         and d["kpgov"] == UP.PLACEHOLDER
     )
 
@@ -711,7 +723,11 @@ def test_the_table_and_readme_list_the_same_placeholder_units(tmp_path):
     in_readme = {
         r[0].removeprefix("| ") for r in rows if len(r) == 5 and r[3] == "placeholder"
     }
-    assert in_readme == set(t.index[t["status"] == "placeholder"]) == {"PV1", "GEN1"}
+    assert (
+        in_readme
+        == set(t.index[t["status"] == "placeholder"])
+        == {"PV1", "GEN1", "GEN1_ST"}
+    )
 
 
 def test_placeholder_reads_the_unit_params_tag_and_assumed():
@@ -816,3 +832,422 @@ def test_the_dc_load_sidecar_line_follows_the_load_rows(tmp_path):
             out, camp, "h18", grid_id, b.records, b.drafted, gfm, b.omitted, [], table
         )
         assert (line in out.read_text()) is present
+
+
+# --- the combined-cycle steam turbine (GK A D4) ------------------------------------
+#
+# Golden RAW and SEQ fixtures from master e5904fe2389fea9788ccdfe01837b40977d107c8,
+# where the RAW did not depend on the prime mover: a reciprocating, gas-turbine
+# or combined-cycle genset wrote the same bytes.
+
+#: The reference genset's line in the golden RAW (bus 3, 5 MW of 12.5 MVA in h18).
+_GEN1_RAW = "3,'1 ',     5.000,"
+
+
+def _sections(text, start):
+    """The RAW's lines, and the index of the first line starting with ``start``."""
+    lines = text.splitlines()
+    (i,) = [n for n, ln in enumerate(lines) if ln.startswith(start)]
+    return lines, i
+
+
+@pytest.mark.parametrize("mover", ["reciprocating", "gas_turbine"])
+def test_a_pack_without_a_combined_cycle_unit_keeps_masters_raw_and_seq(
+    tmp_path, mover
+):
+    _, b = _gas(tmp_path, prime_mover=mover)
+    case = b.path.name
+    assert (b.path / f"{case}.raw").read_bytes() == (
+        DATA / "campus_bundle.raw"
+    ).read_bytes()
+    v35 = b.path / "psse_v35"
+    assert (v35 / f"{case}.raw").read_bytes() == (
+        DATA / "campus_bundle_psse_v35.raw"
+    ).read_bytes()
+    assert (v35 / f"{case}.seq").read_bytes() == (
+        DATA / "campus_bundle_psse_v35.seq"
+    ).read_bytes()
+
+
+@pytest.mark.parametrize("raw", ["campus_bundle.raw", "campus_bundle_psse_v35.raw"])
+def test_a_combined_cycle_unit_becomes_a_gas_and_a_steam_machine_at_its_bus(
+    tmp_path, raw
+):
+    _, b = _gas(tmp_path, prime_mover="combined_cycle")
+    case = b.path.name
+    mine = (b.path / ("psse_v35" if "v35" in raw else "") / f"{case}.raw").read_text()
+    gold, i = _sections((DATA / raw).read_text(), _GEN1_RAW)
+    # The GT keeps two thirds of the dispatch and of MBASE; the ST, the next
+    # machine ID at the same bus, the third. Every other line is master's.
+    gt = (
+        gold[i]
+        .replace("     5.000,", "     3.333,")
+        .replace("   12.500,", "    8.333,")
+    )
+    st = (
+        gold[i]
+        .replace("3,'1 ',", "3,'2 ',")
+        .replace("     5.000,", "     1.667,")
+        .replace("   12.500,", "    4.167,")
+    )
+    assert gt != gold[i] and st != gold[i]
+    assert mine.splitlines() == gold[:i] + [gt, st] + gold[i + 1 :]
+
+
+def test_the_split_shares_add_up_and_cite_their_source():
+    assert UP.CC_ST_SHARE == pytest.approx(1 / 3)
+    assert (
+        UP.CC_ST_SHARE_SOURCE.endswith("(assumed)")
+        and "one third" in UP.CC_ST_SHARE_SOURCE
+    )
+
+
+def test_a_combined_cycle_steam_turbine_follows_its_gas_turbine_through_a_lag(tmp_path):
+    camp, b = _gas(tmp_path, prime_mover="combined_cycle")
+    heads = [_parse(ln)[:3] for ln in _dyr(b)]
+    assert [h for h in heads if h[0] == 3] == [
+        (3, "GENSAL", "1"),
+        (3, "GGOV1", "1"),
+        (3, "SEXS", "1"),
+        (3, "GENSAL", "2"),
+        (3, "TGOV1", "2"),
+        (3, "SEXS", "2"),
+    ]
+    g, t = _record(b, "GGOV1"), _record(b, "TGOV1")
+    assert g["trate"] == pytest.approx(10.0 * 2 / 3, abs=5e-6)
+    # No free droop: the ST's R is its GT's, its limits the GT's valve limits.
+    assert (
+        (t["r"], t["vmax"], t["vmin"])
+        == (g["r"], g["vmax"], g["vmin"])
+        == (0.04, 1.0, 0.15)
+    )
+    assert (t["t1"], t["t2"], t["t3"], t["dt"]) == (30.0, 1.0, 1.0, 0.0)
+    d = b.drafted[b.drafted["unit"] == "GEN1_ST"]
+    src = d[d["record"] == "TGOV1"].set_index("param")["source"]
+    assert src["t1"] == UP.PLACEHOLDER
+    assert all(src[k].endswith("(assumed)") for k in ("r", "vmax", "vmin"))
+    gs = d[d["record"] == "GENSAL"].set_index("param")["source"]
+    assert all(s.endswith("(assumed)") for s in gs)
+    gt = b.drafted[(b.drafted["unit"] == "GEN1") & (b.drafted["record"] == "GENSAL")]
+    st = d[d["record"] == "GENSAL"]
+    assert list(st["value"]) == list(gt["value"])  # per unit on each machine's own base
+    assert b.records["TGOV1"] == 1 and b.records["GENSAL"] == 2
+    assert (
+        "GEN1_ST" not in camp.units.index
+    )  # the split is the bundle's, not the campus's
+
+
+def test_an_isochronous_combined_cycle_blocks_its_steam_turbine(tmp_path):
+    _, b = _gas(tmp_path, prime_mover="combined_cycle", governor="isochronous")
+    t = _record(b, "TGOV1")
+    assert t["vmax"] == t["vmin"] == pytest.approx(1.667 / 4.167, abs=1e-3)
+    assert t["r"] == CB.ISO_DROOP
+    src = b.drafted[(b.drafted["unit"] == "GEN1_ST") & (b.drafted["record"] == "TGOV1")]
+    src = src.set_index("param")["source"]
+    assert "blocked" in src["vmax"] and src["vmax"].endswith("(assumed)")
+
+
+def test_the_steam_turbine_has_its_own_assignment_row(tmp_path):
+    _, b = _gas(tmp_path, prime_mover="combined_cycle")
+    t = _table(b)
+    assert list(t.index[t["kind"] == "genset"]) == ["GEN1", "GEN1_ST"]
+    assert (t.at["GEN1_ST", "records"], t.at["GEN1_ST", "status"]) == (
+        "GENSAL TGOV1 SEXS",
+        "placeholder",
+    )
+    assert "steam turbine of combined-cycle GEN1" in t.at["GEN1_ST", "note"]
+    assert "TGOV1 " in t.at["GEN1_ST", "note"]
+    text = read(b, "README.md")
+    assert "| GEN1_ST | genset | GENSAL TGOV1 SEXS | placeholder |" in text
+    assert CB.LEDGER_CC in text and "not modelled" not in CB.LEDGER_CC
+    assert "A combined-cycle unit has two rows" in text
+
+
+def test_the_steam_turbine_line_is_stated_only_with_a_combined_cycle_unit(tmp_path):
+    _, b = _gas(tmp_path, prime_mover="gas_turbine")
+    assert "A combined-cycle unit has two rows" not in read(b, "README.md")
+
+
+def test_a_combined_cycle_unit_leaves_the_emt_pack_as_it_was(tmp_path):
+    _, a = _gas(tmp_path / "a", prime_mover="gas_turbine")
+    _, b = _gas(tmp_path / "b", prime_mover="combined_cycle")
+    files = sorted(
+        p.relative_to(a.path) for p in (a.path / "emt").rglob("*") if p.is_file()
+    )
+    assert files == sorted(
+        p.relative_to(b.path) for p in (b.path / "emt").rglob("*") if p.is_file()
+    )
+    for f in files:
+        assert (a.path / f).read_bytes() == (b.path / f).read_bytes(), f
+
+
+def test_a_steam_turbine_name_already_taken_is_refused():
+    s = spec(gen_island=genset() | {"prime_mover": "combined_cycle"})
+    other = {k: v for k, v in s["campus"]["units"]["GEN1"].items() if k != "island"}
+    s["campus"]["units"]["GEN1_ST"] = other
+    with pytest.raises(
+        ContractError, match="'GEN1_ST', a name the campus already uses"
+    ):
+        CB._split_combined_cycle(build_campus(s))
+
+
+def test_the_steam_turbine_takes_its_units_sequence_values_per_unit(tmp_path):
+    _, b = _gas(tmp_path, prime_mover="combined_cycle")
+    mine = (b.path / "psse_v35" / f"{b.path.name}.seq").read_text().splitlines()
+    gold, i = _sections((DATA / "campus_bundle_psse_v35.seq").read_text(), "3,'1 ',")
+    assert (
+        mine == gold[: i + 1] + [gold[i].replace("3,'1 ',", "3,'2 ',")] + gold[i + 1 :]
+    )
+
+
+def _cc_campus():
+    return build_campus(spec(gen_island=genset() | {"prime_mover": "combined_cycle"}))
+
+
+def test_the_split_scales_rating_and_dispatch_and_nothing_else():
+    camp = _cc_campus()
+    split = CB._split_combined_cycle(camp)
+    u, p = split.units, split.params.set_index(["element", "param"])
+    assert u.loc[
+        ["GEN1", "GEN1_ST"], ["p_mw", "s_mva"]
+    ].values.ravel().tolist() == pytest.approx(
+        [10 * 2 / 3, 12.5 * 2 / 3, 10 / 3, 12.5 / 3]
+    )
+    for el, share in (("GEN1", 2 / 3), ("GEN1_ST", 1 / 3)):
+        assert (
+            p.at[(el, "p_mw"), "value"],
+            p.at[(el, "s_mva"), "value"],
+        ) == pytest.approx((10 * share, 12.5 * share))
+        assert p.at[(el, "s_mva"), "source"] == UP.CC_ST_SHARE_SOURCE
+        assert p.at[(el, "xd_pp"), "value"] == 0.15  # per unit: unchanged
+    head = split.params.iloc[: len(camp.params)]
+    keep = camp.params["element"] != "GEN1"
+    pd.testing.assert_frame_equal(
+        head[keep], camp.params[keep]
+    )  # every other element's rows as they were
+    assert split.island["units"]["GEN1_ST"][CB._STEAM_OF] == "GEN1"
+    assert "prime_mover" not in split.island["units"]["GEN1_ST"]
+    assert list(camp.net.sgen["name"]) == [
+        "BESS1",
+        "PV1",
+        "GEN1",
+    ]  # the input is not touched
+    assert camp.units.at["GEN1", "p_mw"] == 10.0
+
+
+def test_a_campus_without_a_combined_cycle_unit_is_not_split():
+    camp = build_campus(spec())
+    assert CB._split_combined_cycle(camp) is camp
+
+
+def test_a_combined_cycle_unit_missing_from_the_network_is_refused():
+    camp = _cc_campus()
+    camp.net.sgen = camp.net.sgen[camp.net.sgen["name"] != "GEN1"]
+    with pytest.raises(
+        ContractError, match="expected one machine in the network, found 0"
+    ):
+        CB._split_combined_cycle(camp)
+
+
+def test_a_blocked_steam_turbine_holds_its_scaled_dispatch():
+    camp = CB._split_combined_cycle(_cc_campus())
+    camp.net.sgen.loc[camp.net.sgen["name"] == "GEN1_ST", "scaling"] = 0.5
+    f = CB._steam_governor(camp, "GEN1_ST", "GEN1", True, 0.0, 4.0)
+    assert f["vmax"][0] == f["vmin"][0] == pytest.approx(10 / 3 * 0.5 / 4.0)
+
+
+# --- GK A (57) plan conditions C1, C2, C5 --------------------------------------
+
+
+def _pv_after_gen1_on_its_bus(mover):
+    """The reference campus with PV1 moved to GEN1's bus and listed after it."""
+    s = spec(gen_island=genset() | {"prime_mover": mover})
+    units = s["campus"]["units"]
+    pv = units.pop("PV1")
+    units["PV1"] = pv | {"bus": units["GEN1"]["bus"]}
+    return s
+
+
+def _gen_lines(b, v35=False):
+    text = (b.path / ("psse_v35" if v35 else "") / f"{b.path.name}.raw").read_text()
+    lines, i = _sections(text, "0 / END OF FIXED SHUNT DATA")
+    _, j = _sections(text, "0 / END OF GENERATOR DATA")
+    return lines[i + 1 : j]
+
+
+@pytest.mark.parametrize("v35", [False, True])
+def test_no_other_machine_on_the_bus_changes_its_line_or_id(tmp_path, v35):
+    _, a = bundle(tmp_path / "a", _pv_after_gen1_on_its_bus("gas_turbine"))
+    _, b = bundle(tmp_path / "b", _pv_after_gen1_on_its_bus("combined_cycle"))
+    before, after = _gen_lines(a, v35), _gen_lines(b, v35)
+    gt = [n for n, ln in enumerate(before) if ln.startswith("3,'1 ',")]
+    assert len(gt) == 1 and before[gt[0] + 1].startswith(
+        "3,'2 ',"
+    )  # PV1, after GEN1 on bus 3
+    assert len(after) == len(before) + 1
+    for n, ln in enumerate(before):
+        if n != gt[0]:
+            assert after[n] == ln  # PV1 keeps ID 2 and its line
+    assert after[gt[0]] != before[gt[0]] and after[-1].startswith(
+        "3,'3 ',"
+    )  # the ST, last, ID 3
+
+
+def _raw_machine(line):
+    f = [x.strip() for x in line.split(",")]
+    return {"p": float(f[2]), "q": float(f[3]), "mbase": float(f[8])}
+
+
+def test_the_split_conserves_dispatch_inertia_and_fault_infeed(tmp_path):
+    _, a = _gas(tmp_path / "a", prime_mover="gas_turbine")
+    _, b = _gas(tmp_path / "b", prime_mover="combined_cycle")
+    (whole,) = [_raw_machine(ln) for ln in _gen_lines(a) if ln.startswith("3,")]
+    parts = [_raw_machine(ln) for ln in _gen_lines(b) if ln.startswith("3,")]
+    assert len(parts) == 2
+    for k in ("p", "q", "mbase"):
+        assert sum(m[k] for m in parts) == pytest.approx(whole[k], abs=2e-3), k
+    gensal = {
+        (num, mid): dict(zip(DW.DYR_CONS["GENSAL"], map(float, tok)))
+        for num, name, mid, tok in map(_parse, _dyr(b))
+        if name == "GENSAL" and num == 3
+    }
+    (g0,) = [
+        dict(zip(DW.DYR_CONS["GENSAL"], map(float, tok)))
+        for num, name, _, tok in map(_parse, _dyr(a))
+        if name == "GENSAL" and num == 3
+    ]
+    machines = list(zip([gensal[(3, "1")], gensal[(3, "2")]], parts))
+    assert sum(g["h_s"] * m["mbase"] for g, m in machines) == pytest.approx(
+        g0["h_s"] * whole["mbase"], rel=1e-3
+    )
+    assert sum(m["mbase"] / g["xd_pp"] for g, m in machines) == pytest.approx(
+        whole["mbase"] / g0["xd_pp"], rel=1e-3
+    )
+
+
+def test_the_split_conserves_the_sequence_infeed(tmp_path):
+    _, b = _gas(tmp_path, prime_mover="combined_cycle")
+    seq = (b.path / "psse_v35" / f"{b.path.name}.seq").read_text().splitlines()
+    rows = [ln.split(",") for ln in seq if ln.startswith("3,")]
+    assert len(rows) == 2 and rows[0][2:] == rows[1][2:]  # the same per-unit impedances
+    parts = [_raw_machine(ln) for ln in _gen_lines(b) if ln.startswith("3,")]
+    # per unit on each machine's base: the infeed MBASE / Z sums to the unit's
+    assert sum(m["mbase"] for m in parts) == pytest.approx(12.5, abs=2e-3)
+
+
+def test_an_unknown_tgov1_field_is_refused():
+    values = {k: v for k, (v, _) in UP.control_set("TGOV1").items()} | {"pmax": 1.0}
+    with pytest.raises(ContractError, match="pmax"):
+        format_record(3, "2", "TGOV1", values)
+
+
+@pytest.mark.parametrize(
+    "share", [0.0, 1.0, -0.1, 1.5, float("nan"), float("inf"), "0.3", 1]
+)
+def test_a_steam_turbine_share_outside_zero_one_is_refused(monkeypatch, share):
+    monkeypatch.setattr(CB, "CC_ST_SHARE", share)
+    with pytest.raises(ContractError, match="must be a number in \\(0, 1\\)"):
+        CB._split_combined_cycle(_cc_campus())
+
+
+@pytest.mark.parametrize(
+    "col,value",
+    [
+        ("sn_mva", 0.0),
+        ("sn_mva", -1.0),
+        ("sn_mva", float("nan")),
+        ("sn_mva", float("inf")),
+    ],
+)
+def test_a_combined_cycle_unit_without_a_rating_to_split_is_refused(col, value):
+    camp = _cc_campus()
+    camp.net.sgen.loc[camp.net.sgen["name"] == "GEN1", col] = value
+    with pytest.raises(ContractError, match="never a zero-MBASE machine"):
+        CB._split_combined_cycle(camp)
+
+
+@pytest.mark.parametrize("p_n", [0.0, float("nan"), float("inf")])
+def test_a_combined_cycle_unit_without_a_rated_power_is_refused(p_n):
+    camp = _cc_campus()
+    camp.units.at["GEN1", "p_mw"] = p_n
+    with pytest.raises(ContractError, match="never a zero-MBASE machine"):
+        CB._split_combined_cycle(camp)
+
+
+def test_the_steam_turbines_genrou_stand_in_is_disclosed(tmp_path):
+    _, b = _gas(tmp_path, prime_mover="combined_cycle")
+    text = read(b, "README.md")
+    # the model-assignment view words the note by this exact prefix (CampusModelAssignment.noteWords)
+    assert (
+        _table(b)
+        .at["GEN1_ST", "note"]
+        .startswith(
+            "steam turbine of combined-cycle GEN1; GENSAL for a round-rotor GENROU (assumed); typical or assumed values: "
+        )
+    )
+    assert "no generic set exists (assumed)" in CB.LEDGER_CC and CB.LEDGER_CC in text
+    assert "The EMT pack keeps the unit as one machine" in text
+
+
+# --- GK A (57) review N1-N4 ----------------------------------------------------
+
+
+def test_the_split_scales_finite_q_limits_and_q_dispatch():
+    camp = _cc_campus()
+    at = camp.net.sgen["name"] == "GEN1"
+    camp.net.sgen.loc[at, ["q_mvar", "max_q_mvar", "min_q_mvar"]] = [3.0, 6.0, -4.5]
+    sg = CB._split_combined_cycle(camp).net.sgen.set_index("name")
+    assert sg.loc[
+        "GEN1", ["q_mvar", "max_q_mvar", "min_q_mvar"]
+    ].tolist() == pytest.approx([2.0, 4.0, -3.0])
+    assert sg.loc[
+        "GEN1_ST", ["q_mvar", "max_q_mvar", "min_q_mvar"]
+    ].tolist() == pytest.approx([1.0, 2.0, -1.5])
+
+
+def test_a_combined_cycle_campus_through_plant_and_ratings_counts_the_st_once(tmp_path):
+    from gridspine.handoff.test_battery import PackRatings
+
+    plant, ms = _plant_and_model_set()
+    r = PackRatings(90.0, 99.0, "plant nameplate (test)", "a" * 64)
+    camp = build_campus(spec(gen_island=genset() | {"prime_mover": "combined_cycle"}))
+    b = CB.export_campus_bundle(
+        tmp_path / "wired",
+        camp,
+        rows(),
+        "h18",
+        plant=plant,
+        model_set=ms,
+        variant="aggregated",
+        ratings=r,
+    )
+    _, plain = _gas(tmp_path / "plain", prime_mover="combined_cycle")
+    case = b.path.name
+    v35, v35_plain = b.path / "psse_v35", plain.path / "psse_v35"
+    # plant= and ratings= add the plant's records and ratings, never a machine: the RAW and seq are the plain CC's
+    for ext in ("raw", "seq"):
+        assert (v35 / f"{case}.{ext}").read_bytes() == (
+            v35_plain / f"{case}.{ext}"
+        ).read_bytes(), ext
+    dyr = (v35 / f"{case}.dyr").read_text()
+    assert (
+        dyr.count("'TGOV1'") == 1
+        and dyr.count("'GGOV1'") == 1
+        and dyr.count("'GENSAL'") == 2
+    )
+    assert dyr.count("'REPCA1'") == 1
+    man = json.loads((v35 / "manifest.json").read_text())
+    assert {k: man[k] for k in r.as_dict()} == r.as_dict()
+    assert _table(b).equals(_table(plain))
+
+
+def test_the_ledger_derives_the_split_and_states_the_st_limits_basis(tmp_path):
+    assert "split 2:1 by rating and dispatch" in CB.LEDGER_CC
+    assert CB._CC_RATIO == 2
+    _, b = _gas(tmp_path, prime_mover="combined_cycle")
+    text = read(b, "README.md")
+    assert CB.LEDGER_CC_LIMITS in text
+    assert "per unit of the gas turbine's Trate" in CB.LEDGER_CC_LIMITS
+    assert CB.LEDGER_CC_LIMITS.endswith("(assumed)")
+    _, g = _gas(tmp_path / "gt", prime_mover="gas_turbine")
+    assert CB.LEDGER_CC_LIMITS not in read(g, "README.md")

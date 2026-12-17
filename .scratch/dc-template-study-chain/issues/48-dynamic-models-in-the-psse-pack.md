@@ -3,7 +3,7 @@
 
 # 48 Dynamic models in the PSS/E pack
 
-Status: done (#2815, #2818, #2820); the CC steam-turbine lag (D4) remains as a follow-up slice
+Status: done (#2815, #2818, #2820 and the CC steam-turbine slice, GK A D4)
 Model: claude-opus-5-5
 Model tier: opus
 Review: GK A
@@ -70,3 +70,12 @@ GK A (56) PR2 plan GO with R1–R5, 2026-12-17. No renames: what is pinned follo
 - R3 status: a load is `pending`, its note naming CMLDBLU2's refusal and the sidecar; the CSV and README agree.
 - R4 ESST4B line: written only when a genset uses ESST4B (always avr_pmg or avr_shunt), tested both ways.
 - R5 mutants: the R1 set equality, each R2 bound, the only-with-loads guard, the R3 status and the R4 condition, plus mutants.py on campus_bundle.
+
+GK A (57) CC steam-turbine plan GO, 2026-12-17. The ST response is option (a), tied: on each machine's own base, R equals the GT's droop and VMAX/VMIN are GGOV1's. The ST's response is then the share-scaled GT response, lagged by T1 (the IEEE 1994 combined-cycle form). Behind an isochronous GT the ST is blocked at its dispatch. TGOV1 (0 ICON, 7 CON) is pinned from andes and GridPACK, with the order hand-listed in the test.
+
+- C1 machine IDs: the ST goes after every other machine (last in the sgen table), so no other machine's line or per-bus ID moves. A test uses a CC with a later sgen on the same bus.
+- C2 conservation: P and Q dispatch, H·MBASE, MBASE/x''d and the v35 .seq infeed, summed over GT+ST, equal the unit's. Each is pinned by a test.
+- C3: the ST's GENSAL stands in for a round-rotor GENROU, since no generic GENROU set exists. This is stated (assumed) in the ledger, the model_assignment note and the README. No x'q or T'qo is invented.
+- C4: the EMT pack keeps the unit as one machine. This is disclosed in the README and the ledger, and a test checks the EMT pack equals master's.
+- C5 refusals, each tested: an ST name clash, an unknown TGOV1 field, a share outside (0, 1) or non-finite, and a unit with no positive MBASE or P_n to split.
+- C6: mutants.py runs on dyr_writer, unit_params and campus_bundle, with survivors listed in the PR body.
