@@ -156,7 +156,7 @@ def _num(name: str, v) -> float:
     try:
         x = float(v)
     except (TypeError, ValueError):
-        raise BessFourStageError(f"{name}: {v!r} is not a number") from None
+        raise BessFourStageError(f"{name}: {v} is not a number") from None
     if not math.isfinite(x):
         raise BessFourStageError(f"{name}: {x} is not finite")
     if x < 0:
@@ -206,7 +206,7 @@ def _check_reliability(r: StringReliability) -> None:
     _num("string_reliability.mttr_hours", r.mttr_hours)
     if r.source not in RELIABILITY_SOURCES:
         raise BessFourStageError(
-            f"string_reliability.source: {r.source!r} is not one of {', '.join(RELIABILITY_SOURCES)}"
+            f"string_reliability.source: "{r.source}" is not one of {', '.join(RELIABILITY_SOURCES)}"
         )
 
 
