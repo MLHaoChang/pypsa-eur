@@ -14,9 +14,7 @@ u × Σ w over loaded hours.
 from __future__ import annotations
 
 import numpy as np
-import pytest
 
-from services.adequacy import critical_feeders as cf
 from services.adequacy.copt import CoptUnit
 from services.adequacy.mc import MCInputs, PocketSpec, _simulate_blocks, mc_adequacy
 
@@ -69,30 +67,35 @@ def test_the_count_sums_every_batch():
     # cov_target 0 forces batches up to max_draws; each batch's count is the
     # one its own block run gives on that batch's seed.
     inputs = _inputs(pockets=(_pocket(qs=(0.5,)),))
-    res = mc_adequacy(inputs, draws=20, seed=2, cov_target=0.0, max_draws=50,
-                      batch=10)
+    res = mc_adequacy(inputs, draws=20, seed=2, cov_target=0.0, max_draws=50, batch=10)
     assert res["n_samples"] == 50
     seq, want = np.random.SeedSequence(2), {}
     for size in (20, 10, 10, 10):
-        _simulate_blocks(inputs, draws=size, seed=seq.spawn(1)[0],
-                         pocket_drawn=want)
+        _simulate_blocks(inputs, draws=size, seed=seq.spawn(1)[0], pocket_drawn=want)
     assert res["pocket_cut_cells_drawn"] == want
     assert want["it"] > 0
 
 
 def test_a_pocket_needs_every_feeder_out_to_count():
-    res = mc_adequacy(
-        _inputs(pockets=(_pocket(qs=(0.5, 0.0)),)), draws=DRAWS, seed=3
-    )
+    res = mc_adequacy(_inputs(pockets=(_pocket(qs=(0.5, 0.0)),)), draws=DRAWS, seed=3)
     assert res["pocket_cut_cells_drawn"] == {"it": 0}
 
 
 def test_a_result_without_pockets_has_no_new_key():
     # GK A C4: a pocket-free result has exactly master's keys.
     assert sorted(mc_adequacy(_inputs(), draws=DRAWS, seed=4)) == [
-        "by_period", "converged", "eue_ci", "eue_mwh", "event_h",
-        "horizon_years", "lole_ci", "lole_hours", "n_samples",
-        "resolution_floor_h", "time_basis", "warning",
+        "by_period",
+        "converged",
+        "eue_ci",
+        "eue_mwh",
+        "event_h",
+        "horizon_years",
+        "lole_ci",
+        "lole_hours",
+        "n_samples",
+        "resolution_floor_h",
+        "time_basis",
+        "warning",
     ]
 
 
@@ -106,15 +109,15 @@ def test_a_block_function_stand_in_gets_no_sink_and_no_key():
         seen.append(draws)
         return _simulate_blocks(inp, draws=draws, seed=seed)
 
-    res = mc_adequacy(inputs, draws=DRAWS, seed=5, cov_target=1.0,
-                      blocks_fn=stand_in)
+    res = mc_adequacy(inputs, draws=DRAWS, seed=5, cov_target=1.0, blocks_fn=stand_in)
     assert seen and "pocket_cut_cells_drawn" not in res
 
 
 def test_the_draws_are_masters_bit_for_bit():
     # GK A C4: master 53df00f9 gives exactly these on this pocket fixture.
-    res = mc_adequacy(_inputs(pockets=(_pocket(qs=(0.3,)),)), draws=50, seed=5,
-                      cov_target=1.0)
+    res = mc_adequacy(
+        _inputs(pockets=(_pocket(qs=(0.3,)),)), draws=50, seed=5, cov_target=1.0
+    )
     assert res["lole_hours"] == 185.7
     assert list(res["lole_ci"]) == [172.28040298667653, 199.11959701332344]
     assert res["eue_mwh"] == 928.5

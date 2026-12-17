@@ -625,8 +625,13 @@ UNDRAWN_METHOD = "sampled; closed-form bound where no outage was drawn"
 
 
 def bound_undrawn(
-    res: dict, pockets: list[Pocket], rows: list[dict], *, weights: np.ndarray,
-    periods, years: float,
+    res: dict,
+    pockets: list[Pocket],
+    rows: list[dict],
+    *,
+    weights: np.ndarray,
+    periods,
+    years: float,
 ) -> dict:
     """DC COH 29b: ``res`` (an MC result) with each sampled pocket whose
     draws held no outage (``pocket_cut_cells_drawn`` 0) carried at its
@@ -805,13 +810,20 @@ def certification_note(rows: list[dict]) -> str | None:
         if undrawn:
             # DC COH 29b: a [0, 0] there is no outage drawn, not a resolved 0.
             # One figure per pocket (its feeders' rows repeat it), summed.
-            ci = sum({
-                tuple(r.get("buses") or ()): float((r.get("lole_ci_h") or [0, 0])[1])
-                for r in undrawn
-            }.values())
+            ci = sum(
+                {
+                    tuple(r.get("buses") or ()): float(
+                        (r.get("lole_ci_h") or [0, 0])[1]
+                    )
+                    for r in undrawn
+                }.values()
+            )
             names = [str(r["name"]) for r in undrawn]
-            listed = (", ".join(names[:-1]) + " and " + names[-1]
-                      if len(names) > 1 else names[0])
+            listed = (
+                ", ".join(names[:-1]) + " and " + names[-1]
+                if len(names) > 1
+                else names[0]
+            )
             # UX (53): the ledger's precision (0.22 h/yr), names via plainIds.
             parts.append(
                 f"The simulation drew no hour with {listed} out"
@@ -819,8 +831,11 @@ def certification_note(rows: list[dict]) -> str | None:
                 + ", so the upper end of the confidence interval uses "
                 + ("their" if len(names) > 1 else "its")
                 + f" closed-form figure, {ci:.2g} h/yr"
-                + (", which takes each feeder's outages as independent"
-                   if len(names) > 1 else "")
+                + (
+                    ", which takes each feeder's outages as independent"
+                    if len(names) > 1
+                    else ""
+                )
             )
     if by.get(COMPOSED) and sampled:
         parts.append(
