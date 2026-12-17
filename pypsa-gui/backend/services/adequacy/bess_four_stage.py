@@ -558,7 +558,9 @@ def _group(group: str, units: list[Unit], d: Drivers, backup: dict | None) -> di
                     if r.source == "placeholder"
                     else None,
                     "note": SUBSYSTEM_NOTE,
-                    "target_basis": None if d.availability_basis is None else dict(d.availability_basis),
+                    "target_basis": None
+                    if d.availability_basis is None
+                    else dict(d.availability_basis),
                 }
 
     stages = [s1, s2, s3, s4]

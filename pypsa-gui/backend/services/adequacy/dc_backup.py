@@ -1505,7 +1505,9 @@ def project_spec(project_dir, tpl) -> tuple[str, Any, Any]:
     return tid, DataCentreLoadSpec.model_validate(raw), planning
 
 
-def project_bess_sizing(n, island: dict, tid: str, spec, planning, tpl) -> dict[str, Any]:
+def project_bess_sizing(
+    n, island: dict, tid: str, spec, planning, tpl
+) -> dict[str, Any]:
     """``size_bess`` of a saved data-centre project's backup (``project_spec``'s
     ``tid``, ``spec`` and ``planning``) on ``n``: its named critical load, its
     firm genset fleet and the planning horizon (the template's native one when

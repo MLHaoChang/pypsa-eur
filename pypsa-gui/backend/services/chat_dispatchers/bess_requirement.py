@@ -9,13 +9,19 @@ group, led by what makes the run out of date. The forwarded table and the summar
 
 from __future__ import annotations
 
-_NONE_HELD = ("no intent comparison in this server session (the comparison is kept in memory, so a restart "
-              "clears it): no BESS requirement to read. Do NOT report a size of 0; run the design-intent "
-              "comparison to size it.")
+_NONE_HELD = (
+    "no intent comparison in this server session (the comparison is kept in memory, so a restart "
+    "clears it): no BESS requirement to read. Do NOT report a size of 0; run the design-intent "
+    "comparison to size it."
+)
 _RUNNING = "running: the comparison is still running; only the intents it has finished are listed"
-_FAILED = "failed: the comparison stopped ({error}); only the intents it finished are listed"
-_CAVEAT = ("the backup strings' own subsystem availability (a necessary floor), not the site's critical-load "
-           "availability")
+_FAILED = (
+    "failed: the comparison stopped ({error}); only the intents it finished are listed"
+)
+_CAVEAT = (
+    "the backup strings' own subsystem availability (a necessary floor), not the site's critical-load "
+    "availability"
+)
 
 #: Caps on what reaches the model: unit names per group, notes per table, summary lines per intent.
 UNITS_CAP, NOTES_CAP, LINES_CAP = 20, 10, 24
@@ -36,15 +42,23 @@ def _line(q: dict, names: dict[int, str]) -> str:
 
 
 def _availability_line(a: dict) -> str:
-    line = (f"{a['label']}: {a['value_pct']:.4f} % with {a['strings']} strings against a target of "
-            f"{a['target_pct']:.4f} % ({_CAVEAT})")
-    return f"{line}; indicative only: the per-string reliability is a placeholder" if a.get("indicative") else line
+    line = (
+        f"{a['label']}: {a['value_pct']:.4f} % with {a['strings']} strings against a target of "
+        f"{a['target_pct']:.4f} % ({_CAVEAT})"
+    )
+    return (
+        f"{line}; indicative only: the per-string reliability is a placeholder"
+        if a.get("indicative")
+        else line
+    )
 
 
 def _capped(lines: list[str]) -> list[str]:
     if len(lines) <= LINES_CAP:
         return lines
-    return lines[: LINES_CAP - 1] + [f"… {len(lines) - LINES_CAP + 1} more lines in bess_requirement"]
+    return lines[: LINES_CAP - 1] + [
+        f"… {len(lines) - LINES_CAP + 1} more lines in bess_requirement"
+    ]
 
 
 def summary(table: dict | None, lead: list[str] = ()) -> list[str]:
@@ -52,16 +66,23 @@ def summary(table: dict | None, lead: list[str] = ()) -> list[str]:
     the value and the stage that sets it, and the string availability with its subsystem caveat."""
     lines = list(lead)
     if table is None:
-        return lines + ["not built: this intent's sizing loop solved no round, or was aborted or failed"]
+        return lines + [
+            "not built: this intent's sizing loop solved no round, or was aborted or failed"
+        ]
     if "refused" in table:
         return lines + [f"not built: {table['refused']}"]
     from services.adequacy.bess_four_stage import GROUP_LABELS as labels
 
     names = _stage_names()
     for group, g in table["groups"].items():
-        lines += [f"{labels.get(group, group)}: {_line(q, names)}" for q in g["quantities"].values()]
+        lines += [
+            f"{labels.get(group, group)}: {_line(q, names)}"
+            for q in g["quantities"].values()
+        ]
         if g.get("availability"):
-            lines.append(f"{labels.get(group, group)}: {_availability_line(g['availability'])}")
+            lines.append(
+                f"{labels.get(group, group)}: {_availability_line(g['availability'])}"
+            )
     return _capped(lines)
 
 
@@ -104,9 +125,18 @@ def get_bess_requirement(intent: str | None = None) -> dict:
         return _no_data("bess_requirement", _NONE_HELD)
     lead = _lead(out)
     # The run-level lines also stand alone, so a run with no finished intent still says them.
-    return {**out, "summary": lead,
-            "intents": [{**r, "bess_requirement": capped_table(r["bess_requirement"]),
-                         "summary": summary(r["bess_requirement"], lead)} for r in out["intents"]]}
+    return {
+        **out,
+        "summary": lead,
+        "intents": [
+            {
+                **r,
+                "bess_requirement": capped_table(r["bess_requirement"]),
+                "summary": summary(r["bess_requirement"], lead),
+            }
+            for r in out["intents"]
+        ],
+    }
 
 
 DISPATCHERS = {

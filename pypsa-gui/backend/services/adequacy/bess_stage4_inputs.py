@@ -23,7 +23,12 @@ import json
 import pathlib
 
 #: The `SizingInputs` fields this module sets; a request carrying one is refused (as `xr_source` is).
-SERVER_SET = ("backup_sizing", "availability_target", "availability_basis", "bess_input_notes")
+SERVER_SET = (
+    "backup_sizing",
+    "availability_target",
+    "availability_basis",
+    "bess_input_notes",
+)
 
 
 class Stage4InputRefusal(ValueError):
@@ -44,7 +49,10 @@ def _backup_sizing(n, project_dir) -> tuple[dict | None, str | None]:
     except dc_backup.DcBackupError as exc:
         return None, f"stage 4: no backup strings read ({exc})"
     except pydantic.ValidationError as exc:
-        return None, f"stage 4: the project's backup setting cannot be read ({exc.error_count()} invalid fields)"
+        return (
+            None,
+            f"stage 4: the project's backup setting cannot be read ({exc.error_count()} invalid fields)",
+        )
     if spec.backup.mode == "genset":
         return None, None
     try:
@@ -52,7 +60,10 @@ def _backup_sizing(n, project_dir) -> tuple[dict | None, str | None]:
     except (OSError, ValueError):
         island = None
     if not isinstance(island, dict):
-        return None, "stage 4: no backup strings read (the island settings cannot be read)"
+        return (
+            None,
+            "stage 4: no backup strings read (the island settings cannot be read)",
+        )
     try:
         return dc_backup.project_bess_sizing(n, island, tid, spec, planning, tpl), None
     except dc_backup.DcBackupError as exc:
@@ -69,21 +80,40 @@ def _availability_target(project_dir) -> tuple[float | None, dict | None, str | 
     view = study_chain.study_basis(project_dir)
     basis = view.get("basis")
     if basis is None:
-        return None, None, f"stage 4: the study basis cannot be read ({view.get('problem') or 'none stored'})"
+        return (
+            None,
+            None,
+            f"stage 4: the study basis cannot be read ({view.get('problem') or 'none stored'})",
+        )
     crit = (basis.get("criteria") or {}).get("availability") or {}
     lole = crit.get("value")
     if lole is None:
         return None, None, "stage 4: the study basis holds no availability target"
     unit = crit.get("unit")
     if unit != "h/yr":
-        return None, None, (f"stage 4: the study basis gives its availability target in {unit}, not h/yr"
-                            if unit else "stage 4: the study basis gives no unit for its availability target")
+        return (
+            None,
+            None,
+            (
+                f"stage 4: the study basis gives its availability target in {unit}, not h/yr"
+                if unit
+                else "stage 4: the study basis gives no unit for its availability target"
+            ),
+        )
     try:
         target = AV.availability_from_lole(float(lole))
     except (TypeError, ValueError) as exc:
-        return None, None, f"stage 4: the study basis's availability target cannot be read ({exc})"
-    cited = {"criterion": "availability", "label": B.CRITERIA["availability"]["label"], "value": float(lole),
-             "unit": unit}
+        return (
+            None,
+            None,
+            f"stage 4: the study basis's availability target cannot be read ({exc})",
+        )
+    cited = {
+        "criterion": "availability",
+        "label": B.CRITERIA["availability"]["label"],
+        "value": float(lole),
+        "unit": unit,
+    }
     return target, cited, None
 
 
@@ -93,7 +123,9 @@ def stage4_inputs(n, project_dir, inputs: dict) -> dict:
     it). `inputs` is not changed; a request setting a server-set field is refused."""
     given = [k for k in SERVER_SET if k in inputs]
     if given:
-        raise Stage4InputRefusal(f"{', '.join(given)} is not an input: it is read from the project")
+        raise Stage4InputRefusal(
+            f"{', '.join(given)} is not an input: it is read from the project"
+        )
     sizing, backup_note = _backup_sizing(n, project_dir)
     target, cited, target_note = _availability_target(project_dir)
     return {
@@ -117,6 +149,11 @@ def sources_sha256(project_dir) -> str:
     meta = read_marker(project_dir)
     meta = meta if isinstance(meta, dict) else {}
     basis = study_chain.study_basis(project_dir).get("basis") or {}
-    held = {"dc_load": meta.get("dc_load"), "planning": meta.get("planning"),
-            "availability": (basis.get("criteria") or {}).get("availability")}
-    return hashlib.sha256(json.dumps(held, sort_keys=True, default=str).encode()).hexdigest()
+    held = {
+        "dc_load": meta.get("dc_load"),
+        "planning": meta.get("planning"),
+        "availability": (basis.get("criteria") or {}).get("availability"),
+    }
+    return hashlib.sha256(
+        json.dumps(held, sort_keys=True, default=str).encode()
+    ).hexdigest()
