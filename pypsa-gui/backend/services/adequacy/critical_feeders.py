@@ -814,10 +814,13 @@ def certification_note(rows: list[dict]) -> str | None:
                       if len(names) > 1 else names[0])
             # UX (53): the ledger's precision (0.22 h/yr), names via plainIds.
             parts.append(
-                f"The simulation drew no hour with {listed} out together, so "
-                "the upper end of the confidence interval uses their "
-                f"closed-form figure, {ci:.2g} h/yr, which takes each feeder's "
-                "outages as independent"
+                f"The simulation drew no hour with {listed} out"
+                + (" together" if len(names) > 1 else "")
+                + ", so the upper end of the confidence interval uses "
+                + ("their" if len(names) > 1 else "its")
+                + f" closed-form figure, {ci:.2g} h/yr"
+                + (", which takes each feeder's outages as independent"
+                   if len(names) > 1 else "")
             )
     if by.get(COMPOSED) and sampled:
         parts.append(
