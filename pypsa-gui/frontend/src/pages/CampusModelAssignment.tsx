@@ -58,8 +58,10 @@ export function noteWords(note: string): string | null {
   if (pending) return `Its ${pending[1]} parameters are in gfm_models.csv. The record waits for a public PSS/E layout.`
   if (note.startsWith('omitted from this .dyr'))
     return 'Not in this .dyr. The PSS/E v35 pack gives it the generic WECC converter set, with assumed values.'
-  if (note.startsWith('DC load model'))
-    return 'No DC load model has a public PSS/E layout yet, so the load stays static in the .raw.'
+  if (note.startsWith('DC load model')) {
+    const csv = /parameters by name in (\S+\.csv)/.exec(note)
+    return `${csv ? `Its DC load parameters are in ${csv[1]}. ` : ''}No DC load model has a public PSS/E layout yet, so the load stays static in the .raw.`
+  }
   if (note.startsWith('a STATCOM')) return 'No dynamic model is drafted for a STATCOM.'
   if (note.startsWith('a genset without island data')) return 'The island data give it no inertia, droop or excitation to draft from.'
   if (note.startsWith('a UPS')) return 'A UPS rides on its battery and needs no network model.'

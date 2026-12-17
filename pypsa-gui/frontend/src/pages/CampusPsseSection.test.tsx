@@ -106,6 +106,7 @@ const ROWS = [
   { unit_id: 'GT1', kind: 'genset', records: 'GENROU GGOV1 ESST4B IEEEST', status: 'placeholder', note: 'typical or assumed values: ESST4B 12, GGOV1 31 (see Drafted values)' },
   { unit_id: 'BESS1', kind: 'bess', records: '', status: 'pending', note: 'REGFM_A1: parameters by name in gfm_models.csv, record pending (no layout)' },
   { unit_id: 'SC1', kind: 'compensator', records: '', status: 'missing', note: 'a STATCOM: no dynamic model is drafted for it' },
+  { unit_id: 'LOAD1', kind: 'load', records: '', status: 'pending', note: 'DC load model (constant-power electronic share): parameters by name in dc_load_models.csv, record pending (no public layout); the load is static in the .raw' },
   { unit_id: 'X1', kind: 'new_kind', records: '', status: 'someday', note: 'something new' },
 ]
 const withRows = (assignment: unknown) => listing({ bundles: [{ name: 'case_p2030_h12', period: 2030, hour: 12, size: 1,
@@ -117,11 +118,12 @@ describe('the model assignment of a PSS/E case (DC 48)', () => {
     renderSection()
     const table = await screen.findByTestId('model-assignment-expert')
     expect(table.querySelector('summary')!.textContent).toBe(
-      'Model assignment · 5 units: 1 modelled, 1 with assumed values, 1 not written yet, 1 with no model, 1 with an unknown status')
+      'Model assignment · 6 units: 1 modelled, 1 with assumed values, 2 not written yet, 1 with no model, 1 with an unknown status')
     expect(screen.getByTestId('model-assignment-row-GRID').textContent).toMatch(/^Grid connectiongridGENCLSModelledThe grid is an infinite source/)
     expect(screen.getByTestId('model-assignment-row-GT1').textContent).toMatch(/GENROU GGOV1 ESST4B IEEESTAssumed valuesAssumed values in ESST4B \(12\) and GGOV1 \(31\)\. The README lists each one\./)
     expect(screen.getByTestId('model-assignment-row-BESS1').textContent).toBe('BESS1battery—Not written yetIts REGFM_A1 parameters are in gfm_models.csv. The record waits for a public PSS/E layout.')
     expect(screen.getByTestId('model-assignment-row-SC1').textContent).toMatch(/No modelNo dynamic model is drafted for a STATCOM\./)
+    expect(screen.getByTestId('model-assignment-row-LOAD1').textContent).toBe('LOAD1load—Not written yetIts DC load parameters are in dc_load_models.csv. No DC load model has a public PSS/E layout yet, so the load stays static in the .raw.')
     expect(screen.getByTestId('model-assignment-row-X1').textContent).toBe('X1new kind—UnknownThe study gave a note this view cannot word yet.')
     const text = document.body.textContent!
     for (const raw of ['someday', 'placeholder', 'pending', 'something new', 'infinite bus']) expect(text).not.toContain(raw)
@@ -138,7 +140,7 @@ describe('the model assignment of a PSS/E case (DC 48)', () => {
     await screen.findByTestId('model-assignment-guided')
     expect(screen.getByTestId('model-assignment-group-modelled').textContent).toBe('ModelledGrid connection')
     expect(screen.getByTestId('model-assignment-group-placeholder').textContent).toBe('Assumed valuesGT1, GT2 and PV1')
-    expect(screen.getByTestId('model-assignment-group-pending').textContent).toBe('Not written yetBESS1')
+    expect(screen.getByTestId('model-assignment-group-pending').textContent).toBe('Not written yetBESS1 and LOAD1')
     expect(screen.getByTestId('model-assignment-group-missing').textContent).toBe('No modelSC1')
     expect(screen.getByTestId('model-assignment-group-unknown').textContent).toBe('UnknownX1')
     expect(screen.getByTestId('model-assignment-key')).toBeTruthy()

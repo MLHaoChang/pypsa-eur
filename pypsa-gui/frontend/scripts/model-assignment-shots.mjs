@@ -36,7 +36,7 @@ const ROWS = [
   { unit_id: 'GT2', kind: 'genset', records: 'GENROU GGOV1 ESST4B IEEEST', status: 'placeholder', note: 'typical or assumed values: ESST4B 12, GGOV1 31, IEEEST 9 (see Drafted values)' },
   { unit_id: 'BESS1', kind: 'bess', records: '', status: 'pending', note: 'REGFM_A1: parameters by name in gfm_models.csv, record pending (no public layout)' },
   { unit_id: 'PV1', kind: 'pv', records: '', status: 'placeholder', note: 'omitted from this .dyr (see Omissions); the PSS/E v35 pack gives it the generic WECC converter set (assumed), not OEM parameters' },
-  { unit_id: 'LOAD1', kind: 'load', records: '', status: 'placeholder', note: 'DC load model (constant-power electronic share): no public layout; no record, the load is static in the .raw' },
+  { unit_id: 'LOAD1', kind: 'load', records: '', status: 'pending', note: 'DC load model (constant-power electronic share): parameters by name in dc_load_models.csv, record pending (no public layout); the load is static in the .raw' },
 ]
 const EVERY = [...ROWS,
   { unit_id: 'SC1', kind: 'compensator', records: '', status: 'missing', note: 'a STATCOM: no dynamic model is drafted for it' },
