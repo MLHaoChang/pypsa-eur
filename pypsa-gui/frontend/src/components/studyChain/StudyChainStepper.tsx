@@ -7,8 +7,9 @@ import { useQuery } from '@tanstack/react-query'
 import { useInScope } from '../flowScope/useFlowScope'
 import { StatePill, type NonValueState } from '../ResultState'
 import { useUIStore } from '../../store/uiStore'
-import { openSectionInGuided, openStageInputs, openStudyBasis, showResultsTab, STAGE_INPUT_HOME } from '../../layout/flowNavigation'
+import { openPowerQuality, openSectionInGuided, openStageInputs, openStudyBasis, showResultsTab, STAGE_INPUT_HOME } from '../../layout/flowNavigation'
 import { useResultsStatus } from '../../hooks/useResultsStatus'
+import { ISLAND_SOURCE_WORDS } from '../../pages/islandWords'
 import { useHubStudy } from '../../pages/hubDesign/useHubData'
 import { studyHasResults } from '../../pages/hubDesign/flow'
 import { campusApi } from '../../api/campusElectrical'
@@ -122,6 +123,11 @@ export function assumedCounts(rows: AssumptionRow[] | undefined): Record<string,
   return out
 }
 
+/** The chip shows only on a stage that has a record (Done or Out of date). */
+export function showsAssumed(row: StageRow, counts: Record<string, number>): boolean {
+  return (row.status === 'done' || row.status === 'out_of_date') && (counts[row.stage] ?? 0) > 0
+}
+
 function StagePill({ row }: { row: StageRow }) {
   const pill = PILL[row.status]
   if (row.status === 'done') {
@@ -203,14 +209,13 @@ export default function StudyChainStepper() {
                 <span className="w-4 text-right text-muted">{i + 1}</span>
                 <span className="font-medium">{row.label}</span>
                 <StagePill row={row} />
-                {row.stage === next && (
-                  <span data-testid={`stage-${row.stage}-next`}
-                    className="rounded-full border border-border px-2 py-0.5 text-[11px] font-semibold text-link whitespace-nowrap">Next</span>
+                {row.stage === next && !STAGE_INPUT_HOME[row.stage] && (
+                  <span data-testid={`stage-${row.stage}-next`} className="text-[11px] text-muted whitespace-nowrap">Next</span>
                 )}
-                {assumed[row.stage] > 0 && (
-                  <span data-testid={`stage-${row.stage}-assumed`} title="Stands on a value we assumed, not one you gave"
+                {showsAssumed(row, assumed) && (
+                  <span data-testid={`stage-${row.stage}-assumed`}
                     className="rounded-full bg-warn/12 px-2 py-0.5 text-[11px] text-warn whitespace-nowrap">
-                    {assumed[row.stage]} assumed
+                    {ISLAND_SOURCE_WORDS.assumed} · {assumed[row.stage]}
                   </span>
                 )}
               </span>
@@ -225,7 +230,12 @@ export default function StudyChainStepper() {
               {STAGE_INPUT_HOME[row.stage] && (
                 <button type="button" data-testid={`stage-${row.stage}-inputs`}
                   onClick={() => openStageInputs(row.stage)}
-                  className="text-link underline underline-offset-2">{STAGE_INPUT_HOME[row.stage].label} ›</button>
+                  className="text-link underline underline-offset-2">
+                  {row.stage === next ? `Next: ${STAGE_INPUT_HOME[row.stage].label}` : STAGE_INPUT_HOME[row.stage].label} ›</button>
+              )}
+              {row.stage === 'load' && (
+                <button type="button" data-testid="stage-load-pq" onClick={openPowerQuality}
+                  className="text-link underline underline-offset-2">Power quality ›</button>
               )}
               {row.status === 'done' && view && holds(row.stage) === true && (view.tab !== CONTROL_CHAPTER || controlInScope) && (
                 <button type="button" data-testid={`stage-${row.stage}-link`}
@@ -238,6 +248,11 @@ export default function StudyChainStepper() {
           )
         })}
       </ol>
+      {data.stages.some(r => showsAssumed(r, assumed)) && (
+        <p className="mt-1 text-[11px] text-muted" data-testid="study-chain-assumed-key">
+          Assumed: a result of this stage rests on an assumed input.
+        </p>
+      )}
       <p className="mt-1 text-[11px] text-muted" data-testid="study-chain-basis">
         Study basis:{' '}
         <button type="button" onClick={openBasis} className="text-link underline underline-offset-2">

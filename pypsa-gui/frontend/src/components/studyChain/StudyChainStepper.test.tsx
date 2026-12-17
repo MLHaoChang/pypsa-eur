@@ -9,7 +9,7 @@ import { campusApi } from '../../api/campusElectrical'
 import { simulationApi, resultsApi } from '../../api/simulation'
 
 vi.mock('../../layout/flowNavigation', () => ({
-  showResultsTab: vi.fn(), openStudyBasis: vi.fn(), openSectionInGuided: vi.fn(), openStageInputs: vi.fn(),
+  showResultsTab: vi.fn(), openStudyBasis: vi.fn(), openSectionInGuided: vi.fn(), openStageInputs: vi.fn(), openPowerQuality: vi.fn(),
   STAGE_INPUT_HOME: { inputs: { section: 'project', label: 'Project inputs' }, time_base: { section: 'scenarios', label: 'Time base' } },
 }))
 
@@ -206,12 +206,6 @@ describe('StudyChainStepper next, openers and assumed chips (DC 36)', () => {
     expect(nextStage(chain(Object.fromEntries(ORDER.map(([s]) => [s, 'done']))).stages)).toBeNull()
   })
 
-  it('shows Next on one row only', async () => {
-    mount(chain({ inputs: 'done' }))
-    await screen.findByTestId('stage-load-next')
-    expect(screen.getAllByText('Next')).toHaveLength(1)
-  })
-
   it('opens the inputs and the time base through the opener', async () => {
     mount(chain({}))
     fireEvent.click(await screen.findByTestId('stage-time_base-inputs'))
@@ -219,11 +213,36 @@ describe('StudyChainStepper next, openers and assumed chips (DC 36)', () => {
     expect(screen.queryByTestId('stage-ram-inputs')).toBeNull()
   })
 
+  it('shows no chip or key on a stage that has not run', async () => {
+    mount(chain({}), 'guided', true, true, true, [arow('a', 'load', 'assumed')])
+    await screen.findByTestId('stage-load')
+    expect(screen.queryByTestId('stage-load-assumed')).toBeNull()
+    expect(screen.queryByTestId('study-chain-assumed-key')).toBeNull()
+  })
+
+  it('folds Next into the opener where the row has one, else plain text', async () => {
+    mount(chain({ inputs: 'done', load: 'done' }))
+    expect((await screen.findByTestId('stage-time_base-inputs')).textContent).toBe('Next: Time base ›')
+    expect(screen.queryByTestId('stage-time_base-next')).toBeNull()
+    cleanup()
+    mount(chain({ inputs: 'done' }))
+    const n = await screen.findByTestId('stage-load-next')
+    expect(n.tagName).toBe('SPAN')
+    expect(screen.getByTestId('stage-inputs-inputs').textContent).toBe('Project inputs ›')
+  })
+
+  it('opens power quality from the load row', async () => {
+    mount(chain({}))
+    fireEvent.click(await screen.findByTestId('stage-load-pq'))
+    expect(nav.openPowerQuality).toHaveBeenCalled()
+  })
+
   it('counts assumed rows per stage and skips the stale check rows', async () => {
     const rows = [arow('a', 'load', 'assumed'), arow('b', 'load', 'assumed'), arow('check:pq', 'load', 'assumed'), arow('c', 'ram', 'user')]
     expect(assumedCounts(rows)).toEqual({ load: 2 })
-    mount(chain({}), 'guided', true, true, true, rows)
-    expect((await screen.findByTestId('stage-load-assumed')).textContent).toContain('2 assumed')
+    mount(chain({ load: 'done', ram: 'done' }), 'guided', true, true, true, rows)
+    expect((await screen.findByTestId('stage-load-assumed')).textContent).toBe('Assumed · 2')
     expect(screen.queryByTestId('stage-ram-assumed')).toBeNull()
+    expect(screen.getByTestId('study-chain-assumed-key').textContent).toContain('rests on an assumed input')
   })
 })

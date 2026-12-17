@@ -220,6 +220,16 @@ export function openStageInputs(stage: string): void {
   withReturn(null, () => openSectionInExpert(home.section))
 }
 
+/** Power quality at the connection (DC 46): a block of the Load step. Guided shows it under the loads
+ *  card; Expert opens the Campus electrical panel, where its section sits, with the Back pill. */
+export const POWER_QUALITY_TARGET: FlowTarget = {
+  section: 'connection', panel: 'campusElectrical', component: null, entity: null, field: null,
+}
+export function openPowerQuality(): void {
+  if (useUIStore.getState().uiMode === 'expert') openFlowTarget(POWER_QUALITY_TARGET)
+  else openSectionInGuided('loads')
+}
+
 /** Show the Economic assumptions block of Solver Settings (default lifetime,
  *  CO₂ price): the section's panel, on the Dispatch tab, scrolled to the block; in place in
  *  Guided (never flips the mode). */
