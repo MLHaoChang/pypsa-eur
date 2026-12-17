@@ -55,11 +55,11 @@ const PILL: Partial<Record<StageRow['status'], NonValueState>> = {
 /** The one sentence for a stage whose stored record cannot be read (never the backend's clause). */
 export const UNREADABLE_SENTENCE = 'Its stored result could not be read.'
 
-/** The line for a Done stage whose result this project's tab does not hold: the record came with the
- *  copy, the result did not (DC COH 17d, owner decision 17D-COPY-1). `at` is the stage's own run time. */
-export function copiedFromWords(at: string | null | undefined): string {
+/** The line for a Done stage whose result this project's Results tab does not hold (owner decision
+ *  17D-COPY-2: neutral, no claim about why, since nothing marks a project as a copy). `at` is the stage's run time. */
+export function resultElsewhereWords(at: string | null | undefined): string {
   const day = at && /^\d{4}-\d{2}-\d{2}/.test(at) ? at.slice(0, 10) : null
-  return day ? `Ran ${day}, in the project this one was copied from.` : 'Ran in the project this one was copied from.'
+  return `${day ? `Ran ${day}.` : 'Ran earlier.'} Its result is not in this project's Results.`
 }
 
 /** One cause of "out of date" as a clause; `label` names a stage. */
@@ -178,8 +178,8 @@ export default function StudyChainStepper() {
                 <span className="basis-full pl-6 text-[11px] text-muted" data-testid={`stage-${row.stage}-why`}>{note.map(l => <span key={l} className="block">{l}</span>)}</span>
               )}
               {row.status === 'done' && view && holds(row.stage) === false && (
-                <span className="basis-full pl-6 text-[11px] text-muted" data-testid={`stage-${row.stage}-copied`}>
-                  {copiedFromWords(row.record?.ran_at)}
+                <span className="basis-full pl-6 text-[11px] text-muted" data-testid={`stage-${row.stage}-no-result`}>
+                  {resultElsewhereWords(row.record?.ran_at)}
                 </span>
               )}
               {row.status === 'done' && view && holds(row.stage) === true && (view.tab !== CONTROL_CHAPTER || controlInScope) && (

@@ -138,14 +138,14 @@ describe('StudyChainStepper', () => {
     expect(becauseWords('upstream:load:out_of_date', l)).toBe('load is not up to date')
   })
 
-  it('a Done stage whose tab holds no result shows the copied-from line and no link, in both modes', async () => {
+  it('a Done stage whose tab holds no result shows the neutral no-result line and no link, in both modes', async () => {
     for (const mode of ['guided', 'expert'] as const) {
       const c = chain({ ram: 'done', planning: 'done' })
       c.stages.forEach(r => { if (r.status === 'done') r.record = { ran_at: '2026-12-10T09:30:00Z' } })
       mount(c, mode, false)
-      const line = await screen.findByTestId('stage-planning-copied')
-      expect(line.textContent).toBe('Ran 2026-12-10, in the project this one was copied from.')
-      expect(screen.getByTestId('stage-ram-copied')).toBeTruthy()
+      const line = await screen.findByTestId('stage-planning-no-result')
+      expect(line.textContent).toBe("Ran 2026-12-10. Its result is not in this project's Results.")
+      expect(screen.getByTestId('stage-ram-no-result')).toBeTruthy()
       expect(screen.queryByTestId('stage-planning-link')).toBeNull()
       expect(screen.queryByTestId('stage-ram-link')).toBeNull()
       expect(screen.getByTestId('stage-planning').textContent).toContain('Done') // the pill stays
@@ -153,17 +153,26 @@ describe('StudyChainStepper', () => {
     }
   })
 
-  it('a Done stage whose tab holds the result links and shows no copied-from line', async () => {
+  it('a Done stage whose tab holds the result links and shows no no-result line', async () => {
     mount(chain({ ram: 'done', planning: 'done' }), 'guided', true)
     expect(await screen.findByTestId('stage-planning-link')).toBeTruthy()
     expect(await screen.findByTestId('stage-ram-link')).toBeTruthy()
-    expect(screen.queryByTestId('stage-planning-copied')).toBeNull()
+    expect(screen.queryByTestId('stage-planning-no-result')).toBeNull()
   })
 
   it('Guided Dynamics follows the Control chapter data, not the solve', async () => {
     // A solved project whose Control chapter has no island report: no link, the line instead.
     mount(chain({ dynamics: 'done' }), 'guided', true, false)
-    expect(await screen.findByTestId('stage-dynamics-copied')).toBeTruthy()
+    expect(await screen.findByTestId('stage-dynamics-no-result')).toBeTruthy()
     expect(screen.queryByTestId('stage-dynamics-link')).toBeNull()
+  })
+
+  it('the no-result line claims no origin, so a never-copied project reads true too', async () => {
+    const c = chain({ planning: 'done' })
+    c.stages.forEach(r => { if (r.status === 'done') r.record = { ran_at: '2026-12-10T09:30:00Z' } })
+    mount(c, 'expert', false)
+    const text = (await screen.findByTestId('stage-planning-no-result')).textContent ?? ''
+    expect(text).not.toMatch(/copied/i)
+    expect(screen.queryByTestId('stage-planning-link')).toBeNull()
   })
 })

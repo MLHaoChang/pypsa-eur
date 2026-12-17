@@ -25,6 +25,7 @@ On a fork whose chain says Reliability and Capacity planning are Done, their lin
 | ID | Date | Decision |
 |---|---|---|
 | 17D-COPY-1 | 2026-12-16 | Link a Done stage only when this project's tab holds the result; otherwise show a muted line instead of the link: "Ran 2026-12-10, in the project this one was copied from" (the stage's own run date). Stepper only: do not copy results, do not load the parent's run, do not reset the chain on copy. |
+| 17D-COPY-2 | 2026-12-17 | Supersedes the wording of 17D-COPY-1: always show the neutral muted line "Ran <date>. Its result is not in this project's Results." with no link and no "copied from" claim; no backend copy marker (nothing tells the stepper a project is a copy). |
 
 ## Likely files
 
