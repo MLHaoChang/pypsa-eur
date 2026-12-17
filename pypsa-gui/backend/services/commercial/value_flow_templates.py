@@ -1,7 +1,7 @@
 """
 Value-flow templates: the five participant structures of spec §7 (Edge
 Investment Case P3 WP3.2) and the sector templates (site-commercial-ux 04,
-K6: data centre, C&I, IPP).
+K6: data centre, C&I, e-mobility, IPP).
 
 Plan: docs/superpowers/plans/2026-09-29-edge-investment-case-p3.md WP3.2.
 
@@ -545,6 +545,52 @@ def _ipp(commercial: CommercialConfig, site: _Site) -> TemplateResult:
         "asset_owners": _owned(site.assets, me)}), draft_contracts=drafts, notes=notes)
 
 
+_LEASE_CLASSES = ("Generator", "StorageUnit", "Store", "Link")
+
+
+def _e_mobility(commercial: CommercialConfig, site: _Site) -> TemplateResult:
+    """K6-PARTIES-1: the charge-point operator (the site party) owns every
+    site-side asset (chargers, batteries); the site host provides the land and
+    the grid connection, so it pays the connection fees (a `connection`
+    split). K6C-LEASE-1: the host's revenue share is a lease from the host to
+    the operator, a payment only (`contracts._lease`): the operator keeps the
+    assets, their costs and their export. A saved lease to the site is that
+    share; without one the lease is an unpriced draft naming the site's
+    chargers and batteries."""
+    me = commercial.site_party
+    notes = ["host_pays_connection"]
+    drafts: list[dict] = []
+    lease = next((c for c in commercial.contracts if c.type == "lease"
+                  and same_party(c.lessee, me) and not same_party(c.lessor, me)), None)
+    if lease is not None:
+        host, name = lease.lessor, lease.lessor
+        on_site = {a for _c, a in site.assets}
+        off = sorted(set(lease.asset_ids) - on_site)
+        if off:
+            notes.append(f"lease_assets_not_on_site:{lease.id}:" + ",".join(off))
+    else:
+        leased = [a for c, a in site.assets if c in _LEASE_CLASSES
+                  and a not in site.meter_links
+                  and (c != "Generator" or a in site.generators)]
+        if not leased:
+            raise TemplateRefused(
+                "template_needs_site_assets",
+                "No charger or battery sits on the site side of the grid connection, so the "
+                "e-mobility template has nothing for the site host's lease to name. Add a "
+                "site-side charger or battery, then build again.")
+        host, name = _free_party(_named_parties(commercial), "host"), "Site host"
+        cid = _free_id(commercial, "host_lease_draft")
+        drafts.append({"type": "lease", "id": cid, "lessor": host, "lessee": me,
+                       "annual_payment": None, "tenor_years": 10, "asset_ids": leased})
+        notes.append(f"draft_needs:{cid}:annual_payment")
+    return TemplateResult(config=ValueFlowConfig.model_validate({
+        "participants": [_participant(me, me, "site_owner"),
+                         _participant(host, name, "landlord")],
+        "asset_owners": _owned(site.assets, me),
+        "splits": [{"stream": "connection", "shares": {host: 1.0}}]}),
+        draft_contracts=drafts, notes=notes)
+
+
 TEMPLATES: dict[str, Template] = {t.name: t for t in (
     Template("single_owner", "4", _single_owner),
     Template("btm_ppa", "5", _btm_ppa),
@@ -553,6 +599,7 @@ TEMPLATES: dict[str, Template] = {t.name: t for t in (
     Template("energy_hub", "4", _energy_hub),
     Template("data_centre", "1", _data_centre),
     Template("c_and_i", "1", _c_and_i),
+    Template("e_mobility", "1", _e_mobility),
     Template("ipp", "1", _ipp),
 )}
 

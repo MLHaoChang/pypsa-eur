@@ -71,7 +71,7 @@ try {
     process.exit(0)
   }
   console.log('options:', JSON.stringify(await picker.locator('option').allTextContents()))
-  await shot(`k6b-picker-${THEME}.png`, picker)
+  await shot(`${process.env.K6C ? 'k6c' : 'k6b'}-picker-${THEME}.png`, picker)
   const build = async (id, tag) => {
     await picker.getByLabel('Party template').selectOption(id)
     await picker.getByRole('button', { name: 'Build' }).click()
@@ -81,15 +81,19 @@ try {
     console.log(tag, (await dialog.innerText()).replace(/\s+/g, ' ').slice(0, 400))
     return dialog
   }
-  // IPP: the offtaker's PPA price is needed before it is used.
-  const dialog = await build('ipp', 'ipp')
-  await shot(`k6b-ipp-needs-a-price-${THEME}.png`, dialog)
-  await dialog.getByLabel('price (€ per MWh)').fill('65')
+  // IPP: the offtaker's PPA price is needed before it is used. K6C=1: the
+  // e-mobility host's lease (K6c) instead, shot under the k6c- prefix.
+  const [tpl, tag, label, value] = process.env.K6C
+    ? ['e_mobility', 'k6c-e-mobility', 'annual payment (€ per year)', '24000']
+    : ['ipp', 'k6b-ipp', 'price (€ per MWh)', '65']
+  const dialog = await build(tpl, tpl)
+  await shot(`${tag}-needs-a-price-${THEME}.png`, dialog)
+  await dialog.getByLabel(label).fill(value)
   await p.waitForTimeout(300)
   await dialog.getByRole('button', { name: 'Save contracts and use' }).click()
   await dialog.waitFor({ state: 'hidden', timeout: 15000 })
   await p.waitForTimeout(800)
-  await shot(`k6b-ipp-board-${THEME}.png`, designer)
+  await shot(`${tag}-board-${THEME}.png`, designer)
 } catch (e) {
   await p?.screenshot({ path: path.join(OUT, 'debug.png') }).catch(() => {})
   throw e

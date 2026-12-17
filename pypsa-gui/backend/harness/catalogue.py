@@ -3659,7 +3659,7 @@ TOOLS: list[dict[str, Any]] = [
         "define_participants",
         "Set who takes part in the site's money flows and who pays whom: pass "
         "exactly one of `template` (single_owner, btm_ppa, landlord_tenant, "
-        "dso_developer, energy_hub, data_centre, c_and_i, ipp — built from the "
+        "dso_developer, energy_hub, data_centre, c_and_i, e_mobility, ipp — built from the "
         "network and "
         "the contracts), "
         "`config` (a full value-flow config: participants [{id, name, role}] with "
@@ -3680,7 +3680,7 @@ TOOLS: list[dict[str, Any]] = [
         {"template": {"type": "string", "enum": ["single_owner", "btm_ppa",
                                                  "landlord_tenant", "dso_developer",
                                                  "energy_hub", "data_centre", "c_and_i",
-                                                 "ipp"]},
+                                                 "e_mobility", "ipp"]},
          "config": {"type": "object"}, "clear": {"type": "boolean"},
          "replace": {"type": "boolean"}},
         [],

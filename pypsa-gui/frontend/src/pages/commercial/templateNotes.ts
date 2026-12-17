@@ -32,6 +32,8 @@ const NOTE_WORDS: Record<string, (a: string[]) => string> = {
     `Assets the members share stay with the hub: ${list(a[0])}.`,
   it_tenant_pays_bill_pass_through: () =>
     'The IT tenant pays the site the whole energy bill (pass-through power).',
+  host_pays_connection: () =>
+    'The site host provides the grid connection and pays its connection fees.',
   eaas_of_another_party_site_keeps: a =>
     `${a[1]} serves some of the site's assets under contract ${a[0]}, so the site keeps them.`,
   lease_of_another_party_site_keeps: a =>

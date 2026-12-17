@@ -65,6 +65,20 @@
     "c_and_i": "1",
     "ipp": "1"
    }
+  },
+  {
+   "code_sha": "eea963412c5d5bf9",
+   "versions": {
+    "single_owner": "4",
+    "btm_ppa": "5",
+    "landlord_tenant": "4",
+    "dso_developer": "4",
+    "energy_hub": "4",
+    "data_centre": "1",
+    "c_and_i": "1",
+    "e_mobility": "1",
+    "ipp": "1"
+   }
   }
  ]
 }

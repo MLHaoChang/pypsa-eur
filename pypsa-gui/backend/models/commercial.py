@@ -161,7 +161,8 @@ class ValueFlowConfig(BaseModel):
     on `CommercialConfig.value_flows` and validated lazily (plan C8)."""
 
     template: Literal["single_owner", "btm_ppa", "landlord_tenant", "dso_developer",
-                      "energy_hub", "data_centre", "c_and_i", "ipp", "custom"] = "custom"
+                      "energy_hub", "data_centre", "c_and_i", "e_mobility", "ipp",
+                      "custom"] = "custom"
     template_version: str | None = None
     built_digest: str | None = None
     # What the template builder read (WP3.2): the site-side assets, the

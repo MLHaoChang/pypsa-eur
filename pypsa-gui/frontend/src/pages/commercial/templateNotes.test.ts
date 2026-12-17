@@ -7,6 +7,8 @@ describe('template notes', () => {
   it('words each note by its full code, never showing the code', () => {
     expect(templateNote('it_tenant_pays_bill_pass_through'))
       .toBe('The IT tenant pays the site the whole energy bill (pass-through power).')
+    expect(templateNote('host_pays_connection'))
+      .toBe('The site host provides the grid connection and pays its connection fees.')
     expect(templateNote('lease_of_another_party_site_keeps:lease1:Leasing GmbH'))
       .toBe('The site leases some assets from Leasing GmbH (contract lease1), so it keeps them.')
     expect(templateNote('site_keeps_stores_eaas_cannot_name:tank,tank2'))

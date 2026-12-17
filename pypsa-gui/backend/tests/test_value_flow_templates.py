@@ -87,7 +87,7 @@ def _build(name, n, commercial, **kw):
 def test_every_template_of_the_spec_is_registered():
     assert set(T.TEMPLATES) == {"single_owner", "btm_ppa", "landlord_tenant",
                                 "dso_developer", "energy_hub", "data_centre", "c_and_i",
-                                "ipp"}
+                                "e_mobility", "ipp"}
 
 
 def test_a_template_code_change_needs_a_version_bump():
@@ -140,7 +140,7 @@ def test_a_stale_poc_is_noted_not_silent():
 
 
 @pytest.mark.parametrize("name", ["single_owner", "btm_ppa", "landlord_tenant",
-                                  "dso_developer", "data_centre", "c_and_i"])
+                                  "dso_developer", "data_centre", "c_and_i", "e_mobility"])
 def test_every_template_lists_the_v1_contract_parties_as_externals(name):
     """Review #1: a config with contracts (V1: a PPA and a lease) passes the
     value-flows route — each party is a participant or an external, never both."""
@@ -701,6 +701,112 @@ def test_ipp_refuses_to_resell_generation_a_ppa_the_site_does_not_sell_covers():
         "its seller, in Contracts & PPAs, then build again.")
 
 
+def test_e_mobility_operator_owns_the_assets_and_the_host_is_paid_on_a_draft_lease():
+    """K6-PARTIES-1, K6C-LEASE-1: the operator (the site) owns every site-side
+    asset; the host pays the connection fees and is paid its revenue share on
+    an unpriced lease naming the site's chargers and batteries."""
+    commercial = _commercial()
+    r = _build("e_mobility", build_edge_15min(), commercial)
+    assert [(p.id, p.name, p.role) for p in r.config.participants] == [
+        ("site", "site", "site_owner"), ("host", "Site host", "landlord")]
+    assert _owners(r) == {"pv": "site", "bess": "site", "import": "site", "poc_site": "site"}
+    assert [(s.stream, s.shares) for s in r.config.splits] == [("connection", {"host": 1.0})]
+    assert r.config.export_revenue_to == "site_party"
+    assert r.config.connection_fee_payee is None
+    assert r.config.externals == list(T._DEFAULT_EXTERNALS)
+    assert r.draft_contracts == [{
+        "type": "lease", "id": "host_lease_draft", "lessor": "host", "lessee": "site",
+        "annual_payment": None, "tenor_years": 10, "asset_ids": ["pv", "bess", "poc_site"]}]
+    assert commercial.contracts == []
+    assert r.notes == ["host_pays_connection", "draft_needs:host_lease_draft:annual_payment"]
+
+
+def test_e_mobility_host_lease_draft_id_never_collides_with_a_saved_contract():
+    taken = {**LEASE, "id": "host_lease_draft", "lessee": "someone_else"}
+    r = T.build("e_mobility", build_edge_15min(), _commercial(contracts=[taken]))
+    assert [d["id"] for d in r.draft_contracts] == ["host_lease_draft_2"]
+
+
+def test_e_mobility_takes_the_host_from_a_saved_lease_to_the_site():
+    """A rebuild after saving the priced draft drafts no second lease."""
+    lease = {**LEASE, "lessor": "Car park AG", "asset_ids": ["bess", "ghost"]}
+    r = _build("e_mobility", build_edge_15min(), _commercial(contracts=[lease]))
+    assert [(p.id, p.name, p.role) for p in r.config.participants] == [
+        ("site", "site", "site_owner"), ("Car park AG", "Car park AG", "landlord")]
+    assert r.config.splits[0].shares == {"Car park AG": 1.0}
+    assert r.draft_contracts == []
+    assert set(_owners(r).values()) == {"site"}
+    assert r.notes == ["host_pays_connection", "lease_assets_not_on_site:lease1:ghost"]
+    own = {**LEASE, "lessor": "site", "lessee": "site"}       # the site's own lease is no host
+    r = T.build("e_mobility", build_edge_15min(), _commercial(contracts=[own]))
+    assert r.config.participants[1].id == "host" and len(r.draft_contracts) == 1
+
+
+def test_e_mobility_host_id_never_collides_with_a_named_party():
+    r = _build("e_mobility", build_edge_15min(), _commercial(site_party="Host"))
+    assert [p.id for p in r.config.participants] == ["Host", "host_2"]
+    assert r.draft_contracts[0]["lessor"] == "host_2"
+    ppa = {**PPA, "seller": "host"}
+    r = _build("e_mobility", build_edge_15min(), _commercial(contracts=[ppa]))
+    assert [p.id for p in r.config.participants] == ["site", "host_2"]
+    assert r.config.splits[0].shares == {"host_2": 1.0}
+    assert "host" in r.config.externals
+
+
+def test_e_mobility_host_owns_nothing_and_the_meter_links_stay_with_the_site():
+    """GK B (K6c): the host owns nothing, not even the leased assets, and the
+    lease never names a meter link."""
+    r = T.build("e_mobility", build_edge_15min(), _commercial())
+    assert "host" not in _owners(r).values()
+    sides = P.classify_buses(build_edge_15min(), _commercial())
+    assert sides.meter_links and all(_owners(r)[m] == "site" for m in sides.meter_links)
+    assert not set(r.draft_contracts[0]["asset_ids"]) & set(sides.meter_links)
+
+
+def test_e_mobility_lease_names_no_fuel_supply():
+    """A fuel bought for conversion is not a charger: the site owns it, the
+    lease does not name it."""
+    n = build_edge_15min()
+    n.add("Carrier", "gas")
+    n.add("Bus", "gas_site", carrier="gas")
+    n.add("Generator", "gas_supply", bus="gas_site", carrier="gas", p_nom=10.0,
+          marginal_cost=30.0)
+    n.add("Link", "chp", bus0="gas_site", bus1="site", p_nom=5.0, efficiency=0.4)
+    commercial = _commercial()
+    assert ("Generator", "gas_supply") in T._site(n, commercial).assets
+    assert P.is_fuel_supply(n, commercial, "gas_supply")
+    r = T.build("e_mobility", n, commercial)
+    assert "gas_supply" not in r.draft_contracts[0]["asset_ids"]
+    assert "chp" in r.draft_contracts[0]["asset_ids"]
+    assert _owners(r)["gas_supply"] == "site"
+
+
+def test_a_rebuild_keeps_the_host_s_connection_split_unless_a_stored_one_names_it():
+    """GK B (K6b plan) #6: the template's connection split goes through
+    `carry_splits` as the data centre's bill split does."""
+    built = T.build("e_mobility", build_edge_15min(), _commercial()).config
+    split = lambda stream, shares: {"stream": stream, "shares": shares}    # noqa: E731
+    parts = [p.model_dump() for p in built.participants]
+    stored = {"participants": parts, "splits": [split("connection", {"site": 0.5, "host": 0.5})]}
+    out, notes = P.carry_splits(built, stored)
+    assert [(x.stream, x.shares) for x in out.splits] == [
+        ("connection", {"site": 0.5, "host": 0.5})]
+    assert notes == []                                # the stored split won
+    for nothing in (None, {"participants": parts}):
+        out, notes = P.carry_splits(built, nothing)
+        assert [(x.stream, x.shares) for x in out.splits] == [("connection", {"host": 1.0})]
+        assert notes == ["split_from_template:connection"]
+
+
+def test_e_mobility_without_a_charger_or_battery_to_lease_is_refused():
+    """GK B (K6c): never a host that only carries the connection cost."""
+    with pytest.raises(T.TemplateRefused) as e:
+        T.build("e_mobility", build_edge_15min(), _commercial(poc_link="nope"))
+    assert e.value.code == "template_needs_site_assets"
+    assert "_" not in str(e.value) and "; " not in str(e.value)
+    assert "site host's lease" in str(e.value)
+
+
 def test_an_unknown_template_is_refused():
     with pytest.raises(T.TemplateRefused) as exc:
         T.build("co_op", build_edge_15min(), _commercial())
@@ -763,7 +869,7 @@ def test_an_unsaved_draft_is_a_changed_input():
     assert T.template_status(r.config, n, _saved(r, _commercial())) == []
 
 
-@pytest.mark.parametrize("name", ["data_centre", "c_and_i", "ipp"])
+@pytest.mark.parametrize("name", ["data_centre", "c_and_i", "e_mobility", "ipp"])
 def test_a_sector_template_is_edited_stale_and_outdated_as_the_others(name):
     n, commercial = build_edge_15min(), _commercial()
     if name == "ipp":                                  # its draft settles on the export price
@@ -898,6 +1004,7 @@ E2E = {   # case: (template, contracts, hub network, solver patch, drafts expect
     "c_and_i": ("c_and_i", [PPA, LEASE], False, None, 0),
     "c_and_i_drafted": ("c_and_i", [PPA], False, None, 1),
     "ipp_drafted": ("ipp", [LEASE], False, None, 1),
+    "e_mobility_drafted": ("e_mobility", [PPA], False, None, 1),
 }
 
 
@@ -977,6 +1084,49 @@ def test_ipp_settles_its_financial_ppa_once_against_the_export_price(
         net[ln.payee] += ln.amount
     assert net == pytest.approx({"site": -21_373.24, "offtaker": 21_373.24}, abs=0.005)
 
+
+@pytest.mark.live_solve
+def test_e_mobility_host_lease_is_a_payment_only(client, install_network, session_ctx):
+    """K6C-LEASE-1, GK B (K6c): the lease naming the site's assets moves money
+    only. V1, 168 h of 2030 (8760 h); the drafted lease is priced at
+    50 000 EUR/yr (FILL), so the site pays the host 50 000 × 168 / 8760 =
+    958.90. The host also pays the site the whole connection charge (the
+    `connection: {host: 1.0}` split). Every asset's capex, O&M and export, and
+    every energy line, stay with the operator (the site); the host is on no
+    other line, so nothing is counted for both parties."""
+    body, ledger, n = _e2e("e_mobility_drafted", client, install_network, session_ctx)
+    assert float(n.snapshot_weightings.generators.sum()) == 168.0
+    lease = body["draft_contracts"][0]
+    assert (lease["lessor"], lease["lessee"], lease["asset_ids"]) == (
+        "host", "site", ["pv", "bess", "poc_site"])
+    lines = [ln for p in ledger.periods for ln in ledger.periods[p]]
+    paid = [ln for ln in lines if ln.contract_id == "host_lease_draft"]
+    assert [(ln.value_stream, ln.payer, ln.payee, ln.asset) for ln in paid] == [
+        ("lease", "site", "host", None)]
+    assert sum(ln.amount for ln in paid) == pytest.approx(50_000.0 * 168 / 8760)   # 958.90
+    # Ownership and asset value stay with the operator, leased assets included.
+    on_assets = [ln for ln in lines if ln.asset is not None]
+    assert {ln.asset for ln in on_assets} >= {"pv", "bess"}
+    assert {ln.payer for ln in on_assets if ln.value_stream in ("capex", "fom", "vom")} == {"site"}
+    assert all("host" not in (ln.payer, ln.payee) for ln in on_assets)
+    exports = [ln for ln in lines if ln.value_stream == "energy_export"]
+    assert exports and {ln.payee for ln in exports} == {"site"}
+    # The connection: the site pays the DSO; the host pays the site all of it back.
+    fees = [ln for ln in lines if ln.source == "connection"]
+    recharge = [ln for ln in lines if "split:connection" in ln.flags]
+    assert fees and {(ln.payer, ln.payee) for ln in fees} == {("site", "dso")}
+    assert {(ln.payer, ln.payee) for ln in recharge} == {("host", "site")}
+    assert sum(ln.amount for ln in recharge) == pytest.approx(sum(ln.amount for ln in fees))
+    # The host appears on the lease and the connection recharge, nowhere else.
+    host = [ln for ln in lines if "host" in (ln.payer, ln.payee)]
+    assert len(host) == len(paid) + len(recharge)
+    net = {"site": 0.0, "host": 0.0}
+    for ln in host:
+        net[ln.payer] -= ln.amount
+        net[ln.payee] += ln.amount
+    fee = sum(ln.amount for ln in fees)
+    rent = 50_000.0 * 168 / 8760
+    assert net == pytest.approx({"site": fee - rent, "host": rent - fee}, abs=0.005)
 
 def test_every_chat_surface_names_the_registered_templates():
     """GK B (99) ruling 7: a new template is offered wherever chat lists them."""
