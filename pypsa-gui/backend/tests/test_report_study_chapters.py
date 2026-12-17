@@ -87,3 +87,48 @@ def test_the_report_cells_match_the_route(client, api_project, project_storage_d
     rows = _evidence(served).tables[C.STUDY_METHOD].rows
     words = {"done": "Done", "skipped": "Skipped", "not_run": "Not run yet", "out_of_date": "Out of date"}
     assert [(r[0], r[1]) for r in rows] == [(s["label"], words[s["status"]]) for s in served["stages"]]
+
+
+def _canon(v):
+    return json.dumps(v, sort_keys=True, separators=(",", ":"))
+
+
+def test_the_chapter_rows_equal_chain_states_on_a_stale_and_a_failed_stage(tmp_path):
+    (tmp_path / "eh_template.json").write_text(json.dumps({"ledger": [{"item": "PUE", "value": 1.3}]}))
+    study_chain.record_stage(tmp_path, "inputs", ledger_keys=["item:PUE"])
+    study_chain.record_stage(tmp_path, "load", network_fingerprint="fp")
+    study_chain.mark_attempt(tmp_path, "time_base", "failed", reason="no data")
+    (tmp_path / "eh_template.json").write_text(json.dumps({"ledger": [{"item": "PUE", "value": 1.5}]}))
+    chain = study_chain.chain_state(tmp_path)
+    assert {"out_of_date", "failed"} <= {s["status"] for s in chain["stages"]}
+    shown = C.study_stages_payload(chain)["stages"]
+    assert _canon([(s["stage"], s["label"], s["status"], s["freshness"]) for s in shown]) == \
+        _canon([(s["stage"], s["label"], s["status"], s["freshness"]) for s in chain["stages"]])
+    assert _canon([s["note"] for s in shown]) == _canon([C._stage_note(r, {x["stage"]: x["label"] for x in chain["stages"]})
+                                                         for r in chain["stages"]])
+
+
+def test_an_unreadable_stored_chain_reads_not_available_never_done(tmp_path):
+    (tmp_path / "eh_template.json").write_text(json.dumps({"ledger": []}))
+    (tmp_path / "metadata.json").write_text("{not json")
+    chain = study_chain.chain_state(tmp_path)
+    rows = _evidence(chain).tables[C.STUDY_METHOD].rows
+    assert {r[1] for r in rows} == {"Not available for this run"}
+    assert "Done" not in {r[1] for r in _evidence(chain).tables[C.STUDY_LIMITATIONS].rows[0]}
+
+
+def test_assumed_rows_print_only_what_the_record_stored_not_the_file_at_report_time(tmp_path):
+    (tmp_path / "eh_template.json").write_text(json.dumps({"ledger": [{"item": "PUE", "value": 1.3}]}))
+    study_chain.record_stage(tmp_path, "inputs", assumptions=[
+        {"item": "PUE", "provenance": "assumed", "moves_result": False, "value": 1.3}])
+    (tmp_path / "eh_template.json").write_text(json.dumps({"ledger": [{"item": "PUE", "value": 9.9}]}))
+    rows = _evidence(study_chain.chain_state(tmp_path)).tables[C.STUDY_LIMITATIONS].rows
+    assert ["Inputs and assumptions", "Assumed", "PUE: 1.3 (does not move the result)"] in rows
+    assert not any("9.9" in cell for r in rows for cell in r)
+
+
+def test_without_the_new_argument_evidence_has_no_study_chapter_and_the_same_hash():
+    kw = dict(study_report=None, eh_report=None, worksheet=None)
+    plain, none = E.collect_evidence(**kw), E.collect_evidence(**kw, study_chain=None)
+    assert E.evidence_hash(plain) == E.evidence_hash(none)
+    assert not any("study_" in k for k in {**plain.sections, **plain.tables})

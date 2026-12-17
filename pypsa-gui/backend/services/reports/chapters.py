@@ -943,4 +943,4 @@ def study_limitations_table(payload: dict, source_path: str):
 def study_limitations_disclosures(payload: dict) -> list[str]:
     if not payload["gaps"] and not payload["assumed"]:
         return ["Every stage is done and no stage assumed a value."]
-    return ["A stage that is not done has no result in this report."]
+    return ["Stage status is as the Study chain recorded it when this report was made."]
