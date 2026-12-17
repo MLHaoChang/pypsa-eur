@@ -2,7 +2,12 @@
 // the list, the editors and anything that later says the same thing (the chat,
 // the workbook) read one place (UX rule ah). No ids or enums reach the page.
 import type { ContractType } from './contractModel'
+import { SYMBOL } from '../../../utils/money'
 import type { DispatchRefusal } from './ppaDispatch'
+
+/** "price (per MWh)" in the project's currency: "price (€ per MWh)". */
+export const currencyLabel = (label: string, currency: string): string =>
+  label.replace(/\((per [^)]+)\)/, `(${SYMBOL[currency] ?? currency} $1)`)
 
 /** Each contract type, as the list, the "Add a contract" select and section 7's summary name it. */
 export const TYPE_WORDS: Record<ContractType, string> = {
@@ -64,3 +69,30 @@ export const NOT_FOR_TYPE = 'not a kind this contract takes'
 export const UNKNOWN_TYPE = 'Contract of an unknown type'
 export const TARIFF_GONE = 'A tariff no longer in this project'
 export const NOT_ON_BOARD = 'not on the party board'
+
+/** The party board's offsite PPA cards (SCU04 K7b, design §7b C9). A card's facts are
+ *  label rows, so a missing value reads "not set" on its own row, never inside a sentence.
+ *  The row labels are 7b's own field words (`offsitePpas.cardLabel`). */
+export const OFFSITE_WORDS = {
+  heading: 'Offsite PPAs',
+  title: { financial: 'Financial PPA', sleeved: 'Sleeved PPA' },
+  notSet: 'not set',
+  /** How the money runs, one sentence per settlement the 7b form offers (UX condition 4). */
+  settles: {
+    financial: 'Settles the difference each interval on the covered output. When the reference price is below the PPA price, '
+      + 'the buyer pays the seller the difference. When it is above, the seller pays the buyer.',
+    baseload: 'Settles the difference each interval on the fixed baseload, not on the output. When the reference price is below the PPA price, '
+      + 'the buyer pays the seller the difference. When it is above, the seller pays the buyer.',
+    sleeved: 'The buyer pays the seller the price on the delivered output, and pays the sleeving party '
+      + 'its fee on all the output.',
+  },
+  suspended: 'Not paid in intervals with a negative reference price.',
+  noFlow: 'No energy flows under it: it is not in the Energy flow chart.',
+  edit: 'Edit in Contracts & PPAs',
+  emptyLead: 'No offsite PPA. Add a financial or sleeved PPA in',
+  emptyLink: 'Contracts & PPAs',
+  loading: 'Loading the offsite PPAs…',
+  unread: 'The offsite PPAs could not be read.',
+  retry: 'Try again',
+  saveFirst: 'Save or discard the party changes first, then open it.',
+} as const

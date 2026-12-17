@@ -36,6 +36,8 @@ class PrivateStudy:
     directory, read in the same hold: the study's engines never model the
     stored common-cause groups, so its record names them (DC chain 72 1b).
     It is not a digest: a group edit never makes the study stale.
+    ``maintenance_note`` is ``ram_inputs.maintenance_note``, read the same
+    way, for the stored maintenance windows (DC chain 72 2b).
     """
 
     ctx: Any
@@ -44,6 +46,7 @@ class PrivateStudy:
     digests: dict | None
     project_dir: str | None = None
     common_cause_note: str | None = None
+    maintenance_note: str | None = None
 
     @property
     def network(self):
@@ -88,7 +91,7 @@ def enter_private_study(
     from services.adequacy import front_runner
     from services.adequacy.redundancy import _detach_solver_model
     from services.project_context import ProjectContext
-    from services.adequacy.ram_inputs import not_modelled_note
+    from services.adequacy.ram_inputs import maintenance_note, not_modelled_note
     from services.pypsa_service import PyPSAService
 
     with lock:
@@ -97,6 +100,7 @@ def enter_private_study(
         project_dir = getattr(source_ctx, "storage_dir", None)
         snap, digests = front_runner._snapshot_sidecars(project_dir)
         cc_note = not_modelled_note(project_dir)
+        mw_note = maintenance_note(project_dir)
         if snap:
             cleanup.callback(shutil.rmtree, snap, ignore_errors=True)
         revision = dirty_state.revision(source_ctx) if source_ctx is not None else 0
@@ -115,6 +119,7 @@ def enter_private_study(
         digests=digests,
         project_dir=project_dir,
         common_cause_note=cc_note,
+        maintenance_note=mw_note,
     )
 
 
@@ -177,8 +182,9 @@ def mark_basis(record: dict, ctx, private: PrivateStudy, key: str) -> None:
     """Put the study's freshness basis on ``record`` (while it is still the
     slot ``key``'s): the project dir, the snapshot's `study_basis` (read once)
     and the marker `edited_since` reads; ``common_cause_note`` when the
-    project stores common-cause groups."""
-    from services.adequacy.ram_inputs import note_field
+    project stores common-cause groups, ``maintenance_note`` when it stores
+    maintenance windows."""
+    from services.adequacy.ram_inputs import mw_note_field, note_field
 
     basis = private.basis
     write_if_current(
@@ -191,6 +197,8 @@ def mark_basis(record: dict, ctx, private: PrivateStudy, key: str) -> None:
         # Stored common-cause groups this study's engines do not model (DC
         # chain 72 1b); no key at all without groups, so records stay as were.
         **note_field(private.common_cause_note),
+        # Nor do they model the stored maintenance windows (DC chain 72 2b).
+        **mw_note_field(private.maintenance_note),
     )
 
 

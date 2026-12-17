@@ -2137,6 +2137,12 @@ def _poc_sk_mva(n) -> float | None:
     return min(v for v, _ in vals) if vals else None
 
 
+#: Public readers of the governing PoC, for the power-quality check (DC 46b), so
+#: the check and the scorecard read the same S_k'' and voltage.
+poc_sk_mva = _poc_sk_mva
+poc_vn_kv = _poc_vn_kv
+
+
 def _governing_poc(n) -> tuple[str | None, int]:
     """The PoC bus whose S_k'' governs (the lowest), and how many PoCs there are. On a tie the first of the
     tied buses in `n.buses` index order governs (`min` keeps the first minimum); not the name order."""
@@ -2497,6 +2503,9 @@ def _lole_row(inp: _Inputs) -> dict:
         # DC chain 72 1b: the certification it reads did not model the
         # project's stored common-cause groups, and this verdict says so.
         why += f"; {payload['common_cause_note']}"
+    if payload.get("maintenance_note"):
+        # DC chain 72 2b: nor its stored maintenance windows.
+        why += f"; {payload['maintenance_note']}"
     # DC COH 03: a horizon summed from snapshot weights carries float noise
     # (4.000000000000004); it is a count of years, read as one.
     years = round(years, 6)

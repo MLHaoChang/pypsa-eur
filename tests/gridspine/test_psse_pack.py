@@ -86,6 +86,7 @@ def test_the_bundle_writes_the_pack_and_keeps_its_own_files(tmp_path):
     man = json.loads((b.path / "manifest.json").read_text())
     assert man["files"] == [f"{b.path.name}.{e}" for e in ("raw", "dyr")] + [
         "gfm_models.csv",
+        "model_assignment.csv",
         "README.md",
         "manifest.json",
     ]

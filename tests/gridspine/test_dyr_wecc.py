@@ -193,6 +193,7 @@ def test_every_pin_matches_its_tuples_and_names_a_source():
         "WTARA1": ((), up.WTARA1_CONS),
         "WTPTA1": ((), up.WTPTA1_CONS),
         "WTTQA1": (up.WTTQA1_ICONS, up.WTTQA1_CONS),
+        **{m: dyr_writer.DYR_CONTROLS[m] for m in ("GGOV1", "ESST4B", "IEEEST")},
     }
     assert set(layouts) == set(MODEL_PIN)
     for model, (icons, cons) in layouts.items():
@@ -215,6 +216,9 @@ def test_pinned_counts_hand_listed():
         "WTARA1": (0, 2, 33),
         "WTPTA1": (0, 10, 33),
         "WTTQA1": (1, 15, 33),
+        "GGOV1": (2, 33, 33),
+        "ESST4B": (0, 17, 33),
+        "IEEEST": (2, 17, 33),
     }
 
 

@@ -60,10 +60,20 @@ as the machine and converter records::
     I 'SEXS'   ID  TA/TB TB K TE EMIN EMAX /                            6 CONs
     I 'GENCLS' ID  H D /                                                2 CONs (H = 0: an infinite bus)
 
+A gas-fired campus (DC 48) adds three pinned layouts, from public parser
+tables like the WECC set below::
+
+    I 'GGOV1'  ID  Rselect Flag  R Tpelec ... Rup Rdown /               2 ICONs, 33 CONs
+    I 'ESST4B' ID  TR KPR KIR ... KC XL THETAP /                        17 CONs
+    I 'IEEEST' ID  MODE BUSR  A1 ... A6 T1 ... T6 KS LSMAX LSMIN VCU VCL / 2 ICONs, 17 CONs
+
 The WECC grid-forming records (REGFM_A1, REGFM_B1) are NOT written here:
-their PSS/E CON order is not verified, and a record in a guessed order is a
-plausible wrong converter. ``handoff/campus_bundle`` carries their
-parameters by name instead (owner decision, I8).
+their public specification gives the parameters but not the PSS/E ICON/CON
+order, and a record in a guessed order is a plausible wrong converter.
+``handoff/campus_bundle`` carries their parameters by name instead (owner
+decision, I8). They, the DC load's composite model and the exciter and
+stabiliser variants no public table pins are refused by name
+(``NO_PUBLIC_LAYOUT``).
 
 **The rest of the WECC set** (GC-04 PR3), from ``unit_params.wecc_params``:
 
@@ -162,6 +172,20 @@ DYR_CONTROLS = {
     "DEGOV1": (("m",), ("t1", "t2", "t3", "k", "t4", "t5", "t6", "td", "tmax", "tmin", "droop", "te")),
     "SEXS": ((), ("ta_tb", "tb", "k", "te", "emin", "emax")),
     "GENCLS": ((), ("h", "d")),
+    # DC 48: the gas-fired campus set. Pinned in MODEL_PIN, refused through check_model.
+    "GGOV1": (("rselect", "fswitch"), (
+        "r", "tpelec", "maxerr", "minerr", "kpgov", "kigov", "kdgov", "tdgov", "vmax", "vmin", "tact",
+        "kturb", "wfnl", "tb", "tc", "teng", "tfload", "kpload", "kiload", "ldref", "dm", "ropen", "rclose",
+        "kimw", "aset", "ka", "ta", "trate", "db", "tsa", "tsb", "rup", "rdown",
+    )),
+    "ESST4B": ((), (
+        "tr", "kpr", "kir", "vrmax", "vrmin", "ta", "kpm", "kim", "vmmax", "vmmin", "kg", "kp", "ki",
+        "vbmax", "kc", "xl", "thetap",
+    )),
+    "IEEEST": (("mode", "busr"), (
+        "a1", "a2", "a3", "a4", "a5", "a6", "t1", "t2", "t3", "t4", "t5", "t6", "ks", "lsmax", "lsmin",
+        "vcu", "vcl",
+    )),
 }
 
 
@@ -172,11 +196,22 @@ def machine_records(net):
     return _machines(net)
 
 
-def format_record(num, mid, model, values):
+def format_record(num, mid, model, values, version=35):
     """One record of a ``DYR_CONTROLS`` model: ``values`` maps each ICON and
     CON field to its number; a missing one raises (a zero is a plausible
-    wrong control)."""
+    wrong control), and so does a field the layout does not have (a typo
+    would otherwise be dropped). A pinned model (``MODEL_PIN``) goes through
+    ``check_model`` first; DEGOV1, SEXS and GENCLS predate the pins and are
+    written as before."""
+    if model not in DYR_CONTROLS:
+        check_model(model, version)  # NoPublicLayout / UserModelOnly by name, else unpinned
+        raise ContractError(f"no .dyr control layout for {model!r}")
     icon_names, con_names = DYR_CONTROLS[model]
+    if model in MODEL_PIN:
+        _check_pinned(model, len(icon_names), len(con_names), version)
+    unknown = sorted(set(values) - set(icon_names) - set(con_names))
+    if unknown:
+        raise ContractError(f"{model} at bus {num}: {unknown} are not {model} fields; refused, not dropped")
     missing = [n for n in icon_names + con_names if values.get(n) is None or pd.isna(values.get(n))]
     if missing:
         raise ContractError(f"{model} at bus {num}: {missing} missing; a zero here is a plausible wrong control")
@@ -207,11 +242,28 @@ MODEL_PIN = {
     "WTARA1": (0, 2, 33, (_ANDES, _GRIDPACK.format("wtara1.hpp"))),
     "WTPTA1": (0, 10, 33, (_ANDES, _GRIDPACK.format("wtpta1.hpp"))),
     "WTTQA1": (1, 15, 33, (_ANDES, _GRIDPACK.format("wttqa1.hpp"))),
+    # DC 48. Field order: andes and GridPACK agree. ICON/CON split: the integer
+    # fields GridPACK's parser reads with atoi (GGOV1 Rselect/Flag, IEEEST MODE/BUSR).
+    "GGOV1": (2, 33, 33, (_ANDES, _GRIDPACK.format("ggov1.hpp"))),
+    "ESST4B": (0, 17, 33, (_ANDES, _GRIDPACK.format("esst4b.hpp"))),
+    "IEEEST": (2, 17, 33, (_ANDES, _GRIDPACK.format("ieeest.hpp"))),
 }
 PIN_NOTE = (
     "dyr ICON/CON counts and order from public parser tables; "
     "pending verification on first PSS/E load"
 )
+#: Models a campus unit may need that no public parser table pins: refused by
+#: name, never written in a guessed order (DC 48). The unit is listed as a
+#: placeholder instead.
+NO_PUBLIC_LAYOUT = {
+    "REGFM_A1": "the public specification gives its parameters, not their PSS/E ICON/CON order",
+    "REGFM_B1": "the public specification gives its parameters, not their PSS/E ICON/CON order",
+    "CMLDBLU2": "no public parser table for the composite load with an electronic share",
+    "CMLDALU2": "no public parser table for the composite load with an electronic share",
+    "CLODBL": "no public parser table for the complex load",
+    "ESAC7B": "no public parser table; ESST4B is the pinned modern exciter",
+    "PSS2B": "no public parser table; IEEEST is the pinned stabiliser",
+}
 #: .dyr targets: the set written is the same for both; v33 refuses REECC1.
 DYR_VERSIONS = (33, 35)
 #: WECC models PSS/E ships only as user models (USRMDL) up to 35.2.
@@ -222,13 +274,20 @@ class UserModelOnly(ContractError):
     """A WECC model PSS/E has only as a user model: not written."""
 
 
+class NoPublicLayout(ContractError):
+    """A model whose .dyr layout no public source pins: not written."""
+
+
 def check_model(model, version):
     """Refuse a model this writer cannot write for ``version``: a user-only
-    model (REGC_B, REEC_D), an unpinned one, or one the version does not ship."""
+    model (REGC_B, REEC_D), one no public source pins (``NO_PUBLIC_LAYOUT``),
+    an unpinned one, or one the version does not ship."""
     if model in USER_MODEL_ONLY:
         raise UserModelOnly(
             f"{model} ({USER_MODEL_ONLY[model]}): user model only (USRMDL) up to 35.2; not written"
         )
+    if model in NO_PUBLIC_LAYOUT:
+        raise NoPublicLayout(f"{model}: {NO_PUBLIC_LAYOUT[model]}; not written")
     if model not in MODEL_PIN:
         raise ContractError(f"no pinned .dyr layout for {model!r}; pinned {sorted(MODEL_PIN)}")
     first = MODEL_PIN[model][2]
@@ -297,15 +356,20 @@ def _quoted(ckt):
     return "'" + f"{ckt:<2s}" + "'"
 
 
+def _check_pinned(model, n_icons, n_cons, version):
+    """``check_model``, then the ICON/CON counts against the pin."""
+    check_model(model, version)
+    n_icon, n_con = MODEL_PIN[model][:2]
+    if (n_icons, n_cons) != (n_icon, n_con):
+        raise ContractError(
+            f"{model}: {n_icons} ICONs / {n_cons} CONs, pinned {n_icon} / {n_con}"
+        )
+
+
 def _record(num, mid, model, icons, cons, version, decimals=5):
     """One wrapped record: ICONs on the head line (ints, or a quoted CKT),
     CONs five to a line. The ICON/CON counts are checked against the pin."""
-    check_model(model, version)
-    n_icon, n_con = MODEL_PIN[model][:2]
-    if (len(icons), len(cons)) != (n_icon, n_con):
-        raise ContractError(
-            f"{model}: {len(icons)} ICONs / {len(cons)} CONs, pinned {n_icon} / {n_con}"
-        )
+    _check_pinned(model, len(icons), len(cons), version)
     head = f"{num:>6d} '{model}' '{mid:<2s}'" + "".join(
         f"{i:6d}" if isinstance(i, int) else f"{_quoted(i):>6s}" for i in icons
     )

@@ -1,6 +1,7 @@
 // The study chain's assumptions summary, `GET /projects/{name}/study-chain/assumptions`
 // (`services/study_chain/data_gaps.py`, DC chain 05). One row per assumption.
-import client from './client'
+import toast from 'react-hot-toast'
+import client, { formatApiDetail } from './client'
 import { nk } from '../utils/queryKeys'
 
 export type AssumptionProvenance =
@@ -169,5 +170,83 @@ export const studyStagesApi = {
       .then(r => {
         const d = r.data as Partial<StudyChainStages>
         return { started: d.started === true, readable: d.readable !== false, stages: d.stages ?? [] } as StudyChainStages
+      }),
+}
+
+/** DC chain 46b: one limit of the power-quality check at the point of connection. `unknown` means the
+ *  limit cannot be judged (an input is missing), never a pass. */
+export interface PqLimitRow {
+  id: string
+  label: string
+  value: number | null
+  limit: number | null
+  unit: string
+  margin: number | null
+  verdict: 'pass' | 'fail' | 'unknown'
+  source: string
+  note: string
+}
+
+export interface PqEmissionRow {
+  unit: string
+  label: string
+  rated_mva: number | null
+  harmonic_source: string | null
+  spectrum_source: string | null
+  thd_pct: number | null
+  source: string
+}
+
+export interface PqFlickerInterval {
+  unit: string
+  window: string
+  interval: number
+  step_mw: number
+  changes_per_min: number | null
+  pst: number | null
+  d_pct: number | null
+}
+
+export interface PqDataGap { key: string, label: string, why: string }
+
+/** `GET /study-chain/power-quality`: read only; the 06 windows are read back, never regenerated. */
+export interface PowerQualityCheck {
+  verdict: 'pass' | 'fail' | 'incomplete'
+  qualifier: string | null
+  /** True while any unit rests on the harmonic screen's demo spectra (GK A P2). */
+  indicative: boolean
+  demo_units: number
+  /** A live read: never recorded as a judged stage until issue 46c. */
+  recorded: false
+  fingerprint: string
+  worst: Pick<PqLimitRow, 'id' | 'label' | 'value' | 'limit' | 'unit' | 'margin'> | null
+  rows: PqLimitRow[]
+  emissions: PqEmissionRow[]
+  flicker: { units: PqFlickerInterval[] } | null
+  data_gaps: PqDataGap[]
+  windows_state: 'current' | 'stale' | 'none'
+  ledger: string[]
+}
+
+export const powerQualityKey = (project: string | null) => nk(project, 'study-chain', 'power-quality')
+
+/** The refusals the card shows in place (no toast): not a data centre, not open. Any other failure keeps
+ *  the app's error toast (review-ux al). */
+export const PQ_QUIET_KINDS: ReadonlySet<string> = new Set(['pq_not_dc', 'project_not_open'])
+
+export const powerQualityApi = {
+  get: (project: string) =>
+    client.get(`/projects/${encodeURIComponent(project)}/study-chain/power-quality`,
+      { skipErrorToast: true } as never)
+      .then(r => r.data as PowerQualityCheck)
+      .catch((err: unknown) => {
+        const detail = (err as { response?: { data?: { detail?: unknown } } })?.response?.data?.detail
+        const kind = detail && typeof detail === 'object' && 'error_kind' in detail
+          ? String((detail as { error_kind: unknown }).error_kind) : null
+        if (!kind || !PQ_QUIET_KINDS.has(kind)) {
+          const msg = formatApiDetail(detail ?? (err as Error)?.message)
+          toast.error(msg, { id: msg })
+        }
+        throw err
       }),
 }

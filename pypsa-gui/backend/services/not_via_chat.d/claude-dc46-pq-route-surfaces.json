@@ -1,0 +1,14 @@
+{
+ "entries": [{
+  "id": "dc_power_quality_check",
+  "title": "Data-centre power quality at the connection (harmonics, flicker)",
+  "disposition": "unbuilt",
+  "reason": "Reading the power-quality check of the data-centre load is not available from chat yet. Open the project and see it in the Loads section, under load smoothing.",
+  "page": "Set up site",
+  "panel": null,
+  "keywords": ["power", "quality", "harmonics", "flicker", "thd", "tdd", "pst"],
+  "routes": [
+   ["GET", "/api/projects/{name}/study-chain/power-quality"]
+  ]
+ }]
+}

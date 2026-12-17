@@ -117,6 +117,24 @@ def is_financial_ppa(contract) -> bool:
         getattr(contract, "settlement", "physical") == "financial"
 
 
+def offsite_ppa_kind(contract) -> str | None:
+    """The party board's offsite PPA card a contract gets (SCU04 K7b, design §7b C9):
+    "financial" for a financial or virtual PPA (`is_financial_ppa`, or a baseload PPA,
+    financial on its fixed shape by the table above), "sleeved" for a sleeved PPA,
+    None for any other contract. A CfD is not one: it stays in 7b."""
+    if getattr(contract, "type", None) != "ppa":
+        return None
+    if getattr(contract, "kind", None) == "sleeved":
+        return "sleeved"
+    if is_financial_ppa(contract) or getattr(contract, "kind", None) == "baseload":
+        return "financial"
+    return None
+
+
+def is_offsite_ppa(contract) -> bool:
+    return offsite_ppa_kind(contract) is not None
+
+
 def _hours_in_year(year: int) -> float:
     return 8784.0 if calendar.isleap(year) else _HOURS_PER_YEAR
 

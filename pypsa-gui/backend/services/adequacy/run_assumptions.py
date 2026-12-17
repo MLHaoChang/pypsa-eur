@@ -308,6 +308,22 @@ def common_cause_row(note: str) -> dict:
     )
 
 
+def maintenance_row(note: str) -> dict:
+    """The row a surface that does not model the project's stored
+    maintenance windows carries (DC chain 72 PR 2b): ``note`` is
+    ``ram_inputs.maintenance_note``'s."""
+    return _row(
+        "maintenance_windows",
+        "Maintenance windows",
+        None,
+        note,
+        "not_modelled",
+        "stored with the project; this view treats every unit as available "
+        "outside its random failures",
+        ASSET_SECTION,
+    )
+
+
 def run_assumptions(n, cfg: Any, template: dict | None) -> list[dict]:
     """The rows, goal fields first. ``n`` None (no network loaded) gives the
     goal rows alone; ``cfg`` is a SolverConfig or its dict."""

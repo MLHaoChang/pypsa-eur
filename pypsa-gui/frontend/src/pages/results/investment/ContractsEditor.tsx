@@ -12,19 +12,21 @@ import type { CommercialConfig, CommercialContract, ConnectionAgreement, Library
 import { useUIStore } from '../../../store/uiStore'
 import { openSectionInGuided, withReturnFrom, withReturnFromEconomics } from '../../../layout/flowNavigation'
 import { networkApi } from '../../../api/network'
-import { money, signedMoney, SYMBOL } from '../../../utils/money'
+import { money, signedMoney } from '../../../utils/money'
 import { useProjectCurrency } from '../commercialResults'
 import { boundsHint } from '../../hubDesign/cards/LoadSettingsForm'
 import { MissingLink, NamesPicker, PartySelect, TariffSelect, type Option, type Source } from './ContractPickers'
 import { dispatchRefusals, sameParty, type DispatchRefusal } from './ppaDispatch'
-import { DISPATCH_REASON_WORDS, DISPATCH_WORDS, optionWord, tenorWords, TYPE_WORDS, UNKNOWN_TYPE } from './contractWords'
+import {
+  currencyLabel, DISPATCH_REASON_WORDS, DISPATCH_WORDS, optionWord, tenorWords, TYPE_WORDS, UNKNOWN_TYPE,
+} from './contractWords'
 import { nk } from '../../../utils/queryKeys'
 import { ItemEditor } from './TariffBuilder'
 import { blankItem } from './tariffModel'
 import { SeriesSelect } from './SeriesSelect'
 import {
   blankContract, CONNECTION, CONTRACT_ASSET_CLASSES, CONTRACT_FIELDS, OPEN_CONTRACT, CONTRACT_TYPES, contractErrors, contractType,
-  isPlaceholder, missingRequired, needOwnValues, nextContractId, setField, startingPoint, unchangedPrices,
+  isPlaceholder, onOpenContractRequest, missingRequired, needOwnValues, nextContractId, setField, startingPoint, unchangedPrices,
   unfilledPlaceholders, type ContractType, type FieldSpec,
 } from './contractModel'
 import { ACTION } from './actionStyle'
@@ -119,10 +121,6 @@ interface FieldCtx {
   series: LibraryRef[]; tariff: { id: string; name: string } | null; currency: string
   missing: (what: MissingWhat) => ReactNode
 }
-
-/** "price (per MWh)" in the project's currency: "price (€ per MWh)". */
-const currencyLabel = (label: string, currency: string): string =>
-  label.replace(/\((per [^)]+)\)/, `(${SYMBOL[currency] ?? currency} $1)`)
 
 function Field({ spec, contract, type, label, ctx, set, illustrative = false }: {
   spec: FieldSpec; contract: Record<string, unknown>; type: ContractType; label: string; ctx: FieldCtx
@@ -363,6 +361,12 @@ export default function ContractsEditor() {
       if (was >= 0) setReveal(was)
     }
   }, [commercial.data, commercial.isFetching, contracts, project])
+  // A card on the party board asks for one contract (SCU04 K7b): open it, as a Back return does.
+  useEffect(() => onOpenContractRequest((p, id) => {
+    if (p !== (project ?? '') || !contracts) return
+    const at = contracts.findIndex(c => c.id === id)
+    if (at >= 0) { setOpen(at); setReveal(at) }
+  }), [contracts, project])
   useEffect(() => {
     if (!contracts) return
     const id = open !== null ? contracts[open]?.id : undefined

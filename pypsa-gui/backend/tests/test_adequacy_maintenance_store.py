@@ -40,12 +40,10 @@ def _kind(excinfo) -> str:
     return excinfo.value.kind
 
 
-@pytest.fixture(autouse=True)
-def _writes_open(monkeypatch):
-    """2a keeps saving closed until the MC and the 2b disclosures land;
-    these tests exercise the write behind it. The shipped default is closed."""
-    assert R.MW_WRITES_OPEN is False
-    monkeypatch.setattr(R, "MW_WRITES_OPEN", True)
+def test_saving_windows_ships_open():
+    """DC chain 72 PR 2b: the MC models the windows and every view that does
+    not discloses them, so the shipped gate is open (GK A (55) M1)."""
+    assert R.MW_WRITES_OPEN is True
 
 
 # ── The store ──────────────────────────────────────────────────────────────
@@ -555,7 +553,25 @@ def test_a_window_on_an_element_the_fleet_does_not_sample_is_not_applied():
     )
     assert [i for i, _m in out.planned_out] == [0]
     assert block["not_in_fleet"] == ["site_transformer"]
-    assert block["summary"] == "1 of 2 maintenance windows modelled"
+    # GK A (56) G4: the clause only with an element the MC does not sample.
+    assert block["summary"] == (
+        "1 of 2 maintenance windows modelled; windows on elements the MC does not "
+        "sample as units (storage, feeders) are not modelled; storage stays fully "
+        "credited"
+    )
+    from services.adequacy.mc_loop_runner import _with_maintenance
+
+    assert _with_maintenance({"verdict": "meets"}, block) == {
+        "verdict": "meets",
+        "maintenance_modelled": block["summary"],
+    }
+    _out, all_in = R.apply_windows_to_fleet(
+        _fleet(),
+        R.parse_windows([_w("genset_1", 0, 5)]),
+        _snaps(),
+        {"site_transformer"},
+    )
+    assert all_in["summary"] == "1 of 1 maintenance windows modelled"
 
 
 def test_windows_follow_the_snapshots_hour_of_year():
@@ -714,7 +730,7 @@ def test_routes_round_trip_and_feed_fmeca(client, install_network, dc_network, r
     assert f.json()["maintenance"]["windows"] == 1
 
 
-def test_the_put_is_closed_until_the_disclosures_land(
+def test_the_put_refuses_while_the_gate_is_closed(
     client, install_network, dc_network, ram_dir, monkeypatch
 ):
     monkeypatch.setattr(R, "MW_WRITES_OPEN", False)
@@ -1275,3 +1291,285 @@ def test_the_goal_reads_as_it_was_with_no_windows():
         "met": True,
         "maintenance_modelled": "1 of 1",
     }
+
+
+# ── PR 2b: stored, not modelled here; review notes on 2a ─────────────────
+
+
+def test_a_failed_write_leaves_the_stored_file_byte_identical(tmp_path, monkeypatch):
+    """GK B (100) on 2a: after ``mw_write_failed`` the saved windows are
+    exactly what they were."""
+    _save(tmp_path, [_w()])
+    before = (tmp_path / R.MW_FILE).read_bytes()
+
+    def fail(*_a, **_k):
+        raise OSError(errno.EIO, "io")
+
+    monkeypatch.setattr(R, "atomic_write_text", fail)
+    with pytest.raises(R.RamInputError) as e:
+        _save(tmp_path, [_w(), _w("genset_2")], expected=1)
+    assert _kind(e) == "mw_write_failed"
+    assert (tmp_path / R.MW_FILE).read_bytes() == before
+
+
+def test_the_maintenance_note_counts_windows_and_is_none_without_them(tmp_path):
+    assert R.maintenance_note(None) is None
+    assert R.maintenance_note(tmp_path) is None
+    (tmp_path / R.MW_FILE).write_text(
+        json.dumps({"schema": R.SCHEMA, "version": 1, "windows": []})
+    )
+    assert R.maintenance_note(tmp_path) is None
+    (tmp_path / R.MW_FILE).unlink()
+    _save(tmp_path, [_w()])
+    assert R.maintenance_note(tmp_path) == (
+        "1 maintenance window stored, not modelled here"
+    )
+    _save(tmp_path, [_w(), _w("genset_2", 0, 5)], expected=1)
+    note = R.maintenance_note(tmp_path)
+    assert note == "2 maintenance windows stored, not modelled here"
+    # Counts only: no component, no hours (GK A (55) C7).
+    assert "genset" not in note and "100" not in note
+    assert R.mw_note_field(note) == {"maintenance_note": note}
+    assert R.mw_note_field(None) == {}
+
+
+@pytest.mark.parametrize("body", [b"{", json.dumps({"schema": 99}).encode()])
+def test_an_unreadable_windows_file_is_disclosed_never_dropped(tmp_path, body):
+    (tmp_path / R.MW_FILE).write_bytes(body)
+    assert R.maintenance_note(tmp_path) == (
+        "maintenance windows stored, not modelled here "
+        "(the saved windows cannot be read)"
+    )
+
+
+def test_window_components_match_exactly_never_casefolded():
+    """GK A (55) 1b C5: a window names an element by its exact name (PyPSA
+    names are case-sensitive), so "Genset_1" is its own component and the
+    group casefold rule does not reach the windows."""
+    windows = R.parse_windows([_w("genset_1", 0, 5), _w("Genset_1", 10, 15)])
+    assert [w.component for w in windows] == ["Genset_1", "genset_1"]
+    with pytest.raises(M.MaintenanceError) as e:
+        R.missing_components(windows, {"genset_1"})
+    assert e.value.kind == "mw_component_not_in_diagram"
+    assert "“Genset_1”" in str(e.value)
+
+
+def test_copt_names_stored_windows_in_its_assumptions(
+    client, install_network, dc_network, ram_dir
+):
+    from services.adequacy.run_assumptions import maintenance_row
+
+    _install(client, install_network, dc_network)
+    before = client.get("/api/results/copt")
+    assert before.status_code == 200, before.text
+    assert before.json()["assumptions"] == []
+    assert _put(client, [_w()]).status_code == 200
+    after = client.get("/api/results/copt")
+    assert after.status_code == 200, after.text
+    a, b = after.json(), before.json()
+    assert a.pop("assumptions") == [
+        maintenance_row("1 maintenance window stored, not modelled here")
+    ]
+    b.pop("assumptions")
+    assert a == b
+
+
+def test_the_workbook_fmea_sheet_says_the_windows_are_not_modelled(
+    dc_network, tmp_path
+):
+    import contextlib
+
+    from services.results_workbook import views_adequacy as V
+
+    run = SimpleNamespace(
+        network=dc_network,
+        cfg=SimpleNamespace(voll=VOLL),
+        context=SimpleNamespace(storage_dir=tmp_path),
+    )
+    lock = contextlib.nullcontext
+    table, plain = V._fmeca(run, {}, lock)
+    assert "maintenance" not in plain
+    _save(tmp_path, [_w()])
+    table2, noted = V._fmeca(run, {}, lock)
+    assert noted == plain + " FMECA: 1 maintenance window stored, not modelled here."
+    assert table2.frame.equals(table.frame)
+
+
+def test_a_put_saves_on_the_shipped_gate_and_the_mc_applies_it(
+    client, install_network, dc_network, session_ctx
+):
+    """GK A (56) G5: with the gate as shipped, a PUT saves and the next
+    fleet MC applies the window and records the file in its basis."""
+    import pathlib
+
+    from tests.test_adequacy_mc_endpoint import _poll
+
+    _install(client, install_network, dc_network)
+    r = client.post("/api/projects/mw-put-mc", params={"force": True, "rebind": True})
+    assert r.status_code == 200, r.text
+    d = pathlib.Path(session_ctx(client).storage_dir)
+    r = _put(client, [_w("genset_1", 0, 24)])
+    assert r.status_code == 200, r.text
+    r = client.post("/api/results/mc", json={"draws": 64, "seed": 1, "cov_target": 1.0})
+    assert r.status_code == 200, r.text
+    body = _poll(client)
+    assert body["status"] == "done", body
+    assert body["result"]["maintenance"]["applied"] == ["genset_1"]
+    assert body["ram_inputs_basis"][R.MW_FILE] == R.load_windows(d).digest
+
+
+def test_window_candidates_speak_of_windows_and_group_words_stay(dc_network):
+    """GK B (100) 5: the windows' candidate reasons are their own words; the
+    groups' are exactly as before (pinned literally)."""
+    from services.adequacy import common_cause, rbd
+
+    model = rbd.template_rbd(dc_network)
+    groups = R.member_candidates(model)
+    windows = R.member_candidates(model, for_windows=True)
+    assert [c["name"] for c in windows] == [c["name"] for c in groups]
+    standby = common_cause.standby_members(model.root)
+    for g, w in zip(groups, windows):
+        if g["why"] is None:
+            assert w["why"] is None
+        elif g["name"] in standby:
+            assert g["why"] == (
+                "is in a standby block, which cannot model a shared failure "
+                "or a planned outage yet"
+            )
+            assert w["why"] == R.WINDOW_STANDBY
+        else:
+            assert g["why"] == "has no failure data, so its reliability is unknown"
+            assert w["why"] == R.WINDOW_NO_DATA
+        assert "group" not in (w["why"] or "")
+
+
+def test_window_candidates_cover_each_reason():
+    from services.adequacy import rbd
+
+    def comp(name, q=0.01):
+        return rbd.Component(name, q=q, mttr_hours=8.0)
+
+    sb = rbd.Standby("sb", comp("run"), comp("spare"))
+    model = SimpleNamespace(
+        root=rbd.Series("site", (comp("a"), comp("nodata", 1.0), sb))
+    )
+    assert R.member_candidates(model, for_windows=True) == [
+        {"name": "a", "why": None},
+        {"name": "nodata", "why": R.WINDOW_NO_DATA},
+        {"name": "run", "why": R.WINDOW_STANDBY},
+        {"name": "spare", "why": R.WINDOW_STANDBY},
+    ]
+    standby = (
+        "is in a standby block, which cannot model a shared failure "
+        "or a planned outage yet"
+    )
+    assert R.member_candidates(model) == [
+        {"name": "a", "why": None},
+        {"name": "nodata", "why": "has no failure data, so its reliability is unknown"},
+        {"name": "run", "why": standby},
+        {"name": "spare", "why": standby},
+    ]
+
+
+def _wb_run(network, tmp_path):
+    return SimpleNamespace(
+        network=network,
+        cfg=SimpleNamespace(voll=VOLL),
+        context=SimpleNamespace(storage_dir=tmp_path),
+    )
+
+
+def test_the_workbook_names_windows_on_a_refused_diagram_and_an_unreadable_file(
+    dc_network, tmp_path
+):
+    """Both refusal branches keep the windows' note; an unreadable file (its
+    real bytes, no patched reader) is a named note, never a 500 (GK B (100) 3)."""
+    import contextlib
+
+    import pypsa
+
+    from services.results_workbook import views_adequacy as V
+
+    lock = contextlib.nullcontext
+    _save(tmp_path, [_w()])
+    tail = " FMECA: 1 maintenance window stored, not modelled here."
+    table, note = V._fmeca(_wb_run(pypsa.Network(), tmp_path), {}, lock)
+    assert table is None and note.startswith("FMECA: no reliability-block diagram")
+    assert note.endswith(tail)
+    (tmp_path / R.CC_FILE).write_text(
+        json.dumps(
+            {
+                "schema": R.SCHEMA,
+                "version": 1,
+                "groups": [
+                    {
+                        "name": "x",
+                        "kind": "gas_supply",
+                        "members": ["genset_1", "gone"],
+                        "beta": 0.1,
+                    }
+                ],
+            }
+        )
+    )
+    table, note = V._fmeca(_wb_run(dc_network, tmp_path), {}, lock)
+    assert table is None and note.startswith("FMECA: not shown")
+    assert note.endswith(tail)
+    (tmp_path / R.CC_FILE).unlink()
+    (tmp_path / R.MW_FILE).write_bytes(b"{")
+    table, note = V._fmeca(_wb_run(dc_network, tmp_path), {}, lock)
+    assert table is not None
+    assert note.endswith(
+        " FMECA: maintenance windows stored, not modelled here "
+        "(the saved windows cannot be read)."
+    )
+
+
+#: Every module that reads or writes the windows' "not modelled here" note
+#: (GK A (56) G1): a new caller fails the guard below until it is listed
+#: here with its disclosure and its tests.
+NOTE_CALLERS = {
+    ("services/adequacy/copt_endpoint.py", "maintenance_note"),
+    ("services/adequacy/private_study.py", "maintenance_note"),
+    ("services/adequacy/private_study.py", "mw_note_field"),
+    ("services/adequacy/eh_study.py", "mw_note_field"),
+    ("services/adequacy/front_runner.py", "maintenance_note"),
+    ("services/adequacy/front_runner.py", "mw_note_field"),
+    ("services/study_chain/bundle_chain.py", "maintenance_note"),
+    ("services/study_chain/bundle_chain.py", "mw_note_field"),
+    ("services/results_workbook/views_adequacy.py", "maintenance_note"),
+}
+
+
+def test_every_maintenance_note_caller_is_listed():
+    import ast
+    import pathlib
+
+    root = pathlib.Path(__file__).resolve().parents[1]
+    found = set()
+    for top in ("services", "routers", "harness"):
+        for path in (root / top).rglob("*.py"):
+            tree = ast.parse(path.read_text(encoding="utf-8"))
+            for node in ast.walk(tree):
+                if isinstance(node, ast.Call):
+                    f = node.func
+                    name = getattr(f, "id", None) or getattr(f, "attr", None)
+                    if name in ("maintenance_note", "mw_note_field"):
+                        found.add((path.relative_to(root).as_posix(), name))
+    assert found == NOTE_CALLERS
+
+
+def test_chat_study_report_carries_a_loop_records_maintenance_note():
+    """GK B (100) 6: the chat study report forwards each loop record whole
+    (``study_report._sections``), so the record's counts-only note reaches
+    chat as it is, and a record without one gains no key."""
+    from services.adequacy import study_report
+
+    note = "1 maintenance window stored, not modelled here"
+    records = {
+        "coupling_loop": {"status": "done", "maintenance_note": note},
+        "margin_loop": {"status": "done"},
+    }
+    rows = {r["id"]: r for r in study_report._sections(lambda s: records.get(s))}
+    assert rows["coupling_loop"]["payload"]["maintenance_note"] == note
+    assert "maintenance_note" not in rows["margin_loop"]["payload"]

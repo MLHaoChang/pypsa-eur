@@ -116,6 +116,55 @@ def get_assumptions(proj: AuthorizedProject = ProjectAccessDep) -> dict:
     }
 
 
+@router.get("/{name}/study-chain/power-quality")
+def get_power_quality(proj: AuthorizedProject = ProjectAccessDep) -> dict:
+    """The DC load's power-quality check at the point of connection (DC chain
+    46b, ``services.study_chain.pq_view``): pass, fail or incomplete per limit,
+    the worst judged limit, the emission table, the flicker intervals and the
+    data gaps. Read only: the network is read under its write epoch
+    (``campus_electrical._quiet_read``), never under a lock, and nothing is
+    written; the 06 windows are read back, never regenerated."""
+    from routers.campus_electrical import _quiet_read
+    from services.dc_cooling_plant import CoolingPlantUnreadable
+    from services.study_chain import pq_check, pq_view
+
+    ctx = study_chain._resident(proj.name, proj.registry_key)
+    if ctx is None or getattr(ctx, "network", None) is None:
+        raise HTTPException(
+            409,
+            {
+                "error_kind": "project_not_open",
+                "message": "Open the project to check its power quality.",
+                "field": None,
+            },
+        )
+    try:
+        return _quiet_read(ctx, lambda n, tz: pq_view.build(proj.directory, n, tz))
+    except pq_view.NotADataCentre as err:
+        detail = {"error_kind": "pq_not_dc", "message": str(err), "field": None}
+    except pq_view.SettingsUnreadable as err:
+        detail = {
+            "error_kind": "pq_settings_unreadable",
+            "message": str(err),
+            "field": None,
+        }
+    except pq_view.BasisUnreadable as err:
+        detail = {
+            "error_kind": "study_basis_unreadable",
+            "message": str(err),
+            "field": None,
+        }
+    except CoolingPlantUnreadable as err:
+        detail = {
+            "error_kind": "cooling_plant_unreadable",
+            "message": str(err),
+            "field": None,
+        }
+    except pq_check.PqCheckError as err:
+        detail = {"error_kind": "pq_check_refused", "message": str(err), "field": None}
+    raise HTTPException(409, detail)
+
+
 _XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 _MAX_REQUEST_BYTES = 10 * 1024 * 1024
 

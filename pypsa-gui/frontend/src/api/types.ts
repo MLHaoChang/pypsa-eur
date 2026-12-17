@@ -573,7 +573,8 @@ export interface HubMember { link: string; participant: string; contracted_mw?: 
  *  `bill:<item_id>`, `connection` or `export_price`; shares sum to 1. */
 export interface StreamSplit { stream: string; shares: Record<string, number> }
 export interface ValueFlowConfig {
-  template?: 'single_owner' | 'btm_ppa' | 'landlord_tenant' | 'dso_developer' | 'energy_hub' | 'custom'
+  template?: 'single_owner' | 'btm_ppa' | 'landlord_tenant' | 'dso_developer' | 'energy_hub'
+    | 'data_centre' | 'c_and_i' | 'ipp' | 'custom'
   template_version?: string | null
   built_digest?: string | null
   /** What the builder read (site assets, contracts, PoC); `template_stale` when they differ. */
