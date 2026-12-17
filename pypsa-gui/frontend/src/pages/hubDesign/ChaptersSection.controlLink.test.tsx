@@ -57,7 +57,7 @@ beforeEach(() => {
   vi.mocked(campusApi.islandReport).mockResolvedValue(REPORT)
   vi.mocked(campusApi.controlStrategy).mockResolvedValue({ state: 'not_run' } as never)
   vi.mocked(simulationApi.getStatus).mockResolvedValue(
-    { running: false, status: 'idle', condition: null, objective: null, solve_time: null, dispatch: 'none' })
+    { running: false, status: 'idle', condition: 'ok', objective: null, solve_time: null, dispatch: 'none' })
   vi.spyOn(studyStagesApi, 'get').mockResolvedValue(STAGES as never)
 })
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.clearAllMocks() })
@@ -80,10 +80,12 @@ describe('Guided "Control ›" with the real chapters section', () => {
     let release: (r: IslandReport) => void = () => {}
     vi.mocked(campusApi.islandReport).mockReturnValue(new Promise(r => { release = r }))
     mount()
-    fireEvent.click(await screen.findByTestId('stage-dynamics-link'))
+    // The link waits for the same report the chapter renders: neither link nor chapter yet.
+    await screen.findByTestId('stage-dynamics')
+    expect(screen.queryByTestId('stage-dynamics-link')).toBeNull()
     expect(screen.queryByTestId('hub-chapter-control')).toBeNull()
-    expect(scroll).not.toHaveBeenCalled()
     release(REPORT)
+    fireEvent.click(await screen.findByTestId('stage-dynamics-link'))
     await screen.findByTestId('hub-chapter-control')
     await waitFor(() => expect(scroll).toHaveBeenCalled())
   })
