@@ -1,0 +1,1 @@
+* Fix(pypsa-gui): The Energy Hub readiness preview (and the assistant's readiness check) now previews a weak-grid site on the network's connection limit, as the study runs, instead of the site type's 50 MW default; where the network fixes no limit it says so.
