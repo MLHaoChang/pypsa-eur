@@ -33,6 +33,7 @@ from gridspine.handoff.dyr_writer import (
 )
 from gridspine.schema.contracts import ContractError
 from gridspine.templates import unit_params as UP
+from gridspine.ingest.campus import build_campus
 from tests.gridspine.test_campus_bundle import _plant_and_model_set, bundle, read, rows
 from tests.gridspine.test_island_flow import spec
 from tests.gridspine.test_island_schema import genset, gfm_bess, vsm_bess
@@ -940,12 +941,12 @@ def test_a_combined_cycle_unit_leaves_the_emt_pack_as_it_was(tmp_path):
         assert (a.path / f).read_bytes() == (b.path / f).read_bytes(), f
 
 
-def test_a_steam_turbine_name_already_taken_is_refused(tmp_path):
+def test_a_steam_turbine_name_already_taken_is_refused():
     s = spec(gen_island=genset() | {"prime_mover": "combined_cycle"})
     other = {k: v for k, v in s["campus"]["units"]["GEN1"].items() if k != "island"}
     s["campus"]["units"]["GEN1_ST"] = other
-    with pytest.raises(ContractError, match="GEN1_ST"):
-        bundle(tmp_path, s)
+    with pytest.raises(ContractError, match="'GEN1_ST', a name the campus already uses"):
+        CB._split_combined_cycle(build_campus(s))
 
 
 def test_the_steam_turbine_takes_its_units_sequence_values_per_unit(tmp_path):
@@ -953,3 +954,48 @@ def test_the_steam_turbine_takes_its_units_sequence_values_per_unit(tmp_path):
     mine = (b.path / "psse_v35" / f"{b.path.name}.seq").read_text().splitlines()
     gold, i = _sections((DATA / "campus_bundle_psse_v35.seq").read_text(), "3,'1 ',")
     assert mine == gold[: i + 1] + [gold[i].replace("3,'1 ',", "3,'2 ',")] + gold[i + 1 :]
+
+
+def _cc_campus():
+    return build_campus(spec(gen_island=genset() | {"prime_mover": "combined_cycle"}))
+
+
+def test_the_split_scales_rating_and_dispatch_and_nothing_else():
+    camp = _cc_campus()
+    split = CB._split_combined_cycle(camp)
+    u, p = split.units, split.params.set_index(["element", "param"])
+    assert u.loc[["GEN1", "GEN1_ST"], ["p_mw", "s_mva"]].values.ravel().tolist() == pytest.approx(
+        [10 * 2 / 3, 12.5 * 2 / 3, 10 / 3, 12.5 / 3]
+    )
+    for el, share in (("GEN1", 2 / 3), ("GEN1_ST", 1 / 3)):
+        assert (p.at[(el, "p_mw"), "value"], p.at[(el, "s_mva"), "value"]) == pytest.approx(
+            (10 * share, 12.5 * share)
+        )
+        assert p.at[(el, "s_mva"), "source"] == UP.CC_ST_SHARE_SOURCE
+        assert p.at[(el, "xd_pp"), "value"] == 0.15  # per unit: unchanged
+    head = split.params.iloc[: len(camp.params)]
+    keep = camp.params["element"] != "GEN1"
+    pd.testing.assert_frame_equal(head[keep], camp.params[keep])  # every other element's rows as they were
+    assert split.island["units"]["GEN1_ST"][CB._STEAM_OF] == "GEN1"
+    assert "prime_mover" not in split.island["units"]["GEN1_ST"]
+    assert list(camp.net.sgen["name"]) == ["BESS1", "PV1", "GEN1"]  # the input is not touched
+    assert camp.units.at["GEN1", "p_mw"] == 10.0
+
+
+def test_a_campus_without_a_combined_cycle_unit_is_not_split():
+    camp = build_campus(spec())
+    assert CB._split_combined_cycle(camp) is camp
+
+
+def test_a_combined_cycle_unit_missing_from_the_network_is_refused():
+    camp = _cc_campus()
+    camp.net.sgen = camp.net.sgen[camp.net.sgen["name"] != "GEN1"]
+    with pytest.raises(ContractError, match="expected one machine in the network, found 0"):
+        CB._split_combined_cycle(camp)
+
+
+def test_a_blocked_steam_turbine_holds_its_scaled_dispatch():
+    camp = CB._split_combined_cycle(_cc_campus())
+    camp.net.sgen.loc[camp.net.sgen["name"] == "GEN1_ST", "scaling"] = 0.5
+    f = CB._steam_governor(camp, "GEN1_ST", "GEN1", True, 0.0, 4.0)
+    assert f["vmax"][0] == f["vmin"][0] == pytest.approx(10 / 3 * 0.5 / 4.0)

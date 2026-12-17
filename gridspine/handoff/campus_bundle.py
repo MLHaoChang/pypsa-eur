@@ -474,7 +474,7 @@ def model_assignment(campus, net, drafted, gfm, omitted) -> pd.DataFrame:
         own = drafted[drafted["unit"] == uid]
         if len(own):
             unsourced = own[own["source"].map(_placeholder)]["record"].value_counts().sort_index()
-            steam_of = (campus.island["units"].get(uid) or {}).get(_STEAM_OF)
+            steam_of = campus.island["units"][uid].get(_STEAM_OF)  # a drafted unit has an island block
             rows.append((uid, kind, " ".join(dict.fromkeys(own["record"])),
                          "placeholder" if len(unsourced) else "modelled",
                          (f"steam turbine of combined-cycle {steam_of}; " if steam_of else "")
