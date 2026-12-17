@@ -56,12 +56,14 @@ island data.
 import copy
 import dataclasses
 import json
+import math
 from pathlib import Path
 
 import pandas as pd
 
 from gridspine.handoff.converter_controls import CSV as CC_CSV
-from gridspine.handoff.dyr_writer import DYR_CONS, NoPublicLayout, check_model, format_record, machine_records
+from gridspine.handoff.dyr_writer import (DYR_CONS, REGFM_PARAMS, REGFM_PARAMS_SOURCE, NoPublicLayout, check_model,
+                                          format_record, machine_records)
 from gridspine.handoff.raw_writer import write_raw
 from gridspine.schema.contracts import ContractError
 from gridspine.static.campus_flow import apply_hour
@@ -92,25 +94,6 @@ REGFM_B1_EXAMPLE = {"wFlag": 0, "VdrpFlag": 0, "QVFlag": 1, "PQFlag": 1, "FFlag"
                     "ImaxSS": 1.0, "kf": 0.9, "kI": 2.0, "Tpf": 0.02, "TQf": 0.02, "TVf": 0.02, "TIf": 0.02,
                     "Ke": 1.0}
 SPEC = {"REGFM_A1": "PNNL-35110 example (assumed)", "REGFM_B1": "UNIFI VSM specification example (assumed)"}
-#: Each REGFM model's documented parameter list, in its specification's
-#: Table 1 order, without the set points the power flow initialises (Vref,
-#: Qref, Pref) and the rated angular frequency w0 the solver holds. Greek
-#: symbols are spelt in ASCII (w for omega, dw for delta omega). The PSS/E
-#: ICON/CON order is not in either document, so the record stays refused
-#: (``NO_PUBLIC_LAYOUT``); gfm_models.csv carries exactly these names.
-REGFM_PARAMS = {
-    "REGFM_A1": ("XL", "mq", "kpv", "kiv", "Emax", "Emin", "mp", "Pmax", "Pmin", "kppmax", "kipmax", "TPf", "TQf",
-                 "TVf", "Qmax", "Qmin", "VFlag", "QVFlag", "kpqmax", "Kiqmax", "ImaxF"),
-    "REGFM_B1": ("wFlag", "VdrpFlag", "QVFlag", "PQFlag", "FFlag", "ESFlag", "Re", "XL", "mq", "kpv", "kiv", "mp",
-                 "dwmax", "dwmin", "kpPLL", "kiPLL", "dwPLLmax", "dwPLLmin", "Tp", "H", "D1", "D2", "wD", "ImaxSS",
-                 "kf", "kI", "ImaxF", "Tpf", "TQf", "TVf", "TIf", "Ke"),
-}
-REGFM_PARAMS_SOURCE = {
-    "REGFM_A1": "PNNL-35110, Model Specification of Droop-Controlled, Grid-Forming Inverters (REGFM_A1), "
-                "Sep 2023, Table 1",
-    "REGFM_B1": "UNIFI / WECC MVS, Virtual Synchronous Machine Grid-Forming Inverter Model Specification "
-                "(REGFM_B1), Jan 2024, Table 1",
-}
 PENDING = ("REGFM_A1 / REGFM_B1 records await verification of their PSS/E CON order; their parameters are in "
            "gfm_models.csv by name, not in the .dyr")
 LEDGER = (
@@ -136,11 +119,12 @@ DC_LOAD_CSV = "dc_load_models.csv"
 #: The electronic-load parameters of the composite load, named as in the WECC
 #: Composite Load Model Specification (MVS, April 2021), "Electronic Load
 #: Model" (Fel from its load-fraction list). Values: the WECC MVS interim
-#: data-centre representation (draft), IT/UPS electronic load: Fel 0.90 (its
+#: data-centre representation (interim, posted as a draft), IT/UPS electronic load: Fel 0.90 (its
 #: 0.80-0.90 range), PFel 1.0, Vd1 0.85 pu, Vd2 0.50 pu (its 0.50-0.52 range),
 #: frcel 0.85. A data centre's own ride-through replaces them.
 DC_LOAD_NAMES = "WECC Composite Load Model Specification (MVS, April 2021), Electronic Load Model"
-DC_LOAD_VALUES = "WECC MVS interim data center load representation in the CMLD (draft) (assumed)"
+DC_LOAD_VALUES = ("WECC MVS, Interim Data Center Load Representation in the WECC Composite Load Model, "
+                  "September 2025 (interim; posted as a draft), generic example (assumed)")
 DC_LOAD_PARAMS = {"Fel": 0.90, "PFel": 1.0, "Vd1": 0.85, "Vd2": 0.50, "frcel": 0.85}
 DC_LOAD_COLUMNS = ["unit_id", "model", "parameter", "value", "source"]
 #: The model assignment's columns and statuses. ``modelled``: every value of
@@ -265,9 +249,29 @@ def _gfm_rows(campus, uid, block, num, mid):
     return rows
 
 
+def check_dc_load(params) -> None:
+    """Refuse an electronic-load set off its physical range: Fel, PFel and
+    frcel are fractions in [0, 1]; Vd1 and Vd2 are voltages in (0, 1.2] pu
+    with Vd2 < Vd1. A missing, extra or non-finite value is refused."""
+    if set(params) != set(DC_LOAD_PARAMS):
+        raise ContractError(f"{DC_LOAD_MODEL}: parameters {sorted(params)} are not {sorted(DC_LOAD_PARAMS)}")
+    for k, v in params.items():
+        if not (isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)):
+            raise ContractError(f"{DC_LOAD_MODEL}.{k}: {v!r} is not a finite number")
+    for k in ("Fel", "PFel", "frcel"):
+        if not 0.0 <= params[k] <= 1.0:
+            raise ContractError(f"{DC_LOAD_MODEL}.{k} = {params[k]:g}: a fraction, in [0, 1]")
+    for k in ("Vd1", "Vd2"):
+        if not 0.0 < params[k] <= 1.2:
+            raise ContractError(f"{DC_LOAD_MODEL}.{k} = {params[k]:g} pu: outside (0, 1.2]")
+    if not params["Vd2"] < params["Vd1"]:
+        raise ContractError(f"{DC_LOAD_MODEL}: Vd2 = {params['Vd2']:g} pu must be below Vd1 = {params['Vd1']:g} pu")
+
+
 def dc_load_rows(campus) -> pd.DataFrame:
     """The DC load model's electronic-load parameters, by name with sources,
-    one block per campus ``load`` unit (``DC_LOAD_PARAMS``)."""
+    one block per campus ``load`` unit (``DC_LOAD_PARAMS``, checked)."""
+    check_dc_load(DC_LOAD_PARAMS)
     loads = campus.units.index[campus.units["kind"] == "load"]
     return pd.DataFrame([(uid, DC_LOAD_MODEL, k, float(v), f"name: {DC_LOAD_NAMES}; value: {DC_LOAD_VALUES}")
                          for uid in loads for k, v in DC_LOAD_PARAMS.items()], columns=DC_LOAD_COLUMNS)
@@ -328,7 +332,9 @@ def export_campus_bundle(outdir, campus, rows, hour, ledger=(), *, plant=None, m
     gfm_df = pd.DataFrame(gfm, columns=["unit_id", "bus_number", "machine_id", "model", "parameter", "value", "base",
                                         "source"])
     gfm_df.to_csv(out / "gfm_models.csv", index=False)
-    dc_load_rows(campus).to_csv(out / DC_LOAD_CSV, index=False)
+    dc_load = dc_load_rows(campus)
+    if len(dc_load):  # only a campus with loads gets the sidecar; one without is as before
+        dc_load.to_csv(out / DC_LOAD_CSV, index=False)
     drafted_df = pd.DataFrame(drafted, columns=["unit", "record", "param", "value", "source"])
     from gridspine.handoff.psse_pack import SUBDIR, write_psse_pack  # noqa: PLC0415 (GC-04 pack, one call)
     psse = write_psse_pack(out / SUBDIR, hour_campus, case, lines, grid_id, plant=plant,
@@ -341,8 +347,8 @@ def export_campus_bundle(outdir, campus, rows, hour, ledger=(), *, plant=None, m
     _readme(out / "README.md", campus, hour, grid_id, records, drafted_df, gfm_df, omitted,
             [*own_ledger, *ledger], assignment)
     manifest = {"case": case, "hour": str(hour), "f_hz": f_hz,
-                "files": [f"{case}.raw", f"{case}.dyr", "gfm_models.csv", DC_LOAD_CSV, ASSIGNMENT, "README.md",
-                          "manifest.json"],
+                "files": [f"{case}.raw", f"{case}.dyr", "gfm_models.csv",
+                          *([DC_LOAD_CSV] if len(dc_load) else []), ASSIGNMENT, "README.md", "manifest.json"],
                 "records": records, "gfm_units": sorted(gfm_df["unit_id"].unique().tolist()),
                 "omitted": [u for u, _ in omitted], "pending_verification": PENDING,
                 "event": {"kind": "islanding", "trip_machine": list(grid_id) if grid_id else None, "t_s": 0.0}}

@@ -62,3 +62,11 @@ GK A (56) plan GO, 2026-12-17:
 - D8 tests and mutants: a writer→parser round trip per new record type. Mutants cover each new pin count, the unpinned refusal, the placeholder/modelled label, the missing listing and the fuel-cell routing.
 
 GK A addendum: ESST4B and IEEEST (two-source pins) satisfy D1/D2. The ICON/CON split is pinned by a test of the integer fields that GridPACK parses with atoi. The DC load model is refused by name and appears in the README and the table, with a test. The golden fixtures name master 527e1a23.
+
+GK A (56) PR2 plan GO with R1–R5, 2026-12-17. No renames: what is pinned follows the public sources that can be read. PNNL-35110 (and its WECC-hosted copy PNNL-32278) Table 1 gives REGFM_A1; the UNIFI VSM specification (Jan 2024) Table 1 gives REGFM_B1. PowerWorld's implementation names and counts (Xe, Imax, Issmax, A1 Re, B1 Pmin/Pmax) were not checked (bot-gated) and are left out.
+
+- R1 REGFM pins: `REGFM_PARAMS` holds parameter names by model, never a .dyr layout, next to `NO_PUBLIC_LAYOUT` in dyr_writer; the record stays refused (NoPublicLayout), with a test. Each list carries its citation and a note that it is the spec's symbol set in ASCII (ω→w, Δω→dw); both are single-source. gfm_models.csv carries exactly the pinned set per model; an extra or missing name fails. B1 gains Tpf at the spec example 0.02 s, tagged assumed.
+- R2 DC load sidecar: the WECC CMLD electronic-load document is cited by its exact title, date and status (interim, posted as a draft); every value is tagged assumed and generic. The loader refuses Fel, PFel or frcel outside [0, 1], Vd1 or Vd2 outside (0, 1.2], Vd2 ≥ Vd1 and any non-finite value, each with its own test. dc_load_models.csv is written only for a campus with load units; one without loads is byte-identical to master.
+- R3 status: a load is `pending`, its note naming CMLDBLU2's refusal and the sidecar; the CSV and README agree.
+- R4 ESST4B line: written only when a genset uses ESST4B (always avr_pmg or avr_shunt), tested both ways.
+- R5 mutants: the R1 set equality, each R2 bound, the only-with-loads guard, the R3 status and the R4 condition, plus mutants.py on campus_bundle.

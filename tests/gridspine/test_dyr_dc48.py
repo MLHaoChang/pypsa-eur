@@ -14,6 +14,7 @@ missing; and a pack without the new models is byte-identical to master
 527e1a235c8d16c5fa91ec469d9450771a97a6c6 (fixtures in ``data/``).
 """
 
+import hashlib
 import pathlib
 
 import pandas as pd
@@ -497,18 +498,101 @@ def test_the_dc_load_parameters_are_named_and_sourced_per_load(tmp_path):
     }
     assert set(t["source"]) == {
         "name: WECC Composite Load Model Specification (MVS, April 2021), Electronic "
-        "Load Model; value: WECC MVS interim data center load representation in the "
-        "CMLD (draft) (assumed)"
+        "Load Model; value: WECC MVS, Interim Data Center Load Representation in the "
+        "WECC Composite Load Model, September 2025 (interim; posted as a draft), "
+        "generic example (assumed)"
     }
     assert CB._placeholder(t["source"].iloc[0])  # a typical value, never "modelled"
     with pytest.raises(NoPublicLayout, match="CMLDBLU2"):
         DW.check_model("CMLDBLU2", CB.DYR_VERSION)
 
 
-def test_the_dc_load_electronic_share_is_physical():
-    p = CB.DC_LOAD_PARAMS
-    assert 0 < p["Fel"] <= 1 and 0 < p["PFel"] <= 1 and 0 <= p["frcel"] <= 1
-    assert 0 < p["Vd2"] < p["Vd1"] < 1
+def test_the_dc_load_set_passes_its_own_check():
+    CB.check_dc_load(CB.DC_LOAD_PARAMS)
+
+
+@pytest.mark.parametrize(
+    "field,value,ok",
+    [
+        ("Fel", 0.0, True),
+        ("Fel", 1.0, True),
+        ("Fel", -0.01, False),
+        ("Fel", 1.01, False),
+        ("PFel", 0.0, True),
+        ("PFel", 1.0, True),
+        ("PFel", -0.01, False),
+        ("PFel", 1.01, False),
+        ("frcel", 0.0, True),
+        ("frcel", 1.0, True),
+        ("frcel", -0.01, False),
+        ("frcel", 1.01, False),
+        ("Vd1", 1.2, True),
+        ("Vd1", 1.21, False),
+        ("Vd2", 0.0, False),
+        ("Vd2", 0.01, True),
+        ("Vd2", -0.1, False),
+    ],
+)
+def test_each_dc_load_bound_is_checked(field, value, ok):
+    params = dict(CB.DC_LOAD_PARAMS, **{field: value})
+    if ok:
+        CB.check_dc_load(params)
+    else:
+        with pytest.raises(ContractError, match=field):
+            CB.check_dc_load(params)
+
+
+def test_vd1_at_its_upper_bound_with_vd2_above_vd1_is_refused():
+    CB.check_dc_load(dict(CB.DC_LOAD_PARAMS, Vd1=0.5000001, Vd2=0.5))
+    with pytest.raises(ContractError, match="Vd2 = 0.5 pu must be below Vd1"):
+        CB.check_dc_load(dict(CB.DC_LOAD_PARAMS, Vd1=0.5, Vd2=0.5))
+    with pytest.raises(ContractError, match="must be below Vd1"):
+        CB.check_dc_load(dict(CB.DC_LOAD_PARAMS, Vd1=0.6, Vd2=0.85))
+
+
+@pytest.mark.parametrize("v", [float("nan"), float("inf"), "0.9", True, None])
+@pytest.mark.parametrize("field", list(CB.DC_LOAD_PARAMS))
+def test_a_dc_load_value_that_is_not_a_finite_number_is_refused(field, v):
+    with pytest.raises(ContractError, match=f"{field}: .* is not a finite number"):
+        CB.check_dc_load(dict(CB.DC_LOAD_PARAMS, **{field: v}))
+
+
+@pytest.mark.parametrize("drop,add", [("Fel", None), (None, "Fmd")])
+def test_a_dc_load_set_with_a_missing_or_extra_name_is_refused(drop, add):
+    params = dict(CB.DC_LOAD_PARAMS)
+    if drop:
+        del params[drop]
+    if add:
+        params[add] = 0.1
+    with pytest.raises(ContractError, match="are not"):
+        CB.check_dc_load(params)
+
+
+def test_the_bundle_checks_the_dc_load_set(tmp_path, monkeypatch):
+    monkeypatch.setitem(CB.DC_LOAD_PARAMS, "Vd2", 0.9)
+    with pytest.raises(ContractError, match="must be below Vd1"):
+        bundle(tmp_path)
+
+
+#: master 3cb8c91b, the reference campus without its load (recorded before DC 48 PR2).
+NO_LOAD_MASTER_SHA256 = {
+    "README.md": "31778c5ddbe57f2765eac92f8f2b019fc76802859ac51dcdc0b8b49ec512ba25",
+    "manifest.json": "e855f19fd642a9ca65416f319f0710e559a2fd5b9d3200aa88068851a1eb5092",
+    "model_assignment.csv": "779d62a8f50647b6d23a9e2412cd92cd2f8a41587af66a1900018c984bf01d32",
+    "gfm_models.csv": "bac9e6eabd15162aba26ea15de2cf27d491c150b9b20127dec64e1c743f86077",
+}
+
+
+def test_a_campus_without_loads_gets_no_sidecar_and_is_as_on_master(tmp_path):
+    s = spec()
+    del s["campus"]["units"]["DC_LOAD"]
+    r = rows()
+    _, b = bundle(tmp_path, s, r[r["unit_id"] != "DC_LOAD"])
+    assert not (b.path / CB.DC_LOAD_CSV).exists()
+    assert CB.DC_LOAD_CSV not in __import__("json").loads(read(b, "manifest.json"))["files"]
+    assert {
+        k: hashlib.sha256((b.path / k).read_bytes()).hexdigest() for k in NO_LOAD_MASTER_SHA256
+    } == NO_LOAD_MASTER_SHA256
 
 
 # --- REGFM: the documented parameter lists, record refused ------------------------
@@ -547,10 +631,30 @@ def test_gfm_models_csv_carries_exactly_the_documented_list(tmp_path, island, mo
         DW.check_model(model, CB.DYR_VERSION)
 
 
-def test_a_regfm_row_set_off_the_documented_list_is_refused(tmp_path, monkeypatch):
+def test_a_regfm_row_set_with_an_extra_name_is_refused(tmp_path, monkeypatch):
     monkeypatch.setitem(CB.REGFM_A1_EXAMPLE, "Xe", 0.15)
     with pytest.raises(ContractError, match="not the documented list"):
         bundle(tmp_path)
+
+
+def test_a_regfm_row_set_with_a_missing_name_is_refused(tmp_path, monkeypatch):
+    monkeypatch.delitem(CB.REGFM_A1_EXAMPLE, "kpv")
+    with pytest.raises(ContractError, match="not the documented list"):
+        bundle(tmp_path)
+
+
+def test_the_regfm_lists_are_names_next_to_the_refusal_not_a_layout():
+    assert CB.REGFM_PARAMS is DW.REGFM_PARAMS
+    assert set(DW.REGFM_PARAMS) <= set(NO_PUBLIC_LAYOUT)
+    assert not set(DW.REGFM_PARAMS) & set(MODEL_PIN)
+    assert all(src.startswith("single source: ") for src in DW.REGFM_PARAMS_SOURCE.values())
+
+
+def test_b1_tpf_is_the_spec_example_tagged_assumed(tmp_path):
+    _, b = bundle(tmp_path, spec(bess_island=vsm_bess()))
+    g = pd.read_csv(b.path / "gfm_models.csv").set_index("parameter")
+    assert g.at["Tpf", "value"] == 0.02
+    assert g.at["Tpf", "source"] == "UNIFI VSM specification example (assumed)"
 
 
 def test_the_esst4b_stand_in_is_stated_only_when_written(tmp_path):
@@ -561,6 +665,8 @@ def test_the_esst4b_stand_in_is_stated_only_when_written(tmp_path):
     _, a = _gas(tmp_path / "a", prime_mover="gas_turbine", exciter="ESST4B", pss=False)
     _, b = _gas(tmp_path / "b", prime_mover="gas_turbine", exciter="SEXS", pss=False)
     assert line in read(a, "README.md") and line not in read(b, "README.md")
+    # ESST4B is written only on an avr_pmg or avr_shunt genset: the island schema
+    # refuses it with excitation "none" (test_the_genset_model_fields_are_checked).
 
 
 def test_a_unit_without_parameters_is_missing_never_defaulted(tmp_path):
