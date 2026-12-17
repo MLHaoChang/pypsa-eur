@@ -13,6 +13,7 @@ import { useHubStudy } from '../../pages/hubDesign/useHubData'
 import { studyHasResults } from '../../pages/hubDesign/flow'
 import { campusApi } from '../../api/campusElectrical'
 import { controlFindings } from '../../pages/hubDesign/ControlChapter'
+import { GFM_KEY } from '../../pages/CampusIslandGfmSection'
 import { ISLAND_REPORT_KEY } from '../../pages/CampusIslandSection'
 import { CONTROL_STRATEGY_KEY } from '../../pages/controlStrategyWords'
 import { studyStagesApi, studyStagesKey, type StageRow } from '../../api/studyChain'
@@ -146,12 +147,18 @@ export default function StudyChainStepper() {
   const controlReport = useQuery({ queryKey: ISLAND_REPORT_KEY(project ?? ''), retry: false,
     queryFn: () => campusApi.islandReport(project as string), enabled: !!project && mode === 'guided' })
   const controlProposal = useQuery({ queryKey: CONTROL_STRATEGY_KEY(project ?? ''), retry: false,
-    queryFn: () => campusApi.controlStrategy(project as string), enabled: !!project && mode === 'guided' })
+    queryFn: () => campusApi.controlStrategy(project as string), enabled: !!project })
+  // Expert's Dynamics opens the Grid-forming tab, which shows the recommendation and the control proposal.
+  const gfm = useQuery({ queryKey: GFM_KEY(project ?? ''), retry: false,
+    queryFn: () => campusApi.gfmSettings(project as string), enabled: !!project && mode === 'expert' })
+  const proposalHeld = !!controlProposal.data && controlProposal.data.state !== 'not_run'
   const controlLoading = controlReport.isPending || controlProposal.isPending
   const holds = (stage: string): boolean | null => stage === 'ram'
     ? (studyPending ? null : studyHasResults(study))
     : stage === 'dynamics' && mode === 'guided'
-      ? (controlLoading ? null : !!controlFindings(controlReport.data) || (!!controlProposal.data && controlProposal.data.state !== 'not_run'))
+      ? (controlLoading ? null : !!controlFindings(controlReport.data) || proposalHeld)
+    : stage === 'dynamics'
+      ? (gfm.isPending || controlProposal.isPending ? null : !!gfm.data?.recommendation || proposalHeld)
     : (solve === undefined ? null : !!solve.condition)
   if (!data || !data.started || data.stages.length === 0) return null
   const label = (s: string) => data.stages.find(r => r.stage === s)?.label ?? s
