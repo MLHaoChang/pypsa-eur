@@ -94,3 +94,43 @@ def test_other_archetypes_do_not_fill(preview, via):
     assert body["pack_values"]["import_p_nom_mw"] == 45.0  # the Links' own sum
     assert body["pack_values"]["levers"]["import_cap"] is False
     assert isinstance(preview(via, _no_link(_network()), archetype="strong_grid"), dict)
+
+
+def _direct(n, pack):
+    """`eh_readiness` called as master's route called it, with ``pack``,
+    encoded as the route encodes its body."""
+    from fastapi.encoders import jsonable_encoder
+
+    from models.energy_hub import DEFAULT_EH_BUDGET_SOLVES
+    from routers.simulation import _state
+    from services.adequacy.eh_readiness import eh_readiness
+    from services.adequacy.eh_study import _private_copy
+
+    cfg = _state.get("solver_config")
+    return jsonable_encoder(eh_readiness(
+        _private_copy(n), pack, budget_solves=DEFAULT_EH_BUDGET_SOLVES,
+        stages=None, voll=getattr(cfg, "voll", None), dtc_attribution=None))
+
+
+def test_the_whole_preview_runs_on_the_networks_limit(preview, install_network):
+    # GK A 57 P2: the pack, not only the label. The preview on a 45 MW network
+    # is exactly readiness for a pack capped at 45 MW, and not the pack's own.
+    from services.adequacy.eh_study_runner import _PACK_FACTORY, apply_pack_overrides
+
+    n = _network(45.0)
+    body = preview("route", n)
+    capped = apply_pack_overrides(_PACK_FACTORY["weak_flexible"](),
+                                  {"import_p_nom_mw": 45.0})
+    assert body == _direct(n, capped)
+    assert body != _direct(n, _PACK_FACTORY["weak_flexible"]())
+
+
+@pytest.mark.parametrize("build", [lambda: _network(45.0), lambda: _no_link(_network())],
+                         ids=["45mw", "no_link"])
+def test_strong_grid_preview_is_unchanged(preview, build):
+    # GK A 57 P3: no import cap in the pack, so the whole body is master's.
+    from services.adequacy.eh_study_runner import _PACK_FACTORY
+
+    n = build()
+    body = preview("route", n, archetype="strong_grid")
+    assert body == _direct(n, _PACK_FACTORY["strong_grid"]())
