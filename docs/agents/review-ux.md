@@ -157,6 +157,10 @@ Post each verdict as a PR comment, with the attribution footer: `UX OK @<full sh
 - (bp) Re-check each plan-GO condition on the built PR, item by item. A dropped condition is NOT OK unless the PR body says why (#2764, #2733).
 - (bq) A range hint is words from one shared helper ("above 0, up to 3600", "0 to below 1", "0 or more"), never ">0" or "<1" (#2764).
 - (br) A backend refusal string that the chat reads follows (bl) like the card: it names only a next action that exists today (#2758).
+- (bs) A Guided scroll inside the same panel needs no Back pill. An Expert tab switch away from an open item does (`withReturnFromEconomics`) (#2801).
+- (bt) Input editors for a RAM study may sit next to the FMECA in Results (#2807, #2779).
+- (bu) A shot that shows the app's own first-visit tour popover shows a reachable state, so (bo) accepts it (#2798).
+- (bv) "Assumed" as a chip for the choice and "· Assumed" in a cost line for the price may appear together (#2807, #2798).
 
 ## Master merges
 
