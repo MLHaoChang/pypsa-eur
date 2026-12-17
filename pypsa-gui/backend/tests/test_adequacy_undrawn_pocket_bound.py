@@ -248,11 +248,11 @@ def test_the_note_has_one_sentence_per_pocket_with_its_own_figure():
         years=1.0,
     )
     note = cf.certification_note(rows)
-    # Never one "together" across pockets; a figure of 10 h/yr or more is
-    # whole hours, never an exponent.
+    # Never one "together" across pockets; every figure through the review's
+    # h/yr formatter (two decimals, never an exponent: UX 53).
     assert (
         "The simulation drew no hour with fa out, so the upper end of the "
-        "confidence interval uses its closed-form figure, 88 h/yr. "
+        "confidence interval uses its closed-form figure, 87.6 h/yr. "
         "The simulation drew no hour with fb1 and fb2 out together, so the "
         "upper end of the confidence interval uses their closed-form figure, "
         "0.88 h/yr, which takes each feeder's outages as independent."

@@ -818,8 +818,11 @@ def certification_note(rows: list[dict]) -> str | None:
             many = len(names) > 1
             listed = ", ".join(names[:-1]) + " and " + names[-1] if many else names[0]
             ci = float((group[0].get("lole_ci_h") or [0.0, 0.0])[1])
-            # UX (53): the ledger's precision (0.22 h/yr), names via plainIds.
-            shown = f"{ci:.2g}" if ci < 10 else f"{ci:.0f}"
+            # UX (53): the review's h/yr formatter (the certification line's
+            # two decimals, 0.22 h/yr as the ledger), names via plainIds.
+            from services.adequacy.eh_review import _fmt
+
+            shown = _fmt(ci)
             parts.append(
                 f"The simulation drew no hour with {listed} out"
                 + (" together" if many else "")
