@@ -3,7 +3,7 @@
 
 # 46b Power-quality check: route and surfaces
 
-Status: needs-triage
+Status: done (#2812)
 Model: claude-opus-5-5
 Model tier: opus
 Review: GK B (route), UX (surfaces)
