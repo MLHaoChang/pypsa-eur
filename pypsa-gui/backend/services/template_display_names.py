@@ -214,7 +214,7 @@ _SITE = _rows(
         "pv_new_{y}": "New solar ({y})",
     },
     Link={"grid_import": "Grid connection", "critical_feeder": "Critical feeder",
-          "critical_feeder_2": "Second critical feeder"},
+          "critical_feeder_2": "Critical feeder 2"},
     Load={"general_load": "General load", "critical_load": "Critical load"},
     StorageUnit={
         "site_battery": "Site battery",

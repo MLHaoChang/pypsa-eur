@@ -156,3 +156,9 @@ def test_the_table_has_the_pinned_shape(tid):
         for token in ("{y}", "{n}"):
             assert (token in cid) == (token in name), (cls, cid, name)
         assert sum(t in cid for t in ("{y}", "{n}")) <= 1, (cls, cid)
+
+
+def test_the_second_critical_feeder_reads_critical_feeder_2():
+    # DC COH 29 (UX 53): the template name and the Results card's riskName agree.
+    assert tdn.name_for("eh_site", "Link", "critical_feeder") == "Critical feeder"
+    assert tdn.name_for("eh_site", "Link", "critical_feeder_2") == "Critical feeder 2"
