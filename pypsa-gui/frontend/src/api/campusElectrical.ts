@@ -174,12 +174,24 @@ export interface InvestedComplianceRow extends ComplianceRow {
   limit_max_with_measures?: number | null
 }
 
+/** One row of a case's `model_assignment.csv` (DC 48). `status` is gridspine's word as written:
+ *  modelled, placeholder, pending or missing today; a newer one arrives unchanged. */
+export interface ModelAssignmentRow {
+  unit_id: string
+  kind: string
+  records: string
+  status: string
+  note: string
+}
+
 export interface PsseBundle {
   name: string
   period: number | null
   hour: number | null
   files: { name: string; size: number }[]
   size: number
+  /** PSS/E cases only: the per-unit model assignment; null when the case has none (an older run). */
+  assignment?: ModelAssignmentRow[] | null
 }
 
 /** `GET /psse`: the latest campus run's PSS/E bundles. `skipped` and `error` say why a run wrote none. */

@@ -230,3 +230,55 @@ def test_bundle_folders_list_in_period_then_hour_order_not_text_order(tmp_path):
         "p2030_h100",
         "p2031_h1",
     ]
+
+
+# ── DC 48: each listed case carries its per-unit model assignment ─────────────
+
+def test_each_case_lists_its_model_assignment_as_written(island_run):
+    project, run = island_run
+    listing = ce.psse_bundles(project)
+    for b in listing["bundles"]:
+        on_disk = (run / "psse" / b["name"] / "model_assignment.csv").read_text().splitlines()
+        assert on_disk[0] == "unit_id,kind,records,status,note"
+        assert len(b["assignment"]) == len(on_disk) - 1 > 0
+        assert set(b["assignment"][0]) == {"unit_id", "kind", "records", "status", "note"}
+        assert all(isinstance(v, str) for r in b["assignment"] for v in r.values())
+
+
+def _write_assignment(run, name, text):
+    (run / "psse" / name / "model_assignment.csv").write_text(text)
+
+
+def test_a_status_the_app_does_not_know_lists_unchanged(island_run):
+    project, run = island_run
+    name = ce.psse_bundles(project)["bundles"][0]["name"]
+    _write_assignment(run, name, "unit_id,kind,records,status,note\nG1,gas,,pending,\nG2,gas,,someday,why\n")
+    got = ce.psse_bundles(project)["bundles"][0]["assignment"]
+    assert got == [
+        {"unit_id": "G1", "kind": "gas", "records": "", "status": "pending", "note": ""},
+        {"unit_id": "G2", "kind": "gas", "records": "", "status": "someday", "note": "why"},
+    ]
+
+
+@pytest.mark.parametrize("text", [None, "unit_id,kind\nG1,gas\n", "\"unclosed\n"])
+def test_a_missing_or_unreadable_assignment_lists_as_none(island_run, text):
+    project, run = island_run
+    name = ce.psse_bundles(project)["bundles"][0]["name"]
+    f = run / "psse" / name / "model_assignment.csv"
+    if text is None:
+        f.unlink()
+    else:
+        f.write_text(text)
+    b = ce.psse_bundles(project)["bundles"][0]
+    assert b["assignment"] is None and b["files"]
+
+
+def test_an_assignment_that_is_a_symlink_lists_as_none(island_run, tmp_path):
+    project, run = island_run
+    name = ce.psse_bundles(project)["bundles"][0]["name"]
+    outside = tmp_path / "x.csv"
+    outside.write_text("unit_id,kind,records,status,note\nX,gas,,modelled,\n")
+    f = run / "psse" / name / "model_assignment.csv"
+    f.unlink()
+    f.symlink_to(outside)
+    assert ce.psse_bundles(project)["bundles"][0]["assignment"] is None
