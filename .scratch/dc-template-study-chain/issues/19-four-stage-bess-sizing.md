@@ -63,3 +63,25 @@ Each PR states the before/after template results when it changes them (MONEY-YR-
 - F7: the table enters no digest, study basis, record basis or loop fingerprint (test: existing outputs byte-identical with and without the hook). A `BessFourStageError` in the hook is `{"refused": reason}`, the loop result otherwise unchanged (tested).
 - F8: a quantity with no driver reads "not sized", never 0. NaN, inf and negative each refused, each tested.
 - F9: mutants on `bess_four_stage.py` and on the hook's lines; survivors in the PR body.
+
+### PR 2 plan (2026-12-17): GK A (57) GO on part 1, GK B (101) GO on parts 2–3
+
+The sizing loop runs only inside the intent comparison, so "the latest sizing run per scenario" is the project's latest comparison job (in memory), per design intent.
+
+GK A conditions (stage-4 inputs, `services/adequacy/bess_stage4_inputs.py`):
+- Q1 (a): no per-string reliability in the request → stage 4 stays not_sized ("no per-string reliability input"). No placeholder constant; PR 3's UI asks for it.
+- S1: one `size_bess` call, `dc_backup.project_bess_sizing`, used by `reserve_products._derive_dc` too; its tests pass unedited.
+- S2: only the named refusals are caught (DcBackupError, the spec's ValidationError, an unreadable island); each is None plus a note, one test each; a refused spec never reads as genset.
+- S3: target = `availability_from_lole` of the study basis's criterion; the availability block cites it (`target_basis`) beside `metric_ref`. Non-h/yr unit or missing criterion → None plus a note.
+- S4: a request carrying a server-set field (`backup_sizing`, `availability_target`, `availability_basis`, `bess_input_notes`) is 422 naming it; one test each.
+- S5: fingerprint, record inputs and loop outputs byte-identical with and without the stage-4 inputs; template results unchanged (MONEY-YR-SEED-1) in the PR body.
+- S6: mutants on `bess_stage4_inputs.py` and the call site in `routers/compare.py`.
+
+GK B conditions (route `GET /api/projects/{name}/bess-requirement`, tool `get_bess_requirement`):
+1. In memory only: null and the chat no_data say "no intent comparison in this server session"; test null after the record is cleared.
+2. Currency: an aborted or failed loop's row carries no table; `out_of_date` lists a changed network (fingerprint sha256), sidecars, or stage-4 sources; the chat summary leads with "out of date: …".
+3. The polled `GET intent-comparison` payload is unchanged (pinned by a test); `bess_requirements` deep-copies under the lock.
+4. `unknown_design_intent` as an `error_kind` dict literal naming the held intents; tested through the tool too.
+5. The description claims only payload fields, tested per state; summary and forwarded table capped; not_sized never 0; the subsystem caveat in the description and each availability line.
+6. Fragments; golden route surface `[]` because SCHEMA 1 holds no money field (tested).
+7. Mutants on the dispatcher and the route.

@@ -739,6 +739,7 @@ def post_intent_comparison(
     db: DBSession = Depends(get_db),
 ) -> dict:
     """Start the comparison as a background job on the project's own saved network (AS-10)."""
+    from services.adequacy.bess_stage4_inputs import sources_sha256, stage4_inputs
     from services.adequacy.sizing_loop_runner import (SizingInputs, SizingLoopRefusal, _check_inputs, project_inputs,
                                                       refusals, run_sizing)
     from services.compare import intent_jobs
@@ -768,6 +769,9 @@ def post_intent_comparison(
         inputs["simulated_floors"] = project_floors(
             project.directory, network, inputs.get("ramp_mw_per_min"),
             timezone=config_commercial(config).get("timezone") or None)
+        # DC chain 19 PR 2: the BESS table's stage-4 inputs from the project (backup strings, study-basis
+        # target); read by the table only, never by a solve or the fingerprint below.
+        inputs = stage4_inputs(network, project.directory, inputs)
         _check_inputs(network, SizingInputs(**inputs))
         if refusals(config):
             # Each line opens with its setting's label (UX 2): no "cannot run" prefix.
@@ -816,7 +820,7 @@ def post_intent_comparison(
     started = False
     try:
         out = intent_jobs.start(project.uuid, body.intents, work, inputs=used, fingerprint=fingerprint,
-                                sidecar_digests=digests)
+                                sidecar_digests=digests, bess_sources_sha256=sources_sha256(project.directory))
         started = True
         return out
     except intent_jobs.JobBusy as exc:
@@ -835,6 +839,59 @@ def get_intent_comparison(project: AuthorizedProject = ProjectAccessDep) -> dict
     if out is not None:
         out["sidecars_changed"] = _sidecars_changed(project.directory, out)
     return out
+
+
+@router.get("/{name}/bess-requirement")
+def get_bess_requirement(intent: str | None = None, project: AuthorizedProject = ProjectAccessDep) -> dict | None:
+    """DC chain 19: the four-stage BESS requirement table (`bess_four_stage`, SCHEMA 1) of each design intent in
+    the latest intent comparison this server process holds, `?intent=` for one. `null` (200) when it holds none
+    (the record lives in memory, so a restart clears it), as GET .../intent-comparison. Each row's
+    `bess_requirement` is the table, `{"refused": reason}`, or null (that intent's loop solved no round, or was
+    aborted or failed). `out_of_date` lists what changed in the project since the run (empty: nothing known to
+    have changed). An intent the run does not hold is 422 `unknown_design_intent`."""
+    from services.compare import intent_jobs
+
+    out = intent_jobs.bess_requirements(project.uuid)
+    if out is None:
+        return None
+    if intent is not None:
+        held = [r["intent"] for r in out["intents"]]
+        if intent not in held:
+            raise HTTPException(422, detail={
+                "error_kind": "unknown_design_intent",
+                "message": (f"intent {intent} is not in the latest comparison; it holds "
+                            f"{', '.join(held) or 'no finished intents yet'}."),
+            })
+        out["intents"] = [r for r in out["intents"] if r["intent"] == intent]
+    out["sidecars_changed"] = _sidecars_changed(project.directory, out)
+    out["out_of_date"] = _bess_out_of_date(project.directory, out)
+    for k in ("fingerprint", "sidecar_digests", "bess_sources_sha256"):
+        out.pop(k)
+    return out
+
+
+def _bess_out_of_date(directory: pathlib.Path, rec: dict) -> list[str]:
+    """What changed in the project since the comparison ran, each as a sentence: the saved network (its sha256
+    against the run's fingerprint), the solve sidecars (`sidecars_changed`) and what stage 4 read
+    (`bess_stage4_inputs.sources_sha256`). A side that cannot be read adds nothing."""
+    import hashlib
+
+    from services.adequacy.bess_stage4_inputs import sources_sha256
+
+    reasons = []
+    ran = (rec.get("fingerprint") or {}).get("network_sha256")
+    nc_path = directory / "network.nc"
+    if ran is not None:
+        with PyPSAService.get_netcdf_io_lock():
+            now = hashlib.sha256(nc_path.read_bytes()).hexdigest() if nc_path.exists() else None
+        if now != ran:
+            reasons.append("the saved network changed since the comparison ran")
+    if rec.get("sidecars_changed"):
+        reasons.append("the island settings, cuts or grid limits changed since the comparison ran")
+    if rec.get("bess_sources_sha256") is not None and sources_sha256(directory) != rec["bess_sources_sha256"]:
+        reasons.append("the backup setting or the study basis's availability target changed since the "
+                       "comparison ran")
+    return reasons
 
 
 def _sidecars_changed(directory, record: dict) -> bool | None:

@@ -1505,6 +1505,25 @@ def project_spec(project_dir, tpl) -> tuple[str, Any, Any]:
     return tid, DataCentreLoadSpec.model_validate(raw), planning
 
 
+def project_bess_sizing(n, island: dict, tid: str, spec, planning, tpl) -> dict[str, Any]:
+    """``size_bess`` of a saved data-centre project's backup (``project_spec``'s
+    ``tid``, ``spec`` and ``planning``) on ``n``: its named critical load, its
+    firm genset fleet and the planning horizon (the template's native one when
+    the project stores none). The one call ``reserve_products`` and the BESS
+    table's stage 4 (``bess_stage4_inputs``) both make; ``DcBackupError`` as
+    ``size_bess`` refuses."""
+    from services.adequacy.site_peak import firm_genset_mw, named_load
+
+    plan = planning or tpl.NATIVE_PLANNING[tid]
+    return size_bess(
+        named_load(n, critical_loads(island)),
+        firm_genset_mw=firm_genset_mw(n, island)[0],
+        backup=spec.backup,
+        redundancy=spec.redundancy,
+        years=plan.analysis_years,
+    )
+
+
 def save_backup(project_dir, tpl, backup: dict) -> dict:
     """Store ``backup`` as the project's ``dc_load.spec.backup`` after the
     create body's own checks (``dc_load_spec``: the BackupSpec validators,

@@ -27,16 +27,25 @@ def _key(project_uuid: str) -> str:
     return project_uuid
 
 
+#: Record keys the polled payload never carries.
+_PRIVATE = ("stop_event", "bess_sources_sha256")
+#: A row of one of these loop statuses carries no BESS table: its numbers would come from a partial loop.
+_NO_TABLE = ("aborted", "failed")
+
+
 def start(project: str, specs, work, inputs: dict | None = None, fingerprint: dict | None = None,
-          sidecar_digests: dict | None = None) -> dict:
+          sidecar_digests: dict | None = None, bess_sources_sha256: str | None = None) -> dict:
     """Start `work(stop_event, on_progress)` (returns `{"rows": [...]}`) in a thread; JobBusy if one is running.
     `inputs` (the values the run uses, each with its source) and `fingerprint` (`chosen_sheet.fingerprint`) are
     kept on the record as given, and so are `sidecar_digests` (the solve sidecars the run reads, C#18); `job_id`
-    names this run, so a pick names the comparison the user saw (DC 10a)."""
+    names this run, so a pick names the comparison the user saw (DC 10a). `bess_sources_sha256` digests what the
+    BESS table's stage 4 read from the project (`bess_stage4_inputs.sources_sha256`); kept out of the polled
+    payload."""
     stop = threading.Event()
     record = {"job_id": uuid.uuid4().hex, "status": "running", "progress": {s.intent: "queued" for s in specs},
               "rows": [], "error": None, "started_at": time.time(), "finished_at": None, "stop_event": stop,
-              "inputs": inputs, "fingerprint": fingerprint, "sidecar_digests": sidecar_digests}
+              "inputs": inputs, "fingerprint": fingerprint, "sidecar_digests": sidecar_digests,
+              "bess_sources_sha256": bess_sources_sha256}
 
     def on_progress(intent, state, row):
         with _LOCK:
@@ -66,8 +75,9 @@ def start(project: str, specs, work, inputs: dict | None = None, fingerprint: di
 
 
 def _public_row(row: dict) -> dict:
-    """The row as polled: its sheet replaced by `sheet_ok` and `sheet_flags` (None when it has none)."""
-    out = {k: v for k, v in row.items() if k != "sheet"}
+    """The row as polled: its sheet replaced by `sheet_ok` and `sheet_flags` (None when it has none); the BESS
+    requirement table is served by `bess_requirements` alone."""
+    out = {k: v for k, v in row.items() if k not in ("sheet", "bess_requirement")}
     sheet = row.get("sheet")
     out["sheet_ok"] = None if sheet is None else bool(sheet.get("ok"))
     out["sheet_flags"] = None if sheet is None else list(sheet.get("flags") or [])
@@ -77,7 +87,7 @@ def _public_row(row: dict) -> dict:
 def view(record: dict) -> dict:
     with _LOCK:
         out = {k: (list(v) if isinstance(v, list) else dict(v) if isinstance(v, dict) else v)
-               for k, v in record.items() if k not in ("stop_event",)}
+               for k, v in record.items() if k not in _PRIVATE}
         out["rows"] = [_public_row(r) for r in out["rows"]]
         return out
 
@@ -90,6 +100,25 @@ def snapshot(project: str, job_id: str) -> dict | None:
         if rec is None or rec.get("job_id") != job_id:
             return None
         return copy.deepcopy({k: v for k, v in rec.items() if k != "stop_event"})
+
+
+def bess_requirements(project: str) -> dict | None:
+    """DC chain 19 PR 2: the latest comparison's BESS requirement table per intent (deep copy), None when this
+    server process holds none (the record lives in memory). `intents` lists the finished rows in run order:
+    `{intent, outcome, bess_requirement}`; an aborted or failed loop's row carries no table. The fingerprint,
+    sidecar digests and stage-4 source digest are for the caller's currency check."""
+    with _LOCK:
+        rec = _JOBS.get(_key(project))
+        if rec is None:
+            return None
+        return copy.deepcopy({
+            "job_id": rec["job_id"], "status": rec["status"], "error": rec["error"],
+            "finished_at": rec["finished_at"], "fingerprint": rec.get("fingerprint"),
+            "sidecar_digests": rec.get("sidecar_digests"), "bess_sources_sha256": rec.get("bess_sources_sha256"),
+            "intents": [{"intent": r.get("intent"), "outcome": r.get("outcome"),
+                         "bess_requirement": None if r.get("status") in _NO_TABLE else r.get("bess_requirement")}
+                        for r in rec["rows"]],
+        })
 
 
 def get(project: str) -> dict | None:
