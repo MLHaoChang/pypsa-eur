@@ -7,7 +7,7 @@ import { openSectionInGuided, openStudyBasis, STAGE_INPUT_HOME } from '../../lay
 import { ISLAND_SOURCE_WORDS } from '../../pages/islandWords'
 import { useUIStore } from '../../store/uiStore'
 import { STAGE_LINE_WORDS } from './stageCardWords'
-import StageOpeners from './StageOpeners'
+import StageOpeners, { StageNoResult } from './StageOpeners'
 import {
   BASIS_HOME, StagePill, assumedCounts, nextStage, outOfDateLines, showsAssumed, stageNote,
   useStageChain,
@@ -53,6 +53,7 @@ export default function StudyChainStepper() {
               {note && (
                 <span className="basis-full pl-6 text-[11px] text-muted" data-testid={`stage-${row.stage}-why`}>{note.map(l => <span key={l} className="block">{l}</span>)}</span>
               )}
+              <StageNoResult row={row} mode={mode} holds={holds} />
               <StageOpeners row={row} next={next} mode={mode} controlInScope={controlInScope} holds={holds} />
               {mode === 'guided' && STAGE_LINE_WORDS[row.stage] && (
                 <span className="basis-full pl-6 text-[11px] text-muted" data-testid={`stage-${row.stage}-line`}>

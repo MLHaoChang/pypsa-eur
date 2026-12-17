@@ -17,11 +17,6 @@ export default function StageOpeners({ row, next, mode, controlInScope, holds }:
   const view = STAGE_VIEW[mode][row.stage]
   return (
     <>
-      {row.status === 'done' && view && holds(row.stage) === false && (
-        <span className="basis-full pl-6 text-[11px] text-muted" data-testid={`stage-${row.stage}-no-result`}>
-          {resultElsewhereWords(row.record?.ran_at)}
-        </span>
-      )}
       {STAGE_INPUT_HOME[row.stage] && (
         <button type="button" data-testid={`stage-${row.stage}-inputs`}
           onClick={() => openStageInputs(row.stage)}
@@ -40,5 +35,15 @@ export default function StageOpeners({ row, next, mode, controlInScope, holds }:
           className="text-link underline underline-offset-2">{view.label} ›</button>
       )}
     </>
+  )
+}
+
+/** The neutral line for a Done stage whose result this project's Results tab does not hold. */
+export function StageNoResult({ row, mode, holds }: Pick<Props, 'row' | 'mode' | 'holds'>) {
+  if (!(row.status === 'done' && STAGE_VIEW[mode][row.stage] && holds(row.stage) === false)) return null
+  return (
+    <span className="basis-full pl-6 text-[11px] text-muted" data-testid={`stage-${row.stage}-no-result`}>
+      {resultElsewhereWords(row.record?.ran_at)}
+    </span>
   )
 }

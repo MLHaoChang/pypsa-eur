@@ -3,18 +3,18 @@
 // the one opener, the stage sentence) from the same data (stageChain.tsx), so Expert never shows less than
 // Guided. The slots for run and knobs, artefacts and readiness come in later PRs; the battery slot is DC 19's.
 // A project without a chain shows nothing.
-import { openStudyBasis } from '../../layout/flowNavigation'
+import { openStudyBasis, STAGE_INPUT_HOME } from '../../layout/flowNavigation'
 import { ISLAND_SOURCE_WORDS } from '../../pages/islandWords'
 import { STAGE_LINE_WORDS } from './stageCardWords'
-import StageOpeners from './StageOpeners'
+import StageOpeners, { StageNoResult } from './StageOpeners'
 import { StagePill, nextStage, showsAssumed, stageNote, useStageChain } from './stageChain'
 import type { StageRow } from '../../api/studyChain'
 
 /** The groups, in order; a stage the record adds that none lists falls into the last. */
 export const STAGE_GROUPS: { id: string, title: string, stages: string[] }[] = [
-  { id: 'inputs', title: 'Inputs and load', stages: ['inputs', 'load'] },
-  { id: 'study', title: 'Time base, reliability and planning', stages: ['time_base', 'ram', 'planning'] },
-  { id: 'checks', title: 'Operation, dynamics and report', stages: ['dispatch', 'dynamics', 'report'] },
+  { id: 'inputs', title: 'Inputs', stages: ['inputs', 'load'] },
+  { id: 'studies', title: 'Studies', stages: ['time_base', 'ram', 'planning', 'dispatch', 'dynamics'] },
+  { id: 'report', title: 'Report', stages: ['report'] },
 ]
 
 export function groupStages(rows: StageRow[]): { id: string, title: string, rows: StageRow[] }[] {
@@ -56,7 +56,9 @@ export default function StudyChainWorkspace() {
                       <span className="w-4 text-right text-muted">{order.indexOf(row.stage) + 1}</span>
                       <span className="font-medium">{row.label}</span>
                       <StagePill row={row} />
-                      {row.stage === next && <span data-testid={`stage-${row.stage}-next`} className="text-[11px] text-muted">Next</span>}
+                      {row.stage === next && !STAGE_INPUT_HOME[row.stage] && (
+                        <span data-testid={`stage-${row.stage}-next`} className="text-[11px] text-muted">Next</span>
+                      )}
                       {showsAssumed(row, assumed) && (
                         <span data-testid={`stage-${row.stage}-assumed`}
                           className="rounded-full bg-warn/12 px-2 py-0.5 text-[11px] text-warn whitespace-nowrap">
@@ -65,6 +67,7 @@ export default function StudyChainWorkspace() {
                       )}
                     </span>
                   </div>
+                  <StageNoResult row={row} mode={mode} holds={holds} />
                   {STAGE_LINE_WORDS[row.stage] && (
                     <p className="pl-6 text-[11px] text-muted" data-testid={`stage-${row.stage}-line`}>{STAGE_LINE_WORDS[row.stage]}</p>
                   )}
@@ -74,13 +77,18 @@ export default function StudyChainWorkspace() {
                   <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 pl-6">
                     <StageOpeners row={row} next={next} mode={mode} controlInScope={controlInScope} holds={holds} />
                   </div>
-                  {row.stage === 'ram' && <div data-testid="stage-battery-slot" />}
+                  {row.stage === 'ram' && <div data-testid="stage-battery-slot" className="empty:hidden" />}
                 </li>
               )
             })}
           </ol>
         </div>
       ))}
+      {data.stages.some(r => showsAssumed(r, assumed)) && (
+        <p className="text-[11px] text-muted" data-testid="study-chain-assumed-key">
+          Assumed: a result of this stage rests on an assumed input.
+        </p>
+      )}
     </section>
   )
 }
