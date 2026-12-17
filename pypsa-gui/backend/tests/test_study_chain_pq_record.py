@@ -63,10 +63,16 @@ def test_it_is_stored_beside_the_stage_records_never_as_one(project):
 
 
 def test_recording_leaves_every_stage_and_pin_byte_identical(project):
+    """The load stage and a stage downstream of it are recorded first, so a
+    check that wrote into the load record or moved a pin would show here."""
     study_chain.record_stage(project, "inputs")
+    for stage in ("load", "time_base"):
+        study_chain.record_stage(project, stage, network_fingerprint="net-1")
     study_chain.record_stage(project, "report", status=R.SKIPPED, reason="test")
     before = study_chain.chain_state(project)["stages"]
     stored = _meta(project)[study_chain.META_KEY]["records"]
+    assert {"load", "time_base"} <= set(stored)
+    assert stored["time_base"]["inputs"]["upstream"]["load"]
     _recorded(project)
     assert study_chain.chain_state(project)["stages"] == before
     assert _meta(project)[study_chain.META_KEY]["records"] == stored
@@ -522,3 +528,49 @@ def test_validate_refuses_a_fix_that_is_a_list(project):
     bad = dict(rec, assumptions=[dict(rec["assumptions"][0], fix=["loads"])])
     with pytest.raises(PR.CheckRecordError):
         PR.validate(bad)
+
+
+@pytest.mark.parametrize(
+    "raised, detail",
+    [
+        (TimeoutError("busy"), project_meta.busy_detail()),
+        (study_chain.StudyChainStoreError("unreadable"), PQ_STORE_UNREADABLE),
+    ],
+)
+def test_a_lock_or_store_failure_in_the_recompute_keeps_its_own_409(
+    client, api_project, monkeypatch, canned, raised, detail
+):
+    """Only the check's refusals mean the inputs moved; a busy lock or an
+    unreadable store at the guard's recompute answers as itself."""
+    out, writes = canned
+    calls = iter([(out, "current")])
+
+    def then_fails(d, n, tz):
+        got = next(calls, None)
+        if got is None:
+            raise raised
+        return got
+
+    monkeypatch.setattr(P, "checked", then_fails)
+    _open(monkeypatch)
+    r = _post(client, api_project)
+    assert r.status_code == 409 and r.json()["detail"] == detail
+    assert PR.read(writes[0]) == (None, None)
+
+
+def test_a_bug_in_the_recompute_is_not_read_as_moved_inputs(
+    client, api_project, monkeypatch, canned
+):
+    out, _ = canned
+    calls = iter([(out, "current")])
+
+    def then_breaks(d, n, tz):
+        got = next(calls, None)
+        if got is None:
+            raise KeyError("a bug")
+        return got
+
+    monkeypatch.setattr(P, "checked", then_breaks)
+    _open(monkeypatch)
+    with pytest.raises(KeyError):
+        _post(client, api_project)

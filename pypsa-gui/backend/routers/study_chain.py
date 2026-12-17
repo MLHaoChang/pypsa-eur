@@ -131,6 +131,20 @@ def _pq_ctx(proj: AuthorizedProject):
     return ctx
 
 
+def _pq_refusals() -> tuple[type[Exception], ...]:
+    """The refusals pq_view.checked raises when its inputs no longer serve a
+    check; a lock timeout, a store error or a bug is none of them."""
+    from services.dc_cooling_plant import CoolingPlantUnreadable
+    from services.study_chain import pq_view
+
+    return (
+        pq_view.NotADataCentre,
+        pq_view.SettingsUnreadable,
+        pq_view.BasisUnreadable,
+        CoolingPlantUnreadable,
+    )
+
+
 def _pq_read(ctx, read):
     """``read(network, timezone)`` under the write epoch, each refusal of the
     check (``pq_view``) a 409 with its error kind."""
@@ -229,7 +243,7 @@ def record_power_quality(
             again = pq_view.checked(
                 proj.directory, ctx.network, commercial_timezone(ctx)
             )[0]
-        except Exception as exc:  # noqa: BLE001 - any refusal now means the inputs moved
+        except _pq_refusals() as exc:  # the check now refuses: its inputs moved
             raise pq_record.InputsMoved("the check no longer runs") from exc
         if (
             epoch is None
