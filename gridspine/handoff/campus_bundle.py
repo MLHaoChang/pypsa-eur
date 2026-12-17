@@ -47,11 +47,11 @@ from pathlib import Path
 import pandas as pd
 
 from gridspine.handoff.converter_controls import CSV as CC_CSV
-from gridspine.handoff.dyr_writer import DYR_CONS, format_record, machine_records
+from gridspine.handoff.dyr_writer import DYR_CONS, NoPublicLayout, check_model, format_record, machine_records
 from gridspine.handoff.raw_writer import write_raw
 from gridspine.schema.contracts import ContractError
 from gridspine.static.campus_flow import apply_hour
-from gridspine.templates.unit_params import _check_physics
+from gridspine.templates.unit_params import _check_physics, control_set, is_placeholder
 
 TYPICAL = "typical (assumed)"
 #: GENSAL values a campus genset does not state: a medium-speed salient-pole
@@ -88,6 +88,20 @@ LEDGER = (
     "campus bundle: GFM droops and limits are converted from P_n to the inverter's S_n base: "
     "mp = R S_n / P_n, mq = k_q S_n / P_n, Pmax = P_n / S_n",
 )
+#: Replaces LEDGER's first entry when a gas-turbine or combined-cycle genset is in the pack (DC 48).
+LEDGER_GAS = ("campus bundle: a reciprocating genset's governor is DEGOV1, the PSS/E diesel-engine model; a gas "
+              "turbine's and a combined-cycle unit's is GGOV1. A combined-cycle unit is its gas turbine only: the "
+              "steam-cycle lag is not modelled")
+#: The DC load model a campus ``load`` unit would need: a composite load with
+#: a constant-power electronic share. Refused by name (``NO_PUBLIC_LAYOUT``).
+DC_LOAD_MODEL = "CMLDBLU2"
+#: The model assignment's columns and statuses. ``modelled``: every value of
+#: every record has a non-placeholder source; ``placeholder``: written, but
+#: some value is typical or assumed; ``pending``: parameters by name, record
+#: refused until its layout is pinned; ``missing``: no parameters, no record.
+ASSIGNMENT = "model_assignment.csv"
+ASSIGNMENT_COLUMNS = ["unit_id", "kind", "records", "status", "note"]
+STATUSES = ("modelled", "placeholder", "pending", "missing")
 GRID = "GRID"
 
 
@@ -97,6 +111,7 @@ class CampusBundle:
     records: dict          # model -> number of records written
     drafted: pd.DataFrame  # unit, record, param, value, source
     omitted: list          # (unit, why)
+    assignment: pd.DataFrame = None  # ASSIGNMENT_COLUMNS, one row per unit (DC 48)
 
 
 def _source(campus, uid, param):
@@ -122,6 +137,44 @@ def _genset_records(campus, uid, block, num, mid, mbase):
 
     iso = block.get("governor") == "isochronous"
     droop = 0.0 if iso else float(v["droop_pct"]) / 100.0
+    if block.get("prime_mover", "reciprocating") != "reciprocating":
+        rec, dr = _sourced_record(uid, num, mid, "GGOV1", {
+            "r": (droop, "campus (isochronous)" if iso else _source(campus, uid, "droop_pct")),
+            "trate": (float(campus.units.at[uid, "p_mw"]), "campus P_n (MW)"),
+        })
+        lines.append(rec)
+        drafted += dr
+    else:
+        lines.append(_degov1(campus, uid, iso, droop, mbase, num, mid, drafted))
+
+    if block["excitation"] != "none":
+        if block.get("exciter", "SEXS") == "ESST4B":
+            rec, dr = _sourced_record(uid, num, mid, "ESST4B", {})
+            lines.append(rec)
+            drafted += dr
+        else:
+            exc = dict(SEXS_TYPICAL, emax=SEXS_EMAX[block["excitation"]])
+            drafted += [(uid, "SEXS", k, exc[k],
+                         f"typical for {block['excitation']} (assumed)" if k == "emax" else TYPICAL)
+                        for k in ("ta_tb", "tb", "k", "te", "emin", "emax")]
+            lines.append(format_record(num, mid, "SEXS", exc))
+        if block.get("pss"):
+            rec, dr = _sourced_record(uid, num, mid, "IEEEST", {})
+            lines.append(rec)
+            drafted += dr
+    return lines, drafted
+
+
+def _sourced_record(uid, num, mid, model, campus_values):
+    """One record of a DC 48 model from its ``unit_params`` set, with the
+    fields the campus states (``{field: (value, source)}``) overriding it."""
+    values = control_set(model) | campus_values
+    rec = format_record(num, mid, model, {k: val for k, (val, _) in values.items()})
+    return rec, [(uid, model, k, float(val), src) for k, (val, src) in values.items()]
+
+
+def _degov1(campus, uid, iso, droop, mbase, num, mid, drafted):
+    """The reciprocating genset's DEGOV1 line (unchanged since I8)."""
     gov = dict(DEGOV1_TYPICAL)
     gov.update(droop=droop, k=1.0 / (ISO_DROOP if iso else droop),
                tmax=float(campus.units.at[uid, "p_mw"]) / mbase)
@@ -129,14 +182,7 @@ def _genset_records(campus, uid, block, num, mid, mbase):
             "k": "1 / DROOP" if not iso else f"1 / {ISO_DROOP} (assumed)", "tmax": "P_n / MBASE"}
     drafted += [(uid, "DEGOV1", k, gov[k], gsrc.get(k, TYPICAL)) for k in ("m", "t1", "t2", "t3", "k", "t4", "t5",
                                                                            "t6", "td", "tmax", "tmin", "droop", "te")]
-    lines.append(format_record(num, mid, "DEGOV1", gov))
-
-    if block["excitation"] != "none":
-        exc = dict(SEXS_TYPICAL, emax=SEXS_EMAX[block["excitation"]])
-        drafted += [(uid, "SEXS", k, exc[k], f"typical for {block['excitation']} (assumed)" if k == "emax" else TYPICAL)
-                    for k in ("ta_tb", "tb", "k", "te", "emin", "emax")]
-        lines.append(format_record(num, mid, "SEXS", exc))
-    return lines, drafted
+    return format_record(num, mid, "DEGOV1", gov)
 
 
 def _gfm_rows(campus, uid, block, num, mid):
@@ -206,7 +252,8 @@ def export_campus_bundle(outdir, campus, rows, hour, ledger=(), *, plant=None, m
             lines += gl
             drafted += gd
             for ln in gl:
-                records[ln.split("'")[1]] += 1
+                model = ln.split("'")[1]
+                records[model] = records.get(model, 0) + 1
         elif kind == "ups":
             omitted.append((uid, "a UPS: it rides on its battery and feeds no network model"))
         elif block is not None and block.get("control") in ("gfm_droop", "gfm_vsm"):
@@ -220,22 +267,80 @@ def export_campus_bundle(outdir, campus, rows, hour, ledger=(), *, plant=None, m
                                         "source"])
     gfm_df.to_csv(out / "gfm_models.csv", index=False)
     drafted_df = pd.DataFrame(drafted, columns=["unit", "record", "param", "value", "source"])
-    _readme(out / "README.md", campus, hour, grid_id, records, drafted_df, gfm_df, omitted, list(ledger))
+    from gridspine.handoff.psse_pack import SUBDIR, write_psse_pack  # noqa: PLC0415 (GC-04 pack, one call)
+    psse = write_psse_pack(out / SUBDIR, hour_campus, case, lines, grid_id, plant=plant,
+                           model_set=model_set, variant=variant, ratings=ratings)
+    assignment = model_assignment(campus, net, drafted_df, gfm_df, omitted)
+    assignment.to_csv(out / ASSIGNMENT, index=False)
+    own_ledger = (LEDGER_GAS, *LEDGER[1:]) if "GGOV1" in records else LEDGER
+    _readme(out / "README.md", campus, hour, grid_id, records, drafted_df, gfm_df, omitted,
+            [*own_ledger, *ledger], assignment)
     manifest = {"case": case, "hour": str(hour), "f_hz": f_hz,
-                "files": [f"{case}.raw", f"{case}.dyr", "gfm_models.csv", "README.md", "manifest.json"],
+                "files": [f"{case}.raw", f"{case}.dyr", "gfm_models.csv", ASSIGNMENT, "README.md",
+                          "manifest.json"],
                 "records": records, "gfm_units": sorted(gfm_df["unit_id"].unique().tolist()),
                 "omitted": [u for u, _ in omitted], "pending_verification": PENDING,
                 "event": {"kind": "islanding", "trip_machine": list(grid_id) if grid_id else None, "t_s": 0.0}}
-    from gridspine.handoff.psse_pack import SUBDIR, write_psse_pack  # noqa: PLC0415 (GC-04 pack, one call)
-    manifest["psse_pack"] = write_psse_pack(out / SUBDIR, hour_campus, case, lines, grid_id, plant=plant,
-                                            model_set=model_set, variant=variant, ratings=ratings)
+    manifest["psse_pack"] = psse
     from gridspine.handoff.emt_pack import bundle_emt_pack  # GC-06 EMT pack; local import
     manifest["emt_pack"] = bundle_emt_pack(out, hour_campus, rows, ratings=ratings)
     (out / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
-    return CampusBundle(out, records, drafted_df, omitted)
+    return CampusBundle(out, records, drafted_df, omitted, assignment)
 
 
-def _readme(path, campus, hour, grid_id, records, drafted, gfm, omitted, ledger):
+def model_assignment(campus, net, drafted, gfm, omitted) -> pd.DataFrame:
+    """One row per RAW machine and per campus load: the records the bundle's
+    .dyr writes for it and its status (``STATUSES``). A grid-following
+    converter has none here; it is a placeholder because the PSS/E pack gives
+    it the generic WECC set, which a plant adds REPCA1 to; the table does not
+    depend on the plant. This is the Expert model assignment and, filtered
+    by status, the Guided list."""
+    from gridspine.handoff.psse_pack import grid_following  # noqa: PLC0415 (local, as the pack call above)
+
+    why = dict(omitted)
+    rows = []
+    for uid, *_ in machine_records(net):
+        kind = campus.units.at[uid, "kind"] if uid in campus.units.index else (
+            "grid" if uid == GRID else "compensator")
+        own = drafted[drafted["unit"] == uid]
+        if uid == GRID:
+            rows.append((uid, kind, "GENCLS", "modelled", "infinite bus (H = 0) until the islanding trip"))
+        elif len(own):
+            typical = own[own["source"].map(_placeholder)]["record"].value_counts().sort_index()
+            rows.append((uid, kind, " ".join(dict.fromkeys(own["record"])),
+                         "placeholder" if len(typical) else "modelled",
+                         "typical or assumed values: " + ", ".join(f"{m} {n}" for m, n in typical.items())
+                         + " (see Drafted values)" if len(typical) else "every value sourced"))
+        elif uid in set(gfm["unit_id"]):
+            model = gfm.loc[gfm["unit_id"] == uid, "model"].iloc[0]
+            rows.append((uid, kind, "", "pending", f"{model}: parameters by name in gfm_models.csv, record pending "
+                                                    f"({_refusal(model)})"))
+        elif grid_following(campus, uid):
+            rows.append((uid, kind, "", "placeholder",
+                         "none in this .dyr; the PSS/E v35 pack writes the generic WECC converter set (assumed)"))
+        else:
+            rows.append((uid, kind, "", "missing", why.get(uid, "no dynamic record")))
+    for uid in campus.units.index[campus.units["kind"] == "load"]:
+        rows.append((uid, "load", "", "placeholder",
+                     f"DC load model (constant-power electronic share): {_refusal(DC_LOAD_MODEL)}; no record, "
+                     "the load is static in the .raw"))
+    return pd.DataFrame(rows, columns=ASSIGNMENT_COLUMNS)
+
+
+def _placeholder(source) -> bool:
+    return is_placeholder(source) or str(source).endswith("(assumed)")
+
+
+def _refusal(model) -> str:
+    """The writer's own refusal of ``model``: the reason is the writer's, not restated here."""
+    try:
+        check_model(model, 35)
+    except NoPublicLayout as e:
+        return str(e)
+    raise ContractError(f"{model} is now pinned; write its record instead of listing it")
+
+
+def _readme(path, campus, hour, grid_id, records, drafted, gfm, omitted, ledger, assignment):
     if grid_id is None:
         raise ContractError("the campus net has no grid machine to trip; the islanding event cannot be named")
     lines = [f"# {campus.name}: island hour {hour}", "",
@@ -262,5 +367,12 @@ def _readme(path, campus, hour, grid_id, records, drafted, gfm, omitted, ledger)
               "are in gfm_models.csv by name.", "",
               "## Omissions", ""]
     lines += [f"- {uid}: {why}" for uid, why in omitted] or ["- none"]
-    lines += ["", "## Ledger", ""] + [f"- {entry}" for entry in (*LEDGER, *ledger)]
+    lines += ["", "## Model assignment", "",
+              f"Per unit, in {ASSIGNMENT}: modelled (every value sourced), placeholder (written, or refused by "
+              "name, with typical or assumed values), pending (parameters by name, record refused until its "
+              "layout is pinned) or missing (no parameters, no record; never defaulted).", "",
+              "| unit | kind | records | status | note |", "|---|---|---|---|---|"]
+    lines += [f"| {r.unit_id} | {r.kind} | {r.records or '-'} | {r.status} | {r.note} |"
+              for r in assignment.itertuples()]
+    lines += ["", "## Ledger", ""] + [f"- {entry}" for entry in ledger]
     Path(path).write_text("\n".join(lines) + "\n")
