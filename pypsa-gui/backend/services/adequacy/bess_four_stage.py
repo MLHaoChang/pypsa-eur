@@ -7,8 +7,9 @@ The stages run in order, per role group, and each states its binding driver:
    simulated floor, `sizing_floor`), the backup strings' power (`dc_backup.size_bess`: strings x string_mw) and
    the LP's solved charger power of the group's split stores (`split_storage`);
 2. **energy** (MWh, usable): the smoothing energy floor, the backup strings' usable energy, the LP's solved store
-   energy converted to usable (nameplate e_nom x (e_max_pu - e_min_pu)) and the duration floor (stage-1 power x
-   the technology's min_hours, on the same usable basis). Every energy driver names its basis;
+   energy converted to usable (nameplate e_nom x (e_max_pu - e_min_pu)) and the duration floor (each of the
+   group's units at its own solved power x its min_hours, on the same usable basis; never the strings' power).
+   Every energy driver names its basis;
 3. **inverter rating** (MVA): the stage-1 power, and sqrt(P^2 + Q^2) with Q the PCS share of the reactive need at
    the point of connection (`pcs_statcom`: sqrt((p + S_x)^2 - p^2) per solved store, the exact PQ circle at its
    solved power);
@@ -34,6 +35,7 @@ THE TABLE (`SCHEMA` 1; DC 33 reads it, so keys are added, never renamed):
 
     {"schema": 1,
      "site_metric": metric_ref(),               # cited only
+     "notes": [str, ...],                       # what the run does not model (role-less split stores)
      "groups": {"load_side" | "generation_side": {
          "units": [unit name, ...],
          "stages": [{"stage": 1..4, "name": "power" | "energy" | "inverter" | "availability",
@@ -45,7 +47,8 @@ THE TABLE (`SCHEMA` 1; DC 33 reads it, so keys are added, never renamed):
                      "held", "shortfall", "short"}},
          "availability": None | {"key": STRING_KEY, "label": STRING_LABEL, "availability", "value_pct",
                      "downtime_minutes_per_year", "target", "target_pct", "meets_target", "strings", "k",
-                     "reliability_source", "note"}}}}
+                     "reliability_source", "indicative", "verdict_note", "note"},
+         "note": str | None}}}                  # set when the group holds no unit
 
 A quantity with no driver reads "not_sized" with its reason, never 0. `held` is None when no unit of the group is
 in the network. Non-finite or negative inputs are refused (`BessFourStageError`, a ValueError).
@@ -80,6 +83,15 @@ SUBSYSTEM_NOTE = (
 )
 #: The `dc_backup.size_bess` keys the stages read.
 BACKUP_KEYS = ("strings_n", "string_mw", "p_mw", "e_usable_mwh_per_string")
+PLACEHOLDER_NOTE = "indicative only: the per-string reliability is a placeholder"
+NO_UNIT_NOTE = (
+    "no {group} battery in the network, so nothing is held against this requirement"
+)
+UNSET_ROLE_NOTE = (
+    "{count} solved split store(s) carry no battery role and count as generation side (an unset role takes "
+    "reserve and shifting); load-side ride-through and smoothing are not modelled on them (issue 73)"
+)
+GROUP_LABELS = {"load_side": "load-side", "generation_side": "generation-side"}
 RELIABILITY_SOURCES = ("measured", "datasheet", "assumed", "placeholder")
 
 #: key -> (label, unit, stage that first sizes it)
@@ -203,7 +215,8 @@ def _check_reliability(r: StringReliability) -> None:
     q = _num("string_reliability.q", r.q)
     if q >= 1:
         raise BessFourStageError(f"string_reliability.q: {q} must be below 1")
-    _num("string_reliability.mttr_hours", r.mttr_hours)
+    if _num("string_reliability.mttr_hours", r.mttr_hours) <= 0:
+        raise BessFourStageError("string_reliability.mttr_hours: must be above 0")
     if r.source not in RELIABILITY_SOURCES:
         raise BessFourStageError(
             f"string_reliability.source: '{r.source}' is not one of {', '.join(RELIABILITY_SOURCES)}"
@@ -214,6 +227,10 @@ def _backup(b: Mapping | None) -> dict | None:
     """The backup strings, or None when there are none (genset mode, or no backup given)."""
     if b is None:
         return None
+    if not isinstance(b, Mapping):
+        raise BessFourStageError(
+            f"backup: a dc_backup.size_bess result (a mapping) is needed, got {type(b).__name__}"
+        )
     strings = _count("backup.strings", b.get("strings", 0))
     if strings == 0:
         return None
@@ -324,16 +341,17 @@ def _q_poc(units: list[Unit]) -> float:
     )
 
 
-def _duration_factor(units: list[Unit]) -> float | None:
-    """Usable MWh per MW of the duration floor: the largest min_hours x usable fraction among the group's units."""
-    # min_hours bounds the nameplate E/P (`split_storage.duration_problem`), so the usable floor is P x min_hours x
-    # the usable fraction.
-    vals = [
-        u.min_hours * u.usable_fraction
+def _duration_floor(units: list[Unit]) -> float | None:
+    """The usable MWh the group's own units need for their technology's minimum duration: each unit's solved power
+    x min_hours x usable fraction (min_hours bounds the nameplate E/P, `split_storage.duration_problem`). Only the
+    units' own power: the backup strings are another technology and carry their own energy (`size_bess`), so a
+    power the strings set never takes a store's min_hours (GK A B3). None when no unit has a min_hours."""
+    terms = [
+        u.p_mw * u.min_hours * u.usable_fraction
         for u in units
         if u.min_hours is not None and u.min_hours > 0
     ]
-    return max(vals) if vals else None
+    return _sum("duration floor", terms) if terms else None
 
 
 def _availability(n: int, k: int, r: StringReliability) -> float:
@@ -343,7 +361,10 @@ def _availability(n: int, k: int, r: StringReliability) -> float:
         )
         for i in range(n)
     )
-    return rbd.availability(rbd.KofN(name="backup strings", children=comps, k=k))
+    try:
+        return rbd.availability(rbd.KofN(name="backup strings", children=comps, k=k))
+    except ValueError as exc:  # rbd's own refusals
+        raise BessFourStageError(f"backup strings: {exc}") from None
 
 
 def _strings_for(target: float, k: int, r: StringReliability) -> int | None:
@@ -426,16 +447,16 @@ def _group(group: str, units: list[Unit], d: Drivers, backup: dict | None) -> di
                 "usable: nameplate e_nom x (e_max_pu - e_min_pu)",
             )
         )
-    dur = _duration_factor(units)
-    if p1 is not None and dur is not None:
+    dur = _duration_floor(units)
+    if dur is not None:
         e_drivers.append(
             _driver(
                 "duration",
-                "Technology minimum duration",
-                p1 * dur,
+                "Technology minimum duration of the group's units",
+                dur,
                 "MWh",
                 "split_storage",
-                "usable: power x min_hours x (e_max_pu - e_min_pu)",
+                "usable: each unit's solved power x min_hours x (e_max_pu - e_min_pu)",
             )
         )
     s2 = _stage(2, "energy", "energy_mwh", e_drivers, "no energy driver for this group")
@@ -528,6 +549,10 @@ def _group(group: str, units: list[Unit], d: Drivers, backup: dict | None) -> di
                     "strings": s4["value"],
                     "k": k,
                     "reliability_source": r.source,
+                    "indicative": r.source == "placeholder",
+                    "verdict_note": PLACEHOLDER_NOTE
+                    if r.source == "placeholder"
+                    else None,
                     "note": SUBSYSTEM_NOTE,
                 }
 
@@ -547,8 +572,6 @@ def _group(group: str, units: list[Unit], d: Drivers, backup: dict | None) -> di
             values["power_mw"], raised["power_mw"] = p4, 4
         p_final = values["power_mw"]
         e4 = s4["value"] * backup["e_usable_mwh_per_string"]
-        if dur is not None:
-            e4 = max(e4, p_final * dur)
         if _finite("energy_mwh", e4) > s2["value"] + TOL:
             values["energy_mwh"], raised["energy_mwh"] = e4, 4
         m4 = _finite("inverter_mva", math.hypot(p_final, q))
@@ -585,6 +608,7 @@ def _group(group: str, units: list[Unit], d: Drivers, backup: dict | None) -> di
         "stages": stages,
         "quantities": quantities,
         "availability": avail,
+        "note": None if units else NO_UNIT_NOTE.format(group=GROUP_LABELS[group]),
     }
 
 
@@ -608,9 +632,11 @@ def size(units: Iterable[Unit], drivers: Drivers) -> dict:
     for u in units:
         for g in groups_of(u.role):
             members[g].append(u)
+    unset = sum(1 for u in units if u.role == "")
     return {
         "schema": SCHEMA,
         "site_metric": metric_ref(),
+        "notes": [UNSET_ROLE_NOTE.format(count=unset)] if unset else [],
         "groups": {g: _group(g, members[g], drivers, backup) for g in GROUPS},
     }
 
