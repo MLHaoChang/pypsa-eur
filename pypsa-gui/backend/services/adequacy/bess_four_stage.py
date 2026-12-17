@@ -89,11 +89,17 @@ QUANTITIES = {
     "inverter_mva": ("Inverter rating", "MVA", 3),
     "strings": ("Backup strings", "strings", 4),
 }
-STAGES = ((1, "power", "power_mw"), (2, "energy", "energy_mwh"), (3, "inverter", "inverter_mva"),
-          (4, "availability", "strings"))
+STAGES = (
+    (1, "power", "power_mw"),
+    (2, "energy", "energy_mwh"),
+    (3, "inverter", "inverter_mva"),
+    (4, "availability", "strings"),
+)
 
 USABLE = "usable"
-SRC_SMOOTHING = "envelope floor (AS-03), raised by a current smoothing run (DC chain 07)"
+SRC_SMOOTHING = (
+    "envelope floor (AS-03), raised by a current smoothing run (DC chain 07)"
+)
 SRC_BACKUP = "dc_backup.size_bess"
 SRC_LP = "sizing-loop LP (split storage)"
 SRC_PCS = "sizing-loop LP (pcs_statcom S_x)"
@@ -189,7 +195,8 @@ def _check_unit(u: Unit) -> None:
     _opt(f"{u.name}.min_hours", u.min_hours)
     if u.e_max_pu > 1 + TOL or u.e_min_pu > u.e_max_pu:
         raise BessFourStageError(
-            f"{u.name}: usable window e_min_pu {u.e_min_pu} .. e_max_pu {u.e_max_pu} is not within 0..1")
+            f"{u.name}: usable window e_min_pu {u.e_min_pu} .. e_max_pu {u.e_max_pu} is not within 0..1"
+        )
 
 
 def _check_reliability(r: StringReliability) -> None:
@@ -199,7 +206,8 @@ def _check_reliability(r: StringReliability) -> None:
     _num("string_reliability.mttr_hours", r.mttr_hours)
     if r.source not in RELIABILITY_SOURCES:
         raise BessFourStageError(
-            f"string_reliability.source: {r.source!r} is not one of {', '.join(RELIABILITY_SOURCES)}")
+            f"string_reliability.source: {r.source!r} is not one of {', '.join(RELIABILITY_SOURCES)}"
+        )
 
 
 def _backup(b: Mapping | None) -> dict | None:
@@ -211,18 +219,23 @@ def _backup(b: Mapping | None) -> dict | None:
         return None
     missing = [k for k in BACKUP_KEYS if k not in b]
     if missing:
-        raise BessFourStageError(f"backup: missing {', '.join(missing)} (a dc_backup.size_bess result)")
+        raise BessFourStageError(
+            f"backup: missing {', '.join(missing)} (a dc_backup.size_bess result)"
+        )
     strings_n = _count("backup.strings_n", b["strings_n"])
     # `dc_backup.redundant_units`: N, N+1 or 2N, so the strings are N to 2N (N + 1 when N is 0 is refused too).
     if not (1 <= strings_n <= strings <= 2 * strings_n) or strings > MAX_STRINGS:
         raise BessFourStageError(
-            f"backup: {strings} strings for N = {strings_n} is not a redundancy tier of at most {MAX_STRINGS} strings")
+            f"backup: {strings} strings for N = {strings_n} is not a redundancy tier of at most {MAX_STRINGS} strings"
+        )
     return {
         "strings": strings,
         "strings_n": strings_n,
         "string_mw": _num("backup.string_mw", b["string_mw"]),
         "p_mw": _num("backup.p_mw", b["p_mw"]),
-        "e_usable_mwh_per_string": _num("backup.e_usable_mwh_per_string", b["e_usable_mwh_per_string"]),
+        "e_usable_mwh_per_string": _num(
+            "backup.e_usable_mwh_per_string", b["e_usable_mwh_per_string"]
+        ),
         "redundancy": str(b.get("redundancy", "")),
     }
 
@@ -246,22 +259,50 @@ def _sum(name: str, terms) -> float:
 
 
 def _driver(name, label, value, unit, source, basis=None) -> dict:
-    return {"name": name, "label": label, "value": _finite(name, value), "unit": unit, "basis": basis,
-            "source": source}
+    return {
+        "name": name,
+        "label": label,
+        "value": _finite(name, value),
+        "unit": unit,
+        "basis": basis,
+        "source": source,
+    }
 
 
-def _stage(number: int, name: str, quantity: str, drivers: list[dict], reason: str) -> dict:
+def _stage(
+    number: int, name: str, quantity: str, drivers: list[dict], reason: str
+) -> dict:
     """A stage sized at the largest driver, which binds (the first listed on a tie)."""
     row = {"stage": number, "name": name, "quantity": quantity, "drivers": drivers}
     if not drivers:
-        return {**row, "status": "not_sized", "value": None, "binding": None, "reason": reason}
+        return {
+            **row,
+            "status": "not_sized",
+            "value": None,
+            "binding": None,
+            "reason": reason,
+        }
     top = max(drivers, key=lambda d: d["value"])
-    return {**row, "status": "sized", "value": top["value"], "binding": top["name"], "reason": None}
+    return {
+        **row,
+        "status": "sized",
+        "value": top["value"],
+        "binding": top["name"],
+        "reason": None,
+    }
 
 
 def _not_sized(number, name, quantity, reason, drivers=()) -> dict:
-    return {"stage": number, "name": name, "quantity": quantity, "drivers": list(drivers), "status": "not_sized",
-            "value": None, "binding": None, "reason": reason}
+    return {
+        "stage": number,
+        "name": name,
+        "quantity": quantity,
+        "drivers": list(drivers),
+        "status": "not_sized",
+        "value": None,
+        "binding": None,
+        "reason": reason,
+    }
 
 
 def _solved_p(units: list[Unit]) -> float:
@@ -277,20 +318,31 @@ def _q_poc(units: list[Unit]) -> float:
     """The PCS share of the POC reactive need, in Mvar: what the solve assigned to the PCS oversize (the STATCOM
     covers the rest), sqrt((p + S_x)^2 - p^2) per store at its solved power, the exact PQ circle `pcs_statcom`'s
     chord is an inner bound of. The inverter must carry it with the required P at once: sqrt(P^2 + Q^2)."""
-    return _sum("reactive need", (math.sqrt(max((u.p_mw + u.s_x_mva) ** 2 - u.p_mw ** 2, 0.0)) for u in units))
+    return _sum(
+        "reactive need",
+        (math.sqrt(max((u.p_mw + u.s_x_mva) ** 2 - u.p_mw**2, 0.0)) for u in units),
+    )
 
 
 def _duration_factor(units: list[Unit]) -> float | None:
     """Usable MWh per MW of the duration floor: the largest min_hours x usable fraction among the group's units."""
     # min_hours bounds the nameplate E/P (`split_storage.duration_problem`), so the usable floor is P x min_hours x
     # the usable fraction.
-    vals = [u.min_hours * u.usable_fraction for u in units if u.min_hours is not None and u.min_hours > 0]
+    vals = [
+        u.min_hours * u.usable_fraction
+        for u in units
+        if u.min_hours is not None and u.min_hours > 0
+    ]
     return max(vals) if vals else None
 
 
 def _availability(n: int, k: int, r: StringReliability) -> float:
-    comps = tuple(rbd.Component(name=f"string {i + 1}", q=r.q, mttr_hours=r.mttr_hours, source=r.source)
-                  for i in range(n))
+    comps = tuple(
+        rbd.Component(
+            name=f"string {i + 1}", q=r.q, mttr_hours=r.mttr_hours, source=r.source
+        )
+        for i in range(n)
+    )
     return rbd.availability(rbd.KofN(name="backup strings", children=comps, k=k))
 
 
@@ -307,33 +359,85 @@ def _group(group: str, units: list[Unit], d: Drivers, backup: dict | None) -> di
     # Stage 1: power.
     p_drivers = []
     if load and d.smoothing_power_mw is not None:
-        p_drivers.append(_driver("smoothing_power", "Smoothing power floor", d.smoothing_power_mw, "MW",
-                                 SRC_SMOOTHING))
+        p_drivers.append(
+            _driver(
+                "smoothing_power",
+                "Smoothing power floor",
+                d.smoothing_power_mw,
+                "MW",
+                SRC_SMOOTHING,
+            )
+        )
     if load and backup is not None:
-        p_drivers.append(_driver("backup_power", f"Backup strings ({backup['strings']} x {backup['string_mw']:g} MW)",
-                                 backup["p_mw"], "MW", SRC_BACKUP))
+        p_drivers.append(
+            _driver(
+                "backup_power",
+                f"Backup strings ({backup['strings']} x {backup['string_mw']:g} MW)",
+                backup["p_mw"],
+                "MW",
+                SRC_BACKUP,
+            )
+        )
     if not load and units:
-        p_drivers.append(_driver("solved_power", "Shifting and reserve power the LP chose",
-                                 _solved_p(units), "MW", SRC_LP))
+        p_drivers.append(
+            _driver(
+                "solved_power",
+                "Shifting and reserve power the LP chose",
+                _solved_p(units),
+                "MW",
+                SRC_LP,
+            )
+        )
     s1 = _stage(1, "power", "power_mw", p_drivers, "no power driver for this group")
     p1 = s1["value"]
 
     # Stage 2: energy, every driver on the usable basis.
     e_drivers = []
     if load and d.smoothing_energy_mwh is not None:
-        e_drivers.append(_driver("smoothing_energy", "Smoothing energy floor", d.smoothing_energy_mwh, "MWh",
-                                 SRC_SMOOTHING, USABLE))
+        e_drivers.append(
+            _driver(
+                "smoothing_energy",
+                "Smoothing energy floor",
+                d.smoothing_energy_mwh,
+                "MWh",
+                SRC_SMOOTHING,
+                USABLE,
+            )
+        )
     if load and backup is not None:
-        e_drivers.append(_driver("backup_energy", "Backup autonomy and ride-through",
-                                 backup["strings"] * backup["e_usable_mwh_per_string"], "MWh", SRC_BACKUP, USABLE))
+        e_drivers.append(
+            _driver(
+                "backup_energy",
+                "Backup autonomy and ride-through",
+                backup["strings"] * backup["e_usable_mwh_per_string"],
+                "MWh",
+                SRC_BACKUP,
+                USABLE,
+            )
+        )
     if not load and units:
-        e_drivers.append(_driver("solved_energy", "Shifting and reserve energy the LP chose",
-                                 _solved_e(units), "MWh", SRC_LP,
-                                 "usable: nameplate e_nom x (e_max_pu - e_min_pu)"))
+        e_drivers.append(
+            _driver(
+                "solved_energy",
+                "Shifting and reserve energy the LP chose",
+                _solved_e(units),
+                "MWh",
+                SRC_LP,
+                "usable: nameplate e_nom x (e_max_pu - e_min_pu)",
+            )
+        )
     dur = _duration_factor(units)
     if p1 is not None and dur is not None:
-        e_drivers.append(_driver("duration", "Technology minimum duration", p1 * dur, "MWh", "split_storage",
-                                 "usable: power x min_hours x (e_max_pu - e_min_pu)"))
+        e_drivers.append(
+            _driver(
+                "duration",
+                "Technology minimum duration",
+                p1 * dur,
+                "MWh",
+                "split_storage",
+                "usable: power x min_hours x (e_max_pu - e_min_pu)",
+            )
+        )
     s2 = _stage(2, "energy", "energy_mwh", e_drivers, "no energy driver for this group")
 
     # Stage 3: inverter rating with the POC reactive need.
@@ -341,10 +445,19 @@ def _group(group: str, units: list[Unit], d: Drivers, backup: dict | None) -> di
     if p1 is None:
         s3 = _not_sized(3, "inverter", "inverter_mva", "power is not sized")
     else:
-        m_drivers = [_driver("active_power", "Active power (stage 1)", p1, "MVA", "stage 1")]
+        m_drivers = [
+            _driver("active_power", "Active power (stage 1)", p1, "MVA", "stage 1")
+        ]
         if q > TOL:
-            m_drivers.append(_driver("reactive_need", f"Reactive need at the POC ({q:.3g} Mvar)",
-                                     math.hypot(p1, q), "MVA", SRC_PCS))
+            m_drivers.append(
+                _driver(
+                    "reactive_need",
+                    f"Reactive need at the POC ({q:.3g} Mvar)",
+                    math.hypot(p1, q),
+                    "MVA",
+                    SRC_PCS,
+                )
+            )
         s3 = _stage(3, "inverter", "inverter_mva", m_drivers, "")
 
     # Stage 4: availability.
@@ -352,34 +465,79 @@ def _group(group: str, units: list[Unit], d: Drivers, backup: dict | None) -> di
     if not load:
         s4 = _not_sized(4, "availability", "strings", "no backup strings in this group")
     elif backup is None:
-        s4 = _not_sized(4, "availability", "strings", "no battery backup strings (genset backup or none given)")
+        s4 = _not_sized(
+            4,
+            "availability",
+            "strings",
+            "no battery backup strings (genset backup or none given)",
+        )
     else:
-        red = _driver("redundancy", f"Redundancy tier ({backup['redundancy'] or 'as given'})", backup["strings"],
-                      "strings", SRC_BACKUP)
+        red = _driver(
+            "redundancy",
+            f"Redundancy tier ({backup['redundancy'] or 'as given'})",
+            backup["strings"],
+            "strings",
+            SRC_BACKUP,
+        )
         if d.availability_target is None:
-            s4 = _not_sized(4, "availability", "strings", "no availability target (issue 17)", [red])
+            s4 = _not_sized(
+                4, "availability", "strings", "no availability target (issue 17)", [red]
+            )
         elif d.string_reliability is None:
-            s4 = _not_sized(4, "availability", "strings", "no per-string reliability input", [red])
+            s4 = _not_sized(
+                4, "availability", "strings", "no per-string reliability input", [red]
+            )
         else:
-            k, r, target = backup["strings_n"], d.string_reliability, d.availability_target
+            k, r, target = (
+                backup["strings_n"],
+                d.string_reliability,
+                d.availability_target,
+            )
             need = _strings_for(target, k, r)
             if need is None:
-                s4 = _not_sized(4, "availability", "strings",
-                                f"the target is not met within {k + MAX_EXTRA_STRINGS} strings at q = {r.q:g}", [red])
+                s4 = _not_sized(
+                    4,
+                    "availability",
+                    "strings",
+                    f"the target is not met within {k + MAX_EXTRA_STRINGS} strings at q = {r.q:g}",
+                    [red],
+                )
             else:
-                drivers = [red, _driver("availability_target", "Availability target (issue 17)", need, "strings",
-                                        f"rbd k-of-n, reliability {r.source}")]
+                drivers = [
+                    red,
+                    _driver(
+                        "availability_target",
+                        "Availability target (issue 17)",
+                        need,
+                        "strings",
+                        f"rbd k-of-n, reliability {r.source}",
+                    ),
+                ]
                 s4 = _stage(4, "availability", "strings", drivers, "")
                 s4["value"] = int(s4["value"])
                 a = _availability(s4["value"], k, r)
-                avail = {"key": STRING_KEY, "label": STRING_LABEL, "availability": a, "value_pct": percent(a),
-                         "downtime_minutes_per_year": downtime_minutes(a), "target": target,
-                         "target_pct": percent(target), "meets_target": a >= target,
-                         "strings": s4["value"], "k": k, "reliability_source": r.source, "note": SUBSYSTEM_NOTE}
+                avail = {
+                    "key": STRING_KEY,
+                    "label": STRING_LABEL,
+                    "availability": a,
+                    "value_pct": percent(a),
+                    "downtime_minutes_per_year": downtime_minutes(a),
+                    "target": target,
+                    "target_pct": percent(target),
+                    "meets_target": a >= target,
+                    "strings": s4["value"],
+                    "k": k,
+                    "reliability_source": r.source,
+                    "note": SUBSYSTEM_NOTE,
+                }
 
     stages = [s1, s2, s3, s4]
-    values = {"power_mw": s1["value"], "energy_mwh": s2["value"], "inverter_mva": s3["value"],
-              "strings": s4["value"]}
+    values = {
+        "power_mw": s1["value"],
+        "energy_mwh": s2["value"],
+        "inverter_mva": s3["value"],
+        "strings": s4["value"],
+    }
     raised = {key: QUANTITIES[key][2] for key in values}
     if s4["status"] == "sized" and s4["value"] > backup["strings"]:
         # The larger fleet: power, energy and the inverter rating again (GK A F4).
@@ -400,7 +558,9 @@ def _group(group: str, units: list[Unit], d: Drivers, backup: dict | None) -> di
     held = {
         "power_mw": _solved_p(units) if units else None,
         "energy_mwh": _solved_e(units) if units else None,
-        "inverter_mva": _sum("held inverter_mva", (u.p_mw + u.s_x_mva for u in units)) if units else None,
+        "inverter_mva": _sum("held inverter_mva", (u.p_mw + u.s_x_mva for u in units))
+        if units
+        else None,
         "strings": backup["strings"] if load and backup is not None else None,
     }
     by_stage = {s["quantity"]: s for s in stages}
@@ -410,7 +570,8 @@ def _group(group: str, units: list[Unit], d: Drivers, backup: dict | None) -> di
         h = held[key]
         short = None if v is None or h is None else max(v - h, 0.0)
         quantities[key] = {
-            "label": label, "unit": unit,
+            "label": label,
+            "unit": unit,
             "status": "not_sized" if v is None else "sized",
             "value": v,
             "binding_stage": None if v is None else raised[key],
@@ -419,7 +580,12 @@ def _group(group: str, units: list[Unit], d: Drivers, backup: dict | None) -> di
             "shortfall": short,
             "short": None if short is None else short > TOL,
         }
-    return {"units": [u.name for u in units], "stages": stages, "quantities": quantities, "availability": avail}
+    return {
+        "units": [u.name for u in units],
+        "stages": stages,
+        "quantities": quantities,
+        "availability": avail,
+    }
 
 
 def size(units: Iterable[Unit], drivers: Drivers) -> dict:
@@ -432,7 +598,9 @@ def size(units: Iterable[Unit], drivers: Drivers) -> dict:
     if drivers.availability_target is not None:
         t = _num("availability_target", drivers.availability_target)
         if t > 1:
-            raise BessFourStageError(f"availability_target: {t} is a fraction, at most 1")
+            raise BessFourStageError(
+                f"availability_target: {t} is a fraction, at most 1"
+            )
     if drivers.string_reliability is not None:
         _check_reliability(drivers.string_reliability)
     backup = _backup(drivers.backup)
@@ -440,8 +608,11 @@ def size(units: Iterable[Unit], drivers: Drivers) -> dict:
     for u in units:
         for g in groups_of(u.role):
             members[g].append(u)
-    return {"schema": SCHEMA, "site_metric": metric_ref(),
-            "groups": {g: _group(g, members[g], drivers, backup) for g in GROUPS}}
+    return {
+        "schema": SCHEMA,
+        "site_metric": metric_ref(),
+        "groups": {g: _group(g, members[g], drivers, backup) for g in GROUPS},
+    }
 
 
 # ── the solved network ───────────────────────────────────────────────────────
@@ -461,8 +632,21 @@ def units_from_network(n, sizes: Mapping[str, float]) -> list[Unit]:
         except ValueError as exc:
             raise BessFourStageError(str(exc)) from None
         mh = stores.at[s, "min_hours"] if "min_hours" in stores.columns else None
-        mh = None if mh is None or (isinstance(mh, float) and math.isnan(mh)) else float(mh)
-        out.append(Unit(name=str(s), role=role, p_mw=sizes[f"charger:{s}"], e_nom_mwh=sizes.get(f"store:{s}", 0.0),
-                        e_min_pu=float(stores.at[s, "e_min_pu"]), e_max_pu=float(stores.at[s, "e_max_pu"]),
-                        s_x_mva=sizes.get(f"s_x:{s}", 0.0), min_hours=mh))
+        mh = (
+            None
+            if mh is None or (isinstance(mh, float) and math.isnan(mh))
+            else float(mh)
+        )
+        out.append(
+            Unit(
+                name=str(s),
+                role=role,
+                p_mw=sizes[f"charger:{s}"],
+                e_nom_mwh=sizes.get(f"store:{s}", 0.0),
+                e_min_pu=float(stores.at[s, "e_min_pu"]),
+                e_max_pu=float(stores.at[s, "e_max_pu"]),
+                s_x_mva=sizes.get(f"s_x:{s}", 0.0),
+                min_hours=mh,
+            )
+        )
     return out
