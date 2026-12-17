@@ -132,3 +132,13 @@ def test_without_the_new_argument_evidence_has_no_study_chapter_and_the_same_has
     plain, none = E.collect_evidence(**kw), E.collect_evidence(**kw, study_chain=None)
     assert E.evidence_hash(plain) == E.evidence_hash(none)
     assert not any("study_" in k for k in {**plain.sections, **plain.tables})
+
+
+def test_an_out_of_date_stage_names_its_cause_and_what_it_waits_on(tmp_path):
+    (tmp_path / "eh_template.json").write_text(json.dumps({"ledger": [{"item": "PUE", "value": 1.3}]}))
+    study_chain.record_stage(tmp_path, "inputs", ledger_keys=["item:PUE"])
+    study_chain.record_stage(tmp_path, "load", network_fingerprint="fp")
+    (tmp_path / "eh_template.json").write_text(json.dumps({"ledger": [{"item": "PUE", "value": 1.5}]}))
+    notes = {s["stage"]: s["note"] for s in C.study_stages_payload(study_chain.chain_state(tmp_path))["stages"]}
+    assert notes["inputs"] == "Out of date: an assumption it read has changed."
+    assert notes["load"] == "Out of date. Waiting on: Inputs and assumptions."
