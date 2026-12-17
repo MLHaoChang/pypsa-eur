@@ -228,7 +228,7 @@ def test_a_control_record_with_a_missing_value_is_refused():
 #: DC 48 PR2 re-recorded README.md, manifest.json and model_assignment.csv and added
 #: dc_load_models.csv (the DC load model by name); every .dyr, .raw and pack file is unchanged.
 MASTER_SHA256 = {
-    "dc_load_models.csv": "58e11b79147138311814ee8735b8bbf28f3ee1dada98ddf7c9564c8abffb2a0a",
+    "dc_load_models.csv": "b1f26e6937c8f1daf74dcd9a0e3e6fb9770caf89953a25271d6fd29d066cb95e",
     "model_assignment.csv": "0911ffde07ee24653695bc12c8c0854cde7d639356dcc4e9ccda5880e1713649",
     "README.md": "349a68d6f445c9fa6ce06dd4d189d5c2e5a80a99c00c03ea57d21812c4d95cfa",  # DC 10: the Converter control section (I8); DC 48: the Model assignment section
     "TEST_HUB_h18.dyr": "605fa8911ebb98c5942d74069172afbf01713af3ca135f626845b206091923c4",

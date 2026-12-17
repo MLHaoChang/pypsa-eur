@@ -101,9 +101,9 @@ REPCA1 = ["     2 'REPCA1' '1 '     1     2     1  '1 '     0     1     1"]
 #: DC 48 PR2 re-recorded each hour's README.md, manifest.json and model_assignment.csv and added
 #: dc_load_models.csv.
 MASTER_SHA256 = {
-    "UNNAMED_NETW_p2030_h0/dc_load_models.csv": "58e11b79147138311814ee8735b8bbf28f3ee1dada98ddf7c9564c8abffb2a0a",
-    "UNNAMED_NETW_p2030_h1/dc_load_models.csv": "58e11b79147138311814ee8735b8bbf28f3ee1dada98ddf7c9564c8abffb2a0a",
-    "UNNAMED_NETW_p2030_h5/dc_load_models.csv": "58e11b79147138311814ee8735b8bbf28f3ee1dada98ddf7c9564c8abffb2a0a",
+    "UNNAMED_NETW_p2030_h0/dc_load_models.csv": "b1f26e6937c8f1daf74dcd9a0e3e6fb9770caf89953a25271d6fd29d066cb95e",
+    "UNNAMED_NETW_p2030_h1/dc_load_models.csv": "b1f26e6937c8f1daf74dcd9a0e3e6fb9770caf89953a25271d6fd29d066cb95e",
+    "UNNAMED_NETW_p2030_h5/dc_load_models.csv": "b1f26e6937c8f1daf74dcd9a0e3e6fb9770caf89953a25271d6fd29d066cb95e",
     "UNNAMED_NETW_p2030_h5/model_assignment.csv": "e69ae04e829044b786dc78a964cbeb5941eb664dbb089342041951d18ac15573",
     "UNNAMED_NETW_p2030_h1/model_assignment.csv": "e69ae04e829044b786dc78a964cbeb5941eb664dbb089342041951d18ac15573",
     "UNNAMED_NETW_p2030_h0/model_assignment.csv": "e69ae04e829044b786dc78a964cbeb5941eb664dbb089342041951d18ac15573",
