@@ -264,6 +264,29 @@ NO_PUBLIC_LAYOUT = {
     "ESAC7B": "no public parser table; ESST4B is the pinned modern exciter",
     "PSS2B": "no public parser table; IEEEST is the pinned stabiliser",
 }
+#: Parameter names only, never a .dyr layout (DC 48): each REGFM model's
+#: specification symbol set, in its Table 1 order, without the set points the
+#: power flow initialises (Vref, Qref, Pref) and the rated angular frequency
+#: w0 the solver holds. Greek symbols are spelt in ASCII (w for omega, dw for
+#: delta omega). Each list has one public source (the two PNNL-35110 copies
+#: share an author). Neither document gives the PSS/E ICON/CON order, so the
+#: record stays refused (``NO_PUBLIC_LAYOUT``); gfm_models.csv carries exactly
+#: these names. PowerWorld's implementation names and counts were not checked.
+REGFM_PARAMS = {
+    "REGFM_A1": ("XL", "mq", "kpv", "kiv", "Emax", "Emin", "mp", "Pmax", "Pmin", "kppmax", "kipmax", "TPf", "TQf",
+                 "TVf", "Qmax", "Qmin", "VFlag", "QVFlag", "kpqmax", "Kiqmax", "ImaxF"),
+    "REGFM_B1": ("wFlag", "VdrpFlag", "QVFlag", "PQFlag", "FFlag", "ESFlag", "Re", "XL", "mq", "kpv", "kiv", "mp",
+                 "dwmax", "dwmin", "kpPLL", "kiPLL", "dwPLLmax", "dwPLLmin", "Tp", "H", "D1", "D2", "wD", "ImaxSS",
+                 "kf", "kI", "ImaxF", "Tpf", "TQf", "TVf", "TIf", "Ke"),
+}
+REGFM_PARAMS_SOURCE = {
+    "REGFM_A1": "single source: PNNL-35110 (WECC-hosted copy PNNL-32278), Model Specification of "
+                "Droop-Controlled, Grid-Forming Inverters (REGFM_A1), Sep 2023, Table 1; its symbol set, "
+                "in ASCII",
+    "REGFM_B1": "single source: UNIFI / WECC MVS, Virtual Synchronous Machine Grid-Forming Inverter "
+                "Model Specification (REGFM_B1), Jan 2024, Table 1; its symbol set, in ASCII "
+                "(w = omega, dw = delta omega)",
+}
 #: .dyr targets: the set written is the same for both; v33 refuses REECC1.
 DYR_VERSIONS = (33, 35)
 #: WECC models PSS/E ships only as user models (USRMDL) up to 35.2.

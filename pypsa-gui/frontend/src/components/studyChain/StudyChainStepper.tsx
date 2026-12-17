@@ -8,6 +8,14 @@ import { useInScope } from '../flowScope/useFlowScope'
 import { StatePill, type NonValueState } from '../ResultState'
 import { useUIStore } from '../../store/uiStore'
 import { openSectionInGuided, openStudyBasis, showResultsTab } from '../../layout/flowNavigation'
+import { useResultsStatus } from '../../hooks/useResultsStatus'
+import { useHubStudy } from '../../pages/hubDesign/useHubData'
+import { studyHasResults } from '../../pages/hubDesign/flow'
+import { campusApi } from '../../api/campusElectrical'
+import { controlFindings } from '../../pages/hubDesign/ControlChapter'
+import { GFM_KEY } from '../../pages/CampusIslandGfmSection'
+import { ISLAND_REPORT_KEY } from '../../pages/CampusIslandSection'
+import { CONTROL_STRATEGY_KEY } from '../../pages/controlStrategyWords'
 import { studyStagesApi, studyStagesKey, type StageRow } from '../../api/studyChain'
 
 type Mode = 'guided' | 'expert'
@@ -47,6 +55,13 @@ const PILL: Partial<Record<StageRow['status'], NonValueState>> = {
 
 /** The one sentence for a stage whose stored record cannot be read (never the backend's clause). */
 export const UNREADABLE_SENTENCE = 'Its stored result could not be read.'
+
+/** The line for a Done stage whose result this project's Results tab does not hold (owner decision
+ *  17D-COPY-2: neutral, no claim about why, since nothing marks a project as a copy). `at` is the stage's run time. */
+export function resultElsewhereWords(at: string | null | undefined): string {
+  const day = at && /^\d{4}-\d{2}-\d{2}/.test(at) ? at.slice(0, 10) : null
+  return `${day ? `Ran ${day}.` : 'Ran earlier.'} Its result is not in this project's Results.`
+}
 
 /** One cause of "out of date" as a clause; `label` names a stage. */
 export function becauseWords(code: string, label: (stage: string) => string): string {
@@ -124,6 +139,27 @@ export default function StudyChainStepper() {
     queryFn: () => studyStagesApi.get(project as string),
     enabled: !!project,
   })
+  // Whether this project's tab holds the result, read from what the tab reads: the reliability tab
+  // the study, the others the project's solve. Unknown while loading: neither link nor line.
+  const solve = useResultsStatus(project).data
+  const { study, isPending: studyPending } = useHubStudy()
+  // Guided's Dynamics opens the Control chapter, which shows the island report or a control proposal.
+  const controlReport = useQuery({ queryKey: ISLAND_REPORT_KEY(project ?? ''), retry: false,
+    queryFn: () => campusApi.islandReport(project as string), enabled: !!project && mode === 'guided' })
+  const controlProposal = useQuery({ queryKey: CONTROL_STRATEGY_KEY(project ?? ''), retry: false,
+    queryFn: () => campusApi.controlStrategy(project as string), enabled: !!project })
+  // Expert's Dynamics opens the Grid-forming tab, which shows the recommendation and the control proposal.
+  const gfm = useQuery({ queryKey: GFM_KEY(project ?? ''), retry: false,
+    queryFn: () => campusApi.gfmSettings(project as string), enabled: !!project && mode === 'expert' })
+  const proposalHeld = !!controlProposal.data && controlProposal.data.state !== 'not_run'
+  const controlLoading = controlReport.isPending || controlProposal.isPending
+  const holds = (stage: string): boolean | null => stage === 'ram'
+    ? (studyPending ? null : studyHasResults(study))
+    : stage === 'dynamics' && mode === 'guided'
+      ? (controlLoading ? null : !!controlFindings(controlReport.data) || proposalHeld)
+    : stage === 'dynamics'
+      ? (gfm.isPending || controlProposal.isPending ? null : !!gfm.data?.recommendation || proposalHeld)
+    : (solve === undefined ? null : !!solve.condition)
   if (!data || !data.started || data.stages.length === 0) return null
   const label = (s: string) => data.stages.find(r => r.stage === s)?.label ?? s
   // Expert: the basis block in Solver settings; Guided: the Goal card, in place (its summary).
@@ -148,7 +184,12 @@ export default function StudyChainStepper() {
               {note && (
                 <span className="basis-full pl-6 text-[11px] text-muted" data-testid={`stage-${row.stage}-why`}>{note.map(l => <span key={l} className="block">{l}</span>)}</span>
               )}
-              {row.status === 'done' && view && (view.tab !== CONTROL_CHAPTER || controlInScope) && (
+              {row.status === 'done' && view && holds(row.stage) === false && (
+                <span className="basis-full pl-6 text-[11px] text-muted" data-testid={`stage-${row.stage}-no-result`}>
+                  {resultElsewhereWords(row.record?.ran_at)}
+                </span>
+              )}
+              {row.status === 'done' && view && holds(row.stage) === true && (view.tab !== CONTROL_CHAPTER || controlInScope) && (
                 <button type="button" data-testid={`stage-${row.stage}-link`}
                   onClick={() => view.tab === CONTROL_CHAPTER
                     ? useUIStore.getState().requestControlChapter(true)
