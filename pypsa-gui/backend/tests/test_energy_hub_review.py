@@ -589,9 +589,10 @@ def test_two_pockets_each_state_their_unresolved_hours():
     assert t.startswith("Certification not decided: about 30.0 h/yr of shortfall "
                         "expected, over the 25 h/yr goal. ")
     assert t.endswith(
-        "it_bus could add up to 43.8 h/yr while site_transformer is out. The "
-        "study did not resolve these hours. ups_bus could add up to 2 h/yr "
-        "while ups_feeder is out. The study did not resolve these hours.")
+        "it_bus could add up to 43.8 h/yr while site_transformer is out. "
+        "ups_bus could add up to 2 h/yr while ups_feeder is out. The study "
+        "did not resolve these hours.")
+    assert t.count("did not resolve") == 1
     assert "; " not in t
 
 
@@ -603,7 +604,9 @@ def test_a_pocket_without_a_bound_gives_no_number():
     assert "no shortfall expected, under the 25 h/yr goal" in t
     assert "it_bus could add up to 43.8 h/yr while site_transformer is out" in t
     assert t.endswith("ups_bus could add more hours while ups_feeder is out. "
-                      "The study did not record a bound.")
+                      "The study did not record a bound. The study did not "
+                      "resolve these hours.")
+    assert t.count("did not resolve") == 1
     assert "up to 0" not in t
 
 
