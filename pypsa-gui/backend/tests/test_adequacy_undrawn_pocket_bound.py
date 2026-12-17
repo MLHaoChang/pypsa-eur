@@ -49,7 +49,6 @@ def test_an_undrawn_pocket_carries_its_closed_form_on_the_upper_end():
     )
     assert out["lole_hours"] == 0.0  # the estimate stays the MC's
     assert out["lole_ci"] == pytest.approx([0.0, 0.219])
-    assert out["undrawn_pocket_bound_h"] == pytest.approx(0.219)
     for r in rows:
         assert r["method"] == "sampled; closed-form bound where no outage was drawn"
         assert r["lole_h"] is None  # GK A C2: never assigned
@@ -236,8 +235,8 @@ def test_the_note_names_a_single_feeder_without_and():
     )
 
 
-def test_the_note_sums_one_figure_per_pocket():
-    a = _sampled(buses=("a",), feeders=("fa",))
+def test_the_note_has_one_sentence_per_pocket_with_its_own_figure():
+    a = _sampled(u=0.01, buses=("a",), feeders=("fa",))
     b = _sampled(u=0.0001, buses=("b",), feeders=("fb1", "fb2"))
     rows = _rows(a) + _rows(b)
     cf.bound_undrawn(
@@ -248,8 +247,22 @@ def test_the_note_sums_one_figure_per_pocket():
         periods=(),
         years=1.0,
     )
-    # 0.219 + 0.876, each pocket once though b has two rows.
-    assert "drew no hour with fa, fb1 and fb2 out together" in cf.certification_note(
-        rows
-    )
-    assert "figure, 1.1 h/yr" in cf.certification_note(rows)
+    note = cf.certification_note(rows)
+    # Never one "together" across pockets; a figure of 10 h/yr or more is
+    # whole hours, never an exponent.
+    assert (
+        "The simulation drew no hour with fa out, so the upper end of the "
+        "confidence interval uses its closed-form figure, 88 h/yr. "
+        "The simulation drew no hour with fb1 and fb2 out together, so the "
+        "upper end of the confidence interval uses their closed-form figure, "
+        "0.88 h/yr, which takes each feeder's outages as independent."
+    ) in note
+
+
+def test_a_drawn_outage_clears_an_earlier_bound_on_its_rows():
+    p = _sampled()
+    rows = _rows(p)
+    w = np.ones(8760)
+    cf.bound_undrawn(_res({"crit": 0}), [p], rows, weights=w, periods=(), years=1.0)
+    cf.bound_undrawn(_res({"crit": 2}), [p], rows, weights=w, periods=(), years=1.0)
+    assert rows[0]["method"] == cf.SAMPLED and "lole_ci_h" not in rows[0]

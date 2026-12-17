@@ -660,6 +660,8 @@ def bound_undrawn(
                 r["method"] = UNDRAWN_METHOD if hit else SAMPLED
                 if hit:
                     r["lole_ci_h"] = [0.0, pocket_terms([p], w)[0] / per_year]
+                else:
+                    r.pop("lole_ci_h", None)
     if not undrawn:
         return res
     out = dict(res)
@@ -679,7 +681,6 @@ def bound_undrawn(
         hi = float(res["lole_ci"][1])
         tot_hi = min(hi + pocket_terms(undrawn, w)[0], float(np.sum(w)))
     out["lole_ci"] = [float(res["lole_ci"][0]), tot_hi]
-    out["undrawn_pocket_bound_h"] = pocket_terms(undrawn, w)[0]
     return out
 
 
@@ -806,36 +807,26 @@ def certification_note(rows: list[dict]) -> str | None:
             "repair time. The bus's shortfall is part of the expected value "
             "and its confidence interval"
         )
-        undrawn = [r for r in rows if r.get("method") == UNDRAWN_METHOD]
-        if undrawn:
-            # DC COH 29b: a [0, 0] there is no outage drawn, not a resolved 0.
-            # One figure per pocket (its feeders' rows repeat it), summed.
-            ci = sum(
-                {
-                    tuple(r.get("buses") or ()): float(
-                        (r.get("lole_ci_h") or [0, 0])[1]
-                    )
-                    for r in undrawn
-                }.values()
-            )
-            names = [str(r["name"]) for r in undrawn]
-            listed = (
-                ", ".join(names[:-1]) + " and " + names[-1]
-                if len(names) > 1
-                else names[0]
-            )
+        # DC COH 29b: a [0, 0] there is no outage drawn, not a resolved 0.
+        # One sentence per pocket, its feeders and its own figure.
+        undrawn: dict[tuple, list[dict]] = {}
+        for r in rows:
+            if r.get("method") == UNDRAWN_METHOD:
+                undrawn.setdefault(tuple(r.get("buses") or ()), []).append(r)
+        for group in undrawn.values():
+            names = [str(r["name"]) for r in group]
+            many = len(names) > 1
+            listed = ", ".join(names[:-1]) + " and " + names[-1] if many else names[0]
+            ci = float((group[0].get("lole_ci_h") or [0.0, 0.0])[1])
             # UX (53): the ledger's precision (0.22 h/yr), names via plainIds.
+            shown = f"{ci:.2g}" if ci < 10 else f"{ci:.0f}"
             parts.append(
                 f"The simulation drew no hour with {listed} out"
-                + (" together" if len(names) > 1 else "")
+                + (" together" if many else "")
                 + ", so the upper end of the confidence interval uses "
-                + ("their" if len(names) > 1 else "its")
-                + f" closed-form figure, {ci:.2g} h/yr"
-                + (
-                    ", which takes each feeder's outages as independent"
-                    if len(names) > 1
-                    else ""
-                )
+                + ("their" if many else "its")
+                + f" closed-form figure, {shown} h/yr"
+                + (", which takes each feeder's outages as independent" if many else "")
             )
     if by.get(COMPOSED) and sampled:
         parts.append(
