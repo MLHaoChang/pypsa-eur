@@ -151,3 +151,19 @@ def test_the_report_route_carries_both_chapters(client, api_project, project_sto
     by_id = {s["section_id"]: s for s in _post(client, name)["document"]["sections"]}
     assert by_id[C.STUDY_INPUTS]["status"] == "ok"
     assert by_id[C.STUDY_LOAD]["status"] == "not_established"
+
+
+def test_a_source_that_is_not_the_expected_object_reads_not_established_and_never_raises():
+    for bad in ([], "rows", 3, {"rows": "x"}, {"rows": None}):
+        assert C.study_inputs_payload(bad) is None
+    for bad in ([], "current", 3, {"state": "current"}, {"state": "current", "requirements": "x"}):
+        assert C.study_load_payload(bad) is None
+    assert C.study_load_reason([]) == C.NO_STUDY_LOAD
+    assert C.study_load_reason({"state": "none"}) == C.NO_STUDY_LOAD
+
+
+def test_a_run_with_no_schedule_note_prints_none_instead_of_the_word_none():
+    view = {**VIEW, "schedule_note": None}
+    lines = C.study_load_disclosures(C.study_load_payload(view))
+    assert "None" not in " ".join(lines) and any("Run over 2" in x for x in lines)
+    assert any("Hours without a window" in x for x in C.study_load_disclosures(C.study_load_payload(VIEW)))
