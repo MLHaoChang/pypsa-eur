@@ -589,9 +589,13 @@ def test_a_campus_without_loads_gets_no_sidecar_and_is_as_on_master(tmp_path):
     r = rows()
     _, b = bundle(tmp_path, s, r[r["unit_id"] != "DC_LOAD"])
     assert not (b.path / CB.DC_LOAD_CSV).exists()
-    assert CB.DC_LOAD_CSV not in __import__("json").loads(read(b, "manifest.json"))["files"]
+    assert (
+        CB.DC_LOAD_CSV
+        not in __import__("json").loads(read(b, "manifest.json"))["files"]
+    )
     assert {
-        k: hashlib.sha256((b.path / k).read_bytes()).hexdigest() for k in NO_LOAD_MASTER_SHA256
+        k: hashlib.sha256((b.path / k).read_bytes()).hexdigest()
+        for k in NO_LOAD_MASTER_SHA256
     } == NO_LOAD_MASTER_SHA256
 
 
@@ -619,7 +623,9 @@ def test_the_regfm_parameter_lists_are_the_specifications(model, n):
     assert "Table 1" in CB.REGFM_PARAMS_SOURCE[model]
 
 
-@pytest.mark.parametrize("island,model", [(gfm_bess, "REGFM_A1"), (vsm_bess, "REGFM_B1")])
+@pytest.mark.parametrize(
+    "island,model", [(gfm_bess, "REGFM_A1"), (vsm_bess, "REGFM_B1")]
+)
 def test_gfm_models_csv_carries_exactly_the_documented_list(tmp_path, island, model):
     _, b = bundle(tmp_path, spec(bess_island=island()))
     g = pd.read_csv(b.path / "gfm_models.csv")
@@ -647,7 +653,9 @@ def test_the_regfm_lists_are_names_next_to_the_refusal_not_a_layout():
     assert CB.REGFM_PARAMS is DW.REGFM_PARAMS
     assert set(DW.REGFM_PARAMS) <= set(NO_PUBLIC_LAYOUT)
     assert not set(DW.REGFM_PARAMS) & set(MODEL_PIN)
-    assert all(src.startswith("single source: ") for src in DW.REGFM_PARAMS_SOURCE.values())
+    assert all(
+        src.startswith("single source: ") for src in DW.REGFM_PARAMS_SOURCE.values()
+    )
 
 
 def test_b1_tpf_is_the_spec_example_tagged_assumed(tmp_path):
@@ -705,11 +713,7 @@ def test_the_table_and_readme_list_the_same_placeholder_units(tmp_path):
     in_readme = {
         r[0].removeprefix("| ") for r in rows if len(r) == 5 and r[3] == "placeholder"
     }
-    assert (
-        in_readme
-        == set(t.index[t["status"] == "placeholder"])
-        == {"PV1", "GEN1"}
-    )
+    assert in_readme == set(t.index[t["status"] == "placeholder"]) == {"PV1", "GEN1"}
 
 
 def test_placeholder_reads_the_unit_params_tag_and_assumed():
@@ -806,9 +810,13 @@ def test_the_dc_load_sidecar_line_follows_the_load_rows(tmp_path):
     camp, b = bundle(tmp_path / "b")
     line = "The DC load model's electronic-load parameters and their sources are in"
     gfm = pd.read_csv(b.path / "gfm_models.csv")
-    grid_id = tuple(__import__("json").loads(read(b, "manifest.json"))["event"]["trip_machine"])
+    grid_id = tuple(
+        __import__("json").loads(read(b, "manifest.json"))["event"]["trip_machine"]
+    )
     no_load = b.assignment[b.assignment["kind"] != "load"]
     for table, present in ((b.assignment, True), (no_load, False)):
         out = tmp_path / f"README_{present}.md"
-        CB._readme(out, camp, "h18", grid_id, b.records, b.drafted, gfm, b.omitted, [], table)
+        CB._readme(
+            out, camp, "h18", grid_id, b.records, b.drafted, gfm, b.omitted, [], table
+        )
         assert (line in out.read_text()) is present
