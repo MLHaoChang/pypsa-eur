@@ -1,0 +1,168 @@
+// SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
+// SPDX-License-Identifier: MIT
+/**
+ * DC 48: which dynamic model each unit of a PSS/E case has, from the case's
+ * `model_assignment.csv` (gridspine `ASSIGNMENT_COLUMNS`). Expert gets the
+ * per-unit table; Guided gets the units grouped by status. Both read one word
+ * map, so a status has the same name in both modes. A status or note this
+ * view has no words for gets one fallback sentence, never the engine's key.
+ */
+import { Tag } from '../components/PageKit'
+import type { ModelAssignmentRow } from '../api/campusElectrical'
+import { ISLAND_SOURCE_WORDS } from './islandWords'
+
+type Tone = 'ok' | 'warn' | 'err' | 'neutral'
+interface StatusWords { tone: Tone; tag: string; count: string; key: string }
+
+/** The statuses gridspine writes, in reading order (gridspine `STATUSES`). */
+const STATUS: Record<string, StatusWords> = {
+  modelled: { tone: 'ok', tag: 'Modelled', count: 'modelled', key: 'every value has a source' },
+  placeholder: { tone: 'warn', tag: `${ISLAND_SOURCE_WORDS.assumed} values`, count: 'with assumed values',
+    key: 'typical or assumed values, not the plant’s own' },
+  pending: { tone: 'neutral', tag: 'Not written yet', count: 'not written yet',
+    key: 'the model is named, its record waits for a public PSS/E layout' },
+  missing: { tone: 'err', tag: 'No model', count: 'with no model', key: 'no dynamic model for this unit' },
+}
+const UNKNOWN = 'unknown'
+const UNKNOWN_WORDS: StatusWords = { tone: 'neutral', tag: 'Unknown', count: 'with an unknown status',
+  key: 'the study gave a status this view cannot word yet' }
+
+const statusOf = (s: string) => (s in STATUS ? s : UNKNOWN)
+const words = (s: string) => STATUS[s] ?? UNKNOWN_WORDS
+
+/** The grid's own equivalent machine is named as the connection, every other unit by its campus id. */
+export const unitName = (r: ModelAssignmentRow) => (r.kind === 'grid' ? 'Grid connection' : r.unit_id)
+
+const KIND: Record<string, string> = {
+  grid: 'grid', genset: 'genset', bess: 'battery', pv: 'PV', wind: 'wind', fuel_cell: 'fuel cell',
+  ups: 'UPS', load: 'load', compensator: 'compensator',
+}
+const kindWords = (k: string) => KIND[k] ?? k.replace(/_/g, ' ')
+
+/** "A, B and C". */
+function list(items: string[]): string {
+  return items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`
+}
+
+/** The engine's note (gridspine `model_assignment` and the bundle's omission reasons) in plain words;
+ *  `null` for a note that only repeats the row's status. */
+export function noteWords(note: string): string | null {
+  if (note === '' || note === 'every value sourced' || note === 'no dynamic record') return null
+  if (note.startsWith('infinite bus')) return 'The grid is an infinite source until the island trip.'
+  const assumed = /^typical or assumed values: (.+) \(see Drafted values\)$/.exec(note)
+  if (assumed) {
+    const parts = assumed[1].split(', ').map(p => p.replace(/^(\S+) (\d+)$/, '$1 ($2)'))
+    return `Assumed values in ${list(parts)}. The README lists each one.`
+  }
+  const pending = /^(\S+): parameters by name in gfm_models\.csv, record pending/.exec(note)
+  if (pending) return `Its ${pending[1]} parameters are in gfm_models.csv. The record waits for a public PSS/E layout.`
+  if (note.startsWith('omitted from this .dyr'))
+    return 'Not in this .dyr. The PSS/E v35 pack gives it the generic WECC converter set, with assumed values.'
+  if (note.startsWith('DC load model')) {
+    const csv = /parameters by name in (\S+\.csv)/.exec(note)
+    return `${csv ? `Its DC load parameters are in ${csv[1]}. ` : ''}No DC load model has a public PSS/E layout yet, so the load stays static in the .raw.`
+  }
+  if (note.startsWith('a STATCOM')) return 'No dynamic model is drafted for a STATCOM.'
+  if (note.startsWith('a genset without island data')) return 'The island data give it no inertia, droop or excitation to draft from.'
+  if (note.startsWith('a UPS')) return 'A UPS rides on its battery and needs no network model.'
+  if (note.startsWith('a grid-following converter')) return 'A grid-following converter needs the maker’s parameters, and none are given.'
+  return 'The study gave a note this view cannot word yet.'
+}
+
+/** The statuses present, in `STATUS` order then unknown, with their units' names. */
+export function statusGroups(rows: ModelAssignmentRow[]): [string, string[]][] {
+  return [...Object.keys(STATUS), UNKNOWN]
+    .map(s => [s, rows.filter(r => statusOf(r.status) === s).map(unitName)] as [string, string[]])
+    .filter(([, units]) => units.length > 0)
+}
+
+/** True when no campus unit (the grid's own equivalent left out) is modelled with every value sourced. */
+export function noSourcedUnit(rows: ModelAssignmentRow[]): boolean {
+  return !rows.some(r => r.kind !== 'grid' && r.status === 'modelled')
+}
+
+function StatusTag({ status }: { status: string }) {
+  const w = words(statusOf(status))
+  return <Tag tone={w.tone}>{w.tag}</Tag>
+}
+
+/** The visible key of the status chips present (UX #1199). */
+function ChipKey({ statuses }: { statuses: string[] }) {
+  return (
+    <p data-testid="model-assignment-key" aria-label="Chip key" className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-muted mt-1">
+      <span>Key:</span>
+      {statuses.map(s => (
+        <span key={s} className="inline-flex items-center gap-1"><StatusTag status={s} /><span>{words(s).key}</span></span>
+      ))}
+    </p>
+  )
+}
+
+export function ModelAssignment({ rows, guided }: { rows: ModelAssignmentRow[] | null | undefined; guided: boolean }) {
+  if (rows === undefined) return null
+  if (rows === null) {
+    return (
+      <p data-testid="model-assignment-none" className="text-[11px] text-muted mt-1">
+        This case has no list of unit models: it comes from an older run. Run the study again in the Grid study panel to see it.
+      </p>
+    )
+  }
+  const groups = statusGroups(rows)
+  const after = (
+    <>
+      <ChipKey statuses={groups.map(([s]) => s)} />
+      {noSourcedUnit(rows) && (
+        <p data-testid="model-assignment-honest" className="text-[11px] text-muted mt-1">
+          No campus unit has a model with every value sourced yet. The TSO’s study runs on typical values until the plant’s own data replace them.
+        </p>
+      )}
+    </>
+  )
+  if (guided) {
+    return (
+      <div data-testid="model-assignment-guided" className="mt-1 text-[12px]">
+        <p className="text-muted">Dynamic models in this case</p>
+        <ul className="space-y-0.5">
+          {groups.map(([s, units]) => (
+            <li key={s} data-testid={`model-assignment-group-${s}`} className="flex flex-wrap items-center gap-1.5">
+              <StatusTag status={s} /><span>{list(units)}</span>
+            </li>
+          ))}
+        </ul>
+        {after}
+      </div>
+    )
+  }
+  return (
+    <>
+      <details data-testid="model-assignment-expert" className="mt-1 text-[11px]">
+        <summary className="cursor-pointer text-muted">
+          Model assignment · {rows.length} {rows.length === 1 ? 'unit' : 'units'}: {groups.map(([s, u]) => `${u.length} ${words(s).count}`).join(', ')}
+        </summary>
+        <div className="overflow-x-auto">
+          <table className="mt-1 w-full">
+            <thead>
+              <tr className="text-left text-muted">
+                <th className="font-normal pr-3">Unit</th><th className="font-normal pr-3">Kind</th>
+                <th className="font-normal pr-3">Dynamic records</th><th className="font-normal pr-3">Status</th>
+                <th className="font-normal">Note</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map(r => (
+                <tr key={r.unit_id} data-testid={`model-assignment-row-${r.unit_id}`} className="align-top">
+                  <td className="pr-3 whitespace-nowrap">{unitName(r)}</td>
+                  <td className="pr-3 whitespace-nowrap">{kindWords(r.kind)}</td>
+                  <td className="pr-3 whitespace-nowrap font-mono">{r.records || '—'}</td>
+                  <td className="pr-3 whitespace-nowrap"><StatusTag status={r.status} /></td>
+                  <td>{noteWords(r.note) ?? '—'}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </details>
+      {after}
+    </>
+  )
+}
