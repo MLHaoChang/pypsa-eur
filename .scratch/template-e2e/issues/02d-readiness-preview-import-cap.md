@@ -3,7 +3,7 @@
 
 # 02d — The Energy Hub readiness preview still assumes the 50 MW pack cap
 
-Status: ready-for-agent
+Status: done
 Model: claude-opus-5-5
 Review: GK A
 Blocked by: 02c (#1772, merged)

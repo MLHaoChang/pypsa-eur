@@ -278,12 +278,26 @@ def _with_network_import_cap(body: EhStudyRequest, archetype: str, n
     takes it; template-e2e 02c). 422 with the plain sentence where the
     network fixes no limit, and with both values where an explicit cap is not
     exactly the network's. The caller holds the network lock."""
+    overrides = network_import_overrides(body.pack_overrides, archetype, n)
+    body = body.model_copy(update={"pack_overrides": overrides})
+    return body, apply_pack_overrides(
+        _PACK_FACTORY[archetype](), body.pack_overrides, raise_http=True)
+
+
+def network_import_overrides(pack_overrides: dict | None, archetype: str, n
+                             ) -> dict:
+    """``pack_overrides`` with ``import_p_nom_mw`` taken from the network
+    ``n`` (`flow_service.import_capacity`): the one fill the study
+    (`_with_network_import_cap`) and its readiness preview
+    (``GET /results/eh_readiness``, template-e2e 02d) both run. 422 with the
+    plain sentence where the network fixes no limit, and with both values
+    where an explicit cap is not exactly the network's."""
     from services import flow_service
 
     cap = flow_service.import_capacity(n, {"archetype": archetype})
     if cap.study_refusal is not None:
         raise HTTPException(422, cap.study_refusal)
-    overrides = dict(body.pack_overrides or {})
+    overrides = dict(pack_overrides or {})
     asked = overrides.get("import_p_nom_mw")
     # The import Links' rating: the pack writes it back as their p_nom and
     # keeps their p_max_pu, so the limit is derated once (template-e2e 51,
@@ -295,9 +309,7 @@ def _with_network_import_cap(body: EhStudyRequest, archetype: str, n
             f"network's connection limit is {cap.rating_mw:.12g} MW: change it on the "
             "network, or leave the import cap out.")
     overrides["import_p_nom_mw"] = cap.rating_mw
-    body = body.model_copy(update={"pack_overrides": overrides})
-    return body, apply_pack_overrides(
-        _PACK_FACTORY[archetype](), body.pack_overrides, raise_http=True)
+    return overrides
 
 
 class EhStudyLockBusy(Exception):
