@@ -507,6 +507,10 @@ def test_the_two_feeders_are_assumed_independent_with_the_common_cause_sensitivi
     row = {r["item"]: r for r in S.template_meta(S.site_params({}))["ledger"]}[
         "feeder common-cause failure"]
     assert row["source"] == "assumed" and "beta = 0" in row["value"]
-    assert "0.22 h/yr" in row["note"] and "43.8 x beta" in row["note"]
+    note = row["note"]
+    assert "0.22 h/yr" in note and "43.8 \u00d7 beta h/yr" in note
+    # UX (53): sentence rules, no raw bus id, no "; ", names the control.
+    assert note[0].isupper() and "site_mv" not in note and "; " not in note
+    assert "Common-cause groups in Results" in note
     # beta 0.05 adds beta * 0.005 * 8760 = 2.19 h/yr, above the 2 h/yr goal.
     assert 0.05 * q[0] * 8760 == pytest.approx(2.19, abs=1e-2)

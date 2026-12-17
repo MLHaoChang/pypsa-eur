@@ -946,12 +946,11 @@ def template_meta(p: dict, entered: list[str] | None = None) -> dict:
             {"item": "feeder common-cause failure",
              "value": "none: the two feeders fail independently (beta = 0)",
              "source": "assumed",
-             "note": "both feeders hang from site_mv with no common-cause group, so the pair is "
-                     "out together for 0.005 x 0.005 x 8760 = 0.22 h/yr. A common-cause share "
-                     "beta of the 0.005 unavailability adds beta x 0.005 x 8760 = 43.8 x beta "
-                     "h/yr (beta 0.05 adds about 2.2 h/yr, above a 2 h/yr goal); set the "
-                     "feeders' common-cause share if the site's two feeders share a route or "
-                     "a switchboard"},
+             "note": "Both feeders hang from the site's MV bus with no common-cause group, so "
+                     "the pair is out together for 0.005 \u00d7 0.005 \u00d7 8760 = 0.22 h/yr. A "
+                     "common-cause share beta adds 43.8 \u00d7 beta h/yr: beta 0.05 adds about "
+                     "2.2 h/yr, above a 2 h/yr goal. If the two feeders share a route or a "
+                     "switchboard, set their share in Common-cause groups in Results."},
             {"item": "discount rate", "value": f"{DISCOUNT_RATE:.0%} nominal",
              "source": "assumed", "note": "the solve discounts each period's costs at it"},
             {"item": "PoC and feeder losses", "value": "efficiency 1.0 on grid_import and "
