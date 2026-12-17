@@ -57,7 +57,7 @@ NO_STUDY_INPUTS = ("the study chain's assumptions could not be read for this pro
 NO_STUDY_LOAD = ("no current high-resolution load run is available for this project: its load and BESS "
                  "requirements are not established")
 #: The four-stage BESS sizing (DC chain 19) has no stored source yet; its rows are stated, never filled.
-NO_BESS_SIZING = ("Four-stage BESS sizing: not established (no sizing result is stored for this project)")
+NO_BESS_SIZING = ("Four-stage BESS sizing is not reported here yet: not established (no sizing result is read by this report)")
 NO_STUDY_LIMITATIONS = ("no study-chain record for this project: its limitations are not established")
 
 NO_INVESTMENT = ("no investment case has been stored for this project: run it from the "
@@ -1005,7 +1005,8 @@ def study_inputs_disclosures(payload: dict) -> list[str]:
     rows = payload["rows"]
     if not rows:
         return ["The assumptions summary lists no input row for this project."]
-    out = ["Rows are as the study chain's assumptions summary lists them when this report was made."]
+    out = ["Rows are as the study chain's assumptions summary lists them when this report was made; they are "
+           "not covered by the report's staleness check."]
     if any(r.get("unreadable") for r in rows):
         out.append("A source that could not be read is listed as not readable, so this list may be incomplete.")
     return out
@@ -1017,7 +1018,8 @@ def study_load_payload(view: dict | None) -> dict | None:
     if not isinstance(view, dict) or view.get("state") != "current" \
             or not isinstance(view.get("requirements"), list):
         return None
-    return {"requirements": [dict(r) for r in view["requirements"] if isinstance(r, dict)],
+    return {"digest": view.get("digest"),
+            "requirements": [dict(r) for r in view["requirements"] if isinstance(r, dict)],
             "reconciliation": [dict(r) for r in view.get("reconciliation") or [] if isinstance(r, dict)],
             "soc_band": view.get("soc_band"), "soc_source": view.get("soc_source"),
             "ramp_as_run": view.get("ramp_as_run"), "windows": len(view.get("windows") or []),
@@ -1027,9 +1029,26 @@ def study_load_payload(view: dict | None) -> dict | None:
 
 def study_load_reason(view: dict | None) -> str:
     """Why there is no current run to report, in the run view's own words."""
-    if isinstance(view, dict) and view.get("message"):
-        return str(view["message"])
-    return NO_STUDY_LOAD
+    if not isinstance(view, dict):
+        return NO_STUDY_LOAD
+    state = view.get("state")
+    words = {"none": "the high-resolution run has not been generated",
+             "stale": "the high-resolution run is out of date"}.get(state)
+    if words is None and state != "current":
+        words = f"the high-resolution run's state is not known ({state!r})" if state else None
+    if state == "current":
+        words = "the high-resolution run is current but its figures could not be read"
+    detail = f" ({view['reason']})" if state == "stale" and view.get("reason") else ""
+    own = f" {view['message']}" if view.get("message") else ""
+    return f"{words}{detail}: not established.{own}" if words else (own.strip() or NO_STUDY_LOAD)
+
+
+def _stored(value: Any, unit: str | None = None) -> str:
+    """A stored value as stored (``repr`` of the float, never rounded again); None is not established."""
+    if value is None or isinstance(value, bool):
+        return F.NOT_ESTABLISHED if value is None else F.fmt_text(value)
+    text = repr(value) if isinstance(value, (int, float)) else F.fmt_text(value)
+    return f"{text} {unit}" if unit else text
 
 
 def study_load_table(payload: dict, source_path: str):
@@ -1037,12 +1056,12 @@ def study_load_table(payload: dict, source_path: str):
 
     rows = []
     for r in payload["requirements"]:
-        rows.append([F.fmt_text(r.get("quantity")), F.fmt_number(r.get("value"), unit=r.get("unit")),
+        rows.append([F.fmt_text(r.get("quantity")), _stored(r.get("value"), r.get("unit")),
                      F.fmt_text(r.get("source")), F.fmt_text(r.get("note"))])
     for r in payload["reconciliation"]:
         rows.append([f"{F.fmt_text(r.get('id'))}: closed-form floor",
-                     F.fmt_number(r.get("floor"), unit=r.get("unit")), "closed form",
-                     f"simulated {F.fmt_number(r.get('simulated'), unit=r.get('unit'))}, "
+                     _stored(r.get("floor"), r.get("unit")), "closed form",
+                     f"simulated {_stored(r.get('simulated'), r.get('unit'))}, "
                      f"{F.fmt_text(r.get('status'))}" + (f". {r['reason']}" if r.get("reason") else "")])
     return EvidenceTable(table_id=STUDY_LOAD, columns=["Quantity", "Value", "Basis", "Note"], rows=rows,
                          caption="Battery operating requirements from the high-resolution load windows",
@@ -1050,7 +1069,8 @@ def study_load_table(payload: dict, source_path: str):
 
 
 def study_load_disclosures(payload: dict) -> list[str]:
-    out = [f"Run over {payload['windows']} stored load windows; the figures are as the run stored them."]
+    out = [f"Run {F.fmt_text(payload.get('digest'))} over {payload['windows']} stored load windows. The figures are "
+           "as the run recorded them, not recomputed, and are not covered by the report's staleness check."]
     if payload.get("schedule_note"):
         out.append(str(payload["schedule_note"]))
     out += payload["notes"]

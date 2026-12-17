@@ -421,7 +421,7 @@ def _study_load_sources(project: AuthorizedProject, d: pathlib.Path) -> dict[str
     try:
         out["study_assumptions"] = study_chain_router.assumptions_payload(project)
     except HTTPException as exc:                # network_busy: say so in the report
-        logger.info("reports: assumptions not read: %s", exc.detail)
+        logger.warning("reports: assumptions not read: %s", exc.detail)
         out["study_assumptions"] = {}
     except (OSError, ValueError):               # as the study chain above: stated, with its cause in the log
         logger.warning("reports: assumptions not read", exc_info=True)
@@ -440,7 +440,7 @@ def _study_load_sources(project: AuthorizedProject, d: pathlib.Path) -> dict[str
         out["dc_load"] = campus_electrical._quiet_read(
             ctx, lambda n, tz: v.state_view(d, n, ramp, timezone=tz))
     except (HTTPException, v.RunChanged) as exc:
-        logger.info("reports: load run not read: %s", exc)
+        logger.warning("reports: load run not read: %s", exc)
         out["dc_load"] = {"message": "The load run could not be read just now."}
     return out
 

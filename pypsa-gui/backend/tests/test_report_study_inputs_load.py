@@ -168,20 +168,21 @@ def test_an_empty_row_list_says_no_row_listed_not_nothing_assumed():
 def test_load_requirements_are_printed_as_stored():
     ev, doc = _doc(dc_load=VIEW)
     rows = ev.tables[C.STUDY_LOAD].rows
-    assert rows[0][:2] == ["Power", "12.50 MW"]
+    assert rows[0][:2] == ["Power", "12.5 MW"]
     assert rows[1][1] == "not established"
-    assert rows[2][0] == "power_mw: closed-form floor" and rows[2][1] == "10.00 MW"
+    assert rows[2][0] == "power_mw: closed-form floor" and rows[2][1] == "10.0 MW"
     assert "meets floor. filter lag" in rows[2][3]
     text = _text(_sec(doc, C.STUDY_LOAD))
     assert (
-        "Cycles are an upper estimate." in text
-        and "Run over 2 stored load windows" in text
+        "Cycles are an upper estimate." in text and "over 2 stored load windows" in text
     )
 
 
 def test_the_bess_sizing_line_says_not_established_with_no_stub_table():
     ev, doc = _doc(dc_load=VIEW)
-    assert "Four-stage BESS sizing: not established" in _text(_sec(doc, C.STUDY_LOAD))
+    assert "Four-stage BESS sizing is not reported here yet" in _text(
+        _sec(doc, C.STUDY_LOAD)
+    )
     assert set(ev.tables) >= {C.STUDY_LOAD} and "bess" not in " ".join(ev.tables)
 
 
@@ -261,13 +262,14 @@ def test_a_source_that_is_not_the_expected_object_reads_not_established_and_neve
     ):
         assert C.study_load_payload(bad) is None
     assert C.study_load_reason([]) == C.NO_STUDY_LOAD
-    assert C.study_load_reason({"state": "none"}) == C.NO_STUDY_LOAD
+    assert "not been generated" in C.study_load_reason({"state": "none"})
+    assert C.study_load_reason({}) == C.NO_STUDY_LOAD
 
 
 def test_a_run_with_no_schedule_note_prints_none_instead_of_the_word_none():
     view = {**VIEW, "schedule_note": None}
     lines = C.study_load_disclosures(C.study_load_payload(view))
-    assert "None" not in " ".join(lines) and any("Run over 2" in x for x in lines)
+    assert "None" not in " ".join(lines) and any("over 2 stored" in x for x in lines)
     assert any(
         "Hours without a window" in x
         for x in C.study_load_disclosures(C.study_load_payload(VIEW))
@@ -289,7 +291,8 @@ def test_a_current_run_stored_without_windows_reconciliation_or_notes_still_repo
 
 def test_the_inputs_chapter_states_its_basis_for_a_listed_row():
     assert C.study_inputs_disclosures({"rows": ROWS[:2]}) == [
-        "Rows are as the study chain's assumptions summary lists them when this report was made."
+        "Rows are as the study chain's assumptions summary lists them when this report was made; "
+        "they are not covered by the report's staleness check."
     ]
 
 
@@ -344,3 +347,139 @@ def test_the_load_run_is_read_only_for_the_open_project(tmp_path, monkeypatch):
         calls.clear()
         out = reports._study_load_sources(_project(tmp_path), tmp_path)
         assert "Open the project" in out["dc_load"]["message"] and calls == []
+
+
+def test_values_print_as_stored_never_rounded_again():
+    view = {
+        **VIEW,
+        "requirements": [{**VIEW["requirements"][0], "value": 12.3456789}],
+        "reconciliation": [
+            {**VIEW["reconciliation"][0], "floor": 10.123456789, "simulated": 0.1 + 0.2}
+        ],
+    }
+    ev = E.collect_evidence(**KW, dc_load=view)
+    rows = ev.tables[C.STUDY_LOAD].rows
+    assert rows[0][1] == "12.3456789 MW"
+    assert rows[1][1] == "10.123456789 MW" and "0.30000000000000004 MW" in rows[1][3]
+
+
+def test_the_load_chapter_names_the_run_and_says_it_is_outside_the_staleness_check():
+    ev, doc = _doc(dc_load={**VIEW, "digest": "abc123def"})
+    text = _text(_sec(doc, C.STUDY_LOAD))
+    assert "abc123def" in text and "not covered by the report's staleness check" in text
+    _, doc = _doc(study_assumptions={"rows": ROWS})
+    assert "not covered by the report's staleness check" in _text(
+        _sec(doc, C.STUDY_INPUTS)
+    )
+
+
+def test_every_state_but_current_names_itself_and_prints_no_figure():
+    cases = {
+        "none": ("has not been generated", {"message": "Generate it."}),
+        "stale": (
+            "is out of date (ramp_unknown)",
+            {"reason": "ramp_unknown", "message": "Run again."},
+        ),
+        "unknown": ("state is not known ('unknown')", {}),
+        "weird": ("state is not known ('weird')", {}),
+    }
+    for state, (words, extra) in cases.items():
+        _, doc = _doc(
+            dc_load={"state": state, "requirements": VIEW["requirements"], **extra}
+        )
+        sec = _sec(doc, C.STUDY_LOAD)
+        assert sec.status == "not_established", state
+        assert words in _text(sec) and "12.5" not in _text(sec), state
+    _, doc = _doc(dc_load={"state": "current", "requirements": "unparsed"})
+    assert "could not be read" in _text(_sec(doc, C.STUDY_LOAD))
+
+
+def test_the_hash_is_equal_across_every_probe_state_of_both_chapters():
+    base = E.evidence_hash(E.collect_evidence(**KW))
+    for assumptions in (None, {}, {"rows": []}, {"rows": ROWS}):
+        for load in (
+            None,
+            {},
+            {"message": "Open the project to read its load run."},
+            {"state": "none"},
+            {"state": "stale", "reason": "ramp_unknown"},
+            VIEW,
+        ):
+            ev = E.collect_evidence(**KW, study_assumptions=assumptions, dc_load=load)
+            assert E.evidence_hash(ev) == base, (assumptions, load)
+
+
+def test_a_write_landing_during_the_read_reads_not_established_never_a_mix(
+    tmp_path, monkeypatch
+):
+    from types import SimpleNamespace
+
+    from routers import reports, study_chain as study_chain_router
+    from services import study_chain
+    from services.adequacy import grid_readiness
+    from services.pypsa_service import PyPSAService
+
+    monkeypatch.setattr(
+        study_chain_router, "assumptions_payload", lambda proj: {"rows": []}
+    )
+    monkeypatch.setattr(grid_readiness, "connection_ramp", lambda row: 5.0)
+    monkeypatch.setattr(
+        PyPSAService,
+        "get_active_context",
+        staticmethod(lambda: SimpleNamespace(loaded_project="p", network="NET")),
+    )
+    ticks = iter(range(100))
+    monkeypatch.setattr(
+        study_chain, "_quiet", lambda ctx: next(ticks)
+    )  # the epoch moves at every look
+    monkeypatch.setattr(
+        "services.profile_gen.apply.commercial_timezone", lambda ctx: "UTC"
+    )
+    from services.solver import load_smoothing_view as v
+
+    monkeypatch.setattr(v, "state_view", lambda *a, **k: VIEW)
+    out = reports._study_load_sources(_project(tmp_path), tmp_path)
+    assert (
+        "could not be read just now" in out["dc_load"]["message"]
+        and "requirements" not in out["dc_load"]
+    )
+    _, doc = _doc(**out)
+    assert _sec(doc, C.STUDY_LOAD).status == "not_established"
+
+
+def test_the_failed_reads_are_logged_at_warning(tmp_path, monkeypatch, caplog):
+    import logging
+
+    from fastapi import HTTPException
+
+    from routers import reports, study_chain as study_chain_router
+    from services.pypsa_service import PyPSAService
+    from types import SimpleNamespace
+
+    def busy(proj):
+        raise HTTPException(409, {"error_kind": "network_busy"})
+
+    monkeypatch.setattr(study_chain_router, "assumptions_payload", busy)
+    monkeypatch.setattr(
+        PyPSAService,
+        "get_active_context",
+        staticmethod(lambda: SimpleNamespace(loaded_project="x", network=None)),
+    )
+    with caplog.at_level(logging.WARNING):
+        out = reports._study_load_sources(_project(tmp_path), tmp_path)
+    assert out["study_assumptions"] == {}
+    assert any(
+        "assumptions not read" in r.message and r.levelno == logging.WARNING
+        for r in caplog.records
+    )
+
+
+def test_an_unreadable_ledger_file_reaches_the_report_as_a_not_readable_row(
+    client, api_project, project_storage_dir
+):
+    name = api_project("inputs_unreadable")
+    (project_storage_dir(name) / "eh_template.json").write_text("{not json")
+    served = client.get(f"/api/projects/{name}/study-chain/assumptions").json()
+    assert any(r.get("unreadable") for r in served["rows"])
+    ev = E.collect_evidence(**KW, study_assumptions=served)
+    assert any(r[2] == "Not readable" for r in ev.tables[C.STUDY_INPUTS].rows)

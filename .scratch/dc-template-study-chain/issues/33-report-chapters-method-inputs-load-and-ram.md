@@ -34,3 +34,7 @@ Paths are relative to `pypsa-gui/backend/` unless they start with `gridspine/`, 
 - As described under What.
 
 Each PR states the before/after template results when it changes them (MONEY-YR-SEED-1 pattern).
+
+GK B (101) plan GO for PR2, 2026-12-17: route extraction keeps bytes and guards (pinned by the route tests and a chapter-vs-route canonical parity test); both chapters display-only with the hash equal across probe states; only a current smoothing run prints numbers, an epoch change mid-read reads not established; BESS line worded as "not reported here yet", wired by a follow-up on #2829; unreadable sources tested through the real file; narrow warning-logged excepts.
+
+GK A (57) plan GO for PR2, 2026-12-17: R1 numbers outside the hash print the run id and say they are not covered by the staleness check; R2 only DC 07's own `current` state prints, every other state names itself; R3 values print as stored (`repr`), never re-rounded; R4 the assumptions route stays byte-identical; R5 the DC 19 follow-up reads the stored table as-is (schema 1) and prints its `notes`, group `note`, `indicative` and `verdict_note`; R6 mutants table in the PR body.
