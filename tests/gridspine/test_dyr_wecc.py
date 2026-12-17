@@ -193,7 +193,10 @@ def test_every_pin_matches_its_tuples_and_names_a_source():
         "WTARA1": ((), up.WTARA1_CONS),
         "WTPTA1": ((), up.WTPTA1_CONS),
         "WTTQA1": (up.WTTQA1_ICONS, up.WTTQA1_CONS),
-        **{m: dyr_writer.DYR_CONTROLS[m] for m in ("GGOV1", "ESST4B", "IEEEST", "TGOV1")},
+        **{
+            m: dyr_writer.DYR_CONTROLS[m]
+            for m in ("GGOV1", "ESST4B", "IEEEST", "TGOV1")
+        },
     }
     assert set(layouts) == set(MODEL_PIN)
     for model, (icons, cons) in layouts.items():
