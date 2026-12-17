@@ -1,0 +1,10 @@
+{
+ "limitations": [
+  {
+   "method": "POST",
+   "path": "/api/projects/{name}/study-chain/power-quality/record",
+   "reason": "ui-pointer",
+   "decision": "DC20-POINTER-1"
+  }
+ ]
+}

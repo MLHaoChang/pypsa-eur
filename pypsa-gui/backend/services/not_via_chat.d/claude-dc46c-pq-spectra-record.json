@@ -1,0 +1,14 @@
+{
+ "entries": [{
+  "id": "dc_power_quality_record",
+  "title": "Record the data-centre power-quality check",
+  "disposition": "unbuilt",
+  "reason": "Recording the power-quality check of the data-centre load is not available from chat yet. Open the project and use Record check in the power-quality block, in the Loads section under load smoothing.",
+  "page": "Set up site",
+  "panel": null,
+  "keywords": ["power", "quality", "harmonics", "flicker", "pst"],
+  "routes": [
+   ["POST", "/api/projects/{name}/study-chain/power-quality/record"]
+  ]
+ }]
+}

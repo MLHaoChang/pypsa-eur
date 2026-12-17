@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
 // SPDX-License-Identifier: MIT
-/** DC 46b shots: "Power quality at the connection" in Guided and Expert, light and dark, in its states (pass,
- * fail with the worst limit, incomplete with the folded missing inputs, out of date, demo spectra).
+/** DC 46b/46c shots: "Power quality at the connection" in Guided and Expert, light and dark, in its states (pass,
+ * fail with the worst limit, incomplete with the folded missing inputs, out of date, demo spectra) and, for 46c,
+ * the check record: Not recorded (every other state), Recorded and Out of date, with the gap links.
  * Component harness: the query is seeded, no API.
  * node scripts/dc46-power-quality-shots.mjs [out-dir]   (default: .scratch/dc-template-study-chain/shots)
  */
@@ -19,7 +20,7 @@ const entry = `.dc46-pq-${process.pid}.tmp`
 const html = path.join(root, `${entry}.html`)
 const source = path.join(root, 'src', `${entry}.tsx`)
 const out = path.resolve(process.argv[2] || path.join(root, '..', '..', '.scratch', 'dc-template-study-chain', 'shots'))
-const STATES = ['pass', 'fail', 'incomplete', 'out-of-date', 'demo-spectra']
+const STATES = ['pass', 'fail', 'incomplete', 'out-of-date', 'demo-spectra', 'recorded', 'record-out-of-date']
 let server, browser
 const pageErrors = []
 try {
@@ -63,10 +64,13 @@ const rows = [
 ]
 const judged = rows.filter(r => r.verdict !== 'unknown')
 const worst = judged.reduce((a, r) => (r.margin / r.limit < a.margin / a.limit ? r : a))
+// 46c: a unit's spectrum gap carries its Load's field; the record states.
+const fix = (load) => ({ section: 'loads', panel: null, component: 'Load', entity: load, field: 'harmonic_spectrum' })
+const recordState = state === 'recorded' ? 'current' : state === 'record-out-of-date' ? 'stale' : 'none'
 const gaps = [
   ...(demo ? [
-    { key: 'pq:spectrum:ups_rectifiers', label: 'Harmonic spectrum of UPS rectifiers (IT power supplies)', why: 'not supplied: the demo default (active-front-end) spectrum is used (harmonics.DEFAULT_SPECTRA, a demo shape)' },
-    { key: 'pq:spectrum:cooling_drives', label: 'Harmonic spectrum of cooling drives', why: 'not supplied: the demo default (6-pulse) spectrum is used (harmonics.DEFAULT_SPECTRA, a demo shape)' },
+    { key: 'pq:spectrum:ups_rectifiers', label: 'Harmonic spectrum of UPS rectifiers (IT power supplies)', why: 'not supplied: the demo default (active-front-end) spectrum is used (harmonics.DEFAULT_SPECTRA, a demo shape)', fix: fix('it_load') },
+    { key: 'pq:spectrum:cooling_drives', label: 'Harmonic spectrum of cooling drives', why: 'not supplied: the demo default (6-pulse) spectrum is used (harmonics.DEFAULT_SPECTRA, a demo shape)', fix: fix('cooling') },
   ] : []),
   { key: 'pq:power_factor:ups_rectifiers', label: 'Power factor of UPS rectifiers (IT power supplies)', why: 'assumed 0.95, rated MVA = MW / PF' },
   { key: 'pq:power_factor:cooling_drives', label: 'Power factor of cooling drives', why: 'assumed 0.95, rated MVA = MW / PF' },
@@ -81,7 +85,7 @@ const flicker = state === 'out-of-date' || state === 'incomplete' ? null : { uni
   changes_per_min: [2, 1, 0.5, 2][i - 1], pst: [0.16, 0.09, 0.05, 0.16][i - 1], d_pct: [0.5, 0.18, 0.11, 0.5][i - 1] })) }
 const verdict = judged.some(r => r.verdict === 'fail') ? 'fail' : rows.some(r => r.verdict === 'unknown') ? 'incomplete' : 'pass'
 const data = { verdict, qualifier: demo ? 'indicative (demo spectra)' : null, indicative: demo, demo_units: demo ? 2 : 0,
-  recorded: false, fingerprint: 'f', worst: { id: worst.id, label: worst.label, value: worst.value, limit: worst.limit, unit: worst.unit, margin: worst.margin },
+  recorded: recordState === 'current', record_state: recordState, fingerprint: 'f', worst: { id: worst.id, label: worst.label, value: worst.value, limit: worst.limit, unit: worst.unit, margin: worst.margin },
   rows, emissions, flicker, data_gaps: gaps,
   windows_state: state === 'out-of-date' ? 'stale' : state === 'incomplete' ? 'none' : 'current', ledger: [] }
 useUIStore.setState({ currentProject: 'Site A' })

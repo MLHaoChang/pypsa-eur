@@ -312,6 +312,7 @@ PUT    /api/projects/{name}/study-chain/basis/boundary  write path:name
 PUT    /api/projects/{name}/study-chain/basis/criteria/{cid}  write path:name
 DELETE /api/projects/{name}/study-chain/basis/criteria/{cid}  write path:name
 POST   /api/projects/{name}/study-chain/data-request  write path:name
+POST   /api/projects/{name}/study-chain/power-quality/record  write path:name
 POST   /api/projects/{name}/uploads  write path:name
 DELETE /api/projects/{name}/uploads/{file_id}  write path:name
 PUT    /api/projects/{name}/worksheet  write path:name

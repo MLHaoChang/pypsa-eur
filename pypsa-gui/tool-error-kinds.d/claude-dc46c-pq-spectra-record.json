@@ -1,0 +1,3 @@
+{"kinds": {
+ "pq_inputs_moved": {"surface": "inline", "why": "POST study-chain/power-quality/record when the network or the study basis changed while the check ran; nothing is recorded and the assistant says to record the check again."}
+}}

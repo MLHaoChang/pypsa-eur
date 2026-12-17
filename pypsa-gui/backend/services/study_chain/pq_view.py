@@ -20,10 +20,13 @@ as the app reads it.
   check's own fallback applies, with its own source.
 
 Pure and read-only: nothing is written, and the network is only read. The
-verdict is a live read until the stage is recorded (issue 46c): it is never a
-judged criterion, so the response drops ``criteria_judged`` and says
-``recorded: false``. ``indicative`` and ``demo_units`` say when the verdict
-rests on the harmonic screen's demo spectra.
+emission units the DC template's Loads carry (``UNIT_LOADS``) take the
+spectrum and topology stated on those Loads first (46c). The verdict is
+recorded only by ``pq_record`` (a check record, never a stage): the answer
+drops ``criteria_judged`` and says ``record_state`` (none, current, stale or
+unknown) and ``recorded`` (true only while the record is current).
+``indicative`` and ``demo_units`` say when the verdict rests on the harmonic
+screen's demo spectra.
 """
 
 from __future__ import annotations
@@ -55,8 +58,15 @@ KEYS = frozenset(
         "poc",
         "ledger",
         "windows_state",
+        "record_state",
     }
 )
+
+
+#: The template's emission units that a network Load carries, by the names the
+#: DC template gives its loads (``dc_cooling_plant.IT_LOAD`` / ``COOLING_LOAD``).
+#: The auxiliary load has no Load of its own and stays declared linear.
+UNIT_LOADS = {"ups_rectifiers": "it_load", "cooling_drives": "cooling"}
 
 
 class NotADataCentre(ValueError):
@@ -90,6 +100,70 @@ def _windows(project_dir, spec, load, timezone):
     return WINDOWS_CURRENT, got[1]
 
 
+def _stored(n, load: str, attr: str) -> str | None:
+    """A Load's stored text attribute; None when absent or blank."""
+    if attr not in n.loads.columns:
+        return None
+    v = n.loads.at[load, attr]
+    if v is None or (isinstance(v, float) and v != v) or not str(v).strip():
+        return None
+    return str(v).strip()
+
+
+def network_emissions(emissions, n) -> tuple[list[dict], dict[str, str]]:
+    """The emission set with each unit's spectrum and topology as the network
+    Load that carries it (``UNIT_LOADS``) states them: a stated spectrum
+    replaces the demo shape, a stated ``harmonic_source`` the assumed
+    topology, and the row's source names the Load. A stated value the harmonic
+    screen cannot read takes the unit's emission input away (the check then
+    judges it unknown, never on the demo shape) and is returned as
+    ``{unit: why}`` for its data gap. Blank attributes leave the row as is."""
+    from gridspine.schema.contracts import ContractError
+    from gridspine.static import harmonics as hm
+
+    out, unreadable = [], {}
+    for e in emissions:
+        load = UNIT_LOADS.get(e["unit"])
+        if n is None or load is None or load not in n.loads.index:
+            out.append(e)
+            continue
+        spectrum = _stored(n, load, "harmonic_spectrum")
+        topology = _stored(n, load, "harmonic_source")
+        if spectrum is None and topology is None:
+            out.append(e)
+            continue
+        try:
+            hm.unit_spectrum(topology or e["harmonic_source"], spectrum)
+        except ContractError as exc:
+            unreadable[e["unit"]] = (
+                f"the value on network Load {load} cannot be read ({exc}); "
+                "the unit is not judged until it is corrected"
+            )
+            out.append(
+                dict(
+                    e,
+                    harmonic_source="",
+                    harmonic_spectrum=None,
+                    source=f"unreadable input on network Load {load}; {e['source']}",
+                )
+            )
+            continue
+        stated = []
+        if topology is not None:
+            stated.append(f"harmonic source {topology}")
+        if spectrum is not None:
+            stated.append("harmonic spectrum")
+        out.append(
+            dict(
+                e,
+                harmonic_source=topology or e["harmonic_source"],
+                harmonic_spectrum=spectrum,
+                source=f"{' and '.join(stated)} from network Load {load}; {e['source']}",
+            )
+        )
+    return out, unreadable
+
+
 def poc_inputs(project_dir, n) -> dict:
     """The point of connection as ``pq_check.check`` takes it; a value the
     project does not hold is left out, so the check lists it as a gap."""
@@ -110,9 +184,20 @@ def poc_inputs(project_dir, n) -> dict:
 
 
 def build(project_dir, n, timezone: str | None) -> dict:
-    """``pq_check.check`` on the project's template emission set, its current
-    06 windows, its study basis and its point of connection, plus
-    ``windows_state``. Raises ``NotADataCentre``, ``SettingsUnreadable`` or
+    """The app's view of ``checked``: the live read plus ``record_state``, the
+    stored check record against this check's fingerprint (46c)."""
+    from services.study_chain import pq_record
+
+    out, state = checked(project_dir, n, timezone)
+    got = pq_record.read(project_dir)
+    return live(out, state, pq_record.state(got, out["fingerprint"]))
+
+
+def checked(project_dir, n, timezone: str | None) -> tuple[dict, str]:
+    """``(pq_check.check's answer, windows_state)`` on the project's template
+    emission set (each unit as its network Load states it,
+    ``network_emissions``), its current 06 windows, its study basis and its
+    point of connection. Raises ``NotADataCentre``, ``SettingsUnreadable`` or
     ``BasisUnreadable`` when an input the check cannot do without is missing."""
     from services import dc_hires_settings, study_chain
     from services.solver.load_smoothing_view import project_spec
@@ -128,7 +213,9 @@ def build(project_dir, n, timezone: str | None) -> dict:
     if view["basis"] is None:
         raise BasisUnreadable(view["problem"] or "the study basis cannot be read")
     state, windows = _windows(project_dir, spec, load, timezone)
-    emissions = pq_check.template_emission_set(spec, load.aux_share, timezone=timezone)
+    emissions, unreadable = network_emissions(
+        pq_check.template_emission_set(spec, load.aux_share, timezone=timezone), n
+    )
     out = pq_check.check(
         emissions,
         windows,
@@ -136,7 +223,32 @@ def build(project_dir, n, timezone: str | None) -> dict:
         poc_inputs(project_dir, n),
         tan_phi_swing=spec.ai_workload.tan_phi_swing if spec.ai_workload else 0.0,
     )
-    return live(out, state)
+    out["data_gaps"] = [_spectrum_gap(g, unreadable, n) for g in out["data_gaps"]]
+    return out, state
+
+
+def _spectrum_gap(gap: dict, unreadable: dict, n) -> dict:
+    """A unit's spectrum gap with the reason its stored value cannot be read,
+    and ``fix``: the Load field that supplies it, when the network has the
+    Load (the Assets field is the one entry point, UX (53) 46c)."""
+    if not gap["key"].startswith("pq:spectrum:"):
+        return gap
+    unit = gap["key"].rsplit(":", 1)[-1]
+    if unit in unreadable:
+        gap = dict(gap, why=unreadable[unit])
+    load = UNIT_LOADS.get(unit)
+    if n is None or load is None or load not in n.loads.index:
+        return gap
+    return dict(
+        gap,
+        fix={
+            "section": "loads",
+            "panel": None,
+            "component": "Load",
+            "entity": load,
+            "field": "harmonic_spectrum",
+        },
+    )
 
 
 def _plain_gap(gap: dict, names: dict) -> dict:
@@ -156,10 +268,11 @@ def _mid_sentence(label: str) -> str:
     return label[:1].lower() + label[1:]
 
 
-def live(out: dict, windows_state: str) -> dict:
-    """``pq_check.check``'s answer as a live read: no ``criteria_judged``
-    (nothing is recorded), ``recorded: false``, the ``windows_state``, and
-    ``indicative`` with the count of units on a demo spectrum."""
+def live(out: dict, windows_state: str, record_state: str = "none") -> dict:
+    """``pq_check.check``'s answer as the app reads it: no ``criteria_judged``
+    (they are pinned only in the check record), the ``windows_state``, the
+    ``record_state`` and ``recorded`` (true only while the record is current),
+    and ``indicative`` with the count of units on a demo spectrum."""
     out = {k: v for k, v in out.items() if k != "criteria_judged"}
     i_l_source = (out.get("poc") or {}).get("i_l_source")
     if i_l_source:  # each limit on I_L names where I_L came from (GK A P1)
@@ -177,7 +290,8 @@ def live(out: dict, windows_state: str) -> dict:
         if str(e.get("spectrum_source") or "").startswith("demo")
     )
     out.update(
-        recorded=False,
+        recorded=record_state == "current",
+        record_state=record_state,
         windows_state=windows_state,
         indicative=demo > 0,
         demo_units=demo,

@@ -5,20 +5,25 @@
  * emission table, the flicker intervals and the missing inputs. Both read the one query, so they always agree.
  * Read only: nothing here writes, and an out-of-date load profile is pointed at Load smoothing, never regenerated.
  */
-import { useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
+import { useEffect, useState } from 'react'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { AlertCircle, CheckCircle2, HelpCircle } from 'lucide-react'
 import {
-  powerQualityApi, powerQualityKey, type PowerQualityCheck, type PqDataGap, type PqLimitRow,
+  powerQualityApi, powerQualityKey, studyAssumptionsKey, type PowerQualityCheck, type PqDataGap, type PqLimitRow,
 } from '../../../api/studyChain'
+import type { FlowTarget } from '../../../api/flow'
+import {
+  openDrawerInExpert, openFaultLevelEditor, openFlowTargetInPlace, openPocXr,
+} from '../../../layout/flowNavigation'
 import { errorKind } from '../../../api/profiles'
 import { PageSection } from '../../../components/PageKit'
 import ResultState, { StatePill } from '../../../components/ResultState'
 import { useUIStore } from '../../../store/uiStore'
 import {
   PQ_CHIP_KEY, PQ_GAPS_FOLD, PQ_HEADLINE, PQ_HINT, PQ_INDICATIVE_CHIP, PQ_MARGIN_KEY, PQ_NOT_OPEN, PQ_READING,
+  PQ_RECORD_ACTION, PQ_RECORD_KEY, PQ_RECORD_NEXT, PQ_RECORD_READ_ONLY, PQ_RECORD_WORDS, PQ_RECORDING,
   PQ_ROW_WORDS, PQ_SHOW_FEWER, PQ_TITLE, PQ_UNAVAILABLE, PQ_VERDICT_WORDS, PQ_WINDOWS_NONE, PQ_WINDOWS_STALE,
-  gapLabel, gapReason, marginPct, pqFigure, pqGapsSummary, pqIndicativeKey, pqMore, spectrumWords, unitWords,
+  gapLabel, gapReason, pqGapHome, marginPct, pqFigure, pqGapsSummary, pqIndicativeKey, pqMore, spectrumWords, unitWords,
   withUnit, worstLine,
 } from '../powerQualityWords'
 
@@ -79,6 +84,56 @@ function Windows({ d }: { d: PowerQualityCheck }) {
     : <div data-testid="pq-windows"><ResultState state="not_run" reason={PQ_WINDOWS_NONE} /></div>
 }
 
+/** A missing input's link to its one home (UX (53) 46c): the fault level and voltage on the Connection limits
+ *  line, the PoC X/R in Project info, a unit's spectrum in its Load's Assets field. Guided opens the field in
+ *  place; Expert opens it in the panel with the Back pill. */
+function openGapHome(g: PqDataGap, expert: boolean) {
+  const home = pqGapHome(g)
+  if (home === 'fault_level') openFaultLevelEditor()
+  else if (home === 'poc_xr') openPocXr()
+  else if (home === 'fix' && g.fix) {
+    const target = g.fix as FlowTarget
+    if (expert) openDrawerInExpert(target)
+    else openFlowTargetInPlace(target)
+  }
+}
+
+/** The check record (46c): its state chip with the key, and "Record check". The record is a check record,
+ *  never a stage, so recording moves no stage of the study chain. Disabled only while recording or for a
+ *  viewer, each with its true state as text beside it (review-ux ao). */
+function RecordBar({ d, project }: { d: PowerQualityCheck, project: string }) {
+  const qc = useQueryClient()
+  const readOnly = useUIStore(s => s.readOnly)
+  const m = useMutation({
+    mutationFn: (p: string) => powerQualityApi.record(p),
+    onSuccess: (out, p) => {
+      qc.setQueryData(powerQualityKey(p), out)
+      void qc.invalidateQueries({ queryKey: studyAssumptionsKey(p) })
+    },
+    onError: (_e, p) => { void qc.invalidateQueries({ queryKey: powerQualityKey(p) }) },
+  })
+  const { reset } = m
+  useEffect(() => { reset() }, [project, reset])
+  const state = d.record_state
+  const tone = state === 'current' ? 'pass' : state === 'stale' ? 'fail' : 'open'
+  return (
+    <div data-testid="pq-record" data-state={state} className="flex flex-col gap-1">
+      <div className="flex flex-wrap items-center gap-2">
+        <Chip verdict={tone} word={PQ_RECORD_WORDS[state]} testId="pq-record-state" />
+        <button type="button" data-testid="pq-record-action" disabled={readOnly || m.isPending}
+          onClick={() => m.mutate(project)}
+          className="rounded-md border border-border bg-bg-2 px-2 py-0.5 text-[11px] font-medium text-text hover:bg-bg-3 disabled:opacity-50">
+          {PQ_RECORD_ACTION}
+        </button>
+        <span data-testid="pq-record-status" className="text-muted">
+          {m.isPending ? PQ_RECORDING : readOnly ? PQ_RECORD_READ_ONLY : state !== 'current' ? PQ_RECORD_NEXT[state] : ''}
+        </span>
+      </div>
+      <p data-testid="pq-record-key" className="text-[10.5px] text-muted">{PQ_RECORD_KEY}</p>
+    </div>
+  )
+}
+
 function Gaps({ gaps, expert }: { gaps: PqDataGap[], expert: boolean }) {
   const [all, setAll] = useState(false)
   if (!gaps.length) return null
@@ -93,7 +148,15 @@ function Gaps({ gaps, expert }: { gaps: PqDataGap[], expert: boolean }) {
       <ul className="flex flex-col gap-0.5 pl-3">
         {shown.map(g => (
           <li key={g.key} data-testid="pq-gap" className="text-muted">
-            Missing: <span className="text-text">{gapLabel(g)}</span>.{expert && gapReason(g) ? ` ${gapReason(g)}` : ''}
+            {pqGapHome(g)
+              ? (
+                <button type="button" data-testid="pq-gap-link" onClick={() => openGapHome(g, expert)}
+                  className="text-left text-link underline">
+                  Missing: {gapLabel(g)} ›
+                </button>
+              )
+              : <>Missing: <span className="text-text">{gapLabel(g)}</span>.</>}
+            {expert && gapReason(g) ? ` ${gapReason(g)}` : ''}
           </li>
         ))}
       </ul>
@@ -216,6 +279,7 @@ export function PowerQualityBlock({ expert = false }: { expert?: boolean }) {
     body = (
       <>
         <Summary d={q.data} />
+        <RecordBar d={q.data} project={project} />
         <Windows d={q.data} />
         {expert && <LimitTable rows={q.data.rows} />}
         {expert && <EmissionTable d={q.data} />}

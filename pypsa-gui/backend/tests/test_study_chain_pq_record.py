@@ -1,0 +1,375 @@
+# SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
+# SPDX-License-Identifier: MIT
+"""DC chain 46c: the power-quality check record. It is not a stage: it is
+stored beside the stage records, never pinned by one, and reads current only
+while the live check's fingerprint equals the one it pinned."""
+
+from __future__ import annotations
+
+import json
+
+import pytest
+
+from services import project_meta, study_chain
+from services.study_chain import basis as B
+from services.study_chain import pq_record as PR
+from services.study_chain import pq_view as P
+from services.study_chain import record as R
+from tests.test_study_chain_pq_view import (  # noqa: F401 - fixtures
+    _dc_network,
+    _network,
+    project,
+    run,
+)
+
+
+def _meta(project_dir):
+    return json.loads((project_dir / "metadata.json").read_text())
+
+
+def _recorded(project_dir, n=None):
+    out = P.checked(project_dir, n if n is not None else _network(), None)[0]
+    PR.write(project_dir, PR.build_record(out))
+    return out
+
+
+# ── the record ───────────────────────────────────────────────────────────────
+
+
+def test_the_record_pins_the_verdict_fingerprint_criteria_and_gaps(project):
+    out = P.checked(project, _network(), None)[0]
+    rec = PR.build_record(out)
+    assert rec["verdict"] == out["verdict"]
+    assert rec["inputs"] == {"check": out["fingerprint"]}
+    assert rec["criteria_judged"] == out["criteria_judged"]
+    assert [a["key"] for a in rec["assumptions"]] == [
+        g["key"] for g in out["data_gaps"]
+    ]
+    assert all(
+        a["provenance"] == "assumed" and a["moves_result"] is True
+        for a in rec["assumptions"]
+    )
+    assert PR.validate(rec) == rec
+
+
+def test_it_is_stored_beside_the_stage_records_never_as_one(project):
+    _recorded(project)
+    stored = _meta(project)[study_chain.META_KEY]
+    assert stored["schema_version"] == R.SCHEMA_VERSION
+    assert stored["records"] == {}
+    assert set(stored[PR.CHECKS_KEY]) == {PR.CHECK}
+    assert PR.CHECK not in R.STAGES
+
+
+def test_recording_leaves_every_stage_and_pin_byte_identical(project):
+    study_chain.record_stage(project, "inputs")
+    study_chain.record_stage(project, "report", status=R.SKIPPED, reason="test")
+    before = study_chain.chain_state(project)["stages"]
+    stored = _meta(project)[study_chain.META_KEY]["records"]
+    _recorded(project)
+    assert study_chain.chain_state(project)["stages"] == before
+    assert _meta(project)[study_chain.META_KEY]["records"] == stored
+
+
+def test_a_stage_record_written_later_keeps_the_check_record(project):
+    _recorded(project)
+    kept = _meta(project)[study_chain.META_KEY][PR.CHECKS_KEY]
+    study_chain.record_stage(project, "inputs")
+    assert _meta(project)[study_chain.META_KEY][PR.CHECKS_KEY] == kept
+
+
+def test_a_basis_write_keeps_the_check_record(project):
+    _recorded(project)
+    kept = _meta(project)[study_chain.META_KEY][PR.CHECKS_KEY]
+    study_chain.override_criterion(project, "thd", 1.0, "test: tighter")
+    assert _meta(project)[study_chain.META_KEY][PR.CHECKS_KEY] == kept
+
+
+def test_a_store_that_cannot_be_read_is_not_overwritten(project):
+    out = P.checked(project, _network(), None)[0]
+    project_meta.update_key(project, study_chain.META_KEY, lambda _: {"schema_version": 99})
+    with pytest.raises(study_chain.StudyChainStoreError):
+        PR.write(project, PR.build_record(out))
+    assert _meta(project)[study_chain.META_KEY] == {"schema_version": 99}
+
+
+def test_a_checks_entry_that_is_not_an_object_is_not_overwritten(project):
+    project_meta.update_key(
+        project,
+        study_chain.META_KEY,
+        lambda _: {"schema_version": R.SCHEMA_VERSION, "records": {}, "checks": []},
+    )
+    out = P.checked(project, _network(), None)[0]
+    with pytest.raises(study_chain.StudyChainStoreError):
+        PR.write(project, PR.build_record(out))
+
+
+def test_the_guard_runs_under_the_lock_and_its_refusal_writes_nothing(project):
+    out = P.checked(project, _network(), None)[0]
+
+    def moved(stored):
+        raise PR.InputsMoved("moved")
+
+    with pytest.raises(PR.InputsMoved):
+        PR.write(project, PR.build_record(out), guard=moved)
+    assert PR.read(project) == (None, None)
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        {},
+        {"verdict": "maybe"},
+        "a string",
+    ],
+)
+def test_validate_refuses_a_record_of_the_wrong_shape(project, bad):
+    out = P.checked(project, _network(), None)[0]
+    rec = PR.build_record(out)
+    raw = bad if not isinstance(bad, dict) or not bad else dict(rec, **bad)
+    with pytest.raises(PR.CheckRecordError):
+        PR.validate(raw)
+
+
+@pytest.mark.parametrize("drop", ["verdict", "inputs", "criteria_judged", "assumptions", "recorded_at"])
+def test_validate_refuses_a_record_missing_a_field(project, drop):
+    rec = PR.build_record(P.checked(project, _network(), None)[0])
+    with pytest.raises(PR.CheckRecordError):
+        PR.validate({k: v for k, v in rec.items() if k != drop})
+
+
+def test_validate_refuses_a_blank_fingerprint(project):
+    rec = PR.build_record(P.checked(project, _network(), None)[0])
+    with pytest.raises(PR.CheckRecordError):
+        PR.validate(dict(rec, inputs={"check": ""}))
+
+
+# ── its state ────────────────────────────────────────────────────────────────
+
+
+def test_no_record_reads_none(project):
+    assert P.build(project, _network(), None)["record_state"] == PR.NONE
+    assert P.build(project, _network(), None)["recorded"] is False
+
+
+def test_a_fresh_record_reads_current_and_recorded(project):
+    _recorded(project)
+    out = P.build(project, _network(), None)
+    assert out["record_state"] == PR.CURRENT and out["recorded"] is True
+
+
+def test_a_spectrum_saved_on_the_network_reads_stale(project):
+    _recorded(project, _dc_network())
+    out = P.build(project, _dc_network(it="5: 3"), None)
+    assert out["record_state"] == PR.STALE and out["recorded"] is False
+
+
+def test_a_tightened_basis_limit_reads_stale(project):
+    _recorded(project)
+    study_chain.override_criterion(project, "thd", 0.5, "test: tighter")
+    assert P.build(project, _network(), None)["record_state"] == PR.STALE
+
+
+def test_a_moved_window_input_reads_stale(project):
+    _recorded(project)
+    assert P.build(project, _network(), "Europe/Berlin")["record_state"] == PR.STALE
+
+
+def test_a_record_of_the_wrong_shape_reads_stale(project):
+    _recorded(project)
+    project_meta.update_key(
+        project,
+        study_chain.META_KEY,
+        lambda s: {**s, "checks": {PR.CHECK: {"verdict": "pass"}}},
+    )
+    assert P.build(project, _network(), None)["record_state"] == PR.STALE
+
+
+def test_an_unreadable_store_reads_none(project):
+    _recorded(project)
+    project_meta.update_key(project, study_chain.META_KEY, lambda _: "not an object")
+    got = PR.read(project)
+    assert got[0] is None and got[1] != PR.SHAPE_PROBLEM
+    assert PR.state(got, "any") == PR.NONE
+
+
+@pytest.mark.parametrize(
+    "stored, live, want",
+    [
+        (None, "a", PR.NONE),
+        (None, None, PR.NONE),
+        ("bad", "a", PR.STALE),
+        ("bad", None, PR.STALE),
+        ("a", None, PR.UNKNOWN),
+        ("a", "a", PR.CURRENT),
+        ("a", "b", PR.STALE),
+    ],
+)
+def test_state_is_three_valued_and_never_current_without_a_live_fingerprint(
+    project, stored, live, want
+):
+    rec = PR.build_record(P.checked(project, _network(), None)[0])
+    record = None if stored is None else dict(rec, inputs={"check": stored})
+    problem = PR.SHAPE_PROBLEM if stored == "bad" else None
+    assert PR.state((None if problem else record, problem), live) == want
+
+
+def test_the_answer_keys_are_pinned(project):
+    assert set(P.build(project, _network(), None)) == P.KEYS
+    assert {"record_state", "recorded"} <= P.KEYS
+
+
+# ── data gaps ────────────────────────────────────────────────────────────────
+
+
+def test_the_recorded_gaps_join_the_projects_data_gaps(project):
+    from services.study_chain import data_gaps
+
+    assert not [r for r in data_gaps.project_rows(project) if r["key"].startswith("check:pq")]
+    out = _recorded(project)
+    rows = [r for r in data_gaps.project_rows(project) if r["key"].startswith("check:pq")]
+    assert {r["key"] for r in rows} == {f"check:{g['key']}" for g in out["data_gaps"]}
+    assert all(r["stage"] == "load" and r["provenance"] == "assumed" for r in rows)
+    # the record's state is not compared here (no network): never counted as measured
+    assert all(r["moves_result"] is None for r in rows)
+
+
+def test_an_unreadable_check_record_is_a_named_data_gap_row(project):
+    from services.study_chain import data_gaps
+
+    _recorded(project)
+    project_meta.update_key(
+        project,
+        study_chain.META_KEY,
+        lambda s: {**s, "checks": {PR.CHECK: {"verdict": "pass"}}},
+    )
+    rows = data_gaps.project_rows(project)
+    assert not [r for r in rows if r["key"].startswith("check:")]
+    bad = [r for r in rows if r["key"] == "unreadable:power-quality check record"]
+    assert len(bad) == 1 and bad[0]["stage"] == "load" and bad[0]["unreadable"]
+
+
+def test_the_default_basis_still_judges_after_a_record(project):
+    _recorded(project)
+    assert B.validate(study_chain.study_basis(project)["basis"])
+
+
+# ── the POST route ───────────────────────────────────────────────────────────
+
+from tests.test_study_chain_pq_view import _open  # noqa: E402
+
+
+def _post(client, api_project):
+    return client.post(
+        f"/api/projects/{api_project('pq_record')}/study-chain/power-quality/record"
+    )
+
+
+@pytest.fixture
+def canned(project, monkeypatch):
+    """The route's check is the test project's real check; each write is
+    kept with its directory, through the real writer."""
+    out = P.checked(project, _network(), None)
+    monkeypatch.setattr(P, "checked", lambda d, n, tz: out)
+    writes = []
+    real = PR.write
+
+    def spy(d, rec, *, guard=None):
+        writes.append(d)
+        return real(d, rec, guard=guard)
+
+    monkeypatch.setattr(PR, "write", spy)
+    return out[0], writes
+
+
+def test_the_route_records_the_check_and_answers_it_current(
+    client, api_project, monkeypatch, canned
+):
+    out, writes = canned
+    _open(monkeypatch)
+    r = _post(client, api_project)
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["record_state"] == PR.CURRENT and body["recorded"] is True
+    assert set(body) == P.KEYS and "criteria_judged" not in body
+    rec, problem = PR.read(writes[0])
+    assert problem is None and rec["inputs"]["check"] == out["fingerprint"]
+
+
+def test_a_network_epoch_that_moved_before_the_write_is_409_and_nothing_stored(
+    client, api_project, monkeypatch, canned
+):
+    _, writes = canned
+    _open(monkeypatch)
+    # _quiet_read before and after, run's own read between; the guard sees it move
+    epochs = iter([0, 0, 0])
+    monkeypatch.setattr(study_chain, "_quiet", lambda ctx: next(epochs, 2))
+    r = _post(client, api_project)
+    assert r.status_code == 409
+    assert r.json()["detail"]["error_kind"] == "pq_inputs_moved"
+    assert PR.read(writes[0]) == (None, None)
+
+
+def test_a_basis_stored_while_the_check_ran_is_409(
+    client, api_project, monkeypatch, canned
+):
+    _, writes = canned
+    _open(monkeypatch)
+    real = PR.write
+
+    def basis_moves_first(d, rec, *, guard=None):
+        study_chain.override_criterion(d, "thd", 1.0, "test: moved")
+        return real(d, rec, guard=guard)
+
+    monkeypatch.setattr(PR, "write", basis_moves_first)
+    r = _post(client, api_project)
+    assert r.status_code == 409
+    assert r.json()["detail"]["error_kind"] == "pq_inputs_moved"
+
+
+def test_a_write_in_flight_is_network_busy_and_nothing_stored(
+    client, api_project, monkeypatch, canned
+):
+    _, writes = canned
+    _open(monkeypatch)
+    monkeypatch.setattr(study_chain, "_quiet", lambda ctx: None)
+    r = _post(client, api_project)
+    assert r.status_code == 409 and r.json()["detail"]["error_kind"] == "network_busy"
+    assert writes == []
+
+
+def test_the_record_route_on_a_closed_project_is_409(client, api_project, monkeypatch):
+    monkeypatch.setattr(study_chain, "_resident", lambda name, key: None)
+    r = _post(client, api_project)
+    assert r.status_code == 409
+    assert r.json()["detail"]["error_kind"] == "project_not_open"
+
+
+def test_the_record_route_refuses_a_non_dc_project_by_kind(
+    client, api_project, monkeypatch
+):
+    _open(monkeypatch)
+
+    def boom(*a):
+        raise P.NotADataCentre("x")
+
+    monkeypatch.setattr(P, "checked", boom)
+    r = _post(client, api_project)
+    assert r.status_code == 409 and r.json()["detail"]["error_kind"] == "pq_not_dc"
+
+
+def test_a_held_harness_refuses_the_record(client, api_project, monkeypatch, canned):
+    from services import harness_locks
+
+    name = api_project("pq_record")
+    _open(monkeypatch)
+    monkeypatch.setattr(harness_locks, "refuses", lambda uuid: True)
+    r = client.post(f"/api/projects/{name}/study-chain/power-quality/record")
+    assert r.status_code == 409 and r.json()["detail"]["error_kind"] == "project_locked"
+    assert canned[1] == []
+
+
+def test_another_org_cannot_record(api_project, other_org_client):
+    name = api_project("pq_record")
+    url = f"/api/projects/{name}/study-chain/power-quality/record"
+    assert other_org_client.post(url).status_code == 404

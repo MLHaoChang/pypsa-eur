@@ -421,3 +421,106 @@ def test_a_digest_that_cannot_be_formed_reads_stale(project, monkeypatch):
     out = P.build(project, _network(), None)
     assert out["windows_state"] == P.WINDOWS_STALE
     assert out["verdict"] != "pass"
+
+
+# ── 46c: spectra already on the network ──────────────────────────────────────
+
+
+def _dc_network(it=None, cooling=None, it_source=None) -> pypsa.Network:
+    """The test network with the template's DC Loads, ``harmonic_spectrum``
+    and ``harmonic_source`` as given (None leaves the attribute unset)."""
+    n = _network()
+    n.add("Load", ["it_load", "cooling"], bus="site")
+    n.loads["harmonic_spectrum"] = [it, cooling]
+    n.loads["harmonic_source"] = [it_source, None]
+    return n
+
+
+def _emission(out, unit):
+    return next(e for e in out["emissions"] if e["unit"] == unit)
+
+
+def _gap_keys(out):
+    return {g["key"] for g in out["data_gaps"]}
+
+
+def test_a_spectrum_on_the_network_load_replaces_the_demo_spectrum(project):
+    out = P.build(project, _dc_network(it="5: 3, 7: 2"), None)
+    ups = _emission(out, "ups_rectifiers")
+    assert ups["spectrum_source"] == "vendor"
+    assert "network Load it_load" in ups["source"]
+    assert "pq:spectrum:ups_rectifiers" not in _gap_keys(out)
+    # the cooling drives still rest on the demo shape
+    assert "pq:spectrum:cooling_drives" in _gap_keys(out)
+    assert out["demo_units"] == 1 and out["indicative"] is True
+
+
+def test_both_network_spectra_make_the_verdict_not_indicative(project):
+    out = P.build(project, _dc_network(it="5: 3", cooling="5: 4, 7: 3"), None)
+    assert out["demo_units"] == 0 and out["indicative"] is False
+    assert _emission(out, "cooling_drives")["spectrum_source"] == "vendor"
+
+
+def test_a_network_spectrum_moves_the_fingerprint(project):
+    a = P.build(project, _dc_network(it="5: 3"), None)
+    b = P.build(project, _dc_network(it="5: 4"), None)
+    assert a["fingerprint"] != b["fingerprint"]
+
+
+def test_a_topology_on_the_network_load_replaces_the_assumed_one(project):
+    out = P.build(project, _dc_network(it_source="12-pulse"), None)
+    ups = _emission(out, "ups_rectifiers")
+    assert ups["harmonic_source"] == "12-pulse"
+    assert ups["spectrum_source"] == "demo default (12-pulse)"
+    assert "network Load it_load" in ups["source"]
+
+
+@pytest.mark.parametrize("bad", ["5 20", "1: 3", "5: -1", "5: 3, 5: 4"])
+def test_a_malformed_network_spectrum_is_a_gap_never_the_demo_shape(project, bad):
+    out = P.build(project, _dc_network(it=bad), None)
+    ups = _emission(out, "ups_rectifiers")
+    assert not ups["spectrum_source"].startswith("demo")
+    gap = next(g for g in out["data_gaps"] if g["key"] == "pq:spectrum:ups_rectifiers")
+    assert "it_load" in gap["why"] and "cannot be read" in gap["why"]
+    assert out["verdict"] != "pass"
+
+
+def test_an_unreadable_network_topology_is_a_gap(project):
+    out = P.build(project, _dc_network(it_source="9-pulse"), None)
+    gap = next(g for g in out["data_gaps"] if g["key"] == "pq:spectrum:ups_rectifiers")
+    assert "cannot be read" in gap["why"] and out["verdict"] != "pass"
+
+
+def test_blank_network_attributes_fall_back_to_the_template(project):
+    base = P.build(project, _network(), None)
+    blank = P.build(project, _dc_network(it="", cooling=float("nan")), None)
+    assert blank["fingerprint"] == base["fingerprint"]
+    assert blank["demo_units"] == 2
+
+
+def test_no_network_keeps_the_template_set(project):
+    out = P.build(project, None, None)
+    assert out["demo_units"] == 2
+
+
+def test_a_spectrum_gap_names_the_load_field_that_supplies_it(project):
+    out = P.build(project, _dc_network(), None)
+    gap = next(g for g in out["data_gaps"] if g["key"] == "pq:spectrum:cooling_drives")
+    assert gap["fix"] == {
+        "section": "loads",
+        "panel": None,
+        "component": "Load",
+        "entity": "cooling",
+        "field": "harmonic_spectrum",
+    }
+    bad = P.build(project, _dc_network(it="5 20"), None)
+    assert next(
+        g for g in bad["data_gaps"] if g["key"] == "pq:spectrum:ups_rectifiers"
+    )["fix"]["entity"] == "it_load"
+
+
+def test_without_the_load_a_spectrum_gap_has_no_fix(project):
+    out = P.build(project, _network(), None)
+    gap = next(g for g in out["data_gaps"] if g["key"] == "pq:spectrum:cooling_drives")
+    assert gap.get("fix") is None
+    assert all(g.get("fix") is None for g in out["data_gaps"] if not g["key"].startswith("pq:spectrum:"))
