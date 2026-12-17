@@ -60,11 +60,19 @@ with TestClient(app) as c:
         net.add("Link", "export", bus0="poc", bus1="grid", p_nom=80.0)
         net.export_to_netcdf(str(nc))
         data = nc.read_bytes()
-    r = c.post("/api/library/series", json={
-        "name": "k6b_export_price", "timestamps": [t.isoformat() for t in net.snapshots],
-        "values": [60.0] * len(net.snapshots), "meta": {"source": "k6b shots"}})
+    r = c.post(
+        "/api/library/series",
+        json={
+            "name": "k6b_export_price",
+            "timestamps": [t.isoformat() for t in net.snapshots],
+            "values": [60.0] * len(net.snapshots),
+            "meta": {"source": "k6b shots"},
+        },
+    )
     ok(r)
-    ref = {k: v for k, v in r.json().items() if k in ("id", "version", "hash", "source")}
+    ref = {
+        k: v for k, v in r.json().items() if k in ("id", "version", "hash", "source")
+    }
     ok(
         c.post(
             "/api/io/import/netcdf",
