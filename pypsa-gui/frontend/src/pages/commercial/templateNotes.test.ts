@@ -7,6 +7,8 @@ describe('template notes', () => {
   it('words each note by its full code, never showing the code', () => {
     expect(templateNote('it_tenant_pays_bill_pass_through'))
       .toBe('The IT tenant pays the site the whole energy bill (pass-through power).')
+    expect(templateNote('host_pays_connection'))
+      .toBe('The site host provides the grid connection and pays its connection fees.')
     expect(templateNote('lease_of_another_party_site_keeps:lease1:Leasing GmbH'))
       .toBe('The site leases some assets from Leasing GmbH (contract lease1), so it keeps them.')
     expect(templateNote('site_keeps_stores_eaas_cannot_name:tank,tank2'))
@@ -18,6 +20,10 @@ describe('template notes', () => {
     expect(templateNote('offtaker_is_default_external:retailer'))
       .toBe('The offtaker, retailer, is also a default outside party: tariff items paid to it become flows to the offtaker.')
     expect(templateNote('offtaker_is_default_external:tax_authority')).toMatch(/^The offtaker, tax authority,/)
+    expect(templateNote('several_host_leases_first_used:lease1,lease2'))
+      .toBe('The site takes several leases (lease1, lease2): the lessor of the first one is the site host.')
+    expect(templateNote('host_is_default_external:tax_authority'))
+      .toBe('The site host, tax authority, is also a default outside party: tariff items paid to it become flows to the site host.')
     expect(templateNote('sold_ppa_export_double_count:ppa1'))
       .toBe('The site sells PPA ppa1 physically and also earns the export price on the same energy, so it is paid twice. Settle the PPA as financial, or let it change dispatch, in Contracts & PPAs.')
     expect(templateNote('draft_needs:ppa_draft:price')).toBeNull()   // asked in the draft list

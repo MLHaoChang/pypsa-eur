@@ -1,7 +1,7 @@
 """
 Value-flow templates: the five participant structures of spec §7 (Edge
 Investment Case P3 WP3.2) and the sector templates (site-commercial-ux 04,
-K6: data centre, C&I, IPP).
+K6: data centre, C&I, e-mobility, IPP).
 
 Plan: docs/superpowers/plans/2026-09-29-edge-investment-case-p3.md WP3.2.
 
@@ -78,6 +78,9 @@ class _Site:
     meter_links: set[str]
     member_assets: dict[str, list[tuple[str, str]]]   # group member Link → its assets
     dsr_buses: tuple[str, ...]
+    # Site-side Links with an end on the PoC side of a meter Link: the grid
+    # connection, never a charger (K6c).
+    connection_links: frozenset[str] = frozenset()
 
 
 @dataclass
@@ -157,9 +160,14 @@ def _site(n, commercial: CommercialConfig, dsr_buses=()) -> _Site:
             hits = [m for m, reg in region.items() if buses & reg]
             if len(hits) == 1:
                 members.setdefault(hits[0], []).append((comp, name))
+    poc = {str(n.links.at[m, c]) for m in sides.meter_links for c in ("bus0", "bus1")
+           if m in n.links.index and str(n.links.at[m, c]) in sides.site}
+    connection = frozenset(
+        name for comp, name in assets if comp == "Link" and name not in sides.meter_links
+        and {str(n.links.at[name, c]) for c in ("bus0", "bus1")} & poc)
     return _Site(assets=assets, generators=gens, storage=storage, loads=loads,
                  load_bus=load_bus, meter_links=sides.meter_links, member_assets=members,
-                 dsr_buses=tuple(dsr_buses or ()))
+                 dsr_buses=tuple(dsr_buses or ()), connection_links=connection)
 
 
 _PARTY_KEYS = ("seller", "buyer", "sleeving_party", "lessor", "lessee", "counterparty",
@@ -222,15 +230,23 @@ def _btm_ppas(commercial: CommercialConfig) -> list:
             and same_party(c.buyer, me) and not same_party(c.seller, me)]
 
 
+def _refuse_a_contract_over(commercial: CommercialConfig, kind: str, assets, code: str,
+                            message: str, keep=()) -> None:
+    """Refuse when a saved contract of `kind` (other than those in `keep`)
+    names one of `assets`, which the template would place itself."""
+    kept = {c.id for c in keep}
+    covered = {a for c in commercial.contracts if c.type == kind and c.id not in kept
+               for a in c.asset_ids}
+    if covered & set(assets):
+        raise TemplateRefused(code, message)
+
+
 def _refuse_a_ppa_over(commercial: CommercialConfig, site: _Site, message: str,
                        keep=()) -> None:
     """Refuse when a saved PPA (other than those in `keep`) covers a site-side
     generator the template would put on a contract of its own."""
-    kept = {c.id for c in keep}
-    covered = {a for c in commercial.contracts if c.type == "ppa" and c.id not in kept
-               for a in c.asset_ids}
-    if covered & set(site.generators):
-        raise TemplateRefused("template_conflicting_ppa", message)
+    _refuse_a_contract_over(commercial, "ppa", site.generators, "template_conflicting_ppa",
+                            message, keep=keep)
 
 
 def _site_ppa(commercial: CommercialConfig, site: _Site, name: str, default_seller: str,
@@ -545,6 +561,67 @@ def _ipp(commercial: CommercialConfig, site: _Site) -> TemplateResult:
         "asset_owners": _owned(site.assets, me)}), draft_contracts=drafts, notes=notes)
 
 
+_LEASE_CLASSES = ("Generator", "StorageUnit", "Store", "Link")
+
+
+def _e_mobility(commercial: CommercialConfig, site: _Site) -> TemplateResult:
+    """K6-PARTIES-1: the charge-point operator (the site party) owns every
+    site-side asset (chargers, batteries); the site host provides the land and
+    the grid connection, so it pays the connection fees (a `connection`
+    split). K6C-LEASE-1: the host's revenue share is a lease from the host to
+    the operator, a payment only (`contracts._lease`): the operator keeps the
+    assets, their costs and their export. A saved lease to the site is that
+    share; without one the lease is an unpriced draft naming the site's
+    generators, storage and conversion Links (chargers), never a meter Link,
+    the grid-connection Link or a fuel supply."""
+    me = commercial.site_party
+    notes = ["host_pays_connection"]
+    drafts: list[dict] = []
+    leases = [c for c in commercial.contracts if c.type == "lease"
+              and same_party(c.lessee, me) and not same_party(c.lessor, me)]
+    # A lease the site grants, or one between two other parties, over a site
+    # asset leaves the operator's ownership of it unclear (GK B (101), K6c).
+    _refuse_a_contract_over(
+        commercial, "lease", [a for _c, a in site.assets], "template_conflicting_lease",
+        "A saved lease covers a site asset without being one the site takes from another "
+        "party, so the e-mobility template cannot give that asset to the charge-point "
+        "operator. Remove that lease, or make the site its lessee and another party its "
+        "lessor, in Contracts & PPAs, then build again.", keep=leases)
+    if leases:
+        # The first in stored order (`commercial.contracts`).
+        if len(leases) > 1:
+            notes.append("several_host_leases_first_used:" + ",".join(c.id for c in leases))
+        lease = leases[0]
+        host, name = lease.lessor, lease.lessor
+        if any(same_party(host, e) for e in _DEFAULT_EXTERNALS):
+            notes.append(f"host_is_default_external:{host}")
+        on_site = {a for _c, a in site.assets}
+        off = [a for a in lease.asset_ids if a not in on_site]
+        if off:
+            notes.append(f"lease_assets_not_on_site:{lease.id}:" + ",".join(off))
+    else:
+        leased = [a for c, a in site.assets if c in _LEASE_CLASSES
+                  and a not in site.meter_links and a not in site.connection_links
+                  and (c != "Generator" or a in site.generators)]
+        if not leased:
+            raise TemplateRefused(
+                "template_needs_site_assets",
+                "No charger, generator or battery sits on the site side of the grid "
+                "connection, so the e-mobility template has nothing for the site host's lease "
+                "to name. Add one on the site side, then build again.")
+        host, name = _free_party(_named_parties(commercial), "host"), "Site host"
+        cid = _free_id(commercial, "host_lease_draft")
+        drafts.append({"type": "lease", "id": cid, "lessor": host, "lessee": me,
+                       "annual_payment": None, "tenor_years": 10, "asset_ids": leased})
+        notes.append(f"draft_needs:{cid}:annual_payment")
+    return TemplateResult(config=ValueFlowConfig.model_validate({
+        "participants": [_participant(me, me, "site_owner"),
+                         _participant(host, name, "landlord")],
+        "asset_owners": _owned(site.assets, me),
+        "splits": [{"stream": "connection", "shares": {host: 1.0}}]}),
+        draft_contracts=drafts, notes=notes)
+
+
 TEMPLATES: dict[str, Template] = {t.name: t for t in (
     Template("single_owner", "4", _single_owner),
     Template("btm_ppa", "5", _btm_ppa),
@@ -554,6 +631,7 @@ TEMPLATES: dict[str, Template] = {t.name: t for t in (
     Template("data_centre", "1", _data_centre),
     Template("c_and_i", "1", _c_and_i),
     Template("ipp", "1", _ipp),
+    Template("e_mobility", "1", _e_mobility),
 )}
 
 

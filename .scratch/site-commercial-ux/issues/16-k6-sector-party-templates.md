@@ -3,7 +3,7 @@
 
 # 16 Sector party templates (K6)
 
-Status: ready-for-agent
+Status: done
 Owner: SCU04-K4K5-1.
 Blocked by: none (K4 and K5 merged).
 Design: `.scratch/project-workflow/commercial-finance.md` §7 row K6 and §7e (line 130, C8: sector party templates "next to today's five"). Parent: issue 04.
@@ -25,9 +25,9 @@ Size: M (four builders, each with its own roles and draft-contract rules, plus t
 
 - **IPP** (`ipp`): the producer (the site party, site owner) owns every site-side asset; the corporate offtaker (offtaker) buys the site's generation on the first saved PPA the site sells (stored order), else an unpriced pay-as-produced draft settled as financial against the site's export price series. A site without one is refused (GK B: a physical PPA sold off site would be paid again by the export tariff or the bill).
 
-## Structures (K6c, next PR)
+## Structures (K6c)
 
-- **E-mobility** (`e_mobility`): the charge-point operator (the site party, site owner) owns every site-side asset (chargers, batteries); the site host (landlord) provides the land and the grid connection and pays the connection fees (a `connection` split). The host's revenue share waits on the owner (recommended: a priced-later draft lease). Work so far: branch `claude/scu04-k6c-e-mobility`.
+- **E-mobility** (`e_mobility`): the charge-point operator (the site party, site owner) owns every site-side asset (chargers, batteries); the site host (landlord) provides the land and the grid connection and pays the connection fees (a `connection` split). The host's revenue share (owner K6C-LEASE-1) is a lease from the host to the operator: the first saved lease to the site, else an unpriced draft naming the site's generators, storage and conversion links (chargers), never a meter link, the grid-connection link or a fuel supply. It is a payment only: the operator keeps ownership, asset costs and export. A site with nothing to lease is refused.
 
 ## Problem
 
@@ -39,12 +39,12 @@ In the party designer, a user picks a sector template and gets the right parties
 
 ## Acceptance criteria
 
-- [ ] Four new entries in `TEMPLATES` (`value_flow_templates.py`): data centre, e-mobility, C&I, IPP. Each has a one-line owner-approved structure (parties, roles, who owns which asset class) written in this file before code. Open question for the owner if the design does not give it: who the second party is in each.
-- [ ] Each follows the module's rules: never change `site_party`, never save a contract (money fields `null` drafts with `draft_needs:`), own only site-side assets, externals listed, `template_version` pinned.
-- [ ] The picker (`designerModel.ts`, `types.ts`, `ParticipantsDesigner`) lists the nine templates in board words, with no ids.
-- [ ] Hand-oracle test per template on a small network (parties, owners, notes, drafts); the fixture's version and code hash are updated in the same change.
-- [ ] `template_status` reports edited, stale and outdated for the new templates as for the old.
-- [ ] Real-app run: build each template on a site and read it on the board.
+- [x] Four new entries in `TEMPLATES` (`value_flow_templates.py`): data centre, e-mobility, C&I, IPP. Each has a one-line owner-approved structure (parties, roles, who owns which asset class) written in this file before code. Open question for the owner if the design does not give it: who the second party is in each.
+- [x] Each follows the module's rules: never change `site_party`, never save a contract (money fields `null` drafts with `draft_needs:`), own only site-side assets, externals listed, `template_version` pinned.
+- [x] The picker (`designerModel.ts`, `types.ts`, `ParticipantsDesigner`) lists the nine templates in board words, with no ids.
+- [x] Hand-oracle test per template on a small network (parties, owners, notes, drafts); the fixture's version and code hash are updated in the same change.
+- [x] `template_status` reports edited, stale and outdated for the new templates as for the old.
+- [x] Real-app run: build each template on a site and read it on the board.
 
 ## Likely files
 
