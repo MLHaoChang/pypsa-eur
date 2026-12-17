@@ -222,15 +222,23 @@ def _btm_ppas(commercial: CommercialConfig) -> list:
             and same_party(c.buyer, me) and not same_party(c.seller, me)]
 
 
+def _refuse_a_contract_over(commercial: CommercialConfig, kind: str, assets, code: str,
+                            message: str, keep=()) -> None:
+    """Refuse when a saved contract of `kind` (other than those in `keep`)
+    names one of `assets`, which the template would place itself."""
+    kept = {c.id for c in keep}
+    covered = {a for c in commercial.contracts if c.type == kind and c.id not in kept
+               for a in c.asset_ids}
+    if covered & set(assets):
+        raise TemplateRefused(code, message)
+
+
 def _refuse_a_ppa_over(commercial: CommercialConfig, site: _Site, message: str,
                        keep=()) -> None:
     """Refuse when a saved PPA (other than those in `keep`) covers a site-side
     generator the template would put on a contract of its own."""
-    kept = {c.id for c in keep}
-    covered = {a for c in commercial.contracts if c.type == "ppa" and c.id not in kept
-               for a in c.asset_ids}
-    if covered & set(site.generators):
-        raise TemplateRefused("template_conflicting_ppa", message)
+    _refuse_a_contract_over(commercial, "ppa", site.generators, "template_conflicting_ppa",
+                            message, keep=keep)
 
 
 def _site_ppa(commercial: CommercialConfig, site: _Site, name: str, default_seller: str,
@@ -560,12 +568,25 @@ def _e_mobility(commercial: CommercialConfig, site: _Site) -> TemplateResult:
     me = commercial.site_party
     notes = ["host_pays_connection"]
     drafts: list[dict] = []
-    lease = next((c for c in commercial.contracts if c.type == "lease"
-                  and same_party(c.lessee, me) and not same_party(c.lessor, me)), None)
-    if lease is not None:
+    leases = [c for c in commercial.contracts if c.type == "lease"
+              and same_party(c.lessee, me) and not same_party(c.lessor, me)]
+    # A lease the site grants, or one between two other parties, over a site
+    # asset leaves the operator's ownership of it unclear (GK B (101), K6c).
+    _refuse_a_contract_over(
+        commercial, "lease", [a for _c, a in site.assets], "template_conflicting_lease",
+        "A lease the site does not take covers a site asset, so the e-mobility template "
+        "cannot give it to the charge-point operator. Remove that lease, or make the site "
+        "its lessee, in Contracts & PPAs, then build again.", keep=leases)
+    if leases:
+        # The first in stored order (`commercial.contracts`).
+        if len(leases) > 1:
+            notes.append("several_host_leases_first_used:" + ",".join(c.id for c in leases))
+        lease = leases[0]
         host, name = lease.lessor, lease.lessor
+        if any(same_party(host, e) for e in _DEFAULT_EXTERNALS):
+            notes.append(f"host_is_default_external:{host}")
         on_site = {a for _c, a in site.assets}
-        off = sorted(set(lease.asset_ids) - on_site)
+        off = [a for a in lease.asset_ids if a not in on_site]
         if off:
             notes.append(f"lease_assets_not_on_site:{lease.id}:" + ",".join(off))
     else:

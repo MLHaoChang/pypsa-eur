@@ -31,7 +31,7 @@ export const TEMPLATE_WORDS: Record<TemplateName, string> = {
 export const TEMPLATE_GROUPS: { label: string, templates: TemplateName[] }[] = [
   { label: 'Structure',
     templates: ['single_owner', 'btm_ppa', 'landlord_tenant', 'dso_developer', 'energy_hub'] },
-  { label: 'Sector', templates: ['data_centre', 'c_and_i', 'e_mobility', 'ipp'] },
+  { label: 'Sector', templates: ['data_centre', 'c_and_i', 'ipp', 'e_mobility'] },
 ]
 
 /** The default external parties in plain words (`DEFAULT_EXTERNALS`, K6b). */
