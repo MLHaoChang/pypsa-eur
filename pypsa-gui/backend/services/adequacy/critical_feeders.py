@@ -468,6 +468,12 @@ def _carried_supply(n, p: Pocket, unit_names: set, store_names: set):
     return units, stores, missing
 
 
+def mc_pocket_name(p: Pocket) -> str:
+    """The name a pocket's ``mc.PocketSpec`` carries, and so the key of its
+    count in ``pocket_cut_cells_drawn`` (DC COH 29b)."""
+    return ", ".join(p.buses)
+
+
 def mc_pocket_specs(n, rows: list[dict], pockets: list[Pocket], inputs) -> tuple:
     """DC COH 28 (issue 28): the pockets the certification's MC samples, as
     ``mc.PocketSpec``s, and their rows and ``Pocket``s marked ``sampled``.
@@ -513,7 +519,7 @@ def mc_pocket_specs(n, rows: list[dict], pockets: list[Pocket], inputs) -> tuple
             continue
         specs.append(
             PocketSpec(
-                name=", ".join(p.buses),
+                name=mc_pocket_name(p),
                 feeders=tuple(
                     (str(r["name"]), float(r["q"]), float(r["mttr_hours"]))
                     for r in feeder_rows
@@ -652,7 +658,7 @@ def bound_undrawn(
         return res
     w = np.asarray(weights, dtype=float)
     per_year = years if years > 0 else 1.0
-    undrawn = [p for p in sampled if drawn.get(", ".join(p.buses)) == 0]
+    undrawn = [p for p in sampled if drawn.get(mc_pocket_name(p)) == 0]
     for p in sampled:
         hit = any(p is u for u in undrawn)
         for r in rows:

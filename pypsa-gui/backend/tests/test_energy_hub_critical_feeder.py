@@ -966,3 +966,46 @@ def test_the_generic_site_without_its_second_feeder_still_fails_certification():
     assert pay["verdict"] == "fail"
     lo, hi = (x / pay["horizon_years"] for x in pay["lole_ci"])
     assert lo <= 43.8 <= hi
+
+
+def _run_stages(n, pack, stages):
+    from services.pypsa_service import PyPSAService
+
+    PyPSAService.set_network(n)
+    return S.run_eh_study(
+        n,
+        pack,
+        SolverConfig(voll=VOLL),
+        lock=PyPSAService.get_lock(),
+        stop_event=threading.Event(),
+        log_queue=queue.SimpleQueue(),
+        stages=stages,
+    )
+
+
+def test_certification_leaves_the_fmea_records_feeder_rows_as_they_were():
+    # DC COH 29b (GK A M1): ``bound_undrawn`` names the method on the
+    # certification's own copies of the feeder rows, never on the cached
+    # plan that fmea_top later records as ``class_a.fleet_scope``.
+    def rows(stages):
+        report = _run_stages(
+            _with_backup(_hub_with_one_critical_feeder(feeder_rate=1e-5)),
+            _pack(),
+            stages,
+        )
+        fs = report.sections["fmea_top"].payload["class_a"]["fleet_scope"]
+        return fs["critical_feeders"], report
+
+    without, _ = rows(("apply_pack", "ens_solve", "fmea_top", "assemble"))
+    with_mc, report = rows(
+        ("apply_pack", "ens_solve", "mc_certify", "fmea_top", "assemble")
+    )
+    assert with_mc == without
+    assert {k for r in with_mc for k in r} == {
+        "buses", "chained", "eue_mwh", "feeders", "lole_h", "model",
+        "mttr_hours", "name", "no_data_feeders", "own_units", "pocket_buses",
+        "pocket_unavailability", "q", "reason", "upper_bound",
+    }  # fmt: skip
+    # The certification's own rows do name it.
+    cert = report.sections["certification"].payload["critical_feeders"]
+    assert all("method" in r for r in cert)
