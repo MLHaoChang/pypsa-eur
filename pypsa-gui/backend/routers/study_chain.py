@@ -138,20 +138,31 @@ def get_power_quality(proj: AuthorizedProject = ProjectAccessDep) -> dict:
                 "field": None,
             },
         )
-    refusals = (
-        (pq_view.NotADataCentre, "pq_not_dc"),
-        (pq_view.SettingsUnreadable, "pq_settings_unreadable"),
-        (pq_view.BasisUnreadable, "study_basis_unreadable"),
-        (CoolingPlantUnreadable, "cooling_plant_unreadable"),
-        (pq_check.PqCheckError, "pq_check_refused"),
-    )
     try:
         return _quiet_read(ctx, lambda n, tz: pq_view.build(proj.directory, n, tz))
-    except tuple(cls for cls, _ in refusals) as err:
-        kind = next(k for cls, k in refusals if isinstance(err, cls))
-        raise HTTPException(
-            409, {"error_kind": kind, "message": str(err), "field": None}
-        ) from err
+    except pq_view.NotADataCentre as err:
+        detail = {"error_kind": "pq_not_dc", "message": str(err), "field": None}
+    except pq_view.SettingsUnreadable as err:
+        detail = {
+            "error_kind": "pq_settings_unreadable",
+            "message": str(err),
+            "field": None,
+        }
+    except pq_view.BasisUnreadable as err:
+        detail = {
+            "error_kind": "study_basis_unreadable",
+            "message": str(err),
+            "field": None,
+        }
+    except CoolingPlantUnreadable as err:
+        detail = {
+            "error_kind": "cooling_plant_unreadable",
+            "message": str(err),
+            "field": None,
+        }
+    except pq_check.PqCheckError as err:
+        detail = {"error_kind": "pq_check_refused", "message": str(err), "field": None}
+    raise HTTPException(409, detail)
 
 
 _XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"

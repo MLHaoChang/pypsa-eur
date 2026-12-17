@@ -1,6 +1,7 @@
 // The study chain's assumptions summary, `GET /projects/{name}/study-chain/assumptions`
 // (`services/study_chain/data_gaps.py`, DC chain 05). One row per assumption.
-import client from './client'
+import toast from 'react-hot-toast'
+import client, { formatApiDetail } from './client'
 import { nk } from '../utils/queryKeys'
 
 export type AssumptionProvenance =
@@ -210,6 +211,12 @@ export interface PqDataGap { key: string, label: string, why: string }
 export interface PowerQualityCheck {
   verdict: 'pass' | 'fail' | 'incomplete'
   qualifier: string | null
+  /** True while any unit rests on the harmonic screen's demo spectra (GK A P2). */
+  indicative: boolean
+  demo_units: number
+  /** A live read: never recorded as a judged stage until issue 46c. */
+  recorded: false
+  fingerprint: string
   worst: Pick<PqLimitRow, 'id' | 'label' | 'value' | 'limit' | 'unit' | 'margin'> | null
   rows: PqLimitRow[]
   emissions: PqEmissionRow[]
@@ -221,8 +228,23 @@ export interface PowerQualityCheck {
 
 export const powerQualityKey = (project: string | null) => nk(project, 'study-chain', 'power-quality')
 
+/** The refusals the card shows in place (no toast): not a data centre, not open. Any other failure keeps
+ *  the app's error toast (review-ux al). */
+export const PQ_QUIET_KINDS: ReadonlySet<string> = new Set(['pq_not_dc', 'project_not_open'])
+
 export const powerQualityApi = {
   get: (project: string) =>
     client.get(`/projects/${encodeURIComponent(project)}/study-chain/power-quality`,
-      { skipErrorToast: true } as never).then(r => r.data as PowerQualityCheck),
+      { skipErrorToast: true } as never)
+      .then(r => r.data as PowerQualityCheck)
+      .catch((err: unknown) => {
+        const detail = (err as { response?: { data?: { detail?: unknown } } })?.response?.data?.detail
+        const kind = detail && typeof detail === 'object' && 'error_kind' in detail
+          ? String((detail as { error_kind: unknown }).error_kind) : null
+        if (!kind || !PQ_QUIET_KINDS.has(kind)) {
+          const msg = formatApiDetail(detail ?? (err as Error)?.message)
+          toast.error(msg, { id: msg })
+        }
+        throw err
+      }),
 }

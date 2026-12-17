@@ -1,9 +1,13 @@
 // DC chain 46b: "Power quality at the connection". Guided shows the verdict and the worst limit, Expert adds
-// the limit, emission and flicker tables; both read one query, so they agree.
+// the limit, emission and flicker tables; both read one query, so they agree (UX 52 conditions 1-7).
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, render, screen, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { PowerQualityBlock, PowerQualitySection, PQ_HEADLINE, PQ_TITLE, PQ_WINDOWS_WORDS, marginPct } from './PowerQualityCard'
+import { PowerQualityBlock, PowerQualitySection } from './PowerQualityCard'
+import {
+  PQ_HEADLINE, PQ_NOT_OPEN, PQ_TITLE, PQ_UNAVAILABLE, PQ_VERDICT_WORDS, PQ_WINDOWS_NONE, PQ_WINDOWS_STALE,
+  marginPct, pqIndicativeKey, worstLine,
+} from '../powerQualityWords'
 import type { PowerQualityCheck } from '../../../api/studyChain'
 
 const api = vi.hoisted(() => ({ get: vi.fn() }))
@@ -18,20 +22,25 @@ vi.mock('../../../store/uiStore', () => {
   return { useUIStore }
 })
 
-const row = (id: string, verdict: 'pass' | 'fail' | 'unknown', value: number | null, limit: number) => ({
-  id, label: `${id} label`, value, limit, unit: '%', margin: value == null ? null : limit - value, verdict,
+const row = (id: string, verdict: 'pass' | 'fail' | 'unknown', value: number | null, limit: number, unit = '%') => ({
+  id, label: `${id} label`, value, limit, unit, margin: value == null ? null : limit - value, verdict,
   source: `${id} source`, note: '',
 })
+const gap = (i: number) => ({ key: `pq:g${i}`, label: `Input ${i}`, why: `why ${i}` })
 
 const CHECK: PowerQualityCheck = {
   verdict: 'fail',
   qualifier: 'indicative (demo spectra)',
+  indicative: true,
+  demo_units: 2,
+  recorded: false,
+  fingerprint: 'f',
   worst: { id: 'tdd', label: 'Total demand distortion', value: 4.78, limit: 4, unit: '% of I_L', margin: -0.78 },
-  rows: [row('thd', 'pass', 1, 3), row('tdd', 'fail', 4.78, 4), row('pst', 'unknown', 0.16, 0.8)],
+  rows: [row('thd', 'pass', 1, 3), row('tdd', 'fail', 4.78, 4, '% of I_L'), row('pst', 'unknown', 0.16, 0.8, 'Pst')],
   emissions: [{ unit: 'ups_rectifiers', label: 'UPS rectifiers', rated_mva: 43.4, harmonic_source: 'active-front-end',
     spectrum_source: 'demo default (active-front-end)', thd_pct: 0.48, source: 'assumed: power factor 0.95' }],
   flicker: { units: [{ unit: 'w1 #1', window: 'window 1', interval: 1, step_mw: 34.3, changes_per_min: 2, pst: 0.16, d_pct: 0.5 }] },
-  data_gaps: [{ key: 'pq:spectrum:ups_rectifiers', label: 'Harmonic spectrum of ups_rectifiers', why: 'not supplied' }],
+  data_gaps: [gap(1)],
   windows_state: 'current',
   ledger: [],
 }
@@ -47,30 +56,65 @@ beforeEach(() => { ui.currentProject = 'Site A'; api.get.mockReset() })
 afterEach(cleanup)
 
 describe('PowerQualityBlock', () => {
-  it('Guided shows the verdict, the worst limit with its margin, the demo qualifier and the gaps, no tables', async () => {
+  it('Guided shows a short status chip, the sentence, the worst limit, the indicative chip with its key, no tables', async () => {
     api.get.mockResolvedValue(CHECK)
     mount(<PowerQualityBlock />)
-    expect((await screen.findByTestId('pq-verdict')).getAttribute('data-verdict')).toBe('fail')
+    const chip = await screen.findByTestId('pq-verdict')
+    expect(chip.getAttribute('data-verdict')).toBe('fail')
+    expect(chip.textContent?.trim()).toBe(PQ_VERDICT_WORDS.fail)
     expect(screen.getByText(PQ_TITLE)).toBeTruthy()
     expect(screen.getByText(PQ_HEADLINE.fail)).toBeTruthy()
-    expect(screen.getByTestId('pq-worst').textContent).toContain('Total demand distortion, 4.78 against 4 % of I_L (margin -20 %)')
-    expect(screen.getByTestId('pq-qualifier').textContent).toContain('indicative (demo spectra)')
-    expect(screen.getByTestId('pq-gaps').textContent).toContain('1 data gap')
+    expect(screen.getByTestId('pq-worst').textContent)
+      .toBe('Worst limit: Total demand distortion 4.78 % of I_L · limit 4 % of I_L · margin -20 %')
+    expect(screen.getByTestId('pq-indicative')).toBeTruthy()
+    expect(screen.getByTestId('pq-indicative-key').textContent).toBe(pqIndicativeKey(2))
+    expect(screen.getByTestId('pq-key').textContent).toContain('Incomplete: a limit cannot be judged yet')
+    expect(screen.getByTestId('pq-gap').textContent).toBe('Missing: Input 1')
     expect(screen.queryByTestId('pq-limits')).toBeNull()
     expect(api.get).toHaveBeenCalledWith('Site A')
   })
 
-  it('Expert adds the limit table with margins and sources, the emissions and the flicker intervals', async () => {
+  it('a pass on demo spectra never reads as a bare Pass', async () => {
+    api.get.mockResolvedValue({ ...CHECK, verdict: 'pass', worst: { ...CHECK.worst!, value: 3, margin: 1 } })
+    mount(<PowerQualityBlock />)
+    const line = (await screen.findByTestId('pq-verdict')).parentElement!
+    expect(within(line).getByTestId('pq-indicative')).toBeTruthy()
+  })
+
+  it('without demo spectra there is no indicative chip or key', async () => {
+    api.get.mockResolvedValue({ ...CHECK, indicative: false, demo_units: 0, qualifier: null, emissions: [] })
+    mount(<PowerQualityBlock expert />)
+    await screen.findByTestId('pq-verdict')
+    expect(screen.queryByTestId('pq-indicative')).toBeNull()
+    expect(screen.queryByTestId('pq-indicative-key')).toBeNull()
+  })
+
+  it('Expert adds the limit table with right-aligned mono figures, margins and sources', async () => {
     api.get.mockResolvedValue(CHECK)
     mount(<PowerQualityBlock expert />)
     const tdd = await screen.findByTestId('pq-row-tdd')
-    expect(tdd.textContent).toContain('-20 %')
-    expect(tdd.textContent).toContain('tdd source')
-    expect(within(tdd).getByTestId('gr-verdict').getAttribute('data-verdict')).toBe('fail')
-    expect(within(screen.getByTestId('pq-row-pst')).getByTestId('gr-verdict').getAttribute('data-verdict')).toBe('unknown')
+    const cells = tdd.querySelectorAll('td')
+    expect(cells[1].textContent).toBe('4.78 % of I_L')
+    expect(cells[1].className).toContain('text-right')
+    expect(cells[1].className).toContain('font-mono')
+    expect(cells[0].className).toContain('text-left')
+    expect(cells[3].textContent).toBe('-20')
+    expect(cells[5].textContent).toBe('tdd source')
+    const pst = screen.getByTestId('pq-row-pst')
+    expect(within(pst).getByText('Not judged')).toBeTruthy()
+    expect(pst.querySelectorAll('td')[1].textContent).toBe('Pst 0.16')
     expect(screen.getByTestId('pq-emissions').textContent).toContain('demo default (active-front-end)')
+    expect(within(screen.getByTestId('pq-emissions')).getByTestId('pq-indicative')).toBeTruthy()
     expect(screen.getByTestId('pq-flicker').textContent).toContain('window 1')
-    expect(screen.getByTestId('pq-gaps').hasAttribute('open')).toBe(true)
+    expect(screen.getByTestId('pq-gap').textContent).toBe('Missing: Input 1. why 1')
+  })
+
+  it('a header carries the unit when every row shown shares it', async () => {
+    api.get.mockResolvedValue({ ...CHECK, rows: [row('thd', 'pass', 1, 3), row('u_h', 'pass', 0.6, 2)] })
+    mount(<PowerQualityBlock expert />)
+    const head = (await screen.findByTestId('pq-limits')).querySelectorAll('th')
+    expect(head[1].textContent).toBe('Value (%)')
+    expect(screen.getByTestId('pq-row-thd').querySelectorAll('td')[1].textContent).toBe('1')
   })
 
   it('Guided and Expert agree on the verdict and the worst limit', async () => {
@@ -83,35 +127,65 @@ describe('PowerQualityBlock', () => {
     expect(api.get).toHaveBeenCalledTimes(1)
   })
 
-  it('an incomplete check never reads as a pass and says why flicker is not judged', async () => {
-    api.get.mockResolvedValue({ ...CHECK, verdict: 'incomplete', worst: null, flicker: null, windows_state: 'stale', qualifier: null })
+  it('stale windows read Out of date and point at Load smoothing in plain words', async () => {
+    api.get.mockResolvedValue({ ...CHECK, verdict: 'incomplete', worst: null, flicker: null, windows_state: 'stale' })
     mount(<PowerQualityBlock />)
-    expect((await screen.findByTestId('pq-verdict')).getAttribute('data-verdict')).toBe('incomplete')
+    const w = await screen.findByTestId('pq-windows')
+    expect(w.textContent).toContain('Out of date')
+    expect(w.textContent).toContain(PQ_WINDOWS_STALE)
+    expect(w.textContent).not.toMatch(/stale/i)
     expect(screen.getByText(PQ_HEADLINE.incomplete)).toBeTruthy()
-    expect(screen.getByTestId('pq-windows').textContent).toContain(PQ_WINDOWS_WORDS.stale)
     expect(screen.queryByTestId('pq-worst')).toBeNull()
-    expect(screen.queryByTestId('pq-qualifier')).toBeNull()
+  })
+
+  it('windows never generated read Not run yet with the action', async () => {
+    api.get.mockResolvedValue({ ...CHECK, verdict: 'incomplete', flicker: null, windows_state: 'none' })
+    mount(<PowerQualityBlock />)
+    const w = await screen.findByTestId('pq-windows')
+    expect(w.textContent).toContain('Not run yet')
+    expect(w.textContent).toContain(PQ_WINDOWS_NONE)
+  })
+
+  it('missing inputs fold after five with "(N more) Show all"', async () => {
+    api.get.mockResolvedValue({ ...CHECK, data_gaps: [1, 2, 3, 4, 5, 6, 7].map(gap) })
+    mount(<PowerQualityBlock />)
+    expect((await screen.findAllByTestId('pq-gap')).length).toBe(5)
+    expect(screen.getByTestId('pq-gaps').textContent).toContain('Not yet available')
+    expect(screen.getByTestId('pq-gaps-more').textContent).toBe('(2 more) Show all')
+    fireEvent.click(screen.getByTestId('pq-gaps-more'))
+    expect(screen.getAllByTestId('pq-gap').length).toBe(7)
+    expect(screen.queryByTestId('pq-gaps-more')).toBeNull()
   })
 
   it('a project without a data-centre load shows no card or section', async () => {
     api.get.mockRejectedValue(refusal('pq_not_dc'))
     const { container } = mount(<><PowerQualityBlock /><PowerQualitySection /></>)
     await vi.waitFor(() => expect(container.innerHTML).toBe(''))
-    expect(api.get).toHaveBeenCalled()
   })
 
-  it('a project that is not open says so', async () => {
+  it('a project that is not open reads Not yet available with the precondition', async () => {
     api.get.mockRejectedValue(refusal('project_not_open'))
     mount(<PowerQualityBlock />)
-    expect(await screen.findByText(/Open the project to check its power quality/)).toBeTruthy()
+    expect(await screen.findByText(PQ_NOT_OPEN)).toBeTruthy()
+    expect(screen.getByText('Not yet available')).toBeTruthy()
+  })
+
+  it('any other failure reads could not be read', async () => {
+    api.get.mockRejectedValue(refusal('pq_check_refused'))
+    mount(<PowerQualityBlock />)
+    expect(await screen.findByText(PQ_UNAVAILABLE)).toBeTruthy()
   })
 })
 
-describe('marginPct', () => {
-  it('is the signed share of the limit, and a dash without one', () => {
+describe('words', () => {
+  it('marginPct is the signed share of the limit, and a dash without one', () => {
     expect(marginPct({ margin: 2, limit: 3 })).toBe('+67 %')
     expect(marginPct({ margin: -0.78, limit: 4 })).toBe('-20 %')
     expect(marginPct({ margin: null, limit: 4 })).toBe('—')
     expect(marginPct({ margin: 1, limit: 0 })).toBe('—')
+  })
+  it('worstLine puts the index name before a flicker figure', () => {
+    expect(worstLine({ id: 'pst', label: 'Short-term flicker severity', value: 0.9, limit: 0.8, unit: 'Pst', margin: -0.1 }))
+      .toBe('Short-term flicker severity Pst 0.9 · limit Pst 0.8 · margin -13 %')
   })
 })

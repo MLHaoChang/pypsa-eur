@@ -96,7 +96,7 @@ def test_it_is_the_check_on_the_projects_own_inputs(project, run):
             "vn_kv": VN,
             "xr": XR,
             "i_l_mva": IMPORT_MW,
-            "i_l_source": G._TDD_IL_IMPORT,
+            "i_l_source": P.IL_IMPORT_PROXY,
         },
         tan_phi_swing=_spec().ai_workload.tan_phi_swing,
     )
@@ -113,7 +113,7 @@ def test_the_poc_is_read_from_the_network_and_the_project(project):
         "vn_kv": VN,
         "xr": XR,
         "i_l_mva": IMPORT_MW,
-        "i_l_source": G._TDD_IL_IMPORT,
+        "i_l_source": P.IL_IMPORT_PROXY,
     }
 
 
@@ -298,3 +298,124 @@ def test_an_unreadable_basis_without_a_problem_still_says_why(project, monkeypat
     )
     with pytest.raises(P.BasisUnreadable, match="the study basis cannot be read"):
         P.build(project, _network(), None)
+
+
+# --- GK A (56) P1–P5 -----------------------------------------------------------------------
+
+
+def test_the_answer_is_a_live_read_never_a_judged_criterion(project):
+    out = P.build(project, _network(), None)
+    assert set(out) == P.KEYS
+    assert out["recorded"] is False
+    assert "criteria_judged" not in out
+
+
+def test_the_poc_matches_the_scorecards_own_reading(project):
+    n = _network()
+    inp = G._Inputs(project, n, None, None, None, False)
+    poc = P.poc_inputs(project, n)
+    assert poc["sk_mva"] == G._poc_sk_mva(n)
+    assert poc["vn_kv"] == G._poc_vn_kv(n)
+    assert poc["xr"] == inp.poc_xr
+    assert poc["i_l_mva"] == inp.connection_mw
+
+
+def test_import_capacity_as_i_l_is_named_as_the_optimistic_proxy(project):
+    tdd = _rows(P.build(project, _network(), None))["tdd"]
+    assert P.IL_IMPORT_PROXY in tdd["source"]
+
+
+def test_without_an_import_the_checks_own_i_l_fallback_shows(project):
+    out = P.build(project, _network(with_import=False), None)
+    assert P.IL_IMPORT_PROXY not in _rows(out)["tdd"]["source"]
+    assert out["poc"]["i_l_source"] != P.IL_IMPORT_PROXY
+    assert "pq:i_l" in {g["key"] for g in out["data_gaps"]}
+
+
+def test_the_template_is_indicative_and_supplied_spectra_are_not(project, run):
+    out = P.build(project, _network(), None)
+    assert out["indicative"] is True and out["demo_units"] == 2
+    assert out["verdict"] in {"pass", "fail", "incomplete"}
+    own = [
+        dict(e, harmonic_spectrum="5: 1.0, 7: 0.5")
+        for e in Q.template_emission_set(_spec(), HS.aux_share)
+    ]
+    poc = P.poc_inputs(project, _network())
+    supplied = P.live(
+        Q.check(own, run.windows, B.default_basis(None, None), poc), "current"
+    )
+    assert supplied["indicative"] is False and supplied["demo_units"] == 0
+
+
+@pytest.mark.parametrize(
+    "moved",
+    [
+        lambda: (_spec(it_mw=41.0), HS, None),
+        lambda: (_spec(), HS.model_copy(update={"seed": HS.seed + 1}), None),
+        lambda: (_spec(), HS, "Europe/Berlin"),
+    ],
+    ids=["spec", "settings", "timezone"],
+)
+def test_any_input_of_the_windows_digest_moved_reads_stale(project, monkeypatch, moved):
+    spec, load, tz = moved()
+    monkeypatch.setattr(V, "project_spec", lambda d: spec)
+    monkeypatch.setattr(
+        V.dc_hires_settings, "project_settings", lambda d: (load, SmoothingSettings())
+    )
+    out = P.build(project, _network(), tz)
+    assert out["windows_state"] == P.WINDOWS_STALE
+    assert out["flicker"] is None and out["verdict"] != "pass"
+
+
+def test_a_basis_change_outside_power_quality_leaves_the_verdict(project):
+    base = P.build(project, _network(), None)
+    view = study_chain.study_basis(project)
+    crit = view["basis"]["criteria"]["voltage_band"]
+    study_chain.store_basis(
+        project, B.override(view["basis"], "voltage_band", crit["value"], "test: user")
+    )
+    assert study_chain.study_basis(project)["overridden"]
+    after = P.build(project, _network(), None)
+    assert after["verdict"] == base["verdict"]
+    assert after["worst"] == base["worst"]
+    assert after["fingerprint"] == base["fingerprint"]
+
+
+def test_the_route_takes_no_project_lock(client, api_project, monkeypatch, project):
+    from services.pypsa_service import PyPSAService
+
+    class NoLock:
+        def __enter__(self):
+            raise AssertionError("the read took a lock")
+
+        def __exit__(self, *a):
+            return False
+
+        acquire = __enter__
+
+    _open(monkeypatch, network=_network())
+    monkeypatch.setattr(PyPSAService, "get_lock", classmethod(lambda cls: NoLock()))
+    real = P.build
+    monkeypatch.setattr(P, "build", lambda d, n, tz: real(project, n, None))
+    before = _snapshot(project)
+    r = client.get(_url(api_project))
+    assert r.status_code == 200, r.text
+    assert set(r.json()) == P.KEYS
+    assert _snapshot(project) == before
+
+
+def test_a_gap_names_its_unit_by_label_and_keeps_the_id_in_its_key(project):
+    gaps = {g["key"]: g for g in P.build(project, _network(), None)["data_gaps"]}
+    g = gaps["pq:spectrum:ups_rectifiers"]
+    assert "ups_rectifiers" not in g["label"]
+    assert "UPS rectifiers" in g["label"]
+
+
+def test_a_digest_that_cannot_be_formed_reads_stale(project, monkeypatch):
+    def bad(*a, **k):
+        raise ValueError("unreadable input")
+
+    monkeypatch.setattr(H, "inputs_digest", bad)
+    out = P.build(project, _network(), None)
+    assert out["windows_state"] == P.WINDOWS_STALE
+    assert out["verdict"] != "pass"

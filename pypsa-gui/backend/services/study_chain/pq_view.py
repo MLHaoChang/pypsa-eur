@@ -15,10 +15,15 @@ as the app reads it.
 - the study basis (``study_chain.study_basis``);
 - the point of connection from the open network: the governing PoC's S_k'' and
   voltage (the grid-readiness scorecard's readers), the project's X/R
-  (``project_settings.poc_xr``) and I_L as the scorecard's TDD row takes it
-  (the connection's rated import, with the same source words).
+  (``project_settings.poc_xr``) and I_L by the scorecard's TDD rule (the
+  connection's rated import), named as the proxy it is. Without an import the
+  check's own fallback applies, with its own source.
 
-Pure and read-only: nothing is written, and the network is only read.
+Pure and read-only: nothing is written, and the network is only read. The
+verdict is a live read until the stage is recorded (issue 46c): it is never a
+judged criterion, so the response drops ``criteria_judged`` and says
+``recorded: false``. ``indicative`` and ``demo_units`` say when the verdict
+rests on the harmonic screen's demo spectra.
 """
 
 from __future__ import annotations
@@ -30,6 +35,28 @@ from services.study_chain import pq_check
 #: ``windows_state`` values: the 06 windows are current, were made from other
 #: inputs (or cannot be read back), or were never generated.
 WINDOWS_CURRENT, WINDOWS_STALE, WINDOWS_NONE = "current", "stale", "none"
+#: I_L as the import capacity: capacity is at least the maximum demand IEEE 519
+#: means, so TDD reads low (optimistic).
+IL_IMPORT_PROXY = "import capacity as I_L (assumed; TDD optimistic)"
+#: Every key of ``build``'s answer.
+KEYS = frozenset(
+    {
+        "verdict",
+        "qualifier",
+        "indicative",
+        "demo_units",
+        "recorded",
+        "worst",
+        "rows",
+        "emissions",
+        "flicker",
+        "data_gaps",
+        "fingerprint",
+        "poc",
+        "ledger",
+        "windows_state",
+    }
+)
 
 
 class NotADataCentre(ValueError):
@@ -72,12 +99,12 @@ def poc_inputs(project_dir, n) -> dict:
 
     poc: dict = {}
     if n is not None:
-        poc["sk_mva"] = G._poc_sk_mva(n)
-        poc["vn_kv"] = G._poc_vn_kv(n)
+        poc["sk_mva"] = G.poc_sk_mva(n)
+        poc["vn_kv"] = G.poc_vn_kv(n)
         links = import_links(n)
-        if links:
+        if links:  # the scorecard's TDD rule (grid_readiness _Inputs.connection_mw)
             poc["i_l_mva"] = sum(float(n.links.at[l, "p_nom"]) for l in links)
-            poc["i_l_source"] = G._TDD_IL_IMPORT
+            poc["i_l_source"] = IL_IMPORT_PROXY
     poc["xr"] = poc_xr(project_dir)
     return {k: v for k, v in poc.items() if v is not None}
 
@@ -109,5 +136,42 @@ def build(project_dir, n, timezone: str | None) -> dict:
         poc_inputs(project_dir, n),
         tan_phi_swing=spec.ai_workload.tan_phi_swing if spec.ai_workload else 0.0,
     )
-    out["windows_state"] = state
+    return live(out, state)
+
+
+def _plain_gap(gap: dict, names: dict) -> dict:
+    """A gap keyed to an emission unit (``pq:spectrum:<unit>``) names the unit
+    by its label, never its id, which stays in ``key``."""
+    unit = gap["key"].rsplit(":", 1)[-1]
+    if unit not in names or unit not in gap["label"]:
+        return gap
+    return dict(gap, label=gap["label"].replace(unit, names[unit]))
+
+
+def live(out: dict, windows_state: str) -> dict:
+    """``pq_check.check``'s answer as a live read: no ``criteria_judged``
+    (nothing is recorded), ``recorded: false``, the ``windows_state``, and
+    ``indicative`` with the count of units on a demo spectrum."""
+    out = {k: v for k, v in out.items() if k != "criteria_judged"}
+    i_l_source = (out.get("poc") or {}).get("i_l_source")
+    if i_l_source:  # each limit on I_L names where I_L came from (GK A P1)
+        out["rows"] = [
+            dict(r, source=f"{r['source']} · {i_l_source}")
+            if str(r.get("unit", "")).endswith("of I_L")
+            else r
+            for r in out["rows"]
+        ]
+    names = {e["unit"]: e.get("label") or e["unit"] for e in out["emissions"]}
+    out["data_gaps"] = [_plain_gap(g, names) for g in out["data_gaps"]]
+    demo = sum(
+        1
+        for e in out["emissions"]
+        if str(e.get("spectrum_source") or "").startswith("demo")
+    )
+    out.update(
+        recorded=False,
+        windows_state=windows_state,
+        indicative=demo > 0,
+        demo_units=demo,
+    )
     return out
