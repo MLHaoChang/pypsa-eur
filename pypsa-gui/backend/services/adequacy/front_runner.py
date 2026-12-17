@@ -225,19 +225,27 @@ def start_front(body: FrontRequest, *, solver_state: dict, publish_study):
     def worker():
         import shutil
 
-        from services.adequacy.ram_inputs import not_modelled_note, note_field
+        from services.adequacy.ram_inputs import (
+            maintenance_note,
+            mw_note_field,
+            not_modelled_note,
+            note_field,
+        )
 
         snap = None
         try:
             dirty_state.capture(record, study_ctx, lock=lock)
             snap, digests = _snapshot_sidecars(project_dir)
             cc_note = not_modelled_note(project_dir)
+            mw_note = maintenance_note(project_dir)
             res = run_front_study(
                 n, lock, cfg, stop_event=stop_event, storage_dir=snap, **kw
             )
             res["sidecar_digests"] = digests
             # The front's MC treats every unit as independent (DC 72 1b).
             res.update(note_field(cc_note))
+            # Nor the stored maintenance windows (DC 72 2b).
+            res.update(mw_note_field(mw_note))
             record.update(
                 status="aborted" if res.get("aborted") else "done",
                 result=res,

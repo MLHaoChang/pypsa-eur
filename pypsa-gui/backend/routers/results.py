@@ -1455,7 +1455,7 @@ def get_maintenance():
 
     def read(n):
         with PyPSAService.get_lock():
-            return member_candidates(rbd.template_rbd(n))
+            return member_candidates(rbd.template_rbd(n), for_windows=True)
 
     try:
         candidates = ctx_read(PyPSAService.get_active_context(), read)

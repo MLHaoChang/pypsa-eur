@@ -444,3 +444,40 @@ def test_the_sheet_shows_a_cost_that_was_not_established_as_not_established(acti
     cell = _key(ws, "System cost excluding shed, discounted over the plan", HORIZON)
     assert cell == NOT_ESTABLISHED and cell not in (0, 0.0)
     assert "no finite objective" in _text(ws)
+
+
+@pytest.mark.parametrize(
+    ("windows", "note"),
+    [
+        (None, None),
+        ([], None),
+        (
+            [{"component": "g", "start_h": 0, "end_h": 24}],
+            "Adequacy: 1 maintenance window stored, not modelled here.",
+        ),
+    ],
+    ids=["no-file", "empty", "one-window"],
+)
+def test_the_adequacy_sheet_says_stored_windows_are_not_modelled(
+    active, tmp_path, windows, note
+):
+    """DC chain 72 2b (GK B (100)): the sheet's lp_proxy EENS and firm MW do
+    not read the maintenance windows; a stored one is a note, none none."""
+    import json
+
+    from services.adequacy import ram_inputs
+
+    if windows is not None:
+        (tmp_path / ram_inputs.MW_FILE).write_text(
+            json.dumps({"schema": ram_inputs.SCHEMA, "version": 1, "windows": windows})
+        )
+    ctx = PyPSAService.get_active_context()
+    ctx.storage_dir = str(tmp_path)
+    try:
+        text = _text(_wb(_build(active, ["adequacy"]))[TITLES["adequacy"]])
+    finally:
+        ctx.storage_dir = None
+    if note is None:
+        assert "maintenance" not in text
+    else:
+        assert note in text
