@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest'
 
 type Check = (templateId: string, text: string) => string | null
 const load = async (): Promise<Check> =>
-  (await import(/* @vite-ignore */ '../../../scripts/template-journeys-risk.mjs')).biggestRiskProblem
+  (await import('../../../scripts/template-journeys-risk.mjs')).biggestRiskProblem
 
 const NOTE = (names: string) =>
   `Results | Biggest risks | Also checked: ${names}: no shortfall, the site copes without them. | Download report`
