@@ -514,3 +514,158 @@ def test_a_stored_value_that_is_missing_prints_not_established_never_the_word_no
         C.study_load_payload({**VIEW, "requirements": [row]}), "/p"
     ).rows[0][1] == ("not established")
     assert C._stored(0, "MW") == "0 MW" and C._stored(2.5) == "2.5"
+
+
+def _open_project_route(client, api_project, project_storage_dir, monkeypatch, view):
+    """A report POST for a project that is open, with ``view`` standing in for the stored smoothing read."""
+    from services.adequacy import grid_readiness
+    from services.pypsa_service import PyPSAService
+    from services.solver import load_smoothing_view as v
+
+    name = api_project("load_route")
+    (project_storage_dir(name) / "eh_template.json").write_text(
+        json.dumps({"ledger": [{"item": "PUE", "value": 1}]})
+    )
+    ctx = (
+        PyPSAService.get_active_context()
+    )  # the real context, opened on this project with an empty network
+    monkeypatch.setattr(ctx, "loaded_project", name, raising=False)
+    monkeypatch.setattr(ctx, "network", __import__("pypsa").Network(), raising=False)
+    monkeypatch.setattr(grid_readiness, "connection_ramp", lambda row: 5.0)
+    monkeypatch.setattr(
+        "services.profile_gen.apply.commercial_timezone", lambda c: "UTC"
+    )
+    monkeypatch.setattr(v, "state_view", view)
+    return name
+
+
+def _load_section(client, name):
+    from tests.test_report_chapters import _post
+
+    return {s["section_id"]: s for s in _post(client, name)["document"]["sections"]}[
+        C.STUDY_LOAD
+    ]
+
+
+def test_an_unreadable_cooling_plant_states_the_load_chapter_not_established_and_logs(
+    client, api_project, project_storage_dir, monkeypatch, caplog
+):
+    import logging
+
+    from services.dc_cooling_plant import CoolingPlantUnreadable
+
+    def refuse(*a, **k):
+        raise CoolingPlantUnreadable("plant", "cooling")
+
+    name = _open_project_route(
+        client, api_project, project_storage_dir, monkeypatch, refuse
+    )
+    with caplog.at_level(logging.WARNING):
+        sec = _load_section(client, name)
+    assert sec["status"] == "not_established"
+    assert any(
+        "cooling plant unreadable" in r.message and r.levelno == logging.WARNING
+        for r in caplog.records
+    )
+
+
+def test_a_run_replaced_mid_read_states_the_load_chapter_not_established(
+    client, api_project, project_storage_dir, monkeypatch
+):
+    from services.solver import load_smoothing_view as v
+
+    def changed(*a, **k):
+        raise v.RunChanged("replaced")
+
+    name = _open_project_route(
+        client, api_project, project_storage_dir, monkeypatch, changed
+    )
+    assert _load_section(client, name)["status"] == "not_established"
+
+
+def test_a_write_landing_mid_read_in_the_report_route_never_prints_the_figures(
+    client, api_project, project_storage_dir, monkeypatch
+):
+    from services import study_chain
+
+    name = _open_project_route(
+        client, api_project, project_storage_dir, monkeypatch, lambda *a, **k: VIEW
+    )
+    sec = _load_section(client, name)
+    assert sec["status"] == "ok"  # a quiet network: the figures print
+    ticks = iter(range(1000))
+    monkeypatch.setattr(
+        study_chain, "_quiet", lambda ctx: next(ticks)
+    )  # the epoch moves at every look
+    sec = _load_section(client, name)
+    assert sec["status"] == "not_established" and "12.5" not in json.dumps(sec)
+
+
+def _row(**kw):
+    return {
+        "conflicts_with": [],
+        "stale": False,
+        "status": None,
+        "unreadable": False,
+        "moves_result": True,
+        "moves_source": "static",
+        "provenance": "assumed",
+        **kw,
+    }
+
+
+def test_the_assumptions_route_body_is_pinned_field_by_field(
+    client, api_project, project_storage_dir
+):
+    """Not a parity check: the route's JSON on a small fixture as a whole literal, so a change to its
+    fields (a dropped ``moves_result``, a renamed ``provenance``) fails here and not only in the report."""
+    from services import study_chain
+
+    name = api_project("inputs_pin")
+    d = project_storage_dir(name)
+    (d / "eh_template.json").write_text(
+        json.dumps({"ledger": [{"item": "PUE", "value": 1.3}]})
+    )
+    study_chain.record_stage(d, "inputs", ledger_keys=["item:PUE"])
+    served = client.get(f"/api/projects/{name}/study-chain/assumptions").json()
+    assert served == {
+        "rows": [
+            _row(
+                key="run:outage_rate:Generator:gas",
+                stage="ram",
+                fix=None,
+                label="Outage rate of gas generating units (gas)",
+                shown="5 % forced outage rate on demand, repair 50 h",
+                source="the typical value for gas units, about NERC GADS 2019\u20132023 gas CT/CC fleet class "
+                "average (forced outage rate on demand)",
+            ),
+            _row(
+                key="run:mc_draws",
+                stage="planning",
+                label="Simulation runs per reliability check",
+                shown="500 runs",
+                source="the engine default",
+                fix={
+                    "card": "reliability",
+                    "component": "",
+                    "entity": "",
+                    "field": "mc_draws",
+                    "section": "scenarios",
+                },
+            ),
+            _row(
+                key="run:site_archetype",
+                stage="planning",
+                label="Site type",
+                shown="Strong grid",
+                source="the engine default",
+                fix={
+                    "card": "reliability",
+                    "component": "",
+                    "entity": "",
+                    "field": "site_archetype",
+                    "section": "scenarios",
+                },
+            ),
+        ]
+    }

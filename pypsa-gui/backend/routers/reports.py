@@ -431,6 +431,7 @@ def _study_load_sources(project: AuthorizedProject, d: pathlib.Path) -> dict[str
         out["dc_load"] = {"message": "Open the project to read its load run."}
         return out
     from services.adequacy.grid_readiness import connection_ramp
+    from services.dc_cooling_plant import CoolingPlantUnreadable
     from services.solver import load_smoothing_view as v
 
     row = SimpleNamespace(name=project.name, storage_path=str(d), project_kind=None,
@@ -439,6 +440,10 @@ def _study_load_sources(project: AuthorizedProject, d: pathlib.Path) -> dict[str
     try:
         out["dc_load"] = campus_electrical._quiet_read(
             ctx, lambda n, tz: v.state_view(d, n, ramp, timezone=tz))
+    except CoolingPlantUnreadable as exc:
+        logger.warning("reports: load run not read, cooling plant unreadable: %s", exc, exc_info=True)
+        out["dc_load"] = {"message": "The load run could not be checked: the cooling plant's figures "
+                                     "cannot be read."}
     except (HTTPException, v.RunChanged) as exc:
         logger.warning("reports: load run not read: %s", exc)
         out["dc_load"] = {"message": "The load run could not be read just now."}

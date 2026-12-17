@@ -61,6 +61,7 @@ from routers.reports import (
 )
 from services.pypsa_service import PyPSAService
 from services.reports import store, templates
+from services.reports.evidence import DISPLAY_ONLY_KINDS
 from services.reports.report_job import (
     ReportJobInFlight,
     SummarySectionUnknown,
@@ -176,7 +177,7 @@ def _evidence_for(project: AuthorizedProject, *, harness_run: dict | None = None
     # evidence to report on; a current solve's network chapters are (LC-21).
     if not any(s.status == "ok" for s in evidence.sections.values()
                if s.kind not in ("grid_readiness", "template_ledger", "harness_run",
-                                 "study_method", "study_limitations", "study_inputs", "study_load")
+                                 *DISPLAY_ONLY_KINDS)
                and s.section_id != "model_summary"):
         raise HTTPException(400, {
             "error_kind": "no_evidence",
