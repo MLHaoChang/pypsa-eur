@@ -21,6 +21,11 @@ Size: M (four builders, each with its own roles and draft-contract rules, plus t
 - **Data centre** (`data_centre`): the operator (the site party, site owner) owns every site-side asset; the IT tenant (tenant) pays the operator the whole import bill as pass-through power.
 - **C&I** (`c_and_i`): the occupier (the site party, offtaker) buys behind-the-meter; the ESCO (developer) owns the site's PV on a behind-the-meter PPA and its batteries on an energy-as-a-service contract, both drafted unpriced when missing.
 
+## Structures (K6b)
+
+- **E-mobility** (`e_mobility`): the charge-point operator (the site party, site owner) owns every site-side asset (chargers, batteries); the site host (landlord) provides the land and the grid connection and pays the connection fees (a `connection` split). The host's revenue share: pending owner answer.
+- **IPP** (`ipp`): the producer (the site party, site owner) owns every site-side asset; the corporate offtaker (offtaker) buys the site's generation on the first saved PPA the site sells, else an unpriced pay-as-produced draft, financial against the export price series when the site has one, else physical (noted).
+
 ## Problem
 
 The party board offers five structures: single owner, behind-the-meter PPA, landlord and tenant, DSO and developer, energy hub. A data centre, an e-mobility charge-point operator, a commercial and industrial (C&I) site and an independent power producer (IPP) must build their parties by hand.

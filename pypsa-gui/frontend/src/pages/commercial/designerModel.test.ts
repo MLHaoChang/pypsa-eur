@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   draftNeeds, fillDraft, initialConfig, ownerOf, payeeOf, problemSection, setOwner, setPayee,
-  TEMPLATE_GROUPS, TEMPLATE_WORDS, TEMPLATES, templateWords,
+  EXTERNAL_WORDS, externalWords, TEMPLATE_GROUPS, TEMPLATE_WORDS, TEMPLATES, templateWords,
 } from './designerModel'
 
 const CTX = { site_party: 'site', assets: [], tariff_items: [], contract_parties: [],
@@ -16,6 +16,12 @@ describe('designer model', () => {
       expect(templateWords(t)).toBe(TEMPLATE_WORDS[t])
     }
     expect(templateWords('custom')).toBe('custom')
+  })
+
+  it('words the default externals in plain words, a named party as typed (K6b)', () => {
+    expect(Object.values(EXTERNAL_WORDS).join(', ')).toBe(
+      'retailer, DSO, TSO, market, tax authority, capex supplier, O&M contractor')
+    expect(externalWords('Solar BV')).toBe('Solar BV')
   })
 
   it('starts from the stored config only when it validates', () => {

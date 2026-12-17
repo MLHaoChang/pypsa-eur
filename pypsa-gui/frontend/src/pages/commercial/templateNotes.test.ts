@@ -16,7 +16,7 @@ describe('template notes', () => {
     expect(templateNote('host_pays_connection'))
       .toBe('The site host provides the grid connection and pays its connection fees.')
     expect(templateNote('several_sold_ppas_first_used:ppa1,ppa2'))
-      .toBe('The site sells several PPAs; the template made the buyer of the first of ppa1, ppa2 the offtaker.')
+      .toBe('The site sells several PPAs (ppa1, ppa2): the buyer of the first one is the offtaker.')
     expect(templateNote('offtaker_is_default_external:retailer'))
       .toBe('retailer is also a default outside party: tariff items paid to it become flows to the offtaker.')
     expect(templateNote('draft_needs:ppa_draft:price')).toBeNull()   // asked in the draft list

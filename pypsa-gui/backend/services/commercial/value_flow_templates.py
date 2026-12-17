@@ -221,6 +221,18 @@ def _btm_ppas(commercial: CommercialConfig) -> list:
             and same_party(c.buyer, me) and not same_party(c.seller, me)]
 
 
+def _refuse_a_ppa_over(commercial: CommercialConfig, site: _Site, whose: str, why: str,
+                       keep=()) -> None:
+    """Refuse when a saved PPA (other than those in `keep`) covers a site-side
+    generator the template would put on a contract of its own."""
+    kept = {c.id for c in keep}
+    covered = {a for c in commercial.contracts if c.type == "ppa" and c.id not in kept
+               for a in c.asset_ids}
+    if covered & set(site.generators):
+        raise TemplateRefused("template_conflicting_ppa",
+                              f"a PPA {whose} already covers the site's generation; {why}")
+
+
 def _site_ppa(commercial: CommercialConfig, site: _Site, name: str, default_seller: str,
               notes: list[str], drafts: list[dict], skip=()) -> tuple[str, list[str], bool]:
     """The seller of the site's behind-the-meter PPA and the site-side
@@ -242,12 +254,8 @@ def _site_ppa(commercial: CommercialConfig, site: _Site, name: str, default_sell
         if off:
             notes.append(f"ppa_assets_not_on_site:{ppa.id}:" + ",".join(off))
         return developer, assets, True
-    covered = {a for c in commercial.contracts if c.type == "ppa" for a in c.asset_ids}
-    if covered & set(site.generators):
-        raise TemplateRefused(
-            "template_conflicting_ppa",
-            "a PPA not bought by the site already covers the site's generation; "
-            f"{name} would draft a second one on the same assets")
+    _refuse_a_ppa_over(commercial, site, "not bought by the site",
+                       f"{name} would draft a second one on the same assets")
     assets = [g for g in site.generators if g not in skip]
     if assets:
         cid = _free_id(commercial, "ppa_draft")
@@ -473,9 +481,9 @@ def _sold_ppas(commercial: CommercialConfig) -> list:
 def _ipp(commercial: CommercialConfig, site: _Site) -> TemplateResult:
     """K6-PARTIES-1: the producer (the site party) owns every site-side asset
     and sells its generation to a corporate offtaker on a PPA: the first saved
-    PPA the site sells, else an unpriced pay-as-produced draft — financial
-    against the export price series when the site has one (no double count
-    with the export price), else physical (stated)."""
+    PPA the site sells, else an unpriced pay-as-produced draft settled as
+    financial against the site's export price series (no MWh paid twice); a
+    site without one is refused."""
     me = commercial.site_party
     notes: list[str] = []
     drafts: list[dict] = []
@@ -483,36 +491,31 @@ def _ipp(commercial: CommercialConfig, site: _Site) -> TemplateResult:
         raise TemplateRefused("template_needs_site_generation",
                               "ipp needs a site-side generator to sell to the offtaker")
     sold = _sold_ppas(commercial)
-    sold_ids = {c.id for c in sold}
-    covered = {a for c in commercial.contracts if c.type == "ppa" and c.id not in sold_ids
-               for a in c.asset_ids}
-    if covered & set(site.generators):
-        raise TemplateRefused(
-            "template_conflicting_ppa",
-            "a PPA the site does not sell already covers the site's generation; "
-            "ipp would make the producer sell it again")
+    _refuse_a_ppa_over(commercial, site, "the site does not sell",
+                       "ipp would make the producer sell it again", keep=sold)
     if sold:
+        # The first in stored order (`commercial.contracts`).
         if len(sold) > 1:
             notes.append("several_sold_ppas_first_used:" + ",".join(c.id for c in sold))
         offtaker, name = sold[0].buyer, sold[0].buyer
         if any(same_party(offtaker, e) for e in _DEFAULT_EXTERNALS):
             notes.append(f"offtaker_is_default_external:{offtaker}")
     else:
+        if commercial.export_price_ref is None:
+            # A physical PPA sold off site would pay the producer again for MWh
+            # that also earn the export tariff or save its bill (GK B, K6b #1).
+            raise TemplateRefused(
+                "template_needs_export_price",
+                "ipp drafts the offtaker's PPA as financial against the site's export "
+                "price series; set the export price first")
         offtaker, name = _free_party(_named_parties(commercial), "offtaker"), "Corporate offtaker"
         cid = _free_id(commercial, "ppa_draft")
-        draft = {"type": "ppa", "id": cid, "kind": "pay_as_produced", "price": None,
-                 "tenor_years": 10, "seller": me, "buyer": offtaker,
-                 "asset_ids": list(site.generators)}
-        if commercial.export_price_ref is not None:
-            draft |= {"settlement": "financial",
-                      "reference_price": commercial.export_price_ref.model_dump(
-                          mode="json", exclude_none=True)}
-        else:
-            notes.append("ipp_ppa_physical_no_export_price")
-        drafts.append(draft)
+        drafts.append({"type": "ppa", "id": cid, "kind": "pay_as_produced", "price": None,
+                       "tenor_years": 10, "seller": me, "buyer": offtaker,
+                       "asset_ids": list(site.generators), "settlement": "financial",
+                       "reference_price": commercial.export_price_ref.model_dump(
+                           mode="json", exclude_none=True)})
         notes.append(f"draft_needs:{cid}:price")
-    if not site.assets:
-        notes.append("no_site_side_assets")
     return TemplateResult(config=ValueFlowConfig.model_validate({
         "participants": [_participant(me, me, "site_owner"),
                          _participant(offtaker, name, "offtaker")],

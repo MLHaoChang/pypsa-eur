@@ -1,10 +1,11 @@
 """
-Seed a scratch app-data dir for the K6a shots (SCU04 K6a, sector party templates).
+Seed a scratch app-data dir for the K6b shots (SCU04 K6b, sector party templates).
 
 One project, "Edge Site", from the edge fixture through POST /api/io/import/netcdf:
-a site with PV (`pv`) and a battery (`bess`) behind the `import` connection, site
-party "site", an import tariff and no contracts. The data centre template then builds
-without drafts; C&I drafts a behind-the-meter PPA and a battery service.
+a site with PV (`pv`) and a battery (`bess`) behind the `import` connection, an
+`export` Link with an export price series reference, site party "site", an import
+tariff and no contracts. E-mobility then builds without drafts; IPP drafts a
+financial PPA against the export price.
 
 run.sh then starts uvicorn on :8010 on the same dir.
 """
@@ -56,8 +57,15 @@ with TestClient(app) as c:
     c.headers["Origin"] = "http://127.0.0.1:5173"
     with tempfile.TemporaryDirectory() as tmp:
         nc = Path(tmp) / "edge.nc"
-        build_edge_15min().export_to_netcdf(str(nc))
+        net = build_edge_15min()
+        net.add("Link", "export", bus0="poc", bus1="grid", p_nom=80.0)
+        net.export_to_netcdf(str(nc))
         data = nc.read_bytes()
+    r = c.post("/api/library/series", json={
+        "name": "k6b_export_price", "timestamps": [t.isoformat() for t in net.snapshots],
+        "values": [60.0] * len(net.snapshots), "meta": {"source": "k6b shots"}})
+    ok(r)
+    ref = {k: v for k, v in r.json().items() if k in ("id", "version", "hash", "source")}
     ok(
         c.post(
             "/api/io/import/netcdf",
@@ -73,6 +81,8 @@ with TestClient(app) as c:
                     "poc_link": "import",
                     "site_party": "site",
                     "import_tariff": TARIFF,
+                    "export_link": "export",
+                    "export_price_ref": ref,
                 }
             },
         )
