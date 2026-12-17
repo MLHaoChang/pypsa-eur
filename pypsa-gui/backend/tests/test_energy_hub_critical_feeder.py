@@ -1008,4 +1008,5 @@ def test_certification_leaves_the_fmea_records_feeder_rows_as_they_were():
     }  # fmt: skip
     # The certification's own rows do name it.
     cert = report.sections["certification"].payload["critical_feeders"]
+    assert [r["name"] for r in cert] == [r["name"] for r in with_mc] != []
     assert all("method" in r for r in cert)
