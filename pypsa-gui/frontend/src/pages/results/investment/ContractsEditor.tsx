@@ -12,12 +12,14 @@ import type { CommercialConfig, CommercialContract, ConnectionAgreement, Library
 import { useUIStore } from '../../../store/uiStore'
 import { openSectionInGuided, withReturnFrom, withReturnFromEconomics } from '../../../layout/flowNavigation'
 import { networkApi } from '../../../api/network'
-import { money, signedMoney, SYMBOL } from '../../../utils/money'
+import { money, signedMoney } from '../../../utils/money'
 import { useProjectCurrency } from '../commercialResults'
 import { boundsHint } from '../../hubDesign/cards/LoadSettingsForm'
 import { MissingLink, NamesPicker, PartySelect, TariffSelect, type Option, type Source } from './ContractPickers'
 import { dispatchRefusals, sameParty, type DispatchRefusal } from './ppaDispatch'
-import { DISPATCH_REASON_WORDS, DISPATCH_WORDS, optionWord, tenorWords, TYPE_WORDS, UNKNOWN_TYPE } from './contractWords'
+import {
+  currencyLabel, DISPATCH_REASON_WORDS, DISPATCH_WORDS, optionWord, tenorWords, TYPE_WORDS, UNKNOWN_TYPE,
+} from './contractWords'
 import { nk } from '../../../utils/queryKeys'
 import { ItemEditor } from './TariffBuilder'
 import { blankItem } from './tariffModel'
@@ -119,10 +121,6 @@ interface FieldCtx {
   series: LibraryRef[]; tariff: { id: string; name: string } | null; currency: string
   missing: (what: MissingWhat) => ReactNode
 }
-
-/** "price (per MWh)" in the project's currency: "price (€ per MWh)". */
-const currencyLabel = (label: string, currency: string): string =>
-  label.replace(/\((per [^)]+)\)/, `(${SYMBOL[currency] ?? currency} $1)`)
 
 function Field({ spec, contract, type, label, ctx, set, illustrative = false }: {
   spec: FieldSpec; contract: Record<string, unknown>; type: ContractType; label: string; ctx: FieldCtx

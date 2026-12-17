@@ -110,6 +110,7 @@ try:
     from gridspine.drivers.campus_study import SizingCriteria
     from gridspine.schema.contracts import ContractError
     from gridspine.ingest import background_harmonics as bh
+    from gridspine.handoff.campus_bundle import ASSIGNMENT, ASSIGNMENT_COLUMNS
     from gridspine.handoff.contingencies import CON_MARK
     from gridspine.ingest.contingency_list import read_contingency_list
     from gridspine.static import harmonic_scan as hs
@@ -2934,12 +2935,35 @@ def psse_bundles(project) -> dict:
     model set they cite, or why none (all None when the campus declares no plant); ``control_settings`` is
     `control_settings_sheet`."""
     listing = _bundles(project, cs.PSSE_DIR, PSSE_STATUS_FILE, extra=PSSE_CITATION_KEYS)
+    root = _psse_root(project)
+    for b in listing["bundles"]:                                    # the per-unit model assignment (DC 48)
+        b["assignment"] = _model_assignment(root / b["name"], root)
     try:                                                            # the sheet beside the packs (DC 10a)
         listing["control_settings"] = control_settings_sheet(project)
     except Exception as exc:                                        # noqa: BLE001 - one block degrades, not the packs
         logger.warning("control-settings sheet not listed", exc_info=True)
         listing["control_settings"] = {**_NO_SHEET, "error": f"The control-settings sheet cannot be listed: {exc}"}
     return listing
+
+
+def _model_assignment(bundle: Path, root: Path) -> list | None:
+    """The rows of one bundle's ``model_assignment.csv`` (gridspine
+    ``ASSIGNMENT_COLUMNS``), every value as text, the status passed through as
+    written so a new status lists without a change here. ``None`` when the
+    bundle has no such file (a run from before DC 48), or it is a symlink,
+    resolves outside ``root`` or does not parse."""
+    f = bundle / ASSIGNMENT
+    if f.is_symlink() or not f.is_file() or not f.resolve().is_relative_to(root.resolve()):
+        return None
+    try:
+        df = pd.read_csv(f, dtype=str, keep_default_na=False)
+    except (OSError, ValueError):
+        logger.warning("campus %s unreadable", f, exc_info=True)
+        return None
+    if not set(ASSIGNMENT_COLUMNS) <= set(df.columns):
+        logger.warning("campus %s lacks the columns %s", f, ASSIGNMENT_COLUMNS)
+        return None
+    return df[ASSIGNMENT_COLUMNS].to_dict("records")
 
 
 def _bundles(project, subdir: str, status_name: str, unreadable: str | None = None, extra: tuple = ()) -> dict:

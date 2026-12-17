@@ -16,6 +16,7 @@ import { BackupAndPowerCard } from './cards/BackupAndPowerCard'
 import { DcLoadCard } from './cards/DcLoadCard'
 import { DcLayoutSummary } from './cards/DcLayoutFields'
 import { LoadSmoothingBlock } from './cards/LoadSmoothingCard'
+import { PowerQualityBlock } from './cards/PowerQualityCard'
 import { DcCoolingPlantBlock } from './cards/DcCoolingPlant'
 import { useSizedAssets } from './useHubData'
 import { ExpertOnlyLines } from './ExpertOnlyLines'
@@ -197,6 +198,7 @@ export function GenericSectionCard({ id }: { id: FlowSectionId }) {
       {id === 'loads' && <DcLoadCard />}
       {id === 'loads' && <DcLayoutSummary />}
       {id === 'loads' && <LoadSmoothingBlock />}
+      {id === 'loads' && <PowerQualityBlock />}
       {id === 'assets' && <BackupAndPowerCard />}
       {id === 'assets' && <DcCoolingPlantBlock />}
       <div>

@@ -177,3 +177,15 @@ The rulings recorded 2026-11-17 to 2026-11-24 (GK B 59 to GK B2 (5)) are in [`re
 - A checked write with no gate note for the locked context is refused before execution. Over the backup cap it keeps the fingerprint check as a named gap, never a refusal of ordinary edits (#2794).
 - A chat tool's description claims only fields the payload carries, and a test pins each state (#2790).
 - An OSError refusal gives its cause in words. The exception class goes only in a model-facing `cause`, never `str(exc)`, and no path appears anywhere in the detail (#2779).
+
+## Standing rulings (GK B (100), recorded 2026-12-17)
+
+- A refusal on a read failure is tested through the real file (bad bytes, or a patched `read_text` for that path), never by patching the reader. The real reader may turn the error into something else: `_read_json` turns OSError/ValueError into None, and `_meta` into DcBackupError (#2798).
+- An undo that spans the network and a marker refuses when the marker exists but can't be read and a candidate is at stake. "No marker" is only a missing file (#2798; extends GK B (99)'s fifth ruling).
+- A frontend mirror of a backend rule mirrors its refusals exactly, no more and no fewer. A lookup by name keys on component and name, because names are unique per class only (#2799; extends GK B (94)).
+- A stored value the form can no longer offer stays its own option, disabled and labelled with its reason, and a save sends it unchanged (#2807; extends GK B (99)'s fourth ruling).
+- Disclosure text claims only what the model does. "Not modelled" is checked against every consumer (#2807, #2804).
+- A run record's disclosure note describes the input the run started with, never the file at record-write time. Empty or no file gives no key, and the note never enters a digest or basis (DC 72 2b).
+- A template default carried over a stored config is announced with a note, and a stored value wins per stream. A digest that excludes a field must leave every stored digest byte-equal (K6a, #2806).
+- Party nets from a live-solve ledger may be pinned at rel=1e-12, abs=0 when CI shows last-bit drift that depends on test order. NPVs and hand oracles stay `==` (#2808).
+- Ask for a tool-error-kind fragment only for kinds `derive_tool_error_kinds` can see (`error_kind` dict literals). Kinds raised as `exc.kind` fail the manifest as stale (#2798, withdrawn ask).

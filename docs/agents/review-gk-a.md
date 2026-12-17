@@ -196,3 +196,9 @@ Rulings recorded by gatekeeper A sessions (A, A2: gridspine, DC, grid-to-process
 2. A sampled-versus-closed-form choice keeps the exact closed form wherever sampling would read 0 with CI [0,0] (rare events), and the result names each pocket's method (DC COH 28 B).
 3. A record whose freshness depends on a project file and that may lack a project_dir reads the file through its own context (`ctx=`), never the active project's (#2779).
 4. An engine path that excludes a unit (ELCC baseline) is checked against every derived accumulator (pocket parts, groups), not only the total (#2781 E2).
+
+## Standing rulings (GK A (56), recorded 2026-12-17)
+
+1. An engine check that is not a chain stage is never recorded as one. Downstream stages pin a stage record whole, so a partial check filed under a stage claims that stage's coverage and stales everything downstream on each re-run. Record it beside the stages (DC 46c Q1).
+2. A dynamic-model layout (.dyr ICON/CON order) is pinned only from at least two independent public parser tables. A model with a public parameter list but no public order is carried by name and refused as a record by name (NO_PUBLIC_LAYOUT). Implementation naming we cannot read is never guessed (DC 48 D1, R1).
+3. A planned-outage or similar mask on a sampled fleet goes after common-cause shocks and before every accumulator, total and pocket parts alike, with the chain advancing underneath so hours outside the mask are bit-identical. An element the fleet does not sample (storage, feeders) is reported as not modelled in the result's summary, never silently credited (#2800 M2, #2804 G4).

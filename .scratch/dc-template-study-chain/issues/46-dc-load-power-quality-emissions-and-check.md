@@ -3,7 +3,7 @@
 
 # 46 DC-load power-quality emissions and check
 
-Status: ready-for-agent
+Status: done (#2377, #2812); per-unit spectrum entry and user spectra follow in 46c
 Model: claude-opus-5-5
 Model tier: opus
 Review: GK A

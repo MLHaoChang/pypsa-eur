@@ -96,6 +96,65 @@ describe('ParticipantsDesigner', () => {
     await waitFor(() => expect(api.getValueFlows).toHaveBeenCalledTimes(2))
   })
 
+  it('lists every template in board words, structures then sectors, with no ids', async () => {
+    renderDesigner(true)
+    await screen.findByTestId('vf-designer')
+    const picker = screen.getByLabelText('Party template')
+    const groups = Array.from(picker.querySelectorAll('optgroup')).map(g => [
+      g.label, Array.from(g.querySelectorAll('option')).map(o => o.textContent)])
+    expect(groups).toEqual([
+      ['Structure', ['Single owner', 'Behind-the-meter PPA', 'Landlord and tenant',
+                     'DSO and developer', 'Energy hub']],
+      ['Sector', ['Data centre: the site and an IT tenant',
+                  'Commercial and industrial: the site and an energy service company',
+                  'Independent power producer: the site and a corporate offtaker',
+                  'E-mobility: the site and a site host']]])
+    expect(picker.querySelectorAll('option')).toHaveLength(9)
+    expect(picker.textContent).not.toMatch(/_/)
+  })
+
+  it('prices the C&I template\'s two drafts, named in board words', async () => {
+    api.buildTemplate.mockResolvedValue({
+      config: { template: 'c_and_i', participants: [
+        { id: 'site', name: 'site', role: 'offtaker' },
+        { id: 'esco', name: 'Energy service company', role: 'developer' }],
+        asset_owners: [{ asset_id: 'pv', component: 'Generator', owner: 'esco' }],
+        externals: ['retailer', 'tax_authority', 'om_contractor', 'Solar BV'] },
+      draft_contracts: [
+        { type: 'ppa', id: 'ppa_draft', kind: 'as_consumed_btm', price: null, tenor_years: 15,
+          seller: 'esco', buyer: 'site', asset_ids: ['pv'] },
+        { type: 'eaas', id: 'eaas_draft', provider: 'esco', customer: 'site',
+          fee_eur_per_year: null, tenor_years: 15, asset_ids: ['bess'] }],
+      notes: ['draft_needs:ppa_draft:price', 'draft_needs:eaas_draft:fee_eur_per_year'] })
+    api.appendContracts.mockResolvedValue({} as never)
+    renderDesigner(true)
+    await screen.findByTestId('vf-designer')
+    fireEvent.change(screen.getByLabelText('Party template'), { target: { value: 'c_and_i' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Build' }))
+    const dialog = await screen.findByRole('dialog')
+    expect(within(dialog).getByText(
+      'Template: Commercial and industrial: the site and an energy service company')).toBeTruthy()
+    expect(dialog.textContent).toContain('Energy service company (developer)')
+    expect(within(dialog).getByText(/^Asset owners:/).textContent).toBe(
+      'Asset owners: 1 · Externals: retailer, tax authority, O&M contractor, Solar BV')
+    const notes = within(dialog).queryByTestId('vf-template-notes')
+    expect(notes).toBeNull()                       // its only notes are the drafts' prices
+    expect(dialog.textContent).toContain('PPA')
+    expect(dialog.textContent).toContain('Energy as a service')
+    expect(dialog.textContent).not.toMatch(/draft_needs|_draft|eaas /)
+    expect(api.buildTemplate).toHaveBeenCalledWith('c_and_i')
+    const use = within(dialog).getByRole('button', { name: 'Save contracts and use' })
+    act(() => {
+      fireEvent.change(within(dialog).getByLabelText('price (€ per MWh)'), { target: { value: '60' } })
+      fireEvent.change(within(dialog).getByLabelText('fee (€ per year)'), { target: { value: '30000' } })
+    })
+    await waitFor(() => expect(use.hasAttribute('disabled')).toBe(false))
+    fireEvent.click(use)
+    await waitFor(() => expect(api.appendContracts).toHaveBeenCalledWith([
+      expect.objectContaining({ id: 'ppa_draft', price: 60 }),
+      expect.objectContaining({ id: 'eaas_draft', fee_eur_per_year: 30000 })]))
+  })
+
   it('prices a template\'s drafts before saving them, and saves nothing on cancel', async () => {
     api.buildTemplate.mockResolvedValue({
       config: { template: 'landlord_tenant', participants: [
@@ -106,12 +165,12 @@ describe('ParticipantsDesigner', () => {
     api.appendContracts.mockResolvedValue({} as never)
     renderDesigner(true)
     await screen.findByTestId('vf-designer')
-    fireEvent.change(screen.getByLabelText('Template'), { target: { value: 'landlord_tenant' } })
+    fireEvent.change(screen.getByLabelText('Party template'), { target: { value: 'landlord_tenant' } })
     fireEvent.click(screen.getByRole('button', { name: 'Build' }))
     const dialog = await screen.findByRole('dialog')
     const use = within(dialog).getByRole('button', { name: 'Save contracts and use' })
     expect(use.hasAttribute('disabled')).toBe(true)              // unpriced: cannot be saved
-    const payment = within(dialog).getByLabelText('annual payment')
+    const payment = within(dialog).getByLabelText('annual payment (€ per year)')
     act(() => {
       fireEvent.change(payment, { target: { value: '40000' } })
       fireEvent.change(payment, { target: { value: '50000' } })
@@ -134,16 +193,16 @@ describe('ParticipantsDesigner', () => {
       notes: [] })
     renderDesigner()
     await screen.findByTestId('vf-designer')
-    fireEvent.change(screen.getByLabelText('Template'), { target: { value: 'landlord_tenant' } })
+    fireEvent.change(screen.getByLabelText('Party template'), { target: { value: 'landlord_tenant' } })
     fireEvent.click(screen.getByRole('button', { name: 'Build' }))
     let dialog = await screen.findByRole('dialog')
-    fireEvent.change(within(dialog).getByLabelText('annual payment'), { target: { value: '50000' } })
-    expect((within(dialog).getByLabelText('annual payment') as HTMLInputElement).value).toBe('50000')
+    fireEvent.change(within(dialog).getByLabelText('annual payment (€ per year)'), { target: { value: '50000' } })
+    expect((within(dialog).getByLabelText('annual payment (€ per year)') as HTMLInputElement).value).toBe('50000')
     fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     fireEvent.click(screen.getByRole('button', { name: 'Build' }))
     dialog = await screen.findByRole('dialog')
-    expect((within(dialog).getByLabelText('annual payment') as HTMLInputElement).value).toBe('')
+    expect((within(dialog).getByLabelText('annual payment (€ per year)') as HTMLInputElement).value).toBe('')
   })
 
   it('says what is missing without a commercial config', async () => {
@@ -208,7 +267,7 @@ describe('ParticipantsDesigner — review round 1', () => {
     await screen.findByTestId('vf-designer')
     fireEvent.click(screen.getByRole('button', { name: 'Build' }))
     const dialog = await screen.findByRole('dialog')
-    fireEvent.change(within(dialog).getByLabelText('annual payment'), { target: { value: '1' } })
+    fireEvent.change(within(dialog).getByLabelText('annual payment (€ per year)'), { target: { value: '1' } })
     fireEvent.click(within(dialog).getByRole('button', { name: 'Save contracts and use' }))
     await waitFor(() => expect(spy.mock.calls.some(([f]) =>
       JSON.stringify(f?.queryKey).includes('results'))).toBe(true))

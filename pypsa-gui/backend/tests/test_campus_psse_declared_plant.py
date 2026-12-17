@@ -97,8 +97,17 @@ REPCA1 = ["     2 'REPCA1' '1 '     1     2     1  '1 '     0     1     1"]
 #: Every file the study's PSS/E step writes for this campus without the key, sha256,
 #: recorded from master ec8adcc4 (before GC-04e), and its status file (GK A2 G11). DC 10 re-recorded
 #: each hour's README.md, emt/README.md and both manifests, and added emt/converter_controls.csv.
+#: DC 48 re-recorded each hour's README.md and manifest.json and added model_assignment.csv.
+#: DC 48 PR2 re-recorded each hour's README.md, manifest.json and model_assignment.csv and added
+#: dc_load_models.csv.
 MASTER_SHA256 = {
-    "UNNAMED_NETW_p2030_h0/README.md": "e31753a52ea1945abf88dd7d68ae5b32bc120527b98cc5c089bb5039d3537747",
+    "UNNAMED_NETW_p2030_h0/dc_load_models.csv": "b1f26e6937c8f1daf74dcd9a0e3e6fb9770caf89953a25271d6fd29d066cb95e",
+    "UNNAMED_NETW_p2030_h1/dc_load_models.csv": "b1f26e6937c8f1daf74dcd9a0e3e6fb9770caf89953a25271d6fd29d066cb95e",
+    "UNNAMED_NETW_p2030_h5/dc_load_models.csv": "b1f26e6937c8f1daf74dcd9a0e3e6fb9770caf89953a25271d6fd29d066cb95e",
+    "UNNAMED_NETW_p2030_h5/model_assignment.csv": "e69ae04e829044b786dc78a964cbeb5941eb664dbb089342041951d18ac15573",
+    "UNNAMED_NETW_p2030_h1/model_assignment.csv": "e69ae04e829044b786dc78a964cbeb5941eb664dbb089342041951d18ac15573",
+    "UNNAMED_NETW_p2030_h0/model_assignment.csv": "e69ae04e829044b786dc78a964cbeb5941eb664dbb089342041951d18ac15573",
+    "UNNAMED_NETW_p2030_h0/README.md": "acaa5fd7ee192b7d4000e2dc2e3be0d70e6599ef01649af323a5ddf4e83ac955",
     "UNNAMED_NETW_p2030_h0/UNNAMED_NETW_p2030_h0.dyr": "11551cb9deed2dca9b8800341399ba52cab501a23343a61c4e975f4c7daed879",
     "UNNAMED_NETW_p2030_h0/UNNAMED_NETW_p2030_h0.raw": "9148dfd4bcf1562d419fba89141d329328f59047c69c946e7c79c6410d533d62",
     "UNNAMED_NETW_p2030_h0/emt/README.md": "b4057e552c243346acd9d2f800faa98f8094e4cf59273d7a1b902920056322a6",
@@ -119,7 +128,7 @@ MASTER_SHA256 = {
     "UNNAMED_NETW_p2030_h0/emt/to_be_supplied.csv": "cd4b5ac547b3b463cc5ce47b65dc367b089f6e816ee8d60eb72a5f74f8d657d3",
     "UNNAMED_NETW_p2030_h0/emt/transformers.csv": "0d4e5d0bafb550504c1d96cdaf0e528ebeae377088e39b75a334964e43c4d303",
     "UNNAMED_NETW_p2030_h0/gfm_models.csv": "2991199a9f96927b8a5014210c4f2b98b2341c7a9eb981ade9d7d29cd75e2624",
-    "UNNAMED_NETW_p2030_h0/manifest.json": "5f206237e0d33ec8fb0622c086127c62b7b749c4445c9b660fc53353a91fcba4",
+    "UNNAMED_NETW_p2030_h0/manifest.json": "d81cdcedb20828350afd2fa39c7746c6df7d7e350ab966c2652c57dc4f67c295",
     "UNNAMED_NETW_p2030_h0/psse_v35/README.md": "b89e9d223af6fd4a4ab0405b22b525cf52d68b630ffa49b76cb679b0aa8d073c",
     "UNNAMED_NETW_p2030_h0/psse_v35/UNNAMED_NETW_p2030_h0.con": "673d594c6080082bdb96f1760efb85d0f890d0adcfe6c86369e198d7239220f1",
     "UNNAMED_NETW_p2030_h0/psse_v35/UNNAMED_NETW_p2030_h0.conmap.csv": "50a458ea1fce870c49910d8f06a6bed9e83f561586222049bb95c8dc6cd89a39",
@@ -129,7 +138,7 @@ MASTER_SHA256 = {
     "UNNAMED_NETW_p2030_h0/psse_v35/UNNAMED_NETW_p2030_h0.seq": "e00786a9775f15f1b97a5aaf584c9e877be0e291985c37301cb148c016256184",
     "UNNAMED_NETW_p2030_h0/psse_v35/UNNAMED_NETW_p2030_h0.sub": "723fb87c92a186e6a0e78dd08f54e44e41f01f2a446eb54161cc8d3b595139b4",
     "UNNAMED_NETW_p2030_h0/psse_v35/manifest.json": "39af3db7cb2be54df3b2c3173c1af951aaba2dea84a5e5d4e9baf4a53f633431",
-    "UNNAMED_NETW_p2030_h1/README.md": "e57821dffb0435e4f6d0c2eedf6ce7f50f97685f2b3136e51dc42a0027ed0f09",
+    "UNNAMED_NETW_p2030_h1/README.md": "f14649bed1dde779213215112c94b5ead509bb4ddf2e34a93f8bbb7238ee1715",
     "UNNAMED_NETW_p2030_h1/UNNAMED_NETW_p2030_h1.dyr": "11551cb9deed2dca9b8800341399ba52cab501a23343a61c4e975f4c7daed879",
     "UNNAMED_NETW_p2030_h1/UNNAMED_NETW_p2030_h1.raw": "dc7d1160a72fd4f5760d097de0590e23c6d44fbfa944fb22aecfd1812c9adf0d",
     "UNNAMED_NETW_p2030_h1/emt/README.md": "b4057e552c243346acd9d2f800faa98f8094e4cf59273d7a1b902920056322a6",
@@ -150,7 +159,7 @@ MASTER_SHA256 = {
     "UNNAMED_NETW_p2030_h1/emt/to_be_supplied.csv": "cd4b5ac547b3b463cc5ce47b65dc367b089f6e816ee8d60eb72a5f74f8d657d3",
     "UNNAMED_NETW_p2030_h1/emt/transformers.csv": "0d4e5d0bafb550504c1d96cdaf0e528ebeae377088e39b75a334964e43c4d303",
     "UNNAMED_NETW_p2030_h1/gfm_models.csv": "2991199a9f96927b8a5014210c4f2b98b2341c7a9eb981ade9d7d29cd75e2624",
-    "UNNAMED_NETW_p2030_h1/manifest.json": "b69ca5e672e96299c55a09cfb4d6bdb2c493ea3dd61beb7f1748056c470abdda",
+    "UNNAMED_NETW_p2030_h1/manifest.json": "ac5fea0cd3c070c902b39058aed2522645bc0b54779243faf6c54599f48e49f1",
     "UNNAMED_NETW_p2030_h1/psse_v35/README.md": "ea43ea873264ee86db736d2b36587c1a0d27909030778c7bc1ffa518156e365b",
     "UNNAMED_NETW_p2030_h1/psse_v35/UNNAMED_NETW_p2030_h1.con": "d6e879abc07f187306e922aa2f02c36cbdf7a044bbea2101a1672ed25e507157",
     "UNNAMED_NETW_p2030_h1/psse_v35/UNNAMED_NETW_p2030_h1.conmap.csv": "50a458ea1fce870c49910d8f06a6bed9e83f561586222049bb95c8dc6cd89a39",
@@ -160,7 +169,7 @@ MASTER_SHA256 = {
     "UNNAMED_NETW_p2030_h1/psse_v35/UNNAMED_NETW_p2030_h1.seq": "e00786a9775f15f1b97a5aaf584c9e877be0e291985c37301cb148c016256184",
     "UNNAMED_NETW_p2030_h1/psse_v35/UNNAMED_NETW_p2030_h1.sub": "723fb87c92a186e6a0e78dd08f54e44e41f01f2a446eb54161cc8d3b595139b4",
     "UNNAMED_NETW_p2030_h1/psse_v35/manifest.json": "7778d7f43c2d764c5b6f7a4f771c597b55b7e9523d947c44ac62c5580ed05f7f",
-    "UNNAMED_NETW_p2030_h5/README.md": "cb3690e7fa9fbb647ffdcd6042c05178d6147cdf157a43f93af35b1591b44b67",
+    "UNNAMED_NETW_p2030_h5/README.md": "74d779358678342900b5ce68f31a2ad52b9283e0873ece88efef3b5dbe5149ab",
     "UNNAMED_NETW_p2030_h5/UNNAMED_NETW_p2030_h5.dyr": "11551cb9deed2dca9b8800341399ba52cab501a23343a61c4e975f4c7daed879",
     "UNNAMED_NETW_p2030_h5/UNNAMED_NETW_p2030_h5.raw": "a7d41253a2b346137d380a37b92bc1c5c5220ec3805513b77e9ee4b1a42686f4",
     "UNNAMED_NETW_p2030_h5/emt/README.md": "b4057e552c243346acd9d2f800faa98f8094e4cf59273d7a1b902920056322a6",
@@ -181,7 +190,7 @@ MASTER_SHA256 = {
     "UNNAMED_NETW_p2030_h5/emt/to_be_supplied.csv": "cd4b5ac547b3b463cc5ce47b65dc367b089f6e816ee8d60eb72a5f74f8d657d3",
     "UNNAMED_NETW_p2030_h5/emt/transformers.csv": "0d4e5d0bafb550504c1d96cdaf0e528ebeae377088e39b75a334964e43c4d303",
     "UNNAMED_NETW_p2030_h5/gfm_models.csv": "2991199a9f96927b8a5014210c4f2b98b2341c7a9eb981ade9d7d29cd75e2624",
-    "UNNAMED_NETW_p2030_h5/manifest.json": "c2c1b7121ae8610b6d5afc56da9bea1dd5d5a2266197fd34a0e563649b548981",
+    "UNNAMED_NETW_p2030_h5/manifest.json": "577a0b6b47316ba40a7d14985bf8444889e1ae8ac2321ec6eb9679a3bc1d94b6",
     "UNNAMED_NETW_p2030_h5/psse_v35/README.md": "06c5cc92208c8228c363ecab3f9f6124fb049f4e18063d717bf3cc850e26f568",
     "UNNAMED_NETW_p2030_h5/psse_v35/UNNAMED_NETW_p2030_h5.con": "678494c6845f76e12333b428033e54cb054175ecd7bd323b215f323541135be2",
     "UNNAMED_NETW_p2030_h5/psse_v35/UNNAMED_NETW_p2030_h5.conmap.csv": "50a458ea1fce870c49910d8f06a6bed9e83f561586222049bb95c8dc6cd89a39",

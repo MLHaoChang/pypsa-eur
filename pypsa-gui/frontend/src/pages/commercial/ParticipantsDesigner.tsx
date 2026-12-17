@@ -17,10 +17,12 @@ import { useUIStore } from '../../store/uiStore'
 import { nk } from '../../utils/queryKeys'
 import {
   addExternal, clearHub, draftNeeds, fillDraft, initialConfig, ownerOf, payeeOf, problemSection,
-  removeHubMember, removeKindRule, resolvedPayee, ROLES, setOwner, setPayee, TEMPLATES, update,
+  removeHubMember, removeKindRule, resolvedPayee, ROLES, setOwner, setPayee, TEMPLATE_GROUPS,
+  TEMPLATE_WORDS, templateWords, update, externalWords,
   type Section, type TemplateName,
 } from './designerModel'
 import StreamSplits from './StreamSplits'
+import { draftFieldWords, draftTypeWords, templateNote } from './templateNotes'
 import OffsitePpas from './OffsitePpas'
 import { OFFSITE_WORDS } from '../results/investment/contractWords'
 import { normalisedSplits, splitsReady } from './splitsModel'
@@ -58,16 +60,17 @@ function TemplateDialog({ built, onClose, onUse }: {
   const filled = drafts.map(d => fillDraft(d, values[String(d.id)] ?? {}))
   const ready = filled.every(Boolean)
   const cfg = built.result.config
+  const notes = [...new Set(built.result.notes.map(templateNote).filter((n): n is string => !!n))]
   return (
-    <Dialog open onClose={onClose} title={`Template: ${built.name.replace(/_/g, ' ')}`}
+    <Dialog open onClose={onClose} title={`Template: ${templateWords(built.name)}`}
             panelClassName="bg-bg rounded-card shadow-2xl w-[520px] max-w-[95vw] p-4 space-y-3">
       <div className="text-[11px] space-y-1">
-        <p>Participants: {(cfg.participants ?? []).map(p => `${p.name} (${p.role})`).join(', ')}</p>
-        <p>Asset owners: {(cfg.asset_owners ?? []).length}; externals:{' '}
-          {(cfg.externals ?? []).join(', ')}</p>
-        {built.result.notes.length > 0 && (
+        <p>Participants: {(cfg.participants ?? []).map(p => `${p.name} (${p.role.replace(/_/g, ' ')})`).join(', ')}</p>
+        <p>Asset owners: {(cfg.asset_owners ?? []).length} · Externals:{' '}
+          {(cfg.externals ?? []).map(externalWords).join(', ')}</p>
+        {notes.length > 0 && (
           <ul className="text-muted pl-3 list-disc" data-testid="vf-template-notes">
-            {built.result.notes.map(n => <li key={n}>{n}</li>)}
+            {notes.map(n => <li key={n}>{n}</li>)}
           </ul>
         )}
       </div>
@@ -78,10 +81,10 @@ function TemplateDialog({ built, onClose, onUse }: {
           </legend>
           {drafts.map(d => (
             <div key={String(d.id)} className="text-[11px] space-y-1">
-              <div>{String(d.type)} <code>{String(d.id)}</code></div>
+              <div>{draftTypeWords(String(d.type))}</div>
               {draftNeeds(d).map(field => (
                 <label key={field} className="flex items-center gap-2">
-                  <span className="w-48">{field.replace(/_/g, ' ')}</span>
+                  <span className="w-48">{draftFieldWords(String(d.type), field)}</span>
                   <input type="number" min={0} step="any" className={input}
                          value={values[String(d.id)]?.[field] ?? ''}
                          onChange={e => {
@@ -231,9 +234,13 @@ export default function ParticipantsDesigner() {
 
       <section aria-labelledby="vf-d-template" className="flex flex-wrap items-center gap-2">
         <h4 id="vf-d-template" className="font-semibold">Start from a template</h4>
-        <label>Template{' '}
+        <label>Party template{' '}
           <select className={input} value={pick} onChange={e => setPick(e.target.value as TemplateName)}>
-            {TEMPLATES.map(t => <option key={t} value={t}>{t.replace(/_/g, ' ')}</option>)}
+            {TEMPLATE_GROUPS.map(g => (
+              <optgroup key={g.label} label={g.label}>
+                {g.templates.map(t => <option key={t} value={t}>{TEMPLATE_WORDS[t]}</option>)}
+              </optgroup>
+            ))}
           </select>
         </label>
         <button type="button" className="underline" onClick={async () => {
@@ -285,8 +292,8 @@ export default function ParticipantsDesigner() {
           <ul className="flex flex-wrap gap-1">
             {(cfg.externals ?? []).map((x, k) => (
               <li key={`${k}:${x}`} className="border border-border rounded px-1">
-                {x}{' '}
-                <button type="button" aria-label={`Remove external ${x}`}
+                {externalWords(x)}{' '}
+                <button type="button" aria-label={`Remove external ${externalWords(x)}`}
                         onClick={() => setCfg(update(cfg, { externals: (cfg.externals ?? []).filter((_, j) => j !== k) }))}>
                   ×</button>
               </li>

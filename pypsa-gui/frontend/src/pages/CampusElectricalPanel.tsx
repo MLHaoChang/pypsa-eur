@@ -27,6 +27,7 @@
 // run is going on, and says once it ends whether the results it saved are the
 // run asked for.
 import { EmtResults } from './CampusEmtResults'
+import { ModelAssignment } from './CampusModelAssignment'
 import { assetLabel } from './results/investment/financeModel'
 import { SiteTypeSelect } from '../components/reliabilityGoal/SiteTypeSelect'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
@@ -70,6 +71,7 @@ import { useIsDcProject } from './useIsDcProject'
 import { DcCoolingPlantSection } from './hubDesign/cards/DcCoolingPlant'
 import { DcLoadSection } from './hubDesign/cards/DcLoadCard'
 import { LoadSmoothingSection } from './hubDesign/cards/LoadSmoothingCard'
+import { PowerQualitySection } from './hubDesign/cards/PowerQualityCard'
 import DcBackupSection from './DcBackupSection'
 import SwitchgearRatingTable from './SwitchgearRatingTable'
 import CampusLibrarySection from './CampusLibrarySection'
@@ -271,6 +273,7 @@ function CampusView({ name, part }: { name: string; part: CampusPart }) {
         <DcLoadSection />
         <DcCoolingPlantSection />
         <LoadSmoothingSection />
+        <PowerQualitySection />
       </>)}
       {part === 'study' && (<>
         {state.data.campus_yaml ? (
@@ -686,6 +689,7 @@ function saveZip(blob: Blob, bundle: string, tool: 'psse' | 'powerfactory') {
  *  of the .raw, the .dyr, the grid-forming converter parameters and the README. A case from a run older than the last edit says so. */
 export function CampusPsseSection({ name }: { name: string }) {
   const psse = useQuery({ queryKey: ['campus-psse', name], queryFn: () => campusApi.psse(name), retry: false })
+  const guided = useUIStore(st => st.uiMode) === 'guided'
   const [busy, setBusy] = useState<string | null>(null)
   const [failure, setFailure] = useState<string | null>(null)
   const d = psse.data
@@ -725,6 +729,7 @@ export function CampusPsseSection({ name }: { name: string }) {
               Download PSS/E case
             </Btn>
            </div>
+           <ModelAssignment rows={b.assignment} guided={guided} />
            <EmtResults name={name} bundle={b.name} />
           </li>
         ))}

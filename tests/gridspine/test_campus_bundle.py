@@ -223,8 +223,14 @@ def test_a_control_record_with_a_missing_value_is_refused():
 #: Its follow-up (the c note cites IEC 60909-0 Table 1) re-recorded the five EMT and top-level ones.
 #: GC-27 (the PSS/E pack names itself and lists each file with its SHA-256; the EMT pack is
 #: version 2) re-recorded the three manifests.
+#: DC 48 (model assignment) re-recorded README.md and manifest.json and added
+#: model_assignment.csv; every .dyr, .raw and pack file is unchanged.
+#: DC 48 PR2 re-recorded README.md, manifest.json and model_assignment.csv and added
+#: dc_load_models.csv (the DC load model by name); every .dyr, .raw and pack file is unchanged.
 MASTER_SHA256 = {
-    "README.md": "3e271965685ad91e470c9c21a24ce44a94231db2400480b18abe999bc7638fd1",  # DC 10: the Converter control section (I8)
+    "dc_load_models.csv": "b1f26e6937c8f1daf74dcd9a0e3e6fb9770caf89953a25271d6fd29d066cb95e",
+    "model_assignment.csv": "0911ffde07ee24653695bc12c8c0854cde7d639356dcc4e9ccda5880e1713649",
+    "README.md": "349a68d6f445c9fa6ce06dd4d189d5c2e5a80a99c00c03ea57d21812c4d95cfa",  # DC 10: the Converter control section (I8); DC 48: the Model assignment section
     "TEST_HUB_h18.dyr": "605fa8911ebb98c5942d74069172afbf01713af3ca135f626845b206091923c4",
     "TEST_HUB_h18.raw": "e326b91847fc5ff6f943f6ccf7529ed9bf1e18a4b262b41619444047aef06ef7",
     "emt/README.md": "b4057e552c243346acd9d2f800faa98f8094e4cf59273d7a1b902920056322a6",  # DC 10: the converter control note; GC-14: README's source-impedance line states the c bracket; GC-14 follow-up: its basis is IEC 60909-0 Table 1
@@ -245,7 +251,7 @@ MASTER_SHA256 = {
     "emt/to_be_supplied.csv": "5f38eedac5f8eb50f4ff2d0fc5c367d0bfdd8d464975a6ce7b5f0ed0d4013b74",
     "emt/transformers.csv": "4c884604346c64d7008be9d76cb52a2d88a80e02173c8c98700c10b79eb2abef",
     "gfm_models.csv": "bac9e6eabd15162aba26ea15de2cf27d491c150b9b20127dec64e1c743f86077",
-    "manifest.json": "926c70eb89c7d6d2cf3e4dc48947ab19055942abf47e0c934c1e03942dbe38d7",  # DC 10: the EMT data_hash; GC-27: the PSS/E pack's manifest it embeds names the pack and hashes its files
+    "manifest.json": "3744225d1af3d0e9da496acdbce947720670ae04ed7abbbb80d1a034049d6070",  # DC 10: the EMT data_hash; GC-27: the PSS/E pack's manifest it embeds names the pack and hashes its files; DC 48: model_assignment.csv in files
     "psse_v35/README.md": "b05848f4a2932fcf9531d0ffeeaacec81affa1d62557c62a0a1014b7ee273259",  # GC-14: the c README section (no battery in the default bundle, so no battery_assumed line)
     "psse_v35/TEST_HUB_h18.con": "e646da8c52d6c573434fc702d8af4f5f03c3dba47b2430bffab220d1d8302d63",
     "psse_v35/TEST_HUB_h18.conmap.csv": "4d343381be2bcda347d5fd9044ab9e6da9eb2f229a231eda4e39b1659df3d257",

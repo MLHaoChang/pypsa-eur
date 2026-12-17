@@ -19,6 +19,7 @@ import { downloadBlob } from './shared'
 import { CRITICALITY_PER_YEAR_LABEL } from './fmea'
 import { RamSummary } from './RamSummary'
 import RbdSection from './RbdSection'
+import MaintenanceSection from './MaintenanceSection'
 import CommonCauseSection, { ccRefusal, ccFixAction } from './CommonCauseSection'
 
 export interface FmecaRow {
@@ -261,6 +262,7 @@ export default function FmecaSection() {
       {body}
       {!guided && <RbdSection />}
       {!guided && <CommonCauseSection />}
+      {!guided && <MaintenanceSection />}
     </section>
   )
 }
