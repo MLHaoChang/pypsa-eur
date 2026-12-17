@@ -41,7 +41,7 @@ function Chip({ verdict, word, testId }: { verdict: string, word: string, testId
   const { Icon, cls } = TONE[toneOf(verdict)]
   return (
     <span data-testid={testId} data-verdict={verdict}
-      className={`shrink-0 inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[10.5px] font-medium ${cls}`}>
+      className={`shrink-0 inline-flex items-center gap-1 whitespace-nowrap rounded-md border px-1.5 py-0.5 text-[10.5px] font-medium ${cls}`}>
       <Icon size={11} aria-hidden /> {word}
     </span>
   )
