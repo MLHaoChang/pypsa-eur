@@ -587,3 +587,14 @@ def test_a_spectrum_column_on_other_loads_only_keeps_the_template(project):
     n.loads["harmonic_spectrum"] = ["5: 3"]
     out = P.build(project, n, None)
     assert out["demo_units"] == 2
+
+
+def test_a_build_without_gridspine_is_a_named_refusal_never_a_500(monkeypatch):
+    """A stated spectrum needs the harmonic screen; a build without gridspine
+    refuses in words (packaging test: gridspine is optional at runtime)."""
+    from services.study_chain import pq_check
+
+    monkeypatch.setitem(__import__("sys").modules, "gridspine.static", None)
+    emissions = [{"unit": "ups_rectifiers"}]
+    with pytest.raises(pq_check.PqCheckError, match="gridspine"):
+        P.network_emissions(emissions, _dc_network(it="5: 3"))

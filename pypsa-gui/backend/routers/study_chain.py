@@ -135,13 +135,14 @@ def _pq_refusals() -> tuple[type[Exception], ...]:
     """The refusals pq_view.checked raises when its inputs no longer serve a
     check; a lock timeout, a store error or a bug is none of them."""
     from services.dc_cooling_plant import CoolingPlantUnreadable
-    from services.study_chain import pq_view
+    from services.study_chain import pq_check, pq_view
 
     return (
         pq_view.NotADataCentre,
         pq_view.SettingsUnreadable,
         pq_view.BasisUnreadable,
         CoolingPlantUnreadable,
+        pq_check.PqCheckError,
     )
 
 

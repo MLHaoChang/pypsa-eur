@@ -125,8 +125,13 @@ def network_emissions(emissions, n) -> tuple[list[dict], dict[str, str]]:
     screen cannot read takes the unit's emission input away (the check then
     judges it unknown, never on the demo shape) and is returned as
     ``{unit: why}`` for its data gap. Blank attributes leave the row as is."""
-    from gridspine.schema.contracts import ContractError
-    from gridspine.static import harmonics as hm
+    try:
+        from gridspine.schema.contracts import ContractError
+        from gridspine.static import harmonics as hm
+    except ImportError as exc:  # packaging test: gridspine is optional at runtime
+        raise pq_check.PqCheckError(
+            "the power-quality screens need gridspine, which this build does not have"
+        ) from exc
 
     out, unreadable = [], {}
     for e in emissions:

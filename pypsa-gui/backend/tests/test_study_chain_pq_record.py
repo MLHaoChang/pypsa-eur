@@ -355,8 +355,17 @@ def test_an_input_moved_with_no_epoch_change_is_409(
     assert PR.read(writes[0]) == (None, None)
 
 
+@pytest.mark.parametrize(
+    "refusal",
+    [
+        P.NotADataCentre("gone"),
+        P.SettingsUnreadable("bad"),
+        P.BasisUnreadable("bad"),
+        P.pq_check.PqCheckError("refused"),
+    ],
+)
 def test_a_check_that_no_longer_runs_at_the_guard_is_409(
-    client, api_project, monkeypatch, canned
+    client, api_project, monkeypatch, canned, refusal
 ):
     out, writes = canned
     calls = iter([(out, "current")])
@@ -364,7 +373,7 @@ def test_a_check_that_no_longer_runs_at_the_guard_is_409(
     def then_refused(d, n, tz):
         got = next(calls, None)
         if got is None:
-            raise P.NotADataCentre("gone")
+            raise refusal
         return got
 
     monkeypatch.setattr(P, "checked", then_refused)
