@@ -34,6 +34,7 @@ import fs from 'node:fs/promises'
 import JSZip from 'jszip'
 import * as L from './template-journeys-lib.mjs'
 import { biggestRiskProblem } from './template-journeys-risk.mjs'
+import { STEP_DECIDE, STEP_EXTRA_JOURNEYS, isShortSkip, shortSkipReason } from './template-journeys-skips.mjs'
 
 const { assert } = L
 const args = process.argv.slice(2)
@@ -619,7 +620,8 @@ async function journey(t) {
       assert.match(await panelText(ctx), /Check what happens when equipment fails/)
     })
 
-    if (mode === 'full') {
+    if (isShortSkip(mode, STEP_DECIDE)) L.skip(ctx, STEP_DECIDE, shortSkipReason(STEP_DECIDE))
+    if (!isShortSkip(mode, STEP_DECIDE)) {
       if (t.goal) {
         await L.step(ctx, 'decide: save a goal of 2 h/yr in section 8', async () => {
           await L.goSection(ctx, 'Scenarios & optimisation')
@@ -687,7 +689,8 @@ async function journey(t) {
     }
     // CI browser checks for the four journeys that had none (template-e2e 31): scheduled full mode only, on one
     // template (the data-centre hub, which has the campus grid study and the business-case preset).
-    if (mode === 'full' && t.id === 'eh_datacenter') await extraJourneys(ctx, t, name)
+    if (t.id === 'eh_datacenter' && isShortSkip(mode, STEP_EXTRA_JOURNEYS)) L.skip(ctx, STEP_EXTRA_JOURNEYS, shortSkipReason(STEP_EXTRA_JOURNEYS))
+    if (t.id === 'eh_datacenter' && !isShortSkip(mode, STEP_EXTRA_JOURNEYS)) await extraJourneys(ctx, t, name)
     assert.equal(ctx.problems.length, 0, `page errors: ${ctx.problems.slice(0, 2).join(' | ')}`)
     return ctx
   } catch (error) {
@@ -710,6 +713,8 @@ try {
     const ok = !ctx.failed && !ctx.unexpected.length
     console.log(`${ok ? 'PASS' : 'FAIL'} ${t.id} (${mode}) run ${ctx.runSeconds ?? '-'}s steps ${ctx.steps.filter(s => s.ok && !s.xfail).length}/${ctx.steps.filter(s => !s.xfail).length}`
       + `, expected-fail gaps: ${ctx.xfails.map(x => x.id).join(',') || 'none'}`)
+    for (const k of ctx.skips) console.log(`   - skipped ${k.what}: ${k.why}`)
+    if (ctx.added.workbookS !== undefined) console.log(`   workbook slice ${ctx.added.workbookS}s`)
     for (const s of ctx.steps.filter(s => !s.ok)) console.log(`   x ${s.name}: ${s.error}`)
     if (ctx.failed && !ctx.steps.some(s => !s.ok)) console.log(`   x ${ctx.failed}`)
   }

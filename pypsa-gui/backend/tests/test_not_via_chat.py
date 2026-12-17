@@ -108,6 +108,7 @@ def test_the_issue_rows_are_declared():
         'common_cause_groups': ('manual', 'results'),  # DC chain 72 (not_via_chat.d/); the Expert editor in the FMEA view
         'maintenance_windows': ('manual', 'results'),  # DC chain 72 PR 2a (not_via_chat.d/); the editor lands with PR 2c
         'dc_power_quality_check': ('unbuilt', None),  # DC chain 46b (not_via_chat.d/)
+        'dc_power_quality_record': ('unbuilt', None),  # DC chain 46c (not_via_chat.d/)
     }
     assert 'grid_code_publish' not in entries  # GRIDCODE-CHAT-1: chat tools behind a card
     assert {k: (e['disposition'], e['panel']) for k, e in entries.items()} == expected

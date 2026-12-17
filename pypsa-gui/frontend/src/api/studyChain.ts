@@ -3,6 +3,7 @@
 import toast from 'react-hot-toast'
 import client, { formatApiDetail } from './client'
 import { nk } from '../utils/queryKeys'
+import type { FlowTarget } from './flow'
 
 export type AssumptionProvenance =
   'library' | 'user' | 'imported' | 'measured' | 'assumed' | 'client-supplied' | 'datasheet'
@@ -207,7 +208,15 @@ export interface PqFlickerInterval {
   d_pct: number | null
 }
 
-export interface PqDataGap { key: string, label: string, why: string }
+/** `fix`: the field that supplies the input, when the backend knows it (a unit's spectrum on its network Load, 46c).
+ *  `unreadable`: the input is stored but cannot be read, so the unit is not judged. */
+export interface PqDataGap {
+  key: string, label: string, why: string
+  fix?: FlowTarget | null
+  unreadable?: boolean
+}
+/** The check record against the live check (46c): never `current` without a live fingerprint to compare. */
+export type PqRecordState = 'none' | 'current' | 'stale' | 'unknown'
 
 /** `GET /study-chain/power-quality`: read only; the 06 windows are read back, never regenerated. */
 export interface PowerQualityCheck {
@@ -216,8 +225,9 @@ export interface PowerQualityCheck {
   /** True while any unit rests on the harmonic screen's demo spectra (GK A P2). */
   indicative: boolean
   demo_units: number
-  /** A live read: never recorded as a judged stage until issue 46c. */
-  recorded: false
+  /** True only while the check record is current (46c); it is a check record, never a stage. */
+  recorded: boolean
+  record_state: PqRecordState
   fingerprint: string
   worst: Pick<PqLimitRow, 'id' | 'label' | 'value' | 'limit' | 'unit' | 'margin'> | null
   rows: PqLimitRow[]
@@ -229,6 +239,8 @@ export interface PowerQualityCheck {
 }
 
 export const powerQualityKey = (project: string | null) => nk(project, 'study-chain', 'power-quality')
+/** The assumptions summary's key: a recorded check's gaps join it (46c). */
+export const studyAssumptionsKey = (project: string | null) => nk(project, 'study-chain', 'assumptions')
 
 /** The refusals the card shows in place (no toast): not a data centre, not open. Any other failure keeps
  *  the app's error toast (review-ux al). */
@@ -249,4 +261,9 @@ export const powerQualityApi = {
         }
         throw err
       }),
+  /** `POST .../power-quality/record`: record the check; answers the view as GET reads it. A refusal keeps the
+   *  app's error toast (nothing typed is discarded). */
+  record: (project: string) =>
+    client.post(`/projects/${encodeURIComponent(project)}/study-chain/power-quality/record`)
+      .then(r => r.data as PowerQualityCheck),
 }

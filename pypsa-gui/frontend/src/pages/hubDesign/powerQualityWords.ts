@@ -2,7 +2,7 @@
  * DC chain 46b: every word the power-quality card shows, named once (review-ux ah), so the chip, the key and
  * any later chat or workbook copy read the same status words.
  */
-import type { PowerQualityCheck, PqDataGap, PqEmissionRow, PqLimitRow } from '../../api/studyChain'
+import type { PowerQualityCheck, PqDataGap, PqEmissionRow, PqLimitRow, PqRecordState } from '../../api/studyChain'
 
 export const PQ_TITLE = 'Power quality at the connection'
 export const PQ_HINT = 'Harmonics, current distortion and flicker of the data-centre load, against the study basis'
@@ -90,14 +90,16 @@ export const GAP_REASONS: Record<string, string> = {
   i_l: 'Until the maximum demand is given, the stages\' rated current stands in for it.',
   spectrum: 'A generic demo shape stands in until the supplier\'s current spectrum is given.',
   emission: 'This stage has no topology or spectrum, so its harmonics are not judged.',
+  unreadable: 'The spectrum or topology stored on this stage\'s load cannot be read, so its harmonics are not judged until it is corrected.',
   power_factor: 'An assumed power factor turns its MW into MVA.',
   windows: 'Flicker from fast load steps is judged on the sub-second load profile, generated in Load smoothing.',
   hysteresis: 'Voltage changes below a small assumed threshold are not counted.',
   flicker_meter: 'Some intervals fall outside the analytic flicker method. A flicker-meter study would judge them.',
   window: 'Part of a window falls outside the flicker method, so it is not judged and never scaled up.',
 }
-const gapKind = (g: PqDataGap) => {
+export const gapKind = (g: PqDataGap) => {
   const kind = g.key.replace(/^pq:/, '').split(':')[0]
+  if (g.unreadable) return 'unreadable'
   return kind === 'spectrum' && !g.label.startsWith('Harmonic spectrum') ? 'emission' : kind
 }
 export const gapLabel = (g: PqDataGap) => GAP_LABELS[gapKind(g)] ?? g.label
@@ -119,3 +121,37 @@ export function worstLine(w: NonNullable<PowerQualityCheck['worst']>): string {
 }
 
 export { fmt as pqFigure }
+
+/** The check record's state (46c), as short status words; never "stale" (review-ux bg). */
+export const PQ_RECORD_WORDS: Record<PqRecordState, string> = {
+  none: 'Not recorded', current: 'Recorded', stale: 'Out of date', unknown: 'Not compared',
+}
+/** The chip key: what each state word means (review-ux line 53); "Not compared" only while it shows. */
+export function pqRecordKey(state: PqRecordState): string {
+  const meaning: Record<PqRecordState, string> = {
+    none: 'no record of the check yet', current: 'the record matches the current inputs',
+    stale: 'an input changed after the check was recorded',
+    unknown: 'the record could not be compared with the current inputs',
+  }
+  const shown: PqRecordState[] = state === 'unknown' ? ['none', 'current', 'stale', 'unknown'] : ['none', 'current', 'stale']
+  return shown.map((s) => `${PQ_RECORD_WORDS[s]}: ${meaning[s]}`).join(' · ')
+}
+/** The one sentence beside a state that is not Recorded: its cause and the next action that exists (bl). */
+export const PQ_RECORD_NEXT: Record<Exclude<PqRecordState, 'current'>, string> = {
+  none: 'Record the check to keep its verdict and missing inputs with the study.',
+  stale: 'The inputs changed after the check was recorded. Record the check again.',
+  unknown: 'The record could not be compared with the current inputs. Record the check again.',
+}
+export const PQ_RECORD_ACTION = 'Record check'
+export const PQ_RECORDING = 'Recording the check…'
+export const PQ_RECORD_READ_ONLY = 'You can view this project but not change it, so the check cannot be recorded.'
+
+/** The gap kinds whose input has its home elsewhere: the connection's fault level and voltage (Connection
+ *  limits), and the PoC X/R (Project info). A unit's spectrum carries its own `fix` (its Load's field). */
+export type PqGapHome = 'fault_level' | 'poc_xr' | 'fix' | null
+export function pqGapHome(g: PqDataGap): PqGapHome {
+  const kind = gapKind(g)
+  if (kind === 'sk_mva' || kind === 'vn_kv') return 'fault_level'
+  if (kind === 'xr') return 'poc_xr'
+  return g.fix ? 'fix' : null
+}

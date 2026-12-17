@@ -490,6 +490,11 @@ def _datacenter_readiness(client, install_network, **over):
                            / "project_templates"))
     import eh_templates as TPL
     n = TPL.build_eh_datacenter()
+    if "import_p_nom_mw" in over:
+        # template-e2e 02d: a weak-grid preview's cap is the network's
+        # connection limit (an explicit cap that is not it is refused, as the
+        # study refuses it), so a test cap is set on the import Link itself.
+        n.links.loc[n.links.eh_role == "grid_import", "p_nom"] = over["import_p_nom_mw"]
     install_network(n)
     meta = TPL.TEMPLATE_META["eh_datacenter"]
     overrides = {**meta["pack_overrides"], **over}
@@ -640,7 +645,8 @@ def test_readiness_import_p_nom_mw_sums_the_import_links(
     assert links
     # the pack's import overlay (import_p_nom_mw = 40) is what would run
     assert body["import_p_nom_mw"] == pytest.approx(ov["import_p_nom_mw"])
-    # ... also when it differs from the rating on the network itself
+    # ... and it follows the network's connection limit, not the template's
+    # rating (template-e2e 02d)
     raw = float(n.links.loc[links, "p_nom"].sum())
     capped, *_ = _datacenter_readiness(client, install_network,
                                        import_p_nom_mw=25.0)

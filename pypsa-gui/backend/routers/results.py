@@ -4137,6 +4137,7 @@ def get_eh_readiness(archetype: str, budget_solves: int | None = None,
     from services.adequacy.eh_study_runner import (
         DTC_ATTRIBUTIONS,
         apply_pack_overrides,
+        network_import_overrides,
     )
     overrides = None
     if pack_overrides:
@@ -4163,11 +4164,19 @@ def get_eh_readiness(archetype: str, budget_solves: int | None = None,
     # and walks the network, and must not stall edits or a solve meanwhile.
     with PyPSAService.get_lock():
         snapshot = _private_copy(n)
+    pack = apply_pack_overrides(_PACK_FACTORY[archetype](), overrides,
+                                raise_http=True)
+    if pack.import_overlay.import_p_nom_mw is not None:
+        # template-e2e 02d: the preview's import cap is the network's
+        # connection limit, filled as the study fills it (and refused where
+        # the study refuses), never the pack's constant.
+        overrides = network_import_overrides(overrides, archetype, snapshot)
+        pack = apply_pack_overrides(_PACK_FACTORY[archetype](), overrides,
+                                    raise_http=True)
     try:
         return eh_readiness(
             snapshot,
-            apply_pack_overrides(_PACK_FACTORY[archetype](), overrides,
-                                 raise_http=True),
+            pack,
             budget_solves=budget,
             stages=stage_list,
             voll=getattr(cfg, "voll", None) if cfg is not None else None,

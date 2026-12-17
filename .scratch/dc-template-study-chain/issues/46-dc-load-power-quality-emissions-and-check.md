@@ -3,7 +3,7 @@
 
 # 46 DC-load power-quality emissions and check
 
-Status: done (#2377, #2812); per-unit spectrum entry and user spectra follow in 46c
+Status: done (#2377, #2812); per-unit spectra and the check record follow in 46c (46c-power-quality-spectra-and-stage-record.md)
 Model: claude-opus-5-5
 Model tier: opus
 Review: GK A
