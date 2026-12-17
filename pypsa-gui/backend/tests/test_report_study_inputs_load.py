@@ -167,3 +167,17 @@ def test_a_run_with_no_schedule_note_prints_none_instead_of_the_word_none():
     lines = C.study_load_disclosures(C.study_load_payload(view))
     assert "None" not in " ".join(lines) and any("Run over 2" in x for x in lines)
     assert any("Hours without a window" in x for x in C.study_load_disclosures(C.study_load_payload(VIEW)))
+
+
+def test_a_current_run_stored_without_windows_reconciliation_or_notes_still_reports():
+    lean = {"state": "current", "requirements": VIEW["requirements"]}
+    payload = C.study_load_payload(lean)
+    assert payload["windows"] == 0 and payload["reconciliation"] == [] and payload["notes"] == []
+    ev = E.collect_evidence(**KW, dc_load=lean)
+    assert ev.sections[C.STUDY_LOAD].status == "ok"
+    assert len(ev.tables[C.STUDY_LOAD].rows) == 2
+
+
+def test_the_inputs_chapter_states_its_basis_for_a_listed_row():
+    assert C.study_inputs_disclosures({"rows": ROWS[:2]}) == [
+        "Rows are as the study chain's assumptions summary lists them when this report was made."]
