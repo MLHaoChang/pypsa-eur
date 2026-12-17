@@ -1,7 +1,7 @@
 <!-- SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur> -->
 <!-- SPDX-License-Identifier: CC-BY-4.0 -->
 
-# 73 Governor VMIN above the dispatch at a zero- or low-dispatch hour
+# 74 Governor VMIN above the dispatch at a zero- or low-dispatch hour
 
 Status: needs-triage
 Review: GK A
