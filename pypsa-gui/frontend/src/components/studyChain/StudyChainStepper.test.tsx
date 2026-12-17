@@ -23,13 +23,14 @@ function chain(status: Partial<Record<string, StageStatus>>, because: Record<str
   }))
   return { started: true, readable: true, stages }
 }
-function mount(data: StudyChainStages, mode: 'guided' | 'expert' = 'guided', holdsResult = true, controlHeld = holdsResult) {
+function mount(data: StudyChainStages, mode: 'guided' | 'expert' = 'guided', holdsResult = true, controlHeld = holdsResult, gfmHeld = controlHeld) {
   useUIStore.setState({ currentProject: 'p', uiMode: mode } as never)
   // What the tabs read: the project's solve and its reliability study.
   vi.spyOn(simulationApi, 'getStatus').mockResolvedValue({ running: false, condition: holdsResult ? 'ok' : null } as never)
   vi.spyOn(campusApi, 'islandReport').mockResolvedValue((controlHeld ? { caveat: '', missing: [], tables: [
     { id: 'costs', group: 'study', columns: ['scenario', 'cost of island capability'], rows: [['base', 0], ['n-1', 5]] }] } : { caveat: '', missing: [], tables: [] }) as never)
   vi.spyOn(campusApi, 'controlStrategy').mockResolvedValue({ state: 'not_run' } as never)
+  vi.spyOn(campusApi, 'gfmSettings').mockResolvedValue((gfmHeld ? { state: 'ready', recommendation: { status: 'recommended' } } : { state: 'ready', recommendation: null }) as never)
   vi.spyOn(resultsApi, 'getEhStudy').mockResolvedValue((holdsResult ? { status: 'done' } : { status: 'none' }) as never)
   vi.spyOn(studyStagesApi, 'get').mockResolvedValue(data)
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
@@ -165,6 +166,23 @@ describe('StudyChainStepper', () => {
     mount(chain({ dynamics: 'done' }), 'guided', true, false)
     expect(await screen.findByTestId('stage-dynamics-no-result')).toBeTruthy()
     expect(screen.queryByTestId('stage-dynamics-link')).toBeNull()
+  })
+
+  it('Expert Dynamics follows the Grid-forming result, not the solve', async () => {
+    // Solved, but no Grid-forming result: the neutral line, no link to a tab that reads Not run yet.
+    const c = chain({ dynamics: 'done' })
+    c.stages.forEach(r => { if (r.status === 'done') r.record = { ran_at: '2026-12-10T09:30:00Z' } })
+    mount(c, 'expert', true, false, false)
+    const line = await screen.findByTestId('stage-dynamics-no-result')
+    expect(line.textContent).toBe("Ran 2026-12-10. Its result is not in this project's Results.")
+    expect(screen.queryByTestId('stage-dynamics-link')).toBeNull()
+  })
+
+  it('Expert Dynamics links when the Grid-forming tab holds a result, even without a solve', async () => {
+    mount(chain({ dynamics: 'done' }), 'expert', false, false, true)
+    fireEvent.click(await screen.findByTestId('stage-dynamics-link'))
+    expect(nav.showResultsTab).toHaveBeenCalledWith('grid_forming', { from: 'Study chain' })
+    expect(screen.queryByTestId('stage-dynamics-no-result')).toBeNull()
   })
 
   it('the no-result line claims no origin, so a never-copied project reads true too', async () => {
