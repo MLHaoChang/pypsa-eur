@@ -117,7 +117,8 @@ LEDGER_CC = ("campus bundle: a combined-cycle unit is two machines at its bus, i
              "steam turbine <unit>_ST (TGOV1), split 2:1 by rating and dispatch (assumed). The steam turbine has no "
              "droop of its own: it follows the gas turbine through the steam-cycle lag T1 (placeholder) with the gas "
              "turbine's droop and valve limits, and is blocked at its dispatch behind an isochronous gas turbine "
-             "(assumed)")
+             "(assumed). Its machine is GENSAL with the unit's per-unit values, standing in for a round-rotor "
+             "GENROU, for which no generic set exists (assumed). The EMT pack keeps the unit as one machine")
 #: The steam turbine of combined-cycle unit ``u`` is machine ``u + ST_SUFFIX``.
 ST_SUFFIX = "_ST"
 #: The gas turbine's GGOV1 Trate once its steam turbine is split off.
@@ -230,14 +231,20 @@ def _split_combined_cycle(campus):
     """The hour campus with each combined-cycle genset split in two machines
     at its bus (GK A D4): the gas turbine keeps its id and ``1 - CC_ST_SHARE``
     of its rating and dispatch; the steam turbine ``<id>_ST`` takes the rest,
-    inserted right after it so no other machine's RAW record or ID moves.
-    Per-unit and time values are the unit's on each machine's own base. A
-    campus without one is returned as it is (the RAW stays master's)."""
+    appended after every other machine, so no other machine's RAW record or
+    per-bus ID moves (the RAW's ID counter runs in table order). Per-unit and
+    time values are the unit's on each machine's own base, so P, Q, H x MBASE
+    and MBASE / x''d summed over the two are the unit's. A campus without one
+    is returned as it is (the RAW stays master's). A share outside (0, 1), and
+    a unit without a positive rating and MBASE to split, are refused."""
     blocks = campus.island["units"]
     cc = [u for u in campus.units.index[campus.units["kind"] == "genset"]
           if (blocks.get(u) or {}).get("prime_mover") == "combined_cycle"]
     if not cc:
         return campus
+    share = CC_ST_SHARE
+    if not (isinstance(share, float) and math.isfinite(share) and 0.0 < share < 1.0):
+        raise ContractError(f"CC_ST_SHARE = {share!r}: the steam turbine's share must be a number in (0, 1)")
     net, units, island = copy.deepcopy(campus.net), campus.units.copy(), copy.deepcopy(campus.island)
     params = campus.params.copy()
     names = set(units.index) | set(net.sgen["name"]) | set(net.gen["name"])
@@ -249,27 +256,27 @@ def _split_combined_cycle(campus):
         at = net.sgen.index[net.sgen["name"] == gt]
         if len(at) != 1:
             raise ContractError(f"combined-cycle {gt}: expected one machine in the network, found {len(at)}")
+        mbase, p_n = float(net.sgen.at[at[0], "sn_mva"]), float(units.at[gt, "p_mw"])
+        if not (math.isfinite(mbase) and mbase > 0 and math.isfinite(p_n) and p_n > 0):
+            raise ContractError(f"combined-cycle {gt}: MBASE {mbase} / P_n {p_n} MW; a positive rating is needed to "
+                                "split it, never a zero-MBASE machine")
         row = net.sgen.loc[at[0]].copy()
         row["name"] = st
         for col in _SPLIT_SGEN:
-            row[col] = row[col] * CC_ST_SHARE
-            net.sgen.at[at[0], col] = net.sgen.at[at[0], col] * (1.0 - CC_ST_SHARE)
-        new = net.sgen.index.max() + 1
-        order = list(net.sgen.index)
-        order.insert(order.index(at[0]) + 1, new)
-        net.sgen.loc[new] = row
-        net.sgen = net.sgen.loc[order]
+            row[col] = row[col] * share
+            net.sgen.at[at[0], col] = net.sgen.at[at[0], col] * (1.0 - share)
+        net.sgen.loc[net.sgen.index.max() + 1] = row  # last: no other machine's ID moves
         units.loc[st] = units.loc[gt]
         for col in ("p_mw", "s_mva"):
-            units.at[st, col] = units.at[gt, col] * CC_ST_SHARE
-            units.at[gt, col] = units.at[gt, col] * (1.0 - CC_ST_SHARE)
+            units.at[st, col] = units.at[gt, col] * share
+            units.at[gt, col] = units.at[gt, col] * (1.0 - share)
         own = params[params["element"] == gt].copy()
         own["element"] = st
         scaled = own["param"].isin(_SPLIT_PARAMS)
-        own.loc[scaled, "value"] = own.loc[scaled, "value"] * CC_ST_SHARE
+        own.loc[scaled, "value"] = own.loc[scaled, "value"] * share
         own.loc[scaled, "source"] = CC_ST_SHARE_SOURCE
         mine = (params["element"] == gt) & params["param"].isin(_SPLIT_PARAMS)
-        params.loc[mine, "value"] = params.loc[mine, "value"] * (1.0 - CC_ST_SHARE)
+        params.loc[mine, "value"] = params.loc[mine, "value"] * (1.0 - share)
         params.loc[mine, "source"] = CC_ST_SHARE_SOURCE
         params = pd.concat([params, own], ignore_index=True)
         island["units"][st] = {k: v for k, v in island["units"][gt].items() if k != "prime_mover"} | {_STEAM_OF: gt}
@@ -477,7 +484,8 @@ def model_assignment(campus, net, drafted, gfm, omitted) -> pd.DataFrame:
             steam_of = campus.island["units"][uid].get(_STEAM_OF)  # a drafted unit has an island block
             rows.append((uid, kind, " ".join(dict.fromkeys(own["record"])),
                          "placeholder" if len(unsourced) else "modelled",
-                         (f"steam turbine of combined-cycle {steam_of}; " if steam_of else "")
+                         (f"steam turbine of combined-cycle {steam_of}; GENSAL for a round-rotor GENROU (assumed); "
+                          if steam_of else "")
                          + ("typical or assumed values: " + ", ".join(f"{m} {n}" for m, n in unsourced.items())
                             + " (see Drafted values)" if len(unsourced) else "every value sourced")))
         elif uid in set(gfm["unit_id"]):
@@ -552,6 +560,8 @@ def _readme(path, campus, hour, grid_id, records, drafted, gfm, omitted, ledger,
     if records.get("TGOV1"):
         lines += ["", f"A combined-cycle unit has two rows: its gas turbine (GGOV1) under its own id and its steam "
                       f"turbine (TGOV1), <id>{ST_SUFFIX}, a machine of its own in the .raw at the same bus. The split "
-                      "and the steam turbine's droop and limits are assumed, its lag T1 a placeholder (see the Ledger)."]
+                      "and the steam turbine's droop and limits are assumed, its lag T1 a placeholder; its GENSAL "
+                      "stands in for a round-rotor GENROU, for which no generic set exists (assumed). The EMT pack "
+                      "keeps the unit as one machine, so its machine count is one lower (see the Ledger)."]
     lines += ["", "## Ledger", ""] + [f"- {entry}" for entry in ledger]
     Path(path).write_text("\n".join(lines) + "\n")

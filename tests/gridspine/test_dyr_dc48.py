@@ -296,7 +296,7 @@ def test_a_gas_turbine_or_combined_cycle_genset_gets_ggov1_with_its_droop_and_ra
 ):
     camp, b = _gas(tmp_path, prime_mover=mover)
     g = _record(b, "GGOV1")
-    gt_share = 1.0 - UP.CC_ST_SHARE if mover == "combined_cycle" else 1.0
+    gt_share = 2 / 3 if mover == "combined_cycle" else 1.0
     assert g["r"] == 0.04
     assert g["trate"] == pytest.approx(float(camp.units.at["GEN1", "p_mw"]) * gt_share, abs=5e-6)
     assert g["kigov"] == 2.0
@@ -313,7 +313,11 @@ def test_a_gas_turbine_or_combined_cycle_genset_gets_ggov1_with_its_droop_and_ra
     assert (
         d["r"].startswith("campus")
         and d["trate"]
-        == ("campus P_n (MW)" if mover == "gas_turbine" else CB.GT_TRATE_SOURCE)
+        == (
+            "campus P_n (MW)"
+            if mover == "gas_turbine"
+            else "campus P_n (MW) x the gas turbine's share (assumed)"
+        )
         and d["kpgov"] == UP.PLACEHOLDER
     )
 
@@ -999,3 +1003,114 @@ def test_a_blocked_steam_turbine_holds_its_scaled_dispatch():
     camp.net.sgen.loc[camp.net.sgen["name"] == "GEN1_ST", "scaling"] = 0.5
     f = CB._steam_governor(camp, "GEN1_ST", "GEN1", True, 0.0, 4.0)
     assert f["vmax"][0] == f["vmin"][0] == pytest.approx(10 / 3 * 0.5 / 4.0)
+
+
+# --- GK A (57) plan conditions C1, C2, C5 --------------------------------------
+
+
+def _pv_after_gen1_on_its_bus(mover):
+    """The reference campus with PV1 moved to GEN1's bus and listed after it."""
+    s = spec(gen_island=genset() | {"prime_mover": mover})
+    units = s["campus"]["units"]
+    pv = units.pop("PV1")
+    units["PV1"] = pv | {"bus": units["GEN1"]["bus"]}
+    return s
+
+
+def _gen_lines(b, v35=False):
+    text = (b.path / ("psse_v35" if v35 else "") / f"{b.path.name}.raw").read_text()
+    lines, i = _sections(text, "0 / END OF FIXED SHUNT DATA")
+    _, j = _sections(text, "0 / END OF GENERATOR DATA")
+    return lines[i + 1 : j]
+
+
+@pytest.mark.parametrize("v35", [False, True])
+def test_no_other_machine_on_the_bus_changes_its_line_or_id(tmp_path, v35):
+    _, a = bundle(tmp_path / "a", _pv_after_gen1_on_its_bus("gas_turbine"))
+    _, b = bundle(tmp_path / "b", _pv_after_gen1_on_its_bus("combined_cycle"))
+    before, after = _gen_lines(a, v35), _gen_lines(b, v35)
+    gt = [n for n, ln in enumerate(before) if ln.startswith("3,'1 ',")]
+    assert len(gt) == 1 and before[gt[0] + 1].startswith("3,'2 ',")  # PV1, after GEN1 on bus 3
+    assert len(after) == len(before) + 1
+    for n, ln in enumerate(before):
+        if n != gt[0]:
+            assert after[n] == ln  # PV1 keeps ID 2 and its line
+    assert after[gt[0]] != before[gt[0]] and after[-1].startswith("3,'3 ',")  # the ST, last, ID 3
+
+
+def _raw_machine(line):
+    f = [x.strip() for x in line.split(",")]
+    return {"p": float(f[2]), "q": float(f[3]), "mbase": float(f[8])}
+
+
+def test_the_split_conserves_dispatch_inertia_and_fault_infeed(tmp_path):
+    _, a = _gas(tmp_path / "a", prime_mover="gas_turbine")
+    _, b = _gas(tmp_path / "b", prime_mover="combined_cycle")
+    (whole,) = [_raw_machine(ln) for ln in _gen_lines(a) if ln.startswith("3,")]
+    parts = [_raw_machine(ln) for ln in _gen_lines(b) if ln.startswith("3,")]
+    assert len(parts) == 2
+    for k in ("p", "q", "mbase"):
+        assert sum(m[k] for m in parts) == pytest.approx(whole[k], abs=2e-3), k
+    gensal = {
+        (num, mid): dict(zip(DW.DYR_CONS["GENSAL"], map(float, tok)))
+        for num, name, mid, tok in map(_parse, _dyr(b))
+        if name == "GENSAL" and num == 3
+    }
+    (g0,) = [
+        dict(zip(DW.DYR_CONS["GENSAL"], map(float, tok)))
+        for num, name, _, tok in map(_parse, _dyr(a))
+        if name == "GENSAL" and num == 3
+    ]
+    machines = list(zip([gensal[(3, "1")], gensal[(3, "2")]], parts))
+    assert sum(g["h_s"] * m["mbase"] for g, m in machines) == pytest.approx(
+        g0["h_s"] * whole["mbase"], rel=1e-3
+    )
+    assert sum(m["mbase"] / g["xd_pp"] for g, m in machines) == pytest.approx(
+        whole["mbase"] / g0["xd_pp"], rel=1e-3
+    )
+
+
+def test_the_split_conserves_the_sequence_infeed(tmp_path):
+    _, b = _gas(tmp_path, prime_mover="combined_cycle")
+    seq = (b.path / "psse_v35" / f"{b.path.name}.seq").read_text().splitlines()
+    rows = [ln.split(",") for ln in seq if ln.startswith("3,")]
+    assert len(rows) == 2 and rows[0][2:] == rows[1][2:]  # the same per-unit impedances
+    parts = [_raw_machine(ln) for ln in _gen_lines(b) if ln.startswith("3,")]
+    # per unit on each machine's base: the infeed MBASE / Z sums to the unit's
+    assert sum(m["mbase"] for m in parts) == pytest.approx(12.5, abs=2e-3)
+
+
+def test_an_unknown_tgov1_field_is_refused():
+    values = {k: v for k, (v, _) in UP.control_set("TGOV1").items()} | {"pmax": 1.0}
+    with pytest.raises(ContractError, match="pmax"):
+        format_record(3, "2", "TGOV1", values)
+
+
+@pytest.mark.parametrize("share", [0.0, 1.0, -0.1, 1.5, float("nan"), float("inf"), "0.3", 1])
+def test_a_steam_turbine_share_outside_zero_one_is_refused(monkeypatch, share):
+    monkeypatch.setattr(CB, "CC_ST_SHARE", share)
+    with pytest.raises(ContractError, match="must be a number in \\(0, 1\\)"):
+        CB._split_combined_cycle(_cc_campus())
+
+
+@pytest.mark.parametrize("col,value", [("sn_mva", 0.0), ("sn_mva", float("nan"))])
+def test_a_combined_cycle_unit_without_a_rating_to_split_is_refused(col, value):
+    camp = _cc_campus()
+    camp.net.sgen.loc[camp.net.sgen["name"] == "GEN1", col] = value
+    with pytest.raises(ContractError, match="never a zero-MBASE machine"):
+        CB._split_combined_cycle(camp)
+
+
+def test_a_combined_cycle_unit_without_a_rated_power_is_refused():
+    camp = _cc_campus()
+    camp.units.at["GEN1", "p_mw"] = 0.0
+    with pytest.raises(ContractError, match="never a zero-MBASE machine"):
+        CB._split_combined_cycle(camp)
+
+
+def test_the_steam_turbines_genrou_stand_in_is_disclosed(tmp_path):
+    _, b = _gas(tmp_path, prime_mover="combined_cycle")
+    text = read(b, "README.md")
+    assert "GENSAL for a round-rotor GENROU (assumed)" in _table(b).at["GEN1_ST", "note"]
+    assert "no generic set exists (assumed)" in CB.LEDGER_CC and CB.LEDGER_CC in text
+    assert "The EMT pack keeps the unit as one machine" in text
