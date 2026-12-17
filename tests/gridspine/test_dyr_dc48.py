@@ -112,6 +112,11 @@ def test_the_dc_load_and_grid_forming_models_are_among_the_refused():
     assert CB.DC_LOAD_MODEL in NO_PUBLIC_LAYOUT
 
 
+def test_a_pinned_model_without_a_control_layout_is_refused():
+    with pytest.raises(ContractError, match="no .dyr control layout for 'REGCA1'"):
+        format_record(1, "1", "REGCA1", {})
+
+
 def test_an_unknown_model_is_refused_not_guessed():
     with pytest.raises(ContractError, match="no pinned .dyr layout for 'GAST'"):
         format_record(1, "1", "GAST", {})
@@ -159,10 +164,19 @@ def test_a_parameter_without_a_source_is_refused(monkeypatch):
         UP.control_set("IEEEST")
 
 
-def test_a_parameter_that_is_not_a_number_is_refused(monkeypatch):
-    bad = dict(UP.CONTROL_SETS["IEEEST"], ks=(float("nan"), UP.PLACEHOLDER))
+@pytest.mark.parametrize("v", [float("nan"), float("inf"), "10", True, None])
+def test_a_parameter_that_is_not_a_finite_number_is_refused(monkeypatch, v):
+    bad = dict(UP.CONTROL_SETS["IEEEST"], ks=(v, UP.PLACEHOLDER))
     monkeypatch.setitem(UP.CONTROL_SETS, "IEEEST", bad)
-    with pytest.raises(ContractError, match="IEEEST.ks: nan is not a finite number"):
+    with pytest.raises(ContractError, match="IEEEST.ks: .* is not a finite number"):
+        UP.control_set("IEEEST")
+
+
+@pytest.mark.parametrize("src", [None, "", 3])
+def test_a_source_that_is_not_text_is_refused(monkeypatch, src):
+    bad = dict(UP.CONTROL_SETS["IEEEST"], ks=(10.0, src))
+    monkeypatch.setitem(UP.CONTROL_SETS, "IEEEST", bad)
+    with pytest.raises(ContractError, match="IEEEST.ks: no source"):
         UP.control_set("IEEEST")
 
 
@@ -240,10 +254,16 @@ def test_the_new_records_reach_the_psse_pack_too(tmp_path):
     ({"pss": "yes"}, "pss must be true or false"),
     ({"excitation": "none", "exciter": "ESST4B"}, "without excitation control has no exciter or stabiliser"),
     ({"excitation": "none", "pss": True}, "without excitation control has no exciter or stabiliser"),
+    ({"excitation": "none", "exciter": "SEXS"}, "without excitation control has no exciter or stabiliser"),
 ])
 def test_the_genset_model_fields_are_checked(tmp_path, bad, match):
     with pytest.raises(ContractError, match=match):
         _gas(tmp_path, **bad)
+
+
+def test_a_genset_without_excitation_control_and_no_exciter_or_pss_is_accepted(tmp_path):
+    _, b = _gas(tmp_path, excitation="none", prime_mover="gas_turbine", pss=False)
+    assert [ln.split("'")[1] for ln in _dyr(b)] == ["GENCLS", "GENSAL", "GGOV1"]
 
 
 def test_a_genset_block_that_does_not_state_its_models_validates_as_before():
@@ -301,6 +321,11 @@ def test_the_statuses_of_the_reference_campus(tmp_path):
     assert t["status"].to_dict() == {"GRID": "modelled", "BESS1": "pending", "PV1": "placeholder",
                                      "GEN1": "placeholder", "DC_LOAD": "placeholder"}
     assert t.at["GEN1", "records"] == "GENSAL DEGOV1 SEXS"
+    text = read(b, "README.md")
+    assert "| GEN1 | genset | GENSAL DEGOV1 SEXS | placeholder |" in text and "| PV1 | pv | - | placeholder |" in text
+    man = __import__("json").loads(read(b, "manifest.json"))
+    assert man["files"] == [f"{b.path.name}.raw", f"{b.path.name}.dyr", "gfm_models.csv", CB.ASSIGNMENT,
+                            "README.md", "manifest.json"]
     assert "parameters by name in gfm_models.csv, record pending" in t.at["BESS1", "note"]
     assert "REGFM_A1: the public specification gives its parameters" in t.at["BESS1", "note"]
 
@@ -385,3 +410,13 @@ def test_the_bundle_checks_the_new_models_at_its_own_version(monkeypatch, tmp_pa
     monkeypatch.setitem(MODEL_PIN, "GGOV1", MODEL_PIN["GGOV1"][:2] + (35,) + MODEL_PIN["GGOV1"][3:])
     with pytest.raises(ContractError, match="GGOV1 is a PSS/E library model from version 35; not in v33"):
         _gas(tmp_path, prime_mover="gas_turbine")
+
+
+def test_a_compensator_is_listed_as_missing(tmp_path):
+    s = spec()
+    s["campus"]["compensation"] = [
+        {"name": "ST1", "bus": "MV2", "kind": "statcom", "q_mvar": {"value": 5.0, "source": "assumed"}}]
+    _, b = bundle(tmp_path, s)
+    t = _table(b)
+    assert (t.at["ST1", "kind"], t.at["ST1", "status"]) == ("compensator", "missing")
+    assert t.at[CB.GRID, "kind"] == "grid"

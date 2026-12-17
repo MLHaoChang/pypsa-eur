@@ -287,8 +287,7 @@ def export_campus_bundle(outdir, campus, rows, hour, ledger=(), *, plant=None, m
     assignment = model_assignment(campus, net, drafted_df, gfm_df, omitted)
     assignment.to_csv(out / ASSIGNMENT, index=False)
     own_ledger = (LEDGER_GAS, *LEDGER[1:]) if records.get("GGOV1") else LEDGER
-    if any(b.get("prime_mover") == "combined_cycle" for u, b in campus.island["units"].items()
-           if u in campus.units.index and campus.units.at[u, "kind"] == "genset"):
+    if any(b.get("prime_mover") == "combined_cycle" for b in campus.island["units"].values()):  # gensets only
         own_ledger = (*own_ledger, LEDGER_CC)
     _readme(out / "README.md", campus, hour, grid_id, records, drafted_df, gfm_df, omitted,
             [*own_ledger, *ledger], assignment)
@@ -317,12 +316,12 @@ def model_assignment(campus, net, drafted, gfm, omitted) -> pd.DataFrame:
     why = dict(omitted)
     rows = []
     for uid, *_ in machine_records(net):
-        kind = campus.units.at[uid, "kind"] if uid in campus.units.index else (
-            "grid" if uid == GRID else "compensator")
-        own = drafted[drafted["unit"] == uid]
         if uid == GRID:
-            rows.append((uid, kind, "GENCLS", "modelled", "infinite bus (H = 0) until the islanding trip"))
-        elif len(own):
+            rows.append((uid, "grid", "GENCLS", "modelled", "infinite bus (H = 0) until the islanding trip"))
+            continue
+        kind = campus.units.at[uid, "kind"] if uid in campus.units.index else "compensator"
+        own = drafted[drafted["unit"] == uid]
+        if len(own):
             unsourced = own[own["source"].map(_placeholder)]["record"].value_counts().sort_index()
             rows.append((uid, kind, " ".join(dict.fromkeys(own["record"])),
                          "placeholder" if len(unsourced) else "modelled",

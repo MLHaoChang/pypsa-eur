@@ -679,7 +679,7 @@ def control_set(model: str) -> dict:
     for k, (v, src) in CONTROL_SETS[model].items():
         if not (isinstance(src, str) and src.strip()):
             raise ContractError(f"{model}.{k}: no source; cite one or mark it {PLACEHOLDER!r}")
-        if not _is_number(v) or not math.isfinite(float(v)):
+        if not _is_number(v):  # a finite int or float, not a bool
             raise ContractError(f"{model}.{k}: {v!r} is not a finite number")
         out[k] = (v, src)
     return out
