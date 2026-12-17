@@ -125,6 +125,11 @@ describe('plainIds (UX audit M5): raw ids inside a template note', () => {
     expect(plainIds('The grid connection is capped at 40 MW.'))
       .toBe('The grid connection is capped at 40 MW.')
   })
+
+  it('the no-outage-drawn sentence names the generic site\'s feeders (DC COH 29b)', () => {
+    expect(plainIds('The simulation drew no hour with critical_feeder and critical_feeder_2 out together, so the upper end of the confidence interval uses their closed-form figure, 0.22 h/yr, which takes each feeder\'s outages as independent.'))
+      .toBe('The simulation drew no hour with Critical feeder and Critical feeder 2 out together, so the upper end of the confidence interval uses their closed-form figure, 0.22 h/yr, which takes each feeder\'s outages as independent.')
+  })
 })
 
 describe('costTileLabel (UX review N3, decision B)', () => {

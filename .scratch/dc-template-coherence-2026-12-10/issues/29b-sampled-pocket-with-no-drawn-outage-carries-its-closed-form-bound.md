@@ -3,7 +3,7 @@
 
 # 29b A sampled pocket whose Monte Carlo draws no outage shows 0, not its closed-form bound
 
-Status: ready-for-agent
+Status: in progress
 Type: enhancement
 Review: GK A (adequacy engine); UX if a visible sentence changes.
 Confidentiality: SAGC-1. Public standards and generic engineering only.
@@ -28,3 +28,11 @@ A critical pocket whose feeders the Monte Carlo samples (`critical_feeders`, `mc
 
 - The three items above, with GK A's review of the engine change.
 - Any new visible sentence has a UX OK.
+
+## Result
+
+- The MC (`mc._PocketRun.count_drawn`, single-area and two-area kernels) counts, per sampled pocket, the (hour, draw) cells drawn with every feeder out while the pocket has load; `mc_adequacy` returns the sum over batches as `pocket_cut_cells_drawn`. It changes no draw and no LOLE (pinned).
+- "No outage was drawn" is that count being 0: the pocket's own figure is then identically 0 with [0, 0]. `critical_feeders.bound_undrawn` adds the pocket's closed form (Π q, independent, over its loaded hours) to the upper end of `lole_ci` only (union, per period), keeps the MC estimate, and gives its rows `method` "sampled; closed-form bound where no outage was drawn", `lole_h` 0 and `lole_ci_h` [0, bound]. A pocket whose cut was drawn keeps `method` "sampled" and the MC's interval.
+- One sentence added to the certification note (UX 53).
+- Template results, default strong-grid pack, 200 draws, before -> after: eh_site CI [0, 0] -> [0, 0.219] h/yr, estimate 0 both; datacenter, h2_hub, microgrid, ipp_hybrid unchanged (no sampled pocket). With the 2 h/yr goal eh_site still passes.
+- Common cause stays beta = 0 as the template ledger states. The EUE interval gets no closed-form addition.

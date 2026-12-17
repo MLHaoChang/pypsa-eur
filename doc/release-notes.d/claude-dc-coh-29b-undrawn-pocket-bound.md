@@ -1,0 +1,1 @@
+* Fix(pypsa-gui): A must-stay-on bus whose feeders the reliability certification samples no longer reads a bare 0 with a [0, 0] interval when no outage of all its feeders was drawn: the interval's upper end carries the feeders' closed-form figure (independent outages) and the result names the method.

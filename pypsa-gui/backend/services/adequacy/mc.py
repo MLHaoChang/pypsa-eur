@@ -1162,6 +1162,18 @@ class _PocketRun:
                                         e_nom, eff_s, eff_d, order)
         return deficit
 
+    def count_drawn(self, sink) -> None:
+        """DC COH 29b: add into ``sink`` (pocket name -> int) the (hour,
+        draw) cells this batch drew with the pocket cut off while it has
+        load. 0 means no outage was drawn: its own figure is identically 0,
+        not a resolved one (``critical_feeders.bound_undrawn``)."""
+        if sink is None:
+            return
+        for k, p in enumerate(self.pockets):
+            on = np.asarray(p.load, dtype=float) > 0.0
+            sink[p.name] = sink.get(p.name, 0) + int(
+                np.count_nonzero(self.cuts[k][on]))
+
     def account(self, short, eue, w_h):
         """``short`` with every pocket's short draws added (the union); adds
         their unserved MWh to ``eue`` in place."""
@@ -1185,10 +1197,13 @@ def _simulate_blocks(inputs: MCInputs, *, draws: int, seed,
                      exclude=frozenset(), extra_firm_mw: float = 0.0,
                      storage_enabled: bool = True,
                      exclude_storage=frozenset(),
-                     initial_soc_frac: float = 1.0) -> dict:
+                     initial_soc_frac: float = 1.0,
+                     pocket_drawn: dict | None = None) -> dict:
     """Per-period per-draw (lole_h, eue_mwh). ``simulate`` sums the blocks;
     ``mc_adequacy`` also needs them split, and computing them twice is the one
-    place the total and the split could drift."""
+    place the total and the split could drift. ``pocket_drawn`` (DC COH
+    29b): a sink the pockets' drawn cut-off cells are added into
+    (``_PocketRun.count_drawn``); None leaves it out."""
     residual = inputs.residual
     weights = inputs.weights
     H = residual.size
@@ -1212,6 +1227,7 @@ def _simulate_blocks(inputs: MCInputs, *, draws: int, seed,
         cap_t, run = _PocketRun.sample(pockets, inputs.units, H, draws, seed,
                                        exclude=exclude, periods=inputs.periods,
                                        **shared)
+        run.count_drawn(pocket_drawn)
 
     all_stores = _active_storage(inputs, storage_enabled, exclude_storage)
     firm = float(extra_firm_mw)
@@ -1361,6 +1377,14 @@ def mc_adequacy(inputs: MCInputs, *, draws: int = 500, seed=0,
     lole_all = np.zeros(0)
     eue_all = np.zeros(0)
 
+    # DC COH 29b: the pockets' drawn cut-off cells, summed over batches;
+    # passed only with pockets, so every other block function is unchanged.
+    # A ``blocks_fn`` takes the sink only when it says so (``counts_pockets``).
+    takes = blocks_fn is None or getattr(blocks_fn, "counts_pockets", False)
+    drawn: dict | None = ({} if takes and getattr(inputs, "pockets", ())
+                          else None)
+    if drawn is not None:
+        sim_kwargs = {**sim_kwargs, "pocket_drawn": drawn}
     while True:
         blocks = simulate_blocks(inputs, draws=size, seed=seq.spawn(1)[0],
                                  **sim_kwargs)
@@ -1448,6 +1472,9 @@ def mc_adequacy(inputs: MCInputs, *, draws: int = 500, seed=0,
         # per-draw array `lole_mean` is the mean of. What `lole_verdict` reads.
         "event_h": event_hours(inputs.weights, n_total, lole_all),
         "warning": MC_WARNING_V1,
+        # DC COH 29b: per pocket, the (hour, draw) cells drawn cut off with
+        # load; 0 is "no outage was drawn" (``critical_feeders``).
+        **({"pocket_cut_cells_drawn": dict(drawn)} if drawn is not None else {}),
         **({"storage_notes": list(inputs.storage_notes)} if inputs.storage_notes else {}),
         **({"fleet_notes": list(inputs.fleet_notes)} if inputs.fleet_notes else {}),
     }
