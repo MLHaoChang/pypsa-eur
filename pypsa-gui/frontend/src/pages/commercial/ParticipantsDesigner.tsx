@@ -18,7 +18,7 @@ import { nk } from '../../utils/queryKeys'
 import {
   addExternal, clearHub, draftNeeds, fillDraft, initialConfig, ownerOf, payeeOf, problemSection,
   removeHubMember, removeKindRule, resolvedPayee, ROLES, setOwner, setPayee, TEMPLATE_GROUPS,
-  TEMPLATE_WORDS, templateWords, update,
+  TEMPLATE_WORDS, templateWords, update, externalWords,
   type Section, type TemplateName,
 } from './designerModel'
 import StreamSplits from './StreamSplits'
@@ -66,8 +66,8 @@ function TemplateDialog({ built, onClose, onUse }: {
             panelClassName="bg-bg rounded-card shadow-2xl w-[520px] max-w-[95vw] p-4 space-y-3">
       <div className="text-[11px] space-y-1">
         <p>Participants: {(cfg.participants ?? []).map(p => `${p.name} (${p.role.replace(/_/g, ' ')})`).join(', ')}</p>
-        <p>Asset owners: {(cfg.asset_owners ?? []).length}; externals:{' '}
-          {(cfg.externals ?? []).join(', ')}</p>
+        <p>Asset owners: {(cfg.asset_owners ?? []).length} · Externals:{' '}
+          {(cfg.externals ?? []).map(externalWords).join(', ')}</p>
         {notes.length > 0 && (
           <ul className="text-muted pl-3 list-disc" data-testid="vf-template-notes">
             {notes.map(n => <li key={n}>{n}</li>)}
@@ -292,8 +292,8 @@ export default function ParticipantsDesigner() {
           <ul className="flex flex-wrap gap-1">
             {(cfg.externals ?? []).map((x, k) => (
               <li key={`${k}:${x}`} className="border border-border rounded px-1">
-                {x}{' '}
-                <button type="button" aria-label={`Remove external ${x}`}
+                {externalWords(x)}{' '}
+                <button type="button" aria-label={`Remove external ${externalWords(x)}`}
                         onClick={() => setCfg(update(cfg, { externals: (cfg.externals ?? []).filter((_, j) => j !== k) }))}>
                   ×</button>
               </li>

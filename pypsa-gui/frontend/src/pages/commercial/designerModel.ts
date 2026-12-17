@@ -11,7 +11,7 @@ export const ROLES: ParticipantRole[] = [
   'tenant', 'landlord', 'hub_member', 'offtaker', 'other',
 ]
 export const TEMPLATES = ['single_owner', 'btm_ppa', 'landlord_tenant', 'dso_developer',
-                          'energy_hub', 'data_centre', 'c_and_i'] as const
+                          'energy_hub', 'data_centre', 'c_and_i', 'ipp'] as const
 export type TemplateName = typeof TEMPLATES[number]
 
 /** The picker's words for each template (the board's party names; no ids). */
@@ -23,14 +23,31 @@ export const TEMPLATE_WORDS: Record<TemplateName, string> = {
   energy_hub: 'Energy hub',
   data_centre: 'Data centre: the site and an IT tenant',
   c_and_i: 'Commercial and industrial: the site and an energy service company',
+  ipp: 'Independent power producer: the site and a corporate offtaker',
 }
 
 /** The picker's groups: ownership structures, then sector templates (K6). */
 export const TEMPLATE_GROUPS: { label: string, templates: TemplateName[] }[] = [
   { label: 'Structure',
     templates: ['single_owner', 'btm_ppa', 'landlord_tenant', 'dso_developer', 'energy_hub'] },
-  { label: 'Sector', templates: ['data_centre', 'c_and_i'] },
+  { label: 'Sector', templates: ['data_centre', 'c_and_i', 'ipp'] },
 ]
+
+/** The default external parties in plain words (`DEFAULT_EXTERNALS`, K6b). */
+export const EXTERNAL_WORDS: Record<string, string> = {
+  retailer: 'retailer',
+  dso: 'DSO',
+  tso: 'TSO',
+  market: 'market',
+  tax_authority: 'tax authority',
+  capex_supplier: 'capex supplier',
+  om_contractor: 'O&M contractor',
+}
+
+/** An external's words; a party the user named reads as typed. */
+export function externalWords(id: string): string {
+  return EXTERNAL_WORDS[id] ?? id
+}
 
 /** A template's words; an id the picker does not know reads as itself. */
 export function templateWords(name: string): string {

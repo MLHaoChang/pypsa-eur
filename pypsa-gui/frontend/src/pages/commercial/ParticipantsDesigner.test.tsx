@@ -106,7 +106,9 @@ describe('ParticipantsDesigner', () => {
       ['Structure', ['Single owner', 'Behind-the-meter PPA', 'Landlord and tenant',
                      'DSO and developer', 'Energy hub']],
       ['Sector', ['Data centre: the site and an IT tenant',
-                  'Commercial and industrial: the site and an energy service company']]])
+                  'Commercial and industrial: the site and an energy service company',
+                  'Independent power producer: the site and a corporate offtaker']]])
+    expect(picker.querySelectorAll('option')).toHaveLength(8)
     expect(picker.textContent).not.toMatch(/_/)
   })
 
@@ -114,7 +116,9 @@ describe('ParticipantsDesigner', () => {
     api.buildTemplate.mockResolvedValue({
       config: { template: 'c_and_i', participants: [
         { id: 'site', name: 'site', role: 'offtaker' },
-        { id: 'esco', name: 'Energy service company', role: 'developer' }] },
+        { id: 'esco', name: 'Energy service company', role: 'developer' }],
+        asset_owners: [{ asset_id: 'pv', component: 'Generator', owner: 'esco' }],
+        externals: ['retailer', 'tax_authority', 'om_contractor', 'Solar BV'] },
       draft_contracts: [
         { type: 'ppa', id: 'ppa_draft', kind: 'as_consumed_btm', price: null, tenor_years: 15,
           seller: 'esco', buyer: 'site', asset_ids: ['pv'] },
@@ -130,6 +134,8 @@ describe('ParticipantsDesigner', () => {
     expect(within(dialog).getByText(
       'Template: Commercial and industrial: the site and an energy service company')).toBeTruthy()
     expect(dialog.textContent).toContain('Energy service company (developer)')
+    expect(within(dialog).getByText(/^Asset owners:/).textContent).toBe(
+      'Asset owners: 1 · Externals: retailer, tax authority, O&M contractor, Solar BV')
     const notes = within(dialog).queryByTestId('vf-template-notes')
     expect(notes).toBeNull()                       // its only notes are the drafts' prices
     expect(dialog.textContent).toContain('PPA')

@@ -86,7 +86,8 @@ def _build(name, n, commercial, **kw):
 
 def test_every_template_of_the_spec_is_registered():
     assert set(T.TEMPLATES) == {"single_owner", "btm_ppa", "landlord_tenant",
-                                "dso_developer", "energy_hub", "data_centre", "c_and_i"}
+                                "dso_developer", "energy_hub", "data_centre", "c_and_i",
+                                "ipp"}
 
 
 def test_a_template_code_change_needs_a_version_bump():
@@ -575,6 +576,131 @@ def test_c_and_i_refuses_to_draft_over_a_ppa_the_site_does_not_buy():
     assert "c_and_i would draft" in str(exc.value)
 
 
+# K6b (K6-PARTIES-1): IPP.
+EXPORT_REF = {"id": "px", "version": 1, "hash": "abcdefabcdefabcd", "source": "test"}
+
+
+def _exporting():
+    """The edge site with an export Link, so it can carry an export price series."""
+    n = build_edge_15min()
+    n.add("Link", "export", bus0="poc", bus1="grid", p_nom=80.0)
+    return n
+
+
+def test_ipp_drafts_a_financial_ppa_to_a_corporate_offtaker_with_no_price():
+    """No MWh paid twice: the draft settles (price − ref) against the site's own
+    export price series, which the site alone is paid (IPP ticket 01, G2)."""
+    commercial = _commercial(export_link="export", export_price_ref=EXPORT_REF)
+    r = _build("ipp", _exporting(), commercial)
+    assert [(p.id, p.name, p.role) for p in r.config.participants] == [
+        ("site", "site", "site_owner"), ("offtaker", "Corporate offtaker", "offtaker")]
+    assert _owners(r) == {"pv": "site", "bess": "site", "import": "site", "poc_site": "site",
+                          "export": "site"}
+    assert r.config.splits == [] and r.config.export_revenue_to == "site_party"
+    assert r.config.externals == list(T._DEFAULT_EXTERNALS)
+    assert r.draft_contracts == [
+        {"type": "ppa", "id": "ppa_draft", "kind": "pay_as_produced", "price": None,
+         "tenor_years": 10, "seller": "site", "buyer": "offtaker", "asset_ids": ["pv"],
+         "settlement": "financial", "reference_price": EXPORT_REF}]
+    assert r.notes == ["draft_needs:ppa_draft:price"]
+    assert commercial.contracts == []
+    with pytest.raises(ValueError):                       # unpriced: cannot be saved
+        CommercialConfig.model_validate({**commercial.model_dump(mode="json"),
+                                         "contracts": r.draft_contracts})
+    saved = _saved(r, commercial).contracts[0]
+    assert saved.settlement == "financial" and saved.suspend_on_negative_price is True
+
+
+def test_ipp_without_an_export_price_drafts_nothing():
+    """GK B (K6b plan) #1: a physical PPA sold off site would be paid again by
+    the export tariff or the bill, so without the series there is no draft."""
+    with pytest.raises(T.TemplateRefused) as exc:
+        T.build("ipp", build_edge_15min(), _commercial())
+    assert exc.value.code == "template_needs_export_price"
+    assert str(exc.value) == (
+        "The site has no export price, and the independent power producer template settles "
+        "the offtaker's PPA against it. Set Export price in Commercial & parties, Markets & "
+        "value streams, then build again.")
+
+
+def test_ipp_takes_the_offtaker_from_the_ppa_the_site_sells():
+    sold = {**PPA, "seller": "site", "buyer": "Acme Steel"}
+    r = _build("ipp", build_edge_15min(), _commercial(contracts=[sold]))
+    assert [(p.id, p.name, p.role) for p in r.config.participants] == [
+        ("site", "site", "site_owner"), ("Acme Steel", "Acme Steel", "offtaker")]
+    assert r.draft_contracts == [] and r.notes == []
+    second = {**sold, "id": "ppa2", "buyer": "Other AG"}
+    r = _build("ipp", build_edge_15min(), _commercial(contracts=[sold, second]))
+    assert r.config.participants[1].id == "Acme Steel"
+    assert r.notes == ["several_sold_ppas_first_used:ppa1,ppa2"]
+    assert "Other AG" in r.config.externals
+    r = _build("ipp", build_edge_15min(), _commercial(contracts=[second, sold]))
+    assert r.config.participants[1].id == "Other AG"      # stored order, first wins
+    assert r.notes == ["several_sold_ppas_first_used:ppa2,ppa1"]
+
+
+def test_ipp_notes_a_sold_physical_ppa_the_export_price_also_pays():
+    """GK B (101): a saved PPA the site sells is taken as saved; settled
+    physically while the site earns the export price, the same MWh is paid
+    twice, which the build says (the preflight's condition), never refuses."""
+    export = {"export_link": "export", "export_price_ref": EXPORT_REF}
+    physical = {**PPA, "seller": "site", "buyer": "Acme Steel"}
+    r = _build("ipp", _exporting(), _commercial(contracts=[physical], **export))
+    assert r.notes == ["sold_ppa_export_double_count:ppa1"] and r.draft_contracts == []
+    financial = {**physical, "settlement": "financial", "reference_price": EXPORT_REF}
+    r = _build("ipp", _exporting(), _commercial(contracts=[financial], **export))
+    assert r.notes == []
+    r = _build("ipp", _exporting(), _commercial(
+        contracts=[{**physical, "changes_dispatch": True}], **export))
+    assert r.notes == []                                  # the LP sees the contract
+    r = _build("ipp", build_edge_15min(), _commercial(contracts=[physical]))
+    assert r.notes == []                                  # no export earnings
+
+
+def test_ipp_notes_a_sold_ppa_s_assets_off_the_site():
+    sold = {**PPA, "seller": "site", "buyer": "Acme Steel", "asset_ids": ["pv", "far_pv"]}
+    r = _build("ipp", build_edge_15min(), _commercial(contracts=[sold]))
+    assert r.notes == ["ppa_assets_not_on_site:ppa1:far_pv"]
+
+
+def test_ipp_notes_an_offtaker_that_is_a_default_external():
+    sold = {**PPA, "seller": "site", "buyer": "retailer"}
+    r = _build("ipp", build_edge_15min(), _commercial(contracts=[sold]))
+    assert r.config.participants[1].id == "retailer"
+    assert "retailer" not in r.config.externals
+    assert r.notes == ["offtaker_is_default_external:retailer"]
+
+
+def test_ipp_offtaker_id_never_collides_with_a_named_party():
+    export = {"export_link": "export", "export_price_ref": EXPORT_REF}
+    r = _build("ipp", _exporting(), _commercial(site_party="Offtaker", **export))
+    assert [p.id for p in r.config.participants] == ["Offtaker", "offtaker_2"]
+    assert r.draft_contracts[0]["buyer"] == "offtaker_2"
+    lease = {**LEASE, "lessor": "offtaker"}
+    r = _build("ipp", _exporting(), _commercial(contracts=[lease], **export))
+    assert [p.id for p in r.config.participants] == ["site", "offtaker_2"]
+    assert "offtaker" in r.config.externals
+
+
+def test_ipp_needs_site_generation():
+    n = build_edge_15min()
+    n.remove("Generator", "pv")
+    with pytest.raises(T.TemplateRefused) as exc:
+        T.build("ipp", n, _commercial())
+    assert exc.value.code == "template_needs_site_generation"
+    assert "; " not in str(exc.value) and "ipp" not in str(exc.value)
+
+
+def test_ipp_refuses_to_resell_generation_a_ppa_the_site_does_not_sell_covers():
+    with pytest.raises(T.TemplateRefused) as exc:
+        T.build("ipp", build_edge_15min(), _commercial(contracts=[PPA]))
+    assert exc.value.code == "template_conflicting_ppa"
+    assert str(exc.value) == (
+        "Another party's PPA already covers the site's generation, so the independent power "
+        "producer template cannot sell it to an offtaker. Remove that PPA, or make the site "
+        "its seller, in Contracts & PPAs, then build again.")
+
+
 def test_an_unknown_template_is_refused():
     with pytest.raises(T.TemplateRefused) as exc:
         T.build("co_op", build_edge_15min(), _commercial())
@@ -637,9 +763,12 @@ def test_an_unsaved_draft_is_a_changed_input():
     assert T.template_status(r.config, n, _saved(r, _commercial())) == []
 
 
-@pytest.mark.parametrize("name", ["data_centre", "c_and_i"])
+@pytest.mark.parametrize("name", ["data_centre", "c_and_i", "ipp"])
 def test_a_sector_template_is_edited_stale_and_outdated_as_the_others(name):
     n, commercial = build_edge_15min(), _commercial()
+    if name == "ipp":                                  # its draft settles on the export price
+        n, commercial = _exporting(), _commercial(export_link="export",
+                                                  export_price_ref=EXPORT_REF)
     r = T.build(name, n, commercial)
     saved = _saved(r, commercial)
     assert T.template_status(r.config, n, saved) == []
@@ -768,6 +897,7 @@ E2E = {   # case: (template, contracts, hub network, solver patch, drafts expect
     "data_centre": ("data_centre", [PPA, LEASE], False, None, 0),
     "c_and_i": ("c_and_i", [PPA, LEASE], False, None, 0),
     "c_and_i_drafted": ("c_and_i", [PPA], False, None, 1),
+    "ipp_drafted": ("ipp", [LEASE], False, None, 1),
 }
 
 
@@ -805,6 +935,47 @@ def test_c_and_i_puts_the_battery_s_value_on_one_party_only(client, install_netw
     assert exports and {ln.payee for ln in exports} == {esco}      # never also the site
     bill = [ln for ln in lines if ln.source == "bill" and ln.value_stream != "energy_export"]
     assert bill and {ln.payer for ln in bill} == {"site"}          # savings: the site's
+
+
+@pytest.mark.live_solve
+def test_ipp_settles_its_financial_ppa_once_against_the_export_price(
+        client, install_network, session_ctx):
+    """GK B (K6b plan) #1: no MWh is paid twice. V1 has an export price series,
+    so the drafted PPA is financial against it, priced at 20 EUR/MWh (FILL).
+    Per snapshot t (weight w_t): the PPA settles (20 − ref_t) × pv_t × w_t
+    between the site (producer) and the offtaker, skipped where ref_t < 0
+    (the clause); the site alone is paid the export price on what it exports.
+    On V1 the sum Σ (ref_t − 20) × pv_t × w_t is 21 373.24 EUR, so the site
+    pays the offtaker on balance (price below the reference)."""
+    import numpy as np
+
+    body, ledger, n = _e2e("ipp_drafted", client, install_network, session_ctx)
+    lines = [ln for p in ledger.periods for ln in ledger.periods[p]]
+    ppa = [ln for ln in lines if ln.contract_id == "ppa_draft"]
+    assert {(ln.value_stream, ln.payer, ln.payee) for ln in ppa} == {
+        ("ppa_settlement", "site", "offtaker")}
+    w = n.snapshot_weightings.objective.to_numpy(float)
+    ref = n.links_t["ic_export_price"]["export"].to_numpy(float)
+    pv = np.clip(n.generators_t.p["pv"].to_numpy(float), 0, None)
+    hand = float((w * pv * np.where(ref >= 0, ref - 20.0, 0.0)).sum())
+    # Float sums in a different order: equal to the cent, not bit for bit.
+    assert sum(ln.amount for ln in ppa) == pytest.approx(hand, abs=0.005)
+    assert hand == pytest.approx(21_373.24, abs=0.005)
+    # The export price is paid once, by the market, to the site: never to the offtaker.
+    exports = [ln for ln in lines if ln.source == "export_price"]
+    assert {(ln.payer, ln.payee) for ln in exports} == {("market", "site")}
+    got = sum(ln.amount for ln in exports)
+    assert got == pytest.approx(float((w * n.links_t.p0["export"].to_numpy(float)
+                                       * ref).sum()), abs=0.005)
+    # The offtaker appears on no other line: no bill, asset or export value.
+    assert {ln.contract_id for ln in lines if "offtaker" in (ln.payer, ln.payee)} == {
+        "ppa_draft"}
+    # Net per party over the PPA alone: site −21 373.24, offtaker +21 373.24.
+    net = {"site": 0.0, "offtaker": 0.0}
+    for ln in ppa:
+        net[ln.payer] -= ln.amount
+        net[ln.payee] += ln.amount
+    assert net == pytest.approx({"site": -21_373.24, "offtaker": 21_373.24}, abs=0.005)
 
 
 def test_every_chat_surface_names_the_registered_templates():
