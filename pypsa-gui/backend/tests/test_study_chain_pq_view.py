@@ -277,3 +277,24 @@ def test_a_write_in_flight_is_network_busy(client, api_project, monkeypatch):
 
 def test_another_org_gets_404(api_project, other_org_client):
     assert other_org_client.get(_url(api_project)).status_code == 404
+
+
+def test_a_cooling_plant_the_digest_cannot_read_is_refused_not_read_as_stale(
+    project, monkeypatch
+):
+    from services.dc_cooling_plant import CoolingPlantUnreadable
+
+    def boom(*a, **k):
+        raise CoolingPlantUnreadable("dc_load.cooling: unreadable", "dc_load.cooling")
+
+    monkeypatch.setattr(H, "inputs_digest", boom)
+    with pytest.raises(CoolingPlantUnreadable):
+        P.build(project, _network(), None)
+
+
+def test_an_unreadable_basis_without_a_problem_still_says_why(project, monkeypatch):
+    monkeypatch.setattr(
+        study_chain, "study_basis", lambda d: {"basis": None, "problem": None}
+    )
+    with pytest.raises(P.BasisUnreadable, match="the study basis cannot be read"):
+        P.build(project, _network(), None)
