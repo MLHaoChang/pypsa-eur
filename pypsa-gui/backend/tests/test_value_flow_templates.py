@@ -40,7 +40,10 @@ LEASE = {"type": "lease", "id": "lease1", "lessor": "Leasing GmbH", "lessee": "s
 # What a user types into a draft's null money fields before saving it.
 FILL = {"ppa": {"price": 20.0}, "lease": {"annual_payment": 50_000.0},
         "dr": {"availability_eur_per_mw_year": 1_000.0, "activation_eur_per_mwh": 100.0,
-               "contracted_mw": 2.0}}
+               "contracted_mw": 2.0},
+        "eaas": {"fee_eur_per_year": 30_000.0}}
+EAAS = {"type": "eaas", "id": "eaas1", "provider": "BatteryCo", "customer": "site",
+        "fee_eur_per_year": 40_000.0, "tenor_years": 12, "asset_ids": ["bess"]}
 
 
 def _commercial(**extra) -> CommercialConfig:
@@ -83,7 +86,7 @@ def _build(name, n, commercial, **kw):
 
 def test_every_template_of_the_spec_is_registered():
     assert set(T.TEMPLATES) == {"single_owner", "btm_ppa", "landlord_tenant",
-                                "dso_developer", "energy_hub"}
+                                "dso_developer", "energy_hub", "data_centre", "c_and_i"}
 
 
 def test_a_template_code_change_needs_a_version_bump():
@@ -136,7 +139,7 @@ def test_a_stale_poc_is_noted_not_silent():
 
 
 @pytest.mark.parametrize("name", ["single_owner", "btm_ppa", "landlord_tenant",
-                                  "dso_developer"])
+                                  "dso_developer", "data_centre", "c_and_i"])
 def test_every_template_lists_the_v1_contract_parties_as_externals(name):
     """Review #1: a config with contracts (V1: a PPA and a lease) passes the
     value-flows route — each party is a participant or an external, never both."""
@@ -321,6 +324,257 @@ def test_energy_hub_needs_a_group_contract():
     assert exc.value.code == "template_needs_group_contract"
 
 
+# ── sector templates (site-commercial-ux 04, K6a; owner decision K6-PARTIES-1) ──
+
+
+def _owners(r) -> dict[str, str]:
+    return {o.asset_id: o.owner for o in r.config.asset_owners}
+
+
+def test_data_centre_operator_owns_the_assets_and_the_it_tenant_pays_the_bill():
+    commercial = _commercial()
+    r = _build("data_centre", build_edge_15min(), commercial)
+    assert [(p.id, p.name, p.role) for p in r.config.participants] == [
+        ("site", "site", "site_owner"), ("it_tenant", "IT tenant", "tenant")]
+    assert _owners(r) == {"pv": "site", "bess": "site", "import": "site", "poc_site": "site"}
+    assert [(s.stream, s.shares) for s in r.config.splits] == [("bill", {"it_tenant": 1.0})]
+    assert r.config.export_revenue_to == "site_party"
+    assert r.config.connection_fee_payee is None
+    assert r.draft_contracts == [] and commercial.contracts == []
+    assert r.notes == ["it_tenant_pays_bill_pass_through"]
+
+
+def test_data_centre_tenant_id_never_collides_with_the_site_party():
+    r = _build("data_centre", build_edge_15min(), _commercial(site_party="IT_Tenant"))
+    assert [p.id for p in r.config.participants] == ["IT_Tenant", "it_tenant_2"]
+    assert r.config.splits[0].shares == {"it_tenant_2": 1.0}
+
+
+def test_data_centre_without_site_assets_says_so():
+    r = T.build("data_centre", build_edge_15min(), _commercial(poc_link="nope"))
+    assert r.config.asset_owners == [] and "no_site_side_assets" in r.notes
+
+
+def test_a_rebuild_keeps_the_data_centre_split_unless_a_stored_one_names_its_stream():
+    """K4 + K6a: a stored board split wins on its stream; the template's own
+    pass-through split stays on every other stream."""
+    built = T.build("data_centre", build_edge_15min(), _commercial()).config
+    split = lambda stream, shares: {"stream": stream, "shares": shares}    # noqa: E731
+    parts = [p.model_dump() for p in built.participants]
+    stored = {"participants": parts, "splits": [split("bill", {"site": 0.5, "it_tenant": 0.5}),
+                                                split("connection", {"it_tenant": 1.0})]}
+    out, notes = P.carry_splits(built, stored)
+    assert [(x.stream, x.shares) for x in out.splits] == [
+        ("bill", {"site": 0.5, "it_tenant": 0.5}), ("connection", {"it_tenant": 1.0})]
+    assert notes == []                                # the stored split won: nothing added
+    only_conn = {"participants": parts, "splits": [split("connection", {"it_tenant": 1.0})]}
+    out, notes = P.carry_splits(built, only_conn)    # another stream is left as stored
+    assert [(x.stream, x.shares) for x in out.splits] == [
+        ("connection", {"it_tenant": 1.0}), ("bill", {"it_tenant": 1.0})]
+    assert notes == ["split_from_template:bill"]
+    gone = {"participants": parts, "splits": [split("bill", {"site": 0.5, "ghost": 0.5})]}
+    out, notes = P.carry_splits(built, gone)
+    assert [(x.stream, x.shares) for x in out.splits] == [("bill", {"it_tenant": 1.0})]
+    assert notes == ["split_dropped:bill", "split_from_template:bill"]
+    for nothing in (None, {"participants": parts}, "not a config"):
+        out, notes = P.carry_splits(built, nothing)
+        assert out.splits == built.splits and notes == ["split_from_template:bill"]
+
+
+def test_reapplying_the_data_centre_over_a_deleted_split_brings_it_back_and_says_so(
+        site, client):
+    """GK B (K6a plan): the board deleted the pass-through split; a rebuild
+    adds it back, never silently."""
+    r = client.post("/api/simulation/value_flows/template", json={"template": "data_centre"})
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["config"]["splits"] == [{"stream": "bill", "shares": {"it_tenant": 1.0}}]
+    assert "split_from_template:bill" in body["notes"]
+    deleted = {**body["config"], "splits": []}
+    tag = client.get("/api/simulation/commercial/value_flows").json()["digest"]
+    r = client.put("/api/simulation/commercial/value_flows", json={"value_flows": deleted},
+                   headers={"If-Match": tag})
+    assert r.status_code == 200, r.text
+    again = client.post("/api/simulation/value_flows/template",
+                        json={"template": "data_centre"}).json()
+    assert again["config"]["splits"] == [{"stream": "bill", "shares": {"it_tenant": 1.0}}]
+    assert "split_from_template:bill" in again["notes"]
+
+
+def test_the_older_templates_build_byte_for_byte_as_on_master():
+    """K6a: factoring btm_ppa's PPA logic out and leaving splits out of the
+    digest change no older template's output (config, digests, drafts,
+    notes, refusals). The fixture was dumped by master `bcb4231c` over this grid."""
+    btm = {**PPA, "kind": "as_consumed_btm", "seller": "SunCo"}
+    dr = {"type": "dr", "id": "dr1", "availability_eur_per_mw_year": 1000.0,
+          "activation_eur_per_mwh": 100.0, "contracted_mw": 2.0, "load_ids": ["site_load"],
+          "counterparty": "Netz AG"}
+    hub = {"group_contract": "hub", "group_members": ["import", "import2"],
+           "group_cap_mw": 60.0}
+    sets = {"none": [], "ppa": [PPA], "btm": [btm], "lease": [LEASE], "ppa_lease": [PPA, LEASE],
+            "dr": [dr], "other_buyer": [{**PPA, "buyer": "Other AG"}]}
+    got = {}
+    for name in ["single_owner", "btm_ppa", "landlord_tenant", "dso_developer", "energy_hub"]:
+        for key, contracts in sets.items():
+            for on_hub in (False, True):
+                n = _hub_network() if on_hub else build_edge_15min()
+                commercial = _commercial(contracts=contracts, **(hub if on_hub else {}))
+                try:
+                    r = T.build(name, n, commercial, dsr_buses=("site",))
+                    out = {"config": r.config.model_dump(mode="json"),
+                           "drafts": r.draft_contracts, "notes": r.notes}
+                except T.TemplateRefused as exc:
+                    out = {"refused": exc.code}
+                got[f"{name}/{key}/{'hub' if on_hub else 'edge'}"] = out
+    golden = json.loads((FIXTURE.parent / "value_flow_templates_k6a_golden.json").read_text())
+    assert json.loads(json.dumps(got)) == golden
+
+
+def test_a_board_split_edit_on_the_data_centre_is_not_a_template_edit():
+    n, commercial = build_edge_15min(), _commercial()
+    built = T.build("data_centre", n, commercial).config
+    for splits in ([], [{"stream": "bill", "shares": {"site": 0.2, "it_tenant": 0.8}}]):
+        vf = built.model_copy(update={"splits": splits})
+        assert T.template_status(P.template_view(vf), n, commercial) == []
+        assert T.template_status(vf, n, commercial) == []
+
+
+def test_c_and_i_drafts_an_esco_ppa_and_battery_service_with_no_price():
+    commercial = _commercial()
+    r = _build("c_and_i", build_edge_15min(), commercial)
+    assert [(p.id, p.name, p.role) for p in r.config.participants] == [
+        ("site", "site", "offtaker"), ("esco", "Energy service company", "developer")]
+    assert _owners(r) == {"pv": "esco", "bess": "esco", "import": "site", "poc_site": "site"}
+    assert r.config.export_revenue_to == "asset_owner"
+    assert r.draft_contracts == [
+        {"type": "ppa", "id": "ppa_draft", "kind": "as_consumed_btm", "price": None,
+         "tenor_years": 15, "seller": "esco", "buyer": "site", "asset_ids": ["pv"]},
+        {"type": "eaas", "id": "eaas_draft", "provider": "esco", "customer": "site",
+         "fee_eur_per_year": None, "tenor_years": 15, "asset_ids": ["bess"]}]
+    assert r.notes == ["draft_needs:ppa_draft:price", "draft_needs:eaas_draft:fee_eur_per_year"]
+    assert commercial.contracts == []
+    raw = commercial.model_dump(mode="json")
+    for draft in r.draft_contracts:                       # unpriced: cannot be saved
+        with pytest.raises(ValueError):
+            CommercialConfig.model_validate({**raw, "contracts": [draft]})
+
+
+def test_c_and_i_esco_id_never_collides_with_the_site_party():
+    r = _build("c_and_i", build_edge_15min(), _commercial(site_party="ESCO"))
+    assert [(p.id, p.name) for p in r.config.participants] == [
+        ("ESCO", "ESCO"), ("esco_2", "Energy service company")]
+    assert {d["type"]: d.get("seller") or d.get("provider") for d in r.draft_contracts} == {
+        "ppa": "esco_2", "eaas": "esco_2"}
+
+
+def test_c_and_i_takes_the_esco_from_the_site_s_btm_ppa():
+    ppa = {**PPA, "kind": "as_consumed_btm", "seller": "SunCo"}
+    r = _build("c_and_i", build_edge_15min(), _commercial(contracts=[ppa]))
+    assert [(p.id, p.name) for p in r.config.participants] == [("site", "site"),
+                                                               ("SunCo", "SunCo")]
+    assert _owners(r)["pv"] == "SunCo" and _owners(r)["bess"] == "SunCo"
+    (draft,) = r.draft_contracts
+    assert draft["type"] == "eaas" and draft["provider"] == "SunCo"
+    assert r.notes == ["draft_needs:eaas_draft:fee_eur_per_year"]
+
+
+def test_c_and_i_takes_the_esco_from_the_site_s_battery_service():
+    r = _build("c_and_i", build_edge_15min(), _commercial(contracts=[EAAS]))
+    assert [p.id for p in r.config.participants] == ["site", "BatteryCo"]
+    assert _owners(r)["bess"] == "BatteryCo" and _owners(r)["pv"] == "BatteryCo"
+    (draft,) = r.draft_contracts
+    assert draft["type"] == "ppa" and draft["seller"] == "BatteryCo"
+    assert r.notes == ["draft_needs:ppa_draft:price"]
+
+
+def test_c_and_i_never_takes_a_battery_another_party_serves():
+    ppa = {**PPA, "kind": "as_consumed_btm", "seller": "SunCo"}
+    r = _build("c_and_i", build_edge_15min(), _commercial(contracts=[ppa, EAAS]))
+    assert _owners(r)["pv"] == "SunCo" and _owners(r)["bess"] == "site"
+    assert r.draft_contracts == []
+    assert r.notes == ["eaas_of_another_party_site_keeps:eaas1:BatteryCo"]
+    assert "BatteryCo" in r.config.externals
+
+
+def test_c_and_i_never_drafts_over_a_battery_the_site_leases():
+    r = _build("c_and_i", build_edge_15min(), _commercial(contracts=[LEASE]))
+    assert _owners(r)["bess"] == "site" and _owners(r)["pv"] == "esco"
+    assert [d["type"] for d in r.draft_contracts] == ["ppa"]
+    assert "lease_of_another_party_site_keeps:lease1:Leasing GmbH" in r.notes
+
+
+def test_c_and_i_never_drafts_a_generator_another_party_leases_or_serves():
+    """Spec review (K6a): a lease or another party's EaaS may name a
+    generator; the ESCO's PPA draft leaves it with the site."""
+    n = build_edge_15min()
+    n.add("Generator", "chp", bus="site", carrier="solar", p_nom=2.0)
+    n.add("Generator", "wind", bus="site", carrier="solar", p_nom=2.0)
+    lease = {**LEASE, "asset_ids": ["chp"]}
+    served = {**EAAS, "asset_ids": ["wind"]}
+    r = _build("c_and_i", n, _commercial(contracts=[lease, served]))
+    esco = r.config.participants[1].id
+    assert esco == "BatteryCo"                       # the site's battery-service provider
+    r = _build("c_and_i", n, _commercial(contracts=[lease]))
+    (ppa, eaas) = r.draft_contracts
+    assert ppa["asset_ids"] == ["pv", "wind"] and eaas["asset_ids"] == ["bess"]
+    assert _owners(r)["chp"] == "site" and _owners(r)["wind"] == "esco"
+    other = {**served, "provider": "WindCo"}
+    ppa_sun = {**PPA, "kind": "as_consumed_btm", "seller": "SunCo", "asset_ids": ["pv"]}
+    r = _build("c_and_i", n, _commercial(contracts=[ppa_sun, lease, other]))
+    assert _owners(r) == {"pv": "SunCo", "bess": "SunCo", "chp": "site", "wind": "site",
+                          "import": "site", "poc_site": "site"}
+    assert [d["asset_ids"] for d in r.draft_contracts] == [["bess"]]
+
+
+def test_a_new_party_id_never_takes_a_name_a_contract_already_uses():
+    """GK B (K6a plan) #7: a lessor called "esco" stays the lessor; the ESCO
+    is esco_2, and its battery draft leaves the leased battery alone."""
+    lease = {**LEASE, "lessor": "esco"}
+    r = _build("c_and_i", build_edge_15min(), _commercial(contracts=[lease]))
+    assert [p.id for p in r.config.participants] == ["site", "esco_2"]
+    assert _owners(r)["bess"] == "site"
+    assert [d["type"] for d in r.draft_contracts] == ["ppa"]
+    assert r.draft_contracts[0]["seller"] == "esco_2"
+    tenant_lease = {**LEASE, "lessor": "IT_tenant"}
+    r = _build("data_centre", build_edge_15min(), _commercial(contracts=[tenant_lease]))
+    assert [p.id for p in r.config.participants] == ["site", "it_tenant_2"]
+
+
+def test_c_and_i_leaves_a_store_with_the_site():
+    n = build_edge_15min()
+    n.add("Bus", "heat", carrier="AC")
+    n.add("Link", "boiler", bus0="site", bus1="heat", p_nom=1.0)
+    n.add("Store", "tank", bus="heat", e_nom=5.0)
+    r = _build("c_and_i", n, _commercial())
+    assert _owners(r)["tank"] == "site"
+    assert [d["asset_ids"] for d in r.draft_contracts if d["type"] == "eaas"] == [["bess"]]
+    assert "site_keeps_stores_eaas_cannot_name:tank" in r.notes
+
+
+def test_c_and_i_needs_site_generation_or_a_battery():
+    n = build_edge_15min()
+    n.remove("Generator", "pv")
+    n.remove("StorageUnit", "bess")
+    with pytest.raises(T.TemplateRefused) as exc:
+        T.build("c_and_i", n, _commercial())
+    assert exc.value.code == "template_needs_site_generation_or_storage"
+
+
+def test_c_and_i_with_only_a_battery_drafts_no_ppa():
+    n = build_edge_15min()
+    n.remove("Generator", "pv")
+    r = _build("c_and_i", n, _commercial())
+    assert [d["type"] for d in r.draft_contracts] == ["eaas"]
+
+
+def test_c_and_i_refuses_to_draft_over_a_ppa_the_site_does_not_buy():
+    ppa = {**PPA, "buyer": "Other AG"}
+    with pytest.raises(T.TemplateRefused) as exc:
+        T.build("c_and_i", build_edge_15min(), _commercial(contracts=[ppa]))
+    assert exc.value.code == "template_conflicting_ppa"
+    assert "c_and_i would draft" in str(exc.value)
+
+
 def test_an_unknown_template_is_refused():
     with pytest.raises(T.TemplateRefused) as exc:
         T.build("co_op", build_edge_15min(), _commercial())
@@ -381,6 +635,20 @@ def test_an_unsaved_draft_is_a_changed_input():
     r = T.build("btm_ppa", n, _commercial())
     assert T.template_status(r.config, n, _commercial()) == ["template_stale"]
     assert T.template_status(r.config, n, _saved(r, _commercial())) == []
+
+
+@pytest.mark.parametrize("name", ["data_centre", "c_and_i"])
+def test_a_sector_template_is_edited_stale_and_outdated_as_the_others(name):
+    n, commercial = build_edge_15min(), _commercial()
+    r = T.build(name, n, commercial)
+    saved = _saved(r, commercial)
+    assert T.template_status(r.config, n, saved) == []
+    edited = r.config.model_copy(update={"connection_fee_payee": "tso"})
+    assert T.template_status(edited, n, saved) == ["template_edited"]
+    n.add("Generator", "pv_new", bus="site", carrier="solar", p_nom=1.0)
+    assert T.template_status(r.config, n, saved) == ["template_stale"]
+    old = r.config.model_copy(update={"template_version": f"{name}@0"})
+    assert "template_outdated" in T.template_status(old, n, saved)
 
 
 def test_a_config_built_by_an_older_builder_is_outdated():
@@ -497,6 +765,9 @@ E2E = {   # case: (template, contracts, hub network, solver patch, drafts expect
     "landlord_tenant_drafted": ("landlord_tenant", [PPA], False, None, 1),
     "dso_developer": ("dso_developer", [PPA, LEASE], False, _DSR, 1),
     "energy_hub": ("energy_hub", [PPA, LEASE], True, None, 0),
+    "data_centre": ("data_centre", [PPA, LEASE], False, None, 0),
+    "c_and_i": ("c_and_i", [PPA, LEASE], False, None, 0),
+    "c_and_i_drafted": ("c_and_i", [PPA], False, None, 1),
 }
 
 
@@ -507,6 +778,86 @@ def test_a_template_saved_through_the_routes_solves_and_closes_the_ledger(
     """POST template → price and save the drafts → PUT value_flows (If-Match)
     → solve on the session → the ledger closes (conservation ok) and the
     stored config reads as neither edited nor stale."""
+    _e2e(case, client, install_network, session_ctx)
+
+
+@pytest.mark.live_solve
+def test_c_and_i_puts_the_battery_s_value_on_one_party_only(client, install_network,
+                                                           session_ctx):
+    """GK B (K6a plan) #4: the ESCO owns the battery and sells it as a
+    service. V1, 672 quarter-hours = 168 h of 2030 (8760 h); the drafted EaaS
+    is priced at 30 000 EUR/yr. The site pays the fee and keeps the bill (the
+    battery's savings); the ESCO pays the battery's capex and O&M and, as owner
+    under `export_revenue_to="asset_owner"`, is paid its export. No battery
+    value reaches both, or neither."""
+    body, ledger, n = _e2e("c_and_i_drafted", client, install_network, session_ctx)
+    esco = "Solar BV"                                # the seller of V1's PPA
+    assert float(n.snapshot_weightings.generators.sum()) == 168.0
+    lines = [ln for p in ledger.periods for ln in ledger.periods[p]]
+    fees = [ln for ln in lines if ln.value_stream == "eaas_fee"]
+    assert [(ln.payer, ln.payee, ln.contract_id) for ln in fees] == [
+        ("site", esco, "eaas_draft")]
+    assert sum(ln.amount for ln in fees) == pytest.approx(30_000.0 * 168 / 8760)  # 575.34
+    battery = [ln for ln in lines if ln.asset == "bess"]
+    assert battery and {ln.payer for ln in battery} == {esco}     # capex, O&M: the owner
+    assert {ln.value_stream for ln in battery} <= {"capex", "fom", "vom"}
+    exports = [ln for ln in lines if ln.value_stream == "energy_export"]
+    assert exports and {ln.payee for ln in exports} == {esco}      # never also the site
+    bill = [ln for ln in lines if ln.source == "bill" and ln.value_stream != "energy_export"]
+    assert bill and {ln.payer for ln in bill} == {"site"}          # savings: the site's
+
+
+def test_every_chat_surface_names_the_registered_templates():
+    """GK B (99) ruling 7: a new template is offered wherever chat lists them."""
+    import typing
+
+    from harness.catalogue import TOOLS
+
+    names = list(T.TEMPLATES)
+    tool = next(t for t in TOOLS if t["name"] == "define_participants")
+    assert tool["input_schema"]["properties"]["template"]["enum"] == names
+    assert "`template` (" + ", ".join(names) + " —" in tool["description"]
+    literal = typing.get_args(ValueFlowConfig.model_fields["template"].annotation)
+    assert list(literal) == [*names, "custom"]
+
+
+def test_the_party_designer_words_every_registered_template():
+    """UX (K6a plan) #3: every template the backend builds has board words in
+    the picker's map and one picker group, so the id never shows."""
+    import re
+
+    src = (Path(__file__).resolve().parents[2] / "frontend" / "src" / "pages" / "commercial"
+           / "designerModel.ts").read_text()
+    words = src.split("TEMPLATE_WORDS: Record<TemplateName, string> = {", 1)[1].split("}", 1)[0]
+    worded = dict(re.findall(r"^\s*(\w+): '([^']+)',$", words, re.M))
+    assert list(worded) == list(T.TEMPLATES)
+    assert not any("_" in w for w in worded.values())
+    listed = re.search(r"export const TEMPLATES = \[([^\]]*)\]", src).group(1)
+    assert re.findall(r"'(\w+)'", listed) == list(T.TEMPLATES)
+
+
+def test_the_party_designer_words_every_template_note():
+    """UX review-ux (bh): every note code a builder (or the split carry-over)
+    emits has a sentence in the designer's word map, keyed by the full code."""
+    import re
+
+    root = Path(__file__).resolve().parents[1]
+    codes = set()
+    for src in (root / "services" / "commercial" / "value_flow_templates.py",
+                root / "services" / "commercial" / "participants.py"):
+        text = src.read_text()
+        if src.name == "participants.py":
+            text = text.split("def carry_splits", 1)[1].split("\ndef ", 1)[0]
+        codes |= set(re.findall(r'notes(?: \+=|\.append\()\s*\[?\s*f?"([a-z_]+)[:"]', text))
+        codes |= set(re.findall(r'notes(?:: list\[str\])? = \[f?"([a-z_]+)[:"]', text))
+    words = (root.parent / "frontend" / "src" / "pages" / "commercial"
+             / "templateNotes.ts").read_text()
+    worded = set(re.findall(r"^  (\w+): (?:\(\)|a) =>", words, re.M)) | {"draft_needs"}
+    assert len(codes) >= 18, sorted(codes)
+    assert codes <= worded, sorted(codes - worded)
+
+
+def _e2e(case, client, install_network, session_ctx):
     import routers.results as R
     import routers.simulation as sim_router
     from services.results.value_flows import value_flow_ledger
@@ -565,6 +916,7 @@ def test_a_template_saved_through_the_routes_solves_and_closes_the_ledger(
         drafted = {ln.contract_id for p in ledger.periods for ln in ledger.periods[p]
                    if ln.contract_id}
         assert body["draft_contracts"][0]["id"] in drafted
+    return body, ledger, ctx.network
 
 
 def test_a_product_slack_is_never_an_owned_asset():

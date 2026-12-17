@@ -1,0 +1,4593 @@
+{
+ "btm_ppa/btm/edge": {
+  "config": {
+   "allocation": null,
+   "asset_owners": [
+    {
+     "asset_id": "pv",
+     "component": "Generator",
+     "owner": "SunCo"
+    },
+    {
+     "asset_id": "bess",
+     "component": "StorageUnit",
+     "owner": "site"
+    },
+    {
+     "asset_id": "import",
+     "component": "Link",
+     "owner": "site"
+    },
+    {
+     "asset_id": "poc_site",
+     "component": "Link",
+     "owner": "site"
+    }
+   ],
+   "built_digest": "3d3e04819974db50",
+   "built_inputs_digest": "4fd037c2f935b9e4",
+   "connection_fee_payee": null,
+   "export_revenue_to": "asset_owner",
+   "externals": [
+    "retailer",
+    "dso",
+    "tso",
+    "market",
+    "tax_authority",
+    "capex_supplier",
+    "om_contractor"
+   ],
+   "hub_members": [],
+   "participants": [
+    {
+     "currency": "EUR",
+     "id": "site",
+     "name": "site",
+     "role": "offtaker"
+    },
+    {
+     "currency": "EUR",
+     "id": "SunCo",
+     "name": "SunCo",
+     "role": "developer"
+    }
+   ],
+   "tariff_payees": [],
+   "template": "btm_ppa",
+   "template_version": "btm_ppa@5"
+  },
+  "drafts": [],
+  "notes": [
+   "site_keeps_assets_developer_needs_eaas_or_lease:bess"
+  ]
+ },
+ "btm_ppa/btm/hub": {
+  "config": {
+   "allocation": null,
+   "asset_owners": [
+    {
+     "asset_id": "pv",
+     "component": "Generator",
+     "owner": "SunCo"
+    },
+    {
+     "asset_id": "pv2",
+     "component": "Generator",
+     "owner": "site"
+    },
+    {
+     "asset_id": "bess",
+     "component": "StorageUnit",
+     "owner": "site"
+    },
+    {
+     "asset_id": "import",
+     "component": "Link",
+     "owner": "site"
+    },
+    {
+     "asset_id": "poc_site",
+     "component": "Link",
+     "owner": "site"
+    },
+    {
+     "asset_id": "import2",
+     "component": "Link",
+     "owner": "site"
+    }
+   ],
+   "built_digest": "6374791a7b61f09a",
+   "built_inputs_digest": "315e21b248612cfd",
+   "connection_fee_payee": null,
+   "export_revenue_to": "asset_owner",
+   "externals": [
+    "retailer",
+    "dso",
+    "tso",
+    "market",
+    "tax_authority",
+    "capex_supplier",
+    "om_contractor"
+   ],
+   "hub_members": [],
+   "participants": [
+    {
+     "currency": "EUR",
+     "id": "site",
+     "name": "site",
+     "role": "offtaker"
+    },
+    {
+     "currency": "EUR",
+     "id": "SunCo",
+     "name": "SunCo",
+     "role": "developer"
+    }
+   ],
+   "tariff_payees": [],
+   "template": "btm_ppa",
+   "template_version": "btm_ppa@5"
+  },
+  "drafts": [],
+  "notes": [
+   "site_keeps_assets_developer_needs_eaas_or_lease:bess"
+  ]
+ },
+ "btm_ppa/dr/edge": {
+  "config": {
+   "allocation": null,
+   "asset_owners": [
+    {
+     "asset_id": "pv",
+     "component": "Generator",
+     "owner": "developer"
+    },
+    {
+     "asset_id": "bess",
+     "component": "StorageUnit",
+     "owner": "site"
+    },
+    {
+     "asset_id": "import",
+     "component": "Link",
+     "owner": "site"
+    },
+    {
+     "asset_id": "poc_site",
+     "component": "Link",
+     "owner": "site"
+    }
+   ],
+   "built_digest": "1b33ca95b63fdd65",
+   "built_inputs_digest": "f12f339f854a1d79",
+   "connection_fee_payee": null,
+   "export_revenue_to": "asset_owner",
+   "externals": [
+    "retailer",
+    "dso",
+    "tso",
+    "market",
+    "tax_authority",
+    "capex_supplier",
+    "om_contractor",
+    "Netz AG"
+   ],
+   "hub_members": [],
+   "participants": [
+    {
+     "currency": "EUR",
+     "id": "site",
+     "name": "site",
+     "role": "offtaker"
+    },
+    {
+     "currency": "EUR",
+     "id": "developer",
+     "name": "developer",
+     "role": "developer"
+    }
+   ],
+   "tariff_payees": [],
+   "template": "btm_ppa",
+   "template_version": "btm_ppa@5"
+  },
+  "drafts": [
+   {
+    "asset_ids": [
+     "pv"
+    ],
+    "buyer": "site",
+    "id": "ppa_draft",
+    "kind": "as_consumed_btm",
+    "price": null,
+    "seller": "developer",
+    "tenor_years": 15,
+    "type": "ppa"
+   }
+  ],
+  "notes": [
+   "draft_needs:ppa_draft:price",
+   "site_keeps_assets_developer_needs_eaas_or_lease:bess"
+  ]
+ },
+ "btm_ppa/dr/hub": {
+  "config": {
+   "allocation": null,
+   "asset_owners": [
+    {
+     "asset_id": "pv",
+     "component": "Generator",
+     "owner": "developer"
+    },
+    {
+     "asset_id": "pv2",
+     "component": "Generator",
+     "owner": "developer"
+    },
+    {
+     "asset_id": "bess",
+     "component": "StorageUnit",
+     "owner": "site"
+    },
+    {
+     "asset_id": "import",
+     "component": "Link",
+     "owner": "site"
+    },
+    {
+     "asset_id": "poc_site",
+     "component": "Link",
+     "owner": "site"
+    },
+    {
+     "asset_id": "import2",
+     "component": "Link",
+     "owner": "site"
+    }
+   ],
+   "built_digest": "213a97f1b1ee3f17",
+   "built_inputs_digest": "fb185438f4d7f43b",
+   "connection_fee_payee": null,
+   "export_revenue_to": "asset_owner",
+   "externals": [
+    "retailer",
+    "dso",
+    "tso",
+    "market",
+    "tax_authority",
+    "capex_supplier",
+    "om_contractor",
+    "Netz AG"
+   ],
+   "hub_members": [],
+   "participants": [
+    {
+     "currency": "EUR",
+     "id": "site",
+     "name": "site",
+     "role": "offtaker"
+    },
+    {
+     "currency": "EUR",
+     "id": "developer",
+     "name": "developer",
+     "role": "developer"
+    }
+   ],
+   "tariff_payees": [],
+   "template": "btm_ppa",
+   "template_version": "btm_ppa@5"
+  },
+  "drafts": [
+   {
+    "asset_ids": [
+     "pv",
+     "pv2"
+    ],
+    "buyer": "site",
+    "id": "ppa_draft",
+    "kind": "as_consumed_btm",
+    "price": null,
+    "seller": "developer",
+    "tenor_years": 15,
+    "type": "ppa"
+   }
+  ],
+  "notes": [
+   "draft_needs:ppa_draft:price",
+   "site_keeps_assets_developer_needs_eaas_or_lease:bess"
+  ]
+ },
+ "btm_ppa/lease/edge": {
+  "config": {
+   "allocation": null,
+   "asset_owners": [
+    {
+     "asset_id": "pv",
+     "component": "Generator",
+     "owner": "developer"
+    },
+    {
+     "asset_id": "bess",
+     "component": "StorageUnit",
+     "owner": "site"
+    },
+    {
+     "asset_id": "import",
+     "component": "Link",
+     "owner": "site"
+    },
+    {
+     "asset_id": "poc_site",
+     "component": "Link",
+     "owner": "site"
+    }
+   ],
+   "built_digest": "8c7c07c6d72c055a",
+   "built_inputs_digest": "f576cacb8470bb07",
+   "connection_fee_payee": null,
+   "export_revenue_to": "asset_owner",
+   "externals": [
+    "retailer",
+    "dso",
+    "tso",
+    "market",
+    "tax_authority",
+    "capex_supplier",
+    "om_contractor",
+    "Leasing GmbH"
+   ],
+   "hub_members": [],
+   "participants": [
+    {
+     "currency": "EUR",
+     "id": "site",
+     "name": "site",
+     "role": "offtaker"
+    },
+    {
+     "currency": "EUR",
+     "id": "developer",
+     "name": "developer",
+     "role": "developer"
+    }
+   ],
+   "tariff_payees": [],
+   "template": "btm_ppa",
+   "template_version": "btm_ppa@5"
+  },
+  "drafts": [
+   {
+    "asset_ids": [
+     "pv"
+    ],
+    "buyer": "site",
+    "id": "ppa_draft",
+    "kind": "as_consumed_btm",
+    "price": null,
+    "seller": "developer",
+    "tenor_years": 15,
+    "type": "ppa"
+   }
+  ],
+  "notes": [
+   "draft_needs:ppa_draft:price",
+   "site_keeps_assets_developer_needs_eaas_or_lease:bess"
+  ]
+ },
+ "btm_ppa/lease/hub": {
+  "config": {
+   "allocation": null,
+   "asset_owners": [
+    {
+     "asset_id": "pv",
+     "component": "Generator",
+     "owner": "developer"
+    },
+    {
+     "asset_id": "pv2",
+     "component": "Generator",
+     "owner": "developer"
+    },
+    {
+     "asset_id": "bess",
+     "component": "StorageUnit",
+     "owner": "site"
+    },
+    {
+     "asset_id": "import",
+     "component": "Link",
+     "owner": "site"
+    },
+    {
+     "asset_id": "poc_site",
+     "component": "Link",
+     "owner": "site"
+    },
+    {
+     "asset_id": "import2",
+     "component": "Link",
+     "owner": "site"
+    }
+   ],
+   "built_digest": "44e3aaf15d302678",
+   "built_inputs_digest": "2c86fd6c30d3eb2c",
+   "connection_fee_payee": null,
+   "export_revenue_to": "asset_owner",
+   "externals": [
+    "retailer",
+    "dso",
+    "tso",
+    "market",
+    "tax_authority",
+    "capex_supplier",
+    "om_contractor",
+    "Leasing GmbH"
+   ],
+   "hub_members": [],
+   "participants": [
+    {
+     "currency": "EUR",
+     "id": "site",
+     "name": "site",
+     "role": "offtaker"
+    },
+    {
+     "currency": "EUR",
+     "id": "developer",
+     "name": "developer",
+     "role": "developer"
+    }
+   ],
+   "tariff_payees": [],
+   "template": "btm_ppa",
+   "template_version": "btm_ppa@5"
+  },
+  "drafts": [
+   {
+    "asset_ids": [
+     "pv",
+     "pv2"
+    ],
+    "buyer": "site",
+    "id": "ppa_draft",
+    "kind": "as_consumed_btm",
+    "price": null,
+    "seller": "developer",
+    "tenor_years": 15,
+    "type": "ppa"
+   }
+  ],
+  "notes": [
+   "draft_needs:ppa_draft:price",
+   "site_keeps_assets_developer_needs_eaas_or_lease:bess"
+  ]
+ },
+ "btm_ppa/none/edge": {
+  "config": {
+   "allocation": null,
+   "asset_owners": [
+    {
+     "asset_id": "pv",
+     "component": "Generator",
+     "owner": "developer"
+    },
+    {
+     "asset_id": "bess",
+     "component": "StorageUnit",
+     "owner": "site"
+    },
+    {
+     "asset_id": "import",
+     "component": "Link",
+     "owner": "site"
+    },
+    {
+     "asset_id": "poc_site",
+     "component": "Link",
+     "owner": "site"
+    }
+   ],
+   "built_digest": "14cfea481cfb8aef",
+   "built_inputs_digest": "969544e254737be0",
+   "connection_fee_payee": null,
+   "export_revenue_to": "asset_owner",
+   "externals": [
+    "retailer",
+    "dso",
+    "tso",
+    "market",
+    "tax_authority",
+    "capex_supplier",
+    "om_contractor"
+   ],
+   "hub_members": [],
+   "participants": [
+    {
+     "currency": "EUR",
+     "id": "site",
+     "name": "site",
+     "role": "offtaker"
+    },
+    {
+     "currency": "EUR",
+     "id": "developer",
+     "name": "developer",
+     "role": "developer"
+    }
+   ],
+   "tariff_payees": [],
+   "template": "btm_ppa",
+   "template_version": "btm_ppa@5"
+  },
+  "drafts": [
+   {
+    "asset_ids": [
+     "pv"
+    ],
+    "buyer": "site",
+    "id": "ppa_draft",
+    "kind": "as_consumed_btm",
+    "price": null,
+    "seller": "developer",
+    "tenor_years": 15,
+    "type": "ppa"
+   }
+  ],
+  "notes": [
+   "draft_needs:ppa_draft:price",
+   "site_keeps_assets_developer_needs_eaas_or_lease:bess"
+  ]
+ },
+ "btm_ppa/none/hub": {
+  "config": {
+   "allocation": null,
+   "asset_owners": [
+    {
+     "asset_id": "pv",
+     "component": "Generator",
+     "owner": "developer"
+    },
+    {
+     "asset_id": "pv2",
+     "component": "Generator",
+     "owner": "developer"
+    },
+    {
+     "asset_id": "bess",
+     "component": "StorageUnit",
+     "owner": "site"
+    },
+    {
+     "asset_id": "import",
+     "component": "Link",
+     "owner": "site"
+    },
+    {
+     "asset_id": "poc_site",
+     "component": "Link",
+     "owner": "site"
+    },
+    {
+     "asset_id": "import2",
+     "component": "Link",
+     "owner": "site"
+    }
+   ],
+   "built_digest": "3827ecdf8ac2c241",
+   "built_inputs_digest": "2b8a0d41cac4e533",
+   "connection_fee_payee": null,
+   "export_revenue_to": "asset_owner",
+   "externals": [
+    "retailer",
+    "dso",
+    "tso",
+    "market",
+    "tax_authority",
+    "capex_supplier",
+    "om_contractor"
+   ],
+   "hub_members": [],
+   "participants": [
+    {
+     "currency": "EUR",
+     "id": "site",
+     "name": "site",
+     "role": "offtaker"
+    },
+    {
+     "currency": "EUR",
+     "id": "developer",
+     "name": "developer",
+     "role": "developer"
+    }
+   ],
+   "tariff_payees": [],
+   "template": "btm_ppa",
+   "template_version": "btm_ppa@5"
+  },
+  "drafts": [
+   {
+    "asset_ids": [
+     "pv",
+     "pv2"
+    ],
+    "buyer": "site",
+    "id": "ppa_draft",
+    "kind": "as_consumed_btm",
+    "price": null,
+    "seller": "developer",
+    "tenor_years": 15,
+    "type": "ppa"
+   }
+  ],
+  "notes": [
+   "draft_needs:ppa_draft:price",
+   "site_keeps_assets_developer_needs_eaas_or_lease:bess"
+  ]
+ },
+ "btm_ppa/other_buyer/edge": {
+  "refused": "template_conflicting_ppa"
+ },
+ "btm_ppa/other_buyer/hub": {
+  "refused": "template_conflicting_ppa"
+ },
+ "btm_ppa/ppa/edge": {
+  "config": {
+   "allocation": null,
+   "asset_owners": [
+    {
+     "asset_id": "pv",
+     "component": "Generator",
+     "owner": "Solar BV"
+    },
+    {
+     "asset_id": "bess",
+     "component": "StorageUnit",
+     "owner": "site"
+    },
+    {
+     "asset_id": "import",
+     "component": "Link",
+     "owner": "site"
+    },
+    {
+     "asset_id": "poc_site",
+     "component": "Link",
+     "owner": "site"
+    }
+   ],
+   "built_digest": "fc707ebad06c84b4",
+   "built_inputs_digest": "688318a7f2e2f361",
+   "connection_fee_payee": null,
+   "export_revenue_to": "asset_owner",
+   "externals": [
+    "retailer",
+    "dso",
+    "tso",
+    "market",
+    "tax_authority",
+    "capex_supplier",
+    "om_contractor"
+   ],
+   "hub_members": [],
+   "participants": [
+    {
+     "currency": "EUR",
+     "id": "site",
+     "name": "site",
+     "role": "offtaker"
+    },
+    {
+     "currency": "EUR",
+     "id": "Solar BV",
+     "name": "Solar BV",
+     "role": "developer"
+    }
+   ],
+   "tariff_payees": [],
+   "template": "btm_ppa",
+   "template_version": "btm_ppa@5"
+  },
+  "drafts": [],
+  "notes": [
+   "site_keeps_assets_developer_needs_eaas_or_lease:bess"
+  ]
+ },
+ "btm_ppa/ppa/hub": {
+  "config": {
+   "allocation": null,
+   "asset_owners": [
+    {
+     "asset_id": "pv",
+     "component": "Generator",
+     "owner": "Solar BV"
+    },
+    {
+     "asset_id": "pv2",
+     "component": "Generator",
+     "owner": "site"
+    },
+    {
+     "asset_id": "bess",
+     "component": "StorageUnit",
+     "owner": "site"
+    },
+    {
+     "asset_id": "import",
+     "component": "Link",
+     "owner": "site"
+    },
+    {
+     "asset_id": "poc_site",
+     "component": "Link",
+     "owner": "site"
+    },
+    {
+     "asset_id": "import2",
+     "component": "Link",
+     "owner": "site"
+    }
+   ],
+   "built_digest": "8932740d5c0d5356",
+   "built_inputs_digest": "dc9464c42addacd3",
+   "connection_fee_payee": null,
+   "export_revenue_to": "asset_owner",
+   "externals": [
+    "retailer",
+    "dso",
+    "tso",
+    "market",
+    "tax_authority",
+    "capex_supplier",
+    "om_contractor"
+   ],
+   "hub_members": [],
+   "participants": [
+    {
+     "currency": "EUR",
+     "id": "site",
+     "name": "site",
+     "role": "offtaker"
+    },
+    {
+     "currency": "EUR",
+     "id": "Solar BV",
+     "name": "Solar BV",
+     "role": "developer"
+    }
+   ],
+   "tariff_payees": [],
+   "template": "btm_ppa",
+   "template_version": "btm_ppa@5"
+  },
+  "drafts": [],
+  "notes": [
+   "site_keeps_assets_developer_needs_eaas_or_lease:bess"
+  ]
+ },
+ "btm_ppa/ppa_lease/edge": {
+  "config": {
+   "allocation": null,
+   "asset_owners": [
+    {
+     "asset_id": "pv",
+     "component": "Generator",
+     "owner": "Solar BV"
+    },
+    {
+     "asset_id": "bess",
+     "component": "StorageUnit",
+     "owner": "site"
+    },
+    {
+     "asset_id": "import",
+     "component": "Link",
+     "owner": "site"
+    },
+    {
+     "asset_id": "poc_site",
+     "component": "Link",
+     "owner": "site"
+    }
+   ],
+   "built_digest": "77be47f1ffd17e35",
+   "built_inputs_digest": "f59363690950fec7",
+   "connection_fee_payee": null,
+   "export_revenue_to": "asset_owner",
+   "externals": [
+    "retailer",
+    "dso",
+    "tso",
+    "market",
+    "tax_authority",
+    "capex_supplier",
+    "om_contractor",
+    "Leasing GmbH"
+   ],
+   "hub_members": [],
+   "participants": [
+    {
+     "currency": "EUR",
+     "id": "site",
+     "name": "site",
+     "role": "offtaker"
+    },
+    {
+     "currency": "EUR",
+     "id": "Solar BV",
+     "name": "Solar BV",
+     "role": "developer"
+    }
+   ],
+   "tariff_payees": [],
+   "template": "btm_ppa",
+   "template_version": "btm_ppa@5"
+  },
+  "drafts": [],
+  "notes": [
+   "site_keeps_assets_developer_needs_eaas_or_lease:bess"
+  ]
+ },
+ "btm_ppa/ppa_lease/hub": {
+  "config": {
+   "allocation": null,
+   "asset_owners": [
+    {
+     "asset_id": "pv",
+     "component": "Generator",
+     "owner": "Solar BV"
+    },
+    {
+     "asset_id": "pv2",
+     "component": "Generator",
+     "owner": "site"
+    },
+    {
+     "asset_id": "bess",
+     "component": "StorageUnit",
+     "owner": "site"
+    },
+    {
+     "asset_id": "import",
+     "component": "Link",
+     "owner": "site"
+    },
+    {
+     "asset_id": "poc_site",
+     "component": "Link",
+     "owner": "site"
+    },
+    {
+     "asset_id": "import2",
+     "component": "Link",
+     "owner": "site"
+    }
+   ],
+   "built_digest": "c85fbe5c2598a0d2",
+   "built_inputs_digest": "170f2cc2e1dddb09",
+   "connection_fee_payee": null,
+   "export_revenue_to": "asset_owner",
+   "externals": [
+    "retailer",
+    "dso",
+    "tso",
+    "market",
+    "tax_authority",
+    "capex_supplier",
+    "om_contractor",
+    "Leasing GmbH"
+   ],
+   "hub_members": [],
+   "participants": [
+    {
+     "currency": "EUR",
+     "id": "site",
+     "name": "site",
+     "role": "offtaker"
+    },
+    {
+     "currency": "EUR",
+     "id": "Solar BV",
+     "name": "Solar BV",
+     "role": "developer"
+    }
+   ],
+   "tariff_payees": [],
+   "template": "btm_ppa",
+   "template_version": "btm_ppa@5"
+  },
+  "drafts": [],
+  "notes": [
+   "site_keeps_assets_developer_needs_eaas_or_lease:bess"
+  ]
+ },
+ "dso_developer/btm/edge": {
+  "config": {
+   "allocation": null,
+   "asset_owners": [
+    {
+     "asset_id": "pv",
+     "component": "Generator",
+     "owner": "site"
+    },
+    {
+     "asset_id": "bess",
+     "component": "StorageUnit",
+     "owner": "site"
+    },
+    {
+     "asset_id": "import",
+     "component": "Link",
+     "owner": "site"
+    },
+    {
+     "asset_id": "poc_site",
+     "component": "Link",
+     "owner": "site"
+    }
+   ],
+   "built_digest": "70e5b91e6b25cec5",
+   "built_inputs_digest": "82d662803e8858f7",
+   "connection_fee_payee": null,
+   "export_revenue_to": "site_party",
+   "externals": [
+    "retailer",
+    "tso",
+    "market",
+    "tax_authority",
+    "capex_supplier",
+    "om_contractor",
+    "SunCo"
+   ],
+   "hub_members": [],
+   "participants": [
+    {
+     "currency": "EUR",
+     "id": "site",
+     "name": "site",
+     "role": "developer"
+    },
+    {
+     "currency": "EUR",
+     "id": "dso",
+     "name": "dso",
+     "role": "dso"
+    }
+   ],
+   "tariff_payees": [],
+   "template": "dso_developer",
+   "template_version": "dso_developer@4"
+  },
+  "drafts": [
+   {
+    "activation_eur_per_mwh": null,
+    "availability_eur_per_mw_year": null,
+    "contracted_mw": null,
+    "counterparty": "dso",
+    "id": "dr_draft",
+    "load_ids": [
+     "site_load"
+    ],
+    "type": "dr"
+   }
+  ],
+  "notes": [
+   "draft_needs:dr_draft:availability_eur_per_mw_year,activation_eur_per_mwh,contracted_mw"
+  ]
+ },
+ "dso_developer/btm/hub": {
+  "config": {
+   "allocation": null,
+   "asset_owners": [
+    {
+     "asset_id": "pv",
+     "component": "Generator",
+     "owner": "site"
+    },
+    {
+     "asset_id": "pv2",
+     "component": "Generator",
+     "owner": "site"
+    },
+    {
+     "asset_id": "bess",
+     "component": "StorageUnit",
+     "owner": "site"
+    },
+    {
+     "asset_id": "import",
+     "component": "Link",
+     "owner": "site"
+    },
+    {
+     "asset_id": "poc_site",
+     "component": "Link",
+     "owner": "site"
+    },
+    {
+     "asset_id": "import2",
+     "component": "Link",
+     "owner": "site"
+    }
+   ],
+   "built_digest": "45a785facacee034",
+   "built_inputs_digest": "2ffc8ef262342140",
+   "connection_fee_payee": null,
+   "export_revenue_to": "site_party",
+   "externals": [
+    "retailer",
+    "tso",
+    "market",
+    "tax_authority",
+    "capex_supplier",
+    "om_contractor",
+    "SunCo"
+   ],
+   "hub_members": [],
+   "participants": [
+    {
+     "currency": "EUR",
+     "id": "site",
+     "name": "site",
+     "role": "developer"
+    },
+    {
+     "currency": "EUR",
+     "id": "dso",
+     "name": "dso",
+     "role": "dso"
+    }
+   ],
+   "tariff_payees": [],
+   "template": "dso_developer",
+   "template_version": "dso_developer@4"
+  },
+  "drafts": [
+   {
+    "activation_eur_per_mwh": null,
+    "availability_eur_per_mw_year": null,
+    "contracted_mw": null,
+    "counterparty": "dso",
+    "id": "dr_draft",
+    "load_ids": [
+     "site_load",
+     "load2"
+    ],
+    "type": "dr"
+   }
+  ],
+  "notes": [
+   "draft_needs:dr_draft:availability_eur_per_mw_year,activation_eur_per_mwh,contracted_mw",
+   "dsr_not_enabled:poc2"
+  ]
+ },
+ "dso_developer/dr/edge": {
+  "config": {
+   "allocation": null,
+   "asset_owners": [
+    {
+     "asset_id": "pv",
+     "component": "Generator",
+     "owner": "site"
+    },
+    {
+     "asset_id": "bess",
+     "component": "StorageUnit",
+     "owner": "site"
+    },
+    {
+     "asset_id": "import",
+     "component": "Link",
+     "owner": "site"
+    },
+    {
+     "asset_id": "poc_site",
+     "component": "Link",
+     "owner": "site"
+    }
+   ],
+   "built_digest": "371b1e2316928091",
+   "built_inputs_digest": "16c8ac02674f58f7",
+   "connection_fee_payee": null,
+   "export_revenue_to": "site_party",
+   "externals": [
+    "retailer",
+    "dso",
+    "tso",
+    "market",
+    "tax_authority",
+    "capex_supplier",
+    "om_contractor"
+   ],
+   "hub_members": [],
+   "participants": [
+    {
+     "currency": "EUR",
+     "id": "site",
+     "name": "site",
+     "role": "developer"
+    },
+    {
+     "currency": "EUR",
+     "id": "Netz AG",
+     "name": "Netz AG",
+     "role": "dso"
+    }
+   ],
+   "tariff_payees": [],
+   "template": "dso_developer",
+   "template_version": "dso_developer@4"
+  },
+  "drafts": [],
+  "notes": []
+ },
+ "dso_developer/dr/hub": {
+  "config": {
+   "allocation": null,
+   "asset_owners": [
+    {
+     "asset_id": "pv",
+     "component": "Generator",
+     "owner": "site"
+    },
+    {
+     "asset_id": "pv2",
+     "component": "Generator",
+     "owner": "site"
+    },
+    {
+     "asset_id": "bess",
+     "component": "StorageUnit",
+     "owner": "site"
+    },
+    {
+     "asset_id": "import",
+     "component": "Link",
+     "owner": "site"
+    },
+    {
+     "asset_id": "poc_site",
+     "component": "Link",
+     "owner": "site"
+    },
+    {
+     "asset_id": "import2",
+     "component": "Link",
+     "owner": "site"
+    }
+   ],
+   "built_digest": "42ad82d04761b4b9",
+   "built_inputs_digest": "769299adb5e86375",
+   "connection_fee_payee": null,
+   "export_revenue_to": "site_party",
+   "externals": [
+    "retailer",
+    "dso",
+    "tso",
+    "market",
+    "tax_authority",
+    "capex_supplier",
+    "om_contractor"
+   ],
+   "hub_members": [],
+   "participants": [
+    {
+     "currency": "EUR",
+     "id": "site",
+     "name": "site",
+     "role": "developer"
+    },
+    {
+     "currency": "EUR",
+     "id": "Netz AG",
+     "name": "Netz AG",
+     "role": "dso"
+    }
+   ],
+   "tariff_payees": [],
+   "template": "dso_developer",
+   "template_version": "dso_developer@4"
+  },
+  "drafts": [],
+  "notes": []
+ },
+ "dso_developer/lease/edge": {
+  "config": {
+   "allocation": null,
+   "asset_owners": [
+    {
+     "asset_id": "pv",
+     "component": "Generator",
+     "owner": "site"
+    },
+    {
+     "asset_id": "bess",
+     "component": "StorageUnit",
+     "owner": "site"
+    },
+    {
+     "asset_id": "import",
+     "component": "Link",
+     "owner": "site"
+    },
+    {
+     "asset_id": "poc_site",
+     "component": "Link",
+     "owner": "site"
+    }
+   ],
+   "built_digest": "2afa0e55b69564a5",
+   "built_inputs_digest": "242c992bb3224372",
+   "connection_fee_payee": null,
+   "export_revenue_to": "site_party",
+   "externals": [
+    "retailer",
+    "tso",
+    "market",
+    "tax_authority",
+    "capex_supplier",
+    "om_contractor",
+    "Leasing GmbH"
+   ],
+   "hub_members": [],
+   "participants": [
+    {
+     "currency": "EUR",
+     "id": "site",
+     "name": "site",
+     "role": "developer"
+    },
+    {
+     "currency": "EUR",
+     "id": "dso",
+     "name": "dso",
+     "role": "dso"
+    }
+   ],
+   "tariff_payees": [],
+   "template": "dso_developer",
+   "template_version": "dso_developer@4"
+  },
+  "drafts": [
+   {
+    "activation_eur_per_mwh": null,
+    "availability_eur_per_mw_year": null,
+    "contracted_mw": null,
+    "counterparty": "dso",
+    "id": "dr_draft",
+    "load_ids": [
+     "site_load"
+    ],
+    "type": "dr"
+   }
+  ],
+  "notes": [
+   "draft_needs:dr_draft:availability_eur_per_mw_year,activation_eur_per_mwh,contracted_mw"
+  ]
+ },
+ "dso_developer/lease/hub": {
+  "config": {
+   "allocation": null,
+   "asset_owners": [
+    {
+     "asset_id": "pv",
+     "component": "Generator",
+     "owner": "site"
+    },
+    {
+     "asset_id": "pv2",
+     "component": "Generator",
+     "owner": "site"
+    },
+    {
+     "asset_id": "bess",
+     "component": "StorageUnit",
+     "owner": "site"
+    },
+    {
+     "asset_id": "import",
+     "component": "Link",
+     "owner": "site"
+    },
+    {
+     "asset_id": "poc_site",
+     "component": "Link",
+     "owner": "site"
+    },
+    {
+     "asset_id": "import2",
+     "component": "Link",
+     "owner": "site"
+    }
+   ],
+   "built_digest": "1d177c0138d04939",
+   "built_inputs_digest": "e3221be91110a5e3",
+   "connection_fee_payee": null,
+   "export_revenue_to": "site_party",
+   "externals": [
+    "retailer",
+    "tso",
+    "market",
+    "tax_authority",
+    "capex_supplier",
+    "om_contractor",
+    "Leasing GmbH"
+   ],
+   "hub_members": [],
+   "participants": [
+    {
+     "currency": "EUR",
+     "id": "site",
+     "name": "site",
+     "role": "developer"
+    },
+    {
+     "currency": "EUR",
+     "id": "dso",
+     "name": "dso",
+     "role": "dso"
+    }
+   ],
+   "tariff_payees": [],
+   "template": "dso_developer",
+   "template_version": "dso_developer@4"
+  },
+  "drafts": [
+   {
+    "activation_eur_per_mwh": null,
+    "availability_eur_per_mw_year": null,
+    "contracted_mw": null,
+    "counterparty": "dso",
+    "id": "dr_draft",
+    "load_ids": [
+     "site_load",
+     "load2"
+    ],
+    "type": "dr"
+   }
+  ],
+  "notes": [
+   "draft_needs:dr_draft:availability_eur_per_mw_year,activation_eur_per_mwh,contracted_mw",
+   "dsr_not_enabled:poc2"
+  ]
+ },
+ "dso_developer/none/edge": {
+  "config": {
+   "allocation": null,
+   "asset_owners": [
+    {
+     "asset_id": "pv",
+     "component": "Generator",
+     "owner": "site"
+    },
+    {
+     "asset_id": "bess",
+     "component": "StorageUnit",
+     "owner": "site"
+    },
+    {
+     "asset_id": "import",
+     "component": "Link",
+     "owner": "site"
+    },
+    {
+     "asset_id": "poc_site",
+     "component": "Link",
+     "owner": "site"
+    }
+   ],
+   "built_digest": "4ced5c17306e15f0",
+   "built_inputs_digest": "122d8e57f5c6fe95",
+   "connection_fee_payee": null,
+   "export_revenue_to": "site_party",
+   "externals": [
+    "retailer",
+    "tso",
+    "market",
+    "tax_authority",
+    "capex_supplier",
+    "om_contractor"
+   ],
+   "hub_members": [],
+   "participants": [
+    {
+     "currency": "EUR",
+     "id": "site",
+     "name": "site",
+     "role": "developer"
+    },
+    {
+     "currency": "EUR",
+     "id": "dso",
+     "name": "dso",
+     "role": "dso"
+    }
+   ],
+   "tariff_payees": [],
+   "template": "dso_developer",
+   "template_version": "dso_developer@4"
+  },
+  "drafts": [
+   {
+    "activation_eur_per_mwh": null,
+    "availability_eur_per_mw_year": null,
+    "contracted_mw": null,
+    "counterparty": "dso",
+    "id": "dr_draft",
+    "load_ids": [
+     "site_load"
+    ],
+    "type": "dr"
+   }
+  ],
+  "notes": [
+   "draft_needs:dr_draft:availability_eur_per_mw_year,activation_eur_per_mwh,contracted_mw"
+  ]
+ },
+ "dso_developer/none/hub": {
+  "config": {
+   "allocation": null,
+   "asset_owners": [
+    {
+     "asset_id": "pv",
+     "component": "Generator",
+     "owner": "site"
+    },
+    {
+     "asset_id": "pv2",
+     "component": "Generator",
+     "owner": "site"
+    },
+    {
+     "asset_id": "bess",
+     "component": "StorageUnit",
+     "owner": "site"
+    },
+    {
+     "asset_id": "import",
+     "component": "Link",
+     "owner": "site"
+    },
+    {
+     "asset_id": "poc_site",
+     "component": "Link",
+     "owner": "site"
+    },
+    {
+     "asset_id": "import2",
+     "component": "Link",
+     "owner": "site"
+    }
+   ],
+   "built_digest": "a65ac576026c9ff6",
+   "built_inputs_digest": "0a1f755e53dc59d3",
+   "connection_fee_payee": null,
+   "export_revenue_to": "site_party",
+   "externals": [
+    "retailer",
+    "tso",
+    "market",
+    "tax_authority",
+    "capex_supplier",
+    "om_contractor"
+   ],
+   "hub_members": [],
+   "participants": [
+    {
+     "currency": "EUR",
+     "id": "site",
+     "name": "site",
+     "role": "developer"
+    },
+    {
+     "currency": "EUR",
+     "id": "dso",
+     "name": "dso",
+     "role": "dso"
+    }
+   ],
+   "tariff_payees": [],
+   "template": "dso_developer",
+   "template_version": "dso_developer@4"
+  },
+  "drafts": [
+   {
+    "activation_eur_per_mwh": null,
+    "availability_eur_per_mw_year": null,
+    "contracted_mw": null,
+    "counterparty": "dso",
+    "id": "dr_draft",
+    "load_ids": [
+     "site_load",
+     "load2"
+    ],
+    "type": "dr"
+   }
+  ],
+  "notes": [
+   "draft_needs:dr_draft:availability_eur_per_mw_year,activation_eur_per_mwh,contracted_mw",
+   "dsr_not_enabled:poc2"
+  ]
+ },
+ "dso_developer/other_buyer/edge": {
+  "config": {
+   "allocation": null,
+   "asset_owners": [
+    {
+     "asset_id": "pv",
+     "component": "Generator",
+     "owner": "site"
+    },
+    {
+     "asset_id": "bess",
+     "component": "StorageUnit",
+     "owner": "site"
+    },
+    {
+     "asset_id": "import",
+     "component": "Link",
+     "owner": "site"
+    },
+    {
+     "asset_id": "poc_site",
+     "component": "Link",
+     "owner": "site"
+    }
+   ],
+   "built_digest": "39fa8be204319d4d",
+   "built_inputs_digest": "f9a69f3f689732e6",
+   "connection_fee_payee": null,
+   "export_revenue_to": "site_party",
+   "externals": [
+    "retailer",
+    "tso",
+    "market",
+    "tax_authority",
+    "capex_supplier",
+    "om_contractor",
+    "Solar BV",
+    "Other AG"
+   ],
+   "hub_members": [],
+   "participants": [
+    {
+     "currency": "EUR",
+     "id": "site",
+     "name": "site",
+     "role": "developer"
+    },
+    {
+     "currency": "EUR",
+     "id": "dso",
+     "name": "dso",
+     "role": "dso"
+    }
+   ],
+   "tariff_payees": [],
+   "template": "dso_developer",
+   "template_version": "dso_developer@4"
+  },
+  "drafts": [
+   {
+    "activation_eur_per_mwh": null,
+    "availability_eur_per_mw_year": null,
+    "contracted_mw": null,
+    "counterparty": "dso",
+    "id": "dr_draft",
+    "load_ids": [
+     "site_load"
+    ],
+    "type": "dr"
+   }
+  ],
+  "notes": [
+   "draft_needs:dr_draft:availability_eur_per_mw_year,activation_eur_per_mwh,contracted_mw"
+  ]
+ },
+ "dso_developer/other_buyer/hub": {
+  "config": {
+   "allocation": null,
+   "asset_owners": [
+    {
+     "asset_id": "pv",
+     "component": "Generator",
+     "owner": "site"
+    },
+    {
+     "asset_id": "pv2",
+     "component": "Generator",
+     "owner": "site"
+    },
+    {
+     "asset_id": "bess",
+     "component": "StorageUnit",
+     "owner": "site"
+    },
+    {
+     "asset_id": "import",
+     "component": "Link",
+     "owner": "site"
+    },
+    {
+     "asset_id": "poc_site",
+     "component": "Link",
+     "owner": "site"
+    },
+    {
+     "asset_id": "import2",
+     "component": "Link",
+     "owner": "site"
+    }
+   ],
+   "built_digest": "b8262e5390b47c0f",
+   "built_inputs_digest": "4bc108df4bc8a38b",
+   "connection_fee_payee": null,
+   "export_revenue_to": "site_party",
+   "externals": [
+    "retailer",
+    "tso",
+    "market",
+    "tax_authority",
+    "capex_supplier",
+    "om_contractor",
+    "Solar BV",
+    "Other AG"
+   ],
+   "hub_members": [],
+   "participants": [
+    {
+     "currency": "EUR",
+     "id": "site",
+     "name": "site",
+     "role": "developer"
+    },
+    {
+     "currency": "EUR",
+     "id": "dso",
+     "name": "dso",
+     "role": "dso"
+    }
+   ],
+   "tariff_payees": [],
+   "template": "dso_developer",
+   "template_version": "dso_developer@4"
+  },
+  "drafts": [
+   {
+    "activation_eur_per_mwh": null,
+    "availability_eur_per_mw_year": null,
+    "contracted_mw": null,
+    "counterparty": "dso",
+    "id": "dr_draft",
+    "load_ids": [
+     "site_load",
+     "load2"
+    ],
+    "type": "dr"
+   }
+  ],
+  "notes": [
+   "draft_needs:dr_draft:availability_eur_per_mw_year,activation_eur_per_mwh,contracted_mw",
+   "dsr_not_enabled:poc2"
+  ]
+ },
+ "dso_developer/ppa/edge": {
+  "config": {
+   "allocation": null,
+   "asset_owners": [
+    {
+     "asset_id": "pv",
+     "component": "Generator",
+     "owner": "site"
+    },
+    {
+     "asset_id": "bess",
+     "component": "StorageUnit",
+     "owner": "site"
+    },
+    {
+     "asset_id": "import",
+     "component": "Link",
+     "owner": "site"
+    },
+    {
+     "asset_id": "poc_site",
+     "component": "Link",
+     "owner": "site"
+    }
+   ],
+   "built_digest": "e6e01cd0f5192e38",
+   "built_inputs_digest": "cb5164f48a423a83",
+   "connection_fee_payee": null,
+   "export_revenue_to": "site_party",
+   "externals": [
+    "retailer",
+    "tso",
+    "market",
+    "tax_authority",
+    "capex_supplier",
+    "om_contractor",
+    "Solar BV"
+   ],
+   "hub_members": [],
+   "participants": [
+    {
+     "currency": "EUR",
+     "id": "site",
+     "name": "site",
+     "role": "developer"
+    },
+    {
+     "currency": "EUR",
+     "id": "dso",
+     "name": "dso",
+     "role": "dso"
+    }
+   ],
+   "tariff_payees": [],
+   "template": "dso_developer",
+   "template_version": "dso_developer@4"
+  },
+  "drafts": [
+   {
+    "activation_eur_per_mwh": null,
+    "availability_eur_per_mw_year": null,
+    "contracted_mw": null,
+    "counterparty": "dso",
+    "id": "dr_draft",
+    "load_ids": [
+     "site_load"
+    ],
+    "type": "dr"
+   }
+  ],
+  "notes": [
+   "draft_needs:dr_draft:availability_eur_per_mw_year,activation_eur_per_mwh,contracted_mw"
+  ]
+ },
+ "dso_developer/ppa/hub": {
+  "config": {
+   "allocation": null,
+   "asset_owners": [
+    {
+     "asset_id": "pv",
+     "component": "Generator",
+     "owner": "site"
+    },
+    {
+     "asset_id": "pv2",
+     "component": "Generator",
+     "owner": "site"
+    },
+    {
+     "asset_id": "bess",
+     "component": "StorageUnit",
+     "owner": "site"
+    },
+    {
+     "asset_id": "import",
+     "component": "Link",
+     "owner": "site"
+    },
+    {
+     "asset_id": "poc_site",
+     "component": "Link",
+     "owner": "site"
+    },
+    {
+     "asset_id": "import2",
+     "component": "Link",
+     "owner": "site"
+    }
+   ],
+   "built_digest": "b5571c87c2f8584a",
+   "built_inputs_digest": "27b82592a1e60909",
+   "connection_fee_payee": null,
+   "export_revenue_to": "site_party",
+   "externals": [
+    "retailer",
+    "tso",
+    "market",
+    "tax_authority",
+    "capex_supplier",
+    "om_contractor",
+    "Solar BV"
+   ],
+   "hub_members": [],
+   "participants": [
+    {
+     "currency": "EUR",
+     "id": "site",
+     "name": "site",
+     "role": "developer"
+    },
+    {
+     "currency": "EUR",
+     "id": "dso",
+     "name": "dso",
+     "role": "dso"
+    }
+   ],
+   "tariff_payees": [],
+   "template": "dso_developer",
+   "template_version": "dso_developer@4"
+  },
+  "drafts": [
+   {
+    "activation_eur_per_mwh": null,
+    "availability_eur_per_mw_year": null,
+    "contracted_mw": null,
+    "counterparty": "dso",
+    "id": "dr_draft",
+    "load_ids": [
+     "site_load",
+     "load2"
+    ],
+    "type": "dr"
+   }
+  ],
+  "notes": [
+   "draft_needs:dr_draft:availability_eur_per_mw_year,activation_eur_per_mwh,contracted_mw",
+   "dsr_not_enabled:poc2"
+  ]
+ },
+ "dso_developer/ppa_lease/edge": {
+  "config": {
+   "allocation": null,
+   "asset_owners": [
+    {
+     "asset_id": "pv",
+     "component": "Generator",
+     "owner": "site"
+    },
+    {
+     "asset_id": "bess",
+     "component": "StorageUnit",
+     "owner": "site"
+    },
+    {
+     "asset_id": "import",
+     "component": "Link",
+     "owner": "site"
+    },
+    {
+     "asset_id": "poc_site",
+     "component": "Link",
+     "owner": "site"
+    }
+   ],
+   "built_digest": "face449a16f2f1fb",
+   "built_inputs_digest": "5b208c30f04177a4",
+   "connection_fee_payee": null,
+   "export_revenue_to": "site_party",
+   "externals": [
+    "retailer",
+    "tso",
+    "market",
+    "tax_authority",
+    "capex_supplier",
+    "om_contractor",
+    "Solar BV",
+    "Leasing GmbH"
+   ],
+   "hub_members": [],
+   "participants": [
+    {
+     "currency": "EUR",
+     "id": "site",
+     "name": "site",
+     "role": "developer"
+    },
+    {
+     "currency": "EUR",
+     "id": "dso",
+     "name": "dso",
+     "role": "dso"
+    }
+   ],
+   "tariff_payees": [],
+   "template": "dso_developer",
+   "template_version": "dso_developer@4"
+  },
+  "drafts": [
+   {
+    "activation_eur_per_mwh": null,
+    "availability_eur_per_mw_year": null,
+    "contracted_mw": null,
+    "counterparty": "dso",
+    "id": "dr_draft",
+    "load_ids": [
+     "site_load"
+    ],
+    "type": "dr"
+   }
+  ],
+  "notes": [
+   "draft_needs:dr_draft:availability_eur_per_mw_year,activation_eur_per_mwh,contracted_mw"
+  ]
+ },
+ "dso_developer/ppa_lease/hub": {
+  "config": {
+   "allocation": null,
+   "asset_owners": [
+    {
+     "asset_id": "pv",
+     "component": "Generator",
+     "owner": "site"
+    },
+    {
+     "asset_id": "pv2",
+     "component": "Generator",
+     "owner": "site"
+    },
+    {
+     "asset_id": "bess",
+     "component": "StorageUnit",
+     "owner": "site"
+    },
+    {
+     "asset_id": "import",
+     "component": "Link",
+     "owner": "site"
+    },
+    {
+     "asset_id": "poc_site",
+     "component": "Link",
+     "owner": "site"
+    },
+    {
+     "asset_id": "import2",
+     "component": "Link",
+     "owner": "site"
+    }
+   ],
+   "built_digest": "a33035a2acb52598",
+   "built_inputs_digest": "3b1d1df3ec7228e2",
+   "connection_fee_payee": null,
+   "export_revenue_to": "site_party",
+   "externals": [
+    "retailer",
+    "tso",
+    "market",
+    "tax_authority",
+    "capex_supplier",
+    "om_contractor",
+    "Solar BV",
+    "Leasing GmbH"
+   ],
+   "hub_members": [],
+   "participants": [
+    {
+     "currency": "EUR",
+     "id": "site",
+     "name": "site",
+     "role": "developer"
+    },
+    {
+     "currency": "EUR",
+     "id": "dso",
+     "name": "dso",
+     "role": "dso"
+    }
+   ],
+   "tariff_payees": [],
+   "template": "dso_developer",
+   "template_version": "dso_developer@4"
+  },
+  "drafts": [
+   {
+    "activation_eur_per_mwh": null,
+    "availability_eur_per_mw_year": null,
+    "contracted_mw": null,
+    "counterparty": "dso",
+    "id": "dr_draft",
+    "load_ids": [
+     "site_load",
+     "load2"
+    ],
+    "type": "dr"
+   }
+  ],
+  "notes": [
+   "draft_needs:dr_draft:availability_eur_per_mw_year,activation_eur_per_mwh,contracted_mw",
+   "dsr_not_enabled:poc2"
+  ]
+ },
+ "energy_hub/btm/edge": {
+  "refused": "template_needs_group_contract"
+ },
+ "energy_hub/btm/hub": {
+  "config": {
+   "allocation": {
+    "basis": "energy",
+    "shares": null
+   },
+   "asset_owners": [
+    {
+     "asset_id": "pv",
+     "component": "Generator",
+     "owner": "member_import"
+    },
+    {
+     "asset_id": "bess",
+     "component": "StorageUnit",
+     "owner": "member_import"
+    },
+    {
+     "asset_id": "poc_site",
+     "component": "Link",
+     "owner": "member_import"
+    },
+    {
+     "asset_id": "pv2",
+     "component": "Generator",
+     "owner": "member_import2"
+    },
+    {
+     "asset_id": "import",
+     "component": "Link",
+     "owner": "site"
+    },
+    {
+     "asset_id": "import2",
+     "component": "Link",
+     "owner": "site"
+    }
+   ],
+   "built_digest": "0e23c891a413b96b",
+   "built_inputs_digest": "315e21b248612cfd",
+   "connection_fee_payee": null,
+   "export_revenue_to": "site_party",
+   "externals": [
+    "retailer",
+    "dso",
+    "tso",
+    "market",
+    "tax_authority",
+    "capex_supplier",
+    "om_contractor",
+    "SunCo"
+   ],
+   "hub_members": [
+    {
+     "contracted_mw": null,
+     "link": "import",
+     "participant": "member_import"
+    },
+    {
+     "contracted_mw": null,
+     "link": "import2",
+     "participant": "member_import2"
+    }
+   ],
+   "participants": [
+    {
+     "currency": "EUR",
+     "id": "site",
+     "name": "site",
+     "role": "site_owner"
+    },
+    {
+     "currency": "EUR",
+     "id": "member_import",
+     "name": "Member import",
+     "role": "hub_member"
+    },
+    {
+     "currency": "EUR",
+     "id": "member_import2",
+     "name": "Member import2",
+     "role": "hub_member"
+    }
+   ],
+   "tariff_payees": [],
+   "template": "energy_hub",
+   "template_version": "energy_hub@4"
+  },
+  "drafts": [],
+  "notes": []
+ },
+ "energy_hub/dr/edge": {
+  "refused": "template_needs_group_contract"
+ },
+ "energy_hub/dr/hub": {
+  "config": {
+   "allocation": {
+    "basis": "energy",
+    "shares": null
+   },
+   "asset_owners": [
+    {
+     "asset_id": "pv",
+     "component": "Generator",
+     "owner": "member_import"
+    },
+    {
+     "asset_id": "bess",
+     "component": "StorageUnit",
+     "owner": "member_import"
+    },
+    {
+     "asset_id": "poc_site",
+     "component": "Link",
+     "owner": "member_import"
+    },
+    {
+     "asset_id": "pv2",
+     "component": "Generator",
+     "owner": "member_import2"
+    },
+    {
+     "asset_id": "import",
+     "component": "Link",
+     "owner": "site"
+    },
+    {
+     "asset_id": "import2",
+     "component": "Link",
+     "owner": "site"
+    }
+   ],
+   "built_digest": "445742176b7dd838",
+   "built_inputs_digest": "769299adb5e86375",
+   "connection_fee_payee": null,
+   "export_revenue_to": "site_party",
+   "externals": [
+    "retailer",
+    "dso",
+    "tso",
+    "market",
+    "tax_authority",
+    "capex_supplier",
+    "om_contractor",
+    "Netz AG"
+   ],
+   "hub_members": [
+    {
+     "contracted_mw": null,
+     "link": "import",
+     "participant": "member_import"
+    },
+    {
+     "contracted_mw": null,
+     "link": "import2",
+     "participant": "member_import2"
+    }
+   ],
+   "participants": [
+    {
+     "currency": "EUR",
+     "id": "site",
+     "name": "site",
+     "role": "site_owner"
+    },
+    {
+     "currency": "EUR",
+     "id": "member_import",
+     "name": "Member import",
+     "role": "hub_member"
+    },
+    {
+     "currency": "EUR",
+     "id": "member_import2",
+     "name": "Member import2",
+     "role": "hub_member"
+    }
+   ],
+   "tariff_payees": [],
+   "template": "energy_hub",
+   "template_version": "energy_hub@4"
+  },
+  "drafts": [],
+  "notes": []
+ },
+ "energy_hub/lease/edge": {
+  "refused": "template_needs_group_contract"
+ },
+ "energy_hub/lease/hub": {
+  "config": {
+   "allocation": {
+    "basis": "energy",
+    "shares": null
+   },
+   "asset_owners": [
+    {
+     "asset_id": "pv",
+     "component": "Generator",
+     "owner": "member_import"
+    },
+    {
+     "asset_id": "bess",
+     "component": "StorageUnit",
+     "owner": "member_import"
+    },
+    {
+     "asset_id": "poc_site",
+     "component": "Link",
+     "owner": "member_import"
+    },
+    {
+     "asset_id": "pv2",
+     "component": "Generator",
+     "owner": "member_import2"
+    },
+    {
+     "asset_id": "import",
+     "component": "Link",
+     "owner": "site"
+    },
+    {
+     "asset_id": "import2",
+     "component": "Link",
+     "owner": "site"
+    }
+   ],
+   "built_digest": "7b9c732aff232fae",
+   "built_inputs_digest": "647d04534f01fc0a",
+   "connection_fee_payee": null,
+   "export_revenue_to": "site_party",
+   "externals": [
+    "retailer",
+    "dso",
+    "tso",
+    "market",
+    "tax_authority",
+    "capex_supplier",
+    "om_contractor",
+    "Leasing GmbH"
+   ],
+   "hub_members": [
+    {
+     "contracted_mw": null,
+     "link": "import",
+     "participant": "member_import"
+    },
+    {
+     "contracted_mw": null,
+     "link": "import2",
+     "participant": "member_import2"
+    }
+   ],
+   "participants": [
+    {
+     "currency": "EUR",
+     "id": "site",
+     "name": "site",
+     "role": "site_owner"
+    },
+    {
+     "currency": "EUR",
+     "id": "member_import",
+     "name": "Member import",
+     "role": "hub_member"
+    },
+    {
+     "currency": "EUR",
+     "id": "member_import2",
+     "name": "Member import2",
+     "role": "hub_member"
+    }
+   ],
+   "tariff_payees": [],
+   "template": "energy_hub",
+   "template_version": "energy_hub@4"
+  },
+  "drafts": [],
+  "notes": []
+ },
+ "energy_hub/none/edge": {
+  "refused": "template_needs_group_contract"
+ },
+ "energy_hub/none/hub": {
+  "config": {
+   "allocation": {
+    "basis": "energy",
+    "shares": null
+   },
+   "asset_owners": [
+    {
+     "asset_id": "pv",
+     "component": "Generator",
+     "owner": "member_import"
+    },
+    {
+     "asset_id": "bess",
+     "component": "StorageUnit",
+     "owner": "member_import"
+    },
+    {
+     "asset_id": "poc_site",
+     "component": "Link",
+     "owner": "member_import"
+    },
+    {
+     "asset_id": "pv2",
+     "component": "Generator",
+     "owner": "member_import2"
+    },
+    {
+     "asset_id": "import",
+     "component": "Link",
+     "owner": "site"
+    },
+    {
+     "asset_id": "import2",
+     "component": "Link",
+     "owner": "site"
+    }
+   ],
+   "built_digest": "b156ca0fb7db554c",
+   "built_inputs_digest": "397e7367ccec71e8",
+   "connection_fee_payee": null,
+   "export_revenue_to": "site_party",
+   "externals": [
+    "retailer",
+    "dso",
+    "tso",
+    "market",
+    "tax_authority",
+    "capex_supplier",
+    "om_contractor"
+   ],
+   "hub_members": [
+    {
+     "contracted_mw": null,
+     "link": "import",
+     "participant": "member_import"
+    },
+    {
+     "contracted_mw": null,
+     "link": "import2",
+     "participant": "member_import2"
+    }
+   ],
+   "participants": [
+    {
+     "currency": "EUR",
+     "id": "site",
+     "name": "site",
+     "role": "site_owner"
+    },
+    {
+     "currency": "EUR",
+     "id": "member_import",
+     "name": "Member import",
+     "role": "hub_member"
+    },
+    {
+     "currency": "EUR",
+     "id": "member_import2",
+     "name": "Member import2",
+     "role": "hub_member"
+    }
+   ],
+   "tariff_payees": [],
+   "template": "energy_hub",
+   "template_version": "energy_hub@4"
+  },
+  "drafts": [],
+  "notes": []
+ },
+ "energy_hub/other_buyer/edge": {
+  "refused": "template_needs_group_contract"
+ },
+ "energy_hub/other_buyer/hub": {
+  "config": {
+   "allocation": {
+    "basis": "energy",
+    "shares": null
+   },
+   "asset_owners": [
+    {
+     "asset_id": "pv",
+     "component": "Generator",
+     "owner": "member_import"
+    },
+    {
+     "asset_id": "bess",
+     "component": "StorageUnit",
+     "owner": "member_import"
+    },
+    {
+     "asset_id": "poc_site",
+     "component": "Link",
+     "owner": "member_import"
+    },
+    {
+     "asset_id": "pv2",
+     "component": "Generator",
+     "owner": "member_import2"
+    },
+    {
+     "asset_id": "import",
+     "component": "Link",
+     "owner": "site"
+    },
+    {
+     "asset_id": "import2",
+     "component": "Link",
+     "owner": "site"
+    }
+   ],
+   "built_digest": "a7e5b0d683b00bc6",
+   "built_inputs_digest": "89688911aa1f4505",
+   "connection_fee_payee": null,
+   "export_revenue_to": "site_party",
+   "externals": [
+    "retailer",
+    "dso",
+    "tso",
+    "market",
+    "tax_authority",
+    "capex_supplier",
+    "om_contractor",
+    "Solar BV",
+    "Other AG"
+   ],
+   "hub_members": [
+    {
+     "contracted_mw": null,
+     "link": "import",
+     "participant": "member_import"
+    },
+    {
+     "contracted_mw": null,
+     "link": "import2",
+     "participant": "member_import2"
+    }
+   ],
+   "participants": [
+    {
+     "currency": "EUR",
+     "id": "site",
+     "name": "site",
+     "role": "site_owner"
+    },
+    {
+     "currency": "EUR",
+     "id": "member_import",
+     "name": "Member import",
+     "role": "hub_member"
+    },
+    {
+     "currency": "EUR",
+     "id": "member_import2",
+     "name": "Member import2",
+     "role": "hub_member"
+    }
+   ],
+   "tariff_payees": [],
+   "template": "energy_hub",
+   "template_version": "energy_hub@4"
+  },
+  "drafts": [],
+  "notes": []
+ },
+ "energy_hub/ppa/edge": {
+  "refused": "template_needs_group_contract"
+ },
+ "energy_hub/ppa/hub": {
+  "config": {
+   "allocation": {
+    "basis": "energy",
+    "shares": null
+   },
+   "asset_owners": [
+    {
+     "asset_id": "pv",
+     "component": "Generator",
+     "owner": "member_import"
+    },
+    {
+     "asset_id": "bess",
+     "component": "StorageUnit",
+     "owner": "member_import"
+    },
+    {
+     "asset_id": "poc_site",
+     "component": "Link",
+     "owner": "member_import"
+    },
+    {
+     "asset_id": "pv2",
+     "component": "Generator",
+     "owner": "member_import2"
+    },
+    {
+     "asset_id": "import",
+     "component": "Link",
+     "owner": "site"
+    },
+    {
+     "asset_id": "import2",
+     "component": "Link",
+     "owner": "site"
+    }
+   ],
+   "built_digest": "08e9aa92dcf02f3a",
+   "built_inputs_digest": "dc9464c42addacd3",
+   "connection_fee_payee": null,
+   "export_revenue_to": "site_party",
+   "externals": [
+    "retailer",
+    "dso",
+    "tso",
+    "market",
+    "tax_authority",
+    "capex_supplier",
+    "om_contractor",
+    "Solar BV"
+   ],
+   "hub_members": [
+    {
+     "contracted_mw": null,
+     "link": "import",
+     "participant": "member_import"
+    },
+    {
+     "contracted_mw": null,
+     "link": "import2",
+     "participant": "member_import2"
+    }
+   ],
+   "participants": [
+    {
+     "currency": "EUR",
+     "id": "site",
+     "name": "site",
+     "role": "site_owner"
+    },
+    {
+     "currency": "EUR",
+     "id": "member_import",
+     "name": "Member import",
+     "role": "hub_member"
+    },
+    {
+     "currency": "EUR",
+     "id": "member_import2",
+     "name": "Member import2",
+     "role": "hub_member"
+    }
+   ],
+   "tariff_payees": [],
+   "template": "energy_hub",
+   "template_version": "energy_hub@4"
+  },
+  "drafts": [],
+  "notes": []
+ },
+ "energy_hub/ppa_lease/edge": {
+  "refused": "template_needs_group_contract"
+ },
+ "energy_hub/ppa_lease/hub": {
+  "config": {
+   "allocation": {
+    "basis": "energy",
+    "shares": null
+   },
+   "asset_owners": [
+    {
+     "asset_id": "pv",
+     "component": "Generator",
+     "owner": "member_import"
+    },
+    {
+     "asset_id": "bess",
+     "component": "StorageUnit",
+     "owner": "member_import"
+    },
+    {
+     "asset_id": "poc_site",
+     "component": "Link",
+     "owner": "member_import"
+    },
+    {
+     "asset_id": "pv2",
+     "component": "Generator",
+     "owner": "member_import2"
+    },
+    {
+     "asset_id": "import",
+     "component": "Link",
+     "owner": "site"
+    },
+    {
+     "asset_id": "import2",
+     "component": "Link",
+     "owner": "site"
+    }
+   ],
+   "built_digest": "055f68562976f226",
+   "built_inputs_digest": "170f2cc2e1dddb09",
+   "connection_fee_payee": null,
+   "export_revenue_to": "site_party",
+   "externals": [
+    "retailer",
+    "dso",
+    "tso",
+    "market",
+    "tax_authority",
+    "capex_supplier",
+    "om_contractor",
+    "Solar BV",
+    "Leasing GmbH"
+   ],
+   "hub_members": [
+    {
+     "contracted_mw": null,
+     "link": "import",
+     "participant": "member_import"
+    },
+    {
+     "contracted_mw": null,
+     "link": "import2",
+     "participant": "member_import2"
+    }
+   ],
+   "participants": [
+    {
+     "currency": "EUR",
+     "id": "site",
+     "name": "site",
+     "role": "site_owner"
+    },
+    {
+     "currency": "EUR",
+     "id": "member_import",
+     "name": "Member import",
+     "role": "hub_member"
+    },
+    {
+     "currency": "EUR",
+     "id": "member_import2",
+     "name": "Member import2",
+     "role": "hub_member"
+    }
+   ],
+   "tariff_payees": [],
+   "template": "energy_hub",
+   "template_version": "energy_hub@4"
+  },
+  "drafts": [],
+  "notes": []
+ },
+ "landlord_tenant/btm/edge": {
+  "config": {
+   "allocation": null,
+   "asset_owners": [
+    {
+     "asset_id": "pv",
+     "component": "Generator",
+     "owner": "landlord"
+    },
+    {
+     "asset_id": "bess",
+     "component": "StorageUnit",
+     "owner": "landlord"
+    },
+    {
+     "asset_id": "import",
+     "component": "Link",
+     "owner": "site"
+    },
+    {
+     "asset_id": "poc_site",
+     "component": "Link",
+     "owner": "site"
+    }
+   ],
+   "built_digest": "b4f4d43f5abd8bd6",
+   "built_inputs_digest": "c5ff83748dd52e86",
+   "connection_fee_payee": null,
+   "export_revenue_to": "site_party",
+   "externals": [
+    "retailer",
+    "dso",
+    "tso",
+    "market",
+    "tax_authority",
+    "capex_supplier",
+    "om_contractor",
+    "SunCo"
+   ],
+   "hub_members": [],
+   "participants": [
+    {
+     "currency": "EUR",
+     "id": "landlord",
+     "name": "landlord",
+     "role": "landlord"
+    },
+    {
+     "currency": "EUR",
+     "id": "site",
+     "name": "site",
+     "role": "tenant"
+    }
+   ],
+   "tariff_payees": [],
+   "template": "landlord_tenant",
+   "template_version": "landlord_tenant@4"
+  },
+  "drafts": [
+   {
+    "annual_payment": null,
+    "asset_ids": [
+     "pv",
+     "bess"
+    ],
+    "id": "lease_draft",
+    "lessee": "site",
+    "lessor": "landlord",
+    "tenor_years": 10,
+    "type": "lease"
+   }
+  ],
+  "notes": [
+   "connection_costs_on_tenant",
+   "draft_needs:lease_draft:annual_payment"
+  ]
+ },
+ "landlord_tenant/btm/hub": {
+  "config": {
+   "allocation": null,
+   "asset_owners": [
+    {
+     "asset_id": "pv",
+     "component": "Generator",
+     "owner": "landlord"
+    },
+    {
+     "asset_id": "pv2",
+     "component": "Generator",
+     "owner": "landlord"
+    },
+    {
+     "asset_id": "bess",
+     "component": "StorageUnit",
+     "owner": "landlord"
+    },
+    {
+     "asset_id": "import",
+     "component": "Link",
+     "owner": "site"
+    },
+    {
+     "asset_id": "poc_site",
+     "component": "Link",
+     "owner": "site"
+    },
+    {
+     "asset_id": "import2",
+     "component": "Link",
+     "owner": "site"
+    }
+   ],
+   "built_digest": "968e7295e95425ef",
+   "built_inputs_digest": "e69d3d23030ecd96",
+   "connection_fee_payee": null,
+   "export_revenue_to": "site_party",
+   "externals": [
+    "retailer",
+    "dso",
+    "tso",
+    "market",
+    "tax_authority",
+    "capex_supplier",
+    "om_contractor",
+    "SunCo"
+   ],
+   "hub_members": [],
+   "participants": [
+    {
+     "currency": "EUR",
+     "id": "landlord",
+     "name": "landlord",
+     "role": "landlord"
+    },
+    {
+     "currency": "EUR",
+     "id": "site",
+     "name": "site",
+     "role": "tenant"
+    }
+   ],
+   "tariff_payees": [],
+   "template": "landlord_tenant",
+   "template_version": "landlord_tenant@4"
+  },
+  "drafts": [
+   {
+    "annual_payment": null,
+    "asset_ids": [
+     "pv",
+     "pv2",
+     "bess"
+    ],
+    "id": "lease_draft",
+    "lessee": "site",
+    "lessor": "landlord",
+    "tenor_years": 10,
+    "type": "lease"
+   }
+  ],
+  "notes": [
+   "connection_costs_on_tenant",
+   "draft_needs:lease_draft:annual_payment"
+  ]
+ },
+ "landlord_tenant/dr/edge": {
+  "config": {
+   "allocation": null,
+   "asset_owners": [
+    {
+     "asset_id": "pv",
+     "component": "Generator",
+     "owner": "landlord"
+    },
+    {
+     "asset_id": "bess",
+     "component": "StorageUnit",
+     "owner": "landlord"
+    },
+    {
+     "asset_id": "import",
+     "component": "Link",
+     "owner": "site"
+    },
+    {
+     "asset_id": "poc_site",
+     "component": "Link",
+     "owner": "site"
+    }
+   ],
+   "built_digest": "6f2d8fe2f5d6b3b1",
+   "built_inputs_digest": "51feb6c8f503b9b3",
+   "connection_fee_payee": null,
+   "export_revenue_to": "site_party",
+   "externals": [
+    "retailer",
+    "dso",
+    "tso",
+    "market",
+    "tax_authority",
+    "capex_supplier",
+    "om_contractor",
+    "Netz AG"
+   ],
+   "hub_members": [],
+   "participants": [
+    {
+     "currency": "EUR",
+     "id": "landlord",
+     "name": "landlord",
+     "role": "landlord"
+    },
+    {
+     "currency": "EUR",
+     "id": "site",
+     "name": "site",
+     "role": "tenant"
+    }
+   ],
+   "tariff_payees": [],
+   "template": "landlord_tenant",
+   "template_version": "landlord_tenant@4"
+  },
+  "drafts": [
+   {
+    "annual_payment": null,
+    "asset_ids": [
+     "pv",
+     "bess"
+    ],
+    "id": "lease_draft",
+    "lessee": "site",
+    "lessor": "landlord",
+    "tenor_years": 10,
+    "type": "lease"
+   }
+  ],
+  "notes": [
+   "connection_costs_on_tenant",
+   "draft_needs:lease_draft:annual_payment"
+  ]
+ },
+ "landlord_tenant/dr/hub": {
+  "config": {
+   "allocation": null,
+   "asset_owners": [
+    {
+     "asset_id": "pv",
+     "component": "Generator",
+     "owner": "landlord"
+    },
+    {
+     "asset_id": "pv2",
+     "component": "Generator",
+     "owner": "landlord"
+    },
+    {
+     "asset_id": "bess",
+     "component": "StorageUnit",
+     "owner": "landlord"
+    },
+    {
+     "asset_id": "import",
+     "component": "Link",
+     "owner": "site"
+    },
+    {
+     "asset_id": "poc_site",
+     "component": "Link",
+     "owner": "site"
+    },
+    {
+     "asset_id": "import2",
+     "component": "Link",
+     "owner": "site"
+    }
+   ],
+   "built_digest": "c3b99a716206fc2c",
+   "built_inputs_digest": "fc2e8aeba6cc0509",
+   "connection_fee_payee": null,
+   "export_revenue_to": "site_party",
+   "externals": [
+    "retailer",
+    "dso",
+    "tso",
+    "market",
+    "tax_authority",
+    "capex_supplier",
+    "om_contractor",
+    "Netz AG"
+   ],
+   "hub_members": [],
+   "participants": [
+    {
+     "currency": "EUR",
+     "id": "landlord",
+     "name": "landlord",
+     "role": "landlord"
+    },
+    {
+     "currency": "EUR",
+     "id": "site",
+     "name": "site",
+     "role": "tenant"
+    }
+   ],
+   "tariff_payees": [],
+   "template": "landlord_tenant",
+   "template_version": "landlord_tenant@4"
+  },
+  "drafts": [
+   {
+    "annual_payment": null,
+    "asset_ids": [
+     "pv",
+     "pv2",
+     "bess"
+    ],
+    "id": "lease_draft",
+    "lessee": "site",
+    "lessor": "landlord",
+    "tenor_years": 10,
+    "type": "lease"
+   }
+  ],
+  "notes": [
+   "connection_costs_on_tenant",
+   "draft_needs:lease_draft:annual_payment"
+  ]
+ },
+ "landlord_tenant/lease/edge": {
+  "config": {
+   "allocation": null,
+   "asset_owners": [
+    {
+     "asset_id": "bess",
+     "component": "StorageUnit",
+     "owner": "Leasing GmbH"
+    },
+    {
+     "asset_id": "pv",
+     "component": "Generator",
+     "owner": "site"
+    },
+    {
+     "asset_id": "import",
+     "component": "Link",
+     "owner": "site"
+    },
+    {
+     "asset_id": "poc_site",
+     "component": "Link",
+     "owner": "site"
+    }
+   ],
+   "built_digest": "b9ccd16c7e9fa5d9",
+   "built_inputs_digest": "ac75a61044bb0f34",
+   "connection_fee_payee": null,
+   "export_revenue_to": "site_party",
+   "externals": [
+    "retailer",
+    "dso",
+    "tso",
+    "market",
+    "tax_authority",
+    "capex_supplier",
+    "om_contractor"
+   ],
+   "hub_members": [],
+   "participants": [
+    {
+     "currency": "EUR",
+     "id": "Leasing GmbH",
+     "name": "Leasing GmbH",
+     "role": "landlord"
+    },
+    {
+     "currency": "EUR",
+     "id": "site",
+     "name": "site",
+     "role": "tenant"
+    }
+   ],
+   "tariff_payees": [],
+   "template": "landlord_tenant",
+   "template_version": "landlord_tenant@4"
+  },
+  "drafts": [],
+  "notes": [
+   "connection_costs_on_tenant"
+  ]
+ },
+ "landlord_tenant/lease/hub": {
+  "config": {
+   "allocation": null,
+   "asset_owners": [
+    {
+     "asset_id": "bess",
+     "component": "StorageUnit",
+     "owner": "Leasing GmbH"
+    },
+    {
+     "asset_id": "pv",
+     "component": "Generator",
+     "owner": "site"
+    },
+    {
+     "asset_id": "pv2",
+     "component": "Generator",
+     "owner": "site"
+    },
+    {
+     "asset_id": "import",
+     "component": "Link",
+     "owner": "site"
+    },
+    {
+     "asset_id": "poc_site",
+     "component": "Link",
+     "owner": "site"
+    },
+    {
+     "asset_id": "import2",
+     "component": "Link",
+     "owner": "site"
+    }
+   ],
+   "built_digest": "a5eff32ee47a7ece",
+   "built_inputs_digest": "647d04534f01fc0a",
+   "connection_fee_payee": null,
+   "export_revenue_to": "site_party",
+   "externals": [
+    "retailer",
+    "dso",
+    "tso",
+    "market",
+    "tax_authority",
+    "capex_supplier",
+    "om_contractor"
+   ],
+   "hub_members": [],
+   "participants": [
+    {
+     "currency": "EUR",
+     "id": "Leasing GmbH",
+     "name": "Leasing GmbH",
+     "role": "landlord"
+    },
+    {
+     "currency": "EUR",
+     "id": "site",
+     "name": "site",
+     "role": "tenant"
+    }
+   ],
+   "tariff_payees": [],
+   "template": "landlord_tenant",
+   "template_version": "landlord_tenant@4"
+  },
+  "drafts": [],
+  "notes": [
+   "connection_costs_on_tenant"
+  ]
+ },
+ "landlord_tenant/none/edge": {
+  "config": {
+   "allocation": null,
+   "asset_owners": [
+    {
+     "asset_id": "pv",
+     "component": "Generator",
+     "owner": "landlord"
+    },
+    {
+     "asset_id": "bess",
+     "component": "StorageUnit",
+     "owner": "landlord"
+    },
+    {
+     "asset_id": "import",
+     "component": "Link",
+     "owner": "site"
+    },
+    {
+     "asset_id": "poc_site",
+     "component": "Link",
+     "owner": "site"
+    }
+   ],
+   "built_digest": "36867dfdaf64f515",
+   "built_inputs_digest": "0aada5505ac2c574",
+   "connection_fee_payee": null,
+   "export_revenue_to": "site_party",
+   "externals": [
+    "retailer",
+    "dso",
+    "tso",
+    "market",
+    "tax_authority",
+    "capex_supplier",
+    "om_contractor"
+   ],
+   "hub_members": [],
+   "participants": [
+    {
+     "currency": "EUR",
+     "id": "landlord",
+     "name": "landlord",
+     "role": "landlord"
+    },
+    {
+     "currency": "EUR",
+     "id": "site",
+     "name": "site",
+     "role": "tenant"
+    }
+   ],
+   "tariff_payees": [],
+   "template": "landlord_tenant",
+   "template_version": "landlord_tenant@4"
+  },
+  "drafts": [
+   {
+    "annual_payment": null,
+    "asset_ids": [
+     "pv",
+     "bess"
+    ],
+    "id": "lease_draft",
+    "lessee": "site",
+    "lessor": "landlord",
+    "tenor_years": 10,
+    "type": "lease"
+   }
+  ],
+  "notes": [
+   "connection_costs_on_tenant",
+   "draft_needs:lease_draft:annual_payment"
+  ]
+ },
+ "landlord_tenant/none/hub": {
+  "config": {
+   "allocation": null,
+   "asset_owners": [
+    {
+     "asset_id": "pv",
+     "component": "Generator",
+     "owner": "landlord"
+    },
+    {
+     "asset_id": "pv2",
+     "component": "Generator",
+     "owner": "landlord"
+    },
+    {
+     "asset_id": "bess",
+     "component": "StorageUnit",
+     "owner": "landlord"
+    },
+    {
+     "asset_id": "import",
+     "component": "Link",
+     "owner": "site"
+    },
+    {
+     "asset_id": "poc_site",
+     "component": "Link",
+     "owner": "site"
+    },
+    {
+     "asset_id": "import2",
+     "component": "Link",
+     "owner": "site"
+    }
+   ],
+   "built_digest": "568299b227200cf2",
+   "built_inputs_digest": "77e6d20ae87ec39a",
+   "connection_fee_payee": null,
+   "export_revenue_to": "site_party",
+   "externals": [
+    "retailer",
+    "dso",
+    "tso",
+    "market",
+    "tax_authority",
+    "capex_supplier",
+    "om_contractor"
+   ],
+   "hub_members": [],
+   "participants": [
+    {
+     "currency": "EUR",
+     "id": "landlord",
+     "name": "landlord",
+     "role": "landlord"
+    },
+    {
+     "currency": "EUR",
+     "id": "site",
+     "name": "site",
+     "role": "tenant"
+    }
+   ],
+   "tariff_payees": [],
+   "template": "landlord_tenant",
+   "template_version": "landlord_tenant@4"
+  },
+  "drafts": [
+   {
+    "annual_payment": null,
+    "asset_ids": [
+     "pv",
+     "pv2",
+     "bess"
+    ],
+    "id": "lease_draft",
+    "lessee": "site",
+    "lessor": "landlord",
+    "tenor_years": 10,
+    "type": "lease"
+   }
+  ],
+  "notes": [
+   "connection_costs_on_tenant",
+   "draft_needs:lease_draft:annual_payment"
+  ]
+ },
+ "landlord_tenant/other_buyer/edge": {
+  "config": {
+   "allocation": null,
+   "asset_owners": [
+    {
+     "asset_id": "pv",
+     "component": "Generator",
+     "owner": "landlord"
+    },
+    {
+     "asset_id": "bess",
+     "component": "StorageUnit",
+     "owner": "landlord"
+    },
+    {
+     "asset_id": "import",
+     "component": "Link",
+     "owner": "site"
+    },
+    {
+     "asset_id": "poc_site",
+     "component": "Link",
+     "owner": "site"
+    }
+   ],
+   "built_digest": "a39ebd8cec87ad45",
+   "built_inputs_digest": "f71befaf15c90d42",
+   "connection_fee_payee": null,
+   "export_revenue_to": "site_party",
+   "externals": [
+    "retailer",
+    "dso",
+    "tso",
+    "market",
+    "tax_authority",
+    "capex_supplier",
+    "om_contractor",
+    "Solar BV",
+    "Other AG"
+   ],
+   "hub_members": [],
+   "participants": [
+    {
+     "currency": "EUR",
+     "id": "landlord",
+     "name": "landlord",
+     "role": "landlord"
+    },
+    {
+     "currency": "EUR",
+     "id": "site",
+     "name": "site",
+     "role": "tenant"
+    }
+   ],
+   "tariff_payees": [],
+   "template": "landlord_tenant",
+   "template_version": "landlord_tenant@4"
+  },
+  "drafts": [
+   {
+    "annual_payment": null,
+    "asset_ids": [
+     "pv",
+     "bess"
+    ],
+    "id": "lease_draft",
+    "lessee": "site",
+    "lessor": "landlord",
+    "tenor_years": 10,
+    "type": "lease"
+   }
+  ],
+  "notes": [
+   "connection_costs_on_tenant",
+   "draft_needs:lease_draft:annual_payment"
+  ]
+ },
+ "landlord_tenant/other_buyer/hub": {
+  "config": {
+   "allocation": null,
+   "asset_owners": [
+    {
+     "asset_id": "pv",
+     "component": "Generator",
+     "owner": "landlord"
+    },
+    {
+     "asset_id": "pv2",
+     "component": "Generator",
+     "owner": "landlord"
+    },
+    {
+     "asset_id": "bess",
+     "component": "StorageUnit",
+     "owner": "landlord"
+    },
+    {
+     "asset_id": "import",
+     "component": "Link",
+     "owner": "site"
+    },
+    {
+     "asset_id": "poc_site",
+     "component": "Link",
+     "owner": "site"
+    },
+    {
+     "asset_id": "import2",
+     "component": "Link",
+     "owner": "site"
+    }
+   ],
+   "built_digest": "56c7da0f07b59a9d",
+   "built_inputs_digest": "f31ed83d6cb2eb13",
+   "connection_fee_payee": null,
+   "export_revenue_to": "site_party",
+   "externals": [
+    "retailer",
+    "dso",
+    "tso",
+    "market",
+    "tax_authority",
+    "capex_supplier",
+    "om_contractor",
+    "Solar BV",
+    "Other AG"
+   ],
+   "hub_members": [],
+   "participants": [
+    {
+     "currency": "EUR",
+     "id": "landlord",
+     "name": "landlord",
+     "role": "landlord"
+    },
+    {
+     "currency": "EUR",
+     "id": "site",
+     "name": "site",
+     "role": "tenant"
+    }
+   ],
+   "tariff_payees": [],
+   "template": "landlord_tenant",
+   "template_version": "landlord_tenant@4"
+  },
+  "drafts": [
+   {
+    "annual_payment": null,
+    "asset_ids": [
+     "pv",
+     "pv2",
+     "bess"
+    ],
+    "id": "lease_draft",
+    "lessee": "site",
+    "lessor": "landlord",
+    "tenor_years": 10,
+    "type": "lease"
+   }
+  ],
+  "notes": [
+   "connection_costs_on_tenant",
+   "draft_needs:lease_draft:annual_payment"
+  ]
+ },
+ "landlord_tenant/ppa/edge": {
+  "config": {
+   "allocation": null,
+   "asset_owners": [
+    {
+     "asset_id": "pv",
+     "component": "Generator",
+     "owner": "landlord"
+    },
+    {
+     "asset_id": "bess",
+     "component": "StorageUnit",
+     "owner": "landlord"
+    },
+    {
+     "asset_id": "import",
+     "component": "Link",
+     "owner": "site"
+    },
+    {
+     "asset_id": "poc_site",
+     "component": "Link",
+     "owner": "site"
+    }
+   ],
+   "built_digest": "e8a06059483e1107",
+   "built_inputs_digest": "a32051c0b8c89819",
+   "connection_fee_payee": null,
+   "export_revenue_to": "site_party",
+   "externals": [
+    "retailer",
+    "dso",
+    "tso",
+    "market",
+    "tax_authority",
+    "capex_supplier",
+    "om_contractor",
+    "Solar BV"
+   ],
+   "hub_members": [],
+   "participants": [
+    {
+     "currency": "EUR",
+     "id": "landlord",
+     "name": "landlord",
+     "role": "landlord"
+    },
+    {
+     "currency": "EUR",
+     "id": "site",
+     "name": "site",
+     "role": "tenant"
+    }
+   ],
+   "tariff_payees": [],
+   "template": "landlord_tenant",
+   "template_version": "landlord_tenant@4"
+  },
+  "drafts": [
+   {
+    "annual_payment": null,
+    "asset_ids": [
+     "pv",
+     "bess"
+    ],
+    "id": "lease_draft",
+    "lessee": "site",
+    "lessor": "landlord",
+    "tenor_years": 10,
+    "type": "lease"
+   }
+  ],
+  "notes": [
+   "connection_costs_on_tenant",
+   "draft_needs:lease_draft:annual_payment"
+  ]
+ },
+ "landlord_tenant/ppa/hub": {
+  "config": {
+   "allocation": null,
+   "asset_owners": [
+    {
+     "asset_id": "pv",
+     "component": "Generator",
+     "owner": "landlord"
+    },
+    {
+     "asset_id": "pv2",
+     "component": "Generator",
+     "owner": "landlord"
+    },
+    {
+     "asset_id": "bess",
+     "component": "StorageUnit",
+     "owner": "landlord"
+    },
+    {
+     "asset_id": "import",
+     "component": "Link",
+     "owner": "site"
+    },
+    {
+     "asset_id": "poc_site",
+     "component": "Link",
+     "owner": "site"
+    },
+    {
+     "asset_id": "import2",
+     "component": "Link",
+     "owner": "site"
+    }
+   ],
+   "built_digest": "d87a826adb33c5d7",
+   "built_inputs_digest": "9cd8953f66395a09",
+   "connection_fee_payee": null,
+   "export_revenue_to": "site_party",
+   "externals": [
+    "retailer",
+    "dso",
+    "tso",
+    "market",
+    "tax_authority",
+    "capex_supplier",
+    "om_contractor",
+    "Solar BV"
+   ],
+   "hub_members": [],
+   "participants": [
+    {
+     "currency": "EUR",
+     "id": "landlord",
+     "name": "landlord",
+     "role": "landlord"
+    },
+    {
+     "currency": "EUR",
+     "id": "site",
+     "name": "site",
+     "role": "tenant"
+    }
+   ],
+   "tariff_payees": [],
+   "template": "landlord_tenant",
+   "template_version": "landlord_tenant@4"
+  },
+  "drafts": [
+   {
+    "annual_payment": null,
+    "asset_ids": [
+     "pv",
+     "pv2",
+     "bess"
+    ],
+    "id": "lease_draft",
+    "lessee": "site",
+    "lessor": "landlord",
+    "tenor_years": 10,
+    "type": "lease"
+   }
+  ],
+  "notes": [
+   "connection_costs_on_tenant",
+   "draft_needs:lease_draft:annual_payment"
+  ]
+ },
+ "landlord_tenant/ppa_lease/edge": {
+  "config": {
+   "allocation": null,
+   "asset_owners": [
+    {
+     "asset_id": "bess",
+     "component": "StorageUnit",
+     "owner": "Leasing GmbH"
+    },
+    {
+     "asset_id": "pv",
+     "component": "Generator",
+     "owner": "site"
+    },
+    {
+     "asset_id": "import",
+     "component": "Link",
+     "owner": "site"
+    },
+    {
+     "asset_id": "poc_site",
+     "component": "Link",
+     "owner": "site"
+    }
+   ],
+   "built_digest": "e4f3fa4b305185f8",
+   "built_inputs_digest": "f59363690950fec7",
+   "connection_fee_payee": null,
+   "export_revenue_to": "site_party",
+   "externals": [
+    "retailer",
+    "dso",
+    "tso",
+    "market",
+    "tax_authority",
+    "capex_supplier",
+    "om_contractor",
+    "Solar BV"
+   ],
+   "hub_members": [],
+   "participants": [
+    {
+     "currency": "EUR",
+     "id": "Leasing GmbH",
+     "name": "Leasing GmbH",
+     "role": "landlord"
+    },
+    {
+     "currency": "EUR",
+     "id": "site",
+     "name": "site",
+     "role": "tenant"
+    }
+   ],
+   "tariff_payees": [],
+   "template": "landlord_tenant",
+   "template_version": "landlord_tenant@4"
+  },
+  "drafts": [],
+  "notes": [
+   "connection_costs_on_tenant"
+  ]
+ },
+ "landlord_tenant/ppa_lease/hub": {
+  "config": {
+   "allocation": null,
+   "asset_owners": [
+    {
+     "asset_id": "bess",
+     "component": "StorageUnit",
+     "owner": "Leasing GmbH"
+    },
+    {
+     "asset_id": "pv",
+     "component": "Generator",
+     "owner": "site"
+    },
+    {
+     "asset_id": "pv2",
+     "component": "Generator",
+     "owner": "site"
+    },
+    {
+     "asset_id": "import",
+     "component": "Link",
+     "owner": "site"
+    },
+    {
+     "asset_id": "poc_site",
+     "component": "Link",
+     "owner": "site"
+    },
+    {
+     "asset_id": "import2",
+     "component": "Link",
+     "owner": "site"
+    }
+   ],
+   "built_digest": "9d8c3f66074828a3",
+   "built_inputs_digest": "170f2cc2e1dddb09",
+   "connection_fee_payee": null,
+   "export_revenue_to": "site_party",
+   "externals": [
+    "retailer",
+    "dso",
+    "tso",
+    "market",
+    "tax_authority",
+    "capex_supplier",
+    "om_contractor",
+    "Solar BV"
+   ],
+   "hub_members": [],
+   "participants": [
+    {
+     "currency": "EUR",
+     "id": "Leasing GmbH",
+     "name": "Leasing GmbH",
+     "role": "landlord"
+    },
+    {
+     "currency": "EUR",
+     "id": "site",
+     "name": "site",
+     "role": "tenant"
+    }
+   ],
+   "tariff_payees": [],
+   "template": "landlord_tenant",
+   "template_version": "landlord_tenant@4"
+  },
+  "drafts": [],
+  "notes": [
+   "connection_costs_on_tenant"
+  ]
+ },
+ "single_owner/btm/edge": {
+  "config": {
+   "allocation": null,
+   "asset_owners": [
+    {
+     "asset_id": "pv",
+     "component": "Generator",
+     "owner": "site"
+    },
+    {
+     "asset_id": "bess",
+     "component": "StorageUnit",
+     "owner": "site"
+    },
+    {
+     "asset_id": "import",
+     "component": "Link",
+     "owner": "site"
+    },
+    {
+     "asset_id": "poc_site",
+     "component": "Link",
+     "owner": "site"
+    }
+   ],
+   "built_digest": "c15f93482782aade",
+   "built_inputs_digest": "4fd037c2f935b9e4",
+   "connection_fee_payee": null,
+   "export_revenue_to": "site_party",
+   "externals": [
+    "retailer",
+    "dso",
+    "tso",
+    "market",
+    "tax_authority",
+    "capex_supplier",
+    "om_contractor",
+    "SunCo"
+   ],
+   "hub_members": [],
+   "participants": [
+    {
+     "currency": "EUR",
+     "id": "site",
+     "name": "site",
+     "role": "site_owner"
+    }
+   ],
+   "tariff_payees": [],
+   "template": "single_owner",
+   "template_version": "single_owner@4"
+  },
+  "drafts": [],
+  "notes": []
+ },
+ "single_owner/btm/hub": {
+  "config": {
+   "allocation": null,
+   "asset_owners": [
+    {
+     "asset_id": "pv",
+     "component": "Generator",
+     "owner": "site"
+    },
+    {
+     "asset_id": "pv2",
+     "component": "Generator",
+     "owner": "site"
+    },
+    {
+     "asset_id": "bess",
+     "component": "StorageUnit",
+     "owner": "site"
+    },
+    {
+     "asset_id": "import",
+     "component": "Link",
+     "owner": "site"
+    },
+    {
+     "asset_id": "poc_site",
+     "component": "Link",
+     "owner": "site"
+    },
+    {
+     "asset_id": "import2",
+     "component": "Link",
+     "owner": "site"
+    }
+   ],
+   "built_digest": "82edb206633b8bf5",
+   "built_inputs_digest": "315e21b248612cfd",
+   "connection_fee_payee": null,
+   "export_revenue_to": "site_party",
+   "externals": [
+    "retailer",
+    "dso",
+    "tso",
+    "market",
+    "tax_authority",
+    "capex_supplier",
+    "om_contractor",
+    "SunCo"
+   ],
+   "hub_members": [],
+   "participants": [
+    {
+     "currency": "EUR",
+     "id": "site",
+     "name": "site",
+     "role": "site_owner"
+    }
+   ],
+   "tariff_payees": [],
+   "template": "single_owner",
+   "template_version": "single_owner@4"
+  },
+  "drafts": [],
+  "notes": []
+ },
+ "single_owner/dr/edge": {
+  "config": {
+   "allocation": null,
+   "asset_owners": [
+    {
+     "asset_id": "pv",
+     "component": "Generator",
+     "owner": "site"
+    },
+    {
+     "asset_id": "bess",
+     "component": "StorageUnit",
+     "owner": "site"
+    },
+    {
+     "asset_id": "import",
+     "component": "Link",
+     "owner": "site"
+    },
+    {
+     "asset_id": "poc_site",
+     "component": "Link",
+     "owner": "site"
+    }
+   ],
+   "built_digest": "0e69ec61cd81d90d",
+   "built_inputs_digest": "16c8ac02674f58f7",
+   "connection_fee_payee": null,
+   "export_revenue_to": "site_party",
+   "externals": [
+    "retailer",
+    "dso",
+    "tso",
+    "market",
+    "tax_authority",
+    "capex_supplier",
+    "om_contractor",
+    "Netz AG"
+   ],
+   "hub_members": [],
+   "participants": [
+    {
+     "currency": "EUR",
+     "id": "site",
+     "name": "site",
+     "role": "site_owner"
+    }
+   ],
+   "tariff_payees": [],
+   "template": "single_owner",
+   "template_version": "single_owner@4"
+  },
+  "drafts": [],
+  "notes": []
+ },
+ "single_owner/dr/hub": {
+  "config": {
+   "allocation": null,
+   "asset_owners": [
+    {
+     "asset_id": "pv",
+     "component": "Generator",
+     "owner": "site"
+    },
+    {
+     "asset_id": "pv2",
+     "component": "Generator",
+     "owner": "site"
+    },
+    {
+     "asset_id": "bess",
+     "component": "StorageUnit",
+     "owner": "site"
+    },
+    {
+     "asset_id": "import",
+     "component": "Link",
+     "owner": "site"
+    },
+    {
+     "asset_id": "poc_site",
+     "component": "Link",
+     "owner": "site"
+    },
+    {
+     "asset_id": "import2",
+     "component": "Link",
+     "owner": "site"
+    }
+   ],
+   "built_digest": "19d4f7e97fb32da7",
+   "built_inputs_digest": "769299adb5e86375",
+   "connection_fee_payee": null,
+   "export_revenue_to": "site_party",
+   "externals": [
+    "retailer",
+    "dso",
+    "tso",
+    "market",
+    "tax_authority",
+    "capex_supplier",
+    "om_contractor",
+    "Netz AG"
+   ],
+   "hub_members": [],
+   "participants": [
+    {
+     "currency": "EUR",
+     "id": "site",
+     "name": "site",
+     "role": "site_owner"
+    }
+   ],
+   "tariff_payees": [],
+   "template": "single_owner",
+   "template_version": "single_owner@4"
+  },
+  "drafts": [],
+  "notes": []
+ },
+ "single_owner/lease/edge": {
+  "config": {
+   "allocation": null,
+   "asset_owners": [
+    {
+     "asset_id": "pv",
+     "component": "Generator",
+     "owner": "site"
+    },
+    {
+     "asset_id": "bess",
+     "component": "StorageUnit",
+     "owner": "site"
+    },
+    {
+     "asset_id": "import",
+     "component": "Link",
+     "owner": "site"
+    },
+    {
+     "asset_id": "poc_site",
+     "component": "Link",
+     "owner": "site"
+    }
+   ],
+   "built_digest": "d342fd3b02b30525",
+   "built_inputs_digest": "ac75a61044bb0f34",
+   "connection_fee_payee": null,
+   "export_revenue_to": "site_party",
+   "externals": [
+    "retailer",
+    "dso",
+    "tso",
+    "market",
+    "tax_authority",
+    "capex_supplier",
+    "om_contractor",
+    "Leasing GmbH"
+   ],
+   "hub_members": [],
+   "participants": [
+    {
+     "currency": "EUR",
+     "id": "site",
+     "name": "site",
+     "role": "site_owner"
+    }
+   ],
+   "tariff_payees": [],
+   "template": "single_owner",
+   "template_version": "single_owner@4"
+  },
+  "drafts": [],
+  "notes": []
+ },
+ "single_owner/lease/hub": {
+  "config": {
+   "allocation": null,
+   "asset_owners": [
+    {
+     "asset_id": "pv",
+     "component": "Generator",
+     "owner": "site"
+    },
+    {
+     "asset_id": "pv2",
+     "component": "Generator",
+     "owner": "site"
+    },
+    {
+     "asset_id": "bess",
+     "component": "StorageUnit",
+     "owner": "site"
+    },
+    {
+     "asset_id": "import",
+     "component": "Link",
+     "owner": "site"
+    },
+    {
+     "asset_id": "poc_site",
+     "component": "Link",
+     "owner": "site"
+    },
+    {
+     "asset_id": "import2",
+     "component": "Link",
+     "owner": "site"
+    }
+   ],
+   "built_digest": "bd6706c213c2034c",
+   "built_inputs_digest": "647d04534f01fc0a",
+   "connection_fee_payee": null,
+   "export_revenue_to": "site_party",
+   "externals": [
+    "retailer",
+    "dso",
+    "tso",
+    "market",
+    "tax_authority",
+    "capex_supplier",
+    "om_contractor",
+    "Leasing GmbH"
+   ],
+   "hub_members": [],
+   "participants": [
+    {
+     "currency": "EUR",
+     "id": "site",
+     "name": "site",
+     "role": "site_owner"
+    }
+   ],
+   "tariff_payees": [],
+   "template": "single_owner",
+   "template_version": "single_owner@4"
+  },
+  "drafts": [],
+  "notes": []
+ },
+ "single_owner/none/edge": {
+  "config": {
+   "allocation": null,
+   "asset_owners": [
+    {
+     "asset_id": "pv",
+     "component": "Generator",
+     "owner": "site"
+    },
+    {
+     "asset_id": "bess",
+     "component": "StorageUnit",
+     "owner": "site"
+    },
+    {
+     "asset_id": "import",
+     "component": "Link",
+     "owner": "site"
+    },
+    {
+     "asset_id": "poc_site",
+     "component": "Link",
+     "owner": "site"
+    }
+   ],
+   "built_digest": "27594feccba7d6c2",
+   "built_inputs_digest": "6b1543374ea2e992",
+   "connection_fee_payee": null,
+   "export_revenue_to": "site_party",
+   "externals": [
+    "retailer",
+    "dso",
+    "tso",
+    "market",
+    "tax_authority",
+    "capex_supplier",
+    "om_contractor"
+   ],
+   "hub_members": [],
+   "participants": [
+    {
+     "currency": "EUR",
+     "id": "site",
+     "name": "site",
+     "role": "site_owner"
+    }
+   ],
+   "tariff_payees": [],
+   "template": "single_owner",
+   "template_version": "single_owner@4"
+  },
+  "drafts": [],
+  "notes": []
+ },
+ "single_owner/none/hub": {
+  "config": {
+   "allocation": null,
+   "asset_owners": [
+    {
+     "asset_id": "pv",
+     "component": "Generator",
+     "owner": "site"
+    },
+    {
+     "asset_id": "pv2",
+     "component": "Generator",
+     "owner": "site"
+    },
+    {
+     "asset_id": "bess",
+     "component": "StorageUnit",
+     "owner": "site"
+    },
+    {
+     "asset_id": "import",
+     "component": "Link",
+     "owner": "site"
+    },
+    {
+     "asset_id": "poc_site",
+     "component": "Link",
+     "owner": "site"
+    },
+    {
+     "asset_id": "import2",
+     "component": "Link",
+     "owner": "site"
+    }
+   ],
+   "built_digest": "63f2c7deac9a3018",
+   "built_inputs_digest": "397e7367ccec71e8",
+   "connection_fee_payee": null,
+   "export_revenue_to": "site_party",
+   "externals": [
+    "retailer",
+    "dso",
+    "tso",
+    "market",
+    "tax_authority",
+    "capex_supplier",
+    "om_contractor"
+   ],
+   "hub_members": [],
+   "participants": [
+    {
+     "currency": "EUR",
+     "id": "site",
+     "name": "site",
+     "role": "site_owner"
+    }
+   ],
+   "tariff_payees": [],
+   "template": "single_owner",
+   "template_version": "single_owner@4"
+  },
+  "drafts": [],
+  "notes": []
+ },
+ "single_owner/other_buyer/edge": {
+  "config": {
+   "allocation": null,
+   "asset_owners": [
+    {
+     "asset_id": "pv",
+     "component": "Generator",
+     "owner": "site"
+    },
+    {
+     "asset_id": "bess",
+     "component": "StorageUnit",
+     "owner": "site"
+    },
+    {
+     "asset_id": "import",
+     "component": "Link",
+     "owner": "site"
+    },
+    {
+     "asset_id": "poc_site",
+     "component": "Link",
+     "owner": "site"
+    }
+   ],
+   "built_digest": "3b7a6c898c1dda42",
+   "built_inputs_digest": "d9fa2566dcaf7935",
+   "connection_fee_payee": null,
+   "export_revenue_to": "site_party",
+   "externals": [
+    "retailer",
+    "dso",
+    "tso",
+    "market",
+    "tax_authority",
+    "capex_supplier",
+    "om_contractor",
+    "Solar BV",
+    "Other AG"
+   ],
+   "hub_members": [],
+   "participants": [
+    {
+     "currency": "EUR",
+     "id": "site",
+     "name": "site",
+     "role": "site_owner"
+    }
+   ],
+   "tariff_payees": [],
+   "template": "single_owner",
+   "template_version": "single_owner@4"
+  },
+  "drafts": [],
+  "notes": []
+ },
+ "single_owner/other_buyer/hub": {
+  "config": {
+   "allocation": null,
+   "asset_owners": [
+    {
+     "asset_id": "pv",
+     "component": "Generator",
+     "owner": "site"
+    },
+    {
+     "asset_id": "pv2",
+     "component": "Generator",
+     "owner": "site"
+    },
+    {
+     "asset_id": "bess",
+     "component": "StorageUnit",
+     "owner": "site"
+    },
+    {
+     "asset_id": "import",
+     "component": "Link",
+     "owner": "site"
+    },
+    {
+     "asset_id": "poc_site",
+     "component": "Link",
+     "owner": "site"
+    },
+    {
+     "asset_id": "import2",
+     "component": "Link",
+     "owner": "site"
+    }
+   ],
+   "built_digest": "b313a81ee319e760",
+   "built_inputs_digest": "89688911aa1f4505",
+   "connection_fee_payee": null,
+   "export_revenue_to": "site_party",
+   "externals": [
+    "retailer",
+    "dso",
+    "tso",
+    "market",
+    "tax_authority",
+    "capex_supplier",
+    "om_contractor",
+    "Solar BV",
+    "Other AG"
+   ],
+   "hub_members": [],
+   "participants": [
+    {
+     "currency": "EUR",
+     "id": "site",
+     "name": "site",
+     "role": "site_owner"
+    }
+   ],
+   "tariff_payees": [],
+   "template": "single_owner",
+   "template_version": "single_owner@4"
+  },
+  "drafts": [],
+  "notes": []
+ },
+ "single_owner/ppa/edge": {
+  "config": {
+   "allocation": null,
+   "asset_owners": [
+    {
+     "asset_id": "pv",
+     "component": "Generator",
+     "owner": "site"
+    },
+    {
+     "asset_id": "bess",
+     "component": "StorageUnit",
+     "owner": "site"
+    },
+    {
+     "asset_id": "import",
+     "component": "Link",
+     "owner": "site"
+    },
+    {
+     "asset_id": "poc_site",
+     "component": "Link",
+     "owner": "site"
+    }
+   ],
+   "built_digest": "5a426d0323c5661d",
+   "built_inputs_digest": "688318a7f2e2f361",
+   "connection_fee_payee": null,
+   "export_revenue_to": "site_party",
+   "externals": [
+    "retailer",
+    "dso",
+    "tso",
+    "market",
+    "tax_authority",
+    "capex_supplier",
+    "om_contractor",
+    "Solar BV"
+   ],
+   "hub_members": [],
+   "participants": [
+    {
+     "currency": "EUR",
+     "id": "site",
+     "name": "site",
+     "role": "site_owner"
+    }
+   ],
+   "tariff_payees": [],
+   "template": "single_owner",
+   "template_version": "single_owner@4"
+  },
+  "drafts": [],
+  "notes": []
+ },
+ "single_owner/ppa/hub": {
+  "config": {
+   "allocation": null,
+   "asset_owners": [
+    {
+     "asset_id": "pv",
+     "component": "Generator",
+     "owner": "site"
+    },
+    {
+     "asset_id": "pv2",
+     "component": "Generator",
+     "owner": "site"
+    },
+    {
+     "asset_id": "bess",
+     "component": "StorageUnit",
+     "owner": "site"
+    },
+    {
+     "asset_id": "import",
+     "component": "Link",
+     "owner": "site"
+    },
+    {
+     "asset_id": "poc_site",
+     "component": "Link",
+     "owner": "site"
+    },
+    {
+     "asset_id": "import2",
+     "component": "Link",
+     "owner": "site"
+    }
+   ],
+   "built_digest": "ef40dcdd960647f1",
+   "built_inputs_digest": "dc9464c42addacd3",
+   "connection_fee_payee": null,
+   "export_revenue_to": "site_party",
+   "externals": [
+    "retailer",
+    "dso",
+    "tso",
+    "market",
+    "tax_authority",
+    "capex_supplier",
+    "om_contractor",
+    "Solar BV"
+   ],
+   "hub_members": [],
+   "participants": [
+    {
+     "currency": "EUR",
+     "id": "site",
+     "name": "site",
+     "role": "site_owner"
+    }
+   ],
+   "tariff_payees": [],
+   "template": "single_owner",
+   "template_version": "single_owner@4"
+  },
+  "drafts": [],
+  "notes": []
+ },
+ "single_owner/ppa_lease/edge": {
+  "config": {
+   "allocation": null,
+   "asset_owners": [
+    {
+     "asset_id": "pv",
+     "component": "Generator",
+     "owner": "site"
+    },
+    {
+     "asset_id": "bess",
+     "component": "StorageUnit",
+     "owner": "site"
+    },
+    {
+     "asset_id": "import",
+     "component": "Link",
+     "owner": "site"
+    },
+    {
+     "asset_id": "poc_site",
+     "component": "Link",
+     "owner": "site"
+    }
+   ],
+   "built_digest": "fb6104d13c9c6064",
+   "built_inputs_digest": "f59363690950fec7",
+   "connection_fee_payee": null,
+   "export_revenue_to": "site_party",
+   "externals": [
+    "retailer",
+    "dso",
+    "tso",
+    "market",
+    "tax_authority",
+    "capex_supplier",
+    "om_contractor",
+    "Solar BV",
+    "Leasing GmbH"
+   ],
+   "hub_members": [],
+   "participants": [
+    {
+     "currency": "EUR",
+     "id": "site",
+     "name": "site",
+     "role": "site_owner"
+    }
+   ],
+   "tariff_payees": [],
+   "template": "single_owner",
+   "template_version": "single_owner@4"
+  },
+  "drafts": [],
+  "notes": []
+ },
+ "single_owner/ppa_lease/hub": {
+  "config": {
+   "allocation": null,
+   "asset_owners": [
+    {
+     "asset_id": "pv",
+     "component": "Generator",
+     "owner": "site"
+    },
+    {
+     "asset_id": "pv2",
+     "component": "Generator",
+     "owner": "site"
+    },
+    {
+     "asset_id": "bess",
+     "component": "StorageUnit",
+     "owner": "site"
+    },
+    {
+     "asset_id": "import",
+     "component": "Link",
+     "owner": "site"
+    },
+    {
+     "asset_id": "poc_site",
+     "component": "Link",
+     "owner": "site"
+    },
+    {
+     "asset_id": "import2",
+     "component": "Link",
+     "owner": "site"
+    }
+   ],
+   "built_digest": "fb0de3aef2aa5e40",
+   "built_inputs_digest": "170f2cc2e1dddb09",
+   "connection_fee_payee": null,
+   "export_revenue_to": "site_party",
+   "externals": [
+    "retailer",
+    "dso",
+    "tso",
+    "market",
+    "tax_authority",
+    "capex_supplier",
+    "om_contractor",
+    "Solar BV",
+    "Leasing GmbH"
+   ],
+   "hub_members": [],
+   "participants": [
+    {
+     "currency": "EUR",
+     "id": "site",
+     "name": "site",
+     "role": "site_owner"
+    }
+   ],
+   "tariff_payees": [],
+   "template": "single_owner",
+   "template_version": "single_owner@4"
+  },
+  "drafts": [],
+  "notes": []
+ }
+}
