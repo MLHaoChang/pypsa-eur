@@ -67,6 +67,8 @@ from services.study_chain.availability import downtime_minutes, metric_ref, perc
 SCHEMA = 1
 GROUPS = ("load_side", "generation_side")
 TOL = 1e-6
+#: The most strings a backup may hold: the k-of-n block enumerates them, so a count past this is refused.
+MAX_STRINGS = 1000
 #: The stage-4 search stops this many strings above the N the shortfall needs.
 MAX_EXTRA_STRINGS = 50
 
@@ -76,6 +78,8 @@ SUBSYSTEM_NOTE = (
     "subsystem value: meeting the site target at the battery strings is a necessary floor, not an allocation "
     "of the site's critical-load availability"
 )
+#: The `dc_backup.size_bess` keys the stages read.
+BACKUP_KEYS = ("strings_n", "string_mw", "p_mw", "e_usable_mwh_per_string")
 RELIABILITY_SOURCES = ("measured", "datasheet", "assumed", "placeholder")
 
 #: key -> (label, unit, stage that first sizes it)
@@ -154,6 +158,13 @@ def _num(name: str, v) -> float:
     return x
 
 
+def _count(name: str, v) -> int:
+    x = _num(name, v)
+    if x != int(x):
+        raise BessFourStageError(f"{name}: {x} is not a whole number")
+    return int(x)
+
+
 def _opt(name: str, v) -> float | None:
     return None if v is None else _num(name, v)
 
@@ -195,12 +206,20 @@ def _backup(b: Mapping | None) -> dict | None:
     """The backup strings, or None when there are none (genset mode, or no backup given)."""
     if b is None:
         return None
-    strings = _num("backup.strings", b.get("strings", 0))
-    if strings <= 0:
+    strings = _count("backup.strings", b.get("strings", 0))
+    if strings == 0:
         return None
+    missing = [k for k in BACKUP_KEYS if k not in b]
+    if missing:
+        raise BessFourStageError(f"backup: missing {', '.join(missing)} (a dc_backup.size_bess result)")
+    strings_n = _count("backup.strings_n", b["strings_n"])
+    # `dc_backup.redundant_units`: N, N+1 or 2N, so the strings are N to 2N (N + 1 when N is 0 is refused too).
+    if not (1 <= strings_n <= strings <= 2 * strings_n) or strings > MAX_STRINGS:
+        raise BessFourStageError(
+            f"backup: {strings} strings for N = {strings_n} is not a redundancy tier of at most {MAX_STRINGS} strings")
     return {
-        "strings": int(strings),
-        "strings_n": int(_num("backup.strings_n", b["strings_n"])),
+        "strings": strings,
+        "strings_n": strings_n,
         "string_mw": _num("backup.string_mw", b["string_mw"]),
         "p_mw": _num("backup.p_mw", b["p_mw"]),
         "e_usable_mwh_per_string": _num("backup.e_usable_mwh_per_string", b["e_usable_mwh_per_string"]),
@@ -211,8 +230,24 @@ def _backup(b: Mapping | None) -> dict | None:
 # ── stages ───────────────────────────────────────────────────────────────────
 
 
+def _finite(name: str, value: float) -> float:
+    """A figure the stages computed from finite inputs, checked finite too (an overflow is refused, not shown)."""
+    if not math.isfinite(value):
+        raise BessFourStageError(f"{name}: the computed value {value} is not finite")
+    return float(value)
+
+
+def _sum(name: str, terms) -> float:
+    """``math.fsum`` of ``terms``, refused when the sum (or a term) overflows."""
+    try:
+        return _finite(name, math.fsum(terms))
+    except OverflowError:
+        raise BessFourStageError(f"{name}: the computed value overflows") from None
+
+
 def _driver(name, label, value, unit, source, basis=None) -> dict:
-    return {"name": name, "label": label, "value": float(value), "unit": unit, "basis": basis, "source": source}
+    return {"name": name, "label": label, "value": _finite(name, value), "unit": unit, "basis": basis,
+            "source": source}
 
 
 def _stage(number: int, name: str, quantity: str, drivers: list[dict], reason: str) -> dict:
@@ -229,13 +264,26 @@ def _not_sized(number, name, quantity, reason, drivers=()) -> dict:
             "value": None, "binding": None, "reason": reason}
 
 
+def _solved_p(units: list[Unit]) -> float:
+    return _sum("solved power", (u.p_mw for u in units))
+
+
+def _solved_e(units: list[Unit]) -> float:
+    """The group's solved usable energy: nameplate e_nom x (e_max_pu - e_min_pu)."""
+    return _sum("solved energy", (u.e_nom_mwh * u.usable_fraction for u in units))
+
+
 def _q_poc(units: list[Unit]) -> float:
-    """The PCS share of the POC reactive need: sqrt((p + S_x)^2 - p^2) per store, at its solved power."""
-    return math.fsum(math.sqrt(max((u.p_mw + u.s_x_mva) ** 2 - u.p_mw ** 2, 0.0)) for u in units)
+    """The PCS share of the POC reactive need, in Mvar: what the solve assigned to the PCS oversize (the STATCOM
+    covers the rest), sqrt((p + S_x)^2 - p^2) per store at its solved power, the exact PQ circle `pcs_statcom`'s
+    chord is an inner bound of. The inverter must carry it with the required P at once: sqrt(P^2 + Q^2)."""
+    return _sum("reactive need", (math.sqrt(max((u.p_mw + u.s_x_mva) ** 2 - u.p_mw ** 2, 0.0)) for u in units))
 
 
 def _duration_factor(units: list[Unit]) -> float | None:
     """Usable MWh per MW of the duration floor: the largest min_hours x usable fraction among the group's units."""
+    # min_hours bounds the nameplate E/P (`split_storage.duration_problem`), so the usable floor is P x min_hours x
+    # the usable fraction.
     vals = [u.min_hours * u.usable_fraction for u in units if u.min_hours is not None and u.min_hours > 0]
     return max(vals) if vals else None
 
@@ -266,7 +314,7 @@ def _group(group: str, units: list[Unit], d: Drivers, backup: dict | None) -> di
                                  backup["p_mw"], "MW", SRC_BACKUP))
     if not load and units:
         p_drivers.append(_driver("solved_power", "Shifting and reserve power the LP chose",
-                                 math.fsum(u.p_mw for u in units), "MW", SRC_LP))
+                                 _solved_p(units), "MW", SRC_LP))
     s1 = _stage(1, "power", "power_mw", p_drivers, "no power driver for this group")
     p1 = s1["value"]
 
@@ -280,7 +328,7 @@ def _group(group: str, units: list[Unit], d: Drivers, backup: dict | None) -> di
                                  backup["strings"] * backup["e_usable_mwh_per_string"], "MWh", SRC_BACKUP, USABLE))
     if not load and units:
         e_drivers.append(_driver("solved_energy", "Shifting and reserve energy the LP chose",
-                                 math.fsum(u.e_nom_mwh * u.usable_fraction for u in units), "MWh", SRC_LP,
+                                 _solved_e(units), "MWh", SRC_LP,
                                  "usable: nameplate e_nom x (e_max_pu - e_min_pu)"))
     dur = _duration_factor(units)
     if p1 is not None and dur is not None:
@@ -335,24 +383,24 @@ def _group(group: str, units: list[Unit], d: Drivers, backup: dict | None) -> di
     raised = {key: QUANTITIES[key][2] for key in values}
     if s4["status"] == "sized" and s4["value"] > backup["strings"]:
         # The larger fleet: power, energy and the inverter rating again (GK A F4).
-        p4 = s4["value"] * backup["string_mw"]
-        if p1 is not None and p4 > p1 + TOL:
+        # Stage 4 sized means the load group has backup strings, so stages 1-3 are sized (backup drivers).
+        p4 = _finite("power_mw", s4["value"] * backup["string_mw"])
+        if p4 > p1 + TOL:
             values["power_mw"], raised["power_mw"] = p4, 4
         p_final = values["power_mw"]
         e4 = s4["value"] * backup["e_usable_mwh_per_string"]
         if dur is not None:
             e4 = max(e4, p_final * dur)
-        if s2["value"] is not None and e4 > s2["value"] + TOL:
+        if _finite("energy_mwh", e4) > s2["value"] + TOL:
             values["energy_mwh"], raised["energy_mwh"] = e4, 4
-        if s3["value"] is not None:
-            m4 = math.hypot(p_final, q)
-            if m4 > s3["value"] + TOL:
-                values["inverter_mva"], raised["inverter_mva"] = m4, 4
+        m4 = _finite("inverter_mva", math.hypot(p_final, q))
+        if m4 > s3["value"] + TOL:
+            values["inverter_mva"], raised["inverter_mva"] = m4, 4
 
     held = {
-        "power_mw": math.fsum(u.p_mw for u in units) if units else None,
-        "energy_mwh": math.fsum(u.e_nom_mwh * u.usable_fraction for u in units) if units else None,
-        "inverter_mva": math.fsum(u.p_mw + u.s_x_mva for u in units) if units else None,
+        "power_mw": _solved_p(units) if units else None,
+        "energy_mwh": _solved_e(units) if units else None,
+        "inverter_mva": _sum("held inverter_mva", (u.p_mw + u.s_x_mva for u in units)) if units else None,
         "strings": backup["strings"] if load and backup is not None else None,
     }
     by_stage = {s["quantity"]: s for s in stages}

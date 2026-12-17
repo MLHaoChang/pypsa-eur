@@ -806,9 +806,14 @@ def _escr(n, inp, sizes) -> dict:
                   value=escr, limit=inp.escr_min)
 
 
-def _smoothing(n, inp, sizes) -> dict:
+def _smoothing_floors(inp) -> tuple[dict, dict]:
+    """The closed-form smoothing floors and the floors the LP takes (raised by a current smoothing run)."""
     closed = floors_from_envelope(inp.envelope, inp.ramp_mw_per_min)
-    floors = floors_with_smoothing(closed, inp.simulated_floors)
+    return closed, floors_with_smoothing(closed, inp.simulated_floors)
+
+
+def _smoothing(n, inp, sizes) -> dict:
+    closed, floors = _smoothing_floors(inp)
     p_floor, e_floor = floors["power_floor_mw"], floors["energy_floor_mwh"]
     # DC07-FLOORS-1: the floor is the larger of the two, and both are shown. Without a run nothing is added.
     shown = {} if inp.simulated_floors is None else {
@@ -952,7 +957,7 @@ def bess_requirement(n, out: dict, inp: SizingInputs) -> dict | None:
     if not sizes:
         return None
     try:
-        floors = floors_with_smoothing(floors_from_envelope(inp.envelope, inp.ramp_mw_per_min), inp.simulated_floors)
+        _, floors = _smoothing_floors(inp)
         drivers = bfs.Drivers(smoothing_power_mw=floors["power_floor_mw"],
                               smoothing_energy_mwh=floors["energy_floor_mwh"], backup=inp.backup_sizing,
                               availability_target=inp.availability_target,

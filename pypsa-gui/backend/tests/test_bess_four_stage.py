@@ -361,3 +361,89 @@ def test_the_table_is_plain_json():
     t = bfs.size([LOAD, GEN], SCENARIOS[1][1])
     assert json.loads(json.dumps(t)) == t
     assert isinstance(_q(t, "strings")["value"], int)
+
+
+# ── edges the mutant run found ───────────────────────────────────────────────
+
+
+def test_units_may_come_as_any_iterable():
+    t = bfs.size((u for u in [LOAD, GEN]), Drivers())
+    assert _g(t)["units"] == ["ls"] and _g(t, "generation_side")["units"] == ["gs"]
+
+
+def test_no_solved_driver_enters_the_load_side_group():
+    t = bfs.size([LOAD], Drivers())
+    assert [d["name"] for s in _g(t)["stages"] for d in s["drivers"]] == []
+    assert _q(t, "power_mw")["status"] == "not_sized"
+
+
+@pytest.mark.parametrize("backup,match", [
+    ({"strings": 4, "string_mw": 5.0}, "missing strings_n, p_mw, e_usable_mwh_per_string"),
+    ({**BACKUP, "strings": 2.5}, "not a whole number"),
+    ({**BACKUP, "string_mw": "five"}, "not a number"),
+    ({**BACKUP, "strings": 7}, "not a redundancy tier"),
+    ({**BACKUP, "strings": 2}, "not a redundancy tier"),
+    ({**BACKUP, "strings": 1001, "strings_n": 600}, "at most 1000"),
+    ({**BACKUP, "strings_n": 0}, "not a redundancy tier"),
+])
+def test_a_malformed_backup_is_refused_by_name(backup, match):
+    with pytest.raises(BessFourStageError, match=match):
+        bfs.size([LOAD], Drivers(backup=backup))
+
+
+def test_a_malformed_backup_in_the_hook_is_a_named_refusal():
+    from services.adequacy import sizing_loop_runner as slr
+
+    out = {"final": {"sizes": {"charger:s": 6.0, "store:s": 4.0}}}
+    got = slr.bess_requirement(_net(role="load_side"), out, _inputs(backup_sizing={"strings": 4}))
+    assert set(got) == {"refused"} and "missing strings_n" in got["refused"]
+
+
+def test_an_overflowing_result_is_refused_not_shown():
+    huge = Unit("g", "generation_side", p_mw=1e308, e_nom_mwh=1.0, s_x_mva=1e308)
+    with pytest.raises(BessFourStageError, match="overflows|not finite"):
+        bfs.size([huge, huge], Drivers())
+    with pytest.raises(BessFourStageError, match="not finite"):
+        bfs.size([Unit("g", "load_side", p_mw=1.0, e_nom_mwh=1.0)],
+                 Drivers(backup={**BACKUP, "string_mw": 1e308}, availability_target=0.9999, string_reliability=REL))
+
+
+def test_an_empty_usable_window_is_accepted():
+    unit = Unit("z", "generation_side", p_mw=1.0, e_nom_mwh=4.0, e_min_pu=0.5, e_max_pu=0.5)
+    assert _q(bfs.size([unit], Drivers()), "energy_mwh", "generation_side")["value"] == 0.0
+
+
+def test_a_target_exactly_met_needs_no_further_string():
+    exact = _rbd(5, 3)
+    t = bfs.size([LOAD], Drivers(backup=BACKUP, availability_target=exact, string_reliability=REL))
+    assert _stage(t, 4)["value"] == 5 and _g(t)["availability"]["meets_target"] is True
+
+
+def test_the_generation_group_holds_no_backup_string():
+    t = bfs.size([LOAD, GEN], Drivers(backup=BACKUP))
+    assert _q(t, "strings", "generation_side")["held"] is None
+    assert _q(t, "strings")["held"] == 4
+
+
+def test_a_zero_min_hours_is_no_duration_driver():
+    unit = Unit("g", "generation_side", p_mw=1.0, e_nom_mwh=4.0, min_hours=0.0)
+    names = [d["name"] for d in _stage(bfs.size([unit], Drivers()), 2, "generation_side")["drivers"]]
+    assert names == ["solved_energy"]
+
+
+def test_the_redundancy_driver_names_its_tier():
+    def label(red):
+        t = bfs.size([LOAD], Drivers(backup={**BACKUP, "redundancy": red}, availability_target=0.9,
+                                     string_reliability=REL))
+        return _stage(t, 4)["drivers"][0]["label"]
+
+    assert label("N+1") == "Redundancy tier (N+1)"
+    assert label("") == "Redundancy tier (as given)"
+
+
+def test_a_store_without_min_hours_has_no_duration():
+    units = bfs.units_from_network(_net(role="load_side"), {"charger:s": 6.0, "charger:plain": 1.0})
+    assert [(u.name, u.min_hours, u.e_nom_mwh) for u in units] == [("s", 0.25, 0.0), ("plain", None, 0.0)]
+    n = _net()
+    n.stores = n.stores.drop(columns="min_hours")
+    assert bfs.units_from_network(n, {"charger:s": 1.0})[0].min_hours is None
