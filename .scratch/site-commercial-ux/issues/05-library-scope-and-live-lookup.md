@@ -58,4 +58,4 @@ The L4 security plan, with each C8 item traced to a section and its tests, is `.
 
 ### 2026-12-18 L4 PR3: org-added allowlist hosts are a later ticket (GK B (103))
 
-In L4 an org admin may enable a subset of the shipped allowlist but cannot add a host, narrower than the design's "admin-managed per org" (`library-and-live-lookup.md` §3.6). Letting an org add hosts is its own later ticket, with its own security review, not filed yet; it is held here until it is.
+In L4 an org admin may enable a subset of the shipped allowlist but cannot add a host, narrower than the design's "admin-managed per org" (`library-and-live-lookup.md` §3.6). Letting an org add hosts is its own later ticket, with its own security review: `.scratch/site-commercial-ux/issues/18-org-added-allowlist-hosts.md`.
