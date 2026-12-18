@@ -653,6 +653,7 @@ def test_route_native_true_fetches_native_and_stores_the_bound_series(
 
     out, calls = _route(db, seeded_identity, tmp_path, monkeypatch, True)
     assert calls == {"native": 1, "hourly": 0}
+    assert (out.resolution, out.held) == ("PT15M", False)
     assert out.ref.id == "entsoe_da_DE-LU_2024_native" and out.ref.semantics is not None
     m = SS.resolve(db, seeded_identity["org_id"], out.ref)
     assert (m.resolution, m.product, m.node) == ("PT15M", "day_ahead", "DE-LU")
@@ -663,6 +664,7 @@ def test_route_native_false_is_the_unchanged_hourly_landing(
 ):
     out, calls = _route(db, seeded_identity, tmp_path, monkeypatch, False)
     assert calls == {"native": 0, "hourly": 1}
+    assert (out.resolution, out.held) == (None, False)
     assert out.ref.id == "entsoe_da_DE-LU_2024" and out.ref.semantics is None
 
 

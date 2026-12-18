@@ -145,7 +145,7 @@ EXTRA_SOURCES = [
                     "pypsa-gui/backend/tests/test_market_prices.py",
                     "pypsa-gui/backend/tests/test_price_products.py",
                 ],
-                "note": "One zone, one complete UTC year per fetch; lands in the user's Library. Not a common default. With native=true (LG-11) the published resolution is kept (no resampling) and an LG-03 manifest is bound; the user's own token, nothing shipped.",
+                "note": "One zone, one complete UTC year per fetch; lands in the user's Library. Not a common default. With native=true (LG-11) the published resolution is kept (a coarser source period's price is held per finer interval, never averaged; the source segments are stated) and an LG-03 manifest is bound; the user's own token, nothing shipped.",
             }
         ],
     },

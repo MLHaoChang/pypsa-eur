@@ -176,6 +176,10 @@ class DayAheadOut(BaseModel):
     year: int
     fetched: str
     source: str = market_prices.SOURCE
+    # LG-11: only for a native landing: the stored step (ISO-8601) and whether
+    # coarser source prices were held per step. None / False otherwise.
+    resolution: str | None = None
+    held: bool = False
 
 
 def _lock_target(project: AuthorizedProject) -> SimpleNamespace | None:
@@ -264,4 +268,11 @@ def post_day_ahead(
     except project_write_gate.RequesterViewOnly:
         raise project_write_gate.refusal() from None
     market_prices.store_zone(project.directory, body.zone)
-    return DayAheadOut(ref=ref, zone=body.zone, year=body.year, fetched=fetched)
+    return DayAheadOut(
+        ref=ref,
+        zone=body.zone,
+        year=body.year,
+        fetched=fetched,
+        resolution=day.resolution if body.native else None,
+        held=day.held if body.native else False,
+    )
