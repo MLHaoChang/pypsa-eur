@@ -1,5 +1,6 @@
 import { Play, Zap, Search, Loader, PanelRightClose, PanelRightOpen, Undo2, Save, Check, Command, LayoutGrid } from 'lucide-react'
 import { useOpenProjectIsStudy, useOpenProjectKindPending } from '../hooks/useOpenProjectKind'
+import { useBundleRunActive, BUNDLE_RUN_WORD, BUNDLE_RUN_BLOCKED } from '../api/useBundleRunActive'
 import { useQuery, useMutation, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { useNavigate } from 'react-router-dom'
 import { useSimulationStore, appLog } from '../store/simulationStore'
@@ -36,7 +37,7 @@ import { useRunGate } from '../hooks/useRunGate'
 import { useVerdictStudyEntry } from '../hooks/useVerdictStudyEntry'
 import { useGoalStudy } from '../pages/hubDesign/useGoalStudy'
 import { staleKindsSentence, uncheckedKindsSentence, useStaleRunKinds, useUncheckedRunKinds } from '../hooks/useStaleRunKinds'
-import { openFlowTarget, openSectionInExpert } from './flowNavigation'
+import { openFlowTarget, openSectionInExpert, openThreeFutures } from './flowNavigation'
 import { componentLabel } from '../utils/componentLabels'
 import { signFirstEuro } from '../utils/format'
 
@@ -665,6 +666,8 @@ export default function AppHeader() {
   const studyEntry = useVerdictStudyEntry()
   const goalStudy = useGoalStudy(studyEntry.hasStudy)
   const verdictRun = uiMode === 'expert' && studyEntry.hasStudy
+  // DC 37c: a bundle stage runs outside the solver; Run waits for it, as it waits for a solve.
+  const bundleRunning = useBundleRunActive(currentProject)
   const runGate = useRunGate(verdictRun ? 'all' : 'optimisation')
   const isStudy = useOpenProjectIsStudy()
   // Held until the kind is known, so a study's header never flashes Run LOPF.
@@ -1232,13 +1235,13 @@ export default function AppHeader() {
         const studyBlocked = verdictRun && (goalStudy.built.body === null || goalStudy.vollMissing)
         const studyReason = goalStudy.problem
           ?? (goalStudy.vollMissing ? 'Set a value of lost load to run the study.' : 'The study inputs are still being read.')
-        const gated = (runGate.blocked || studyBlocked) && !amber
-        const gateReason = runGate.blocked ? runGate.reason : studyReason
+        const gated = (runGate.blocked || studyBlocked || bundleRunning) && !amber
+        const gateReason = bundleRunning ? BUNDLE_RUN_BLOCKED : runGate.blocked ? runGate.reason : studyReason
         const queuedLabel = `Queued${myJob?.position != null ? ` #${myJob.position}` : ''}`
         return (<>
           {gated && (
             <button type="button" data-testid="run-blocker"
-              onClick={() => runGate.blocker && runGate.blocked ? openFlowTarget(runGate.blocker.target) : openSectionInExpert('readiness')}
+              onClick={() => bundleRunning ? openThreeFutures() : runGate.blocker && runGate.blocked ? openFlowTarget(runGate.blocker.target) : openSectionInExpert('readiness')}
               title={`${gateReason ?? ""} Show the field to fix`}
               className="max-w-[18rem] shrink-0 truncate text-[11px] text-warn underline-offset-2 hover:underline">
               {gateReason}
@@ -1314,12 +1317,14 @@ export default function AppHeader() {
           Guided goal study shows "Running…". The run strip has the details. */}
       {(() => {
         const queued = jobQueued
-        const studying = !queued && status !== 'running' && projectRun != null && projectRun.jobId == null
-        const dot = queued || studying ? STATUS_DOT.running : (STATUS_DOT[status] ?? STATUS_DOT.idle)
+        const bundling = !queued && status !== 'running' && bundleRunning
+        const studying = !queued && !bundling && status !== 'running' && projectRun != null && projectRun.jobId == null
+        const dot = queued || studying || bundling ? STATUS_DOT.running : (STATUS_DOT[status] ?? STATUS_DOT.idle)
         const label = queued
           ? `Queued${myJob?.position != null ? ` #${myJob.position}` : ''}`
           // The pill names the run in the words of the button that started it:
           // "Run study" (Guided) or the Run button's mode word (Expert).
+          : bundling ? `Running ${BUNDLE_RUN_WORD}…`
           : studying ? 'Running study…'
           : status === 'running' && (myJob == null || (myJob.kind ?? 'solve') === 'solve') ? `Running ${modeWord}…`
           : (STATUS_LABEL[status] ?? 'Idle')
