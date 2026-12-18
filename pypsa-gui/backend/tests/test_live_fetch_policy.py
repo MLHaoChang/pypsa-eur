@@ -1,25 +1,142 @@
 """SCU 05 L4 fetch core: the pure rules (security plan §2–§4) and the ledger (§3, §8, GK B (104) B4/B5).
 
-The §11 matrix runs end to end in `test_live_fetch.py`; this file pins the
-pieces it cannot reach: the shipped list, the allowlist loader's own checks,
-the process facts, the audit key and the append-only ledger.
+PR4b of the GK B (104) slice plan: the §3/§4 rows of the §11 matrix as case
+tables over the pure functions, the switch reads, the B1 process gate, the B4
+audit key and the append-only ledger. PR4b1 imports `URL_CASES` and
+`DNS_CASES` for its end-to-end matrix (audit rows, zero resolve/dial) with the
+wire code; PR4b2 adds the budgets (§10).
 """
 
 from __future__ import annotations
 
 import ast
+import logging
 import inspect
 import json
 import uuid
 
+import idna
 import pytest
 
-from db.models import LiveFetchOrgHost
+from sqlalchemy import select
+
+from db.models import LiveFetchAudit, LiveFetchOrgHost
 from services.library import live_fetch_ledger as ledger
 from services.library import live_fetch_policy as policy
-from tests._live_fetch_fixture import AUDIT_KEY, PDF, fetcher, live, net, pki, response, rows, server  # noqa: F401
+from services.library.live_fetch_policy import Refused
 
+AUDIT_KEY = "k" * 40
 KEY = AUDIT_KEY.encode()
+REG, TSO = "tariffs.fixture.test", "data.tso.fixture.test"
+PUBLIC_V4, PUBLIC_V6 = "93.184.216.34", "2606:2800:220:1:248:1893:25c8:1946"
+
+# --- the §3/§4 case tables (GK B (104)): PR4b drives the pure functions over
+# them; PR4b1's end-to-end matrix imports the same tables and adds the audit
+# row and zero-resolve / zero-dial assertions.
+
+_LOOKALIKE = "https://d\u0430ta.tso.fixture.test/files/a.pdf"  # Cyrillic a
+URL_CASES = [
+    ("T-URL-01", "https://evil.test/files/a.pdf", policy.HOST_NOT_ALLOWED),
+    ("T-URL-02", f"http://{TSO}/files/a.pdf", policy.URL_REFUSED),
+    ("T-URL-03", "https://127.0.0.1/files/a.pdf", policy.URL_REFUSED),
+    ("T-URL-04", "https://[::1]/files/a.pdf", policy.URL_REFUSED),
+    ("T-URL-05", "https://2130706433/files/a.pdf", policy.URL_REFUSED),
+    ("T-URL-06", "https://0177.0.0.1/files/a.pdf", policy.URL_REFUSED),
+    ("T-URL-07-hex", "https://0x7f.0.0.1/files/a.pdf", policy.URL_REFUSED),
+    ("T-URL-07-short", "https://127.1/files/a.pdf", policy.URL_REFUSED),
+    ("T-URL-08", f"https://{TSO}:8443/files/a.pdf", policy.URL_REFUSED),
+    ("T-URL-09", f"https://user:pw@{TSO}/files/a.pdf", policy.URL_REFUSED),
+    ("T-URL-10-unicode", _LOOKALIKE, policy.URL_REFUSED),
+    ("T-URL-10-punycode", "https://" + idna.encode("d\u0430ta", uts46=True).decode() + ".tso.fixture.test/files/a",
+     policy.HOST_NOT_ALLOWED),
+    ("T-URL-11", f"https://www.{TSO}/files/a.pdf", policy.HOST_NOT_ALLOWED),
+    ("T-URL-12", f"https://{TSO}/admin/a.pdf", policy.URL_REFUSED),
+    ("T-URL-12-dots", f"https://{TSO}/files/../admin/a.pdf", policy.URL_REFUSED),
+    ("T-URL-14", f"https://{TSO}/files%2f..%2fadmin", policy.URL_REFUSED),
+    ("T-URL-15-encoded", f"https://{TSO}/files/a%5Cb.pdf", policy.URL_REFUSED),
+    ("T-URL-15-backslash", f"https://{TSO}/files\\..\\admin", policy.URL_REFUSED),
+    ("T-URL-16", f"https://{TSO}/files/%2e%2e/admin", policy.URL_REFUSED),
+    ("T-URL-17", f"https://{TSO}/files/%252f", policy.URL_REFUSED),
+    ("T-URL-length", f"https://{TSO}/files/" + "a" * 2048, policy.URL_REFUSED),
+    ("T-URL-crlf", f"https://{TSO}/files/a.pdf\r\nX: y", policy.URL_REFUSED),
+    ("T-URL-port-empty", f"https://{TSO}:/files/a.pdf", policy.URL_REFUSED),
+    ("T-URL-empty-host", "https:///files/a.pdf", policy.URL_REFUSED),
+    ("T-URL-idna-fails", f"https://a..{TSO}/files/a.pdf", policy.URL_REFUSED),
+]
+
+DNS_CASES = [
+    ("T-DNS-01", [PUBLIC_V4, "10.0.0.1", PUBLIC_V6]),
+    ("T-DNS-03-v4", ["169.254.169.254"]), ("T-DNS-03-v6", ["fd00:ec2::254"]),
+    ("T-DNS-03-alibaba", ["100.100.100.200"]),
+    ("T-DNS-04-v4", ["127.0.0.1"]), ("T-DNS-04-v6", [PUBLIC_V4, "::1"]),
+    ("T-DNS-05", ["100.64.1.1"]), ("T-DNS-06", ["::ffff:127.0.0.1"]), ("T-DNS-07", ["2002:7f00:1::"]),
+    ("T-DNS-08", ["2001:0:4136:e378:8000:63bf:3fff:fdd2"]), ("T-DNS-09", ["64:ff9b::a9fe:a9fe"]),
+    ("T-DNS-nat64-local", ["64:ff9b:1::1"]), ("T-DNS-compat", ["::7f00:1"]), ("T-DNS-multicast", ["224.0.0.1"]),
+    ("T-DNS-doc", ["192.0.2.1"]), ("T-DNS-unspecified", ["0.0.0.0"]), ("T-DNS-scoped", ["fe80::1%eth0"]),
+    ("T-DNS-private-v6", ["fc00::1"]), ("T-DNS-garbage", ["not-an-ip"]), ("T-DNS-empty", []),
+]
+
+ALLOW = policy.load_allowlist()
+ALL = frozenset(ALLOW.hosts)
+PAGE = ("fixture-regulator", "grid-tariff")
+
+
+@pytest.mark.parametrize("url,reason", [c[1:] for c in URL_CASES], ids=[c[0] for c in URL_CASES])
+def test_url_case_table_refused(url, reason):
+    with pytest.raises(Refused) as info:
+        policy.validate_url(url, ALLOW, ALL)
+    assert info.value.reason == reason, info.value.detail
+
+
+@pytest.mark.parametrize("answer", [c[1] for c in DNS_CASES], ids=[c[0] for c in DNS_CASES])
+def test_dns_case_table_refused(answer):
+    with pytest.raises(Refused) as info:
+        policy.check_addresses(answer)
+    assert info.value.reason == policy.ADDRESS_REFUSED
+
+
+def test_url_13_trailing_dot_and_upper_case_accepted():
+    valid = policy.validate_url("https://DATA.TSO.Fixture.Test./files/a.pdf?x=1#frag", ALLOW, ALL)
+    assert (valid.url, valid.target, valid.host.id) == (
+        f"https://{TSO}/files/a.pdf?x=1", "/files/a.pdf?x=1", "fixture-tso")
+    assert policy.validate_url(f"https://{TSO}:443/files", ALLOW, ALL).target == "/files"
+
+
+def test_url_host_not_enabled_for_the_org_refused():
+    with pytest.raises(Refused) as info:
+        policy.validate_url(f"https://{TSO}/files/a.pdf", ALLOW, frozenset({"fixture-regulator"}))
+    assert info.value.reason == policy.HOST_NOT_ALLOWED
+
+
+@pytest.mark.parametrize("params", [
+    {"year": "2026", "grid": "lv"}, {"year": True, "grid": "lv"}, {"year": 1999, "grid": "lv"},
+    {"year": 2026, "grid": "../lv"}, {"year": 2026, "grid": "lv", "from": "2026-13-01"},
+    {"year": 2026, "grid": "lv", "from": "20260101"}, {"year": 2026, "grid": "lv", "q": "x" * 65},
+    {"year": 2026, "grid": "lv", "q": "a\nb"}, {"year": 2026, "grid": "lv", "q": ""},
+    {"year": 2026}, {"year": 2026, "grid": "lv", "extra": 1},
+], ids=["T-URL-18-text-in-int", "T-URL-18-bool", "T-URL-18-range", "T-URL-18-path-in-enum", "T-URL-18-date",
+        "T-URL-18-date-form", "T-URL-18-text-long", "T-URL-18-text-control", "T-URL-18-text-empty",
+        "T-URL-18-missing", "T-URL-18-unknown"])
+def test_url_18_param_failing_its_type_refused(params):
+    with pytest.raises(Refused) as info:
+        policy.build_url(ALLOW.hosts[PAGE[0]], PAGE[1], params)
+    assert info.value.reason == policy.URL_REFUSED
+
+
+def test_url_18_unknown_template_and_country_type():
+    host = ALLOW.hosts[PAGE[0]]
+    for template, params in (("nope", {}), ("country-page", {"country": "de"}), ("country-page", {"country": 1})):
+        with pytest.raises(Refused):
+            policy.build_url(host, template, params)
+    assert policy.build_url(host, "country-page", {"country": "DE"}).endswith("/docs/DE/index.html")
+
+
+def test_url_19_reserved_characters_escaped_in_their_slot():
+    url = policy.build_url(ALLOW.hosts[PAGE[0]], PAGE[1],
+                           {"year": 2026, "grid": "lv", "q": "a/b?c#d&e=f", "from": "2026-01-01"})
+    assert url == f"https://{REG}/tariffs/2026/lv.pdf?q=a%2Fb%3Fc%23d%26e%3Df&from=2026-01-01"
+    assert policy.validate_url(url, ALLOW, ALL).target.endswith("?q=a%2Fb%3Fc%23d%26e%3Df&from=2026-01-01")
+    assert policy.build_url(ALLOW.hosts[PAGE[0]], PAGE[1], {"year": 2100, "grid": "hv"}).endswith("/2100/hv.pdf")
 
 
 def test_shipped_allowlist_holds_only_fixture_test_hosts():
@@ -162,38 +279,104 @@ def test_record_refuses_an_unknown_decision_and_reports_a_failed_write():
         ledger.record(ctx, "attempt", KEY, sessions=broken)
 
 
-def test_allow_01_unknown_host_id_refused_at_save(live):
-    with pytest.raises(policy.Refused) as info:
-        ledger.save_org_hosts(live["ctx"], ["fixture-tso", "evil"], live["allow"], KEY, live["sessions"])
+
+
+@pytest.mark.parametrize("facts,key", [
+    (policy.ProcessFacts("linux", 1000, 0), None),
+    (policy.ProcessFacts("linux", 1000, (1 << 20) | (1 << 25)), None),
+    (policy.ProcessFacts("darwin", 501, None), None),
+    (policy.ProcessFacts("linux", 0, 0), policy.KEY_ROOT),
+    (policy.ProcessFacts("darwin", 0, None), policy.KEY_ROOT),
+    (policy.ProcessFacts("linux", None, 0), policy.KEY_ROOT),
+    (policy.ProcessFacts("linux", 1000, 1 << policy.CAP_SYS_RESOURCE), policy.KEY_CAPABILITY),
+    (policy.ProcessFacts("linux", 1000, 1 << policy.CAP_SYS_ADMIN), policy.KEY_CAPABILITY),
+    (policy.ProcessFacts("linux", 1000, None), policy.KEY_CAPABILITY),
+    (policy.ProcessFacts("win32", 1000, 0), policy.KEY_PLATFORM),
+], ids=["B1-plain", "B1-other-caps", "B1-macos", "B1-root", "B1-macos-root", "B1-no-euid", "B1-cap-sys-resource",
+        "B1-cap-sys-admin", "B1-status-unreadable", "B1-platform"])
+def test_b1_process_refusal(facts, key):
+    assert policy.process_refusal(facts) == key
+
+
+# --- ledger against the test database ---------------------------------------------
+
+
+@pytest.fixture
+def org(_auth_db, seeded_identity):
+    _engine, sessions = _auth_db
+    org_id = seeded_identity["org_id"]
+    ctx = ledger.Context(org_id, seeded_identity["user_id"], None, "chat-1", "turn-1", "call-1")
+    yield {"ctx": ctx, "sessions": sessions, "org": org_id}
+    ledger.set_org_enabled(org_id, False, sessions)
+
+
+def _rows(org, **where):
+    with org["sessions"]() as db:
+        found = db.scalars(select(LiveFetchAudit).where(LiveFetchAudit.org_id == org["org"])
+                           .order_by(LiveFetchAudit.created_at)).all()
+        db.expunge_all()
+    return [r for r in found if all(getattr(r, k) == v for k, v in where.items())]
+
+
+def test_switches_are_read_fresh_each_time(org):
+    s = org["sessions"]
+    assert ledger.read_switches(org["org"], s) == ledger.Switches(False, False)  # T-OFF-02: default off
+    ledger.set_org_enabled(org["org"], True, s)
+    assert ledger.read_switches(org["org"], s) == ledger.Switches(False, True)
+    ledger.set_suspended(True, uuid.uuid4(), s)  # T-OFF-05: runtime, no restart
+    assert ledger.read_switches(org["org"], s) == ledger.Switches(True, True)
+    ledger.set_suspended(False, None, s)
+    ledger.set_org_enabled(org["org"], False, s)
+    assert ledger.read_switches(org["org"], s) == ledger.Switches(False, False)
+    assert ledger.read_switches(None, s).org_enabled is False
+    with pytest.raises(LookupError):
+        ledger.set_org_enabled(uuid.uuid4(), True, s)
+
+
+def test_b5_each_row_is_committed_by_its_own_call(org):
+    attempt = ledger.record(org["ctx"], "attempt", KEY, hop=0, url=f"https://{REG}/a?sig=SECRET",
+                            resolved_ips=[PUBLIC_V4], pinned_ip=PUBLIC_V4, sessions=org["sessions"])
+    seen = _rows(org, attempt_id=attempt)  # a fresh session sees it before any socket would open
+    assert [r.decision for r in seen] == ["attempt"] and seen[0].pinned_ip == PUBLIC_V4
+    ledger.record(org["ctx"], "allowed", KEY, attempt_id=attempt, hop=0, url=f"https://{REG}/a?sig=SECRET",
+                  status=200, body_sha256="0" * 64, sessions=org["sessions"])
+    rows = ledger.rows_for_attempt(attempt, org["sessions"])
+    assert [r.decision for r in rows] == ["attempt", "allowed"]
+    assert all(r.url == ledger.redact_url(f"https://{REG}/a?sig=SECRET", KEY) for r in rows)  # T-AUD-04
+    assert all("SECRET" not in " ".join(map(str, vars(r).values())) and AUDIT_KEY not in str(vars(r))
+               for r in rows)  # T-AUD-05
+    assert (rows[0].turn_id, rows[0].tool_call_id, rows[0].egress_mode) == ("turn-1", "call-1", "direct")
+
+
+def test_aud_04_log_filter_hashes_queries(caplog):
+    log = logging.getLogger("tests.live_fetch_redact")
+    log.addFilter(ledger.RedactQueries(KEY))
+    with caplog.at_level(logging.INFO, logger=log.name):
+        log.info("fetched %s then %s", f"https://{REG}/a?sig=SECRET", "https://x.test/b?token=T0KEN#f")
+    assert "SECRET" not in caplog.text and "T0KEN" not in caplog.text and caplog.text.count("?q=") == 2
+
+
+def test_allow_01_unknown_host_id_refused_at_save(org):
+    s = org["sessions"]
+    ledger.save_org_hosts(org["ctx"], ["fixture-tso"], ALLOW, KEY, s)
+    with pytest.raises(Refused) as info:
+        ledger.save_org_hosts(org["ctx"], ["fixture-tso", "evil"], ALLOW, KEY, s)
     assert info.value.reason == policy.HOST_NOT_ALLOWED
-    assert rows(live, reason=policy.HOST_NOT_ALLOWED, allowlist_version=live["allow"].version)
-    assert ledger.load_org_hosts(live["ctx"], live["allow"], KEY, live["sessions"]) == set(live["allow"].hosts)
+    assert _rows(org, reason=policy.HOST_NOT_ALLOWED, allowlist_version=ALLOW.version, decision="refused")
+    assert ledger.load_org_hosts(org["ctx"], ALLOW, KEY, s) == {"fixture-tso"}  # the old subset stands
+    ledger.save_org_hosts(org["ctx"], ["fixture-regulator", "fixture-regulator"], ALLOW, KEY, s)
+    assert ledger.load_org_hosts(org["ctx"], ALLOW, KEY, s) == {"fixture-regulator"}
 
 
-def test_allow_02_stored_id_the_list_no_longer_has_refused_at_load_and_use(live, net, server):
-    with live["sessions"]() as db:
-        db.add(LiveFetchOrgHost(org_id=live["org"], host_id="retired-host"))
+def test_allow_02_stored_id_the_list_no_longer_has_refused_at_each_load(org):
+    with org["sessions"]() as db:
+        db.add(LiveFetchOrgHost(org_id=org["org"], host_id="fixture-tso"))
+        db.add(LiveFetchOrgHost(org_id=org["org"], host_id="retired-host"))
         db.commit()
     for _ in range(2):
-        with pytest.raises(policy.Refused):
-            ledger.load_org_hosts(live["ctx"], live["allow"], KEY, live["sessions"])
-    with pytest.raises(policy.Refused):
-        fetcher(live, net).fetch_page("fixture-regulator", "grid-tariff", {"year": 2026, "grid": "lv"})
-    assert len(rows(live, reason=policy.HOST_NOT_ALLOWED)) == 3 and net.resolved == []
-    with live["sessions"]() as db:
-        assert db.get(LiveFetchOrgHost, (live["org"], "retired-host")) is not None  # never dropped
-
-
-def test_rows_for_attempt_and_kill_switch_writes(live, net, server):
-    server.route("tariffs.fixture.test", "/tariffs/2026/lv.pdf", response())
-    doc = fetcher(live, net).fetch_page("fixture-regulator", "grid-tariff", {"year": 2026, "grid": "lv"})
-    found = ledger.rows_for_attempt(doc.attempt_id, live["sessions"])
-    assert [r.decision for r in found] == ["attempt", "allowed"] and found[1].body_sha256 == doc.sha256
-    actor = uuid.uuid4()
-    ledger.set_suspended(True, actor, live["sessions"])
-    assert ledger.read_switches(live["org"], live["sessions"]).suspended
-    ledger.set_suspended(False, actor, live["sessions"])
-    assert ledger.read_switches(live["org"], live["sessions"]) == ledger.Switches(False, True)
-    assert ledger.read_switches(None, live["sessions"]).org_enabled is False
-    with pytest.raises(LookupError):
-        ledger.set_org_enabled(uuid.uuid4(), True, live["sessions"])
+        with pytest.raises(Refused) as info:
+            ledger.load_org_hosts(org["ctx"], ALLOW, KEY, org["sessions"])
+        assert info.value.reason == policy.HOST_NOT_ALLOWED
+    assert len(_rows(org, reason=policy.HOST_NOT_ALLOWED)) == 2
+    with org["sessions"]() as db:
+        assert db.get(LiveFetchOrgHost, (org["org"], "retired-host")) is not None  # never dropped

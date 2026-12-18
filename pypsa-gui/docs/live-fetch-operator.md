@@ -5,6 +5,8 @@
 
 Live fetch lets the assistant fetch a published tariff from an official host and propose its values (SCU 05 L4). The design is in `.scratch/site-commercial-ux/l4-live-fetch-security-plan.md`. The fetch core is `services/library/live_fetch*.py`. It ships with fixture hosts only (`*.test`), so it is inert until a reviewed PR adds real hosts.
 
+It lands in slices. PR4b adds the switches, the allowlist, the URL and address rules and the audit. PR4b1 (`live_fetch.py`) adds the TLS, egress proxy and bounds settings described below. PR4b2 adds the per-org budgets. PR4c adds the chat tool and the admin routes. Until PR4c, nothing calls the fetch core.
+
 ## Turning it on and off
 
 Live fetch runs only while all three keys are on. Each is re-read at every check point (K1–K6), so switching one off stops fetches in flight at the next chunk or hop.
