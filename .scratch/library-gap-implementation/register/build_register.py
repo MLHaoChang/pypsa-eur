@@ -346,7 +346,11 @@ def build(root: Path, master: str) -> tuple[dict, dict]:
                 },
                 "links": links,
                 "best_consumer_status": LADDER[best],
-                "admission": "common_shipped"
+                "admission": (
+                    "common_shipped_partial"
+                    if (c or {}).get("scope")
+                    else "common_shipped"
+                )
                 if admitted
                 else (
                     "shipped_rights_gap"
@@ -430,10 +434,15 @@ def build(root: Path, master: str) -> tuple[dict, dict]:
     ]
 
     orphan = sorted(set(clear) - used_clear)
+    partial = {
+        x["source_id"]: x["rights"]["scope"]
+        for x in sources
+        if x["admission"] == "common_shipped_partial"
+    }
     gaps = [
         x["source_id"]
         for x in sorted(sources, key=lambda s: s["source_id"])
-        if x["admission"] == "shipped_rights_gap"
+        if x["admission"] in ("shipped_rights_gap", "common_shipped_partial")
     ] + [
         f"{r['source_id']}@{r['pack_version']}"
         for r in regional
@@ -455,8 +464,14 @@ def build(root: Path, master: str) -> tuple[dict, dict]:
             {
                 "id": f"LG01-R{n}",
                 "source_id": g,
-                "finding": "A native consumer applies this source but no owner clearance is recorded under its id or aliases; "
-                "the register does not call it admitted. Resolution (clear it, or record where its rights are cleared) is the owner's call.",
+                "finding": (
+                    f"The owner clearance is limited to {len(partial[g]['cleared_rows'])} rows; "
+                    f"{partial[g]['uncleared_row_count']} rows a native consumer applies stay uncleared "
+                    f"(see {partial[g]['review']}). Resolution (clear them, or mark them assumed) is the owner's call."
+                    if g in partial
+                    else "A native consumer applies this source but no owner clearance is recorded under its id or aliases; "
+                    "the register does not call it admitted. Resolution (clear it, or record where its rights are cleared) is the owner's call."
+                ),
             }
             for n, g in enumerate(gaps, 1)
         ],

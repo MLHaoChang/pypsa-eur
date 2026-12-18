@@ -190,16 +190,67 @@ def test_regional_admission_follows_the_manifest_not_a_constant(tmp_path):
     )
 
 
-def test_lg01_r1_is_cleared_for_the_cc_by_rows_only_in_the_committed_register():
-    """LG20-CLEAR (A): dated 2026-12-18, limited to the 25 rows the review found under CC BY 4.0."""
+REVIEW = (
+    ROOT
+    / ".scratch/library-gap-implementation/register/technology-data-rights-review.md"
+)
+
+
+def _review_rows():
+    rows = [
+        l.split("|")
+        for l in REVIEW.read_text("utf-8").splitlines()
+        if l.startswith("| `")
+    ]
+    return {r[1].strip(" `"): r[4].strip() for r in rows}
+
+
+def test_lg01_r1_is_partly_cleared_for_the_cc_by_rows_in_the_committed_register():
+    """LG20-CLEAR (A): dated 2026-12-18, limited to the rows the review found under CC BY 4.0."""
     td = _source(COMMITTED, "TECHNOLOGY-DATA")
-    assert td["admission"] == "common_shipped"
+    assert td["admission"] == "common_shipped_partial"
     assert td["rights"]["record"] == "common" and td["rights"]["dated"] == "2026-12-18"
     scope = td["rights"]["scope"]
-    assert len(scope["cleared_rows"]) == 25
-    assert (scope["uncleared_row_count"], scope["placeholder_row_count"]) == (79, 3)
+    review = _review_rows()
+    assert len(review) == 107
+    assert sorted(scope["cleared_rows"]) == sorted(
+        k for k, v in review.items() if v.startswith("yes")
+    )
+    assert (
+        scope["uncleared_row_count"]
+        == sum(v == "unclear" for v in review.values())
+        == 79
+    )
+    assert (
+        scope["placeholder_row_count"]
+        == sum(v.startswith("n/a") for v in review.values())
+        == 3
+    )
     assert td["best_consumer_status"] == "approved_apply"
-    assert "LG01-R1" not in [i["id"] for i in COMMITTED["reconciliation_items"]]
+    items = COMMITTED["reconciliation_items"]
+    assert [(i["id"], i["source_id"]) for i in items] == [
+        ("LG01-R1", "TECHNOLOGY-DATA")
+    ]
+    assert "79 rows" in items[0]["finding"] and "25 rows" in items[0]["finding"]
+
+
+def test_a_scoped_clearance_is_partial_and_an_unscoped_one_is_plain(tmp_path):
+    root = _tree(tmp_path)
+    path = root / B.CLEAR
+    doc = json.loads(path.read_text("utf-8"))
+    # With the scope removed, TECHNOLOGY-DATA is plainly admitted and has no open item.
+    doc["clearances"]["TECHNOLOGY-DATA"]["owner_clearance"].pop("scope")
+    # With a scope added, another source becomes partial: keyed on the scope, not the id.
+    doc["clearances"]["DEA-POWER"]["owner_clearance"]["scope"] = {
+        "cleared_rows": ["a"],
+        "uncleared_row_count": 2,
+        "review": "x.md",
+    }
+    path.write_text(json.dumps(doc), "utf-8")
+    reg, _ = B.build(root, MASTER)
+    assert _source(reg, "TECHNOLOGY-DATA")["admission"] == "common_shipped"
+    assert _source(reg, "DEA-POWER")["admission"] == "common_shipped_partial"
+    assert [i["source_id"] for i in reg["reconciliation_items"]] == ["DEA-POWER"]
 
 
 def test_real_shared_aliases_are_pinned():

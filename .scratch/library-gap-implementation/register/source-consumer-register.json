@@ -82,7 +82,13 @@
     "calibrated"
   ],
   "ladder_note": "Tracked per link, never summed. 'calibrated' is never assigned here: software tests are not independent domain calibration.",
-  "reconciliation_items": [],
+  "reconciliation_items": [
+    {
+      "finding": "The owner clearance is limited to 25 rows; 79 rows a native consumer applies stay uncleared (see .scratch/library-gap-implementation/register/technology-data-rights-review.md). Resolution (clear them, or mark them assumed) is the owner's call.",
+      "id": "LG01-R1",
+      "source_id": "TECHNOLOGY-DATA"
+    }
+  ],
   "reference_snapshot_sources": [
     {
       "sha256": "07ac3ef166883591a438e739ac69c7768b5419964abdd43e668130bd7a55ffee",
@@ -1094,7 +1100,7 @@
       "title": "IEA PVPS operation and maintenance guidelines"
     },
     {
-      "admission": "common_shipped",
+      "admission": "common_shipped_partial",
       "alias_origin": "prior_source_ids in source-register.json (PR #491 catalogue keys)",
       "aliases": [],
       "best_consumer_status": "approved_apply",
