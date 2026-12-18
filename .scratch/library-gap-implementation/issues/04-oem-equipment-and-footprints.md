@@ -3,7 +3,7 @@
 
 # LG-04: Add a small model-identified equipment and footprint reference subset
 
-Status: ready-for-agent
+Status: partly-delivered (PR1: research record and characterisation tests; no value admitted)
 Type: research-and-implementation
 Priority: P1
 Group: R1
@@ -86,3 +86,8 @@ Regression anchors (locate renamed/equivalent tests during the current-master au
 No redistribution without exact rights, no product suitability/compliance guarantee from CEC/DOE inclusion, no #712 branch rewrite. A merged #712 is an apply dependency.
 
 Follow [spec.md](../spec.md) and [HANDOFF.md](../HANDOFF.md). Keep source, numerical values, semantics, applicability and approval evidence distinct. Record unresolved fields and safe fallbacks; software test success does not establish independent domain calibration. All five acceptance IDs remain planned until executed evidence is attached.
+
+## Comments
+
+- 2026-12-18 GK A (60) plan GO (allowlist: research note, characterisation tests, issue edit, one fragment; no synthetic fixture). Conditions: O1 every test goes through the real consumer (`site_service.asset_footprints`); a test with no consumer is recorded as "planned, no consumer", not written. O2 LG-04-03 asserts the stored and returned envelope literally. O3 a model-only record or invalid rating yields no footprint and a named reason. O4 per-source verdicts quote licence evidence or its absence with URL and fetch date; CEC's missing licence text and the DOE 403 stay NEEDS INFO. GK A (61) reviews the PR.
+- 2026-12-18 Delivered in PR1: [research record](../research/lg04-oem-equipment-sources.md) (no value admitted) and `tests/gridspine/test_campus_assets_lg04.py` (LG-04-03, LG-04-04 executed). LG-04-01, -02, -05 and the O3 "named reason" path: planned, no consumer. PR2 (frontend defaults) not started: it needs a cleared source first.
