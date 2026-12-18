@@ -33,12 +33,14 @@ STUDY_METHOD = "study_method"
 STUDY_LIMITATIONS = "study_limitations"
 STUDY_INPUTS = "study_inputs"
 STUDY_LOAD = "study_load"
+STUDY_TIME_BASE = "study_time_base"
 
 TITLES = {
     STUDY_METHOD: "Method and stage pipeline",
     STUDY_LIMITATIONS: "Limitations",
     STUDY_INPUTS: "Inputs and assumptions",
     STUDY_LOAD: "High-resolution load and BESS requirements",
+    STUDY_TIME_BASE: "Time base and fidelity",
     INVESTMENT: "Investment case",
     ISLAND: "Islanding and control",
     GRID_READINESS: "Grid readiness (screening)",
@@ -56,6 +58,8 @@ NO_STUDY_INPUTS = ("the study chain's assumptions could not be read for this pro
                    "assumptions are not established")
 NO_STUDY_LOAD = ("no current high-resolution load run is available for this project: its load and BESS "
                  "requirements are not established")
+NO_STUDY_TIME_BASE = ("the time base and its fidelity could not be read for this project: they are not "
+                      "established")
 #: The four-stage BESS sizing (DC chain 19) has no stored source yet; its rows are stated, never filled.
 NO_BESS_SIZING = ("Four-stage BESS sizing is not reported here yet: not established (no sizing result is read by this report)")
 NO_STUDY_LIMITATIONS = ("no study-chain record for this project: its limitations are not established")
@@ -1079,4 +1083,90 @@ def study_load_disclosures(payload: dict) -> list[str]:
     out += payload["notes"]
     if payload.get("bess_sizing") is None:
         out.append(NO_BESS_SIZING)
+    return out
+
+
+#: The states the time-base source reads as, each worded for the reader. The source is a live read of the open
+#: network (there is no stored run, so no staleness state): a refusal is named, never filled.
+_TIME_BASE_STATES = {
+    "not_open": "the project is not open, so its time base cannot be read",
+    "not_linked": "this project does not use linked representative days, so there is no time base to judge",
+    "unreadable": "the time base could not be read from the project's network",
+    "busy": "the project's network was being written to, so its time base could not be read just now",
+}
+_TIME_BASE_KEYS = ("n_days", "steps_linked", "steps_full", "total_hours", "metrics", "score", "stress_cases", "notes")
+
+
+def study_time_base_payload(src: dict | None) -> dict | None:
+    """The figures GET /time-base-fidelity returns, only for state ``current`` and the expected shape; None
+    otherwise (the reason says which). The figures are kept as stored; the two plot series are not carried."""
+    if not isinstance(src, dict) or src.get("state") != "current":
+        return None
+    fig = src.get("figures")
+    if not isinstance(fig, dict) or any(k not in fig for k in _TIME_BASE_KEYS) \
+            or not isinstance(fig["metrics"], list) or not isinstance(fig["score"], dict) \
+            or not isinstance(fig["stress_cases"], list) or not isinstance(fig["notes"], list) \
+            or not all(isinstance(m, dict) for m in fig["metrics"]) \
+            or not all(isinstance(c, dict) and isinstance(c.get("days"), list) for c in fig["stress_cases"]):
+        return None
+    return {**{k: fig[k] for k in _TIME_BASE_KEYS}, "network_revision": src.get("network_revision")}
+
+
+def study_time_base_reason(src: dict | None) -> str:
+    """Why there are no figures to report, naming the source's state."""
+    if not isinstance(src, dict) or not src.get("state"):
+        return NO_STUDY_TIME_BASE
+    state = src["state"]
+    own = str(src.get("message") or "").strip()
+    if state == "current":
+        words = "the time base was read but its figures are not in the expected form"
+    elif state in _TIME_BASE_STATES:
+        words = _TIME_BASE_STATES[state]
+    else:
+        words = f"the time base's state is not known ({state})"
+    return f"{words}: not established. {own}".strip()
+
+
+def study_time_base_table(payload: dict, source_path: str):
+    from services.reports.evidence import EvidenceTable
+
+    rows = [["Representative days", _stored(payload["n_days"]), "linked days standing in for the year"],
+            ["Steps, linked days", _stored(payload["steps_linked"]), ""],
+            ["Steps, full year", _stored(payload["steps_full"]), ""],
+            ["Total hours", _stored(payload["total_hours"], "h"), "equal on both sides"]]
+    for m in payload["metrics"]:
+        label = F.fmt_text(m.get("label"))
+        rows.append([f"{label}, full year", _stored(m.get("full")), ""])
+        rows.append([f"{label}, linked days", _stored(m.get("linked")), ""])
+        rows.append([f"{label}, error", _stored(m.get("error_pct"), "%"), F.fmt_text(m["reason"]) if m.get("reason") else ""])
+    sc = payload["score"]
+    rows.append(["Fidelity score", _stored(sc.get("value")),
+                 f"band {F.fmt_text(sc.get('band'))}; {F.fmt_text(sc.get('basis'))}"
+                 + (f"; {sc['reason']}" if sc.get("reason") else "")])
+    rows.append(["Fidelity score: worst metric", F.fmt_text(sc.get("worst_metric")), ""])
+    rows.append(["Fidelity score: worst error", _stored(sc.get("worst_error_pct"), "%"), ""])
+    rows.append(["Fidelity score: good within", _stored(sc.get("tolerance_pct"), "%"), ""])
+    rows.append(["Fidelity score: fair within", _stored(sc.get("fair_pct"), "%"), ""])
+    for c in payload["stress_cases"]:
+        cid = F.fmt_text(c.get("id"))
+        for key, unit in (("probability", None), ("severity_mwh", "MWh"), ("peak_net_load_mw", "MW"),
+                          ("renewable_yield_mwh", "MWh")):
+            rows.append([f"Stress case {cid}: {key}", _stored(c.get(key), unit), F.fmt_text(c.get("name"))])
+        for d in c["days"]:
+            rows.append([f"Stress case {cid}: day {F.fmt_text(d.get('date'))}",
+                         _stored(d.get("weight_days"), "days"),
+                         f"month {F.fmt_text(d.get('month'))}; stress {F.fmt_text(d.get('stress_id'))}; "
+                         f"load x{_stored(d.get('load_multiplier'))}; "
+                         f"availability x{_stored(d.get('availability_multiplier'))}"])
+    return EvidenceTable(table_id=STUDY_TIME_BASE, columns=["Quantity", "Value", "Note"], rows=rows,
+                         caption="How well the linked representative days stand in for the year, and the "
+                                 "stress cases built on them",
+                         source_path=source_path)
+
+
+def study_time_base_disclosures(payload: dict) -> list[str]:
+    out = [f"Read live from the project's open network (network revision {F.fmt_text(payload.get('network_revision'))}, "
+           "unchanged during the read) when this report was made, as the time-base view returns it: not a stored "
+           "run, not recomputed here, and not covered by the report's staleness check."]
+    out += [str(n) for n in payload["notes"]]
     return out

@@ -1,0 +1,1 @@
+* Feat(pypsa-gui): The four-stage BESS requirement table now sizes stage 4 (backup-string availability) from the project's data-centre backup setting and study-basis availability target, and is readable per design intent through `GET /api/projects/{name}/bess-requirement` and the chat tool `get_bess_requirement`, which names the binding stage per quantity and group.

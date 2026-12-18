@@ -222,7 +222,7 @@ describe('StudyChainStepper next, openers and assumed chips (DC 36)', () => {
   it('opens the inputs and the time base through the opener', async () => {
     mount(chain({}))
     fireEvent.click(await screen.findByTestId('stage-time_base-inputs'))
-    expect(nav.openStageInputs).toHaveBeenCalledWith('time_base')
+    expect(nav.openStageInputs).toHaveBeenCalledWith('time_base', undefined)
     expect(screen.queryByTestId('stage-ram-inputs')).toBeNull()
   })
 
@@ -247,7 +247,7 @@ describe('StudyChainStepper next, openers and assumed chips (DC 36)', () => {
   it('opens power quality from the load row', async () => {
     mount(chain({}))
     fireEvent.click(await screen.findByTestId('stage-load-pq'))
-    expect(nav.openPowerQuality).toHaveBeenCalled()
+    expect(nav.openPowerQuality).toHaveBeenCalledWith(undefined)
   })
 
   it('counts assumed rows per stage and skips the stale check rows', async () => {

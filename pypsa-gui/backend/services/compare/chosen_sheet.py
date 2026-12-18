@@ -107,7 +107,8 @@ def choose(project_dir, record: dict | None, intent: str) -> dict:
         "outcome": row.get("outcome"),
         "sheet_ok": bool(sheet.get("ok")),
         "sheet_flag_count": len(sheet.get("flags") or []),
-        "row": {k: v for k, v in row.items() if k != "sheet"},
+        # DC chain 19: the BESS requirement table stays out of the pick record (GK A F7); its route serves it.
+        "row": {k: v for k, v in row.items() if k not in ("sheet", "bess_requirement")},
         "fingerprint": record.get("fingerprint"),
         "comparison_started_at": record.get("started_at"),
         "chosen_at": time.time(),

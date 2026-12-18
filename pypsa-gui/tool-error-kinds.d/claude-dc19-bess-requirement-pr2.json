@@ -1,0 +1,1 @@
+{"kinds": {"unknown_design_intent": {"surface": "inline", "why": "get_bess_requirement (DC chain 19) was given a design intent the latest intent comparison does not hold. Nothing was read; the message lists the intents it holds, and the assistant calls it again with one of them or with no intent."}}}
