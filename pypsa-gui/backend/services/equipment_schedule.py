@@ -670,7 +670,9 @@ def _units(spec: dict) -> list:
 FILTER_PACK_VERSION = "2026-12-18"
 FILTER_PRICE_KEY = "harmonic_filter.investment.overnight"
 #: A run from before the filter design was a stage, or whose design could not run.
-FILTER_NOT_RUN = "not sized: this study has no filter design; run the DC Grid study again"
+FILTER_NOT_RUN = (
+    "not sized: this study has no filter design; run the DC Grid study again"
+)
 
 
 def _filter_price() -> float:
@@ -685,8 +687,10 @@ def _filter_governing(row, b) -> str:
 
     text = f"{row.trigger}: tuned to h {_fmt(b.h_n, '.2f')}, Q {_fmt(b.quality, 'g')}"
     if _num(b.c2_q_rated_mvar) is not None:
-        text += (f"; C2 {_fmt(b.c2_v_rated_kv, '.2f', ' kV')}, {_fmt(b.c2_q_rated_mvar, '.3f', ' Mvar')}: "
-                 f"{hf.C2_SPEC}")
+        text += (
+            f"; C2 {_fmt(b.c2_v_rated_kv, '.2f', ' kV')}, {_fmt(b.c2_q_rated_mvar, '.3f', ' Mvar')}: "
+            f"{hf.C2_SPEC}"
+        )
     if row.spectrum == hf.DEMO_SPECTRUM:
         text += f"; {hf.DEMO_SPECTRUM}"
     return text
@@ -702,19 +706,38 @@ def _filters(run: Path) -> tuple[list, list]:
     path = run / cs.HARMONIC_FILTER_CSV
     error = run / HARMONIC_FILTER_ERROR
     if not path.is_file() or error.is_file():
-        why = (f"not sized: the filter design could not run ({json.loads(error.read_text()).get('error')})"
-               if error.is_file() else FILTER_NOT_RUN)
-        return [_row(kind="filter", asset="harmonic filters", quantity=0, source="not sized",
-                     governing=why)], []
+        why = (
+            f"not sized: the filter design could not run ({json.loads(error.read_text()).get('error')})"
+            if error.is_file()
+            else FILTER_NOT_RUN
+        )
+        return [
+            _row(
+                kind="filter",
+                asset="harmonic filters",
+                quantity=0,
+                source="not sized",
+                governing=why,
+            )
+        ], []
     rows = _read(path, ("candidate", "bus", "verdict", "note", "trigger", "spectrum"))
     state = filter_state(rows)
     if state == "indicative":
         return [], []
     if state != "chosen":
-        governing = {"no filter needed": f"none needed: {rows['note'].iloc[0]}",
-                     "not evaluated": rows["note"].iloc[0]}.get(state, "not sized: no candidate passes at every corner")
-        return [_row(kind="filter", asset="harmonic filters", quantity=0,
-                     source="computed" if state == "no filter needed" else "not sized", governing=governing)], []
+        governing = {
+            "no filter needed": f"none needed: {rows['note'].iloc[0]}",
+            "not evaluated": rows["note"].iloc[0],
+        }.get(state, "not sized: no candidate passes at every corner")
+        return [
+            _row(
+                kind="filter",
+                asset="harmonic filters",
+                quantity=0,
+                source="computed" if state == "no filter needed" else "not sized",
+                governing=governing,
+            )
+        ], []
     chosen = rows[rows["verdict"] == "chosen"]
     row = next(chosen.itertuples(index=False))
     branches = _read(run / cs.HARMONIC_FILTER_BRANCHES_CSV, ("candidate", "kind"))
@@ -723,20 +746,27 @@ def _filters(run: Path) -> tuple[list, list]:
     out = []
     for b in branches.itertuples(index=False):
         q = _num(b.q_mvar)
-        out.append(_row(
-            kind="filter",
-            asset=f"{b.kind} filter, h {_fmt(b.target_order, 'g')}",
-            location=row.bus,
-            rating=q,
-            unit="Mvar",
-            quantity=1,
-            governing=_filter_governing(row, b),
-            source="computed",
-            library_id=f"{FILTER_PRICE_KEY}@{FILTER_PACK_VERSION}",
-            capex_eur=None if q is None else q * price,
-        ))
-    assumption = {"applies_to": "filter", "name": "filter_price", "value": price, "unit": "EUR/Mvar",
-                  "source": "assumed"}
+        out.append(
+            _row(
+                kind="filter",
+                asset=f"{b.kind} filter, h {_fmt(b.target_order, 'g')}",
+                location=row.bus,
+                rating=q,
+                unit="Mvar",
+                quantity=1,
+                governing=_filter_governing(row, b),
+                source="computed",
+                library_id=f"{FILTER_PRICE_KEY}@{FILTER_PACK_VERSION}",
+                capex_eur=None if q is None else q * price,
+            )
+        )
+    assumption = {
+        "applies_to": "filter",
+        "name": "filter_price",
+        "value": price,
+        "unit": "EUR/Mvar",
+        "source": "assumed",
+    }
     return out, [assumption]
 
 

@@ -29,24 +29,53 @@ def _site(source="", spectrum=None, bank_mvar=None, i_l=40.0):
     """The engine tests' one-bus site (``tests/gridspine/test_harmonic_filter.py``)."""
     net = pp.create_empty_network(sn_mva=100.0, f_hz=60.0)
     b = pp.create_bus(net, vn_kv=33.0, name="PoC")
-    pp.create_ext_grid(net, b, s_sc_max_mva=800.0, s_sc_min_mva=500.0, rx_max=0.1, rx_min=0.1)
+    pp.create_ext_grid(
+        net, b, s_sc_max_mva=800.0, s_sc_min_mva=500.0, rx_max=0.1, rx_min=0.1
+    )
     if bank_mvar:
-        pp.create_shunt(net, b, q_mvar=-bank_mvar, p_mw=0.0, step=1, max_step=1, name="C1")
-    units = pd.DataFrame([{"unit": "drive", "poc": "PoC", "rated_mva": 20.0, "harmonic_source": source,
-                           "harmonic_spectrum": spectrum}])
-    return hf.Site(units=units, poc="PoC", sk_mva=500.0, i_l_mva=i_l, vn_kv=33.0, standard="ieee519-2014",
-                   net=net, poc_bus=b, cases={"max": (800.0, 0.1), "min": (500.0, 0.1)},
-                   buses=[("PoC", b, 33.0, None)])
+        pp.create_shunt(
+            net, b, q_mvar=-bank_mvar, p_mw=0.0, step=1, max_step=1, name="C1"
+        )
+    units = pd.DataFrame(
+        [
+            {
+                "unit": "drive",
+                "poc": "PoC",
+                "rated_mva": 20.0,
+                "harmonic_source": source,
+                "harmonic_spectrum": spectrum,
+            }
+        ]
+    )
+    return hf.Site(
+        units=units,
+        poc="PoC",
+        sk_mva=500.0,
+        i_l_mva=i_l,
+        vn_kv=33.0,
+        standard="ieee519-2014",
+        net=net,
+        poc_bus=b,
+        cases={"max": (800.0, 0.1), "min": (500.0, 0.1)},
+        buses=[("PoC", b, 33.0, None)],
+    )
 
 
-CHOSEN = dict(spectrum="5: 20, 6: 0.5, 7: 14")  # a single-tuned set is chosen; C-type sets are rejected
-INDICATIVE = dict(bank_mvar=21.0, i_l=60.0)  # no unit input: IEEE 519 unknown, a resonance near the 5th
+CHOSEN = dict(
+    spectrum="5: 20, 6: 0.5, 7: 14"
+)  # a single-tuned set is chosen; C-type sets are rejected
+INDICATIVE = dict(
+    bank_mvar=21.0, i_l=60.0
+)  # no unit input: IEEE 519 unknown, a resonance near the 5th
 NONE_NEEDED = dict(spectrum="5: 8, 7: 6")
 NO_PASS = dict(source="6-pulse")
 
 
 def _write(run, design):
-    for name, df in ((cs.HARMONIC_FILTER_CSV, design.rows), (cs.HARMONIC_FILTER_BRANCHES_CSV, design.branches)):
+    for name, df in (
+        (cs.HARMONIC_FILTER_CSV, design.rows),
+        (cs.HARMONIC_FILTER_BRANCHES_CSV, design.branches),
+    ):
         df.to_csv(run / name, index=False)
 
 
@@ -65,18 +94,35 @@ def test_a_chosen_set_is_one_row_per_branch_priced_per_mvar(tmp_path):
     assert len(rows) == len(branches) >= 1
     for r, b in zip(rows, branches.itertuples(index=False)):
         assert (r["asset"], r["location"], r["unit"], r["quantity"], r["source"]) == (
-            f"{b.kind} filter, h {b.target_order:g}", "PoC", "Mvar", 1, "computed")
+            f"{b.kind} filter, h {b.target_order:g}",
+            "PoC",
+            "Mvar",
+            1,
+            "computed",
+        )
         assert r["rating"] == pytest.approx(b.q_mvar)
         assert r["capex_eur"] == pytest.approx(b.q_mvar * PRICE)
         assert r["library_id"] == "harmonic_filter.investment.overnight@2026-12-18"
-        assert r["governing"].startswith(f"{chosen['trigger']}: tuned to h {b.h_n:.2f}, Q {b.quality:g}")
+        assert r["governing"].startswith(
+            f"{chosen['trigger']}: tuned to h {b.h_n:.2f}, Q {b.quality:g}"
+        )
         assert hf.C2_SPEC not in r["governing"]
-    assert assumptions[-1] == {"applies_to": "filter", "name": "filter_price", "value": PRICE,
-                               "unit": "EUR/Mvar", "source": "assumed", "label": "Harmonic filter price per Mvar"}
+    assert assumptions[-1] == {
+        "applies_to": "filter",
+        "name": "filter_price",
+        "value": PRICE,
+        "unit": "EUR/Mvar",
+        "source": "assumed",
+        "label": "Harmonic filter price per Mvar",
+    }
 
 
 def test_the_price_is_the_pinned_pack_row():
-    assert es._filter_price() == load_defaults_pack("2026-12-18").value(es.FILTER_PRICE_KEY).value == PRICE
+    assert (
+        es._filter_price()
+        == load_defaults_pack("2026-12-18").value(es.FILTER_PRICE_KEY).value
+        == PRICE
+    )
 
 
 def test_a_c_type_branch_shows_c2_volts_and_mvar_with_the_spec_verbatim(tmp_path):
@@ -86,10 +132,13 @@ def test_a_c_type_branch_shows_c2_volts_and_mvar_with_the_spec_verbatim(tmp_path
     rows = d.rows.copy()
     rows["verdict"] = rows["candidate"].map(lambda c: "chosen" if c == ct else "reject")
     out, _ = _filters(tmp_path, type(d)(rows, d.branches, d.scan, d.envelope, None))
-    b = d.branches[(d.branches["candidate"] == ct) & (d.branches["kind"] == "c-type")].iloc[0]
+    b = d.branches[
+        (d.branches["candidate"] == ct) & (d.branches["kind"] == "c-type")
+    ].iloc[0]
     (r,) = [r for r in out if r["asset"].startswith("c-type")]
     assert r["governing"].endswith(
-        f"; C2 {b['c2_v_rated_kv']:.2f} kV, {b['c2_q_rated_mvar']:.3f} Mvar: {hf.C2_SPEC}")
+        f"; C2 {b['c2_v_rated_kv']:.2f} kV, {b['c2_q_rated_mvar']:.3f} Mvar: {hf.C2_SPEC}"
+    )
 
 
 def test_an_indicative_best_emits_no_row(tmp_path):
@@ -100,27 +149,53 @@ def test_an_indicative_best_emits_no_row(tmp_path):
     assert rows == [] and not [a for a in assumptions if a["applies_to"] == "filter"]
 
 
-@pytest.mark.parametrize("site, source, governing", [
-    (NONE_NEEDED, "computed", "none needed: IEEE 519 passes and no resonance flags"),
-    (NO_PASS, "not sized", "not sized: no candidate passes at every corner"),
-    (dict(source="", spectrum=None), "not sized",
-     "not evaluated: IEEE 519 is unknown ("),
-])
-def test_a_design_with_nothing_chosen_is_one_row_with_no_rating_or_capex(tmp_path, site, source, governing):
+@pytest.mark.parametrize(
+    "site, source, governing",
+    [
+        (
+            NONE_NEEDED,
+            "computed",
+            "none needed: IEEE 519 passes and no resonance flags",
+        ),
+        (NO_PASS, "not sized", "not sized: no candidate passes at every corner"),
+        (
+            dict(source="", spectrum=None),
+            "not sized",
+            "not evaluated: IEEE 519 is unknown (",
+        ),
+    ],
+)
+def test_a_design_with_nothing_chosen_is_one_row_with_no_rating_or_capex(
+    tmp_path, site, source, governing
+):
     d = hf.design(_site(**site))
     (r,), _ = _filters(tmp_path, d)
-    assert (r["quantity"], r["rating"], r["capex_eur"], r["source"]) == (0, None, None, source)
+    assert (r["quantity"], r["rating"], r["capex_eur"], r["source"]) == (
+        0,
+        None,
+        None,
+        source,
+    )
     assert r["governing"].startswith(governing)
 
 
 def test_a_design_that_could_not_run_says_why(tmp_path):
     run = _run(tmp_path)
-    (run / ce.HARMONIC_FILTER_ERROR).write_text(json.dumps({"error": ce.FILTER_NO_SCAN}))
+    (run / ce.HARMONIC_FILTER_ERROR).write_text(
+        json.dumps({"error": ce.FILTER_NO_SCAN})
+    )
     (r,) = [r for r in es.build(run)["rows"] if r["kind"] == "filter"]
-    assert r["governing"] == f"not sized: the filter design could not run ({ce.FILTER_NO_SCAN})"
+    assert (
+        r["governing"]
+        == f"not sized: the filter design could not run ({ce.FILTER_NO_SCAN})"
+    )
     assert (r["quantity"], r["capex_eur"]) == (0, None)
 
 
 def test_a_run_from_before_the_design_says_to_run_again(tmp_path):
     (r,) = [r for r in es.build(_run(tmp_path))["rows"] if r["kind"] == "filter"]
-    assert (r["governing"], r["source"], r["quantity"]) == (es.FILTER_NOT_RUN, "not sized", 0)
+    assert (r["governing"], r["source"], r["quantity"]) == (
+        es.FILTER_NOT_RUN,
+        "not sized",
+        0,
+    )

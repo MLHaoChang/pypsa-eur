@@ -66,11 +66,22 @@ def _rows() -> dict:
 def test_the_price_is_assumed_with_its_source_note_and_money_year():
     r = _rows()["harmonic_filter.investment.overnight"]
     assert r["source"].startswith("assumed; ") and r["illustrative"] == "true"
-    assert "Ei Normvärdeslista" in r["source"] and r["source_url"].startswith("https://")
-    assert (r["basis"], r["unit"], r["currency"], r["money_year"]) == ("per_Mvar", "EUR/Mvar", "EUR", "2025")
+    assert "Ei Normvärdeslista" in r["source"] and r["source_url"].startswith(
+        "https://"
+    )
+    assert (r["basis"], r["unit"], r["currency"], r["money_year"]) == (
+        "per_Mvar",
+        "EUR/Mvar",
+        "EUR",
+        "2025",
+    )
     # 2 x (EUR 94,600 / 10 Mvar); the range 1x to 3x.
-    assert (r["original_value"], r["range_low"], r["range_high"], r["range_source"]) == (
-        "18920.0", "9460.0", "28380.0", "assumed")
+    assert (
+        r["original_value"],
+        r["range_low"],
+        r["range_high"],
+        r["range_source"],
+    ) == ("18920.0", "9460.0", "28380.0", "assumed")
     v = load_defaults_pack("2026-12-18").value("harmonic_filter.investment.overnight")
     assert (v.value, v.unit) == (18920.0, "EUR/Mvar")
 
@@ -80,7 +91,12 @@ def test_the_unpinned_callers_are_listed():
 
 
 @pytest.mark.parametrize(
-    "key", ["statcom.investment.overnight", "statcom.investment.lifetime", "statcom.investment.fom_share"]
+    "key",
+    [
+        "statcom.investment.overnight",
+        "statcom.investment.lifetime",
+        "statcom.investment.fom_share",
+    ],
 )
 def test_an_unpinned_caller_reads_the_value_it_read_before(key):
     from services.compare import intent_inputs as I
