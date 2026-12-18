@@ -59,3 +59,9 @@ The L4 security plan, with each C8 item traced to a section and its tests, is `.
 ### 2026-12-18 L4 PR3: org-added allowlist hosts are a later ticket (GK B (103))
 
 In L4 an org admin may enable a subset of the shipped allowlist but cannot add a host, narrower than the design's "admin-managed per org" (`library-and-live-lookup.md` §3.6). Letting an org add hosts is its own later ticket, with its own security review: `.scratch/site-commercial-ux/issues/18-org-added-allowlist-hosts.md`.
+
+### 2026-12-18 L4 PR4: where `validate_payload` runs, and the parser child's residual risk (GK B (103))
+
+Plan §12/§12a say the parser "ends in `items.validate_payload`". `items` imports fastapi, which imports `http.client`, so the sandbox child cannot import it and still import no HTTP client. Accepted by GK B (103) at PR4's plan GO: the child (`services/library/live_parse.py`) builds the candidate and checks it against `models.commercial.Tariff`; the parent (`live_parse_sandbox.py`) treats the child's stdout as hostile (bounded read, strict JSON with no NaN/Infinity and a depth bound, a strict envelope, items and values matched to the server's profile) and then runs `items.validate_payload("tariff", …)`. PR4b and PR4c build on this split and do not reopen it.
+
+Known residual, for the dedicated security review of PR4b: the child has OS rlimits, an empty environment, an empty working directory and a Python import blocker (HTTP/mail clients, `_socket`, `ssl`, `asyncio`; `socket` is an inert stub), but no network namespace or seccomp filter. A native-code exploit in a parser library (pypdf, the XML parser) could still open a socket or spawn a process. On Linux, PR4b may add an unprivileged network namespace where one is available. `select`/`selectors` stay importable because stdlib `subprocess`, which pypdf imports, needs them.

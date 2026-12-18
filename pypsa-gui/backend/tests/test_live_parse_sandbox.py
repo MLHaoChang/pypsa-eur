@@ -7,6 +7,7 @@ from __future__ import annotations
 import json
 import os
 import resource
+import time
 
 import pytest
 
@@ -34,22 +35,41 @@ try:
     net = "imported"
 except ImportError:
     net = "blocked"
+blocked = {}
+for mod in ("_socket", "ssl", "_ssl", "asyncio", "urllib.request", "httpx"):
+    try:
+        __import__(mod)
+        blocked[mod] = "imported"
+    except ImportError:
+        blocked[mod] = "blocked"
+import socket
+try:
+    socket.socket()
+    sock = "opened"
+except PermissionError:
+    sock = "refused"
 try:
     open("probe.txt", "w").write("x")
     wrote = os.path.getsize("probe.txt")
 except OSError:
     wrote = "refused"
 sys.stdout.write(json.dumps({"limits": lim, "env": sorted(os.environ), "cwd": os.listdir("."),
-                             "http": net, "wrote": wrote, "path0": sys.path[0]}))
+                             "http": net, "blocked": blocked, "socket": sock, "wrote": wrote, "path0": sys.path[0]}))
 """
 
 
+_TAIL = "from services.library.live_parse import main\nsys.exit(main())\n"
+
+
+def _with_tail(monkeypatch, code: str) -> None:
+    """The real bootstrap (limits, import blocker) with `code` in place of the
+    parser's entry."""
+    assert S.BOOTSTRAP.endswith(_TAIL)
+    monkeypatch.setattr(S, "BOOTSTRAP", S.BOOTSTRAP[: -len(_TAIL)] + code)
+
+
 def _probe(monkeypatch) -> dict:
-    """Run the real bootstrap (limits, import blocker) with `_PROBE` in place of
-    the parser, through the real spawn."""
-    tail = "from services.library.live_parse import main\nsys.exit(main())\n"
-    assert S.BOOTSTRAP.endswith(tail)
-    monkeypatch.setattr(S, "BOOTSTRAP", S.BOOTSTRAP[: -len(tail)] + _PROBE)
+    _with_tail(monkeypatch, _PROBE)
     return json.loads(S._run_child(b"", S.DEFAULT_LIMITS))
 
 
@@ -101,6 +121,8 @@ def test_child_limits_env_cwd_and_network_blocker(monkeypatch):
     assert out["cwd"] == [] or out["cwd"] == ["probe.txt"]
     assert out["wrote"] in ("refused", 0)  # RLIMIT_FSIZE 0: nothing written
     assert out["http"] == "blocked"
+    assert set(out["blocked"].values()) == {"blocked"}  # GK B Q3
+    assert out["socket"] == "refused"
     assert out["path0"] == S.BACKEND_DIR
 
 
@@ -284,6 +306,25 @@ def _good() -> dict:
             "child_value_mismatch",
         ),
         (
+            lambda e: e["result"]["tariff"]["items"].append(
+                {**e["result"]["tariff"]["items"][0], "id": "invented"}
+            ),
+            LiveParseFailed,
+            "child_tariff_mismatch",
+        ),
+        (
+            lambda e: e["result"]["tariff"]["items"][0]["periods"][0].update(
+                start_hour=8, end_hour=9
+            ),
+            LiveParseFailed,
+            "child_tariff_mismatch",
+        ),
+        (
+            lambda e: e["result"]["tariff"]["items"][0].update(direction="revenue"),
+            LiveParseFailed,
+            "child_tariff_mismatch",
+        ),
+        (
             lambda e: e["result"]["meta"].update(timezone="UTC"),
             LiveParseFailed,
             "child_meta_mismatch",
@@ -324,6 +365,78 @@ def test_unmodified_child_output_is_accepted(monkeypatch):
         parse_tariff_document(b"<table/>", "html", D.profile()).values[0].item_id
         == "energy"
     )
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        b"",
+        b"\xff not json",
+        b'{"ok": true, "result": NaN}',
+        b'{"ok": true, "result": Infinity}',
+        b'{"ok": false, "kind": "live_fetch_parse_failed", "reason": "x", "n": 1e999}',
+        b"[" * 40 + b"]" * 40,
+        b'{"ok": false, "kind": "live_fetch_parse_failed", "reason": "x"}{"ok": true}',
+    ],
+)
+def test_hostile_child_stdout_is_refused_whole(monkeypatch, raw):
+    """GK B Q2: empty, non-UTF-8, NaN/Infinity, overflowing, too deep or
+    trailing output is refused; never a partial result."""
+    monkeypatch.setattr(S, "_run_child", lambda payload, limits: raw)
+    with pytest.raises(LiveParseFailed, match="^child_output_invalid$"):
+        parse_tariff_document(b"<table/>", "html", D.profile())
+
+
+def test_child_that_exits_0_without_output_is_refused(monkeypatch):
+    """GK B Q2, through a real child that reads nothing and prints nothing."""
+    _with_tail(monkeypatch, "sys.exit(0)\n")
+    with pytest.raises(LiveParseFailed, match="child_output_invalid"):
+        parse_tariff_document(
+            D.html([["Arbeitspreis", "1", "ct/kWh"]] * 20000), "html", D.profile()
+        )
+
+
+def test_child_killed_mid_read_does_not_block_the_stdin_write():
+    """GK B Q2: a child that dies while the parent is still writing a 9 MB
+    document does not hang the parent."""
+    doc = D.html([["Zeile", "1", "ct/kWh"]] * 200_000)
+    assert 8 * 1024 * 1024 < len(doc) < 10 * 1024 * 1024
+    start = time.monotonic()
+    with pytest.raises(LiveParseLimit, match="child_exit"):
+        parse_tariff_document(
+            doc, "html", D.profile(), limits=Limits(memory_bytes=48 * 1024 * 1024)
+        )
+    assert time.monotonic() - start < 15
+
+
+def test_missing_defusedxml_refuses_xlsx(monkeypatch):
+    """GK B Q7: with defusedxml unimportable in the child, XLSX is refused and
+    never parsed with the stdlib parser."""
+    monkeypatch.setattr(
+        S, "BOOTSTRAP", S.BOOTSTRAP.replace('"asyncio")', '"asyncio", "defusedxml")')
+    )
+    assert '"defusedxml")' in S.BOOTSTRAP
+    with pytest.raises(LiveParseFailed, match="defusedxml_missing"):
+        parse_tariff_document(
+            D.xlsx([["Arbeitspreis", 4.52, "ct/kWh"]]), "xlsx", D.profile()
+        )
+
+
+@pytest.mark.parametrize(
+    "doc, fmt, error, cls",
+    [
+        (b"<html/>", "pdf", "format_mismatch", LiveParseFailed),
+        (b"<html/>", "xlsx", "format_mismatch", LiveParseFailed),
+        (b"%PDF-1.4", "html", "format_mismatch", LiveParseFailed),
+        (b"<p>" + b" " * (10 * 1024 * 1024), "html", "document_size", LiveParseLimit),
+        (b"%PDF-" + b" " * (10 * 1024 * 1024), "pdf", "document_size", LiveParseLimit),
+    ],
+)
+def test_input_checked_before_spawning(monkeypatch, doc, fmt, error, cls):
+    """GK B Q1: per-format caps and magic bytes, before any child exists."""
+    monkeypatch.setattr(S.subprocess, "Popen", lambda *a, **k: pytest.fail("spawned"))
+    with pytest.raises(cls, match=error):
+        parse_tariff_document(doc, fmt, D.profile())
 
 
 def test_non_json_child_output_is_refused(monkeypatch):

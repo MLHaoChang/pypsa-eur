@@ -56,7 +56,10 @@ from pydantic import (
 from models import commercial as M
 
 FORMATS = ("xlsx", "pdf", "html")
-DOCUMENT_MAX = 50 * 1024 * 1024  # bytes handed to the child
+DOCUMENT_MAX = 50 * 1024 * 1024  # bytes handed to the child (the XLSX cap)
+# Per-format input caps, checked by the parent before spawning and again here
+# (GK B Q1). HTML has no member caps, so its cap is the input cap.
+INPUT_MAX = {"xlsx": DOCUMENT_MAX, "pdf": 10 * 1024 * 1024, "html": 10 * 1024 * 1024}
 HEADER_MAX = 64 * 1024  # the profile line on stdin
 QUOTE_MAX = 200  # a span quote (§9)
 TEXT_MAX = 120  # any other string from the document (§9)
@@ -94,6 +97,8 @@ KIND_UNITS: dict[str, frozenset[str]] = {
 }
 # Normalised unit (currency written `C`, minor unit `ct`) → (factor to the
 # major currency unit, TariffUnit). Closed: anything else is `unit_unmappable`.
+# A unit's currency must be the profile's; `ct` is valid only for a currency
+# named in `_SUBUNITS` (GK B Q4). Either mismatch is `unit_mismatch`.
 _UNITS: dict[str, tuple[Decimal, str]] = {
     "ct/kwh": (Decimal("0.01"), "per_kwh"),
     "C/kwh": (Decimal(1), "per_kwh"),
@@ -104,6 +109,7 @@ _UNITS: dict[str, tuple[Decimal, str]] = {
     "C/month": (Decimal(1), "per_month"),
     "C/day": (Decimal(1), "per_day"),
 }
+_SUBUNITS = {"EUR": "ct"}
 _WORDS = {
     "jahr": "a",
     "year": "a",
@@ -128,7 +134,7 @@ RefusalCode = Literal[
     "number_unreadable",
     "unit_missing",
     "unit_unmappable",
-    "currency_mismatch",
+    "unit_mismatch",
     "kind_unit_mismatch",
     "unit_conflict",
     "out_of_bounds",
@@ -162,6 +168,18 @@ class ProfileRule(BaseModel):
     start_hour: int | None = Field(default=None, ge=0, le=23)
     end_hour: int | None = Field(default=None, ge=1, le=24)
     settlement: M.Settlement = "15min"
+
+    @model_validator(mode="after")
+    def _window(self) -> ProfileRule:
+        M.TariffPeriod(
+            name=self.period,
+            rate=0.0,
+            months=self.months,
+            weekdays=self.weekdays,
+            start_hour=self.start_hour,
+            end_hour=self.end_hour,
+        )
+        return self
 
 
 class PriceBasis(BaseModel):
@@ -249,7 +267,9 @@ def _number(text: str, decimal: str) -> Decimal | None:
     sep, group = (",", ".") if decimal == "," else (".", ",")
     g = re.escape(group)
     s = re.escape(sep)
-    if not re.fullmatch(rf"-?(?:\d{{1,3}}(?:{g}\d{{3}})+|\d+)(?:{s}\d+)?", t):
+    # Grouping is read only with a decimal part after it: "1.234" under "," (and
+    # "1,234" under ".") could be either, so it is refused, not guessed (GK B Q5).
+    if not re.fullmatch(rf"-?(?:\d{{1,3}}(?:{g}\d{{3}})+{s}\d+|\d+(?:{s}\d+)?)", t):
         return None
     try:
         return Decimal(t.replace(group, "").replace(sep, "."))
@@ -585,13 +605,27 @@ def _quote(cells: list[Cell]) -> str:
     return _cap(" | ".join(t for t, _ in cells), QUOTE_MAX)
 
 
+_MAGIC = {"xlsx": b"PK\x03\x04", "pdf": b"%PDF-"}
+
+
+def check_input(document: bytes, fmt: str) -> None:
+    """The format is known, the size within its cap and the magic bytes match
+    (GK B Q1); raises `ParseFailed` or `ParseLimit`."""
+    if fmt not in _READERS:
+        raise ParseFailed("format_unknown")
+    if len(document) > INPUT_MAX[fmt]:
+        raise ParseLimit("document_size")
+    magic = _MAGIC.get(fmt)
+    if magic is not None and not document.startswith(magic):
+        raise ParseFailed("format_mismatch")
+    if magic is None and document.startswith(tuple(_MAGIC.values())):
+        raise ParseFailed("format_mismatch")
+
+
 def extract(document: bytes, fmt: str, profile: TariffProfile) -> dict[str, Any]:
     """The candidate result for `document`: `{"tariff", "values", "refused", "meta"}`.
     Raises `ParseLimit` or `ParseFailed` for the whole document."""
-    if fmt not in _READERS:
-        raise ParseFailed("format_unknown")
-    if len(document) > DOCUMENT_MAX:
-        raise ParseLimit("document_size")
+    check_input(document, fmt)
     rows = _READERS[fmt](document)
     rules = {_norm_label(r.label): r for r in profile.rules}
     found: dict[str, tuple[str, str]] = {}  # rule label → first loc
@@ -636,14 +670,13 @@ def extract(document: bytes, fmt: str, profile: TariffProfile) -> dict[str, Any]
             refuse(label, quote, loc, "unit_missing")
             continue
         nu = _norm_unit(unit, profile.currency)
+        head, _, rest = nu.partition("/")
         if nu not in _UNITS:
-            head, _, rest = nu.partition("/")
-            code: RefusalCode = (
-                "currency_mismatch"
-                if re.fullmatch(r"[a-z]{3}", head) and f"C/{rest}" in _UNITS
-                else "unit_unmappable"
-            )
-            refuse(label, quote, loc, code)
+            foreign = re.fullmatch(r"[a-z]{3}", head) and f"C/{rest}" in _UNITS
+            refuse(label, quote, loc, "unit_mismatch" if foreign else "unit_unmappable")
+            continue
+        if head == "ct" and _SUBUNITS.get(profile.currency) != "ct":
+            refuse(label, quote, loc, "unit_mismatch")
             continue
         factor, t_unit = _UNITS[nu]
         if t_unit not in KIND_UNITS[rule.kind]:

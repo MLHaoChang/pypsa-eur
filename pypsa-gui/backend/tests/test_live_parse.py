@@ -25,7 +25,10 @@ NETWORK_MODULES = (
     "aiohttp",
     "ftplib",
     "smtplib",
+    "ssl",
 )
+# `_socket` is not listed: typing_extensions probes it at import outside the
+# sandbox; inside, the bootstrap blocks it (test_live_parse_sandbox's probe).
 
 
 def _reasons(result) -> dict[str, str]:
@@ -122,10 +125,11 @@ def test_dot_decimal_profile():
         (["Arbeitspreis", "4,52"], "unit_missing"),
         (["Arbeitspreis", "4,52", "ct/m³"], "unit_unmappable"),
         (["Arbeitspreis", "4,52", "EUR/a"], "unit_unmappable"),
-        (["Arbeitspreis", "4,52", "USD/kWh"], "currency_mismatch"),
+        (["Arbeitspreis", "4,52", "USD/kWh"], "unit_mismatch"),
+        (["Arbeitspreis", "45,2", "USD/MWh"], "unit_mismatch"),
         (["Arbeitspreis", "4,52", "EUR/kW/a"], "kind_unit_mismatch"),
         (["Arbeitspreis", "-1,00", "ct/kWh"], "out_of_bounds"),
-        (["Arbeitspreis", "1.000.000.000", "ct/kWh"], "out_of_bounds"),
+        (["Arbeitspreis", "1000000000", "ct/kWh"], "out_of_bounds"),
     ],
 )
 def test_refused_values_are_never_approximated(row, reason):
@@ -230,6 +234,73 @@ def test_inj05_parser_side_instruction_is_only_capped_quote_data():
     assert _reasons(r)["Arbeitspreis"] == "unit_unmappable"
 
 
+@pytest.mark.parametrize(
+    "decimal, text, value",
+    [
+        (",", "1.234,5", 1234.5),
+        (",", "1,234.5", None),
+        (",", "1.234", None),
+        (",", "1,234", 1.234),
+        (".", "1,234.5", 1234.5),
+        (".", "1.234,5", None),
+        (".", "1.234", 1.234),
+        (".", "1,234", None),
+        (",", "12.345.678,9", 12345678.9),
+        (",", "1.23,4", None),
+    ],
+)
+def test_numbers_follow_the_profile_separator_strictly(decimal, text, value):
+    """GK B Q5: an ambiguous or mixed form is refused, never guessed."""
+    got = L._number(text, decimal)
+    assert (None if got is None else float(got)) == value
+
+
+def test_ct_only_for_a_currency_with_that_subunit():
+    """GK B Q4: `ct` is a sub-unit of EUR only; under CHF it is refused."""
+    p = D.profile(currency="CHF", jurisdiction="CH")
+    r = extract(
+        D.html(
+            [["Arbeitspreis", "4,52", "ct/kWh"], ["Leistungspreis", "80", "CHF/kW/a"]]
+        ),
+        "html",
+        p,
+    )
+    assert _reasons(r)["Arbeitspreis"] == "unit_mismatch"
+    assert r["values"][0]["unit"] == "per_kw_year"
+
+
+def test_vat_included_values_are_stored_as_read_with_the_basis():
+    """GK B Q6: a VAT-inclusive document is never netted; the basis travels in meta."""
+    basis = {"vat_included": True, "levies_included": True}
+    r = extract(
+        D.html([["Arbeitspreis", "35,70", "ct/kWh"]]),
+        "html",
+        D.profile(price_basis=basis),
+    )
+    assert r["tariff"]["items"][0]["periods"][0]["rate"] == pytest.approx(0.357)
+    assert r["values"][0]["value"] == pytest.approx(0.357)
+    assert r["meta"]["price_basis"] == basis
+
+
+@pytest.mark.parametrize(
+    "doc, fmt, error",
+    [
+        (b"<html></html>", "xlsx", "format_mismatch"),
+        (b"<html></html>", "pdf", "format_mismatch"),
+        (b"%PDF-1.4", "html", "format_mismatch"),
+        (b"PK\x03\x04", "html", "format_mismatch"),
+        (b"%PDF-" + b" " * (10 * 1024 * 1024), "pdf", "document_size"),
+        (b" " * (10 * 1024 * 1024 + 1), "html", "document_size"),
+        (b"PK\x03\x04" + b" " * (50 * 1024 * 1024), "xlsx", "document_size"),
+    ],
+)
+def test_input_magic_and_per_format_caps(doc, fmt, error):
+    """GK B Q1: the parser re-checks what the parent checked before spawning."""
+    with pytest.raises((ParseFailed, ParseLimit), match=error):
+        L.check_input(doc, fmt)
+    L.check_input(doc[: 2 * 1024], fmt) if error == "document_size" else None
+
+
 def test_control_characters_are_dropped_from_quotes():
     r = extract(D.html([["Zeile\x00\x1b[31m", "1", "ct/kWh"]]), "html", D.profile())
     assert (
@@ -306,7 +377,7 @@ def test_xlsx_lying_small_header_never_reads_past_it():
 
 def test_not_a_document():
     with pytest.raises(ParseFailed, match="not_xlsx"):
-        extract(b"not a zip", "xlsx", D.profile())
+        extract(b"PK\x03\x04 not a zip", "xlsx", D.profile())
     with pytest.raises(ParseFailed, match="pdf_unreadable"):
         extract(b"%PDF-1.4 garbage", "pdf", D.profile())
     with pytest.raises(ParseFailed, match="format_unknown"):
@@ -368,31 +439,42 @@ def test_profile_is_strict(over):
         D.profile(**over)
 
 
-def test_parser_module_imports_no_http_client():
-    """Plan §12a: the parser imports no HTTP client, in its source and at run time
-    after reading each format."""
-    tree = ast.parse(Path(L.__file__).read_text())
+_NET_ROOTS = {
+    "http",
+    "urllib",
+    "httpx",
+    "requests",
+    "urllib3",
+    "aiohttp",
+    "socket",
+    "_socket",
+    "ssl",
+    "asyncio",
+    "ftplib",
+    "smtplib",
+}
+
+
+def _imports(path: Path) -> set[str]:
+    tree = ast.parse(path.read_text())
     names = {
         a.name for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names
     }
-    names |= {
+    return names | {
         n.module for n in ast.walk(tree) if isinstance(n, ast.ImportFrom) and n.module
     }
-    assert not {
-        m
-        for m in names
-        if m.split(".")[0]
-        in {
-            "http",
-            "urllib",
-            "httpx",
-            "requests",
-            "urllib3",
-            "aiohttp",
-            "socket",
-            "ssl",
-        }
-    }
+
+
+def test_parser_module_imports_no_http_client():
+    """Plan §12a, GK B Q3: neither module imports a network module in its source
+    (the sandbox's `items` import is the parent's, in the API process), and the
+    parser has none loaded at run time after reading each format."""
+    from services.library import live_parse_sandbox
+
+    names: set[str] = set()
+    for mod in (L, live_parse_sandbox):
+        names |= _imports(Path(mod.__file__))
+    assert not {m for m in names if m.split(".")[0] in _NET_ROOTS}, names
     code = (
         "import sys; sys.path.insert(0, sys.argv[1])\n"
         "from services.library.live_parse import extract\n"

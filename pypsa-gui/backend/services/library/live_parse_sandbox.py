@@ -14,8 +14,9 @@ the profile and document on stdin and one JSON envelope on stdout; stderr is
 discarded. BOOTSTRAP sets the OS limits before it imports anything but
 `sys` and `resource` (never a `preexec_fn`, which is unsafe in a threaded
 server): CPU 10 s, address space 512 MB (`RLIMIT_DATA` on macOS), file size
-0, 16 open files. It then refuses the import of any HTTP or mail client and
-only then imports the parser. The parent kills the child's process group at
+0, 16 open files. It then refuses the import of any HTTP or mail client, of
+`_socket`, `ssl` and `asyncio`, makes `socket` an inert stub, and only then
+imports the parser. The parent kills the child's process group at
 20 s wall time or past 1 MB of output; a kill or a non-zero exit is
 `LiveParseLimit` and nothing is returned. Where there is no `resource` module
 (the Windows desktop build) nothing is spawned: `LiveParseUnavailable`, so
@@ -30,6 +31,7 @@ meta must agree with the server's profile, or the whole result is refused.
 from __future__ import annotations
 
 import json
+import math
 import os
 import signal
 import subprocess
@@ -45,15 +47,16 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_valida
 from models import commercial as M
 from services.library import items
 from services.library.live_parse import (
-    DOCUMENT_MAX,
-    FORMATS,
     QUOTE_MAX,
     REFUSED_MAX,
     TEXT_MAX,
     VALUES_MAX,
     PriceBasis,
     RefusalCode,
+    ParseFailed,
+    ParseLimit,
     TariffProfile,
+    check_input,
 )
 
 BACKEND_DIR = str(Path(__file__).resolve().parents[2])
@@ -80,13 +83,23 @@ resource.setrlimit(resource.RLIMIT_DATA if sys.platform == "darwin" else resourc
 resource.setrlimit(resource.RLIMIT_FSIZE, (0, 0))
 resource.setrlimit(resource.RLIMIT_NOFILE, (_nofile, _nofile))
 _BANNED = ("http.client", "http.server", "urllib.request", "httpx", "requests", "urllib3",
-           "aiohttp", "ftplib", "smtplib", "imaplib", "poplib", "telnetlib", "xmlrpc")
+           "aiohttp", "ftplib", "smtplib", "imaplib", "poplib", "telnetlib", "xmlrpc",
+           "_socket", "ssl", "_ssl", "asyncio")
 class _NoNetwork:
     def find_spec(self, name, path=None, target=None):
         if any(name == b or name.startswith(b + ".") for b in _BANNED):
             raise ImportError(name + " is not importable in the parser child")
         return None
 sys.meta_path.insert(0, _NoNetwork())
+# `socket` itself: importlib.metadata -> email.utils imports it at load (pydantic's
+# plugin loader), so it is an inert stub whose every attribute raises; the C
+# module that opens sockets, `_socket`, is blocked above. `select`/`selectors`
+# stay importable: stdlib `subprocess` (which pypdf's filters import) needs them,
+# and they cannot open a connection.
+class _NoSocket(type(sys)):
+    def __getattr__(self, name):
+        raise PermissionError("no network in the parser child")
+sys.modules["socket"] = _NoSocket("socket")
 sys.path.insert(0, sys.argv[1])
 from services.library.live_parse import main
 sys.exit(main())
@@ -264,10 +277,57 @@ def _run_child(payload: bytes, limits: Limits) -> bytes:
     return bytes(out)
 
 
+JSON_DEPTH_MAX = 12
+
+
+def _refuse_constant(name: str) -> Any:
+    raise ValueError(f"non-finite JSON constant {name}")
+
+
+def _load(raw: bytes) -> Any:
+    """The child's stdout as JSON: strict UTF-8, no NaN/Infinity (nor a float
+    that overflows to one), nesting at most `JSON_DEPTH_MAX` (GK B Q2)."""
+    obj = json.loads(raw.decode("utf-8"), parse_constant=_refuse_constant)
+    stack = [(obj, 1)]
+    while stack:
+        node, depth = stack.pop()
+        if depth > JSON_DEPTH_MAX:
+            raise ValueError("child output nested too deep")
+        if isinstance(node, float) and not math.isfinite(node):
+            raise ValueError("non-finite number in child output")
+        children = node.values() if isinstance(node, dict) else node
+        if isinstance(node, (dict, list)):
+            stack.extend((c, depth + 1) for c in children)
+    return obj
+
+
+def _rules_match(tariff: M.Tariff, profile: TariffProfile) -> bool:
+    """Every item and period is one the profile's rules name, with the rule's kind,
+    settlement and window: the child cannot invent an item."""
+    rules = {(r.item_id, r.period): r for r in profile.rules}
+    for item in tariff.items:
+        for p in item.periods:
+            r = rules.get((item.id, p.name))
+            if r is None or (r.kind, r.settlement) != (item.kind, item.settlement):
+                return False
+            if (r.months, r.weekdays, r.start_hour, r.end_hour) != (
+                p.months,
+                p.weekdays,
+                p.start_hour,
+                p.end_hour,
+            ):
+                return False
+            if item.tiers or item.ratchet or p.tier_rates is not None:
+                return False
+            if (item.measured_on, item.direction) != ("import", "cost"):
+                return False
+    return True
+
+
 def _accept(raw: bytes, profile: TariffProfile, fmt: str) -> ParsedTariff:
     try:
-        env = _Envelope.model_validate_json(raw)
-    except ValidationError as exc:
+        env = _Envelope.model_validate(_load(raw))
+    except (ValidationError, ValueError, RecursionError) as exc:
         raise LiveParseFailed("child_output_invalid") from exc
     if not env.ok:
         cls = (
@@ -308,6 +368,12 @@ def _accept(raw: bytes, profile: TariffProfile, fmt: str) -> ParsedTariff:
             profile.valid_to,
         ):
             raise LiveParseFailed("child_tariff_mismatch")
+        if (
+            tariff.unsupported_fields
+            or tariff.pack_hash
+            or not _rules_match(tariff, profile)
+        ):
+            raise LiveParseFailed("child_tariff_mismatch")
     rates = {
         (i.id, p.name): (p.rate, i.unit)
         for i in (tariff.items if tariff else [])
@@ -336,12 +402,14 @@ def parse_tariff_document(
         got, cap = getattr(limits, f.name), getattr(DEFAULT_LIMITS, f.name)
         if not 0 < got <= cap:
             raise ValueError(f"limits.{f.name} must be in (0, {cap}]")
-    if fmt not in FORMATS:
-        raise LiveParseFailed("format_unknown")
     if not isinstance(document, bytes):
         raise TypeError("document must be bytes")
-    if len(document) > DOCUMENT_MAX:
-        raise LiveParseLimit("document_size")
+    try:
+        check_input(document, fmt)  # before spawning (GK B Q1)
+    except ParseLimit as exc:
+        raise LiveParseLimit(str(exc)) from exc
+    except ParseFailed as exc:
+        raise LiveParseFailed(str(exc)) from exc
     if not sandbox_supported():
         raise LiveParseUnavailable("no OS resource limits on this platform")
     header = json.dumps(
