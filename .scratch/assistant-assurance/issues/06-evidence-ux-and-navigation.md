@@ -115,3 +115,5 @@ Re-audit done case by case; results are in "Done (evidence)" and "Remaining scop
 - UX 31's chat-wording follow-ups from #2032 ([34](34-ux31-chat-wording-followups.md)).
 - A5.4's failure and retry trail is blocked on issue 04.
 - A5.3's external-URL, XSS and injected-markdown cases, and A5.5 on real screen readers and devices, were not re-audited in this close-out.
+
+**2026-12-18 audit (still open).** Slices S1-S5 merged; issues 28, 29, 31 are done but 30 is not. Still `browser_mounted_view` only: Results tabs summary, lostload, fmea, economics, products, exports; the campus and GridSpine study-run tabs; Investment, asset and reports. Also open: A5.4 failure/retry trail (blocked on issue 04), A5.3 external-URL/XSS/injected-markdown cases, A5.5 real screen readers and devices.

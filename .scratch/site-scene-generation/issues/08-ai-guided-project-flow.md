@@ -200,3 +200,5 @@ after an ordinary solve. Route parity: `POST …/scene/proposals` is served by `
 `sc-07/record.md` leaves V95 with no test and most rows partial, so this issue stays open. Found: issue 11.
 
 - Status sweep 2026-12-12: Partial: S1-S7 landed (#1674, #1701, #1702, #2218, #2245). Left: V95, partial V rows, issue 11, real-provider evaluation.
+
+**2026-12-18 audit (still open).** S1-S7 landed (#1674, #1701, #1702, #2218, #2245). Missing: V95 test (`sc-07/record.md:77` "none found"), the partial V rows, issue 11 (denied scene card leaves preview open, needs-triage), and the real-provider evaluation.

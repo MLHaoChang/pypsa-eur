@@ -63,3 +63,5 @@ Was: `needs-triage`. Files: `pypsa-gui/backend/harness/` guard/receipt code, `se
 - S3: write holds (`harness/job_holds.py`): a timed-out write denies the same and other args until its result lands, and serves it once.
 - S4: `test_p3_resolution_evidence.py` (A3.6). A plan step resolves only from effect evidence. A tasked write whose own read-back is partial (extra edits, rows not done) or uncertain leaves its step uncertain (`finish_step(outcome=...)`).
 - A3.5 pre-effect clause done for row writes (#2256, [issue 39](39-pre-effect-authorized-path-check.md)); rest in [issue 49](49-write-gate-checked-turn-and-change-log.md).
+
+**2026-12-18 audit (still open).** Issues 46 and 49 are done. Missing: guard/read-back mappings for the remaining unverified effectful operations (192 of 212 at last count) and issue 46b (a timed-out write holds only its own tool, needs-triage).

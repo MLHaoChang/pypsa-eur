@@ -3,7 +3,7 @@
 
 # A Done stage opens a "Not run yet" tab
 
-Status: ready-for-agent
+Status: done (2026-12-18): merged in #2805 (17D-COPY-2 neutral no-result line, commit 809e0e9a).
 Blocked by: none
 Type: bug
 Review: UX
@@ -18,7 +18,7 @@ On a fork whose chain says Reliability and Capacity planning are Done, their lin
 ## Acceptance criteria
 
 - [x] Decide the rule with UX and the owner (ask as options through the coordinator). Decided: 17D-COPY-1.
-- [ ] A Done stage and the view it opens never contradict each other.
+- [x] A Done stage and the view it opens never contradict each other.
 
 ## Owner decisions
 

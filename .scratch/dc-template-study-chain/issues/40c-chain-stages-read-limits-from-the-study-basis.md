@@ -29,3 +29,5 @@ When each stage runner records its stage, it takes its limits from `limits_for` 
 ## Solver-driven criteria (GK B on #2342)
 
 Once a basis is stored, `co2`, `cfe`, `cost_basis` and `availability` no longer follow later changes to the solver or finance settings or to the reliability goal: the stored values win. Decide whether these criteria read through to the settings until the user overrides them, or whether a settings change rewrites the stored basis.
+
+**2026-12-18 audit (still open).** Partly started: only `pq_check.py:365` calls `basis.limits_for`. Missing: `grid_readiness._limit_from` (smoothing), `reliability_goal` (adequacy) and `sizing_loop_runner` (planning) still read limits locally; no pinning with `criteria=STAGE_CRITERIA[stage]`, no override test, local constants not removed, no before/after template results; GK B question on solver-driven criteria undecided.

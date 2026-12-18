@@ -3,7 +3,7 @@
 
 # 28 The Monte Carlo resolves the single-feeder outage, so the LOLE row can pass on one measure
 
-Status: ready-for-agent
+Status: done (2026-12-18): merged in #2781; the PR body states run time before/after (4.6/4.6/5.6 s to 4.8/5.4/5.6 s).
 Type: enhancement
 Model: Opus. Review: GK A (adequacy engine); UX if a visible sentence changes.
 Size: M
@@ -20,11 +20,11 @@ Model the outage of a single-feeder pocket's feeder inside the Monte Carlo (its 
 
 ## Acceptance criteria
 
-- [ ] The Monte Carlo samples the feeder outage for each single-feeder pocket and the expected shortfall (and its CI) includes the resulting hours; a hand-oracle test on a one-feeder pocket with a known failure rate and repair time matches the analytic expectation within the CI.
-- [ ] When every pocket is resolved this way, the readiness LOLE row passes or fails on the expected value against the goal (no second verdict), and the Guided verdict and the eh_review finding stop naming unresolved hours for those pockets.
-- [ ] A pocket the study still cannot resolve (no reliability data) keeps today's wording and Warn.
-- [ ] Run time stays within the study's current budget on the staged DC template (state the before/after times in the PR).
-- [ ] Tests: one pocket, two pockets, a pocket with backup, a pocket without data.
+- [x] The Monte Carlo samples the feeder outage for each single-feeder pocket and the expected shortfall (and its CI) includes the resulting hours; a hand-oracle test on a one-feeder pocket with a known failure rate and repair time matches the analytic expectation within the CI.
+- [x] When every pocket is resolved this way, the readiness LOLE row passes or fails on the expected value against the goal (no second verdict), and the Guided verdict and the eh_review finding stop naming unresolved hours for those pockets.
+- [x] A pocket the study still cannot resolve (no reliability data) keeps today's wording and Warn.
+- [x] Run time stays within the study's current budget on the staged DC template (state the before/after times in the PR).
+- [x] Tests: one pocket, two pockets, a pocket with backup, a pocket without data.
 
 ## Likely files
 
