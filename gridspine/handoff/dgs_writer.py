@@ -249,7 +249,14 @@ SHTYPE_RLC, SHTYPE_RLC1C2RP = 0, 4
 #: The filter attributes ``ElmShnt`` carries when the file has a filter, after ``ATTRIBUTES["ElmShnt"]``:
 #: rrea, xrea (ohm), bcap (uS), c1, c2 (uF), rpara (ohm), each of a single block. A plain shunt leaves them
 #: empty, as a filter row leaves qtotn, so no value stands in for a parameter its type does not use.
-FILTER_ATTRIBUTES = [("rrea", "r"), ("xrea", "r"), ("bcap", "r"), ("c1", "r"), ("c2", "r"), ("rpara", "r")]
+FILTER_ATTRIBUTES = [
+    ("rrea", "r"),
+    ("xrea", "r"),
+    ("bcap", "r"),
+    ("c1", "r"),
+    ("c2", "r"),
+    ("rpara", "r"),
+]
 #: Where the filter's names, codes and units come from. No PowerFactory technical reference was readable.
 FILTER_SOURCES = (
     "shtype codes and attribute names: ieeh-powerfactory-tools 3.4.1, powerfactory_tools/versions/pf2024/"
@@ -362,14 +369,17 @@ def _out(row) -> int:
 
 
 def filter_rows(filters, f_hz: float) -> list:
-    """``(branch, ElmShnt values after fold_id)`` per filter branch, in ``ATTRIBUTES["ElmShnt"]`` then
+    """
+    ``(branch, ElmShnt values after fold_id)`` per filter branch, in ``ATTRIBUTES["ElmShnt"]`` then
     ``FILTER_ATTRIBUTES`` order. Reactances are the design's, per phase in ohm at the fundamental ``f_hz``.
     Single-tuned (R, L, C in series): shtype 0, rrea R, xrea X_L, bcap 1e6 / X_C uS. C-type (main C1 in
     series with L-C2 tuned at f0, R across L-C2): shtype 4, PowerFactory's ([R-L-C1] || Rp)-C2 with its C1
     our tuned C2 and its C2 our main C1 (uF at ``f_hz``), rrea 0 (the design's L is lossless), xrea X_L,
-    rpara R."""
+    rpara R.
+    """
     out = []
     for b in filters:
+
         def uf(x_ohm):
             return 1e6 / (2 * math.pi * f_hz * x_ohm)
 
@@ -380,7 +390,9 @@ def filter_rows(filters, f_hz: float) -> list:
             extra = (0.0, b.x_l_ohm, None, uf(b.x_c2_ohm), uf(b.x_c_ohm), b.r_ohm)
             shtype = SHTYPE_RLC1C2RP
         else:
-            raise ContractError(f"DGS: harmonic filter {b.name} kind {b.kind!r} has no ElmShnt type")
+            raise ContractError(
+                f"DGS: harmonic filter {b.name} kind {b.kind!r} has no ElmShnt type"
+            )
         # ushnm the design's U; qtotn empty (no public meaning for a filter); one block, in service.
         out.append((b, (shtype, b.vn_kv, None, 1, 1, 0, *extra)))
     return out
@@ -720,16 +732,22 @@ def write_dgs(
     attributes = dict(ATTRIBUTES)
     if filters:  # the filter columns only in a file with a filter: other files stay byte-identical
         attributes["ElmShnt"] = [*ATTRIBUTES["ElmShnt"], *FILTER_ATTRIBUTES]
-        rows["ElmShnt"] = [(*r, *(None,) * len(FILTER_ATTRIBUTES)) for r in rows["ElmShnt"]]
+        rows["ElmShnt"] = [
+            (*r, *(None,) * len(FILTER_ATTRIBUTES)) for r in rows["ElmShnt"]
+        ]
         bus_of = {str(n): i for i, n in net.bus["name"].items()}
         for k, (b, attrs) in enumerate(filter_rows(filters, f_hz)):
             if b.bus not in bus_of:
-                raise ContractError(f"DGS: harmonic filter {b.name} at bus {b.bus!r}, which the network does not have")
+                raise ContractError(
+                    f"DGS: harmonic filter {b.name} at bus {b.bus!r}, which the network does not have"
+                )
             eid = next(ids)
             dname = nm("ElmShnt", f"harmonic_filter_{b.name}")
             rows["ElmShnt"].append((eid, dname, grid, *attrs))
             cubic(eid, bus_of[b.bus], 0, dname)
-            names.append(("harmonic_filter", k, b.name, "ElmShnt", dname, None, None, None))
+            names.append(
+                ("harmonic_filter", k, b.name, "ElmShnt", dname, None, None, None)
+            )
 
     notes = _series_caps(net, rows, names, ids, nm, grid, cubic, keys)
     if filters:
