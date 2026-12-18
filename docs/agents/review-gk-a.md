@@ -223,3 +223,11 @@ Rulings recorded by gatekeeper A sessions (A, A2: gridspine, DC, grid-to-process
 4. A present but unreadable project block (planning) is refused by name. Only absent or None reads as "none" (#2866 Q1, applying GK A (48) G4-2).
 5. A disclosure path that must never fail its caller emits a "could not be checked" line on failure, never [] (#2869 K3).
 6. A plausibility rule with a partial coverage gap stays not_evaluated. The fix is to cover the gap, never a `partial` verdict (#851, GK A (45) 2).
+
+## Standing rulings (GK A (60), recorded 2026-12-18)
+
+1. A read never writes. A legacy stored value is migrated on the user's save; until then it is refused by name, and the refusal names the value (#2889 R5).
+2. A rollback restores only what its own write changed, and only while that entry still holds the written value. It never writes back a whole earlier snapshot (#2889 Q2).
+3. A refusal for missing or unusable data applies only to units the rule counts, never to units it excludes (behind an import, or inactive in every period) (#2884 A2).
+4. Two rows that classify the same fleet share one classification builder; only their coefficients differ. The extracted builder's output is pinned by a whole-dict literal before and after the extraction (#2884 F1).
+5. When a value a screen checks is missing or unreadable, every consumer surfaces the same named reason; none silently falls back to a template or default row (#2889 P2).
