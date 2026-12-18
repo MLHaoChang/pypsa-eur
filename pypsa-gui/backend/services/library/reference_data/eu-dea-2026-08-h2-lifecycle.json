@@ -1,0 +1,1619 @@
+{
+ "schema_version": 1,
+ "reference_id": "eu-dea-2026-08-h2-lifecycle",
+ "publisher": "Danish Energy Agency and Energinet",
+ "source_release": "August 2026",
+ "source": {
+  "url": "https://ens.dk/media/6444/download",
+  "sha256": "07ac3ef166883591a438e739ac69c7768b5419964abdd43e668130bd7a55ffee",
+  "landing_page": "https://ens.dk/en/analyses-and-statistics/technology-data-renewable-fuels"
+ },
+ "licence": "CC-BY-4.0",
+ "licence_url": "https://creativecommons.org/licenses/by/4.0/",
+ "licence_evidence": "The renewable-fuels workbook Intro sheet states Attribution 4.0 International; owner clearance DEA-FUELS (common, 2026-10-21)",
+ "attribution": "Danish Energy Agency / Energinet technology catalogues, August 2026; selected cached cells extracted and transformed by GridSpine. No endorsement is implied.",
+ "modifications": "Selected cells of two sheets only; no conversion, interpolation, inflation or FX. Stack replacement cost is not published by the source and is not established here.",
+ "status": "display_only_lifecycle_boundary_not_project_defaults",
+ "entries": [
+  {
+   "technology": "electrolysis-aec-100mw",
+   "projection_year": 2025,
+   "sheet": "80 AEC 100 MW",
+   "currency": "EUR",
+   "currency_year": 2020,
+   "price_basis": "real",
+   "cells": {
+    "plant_size_mw_input": {
+     "cell": "C7",
+     "label_cell": "B7",
+     "label": "Typical total plant size [MW input_e]",
+     "unit": "MW input_e",
+     "value": 100
+    },
+    "stack_kwh_per_kg": {
+     "cell": "C11",
+     "label_cell": "B11",
+     "label": "Electricity consumption [stack level, kWh/kgH2]",
+     "unit": "kWh/kgH2",
+     "value": 52
+    },
+    "stack_bop_kwh_per_kg": {
+     "cell": "C12",
+     "label_cell": "B12",
+     "label": "Electricity consumption [stack+BOP level, kWh/kgH2]",
+     "unit": "kWh/kgH2",
+     "value": 55
+    },
+    "water_kg_per_mwh_input": {
+     "cell": "C13",
+     "label_cell": "B13",
+     "label": "Ultrapure Water for electrolysis [kg/MWh input_e]",
+     "unit": "kg/MWh input_e",
+     "value": 193
+    },
+    "lhv_efficiency_pct": {
+     "cell": "C15",
+     "label_cell": "B15",
+     "label": "LHV-based efficiency (% total input_e [MWh/MWh])",
+     "unit": "% of total input_e",
+     "value": 60.60545454545454
+    },
+    "hhv_efficiency_pct": {
+     "cell": "C16",
+     "label_cell": "B16",
+     "label": "HHV-based efficiency (% total input_e [MWh/MWh])",
+     "unit": "% of total input_e",
+     "value": 71.61454545454545
+    },
+    "heat_output_pct": {
+     "cell": "C17",
+     "label_cell": "B17",
+     "label": "Heat output (% total input_e [MWh/MWh])",
+     "unit": "% of total input_e",
+     "value": 28.38545454545455
+    },
+    "h2_kg_per_mwh_input": {
+     "cell": "C20",
+     "label_cell": "B20",
+     "label": "Hydrogen [kg/MWh input_e]",
+     "unit": "kg/MWh input_e",
+     "value": 18.181818181818183
+    },
+    "forced_outage_pct": {
+     "cell": "C21",
+     "label_cell": "B21",
+     "label": "Forced outage [%]",
+     "unit": "%",
+     "value": 3.5
+    },
+    "planned_outage_days": {
+     "cell": "C22",
+     "label_cell": "B22",
+     "label": "Planned outage [days per year]",
+     "unit": "days/year",
+     "value": 12
+    },
+    "plant_lifetime_years": {
+     "cell": "C23",
+     "label_cell": "B23",
+     "label": "Technical lifetime of plant [years]",
+     "unit": "years",
+     "value": 25
+    },
+    "stack_replacement_interval_h": {
+     "cell": "C24",
+     "label_cell": "B24",
+     "label": "Frequency of stack replacement [h]",
+     "unit": "hours",
+     "value": 70000
+    },
+    "investment_eur_per_kw_input": {
+     "cell": "C27",
+     "label_cell": "B27",
+     "label": "Specific investment [€/kW of total input_e]",
+     "unit": "EUR2020/kW total input_e",
+     "value": 1254.04085660402
+    },
+    "stack_eur_per_kw_input": {
+     "cell": "C28",
+     "label_cell": "B28",
+     "label": "- hereof electrolyser stack [€/kW of total input_e]",
+     "unit": "EUR2020/kW total input_e",
+     "value": 177.31003870444542
+    },
+    "bop_eur_per_kw_input": {
+     "cell": "C30",
+     "label_cell": "B30",
+     "label": "- hereof BOP [€/kW of total input_e]",
+     "unit": "EUR2020/kW total input_e",
+     "value": 101.32002211682595
+    },
+    "compression_eur_per_kw_input": {
+     "cell": "C31",
+     "label_cell": "B31",
+     "label": "- hereof compression [€/kW of total input_e]",
+     "unit": "EUR2020/kW total input_e",
+     "value": 42
+    },
+    "fixed_om_pct_of_investment": {
+     "cell": "C38",
+     "label_cell": "B38",
+     "label": "Fixed O&M [% of specific investment/year]",
+     "unit": "% of specific investment/year",
+     "value": 5
+    },
+    "degradation_pct_per_1000h": {
+     "cell": "C52",
+     "label_cell": "B52",
+     "label": "Degradation rate [%/1000 h]",
+     "unit": "%/1000 h",
+     "value": 0.13
+    }
+   },
+   "variable_om": {
+    "cell": "C39",
+    "label": "Variable O&M [€/kWh of total input]",
+    "source_value": "-",
+    "established": false
+   },
+   "source_notes": {
+    "D_bop_boundary": {
+     "cell": "B64",
+     "text": "D. In this table, Balance of Plant includes the Balance of Stacks (i.e. typically MV/LV transformers, rectifiers, gas/liquid separators and purifiers) and all other auxiliary equipment (utilities, overall control systems, ...)"
+    },
+    "E_heating_values": {
+     "cell": "B65",
+     "text": "E. LHV- and HHV- based efficiencies are calculated based on the electricity consumption of stack and BOP, and using the LHV (33.333 kWh/kh) and HHV (39.388 kWh/kg) of hydrogen."
+    },
+    "O_compression": {
+     "cell": "B75",
+     "text": "O. Compression from 30 to 80 bar is assumed"
+    },
+    "P_stack_replacement": {
+     "cell": "B76",
+     "text": "P. Stack replacement costs are not included."
+    }
+   }
+  },
+  {
+   "technology": "electrolysis-aec-100mw",
+   "projection_year": 2030,
+   "sheet": "80 AEC 100 MW",
+   "currency": "EUR",
+   "currency_year": 2020,
+   "price_basis": "real",
+   "cells": {
+    "plant_size_mw_input": {
+     "cell": "D7",
+     "label_cell": "B7",
+     "label": "Typical total plant size [MW input_e]",
+     "unit": "MW input_e",
+     "value": 100
+    },
+    "stack_kwh_per_kg": {
+     "cell": "D11",
+     "label_cell": "B11",
+     "label": "Electricity consumption [stack level, kWh/kgH2]",
+     "unit": "kWh/kgH2",
+     "value": 51.2
+    },
+    "stack_bop_kwh_per_kg": {
+     "cell": "D12",
+     "label_cell": "B12",
+     "label": "Electricity consumption [stack+BOP level, kWh/kgH2]",
+     "unit": "kWh/kgH2",
+     "value": 54.5
+    },
+    "water_kg_per_mwh_input": {
+     "cell": "D13",
+     "label_cell": "B13",
+     "label": "Ultrapure Water for electrolysis [kg/MWh input_e]",
+     "unit": "kg/MWh input_e",
+     "value": 189.97692307692307
+    },
+    "lhv_efficiency_pct": {
+     "cell": "D15",
+     "label_cell": "B15",
+     "label": "LHV-based efficiency (% total input_e [MWh/MWh])",
+     "unit": "% of total input_e",
+     "value": 61.16146788990825
+    },
+    "hhv_efficiency_pct": {
+     "cell": "D16",
+     "label_cell": "B16",
+     "label": "HHV-based efficiency (% total input_e [MWh/MWh])",
+     "unit": "% of total input_e",
+     "value": 72.27155963302752
+    },
+    "heat_output_pct": {
+     "cell": "D17",
+     "label_cell": "B17",
+     "label": "Heat output (% total input_e [MWh/MWh])",
+     "unit": "% of total input_e",
+     "value": 27.728440366972478
+    },
+    "h2_kg_per_mwh_input": {
+     "cell": "D20",
+     "label_cell": "B20",
+     "label": "Hydrogen [kg/MWh input_e]",
+     "unit": "kg/MWh input_e",
+     "value": 18.34862385321101
+    },
+    "forced_outage_pct": {
+     "cell": "D21",
+     "label_cell": "B21",
+     "label": "Forced outage [%]",
+     "unit": "%",
+     "value": 3
+    },
+    "planned_outage_days": {
+     "cell": "D22",
+     "label_cell": "B22",
+     "label": "Planned outage [days per year]",
+     "unit": "days/year",
+     "value": 10
+    },
+    "plant_lifetime_years": {
+     "cell": "D23",
+     "label_cell": "B23",
+     "label": "Technical lifetime of plant [years]",
+     "unit": "years",
+     "value": 25
+    },
+    "stack_replacement_interval_h": {
+     "cell": "D24",
+     "label_cell": "B24",
+     "label": "Frequency of stack replacement [h]",
+     "unit": "hours",
+     "value": 73000
+    },
+    "investment_eur_per_kw_input": {
+     "cell": "D27",
+     "label_cell": "B27",
+     "label": "Specific investment [€/kW of total input_e]",
+     "unit": "EUR2020/kW total input_e",
+     "value": 989.5694620642815
+    },
+    "stack_eur_per_kw_input": {
+     "cell": "D28",
+     "label_cell": "B28",
+     "label": "- hereof electrolyser stack [€/kW of total input_e]",
+     "unit": "EUR2020/kW total input_e",
+     "value": 147.09490364018396
+    },
+    "bop_eur_per_kw_input": {
+     "cell": "D30",
+     "label_cell": "B30",
+     "label": "- hereof BOP [€/kW of total input_e]",
+     "unit": "EUR2020/kW total input_e",
+     "value": 84.05423065153369
+    },
+    "compression_eur_per_kw_input": {
+     "cell": "D31",
+     "label_cell": "B31",
+     "label": "- hereof compression [€/kW of total input_e]",
+     "unit": "EUR2020/kW total input_e",
+     "value": 40
+    },
+    "fixed_om_pct_of_investment": {
+     "cell": "D38",
+     "label_cell": "B38",
+     "label": "Fixed O&M [% of specific investment/year]",
+     "unit": "% of specific investment/year",
+     "value": 4.5
+    },
+    "degradation_pct_per_1000h": {
+     "cell": "D52",
+     "label_cell": "B52",
+     "label": "Degradation rate [%/1000 h]",
+     "unit": "%/1000 h",
+     "value": 0.126
+    }
+   },
+   "variable_om": {
+    "cell": "D39",
+    "label": "Variable O&M [€/kWh of total input]",
+    "source_value": "-",
+    "established": false
+   },
+   "source_notes": {
+    "D_bop_boundary": {
+     "cell": "B64",
+     "text": "D. In this table, Balance of Plant includes the Balance of Stacks (i.e. typically MV/LV transformers, rectifiers, gas/liquid separators and purifiers) and all other auxiliary equipment (utilities, overall control systems, ...)"
+    },
+    "E_heating_values": {
+     "cell": "B65",
+     "text": "E. LHV- and HHV- based efficiencies are calculated based on the electricity consumption of stack and BOP, and using the LHV (33.333 kWh/kh) and HHV (39.388 kWh/kg) of hydrogen."
+    },
+    "O_compression": {
+     "cell": "B75",
+     "text": "O. Compression from 30 to 80 bar is assumed"
+    },
+    "P_stack_replacement": {
+     "cell": "B76",
+     "text": "P. Stack replacement costs are not included."
+    }
+   }
+  },
+  {
+   "technology": "electrolysis-aec-100mw",
+   "projection_year": 2035,
+   "sheet": "80 AEC 100 MW",
+   "currency": "EUR",
+   "currency_year": 2020,
+   "price_basis": "real",
+   "cells": {
+    "plant_size_mw_input": {
+     "cell": "E7",
+     "label_cell": "B7",
+     "label": "Typical total plant size [MW input_e]",
+     "unit": "MW input_e",
+     "value": 100
+    },
+    "stack_kwh_per_kg": {
+     "cell": "E11",
+     "label_cell": "B11",
+     "label": "Electricity consumption [stack level, kWh/kgH2]",
+     "unit": "kWh/kgH2",
+     "value": 50.5
+    },
+    "stack_bop_kwh_per_kg": {
+     "cell": "E12",
+     "label_cell": "B12",
+     "label": "Electricity consumption [stack+BOP level, kWh/kgH2]",
+     "unit": "kWh/kgH2",
+     "value": 53.5
+    },
+    "water_kg_per_mwh_input": {
+     "cell": "E13",
+     "label_cell": "B13",
+     "label": "Ultrapure Water for electrolysis [kg/MWh input_e]",
+     "unit": "kg/MWh input_e",
+     "value": 186.95384615384614
+    },
+    "lhv_efficiency_pct": {
+     "cell": "E15",
+     "label_cell": "B15",
+     "label": "LHV-based efficiency (% total input_e [MWh/MWh])",
+     "unit": "% of total input_e",
+     "value": 62.304672897196255
+    },
+    "hhv_efficiency_pct": {
+     "cell": "E16",
+     "label_cell": "B16",
+     "label": "HHV-based efficiency (% total input_e [MWh/MWh])",
+     "unit": "% of total input_e",
+     "value": 73.62242990654205
+    },
+    "heat_output_pct": {
+     "cell": "E17",
+     "label_cell": "B17",
+     "label": "Heat output (% total input_e [MWh/MWh])",
+     "unit": "% of total input_e",
+     "value": 26.377570093457948
+    },
+    "h2_kg_per_mwh_input": {
+     "cell": "E20",
+     "label_cell": "B20",
+     "label": "Hydrogen [kg/MWh input_e]",
+     "unit": "kg/MWh input_e",
+     "value": 18.69158878504673
+    },
+    "forced_outage_pct": {
+     "cell": "E21",
+     "label_cell": "B21",
+     "label": "Forced outage [%]",
+     "unit": "%",
+     "value": 2.5
+    },
+    "planned_outage_days": {
+     "cell": "E22",
+     "label_cell": "B22",
+     "label": "Planned outage [days per year]",
+     "unit": "days/year",
+     "value": 8
+    },
+    "plant_lifetime_years": {
+     "cell": "E23",
+     "label_cell": "B23",
+     "label": "Technical lifetime of plant [years]",
+     "unit": "years",
+     "value": 30
+    },
+    "stack_replacement_interval_h": {
+     "cell": "E24",
+     "label_cell": "B24",
+     "label": "Frequency of stack replacement [h]",
+     "unit": "hours",
+     "value": 76000
+    },
+    "investment_eur_per_kw_input": {
+     "cell": "E27",
+     "label_cell": "B27",
+     "label": "Specific investment [€/kW of total input_e]",
+     "unit": "EUR2020/kW total input_e",
+     "value": 897.9886959943815
+    },
+    "stack_eur_per_kw_input": {
+     "cell": "E28",
+     "label_cell": "B28",
+     "label": "- hereof electrolyser stack [€/kW of total input_e]",
+     "unit": "EUR2020/kW total input_e",
+     "value": 140.9225745273238
+    },
+    "bop_eur_per_kw_input": {
+     "cell": "E30",
+     "label_cell": "B30",
+     "label": "- hereof BOP [€/kW of total input_e]",
+     "unit": "EUR2020/kW total input_e",
+     "value": 80.52718544418502
+    },
+    "compression_eur_per_kw_input": {
+     "cell": "E31",
+     "label_cell": "B31",
+     "label": "- hereof compression [€/kW of total input_e]",
+     "unit": "EUR2020/kW total input_e",
+     "value": 39.5
+    },
+    "fixed_om_pct_of_investment": {
+     "cell": "E38",
+     "label_cell": "B38",
+     "label": "Fixed O&M [% of specific investment/year]",
+     "unit": "% of specific investment/year",
+     "value": 4
+    },
+    "degradation_pct_per_1000h": {
+     "cell": "E52",
+     "label_cell": "B52",
+     "label": "Degradation rate [%/1000 h]",
+     "unit": "%/1000 h",
+     "value": 0.122
+    }
+   },
+   "variable_om": {
+    "cell": "E39",
+    "label": "Variable O&M [€/kWh of total input]",
+    "source_value": "-",
+    "established": false
+   },
+   "source_notes": {
+    "D_bop_boundary": {
+     "cell": "B64",
+     "text": "D. In this table, Balance of Plant includes the Balance of Stacks (i.e. typically MV/LV transformers, rectifiers, gas/liquid separators and purifiers) and all other auxiliary equipment (utilities, overall control systems, ...)"
+    },
+    "E_heating_values": {
+     "cell": "B65",
+     "text": "E. LHV- and HHV- based efficiencies are calculated based on the electricity consumption of stack and BOP, and using the LHV (33.333 kWh/kh) and HHV (39.388 kWh/kg) of hydrogen."
+    },
+    "O_compression": {
+     "cell": "B75",
+     "text": "O. Compression from 30 to 80 bar is assumed"
+    },
+    "P_stack_replacement": {
+     "cell": "B76",
+     "text": "P. Stack replacement costs are not included."
+    }
+   }
+  },
+  {
+   "technology": "electrolysis-aec-100mw",
+   "projection_year": 2040,
+   "sheet": "80 AEC 100 MW",
+   "currency": "EUR",
+   "currency_year": 2020,
+   "price_basis": "real",
+   "cells": {
+    "plant_size_mw_input": {
+     "cell": "F7",
+     "label_cell": "B7",
+     "label": "Typical total plant size [MW input_e]",
+     "unit": "MW input_e",
+     "value": 100
+    },
+    "stack_kwh_per_kg": {
+     "cell": "F11",
+     "label_cell": "B11",
+     "label": "Electricity consumption [stack level, kWh/kgH2]",
+     "unit": "kWh/kgH2",
+     "value": 49.925
+    },
+    "stack_bop_kwh_per_kg": {
+     "cell": "F12",
+     "label_cell": "B12",
+     "label": "Electricity consumption [stack+BOP level, kWh/kgH2]",
+     "unit": "kWh/kgH2",
+     "value": 52
+    },
+    "water_kg_per_mwh_input": {
+     "cell": "F13",
+     "label_cell": "B13",
+     "label": "Ultrapure Water for electrolysis [kg/MWh input_e]",
+     "unit": "kg/MWh input_e",
+     "value": 183.93076923076924
+    },
+    "lhv_efficiency_pct": {
+     "cell": "F15",
+     "label_cell": "B15",
+     "label": "LHV-based efficiency (% total input_e [MWh/MWh])",
+     "unit": "% of total input_e",
+     "value": 64.10192307692307
+    },
+    "hhv_efficiency_pct": {
+     "cell": "F16",
+     "label_cell": "B16",
+     "label": "HHV-based efficiency (% total input_e [MWh/MWh])",
+     "unit": "% of total input_e",
+     "value": 75.74615384615385
+    },
+    "heat_output_pct": {
+     "cell": "F17",
+     "label_cell": "B17",
+     "label": "Heat output (% total input_e [MWh/MWh])",
+     "unit": "% of total input_e",
+     "value": 24.253846153846155
+    },
+    "h2_kg_per_mwh_input": {
+     "cell": "F20",
+     "label_cell": "B20",
+     "label": "Hydrogen [kg/MWh input_e]",
+     "unit": "kg/MWh input_e",
+     "value": 19.23076923076923
+    },
+    "forced_outage_pct": {
+     "cell": "F21",
+     "label_cell": "B21",
+     "label": "Forced outage [%]",
+     "unit": "%",
+     "value": 2
+    },
+    "planned_outage_days": {
+     "cell": "F22",
+     "label_cell": "B22",
+     "label": "Planned outage [days per year]",
+     "unit": "days/year",
+     "value": 7
+    },
+    "plant_lifetime_years": {
+     "cell": "F23",
+     "label_cell": "B23",
+     "label": "Technical lifetime of plant [years]",
+     "unit": "years",
+     "value": 30
+    },
+    "stack_replacement_interval_h": {
+     "cell": "F24",
+     "label_cell": "B24",
+     "label": "Frequency of stack replacement [h]",
+     "unit": "hours",
+     "value": 79000
+    },
+    "investment_eur_per_kw_input": {
+     "cell": "F27",
+     "label_cell": "B27",
+     "label": "Specific investment [€/kW of total input_e]",
+     "unit": "EUR2020/kW total input_e",
+     "value": 806.4079299244817
+    },
+    "stack_eur_per_kw_input": {
+     "cell": "F28",
+     "label_cell": "B28",
+     "label": "- hereof electrolyser stack [€/kW of total input_e]",
+     "unit": "EUR2020/kW total input_e",
+     "value": 134.75024541446365
+    },
+    "bop_eur_per_kw_input": {
+     "cell": "F30",
+     "label_cell": "B30",
+     "label": "- hereof BOP [€/kW of total input_e]",
+     "unit": "EUR2020/kW total input_e",
+     "value": 77.00014023683636
+    },
+    "compression_eur_per_kw_input": {
+     "cell": "F31",
+     "label_cell": "B31",
+     "label": "- hereof compression [€/kW of total input_e]",
+     "unit": "EUR2020/kW total input_e",
+     "value": 39
+    },
+    "fixed_om_pct_of_investment": {
+     "cell": "F38",
+     "label_cell": "B38",
+     "label": "Fixed O&M [% of specific investment/year]",
+     "unit": "% of specific investment/year",
+     "value": 3
+    },
+    "degradation_pct_per_1000h": {
+     "cell": "F52",
+     "label_cell": "B52",
+     "label": "Degradation rate [%/1000 h]",
+     "unit": "%/1000 h",
+     "value": 0.11800000000000001
+    }
+   },
+   "variable_om": {
+    "cell": "F39",
+    "label": "Variable O&M [€/kWh of total input]",
+    "source_value": "-",
+    "established": false
+   },
+   "source_notes": {
+    "D_bop_boundary": {
+     "cell": "B64",
+     "text": "D. In this table, Balance of Plant includes the Balance of Stacks (i.e. typically MV/LV transformers, rectifiers, gas/liquid separators and purifiers) and all other auxiliary equipment (utilities, overall control systems, ...)"
+    },
+    "E_heating_values": {
+     "cell": "B65",
+     "text": "E. LHV- and HHV- based efficiencies are calculated based on the electricity consumption of stack and BOP, and using the LHV (33.333 kWh/kh) and HHV (39.388 kWh/kg) of hydrogen."
+    },
+    "O_compression": {
+     "cell": "B75",
+     "text": "O. Compression from 30 to 80 bar is assumed"
+    },
+    "P_stack_replacement": {
+     "cell": "B76",
+     "text": "P. Stack replacement costs are not included."
+    }
+   }
+  },
+  {
+   "technology": "electrolysis-aec-100mw",
+   "projection_year": 2050,
+   "sheet": "80 AEC 100 MW",
+   "currency": "EUR",
+   "currency_year": 2020,
+   "price_basis": "real",
+   "cells": {
+    "plant_size_mw_input": {
+     "cell": "G7",
+     "label_cell": "B7",
+     "label": "Typical total plant size [MW input_e]",
+     "unit": "MW input_e",
+     "value": 100
+    },
+    "stack_kwh_per_kg": {
+     "cell": "G11",
+     "label_cell": "B11",
+     "label": "Electricity consumption [stack level, kWh/kgH2]",
+     "unit": "kWh/kgH2",
+     "value": 49.35
+    },
+    "stack_bop_kwh_per_kg": {
+     "cell": "G12",
+     "label_cell": "B12",
+     "label": "Electricity consumption [stack+BOP level, kWh/kgH2]",
+     "unit": "kWh/kgH2",
+     "value": 52
+    },
+    "water_kg_per_mwh_input": {
+     "cell": "G13",
+     "label_cell": "B13",
+     "label": "Ultrapure Water for electrolysis [kg/MWh input_e]",
+     "unit": "kg/MWh input_e",
+     "value": 177.8846153846154
+    },
+    "lhv_efficiency_pct": {
+     "cell": "G15",
+     "label_cell": "B15",
+     "label": "LHV-based efficiency (% total input_e [MWh/MWh])",
+     "unit": "% of total input_e",
+     "value": 64.10192307692307
+    },
+    "hhv_efficiency_pct": {
+     "cell": "G16",
+     "label_cell": "B16",
+     "label": "HHV-based efficiency (% total input_e [MWh/MWh])",
+     "unit": "% of total input_e",
+     "value": 75.74615384615385
+    },
+    "heat_output_pct": {
+     "cell": "G17",
+     "label_cell": "B17",
+     "label": "Heat output (% total input_e [MWh/MWh])",
+     "unit": "% of total input_e",
+     "value": 24.253846153846155
+    },
+    "h2_kg_per_mwh_input": {
+     "cell": "G20",
+     "label_cell": "B20",
+     "label": "Hydrogen [kg/MWh input_e]",
+     "unit": "kg/MWh input_e",
+     "value": 19.23076923076923
+    },
+    "forced_outage_pct": {
+     "cell": "G21",
+     "label_cell": "B21",
+     "label": "Forced outage [%]",
+     "unit": "%",
+     "value": 2
+    },
+    "planned_outage_days": {
+     "cell": "G22",
+     "label_cell": "B22",
+     "label": "Planned outage [days per year]",
+     "unit": "days/year",
+     "value": 7
+    },
+    "plant_lifetime_years": {
+     "cell": "G23",
+     "label_cell": "B23",
+     "label": "Technical lifetime of plant [years]",
+     "unit": "years",
+     "value": 35
+    },
+    "stack_replacement_interval_h": {
+     "cell": "G24",
+     "label_cell": "B24",
+     "label": "Frequency of stack replacement [h]",
+     "unit": "hours",
+     "value": 85000
+    },
+    "investment_eur_per_kw_input": {
+     "cell": "G27",
+     "label_cell": "B27",
+     "label": "Specific investment [€/kW of total input_e]",
+     "unit": "EUR2020/kW total input_e",
+     "value": 652.3620405106578
+    },
+    "stack_eur_per_kw_input": {
+     "cell": "G28",
+     "label_cell": "B28",
+     "label": "- hereof electrolyser stack [€/kW of total input_e]",
+     "unit": "EUR2020/kW total input_e",
+     "value": 124.50121325681143
+    },
+    "bop_eur_per_kw_input": {
+     "cell": "G30",
+     "label_cell": "B30",
+     "label": "- hereof BOP [€/kW of total input_e]",
+     "unit": "EUR2020/kW total input_e",
+     "value": 71.14355043246367
+    },
+    "compression_eur_per_kw_input": {
+     "cell": "G31",
+     "label_cell": "B31",
+     "label": "- hereof compression [€/kW of total input_e]",
+     "unit": "EUR2020/kW total input_e",
+     "value": 38
+    },
+    "fixed_om_pct_of_investment": {
+     "cell": "G38",
+     "label_cell": "B38",
+     "label": "Fixed O&M [% of specific investment/year]",
+     "unit": "% of specific investment/year",
+     "value": 2.5
+    },
+    "degradation_pct_per_1000h": {
+     "cell": "G52",
+     "label_cell": "B52",
+     "label": "Degradation rate [%/1000 h]",
+     "unit": "%/1000 h",
+     "value": 0.11
+    }
+   },
+   "variable_om": {
+    "cell": "G39",
+    "label": "Variable O&M [€/kWh of total input]",
+    "source_value": "-",
+    "established": false
+   },
+   "source_notes": {
+    "D_bop_boundary": {
+     "cell": "B64",
+     "text": "D. In this table, Balance of Plant includes the Balance of Stacks (i.e. typically MV/LV transformers, rectifiers, gas/liquid separators and purifiers) and all other auxiliary equipment (utilities, overall control systems, ...)"
+    },
+    "E_heating_values": {
+     "cell": "B65",
+     "text": "E. LHV- and HHV- based efficiencies are calculated based on the electricity consumption of stack and BOP, and using the LHV (33.333 kWh/kh) and HHV (39.388 kWh/kg) of hydrogen."
+    },
+    "O_compression": {
+     "cell": "B75",
+     "text": "O. Compression from 30 to 80 bar is assumed"
+    },
+    "P_stack_replacement": {
+     "cell": "B76",
+     "text": "P. Stack replacement costs are not included."
+    }
+   }
+  },
+  {
+   "technology": "electrolysis-pem-100mw",
+   "projection_year": 2025,
+   "sheet": "80 PEMEC 100 MW",
+   "currency": "EUR",
+   "currency_year": 2020,
+   "price_basis": "real",
+   "cells": {
+    "plant_size_mw_input": {
+     "cell": "C7",
+     "label_cell": "B7",
+     "label": "Typical total plant size [MW input_e]",
+     "unit": "MW input_e",
+     "value": 100
+    },
+    "stack_kwh_per_kg": {
+     "cell": "C11",
+     "label_cell": "B11",
+     "label": "Electricity consumption [stack level, kWh/kgH2]",
+     "unit": "kWh/kgH2",
+     "value": 50.96
+    },
+    "stack_bop_kwh_per_kg": {
+     "cell": "C12",
+     "label_cell": "B12",
+     "label": "Electricity consumption [stack+BOP level, kWh/kgH2]",
+     "unit": "kWh/kgH2",
+     "value": 55.5
+    },
+    "water_kg_per_mwh_input": {
+     "cell": "C13",
+     "label_cell": "B13",
+     "label": "Ultrapure Water for electrolysis [kg/MWh input_e]",
+     "unit": "kg/MWh input_e",
+     "value": 191.26126126126127
+    },
+    "lhv_efficiency_pct": {
+     "cell": "C15",
+     "label_cell": "B15",
+     "label": "LHV-based efficiency (% total input_e [MWh/MWh])",
+     "unit": "% of total input_e",
+     "value": 60.059459459459454
+    },
+    "hhv_efficiency_pct": {
+     "cell": "C16",
+     "label_cell": "B16",
+     "label": "HHV-based efficiency (% total input_e [MWh/MWh])",
+     "unit": "% of total input_e",
+     "value": 70.96936936936936
+    },
+    "heat_output_pct": {
+     "cell": "C17",
+     "label_cell": "B17",
+     "label": "Heat output (% total input_e [MWh/MWh])",
+     "unit": "% of total input_e",
+     "value": 29.03063063063064
+    },
+    "h2_kg_per_mwh_input": {
+     "cell": "C20",
+     "label_cell": "B20",
+     "label": "Hydrogen [kg/MWh input_e]",
+     "unit": "kg/MWh input_e",
+     "value": 18.01801801801802
+    },
+    "forced_outage_pct": {
+     "cell": "C21",
+     "label_cell": "B21",
+     "label": "Forced outage [%]",
+     "unit": "%",
+     "value": 4
+    },
+    "planned_outage_days": {
+     "cell": "C22",
+     "label_cell": "B22",
+     "label": "Planned outage [days per year]",
+     "unit": "days/year",
+     "value": 11
+    },
+    "plant_lifetime_years": {
+     "cell": "C23",
+     "label_cell": "B23",
+     "label": "Technical lifetime of plant [years]",
+     "unit": "years",
+     "value": 25
+    },
+    "stack_replacement_interval_h": {
+     "cell": "C24",
+     "label_cell": "B24",
+     "label": "Frequency of stack replacement [h]",
+     "unit": "hours",
+     "value": 60000
+    },
+    "investment_eur_per_kw_input": {
+     "cell": "C27",
+     "label_cell": "B27",
+     "label": "Specific investment [€/kW of total input_e]",
+     "unit": "EUR2020/kW total input_e",
+     "value": 1765.26543998952
+    },
+    "stack_eur_per_kw_input": {
+     "cell": "C28",
+     "label_cell": "B28",
+     "label": "- hereof electrolyser stack [€/kW of total input_e]",
+     "unit": "EUR2020/kW total input_e",
+     "value": 311.9603763540285
+    },
+    "bop_eur_per_kw_input": {
+     "cell": "C30",
+     "label_cell": "B30",
+     "label": "- hereof BOP [€/kW of total input_e]",
+     "unit": "EUR2020/kW total input_e",
+     "value": 100.25098757458497
+    },
+    "compression_eur_per_kw_input": {
+     "cell": "C31",
+     "label_cell": "B31",
+     "label": "- hereof compression [€/kW of total input_e]",
+     "unit": "EUR2020/kW total input_e",
+     "value": 38.41876556084095
+    },
+    "fixed_om_pct_of_investment": {
+     "cell": "C38",
+     "label_cell": "B38",
+     "label": "Fixed O&M [% of specific investment/year]",
+     "unit": "% of specific investment/year",
+     "value": 5
+    },
+    "degradation_pct_per_1000h": {
+     "cell": "C52",
+     "label_cell": "B52",
+     "label": "Degradation rate [%/1000 h]",
+     "unit": "%/1000 h",
+     "value": 0.16666666666666666
+    }
+   },
+   "variable_om": {
+    "cell": "C39",
+    "label": "Variable O&M [€/kWh of total input]",
+    "source_value": "-",
+    "established": false
+   },
+   "source_notes": {
+    "D_bop_boundary": {
+     "cell": "B64",
+     "text": "D. In this table, Balance of Plant includes the Balance of Stacks (i.e. typically MV/LV transformers, rectifiers, gas/liquid separators and purifiers) and all other auxiliary equipment (utilities, overall control systems, ...)"
+    },
+    "E_heating_values": {
+     "cell": "B65",
+     "text": "E. LHV- and HHV- based efficiencies are calculated based on the electricity consumption of stack and BOP, and using the LHV (33.333 kWh/kh) and HHV (39.388 kWh/kg) of hydrogen."
+    },
+    "O_compression": {
+     "cell": "B75",
+     "text": "O. Compression from 30 to 80 bar is assumed"
+    },
+    "P_stack_replacement": {
+     "cell": "B76",
+     "text": "P. Stack replacement costs are not included."
+    }
+   }
+  },
+  {
+   "technology": "electrolysis-pem-100mw",
+   "projection_year": 2030,
+   "sheet": "80 PEMEC 100 MW",
+   "currency": "EUR",
+   "currency_year": 2020,
+   "price_basis": "real",
+   "cells": {
+    "plant_size_mw_input": {
+     "cell": "D7",
+     "label_cell": "B7",
+     "label": "Typical total plant size [MW input_e]",
+     "unit": "MW input_e",
+     "value": 100
+    },
+    "stack_kwh_per_kg": {
+     "cell": "D11",
+     "label_cell": "B11",
+     "label": "Electricity consumption [stack level, kWh/kgH2]",
+     "unit": "kWh/kgH2",
+     "value": 50
+    },
+    "stack_bop_kwh_per_kg": {
+     "cell": "D12",
+     "label_cell": "B12",
+     "label": "Electricity consumption [stack+BOP level, kWh/kgH2]",
+     "unit": "kWh/kgH2",
+     "value": 54.75
+    },
+    "water_kg_per_mwh_input": {
+     "cell": "D13",
+     "label_cell": "B13",
+     "label": "Ultrapure Water for electrolysis [kg/MWh input_e]",
+     "unit": "kg/MWh input_e",
+     "value": 188.5859320859321
+    },
+    "lhv_efficiency_pct": {
+     "cell": "D15",
+     "label_cell": "B15",
+     "label": "LHV-based efficiency (% total input_e [MWh/MWh])",
+     "unit": "% of total input_e",
+     "value": 60.88219178082191
+    },
+    "hhv_efficiency_pct": {
+     "cell": "D16",
+     "label_cell": "B16",
+     "label": "HHV-based efficiency (% total input_e [MWh/MWh])",
+     "unit": "% of total input_e",
+     "value": 71.94155251141552
+    },
+    "heat_output_pct": {
+     "cell": "D17",
+     "label_cell": "B17",
+     "label": "Heat output (% total input_e [MWh/MWh])",
+     "unit": "% of total input_e",
+     "value": 28.058447488584477
+    },
+    "h2_kg_per_mwh_input": {
+     "cell": "D20",
+     "label_cell": "B20",
+     "label": "Hydrogen [kg/MWh input_e]",
+     "unit": "kg/MWh input_e",
+     "value": 18.264840182648403
+    },
+    "forced_outage_pct": {
+     "cell": "D21",
+     "label_cell": "B21",
+     "label": "Forced outage [%]",
+     "unit": "%",
+     "value": 3.5
+    },
+    "planned_outage_days": {
+     "cell": "D22",
+     "label_cell": "B22",
+     "label": "Planned outage [days per year]",
+     "unit": "days/year",
+     "value": 9
+    },
+    "plant_lifetime_years": {
+     "cell": "D23",
+     "label_cell": "B23",
+     "label": "Technical lifetime of plant [years]",
+     "unit": "years",
+     "value": 25
+    },
+    "stack_replacement_interval_h": {
+     "cell": "D24",
+     "label_cell": "B24",
+     "label": "Frequency of stack replacement [h]",
+     "unit": "hours",
+     "value": 68692.30769230769
+    },
+    "investment_eur_per_kw_input": {
+     "cell": "D27",
+     "label_cell": "B27",
+     "label": "Specific investment [€/kW of total input_e]",
+     "unit": "EUR2020/kW total input_e",
+     "value": 1249.722102635491
+    },
+    "stack_eur_per_kw_input": {
+     "cell": "D28",
+     "label_cell": "B28",
+     "label": "- hereof electrolyser stack [€/kW of total input_e]",
+     "unit": "EUR2020/kW total input_e",
+     "value": 233.86091224931192
+    },
+    "bop_eur_per_kw_input": {
+     "cell": "D30",
+     "label_cell": "B30",
+     "label": "- hereof BOP [€/kW of total input_e]",
+     "unit": "EUR2020/kW total input_e",
+     "value": 75.15309374252242
+    },
+    "compression_eur_per_kw_input": {
+     "cell": "D31",
+     "label_cell": "B31",
+     "label": "- hereof compression [€/kW of total input_e]",
+     "unit": "EUR2020/kW total input_e",
+     "value": 28.800604956811817
+    },
+    "fixed_om_pct_of_investment": {
+     "cell": "D38",
+     "label_cell": "B38",
+     "label": "Fixed O&M [% of specific investment/year]",
+     "unit": "% of specific investment/year",
+     "value": 4.5
+    },
+    "degradation_pct_per_1000h": {
+     "cell": "D52",
+     "label_cell": "B52",
+     "label": "Degradation rate [%/1000 h]",
+     "unit": "%/1000 h",
+     "value": 0.14557670772676373
+    }
+   },
+   "variable_om": {
+    "cell": "D39",
+    "label": "Variable O&M [€/kWh of total input]",
+    "source_value": "-",
+    "established": false
+   },
+   "source_notes": {
+    "D_bop_boundary": {
+     "cell": "B64",
+     "text": "D. In this table, Balance of Plant includes the Balance of Stacks (i.e. typically MV/LV transformers, rectifiers, gas/liquid separators and purifiers) and all other auxiliary equipment (utilities, overall control systems, ...)"
+    },
+    "E_heating_values": {
+     "cell": "B65",
+     "text": "E. LHV- and HHV- based efficiencies are calculated based on the electricity consumption of stack and BOP, and using the LHV (33.333 kWh/kh) and HHV (39.388 kWh/kg) of hydrogen."
+    },
+    "O_compression": {
+     "cell": "B75",
+     "text": "O. Compression from 30 to 80 bar is assumed"
+    },
+    "P_stack_replacement": {
+     "cell": "B76",
+     "text": "P. Stack replacement costs are not included."
+    }
+   }
+  },
+  {
+   "technology": "electrolysis-pem-100mw",
+   "projection_year": 2035,
+   "sheet": "80 PEMEC 100 MW",
+   "currency": "EUR",
+   "currency_year": 2020,
+   "price_basis": "real",
+   "cells": {
+    "plant_size_mw_input": {
+     "cell": "E7",
+     "label_cell": "B7",
+     "label": "Typical total plant size [MW input_e]",
+     "unit": "MW input_e",
+     "value": 100
+    },
+    "stack_kwh_per_kg": {
+     "cell": "E11",
+     "label_cell": "B11",
+     "label": "Electricity consumption [stack level, kWh/kgH2]",
+     "unit": "kWh/kgH2",
+     "value": 49.5
+    },
+    "stack_bop_kwh_per_kg": {
+     "cell": "E12",
+     "label_cell": "B12",
+     "label": "Electricity consumption [stack+BOP level, kWh/kgH2]",
+     "unit": "kWh/kgH2",
+     "value": 53.5
+    },
+    "water_kg_per_mwh_input": {
+     "cell": "E13",
+     "label_cell": "B13",
+     "label": "Ultrapure Water for electrolysis [kg/MWh input_e]",
+     "unit": "kg/MWh input_e",
+     "value": 185.9106029106029
+    },
+    "lhv_efficiency_pct": {
+     "cell": "E15",
+     "label_cell": "B15",
+     "label": "LHV-based efficiency (% total input_e [MWh/MWh])",
+     "unit": "% of total input_e",
+     "value": 62.304672897196255
+    },
+    "hhv_efficiency_pct": {
+     "cell": "E16",
+     "label_cell": "B16",
+     "label": "HHV-based efficiency (% total input_e [MWh/MWh])",
+     "unit": "% of total input_e",
+     "value": 73.62242990654205
+    },
+    "heat_output_pct": {
+     "cell": "E17",
+     "label_cell": "B17",
+     "label": "Heat output (% total input_e [MWh/MWh])",
+     "unit": "% of total input_e",
+     "value": 26.377570093457948
+    },
+    "h2_kg_per_mwh_input": {
+     "cell": "E20",
+     "label_cell": "B20",
+     "label": "Hydrogen [kg/MWh input_e]",
+     "unit": "kg/MWh input_e",
+     "value": 18.69158878504673
+    },
+    "forced_outage_pct": {
+     "cell": "E21",
+     "label_cell": "B21",
+     "label": "Forced outage [%]",
+     "unit": "%",
+     "value": 3
+    },
+    "planned_outage_days": {
+     "cell": "E22",
+     "label_cell": "B22",
+     "label": "Planned outage [days per year]",
+     "unit": "days/year",
+     "value": 7
+    },
+    "plant_lifetime_years": {
+     "cell": "E23",
+     "label_cell": "B23",
+     "label": "Technical lifetime of plant [years]",
+     "unit": "years",
+     "value": 30
+    },
+    "stack_replacement_interval_h": {
+     "cell": "E24",
+     "label_cell": "B24",
+     "label": "Frequency of stack replacement [h]",
+     "unit": "hours",
+     "value": 74884.61538461539
+    },
+    "investment_eur_per_kw_input": {
+     "cell": "E27",
+     "label_cell": "B27",
+     "label": "Specific investment [€/kW of total input_e]",
+     "unit": "EUR2020/kW total input_e",
+     "value": 1035.1127752623206
+    },
+    "stack_eur_per_kw_input": {
+     "cell": "E28",
+     "label_cell": "B28",
+     "label": "- hereof electrolyser stack [€/kW of total input_e]",
+     "unit": "EUR2020/kW total input_e",
+     "value": 206.63331926719454
+    },
+    "bop_eur_per_kw_input": {
+     "cell": "E30",
+     "label_cell": "B30",
+     "label": "- hereof BOP [€/kW of total input_e]",
+     "unit": "EUR2020/kW total input_e",
+     "value": 66.40328673934575
+    },
+    "compression_eur_per_kw_input": {
+     "cell": "E31",
+     "label_cell": "B31",
+     "label": "- hereof compression [€/kW of total input_e]",
+     "unit": "EUR2020/kW total input_e",
+     "value": 25.44745311172347
+    },
+    "fixed_om_pct_of_investment": {
+     "cell": "E38",
+     "label_cell": "B38",
+     "label": "Fixed O&M [% of specific investment/year]",
+     "unit": "% of specific investment/year",
+     "value": 4
+    },
+    "degradation_pct_per_1000h": {
+     "cell": "E52",
+     "label_cell": "B52",
+     "label": "Degradation rate [%/1000 h]",
+     "unit": "%/1000 h",
+     "value": 0.1335387776065742
+    }
+   },
+   "variable_om": {
+    "cell": "E39",
+    "label": "Variable O&M [€/kWh of total input]",
+    "source_value": "-",
+    "established": false
+   },
+   "source_notes": {
+    "D_bop_boundary": {
+     "cell": "B64",
+     "text": "D. In this table, Balance of Plant includes the Balance of Stacks (i.e. typically MV/LV transformers, rectifiers, gas/liquid separators and purifiers) and all other auxiliary equipment (utilities, overall control systems, ...)"
+    },
+    "E_heating_values": {
+     "cell": "B65",
+     "text": "E. LHV- and HHV- based efficiencies are calculated based on the electricity consumption of stack and BOP, and using the LHV (33.333 kWh/kh) and HHV (39.388 kWh/kg) of hydrogen."
+    },
+    "O_compression": {
+     "cell": "B75",
+     "text": "O. Compression from 30 to 80 bar is assumed"
+    },
+    "P_stack_replacement": {
+     "cell": "B76",
+     "text": "P. Stack replacement costs are not included."
+    }
+   }
+  },
+  {
+   "technology": "electrolysis-pem-100mw",
+   "projection_year": 2040,
+   "sheet": "80 PEMEC 100 MW",
+   "currency": "EUR",
+   "currency_year": 2020,
+   "price_basis": "real",
+   "cells": {
+    "plant_size_mw_input": {
+     "cell": "F7",
+     "label_cell": "B7",
+     "label": "Typical total plant size [MW input_e]",
+     "unit": "MW input_e",
+     "value": 100
+    },
+    "stack_kwh_per_kg": {
+     "cell": "F11",
+     "label_cell": "B11",
+     "label": "Electricity consumption [stack level, kWh/kgH2]",
+     "unit": "kWh/kgH2",
+     "value": 49
+    },
+    "stack_bop_kwh_per_kg": {
+     "cell": "F12",
+     "label_cell": "B12",
+     "label": "Electricity consumption [stack+BOP level, kWh/kgH2]",
+     "unit": "kWh/kgH2",
+     "value": 52
+    },
+    "water_kg_per_mwh_input": {
+     "cell": "F13",
+     "label_cell": "B13",
+     "label": "Ultrapure Water for electrolysis [kg/MWh input_e]",
+     "unit": "kg/MWh input_e",
+     "value": 183.23527373527375
+    },
+    "lhv_efficiency_pct": {
+     "cell": "F15",
+     "label_cell": "B15",
+     "label": "LHV-based efficiency (% total input_e [MWh/MWh])",
+     "unit": "% of total input_e",
+     "value": 64.10192307692307
+    },
+    "hhv_efficiency_pct": {
+     "cell": "F16",
+     "label_cell": "B16",
+     "label": "HHV-based efficiency (% total input_e [MWh/MWh])",
+     "unit": "% of total input_e",
+     "value": 75.74615384615385
+    },
+    "heat_output_pct": {
+     "cell": "F17",
+     "label_cell": "B17",
+     "label": "Heat output (% total input_e [MWh/MWh])",
+     "unit": "% of total input_e",
+     "value": 24.253846153846155
+    },
+    "h2_kg_per_mwh_input": {
+     "cell": "F20",
+     "label_cell": "B20",
+     "label": "Hydrogen [kg/MWh input_e]",
+     "unit": "kg/MWh input_e",
+     "value": 19.23076923076923
+    },
+    "forced_outage_pct": {
+     "cell": "F21",
+     "label_cell": "B21",
+     "label": "Forced outage [%]",
+     "unit": "%",
+     "value": 2
+    },
+    "planned_outage_days": {
+     "cell": "F22",
+     "label_cell": "B22",
+     "label": "Planned outage [days per year]",
+     "unit": "days/year",
+     "value": 7
+    },
+    "plant_lifetime_years": {
+     "cell": "F23",
+     "label_cell": "B23",
+     "label": "Technical lifetime of plant [years]",
+     "unit": "years",
+     "value": 30
+    },
+    "stack_replacement_interval_h": {
+     "cell": "F24",
+     "label_cell": "B24",
+     "label": "Frequency of stack replacement [h]",
+     "unit": "hours",
+     "value": 81076.92307692308
+    },
+    "investment_eur_per_kw_input": {
+     "cell": "F27",
+     "label_cell": "B27",
+     "label": "Specific investment [€/kW of total input_e]",
+     "unit": "EUR2020/kW total input_e",
+     "value": 851.1543782755587
+    },
+    "stack_eur_per_kw_input": {
+     "cell": "F28",
+     "label_cell": "B28",
+     "label": "- hereof electrolyser stack [€/kW of total input_e]",
+     "unit": "EUR2020/kW total input_e",
+     "value": 180.54482674179283
+    },
+    "bop_eur_per_kw_input": {
+     "cell": "F30",
+     "label_cell": "B30",
+     "label": "- hereof BOP [€/kW of total input_e]",
+     "unit": "EUR2020/kW total input_e",
+     "value": 58.01953887184217
+    },
+    "compression_eur_per_kw_input": {
+     "cell": "F31",
+     "label_cell": "B31",
+     "label": "- hereof compression [€/kW of total input_e]",
+     "unit": "EUR2020/kW total input_e",
+     "value": 22.23458457411242
+    },
+    "fixed_om_pct_of_investment": {
+     "cell": "F38",
+     "label_cell": "B38",
+     "label": "Fixed O&M [% of specific investment/year]",
+     "unit": "% of specific investment/year",
+     "value": 3
+    },
+    "degradation_pct_per_1000h": {
+     "cell": "F52",
+     "label_cell": "B52",
+     "label": "Degradation rate [%/1000 h]",
+     "unit": "%/1000 h",
+     "value": 0.12333965844402277
+    }
+   },
+   "variable_om": {
+    "cell": "F39",
+    "label": "Variable O&M [€/kWh of total input]",
+    "source_value": "-",
+    "established": false
+   },
+   "source_notes": {
+    "D_bop_boundary": {
+     "cell": "B64",
+     "text": "D. In this table, Balance of Plant includes the Balance of Stacks (i.e. typically MV/LV transformers, rectifiers, gas/liquid separators and purifiers) and all other auxiliary equipment (utilities, overall control systems, ...)"
+    },
+    "E_heating_values": {
+     "cell": "B65",
+     "text": "E. LHV- and HHV- based efficiencies are calculated based on the electricity consumption of stack and BOP, and using the LHV (33.333 kWh/kh) and HHV (39.388 kWh/kg) of hydrogen."
+    },
+    "O_compression": {
+     "cell": "B75",
+     "text": "O. Compression from 30 to 80 bar is assumed"
+    },
+    "P_stack_replacement": {
+     "cell": "B76",
+     "text": "P. Stack replacement costs are not included."
+    }
+   }
+  },
+  {
+   "technology": "electrolysis-pem-100mw",
+   "projection_year": 2050,
+   "sheet": "80 PEMEC 100 MW",
+   "currency": "EUR",
+   "currency_year": 2020,
+   "price_basis": "real",
+   "cells": {
+    "plant_size_mw_input": {
+     "cell": "G7",
+     "label_cell": "B7",
+     "label": "Typical total plant size [MW input_e]",
+     "unit": "MW input_e",
+     "value": 100
+    },
+    "stack_kwh_per_kg": {
+     "cell": "G11",
+     "label_cell": "B11",
+     "label": "Electricity consumption [stack level, kWh/kgH2]",
+     "unit": "kWh/kgH2",
+     "value": 49
+    },
+    "stack_bop_kwh_per_kg": {
+     "cell": "G12",
+     "label_cell": "B12",
+     "label": "Electricity consumption [stack+BOP level, kWh/kgH2]",
+     "unit": "kWh/kgH2",
+     "value": 52
+    },
+    "water_kg_per_mwh_input": {
+     "cell": "G13",
+     "label_cell": "B13",
+     "label": "Ultrapure Water for electrolysis [kg/MWh input_e]",
+     "unit": "kg/MWh input_e",
+     "value": 177.8846153846154
+    },
+    "lhv_efficiency_pct": {
+     "cell": "G15",
+     "label_cell": "B15",
+     "label": "LHV-based efficiency (% total input_e [MWh/MWh])",
+     "unit": "% of total input_e",
+     "value": 64.10192307692307
+    },
+    "hhv_efficiency_pct": {
+     "cell": "G16",
+     "label_cell": "B16",
+     "label": "HHV-based efficiency (% total input_e [MWh/MWh])",
+     "unit": "% of total input_e",
+     "value": 75.74615384615385
+    },
+    "heat_output_pct": {
+     "cell": "G17",
+     "label_cell": "B17",
+     "label": "Heat output (% total input_e [MWh/MWh])",
+     "unit": "% of total input_e",
+     "value": 24.253846153846155
+    },
+    "h2_kg_per_mwh_input": {
+     "cell": "G20",
+     "label_cell": "B20",
+     "label": "Hydrogen [kg/MWh input_e]",
+     "unit": "kg/MWh input_e",
+     "value": 19.23076923076923
+    },
+    "forced_outage_pct": {
+     "cell": "G21",
+     "label_cell": "B21",
+     "label": "Forced outage [%]",
+     "unit": "%",
+     "value": 2
+    },
+    "planned_outage_days": {
+     "cell": "G22",
+     "label_cell": "B22",
+     "label": "Planned outage [days per year]",
+     "unit": "days/year",
+     "value": 7
+    },
+    "plant_lifetime_years": {
+     "cell": "G23",
+     "label_cell": "B23",
+     "label": "Technical lifetime of plant [years]",
+     "unit": "years",
+     "value": 35
+    },
+    "stack_replacement_interval_h": {
+     "cell": "G24",
+     "label_cell": "B24",
+     "label": "Frequency of stack replacement [h]",
+     "unit": "hours",
+     "value": 88461.53846153847
+    },
+    "investment_eur_per_kw_input": {
+     "cell": "G27",
+     "label_cell": "B27",
+     "label": "Specific investment [€/kW of total input_e]",
+     "unit": "EUR2020/kW total input_e",
+     "value": 563.4726302476439
+    },
+    "stack_eur_per_kw_input": {
+     "cell": "G28",
+     "label_cell": "B28",
+     "label": "- hereof electrolyser stack [€/kW of total input_e]",
+     "unit": "EUR2020/kW total input_e",
+     "value": 137.94163133864342
+    },
+    "bop_eur_per_kw_input": {
+     "cell": "G30",
+     "label_cell": "B30",
+     "label": "- hereof BOP [€/kW of total input_e]",
+     "unit": "EUR2020/kW total input_e",
+     "value": 44.32865779612573
+    },
+    "compression_eur_per_kw_input": {
+     "cell": "G31",
+     "label_cell": "B31",
+     "label": "- hereof compression [€/kW of total input_e]",
+     "unit": "EUR2020/kW total input_e",
+     "value": 16.987885632837862
+    },
+    "fixed_om_pct_of_investment": {
+     "cell": "G38",
+     "label_cell": "B38",
+     "label": "Fixed O&M [% of specific investment/year]",
+     "unit": "% of specific investment/year",
+     "value": 2.5
+    },
+    "degradation_pct_per_1000h": {
+     "cell": "G52",
+     "label_cell": "B52",
+     "label": "Degradation rate [%/1000 h]",
+     "unit": "%/1000 h",
+     "value": 0.11304347826086955
+    }
+   },
+   "variable_om": {
+    "cell": "G39",
+    "label": "Variable O&M [€/kWh of total input]",
+    "source_value": "-",
+    "established": false
+   },
+   "source_notes": {
+    "D_bop_boundary": {
+     "cell": "B64",
+     "text": "D. In this table, Balance of Plant includes the Balance of Stacks (i.e. typically MV/LV transformers, rectifiers, gas/liquid separators and purifiers) and all other auxiliary equipment (utilities, overall control systems, ...)"
+    },
+    "E_heating_values": {
+     "cell": "B65",
+     "text": "E. LHV- and HHV- based efficiencies are calculated based on the electricity consumption of stack and BOP, and using the LHV (33.333 kWh/kh) and HHV (39.388 kWh/kg) of hydrogen."
+    },
+    "O_compression": {
+     "cell": "B75",
+     "text": "O. Compression from 30 to 80 bar is assumed"
+    },
+    "P_stack_replacement": {
+     "cell": "B76",
+     "text": "P. Stack replacement costs are not included."
+    }
+   }
+  }
+ ]
+}
