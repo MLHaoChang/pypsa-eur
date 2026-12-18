@@ -7,6 +7,8 @@ import type { ReactNode } from 'react'
 import { useState } from 'react'
 import { DataRequestDownload, openRequestCount } from '../downloads/DataRequestDownload'
 import { FmecaDownload, useFmeca } from '../downloads/FmecaDownload'
+import { ResultsWorkbookDownload } from '../downloads/ResultsWorkbookDownload'
+import { useWorkbookBlocked, useWorkbookViews } from '../../layout/sidebar/ResultsWorkbookPicker'
 import DownloadReport from '../../pages/hubDesign/DownloadReport'
 import type { AssumptionRow, StageRow } from '../../api/studyChain'
 
@@ -50,12 +52,21 @@ function RamDownloads({ row }: { row: StageRow }) {
   )
 }
 
+function DispatchDownloads({ row }: { row: StageRow }) {
+  const views = useWorkbookViews(hasRecord(row))
+  const blocked = useWorkbookBlocked(hasRecord(row)).data ?? null
+  // Nothing to download when the listing holds no tab and no kept run is out of date.
+  if (!views.data || (!blocked && !views.data.some(v => v.available))) return null
+  return <DownloadsRow row={row} testId="stage-dispatch-downloads" marks={false}><ResultsWorkbookDownload outOfDate={row.status === 'out_of_date'} /></DownloadsRow>
+}
+
 export default function StageDownloads({ row, project, assumptionRows }: {
   row: StageRow, project: string | null, assumptionRows: AssumptionRow[] | undefined,
 }) {
   if (!project) return null
   if (row.stage === 'inputs') return <InputsDownloads row={row} project={project} rows={assumptionRows} />
   if (row.stage === 'ram' && hasRecord(row)) return <RamDownloads row={row} />
+  if (row.stage === 'dispatch' && hasRecord(row)) return <DispatchDownloads row={row} />
   if (row.stage === 'report' && hasRecord(row)) {
     return <DownloadsRow row={row} testId="stage-report-downloads"><DownloadReport project={project} /></DownloadsRow>
   }
