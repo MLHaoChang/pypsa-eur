@@ -390,3 +390,52 @@ def test_a_complete_year_is_cached_and_no_token_is_refused(db, seeded_identity, 
     for _ in range(2):
         M.land_native(db, org, "DE-LU", 2024, transport=rep.transport, now=NOW, root=tmp_path)
     assert rep.calls == 1
+
+
+def _four(s, **over):
+    base = period(s, s + timedelta(hours=1), "PT15M", [(1, 1), (2, 2), (3, 3), (4, 4)])
+    for a, b in over.items():
+        base = base.replace(*b) if isinstance(b, tuple) else base
+    return base
+
+
+def test_unit_resolution_ragged_period_first_price_and_finite_refuse():
+    s = utc(2024, 1, 10, 23)
+    base = _four(s)
+    assert refused(doc(base.replace("<price_Measure_Unit.name>MWH", "<price_Measure_Unit.name>KWH")))
+    assert refused(doc(base.replace("PT15M</resolution>", "PT10M</resolution>")))
+    ragged = period(s, s + timedelta(minutes=50), "PT15M", [(1, 1), (2, 2), (3, 3)])
+    assert refused(doc(ragged))
+    empty = period(s, s, "PT15M", [])
+    assert refused(doc(empty))
+    assert refused(doc(period(s, s + timedelta(hours=1), "PT15M", [(2, 2), (3, 3), (4, 4)], curve="A03")))
+    assert refused(doc(period(s, s + timedelta(hours=1), "PT15M", [(1, "nan"), (2, 2), (3, 3), (4, 4)])))
+    assert refused(doc(period(s, s + timedelta(hours=1), "PT15M", [(0, 1), (1, 1), (2, 2), (3, 3)])))
+
+
+def test_a_missing_curve_type_is_a_complete_curve_not_a_repeating_one():
+    s = utc(2024, 1, 10, 23)
+    base = period(s, s + timedelta(hours=1), "PT15M", [(1, 1), (3, 3)])
+    nocurve = base.replace("<curveType>A01</curveType>", "")
+    assert refused(doc(nocurve))
+
+
+def test_a_damaged_native_cache_is_refetched(db, seeded_identity, tmp_path):
+    org = seeded_identity["org_id"]
+    app_secrets.set_secret(M.TOKEN_NAME, TOKEN)
+    body = full_year_doc(sine)
+    rep = Replay(body)
+    M.land_native(db, org, "DE-LU", 2024, transport=rep.transport, now=NOW, root=tmp_path)
+    path = M._native_cache_file("DE-LU", 2024)
+    good = json.loads(path.read_text())
+    for bad in (
+        {**good, "version": 99},
+        {**good, "zone": "FR"},
+        {**good, "year": 2023},
+        {**good, "values": good["values"][:-1]},
+        {**good, "values": [float("nan")] + good["values"][1:]},
+    ):
+        path.write_text(json.dumps(bad))
+        assert M._read_native_cache("DE-LU", 2024) is None
+    path.write_text(json.dumps(good))
+    assert M._read_native_cache("DE-LU", 2024) is not None
