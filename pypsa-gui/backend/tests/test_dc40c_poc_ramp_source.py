@@ -965,3 +965,50 @@ def test_the_chat_notes_name_an_unreadable_ramp(tmp_path):
     assert row["source"].startswith("The ramp limit could not be read: ")
     assert f"is not checked. {row['source']}" in text
     assert "an input is missing" not in text
+
+
+# ── Mutant kills from the second run ──
+
+
+def test_a_failed_sidecar_write_outside_the_basis_is_the_os_error(hub, monkeypatch):
+    _, d = hub
+
+    def fail(*_a, **_k):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(L, "_write", fail)
+    with pytest.raises(OSError):
+        L.set_limit(d, "oscillation", value=2.0, source="datasheet", note="")
+
+
+_TPL_ROWS = [
+    {"item": "connection_ramp", "value": 4.0, "unit": "MW/min", "source": "assumed"},
+    {"item": "oscillation", "value": 1.0, "unit": "%", "source": "assumed"},
+]
+
+
+def test_with_no_legacy_ramp_the_template_ramp_row_is_untouched(hub):
+    _, d = hub
+    L.set_limit(d, "oscillation", value=2.0, source="datasheet", note="")
+    out = L.with_user_limits({"ledger": list(_TPL_ROWS)}, d)
+    assert out["ledger"][0] == _TPL_ROWS[0]
+    assert out["ledger"][1]["value"] == 2.0 and "problem" not in out["ledger"][1]
+
+
+def test_a_legacy_ramp_touches_only_the_ramp_row_and_skips_non_dict_rows(hub):
+    _, d = hub
+    _legacy(d)
+    out = L.with_user_limits({"ledger": ["junk", *_TPL_ROWS]}, d)
+    assert out["ledger"][0] == "junk"
+    assert out["ledger"][2] == _TPL_ROWS[1]
+    assert out["ledger"][1]["problem"] == LEGACY
+
+
+def test_an_unreadable_metadata_file_refuses_the_ramp_save(hub):
+    _, d = hub
+    (d / "metadata.json").write_text("{not json")
+    with pytest.raises(study_chain.StudyChainStoreError):
+        study_chain.stored_basis(d)
+    with pytest.raises(L.LimitError) as err:
+        L.set_limit(d, "connection_ramp", value=5.0, source="datasheet", note="")
+    assert err.value.kind == "ramp_limit_unwritable"
