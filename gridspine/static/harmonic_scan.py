@@ -47,7 +47,10 @@ a low-impedance resonance on a characteristic order draws that current in.
 **Envelope.** For each whole order h, the bounds of R, X and |Z| over every
 case and capacitor state and every scan point within h +- 0.5.
 
-Screening only: filter design stays in a harmonic study tool.
+**Filters.** ``filters`` puts designed filter banks (``harmonic_filter.py``) in place as shunts, so the
+re-scan shows the parallel resonance they shift below their tuning.
+
+Screening only.
 
 Pure numpy and pandas; no engine import.
 """
@@ -263,10 +266,12 @@ def poc_component(net, poc_bus: int, series, caps) -> tuple[dict, list, list]:
 
 
 def z_poc(net, poc_bus: int, s_sc_mva: float, rx: float, state: dict, shunts: pd.DataFrame,
-          hs: np.ndarray, series=None, case: str = "normal", caps=None) -> np.ndarray:
+          hs: np.ndarray, series=None, case: str = "normal", caps=None, filters=None) -> np.ndarray:
     """Complex Z seen from ``poc_bus`` (ohm at its voltage) at each order in ``hs``, for one grid case
     and one capacitor state. ``series`` is ``branches``'s and ``caps`` ``series_caps.series_branches``'s, when
-    already built. ``case`` sets the grid's voltage factor c (``grid_c``)."""
+    already built. ``case`` sets the grid's voltage factor c (``grid_c``). ``filters``: ``[(bus, z)]``,
+    each a shunt whose ``z(hs)`` gives its complex impedance in ohm at that bus's voltage
+    (``harmonic_filter.Filter.z``)."""
     if series is None:
         series, _ = branches(net, float(net.f_hz))
     if caps is None:
@@ -317,6 +322,8 @@ def z_poc(net, poc_bus: int, s_sc_mva: float, rx: float, state: dict, shunts: pd
         g = float(shunts.at[i, "g_step_pu"]) * steps
         # load convention: Y = (P - jQ) / V^2; a capacitor's susceptance rises with h, a reactor's falls
         shunt(int(shunts.at[i, "bus"]), g - 1j * q * (hs if q < 0 else 1.0 / hs))
+    for bus, z_f in filters or ():
+        shunt(int(bus), float(net.bus.at[int(bus), "vn_kv"]) ** 2 / sbase / np.asarray(z_f(hs)))
     e = np.zeros((len(hs), m, 1), dtype=complex)
     e[:, pos[poc_bus], 0] = 1.0
     z = np.linalg.solve(y, e)[:, pos[poc_bus], 0]
@@ -382,12 +389,13 @@ def series_resonances(hs: np.ndarray, mag: np.ndarray) -> list:
 
 def impedance_scan(net, poc_bus: int, cases: dict, *, spectrum_orders=(), spectrum_demo: bool = False,
                    limit_h: float | None = None, limit_assumed: bool = False, notes=(), h_max: float = H_MAX,
-                   dh: float = DH) -> ScanStudy:
+                   dh: float = DH, filters=None) -> ScanStudy:
     """The scan of ``net`` from ``poc_bus`` for each case in ``cases`` (``{case: (s_sc_mva, rx)}``) and
     each capacitor state. ``limit_h`` is the grid code's clearance; None takes ``DEFAULT_CLEARANCE_H``
     and marks every resonance row ``assumed``, as does ``limit_assumed`` (a limit that is not the
     code's). A row whose nearest order is only in a demo spectrum (``spectrum_demo``) is ``assumed``
-    too. ``notes`` are carried onto the envelope and resonance rows."""
+    too. ``notes`` are carried onto the envelope and resonance rows. ``filters`` (``z_poc``'s) are in
+    place in every case and capacitor state."""
     caps = SC.series_branches(net)
     f0 = float(net.f_hz)
     hs = orders(h_max, dh)
@@ -407,7 +415,7 @@ def impedance_scan(net, poc_bus: int, cases: dict, *, spectrum_orders=(), spectr
             raise ContractError(f"harmonic scan: case {case} needs S_sc > 0 and R/X >= 0, got {s_sc}, {rx}")
         for state in states:
             label = state_label(shunts, state)
-            z = z_poc(net, poc_bus, float(s_sc), float(rx), state, shunts, hs, series, case, caps)
+            z = z_poc(net, poc_bus, float(s_sc), float(rx), state, shunts, hs, series, case, caps, filters)
             mag = np.abs(z)
             frames.append(pd.DataFrame({"case": case, "cap_state": label, "h": hs, "f_hz": hs * f0,
                                         "r_ohm": z.real, "x_ohm": z.imag, "z_ohm": mag, "label": LABEL}))

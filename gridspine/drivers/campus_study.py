@@ -1440,6 +1440,114 @@ def harmonic_scan_campus(run_dir, profile: str = DEFAULT_PROFILE, profile_dirs=(
     return study
 
 
+# --- the harmonic filter design (DC template review 08) ---------------------
+
+HARMONIC_FILTER_CSV = "campus_harmonic_filter.csv"
+HARMONIC_FILTER_BRANCHES_CSV = "campus_harmonic_filter_branches.csv"
+HARMONIC_FILTER_SCAN_CSV = "campus_harmonic_filter_scan.csv"
+HARMONIC_FILTER_ENVELOPE_CSV = "campus_harmonic_filter_envelope.csv"
+#: The reactive balance columns added to every design row; filled on the chosen row only.
+BALANCE_COLUMNS = ("q_cap_without_mvar", "q_cap_with_mvar", "q_ind_without_mvar", "q_ind_with_mvar",
+                   "balance_note")
+BALANCE_NOT_SIZED = "reactive balance not evaluated: the run has no sized hours; size the campus first"
+
+
+def _trafo_z(net, hv: int, lv: int):
+    """``(r, x)`` ohm at f0, at the ``lv`` bus's voltage, of the in-service transformers from ``hv`` to
+    ``lv`` in parallel; None when there are none."""
+    ys = []
+    for _, t in net.trafo[(net.trafo["hv_bus"] == hv) & (net.trafo["lv_bus"] == lv)
+                          & net.trafo["in_service"].astype(bool)].iterrows():
+        base = float(t["vn_lv_kv"]) ** 2 / float(t["sn_mva"])
+        z, r = float(t["vk_percent"]) / 100.0 * base, float(t["vkr_percent"]) / 100.0 * base
+        ys.append(1.0 / complex(r, math.sqrt(max(z * z - r * r, 0.0))))
+    if not ys:
+        return None
+    z = 1.0 / sum(ys)
+    return z.real, z.imag
+
+
+def _filter_balance(run_dir, code, campus, bus: str, q_mvar: float) -> dict:
+    """The residual compensation of the sized hours without and with ``q_mvar`` always in at ``bus``:
+    the largest capacitive (+) and inductive (-) need over the hours (``reactive_need``)."""
+    try:
+        selection = selected_hours(run_dir)
+        hourly, pcc = campus_tables(run_dir)
+    except ContractError:
+        return {"balance_note": BALANCE_NOT_SIZED}
+    req, _, _ = _requirement(code, campus, pcc, None)
+    need = {False: [], True: []}
+    for period, hour in selection[["period", "hour"]].itertuples(index=False):
+        rows = hourly[(hourly["period"] == int(period)) & (hourly["hour"] == int(hour))]
+        for with_filter in need:
+            r = reactive_need(campus, rows, req, fixed_shunts=((bus, q_mvar),) if with_filter else ())
+            if r.converged:
+                need[with_filter].append(r.q_comp_mvar)
+    out = {}
+    for with_filter, key in ((False, "without"), (True, "with")):
+        q = need[with_filter]
+        out[f"q_cap_{key}_mvar"] = max([0.0, *q])
+        out[f"q_ind_{key}_mvar"] = min([0.0, *q])
+    out["balance_note"] = (f"residual compensation over {len(selection)} sized hours with the filter's "
+                           f"{q_mvar:.3g} Mvar always in at {bus}; the PCC band from the profile")
+    return out
+
+
+def harmonic_filter_campus(run_dir, profile: str = DEFAULT_PROFILE, profile_dirs=()):
+    """The harmonic filter design of a prepared run (``static/harmonic_filter.py``), written to
+    ``campus_harmonic_filter.csv`` (one row per candidate set, or one status row),
+    ``campus_harmonic_filter_branches.csv``, ``campus_harmonic_filter_scan.csv`` (the re-scan's
+    resonance rows) and ``campus_harmonic_filter_envelope.csv`` (the chosen set's envelope).
+
+    The inputs are the current-distortion screen's (``tdd_campus``) and the scan's
+    (``harmonic_scan_campus``); a stored background record adds its orders. The candidate buses are
+    the PCC and the compensation bus (``campus_reactive.compensation_bus``). The chosen set's
+    fundamental Mvar is counted in the reactive balance of the sized hours (``BALANCE_COLUMNS``),
+    reported and not judged. Returns the ``Design``."""
+    from gridspine.ingest.background_harmonics import load_background
+    from gridspine.static import current_tdd as td
+    from gridspine.static import harmonic_filter as hf
+    from gridspine.static import harmonic_scan as hs
+    from gridspine.static.campus_reactive import compensation_bus
+
+    run_dir = Path(run_dir)
+    spec, n, code = _screen_inputs(run_dir, profile, profile_dirs)
+    campus = load_run_campus(run_dir)
+    net = campus.net
+    bus, cases, notes = hs.campus_cases(campus)
+    poc = str(net.bus.at[bus, "name"])
+    pcc = spec["campus"]["pcc"]
+    standard, _ = td.standard_from_profile(code)
+    limit, cited = hs.clearance_from_profile(code)
+    not_code = bool(cited) and cited[0]["source"] != "code"
+    if not_code:
+        notes.append(f"the resonance clearance is {cited[0]['source']}, not the grid code's")
+    buses = [(poc, bus, float(net.bus.at[bus, "vn_kv"]), None)]
+    mv = compensation_bus(campus)
+    if mv != poc:
+        mv_idx = int(net.bus.index[net.bus["name"].astype(str) == mv][0])
+        buses.append((mv, mv_idx, float(net.bus.at[mv_idx, "vn_kv"]), _trafo_z(net, bus, mv_idx)))
+    background = load_background(run_dir)
+    site = hf.Site(units=harmonic_units(n, poc), poc=poc, sk_mva=_pcc_sk_min(pcc), i_l_mva=_rated_load_mva(campus),
+                   vn_kv=float(pcc["vn_kv"]), standard=standard, net=net, poc_bus=bus, cases=cases, buses=buses,
+                   basis=(td.STRICTER, td.I_L_NOTE), limit_h=limit, limit_assumed=not_code, scan_notes=tuple(notes),
+                   background_pct=dict(background["orders_pct"]) if background else {})
+    design = hf.design(site)
+    rows = design.rows.reindex(columns=[*hf.COLUMNS, *BALANCE_COLUMNS])
+    rows[list(BALANCE_COLUMNS)] = rows[list(BALANCE_COLUMNS)].astype(object)
+    if design.chosen is not None:
+        i = rows.index[rows["verdict"] == "chosen"][0]
+        balance = _filter_balance(run_dir, code, campus, design.chosen[0].bus,
+                                  sum(b.q_mvar for b in design.chosen))
+        for key, value in balance.items():
+            rows.at[i, key] = value
+    design = dataclasses.replace(design, rows=rows)
+    for name, df in ((HARMONIC_FILTER_CSV, design.rows), (HARMONIC_FILTER_BRANCHES_CSV, design.branches),
+                     (HARMONIC_FILTER_SCAN_CSV, design.scan), (HARMONIC_FILTER_ENVELOPE_CSV, design.envelope)):
+        _write_text_atomic(run_dir / name, df.to_csv(index=False))
+    return design
+
+
 # --- the SSTI and sub-synchronous screens (grid-compliance GC-08, TRGC 19, 20) ---
 
 SSTI_UIF_CSV = "campus_ssti_uif.csv"

@@ -191,7 +191,8 @@ def _positive(by_poc, poc) -> float | None:
 
 
 def tdd_table(units: pd.DataFrame, sk_mva_by_poc: dict, i_l_mva_by_poc: dict, vn_kv_by_poc: dict,
-              standard: str | None, law: str = "iec", basis: tuple = ()) -> pd.DataFrame:
+              standard: str | None, law: str = "iec", basis: tuple = (), transfer_by_poc: dict | None = None
+              ) -> pd.DataFrame:
     """One row per PCC (``POC_COLUMNS``): the total demand distortion of its
     units' summed harmonic currents against IEEE 519-2014.
 
@@ -204,7 +205,9 @@ def tdd_table(units: pd.DataFrame, sk_mva_by_poc: dict, i_l_mva_by_poc: dict, vn
     ``unknown`` and carries no table, band, limit or margin, since none
     applies. A unit with no input blocks a pass at its PCC. ``basis``: notes
     on where the caller's S_sc and I_L come from, added to every judged
-    row."""
+    row. ``transfer_by_poc``: ``{poc: {h: |I_grid / I_h|}}``, the share of
+    each order's summed current that reaches the grid with a filter in place
+    (``harmonic_filter.divide``); an order it does not name keeps all of it."""
     hm.check_units(units, law)
     if standard is not None and standard not in STANDARDS:
         raise ContractError(f"current-distortion standard {standard!r} is not one of {', '.join(STANDARDS)}")
@@ -244,6 +247,8 @@ def tdd_table(units: pd.DataFrame, sk_mva_by_poc: dict, i_l_mva_by_poc: dict, vn
         ratio = sk / i_l
         band = table.rows[0 if entry["generation"] else band_index(ratio, table.bounds)]
         i_h = hm._i_h(entry["known"], law)
+        share = (transfer_by_poc or {}).get(poc) or {}
+        i_h = {h: v * share.get(h, 1.0) for h, v in i_h.items()}
         j = _judge({h: 100.0 * v / i_l for h, v in i_h.items()}, band.odd, band.tdd)
         notes = [f"IEEE 519-2014 {table.name}, Isc/IL {ratio:.4g}, band {band.label}", *j.pop("notes"), *basis]
         if entry["generation"]:

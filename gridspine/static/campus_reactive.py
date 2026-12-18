@@ -345,13 +345,20 @@ def _clamp(x, cap):
 
 
 def reactive_need(campus, rows: pd.DataFrame, req: ReactiveRequirement, tol: float = 0.01,
-                  max_iter: int = 30, residual: bool = True) -> ReactiveResult:
+                  max_iter: int = 30, residual: bool = True, fixed_shunts=()) -> ReactiveResult:
     """Correct one hour into the band (see the module docstring). Works on a
-    copy of the campus net."""
+    copy of the campus net. ``fixed_shunts``: ``[(bus name, q_mvar)]``,
+    always-in capacitive shunts (a harmonic filter's fundamental Mvar,
+    ``harmonic_filter.py``) counted before any correction."""
     work = copy.copy(campus)
     work.net = copy.deepcopy(campus.net)
     apply_hour(work, rows)
     net = work.net
+    names = dict(zip(net.bus["name"].astype(str), net.bus.index))
+    for k, (bus, q) in enumerate(fixed_shunts):
+        if str(bus) not in names:
+            raise ContractError(f"reactive balance: fixed shunt at unknown bus {bus!r}")
+        pp.create_shunt(net, names[str(bus)], q_mvar=-float(q), p_mw=0.0, name=f"_FIXED{k}")
     sgen_idx = dict(zip(net.sgen["name"].astype(str), net.sgen.index))
     shunt_idx = dict(zip(net.shunt["name"].astype(str), net.shunt.index))
     head = {}
