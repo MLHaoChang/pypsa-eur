@@ -75,6 +75,61 @@ def test_build_at_a_finite_bound_is_a_design_warning(network, bound, opt, word):
     assert word in f['explanation']
 
 
+def clean_lost_load_coverage(n):
+    """The lost-load coverage of an all-zero capture: evaluated, only the price trigger unread."""
+    zero = {'lost_load_t': pd.DataFrame({'B': [0., 0.]}, index=n.snapshots)}
+    return evaluate(n, capture=zero)['coverage']['rules']['lost_load']
+
+
+def test_branch_screen_discloses_that_links_are_not_covered(network):
+    network.add('Bus', 'B2', carrier='AC')
+    network.add('Link', 'DC', bus0='B', bus1='B2', p_nom=10)
+    got = evaluate(network, capture={'lost_load_t': pd.DataFrame({'B': [0., 0.]}, index=network.snapshots)})
+    assert any('Links' in m for m in got['coverage']['rules']['branch_overload']['not_evaluated'])
+
+
+@pytest.mark.parametrize('dust', [-1e-10, 1e-9, 1e-3])
+def test_lp_dust_at_or_below_the_shed_threshold_is_evaluated_without_a_finding(network, dust):
+    """GK A on #851: LP solutions carry ~1e-9 dust; shedding counts only above
+    the repo's shed threshold (adequacy.metrics.DEFAULT_SHED_THRESHOLD_MW)."""
+    capture = {'lost_load_t': pd.DataFrame({'B': [dust, dust]}, index=network.snapshots)}
+    got = evaluate(network, capture=capture)
+    assert got['coverage']['rules']['lost_load'] == clean_lost_load_coverage(network)
+    assert not flagged(got, 'lost_load')
+
+
+def test_shed_just_above_the_threshold_is_a_finding_and_dust_beside_it_is_not_counted(network):
+    from services.adequacy.metrics import DEFAULT_SHED_THRESHOLD_MW as tol
+    capture = {'lost_load_t': pd.DataFrame({'B': [1e-9, 2 * tol]}, index=network.snapshots)}
+    f, = flagged(evaluate(network, capture=capture), 'lost_load')
+    assert f['severity'] == 'error'
+    assert f['facts'][0]['value'] == pytest.approx(2 * tol, rel=0, abs=1e-15)
+    assert f['threshold']['shed_threshold_mw'] == tol
+
+
+def test_a_genuinely_negative_capture_is_not_evaluated(network):
+    capture = {'lost_load_t': pd.DataFrame({'B': [-1.0, 12.]}, index=network.snapshots)}
+    got = evaluate(network, capture=capture)
+    assert got['coverage']['rules']['lost_load']['verdict'] == 'not_evaluated'
+    assert not flagged(got, 'lost_load')
+
+
+def test_non_electrical_dust_does_not_block_an_admitted_ens_cap(network):
+    network.add('Bus', 'H', carrier='heat')
+    capture = {'lost_load_t': pd.DataFrame({'B': [0., 12.], 'H': [1e-9, -1e-10]}, index=network.snapshots)}
+    f, = flagged(evaluate(network, capture=capture, ens_targets={None: {'cap_mwh': 20., 'source': 'native ENS report'}}), 'lost_load')
+    assert f['severity'] == 'warning'
+    assert f['facts'][0]['value'] == 12.
+
+
+def test_solve_time_energy_of_a_dust_only_load_is_not_counted(network):
+    capture = {'lost_load_t': pd.DataFrame({'B': [1e-9, 1e-9]}, index=network.snapshots),
+               'lost_load_load_period_mwh': pd.DataFrame({'B': [2e-9]}, index=['ALL'])}
+    got = evaluate(network, capture=capture)
+    assert got['coverage']['rules']['lost_load'] == clean_lost_load_coverage(network)
+    assert not flagged(got, 'lost_load')
+
+
 @pytest.mark.parametrize('cap,severity', [(20., 'warning'), (2., 'error')])
 def test_admitted_solve_time_ens_cap_changes_severity_not_the_fact(network, cap, severity):
     capture = {'lost_load_t': pd.DataFrame({'B': [0., 12.]}, index=network.snapshots)}

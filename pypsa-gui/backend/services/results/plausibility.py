@@ -9,6 +9,7 @@ import numpy as np
 import pandas as pd
 from numbers import Real
 
+from services.adequacy.metrics import DEFAULT_SHED_THRESHOLD_MW
 from services.period_utils import snapshot_weights
 
 RULE_IDS = ('lost_load', 'branch_overload', 'curtailment_share', 'storage_simultaneous', 'build_at_bound')
@@ -17,7 +18,10 @@ REL_TOL = 1e-6
 ABS_POWER_TOL_MW = 1e-6
 # Deliberately a heuristic: a least-cost design may curtail more than this.
 CURTAILMENT_SHARE = 0.30
-# Positive loss is a physical observation, with no numerical-zero substitution.
+# Positive loss is a physical observation once LP dust is removed: shedding
+# counts only above the repo's shed threshold (adequacy.metrics convention,
+# "LP solutions carry ~1e-9 numerical dust"); |values| within it are zero.
+SHED_THRESHOLD_MW = DEFAULT_SHED_THRESHOLD_MW
 LOST_LOAD_MWH = 0.0
 
 
@@ -65,8 +69,12 @@ def _lost_load(n, capture, ens_targets, raw_prices, period_objective_weights):
     findings, missing = [], []
     frame = (capture or {}).get('lost_load_t')
     if (not _valid(frame) or not frame.index.equals(n.snapshots) or not frame.columns.is_unique
-            or not set(frame.columns) <= set(n.buses.index) | set(n.loads.index) or (frame < 0).any().any()):
+            or not set(frame.columns) <= set(n.buses.index) | set(n.loads.index)
+            or (frame < -SHED_THRESHOLD_MW).any().any()):
         return [], ['No complete finite lost-load capture for this result.']
+    # Dust within the threshold (either sign) is no shedding.
+    shed = frame > SHED_THRESHOLD_MW
+    frame = frame.where(shed, 0.0)
     buses = {col: str(n.loads.at[col, 'bus']) if col in n.loads.index else str(col) for col in frame.columns}
     if not set(buses.values()) <= set(n.buses.index):
         return [], ['Lost-load locations cannot be resolved to this result network.']
@@ -90,6 +98,8 @@ def _lost_load(n, capture, ens_targets, raw_prices, period_objective_weights):
             if labels.count(label) != 1:
                 missing.append(f'Period {period}: solve-time loss energy is unavailable.'); continue
             energy = captured_energy.iloc[labels.index(label)].reindex(frame.columns)
+            # Solve-time energy of a column with no snapshot above the threshold is dust.
+            energy = energy.where(shed.loc[sns].any(), 0.0)
             energy_source = 'capture.lost_load_load_period_mwh'
         if not _valid(energy) or (energy < 0).any():
             missing.append(f'Period {period}: loss energy is non-finite or negative.'); continue
@@ -110,7 +120,7 @@ def _lost_load(n, capture, ens_targets, raw_prices, period_objective_weights):
                         **({'load': str(col)} if col in n.loads.index else {}), peak_snapshot=str(at[-1] if isinstance(at, tuple) else at)))
             if admitted:
                 facts.append(_fact(target['source'], cap, 'MWh', period=period))
-            findings.append(_finding('lost_load', severity, facts, {'positive_loss_mwh': LOST_LOAD_MWH, 'cap_mwh': cap if admitted else None},
+            findings.append(_finding('lost_load', severity, facts, {'positive_loss_mwh': LOST_LOAD_MWH, 'shed_threshold_mw': SHED_THRESHOLD_MW, 'cap_mwh': cap if admitted else None},
                 target['source'] if admitted else 'No admitted ENS cap; observed unserved energy.',
                 f'{total:g} MWh of lost load' + (f' against the admitted {cap:g} MWh ENS cap.' if admitted else ' without an admitted ENS cap.')))
     if findings:
@@ -169,6 +179,8 @@ def _branches(n, source):
                     findings.append(_finding('branch_overload', 'error', facts, {'utilisation': 1 + REL_TOL},
                         'LOPF active power / (s_max_pu * rating).',
                         f'{name} exceeds its LOPF active-power planning limit; a numerical or solver sanity check, not grid-code compliance.'))
+    if len(n.links):
+        missing.append('Links (incl. DC links) are not covered by the branch screen.')
     return findings, missing or ([] if len(n.lines) + len(n.transformers) else ['No passive branches.'])
 
 
