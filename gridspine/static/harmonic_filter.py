@@ -56,8 +56,8 @@ Its nameplate is its own nominal-corner duty: V_R2 = the RMS voltage it carries 
 Q_R2 = V_R2^2 / X_C2. Every corner judges its four ratios (``C2_KEYS``) against that nameplate
 with ``DUTY_LIMITS``, so the nominal RMS voltage reads 1 by construction, while the peak, the RMS
 current and the kvar (I_C2,h = h V_C2,h / X_C2 weights them by h) and the corners' drift stay real
-checks. That nameplate is a specification the vendor's C2 must meet, not a verified unit
-(``C2_SPEC`` in the row note). With IEEE 519 unknown, C1's and C2's duty are the fundamental's only.
+checks. That nameplate is sized by the screen (assumed): the C2 the vendor must meet, not a
+verified C2 (``C2_SPEC`` in the row note). With IEEE 519 unknown, C1's and C2's duty are the fundamental's only.
 
 **Tolerance corners** (``CORNERS``, ``branch_corners``). Each candidate is judged at nominal and
 at the corners of capacitance tolerance (C -5 %, +10 %) and system frequency deviation (f0 -1 %,

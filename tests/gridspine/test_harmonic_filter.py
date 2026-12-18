@@ -869,6 +869,10 @@ def test_with_tdd_unknown_c2_is_fundamental_only_and_a_specification():
     u = d.rows[d.rows["verdict"] == "unknown"].iloc[0]
     assert u["kind"] == "c-type" and u["duty_verdict"] == hf.FUNDAMENTAL_ONLY
     assert hf.C2_SPEC in u["note"]
+    assert hf.C2_SPEC == (
+        "C2 rating (c2_v_rated_kv, c2_q_rated_mvar) sized by the screen (assumed): "
+        "the C2 the vendor must meet, not a verified C2"
+    )
     b = d.branches[d.branches["candidate"] == u["candidate"]].iloc[0]
     # one order only: the peak equals the RMS, and C2's RMS current ratio is the voltage's
     assert b["v_peak_ratio"] == pytest.approx(b["v_rms_ratio"], rel=1e-12)
@@ -879,3 +883,70 @@ def test_with_tdd_unknown_c2_is_fundamental_only_and_a_specification():
         .sum()
         == 0
     )
+
+
+# --- series-capacitor fixtures (GK A N3) ---------------------------------------
+
+
+def _series_cap_site(x_ohm, **kw):
+    """``_site`` with the grid behind a bypass-protected series capacitor of ``x_ohm``."""
+    site = _site(**kw)
+    net = site.net
+    far = pp.create_bus(net, vn_kv=33.0, name="far")
+    net.ext_grid.at[0, "bus"] = far
+    zbase = 33.0**2 / 1.0
+    i = pp.create_impedance(
+        net,
+        far,
+        site.poc_bus,
+        rft_pu=0.01 / zbase,
+        xft_pu=-x_ohm / zbase,
+        rtf_pu=0.01 / zbase,
+        xtf_pu=-x_ohm / zbase,
+        sn_mva=1.0,
+        name="SC1",
+    )
+    net.impedance.loc[i, "series_cap"] = True
+    net.impedance.loc[i, "protection"] = "bypassed"
+    return site
+
+
+def test_a_passing_set_under_a_series_capacitor_names_its_corner_without_its_own_notch():
+    # the branches' own notches sit 0.3 from their orders; counting them would name the corner
+    # where a notch is nearest an order (C -5 %, f0 -1 %) instead of the duty's
+    d = hf.design(_series_cap_site(0.2, source="", spectrum="5: 20, 7: 14", i_l=40.0))
+    assert (d.scan["verdict"] == hf.OWN_NOTCH).any()
+    c = d.rows[d.rows["verdict"] == "chosen"].iloc[0]
+    assert (c["candidate"], c["binding_corner"]) == (20, "C +10%, f0 +1%")
+
+
+def test_h_p_leaves_out_a_series_resonance_below_the_lowest_branch():
+    # a 12 ohm series capacitor puts series resonances near h 2.4-2.8, below every 5th branch
+    d = hf.design(_series_cap_site(12.0, source="", spectrum="5: 20, 7: 14", i_l=40.0))
+    s, b = d.scan, d.branches
+    below = 0
+    for k, h_p in d.rows[["candidate", "h_p"]].itertuples(index=False):
+        h_n = b.loc[(b["candidate"] == k) & (b["branch"] == 1), "h_n"].iloc[0]
+        nom = s[(s["candidate"] == k) & (s["corner"] == "nominal") & (s["h_r"] < h_n)]
+        par = nom.loc[nom["kind"] == "parallel", "h_r"]
+        ser = nom.loc[
+            (nom["kind"] == "series") & (nom["verdict"] != hf.OWN_NOTCH), "h_r"
+        ]
+        assert (h_p == par.max()) if len(par) else pd.isna(h_p)
+        below += bool(len(ser)) and (not len(par) or ser.max() > par.max())
+    assert below  # a series row would have changed h_p
+
+
+def test_c2s_peak_fails_at_nominal_when_v3_equals_v1():
+    # GK A N2: V_C2,3 = V_C2,1 against C2's own nameplate, no corner: the RMS is sqrt(2) V_1, the
+    # arithmetic peak 2 V_1, so the peak ratio is sqrt(2) > 1.20. V_C2,h = sqrt(3) I_C2,h X_C2 / h,
+    # so I_C2,3 = 3 I_1, i.e. I_f,3 = 3 I_1 / |R / (j (3 X_L - X_C2 / 3) + R)|
+    x1 = 108.9
+    x2 = xl = x1 / (2.82**2 - 1)
+    r = 2.0 * 2.82 * xl
+    i1 = 1.05 * 33.0 / (math.sqrt(3) * x1)
+    i3 = 3 * i1 / abs(r / (1j * (3 * xl - x2 / 3) + r))
+    d = hf.duty(hf.c_type("MV", 33.0, 10.0, 2.82, 2.0, 50.0), {3.0: i3})
+    assert d["c2_v_rms_ratio"] == pytest.approx(1.0, rel=1e-12)
+    assert d["c2_v_peak_ratio"] == pytest.approx(math.sqrt(2), rel=1e-12)
+    assert "c2_v_peak_ratio" in d["over"] and d["verdict"] == "fail"
