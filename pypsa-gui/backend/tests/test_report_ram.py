@@ -263,7 +263,7 @@ def test_maintenance_note_and_calendar_print_as_stored_when_present_and_are_neve
     }
     _, doc = _doc(ram={**CURRENT, "figures": fig})
     text = _text(next(s for s in doc.sections if s.section_id == C.STUDY_RAM_FMECA))
-    assert "2 maintenance windows stored, not modelled here" in text
+    assert "Maintenance note: 2 maintenance windows stored, not modelled here" in text
     assert (
         "availability 0.98, overlap 0.0 h, maintenance 48.0 h, windows 2. calendar words"
         in text
@@ -657,3 +657,20 @@ def test_an_input_error_without_a_message_reads_unreadable_with_an_empty_message
 
     route.calls["fn"] = raiser
     assert R._study_ram_source(PROJECT)["ram"] == {"state": "unreadable", "message": ""}
+
+
+def test_empty_worksheet_rows_are_not_established_for_the_spofs_too():
+    assert C.study_ram_payload(C.STUDY_RAM_SPOFS, _with(rows=[])) is None
+
+
+def test_the_spofs_chapter_states_the_stored_flag_list_and_where_the_table_comes_from():
+    _, doc = _doc(ram=CURRENT)
+    text = _text(next(s for s in doc.sections if s.section_id == C.STUDY_RAM_SPOFS))
+    assert (
+        "Flagged by the worksheet as single points of failure: Feeder. The table lists the worksheet rows"
+        in text
+    )
+    _, doc = _doc(ram=_with(spofs=[], rows=[_row("Spare", False)]))
+    assert "single points of failure: none." in _text(
+        next(s for s in doc.sections if s.section_id == C.STUDY_RAM_SPOFS)
+    )

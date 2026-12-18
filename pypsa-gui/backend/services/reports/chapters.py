@@ -1248,7 +1248,8 @@ def study_ram_payload(kind: str, src: dict | None) -> dict | None:
         return out
     spofs = figs.get("spofs")
     rows = figs.get("rows")
-    if not isinstance(spofs, list) or not isinstance(rows, list) or not all(isinstance(r, dict) for r in rows):
+    if not isinstance(spofs, list) or not isinstance(rows, list) or not rows \
+            or not all(isinstance(r, dict) for r in rows):
         return None
     flagged = [{k: r.get(k) for k in _RAM_ROW_KEYS[kind]} for r in rows if r.get("spof")]
     return {**ident, "spofs": spofs, "rows": flagged}
@@ -1319,7 +1320,7 @@ def study_ram_fmeca_table(payload: dict, source_path: str):
             ["System availability", _stored(payload["system_availability"])],
             ["Highest cut order", _stored(payload["max_cut_order"])],
             ["Truncated", _stored(payload["truncated"])], ["Capped", _stored(payload["capped"])]]
-    rows = [r + [""] * (len(cols) - 2) for r in head] + [r for r in rows]
+    rows = [r + [""] * (len(cols) - 2) for r in head] + rows
     return _ram_table(STUDY_RAM_FMECA, cols, rows,
                       "The failure modes of the site's reliability diagram, each criticality on its own stated basis",
                       source_path)
@@ -1350,15 +1351,18 @@ def study_ram_disclosures(payload: dict) -> list[str]:
         out += [f"{F.fmt_text(a.get('label'))}: {F.fmt_text(a.get('shown'))} ({F.fmt_text(a.get('source'))}); "
                 f"{F.fmt_text(a.get('reason'))}" if isinstance(a, dict) else F.fmt_text(a)
                 for a in payload["assumptions"]]
-        for k in ("maintenance_note",):
-            if payload.get(k):
-                out.append(F.fmt_text(payload[k]))
+        if payload.get("maintenance_note"):
+            out.append("Maintenance note: " + F.fmt_text(payload["maintenance_note"]))
         m = payload.get("maintenance")
         if isinstance(m, dict):
             out.append("Maintenance calendar, shown as stored and separate from the rows above: "
                        f"availability {_stored(m.get('availability'))}, overlap {_stored(m.get('overlap_h'), 'h')}, "
                        f"maintenance {_stored(m.get('maintenance_h'), 'h')}, windows {_stored(m.get('windows'))}. "
                        + F.fmt_text(m.get("text")))
+    if "spofs" in payload:
+        out.append("Flagged by the worksheet as single points of failure: "
+                   + ("; ".join(F.fmt_text(n) for n in payload["spofs"]) or "none")
+                   + ". The table lists the worksheet rows carrying that flag.")
     if "not_credited" in payload and payload["not_credited"]:
         out.append("Not credited in the diagram: " + "; ".join(
             f"{F.fmt_text(nc.get('name'))} ({F.fmt_text(nc.get('note'))})" for nc in payload["not_credited"]))
