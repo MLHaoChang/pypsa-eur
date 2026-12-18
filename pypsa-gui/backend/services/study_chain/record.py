@@ -270,7 +270,7 @@ def _constraint(raw: Any) -> dict:
         k = raw["k"]
         _need(
             isinstance(k, int) and not isinstance(k, bool) and k >= 0,
-            f"{FIRM_FLOOR}.k must be a whole number of units >= 0, got {k!r}",
+            f"{FIRM_FLOOR}.k must be a whole number of units >= 0, got {k}",
         )
         out["k"] = k
     # The run a row came from (DC chain 17: every exchanged number cites its
