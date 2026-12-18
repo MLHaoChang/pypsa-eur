@@ -111,6 +111,11 @@ class _NoNetwork:
             raise ImportError(name + " is not importable in the parser child")
         return None
 sys.meta_path.insert(0, _NoNetwork())
+# Independent of finder order (a site .pth finder may sit ahead of it, and
+# `_socket`/`_ssl`/`_ctypes` are builtins on some builds): a None entry in
+# sys.modules makes `import` raise before any finder is asked.
+for _b in _BANNED:
+    sys.modules[_b] = None
 # `socket` itself: importlib.metadata -> email.utils imports it at load (pydantic's
 # plugin loader), so it is an inert stub whose every attribute raises; the C
 # module that opens sockets, `_socket`, is blocked above. `select`/`selectors`

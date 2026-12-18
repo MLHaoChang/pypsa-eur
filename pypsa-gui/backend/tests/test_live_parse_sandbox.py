@@ -795,3 +795,24 @@ def test_failure_after_spawn_kills_and_reaps_the_child(monkeypatch):
     assert proc.returncode is not None  # reaped
     with pytest.raises(ProcessLookupError):
         os.killpg(proc.pid, 0)  # and its whole group is gone
+
+
+def test_import_block_does_not_depend_on_finder_order(monkeypatch):
+    """GK B R5: with the blocker appended after every other finder (the builtin
+    importer included), the banned modules are still refused."""
+    first = "sys.meta_path.insert(0, _NoNetwork())"
+    assert first in S.BOOTSTRAP
+    monkeypatch.setattr(
+        S, "BOOTSTRAP", S.BOOTSTRAP.replace(first, "sys.meta_path.append(_NoNetwork())")
+    )
+    _with_tail(
+        monkeypatch,
+        "import json\nout = {}\n"
+        "for m in ('_socket', '_ssl', '_ctypes', 'ssl', 'ctypes', 'http.client'):\n"
+        "    try:\n        __import__(m)\n        out[m] = 'imported'\n"
+        "    except ImportError:\n        out[m] = 'blocked'\n"
+        "    except Exception as exc:\n        out[m] = type(exc).__name__\n"
+        "sys.stdout.write(json.dumps(out))\n",
+    )
+    out = json.loads(S._run_child(b"", S.DEFAULT_LIMITS))
+    assert set(out.values()) == {"blocked"}, out
