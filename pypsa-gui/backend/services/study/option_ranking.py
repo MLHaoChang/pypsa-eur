@@ -159,10 +159,6 @@ def _names(figures: list[dict]) -> list[str]:
 
 def rank(figures: list[dict], variant: str, n: int | None = None) -> Ranking:
     check_request(variant, n)
-    if variant == PER_PARTICIPANT:
-        raise VariantError(
-            "report_variant_invalid", "per_participant is not a ranking of options."
-        )
     ranked_key, other = ("npv", "irr") if variant == TOP_NPV else ("irr", "npv")
     have = [f for f in figures if f[ranked_key] is not None]
     lacking = sorted(
@@ -387,7 +383,7 @@ def participant_view(
     if _same(participant, payload.get("owner") or ""):
         raise VariantError(
             "report_variant_invalid",
-            f"{participant} is the owner of the case: {_OWNER_VIEW}.",
+            f"“{participant}” is the owner of the case: {_OWNER_VIEW}.",
         )
     row = next(
         (
@@ -401,12 +397,12 @@ def participant_view(
         if any(_same(d, participant) for d in declared_now):
             raise VariantError(
                 "report_variant_invalid",
-                f"The stored investment case was run before {participant} was declared. "
+                f"The stored investment case was run before “{participant}” was declared. "
                 "Run the investment case again to report on this participant.",
             )
         raise VariantError(
             "report_variant_invalid",
-            f"No participant {participant} in the stored investment case.",
+            f"No participant “{participant}” in the stored investment case.",
         )
     pid = str(row["participant"])
     d = declared.get(next((k for k in declared if _same(k, pid)), pid))

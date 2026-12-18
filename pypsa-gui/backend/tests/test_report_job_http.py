@@ -544,7 +544,7 @@ def test_per_participant_report_stores_the_participant_and_two_parties_are_two_r
     ({"variant": "top_npv", "participant": "dso"}, 422, "participant goes with"),
     ({"participant": "dso"}, 422, "go with a report variant"),
     ({"variant": "per_participant", "participant": "site"}, 422, "project NPV"),
-    ({"variant": "per_participant", "participant": "ghost"}, 422, "No participant ghost"),
+    ({"variant": "per_participant", "participant": "ghost"}, 422, "No participant “ghost”"),
     ({"variant": "per_participant", "participant": "newco"}, 422, "Run the investment case again"),
 ])
 def test_per_participant_refusals(client, api_project, session_state, monkeypatch, body, status, words):

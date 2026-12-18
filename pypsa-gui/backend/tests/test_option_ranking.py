@@ -441,3 +441,56 @@ def test_the_participant_section_is_written_with_its_table():
     )
     assert [s.section_id for s in doc.sections].count("participant_view") == 1
     assert doc.tables["participant_view"].rows[0][0] == "2030"
+
+
+def test_a_single_owner_structure_offers_no_party_even_with_rows():
+    assert OR.participants_offered(_ic([_ROW], structure="single_owner")) == []
+
+
+def test_the_rule_names_the_party_role_and_basis_and_a_currency_that_differs():
+    v = OR.participant_view(_ic([_ROW]), "dso")
+    assert (
+        v.rule
+        == "One participant: Grid Co (network operator). pre-tax operating cash with the owner"
+    )
+    assert v.currency == v.money == "EUR"
+    ic = _ic(
+        [_ROW],
+        declared=[{"id": "dso", "name": "Grid Co", "role": "x", "currency": "NOK"}],
+    )
+    v = OR.participant_view(ic, "dso")
+    assert "Declared currency NOK; the figures are in EUR and not converted." in v.rule
+    ic = _ic(
+        [_ROW], declared=[{"id": "dso", "name": "dso", "role": "dso", "currency": ""}]
+    )
+    assert OR.participant_view(ic, "dso").rule.startswith("One participant: dso. ")
+
+
+def test_a_year_count_that_does_not_match_is_not_established():
+    v = OR.participant_view(_ic([_ROW], cash={"dso": [1.0]}), "dso")
+    assert v.cash is None and v.cash_note == OR.NO_CASH_REASON
+    v = OR.participant_view(_ic([_ROW], cash={"dso": [1.0, None]}), "dso")
+    assert v.cash is None
+
+
+def test_defaults_when_the_stored_case_is_thin():
+    ic = _ic([{**_ROW, "npv": None, "reason": "something_new"}], declared=[])
+    ic["sections"]["project"]["payload"] = {"years": [2030, 2031]}
+    v = OR.participant_view(ic, "dso")
+    assert v.money == "EUR" and v.reason == "the case does not say why"
+    assert v.name == "dso" and v.currency == "EUR"
+    assert OR.participants_offered(ic) == [{"id": "dso", "name": "dso", "role": ""}]
+    ic["sections"]["participants"]["payload"]["declared_participants"] = [
+        "junk",
+        {"name": "no id"},
+    ]
+    assert OR.participant_view(ic, "dso").name == "dso"
+
+
+def test_refusals_name_the_participant_in_curly_quotes():
+    with pytest.raises(OR.VariantError) as e:
+        OR.participant_view(_ic([_ROW]), "ghost")
+    assert "“ghost”" in e.value.message
+    with pytest.raises(OR.VariantError) as e:
+        OR.participant_view(_ic([_ROW]), "site")
+    assert "“site”" in e.value.message
