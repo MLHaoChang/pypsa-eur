@@ -974,3 +974,36 @@ def test_m_e_preset_exc_text_is_redacted():
     rec.exc_text = f"ValueError: https://{REG}/a?sig=SECRET"
     ledger.RedactQueries(KEY).filter(rec)
     assert "SECRET" not in rec.exc_text and "?q=" in rec.exc_text
+
+
+# --- B9 survivors on b00bb0fe (mutants.py, both modules) -----------------------
+
+
+@pytest.mark.parametrize("text", ["64:ff9b::808:808", "::808:808"])
+def test_b9_v6_wrapper_of_a_public_v4_refused(text):
+    # Both are `is_global` but also `is_reserved` (0000::/8) on CPython 3.12, so the
+    # wrapper rule is a second layer here; this pins the refusal whichever layer holds.
+    assert policy.address_allowed(text) is False
+
+
+def test_b9_bracketed_host_is_an_ip_literal():
+    assert policy._is_ip_literal("[::1]") is True
+
+
+@pytest.mark.parametrize(
+    "url,detail",
+    [
+        (f"https://u:p@{REG}/tariffs/a", "URL has userinfo"),
+        ("https://[::1]/tariffs/a", "host is an IP literal"),
+    ],
+    ids=["userinfo", "bracketed"],
+)
+def test_b9_userinfo_and_bracketed_host_refused_by_their_own_rule(url, detail):
+    with pytest.raises(Refused) as info:
+        policy.validate_url(url, ALLOW, ALL)
+    assert (info.value.reason, info.value.detail) == (policy.URL_REFUSED, detail)
+
+
+def test_b9_fallback_keeps_the_scheme_with_empty_userinfo():
+    out = ledger.redact_url("x://@[::1?a=1", KEY)
+    assert out.startswith("x://<userinfo>@[::1?q=") and "a=1" not in out
