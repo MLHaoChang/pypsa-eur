@@ -17,11 +17,13 @@ TOOLS = [
     _t(
         "list_report_variants",
         "What report variants the active project can ask generate_report for "
-        "(`variant` 'top_npv' with `n` 1..10, default 3, or 'greatest_irr'): "
+        "(`variant` 'top_npv' with `n` 1..10, default 3, 'greatest_irr', or "
+        "'per_participant' with `participant` from `participants`): "
         "{study_id (the newest decision study with an assembled report, null "
         "when none), rankable_npv, rankable_irr (how many of its options "
         "carry an NPV or an IRR), stale, stale_reasons (the compare view is "
-        "out of date)}. Read it before offering a variant; study_id null "
+        "out of date), participants (the other parties of the stored investment "
+        "case: [{id, name, role}], empty with one owner or no case)}. Read it before offering a variant; study_id null "
         "means there are no compared options yet. Safety: read.",
         {},
     ),

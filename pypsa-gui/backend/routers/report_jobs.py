@@ -97,10 +97,13 @@ class GenerateReportBody(BaseModel):
     # evidence facts it may quote in a strict job.
     summaries: list[SummaryDeclaration] | None = None
     # business-case 19: "top_npv" (with n, 1..10, default 3) or "greatest_irr", ranked over
-    # the decision study `study_id` (default: the newest with an assembled report).
+    # the decision study `study_id` (default: the newest with an assembled report); 19b:
+    # "per_participant" with `participant`, read from the stored investment case.
     variant: str | None = None
     n: int | None = None
     study_id: str | None = None
+    # business-case 19b: with variant "per_participant", the declared participant id.
+    participant: str | None = None
 
 
 class ProposeMappingBody(BaseModel):
@@ -242,21 +245,60 @@ def _summaries(declared: list[SummaryDeclaration] | None) -> dict[str, list[str]
     return out
 
 
+def _stored_ic_report() -> dict | None:
+    """The stored investment-case report as a dump, or None when there is none."""
+    from services.finance.report import load_ic_report
+
+    report = load_ic_report(_state())
+    return None if report is None else report.model_dump(mode="json")
+
+
+def _declared_now() -> dict[str, str]:
+    """The participants the commercial config declares today: id → name (the role in words
+    when it has no name)."""
+    from routers.simulation import get_value_flows
+
+    raw = get_value_flows().get("value_flows")
+    return {str(p["id"]): str(p.get("name") or "").strip()
+            or str(p.get("role") or "").replace("_", " ")
+            for p in (raw or {}).get("participants") or []
+            if isinstance(p, dict) and p.get("id")}
+
+
+def _participant_view(body: GenerateReportBody):
+    """One participant's view from the stored investment case, 409 when that case is missing
+    or out of date (the investment case's own check)."""
+    from routers.results import _bc_ic_check
+    from services.study import option_ranking as OR
+
+    if body.study_id is not None:
+        raise HTTPException(422, {"error_kind": "report_variant_invalid",
+                                  "message": "study_id goes with the ranking variants only."})
+    _bc_ic_check()
+    try:
+        return OR.participant_view(_stored_ic_report(), body.participant or "", _declared_now())
+    except OR.VariantError as exc:
+        raise HTTPException(exc.status, {"error_kind": exc.kind, "message": exc.message}) from None
+
+
 def _option_ranking(project: AuthorizedProject, db: DBSession, body: GenerateReportBody):
-    """The body's report variant as a ranking (business-case 19), or None for the standard
-    report. A stray `n` or `study_id` without a variant refuses as an unknown variant does."""
+    """The body's report variant as a ranking (business-case 19) or a participant view (19b),
+    or None for the standard report. A stray `n`, `study_id` or `participant` without its
+    variant refuses as an unknown variant does."""
     from routers import studies
     from services.study import option_ranking as OR
 
     if body.variant is None:
-        if body.n is not None or body.study_id is not None:
+        if body.n is not None or body.study_id is not None or body.participant is not None:
             raise HTTPException(422, {"error_kind": "report_variant_invalid",
-                                      "message": "n and study_id go with a report variant."})
+                                      "message": "n, study_id and participant go with a report variant."})
         return None
     try:
-        OR.check_request(body.variant, body.n)
+        OR.check_request(body.variant, body.n, body.participant)
     except OR.VariantError as exc:
         raise HTTPException(exc.status, {"error_kind": exc.kind, "message": exc.message}) from None
+    if body.variant == OR.PER_PARTICIPANT:
+        return _participant_view(body)
     study_id = body.study_id or studies.report_variants(project, db)["study_id"]
     if study_id is None:
         raise HTTPException(422, {"error_kind": "report_variant_too_few_options",
@@ -304,7 +346,15 @@ def report_variants(project: AuthorizedProject = ProjectAccessDep,
     assembled report, how many options carry an NPV or an IRR, and whether its compare is stale."""
     from routers import studies
 
-    return studies.report_variants(project, db)
+    from services.study import option_ranking as OR
+
+    out = studies.report_variants(project, db)
+    # 19b: the parties of the stored investment case, whatever the studies hold; none while
+    # that case is out of date (generate would refuse them with a 409).
+    from routers.results import _bc_ic_current
+
+    parties = OR.participants_offered(_stored_ic_report()) if _bc_ic_current() is None else []
+    return {**out, "participants": parties}
 
 
 @router.post("/{name}/reports/generate")
