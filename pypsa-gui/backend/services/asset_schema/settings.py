@@ -943,6 +943,15 @@ NOT_OFFERED_SETTINGS: dict[str, str] = {
     "PATCH /api/projects/{name}/scenario-bundle/forks/{slot} *": "not a project setting: one scenario fork's overrides, edited in the scenario bundle manager (DC chain 31).",
     # DC chain 12 slice 12b: matched by the `POST .../island` prefix, but not a project setting.
     "POST /api/campus-electrical/{name}/island/control-strategy/apply digest": "not a project setting: the confirm card's staleness token, echoed back so a changed recommendation is refused (DC chain 12b).",
+    # LG-03: a Library series ref's bound semantic record (version and hash) is a pin,
+    # set when a record is bound to the series, never typed in. The writer lands in LG-03 PR2.
+    f"{SOLVER_CONFIG} commercial.export_price_ref.semantics.version": "a Library pin, not a setting: the version of the semantic record bound to the series (LG-03).",
+    f"{SOLVER_CONFIG} commercial.export_price_ref.semantics.hash": "a Library pin, not a setting: the hash of the semantic record bound to the series (LG-03).",
+    f"{SOLVER_CONFIG} commercial.import_price_ref.semantics.version": "a Library pin, not a setting: the version of the semantic record bound to the series (LG-03).",
+    f"{SOLVER_CONFIG} commercial.import_price_ref.semantics.hash": "a Library pin, not a setting: the hash of the semantic record bound to the series (LG-03).",
+    f"{SOLVER_CONFIG} commercial.grid_cfe_share_ref.semantics.version": "a Library pin, not a setting: the version of the semantic record bound to the series (LG-03).",
+    f"{SOLVER_CONFIG} commercial.grid_cfe_share_ref.semantics.hash": "a Library pin, not a setting: the hash of the semantic record bound to the series (LG-03).",
+    f"{SOLVER_CONFIG} commercial.connection.envelope.semantics": "a Library pin, not a setting: the semantic record bound to the envelope series (LG-03).",
 }
 
 #: FLOW_TARGET_WORDS keys (frontend/src/catalogue/fieldWords.ts) that name no single entry, with the reason.

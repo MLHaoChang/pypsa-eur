@@ -260,6 +260,10 @@ omitting it binds as before.
 **Changes (2026-11-06, DC-06 flex revenue):** `commercial.binding.bind_commercial` gains the trailing optional keyword
 `series_meta: Callable[[object], dict] | None = None` (a Library series ref's meta, read for each reserve product's
 price-series currency); `CommercialConfig` gains `reserve_products`. Omitting both binds as before.
+**Changes (2026-12-18, LG-03 PR1, `.scratch/library-gap-implementation/issues/03-semantic-source-manifest.md`):**
+`commercial.binding.bind_commercial` gains the trailing optional keyword `series_semantics: Callable[[object], object] | None = None`
+(a series ref's verified semantic manifest). Omitting it binds as before for refs without `semantics`; a reserve price ref that
+carries `semantics` is then refused (409 `semantics_unverified`), never read unverified.
 **Changes (2026-11-17, project-io 03, `.scratch/project-io/issues/03-self-contained-folder.md`):**
 `library.items.resolve` and `library.series_store.resolve` gain the trailing keyword-only `project_dir: Path | None = None`:
 they read the project's own copy under `library/` first, when it hashes to the ref. Omitting it resolves from the org's
