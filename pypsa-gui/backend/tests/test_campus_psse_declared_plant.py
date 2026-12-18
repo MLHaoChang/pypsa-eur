@@ -337,7 +337,11 @@ def test_a_campus_without_the_key_is_passed_as_before_whatever_the_store_holds(h
     _island_campus(hub)
     _frozen(hub)  # a fresh freeze of this very campus is in the store
     run = _run(hub)
-    assert (run / ce.PSSE_STATUS_FILE).read_text() == MASTER_STATUS
+    status = json.loads((run / ce.PSSE_STATUS_FILE).read_text())
+    # DC review 08 adds only what the bundles carry of the filter design (here none) and the record read.
+    assert status.pop(ce.FILTER_STATUS_KEY) == {"branches": [],
+                                                "record_sha256": ce.harmonic_filter_record_sha256(run)}
+    assert json.dumps(status) == MASTER_STATUS
     assert {
         k: hashlib.sha256(v).hexdigest() for k, v in _tree(run / "psse").items()
     } == MASTER_SHA256

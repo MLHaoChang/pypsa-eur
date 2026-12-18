@@ -69,9 +69,11 @@ def test_the_zip_holds_every_file_of_the_bundle(island_run):
     data, stale = ce.powerfactory_bundle_zip(project, name)
     assert stale is False
     bundle = run / ce.cs.POWERFACTORY_DIR / name
+    note = ce.powerfactory_bundles(project)["filter_note"]  # DC review 08: why no filter is carried
     with zipfile.ZipFile(io.BytesIO(data)) as zf:
         assert {n: zf.read(n) for n in zf.namelist()} == {
-            f"{name}/{k}": v for k, v in _tree(bundle).items()
+            **{f"{name}/{k}": v for k, v in _tree(bundle).items()},
+            f"{name}/{ce.FILTER_NOTE_FILE}": f"{note}.\n\n{ce.FILTER_NOTE_BASIS}\n".encode(),
         }
 
 
@@ -80,9 +82,11 @@ def test_the_psse_zip_is_unchanged_by_the_shared_helpers(island_run):
     name = ce.psse_bundles(project)["bundles"][0]["name"]
     data, _ = ce.psse_bundle_zip(project, name)
     bundle = run / ce.cs.PSSE_DIR / name
+    note = ce.psse_bundles(project)["filter_note"]  # DC review 08: why no filter is carried
     with zipfile.ZipFile(io.BytesIO(data)) as zf:
         assert {n: zf.read(n) for n in zf.namelist()} == {
-            f"{name}/{k}": v for k, v in _tree(bundle).items()
+            **{f"{name}/{k}": v for k, v in _tree(bundle).items()},
+            f"{name}/{ce.FILTER_NOTE_FILE}": f"{note}.\n\n{ce.FILTER_NOTE_BASIS}\n".encode(),
         }
 
 
@@ -171,7 +175,7 @@ def test_a_failed_step_lists_nothing_and_leaves_no_bundle(hub, monkeypatch):
     _sidecar(hub)
     _island_campus(hub)
 
-    def half_then_fail(run_dir, hours=None):
+    def half_then_fail(run_dir, hours=None, filter_branches=()):
         (run_dir / ce.cs.POWERFACTORY_DIR / "x_p0_h0").mkdir(parents=True)
         raise ContractError("no converter spectrum table")
 

@@ -243,6 +243,25 @@ ATTRIBUTES = {
         ("obj_bus", "i"),
     ],
 }
+#: A harmonic filter branch (DC review 08) is an ``ElmShnt`` too: shtype 0 is R-L-C in a row (a single-tuned
+#: branch), 4 is ([R-L-C1] || Rp)-C2 (a C-type: PowerFactory's C1 is the tuned capacitor, C2 the main one).
+SHTYPE_RLC, SHTYPE_RLC1C2RP = 0, 4
+#: The filter attributes ``ElmShnt`` carries when the file has a filter, after ``ATTRIBUTES["ElmShnt"]``:
+#: rrea, xrea (ohm), bcap (uS), c1, c2 (uF), rpara (ohm), each of a single block. A plain shunt leaves them
+#: empty, as a filter row leaves qtotn, so no value stands in for a parameter its type does not use.
+FILTER_ATTRIBUTES = [("rrea", "r"), ("xrea", "r"), ("bcap", "r"), ("c1", "r"), ("c2", "r"), ("rpara", "r")]
+#: Where the filter's names, codes and units come from. No PowerFactory technical reference was readable.
+FILTER_SOURCES = (
+    "shtype codes and attribute names: ieeh-powerfactory-tools 3.4.1, powerfactory_tools/versions/pf2024/"
+    "types.py (ElmShnt: R_L_C = 0, R_L_C1_C2_RP = 4; rrea, xrea, bcap, c1, c2, rpara); units: the pandapower "
+    "PowerFactory converter's arithmetic (converter/powerfactory/pp_import_functions.py: bcap * 1e-6 S, "
+    "c1 and c2 * 1e-6 F, rrea, xrea and rpara added as ohm)"
+)
+#: The note a file with a filter carries (GK A (61) E7).
+FILTER_PENDING = (
+    "harmonic filter branches as ElmShnt (shtype 0 single-tuned, 4 C-type): attribute names and units "
+    "pending verification on first import into PowerFactory"
+)
 #: Where each class's attribute names come from (``ATTRIBUTES`` plus
 #: ``TypHmccur``): the public description of the DGS 5.x ASCII exchange format
 #: in the simulation tool's own documentation, by section. GC-TEXT-1: no
@@ -260,7 +279,7 @@ ATTRIBUTE_SOURCES = {
     "ElmGenstat": f"{_DGS_DOC}: static generator",
     "TypSym": f"{_DGS_DOC}: synchronous machine type",
     "ElmSym": f"{_DGS_DOC}: synchronous machine element",
-    "ElmShnt": f"{_DGS_DOC}: shunt / filter",
+    "ElmShnt": f"{_DGS_DOC}: shunt / filter; a harmonic filter's FILTER_ATTRIBUTES: {FILTER_SOURCES}",
     "ElmXnet": f"{_DGS_DOC}: external grid (short-circuit max and min)",
     "ElmScap": f"{_DGS_DOC}: series capacitor (names pending, SCAP_PENDING_VERIFICATION)",
     "ElmCoup": f"{_DGS_DOC}: coupler (as ingest/dgs_import reads it)",
@@ -319,6 +338,8 @@ def _fmt(v, kind: str) -> str:
     if kind == "i":
         return str(int(v))
     if kind == "r":
+        if v is None:  # an attribute this row's type does not use (FILTER_ATTRIBUTES)
+            return ""
         v = float(v)
         if not math.isfinite(v):
             raise ContractError(f"DGS: a real attribute is not finite ({v})")
@@ -340,6 +361,31 @@ def _out(row) -> int:
     return 0 if bool(_val(row, "in_service", True)) else 1
 
 
+def filter_rows(filters, f_hz: float) -> list:
+    """``(branch, ElmShnt values after fold_id)`` per filter branch, in ``ATTRIBUTES["ElmShnt"]`` then
+    ``FILTER_ATTRIBUTES`` order. Reactances are the design's, per phase in ohm at the fundamental ``f_hz``.
+    Single-tuned (R, L, C in series): shtype 0, rrea R, xrea X_L, bcap 1e6 / X_C uS. C-type (main C1 in
+    series with L-C2 tuned at f0, R across L-C2): shtype 4, PowerFactory's ([R-L-C1] || Rp)-C2 with its C1
+    our tuned C2 and its C2 our main C1 (uF at ``f_hz``), rrea 0 (the design's L is lossless), xrea X_L,
+    rpara R."""
+    out = []
+    for b in filters:
+        def uf(x_ohm):
+            return 1e6 / (2 * math.pi * f_hz * x_ohm)
+
+        if b.kind == "single-tuned":
+            extra = (b.r_ohm, b.x_l_ohm, 1e6 / b.x_c_ohm, None, None, None)
+            shtype = SHTYPE_RLC
+        elif b.kind == "c-type":
+            extra = (0.0, b.x_l_ohm, None, uf(b.x_c2_ohm), uf(b.x_c_ohm), b.r_ohm)
+            shtype = SHTYPE_RLC1C2RP
+        else:
+            raise ContractError(f"DGS: harmonic filter {b.name} kind {b.kind!r} has no ElmShnt type")
+        # ushnm the design's U; qtotn empty (no public meaning for a filter); one block, in service.
+        out.append((b, (shtype, b.vn_kv, None, 1, 1, 0, *extra)))
+    return out
+
+
 def write_dgs(
     net,
     path,
@@ -348,6 +394,7 @@ def write_dgs(
     f_hz: float | None = None,
     harmonics: dict | None = None,
     converters=(),
+    filters=(),
 ) -> DgsExport:
     """
     Write ``net`` to ``path`` as an ASCII DGS file.
@@ -358,6 +405,9 @@ def write_dgs(
     one that has none is written without and listed with status ``no
     spectrum``. A name in ``harmonics`` that matches no load or static
     generator is refused, as is a spectrum with an invalid order.
+    ``filters``: the chosen harmonic filter set
+    (``harmonic_filter_export.FilterBranch``), one ``ElmShnt`` per branch
+    (``filter_rows``); the file's notes then carry ``FILTER_PENDING``.
     """
     f_hz = float(net.f_hz if f_hz is None else f_hz)
     harmonics = {str(k): v for k, v in (harmonics or {}).items()}
@@ -667,10 +717,26 @@ def write_dgs(
             )
         )
 
+    attributes = dict(ATTRIBUTES)
+    if filters:  # the filter columns only in a file with a filter: other files stay byte-identical
+        attributes["ElmShnt"] = [*ATTRIBUTES["ElmShnt"], *FILTER_ATTRIBUTES]
+        rows["ElmShnt"] = [(*r, *(None,) * len(FILTER_ATTRIBUTES)) for r in rows["ElmShnt"]]
+        bus_of = {str(n): i for i, n in net.bus["name"].items()}
+        for k, (b, attrs) in enumerate(filter_rows(filters, f_hz)):
+            if b.bus not in bus_of:
+                raise ContractError(f"DGS: harmonic filter {b.name} at bus {b.bus!r}, which the network does not have")
+            eid = next(ids)
+            dname = nm("ElmShnt", f"harmonic_filter_{b.name}")
+            rows["ElmShnt"].append((eid, dname, grid, *attrs))
+            cubic(eid, bus_of[b.bus], 0, dname)
+            names.append(("harmonic_filter", k, b.name, "ElmShnt", dname, None, None, None))
+
     notes = _series_caps(net, rows, names, ids, nm, grid, cubic, keys)
+    if filters:
+        notes = (*notes, FILTER_PENDING)
 
     lines = []
-    for cls, attrs in ATTRIBUTES.items():
+    for cls, attrs in attributes.items():
         if not rows[cls]:
             continue
         lines.append(
