@@ -55,12 +55,12 @@ describe('TariffSection: update available', () => {
     await waitFor(() => expect((screen.getByLabelText(RATE) as HTMLInputElement).value).toBe('0.25'))
   })
 
-  it('shows the server field errors of a refused update and refreshes the list', async () => {
+  it('words a refused update generically (no raw key, no server text) and refreshes the list', async () => {
     renderSection()
     api.saveCommercialIf.mockRejectedValue(Object.assign(new Error('422'), { response: { status: 422,
       data: { detail: [{ loc: ['body', 'commercial', 'import_tariff_ref'], msg: 'Value error, the version is gone' }] } } }))
     fireEvent.click(await screen.findByRole('button', { name: 'Update to version 2' }))
-    await waitFor(() => expect(screen.getByTestId('library-update-note').textContent).toMatch(/the version is gone/))
+    await waitFor(() => expect(screen.getByTestId('library-update-note').textContent).toBe('Not updated: the server refused the new version. Check the item and try again.'))
     await waitFor(() => expect(api.getLibraryUpdates.mock.calls.length).toBeGreaterThan(1))
   })
 

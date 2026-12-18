@@ -67,13 +67,22 @@ describe('ContractsEditor: update available', () => {
     expect(next.price).toBe(65)
   })
 
-  it('shows the server field errors of a refused update and refreshes the list', async () => {
+  it('words a refused update by the editor\'s field, never the raw key or server text, and refreshes the list', async () => {
     api.saveCommercialIf.mockRejectedValue(Object.assign(new Error('422'), { response: { status: 422,
       data: { detail: [{ loc: ['body', 'commercial', 'contracts', 0, 'price'], msg: 'Value error, price must be positive' }] } } }))
     fireEvent.click(await openAndFindUpdate())
-    await waitFor(() => expect(screen.getByTestId('library-update-note').textContent).toMatch(/price must be positive/))
-    expect(screen.getByTestId('library-update-note').textContent).not.toMatch(/the server refused it\.$/)
+    await waitFor(() => expect(screen.getByTestId('library-update-note').textContent).toMatch(/^Not updated: the .+ in the new version is not valid\./))
+    const text = screen.getByTestId('library-update-note').textContent ?? ''
+    expect(text).not.toMatch(/price must be positive|Value error|contracts\.0/)   // no raw key, no server text
     await waitFor(() => expect(api.getLibraryUpdates.mock.calls.length).toBeGreaterThan(1))
+  })
+
+  it('words a refusal naming no field the editor knows with the generic sentence', async () => {
+    api.saveCommercialIf.mockRejectedValue(Object.assign(new Error('422'), { response: { status: 422,
+      data: { detail: [{ loc: ['body', 'commercial', 'contracts', 0, 'some_internal_key'], msg: 'Value error, boom' }] } } }))
+    fireEvent.click(await openAndFindUpdate())
+    await waitFor(() => expect(screen.getByTestId('library-update-note').textContent)
+      .toBe('Not updated: the server refused the new version. Check the item and try again.'))
   })
 
   it('a stale refusal says the project moved and refreshes the list', async () => {

@@ -4,7 +4,8 @@
 // fields the user changed (kept), the list shown before the click, and the one
 // save that moves the pin. Pure: no React, no requests.
 import { StaleEditError } from '../../../api/commercial'
-import { formatApiDetail } from '../../../api/client'
+import { boundsHint } from '../../hubDesign/cards/LoadSettingsForm'
+import type { FieldWords } from './libraryWords'
 import type { CommercialConfig, LibraryItemRef, UpdateEntry } from '../../../api/types'
 import { CONNECTION_LABELS, CONTRACT_FIELDS, contractType } from './contractModel'
 import { FIELD_WORDS } from './tariffModel'
@@ -112,10 +113,32 @@ export const STALE_WORDS = {
   project: 'The project changed since the list was read. The list is refreshed. Nothing was updated.',
 } as const
 
-/** The words for a click the server did not take: a moved config (stale), else the server's own
- *  field errors when it sent them (a 422/409 detail), else a plain refusal. */
-export function refusalWords(e: unknown): string {
+/** The editor's words for one field of the item an update touches (null: it has none). */
+export function updateFieldWords(slot: UpdateEntry['slot'], contract?: unknown): (key: string) => FieldWords | null {
+  return key => {
+    if (slot === 'connection') {
+      const label = (CONNECTION_LABELS as Record<string, string>)[key]
+      return label ? { label } : null
+    }
+    if (slot !== 'contract' || !contract) return null
+    const t = contractType(contract as never)
+    const spec = t ? CONTRACT_FIELDS[t].find(f => f.key === key) : undefined
+    return spec ? { label: spec.label, hint: spec.bounds ? boundsHint(spec.bounds) : undefined } : null
+  }
+}
+
+/** The words for a click the server did not take: a moved config (stale), else the field the server
+ *  named in the editor's own words, else a plain sentence. No field key and no server text reaches the
+ *  user (UX 54, #1199). */
+export function updateRefusalWords(e: unknown, words: (key: string) => FieldWords | null): string {
   if (e instanceof StaleEditError) return STALE_WORDS.project
+  const generic = 'Not updated: the server refused the new version. Check the item and try again.'
   const detail = (e as { response?: { data?: { detail?: unknown } } })?.response?.data?.detail
-  return detail == null ? 'Not updated: the server refused it.' : `Not updated: ${formatApiDetail(detail)}`
+  const first = Array.isArray(detail) ? detail[0] as { loc?: unknown[]; msg?: unknown } | undefined : undefined
+  const key = [...(first?.loc ?? [])].reverse().find(x => typeof x === 'string') as string | undefined
+  const f = key ? words(key) : null
+  if (!f) return generic
+  const label = f.label.replace(/\s*\(.*\)\s*$/, '')
+  if (/field required|missing/i.test(String(first?.msg ?? ''))) return `Not updated: the new version needs a ${label} first.`
+  return `Not updated: the ${label} in the new version is not valid.${f.hint ? ` It must be ${f.hint}.` : ''}`
 }

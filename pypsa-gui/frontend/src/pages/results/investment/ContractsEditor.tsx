@@ -31,7 +31,7 @@ import {
 } from './contractModel'
 import { ACTION } from './actionStyle'
 import LibraryUpdateNotice from './LibraryUpdateNotice'
-import { buildUpdate, refusalWords, STALE_WORDS } from './libraryUpdates'
+import { buildUpdate, updateFieldWords, updateRefusalWords, STALE_WORDS } from './libraryUpdates'
 import { SaveToLibrary } from './SaveToLibrary'
 
 const input = 'border border-border rounded px-1 py-0.5 text-[11px] bg-bg'
@@ -518,7 +518,7 @@ export default function ContractsEditor() {
       // A refusal (the config changed under us, 412, or the server's 409/422) leaves the list as it
       // was read: refresh it so the next click starts from what is stored.
       await qc.invalidateQueries({ queryKey: nk(project, 'commercial') })
-      return refusalWords(e)
+      return updateRefusalWords(e, updateFieldWords(entry.slot, entry.slot === 'contract' ? contracts?.find(c => c.id === entry.contract_id) : undefined))
     }
   }
   const updateOf = (slot: UpdateEntry['slot'], id?: string) =>

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { CommercialConfig, LibraryItemRef, UpdateEntry } from '../../../api/types'
-import { buildUpdate, STALE_WORDS, mergedItem, OTHER_FIELD, showValue, updateRows, wouldChange } from './libraryUpdates'
+import { buildUpdate, STALE_WORDS, mergedItem, OTHER_FIELD, showValue, updateFieldWords, updateRefusalWords, updateRows, wouldChange } from './libraryUpdates'
+import { StaleEditError } from '../../../api/commercial'
 
 const ref = (kind: LibraryItemRef['kind'], version: number): LibraryItemRef =>
   ({ kind, id: 'x', version, hash: String(version).repeat(64) })
@@ -108,5 +109,24 @@ describe('compare-and-swap on the pin', () => {
 describe('stale words', () => {
   it('are two sentences: the list is refreshed, then nothing was updated', () => {
     for (const w of Object.values(STALE_WORDS)) expect(w).toMatch(/The list is refreshed\. Nothing was updated\.$/)
+  })
+})
+
+describe('updateRefusalWords', () => {
+  const err = (loc: unknown[], msg: string) => ({ response: { data: { detail: [{ loc, msg }] } } })
+  it('words a connection field by the editor label, and a required one as a missing field', () => {
+    const words = updateFieldWords('connection')
+    const bad = updateRefusalWords(err(['body', 'commercial', 'connection', 'import_cap_mw'], 'Input should be greater than 0'), words)
+    expect(bad).toMatch(/^Not updated: the .+ in the new version is not valid\.$/)
+    expect(bad).not.toMatch(/import_cap_mw|Input should/)
+    expect(updateRefusalWords(err(['body', 'connection', 'import_cap_mw'], 'Field required'), words))
+      .toMatch(/^Not updated: the new version needs a .+ first\.$/)
+  })
+  it('falls back to one sentence for an unknown field, no detail, or no loc, and keeps the stale words', () => {
+    const generic = 'Not updated: the server refused the new version. Check the item and try again.'
+    const words = updateFieldWords('connection')
+    expect(updateRefusalWords(err(['x', 'unknown_key'], 'boom'), words)).toBe(generic)
+    expect(updateRefusalWords({}, words)).toBe(generic)
+    expect(updateRefusalWords(new StaleEditError('moved'), words)).toBe(STALE_WORDS.project)
   })
 })
