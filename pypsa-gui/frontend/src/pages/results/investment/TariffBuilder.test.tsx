@@ -38,7 +38,7 @@ describe('TariffBuilder', () => {
     expect(api.saveCommercial.mock.calls[0][0]).toEqual({ import_tariff: H3, import_tariff_ref: null })
     fireEvent.click(screen.getByRole('button', { name: 'Save to Library' }))
     await waitFor(() => expect(lib.putItem).toHaveBeenCalledWith('tariff', 'h3_us_ci', H3))
-    await screen.findByText(/Saved to the Library as h3_us_ci v1/)
+    await screen.findByText(/Saved to the Library as “h3_us_ci”, version 1\. Everyone in your organisation can use it/)
     expectAllButtonsNamed(container)
   })
 

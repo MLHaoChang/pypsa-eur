@@ -7,6 +7,7 @@
 import { createContext, useContext, useEffect, useId, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { commercialApi, libraryApi, type BillingPayload } from '../../../api/commercial'
+import { priorVersion, savedWords } from './libraryWords'
 import type { Tariff, TariffRatchet } from '../../../api/types'
 import { useUIStore } from '../../../store/uiStore'
 import { nk } from '../../../utils/queryKeys'
@@ -407,8 +408,9 @@ export default function TariffBuilder({ initial, onSaved }: {
                 onClick={async () => {
                   setMessage(null); setErrors({})
                   try {
+                    const prior = await priorVersion('tariff', libName.trim())
                     const ref = await libraryApi.putItem('tariff', libName.trim(), draft())
-                    setMessage({ tone: 'ok', text: `Saved to the Library as ${ref.id} v${ref.version}.` })
+                    setMessage({ tone: 'ok', text: savedWords(libName.trim(), ref, prior) })
                     await qc.invalidateQueries({ queryKey: nk(project, 'library') })
                     onSaved?.('library')
                   } catch (e) { fail(e, 'Saving to the Library') }
