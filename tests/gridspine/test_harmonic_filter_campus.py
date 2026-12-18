@@ -45,9 +45,11 @@ def test_the_run_writes_the_design_and_chooses_a_bank(tmp_path):
         branches["candidate"]
     ) == set(rows["candidate"])
     scan = pd.read_csv(run / HARMONIC_FILTER_SCAN_CSV)
-    assert list(scan.columns) == list(hf.SCAN_COLUMNS) and set(
-        zip(scan["corner_c"], scan["corner_f"])
-    ) == set(hf.CORNERS)
+    assert list(scan.columns) == list(hf.SCAN_COLUMNS)
+    n_max = int(rows["branches"].max())
+    assert set(scan["corner"]) == {
+        lb for n in range(1, n_max + 1) for _, _, lb in hf.branch_corners(n)
+    }
     env = pd.read_csv(run / HARMONIC_FILTER_ENVELOPE_CSV)
     assert list(env["h"]) == list(range(1, 51))
 

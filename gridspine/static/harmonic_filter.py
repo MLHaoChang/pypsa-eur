@@ -50,11 +50,21 @@ and kvar, are judged against ``DUTY_LIMITS``. The damping resistor's loss,
 3 sum I_R,h^2 R, is reported beside them, with its fundamental part (zero
 for a C-type).
 
-**Tolerance corners** (``CORNERS``). Each candidate is judged at nominal and
-at the corners of capacitance tolerance (C -5 %, +10 %) and system frequency
-deviation (f0 -1 %, +1 %): a corner scales every C, and its harmonics sit at
-h f / f0. A candidate passes only when the TDD, every resonance row and the
-duty pass at every corner. Each corner value is ``assumed``.
+**Tolerance corners** (``CORNERS``, ``branch_corners``). Each candidate is judged at nominal and
+at the corners of capacitance tolerance (C -5 %, +10 %) and system frequency deviation (f0 -1 %,
++1 %): a corner scales C, and its harmonics sit at h f / f0. A set of several branches is judged
+with all branches at each corner together and with each branch alone at each corner, the others
+nominal, so the corner that binds names its branch. A candidate passes only when the TDD, every
+resonance row and the duty pass at every corner. Each corner value is ``assumed``.
+
+**Branch sets.** A candidate is one branch on each of the n lowest triggered orders (``candidates``).
+The re-scan stamps every branch together, so an anti-resonance between two branches is judged like
+any parallel resonance; each branch's duty takes its own share of every order
+(``branch_shares``).
+
+**IEEE 519 unknown.** With no harmonic spectrum, a set that clears every resonance is ``unknown``,
+never ``chosen``: its duty covers the fundamental only (``FUNDAMENTAL_ONLY``) and its note says so
+(``INDICATIVE``); the smallest such set says it is the smallest resonance-clearing set.
 
 Screening only; the binding answer is a harmonic study with the grid's own
 impedance loci. Pure numpy and pandas; no engine import.
@@ -387,7 +397,7 @@ BRANCH_COLUMNS = (
 )
 SCAN_COLUMNS = (
     "candidate",
-    "corner_c",
+    "corner",
     "corner_f",
     "case",
     "cap_state",
@@ -401,6 +411,13 @@ SCAN_COLUMNS = (
     "verdict",
 )
 NO_FILTER_NEEDED = "no filter needed"
+#: A set that clears every resonance while IEEE 519 is unknown (no harmonic spectrum): never chosen.
+FUNDAMENTAL_ONLY = "fundamental only"
+INDICATIVE = (
+    "indicative: the resonance is cleared; IEEE 519 and the harmonic duty are not evaluated "
+    "(no harmonic spectrum); the duty covers the fundamental only"
+)
+SMALLEST_CLEARING = "the smallest resonance-clearing set, not a passing design"
 #: A re-scan |Z| minimum this close to a branch's own tuning is that branch, not a network resonance.
 NOTCH_H = 0.2
 OWN_NOTCH = "filter notch"
@@ -449,6 +466,35 @@ class Design:
     scan: object  # SCAN_COLUMNS: the re-scan's resonance rows per candidate and corner
     envelope: object  # harmonic_scan.ENVELOPE_COLUMNS of the chosen set, nominal C; empty without one
     chosen: tuple | None  # the chosen set's branches
+
+
+def branch_corners(n: int) -> list:
+    """
+    ``[(C factor per branch, f / f0, label)]``: every ``CORNERS`` entry with all ``n`` branches
+    together and, with more than one branch, each branch alone at each non-nominal corner (the
+    others nominal), so a branch drifting against the others is judged and named.
+    """
+    out = [
+        (
+            (c,) * n,
+            f,
+            corner_label(c, f)
+            if n == 1 or (c, f) == (1.0, 1.0)
+            else f"all branches {corner_label(c, f)}",
+        )
+        for c, f in CORNERS
+    ]
+    if n > 1:
+        for j in range(n):
+            out += [
+                (
+                    tuple(c if i == j else 1.0 for i in range(n)),
+                    f,
+                    f"branch {j + 1} {corner_label(c, f)}",
+                )
+                for c, f in CORNERS[1:]
+            ]
+    return out
 
 
 def corner_label(c: float, f: float) -> str:
@@ -621,6 +667,10 @@ def design(site: Site) -> Design:
         )
         if row["verdict"] == "pass" and chosen is None:
             row["verdict"], chosen, chosen_env = "chosen", branches, env
+        elif row["verdict"] == "unknown":
+            row["note"] += "; " + INDICATIVE
+            if not any(r["verdict"] == "unknown" for r in rows):
+                row["note"] += "; " + SMALLEST_CLEARING
         rows.append(row)
         branch_rows += b_rows
         scans += scan_rows
@@ -650,6 +700,16 @@ def _ratio(value, limit) -> float:
     return value / limit
 
 
+def branch_shares(branches, z_s, hs) -> list:
+    """
+    ``|I_branch / I_h|`` per branch: the set's share of the divider, ``|Z_s / (Z_set + Z_s)|``,
+    split by ``|Z_set / Z_branch|``, with every branch in parallel.
+    """
+    z_set = set_z(branches, hs)
+    to_set = np.abs(np.asarray(z_s) / (z_set + np.asarray(z_s)))
+    return [to_set * np.abs(z_set / b.z(hs)) for b in branches]
+
+
 def _divide_set(branches, z_s, hs):
     """``divide`` for a set of branches in parallel."""
     z_f = set_z(branches, hs)
@@ -671,9 +731,9 @@ def _judge(k, branches, idx, vn, z_tr, site, i_h, orders, tdd, tdd_unknown, scan
     rescans, scan_rows, env = {}, [], None
     nominal_tdd, tdd_verdict, res_verdict, h_p = None, "pass", "clear", None
     blocking, use = [], {}
-    for c, f in CORNERS:
-        bc = tuple(b.at_corner(c) for b in branches)
-        label = corner_label(c, f)
+    for scales, f, label in branch_corners(len(branches)):
+        bc = tuple(b.at_corner(c) for b, c in zip(branches, scales))
+        nominal_corner = label == "nominal"
         use[label] = -math.inf
         # the TDD with the grid's share of each order
         if not tdd_unknown and len(hs_):
@@ -682,7 +742,7 @@ def _judge(k, branches, idx, vn, z_tr, site, i_h, orders, tdd, tdd_unknown, scan
                 bc, grid_impedance(h_eff, vn, site.sk_mva, z_tr), h_eff
             )
             t = tdd(dict(zip((int(h) for h in hs_), to_grid)))
-            if (c, f) == (1.0, 1.0):
+            if nominal_corner:
                 nominal_tdd = t
             if t["verdict"] != "pass":
                 tdd_verdict = "fail"
@@ -715,7 +775,7 @@ def _judge(k, branches, idx, vn, z_tr, site, i_h, orders, tdd, tdd_unknown, scan
             )
             for key in duty_keys:
                 worst[j][key] = max(worst[j][key], d[key])
-            if (c, f) == (1.0, 1.0):
+            if nominal_corner:
                 fundamental[j] = d["r_loss_fundamental_kw"]
             if d["over"]:
                 over[j] = True
@@ -727,18 +787,18 @@ def _judge(k, branches, idx, vn, z_tr, site, i_h, orders, tdd, tdd_unknown, scan
                 use[label], *(_ratio(d[key], lim) for key, lim in DUTY_LIMITS.items())
             )
         # the re-scan with the set in, judged against every order with content at h f / f0
-        if c not in rescans:
-            rescans[c] = hs.impedance_scan(
+        if scales not in rescans:
+            rescans[scales] = hs.impedance_scan(
                 site.net,
                 site.poc_bus,
                 site.cases,
                 filters=tuple((idx, b.z) for b in bc),
                 **scan_kw,
             )
-            if c == 1.0:
-                env = rescans[c].envelope
+            if nominal_corner:
+                env = rescans[scales].envelope
         notches = [b.tuned_order for b in bc]
-        for r in rescans[c].resonance.itertuples(index=False):
+        for r in rescans[scales].resonance.itertuples(index=False):
             m, order = margin(r.h_r, orders, f)
             verdict = hs.judge(m, limit)
             if r.kind == "series" and any(abs(r.h_r - n) <= NOTCH_H for n in notches):
@@ -746,7 +806,7 @@ def _judge(k, branches, idx, vn, z_tr, site, i_h, orders, tdd, tdd_unknown, scan
             scan_rows.append(
                 {
                     "candidate": k,
-                    "corner_c": c,
+                    "corner": label,
                     "corner_f": f,
                     "case": r.case,
                     "cap_state": r.cap_state,
@@ -763,7 +823,7 @@ def _judge(k, branches, idx, vn, z_tr, site, i_h, orders, tdd, tdd_unknown, scan
             if verdict == OWN_NOTCH:
                 continue
             if (
-                (c, f) == (1.0, 1.0)
+                nominal_corner
                 and r.kind == "parallel"
                 and r.h_r < branches[0].h_n
                 and (h_p is None or r.h_r > h_p)
@@ -820,11 +880,13 @@ def _judge(k, branches, idx, vn, z_tr, site, i_h, orders, tdd, tdd_unknown, scan
         **{key: max(w[key] for w in worst) for key in DUTY_LIMITS},
         "r_loss_kw": sum(w["r_loss_kw"] for w in worst),
         "r_loss_fundamental_kw": sum(fundamental),
-        "duty_verdict": "fail" if any(over) else "pass",
-        "binding_corner": blocking[0].split(":")[0]
+        "duty_verdict": "fail"
+        if any(over)
+        else (FUNDAMENTAL_ONLY if tdd_unknown else "pass"),
+        "binding_corner": blocking[0].split(": ")[0]
         if failed
         else max(use, key=lambda lb: use[lb]),
-        "verdict": "reject" if failed else "pass",
+        "verdict": "reject" if failed else ("unknown" if tdd_unknown else "pass"),
         "blocking": "; ".join(blocking),
         "assumed": True,
         "label": LABEL,

@@ -470,3 +470,66 @@ def test_the_notes_say_when_no_set_passes_and_when_orders_were_left_out():
         .str.contains("no candidate passes|triggered orders only")
         .any()
     )
+
+
+# --- branch sets (GK A B1-B4) and the unknown-TDD ruling ---------------------
+
+
+def test_one_branchs_share_in_a_two_branch_set_by_hand():
+    # 33 kV, 5 Mvar each at h_n 4.7 and 6.58, q 40, grid 500 MVA, at the 5th:
+    # Z_b = R + j (5 X_L - X_C / 5); Z_set = Z_b1 || Z_b2; Z_s = j 5 * 33^2 / 500
+    # |I_b / I_5| = |Z_s / (Z_set + Z_s)| * |Z_set / Z_b|
+    b1 = hf.single_tuned("PoC", 33.0, 5.0, 4.7, 40.0, 60.0)
+    b2 = hf.single_tuned("PoC", 33.0, 5.0, 6.58, 40.0, 60.0)
+    zs = hf.grid_impedance([5.0], 33.0, 500.0)
+    s1, s2 = hf.branch_shares((b1, b2), zs, np.array([5.0]))
+    assert s1[0] == pytest.approx(0.8084624402015765, rel=1e-9)
+    assert s2[0] == pytest.approx(0.2628154181941937, rel=1e-9)
+    assert hf._divide_set((b1, b2), zs, np.array([5.0]))[0][0] == pytest.approx(
+        0.45520964835454925, rel=1e-9
+    )
+
+
+def test_an_anti_resonance_between_two_branches_on_an_order_with_content_rejects_the_set():
+    # branches on the 5th and 7th; their anti-resonance near 6.1-6.4 sits on the spectrum's 6th
+    d = hf.design(_site("", spectrum="5: 20, 6: 0.5, 7: 14", i_l=40.0))
+    pairs = d.rows[d.rows["branches"] == 2]
+    assert len(pairs) and (pairs["verdict"] == "reject").all()
+    tuned = pairs[pairs["kind"] == "single-tuned + single-tuned"]
+    assert len(tuned) == 6
+    assert (
+        tuned["blocking"]
+        .str.contains(r"parallel resonance at h 6\.\d+ within 0\.5 of order 6")
+        .all()
+    )
+    c = d.rows[d.rows["verdict"] == "chosen"].iloc[0]
+    assert (c["q_mvar"], c["kind"]) == (12.0, "single-tuned")
+
+
+def test_each_branch_drifts_alone_at_its_corners_and_is_named():
+    corners = hf.branch_corners(2)
+    labels = [lb for _, _, lb in corners]
+    assert len(corners) == 5 + 2 * 4
+    assert labels[0] == "nominal" and labels[1] == "all branches C -5%, f0 -1%"
+    assert ((1.1, 1.0), 1.01, "branch 1 C +10%, f0 +1%") in corners
+    assert ((1.0, 0.95), 0.99, "branch 2 C -5%, f0 -1%") in corners
+    assert hf.branch_corners(1) == [
+        ((c,), f, hf.corner_label(c, f)) for c, f in hf.CORNERS
+    ]
+    d = hf.design(_site("", spectrum="5: 20, 6: 0.5, 7: 14", i_l=40.0))
+    assert set(d.scan.loc[d.scan["candidate"] == 2, "corner"]) == set(labels)
+
+
+def test_a_resonance_only_set_with_tdd_unknown_is_unknown_and_never_chosen():
+    # no unit input: IEEE 519 unknown; a 21 Mvar bank resonates at sqrt(500 / 21) = 4.88, near the 5th
+    d = hf.design(_site("", bank_mvar=21.0, i_l=60.0))
+    rows = d.rows
+    assert d.chosen is None and "chosen" not in set(rows["verdict"])
+    unknown = rows[rows["verdict"] == "unknown"]
+    assert len(unknown) == 1
+    u = unknown.iloc[0]
+    assert (u["q_mvar"], u["kind"]) == (3.0, "c-type")
+    assert u["resonance_verdict"] == "clear" and u["tdd_verdict"] == "unknown"
+    assert u["duty_verdict"] == hf.FUNDAMENTAL_ONLY == "fundamental only"
+    assert hf.INDICATIVE in u["note"] and hf.SMALLEST_CLEARING in u["note"]
+    assert (rows.loc[rows["verdict"] == "reject", "duty_verdict"] != "pass").all()
