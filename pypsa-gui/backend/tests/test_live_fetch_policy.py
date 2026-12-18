@@ -687,3 +687,154 @@ def test_allow_02_stored_id_the_list_no_longer_has_refused_at_each_load(org):
         assert (
             db.get(LiveFetchOrgHost, (org["org"], "retired-host")) is not None
         )  # never dropped
+
+
+# --- boundaries the mutant run asked for (B9) -------------------------------------
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        f"HTTPS://{TSO}/files/a.pdf",
+        "https://[::1",
+        f"https://{TSO}/files/a\\b.pdf",
+        f"https://{TSO}/files/" + "a" * (2049 - len(f"https://{TSO}/files/")),
+    ],
+    ids=["scheme-upper", "unparsable", "backslash-under-prefix", "length-2049"],
+)
+def test_url_boundaries_refused(url):
+    with pytest.raises(Refused) as info:
+        policy.validate_url(url, ALLOW, ALL)
+    assert info.value.reason == policy.URL_REFUSED
+
+
+def test_url_of_exactly_2048_characters_accepted():
+    url = f"https://{TSO}/files/" + "a" * (2048 - len(f"https://{TSO}/files/"))
+    assert len(url) == 2048 and policy.validate_url(url, ALLOW, ALL).url == url
+
+
+_TYPED = policy.Host(
+    "t",
+    "t.fixture.test",
+    "DE",
+    "T",
+    ("/d/",),
+    {
+        "x": policy.Template(
+            "x",
+            "/d/{n}",
+            ("w", "s"),
+            {
+                "n": {"type": "int", "min": 0, "max": 5},
+                "w": {"type": "date", "optional": True},
+                "s": {"type": "text", "optional": True},
+            },
+        )
+    },
+)
+
+
+@pytest.mark.parametrize(
+    "params",
+    [
+        {"n": True},
+        {"n": False},
+        {"n": 1, "w": 20260101},
+        {"n": 1, "w": None},
+        {"n": 1, "s": 5},
+        {"n": 1, "s": ["a"]},
+        {"n": 6},
+        {"n": -1},
+    ],
+    ids=[
+        "bool-true",
+        "bool-false",
+        "date-int",
+        "date-none",
+        "text-int",
+        "text-list",
+        "over-max",
+        "under-min",
+    ],
+)
+def test_typed_params_refuse_the_wrong_python_type(params):
+    with pytest.raises(Refused) as info:
+        policy.build_url(_TYPED, "x", params)
+    assert info.value.reason == policy.URL_REFUSED
+
+
+def test_typed_params_accept_their_bounds():
+    assert policy.build_url(_TYPED, "x", {"n": 0}).endswith("/d/0")
+    assert policy.build_url(_TYPED, "x", {"n": 5, "s": "a" * 64}).endswith(
+        "/d/5?s=" + "a" * 64
+    )
+    assert policy.build_url(
+        ALLOW.hosts[PAGE[0]], PAGE[1], {"year": 2000, "grid": "lv"}
+    ).endswith("/2000/lv.pdf")
+
+
+def test_opt_in_true_is_not_one():
+    assert (
+        policy.switch_refusal(
+            {policy.OPT_IN_ENV: "true"}, suspended=False, org_enabled=True
+        )
+        == policy.KEY_OPT_IN
+    )
+
+
+@pytest.mark.parametrize(
+    "address",
+    [
+        "::ffff:8.8.8.8",
+        "::808:808",
+        "64:ff9b::808:808",
+        "64:ff9b:1::808:808",
+        "2002:808:808::",
+        "2001:0:808:808::1",
+        "100.100.100.200",
+    ],
+)
+def test_wrapped_public_v4_refused(address):
+    """The v6 forms that wrap a public v4 are refused for what they are, not for the v4 inside."""
+    assert not policy.address_allowed(address)
+
+
+def test_redact_url_without_a_query_is_unchanged():
+    assert ledger.redact_url("https://h.test/a", KEY) == "https://h.test/a"
+    assert ledger.redact_url(None, KEY) is None
+
+
+@pytest.mark.parametrize(
+    "url,expected",
+    [
+        ("https://u:p@[::1?x=1#f", "https://<userinfo>@[::1?q="),
+        ("//u:p@h.test/a?x=1#f", "//<userinfo>@h.test/a?q="),
+    ],
+    ids=["unparsable", "no-scheme"],
+)
+def test_redact_url_fallback_drops_userinfo_and_fragment(url, expected):
+    out = ledger.redact_url(url, KEY)
+    assert (
+        out.startswith(expected)
+        and "u:p" not in out
+        and "#f" not in out
+        and "x=1" not in out
+    )
+
+
+def test_b4_key_precedence_and_minimum_length(tmp_path, monkeypatch):
+    keyfile = tmp_path / "audit.key"
+    keyfile.write_text("f" * 40)
+    assert (
+        ledger.audit_key(
+            {ledger.AUDIT_KEY_ENV: AUDIT_KEY, ledger.AUDIT_KEY_FILE_ENV: str(keyfile)}
+        )
+        == KEY
+    )
+    monkeypatch.setenv("PYPSAGUI_APP_DATA_DIR", str(tmp_path / "data"))
+    assert (
+        ledger.audit_key({ledger.AUDIT_KEY_ENV: AUDIT_KEY, "PYPSAGUI_DEV": "1"}) == KEY
+    )
+    assert not (tmp_path / "data" / ledger.AUDIT_KEY_FILE).exists()
+    assert ledger.audit_key({ledger.AUDIT_KEY_ENV: "a" * 31}) is None
+    assert ledger.audit_key({ledger.AUDIT_KEY_ENV: "a" * 32}) == b"a" * 32
