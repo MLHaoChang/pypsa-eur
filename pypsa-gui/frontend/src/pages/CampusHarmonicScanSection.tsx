@@ -183,7 +183,7 @@ export default function CampusHarmonicScanSection(
         <p data-testid="scan-caption" className="text-[11px] text-muted">
           Dotted lines: the characteristic orders 6k±1 (5, 7, 11, 13 …). Filled dots: parallel resonances (|Z| peaks).
           Rings: series resonances (|Z| minima). Amber: inside the clearance.
-          {withFilter && <> Dashed grey line: {OVERLAY_WORDS.without}. Solid dark line: {OVERLAY_WORDS.with}.</>}
+          {withFilter && <> Dashed line: {OVERLAY_WORDS.without}. Solid line: {OVERLAY_WORDS.with}.</>}
           {flagged.length > 0 && <> Dashed amber band: {OVERLAY_WORDS.clearance(scan.limit_h)} around the nearest order.</>}
           {' '}|Z| in Ω throughout.
         </p>
