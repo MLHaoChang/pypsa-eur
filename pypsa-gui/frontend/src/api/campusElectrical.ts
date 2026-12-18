@@ -382,6 +382,8 @@ export interface CampusResults {
   /** The harmonic impedance scan from the PCC (DC-SURFACE-1); null for a run from before it was a stage. */
   harmonic_scan?: HarmonicScan | null
   harmonic_emission?: HarmonicEmission | null
+  /** DC review 08: the harmonic filter design after the scan; null for a run from before it was a stage. */
+  harmonic_filter?: HarmonicFilterResults | null
   /** Grid-to-process 12b: dips to trips to lost tonnes, and the restart sequence; null for a run from before. */
   dips_restart?: DipsRestart | null
   /** Each IBR unit against the per-unit Q curve (DC 15); null when the grid code has no curve. */
@@ -509,6 +511,90 @@ export type HarmonicScan =
   | { error: string }
   | { error?: undefined; limit_h: number; limit_source: LimitSource | null; clause: string | null; notes: string[]
       basis: string[]; label: string; resonance: HarmonicResonance[]; envelope: HarmonicEnvelopePoint[] }
+
+export type HarmonicFilterState =
+  'chosen' | 'indicative' | 'no filter needed' | 'not evaluated' | 'no passing set' | 'error'
+
+/** One candidate filter set (`gridspine.static.harmonic_filter.COLUMNS`); a status row (no filter needed, not
+ *  evaluated) carries only `verdict`, `note`, `tdd_before_pct`. `verdict`: `chosen`, `pass` (passes, a smaller
+ *  set was chosen), `fail`, `unknown` (IEEE 519 unknown: indicative, never chosen). */
+export interface HarmonicFilterRow {
+  candidate?: number | null
+  kind?: string | null
+  bus?: string | null
+  vn_kv?: number | null
+  q_mvar?: number | null
+  branches?: number | null
+  tdd_before_pct?: number | null
+  tdd_pct?: number | null
+  tdd_limit_pct?: number | null
+  worst_order?: number | null
+  tdd_verdict?: string | null
+  h_p?: number | null
+  resonance_verdict?: string | null
+  duty_verdict?: string | null
+  verdict: string
+  assumed?: boolean | null
+  spectrum?: string | null
+  note?: string | null
+  label?: string | null
+}
+
+/** One branch of a candidate (`harmonic_filter.BRANCH_COLUMNS`), at nominal C and the worst corner's duty. */
+export interface HarmonicFilterBranch {
+  candidate: number
+  branch: number
+  kind: string
+  target_order: number
+  h_n: number
+  quality: number
+  q_mvar: number
+  c_uf?: number | null
+  l_mh?: number | null
+  v_rms_ratio?: number | null
+  v_peak_ratio?: number | null
+  i_rms_ratio?: number | null
+  kvar_ratio?: number | null
+  c2_v_rated_kv?: number | null
+  c2_q_rated_mvar?: number | null
+  duty_verdict?: string | null
+}
+
+/** One re-scan resonance of a candidate (`harmonic_filter.SCAN_COLUMNS`). */
+export interface HarmonicFilterScanRow {
+  candidate: number
+  corner?: string | null
+  case: string
+  cap_state?: string | null
+  kind: 'parallel' | 'series' | string
+  h_r: number
+  f_hz: number
+  z_peak_ohm: number
+  nearest_order: number
+  margin_h: number
+  limit_h: number
+  verdict: string
+}
+
+export type HarmonicFilterFreshness = 'fresh' | 'stale' | 'unknown'
+
+/** `results.harmonic_filter`: the design, its freshness against today's inputs, and the record it was read with. */
+export interface HarmonicFilterResults {
+  state: HarmonicFilterState
+  label?: string | null
+  /** The stored reason of a design that could not run (`state: error`). */
+  error?: string
+  rows: HarmonicFilterRow[]
+  branches: HarmonicFilterBranch[]
+  scan: HarmonicFilterScanRow[]
+  /** The chosen set's |Z| envelope, nominal C: empty without a chosen set. */
+  envelope: HarmonicEnvelopePoint[]
+  record_sha256?: string
+  freshness?: HarmonicFilterFreshness
+  changed?: string[]
+  /** With `freshness: unknown`. */
+  reason?: string
+}
 
 /** One row of `campus_harmonics.csv` (gridspine `campus_study.harmonics_campus`): `poc` rows (the campus PCC,
  *  and a "with background" one when a measurement was used) and `unit` rows per harmonic source. */
