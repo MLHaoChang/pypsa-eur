@@ -255,3 +255,336 @@ def test_a_ranked_row_without_an_irr_says_why():
         and rows[2][3] == f"— ({OR.NO_IRR_REASON})"
     )
     assert rows[1][3] == "10.0 %"
+
+
+# ── 19b: one report per participant (K9 / C4) ───────────────────────────────
+
+
+def _ic(
+    party_npv,
+    *,
+    structure="multi_party",
+    cash=None,
+    not_established=(),
+    declared=None,
+    years=(2030, 2031),
+    owner="Site",
+):
+    """The stored investment-case report as `model_dump` gives it, as far as the view reads it."""
+    declared = (
+        declared
+        if declared is not None
+        else [
+            {
+                "id": "dso",
+                "name": "Grid Co",
+                "role": "network_operator",
+                "currency": "EUR",
+            },
+            {"id": "ten", "name": "", "role": "tenant", "currency": "EUR"},
+            {"id": "site", "name": "Site", "role": "owner", "currency": "EUR"},
+        ]
+    )
+    return {
+        "sections": {
+            "participants": {
+                "payload": {
+                    "structure": structure,
+                    "owner": owner,
+                    "party_npv": party_npv,
+                    "declared_participants": declared,
+                    "operating_cash_by_counterparty": cash or {},
+                    "counterparties_not_established": list(not_established),
+                }
+            },
+            "project": {"payload": {"years": list(years), "currency": "EUR"}},
+        }
+    }
+
+
+_ROW = {
+    "participant": "dso",
+    "npv": 120.0,
+    "incremental": False,
+    "reason": None,
+    "basis": "pre-tax operating cash with the owner",
+}
+_NONE_ROW = {
+    "participant": "ten",
+    "npv": None,
+    "incremental": False,
+    "reason": "party_has_no_lines",
+    "basis": "b",
+}
+
+
+def test_per_participant_is_a_variant_and_carries_participant_in_its_meta():
+    assert OR.PER_PARTICIPANT == "per_participant" and OR.PER_PARTICIPANT in OR.VARIANTS
+    v = OR.participant_view(_ic([_ROW], cash={"dso": [-50.0, -70.0]}), "dso")
+    assert v.meta() == {
+        "variant": "per_participant",
+        "n": None,
+        "study_id": None,
+        "participant": "dso",
+    }
+    assert OR.rank(FIGS, "top_npv", 3).meta() == {
+        "variant": "top_npv",
+        "n": 3,
+        "study_id": None,
+    }
+
+
+@pytest.mark.parametrize(
+    "variant,n,participant,words",
+    [
+        ("per_participant", 3, "dso", "n goes with"),
+        ("top_npv", None, "dso", "participant goes with"),
+        ("greatest_irr", None, "dso", "participant goes with"),
+        (None, None, "dso", "participant goes with"),
+        ("per_participant", None, None, "Choose which participant"),
+        ("per_participant", None, "  ", "Choose which participant"),
+    ],
+)
+def test_check_request_refuses_a_stray_or_missing_participant(
+    variant, n, participant, words
+):
+    with pytest.raises(OR.VariantError) as e:
+        OR.check_request(variant, n, participant)
+    assert e.value.kind == "report_variant_invalid" and words in e.value.message
+
+
+def test_check_request_accepts_a_participant_with_its_variant_only():
+    OR.check_request("per_participant", None, "dso")
+    OR.check_request("top_npv", 3)
+
+
+def test_rank_does_not_rank_per_participant():
+    with pytest.raises(OR.VariantError):
+        OR.rank(FIGS, "per_participant")
+
+
+def test_the_party_view_reads_npv_and_the_negated_owner_cash_per_year():
+    v = OR.participant_view(_ic([_ROW], cash={"DSO": [-50.0, -70.0]}), "dso")
+    assert v.npv == 120.0 and v.reason is None and v.cash == [50.0, 70.0]
+    assert (
+        v.years == [2030, 2031] and v.name == "Grid Co" and v.role == "network operator"
+    )
+    rows = OR.participant_table_rows(v)
+    assert [r[0] for r in rows] == ["2030", "2031"] and rows[0][1] == num(50.0)
+
+
+def test_a_party_with_no_cash_row_is_not_established_never_zero():
+    v = OR.participant_view(_ic([_ROW], cash={}), "dso")
+    assert v.cash is None and "not established" in v.cash_note
+    assert OR.participant_table_rows(v) == []
+
+
+def test_a_counterparty_not_established_is_not_established():
+    v = OR.participant_view(
+        _ic([_ROW], cash={"dso": [1.0, 2.0]}, not_established=["dso"]), "dso"
+    )
+    assert v.cash is None and "not established" in v.cash_note
+    v = OR.participant_view(_ic([_ROW], cash={"dso": None}), "dso")
+    assert v.cash is None
+
+
+def test_a_missing_npv_reads_the_existing_reason_words_and_a_name_falls_back_to_the_role():
+    v = OR.participant_view(_ic([_ROW, _NONE_ROW]), "ten")
+    assert v.npv is None and v.reason == "no money flows to or from it"
+    assert v.name == "tenant" and "ten" not in v.rule.split()
+
+
+def test_the_owner_is_refused_with_the_project_npv_pointer():
+    with pytest.raises(OR.VariantError) as e:
+        OR.participant_view(_ic([_ROW]), "site")
+    assert e.value.kind == "report_variant_invalid"
+    assert "owner" in e.value.message and "project NPV" in e.value.message
+
+
+def test_a_single_owner_case_refuses_with_its_own_reason():
+    with pytest.raises(OR.VariantError) as e:
+        OR.participant_view(_ic([], structure="single_owner"), "dso")
+    assert "single owner" in e.value.message and "project NPV" in e.value.message
+
+
+def test_a_party_declared_now_but_absent_from_the_stored_case_says_the_case_predates_it():
+    with pytest.raises(OR.VariantError) as e:
+        OR.participant_view(_ic([_ROW]), "newco", declared_now=["dso", "newco"])
+    assert (
+        "before" in e.value.message
+        and "Run the investment case again" in e.value.message
+    )
+    with pytest.raises(OR.VariantError) as e:
+        OR.participant_view(_ic([_ROW]), "ghost", declared_now=["dso"])
+    assert "No participant" in e.value.message and "before" not in e.value.message
+
+
+def test_participants_offered_lists_the_parties_with_a_stored_party_npv_row():
+    assert OR.participants_offered(_ic([_ROW, _NONE_ROW])) == [
+        {"id": "dso", "name": "Grid Co", "role": "network_operator"},
+        {"id": "ten", "name": "tenant", "role": "tenant"},
+    ]
+    assert OR.participants_offered(_ic([], structure="single_owner")) == []
+    assert OR.participants_offered(None) == []
+
+
+def test_the_participant_section_is_written_with_its_table():
+    from services.reports.assemble import evidence_only_document
+
+    v = OR.participant_view(_ic([_ROW], cash={"dso": [-50.0, -70.0]}), "dso")
+    doc = evidence_only_document(
+        collect_evidence(study_report=None, eh_report=None, worksheet=None),
+        title="t",
+        report_id="r1",
+        figure_pngs={},
+        option_ranking=v,
+    )
+    assert [s.section_id for s in doc.sections].count("participant_view") == 1
+    assert doc.tables["participant_view"].rows[0][0] == "2030"
+
+
+def test_a_single_owner_structure_offers_no_party_even_with_rows():
+    assert OR.participants_offered(_ic([_ROW], structure="single_owner")) == []
+
+
+def test_the_rule_names_the_party_role_and_basis_and_a_currency_that_differs():
+    v = OR.participant_view(_ic([_ROW]), "dso")
+    assert (
+        v.rule
+        == "One participant: Grid Co (network operator). pre-tax operating cash with the owner"
+    )
+    assert v.currency == v.money == "EUR"
+    ic = _ic(
+        [_ROW],
+        declared=[{"id": "dso", "name": "Grid Co", "role": "x", "currency": "NOK"}],
+    )
+    v = OR.participant_view(ic, "dso")
+    assert "Declared currency NOK; the figures are in EUR and not converted." in v.rule
+    ic = _ic(
+        [_ROW], declared=[{"id": "dso", "name": "dso", "role": "dso", "currency": ""}]
+    )
+    assert OR.participant_view(ic, "dso").rule.startswith("One participant: dso. ")
+
+
+def test_a_year_count_that_does_not_match_is_not_established():
+    v = OR.participant_view(_ic([_ROW], cash={"dso": [1.0]}), "dso")
+    assert v.cash is None and v.cash_note == OR.NO_CASH_REASON
+    v = OR.participant_view(_ic([_ROW], cash={"dso": [1.0, None]}), "dso")
+    assert v.cash is None
+
+
+def test_defaults_when_the_stored_case_is_thin():
+    ic = _ic([{**_ROW, "npv": None, "reason": "something_new"}], declared=[])
+    ic["sections"]["project"]["payload"] = {"years": [2030, 2031]}
+    v = OR.participant_view(ic, "dso")
+    assert v.money == "EUR" and v.reason == "the case does not say why"
+    assert v.name == "dso" and v.currency == "EUR"
+    assert OR.participants_offered(ic) == [{"id": "dso", "name": "dso", "role": ""}]
+    ic["sections"]["participants"]["payload"]["declared_participants"] = [
+        "junk",
+        {"name": "no id"},
+    ]
+    assert OR.participant_view(ic, "dso").name == "dso"
+
+
+def test_refusals_name_the_participant_in_curly_quotes():
+    with pytest.raises(OR.VariantError) as e:
+        OR.participant_view(_ic([_ROW]), "ghost")
+    assert "“ghost”" in e.value.message
+    with pytest.raises(OR.VariantError) as e:
+        OR.participant_view(_ic([_ROW]), "site")
+    assert "“Site”" in e.value.message
+
+
+def _participant_blocks(ic, who):
+    v = OR.participant_view(ic, who)
+    doc = evidence_only_document(
+        collect_evidence(study_report=None, eh_report=None, worksheet=None),
+        title="t",
+        report_id="r1",
+        figure_pngs={},
+        option_ranking=v,
+    )
+    sec = next(s for s in doc.sections if s.section_id == "participant_view")
+    return sec, [b for b in sec.blocks if getattr(b, "md", None)], doc
+
+
+def test_the_participant_section_says_the_npv_or_why_there_is_none_and_the_cash_gap():
+    sec, paras, _doc = _participant_blocks(_ic([_ROW], cash={}), "dso")
+    assert sec.heading == "Participant view: Grid Co"
+    assert paras[1].md == f"NPV (EUR): {num(120.0)}"
+    callout = sec.blocks[-1]
+    assert callout.kind == "not_established" and callout.text == OR.NO_CASH_REASON
+    sec, paras, doc = _participant_blocks(_ic([_ROW, _NONE_ROW]), "ten")
+    assert paras[1].md == "No NPV: no money flows to or from it."
+    assert "participant_view" not in doc.tables
+
+
+def test_refusals_quote_the_declared_name_and_word_the_project_npv_pointer():
+    with pytest.raises(OR.VariantError) as e:
+        OR.participant_view(_ic([_ROW]), "site")
+    assert e.value.message == (
+        "“Site” is the owner of the case. The owner's view is the project NPV: "
+        "use the standard report or the Top N by NPV report."
+    )
+    assert "top_npv" not in e.value.message
+    with pytest.raises(OR.VariantError) as e:
+        OR.participant_view(_ic([_ROW]), "newco", declared_now={"newco": "Newco Ltd"})
+    assert e.value.message.startswith(
+        "The stored investment case was run before “Newco Ltd” was declared. "
+    )
+
+
+def test_an_incremental_row_is_labelled_in_the_rule_and_the_caption():
+    row = {**_ROW, "incremental": True}
+    v = OR.participant_view(_ic([row], cash={"dso": [-5.0, -6.0]}), "dso")
+    assert v.incremental and "NPV is of the change against the counterfactual" in v.rule
+    assert "not the change" in v.rule
+    _sec, _paras, doc = _participant_blocks(
+        _ic([row], cash={"dso": [-5.0, -6.0]}), "dso"
+    )
+    assert (
+        "not the change against the counterfactual"
+        in doc.tables["participant_view"].caption
+    )
+    plain = OR.participant_view(_ic([_ROW], cash={"dso": [-5.0, -6.0]}), "dso")
+    assert not plain.incremental and "counterfactual" not in plain.rule
+
+
+def test_a_name_with_markdown_characters_never_renders_as_markup():
+    from services.reports.docx_writer import tokenize_inline
+
+    ic = _ic(
+        [_ROW],
+        declared=[
+            {
+                "id": "dso",
+                "name": "**Grid** `Co` [x](http://e.com) *y*",
+                "role": "r",
+                "currency": "EUR",
+            }
+        ],
+        cash={"dso": [1.0, 2.0]},
+    )
+    sec, paras, doc = _participant_blocks(ic, "dso")
+    assert {k for k, _t, _u in tokenize_inline(paras[0].md)} == {"text"}
+    assert "Grid" in paras[0].md
+    assert sec.heading == "Participant view: **Grid** `Co` [x](http://e.com) *y*"
+
+
+def test_an_old_stored_report_without_participants_says_it_predates_the_views():
+    with pytest.raises(OR.VariantError) as e:
+        OR.participant_view({"sections": {}}, "dso")
+    assert "before participant views existed" in e.value.message
+    assert "single owner" not in e.value.message
+    with pytest.raises(OR.VariantError) as e:
+        OR.participant_view(None, "dso")
+    assert "before participant views existed" in e.value.message
+
+
+def test_junk_party_npv_rows_are_skipped_like_participants_offered_does():
+    ic = _ic(["junk", None, _ROW])
+    assert [p["id"] for p in OR.participants_offered(ic)] == ["dso"]
+    assert OR.participant_view(ic, "dso").npv == 120.0
+    with pytest.raises(OR.VariantError):
+        OR.participant_view(_ic(["junk"]), "dso")

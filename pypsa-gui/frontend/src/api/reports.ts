@@ -178,9 +178,18 @@ export interface GenerateReportOptions {
   /** Business-case 19: a report variant over the newest compared study (`n` only with `top_npv`). */
   variant?: ReportVariant
   n?: number
+  /** Business-case 19b: the declared participant id, with `per_participant` only. */
+  participant?: string
 }
 
-export type ReportVariant = 'top_npv' | 'greatest_irr'
+export type ReportVariant = 'top_npv' | 'greatest_irr' | 'per_participant'
+
+/** A party the stored investment case reports on (`role` is the raw role id). */
+export interface ReportParticipant {
+  id: string
+  name: string
+  role: string
+}
 
 /** `GET /{name}/report-variants` — what Generate report may offer as a variant. */
 export interface ReportVariantsInfo {
@@ -189,6 +198,8 @@ export interface ReportVariantsInfo {
   rankable_irr: number
   stale: boolean
   stale_reasons: string[]
+  /** The other parties of the stored investment case; empty with one owner or no case. */
+  participants?: ReportParticipant[]
 }
 
 export async function getReportVariants(projectName: string): Promise<ReportVariantsInfo> {
@@ -667,6 +678,7 @@ export async function generateReport(
   if (opts.variant) {
     body.variant = opts.variant
     if (opts.variant === 'top_npv' && opts.n != null) body.n = opts.n
+    if (opts.variant === 'per_participant' && opts.participant) body.participant = opts.participant
   }
   return _json<GenerateReportResponse>(await _postJson(`${base(projectName)}/generate`, body))
 }

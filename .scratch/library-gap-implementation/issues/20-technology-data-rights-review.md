@@ -3,7 +3,7 @@
 
 # LG-20: Rights review of the technology-data rows the defaults pack ships (LG01-R1)
 
-Status: ready-for-agent
+Status: done (review table written; owner clearance pending)
 Type: research
 Priority: P2
 Group: Shared

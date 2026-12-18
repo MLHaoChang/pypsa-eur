@@ -3,7 +3,7 @@
 
 # LG-01: Reconcile the source-to-consumer register and shipped state
 
-Status: in-review (PR open; set done on merge)
+Status: done (merged as #2862 at d67c5026)
 Type: research-and-implementation
 Priority: P0
 Group: R0

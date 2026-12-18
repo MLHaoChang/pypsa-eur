@@ -267,5 +267,47 @@ describe('GenerateReportDialog — template (WP11)', () => {
       expect(group.textContent).toMatch(/Out of date: the inputs changed after the last option compare/)
       expect(within(group).queryByRole('radio')).toBeNull()
     })
+
+    describe('one report per participant (19b)', () => {
+      const PARTIES = [
+        { id: 'dso', name: 'Grid Co', role: 'network_operator' },
+        { id: 'ten', name: 'Tenant Ltd', role: 'tenant' },
+      ]
+
+      it('is absent without a non-owner participant', async () => {
+        charts.getReportVariants.mockResolvedValue({ ...INFO, participants: [] })
+        renderDialog({ project: 'demo' })
+        const group = await screen.findByTestId('report-variants')
+        expect(within(group).queryByLabelText('One report per participant')).toBeNull()
+      })
+
+      it('preselects the first party, shows name · role words and sends the participant', async () => {
+        charts.getReportVariants.mockResolvedValue({ ...INFO, participants: PARTIES })
+        const user = userEvent.setup()
+        const { onGenerate } = renderDialog({ project: 'demo' })
+        const group = await screen.findByRole('group', { name: 'Report variant' })
+        expect(screen.queryByTestId('report-participant')).toBeNull()
+        await user.click(within(group).getByLabelText('One report per participant'))
+        expect(screen.getByTestId('report-variant-rule').textContent)
+          .toBe("Reports one participant's NPV and yearly cash. Choose who.")
+        const select = screen.getByTestId('report-participant') as HTMLSelectElement
+        expect(select.value).toBe('dso')
+        expect(Array.from(select.options).map(o => o.textContent))
+          .toEqual(['Grid Co · network operator', 'Tenant Ltd · tenant'])
+        await user.selectOptions(select, 'ten')
+        await user.click(screen.getByRole('button', { name: /generate/i }))
+        await waitFor(() => expect(onGenerate).toHaveBeenCalledWith(
+          expect.objectContaining({ variant: 'per_participant', participant: 'ten' })))
+      })
+
+      it('stays offered when the option compare is stale, with the stale note for the rankings only', async () => {
+        charts.getReportVariants.mockResolvedValue({ ...INFO, stale: true, participants: PARTIES })
+        renderDialog({ project: 'demo' })
+        const group = await screen.findByTestId('report-variants')
+        expect(group.textContent).toMatch(/Out of date: the inputs changed/)
+        expect(within(group).getByLabelText('One report per participant')).toBeTruthy()
+        expect(within(group).queryByLabelText('Top 3 by NPV')).toBeNull()
+      })
+    })
   })
 })

@@ -2649,7 +2649,10 @@ TOOLS: list[dict[str, Any]] = [
         "`study_id` (default: the newest study; see list_report_variants); "
         "the report names its rule and its figures equal the compare view; "
         "422 report_variant_invalid / report_variant_too_few_options when it "
-        "cannot be ranked. "
+        "cannot be ranked. 'per_participant' with `participant` (an id from "
+        "list_report_variants) writes one other participant's NPV and yearly "
+        "cash from the stored investment case; the owner is refused (its "
+        "view is the project NPV), as is a case with one owner. "
         "400 no_evidence when "
         "the session has nothing to report on (run a study first). Returns "
         "{status:'running', report_id} — poll get_report_status until "
@@ -2669,9 +2672,10 @@ TOOLS: list[dict[str, Any]] = [
                 "required": ["section_id", "sections"],
                 "additionalProperties": False,
             }},
-            "variant": {"type": "string", "enum": ["top_npv", "greatest_irr"]},
+            "variant": {"type": "string", "enum": ["top_npv", "greatest_irr", "per_participant"]},
             "n": {"type": "integer", "minimum": 1, "maximum": 10},
             "study_id": {"type": "string"},
+            "participant": {"type": "string"},
         },
         [],
     ),
