@@ -789,3 +789,93 @@ def test_an_order_with_zero_content_is_not_judged():
     orders = hf._orders(site, {5: 1.0, 6: 0.0, 9: 0.2})
     assert 6 not in orders and 8 not in orders
     assert {5, 7, 9, 10} <= set(orders)
+
+
+def _c2_by_hand(x1, x2, xl, r, f, currents, plate=None):
+    """C2's four IEEE 18 ratios from first principles (no ``duty``): ``currents`` {h: I_f kA}."""
+    v, i2 = [], []
+    for h, i in currents.items():
+        zb = 1j * (h * xl - x2 / h)
+        i2.append(i * abs(r / (zb + r)))
+        v.append(math.sqrt(3) * i2[-1] * x2 / h)
+    v_rms = math.sqrt(sum(x * x for x in v))
+    v_r2, q_r2 = plate or (v_rms, v_rms**2 / x2)
+    x2_plate = v_r2**2 / q_r2
+    return {
+        "c2_v_rated_kv": v_r2,
+        "c2_q_rated_mvar": q_r2,
+        "c2_v_rms_ratio": v_rms / v_r2,
+        "c2_v_peak_ratio": sum(v) / v_r2,
+        "c2_i_rms_ratio": math.sqrt(sum(x * x for x in i2))
+        * math.sqrt(3)
+        * x2_plate
+        / v_r2,
+        "c2_kvar_ratio": math.sqrt(3) * sum(a * b for a, b in zip(v, i2)) / q_r2,
+    }
+
+
+def test_c2s_nameplate_and_a_corners_ratios_from_first_principles():
+    # GK A ruling on H3, C3: 33 kV, 10 Mvar, h_n 2.82, q_c 2, 50 Hz, 0.01 kA of the 3rd
+    x1 = 108.9
+    x2 = xl = x1 / (2.82**2 - 1)
+    r = 2.0 * 2.82 * xl
+    f = hf.c_type("MV", 33.0, 10.0, 2.82, 2.0, 50.0)
+    assert (f.x_c, f.x_c2, f.x_l, f.r) == pytest.approx((x1, x2, xl, r), rel=1e-12)
+
+    def i_fund(c, ff):  # 1.05 U over |Z_f| at f / f0 = ff, capacitances scaled by c
+        zb = 1j * (ff * xl - x2 / c / ff)
+        return 1.05 * 33.0 / (math.sqrt(3) * abs(-1j * x1 / c / ff + zb * r / (zb + r)))
+
+    nominal = _c2_by_hand(x1, x2, xl, r, 1.0, {1.0: i_fund(1, 1.0), 3.0: 0.01})
+    d = hf.duty(f, {3.0: 0.01})
+    for key, value in nominal.items():
+        assert d[key] == pytest.approx(value, rel=1e-12), key
+    plate = (nominal["c2_v_rated_kv"], nominal["c2_q_rated_mvar"])
+    # C -5 %, f0 +1 %: the bank's X_C1 and X_C2 / 0.95, the 3rd at 3.03, judged on the nominal plate
+    corner = _c2_by_hand(
+        x1 / 0.95, x2 / 0.95, xl, r, 1.01, {1.01: i_fund(0.95, 1.01), 3.03: 0.01}, plate
+    )
+    d = hf.duty(f.at_corner(0.95), {3.03: 0.01}, 1.01, nominal=f, c2_rating=plate)
+    for key, value in corner.items():
+        assert d[key] == pytest.approx(value, rel=1e-12), key
+
+
+def test_c2s_peak_and_current_bite_at_nominal_without_a_corner():
+    # 0.4 kA of the 3rd: C2's own nameplate holds its RMS V at 1, yet I_C2,3 = 3 V_C2,3 / X_C2 lifts
+    # the RMS current over 1.35 and the arithmetic peak over 1.20
+    x1 = 108.9
+    x2 = xl = x1 / (2.82**2 - 1)
+    r = 2.0 * 2.82 * xl
+    i1 = 1.05 * 33.0 / (math.sqrt(3) * x1)
+    hand = _c2_by_hand(x1, x2, xl, r, 1.0, {1.0: i1, 3.0: 0.4})
+    assert hand["c2_v_rms_ratio"] == pytest.approx(1.0)
+    assert hand["c2_i_rms_ratio"] > 1.35 and hand["c2_v_peak_ratio"] > 1.20
+    d = hf.duty(hf.c_type("MV", 33.0, 10.0, 2.82, 2.0, 50.0), {3.0: 0.4})
+    for key, value in hand.items():
+        assert d[key] == pytest.approx(value, rel=1e-12), key
+    assert {"c2_v_peak_ratio", "c2_i_rms_ratio"} <= set(d["over"]) and d[
+        "verdict"
+    ] == "fail"
+
+
+def test_with_tdd_unknown_c2_is_fundamental_only_and_a_specification():
+    import dataclasses
+
+    # no unit spectrum, a 1 % 5th background: the duty still covers the fundamental only
+    site = dataclasses.replace(
+        _site("", bank_mvar=21.0, i_l=60.0), background_pct={5: 1.0}
+    )
+    d = hf.design(site)
+    u = d.rows[d.rows["verdict"] == "unknown"].iloc[0]
+    assert u["kind"] == "c-type" and u["duty_verdict"] == hf.FUNDAMENTAL_ONLY
+    assert hf.C2_SPEC in u["note"]
+    b = d.branches[d.branches["candidate"] == u["candidate"]].iloc[0]
+    # one order only: the peak equals the RMS, and C2's RMS current ratio is the voltage's
+    assert b["v_peak_ratio"] == pytest.approx(b["v_rms_ratio"], rel=1e-12)
+    assert b["c2_v_peak_ratio"] == pytest.approx(b["c2_v_rms_ratio"], rel=1e-12)
+    assert (
+        d.rows.loc[d.rows["kind"] == "single-tuned", "note"]
+        .str.contains("C2 rating")
+        .sum()
+        == 0
+    )

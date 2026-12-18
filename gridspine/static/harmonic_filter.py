@@ -54,8 +54,10 @@ for a C-type).
 I_C2,h = I_h |R / (Z_LC2,h + R)|, so all of the fundamental, and V_C2,h = sqrt(3) I_C2,h X_C2 / h.
 Its nameplate is its own nominal-corner duty: V_R2 = the RMS voltage it carries at nominal,
 Q_R2 = V_R2^2 / X_C2. Every corner judges its four ratios (``C2_KEYS``) against that nameplate
-with ``DUTY_LIMITS``, so the nominal RMS voltage reads 1 by construction, while the peak, the
-kvar and the corners' drift stay real checks.
+with ``DUTY_LIMITS``, so the nominal RMS voltage reads 1 by construction, while the peak, the RMS
+current and the kvar (I_C2,h = h V_C2,h / X_C2 weights them by h) and the corners' drift stay real
+checks. That nameplate is a specification the vendor's C2 must meet, not a verified unit
+(``C2_SPEC`` in the row note). With IEEE 519 unknown, C1's and C2's duty are the fundamental's only.
 
 **Tolerance corners** (``CORNERS``, ``branch_corners``). Each candidate is judged at nominal and
 at the corners of capacitance tolerance (C -5 %, +10 %) and system frequency deviation (f0 -1 %,
@@ -460,6 +462,11 @@ INDICATIVE = (
     "(no harmonic spectrum); the duty covers the fundamental only"
 )
 SMALLEST_CLEARING = "the smallest resonance-clearing set, not a passing design"
+#: A C-type's C2 rating is the screen's specification, not a verified unit (GK A ruling on H3, C1).
+C2_SPEC = (
+    "C2 rating (c2_v_rated_kv, c2_q_rated_mvar) sized by the screen (assumed): the C2 the vendor "
+    "must meet, not a verified C2"
+)
 #: A re-scan |Z| minimum this close to a branch's own tuning is that branch, not a network resonance.
 NOTCH_H = 0.2
 OWN_NOTCH = "filter notch"
@@ -718,6 +725,8 @@ def design(site: Site) -> Design:
             row["note"] += "; " + INDICATIVE
             if not any(r["verdict"] == "unknown" for r in rows):
                 row["note"] += "; " + SMALLEST_CLEARING
+        if any(b.x_c2 is not None for b in branches):
+            row["note"] += "; " + C2_SPEC
         rows.append(row)
         branch_rows += b_rows
         scans += scan_rows
@@ -832,7 +841,8 @@ def _judge(k, branches, idx, vn, z_tr, site, i_h, orders, tdd, tdd_unknown, scan
             )
         # each capacitor's duty: the plant's and the background's current into the set, split by branch
         per_branch = [{} for _ in bc]
-        for h in sorted({*i_h, *bg}):
+        # IEEE 519 unknown: the duty is the fundamental's only (GK A ruling (2)), background left out
+        for h in () if tdd_unknown else sorted({*i_h, *bg}):
             he = h * f
             z_s = grid_impedance([he], vn, site.sk_mva, z_tr)[0]
             for j, i in enumerate(
