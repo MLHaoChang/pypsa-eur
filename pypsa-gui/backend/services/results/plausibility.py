@@ -393,17 +393,24 @@ def _links(n, findings, missing):
                 or not _valid(p0)
                 or not _valid(hi)
                 or not _valid(lo)
-                or (lo > hi).any()
             ):
                 missing.append(
-                    f"{name}, period {period}: missing finite p0, ordered p_min_pu/p_max_pu or nonnegative planning rating."
+                    f"{name}, period {period}: missing finite p0, p_min_pu/p_max_pu or nonnegative planning rating."
+                )
+                continue
+            crossed = lo > hi
+            if crossed.any():
+                first = crossed.idxmax()
+                missing.append(
+                    f"{name}, period {period}: p_min_pu > p_max_pu at {first[-1] if isinstance(first, tuple) else first}."
                 )
                 continue
             upper, lower = hi * rating, lo * rating
             if row.get("committable"):
                 upper, lower = upper.clip(lower=0), lower.clip(upper=0)
             span = pd.concat([upper.abs(), lower.abs()], axis=1).max(axis=1)
-            tolerance = (REL_TOL * span).clip(lower=ABS_POWER_TOL_MW)
+            relative = REL_TOL * span
+            tolerance = relative.clip(lower=ABS_POWER_TOL_MW)
             forward, reverse = p0 - upper, lower - p0
             excess = pd.concat([forward, reverse], axis=1).max(axis=1)
             if (excess > tolerance).any():
@@ -421,10 +428,18 @@ def _links(n, findings, missing):
                         component=str(name),
                         snapshot=str(at[-1] if isinstance(at, tuple) else at),
                         period=period,
+                        bus0_carrier=str(n.buses.carrier.get(row.get("bus0"), "")),
                     ),
                     _fact("p_nom_opt" if extendable else "p_nom", rating, "MW"),
                     _fact(f"{bound} * rating", limit.at[at], "MW"),
                     _fact("p0 beyond the limit", excess.at[at], "MW"),
+                    _fact(
+                        "tolerance (relative)"
+                        if relative.at[at] > ABS_POWER_TOL_MW
+                        else "tolerance (absolute)",
+                        tolerance.at[at],
+                        "MW",
+                    ),
                 ]
                 findings.append(
                     _finding(
@@ -432,7 +447,7 @@ def _links(n, findings, missing):
                         "error",
                         facts,
                         {"absolute_mw": ABS_POWER_TOL_MW, "relative": REL_TOL},
-                        "Link LOPF p0 against p_max_pu * rating forward and p_min_pu * rating in reverse, beyond max(absolute, relative * larger directional limit). p1 (after efficiency) is not limited.",
+                        "Link LOPF p0 against p_max_pu * rating forward and p_min_pu * rating in reverse, beyond max(absolute, relative * larger directional limit), in MW of bus0's carrier. p1 (after efficiency) is not limited.",
                         f"{name} p0 is outside its LOPF {bound} planning limit; a numerical or solver sanity check, not grid-code compliance.",
                     )
                 )

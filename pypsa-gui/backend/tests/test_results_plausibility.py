@@ -132,8 +132,9 @@ def test_a_link_above_its_dynamic_forward_limit_is_a_finding(network):
         "component": "DC",
         "snapshot": str(network.snapshots[1]),
         "period": None,
+        "bus0_carrier": "AC",
     }
-    assert [(x["source"], x["value"]) for x in f["facts"][1:]] == [
+    assert [(x["source"], x["value"]) for x in f["facts"][1:4]] == [
         ("p_nom", 100.0),
         ("p_max_pu * rating", 50.0),
         ("p0 beyond the limit", 10.0),
@@ -149,7 +150,7 @@ def test_a_link_below_its_reverse_limit_is_a_finding(network):
     (f,) = flagged(evaluate(network, capture=None), "branch_overload")
     # -30 vs -20 is 10 % of the 100 MW range; -80 vs -50 is 30 %.
     assert f["facts"][0]["snapshot"] == str(network.snapshots[1])
-    assert [(x["source"], x["value"]) for x in f["facts"]] == [
+    assert [(x["source"], x["value"]) for x in f["facts"][:4]] == [
         ("LOPF p0", -80.0),
         ("p_nom", 100.0),
         ("p_min_pu * rating", -50.0),
@@ -161,7 +162,7 @@ def test_a_link_below_its_reverse_limit_is_a_finding(network):
 def test_reverse_flow_on_a_forward_only_link_is_a_finding(network):
     link(network, [10.0, -5.0])
     (f,) = flagged(evaluate(network, capture=None), "branch_overload")
-    assert [x["value"] for x in f["facts"]] == [-5.0, 100.0, 0.0, 5.0]
+    assert [x["value"] for x in f["facts"][:4]] == [-5.0, 100.0, 0.0, 5.0]
 
 
 def test_a_large_p1_with_an_in_limit_p0_is_not_a_finding(network):
@@ -176,7 +177,7 @@ def test_an_extendable_link_is_screened_against_its_optimised_rating(network):
     link(network, [150.0, 10.0], p_nom=50.0, p_nom_extendable=True)
     network.links.loc["DC", "p_nom_opt"] = 100.0
     (f,) = flagged(evaluate(network, capture=None), "branch_overload")
-    assert [(x["source"], x["value"]) for x in f["facts"]] == [
+    assert [(x["source"], x["value"]) for x in f["facts"][:4]] == [
         ("LOPF p0", 150.0),
         ("p_nom_opt", 100.0),
         ("p_max_pu * rating", 100.0),
@@ -201,7 +202,7 @@ def test_lp_dust_against_a_zero_reverse_bound_is_not_a_finding(network):
     assert not flagged(evaluate(network, capture=None), "branch_overload")
 
 
-@pytest.mark.parametrize("flow,expected", [(0.5e-6, 0), (2e-6, 1)])
+@pytest.mark.parametrize("flow,expected", [(0.5e-6, 0), (1e-6, 0), (2e-6, 1)])
 def test_an_unbuilt_link_is_screened_with_the_absolute_tolerance(
     network, flow, expected
 ):
@@ -248,7 +249,7 @@ def test_a_committable_link_above_its_maximum_is_still_a_finding(network):
 
 @pytest.mark.parametrize(
     "fault",
-    ["negative_rating", "nan_rating", "nan_p0", "nan_max", "nan_min", "crossed"],
+    ["negative_rating", "nan_rating", "nan_p0", "nan_max", "nan_min", "no_column"],
 )
 def test_link_rating_and_flow_faults_are_not_evaluated(network, fault):
     link(network, [150.0, 10.0])
@@ -262,13 +263,82 @@ def test_link_rating_and_flow_faults_are_not_evaluated(network, fault):
         network.links_t.p_max_pu.iloc[1, 0] = float("nan")
     if fault == "nan_min":
         network.links_t.p_min_pu.iloc[1, 0] = float("nan")
-    if fault == "crossed":
-        network.links_t.p_min_pu.iloc[1, 0] = 1.5
+    if fault == "no_column":
+        network.links.loc["DC", "p_nom_extendable"] = True
+        network.links.drop(columns="p_nom_opt", inplace=True)
     got = evaluate(network, capture=None)
     assert not flagged(got, "branch_overload")
     assert not_evaluated(got, "branch_overload") == [
-        "DC, period None: missing finite p0, ordered p_min_pu/p_max_pu or nonnegative planning rating."
+        "DC, period None: missing finite p0, p_min_pu/p_max_pu or nonnegative planning rating."
     ]
+
+
+def test_crossed_link_bounds_name_the_first_snapshot(network):
+    """GK A L3: p_min_pu > p_max_pu is checked per snapshot."""
+    link(network, [150.0, 10.0])
+    network.links_t.p_min_pu = loss(network, DC=[0.0, 1.5])
+    got = evaluate(network, capture=None)
+    assert not flagged(got, "branch_overload")
+    assert not_evaluated(got, "branch_overload") == [
+        f"DC, period None: p_min_pu > p_max_pu at {network.snapshots[1]}."
+    ]
+
+
+def test_one_unevaluated_link_keeps_a_clean_set_from_passing(network):
+    """GK A L2: never "passed" while any branch is not evaluated."""
+    link(network, [10.0, 10.0])
+    network.add("Link", "Bad", bus0="B", bus1="B2", p_nom=10.0)
+    network.links.loc["Bad", "p_nom"] = float("nan")
+    network.links_t.p0["Bad"] = 0.0
+    network.add("Line", "L", bus0="B", bus1="B2", s_nom=100.0, x=0.1)
+    network.lines_t.p0 = loss(network, L=[10.0, 10.0])
+    network.lines_t.p1 = -network.lines_t.p0
+    capture = {"lost_load_t": loss(network, B=[0.0, 0.0])}
+    rule = evaluate(network, capture=capture)["coverage"]["rules"]["branch_overload"]
+    assert rule == {
+        "verdict": "not_evaluated",
+        "not_evaluated": [
+            "Bad, period None: missing finite p0, p_min_pu/p_max_pu or nonnegative planning rating."
+        ],
+    }
+
+
+@pytest.mark.parametrize("flow,expected", [(5.0, 1), (0.5e-6, 0)])
+def test_a_zero_limit_hour_is_screened_with_the_absolute_floor(
+    network, flow, expected
+):
+    """GK A L1, restated: an outage hour (p_max_pu = 0) still bounds p0."""
+    link(network, [flow, 50.0])
+    network.links_t.p_max_pu = loss(network, DC=[0.0, 1.0])
+    found = flagged(evaluate(network, capture=None), "branch_overload")
+    assert len(found) == expected
+    if found:
+        assert [(x["source"], x["value"]) for x in found[0]["facts"][2:]] == [
+            ("p_max_pu * rating", 0.0),
+            ("p0 beyond the limit", 5.0),
+            ("tolerance (absolute)", 1e-6),
+        ]
+
+
+def test_the_relative_tolerance_is_named_when_it_governs(network):
+    from services.results.plausibility import REL_TOL
+
+    link(network, [150.0, 10.0])
+    (f,) = flagged(evaluate(network, capture=None), "branch_overload")
+    assert f["facts"][4]["source"] == "tolerance (relative)"
+    assert f["facts"][4]["value"] == pytest.approx(REL_TOL * 100)
+
+
+def test_a_non_electrical_link_names_its_bus0_carrier(network):
+    """GK A L4: heat/H2/gas Links are screened the same way, in bus0's carrier."""
+    network.add("Bus", "H2", carrier="H2")
+    network.add("Bus", "Gas", carrier="gas")
+    network.add("Link", "Pipe", bus0="H2", bus1="Gas", p_nom=10.0)
+    network.links_t.p0 = loss(network, Pipe=[12.0, 0.0])
+    network.links_t.p1 = -network.links_t.p0
+    (f,) = flagged(evaluate(network, capture=None), "branch_overload")
+    assert (f["facts"][0]["component"], f["facts"][0]["bus0_carrier"]) == ("Pipe", "H2")
+    assert f["facts"][0]["unit"] == "MW"
 
 
 def test_multi_period_links_follow_build_year_lifetime_and_extendability(network):
