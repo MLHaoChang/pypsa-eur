@@ -227,6 +227,7 @@ GUARD_REFUSAL_KINDS = frozenset(
         "run_not_checkable",
         "aggregate_not_checkable",
         "too_many_excluded_snapshots",  # AA-25
+        "plausibility_not_checkable",  # assistant-assurance 30
     }
 )
 
@@ -241,7 +242,15 @@ CHECKED_TOOLS = frozenset(
         "ui_open_panel",
         "update_component",
         "read_import_preview",  # project-io 05 S3
+        # Assistant-assurance 30: result_kind="plausibility" alone (tool_guard);
+        # every other results read stays refused.
+        "get_results",
     }
+)
+# The exact get_results arguments a checked turn admits.
+CHECKED_RESULTS_ARGS = (
+    {"result_kind": "plausibility"},
+    {"result_kind": "plausibility", "source": "lopf"},
 )
 
 
@@ -310,6 +319,9 @@ class Turn:
         self.aggregate_digests = {}
         # read_import_preview: digests of the stored preview bytes, kept the same way.
         self.preview_digests = {}
+        # get_results(result_kind="plausibility"): digests of the screened
+        # result's project, freshness, solve and inputs, kept the same way.
+        self.plausibility_digests = {}
 
     def review_interpretations(self, blocks, provider, model, ctx):
         if self.clarification is not None:
@@ -980,6 +992,29 @@ class Turn:
                 source_digest
             )
             return True
+        if tool_name == "get_results":
+            # Plausibility findings only, with exact arguments; no other
+            # result kind, run, page or source is a checked read.
+            if self.request_scope is not None or args not in CHECKED_RESULTS_ARGS:
+                return False
+            _project, source_digest, gap = records.plausibility_source()
+            if gap is not None:
+                raise HTTPException(
+                    409,
+                    {
+                        "error_kind": "plausibility_not_checkable",
+                        "message": (
+                            "Only the findings of a solve of the current, recorded "
+                            f"inputs can be checked; here {gap}. Run the optimisation "
+                            "again, or ask without checking to see them as unchecked "
+                            "screening."
+                        ),
+                    },
+                )
+            self.plausibility_digests.setdefault(records.digest(args), []).append(
+                source_digest
+            )
+            return True
         if tool_name == "get_run_evidence":
             if self.request_scope is not None or not isinstance(args, dict):
                 return False
@@ -1151,6 +1186,11 @@ class Turn:
             record = records.capture_aggregate(self.owner, args, result, pending.pop(0))
         elif tool_name == "get_component":
             record = records.capture_input(self.owner, args, result)
+        elif tool_name == "get_results":
+            pending = self.plausibility_digests.get(records.digest(args)) or [None]
+            record = records.capture_plausibility(
+                self.owner, args, result, pending.pop(0)
+            )
         elif tool_name == "read_import_preview":
             pending = self.preview_digests.get(records.digest(args)) or [None]
             record = records.capture_import_preview(
@@ -1192,8 +1232,9 @@ class Turn:
             return {"_assurance": metadata}
         # No arbitrary annotations, prose, links or artifact metadata pre-approval.
         scope = record["scope"]
-        if scope.get("kind") == "import_preview":
-            # The rows stay as the handler returned them (the loop keeps the result).
+        if scope.get("kind") in ("import_preview", "plausibility"):
+            # The rows (findings) stay as the handler returned them (the loop
+            # keeps the result); only their numbers with units are certified.
             return {"_assurance": metadata}
         if scope.get("kind") == "static_page":
             rows = {}
@@ -1443,6 +1484,14 @@ class Turn:
                 )
                 notes.add("import_preview")
                 continue
+            if scope.get("kind") == "plausibility":
+                lines.append(
+                    f"Plausibility screening, {_label(fact['metric'])} finding "
+                    f"({_label(fact['entity_id'])}): {value_text} {_label(fact['unit'])} "
+                    "(native screening of the solved result, not certification)."
+                )
+                notes.add("plausibility")
+                continue
             if scope.get("kind") == "aggregate_load":
                 selection = (
                     f"section {_label(scope['entity_id'])}"
@@ -1512,6 +1561,9 @@ class Turn:
                     "import_preview": "\nPreview rows are quoted as the importer read the files. "
                     "Advice about them is interpretation, not a checked value, and nothing "
                     "was accepted or applied.",
+                    "plausibility": "\nNumbers with units in flagged findings are checked. "
+                    "Severities, thresholds, verdicts and coverage are screening, not "
+                    "certification, and are not checked.",
                 }[note]
                 for note in (
                     "static",
@@ -1521,6 +1573,7 @@ class Turn:
                     "run_comparison",
                     "aggregate",
                     "import_preview",
+                    "plausibility",
                 )
                 if note in (notes or {"static"})
             )

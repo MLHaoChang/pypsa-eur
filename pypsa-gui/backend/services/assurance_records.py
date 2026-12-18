@@ -69,6 +69,7 @@ INPUT_ADAPTERS = {
     "run_comparison": "run-compare/1",
     "aggregate_load": "aggregate-load/1",
     "import_preview": "import-preview/1",  # project-io 05 S3
+    "plausibility": "plausibility-findings/1",  # assistant-assurance 30
 }
 # AA-25: a partly converged run's key results: `run-metrics/1` plus AA-13's
 # required warning slot. Only such a run is captured with it; every other run
@@ -1373,6 +1374,30 @@ def evidence(owner, evidence_id):
         except (ValueError, KeyError, TypeError):
             unavailable("evidence_unavailable")
         return record
+    if record["scope"].get("kind") == "plausibility":
+        # As of the recorded result: the facts are re-derived from it, never
+        # from the live network, and only in the project and org it was read in.
+        ctx = PyPSAService.get_active_context()
+        try:
+            raw = record["raw"]
+            if (
+                ctx.project_uuid != record["project_id"]
+                or ctx.org_id != record["org_id"]
+                or digest(raw) != record["source_sha256"]
+                or record["scope"]
+                != {
+                    "kind": "plausibility",
+                    "entity_id": record["project_id"],
+                    "rule_ids": sorted({f["metric"] for f in record["facts"]}),
+                }
+            ):
+                unavailable("evidence_unavailable")
+            facts, gap = plausibility_facts(plausibility_raw(raw))
+            if gap is not None or facts != record["facts"]:
+                unavailable("evidence_unavailable")
+        except (KeyError, ValueError, TypeError, AttributeError):
+            unavailable("evidence_unavailable")
+        return record
     if record["scope"].get("kind") == "run":
         # As of the run's finish: current inputs and newer runs do not touch it.
         try:
@@ -1748,7 +1773,16 @@ def _typed(result, tokens):
 
 
 def _record(
-    owner, project_id, source_kind, kind, scope, facts, source_sha256, coverage, warning
+    owner,
+    project_id,
+    source_kind,
+    kind,
+    scope,
+    facts,
+    source_sha256,
+    coverage,
+    warning,
+    **extra,
 ):
     ctx = PyPSAService.get_active_context()
     record = {
@@ -1770,6 +1804,7 @@ def _record(
             "warnings": [warning],
         },
         "expires_at": time.time() + RETENTION_SECONDS,
+        **extra,
     }
     save(record, record["evidence_id"])
     return record
@@ -1812,6 +1847,177 @@ def capture_run_section(owner, args, result, digest_before):
         digest_before,
         "run_section_values",
         "Section values as recorded when the run finished; current inputs may differ.",
+    )
+
+
+# Assistant-assurance 30: checked native plausibility findings.
+MAX_PLAUSIBILITY_FACTS = 200
+MAX_PLAUSIBILITY_FACT_BYTES = 120 * 1024
+# The recorded result shares the 128 KiB sealed record with its facts.
+MAX_PLAUSIBILITY_RAW_BYTES = 64 * 1024
+PLAUSIBILITY_WARNING = (
+    "Native screening of the solved result as read, not certification; "
+    "current inputs and newer solves may differ."
+)
+
+
+def plausibility_source():
+    """(project id, source digest, gap) of the result a
+    get_results(result_kind="plausibility") read screens: the bound context,
+    its freshness and its solver state, read through the same functions the
+    handler (`routers.results.get_plausibility`) reads, plus the network input
+    stamp. Taken before the handler and again at capture: any change between
+    the two leaves the read unchecked. Results that are stale, or whose solve
+    recorded no inputs (freshness None), have no digest. LC-20c, which moves the
+    handler to `routers.results._results_run()`, must move this read with it."""
+    from routers.results import _state_snapshot
+    from services.workflow_tools import _network_input_fingerprint, solve_freshness
+
+    ctx = PyPSAService._scoped()
+    if ctx is None or not ctx.project_uuid or not ctx.loaded_project:
+        return None, None, "no saved project is active"
+    with network_guard():
+        freshness = solve_freshness(ctx)
+        if freshness["inputs_changed_since_solve"] is not False:
+            return (
+                ctx.project_uuid,
+                None,
+                "the results are out of date"
+                if freshness["inputs_changed_since_solve"]
+                else "no solve recorded the inputs these results came from",
+            )
+        n = ctx.network
+        state = _state_snapshot()
+        identity = {
+            "project_id": ctx.project_uuid,
+            "freshness": freshness,
+            "inputs": _network_input_fingerprint(ctx),
+            "revision": repr(getattr(ctx, "network_revision", None)),
+            # repr keeps NaN and object identity JSON would lose; the digest
+            # only has to compare within one turn.
+            "network": id(n),
+            "solved_at": repr(
+                (getattr(n, "meta", None) or {}).get("assistant_solve_at")
+            ),
+            "solve": repr(
+                {
+                    key: state.get(key)
+                    for key in (
+                        "status",
+                        "condition",
+                        "objective",
+                        "solve_time",
+                        "last_lost_load",
+                        "adequacy_report",
+                    )
+                }
+            ),
+            "pf": state.get("ac_pf_results") is not None,
+            "lopf": state.get("lopf_results") is not None,
+        }
+    return ctx.project_uuid, digest(identity), None
+
+
+def plausibility_raw(result):
+    """The recorded result: the findings and coverage the handler returned, in
+    the handler's own deterministic order (severity, then rule order; claim
+    paths point into the result as shown). Freshness, notes and warnings stay
+    out. ValueError unless every finding names a rule and lists its facts."""
+    findings, coverage = result.get("findings"), result.get("coverage")
+    if not isinstance(findings, list) or not isinstance(coverage, dict):
+        raise ValueError("plausibility result without findings and coverage")
+    for finding in findings:
+        if (
+            not isinstance(finding, dict)
+            or not isinstance(finding.get("rule_id"), str)
+            or not isinstance(finding.get("facts"), list)
+        ):
+            raise ValueError("plausibility finding without a rule and facts")
+    return {"findings": findings, "coverage": coverage}
+
+
+def plausibility_facts(raw):
+    """(facts, gap): one fact per finite number with a unit in a flagged
+    finding's facts, at /findings/i/facts/j/value. The metric is the finding's
+    rule; the entity its component where the fact names one, else the rule.
+    Thresholds, severities, verdicts and coverage are never facts. Over the
+    bounds gives no facts at all, never a subset."""
+    facts = []
+    for i, finding in enumerate(raw["findings"]):
+        rule = finding["rule_id"]
+        if not 1 <= len(rule) <= 64:
+            continue
+        for j, item in enumerate(finding["facts"]):
+            if not isinstance(item, dict):
+                continue
+            value, unit = item.get("value"), item.get("unit")
+            if not (_number(value) and _unit(unit) and unit == unit.strip()):
+                continue
+            component = item.get("component")
+            entity = component if isinstance(component, str) and component else rule
+            facts.append(
+                _fact(entity, rule, value, unit, "findings", i, "facts", j, "value")
+            )
+    if len(facts) > MAX_PLAUSIBILITY_FACTS:
+        return (
+            [],
+            f"the findings hold more than {MAX_PLAUSIBILITY_FACTS} numbers with units",
+        )
+    if (
+        len(json.dumps(facts, ensure_ascii=False).encode())
+        > MAX_PLAUSIBILITY_FACT_BYTES
+    ):
+        return [], "the findings' numbers are too large to check"
+    return facts, None
+
+
+def capture_plausibility(owner, args, result, digest_before):
+    """Evidence for the numbers with units in the flagged findings one
+    get_results(result_kind="plausibility") read returned. The recorded result
+    is kept beside the facts so a lookup re-derives them from it. No record
+    unless the bound result is the one digested before the handler."""
+    ctx = PyPSAService.get_active_context()
+    if digest_before is None or not isinstance(result, dict) or not ctx.project_uuid:
+        return None
+    authorize(owner, ctx.project_uuid)
+    project_id, source_digest, gap = plausibility_source()
+    if (
+        gap is not None
+        or source_digest != digest_before
+        or project_id != ctx.project_uuid
+        or result.get("status") != "ok"
+        or result.get("scope") != "native_screening"
+        or result.get("source") != "lopf"
+    ):
+        return None
+    try:
+        raw = plausibility_raw(result)
+        facts, gap = plausibility_facts(raw)
+        source_sha256 = digest(raw)
+        if gap is None and len(_canonical(raw)) > MAX_PLAUSIBILITY_RAW_BYTES:
+            gap = "the findings are too large to keep"
+    except (ValueError, TypeError):
+        return None
+    if gap is not None:
+        logger.info("plausibility read left unchecked: %s", gap)
+        return None
+    if not facts:
+        return None
+    return _record(
+        owner,
+        project_id,
+        "plausibility",
+        "plausibility",
+        {
+            "kind": "plausibility",
+            "entity_id": project_id,
+            "rule_ids": sorted({f["metric"] for f in facts}),
+        },
+        facts,
+        source_sha256,
+        "plausibility_findings",
+        PLAUSIBILITY_WARNING,
+        raw=raw,
     )
 
 
