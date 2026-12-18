@@ -174,6 +174,15 @@ describe('the Overlap key', () => {
     expect(spanWords([24, 72])).toBe('01-02 to 01-03 (48 h)')
     expect(spanWords([5, 10])).toBe('hours 5 to 10 (5 h)')
   })
+  it('words an unaligned stored window as the table does: hours', async () => {
+    vi.mocked(resultsApi.getMaintenance).mockResolvedValue(payload({
+      windows: [{ component: 'transformer_1', start_h: 100, end_h: 150 }, { component: 'ups_1', start_h: 120, end_h: 200 }],
+      candidates: [{ name: 'transformer_1', why: null }, { name: 'ups_1', why: null }],
+    }) as never)
+    renderIt(); await openIt()
+    expect((await screen.findByTestId('mw-windows')).textContent).toContain('hours 100 to 150')
+    expect(screen.getByTestId('mw-overlap-pair').textContent).toMatch(/: hours 120 to 150 \(30 h\)$/)
+  })
   it('says none in one line when no two elements overlap', async () => {
     vi.mocked(resultsApi.getMaintenance).mockResolvedValue(two([72, 96]) as never)
     renderIt(); await openIt()

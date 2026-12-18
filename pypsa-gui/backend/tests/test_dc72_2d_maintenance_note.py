@@ -174,3 +174,24 @@ def test_chat_fmea_modes_forwards_the_note_through_the_real_dispatch(monkeypatch
     out = chat_tools.get_adequacy_results("fmea_modes")
     assert out["maintenance_note"] == ONE
     assert len(_json.dumps(out)) < 20_000
+
+
+def test_the_fmea_modes_route_passes_the_project_folder(
+    tmp_path, live_rows, monkeypatch
+):
+    """The route reads the active project's windows for its live rows."""
+    import routers.results as R
+    from services.pypsa_service import PyPSAService
+
+    monkeypatch.setattr(PyPSAService, "get_network", staticmethod(lambda: None))
+    monkeypatch.setattr(R, "_state", {})
+    monkeypatch.setattr(R, "_ram_project_dir", lambda: tmp_path)
+    assert "maintenance_note" not in R.get_fmea_modes()
+    _windows(tmp_path, [_w()])
+    assert R.get_fmea_modes()["maintenance_note"] == ONE
+
+
+def test_an_unaligned_window_is_still_counted_in_the_note(tmp_path):
+    """A stored window off the day boundaries (a hand-edited file) counts as one."""
+    _windows(tmp_path, [{"component": "c0", "start_h": 120, "end_h": 150}])
+    assert maintenance_note(tmp_path) == ONE
