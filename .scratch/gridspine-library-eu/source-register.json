@@ -1583,6 +1583,42 @@
         }
       ],
       "production_import_approved": false
+    },
+    {
+      "source_id": "rel-eia861",
+      "title": "EIA-861 annual utility reliability files (SAIDI/SAIFI/CAIDI, IEEE 1366)",
+      "regions": [
+        "US"
+      ],
+      "parameter_ids": [],
+      "rights_status": "public_domain_us_government_work",
+      "usable_scope": "Supply-quality screening reference only (LG-13 map A); never an asset FOR/MTTR",
+      "admission_gaps": "No native consumer reads a service index; edition status not confirmed from the publisher page (503 on 2026-12-18). See .scratch/library-gap-implementation/research/lg13-reliability-sources.md",
+      "prior_source_ids": [],
+      "terms_evidence_ids": [
+        "rel-eia861"
+      ],
+      "evidence": [
+        {
+          "id": "eia861-2025-zip",
+          "url": "https://www.eia.gov/electricity/data/eia861/zip/f8612025.zip",
+          "final_url": "https://www.eia.gov/electricity/data/eia861/zip/f8612025.zip",
+          "status": 200,
+          "content_type": "application/x-zip-compressed",
+          "bytes": 4756816,
+          "sha256": "f59f6c732bf685fe0a1591b32227f5ce572dc0dfd26bb5caaeed128ac4e3a396"
+        },
+        {
+          "id": "eia861-2025-reliability-member",
+          "url": "f8612025.zip!/Reliability_2025.xlsx",
+          "final_url": "f8612025.zip!/Reliability_2025.xlsx",
+          "status": 200,
+          "content_type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+          "bytes": 204957,
+          "sha256": "44384751553f4d6b17723331a8e68b03c166ad2e7a81b97659ae08d79fe91e45"
+        }
+      ],
+      "production_import_approved": false
     }
   ]
 }
