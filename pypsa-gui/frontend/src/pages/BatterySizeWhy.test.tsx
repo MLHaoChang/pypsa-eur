@@ -113,7 +113,7 @@ describe('BatterySizeWhy', () => {
     expect((await screen.findByTestId('bess-why-refused-B')).textContent ?? '')
       .toContain('Not sized. Per-string unavailability (fraction of time): 1 must be below 1.')
     expect(text('bess-why-refused-B')).not.toContain('string_reliability')
-    expect(text('bess-why-notable-C')).toContain('. Stopped. No battery size, the loop was stopped before a result.')
+    expect(text('bess-why-notable-C')).toContain('. Stopped. No battery size: the loop stopped before a result.')
     expect(text('bess-why-notable-C')).not.toContain('aborted')
     expect(text('bess-why-state-D')).toMatch(/\. Running\.$/)
     expect(text('bess-why-state-E')).toMatch(/\. Queued\.$/)
@@ -124,7 +124,7 @@ describe('BatterySizeWhy', () => {
     api.get.mockResolvedValue(null)
     renderIt()
     expect((await screen.findByTestId('bess-why-none')).textContent ?? '')
-      .toContain('No intent comparison in this server session')
+      .toBe('No intent comparison has run since the app last started. Run one to size the battery.')
   })
 
   it('Expert: every stage with its drivers, the binding one marked, and the target basis cited', async () => {
@@ -191,5 +191,11 @@ describe('BatterySizeWhy', () => {
     expect(num(0, 'MW')).toBe('0.0 MW')
     expect(num(12.345, 'MW')).toBe('12.3 MW')
     expect(num(1, 'strings')).toBe('1 string')
+  })
+
+  it('a read error says so in plain words', async () => {
+    api.get.mockRejectedValue(new Error('boom'))
+    renderIt()
+    expect((await screen.findByTestId('bess-why-error')).textContent).toBe('The battery size could not be read. Try again in a moment.')
   })
 })

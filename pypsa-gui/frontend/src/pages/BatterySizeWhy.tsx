@@ -74,11 +74,11 @@ export default function BatterySizeWhy({ name, job, sentSource = null }: { name:
     <div className="space-y-2" data-testid="bess-why">
       <h4 className="text-[12px] font-semibold">Battery size and why</h4>
       {req.isError && <p className="text-[11px] text-danger" role="alert" data-testid="bess-why-error">
-        The battery size could not be read. Reload the page to try again.</p>}
+        The battery size could not be read. Try again in a moment.</p>}
       {otherRun && <p className="text-[11px] text-muted" data-testid="bess-why-other-run">
         The battery size of this run is not read yet.</p>}
       {req.isSuccess && req.data == null && <p className="text-[11px] text-muted" data-testid="bess-why-none">
-        No intent comparison in this server session. Run one to size the battery.</p>}
+        No intent comparison has run since the app last started. Run one to size the battery.</p>}
       {data && <>
         {data.could_not_check.map((s, i) => (
           <p key={`c${i}`} className="text-[11px] text-warn" role="status" data-testid="bess-why-could-not-check">
@@ -98,10 +98,10 @@ export default function BatterySizeWhy({ name, job, sentSource = null }: { name:
 
 /** Why an intent's row holds no table, in the section's own status words. */
 function noTable(outcome: string | null): string {
-  if (outcome === 'aborted') return `${OUTCOME_WORDS.aborted.text}. No battery size, the loop was stopped before a result.`
-  if (outcome === 'failed') return `${OUTCOME_WORDS.failed.text}. No battery size, the loop failed.`
+  if (outcome === 'aborted') return `${OUTCOME_WORDS.aborted.text}. No battery size: the loop stopped before a result.`
+  if (outcome === 'failed') return `${OUTCOME_WORDS.failed.text}. No battery size: the loop failed.`
   const w = outcome ? OUTCOME_WORDS[outcome as Outcome]?.text : undefined
-  return `${w ? `${w}. ` : ''}No battery size, the loop solved no round.`
+  return `${w ? `${w}. ` : ''}No battery size: the loop solved no round.`
 }
 
 function IntentBlock({ row, expert, source }: { row: BessIntentRow; expert: boolean; source: string | null }) {
@@ -152,7 +152,7 @@ function GroupTable({ intent, group, table, expert, metric, source }: {
                 <td className="py-1 pr-2">{q.label}</td>
                 {q.status === 'not_sized' || q.value == null
                   ? <td className="py-1 pr-2 text-muted" colSpan={3} data-testid={`${id}-${k}-not-sized`}>
-                      not sized: {sentence(q.reason ?? 'no driver')}
+                      not sized: {sentence(q.reason ?? 'no stage set a value')}
                       {/* The source the run took stays visible where stage 4 had it but could not size (UX 2 ask 3). */}
                       {k === 'strings' && source && table.stages[3]?.drivers.length > 0 && (
                         <span data-testid={`${id}-strings-source`}> Reliability source: <span
@@ -205,7 +205,7 @@ function Drivers({ id, table, metric }: { id: string; table: BessGroupTable; met
           {table.stages.map(s => (s.drivers.length === 0
             ? <tr key={s.stage} className="border-t border-border" data-testid={`${id}-stage-${s.stage}`}>
                 <td className="py-1 pr-2">{STAGE_WORDS[s.stage]}</td>
-                <td className="py-1 text-muted" colSpan={4}>not sized: {sentence(s.reason ?? 'no driver')}</td></tr>
+                <td className="py-1 text-muted" colSpan={4}>not sized: {sentence(s.reason ?? 'no stage set a value')}</td></tr>
             : s.drivers.map((d, i) => (
               <tr key={`${s.stage}-${d.name}`} className="align-top border-t border-border" data-testid={`${id}-stage-${s.stage}-${d.name}`}>
                 <td className="py-1 pr-2">{i === 0 ? STAGE_WORDS[s.stage] : ''}</td>
@@ -219,7 +219,7 @@ function Drivers({ id, table, metric }: { id: string; table: BessGroupTable; met
       </table>
       {table.stages.filter(s => s.drivers.length > 0 && s.status === 'not_sized').map(s => (
         <p key={s.stage} className="text-[11px] text-muted" data-testid={`${id}-stage-${s.stage}-reason`}>
-          {STAGE_WORDS[s.stage]} not sized: {sentence(s.reason ?? 'no driver')}</p>))}
+          {STAGE_WORDS[s.stage]} not sized: {sentence(s.reason ?? 'no stage set a value')}</p>))}
       {a && (
         <p className="text-[11px] text-muted" data-testid={`${id}-target-basis`}>
           {a.downtime_minutes_per_year.toFixed(1)} downtime minutes per year. Reliability source: {a.reliability_source}.

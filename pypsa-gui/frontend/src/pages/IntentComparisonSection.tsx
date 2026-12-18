@@ -334,7 +334,7 @@ export default function IntentComparisonSection({ name, gridCode: savedCode }: {
           Optional: left blank, that stage reads not sized. No value is assumed.
         </p>
         <div className="grid grid-cols-2 gap-2 md:grid-cols-3">
-          <Field label={REL_LABELS.q} hint="from 0 up to, not including, 1, e.g. 0.002: the share of time one string is out">
+          <Field label={REL_LABELS.q} hint="The share of time one string is out, from 0 to just under 1, e.g. 0.002.">
             <input className={INPUT} inputMode="decimal" value={rel.q} disabled={running}
               onChange={e => { const v = e.target.value; setRel(r => ({ ...r, q: v })) }} data-testid="intent-rel-q" />
           </Field>
@@ -345,7 +345,7 @@ export default function IntentComparisonSection({ name, gridCode: savedCode }: {
           <Field label={REL_LABELS.source} hint="where the two values come from">
             <select className={INPUT} value={rel.source} disabled={running}
               onChange={e => { const v = e.target.value; setRel(r => ({ ...r, source: v })) }} data-testid="intent-rel-source">
-              <option value="">—</option>
+              <option value="">Not set</option>
               {BESS_SOURCES.map(s => <option key={s} value={s}>{s}</option>)}
             </select>
           </Field>

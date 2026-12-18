@@ -108,6 +108,20 @@ try {
     }
     await p.waitForTimeout(600)
     await p.locator('#frame').screenshot({ path: path.join(OUT, `19-pr3-${state}-${mode}-${theme}.png`) })
+    // Legible crops (UX 2): the block itself at 1x in slices at most 800 px tall, light only.
+    if (theme === 'light') {
+      const targets = s.fill ? ['[data-testid=intent-string-rel]'] : ['[data-testid=bess-why]']
+      if (state === 'blank' || s.fill) targets.unshift('[data-testid=intent-blocked], [data-testid=intent-string-rel]')
+      let n = 0
+      for (const sel of [...new Set(targets)]) {
+        const boxes = await p.locator(sel).evaluateAll(els => els.map(e => { const r = e.getBoundingClientRect(); return [r.x, r.y + scrollY, r.width, r.height] }))
+        const top = Math.min(...boxes.map(b => b[1])), bottom = Math.max(...boxes.map(b => b[1] + b[3]))
+        for (let y = top; y < bottom; y += 780) {
+          await p.screenshot({ path: path.join(OUT, `19-pr3-crop-${state}-${mode}-${++n}.png`), fullPage: true, scale: 'css',
+            clip: { x: 16, y, width: 900, height: Math.min(780, bottom - y) } })
+        }
+      }
+    }
     await ctx.close()
   }
   await b.close()
