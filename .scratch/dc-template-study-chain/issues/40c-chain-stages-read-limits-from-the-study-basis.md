@@ -3,7 +3,7 @@
 
 # 40c Chain stages read their limits from the study basis
 
-Status: ready-for-agent (PR1 in progress: ram and planning runners; PR2 waits on the owner's ramp-source answer)
+Status: done (#2877, #2889)
 Review: GK A (adequacy and grid-readiness engine) + GK B (study chain)
 Blocked by: 40, and the stage runners that call `study_chain.record_stage`
 Size: M

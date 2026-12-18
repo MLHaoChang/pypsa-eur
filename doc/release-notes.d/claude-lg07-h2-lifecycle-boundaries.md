@@ -1,0 +1,1 @@
+* Feat(pypsa-gui): Library electrolyser references (AEC/PEM, DEA August 2026) now show their lifecycle boundary beside the comparison: stack versus stack+BOP electricity, LHV/HHV efficiency, stack replacement interval, stack/BOP/compression cost split and the source's own exclusions. Display only; nothing is repriced or applied.

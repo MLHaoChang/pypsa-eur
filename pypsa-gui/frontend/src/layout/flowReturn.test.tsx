@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import { useUIStore } from '../store/uiStore'
 import { FlowReturnButton } from './FlowReturnButton'
-import { openFlowTarget, openFlowTargetInPlace, openSectionInExpert, returnToOrigin, showGridReadiness, withReturnFrom,
+import { openFlowTarget, openFlowTargetInPlace, openSectionInExpert, returnToOrigin, showGridReadiness, showGridReadinessFrom, withReturnFrom,
   openEconomicAssumptions, openProfileStudio } from './flowNavigation'
 
 const prop = { section: 'connection', panel: null, component: 'Link', entity: 'grid_import', field: 'p_nom' } as const
@@ -147,6 +147,15 @@ describe('Grid readiness link return to origin', () => {
     fireEvent.click(screen.getByTestId('flow-return'))
     expect(useUIStore.getState().activeSlidePanel).toBe('results')
     expect(useUIStore.getState().uiMode).toBe('guided')
+  })
+
+  it.each(['guided', 'expert'] as const)('%s: from a card, requests the scroll and Back names that card', mode => {
+    reset({ uiMode: mode, activeSlidePanel: 'hubDesign', activeSection: 'loads' })
+    render(<FlowReturnButton />)
+    act(() => showGridReadinessFrom('Load smoothing'))
+    expect(useUIStore.getState().gridReadinessRequest).toBe(true)
+    expect(screen.getByTestId('flow-return').textContent).toContain('Load smoothing')
+    expect(useUIStore.getState().uiMode).toBe(mode)
   })
 })
 

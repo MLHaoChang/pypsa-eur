@@ -3,7 +3,7 @@
 
 # LG-07: Expand hydrogen technical, O&M and replacement references
 
-Status: ready-for-agent
+Status: in-review (PR open; see Delivery record)
 Type: research-and-implementation
 Priority: P1
 Group: R2
@@ -85,3 +85,26 @@ Regression anchors (locate renamed/equivalent tests during the current-master au
 No assumed industrial recipe, ammonia conversion or control model from electrolyser reference cells. Any new process or finance engine behavior needs its own plan decision.
 
 Follow [spec.md](../spec.md) and [HANDOFF.md](../HANDOFF.md). Keep source, numerical values, semantics, applicability and approval evidence distinct. Record unresolved fields and safe fallbacks; software test success does not establish independent domain calibration. All five acceptance IDs remain planned until executed evidence is attached.
+
+## Comments
+
+### GK B plan GO with conditions (2026-12-18)
+
+- G1 rights: cite owner clearance DEA-FUELS (`clearances.json`, common, 2026-10-21; workbook `https://ens.dk/media/6444/download`, sha256 `07ac3ef1…ffee`), not LG20-CLEAR. Attribution and `.license` follow the existing eu-dea-2026-08 wording. Each value carries sheet, cell, edition and money year.
+- G2 native consumer: no loader read only by tests. Wired as a separate display-only `lifecycle` key of `reference_detail`; the existing comparison stays byte-equal (pinned in tests). Added to allowlist: `reference_catalogue.py`, `smoke/check_bundle.py`. A route, frontend or `reference_apply` change needs a scope amendment.
+- G3 register: run `build_register.py --check` at the PR head; rebuild in the same PR if stale.
+- G4 pins: own `_LIFECYCLE_SHA256`; existing constant and `eu-dea-2026-08.json` byte-equal; a wrong or missing new file refuses only the new loader (tested).
+- G5: no "upper bound" claim. r28 is shown as "stack share of the 2025 investment (EUR2020/kW input); not a replacement quote; DEA publishes no replacement cost (note P)". Replacement cost stays `not_established`.
+- G6: loader, model and refusal live in `europe_reference.py`, separate from the existing ones.
+- G7 tests: literal hand values; refusals name the missing basis; LG-07-03 uses `replacements.schedule` read-only (no edit of `replacements.py`); any "current measured" value is a labelled fixture; one test and one killed mutant per refusal; run regressions plus `test_packaging_requirements`; mutants with survivors in the PR body.
+
+## Delivery record
+
+- Source: DEA renewable-fuels workbook, sheets `80 AEC 100 MW` and `80 PEMEC 100 MW`, columns C..G (2025, 2030, 2035, 2040, 2050), EUR 2020 real. H2A and PNNL stay research-only (no rights record).
+- Shipped (display only): `reference_data/eu-dea-2026-08-h2-lifecycle.json` (+ `.license`), loader and `h2_output_mw_to_input_mw` in `europe_reference.py`, `lifecycle` key in `reference_detail`, bundle list line, README section, extraction recipe `.scratch/gridspine-library-eu/build_dea_h2_lifecycle.py`.
+- Acceptance: LG-07-01..05 executed in `tests/test_library_electrolyser_lifecycle.py`. Passing software tests are not independent domain calibration.
+- Unresolved, safe fallbacks: stack replacement cost (`not_established`; DEA note P); compression and cooling electricity (not stated separately, no parasitic demand derived); variable O&M (source `-`); full-load hours used to turn the stack interval into years are a test fixture, not a source value. No template, pack or finance engine behaviour changed.
+- Register: `build_register.py --check` with the register's own master `3072b4f5` is clean at this head. With master `8c52627a` it is stale on master itself (before this change), so no rebuild here; the live LG-20b rebuild owns that.
+- Pre-existing failure, also on master: `test_packaging_requirements.py::test_openpyxl_parses_uploads_with_defusedxml_in_this_environment`.
+- GK B OK at daa175c6 (non-blocking follow-ups): (1) the extractor now checks each row's label text and the pinned workbook hash, so a re-extraction from a moved sheet fails loudly; the output is byte-equal to the shipped file. (2) The LG-07-03 fixture is named a fixture, not a quote. (3) LG-07-05 now asserts on the shipped JSON (no measured basis anywhere) instead of comparing a literal with itself. (4) The "stack-only total efficiency" guard is structural (the loader exposes only the stack+BOP efficiency cells), not a refusal; accepted. (5) The new source and consumer are to be registered in the next register rebuild (LG-20b).
+- CI on daa175c6 found `tests/test_energy_hub_class_c_authoring.py::test_bundle_check_requires_the_pack_at_the_frozen_root` needs the new data file in its fake frozen root (a one-line test update, added to the allowlist).

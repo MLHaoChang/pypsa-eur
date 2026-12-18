@@ -19,6 +19,8 @@ anthropic>=0.40
 python-magic>=0.4.27
 python-docx>=0.8.11
 pypdf>=4.0
+# L4 live-fetch tariff parser: hostile XLSX XML is parsed only through defusedxml.
+defusedxml>=0.7.1
 
 sqlalchemy>=2.0
 alembic>=1.13

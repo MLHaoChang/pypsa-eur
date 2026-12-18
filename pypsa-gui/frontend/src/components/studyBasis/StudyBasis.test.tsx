@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { StudyBasisCard, StudyBasisTable } from './StudyBasis'
-import { plainSentence, pocText, problemText, sourceText, valueText } from './studyBasisWords'
+import { plainSentence, pocText, problemText, SOURCE_WORDS, sourceText, valueText } from './studyBasisWords'
 import * as nav from '../../layout/flowNavigation'
 import { studyBasisApi, type StudyBasis, type StudyBasisState } from '../../api/studyChain'
 import { useUIStore } from '../../store/uiStore'
@@ -123,6 +123,16 @@ describe('Guided card and Expert table read the same basis', () => {
     expect(screen.getByTestId('study-basis-row-poc_ramp').textContent).toContain('Template default')
     expect(screen.getByTestId('study-basis-row-poc_ramp-assumed')).toBeTruthy()
     expect(screen.getByTestId('study-basis-origin').textContent).toBe('(stored for this project)')
+  })
+  it('a ramp saved in Connection reads Set by you with the note Connection gave it (DC 40c, UX 3)', async () => {
+    const poc_ramp = { value: 7.5, unit: 'MW/min', pass_rule: '<=' as const, source: 'user_choice' as const,
+      note: 'set in Connection limits; no note given' }
+    mount({ basis: { ...BASIS, criteria: { ...BASIS.criteria, poc_ramp } }, default: false, problem: null, overridden: ['poc_ramp'] })
+    const row = await screen.findByTestId('study-basis-row-poc_ramp')
+    expect(row.textContent).toContain(SOURCE_WORDS.user)
+    expect(row.textContent).toContain('7.5')
+    expect(screen.queryByTestId('study-basis-row-poc_ramp-assumed')).toBeNull()
+    expect(screen.getByTestId('study-basis-row-poc_ramp-note').textContent).toBe('Set in Connection limits; no note given')
   })
   it('a criterion the set grid code states reads Grid code and offers no Change (DC-COH-D3)', async () => {
     useUIStore.setState({ readOnly: false } as never)

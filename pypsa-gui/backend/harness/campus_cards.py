@@ -614,7 +614,8 @@ def _limit_state(project, item: str):
     from services.adequacy import grid_limits
 
     folder = project_registry.project_dir(project)
-    own = grid_limits.load_limits(folder).get(item)
+    # The ramp's value is the study basis's (DC40C-RAMP (a)); current_limits reads it there.
+    own = _limit_checked(lambda: grid_limits.current_limits(folder)[0]).get(item)
     base = own or grid_limits._template_default(folder, item) or {}
     return own, {"value": base.get("value"), "source": base.get("source"),
                  "note": (own or {}).get("note", "")}

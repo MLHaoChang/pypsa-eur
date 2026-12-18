@@ -217,6 +217,7 @@ def test_bundle_check_requires_the_pack_at_the_frozen_root(tmp_path):
     refs = root / "services" / "library" / "reference_data"
     refs.mkdir(parents=True)
     (refs / "eu-dea-2026-08.json").write_text("{}")
+    (refs / "eu-dea-2026-08-h2-lifecycle.json").write_text("{}")   # LG-07
     # The shipped common Library items (GS-EU P2d) sit beside `common.py` the same way.
     tariffs = root / "services" / "library" / "common_items" / "tariff"
     tariffs.mkdir(parents=True)

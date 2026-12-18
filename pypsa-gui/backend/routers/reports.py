@@ -537,13 +537,17 @@ def _study_load_sources(project: AuthorizedProject, d: pathlib.Path) -> dict[str
     if getattr(ctx, "loaded_project", None) != project.name or getattr(ctx, "network", None) is None:
         out["dc_load"] = {"message": "Open the project to read its load run."}
         return out
-    from services.adequacy.grid_readiness import connection_ramp
+    from services.adequacy.grid_readiness import RampUnreadable, connection_ramp
     from services.dc_cooling_plant import CoolingPlantUnreadable
     from services.solver import load_smoothing_view as v
 
     row = SimpleNamespace(name=project.name, storage_path=str(d), project_kind=None,
                           org_id=project.org_id, id=project.uuid)
-    ramp = connection_ramp(row)
+    try:
+        ramp = connection_ramp(row)
+    except RampUnreadable as exc:
+        out["dc_load"] = {"message": f"The load run was not checked. {exc}"}
+        return out
     try:
         out["dc_load"] = campus_electrical._quiet_read(
             ctx, lambda n, tz: v.state_view(d, n, ramp, timezone=tz))

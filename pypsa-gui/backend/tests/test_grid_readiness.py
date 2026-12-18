@@ -225,8 +225,11 @@ def test_a_user_built_project_gets_the_generic_placeholders_marked_assumed(tmp_p
     meta["ledger"] = []
     (d / "eh_template.json").write_text(json.dumps(meta))
     rows = _rows(G.grid_readiness(d, n, PROFILE))
-    assert rows["ramp_rate"]["limit"] == pytest.approx(G.GENERIC_RAMP_SHARE_PER_MIN * 40.0)
-    assert "generic placeholder" in rows["ramp_rate"]["source"] and rows["ramp_rate"]["assumed"]
+    # DC40C-RAMP (a): no ledger row reads the study basis's ramp, the PQ profile's, not scaled to the 40 MW
+    assert rows["ramp_rate"]["limit"] == 30.0
+    assert rows["ramp_rate"]["source"] == ("PQ profile “Generic assumed limits (placeholder until a real grid code is "
+                                          "supplied)”: not scaled to this connection")
+    assert rows["ramp_rate"]["assumed"]
     assert rows["oscillation"]["limit"] == G.GENERIC_OSCILLATION_PCT
     assert rows["lole"]["verdict"] == "unknown" and rows["lole"]["limit"] is None
 

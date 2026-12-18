@@ -13,6 +13,8 @@ export const STALE_REASON = 'Out of date: the inputs changed after the last run.
 export const RAMP_UNKNOWN_REASON =
   'Out of date: the connection ramp limit cannot be read, so the last run cannot be checked against it.'
 export const RAMP_LINK = 'Set the connection ramp limit in Connection ›'
+/** Generate's refusal when the ramp limit (the study basis's) cannot be read: its message says why (DC 40c R3). */
+export const RAMP_UNREADABLE_KIND = 'ramp_limit_unreadable'
 export const GENERATE_LABEL = 'Generate the load profile'
 export const RUN_AGAIN_LABEL = 'Run again'
 export const GENERATE_AGAIN_LABEL = 'Generate again'
