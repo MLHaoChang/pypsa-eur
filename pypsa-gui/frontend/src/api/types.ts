@@ -395,6 +395,8 @@ export interface SolverConfig {
 export interface LibraryRef {
   id: string; version: number; hash: string; source: string
   vintage_year?: number | null; provider?: string | null
+  /** LG-03: the semantic record bound to these numbers; keep it on round-trips. */
+  semantics?: { version: number; hash: string } | null
 }
 export interface TariffPeriod {
   name: string; rate: number

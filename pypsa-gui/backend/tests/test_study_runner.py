@@ -1161,3 +1161,43 @@ def test_a_ledger_naming_an_unshipped_pack_is_refused_never_read_on_the_pin(
     assert r.status_code == 500, r.text
     assert r.json()["detail"]["code"] == "study_library_unreadable"
     assert label in r.json()["detail"]["message"]
+
+
+# ── LG-03 PR2 (GK B D3): both callers hand compile the semantics reader ────
+
+def test_create_and_run_bind_with_the_semantics_reader_of_the_base_project(
+        client, api_project, studies_on, fake, project_row, monkeypatch):
+    """The study-create route (routers/studies.py) and the runner
+    (services/study/runner.py) each build `library_semantics_reader` on the
+    base project's directory (so a travelled record verifies) and pass that
+    reader to every `packs.bind_option`; a caller without one would leave a
+    semantics-carrying reserve price refused (`semantics_unverified`)."""
+    from services import project_registry
+    from services.study import compile as C
+    from services.study import packs as P
+
+    readers: list[tuple[object, object]] = []
+    binds: list[object] = []
+    make, bind = C.library_semantics_reader, P.bind_option
+
+    def spy_make(db, org_id, *, project_dir=None, root=None):
+        reader = make(db, org_id, project_dir=project_dir, root=root)
+        readers.append((project_dir, reader))
+        return reader
+
+    def spy_bind(n, compiled, *, resolve_ref, series_semantics=None):
+        binds.append(series_semantics)
+        return bind(n, compiled, resolve_ref=resolve_ref, series_semantics=series_semantics)
+
+    monkeypatch.setattr(C, "library_semantics_reader", spy_make)
+    monkeypatch.setattr(P, "bind_option", spy_bind)
+    sid = _setup(client, api_project, "run-sem")
+    base_dir = project_registry.project_dir(project_row("run-sem"))
+    assert [d for d, _ in readers] == [base_dir] and binds == [readers[0][1]]  # create
+    r = client.post(f"/api/projects/run-sem/studies/{sid}/run",
+                    json={"fidelity": "quick_screen"})
+    assert r.status_code == 202, r.text
+    assert wait_run(client, "run-sem", sid)["status"] == "done"
+    assert [d for d, _ in readers] == [base_dir, base_dir]  # + the run
+    run_reader = readers[1][1]
+    assert len(binds) == 1 + len(OPTIONS) and all(b is run_reader for b in binds[1:])

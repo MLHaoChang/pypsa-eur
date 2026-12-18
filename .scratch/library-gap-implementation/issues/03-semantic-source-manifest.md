@@ -3,7 +3,7 @@
 
 # LG-03: Bind interpretation-critical source semantics without rewriting numerical pins
 
-Status: in-review (PR1 open; PR2 to be decided at hand-off)
+Status: in-review (PR1 #2883 merged at 0e93c693; PR2 open: route/export read-back, writer, GK B follow-ups)
 Type: research-and-implementation
 Priority: P1
 Group: R0
@@ -94,3 +94,24 @@ Follow [spec.md](../spec.md) and [HANDOFF.md](../HANDOFF.md). Keep source, numer
 - Acceptance LG-03-01…05 is executed in `test_library_series_semantics.py`. The tests were written first and were red: the module did not exist.
 - A deleted series leaves its semantics rows orphaned but unreachable: resolve refuses `series_missing` (S1).
 - Open for PR2: the route and export read-back, and a writer (edit card or route) that binds semantics. The frontend `LibraryRef` type does not carry `semantics` yet, so a UI round-trip that rebuilds a ref from its fields would drop it. `library_copy_only` still says a copy-served series' currency cannot be read, even when its bound manifest travelled with it.
+
+## PR2 record (2026-12-18)
+
+- Plan GO from GK B (103) with rulings D1–D4 and conditions T1–T6. Base: master `0e93c693`.
+- Read-back: `series_semantics.bound` gives Library reads the newest record bound to exactly a ref's numbers. If the newest record cannot be read, the read shows null ("unknown") rather than an older record. `GET /api/library/series` and `GET /api/library/series/{name}` carry it; the latter also returns the manifest body.
+- Writer: `POST /api/library/series/{name}/semantics` checks org write access, and the server sets the series binding. Its chat disposition is a `not_via_chat.d` "unbuilt" entry. No route-parity declaration: the check calls one stale while no GUI calls the route.
+- Export: `put_flat_export_series(currency=…)` binds `{currency}/MWh` only when the axis is tz-aware with one regular step; study minting passes the tariff's currency. Otherwise nothing is bound.
+- Compile: `compile.library_semantics_reader` (project copy first) goes through `packs.bind_option` from the runner and the study-create route. A semantics-carrying reserve price is checked against the study currency. A caller without the reader stays `semantics_unverified`.
+- A modified travelled record gives `copy_modified` in `check_pins` and `resolve`, with no Library fallback. `library_copy_only` is dropped only when every config ref to the series carries a travelled record that verifies.
+- Frontend `LibraryRef.semantics` is optional, so UI round-trips keep it. There is still no UI to bind a record, and no chat tool.
+
+
+## Comments
+
+- 2026-12-18, GK B (103), plan GO for PR2. The rulings, as received:
+  - D1: bind nothing when the time zone or step isn't derivable; the currency is the tariff's, never a literal EUR.
+  - D2: no chat tool; a `not_via_chat.d` "unbuilt" entry.
+  - D3, option A: an explicit `series_semantics` kwarg. The reader resolves with `project_dir`, and `packs.py` and `runner.py` join the allowlist, one line each. Test once through the runner's real path and once through the study-create route. Callers without a reader stay fail-closed.
+  - D4: drop `library_copy_only` only when every carrying ref's travelled record verifies.
+  - Conditions T1–T6: writer trust and ACL, display-only read-back, `copy_modified` with no fallback, compile currency check, review and mutants before the OK.
+  - GK B (103) has since rotated; the GO carries to GK B (104) (coordinator v88).

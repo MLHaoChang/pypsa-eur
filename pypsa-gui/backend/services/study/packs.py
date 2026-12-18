@@ -777,16 +777,19 @@ def option_commercial(intake: Mapping[str, Any] | None, ledger: AssumptionsLedge
         raise PackError(exc.code, exc.message) from None
 
 
-def bind_option(n: pypsa.Network, compiled, *, resolve_ref):
+def bind_option(n: pypsa.Network, compiled, *, resolve_ref, series_semantics=None):
     """
     C6: the compiled config bound on an option's in-memory network
     (`compile.bind_on_network`) before its fork is written; `PackError` on a
-    refusal.
+    refusal. `series_semantics`: the LG-03 reader
+    (`compile.library_semantics_reader`); without it a reserve price bound to a
+    semantic record stays refused.
     """
     from services.study import compile as study_compile
 
     try:
-        return study_compile.bind_on_network(n, compiled, resolve_ref=resolve_ref)
+        return study_compile.bind_on_network(n, compiled, resolve_ref=resolve_ref,
+                                             series_semantics=series_semantics)
     except study_compile.CompileError as exc:
         raise PackError(exc.code, exc.message) from None
 

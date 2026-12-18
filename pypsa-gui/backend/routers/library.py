@@ -19,7 +19,7 @@ from uuid import UUID
 import pandas as pd
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from fastapi.concurrency import run_in_threadpool
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy.orm import Session as DBSession
 
 from db.models import Organization, User
@@ -29,6 +29,7 @@ from models.commercial import LibraryItemRef, PriceSeriesRef
 from services import library_acl
 from services.library import items as I
 from services.library import series_io
+from services.library import series_semantics as SS
 from services.library import series_store as S
 from services.library import urdb as U
 from services.upload_guard import read_capped
@@ -120,6 +121,18 @@ class SeriesOut(BaseModel):
     values: list[float]
     timezone: str | None
     meta: dict = Field(default_factory=dict)
+    # LG-03: the semantic record bound to exactly these numbers (the one
+    # `ref.semantics` names), read-only; None = unknown.
+    semantics: dict | None = None
+
+
+class SemanticsIn(BaseModel):
+    """LG-03 writer. The record's series binding is set by the server from the
+    path name, `version` and the stored row, never by the client (GK B T1)."""
+    model_config = ConfigDict(extra="forbid")
+    version: int = Field(ge=1, strict=True)
+    fields: dict
+    descriptive: dict | None = None
 
 
 def _target_org(db: DBSession, user: User, org_id: UUID | None, *, write: bool) -> UUID:
@@ -149,7 +162,8 @@ def _series_from(body: SeriesIn) -> pd.Series:
 @router.get("/series", response_model=list[PriceSeriesRef])
 def list_series(org_id: UUID | None = None, db: DBSession = Depends(get_db),
                 user: User = Depends(require_user)):
-    return S.list_series(db, _target_org(db, user, org_id, write=False))
+    org = _target_org(db, user, org_id, write=False)
+    return [SS.bound(db, org, ref)[0] for ref in S.list_series(db, org)]
 
 
 @router.post("/series", response_model=PriceSeriesRef)
@@ -285,9 +299,33 @@ def get_series(name: str, version: int | None = None, org_id: UUID | None = None
     except S.LibraryRefStale as exc:
         raise HTTPException(409, {"code": "library_ref_stale", "message": str(exc)}) from exc
     tz = str(series.index.tz) if series.index.tz is not None else None
+    ref, manifest = SS.bound(db, org, ref)
     return SeriesOut(ref=ref, timestamps=[t.isoformat() for t in series.index],
                      values=[float(v) for v in series.to_numpy()], timezone=tz,
-                     meta=S.series_meta(db, org, ref))
+                     meta=S.series_meta(db, org, ref),
+                     semantics=None if manifest is None else manifest.model_dump(mode="json"))
+
+
+@router.post("/series/{name}/semantics", response_model=PriceSeriesRef)
+def bind_series_semantics(name: str, body: SemanticsIn, org_id: UUID | None = None,
+                          db: DBSession = Depends(get_db),
+                          user: User = Depends(require_user)):
+    """LG-03: bind a semantic record (currency, unit, product, interval label,
+    revision…) to version `body.version` of series `name` in the org's Library.
+    Idempotent on the record's content; a changed record is the next version.
+    The numeric series and its hash are never rewritten."""
+    org = _target_org(db, user, org_id, write=True)
+    ref = S.ref_for(db, org, name, body.version)
+    if ref is None:
+        raise HTTPException(404, f"No version {body.version} of series \u201c{name}\u201d "
+                                 "in this Library")
+    try:
+        return SS.bind(db, org, ref, body.fields, descriptive=body.descriptive,
+                       created_by=user.id)
+    except SS.SemanticsRefused as exc:
+        raise HTTPException(409, {"code": exc.code, "message": exc.message}) from exc
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
 
 
 # ── items: tariffs, contracts, connection agreements (P2 WP2.4a) ───────────

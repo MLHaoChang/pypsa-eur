@@ -82,7 +82,8 @@ __all__ = [
     "SITE_PARTY", "apply_ledger", "bind_on_network", "commercial_from_form",
     "commercial_from_ledger", "delete_export_series",
     "discard_export_series_of_failed_creation", "export_series_name",
-    "library_series_resolver", "mint_export_series", "parse_export_series_name",
+    "library_semantics_reader", "library_series_resolver", "mint_export_series",
+    "parse_export_series_name",
     "solver_config", "sweep_orphan_export_series", "tariff_to_engine",
     "with_value_flows", "CompiledFinance", "FINANCE_RULES_FROM_DEFAULTS",
     "GUIDED_FINANCE_DEFAULTS", "currency_year_of", "finance_from_ledger", "option_finance",
@@ -603,9 +604,11 @@ def mint_export_series(db, org_id: UUID, *, base_uuid: UUID | str, study_id: str
     if tariff.export.price_per_mwh is not None:
         from services.library.export_series import put_flat_export_series
 
+        # LG-03: the flat price is in the tariff's currency (the one finance uses).
         return put_flat_export_series(db, org_id, name, float(tariff.export.price_per_mwh),
                                       snapshots=snapshots, source=EXPORT_SERIES_SOURCE,
-                                      description=label, created_by=created_by, root=root)
+                                      description=label, currency=tariff.currency,
+                                      created_by=created_by, root=root)
     if tariff.export.series_ref is not None:
         from services.library import series_store
 
@@ -763,13 +766,19 @@ def sweep_orphan_export_series(db, *, root: Path | None = None) -> list[str]:
 
 def bind_on_network(n, compiled: CompiledCommercial, *,
                     resolve_ref: Callable[[object], pd.Series],
-                    project_dir: Path | None = None) -> CompiledCommercial:
+                    project_dir: Path | None = None,
+                    series_semantics: Callable[[object], object] | None = None
+                    ) -> CompiledCommercial:
     """
     C6: apply the compiled commercial block to a study-owned fork's IN-MEMORY
     network the way `PUT /solver_config` does (`binding.bind_commercial`: the
     export series written into `links_t["ic_export_price"]`, the FCA registry),
     BEFORE the runner writes the fork (the binding survives the netCDF round
     trip, WP1). `resolve_ref` resolves the export series in the fork's org.
+    `series_semantics` (LG-03, :func:`library_semantics_reader`): a price ref's
+    verified semantic manifest; a reserve price bound to one is checked against
+    the study's currency (`tariff_meta["currency"]`, the one finance uses).
+    Without it such a price stays refused (`semantics_unverified`).
     A refusal of the binder is a `CompileError` with its code.
     """
     if "export_series_not_minted" in compiled.notes:
@@ -780,8 +789,11 @@ def bind_on_network(n, compiled: CompiledCommercial, *,
     from services.commercial import binding
 
     try:
+        if series_semantics is not None:
+            _refuse_semantic_reserve_prices(compiled, series_semantics)
         bound = binding.bind_commercial(n, compiled.config, project_dir=project_dir,
-                                        resolve_ref=resolve_ref)
+                                        resolve_ref=resolve_ref,
+                                        series_semantics=series_semantics)
     except binding.BindingRefusal as exc:
         raise CompileError(exc.code, str(exc)) from exc
     config = CommercialConfig.model_validate(bound) if bound is not None else compiled.config
@@ -868,6 +880,12 @@ def _whole_years(ledger: AssumptionsLedger, key: str) -> int:
             f"{key} is {v!r}; the case books whole years, so a lifetime must be a "
             "whole number of years")
     return int(round(v))
+
+
+def _study_currency(tariff_meta: Mapping[str, Any]) -> str:
+    """The currency the study's finance is priced in: the tariff's, else EUR.
+    The one rule finance and the LG-03 reserve-price check share."""
+    return str(tariff_meta.get("currency") or "EUR")
 
 
 def currency_year_of(ledger: AssumptionsLedger, tariff_meta: Mapping[str, Any],
@@ -975,7 +993,7 @@ def finance_from_ledger(ledger: AssumptionsLedger, *, model_year: int,
     if "battery" in owned:
         degradation["battery"] = 0.0
     inputs = FinanceInputs(
-        currency=str(tariff_meta.get("currency") or "EUR"), currency_year=currency_year,
+        currency=_study_currency(tariff_meta), currency_year=currency_year,
         price_basis="real", financial_close=date(close_year, 1, 1), capex_phasing=[1.0],
         cod_by_asset={a: date(cod_year, 1, 1) for a in owned if a not in later},
         contingency_share=_row_or_default(ledger, "contingency_share", notes),
@@ -1109,6 +1127,42 @@ def solver_config(ledger: AssumptionsLedger | None, compiled: CompiledCommercial
         fields["default_lifetime"] = float(life)
     fields.update(overrides)
     return SolverConfig(**fields)
+
+
+def _refuse_semantic_reserve_prices(compiled: CompiledCommercial,
+                                    series_semantics: Callable[[object], object]) -> None:
+    """LG-03: each reserve price bound to a semantic manifest must price money
+    in the study's currency as reserve capacity (`monetary_refusal`). Only
+    semantics-carrying refs are checked; a legacy ref is left as it was."""
+    from services.library import series_semantics as SS
+
+    currency = _study_currency(compiled.tariff_meta)
+    for p in compiled.config.reserve_products:
+        if p.capacity_price is None or p.capacity_price.semantics is None:
+            continue
+        refusal = SS.monetary_refusal(series_semantics(p.capacity_price),
+                                      currency=currency, product="reserve_capacity")
+        if refusal:
+            raise CompileError(refusal[0], f"Reserve product \u201c{p.id}\u201d: {refusal[1]}")
+
+
+def library_semantics_reader(db, org_id: UUID, *, project_dir: Path | None = None,
+                             root: Path | None = None) -> Callable[[object], object]:
+    """
+    LG-03: the `series_semantics` reader :func:`bind_on_network` takes. A price
+    ref's verified semantic manifest in `org_id`, the project's own travelled
+    copy (`project_dir`) first; a refusal is `CompileError` with its code
+    (`copy_modified`, `semantics_missing`, …), never a fallback to the numbers.
+    """
+    from services.library import series_semantics as SS
+
+    def read(ref):
+        try:
+            return SS.resolve(db, org_id, _as_ref(ref), root=root, project_dir=project_dir)
+        except SS.SemanticsRefused as exc:
+            raise CompileError(exc.code, exc.message) from exc
+
+    return read
 
 
 def library_series_resolver(db, org_id: UUID, *, root: Path | None = None

@@ -750,6 +750,8 @@ def _worker(*, study_id, base_row_id, base_dir, user_id, fidelity, record,
             raise packs.PackError(exc.code, exc.message) from None
         compiled = packs.option_commercial(intake, ledger, library, idx, export_series=ref)
         resolve_ref = study_compile.library_series_resolver(db, base_row.org_id)
+        read_semantics = study_compile.library_semantics_reader(
+            db, base_row.org_id, project_dir=project_registry.project_dir(base_row))
         _set(ctx, record, export_series=None if ref is None else ref.model_dump(mode="json"),
              commercial_digest=compiled.digest)
 
@@ -762,7 +764,8 @@ def _worker(*, study_id, base_row_id, base_dir, user_id, fidelity, record,
                                            resolve_upload=resolve_upload)
             # C6: bound on the in-memory network before the fork is written,
             # with the option's value flows (row 28).
-            bound = packs.bind_option(net, compiled, resolve_ref=resolve_ref)
+            bound = packs.bind_option(net, compiled, resolve_ref=resolve_ref,
+                                      series_semantics=read_semantics)
             bound = study_compile.with_value_flows(bound, net)
             bound_by_option[opt.option_id] = bound
             # U2 WP8: the fork carries BOTH engine inputs, the commercial

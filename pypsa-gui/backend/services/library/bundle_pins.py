@@ -37,7 +37,9 @@ A pin whose project copy hashes to it is good whatever the org's Library holds
 notice, code `library_newer_version`, says the org's Library has a later
 version than the pin; it changes nothing (the user re-pins). Another,
 `library_copy_only`, says a series is served by its copy alone, so the
-metadata its Library row holds (the currency) cannot be read.
+metadata its Library row holds (the currency) cannot be read; it is not raised
+when every config ref to the series carries a semantic record whose travelled
+copy verifies (LG-03), since the currency is then read from that record.
 
 Pure service: imports neither routers nor `solver_service` (plan gate rubric).
 """
@@ -131,13 +133,9 @@ def collect_pins(obj: Any) -> list[dict]:
     return [found[k] for k in sorted(found)]
 
 
-def _semantic_carriers(obj: Any) -> dict[tuple, set[tuple]]:
-    """{semantics pin (id, version, hash): the numeric refs (id, version, hash)
-    in `obj` that carry it}. A manifest must describe the ref that names it,
-    not merely some series the project pins."""
-    from services.library import series_semantics as SS
-
-    out: dict[tuple, set[tuple]] = {}
+def _series_refs(obj: Any) -> list[PriceSeriesRef]:
+    """Every valid series ref nested in `obj`, in walk order."""
+    out: list[PriceSeriesRef] = []
 
     def walk(x: Any) -> None:
         if isinstance(x, dict):
@@ -148,10 +146,7 @@ def _semantic_carriers(obj: Any) -> dict[tuple, set[tuple]]:
                 except ValidationError:
                     pass
             if ref is not None:
-                p = SS.pin_of(ref)
-                if p is not None:
-                    out.setdefault((p["id"], p["version"], p["hash"]), set()).add(
-                        (ref.id, ref.version, ref.hash))
+                out.append(ref)
                 return
             for v in x.values():
                 walk(v)
@@ -160,6 +155,34 @@ def _semantic_carriers(obj: Any) -> dict[tuple, set[tuple]]:
                 walk(v)
 
     walk(obj)
+    return out
+
+
+def _semantic_carriers(obj: Any) -> dict[tuple, set[tuple]]:
+    """{semantics pin (id, version, hash): the numeric refs (id, version, hash)
+    in `obj` that carry it}. A manifest must describe the ref that names it,
+    not merely some series the project pins."""
+    from services.library import series_semantics as SS
+
+    out: dict[tuple, set[tuple]] = {}
+    for ref in _series_refs(obj):
+        p = SS.pin_of(ref)
+        if p is not None:
+            out.setdefault((p["id"], p["version"], p["hash"]), set()).add(
+                (ref.id, ref.version, ref.hash))
+    return out
+
+
+def _series_semantics(obj: Any) -> dict[tuple, set[tuple | None]]:
+    """{numeric series (id, version, hash): the semantics pin key of each ref
+    in `obj` to it, None for a ref that carries none}."""
+    from services.library import series_semantics as SS
+
+    out: dict[tuple, set[tuple | None]] = {}
+    for ref in _series_refs(obj):
+        p = SS.pin_of(ref)
+        out.setdefault((ref.id, ref.version, ref.hash), set()).add(
+            None if p is None else (p["id"], p["version"], p["hash"]))
     return out
 
 
@@ -321,6 +344,7 @@ def check_pins(
                                  f"which {SIDECAR_NAME} does not pin"))
     series_pins = {(p["id"], p["version"], p["hash"]) for p in to_check if p["kind"] == SERIES}
     carriers = _semantic_carriers(config)
+    semantics_of = _series_semantics(config)
     for pin in to_check:
         copies = copies_dir if copies_dir is not None else project_dir
         if pin["kind"] == SEMANTICS:
@@ -332,7 +356,9 @@ def check_pins(
         if copies is not None:
             data, modified = PC.read(copies, pin)
             if data is not None:
-                issues += _copy_only(db, org_id, pin)
+                if not _currency_travelled(pin, semantics_of.get(
+                        (pin["id"], pin["version"], pin["hash"])), copies):
+                    issues += _copy_only(db, org_id, pin)
                 continue
             if modified:
                 issues.append(
@@ -386,9 +412,11 @@ def _check_semantics_pin(db: DBSession, org_id: UUID, pin: dict, copies: Path | 
     if copies is not None:
         data, modified = PC.read(copies, pin)
         if modified:
-            issues.append(_issue("copy_modified", pin,
-                                 f"the project's copy of the {label} ({PC.member_name(pin)}) "
-                                 "does not match its pin and is not used"))
+            # No Library fallback (GK B T4): the copy the project carries is not
+            # the pinned record, in this org or another.
+            return [_issue("copy_modified", pin,
+                           f"the project's copy of the {label} ({PC.member_name(pin)}) "
+                           "does not match its pin and is not used")]
     if data is None:
         reasons = {"semantics_missing": "missing", "semantics_changed": "changed",
                    "semantics_unreadable": "payload_unreadable"}
@@ -409,6 +437,31 @@ def _check_semantics_pin(db: DBSession, org_id: UUID, pin: dict, copies: Path | 
                              f"the {label} describes series \u201c{s.id}\u201d v{s.version} with "
                              "content this project does not pin; it is not used"))
     return issues
+
+
+def _currency_travelled(pin: dict, carried: set[tuple | None] | None,
+                        copies: Path) -> bool:
+    """True when EVERY config ref to series `pin` carries a semantic record
+    whose travelled copy verifies (readable, rehashes to its pin, binds exactly
+    this series): its currency is then read from that record, so the
+    copy-only notice does not apply (GK B D4). No carrying ref, or any doubt,
+    keeps the notice."""
+    from services.library import series_semantics as SS
+
+    if not carried or None in carried:
+        return False
+    key = (pin["id"], pin["version"], pin["hash"])
+    for i, v, h in carried:
+        data = PC.read(copies, {"kind": SEMANTICS, "id": i, "version": v, "hash": h})[0]
+        if data is None:
+            return False
+        try:
+            s = SS.parse(data).series
+        except ValueError:
+            return False
+        if (s.id, s.version, s.hash) != key:
+            return False
+    return True
 
 
 def _copy_only(db: DBSession, org_id: UUID, pin: dict) -> list[dict]:

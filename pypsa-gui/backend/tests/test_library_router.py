@@ -262,3 +262,125 @@ def test_a_named_utc_suffix_counts_as_an_offset(client):
     got = client.get("/api/library/series/named").json()
     assert got["timezone"] == "Europe/Berlin"
     assert got["timestamps"][0].startswith("2030-01-01T01:00:00+01:00")
+
+
+# ── LG-03 PR2: semantic records over the routes (GK B T1–T3) ────────────────
+
+def _sem(**kw):
+    out = {"unit": "EUR/MWh", "currency": "EUR", "basis": "nominal",
+           "product": "day_ahead", "node": "DE-LU", "interval_label": "period_start",
+           "resolution": "PT15M", "timezone": "Europe/Berlin",
+           "revision": {"source_id": "EPEX", "edition": "2030-01",
+                        "resource_sha256": "b" * 64, "locator": "row 2"}}
+    out.update(kw)
+    return out
+
+
+def _bind(client, name="px", version=1, **kw):
+    return client.post(f"/api/library/series/{name}/semantics",
+                       json={"version": version, "fields": _sem(**kw)})
+
+
+def test_unbound_series_read_back_unknown_semantics(client):
+    ref = client.post("/api/library/series", json=_body()).json()
+    # a ref without semantics serializes as before (no key: legacy bytes unchanged)
+    assert "semantics" not in ref
+    got = client.get("/api/library/series/px").json()
+    assert got["ref"] == ref and got["semantics"] is None
+    assert client.get("/api/library/series").json() == [ref]
+
+
+def test_bind_then_both_reads_carry_the_newest_record(client):
+    ref = client.post("/api/library/series", json=_body()).json()
+    r1 = _bind(client)
+    assert r1.status_code == 200, r1.text
+    b1 = r1.json()
+    assert {k: b1[k] for k in ("id", "version", "hash")} == {
+        k: ref[k] for k in ("id", "version", "hash")}  # the numbers are not rewritten
+    assert b1["semantics"]["version"] == 1 and len(b1["semantics"]["hash"]) == 64
+    b2 = _bind(client, unit="USD/MWh", currency="USD").json()
+    assert b2["semantics"]["version"] == 2
+    got = client.get("/api/library/series/px").json()
+    assert got["ref"] == b2 and got["semantics"]["currency"] == "USD"
+    assert got["semantics"]["series"] == {k: ref[k] for k in ("id", "version", "hash")}
+    assert client.get("/api/library/series").json() == [b2]
+    # same content again: idempotent, the existing version
+    assert _bind(client).json() == b1
+
+
+def test_descriptive_state_never_changes_the_bound_record(client):
+    client.post("/api/library/series", json=_body())
+    a = client.post("/api/library/series/px/semantics",
+                    json={"version": 1, "fields": _sem(), "descriptive": {"checked": "no"}})
+    b = client.post("/api/library/series/px/semantics",
+                    json={"version": 1, "fields": _sem(), "descriptive": {"checked": "yes"}})
+    assert a.status_code == b.status_code == 200 and a.json() == b.json()
+
+
+@pytest.mark.parametrize("body", [
+    {"version": 1, "fields": {**_sem(), "series": {"id": "px", "version": 1,
+                                                   "hash": "0" * 64}}},
+    {"version": 1, "fields": {**_sem(), "schema_version": 1}},
+    {"version": 1, "fields": {**_sem(), "surprise": 1}},
+    {"version": 1, "fields": _sem(), "series": {"id": "other"}},
+    {"version": 1, "fields": _sem(), "hash": "0" * 64},
+    {"version": "1", "fields": _sem()},
+    {"version": 0, "fields": _sem()},
+    {"version": 1, "fields": _sem(currency="USD")},  # unit says EUR
+    {"version": 1, "fields": _sem(timezone="Mars/Olympus")},
+    {"version": 1, "fields": _sem(), "descriptive": [1]},
+])
+def test_the_client_cannot_set_the_binding_and_bad_records_are_422(client, body):
+    client.post("/api/library/series", json=_body())
+    import json as _json
+
+    r = client.post("/api/library/series/px/semantics",
+                    content=_json.dumps(body), headers={"content-type": "application/json"})
+    assert r.status_code == 422, r.text
+    assert client.get("/api/library/series/px").json()["semantics"] is None
+
+
+def test_an_unknown_series_or_version_is_404(client):
+    assert _bind(client, name="nope").status_code == 404
+    client.post("/api/library/series", json=_body())
+    assert _bind(client, version=2).status_code == 404
+
+
+def test_semantics_writes_are_org_scoped(client, other_org_client, anon_client,
+                                         seeded_identity):
+    client.post("/api/library/series", json=_body("secret"))
+    assert anon_client.post("/api/library/series/secret/semantics",
+                            json={"version": 1, "fields": _sem()}).status_code == 401
+    # Another org's series reads as absent (404), so its existence is not leaked …
+    assert _bind(other_org_client, name="secret").status_code == 404
+    # … and naming our org explicitly is forbidden.
+    org = str(seeded_identity["org_id"])
+    r = other_org_client.post("/api/library/series/secret/semantics",
+                              params={"org_id": org}, json={"version": 1, "fields": _sem()})
+    assert r.status_code == 403
+    # their own same-named, same-content series never shows our record
+    assert _bind(client, name="secret").status_code == 200
+    other_org_client.post("/api/library/series", json=_body("secret"))
+    assert other_org_client.get("/api/library/series/secret").json()["semantics"] is None
+
+
+def test_a_refused_bind_is_409_with_its_code(client, monkeypatch):
+    from services.library import series_semantics as SS
+
+    client.post("/api/library/series", json=_body())
+
+    def refuse(*a, **k):
+        raise SS.SemanticsRefused("series_missing", "Series gone.")
+
+    monkeypatch.setattr(SS, "bind", refuse)
+    r = _bind(client)
+    assert r.status_code == 409
+    assert r.json()["detail"] == {"code": "series_missing", "message": "Series gone."}
+
+
+def test_semantics_post_requires_the_csrf_token(client):
+    client.post("/api/library/series", json=_body())
+    del client.headers["X-CSRF-Token"]
+    r = client.post("/api/library/series/px/semantics",
+                    json={"version": 1, "fields": _sem()})
+    assert r.status_code == 403

@@ -134,6 +134,7 @@ PUT    /api/library/items/{kind}/{name}  none the org library, not a project
 POST   /api/library/meter_data  none the org library, not a project
 POST   /api/library/series  none the org library, not a project
 POST   /api/library/series/upload  none the org library, not a project
+POST   /api/library/series/{name}/semantics  none the org library, not a project
 POST   /api/library_reference/preview  allow declared non-mutating (assistant_route_parity non_mutating_routes): computes and returns, writes nothing
 PUT    /api/local-settings/anthropic-key  none desktop settings
 POST   /api/local-settings/reveal-log  none desktop settings

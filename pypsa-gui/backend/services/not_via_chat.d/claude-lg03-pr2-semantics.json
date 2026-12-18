@@ -1,0 +1,22 @@
+{
+ "entries": [
+  {
+   "id": "library_series_semantics_bind",
+   "title": "Bind a Library series' semantic record",
+   "disposition": "unbuilt",
+   "reason": "Stating a Library series' currency, unit, product and source edition is not in chat or the app yet. The series itself is listed in the Commercial library.",
+   "page": "Commercial library",
+   "panel": null,
+   "keywords": [
+    "semantics",
+    "manifest"
+   ],
+   "routes": [
+    [
+     "POST",
+     "/api/library/series/{name}/semantics"
+    ]
+   ]
+  }
+ ]
+}

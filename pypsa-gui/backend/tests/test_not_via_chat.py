@@ -98,6 +98,7 @@ def test_the_issue_rows_are_declared():
         'dc_load_after_creation': ('unbuilt', None),  # te 04 (not_via_chat.d/)
         'dc_cooling_plant_outputs': ('unbuilt', None),  # DC 13 S2a (not_via_chat.d/)
         'dc_load_inputs_read': ('unbuilt', None),  # DC COH 05a (not_via_chat.d/)
+        'library_series_semantics_bind': ('unbuilt', None),  # LG-03 PR2 (not_via_chat.d/)
         'dc_load_smoothing_views': ('unbuilt', None),  # study-chain 09 (not_via_chat.d/)
         'dc_load_profile_generate': ('unbuilt', None),  # study-chain 06b (not_via_chat.d/)
         'admin_invite_link_revoke': ('out of chat', None),  # accounts-onboarding 02 (not_via_chat.d/)
