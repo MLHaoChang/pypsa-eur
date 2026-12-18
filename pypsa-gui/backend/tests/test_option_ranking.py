@@ -533,3 +533,58 @@ def test_refusals_quote_the_declared_name_and_word_the_project_npv_pointer():
     assert e.value.message.startswith(
         "The stored investment case was run before “Newco Ltd” was declared. "
     )
+
+
+def test_an_incremental_row_is_labelled_in_the_rule_and_the_caption():
+    row = {**_ROW, "incremental": True}
+    v = OR.participant_view(_ic([row], cash={"dso": [-5.0, -6.0]}), "dso")
+    assert v.incremental and "NPV is of the change against the counterfactual" in v.rule
+    assert "not the change" in v.rule
+    _sec, _paras, doc = _participant_blocks(
+        _ic([row], cash={"dso": [-5.0, -6.0]}), "dso"
+    )
+    assert (
+        "not the change against the counterfactual"
+        in doc.tables["participant_view"].caption
+    )
+    plain = OR.participant_view(_ic([_ROW], cash={"dso": [-5.0, -6.0]}), "dso")
+    assert not plain.incremental and "counterfactual" not in plain.rule
+
+
+def test_a_name_with_markdown_characters_never_renders_as_markup():
+    from services.reports.docx_writer import tokenize_inline
+
+    ic = _ic(
+        [_ROW],
+        declared=[
+            {
+                "id": "dso",
+                "name": "**Grid** `Co` [x](http://e.com) *y*",
+                "role": "r",
+                "currency": "EUR",
+            }
+        ],
+        cash={"dso": [1.0, 2.0]},
+    )
+    sec, paras, doc = _participant_blocks(ic, "dso")
+    assert {k for k, _t, _u in tokenize_inline(paras[0].md)} == {"text"}
+    assert "Grid" in paras[0].md
+    assert sec.heading == "Participant view: **Grid** `Co` [x](http://e.com) *y*"
+
+
+def test_an_old_stored_report_without_participants_says_it_predates_the_views():
+    with pytest.raises(OR.VariantError) as e:
+        OR.participant_view({"sections": {}}, "dso")
+    assert "before participant views existed" in e.value.message
+    assert "single owner" not in e.value.message
+    with pytest.raises(OR.VariantError) as e:
+        OR.participant_view(None, "dso")
+    assert "before participant views existed" in e.value.message
+
+
+def test_junk_party_npv_rows_are_skipped_like_participants_offered_does():
+    ic = _ic(["junk", None, _ROW])
+    assert [p["id"] for p in OR.participants_offered(ic)] == ["dso"]
+    assert OR.participant_view(ic, "dso").npv == 120.0
+    with pytest.raises(OR.VariantError):
+        OR.participant_view(_ic(["junk"]), "dso")

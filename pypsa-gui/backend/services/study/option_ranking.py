@@ -284,6 +284,7 @@ class ParticipantView:
     cash: list[float] | None  # the party's own cash per year; None: not established
     cash_note: str | None
     rule: str
+    incremental: bool = False  # the NPV is of the change against the counterfactual
     study_id: None = None
 
     def meta(self) -> dict:
@@ -293,6 +294,16 @@ class ParticipantView:
             "study_id": None,
             "participant": self.participant,
         }
+
+
+_MD_LOOKALIKE = str.maketrans({"*": "∗", "`": "ʼ", "[": "(", "]": ")"})
+
+
+def _md_text(text: str) -> str:
+    """A name inside a report paragraph (the inline markdown subset: `code`, **bold**,
+    *italic*, [link](url)): its markers become look-alikes so it never renders as markup.
+    Headings and captions are plain text and keep the name as declared."""
+    return text.translate(_MD_LOOKALIKE)
 
 
 def role_words(role: str | None) -> str:
@@ -332,7 +343,9 @@ def participants_offered(report: dict | None) -> list[dict]:
     declared = _declared(report)
     out = []
     for row in payload.get("party_npv") or []:
-        pid = str((row or {}).get("participant") or "")
+        if not isinstance(row, dict):
+            continue
+        pid = str(row.get("participant") or "")
         if not pid:
             continue
         key = next((k for k in declared if _same(k, pid)), pid)
@@ -374,6 +387,12 @@ def participant_view(
     from services.results_workbook.party_scenarios import _NO_REASON_WORDS, _REASONS
 
     payload = _ic_payload(report, "participants")
+    if "structure" not in payload:
+        raise VariantError(
+            "report_variant_invalid",
+            "The stored investment case was run before participant views existed. "
+            "Run the investment case again to report on a participant.",
+        )
     if payload.get("structure") != "multi_party":
         raise VariantError(
             "report_variant_invalid",
@@ -391,7 +410,7 @@ def participant_view(
         (
             r
             for r in payload.get("party_npv") or []
-            if _same(r.get("participant"), participant)
+            if isinstance(r, dict) and _same(r.get("participant"), participant)
         ),
         None,
     )
@@ -425,12 +444,18 @@ def participant_view(
     )
     cash, note = _party_cash(payload, pid, len(years))
     currency = str((d or {}).get("currency") or money)
+    incremental = bool(row.get("incremental"))
     rule = (
-        f"One participant: {name}"
-        + (f" ({role})" if role and role != name else "")
+        f"One participant: {_md_text(name)}"
+        + (f" ({_md_text(role)})" if role and role != name else "")
         + ". "
         + str(row.get("basis") or "").strip()
     ).strip()
+    if incremental:
+        rule += (
+            " The NPV is of the change against the counterfactual; the yearly cash is "
+            "the cash with the case, not the change."
+        )
     if currency != money:
         rule += f" Declared currency {currency}; the figures are in {money} and not converted."
     return ParticipantView(
@@ -446,6 +471,7 @@ def participant_view(
         cash=cash,
         cash_note=note,
         rule=rule,
+        incremental=incremental,
     )
 
 

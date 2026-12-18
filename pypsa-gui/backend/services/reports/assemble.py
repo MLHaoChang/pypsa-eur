@@ -488,7 +488,9 @@ def _participant_section(v: Any, extra_tables: dict[str, Table]) -> Section:
     if rows:
         extra_tables[OR.PARTICIPANT_SECTION_ID] = Table(
             table_id=OR.PARTICIPANT_SECTION_ID, columns=["Year", f"Cash ({v.money})"],
-            rows=rows, caption=f"{v.name}: operating cash with the owner, as the participant sees it",
+            rows=rows, caption=(f"{v.name}: operating cash with the owner, as the participant sees it"
+                     + (". Cash with the case, not the change against the counterfactual"
+                        if v.incremental else "")),
             right_columns=[1])
         blocks.append(TableRef(table_id=OR.PARTICIPANT_SECTION_ID))
     else:
