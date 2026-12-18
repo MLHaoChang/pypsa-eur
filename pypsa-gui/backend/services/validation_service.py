@@ -2325,6 +2325,26 @@ def _check_min_renewable_fraction(solver_config) -> list[Issue]:
     )]
 
 
+def _check_firm_power(solver_config) -> list[Issue]:
+    """DC study chain 20: the firm-power rule is one row per investment
+    period on the period's peak; rolling and myopic would build one per LP
+    window, each against its own window's peak."""
+    from services.solver.firm_power import enabled
+
+    if not enabled(solver_config):
+        return []
+    strategy = str(getattr(solver_config, "solve_strategy", "full") or "full")
+    if strategy not in ("rolling", "myopic"):
+        return []
+    return [_err(
+        "firm_power_unsupported_strategy", "", "",
+        f"The firm-power rule is not supported with the '{strategy}' solve "
+        "strategy: each LP window would get its own peak and trip instead of "
+        "one per investment period. Use the full strategy, or unset firm_power_k "
+        "and the availability target.",
+    )]
+
+
 def _check_min_cfe_share(solver_config) -> list[Issue]:
     """DC study chain 24: the carbon-free energy target is one row per
     investment period (rolling and myopic would build one per LP window) and
@@ -2806,6 +2826,7 @@ def validate_for_run(n, solver_config) -> list[Issue]:
     issues += _check_ens_cap_coherence(solver_config)
     issues += _check_import_energy_cap(n, solver_config)
     issues += _check_min_renewable_fraction(solver_config)
+    issues += _check_firm_power(solver_config)
     issues += _check_min_cfe_share(solver_config)
     # Demand-response tier coherence (spec §4.4).
     issues += _check_dsr_coherence(n, solver_config)

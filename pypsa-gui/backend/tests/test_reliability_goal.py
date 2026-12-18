@@ -85,7 +85,9 @@ def test_goal_free_config_drops_only_the_inert_fields():
                                 "reserve_share_pv", "reserve_share_wind",
                                 "scuc", "scuc_contingencies", "scuc_response_min",
                                 "reserve_fast_share", "reserve_fast_response_s", "reserve_fast_duration_min",
-                                "reserve_spinning_response_min", "reserve_spinning_duration_min"}
+                                "reserve_spinning_response_min", "reserve_spinning_duration_min",
+                                "firm_power_k", "firm_power_availability_target",
+                                "firm_power_bess_duration_h", "firm_power_unit_mw"}
     # ...and a config field no solve reads (business case 08a, GK B C1), the
     # load-growth inputs, which reach the LP only through the multipliers they
     # derive into the hashed `load_scalers_by_carrier` (homer-parity 04a), and

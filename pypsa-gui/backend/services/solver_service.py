@@ -134,6 +134,7 @@ from services.solver import lost_production as _lost_production
 from services.solver import dc_curtailment as _dc_curtailment
 from services.solver import cfe_constraint as _cfe
 from services.solver import linked_periods as _linked_periods
+from services.solver import firm_power as _firm_power
 from services.solver import scuc as _scuc
 from services.solver import co2_cap as _co2_cap
 from services.solver import process_uc as _process_uc
@@ -255,6 +256,18 @@ class SolverConfig:
     # One row per period by `cfe_constraint.wrap_lp`. Dropped from fingerprints
     # while off (`reliability_goal.OFF_WHEN_FALSY`).
     min_cfe_share: float | None = None
+    # ── Firm power (DC study chain 20) ────────────────────────────────────
+    # The N-k firm-power rule (`services/solver/firm_power.py`): the on-site
+    # dispatchable fleet plus batteries for `firm_power_bess_duration_h`
+    # covers each period's peak after the k largest units trip. k is
+    # `firm_power_k`, raised to what `firm_power_availability_target` (the
+    # agreed availability metric, a fraction) needs. `firm_power_unit_mw`
+    # overrides a unit's rating by asset name. All off by default and
+    # dropped from fingerprints while off (`reliability_goal.OFF_WHEN_FALSY`).
+    firm_power_k: int | None = None
+    firm_power_availability_target: float | None = None
+    firm_power_bess_duration_h: float | None = None
+    firm_power_unit_mw: dict = field(default_factory=dict)
     # ── Operating reserve (homer-parity 01b) ──────────────────────────────
     # FRACTIONS of load, PV output and wind output held as dispatchable
     # headroom each snapshot (`operating_reserve._wrap_with_operating_reserve`);
@@ -722,6 +735,10 @@ def build_lp_chain(network, config, log_queue):
     # Firm-capacity standard: a per-period planning reserve margin on
     # derated installed capacity. Adds work only when a margin is set.
     extra_fn = _wrap_with_reserve_margin(
+        network, extra_fn, config, log_queue=log_queue)
+    # Firm power (DC study chain 20): the N-k rule, one row per period.
+    # Adds work only when firm_power_k or its availability target is set.
+    extra_fn = _firm_power._wrap_with_firm_power(
         network, extra_fn, config, log_queue=log_queue)
     # Minimum renewable fraction (homer-parity 01a): one energy row per
     # period. Adds work only when a target is set.
@@ -1578,6 +1595,9 @@ def run_simulation(
                     _abort_watcher.disarm()
                     # DC 22: stamp the SCUC solve time; report the runtime.
                     _scuc_rec = _scuc.finish(network)
+                    # DC 20: the built fleet's actual trip and the margin left after it.
+                    if getattr(network, "objective", None) is not None:
+                        _firm_power.finish(network)
                     if _scuc_rec is not None:
                         phase(f"SCUC runtime: {len(_scuc_rec['builds'])} build(s), "
                               f"{_scuc_rec['build_s']:.2f} s building rows, "
