@@ -1084,6 +1084,17 @@ def _with_unrated_supply(on_site: bool) -> pypsa.Network:
     n.add("Link", "grid_import", bus0="grid", bus1="site", p_nom=60.0)
     n.links["eh_role"] = "grid_import"
     n.generators.at["grid_supply", "outage_rate_value"] = float("nan")
+    # A grid-side candidate with no unit rating: refused on site, ignored behind the import.
+    n.add(
+        "Generator",
+        "grid_new",
+        bus="site" if on_site else "grid",
+        carrier="mystery",
+        p_nom_extendable=True,
+        p_nom_max=50.0,
+        capital_cost=1e6,
+    )
+    n.generators.at["grid_new", "outage_rate_value"] = float("nan")
     return n
 
 
@@ -1097,8 +1108,14 @@ def test_a_unit_the_rows_never_count_is_not_held_to_the_target_rules():
         "not_credited"
     ]
     assert rec["periods"]["ALL"]["k"] == 2
-    with pytest.raises(F.FirmPowerRefusal, match="grid_supply: no usable outage rate"):
-        F.facts(_with_unrated_supply(on_site=True), cfg)
+    for gone, refused in (
+        ("grid_supply", "grid_new: an extendable unit needs a unit rating"),
+        ("grid_new", "grid_supply: no usable outage rate"),
+    ):
+        on_site = _with_unrated_supply(on_site=True)
+        on_site.remove("Generator", gone)
+        with pytest.raises(F.FirmPowerRefusal, match=refused):
+            F.facts(on_site, cfg)
 
 
 @pytest.mark.parametrize("bad", [[], "", 0])
