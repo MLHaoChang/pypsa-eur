@@ -151,7 +151,8 @@ export function DayAheadPrices() {
           <p id="da-native-hint" data-testid="da-native-hint">{
             !native ? 'Off: prices are averaged to one per hour.'
               : (!yearError && y < 2025) ? `The market was hourly in ${y}, so this keeps hourly prices.`
-              : 'On: nothing is averaged; hourly prices before 1 Oct 2025 are repeated for each quarter hour.'}</p>
+              : y === 2025 ? 'On: nothing is averaged; hourly prices before 1 Oct 2025 are repeated for each quarter hour.'
+              : 'On: nothing is averaged; prices stay at the 15-minute step the market published.'}</p>
           {yearError && <p id="da-year-hint" className="text-danger">{yearError}</p>}
           {blocked && <p>{blocked}</p>}
         </div>
