@@ -1,0 +1,1 @@
+* Feat(pypsa-gui): Expert's study chain is one card per stage, grouped as the flow reads, with the same status, assumed count, out-of-date reasons, stage sentence and single opener as Guided (DC 37 PR1).
