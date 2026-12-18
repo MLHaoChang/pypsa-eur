@@ -347,3 +347,39 @@ def test_records_pinned_as_before_40c_stay_current(made, monkeypatch):
         # No network probe here, so freshness reads unknown; status is the
         # basis verdict: not out of date.
         assert state["status"] == "done" and not state.get("stale_because"), state
+
+
+def test_the_settings_check_skips_criteria_the_settings_do_not_hold(made):
+    """A judged criterion outside ``SETTINGS_CRITERIA`` (a load criterion)
+    is not compared: the settings give no value for it."""
+    d = made.dirs[0]
+    r = BC.StageRun(str(d), made.names[0], "r1", None, "fp", [], {}, threading.Event())
+    judged = {
+        **study_chain.stage_limits(d, "load"),
+        **study_chain.stage_limits(d, "planning"),
+    }
+    BC._solves_the_basis(r, {}, judged)
+
+
+def test_the_settings_check_refuses_unreadable_settings_by_name(made):
+    d = made.dirs[0]
+    r = BC.StageRun(str(d), made.names[0], "r1", None, "fp", [], {}, threading.Event())
+    judged = study_chain.stage_limits(d, "planning")
+    with pytest.raises(BC.StepRefused) as err:
+        BC._solves_the_basis(r, {"co2_limit_t_per_yr": "a lot"}, judged)
+    assert "co2_limit_t_per_yr" in err.value.reason
+    assert err.value.reason.endswith("so the planning stage cannot check its limits")
+
+
+def test_the_settings_check_refuses_an_unreadable_marker_by_name(made):
+    """The marker file holds bad bytes: refused, naming why."""
+    from services import template_marker as tm
+
+    d = made.dirs[0]
+    judged = study_chain.stage_limits(d, "planning")
+    (d / tm.MARKER_FILE).write_text("{not json")
+    r = BC.StageRun(str(d), made.names[0], "r1", None, "fp", [], {}, threading.Event())
+    with pytest.raises(BC.StepRefused) as err:
+        BC._solves_the_basis(r, {}, judged)
+    assert err.value.reason.endswith(", so the planning stage cannot check its limits")
+    assert err.value.reason != ", so the planning stage cannot check its limits"
