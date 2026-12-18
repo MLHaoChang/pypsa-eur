@@ -28,7 +28,10 @@ def upgrade() -> None:
     with op.batch_alter_table("organizations") as batch:
         batch.add_column(
             sa.Column(
-                "live_fetch_enabled", sa.Boolean(), nullable=False, server_default=sa.false()
+                "live_fetch_enabled",
+                sa.Boolean(),
+                nullable=False,
+                server_default=sa.false(),
             )
         )
     op.create_table(
@@ -78,7 +81,9 @@ def upgrade() -> None:
         sa.Column("detail", sa.String(200), nullable=True),
         sa.PrimaryKeyConstraint("id"),
     )
-    op.create_index("ix_live_fetch_audit_attempt_id", "live_fetch_audit", ["attempt_id"])
+    op.create_index(
+        "ix_live_fetch_audit_attempt_id", "live_fetch_audit", ["attempt_id"]
+    )
     op.create_index("ix_live_fetch_audit_org_id", "live_fetch_audit", ["org_id"])
 
 

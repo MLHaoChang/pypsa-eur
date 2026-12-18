@@ -17,7 +17,7 @@ import re
 import uuid
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 from pathlib import Path
 from urllib.parse import urlsplit, urlunsplit
 
@@ -31,6 +31,7 @@ AUDIT_KEY_FILE_ENV = "PYPSA_GUI_LIVE_FETCH_AUDIT_KEY_FILE"
 AUDIT_KEY_FILE = "live-fetch-audit.key"
 AUDIT_FAILED = "live_fetch_audit_failed"
 _MIN_KEY = 32
+_MAX_PARAMS = 2000
 
 SessionFactory = Callable[[], object]
 
@@ -44,7 +45,7 @@ def _sessions(factory: SessionFactory | None):
 
 
 def _now() -> datetime:
-    return datetime.now(tz=timezone.utc)
+    return datetime.now(tz=UTC)
 
 
 # --- the audit key (B4) ------------------------------------------------------
@@ -62,7 +63,11 @@ def audit_key(env: Mapping[str, str]) -> bytes | None:
     key = env.get(AUDIT_KEY_ENV, "").strip()
     if not key and env.get(AUDIT_KEY_FILE_ENV, "").strip():
         try:
-            key = Path(env[AUDIT_KEY_FILE_ENV].strip()).read_text(encoding="ascii").strip()
+            key = (
+                Path(env[AUDIT_KEY_FILE_ENV].strip())
+                .read_text(encoding="ascii")
+                .strip()
+            )
         except (OSError, UnicodeError):
             return None
     if not key and secret_key._flagged(dict(env)):
@@ -72,9 +77,21 @@ def audit_key(env: Mapping[str, str]) -> bytes | None:
             key = secret_key.load_or_create(app_paths.app_data_dir() / AUDIT_KEY_FILE)
         except secret_key.SecretKeyError:
             return None
-    if len(key) < _MIN_KEY or key == env.get("SECRET_KEY", "").strip():
+    if len(key) < _MIN_KEY or key in _secret_keys(env):
         return None
     return key.encode("utf-8")
+
+
+def _secret_keys(env: Mapping[str, str]) -> set[str]:
+    """SECRET_KEY as the environment and the app settings hold it (B4: must differ)."""
+    keys = {env.get("SECRET_KEY", "").strip()}
+    try:
+        from settings import get_settings
+
+        keys.add(str(get_settings().secret_key).strip())
+    except Exception:  # noqa: BLE001 - settings unreadable: the env value still counts
+        pass
+    return keys - {""}
 
 
 def redact_url(url: str | None, key: bytes) -> str | None:
@@ -90,12 +107,16 @@ def redact_url(url: str | None, key: bytes) -> str | None:
         base = base.partition("#")[0]
         query = query.partition("#")[0]
         if "@" in base:  # never store userinfo, even from a refused URL
-            base = base.split("//", 1)[0] + "//<userinfo>@" + base.rsplit("@", 1)[1]
+            scheme = base.split("//", 1)[0] + "//" if "//" in base else ""
+            base = scheme + "<userinfo>@" + base.rsplit("@", 1)[1]
     else:
         netloc = parts.netloc
         if "@" in netloc:
             netloc = "<userinfo>@" + netloc.rsplit("@", 1)[1]
-        base, query = urlunsplit((parts.scheme, netloc, parts.path, "", "")), parts.query
+        base, query = (
+            urlunsplit((parts.scheme, netloc, parts.path, "", "")),
+            parts.query,
+        )
     if not query:
         return base
     digest = hmac.new(key, query.encode("utf-8"), hashlib.sha256).hexdigest()
@@ -112,10 +133,19 @@ class RedactQueries(logging.Filter):
         super().__init__()
         self._key = key
 
+    def _redact(self, text: str) -> str:
+        return _URL_IN_TEXT.sub(lambda m: redact_url(m.group(0), self._key), text)
+
     def filter(self, record: logging.LogRecord) -> bool:
-        message = record.getMessage()
-        record.msg = _URL_IN_TEXT.sub(lambda m: redact_url(m.group(0), self._key), message)
-        record.args = ()
+        try:
+            message = record.getMessage()
+        except (TypeError, ValueError):
+            message = f"{record.msg} {record.args!r}"
+        record.msg, record.args = self._redact(message), ()
+        if record.exc_info and not record.exc_text:
+            record.exc_text = logging.Formatter().formatException(record.exc_info)
+        if record.exc_text:
+            record.exc_text = self._redact(record.exc_text)
         return True
 
 
@@ -128,10 +158,14 @@ class Switches:
     org_enabled: bool
 
 
-def read_switches(org_id: uuid.UUID | None, sessions: SessionFactory | None = None) -> Switches:
+def read_switches(
+    org_id: uuid.UUID | None, sessions: SessionFactory | None = None
+) -> Switches:
     """The two runtime keys, read fresh from the database (no cache)."""
     with _sessions(sessions)() as db:
-        suspended = db.scalar(select(LiveFetchSettings.suspended).where(LiveFetchSettings.id == 1))
+        suspended = db.scalar(
+            select(LiveFetchSettings.suspended).where(LiveFetchSettings.id == 1)
+        )
         enabled = None
         if org_id is not None:
             enabled = db.scalar(
@@ -140,7 +174,9 @@ def read_switches(org_id: uuid.UUID | None, sessions: SessionFactory | None = No
     return Switches(bool(suspended), bool(enabled))
 
 
-def set_suspended(value: bool, actor: uuid.UUID | None, sessions: SessionFactory | None = None) -> None:
+def set_suspended(
+    value: bool, actor: uuid.UUID | None, sessions: SessionFactory | None = None
+) -> None:
     """The deployment kill switch (super-admin; its route comes with PR4c)."""
     with _sessions(sessions)() as db:
         row = db.get(LiveFetchSettings, 1)
@@ -151,7 +187,9 @@ def set_suspended(value: bool, actor: uuid.UUID | None, sessions: SessionFactory
         db.commit()
 
 
-def set_org_enabled(org_id: uuid.UUID, value: bool, sessions: SessionFactory | None = None) -> None:
+def set_org_enabled(
+    org_id: uuid.UUID, value: bool, sessions: SessionFactory | None = None
+) -> None:
     """The org key (org admin or super-admin; its route comes with PR4c)."""
     with _sessions(sessions)() as db:
         org = db.get(Organization, org_id)
@@ -174,25 +212,42 @@ class Context:
 
 
 def save_org_hosts(
-    ctx: Context, host_ids: Iterable[str], allow: policy.Allowlist, key: bytes,
+    ctx: Context,
+    host_ids: Iterable[str],
+    allow: policy.Allowlist,
+    key: bytes,
     sessions: SessionFactory | None = None,
 ) -> None:
     """Store an org's enabled subset; an id not in the shipped list refuses, audited."""
     ids = sorted(set(host_ids))
     unknown = policy.unknown_host_ids(allow, ids)
     if unknown:
-        refusal = policy.Refused(policy.HOST_NOT_ALLOWED, f"unknown host id at save: {unknown[0][:64]}")
-        record(ctx, "refused", key, reason=refusal.reason, detail=refusal.detail,
-               allowlist_version=allow.version, sessions=sessions)
+        refusal = policy.Refused(
+            policy.HOST_NOT_ALLOWED, f"unknown host id at save: {unknown[0][:64]}"
+        )
+        record(
+            ctx,
+            "refused",
+            key,
+            reason=refusal.reason,
+            detail=refusal.detail,
+            allowlist_version=allow.version,
+            sessions=sessions,
+        )
         raise refusal
     with _sessions(sessions)() as db:
-        db.execute(_sql_delete(LiveFetchOrgHost).where(LiveFetchOrgHost.org_id == ctx.org_id))
+        db.execute(
+            _sql_delete(LiveFetchOrgHost).where(LiveFetchOrgHost.org_id == ctx.org_id)
+        )
         db.add_all(LiveFetchOrgHost(org_id=ctx.org_id, host_id=h) for h in ids)
         db.commit()
 
 
 def load_org_hosts(
-    ctx: Context, allow: policy.Allowlist, key: bytes, sessions: SessionFactory | None = None,
+    ctx: Context,
+    allow: policy.Allowlist,
+    key: bytes,
+    sessions: SessionFactory | None = None,
 ) -> frozenset[str]:
     """The org's enabled ids; a stored id the shipped list no longer has refuses, audited.
 
@@ -200,13 +255,24 @@ def load_org_hosts(
     """
     with _sessions(sessions)() as db:
         ids = db.scalars(
-            select(LiveFetchOrgHost.host_id).where(LiveFetchOrgHost.org_id == ctx.org_id)
+            select(LiveFetchOrgHost.host_id).where(
+                LiveFetchOrgHost.org_id == ctx.org_id
+            )
         ).all()
     unknown = policy.unknown_host_ids(allow, ids)
     if unknown:
-        refusal = policy.Refused(policy.HOST_NOT_ALLOWED, f"stored host id not shipped: {unknown[0][:64]}")
-        record(ctx, "refused", key, reason=refusal.reason, detail=refusal.detail,
-               allowlist_version=allow.version, sessions=sessions)
+        refusal = policy.Refused(
+            policy.HOST_NOT_ALLOWED, f"stored host id not shipped: {unknown[0][:64]}"
+        )
+        record(
+            ctx,
+            "refused",
+            key,
+            reason=refusal.reason,
+            detail=refusal.detail,
+            allowlist_version=allow.version,
+            sessions=sessions,
+        )
         raise refusal
     return frozenset(ids)
 
@@ -224,9 +290,17 @@ DECISIONS = ("attempt", "allowed", "refused", "cut", "aborted")
 
 
 def record(
-    ctx: Context, decision: str, key: bytes, *, attempt_id: uuid.UUID | None = None,
-    url: str | None = None, params: Mapping | None = None, resolved_ips: Iterable[str] | None = None,
-    proxy: str | None = None, sessions: SessionFactory | None = None, **fields,
+    ctx: Context,
+    decision: str,
+    key: bytes,
+    *,
+    attempt_id: uuid.UUID | None = None,
+    url: str | None = None,
+    params: Mapping | None = None,
+    resolved_ips: Iterable[str] | None = None,
+    proxy: str | None = None,
+    sessions: SessionFactory | None = None,
+    **fields,
 ) -> uuid.UUID:
     """Append one audit row in its own committed transaction; return its attempt id.
 
@@ -235,16 +309,10 @@ def record(
     if decision not in DECISIONS:
         raise ValueError(decision)
     attempt_id = attempt_id or uuid.uuid4()
-    row = LiveFetchAudit(
-        id=uuid.uuid4(), attempt_id=attempt_id, created_at=_now(), org_id=ctx.org_id,
-        user_id=ctx.user_id, project_id=ctx.project_id, chat_session_id=ctx.chat_session_id,
-        turn_id=ctx.turn_id, tool_call_id=ctx.tool_call_id, decision=decision,
-        url=redact_url(url, key), proxy=redact_url(proxy, key),
-        params_json=json.dumps(dict(params), sort_keys=True) if params is not None else None,
-        resolved_ips=json.dumps(sorted(resolved_ips)) if resolved_ips is not None else None,
-        egress_mode=fields.pop("egress_mode", "direct"), hop=fields.pop("hop", 0), **fields,
-    )
     try:
+        row = _row(
+            ctx, decision, key, attempt_id, url, params, resolved_ips, proxy, fields
+        )
         with _sessions(sessions)() as db:
             db.add(row)
             db.commit()
@@ -253,11 +321,45 @@ def record(
     return attempt_id
 
 
-def rows_for_attempt(attempt_id: uuid.UUID, sessions: SessionFactory | None = None) -> list[LiveFetchAudit]:
+def _row(
+    ctx, decision, key, attempt_id, url, params, resolved_ips, proxy, fields
+) -> LiveFetchAudit:
+    params_json = (
+        json.dumps(dict(params), sort_keys=True) if params is not None else None
+    )
+    if params_json is not None and len(params_json) > _MAX_PARAMS:
+        params_json = json.dumps({"truncated": True})
+    return LiveFetchAudit(
+        id=uuid.uuid4(),
+        attempt_id=attempt_id,
+        created_at=_now(),
+        org_id=ctx.org_id,
+        user_id=ctx.user_id,
+        project_id=ctx.project_id,
+        chat_session_id=ctx.chat_session_id,
+        turn_id=ctx.turn_id,
+        tool_call_id=ctx.tool_call_id,
+        decision=decision,
+        url=redact_url(url, key),
+        proxy=redact_url(proxy, key),
+        params_json=params_json,
+        resolved_ips=json.dumps(sorted(resolved_ips))
+        if resolved_ips is not None
+        else None,
+        egress_mode=fields.pop("egress_mode", "direct"),
+        hop=fields.pop("hop", 0),
+        **fields,
+    )
+
+
+def rows_for_attempt(
+    attempt_id: uuid.UUID, sessions: SessionFactory | None = None
+) -> list[LiveFetchAudit]:
     """Read-only: the rows of one attempt, oldest first."""
     with _sessions(sessions)() as db:
         rows = db.scalars(
-            select(LiveFetchAudit).where(LiveFetchAudit.attempt_id == attempt_id)
+            select(LiveFetchAudit)
+            .where(LiveFetchAudit.attempt_id == attempt_id)
             .order_by(LiveFetchAudit.created_at)
         ).all()
         db.expunge_all()

@@ -57,7 +57,11 @@ class Refused(Exception):
     """
 
     def __init__(
-        self, reason: str, detail: str = "", key: str | None = None, decision: str = "refused"
+        self,
+        reason: str,
+        detail: str = "",
+        key: str | None = None,
+        decision: str = "refused",
     ):
         super().__init__(f"{reason}: {detail}" if detail else reason)
         self.reason = reason
@@ -76,12 +80,14 @@ class ProcessFacts:
     platform: str
     euid: int | None
     cap_eff: int | None  # None: unreadable (Linux) or not applicable
+    ruid: int | None = None  # RLIMIT_NPROC counts per real uid
 
 
 def process_facts(status_path: str = "/proc/self/status") -> ProcessFacts:
     import os
 
     euid = os.geteuid() if hasattr(os, "geteuid") else None
+    ruid = os.getuid() if hasattr(os, "getuid") else None
     cap: int | None = None
     if sys.platform == "linux":
         try:
@@ -91,14 +97,14 @@ def process_facts(status_path: str = "/proc/self/status") -> ProcessFacts:
                         cap = int(line.split()[1], 16)
         except (OSError, ValueError, IndexError):
             cap = None
-    return ProcessFacts(sys.platform, euid, cap)
+    return ProcessFacts(sys.platform, euid, cap, ruid)
 
 
 def process_refusal(facts: ProcessFacts) -> str | None:
     """The key K1 refuses with for this process, or None (B1)."""
     if facts.platform not in SANDBOX_PLATFORMS:
         return KEY_PLATFORM
-    if facts.euid is None or facts.euid == 0:
+    if facts.euid is None or facts.euid == 0 or facts.ruid == 0:
         return KEY_ROOT
     if facts.platform == "linux":
         if facts.cap_eff is None:
@@ -127,6 +133,23 @@ def switch_refusal(
     if not flag(env, LOCAL_MODE_ENV) and not org_enabled:
         return KEY_ORG
     return None
+
+
+def k1_refusal(
+    env: Mapping[str, str],
+    *,
+    suspended: bool,
+    org_enabled: bool,
+    facts: ProcessFacts,
+    has_audit_key: bool,
+) -> str | None:
+    """K1, the check at the start of every fetch: the three keys, then the
+    process (B1), then the audit key (B4). The first that refuses names itself."""
+    return (
+        switch_refusal(env, suspended=suspended, org_enabled=org_enabled)
+        or process_refusal(facts)
+        or (None if has_audit_key else KEY_AUDIT_KEY)
+    )
 
 
 # --- §3 allowlist ------------------------------------------------------------
@@ -172,15 +195,21 @@ def load_allowlist(path: Path = HOSTS_FILE) -> Allowlist:
     for entry in raw["hosts"]:
         name = entry["host"]
         if canonical_host(name) != name or entry["id"] in hosts:
-            raise ValueError(f"allowlist entry {entry['id']!r} is not canonical or repeats")
+            raise ValueError(
+                f"allowlist entry {entry['id']!r} is not canonical or repeats"
+            )
         prefixes = tuple(entry["prefixes"])
-        if not prefixes or any(not p.startswith("/") or not p.endswith("/") for p in prefixes):
+        if not prefixes or any(
+            not p.startswith("/") or not p.endswith("/") for p in prefixes
+        ):
             raise ValueError(f"allowlist entry {entry['id']!r} has a bad prefix")
         templates = {}
         for tid, t in entry.get("templates", {}).items():
             params = t.get("params", {})
             slots = set(_SLOT.findall(t["path"])) | set(t.get("query", ()))
-            if slots != set(params) or any(p["type"] not in _PARAM_TYPES for p in params.values()):
+            if slots != set(params) or any(
+                p["type"] not in _PARAM_TYPES for p in params.values()
+            ):
                 raise ValueError(f"template {tid!r} params do not match its slots")
             if any(params[s]["type"] == "text" for s in _SLOT.findall(t["path"])):
                 raise ValueError(f"template {tid!r} puts a text param in the path")
@@ -223,7 +252,12 @@ def _param(name: str, spec: Mapping, value) -> str:
             raise Refused(URL_REFUSED, f"param {name} is not an ISO country code")
         return value
     # text: query slots only (load_allowlist), printable, bounded.
-    if not isinstance(value, str) or not value or len(value) > _TEXT_MAX or not value.isprintable():
+    if (
+        not isinstance(value, str)
+        or not value
+        or len(value) > _TEXT_MAX
+        or not value.isprintable()
+    ):
         raise Refused(URL_REFUSED, f"param {name} is not short printable text")
     return value
 
@@ -284,19 +318,6 @@ def canonical_host(host: str) -> str:
         raise Refused(URL_REFUSED, "host fails IDNA encoding") from None
 
 
-def remove_dot_segments(path: str) -> str:
-    """RFC 3986 §5.2.4."""
-    out: list[str] = []
-    for seg in path.split("/")[1:]:
-        if seg == "..":
-            if out:
-                out.pop()
-        elif seg != ".":
-            out.append(seg)
-    tail = "/" if path.endswith(("/.", "/..")) else ""
-    return "/" + "/".join(out) + tail
-
-
 def _under_prefix(path: str, prefixes) -> bool:
     return any(path.startswith(p) or path == p[:-1] for p in prefixes)
 
@@ -335,7 +356,21 @@ def validate_url(url: str, allow: Allowlist, enabled: frozenset[str]) -> ValidUr
     path = parts.path or "/"
     if "\\" in path or _ENCODED_BAD.search(path):
         raise Refused(URL_REFUSED, "path has an encoded separator, dot or percent")
-    if not _under_prefix(remove_dot_segments(unquote(path)), host.prefixes):
+    # Decoded once, the path must already be normal: a `.`/`..` or empty
+    # segment is refused rather than normalised, because a server that merges
+    # slashes before dots would resolve it differently from RFC 3986.
+    decoded = unquote(path)
+    segments = decoded.split("/")[1:]
+    if (
+        any(seg in (".", "..") for seg in segments)
+        or "" in segments[:-1]
+        or not _URL_CHARS.match(decoded)
+        or ";" in decoded
+    ):
+        raise Refused(
+            URL_REFUSED, "path has a dot or empty segment, a control or non-ASCII byte"
+        )
+    if not _under_prefix(decoded, host.prefixes):
         raise Refused(URL_REFUSED, "path is outside the allowed prefixes")
     target = path + (f"?{parts.query}" if parts.query else "")
     return ValidUrl(f"https://{canonical}{target}", host, target)
@@ -344,12 +379,20 @@ def validate_url(url: str, allow: Allowlist, enabled: frozenset[str]) -> ValidUr
 # --- §4 addresses ------------------------------------------------------------
 
 _METADATA = frozenset(
-    ipaddress.ip_address(a) for a in ("169.254.169.254", "fd00:ec2::254", "100.100.100.200")
+    ipaddress.ip_address(a)
+    for a in ("169.254.169.254", "fd00:ec2::254", "100.100.100.200")
 )
 _SHARED = ipaddress.ip_network("100.64.0.0/10")
 _V6_WRAPPERS = tuple(
     ipaddress.ip_network(n)
-    for n in ("::ffff:0:0/96", "::/96", "64:ff9b::/96", "64:ff9b:1::/48", "2002::/16", "2001::/32")
+    for n in (
+        "::ffff:0:0/96",
+        "::/96",
+        "64:ff9b::/96",
+        "64:ff9b:1::/48",
+        "2002::/16",
+        "2001::/32",
+    )
 )
 
 
@@ -365,8 +408,12 @@ def address_allowed(text: str) -> bool:
     if addr.version == 4 and addr in _SHARED:
         return False
     return addr.is_global and not (
-        addr.is_multicast or addr.is_private or addr.is_reserved or addr.is_link_local
-        or addr.is_loopback or addr.is_unspecified
+        addr.is_multicast
+        or addr.is_private
+        or addr.is_reserved
+        or addr.is_link_local
+        or addr.is_loopback
+        or addr.is_unspecified
     )
 
 
@@ -376,4 +423,6 @@ def check_addresses(addresses) -> None:
         raise Refused(ADDRESS_REFUSED, "no address")
     bad = [a for a in addresses if not address_allowed(a)]
     if bad:
-        raise Refused(ADDRESS_REFUSED, f"{len(bad)} of {len(addresses)} answers are not global")
+        raise Refused(
+            ADDRESS_REFUSED, f"{len(bad)} of {len(addresses)} answers are not global"
+        )

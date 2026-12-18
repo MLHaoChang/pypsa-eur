@@ -61,6 +61,12 @@ URL_CASES = [
     ("T-URL-crlf", f"https://{TSO}/files/a.pdf\r\nX: y", policy.URL_REFUSED),
     ("T-URL-port-empty", f"https://{TSO}:/files/a.pdf", policy.URL_REFUSED),
     ("T-URL-empty-host", "https:///files/a.pdf", policy.URL_REFUSED),
+    ("T-URL-slash-dots", f"https://{TSO}/files//../../admin", policy.URL_REFUSED),
+    ("T-URL-empty-segment", f"https://{TSO}/files//a.pdf", policy.URL_REFUSED),
+    ("T-URL-dot-segment", f"https://{TSO}/files/./a.pdf", policy.URL_REFUSED),
+    ("T-URL-nul", f"https://{TSO}/files/a%00.pdf", policy.URL_REFUSED),
+    ("T-URL-semicolon", f"https://{TSO}/files/a;x=1.pdf", policy.URL_REFUSED),
+    ("T-URL-overlong-dot", f"https://{TSO}/files/%C0%AE%C0%AE/admin", policy.URL_REFUSED),
     ("T-URL-idna-fails", f"https://a..{TSO}/files/a.pdf", policy.URL_REFUSED),
 ]
 
@@ -198,13 +204,6 @@ def test_process_facts_reads_cap_eff(tmp_path, monkeypatch):
     assert policy.process_facts(str(tmp_path / "missing")).cap_eff is None
 
 
-@pytest.mark.parametrize("path,expected", [
-    ("/a/b/../c", "/a/c"), ("/a/./b", "/a/b"), ("/../a", "/a"), ("/a/b/..", "/a/"), ("/a/", "/a/"),
-])
-def test_remove_dot_segments(path, expected):
-    assert policy.remove_dot_segments(path) == expected
-
-
 @pytest.mark.parametrize("address", ["93.184.216.34", "2606:2800:220:1:248:1893:25c8:1946", "8.8.8.8"])
 def test_global_addresses_allowed(address):
     assert policy.address_allowed(address)
@@ -240,11 +239,12 @@ def test_b4_dev_or_local_flag_makes_a_per_install_key_apart_from_secret_key(tmp_
 @pytest.mark.parametrize("url,expected", [
     ("https://h.test/a?x=1#f", "https://h.test/a?q="), ("https://h.test/a#f", "https://h.test/a"),
     ("https://u:p@h.test/a", "https://<userinfo>@h.test/a"), ("not a url?x=1", "not a url?q="),
+    ("user:pw@host/path?x=1", "<userinfo>@host/path?q="), ("https:user:pw@host/x?x=1", "<userinfo>@host/x?q="),
     ("http://[bad/a?x", "http://[bad/a?q="),
 ])
 def test_redact_url(url, expected):
     out = ledger.redact_url(url, KEY)
-    assert out.startswith(expected) and "x=1" not in out and "p@" not in out
+    assert out.startswith(expected) and "x=1" not in out and "p@" not in out and "pw" not in out
 
 
 def test_redact_url_is_keyed_and_stable():
@@ -277,6 +277,21 @@ def test_record_refuses_an_unknown_decision_and_reports_a_failed_write():
 
     with pytest.raises(ledger.AuditFailed):
         ledger.record(ctx, "attempt", KEY, sessions=broken)
+    with pytest.raises(ledger.AuditFailed):  # a bad param or field fails closed, typed
+        ledger.record(ctx, "attempt", KEY, params={"x": object()}, sessions=broken)
+    with pytest.raises(ledger.AuditFailed):
+        ledger.record(ctx, "attempt", KEY, no_such_column=1, sessions=broken)
+
+
+def test_b4_audit_key_must_differ_from_the_settings_secret_key(monkeypatch):
+    import settings
+
+    class _S:
+        secret_key = "z" * 40
+
+    monkeypatch.setattr(settings, "get_settings", lambda: _S())
+    assert ledger.audit_key({ledger.AUDIT_KEY_ENV: "z" * 40}) is None
+    assert ledger.audit_key({ledger.AUDIT_KEY_ENV: AUDIT_KEY}) == KEY
 
 
 
@@ -296,6 +311,28 @@ def test_record_refuses_an_unknown_decision_and_reports_a_failed_write():
         "B1-cap-sys-admin", "B1-status-unreadable", "B1-platform"])
 def test_b1_process_refusal(facts, key):
     assert policy.process_refusal(facts) == key
+
+
+def test_b1_real_uid_zero_refused_even_with_another_euid():
+    assert policy.process_refusal(policy.ProcessFacts("linux", 1000, 0, ruid=0)) == policy.KEY_ROOT
+    assert policy.process_refusal(policy.ProcessFacts("linux", 1000, 0, ruid=1000)) is None
+
+
+_PLAIN = policy.ProcessFacts("linux", 1000, 0, 1000)
+_ON = {policy.OPT_IN_ENV: "1"}
+
+
+@pytest.mark.parametrize("env,suspended,org,facts,has_key,expected", [
+    (_ON, False, True, _PLAIN, True, None),
+    ({}, True, False, policy.ProcessFacts("linux", 0, 0), False, policy.KEY_OPT_IN),
+    (_ON, True, True, policy.ProcessFacts("linux", 0, 0), False, policy.KEY_SUSPENDED),
+    (_ON, False, False, _PLAIN, False, policy.KEY_ORG),
+    (_ON, False, True, policy.ProcessFacts("linux", 0, 0), False, policy.KEY_ROOT),
+    (_ON, False, True, _PLAIN, False, policy.KEY_AUDIT_KEY),
+], ids=["K1-all-on", "K1-opt-in-first", "K1-suspended", "K1-org", "K1-root", "K1-audit-key"])
+def test_k1_assembles_switches_process_and_audit_key(env, suspended, org, facts, has_key, expected):
+    assert policy.k1_refusal(env, suspended=suspended, org_enabled=org, facts=facts,
+                             has_audit_key=has_key) == expected
 
 
 # --- ledger against the test database ---------------------------------------------
@@ -346,6 +383,8 @@ def test_b5_each_row_is_committed_by_its_own_call(org):
     assert all("SECRET" not in " ".join(map(str, vars(r).values())) and AUDIT_KEY not in str(vars(r))
                for r in rows)  # T-AUD-05
     assert (rows[0].turn_id, rows[0].tool_call_id, rows[0].egress_mode) == ("turn-1", "call-1", "direct")
+    big = ledger.record(org["ctx"], "refused", KEY, params={"q": "x" * 3000}, sessions=org["sessions"])
+    assert ledger.rows_for_attempt(big, org["sessions"])[0].params_json == '{"truncated": true}'
 
 
 def test_aud_04_log_filter_hashes_queries(caplog):
@@ -354,6 +393,15 @@ def test_aud_04_log_filter_hashes_queries(caplog):
     with caplog.at_level(logging.INFO, logger=log.name):
         log.info("fetched %s then %s", f"https://{REG}/a?sig=SECRET", "https://x.test/b?token=T0KEN#f")
     assert "SECRET" not in caplog.text and "T0KEN" not in caplog.text and caplog.text.count("?q=") == 2
+    caplog.clear()
+    with caplog.at_level(logging.INFO, logger=log.name):
+        signed = f"https://{REG}/a?sig=" + "SECRET"
+        log.info("bad args %s %s", signed)  # mismatched args never raise
+        try:
+            raise ValueError(signed)
+        except ValueError:
+            log.exception("failed")
+    assert "SECRET" not in caplog.text and caplog.text.count("?q=") == 2  # the args and the traceback
 
 
 def test_allow_01_unknown_host_id_refused_at_save(org):
