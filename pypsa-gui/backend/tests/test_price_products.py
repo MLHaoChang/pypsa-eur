@@ -417,17 +417,12 @@ def test_default_path_values_and_meta_are_pinned_by_literal_hashes():
 # ── H4: the production caller (route) ──────────────────────────────────────
 
 
-def test_route_native_flag_defaults_off_and_adds_no_key():
+def test_route_native_flag_defaults_off_and_a_default_response_names_no_resolution():
     from routers import market_prices as R
 
     assert R.DayAheadIn(zone="DE-LU", year=2024).native is False
-    assert set(R.DayAheadOut.model_fields) == {
-        "ref",
-        "zone",
-        "year",
-        "fetched",
-        "source",
-    }
+    out = R.DayAheadOut.model_fields
+    assert out["resolution"].default is None and out["held"].default is False
 
 
 # ── H7: guards the mutant run found unpinned ───────────────────────────────
