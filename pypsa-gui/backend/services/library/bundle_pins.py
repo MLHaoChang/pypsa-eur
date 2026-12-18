@@ -380,7 +380,7 @@ def _check_semantics_pin(db: DBSession, org_id: UUID, pin: dict, copies: Path | 
     carries it (`carried_by`); a sidecar-only pin, one of the series pins."""
     from services.library import series_semantics as SS
 
-    label = f"semantic record v{pin['version']} of series {pin['id']!r}"
+    label = f"semantic record v{pin['version']} of series \u201c{pin['id']}\u201d"
     issues: list[dict] = []
     data = None
     if copies is not None:
@@ -393,7 +393,7 @@ def _check_semantics_pin(db: DBSession, org_id: UUID, pin: dict, copies: Path | 
         reasons = {"semantics_missing": "missing", "semantics_changed": "changed",
                    "semantics_unreadable": "payload_unreadable"}
         try:
-            data = SS._library_bytes(db, org_id, pin, f"of series {pin['id']!r}", root)
+            data = SS._library_bytes(db, org_id, pin, f"of series \u201c{pin['id']}\u201d", root)
         except SS.SemanticsRefused as exc:
             return issues + [_issue(reasons.get(exc.code, "payload_unreadable"), pin,
                                     exc.message)]
@@ -406,7 +406,7 @@ def _check_semantics_pin(db: DBSession, org_id: UUID, pin: dict, copies: Path | 
     ok = carried_by == {bound} if carried_by else bound in series_pins
     if not ok or s.id != pin["id"]:
         issues.append(_issue("semantics_mismatch", pin,
-                             f"the {label} describes series {s.id!r} v{s.version} with "
+                             f"the {label} describes series \u201c{s.id}\u201d v{s.version} with "
                              "content this project does not pin; it is not used"))
     return issues
 

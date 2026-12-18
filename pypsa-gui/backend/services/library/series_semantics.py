@@ -188,16 +188,16 @@ class SemanticManifest(BaseModel):
         head = unit_currency(self.unit)
         if re.fullmatch(r"[A-Z]{3}", self.unit):
             raise ValueError(
-                f"unit {self.unit!r} names a currency but no quantity (e.g. "
+                f"unit \u201c{self.unit}\u201d names a currency but no quantity (e.g. "
                 f"{self.unit}/MWh)"
             )
         if head is not None and self.currency != head:
             raise ValueError(
-                f"unit {self.unit!r} is priced in {head}; currency must be {head}"
+                f"unit \u201c{self.unit}\u201d is priced in {head}; currency must be {head}"
             )
         if head is None and self.currency is not None:
             raise ValueError(
-                f"unit {self.unit!r} is not a money unit; currency must be empty"
+                f"unit \u201c{self.unit}\u201d is not a money unit; currency must be empty"
             )
         if (self.basis == "real") != (self.currency_year is not None):
             raise ValueError(
@@ -437,7 +437,7 @@ def bind(
             db.rollback()
             continue
     raise RuntimeError(
-        f"could not bind semantics for {ref.id!r} after {_PUT_RETRIES} attempts"
+        f"could not bind semantics for \u201c{ref.id}\u201d after {_PUT_RETRIES} attempts"
     )
 
 
