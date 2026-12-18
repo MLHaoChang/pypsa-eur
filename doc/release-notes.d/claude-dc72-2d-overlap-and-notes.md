@@ -1,0 +1,1 @@
+* Feat(pypsa-gui): The maintenance-windows editor shows an "Overlap" key (hours in which two or more elements are out, by pair, recomputed as windows change) and names same-element overlaps before saving. The stored-maintenance-windows note now reaches the failure-modes table, the assistant's COPT screening, front records and the Energy Hub study review.

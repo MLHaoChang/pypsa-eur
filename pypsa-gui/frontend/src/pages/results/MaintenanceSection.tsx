@@ -10,6 +10,7 @@ import { resultsApi, type MaintenancePayload, type MaintenanceWindow } from '../
 import { useUIStore } from '../../store/uiStore'
 import { nk } from '../../utils/queryKeys'
 import { assetLabel, sentenceStart } from './investment/financeModel'
+import { crossOverlap, sameElementOverlaps, type Span } from './maintenanceOverlap'
 
 export const MW_NO_DIAGRAM_WORDS =
   'Maintenance windows need the diagram, and the diagram needs exactly one critical bus. Select the bus on the map and tick “Critical bus” in its properties.'
@@ -70,6 +71,13 @@ export const durationWords = (w: MaintenanceWindow) => {
   return h % 24 === 0 ? `${h / 24} ${h === 24 ? 'day' : 'days'} (${h} h)` : `${h} h`
 }
 
+/** A span as the date inputs show it (month-day, last day included); hours when it does not start and end on a day. */
+export const spanWords = ([s, e]: Span) => {
+  const where = s % 24 === 0 && e % 24 === 0 ? `${monthDay(hourToIso(s))} to ${monthDay(hourToIso(e - 1))}` : `hours ${s} to ${e}`
+  return `${where} (${e - s} h)`
+}
+const OVERLAP_FOLD = 5
+
 const INPUT = 'bg-bg border border-border rounded px-1.5 py-0.5 text-[10.5px] focus:outline-none focus:border-accent'
 const BTN = 'inline-flex items-center gap-1 px-2 py-1 border border-border-2 rounded text-[10px] font-semibold text-text hover:border-border-3 disabled:opacity-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-focus)]'
 
@@ -85,6 +93,7 @@ export default function MaintenanceSection() {
   const [busy, setBusy] = useState(false)
   const [saved, setSaved] = useState(false)
   const [confirmReplace, setConfirmReplace] = useState(false)
+  const [allPairs, setAllPairs] = useState(false)
   const base = useRef(0)
   const dirty = useRef(false)
   const load = (data: MaintenancePayload) => {
@@ -146,6 +155,10 @@ export default function MaintenanceSection() {
   } else {
     const d = q.data
     const full = drafts.length >= d.max_windows
+    const wins = drafts.map(toWindow)
+    const overlap = crossOverlap(wins)
+    const same = sameElementOverlaps(wins)
+    const pairsShown = allPairs ? overlap.pairs : overlap.pairs.slice(0, OVERLAP_FOLD)
     const eligible = d.candidates.filter(c => !c.why)
     const known = new Set(d.candidates.map(c => c.name))
     const gone = [...new Set(drafts.map(x => x.component).filter(c => !known.has(c)))]
@@ -190,6 +203,22 @@ export default function MaintenanceSection() {
                 </tr>))}
             </tbody>
           </table>)}
+        {drafts.length > 1 && (
+          <div className="mt-1 text-[10.5px]" data-testid="mw-overlap">
+            <p>{overlap.pairs.length === 0 ? 'Overlap: none.' : `Overlap: ${overlap.totalHours} h with 2 or more elements out.`}</p>
+            {pairsShown.map(p => (
+              <p key={`${p.a}|${p.b}`} className="text-muted" data-testid="mw-overlap-pair">
+                {sentenceStart(assetLabel(p.a))} and {assetLabel(p.b)}: {p.spans.map(spanWords).join(' · ')}
+              </p>))}
+            {overlap.pairs.length > OVERLAP_FOLD && (
+              <button type="button" className="text-link underline text-[10px]" onClick={() => setAllPairs(v => !v)}>
+                {allPairs ? 'Show fewer' : `(${overlap.pairs.length - OVERLAP_FOLD} more) Show all`}
+              </button>)}
+          </div>)}
+        {same.map(x => (
+          <p key={`${x.first}|${x.second}`} className="mt-1 text-[10.5px] text-danger" data-testid="mw-same-element">
+            {sentenceStart(assetLabel(x.component))}: windows {x.first} and {x.second} overlap. Move one of them so they don’t, then save.
+          </p>))}
         {gone.length > 0 && (
           <p role="alert" className="mt-1 text-[10.5px]" data-testid="mw-unknown">
             {gone.map(c => sentenceStart(assetLabel(c))).join(', ')} {gone.length === 1 ? 'is' : 'are'} no longer in the diagram.
@@ -210,7 +239,7 @@ export default function MaintenanceSection() {
             Cannot have a window: {names.join(', ')}. {names.length === 1 ? 'It' : 'Each'} {why.replace(/\.$/, '')}.
           </p>))}
         <div className="flex items-center gap-2 mt-2">
-          <button type="button" className={BTN} disabled={busy || !d.saved || stale} data-testid="mw-save"
+          <button type="button" className={BTN} disabled={busy || !d.saved || stale || same.length > 0} data-testid="mw-save"
             onClick={() => save(base.current, drafts.map(toWindow))}>Save windows</button>
           {stale && (
             <span role="alert" className="text-[10.5px]" data-testid="mw-stale">

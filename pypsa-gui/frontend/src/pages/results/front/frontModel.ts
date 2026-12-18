@@ -224,6 +224,20 @@ export function co2Scale(rows: FrontRow[]): Co2Scale {
   return { min, max, colour }
 }
 
+/** DC chain 72 PR 2d: the words for the maintenance note a front ran with. Keyed by the note's full
+ *  sentence (counts only); a sentence not in the map shows nothing, never the raw string. */
+export function maintenanceNoteWords(note: string | null | undefined): string | null {
+  if (!note) return null
+  const m = /^(\d+) maintenance windows? stored, not modelled here$/.exec(note)
+  if (m) {
+    const n = Number(m[1])
+    return `This front ignored the ${n === 1 ? 'maintenance window' : `${n} maintenance windows`} saved with the project: every unit counts as available outside its random failures.`
+  }
+  if (note === 'maintenance windows stored, not modelled here (the saved windows cannot be read)')
+    return 'This front ignored the maintenance windows saved with the project, because the saved file could not be read.'
+  return null
+}
+
 /** The plain-word notices a front carries: the axes that never bound, the
  *  "every point is the same design" finding, the ranking basis, non-convexity. */
 export function frontNotices(record: FrontRecord, mode: UiMode = 'expert'): string[] {
@@ -237,6 +251,8 @@ export function frontNotices(record: FrontRecord, mode: UiMode = 'expert'): stri
   for (const a of Object.values(d?.axes ?? {})) if (a?.text) out.push(a.text)
   if (res.reliability_basis_note) out.push(res.reliability_basis_note)
   if (res.warning) out.push(res.warning)
+  const mw = maintenanceNoteWords(res.maintenance_note)
+  if (mw) out.push(mw)
   return out
 }
 

@@ -4,7 +4,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { AxiosError, AxiosHeaders } from 'axios'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import MaintenanceSection, {
-  durationWords, hourToIso, isoToDay, MW_NO_DIAGRAM_WORDS, MW_STALE_WORDS, mwRefusal, mwSummaryWords, toWindow,
+  durationWords, hourToIso, spanWords, isoToDay, MW_NO_DIAGRAM_WORDS, MW_STALE_WORDS, mwRefusal, mwSummaryWords, toWindow,
 } from './MaintenanceSection'
 import { useUIStore } from '../../store/uiStore'
 import { resultsApi } from '../../api/simulation'
@@ -162,5 +162,41 @@ describe('MaintenanceSection', () => {
     renderIt(); await openIt()
     expect((await screen.findByTestId('mw-refused')).textContent).toContain('not safe')
     expect(mwRefusal(new Error('x'))).toBeNull()
+  })
+})
+
+describe('the Overlap key', () => {
+  const two = (b: [number, number]) => payload({
+    windows: [{ component: 'transformer_1', start_h: 0, end_h: 72 }, { component: 'ups_1', start_h: b[0], end_h: b[1] }],
+    candidates: [{ name: 'transformer_1', why: null }, { name: 'ups_1', why: null }],
+  })
+  it('writes spans as the date inputs show them', () => {
+    expect(spanWords([24, 72])).toBe('01-02 to 01-03 (48 h)')
+    expect(spanWords([5, 10])).toBe('hours 5 to 10 (5 h)')
+  })
+  it('says none in one line when no two elements overlap', async () => {
+    vi.mocked(resultsApi.getMaintenance).mockResolvedValue(two([72, 96]) as never)
+    renderIt(); await openIt()
+    expect((await screen.findByTestId('mw-overlap')).textContent).toBe('Overlap: none.')
+  })
+  it('shows the total once and one line per pair, recomputed as a window changes', async () => {
+    vi.mocked(resultsApi.getMaintenance).mockResolvedValue(two([24, 96]) as never)
+    renderIt(); await openIt()
+    expect((await screen.findByTestId('mw-overlap')).textContent).toContain('Overlap: 48 h with 2 or more elements out.')
+    expect(screen.getByTestId('mw-overlap-pair').textContent).toMatch(/^Transformer 1 and .+: 01-02 to 01-03 \(48 h\)$/)
+    fireEvent.change(screen.getByLabelText('Window 2 from'), { target: { value: '01-03' } })
+    expect(screen.getByTestId('mw-overlap').textContent).toContain('Overlap: 24 h with 2 or more elements out.')
+    fireEvent.change(screen.getByLabelText('Window 2 from'), { target: { value: '01-04' } })
+    expect(screen.getByTestId('mw-overlap').textContent).toBe('Overlap: none.')
+  })
+  it('names two windows of one element that overlap, with a fix, and disables Save', async () => {
+    vi.mocked(resultsApi.getMaintenance).mockResolvedValue(payload({
+      windows: [{ component: 'transformer_1', start_h: 0, end_h: 48 }, { component: 'transformer_1', start_h: 24, end_h: 72 }],
+    }) as never)
+    renderIt(); await openIt()
+    const line = await screen.findByTestId('mw-same-element')
+    expect(line.textContent).toMatch(/: windows 1 and 2 overlap\. Move one of them so they don’t, then save\.$/)
+    expect(line.textContent).not.toMatch(/mw_window_overlap/)
+    expect((screen.getByTestId('mw-save') as HTMLButtonElement).disabled).toBe(true)
   })
 })

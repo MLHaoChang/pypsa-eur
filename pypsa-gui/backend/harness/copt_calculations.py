@@ -139,7 +139,9 @@ def source(ctx, entity, profile=PROFILE):
     n, cfg = ctx.network, ctx.solver_state.get("solver_config")
     try:
         units, engine_residual, weights = fleet_and_residual(n, cfg=cfg)
-        payload = build_copt_payload(n, cfg, get_lock=PyPSAService.get_lock)
+        payload = build_copt_payload(
+            n, cfg, get_lock=PyPSAService.get_lock,
+            project_dir=getattr(PyPSAService.get_active_context(), "storage_dir", None))
     except ValueError as exc:  # an outage rate outside [0, 1)
         raise ValueError("unusable_outage_rate") from exc
     if not units or payload is None:
@@ -173,6 +175,9 @@ def source(ctx, entity, profile=PROFILE):
         "engine": {"screening_lole": metrics["lole_hours"], "screening_eue": metrics["eue_mwh"],
                    "screening_lolp_max": metrics["lolp_max"]},
         "fidelity": payload.get("fidelity"),
+        # DC chain 72 PR 2d: what the project stores and this screening does
+        # not model, as /copt words it (a disclosure; no key when none).
+        **_stored_notes(payload),
     }
 
 
@@ -235,10 +240,19 @@ def calculate(raw, scope):
     return common.facts_and_slots(scope, metrics_for(raw["profile"]), available, reasons, len(raw["index"]))
 
 
+def _stored_notes(payload):
+    """``{"stored_inputs_notes": [...]}`` from the /copt assumptions rows
+    that say a stored input is not modelled, or ``{}``."""
+    rows = [r for r in payload.get("assumptions") or ()
+            if isinstance(r, dict) and r.get("source") == "not_modelled" and r.get("shown")]
+    return {"stored_inputs_notes": [str(r["shown"]) for r in rows]} if rows else {}
+
+
 def notes(raw):
     return [
         f"{len(raw['units'])} two-state units convolved on a 1 MW grid. An hour whose available capacity "
         "equals the residual load is not a loss.",
         "Screening by convolution, not a statutory standard. Compare it with the unserved energy of the "
         "optimisation run, not with a reliability target.",
+        *raw.get("stored_inputs_notes", []),
     ]
