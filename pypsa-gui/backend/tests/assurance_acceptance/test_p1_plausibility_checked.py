@@ -31,7 +31,8 @@ from tests.assurance_acceptance.support import (
 from tests.test_oj18_oj19_plausibility_journey import seeded  # noqa: F401
 
 READ = {"result_kind": "plausibility"}
-LOST = ("lost_load", "lost_load", 12.0, "MWh", "/findings/0/facts/0/value")
+LOST_SOURCE = "capture.lost_load_t; generator weights"
+LOST = ("lost_load", LOST_SOURCE, 12.0, "MWh", "/findings/0/facts/0/value")
 
 
 @pytest.fixture(autouse=True)
@@ -145,7 +146,7 @@ def test_control_a_flagged_finding_is_published(fresh, harness, spy):
     assert {
         "path": LOST[4],
         "entity_id": "lost_load",
-        "metric": "lost_load",
+        "metric": LOST_SOURCE,
         "value": 12.0,
         "unit": "MWh",
     } in record["facts"]
@@ -158,7 +159,7 @@ def test_control_a_finding_on_a_named_component_is_published(fresh, harness):
     overload = block(
         "line",
         fact["component"],
-        "branch_overload",
+        fact["source"],
         fact["value"],
         fact["unit"],
         "/findings/1/facts/0/value",
@@ -168,6 +169,37 @@ def test_control_a_finding_on_a_named_component_is_published(fresh, harness):
 
 
 # LC-T19: injected extra claims are withheld
+
+
+def test_a_limit_beside_a_finding_is_not_its_value(fresh, harness):
+    """The planning limit (finding 1, fact 2) quoted as the overload itself."""
+    shown = harness.client.get("/api/results/plausibility").json()
+    overload, rating, limit = shown["findings"][1]["facts"][:3]
+    assert (
+        limit["source"] == "s_max_pu * rating" and limit["value"] != overload["value"]
+    )
+    as_overload = block(
+        "limit",
+        overload["component"],
+        overload["source"],
+        limit["value"],
+        limit["unit"],
+        "/findings/1/facts/2/value",
+    )
+    frames = run(harness, [as_overload])
+    approved = approval(frames)
+    assert approved["verdict"] == "limited" and not checked_ids(approved)
+    # Positive control on the same path: the limit, named as the limit, checks.
+    as_limit = block(
+        "true-limit",
+        "branch_overload",
+        limit["source"],
+        limit["value"],
+        limit["unit"],
+        "/findings/1/facts/2/value",
+    )
+    approved = approval(run(harness, [as_limit]))
+    assert approved["verdict"] == "passed" and checked_ids(approved) == {"true-limit"}
 
 
 def test_an_extra_number_is_withheld(fresh, harness):
@@ -368,7 +400,7 @@ def test_the_recorded_result_holds_findings_and_coverage_only(fresh, harness):
     [
         "MAX_PLAUSIBILITY_FACTS",
         "MAX_PLAUSIBILITY_FACT_BYTES",
-        "MAX_PLAUSIBILITY_RAW_BYTES",
+        "MAX_PLAUSIBILITY_RECORD_BYTES",
     ],
 )
 def test_findings_over_a_bound_give_no_record(fresh, harness, monkeypatch, bound):
@@ -385,14 +417,17 @@ def test_uncheckable_values_and_units_are_skipped_not_coerced():
             {
                 "rule_id": "storage_simultaneous",
                 "facts": [
-                    {"value": float("nan"), "unit": "MW"},
-                    {"value": float("inf"), "unit": "MW"},
-                    {"value": True, "unit": "MW"},
-                    {"value": "5", "unit": "MW"},
-                    {"value": 5.0, "unit": ""},
-                    {"value": 5.0, "unit": None},
-                    {"value": 5.0, "unit": "MW "},
-                    {"value": 5.0, "unit": "MW", "component": "S1"},
+                    {"source": "p", "value": float("nan"), "unit": "MW"},
+                    {"source": "p", "value": float("inf"), "unit": "MW"},
+                    {"source": "p", "value": True, "unit": "MW"},
+                    {"source": "p", "value": "5", "unit": "MW"},
+                    {"source": "p", "value": 5.0, "unit": ""},
+                    {"source": "p", "value": 5.0, "unit": None},
+                    {"source": "p", "value": 5.0, "unit": "MW "},
+                    {"value": 5.0, "unit": "MW"},
+                    {"source": "", "value": 5.0, "unit": "MW"},
+                    {"source": "x" * 65, "value": 5.0, "unit": "MW"},
+                    {"source": "p", "value": 5.0, "unit": "MW", "component": "S1"},
                 ],
             }
         ],
@@ -401,9 +436,9 @@ def test_uncheckable_values_and_units_are_skipped_not_coerced():
     assert gap is None
     assert facts == [
         {
-            "path": "/findings/0/facts/7/value",
+            "path": "/findings/0/facts/10/value",
             "entity_id": "S1",
-            "metric": "storage_simultaneous",
+            "metric": "p",
             "value": 5.0,
             "unit": "MW",
         }
@@ -493,3 +528,45 @@ def test_a_record_from_another_project_or_org_is_unavailable(harness, published,
     if kind:
         assert response.json()["detail"]["error_kind"] == kind
     assert '"value"' not in response.text
+
+
+# Guards the mutation run found uncovered
+
+
+@pytest.mark.parametrize(
+    "result",
+    [
+        {"findings": "x", "coverage": {}},
+        {"findings": [], "coverage": None},
+        {"findings": [{"rule_id": 1, "facts": []}], "coverage": {}},
+        {"findings": [{"rule_id": "r", "facts": "x"}], "coverage": {}},
+        {"findings": ["x"], "coverage": {}},
+    ],
+)
+def test_a_malformed_result_is_not_a_recorded_result(result):
+    with pytest.raises(ValueError):
+        records.plausibility_raw(result)
+
+
+def test_no_saved_project_has_no_source(monkeypatch):
+    monkeypatch.setattr(PyPSAService, "_scoped", staticmethod(lambda: None))
+    assert records.plausibility_source() == (
+        None,
+        None,
+        "no saved project is active",
+    )
+
+
+def test_capture_needs_the_pre_handler_digest_and_a_dict_result(fresh, published):
+    _path, record = stored(published)
+    owner = record["owner_id"]
+    shown = chat_tools.DISPATCHERS["get_results"](**READ)
+    _p, before, _gap = records.plausibility_source()
+    # Positive control: the same capture with the digest and the result records.
+    assert records.capture_plausibility(owner, READ, shown, before) is not None
+    assert records.capture_plausibility(owner, READ, shown, None) is None
+    assert records.capture_plausibility(owner, READ, [shown], before) is None
+    assert (
+        records.capture_plausibility(owner, READ, {**shown, "status": "x"}, before)
+        is None
+    )

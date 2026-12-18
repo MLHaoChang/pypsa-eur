@@ -1486,8 +1486,8 @@ class Turn:
                 continue
             if scope.get("kind") == "plausibility":
                 lines.append(
-                    f"Plausibility screening, {_label(fact['metric'])} finding "
-                    f"({_label(fact['entity_id'])}): {value_text} {_label(fact['unit'])} "
+                    f"Plausibility screening ({_label(fact['entity_id'])}): "
+                    f"{_label(fact['metric'])} = {value_text} {_label(fact['unit'])} "
                     "(native screening of the solved result, not certification)."
                 )
                 notes.add("plausibility")

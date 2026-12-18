@@ -1384,18 +1384,17 @@ def evidence(owner, evidence_id):
                 ctx.project_uuid != record["project_id"]
                 or ctx.org_id != record["org_id"]
                 or digest(raw) != record["source_sha256"]
-                or record["scope"]
-                != {
-                    "kind": "plausibility",
-                    "entity_id": record["project_id"],
-                    "rule_ids": sorted({f["metric"] for f in record["facts"]}),
-                }
             ):
                 unavailable("evidence_unavailable")
             facts, gap = plausibility_facts(plausibility_raw(raw))
-            if gap is not None or facts != record["facts"]:
+            if (
+                gap is not None
+                or facts != record["facts"]
+                or plausibility_scope(record["project_id"], raw, facts)
+                != record["scope"]
+            ):
                 unavailable("evidence_unavailable")
-        except (KeyError, ValueError, TypeError, AttributeError):
+        except (KeyError, IndexError, ValueError, TypeError, AttributeError):
             unavailable("evidence_unavailable")
         return record
     if record["scope"].get("kind") == "run":
@@ -1852,9 +1851,9 @@ def capture_run_section(owner, args, result, digest_before):
 
 # Assistant-assurance 30: checked native plausibility findings.
 MAX_PLAUSIBILITY_FACTS = 200
-MAX_PLAUSIBILITY_FACT_BYTES = 120 * 1024
-# The recorded result shares the 128 KiB sealed record with its facts.
-MAX_PLAUSIBILITY_RAW_BYTES = 64 * 1024
+MAX_PLAUSIBILITY_FACT_BYTES = 64 * 1024
+# The recorded result and its facts share the 128 KiB sealed record (`save`).
+MAX_PLAUSIBILITY_RECORD_BYTES = 96 * 1024
 PLAUSIBILITY_WARNING = (
     "Native screening of the solved result as read, not certification; "
     "current inputs and newer solves may differ."
@@ -1938,8 +1937,11 @@ def plausibility_raw(result):
 
 def plausibility_facts(raw):
     """(facts, gap): one fact per finite number with a unit in a flagged
-    finding's facts, at /findings/i/facts/j/value. The metric is the finding's
-    rule; the entity its component where the fact names one, else the rule.
+    finding's facts, at /findings/i/facts/j/value. The metric is the fact's own
+    `source` label (the quantity it is: a flow, a rating, a limit, a cap), so a
+    limit beside a finding's value never certifies as that value; a fact whose
+    label is missing or longer than 64 characters stays unchecked. The entity
+    is its component where the fact names one, else the finding's rule.
     Thresholds, severities, verdicts and coverage are never facts. Over the
     bounds gives no facts at all, never a subset."""
     facts = []
@@ -1951,31 +1953,42 @@ def plausibility_facts(raw):
             if not isinstance(item, dict):
                 continue
             value, unit = item.get("value"), item.get("unit")
-            if not (_number(value) and _unit(unit) and unit == unit.strip()):
+            metric = item.get("source")
+            if not (
+                _number(value)
+                and _unit(unit)
+                and unit == unit.strip()
+                and isinstance(metric, str)
+                and 1 <= len(metric) <= 64
+            ):
                 continue
             component = item.get("component")
             entity = component if isinstance(component, str) and component else rule
             facts.append(
-                _fact(entity, rule, value, unit, "findings", i, "facts", j, "value")
+                _fact(entity, metric, value, unit, "findings", i, "facts", j, "value")
             )
     if len(facts) > MAX_PLAUSIBILITY_FACTS:
         return (
             [],
             f"the findings hold more than {MAX_PLAUSIBILITY_FACTS} numbers with units",
         )
-    if (
-        len(json.dumps(facts, ensure_ascii=False).encode())
-        > MAX_PLAUSIBILITY_FACT_BYTES
-    ):
+    if len(_canonical(facts)) > MAX_PLAUSIBILITY_FACT_BYTES:
         return [], "the findings' numbers are too large to check"
     return facts, None
+
+
+def plausibility_scope(project_id, raw, facts):
+    """The record's scope: the rules whose findings gave its facts."""
+    rules = {raw["findings"][int(unpointer(f["path"])[1])]["rule_id"] for f in facts}
+    return {"kind": "plausibility", "entity_id": project_id, "rule_ids": sorted(rules)}
 
 
 def capture_plausibility(owner, args, result, digest_before):
     """Evidence for the numbers with units in the flagged findings one
     get_results(result_kind="plausibility") read returned. The recorded result
     is kept beside the facts so a lookup re-derives them from it. No record
-    unless the bound result is the one digested before the handler."""
+    unless the bound result is the one digested before the handler. A result
+    holding a non-finite number anywhere has no digest and gives no record."""
     ctx = PyPSAService.get_active_context()
     if digest_before is None or not isinstance(result, dict) or not ctx.project_uuid:
         return None
@@ -1994,7 +2007,11 @@ def capture_plausibility(owner, args, result, digest_before):
         raw = plausibility_raw(result)
         facts, gap = plausibility_facts(raw)
         source_sha256 = digest(raw)
-        if gap is None and len(_canonical(raw)) > MAX_PLAUSIBILITY_RAW_BYTES:
+        if (
+            gap is None
+            and len(_canonical({"raw": raw, "facts": facts}))
+            > MAX_PLAUSIBILITY_RECORD_BYTES
+        ):
             gap = "the findings are too large to keep"
     except (ValueError, TypeError):
         return None
@@ -2008,11 +2025,7 @@ def capture_plausibility(owner, args, result, digest_before):
         project_id,
         "plausibility",
         "plausibility",
-        {
-            "kind": "plausibility",
-            "entity_id": project_id,
-            "rule_ids": sorted({f["metric"] for f in facts}),
-        },
+        plausibility_scope(project_id, raw, facts),
         facts,
         source_sha256,
         "plausibility_findings",
