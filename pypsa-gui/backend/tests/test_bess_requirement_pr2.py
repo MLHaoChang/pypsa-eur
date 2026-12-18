@@ -1597,9 +1597,9 @@ def test_an_absent_planning_entry_is_no_planning(tmp_path, monkeypatch, planning
 @pytest.mark.parametrize(
     ("planning", "words"),
     [
-        ([2030, 2040], "the project's planning cannot be read"),
-        ("2030", "the project's planning cannot be read"),
-        (0, "the project's planning cannot be read"),
+        ([2030, 2040], "the project's planning is not a table"),
+        ("2030", "the project's planning is not a table"),
+        (0, "the project's planning is not a table"),
         ({"end_year": 2040}, "the project's planning has no periods"),
         ({"periods": [], "end_year": 2040}, "the project's planning has no periods"),
         ({"periods": None, "end_year": 2040}, "the project's planning has no periods"),
@@ -1816,3 +1816,33 @@ def test_reserve_products_sizes_on_the_stored_planning_horizon(tmp_path, monkeyp
     )
     RP.derive_backup(n, tmp_path)
     assert years and years[0] != native.analysis_years
+
+
+@pytest.mark.parametrize(
+    ("planning", "words"),
+    [
+        ([2030, 2040], "the project's planning is not a table"),
+        ({"end_year": 2040}, "the project's planning has no periods"),
+        (
+            {"periods": [2040, 2030], "end_year": 2050},
+            "the periods must be increasing years",
+        ),
+    ],
+)
+def test_the_architecture_compare_shows_the_planning_refusal_as_is(
+    tmp_path, monkeypatch, planning, words
+):
+    """GK A (60), UX 2 ask 8: dc_architecture rewrites "backup:" to "Power architecture:"; a planning refusal
+    carries no "backup:", so it passes through whole, with no engine prefix and no doubled label."""
+    from project_templates import eh_templates as t
+    from services import dc_architecture
+    from services.adequacy import dc_backup
+
+    _basis(monkeypatch, None)
+    _dc_project(tmp_path, {"mode": "bess"})
+    meta = json.loads((tmp_path / dc_backup.META_FILE).read_text())
+    meta["planning"] = planning
+    (tmp_path / dc_backup.META_FILE).write_text(json.dumps(meta))
+    with pytest.raises(dc_architecture.DcArchitectureError) as err:
+        dc_architecture.compare_project(tmp_path, t)
+    assert str(err.value) == f"Planning: {words}."

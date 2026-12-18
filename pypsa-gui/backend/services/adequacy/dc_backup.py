@@ -1530,7 +1530,7 @@ def _planning(tpl, plan):
         return int(value)
 
     if not isinstance(plan, dict):
-        raise refuse("the project's planning cannot be read", "planning", plan)
+        raise refuse("the project's planning is not a table", "planning", plan)
     if not plan.get("periods"):
         raise refuse(
             "the project's planning has no periods", "periods", plan.get("periods")
