@@ -66,8 +66,8 @@ resonance row and the duty pass at every corner. Each corner value is ``assumed`
 
 **Branch sets.** A candidate is one branch on each of the n lowest triggered orders (``candidates``).
 The re-scan stamps every branch together, so an anti-resonance between two branches is judged like
-any parallel resonance; each branch's duty takes its own share of every order
-(``branch_shares``).
+any parallel resonance; each branch's duty takes its own share of every order, the plant's and
+the background's (``branch_currents``; ``branch_shares`` is the plant's share alone).
 
 **IEEE 519 unknown.** With no harmonic spectrum, a set that clears every resonance is ``unknown``,
 never ``chosen``: its duty covers the fundamental only (``FUNDAMENTAL_ONLY``) and its note says so
@@ -466,7 +466,7 @@ OWN_NOTCH = "filter notch"
 NOT_EVALUATED = "not evaluated"
 DEMO_SPECTRUM = "demo spectrum"
 VENDOR_SPECTRUM = "vendor"
-#: No unit has a harmonic spectrum: the TDD and the harmonic duty are not evaluated.
+#: IEEE 519 is unknown (no unit spectrum): the TDD and the harmonic duty are not evaluated.
 NO_SPECTRUM = "none"
 
 
@@ -632,7 +632,6 @@ def design(site: Site) -> Design:
         )
 
     i_h, demo = _sources(site)
-    any_spectrum = bool(i_h)  # some unit has a spectrum
     orders = _orders(site, i_h)
     scan_kw = dict(
         spectrum_orders=orders,
@@ -710,7 +709,7 @@ def design(site: Site) -> Design:
             q_pct_of_i_l=100.0 * row["q_mvar"] / site.i_l_mva,
             spectrum=DEMO_SPECTRUM
             if demo
-            else (VENDOR_SPECTRUM if any_spectrum else NO_SPECTRUM),
+            else (NO_SPECTRUM if tdd_unknown else VENDOR_SPECTRUM),
             note="; ".join(notes),
         )
         if row["verdict"] == "pass" and chosen is None:

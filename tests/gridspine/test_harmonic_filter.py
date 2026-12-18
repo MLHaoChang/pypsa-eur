@@ -550,7 +550,7 @@ def test_each_branchs_current_in_a_two_branch_set_by_hand():
     i1, i2 = hf.branch_currents((b1, b2), zs, 5.0, 33.0, 2.0, 1.0)
     assert i1 == pytest.approx(0.04243327340728018, rel=1e-9)
     assert i2 == pytest.approx(0.013794232040145621, rel=1e-9)
-    # alone, the 4.7 branch takes more of the 5th than it does beside the 6.58 branch
+    # alone, the 4.7 branch takes less of the 5th than beside the 6.58 branch (their anti-resonance)
     (alone,) = hf.branch_currents((b1,), zs, 5.0, 33.0, 2.0, 1.0)
     assert alone == pytest.approx(0.03373344571863083, rel=1e-9)
 
@@ -567,6 +567,11 @@ def test_without_a_spectrum_the_set_reads_unknown_and_the_spectrum_none():
     ).all()
     d = hf.design(_site("", spectrum="5: 20, 6: 0.5, 7: 14", i_l=40.0))
     assert (d.rows["spectrum"] == "vendor").all()
+    # a unit declared linear has a known, empty spectrum: IEEE 519 passes and the label is not "none"
+    d = hf.design(_site("linear", bank_mvar=19.0))
+    assert (d.rows["tdd_verdict"] != "unknown").all() and (
+        d.rows["spectrum"] == "vendor"
+    ).all()
 
 
 def test_the_c_types_tuned_capacitor_c2_duty_by_hand():
@@ -738,3 +743,27 @@ def test_the_envelope_is_the_chosen_sets_nominal_re_scan():
     pd.testing.assert_frame_equal(
         d.envelope[cols].reset_index(drop=True), again[cols].reset_index(drop=True)
     )
+
+
+def test_h_p_leaves_out_the_anti_resonance_above_the_lowest_branch():
+    # a 5th + 7th set at nominal: parallel rows near 4.5 (below h_n 4.7) and above 5.5 (between
+    # the branches, 5.9 and up); h_p is the highest of the former
+    d = hf.design(_site("", spectrum="5: 20, 6: 0.5, 7: 14", i_l=40.0))
+    s = d.scan
+    for k in d.rows.loc[d.rows["kind"] == "single-tuned + single-tuned", "candidate"]:
+        n = s[
+            (s["candidate"] == k)
+            & (s["corner"] == "nominal")
+            & (s["kind"] == "parallel")
+        ]
+        assert n["h_r"].max() > 5.5
+        h_p = d.rows.loc[d.rows["candidate"] == k, "h_p"].iloc[0]
+        assert h_p == n.loc[n["h_r"] < 4.7, "h_r"].max() < 4.7
+
+
+@pytest.mark.parametrize("arg", [0, 1, 3, 4])
+def test_an_infinite_design_input_is_refused(arg):
+    args = [33.0, 10.0, 4.7, 40.0, 60.0]
+    args[arg] = math.inf
+    with pytest.raises(hf.ContractError, match="must be positive"):
+        hf.single_tuned("PoC", *args)
