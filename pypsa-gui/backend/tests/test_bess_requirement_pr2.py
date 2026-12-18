@@ -1468,6 +1468,29 @@ def test_without_stage4_inputs_the_table_has_no_target_basis_anywhere(table):
             {"periods": "2030", "end_year": 2050},
             "periods must be a list of whole years",
         ),
+        # GK A (59) P1: a bool is never a year, and a fraction is not truncated.
+        ({"periods": [True], "end_year": 2050}, "periods must be whole years"),
+        ({"periods": [2030.5], "end_year": 2050}, "periods must be whole years"),
+        ({"periods": [2030], "end_year": False}, "end_year must be a whole year"),
+        ({"periods": [2030], "end_year": 2050.5}, "end_year must be a whole year"),
+        (
+            {"periods": [2030], "end_year": float("nan")},
+            "end_year must be a whole year",
+        ),
+        ({"periods": ["2030"], "end_year": 2050}, "periods must be whole years"),
+        # P2: the horizon's own order.
+        (
+            {"periods": [2035, 2030], "end_year": 2050},
+            "periods must be increasing years",
+        ),
+        (
+            {"periods": [2030, 2030], "end_year": 2050},
+            "periods must be increasing years",
+        ),
+        (
+            {"periods": [2030, 2040], "end_year": 2035},
+            "end_year must not be before the last period",
+        ),
     ],
 )
 def test_a_malformed_planning_block_is_the_specs_refusal(
@@ -1495,6 +1518,42 @@ def test_a_malformed_planning_block_is_the_specs_refusal(
     assert s4["bess_input_notes"][0].startswith(
         f"stage 4: no backup strings read (backup: the project's planning block cannot be read ({kind})"
     )
+
+
+def test_an_integral_float_year_is_that_year(tmp_path, monkeypatch):
+    """GK A (59) P1: 2030.0 is the year 2030 (JSON may carry it so); the end year may equal the last period."""
+    from project_templates import eh_templates as t
+    from services.adequacy import dc_backup
+
+    _basis(monkeypatch, None)
+    _dc_project(tmp_path, {"mode": "bess"})
+    meta = json.loads((tmp_path / dc_backup.META_FILE).read_text())
+    meta["planning"] = {"periods": [2030.0, 2035], "end_year": 2035.0}
+    (tmp_path / dc_backup.META_FILE).write_text(json.dumps(meta))
+    planning = dc_backup.project_spec(tmp_path, t)[2]
+    assert planning == t.Planning((2030, 2035), 2035)
+    assert all(type(y) is int for y in (*planning.years, planning.end_year))
+
+
+def test_the_planning_log_names_the_field_and_value_only(tmp_path, monkeypatch, caplog):
+    """GK A (59) P3: the kind and the offending value go to the log, never the project path."""
+    import logging
+
+    from project_templates import eh_templates as t
+    from services.adequacy import dc_backup
+
+    _basis(monkeypatch, None)
+    _dc_project(tmp_path, {"mode": "bess"})
+    meta = json.loads((tmp_path / dc_backup.META_FILE).read_text())
+    meta["planning"] = {"periods": [2030.5], "end_year": 2050}
+    (tmp_path / dc_backup.META_FILE).write_text(json.dumps(meta))
+    with caplog.at_level(logging.INFO, logger=dc_backup.__name__):
+        with pytest.raises(dc_backup.DcBackupError):
+            dc_backup.project_spec(tmp_path, t)
+    assert [r.getMessage() for r in caplog.records] == [
+        "planning.periods refused: float 2030.5"
+    ]
+    assert str(tmp_path) not in caplog.text
 
 
 @pytest.mark.parametrize(

@@ -50,24 +50,28 @@ const row = intent => ({
 const job = (status, progress, rows) => ({ job_id: 'j1', status, progress, rows, error: null })
 const bess = (intents, over = {}) => ({ job_id: 'j1', status: 'done', error: null, finished_at: null, sidecars_changed: [],
   intents, out_of_date: [], could_not_check: [], ...over })
+const two = job('done', { B: 'done', C: 'done' }, [row('B'), row('C')])
 const states = {
-  sized: {
-    job: job('done', { B: 'done', C: 'done' }, [row('B'), row('C')]),
-    bess: bess([{ intent: 'B', outcome: 'pass', bess_requirement: tables.sized },
-      { intent: 'C', outcome: 'pass', bess_requirement: tables.placeholder }], {
-      could_not_check: ['the island sidecar could not be read, so a change to it is not known'],
-      out_of_date: ['the saved network changed since the comparison ran'] }),
-  },
-  'not-sized': {
-    job: job('done', { B: 'done', C: 'done' }, [row('B'), row('C')]),
-    bess: bess([{ intent: 'B', outcome: 'pass', bess_requirement: tables.no_reliability },
-      { intent: 'C', outcome: 'aborted', bess_requirement: null }]),
-  },
-  running: {
-    job: job('running', { B: 'done', C: 'running', D: 'queued' }, [row('B')]),
+  // Reliability left blank: stage 4 reads not sized.
+  blank: { job: two, bess: bess([{ intent: 'B', outcome: 'pass', bess_requirement: tables.no_reliability },
+    { intent: 'C', outcome: 'pass', bess_requirement: tables.no_reliability }]) },
+  // Partly filled: Compare off with one reason line (the form is typed in below).
+  partly: { job: null, bess: null, fill: true },
+  sized: { job: two, bess: bess([{ intent: 'B', outcome: 'pass', bess_requirement: tables.no_shortfall },
+    { intent: 'C', outcome: 'pass', bess_requirement: tables.no_shortfall }]) },
+  shortfall: { job: two, bess: bess([{ intent: 'B', outcome: 'pass', bess_requirement: tables.sized },
+    { intent: 'C', outcome: 'pass', bess_requirement: tables.placeholder }]) },
+  running: { job: job('running', { B: 'done', C: 'running', D: 'queued' }, [row('B')]),
     bess: bess([{ intent: 'B', outcome: 'pass', bess_requirement: { refused: 'string_reliability.q: 1.0 must be below 1' } }],
-      { status: 'running' }),
-  },
+      { status: 'running' }) },
+  stopped: { job: job('done', { B: 'done', C: 'done', D: 'done' }, [row('B'), { ...row('C'), status: 'aborted', outcome: 'aborted' }, { ...row('D'), status: 'failed', outcome: 'failed' }]),
+    bess: bess([{ intent: 'B', outcome: 'pass', bess_requirement: tables.no_shortfall },
+      { intent: 'C', outcome: 'aborted', bess_requirement: null }, { intent: 'D', outcome: 'failed', bess_requirement: null }]) },
+  outofdate: { job: two, bess: bess([{ intent: 'B', outcome: 'pass', bess_requirement: tables.no_shortfall }],
+    { out_of_date: ['the saved network changed since the comparison ran'] }) },
+  couldnotcheck: { job: two, bess: bess([{ intent: 'B', outcome: 'pass', bess_requirement: tables.no_shortfall }],
+    { could_not_check: ['the island sidecar could not be read, so a change to it is not known'],
+      out_of_date: ['the saved network changed since the comparison ran'] }) },
 }
 
 let vite
@@ -92,7 +96,16 @@ try {
     })
     p.on('console', m => m.type() === 'error' && console.log('console', state, m.text().slice(0, 160)))
     await p.goto(`http://127.0.0.1:${PORT}/src/harness19.tmp.html?mode=${mode}&theme=${theme}`)
-    await p.waitForSelector('[data-testid=bess-why] [data-testid^=bess-why-]', { timeout: 20000 }).catch(async e => { console.log((await p.content()).slice(0, 1500)); throw e })
+    if (s.fill) {
+      await p.waitForSelector('[data-testid=intent-in-critical]', { timeout: 20000 })
+      for (const [k, v] of Object.entries({ critical: '80', sk: '1000', library: '50,100' })) await p.fill(`[data-testid=intent-in-${k}]`, v)
+      await p.selectOption('[data-testid=intent-in-link]', 'poc')
+      await p.fill('[data-testid=intent-rel-q]', '0.002')
+      await p.getByLabel(/^B\. /).check(); await p.getByLabel(/^C\. /).check()
+      await p.waitForSelector('[data-testid=intent-blocked]', { timeout: 5000 })
+    } else {
+      await p.waitForSelector('[data-testid=bess-why] [data-testid^=bess-why-]', { timeout: 20000 })
+    }
     await p.waitForTimeout(600)
     await p.locator('#frame').screenshot({ path: path.join(OUT, `19-pr3-${state}-${mode}-${theme}.png`) })
     await ctx.close()

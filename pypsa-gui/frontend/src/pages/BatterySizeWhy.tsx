@@ -1,24 +1,53 @@
 // DC chain 19 PR 3: "Battery size and why", the four-stage BESS requirement of each design intent in the latest
 // intent comparison (GET .../bess-requirement). Guided: one row per quantity with its value, binding stage and
-// reason. Expert: every stage's drivers too. Thin: every number and sentence is the backend's; a quantity that is
-// not sized reads "not sized" with its reason, never 0.
+// reason. Expert: every stage's drivers too. Thin: every number is the backend's; a quantity that is not sized
+// reads "not sized: <reason>.", never 0 or a dash. Stage names are plain words; engine identifiers stay in the
+// Source column (UX 2 plan asks).
 import { useQuery } from '@tanstack/react-query'
 import {
-  bessRequirementApi, isRefused, type BessGroup, type BessGroupTable, type BessIntentRow, type BessQuantityKey,
-  type BessTable,
+  bessRequirementApi, isRefused, type BessDriver, type BessGroup, type BessGroupTable, type BessIntentRow,
+  type BessQuantityKey, type BessTable,
 } from '../api/bessRequirement'
-import type { IntentJob } from '../api/intentComparison'
+import type { IntentJob, Outcome } from '../api/intentComparison'
 import { DESIGN_INTENTS } from '../api/intentComparison'
 import { Tag } from '../components/PageKit'
 import { useUIStore } from '../store/uiStore'
+import { OUTCOME_WORDS, REL_LABELS } from './IntentComparisonSection'
 
 export const GROUP_WORDS: Record<BessGroup, string> = { load_side: 'Load side', generation_side: 'Generation side' }
-export const STAGE_WORDS: Record<number, string> = { 1: 'power', 2: 'energy', 3: 'inverter', 4: 'availability' }
+export const STAGE_WORDS: Record<number, string> = { 1: 'Power', 2: 'Energy', 3: 'Inverter', 4: 'Availability' }
 const QUANTITY_ORDER: BessQuantityKey[] = ['power_mw', 'energy_mwh', 'inverter_mva', 'strings']
+// The section's own row-state words (its Progress map).
 const STATE_WORDS: Record<string, string> = { queued: 'queued', running: 'running' }
+export const RUN_AGAIN = 'Run again to see the figures.'
 
-const fmt = (v: number, d = 2) => v.toLocaleString(undefined, { maximumFractionDigits: d })
-const stageWord = (n: number) => `stage ${n} (${STAGE_WORDS[n] ?? n})`
+/** Drivers whose backend label carries engine notation get plain words; the rest keep the backend's label. */
+const DRIVER_WORDS: Record<string, string> = {
+  active_power: 'Active power from the power stage',
+  availability_target: 'Availability target from the study basis',
+  duration: "Minimum storage duration of the group's battery technology",
+  smoothing_power: 'Smoothing power floor',
+  smoothing_energy: 'Smoothing energy floor',
+}
+export const driverLabel = (d: BessDriver) => DRIVER_WORDS[d.name] ?? d.label.replace(/ x /g, ' × ')
+/** The basis in words; any formula moves to the Source column. */
+export const driverBasis = (d: BessDriver) => (d.basis == null ? '' : d.basis.startsWith('usable') ? 'usable energy' : d.basis)
+export const driverSource = (d: BessDriver) =>
+  d.basis != null && d.basis.includes(':') ? `${d.source} · ${d.basis.slice(d.basis.indexOf(':') + 1).trim()}` : d.source
+
+/** One sentence: internal references ("(issue 17)", "(DC chain 07)", "(AS-03)") dropped, a final period added. */
+export function sentence(s: string): string {
+  const t = s.replace(/\s*\((?:issue \d+|DC chain \d+|AS-\d+)\)/g, '').trim()
+  return /[.!?]$/.test(t) ? t : `${t}.`
+}
+/** An engine refusal opens with the field's label, never its request key. */
+export function refusalWords(s: string): string {
+  return sentence(s.replace(/^string_reliability\.q\b/, REL_LABELS.q)
+    .replace(/^string_reliability\.mttr_hours\b/, REL_LABELS.mttr)
+    .replace(/^string_reliability\.source\b/, REL_LABELS.source))
+}
+const num = (v: number, unit: string) =>
+  unit === 'strings' ? `${Math.round(v)} ${v === 1 ? 'string' : 'strings'}` : `${v.toFixed(1)} ${unit}`
 const intentLabel = (id: string) => DESIGN_INTENTS.find(i => i.id === id)?.label ?? ''
 
 export default function BatterySizeWhy({ name, job }: { name: string; job: IntentJob }) {
@@ -32,20 +61,21 @@ export default function BatterySizeWhy({ name, job }: { name: string; job: Inten
   // Intents the run holds but has not finished: their state comes from the job's own progress.
   const done = new Set((data?.intents ?? []).map(r => r.intent))
   const pending = Object.entries(job.progress).filter(([i, st]) => st !== 'done' && !done.has(i))
+  const stale = data?.out_of_date ?? []
   return (
     <div className="space-y-2" data-testid="bess-why">
       <h4 className="text-[12px] font-semibold">Battery size and why</h4>
       {req.isError && <p className="text-[11px] text-danger" role="alert" data-testid="bess-why-error">
-        The battery requirement could not be read.</p>}
+        The battery size could not be read. Reload the page to try again.</p>}
       {req.isSuccess && data == null && <p className="text-[11px] text-muted" data-testid="bess-why-none">
-        No intent comparison in this server session: run one to size the battery.</p>}
+        No intent comparison in this server session. Run one to size the battery.</p>}
       {data && <>
         {data.could_not_check.map((s, i) => (
           <p key={`c${i}`} className="text-[11px] text-warn" role="status" data-testid="bess-why-could-not-check">
-            Could not check: {s}</p>))}
-        {data.out_of_date.map((s, i) => (
+            Could not check: {sentence(s)}</p>))}
+        {stale.map((s, i) => (
           <p key={`o${i}`} className="text-[11px] text-warn" role="status" data-testid="bess-why-out-of-date">
-            Out of date: {s}</p>))}
+            Out of date: {sentence(s)}{i === stale.length - 1 ? ` ${RUN_AGAIN}` : ''}</p>))}
         {[...data.intents].sort((a, b) => a.intent.localeCompare(b.intent)).map(r => (
           <IntentBlock key={r.intent} row={r} expert={expert} />))}
       </>}
@@ -56,6 +86,14 @@ export default function BatterySizeWhy({ name, job }: { name: string; job: Inten
   )
 }
 
+/** Why an intent's row holds no table, in the section's own status words. */
+function noTable(outcome: string | null): string {
+  if (outcome === 'aborted') return `${OUTCOME_WORDS.aborted.text}: no battery size, the loop was stopped before a result.`
+  if (outcome === 'failed') return `${OUTCOME_WORDS.failed.text}: no battery size, the loop failed.`
+  const w = outcome ? OUTCOME_WORDS[outcome as Outcome]?.text : undefined
+  return `${w ? `${w}: ` : ''}no battery size, the loop solved no round.`
+}
+
 function IntentBlock({ row, expert }: { row: BessIntentRow; expert: boolean }) {
   const t = row.bess_requirement
   const head = <span><span className="font-semibold">{row.intent}.</span> <span className="text-muted">{intentLabel(row.intent)}</span></span>
@@ -63,16 +101,16 @@ function IntentBlock({ row, expert }: { row: BessIntentRow; expert: boolean }) {
     return <p className="text-[11px] text-muted" data-testid={`bess-why-state-${row.intent}`}>{head}: {STATE_WORDS[row.state] ?? row.state}</p>
   }
   if (t == null) {
-    return <p className="text-[11px] text-muted" data-testid={`bess-why-notable-${row.intent}`}>
-      {head}: no table, this intent's loop solved no round, or was stopped or failed.</p>
+    return <p className="text-[11px] text-muted break-words" data-testid={`bess-why-notable-${row.intent}`}>{head}: {noTable(row.outcome)}</p>
   }
   if (isRefused(t)) {
-    return <p className="text-[11px] text-danger" data-testid={`bess-why-refused-${row.intent}`}>{head}: not sized: {t.refused}</p>
+    return <p className="text-[11px] text-danger break-words" data-testid={`bess-why-refused-${row.intent}`}>
+      {head}: not sized: {refusalWords(t.refused)}</p>
   }
   return (
     <div className="space-y-1" data-testid={`bess-why-intent-${row.intent}`}>
       <p className="text-[11px]">{head}</p>
-      {t.notes.map((n, i) => <p key={i} className="text-[11px] text-muted" data-testid="bess-why-note">{n}</p>)}
+      {t.notes.map((n, i) => <p key={i} className="text-[11px] text-muted" data-testid="bess-why-note">{sentence(n)}</p>)}
       {(Object.keys(GROUP_WORDS) as BessGroup[]).map(g => (
         <GroupTable key={g} intent={row.intent} group={g} table={t.groups[g]} expert={expert} metric={t.site_metric} />))}
     </div>
@@ -88,7 +126,7 @@ function GroupTable({ intent, group, table, expert, metric }: {
     <div className="overflow-x-auto pl-3" data-testid={id}>
       <p className="text-[11px] font-semibold">{GROUP_WORDS[group]}{table.units.length > 0 && expert &&
         <span className="font-normal text-muted"> · {table.units.join(', ')}</span>}</p>
-      {table.note && <p className="text-[11px] text-muted" data-testid={`${id}-note`}>{table.note}</p>}
+      {table.note && <p className="text-[11px] text-muted" data-testid={`${id}-note`}>{sentence(table.note)}</p>}
       <table className="w-full text-[11px]">
         <thead><tr className="text-left text-muted">
           <th className="pr-2">Quantity</th><th className="pr-2">Required</th><th className="pr-2">Binding stage</th>
@@ -103,17 +141,18 @@ function GroupTable({ intent, group, table, expert, metric }: {
               <tr key={k} className="align-top border-t border-border" data-testid={`${id}-${k}`}>
                 <td className="py-1 pr-2">{q.label}</td>
                 {q.status === 'not_sized' || q.value == null
-                  ? <td className="py-1 pr-2" colSpan={3}><Tag tone="neutral">not sized</Tag> {q.reason}</td>
+                  ? <td className="py-1 pr-2 text-muted" colSpan={3} data-testid={`${id}-${k}-not-sized`}>
+                      not sized: {sentence(q.reason ?? 'no driver')}</td>
                   : <>
-                    <td className="py-1 pr-2 font-mono">{fmt(q.value)} {q.unit}
+                    <td className="py-1 pr-2 font-mono">{num(q.value, q.unit)}
                       {q.short && q.held != null && q.shortfall != null && (
                         <div className="text-warn font-sans" data-testid={`${id}-${k}-short`}>
-                          the network holds {fmt(q.held)} {q.unit}: short by {fmt(q.shortfall)} {q.unit}</div>)}
+                          needs {num(q.value, q.unit)} · network holds {num(q.held, q.unit)} · short {num(q.shortfall, q.unit)}</div>)}
                     </td>
-                    <td className="py-1 pr-2">{q.binding_stage != null ? stageWord(q.binding_stage) : ''}</td>
+                    <td className="py-1 pr-2">{q.binding_stage != null ? STAGE_WORDS[q.binding_stage] : ''}</td>
                     <td className="py-1">{q.binding_stage === stage?.stage
-                      ? (binding ? binding.label : '')
-                      : 'the strings stage 4 needs for availability raise it'}</td>
+                      ? (binding ? driverLabel(binding) : '')
+                      : 'The strings the availability stage needs raise it.'}</td>
                   </>}
               </tr>
             )
@@ -121,13 +160,14 @@ function GroupTable({ intent, group, table, expert, metric }: {
           {a && (
             <tr className="align-top border-t border-border" data-testid={`${id}-availability`}>
               <td className="py-1 pr-2">{a.label}</td>
-              <td className="py-1 pr-2 font-mono">{fmt(a.value_pct, 4)} %</td>
-              <td className="py-1 pr-2">{stageWord(4)}</td>
+              <td className="py-1 pr-2 font-mono">{a.value_pct.toFixed(4)} %</td>
+              <td className="py-1 pr-2">{STAGE_WORDS[4]}</td>
               <td className="py-1">
-                <Tag tone={a.meets_target ? 'ok' : 'err'}>{a.meets_target ? 'meets' : 'below'} target {fmt(a.target_pct, 4)} %</Tag>
-                {' '}{a.strings} strings for {a.k} needed, reliability {a.reliability_source}
-                {a.verdict_note && <div className="text-warn" data-testid={`${id}-indicative`}>{a.verdict_note}</div>}
-                <div className="text-muted" data-testid={`${id}-subsystem`}>{a.note}</div>
+                <Tag tone={a.meets_target ? 'ok' : 'err'}>{a.meets_target ? 'meets' : 'below'} target {a.target_pct.toFixed(4)} %</Tag>
+                {' '}{a.strings} strings where {a.k} carry the load
+                <div data-testid={`${id}-source`}>Reliability source: <span className={a.indicative || a.reliability_source === 'assumed' ? 'text-warn font-semibold' : ''}>{a.reliability_source}</span></div>
+                {a.verdict_note && <div className="text-warn" data-testid={`${id}-indicative`}>{sentence(a.verdict_note)}</div>}
+                <div className="text-muted" data-testid={`${id}-subsystem`}>{sentence(a.note)}</div>
               </td>
             </tr>)}
         </tbody>
@@ -150,26 +190,26 @@ function Drivers({ id, table, metric }: { id: string; table: BessGroupTable; met
         <tbody>
           {table.stages.map(s => (s.drivers.length === 0
             ? <tr key={s.stage} className="border-t border-border" data-testid={`${id}-stage-${s.stage}`}>
-                <td className="py-1 pr-2">{stageWord(s.stage)}</td>
-                <td className="py-1" colSpan={4}><Tag tone="neutral">not sized</Tag> {s.reason}</td></tr>
+                <td className="py-1 pr-2">{STAGE_WORDS[s.stage]}</td>
+                <td className="py-1 text-muted" colSpan={4}>not sized: {sentence(s.reason ?? 'no driver')}</td></tr>
             : s.drivers.map((d, i) => (
               <tr key={`${s.stage}-${d.name}`} className="align-top border-t border-border" data-testid={`${id}-stage-${s.stage}-${d.name}`}>
-                <td className="py-1 pr-2">{i === 0 ? stageWord(s.stage) : ''}</td>
-                <td className="py-1 pr-2">{d.label}{d.name === s.binding && <> <Tag tone="accent">binds</Tag></>}</td>
-                <td className="py-1 pr-2 font-mono">{fmt(d.value)} {d.unit}</td>
-                <td className="py-1 pr-2">{d.basis ?? ''}</td>
-                <td className="py-1">{d.source}</td>
+                <td className="py-1 pr-2">{i === 0 ? STAGE_WORDS[s.stage] : ''}</td>
+                <td className="py-1 pr-2">{driverLabel(d)}{d.name === s.binding && <> <Tag tone="accent">binds</Tag></>}</td>
+                <td className="py-1 pr-2 font-mono whitespace-nowrap">{num(d.value, d.unit)}</td>
+                <td className="py-1 pr-2">{driverBasis(d)}</td>
+                <td className="py-1 font-mono text-muted">{driverSource(d)}</td>
               </tr>))
           ))}
         </tbody>
       </table>
       {table.stages.filter(s => s.drivers.length > 0 && s.status === 'not_sized').map(s => (
         <p key={s.stage} className="text-[11px] text-muted" data-testid={`${id}-stage-${s.stage}-reason`}>
-          {stageWord(s.stage)}: not sized: {s.reason}</p>))}
+          {STAGE_WORDS[s.stage]} not sized: {sentence(s.reason ?? 'no driver')}</p>))}
       {a && (
         <p className="text-[11px] text-muted" data-testid={`${id}-target-basis`}>
-          {a.downtime_minutes_per_year.toLocaleString(undefined, { maximumFractionDigits: 1 })} downtime minutes per year.
-          {a.target_basis && <> Target from the study basis: {a.target_basis.label} {fmt(a.target_basis.value)} {a.target_basis.unit}.</>}
+          {a.downtime_minutes_per_year.toFixed(1)} downtime minutes per year. Reliability source: {a.reliability_source}.
+          {a.target_basis && <> Target from the study basis: {a.target_basis.label} {a.target_basis.value} {a.target_basis.unit}.</>}
           {' '}Cited, not redefined: {metric.label}.</p>)}
     </div>
   )

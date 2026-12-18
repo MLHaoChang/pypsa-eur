@@ -332,15 +332,15 @@ export default function IntentComparisonSection({ name, gridCode: savedCode }: {
           Optional: left blank, that stage reads not sized. No value is assumed.
         </p>
         <div className="grid grid-cols-2 gap-2 md:grid-cols-3">
-          <Field label="Per-string unavailability q">
+          <Field label={REL_LABELS.q} hint="0 to 1, e.g. 0.002: the share of time one string is out (q)">
             <input className={INPUT} inputMode="decimal" value={rel.q} disabled={running}
               onChange={e => { const v = e.target.value; setRel(r => ({ ...r, q: v })) }} data-testid="intent-rel-q" />
           </Field>
-          <Field label="Repair time, MTTR (h)">
+          <Field label={REL_LABELS.mttr} hint="mean time to repair one string">
             <input className={INPUT} inputMode="decimal" value={rel.mttr} disabled={running}
               onChange={e => { const v = e.target.value; setRel(r => ({ ...r, mttr: v })) }} data-testid="intent-rel-mttr" />
           </Field>
-          <Field label="Source">
+          <Field label={REL_LABELS.source} hint="where the two values come from">
             <select className={INPUT} value={rel.source} disabled={running}
               onChange={e => { const v = e.target.value; setRel(r => ({ ...r, source: v })) }} data-testid="intent-rel-source">
               <option value="">—</option>
@@ -480,6 +480,11 @@ export function RefusalLine({ text }: { text: string }) {
   )
 }
 
+/** The reliability fields' labels; refusals open with them (never a request key). */
+export const REL_LABELS = {
+  q: 'Per-string unavailability (fraction of time)', mttr: 'Repair time per string (h)', source: 'Reliability source',
+} as const
+
 /** The comparison request's `string_reliability` (`bess_four_stage.StringReliability`): all three fields or none.
  *  `problem` names what keeps the run button off. */
 export function stringReliability(r: { q: string; mttr: string; source: string }): {
@@ -487,11 +492,10 @@ export function stringReliability(r: { q: string; mttr: string; source: string }
 } {
   const filled = [r.q.trim(), r.mttr.trim(), r.source].filter(v => v !== '').length
   if (filled === 0) return { value: null, problem: null }
-  if (r.q.trim() === '') return { value: null, problem: 'Battery string reliability: enter the per-string unavailability q, or clear all three fields.' }
-  if (r.mttr.trim() === '') return { value: null, problem: 'Battery string reliability: enter the repair time (MTTR), or clear all three fields.' }
-  if (r.source === '') return { value: null, problem: 'Battery string reliability: choose where the values come from, or clear all three fields.' }
+  const missing = r.q.trim() === '' ? REL_LABELS.q : r.mttr.trim() === '' ? REL_LABELS.mttr : r.source === '' ? REL_LABELS.source : null
+  if (missing) return { value: null, problem: `Fill in ${missing}, or clear all three reliability fields.` }
   const q = Number(r.q), mttr = Number(r.mttr)
-  if (!Number.isFinite(q) || q < 0 || q >= 1) return { value: null, problem: 'Battery string reliability: q is a fraction from 0 up to, not including, 1.' }
-  if (!Number.isFinite(mttr) || mttr <= 0) return { value: null, problem: 'Battery string reliability: the repair time is hours above zero.' }
+  if (!Number.isFinite(q) || q < 0 || q >= 1) return { value: null, problem: `${REL_LABELS.q}: enter a value from 0 up to, not including, 1.` }
+  if (!Number.isFinite(mttr) || mttr <= 0) return { value: null, problem: `${REL_LABELS.mttr}: enter hours above zero.` }
   return { value: { q, mttr_hours: mttr, source: r.source }, problem: null }
 }

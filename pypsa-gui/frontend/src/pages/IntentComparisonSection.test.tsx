@@ -516,12 +516,12 @@ describe('IntentComparisonSection prefill from the project (walkthrough bug 06)'
   })
 
   it.each([
-    [{ q: '0.02' }, 'enter the repair time (MTTR)'],
-    [{ mttr: '24', source: 'measured' }, 'enter the per-string unavailability q'],
-    [{ q: '0.02', mttr: '24' }, 'choose where the values come from'],
-    [{ q: '1', mttr: '24', source: 'measured' }, 'q is a fraction from 0 up to, not including, 1'],
-    [{ q: '-0.1', mttr: '24', source: 'measured' }, 'q is a fraction from 0 up to, not including, 1'],
-    [{ q: '0.02', mttr: '0', source: 'measured' }, 'the repair time is hours above zero'],
+    [{ q: '0.02' }, 'Fill in Repair time per string (h), or clear all three reliability fields.'],
+    [{ mttr: '24', source: 'measured' }, 'Fill in Per-string unavailability (fraction of time), or clear all three reliability fields.'],
+    [{ q: '0.02', mttr: '24' }, 'Fill in Reliability source, or clear all three reliability fields.'],
+    [{ q: '1', mttr: '24', source: 'measured' }, 'Per-string unavailability (fraction of time): enter a value from 0 up to, not including, 1.'],
+    [{ q: '-0.1', mttr: '24', source: 'measured' }, 'Per-string unavailability (fraction of time): enter a value from 0 up to, not including, 1.'],
+    [{ q: '0.02', mttr: '0', source: 'measured' }, 'Repair time per string (h): enter hours above zero.'],
   ])('a partly filled or out-of-range reliability %j keeps Compare off and says why', async (fields, why) => {
     const user = userEvent.setup()
     api.get.mockResolvedValue(null)
@@ -532,7 +532,7 @@ describe('IntentComparisonSection prefill from the project (walkthrough bug 06)'
     if (f.source) await user.selectOptions(screen.getByTestId('intent-rel-source'), f.source)
     await user.click(screen.getByLabelText(/^B\. /)); await user.click(screen.getByLabelText(/^C\. /))
     expect((screen.getByTestId('intent-run') as HTMLButtonElement).disabled).toBe(true)
-    expect(screen.getByTestId('intent-blocked').textContent).toContain(why)
+    expect(screen.getByTestId('intent-blocked').textContent).toBe(why)
   })
 
   it('warns that a placeholder source makes the availability indicative', async () => {

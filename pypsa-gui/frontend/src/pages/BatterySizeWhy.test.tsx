@@ -6,7 +6,7 @@ import { render, screen, cleanup, waitFor } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import type { BessRequirement, BessTable } from '../api/bessRequirement'
 import type { IntentJob } from '../api/intentComparison'
-import BatterySizeWhy from './BatterySizeWhy'
+import BatterySizeWhy, { driverLabel, refusalWords, sentence } from './BatterySizeWhy'
 import tables from './__fixtures__/bessRequirement.json'
 
 const api = vi.hoisted(() => ({ get: vi.fn() }))
@@ -44,11 +44,12 @@ describe('BatterySizeWhy', () => {
     const q = SIZED.groups.load_side.quantities
     const e = text('bess-why-B-load_side-energy_mwh')
     expect(e).toContain('Usable energy')
-    expect(e).toContain(`${q.energy_mwh.value} MWh`)
-    expect(e).toContain('stage 2 (energy)')
+    expect(e).toContain(`${q.energy_mwh.value!.toFixed(1)} MWh`)
+    expect(e).toContain('Energy')
+    expect(e).not.toMatch(/stage \d/)
     const s2 = SIZED.groups.load_side.stages[1]
-    expect(e).toContain(s2.drivers.find(d => d.name === s2.binding)!.label)
-    expect(text('bess-why-B-load_side-strings')).toContain('stage 4 (availability)')
+    expect(e).toContain(driverLabel(s2.drivers.find(d => d.name === s2.binding)!))
+    expect(text('bess-why-B-load_side-strings')).toContain('Availability')
     // Guided shows no driver table.
     expect(screen.queryByTestId('bess-why-B-load_side-drivers')).toBeNull()
   })
@@ -58,9 +59,8 @@ describe('BatterySizeWhy', () => {
     renderIt()
     const q = SIZED.groups.load_side.quantities.energy_mwh
     expect(q.short).toBe(true)
-    expect((await screen.findByTestId('bess-why-B-load_side-energy_mwh-short')).textContent ?? '')
-      .toBe(`the network holds ${q.held!.toLocaleString(undefined, { maximumFractionDigits: 2 })} MWh: short by ${
-        q.shortfall!.toLocaleString(undefined, { maximumFractionDigits: 2 })} MWh`)
+    expect((await screen.findByTestId('bess-why-B-load_side-energy_mwh-short')).textContent)
+      .toBe(`needs ${q.value!.toFixed(1)} MWh · network holds ${q.held!.toFixed(1)} MWh · short ${q.shortfall!.toFixed(1)} MWh`)
   })
 
   it('the availability row is the subsystem value with its caveat, never the critical-load availability', async () => {
@@ -69,7 +69,7 @@ describe('BatterySizeWhy', () => {
     const row = (await screen.findByTestId('bess-why-B-load_side-availability')).textContent ?? ''
     expect(row).toContain('BESS string availability (subsystem)')
     expect(row).not.toContain('Critical-load availability')
-    expect(text('bess-why-B-load_side-subsystem')).toBe(SIZED.groups.load_side.availability!.note)
+    expect(text('bess-why-B-load_side-subsystem')).toBe(`${SIZED.groups.load_side.availability!.note}.`)
     expect(row).toContain('meets target')
   })
 
@@ -77,8 +77,7 @@ describe('BatterySizeWhy', () => {
     api.get.mockResolvedValue(payload({ intents: [{ intent: 'B', outcome: 'pass', bess_requirement: NO_REL }] }))
     renderIt()
     const s = (await screen.findByTestId('bess-why-B-load_side-strings')).textContent ?? ''
-    expect(s).toContain('not sized')
-    expect(s).toContain('no per-string reliability input')
+    expect(text('bess-why-B-load_side-strings-not-sized')).toBe('not sized: no per-string reliability input.')
     expect(s).not.toMatch(/\b0\b/)
     expect(screen.queryByTestId('bess-why-B-load_side-availability')).toBeNull()
     expect(text('bess-why-B-generation_side-note')).toContain('no generation-side battery')
@@ -89,7 +88,8 @@ describe('BatterySizeWhy', () => {
     api.get.mockResolvedValue(payload({ intents: [{ intent: 'B', outcome: 'pass', bess_requirement: PLACEHOLDER }] }))
     renderIt()
     expect((await screen.findByTestId('bess-why-B-load_side-indicative')).textContent ?? '')
-      .toBe('indicative only: the per-string reliability is a placeholder')
+      .toBe('indicative only: the per-string reliability is a placeholder.')
+    expect(text('bess-why-B-load_side-source')).toBe('Reliability source: placeholder')
   })
 
   it('leads with could not check, then out of date, each sentence on its own line', async () => {
@@ -99,9 +99,9 @@ describe('BatterySizeWhy', () => {
     await screen.findByTestId('bess-why-intent-B')
     const lines = [...screen.getByTestId('bess-why').querySelectorAll('[data-testid^="bess-why-could-not-check"], [data-testid^="bess-why-out-of-date"]')]
       .map(n => n.textContent)
-    expect(lines).toEqual(['Could not check: the island sidecar could not be read',
-      'Could not check: the study basis could not be read',
-      'Out of date: the saved network changed since the comparison ran'])
+    expect(lines).toEqual(['Could not check: the island sidecar could not be read.',
+      'Could not check: the study basis could not be read.',
+      'Out of date: the saved network changed since the comparison ran. Run again to see the figures.'])
   })
 
   it('a refused, a tableless and an unfinished intent each say why there is no table', async () => {
@@ -111,8 +111,10 @@ describe('BatterySizeWhy', () => {
     ] }))
     renderIt(job({ status: 'running', progress: { B: 'done', C: 'done', D: 'running', E: 'queued' } }))
     expect((await screen.findByTestId('bess-why-refused-B')).textContent ?? '')
-      .toContain('not sized: string_reliability.q: 1 must be below 1')
-    expect(text('bess-why-notable-C')).toContain('no table')
+      .toContain('not sized: Per-string unavailability (fraction of time): 1 must be below 1.')
+    expect(text('bess-why-refused-B')).not.toContain('string_reliability')
+    expect(text('bess-why-notable-C')).toContain('Stopped: no battery size, the loop was stopped before a result.')
+    expect(text('bess-why-notable-C')).not.toContain('aborted')
     expect(text('bess-why-state-D')).toContain('running')
     expect(text('bess-why-state-E')).toContain('queued')
   })
@@ -133,13 +135,14 @@ describe('BatterySizeWhy', () => {
     for (const st of g.stages) {
       for (const d of st.drivers) {
         const r = text(`bess-why-B-load_side-stage-${st.stage}-${d.name}`)
-        expect(r).toContain(d.label)
+        expect(r).toContain(driverLabel(d))
         expect(r).toContain(d.source)
+        expect(r).not.toMatch(/\(issue \d+\)|\(stage \d\)/)
         expect(r.includes('binds')).toBe(d.name === st.binding)
       }
     }
     const basis = text('bess-why-B-load_side-target-basis')
-    expect(basis).toContain('Target from the study basis: Loss of load expectation 0.88 h/yr')
+    expect(basis).toContain('Target from the study basis: Loss of load expectation 0.876 h/yr')
     expect(basis).toContain(`Cited, not redefined: ${SIZED.site_metric.label}`)
     // Guided rows stay in Expert: the two views agree.
     expect(screen.getByTestId('bess-why-B-load_side-power_mw')).toBeTruthy()
@@ -152,5 +155,13 @@ describe('BatterySizeWhy', () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     rerender(<QueryClientProvider client={client}><BatterySizeWhy name="Hub A" job={job()} /></QueryClientProvider>)
     await waitFor(() => expect(api.get).toHaveBeenCalledTimes(2))
+  })
+
+  it('words: one sentence each, internal references dropped, refusals open with the field label', () => {
+    expect(sentence('no availability target (issue 17)')).toBe('no availability target.')
+    expect(sentence('envelope floor (AS-03), raised by a run (DC chain 07)')).toBe('envelope floor, raised by a run.')
+    expect(sentence('done.')).toBe('done.')
+    expect(refusalWords('string_reliability.mttr_hours: must be above 0')).toBe('Repair time per string (h): must be above 0.')
+    expect(refusalWords("string_reliability.source: 'x' is not one of a, b")).toBe("Reliability source: 'x' is not one of a, b.")
   })
 })

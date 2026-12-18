@@ -1509,37 +1509,41 @@ def project_spec(project_dir, tpl) -> tuple[str, Any, Any]:
 def _planning(tpl, plan: dict):
     """The project's ``Planning``; a malformed block is the spec's own refusal
     (DC chain 19, GK A (58) B1), naming the field, never a Python class name
-    (GK A (59)). The class name goes to the log only."""
+    (GK A (59)). A year is an int or an integral float (2030.0), never a bool
+    (GK A (48)), a fraction or a string (P1); periods increase and the end year
+    is not before the last period (P2). The log carries the field, the kind and
+    the offending value only (P3)."""
+
+    def refuse(words: str, field: str, value) -> DcBackupError:
+        _log.info("planning.%s refused: %s %.80r", field, type(value).__name__, value)
+        return DcBackupError(
+            f"backup: the project's planning block cannot be read ({words})",
+            "planning",
+        )
 
     def whole(field: str, value, words: str) -> int:
-        try:
-            return int(value)
-        except (TypeError, ValueError) as exc:
-            _log.info("planning.%s refused: %s: %s", field, type(exc).__name__, exc)
-            raise DcBackupError(
-                f"backup: the project's planning block cannot be read ({words})",
-                "planning",
-            ) from None
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            raise refuse(words, field, value)
+        if isinstance(value, float) and not (
+            math.isfinite(value) and value.is_integer()
+        ):
+            raise refuse(words, field, value)
+        return int(value)
 
     if "end_year" not in plan:
-        _log.info("planning.end_year refused: missing")
-        raise DcBackupError(
-            "backup: the project's planning block cannot be read "
-            "(the planning block has no end_year)",
-            "planning",
-        )
+        raise refuse("the planning block has no end_year", "end_year", None)
     periods = plan["periods"]
     if not isinstance(periods, (list, tuple)):
-        _log.info("planning.periods refused: %s", type(periods).__name__)
-        raise DcBackupError(
-            "backup: the project's planning block cannot be read "
-            "(periods must be a list of whole years)",
-            "planning",
-        )
+        raise refuse("periods must be a list of whole years", "periods", periods)
     years = tuple(whole("periods", y, "periods must be whole years") for y in periods)
-    return tpl.Planning(
-        years, whole("end_year", plan["end_year"], "end_year must be a whole year")
-    )
+    end_year = whole("end_year", plan["end_year"], "end_year must be a whole year")
+    if any(b <= a for a, b in zip(years, years[1:])):
+        raise refuse("periods must be increasing years", "periods", periods)
+    if end_year < years[-1]:
+        raise refuse(
+            "end_year must not be before the last period", "end_year", end_year
+        )
+    return tpl.Planning(years, end_year)
 
 
 def project_bess_sizing(
