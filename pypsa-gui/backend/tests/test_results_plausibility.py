@@ -543,3 +543,478 @@ def test_a_network_without_curtailable_generators_is_not_evaluated(network):
     assert not_evaluated(got, "curtailment_share") == [
         "No native curtailable generators."
     ]
+
+
+# Mutation-triage kills (GK A on #851): each test pins the exact coverage text
+# or finding a guard produces, so a weakened guard changes observable output.
+
+NO_PRICE_BASIS = "Price trigger not evaluated: no admitted raw nodal duals and objective-weight basis."
+NO_PRICE_WEIGHTS = "Price trigger not evaluated: positive objective weights and explicit VoLL are required."
+NO_CAPTURE = "No complete finite lost-load capture for this result."
+
+
+def loss(n, **columns):
+    return pd.DataFrame(columns, index=n.snapshots)
+
+
+@pytest.mark.parametrize(
+    "fault", ["none", "text", "no_columns", "other_snapshots", "duplicate", "unknown"]
+)
+def test_an_incomplete_lost_load_capture_is_named_not_malformed(network, fault):
+    frame = loss(network, B=[0.0, 12.0])
+    if fault == "text":
+        frame["B"] = ["none", "12 MW"]
+    if fault == "no_columns":
+        frame = frame[[]]
+    if fault == "other_snapshots":
+        frame.index = pd.date_range("2027-01-01", periods=2, freq="h")
+    if fault == "duplicate":
+        frame = pd.concat([frame, frame], axis=1)
+    if fault == "unknown":
+        frame.columns = ["Unknown"]
+    capture = None if fault == "none" else {"lost_load_t": frame}
+    got = evaluate(network, capture=capture)
+    assert not_evaluated(got, "lost_load") == [NO_CAPTURE]
+    assert not flagged(got, "lost_load")
+
+
+def test_dust_exactly_at_the_negative_shed_threshold_is_evaluated(network):
+    from services.adequacy.metrics import DEFAULT_SHED_THRESHOLD_MW as tol
+
+    capture = {"lost_load_t": loss(network, B=[-tol, 0.0])}
+    got = evaluate(network, capture=capture)
+    assert got["coverage"]["rules"]["lost_load"] == clean_lost_load_coverage(network)
+    assert not_evaluated(got, "lost_load") == [NO_PRICE_BASIS]
+
+
+@pytest.mark.parametrize(
+    "energy,message",
+    [
+        (float("nan"), "Solve-time loss energy capture is incomplete or non-finite."),
+        (-5.0, "Period None: loss energy is non-finite or negative."),
+    ],
+)
+def test_non_finite_or_negative_solve_time_energy_is_not_evaluated(
+    network, energy, message
+):
+    capture = {
+        "lost_load_t": loss(network, B=[0.0, 12.0]),
+        "lost_load_load_period_mwh": pd.DataFrame({"B": [energy]}, index=["ALL"]),
+    }
+    got = evaluate(network, capture=capture)
+    assert not flagged(got, "lost_load")
+    assert not_evaluated(got, "lost_load")[0] == message
+
+
+@pytest.mark.parametrize("fault", ["missing", "text", "negative", "zero"])
+def test_generator_weighting_faults_are_named_by_both_energy_rules(network, fault):
+    sw = network.snapshot_weightings
+    if fault == "missing":
+        sw.drop(columns=["generators"], inplace=True)
+    else:
+        sw["generators"] = {"text": "one hour", "negative": -1.0, "zero": 0.0}[fault]
+    got = evaluate(network, capture={"lost_load_t": loss(network, B=[0.0, 12.0])})
+    assert not got["findings"]
+    if fault == "zero":
+        assert not_evaluated(got, "lost_load") == [
+            "Period None: no positive energy weighting.",
+            NO_PRICE_BASIS,
+        ]
+        assert not_evaluated(got, "curtailment_share") == [
+            "solar, period None: no positive admitted available energy."
+        ]
+    else:
+        assert not_evaluated(got, "lost_load") == [
+            "Generator energy weightings are unavailable or invalid."
+        ]
+        assert not_evaluated(got, "curtailment_share") == [
+            "Invalid generator energy weightings."
+        ]
+
+
+@pytest.mark.parametrize("fault", ["no_years", "other_period", "zero_years"])
+def test_investment_period_year_faults_are_named_by_both_energy_rules(network, fault):
+    network.set_snapshots(
+        pd.MultiIndex.from_product(
+            [[2030], pd.date_range("2026-01-01", periods=2, freq="h")]
+        )
+    )
+    network.generators_t.p = pd.DataFrame(
+        {"Solar": [40.0, 40.0]}, index=network.snapshots
+    )
+    ipw = network.investment_period_weightings
+    if fault == "no_years":
+        ipw.drop(columns="years", inplace=True)
+    if fault == "other_period":
+        ipw.drop(2030, inplace=True)
+        ipw.loc[2040] = [1.0, 1.0]
+    if fault == "zero_years":
+        ipw.loc[2030, "years"] = 0.0
+    got = evaluate(network, capture={"lost_load_t": loss(network, B=[0.0, 12.0])})
+    assert not got["findings"]
+    assert not_evaluated(got, "lost_load") == [
+        "Generator energy weightings are unavailable or invalid."
+    ]
+    assert not_evaluated(got, "curtailment_share") == [
+        "Invalid generator energy weightings."
+    ]
+
+
+@pytest.mark.filterwarnings("ignore:overflow:RuntimeWarning")
+def test_energy_totals_that_overflow_are_not_evaluated(network):
+    """Finite inputs can still overflow; the result must stay JSON-safe."""
+    import json
+
+    network.snapshot_weightings["generators"] = 1e308
+    got = evaluate(network, capture={"lost_load_t": loss(network, B=[0.0, 12.0])})
+    assert not got["findings"]
+    assert not_evaluated(got, "lost_load") == [
+        "Period None: loss energy is non-finite or negative.",
+        NO_PRICE_BASIS,
+    ]
+    assert not_evaluated(got, "curtailment_share") == [
+        "solar, period None: no positive admitted available energy."
+    ]
+    json.dumps(got, allow_nan=False)
+
+
+@pytest.mark.parametrize(
+    "column,target,severity,cap_mwh,basis",
+    [
+        ("B", {"cap_mwh": 0.0, "source": "ENS"}, "error", 0.0, "ENS"),
+        ("B", {"cap_mwh": 12.0, "source": "ENS"}, "warning", 12.0, "ENS"),
+        ("B", {"cap_mwh": 20.0}, "error", None, None),
+        ("H", {"cap_mwh": 20.0, "source": "ENS"}, "error", None, None),
+    ],
+)
+def test_an_ens_cap_is_admitted_only_with_a_source_for_electrical_loss(
+    network, column, target, severity, cap_mwh, basis
+):
+    network.add("Bus", "H", carrier="heat")
+    capture = {"lost_load_t": loss(network, **{column: [0.0, 12.0]})}
+    (f,) = flagged(
+        evaluate(network, capture=capture, ens_targets={None: target}), "lost_load"
+    )
+    assert f["severity"] == severity
+    assert f["threshold"]["cap_mwh"] == cap_mwh
+    assert f["basis"] == (basis or "No admitted ENS cap; observed unserved energy.")
+
+
+def test_lost_load_facts_name_only_the_locations_that_shed(network):
+    network.add("Bus", "C", carrier="AC")
+    capture = {"lost_load_t": loss(network, B=[0.0, 12.0], C=[0.0, 0.0])}
+    (f,) = flagged(evaluate(network, capture=capture), "lost_load")
+    assert [fact.get("bus") for fact in f["facts"]] == [None, "B"]
+
+
+@pytest.mark.parametrize("below_voll,expected", [(1e-6, 1), (0.5, 0)])
+def test_price_trigger_fires_within_the_relative_voll_tolerance(
+    network, below_voll, expected
+):
+    voll = 8000.0
+    capture = {"lost_load_t": loss(network, B=[0.0, 0.0]), "voll_eur_per_mwh": voll}
+    raw = loss(network, B=[voll * (1 - below_voll), 0.0])
+    got = evaluate(network, capture=capture, raw_prices=raw)
+    assert len(flagged(got, "lost_load")) == expected
+    assert got["coverage"]["rules"]["lost_load"] == {
+        "verdict": "flagged" if expected else "passed",
+        "not_evaluated": [],
+    }
+
+
+@pytest.mark.parametrize(
+    "fault,message",
+    [
+        ("no_prices", NO_PRICE_BASIS),
+        ("other_snapshots", NO_PRICE_BASIS),
+        ("no_voll", NO_PRICE_WEIGHTS),
+        ("nan_voll", NO_PRICE_WEIGHTS),
+        ("zero_voll", NO_PRICE_WEIGHTS),
+        ("zero_objective", NO_PRICE_WEIGHTS),
+        ("no_period_objective", NO_PRICE_WEIGHTS),
+    ],
+)
+def test_price_trigger_basis_faults_are_named(network, fault, message):
+    if fault == "no_period_objective":
+        network.set_snapshots(
+            pd.MultiIndex.from_product(
+                [[2030], pd.date_range("2026-01-01", periods=2, freq="h")]
+            )
+        )
+    capture = {
+        "lost_load_t": loss(network, B=[0.0, 0.0]),
+        "voll_eur_per_mwh": {"no_voll": None, "nan_voll": float("nan")}.get(
+            fault, 0.0 if fault == "zero_voll" else 8000.0
+        ),
+    }
+    raw = None if fault == "no_prices" else loss(network, B=[8000.0, 0.0])
+    if fault == "other_snapshots":
+        raw.index = pd.date_range("2027-01-01", periods=2, freq="h")
+    if fault == "zero_objective":
+        network.snapshot_weightings["objective"] = [0.0, 1.0]
+    got = evaluate(
+        network,
+        capture=capture,
+        raw_prices=raw,
+        period_objective_weights={} if fault == "no_period_objective" else None,
+    )
+    assert not got["findings"]
+    assert not_evaluated(got, "lost_load") == [message]
+
+
+def test_rules_with_nothing_to_screen_say_so(network):
+    got = evaluate(network, capture={"lost_load_t": loss(network, B=[0.0, 0.0])})
+    assert not_evaluated(got, "branch_overload") == ["No passive branches."]
+    assert not_evaluated(got, "storage_simultaneous") == [
+        "No StorageUnits; Store/Link cycling is not covered."
+    ]
+    assert not_evaluated(got, "build_at_bound") == ["No extendable capacity bounds."]
+
+
+@pytest.mark.parametrize(
+    "fault",
+    ["zero_rating", "nan_rating", "nan_p0", "nan_p1", "nan_limit", "zero_limit"],
+)
+def test_branch_rating_and_flow_faults_are_not_evaluated(network, fault):
+    network.add("Bus", "C")
+    network.add("Line", "L", bus0="B", bus1="C", s_nom=100.0)
+    network.lines_t.p0 = loss(network, L=[150.0, 10.0])
+    network.lines_t.p1 = loss(network, L=[-150.0, -10.0])
+    network.lines_t.s_max_pu = loss(network, L=[1.0, 1.0])
+    if fault in ("zero_rating", "nan_rating"):
+        network.lines.loc["L", "s_nom"] = (
+            0.0 if fault == "zero_rating" else float("nan")
+        )
+    if fault in ("nan_p0", "nan_p1"):
+        getattr(network.lines_t, fault[-2:]).iloc[1, 0] = float("nan")
+    if fault in ("nan_limit", "zero_limit"):
+        network.lines_t.s_max_pu.iloc[1, 0] = float("nan") if "nan" in fault else 0.0
+    got = evaluate(network, capture=None)
+    assert not flagged(got, "branch_overload")
+    assert not_evaluated(got, "branch_overload") == [
+        "L, period None: missing finite endpoint flows or positive planning rating."
+    ]
+
+
+def test_an_extendable_branch_is_screened_against_its_optimised_rating(network):
+    network.add("Bus", "C")
+    network.add("Line", "L", bus0="B", bus1="C", s_nom=50.0, s_nom_extendable=True)
+    network.lines.loc["L", "s_nom_opt"] = 100.0
+    network.lines_t.p0 = loss(network, L=[150.0, 10.0])
+    network.lines_t.p1 = -network.lines_t.p0
+    got = evaluate(network, capture=None)
+    (f,) = flagged(got, "branch_overload")
+    assert f["facts"][0]["value"] == 1.5
+    assert (f["facts"][1]["source"], f["facts"][1]["value"]) == ("s_nom_opt", 100.0)
+    assert not_evaluated(got, "branch_overload") == []
+
+
+def test_multi_period_branches_follow_build_year_lifetime_and_extendability(network):
+    network.set_snapshots(
+        pd.MultiIndex.from_product(
+            [[2030], pd.date_range("2026-01-01", periods=2, freq="h")]
+        )
+    )
+    network.add("Bus", "C")
+    network.add("Line", "New", bus0="B", bus1="C", s_nom=100, build_year=2030)
+    network.add(
+        "Line", "Old", bus0="B", bus1="C", s_nom=100, build_year=2010, lifetime=20
+    )
+    network.add("Line", "Ext", bus0="B", bus1="C", s_nom=100, s_nom_extendable=True)
+    flows = pd.DataFrame(150.0, index=network.snapshots, columns=network.lines.index)
+    network.lines_t.p0, network.lines_t.p1 = flows, -flows
+    got = evaluate(network, capture=None)
+    (f,) = flagged(got, "branch_overload")
+    assert (f["facts"][0]["component"], f["facts"][0]["period"]) == ("New", "2030")
+    assert not_evaluated(got, "branch_overload") == [
+        "Old, period 2030: outside build year/lifetime.",
+        "Ext, period 2030: effective branch capacity is not covered.",
+    ]
+
+
+def test_tables_missing_an_optional_column_are_screened_not_malformed(network):
+    """row.get() tolerates a native table without an optimised or bound column."""
+    network.add("Bus", "C")
+    network.add("Line", "L", bus0="B", bus1="C", s_nom=100.0, s_nom_extendable=True)
+    network.lines_t.p0 = loss(network, L=[10.0, 10.0])
+    network.lines_t.p1 = -network.lines_t.p0
+    network.add("StorageUnit", "Battery", bus="B", p_nom_extendable=True)
+    network.storage_units_t.p_store = loss(network, Battery=[0.0, 0.0])
+    network.storage_units_t.p_dispatch = loss(network, Battery=[0.0, 0.0])
+    network.lines.drop(columns="s_nom_opt", inplace=True)
+    network.storage_units.drop(columns="p_nom_opt", inplace=True)
+    network.generators.loc["Solar", ["p_nom_extendable", "p_nom_min"]] = [True, 100.0]
+    network.generators.drop(columns="p_nom_max", inplace=True)
+    got = evaluate(network, capture=None)
+    assert not_evaluated(got, "branch_overload") == [
+        "L, period None: missing finite endpoint flows or positive planning rating."
+    ]
+    assert not_evaluated(got, "storage_simultaneous") == [
+        "Battery: separate finite StorageUnit charge/discharge and capacity are required."
+    ]
+    (f,) = flagged(got, "build_at_bound")
+    assert "forced" in f["explanation"]
+    assert not_evaluated(got, "build_at_bound") == [
+        "StorageUnit Battery: no finite nonnegative optimised capacity.",
+        "Line L: no finite nonnegative optimised capacity.",
+    ]
+
+
+@pytest.mark.parametrize(
+    "fault,message",
+    [
+        ("other_snapshots", "No complete finite generator dispatch."),
+        (
+            "nan_availability",
+            "Generator availability is missing, negative or non-finite.",
+        ),
+        (
+            "negative_dispatch",
+            "solar, period None: no positive admitted available energy.",
+        ),
+    ],
+)
+def test_curtailment_input_faults_are_named(network, fault, message):
+    if fault == "other_snapshots":
+        network.generators_t.p.index = pd.date_range("2027-01-01", periods=2, freq="h")
+    if fault == "nan_availability":
+        network.generators_t.p_max_pu = loss(network, Solar=[float("nan"), 1.0])
+    if fault == "negative_dispatch":
+        network.generators_t.p["Solar"] = [-1.0, 40.0]
+    got = evaluate(network, capture=None)
+    assert not flagged(got, "curtailment_share")
+    assert not_evaluated(got, "curtailment_share") == [message]
+
+
+def test_curtailment_counts_dark_and_fully_curtailed_hours(network):
+    network.generators_t.p_max_pu = loss(network, Solar=[0.0, 1.0])
+    network.generators_t.p["Solar"] = [0.0, 40.0]
+    got = evaluate(network, capture=None)
+    (f,) = flagged(got, "curtailment_share")
+    assert f["facts"][0]["value"] == 0.6
+    assert not_evaluated(got, "curtailment_share") == []
+
+
+def test_curtailment_exactly_at_the_share_is_not_flagged(network):
+    network.generators_t.p["Solar"] = [70.0, 70.0]
+    got = evaluate(network, capture=None)
+    assert got["coverage"]["rules"]["curtailment_share"] == {
+        "verdict": "passed",
+        "not_evaluated": [],
+    }
+
+
+@pytest.mark.parametrize(
+    "fault",
+    [
+        "nan_capacity",
+        "negative_capacity",
+        "nan_charge",
+        "nan_discharge",
+        "charge_off_snapshots",
+        "discharge_off_snapshots",
+    ],
+)
+def test_storage_unit_faults_are_named_not_passed(network, fault):
+    network.add("StorageUnit", "Battery", bus="B", p_nom=100.0)
+    charge = loss(network, Battery=[5.0, 0.0])
+    discharge = loss(network, Battery=[5.0, 0.0])
+    if fault.endswith("capacity"):
+        network.storage_units.loc["Battery", "p_nom"] = (
+            float("nan") if fault == "nan_capacity" else -1.0
+        )
+    if fault in ("nan_charge", "nan_discharge"):
+        (charge if fault == "nan_charge" else discharge).iloc[1, 0] = float("nan")
+    if fault.endswith("off_snapshots"):
+        other = pd.date_range("2027-01-01", periods=2, freq="h")
+        (charge if fault.startswith("charge") else discharge).index = other
+    network.storage_units_t.p_store, network.storage_units_t.p_dispatch = (
+        charge,
+        discharge,
+    )
+    got = evaluate(network, capture=None)
+    assert not flagged(got, "storage_simultaneous")
+    assert got["coverage"]["rules"]["storage_simultaneous"] == {
+        "verdict": "not_evaluated",
+        "not_evaluated": [
+            "Battery: separate finite StorageUnit charge/discharge and capacity are required."
+        ],
+    }
+
+
+def test_an_unbuilt_storage_unit_is_screened(network):
+    network.add("StorageUnit", "Battery", bus="B", p_nom=0.0)
+    network.storage_units_t.p_store = loss(network, Battery=[0.0, 0.0])
+    network.storage_units_t.p_dispatch = loss(network, Battery=[0.0, 0.0])
+    got = evaluate(network, capture=None)
+    assert got["coverage"]["rules"]["storage_simultaneous"] == {
+        "verdict": "passed",
+        "not_evaluated": [],
+    }
+
+
+@pytest.mark.parametrize(
+    "opt,missing",
+    [
+        (float("nan"), ["Generator Solar: no finite nonnegative optimised capacity."]),
+        (-1.0, ["Generator Solar: no finite nonnegative optimised capacity."]),
+        (0.0, []),
+    ],
+)
+def test_optimised_capacity_must_be_finite_and_nonnegative(network, opt, missing):
+    network.generators.loc["Solar", ["p_nom_extendable", "p_nom_opt"]] = [True, opt]
+    got = evaluate(network, capture=None)
+    assert not flagged(got, "build_at_bound")
+    assert got["coverage"]["rules"]["build_at_bound"] == {
+        "verdict": "not_evaluated" if missing else "passed",
+        "not_evaluated": missing,
+    }
+
+
+@pytest.mark.parametrize("opt,expected", [(999999.0, 1), (999998.0, 0)])
+def test_capacity_bound_tolerance_is_relative_to_the_bound(network, opt, expected):
+    """REL_TOL * 1e6 MW = 1 MW, exactly representable at both ends."""
+    network.generators.loc["Solar", ["p_nom_extendable", "p_nom_max", "p_nom_opt"]] = [
+        True,
+        1e6,
+        opt,
+    ]
+    assert len(flagged(evaluate(network, capture=None), "build_at_bound")) == expected
+
+
+@pytest.mark.parametrize(
+    "kind,nominal,unit",
+    [("Generator", "p_nom", "MW"), ("Line", "s_nom", "MVA"), ("Store", "e_nom", "MWh")],
+)
+def test_capacity_bound_units_follow_the_nominal_attribute(
+    network, kind, nominal, unit
+):
+    if kind != "Generator":
+        kwargs = {"bus": "B"} if kind == "Store" else {"bus0": "B", "bus1": "B"}
+        network.add(kind, "Solar", **kwargs)
+    static = network.components[kind].static
+    static.loc[
+        "Solar", [nominal + "_extendable", nominal + "_max", nominal + "_opt"]
+    ] = [
+        True,
+        10.0,
+        10.0,
+    ]
+    (f,) = flagged(evaluate(network, capture=None), "build_at_bound")
+    assert [fact["unit"] for fact in f["facts"]] == [unit, unit]
+
+
+def test_errors_sort_before_warnings_across_rules(network):
+    network.add("Bus", "C")
+    network.add("Line", "L", bus0="B", bus1="C", s_nom=100.0)
+    network.lines_t.p0 = loss(network, L=[150.0, 10.0])
+    network.lines_t.p1 = -network.lines_t.p0
+    got = evaluate(
+        network,
+        capture={"lost_load_t": loss(network, B=[0.0, 12.0])},
+        ens_targets={None: {"cap_mwh": 20.0, "source": "ENS"}},
+    )
+    assert [(f["rule_id"], f["severity"]) for f in got["findings"]] == [
+        ("branch_overload", "error"),
+        ("lost_load", "warning"),
+    ]
