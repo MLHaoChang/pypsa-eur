@@ -741,7 +741,7 @@ class Turn:
         if profile == assurance_metrics.time_to_power.PROFILE:
             lines.extend(assurance_metrics.time_to_power.notes(record["raw"], _label))
         if profile in assurance_metrics.copt_screen.PROFILES:
-            lines.extend(assurance_metrics.copt_screen.notes(record["raw"]))
+            lines.extend(assurance_metrics.copt_screen.notes(record["raw"], record.get("stored_inputs_notes", ())))
         if profile in assurance_metrics.investment.PROFILES:
             lines.extend(assurance_metrics.investment.notes(record["raw"], _label))
         for slot in record["slots"]:

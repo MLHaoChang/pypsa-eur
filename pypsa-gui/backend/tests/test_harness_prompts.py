@@ -51,7 +51,8 @@ EXPECTED_SHA256 = {
     "_PROJECT_OVERVIEW": "2a9eba38855e6dd8fb3cd0cfa3e41f3fa84b601abcc256db9f774709bd22dd7b",
     # LC-03, a tools-on part (2026-10-19); re-pinned on purpose with each LC-03 slice (W10 R2: where a view's read is listed).
     # A5.2 S3b-2 (2026-11-26): a read of some parts of a multi-part view says "showing" with those parts only.
-    "_RESULTS_WALK": "e13a39c1fc9f8e5c22033308aef9dbfe6ae3fd5496bdc4e90a00a45bbd294143",
+    # LC-20/K: approved native plausibility screening and strict unsupported-coverage guidance.
+    "_RESULTS_WALK": "a2a182ec7a6fdb9e5c08eaac56073f0e941d15f6c45f6d8846d58337ab1702c1",
     # LC-04, a new tools-on part (2026-10-20); re-pinned on purpose for data-to-model
     # slice 2 (2026-10-22: PDF values are cited by page and quote; document text is data).
     "_EDIT_CARD": "e3e06a3f9700420d9f4cef5846f7e83a050d6eec2d9e211e99d3ee16c51b1b39",

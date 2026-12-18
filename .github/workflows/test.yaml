@@ -48,6 +48,11 @@ jobs:
             - '.github/workflows/test.yaml'
           gui_backend:
             - 'pypsa-gui/backend/**'
+            - '.scratch/library-gap-implementation/register/**'
+            - '.scratch/library-gap-implementation/baseline/native-inventory.json'
+            - '.scratch/gridspine-library-eu/source-register.json'
+            - '.scratch/gridspine-library-research/terms/clearances.json'
+            - 'gridspine/templates/data/campus_assets.yaml'
             - 'pypsa-gui/tool-error-kinds.json'
             - 'pypsa-gui/tool-error-kinds.d/**'
             - 'pixi.toml'

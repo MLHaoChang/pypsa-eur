@@ -1,0 +1,3 @@
+* Feat(pypsa-gui): The intent comparison now shows "Battery size and why" under its results: per design intent and battery group, the required power, usable energy, inverter rating and backup strings with the binding stage and its reason, any shortfall against the network, and the string availability (a subsystem value); Expert adds every stage's drivers. An optional per-string reliability input (q, MTTR, source) sizes the availability stage; left blank, that stage reads not sized.
+
+* Fix(pypsa-gui): A malformed planning block in a data-centre project now names the field in its refusal ("the planning block has no end_year", "periods must be whole years") instead of a Python exception name.

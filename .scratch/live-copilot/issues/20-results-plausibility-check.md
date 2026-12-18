@@ -3,9 +3,9 @@
 
 # LC-20 — "do these results make sense?"
 
-Status: done (built as study-harness 05, #1123, SH-FOLD-1; plausibility box stays open, K #851)
+Status: done (built as study-harness 05, #1123, SH-FOLD-1; plausibility rules merged in K #851; follow-ups 20b, 20c)
 Previous status: ready-for-agent. Owner decision Q5 = A (2026-10-19): the first item
-Progress: Only interim rung (prompt chains pre-solve checks, says rules absent) merged; no native post-solve plausibility rule set or tool.
+Progress: Outsourced task K implements the first five shared native screening rules through get_results(result_kind=plausibility); study-harness issue 05 owns their gate adapters. Checked plausibility publication is deferred to the assurance follow-up 'Checked plausibility findings: a bounded plausibility evidence/profile adapter' (assistant-assurance issue 10). The remaining six rules, tab navigation and sensitivity checks stay follow-ups; strict turns retain unsupported-coverage refusal with no unchecked fallback. Implementation merged in #851 (2026-12-18).
 after LC-05 closes, ahead of the other LC-06 work, with the interim rung
 (item 4) from LC-03 on.
 Type: task

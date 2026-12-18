@@ -119,6 +119,8 @@ ROUTE_SURFACES: dict[tuple[str, str], frozenset[str]] = {
     # same bytes as export_run_evidence, re-serialised by no one, so no own
     # economics surface.
     ("routers/results.py", "get_run_evidence_file"): frozenset(),
+    # Native physics/VoLL screening; no CAPEX or fixed-cost economics roll-up.
+    ("routers/results.py", "get_plausibility"): frozenset(),
     ("routers/results.py", "get_cost_breakdown"):          frozenset({"cost_breakdown"}),
     ("routers/results.py", "get_objective_decomposition"):  frozenset(),
     ("routers/results.py", "get_economics_by_carrier"):     frozenset({"economics_by_carrier"}),

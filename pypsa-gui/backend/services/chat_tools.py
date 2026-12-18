@@ -611,11 +611,12 @@ _RESULTS_ENUM = (
     "line_duals", "voltages", "line_reactive", "transformer_reactive",
     "prices", "price_drivers", "curtailment", "lost_load", "loads",
     "asset_economics", "billing", "cfe_score", "value_flows", "renewable_fraction",
-    "operating_reserve",
+    "operating_reserve", "plausibility",
 )
 
 
 _RESULTS_HANDLER_NAMES: dict[str, str] = {
+    "plausibility": "get_plausibility",
     # Names verified against `grep ^def routers/results.py` (Phase 1 recon).
     "cost_breakdown": "get_cost_breakdown",
     "objective_decomposition": "get_objective_decomposition",
