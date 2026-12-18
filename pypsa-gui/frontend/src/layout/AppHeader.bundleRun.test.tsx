@@ -21,7 +21,7 @@ vi.mock('../api/flow', async (orig) => ({
   getProjectFlow: vi.fn(),
 }))
 vi.mock('../hooks/useSolveQueue', () => ({
-  useSolveQueue: () => ({ data: { jobs: [], running: [], paused: false } }),
+  useSolveQueue: () => ({ data: { jobs: [{ id: 'j1', kind: 'scenario_bundle', status: 'queued', project_id: 'fork-1', project_name: 'f', position: 1 }], running: [], paused: false } }),
   useEnqueueSolve: () => ({ mutateAsync: enqueue, isPending: false }),
   useAbortJob: () => ({ mutateAsync: vi.fn(), isPending: false }),
   activeJobForProject: vi.fn(() => undefined),
@@ -75,11 +75,13 @@ describe('AppHeader — a running bundle stage', () => {
     vi.mocked(scenarioBundleApi.get).mockResolvedValue(view('running'))
     renderHeader()
     const blocker = await screen.findByTestId('run-blocker')
-    expect(blocker.textContent).toMatch(/three futures to finish/i)
+    expect(blocker.textContent).toBe('The three futures are running. Stop them in Three futures, or wait for them to finish.')
     const run = screen.getByRole('button', { name: /^Run/ })
     expect((run as HTMLButtonElement).disabled).toBe(true)
     expect(run.getAttribute('title')).toMatch(/three futures are running/i)
     expect(screen.getByText('Running futures…')).toBeTruthy()
+    // one header indicator for the run, never also the queue's count
+    expect(screen.queryByTestId('runs-indicator')).toBeNull()
   })
 
   it.each(['done', 'failed', 'aborted', null])('Run is free again when the run is %s', async s => {
