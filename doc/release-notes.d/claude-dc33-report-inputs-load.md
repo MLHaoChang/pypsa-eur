@@ -1,0 +1,1 @@
+* Feat(pypsa-gui): The report gains an "Inputs and assumptions" chapter (the study chain's assumptions rows) and a "High-resolution load and BESS requirements" chapter (the stored load-smoothing run); each says "not established" when its source is missing, and the four-stage BESS sizing is stated not established until its result is stored.
