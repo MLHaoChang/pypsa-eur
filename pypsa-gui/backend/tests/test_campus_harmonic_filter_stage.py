@@ -597,6 +597,59 @@ def test_a_priced_filter_whose_design_is_not_fresh_marks_the_schedule_stale(
     assert es.for_project(hub)["stale"] is False
 
 
+def _republish_before_freshness(monkeypatch, run, seen):
+    """GK A (61) H3-T: the filter record is rewritten (same content, other bytes) after the caller read its
+    rows and before the real freshness check runs; ``seen`` collects what that check returns."""
+    real = ce.harmonic_filter_freshness
+
+    def republished(*a, **k):
+        meta = run / ce.HARMONIC_FILTER_META
+        meta.write_text(json.dumps(json.loads(meta.read_text()), indent=1))
+        seen.append(real(*a, **k))
+        return seen[-1]
+
+    monkeypatch.setattr(ce, "harmonic_filter_freshness", republished)
+
+
+def test_the_state_reads_unknown_when_the_run_changes_while_it_is_read(
+    hub,  # noqa: F811
+    monkeypatch,
+):
+    _publish(hub, harmonic_resonance_clearance_h=CLEARANCE)
+    _run(hub)
+    run = ce.campus_dir(hub) / "run"
+    assert _filter(hub)["freshness"] == "fresh"
+    seen = []
+    _republish_before_freshness(monkeypatch, run, seen)
+    f = _filter(hub)
+    assert seen == [_unknown(ce.FILTER_RUN_CHANGED)]
+    assert (f["freshness"], f["reason"]) == (
+        "unknown",
+        ce.FILTER_UNCHECKED.format("the run changed while it was read"),
+    )
+
+
+def test_the_schedule_never_reads_fresh_when_the_run_changes_while_it_is_read(
+    hub,  # noqa: F811
+    monkeypatch,
+):
+    from services import equipment_schedule as es
+
+    _publish(hub, harmonic_resonance_clearance_h=CLEARANCE)
+    _run(hub)
+    run = ce.campus_dir(hub) / "run"
+    real = es.build
+    priced = es._row(kind="filter", asset="single-tuned filter, h 5", capex_eur=1.0)
+    monkeypatch.setattr(
+        es, "build", lambda *a, **k: {**real(*a, **k), "rows": [priced]}
+    )
+    assert es.for_project(hub)["stale"] is False
+    seen = []
+    _republish_before_freshness(monkeypatch, run, seen)
+    assert es.for_project(hub)["stale"] is True
+    assert seen == [_unknown(ce.FILTER_RUN_CHANGED)]
+
+
 @pytest.mark.parametrize(
     "scan", [("error", "meta"), ()], ids=["scan error beside its record", "no scan"]
 )
