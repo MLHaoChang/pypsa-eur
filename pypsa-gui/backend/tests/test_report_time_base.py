@@ -496,3 +496,37 @@ def test_a_revision_that_moves_during_the_read_states_busy_and_prints_no_figures
         and "63" not in text
     )
     assert any("revision moved" in r.message for r in caplog.records)
+
+
+def test_a_context_swapped_during_the_read_states_busy_and_prints_no_figures(
+    client, route, monkeypatch, caplog
+):
+    from types import SimpleNamespace
+
+    from routers import time_base_fidelity as tbf
+    from services import study_chain
+
+    real, resident = tbf.get_time_base_fidelity, study_chain._resident
+    swapped = SimpleNamespace(network_revision=route.ctx.network_revision)
+    state = {"read": False}
+
+    def read_then_swap(proj):
+        out = real(proj)
+        state["read"] = True
+        return out
+
+    monkeypatch.setattr(tbf, "get_time_base_fidelity", read_then_swap)
+    monkeypatch.setattr(
+        study_chain,
+        "_resident",
+        lambda *a, **k: swapped if state["read"] else resident(*a, **k),
+    )
+    with caplog.at_level(logging.WARNING):
+        sec = _section(client, route.name)
+    text = json.dumps(sec)
+    assert (
+        sec["status"] == "not_established"
+        and "being written to" in text
+        and "63" not in text
+    )
+    assert any("revision moved" in r.message for r in caplog.records)

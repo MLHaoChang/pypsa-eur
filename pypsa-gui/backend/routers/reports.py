@@ -422,8 +422,10 @@ def _study_time_base_source(project: AuthorizedProject) -> dict[str, Any]:
     try:
         before = getattr(ctx, "network_revision", None)
         figures = tbf_router.get_time_base_fidelity(project)
-        after = getattr(ctx, "network_revision", None)
-        if before != after:     # an edit landed during the read: the figures may be a mix
+        after_ctx = study_chain._resident(project.name, project.registry_key)
+        after = getattr(after_ctx, "network_revision", None)
+        # An edit, or a network swap that replaces the context object, during the read: the figures may be a mix.
+        if after_ctx is not ctx or before != after:
             logger.warning("reports: time base not read: network revision moved %r -> %r", before, after)
             return {"time_base": {"state": "busy", "message": "The network was edited while its time base was read."}}
         return {"time_base": {"state": "current", "figures": figures, "network_revision": after}}
