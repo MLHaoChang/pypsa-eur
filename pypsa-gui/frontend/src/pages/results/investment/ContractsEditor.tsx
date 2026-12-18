@@ -8,7 +8,7 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { NumInput } from './NumInput'
 import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
 import { commercialApi, libraryApi } from '../../../api/commercial'
-import type { CommercialConfig, CommercialContract, ConnectionAgreement, LibraryRef } from '../../../api/types'
+import type { CommercialConfig, CommercialContract, ConnectionAgreement, LibraryRef, UpdateEntry } from '../../../api/types'
 import { useUIStore } from '../../../store/uiStore'
 import { openSectionInGuided, withReturnFrom, withReturnFromEconomics } from '../../../layout/flowNavigation'
 import { networkApi } from '../../../api/network'
@@ -30,6 +30,8 @@ import {
   unfilledPlaceholders, type ContractType, type FieldSpec,
 } from './contractModel'
 import { ACTION } from './actionStyle'
+import LibraryUpdateNotice from './LibraryUpdateNotice'
+import { buildUpdate } from './libraryUpdates'
 import { SaveToLibrary } from './SaveToLibrary'
 
 const input = 'border border-border rounded px-1 py-0.5 text-[11px] bg-bg'
@@ -202,8 +204,9 @@ function Field({ spec, contract, type, label, ctx, set, illustrative = false }: 
   )
 }
 
-function ConnectionEditor({ current, series, errors, onSave }: {
+function ConnectionEditor({ current, series, errors, notice, onSave }: {
   current: ConnectionAgreement | null | undefined; series: LibraryRef[]; errors: string[]
+  notice?: (dirty: boolean) => ReactNode
   onSave: (c: ConnectionAgreement | null) => Promise<boolean>
 }) {
   const [c, setC] = useState<ConnectionAgreement | null>(current ?? null)
@@ -226,6 +229,7 @@ function ConnectionEditor({ current, series, errors, onSave }: {
       <legend className="font-semibold">Connection agreement</legend>
       {c.library_ref && <p className="text-muted" data-testid="ce-connection-pin">
         Copied from Library item {c.library_ref.id} v{c.library_ref.version}.</p>}
+      {notice?.(JSON.stringify(c) !== JSON.stringify(current ?? null))}
       <label className="flex items-center gap-2"><span className="w-48">{CONNECTION_LABELS.kind}</span>
         <select aria-label="Connection kind" className={input} value={c.kind}
                 onChange={e => set({ kind: e.target.value as ConnectionAgreement['kind'] })}>
@@ -319,6 +323,9 @@ export default function ContractsEditor() {
                               queryFn: () => commercialApi.getDesigner(), retry: false,
                               enabled: !!commercial.data })
   const loads = useQuery({ queryKey: nk(project, 'loads'), queryFn: networkApi.getLoads, retry: false })
+  // SCU 05 L3: the pinned items with a later Library version (read-only; a failed read shows none).
+  const updates = useQuery({ queryKey: nk(project, 'commercial', 'library_updates'),
+                             queryFn: () => commercialApi.getLibraryUpdates(), retry: false })
   const [contracts, setContracts] = useState<CommercialContract[] | null>(null)
   // The stored list the edits started from: a save over a list changed since
   // (the assistant, a template's drafts) is refused, never overwritten (review #10).
@@ -492,6 +499,19 @@ export default function ContractsEditor() {
       return false
     }
   }
+  // The one click: built from the STORED config and saved under its revision, so a pin that moved
+  // since the list was read is stale (nothing written), never a partial update.
+  const applyUpdate = async (entry: UpdateEntry): Promise<string | null> => {
+    const built = buildUpdate(await commercialApi.getCommercial(), entry)
+    if (built.stale) {
+      await qc.invalidateQueries({ queryKey: nk(project, 'commercial') })
+      return 'This item changed since the list was read. The list is refreshed; nothing was updated.'
+    }
+    return (await save(built.patch, `The update to version ${entry.latest.version}`))
+      ? null : 'Not updated: the server refused it (see below).'
+  }
+  const updateOf = (slot: UpdateEntry['slot'], id?: string) =>
+    updates.data?.find(u => u.slot === slot && (slot !== 'contract' || u.contract_id === id))
   const saveContracts = async () => {
     // A blank required party or id is refused here (the model takes '').
     const blank = new Map(contracts.map((c, i) => [i, missingRequired(c).map(m => currencyLabel(m, currency))] as const)
@@ -590,6 +610,7 @@ export default function ContractsEditor() {
                 </button>
                 {type === 'ppa' && <DispatchChip verdict={verdict(i)} ticked={rec.changes_dispatch === true} />}
                 {edited && <span className={CHIP} data-testid="ce-unsaved">Not saved yet</span>}
+                {updateOf('contract', c.id) && <span className={WARN_CHIP} data-testid="ce-update-chip">Update available</span>}
                 {left.length > 0 && (
                   <button type="button" className={ACTION} data-testid="ce-row-missing" onClick={() => setOpen(i)}>
                     Missing: {left.join(', ')} ›</button>)}
@@ -598,6 +619,14 @@ export default function ContractsEditor() {
                 <ContractForm contract={c} index={i} type={type} ctx={ctx}
                               verdict={verdict(i)} retry={() => { void designer.refetch() }} errors={errors.get(i) ?? []}
                               illustrative={illustrativePrices(c)}
+                              notice={(() => {
+                                const u = updateOf('contract', c.id)
+                                const stored = (JSON.parse(baseline ?? '[]') as CommercialContract[]).find(x => x.id === c.id)
+                                return u && stored && (
+                                  <LibraryUpdateNotice entry={u} current={stored as unknown as Record<string, unknown>}
+                                                       blocked={away && 'Save or discard the changes first, then update.'}
+                                                       onUpdate={applyUpdate} />)
+                              })()}
                               set={(f, v, t) => edit(contracts.map((x, j) => (j === i ? setField(x, f, v, t) : x)))}
                               onRemove={() => remove(i)} />)}
               {!isOpen && (errors.get(i)?.length ?? 0) > 0 && (
@@ -628,16 +657,23 @@ export default function ContractsEditor() {
         <button type="button" className={ACTION} onClick={() => { void reload() }}>
           Reload the contracts</button>
       </div>
-      <ConnectionEditor current={cfg.connection} series={ctx.series} errors={errors.get(CONNECTION) ?? []}
+      <ConnectionEditor key={cfg.connection?.library_ref?.version ?? 'none'} current={cfg.connection} series={ctx.series} errors={errors.get(CONNECTION) ?? []}
+                        notice={(dirtyConn) => {
+                          const u = updateOf('connection')
+                          return u && cfg.connection && (
+                            <LibraryUpdateNotice entry={u} current={cfg.connection as unknown as Record<string, unknown>}
+                                                 blocked={dirtyConn ? 'Save or discard the changes first, then update.' : undefined}
+                                                 onUpdate={applyUpdate} />)
+                        }}
                         onSave={conn => save({ connection: conn }, 'The connection agreement')} />
     </div>
   )
 }
 
 /** One contract's editor, by its type (PPA, CfD, demand response, lease, EaaS, retail). */
-function ContractForm({ contract, index, type, ctx, verdict, retry, errors, illustrative, set, onRemove }: {
+function ContractForm({ contract, index, type, ctx, verdict, retry, errors, illustrative, notice, set, onRemove }: {
   contract: CommercialContract; index: number; type: ContractType | null; ctx: FieldCtx
-  verdict: Verdict; retry: () => void; errors: string[]; illustrative: Set<string>
+  verdict: Verdict; retry: () => void; errors: string[]; illustrative: Set<string>; notice?: ReactNode
   set: (f: FieldSpec, v: unknown, t: ContractType) => void; onRemove: () => void
 }) {
   const rec = contract as unknown as Record<string, unknown>
@@ -659,6 +695,7 @@ function ContractForm({ contract, index, type, ctx, verdict, retry, errors, illu
       <legend className="sr-only">{rowName(contract, type)}</legend>
       <h4 className="font-semibold">{TYPE_WORDS[type]}</h4>
       {contract.library_ref && <LibrarySource ref_={contract.library_ref} />}
+      {notice}
       {shown.map(f => (
         <Field key={f.key} spec={f} contract={rec} type={type} label={label} ctx={ctx}
                illustrative={illustrative.has(f.key)} set={v => set(f, v, type)} />))}

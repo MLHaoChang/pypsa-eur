@@ -1,0 +1,79 @@
+import { describe, expect, it } from 'vitest'
+import type { CommercialConfig, LibraryItemRef, UpdateEntry } from '../../../api/types'
+import { buildUpdate, mergedItem, showValue, updateRows, wouldChange } from './libraryUpdates'
+
+const ref = (kind: LibraryItemRef['kind'], version: number): LibraryItemRef =>
+  ({ kind, id: 'x', version, hash: String(version).repeat(64) })
+const entry = (slot: UpdateEntry['slot'], changes: UpdateEntry['changes'], contract_id: string | null = null): UpdateEntry => ({
+  slot, contract_id, pinned: ref(slot === 'contract' ? 'contract' : slot === 'tariff' ? 'tariff' : 'connection_agreement', 1),
+  latest: ref(slot === 'contract' ? 'contract' : slot === 'tariff' ? 'tariff' : 'connection_agreement', 2), changes })
+const ch = (key: string, old: unknown, nw: unknown) =>
+  ({ key, old, new: nw, present_old: old !== undefined, present_new: nw !== undefined })
+
+describe('rows', () => {
+  it('words a contract field as the editor does and marks an edited one kept', () => {
+    const e = entry('contract', [ch('price', 60, 65), ch('tenor_years', 15, 20)], 'ppa_lib1')
+    const rows = updateRows(e, { type: 'ppa', kind: 'pay_as_produced', price: 60, tenor_years: 12 })
+    expect(rows.map(r => [r.key, r.old, r.new, r.kept])).toEqual([['price', '60', '65', false], ['tenor_years', '15', '20', true]])
+    expect(rows[0].label).not.toBe('price')
+    expect(wouldChange(rows)).toBe(true)
+  })
+  it('offers no change when every changed field is the user\'s', () => {
+    const e = entry('contract', [ch('price', 60, 65)], 'c')
+    expect(wouldChange(updateRows(e, { type: 'ppa', kind: 'pay_as_produced', price: 70 }))).toBe(false)
+  })
+  it('words a connection field with the 7a label', () => {
+    const rows = updateRows(entry('connection', [ch('import_cap_mw', 5, 8)]), { import_cap_mw: 5 })
+    expect(rows[0].label).toBe('import cap (MW)')
+  })
+  it('shows lists and objects in one line', () => {
+    expect(showValue(['a', 'b'])).toBe('a, b')
+    expect(showValue([{ a: 1 }, { a: 2 }])).toBe('2 entries')
+    expect(showValue(null)).toBe('(not set)')
+  })
+})
+
+describe('merge, per kind', () => {
+  it('contract: a changed field is replaced, an edited one stays, the pin moves by version and hash', () => {
+    const e = entry('contract', [ch('price', 60, 65), ch('tenor_years', 15, 20), ch('seller', undefined, 'New BV')], 'ppa_lib1')
+    const cur = { id: 'ppa_lib1', type: 'ppa', price: 60, tenor_years: 12, library_ref: e.pinned }
+    const m = mergedItem(e, cur)
+    expect(m).toMatchObject({ price: 65, tenor_years: 12, seller: 'New BV', id: 'ppa_lib1' })
+    expect((m.library_ref as LibraryItemRef)).toEqual(e.latest)
+  })
+  it('a key the latest version dropped is removed unless the user changed it', () => {
+    const e = entry('contract', [ch('floor', 3, undefined)], 'c')
+    expect(mergedItem(e, { floor: 3 })).not.toHaveProperty('floor')
+    expect(mergedItem(e, { floor: 4 })).toHaveProperty('floor', 4)
+  })
+  it('connection: patch holds the merged agreement and keeps the user\'s cap', () => {
+    const e = entry('connection', [ch('import_cap_mw', 5, 8), ch('curtailment_hours_per_year', 10, 20)])
+    const stored = { connection: { kind: 'firm', import_cap_mw: 6, curtailment_hours_per_year: 10, available_from: '2027-01-01', library_ref: e.pinned } } as CommercialConfig
+    const b = buildUpdate(stored, e)
+    expect(b.stale).toBe(false)
+    if (!b.stale) expect(b.patch.connection).toMatchObject({ import_cap_mw: 6, curtailment_hours_per_year: 20, library_ref: e.latest })
+  })
+  it('tariff: re-points the ref and leaves no inline copy', () => {
+    const e = entry('tariff', [ch('name', 'a', 'b')])
+    const b = buildUpdate({ poc_link: 'p', import_tariff_ref: e.pinned } as CommercialConfig, e)
+    expect(b).toEqual({ stale: false, patch: { import_tariff_ref: e.latest, import_tariff: null, import_tariff_id: null } })
+  })
+})
+
+describe('compare-and-swap on the pin', () => {
+  const e = entry('contract', [ch('price', 60, 65)], 'c1')
+  const cfg = (r: LibraryItemRef | null) => ({ poc_link: 'p', contracts: [{ id: 'c1', type: 'ppa', library_ref: r }] }) as unknown as CommercialConfig
+  it('a pin moved since the list was read is stale: nothing is built', () => {
+    expect(buildUpdate(cfg(ref('contract', 2)), e)).toEqual({ stale: true })
+    expect(buildUpdate(cfg({ ...e.pinned, hash: 'f'.repeat(64) }), e)).toEqual({ stale: true })
+    expect(buildUpdate(cfg(null), e)).toEqual({ stale: true })
+    expect(buildUpdate(null, e)).toEqual({ stale: true })
+  })
+  it('a contract removed since is stale; the others are untouched on success', () => {
+    expect(buildUpdate({ poc_link: 'p', contracts: [] } as unknown as CommercialConfig, e)).toEqual({ stale: true })
+    const two = { poc_link: 'p', contracts: [{ id: 'c0', price: 1 }, { id: 'c1', price: 60, library_ref: e.pinned }] } as unknown as CommercialConfig
+    const b = buildUpdate(two, e)
+    if (b.stale) throw new Error('stale')
+    expect(b.patch.contracts).toEqual([{ id: 'c0', price: 1 }, { id: 'c1', price: 65, library_ref: e.latest }])
+  })
+})

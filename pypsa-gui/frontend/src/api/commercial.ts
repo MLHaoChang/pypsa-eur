@@ -3,6 +3,7 @@
 // writes through the solver-config route, and the commercial results.
 import client, { formatApiDetail } from './client'
 import type {
+  UpdateEntry,
   AssetOwnership, CommercialConfig, LibraryItemRef, LibraryRef, SolverConfig, Tariff,
   ValueFlowConfig, ValueFlowsState,
 } from './types'
@@ -335,6 +336,9 @@ export const commercialApi = {
     client.get<{ poc_link: string | null; open: boolean | null; reason?: string }>(
       '/simulation/commercial/poc', QUIET)
       .then(r => r.data),
+  /** SCU 05 L3: the pinned Library items with a later version, and what differs. */
+  getLibraryUpdates: () =>
+    client.get<UpdateEntry[]>('/simulation/commercial/library_updates', QUIET).then(r => r.data),
   /** The stored commercial config (the editors' starting point), or null. */
   getCommercial: () =>
     client.get<SolverConfig>('/simulation/solver_config')

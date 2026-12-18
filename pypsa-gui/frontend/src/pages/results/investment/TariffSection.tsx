@@ -1,9 +1,11 @@
 // The Tariff section (IC P3 WP3.7b), moved out of InvestmentTab.tsx unchanged so
 // Expert → Economics can mount it too (Economics in Expert, E0).
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { commercialApi } from '../../../api/commercial'
 import { useUIStore } from '../../../store/uiStore'
 import { nk } from '../../../utils/queryKeys'
+import LibraryUpdateNotice from './LibraryUpdateNotice'
+import { buildUpdate } from './libraryUpdates'
 import MarketPricesBlock from './MarketPricesBlock'
 import TariffBuilder from './TariffBuilder'
 import { blankTariff } from './tariffModel'
@@ -13,6 +15,11 @@ export default function TariffSection() {
   const project = useUIStore(s => s.currentProject)
   const current = useQuery({ queryKey: nk(project, 'commercial', 'config'),
                              queryFn: () => commercialApi.getCommercial() })
+  // SCU 05 L3: the pinned tariff's later Library version, when there is one.
+  const qc = useQueryClient()
+  const updates = useQuery({ queryKey: nk(project, 'commercial', 'library_updates'),
+                             queryFn: () => commercialApi.getLibraryUpdates(), retry: false })
+  const update = updates.data?.find(u => u.slot === 'tariff')
   // An open PoC (an island's normally open tie): no grid in operation, so no tariff to set.
   const poc = useQuery({ queryKey: nk(project, 'commercial', 'poc'), queryFn: () => commercialApi.getPocState() })
   if (poc.data?.open === true) {
@@ -39,6 +46,20 @@ export default function TariffSection() {
           This tariff is Library item {ref.id} v{ref.version}. Saving it as the project tariff
           detaches it from the Library (the project keeps your edited copy).</p>
       )}
+      {ref && update && (
+        <LibraryUpdateNotice entry={update} // The stored copy IS the pinned item (an edit detaches it): no field is the user's, so none is kept.
+          current={Object.fromEntries(update.changes.map(c => [c.key, c.old]))}
+          onUpdate={async entry => {
+            const built = buildUpdate(await commercialApi.getCommercial(), entry)
+            try {
+              if (!built.stale) await commercialApi.saveCommercial(built.patch as never)
+            } catch {
+              return 'Not updated: the server refused it.'
+            }
+            await qc.invalidateQueries({ queryKey: nk(project, 'commercial') })
+            await qc.invalidateQueries({ queryKey: nk(project, 'results') })
+            return built.stale ? 'This tariff changed since the list was read. The list is refreshed; nothing was updated.' : null
+          }} />)}
       <TariffBuilder key={tariff?.id ?? 'new'} initial={tariff ?? blankTariff()} />
     </div>
   )

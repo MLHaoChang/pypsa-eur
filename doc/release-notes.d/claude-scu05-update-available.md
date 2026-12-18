@@ -1,0 +1,1 @@
+* Feat(pypsa-gui): A tariff, contract or connection agreement a project pinned from the Commercial library shows "Update available" when the library has a later version: what changed is listed before the click, a field you changed is kept, and one click moves the pin.
