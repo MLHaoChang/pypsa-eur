@@ -1,0 +1,1110 @@
+{
+  "alias_note": "PR #491 keys appear only as aliases (prior_source_ids). No PR #524 identifier exists on master; none is invented. Counts are never summed across the two.",
+  "audited_master": "3072b4f58e59f7367b89e1873585915521d61494",
+  "clearances_without_a_research_record": [
+    "EU-C02",
+    "cost_dea_energy_transport",
+    "cost_dea_industrial_heat",
+    "cost_us_atb_2025",
+    "rel-eia861",
+    "rel-oeb-scorecard"
+  ],
+  "common_items": [
+    {
+      "completeness": "illustrative",
+      "item": "contract/eu-cfd",
+      "meta_source": "illustrative",
+      "pinned_hash": "2a19864b8bd9191fc53d798a510bb43581bddced8654db2746eb6e3f5f93bc85",
+      "source_sha256": null,
+      "unsupported_fields": 0
+    },
+    {
+      "completeness": "illustrative",
+      "item": "contract/eu-ppa-as-consumed-btm",
+      "meta_source": "illustrative",
+      "pinned_hash": "1b26b5579e520a7f46cfaad3633b88174f010853704a93a51365dac5c2769a4b",
+      "source_sha256": null,
+      "unsupported_fields": 0
+    },
+    {
+      "completeness": "illustrative",
+      "item": "contract/eu-ppa-baseload",
+      "meta_source": "illustrative",
+      "pinned_hash": "631646fbf8e8dc82231176cfc84c7300a53b8ff50a374db1be3a8b790d655e9c",
+      "source_sha256": null,
+      "unsupported_fields": 0
+    },
+    {
+      "completeness": "illustrative",
+      "item": "contract/eu-ppa-pay-as-produced",
+      "meta_source": "illustrative",
+      "pinned_hash": "a395ffdfccde46698d9ed1fa1ff76f5f152d0419ef8fc5a8dd55b623ae31f57d",
+      "source_sha256": null,
+      "unsupported_fields": 0
+    },
+    {
+      "completeness": "illustrative",
+      "item": "contract/eu-ppa-sleeved",
+      "meta_source": "illustrative",
+      "pinned_hash": "2fd70afa1a86d47873542da3f2094c5b8cfcfb79bf767d1d400eb9a1bb8bb771",
+      "source_sha256": null,
+      "unsupported_fields": 0
+    },
+    {
+      "completeness": "partial",
+      "item": "tariff/nl-tennet-2026-ehs",
+      "meta_source": "Autoriteit Consument en Markt (ACM), Tarievenbesluit TenneT 2026",
+      "pinned_hash": "78fc38dd84734834663ebbeae3e630fe888fc3daeffaa7515d0e03fa95716c5c",
+      "source_sha256": "63f978cf5281998c68771ae66349be491653751ab43c4edb12c6c04dd20a64f2",
+      "unsupported_fields": 1
+    },
+    {
+      "completeness": "partial",
+      "item": "tariff/nl-tennet-2026-hs",
+      "meta_source": "Autoriteit Consument en Markt (ACM), Tarievenbesluit TenneT 2026",
+      "pinned_hash": "b866852dc70e65828e411f28c5fae72da87f760795fb27c5b8cb7304acc32b5a",
+      "source_sha256": "63f978cf5281998c68771ae66349be491653751ab43c4edb12c6c04dd20a64f2",
+      "unsupported_fields": 1
+    }
+  ],
+  "inputs": {
+    ".scratch/gridspine-library-eu/source-register.json": "5c877ee4011e69946c620ae66f04d96579ab357cf57dc5fe373d88299bdd1605",
+    ".scratch/gridspine-library-research/terms/clearances.json": "7eb8030df9f54d31cc3826a3c9a46250682d98d18db6c31991b77b0dc3809585",
+    "gridspine/templates/data/campus_assets.yaml": "2608e39bdf3cb951f151dfeb90524ea7a285f4ef46ea0fa2b1c2a71c3a06b587",
+    "pypsa-gui/backend/services/library/reference_data/eu-dea-2026-08.json": "902258be6632a18bc050b604eae1275b3c181124e88af6a6e9bcd3f67a18a11c"
+  },
+  "ladder": [
+    "missing",
+    "benchmark_only",
+    "partial",
+    "reference_available",
+    "approved_apply",
+    "calibrated"
+  ],
+  "ladder_note": "Tracked per link, never summed. 'calibrated' is never assigned here: software tests are not independent domain calibration.",
+  "reconciliation_items": [
+    {
+      "finding": "A native consumer applies this source but no owner clearance is recorded under its id or aliases; the register does not call it admitted. Resolution (clear it, or record where its rights are cleared) is the owner's call.",
+      "id": "LG01-R1",
+      "source_id": "TECHNOLOGY-DATA"
+    }
+  ],
+  "reference_snapshot_sources": [
+    {
+      "sha256": "07ac3ef166883591a438e739ac69c7768b5419964abdd43e668130bd7a55ffee",
+      "source": "fuels",
+      "url": "https://ens.dk/media/6444/download"
+    },
+    {
+      "sha256": "afb78dede13a17d17dca371ce74689bad98e55149ca58996fb3a535ac2704bb9",
+      "source": "power",
+      "url": "https://ens.dk/media/8615/download"
+    }
+  ],
+  "refresh_policy": "On a new edition: inspect it, diff fields/basis/rights against the pinned edition, review, publish a new immutable version. Saved projects keep their pinned version and hash; nothing is re-pinned automatically.",
+  "regional_sources": [
+    {
+      "admission": "common_shipped",
+      "anchor": "pypsa-gui/backend/services/library/defaults_pack/loader.py::class PackValue",
+      "consumer_status": "approved_apply",
+      "licence": "Open Government Licence - Canada",
+      "owner_clearance": "2026-10-21, coordinator-relayed (decision G2)",
+      "pack_version": "2026-10-21",
+      "region": "ca_federal",
+      "sha256": "3e84a4336bb9d6ab64a9621f19d2d0a697f738aacbd98ebe47aff67e9f261927",
+      "source_id": "cost_canada_cer_ef2026"
+    },
+    {
+      "admission": "common_shipped",
+      "anchor": "pypsa-gui/backend/services/library/defaults_pack/loader.py::class PackValue",
+      "consumer_status": "approved_apply",
+      "licence": "Open Government Licence v3.0 (GOV.UK content, except as otherwise stated)",
+      "owner_clearance": "2026-10-21, coordinator-relayed (decision G2)",
+      "pack_version": "2026-10-21",
+      "region": "uk",
+      "sha256": "a6233e478d7d1b1c6471781a397e8ba2d3bed511e2eccfb597edb2011ecf20ea",
+      "source_id": "cost_uk_desnz_2025"
+    },
+    {
+      "admission": "common_shipped",
+      "anchor": "pypsa-gui/backend/services/library/defaults_pack/loader.py::class PackValue",
+      "consumer_status": "approved_apply",
+      "licence": "EIA copyright and reuse policy: use and distribution permitted with acknowledgment",
+      "owner_clearance": "2026-10-21, coordinator-relayed (decision G2)",
+      "pack_version": "2026-10-21",
+      "region": "us_federal",
+      "sha256": "ad9127130fece93d3c2d9e203fc0176fcfc5e4d4dccc61d6576107f2d2df96ec",
+      "source_id": "cost_eia_reference_plants"
+    },
+    {
+      "admission": "common_shipped",
+      "anchor": "pypsa-gui/backend/services/library/defaults_pack/loader.py::class PackValue",
+      "consumer_status": "approved_apply",
+      "licence": "Open Government Licence - Canada",
+      "owner_clearance": "2026-10-21, coordinator-relayed (decision G2)",
+      "pack_version": "2026-10-22",
+      "region": "ca_federal",
+      "sha256": "3e84a4336bb9d6ab64a9621f19d2d0a697f738aacbd98ebe47aff67e9f261927",
+      "source_id": "cost_canada_cer_ef2026"
+    },
+    {
+      "admission": "common_shipped",
+      "anchor": "pypsa-gui/backend/services/library/defaults_pack/loader.py::class PackValue",
+      "consumer_status": "approved_apply",
+      "licence": "Open Government Licence v3.0 (GOV.UK content, except as otherwise stated)",
+      "owner_clearance": "2026-10-21, coordinator-relayed (decision G2)",
+      "pack_version": "2026-10-22",
+      "region": "uk",
+      "sha256": "a6233e478d7d1b1c6471781a397e8ba2d3bed511e2eccfb597edb2011ecf20ea",
+      "source_id": "cost_uk_desnz_2025"
+    },
+    {
+      "admission": "common_shipped",
+      "anchor": "pypsa-gui/backend/services/library/defaults_pack/loader.py::class PackValue",
+      "consumer_status": "approved_apply",
+      "licence": "EIA copyright and reuse policy: use and distribution permitted with acknowledgment",
+      "owner_clearance": "2026-10-21, coordinator-relayed (decision G2)",
+      "pack_version": "2026-10-22",
+      "region": "us_federal",
+      "sha256": "ad9127130fece93d3c2d9e203fc0176fcfc5e4d4dccc61d6576107f2d2df96ec",
+      "source_id": "cost_eia_reference_plants"
+    },
+    {
+      "admission": "common_shipped",
+      "anchor": "pypsa-gui/backend/services/library/defaults_pack/loader.py::class PackValue",
+      "consumer_status": "approved_apply",
+      "licence": "Open Government Licence - Canada",
+      "owner_clearance": "2026-10-21, coordinator-relayed (decision G2)",
+      "pack_version": "2026-10-26",
+      "region": "ca_federal",
+      "sha256": "3e84a4336bb9d6ab64a9621f19d2d0a697f738aacbd98ebe47aff67e9f261927",
+      "source_id": "cost_canada_cer_ef2026"
+    },
+    {
+      "admission": "common_shipped",
+      "anchor": "pypsa-gui/backend/services/library/defaults_pack/loader.py::class PackValue",
+      "consumer_status": "approved_apply",
+      "licence": "Open Government Licence v3.0 (GOV.UK content, except as otherwise stated)",
+      "owner_clearance": "2026-10-21, coordinator-relayed (decision G2)",
+      "pack_version": "2026-10-26",
+      "region": "uk",
+      "sha256": "a6233e478d7d1b1c6471781a397e8ba2d3bed511e2eccfb597edb2011ecf20ea",
+      "source_id": "cost_uk_desnz_2025"
+    },
+    {
+      "admission": "common_shipped",
+      "anchor": "pypsa-gui/backend/services/library/defaults_pack/loader.py::class PackValue",
+      "consumer_status": "approved_apply",
+      "licence": "EIA copyright and reuse policy: use and distribution permitted with acknowledgment",
+      "owner_clearance": "2026-10-21, coordinator-relayed (decision G2)",
+      "pack_version": "2026-10-26",
+      "region": "us_federal",
+      "sha256": "ad9127130fece93d3c2d9e203fc0176fcfc5e4d4dccc61d6576107f2d2df96ec",
+      "source_id": "cost_eia_reference_plants"
+    }
+  ],
+  "shared_aliases": {
+    "EU-C03": [
+      "DK-MARKET",
+      "DK-TARIFF"
+    ],
+    "EU-C10": [
+      "FR-DSO",
+      "FR-TSO"
+    ],
+    "EU-C17": [
+      "ACER-PPA",
+      "PPA-FILES"
+    ]
+  },
+  "sources": [
+    {
+      "admission": "research_only",
+      "alias_origin": "prior_source_ids in source-register.json (PR #491 catalogue keys)",
+      "aliases": [
+        "EU-C17"
+      ],
+      "best_consumer_status": "missing",
+      "links": [],
+      "origin": ".scratch/gridspine-library-eu/source-register.json",
+      "refresh": "On a new edition: inspect it, diff fields/basis/rights against the pinned edition, review, publish a new immutable version. Saved projects keep their pinned version and hash; nothing is re-pinned automatically.",
+      "regions": [
+        "EU"
+      ],
+      "rights": {
+        "clearance_keys": [],
+        "dated": null,
+        "record": null,
+        "stated": "not_retrieved"
+      },
+      "source_id": "ACER-PPA",
+      "title": "ACER PPA market-monitoring discovery"
+    },
+    {
+      "admission": "research_only",
+      "alias_origin": "prior_source_ids in source-register.json (PR #491 catalogue keys)",
+      "aliases": [],
+      "best_consumer_status": "missing",
+      "links": [],
+      "origin": ".scratch/gridspine-library-eu/source-register.json",
+      "refresh": "On a new edition: inspect it, diff fields/basis/rights against the pinned edition, review, publish a new immutable version. Saved projects keep their pinned version and hash; nothing is re-pinned automatically.",
+      "regions": [
+        "Participating European domains"
+      ],
+      "rights": {
+        "clearance_keys": [],
+        "dated": null,
+        "record": null,
+        "stated": "resource_terms_review"
+      },
+      "source_id": "AIB-CERTIFICATES",
+      "title": "AIB certificate statistics"
+    },
+    {
+      "admission": "research_only",
+      "alias_origin": "prior_source_ids in source-register.json (PR #491 catalogue keys)",
+      "aliases": [],
+      "best_consumer_status": "missing",
+      "links": [],
+      "origin": ".scratch/gridspine-library-eu/source-register.json",
+      "refresh": "On a new edition: inspect it, diff fields/basis/rights against the pinned edition, review, publish a new immutable version. Saved projects keep their pinned version and hash; nothing is re-pinned automatically.",
+      "regions": [
+        "AT"
+      ],
+      "rights": {
+        "clearance_keys": [],
+        "dated": null,
+        "record": null,
+        "stated": "resource_terms_review"
+      },
+      "source_id": "AT-NETWORK",
+      "title": "E-Control industry system-use tariffs"
+    },
+    {
+      "admission": "common_shipped",
+      "alias_origin": null,
+      "aliases": [],
+      "best_consumer_status": "approved_apply",
+      "links": [
+        {
+          "anchor": "gridspine/templates/data/campus_assets.yaml::Reference costs",
+          "note": "Transcribed into pack rows from 2026-10-23; the YAML hash is pinned in the manifest.",
+          "status": "approved_apply",
+          "tests": [
+            "pypsa-gui/backend/tests/test_library_defaults_pack_campus_reference.py"
+          ]
+        }
+      ],
+      "origin": "native",
+      "refresh": "On a new edition: inspect it, diff fields/basis/rights against the pinned edition, review, publish a new immutable version. Saved projects keep their pinned version and hash; nothing is re-pinned automatically.",
+      "regions": [],
+      "rights": {
+        "evidence": "gridspine/templates/data/campus_assets.yaml header; pinned by pack manifest campus_reference_costs",
+        "record": "in_repo_adoption",
+        "stated": null
+      },
+      "source_id": "CAMPUS-ASSETS-2026-10-12",
+      "title": "Campus asset reference costs (adopted 2026-10-12 proposal)"
+    },
+    {
+      "admission": "research_only",
+      "alias_origin": "prior_source_ids in source-register.json (PR #491 catalogue keys)",
+      "aliases": [],
+      "best_consumer_status": "missing",
+      "links": [],
+      "origin": ".scratch/gridspine-library-eu/source-register.json",
+      "refresh": "On a new edition: inspect it, diff fields/basis/rights against the pinned edition, review, publish a new immutable version. Saved projects keep their pinned version and hash; nothing is re-pinned automatically.",
+      "regions": [
+        "DE"
+      ],
+      "rights": {
+        "clearance_keys": [],
+        "dated": null,
+        "record": null,
+        "stated": "resource_terms_review"
+      },
+      "source_id": "DE-AUCTION",
+      "title": "Bundesnetzagentur completed onshore wind auction statistics"
+    },
+    {
+      "admission": "research_only",
+      "alias_origin": "prior_source_ids in source-register.json (PR #491 catalogue keys)",
+      "aliases": [
+        "EU-C07"
+      ],
+      "best_consumer_status": "missing",
+      "links": [],
+      "origin": ".scratch/gridspine-library-eu/source-register.json",
+      "refresh": "On a new edition: inspect it, diff fields/basis/rights against the pinned edition, review, publish a new immutable version. Saved projects keep their pinned version and hash; nothing is re-pinned automatically.",
+      "regions": [
+        "DE"
+      ],
+      "rights": {
+        "clearance_keys": [],
+        "dated": null,
+        "record": null,
+        "stated": "not_retrieved"
+      },
+      "source_id": "DE-DSO",
+      "title": "Netze BW published distribution schedules"
+    },
+    {
+      "admission": "research_only",
+      "alias_origin": "prior_source_ids in source-register.json (PR #491 catalogue keys)",
+      "aliases": [
+        "EU-C06"
+      ],
+      "best_consumer_status": "missing",
+      "links": [],
+      "origin": ".scratch/gridspine-library-eu/source-register.json",
+      "refresh": "On a new edition: inspect it, diff fields/basis/rights against the pinned edition, review, publish a new immutable version. Saved projects keep their pinned version and hash; nothing is re-pinned automatically.",
+      "regions": [
+        "DE"
+      ],
+      "rights": {
+        "clearance_keys": [],
+        "dated": null,
+        "record": null,
+        "stated": "resource_terms_review"
+      },
+      "source_id": "DE-TSO",
+      "title": "50Hertz final 2026 transmission schedule"
+    },
+    {
+      "admission": "common_shipped",
+      "alias_origin": "prior_source_ids in source-register.json (PR #491 catalogue keys)",
+      "aliases": [
+        "cost_dea_renewable_fuels"
+      ],
+      "best_consumer_status": "approved_apply",
+      "links": [
+        {
+          "anchor": "pypsa-gui/backend/services/library/europe_reference.py::load_europe_technology_reference",
+          "note": "100 MW AEC/PEM electrolysis snapshots.",
+          "status": "reference_available",
+          "tests": [
+            "pypsa-gui/backend/tests/test_library_europe_reference.py"
+          ]
+        },
+        {
+          "anchor": "pypsa-gui/backend/services/library/reference_apply.py::def plan(",
+          "note": "Same apply path as DEA-POWER.",
+          "status": "approved_apply",
+          "tests": [
+            "pypsa-gui/backend/tests/test_library_reference_apply.py"
+          ]
+        }
+      ],
+      "origin": ".scratch/gridspine-library-eu/source-register.json",
+      "refresh": "On a new edition: inspect it, diff fields/basis/rights against the pinned edition, review, publish a new immutable version. Saved projects keep their pinned version and hash; nothing is re-pinned automatically.",
+      "regions": [
+        "DK",
+        "EU benchmark"
+      ],
+      "rights": {
+        "clearance_keys": [
+          "DEA-FUELS",
+          "cost_dea_renewable_fuels"
+        ],
+        "dated": "2026-10-21",
+        "record": "common",
+        "stated": "CC-BY-4.0 selected workbook"
+      },
+      "source_id": "DEA-FUELS",
+      "title": "DEA August 2026 energy-carrier conversion workbook"
+    },
+    {
+      "admission": "common_shipped",
+      "alias_origin": "prior_source_ids in source-register.json (PR #491 catalogue keys)",
+      "aliases": [
+        "cost_dea_generation"
+      ],
+      "best_consumer_status": "approved_apply",
+      "links": [
+        {
+          "anchor": "pypsa-gui/backend/services/library/europe_reference.py::load_europe_technology_reference",
+          "note": "24 explicit technology/year snapshots (wind, PV, electrolysis); read-only, no interpolation.",
+          "status": "reference_available",
+          "tests": [
+            "pypsa-gui/backend/tests/test_library_europe_reference.py"
+          ]
+        },
+        {
+          "anchor": "pypsa-gui/backend/services/library/reference_apply.py::def plan(",
+          "note": "Owner-approved write of one reference into a chosen asset via network_library_reference (preview, then apply, stamped provenance).",
+          "status": "approved_apply",
+          "tests": [
+            "pypsa-gui/backend/tests/test_library_reference_apply.py"
+          ]
+        }
+      ],
+      "origin": ".scratch/gridspine-library-eu/source-register.json",
+      "refresh": "On a new edition: inspect it, diff fields/basis/rights against the pinned edition, review, publish a new immutable version. Saved projects keep their pinned version and hash; nothing is re-pinned automatically.",
+      "regions": [
+        "DK",
+        "EU benchmark"
+      ],
+      "rights": {
+        "clearance_keys": [
+          "DEA-POWER",
+          "cost_dea_generation"
+        ],
+        "dated": "2026-10-21",
+        "record": "common",
+        "stated": "CC-BY-4.0 selected workbook"
+      },
+      "source_id": "DEA-POWER",
+      "title": "DEA August 2026 electricity/heat workbook"
+    },
+    {
+      "admission": "research_only",
+      "alias_origin": "prior_source_ids in source-register.json (PR #491 catalogue keys)",
+      "aliases": [
+        "cost_dea_storage"
+      ],
+      "best_consumer_status": "missing",
+      "links": [],
+      "origin": ".scratch/gridspine-library-eu/source-register.json",
+      "refresh": "On a new edition: inspect it, diff fields/basis/rights against the pinned edition, review, publish a new immutable version. Saved projects keep their pinned version and hash; nothing is re-pinned automatically.",
+      "regions": [
+        "DK",
+        "EU benchmark"
+      ],
+      "rights": {
+        "clearance_keys": [
+          "cost_dea_storage"
+        ],
+        "dated": "2026-10-21",
+        "record": "common",
+        "stated": "resource_terms_review"
+      },
+      "source_id": "DEA-STORAGE",
+      "title": "DEA storage workbook"
+    },
+    {
+      "admission": "research_only",
+      "alias_origin": "prior_source_ids in source-register.json (PR #491 catalogue keys)",
+      "aliases": [
+        "EU-C03"
+      ],
+      "best_consumer_status": "missing",
+      "links": [],
+      "origin": ".scratch/gridspine-library-eu/source-register.json",
+      "refresh": "On a new edition: inspect it, diff fields/basis/rights against the pinned edition, review, publish a new immutable version. Saved projects keep their pinned version and hash; nothing is re-pinned automatically.",
+      "regions": [
+        "DK",
+        "Nordic/DE zones in dataset"
+      ],
+      "rights": {
+        "clearance_keys": [
+          "EU-C03"
+        ],
+        "dated": "2026-10-21",
+        "record": "common",
+        "stated": "terms_unconfirmed"
+      },
+      "source_id": "DK-MARKET",
+      "title": "Energinet DayAheadPrices metadata"
+    },
+    {
+      "admission": "research_only",
+      "alias_origin": "prior_source_ids in source-register.json (PR #491 catalogue keys)",
+      "aliases": [
+        "EU-C03"
+      ],
+      "best_consumer_status": "missing",
+      "links": [],
+      "origin": ".scratch/gridspine-library-eu/source-register.json",
+      "refresh": "On a new edition: inspect it, diff fields/basis/rights against the pinned edition, review, publish a new immutable version. Saved projects keep their pinned version and hash; nothing is re-pinned automatically.",
+      "regions": [
+        "DK"
+      ],
+      "rights": {
+        "clearance_keys": [
+          "EU-C03"
+        ],
+        "dated": "2026-10-21",
+        "record": "common",
+        "stated": "terms_unconfirmed"
+      },
+      "source_id": "DK-TARIFF",
+      "title": "Energinet DataHub Price List API and field metadata"
+    },
+    {
+      "admission": "research_only",
+      "alias_origin": "prior_source_ids in source-register.json (PR #491 catalogue keys)",
+      "aliases": [
+        "EU-C21"
+      ],
+      "best_consumer_status": "missing",
+      "links": [],
+      "origin": ".scratch/gridspine-library-eu/source-register.json",
+      "refresh": "On a new edition: inspect it, diff fields/basis/rights against the pinned edition, review, publish a new immutable version. Saved projects keep their pinned version and hash; nothing is re-pinned automatically.",
+      "regions": [
+        "European markets"
+      ],
+      "rights": {
+        "clearance_keys": [],
+        "dated": null,
+        "record": null,
+        "stated": "resource_terms_review"
+      },
+      "source_id": "EEX-MARKET",
+      "title": "EEX market-data hub and auction references"
+    },
+    {
+      "admission": "research_only",
+      "alias_origin": "prior_source_ids in source-register.json (PR #491 catalogue keys)",
+      "aliases": [],
+      "best_consumer_status": "missing",
+      "links": [],
+      "origin": ".scratch/gridspine-library-eu/source-register.json",
+      "refresh": "On a new edition: inspect it, diff fields/basis/rights against the pinned edition, review, publish a new immutable version. Saved projects keep their pinned version and hash; nothing is re-pinned automatically.",
+      "regions": [
+        "FR"
+      ],
+      "rights": {
+        "clearance_keys": [],
+        "dated": null,
+        "record": null,
+        "stated": "not_retrieved"
+      },
+      "source_id": "ENGIE-SCADA",
+      "title": "ENGIE La Haute Borne onshore wind discovery lead"
+    },
+    {
+      "admission": "user_scoped",
+      "alias_origin": null,
+      "aliases": [],
+      "best_consumer_status": "partial",
+      "links": [
+        {
+          "anchor": "pypsa-gui/backend/services/market_prices.py::def check_request(",
+          "note": "One zone, one complete UTC year per fetch; lands in the user's Library. Not a common default.",
+          "status": "partial",
+          "tests": [
+            "pypsa-gui/backend/tests/test_market_prices.py"
+          ]
+        }
+      ],
+      "origin": "native",
+      "refresh": "On a new edition: inspect it, diff fields/basis/rights against the pinned edition, review, publish a new immutable version. Saved projects keep their pinned version and hash; nothing is re-pinned automatically.",
+      "regions": [],
+      "rights": {
+        "evidence": "pypsa-gui/backend/services/market_prices.py (module docstring: user's own token, no redistribution)",
+        "record": "user_token_terms",
+        "stated": null
+      },
+      "source_id": "ENTSOE-DA",
+      "title": "ENTSO-E Transparency Platform day-ahead prices (document A44)"
+    },
+    {
+      "admission": "research_only",
+      "alias_origin": "prior_source_ids in source-register.json (PR #491 catalogue keys)",
+      "aliases": [
+        "EU-C11"
+      ],
+      "best_consumer_status": "missing",
+      "links": [],
+      "origin": ".scratch/gridspine-library-eu/source-register.json",
+      "refresh": "On a new edition: inspect it, diff fields/basis/rights against the pinned edition, review, publish a new immutable version. Saved projects keep their pinned version and hash; nothing is re-pinned automatically.",
+      "regions": [
+        "ES"
+      ],
+      "rights": {
+        "clearance_keys": [],
+        "dated": null,
+        "record": null,
+        "stated": "resource_terms_review"
+      },
+      "source_id": "ES-TOLLS",
+      "title": "CNMC/BOE 2026 transmission and distribution access tolls"
+    },
+    {
+      "admission": "research_only",
+      "alias_origin": "prior_source_ids in source-register.json (PR #491 catalogue keys)",
+      "aliases": [
+        "EU-C18"
+      ],
+      "best_consumer_status": "missing",
+      "links": [],
+      "origin": ".scratch/gridspine-library-eu/source-register.json",
+      "refresh": "On a new edition: inspect it, diff fields/basis/rights against the pinned edition, review, publish a new immutable version. Saved projects keep their pinned version and hash; nothing is re-pinned automatically.",
+      "regions": [
+        "EU/EEA eligibility per call"
+      ],
+      "rights": {
+        "clearance_keys": [],
+        "dated": null,
+        "record": null,
+        "stated": "reference_reuse_conditions"
+      },
+      "source_id": "EU-H2-SUPPORT",
+      "title": "European Hydrogen Bank IF25 auction page"
+    },
+    {
+      "admission": "research_only",
+      "alias_origin": "prior_source_ids in source-register.json (PR #491 catalogue keys)",
+      "aliases": [],
+      "best_consumer_status": "missing",
+      "links": [],
+      "origin": ".scratch/gridspine-library-eu/source-register.json",
+      "refresh": "On a new edition: inspect it, diff fields/basis/rights against the pinned edition, review, publish a new immutable version. Saved projects keep their pinned version and hash; nothing is re-pinned automatically.",
+      "regions": [
+        "EU"
+      ],
+      "rights": {
+        "clearance_keys": [],
+        "dated": null,
+        "record": null,
+        "stated": "reference_reuse_conditions"
+      },
+      "source_id": "EU-MARKET-RULES",
+      "title": "European Commission electricity-market design"
+    },
+    {
+      "admission": "research_only",
+      "alias_origin": "prior_source_ids in source-register.json (PR #491 catalogue keys)",
+      "aliases": [],
+      "best_consumer_status": "missing",
+      "links": [],
+      "origin": ".scratch/gridspine-library-eu/source-register.json",
+      "refresh": "On a new edition: inspect it, diff fields/basis/rights against the pinned edition, review, publish a new immutable version. Saved projects keep their pinned version and hash; nothing is re-pinned automatically.",
+      "regions": [
+        "FI"
+      ],
+      "rights": {
+        "clearance_keys": [],
+        "dated": null,
+        "record": null,
+        "stated": "not_retrieved"
+      },
+      "source_id": "FI-LEAD",
+      "title": "Fingrid main-grid services discovery lead"
+    },
+    {
+      "admission": "research_only",
+      "alias_origin": "prior_source_ids in source-register.json (PR #491 catalogue keys)",
+      "aliases": [
+        "EU-C10"
+      ],
+      "best_consumer_status": "missing",
+      "links": [],
+      "origin": ".scratch/gridspine-library-eu/source-register.json",
+      "refresh": "On a new edition: inspect it, diff fields/basis/rights against the pinned edition, review, publish a new immutable version. Saved projects keep their pinned version and hash; nothing is re-pinned automatically.",
+      "regions": [
+        "FR"
+      ],
+      "rights": {
+        "clearance_keys": [],
+        "dated": null,
+        "record": null,
+        "stated": "resource_terms_review"
+      },
+      "source_id": "FR-DSO",
+      "title": "CRE TURPE 7 HTA/BT 1 August 2026 decision"
+    },
+    {
+      "admission": "research_only",
+      "alias_origin": "prior_source_ids in source-register.json (PR #491 catalogue keys)",
+      "aliases": [
+        "EU-C10"
+      ],
+      "best_consumer_status": "missing",
+      "links": [],
+      "origin": ".scratch/gridspine-library-eu/source-register.json",
+      "refresh": "On a new edition: inspect it, diff fields/basis/rights against the pinned edition, review, publish a new immutable version. Saved projects keep their pinned version and hash; nothing is re-pinned automatically.",
+      "regions": [
+        "FR"
+      ],
+      "rights": {
+        "clearance_keys": [],
+        "dated": null,
+        "record": null,
+        "stated": "resource_terms_review"
+      },
+      "source_id": "FR-TSO",
+      "title": "CRE TURPE 7 HTB 1 August 2026 decision"
+    },
+    {
+      "admission": "research_only",
+      "alias_origin": "prior_source_ids in source-register.json (PR #491 catalogue keys)",
+      "aliases": [],
+      "best_consumer_status": "missing",
+      "links": [],
+      "origin": ".scratch/gridspine-library-eu/source-register.json",
+      "refresh": "On a new edition: inspect it, diff fields/basis/rights against the pinned edition, review, publish a new immutable version. Saved projects keep their pinned version and hash; nothing is re-pinned automatically.",
+      "regions": [
+        "DE"
+      ],
+      "rights": {
+        "clearance_keys": [],
+        "dated": null,
+        "record": null,
+        "stated": "resource_terms_review"
+      },
+      "source_id": "FRAUNHOFER-LCOE",
+      "title": "Fraunhofer ISE July 2024 renewable LCOE study"
+    },
+    {
+      "admission": "research_only",
+      "alias_origin": "prior_source_ids in source-register.json (PR #491 catalogue keys)",
+      "aliases": [],
+      "best_consumer_status": "missing",
+      "links": [],
+      "origin": ".scratch/gridspine-library-eu/source-register.json",
+      "refresh": "On a new edition: inspect it, diff fields/basis/rights against the pinned edition, review, publish a new immutable version. Saved projects keep their pinned version and hash; nothing is re-pinned automatically.",
+      "regions": [
+        "EU27",
+        "NO comparator",
+        "UK comparator"
+      ],
+      "rights": {
+        "clearance_keys": [],
+        "dated": null,
+        "record": null,
+        "stated": "reproduction_with_attribution_exceptions"
+      },
+      "source_id": "H2-OBS-CALC",
+      "title": "Hydrogen Observatory LCOH calculator assumptions"
+    },
+    {
+      "admission": "research_only",
+      "alias_origin": "prior_source_ids in source-register.json (PR #491 catalogue keys)",
+      "aliases": [],
+      "best_consumer_status": "missing",
+      "links": [],
+      "origin": ".scratch/gridspine-library-eu/source-register.json",
+      "refresh": "On a new edition: inspect it, diff fields/basis/rights against the pinned edition, review, publish a new immutable version. Saved projects keep their pinned version and hash; nothing is re-pinned automatically.",
+      "regions": [
+        "EU27 and named European comparators"
+      ],
+      "rights": {
+        "clearance_keys": [],
+        "dated": null,
+        "record": null,
+        "stated": "reproduction_with_attribution_exceptions"
+      },
+      "source_id": "H2-OBS-DATA",
+      "title": "European Hydrogen Observatory downloadable cost datasets"
+    },
+    {
+      "admission": "research_only",
+      "alias_origin": "prior_source_ids in source-register.json (PR #491 catalogue keys)",
+      "aliases": [],
+      "best_consumer_status": "benchmark_only",
+      "links": [
+        {
+          "anchor": "pypsa-gui/backend/services/library/common_items/contract/eu-cfd.json::EirGrid RESS",
+          "note": "Cited only as a value range inside an authored illustrative CfD template; no source value is imported.",
+          "status": "benchmark_only",
+          "tests": [
+            "pypsa-gui/backend/tests/test_library_common_contracts.py"
+          ]
+        }
+      ],
+      "origin": ".scratch/gridspine-library-eu/source-register.json",
+      "refresh": "On a new edition: inspect it, diff fields/basis/rights against the pinned edition, review, publish a new immutable version. Saved projects keep their pinned version and hash; nothing is re-pinned automatically.",
+      "regions": [
+        "IE"
+      ],
+      "rights": {
+        "clearance_keys": [],
+        "dated": null,
+        "record": null,
+        "stated": "restricted_report_workbook_terms_review"
+      },
+      "source_id": "IE-RESS",
+      "title": "EirGrid RESS auction results"
+    },
+    {
+      "admission": "research_only",
+      "alias_origin": "prior_source_ids in source-register.json (PR #491 catalogue keys)",
+      "aliases": [
+        "EU-C12"
+      ],
+      "best_consumer_status": "missing",
+      "links": [],
+      "origin": ".scratch/gridspine-library-eu/source-register.json",
+      "refresh": "On a new edition: inspect it, diff fields/basis/rights against the pinned edition, review, publish a new immutable version. Saved projects keep their pinned version and hash; nothing is re-pinned automatically.",
+      "regions": [
+        "IT"
+      ],
+      "rights": {
+        "clearance_keys": [],
+        "dated": null,
+        "record": null,
+        "stated": "resource_terms_review"
+      },
+      "source_id": "IT-TARIFFS",
+      "title": "ARERA and e-distribuzione transport/distribution/system components"
+    },
+    {
+      "admission": "research_only",
+      "alias_origin": "prior_source_ids in source-register.json (PR #491 catalogue keys)",
+      "aliases": [],
+      "best_consumer_status": "missing",
+      "links": [],
+      "origin": ".scratch/gridspine-library-eu/source-register.json",
+      "refresh": "On a new edition: inspect it, diff fields/basis/rights against the pinned edition, review, publish a new immutable version. Saved projects keep their pinned version and hash; nothing is re-pinned automatically.",
+      "regions": [
+        "EU"
+      ],
+      "rights": {
+        "clearance_keys": [],
+        "dated": null,
+        "record": null,
+        "stated": "reference_reuse_conditions"
+      },
+      "source_id": "JRC-CETO",
+      "title": "JRC Clean Energy Technology Observatory"
+    },
+    {
+      "admission": "research_only",
+      "alias_origin": "prior_source_ids in source-register.json (PR #491 catalogue keys)",
+      "aliases": [
+        "EU-C08"
+      ],
+      "best_consumer_status": "missing",
+      "links": [],
+      "origin": ".scratch/gridspine-library-eu/source-register.json",
+      "refresh": "On a new edition: inspect it, diff fields/basis/rights against the pinned edition, review, publish a new immutable version. Saved projects keep their pinned version and hash; nothing is re-pinned automatically.",
+      "regions": [
+        "NL"
+      ],
+      "rights": {
+        "clearance_keys": [],
+        "dated": null,
+        "record": null,
+        "stated": "resource_terms_review"
+      },
+      "source_id": "NL-DSO",
+      "title": "Liander 2026 large-business connection/transport schedule"
+    },
+    {
+      "admission": "common_shipped",
+      "alias_origin": "prior_source_ids in source-register.json (PR #491 catalogue keys)",
+      "aliases": [
+        "EU-C09"
+      ],
+      "best_consumer_status": "partial",
+      "links": [
+        {
+          "anchor": "pypsa-gui/backend/services/library/common.py::PINNED",
+          "note": "Both TenneT 2026 records declare unsupported_fields (weighted monthly peak not modelled); billing is incomplete by design.",
+          "status": "partial",
+          "tests": [
+            "pypsa-gui/backend/tests/test_library_common_tariff.py"
+          ]
+        }
+      ],
+      "origin": ".scratch/gridspine-library-eu/source-register.json",
+      "refresh": "On a new edition: inspect it, diff fields/basis/rights against the pinned edition, review, publish a new immutable version. Saved projects keep their pinned version and hash; nothing is re-pinned automatically.",
+      "regions": [
+        "NL"
+      ],
+      "rights": {
+        "clearance_keys": [
+          "EU-C09"
+        ],
+        "dated": "2026-10-21",
+        "record": "common",
+        "stated": "resource_terms_review"
+      },
+      "source_id": "NL-TSO",
+      "title": "ACM TenneT 2026 decision and calculation workbook"
+    },
+    {
+      "admission": "research_only",
+      "alias_origin": "prior_source_ids in source-register.json (PR #491 catalogue keys)",
+      "aliases": [],
+      "best_consumer_status": "missing",
+      "links": [],
+      "origin": ".scratch/gridspine-library-eu/source-register.json",
+      "refresh": "On a new edition: inspect it, diff fields/basis/rights against the pinned edition, review, publish a new immutable version. Saved projects keep their pinned version and hash; nothing is re-pinned automatically.",
+      "regions": [
+        "Market instruments require scoped configuration"
+      ],
+      "rights": {
+        "clearance_keys": [],
+        "dated": null,
+        "record": null,
+        "stated": "software_licence_review"
+      },
+      "source_id": "ORE-QUANTLIB",
+      "title": "Open Source Risk Engine and QuantLib software"
+    },
+    {
+      "admission": "research_only",
+      "alias_origin": "prior_source_ids in source-register.json (PR #491 catalogue keys)",
+      "aliases": [],
+      "best_consumer_status": "missing",
+      "links": [],
+      "origin": ".scratch/gridspine-library-eu/source-register.json",
+      "refresh": "On a new edition: inspect it, diff fields/basis/rights against the pinned edition, review, publish a new immutable version. Saved projects keep their pinned version and hash; nothing is re-pinned automatically.",
+      "regions": [
+        "Industry cohorts, applicability specific"
+      ],
+      "rights": {
+        "clearance_keys": [],
+        "dated": null,
+        "record": null,
+        "stated": "restricted_or_subscription"
+      },
+      "source_id": "OREDA",
+      "title": "OREDA equipment reliability data access"
+    },
+    {
+      "admission": "research_only",
+      "alias_origin": "prior_source_ids in source-register.json (PR #491 catalogue keys)",
+      "aliases": [
+        "EU-C17"
+      ],
+      "best_consumer_status": "missing",
+      "links": [],
+      "origin": ".scratch/gridspine-library-eu/source-register.json",
+      "refresh": "On a new edition: inspect it, diff fields/basis/rights against the pinned edition, review, publish a new immutable version. Saved projects keep their pinned version and hash; nothing is re-pinned automatically.",
+      "regions": [
+        "European jurisdictions"
+      ],
+      "rights": {
+        "clearance_keys": [],
+        "dated": null,
+        "record": null,
+        "stated": "restricted_terms"
+      },
+      "source_id": "PPA-FILES",
+      "title": "Energy Traders Europe standard PPA and power documents"
+    },
+    {
+      "admission": "research_only",
+      "alias_origin": "prior_source_ids in source-register.json (PR #491 catalogue keys)",
+      "aliases": [],
+      "best_consumer_status": "missing",
+      "links": [],
+      "origin": ".scratch/gridspine-library-eu/source-register.json",
+      "refresh": "On a new edition: inspect it, diff fields/basis/rights against the pinned edition, review, publish a new immutable version. Saved projects keep their pinned version and hash; nothing is re-pinned automatically.",
+      "regions": [
+        "PT"
+      ],
+      "rights": {
+        "clearance_keys": [],
+        "dated": null,
+        "record": null,
+        "stated": "resource_terms_review"
+      },
+      "source_id": "PT-NETWORK",
+      "title": "ERSE tariffs and electricity time periods"
+    },
+    {
+      "admission": "research_only",
+      "alias_origin": "prior_source_ids in source-register.json (PR #491 catalogue keys)",
+      "aliases": [],
+      "best_consumer_status": "missing",
+      "links": [],
+      "origin": ".scratch/gridspine-library-eu/source-register.json",
+      "refresh": "On a new edition: inspect it, diff fields/basis/rights against the pinned edition, review, publish a new immutable version. Saved projects keep their pinned version and hash; nothing is re-pinned automatically.",
+      "regions": [
+        "European sites; dataset-specific"
+      ],
+      "rights": {
+        "clearance_keys": [],
+        "dated": null,
+        "record": null,
+        "stated": "reference_reuse_conditions"
+      },
+      "source_id": "PVGIS",
+      "title": "JRC PVGIS technical resource and API"
+    },
+    {
+      "admission": "research_only",
+      "alias_origin": "prior_source_ids in source-register.json (PR #491 catalogue keys)",
+      "aliases": [],
+      "best_consumer_status": "missing",
+      "links": [],
+      "origin": ".scratch/gridspine-library-eu/source-register.json",
+      "refresh": "On a new edition: inspect it, diff fields/basis/rights against the pinned edition, review, publish a new immutable version. Saved projects keep their pinned version and hash; nothing is re-pinned automatically.",
+      "regions": [
+        "International; European application needs matching cohort"
+      ],
+      "rights": {
+        "clearance_keys": [],
+        "dated": null,
+        "record": null,
+        "stated": "resource_terms_review"
+      },
+      "source_id": "PVPS-DEGRADATION",
+      "title": "IEA PVPS Task 13 performance loss and failure reports"
+    },
+    {
+      "admission": "research_only",
+      "alias_origin": "prior_source_ids in source-register.json (PR #491 catalogue keys)",
+      "aliases": [],
+      "best_consumer_status": "missing",
+      "links": [],
+      "origin": ".scratch/gridspine-library-eu/source-register.json",
+      "refresh": "On a new edition: inspect it, diff fields/basis/rights against the pinned edition, review, publish a new immutable version. Saved projects keep their pinned version and hash; nothing is re-pinned automatically.",
+      "regions": [
+        "Climate/technology-specific"
+      ],
+      "rights": {
+        "clearance_keys": [],
+        "dated": null,
+        "record": null,
+        "stated": "resource_terms_review"
+      },
+      "source_id": "PVPS-OM",
+      "title": "IEA PVPS operation and maintenance guidelines"
+    },
+    {
+      "admission": "shipped_rights_gap",
+      "alias_origin": "prior_source_ids in source-register.json (PR #491 catalogue keys)",
+      "aliases": [],
+      "best_consumer_status": "approved_apply",
+      "links": [
+        {
+          "anchor": "pypsa-gui/backend/services/library/defaults_pack/loader.py::class PackValue",
+          "note": "Seeds a new study's assumptions ledger (technology-data v0.14.0 rows); rows flagged illustrative are not cited values.",
+          "status": "approved_apply",
+          "tests": [
+            "pypsa-gui/backend/tests/test_library_defaults_pack.py"
+          ]
+        }
+      ],
+      "origin": ".scratch/gridspine-library-eu/source-register.json",
+      "refresh": "On a new edition: inspect it, diff fields/basis/rights against the pinned edition, review, publish a new immutable version. Saved projects keep their pinned version and hash; nothing is re-pinned automatically.",
+      "regions": [
+        "EU benchmark"
+      ],
+      "rights": {
+        "clearance_keys": [],
+        "dated": null,
+        "record": null,
+        "stated": "mixed_input_rights"
+      },
+      "source_id": "TECHNOLOGY-DATA",
+      "title": "PyPSA technology-data v0.14 baseline and v0.15 discovery"
+    },
+    {
+      "admission": "research_only",
+      "alias_origin": "prior_source_ids in source-register.json (PR #491 catalogue keys)",
+      "aliases": [],
+      "best_consumer_status": "missing",
+      "links": [],
+      "origin": ".scratch/gridspine-library-eu/source-register.json",
+      "refresh": "On a new edition: inspect it, diff fields/basis/rights against the pinned edition, review, publish a new immutable version. Saved projects keep their pinned version and hash; nothing is re-pinned automatically.",
+      "regions": [
+        "Geography follows supplied inputs"
+      ],
+      "rights": {
+        "clearance_keys": [],
+        "dated": null,
+        "record": null,
+        "stated": "software_only_Apache-2.0"
+      },
+      "source_id": "WOMBAT",
+      "title": "WOMBAT O&M simulation software"
+    }
+  ],
+  "template_and_study_pins": "per-project pins are runtime data written by services/library/bundle_pins.py; not inventoried as shipped files."
+}

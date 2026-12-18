@@ -1,0 +1,138 @@
+"""LG-01 acceptance: the source-to-consumer register and native inventory (LG-01-01 … 05)."""
+
+import copy
+import importlib.util
+import json
+import shutil
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[3]
+OUT = ROOT / ".scratch/library-gap-implementation"
+spec = importlib.util.spec_from_file_location(
+    "build_register", OUT / "register/build_register.py"
+)
+B = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(B)
+
+COMMITTED = json.loads(
+    (OUT / "register/source-consumer-register.json").read_text("utf-8")
+)
+MASTER = COMMITTED["audited_master"]
+
+
+def _tree(tmp_path: Path) -> Path:
+    """A copy of just the files the builder reads, so a test can change one."""
+    shutil.copytree(ROOT / B.LIB, tmp_path / B.LIB)
+    needed = {B.RESEARCH, B.CLEAR, B.CAMPUS}
+    for link in B.LINKS + [l for e in B.EXTRA_SOURCES for l in e["links"]]:
+        needed.add(link["file"])
+        needed.update(link["tests"])
+    for rel in needed:
+        dst = tmp_path / rel
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        if not dst.exists():
+            shutil.copy(ROOT / rel, dst)
+    return tmp_path
+
+
+def _source(reg, sid):
+    return next(s for s in reg["sources"] if s["source_id"] == sid)
+
+
+def test_lg01_01_duplicates_rejected_and_counts_reconcile_to_own_units():
+    with pytest.raises(B.RegisterError, match="duplicate source id"):
+        B._check_unique(["A", "A"], {})
+    with pytest.raises(B.RegisterError, match="also a source id"):
+        B._check_unique(["A", "B"], {"A": ["B"]})
+    with pytest.raises(B.RegisterError, match="repeats an alias"):
+        B._check_unique(["A"], {"A": ["x", "x"]})
+    # One #491 key covering two sources is reported as shared, never counted twice.
+    assert B._check_unique(["A", "B"], {"A": ["k"], "B": ["k"]}) == {"k": ["A", "B"]}
+    inv = json.loads((OUT / "baseline/native-inventory.json").read_text("utf-8"))
+    research = json.loads((ROOT / B.RESEARCH).read_text("utf-8"))["records"]
+    assert inv["research_register_records"] == len(research)
+    assert len(COMMITTED["sources"]) == len(research) + len(
+        B.EXTRA_SOURCES
+    )  # sources, not variants or rows
+    assert inv["cost_rows"] == sum(
+        inv["cost_row_sources"].values()
+    )  # rows, in the latest generic version
+    assert len(inv["technologies"]) == len(set(inv["technologies"]))
+
+
+def test_lg01_02_reference_apply_and_partial_tenneT_are_mapped_to_code():
+    for sid in ("DEA-POWER", "DEA-FUELS"):
+        statuses = {l["status"] for l in _source(COMMITTED, sid)["links"]}
+        assert {"reference_available", "approved_apply"} <= statuses
+    tariffs = {
+        c["item"]: c
+        for c in COMMITTED["common_items"]
+        if c["item"].startswith("tariff/")
+    }
+    assert set(tariffs) == {"tariff/nl-tennet-2026-ehs", "tariff/nl-tennet-2026-hs"}
+    assert all(
+        c["completeness"] == "partial" and c["unsupported_fields"] >= 1
+        for c in tariffs.values()
+    )
+    nl = _source(COMMITTED, "NL-TSO")
+    assert nl["best_consumer_status"] == "partial"
+    assert all(s["best_consumer_status"] != "calibrated" for s in COMMITTED["sources"])
+
+
+def test_lg01_03_no_consumer_or_no_rights_is_never_admitted(tmp_path):
+    for s in COMMITTED["sources"]:
+        if s["admission"] == "common_shipped":
+            assert (
+                s["rights"]["record"] == "common"
+                or s["rights"]["record"] == "in_repo_adoption"
+            )
+            assert s["best_consumer_status"] != "missing"
+        if s["best_consumer_status"] == "missing":
+            assert s["admission"] == "research_only"
+    # Remove DEA-POWER's clearances: it keeps its consumers but is no longer admitted.
+    root = _tree(tmp_path)
+    path = root / B.CLEAR
+    doc = json.loads(path.read_text("utf-8"))
+    for key in ("DEA-POWER", "cost_dea_generation"):
+        doc["clearances"].pop(key)
+    path.write_text(json.dumps(doc), "utf-8")
+    reg, _ = B.build(root, MASTER)
+    dea = _source(reg, "DEA-POWER")
+    assert dea["rights"]["record"] is None and dea["admission"] == "shipped_rights_gap"
+    assert any(i["source_id"] == "DEA-POWER" for i in reg["reconciliation_items"])
+
+
+def test_lg01_04_new_edition_is_a_candidate_and_changes_no_pin():
+    before = copy.deepcopy(COMMITTED)
+    out = B.detect_update(
+        COMMITTED,
+        [{"source_id": "DEA-POWER", "edition": "2027-02", "sha256": "0" * 64}],
+    )
+    assert (
+        out[0]["status"] == "update_candidate" and out[0]["observed_sha256"] == "0" * 64
+    )
+    assert COMMITTED == before
+    with pytest.raises(B.RegisterError):
+        B.detect_update(
+            COMMITTED, [{"source_id": "NOPE", "edition": "x", "sha256": "0"}]
+        )
+
+
+def test_lg01_05_rerun_is_stable_and_a_changed_edition_is_a_visible_diff(tmp_path):
+    a = B.build(ROOT, MASTER)
+    b = B.build(ROOT, MASTER)
+    assert B.dump(a[0]) == B.dump(b[0]) and B.dump(a[1]) == B.dump(b[1])
+    assert B.dump(a[0]) == (OUT / "register/source-consumer-register.json").read_text(
+        "utf-8"
+    )
+    assert B.dump(a[1]) == (OUT / "baseline/native-inventory.json").read_text("utf-8")
+    root = _tree(tmp_path)
+    ref = root / B.REF
+    doc = json.loads(ref.read_text("utf-8"))
+    doc["sources"]["power"]["sha256"] = "f" * 64
+    ref.write_text(json.dumps(doc), "utf-8")
+    changed, _ = B.build(root, MASTER)
+    assert B.dump(changed) != B.dump(a[0])
+    assert any(r["sha256"] == "f" * 64 for r in changed["reference_snapshot_sources"])
