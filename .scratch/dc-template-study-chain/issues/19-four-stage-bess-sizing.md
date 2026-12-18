@@ -3,7 +3,7 @@
 
 # 19 Four-stage BESS sizing
 
-Status: ready-for-agent
+Status: done (#2829, #2840, #2866)
 Model: claude-opus-5-5
 Model tier: opus
 Review: GK A
@@ -85,3 +85,12 @@ GK B conditions (route `GET /api/projects/{name}/bess-requirement`, tool `get_be
 5. The description claims only payload fields, tested per state; summary and forwarded table capped; not_sized never 0; the subsystem caveat in the description and each availability line.
 6. Fragments; golden route surface `[]` because SCHEMA 1 holds no money field (tested).
 7. Mutants on the dispatcher and the route.
+
+### PR 3 plan (2026-12-18): UX 2 (2) GO on the placement, GK A (59) GO on the planning-refusal delta
+
+Placement: 5 Assets & sizing → Campus electrical → Design intent comparison. The per-string reliability (three fields, all or none) sits in the run-inputs block; "Battery size and why" sits under the result table. No completion-state change.
+
+GK A conditions on `dc_backup._planning` (follow-up from #2840):
+- P1: a year is an int or an integral float (2030.0); a bool, a fraction or a string is refused with the "whole year(s)" message. Both cases tested literally.
+- P2: periods increase and end_year is not before the last period; each a named `DcBackupError(…, "planning")` with no class name, tested. (`tpl.Planning` is a NamedTuple and raises none itself.)
+- P3: the log carries the field, the value's kind and the value (repr cut at 80 characters), never the project path (tested).
