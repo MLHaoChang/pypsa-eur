@@ -64,7 +64,29 @@ describe('StudyChainWorkspace', () => {
     expect(screen.getByTestId('stage-ram').textContent).toContain('Out of date')
     expect(screen.getByTestId('stage-ram-why').textContent).toContain('An assumption it read has changed')
     fireEvent.click(screen.getByTestId('stage-time_base-inputs'))
-    expect(nav.openStageInputs).toHaveBeenCalledWith('time_base')
+    expect(nav.openStageInputs).toHaveBeenCalledWith('time_base', 'Study chain')
+  })
+
+  it('shows Stage x of N with the elapsed clock on a running card only, and no run button or live region', async () => {
+    const d = chain({ time_base: 'running' })
+    d.stages.find(r => r.stage === 'time_base')!.attempt = { status: 'running', reason: null, at: new Date(Date.now() - 84_000).toISOString() }
+    mount(d)
+    await screen.findByTestId('study-chain-workspace')
+    const line = screen.getByTestId('stage-time_base-run')
+    expect(line.textContent).toMatch(/^Stage 3 of 8 · 1:2\d$/)
+    expect(line.closest('[aria-live],[role=status]')).toBeNull()
+    expect(screen.getAllByTestId(/-run$/)).toHaveLength(1)
+    expect(within(screen.getByTestId('stage-time_base')).queryByRole('button', { name: /run|stop|abort/i })).toBeNull()
+  })
+
+  it('has a Settings row only where a stage has an input home, one link per destination', async () => {
+    mount(chain({ inputs: 'out_of_date' }, { inputs: ['ledger:x'] }))
+    await screen.findByTestId('study-chain-workspace')
+    for (const s of ['inputs', 'load', 'time_base']) expect(screen.getByTestId(`stage-${s}-settings`).textContent).toContain('Settings')
+    for (const s of ['ram', 'planning', 'dispatch', 'dynamics', 'report']) expect(screen.queryByTestId(`stage-${s}-settings`)).toBeNull()
+    expect(within(screen.getByTestId('stage-inputs')).getAllByRole('button', { name: /Project inputs/ })).toHaveLength(1)
+    fireEvent.click(screen.getByTestId('stage-load-pq'))
+    expect(nav.openPowerQuality).toHaveBeenCalledWith('Study chain')
   })
 
   it('has no run button and an empty battery slot', async () => {

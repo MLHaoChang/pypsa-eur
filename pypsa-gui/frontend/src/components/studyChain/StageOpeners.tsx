@@ -11,23 +11,31 @@ interface Props {
   mode: Mode
   controlInScope: boolean
   holds: (stage: string) => boolean | null
+  /** Expert's cards split the links: 'settings' the input homes, 'results' the result link, default both (Guided). */
+  part?: 'settings' | 'results' | 'all'
+  backLabel?: string
 }
 
-export default function StageOpeners({ row, next, mode, controlInScope, holds }: Props) {
+/** True when the stage has a link `part='settings'` renders. */
+export const hasSettings = (stage: string) => !!STAGE_INPUT_HOME[stage] || stage === 'load'
+
+export default function StageOpeners({ row, next, mode, controlInScope, holds, part = 'all', backLabel }: Props) {
+  const settings = part !== 'results'
+  const results = part !== 'settings'
   const view = STAGE_VIEW[mode][row.stage]
   return (
     <>
-      {STAGE_INPUT_HOME[row.stage] && (
+      {settings && STAGE_INPUT_HOME[row.stage] && (
         <button type="button" data-testid={`stage-${row.stage}-inputs`}
-          onClick={() => openStageInputs(row.stage)}
+          onClick={() => openStageInputs(row.stage, backLabel)}
           className="text-link underline underline-offset-2">
-          {row.stage === next ? `Next: ${STAGE_INPUT_HOME[row.stage].label}` : STAGE_INPUT_HOME[row.stage].label} ›</button>
+          {row.stage === next && part === 'all' ? `Next: ${STAGE_INPUT_HOME[row.stage].label}` : STAGE_INPUT_HOME[row.stage].label} ›</button>
       )}
-      {row.stage === 'load' && (
-        <button type="button" data-testid="stage-load-pq" onClick={openPowerQuality}
+      {settings && row.stage === 'load' && (
+        <button type="button" data-testid="stage-load-pq" onClick={() => openPowerQuality(backLabel)}
           className="text-link underline underline-offset-2">Power quality ›</button>
       )}
-      {row.status === 'done' && view && holds(row.stage) === true && (view.tab !== CONTROL_CHAPTER || controlInScope) && (
+      {results && row.status === 'done' && view && holds(row.stage) === true && (view.tab !== CONTROL_CHAPTER || controlInScope) && (
         <button type="button" data-testid={`stage-${row.stage}-link`}
           onClick={() => view.tab === CONTROL_CHAPTER
             ? useUIStore.getState().requestControlChapter(true)

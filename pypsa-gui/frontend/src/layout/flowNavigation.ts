@@ -207,7 +207,7 @@ export const STAGE_INPUT_HOME: Record<string, { section: FlowSectionId, panel?: 
 }
 
 /** Open a chain stage's inputs: in place in Guided (never flips the mode), in the section in Expert. */
-export function openStageInputs(stage: string): void {
+export function openStageInputs(stage: string, backLabel?: string): void {
   const home = STAGE_INPUT_HOME[stage]
   if (!home) return
   const ui = useUIStore.getState()
@@ -217,7 +217,7 @@ export function openStageInputs(stage: string): void {
     } else openSectionInGuided(home.section)
     return
   }
-  withReturn(null, () => openSectionInExpert(home.section))
+  withReturn(null, () => openSectionInExpert(home.section), false, backLabel)
 }
 
 /** Power quality at the connection (DC 46): a block of the Load step. Guided shows it under the loads
@@ -225,8 +225,8 @@ export function openStageInputs(stage: string): void {
 export const POWER_QUALITY_TARGET: FlowTarget = {
   section: 'connection', panel: 'campusElectrical', component: null, entity: null, field: null,
 }
-export function openPowerQuality(): void {
-  if (useUIStore.getState().uiMode === 'expert') openFlowTarget(POWER_QUALITY_TARGET)
+export function openPowerQuality(backLabel?: string): void {
+  if (useUIStore.getState().uiMode === 'expert') openFlowTarget(POWER_QUALITY_TARGET, backLabel)
   else openSectionInGuided('loads')
 }
 
@@ -619,8 +619,8 @@ function requestLinkFieldEdit(target: FlowTarget): void {
 
 /** Show one flow item's field in Expert: its panel, or the component's own
  *  Properties. An item with no known field opens its section. */
-export function openFlowTarget(target: FlowTarget): void {
-  withReturn(target, () => openFlowTargetNow(target))
+export function openFlowTarget(target: FlowTarget, backLabel?: string): void {
+  withReturn(target, () => openFlowTargetNow(target), false, backLabel)
 }
 
 function openFlowTargetNow(target: FlowTarget): void {
