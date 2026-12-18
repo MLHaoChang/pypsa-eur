@@ -1396,6 +1396,10 @@ def test_s1_an_export_series_whose_semantics_are_not_derivable_binds_none(
         db, org, "flat_x", 50.0, snapshots=idx, currency=currency, root=tmp_path
     )
     assert ref.semantics is None and SS._rows(db, org, "flat_x") == []
+    from services.library import series_store as S
+
+    # EUR, stated, absent or not an ISO code ("eur"): the stored unit is EUR/MWh
+    assert S.series_meta(db, org, ref)["unit"] == "EUR/MWh"
 
 
 def test_d4_a_series_pinned_only_in_the_sidecar_keeps_the_notice(db, org, tmp_path):
