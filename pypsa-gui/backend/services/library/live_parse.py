@@ -211,7 +211,7 @@ class TariffProfile(BaseModel):
         try:
             ZoneInfo(v)
         except (ZoneInfoNotFoundError, ValueError) as exc:
-            raise ValueError(f"unknown IANA timezone {v!r}") from exc
+            raise ValueError(f"unknown IANA timezone: {v}") from exc
         return v
 
     @model_validator(mode="after")
@@ -227,10 +227,10 @@ class TariffProfile(BaseModel):
                 r.settlement,
             ):
                 raise ValueError(
-                    f"item {r.item_id!r} has rules of different kind or settlement"
+                    f"item {r.item_id} has rules of different kind or settlement"
                 )
             if (r.item_id, r.period) in seen:
-                raise ValueError(f"item {r.item_id!r} names period {r.period!r} twice")
+                raise ValueError(f"item {r.item_id} names period {r.period} twice")
             seen.add((r.item_id, r.period))
         return self
 
