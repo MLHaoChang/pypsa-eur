@@ -777,6 +777,15 @@ class SolverConfigSchema(BaseModel):
     # One LP row per investment period (`services/solver/cfe_constraint.py`);
     # needs the commercial meter.
     min_cfe_share: float | None = Field(default=None, ge=0, le=1, allow_inf_nan=False)
+    # Firm power (DC study chain 20, `services/solver/firm_power.py`): the
+    # N-k rule, off while both firm_power_k and the availability target are
+    # unset. The target is the agreed availability metric as a fraction; the
+    # battery duration is required when a battery is credited.
+    firm_power_k: int | None = Field(default=None, ge=0, le=20)
+    firm_power_availability_target: float | None = Field(default=None, gt=0, lt=1, allow_inf_nan=False)
+    firm_power_bess_duration_h: float | None = Field(default=None, gt=0, allow_inf_nan=False)
+    firm_power_unit_mw: dict[str, Annotated[float, Field(gt=0, allow_inf_nan=False)]] = Field(
+        default_factory=dict)
     # CO2 limit goal (DC template review 02): t CO2 per year, None = off, 0 =
     # no emissions (`services/solver/co2_cap.py`). Finite: pydantic's ge=0
     # alone accepts inf, which would read as a limit that is never there.

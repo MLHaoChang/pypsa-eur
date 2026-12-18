@@ -121,6 +121,7 @@ ISSUE_TITLES: dict[str, str] = {
     "ens_cap_unsupported_strategy": "Energy-not-served target not supported by this solve strategy",
     "import_energy_cap_unsupported_strategy": "Import energy cap not supported by this solve strategy",
     "import_energy_link_bidirectional": "Metered import link can also export",
+    "firm_power_unsupported_strategy": "Firm power not supported by this solve strategy",
     "min_renewable_fraction_unsupported_strategy": "Minimum renewable fraction not supported by this solve strategy",
     "min_cfe_share_unsupported_strategy": "Carbon-free energy target not supported by this solve strategy",
     "min_cfe_share_needs_meter": "Carbon-free energy target needs the site meter",

@@ -222,6 +222,23 @@ class ScopedEvidence(_Evidence):
     validity: ScopedValidity
 
 
+class PlausibilityScope(_Closed):
+    """Assistant-assurance 30: the rules whose flagged findings gave facts."""
+
+    kind: Literal["plausibility"]
+    entity_id: str
+    rule_ids: list[str]
+
+
+class PlausibilityEvidence(_Evidence):
+    """The recorded findings and coverage (`raw`) the facts re-derive from."""
+
+    source_kind: Literal["plausibility"]
+    adapter_version: Literal["plausibility-findings/1"]
+    scope: PlausibilityScope
+    raw: dict
+
+
 # Keyed by `adapter_version`, as records.INPUT_ADAPTERS writes it; the two
 # calculated kinds by `source_kind`, since their adapter is a profile id.
 class ImportPreviewScope(_Closed):
@@ -270,6 +287,7 @@ EVIDENCE = {
     "calculated_result": CalculatedEvidence,
     "scoped_result": ScopedEvidence,
     "import-preview/1": ImportPreviewEvidence,
+    "plausibility-findings/1": PlausibilityEvidence,
 }
 
 
@@ -631,6 +649,9 @@ TOOL_RESULTS = {
     "ui_open_panel": [Submitted],
     "update_component": [EffectResult],
     "read_import_preview": [ImportPreviewResult, Uncertain],
+    # Assistant-assurance 30: the findings stay as the handler returned them
+    # (the loop keeps the result); the projection is the metadata alone.
+    "get_results": [Uncertain],
 }
 
 

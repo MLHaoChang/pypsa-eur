@@ -109,6 +109,47 @@
         "note": "common (upgraded; carry the OGL-Ontario attribution line)"
       },
       "automatic_import_approved": false
+    },
+    "TECHNOLOGY-DATA": {
+      "owner_clearance": {
+        "decision": "common",
+        "date": "2026-12-18",
+        "by": "owner, relayed by coordinator (LG20-CLEAR (A), LG01-R1)",
+        "note": "Limited to the rows in scope.cleared_rows: the 25 PyPSA technology-data v0.14.0 rows whose DEA workbook states CC BY 4.0 (energy-storage catalogue, renewable-fuels data sheets). Attribution the app must show: \"Danish Energy Agency Technology Data, via PyPSA technology-data v0.14.0; CC BY 4.0; values converted by this application\". The other 79 sourced rows stay uncleared until DEA answers (the owner emails Teknologikatalog@ens.dk); 3 pack-authored placeholders need no clearance. Evidence: .scratch/library-gap-implementation/register/technology-data-rights-review.md.",
+        "scope": {
+          "cleared_rows": [
+            "battery.power.overnight",
+            "battery.power.fom_share",
+            "battery.power.efficiency",
+            "battery.power.lifetime",
+            "battery.energy.overnight",
+            "battery.energy.lifetime",
+            "electrolysis.investment.fom_share",
+            "electrolysis.investment.lifetime",
+            "electrolysis.investment.efficiency",
+            "haber-bosch.investment.overnight",
+            "haber-bosch.investment.fom_share",
+            "haber-bosch.investment.lifetime",
+            "h2-tank.investment.overnight",
+            "h2-tank.investment.fom_share",
+            "h2-tank.investment.lifetime",
+            "thermal-storage-molten-salt.investment.overnight",
+            "thermal-storage-molten-salt.investment.fom_share",
+            "thermal-storage-molten-salt.investment.lifetime",
+            "thermal-storage-molten-salt.investment.efficiency",
+            "thermal-storage-molten-salt.investment.steam_temperature",
+            "high-c-battery.power.overnight",
+            "high-c-battery.power.fom_share",
+            "high-c-battery.power.efficiency",
+            "high-c-battery.power.lifetime",
+            "high-c-battery.energy.lifetime"
+          ],
+          "uncleared_row_count": 79,
+          "placeholder_row_count": 3,
+          "review": ".scratch/library-gap-implementation/register/technology-data-rights-review.md"
+        }
+      },
+      "automatic_import_approved": false
     }
   }
 }

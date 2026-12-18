@@ -152,6 +152,7 @@ CODE_SECTION: Final[dict[str, str]] = {
     "ens_cap_without_voll": "scenarios",
     "ens_zone_multiple_without_cap": "scenarios",
     "import_energy_cap_unsupported_strategy": "scenarios",
+    "firm_power_unsupported_strategy": "scenarios",
     "min_renewable_fraction_unsupported_strategy": "scenarios",
     "min_cfe_share_unsupported_strategy": "scenarios",
     "min_cfe_share_needs_meter": "scenarios",

@@ -208,3 +208,11 @@ The rulings recorded 2026-11-17 to 2026-11-24 (GK B 59 to GK B2 (5)) are in [`re
 - A generated artefact pinned by a rebuild-equality test has all its inputs in that test's CI paths filter, and the failure message names the regenerate command (#2862).
 - A plan that moves a GK condition to another ticket moves its acceptance test too. A condition on code another issue owns is written into that issue, or carried by the coordinator until it is (#2861).
 - A report source's sweep or record stamp is taken inside the read bracket, and each part of the stamp has its own killing case (#2863).
+
+## Standing rulings (GK B (103), recorded 2026-12-18)
+
+- A pre-handler digest for a checked read reads the run through the same functions as the handler, with an AST or test guard against drift. An obligation on code another issue owns goes into that issue's file (#2878).
+- A checked fact's identity is (entity, metric): metric is the fact's own label, entity its own key (bus/load/carrier/component). A limit or a per-element value never certifies as the measured total (#2878).
+- Untrusted-document parsing runs in a child that sets its own rlimits before any import (not preexec_fn), blocks _socket/ssl/ctypes, and stops process spawning by limit plus stubs. The parent treats stdout as hostile and re-validates it against the server's profile (#2886, #2874).
+- A security plan's kill switch is a runtime setting re-read at named check points. Audit rows are written before the socket opens, and query strings are hashed (#2874).
+- A report section that names user text renders it as data, and a figure beside an NPV states whether it is on the incremental or the absolute basis (#2873).
