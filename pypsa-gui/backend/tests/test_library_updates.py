@@ -186,3 +186,87 @@ def test_a_pin_the_library_cannot_read_is_left_out_not_an_error(
         "/api/library/items/contract/gone", json={"payload": {**PPA, "price": 70.0}}
     )
     assert client.get("/api/simulation/commercial/library_updates").json() == []
+
+
+def test_a_defaulted_field_the_user_never_touched_reads_as_the_pinned_value_not_as_kept(
+    client, install_network, session_ctx
+):
+    """A Library payload leaves defaults out; the saved contract keeps them. The listed
+    `old` is the pinned version's effective value, equal to what the project stores."""
+    from tests.fixtures.investment_case.edge_15min import build_edge_15min
+
+    install_network(build_edge_15min(), name="scu05def")
+    ppa = {**PPA, "asset_ids": ["pv"]}
+    ref = client.put("/api/library/items/contract/dflt", json={"payload": ppa}).json()
+    got = client.get("/api/library/items/contract/dflt").json()["payload"]
+    assert "indexation_pct_per_year" not in got  # left out of the Library payload
+    r = client.put(
+        "/api/simulation/solver_config",
+        json={
+            "commercial": {
+                "poc_link": "import",
+                "contracts": [{**got, "id": "ppa_lib1", "library_ref": ref}],
+            }
+        },
+    )
+    assert r.status_code == 200, r.text
+    stored = (
+        session_ctx(client).solver_state["solver_config"].commercial["contracts"][0]
+    )
+    assert "indexation_pct_per_year" in stored  # kept by the save
+    client.put(
+        "/api/library/items/contract/dflt",
+        json={"payload": {**ppa, "indexation_pct_per_year": 2.0}},
+    )
+    (entry,) = client.get("/api/simulation/commercial/library_updates").json()
+    (change,) = entry["changes"]
+    assert change["key"] == "indexation_pct_per_year"
+    assert change["old"] == stored["indexation_pct_per_year"]
+    assert change["new"] == 2.0
+
+
+def test_a_pin_newer_or_equal_to_the_librarys_latest_lists_nothing_and_the_copy_is_read(
+    monkeypatch,
+):
+    from models.commercial import LibraryItemRef
+    from services.library import items as I
+    from services.library import updates as U
+
+    ref = lambda v: LibraryItemRef(kind="contract", id="x", version=v, hash=str(v) * 64)  # noqa: E731
+    seen = {}
+    payloads = {
+        1: {**PPA, "price": 1.0},
+        2: {**PPA, "price": 2.0},
+        3: {**PPA, "price": 3.0},
+    }
+
+    def fake_resolve(db, org, r, root=None, project_dir=None):
+        seen[r.version] = project_dir
+        return payloads[r.version]
+
+    monkeypatch.setattr(I, "resolve", fake_resolve)
+    for latest, pinned, listed in ((2, 3, False), (2, 2, False), (3, 2, True)):
+        monkeypatch.setattr(I, "latest_ref", lambda db, org, k, n, v=latest: ref(v))
+        out = U._one(None, None, ref(pinned).model_dump(mode="json"), "/proj")
+        assert (out is not None) is listed, (latest, pinned)
+    assert seen[2] == "/proj"  # the pinned payload is read through the project's copy
+    assert seen[3] is None  # the latest only from the Library
+
+
+def test_a_malformed_pin_and_an_unreadable_payload_are_left_out_and_logged(
+    monkeypatch, caplog
+):
+    from models.commercial import LibraryItemRef
+    from services.library import items as I
+    from services.library import updates as U
+
+    assert U._one(None, None, {"kind": "contract", "id": "x"}, None) is None
+    ref = lambda v: LibraryItemRef(kind="contract", id="x", version=v, hash=str(v) * 64)  # noqa: E731
+    monkeypatch.setattr(I, "latest_ref", lambda *a: ref(2))
+    monkeypatch.setattr(
+        I, "resolve", lambda *a, **k: (_ for _ in ()).throw(OSError("gone"))
+    )
+    with caplog.at_level("WARNING"):
+        assert U._one(None, None, ref(1).model_dump(mode="json"), None) is None
+    rec = [r for r in caplog.records if "left out" in r.getMessage()]
+    assert rec and rec[0].exc_info

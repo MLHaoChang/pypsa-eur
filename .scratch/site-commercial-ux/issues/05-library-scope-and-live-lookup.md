@@ -39,3 +39,11 @@ A tariff a user built in one project cannot be reused in the next, and a pinned 
 ### 2026-12-18 L3 PR2: chat disposition held
 
 `GET /api/simulation/commercial/library_updates` (the pinned Library items with a later version) has no chat tool yet: a read-only tool that lists them, so the assistant can say what "Update available" means, is still to build. This issue holds the route until then.
+
+### 2026-12-18 L3 PR2: plan-GO conditions (GK B (101) and UX (54), from the PR1 hand-off; recorded here as GK B (102) asked)
+
+- Read-only route over `bundle_pins._newer` and `project_copies`: a pinned tariff, contract or connection agreement, pinned vs latest as a per-field diff; labels from `CONTRACT_FIELDS`, `CONNECTION_LABELS` and the tariff editor.
+- 7a/7b: chip "Update available" with a visible key; the list "<label>: <old> → <new>" before the click, never a tooltip; a field the user edited marked "kept: you changed this" and left out; one action "Update to version <n>"; no button when nothing would change.
+- Click is compare-and-swap on the pinned version (stale reads stale, never a partial update); a locally edited field keeps the user's value, tested per kind; the pin moves by hash and version.
+- Needs: mutants table, lock policy and `_project_write_rules` rows if a POST is added (none is), real-app e2e (save in A, pick in B, edit in the library, "Update available" in B), light and dark `.small` shots.
+- GK B: scope field to be added with `local` (later PR); origin-project display not built; a partly edited item is labelled as a whole (accepted limit).

@@ -7,7 +7,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { NumInput } from './NumInput'
 import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
-import { commercialApi, libraryApi } from '../../../api/commercial'
+import { commercialApi, libraryApi, StaleEditError } from '../../../api/commercial'
 import type { CommercialConfig, CommercialContract, ConnectionAgreement, LibraryRef, UpdateEntry } from '../../../api/types'
 import { useUIStore } from '../../../store/uiStore'
 import { openSectionInGuided, withReturnFrom, withReturnFromEconomics } from '../../../layout/flowNavigation'
@@ -502,13 +502,26 @@ export default function ContractsEditor() {
   // The one click: built from the STORED config and saved under its revision, so a pin that moved
   // since the list was read is stale (nothing written), never a partial update.
   const applyUpdate = async (entry: UpdateEntry): Promise<string | null> => {
-    const built = buildUpdate(await commercialApi.getCommercial(), entry)
-    if (built.stale) {
+    setMessage(null); setErrors(new Map())
+    try {
+      const done = await commercialApi.saveCommercialIf(stored => {
+        const built = buildUpdate(stored, entry)
+        return built.stale ? null : built.patch
+      })
       await qc.invalidateQueries({ queryKey: nk(project, 'commercial') })
-      return 'This item changed since the list was read. The list is refreshed; nothing was updated.'
+      if (done.stale) return 'This item changed since the list was read. The list is refreshed; nothing was updated.'
+      await qc.invalidateQueries({ queryKey: nk(project, 'results') })
+      await qc.invalidateQueries({ queryKey: nk(project, 'value_flows') })
+      setMessage({ tone: 'ok', text: `Updated to version ${entry.latest.version}. Re-solve if a contract changes the dispatch.` })
+      return null
+    } catch (e) {
+      // A refusal (the config changed under us, 412, or the server's 409/422) leaves the list as it
+      // was read: refresh it so the next click starts from what is stored.
+      await qc.invalidateQueries({ queryKey: nk(project, 'commercial') })
+      return e instanceof StaleEditError
+        ? 'The project changed since the list was read. The list is refreshed; nothing was updated.'
+        : 'Not updated: the server refused it.'
     }
-    return (await save(built.patch, `The update to version ${entry.latest.version}`))
-      ? null : 'Not updated: the server refused it (see below).'
   }
   const updateOf = (slot: UpdateEntry['slot'], id?: string) =>
     updates.data?.find(u => u.slot === slot && (slot !== 'contract' || u.contract_id === id))

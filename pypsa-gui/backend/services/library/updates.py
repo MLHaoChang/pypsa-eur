@@ -17,6 +17,7 @@ Pure service: imports neither routers nor `solver_service` (plan gate rubric).
 
 from __future__ import annotations
 
+import logging
 from pathlib import Path
 from typing import Any
 from uuid import UUID
@@ -26,6 +27,8 @@ from sqlalchemy.orm import Session as DBSession
 from models.commercial import LibraryItemRef
 from services.library import common
 from services.library import items as I
+
+log = logging.getLogger(__name__)
 
 # Keys a project owns: never part of "what changed in the Library".
 PROJECT_KEYS = frozenset({"id", "library_ref"})
@@ -49,6 +52,15 @@ def diff_payloads(pinned: dict, latest: dict) -> list[dict]:
             }
         )
     return out
+
+
+def _effective(kind: str, payload: dict) -> dict:
+    """The payload with its model's defaults filled in, as a project's stored copy
+    holds it: a Library payload leaves defaults out, a saved contract keeps them, so
+    comparing the raw payload to the stored item would call an untouched defaulted
+    field the user's own."""
+    body = I.validate_payload(kind, payload).model_dump(mode="json")
+    return {"type": payload["type"], **body} if kind == "contract" else body
 
 
 def _slots(commercial: dict) -> list[tuple[dict, str, str | None]]:
@@ -79,9 +91,18 @@ def _one(
     if latest is None or latest.version <= pinned.version:
         return None
     try:
-        old = I.resolve(db, org_id, pinned, project_dir=project_dir)
-        new = I.resolve(db, org_id, latest)
+        old = _effective(
+            pinned.kind, I.resolve(db, org_id, pinned, project_dir=project_dir)
+        )
+        new = _effective(pinned.kind, I.resolve(db, org_id, latest))
     except Exception:  # noqa: BLE001 — a read for display must never break the page
+        log.warning(
+            "library update for %s %r v%s left out: its payload could not be read",
+            pinned.kind,
+            pinned.id,
+            pinned.version,
+            exc_info=True,
+        )
         return None
     changes = diff_payloads(old, new)
     if not changes:

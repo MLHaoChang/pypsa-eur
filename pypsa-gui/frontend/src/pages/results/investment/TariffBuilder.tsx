@@ -304,12 +304,16 @@ function Preview({ bill }: { bill: BillingPayload }) {
   )
 }
 
-export default function TariffBuilder({ initial, onSaved }: {
+export default function TariffBuilder({ initial, onSaved, onDirty }: {
   initial: Tariff; onSaved?: (where: 'library' | 'project') => void
+  /** Told whether the form differs from `initial` (the section holds an update until it is saved). */
+  onDirty?: (dirty: boolean) => void
 }) {
   const project = useUIStore(s => s.currentProject)
   const qc = useQueryClient()
   const [t, setT] = useState<Tariff>(() => structuredClone(initial))
+  const dirty = JSON.stringify(t) !== JSON.stringify(initial)
+  useEffect(() => { onDirty?.(dirty) }, [dirty, onDirty])
   const [errors, setErrors] = useState<Record<string, string[]>>({})
   const [message, setMessage] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null)
   const [preview, setPreview] = useState<BillingPayload | null>(null)

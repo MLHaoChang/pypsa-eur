@@ -1,7 +1,8 @@
 // The Tariff section (IC P3 WP3.7b), moved out of InvestmentTab.tsx unchanged so
 // Expert → Economics can mount it too (Economics in Expert, E0).
+import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { commercialApi } from '../../../api/commercial'
+import { commercialApi, StaleEditError } from '../../../api/commercial'
 import { useUIStore } from '../../../store/uiStore'
 import { nk } from '../../../utils/queryKeys'
 import LibraryUpdateNotice from './LibraryUpdateNotice'
@@ -17,6 +18,8 @@ export default function TariffSection() {
                              queryFn: () => commercialApi.getCommercial() })
   // SCU 05 L3: the pinned tariff's later Library version, when there is one.
   const qc = useQueryClient()
+  // The builder holds unsaved edits: the update waits for a save or discard.
+  const [dirty, setDirty] = useState(false)
   const updates = useQuery({ queryKey: nk(project, 'commercial', 'library_updates'),
                              queryFn: () => commercialApi.getLibraryUpdates(), retry: false })
   const update = updates.data?.find(u => u.slot === 'tariff')
@@ -49,18 +52,25 @@ export default function TariffSection() {
       {ref && update && (
         <LibraryUpdateNotice entry={update} // The stored copy IS the pinned item (an edit detaches it): no field is the user's, so none is kept.
           current={Object.fromEntries(update.changes.map(c => [c.key, c.old]))}
+          blocked={dirty ? 'Save or discard the changes first, then update.' : undefined}
           onUpdate={async entry => {
-            const built = buildUpdate(await commercialApi.getCommercial(), entry)
             try {
-              if (!built.stale) await commercialApi.saveCommercial(built.patch as never)
-            } catch {
-              return 'Not updated: the server refused it.'
+              const done = await commercialApi.saveCommercialIf(stored => {
+                const built = buildUpdate(stored, entry)
+                return built.stale ? null : built.patch
+              })
+              await qc.invalidateQueries({ queryKey: nk(project, 'commercial') })
+              if (done.stale) return 'This tariff changed since the list was read. The list is refreshed; nothing was updated.'
+              await qc.invalidateQueries({ queryKey: nk(project, 'results') })
+              return null
+            } catch (e) {
+              await qc.invalidateQueries({ queryKey: nk(project, 'commercial') })
+              return e instanceof StaleEditError
+                ? 'The project changed since the list was read. The list is refreshed; nothing was updated.'
+                : 'Not updated: the server refused it.'
             }
-            await qc.invalidateQueries({ queryKey: nk(project, 'commercial') })
-            await qc.invalidateQueries({ queryKey: nk(project, 'results') })
-            return built.stale ? 'This tariff changed since the list was read. The list is refreshed; nothing was updated.' : null
           }} />)}
-      <TariffBuilder key={tariff?.id ?? 'new'} initial={tariff ?? blankTariff()} />
+      <TariffBuilder key={`${tariff?.id ?? 'new'}:${ref?.version ?? ''}`} initial={tariff ?? blankTariff()} onDirty={setDirty} />
     </div>
   )
 }

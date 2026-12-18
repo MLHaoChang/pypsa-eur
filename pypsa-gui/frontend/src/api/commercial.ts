@@ -295,6 +295,22 @@ export const commercialApi = {
       .then(r => r.data, typed)
   },
   /**
+   * Save a patch BUILT FROM the config this call reads, under that same read's revision: the
+   * pin checked is the pin written, and an edit between two reads is refused (412), never
+   * lost. `build` returns the patch, or null when the stored config is no longer what the
+   * caller meant (stale): then nothing is written and this returns `{ stale: true }`.
+   */
+  saveCommercialIf: async (build: (stored: CommercialConfig | null) => Partial<Omit<CommercialConfig, 'value_flows'>> | null) => {
+    const current = (await client.get<SolverConfig>('/simulation/solver_config')).data
+    const patch = build((current.commercial ?? null) as CommercialConfig | null)
+    if (!patch) return { stale: true as const }
+    const next = { ...(current.commercial ?? {}), ...patch } as Partial<CommercialConfig>
+    delete (next as { value_flows?: unknown }).value_flows
+    await client.put<SolverConfig>('/simulation/solver_config', { commercial: next },
+                                   ifMatch(current.commercial_revision)).then(r => r.data, typed)
+    return { stale: false as const }
+  },
+  /**
    * Set the commercial root, `poc_link` / `export_link` / `timezone` (IC U1
    * follow-up b), on the LATEST stored config: every other key is kept, and
    * `value_flows` is never sent (the server keeps it). Works on a project with

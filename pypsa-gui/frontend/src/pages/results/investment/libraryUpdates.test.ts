@@ -72,6 +72,21 @@ describe('merge, per kind', () => {
   })
 })
 
+describe('compare-and-swap, tariff and connection', () => {
+  it('a tariff or connection pin that moved is stale', () => {
+    const t = entry('tariff', [ch('name', 'a', 'b')])
+    expect(buildUpdate({ poc_link: 'p', import_tariff_ref: ref('tariff', 2) } as CommercialConfig, t)).toEqual({ stale: true })
+    expect(buildUpdate({ poc_link: 'p', import_tariff_ref: { ...t.pinned, hash: 'f'.repeat(64) } } as CommercialConfig, t)).toEqual({ stale: true })
+    expect(buildUpdate({ poc_link: 'p' } as CommercialConfig, t)).toEqual({ stale: true })
+    const c = entry('connection', [ch('import_cap_mw', 5, 8)])
+    const conn = (r: LibraryItemRef | null) => ({ poc_link: 'p', connection: { kind: 'firm', import_cap_mw: 5, available_from: 'x', library_ref: r } }) as unknown as CommercialConfig
+    expect(buildUpdate(conn(ref('connection_agreement', 2)), c)).toEqual({ stale: true })
+    expect(buildUpdate(conn({ ...c.pinned, hash: 'f'.repeat(64) }), c)).toEqual({ stale: true })
+    expect(buildUpdate(conn(null), c)).toEqual({ stale: true })
+    expect(buildUpdate({ poc_link: 'p' } as CommercialConfig, c)).toEqual({ stale: true })
+  })
+})
+
 describe('compare-and-swap on the pin', () => {
   const e = entry('contract', [ch('price', 60, 65)], 'c1')
   const cfg = (r: LibraryItemRef | null) => ({ poc_link: 'p', contracts: [{ id: 'c1', type: 'ppa', library_ref: r }] }) as unknown as CommercialConfig
