@@ -70,7 +70,7 @@ ADEQUACY_SECTION_IDS: tuple[str, ...] = tuple(
     adequacy_section_id(s) for s in SECTION_ORDER)
 
 SectionKind = Literal["eh", "adequacy", "worksheet", "investment", "island", "grid_readiness", "grid_risk",
-                      "template_ledger", "network", "harness_run", "study_method", "study_limitations"]
+                      "template_ledger", "network", "harness_run", "study_method", "study_limitations", "study_inputs", "study_load"]
 SectionStatus = Literal["ok", "not_established", "skipped"]
 
 SECTION_TITLES: dict[str, str] = {
@@ -106,6 +106,8 @@ SECTION_TITLES: dict[str, str] = {
     "template_ledger": "Template assumptions",
     "study_method": "Method and stage pipeline",
     "study_limitations": "Limitations",
+    "study_inputs": "Inputs and assumptions",
+    "study_load": "High-resolution load and BESS requirements",
     # The network-study chapters (LC-21 option A, ``network_chapters``).
     "model_summary": "Model summary",
     "headline_results": "Headline results",
@@ -397,7 +399,7 @@ def _eh_disclosures(sections: dict[str, EvidenceSection],
 #: Chapters shown to a reader but outside the evidence hash (DC chain 33): the Study chain's stage state
 #: depends on whether the network is open, so it must not make a saved report read "evidence changed", and
 #: a report saved before these chapters existed stays current (MASTER-FIXTURE-IMMUTABLE-1).
-DISPLAY_ONLY_KINDS = ("study_method", "study_limitations")
+DISPLAY_ONLY_KINDS = ("study_method", "study_limitations", "study_inputs", "study_load")
 
 
 def _not_established(sections: dict[str, EvidenceSection]) -> list[str]:
@@ -976,7 +978,8 @@ def _tables(sections: dict[str, EvidenceSection], headline: dict[str, Any],
 
 def _chapter_sections(ic_report, ic_stale, island, grid_readiness=None, template_ledger=None,
                       grid_risk=None, run_assumptions=None, load_growth=None,
-                      study_chain=None) -> dict[str, EvidenceSection]:
+                      study_chain=None, study_assumptions=None,
+                      dc_load=None) -> dict[str, EvidenceSection]:
     """The investment-case, island and grid-readiness chapters
     (``services/reports/chapters``), each only when its source was passed."""
     from services.reports import chapters as C
@@ -1038,6 +1041,20 @@ def _chapter_sections(ic_report, ic_stale, island, grid_readiness=None, template
             if limits is None else EvidenceSection(
                 section_id=C.STUDY_LIMITATIONS, title=SECTION_TITLES[C.STUDY_LIMITATIONS],
                 kind="study_limitations", status="ok", source=source, engine="study_chain", payload=limits)
+    if study_assumptions is not None:
+        rows = C.study_inputs_payload(study_assumptions)
+        source = "study-chain assumptions (GET /study-chain/assumptions)"
+        out[C.STUDY_INPUTS] = _missing(C.STUDY_INPUTS, "study_inputs", C.NO_STUDY_INPUTS, source=source) \
+            if rows is None else EvidenceSection(
+                section_id=C.STUDY_INPUTS, title=SECTION_TITLES[C.STUDY_INPUTS], kind="study_inputs",
+                status="ok", source=source, engine="study_chain", payload=rows)
+    if dc_load is not None:
+        load = C.study_load_payload(dc_load)
+        source = "stored load-smoothing run (GET /dc-load/smoothing)"
+        out[C.STUDY_LOAD] = _missing(C.STUDY_LOAD, "study_load", C.study_load_reason(dc_load), source=source) \
+            if load is None else EvidenceSection(
+                section_id=C.STUDY_LOAD, title=SECTION_TITLES[C.STUDY_LOAD], kind="study_load", status="ok",
+                source=source, engine="load_smoothing", payload=load)
     return out
 
 
@@ -1157,6 +1174,10 @@ def _chapter_tables(sections: dict[str, EvidenceSection]) -> dict[str, EvidenceT
     method = sections.get(C.STUDY_METHOD)
     if method is not None and method.status == "ok" and method.payload:
         out[C.STUDY_METHOD] = C.study_method_table(method.payload, f"/sections/{C.STUDY_METHOD}/payload")
+    for kind, table in ((C.STUDY_INPUTS, C.study_inputs_table), (C.STUDY_LOAD, C.study_load_table)):
+        sec = sections.get(kind)
+        if sec is not None and sec.status == "ok" and sec.payload:
+            out[kind] = table(sec.payload, f"/sections/{kind}/payload")
     limits = sections.get(C.STUDY_LIMITATIONS)
     if limits is not None and limits.status == "ok" and limits.payload is not None:
         out[C.STUDY_LIMITATIONS] = C.study_limitations_table(limits.payload,
@@ -1191,7 +1212,8 @@ def collect_evidence(*, study_report: dict | None, eh_report: dict | None,
                      grid_readiness: dict | None = None, template_ledger: dict | None = None,
                      grid_risk: dict | None = None, network: dict | None = None, harness_run: dict | None = None,
                      run_assumptions: dict | None = None, no_reliability: bool = False,
-                     load_growth: dict | None = None, study_chain: dict | None = None) -> Evidence:
+                     load_growth: dict | None = None, study_chain: dict | None = None,
+                     study_assumptions: dict | None = None, dc_load: dict | None = None) -> Evidence:
     """
     Union the adequacy write-up, the EH reference design and the worksheet.
 
@@ -1226,7 +1248,7 @@ def collect_evidence(*, study_report: dict | None, eh_report: dict | None,
         sections.update(_adequacy_sections(study_report))
     sections[WORKSHEET_SECTION] = _worksheet_section(worksheet)
     sections.update(_chapter_sections(ic_report, ic_stale, island, grid_readiness, template_ledger, grid_risk,
-                                      run_assumptions, load_growth, study_chain))
+                                      run_assumptions, load_growth, study_chain, study_assumptions, dc_load))
     network_payloads = _network_sections(network, sections)
     harness_tables = _harness_section(harness_run, sections)
 
@@ -1243,8 +1265,7 @@ def collect_evidence(*, study_report: dict | None, eh_report: dict | None,
         disclosures += NC.disclosures(network_payloads)
     # The grid-readiness screening measures nothing (an advisory read of the inputs).
     if not any(s.status == "ok" for s in sections.values()
-               if s.kind not in ("worksheet", "grid_readiness", "template_ledger",
-                                 "study_method", "study_limitations")):
+               if s.kind not in ("worksheet", "grid_readiness", "template_ledger", *DISPLAY_ONLY_KINDS)):
         disclosures.insert(0, NOTHING_MEASURED_DISCLOSURE)
 
     not_established: list[str] = []

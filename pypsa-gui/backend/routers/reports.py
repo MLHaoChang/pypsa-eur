@@ -408,6 +408,48 @@ def _is_hub_project(d: pathlib.Path) -> bool:
     return present(d) and (d / "network.nc").is_file()
 
 
+def _study_load_sources(project: AuthorizedProject, d: pathlib.Path) -> dict[str, Any]:
+    """The inputs chapter's rows (the route's own payload) and the high-resolution load chapter's stored
+    smoothing run (DC chain 33). A read that fails is an empty source, which each chapter states as not
+    established; the smoothing run is read only for the project open in the foreground."""
+    from types import SimpleNamespace
+
+    from routers import campus_electrical, study_chain as study_chain_router
+    from services.pypsa_service import PyPSAService
+
+    out: dict[str, Any] = {}
+    try:
+        out["study_assumptions"] = study_chain_router.assumptions_payload(project)
+    except HTTPException as exc:                # network_busy: say so in the report
+        logger.warning("reports: assumptions not read: %s", exc.detail)
+        out["study_assumptions"] = {}
+    except (OSError, ValueError):               # as the study chain above: stated, with its cause in the log
+        logger.warning("reports: assumptions not read", exc_info=True)
+        out["study_assumptions"] = {}
+    ctx = PyPSAService.get_active_context()
+    if getattr(ctx, "loaded_project", None) != project.name or getattr(ctx, "network", None) is None:
+        out["dc_load"] = {"message": "Open the project to read its load run."}
+        return out
+    from services.adequacy.grid_readiness import connection_ramp
+    from services.dc_cooling_plant import CoolingPlantUnreadable
+    from services.solver import load_smoothing_view as v
+
+    row = SimpleNamespace(name=project.name, storage_path=str(d), project_kind=None,
+                          org_id=project.org_id, id=project.uuid)
+    ramp = connection_ramp(row)
+    try:
+        out["dc_load"] = campus_electrical._quiet_read(
+            ctx, lambda n, tz: v.state_view(d, n, ramp, timezone=tz))
+    except CoolingPlantUnreadable as exc:
+        logger.warning("reports: load run not read, cooling plant unreadable: %s", exc, exc_info=True)
+        out["dc_load"] = {"message": "The load run could not be checked: the cooling plant's figures "
+                                     "cannot be read."}
+    except (HTTPException, v.RunChanged) as exc:
+        logger.warning("reports: load run not read: %s", exc)
+        out["dc_load"] = {"message": "The load run could not be read just now."}
+    return out
+
+
 def _current_chapter_sources(project: AuthorizedProject) -> dict[str, Any]:
     """
     The investment-case and island chapters' sources (`services/reports/
@@ -493,6 +535,7 @@ def _current_chapter_sources(project: AuthorizedProject) -> dict[str, Any]:
             # not established, with its cause in the log. Any other error is a bug and surfaces.
             logger.warning("reports: study chain not read", exc_info=True)
             out["study_chain"] = {}
+        out.update(_study_load_sources(project, d))
     if (d / "island_config.json").is_file() \
             or (d / "campus_electrical" / "run" / "campus_freq_events.csv").is_file():
         import importlib

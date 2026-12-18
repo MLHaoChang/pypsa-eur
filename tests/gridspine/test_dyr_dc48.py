@@ -654,7 +654,11 @@ def test_a_regfm_row_set_with_an_extra_name_is_refused(tmp_path, monkeypatch):
 
 
 def test_a_regfm_row_set_with_a_missing_name_is_refused(tmp_path, monkeypatch):
-    monkeypatch.delitem(CB.REGFM_A1_EXAMPLE, "kpv")
+    # Swap the dict, not `delitem`: undoing a delete re-inserts "kpv" at the end,
+    # which reorders gfm_models.csv for every later test in the process.
+    monkeypatch.setattr(
+        CB, "REGFM_A1_EXAMPLE", {k: v for k, v in CB.REGFM_A1_EXAMPLE.items() if k != "kpv"}
+    )
     with pytest.raises(ContractError, match="not the documented list"):
         bundle(tmp_path)
 

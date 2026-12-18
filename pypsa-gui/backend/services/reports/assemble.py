@@ -115,7 +115,7 @@ def section_category(section_id: str) -> str | None:
     if section_id in _CATEGORY_OF_SECTION:
         return _CATEGORY_OF_SECTION[section_id]
     if section_id in (EXECUTIVE_SUMMARY_ID, PIPELINE_ID, CHARTS_SECTION_ID, "template_ledger", "harness_run",
-                      "study_method", "study_limitations"):
+                      "study_method", "study_limitations", "study_inputs", "study_load"):
         return None
     return "reliability"
 
@@ -415,7 +415,9 @@ def _chapter_section(evidence: Evidence, section_id: str) -> Section | None:
              C.GRID_READINESS: C.grid_readiness_disclosures, C.GRID_RISK: C.grid_risk_disclosures,
              C.TEMPLATE_LEDGER: C.template_ledger_disclosures,
              C.STUDY_METHOD: C.study_method_disclosures,
-             C.STUDY_LIMITATIONS: C.study_limitations_disclosures}[section_id](section.payload)
+             C.STUDY_LIMITATIONS: C.study_limitations_disclosures,
+             C.STUDY_INPUTS: C.study_inputs_disclosures,
+             C.STUDY_LOAD: C.study_load_disclosures}[section_id](section.payload)
     blocks.extend(Callout(kind="disclosure", text=n) for n in notes)
     return Section(section_id=section_id, heading=heading, source="code", status="ok",
                    note=section.note, blocks=blocks)
@@ -565,7 +567,7 @@ def evidence_only_document(evidence: Evidence, *, title: str, report_id: str,
         section_id=C.TEMPLATE_LEDGER, heading=C.TITLES[C.TEMPLATE_LEDGER], source="code",
         status="not_established", blocks=[Callout(kind="not_established", text=C.NO_TEMPLATE_LEDGER)]))
     # The method and limitations chapters (DC chain 33), only when the study chain was passed.
-    for chapter in (C.STUDY_METHOD, C.STUDY_LIMITATIONS):
+    for chapter in (C.STUDY_METHOD, C.STUDY_INPUTS, C.STUDY_LOAD, C.STUDY_LIMITATIONS):
         if (sec := _chapter_section(evidence, chapter)) is not None:
             sections.append(sec)
     # The network-study chapters (LC-21) and a run's harness chapter (study

@@ -1375,7 +1375,21 @@ def test_a_raised_call_whose_read_failed_reads_readback_failed(baseline, monkeyp
 # ── GK B (95): dedup hits and entries that are not files ────────────────────
 
 
-def test_a_second_identical_report_exported_after_the_first_reads_uncertain(baseline):
+def test_a_second_identical_report_exported_after_the_first_reads_uncertain(
+    baseline, monkeypatch
+):
+    # The docx prints "generated <created_at to the minute>", so two reports
+    # created either side of a minute boundary export different bytes and
+    # never dedup. Freeze the creation clock so "identical" is exact.
+    from datetime import UTC, datetime
+    from services.reports import assemble
+
+    class _Frozen(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime(2026, 1, 2, 3, 4, 5, 678901, tzinfo=tz or UTC)
+
+    monkeypatch.setattr(assemble, "datetime", _Frozen)
     a, b = _new("Same"), _new("Same")
     chat_tools.export_report_docx(report_id=a)
     note = outcomes.note_write("export_report_docx", {"report_id": b})
