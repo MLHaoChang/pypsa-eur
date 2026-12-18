@@ -675,10 +675,12 @@ FILTER_NOT_RUN = (
 )
 
 
-def _filter_price() -> float:
+def _filter_price() -> tuple[float, int | None]:
+    """The pinned pack's filter price per Mvar and its money year."""
     from services.library.defaults_pack.loader import load_defaults_pack
 
-    return float(load_defaults_pack(FILTER_PACK_VERSION).value(FILTER_PRICE_KEY).value)
+    row = load_defaults_pack(FILTER_PACK_VERSION).value(FILTER_PRICE_KEY)
+    return float(row.value), row.money_year
 
 
 def _filter_governing(row: dict, b: dict) -> str:
@@ -714,13 +716,17 @@ def _filters(run: Path) -> tuple[list, list]:
     fundamental Mvar from the pinned pack row (assumed). "No filter needed" reads as none needed; a design
     that is not evaluated, finds no passing set, could not run or does not read is one row with no rating
     or capex; an indicative best (IEEE 519 unknown) emits no row, its notes are in the results."""
-    from services.campus_electrical_service import _harmonic_filter_results
+    from services import campus_electrical_service as ce
 
-    design = _harmonic_filter_results(run)
+    design = ce._harmonic_filter_results(run)
     if design is None:
         return _no_filter("not sized", FILTER_NOT_RUN), []
     state = design["state"]
     if state == "error":
+        if (
+            design["error"] == ce.FILTER_UNREADABLE
+        ):  # a design that does not read is refused by name (H4)
+            return _no_filter("not sized", f"not sized: {ce.FILTER_UNREADABLE}"), []
         return _no_filter(
             "not sized",
             f"not sized: the filter design could not run ({design['error']})",
@@ -738,7 +744,7 @@ def _filters(run: Path) -> tuple[list, list]:
         )
         return _no_filter("not sized", governing), []
     row = next(r for r in design["rows"] if r["verdict"] == "chosen")
-    price = _filter_price()
+    price, money_year = _filter_price()
     out = []
     for b in design["branches"]:
         if b["candidate"] != row["candidate"]:
@@ -764,6 +770,8 @@ def _filters(run: Path) -> tuple[list, list]:
         "value": price,
         "unit": "EUR/Mvar",
         "source": "assumed",
+        "money_year": money_year,
+        "pack": FILTER_PACK_VERSION,
     }
     return out, [assumption]
 
@@ -869,6 +877,9 @@ def for_project(project) -> dict:
             "missing": ["no DC Grid study has run: run it in Campus electrical"],
             "stale": False,
         }
+    # The filter record the rows are read with (GK A (60) H3): a run published between the rows and the
+    # freshness below then reads unknown, so stale, never fresh.
+    filter_record = ce.harmonic_filter_record_sha256(run)
     out = build(run, ce.effective_library(d))
     kept = run / RATINGS_LIBRARY_FILE
     library_changed = (
@@ -882,7 +893,8 @@ def for_project(project) -> dict:
     )
     filter_stale = (
         filter_priced
-        and ce.harmonic_filter_freshness(project, run)["freshness"] != "fresh"
+        and ce.harmonic_filter_freshness(project, run, filter_record)["freshness"]
+        != "fresh"
     )
     out["stale"] = bool(ce._stale(project, d) or library_changed or filter_stale)
     return out

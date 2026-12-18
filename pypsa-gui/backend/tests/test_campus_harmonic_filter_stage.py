@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import inspect
 import json
+from pathlib import Path
 
 import pandas as pd
 import pytest
@@ -21,7 +22,12 @@ from gridspine.static import harmonic_filter as hf
 from services import campus_electrical_service as ce
 from tests.test_campus_electrical_service import hub, user_and_db  # noqa: F401 - fixtures
 from tests.test_campus_scan_and_grid_code_since_run import CLEARANCE, _publish, _run
-from tests.test_equipment_schedule_harmonic_filter import INDICATIVE, _site
+from tests.test_equipment_schedule_harmonic_filter import (
+    INDICATIVE,
+    _seal,
+    _site,
+    _write,
+)
 
 FILES = (*ce.HARMONIC_FILTER_FILES, ce.HARMONIC_FILTER_META, ce.HARMONIC_FILTER_ERROR)
 
@@ -141,56 +147,85 @@ def test_the_run_designs_after_its_scan_and_reads_back_fresh(hub):  # noqa: F811
         ["record"],
     )
     (run / ce.HARMONIC_FILTER_META).write_text(meta_text)
-    # A grid code that no longer loads now: a side is gone, so unknown (GK A (49) 5).
+    # A grid code that no longer loads now: a side is gone, so unknown with its reason (GK A (49) 5).
     with pytest.MonkeyPatch.context() as mp:
         mp.setattr(ce, "profile_fingerprint", lambda *a: None)
-        assert ce.harmonic_filter_freshness(hub, run) == {
-            "freshness": "unknown",
-            "changed": [],
-        }
+        assert ce.harmonic_filter_freshness(hub, run) == _unknown(ce.FILTER_CODE_GONE)
 
-    # No grid-code record of the run, or a basis that cannot be read now: unknown, never fresh.
+    # No grid-code record of the run, one that does not read, or one naming no profile: unknown.
     profile_used = (run / ce.PROFILE_USED_FILE).read_text()
     (run / ce.PROFILE_USED_FILE).unlink()
-    assert ce.harmonic_filter_freshness(hub, run) == {
-        "freshness": "unknown",
-        "changed": [],
-    }
+    assert ce.harmonic_filter_freshness(hub, run) == _unknown(ce.FILTER_NO_PROFILE)
+    (run / ce.PROFILE_USED_FILE).write_text("{")
+    assert ce.harmonic_filter_freshness(hub, run) == _unknown(
+        ce.FILTER_PROFILE_UNREADABLE
+    )
     (run / ce.PROFILE_USED_FILE).write_text(
         json.dumps({**json.loads(profile_used), "profile": ""})
     )
-    assert ce.harmonic_filter_freshness(hub, run) == {
-        "freshness": "unknown",
-        "changed": [],
-    }
+    assert ce.harmonic_filter_freshness(hub, run) == _unknown(ce.FILTER_CODE_GONE)
     (run / ce.PROFILE_USED_FILE).write_text(profile_used)
     # The project network the run was prepared from is gone now: unknown.
     manifest_path = run / cs.CAMPUS_MANIFEST
     manifest_text = manifest_path.read_text()
+    network = Path(json.loads(manifest_text)["network_path"])
     manifest_path.write_text(
         json.dumps({**json.loads(manifest_text), "network_path": str(run / "gone.nc")})
     )
-    assert ce.harmonic_filter_freshness(hub, run) == {
-        "freshness": "unknown",
-        "changed": [],
-    }
+    assert ce.harmonic_filter_freshness(hub, run) == _unknown(ce.FILTER_NETWORK_GONE)
     manifest_path.write_text(manifest_text)
 
     # A run from before the design was a stage: no filter entry, never a crash.
     (run / ce.HARMONIC_FILTER_META).unlink()
     assert _filter(hub) is None
     (run / ce.HARMONIC_FILTER_META).write_text(meta_text)
+
+    # H1: the network changes while the basis is read. Never cached, never fresh: unknown; and once it is
+    # back, the basis is read again and reads fresh.
+    ce._FILTER_BASIS_CACHE.clear()
+    real = cs.harmonic_filter_basis
+    saved = network.read_bytes()
+
+    def swapping(*a, **k):
+        b = real(*a, **k)
+        network.write_bytes(saved + b"changed")
+        return b
+
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(cs, "harmonic_filter_basis", swapping)
+        assert ce.harmonic_filter_freshness(hub, run) == _unknown(
+            ce.FILTER_PROJECT_CHANGED
+        )
+    assert ce._FILTER_BASIS_CACHE == {}
+    network.write_bytes(saved)
+    assert ce.harmonic_filter_freshness(hub, run)["freshness"] == "fresh"
+
+    # H3: rows read with another record than the one checked now: unknown, never fresh.
+    record = ce.harmonic_filter_record_sha256(run)
+    assert _filter(hub)["record_sha256"] == record
+    assert ce.harmonic_filter_freshness(hub, run, record)["freshness"] == "fresh"
+    assert ce.harmonic_filter_freshness(hub, run, "0" * 64) == _unknown(
+        ce.FILTER_RUN_CHANGED
+    )
+    assert ce.harmonic_filter_freshness(hub, run, "") == _unknown(ce.FILTER_RUN_CHANGED)
+
+    # H2: a basis that cannot be read now is unknown with its problem; an error that is not a read error
+    # is not swallowed.
     ce._FILTER_BASIS_CACHE.clear()
     with pytest.MonkeyPatch.context() as mp:
         mp.setattr(
             cs,
             "harmonic_filter_basis",
-            lambda *a, **k: (_ for _ in ()).throw(RuntimeError("x")),
+            lambda *a, **k: (_ for _ in ()).throw(KeyError("bus")),
         )
-        assert ce.harmonic_filter_freshness(hub, run) == {
-            "freshness": "unknown",
-            "changed": [],
-        }
+        assert ce.harmonic_filter_freshness(hub, run) == _unknown("'bus'")
+        mp.setattr(
+            cs,
+            "harmonic_filter_basis",
+            lambda *a, **k: (_ for _ in ()).throw(RuntimeError("a bug")),
+        )
+        with pytest.raises(RuntimeError):
+            ce.harmonic_filter_freshness(hub, run)
         # Refused now (the project changed since the run was prepared): stale.
         mp.setattr(
             cs,
@@ -201,6 +236,14 @@ def test_the_run_designs_after_its_scan_and_reads_back_fresh(hub):  # noqa: F811
             "freshness": "stale",
             "changed": ["inputs"],
         }
+
+
+def _unknown(reason):
+    return {
+        "freshness": "unknown",
+        "changed": [],
+        "reason": ce.FILTER_UNCHECKED.format(reason),
+    }
 
 
 def test_without_this_runs_scan_no_filter_is_designed_and_the_run_completes(
@@ -235,7 +278,7 @@ def test_a_failed_design_is_a_named_error_and_clears_the_previous_files(
 
     def boom(*a, out_dir=None, **k):
         (out_dir / cs.HARMONIC_FILTER_CSV).write_text("half")
-        raise RuntimeError("engine failed")
+        raise ValueError("engine failed")
 
     monkeypatch.setattr(cs, "harmonic_filter_with_basis", boom)
     ce._harmonic_filter(run, "generic_assumed", ())
@@ -258,17 +301,6 @@ def test_a_rerun_with_a_scan_error_deletes_the_previous_design(tmp_path):
     ce._harmonic_filter(run, "generic_assumed", ())
     assert [n for n in FILES if (run / n).exists()] == [ce.HARMONIC_FILTER_ERROR]
     assert _staged_left(run) == []
-
-
-def _write(run, design, state=None):
-    for name, df in zip(
-        ce.HARMONIC_FILTER_FILES,
-        (design.rows, design.branches, design.scan, design.envelope),
-    ):
-        df.to_csv(run / name, index=False)
-    (run / ce.HARMONIC_FILTER_META).write_text(
-        json.dumps({"state": state or ce.filter_state(design.rows), "label": hf.LABEL})
-    )
 
 
 def test_an_indicative_run_shows_every_row_with_its_note_only(tmp_path):
@@ -302,31 +334,102 @@ def test_a_chosen_run_shows_its_figures(tmp_path):
 
 
 @pytest.mark.parametrize(
-    "damage", ["empty csv", "missing csv", "bad state", "error file"]
+    "damage",
+    [
+        "empty csv",
+        "missing csv",
+        "bad state",
+        "error file",
+        "table changed after the record",
+        "chosen state with no chosen row",
+        "rows without a candidate column",
+        "chosen set with no branch",
+        "chosen branch with no Mvar",
+        "state in other case",
+    ],
 )
 def test_a_damaged_design_reads_as_an_error_never_a_crash(tmp_path, damage):
-    """Review #4/#15: a table or record that does not read is an error with its reason, in the results
-    and the schedule; the export note says the filter may be left out."""
+    """Review #4/#15 and GK A (60) H4/H5: a table or record that does not read is refused by name, in the
+    results, the schedule (an unpriced row, never a 500 or a silent omission) and the export note (unless the
+    design could not run, which exports nothing)."""
     from services import equipment_schedule as es
     from tests.test_equipment_schedule import _run
     from tests.test_equipment_schedule_harmonic_filter import CHOSEN
 
     run = _run(tmp_path)
-    _write(run, hf.design(_site(**CHOSEN)))
+    d = hf.design(_site(**CHOSEN))
+    _write(run, d)
+    rows_csv = run / cs.HARMONIC_FILTER_CSV
+    branches_csv = run / cs.HARMONIC_FILTER_BRANCHES_CSV
+    chosen = d.rows.loc[d.rows["verdict"] == "chosen", "candidate"].iloc[0]
     if damage == "empty csv":
-        (run / cs.HARMONIC_FILTER_BRANCHES_CSV).write_text("")
+        branches_csv.write_text("")
     elif damage == "missing csv":
         (run / cs.HARMONIC_FILTER_SCAN_CSV).unlink()
     elif damage == "bad state":
-        (run / ce.HARMONIC_FILTER_META).write_text(json.dumps({"state": "maybe"}))
-    else:
+        _seal(run, "maybe")
+    elif damage == "error file":
         (run / ce.HARMONIC_FILTER_ERROR).write_text("{")
+    elif damage == "table changed after the record":
+        d.rows.assign(note="edited").to_csv(rows_csv, index=False)
+    elif damage == "chosen state with no chosen row":
+        d.rows.assign(verdict=d.rows["verdict"].replace("chosen", "pass")).to_csv(
+            rows_csv, index=False
+        )
+        _seal(run, "chosen")
+    elif damage == "rows without a candidate column":
+        d.rows.drop(columns="candidate").to_csv(rows_csv, index=False)
+        _seal(run, "chosen")
+    elif damage == "chosen set with no branch":
+        d.branches[d.branches["candidate"] != chosen].to_csv(branches_csv, index=False)
+        _seal(run, "chosen")
+    elif damage == "chosen branch with no Mvar":
+        d.branches.assign(q_mvar=float("nan")).to_csv(branches_csv, index=False)
+        _seal(run, "chosen")
+    else:
+        _seal(run, "Chosen")
     out = ce._harmonic_filter_results(run)
     assert out == {"error": ce.FILTER_UNREADABLE, "state": "error"}
     (r,) = [r for r in es.build(run)["rows"] if r["kind"] == "filter"]
-    assert r["capex_eur"] is None and ce.FILTER_UNREADABLE in r["governing"]
-    if damage == "empty csv":
-        assert ce.harmonic_filter_export_note(run) == ce.FILTER_EXPORT_UNKNOWN
+    assert r["capex_eur"] is None and r["source"] == "not sized"
+    assert r["governing"] == f"not sized: {ce.FILTER_UNREADABLE}"
+    note = ce.harmonic_filter_export_note(run)
+    assert note == (None if damage == "error file" else ce.FILTER_EXPORT_UNKNOWN)
+
+
+def test_a_record_that_does_not_read_exports_the_unreadable_note_verbatim():
+    """GK A (60) H5/H6: the literal text the exports carry."""
+    assert ce.FILTER_EXPORT_UNKNOWN == "harmonic filter record unreadable; not exported"
+
+
+def test_a_table_published_while_it_is_read_is_read_again_once(tmp_path, monkeypatch):
+    """H3: a run published between the record and its tables reads the new pair, never a mix."""
+    from tests.test_equipment_schedule_harmonic_filter import CHOSEN
+
+    d = hf.design(_site(**CHOSEN))
+    _write(tmp_path, d)
+    real, calls = ce._read_filter_design, []
+
+    def racing(run):
+        calls.append(1)
+        if len(calls) == 1:
+            raise ce._FilterRace(cs.HARMONIC_FILTER_CSV)
+        return real(run)
+
+    monkeypatch.setattr(ce, "_read_filter_design", racing)
+    assert (
+        ce._harmonic_filter_results(tmp_path)["state"] == "chosen" and len(calls) == 2
+    )
+    calls.clear()
+    monkeypatch.setattr(
+        ce,
+        "_read_filter_design",
+        lambda run: (_ for _ in ()).throw(ce._FilterRace("x")),
+    )
+    assert ce._harmonic_filter_results(tmp_path) == {
+        "error": ce.FILTER_UNREADABLE,
+        "state": "error",
+    }
 
 
 def test_an_export_note_for_a_record_that_does_not_read_says_the_filter_may_be_left_out(
@@ -376,14 +479,7 @@ def _chosen_run(tmp_path, monkeypatch, design):
     run = tmp_path / "run"
     run.mkdir()
     (run / cs.CAMPUS_MANIFEST).write_text("{}")
-    for name, df in zip(
-        ce.HARMONIC_FILTER_FILES,
-        (design.rows, design.branches, design.scan, design.envelope),
-    ):
-        df.to_csv(run / name, index=False)
-    (run / ce.HARMONIC_FILTER_META).write_text(
-        json.dumps({"state": ce.filter_state(design.rows)})
-    )
+    _write(run, design)
     for sub, status in (
         (cs.PSSE_DIR, ce.PSSE_STATUS_FILE),
         (cs.POWERFACTORY_DIR, ce.POWERFACTORY_STATUS_FILE),
@@ -500,7 +596,7 @@ def test_a_failure_is_logged_unless_refused_and_a_bare_one_is_named_by_its_type(
     tmp_path, monkeypatch, caplog
 ):
     (tmp_path / ce.HARMONIC_SCAN_META).write_text("{}")
-    for exc, logged in ((ContractError("refused"), False), (RuntimeError(), True)):
+    for exc, logged in ((ContractError("refused"), False), (ArithmeticError(), True)):
 
         def boom(*a, exc=exc, **k):
             raise exc
@@ -510,7 +606,21 @@ def test_a_failure_is_logged_unless_refused_and_a_bare_one_is_named_by_its_type(
         with caplog.at_level("ERROR", logger=ce.logger.name):
             ce._harmonic_filter(tmp_path, "generic_assumed", ())
         assert bool(caplog.records) is logged
-    assert ce._filter_error(tmp_path) == {"error": "RuntimeError"}
+    assert ce._filter_error(tmp_path) == {"error": "ArithmeticError"}
+
+
+def test_an_error_that_is_not_a_design_failure_is_not_swallowed(tmp_path, monkeypatch):
+    """GK A (60) H2: the stage catches the named design and read errors only; a bug fails loudly, and
+    leaves no staged directory."""
+    (tmp_path / ce.HARMONIC_SCAN_META).write_text("{}")
+
+    def bug(*a, **k):
+        raise RuntimeError("a bug")
+
+    monkeypatch.setattr(cs, "harmonic_filter_with_basis", bug)
+    with pytest.raises(RuntimeError):
+        ce._harmonic_filter(tmp_path, "generic_assumed", ())
+    assert _staged_left(tmp_path) == []
 
 
 @pytest.mark.parametrize("record", [{"error": 5}, {}, [1], "text"])

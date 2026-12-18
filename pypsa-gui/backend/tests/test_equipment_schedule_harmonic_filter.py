@@ -9,6 +9,7 @@ no capex. The designs are the engine's own (``harmonic_filter.design``) on a one
 
 from __future__ import annotations
 
+import hashlib
 import json
 
 import pandapower as pp
@@ -70,16 +71,26 @@ NONE_NEEDED = dict(spectrum="5: 8, 7: 6")
 NO_PASS = dict(source="6-pulse")
 
 
-def _write(run, design):
-    """The four tables and the record (its state), as the stage leaves them."""
+def _seal(run, state, **extra):
+    """The record over the four tables as they are now (state, label, each table's sha256), as the stage
+    leaves it."""
+    files = {
+        name: hashlib.sha256((run / name).read_bytes()).hexdigest()
+        for name in ce.HARMONIC_FILTER_FILES
+    }
+    (run / ce.HARMONIC_FILTER_META).write_text(
+        json.dumps({"state": state, "label": hf.LABEL, "files": files, **extra})
+    )
+
+
+def _write(run, design, state=None):
+    """The four tables and the record, as the stage leaves them."""
     for name, df in zip(
         ce.HARMONIC_FILTER_FILES,
         (design.rows, design.branches, design.scan, design.envelope),
     ):
         df.to_csv(run / name, index=False)
-    (run / ce.HARMONIC_FILTER_META).write_text(
-        json.dumps({"state": ce.filter_state(design.rows), "label": hf.LABEL})
-    )
+    _seal(run, state or ce.filter_state(design.rows))
 
 
 def _filters(tmp_path, design):
@@ -116,16 +127,15 @@ def test_a_chosen_set_is_one_row_per_branch_priced_per_mvar(tmp_path):
         "value": PRICE,
         "unit": "EUR/Mvar",
         "source": "assumed",
+        "money_year": 2025,
+        "pack": "2026-12-18",
         "label": "Harmonic filter price per Mvar",
     }
 
 
 def test_the_price_is_the_pinned_pack_row():
-    assert (
-        es._filter_price()
-        == load_defaults_pack("2026-12-18").value(es.FILTER_PRICE_KEY).value
-        == PRICE
-    )
+    row = load_defaults_pack("2026-12-18").value(es.FILTER_PRICE_KEY)
+    assert es._filter_price() == (row.value, row.money_year) == (PRICE, 2025)
 
 
 def test_a_c_type_branch_shows_c2_volts_and_mvar_with_the_spec_verbatim(tmp_path):
