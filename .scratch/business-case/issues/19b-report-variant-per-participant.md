@@ -13,6 +13,6 @@ Reports come in one form per project; a report per participant is not built.
 
 ## Acceptance criteria
 
-- [ ] Hand-off › Reports offers one report per participant once the party board exists, and the chat report tool's `variant` accepts it (add the value to `services/study/option_ranking.py` or its successor and to `list_report_variants`).
+- [x] Hand-off › Reports offers one report per participant once the party board exists, and the chat report tool's `variant` accepts it (add the value to `services/study/option_ranking.py` or its successor and to `list_report_variants`).
 
-**2026-12-18 audit (still open).** Blocker `site-commercial-ux/04` is partly built (`PartyBoard.tsx`, K7b #2801), so "unbuilt" in the Status is stale. Missing: Hand-off > Reports offering one report per participant, with `variant` accepted in `option_ranking.py` and `list_report_variants`.
+**2026-12-18 audit (before the PR; closed by it).** Blocker `site-commercial-ux/04` is partly built (`PartyBoard.tsx`, K7b #2801), so "unbuilt" in the Status is stale. Missing: Hand-off > Reports offering one report per participant, with `variant` accepted in `option_ranking.py` and `list_report_variants`.
