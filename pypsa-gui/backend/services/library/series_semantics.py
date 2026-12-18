@@ -36,18 +36,26 @@ verified in full, or refused (`SemanticsRefused`), never read numeric-only.
 
 Access control is the caller's; every function here takes an explicit org.
 """
+
 from __future__ import annotations
 
 import hashlib
 import json
 import re
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 from pathlib import Path
 from typing import Literal
 from uuid import UUID
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    ValidationError,
+    field_validator,
+    model_validator,
+)
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session as DBSession
@@ -58,17 +66,34 @@ from services.storage_paths import library_file
 
 KIND = "series_semantics"
 SCHEMA_VERSION = 1
-PRODUCTS = ("day_ahead", "intraday", "balancing", "imbalance", "reserve_capacity",
-            "reserve_energy", "retail", "meter", "share", "other")
+PRODUCTS = (
+    "day_ahead",
+    "intraday",
+    "balancing",
+    "imbalance",
+    "reserve_capacity",
+    "reserve_energy",
+    "retail",
+    "meter",
+    "share",
+    "other",
+)
 _HEX64 = r"^[0-9a-f]{64}$"
 _MONEY_UNIT = re.compile(r"^([A-Z]{3})/(\S.*)$")
 _RESOLUTION = re.compile(r"^P(?:[1-9]\d*D|T[1-9]\d*[HM])$")
 _PUT_RETRIES = 5
 
 #: Every refusal code, in plain words for its message's lead.
-CODES = ("semantics_missing", "semantics_changed", "semantics_unreadable",
-         "semantics_mismatch", "series_missing", "semantics_incomplete",
-         "currency_mismatch", "product_mismatch")
+CODES = (
+    "semantics_missing",
+    "semantics_changed",
+    "semantics_unreadable",
+    "semantics_mismatch",
+    "series_missing",
+    "semantics_incomplete",
+    "currency_mismatch",
+    "product_mismatch",
+)
 
 
 class SemanticsRefused(ValueError):
@@ -98,8 +123,18 @@ class Revision(BaseModel):
     locator: str | None = Field(default=None, min_length=1, max_length=500)
 
 
-_SEMANTIC_FIELDS = ("unit", "currency", "basis", "currency_year", "product", "node",
-                    "interval_label", "resolution", "timezone", "revision")
+_SEMANTIC_FIELDS = (
+    "unit",
+    "currency",
+    "basis",
+    "currency_year",
+    "product",
+    "node",
+    "interval_label",
+    "resolution",
+    "timezone",
+    "revision",
+)
 
 
 class SemanticManifest(BaseModel):
@@ -122,7 +157,9 @@ class SemanticManifest(BaseModel):
     @classmethod
     def _resolution(cls, v: str) -> str:
         if not _RESOLUTION.fullmatch(v):
-            raise ValueError("resolution must be an ISO-8601 duration such as PT15M, PT1H or P1D")
+            raise ValueError(
+                "resolution must be an ISO-8601 duration such as PT15M, PT1H or P1D"
+            )
         return v
 
     @field_validator("timezone")
@@ -131,7 +168,9 @@ class SemanticManifest(BaseModel):
         try:
             ZoneInfo(v)
         except (ZoneInfoNotFoundError, ValueError) as exc:
-            raise ValueError("timezone must be an IANA zone name such as Europe/Berlin") from exc
+            raise ValueError(
+                "timezone must be an IANA zone name such as Europe/Berlin"
+            ) from exc
         return v
 
     @field_validator("field_sources")
@@ -148,14 +187,22 @@ class SemanticManifest(BaseModel):
     def _money(self) -> SemanticManifest:
         head = unit_currency(self.unit)
         if re.fullmatch(r"[A-Z]{3}", self.unit):
-            raise ValueError(f"unit {self.unit!r} names a currency but no quantity (e.g. "
-                             f"{self.unit}/MWh)")
+            raise ValueError(
+                f"unit {self.unit!r} names a currency but no quantity (e.g. "
+                f"{self.unit}/MWh)"
+            )
         if head is not None and self.currency != head:
-            raise ValueError(f"unit {self.unit!r} is priced in {head}; currency must be {head}")
+            raise ValueError(
+                f"unit {self.unit!r} is priced in {head}; currency must be {head}"
+            )
         if head is None and self.currency is not None:
-            raise ValueError(f"unit {self.unit!r} is not a money unit; currency must be empty")
+            raise ValueError(
+                f"unit {self.unit!r} is not a money unit; currency must be empty"
+            )
         if (self.basis == "real") != (self.currency_year is not None):
-            raise ValueError("a real price basis needs its currency_year, and only it has one")
+            raise ValueError(
+                "a real price basis needs its currency_year, and only it has one"
+            )
         if head is None and self.basis is not None:
             raise ValueError("a price basis applies to a money unit only")
         return self
@@ -168,8 +215,12 @@ def unit_currency(unit: str | None) -> str | None:
 
 
 def canonical_bytes(manifest: SemanticManifest) -> bytes:
-    return json.dumps(manifest.model_dump(mode="json"), sort_keys=True,
-                      separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+    return json.dumps(
+        manifest.model_dump(mode="json"),
+        sort_keys=True,
+        separators=(",", ":"),
+        ensure_ascii=False,
+    ).encode("utf-8")
 
 
 def semantic_hash(manifest: SemanticManifest) -> str:
@@ -180,7 +231,12 @@ def parse(data: bytes) -> SemanticManifest:
     """A manifest from stored bytes; ValueError when they are not exactly one."""
     try:
         m = SemanticManifest.model_validate(json.loads(data))
-    except (ValidationError, UnicodeDecodeError, json.JSONDecodeError, TypeError) as exc:
+    except (
+        ValidationError,
+        UnicodeDecodeError,
+        json.JSONDecodeError,
+        TypeError,
+    ) as exc:
         raise ValueError("not a semantic manifest") from exc
     if canonical_bytes(m) != data:
         raise ValueError("manifest bytes are not canonical")
@@ -190,8 +246,9 @@ def parse(data: bytes) -> SemanticManifest:
 # ── monetary use ───────────────────────────────────────────────────────────
 
 
-def monetary_refusal(manifest: SemanticManifest | None, *, currency: str | None,
-                     product: str | None) -> tuple[str, str] | None:
+def monetary_refusal(
+    manifest: SemanticManifest | None, *, currency: str | None, product: str | None
+) -> tuple[str, str] | None:
     """`(code, message)` when `manifest` cannot price money in `currency` as
     `product`, else None. No manifest refuses nothing (a legacy ref: its caller
     keeps its unverified reading). Nothing is converted."""
@@ -201,32 +258,57 @@ def monetary_refusal(manifest: SemanticManifest | None, *, currency: str | None,
     # A stated clash is named first, so a 409 names both currencies even when the
     # record is incomplete in other fields.
     if currency and manifest.currency is not None and manifest.currency != currency:
-        return ("currency_mismatch",
-                f"Series {name} is priced in {manifest.currency}; the project's finance inputs "
-                f"are in {currency}. Nothing is converted: use a {currency} series, or change "
-                "the project's currency.")
+        return (
+            "currency_mismatch",
+            f"Series {name} is priced in {manifest.currency}; the project's finance inputs "
+            f"are in {currency}. Nothing is converted: use a {currency} series, or change "
+            "the project's currency.",
+        )
     if product is not None and manifest.product != product:
-        return ("product_mismatch",
-                f"Series {name} is a {manifest.product} price; this use needs {product}.")
-    missing = [f for f, v in (("currency", manifest.currency), ("basis", manifest.basis),
-                              ("node", manifest.node),
-                              ("revision.resource_sha256", manifest.revision.resource_sha256),
-                              ("revision.locator", manifest.revision.locator)) if v is None]
+        return (
+            "product_mismatch",
+            f"Series {name} is a {manifest.product} price; this use needs {product}.",
+        )
+    missing = [
+        f
+        for f, v in (
+            ("currency", manifest.currency),
+            ("basis", manifest.basis),
+            ("node", manifest.node),
+            ("revision.resource_sha256", manifest.revision.resource_sha256),
+            ("revision.locator", manifest.revision.locator),
+        )
+        if v is None
+    ]
     if missing:
-        why = (f"its unit \u201c{manifest.unit}\u201d is not a money unit (ISO code/quantity)"
-               if manifest.currency is None else "it does not state " + ", ".join(missing))
-        return ("semantics_incomplete",
-                f"Series {name} cannot price money: {why}. Bind a complete semantic record.")
+        why = (
+            f"its unit \u201c{manifest.unit}\u201d is not a money unit (ISO code/quantity)"
+            if manifest.currency is None
+            else "it does not state " + ", ".join(missing)
+        )
+        return (
+            "semantics_incomplete",
+            f"Series {name} cannot price money: {why}. Bind a complete semantic record.",
+        )
     return None
 
 
-def monetary_refusal_for(db: DBSession, org_id: UUID, ref: PriceSeriesRef, *,
-                         currency: str | None, product: str | None,
-                         root: Path | None = None,
-                         project_dir: Path | None = None) -> tuple[str, str] | None:
+def monetary_refusal_for(
+    db: DBSession,
+    org_id: UUID,
+    ref: PriceSeriesRef,
+    *,
+    currency: str | None,
+    product: str | None,
+    root: Path | None = None,
+    project_dir: Path | None = None,
+) -> tuple[str, str] | None:
     """`monetary_refusal` of `ref`'s verified manifest (resolve refusals raise)."""
-    return monetary_refusal(resolve(db, org_id, ref, root=root, project_dir=project_dir),
-                            currency=currency, product=product)
+    return monetary_refusal(
+        resolve(db, org_id, ref, root=root, project_dir=project_dir),
+        currency=currency,
+        product=product,
+    )
 
 
 # ── store ──────────────────────────────────────────────────────────────────
@@ -239,17 +321,26 @@ def _default_root() -> Path:
 
 
 def _rows(db: DBSession, org_id: UUID, name: str) -> list[LibraryItem]:
-    return list(db.scalars(select(LibraryItem).where(
-        LibraryItem.org_id == org_id, LibraryItem.kind == KIND, LibraryItem.name == name)
-        .order_by(LibraryItem.version)).all())
+    return list(
+        db.scalars(
+            select(LibraryItem)
+            .where(
+                LibraryItem.org_id == org_id,
+                LibraryItem.kind == KIND,
+                LibraryItem.name == name,
+            )
+            .order_by(LibraryItem.version)
+        ).all()
+    )
 
 
 def _label(ref: PriceSeriesRef) -> str:
     return f"\u201c{ref.id}\u201d v{ref.version}"
 
 
-def _numeric_present(db: DBSession, org_id: UUID, ref: PriceSeriesRef,
-                     project_dir: Path | None) -> bool:
+def _numeric_present(
+    db: DBSession, org_id: UUID, ref: PriceSeriesRef, project_dir: Path | None
+) -> bool:
     from services.library import project_copies as PC
     from services.library import series_store as S
 
@@ -263,14 +354,23 @@ def _numeric_present(db: DBSession, org_id: UUID, ref: PriceSeriesRef,
 
 def _descriptive_json(descriptive: dict | None) -> str:
     try:
-        return json.dumps({"descriptive": descriptive or {}}, sort_keys=True, allow_nan=False)
+        return json.dumps(
+            {"descriptive": descriptive or {}}, sort_keys=True, allow_nan=False
+        )
     except (TypeError, ValueError) as exc:
         raise ValueError("descriptive state must be plain JSON") from exc
 
 
-def bind(db: DBSession, org_id: UUID, ref: PriceSeriesRef, fields: dict, *,
-         descriptive: dict | None = None, created_by: UUID | None = None,
-         root: Path | None = None) -> PriceSeriesRef:
+def bind(
+    db: DBSession,
+    org_id: UUID,
+    ref: PriceSeriesRef,
+    fields: dict,
+    *,
+    descriptive: dict | None = None,
+    created_by: UUID | None = None,
+    root: Path | None = None,
+) -> PriceSeriesRef:
     """Bind `fields` as the semantics of the exact numeric `ref` in `org_id`'s
     Library; return `ref` carrying `semantics`. Idempotent on the manifest's
     bytes: an identical manifest (any version) returns that version, and its
@@ -280,21 +380,31 @@ def bind(db: DBSession, org_id: UUID, ref: PriceSeriesRef, fields: dict, *,
     Concurrency: as `series_store.put_series`, the (org, kind, name, version)
     unique constraint arbitrates; the retry ROLLS BACK `db`."""
     if not isinstance(fields, dict) or {"series", "schema_version"} & fields.keys():
-        raise ValueError("the semantic fields must be an object and may not name their "
-                         "series or schema")
+        raise ValueError(
+            "the semantic fields must be an object and may not name their "
+            "series or schema"
+        )
     try:
-        manifest = SemanticManifest.model_validate({
-            **fields, "schema_version": SCHEMA_VERSION,
-            "series": {"id": ref.id, "version": ref.version, "hash": ref.hash}})
+        manifest = SemanticManifest.model_validate(
+            {
+                **fields,
+                "schema_version": SCHEMA_VERSION,
+                "series": {"id": ref.id, "version": ref.version, "hash": ref.hash},
+            }
+        )
     except ValidationError as exc:
         err = exc.errors()[0]
         where = ".".join(str(p) for p in err.get("loc", ()))
         raise ValueError(f"invalid semantic record: {where}: {err['msg']}") from exc
     meta_json = _descriptive_json(descriptive)
     if not _numeric_present(db, org_id, ref, None):
-        raise SemanticsRefused("series_missing", (
-            f"Series {_label(ref)} with that content is not in this organization's Library, "
-            "so no semantic record can be bound to it."))
+        raise SemanticsRefused(
+            "series_missing",
+            (
+                f"Series {_label(ref)} with that content is not in this organization's Library, "
+                "so no semantic record can be bound to it."
+            ),
+        )
     data = canonical_bytes(manifest)
     digest = hashlib.sha256(data).hexdigest()
     from services.library import items as I
@@ -307,10 +417,17 @@ def bind(db: DBSession, org_id: UUID, ref: PriceSeriesRef, fields: dict, *,
         same = next((r for r in rows if r.hash == digest), None)
         if same is not None:
             return _with(ref, same)
-        row = LibraryItem(org_id=org_id, kind=KIND, name=ref.id,
-                          version=max((r.version for r in rows), default=0) + 1,
-                          hash=digest, path=rel.as_posix(), meta_json=meta_json,
-                          created_by=created_by, created_at=datetime.now(timezone.utc))
+        row = LibraryItem(
+            org_id=org_id,
+            kind=KIND,
+            name=ref.id,
+            version=max((r.version for r in rows), default=0) + 1,
+            hash=digest,
+            path=rel.as_posix(),
+            meta_json=meta_json,
+            created_by=created_by,
+            created_at=datetime.now(UTC),
+        )
         out = _with(ref, row)
         db.add(row)
         try:
@@ -319,32 +436,49 @@ def bind(db: DBSession, org_id: UUID, ref: PriceSeriesRef, fields: dict, *,
         except IntegrityError:
             db.rollback()
             continue
-    raise RuntimeError(f"could not bind semantics for {ref.id!r} after {_PUT_RETRIES} attempts")
+    raise RuntimeError(
+        f"could not bind semantics for {ref.id!r} after {_PUT_RETRIES} attempts"
+    )
 
 
 def _with(ref: PriceSeriesRef, row: LibraryItem) -> PriceSeriesRef:
-    return ref.model_copy(update={"semantics": SeriesSemanticsRef(version=row.version,
-                                                                  hash=row.hash)})
+    return ref.model_copy(
+        update={"semantics": SeriesSemanticsRef(version=row.version, hash=row.hash)}
+    )
 
 
 def pin_of(ref: PriceSeriesRef) -> dict | None:
     """The bundle pin of `ref`'s semantics, or None."""
     if ref.semantics is None:
         return None
-    return {"kind": KIND, "id": ref.id, "version": ref.semantics.version,
-            "hash": ref.semantics.hash}
+    return {
+        "kind": KIND,
+        "id": ref.id,
+        "version": ref.semantics.version,
+        "hash": ref.semantics.hash,
+    }
 
 
 def check_binding(manifest: SemanticManifest, ref: PriceSeriesRef) -> None:
     s = manifest.series
     if (s.id, s.version, s.hash) != (ref.id, ref.version, ref.hash):
-        raise SemanticsRefused("semantics_mismatch", (
-            f"The semantic record pinned for series {_label(ref)} describes "
-            f"\u201c{s.id}\u201d v{s.version} with other content; it is not used."))
+        raise SemanticsRefused(
+            "semantics_mismatch",
+            (
+                f"The semantic record pinned for series {_label(ref)} describes "
+                f"\u201c{s.id}\u201d v{s.version} with other content; it is not used."
+            ),
+        )
 
 
-def resolve(db: DBSession, org_id: UUID, ref: PriceSeriesRef, *, root: Path | None = None,
-            project_dir: Path | None = None) -> SemanticManifest | None:
+def resolve(
+    db: DBSession,
+    org_id: UUID,
+    ref: PriceSeriesRef,
+    *,
+    root: Path | None = None,
+    project_dir: Path | None = None,
+) -> SemanticManifest | None:
     """The verified manifest `ref.semantics` names, or None for a ref without
     semantics. With `project_dir`, the project's own copy is read first
     (a bundle imported into another org carries it), then the org's Library.
@@ -356,9 +490,13 @@ def resolve(db: DBSession, org_id: UUID, ref: PriceSeriesRef, *, root: Path | No
         return None
     label = f"for series {_label(ref)}"
     if not _numeric_present(db, org_id, ref, project_dir):
-        raise SemanticsRefused("series_missing", (
-            f"Series {_label(ref)} with that content is not in this organization's Library "
-            "or the project, so its semantic record has nothing to describe."))
+        raise SemanticsRefused(
+            "series_missing",
+            (
+                f"Series {_label(ref)} with that content is not in this organization's Library "
+                "or the project, so its semantic record has nothing to describe."
+            ),
+        )
     data = None
     if project_dir is not None:
         from services.library import project_copies as PC
@@ -369,34 +507,54 @@ def resolve(db: DBSession, org_id: UUID, ref: PriceSeriesRef, *, root: Path | No
     try:
         manifest = parse(data)
     except ValueError as exc:
-        raise SemanticsRefused("semantics_unreadable",
-                               f"The semantic record {label} cannot be read.") from exc
+        raise SemanticsRefused(
+            "semantics_unreadable", f"The semantic record {label} cannot be read."
+        ) from exc
     check_binding(manifest, ref)
     return manifest
 
 
-def _library_bytes(db: DBSession, org_id: UUID, pin: dict, label: str,
-                   root: Path | None) -> bytes:
+def _library_bytes(
+    db: DBSession, org_id: UUID, pin: dict, label: str, root: Path | None
+) -> bytes:
     from services.library import items as I
 
-    row = db.scalars(select(LibraryItem).where(
-        LibraryItem.org_id == org_id, LibraryItem.kind == KIND,
-        LibraryItem.name == pin["id"], LibraryItem.version == pin["version"])).first()
+    row = db.scalars(
+        select(LibraryItem).where(
+            LibraryItem.org_id == org_id,
+            LibraryItem.kind == KIND,
+            LibraryItem.name == pin["id"],
+            LibraryItem.version == pin["version"],
+        )
+    ).first()
     if row is None:
-        raise SemanticsRefused("semantics_missing", (
-            f"The semantic record v{pin['version']} {label} is not in this organization's "
-            "Library, so its currency and product cannot be confirmed."))
+        raise SemanticsRefused(
+            "semantics_missing",
+            (
+                f"The semantic record v{pin['version']} {label} is not in this organization's "
+                "Library, so its currency and product cannot be confirmed."
+            ),
+        )
     if row.hash != pin["hash"]:
-        raise SemanticsRefused("semantics_changed", (
-            f"The semantic record v{pin['version']} {label} no longer has the pinned "
-            "content."))
+        raise SemanticsRefused(
+            "semantics_changed",
+            (
+                f"The semantic record v{pin['version']} {label} no longer has the pinned "
+                "content."
+            ),
+        )
     try:
-        return I.payload_bytes(db, org_id, KIND, pin["id"], pin["version"], pin["hash"],
-                               root=root)
+        return I.payload_bytes(
+            db, org_id, KIND, pin["id"], pin["version"], pin["hash"], root=root
+        )
     except (I.LibraryRefNotFound, I.LibraryRefStale) as exc:
-        raise SemanticsRefused("semantics_unreadable", (
-            f"The semantic record v{pin['version']} {label} is missing or was modified "
-            "in the Library.")) from exc
+        raise SemanticsRefused(
+            "semantics_unreadable",
+            (
+                f"The semantic record v{pin['version']} {label} is missing or was modified "
+                "in the Library."
+            ),
+        ) from exc
 
 
 def well_formed(data: bytes) -> bool:
@@ -407,6 +565,22 @@ def well_formed(data: bytes) -> bool:
     return True
 
 
-__all__ = ["CODES", "KIND", "PRODUCTS", "SCHEMA_VERSION", "SemanticManifest", "SemanticsRefused",
-           "bind", "canonical_bytes", "check_binding", "monetary_refusal", "monetary_refusal_for",
-           "parse", "pin_of", "resolve", "semantic_hash", "unit_currency", "well_formed"]
+__all__ = [
+    "CODES",
+    "KIND",
+    "PRODUCTS",
+    "SCHEMA_VERSION",
+    "SemanticManifest",
+    "SemanticsRefused",
+    "bind",
+    "canonical_bytes",
+    "check_binding",
+    "monetary_refusal",
+    "monetary_refusal_for",
+    "parse",
+    "pin_of",
+    "resolve",
+    "semantic_hash",
+    "unit_currency",
+    "well_formed",
+]

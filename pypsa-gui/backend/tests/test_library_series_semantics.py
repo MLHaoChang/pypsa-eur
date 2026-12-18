@@ -6,6 +6,7 @@ Acceptance LG-03-01…05 (issue `.scratch/library-gap-implementation/issues/
 03-semantic-source-manifest.md`) and GK B (103)'s plan conditions S1–S8.
 Written red first: `services.library.series_semantics` did not exist.
 """
+
 from __future__ import annotations
 
 import hashlib
@@ -17,6 +18,7 @@ import numpy as np
 import pandas as pd
 import pypsa
 import pytest
+from datetime import UTC
 
 
 @pytest.fixture()
@@ -47,8 +49,12 @@ def _fields(**kw) -> dict:
         "interval_label": "period_start",
         "resolution": "PT1H",
         "timezone": "Europe/Berlin",
-        "revision": {"source_id": "TSO-FCR", "edition": "2030-01",
-                     "resource_sha256": "a" * 64, "locator": "sheet FCR, rows 2-5"},
+        "revision": {
+            "source_id": "TSO-FCR",
+            "edition": "2030-01",
+            "resource_sha256": "a" * 64,
+            "locator": "sheet FCR, rows 2-5",
+        },
         "field_sources": {"currency": "sheet FCR, cell B1"},
     }
     out.update(kw)
@@ -58,8 +64,14 @@ def _fields(**kw) -> dict:
 def _put(db, org, tmp_path, name="fcr_price", series=None, meta=None):
     from services.library import series_store as S
 
-    return S.put_series(db, org, name, _prices() if series is None else series,
-                        meta or {"source": "user"}, root=tmp_path)
+    return S.put_series(
+        db,
+        org,
+        name,
+        _prices() if series is None else series,
+        meta or {"source": "user"},
+        root=tmp_path,
+    )
 
 
 def _bind(db, org, tmp_path, ref, **kw):
@@ -73,9 +85,14 @@ def _row(db, org, name, version):
     from sqlalchemy import select
     from services.library import series_semantics as SS
 
-    return db.scalars(select(LibraryItem).where(
-        LibraryItem.org_id == org, LibraryItem.kind == SS.KIND,
-        LibraryItem.name == name, LibraryItem.version == version)).one()
+    return db.scalars(
+        select(LibraryItem).where(
+            LibraryItem.org_id == org,
+            LibraryItem.kind == SS.KIND,
+            LibraryItem.name == name,
+            LibraryItem.version == version,
+        )
+    ).one()
 
 
 def _file(db, org, tmp_path, name, version):
@@ -105,11 +122,17 @@ def test_the_canonical_bytes_and_hash_of_one_fixed_manifest_are_pinned():
         b'"interval_label":"period_start","node":"DE-LU","product":"reserve_capacity",'
         b'"resolution":"PT1H","revision":{"edition":"2030-01","locator":"sheet FCR, rows 2-5",'
         b'"resource_sha256":"' + b"a" * 64 + b'","source_id":"TSO-FCR"},'
-        b'"schema_version":1,"series":{"hash":"' + b"0" * 64 + b'","id":"s","version":1},'
+        b'"schema_version":1,"series":{"hash":"'
+        + b"0"
+        * 64
+        + b'","id":"s","version":1},'
         b'"timezone":"Europe/Berlin","unit":"EUR/MW/h"}'
     )
     assert SS.semantic_hash(m) == hashlib.sha256(data).hexdigest()
-    assert SS.semantic_hash(m) == "b71f086f812883e005cb09182c045619c51b34f7da03f4cbcade82ff30bf7e53"
+    assert (
+        SS.semantic_hash(m)
+        == "b71f086f812883e005cb09182c045619c51b34f7da03f4cbcade82ff30bf7e53"
+    )
 
 
 @pytest.mark.parametrize("field", ["field_sources", "revision"])
@@ -118,35 +141,41 @@ def test_provenance_fields_are_inside_the_hash(field):
 
     base = SS.semantic_hash(SS.SemanticManifest.model_validate(GOLDEN))
     changed = dict(GOLDEN)
-    changed[field] = ({"currency": "sheet FCR, cell C1"} if field == "field_sources"
-                      else {**GOLDEN["revision"], "edition": "2030-02"})
+    changed[field] = (
+        {"currency": "sheet FCR, cell C1"}
+        if field == "field_sources"
+        else {**GOLDEN["revision"], "edition": "2030-02"}
+    )
     assert SS.semantic_hash(SS.SemanticManifest.model_validate(changed)) != base
 
 
-@pytest.mark.parametrize("bad", [
-    {"unit": "USD/MWh"},                          # head names another currency
-    {"unit": "EUR/MWh", "currency": None},         # a money unit needs its currency
-    {"unit": "share", "currency": "EUR"},          # a non-money unit has none
-    {"unit": "share", "currency": "EUR", "basis": None},
-    {"unit": "share", "currency": None, "basis": "nominal"},  # basis is money only
-    {"unit": "EUR"},                               # a bare code is no unit
-    {"unit": "EUR", "currency": None, "basis": None},
-    {"unit": ""},
-    {"currency": "eur"},
-    {"basis": "real"},                             # real needs its money year
-    {"currency_year": 2025},                       # a money year needs real
-    {"product": "spot"},
-    {"interval_label": "middle"},
-    {"resolution": "1h"},
-    {"timezone": "Mars/Base"},
-    {"timezone": "../../etc/passwd"},
-    {"revision": {"source_id": "x", "edition": "1", "resource_sha256": "zz"}},
-    {"field_sources": {"verified": "by me"}},     # keys are manifest fields only
-    {"field_sources": {"series": "x"}},
-    {"field_sources": {"currency": "  "}},
-    {"verified": True},                            # descriptive state never enters
-    {"promoted": "2030"},
-])
+@pytest.mark.parametrize(
+    "bad",
+    [
+        {"unit": "USD/MWh"},  # head names another currency
+        {"unit": "EUR/MWh", "currency": None},  # a money unit needs its currency
+        {"unit": "share", "currency": "EUR"},  # a non-money unit has none
+        {"unit": "share", "currency": "EUR", "basis": None},
+        {"unit": "share", "currency": None, "basis": "nominal"},  # basis is money only
+        {"unit": "EUR"},  # a bare code is no unit
+        {"unit": "EUR", "currency": None, "basis": None},
+        {"unit": ""},
+        {"currency": "eur"},
+        {"basis": "real"},  # real needs its money year
+        {"currency_year": 2025},  # a money year needs real
+        {"product": "spot"},
+        {"interval_label": "middle"},
+        {"resolution": "1h"},
+        {"timezone": "Mars/Base"},
+        {"timezone": "../../etc/passwd"},
+        {"revision": {"source_id": "x", "edition": "1", "resource_sha256": "zz"}},
+        {"field_sources": {"verified": "by me"}},  # keys are manifest fields only
+        {"field_sources": {"series": "x"}},
+        {"field_sources": {"currency": "  "}},
+        {"verified": True},  # descriptive state never enters
+        {"promoted": "2030"},
+    ],
+)
 def test_a_bad_manifest_is_refused(bad):
     from pydantic import ValidationError
     from services.library import series_semantics as SS
@@ -155,20 +184,29 @@ def test_a_bad_manifest_is_refused(bad):
         SS.SemanticManifest.model_validate({**GOLDEN, **bad})
 
 
-@pytest.mark.parametrize("unit, currency, code", [
-    ("USD/MWh", "EUR", None),        # refused at validation (test above)
-    ("ct/kWh", None, "semantics_incomplete"),
-    ("share", None, "semantics_incomplete"),
-    ("EUR/MWh", "EUR", None),
-])
+@pytest.mark.parametrize(
+    "unit, currency, code",
+    [
+        ("USD/MWh", "EUR", None),  # refused at validation (test above)
+        ("ct/kWh", None, "semantics_incomplete"),
+        ("share", None, "semantics_incomplete"),
+        ("EUR/MWh", "EUR", None),
+    ],
+)
 def test_monetary_use_reads_the_unit_grammar(unit, currency, code):
     """S4: `<ISO>/<denominator>` is money; a sub-unit such as ct/kWh is never EUR."""
     from pydantic import ValidationError
     from services.library import series_semantics as SS
 
     try:
-        m = SS.SemanticManifest.model_validate({**GOLDEN, "unit": unit, "currency": currency,
-                                                "basis": "nominal" if currency else None})
+        m = SS.SemanticManifest.model_validate(
+            {
+                **GOLDEN,
+                "unit": unit,
+                "currency": currency,
+                "basis": "nominal" if currency else None,
+            }
+        )
     except ValidationError:
         assert (unit, currency) == ("USD/MWh", "EUR")
         return
@@ -181,12 +219,24 @@ def test_monetary_use_reads_the_unit_grammar(unit, currency, code):
 def test_the_money_unit_grammar_is_pinned():
     from services.library import series_semantics as SS
 
-    assert [SS.unit_currency(u) for u in
-            ("EUR/MWh", "GBP/MW/h", "ct/kWh", "share", "MW", "EUR", "eur/MWh", "USD/")] == \
-        ["EUR", "GBP", None, None, None, None, None, None]
+    assert [
+        SS.unit_currency(u)
+        for u in (
+            "EUR/MWh",
+            "GBP/MW/h",
+            "ct/kWh",
+            "share",
+            "MW",
+            "EUR",
+            "eur/MWh",
+            "USD/",
+        )
+    ] == ["EUR", "GBP", None, None, None, None, None, None]
 
 
-@pytest.mark.parametrize("drop", ["currency", "basis", "node", "resource_sha256", "locator"])
+@pytest.mark.parametrize(
+    "drop", ["currency", "basis", "node", "resource_sha256", "locator"]
+)
 def test_an_incomplete_manifest_is_refused_for_monetary_use(drop):
     from services.library import series_semantics as SS
 
@@ -197,8 +247,11 @@ def test_an_incomplete_manifest_is_refused_for_monetary_use(drop):
         raw.update(unit="share", currency=None, basis=None)
     else:
         raw[drop] = None
-    code, message = SS.monetary_refusal(SS.SemanticManifest.model_validate(raw),
-                                        currency="EUR", product="reserve_capacity")
+    code, message = SS.monetary_refusal(
+        SS.SemanticManifest.model_validate(raw),
+        currency="EUR",
+        product="reserve_capacity",
+    )
     assert code == "semantics_incomplete" and message
 
 
@@ -211,10 +264,14 @@ def test_an_incomplete_manifest_in_another_currency_names_the_clash_first():
     assert code == "currency_mismatch" and "USD" in message and "EUR" in message
     code, _ = SS.monetary_refusal(m, currency="USD", product="day_ahead")
     assert code == "product_mismatch"
-    assert SS.monetary_refusal(m, currency="USD", product="reserve_capacity")[0] == \
-        "semantics_incomplete"
-    for got in (SS.monetary_refusal(m, currency=c, product=p) for c, p in
-                (("EUR", None), ("USD", "day_ahead"), ("USD", None))):
+    assert (
+        SS.monetary_refusal(m, currency="USD", product="reserve_capacity")[0]
+        == "semantics_incomplete"
+    )
+    for got in (
+        SS.monetary_refusal(m, currency=c, product=p)
+        for c, p in (("EUR", None), ("USD", "day_ahead"), ("USD", None))
+    ):
         assert got[0] in SS.CODES
 
 
@@ -245,25 +302,46 @@ def test_lg_03_01_a_ref_without_semantics_dumps_as_on_master(db, org, tmp_path):
     from services.library import bundle_pins as P
 
     ref = _put(db, org, tmp_path)
-    master = {"id": "fcr_price", "version": 1, "hash": ref.hash, "source": "user",
-              "vintage_year": None, "provider": None}
+    master = {
+        "id": "fcr_price",
+        "version": 1,
+        "hash": ref.hash,
+        "source": "user",
+        "vintage_year": None,
+        "provider": None,
+    }
     assert ref.model_dump(mode="json") == master
     assert ref.model_dump() == master
     assert json.loads(ref.model_dump_json()) == master
     assert M.PriceSeriesRef.model_validate(master) == ref
     assert H.FIELDS_AFTER_V1[("PriceSeriesRef", "semantics")] is None
-    cfg = M.CommercialConfig(poc_link="import", export_link="export", export_price_ref=ref)
+    cfg = M.CommercialConfig(
+        poc_link="import", export_link="export", export_price_ref=ref
+    )
     for v in (1, 2):
         assert "semantics" not in json.dumps(H.canonical(cfg, version=v))
     (tmp_path / "proj").mkdir()
     P.write_pins(tmp_path / "proj", [ref])
     side = json.loads((tmp_path / "proj" / P.SIDECAR_NAME).read_text())
-    assert side == {"schema": 1, "refs": [{"id": "fcr_price", "version": 1, "hash": ref.hash}]}
-    assert P.check_pins(db, org, tmp_path / "proj",
-                        config={"commercial": cfg.model_dump(mode="json")}, root=tmp_path) == []
+    assert side == {
+        "schema": 1,
+        "refs": [{"id": "fcr_price", "version": 1, "hash": ref.hash}],
+    }
+    assert (
+        P.check_pins(
+            db,
+            org,
+            tmp_path / "proj",
+            config={"commercial": cfg.model_dump(mode="json")},
+            root=tmp_path,
+        )
+        == []
+    )
 
 
-def test_lg_03_01_a_legacy_reserve_price_keeps_the_unit_path_unverified(db, org, tmp_path):
+def test_lg_03_01_a_legacy_reserve_price_keeps_the_unit_path_unverified(
+    db, org, tmp_path
+):
     from services.commercial import binding as B
 
     ref = _put(db, org, tmp_path, meta={"source": "u", "unit": "GBP/MW/h"})
@@ -277,7 +355,9 @@ def test_lg_03_01_a_legacy_reserve_price_keeps_the_unit_path_unverified(db, org,
 # ── LG-03-02: same numbers, different semantics ─────────────────────────────
 
 
-def test_lg_03_02_same_numbers_in_eur_and_usd_differ_only_in_semantics(db, org, tmp_path):
+def test_lg_03_02_same_numbers_in_eur_and_usd_differ_only_in_semantics(
+    db, org, tmp_path
+):
     from services.library import series_semantics as SS
 
     ref = _put(db, org, tmp_path)
@@ -289,11 +369,19 @@ def test_lg_03_02_same_numbers_in_eur_and_usd_differ_only_in_semantics(db, org, 
     assert (eur.semantics.version, usd.semantics.version) == (1, 2)
     assert eur.semantics.hash != usd.semantics.hash
     assert SS.resolve(db, org, usd, root=tmp_path).currency == "USD"
-    assert SS.monetary_refusal(SS.resolve(db, org, usd, root=tmp_path), currency="EUR",
-                               product="reserve_capacity")[0] == "currency_mismatch"
+    assert (
+        SS.monetary_refusal(
+            SS.resolve(db, org, usd, root=tmp_path),
+            currency="EUR",
+            product="reserve_capacity",
+        )[0]
+        == "currency_mismatch"
+    )
 
 
-def test_lg_03_02_a_day_ahead_manifest_cannot_price_a_reserve_product(db, org, tmp_path):
+def test_lg_03_02_a_day_ahead_manifest_cannot_price_a_reserve_product(
+    db, org, tmp_path
+):
     from services.commercial import binding as B
 
     ref = _bind(db, org, tmp_path, _put(db, org, tmp_path), product="day_ahead")
@@ -304,7 +392,8 @@ def test_lg_03_02_a_day_ahead_manifest_cannot_price_a_reserve_product(db, org, t
 
 
 def test_lg_03_02_a_usd_manifest_is_refused_in_an_eur_project_through_the_binding(
-        db, org, tmp_path):
+    db, org, tmp_path
+):
     """S6/S8: the real binding entry; the 409 names the series and both currencies.
     The descriptive unit (EUR) is not what decides: the bound manifest is."""
     from services.commercial import binding as B
@@ -320,14 +409,21 @@ def test_lg_03_02_a_usd_manifest_is_refused_in_an_eur_project_through_the_bindin
     assert n.meta["ic_reserve_price_currency"] == {"fcr": "USD"}
 
 
-def test_a_bound_ref_with_no_semantics_reader_is_refused_not_unchecked(db, org, tmp_path):
+def test_a_bound_ref_with_no_semantics_reader_is_refused_not_unchecked(
+    db, org, tmp_path
+):
     from services.commercial import binding as B
 
     ref = _bind(db, org, tmp_path, _put(db, org, tmp_path))
     with pytest.raises(B.BindingRefusal) as exc:
-        B.bind_commercial(_net(), _cfg(ref), project_dir=None,
-                          resolve_ref=lambda r: _flat(), currency=None,
-                          series_meta=lambda r: {})
+        B.bind_commercial(
+            _net(),
+            _cfg(ref),
+            project_dir=None,
+            resolve_ref=lambda r: _flat(),
+            currency=None,
+            series_meta=lambda r: {},
+        )
     assert (exc.value.status, exc.value.code) == (409, "semantics_unverified")
 
 
@@ -356,7 +452,9 @@ def test_a_semantics_refusal_in_the_context_reader_is_a_409(monkeypatch):
         raise SS.SemanticsRefused("semantics_missing", "gone")
 
     monkeypatch.setattr(SS, "resolve", refuse)
-    monkeypatch.setattr(B, "_in_org", lambda ctx, user, read: lambda ref: read(None, None, ref))
+    monkeypatch.setattr(
+        B, "_in_org", lambda ctx, user, read: lambda ref: read(None, None, ref)
+    )
 
     class Ctx:
         storage_dir = None
@@ -364,7 +462,10 @@ def test_a_semantics_refusal_in_the_context_reader_is_a_409(monkeypatch):
     with pytest.raises(B.BindingRefusal) as exc:
         B.context_series_semantics(Ctx())(object())
     assert (exc.value.status, exc.value.code, exc.value.message) == (
-        409, "semantics_missing", "gone")
+        409,
+        "semantics_missing",
+        "gone",
+    )
 
 
 # ── LG-03-03: descriptive state never rewrites a hash ───────────────────────
@@ -376,25 +477,41 @@ def test_lg_03_03_descriptive_changes_rewrite_no_hash(db, org, tmp_path):
     ref = _put(db, org, tmp_path, meta={"source": "user", "description": "v1"})
     again = _put(db, org, tmp_path, meta={"source": "user", "description": "verified"})
     assert again.hash == ref.hash and again.version == 1
-    first = SS.bind(db, org, ref, _fields(), descriptive={"verification": "pending"},
-                    root=tmp_path)
+    first = SS.bind(
+        db, org, ref, _fields(), descriptive={"verification": "pending"}, root=tmp_path
+    )
     path = _file(db, org, tmp_path, "fcr_price", 1)
-    before = (path.read_bytes(), path.stat().st_mtime_ns, _row(db, org, "fcr_price", 1).meta_json)
+    before = (
+        path.read_bytes(),
+        path.stat().st_mtime_ns,
+        _row(db, org, "fcr_price", 1).meta_json,
+    )
     os.utime(path, ns=(1, 1))
-    second = SS.bind(db, org, ref, _fields(), descriptive={"verification": "verified",
-                                                           "promoted": True}, root=tmp_path)
+    second = SS.bind(
+        db,
+        org,
+        ref,
+        _fields(),
+        descriptive={"verification": "verified", "promoted": True},
+        root=tmp_path,
+    )
     assert second.semantics == first.semantics
     assert path.read_bytes() == before[0] and path.stat().st_mtime_ns == 1
     assert _row(db, org, "fcr_price", 1).meta_json == before[2]
-    assert SS.resolve(db, org, second, root=tmp_path) == SS.resolve(db, org, first, root=tmp_path)
+    assert SS.resolve(db, org, second, root=tmp_path) == SS.resolve(
+        db, org, first, root=tmp_path
+    )
 
 
 def test_lg_03_03_descriptive_state_cannot_enter_the_manifest(db, org, tmp_path):
     from services.library import series_semantics as SS
 
     ref = _put(db, org, tmp_path)
-    for extra in ({"verified": True}, {"series": {"id": "x", "version": 9, "hash": "0" * 64}},
-                  {"schema_version": 1}):
+    for extra in (
+        {"verified": True},
+        {"series": {"id": "x", "version": 9, "hash": "0" * 64}},
+        {"schema_version": 1},
+    ):
         with pytest.raises(ValueError):
             SS.bind(db, org, ref, {**_fields(), **extra}, root=tmp_path)
     with pytest.raises(ValueError):
@@ -403,7 +520,9 @@ def test_lg_03_03_descriptive_state_cannot_enter_the_manifest(db, org, tmp_path)
         SS.bind(db, org, ref, list(_fields().items()), root=tmp_path)
 
 
-def test_a_semantic_change_is_a_new_version_and_a_return_finds_the_old_one(db, org, tmp_path):
+def test_a_semantic_change_is_a_new_version_and_a_return_finds_the_old_one(
+    db, org, tmp_path
+):
     ref = _put(db, org, tmp_path)
     a = _bind(db, org, tmp_path, ref)
     b = _bind(db, org, tmp_path, ref, node="NL")
@@ -412,7 +531,8 @@ def test_a_semantic_change_is_a_new_version_and_a_return_finds_the_old_one(db, o
 
 
 def test_concurrent_binds_of_different_semantics_get_consecutive_versions(
-        _auth_db, org, tmp_path):
+    _auth_db, org, tmp_path
+):
     """S7: two real sessions against the unique constraint."""
     from services.library import series_semantics as SS
 
@@ -437,7 +557,9 @@ def test_concurrent_binds_of_different_semantics_get_consecutive_versions(
     assert (rb.semantics.version, ra.semantics.version) == (1, 2)
 
 
-def test_concurrent_binds_of_the_same_semantics_share_one_version(_auth_db, org, tmp_path):
+def test_concurrent_binds_of_the_same_semantics_share_one_version(
+    _auth_db, org, tmp_path
+):
     from services.library import series_semantics as SS
 
     _engine, session_local = _auth_db
@@ -470,7 +592,9 @@ def _refused(db, org, ref, tmp_path, code, **kw):
     with pytest.raises(SS.SemanticsRefused) as exc:
         SS.resolve(db, org, ref, root=tmp_path, **kw)
     assert exc.value.code == code and exc.value.code in SS.CODES and exc.value.message
-    assert "Traceback" not in exc.value.message and str(tmp_path) not in exc.value.message
+    assert (
+        "Traceback" not in exc.value.message and str(tmp_path) not in exc.value.message
+    )
     return exc.value
 
 
@@ -500,31 +624,43 @@ def test_lg_03_04_a_manifest_bound_to_another_version_is_refused(db, org, tmp_pa
     crossed = v2.model_copy(update={"semantics": bound_v1.semantics})
     _refused(db, org, crossed, tmp_path, "semantics_mismatch")
     with pytest.raises(SS.SemanticsRefused):
-        SS.monetary_refusal_for(db, org, crossed, currency="EUR", product="reserve_capacity",
-                                root=tmp_path)
+        SS.monetary_refusal_for(
+            db, org, crossed, currency="EUR", product="reserve_capacity", root=tmp_path
+        )
 
 
-def test_lg_03_04_another_orgs_manifest_and_a_missing_row_read_missing(db, org, tmp_path):
+def test_lg_03_04_another_orgs_manifest_and_a_missing_row_read_missing(
+    db, org, tmp_path
+):
     from db.models import Organization
     from services.library import series_semantics as SS
 
     ref = _bind(db, org, tmp_path, _put(db, org, tmp_path))
-    other = Organization(id=uuid.uuid4(), name=f"other-org-{uuid.uuid4()}", created_at=_now())
+    other = Organization(
+        id=uuid.uuid4(), name=f"other-org-{uuid.uuid4()}", created_at=_now()
+    )
     db.add(other)
     db.commit()
     _put(db, other.id, tmp_path)  # the same numbers exist there, no manifest
     _refused(db, other.id, ref, tmp_path, "semantics_missing")
-    gone = ref.model_copy(update={"semantics": ref.semantics.model_copy(update={"version": 7})})
+    gone = ref.model_copy(
+        update={"semantics": ref.semantics.model_copy(update={"version": 7})}
+    )
     _refused(db, org, gone, tmp_path, "semantics_missing")
-    assert SS.resolve(db, org, ref.model_copy(update={"semantics": None}), root=tmp_path) is None
+    assert (
+        SS.resolve(db, org, ref.model_copy(update={"semantics": None}), root=tmp_path)
+        is None
+    )
 
 
 def test_lg_03_04_a_bad_numeric_ref_is_refused_at_bind(db, org, tmp_path):
     from services.library import series_semantics as SS
 
     ref = _put(db, org, tmp_path)
-    for bad in (ref.model_copy(update={"hash": "e" * 64}),
-                ref.model_copy(update={"version": 5})):
+    for bad in (
+        ref.model_copy(update={"hash": "e" * 64}),
+        ref.model_copy(update={"version": 5}),
+    ):
         with pytest.raises(SS.SemanticsRefused) as exc:
             SS.bind(db, org, bad, _fields(), root=tmp_path)
         assert exc.value.code == "series_missing"
@@ -533,7 +669,9 @@ def test_lg_03_04_a_bad_numeric_ref_is_refused_at_bind(db, org, tmp_path):
 # ── S1: kind isolation, and a deleted series ────────────────────────────────
 
 
-def test_s1_semantics_rows_are_invisible_to_every_other_library_reader(db, org, tmp_path):
+def test_s1_semantics_rows_are_invisible_to_every_other_library_reader(
+    db, org, tmp_path
+):
     from services.library import items as I
     from services.library import series_store as S
 
@@ -546,10 +684,17 @@ def test_s1_semantics_rows_are_invisible_to_every_other_library_reader(db, org, 
     for kind in ("tariff", "contract", "connection_agreement"):
         assert "fcr_price" not in {r.id for r in I.list_items(db, org, kind)}
         assert I.latest_ref(db, org, kind, "fcr_price") is None
-    assert S.series_meta(db, org, ref) == {"source": "user", "vintage_year": None,
-                                           "provider": None, "description": None,
-                                           "settlement": None, "unit": None,
-                                           "source_unit": None, "label": None, "notes": []}
+    assert S.series_meta(db, org, ref) == {
+        "source": "user",
+        "vintage_year": None,
+        "provider": None,
+        "description": None,
+        "settlement": None,
+        "unit": None,
+        "source_unit": None,
+        "label": None,
+        "notes": [],
+    }
 
 
 def test_s1_export_series_puts_no_semantics(db, org, tmp_path):
@@ -561,7 +706,9 @@ def test_s1_export_series_puts_no_semantics(db, org, tmp_path):
     assert ref.semantics is None and SS._rows(db, org, "flat") == []
 
 
-def test_s1_deleting_a_series_leaves_its_semantics_orphaned_and_unreachable(db, org, tmp_path):
+def test_s1_deleting_a_series_leaves_its_semantics_orphaned_and_unreachable(
+    db, org, tmp_path
+):
     from services.library import series_store as S
 
     ref = _bind(db, org, tmp_path, _put(db, org, tmp_path))
@@ -583,11 +730,18 @@ def test_s3_an_eur_to_usd_manifest_changes_the_config_fingerprints(db, org, tmp_
     ref = _put(db, org, tmp_path)
     eur = _bind(db, org, tmp_path, ref)
     usd = _bind(db, org, tmp_path, ref, unit="USD/MW/h", currency="USD")
-    cfgs = [M.CommercialConfig(poc_link="import", export_link="export", export_price_ref=r) for r in (ref, eur, usd)]
+    cfgs = [
+        M.CommercialConfig(poc_link="import", export_link="export", export_price_ref=r)
+        for r in (ref, eur, usd)
+    ]
     for v in (1, 2):
         assert len({H.digest(c, version=v) for c in cfgs}) == 3
-    digests = {R.assumptions_digest(finance=None, commercial=c.model_dump(mode="json"),
-                                    dispatch=None, packs={})[0] for c in cfgs}
+    digests = {
+        R.assumptions_digest(
+            finance=None, commercial=c.model_dump(mode="json"), dispatch=None, packs={}
+        )[0]
+        for c in cfgs
+    }
     assert len(digests) == 3
 
 
@@ -600,9 +754,19 @@ def _project(tmp_path, refs, name="proj"):
 
     proj = tmp_path / name
     proj.mkdir()
-    cfg = M.CommercialConfig(poc_link="import", reserve_products=[
-        {"id": f"p{i}", "kind": "fast_symmetric", "direction": "symmetric", "sustain_h": 0.5,
-         "capacity_price": r.model_dump(mode="json")} for i, r in enumerate(refs)])
+    cfg = M.CommercialConfig(
+        poc_link="import",
+        reserve_products=[
+            {
+                "id": f"p{i}",
+                "kind": "fast_symmetric",
+                "direction": "symmetric",
+                "sustain_h": 0.5,
+                "capacity_price": r.model_dump(mode="json"),
+            }
+            for i, r in enumerate(refs)
+        ],
+    )
     config = {"commercial": cfg.model_dump(mode="json")}
     (proj / "solver_config.json").write_text(json.dumps(config))
     P.write_pins(proj, P.collect_pins(config))
@@ -610,8 +774,11 @@ def _project(tmp_path, refs, name="proj"):
 
 
 def _members(proj):
-    return {p.relative_to(proj).as_posix(): p.read_bytes()
-            for p in sorted(proj.rglob("*")) if p.is_file()}
+    return {
+        p.relative_to(proj).as_posix(): p.read_bytes()
+        for p in sorted(proj.rglob("*"))
+        if p.is_file()
+    }
 
 
 def test_lg_03_05_a_bundle_round_trips_twice_with_both_identities(db, org, tmp_path):
@@ -656,13 +823,19 @@ def test_s5_a_travelled_manifest_verifies_in_another_org(db, org, tmp_path):
     ref = _bind(db, org, tmp_path, _put(db, org, tmp_path))
     proj, config = _project(tmp_path, [ref])
     P.write_copies(db, org, proj, root=tmp_path)
-    other = Organization(id=uuid.uuid4(), name=f"importer-{uuid.uuid4()}", created_at=_now())
+    other = Organization(
+        id=uuid.uuid4(), name=f"importer-{uuid.uuid4()}", created_at=_now()
+    )
     db.add(other)
     db.commit()
     issues = P.check_pins(db, other.id, proj, config=config, root=tmp_path)
     # the series' own copy-only notice stays; the manifest pin adds nothing
-    assert [(i["reason"], i["kind"]) for i in issues] == [("copy_only", "series")], issues
-    assert SS.resolve(db, other.id, ref, root=tmp_path, project_dir=proj).currency == "EUR"
+    assert [(i["reason"], i["kind"]) for i in issues] == [("copy_only", "series")], (
+        issues
+    )
+    assert (
+        SS.resolve(db, other.id, ref, root=tmp_path, project_dir=proj).currency == "EUR"
+    )
     _refused(db, other.id, ref, tmp_path, "series_missing")  # not without the copies
 
 
@@ -678,7 +851,9 @@ def test_s5_a_tampered_travelled_manifest_never_passes(db, org, tmp_path, how):
     P.write_copies(db, org, proj, root=tmp_path)
     sem_pin = P.read_pins(proj)[0][1]
     member = proj / PC.member_name(sem_pin)
-    other = Organization(id=uuid.uuid4(), name=f"importer2-{uuid.uuid4()}", created_at=_now())
+    other = Organization(
+        id=uuid.uuid4(), name=f"importer2-{uuid.uuid4()}", created_at=_now()
+    )
     db.add(other)
     db.commit()
     if how == "bytes":
@@ -687,13 +862,16 @@ def test_s5_a_tampered_travelled_manifest_never_passes(db, org, tmp_path, how):
     else:
         # a well-formed manifest bound to other numbers, under its own hash and pin
         m = SS.SemanticManifest.model_validate(json.loads(member.read_bytes()))
-        bad = m.model_copy(update={"series": m.series.model_copy(update={"hash": "c" * 64})})
+        bad = m.model_copy(
+            update={"series": m.series.model_copy(update={"hash": "c" * 64})}
+        )
         data = SS.canonical_bytes(bad)
         digest = hashlib.sha256(data).hexdigest()
         member.unlink()
         (member.parent / f"{digest}.json").write_bytes(data)
-        forged = ref.model_copy(update={"semantics": ref.semantics.model_copy(
-            update={"hash": digest})})
+        forged = ref.model_copy(
+            update={"semantics": ref.semantics.model_copy(update={"hash": digest})}
+        )
         proj2, config = _project(tmp_path, [forged], name="proj2")
         for rel, b in _members(proj).items():
             if rel.startswith("library/"):
@@ -701,14 +879,18 @@ def test_s5_a_tampered_travelled_manifest_never_passes(db, org, tmp_path, how):
                 (proj2 / rel).write_bytes(b)
         proj, ref = proj2, forged
         want = {"semantics_mismatch"}
-    reasons = {i["reason"] for i in P.check_pins(db, other.id, proj, config=config,
-                                                 root=tmp_path)}
+    reasons = {
+        i["reason"]
+        for i in P.check_pins(db, other.id, proj, config=config, root=tmp_path)
+    }
     assert reasons & want and reasons
     with pytest.raises(SS.SemanticsRefused):
         SS.resolve(db, other.id, ref, root=tmp_path, project_dir=proj)
 
 
-def test_a_manifest_of_another_pinned_version_does_not_pass_for_this_ref(db, org, tmp_path):
+def test_a_manifest_of_another_pinned_version_does_not_pass_for_this_ref(
+    db, org, tmp_path
+):
     """S5: the manifest must describe the ref that carries it, not merely some
     series version the project also pins (v1 ref carrying v2's manifest)."""
     from services.library import bundle_pins as P
@@ -718,11 +900,15 @@ def test_a_manifest_of_another_pinned_version_does_not_pass_for_this_ref(db, org
     crossed = v1.model_copy(update={"semantics": v2.semantics})
     proj, config = _project(tmp_path, [crossed, v2])
     issues = P.check_pins(db, org, proj, config=config, root=tmp_path)
-    assert [(i["reason"], i["kind"]) for i in issues
-            if i.get("code") not in P.NOTICE_CODES] == [("semantics_mismatch", "series_semantics")]
+    assert [
+        (i["reason"], i["kind"]) for i in issues if i.get("code") not in P.NOTICE_CODES
+    ] == [("semantics_mismatch", "series_semantics")]
     proj2, config2 = _project(tmp_path, [v1, v2], name="ok")
-    assert [i for i in P.check_pins(db, org, proj2, config=config2, root=tmp_path)
-            if i.get("code") not in P.NOTICE_CODES] == []
+    assert [
+        i
+        for i in P.check_pins(db, org, proj2, config=config2, root=tmp_path)
+        if i.get("code") not in P.NOTICE_CODES
+    ] == []
 
 
 def test_a_semantics_pin_without_its_series_pin_is_a_mismatch(db, org, tmp_path):
@@ -732,15 +918,32 @@ def test_a_semantics_pin_without_its_series_pin_is_a_mismatch(db, org, tmp_path)
     ref = _bind(db, org, tmp_path, _put(db, org, tmp_path))
     proj = tmp_path / "lonely"
     proj.mkdir()
-    (proj / P.SIDECAR_NAME).write_text(json.dumps({"schema": 2, "refs": [
-        {"kind": SS.KIND, "id": "fcr_price", "version": 1, "hash": ref.semantics.hash}]}))
+    (proj / P.SIDECAR_NAME).write_text(
+        json.dumps(
+            {
+                "schema": 2,
+                "refs": [
+                    {
+                        "kind": SS.KIND,
+                        "id": "fcr_price",
+                        "version": 1,
+                        "hash": ref.semantics.hash,
+                    }
+                ],
+            }
+        )
+    )
     issues = P.check_pins(db, org, proj, config={}, root=tmp_path)
     assert [i["reason"] for i in issues] == ["semantics_mismatch"]
 
 
-@pytest.mark.parametrize("break_it, reason", [
-    ("row_hash", "changed"), ("file", "payload_unreadable"), ("row", "missing")])
-def test_check_pins_reports_a_broken_library_manifest(db, org, tmp_path, break_it, reason):
+@pytest.mark.parametrize(
+    "break_it, reason",
+    [("row_hash", "changed"), ("file", "payload_unreadable"), ("row", "missing")],
+)
+def test_check_pins_reports_a_broken_library_manifest(
+    db, org, tmp_path, break_it, reason
+):
     from services.library import bundle_pins as P
 
     ref = _bind(db, org, tmp_path, _put(db, org, tmp_path))
@@ -761,7 +964,12 @@ def test_a_copy_that_is_not_a_manifest_is_not_well_formed(tmp_path):
     from services.library import series_semantics as SS
 
     data = b'{"unit":"EUR/MWh"}'
-    pin = {"kind": SS.KIND, "id": "x", "version": 1, "hash": hashlib.sha256(data).hexdigest()}
+    pin = {
+        "kind": SS.KIND,
+        "id": "x",
+        "version": 1,
+        "hash": hashlib.sha256(data).hexdigest(),
+    }
     assert PC.write(tmp_path, pin, data)
     assert PC.read(tmp_path, pin) == (None, True)
     good = SS.canonical_bytes(SS.SemanticManifest.model_validate(GOLDEN))
@@ -784,21 +992,32 @@ def _net() -> pypsa.Network:
 
 
 def _now():
-    from datetime import datetime, timezone
+    from datetime import datetime
 
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)
 
 
 def _flat():
-    return pd.Series(np.full(4, 10.0), index=pd.date_range("2030-01-01", periods=4, freq="h"))
+    return pd.Series(
+        np.full(4, 10.0), index=pd.date_range("2030-01-01", periods=4, freq="h")
+    )
 
 
 def _cfg(ref):
     from models import commercial as M
 
-    return M.CommercialConfig(poc_link="import", reserve_products=[{
-        "id": "fcr", "kind": "fast_symmetric", "direction": "symmetric", "sustain_h": 0.5,
-        "capacity_price": ref.model_dump(mode="json")}])
+    return M.CommercialConfig(
+        poc_link="import",
+        reserve_products=[
+            {
+                "id": "fcr",
+                "kind": "fast_symmetric",
+                "direction": "symmetric",
+                "sustain_h": 0.5,
+                "capacity_price": ref.model_dump(mode="json"),
+            }
+        ],
+    )
 
 
 def _bind_commercial(db, org, tmp_path, n, cfg, *, currency):
@@ -807,9 +1026,14 @@ def _bind_commercial(db, org, tmp_path, n, cfg, *, currency):
     from services.library import series_store as S
 
     return B.bind_commercial(
-        n, cfg, project_dir=None, resolve_ref=lambda r: _flat(), currency=currency,
+        n,
+        cfg,
+        project_dir=None,
+        resolve_ref=lambda r: _flat(),
+        currency=currency,
         series_meta=lambda r: S.series_meta(db, org, r),
-        series_semantics=lambda r: SS.resolve(db, org, r, root=tmp_path))
+        series_semantics=lambda r: SS.resolve(db, org, r, root=tmp_path),
+    )
 
 
 def test_valid_but_non_canonical_bytes_are_not_a_manifest(tmp_path):
@@ -821,14 +1045,22 @@ def test_valid_but_non_canonical_bytes_are_not_a_manifest(tmp_path):
     pretty = json.dumps(GOLDEN, indent=2, sort_keys=True).encode()
     with pytest.raises(ValueError, match="canonical"):
         SS.parse(pretty)
-    assert SS.parse(SS.canonical_bytes(SS.SemanticManifest.model_validate(GOLDEN))).unit == \
-        "EUR/MW/h"
-    pin = {"kind": SS.KIND, "id": "s", "version": 1, "hash": hashlib.sha256(pretty).hexdigest()}
+    assert (
+        SS.parse(SS.canonical_bytes(SS.SemanticManifest.model_validate(GOLDEN))).unit
+        == "EUR/MW/h"
+    )
+    pin = {
+        "kind": SS.KIND,
+        "id": "s",
+        "version": 1,
+        "hash": hashlib.sha256(pretty).hexdigest(),
+    }
     assert PC.write(tmp_path, pin, pretty) and PC.read(tmp_path, pin) == (None, True)
 
 
-def test_a_bind_that_keeps_losing_the_version_race_gives_up_loudly(db, org, tmp_path,
-                                                                     monkeypatch):
+def test_a_bind_that_keeps_losing_the_version_race_gives_up_loudly(
+    db, org, tmp_path, monkeypatch
+):
     """Every insert collides with the real unique constraint (a reader that never
     sees v1): after the retries it raises, never returns a ref with no row."""
     from services.library import series_semantics as SS
@@ -840,12 +1072,18 @@ def test_a_bind_that_keeps_losing_the_version_race_gives_up_loudly(db, org, tmp_
         _bind(db, org, tmp_path, ref, node="NL")
 
 
-@pytest.mark.parametrize("raw, words", [
-    ({"unit": "share", "currency": "EUR", "basis": None}, "is not a money unit"),
-    ({"unit": "USD/MWh"}, "is priced in USD; currency must be USD"),
-    ({"unit": "EUR", "currency": None, "basis": None}, "names a currency but no quantity"),
-    ({"field_sources": {"currency": " "}}, "non-empty locator"),
-])
+@pytest.mark.parametrize(
+    "raw, words",
+    [
+        ({"unit": "share", "currency": "EUR", "basis": None}, "is not a money unit"),
+        ({"unit": "USD/MWh"}, "is priced in USD; currency must be USD"),
+        (
+            {"unit": "EUR", "currency": None, "basis": None},
+            "names a currency but no quantity",
+        ),
+        ({"field_sources": {"currency": " "}}, "non-empty locator"),
+    ],
+)
 def test_each_manifest_refusal_says_which_rule(raw, words):
     from pydantic import ValidationError
     from services.library import series_semantics as SS
@@ -854,12 +1092,20 @@ def test_each_manifest_refusal_says_which_rule(raw, words):
         SS.SemanticManifest.model_validate({**GOLDEN, **raw})
 
 
-def test_a_sidecar_with_an_unknown_pin_kind_is_unreadable_and_semantics_is_known(tmp_path):
+def test_a_sidecar_with_an_unknown_pin_kind_is_unreadable_and_semantics_is_known(
+    tmp_path,
+):
     from services.library import bundle_pins as P
 
     for kind, ok in (("weird", False), ("series_semantics", True), ("tariff", True)):
-        (tmp_path / P.SIDECAR_NAME).write_text(json.dumps({"schema": 2, "refs": [
-            {"kind": kind, "id": "x", "version": 1, "hash": "a" * 64}]}))
+        (tmp_path / P.SIDECAR_NAME).write_text(
+            json.dumps(
+                {
+                    "schema": 2,
+                    "refs": [{"kind": kind, "id": "x", "version": 1, "hash": "a" * 64}],
+                }
+            )
+        )
         pins, issues = P.read_pins(tmp_path)
         assert (len(pins) == 1 and not issues) is ok, (kind, issues)
         if not ok:
@@ -881,5 +1127,6 @@ def test_a_travelled_manifest_under_another_series_id_is_a_mismatch(db, org, tmp
     (proj / P.SIDECAR_NAME).write_text(json.dumps({"schema": 2, "refs": [series, sem]}))
     assert PC.write(proj, sem, _file(db, org, tmp_path, "y_price", 1).read_bytes())
     issues = P.check_pins(db, org, proj, config={}, root=tmp_path)
-    assert [(i["reason"], i["kind"]) for i in issues
-            if i.get("code") not in P.NOTICE_CODES] == [("semantics_mismatch", SS.KIND)]
+    assert [
+        (i["reason"], i["kind"]) for i in issues if i.get("code") not in P.NOTICE_CODES
+    ] == [("semantics_mismatch", SS.KIND)]
