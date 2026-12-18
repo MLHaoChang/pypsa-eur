@@ -425,3 +425,98 @@ def test_the_flow_keeps_the_template_row_while_a_sidecar_ramp_is_unsaved(hub):
     row = {"item": "connection_ramp", "value": 4.0, "unit": "MW/min", "source": "assumed"}
     out = L.with_user_limits({"ledger": [row]}, d)
     assert out["ledger"] == [row]
+
+
+# ── Mutant kills: the paths the mutation run found untested ──
+
+
+@pytest.mark.parametrize("envelope", [None, {"max": {"max_dp_dt_mw_per_s": 0.1}}])
+def test_the_ramp_rows_note_names_the_unreadable_limit_and_a_missing_envelope_only_when_missing(monkeypatch, envelope):
+    why = "The ramp limit could not be read: the stored study basis is invalid."
+    monkeypatch.setattr(G, "_ramp_limit", lambda inp: (None, why, True))
+    monkeypatch.setattr(G, "_no_envelope", lambda inp: "no envelope words")
+    row = G._ramp_row(SimpleNamespace(link="L", envelope=envelope))
+    assert row["note"] == (why if envelope is not None else f"{why}; no envelope words")
+
+
+def test_a_limit_with_no_envelope_notes_only_the_missing_envelope(monkeypatch):
+    monkeypatch.setattr(G, "_ramp_limit", lambda inp: (4.0, "the template", False))
+    monkeypatch.setattr(G, "_no_envelope", lambda inp: "no envelope words")
+    assert G._ramp_row(SimpleNamespace(link="L", envelope=None))["note"] == "no envelope words"
+
+
+@pytest.mark.parametrize("detail, words", [
+    ({"message": "The grid code file is missing."}, "The ramp limit could not be read: The grid code file is missing."),
+    ("raw", "The ramp limit could not be read: the project's grid code cannot be read."),
+])
+def test_a_grid_code_that_cannot_be_read_is_named_by_connection_ramp(monkeypatch, detail, words):
+    from fastapi import HTTPException
+
+    def refuse(*_a):
+        raise HTTPException(status_code=409, detail=detail)
+    monkeypatch.setattr(G, "_project_inputs", refuse)
+    with pytest.raises(G.RampUnreadable) as err:
+        G.connection_ramp(SimpleNamespace(name="p", storage_path="/nowhere", project_kind=None, org_id=None, id=None))
+    assert str(err.value) == words
+
+
+@pytest.mark.parametrize("item, entry", [
+    ("connection_ramp", {"value": -1, "source": "datasheet", "note": ""}),
+    ("connection_ramp", {"value": "x", "source": "datasheet", "note": ""}),
+    ("oscillation", {"source": "datasheet", "note": ""}),
+])
+def test_a_sidecar_entry_with_a_bad_value_is_dropped(tmp_path, item, entry):
+    (tmp_path / L.SIDECAR_NAME).write_text(json.dumps({item: entry}))
+    assert L.load_limits(tmp_path) == {}
+
+
+def test_a_ramp_entry_with_no_value_is_kept_for_its_source_and_note(tmp_path):
+    entry = {"value": None, "source": "datasheet", "note": "n"}
+    (tmp_path / L.SIDECAR_NAME).write_text(json.dumps({"connection_ramp": entry}))
+    assert L.load_limits(tmp_path) == {"connection_ramp": entry}
+
+
+def test_a_basis_that_cannot_be_read_refuses_the_save_and_the_reset(hub, monkeypatch):
+    _, d = hub
+    from services import project_meta
+
+    def busy(*_a, **_k):
+        raise project_meta.MetadataBusy("busy")
+    monkeypatch.setattr(study_chain, "study_basis", busy)
+    with pytest.raises(L.LimitError) as err:
+        L.set_limit(d, "connection_ramp", value=5.0, source="datasheet", note="")
+    assert err.value.kind == "ramp_limit_unwritable"
+    monkeypatch.undo()
+
+    def bad(*_a, **_k):
+        raise B.BasisError("bad")
+    monkeypatch.setattr(study_chain, "reset_criterion", bad)
+    with pytest.raises(L.LimitError) as err:
+        L.clear_limit(d, "connection_ramp")
+    assert err.value.kind == "ramp_limit_unwritable"
+    assert not (d / L.SIDECAR_NAME).exists()
+
+
+def test_clear_says_whether_a_limit_was_set(client, hub):
+    name, d = hub
+    assert L.clear_limit(d, "oscillation") is False
+    L.set_limit(d, "oscillation", value=2.0, source="datasheet", note="")
+    assert L.clear_limit(d, "oscillation") is True
+    assert L.clear_limit(d, "connection_ramp") is False
+    r = client.put(f"/api/projects/{name}/study-chain/basis/criteria/poc_ramp", json={"value": 7.5, "note": "expert"})
+    assert r.status_code == 200, r.text
+    assert L.clear_limit(d, "connection_ramp") is True
+
+
+def test_the_user_ramp_keeps_the_sidecars_other_fields_and_moves_the_flow_key(hub):
+    _, d = hub
+    tpl = {"ledger": [{"item": "connection_ramp", "value": 4.0, "unit": "MW/min", "source": "assumed"}]}
+    assert L.with_user_limits(tpl, d) is tpl
+    L.set_limit(d, "connection_ramp", value=6.0, source="datasheet", note="")
+    entry = L.current_limits(d)[0]["connection_ramp"]
+    assert entry["set_at"] and entry["default"]["value"] == 4.0
+    first = L.with_user_limits(tpl, d)["user_limits_hash"]
+    assert first.endswith(":6.0")
+    study_chain.override_criterion(d, "poc_ramp", 8.0, "expert")
+    second = L.with_user_limits(tpl, d)["user_limits_hash"]
+    assert second.endswith(":8.0") and second != first
