@@ -412,7 +412,7 @@ def test_a_stored_sidecar_ramp_is_named_in_every_reader_and_nothing_is_written(
     assert "poc_ramp" not in study_chain.study_basis(d)["overridden"]
 
 
-def test_one_save_moves_a_stored_sidecar_ramp_into_the_basis(client, hub):
+def test_one_save_moves_a_stored_sidecar_ramp_into_the_basis(client, hub, monkeypatch):
     name, d = hub
     _legacy(d)
     r = client.put(
@@ -430,6 +430,32 @@ def test_one_save_moves_a_stored_sidecar_ramp_into_the_basis(client, hub):
         7.5,
         "Your value (datasheet): offer letter, table 2",
     )
+    # GK A D1/P6: after the Save every reader takes 7.5, not only the scorecard.
+    project = SimpleNamespace(
+        name=name, storage_path=str(d), project_kind=None, org_id=None, id=None
+    )
+    assert G.connection_ramp(project) == 7.5
+    seen = []
+    _open(monkeypatch, seen)
+    assert client.get(f"{CE}/{name}/dc-load/smoothing").json() == {"state": "current"}
+    assert seen == [7.5]
+    r = client.get(f"/api/projects/{name}/intent-comparison/defaults")
+    assert r.status_code == 200, r.text
+    assert r.json()["ramp_mw_per_min"]["value"] == 7.5
+    tpl = L.with_user_limits(
+        {
+            "ledger": [
+                {
+                    "item": "connection_ramp",
+                    "value": 4.0,
+                    "unit": "MW/min",
+                    "source": "assumed",
+                }
+            ]
+        },
+        d,
+    )
+    assert tpl["ledger"][0]["value"] == 7.5 and "problem" not in tpl["ledger"][0]
 
 
 def test_a_stored_sidecar_ramp_equal_to_the_template_is_still_named(client, hub):
@@ -468,7 +494,7 @@ def test_setting_or_clearing_the_ramp_stales_only_its_judges(client, hub, change
     assert {"dynamics", "load"} <= set(
         judges
     ) and "ram" not in judges  # report judges every criterion
-    for stage in ("load", "ram"):
+    for stage in ("load", "dynamics", "ram"):
         study_chain.record_stage(
             d,
             stage,
@@ -482,7 +508,9 @@ def test_setting_or_clearing_the_ramp_stales_only_its_judges(client, hub, change
     )
     assert r.status_code == 200, r.text
     stale = _stale(d)
-    assert "basis:poc_ramp" in stale["load"]
+    # GK A D3/P5: exactly the two stages that judge poc_ramp, and not ram.
+    assert "basis:poc_ramp" in stale["load"] and "basis:poc_ramp" in stale["dynamics"]
+    assert "basis:poc_ramp" not in stale["ram"]
     assert all(
         "basis:poc_ramp" not in why for s, why in stale.items() if s not in judges
     )
@@ -622,7 +650,7 @@ def test_a_failed_sidecar_write_puts_the_basis_back(hub, monkeypatch, before):
         raise OSError("disk full")
 
     monkeypatch.setattr(L, "_write", fail)
-    with pytest.raises(OSError):
+    with pytest.raises(L.LimitError):
         L.set_limit(d, "connection_ramp", value=9.0, source="datasheet", note="new")
     view = study_chain.study_basis(d)
     if before is None:
@@ -632,18 +660,25 @@ def test_a_failed_sidecar_write_puts_the_basis_back(hub, monkeypatch, before):
         assert view["basis"]["criteria"]["poc_ramp"]["note"] == "earlier"
 
 
-def test_the_flow_keeps_the_template_row_while_a_sidecar_ramp_is_unsaved(hub):
-    """R5 (b): a ramp the sidecar saved before the basis held it is not shown as the flow's limit."""
+def test_the_flow_carries_the_legacy_refusal_not_the_template_row(hub):
+    """GK A P2 (R5 (b)/R3): a ramp the sidecar saved before the basis held it is no limit in the
+    flow either: the row has no value, stays to check, and says what the scorecard says."""
     _, d = hub
     _legacy(d)
     row = {
         "item": "connection_ramp",
         "value": 4.0,
         "unit": "MW/min",
-        "source": "assumed",
+        "source": "datasheet",
     }
     out = L.with_user_limits({"ledger": [row]}, d)
-    assert out["ledger"] == [row]
+    assert out["ledger"] == [
+        {**row, "value": None, "source": "assumed", "problem": LEGACY}
+    ]
+    from services import flow_service as F
+
+    msgs = [i["message"] for i in F._assumed_items(out) if LEGACY in i["message"]]
+    assert len(msgs) == 1 and "MW/min (assumed)" not in msgs[0]
 
 
 # ── Mutant kills: the paths the mutation run found untested ──
@@ -730,7 +765,7 @@ def test_a_basis_that_cannot_be_read_refuses_the_save_and_the_reset(hub, monkeyp
     def busy(*_a, **_k):
         raise project_meta.MetadataBusy("busy")
 
-    monkeypatch.setattr(study_chain, "study_basis", busy)
+    monkeypatch.setattr(study_chain, "stored_basis", busy)
     with pytest.raises(L.LimitError) as err:
         L.set_limit(d, "connection_ramp", value=5.0, source="datasheet", note="")
     assert err.value.kind == "ramp_limit_unwritable"
@@ -806,3 +841,127 @@ def test_a_grid_code_ramp_with_no_cite_is_named_by_the_profiles_title_not_its_id
     value, src, assumed = G._ramp_limit(_inp({"value": 5.0, "source": B.CODE}))
     assert (value, src, assumed) == (5.0, G._pq_title(), False)
     assert src != B.PQ_PROFILE
+
+
+# ── GK A P1: a basis ramp of 0 is refused at write, and the read guard still names one ──
+
+
+@pytest.mark.parametrize("value", [0, -1.0])
+def test_a_basis_ramp_at_or_below_zero_is_refused_at_write(client, hub, value):
+    name, d = hub
+    r = client.put(
+        f"/api/projects/{name}/study-chain/basis/criteria/poc_ramp",
+        json={"value": value, "note": "none"},
+    )
+    assert r.status_code == 422, r.text
+    assert "poc_ramp" not in study_chain.study_basis(d)["overridden"]
+    with pytest.raises(B.BasisError, match="must be above 0"):
+        B.override(study_chain.study_basis(d)["basis"], "poc_ramp", 0.0, "none", {})
+
+
+def test_the_read_guard_names_a_ramp_of_zero_as_unreadable():
+    assert G._ramp_limit(_inp({"value": 0.0})) == (
+        None,
+        "The ramp limit could not be read: the study basis's ramp limit is not above 0 MW/min.",
+        False,
+    )
+
+
+def test_a_grid_code_ramp_reads_its_cite():
+    assert G._ramp_limit(
+        _inp({"value": 5.0, "source": B.CODE, "cite": "SAGC (May 2026) §4"})
+    ) == (
+        5.0,
+        "SAGC (May 2026) §4",
+        False,
+    )
+
+
+def test_a_stored_ramp_that_is_neither_the_templates_nor_the_users_reads_the_basis_note():
+    inp = _inp({"value": 5.0, "source": "user_choice", "note": "a study note"})
+    inp.template_marking = lambda item: {"value": 4.0, "source": "assumed"}
+    assert G._ramp_limit(inp) == (5.0, "Study basis: a study note", True)
+
+
+def test_user_limits_takes_the_basis_ramp_only_when_overridden(hub):
+    _, d = hub
+    view = study_chain.study_basis(d)
+    assert "connection_ramp" not in L.user_limits(d, view)
+    study_chain.override_criterion(d, "poc_ramp", 6.5, "offer")
+    view = study_chain.study_basis(d)
+    assert L.user_limits(d, view)["connection_ramp"]["value"] == 6.5
+
+
+# ── GK A P3: the rollback ──
+
+
+def test_a_rollback_with_no_basis_stored_before_leaves_none_stored(hub, monkeypatch):
+    _, d = hub
+    assert study_chain.stored_basis(d) is None
+
+    def fail(*_a, **_k):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(L, "_write", fail)
+    with pytest.raises(L.LimitError) as err:
+        L.set_limit(d, "connection_ramp", value=9.0, source="datasheet", note="new")
+    assert (
+        err.value.kind == "ramp_limit_unwritable"
+        and "nothing was saved" in err.value.message
+    )
+    assert study_chain.stored_basis(d) is None
+    assert study_chain.study_basis(d)["default"] is True
+
+
+def test_a_failed_rollback_is_named_not_a_500(hub, monkeypatch):
+    _, d = hub
+
+    def fail(*_a, **_k):
+        raise OSError("disk full")
+
+    def busy(*_a, **_k):
+        raise study_chain.StudyChainStoreError("busy")
+
+    monkeypatch.setattr(L, "_write", fail)
+    monkeypatch.setattr(study_chain, "restore_basis", busy)
+    with pytest.raises(L.LimitError) as err:
+        L.set_limit(d, "connection_ramp", value=9.0, source="datasheet", note="new")
+    assert err.value.kind == "ramp_limit_unwritable"
+    assert "could not be put back" in err.value.message
+
+
+def test_a_rollback_never_clobbers_an_edit_made_since(hub):
+    _, d = hub
+    wrote = study_chain.override_criterion(d, "poc_ramp", 9.0, "this save")["criteria"][
+        "poc_ramp"
+    ]
+    study_chain.override_criterion(d, "poc_ramp", 11.0, "an expert edit since")
+    assert study_chain.restore_basis(d, None, "poc_ramp", wrote) is False
+    assert study_chain.study_basis(d)["basis"]["criteria"]["poc_ramp"]["value"] == 11.0
+    wrote = study_chain.study_basis(d)["basis"]["criteria"]["poc_ramp"]
+    assert study_chain.restore_basis(d, None, "poc_ramp", wrote) is True
+    assert study_chain.stored_basis(d) is None
+
+
+# ── GK A P4: the chat's grid-readiness notes say why the ramp is not checked ──
+
+
+def test_the_chat_notes_name_an_unreadable_ramp(tmp_path):
+    from harness import grid_readiness_calculations as R
+
+    d, n = _project(tmp_path, "eh_datacenter")
+    _set_row(d, unit="MW/s")
+    row = _row(d, n)
+    raw = {
+        "version": 1,
+        "profile": R.PROFILE,
+        "entity_id": "network",
+        "index": ["saved scorecard"],
+        "grid_code": {"id": "x", "title": "EU RfG"},
+        "rows": [row],
+        "unsaved_edits": False,
+    }
+    text = "\n".join(R.notes(raw, str))
+    assert row["source"].startswith("The ramp limit could not be read: ")
+    assert f"is not checked. {row['source']}" in text
+    assert "an input is missing" not in text

@@ -1353,6 +1353,9 @@ def _assumed_items(template: dict, cfg: dict | None = None) -> list[dict]:
         # item, humanised (checklist §6.9: no raw ids in the UI).
         label = str(row.get("label") or plain_label or _humanise(item))
         message = f"{label}: {shown} (assumed): confirm it or set your own."
+        if row.get("problem"):
+            # A limit that cannot be read (DC 40c R5 (b)): the scorecard's words, no value to confirm.
+            message = f"{label}: {row['problem']}"
         section = row.get("section")
         card = row.get("card") if row.get("card") in S.CARD_BY_ID else None
         if section in F.INPUT_SECTIONS:

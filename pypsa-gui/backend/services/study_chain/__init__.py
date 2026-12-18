@@ -831,6 +831,37 @@ def reset_criterion(project_dir, cid: str) -> dict:
         return same.basis
 
 
+def stored_basis(project_dir) -> Any:
+    """The basis as stored, or None when none is stored (a read: the template default is not filled in)."""
+    stored, problem = project_meta.read_key_checked(project_dir, META_KEY)
+    if problem is not None:
+        raise StudyChainStoreError(problem)
+    return (stored or {}).get(BASIS_KEY) if isinstance(stored, dict) else None
+
+
+def restore_basis(project_dir, before: Any, cid: str, wrote: Mapping) -> bool:
+    """Undo a write of criterion ``cid``: put the stored basis back to ``before``
+    (None: nothing stored), under the metadata lock, only while ``cid`` still
+    holds ``wrote``, so a write made since is never clobbered. Whether it did."""
+
+    def write(stored: Any) -> dict:
+        current = (stored or {}).get(BASIS_KEY) if isinstance(stored, dict) else None
+        if ((current or {}).get("criteria") or {}).get(cid) != wrote:
+            raise _Unchanged(current)
+        out = dict(stored)
+        if before is None:
+            out.pop(BASIS_KEY, None)
+        else:
+            out[BASIS_KEY] = before
+        return out
+
+    try:
+        project_meta.update_key(project_dir, META_KEY, write)
+    except _Unchanged:
+        return False
+    return True
+
+
 def set_boundary(project_dir, boundary: Mapping, note: str) -> dict:
     """Replace the system boundary on the current basis (the template default
     when none is stored, the settings' criteria read live), validated, in one

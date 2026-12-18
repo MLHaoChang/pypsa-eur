@@ -158,19 +158,43 @@ def _basis_failures():
     return study_chain.StudyChainStoreError, study_chain.basis.BasisError, project_meta.MetadataBusy
 
 
-def _write_ramp(project_dir: pathlib.Path, value: float, note: str) -> None:
-    """Set the basis's ``poc_ramp`` to ``value``; refused by name, nothing written, when the basis cannot take it."""
+def _write_ramp(project_dir: pathlib.Path, value: float, note: str) -> tuple:
+    """Set the basis's ``poc_ramp`` to ``value``; refused by name, nothing written, when the basis cannot take it.
+    Returns ``(before, wrote)``: the basis as stored before (None: none was) and the criterion written."""
     from services import study_chain
+    cid = IN_BASIS["connection_ramp"]
     try:
-        study_chain.override_criterion(project_dir, IN_BASIS["connection_ramp"], value, note or RAMP_NOTE)
+        before = study_chain.stored_basis(project_dir)
+        basis = study_chain.override_criterion(project_dir, cid, value, note or RAMP_NOTE)
     except _basis_failures() as exc:
         raise _basis_error("saved to", exc) from exc
+    return before, basis["criteria"][cid]
+
+
+def _undo_ramp(project_dir: pathlib.Path, before, wrote) -> LimitError:
+    """Put the basis back as it was before a ramp save whose sidecar write failed: nothing stored when
+    none was, and never over a write made since (``study_chain.restore_basis``). Returns the refusal
+    to raise, which names a failed undo too."""
+    from services import project_meta, study_chain
+    try:
+        study_chain.restore_basis(project_dir, before, IN_BASIS["connection_ramp"], wrote)
+    except (*_basis_failures(), project_meta.ProjectMetaError, OSError):
+        return LimitError(
+            "ramp_limit_unwritable",
+            "the ramp limit was saved to the study basis but its source could not be recorded, and the "
+            "basis could not be put back; save the ramp limit again in Connection",
+        )
+    return LimitError("ramp_limit_unwritable",
+                      "the ramp limit's source could not be recorded, so nothing was saved; try again")
 
 
 def set_limit(project_dir, item: str, *, value=None, source=None, note="",
               set_by: str | None = None) -> dict:
     """Validate, then set ``item``; returns the stored entry. The ramp's value
-    goes to the study basis first; the sidecar then keeps its source and note."""
+    goes to the study basis first; the sidecar then keeps its source and note.
+    When that sidecar write fails the basis is put back (``_undo_ramp``). A
+    crash between the two writes leaves the basis's value with no sidecar
+    source, which reads as the user's value marked assumed (a known gap)."""
     project_dir = pathlib.Path(project_dir)
     value, source, note = validate(item, value, source, note)
     entry = {"value": value, "source": source, "note": note, "set_by": set_by,
@@ -178,32 +202,15 @@ def set_limit(project_dir, item: str, *, value=None, source=None, note="",
              "default": _template_default(project_dir, item)}
     with _lock(project_dir):
         state = load_limits(project_dir)
-        undo = _ramp_undo(project_dir) if item in IN_BASIS else None
-        if item in IN_BASIS:
-            _write_ramp(project_dir, value, note)
+        undo = _write_ramp(project_dir, value, note) if item in IN_BASIS else None
         state[item] = {**entry, "value": None} if item in IN_BASIS else entry
         try:
             _write(project_dir, state)
-        except OSError:
-            # No torn write: the basis goes back to what it held before this save.
-            if undo is not None:
-                undo()
-            raise
+        except OSError as exc:
+            if undo is None:
+                raise
+            raise _undo_ramp(project_dir, *undo) from exc
     return entry
-
-
-def _ramp_undo(project_dir: pathlib.Path):
-    """A callable that puts the basis's ``poc_ramp`` back as it is now (its override, or none)."""
-    from services import study_chain
-    cid = IN_BASIS["connection_ramp"]
-    try:
-        view = study_chain.study_basis(project_dir)
-    except _basis_failures() as exc:
-        raise _basis_error("saved to", exc) from exc
-    if view.get("basis") is not None and cid in (view.get("overridden") or ()):
-        crit = view["basis"]["criteria"][cid]
-        return lambda: study_chain.override_criterion(project_dir, cid, crit["value"], crit.get("note") or RAMP_NOTE)
-    return lambda: study_chain.reset_criterion(project_dir, cid)
 
 
 def clear_limit(project_dir, item: str) -> bool:
@@ -227,21 +234,19 @@ def clear_limit(project_dir, item: str) -> bool:
     return was
 
 
-def legacy_ramp(project_dir) -> float | None:
-    """The ramp value a sidecar saved before the study basis held it
-    (DC40C-RAMP (a)), or None. A read: nothing is written."""
-    entry = load_limits(project_dir).get("connection_ramp")
+def _legacy(raw: dict) -> float | None:
+    entry = raw.get("connection_ramp")
     return float(entry["value"]) if entry is not None and entry.get("value") is not None else None
 
 
-def user_limits(project_dir, view: dict) -> dict:
-    """``load_limits`` with the ramp as the study basis ``view``
-    (``study_chain.study_basis``) holds it: the user's ramp when the basis
-    overrides ``poc_ramp`` (its value from the basis, its source and note from
-    the sidecar, else ``assumed`` and the basis's note), else none. A ramp the
-    sidecar saved before the basis held it (``legacy_ramp``) stays the user's
-    entry as saved, so the field shows it until it is saved again."""
-    limits = load_limits(project_dir)
+def legacy_ramp(project_dir) -> float | None:
+    """The ramp value a sidecar saved before the study basis held it
+    (DC40C-RAMP (a)), or None. A read: nothing is written."""
+    return _legacy(load_limits(project_dir))
+
+
+def _overlay(raw: dict, view: dict) -> dict:
+    limits = dict(raw)
     kept = limits.pop("connection_ramp", None)
     if kept is not None and kept.get("value") is not None:
         limits["connection_ramp"] = kept
@@ -258,36 +263,59 @@ def user_limits(project_dir, view: dict) -> dict:
     return limits
 
 
+def user_limits(project_dir, view: dict) -> dict:
+    """``load_limits`` with the ramp as the study basis ``view``
+    (``study_chain.study_basis``) holds it: the user's ramp when the basis
+    overrides ``poc_ramp`` (its value from the basis, its source and note from
+    the sidecar, else ``assumed`` and the basis's note), else none. A ramp the
+    sidecar saved before the basis held it (``legacy_ramp``) stays the user's
+    entry as saved, so the field shows it until it is saved again."""
+    return _overlay(load_limits(project_dir), view)
+
+
+def read_limits(project_dir) -> tuple[dict, dict, float | None]:
+    """``(limits, view, legacy)`` from one read of the sidecar: ``user_limits``
+    over the project's study basis ``view`` and ``legacy_ramp``. A read: nothing is written."""
+    from services import study_chain
+    view = study_chain.study_basis(project_dir)
+    raw = load_limits(project_dir)
+    return _overlay(raw, view), view, _legacy(raw)
+
+
 def current_limits(project_dir) -> tuple[dict, dict]:
     """``(limits, view)``: the user's limits as every reader takes them,
     ``user_limits`` over the project's study basis ``view``
     (``study_chain.study_basis``). A read: nothing is written."""
-    from services import study_chain
-    view = study_chain.study_basis(project_dir)
-    return user_limits(project_dir, view), view
+    limits, view, _ = read_limits(project_dir)
+    return limits, view
 
 
 def with_user_limits(template: dict | None, project_dir) -> dict | None:
     """The template as the flow reads it: each ledger row the user has set
     takes the user's source (and value), so a confirmed limit leaves the
-    to-check items and an assumed one shows the user's value. Carries the
-    sidecar's hash, so the flow's readiness key moves with it. The template
-    file itself is not touched."""
+    to-check items and an assumed one shows the user's value. A ramp the
+    sidecar saved before the basis held it is no limit (R5 (b)): its row has
+    no value, stays to check, and carries the scorecard's ``problem`` text.
+    Carries the sidecar's hash, so the flow's readiness key moves with it.
+    The template file itself is not touched."""
     if template is None:
         return None
-    limits, _ = current_limits(project_dir)
-    # A ramp the sidecar saved before the basis held it is not the limit (R5 (b)): the
-    # scorecard names it, and the flow keeps the template's row until it is saved again.
-    if legacy_ramp(project_dir) is not None:
-        limits.pop("connection_ramp", None)
+    limits, _, legacy = read_limits(project_dir)
     if not limits:
         return template
+    problem = None
+    if legacy is not None:
+        from services.adequacy.grid_readiness import RAMP_LEGACY, RAMP_UNREADABLE
+        problem = RAMP_UNREADABLE.format(RAMP_LEGACY.format(legacy))
+        limits.pop("connection_ramp")
     ledger = []
     for row in template.get("ledger") or []:
         user = limits.get(row.get("item")) if isinstance(row, dict) else None
         if user is not None:
             row = {**row, "source": user["source"],
                    **({"value": user["value"]} if user.get("value") is not None else {})}
+        elif problem is not None and isinstance(row, dict) and row.get("item") == "connection_ramp":
+            row = {**row, "value": None, "source": "assumed", "problem": problem}
         ledger.append(row)
     # The ramp's value lives in the study basis, so the readiness key moves with it as well as with the sidecar.
     ramp = (limits.get("connection_ramp") or {}).get("value")

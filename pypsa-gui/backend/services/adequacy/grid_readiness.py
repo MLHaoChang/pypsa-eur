@@ -247,10 +247,9 @@ class _Inputs:
         self.meta = meta if isinstance(meta, dict) else {}
         self.ledger = {r["item"]: r for r in self.meta.get("ledger") or []
                        if isinstance(r, dict) and isinstance(r.get("item"), str)}
-        from services.adequacy.grid_limits import current_limits, legacy_ramp
+        from services.adequacy.grid_limits import read_limits
         # DC40C-RAMP (a): the ramp limit is the study basis's poc_ramp; ``ramp_problem`` names why it cannot be read.
-        self.user_limits, self.basis_view = current_limits(self.dir)
-        legacy = legacy_ramp(self.dir)
+        self.user_limits, self.basis_view, legacy = read_limits(self.dir)
         self.ramp_problem = (self.basis_view["problem"] if self.basis_view["basis"] is None
                              else RAMP_LEGACY.format(legacy) if legacy is not None else None)
         dc = self.meta.get("dc_load") if isinstance(self.meta.get("dc_load"), dict) else {}

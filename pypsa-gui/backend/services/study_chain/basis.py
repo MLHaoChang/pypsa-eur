@@ -59,6 +59,8 @@ CRITERIA: dict[str, dict[str, Any]] = {
         "unit": "MW/min",
         "rules": (AT_MOST,),
         "min": 0.0,
+        # A ramp limit of 0 MW/min is no limit to judge against: refused at write, as a template row (DC 40c R1).
+        "min_exclusive": True,
         "max": math.inf,
     },
     "thd": {
@@ -230,6 +232,8 @@ def _check_value(cid: str, spec: dict, rule: str, value: Any) -> Any:
     )
     _need(_finite(value), f"criterion {cid}: the value must be a finite number")
     _need(lo <= value <= hi, f"criterion {cid}: the value is outside {lo:g} to {hi:g}")
+    if spec.get("min_exclusive"):
+        _need(value > lo, f"criterion {cid}: the value must be above {lo:g}")
     return value
 
 
