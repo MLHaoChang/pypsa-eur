@@ -202,6 +202,24 @@ def test_a_limit_beside_a_finding_is_not_its_value(fresh, harness):
     assert approved["verdict"] == "passed" and checked_ids(approved) == {"true-limit"}
 
 
+def test_a_per_bus_value_never_certifies_the_total(fresh, harness):
+    """GK B A1: the total and bus B3's lost load are both 12 MWh; a sentence
+    about the system total that cites B3's fact is withheld."""
+    shown = harness.client.get("/api/results/plausibility").json()
+    total, per_bus = shown["findings"][0]["facts"][:2]
+    assert "bus" not in total and per_bus["bus"] == "B3"
+    assert total["value"] == per_bus["value"] == 12.0
+    as_total = block(
+        "total", "lost_load", LOST_SOURCE, 12.0, "MWh", "/findings/0/facts/1/value"
+    )
+    approved = approval(run(harness, [as_total]))
+    assert approved["verdict"] == "limited" and not checked_ids(approved)
+    # Positive control on the same path: B3's value, named for B3, checks.
+    as_bus = block("bus", "B3", LOST_SOURCE, 12.0, "MWh", "/findings/0/facts/1/value")
+    approved = approval(run(harness, [as_bus]))
+    assert approved["verdict"] == "passed" and checked_ids(approved) == {"bus"}
+
+
 def test_an_extra_number_is_withheld(fresh, harness):
     extra = block(
         "extra", "lost_load", "lost_load", 31337, "MWh", "/findings/0/facts/9/value"
@@ -428,6 +446,17 @@ def test_uncheckable_values_and_units_are_skipped_not_coerced():
                     {"source": "", "value": 5.0, "unit": "MW"},
                     {"source": "x" * 65, "value": 5.0, "unit": "MW"},
                     {"source": "p", "value": 5.0, "unit": "MW", "component": "S1"},
+                    {"source": "p", "value": 6.0, "unit": "MW", "bus": "B1"},
+                    {"source": "p", "value": 7.0, "unit": "MW", "carrier": "wind"},
+                    {"source": "p", "value": 8.0, "unit": "MW", "period": "2030"},
+                    {
+                        "source": "p",
+                        "value": 9.0,
+                        "unit": "MW",
+                        "bus": "B1",
+                        "load": "L",
+                    },
+                    {"source": "p", "value": 9.0, "unit": "MW", "bus": 3},
                 ],
             }
         ],
@@ -436,12 +465,18 @@ def test_uncheckable_values_and_units_are_skipped_not_coerced():
     assert gap is None
     assert facts == [
         {
-            "path": "/findings/0/facts/10/value",
-            "entity_id": "S1",
+            "path": f"/findings/0/facts/{j}/value",
+            "entity_id": entity,
             "metric": "p",
-            "value": 5.0,
+            "value": value,
             "unit": "MW",
         }
+        for j, entity, value in (
+            (10, "S1", 5.0),
+            (11, "B1", 6.0),
+            (12, "wind", 7.0),
+            (13, "storage_simultaneous @ 2030", 8.0),
+        )
     ]
 
 
@@ -569,4 +604,35 @@ def test_capture_needs_the_pre_handler_digest_and_a_dict_result(fresh, published
     assert (
         records.capture_plausibility(owner, READ, {**shown, "status": "x"}, before)
         is None
+    )
+
+
+def test_the_digest_reads_the_run_the_handler_reads():
+    """GK B A2: the digest (records.plausibility_source) reads the context,
+    freshness and solver state the plausibility handler reads. When LC-20c
+    moves the handler to `_results_run()`, this fails until
+    plausibility_source moves with it."""
+    import ast
+    import inspect
+
+    from routers import results
+
+    def calls(fn):
+        tree = ast.parse(inspect.getsource(fn).lstrip())
+        return {
+            node.func.attr if isinstance(node.func, ast.Attribute) else node.func.id
+            for node in ast.walk(tree)
+            if isinstance(node, ast.Call)
+            and isinstance(node.func, (ast.Attribute, ast.Name))
+        }
+
+    shared = {"_scoped", "solve_freshness", "_state_snapshot"}
+    handler = calls(results.get_plausibility)
+    digest = calls(records.plausibility_source)
+    assert shared <= handler and shared <= digest, (
+        "get_plausibility and records.plausibility_source no longer read the same "
+        "run: move plausibility_source with the handler (LC-20c)."
+    )
+    assert "_results_run" not in handler or "_results_run" in digest, (
+        "get_plausibility reads _results_run(); records.plausibility_source must too."
     )

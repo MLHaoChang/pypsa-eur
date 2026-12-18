@@ -1935,13 +1935,34 @@ def plausibility_raw(result):
     return {"findings": findings, "coverage": coverage}
 
 
+PLAUSIBILITY_ENTITY_KEYS = ("component", "bus", "load", "carrier")
+
+
+def _plausibility_entity(item, rule):
+    """Where a finding's fact applies, or None when its key is unreadable."""
+    keys = [k for k in PLAUSIBILITY_ENTITY_KEYS if item.get(k) is not None]
+    if len(keys) > 1:
+        return None
+    where = item[keys[0]] if keys else rule
+    period = item.get("period")
+    if not isinstance(where, str) or not where:
+        return None
+    if period is not None:
+        if not isinstance(period, str) or not period:
+            return None
+        where = f"{where} @ {period}"
+    return where if len(where) <= 128 else None
+
+
 def plausibility_facts(raw):
     """(facts, gap): one fact per finite number with a unit in a flagged
     finding's facts, at /findings/i/facts/j/value. The metric is the fact's own
     `source` label (the quantity it is: a flow, a rating, a limit, a cap), so a
     limit beside a finding's value never certifies as that value; a fact whose
     label is missing or longer than 64 characters stays unchecked. The entity
-    is its component where the fact names one, else the finding's rule.
+    is where the fact applies: its own component, bus, load or carrier key, else
+    the finding's rule (a system total), with " @ <period>" for a period's
+    value, so a per-bus value never certifies a sentence about the total.
     Thresholds, severities, verdicts and coverage are never facts. Over the
     bounds gives no facts at all, never a subset."""
     facts = []
@@ -1962,8 +1983,9 @@ def plausibility_facts(raw):
                 and 1 <= len(metric) <= 64
             ):
                 continue
-            component = item.get("component")
-            entity = component if isinstance(component, str) and component else rule
+            entity = _plausibility_entity(item, rule)
+            if entity is None:
+                continue
             facts.append(
                 _fact(entity, metric, value, unit, "findings", i, "facts", j, "value")
             )
