@@ -174,16 +174,45 @@ def test_overlapping_series_refuse():
     assert refused(doc(a, b))
 
 
-def test_mixed_resolutions_in_one_document_refuse_and_nothing_is_resampled():
+def test_hourly_then_quarter_hourly_holds_the_hourly_price_per_quarter():
     s = utc(2024, 1, 10, 23)
-    hourly = period(s, s + timedelta(hours=2), "PT60M", [(1, 1), (2, 2)])
+    hourly = period(s, s + timedelta(hours=2), "PT60M", [(1, "10.5"), (2, "-3")])
     quarter = period(
         s + timedelta(hours=2),
         s + timedelta(hours=3),
         "PT15M",
-        [(1, 1), (2, 2), (3, 3), (4, 4)],
+        [(1, "1"), (2, "2"), (3, "3"), (4, "4")],
     )
-    assert refused(doc(hourly, quarter))
+    got = native(doc(hourly, quarter))
+    assert got.resolution == "PT15M" and got.held is True
+    # literal table: each hourly price copied to its 4 quarter-hours, nothing averaged
+    assert list(got.series.values) == [10.5] * 4 + [-3.0] * 4 + [1.0, 2.0, 3.0, 4.0]
+    assert [t.to_pydatetime() for t in got.series.index] == [
+        s + timedelta(minutes=15 * i) for i in range(12)
+    ]
+    assert got.segments == [
+        {"from": "2024-01-10T23:00Z", "to": "2024-01-11T01:00Z", "resolution": "PT1H"},
+        {"from": "2024-01-11T01:00Z", "to": "2024-01-11T02:00Z", "resolution": "PT15M"},
+    ]
+
+
+def test_quarter_then_hourly_and_cross_resolution_overlap_refuse():
+    s = utc(2024, 1, 10, 23)
+    quarter = period(
+        s, s + timedelta(hours=1), "PT15M", [(1, 1), (2, 2), (3, 3), (4, 4)]
+    )
+    hourly_after = period(
+        s + timedelta(hours=1), s + timedelta(hours=2), "PT60M", [(1, 9)]
+    )
+    assert refused(doc(quarter, hourly_after)).message == (
+        "ENTSO-E sent a coarser price period after a finer one."
+    )
+    hourly_over = period(
+        s - timedelta(hours=1), s + timedelta(hours=1), "PT60M", [(1, 8), (2, 9)]
+    )
+    assert refused(doc(hourly_over, quarter)).message == (
+        "ENTSO-E sent overlapping price periods."
+    )
 
 
 def test_wrong_zone_wrong_product_and_wrong_currency_refuse():
@@ -645,3 +674,123 @@ def test_route_native_must_be_a_real_boolean():
         R.DayAheadIn(zone="DE-LU", year=2024, native="yes")
     with pytest.raises(ValidationError):
         R.DayAheadIn(zone="DE-LU", year=2024, native=1)
+
+
+# ── D1–D5 (GK B N1 design): the 1 Oct 2025 go-live ─────────────────────────
+
+
+def _go_live_doc():
+    """Local 29-30 Sep 2025 hourly (CEST), local 1 Oct 2025 quarter-hourly."""
+    h0, boundary = utc(2025, 9, 29, 22), utc(2025, 9, 30, 22)
+    hourly = period(h0, boundary, "PT60M", [(p, 100 + p) for p in range(1, 25)])
+    quarter = period(
+        boundary,
+        boundary + timedelta(days=1),
+        "PT15M",
+        [(p, 200 + p) for p in range(1, 97)],
+    )
+    return doc(hourly, quarter)
+
+
+def test_d1_d2_boundary_day_table_and_stated_hold():
+    got = M.parse_a44_native(_go_live_doc(), "DE-LU", 2025, require_complete=False)
+    assert got.resolution == "PT15M" and got.held is True
+    assert got.segments == [
+        {"from": "2025-09-29T22:00Z", "to": "2025-09-30T22:00Z", "resolution": "PT1H"},
+        {"from": "2025-09-30T22:00Z", "to": "2025-10-01T22:00Z", "resolution": "PT15M"},
+    ]
+    assert len(got.series) == 24 * 4 + 96
+    v = got.series
+    # D1: grouping the held part back to hours reproduces the source prices exactly
+    held = v[v.index < pd.Timestamp("2025-09-30T22:00Z")]
+    per_hour = [list(held.values[i * 4 : i * 4 + 4]) for i in range(24)]
+    assert per_hour == [[100.0 + h + 1] * 4 for h in range(24)]
+    # and the quarter-hour part equals the source points
+    assert list(v[v.index >= pd.Timestamp("2025-09-30T22:00Z")].values) == [
+        200.0 + p for p in range(1, 97)
+    ]
+    # D2: the statement names the boundary instant in UTC
+    text = M._hold_text(got)
+    assert text == "PT1H prices held per PT15M interval before 2025-09-30T22:00Z"
+    fields = M.native_semantics("DE-LU", 2025, got, "2026-11-21")
+    assert fields["resolution"] == "PT15M"
+    assert text in fields["revision"]["locator"]
+    assert '"from":"2025-09-29T22:00Z"' in fields["revision"]["locator"]
+    meta = M.native_meta("DE-LU", 2025, got, "2026-11-21")
+    assert text in meta["notes"]
+    assert (
+        "source_segments:PT1H 2025-09-29T22:00Z/2025-09-30T22:00Z, PT15M 2025-09-30T22:00Z/2025-10-01T22:00Z"
+        in meta["notes"]
+    )
+
+
+def test_d3_uniform_years_carry_no_segments_and_no_hold():
+    uniform = M.parse_a44_native(full_year_doc(sine), "DE-LU", 2024)
+    assert uniform.segments is None and uniform.held is False
+    s = utc(2024, 1, 10, 23)
+    h = native(doc(period(s, s + timedelta(hours=2), "PT60M", [(1, 1), (2, 2)])))
+    assert h.resolution == "PT1H" and h.segments is None and not h.held
+    assert list(h.series.values) == [1.0, 2.0]  # nothing held, nothing added
+    meta = M.native_meta("DE-LU", 2024, h, "2026-11-21")
+    assert not any(n.startswith(("source_segments", "PT")) for n in meta["notes"])
+    assert (
+        "source segments"
+        not in M.native_semantics("DE-LU", 2024, h, "x")["revision"]["locator"]
+    )
+
+
+def test_a_period_outside_the_year_does_not_make_the_year_mixed():
+    s = utc(2023, 12, 31, 22)  # a PT60M day before 2024, then PT60M inside
+    got = native(
+        doc(period(s, s + timedelta(hours=4), "PT60M", [(p, p) for p in range(1, 5)]))
+    )
+    assert got.segments is None and got.resolution == "PT1H"
+    q = utc(2023, 12, 31, 23)  # quarter-hours before the year start, hourly after
+    d = doc(
+        period(q, q + timedelta(hours=1), "PT15M", [(p, p) for p in range(1, 5)]),
+        period(
+            q + timedelta(hours=1), q + timedelta(hours=3), "PT60M", [(1, 7), (2, 8)]
+        ),
+    )
+    with pytest.raises(M.MarketPriceError):
+        native(d)  # still a coarser period after a finer one: refused whole
+
+
+def test_d5_held_hourly_cost_equals_hourly_price_times_hourly_energy():
+    got = M.parse_a44_native(_go_live_doc(), "DE-LU", 2025, require_complete=False)
+    energy_h = Decimal("2")  # 2 MWh in every hour = 0.5 MWh per quarter
+    hourly = sum(Decimal(100 + p) * energy_h for p in range(1, 25))
+    held = got.series[got.series.index < pd.Timestamp("2025-09-30T22:00Z")]
+    quarter = sum(Decimal(str(v)) * Decimal("0.5") for v in held.values)
+    assert quarter == hourly
+
+
+def test_a_mixed_year_lands_as_one_pt15m_series_with_the_stated_hold(
+    db, seeded_identity, tmp_path
+):
+    from services.library import series_semantics as SS
+
+    org = seeded_identity["org_id"]
+    boundary = utc(2025, 9, 30, 22)
+    n_hours = int((boundary - utc(2025, 1, 1)) / timedelta(hours=1))
+    n_quarters = int((utc(2026, 1, 1) - boundary) / timedelta(minutes=15))
+    xml = doc(
+        period(
+            utc(2025, 1, 1),
+            boundary,
+            "PT60M",
+            [(p, 50 + p % 7) for p in range(1, n_hours + 1)],
+        ),
+        period(
+            boundary,
+            utc(2026, 1, 1),
+            "PT15M",
+            [(p, 300 + p % 5) for p in range(1, n_quarters + 1)],
+        ),
+    )
+    d = M.parse_a44_native(xml, "DE-LU", 2025)
+    assert len(d.series) == 8760 * 4 and d.series.index.is_unique
+    ref = M.store_native(db, org, "DE-LU", 2025, d, "2026-11-21", root=tmp_path)
+    m = SS.resolve(db, org, ref, root=tmp_path)
+    assert m.resolution == "PT15M"
+    assert "PT1H prices held per PT15M interval before" in m.revision.locator

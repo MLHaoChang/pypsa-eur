@@ -634,6 +634,10 @@ class NativeDay:
     resolution: str  # ISO-8601, e.g. PT15M
     notes: list[str]
     revision: dict  # mrid, revision_number, created, sha256 (None when absent)
+    # Only when the year mixes resolutions (SDAC 15-min go-live, 1 Oct 2025): the
+    # source segments, and that the coarser prices were HELD per sub-interval.
+    segments: list[dict] | None = None
+    held: bool = False
 
 
 def _iso(minutes: int) -> str:
@@ -650,8 +654,8 @@ def parse_a44_native(
     resolutions. `require_complete`: the whole of `year` must be covered."""
     root = _a44_root(xml, zone, year)
     eic = BIDDING_ZONES[zone].eic
-    points: dict[pd.Timestamp, float] = {}
-    step: int | None = None
+    # (start, end, minutes, prices) of every Period, as published
+    periods: list[tuple[pd.Timestamp, pd.Timestamp, int, list[float]]] = []
     for series in (c for c in root if _local(c.tag) == "TimeSeries"):
         if _text(series, "currency_Unit.name") != "EUR":
             raise _bad("ENTSO-E sent prices in a currency other than EUR.")
@@ -673,9 +677,6 @@ def parse_a44_native(
                 raise _bad(
                     "ENTSO-E sent prices at a resolution this app does not read."
                 )
-            if step is not None and minutes != step:
-                raise _bad("ENTSO-E sent prices at more than one resolution.")
-            step = minutes
             span = end - start
             count = int(span / pd.Timedelta(minutes=minutes))
             if count <= 0 or span != pd.Timedelta(minutes=minutes * count):
@@ -697,20 +698,39 @@ def parse_a44_native(
             if 1 not in given:
                 raise _bad("ENTSO-E sent a period without its first price.")
             last = given[1]
+            prices: list[float] = []
             for pos in range(1, count + 1):
                 last = given.get(pos, last)  # A03: a skipped position repeats
-                t = start + pd.Timedelta(minutes=minutes * (pos - 1))
-                if t in points:
-                    raise _bad("ENTSO-E sent overlapping price periods.")
-                points[t] = last
-    if not points or step is None:
+                prices.append(last)
+            periods.append((start, end, minutes, prices))
+    if not periods:
         raise MarketPriceError(
             "no_data", f"ENTSO-E has no day-ahead prices for {zone} in {year}."
         )
+    periods.sort(key=lambda p: p[0])
+    for prev, cur in zip(periods, periods[1:]):
+        if cur[0] < prev[1]:
+            raise _bad("ENTSO-E sent overlapping price periods.")
+        if cur[2] > prev[2]:
+            raise _bad("ENTSO-E sent a coarser price period after a finer one.")
     lo, hi = (
         pd.Timestamp(f"{year}-01-01", tz="UTC"),
         pd.Timestamp(f"{year + 1}-01-01", tz="UTC"),
     )
+    periods = [p for p in periods if p[1] > lo and p[0] < hi]  # this year only
+    if not periods:
+        raise MarketPriceError(
+            "no_data", f"ENTSO-E has no day-ahead prices for {zone} in {year}."
+        )
+    # The finest published step; a coarser period's price is HELD for each of
+    # its sub-intervals (an hourly price is the price of every quarter hour in
+    # that hour): copied, never averaged or interpolated.
+    step = min(p[2] for p in periods)
+    points: dict[pd.Timestamp, float] = {}
+    for start, _end, minutes, prices in periods:
+        for i, price in enumerate(prices):
+            for k in range(minutes // step):
+                points[start + pd.Timedelta(minutes=minutes * i + step * k)] = price
     s = pd.Series(points).sort_index()
     s = s[(s.index >= lo) & (s.index < hi)].rename(None)
     if require_complete:
@@ -731,7 +751,29 @@ def parse_a44_native(
         "created": fact("createdDateTime"),
         "sha256": hashlib.sha256(xml).hexdigest(),
     }
-    return NativeDay(s, _iso(step), [], revision)
+    segments = None
+    held = False
+    if len({p[2] for p in periods}) > 1:
+        segments, held = _segments(periods, lo, hi), True
+    return NativeDay(s, _iso(step), [], revision, segments, held)
+
+
+def _stamp(t: pd.Timestamp) -> str:
+    return t.strftime("%Y-%m-%dT%H:%MZ")
+
+
+def _segments(periods, lo: pd.Timestamp, hi: pd.Timestamp) -> list[dict]:
+    """The source resolution segments `[{from, to, resolution}]` (UTC), adjacent
+    periods of one resolution merged."""
+    out: list[dict] = []
+    for start, end, minutes, _ in periods:
+        start, end = max(start, lo), min(end, hi)
+        res = _iso(minutes)
+        if out and out[-1]["resolution"] == res and out[-1]["to"] == _stamp(start):
+            out[-1]["to"] = _stamp(end)
+        else:
+            out.append({"from": _stamp(start), "to": _stamp(end), "resolution": res})
+    return out
 
 
 def _native_cache_file(zone: str, year: int) -> Path:
@@ -761,7 +803,17 @@ def _read_native_cache(zone: str, year: int) -> tuple[NativeDay, str] | None:
             k: d["revision"].get(k)
             for k in ("mrid", "revision_number", "created", "sha256")
         }
-        return NativeDay(pd.Series(values, index=idx), res, [], rev), fetched
+        segs = d.get("segments")
+        if segs is not None and not (
+            isinstance(segs, list)
+            and all(
+                isinstance(g, dict) and {"from", "to", "resolution"} <= set(g)
+                for g in segs
+            )
+        ):
+            return None
+        day = NativeDay(pd.Series(values, index=idx), res, [], rev, segs, bool(segs))
+        return day, fetched
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return None
 
@@ -799,6 +851,7 @@ def day_ahead_native(
                 "fetched": fetched,
                 "resolution": day.resolution,
                 "revision": day.revision,
+                "segments": day.segments,
                 "values": [float(v) for v in day.series.values],
             }
         ),
@@ -814,7 +867,25 @@ def native_meta(zone: str, year: int, day: NativeDay, fetched: str) -> dict:
     meta = series_meta(zone, year, day.notes, fetched)
     meta["label"] = f"{zone} day-ahead {year} ({day.resolution})"
     meta["notes"] = [*meta["notes"], f"resolution:{day.resolution}"]
+    if day.segments:
+        meta["notes"] += [
+            "source_segments:"
+            + ", ".join(
+                f"{g['resolution']} {g['from']}/{g['to']}" for g in day.segments
+            ),
+            _hold_text(day),
+        ]
     return meta
+
+
+def _hold_text(day: NativeDay) -> str:
+    """The plain statement of the hold, naming its boundary instant (UTC)."""
+    finest = next(g for g in day.segments if g["resolution"] == day.resolution)
+    coarse = sorted({g["resolution"] for g in day.segments} - {day.resolution})
+    return (
+        f"{'/'.join(coarse)} prices held per {day.resolution} interval before "
+        f"{finest['from']}"
+    )
 
 
 def native_semantics(zone: str, year: int, day: NativeDay, fetched: str) -> dict:
@@ -833,6 +904,14 @@ def native_semantics(zone: str, year: int, day: NativeDay, fetched: str) -> dict
         )
         if p
     )
+    locator = "A44 Publication_MarketDocument, Period/Point price.amount"
+    if day.segments:
+        locator += (
+            "; source segments "
+            + json.dumps(day.segments, separators=(",", ":"))
+            + "; "
+            + _hold_text(day)
+        )
     return {
         "unit": "EUR/MWh",
         "currency": "EUR",
@@ -846,7 +925,7 @@ def native_semantics(zone: str, year: int, day: NativeDay, fetched: str) -> dict
             "source_id": "ENTSOE-DA",
             "edition": edition,
             "resource_sha256": r["sha256"],
-            "locator": "A44 Publication_MarketDocument, Period/Point price.amount",
+            "locator": locator,
         },
     }
 
