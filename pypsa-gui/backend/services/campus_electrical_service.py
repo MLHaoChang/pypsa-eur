@@ -763,6 +763,31 @@ def _harmonic_filter_results(run: Path) -> dict | None:
             "envelope": kept(cs.HARMONIC_FILTER_ENVELOPE_CSV)}
 
 
+#: A chosen filter set the hand-off bundles do not carry yet (RAW fixed shunt, DGS ElmFilt, PSCAD): every
+#: export of such a run says so, until each format writes it.
+FILTER_NOT_EXPORTED = "harmonic filter (chosen set, {n} branches, {q:g} Mvar) not exported in this format"
+FILTER_NOTE_FILE = "HARMONIC_FILTER_NOT_EXPORTED.txt"
+FILTER_NOTE_BASIS = ("The chosen set is the DC Grid study's screening filter design (single-tuned or C-type "
+                     "branches; IEEE 519 current distortion, IEEE 18 capacitor duty) and is listed in the "
+                     "equipment schedule. Add it to the model by hand before a harmonic or EMT study.")
+
+
+def harmonic_filter_export_note(run: Path) -> str | None:
+    """``FILTER_NOT_EXPORTED`` for a run whose filter design chose a set (its branches and total fundamental
+    Mvar), else None."""
+    meta = run / HARMONIC_FILTER_META
+    try:
+        if (run / HARMONIC_FILTER_ERROR).is_file() or json.loads(meta.read_text()).get("state") != "chosen":
+            return None
+        rows = pd.read_csv(run / cs.HARMONIC_FILTER_CSV)
+        branches = pd.read_csv(run / cs.HARMONIC_FILTER_BRANCHES_CSV)
+    except FileNotFoundError:
+        return None
+    chosen = rows.loc[rows["verdict"] == "chosen", "candidate"].iloc[0]
+    mine = branches[branches["candidate"] == chosen]
+    return FILTER_NOT_EXPORTED.format(n=len(mine), q=round(float(mine["q_mvar"].sum()), 3))
+
+
 _FILTER_BASIS_CACHE: dict = {}
 
 
@@ -3149,7 +3174,9 @@ def _bundles(project, subdir: str, status_name: str, unreadable: str | None = No
                         "size": sum(f.stat().st_size for f, _ in files)})
     run_at = datetime.fromtimestamp(manifest.stat().st_mtime, tz=timezone.utc).isoformat()
     return {"has_run": True, "stale": _stale(project, d), "run_at": run_at, "bundles": bundles,
-            "skipped": status.get("skipped"), "error": status.get("error"), **{k: status.get(k) for k in extra}}
+            "skipped": status.get("skipped"), "error": status.get("error"), **{k: status.get(k) for k in extra},
+            # A chosen filter set no bundle carries yet: the key only when there is a note.
+            **({"filter_note": note} if (note := harmonic_filter_export_note(run_dir)) else {})}
 
 
 def psse_bundle_zip(project, name: str) -> tuple:
@@ -3168,6 +3195,8 @@ def _bundle_zip(listing: dict, root: Path, name: str, what: str) -> tuple:
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
         for f, rel in _bundle_files(bundle, root):
             zf.write(f, arcname=f"{bundle.name}/{rel}")
+        if listing.get("filter_note"):
+            zf.writestr(f"{bundle.name}/{FILTER_NOTE_FILE}", f"{listing['filter_note']}.\n\n{FILTER_NOTE_BASIS}\n")
     return buf.getvalue(), listing["stale"]
 
 

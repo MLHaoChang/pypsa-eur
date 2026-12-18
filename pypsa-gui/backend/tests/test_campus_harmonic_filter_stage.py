@@ -184,3 +184,64 @@ def test_the_filter_never_enters_the_network_input_fingerprint():
 
     src = inspect.getsource(workflow_tools._network_input_fingerprint)
     assert "harmonic_filter" not in src and "HARMONIC_FILTER" not in src
+
+
+# ── W9: a chosen set no bundle carries yet says so in every export ─────────────
+
+def _chosen_run(tmp_path, monkeypatch, design):
+    run = tmp_path / "run"
+    run.mkdir()
+    (run / cs.CAMPUS_MANIFEST).write_text("{}")
+    for name, df in zip(ce.HARMONIC_FILTER_FILES, (design.rows, design.branches, design.scan, design.envelope)):
+        df.to_csv(run / name, index=False)
+    (run / ce.HARMONIC_FILTER_META).write_text(json.dumps({"state": ce.filter_state(design.rows)}))
+    for sub, status in ((cs.PSSE_DIR, ce.PSSE_STATUS_FILE),
+                        (cs.POWERFACTORY_DIR, ce.POWERFACTORY_STATUS_FILE)):
+        (run / sub / "p2030_h9").mkdir(parents=True)
+        (run / sub / "p2030_h9" / "case.txt").write_text("x")
+        (run / status).write_text(json.dumps({"bundles": ["p2030_h9"]}))
+    monkeypatch.setattr(ce, "require_capacity_expansion", lambda p: None)
+    monkeypatch.setattr(ce, "campus_dir", lambda p: tmp_path)
+    monkeypatch.setattr(ce, "_stale", lambda p, d: False)
+    return run
+
+
+def _zip_names(data: bytes) -> dict:
+    import io
+    import zipfile
+
+    with zipfile.ZipFile(io.BytesIO(data)) as zf:
+        return {n: zf.read(n).decode() for n in zf.namelist()}
+
+
+def test_every_export_of_a_run_with_a_chosen_set_notes_the_filter_is_not_exported(tmp_path, monkeypatch):
+    from tests.test_equipment_schedule_harmonic_filter import CHOSEN
+
+    d = hf.design(_site(**CHOSEN))
+    _chosen_run(tmp_path, monkeypatch, d)
+    chosen = d.rows.loc[d.rows["verdict"] == "chosen", "candidate"].iloc[0]
+    mine = d.branches[d.branches["candidate"] == chosen]
+    note = (f"harmonic filter (chosen set, {len(mine)} branches, {round(float(mine['q_mvar'].sum()), 3):g} Mvar) "
+            "not exported in this format")
+    for listing, zipped in ((ce.psse_bundles, ce.psse_bundle_zip),
+                            (ce.powerfactory_bundles, ce.powerfactory_bundle_zip)):
+        assert listing("p")["filter_note"] == note
+        files = _zip_names(zipped("p", "p2030_h9")[0])
+        text = files[f"p2030_h9/{ce.FILTER_NOTE_FILE}"]
+        assert text.startswith(note + ".") and ce.FILTER_NOTE_BASIS in text
+        assert "GK" not in text and "W9" not in text  # exported text cites the engineering basis only
+
+
+@pytest.mark.parametrize("site", [INDICATIVE, dict(spectrum="5: 8, 7: 6")])
+def test_a_run_with_no_chosen_set_exports_no_filter_note(tmp_path, monkeypatch, site):
+    _chosen_run(tmp_path, monkeypatch, hf.design(_site(**site)))
+    for listing, zipped in ((ce.psse_bundles, ce.psse_bundle_zip),
+                            (ce.powerfactory_bundles, ce.powerfactory_bundle_zip)):
+        assert "filter_note" not in listing("p")
+        assert f"p2030_h9/{ce.FILTER_NOTE_FILE}" not in _zip_names(zipped("p", "p2030_h9")[0])
+
+
+def test_a_failed_design_exports_no_filter_note(tmp_path):
+    (tmp_path / ce.HARMONIC_FILTER_ERROR).write_text("{}")
+    assert ce.harmonic_filter_export_note(tmp_path) is None
+    assert ce.harmonic_filter_export_note(tmp_path / "missing") is None
