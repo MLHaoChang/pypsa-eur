@@ -486,13 +486,18 @@ def test_parser_module_imports_no_http_client():
         f"        if name in {NETWORK_MODULES!r} and name not in first:\n"
         "            first[name] = ''.join(traceback.format_stack(limit=25))\n"
         "sys.meta_path.insert(0, Spy())\n"
+        # The parser's own dependencies may load these outside the sandbox
+        # (typing_extensions < 4.16: pydantic_core -> asyncio -> ssl); inside, the
+        # bootstrap stubs or blocks them. What the parser adds is what counts.
+        "import pydantic, models.commercial\n"
+        "pre = set(sys.modules)\n"
         "from services.library.live_parse import extract\n"
         "from tests._live_parse_docs import html, pdf, profile, xlsx\n"
         "p = profile()\n"
         "extract(html([['Arbeitspreis', '1', 'ct/kWh']]), 'html', p)\n"
         "extract(xlsx([['Arbeitspreis', 1, 'ct/kWh']]), 'xlsx', p)\n"
         "extract(pdf(['Arbeitspreis 1 ct/kWh']), 'pdf', p)\n"
-        f"bad = [m for m in {NETWORK_MODULES!r} if m in sys.modules]\n"
+        f"bad = [m for m in {NETWORK_MODULES!r} if m in sys.modules and m not in pre]\n"
         "print(bad)\n"
         "for m in bad:\n"
         "    print(m, first.get(m, 'preloaded at startup'), file=sys.stderr)\n"

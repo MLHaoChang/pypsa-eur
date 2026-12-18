@@ -36,7 +36,7 @@ try:
 except ImportError:
     net = "blocked"
 blocked = {}
-for mod in ("_socket", "ssl", "_ssl", "asyncio", "urllib.request", "httpx"):
+for mod in ("_socket", "ssl", "_ssl", "asyncio.base_events", "urllib.request", "httpx"):
     try:
         __import__(mod)
         blocked[mod] = "imported"
@@ -493,9 +493,9 @@ def test_child_cannot_start_processes(monkeypatch):
 def _unblock_ctypes(monkeypatch) -> None:
     """The real bootstrap with `ctypes` importable again: stands in for native
     code that reaches fork() past every Python guard."""
-    banned = '"asyncio", "ctypes", "_ctypes")'
+    banned = '"_ssl", "ctypes", "_ctypes")'
     assert banned in S.BOOTSTRAP
-    monkeypatch.setattr(S, "BOOTSTRAP", S.BOOTSTRAP.replace(banned, '"asyncio")'))
+    monkeypatch.setattr(S, "BOOTSTRAP", S.BOOTSTRAP.replace(banned, '"_ssl")'))
 
 
 @pytest.mark.skipif(
@@ -816,3 +816,46 @@ def test_import_block_does_not_depend_on_finder_order(monkeypatch):
     )
     out = json.loads(S._run_child(b"", S.DEFAULT_LIMITS))
     assert set(out.values()) == {"blocked"}, out
+
+
+def test_bootstrap_refuses_to_start_with_asyncio_already_loaded(monkeypatch):
+    monkeypatch.setattr(S, "BOOTSTRAP", "import asyncio\n" + S.BOOTSTRAP)
+    with pytest.raises(LiveParseLimit, match="^child_exit$"):
+        parse_tariff_document(
+            D.html([["Arbeitspreis", "4,52", "ct/kWh"]]), "html", D.profile()
+        )
+
+
+def test_asyncio_is_an_inert_stub(monkeypatch):
+    """typing_extensions < 4.16 needs `asyncio.coroutines.iscoroutinefunction`
+    at import; nothing else of asyncio is reachable in the child."""
+    _with_tail(
+        monkeypatch,
+        "import asyncio.coroutines, json\nout = {}\n"
+        "async def f():\n    pass\n"
+        "out['iscoro'] = asyncio.coroutines.iscoroutinefunction(f)\n"
+        "try:\n    asyncio.get_event_loop()\n    out['loop'] = 'got'\n"
+        "except PermissionError:\n    out['loop'] = 'refused'\n"
+        "try:\n    import asyncio.base_events\n    out['sub'] = 'imported'\n"
+        "except ImportError:\n    out['sub'] = 'blocked'\n"
+        "out['ssl'] = 'ssl' in sys.modules and sys.modules['ssl'] is not None\n"
+        "sys.stdout.write(json.dumps(out))\n",
+    )
+    out = json.loads(S._run_child(b"", S.DEFAULT_LIMITS))
+    assert out == {"iscoro": True, "loop": "refused", "sub": "blocked", "ssl": False}
+
+
+def test_parser_child_works_when_asyncio_coroutines_is_imported_first(monkeypatch):
+    """CI's lock has typing_extensions 4.15.0, whose `@deprecated` imports
+    `asyncio.coroutines` while pydantic_core loads: the child must still parse."""
+    entry = "from services.library.live_parse import main\n"
+    assert entry in S.BOOTSTRAP
+    monkeypatch.setattr(
+        S,
+        "BOOTSTRAP",
+        S.BOOTSTRAP.replace(entry, "import asyncio.coroutines\n" + entry),
+    )
+    r = parse_tariff_document(
+        D.html([["Arbeitspreis", "4,52", "ct/kWh"]]), "html", D.profile()
+    )
+    assert [v.item_id for v in r.values] == ["energy"]

@@ -15,7 +15,7 @@ discarded. BOOTSTRAP sets the OS limits before it imports anything but
 `sys` and `resource` (never a `preexec_fn`, which is unsafe in a threaded
 server): CPU 10 s, address space 512 MB (`RLIMIT_DATA` on macOS), file size
 0, 16 open files. It then refuses the import of any HTTP or mail client, of
-`_socket`, `ssl` and `asyncio`, makes `socket` an inert stub, and only then
+`_socket`, `ssl` and `ctypes`, makes `socket` and `asyncio` inert stubs, and only then
 imports the parser. The parent kills the child's process group at
 20 s wall time or past 1 MB of output; a kill or a non-zero exit is
 `LiveParseLimit` and nothing is returned. Where there is no `resource` module
@@ -78,7 +78,7 @@ DEFAULT_LIMITS = Limits()
 # Run with `-I -B -c`; argv: backend dir, cpu s, memory bytes, nofile.
 BOOTSTRAP = r"""
 import sys
-if "socket" in sys.modules or "_socket" in sys.modules:
+if {"socket", "_socket", "asyncio"} & set(sys.modules):
     sys.exit(70)  # loaded before the blocker below could stop it: refuse to start
 import resource
 _cpu, _mem, _nofile = (int(a) for a in sys.argv[2:5])
@@ -104,7 +104,7 @@ for _m in (os, posix):
 _posixsubprocess.fork_exec = _no_process
 _BANNED = ("http.client", "http.server", "urllib.request", "httpx", "requests", "urllib3",
            "aiohttp", "ftplib", "smtplib", "imaplib", "poplib", "telnetlib", "xmlrpc",
-           "_socket", "ssl", "_ssl", "asyncio", "ctypes", "_ctypes")
+           "_socket", "ssl", "_ssl", "ctypes", "_ctypes")
 class _NoNetwork:
     def find_spec(self, name, path=None, target=None):
         if any(name == b or name.startswith(b + ".") for b in _BANNED):
@@ -123,8 +123,19 @@ for _b in _BANNED:
 # and they cannot open a connection.
 class _NoSocket(type(sys)):
     def __getattr__(self, name):
+        if name.startswith("__"):  # `__path__` etc.: a submodule import is ImportError
+            raise AttributeError(name)
         raise PermissionError("no network in the parser child")
 sys.modules["socket"] = _NoSocket("socket")
+# `asyncio` likewise: typing_extensions < 4.16 imports `asyncio.coroutines` in
+# `@deprecated`, which pydantic_core applies at import. The stub answers only
+# `iscoroutinefunction`; the real asyncio (sockets, ssl) never loads, and any
+# other attribute or submodule raises.
+import inspect as _inspect
+_aio, _co = _NoSocket("asyncio"), _NoSocket("asyncio.coroutines")
+_co.iscoroutinefunction, _co._is_coroutine = _inspect.iscoroutinefunction, object()
+_aio.coroutines = _co
+sys.modules["asyncio"], sys.modules["asyncio.coroutines"] = _aio, _co
 sys.path.insert(0, sys.argv[1])
 from services.library.live_parse import main
 sys.exit(main())
