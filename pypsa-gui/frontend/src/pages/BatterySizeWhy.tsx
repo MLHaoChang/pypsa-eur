@@ -158,9 +158,9 @@ function GroupTable({ intent, group, table, expert, metric, source }: {
                         <span data-testid={`${id}-strings-source`}> Reliability source: <span
                           className={source === 'placeholder' || source === 'assumed' ? 'text-warn font-semibold' : ''}>{source}</span>.</span>)}</td>
                   : <>
-                    <td className="py-1 pr-2 font-mono">{num(q.value, q.unit)}
+                    <td className="py-1 pr-2 font-mono whitespace-nowrap">{num(q.value, q.unit)}
                       {q.short && q.held != null && q.shortfall != null && (
-                        <div className="text-warn font-sans" data-testid={`${id}-${k}-short`}>
+                        <div className="text-warn font-sans whitespace-normal" data-testid={`${id}-${k}-short`}>
                           needs {num(q.value, q.unit)} · network holds {num(q.held, q.unit)} · short {num(q.shortfall, q.unit)}</div>)}
                     </td>
                     <td className="py-1 pr-2">{q.binding_stage != null ? STAGE_WORDS[q.binding_stage] : ''}</td>
@@ -174,7 +174,7 @@ function GroupTable({ intent, group, table, expert, metric, source }: {
           {a && (
             <tr className="align-top border-t border-border" data-testid={`${id}-availability`}>
               <td className="py-1 pr-2">{a.label}</td>
-              <td className="py-1 pr-2 font-mono">{a.value_pct.toFixed(4)} %</td>
+              <td className="py-1 pr-2 font-mono whitespace-nowrap">{a.value_pct.toFixed(4)} %</td>
               <td className="py-1 pr-2">{STAGE_WORDS[4]}</td>
               <td className="py-1">
                 <Tag tone={a.meets_target ? 'ok' : 'err'}>{a.meets_target ? 'meets' : 'below'} target {a.target_pct.toFixed(4)} %</Tag>
