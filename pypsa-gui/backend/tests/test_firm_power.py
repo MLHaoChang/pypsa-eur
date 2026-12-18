@@ -1155,3 +1155,73 @@ def test_a_refusal_at_the_build_reaches_the_solve_result_as_its_message():
         cond.startswith("period ALL: firm power needs 100.0 MW")
         and "FirmPowerRefusal" not in cond
     )
+
+
+# ── the reserve margin's own rules across the shared walk (GK A (60) A6) ──────────────────────────
+
+
+def _prm(n, **kw):
+    from services.solver.adequacy import reserve_margin_facts
+
+    return reserve_margin_facts(n, _cfg(reserve_margin=0.1, **kw))
+
+
+def _prm_terms(f):
+    return {m["name"]: (m["q"], m["avail_static"], c) for m, c in f["terms"]["ALL"]}
+
+
+def test_the_margin_is_off_without_a_margin_or_a_loads_frame():
+    from services.solver.adequacy import reserve_margin_facts
+
+    assert reserve_margin_facts(_fixture(), _cfg()) is None
+    bare = types.SimpleNamespace(buses=None, loads=None, snapshots=pd.RangeIndex(1))
+    assert reserve_margin_facts(bare, _cfg(reserve_margin=0.1)) is None
+
+
+@pytest.mark.parametrize("bad", [0.0, -1.0, float("inf"), float("nan")])
+def test_a_nonsense_storage_duration_falls_back_to_four_hours(bad):
+    n = _fixture()
+    n.storage_units.at["bess_new", "max_hours"] = 2.0  # 2 h / 4 h = 0.5
+    assert _prm_terms(_prm(n, prm_storage_duration_h=bad))["bess_new"][
+        1
+    ] == pytest.approx(0.5)
+
+
+@pytest.mark.parametrize("given, kept", [(None, None), (0, None), (1, 1), (2.7, 2)])
+def test_the_peak_hours_override_is_a_whole_number_of_at_least_one(given, kept):
+    periods = _prm(_fixture(), prm_peak_hours=given)["stash"]["periods"]
+    assert [p["peak_hours_override"] for p in periods.values()] == [kept]
+
+
+@pytest.mark.parametrize("q, priced", [(0.0, True), (1.0, False), (1.5, False)])
+def test_an_outage_rate_outside_zero_to_one_is_unpriceable(q, priced):
+    n = _fixture()
+    n.generators.at["ccgt_new", "outage_rate_value"] = q
+    n.storage_units["outage_rate_value"] = float("nan")
+    n.storage_units.at["bess_new", "outage_rate_value"] = q
+    f = _prm(n)
+    for name in ("ccgt_new", "bess_new"):
+        assert (name in _prm_terms(f)) is priced and (
+            name in f["unpriceable"]
+        ) is not priced
+
+
+def test_the_walk_reads_a_storage_module_and_leaves_no_basis_blank_as_none():
+    from services.solver.adequacy import firm_walk
+
+    n = _fixture()
+    n.storage_units.at["bess_new", "p_nom_mod"] = 5.0
+    rows = {r["name"]: r for r in firm_walk(n, {"site", "grid"})}
+    assert rows["bess_new"]["p_nom_mod"] == 5.0
+    assert rows["pv"]["basis"] == "" and rows["ups_store"]["basis"] == ""
+
+
+def test_the_margins_mask_guard_on_a_missing_frame_is_empty(monkeypatch):
+    from services.adequacy import activity
+    from services.solver.adequacy import active_mask
+
+    def broken(n, comp, period):
+        raise ValueError("no active column")
+
+    monkeypatch.setattr(activity, "active_mask", broken)
+    assert active_mask(_fixture(), "no_such_frame", "ALL").empty
