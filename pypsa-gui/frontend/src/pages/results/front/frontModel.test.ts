@@ -64,6 +64,17 @@ describe('frontModel', () => {
     }
   })
 
+  it('puts the maintenance note a run saw in plain words, never the raw sentence (DC 72 2d)', () => {
+    const base = degenerateRecord()
+    const withNote = (note: string) => ({ ...base, result: { ...base.result!, maintenance_note: note } })
+    expect(frontNotices(base)).toEqual([DEGENERATE_TEXT])
+    const [, one] = frontNotices(withNote('1 maintenance window stored, not modelled here'))
+    expect(one).toMatch(/^This front ignored the maintenance window saved with the project/)
+    expect(frontNotices(withNote('3 maintenance windows stored, not modelled here'))[1]).toContain('3 maintenance windows')
+    expect(frontNotices(withNote('maintenance windows stored, not modelled here (the saved windows cannot be read)'))[1]).toContain('could not be read')
+    expect(frontNotices(withNote('some other engine string'))).toEqual([DEGENERATE_TEXT])
+  })
+
   it('says the ruling (ag) text verbatim and never "stale"', () => {
     expect(OUT_OF_DATE_TEXT).toBe('Out of date: the inputs changed after the last run. Run again to see the figures.')
     const all = [OUT_OF_DATE_TEXT, ...[409, 422, 500].map(s => applyRefusal(err(s, 'x')).text)]

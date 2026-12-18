@@ -603,6 +603,7 @@ def review_latest(store: dict, record: dict | None, *,
     a later solve cleared the store — ``stale`` is then true (a boolean, so
     no client parses the ``source`` prose); ``no_data`` when neither exists.
     """
+    from services.adequacy.ram_inputs import mw_note_field, recorded_maintenance_note
     from services.adequacy.eh_report import (
         eh_reference_design_http_payload,
         record_report,
@@ -624,6 +625,9 @@ def review_latest(store: dict, record: dict | None, *,
     out = review_report(body, record)
     out["source"] = source
     out["stale"] = stale
+    # DC chain 72 PR 2d: the maintenance windows the study ran with, from its
+    # own report (never the live file); a disclosure, the findings unchanged.
+    out.update(mw_note_field(recorded_maintenance_note(body.get("notes"))))
     # P33b 10b: independent of `stale` (both can be true). Copied from the
     # wire record (`GET /eh_study` derives it), so the route and the chat
     # tool carry the same value; null when the record cannot say.

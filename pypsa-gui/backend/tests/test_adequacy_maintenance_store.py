@@ -1530,6 +1530,11 @@ def test_the_workbook_names_windows_on_a_refused_diagram_and_an_unreadable_file(
 #: here with its disclosure and its tests.
 NOTE_CALLERS = {
     ("services/adequacy/copt_endpoint.py", "maintenance_note"),
+    # DC chain 72 PR 2d: /fmea_modes (live file for live rows), describe_front
+    # and review_eh_study (the record's own note), each a disclosure only.
+    ("services/adequacy/copt_endpoint.py", "mw_note_field"),
+    ("services/adequacy/front_words.py", "mw_note_field"),
+    ("services/adequacy/eh_review.py", "mw_note_field"),
     ("services/adequacy/private_study.py", "maintenance_note"),
     ("services/adequacy/private_study.py", "mw_note_field"),
     ("services/adequacy/eh_study.py", "mw_note_field"),

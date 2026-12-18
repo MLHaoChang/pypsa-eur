@@ -1259,6 +1259,7 @@ def get_fmea_modes():
             _state.get("solver_config"),
             sweep_record=_state.get("fmea_sweep"),
             get_lock=PyPSAService.get_lock,
+            project_dir=_ram_project_dir(),
             **study_fmea_args(_state),
         )
     except ValueError as exc:
