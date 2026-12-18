@@ -552,3 +552,108 @@ def test_the_unreadable_text_names_what_cannot_be_read_not_a_python_class():
         "the project's reliability diagram or its saved reliability inputs could not be read"
     )
     assert "OSError" not in text and "ValueError" not in text
+
+
+# ── malformed sources: no chapter, no crash (mutant survivors) ───────────
+
+
+@pytest.mark.parametrize("kind", RAM_KINDS)
+@pytest.mark.parametrize(
+    "src",
+    [
+        None,
+        [],
+        {"state": "current", "figures": None},
+        {"state": "current", "figures": [FIG]},
+    ],
+)
+def test_a_source_that_is_not_a_figures_dict_gives_no_payload(kind, src):
+    assert C.study_ram_payload(kind, src) is None
+
+
+def _with(**fig):
+    return {**CURRENT, "figures": {**FIG, **fig}}
+
+
+@pytest.mark.parametrize(
+    "kind,key", [(C.STUDY_RAM_RBD, "rbd_rows"), (C.STUDY_RAM_FMECA, "rows")]
+)
+@pytest.mark.parametrize("bad", [[], "rows", [1, 2], [FIG["rows"][0], 3]])
+def test_empty_or_non_dict_rows_give_no_payload(kind, key, bad):
+    assert C.study_ram_payload(kind, _with(**{key: bad})) is None
+
+
+@pytest.mark.parametrize("bad", ["rows", [1], [FIG["rows"][0], 3]])
+def test_spof_rows_must_be_a_list_of_dicts(bad):
+    assert C.study_ram_payload(C.STUDY_RAM_SPOFS, _with(rows=bad)) is None
+
+
+@pytest.mark.parametrize("bad", [None, "x", {"a": 1}])
+def test_the_rbd_needs_a_not_credited_list(bad):
+    assert C.study_ram_payload(C.STUDY_RAM_RBD, _with(not_credited=bad)) is None
+    assert C.study_ram_payload(C.STUDY_RAM_RBD, _with(not_credited=[])) is not None
+
+
+@pytest.mark.parametrize("key", C._RAM_FMECA_KEYS)
+def test_the_fmeca_needs_every_stored_key(key):
+    fig = {k: v for k, v in FIG.items() if k != key}
+    assert C.study_ram_payload(C.STUDY_RAM_FMECA, {**CURRENT, "figures": fig}) is None
+
+
+def test_the_fmeca_assumptions_must_be_a_list():
+    assert C.study_ram_payload(C.STUDY_RAM_FMECA, _with(assumptions="x")) is None
+
+
+@pytest.mark.parametrize("digests", [None, {}])
+def test_a_source_without_digests_has_an_empty_identity(digests):
+    assert (
+        C.study_ram_payload(C.STUDY_RAM_RBD, {**CURRENT, "digests": digests})[
+            "inputs_digests"
+        ]
+        == {}
+    )
+
+
+def test_a_reason_without_a_message_never_prints_none():
+    for src in ({"state": "busy"}, {"state": "busy", "message": None}):
+        text = C.study_ram_reason(C.STUDY_RAM_RBD, src)
+        assert "None" not in text and text.endswith("not established.")
+
+
+def test_no_not_credited_line_when_nothing_is_not_credited():
+    _, doc = _doc(ram=_with(not_credited=[]))
+    assert "Not credited" not in _text(
+        next(s for s in doc.sections if s.section_id == C.STUDY_RAM_RBD)
+    )
+
+
+def test_the_sidecar_digests_of_a_network_with_no_project_folder_are_none():
+    assert R._ram_sidecar_digests(None) == {CC: None, MW: None}
+
+
+def test_the_source_with_no_context_and_no_active_network_is_not_open(route):
+    route.holder["ctx"] = None
+    route.holder["active"] = None
+    assert R._study_ram_source(PROJECT)["ram"]["state"] == "not_open"
+
+
+@pytest.mark.parametrize("record", [None, [], "x"])
+def test_a_non_dict_sweep_record_adds_no_finish_time(route, record):
+    route.calls["fn"] = lambda: {**FIG, "sweep_reference": "current"}
+    route.results._state["fmea_sweep"] = record
+    assert "sweep_finished_at" not in R._study_ram_source(PROJECT)["ram"]
+
+
+def test_a_non_dict_figures_value_is_carried_without_a_crash(route):
+    route.calls["fn"] = lambda: []
+    out = R._study_ram_source(PROJECT)["ram"]
+    assert out["state"] == "current" and "sweep_finished_at" not in out
+    assert C.study_ram_payload(C.STUDY_RAM_RBD, out) is None
+
+
+def test_an_input_error_without_a_message_reads_unreadable_with_an_empty_message(route):
+    def raiser():
+        raise HTTPException(422, {"error_kind": "cc_unreadable"})
+
+    route.calls["fn"] = raiser
+    assert R._study_ram_source(PROJECT)["ram"] == {"state": "unreadable", "message": ""}
