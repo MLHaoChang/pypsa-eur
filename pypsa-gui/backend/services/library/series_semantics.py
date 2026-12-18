@@ -198,6 +198,16 @@ def monetary_refusal(manifest: SemanticManifest | None, *, currency: str | None,
     if manifest is None:
         return None
     name = f"\u201c{manifest.series.id}\u201d v{manifest.series.version}"
+    # A stated clash is named first, so a 409 names both currencies even when the
+    # record is incomplete in other fields.
+    if currency and manifest.currency is not None and manifest.currency != currency:
+        return ("currency_mismatch",
+                f"Series {name} is priced in {manifest.currency}; the project's finance inputs "
+                f"are in {currency}. Nothing is converted: use a {currency} series, or change "
+                "the project's currency.")
+    if product is not None and manifest.product != product:
+        return ("product_mismatch",
+                f"Series {name} is a {manifest.product} price; this use needs {product}.")
     missing = [f for f, v in (("currency", manifest.currency), ("basis", manifest.basis),
                               ("node", manifest.node),
                               ("revision.resource_sha256", manifest.revision.resource_sha256),
@@ -207,14 +217,6 @@ def monetary_refusal(manifest: SemanticManifest | None, *, currency: str | None,
                if manifest.currency is None else "it does not state " + ", ".join(missing))
         return ("semantics_incomplete",
                 f"Series {name} cannot price money: {why}. Bind a complete semantic record.")
-    if product is not None and manifest.product != product:
-        return ("product_mismatch",
-                f"Series {name} is a {manifest.product} price; this use needs {product}.")
-    if currency and manifest.currency != currency:
-        return ("currency_mismatch",
-                f"Series {name} is priced in {manifest.currency}; the project's finance inputs "
-                f"are in {currency}. Nothing is converted: use a {currency} series, or change "
-                "the project's currency.")
     return None
 
 

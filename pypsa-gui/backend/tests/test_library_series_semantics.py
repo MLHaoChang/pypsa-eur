@@ -198,6 +198,31 @@ def test_an_incomplete_manifest_is_refused_for_monetary_use(drop):
     assert code == "semantics_incomplete" and message
 
 
+def test_an_incomplete_manifest_in_another_currency_names_the_clash_first():
+    from services.library import series_semantics as SS
+
+    raw = {**GOLDEN, "unit": "USD/MW/h", "currency": "USD", "node": None}
+    m = SS.SemanticManifest.model_validate(raw)
+    code, message = SS.monetary_refusal(m, currency="EUR", product="reserve_capacity")
+    assert code == "currency_mismatch" and "USD" in message and "EUR" in message
+    code, _ = SS.monetary_refusal(m, currency="USD", product="day_ahead")
+    assert code == "product_mismatch"
+    assert SS.monetary_refusal(m, currency="USD", product="reserve_capacity")[0] == \
+        "semantics_incomplete"
+    for got in (SS.monetary_refusal(m, currency=c, product=p) for c, p in
+                (("EUR", None), ("USD", "day_ahead"), ("USD", None))):
+        assert got[0] in SS.CODES
+
+
+def test_the_semantics_kind_is_one_name_everywhere():
+    from services.library import bundle_pins as P
+    from services.library import project_copies as PC
+    from services.library import series_semantics as SS
+
+    assert P.SEMANTICS == SS.KIND == "series_semantics"
+    assert PC._SUFFIX[SS.KIND] == ".json"
+
+
 def test_no_manifest_refuses_nothing_and_a_complete_one_passes():
     from services.library import series_semantics as SS
 
@@ -438,7 +463,7 @@ def _refused(db, org, ref, tmp_path, code, **kw):
 
     with pytest.raises(SS.SemanticsRefused) as exc:
         SS.resolve(db, org, ref, root=tmp_path, **kw)
-    assert exc.value.code == code and exc.value.message
+    assert exc.value.code == code and exc.value.code in SS.CODES and exc.value.message
     assert "Traceback" not in exc.value.message and str(tmp_path) not in exc.value.message
     return exc.value
 
@@ -675,6 +700,23 @@ def test_s5_a_tampered_travelled_manifest_never_passes(db, org, tmp_path, how):
     assert reasons & want and reasons
     with pytest.raises(SS.SemanticsRefused):
         SS.resolve(db, other.id, ref, root=tmp_path, project_dir=proj)
+
+
+def test_a_manifest_of_another_pinned_version_does_not_pass_for_this_ref(db, org, tmp_path):
+    """S5: the manifest must describe the ref that carries it, not merely some
+    series version the project also pins (v1 ref carrying v2's manifest)."""
+    from services.library import bundle_pins as P
+
+    v1 = _put(db, org, tmp_path)
+    v2 = _bind(db, org, tmp_path, _put(db, org, tmp_path, series=_prices() + 1.0))
+    crossed = v1.model_copy(update={"semantics": v2.semantics})
+    proj, config = _project(tmp_path, [crossed, v2])
+    issues = P.check_pins(db, org, proj, config=config, root=tmp_path)
+    assert [(i["reason"], i["kind"]) for i in issues
+            if i.get("code") not in P.NOTICE_CODES] == [("semantics_mismatch", "series_semantics")]
+    proj2, config2 = _project(tmp_path, [v1, v2], name="ok")
+    assert [i for i in P.check_pins(db, org, proj2, config=config2, root=tmp_path)
+            if i.get("code") not in P.NOTICE_CODES] == []
 
 
 def test_a_semantics_pin_without_its_series_pin_is_a_mismatch(db, org, tmp_path):

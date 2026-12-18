@@ -131,23 +131,25 @@ def collect_pins(obj: Any) -> list[dict]:
     return [found[k] for k in sorted(found)]
 
 
-def _semantic_pins(obj: Any) -> list[dict]:
-    """The semantics pin of every valid series ref nested in `obj` that names
-    `semantics` (LG-03). Two refs to the same numbers with different
-    semantics give two pins."""
+def _semantic_carriers(obj: Any) -> dict[tuple, set[tuple]]:
+    """{semantics pin (id, version, hash): the numeric refs (id, version, hash)
+    in `obj` that carry it}. A manifest must describe the ref that names it,
+    not merely some series the project pins."""
     from services.library import series_semantics as SS
 
-    out: list[dict] = []
+    out: dict[tuple, set[tuple]] = {}
 
     def walk(x: Any) -> None:
         if isinstance(x, dict):
             if _REF_KEYS <= x.keys() and x.get("semantics") is not None:
                 try:
-                    pin = SS.pin_of(PriceSeriesRef.model_validate(x))
+                    ref = PriceSeriesRef.model_validate(x)
                 except ValidationError:
-                    pin = None
-                if pin is not None:
-                    out.append(pin)
+                    ref = None
+                if ref is not None and ref.semantics is not None:
+                    p = SS.pin_of(ref)
+                    out.setdefault((p["id"], p["version"], p["hash"]), set()).add(
+                        (ref.id, ref.version, ref.hash))
                     return
             for v in x.values():
                 walk(v)
@@ -157,6 +159,14 @@ def _semantic_pins(obj: Any) -> list[dict]:
 
     walk(obj)
     return out
+
+
+def _semantic_pins(obj: Any) -> list[dict]:
+    """The semantics pin of every valid series ref nested in `obj` that names
+    `semantics` (LG-03). Two refs to the same numbers with different
+    semantics give two pins."""
+    return [{"kind": SEMANTICS, "id": i, "version": v, "hash": h}
+            for i, v, h in _semantic_carriers(obj)]
 
 
 def _pin(ref: Any) -> dict:
@@ -308,10 +318,13 @@ def check_pins(
                                  f"the config references {pin['id']!r} v{pin['version']}, "
                                  f"which {SIDECAR_NAME} does not pin"))
     series_pins = {(p["id"], p["version"], p["hash"]) for p in to_check if p["kind"] == SERIES}
+    carriers = _semantic_carriers(config)
     for pin in to_check:
         copies = copies_dir if copies_dir is not None else project_dir
         if pin["kind"] == SEMANTICS:
-            issues += _check_semantics_pin(db, org_id, pin, copies, series_pins, root)
+            key = (pin["id"], pin["version"], pin["hash"])
+            issues += _check_semantics_pin(db, org_id, pin, copies, carriers.get(key),
+                                           series_pins, root)
             continue
         issues += _newer(db, org_id, pin)
         if copies is not None:
@@ -356,11 +369,13 @@ def check_pins(
 
 
 def _check_semantics_pin(db: DBSession, org_id: UUID, pin: dict, copies: Path | None,
-                         series_pins: set[tuple], root: Path | None) -> list[dict]:
+                         carried_by: set[tuple] | None, series_pins: set[tuple],
+                         root: Path | None) -> list[dict]:
     """The checks for a semantic manifest pin (LG-03, GK B S5). A project copy
     that hashes to the pin is read first, so a bundle imported into another
     org verifies from the manifest it carries; otherwise the org's Library row.
-    Either way the manifest must name a series this project pins, exactly."""
+    Either way the manifest must describe, exactly, EVERY config ref that
+    carries it (`carried_by`); a sidecar-only pin, one of the series pins."""
     from services.library import series_semantics as SS
 
     label = f"semantic record v{pin['version']} of series {pin['id']!r}"
@@ -378,13 +393,16 @@ def _check_semantics_pin(db: DBSession, org_id: UUID, pin: dict, copies: Path | 
         try:
             data = SS._library_bytes(db, org_id, pin, f"of series {pin['id']!r}", root)
         except SS.SemanticsRefused as exc:
-            return issues + [_issue(reasons[exc.code], pin, exc.message)]
+            return issues + [_issue(reasons.get(exc.code, "payload_unreadable"), pin,
+                                    exc.message)]
     try:
         manifest = SS.parse(data)
     except ValueError:
         return issues + [_issue("payload_unreadable", pin, f"the {label} cannot be read")]
     s = manifest.series
-    if (s.id, s.version, s.hash) not in series_pins or s.id != pin["id"]:
+    bound = (s.id, s.version, s.hash)
+    ok = carried_by == {bound} if carried_by else bound in series_pins
+    if not ok or s.id != pin["id"]:
         issues.append(_issue("semantics_mismatch", pin,
                              f"the {label} describes series {s.id!r} v{s.version} with "
                              "content this project does not pin; it is not used"))
