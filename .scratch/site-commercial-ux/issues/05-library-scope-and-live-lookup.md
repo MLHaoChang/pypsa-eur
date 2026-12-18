@@ -47,3 +47,11 @@ A tariff a user built in one project cannot be reused in the next, and a pinned 
 - Click is compare-and-swap on the pinned version (stale reads stale, never a partial update); a locally edited field keeps the user's value, tested per kind; the pin moves by hash and version.
 - Needs: mutants table, lock policy and `_project_write_rules` rows if a POST is added (none is), real-app e2e (save in A, pick in B, edit in the library, "Update available" in B), light and dark `.small` shots.
 - GK B: scope field to be added with `local` (later PR); origin-project display not built; a partly edited item is labelled as a whole (accepted limit).
+
+### 2026-12-18 L4 PR3: GK B condition C8 (library gap plan, #2861), applies to L4 and L5
+
+Recorded word for word from `.scratch/library-gap-implementation/issues/19-confined-official-source-lookup.md`, as GK B (102) ruled that a condition on code another issue owns is written into that issue:
+
+- **C8 Live fetch.** Off by default, with its own security review: exact-host allowlist, size and time bounds, audit log, kill switch, fetched content treated as data.
+
+The L4 security plan, with each C8 item traced to a section and its tests, is `.scratch/site-commercial-ux/l4-live-fetch-security-plan.md`. LG-19 step 2 checks it against C8 before any L4/L5 build GO.
