@@ -678,6 +678,11 @@ function TrafoVerdict({ t, bought }: { t: TransformerSizing; bought: InvestmentR
 
 /** The PSS/E hand-off of the latest run (grid-compliance 23): one case per island critical hour, each a zip
  *  of the .raw, the .dyr, the grid-forming converter parameters and the README. A case from a run older than the last edit says so. */
+/** A PSS/E case's island critical hour, in words ("Period 3, hour 7"), or its name when it has none. */
+export function psseWhen(b: { name: string, period: number | null, hour: number | null }): string {
+  return b.period != null && b.hour != null ? `Period ${b.period}, hour ${b.hour}` : b.name
+}
+
 export function CampusPsseSection({ name }: { name: string }) {
   const psse = useQuery({ queryKey: ['campus-psse', name], queryFn: () => campusApi.psse(name), retry: false })
   const guided = useUIStore(st => st.uiMode) === 'guided'
@@ -700,10 +705,10 @@ export function CampusPsseSection({ name }: { name: string }) {
         {d.bundles.map(b => (
           <li key={b.name} data-testid={`psse-bundle-${b.name}`} className="text-[12px]">
            <div className="flex items-center gap-3">
-            <span className="whitespace-nowrap">{b.period != null && b.hour != null ? `Period ${b.period}, hour ${b.hour}` : b.name}</span>
+            <span className="whitespace-nowrap">{psseWhen(b)}</span>
             <span className="text-muted tabular-nums">{b.files.length} {b.files.length === 1 ? 'file' : 'files'}, {Math.max(1, Math.round(b.size / 1024))} kB</span>
             <CaseDownloadButton tool="psse" project={name} bundle={b.name} onStart={() => setFailure(null)} onFailure={setFailure}
-              when={b.period != null && b.hour != null ? `period ${b.period}, hour ${b.hour}` : b.name} />
+              when={psseWhen(b).replace(/^Period/, 'period')} />
            </div>
            <ModelAssignment rows={b.assignment} guided={guided} />
            <EmtResults name={name} bundle={b.name} />
@@ -726,7 +731,7 @@ export function CampusPsseSection({ name }: { name: string }) {
 }
 
 /** A long list folds after this many names, behind "(N more) Show all" (the banner-list rule). */
-const FOLD_AFTER = 5
+export const FOLD_AFTER = 5
 
 /** The quantity each attribute the DGS writer can leave out names (gridspine `NOT_WRITTEN_COLUMNS`'
  *  `attribute`); the engine key itself never reaches the user. */

@@ -151,9 +151,32 @@ describe('Stage downloads (Expert study chain)', () => {
     mount({ dynamics: 'done' })
     const row = await screen.findByTestId('stage-dynamics-downloads')
     expect(within(row).getByText('Download PSS/E case')).toBeTruthy()
+    // The stage is current but this listing says stale: the group carries the one mark.
     expect(within(screen.getByTestId('stage-dynamics-psse')).getByText('Out of date')).toBeTruthy()
+    expect(within(row).getAllByText('Out of date')).toHaveLength(1)
     expect(screen.queryByTestId('stage-dynamics-powerfactory')).toBeNull()
     expect(screen.queryByTestId('stage-dynamics-sheet')).toBeNull()
+  })
+
+  it('shows one row-level mark when the stage is out of date, not one per group', async () => {
+    vi.spyOn(campusApi, 'psse').mockResolvedValue(psseListing({ stale: true, control_settings: { chosen: true, error: null, state: 'stale', files: [{ name: 'control_settings.csv', size: 1 }] } }) as never)
+    vi.spyOn(campusApi, 'powerfactory').mockResolvedValue({ has_run: true, has_powerfactory: true, stale: true, run_at: null, skipped: null,
+      bundles: [bundle], error: null } as never)
+    mount({ dynamics: 'out_of_date' })
+    const row = await screen.findByTestId('stage-dynamics-downloads')
+    await screen.findByTestId('stage-dynamics-sheet')
+    expect(within(row).getAllByText('Out of date')).toHaveLength(1)
+  })
+
+  it('folds a long case list after five, as the Grid study sections do', async () => {
+    const many = Array.from({ length: 7 }, (_, i) => ({ ...bundle, name: `h${i}`, hour: i }))
+    vi.spyOn(campusApi, 'psse').mockResolvedValue(psseListing({ bundles: many }) as never)
+    vi.spyOn(campusApi, 'powerfactory').mockResolvedValue({ has_run: true, has_powerfactory: false, stale: false, bundles: [], error: null } as never)
+    mount({ dynamics: 'done' })
+    await screen.findByTestId('stage-dynamics-psse')
+    expect(screen.getAllByText('Download PSS/E case')).toHaveLength(5)
+    fireEvent.click(screen.getByText('(2 more) Show all'))
+    expect(screen.getAllByText('Download PSS/E case')).toHaveLength(7)
   })
 
   it('has no Dynamics row when nothing was written', async () => {

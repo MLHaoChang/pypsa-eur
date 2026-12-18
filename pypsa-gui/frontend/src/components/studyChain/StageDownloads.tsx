@@ -12,7 +12,7 @@ import { useWorkbookBlocked, useWorkbookViews } from '../../layout/sidebar/Resul
 import { useQuery } from '@tanstack/react-query'
 import { CaseDownloadButton, SheetFileButton } from '../downloads/CampusCaseDownloads'
 import { campusApi, type PsseBundle } from '../../api/campusElectrical'
-import { powerFactoryWhen } from '../../pages/CampusElectricalPanel'
+import { FOLD_AFTER, powerFactoryWhen, psseWhen } from '../../pages/CampusElectricalPanel'
 import DownloadReport from '../../pages/hubDesign/DownloadReport'
 import type { AssumptionRow, StageRow } from '../../api/studyChain'
 
@@ -64,8 +64,6 @@ function DispatchDownloads({ row }: { row: StageRow }) {
   return <DownloadsRow row={row} testId="stage-dispatch-downloads" marks={false}><ResultsWorkbookDownload outOfDate={row.status === 'out_of_date'} /></DownloadsRow>
 }
 
-const FOLD_AFTER = 3
-
 /** One group of case files (a tool's cases, or the control-settings sheet) with its own out-of-date mark. */
 function FileGroup({ title, testId, outOfDate, children }: { title: string, testId: string, outOfDate: boolean, children: ReactNode }) {
   return (
@@ -99,8 +97,6 @@ function CaseList({ tool, project, bundles, when, onFailure }: {
   )
 }
 
-const hourWords = (b: PsseBundle) => b.period != null && b.hour != null ? `Period ${b.period}, hour ${b.hour}` : b.name
-
 /** Dynamics: the PSS/E and PowerFactory cases and the control-settings sheet, from the same listings the Grid
  *  study results sections read. A group appears only when its files exist, so a run may show some of them. */
 function DynamicsDownloads({ row, project }: { row: StageRow, project: string }) {
@@ -115,23 +111,24 @@ function DynamicsDownloads({ row, project }: { row: StageRow, project: string })
   const sheet = p?.control_settings
   const sheetFiles = sheet && sheet.chosen && !sheet.error ? sheet.files : []
   if (psseBundles.length + pfBundles.length + sheetFiles.length === 0) return null
+  // One out-of-date mark per row: the row's own when the stage is out of date, else a group's from its listing.
   const stageOld = row.status === 'out_of_date'
   return (
-    <DownloadsRow row={row} testId="stage-dynamics-downloads" marks={false}>
+    <DownloadsRow row={row} testId="stage-dynamics-downloads">
       <div className="flex w-full flex-col gap-2">
         {psseBundles.length > 0 && (
-          <FileGroup title="PSS/E cases" testId="stage-dynamics-psse" outOfDate={stageOld || p!.stale}>
-            <CaseList tool="psse" project={project} bundles={psseBundles} when={hourWords} onFailure={setFailure} />
+          <FileGroup title="PSS/E cases" testId="stage-dynamics-psse" outOfDate={!stageOld && p!.stale}>
+            <CaseList tool="psse" project={project} bundles={psseBundles} when={psseWhen} onFailure={setFailure} />
           </FileGroup>
         )}
         {pfBundles.length > 0 && (
-          <FileGroup title="PowerFactory cases" testId="stage-dynamics-powerfactory" outOfDate={stageOld || f!.stale}>
+          <FileGroup title="PowerFactory cases" testId="stage-dynamics-powerfactory" outOfDate={!stageOld && f!.stale}>
             <CaseList tool="powerfactory" project={project} bundles={pfBundles} onFailure={setFailure}
               when={b => powerFactoryWhen(b as never)} />
           </FileGroup>
         )}
         {sheetFiles.length > 0 && (
-          <FileGroup title="Control-settings sheet" testId="stage-dynamics-sheet" outOfDate={stageOld || sheet!.state === 'stale'}>
+          <FileGroup title="Control-settings sheet" testId="stage-dynamics-sheet" outOfDate={!stageOld && sheet!.state === 'stale'}>
             <div className="flex flex-wrap items-center gap-2">
               {sheetFiles.map(file => (
                 <SheetFileButton key={file.name} project={project} file={file.name} sheetState={sheet!.state}
