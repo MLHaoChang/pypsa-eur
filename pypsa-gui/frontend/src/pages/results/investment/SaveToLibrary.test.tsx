@@ -5,7 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { libraryApi } from '../../../api/commercial'
 import { PLACEHOLDER_MARK } from './contractModel'
 import { SaveToLibrary, libraryPayload } from './SaveToLibrary'
-import { savedWords } from './libraryWords'
+import { refusalWords, savedWords } from './libraryWords'
 
 vi.mock('../../../api/commercial', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../../api/commercial')>()
@@ -49,9 +49,9 @@ describe('SaveToLibrary', () => {
       'Nothing changed: “ppa1” is already in the Library as version 2. Everyone in your organisation can use it.')
   })
   it('shows the server refusal as an error and saves nothing', async () => {
-    list.mockResolvedValue([]); put.mockRejectedValue({ response: { data: { detail: 'price: required' } } })
+    list.mockResolvedValue([]); put.mockRejectedValue({ response: { data: { detail: 'invalid contract: price: Field required' } } })
     show(); fireEvent.click(button())
-    await waitFor(() => expect(screen.getByRole('alert').textContent).toBe('Not saved to the Library: price: required'))
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toBe('Not saved to the Library: give PPA ppa1 its price first.'))
   })
   it('refuses a name with a slash in words, before any request', async () => {
     show()
@@ -59,6 +59,14 @@ describe('SaveToLibrary', () => {
     fireEvent.click(button())
     await waitFor(() => expect(screen.getByRole('alert').textContent).toContain('no “/”, “?” or “#”'))
     expect(put).not.toHaveBeenCalled()
+  })
+  it('words other refusals as one sentence, with a generic fallback', () => {
+    const l = (k: string) => k.replace(/_/g, ' ')
+    expect(refusalWords('invalid connection_agreement: import_cap_mw: Field required', 'the connection agreement', l))
+      .toBe('Not saved to the Library: give the connection agreement its import cap mw first.')
+    expect(refusalWords('invalid contract: tenor_years: Input should be greater than 0', 'PPA ppa1', l))
+      .toBe('Not saved to the Library: the tenor years of PPA ppa1 is not valid (Input should be greater than 0).')
+    expect(refusalWords('boom', 'PPA ppa1', l)).toBe('Not saved to the Library: it was refused (boom).')
   })
   it('needs a name', () => {
     show()

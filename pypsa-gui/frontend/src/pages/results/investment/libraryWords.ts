@@ -29,3 +29,13 @@ export function nameProblem(name: string): string | null {
   }
   return null
 }
+
+/** The server's schema refusal (`invalid <kind>: <field>: <message>`) as one sentence in the editor's field words,
+ *  with a generic fallback for anything else (UX 53). */
+export function refusalWords(raw: string, what: string, labelOf: (key: string) => string): string {
+  const m = /^invalid [a-z_ ]+: ([A-Za-z0-9_.]+): (.+)$/s.exec(raw.trim())
+  if (!m) return `Not saved to the Library: it was refused (${raw.trim()}).`
+  const label = labelOf(m[1].split('.')[0]).replace(/\s*\(.*\)\s*$/, '')
+  if (/field required|missing/i.test(m[2])) return `Not saved to the Library: give ${what} its ${label} first.`
+  return `Not saved to the Library: the ${label} of ${what} is not valid (${m[2].replace(/\.$/, '')}).`
+}

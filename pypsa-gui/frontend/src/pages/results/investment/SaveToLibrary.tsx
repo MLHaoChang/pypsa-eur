@@ -9,8 +9,8 @@ import { libraryApi, type LibraryItemKind } from '../../../api/commercial'
 import { formatApiDetail } from '../../../api/client'
 import { useUIStore } from '../../../store/uiStore'
 import { nk } from '../../../utils/queryKeys'
-import { PLACEHOLDER_MARK } from './contractModel'
-import { nameProblem, priorVersion, savedWords } from './libraryWords'
+import { CONTRACT_FIELDS, PLACEHOLDER_MARK, contractType } from './contractModel'
+import { nameProblem, priorVersion, refusalWords, savedWords } from './libraryWords'
 
 const input = 'border border-border rounded px-1 py-0.5 text-[11px] bg-bg'
 // The contract's own `id` stays: the item schema requires it, and a pick renumbers it (startingPoint).
@@ -54,7 +54,11 @@ export function SaveToLibrary({ kind, what, item, suggest }: {
       setMsg({ tone: 'ok', text: savedWords(title, ref, prior) })
       await qc.invalidateQueries({ queryKey: nk(project, 'library') })
     } catch (e) {
-      setMsg({ tone: 'error', text: `Not saved to the Library: ${words(e)}` })
+      const type = kind === 'contract' ? contractType(item as never) : null
+      const labelOf = (key: string) => (type ? CONTRACT_FIELDS[type].find(f => f.key === key)?.label : null)
+        ?? key.replace(/_/g, ' ')
+      const raw = words(e)
+      setMsg({ tone: 'error', text: refusalWords(raw, what, labelOf) })
     } finally { setBusy(false) }
   }
   return (
