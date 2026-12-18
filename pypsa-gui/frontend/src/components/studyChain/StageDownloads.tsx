@@ -57,7 +57,7 @@ function DispatchDownloads({ row }: { row: StageRow }) {
   const blocked = useWorkbookBlocked(hasRecord(row)).data ?? null
   // Nothing to download when the listing holds no tab and no kept run is out of date.
   if (!views.data || (!blocked && !views.data.some(v => v.available))) return null
-  return <DownloadsRow row={row} testId="stage-dispatch-downloads"><ResultsWorkbookDownload /></DownloadsRow>
+  return <DownloadsRow row={row} testId="stage-dispatch-downloads" marks={false}><ResultsWorkbookDownload outOfDate={row.status === 'out_of_date'} /></DownloadsRow>
 }
 
 export default function StageDownloads({ row, project, assumptionRows }: {

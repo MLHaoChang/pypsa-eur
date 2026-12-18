@@ -94,6 +94,13 @@ describe('Stage downloads (Expert study chain)', () => {
     await waitFor(() => expect(spy).toHaveBeenCalledWith([], false, false))
   })
 
+  it('marks an out-of-date Dispatch row once, when no sentence of the route shows', async () => {
+    vi.spyOn(ioApi, 'resultsWorkbookViews').mockResolvedValue(listing() as never)
+    mount({ dispatch: 'out_of_date' })
+    const row = await screen.findByTestId('stage-dispatch-downloads')
+    expect(within(row).getAllByText('Out of date')).toHaveLength(1)
+  })
+
   it('shows no Dispatch row without a solve, and the route\'s sentence as visible text when blocked', async () => {
     vi.spyOn(ioApi, 'resultsWorkbookViews').mockResolvedValue(listing({ views: [{ view_id: 'v', available: false, selected: false, card: 'c' }] }) as never)
     mount({ dispatch: 'done' })
@@ -105,7 +112,8 @@ describe('Stage downloads (Expert study chain)', () => {
     mount({ dispatch: 'out_of_date' })
     expect((await screen.findByTestId('results-workbook-reason')).textContent).toBe('The inputs changed after this run.')
     expect(screen.getByTestId('results-workbook-stored').textContent).toBe('Export the last run')
-    expect(within(screen.getByTestId('stage-dispatch-downloads')).getByText('Out of date')).toBeTruthy()
+    // One out-of-date message per row: the route's sentence replaces the mark.
+    expect(within(screen.getByTestId('stage-dispatch-downloads')).queryByText('Out of date')).toBeNull()
     expect(screen.getByText('Download results workbook (.xlsx)').closest('button')!.hasAttribute('disabled')).toBe(true)
   })
 

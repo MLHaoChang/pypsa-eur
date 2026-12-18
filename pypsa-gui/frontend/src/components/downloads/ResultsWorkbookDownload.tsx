@@ -33,7 +33,8 @@ export async function downloadResultsWorkbook(choice: WorkbookChoice, stored: bo
   return true
 }
 
-export function ResultsWorkbookDownload() {
+/** `outOfDate`: the stage's mark, shown here so one row never says it twice (the route's own sentence replaces it). */
+export function ResultsWorkbookDownload({ outOfDate = false }: { outOfDate?: boolean }) {
   const projectName = useUIStore(s => s.projectName)
   const views = useWorkbookViews()
   const blocked = useWorkbookBlocked().data ?? null
@@ -57,6 +58,9 @@ export function ResultsWorkbookDownload() {
         <Btn type="button" disabled={busy || reason !== null} onClick={() => void run()}>
           <Download size={11} /> Download results workbook (.xlsx)
         </Btn>
+        {outOfDate && !reason && !staleNotice && (
+          <span data-testid="results-workbook-out-of-date" className="text-[11px] text-warn">Out of date</span>
+        )}
         {reason && <span data-testid="results-workbook-reason" className="text-[11px] text-warn">{reason}</span>}
         {reason && reason === blocked && storedExport && (
           <button type="button" data-testid="results-workbook-stored" disabled={busy} onClick={() => void run(true)}
