@@ -61,12 +61,16 @@ export function ResultsWorkbookDownload({ outOfDate = false }: { outOfDate?: boo
         {outOfDate && !reason && !staleNotice && (
           <span data-testid="results-workbook-out-of-date" className="text-[11px] text-warn">Out of date</span>
         )}
-        {reason && <span data-testid="results-workbook-reason" className="text-[11px] text-warn">{reason}</span>}
-        {reason && reason === blocked && storedExport && (
-          <button type="button" data-testid="results-workbook-stored" disabled={busy} onClick={() => void run(true)}
-            className="text-[11px] text-link underline underline-offset-2">Export the last run</button>
-        )}
       </div>
+      {reason && (
+        <div className="flex flex-wrap items-center gap-2 text-[11px]">
+          <span data-testid="results-workbook-reason" className="text-warn">{reason}</span>
+          {reason === blocked && storedExport && (
+            <button type="button" data-testid="results-workbook-stored" disabled={busy} onClick={() => void run(true)}
+              className="text-link underline underline-offset-2">Export the last run</button>
+          )}
+        </div>
+      )}
       {staleNotice && (
         <div data-testid="results-workbook-stale" className="flex flex-wrap items-center gap-2 text-[11px]">
           <span role="status" className="text-warn">{staleNotice}</span>
