@@ -17,8 +17,8 @@ export function savedWords(name: string, saved: Pick<LibraryItemRef, 'version'>,
     return `Nothing changed: “${name}” is already in the Library as version ${saved.version}. Everyone in your organisation can use it.`
   }
   return `Saved to the Library as “${name}”, version ${saved.version}`
-    + `${prior != null ? ' (a new version of an existing item)' : ''}. Everyone in your organisation can use it`
-    + `${prior != null ? '; projects that picked an earlier version keep it until you update them' : ''}.`
+    + `${prior != null ? ' (a new version of an existing item)' : ''}. Everyone in your organisation can use it.`
+    + `${prior != null ? ' Projects that picked an earlier version keep it until you update them.' : ''}`
 }
 
 /** The server's rule for a name (`routers/library._item_name`), said before the request: a "/" would never reach it. */
@@ -31,12 +31,18 @@ export function nameProblem(name: string): string | null {
   return null
 }
 
-/** The server's schema refusal (`invalid <kind>: <field>: <message>`) as one sentence in the editor's field words,
- *  with a generic fallback for anything else (UX 53). */
-export function refusalWords(raw: string, what: string, labelOf: (key: string) => string): string {
+/** A field as the editor words it, and its bounds when it has some. */
+export interface FieldWords { label: string; hint?: string }
+
+/** The server's schema refusal (`invalid <kind>: <field>: <message>`) as plain sentences in the editor's own field
+ *  words. A field the editor has no words for is left out, and anything unreadable gets the generic sentence: no
+ *  field key and no server text ever reaches the user (UX 54). */
+export function refusalWords(raw: string, what: string, words: (key: string) => FieldWords | null): string {
+  const generic = 'Not saved to the Library: the Library refused it. Check the fields and save again.'
   const m = /^invalid [a-z_ ]+: ([A-Za-z0-9_.]+): (.+)$/s.exec(raw.trim())
-  if (!m) return `Not saved to the Library: it was refused (${raw.trim()}).`
-  const label = labelOf(m[1].split('.')[0]).replace(/\s*\(.*\)\s*$/, '')
+  const f = m ? words(m[1].split('.')[0]) : null
+  if (!m || !f) return generic
+  const label = f.label.replace(/\s*\(.*\)\s*$/, '')
   if (/field required|missing/i.test(m[2])) return `Not saved to the Library: give ${what} its ${label} first.`
-  return `Not saved to the Library: the ${label} of ${what} is not valid (${m[2].replace(/\.$/, '')}).`
+  return `Not saved to the Library: the ${label} of ${what} is not valid.${f.hint ? ` It must be ${f.hint}.` : ''}`
 }

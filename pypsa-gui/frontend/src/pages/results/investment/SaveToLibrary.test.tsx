@@ -45,7 +45,7 @@ describe('SaveToLibrary', () => {
     put.mockResolvedValue({ kind: 'contract', id: 'ppa1', version: 2, hash: 'b' } as never)
     show(); fireEvent.click(button())
     await waitFor(() => expect(screen.getByRole('status').textContent).toContain('version 2 (a new version of an existing item)'))
-    expect(screen.getByRole('status').textContent).toContain('projects that picked an earlier version keep it until you update them.')
+    expect(screen.getByRole('status').textContent).toContain('. Projects that picked an earlier version keep it until you update them.')
     expect(savedWords('ppa1', { version: 2 }, 2)).toBe(
       'Nothing changed: “ppa1” is already in the Library as version 2. Everyone in your organisation can use it.')
   })
@@ -61,13 +61,15 @@ describe('SaveToLibrary', () => {
     await waitFor(() => expect(screen.getByRole('alert').textContent).toContain('no “/”, “?” or “#”'))
     expect(put).not.toHaveBeenCalled()
   })
-  it('words other refusals as one sentence, with a generic fallback', () => {
-    const l = (k: string) => k.replace(/_/g, ' ')
-    expect(refusalWords('invalid connection_agreement: import_cap_mw: Field required', 'the connection agreement', l))
-      .toBe('Not saved to the Library: give the connection agreement its import cap mw first.')
-    expect(refusalWords('invalid contract: tenor_years: Input should be greater than 0', 'PPA ppa1', l))
-      .toBe('Not saved to the Library: the tenor years of PPA ppa1 is not valid (Input should be greater than 0).')
-    expect(refusalWords('boom', 'PPA ppa1', l)).toBe('Not saved to the Library: it was refused (boom).')
+  it('words other refusals as plain sentences with no key and no server text', () => {
+    const f = (k: string) => ({ import_cap_mw: { label: 'import cap' }, tenor_years: { label: 'tenor (years)', hint: '1 or more' } } as Record<string, { label: string; hint?: string }>)[k] ?? null
+    expect(refusalWords('invalid connection_agreement: import_cap_mw: Field required', 'the connection agreement', f))
+      .toBe('Not saved to the Library: give the connection agreement its import cap first.')
+    expect(refusalWords('invalid contract: tenor_years: Input should be greater than 0', 'PPA ppa1', f))
+      .toBe('Not saved to the Library: the tenor of PPA ppa1 is not valid. It must be 1 or more.')
+    const generic = 'Not saved to the Library: the Library refused it. Check the fields and save again.'
+    expect(refusalWords('invalid contract: some_internal_key: Field required', 'PPA ppa1', f)).toBe(generic)
+    expect(refusalWords('boom', 'PPA ppa1', f)).toBe(generic)
   })
   it('carries the illustrative label when an untouched illustrative value is saved, and not otherwise', () => {
     expect(libraryMeta([])).toEqual({})
