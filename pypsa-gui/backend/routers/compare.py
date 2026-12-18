@@ -744,7 +744,12 @@ def _used_values(resolved: dict, inputs: dict) -> dict:
     resolved and the X/R as `project_inputs` set it. DC chain 25 (GK A U3): the inner rounds' unit commitment is a
     recorded input, so a rerun in the other mode never reads as this one."""
     held = ("link", "ramp_mw_per_min", "envelope", "pq")
-    return {k: resolved.get(k) for k in held} | {"xr": inputs["xr"], "uc_inner": inputs.get("uc_inner", "project")}
+    used = {k: resolved.get(k) for k in held} | {"xr": inputs["xr"], "uc_inner": inputs.get("uc_inner", "project")}
+    # DC 20 follow-up (c): RAM rows raise the solves' firm-power k, so a run with them never reads as one without.
+    # Only when given, so a digest without RAM rows keeps its bytes.
+    if inputs.get("ram_rows"):
+        used["ram_rows"] = list(inputs["ram_rows"])
+    return used
 
 
 def _fingerprint_request(request: dict, used_values: dict) -> dict:
