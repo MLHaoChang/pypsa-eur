@@ -13,6 +13,7 @@ import { projectsApi } from '../../api/projects'
 import {
   AS_LAST_SAVED, INPUT_WORKBOOK_DESC, INPUT_WORKBOOK_LABEL, SAVE_FIRST_REASON, TEMPLATE_DESC, TEMPLATE_LABEL,
 } from '../../components/workbook/workbookWords'
+import { downloadResultsWorkbook, exportFailureText } from '../../components/downloads/ResultsWorkbookDownload'
 import { saveProjectQuietly, slugify } from '../../utils/projectActions'
 import { nk } from '../../utils/queryKeys'
 import {
@@ -69,6 +70,11 @@ export default function ExportsTab() {
   const handleExport = async (stored = false) => {
     setExporting(true)
     try {
+      if (exportFmt === 'workbook') {
+        const fname = exportFilename.trim() || slugify(projectName)
+        if (await downloadResultsWorkbook(workbook, stored, fname)) setStaleNotice(null)
+        return
+      }
       let blob: Blob
       let ext: string
       let templateName: string | null = null
@@ -79,14 +85,6 @@ export default function ExportsTab() {
         }
         blob = await projectsApi.downloadBundle(currentProject)
         ext = '.pypsaproj.zip'
-      } else if (exportFmt === 'workbook') {
-        const wb = await ioApi.exportResultsWorkbook(workbook.extra, workbook.all, stored)
-        if (!wb) {
-          toast.error('Run the model first: the results workbook holds the solved results.')
-          return
-        }
-        blob = wb
-        ext = '.xlsx'
       } else if (exportFmt === 'input' || exportFmt === 'template') {
         if (exportFmt === 'input' && !currentProject) return
         const f = exportFmt === 'input' ? await workbookApi.project(currentProject!) : await workbookApi.template()
@@ -109,7 +107,7 @@ export default function ExportsTab() {
       toast.success(`Downloaded ${fname}`)
     } catch (e) {
       if (e instanceof WorkbookStaleError) { setStaleNotice(e.message); return }
-      toast.error(['workbook', 'input', 'template', 'excel'].includes(exportFmt) && e instanceof Error && !('isAxiosError' in e) ? e.message : 'Export failed')
+      toast.error(['workbook', 'input', 'template', 'excel'].includes(exportFmt) ? exportFailureText(e) : 'Export failed')
     } finally { setExporting(false) }
   }
 

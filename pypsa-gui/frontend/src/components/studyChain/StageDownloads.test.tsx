@@ -8,6 +8,8 @@ import { studyChainApi, studyStagesApi, type AssumptionRow, type StageRow, type 
 import { resultsApi } from '../../api/simulation'
 import { useUIStore } from '../../store/uiStore'
 import * as flowApi from '../../api/flow'
+import { ioApi, WorkbookStaleError } from '../../api/io'
+import ExportsTab from '../../pages/results/ExportsTab'
 
 vi.mock('../../layout/flowNavigation', () => ({
   showResultsTab: vi.fn(), openStudyBasis: vi.fn(), openSectionInGuided: vi.fn(), openStageInputs: vi.fn(), openPowerQuality: vi.fn(),
@@ -78,5 +80,54 @@ describe('Stage downloads (Expert study chain)', () => {
     render(<QueryClientProvider client={qc}><DataRequestActions testId="r" openCount={2} /><FmecaSection /></QueryClientProvider>)
     expect(screen.getByTestId('r-download').textContent).toBe('Download request list')
     await waitFor(() => expect(screen.getByText('Download FMECA (.xlsx)')).toBeTruthy())
+  })
+
+  const listing = (over: object = {}) => ({ views: [{ view_id: 'v', available: true, selected: true, card: 'c' }], run: null, blocked: null, stored_export: false, ...over })
+
+  it('offers the results workbook on Dispatch with Exports\' defaults and a label naming the format', async () => {
+    vi.spyOn(ioApi, 'resultsWorkbookViews').mockResolvedValue(listing() as never)
+    const spy = vi.spyOn(ioApi, 'exportResultsWorkbook').mockResolvedValue(new Blob(['x']))
+    URL.createObjectURL = vi.fn(() => 'blob:x'); URL.revokeObjectURL = vi.fn()
+    mount({ dispatch: 'done' })
+    const row = await screen.findByTestId('stage-dispatch-downloads')
+    fireEvent.click(within(row).getByText('Download results workbook (.xlsx)'))
+    await waitFor(() => expect(spy).toHaveBeenCalledWith([], false, false))
+  })
+
+  it('shows no Dispatch row without a solve, and the route\'s sentence as visible text when blocked', async () => {
+    vi.spyOn(ioApi, 'resultsWorkbookViews').mockResolvedValue(listing({ views: [{ view_id: 'v', available: false, selected: false, card: 'c' }] }) as never)
+    mount({ dispatch: 'done' })
+    await screen.findByTestId('study-chain-workspace')
+    await new Promise(r => setTimeout(r, 50))
+    expect(screen.queryByTestId('stage-dispatch-downloads')).toBeNull()
+    cleanup(); vi.restoreAllMocks()
+    vi.spyOn(ioApi, 'resultsWorkbookViews').mockResolvedValue(listing({ blocked: 'The inputs changed after this run.', stored_export: true }) as never)
+    mount({ dispatch: 'out_of_date' })
+    expect((await screen.findByTestId('results-workbook-reason')).textContent).toBe('The inputs changed after this run.')
+    expect(screen.getByTestId('results-workbook-stored').textContent).toBe('Export the last run')
+    expect(within(screen.getByTestId('stage-dispatch-downloads')).getByText('Out of date')).toBeTruthy()
+    expect(screen.getByText('Download results workbook (.xlsx)').closest('button')!.hasAttribute('disabled')).toBe(true)
+  })
+
+  it('keeps the route\'s stale sentence and the stored retry on a stale refusal', async () => {
+    vi.spyOn(ioApi, 'resultsWorkbookViews').mockResolvedValue(listing() as never)
+    const spy = vi.spyOn(ioApi, 'exportResultsWorkbook').mockRejectedValueOnce(new WorkbookStaleError('Out of date: x.')).mockResolvedValue(new Blob(['x']))
+    URL.createObjectURL = vi.fn(() => 'blob:x'); URL.revokeObjectURL = vi.fn()
+    mount({ dispatch: 'done' })
+    fireEvent.click(await screen.findByText('Download results workbook (.xlsx)'))
+    expect((await screen.findByTestId('results-workbook-stale')).textContent).toContain('Out of date: x.')
+    fireEvent.click(within(screen.getByTestId('results-workbook-stale')).getByText('Export the last run'))
+    await waitFor(() => expect(spy).toHaveBeenLastCalledWith([], false, true))
+  })
+
+  it('is the same export function Exports uses', async () => {
+    vi.spyOn(ioApi, 'resultsWorkbookViews').mockResolvedValue(listing() as never)
+    const spy = vi.spyOn(ioApi, 'exportResultsWorkbook').mockResolvedValue(new Blob(['x']))
+    URL.createObjectURL = vi.fn(() => 'blob:x'); URL.revokeObjectURL = vi.fn()
+    useUIStore.setState({ currentProject: 'p', projectName: 'My Project', ioModalFormat: 'workbook' } as never)
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(<QueryClientProvider client={qc}><ExportsTab /></QueryClientProvider>)
+    fireEvent.click(await screen.findByText('Download File'))
+    await waitFor(() => expect(spy).toHaveBeenCalledWith([], false, false))
   })
 })
