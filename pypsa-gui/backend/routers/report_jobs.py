@@ -33,7 +33,6 @@ the report says who wrote it.
 Job state lives in the session's solver state under `report_job` (the
 `eh_study` shape: `thread` and `stop_event` never reach the wire).
 """
-
 from __future__ import annotations
 
 import logging
@@ -124,14 +123,12 @@ class RegenerateSectionBody(BaseModel):
 
 def _resolve_profile() -> Any:
     from services import llm_config
-
     return llm_config.resolve_profile(None)
 
 
 def _provider_for_profile(profile: Any) -> tuple[Any, str | None]:
     """`(provider, error_kind|None)` — the chat harness's own factory."""
     from services import chat_service
-
     return chat_service._provider_for_profile(profile)
 
 
@@ -140,36 +137,26 @@ def _provider_or_400(profile: Any) -> Any:
     if provider is not None:
         return provider
     if err == "missing_api_key":
-        raise HTTPException(
-            400,
-            {
-                "error_kind": "missing_api_key",
-                "message": f"The active LLM profile ({profile.id}) has no API key "
-                "configured; add one in the LLM settings or pick another "
-                "profile.",
-            },
-        )
+        raise HTTPException(400, {
+            "error_kind": "missing_api_key",
+            "message": f"The active LLM profile ({profile.id}) has no API key "
+                       "configured; add one in the LLM settings or pick another "
+                       "profile.",
+        })
     if err == "sdk_not_installed":
-        raise HTTPException(
-            400,
-            {
-                "error_kind": "sdk_not_installed",
-                "message": f"The SDK the active LLM profile ({profile.id}) needs is "
-                "not installed in this build.",
-            },
-        )
-    raise HTTPException(
-        400,
-        {
-            "error_kind": err or "internal_error",
-            "message": f"The active LLM profile ({profile.id}) cannot be used: {err}.",
-        },
-    )
+        raise HTTPException(400, {
+            "error_kind": "sdk_not_installed",
+            "message": f"The SDK the active LLM profile ({profile.id}) needs is "
+                       "not installed in this build.",
+        })
+    raise HTTPException(400, {
+        "error_kind": err or "internal_error",
+        "message": f"The active LLM profile ({profile.id}) cannot be used: {err}.",
+    })
 
 
 def _state() -> Any:
     from routers.simulation import _state
-
     return _state
 
 
@@ -186,48 +173,32 @@ def _evidence_for(project: AuthorizedProject, *, harness_run: dict | None = None
     eh_report = _current_eh_report()
     study_report = _current_study_report()
     worksheet = load_worksheet(project.directory)
-    evidence = collect_evidence(
-        study_report=study_report,
-        eh_report=eh_report,
-        worksheet=worksheet,
-        harness_run=harness_run,
-        **_current_chapter_sources(project),
-    )
+    evidence = collect_evidence(study_report=study_report, eh_report=eh_report,
+                                worksheet=worksheet, harness_run=harness_run,
+                                **_current_chapter_sources(project))
     # Screening, template assumptions and the model summary alone are not
     # evidence to report on; a current solve's network chapters are (LC-21).
-    if not any(
-        s.status == "ok"
-        for s in evidence.sections.values()
-        if s.kind
-        not in ("grid_readiness", "template_ledger", "harness_run", *DISPLAY_ONLY_KINDS)
-        and s.section_id != "model_summary"
-    ):
-        raise HTTPException(
-            400,
-            {
-                "error_kind": "no_evidence",
-                "message": "Nothing to report on: no current solve, no Energy Hub reference "
-                "design, no reliability surface and no expert worksheet rows exist "
-                "in this session. Solve the network, run a study (run_eh_study or "
-                "an adequacy study), or create an evidence-only report.",
-            },
-        )
-    return evidence, _render_figures(
-        eh_report,
-        project.directory,
-        charts=harness_run is None and not assistant_strict_active(),
-    )
+    if not any(s.status == "ok" for s in evidence.sections.values()
+               if s.kind not in ("grid_readiness", "template_ledger", "harness_run",
+                                 *DISPLAY_ONLY_KINDS)
+               and s.section_id != "model_summary"):
+        raise HTTPException(400, {
+            "error_kind": "no_evidence",
+            "message": "Nothing to report on: no current solve, no Energy Hub reference "
+                       "design, no reliability surface and no expert worksheet rows exist "
+                       "in this session. Solve the network, run a study (run_eh_study or "
+                       "an adequacy study), or create an evidence-only report.",
+        })
+    return evidence, _render_figures(eh_report, project.directory,
+                                     charts=harness_run is None and not assistant_strict_active())
 
 
 def _in_flight(exc: Exception) -> HTTPException:
-    return HTTPException(
-        409,
-        {
-            "error_kind": "report_job_in_flight",
-            "message": "A report is already being generated — wait for it to "
-            "finish or abort it.",
-        },
-    )
+    return HTTPException(409, {
+        "error_kind": "report_job_in_flight",
+        "message": "A report is already being generated — wait for it to "
+                   "finish or abort it.",
+    })
 
 
 def _start(project: AuthorizedProject, *, user_id: Any, **kwargs: Any) -> str:
@@ -239,39 +210,26 @@ def _start(project: AuthorizedProject, *, user_id: Any, **kwargs: Any) -> str:
         # Project-viewer-role 02: the requester and the project row's id, so
         # the job reads the role again before it saves.
         return start_report_job(
-            project_name=project.name,
-            project_dir=project.directory,
-            user_id=user_id,
-            project_id=project.uuid,
-            lock=PyPSAService.get_solver_state_lock(),
-            state=_state(),
-            **kwargs,
-        )
+            project_name=project.name, project_dir=project.directory,
+            user_id=user_id, project_id=project.uuid,
+            lock=PyPSAService.get_solver_state_lock(), state=_state(), **kwargs)
     except ReportJobInFlight as exc:
         raise _in_flight(exc) from exc
     except store.ReportBusy as exc:
         raise _http(exc) from exc
     except SummarySectionUnknown as exc:
-        raise HTTPException(
-            400,
-            {
-                "error_kind": "summary_section_unknown",
-                "message": f"The summary declaration names the section {exc.args[0]}, which the report does not have.",
-            },
-        ) from exc
+        raise HTTPException(400, {
+            "error_kind": "summary_section_unknown",
+            "message": f"The summary declaration names the section {exc.args[0]}, which the report does not have.",
+        }) from exc
     except KeyError as exc:
-        raise HTTPException(
-            404,
-            {
-                "error_kind": "report_section_not_found",
-                "message": f"The report has no section {exc.args[0]!r}.",
-            },
-        ) from exc
+        raise HTTPException(404, {
+            "error_kind": "report_section_not_found",
+            "message": f"The report has no section {exc.args[0]!r}.",
+        }) from exc
 
 
-def _summaries(
-    declared: list[SummaryDeclaration] | None,
-) -> dict[str, list[str]] | None:
+def _summaries(declared: list[SummaryDeclaration] | None) -> dict[str, list[str]] | None:
     """The body's summary declarations as {section_id: listed ids}; a section
     declared twice refuses, as an unknown one does (AA-05 Y1)."""
     if not declared:
@@ -279,13 +237,10 @@ def _summaries(
     out: dict[str, list[str]] = {}
     for item in declared:
         if item.section_id in out:
-            raise HTTPException(
-                400,
-                {
-                    "error_kind": "summary_section_unknown",
-                    "message": f"The summary section {item.section_id} is declared twice.",
-                },
-            )
+            raise HTTPException(400, {
+                "error_kind": "summary_section_unknown",
+                "message": f"The summary section {item.section_id} is declared twice.",
+            })
         out[item.section_id] = list(item.sections)
     return out
 
@@ -303,11 +258,8 @@ def _declared_now() -> list[str]:
     from routers.simulation import get_value_flows
 
     raw = get_value_flows().get("value_flows")
-    return [
-        str(p["id"])
-        for p in (raw or {}).get("participants") or []
-        if isinstance(p, dict) and p.get("id")
-    ]
+    return [str(p["id"]) for p in (raw or {}).get("participants") or []
+            if isinstance(p, dict) and p.get("id")]
 
 
 def _participant_view(body: GenerateReportBody):
@@ -317,27 +269,16 @@ def _participant_view(body: GenerateReportBody):
     from services.study import option_ranking as OR
 
     if body.study_id is not None:
-        raise HTTPException(
-            422,
-            {
-                "error_kind": "report_variant_invalid",
-                "message": "study_id goes with the ranking variants only.",
-            },
-        )
+        raise HTTPException(422, {"error_kind": "report_variant_invalid",
+                                  "message": "study_id goes with the ranking variants only."})
     _bc_ic_check()
     try:
-        return OR.participant_view(
-            _stored_ic_report(), body.participant or "", _declared_now()
-        )
+        return OR.participant_view(_stored_ic_report(), body.participant or "", _declared_now())
     except OR.VariantError as exc:
-        raise HTTPException(
-            exc.status, {"error_kind": exc.kind, "message": exc.message}
-        ) from None
+        raise HTTPException(exc.status, {"error_kind": exc.kind, "message": exc.message}) from None
 
 
-def _option_ranking(
-    project: AuthorizedProject, db: DBSession, body: GenerateReportBody
-):
+def _option_ranking(project: AuthorizedProject, db: DBSession, body: GenerateReportBody):
     """The body's report variant as a ranking (business-case 19) or a participant view (19b),
     or None for the standard report. A stray `n`, `study_id` or `participant` without its
     variant refuses as an unknown variant does."""
@@ -345,48 +286,28 @@ def _option_ranking(
     from services.study import option_ranking as OR
 
     if body.variant is None:
-        if (
-            body.n is not None
-            or body.study_id is not None
-            or body.participant is not None
-        ):
-            raise HTTPException(
-                422,
-                {
-                    "error_kind": "report_variant_invalid",
-                    "message": "n, study_id and participant go with a report variant.",
-                },
-            )
+        if body.n is not None or body.study_id is not None or body.participant is not None:
+            raise HTTPException(422, {"error_kind": "report_variant_invalid",
+                                      "message": "n, study_id and participant go with a report variant."})
         return None
     try:
         OR.check_request(body.variant, body.n, body.participant)
     except OR.VariantError as exc:
-        raise HTTPException(
-            exc.status, {"error_kind": exc.kind, "message": exc.message}
-        ) from None
+        raise HTTPException(exc.status, {"error_kind": exc.kind, "message": exc.message}) from None
     if body.variant == OR.PER_PARTICIPANT:
         return _participant_view(body)
     study_id = body.study_id or studies.report_variants(project, db)["study_id"]
     if study_id is None:
-        raise HTTPException(
-            422,
-            {
-                "error_kind": "report_variant_too_few_options",
-                "message": "No compared options: run a study first.",
-            },
-        )
+        raise HTTPException(422, {"error_kind": "report_variant_too_few_options",
+                                  "message": "No compared options: run a study first."})
     return studies.ranking_for_study(project, study_id, db, body.variant, body.n)
 
 
 _NO_LLM_KINDS = ("missing_api_key", "sdk_not_installed")
 
 
-def _plain_report_if_no_llm(
-    project: AuthorizedProject,
-    profile: Any,
-    body: GenerateReportBody,
-    option_ranking: Any = None,
-) -> dict | None:
+def _plain_report_if_no_llm(project: AuthorizedProject, profile: Any,
+                            body: GenerateReportBody, option_ranking: Any = None) -> dict | None:
     """TE2E-16-PLAIN-1: with no usable LLM profile (`missing_api_key` or
     `sdk_not_installed` only), Generate report stores the plain evidence-only
     report built from the stored results (no key needed) and answers
@@ -399,21 +320,16 @@ def _plain_report_if_no_llm(
     carries over."""
     if assistant_strict_active():
         return None
-    if (
-        body.template_file_id is not None
-        or (body.instruction or "").strip()
-        or body.summaries
-        or body.sections
-        or (body.language or "en").strip().lower() != "en"
-    ):
+    if (body.template_file_id is not None or (body.instruction or "").strip()
+            or body.summaries or body.sections
+            or (body.language or "en").strip().lower() != "en"):
         return None
     _provider, err = _provider_for_profile(profile)
     if err not in _NO_LLM_KINDS:
         return None
     evidence, figure_pngs = _evidence_for(project)
-    stored = store_evidence_only_report(
-        project, evidence, figure_pngs, body.title, option_ranking=option_ranking
-    )
+    stored = store_evidence_only_report(project, evidence, figure_pngs, body.title,
+                                        option_ranking=option_ranking)
     return {"status": "done", "report_id": stored["report_id"], "mode": "plain"}
 
 
@@ -421,9 +337,8 @@ def _plain_report_if_no_llm(
 
 
 @router.get("/{name}/report-variants")
-def report_variants(
-    project: AuthorizedProject = ProjectAccessDep, db: DBSession = Depends(get_db)
-) -> dict:
+def report_variants(project: AuthorizedProject = ProjectAccessDep,
+                    db: DBSession = Depends(get_db)) -> dict:
     """What Generate report may offer as variants (business-case 19): the newest study with an
     assembled report, how many options carry an NPV or an IRR, and whether its compare is stale."""
     from routers import studies
@@ -435,19 +350,15 @@ def report_variants(
     # that case is out of date (generate would refuse them with a 409).
     from routers.results import _bc_ic_current
 
-    parties = (
-        OR.participants_offered(_stored_ic_report()) if _bc_ic_current() is None else []
-    )
+    parties = OR.participants_offered(_stored_ic_report()) if _bc_ic_current() is None else []
     return {**out, "participants": parties}
 
 
 @router.post("/{name}/reports/generate")
-def generate_report(
-    body: GenerateReportBody,
-    project: AuthorizedProject = ProjectAccessDep,
-    db: DBSession = Depends(get_db),
-    user: User | None = Depends(optional_user),
-) -> dict:
+def generate_report(body: GenerateReportBody,
+                    project: AuthorizedProject = ProjectAccessDep,
+                    db: DBSession = Depends(get_db),
+                    user: User | None = Depends(optional_user)) -> dict:
     """
     Start a generated report (v1) from the session's current result state on
     the active LLM profile. Poll `GET …/generate/status`; read the document
@@ -462,10 +373,8 @@ def generate_report(
         _data, outline = _resolve_template(project, body.template_file_id)
         template_kwargs = {
             "template_file_id": body.template_file_id,
-            "meta_updates": {
-                "template_mode": outline.mode,
-                "template_language": outline.language,
-            },
+            "meta_updates": {"template_mode": outline.mode,
+                             "template_language": outline.language},
         }
         language = language or outline.language
     option_ranking = _option_ranking(project, db, body)
@@ -476,31 +385,19 @@ def generate_report(
     provider = _provider_or_400(profile)
     evidence, figure_pngs = _evidence_for(project)
     report_id = _start(
-        project,
-        user_id=user.id if user else None,
-        evidence=evidence,
-        figure_pngs=figure_pngs,
-        profile=profile,
-        provider=provider,
-        language=language or "en",
-        sections=body.sections,
-        instruction=body.instruction,
-        title=body.title,
-        summaries=_summaries(body.summaries),
-        option_ranking=option_ranking,
-        **template_kwargs,
-    )
+        project, user_id=user.id if user else None, evidence=evidence, figure_pngs=figure_pngs, profile=profile,
+        provider=provider, language=language or "en",
+        sections=body.sections, instruction=body.instruction, title=body.title,
+        summaries=_summaries(body.summaries), option_ranking=option_ranking,
+        **template_kwargs)
     return {"status": "running", "report_id": report_id}
 
 
 @router.post("/{name}/reports/{report_id}/template/plan")
-def propose_template_plan(
-    report_id: str,
-    body: ProposeMappingBody,
-    project: AuthorizedProject = ProjectAccessDep,
-    db: DBSession = Depends(get_db),
-    user: User | None = Depends(optional_user),
-) -> dict:
+def propose_template_plan(report_id: str, body: ProposeMappingBody,
+                          project: AuthorizedProject = ProjectAccessDep,
+                          db: DBSession = Depends(get_db),
+                          user: User | None = Depends(optional_user)) -> dict:
     """
     Start the mapping job for the report's bound UNTAGGED template: one
     generation call on the active LLM profile proposes how the template's
@@ -519,31 +416,20 @@ def propose_template_plan(
         # here, before anything is claimed, and a test's fake is honoured.
         templates._propose_mapping()
     except ImportError as exc:
-        raise HTTPException(
-            500,
-            {
-                "error_kind": "tool_error",
-                "message": "Untagged templates are not available in this build "
-                "(services.reports.template_untagged is missing).",
-            },
-        ) from exc
+        raise HTTPException(500, {
+            "error_kind": "tool_error",
+            "message": "Untagged templates are not available in this build "
+                       "(services.reports.template_untagged is missing).",
+        }) from exc
     profile = _resolve_profile()
     provider = _provider_or_400(profile)
     language = body.language or outline.language or doc.language or "en"
     try:
         start_mapping_job(
-            project_name=project.name,
-            project_dir=project.directory,
-            document=doc,
-            outline=outline,
-            profile=profile,
-            provider=provider,
-            language=language,
-            user_id=user.id if user else None,
-            project_id=project.uuid,
-            lock=PyPSAService.get_solver_state_lock(),
-            state=_state(),
-        )
+            project_name=project.name, project_dir=project.directory,
+            document=doc, outline=outline, profile=profile, provider=provider,
+            language=language, user_id=user.id if user else None, project_id=project.uuid,
+            lock=PyPSAService.get_solver_state_lock(), state=_state())
     except ReportJobInFlight as exc:
         raise _in_flight(exc) from exc
     except store.ReportBusy as exc:
@@ -566,16 +452,13 @@ def get_generate_status(project: AuthorizedProject = ProjectAccessDep):
     if record is None:
         lost = interrupted_job(project.directory)
         if lost is not None:
-            raise HTTPException(
-                409,
-                {
-                    "error_kind": "report_interrupted",
-                    **lost,
-                    "message": "The report job was interrupted by a server restart "
-                    "before it finished.",
-                    "hint": "generate the report again",
-                },
-            )
+            raise HTTPException(409, {
+                "error_kind": "report_interrupted",
+                **lost,
+                "message": "The report job was interrupted by a server restart "
+                           "before it finished.",
+                "hint": "generate the report again",
+            })
         return Response(status_code=204)
     return record
 
@@ -586,13 +469,10 @@ def abort_generate(project: AuthorizedProject = ProjectAccessDep) -> dict:
     with PyPSAService.get_solver_state_lock():
         record = _state().get(JOB_KEY)
         if not record:
-            raise HTTPException(
-                404,
-                {
-                    "error_kind": "report_job_not_found",
-                    "message": "No report generation has been run in this session.",
-                },
-            )
+            raise HTTPException(404, {
+                "error_kind": "report_job_not_found",
+                "message": "No report generation has been run in this session.",
+            })
         event = record.get("stop_event")
         status = record.get("status")
     if event is not None:
@@ -601,14 +481,10 @@ def abort_generate(project: AuthorizedProject = ProjectAccessDep) -> dict:
 
 
 @router.post("/{name}/reports/{report_id}/sections/{section_id}/regenerate")
-def regenerate_section(
-    report_id: str,
-    section_id: str,
-    body: RegenerateSectionBody,
-    project: AuthorizedProject = ProjectAccessDep,
-    db: DBSession = Depends(get_db),
-    user: User | None = Depends(optional_user),
-) -> dict:
+def regenerate_section(report_id: str, section_id: str, body: RegenerateSectionBody,
+                       project: AuthorizedProject = ProjectAccessDep,
+                       db: DBSession = Depends(get_db),
+                       user: User | None = Depends(optional_user)) -> dict:
     """
     Write one section again, with an optional instruction, from the latest
     version of the report; the result is saved as the next version with
@@ -631,13 +507,10 @@ def regenerate_section(
         raise _http(exc) from exc
     section = next((s for s in base.sections if s.section_id == section_id), None)
     if section is None:
-        raise HTTPException(
-            404,
-            {
-                "error_kind": "report_section_not_found",
-                "message": f"Report {report_id} has no section {section_id!r}.",
-            },
-        )
+        raise HTTPException(404, {
+            "error_kind": "report_section_not_found",
+            "message": f"Report {report_id} has no section {section_id!r}.",
+        })
     instruction = (body.instruction or "").strip() or None
     source: str | None = "body" if instruction else None
     if instruction is None:
@@ -647,20 +520,9 @@ def regenerate_section(
     provider = _provider_or_400(profile)
     evidence, figure_pngs = _evidence_for(project)
     _start(
-        project,
-        user_id=user.id if user else None,
-        evidence=evidence,
-        figure_pngs=figure_pngs,
-        profile=profile,
-        provider=provider,
-        language=body.language or base.language or "en",
-        instruction=instruction,
-        base_document=base,
-        regenerate_section=section_id,
-    )
-    return {
-        "status": "running",
-        "report_id": report_id,
-        "version": base.version,
-        "instruction_source": source,
-    }
+        project, user_id=user.id if user else None, evidence=evidence, figure_pngs=figure_pngs, profile=profile,
+        provider=provider, language=body.language or base.language or "en",
+        instruction=instruction, base_document=base,
+        regenerate_section=section_id)
+    return {"status": "running", "report_id": report_id, "version": base.version,
+            "instruction_source": source}
