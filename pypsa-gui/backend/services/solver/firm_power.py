@@ -101,7 +101,9 @@ def settings(cfg) -> dict | None:
     if k is None:
         k = 0
     if isinstance(k, bool) or not isinstance(k, (int, np.integer)) or k < 0:
-        raise FirmPowerRefusal(f"firm_power_k must be a whole number of units >= 0, got {k!r}")
+        raise FirmPowerRefusal(
+            f"firm_power_k must be a whole number of units >= 0, got {k!r}"
+        )
     if target is not None:
         from services.study_chain import availability as _av
 
@@ -112,20 +114,27 @@ def settings(cfg) -> dict | None:
         target = float(target)
         if not 0.0 < target < 1.0:
             raise FirmPowerRefusal(
-                f"firm_power_availability_target must be a fraction in (0, 1), got {target:g}")
+                f"firm_power_availability_target must be a fraction in (0, 1), got {target:g}"
+            )
     duration = getattr(cfg, "firm_power_bess_duration_h", None)
     if duration is not None:
         duration = _positive("firm_power_bess_duration_h", duration)
     raw_units = getattr(cfg, "firm_power_unit_mw", None) or {}
     if not isinstance(raw_units, dict):
-        raise FirmPowerRefusal(f"firm_power_unit_mw must map asset names to MW, got {raw_units!r}")
-    unit_mw = {str(a): _positive(f"firm_power_unit_mw[{a}]", v) for a, v in raw_units.items()}
+        raise FirmPowerRefusal(
+            f"firm_power_unit_mw must map asset names to MW, got {raw_units!r}"
+        )
+    unit_mw = {
+        str(a): _positive(f"firm_power_unit_mw[{a}]", v) for a, v in raw_units.items()
+    }
     return {"k": int(k), "target": target, "duration_h": duration, "unit_mw": unit_mw}
 
 
 def enabled(cfg) -> bool:
-    return getattr(cfg, "firm_power_k", None) not in (None, 0) or \
-        getattr(cfg, "firm_power_availability_target", None) is not None
+    return (
+        getattr(cfg, "firm_power_k", None) not in (None, 0)
+        or getattr(cfg, "firm_power_availability_target", None) is not None
+    )
 
 
 # ── the facts: everything the row knows before an LP exists ───────────────────────────────────────
@@ -148,11 +157,14 @@ def _count(name: str, mw: float, rating: float, what: str) -> int:
     if abs(units - whole) > 1e-9 * max(1.0, units):
         raise FirmPowerRefusal(
             f"{name}: {what} {mw:g} MW is not a whole number of {rating:g} MW units ({units:g}); set "
-            "firm_power_unit_mw for it")
+            "firm_power_unit_mw for it"
+        )
     return int(whole)
 
 
-def _k_for_target(target: float, fleet: list[tuple[str, float, float]]) -> tuple[int, float]:
+def _k_for_target(
+    target: float, fleet: list[tuple[str, float, float]]
+) -> tuple[int, float]:
     """The smallest k with P(more than k units out) <= 1 - target over ``fleet`` [(name, rating, q)],
     and that probability. Refused when every unit would have to count as out."""
     from services.adequacy.ram_exchange import FLEET_ALL_OUT, outage_count_pmf
@@ -167,7 +179,9 @@ def _k_for_target(target: float, fleet: list[tuple[str, float, float]]) -> tuple
     return int(k), float(tail[k])
 
 
-def facts(n, cfg, snapshots=None, *, demand_scaled_in_place: bool = False) -> dict | None:
+def facts(
+    n, cfg, snapshots=None, *, demand_scaled_in_place: bool = False
+) -> dict | None:
     """The rule's numbers per period, read from the config and the network alone (no ``n.model``).
 
     None when the rule is off. Refuses (``FirmPowerRefusal``) a credited extendable with no unit rating, a
@@ -177,9 +191,13 @@ def facts(n, cfg, snapshots=None, *, demand_scaled_in_place: bool = False) -> di
     st = settings(cfg)
     if st is None:
         return None
-    scope = _adequacy.firm_scope(n, cfg, snapshots, demand_scaled_in_place=demand_scaled_in_place)
+    scope = _adequacy.firm_scope(
+        n, cfg, snapshots, demand_scaled_in_place=demand_scaled_in_place
+    )
     if scope is None:
-        raise FirmPowerRefusal("firm power needs the network's buses and loads; none were found")
+        raise FirmPowerRefusal(
+            "firm power needs the network's buses and loads; none were found"
+        )
     snaps, elec = scope["snapshots"], scope["elec_buses"]
     walk = _adequacy.firm_walk(n, elec)
     imports = _adequacy._grid_imports(n, elec)
@@ -208,7 +226,8 @@ def facts(n, cfg, snapshots=None, *, demand_scaled_in_place: bool = False) -> di
     if duration is None and any(r["kind"] == "storage" for r in credited):
         names = ", ".join(r["name"] for r in credited if r["kind"] == "storage")
         raise FirmPowerRefusal(
-            f"firm power credits battery {names} for a duration: set firm_power_bess_duration_h")
+            f"firm power credits battery {names} for a duration: set firm_power_bess_duration_h"
+        )
 
     for raw in credited:
         if raw["kind"] == "generator":
@@ -217,13 +236,19 @@ def facts(n, cfg, snapshots=None, *, demand_scaled_in_place: bool = False) -> di
             if raw["extendable"] and raw["rating"] is None:
                 raise FirmPowerRefusal(
                     f"{raw['name']}: an extendable unit needs a unit rating to trip (p_nom_mod or "
-                    "firm_power_unit_mw)")
-            raw["fixed_units"] = (0 if raw["extendable"] or raw["rating"] is None
-                                  else _count(raw["name"], raw["p_nom"], raw["rating"], "p_nom"))
+                    "firm_power_unit_mw)"
+                )
+            raw["fixed_units"] = (
+                0
+                if raw["extendable"] or raw["rating"] is None
+                else _count(raw["name"], raw["p_nom"], raw["rating"], "p_nom")
+            )
             if raw["extendable"] and raw["rating"] is not None:
                 raw["max_units"] = None
                 if math.isfinite(raw["p_nom_max"]):
-                    raw["max_units"] = _count(raw["name"], raw["p_nom_max"], raw["rating"], "p_nom_max")
+                    raw["max_units"] = _count(
+                        raw["name"], raw["p_nom_max"], raw["rating"], "p_nom_max"
+                    )
         else:
             beta = raw["max_hours"] * raw["efficiency_dispatch"] / duration
             raw["coef"] = max(0.0, min(raw["p_max_pu_static"], beta))
@@ -232,28 +257,45 @@ def facts(n, cfg, snapshots=None, *, demand_scaled_in_place: bool = False) -> di
             if raw["source"] == "missing" or math.isnan(q) or not 0.0 <= q < 1.0:
                 raise FirmPowerRefusal(
                     f"{raw['name']}: no usable outage rate (source {raw['source']}), so the availability "
-                    "target cannot count it; set its outage_rate_value")
+                    "target cannot count it; set its outage_rate_value"
+                )
             if raw["extendable"] and raw["max_units"] is None:
                 raise FirmPowerRefusal(
                     f"{raw['name']}: an extendable unit with no p_nom_max has no largest fleet, so the "
-                    "availability target cannot count its units; set p_nom_max")
+                    "availability target cannot count its units; set p_nom_max"
+                )
 
     out_periods: dict[str, dict] = {}
     for P in scope["periods"]:
         in_p = (scope["period_of"] == P).to_numpy()
         demand_p = scope["demand"][in_p]
         peak = float(demand_p.max()) if len(demand_p) else 0.0
-        active = {c: _adequacy.active_mask(n, c, P) for c in ("generators", "storage_units")}
+        active = {
+            c: _adequacy.active_mask(n, c, P) for c in ("generators", "storage_units")
+        }
         behind: set[str] = set()
         if imports is not None:
             topo = _adequacy._import_topology(
-                n, elec, imports, snaps[in_p], lambda comp, P=P: _adequacy.active_mask(n, comp, P))
-            behind = {r["name"] for r in credited if topo["stage_of"].get(r["bus"]) is not None}
-        here = [r for r in credited
-                if bool(active[r["comp"]].get(r["name"], False)) and r["name"] not in behind]
+                n,
+                elec,
+                imports,
+                snaps[in_p],
+                lambda comp, P=P: _adequacy.active_mask(n, comp, P),
+            )
+            behind = {
+                r["name"]
+                for r in credited
+                if topo["stage_of"].get(r["bus"]) is not None
+            }
+        here = [
+            r
+            for r in credited
+            if bool(active[r["comp"]].get(r["name"], False)) and r["name"] not in behind
+        ]
         if not here:
             raise FirmPowerRefusal(
-                f"period {P}: no on-site unit is credited for firm power, so the rule cannot be met")
+                f"period {P}: no on-site unit is credited for firm power, so the rule cannot be met"
+            )
         k = st["k"]
         p_exceed = None
         if st["target"] is not None:
@@ -269,22 +311,31 @@ def facts(n, cfg, snapshots=None, *, demand_scaled_in_place: bool = False) -> di
         for r in here:
             if r["kind"] != "generator" or r["rating"] is None:
                 continue
-            count = (min(k, r["max_units"]) if r["max_units"] is not None else k) \
-                if r["extendable"] else r["fixed_units"]
+            count = (
+                (min(k, r["max_units"]) if r["max_units"] is not None else k)
+                if r["extendable"]
+                else r["fixed_units"]
+            )
             units += [(r["rating"], r["name"])] * count
         units.sort(key=lambda u: (-u[0], u[1]))
         trips = units[:k]
         loss = float(sum(mw for mw, _ in trips))
         fixed = float(sum(r["coef"] * r["p_nom"] for r in here if not r["extendable"]))
-        terms = [{"name": r["name"], "var": r["var"], "coef": float(r["coef"])}
-                 for r in here if r["extendable"] and r["coef"] > 0.0]
-        reach = fixed + sum(t["coef"] * next(r["p_nom_max"] for r in here if r["name"] == t["name"])
-                            for t in terms)
+        terms = [
+            {"name": r["name"], "var": r["var"], "coef": float(r["coef"])}
+            for r in here
+            if r["extendable"] and r["coef"] > 0.0
+        ]
+        reach = fixed + sum(
+            t["coef"] * next(r["p_nom_max"] for r in here if r["name"] == t["name"])
+            for t in terms
+        )
         required = peak + loss
         if reach + 1e-9 < required:
             raise FirmPowerRefusal(
                 f"period {P}: firm power needs {required:,.1f} MW (peak {peak:,.1f} + loss of the {k} largest "
-                f"unit(s) {loss:,.1f}) but the credited fleet tops out at {reach:,.1f} MW")
+                f"unit(s) {loss:,.1f}) but the credited fleet tops out at {reach:,.1f} MW"
+            )
         out_periods[str(P)] = {
             "peak_mw": peak,
             "k": int(k),
@@ -295,9 +346,15 @@ def facts(n, cfg, snapshots=None, *, demand_scaled_in_place: bool = False) -> di
             "fixed_credit_mw": fixed,
             "terms": terms,
             "behind_import": sorted(behind),
-            "fleet": [r["name"] for r in here if r["kind"] == "generator" and r["rating"] is not None],
+            "fleet": [
+                r["name"]
+                for r in here
+                if r["kind"] == "generator" and r["rating"] is not None
+            ],
         }
-    for name in sorted({b for per in out_periods.values() for b in per["behind_import"]}):
+    for name in sorted(
+        {b for per in out_periods.values() for b in per["behind_import"]}
+    ):
         not_credited.append({"name": name, "reason": NO_CREDIT["behind_import"]})
 
     from services.study_chain.availability import metric_ref
@@ -309,9 +366,16 @@ def facts(n, cfg, snapshots=None, *, demand_scaled_in_place: bool = False) -> di
         "metric": metric_ref() if st["target"] is not None else None,
         "bess_duration_h": duration,
         "starts_full": True,
-        "credited": [{"name": r["name"], "kind": r["kind"], "coef": float(r["coef"]),
-                      "rating_mw": r.get("rating"), "extendable": bool(r["extendable"])}
-                     for r in credited],
+        "credited": [
+            {
+                "name": r["name"],
+                "kind": r["kind"],
+                "coef": float(r["coef"]),
+                "rating_mw": r.get("rating"),
+                "extendable": bool(r["extendable"]),
+            }
+            for r in credited
+        ],
         "not_credited": not_credited,
         "periods": out_periods,
     }
@@ -355,13 +419,19 @@ def add_rows(n, cfg, snapshots, log_queue=None) -> dict:
         per["row"] = None
         if not lhs:
             # The facts already refused an unreachable period, so the fixed fleet meets it: no row.
-            _safe_log(log_queue, f"[firm power] period {P}: met by the fixed fleet, no row needed")
+            _safe_log(
+                log_queue,
+                f"[firm power] period {P}: met by the fixed fleet, no row needed",
+            )
             continue
         name = f"firm_power_{P}"
         m.add_constraints(sum(lhs) >= rhs, name=name)
         per["row"] = name
-        _safe_log(log_queue, f"[firm power] period {P}: {per['required_mw']:,.1f} MW required after the "
-                             f"{per['k']} largest unit(s) trip ({per['loss_assumed_mw']:,.1f} MW)")
+        _safe_log(
+            log_queue,
+            f"[firm power] period {P}: {per['required_mw']:,.1f} MW required after the "
+            f"{per['k']} largest unit(s) trip ({per['loss_assumed_mw']:,.1f} MW)",
+        )
     if isinstance(n.meta, dict):
         n.meta[META_KEY] = f
     return f
@@ -388,12 +458,18 @@ def finish(n) -> dict | None:
     for per in rec["periods"].values():
         firm = per["fixed_credit_mw"]
         for t in per["terms"]:
-            comp = "generators" if by_name[t["name"]]["kind"] == "generator" else "storage_units"
+            comp = (
+                "generators"
+                if by_name[t["name"]]["kind"] == "generator"
+                else "storage_units"
+            )
             firm += t["coef"] * solved(comp, t["name"])
         built: list[float] = []
         for name in per["fleet"]:
             rating = by_name[name]["rating_mw"]
-            built += [rating] * int(math.ceil(solved("generators", name) / rating - 1e-6))
+            built += [rating] * int(
+                math.ceil(solved("generators", name) / rating - 1e-6)
+            )
         built.sort(reverse=True)
         actual = float(sum(built[: per["k"]]))
         per["solved_firm_mw"] = firm
@@ -405,9 +481,14 @@ def finish(n) -> dict | None:
 
 # ── the per-asset cost split ──────────────────────────────────────────────────────────────────────
 
-_NOMINAL = {"Generator": ("generators", "p_nom"), "StorageUnit": ("storage_units", "p_nom"),
-            "Link": ("links", "p_nom"), "Store": ("stores", "e_nom"), "Line": ("lines", "s_nom"),
-            "Transformer": ("transformers", "s_nom")}
+_NOMINAL = {
+    "Generator": ("generators", "p_nom"),
+    "StorageUnit": ("storage_units", "p_nom"),
+    "Link": ("links", "p_nom"),
+    "Store": ("stores", "e_nom"),
+    "Line": ("lines", "s_nom"),
+    "Transformer": ("transformers", "s_nom"),
+}
 
 
 def cost_split(n, cfg) -> dict:
@@ -423,7 +504,9 @@ def cost_split(n, cfg) -> dict:
     and the objective does not) and ``unexplained`` (custom LP terms; 0 on a plain solve), so
     ``Σ total_eur + objective_constant + unexplained == n.objective`` exactly."""
     if isinstance(n.snapshots, pd.MultiIndex):
-        raise FirmPowerRefusal("the cost split reads single-period networks; this one has investment periods")
+        raise FirmPowerRefusal(
+            "the cost split reads single-period networks; this one has investment periods"
+        )
     objective = getattr(n, "objective", None)
     if objective is None or not math.isfinite(float(objective)):
         raise FirmPowerRefusal("the cost split needs a solved network (no objective)")
@@ -431,7 +514,11 @@ def cost_split(n, cfg) -> dict:
 
     fixed_cost = periodized_capital_costs(n, cfg)
     opex = n.statistics.opex(groupby=["name"])
-    opex_of = {(str(c), str(a)): float(v) for (c, a), v in opex.items() if math.isfinite(float(v))}
+    opex_of = {
+        (str(c), str(a)): float(v)
+        for (c, a), v in opex.items()
+        if math.isfinite(float(v))
+    }
     rows: list[dict[str, Any]] = []
     for comp, (attr, nom) in _NOMINAL.items():
         df = getattr(n, attr)
@@ -445,20 +532,26 @@ def cost_split(n, cfg) -> dict:
             size = float(df.at[a, f"{nom}_opt"]) if ext else float(df.at[a, nom])
             capex = rate * size if ext else 0.0
             ox = opex_of.get((comp, str(a)), 0.0)
-            rows.append({
-                "component": comp,
-                "name": str(a),
-                "carrier": str(df.at[a, "carrier"]) if "carrier" in df.columns else "",
-                "extendable": ext,
-                "capacity": size,
-                "capex_eur": capex,
-                "opex_eur": ox,
-                "total_eur": capex + ox,
-                "capex_fixed_eur": 0.0 if ext else rate * size,
-            })
+            rows.append(
+                {
+                    "component": comp,
+                    "name": str(a),
+                    "carrier": str(df.at[a, "carrier"])
+                    if "carrier" in df.columns
+                    else "",
+                    "extendable": ext,
+                    "capacity": size,
+                    "capex_eur": capex,
+                    "opex_eur": ox,
+                    "total_eur": capex + ox,
+                    "capex_fixed_eur": 0.0 if ext else rate * size,
+                }
+            )
     by_carrier: dict[str, dict[str, float]] = {}
     for r in rows:
-        acc = by_carrier.setdefault(r["carrier"], {"capex_eur": 0.0, "opex_eur": 0.0, "total_eur": 0.0})
+        acc = by_carrier.setdefault(
+            r["carrier"], {"capex_eur": 0.0, "opex_eur": 0.0, "total_eur": 0.0}
+        )
         for key in acc:
             acc[key] += r[key]
     constant = -float(getattr(n, "objective_constant", 0.0) or 0.0)
