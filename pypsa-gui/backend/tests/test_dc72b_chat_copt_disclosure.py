@@ -206,8 +206,15 @@ def test_an_earlier_answer_keeps_the_note_it_was_captured_with(classical, checke
     # snapshot window: unsupported_snapshot_scope), so no replay re-reads a file.
     second = ask(checked, classical, values)
     assert "1 maintenance window stored, not modelled here" in public_text(second)
+    second_id = approval(second)["answer_id"]
+    second_text = checked.client.get("/api/chat/answers/" + second_id).json()
     _windows(_folder(classical), 3)
+    # Read back after the file changed: the note it was captured with, never the live file's.
     assert _evidence(second)[KEY] == ["1 maintenance window stored, not modelled here"]
+    assert checked.client.get("/api/chat/answers/" + second_id).json() == second_text
+    third = ask(checked, classical, values)
+    assert "3 maintenance windows stored, not modelled here" in public_text(third)
+    assert "3 maintenance windows" not in public_text(second)
 
 
 def test_a_note_that_fails_to_read_never_fails_the_capture(

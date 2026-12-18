@@ -22,6 +22,8 @@ import numpy as np
 from harness import profile_common as common
 from services import figure_words as FW
 
+logger = logging.getLogger(__name__)
+
 PROFILE = "copt-screening/1"
 # /2 carries the ruled figure name for the screening shortfall (AA 28); /1 stays as it was (AA-V1-CHANGE-1).
 PROFILE_V2 = "copt-screening/2"
@@ -251,7 +253,7 @@ def stored_notes(ctx):
     try:
         return [str(row["shown"]) for row in _cc_rows(getattr(ctx, "storage_dir", None))]
     except Exception:
-        logging.getLogger(__name__).warning("COPT stored inputs could not be read for the note", exc_info=True)
+        logger.warning("COPT stored inputs could not be read for the note", exc_info=True)
         return []
 
 
