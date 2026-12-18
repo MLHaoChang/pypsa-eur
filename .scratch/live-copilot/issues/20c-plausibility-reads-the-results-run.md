@@ -32,3 +32,8 @@ So a project whose results the other routes still show (study solve, or a kept s
 - The plausibility read and the other result routes agree on which run they read, or the difference
   is documented and pinned by a test.
 - GK B OK (route/harness).
+
+## Obligation from assistant-assurance 30 (PR #2878, GK B A2)
+
+The checked plausibility read digests the run before the handler runs and re-checks it at capture, in `services/assurance_records.py` `plausibility_source`. That function reads the same `PyPSAService._scoped()`, `solve_freshness` and `_state_snapshot()` as `routers/results.py` `get_plausibility`. When this issue moves the handler to `_results_run()`, move `plausibility_source` with it in the same PR. `tests/assurance_acceptance/test_p1_plausibility_checked.py::test_the_digest_reads_the_run_the_handler_reads` fails until both read the same run.
+

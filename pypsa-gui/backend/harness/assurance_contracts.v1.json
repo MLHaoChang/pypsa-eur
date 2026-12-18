@@ -2136,6 +2136,79 @@
    ],
    "type": "object"
   },
+  "get_results": {
+   "properties": {
+    "detail": {
+     "enum": [
+      "summary",
+      "lines"
+     ],
+     "type": "string"
+    },
+    "limit": {
+     "minimum": 1,
+     "type": "integer"
+    },
+    "offset": {
+     "minimum": 0,
+     "type": "integer"
+    },
+    "result_kind": {
+     "enum": [
+      "cost_breakdown",
+      "objective_decomposition",
+      "economics_by_carrier",
+      "statistics",
+      "generators",
+      "storage_dispatch",
+      "store_dispatch",
+      "store_energy",
+      "storage",
+      "lines",
+      "links",
+      "lcoh",
+      "ac_pf_status",
+      "losses",
+      "carrier_kpis",
+      "emissions",
+      "transformers",
+      "unit_commitment",
+      "line_duals",
+      "voltages",
+      "line_reactive",
+      "transformer_reactive",
+      "prices",
+      "price_drivers",
+      "curtailment",
+      "lost_load",
+      "loads",
+      "asset_economics",
+      "billing",
+      "cfe_score",
+      "value_flows",
+      "renewable_fraction",
+      "operating_reserve",
+      "plausibility"
+     ],
+     "type": "string"
+    },
+    "run_id": {
+     "maxLength": 64,
+     "type": "string"
+    },
+    "source": {
+     "enum": [
+      "lopf",
+      "ac_pf"
+     ],
+     "type": "string"
+    }
+   },
+   "required": [
+    "result_kind"
+   ],
+   "type": "object"
+  },
   "get_run_evidence": {
    "properties": {
     "run_id": {
@@ -2825,6 +2898,49 @@
     }
    },
    "additionalProperties": true,
+   "properties": {
+    "_assurance": {
+     "$ref": "#/$defs/ToolAssurance"
+    }
+   },
+   "required": [
+    "_assurance"
+   ],
+   "type": "object"
+  },
+  "get_results": {
+   "$defs": {
+    "ToolAssurance": {
+     "additionalProperties": false,
+     "properties": {
+      "evidence_ids": {
+       "items": {
+        "type": "string"
+       },
+       "type": "array"
+      },
+      "outcome": {
+       "enum": [
+        "completed",
+        "submitted",
+        "uncertain"
+       ],
+       "type": "string"
+      },
+      "version": {
+       "const": 1,
+       "type": "integer"
+      }
+     },
+     "required": [
+      "version",
+      "outcome",
+      "evidence_ids"
+     ],
+     "type": "object"
+    }
+   },
+   "additionalProperties": false,
    "properties": {
     "_assurance": {
      "$ref": "#/$defs/ToolAssurance"
@@ -3647,6 +3763,7 @@
   "compare_project_runs": "5ff81e9828bdd6ccb997ace8ad45a83d40efafd2ac4860887ca0f17247238a5f",
   "get_aggregate_load": "49cd7d3066d8405553280d53afeea4b809936b2157ae9e0670f4bba89eeb66a2",
   "get_component": "8fcf1af620907ec9eea2e325e5981fd665785455bab256b5ead3f13987acf2b3",
+  "get_results": "a3426a7049ef6d0dc51dc7ffdce649f93195f990245bd1fe9d2b367fc4fe47bd",
   "get_run_evidence": "4abaac2419832365fa560a3c15252f7900510c90f2b42c052298b438a97032cb",
   "get_timeseries": "379ddbdecfeb262575eee58c147e81cb6ffa59905d2c8738d12519f3303a5c88",
   "list_components": "6e4521eb8f8ac1bc72ab54928c82adbab7b47bf4bb8f627ff00b10ceb2dfa353",
@@ -4927,6 +5044,180 @@
     "facts",
     "rows",
     "validity"
+   ],
+   "type": "object"
+  },
+  "plausibility-findings/1": {
+   "$defs": {
+    "Fact": {
+     "additionalProperties": false,
+     "properties": {
+      "entity_id": {
+       "type": "string"
+      },
+      "formula_id": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null
+      },
+      "metric": {
+       "type": "string"
+      },
+      "path": {
+       "type": "string"
+      },
+      "unit": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ]
+      },
+      "value": {
+       "anyOf": [
+        {
+         "type": "integer"
+        },
+        {
+         "type": "number"
+        },
+        {
+         "type": "string"
+        },
+        {
+         "type": "boolean"
+        },
+        {
+         "type": "null"
+        }
+       ]
+      }
+     },
+     "required": [
+      "path",
+      "entity_id",
+      "metric",
+      "value",
+      "unit"
+     ],
+     "type": "object"
+    },
+    "PlausibilityScope": {
+     "additionalProperties": false,
+     "properties": {
+      "entity_id": {
+       "type": "string"
+      },
+      "kind": {
+       "const": "plausibility",
+       "type": "string"
+      },
+      "rule_ids": {
+       "items": {
+        "type": "string"
+       },
+       "type": "array"
+      }
+     },
+     "required": [
+      "kind",
+      "entity_id",
+      "rule_ids"
+     ],
+     "type": "object"
+    },
+    "Validity": {
+     "additionalProperties": false,
+     "properties": {
+      "as_of": {
+       "anyOf": [
+        {
+         "type": "integer"
+        },
+        {
+         "type": "number"
+        }
+       ]
+      },
+      "coverage": {
+       "type": "string"
+      },
+      "outcome": {
+       "const": "completed",
+       "type": "string"
+      },
+      "warnings": {
+       "items": {
+        "type": "string"
+       },
+       "type": "array"
+      }
+     },
+     "required": [
+      "outcome",
+      "as_of",
+      "coverage",
+      "warnings"
+     ],
+     "type": "object"
+    }
+   },
+   "additionalProperties": false,
+   "properties": {
+    "adapter_version": {
+     "const": "plausibility-findings/1",
+     "type": "string"
+    },
+    "evidence_id": {
+     "type": "string"
+    },
+    "facts": {
+     "items": {
+      "$ref": "#/$defs/Fact"
+     },
+     "type": "array"
+    },
+    "project_id": {
+     "type": "string"
+    },
+    "raw": {
+     "additionalProperties": true,
+     "type": "object"
+    },
+    "scope": {
+     "$ref": "#/$defs/PlausibilityScope"
+    },
+    "source_kind": {
+     "const": "plausibility",
+     "type": "string"
+    },
+    "validity": {
+     "$ref": "#/$defs/Validity"
+    },
+    "version": {
+     "const": 1,
+     "type": "integer"
+    }
+   },
+   "required": [
+    "version",
+    "evidence_id",
+    "project_id",
+    "facts",
+    "validity",
+    "source_kind",
+    "adapter_version",
+    "scope",
+    "raw"
    ],
    "type": "object"
   },

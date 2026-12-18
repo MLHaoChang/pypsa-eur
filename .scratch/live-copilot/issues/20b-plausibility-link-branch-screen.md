@@ -3,7 +3,7 @@
 
 # LC-20b — plausibility branch screen covers Links
 
-Status: ready-for-agent
+Status: done
 Type: task
 Parent: LC-20 (`20-results-plausibility-check.md`), PR #851
 Source: GK A on #851 (physics review @32842b04): "Better, cover Links … Do it in this PR or file a follow-up; with a follow-up, the note stays."

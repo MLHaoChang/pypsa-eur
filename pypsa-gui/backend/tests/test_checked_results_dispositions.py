@@ -30,11 +30,12 @@ SENTINEL = 987654.321
 CATALOGUE = sorted({t["name"] for t in TOOLS})
 
 
-def test_checked_turn_runs_exactly_nine_tools():
+def test_checked_turn_runs_exactly_ten_tools():
     assert assurance.CHECKED_TOOLS == {
         "compare_project_runs", "get_aggregate_load", "get_component", "get_run_evidence",
         "get_timeseries", "list_components", "ui_open_panel", "update_component",
         "read_import_preview",  # project-io 05 S3
+        "get_results",  # assistant-assurance 30: result_kind="plausibility" only
     }
     assert assurance.CHECKED_TOOLS <= set(CATALOGUE)
 
@@ -57,8 +58,14 @@ def test_every_result_view_declares_its_checked_disposition(view):
     assert len(set(view.checked_profiles)) == len(view.checked_profiles)
     # No view is fully checked yet: each names why the rest is withheld.
     assert view.checked_gap in CHECKED_GAPS
+    turn = SimpleNamespace(effect_pending=False, request_scope=None, operation_contract=None)
     for read in view.reads:
-        assert read.tool not in assurance.CHECKED_TOOLS
+        # get_results is checked for result_kind="plausibility" alone (issue 30);
+        # no result view's read is admitted, before its handler or by its tool name.
+        assert read.tool not in assurance.CHECKED_TOOLS or (
+            read.tool == "get_results"
+            and assurance.Turn.tool_guard(turn, read.tool, dict(read.args)) is False
+        )
 
 
 def _call(name, call_id):
@@ -84,7 +91,9 @@ def test_checked_turn_never_runs_or_publishes_a_refused_tool(baseline, checked, 
             return {"status": "ok", "value": SENTINEL, "unit": "MWh"}
         return run
 
-    refused = [n for n in CATALOGUE if n not in assurance.CHECKED_TOOLS]
+    # get_results is checked only as result_kind="plausibility" (issue 30): these
+    # calls carry no arguments, so the guard refuses it like every other read.
+    refused = [n for n in CATALOGUE if n not in assurance.CHECKED_TOOLS or n == "get_results"]
     for name in refused:
         monkeypatch.setitem(chat_tools.DISPATCHERS, name, recorder(name))
     seen = {}
