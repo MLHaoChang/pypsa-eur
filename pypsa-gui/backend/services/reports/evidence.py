@@ -70,7 +70,8 @@ ADEQUACY_SECTION_IDS: tuple[str, ...] = tuple(
     adequacy_section_id(s) for s in SECTION_ORDER)
 
 SectionKind = Literal["eh", "adequacy", "worksheet", "investment", "island", "grid_readiness", "grid_risk",
-                      "template_ledger", "network", "harness_run", "study_method", "study_limitations", "study_inputs", "study_load"]
+                      "template_ledger", "network", "harness_run", "study_method", "study_limitations", "study_inputs", "study_load",
+                      "study_time_base"]
 SectionStatus = Literal["ok", "not_established", "skipped"]
 
 SECTION_TITLES: dict[str, str] = {
@@ -108,6 +109,7 @@ SECTION_TITLES: dict[str, str] = {
     "study_limitations": "Limitations",
     "study_inputs": "Inputs and assumptions",
     "study_load": "High-resolution load and BESS requirements",
+    "study_time_base": "Time base and fidelity",
     # The network-study chapters (LC-21 option A, ``network_chapters``).
     "model_summary": "Model summary",
     "headline_results": "Headline results",
@@ -399,7 +401,7 @@ def _eh_disclosures(sections: dict[str, EvidenceSection],
 #: Chapters shown to a reader but outside the evidence hash (DC chain 33): the Study chain's stage state
 #: depends on whether the network is open, so it must not make a saved report read "evidence changed", and
 #: a report saved before these chapters existed stays current (MASTER-FIXTURE-IMMUTABLE-1).
-DISPLAY_ONLY_KINDS = ("study_method", "study_limitations", "study_inputs", "study_load")
+DISPLAY_ONLY_KINDS = ("study_method", "study_limitations", "study_inputs", "study_load", "study_time_base")
 
 
 def _not_established(sections: dict[str, EvidenceSection]) -> list[str]:
@@ -979,7 +981,7 @@ def _tables(sections: dict[str, EvidenceSection], headline: dict[str, Any],
 def _chapter_sections(ic_report, ic_stale, island, grid_readiness=None, template_ledger=None,
                       grid_risk=None, run_assumptions=None, load_growth=None,
                       study_chain=None, study_assumptions=None,
-                      dc_load=None) -> dict[str, EvidenceSection]:
+                      dc_load=None, time_base=None) -> dict[str, EvidenceSection]:
     """The investment-case, island and grid-readiness chapters
     (``services/reports/chapters``), each only when its source was passed."""
     from services.reports import chapters as C
@@ -1055,6 +1057,14 @@ def _chapter_sections(ic_report, ic_stale, island, grid_readiness=None, template
             if load is None else EvidenceSection(
                 section_id=C.STUDY_LOAD, title=SECTION_TITLES[C.STUDY_LOAD], kind="study_load", status="ok",
                 source=source, engine="load_smoothing", payload=load)
+    if time_base is not None:
+        figures = C.study_time_base_payload(time_base)
+        source = "time-base fidelity view (GET /time-base-fidelity)"
+        out[C.STUDY_TIME_BASE] = _missing(C.STUDY_TIME_BASE, "study_time_base", C.study_time_base_reason(time_base),
+                                          source=source) \
+            if figures is None else EvidenceSection(
+                section_id=C.STUDY_TIME_BASE, title=SECTION_TITLES[C.STUDY_TIME_BASE], kind="study_time_base",
+                status="ok", source=source, engine="time_base_fidelity", payload=figures)
     return out
 
 
@@ -1174,7 +1184,8 @@ def _chapter_tables(sections: dict[str, EvidenceSection]) -> dict[str, EvidenceT
     method = sections.get(C.STUDY_METHOD)
     if method is not None and method.status == "ok" and method.payload:
         out[C.STUDY_METHOD] = C.study_method_table(method.payload, f"/sections/{C.STUDY_METHOD}/payload")
-    for kind, table in ((C.STUDY_INPUTS, C.study_inputs_table), (C.STUDY_LOAD, C.study_load_table)):
+    for kind, table in ((C.STUDY_INPUTS, C.study_inputs_table), (C.STUDY_LOAD, C.study_load_table),
+                         (C.STUDY_TIME_BASE, C.study_time_base_table)):
         sec = sections.get(kind)
         if sec is not None and sec.status == "ok" and sec.payload:
             out[kind] = table(sec.payload, f"/sections/{kind}/payload")
@@ -1213,7 +1224,8 @@ def collect_evidence(*, study_report: dict | None, eh_report: dict | None,
                      grid_risk: dict | None = None, network: dict | None = None, harness_run: dict | None = None,
                      run_assumptions: dict | None = None, no_reliability: bool = False,
                      load_growth: dict | None = None, study_chain: dict | None = None,
-                     study_assumptions: dict | None = None, dc_load: dict | None = None) -> Evidence:
+                     study_assumptions: dict | None = None, dc_load: dict | None = None,
+                     time_base: dict | None = None) -> Evidence:
     """
     Union the adequacy write-up, the EH reference design and the worksheet.
 
@@ -1248,7 +1260,7 @@ def collect_evidence(*, study_report: dict | None, eh_report: dict | None,
         sections.update(_adequacy_sections(study_report))
     sections[WORKSHEET_SECTION] = _worksheet_section(worksheet)
     sections.update(_chapter_sections(ic_report, ic_stale, island, grid_readiness, template_ledger, grid_risk,
-                                      run_assumptions, load_growth, study_chain, study_assumptions, dc_load))
+                                      run_assumptions, load_growth, study_chain, study_assumptions, dc_load, time_base))
     network_payloads = _network_sections(network, sections)
     harness_tables = _harness_section(harness_run, sections)
 

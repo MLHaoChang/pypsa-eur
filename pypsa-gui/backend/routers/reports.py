@@ -408,6 +408,27 @@ def _is_hub_project(d: pathlib.Path) -> bool:
     return present(d) and (d / "network.nc").is_file()
 
 
+_TIME_BASE_KINDS = {"time_base_not_open": "not_open", "time_base_not_linked": "not_linked",
+                    "time_base_unreadable": "unreadable"}
+
+
+def _study_time_base_source(project: AuthorizedProject) -> dict[str, Any]:
+    """The time-base chapter's source (DC chain 33): the figures GET /time-base-fidelity returns, read through
+    the route's own function, never recomputed. Every refusal is a named state with its plain message."""
+    from routers import time_base_fidelity as tbf_router
+
+    try:
+        return {"time_base": {"state": "current", "figures": tbf_router.get_time_base_fidelity(project)}}
+    except HTTPException as exc:
+        d = exc.detail if isinstance(exc.detail, dict) else {}
+        state = _TIME_BASE_KINDS.get(d.get("error_kind"), "busy" if d.get("error_kind") == "network_busy" else "unknown")
+        logger.warning("reports: time base not read: %s", exc.detail)
+        return {"time_base": {"state": state, "message": str(d.get("message") or "")}}
+    except (OSError, ValueError):
+        logger.warning("reports: time base not read", exc_info=True)
+        return {"time_base": {"state": "unreadable", "message": ""}}
+
+
 def _study_load_sources(project: AuthorizedProject, d: pathlib.Path) -> dict[str, Any]:
     """The inputs chapter's rows (the route's own payload) and the high-resolution load chapter's stored
     smoothing run (DC chain 33). A read that fails is an empty source, which each chapter states as not
@@ -536,6 +557,7 @@ def _current_chapter_sources(project: AuthorizedProject) -> dict[str, Any]:
             logger.warning("reports: study chain not read", exc_info=True)
             out["study_chain"] = {}
         out.update(_study_load_sources(project, d))
+        out.update(_study_time_base_source(project))
     if (d / "island_config.json").is_file() \
             or (d / "campus_electrical" / "run" / "campus_freq_events.csv").is_file():
         import importlib
