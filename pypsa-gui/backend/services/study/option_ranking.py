@@ -341,11 +341,19 @@ def participants_offered(report: dict | None) -> list[dict]:
             continue
         key = next((k for k in declared if _same(k, pid)), pid)
         d = declared.get(key)
-        out.append({"id": pid, "name": _shown(d, pid)[0], "role": str((d or {}).get("role") or "")})
+        out.append(
+            {
+                "id": pid,
+                "name": _shown(d, pid)[0],
+                "role": str((d or {}).get("role") or ""),
+            }
+        )
     return out
 
 
-def _party_cash(payload: dict, pid: str, n: int) -> tuple[list[float] | None, str | None]:
+def _party_cash(
+    payload: dict, pid: str, n: int
+) -> tuple[list[float] | None, str | None]:
     """The party's own cash per year: the owner's cash with it, negated, joined by name to the
     counterparty key (as ``_party_npv`` joins). None with a reason when a year or the whole
     counterparty is not established; never zeros."""
@@ -382,7 +390,11 @@ def participant_view(
             f"{participant} is the owner of the case: {_OWNER_VIEW}.",
         )
     row = next(
-        (r for r in payload.get("party_npv") or [] if _same(r.get("participant"), participant)),
+        (
+            r
+            for r in payload.get("party_npv") or []
+            if _same(r.get("participant"), participant)
+        ),
         None,
     )
     if row is None:
@@ -410,17 +422,26 @@ def participant_view(
     cash, note = _party_cash(payload, pid, len(years))
     currency = str((d or {}).get("currency") or money)
     rule = (
-        f"One participant: {name}" + (f" ({role})" if role and role != name else "")
-        + ". " + str(row.get("basis") or "").strip()
+        f"One participant: {name}"
+        + (f" ({role})" if role and role != name else "")
+        + ". "
+        + str(row.get("basis") or "").strip()
     ).strip()
     if currency != money:
-        rule += (
-            f" Declared currency {currency}; the figures are in {money} and not converted."
-        )
+        rule += f" Declared currency {currency}; the figures are in {money} and not converted."
     return ParticipantView(
-        participant=pid, name=name, role=role, currency=currency, money=money,
-        npv=npv, reason=reason, basis=str(row.get("basis") or ""), years=years,
-        cash=cash, cash_note=note, rule=rule,
+        participant=pid,
+        name=name,
+        role=role,
+        currency=currency,
+        money=money,
+        npv=npv,
+        reason=reason,
+        basis=str(row.get("basis") or ""),
+        years=years,
+        cash=cash,
+        cash_note=note,
+        rule=rule,
     )
 
 
