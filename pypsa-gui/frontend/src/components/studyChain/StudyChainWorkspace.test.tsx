@@ -9,6 +9,7 @@ import { useUIStore } from '../../store/uiStore'
 import { STAGE_LINE_WORDS } from './stageCardWords'
 import { campusApi } from '../../api/campusElectrical'
 import { simulationApi, resultsApi } from '../../api/simulation'
+import * as flowApi from '../../api/flow'
 
 vi.mock('../../layout/flowNavigation', () => ({
   showResultsTab: vi.fn(), openStudyBasis: vi.fn(), openSectionInGuided: vi.fn(), openStageInputs: vi.fn(), openPowerQuality: vi.fn(),
@@ -45,13 +46,13 @@ describe('StudyChainWorkspace', () => {
   it('is one card per stage, in record order, in plain groups', async () => {
     mount(chain({ inputs: 'done' }))
     await screen.findByTestId('study-chain-workspace')
-    expect(screen.getAllByRole('listitem').map(li => li.getAttribute('data-testid'))).toEqual(ORDER.map(([s]) => `stage-${s}`))
-    const g = (id: string) => within(screen.getByTestId(`stage-group-${id}`)).getAllByRole('listitem').map(li => li.getAttribute('data-testid'))
+    expect(screen.getAllByTestId(/^stage-[a-z_]+$/).map(li => li.getAttribute('data-testid'))).toEqual(ORDER.map(([s]) => `stage-${s}`))
+    const g = (id: string) => within(screen.getByTestId(`stage-group-${id}`)).getAllByTestId(/^stage-[a-z_]+$/).map(li => li.getAttribute('data-testid'))
     expect(g('inputs')).toEqual(['stage-inputs', 'stage-load'])
     expect(g('studies')).toEqual(['stage-time_base', 'stage-ram', 'stage-planning', 'stage-dispatch', 'stage-dynamics'])
     expect(g('report')).toEqual(['stage-report'])
     // The numbers run 1-8 straight through the groups, as in Guided.
-    expect(screen.getAllByRole('listitem').map(li => li.querySelector('span span')!.textContent)).toEqual(['1', '2', '3', '4', '5', '6', '7', '8'])
+    expect(screen.getAllByTestId(/^stage-[a-z_]+$/).map(li => li.querySelector('span span')!.textContent)).toEqual(['1', '2', '3', '4', '5', '6', '7', '8'])
   })
 
   it('shows every Guided sentence, state, why-line and the single opener', async () => {
@@ -61,7 +62,7 @@ describe('StudyChainWorkspace', () => {
       expect(screen.getByTestId(`stage-${stage}-line`).textContent).toBe(words)
     }
     expect(screen.getByTestId('stage-ram').textContent).toContain('Out of date')
-    expect(screen.getByTestId('stage-ram-why').textContent).toContain('an assumption it read has changed')
+    expect(screen.getByTestId('stage-ram-why').textContent).toContain('An assumption it read has changed')
     fireEvent.click(screen.getByTestId('stage-time_base-inputs'))
     expect(nav.openStageInputs).toHaveBeenCalledWith('time_base')
   })
@@ -100,5 +101,31 @@ describe('StudyChainWorkspace', () => {
     expect(read()).toEqual(stepper)
     expect(screen.queryByTestId('study-chain-stepper')).toBeNull()
     expect(screen.getByTestId('study-chain-assumed-key')).toBeTruthy()
+  })
+
+  it('lists the open to-do and to-check items of the stage\'s sections, as Guided does', async () => {
+    const item = (code: string, severity: string, message: string, section: string, extra = {}) => ({
+      code, severity, message, source: 'validation', blocking: false, acknowledged: false, in_scope: true, card: null,
+      target: { section, panel: null, component: null, entity: null, field: null }, ...extra })
+    vi.spyOn(flowApi, 'getProjectFlow').mockResolvedValue({ sections: [
+      { section: 'project', label: 'Project', state: 'warning', required: true, summary: null, items: [
+        item('a', 'warning', 'Check the site.', 'project'),
+        item('b', 'warning', 'Acknowledged.', 'project', { acknowledged: true }),
+        item('c', 'info', 'Just a note.', 'project'),
+      ] },
+      { section: 'loads', label: 'Loads', state: 'incomplete', required: true, summary: null, items: [
+        item('d', 'error', 'Add a load.', 'loads'),
+      ] },
+      { section: 'assets', label: 'Assets', state: 'complete', required: true, summary: null, items: [] },
+    ] } as never)
+    mount(chain({}))
+    const inputs = await screen.findByTestId('stage-inputs-readiness')
+    expect(inputs.textContent).toContain('1 to check')
+    expect(within(inputs).getAllByTestId('section-item').map(li => li.textContent)).toEqual([expect.stringContaining('Check the site.')])
+    const load = await screen.findByTestId('stage-load-readiness')
+    expect(load.textContent).toContain('1 to do')
+    expect(within(load).getByText('Add a load.')).toBeTruthy()
+    expect(screen.queryByTestId('stage-time_base-readiness')).toBeNull()
+    expect(screen.queryByTestId('stage-ram-readiness')).toBeNull()
   })
 })

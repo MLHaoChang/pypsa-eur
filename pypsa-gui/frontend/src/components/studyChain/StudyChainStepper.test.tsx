@@ -50,14 +50,14 @@ describe('StudyChainStepper', () => {
     expect(screen.getByTestId('stage-load').textContent).toContain('Not run yet')
     expect(screen.getByTestId('stage-ram').textContent).toContain('Out of date')
     const lines = [...screen.getByTestId('stage-ram-why').querySelectorAll('span')].map(l => l.textContent)
-    expect(lines).toEqual(['Out of date: an assumption it read has changed.', 'Inputs and assumptions ran again.'])
+    expect(lines).toEqual(['An assumption it read has changed.', 'Inputs and assumptions ran again.'])
   })
 
   it('splits the cause from the stages it waits on', async () => {
     mount(chain({ ram: 'out_of_date' }, { ram: ['network', 'upstream:load:out_of_date', 'upstream:inputs:out_of_date'] }))
     const lines = (await screen.findByTestId('stage-ram-why')).querySelectorAll('span')
     expect([...lines].map(l => l.textContent)).toEqual([
-      'Out of date: the network changed since it ran.', 'Waiting on: Load and load-side BESS, Inputs and assumptions.'])
+      'The network changed since it ran.', 'Waiting on: Load and load-side BESS, Inputs and assumptions.'])
   })
 
   it('puts every known failure code in words and never shows an unknown code', () => {

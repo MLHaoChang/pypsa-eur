@@ -1,13 +1,16 @@
 // Expert's study-chain workspace (DC 37 PR1): one card per stage, grouped as the UX flow reads, in place of
 // the stepper's rows. A card holds what Guided's row holds (state, assumed count, why it is out of date,
 // the one opener, the stage sentence) from the same data (stageChain.tsx), so Expert never shows less than
-// Guided. The slots for run and knobs, artefacts and readiness come in later PRs; the battery slot is DC 19's.
+// Guided. Readiness (PR2) lists the stage's open to-do and to-check items. The slots for run and knobs and artefacts come in later PRs; the battery slot is DC 19's.
 // A project without a chain shows nothing.
 import { openStudyBasis, STAGE_INPUT_HOME } from '../../layout/flowNavigation'
 import { ISLAND_SOURCE_WORDS } from '../../pages/islandWords'
 import { STAGE_LINE_WORDS } from './stageCardWords'
 import StageOpeners, { StageNoResult } from './StageOpeners'
-import { StagePill, nextStage, showsAssumed, stageNote, useStageChain } from './stageChain'
+import { StagePill, nextStage, showsAssumed, stageNote, stageOpenItems, useStageChain } from './stageChain'
+import { ItemRow } from '../../pages/hubDesign/SectionView'
+import { useProjectFlow } from '../../hooks/useProjectFlow'
+import { countOpen, countWords } from '../../utils/flowItems'
 import type { StageRow } from '../../api/studyChain'
 
 /** The groups, in order; a stage the record adds that none lists falls into the last. */
@@ -27,6 +30,7 @@ export function groupStages(rows: StageRow[]): { id: string, title: string, rows
 
 export default function StudyChainWorkspace() {
   const { mode, controlInScope, data, assumed, holds } = useStageChain()
+  const { flow } = useProjectFlow()
   if (!data || !data.started || data.stages.length === 0) return null
   const next = nextStage(data.stages)
   const label = (s: string) => data.stages.find(r => r.stage === s)?.label ?? s
@@ -77,6 +81,17 @@ export default function StudyChainWorkspace() {
                   <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 pl-6">
                     <StageOpeners row={row} next={next} mode={mode} controlInScope={controlInScope} holds={holds} />
                   </div>
+                  {(() => {
+                    const open = stageOpenItems(row.stage, flow)
+                    return open.length > 0 && (
+                      <div data-testid={`stage-${row.stage}-readiness`} className="flex flex-col gap-1 pl-6">
+                        <p className="text-[11px] text-muted">Readiness: {countWords(countOpen(open))}</p>
+                        <ul className="flex flex-col gap-1">
+                          {open.map((it, i) => <ItemRow key={`${it.code}-${it.target.entity ?? ''}-${i}`} item={it} expert />)}
+                        </ul>
+                      </div>
+                    )
+                  })()}
                   {row.stage === 'ram' && <div data-testid="stage-battery-slot" className="empty:hidden" />}
                 </li>
               )

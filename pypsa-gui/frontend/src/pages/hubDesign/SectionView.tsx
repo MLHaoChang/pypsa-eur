@@ -33,7 +33,8 @@ import { SectionTitle } from '../../components/PageKit'
 // do or to check (a Guided user never has a blocker hidden: the field is named
 // and one button shows it in Expert, design §3.5), then the section's card.
 
-function ItemRow({ item }: { item: FlowItem }) {
+/** One open item. `expert`: Expert's study-chain card, where "here" is already Expert, so only its one opener shows. */
+export function ItemRow({ item, expert = false }: { item: FlowItem, expert?: boolean }) {
   const Icon = item.severity === 'error' ? XCircle : item.severity === 'warning' ? AlertTriangle : Info
   const tone = item.severity === 'error' ? 'text-danger' : item.severity === 'warning' ? 'text-warn' : 'text-muted'
   const words = useFieldWord()
@@ -50,17 +51,17 @@ function ItemRow({ item }: { item: FlowItem }) {
       </span>
       {/* A study-chain row has no field to open and no Expert place that lists it. */}
       {item.source !== 'study_chain' && (<>
-      <button type="button" data-testid="section-item-open"
+      {!expert && <button type="button" data-testid="section-item-open"
         onClick={() => item.code === SITE_LOCATION_CODE ? openSiteAnchor() : openFlowTargetInPlace(item.target)}
         title={`Open ${field ?? 'this field'} here`}
         className="shrink-0 inline-flex items-center gap-1 text-[11px] text-link underline underline-offset-2">
         Open here ›
-      </button>
+      </button>}
       <button type="button" data-testid="section-item-expert"
-        onClick={() => openFlowTarget(item.target)}
-        title="Open this section in Expert"
+        onClick={() => item.code === SITE_LOCATION_CODE && expert ? openSiteAnchor() : openFlowTarget(item.target)}
+        title={expert ? `Open ${field ?? 'this field'}` : 'Open this section in Expert'}
         className="shrink-0 text-[11px] text-link underline underline-offset-2">
-        Open in Expert ›
+        {expert ? 'Open ›' : 'Open in Expert ›'}
       </button>
       </>)}
     </li>
