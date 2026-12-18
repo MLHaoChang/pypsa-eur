@@ -494,3 +494,27 @@ def test_refusals_name_the_participant_in_curly_quotes():
     with pytest.raises(OR.VariantError) as e:
         OR.participant_view(_ic([_ROW]), "site")
     assert "“site”" in e.value.message
+
+
+def _participant_blocks(ic, who):
+    v = OR.participant_view(ic, who)
+    doc = evidence_only_document(
+        collect_evidence(study_report=None, eh_report=None, worksheet=None),
+        title="t",
+        report_id="r1",
+        figure_pngs={},
+        option_ranking=v,
+    )
+    sec = next(s for s in doc.sections if s.section_id == "participant_view")
+    return sec, [b for b in sec.blocks if getattr(b, "md", None)], doc
+
+
+def test_the_participant_section_says_the_npv_or_why_there_is_none_and_the_cash_gap():
+    sec, paras, _doc = _participant_blocks(_ic([_ROW], cash={}), "dso")
+    assert sec.heading == "Participant view: Grid Co"
+    assert paras[1].md == f"NPV (EUR): {num(120.0)}"
+    callout = sec.blocks[-1]
+    assert callout.kind == "not_established" and callout.text == OR.NO_CASH_REASON
+    sec, paras, doc = _participant_blocks(_ic([_ROW, _NONE_ROW]), "ten")
+    assert paras[1].md == "No NPV: no money flows to or from it."
+    assert "participant_view" not in doc.tables
