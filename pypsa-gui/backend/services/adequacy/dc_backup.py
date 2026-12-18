@@ -1500,13 +1500,13 @@ def project_spec(project_dir, tpl) -> tuple[str, Any, Any]:
             "dc_load",
         )
     plan = meta.get("planning")
-    planning = (
-        _planning(tpl, plan) if isinstance(plan, dict) and plan.get("periods") else None
-    )
+    # GK A (59) Q1, per GK A (48) G4-2: only an absent planning entry reads as no
+    # planning; one that is present but unreadable is refused (`_planning`).
+    planning = None if plan is None else _planning(tpl, plan)
     return tid, DataCentreLoadSpec.model_validate(raw), planning
 
 
-def _planning(tpl, plan: dict):
+def _planning(tpl, plan):
     """The project's ``Planning``; a malformed block is the spec's own refusal
     (DC chain 19, GK A (58) B1), naming the field, never a Python class name
     (GK A (59)). A year is an int or an integral float (2030.0), never a bool
@@ -1529,6 +1529,12 @@ def _planning(tpl, plan: dict):
             raise refuse(words, field, value)
         return int(value)
 
+    if not isinstance(plan, dict):
+        raise refuse("the planning block is not a table", "planning", plan)
+    if not plan.get("periods"):
+        raise refuse(
+            "the planning block has no periods", "periods", plan.get("periods")
+        )
     if "end_year" not in plan:
         raise refuse("the planning block has no end_year", "end_year", None)
     periods = plan["periods"]

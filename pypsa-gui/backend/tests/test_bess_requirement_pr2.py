@@ -1580,23 +1580,62 @@ def test_the_planning_log_cuts_a_long_value(tmp_path, monkeypatch, caplog):
     ]
 
 
-@pytest.mark.parametrize(
-    "planning", [{"periods": [], "end_year": 2040}, [2030, 2040], None, "2030"]
-)
-def test_a_planning_block_with_no_periods_is_no_planning(
-    tmp_path, monkeypatch, planning
-):
-    """Mutant survivor: `periods` empty, or a planning entry that is not a block, reads as no planning, not an
-    empty horizon, a refusal or an AttributeError (PR 3 mutants on the moved condition)."""
+@pytest.mark.parametrize("planning", [None, "absent"])
+def test_an_absent_planning_entry_is_no_planning(tmp_path, monkeypatch, planning):
+    """GK A (59) Q1: only an absent or null planning entry reads as no planning."""
     from project_templates import eh_templates as t
     from services.adequacy import dc_backup
 
     _basis(monkeypatch, None)
     _dc_project(tmp_path, {"mode": "bess"})
     meta = json.loads((tmp_path / dc_backup.META_FILE).read_text())
-    meta["planning"] = planning
+    if planning == "absent":
+        meta.pop("planning", None)
+    else:
+        meta["planning"] = planning
     (tmp_path / dc_backup.META_FILE).write_text(json.dumps(meta))
     assert dc_backup.project_spec(tmp_path, t)[2] is None
+
+
+@pytest.mark.parametrize(
+    ("planning", "words"),
+    [
+        ([2030, 2040], "the planning block is not a table"),
+        ("2030", "the planning block is not a table"),
+        (0, "the planning block is not a table"),
+        ({"end_year": 2040}, "the planning block has no periods"),
+        ({"periods": [], "end_year": 2040}, "the planning block has no periods"),
+        ({"periods": None, "end_year": 2040}, "the planning block has no periods"),
+    ],
+)
+def test_a_present_but_unreadable_planning_block_is_refused(
+    tmp_path, monkeypatch, caplog, planning, words
+):
+    """GK A (59) Q1, per GK A (48) G4-2: a planning entry that is not a table, or has no periods, is the spec's
+    refusal (field "planning"), and the business case still sorts it as a planning refusal (its warning)."""
+    import logging
+    import types
+
+    from project_templates import eh_templates as t
+    from services.adequacy import dc_backup
+    from services.business_case import linked_outputs
+
+    _basis(monkeypatch, None)
+    _dc_project(tmp_path, {"mode": "bess"})
+    meta = json.loads((tmp_path / dc_backup.META_FILE).read_text())
+    meta["planning"] = planning
+    (tmp_path / dc_backup.META_FILE).write_text(json.dumps(meta))
+    message = f"backup: the project's planning block cannot be read ({words})"
+    with pytest.raises(dc_backup.DcBackupError) as err:
+        dc_backup.project_spec(tmp_path, t)
+    assert str(err.value) == message
+    assert err.value.field == "planning"
+    with caplog.at_level(logging.WARNING, logger=linked_outputs.__name__):
+        assert (
+            linked_outputs._project_dc(types.SimpleNamespace(storage_dir=tmp_path))
+            is None
+        )
+    assert message in caplog.text
 
 
 @pytest.mark.parametrize("where", ["project_spec", "project_bess_sizing"])
