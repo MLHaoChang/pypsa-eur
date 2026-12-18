@@ -736,3 +736,44 @@ def test_the_export_note_names_the_chosen_set_and_says_unknown_when_it_does_not_
     inf.loc[inf["candidate"] == chosen, "q_mvar"] = float("inf")
     inf.to_csv(branches_csv, index=False)
     assert ce.harmonic_filter_export_note(tmp_path) == ce.FILTER_EXPORT_UNKNOWN
+
+
+def test_a_record_rewritten_between_the_rows_and_freshness_never_reads_fresh(
+    hub,  # noqa: F811
+    monkeypatch,
+):
+    """GK A (61) H3-T: get_state and the schedule pass the record their rows were read with, so a run
+    published after the rows and before the freshness check reads unknown (never fresh), and the
+    schedule reads stale."""
+    from services import equipment_schedule as es
+
+    _publish(hub, harmonic_resonance_clearance_h=CLEARANCE)
+    _run(hub)
+    run = ce.campus_dir(hub) / "run"
+    meta = run / ce.HARMONIC_FILTER_META
+    text = meta.read_text()
+    assert _filter(hub)["freshness"] == "fresh"
+    real = ce.harmonic_filter_freshness
+
+    def publish_then_check(
+        *a, **k
+    ):  # the same record written again: another digest, the same basis
+        meta.write_text(text + "\n")
+        return real(*a, **k)
+
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(ce, "harmonic_filter_freshness", publish_then_check)
+        f = _filter(hub)
+        assert {k: f.get(k) for k in ("freshness", "changed", "reason")} == _unknown(
+            ce.FILTER_RUN_CHANGED
+        )
+    meta.write_text(text)
+
+    real_build = es.build
+    priced = es._row(kind="filter", asset="single-tuned filter, h 5", capex_eur=1.0)
+    monkeypatch.setattr(
+        es, "build", lambda *a, **k: {**real_build(*a, **k), "rows": [priced]}
+    )
+    assert es.for_project(hub)["stale"] is False
+    monkeypatch.setattr(ce, "harmonic_filter_freshness", publish_then_check)
+    assert es.for_project(hub)["stale"] is True
