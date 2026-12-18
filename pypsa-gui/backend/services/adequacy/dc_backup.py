@@ -1497,11 +1497,19 @@ def project_spec(project_dir, tpl) -> tuple[str, Any, Any]:
             "dc_load",
         )
     plan = meta.get("planning")
-    planning = (
-        tpl.Planning(tuple(int(y) for y in plan["periods"]), int(plan["end_year"]))
-        if isinstance(plan, dict) and plan.get("periods")
-        else None
-    )
+    try:
+        planning = (
+            tpl.Planning(tuple(int(y) for y in plan["periods"]), int(plan["end_year"]))
+            if isinstance(plan, dict) and plan.get("periods")
+            else None
+        )
+    except (KeyError, TypeError, ValueError) as exc:
+        # DC chain 19 (GK A (58) B1): a malformed planning block is the spec's
+        # own refusal, never a bare KeyError or ValueError.
+        raise DcBackupError(
+            f"backup: the project's planning block cannot be read ({exc!r})",
+            "planning",
+        ) from None
     return tid, DataCentreLoadSpec.model_validate(raw), planning
 
 

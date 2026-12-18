@@ -1093,3 +1093,220 @@ def test_without_stage4_inputs_the_table_has_no_target_basis_anywhere(table):
         "drivers": [],
     }
     assert "target_basis" not in json.dumps(table)
+
+
+# ── GK A (58) NOT OK @eae20fbc: B1–B4 ───────────────────────────────────────
+
+
+@pytest.mark.parametrize(
+    ("planning", "kind"),
+    [
+        ({"periods": [2030]}, "KeyError"),
+        ({"periods": [2030], "end_year": "late"}, "ValueError"),
+        ({"periods": [None], "end_year": 2050}, "TypeError"),
+    ],
+)
+def test_a_malformed_planning_block_is_the_specs_refusal(
+    tmp_path, monkeypatch, planning, kind
+):
+    """B1: each shape is a `DcBackupError`, so stage 4 names it in a note and the comparison still runs."""
+    from project_templates import eh_templates as t
+    from services.adequacy import dc_backup
+
+    _basis(monkeypatch, None)
+    n = _dc_project(tmp_path, {"mode": "bess"})
+    meta = json.loads((tmp_path / dc_backup.META_FILE).read_text())
+    meta["planning"] = planning
+    (tmp_path / dc_backup.META_FILE).write_text(json.dumps(meta))
+    with pytest.raises(
+        dc_backup.DcBackupError, match=f"planning block cannot be read \\({kind}"
+    ):
+        dc_backup.project_spec(tmp_path, t)
+    s4 = S4.stage4_inputs(n, tmp_path, {})
+    assert s4["backup_sizing"] is None
+    assert s4["bess_input_notes"][0].startswith(
+        f"stage 4: no backup strings read (backup: the project's planning block cannot be read ({kind}"
+    )
+
+
+@pytest.mark.parametrize("where", ["project_spec", "project_bess_sizing"])
+def test_an_unnamed_error_propagates(tmp_path, monkeypatch, where):
+    """B2: only the named refusals are caught; anything else is a real fault and raises."""
+    from services.adequacy import dc_backup
+
+    _basis(monkeypatch, None)
+    n = _dc_project(tmp_path, {"mode": "bess"})
+
+    def boom(*a, **kw):
+        raise RuntimeError("not a refusal")
+
+    monkeypatch.setattr(dc_backup, where, boom)
+    with pytest.raises(RuntimeError, match="not a refusal"):
+        S4.stage4_inputs(n, tmp_path, {})
+
+
+#: B3: taken from master (08cb5e6e) by running this same flow there; only the saved network's sha256 is left out,
+#: as its netCDF bytes differ between any two saves (checked below against the file that ran).
+MASTER_INPUTS = {
+    "sources": {"xr": "assumed"},
+    "values": {
+        "envelope": {"max": {}, "phases": []},
+        "link": "poc",
+        "pq": None,
+        "ramp_mw_per_min": 10.0,
+        "uc_inner": "project",
+        "xr": None,
+    },
+}
+MASTER_FINGERPRINT = {
+    "grid_code": "eu_rfg_dcc_ce",
+    "inputs_sha256": "7bb3ef43712e90dafd40ce293254d8987a088aa6c189c578e297a3d7845c5858",
+}
+MASTER_CHOSEN = {
+    "files": {
+        "control_settings.csv": "cb885f17e43aea1626a608df947f8319a07266f9d976385b074e56c52a27cd00",
+        "control_settings.json": "c2621bcfea84e9db565995f00a53590f5fc0c7bc4954103185455c6a6b81cd5a",
+    },
+    "fingerprint": {
+        "grid_code": "eu_rfg_dcc_ce",
+        "inputs_sha256": "7bb3ef43712e90dafd40ce293254d8987a088aa6c189c578e297a3d7845c5858",
+    },
+    "format": "chosen_sheet v1. chosen.json holds {format, job_id, intent, status, outcome, sheet_ok, sheet_flag_count, row, fingerprint, comparison_started_at, chosen_at, files}. row is the picked intent-comparison row without its sheet; fingerprint is {network_sha256, grid_code, inputs_sha256} of the comparison (network_sha256 is the full-file sha256 of the project's saved network.nc that ran, null when it could not be pinned); files maps control_settings.json and control_settings.csv (the sheet, control_settings v1) to their sha256.",
+    "intent": "A",
+    "outcome": "pass",
+    "row": {
+        "assets": {
+            "campus_poc": {"unit": "MW", "value": 90.0},
+            "charger:bess": {"unit": "MW", "value": 80.0},
+            "e_sm": {"unit": "MWh", "value": 2.0},
+            "p_sm": {"unit": "MW", "value": 5.0},
+            "q_dyn": {"unit": "Mvar", "value": 8.0},
+            "q_ss": {"unit": "Mvar", "value": 12.0},
+            "s_x:bess": {"unit": "Mvar", "value": 10.0},
+            "store:bess": {"unit": "MWh", "value": 320.0},
+        },
+        "backup_autonomy_h": 4.0,
+        "backup_energy_mwh": 320.0,
+        "basis_note": "same LP; UC/MIP options not reproduced",
+        "checks": [
+            {
+                "limit": None,
+                "name": "transformer",
+                "note": "",
+                "state": "ok",
+                "value": None,
+            },
+            {"limit": None, "name": "escr", "note": "", "state": "ok", "value": None},
+            {
+                "limit": None,
+                "name": "harmonics",
+                "note": "",
+                "state": "not_run",
+                "value": None,
+            },
+        ],
+        "cost_eur": 1000000.0,
+        "failing": [],
+        "intent": "A",
+        "not_run": ["harmonics"],
+        "outcome": "pass",
+        "statcom_mvar": 20.0,
+        "status": "converged",
+        "transformer_mva": 100.0,
+        "unresolved": [],
+        "verdict": "v-converged",
+        "warnings": [],
+    },
+    "sheet_flag_count": 1,
+    "sheet_ok": False,
+    "status": "converged",
+}
+
+
+def test_the_record_and_the_pick_are_masters_with_no_stage4_input(
+    client, api_project, monkeypatch
+):
+    """B3: the recorded inputs, the fingerprint and the pick record are whole-dict literals from master."""
+    import hashlib
+
+    from tests import test_intent_comparison_endpoint as E
+
+    monkeypatch.setattr(
+        "services.adequacy.sizing_loop_runner._check_inputs", lambda n, inp: None
+    )
+    E.stub_project_inputs(monkeypatch)
+    E._sheet_run(monkeypatch)
+    seen = E._dir_of(monkeypatch)
+    name = api_project()
+    assert E._post(client, name, [{"intent": "A"}, {"intent": "B"}]).status_code == 202
+    done = E._wait(client, name)
+    rec = next(iter(intent_jobs._JOBS.values()))
+    chosen = client.post(
+        E.URL.format(name) + "/choose", json={"job_id": done["job_id"], "intent": "A"}
+    ).json()
+    sha = hashlib.sha256((seen["dir"] / "network.nc").read_bytes()).hexdigest()
+    assert rec["inputs"] == MASTER_INPUTS
+    assert rec["fingerprint"] == {**MASTER_FINGERPRINT, "network_sha256": sha}
+    got = {
+        k: v
+        for k, v in chosen.items()
+        if k not in ("job_id", "chosen_at", "comparison_started_at")
+    }
+    want = {
+        **MASTER_CHOSEN,
+        "fingerprint": {**MASTER_CHOSEN["fingerprint"], "network_sha256": sha},
+    }
+    assert got == want
+
+
+def test_a_target_without_a_basis_row_omits_target_basis(tmp_path, monkeypatch):
+    """B4: the key is absent, not null; the block is pinned as a key-set literal."""
+    from tests.test_bess_four_stage import BACKUP
+
+    t = _table(
+        _net(role="load_side"),
+        {},
+        backup_sizing=BACKUP,
+        availability_target=0.999,
+        string_reliability=RELIABILITY,
+    )
+    a = t["groups"]["load_side"]["availability"]
+    assert set(a) == {
+        "key",
+        "label",
+        "availability",
+        "value_pct",
+        "downtime_minutes_per_year",
+        "target",
+        "target_pct",
+        "meets_target",
+        "strings",
+        "k",
+        "reliability_source",
+        "indicative",
+        "verdict_note",
+        "note",
+    }
+    assert "target_basis" not in json.dumps(t)
+
+
+def test_reserve_products_sizes_on_the_stored_planning_horizon(tmp_path, monkeypatch):
+    """GK A (58): `_derive_dc` passes the project's planning to the shared helper (its drop mutant survived)."""
+    from project_templates import eh_templates as t
+    from services.adequacy import dc_backup
+    from services.solver import reserve_products as RP
+
+    n = _dc_project(tmp_path, {"mode": "bess"})
+    native = t.NATIVE_PLANNING["eh_datacenter"]
+    meta = json.loads((tmp_path / dc_backup.META_FILE).read_text())
+    meta["planning"] = {"periods": [2030], "end_year": 2030 + native.analysis_years + 4}
+    (tmp_path / dc_backup.META_FILE).write_text(json.dumps(meta))
+    years = []
+    real = dc_backup.size_bess
+    monkeypatch.setattr(
+        dc_backup,
+        "size_bess",
+        lambda *a, **kw: years.append(kw["years"]) or real(*a, **kw),
+    )
+    RP.derive_backup(n, tmp_path)
+    assert years and years[0] != native.analysis_years
