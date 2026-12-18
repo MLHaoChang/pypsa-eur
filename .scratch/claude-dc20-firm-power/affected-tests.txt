@@ -34,3 +34,5 @@ tests/test_adequacy_mc_pocket_drawn.py  PASS  9p 0f  30s
 tests/test_adequacy_front_http.py  PASS  43p 0f  184s
 tests/test_adequacy_mc_pockets.py  PASS  15p 0f  40s
 tests/test_adequacy_mc_pockets_gk.py  PASS  32p 0f  39s
+tests/test_adequacy_margin_loop.py  PASS  68p 0f  109s
+tests/test_adequacy_mc_pockets_zonal.py  PASS  16p 0f  36s
