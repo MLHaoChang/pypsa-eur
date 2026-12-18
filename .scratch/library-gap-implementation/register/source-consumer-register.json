@@ -1,6 +1,6 @@
 {
   "alias_note": "PR #491 keys appear only as aliases (prior_source_ids). No PR #524 identifier exists on master; none is invented. Counts are never summed across the two.",
-  "audited_master": "3072b4f58e59f7367b89e1873585915521d61494",
+  "audited_master": "4cd54a62e087cd09ebef9ef51f28cdcaa02cf31f",
   "clearances_without_a_research_record": [
     "EU-C02",
     "cost_dea_energy_transport",
@@ -69,7 +69,7 @@
   ],
   "inputs": {
     ".scratch/gridspine-library-eu/source-register.json": "5c877ee4011e69946c620ae66f04d96579ab357cf57dc5fe373d88299bdd1605",
-    ".scratch/gridspine-library-research/terms/clearances.json": "7eb8030df9f54d31cc3826a3c9a46250682d98d18db6c31991b77b0dc3809585",
+    ".scratch/gridspine-library-research/terms/clearances.json": "5f4dd127fba34be6710477e890eda9e7623e20506730ccce78eac603f4e430c6",
     "gridspine/templates/data/campus_assets.yaml": "2608e39bdf3cb951f151dfeb90524ea7a285f4ef46ea0fa2b1c2a71c3a06b587",
     "pypsa-gui/backend/services/library/reference_data/eu-dea-2026-08.json": "902258be6632a18bc050b604eae1275b3c181124e88af6a6e9bcd3f67a18a11c"
   },
@@ -84,7 +84,7 @@
   "ladder_note": "Tracked per link, never summed. 'calibrated' is never assigned here: software tests are not independent domain calibration.",
   "reconciliation_items": [
     {
-      "finding": "A native consumer applies this source but no owner clearance is recorded under its id or aliases; the register does not call it admitted. Resolution (clear it, or record where its rights are cleared) is the owner's call.",
+      "finding": "The owner clearance is limited to 25 rows; 79 rows a native consumer applies stay uncleared (see .scratch/library-gap-implementation/register/technology-data-rights-review.md). Resolution (clear them, or mark them assumed) is the owner's call.",
       "id": "LG01-R1",
       "source_id": "TECHNOLOGY-DATA"
     }
@@ -244,6 +244,7 @@
         "clearance_keys": [],
         "dated": null,
         "record": null,
+        "scope": null,
         "stated": "not_retrieved"
       },
       "source_id": "ACER-PPA",
@@ -264,6 +265,7 @@
         "clearance_keys": [],
         "dated": null,
         "record": null,
+        "scope": null,
         "stated": "resource_terms_review"
       },
       "source_id": "AIB-CERTIFICATES",
@@ -284,6 +286,7 @@
         "clearance_keys": [],
         "dated": null,
         "record": null,
+        "scope": null,
         "stated": "resource_terms_review"
       },
       "source_id": "AT-NETWORK",
@@ -330,6 +333,7 @@
         "clearance_keys": [],
         "dated": null,
         "record": null,
+        "scope": null,
         "stated": "resource_terms_review"
       },
       "source_id": "DE-AUCTION",
@@ -352,6 +356,7 @@
         "clearance_keys": [],
         "dated": null,
         "record": null,
+        "scope": null,
         "stated": "not_retrieved"
       },
       "source_id": "DE-DSO",
@@ -374,6 +379,7 @@
         "clearance_keys": [],
         "dated": null,
         "record": null,
+        "scope": null,
         "stated": "resource_terms_review"
       },
       "source_id": "DE-TSO",
@@ -417,6 +423,7 @@
         ],
         "dated": "2026-10-21",
         "record": "common",
+        "scope": null,
         "stated": "CC-BY-4.0 selected workbook"
       },
       "source_id": "DEA-FUELS",
@@ -460,6 +467,7 @@
         ],
         "dated": "2026-10-21",
         "record": "common",
+        "scope": null,
         "stated": "CC-BY-4.0 selected workbook"
       },
       "source_id": "DEA-POWER",
@@ -485,6 +493,7 @@
         ],
         "dated": "2026-10-21",
         "record": "common",
+        "scope": null,
         "stated": "resource_terms_review"
       },
       "source_id": "DEA-STORAGE",
@@ -510,6 +519,7 @@
         ],
         "dated": "2026-10-21",
         "record": "common",
+        "scope": null,
         "stated": "terms_unconfirmed"
       },
       "source_id": "DK-MARKET",
@@ -534,6 +544,7 @@
         ],
         "dated": "2026-10-21",
         "record": "common",
+        "scope": null,
         "stated": "terms_unconfirmed"
       },
       "source_id": "DK-TARIFF",
@@ -556,6 +567,7 @@
         "clearance_keys": [],
         "dated": null,
         "record": null,
+        "scope": null,
         "stated": "resource_terms_review"
       },
       "source_id": "EEX-MARKET",
@@ -576,6 +588,7 @@
         "clearance_keys": [],
         "dated": null,
         "record": null,
+        "scope": null,
         "stated": "not_retrieved"
       },
       "source_id": "ENGIE-SCADA",
@@ -624,6 +637,7 @@
         "clearance_keys": [],
         "dated": null,
         "record": null,
+        "scope": null,
         "stated": "resource_terms_review"
       },
       "source_id": "ES-TOLLS",
@@ -646,6 +660,7 @@
         "clearance_keys": [],
         "dated": null,
         "record": null,
+        "scope": null,
         "stated": "reference_reuse_conditions"
       },
       "source_id": "EU-H2-SUPPORT",
@@ -666,6 +681,7 @@
         "clearance_keys": [],
         "dated": null,
         "record": null,
+        "scope": null,
         "stated": "reference_reuse_conditions"
       },
       "source_id": "EU-MARKET-RULES",
@@ -686,6 +702,7 @@
         "clearance_keys": [],
         "dated": null,
         "record": null,
+        "scope": null,
         "stated": "not_retrieved"
       },
       "source_id": "FI-LEAD",
@@ -708,6 +725,7 @@
         "clearance_keys": [],
         "dated": null,
         "record": null,
+        "scope": null,
         "stated": "resource_terms_review"
       },
       "source_id": "FR-DSO",
@@ -730,6 +748,7 @@
         "clearance_keys": [],
         "dated": null,
         "record": null,
+        "scope": null,
         "stated": "resource_terms_review"
       },
       "source_id": "FR-TSO",
@@ -750,6 +769,7 @@
         "clearance_keys": [],
         "dated": null,
         "record": null,
+        "scope": null,
         "stated": "resource_terms_review"
       },
       "source_id": "FRAUNHOFER-LCOE",
@@ -772,6 +792,7 @@
         "clearance_keys": [],
         "dated": null,
         "record": null,
+        "scope": null,
         "stated": "reproduction_with_attribution_exceptions"
       },
       "source_id": "H2-OBS-CALC",
@@ -792,6 +813,7 @@
         "clearance_keys": [],
         "dated": null,
         "record": null,
+        "scope": null,
         "stated": "reproduction_with_attribution_exceptions"
       },
       "source_id": "H2-OBS-DATA",
@@ -821,6 +843,7 @@
         "clearance_keys": [],
         "dated": null,
         "record": null,
+        "scope": null,
         "stated": "restricted_report_workbook_terms_review"
       },
       "source_id": "IE-RESS",
@@ -843,6 +866,7 @@
         "clearance_keys": [],
         "dated": null,
         "record": null,
+        "scope": null,
         "stated": "resource_terms_review"
       },
       "source_id": "IT-TARIFFS",
@@ -863,6 +887,7 @@
         "clearance_keys": [],
         "dated": null,
         "record": null,
+        "scope": null,
         "stated": "reference_reuse_conditions"
       },
       "source_id": "JRC-CETO",
@@ -885,6 +910,7 @@
         "clearance_keys": [],
         "dated": null,
         "record": null,
+        "scope": null,
         "stated": "resource_terms_review"
       },
       "source_id": "NL-DSO",
@@ -918,6 +944,7 @@
         ],
         "dated": "2026-10-21",
         "record": "common",
+        "scope": null,
         "stated": "resource_terms_review"
       },
       "source_id": "NL-TSO",
@@ -938,6 +965,7 @@
         "clearance_keys": [],
         "dated": null,
         "record": null,
+        "scope": null,
         "stated": "software_licence_review"
       },
       "source_id": "ORE-QUANTLIB",
@@ -958,6 +986,7 @@
         "clearance_keys": [],
         "dated": null,
         "record": null,
+        "scope": null,
         "stated": "restricted_or_subscription"
       },
       "source_id": "OREDA",
@@ -980,6 +1009,7 @@
         "clearance_keys": [],
         "dated": null,
         "record": null,
+        "scope": null,
         "stated": "restricted_terms"
       },
       "source_id": "PPA-FILES",
@@ -1000,6 +1030,7 @@
         "clearance_keys": [],
         "dated": null,
         "record": null,
+        "scope": null,
         "stated": "resource_terms_review"
       },
       "source_id": "PT-NETWORK",
@@ -1020,6 +1051,7 @@
         "clearance_keys": [],
         "dated": null,
         "record": null,
+        "scope": null,
         "stated": "reference_reuse_conditions"
       },
       "source_id": "PVGIS",
@@ -1040,6 +1072,7 @@
         "clearance_keys": [],
         "dated": null,
         "record": null,
+        "scope": null,
         "stated": "resource_terms_review"
       },
       "source_id": "PVPS-DEGRADATION",
@@ -1060,13 +1093,14 @@
         "clearance_keys": [],
         "dated": null,
         "record": null,
+        "scope": null,
         "stated": "resource_terms_review"
       },
       "source_id": "PVPS-OM",
       "title": "IEA PVPS operation and maintenance guidelines"
     },
     {
-      "admission": "shipped_rights_gap",
+      "admission": "common_shipped_partial",
       "alias_origin": "prior_source_ids in source-register.json (PR #491 catalogue keys)",
       "aliases": [],
       "best_consumer_status": "approved_apply",
@@ -1086,9 +1120,43 @@
         "EU benchmark"
       ],
       "rights": {
-        "clearance_keys": [],
-        "dated": null,
-        "record": null,
+        "clearance_keys": [
+          "TECHNOLOGY-DATA"
+        ],
+        "dated": "2026-12-18",
+        "record": "common",
+        "scope": {
+          "cleared_rows": [
+            "battery.power.overnight",
+            "battery.power.fom_share",
+            "battery.power.efficiency",
+            "battery.power.lifetime",
+            "battery.energy.overnight",
+            "battery.energy.lifetime",
+            "electrolysis.investment.fom_share",
+            "electrolysis.investment.lifetime",
+            "electrolysis.investment.efficiency",
+            "haber-bosch.investment.overnight",
+            "haber-bosch.investment.fom_share",
+            "haber-bosch.investment.lifetime",
+            "h2-tank.investment.overnight",
+            "h2-tank.investment.fom_share",
+            "h2-tank.investment.lifetime",
+            "thermal-storage-molten-salt.investment.overnight",
+            "thermal-storage-molten-salt.investment.fom_share",
+            "thermal-storage-molten-salt.investment.lifetime",
+            "thermal-storage-molten-salt.investment.efficiency",
+            "thermal-storage-molten-salt.investment.steam_temperature",
+            "high-c-battery.power.overnight",
+            "high-c-battery.power.fom_share",
+            "high-c-battery.power.efficiency",
+            "high-c-battery.power.lifetime",
+            "high-c-battery.energy.lifetime"
+          ],
+          "placeholder_row_count": 3,
+          "review": ".scratch/library-gap-implementation/register/technology-data-rights-review.md",
+          "uncleared_row_count": 79
+        },
         "stated": "mixed_input_rights"
       },
       "source_id": "TECHNOLOGY-DATA",
@@ -1109,6 +1177,7 @@
         "clearance_keys": [],
         "dated": null,
         "record": null,
+        "scope": null,
         "stated": "software_only_Apache-2.0"
       },
       "source_id": "WOMBAT",

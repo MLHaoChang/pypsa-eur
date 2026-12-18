@@ -28,7 +28,7 @@ vi.mock('../../../store/uiStore', () => {
   return { useUIStore }
 })
 const nav = vi.hoisted(() => ({
-  openSectionInExpert: vi.fn(), openSectionInGuided: vi.fn(),
+  openSectionInExpert: vi.fn(), openSectionInGuided: vi.fn(), showGridReadinessFrom: vi.fn(),
   withReturnFrom: vi.fn((jump: () => void, _label?: string) => jump()),
 }))
 vi.mock('../../../layout/flowNavigation', () => nav)
@@ -213,15 +213,33 @@ describe('Generate (06b PR2a)', () => {
     expect(await screen.findByText(STALE_REASON)).toBeTruthy()
     expect(screen.getByRole('button', { name: RUN_AGAIN_LABEL })).toBeTruthy()
   })
-  it.each(['guided', 'expert'])('ramp unknown (%s): no Generate, a Connection link in the mode, Back to this card', async mode => {
+  it.each(['guided', 'expert'])('ramp unknown (%s): no Generate, the link scrolls to the scorecard\'s ramp row, Back to this card', async mode => {
     ui.uiMode = mode
     campus.getDcLoadSmoothing.mockResolvedValue({ state: 'stale', reason: 'ramp_unknown', message: 'm', ramp_as_run: 2 })
     renderIt(mode === 'expert')
     fireEvent.click(await screen.findByRole('button', { name: RAMP_LINK }))
     expect(screen.queryByTestId('load-smoothing-generate')).toBeNull()
-    expect(nav.withReturnFrom).toHaveBeenLastCalledWith(expect.any(Function), LOAD_TITLE)
-    const opened = mode === 'guided' ? nav.openSectionInGuided : nav.openSectionInExpert
-    expect(opened).toHaveBeenLastCalledWith('connection')
+    // DC 40c UX 2: request-then-scroll (requestGridReadiness), never a bare panel switch.
+    expect(nav.showGridReadinessFrom).toHaveBeenLastCalledWith(LOAD_TITLE)
+    expect(nav.openSectionInGuided).not.toHaveBeenCalled()
+  })
+  it('ramp unreadable: the stale state says why in the server\'s words', async () => {
+    const why = 'The ramp limit could not be read: the template row is in MW, not MW/min.'
+    campus.getDcLoadSmoothing.mockResolvedValue({ state: 'stale', reason: 'ramp_unknown', message: 'm', ramp_as_run: 2, ramp_problem: why })
+    renderIt()
+    expect(await screen.findByText(why)).toBeTruthy()
+    expect(screen.queryByText(RAMP_UNKNOWN_REASON)).toBeNull()
+  })
+  it('a ramp_limit_unreadable refusal shows its message and the link to the ramp row', async () => {
+    const why = 'The ramp limit could not be read: the template row is in MW, not MW/min.'
+    campus.getDcLoadSmoothing.mockResolvedValue({ state: 'none', message: 'm' })
+    campus.runDcHires.mockRejectedValue(refuse('ramp_limit_unreadable', why))
+    renderIt()
+    fireEvent.click(await screen.findByRole('button', { name: GENERATE_LABEL }))
+    const status = screen.getByTestId('load-smoothing-generate-status')
+    await waitFor(() => expect(status.textContent).toContain(why))
+    fireEvent.click(within(status).getByRole('button', { name: RAMP_LINK }))
+    expect(nav.showGridReadinessFrom).toHaveBeenLastCalledWith(LOAD_TITLE)
   })
   it('a refusal is its fixed sentence, never the engine\'s text, and clears on the next Generate', async () => {
     campus.getDcLoadSmoothing.mockResolvedValue({ state: 'none', message: 'm' })

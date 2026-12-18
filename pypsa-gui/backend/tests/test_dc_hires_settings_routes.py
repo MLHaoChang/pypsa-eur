@@ -318,6 +318,37 @@ def test_the_refusals_come_in_order_and_each_writes_nothing(client, ready, monke
     ]
 
 
+def test_a_ramp_that_cannot_be_read_refuses_the_run_by_name_and_writes_nothing(
+    client, ready, monkeypatch
+):
+    """DC 40c R3: an unreadable ramp limit is named at Generate, never read as "no ramp"."""
+    import routers.campus_electrical as R
+    from routers import projects
+    from services.adequacy import grid_readiness as G
+    from services.pypsa_service import PyPSAService
+
+    path, ctx = ready
+    before = _marker(path)
+    monkeypatch.setattr(projects, "_check_project_lock", lambda *a, **k: None)
+    monkeypatch.setattr(PyPSAService, "refuse_if_study_running", lambda *a, **k: None)
+    monkeypatch.setattr(R, "_smoothing_ctx", lambda proj: ctx)
+
+    def unreadable(row):
+        raise G.RampUnreadable(
+            "the ramp limit could not be read (the stored study basis is invalid)"
+        )
+
+    monkeypatch.setattr(G, "connection_ramp", unreadable)
+    r = client.post(RUN_URL)
+    assert r.status_code == 409
+    assert r.json()["detail"] == {
+        "error_kind": "ramp_limit_unreadable",
+        "field": None,
+        "message": "the ramp limit could not be read (the stored study basis is invalid)",
+    }
+    assert _marker(path) == before and not (path / "dc_hires").exists()
+
+
 def test_a_second_run_while_one_is_running_is_409_and_writes_nothing(client, ready):
     path, _ = ready
     with RUN.single_flight(path):

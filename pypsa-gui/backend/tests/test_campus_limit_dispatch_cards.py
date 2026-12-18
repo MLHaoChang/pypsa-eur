@@ -121,7 +121,7 @@ def test_reset_limit_receipt_verifies_a_long_note(hub):
 
 
 def test_reset_limit_card_goes_back_to_the_template_and_the_receipt_reads_it(hub, monkeypatch):
-    _template(hub, connection_ramp={"value": 10.0, "source": "code"})
+    _template(hub, connection_ramp={"value": 10.0, "unit": "MW/min", "source": "code"})
     chat_tools.campus_set_grid_limit(**P, item="connection_ramp", source="assumed", value=3, note="guess")
     args = {**P, "item": "connection_ramp"}
     card = edit_card.preview("campus_reset_grid_limit", args)

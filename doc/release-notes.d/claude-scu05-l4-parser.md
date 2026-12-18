@@ -1,0 +1,1 @@
+* Feat(pypsa-gui): The live tariff lookup (L4) gains its parser: a published tariff document (XLSX, PDF or HTML) becomes a proposed tariff with a source span for every value and a reason for every value it refuses. It runs in a separate, resource-limited process with no network or credentials, and adds `defusedxml` to the app environment. Nothing fetches documents yet.

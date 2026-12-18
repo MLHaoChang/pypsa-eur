@@ -983,87 +983,23 @@ def import_link_extendable_message(links: list[str]) -> str:
     )
 
 
-def reserve_margin_facts(n, cfg, snapshots=None, emit=None, *,
-                         demand_scaled_in_place: bool = False) -> dict | None:
-    """
-    Everything the firm-capacity standard knows BEFORE an LP exists (§2, §3).
-
-    Returns ``None`` when no margin is set. Otherwise::
-
-        {"stash":   <the §2.6 stash, exactly the four contract keys>,
-         "terms":   {period: [(member, derate), …]},   # active extendables
-         "unpriceable":     [names excluded for lack of evidence],
-         "carrier_default": [names credited off a carrier class average],
-         "import_group_extendable": [{"members": [...], "links": [...]}],
-         "import_link_extendable":  [grid_import Links that are extendable]}
-
-    **The point-of-connection cap.** Generation and storage that reach the
-    site only through ``grid_import`` Links (``eh_role``) are credited as a
-    GROUP, never above what the Links deliver (``_import_topology``, per
-    period; ``_import_group_credit``): ``min(U, C_L) x A_up x A_L`` per
-    period, a chain of imports at its tightest Link, replacing the members'
-    own terms in ``firm_fixed_mw`` and ``max_achievable_mw``. Each capped
-    member's ``assets`` row carries a ``cap`` dict saying so (with its own
-    share, ``member_credit_mw``); ``capacity_mw`` is unchanged. An extendable
-    member behind such a Link is not credited and is listed in
-    ``import_group_extendable``; an extendable ``grid_import`` Link with
-    something behind it is listed in ``import_link_extendable``. The
-    preflight and the LP wrapper refuse both. A network with no
-    ``grid_import`` Link is untouched.
-
-    This is deliberately ONE function rather than two, because §3's preflight
-    must answer "can any plan built from this candidate set reach the margin?"
-    from the config and the network alone — the LP cannot answer it (linopy
-    raises ``TypeError`` on a constant constraint, and ``Generator-p_nom``
-    does not exist when nothing extendable is active). Two implementations of
-    the derating chain would be two standards: the one the preflight blocks
-    on and the one the LP enforces, drifting silently apart on the first
-    change to either. The wrapper adds the LP terms; every NUMBER comes from
-    here.
-
-    Nothing in this function touches ``n.model``, so it is callable at
-    preflight time. It does not write the stash either — the wrapper owns
-    that, because the stash is solve-time truth and its lifetime is the
-    solve's.
-    """
-    from services.adequacy.copt import _membership_walk
-    from services.adequacy.occurrence import resolve_outage_params
-    from services.adequacy.slack import slack_generator_mask
-    from services.solver import bess_roles
-
-    margin = _prm_margin(cfg)
-    if margin is None:
-        return None
-
-    # Reference duration for the storage haircut. Bounded on the schema; the
-    # dataclass validates nothing, so a nonsense value falls back rather than
-    # dividing by zero inside the LP build.
+def _finite(v, default=float("nan")) -> float:
     try:
-        duration_ref = float(getattr(cfg, "prm_storage_duration_h", 4.0))
+        f = float(v)
     except (TypeError, ValueError):
-        duration_ref = 4.0
-    if not math.isfinite(duration_ref) or duration_ref <= 0:
-        duration_ref = 4.0
+        return default
+    return f if math.isfinite(f) else default
 
-    try:
-        peak_hours_override = getattr(cfg, "prm_peak_hours", None)
-        peak_hours_override = (
-            int(peak_hours_override) if peak_hours_override is not None else None)
-        if peak_hours_override is not None and peak_hours_override < 1:
-            peak_hours_override = None
-    except (TypeError, ValueError):
-        peak_hours_override = None
 
-    def _finite(v, default=float("nan")) -> float:
-        try:
-            f = float(v)
-        except (TypeError, ValueError):
-            return default
-        return f if math.isfinite(f) else default
+def firm_scope(n, cfg, snapshots=None, *, demand_scaled_in_place: bool = False) -> dict | None:
+    """The scope both firm-capacity rows read (the reserve margin and the DC
+    chain 20 firm-power rule): the electrical buses, the demand series on
+    them and the period buckets. None when the network has no buses or
+    loads frame.
 
+    ``{"snapshots", "elec_buses", "demand", "period_of", "periods"}``."""
     buses = getattr(n, "buses", None)
     loads = getattr(n, "loads", None)
-    gens = getattr(n, "generators", None)
     if buses is None or loads is None:
         return None
     if snapshots is None:
@@ -1113,11 +1049,49 @@ def reserve_margin_facts(n, cfg, snapshots=None, emit=None, *,
     else:
         period_of = pd.Series("ALL", index=snapshots)
         periods = ["ALL"]
+    return {"snapshots": snapshots, "elec_buses": elec_buses, "demand": demand,
+            "period_of": period_of, "periods": periods}
 
-    # ── membership + classification ──────────────────────────────────
-    members: list[dict] = []
-    unpriceable: list[str] = []
 
+def active_mask(n, comp: str, P) -> pd.Series:
+    """Activity mask for one component frame in period P. Masks BOTH
+    sides: a fixed asset not yet built is not a constant either.
+    Phase 12d: the mask itself is ``services.adequacy.activity.
+    active_mask`` — the SAME call the engines make — so the margin and
+    the engines agree by construction; the all-True guard stays here
+    (E12 pins the delegation; the import is deliberately lazy)."""
+    df = getattr(n, comp, None)
+    try:
+        from services.adequacy import activity as _activity
+        return _activity.active_mask(n, comp, P)
+    except Exception:
+        idx = df.index if df is not None else pd.Index([])
+        return pd.Series(True, index=idx, dtype=bool)
+
+
+def firm_walk(n, elec_buses: set[str]) -> list[dict]:
+    """Every candidate firm-capacity member on the electrical buses, classified
+    once for both firm-capacity rows (GK A (60) F1). Each row carries the
+    evidence; the caller applies its own rule (the margin's derate, or the
+    firm-power rule's nameplate) and its own exclusions.
+
+    Generators come from ``copt._membership_walk(keep_zero_capacity=True)``
+    with both slack tiers dropped (``slack_generator_mask``); storage is the
+    StorageUnits (a ``Store`` has no power rating, so no firm-power credit).
+
+    Row keys: ``name, kind ("generator" | "storage"), comp, bus, var,
+    extendable, p_nom, p_nom_max, p_nom_mod, source, basis, rate`` (NaN when
+    the source has none) ``, profile`` (the p_max_pu series, or None)
+    ``, p_max_pu_static`` (clipped to [0, 1]) ``, energy_limited``, and for
+    storage ``hourly_credit`` (``bess_roles``), ``max_hours`` and
+    ``efficiency_dispatch``."""
+    from services.adequacy.copt import _membership_walk
+    from services.adequacy.occurrence import resolve_outage_params
+    from services.adequacy.slack import slack_generator_mask
+    from services.solver import bess_roles
+
+    rows: list[dict] = []
+    gens = getattr(n, "generators", None)
     p_max_pu_t = getattr(getattr(n, "generators_t", None), "p_max_pu", None)
     profile_cols = set(map(str, list(getattr(p_max_pu_t, "columns", []))))
 
@@ -1126,6 +1100,7 @@ def reserve_margin_facts(n, cfg, snapshots=None, emit=None, *,
         has_ext = "p_nom_extendable" in gens.columns
         has_pmp = "p_max_pu" in gens.columns
         has_pmax = "p_nom_max" in gens.columns
+        has_mod = "p_nom_mod" in gens.columns
         for g, _cap_unused, _series_unused, occ in _membership_walk(
                 n, elec_buses, keep_zero_capacity=True):
             # The walk already applies `slack_generator_mask`; re-stating
@@ -1137,29 +1112,7 @@ def reserve_margin_facts(n, cfg, snapshots=None, emit=None, *,
             if bool(slack.get(g, False)):
                 continue
             name = str(g)
-            source = str(occ["source"])
-            basis = str(occ["basis"] or "")
-            profile = p_max_pu_t[name] if name in profile_cols else None
-            if source == "missing":
-                # Split by EVIDENCE, not by absence (§2.2).
-                if profile is None:
-                    unpriceable.append(name)
-                    continue
-                q = 0.0          # no outage data — the profile is all we know
-            else:
-                q = _finite(occ["rate"])
-                # Whole-branch review S1: a rate outside [0, 1) is as
-                # unpriceable as no rate — (1 − q) is not a derate then.
-                if math.isnan(q) or not (0.0 <= q < 1.0):
-                    unpriceable.append(name)
-                    continue
-            # Availability: the profile when the unit has one (PyPSA caps
-            # dispatch at p_max_pu × p_nom, and a time series overrides
-            # the static column), else the static column. NEVER an
-            # unconditional 1.0.
-            avail_static = _finite(
-                gens.at[g, "p_max_pu"], 1.0) if has_pmp else 1.0
-            members.append({
+            rows.append({
                 "name": name,
                 "kind": "generator",
                 "comp": "generators",
@@ -1169,16 +1122,16 @@ def reserve_margin_facts(n, cfg, snapshots=None, emit=None, *,
                 "p_nom": _finite(gens.at[g, "p_nom"], 0.0),
                 "p_nom_max": _finite(
                     gens.at[g, "p_nom_max"], float("inf")) if has_pmax else float("inf"),
-                "q": q,
-                "basis": basis,
-                "source": source,
-                "profile": profile,
-                "avail_static": max(0.0, min(1.0, avail_static)),
+                "p_nom_mod": _finite(gens.at[g, "p_nom_mod"], 0.0) if has_mod else 0.0,
+                "source": str(occ["source"]),
+                "basis": str(occ["basis"] or ""),
+                "rate": _finite(occ["rate"]),
+                "profile": p_max_pu_t[name] if name in profile_cols else None,
+                "p_max_pu_static": max(0.0, min(1.0, _finite(
+                    gens.at[g, "p_max_pu"], 1.0) if has_pmp else 1.0)),
                 "energy_limited": False,
             })
 
-    # ── storage: the duration haircut (§2.4). `Store` is excluded — no
-    #    power rating, so no firm-power credit (the MC's rationale).
     sus = getattr(n, "storage_units", None)
     if sus is not None and not sus.empty:
         sparams = resolve_outage_params(n, "storage_units")
@@ -1186,6 +1139,7 @@ def reserve_margin_facts(n, cfg, snapshots=None, emit=None, *,
         inflow_cols = set(map(str, list(getattr(inflow_t, "columns", []))))
         has_ext = "p_nom_extendable" in sus.columns
         has_pmax = "p_nom_max" in sus.columns
+        has_mod = "p_nom_mod" in sus.columns
         for s in sus.index:
             name = str(s)
             if str(sus.at[s, "bus"]) not in elec_buses:
@@ -1198,22 +1152,7 @@ def reserve_margin_facts(n, cfg, snapshots=None, emit=None, *,
                 role = bess_roles.role_of(sus, s)
             except ValueError:
                 role = ""
-            if not bess_roles.hourly_credit(role):
-                continue
             row = sparams.loc[s]
-            if str(row["source"]) == "missing":
-                # Same rule as a generator with no evidence: a storage
-                # unit has no availability profile to fall back on, so
-                # crediting it would mean defaulting its derate to 1.0.
-                unpriceable.append(name)
-                continue
-            q = _finite(row["rate"])
-            if math.isnan(q) or not (0.0 <= q < 1.0):
-                unpriceable.append(name)
-                continue
-            max_hours = _finite(sus.at[s, "max_hours"], 0.0) \
-                if "max_hours" in sus.columns else 0.0
-            haircut = min(1.0, max_hours / duration_ref) if max_hours > 0 else 0.0
             energy_limited = False
             if name in inflow_cols:
                 try:
@@ -1223,7 +1162,7 @@ def reserve_margin_facts(n, cfg, snapshots=None, emit=None, *,
                     energy_limited = False
             if not energy_limited and "inflow" in sus.columns:
                 energy_limited = _finite(sus.at[s, "inflow"], 0.0) != 0.0
-            members.append({
+            rows.append({
                 "name": name,
                 "kind": "storage",
                 "comp": "storage_units",
@@ -1233,28 +1172,165 @@ def reserve_margin_facts(n, cfg, snapshots=None, emit=None, *,
                 "p_nom": _finite(sus.at[s, "p_nom"], 0.0),
                 "p_nom_max": _finite(
                     sus.at[s, "p_nom_max"], float("inf")) if has_pmax else float("inf"),
-                "q": q,
-                "basis": str(row["basis"] or ""),
+                "p_nom_mod": _finite(sus.at[s, "p_nom_mod"], 0.0) if has_mod else 0.0,
                 "source": str(row["source"]),
+                "basis": str(row["basis"] or ""),
+                "rate": _finite(row["rate"]),
                 "profile": None,
-                "avail_static": haircut,
+                "p_max_pu_static": max(0.0, min(1.0, _finite(sus.at[s, "p_max_pu"], 1.0)
+                                                if "p_max_pu" in sus.columns else 1.0)),
                 "energy_limited": energy_limited,
+                "hourly_credit": bess_roles.hourly_credit(role),
+                "max_hours": _finite(sus.at[s, "max_hours"], 0.0)
+                if "max_hours" in sus.columns else 0.0,
+                "efficiency_dispatch": _finite(sus.at[s, "efficiency_dispatch"], 1.0)
+                if "efficiency_dispatch" in sus.columns else 1.0,
             })
+    return rows
+
+
+def reserve_margin_facts(n, cfg, snapshots=None, emit=None, *,
+                         demand_scaled_in_place: bool = False) -> dict | None:
+    """
+    Everything the firm-capacity standard knows BEFORE an LP exists (§2, §3).
+
+    Returns ``None`` when no margin is set. Otherwise::
+
+        {"stash":   <the §2.6 stash, exactly the four contract keys>,
+         "terms":   {period: [(member, derate), …]},   # active extendables
+         "unpriceable":     [names excluded for lack of evidence],
+         "carrier_default": [names credited off a carrier class average],
+         "import_group_extendable": [{"members": [...], "links": [...]}],
+         "import_link_extendable":  [grid_import Links that are extendable]}
+
+    **The point-of-connection cap.** Generation and storage that reach the
+    site only through ``grid_import`` Links (``eh_role``) are credited as a
+    GROUP, never above what the Links deliver (``_import_topology``, per
+    period; ``_import_group_credit``): ``min(U, C_L) x A_up x A_L`` per
+    period, a chain of imports at its tightest Link, replacing the members'
+    own terms in ``firm_fixed_mw`` and ``max_achievable_mw``. Each capped
+    member's ``assets`` row carries a ``cap`` dict saying so (with its own
+    share, ``member_credit_mw``); ``capacity_mw`` is unchanged. An extendable
+    member behind such a Link is not credited and is listed in
+    ``import_group_extendable``; an extendable ``grid_import`` Link with
+    something behind it is listed in ``import_link_extendable``. The
+    preflight and the LP wrapper refuse both. A network with no
+    ``grid_import`` Link is untouched.
+
+    This is deliberately ONE function rather than two, because §3's preflight
+    must answer "can any plan built from this candidate set reach the margin?"
+    from the config and the network alone — the LP cannot answer it (linopy
+    raises ``TypeError`` on a constant constraint, and ``Generator-p_nom``
+    does not exist when nothing extendable is active). Two implementations of
+    the derating chain would be two standards: the one the preflight blocks
+    on and the one the LP enforces, drifting silently apart on the first
+    change to either. The wrapper adds the LP terms; every NUMBER comes from
+    here.
+
+    Nothing in this function touches ``n.model``, so it is callable at
+    preflight time. It does not write the stash either — the wrapper owns
+    that, because the stash is solve-time truth and its lifetime is the
+    solve's.
+    """
+    from services.adequacy.occurrence import resolve_outage_params
+
+    margin = _prm_margin(cfg)
+    if margin is None:
+        return None
+
+    # Reference duration for the storage haircut. Bounded on the schema; the
+    # dataclass validates nothing, so a nonsense value falls back rather than
+    # dividing by zero inside the LP build.
+    try:
+        duration_ref = float(getattr(cfg, "prm_storage_duration_h", 4.0))
+    except (TypeError, ValueError):
+        duration_ref = 4.0
+    if not math.isfinite(duration_ref) or duration_ref <= 0:
+        duration_ref = 4.0
+
+    try:
+        peak_hours_override = getattr(cfg, "prm_peak_hours", None)
+        peak_hours_override = (
+            int(peak_hours_override) if peak_hours_override is not None else None)
+        if peak_hours_override is not None and peak_hours_override < 1:
+            peak_hours_override = None
+    except (TypeError, ValueError):
+        peak_hours_override = None
+
+    scope = firm_scope(n, cfg, snapshots,
+                       demand_scaled_in_place=demand_scaled_in_place)
+    if scope is None:
+        return None
+    snapshots = scope["snapshots"]
+    elec_buses = scope["elec_buses"]
+    demand = scope["demand"]
+    period_of = scope["period_of"]
+    periods = scope["periods"]
+
+    # ── membership + classification: the shared walk (`firm_walk`, also read
+    #    by the DC chain 20 firm-power row); only the PRM's own rules below ──
+    members: list[dict] = []
+    unpriceable: list[str] = []
+
+    p_max_pu_t = getattr(getattr(n, "generators_t", None), "p_max_pu", None)
+    profile_cols = set(map(str, list(getattr(p_max_pu_t, "columns", []))))
+
+    for raw in firm_walk(n, elec_buses):
+        name = raw["name"]
+        if raw["kind"] == "generator":
+            if raw["source"] == "missing":
+                # Split by EVIDENCE, not by absence (§2.2).
+                if raw["profile"] is None:
+                    unpriceable.append(name)
+                    continue
+                q = 0.0          # no outage data — the profile is all we know
+            else:
+                q = raw["rate"]
+                # Whole-branch review S1: a rate outside [0, 1) is as
+                # unpriceable as no rate — (1 − q) is not a derate then.
+                if math.isnan(q) or not (0.0 <= q < 1.0):
+                    unpriceable.append(name)
+                    continue
+            # Availability: the profile when the unit has one (PyPSA caps
+            # dispatch at p_max_pu × p_nom, and a time series overrides
+            # the static column), else the static column. NEVER an
+            # unconditional 1.0.
+            avail_static = raw["p_max_pu_static"]
+        else:
+            # DC chain 04 (GK A): a load-side battery holds no firm capacity.
+            if not raw["hourly_credit"]:
+                continue
+            if raw["source"] == "missing":
+                # Same rule as a generator with no evidence: a storage
+                # unit has no availability profile to fall back on, so
+                # crediting it would mean defaulting its derate to 1.0.
+                unpriceable.append(name)
+                continue
+            q = raw["rate"]
+            if math.isnan(q) or not (0.0 <= q < 1.0):
+                unpriceable.append(name)
+                continue
+            max_hours = raw["max_hours"]
+            avail_static = min(1.0, max_hours / duration_ref) if max_hours > 0 else 0.0
+        members.append({
+            "name": name,
+            "kind": raw["kind"],
+            "comp": raw["comp"],
+            "bus": raw["bus"],
+            "var": raw["var"],
+            "extendable": raw["extendable"],
+            "p_nom": raw["p_nom"],
+            "p_nom_max": raw["p_nom_max"],
+            "q": q,
+            "basis": raw["basis"],
+            "source": raw["source"],
+            "profile": raw["profile"],
+            "avail_static": avail_static,
+            "energy_limited": raw["energy_limited"],
+        })
 
     def _active(comp: str, P) -> pd.Series:
-        """Activity mask for one component frame in period P. Masks BOTH
-        sides: a fixed asset not yet built is not a constant either.
-        Phase 12d: the mask itself is ``services.adequacy.activity.
-        active_mask`` — the SAME call the engines make — so the margin and
-        the engines agree by construction; the all-True guard stays here
-        (E12 pins the delegation; the import is deliberately lazy)."""
-        df = getattr(n, comp, None)
-        try:
-            from services.adequacy import activity as _activity
-            return _activity.active_mask(n, comp, P)
-        except Exception:
-            idx = df.index if df is not None else pd.Index([])
-            return pd.Series(True, index=idx, dtype=bool)
+        return active_mask(n, comp, P)
 
     # ── the point-of-connection cap (E1-E7; GK A on #1998): members reaching
     #    the site only through `grid_import` Links are credited as a group,

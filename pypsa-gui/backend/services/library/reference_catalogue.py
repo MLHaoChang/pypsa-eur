@@ -12,7 +12,7 @@ import inspect
 
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, model_serializer
 
 from services.library import europe_reference as R
 from services.library.defaults_pack import loader
@@ -83,6 +83,19 @@ class ReferenceDetail(BaseModel):
     reference: R.EuropeanTechnologyReference
     pack: PackChoice
     comparison: list[R.ReferenceComparison]
+    # LG-07, display only. Electrolysers carry the DEA lifecycle boundary here; every other
+    # reference omits both keys, so its output is byte-equal to before. The comparison above
+    # never reads this.
+    lifecycle: R.ElectrolyserLifecycleBoundary | None = None
+    lifecycle_unavailable: str | None = None
+
+    @model_serializer(mode="wrap")
+    def _omit_unused_lifecycle(self, handler):
+        out = handler(self)
+        for key in ("lifecycle", "lifecycle_unavailable"):
+            if out.get(key) is None:
+                out.pop(key, None)
+        return out
 
 
 def list_references() -> list[ReferenceSummary]:
@@ -157,5 +170,12 @@ def reference_detail(technology: str, projection_year: int,
     for a selector the reader does not hold."""
     ref = R.load_europe_technology_reference(technology, projection_year)
     pack, choice = pack_for_asset(provenance)
+    lifecycle, unavailable = None, None
+    if ref.technology in R.LIFECYCLE_TECHNOLOGIES:
+        try:
+            lifecycle = R.load_electrolyser_lifecycle_boundary(ref.technology, ref.projection_year)
+        except DefaultsPackError as e:      # only the display section is lost, never the reference
+            unavailable = str(e)
     return ReferenceDetail(scope=SCOPE, reference=ref, pack=choice,
-                           comparison=R.compare_europe_reference_with_pack(ref, pack))
+                           comparison=R.compare_europe_reference_with_pack(ref, pack),
+                           lifecycle=lifecycle, lifecycle_unavailable=unavailable)

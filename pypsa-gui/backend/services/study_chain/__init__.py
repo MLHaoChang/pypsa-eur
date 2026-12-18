@@ -831,6 +831,48 @@ def reset_criterion(project_dir, cid: str) -> dict:
         return same.basis
 
 
+def stored_basis(project_dir) -> Any:
+    """The basis as stored, or None when none is stored (a read: the template default is not filled in)."""
+    stored, problem = project_meta.read_key_checked(project_dir, META_KEY)
+    if problem is not None:
+        raise StudyChainStoreError(problem)
+    return (stored or {}).get(BASIS_KEY) if isinstance(stored, dict) else None
+
+
+def restore_basis(project_dir, before: Any, cid: str, wrote: Mapping) -> bool:
+    """Undo a write of criterion ``cid``: put that one criterion back as it was
+    in ``before`` (None: no basis was stored, so the template default's), under
+    the metadata lock, only while ``cid`` still holds ``wrote``. Every other
+    part of the basis stays as it is now, so a write made since is never
+    reverted; when nothing else differs from the default, nothing stays stored.
+    Whether it undid the write."""
+
+    def write(stored: Any) -> dict:
+        current = (stored or {}).get(BASIS_KEY) if isinstance(stored, dict) else None
+        if ((current or {}).get("criteria") or {}).get(cid) != wrote:
+            raise _Unchanged(current)
+        default, problem, _ = _basis_of(project_dir, None, grid_code=False)
+        if default is None:
+            raise StudyChainStoreError(f"{problem}; not put back")
+        old = (before or default)["criteria"].get(cid)
+        criteria = {k: v for k, v in current["criteria"].items() if k != cid}
+        if old is not None:
+            criteria[cid] = old
+        basis = B.validate({**current, "criteria": criteria})
+        out = dict(stored)
+        if before is None and basis == default:
+            out.pop(BASIS_KEY, None)
+        else:
+            out[BASIS_KEY] = basis
+        return out
+
+    try:
+        project_meta.update_key(project_dir, META_KEY, write)
+    except _Unchanged:
+        return False
+    return True
+
+
 def set_boundary(project_dir, boundary: Mapping, note: str) -> dict:
     """Replace the system boundary on the current basis (the template default
     when none is stored, the settings' criteria read live), validated, in one

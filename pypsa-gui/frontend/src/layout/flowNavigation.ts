@@ -489,7 +489,11 @@ export function showResultsTab(tab: string, opts: { section?: string; from?: str
 /** Show the Grid readiness scorecard ("Readiness › Grid readiness ›"): Issues
  *  scrolled to its group in Expert; in Guided the Site card, in place, with the
  *  scorecard expanded (never flips the mode). Back returns to the view it left. */
-export function showGridReadiness(): void {
+export function showGridReadiness(): void { showGridReadinessFrom() }
+
+/** `showGridReadiness` from a card whose title the Back pill names (`from`), e.g. load
+ *  smoothing's "Set the connection ramp limit in Connection ›" (DC 40c, UX 2). */
+export function showGridReadinessFrom(from?: string): void {
   withReturn(null, () => {
     const ui = useUIStore.getState()
     if (ui.uiMode === 'guided') {
@@ -501,7 +505,7 @@ export function showGridReadiness(): void {
     ui.requestGridReadiness()
     ui.setActiveSection('readiness')
     ui.setSlidePanel('issues')
-  })
+  }, false, from)
 }
 
 /** The fault level's one editor: the Connection limits line in Connection & grid.
