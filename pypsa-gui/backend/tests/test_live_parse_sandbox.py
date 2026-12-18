@@ -413,7 +413,7 @@ def test_missing_defusedxml_refuses_xlsx(monkeypatch):
     """GK B Q7: with defusedxml unimportable in the child, XLSX is refused and
     never parsed with the stdlib parser."""
     monkeypatch.setattr(
-        S, "BOOTSTRAP", S.BOOTSTRAP.replace('"asyncio")', '"asyncio", "defusedxml")')
+        S, "BOOTSTRAP", S.BOOTSTRAP.replace('"_ctypes")', '"_ctypes", "defusedxml")')
     )
     assert '"defusedxml")' in S.BOOTSTRAP
     with pytest.raises(LiveParseFailed, match="defusedxml_missing"):
@@ -469,12 +469,11 @@ for name, call in (("run", lambda: subprocess.run(["true"])), ("fork", os.fork),
         out[name] = "ran"
     except OSError:
         out[name] = "refused"
-import ctypes
-libc = ctypes.CDLL(None, use_errno=True)
-pid = libc.fork()  # native code, past the Python guard: only the rlimit stops it
-if pid == 0:
-    os._exit(0)
-out["native_fork"] = "refused" if pid < 0 else "ran"
+try:
+    import ctypes
+    out["ctypes"] = "imported"
+except ImportError:
+    out["ctypes"] = "blocked"  # GK B R2: the last pure-Python route to fork()
 sys.stdout.write(json.dumps(out))
 """
 
@@ -486,10 +485,31 @@ def test_child_cannot_start_processes(monkeypatch):
     _with_tail(monkeypatch, _SPAWN)
     out = json.loads(S._run_child(b"", S.DEFAULT_LIMITS))
     assert {out[k] for k in ("run", "fork", "system", "spawn")} == {"refused"}
+    assert out["ctypes"] == "blocked"
     if os.uname().sysname == "Linux":
         assert out["nproc"] == [0, 0]
-        if out["euid"] != 0:
-            assert out["native_fork"] == "refused"
+
+
+def _unblock_ctypes(monkeypatch) -> None:
+    """The real bootstrap with `ctypes` importable again: stands in for native
+    code that reaches fork() past every Python guard."""
+    banned = '"asyncio", "ctypes", "_ctypes")'
+    assert banned in S.BOOTSTRAP
+    monkeypatch.setattr(S, "BOOTSTRAP", S.BOOTSTRAP.replace(banned, '"asyncio")'))
+
+
+@pytest.mark.skipif(
+    os.uname().sysname != "Linux" or os.geteuid() == 0,
+    reason="RLIMIT_NPROC binds only a non-root user on Linux (as on CI)",
+)
+def test_rlimit_nproc_stops_a_native_fork(monkeypatch):
+    _with_tail(
+        monkeypatch,
+        "import ctypes\npid = ctypes.CDLL(None).fork()\n"
+        "if pid == 0:\n    os._exit(0)\nsys.stdout.write('refused' if pid < 0 else 'ran')\n",
+    )
+    _unblock_ctypes(monkeypatch)
+    assert S._run_child(b"", S.DEFAULT_LIMITS) == b"refused"
 
 
 def test_pdf_still_parses_with_processes_blocked():
@@ -542,6 +562,7 @@ def test_grandchild_holding_stdout_is_killed_and_refused(monkeypatch):
         "import ctypes, time\nsys.stdout.write('{}'); sys.stdout.flush()\n"
         "if ctypes.CDLL(None).fork() == 0:\n    time.sleep(60)\n",
     )
+    _unblock_ctypes(monkeypatch)
     start = time.monotonic()
     with pytest.raises(LiveParseLimit, match="^child_exit$"):
         S._run_child(b"", S.DEFAULT_LIMITS)
@@ -568,7 +589,7 @@ def test_load_depth_and_non_finite(raw, ok):
 
 
 def test_document_must_be_bytes():
-    with pytest.raises(TypeError):
+    with pytest.raises(TypeError, match="^document must be bytes$"):
         parse_tariff_document("<table/>", "html", D.profile())  # type: ignore[arg-type]
 
 
@@ -706,3 +727,71 @@ def test_two_row_output_is_accepted(monkeypatch):
     )
     r = parse_tariff_document(b"<table/>", "html", D.profile())
     assert [v.item_id for v in r.values] == ["energy", "demand"]
+
+
+def test_output_cap_kills_a_child_that_keeps_running(monkeypatch):
+    """The reader kills at the cap; it does not wait for the wall time."""
+    _with_tail(
+        monkeypatch,
+        "import time\nsys.stdout.write('x' * 128)\n"
+        "sys.stdout.flush()\ntime.sleep(30)\n",
+    )
+    start = time.monotonic()
+    with pytest.raises(LiveParseLimit, match="^output_size$"):
+        S._run_child(b"", Limits(output_bytes=64))
+    assert time.monotonic() - start < 10
+
+
+def test_zero_rate_is_in_bounds():
+    t = _tariff()
+    item = t.items[0]
+    period = item.periods[0].model_copy(update={"rate": 0.0})
+    zero = t.model_copy(
+        update={"items": [item.model_copy(update={"periods": [period]})]}
+    )
+    assert S._rules_match(zero, D.profile())
+
+
+def test_result_without_tariff_is_accepted(monkeypatch):
+    """Every row refused: no tariff, no values, the refusals still reported."""
+    result = L.extract(
+        D.html([["Arbeitspreis", "4,5,2", "ct/kWh"]]), "html", D.profile()
+    )
+    assert result["tariff"] is None
+    env = {"ok": True, "result": result}
+    monkeypatch.setattr(
+        S, "_run_child", lambda payload, limits: json.dumps(env).encode()
+    )
+    r = parse_tariff_document(b"<table/>", "html", D.profile())
+    assert (r.tariff, r.values) == (None, [])
+    assert "number_unreadable" in [x.reason for x in r.refused]
+
+
+def test_spawn_failure_is_a_limit_not_a_raw_oserror(monkeypatch):
+    """GK B R1: a real `Popen` failure (no such interpreter) is `child_spawn`."""
+    monkeypatch.setattr(S.sys, "executable", "/nonexistent/python")
+    with pytest.raises(LiveParseLimit, match="^child_spawn$"):
+        S._run_child(b"", S.DEFAULT_LIMITS)
+
+
+def test_failure_after_spawn_kills_and_reaps_the_child(monkeypatch):
+    """GK B R1: an exception between Popen and wait (here, no thread can start)
+    still kills and reaps the child: no zombie, no stray process."""
+    spawned = []
+    real_spawn = S._spawn
+    monkeypatch.setattr(
+        S,
+        "_spawn",
+        lambda cwd, limits: spawned.append(real_spawn(cwd, limits)) or spawned[-1],
+    )
+
+    def no_thread(self):
+        raise RuntimeError("can't start new thread")
+
+    monkeypatch.setattr(S.threading.Thread, "start", no_thread)
+    with pytest.raises(LiveParseLimit, match="^child_spawn$"):
+        S._run_child(b"", S.DEFAULT_LIMITS)
+    (proc,) = spawned
+    assert proc.returncode is not None  # reaped
+    with pytest.raises(ProcessLookupError):
+        os.killpg(proc.pid, 0)  # and its whole group is gone

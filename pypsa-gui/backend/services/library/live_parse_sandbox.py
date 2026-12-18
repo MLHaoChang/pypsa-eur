@@ -104,7 +104,7 @@ for _m in (os, posix):
 _posixsubprocess.fork_exec = _no_process
 _BANNED = ("http.client", "http.server", "urllib.request", "httpx", "requests", "urllib3",
            "aiohttp", "ftplib", "smtplib", "imaplib", "poplib", "telnetlib", "xmlrpc",
-           "_socket", "ssl", "_ssl", "asyncio")
+           "_socket", "ssl", "_ssl", "asyncio", "ctypes", "_ctypes")
 class _NoNetwork:
     def find_spec(self, name, path=None, target=None):
         if any(name == b or name.startswith(b + ".") for b in _BANNED):
@@ -232,67 +232,17 @@ def _run_child(payload: bytes, limits: Limits) -> bytes:
     out = bytearray()
     over = threading.Event()
     with tempfile.TemporaryDirectory(prefix="live-parse-") as cwd:
-        proc = subprocess.Popen(
-            [
-                sys.executable,
-                "-I",
-                "-B",
-                "-c",
-                BOOTSTRAP,
-                BACKEND_DIR,
-                str(limits.cpu_s),
-                str(limits.memory_bytes),
-                str(limits.nofile),
-            ],
-            stdin=subprocess.PIPE,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.DEVNULL,
-            env={},
-            cwd=cwd,
-            close_fds=True,
-            start_new_session=True,
-        )
-
-        def pump_in() -> None:
-            try:
-                proc.stdin.write(payload)
-            except OSError:
-                pass  # the child stopped reading: its exit says why
-            finally:
-                try:
-                    proc.stdin.close()
-                except OSError:
-                    pass
-
-        def pump_out() -> None:
-            while chunk := proc.stdout.read1(65536):
-                out.extend(chunk)
-                if len(out) > limits.output_bytes:
-                    over.set()
-                    _kill(proc)
-                    return
-
-        threads = [
-            threading.Thread(target=pump_in, daemon=True),
-            threading.Thread(target=pump_out, daemon=True),
-        ]
-        for t in threads:
-            t.start()
         try:
-            proc.wait(timeout=limits.wall_s)
-            timed_out = False
-        except subprocess.TimeoutExpired:
-            timed_out = True
-            _kill(proc)
-            proc.wait()
-        for t in threads:
-            t.join(timeout=5)
-        stalled = any(t.is_alive() for t in threads)
-        if stalled:  # a grandchild holds stdout open (and so keeps the group id)
-            _kill(proc)
-            for t in threads:
-                t.join(timeout=5)
-        proc.stdout.close()
+            proc = _spawn(cwd, limits)
+        except OSError as exc:  # EAGAIN, ENOMEM, a missing interpreter
+            raise LiveParseLimit("child_spawn") from exc
+        try:
+            timed_out, stalled = _pump(proc, payload, limits, out, over)
+        finally:
+            if proc.returncode is None:  # an exception before the child was reaped
+                _kill(proc)
+                proc.wait()
+            proc.stdout.close()
     if timed_out:
         raise LiveParseLimit("wall_time")
     if over.is_set() or len(out) > limits.output_bytes:
@@ -300,6 +250,84 @@ def _run_child(payload: bytes, limits: Limits) -> bytes:
     if proc.returncode != 0 or stalled:
         raise LiveParseLimit("child_exit")
     return bytes(out)
+
+
+def _spawn(cwd: str, limits: Limits) -> subprocess.Popen:
+    return subprocess.Popen(
+        [
+            sys.executable,
+            "-I",
+            "-B",
+            "-c",
+            BOOTSTRAP,
+            BACKEND_DIR,
+            str(limits.cpu_s),
+            str(limits.memory_bytes),
+            str(limits.nofile),
+        ],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+        env={},
+        cwd=cwd,
+        close_fds=True,
+        start_new_session=True,
+    )
+
+
+def _pump(
+    proc: subprocess.Popen,
+    payload: bytes,
+    limits: Limits,
+    out: bytearray,
+    over: threading.Event,
+) -> tuple[bool, bool]:
+    """Feed stdin, read stdout (killing at the cap), wait at most `wall_s`;
+    returns (timed out, a reader still blocked after exit)."""
+
+    def pump_in() -> None:
+        try:
+            proc.stdin.write(payload)
+        except OSError:
+            pass  # the child stopped reading: its exit says why
+        finally:
+            try:
+                proc.stdin.close()
+            except OSError:
+                pass
+
+    def pump_out() -> None:
+        while chunk := proc.stdout.read1(65536):
+            out.extend(chunk)
+            if len(out) > limits.output_bytes:
+                over.set()
+                _kill(proc)
+                return
+
+    threads = [
+        threading.Thread(target=pump_in, daemon=True),
+        threading.Thread(target=pump_out, daemon=True),
+    ]
+    try:
+        for t in threads:
+            t.start()
+    except RuntimeError as exc:  # "can't start new thread"
+        raise LiveParseLimit("child_spawn") from exc
+    try:
+        proc.wait(timeout=limits.wall_s)
+        timed_out = False
+    except subprocess.TimeoutExpired:
+        timed_out = True
+        _kill(proc)
+        proc.wait()
+    for t in threads:
+        t.join(timeout=5)
+    stalled = any(t.is_alive() for t in threads)
+    if stalled:  # a grandchild holds stdout open (and so keeps the group id)
+        _kill(proc)
+        for t in threads:
+            t.join(timeout=5)
+    return timed_out, stalled
 
 
 JSON_DEPTH_MAX = 12

@@ -24,6 +24,8 @@ Formats: XLSX through its own `zipfile` + `defusedxml` reader (member size and
 ratio caps checked before a member is read; DTDs, entities and external
 references refused); PDF through `pypdf` with its decompression limits
 lowered; HTML through the stdlib `HTMLParser` (tables only, nothing fetched).
+HTML has no magic bytes: its format check is only "starts with neither `PK`
+nor `%PDF`", and its bound is the size cap (`INPUT_MAX`, 10 MB).
 
 Imports no HTTP client (a test asserts it), nor `services.library.items`
 (it pulls in fastapi and http.client): the parent re-validates this module's
