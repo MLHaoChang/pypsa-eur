@@ -1507,7 +1507,7 @@ def project_spec(project_dir, tpl) -> tuple[str, Any, Any]:
         # DC chain 19 (GK A (58) B1): a malformed planning block is the spec's
         # own refusal, never a bare KeyError or ValueError.
         raise DcBackupError(
-            f"backup: the project's planning block cannot be read ({exc!r})",
+            f"backup: the project's planning block cannot be read ({type(exc).__name__}: {exc})",
             "planning",
         ) from None
     return tid, DataCentreLoadSpec.model_validate(raw), planning
