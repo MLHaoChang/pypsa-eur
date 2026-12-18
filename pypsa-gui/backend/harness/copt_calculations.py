@@ -141,7 +141,7 @@ def source(ctx, entity, profile=PROFILE):
         units, engine_residual, weights = fleet_and_residual(n, cfg=cfg)
         payload = build_copt_payload(
             n, cfg, get_lock=PyPSAService.get_lock,
-            project_dir=getattr(PyPSAService.get_active_context(), "storage_dir", None))
+            project_dir=getattr(ctx, "storage_dir", None))
     except ValueError as exc:  # an outage rate outside [0, 1)
         raise ValueError("unusable_outage_rate") from exc
     if not units or payload is None:

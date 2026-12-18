@@ -195,3 +195,40 @@ def test_an_unaligned_window_is_still_counted_in_the_note(tmp_path):
     """A stored window off the day boundaries (a hand-edited file) counts as one."""
     _windows(tmp_path, [{"component": "c0", "start_h": 120, "end_h": 150}])
     assert maintenance_note(tmp_path) == ONE
+
+
+def test_chat_copt_reads_the_calculations_own_context_never_the_active_one(
+    tmp_path, monkeypatch
+):
+    """GK A (59) C1: ``source(ctx, ...)`` convolves ``ctx.network``, so the
+    windows it names are ``ctx``'s project's, not the active project's."""
+    import types
+
+    from harness import copt_calculations as cc
+    from services.adequacy import copt as copt_mod
+    from services.pypsa_service import PyPSAService
+
+    mine, active = tmp_path / "mine", tmp_path / "active"
+    mine.mkdir()
+    active.mkdir()
+    _windows(mine, [_w()])
+    _windows(active, [_w(), _w(1)])
+    seen = []
+
+    def build(n, cfg, *, get_lock, project_dir=None):
+        seen.append(maintenance_note(project_dir))
+        return {"assumptions": []}
+
+    monkeypatch.setattr(copt_endpoint, "build_copt_payload", build)
+    monkeypatch.setattr(
+        copt_mod, "fleet_and_residual", lambda n, cfg=None: ([], None, None)
+    )
+    monkeypatch.setattr(
+        PyPSAService,
+        "get_active_context",
+        staticmethod(lambda: types.SimpleNamespace(storage_dir=str(active))),
+    )
+    ctx = types.SimpleNamespace(network=None, solver_state={}, storage_dir=str(mine))
+    with pytest.raises(ValueError, match="no_copt_fleet"):
+        cc.source(ctx, "network")
+    assert seen == [ONE]
