@@ -14,6 +14,7 @@ out: `bundle_pins.check_pins` already reports it.
 
 Pure service: imports neither routers nor `solver_service` (plan gate rubric).
 """
+
 from __future__ import annotations
 
 from pathlib import Path
@@ -38,8 +39,15 @@ def diff_payloads(pinned: dict, latest: dict) -> list[dict]:
     for key in sorted((pinned.keys() | latest.keys()) - PROJECT_KEYS):
         if key in pinned and key in latest and pinned[key] == latest[key]:
             continue
-        out.append({"key": key, "old": pinned.get(key), "new": latest.get(key),
-                    "present_old": key in pinned, "present_new": key in latest})
+        out.append(
+            {
+                "key": key,
+                "old": pinned.get(key),
+                "new": latest.get(key),
+                "present_old": key in pinned,
+                "present_new": key in latest,
+            }
+        )
     return out
 
 
@@ -58,7 +66,9 @@ def _slots(commercial: dict) -> list[tuple[dict, str, str | None]]:
     return out
 
 
-def _one(db: DBSession, org_id: UUID, raw: dict, project_dir: Path | None) -> dict | None:
+def _one(
+    db: DBSession, org_id: UUID, raw: dict, project_dir: Path | None
+) -> dict | None:
     try:
         pinned = LibraryItemRef.model_validate(raw)
     except ValueError:
@@ -76,12 +86,16 @@ def _one(db: DBSession, org_id: UUID, raw: dict, project_dir: Path | None) -> di
     changes = diff_payloads(old, new)
     if not changes:
         return None
-    return {"pinned": pinned.model_dump(mode="json"), "latest": latest.model_dump(mode="json"),
-            "changes": changes}
+    return {
+        "pinned": pinned.model_dump(mode="json"),
+        "latest": latest.model_dump(mode="json"),
+        "changes": changes,
+    }
 
 
-def available_updates(db: DBSession, org_id: UUID, commercial: Any,
-                      project_dir: Path | None = None) -> list[dict]:
+def available_updates(
+    db: DBSession, org_id: UUID, commercial: Any, project_dir: Path | None = None
+) -> list[dict]:
     """One entry per pin with a later Library version whose payload differs:
     `{slot: tariff|connection|contract, contract_id, pinned, latest, changes}`."""
     if not isinstance(commercial, dict):

@@ -35,3 +35,7 @@ A tariff a user built in one project cannot be reused in the next, and a pinned 
 `pypsa-gui/frontend/src/pages/economics/CommercialLibraryPage.tsx`, the library routes and service in `pypsa-gui/backend`, the section-7 pickers.
 
 ## Comments
+
+### 2026-12-18 L3 PR2: chat disposition held
+
+`GET /api/simulation/commercial/library_updates` (the pinned Library items with a later version) has no chat tool yet: a read-only tool that lists them, so the assistant can say what "Update available" means, is still to build. This issue holds the route until then.
