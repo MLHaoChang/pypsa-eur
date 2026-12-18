@@ -136,6 +136,7 @@ def test_a_link_above_its_dynamic_forward_limit_is_a_finding(network):
     assert [(x["source"], x["value"]) for x in f["facts"][1:]] == [
         ("p_nom", 100.0),
         ("p_max_pu * rating", 50.0),
+        ("p0 beyond the limit", 10.0),
     ]
     assert "p_max_pu" in f["explanation"] and "p1" in f["basis"]
 
@@ -152,6 +153,7 @@ def test_a_link_below_its_reverse_limit_is_a_finding(network):
         ("LOPF p0", -80.0),
         ("p_nom", 100.0),
         ("p_min_pu * rating", -50.0),
+        ("p0 beyond the limit", 30.0),
     ]
     assert "p_min_pu" in f["explanation"]
 
@@ -159,7 +161,7 @@ def test_a_link_below_its_reverse_limit_is_a_finding(network):
 def test_reverse_flow_on_a_forward_only_link_is_a_finding(network):
     link(network, [10.0, -5.0])
     (f,) = flagged(evaluate(network, capture=None), "branch_overload")
-    assert [x["value"] for x in f["facts"]] == [-5.0, 100.0, 0.0]
+    assert [x["value"] for x in f["facts"]] == [-5.0, 100.0, 0.0, 5.0]
 
 
 def test_a_large_p1_with_an_in_limit_p0_is_not_a_finding(network):
@@ -178,6 +180,7 @@ def test_an_extendable_link_is_screened_against_its_optimised_rating(network):
         ("LOPF p0", 150.0),
         ("p_nom_opt", 100.0),
         ("p_max_pu * rating", 100.0),
+        ("p0 beyond the limit", 50.0),
     ]
 
 
@@ -198,16 +201,61 @@ def test_lp_dust_against_a_zero_reverse_bound_is_not_a_finding(network):
     assert not flagged(evaluate(network, capture=None), "branch_overload")
 
 
+@pytest.mark.parametrize("flow,expected", [(0.5e-6, 0), (2e-6, 1)])
+def test_an_unbuilt_link_is_screened_with_the_absolute_tolerance(
+    network, flow, expected
+):
+    """Unbuilt extendable links (p_nom_opt = 0) are common; p0 must then be zero."""
+    link(network, [flow, -flow], p_nom_extendable=True, p_min_pu=-1.0)
+    network.links.loc["DC", "p_nom_opt"] = 0.0
+    got = evaluate(network, capture=None)
+    assert len(flagged(got, "branch_overload")) == expected
+    assert got["coverage"]["rules"]["branch_overload"]["not_evaluated"] == []
+
+
+def test_a_tiny_build_uses_the_absolute_floor_not_a_relative_error(network):
+    link(network, [1e-3 + 1e-8, 0.0], p_nom=1e-3)
+    assert not flagged(evaluate(network, capture=None), "branch_overload")
+
+
+def test_a_link_with_a_zero_limit_in_some_hours_is_screened(network):
+    link(network, [0.0, 0.0])
+    network.links_t.p_max_pu = pd.DataFrame({"DC": [0.0, 1.0]}, index=network.snapshots)
+    got = evaluate(network, capture=None)
+    assert got["coverage"]["rules"]["branch_overload"] == {
+        "verdict": "passed",
+        "not_evaluated": [],
+    }
+    network.links_t.p0.iloc[0, 0] = 1.0
+    (f,) = flagged(evaluate(network, capture=None), "branch_overload")
+    assert f["facts"][2]["value"] == 0.0
+
+
+@pytest.mark.parametrize("committable,expected", [(True, 0), (False, 1)])
+def test_a_committable_link_off_below_its_minimum_is_not_a_finding(
+    network, committable, expected
+):
+    """Committable limits scale with status: off means p0 = 0 below p_min_pu > 0."""
+    link(network, [0.0, 80.0], p_min_pu=0.3, committable=committable)
+    assert len(flagged(evaluate(network, capture=None), "branch_overload")) == expected
+
+
+def test_a_committable_link_above_its_maximum_is_still_a_finding(network):
+    link(network, [120.0, 0.0], p_min_pu=0.3, committable=True)
+    (f,) = flagged(evaluate(network, capture=None), "branch_overload")
+    assert f["facts"][2]["value"] == 100.0
+
+
 @pytest.mark.parametrize(
     "fault",
-    ["zero_rating", "nan_rating", "nan_p0", "nan_max", "nan_min", "crossed", "zero"],
+    ["negative_rating", "nan_rating", "nan_p0", "nan_max", "nan_min", "crossed"],
 )
 def test_link_rating_and_flow_faults_are_not_evaluated(network, fault):
     link(network, [150.0, 10.0])
     network.links_t.p_max_pu = loss(network, DC=[1.0, 1.0])
     network.links_t.p_min_pu = loss(network, DC=[0.0, 0.0])
-    if fault in ("zero_rating", "nan_rating"):
-        network.links.loc["DC", "p_nom"] = 0.0 if fault == "zero_rating" else float("nan")
+    if fault in ("negative_rating", "nan_rating"):
+        network.links.loc["DC", "p_nom"] = -1.0 if "negative" in fault else float("nan")
     if fault == "nan_p0":
         network.links_t.p0.iloc[1, 0] = float("nan")
     if fault == "nan_max":
@@ -216,12 +264,10 @@ def test_link_rating_and_flow_faults_are_not_evaluated(network, fault):
         network.links_t.p_min_pu.iloc[1, 0] = float("nan")
     if fault == "crossed":
         network.links_t.p_min_pu.iloc[1, 0] = 1.5
-    if fault == "zero":
-        network.links_t.p_max_pu.iloc[1, 0] = 0.0
     got = evaluate(network, capture=None)
     assert not flagged(got, "branch_overload")
     assert not_evaluated(got, "branch_overload") == [
-        "DC, period None: missing finite p0, ordered nonzero p_min_pu/p_max_pu or positive planning rating."
+        "DC, period None: missing finite p0, ordered p_min_pu/p_max_pu or nonnegative planning rating."
     ]
 
 

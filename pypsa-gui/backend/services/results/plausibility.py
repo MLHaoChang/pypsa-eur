@@ -345,19 +345,29 @@ def _branches(n, source):
     )
 
 
-def _pu(dynamic, static, attr, name, sns, default):
-    frame = getattr(dynamic, attr, None)
-    series = frame.reindex(index=sns).get(name) if frame is not None else None
+def _pu(frame, static, attr, name, sns, default):
+    series = frame.get(name) if frame is not None else None
     return pd.Series(static.get(attr, default), index=sns) if series is None else series
 
 
 def _links(n, findings, missing):
     """Link p0 against p_nom(_opt) * p_max_pu(t) forward and p_min_pu(t) in reverse.
 
-    Only p0 is limited: p1 carries the efficiency losses. The tolerance is REL_TOL
-    of the link's larger directional limit, so LP dust against a zero reverse
-    bound (p_min_pu = 0) is not an overload.
+    Only p0 is limited: p1 carries the efficiency losses. The tolerance is
+    max(ABS_POWER_TOL_MW, REL_TOL * the larger directional limit), so LP dust
+    against a zero bound (p_min_pu = 0, an unbuilt link) is not an overload. A
+    committable link's limits scale with its on/off status, so its screen
+    widens each limit to include zero.
     """
+    # Reindex each time-series table once per period, not once per Link.
+    frames = {
+        period: {
+            attr: frame.reindex(index=sns) if frame is not None else None
+            for attr in ("p0", "p_max_pu", "p_min_pu")
+            for frame in [getattr(n.links_t, attr, None)]
+        }
+        for period, sns in _groups(n)
+    }
     for name, row in n.links.iterrows():
         extendable = row.get("p_nom_extendable")
         rating = row.get("p_nom_opt") if extendable else row.get("p_nom")
@@ -372,29 +382,32 @@ def _links(n, findings, missing):
                     f"{name}, period {period}: effective branch capacity is not covered."
                 )
                 continue
-            p0 = n.links_t.p0.reindex(index=sns).get(name)
-            hi = _pu(n.links_t, row, "p_max_pu", name, sns, 1.0)
-            lo = _pu(n.links_t, row, "p_min_pu", name, sns, 0.0)
+            frame = frames[period]
+            p0 = frame["p0"].get(name)
+            hi = _pu(frame["p_max_pu"], row, "p_max_pu", name, sns, 1.0)
+            lo = _pu(frame["p_min_pu"], row, "p_min_pu", name, sns, 0.0)
             if (
                 rating is None
                 or not np.isfinite(rating)
-                or rating <= 0
+                or rating < 0
                 or not _valid(p0)
                 or not _valid(hi)
                 or not _valid(lo)
                 or (lo > hi).any()
-                or ((hi == 0) & (lo == 0)).any()
             ):
                 missing.append(
-                    f"{name}, period {period}: missing finite p0, ordered nonzero p_min_pu/p_max_pu or positive planning rating."
+                    f"{name}, period {period}: missing finite p0, ordered p_min_pu/p_max_pu or nonnegative planning rating."
                 )
                 continue
             upper, lower = hi * rating, lo * rating
+            if row.get("committable"):
+                upper, lower = upper.clip(lower=0), lower.clip(upper=0)
             span = pd.concat([upper.abs(), lower.abs()], axis=1).max(axis=1)
-            forward, reverse = (p0 - upper) / span, (lower - p0) / span
+            tolerance = (REL_TOL * span).clip(lower=ABS_POWER_TOL_MW)
+            forward, reverse = p0 - upper, lower - p0
             excess = pd.concat([forward, reverse], axis=1).max(axis=1)
-            if excess.max() > REL_TOL:
-                at = excess.idxmax()
+            if (excess > tolerance).any():
+                at = (excess / tolerance).idxmax()
                 bound, limit = (
                     ("p_max_pu", upper)
                     if forward.at[at] >= reverse.at[at]
@@ -411,14 +424,15 @@ def _links(n, findings, missing):
                     ),
                     _fact("p_nom_opt" if extendable else "p_nom", rating, "MW"),
                     _fact(f"{bound} * rating", limit.at[at], "MW"),
+                    _fact("p0 beyond the limit", excess.at[at], "MW"),
                 ]
                 findings.append(
                     _finding(
                         "branch_overload",
                         "error",
                         facts,
-                        {"excess_over_link_limit": REL_TOL},
-                        "Link LOPF p0 against p_max_pu * rating forward and p_min_pu * rating in reverse; excess relative to the larger directional limit. p1 (after efficiency) is not limited.",
+                        {"absolute_mw": ABS_POWER_TOL_MW, "relative": REL_TOL},
+                        "Link LOPF p0 against p_max_pu * rating forward and p_min_pu * rating in reverse, beyond max(absolute, relative * larger directional limit). p1 (after efficiency) is not limited.",
                         f"{name} p0 is outside its LOPF {bound} planning limit; a numerical or solver sanity check, not grid-code compliance.",
                     )
                 )
