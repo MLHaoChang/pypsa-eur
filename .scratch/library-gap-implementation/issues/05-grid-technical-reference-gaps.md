@@ -106,7 +106,7 @@ Regression anchors (locate renamed/equivalent tests during the current-master au
 PR1 (branch `claude/lg05-grid-technical-sources`, from master `8628de3d`): research and tests only. No engine, schema, YAML or pack bytes change, and the library sha256 stays `2608e39b…`.
 
 - Result: no electrical field could be replaced under LG01-R1 and C4. The per-class GO/NEEDS INFO/NO GO record is [research/lg05-grid-technical-sources.md](../research/lg05-grid-technical-sources.md).
-- Executed: LG-05-02 and LG-05-04, plus the G05-3 rating check and the cable-R known-gap guard, in `tests/gridspine/test_campus_assets_lg05.py`. These are characterisation tests, so they passed on first run, and a `PEAK_FACTOR[60]` mutant fails them.
+- Executed: LG-05-04, and the frequency half of LG-05-02, plus the G05-3 rating check and the cable-R known-gap guard, in `tests/gridspine/test_campus_assets_lg05.py`. These are characterisation tests, so they passed on first run; a `PEAK_FACTOR[60] = 2.5` mutant fails the 60 Hz judgement test. The cable-temperature half of LG-05-02 is open (B2).
 - Still planned: LG-05-01 and LG-05-05 (no value admitted). LG-05-03 was done by #1173 and #1500.
 - C2: no money value was touched. STATCOM capex stays assumed, with no public evidence.
 - Classes left: cable R basis and conversion (next PR, GK A plan first), then transformers and cable x/c/max_i (waiting on the owner's SimBench ODbL answer), then STATCOMs.
@@ -125,4 +125,4 @@ Follow [spec.md](../spec.md) and [HANDOFF.md](../HANDOFF.md). Keep source, numer
   - B3: G05-3 "out of scope" is recorded in the research note with its reason. The test asserts ik ∈ R10 {25, 31.5, 40} and ip = 2.5·ik exactly.
   - B4: every electrical field stays `assumed`, and the literature counts are pinned as literals.
   - B5: the SimBench ODbL question goes to the owner through the coordinator (sent 2026-12-18).
-- Open GK A defect (B2): the engine uses `r_ohm_per_km`, the IEC 60228 DC resistance at 20 °C, as the operating AC resistance. Aluminium at 90 °C is about 1.28 times that before skin effect, so cable losses and voltage drop are understated by roughly 20–30 %. The guard is `test_cable_r_is_still_the_iec60228_dc20_value_known_gap`. The follow-up PR converts it, and its plan goes to GK A next, before transformers.
+- Open GK A defect (B2): load flow and losses use `r_ohm_per_km`, the IEC 60228 DC resistance at 20 °C, as the operating AC resistance. Aluminium at 90 °C is about 1.28 times that before skin effect, so cable losses are about 22 % low. Voltage drop is low by less (only its R·P term changes). Builder's correction of the B2 "20–30 % for losses and voltage drop": the short-circuit paths use the same R, and 20 °C is the IEC 60909 maximum-Ik basis, so the conversion must not raise R there. The guard is `test_cable_r_is_still_the_iec60228_dc20_value_known_gap`. The follow-up PR converts it, and its plan goes to GK A next, before transformers.
