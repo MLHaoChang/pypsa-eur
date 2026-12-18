@@ -280,6 +280,7 @@ GET     /api/projects/{name}                                                    
 POST    /api/projects/{name}                                                       -> save_project_api_projects__name__post
 GET     /api/projects/{name}/asset_health                                          -> get_asset_health_api_projects__name__asset_health_get
 PUT     /api/projects/{name}/asset_health                                          -> put_asset_health_api_projects__name__asset_health_put
+GET     /api/projects/{name}/bess-requirement                                      -> get_bess_requirement_api_projects__name__bess_requirement_get
 GET     /api/projects/{name}/bundle                                                -> download_bundle_api_projects__name__bundle_get
 GET     /api/projects/{name}/compare-state                                         -> get_compare_state_api_projects__name__compare_state_get
 GET     /api/projects/{name}/eh_template                                           -> get_eh_template_api_projects__name__eh_template_get

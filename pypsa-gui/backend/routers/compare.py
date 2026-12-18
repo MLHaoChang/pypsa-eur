@@ -645,21 +645,28 @@ def _load_pinned_network(directory: pathlib.Path):
     hashed (the campus manifest's `network_sha256` is the same full-file sha256) and parsed from that copy, so
     the digest names the network that ran (DC 10a; GK B3 (6): hash the bytes parsed, never a second read)."""
     import hashlib
-    import tempfile
-
-    import pypsa as _pypsa
 
     nc_path = directory / "network.nc"
     if not nc_path.exists():
         raise HTTPException(404, "The project has no saved network: save it first.")
     with PyPSAService.get_netcdf_io_lock():
         data = nc_path.read_bytes()
-        with tempfile.TemporaryDirectory() as tmp:
-            copy_path = pathlib.Path(tmp) / "network.nc"
-            copy_path.write_bytes(data)
-            n = _pypsa.Network()
-            n.import_from_netcdf(str(copy_path))
+        n = _network_from_bytes(data)
     return n, hashlib.sha256(data).hexdigest()
+
+
+def _network_from_bytes(data: bytes):
+    """The network parsed from a copy of `data`; the caller holds the NetCDF IO lock."""
+    import tempfile
+
+    import pypsa as _pypsa
+
+    with tempfile.TemporaryDirectory() as tmp:
+        copy_path = pathlib.Path(tmp) / "network.nc"
+        copy_path.write_bytes(data)
+        n = _pypsa.Network()
+        n.import_from_netcdf(str(copy_path))
+    return n
 
 
 def _effective_grid_code(row, requested: str | None) -> str | None:
@@ -732,6 +739,19 @@ def get_intent_comparison_defaults(
     return out
 
 
+def _used_values(resolved: dict, inputs: dict) -> dict:
+    """The values the comparison runs on, as its fingerprint's `inputs_sha256` digests them: the held PoC inputs as
+    resolved and the X/R as `project_inputs` set it. DC chain 25 (GK A U3): the inner rounds' unit commitment is a
+    recorded input, so a rerun in the other mode never reads as this one."""
+    held = ("link", "ramp_mw_per_min", "envelope", "pq")
+    return {k: resolved.get(k) for k in held} | {"xr": inputs["xr"], "uc_inner": inputs.get("uc_inner", "project")}
+
+
+def _fingerprint_request(request: dict, used_values: dict) -> dict:
+    """What `chosen_sheet.fingerprint` digests as `inputs_sha256`: the intents, critical load and values used."""
+    return {"intents": request["intents"], "critical_mw": request["critical_mw"], "used": used_values}
+
+
 @router.post("/{name}/intent-comparison", status_code=202)
 def post_intent_comparison(
     body: IntentComparisonRequest,
@@ -739,6 +759,7 @@ def post_intent_comparison(
     db: DBSession = Depends(get_db),
 ) -> dict:
     """Start the comparison as a background job on the project's own saved network (AS-10)."""
+    from services.adequacy.bess_stage4_inputs import sources_sha256, stage4_inputs
     from services.adequacy.sizing_loop_runner import (SizingInputs, SizingLoopRefusal, _check_inputs, project_inputs,
                                                       refusals, run_sizing)
     from services.compare import intent_jobs
@@ -768,6 +789,11 @@ def post_intent_comparison(
         inputs["simulated_floors"] = project_floors(
             project.directory, network, inputs.get("ramp_mw_per_min"),
             timezone=config_commercial(config).get("timezone") or None)
+        # DC chain 19 PR 2: the BESS table's stage-4 inputs from the project (backup strings, study-basis
+        # target); read by the table only, never by a solve or the fingerprint below.
+        # The digest first: a project edit between the two reads then shows as out of date, never as current.
+        stage4_sha256 = sources_sha256(project.directory)
+        inputs = stage4_inputs(network, project.directory, inputs)
         _check_inputs(network, SizingInputs(**inputs))
         if refusals(config):
             # Each line opens with its setting's label (UX 2): no "cannot run" prefix.
@@ -779,20 +805,16 @@ def post_intent_comparison(
     except (SizingLoopRefusal, TypeError, ValueError, KeyError, AttributeError) as exc:
         raise HTTPException(422, f"The comparison cannot run: {exc}")
     prepare = _intent_scenario(network, config, inputs, body.critical_mw)
-    held = ("link", "ramp_mw_per_min", "envelope", "pq")
-    # DC chain 25 (GK A U3): the inner rounds' unit commitment is a recorded input, so a rerun in the other mode
-    # never reads as this one.
-    used = {"values": {k: resolved.get(k) for k in held} | {"xr": inputs["xr"],
-                                                            "uc_inner": inputs.get("uc_inner", "project")},
-            "sources": sources}
+    used = {"values": _used_values(resolved, inputs), "sources": sources}
 
     # DC 10a: the fingerprint a picked row's control-settings sheet carries (`chosen_sheet`).
     from services.compare import chosen_sheet
 
+    request = {"intents": [s.model_dump() for s in body.intents], "critical_mw": body.critical_mw,
+               "inputs": body.inputs, "grid_code": body.grid_code}
     fingerprint = chosen_sheet.fingerprint(
         network_sha256=network_sha256, grid_code=_effective_grid_code(row, body.grid_code),
-        request={"intents": [s.model_dump() for s in body.intents], "critical_mw": body.critical_mw,
-                 "used": used["values"]})
+        request=_fingerprint_request(request, used["values"]))
     # DC coherence C#18: every intent's solves read one private copy of the project's solve sidecars (the island
     # config and its cuts, the template marker, the grid limits), as the front does (C#02); the digests of that
     # copy are the basis `sidecars_changed` reads the result's staleness against. Once the job has started its
@@ -816,7 +838,7 @@ def post_intent_comparison(
     started = False
     try:
         out = intent_jobs.start(project.uuid, body.intents, work, inputs=used, fingerprint=fingerprint,
-                                sidecar_digests=digests)
+                                sidecar_digests=digests, bess_sources_sha256=stage4_sha256, request=request)
         started = True
         return out
     except intent_jobs.JobBusy as exc:
@@ -835,6 +857,141 @@ def get_intent_comparison(project: AuthorizedProject = ProjectAccessDep) -> dict
     if out is not None:
         out["sidecars_changed"] = _sidecars_changed(project.directory, out)
     return out
+
+
+@router.get("/{name}/bess-requirement")
+def get_bess_requirement(intent: str | None = None, project: AuthorizedProject = ProjectAccessDep,
+                         db: DBSession = Depends(get_db)) -> dict | None:
+    """DC chain 19: the four-stage BESS requirement table (`bess_four_stage`, SCHEMA 1) of each design intent in
+    the latest intent comparison this server process holds, `?intent=` for one. `null` (200) when it holds none
+    (the record lives in memory, so a restart clears it), as GET .../intent-comparison. Each row's
+    `bess_requirement` is the table, `{"refused": reason}`, or null (that intent's loop solved no round, or was
+    aborted or failed). `out_of_date` lists what changed in the project since the run and `could_not_check` what
+    could not be compared (both empty: nothing known to have changed). An intent the run holds but has not
+    finished is one row with its `state` (queued, running) and a null table; one the run does not hold is 422
+    `unknown_design_intent`."""
+    from services.compare import intent_jobs
+
+    out = intent_jobs.bess_requirements(project.uuid)
+    if out is None:
+        return None
+    progress = out.pop("progress")
+    if intent is not None:
+        if intent not in progress:
+            raise HTTPException(422, detail={
+                "error_kind": "unknown_design_intent",
+                "message": f"intent {intent} is not in the latest comparison; it holds {', '.join(progress)}.",
+            })
+        out["intents"] = ([r for r in out["intents"] if r["intent"] == intent]
+                          or [{"intent": intent, "outcome": None, "bess_requirement": None,
+                               "state": progress[intent]}])
+    row = db.get(ProjectRow, uuid.UUID(project.uuid))
+    if row is None:
+        raise HTTPException(404, f"Project '{project.name}' not found")
+    out["sidecars_changed"] = _sidecars_changed(project.directory, out)
+    out["out_of_date"], out["could_not_check"] = _bess_currency(project, row, out)
+    for k in ("fingerprint", "sidecar_digests", "bess_sources_sha256", "request"):
+        out.pop(k)
+    return out
+
+
+_NETWORK_CHANGED = "the saved network changed since the comparison ran"
+
+
+def _read_network_nowait(nc_path: pathlib.Path, ran_sha256: str, parse: bool):
+    """The saved network's state against the run's `ran_sha256`, without waiting on the NetCDF IO lock (a polled
+    read never blocks on the writer, GK B (53)): `("changed", None)`, `("same", network or None)` (parsed from
+    the bytes hashed, when `parse`), or `("unknown", why)` when the lock is held or the file cannot be read."""
+    import hashlib
+
+    lock = PyPSAService.get_netcdf_io_lock()
+    if not lock.acquire(blocking=False):
+        return "unknown", "the network is being written"
+    try:
+        try:
+            data = nc_path.read_bytes()
+        except FileNotFoundError:
+            return "changed", None                     # a network that is gone has changed
+        except OSError:
+            return "unknown", "the saved network could not be read"
+        if hashlib.sha256(data).hexdigest() != ran_sha256:
+            return "changed", None
+        return "same", (_network_from_bytes(data) if parse else None)
+    finally:
+        lock.release()
+
+
+def _bess_currency(project: AuthorizedProject, row, rec: dict) -> tuple[list[str], list[str]]:
+    """What changed in the project since the comparison ran and what could not be checked, each as a sentence.
+    Every field of the run's fingerprint (`chosen_sheet.fingerprint`) is compared: the saved network's sha256, the
+    grid code the run resolved, and `inputs_sha256` recomputed from the run's request on the project as it is now
+    (only while the network is unchanged: a changed network already makes the run out of date). Then the solve
+    sidecars (`sidecars_changed`) and what stage 4 read (`bess_stage4_inputs.sources_sha256`). A side that cannot
+    be compared reads "could not check", never as unchanged."""
+    from services.adequacy.bess_stage4_inputs import sources_sha256
+
+    changed: list[str] = []
+    unknown: list[str] = []
+    fp = rec.get("fingerprint") or {}
+    request = rec.get("request")
+    want_inputs = request is not None and fp.get("inputs_sha256") is not None
+    network = None
+    if fp.get("network_sha256") is None:
+        unknown.append("could not check whether the saved network changed (the comparison recorded no digest)")
+        net_state = "unknown"
+    else:
+        net_state, network = _read_network_nowait(project.directory / "network.nc", fp["network_sha256"],
+                                                  parse=want_inputs)
+        if net_state == "changed":
+            changed.append(_NETWORK_CHANGED)
+        elif net_state == "unknown":
+            unknown.append(f"could not check whether the saved network changed ({network})")
+            network = None
+
+    grid_code = None if request is None else _effective_grid_code(row, request.get("grid_code"))
+    if fp.get("grid_code") is None or grid_code is None:
+        unknown.append("could not check whether the grid code changed (it is not set or cannot be read)")
+    elif grid_code != fp["grid_code"]:
+        changed.append(f"the grid code changed from {fp['grid_code']} to {grid_code} since the comparison ran")
+
+    if not want_inputs:
+        unknown.append("could not check whether the comparison's inputs changed (the run recorded no request)")
+    elif net_state == "unknown":
+        unknown.append("could not check whether the comparison's inputs changed (the saved network was not read)")
+    elif net_state == "same":
+        now = _inputs_sha256_now(project, row, network, request)
+        if now is None:
+            unknown.append("could not check whether the comparison's inputs changed (they no longer resolve)")
+        elif now != fp["inputs_sha256"]:
+            changed.append("the comparison's inputs (PoC link, ramp limit, DC load envelope, PoC values or X/R) "
+                           "changed since the comparison ran")
+
+    if rec.get("sidecars_changed"):
+        changed.append("the island settings, cuts or grid limits changed since the comparison ran")
+    if rec.get("bess_sources_sha256") is not None and sources_sha256(project.directory) != rec["bess_sources_sha256"]:
+        changed.append("the backup setting or the study basis's availability target changed since the "
+                       "comparison ran")
+    return changed, unknown
+
+
+def _inputs_sha256_now(project: AuthorizedProject, row, network, request: dict) -> str | None:
+    """The fingerprint's `inputs_sha256` of the run's `request` resolved on the project now, as POST
+    .../intent-comparison resolves it (`_intent_inputs`, `apply_pq`, `project_inputs`, `_used_values`); None when
+    the request no longer resolves."""
+    from services.adequacy.sizing_loop_runner import SizingLoopRefusal, project_inputs
+    from services.compare import chosen_sheet
+
+    try:
+        config = _project_solver_config(project.directory)
+        resolved, _ = _intent_inputs(row, project, network, config, request["inputs"],
+                                     grid_code=request.get("grid_code"))
+        inputs = project_inputs(intent_inputs.apply_pq(network, resolved), project.directory)
+    except (HTTPException, intent_inputs.IntentInputsRefusal, SizingLoopRefusal, TypeError, ValueError,
+            KeyError, AttributeError, OSError):
+        return None
+    return chosen_sheet.fingerprint(network_sha256=None, grid_code=None,
+                                    request=_fingerprint_request(request, _used_values(resolved, inputs)))[
+        "inputs_sha256"]
 
 
 def _sidecars_changed(directory, record: dict) -> bool | None:

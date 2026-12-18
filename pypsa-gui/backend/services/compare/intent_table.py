@@ -77,6 +77,9 @@ def build_row(spec: DesignIntentSpec, result: dict, critical_mw: float, profile:
         # DC 10a: the AS-07 control-settings sheet of a converged run, kept for the user's pick
         # (`chosen_sheet.choose`); `intent_jobs.view` strips it from the polled payload.
         "sheet": result.get("sheet") if result.get("status") == "converged" else None,
+        # DC chain 19 PR 2: the loop's four-stage BESS requirement table (`bess_four_stage`, SCHEMA 1), None when
+        # no round solved; read by GET .../bess-requirement, stripped from the polled payload (`intent_jobs`).
+        "bess_requirement": result.get("bess_requirement"),
     }
 
 

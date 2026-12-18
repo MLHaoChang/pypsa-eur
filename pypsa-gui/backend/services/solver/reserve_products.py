@@ -292,15 +292,8 @@ def _derive_dc(
     sizing = None
     roles: list[str] = []
     if backup.mode != "genset":
-        plan = planning or tpl.NATIVE_PLANNING[tid]
         try:
-            sizing = dc_backup.size_bess(
-                critical,
-                firm_genset_mw=_firm(n, island),
-                backup=backup,
-                redundancy=spec.redundancy,
-                years=plan.analysis_years,
-            )
+            sizing = dc_backup.project_bess_sizing(n, island, tid, spec, planning, tpl)
         except dc_backup.DcBackupError:
             sizing = None
         if sizing is not None:
@@ -363,13 +356,6 @@ def _non_dc_roles(d: pathlib.Path) -> frozenset[str] | None:
     except (OSError, ValueError):
         return None
     return _ride_through(island) if isinstance(island, dict) else None
-
-
-def _firm(n, island) -> float:
-    from services.adequacy.site_peak import firm_genset_mw
-
-    g, _ = firm_genset_mw(n, island)
-    return g
 
 
 def project_backup(n, cfg=None) -> tuple[dict[str, float], frozenset[str]]:

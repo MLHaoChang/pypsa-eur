@@ -47,7 +47,8 @@ THE TABLE (`SCHEMA` 1; DC 33 reads it, so keys are added, never renamed):
                      "held", "shortfall", "short"}},
          "availability": None | {"key": STRING_KEY, "label": STRING_LABEL, "availability", "value_pct",
                      "downtime_minutes_per_year", "target", "target_pct", "meets_target", "strings", "k",
-                     "reliability_source", "indicative", "verdict_note", "note"},
+                     "reliability_source", "indicative", "verdict_note", "note",
+                     "target_basis"?: {"criterion", "label", "value", "unit"}},  # its basis row; absent if none
          "note": str | None}}}                  # set when the group holds no unit
 
 A quantity with no driver reads "not_sized" with its reason, never 0. `held` is None when no unit of the group is
@@ -159,6 +160,9 @@ class Drivers:
     backup: Mapping[str, Any] | None = None
     availability_target: float | None = None
     string_reliability: StringReliability | None = None
+    #: The study-basis criterion the target was converted from ({criterion, label, value, unit}), cited beside
+    #: `metric_ref` (GK A S3); None when the target came from elsewhere.
+    availability_basis: Mapping[str, Any] | None = None
 
 
 # ── input checks ─────────────────────────────────────────────────────────────
@@ -555,6 +559,9 @@ def _group(group: str, units: list[Unit], d: Drivers, backup: dict | None) -> di
                     else None,
                     "note": SUBSYSTEM_NOTE,
                 }
+                if d.availability_basis is not None:
+                    # GK A (58) B4: omitted, never null, when the target cites no basis row.
+                    avail["target_basis"] = dict(d.availability_basis)
 
     stages = [s1, s2, s3, s4]
     values = {

@@ -309,6 +309,11 @@ class SizingInputs:
     backup_sizing: dict | None = None
     availability_target: float | None = None
     string_reliability: bfs.StringReliability | None = None
+    #: DC chain 19 PR 2: why a stage-4 input could not be read from the project (`bess_stage4_inputs`); the
+    #: table's `notes` carry them.
+    bess_input_notes: list = dataclasses.field(default_factory=list)
+    #: The study-basis criterion `availability_target` was converted from (`bess_stage4_inputs`).
+    availability_basis: dict | None = None
 
     def __post_init__(self):
         if self.xr is None:
@@ -961,7 +966,10 @@ def bess_requirement(n, out: dict, inp: SizingInputs) -> dict | None:
         drivers = bfs.Drivers(smoothing_power_mw=floors["power_floor_mw"],
                               smoothing_energy_mwh=floors["energy_floor_mwh"], backup=inp.backup_sizing,
                               availability_target=inp.availability_target,
-                              string_reliability=inp.string_reliability)
-        return bfs.size(bfs.units_from_network(n, sizes), drivers)
+                              string_reliability=inp.string_reliability,
+                              availability_basis=inp.availability_basis)
+        table = bfs.size(bfs.units_from_network(n, sizes), drivers)
+        table["notes"] = list(table["notes"]) + list(inp.bess_input_notes)
+        return table
     except bfs.BessFourStageError as exc:
         return {"refused": str(exc)}
