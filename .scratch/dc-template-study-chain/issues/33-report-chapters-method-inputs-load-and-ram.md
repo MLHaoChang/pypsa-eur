@@ -38,3 +38,13 @@ Each PR states the before/after template results when it changes them (MONEY-YR-
 GK B (101) plan GO for PR2, 2026-12-17: route extraction keeps bytes and guards (pinned by the route tests and a chapter-vs-route canonical parity test); both chapters display-only with the hash equal across probe states; only a current smoothing run prints numbers, an epoch change mid-read reads not established; BESS line worded as "not reported here yet", wired by a follow-up on #2829; unreadable sources tested through the real file; narrow warning-logged excepts.
 
 GK A (57) plan GO for PR2, 2026-12-17: R1 numbers outside the hash print the run id and say they are not covered by the staleness check; R2 only DC 07's own `current` state prints, every other state names itself; R3 values print as stored (`repr`), never re-rounded; R4 the assumptions route stays byte-identical; R5 the DC 19 follow-up reads the stored table as-is (schema 1) and prints its `notes`, group `note`, `indicative` and `verdict_note`; R6 mutants table in the PR body.
+
+GK A (59) plan GO for PR4, 2026-12-18 (conditions, verbatim from GK A (43) record):
+G1 Freshness bracket: after the read, re-resolve the context and compare its identity (`is`) as well as network_revision. A swap replaces the object (GK A (58) ruling 2, #2847 T1b). Test a context swap at the same revision: it must read busy.
+G2 Sidecar digests: writes to adequacy_common_cause.json and adequacy_maintenance.json don't move network_revision. Hash each file's bytes before and after `_fmeca_payload()`. A changed or appeared/vanished file reads busy and shows no figures. Test it with a write injected during the read.
+G3 Except order: if FmecaRefusal subclasses ValueError, catch it first. Test that a FmecaRefusal reads "refused" with its message, not "unreadable". No `except Exception`.
+G4 "unreadable" user text names what can't be read, never the Python class name. Logs may carry the class name.
+G5 The identity line: run identity plus "not covered by the staleness check". Report text cites no GK or ruling reference.
+G6 The maintenance note from #2853: print `maintenance_note` as stored if the key is present, under its own label, and never require it.
+G7 Evidence hash: pin it byte-equal with a literal computed on master for a fixture without the chapter.
+4th source (scenario_bundle_ram.json): not in PR4; follow-up.

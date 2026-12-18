@@ -34,6 +34,10 @@ STUDY_LIMITATIONS = "study_limitations"
 STUDY_INPUTS = "study_inputs"
 STUDY_LOAD = "study_load"
 STUDY_TIME_BASE = "study_time_base"
+STUDY_RAM_RBD = "study_ram_rbd"
+STUDY_RAM_FMECA = "study_ram_fmeca"
+STUDY_RAM_SPOFS = "study_ram_spofs"
+RAM_CHAPTERS = (STUDY_RAM_RBD, STUDY_RAM_FMECA, STUDY_RAM_SPOFS)
 
 TITLES = {
     STUDY_METHOD: "Method and stage pipeline",
@@ -41,6 +45,9 @@ TITLES = {
     STUDY_INPUTS: "Inputs and assumptions",
     STUDY_LOAD: "High-resolution load and BESS requirements",
     STUDY_TIME_BASE: "Time base and fidelity",
+    STUDY_RAM_RBD: "Reliability block diagram",
+    STUDY_RAM_FMECA: "Failure modes and criticality (FMECA)",
+    STUDY_RAM_SPOFS: "Single points of failure",
     INVESTMENT: "Investment case",
     ISLAND: "Islanding and control",
     GRID_READINESS: "Grid readiness (screening)",
@@ -1170,3 +1177,199 @@ def study_time_base_disclosures(payload: dict) -> list[str]:
            "run, not recomputed here, and not covered by the report's staleness check."]
     out += [str(n) for n in payload["notes"]]
     return out
+
+
+#: The three RAM chapters (reliability block diagram, FMECA, single points of failure) read one live view of the
+#: open network, the FMECA worksheet's own payload. Each is its own chapter with its own identity line and its own
+#: "not established": the figures are printed as stored and never combined, converted, re-ranked or totalled.
+NO_STUDY_RAM = {
+    STUDY_RAM_RBD: "the reliability block diagram could not be read for this project: it is not established",
+    STUDY_RAM_FMECA: "the failure modes and criticality could not be read for this project: they are not established",
+    STUDY_RAM_SPOFS: "the single points of failure could not be read for this project: they are not established",
+}
+_RAM_STATES = {
+    "not_open": "the project is not the open network, so its reliability model cannot be read",
+    "busy": "the project's network or its saved reliability inputs were being written to, so they could not be "
+            "read just now",
+    "unreadable": "the project's reliability diagram or its saved reliability inputs could not be read",
+    "refused": "the project's network has no reliability diagram to read",
+}
+_RAM_ROW_KEYS = {
+    STUDY_RAM_RBD: ("path", "depth", "name", "kind", "rule", "capacity_mw", "availability", "unavailability",
+                    "downtime_h_per_year", "mttr_hours", "source", "note"),
+    STUDY_RAM_FMECA: ("mode_id", "name", "role", "failure_mode", "effect", "parent_block", "lowest_cut_order",
+                      "spof", "occurrence_per_year", "severity_eur", "detection", "unavailability_contribution",
+                      "criticality_eur_per_year", "criticality_basis", "redundancy_scenario", "recommendation"),
+    STUDY_RAM_SPOFS: ("name", "role", "failure_mode", "effect", "lowest_cut_order", "redundancy_scenario",
+                      "recommendation"),
+}
+_RAM_FMECA_KEYS = ("critical_bus", "critical_peak_mw", "voll_eur_per_mwh", "system_availability",
+                   "criticality_basis", "criticality_basis_text", "max_cut_order", "truncated", "capped",
+                   "sweep_reference", "assumptions")
+
+
+def _ram_identity(src: dict) -> dict:
+    return {"network_revision": src.get("network_revision"), "inputs_digests": dict(src.get("digests") or {})}
+
+
+def _ram_rows(figs: dict, key: str, kind: str) -> list[dict] | None:
+    rows = figs.get(key)
+    if not isinstance(rows, list) or not rows or not all(isinstance(r, dict) for r in rows):
+        return None
+    return [{k: r.get(k) for k in _RAM_ROW_KEYS[kind]} for r in rows]
+
+
+def study_ram_payload(kind: str, src: dict | None) -> dict | None:
+    """One RAM chapter's payload from the live read, only for state ``current`` and the expected shape; None
+    otherwise (the reason says which). Rows are kept as stored; nothing is derived."""
+    if not isinstance(src, dict) or src.get("state") != "current" or not isinstance(src.get("figures"), dict):
+        return None
+    figs = src["figures"]
+    ident = _ram_identity(src)
+    if kind == STUDY_RAM_RBD:
+        rows = _ram_rows(figs, "rbd_rows", kind)
+        nc = figs.get("not_credited")
+        if rows is None or not isinstance(nc, list):
+            return None
+        return {**ident, "rows": rows, "not_credited": nc}
+    if kind == STUDY_RAM_FMECA:
+        rows = _ram_rows(figs, "rows", kind)
+        if rows is None or any(k not in figs for k in _RAM_FMECA_KEYS) or not isinstance(figs["assumptions"], list):
+            return None
+        out = {**ident, "rows": rows, **{k: figs[k] for k in _RAM_FMECA_KEYS}}
+        if figs["sweep_reference"] == "current":
+            out["sweep_finished_at"] = src.get("sweep_finished_at")
+            for r_out, r_in in zip(out["rows"], figs["rows"]):
+                r_out["sweep_criticality_eur_per_year"] = r_in.get("sweep_criticality_eur_per_year")
+                r_out["sweep_criticality_basis"] = r_in.get("sweep_criticality_basis")
+        for k in ("maintenance", "maintenance_note"):
+            if k in figs:
+                out[k] = figs[k]
+        return out
+    spofs = figs.get("spofs")
+    rows = figs.get("rows")
+    if not isinstance(spofs, list) or not isinstance(rows, list) or not all(isinstance(r, dict) for r in rows):
+        return None
+    flagged = [{k: r.get(k) for k in _RAM_ROW_KEYS[kind]} for r in rows if r.get("spof")]
+    return {**ident, "spofs": spofs, "rows": flagged}
+
+
+def study_ram_reason(kind: str, src: dict | None) -> str:
+    """Why a RAM chapter has no figures, naming the source's state."""
+    if not isinstance(src, dict) or not src.get("state"):
+        return NO_STUDY_RAM[kind]
+    state = src["state"]
+    own = str(src.get("message") or "").strip()
+    if state == "current":
+        words = "the reliability model was read but its figures are not in the expected form"
+    elif state in _RAM_STATES:
+        words = _RAM_STATES[state]
+    else:
+        words = f"the reliability model's state is not known ({state})"
+    return f"{words}: not established. {own}".strip()
+
+
+def _ram_table(kind: str, columns: list[str], rows: list[list[str]], caption: str, source_path: str):
+    from services.reports.evidence import EvidenceTable
+
+    return EvidenceTable(table_id=kind, columns=columns, rows=rows, caption=caption, source_path=source_path)
+
+
+def _text_or_blank(value: Any) -> str:
+    """A stored text as stored; an empty one stays empty (it is not a missing figure)."""
+    return "" if value == "" else F.fmt_text(value)
+
+
+def study_ram_rbd_table(payload: dict, source_path: str):
+    rows = [[F.fmt_text(r["path"]), F.fmt_text(r["kind"]), _text_or_blank(r["rule"]), _stored(r["capacity_mw"], "MW"),
+             _stored(r["availability"]), _stored(r["unavailability"]), _stored(r["downtime_h_per_year"], "h/year"),
+             _stored(r["mttr_hours"], "h"), _text_or_blank(r["source"]), _text_or_blank(r["note"])]
+            for r in payload["rows"]]
+    for nc in payload["not_credited"]:
+        rows.append([F.fmt_text(nc.get("name")), "not credited", "", _stored(nc.get("capacity_mw"), "MW"), "", "", "",
+                     "", F.fmt_text(nc.get("component")), F.fmt_text(nc.get("note"))])
+    return _ram_table(STUDY_RAM_RBD, ["Block", "Kind", "Rule", "Capacity", "Availability", "Unavailability",
+                                      "Downtime", "MTTR", "Source", "Note"], rows,
+                      "The site's reliability block diagram, with each block's stored availability",
+                      source_path)
+
+
+def study_ram_fmeca_table(payload: dict, source_path: str):
+    swept = payload["sweep_reference"] == "current"
+    rows = []
+    for r in payload["rows"]:
+        row = [F.fmt_text(r["name"]), F.fmt_text(r["role"]), F.fmt_text(r["failure_mode"]),
+               F.fmt_text(r["effect"]), _stored(r["lowest_cut_order"]), _stored(r["spof"]),
+               _stored(r["occurrence_per_year"], "per year"), _stored(r["severity_eur"], "EUR"),
+               F.fmt_text(r["detection"]), _stored(r["unavailability_contribution"]),
+               _stored(r["criticality_eur_per_year"], "EUR/year"), F.fmt_text(r["criticality_basis"]),
+               F.fmt_text(r["redundancy_scenario"]), F.fmt_text(r["recommendation"])]
+        if swept:
+            row += [_stored(r.get("sweep_criticality_eur_per_year"), "EUR/year"),
+                    F.fmt_text(r.get("sweep_criticality_basis"))]
+        rows.append(row)
+    cols = ["Component", "Role", "Failure mode", "Effect", "Lowest cut order", "SPOF", "Occurrence", "Severity",
+            "Detection", "Unavailability contribution", "Criticality", "Criticality basis", "Redundancy step",
+            "Recommendation"]
+    if swept:
+        cols += ["Sweep criticality", "Sweep basis"]
+    head = [["Critical bus", F.fmt_text(payload["critical_bus"])],
+            ["Critical peak", _stored(payload["critical_peak_mw"], "MW")],
+            ["Value of lost load", _stored(payload["voll_eur_per_mwh"], "EUR/MWh")],
+            ["System availability", _stored(payload["system_availability"])],
+            ["Highest cut order", _stored(payload["max_cut_order"])],
+            ["Truncated", _stored(payload["truncated"])], ["Capped", _stored(payload["capped"])]]
+    rows = [r + [""] * (len(cols) - 2) for r in head] + [r for r in rows]
+    return _ram_table(STUDY_RAM_FMECA, cols, rows,
+                      "The failure modes of the site's reliability diagram, each criticality on its own stated basis",
+                      source_path)
+
+
+def study_ram_spofs_table(payload: dict, source_path: str):
+    rows = [[F.fmt_text(r["name"]), F.fmt_text(r["role"]), F.fmt_text(r["failure_mode"]), F.fmt_text(r["effect"]),
+             _stored(r["lowest_cut_order"]), F.fmt_text(r["redundancy_scenario"]), F.fmt_text(r["recommendation"])]
+            for r in payload["rows"]]
+    if not rows:
+        rows = [["none listed", "", "", "", "", "", ""]]
+    return _ram_table(STUDY_RAM_SPOFS, ["Component", "Role", "Failure mode", "Effect", "Lowest cut order",
+                                        "Redundancy step", "Recommendation"], rows,
+                      "Components whose single failure takes the critical bus down, as the worksheet flags them",
+                      source_path)
+
+
+def study_ram_disclosures(payload: dict) -> list[str]:
+    d = payload["inputs_digests"]
+    files = "; ".join(f"{name}: {digest if digest else 'no file'}" for name, digest in d.items())
+    out = [f"Read live from the project's open network (network revision {F.fmt_text(payload['network_revision'])}, "
+           f"saved reliability inputs {files}; none changed during the read) when this report was made, as the "
+           "worksheet view returns it: not a stored run, not recomputed here, and not covered by the report's "
+           "staleness check. Figures are shown as stored, not combined across the three RAM chapters."]
+    if "criticality_basis_text" in payload:
+        out.append(F.fmt_text(payload["criticality_basis_text"]))
+        out.append(f"Sweep cross-check: {F.fmt_text(_ram_sweep_words(payload))}")
+        out += [f"{F.fmt_text(a.get('label'))}: {F.fmt_text(a.get('shown'))} ({F.fmt_text(a.get('source'))}); "
+                f"{F.fmt_text(a.get('reason'))}" if isinstance(a, dict) else F.fmt_text(a)
+                for a in payload["assumptions"]]
+        for k in ("maintenance_note",):
+            if payload.get(k):
+                out.append(F.fmt_text(payload[k]))
+        m = payload.get("maintenance")
+        if isinstance(m, dict):
+            out.append("Maintenance calendar, shown as stored and separate from the rows above: "
+                       f"availability {_stored(m.get('availability'))}, overlap {_stored(m.get('overlap_h'), 'h')}, "
+                       f"maintenance {_stored(m.get('maintenance_h'), 'h')}, windows {_stored(m.get('windows'))}. "
+                       + F.fmt_text(m.get("text")))
+    if "not_credited" in payload and payload["not_credited"]:
+        out.append("Not credited in the diagram: " + "; ".join(
+            f"{F.fmt_text(nc.get('name'))} ({F.fmt_text(nc.get('note'))})" for nc in payload["not_credited"]))
+    return out
+
+
+def _ram_sweep_words(payload: dict) -> str:
+    from services.adequacy.fmea_sweep_runner import SWEEP_REFERENCE_WORDS
+
+    state = payload["sweep_reference"]
+    words = SWEEP_REFERENCE_WORDS.get(state, f"state not known ({state})")
+    if state == "current":
+        words += f" (finished {F.fmt_text(payload.get('sweep_finished_at'))})"
+    return words
