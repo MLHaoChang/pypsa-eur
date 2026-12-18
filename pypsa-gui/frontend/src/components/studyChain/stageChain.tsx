@@ -54,6 +54,9 @@ const PILL: Partial<Record<StageRow['status'], NonValueState>> = {
   not_run: 'not_run', running: 'running', out_of_date: 'stale', unreadable: 'unavailable',
 }
 
+/** How often a chain with a running stage is read again. */
+const RUNNING_REFETCH_MS = 3000
+
 /** The one sentence for a stage whose stored record cannot be read (never the backend's clause). */
 export const UNREADABLE_SENTENCE = 'Its stored result could not be read.'
 
@@ -185,6 +188,9 @@ export function useStageChain() {
     queryKey: studyStagesKey(project),
     queryFn: () => studyStagesApi.get(project as string),
     enabled: !!project,
+    // A running stage ends on the server (done, failed or stopped); nothing else tells this page, so poll
+    // while one runs and stop when none does.
+    refetchInterval: q => (q.state.data?.stages.some(r => r.status === 'running') ? RUNNING_REFETCH_MS : false),
   })
   const assumptions = useQuery({
     queryKey: studyAssumptionsKey(project),

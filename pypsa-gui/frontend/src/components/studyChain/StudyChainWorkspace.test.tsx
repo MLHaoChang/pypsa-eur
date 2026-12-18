@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import StudyChainWorkspace, { groupStages } from './StudyChainWorkspace'
 import StudyChainStepper from './StudyChainStepper'
@@ -78,6 +78,33 @@ describe('StudyChainWorkspace', () => {
     expect(screen.getAllByTestId(/-run$/)).toHaveLength(1)
     expect(within(screen.getByTestId('stage-time_base')).queryByRole('button', { name: /run|stop|abort/i })).toBeNull()
   })
+
+  it('does not tag the running card "Next": the first unfinished stage is Next only while it is idle', async () => {
+    mount(chain({ inputs: 'running' }))
+    await screen.findByTestId('study-chain-workspace')
+    expect(screen.getByTestId('stage-inputs-run')).toBeTruthy()
+    expect(screen.queryByTestId('stage-inputs-next')).toBeNull()
+    cleanup()
+    mount(chain({ inputs: 'not_run' }))
+    expect((await screen.findByTestId('stage-inputs-next')).textContent).toBe('Next')
+  })
+
+  it('reads the chain again while a stage runs, so the card leaves Running by itself', async () => {
+    const run = chain({ inputs: 'running' })
+    run.stages[0].attempt = { status: 'running', reason: null, at: new Date().toISOString() }
+    mount(run)
+    await screen.findByTestId('stage-inputs-run')
+    vi.mocked(studyStagesApi.get).mockResolvedValue(chain({ inputs: 'failed' }))
+    await waitFor(() => expect(screen.getByTestId('stage-inputs').getAttribute('data-status')).toBe('failed'), { timeout: 6000 })
+    expect(screen.queryByTestId('stage-inputs-run')).toBeNull()
+  }, 10000)
+
+  it('does not poll a chain with no running stage', async () => {
+    mount(chain({ inputs: 'done' }))
+    await screen.findByTestId('study-chain-workspace')
+    await new Promise(r => setTimeout(r, 3500))
+    expect(studyStagesApi.get).toHaveBeenCalledTimes(1)
+  }, 10000)
 
   it('has a Settings row only where a stage has an input home, one link per destination', async () => {
     mount(chain({ inputs: 'out_of_date' }, { inputs: ['ledger:x'] }))
