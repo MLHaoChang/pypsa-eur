@@ -103,6 +103,11 @@ def test_the_chapter_says_it_is_a_live_read_outside_the_staleness_check():
     ({"state": "current", "figures": "x"}, "not in the expected form"),
     ({"state": "current", "figures": {**FIG, "metrics": [1]}}, "not in the expected form"),
     ({"state": "current", "figures": {**FIG, "stress_cases": [{"days": None}]}}, "not in the expected form"),
+    ({"state": "current", "figures": {**FIG, "score": "x"}}, "not in the expected form"),
+    ({"state": "current", "figures": {**FIG, "stress_cases": "x"}}, "not in the expected form"),
+    ({"state": "current", "figures": {**FIG, "stress_cases": [1]}}, "not in the expected form"),
+    ({"state": "current", "figures": {**FIG, "notes": "x"}}, "not in the expected form"),
+    ({"state": "current", "figures": {**FIG, "metrics": "x"}}, "not in the expected form"),
     ({}, "not established"), ("junk", "not established"),
 ])
 def test_every_state_but_current_names_itself_and_prints_no_figure(src, word):
@@ -110,7 +115,7 @@ def test_every_state_but_current_names_itself_and_prints_no_figure(src, word):
     sec = ev.sections[C.STUDY_TIME_BASE]
     assert sec.status == "not_established" and C.STUDY_TIME_BASE not in ev.tables
     assert word in (sec.note or "") and "not established" in sec.note
-    assert "8760" not in (sec.note or "")
+    assert "8760" not in (sec.note or "") and "None" not in (sec.note or "")
 
 
 def test_the_hash_is_unchanged_across_every_state():
