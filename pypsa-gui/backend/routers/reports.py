@@ -439,6 +439,82 @@ def _study_time_base_source(project: AuthorizedProject) -> dict[str, Any]:
         return {"time_base": {"state": "unreadable", "message": ""}}
 
 
+def _ram_sidecar_digests(project_dir) -> dict[str, str | None]:
+    """sha256 of each saved reliability-input file's bytes (None when there is no file). The files' writes do not
+    move the network revision, so the read is bracketed by these as well."""
+    import hashlib
+
+    from services.adequacy.ram_inputs import CC_FILE, MW_FILE
+
+    out: dict[str, str | None] = {}
+    for name in (CC_FILE, MW_FILE):
+        path = pathlib.Path(project_dir) / name if project_dir else None
+        out[name] = hashlib.sha256(path.read_bytes()).hexdigest() if path is not None and path.is_file() else None
+    return out
+
+
+def _ram_sweep_stamp(record) -> tuple | None:
+    """What identifies the contingency-sweep record the FMECA payload cross-references: its finish time and
+    status (the record's own identity is compared by the caller). A sweep that finishes during the read changes it."""
+    if not isinstance(record, dict):
+        return None
+    return (record.get("finished_at"), record.get("status"))
+
+
+def _study_ram_source(project: AuthorizedProject) -> dict[str, Any]:
+    """The three RAM chapters' source (DC chain 33): the FMECA worksheet's payload as GET /results/fmeca builds it,
+    read through the route's own function, never recomputed. Every refusal is a named state."""
+    from routers import results as results_router
+    from services import study_chain
+    from services.adequacy.fmea_sweep_runner import FmecaRefusal
+    from services.pypsa_service import PyPSAService
+
+    ctx = study_chain._resident(project.name, project.registry_key)
+    if ctx is None or PyPSAService.get_active_context() is not ctx:
+        return {"ram": {"state": "not_open", "message": ""}}
+    busy = {"ram": {"state": "busy", "message": "The network or its saved reliability inputs were edited while "
+                                                "the reliability model was read."}}
+    try:
+        # The worksheet also reads the solver configuration (the value of lost load) and the contingency-sweep
+        # record, and replacing either does not move the network revision: both are held and compared by identity.
+        sweep, cfg = results_router._state.get("fmea_sweep"), results_router._state.get("solver_config")
+        before = (getattr(ctx, "network_revision", None), _ram_sidecar_digests(getattr(ctx, "storage_dir", None)),
+                  _ram_sweep_stamp(sweep))
+        figures = results_router._fmeca_payload()
+        after_ctx = study_chain._resident(project.name, project.registry_key)
+        after = (getattr(after_ctx, "network_revision", None),
+                 _ram_sidecar_digests(getattr(after_ctx, "storage_dir", None)),
+                 _ram_sweep_stamp(results_router._state.get("fmea_sweep")))
+        moved = (results_router._state.get("fmea_sweep") is not sweep
+                 or results_router._state.get("solver_config") is not cfg)
+        # An edit, a sidecar write (which does not move the revision), a new or replaced sweep record or a swap
+        # that replaces the context object during the read: the figures may be a mix.
+        if after_ctx is not ctx or PyPSAService.get_active_context() is not ctx or moved \
+                or before != after:
+            logger.warning("reports: reliability model not read: network or inputs moved during the read")
+            return busy
+        out = {"state": "current", "figures": figures, "network_revision": after[0], "digests": after[1]}
+        if isinstance(figures, dict) and figures.get("sweep_reference") == "current" and before[2] is not None:
+            out["sweep_finished_at"] = before[2][0]
+        return {"ram": out}
+    except FmecaRefusal as exc:
+        return {"ram": {"state": "refused", "message": str(exc)}}
+    except HTTPException as exc:
+        d = exc.detail if isinstance(exc.detail, dict) else {}
+        logger.warning("reports: reliability model not read: %s", exc.detail)
+        if d.get("error_kind") == "network_busy":
+            return busy
+        if exc.status_code == 422 and isinstance(exc.detail, str):
+            # The route's refusal for a network with no reliability diagram.
+            return {"ram": {"state": "refused", "message": exc.detail}}
+        if d:
+            return {"ram": {"state": "unreadable", "message": str(d.get("message") or "")}}
+        return {"ram": {"state": "unknown", "message": ""}}
+    except (OSError, ValueError):
+        logger.warning("reports: reliability model not read", exc_info=True)
+        return {"ram": {"state": "unreadable", "message": ""}}
+
+
 def _study_load_sources(project: AuthorizedProject, d: pathlib.Path) -> dict[str, Any]:
     """The inputs chapter's rows (the route's own payload) and the high-resolution load chapter's stored
     smoothing run (DC chain 33). A read that fails is an empty source, which each chapter states as not
@@ -568,6 +644,7 @@ def _current_chapter_sources(project: AuthorizedProject) -> dict[str, Any]:
             out["study_chain"] = {}
         out.update(_study_load_sources(project, d))
         out.update(_study_time_base_source(project))
+        out.update(_study_ram_source(project))
     if (d / "island_config.json").is_file() \
             or (d / "campus_electrical" / "run" / "campus_freq_events.csv").is_file():
         import importlib
