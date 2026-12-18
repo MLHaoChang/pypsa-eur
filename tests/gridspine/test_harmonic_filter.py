@@ -709,6 +709,17 @@ def test_the_chosen_set_and_its_duty_are_pinned_and_background_adds_to_it():
     keys = ("v_rms_ratio", "v_peak_ratio", "i_rms_ratio", "kvar_ratio", "r_loss_kw")
     c = hf.design(site).rows.query("verdict == 'chosen'").iloc[0]
     assert (c["candidate"], c["q_mvar"], c["q_pct_of_i_l"]) == (20, 12.0, 30.0)
+    assert (c["bus"], c["vn_kv"], c["branches"], c["f0_hz"]) == ("PoC", 33.0, 1, 60.0)
+    assert (c["connection"], c["tdd_limit_pct"], c["worst_order"]) == (
+        "ungrounded wye",
+        5.0,
+        7,
+    )
+    assert (c["tdd_verdict"], c["resonance_verdict"], c["duty_verdict"]) == (
+        "pass",
+        "clear",
+        "pass",
+    )
     assert c["binding_corner"] == "C +10%, f0 +1%"
     assert c["tdd_pct"] == pytest.approx(4.113760019516569, rel=1e-9)
     plain = (1.0067092427328355, 1.0755747267424962, 1.1441383062201016)
@@ -767,3 +778,13 @@ def test_an_infinite_design_input_is_refused(arg):
     args[arg] = math.inf
     with pytest.raises(hf.ContractError, match="must be positive"):
         hf.single_tuned("PoC", *args)
+
+
+def test_an_order_with_zero_content_is_not_judged():
+    site = _site("", spectrum="5: 20, 6: 0.5, 7: 14", i_l=40.0)
+    import dataclasses
+
+    site = dataclasses.replace(site, background_pct={8: 0.0, 10: 0.4})
+    orders = hf._orders(site, {5: 1.0, 6: 0.0, 9: 0.2})
+    assert 6 not in orders and 8 not in orders
+    assert {5, 7, 9, 10} <= set(orders)
