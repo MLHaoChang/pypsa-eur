@@ -304,9 +304,7 @@ def test_one_unevaluated_link_keeps_a_clean_set_from_passing(network):
 
 
 @pytest.mark.parametrize("flow,expected", [(5.0, 1), (0.5e-6, 0)])
-def test_a_zero_limit_hour_is_screened_with_the_absolute_floor(
-    network, flow, expected
-):
+def test_a_zero_limit_hour_is_screened_with_the_absolute_floor(network, flow, expected):
     """GK A L1, restated: an outage hour (p_max_pu = 0) still bounds p0."""
     link(network, [flow, 50.0])
     network.links_t.p_max_pu = loss(network, DC=[0.0, 1.0])
