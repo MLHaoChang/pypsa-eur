@@ -1491,15 +1491,19 @@ def test_a_malformed_planning_block_is_the_specs_refusal(
     )
 
 
-def test_a_planning_block_with_no_periods_is_no_planning(tmp_path, monkeypatch):
-    """Mutant survivor: `periods` empty reads as no planning, not an empty horizon or a refusal."""
+@pytest.mark.parametrize(
+    "planning", [{"periods": [], "end_year": 2040}, [2030, 2040], None, "2030"]
+)
+def test_a_planning_block_with_no_periods_is_no_planning(tmp_path, monkeypatch, planning):
+    """Mutant survivor: `periods` empty, or a planning entry that is not a block, reads as no planning, not an
+    empty horizon, a refusal or an AttributeError (PR 3 mutants on the moved condition)."""
     from project_templates import eh_templates as t
     from services.adequacy import dc_backup
 
     _basis(monkeypatch, None)
     _dc_project(tmp_path, {"mode": "bess"})
     meta = json.loads((tmp_path / dc_backup.META_FILE).read_text())
-    meta["planning"] = {"periods": [], "end_year": 2040}
+    meta["planning"] = planning
     (tmp_path / dc_backup.META_FILE).write_text(json.dumps(meta))
     assert dc_backup.project_spec(tmp_path, t)[2] is None
 
