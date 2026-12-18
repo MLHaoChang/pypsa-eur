@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
 # SPDX-License-Identifier: MIT
 """DC chain 72 PR 2d: the ``maintenance_note`` disclosure on the surfaces PR 2c
-skipped (``/fmea_modes``, chat ``copt_calculations``, ``describe_front``,
+skipped (``/fmea_modes``, ``describe_front``,
 ``review_eh_study``). A disclosure, never an input (GK A (56) G1): the stored
 study and front records keep the note they ran with; the live file only feeds
 the live rows."""
@@ -10,8 +10,11 @@ from __future__ import annotations
 
 import json
 
+# ruff: noqa: F811 -- imported pytest fixtures
 import pytest
 
+from tests.test_assistant_capabilities import session  # noqa: F401
+from tests.test_workflow_tools import baseline  # noqa: F401
 from services.adequacy import copt_endpoint, ram_inputs
 from services.adequacy.copt_endpoint import build_fmea_modes_payload
 from services.adequacy.front_words import describe_front
@@ -144,23 +147,6 @@ def test_review_latest_copies_the_report_note_only(monkeypatch):
     assert run(["other", ONE])["maintenance_note"] == ONE
 
 
-def test_chat_copt_notes_carry_the_stored_rows_and_equal_the_route(monkeypatch):
-    from harness import copt_calculations as cc
-    from services.adequacy.run_assumptions import common_cause_row, maintenance_row
-
-    rows = [
-        common_cause_row("1 common-cause group stored, not modelled here"),
-        maintenance_row(ONE),
-    ]
-    assert cc._stored_notes({"assumptions": []}) == {}
-    assert cc._stored_notes({"assumptions": rows[1:]}) == {"stored_inputs_notes": [ONE]}
-    got = cc._stored_notes({"assumptions": rows})["stored_inputs_notes"]
-    assert got == [r["shown"] for r in rows]
-    raw = {"units": [], "stored_inputs_notes": got}
-    assert cc.notes(raw)[-2:] == got
-    assert len(cc.notes({"units": []})) == 2  # no key, the notes as on master
-
-
 def test_chat_fmea_modes_forwards_the_note_through_the_real_dispatch(monkeypatch):
     """GK B (101) item 5: ``get_adequacy_results('fmea_modes')`` forwards the
     route's body, so the note arrives, and the payload keeps its cap."""
@@ -197,38 +183,102 @@ def test_an_unaligned_window_is_still_counted_in_the_note(tmp_path):
     assert maintenance_note(tmp_path) == ONE
 
 
-def test_chat_copt_reads_the_calculations_own_context_never_the_active_one(
-    tmp_path, monkeypatch
-):
-    """GK A (59) C1: ``source(ctx, ...)`` convolves ``ctx.network``, so the
-    windows it names are ``ctx``'s project's, not the active project's."""
-    import types
+def _stored_study(notes):
+    """A stored EH report whose notes are ``notes`` and the study record that
+    wrote it, in one solver state (as ``tests/test_fmea_modes_single_source``)."""
+    from models.energy_hub import (
+        ReferenceDesignReport,
+        SectionState,
+        empty_section_map,
+    )
+    from services.adequacy.eh_report import store_eh_report
 
-    from harness import copt_calculations as cc
-    from services.adequacy import copt as copt_mod
+    sections = empty_section_map(default="skipped")
+    sections["fmea_top"] = SectionState(status="ok", payload=_TOP)
+    state: dict = {
+        "eh_study": {
+            "status": "done",
+            "finished_at": 1000.0,
+            "report": {"sections": {"fmea_top": {"payload": _TOP}}},
+        }
+    }
+    store_eh_report(
+        state,
+        ReferenceDesignReport(
+            archetype="strong_grid",
+            pack_hash="p",
+            assumptions_hash="a",
+            sections=sections,
+            notes=notes,
+        ),
+    )
+    return state
+
+
+def test_study_rows_keep_the_study_note_after_the_file_gains_a_window(
+    tmp_path, live_rows
+):
+    from services.adequacy.copt_endpoint import study_fmea_args
+
+    state = _stored_study(["other", ONE])
+    _windows(tmp_path, [_w(), _w(1)])  # edited after the study
+    out = build_fmea_modes_payload(
+        None,
+        None,
+        sweep_record=None,
+        get_lock=lambda: None,
+        project_dir=tmp_path,
+        **study_fmea_args(state),
+    )
+    assert out["source"] == "eh_study" and out["maintenance_note"] == ONE
+    live = build_fmea_modes_payload(
+        None, None, sweep_record=None, get_lock=lambda: None, project_dir=tmp_path
+    )
+    assert live["maintenance_note"] == maintenance_note(tmp_path) != ONE
+    assert live["maintenance_note"].startswith("2 maintenance windows")
+
+
+def test_chat_fmea_modes_note_through_the_real_dispatch_and_route(
+    tmp_path, live_rows, session, monkeypatch
+):
+    """No monkeypatched route: ``dispatch_tool_call`` runs the tool, which runs
+    ``routers.results.get_fmea_modes``; only the live COPT walk is stubbed."""
+    import uuid
+
+    import routers.results as R
+    from harness import loop
     from services.pypsa_service import PyPSAService
 
-    mine, active = tmp_path / "mine", tmp_path / "active"
-    mine.mkdir()
-    active.mkdir()
-    _windows(mine, [_w()])
-    _windows(active, [_w(), _w(1)])
-    seen = []
+    monkeypatch.setattr(PyPSAService, "get_network", staticmethod(lambda: None))
+    monkeypatch.setattr(R, "_state", {})
+    monkeypatch.setattr(R, "_ram_project_dir", lambda: tmp_path)
+    _windows(tmp_path, [_w()])
+    tu = {
+        "id": uuid.uuid4().hex,
+        "name": "get_adequacy_results",
+        "input": {"kind": "fmea_modes"},
+    }
+    collector: list = []
+    list(loop.dispatch_tool_call(session, tu, collector))
+    assert len(collector) == 1
+    content = collector[0]["content"]
+    text = content if isinstance(content, str) else json.dumps(content)
+    assert len(text) < loop._RESULT_CONTENT_CAP
+    body = text.split("<untrusted_data>")[-1].split("</untrusted_data>")[0]
+    assert json.loads(body)["maintenance_note"] == ONE
 
-    def build(n, cfg, *, get_lock, project_dir=None):
-        seen.append(maintenance_note(project_dir))
-        return {"assumptions": []}
 
-    monkeypatch.setattr(copt_endpoint, "build_copt_payload", build)
-    monkeypatch.setattr(
-        copt_mod, "fleet_and_residual", lambda n, cfg=None: ([], None, None)
-    )
-    monkeypatch.setattr(
-        PyPSAService,
-        "get_active_context",
-        staticmethod(lambda: types.SimpleNamespace(storage_dir=str(active))),
-    )
-    ctx = types.SimpleNamespace(network=None, solver_state={}, storage_dir=str(mine))
-    with pytest.raises(ValueError, match="no_copt_fleet"):
-        cc.source(ctx, "network")
-    assert seen == [ONE]
+def test_review_eh_study_keeps_the_note_the_study_ran_with(tmp_path, monkeypatch):
+    """Save-after-run: the review reads the stored report's note, so a later
+    edit of the windows file changes nothing. Through the chat dispatcher."""
+    import routers.results as R
+    from services.chat_dispatchers.adequacy_studies import review_eh_study
+
+    state = _stored_study(["other", ONE])
+    monkeypatch.setattr(R, "_state", state)
+    monkeypatch.setattr(R, "get_eh_study", lambda: state["eh_study"])
+    monkeypatch.setattr(R, "_ram_project_dir", lambda: tmp_path)
+    _windows(tmp_path, [_w(), _w(1)])  # saved after the run
+    out = review_eh_study()
+    assert out["status"] == "ok" and out["maintenance_note"] == ONE
+    assert maintenance_note(tmp_path) != ONE

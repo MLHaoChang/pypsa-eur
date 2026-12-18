@@ -209,4 +209,18 @@ describe('the Overlap key', () => {
     expect(line.textContent).not.toMatch(/mw_window_overlap/)
     expect((screen.getByTestId('mw-save') as HTMLButtonElement).disabled).toBe(true)
   })
+  it('folds the pair lines to 5 of 21 and shows all, then fewer', async () => {
+    const names = ['transformer_1', 'ups_1', 'e3', 'e4', 'e5', 'e6', 'e7']
+    vi.mocked(resultsApi.getMaintenance).mockResolvedValue(payload({
+      windows: names.map(component => ({ component, start_h: 0, end_h: 72 })),
+      candidates: names.map(name => ({ name, why: null })),
+    }) as never)
+    renderIt(); await openIt()
+    await screen.findByTestId('mw-overlap')
+    expect(screen.getAllByTestId('mw-overlap-pair')).toHaveLength(5)
+    fireEvent.click(screen.getByRole('button', { name: '(16 more) Show all' }))
+    expect(screen.getAllByTestId('mw-overlap-pair')).toHaveLength(21)
+    fireEvent.click(screen.getByRole('button', { name: 'Show fewer' }))
+    expect(screen.getAllByTestId('mw-overlap-pair')).toHaveLength(5)
+  })
 })
