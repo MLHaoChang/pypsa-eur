@@ -1,0 +1,1 @@
+* Feat(pypsa-gui): The Expert study chain's run state is polished. A running stage no longer carries a "Next" tag, and the chain is read again every 3 s while a stage runs, so the card leaves Running by itself. The PSS/E and PowerFactory case lists and the stage card word a case's snapshot the same way ("Period 3 · hour 7").

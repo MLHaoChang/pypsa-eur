@@ -101,7 +101,7 @@ export default function StudyChainWorkspace() {
                       <span className="w-4 text-right text-muted">{order.indexOf(row.stage) + 1}</span>
                       <span className="font-medium">{row.label}</span>
                       <StagePill row={row} />
-                      {row.stage === next && (
+                      {row.stage === next && row.status !== 'running' && (
                         <span data-testid={`stage-${row.stage}-next`} className="text-[11px] text-muted">Next</span>
                       )}
                       {showsAssumed(row, assumed) && (

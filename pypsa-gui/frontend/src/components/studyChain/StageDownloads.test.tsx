@@ -207,6 +207,7 @@ describe('Stage downloads (Expert study chain)', () => {
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     render(<QueryClientProvider client={qc}><CampusPsseSection name="p" /><CampusPowerFactorySection name="p" /></QueryClientProvider>)
     expect(await screen.findByLabelText('Download PSS/E case, period 3, hour 7')).toBeTruthy()
-    expect(await screen.findByLabelText(/Download PowerFactory case, period 3/)).toBeTruthy()
+    expect(await screen.findByLabelText('Download PowerFactory case, period 3, hour 7')).toBeTruthy()
+    expect(screen.getAllByText('Period 3 · hour 7').length).toBe(2) // both homes word it the same, as the card does
   })
 })
