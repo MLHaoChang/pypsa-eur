@@ -83,7 +83,7 @@ def test_the_template_plan_meets_firm_power_after_the_largest_unit_trip():
         per["fleet"]
     )  # both candidates take part
     split = F.cost_split(n, cfg)
-    assert split["total_eur"] + sum(split["residual"].values()) == pytest.approx(
-        n.objective, rel=1e-9
-    )
-    assert split["residual"]["unexplained"] == pytest.approx(0.0, abs=1e-3)
+    rows_total = sum(r["total_eur"] for r in split["rows"])
+    assert rows_total - n.objective_constant == pytest.approx(n.objective, rel=1e-9)
+    # Measured at about 6e-6 EUR on the template; pinned at 1e-3 EUR for headroom.
+    assert abs(split["residual"]["unexplained"]) <= 1e-3

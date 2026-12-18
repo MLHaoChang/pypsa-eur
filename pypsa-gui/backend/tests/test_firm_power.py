@@ -857,10 +857,11 @@ def test_the_cost_split_closes_on_the_objective_with_a_hand_residual():
     assert split["residual"]["objective_constant"] == pytest.approx(
         -120_000.0 * horizon * 5.0, rel=1e-9
     )
-    assert split["residual"]["unexplained"] == pytest.approx(0.0, abs=1e-6)
-    assert split["total_eur"] + sum(split["residual"].values()) == pytest.approx(
-        n.objective, rel=1e-9
-    )
+    # The rows alone, with PyPSA's own objective_constant, close on the objective (GK A (60) A3); the
+    # unexplained rest was measured at 6.5e-13 EUR on this fixture; pinned at 1e-6 EUR for headroom.
+    rows_total = sum(r["total_eur"] for r in split["rows"])
+    assert rows_total - n.objective_constant == pytest.approx(n.objective, rel=1e-9)
+    assert abs(split["residual"]["unexplained"]) <= 1e-6
     # CCGT and fuel cell share the gas carrier and stay apart.
     assert rows["ccgt_new"]["carrier"] == rows["fuel_cell_new"]["carrier"] == "gas"
     assert rows["ccgt_new"]["capex_eur"] == pytest.approx(
@@ -1034,3 +1035,123 @@ def test_the_cost_split_refuses_a_non_finite_objective():
     n = types.SimpleNamespace(snapshots=pd.RangeIndex(1), objective=float("nan"))
     with pytest.raises(F.FirmPowerRefusal, match="needs a solved network"):
         F.cost_split(n, _cfg())
+
+
+# ── GK A (60) asks A1, A2, A4, A5, A7 ─────────────────────────────────────────────────────────────
+
+
+def test_an_unreadable_activity_mask_is_refused_not_read_as_all_active(monkeypatch):
+    from services.adequacy import activity
+
+    real = activity.active_mask
+
+    def broken(
+        n, comp, period
+    ):  # the generators' walk reads its own mask; the storage mask fails
+        if comp == "storage_units":
+            raise ValueError("no active column")
+        return real(n, comp, period)
+
+    monkeypatch.setattr(activity, "active_mask", broken)
+    with pytest.raises(
+        F.FirmPowerRefusal,
+        match="period ALL: the active units in period ALL cannot be read",
+    ):
+        F.facts(
+            _small(bess=True),
+            _cfg(
+                firm_power_k=1,
+                firm_power_bess_duration_h=2.0,
+                firm_power_unit_mw={"fuel_cell_new": 5.0},
+            ),
+        )
+
+
+def _with_unrated_supply(on_site: bool) -> pypsa.Network:
+    """The target fleet plus a 100 MW supply with no outage rate, either behind a grid_import Link or on
+    the site bus."""
+    n = _target_fleet()
+    n.add("Carrier", "mystery")
+    n.add("Bus", "grid", carrier="AC")
+    n.add(
+        "Generator",
+        "grid_supply",
+        bus="site" if on_site else "grid",
+        carrier="mystery",
+        p_nom=100.0,
+        marginal_cost=80.0,
+    )
+    n.add("Link", "grid_import", bus0="grid", bus1="site", p_nom=60.0)
+    n.links["eh_role"] = "grid_import"
+    n.generators.at["grid_supply", "outage_rate_value"] = float("nan")
+    return n
+
+
+def test_a_unit_the_rows_never_count_is_not_held_to_the_target_rules():
+    cfg = _cfg(
+        firm_power_availability_target=0.99, firm_power_unit_mw={"fuel_cell_new": 5.0}
+    )
+    n = _solve(_with_unrated_supply(on_site=False), cfg)
+    rec = n.meta[F.META_KEY]
+    assert {"name": "grid_supply", "reason": F.NO_CREDIT["behind_import"]} in rec[
+        "not_credited"
+    ]
+    assert rec["periods"]["ALL"]["k"] == 2
+    with pytest.raises(F.FirmPowerRefusal, match="grid_supply: no usable outage rate"):
+        F.facts(_with_unrated_supply(on_site=True), cfg)
+
+
+@pytest.mark.parametrize("bad", [[], "", 0])
+def test_a_falsy_unit_map_that_is_not_a_mapping_is_refused(bad):
+    with pytest.raises(
+        F.FirmPowerRefusal, match="firm_power_unit_mw must map asset names to MW"
+    ):
+        F.settings(_cfg(firm_power_k=1, firm_power_unit_mw=bad))
+
+
+def test_the_cost_split_refuses_a_fixed_cost_that_is_not_a_number(monkeypatch):
+    from services.solver import periodized_costs
+
+    n = _solve(_small(), _cfg())
+    monkeypatch.setattr(
+        periodized_costs,
+        "periodized_capital_costs",
+        lambda n, cfg: {"generators": {"ccgt_new": {"fixed_cost": float("nan")}}},
+    )
+    with pytest.raises(
+        F.FirmPowerRefusal,
+        match="Generator ccgt_new: its fixed cost is not a finite number",
+    ):
+        F.cost_split(n, _cfg())
+
+
+@pytest.mark.parametrize("strategy", ["rolling", "myopic"])
+def test_the_wrapper_refuses_a_windowed_strategy_without_preflight(strategy):
+    with pytest.raises(F.FirmPowerRefusal, match=f"the '{strategy}' solve strategy"):
+        F._wrap_with_firm_power(
+            _small(), None, _cfg(firm_power_k=1, solve_strategy=strategy)
+        )
+
+
+def test_a_refusal_at_the_build_reaches_the_solve_result_as_its_message():
+    import queue
+    import threading
+
+    from services.pypsa_service import PyPSAService
+    from services.solver_service import SolverConfig, run_simulation
+
+    n = _small(peak=(80.0,))
+    PyPSAService.set_network(n)
+    status, cond = run_simulation(
+        SolverConfig(firm_power_k=1, firm_power_unit_mw={"fuel_cell_new": 5.0}),
+        n,
+        PyPSAService.get_lock(),
+        threading.Event(),
+        queue.SimpleQueue(),
+        state_update=lambda **kw: None,
+    )
+    assert status == "error"
+    assert (
+        cond.startswith("period ALL: firm power needs 100.0 MW")
+        and "FirmPowerRefusal" not in cond
+    )

@@ -72,6 +72,12 @@ NO_CREDIT = {
 }
 
 
+BUILT_UNITS_BASIS = (
+    "built units = ceil(p_nom_opt / rating): a part-built unit counts as a whole unit, so the built loss is "
+    "conservative where a firm_power_unit_mw override rates a non-modular extendable"
+)
+
+
 class FirmPowerRefusal(ValueError):
     """An input or a network the firm-power rule refuses, by name."""
 
@@ -119,7 +125,9 @@ def settings(cfg) -> dict | None:
     duration = getattr(cfg, "firm_power_bess_duration_h", None)
     if duration is not None:
         duration = _positive("firm_power_bess_duration_h", duration)
-    raw_units = getattr(cfg, "firm_power_unit_mw", None) or {}
+    raw_units = getattr(cfg, "firm_power_unit_mw", None)
+    if raw_units is None:
+        raw_units = {}
     if not isinstance(raw_units, dict):
         raise FirmPowerRefusal(
             f"firm_power_unit_mw must map asset names to MW, got {raw_units}"
@@ -179,6 +187,20 @@ def _k_for_target(
     return int(k), float(tail[k])
 
 
+def _active(n, comp: str, P) -> pd.Series:
+    """The period's activity mask from ``activity.active_mask`` (the engines' own call). Unlike the
+    reserve margin's guard, a mask that cannot be read is refused by name, never read as all active:
+    that would credit a later vintage, and let it trip, in an earlier period (GK A (60) A1)."""
+    from services.adequacy import activity as _activity
+
+    try:
+        return _activity.active_mask(n, comp, P)
+    except (ValueError, KeyError, AttributeError, TypeError) as exc:
+        raise FirmPowerRefusal(
+            f"period {P}: the active units in period {P} cannot be read ({comp}: {exc})"
+        ) from None
+
+
 def facts(
     n, cfg, snapshots=None, *, demand_scaled_in_place: bool = False
 ) -> dict | None:
@@ -229,22 +251,53 @@ def facts(
             f"firm power credits battery {names} for a duration: set firm_power_bess_duration_h"
         )
 
+    # Which units each period counts: active in the period (A1: an unreadable mask is refused by name)
+    # and not behind a grid_import Link. Only a counted unit is held to the rating, whole-unit and
+    # outage-rate rules (GK A (60) A2): a unit the rows never count is not refused.
+    scoped: list[tuple] = []
+    for P in scope["periods"]:
+        in_p = (scope["period_of"] == P).to_numpy()
+        active = {c: _active(n, c, P) for c in ("generators", "storage_units")}
+        behind: set[str] = set()
+        if imports is not None:
+            topo = _adequacy._import_topology(
+                n,
+                elec,
+                imports,
+                snaps[in_p],
+                lambda comp, P=P: _active(n, comp, P),
+            )
+            behind = {
+                r["name"]
+                for r in credited
+                if topo["stage_of"].get(r["bus"]) is not None
+            }
+        here = [
+            r
+            for r in credited
+            if bool(active[r["comp"]].get(r["name"], False)) and r["name"] not in behind
+        ]
+        scoped.append((P, in_p, behind, here))
+    counted = {r["name"] for *_x, here in scoped for r in here}
+
     for raw in credited:
         if raw["kind"] == "generator":
             raw["coef"] = raw["p_max_pu_static"]
             raw["rating"] = _rating(raw, st["unit_mw"])
+            raw["fixed_units"] = 0
+            raw["max_units"] = None
+            if raw["name"] not in counted:
+                continue
             if raw["extendable"] and raw["rating"] is None:
                 raise FirmPowerRefusal(
                     f"{raw['name']}: an extendable unit needs a unit rating to trip (p_nom_mod or "
                     "firm_power_unit_mw)"
                 )
-            raw["fixed_units"] = (
-                0
-                if raw["extendable"] or raw["rating"] is None
-                else _count(raw["name"], raw["p_nom"], raw["rating"], "p_nom")
-            )
-            if raw["extendable"] and raw["rating"] is not None:
-                raw["max_units"] = None
+            if not raw["extendable"] and raw["rating"] is not None:
+                raw["fixed_units"] = _count(
+                    raw["name"], raw["p_nom"], raw["rating"], "p_nom"
+                )
+            if raw["extendable"]:
                 if math.isfinite(raw["p_nom_max"]):
                     raw["max_units"] = _count(
                         raw["name"], raw["p_nom_max"], raw["rating"], "p_nom_max"
@@ -252,7 +305,11 @@ def facts(
         else:
             beta = raw["max_hours"] * raw["efficiency_dispatch"] / duration
             raw["coef"] = max(0.0, min(raw["p_max_pu_static"], beta))
-        if st["target"] is not None and raw["kind"] == "generator":
+        if (
+            st["target"] is not None
+            and raw["kind"] == "generator"
+            and raw["name"] in counted
+        ):
             q = raw["rate"]
             if raw["source"] == "missing" or math.isnan(q) or not 0.0 <= q < 1.0:
                 raise FirmPowerRefusal(
@@ -266,32 +323,9 @@ def facts(
                 )
 
     out_periods: dict[str, dict] = {}
-    for P in scope["periods"]:
-        in_p = (scope["period_of"] == P).to_numpy()
+    for P, in_p, behind, here in scoped:
         demand_p = scope["demand"][in_p]
         peak = float(demand_p.max()) if len(demand_p) else 0.0
-        active = {
-            c: _adequacy.active_mask(n, c, P) for c in ("generators", "storage_units")
-        }
-        behind: set[str] = set()
-        if imports is not None:
-            topo = _adequacy._import_topology(
-                n,
-                elec,
-                imports,
-                snaps[in_p],
-                lambda comp, P=P: _adequacy.active_mask(n, comp, P),
-            )
-            behind = {
-                r["name"]
-                for r in credited
-                if topo["stage_of"].get(r["bus"]) is not None
-            }
-        here = [
-            r
-            for r in credited
-            if bool(active[r["comp"]].get(r["name"], False)) and r["name"] not in behind
-        ]
         if not here:
             raise FirmPowerRefusal(
                 f"period {P}: no on-site unit is credited for firm power, so the rule cannot be met"
@@ -392,6 +426,15 @@ def _wrap_with_firm_power(network, user_fn, cfg, log_queue=None):
             network.meta.pop(META_KEY, None)
         return user_fn
     settings(cfg)  # refuse a bad setting before any build
+    strategy = str(getattr(cfg, "solve_strategy", "full") or "full")
+    if strategy in (
+        "rolling",
+        "myopic",
+    ):  # also for callers that skip preflight (GK A (60) A5)
+        raise FirmPowerRefusal(
+            f"firm power is not supported with the '{strategy}' solve strategy: each LP window would get "
+            "its own peak and trip instead of one per investment period"
+        )
 
     def wrapped(n, snapshots):
         if user_fn is not None:
@@ -443,7 +486,12 @@ def add_rows(n, cfg, snapshots, log_queue=None) -> dict:
 def finish(n) -> dict | None:
     """After a solve: per period, the solved firm capacity, the BUILT fleet's actual k-largest loss, the MW
     the unbuilt candidates forced (assumed − actual, when above 0) and the margin left after the actual
-    trip. None when the rule was off."""
+    trip. None when the rule was off.
+
+    A built unit count is ``ceil(p_nom_opt / rating)``: a part-built module counts as a whole unit. With a
+    ``firm_power_unit_mw`` override on a non-modular extendable (no ``p_nom_mod`` in the LP), the solve can
+    build a fraction of a unit, so the built loss is conservative (the fraction trips as a whole unit);
+    each period's facts say so in ``built_units_basis`` (GK A (60) A8)."""
     rec = n.meta.get(META_KEY) if isinstance(n.meta, dict) else None
     if not isinstance(rec, dict):
         return None
@@ -476,6 +524,7 @@ def finish(n) -> dict | None:
         per["loss_built_mw"] = actual
         per["forced_by_unbuilt_mw"] = max(0.0, per["loss_assumed_mw"] - actual)
         per["margin_after_trip_mw"] = firm - actual - per["peak_mw"]
+        per["built_units_basis"] = BUILT_UNITS_BASIS
     return rec
 
 
@@ -527,7 +576,12 @@ def cost_split(n, cfg) -> dict:
         ext_col = f"{nom}_extendable"
         costs = fixed_cost.get(attr, {})
         for a in df.index:
-            rate = float(costs.get(str(a), {}).get("fixed_cost", 0.0) or 0.0)
+            raw_rate = costs.get(str(a), {}).get("fixed_cost", 0.0)
+            rate = 0.0 if raw_rate is None else float(raw_rate)
+            if not math.isfinite(rate):
+                raise FirmPowerRefusal(
+                    f"{comp} {a}: its fixed cost is not a finite number ({rate}), so the split cannot price it"
+                )
             ext = bool(df.at[a, ext_col]) if ext_col in df.columns else False
             size = float(df.at[a, f"{nom}_opt"]) if ext else float(df.at[a, nom])
             capex = rate * size if ext else 0.0
