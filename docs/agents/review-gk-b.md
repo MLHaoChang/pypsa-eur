@@ -189,3 +189,13 @@ The rulings recorded 2026-11-17 to 2026-11-24 (GK B 59 to GK B2 (5)) are in [`re
 - A template default carried over a stored config is announced with a note, and a stored value wins per stream. A digest that excludes a field must leave every stored digest byte-equal (K6a, #2806).
 - Party nets from a live-solve ledger may be pinned at rel=1e-12, abs=0 when CI shows last-bit drift that depends on test order. NPVs and hand oracles stay `==` (#2808).
 - Ask for a tool-error-kind fragment only for kinds `derive_tool_error_kinds` can see (`error_kind` dict literals). Kinds raised as `exc.kind` fail the manifest as stale (#2798, withdrawn ask).
+
+## Standing rulings (GK B (101), recorded 2026-12-18)
+
+- A template that adopts a saved contract the preflight flags (e.g. `ppa_export_double_count`) notes it at apply time, with the preflight's own condition, and never refuses the user's saved contract (#2809).
+- A template's drafted contract never names the grid-connection link (a site Link touching a meter link's PoC-side bus) as a leased or sold asset. Its "nothing to draft" refusal excludes it too (#2819).
+- A report chapter built from probe- or session-dependent state is display-only: outside evidence_hash and not_established, with hash equality tested across every probe state. A master-saved report of an unchanged project stays current (#2826, #2833, #2847).
+- A report source catches what the real path re-raises, including named ValueError subclasses (CoolingPlantUnreadable). A 500 from a report POST is a finding. A source read is bracketed by the network revision and context identity, and a move reads busy (#2833, #2847).
+- A polled currency check never blocks on the writer's lock (non-blocking acquire). Unreadable or held reads "could not check", never current, and every field of the run's fingerprint is compared (#2840).
+- State held only in memory says "in this server session", never "none has run" (#2840).
+- A Library save carries the illustrative marker while any field still equals its illustrative default, and never strips it. Over-labelling is acceptable; under-labelling is not (#2844).
