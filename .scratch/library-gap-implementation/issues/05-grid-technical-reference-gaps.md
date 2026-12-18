@@ -1,0 +1,108 @@
+<!-- SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur> -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
+
+# LG-05: Replace supported grid-equipment assumptions and resolve the H2 voltage-pair gap
+
+Status: ready-for-agent
+Type: research-and-implementation
+Priority: P1
+Group: R1
+Blocked by: 01
+Model tier: opus
+Size: M
+Gated: yes
+Review: GK A
+Baseline: reconciled against master `2352fe91` on 2026-12-18; first written at `aba252d2`. Ticket numbers in Blocked by name files in this folder (`01` = LG-01).
+
+## Reconciliation with master (2026-12-18)
+
+PARTLY. The H2 220/110 kV gap is closed: five cited transformers (#1173, `.scratch/campus-library-gaps/issues/01`) with the OPTCL loss split (#1500, issue 03); those losses are only partly cited. Everything else electrical is still open. In `gridspine/templates/data/campus_assets.yaml` (490 `source: assumed` fields, 190 `source: literature`), only cost, O&M and lifetime fields are cited. Every electrical field is `source: assumed`:
+
+| Class (count) | Assumed electrical fields |
+|---|---|
+| Transformers (34) | hv_kv, lv_kv, s_mva, vk_percent, vkr_percent, pfe_kw, i0_percent |
+| Cables (12) | vn_kv, cross_section_mm2, r_ohm_per_km, x_ohm_per_km, c_nf_per_km, max_i_ka |
+| Capacitor banks (9) | vn_kv, q_mvar, steps |
+| Shunt reactors (9) | vn_kv, q_mvar |
+| Switchgear (13) | vn_kv, ik_rated_ka, ip_rated_ka |
+| STATCOMs (9) | every field, cost included |
+
+Scope of this ticket: the whole field map above. Step 1 still picks the most-used compatible subset for the first PR; each later PR takes the next class, and the delivery record names the classes left. Switchgear ratings follow G05-3. Step 2 and LG-05-03 (H2 voltage pair) are done.
+
+Every native and test anchor below resolves on `2352fe91`.
+
+## GK plan conditions that apply
+
+From GK's plan OK on #713 (comment 6423480980):
+
+- **C2 Money year.** Desk research can start now. Admitting or applying a monetary value needs LG-02 merged; it is (#747), so `02` is listed under Blocked by and is satisfied. LG-05 touches STATCOM `capex_eur`. A value with no money year says why in the ticket's delivery record.
+- **C3 Pins.** Never repin a saved project, template or study except through LG-02's coordinated change (#747, done); any later repin is its own GK-reviewed ticket. Each new pack or regional version is a new immutable version; old versions keep their hashes byte for byte. LG-02-01 (a saved project pinned to an old pack keeps its values and hash) and LG-03-01 are mandatory regressions in every PR that touches a pack.
+- **C4 Sources.** Every admitted value cites an exact edition/revision, its hash, and a row or cell. #491/#524 IDs enter only as aliases in the LG-01 register; those branches are never merged. A source with no rights record or no native consumer stays research-only (LG-01-03).
+- **C5 Plan gate.** This ticket edits gridspine campus asset library and investment selection (`campus_assets.yaml`, `campus_invest.py`, `campus_milp.py`). Send the reviewer a plan with an exact file allowlist and get a GO before writing code. GK's plan OK on #713 covers only the backlog and its order.
+- **C9 Overlap.** Before starting, check `docs/agents/outsourced.md` and open PRs for the files you will touch.
+
+
+GK A's conditions on #2861 (comment 7831814272), verbatim:
+
+- **G05-1 Base and tap.** Each impedance or loss value records its MVA base, its voltage base and tap position, and its frequency. vkr and pfe/i0 are on the same rated base as vk. LG-05-01 refuses a missing base.
+- **G05-2 Cable conditions.** R states the conductor temperature and AC/DC (20 °C DC vs 90 °C AC). X and C state the laying geometry (trefoil or flat, spacing, bonding). max_i states the installation basis (depth, soil thermal resistivity, ambient, grouping). A value from a different basis is not reused silently (LG-05-02).
+- **G05-3 Switchgear.** ip/Ik follows the rated peak factor (2.5 at 50 Hz, 2.6 at 60 Hz, IEC 62271-1), and rated values come from the standard series. These are standards-cited ratings, so either admit them as such with the edition cited, or state that they are out of scope. Never leave them silently assumed.
+- **G05-4 Pins.** A replaced electrical value moves short-circuit, SCR and loading results. It ships as a new asset-library version (C3), with a byte-identity test that a saved project and the GK A2 strength and 60909 pins keep their values on the old version.
+
+## Observed gap (as of aba252d2; superseded)
+
+Superseded by the reconciliation above: master now has 34 transformers and a cited 220/110 kV option. Kept as the historical record.
+
+All 29 transformer vk values and 12 cable resistance entries are assumed; all nine STATCOM CapEx/O&M/lifetime entries are assumed. H2 MILP lacks a 220/110 kV option.
+
+## Research assignment
+
+Can exact technical records support the consumed voltage classes and bases, and is 220/110 kV in scope for this campus tool?
+
+Candidate starting points, not import approval:
+
+- Exact OEM/test/utility records for model, voltage, frequency, MVA/Mvar, impedance, losses and cable installation basis. DOE CCMS distribution efficiency data is not a blanket HV catalogue.
+- Existing .scratch/campus-library-gaps/issues/01-h2-hub-220-110kv-transformer.md is canonical for the voltage gap.
+
+Apply [the source protocol](../research-protocol.md). Deliver a field/source map, exact resource/rights evidence, bounded permitted fixture or extraction recipe, independent numerical/time/identity oracle, and a GO/NEEDS INFO/NO GO record for a specified consumer. Do not mark a candidate verified from a landing page. Desk research can prepare before dependencies; implementation completion needs all listed dependencies and any ticket-specific gates.
+
+## Native anchors and bounded scope
+
+- `.scratch/campus-library-gaps/issues/01-h2-hub-220-110kv-transformer.md`
+- `gridspine/templates/data/campus_assets.yaml`
+- `gridspine/templates/campus_assets.py`
+- `gridspine/static/campus_invest.py`
+- `gridspine/static/campus_milp.py`
+- `tests/gridspine/test_campus_assets_reference.py`
+- `tests/gridspine/test_campus_milp.py`
+
+These are inspected anchors, not permission to rewrite whole directories. Before code, record an exact file allowlist including relevant tests, permitted new reference/fixture files and one release fragment. If a new route, item kind, engine, migration or out-of-scope path is needed, return a scope amendment for review. Check the outsourced register and open PR overlaps first.
+
+## Implementation steps after admission and required plan gates
+
+1. Select the most-used compatible transformer/cable subset. Build per-field source/assumption records: nameplate MVA/voltage/frequency/base, positive/zero sequence only when known, losses/load/temp, conductor and installation/ampacity conditions.
+2. Obtain the engine scope/plan decision for H2 220/110 kV. Add cited compatible entries if supportable; otherwise make the MILP unresolved outcome as explicit as least-cost rather than guessing a unit. Keep this fix separate from broader data additions if its engine files overlap.
+3. Validate existing schema and per-unit conversion path; replace only supported fields, preserving assumption tags on unknown technical/cost fields. Leave STATCOM economics unavailable/assumed if exact public evidence is insufficient.
+
+## Planned acceptance tests — write first
+
+| ID | Trigger | Required observation |
+|---|---|---|
+| LG-05-01 | Convert an impedance from a stated rated MVA/kV base. | Independent base-conversion oracle matches; an unknown base is refused. |
+| LG-05-02 | Use 50 Hz versus 60 Hz or a cable at an incompatible installation temperature. | No silent reuse of incompatible technical ratings. |
+| LG-05-03 | Run the H2 example investment selection with no compatible voltage pair. | A reviewed explicit unresolved outcome, never a substituted voltage or fabricated transformer. |
+| LG-05-04 | A cited cost has no test evidence for losses/impedance. | Only cost provenance improves; technical assumptions stay flagged. |
+| LG-05-05 | A compatible subset is applied and a small campus case is evaluated. | Native loading/loss behavior agrees with an independent small electrical calculation; no grid-code certification claim. |
+
+Regression anchors (locate renamed/equivalent tests during the current-master audit; do not invent execution):
+
+- `tests/gridspine/test_campus_assets.py`
+- `tests/gridspine/test_campus_assets_reference.py`
+- `tests/gridspine/test_campus_invest.py`
+- `tests/gridspine/test_campus_milp.py`
+
+## Stop conditions and handoff
+
+Engine changes require plan review. No vendor product import with guessed electrical fields; owner scope determines H2 fix. Existing assumed records are not silently declared calibrated.
+
+Follow [spec.md](../spec.md) and [HANDOFF.md](../HANDOFF.md). Keep source, numerical values, semantics, applicability and approval evidence distinct. Record unresolved fields and safe fallbacks; software test success does not establish independent domain calibration. All five acceptance IDs remain planned until executed evidence is attached.

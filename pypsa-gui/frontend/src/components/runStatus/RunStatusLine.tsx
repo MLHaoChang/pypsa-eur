@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useNow } from '../../hooks/useNow'
 import { useUIStore } from '../../store/uiStore'
 import { useRunEstimate } from '../../hooks/useRunEstimate'
 import { etaText, clock, runStatusText, type RunView } from '../../utils/runStatus'
@@ -48,14 +48,3 @@ export function RunStatusLine({ run }: { run: RunView }) {
   )
 }
 
-/** Epoch seconds, ticking once a second while `active`. */
-function useNow(active: boolean): number {
-  const [now, setNow] = useState(() => Date.now() / 1000)
-  useEffect(() => {
-    if (!active) return
-    setNow(Date.now() / 1000)
-    const id = setInterval(() => setNow(Date.now() / 1000), 1000)
-    return () => clearInterval(id)
-  }, [active])
-  return now
-}

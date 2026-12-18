@@ -3,7 +3,7 @@
 
 # 72 RAM inputs: common-cause groups and maintenance windows feed fmeca and MC
 
-Status: ready-for-agent
+Status: done
 Model: claude-opus-5-5
 Model tier: opus
 Review: GK A + GK B + UX
@@ -51,3 +51,5 @@ The Expert editors that issue 18 listed beyond the RBD table, built together wit
 - PR 2c (2026-12-16): the maintenance-windows editor beside the common-cause groups at Results > Reliability > Stress & FMEA (`MaintenanceSection.tsx`). Route parity (`DC72-POINTER-1`, `ui-pointer`) declared for `GET /api/results/fmeca/maintenance` and `PUT /api/results/fmeca/maintenance`; the `maintenance_windows` not-via-chat entry points at the panel. Open skips, not built here: chat `copt_calculations` and `/fmea_modes` have no project_dir (1b gap); the in-app Adequacy tab, Failure modes table, `describe_front` and `review_eh_study` show no `maintenance_note`; the editor shows overlap per window only as a length, with no cross-element "Overlap" key (the engine refuses same-element overlap, `mw_window_overlap`); `premerge.sh` did not parse the PR body's mutants section.
 
 **2026-12-18 audit (still open).** PRs #2760, #2772, #2779, #2800, #2804, #2807 are merged and cover the groups, sidecars, bundle round-trips, 409/422/lock tests and pointer entries. Missing: the maintenance editor has no "Overlap" key and no cross-element overlap hours computed as windows change (`MaintenanceSection.tsx`); chat `copt_calculations`, `/fmea_modes`, the Adequacy tab, `describe_front` and `review_eh_study` show no `maintenance_note`. `72-handoff.md` is stale.
+
+- PR 2d (2026-12-18): the "Overlap" key in `MaintenanceSection.tsx` (`maintenanceOverlap.ts`, UX (54) wording; same-element overlap named inline with Save disabled) and `maintenance_note` on `/fmea_modes` (the API and the assistant's `get_adequacy_results('fmea_modes')`; no GUI table renders it; live rows read the file, a stored study's rows the note in its report), `describe_front` and `review_eh_study` (the record's own note), and the front view's notices (word map). A disclosure only, never in a digest, basis or fingerprint (GK A (56) G1). The chat `copt_calculations` disclosure is split to 72b: its source is digested, so it needs a channel outside `raw` (GK B (102)). Status: done on merge.

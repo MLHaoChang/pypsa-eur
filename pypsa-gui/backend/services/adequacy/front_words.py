@@ -15,6 +15,7 @@ from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
 from services.adequacy.front import _CURRENCY_SYMBOL
+from services.adequacy.ram_inputs import mw_note_field
 
 # frontModel.ts copies (pinned by tests/test_front_chat_tools.py).
 OUT_OF_DATE_TEXT = (
@@ -229,6 +230,9 @@ def describe_front(record: dict, source: str, network_revision: int) -> dict:
     }
     if record.get("status") == "running" and record.get("plan"):
         out["plan"] = record["plan"]
+    # DC chain 72 PR 2d: the note the run saw when it started (a disclosure;
+    # a record made with no windows stored has no key).
+    out.update(mw_note_field(res.get("maintenance_note")))
     return out
 
 

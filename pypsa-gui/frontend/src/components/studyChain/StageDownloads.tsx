@@ -12,7 +12,7 @@ import { useWorkbookBlocked, useWorkbookViews } from '../../layout/sidebar/Resul
 import { useQuery } from '@tanstack/react-query'
 import { CaseDownloadButton, SheetFileButton } from '../downloads/CampusCaseDownloads'
 import { campusApi, type PsseBundle } from '../../api/campusElectrical'
-import { FOLD_AFTER, powerFactoryWhen, psseWhen } from '../../pages/CampusElectricalPanel'
+import { FOLD_AFTER, caseWhen, caseWhenAria } from '../../pages/CampusElectricalPanel'
 import DownloadReport from '../../pages/hubDesign/DownloadReport'
 import type { AssumptionRow, StageRow } from '../../api/studyChain'
 
@@ -75,8 +75,8 @@ function FileGroup({ title, testId, outOfDate, children }: { title: string, test
   )
 }
 
-function CaseList({ tool, project, bundles, when, onFailure }: {
-  tool: 'psse' | 'powerfactory', project: string, bundles: PsseBundle[], when: (b: PsseBundle) => string, onFailure: (m: string) => void,
+function CaseList({ tool, project, bundles, onFailure }: {
+  tool: 'psse' | 'powerfactory', project: string, bundles: PsseBundle[], onFailure: (m: string) => void,
 }) {
   const [all, setAll] = useState(false)
   const shown = all ? bundles : bundles.slice(0, FOLD_AFTER)
@@ -84,8 +84,8 @@ function CaseList({ tool, project, bundles, when, onFailure }: {
     <>
       {shown.map(b => (
         <div key={b.name} className="flex flex-wrap items-center gap-2 text-[11px]">
-          <span className="tabular-nums">{when(b)}</span>
-          <CaseDownloadButton tool={tool} project={project} bundle={b.name} when={when(b).toLowerCase()} onFailure={onFailure} />
+          <span className="tabular-nums">{caseWhen(b)}</span>
+          <CaseDownloadButton tool={tool} project={project} bundle={b.name} when={caseWhenAria(b)} onFailure={onFailure} />
         </div>
       ))}
       {bundles.length > FOLD_AFTER && (
@@ -118,13 +118,12 @@ function DynamicsDownloads({ row, project }: { row: StageRow, project: string })
       <div className="flex w-full flex-col gap-2">
         {psseBundles.length > 0 && (
           <FileGroup title="PSS/E cases" testId="stage-dynamics-psse" outOfDate={!stageOld && p!.stale}>
-            <CaseList tool="psse" project={project} bundles={psseBundles} when={psseWhen} onFailure={setFailure} />
+            <CaseList tool="psse" project={project} bundles={psseBundles} onFailure={setFailure} />
           </FileGroup>
         )}
         {pfBundles.length > 0 && (
           <FileGroup title="PowerFactory cases" testId="stage-dynamics-powerfactory" outOfDate={!stageOld && f!.stale}>
-            <CaseList tool="powerfactory" project={project} bundles={pfBundles} onFailure={setFailure}
-              when={b => powerFactoryWhen(b as never)} />
+            <CaseList tool="powerfactory" project={project} bundles={pfBundles} onFailure={setFailure} />
           </FileGroup>
         )}
         {sheetFiles.length > 0 && (

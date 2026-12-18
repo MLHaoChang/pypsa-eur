@@ -3,11 +3,13 @@
 // the one opener, the stage sentence) from the same data (stageChain.tsx), so Expert never shows less than
 // Guided. Readiness (PR2) lists the stage's open to-do and to-check items. The slots for run and knobs and artefacts come in later PRs; the battery slot is DC 19's.
 // A project without a chain shows nothing.
-import { openStudyBasis, STAGE_INPUT_HOME } from '../../layout/flowNavigation'
+import { openStudyBasis } from '../../layout/flowNavigation'
 import { ISLAND_SOURCE_WORDS } from '../../pages/islandWords'
 import { STAGE_LINE_WORDS } from './stageCardWords'
-import StageOpeners, { StageNoResult } from './StageOpeners'
+import StageOpeners, { StageNoResult, hasSettings } from './StageOpeners'
 import { useState } from 'react'
+import { useNow } from '../../hooks/useNow'
+import { clock } from '../../utils/runStatus'
 import type { FlowItem } from '../../api/flow'
 import { StagePill, nextStage, showsAssumed, stageNote, otherOpenItems, stageOpenItems, useStageChain } from './stageChain'
 import StageDownloads from './StageDownloads'
@@ -29,6 +31,19 @@ export function groupStages(rows: StageRow[]): { id: string, title: string, rows
     id: g.id, title: g.title,
     rows: rows.filter(r => g.stages.includes(r.stage) || (i === STAGE_GROUPS.length - 1 && !listed.has(r.stage))),
   })).filter(g => g.rows.length > 0)
+}
+
+/** A running stage's one visible line, "Stage 3 of 8 · 1:24": the header's clock, no live region (a reader
+ *  would hear every tick). The header Run stays the one run entry, so there is no button here. */
+function StageRunLine({ row, position, total }: { row: StageRow, position: number, total: number }) {
+  const startedAt = row.attempt?.at ? Date.parse(row.attempt.at) / 1000 : NaN
+  const now = useNow(row.status === 'running')
+  return (
+    <p data-testid={`stage-${row.stage}-run`} className="pl-6 text-[11px] text-muted whitespace-nowrap">
+      Stage {position} of {total}
+      {Number.isFinite(startedAt) && <span className="font-mono"> · {clock(now - startedAt)}</span>}
+    </p>
+  )
 }
 
 const READINESS_CAP = 3
@@ -86,7 +101,7 @@ export default function StudyChainWorkspace() {
                       <span className="w-4 text-right text-muted">{order.indexOf(row.stage) + 1}</span>
                       <span className="font-medium">{row.label}</span>
                       <StagePill row={row} />
-                      {row.stage === next && !STAGE_INPUT_HOME[row.stage] && (
+                      {row.stage === next && row.status !== 'running' && (
                         <span data-testid={`stage-${row.stage}-next`} className="text-[11px] text-muted">Next</span>
                       )}
                       {showsAssumed(row, assumed) && (
@@ -104,8 +119,17 @@ export default function StudyChainWorkspace() {
                   {note && (
                     <p className="pl-6 text-[11px] text-muted" data-testid={`stage-${row.stage}-why`}>{note.map(l => <span key={l} className="block">{l}</span>)}</p>
                   )}
-                  <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 pl-6">
-                    <StageOpeners row={row} next={next} mode={mode} controlInScope={controlInScope} holds={holds} />
+                  {row.status === 'running' && <StageRunLine row={row} position={order.indexOf(row.stage) + 1} total={order.length} />}
+                  {hasSettings(row.stage) && (
+                    <div data-testid={`stage-${row.stage}-settings`} className="flex flex-col gap-1 pl-6">
+                      <p className="text-[11px] text-muted">Settings</p>
+                      <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5">
+                        <StageOpeners row={row} next={next} mode={mode} controlInScope={controlInScope} holds={holds} part="settings" backLabel="Study chain" />
+                      </div>
+                    </div>
+                  )}
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 pl-6 empty:hidden">
+                    <StageOpeners row={row} next={next} mode={mode} controlInScope={controlInScope} holds={holds} part="results" />
                   </div>
                   <StageReadiness testId={`stage-${row.stage}-readiness`} items={stageOpenItems(row.stage, flow)} />
                   <StageDownloads row={row} project={project} assumptionRows={assumptionRows} />

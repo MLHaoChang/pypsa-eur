@@ -4,6 +4,7 @@ import { useSolveQueue } from '../../hooks/useSolveQueue'
 import { useProjectRun } from '../../hooks/useProjectRun'
 import { isActive } from '../../api/solveQueue'
 import { runFromJob, type RunView } from '../../utils/runStatus'
+import { useBundleRunActive } from '../../api/useBundleRunActive'
 import { RunStatusLine } from './RunStatusLine'
 
 interface ListedRun { key: string; project: string; run: RunView }
@@ -23,11 +24,14 @@ export function RunsIndicator() {
   const setSlidePanel = useUIStore(s => s.setSlidePanel)
   const { data: queue } = useSolveQueue()
   const projectRun = useProjectRun()
+  // DC 37c: while the open project's three futures run, the header pill says so for the whole run
+  // (between jobs too); the bundle's own queue jobs are not counted a second time beside it.
+  const bundleRunning = useBundleRunActive(project)
   const [open, setOpen] = useState(false)
   const box = useRef<HTMLDivElement>(null)
 
   const runs: ListedRun[] = (queue?.jobs ?? [])
-    .filter(j => isActive(j) && j.project_id != null)
+    .filter(j => isActive(j) && j.project_id != null && !(bundleRunning && (j.kind as string | undefined) === 'scenario_bundle'))
     .map(j => ({ key: j.id, project: j.project_id!, run: runFromJob(j) }))
   if (projectRun && projectRun.jobId == null && project) {
     runs.push({ key: 'study', project, run: projectRun })

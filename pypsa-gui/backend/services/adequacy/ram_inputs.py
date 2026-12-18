@@ -30,6 +30,7 @@ import hashlib
 import json
 import math
 import pathlib
+import re
 from collections.abc import Callable
 from dataclasses import dataclass
 
@@ -661,6 +662,22 @@ def maintenance_note(project_dir) -> str | None:
 def mw_note_field(note: str | None) -> dict:
     """``{"maintenance_note": note}``, or ``{}`` for no note."""
     return {"maintenance_note": note} if note else {}
+
+
+_MW_NOTE_RE = re.compile(
+    r"^(\d+ maintenance windows?|maintenance windows) stored, not modelled here"
+)
+
+
+def recorded_maintenance_note(notes) -> str | None:
+    """The maintenance note a stored study report kept in its ``notes`` (the
+    sentence ``maintenance_note`` made when the study started), or None. A
+    stored study is shown with the note it ran with, never the live file's
+    (DC chain 72 PR 2d, GK B (101) item 1)."""
+    for line in notes or ():
+        if isinstance(line, str) and _MW_NOTE_RE.match(line):
+            return line
+    return None
 
 
 def apply_to_fleet(inputs, groups, diagram_names=frozenset()) -> tuple:

@@ -678,10 +678,15 @@ function TrafoVerdict({ t, bought }: { t: TransformerSizing; bought: InvestmentR
 
 /** The PSS/E hand-off of the latest run (grid-compliance 23): one case per island critical hour, each a zip
  *  of the .raw, the .dyr, the grid-forming converter parameters and the README. A case from a run older than the last edit says so. */
-/** A PSS/E case's island critical hour, in words ("Period 3, hour 7"), or its name when it has none. */
-export function psseWhen(b: { name: string, period: number | null, hour: number | null }): string {
-  return b.period != null && b.hour != null ? `Period ${b.period}, hour ${b.hour}` : b.name
+/** A hand-off case's island critical hour, in words ("Period 3 · hour 7"), or its name when it has none. One
+ *  function for the PSS/E and PowerFactory homes and the study-chain card: both tools' cases carry the same
+ *  `hour` (the snapshot's place in the period, from the same run manifest), so one word, "hour", names it. */
+export function caseWhen(b: { name: string, period: number | null, hour: number | null }): string {
+  return b.period != null && b.hour != null ? `Period ${b.period} · hour ${b.hour}` : b.name
 }
+/** The same words as a button's accessible name tail ("period 3, hour 7"). */
+export const caseWhenAria = (b: { name: string, period: number | null, hour: number | null }): string =>
+  caseWhen(b).replace(/^Period/, 'period').replace(' · ', ', ')
 
 export function CampusPsseSection({ name }: { name: string }) {
   const psse = useQuery({ queryKey: ['campus-psse', name], queryFn: () => campusApi.psse(name), retry: false })
@@ -705,10 +710,10 @@ export function CampusPsseSection({ name }: { name: string }) {
         {d.bundles.map(b => (
           <li key={b.name} data-testid={`psse-bundle-${b.name}`} className="text-[12px]">
            <div className="flex items-center gap-3">
-            <span className="whitespace-nowrap">{psseWhen(b)}</span>
+            <span className="whitespace-nowrap">{caseWhen(b)}</span>
             <span className="text-muted tabular-nums">{b.files.length} {b.files.length === 1 ? 'file' : 'files'}, {Math.max(1, Math.round(b.size / 1024))} kB</span>
             <CaseDownloadButton tool="psse" project={name} bundle={b.name} onStart={() => setFailure(null)} onFailure={setFailure}
-              when={psseWhen(b).replace(/^Period/, 'period')} />
+              when={caseWhenAria(b)} />
            </div>
            <ModelAssignment rows={b.assignment} guided={guided} />
            <EmtResults name={name} bundle={b.name} />
@@ -746,11 +751,6 @@ export function powerFactoryValueName(i: PowerFactoryNotWritten): string {
   return [i.element, PF_QUANTITY[i.attribute]].filter(Boolean).join(' ') || 'An unnamed element'
 }
 
-/** Which case a bundle is: the run's `hour` is the snapshot's place in the period (0 for the first),
- *  so its date and time are not known here. */
-export function powerFactoryWhen(b: PowerFactoryBundle): string {
-  return b.period != null && b.hour != null ? `Period ${b.period} · time step ${b.hour}` : b.name
-}
 
 /** The checks a PowerFactory case waits on, one line each; an unreadable manifest is one line too.
  *  A case with any of them, or with a value not written, never reads as complete. */
@@ -835,11 +835,11 @@ export function CampusPowerFactorySection({ name }: { name: string }) {
           <li key={b.name} data-testid={`pf-bundle-${b.name}`} className="text-[12px]">
             <div className="flex items-center gap-3">
               <span data-testid={`pf-row-${b.name}`} className="whitespace-nowrap tabular-nums">
-                {powerFactoryWhen(b)}
+                {caseWhen(b)}
                 <span className="text-muted"> · {b.files.length} {b.files.length === 1 ? 'file' : 'files'} · {Math.max(1, Math.round(b.size / 1024))} kB</span>
               </span>
               <CaseDownloadButton tool="powerfactory" project={name} bundle={b.name} onStart={() => setFailure(null)} onFailure={setFailure}
-                when={powerFactoryWhen(b).replace(/^Period/, 'period').replace(' · ', ', ')} />
+                when={caseWhenAria(b)} />
             </div>
             <PowerFactoryNotWritten b={b} />
             {powerFactoryGaps(b).map((line, i) => (

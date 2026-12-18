@@ -1034,6 +1034,16 @@ def _comparison_disclosure(scope):
     )
 
 
+def stored_disclosures(ctx, scope):
+    """Lines for what the project of ``ctx`` stores and ``scope``'s profile
+    does not model (DC chain 72b): the COPT screening's stored-input rows,
+    [] for every other profile. Kept beside the raw by the capture, never in
+    it, so no digest or run identity sees them."""
+    if scope["profile"] in copt_screen.PROFILES:
+        return copt_screen.stored_notes(ctx)
+    return []
+
+
 def disclosure(scope):
     if scope["profile"] == carrier.PROFILE:
         return carrier.DISCLOSURE

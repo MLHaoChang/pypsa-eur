@@ -192,6 +192,8 @@ def build_fmea_modes_payload(
     study_fmea_top: dict | None = None,
     study_finished_at: float | None = None,
     study_edited_since: bool | None = None,
+    study_maintenance_note: str | None = None,
+    project_dir=None,
 ) -> dict | None:
     """Return the ``/fmea_modes`` JSON body, or ``None`` for HTTP 204.
 
@@ -209,12 +211,27 @@ def build_fmea_modes_payload(
     the study's finish time travel with the rows so the worksheet can date
     them and mark them out of date.
 
+    DC chain 72 PR 2d: stored maintenance windows are disclosed with
+    ``maintenance_note`` (a note only, never an input): the live rows read the
+    project's file, the study's rows the note that study ran with
+    (``study_maintenance_note``). No windows, no key.
+
     Raises ``ValueError`` from the nested COPT walk (router maps to 422).
     """
+    from services.adequacy.ram_inputs import maintenance_note, mw_note_field
+
     study = _study_fmea_modes(study_fmea_top, study_finished_at, sweep_record,
                               study_edited_since)
     if study is not None:
-        return study
+        return {**study, **mw_note_field(study_maintenance_note)}
+    out = _live_fmea_modes(n, cfg, sweep_record, get_lock)
+    if out is None:
+        return None
+    return {**out, **mw_note_field(maintenance_note(project_dir))}
+
+
+def _live_fmea_modes(n, cfg, sweep_record, get_lock) -> dict | None:
+    """The live COPT + sweep body of ``build_fmea_modes_payload``."""
     per_mode: list = []
     copt = build_copt_payload(n, cfg, get_lock=get_lock)
     if isinstance(copt, dict):
@@ -351,6 +368,10 @@ def study_fmea_args(state: dict) -> dict:
     section = report.sections.get("fmea_top") if report is not None else None
     if section is None or not isinstance(section.payload, dict):
         return {}
+    from services.adequacy.ram_inputs import recorded_maintenance_note
+
     return {"study_fmea_top": section.payload,
             "study_finished_at": record.get("finished_at"),
-            "study_edited_since": edited_since(record)}
+            "study_edited_since": edited_since(record),
+            "study_maintenance_note": recorded_maintenance_note(
+                getattr(report, "notes", None))}
