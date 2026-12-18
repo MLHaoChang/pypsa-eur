@@ -7,7 +7,7 @@ import type { CommercialConfig, LibraryItemRef, UpdateEntry } from '../../../api
 import { CONNECTION_LABELS, CONTRACT_FIELDS, contractType } from './contractModel'
 import { FIELD_WORDS } from './tariffModel'
 
-export interface UpdateRow { key: string; label: string; old: string; new: string; kept: boolean }
+export interface UpdateRow { key: string; label: string; old: string; new: string; kept: boolean; stays: string }
 
 /** Equal as stored: a missing key and a null are the same, key order does not matter. */
 export function sameValue(a: unknown, b: unknown): boolean {
@@ -31,16 +31,19 @@ export function showValue(v: unknown): string {
       ? (v.length ? v.join(', ') : '(none)')
       : `${v.length} ${v.length === 1 ? 'entry' : 'entries'}`
   }
-  if (typeof v === 'object') { const s = JSON.stringify(v); return s.length > 60 ? `${s.slice(0, 57)}…` : s }
+  if (typeof v === 'object') return '(changed)'
   return String(v)
 }
 
+/** A field the editor has no word for is named generically, never by its stored key. */
+export const OTHER_FIELD = 'another setting'
+
 /** The editor's own word for a field (one word map: the 7b field list, 7a's connection labels, the tariff builder's). */
 export function labelFor(entry: UpdateEntry, current: Record<string, unknown>, key: string): string {
-  if (entry.slot === 'connection') return (CONNECTION_LABELS as Record<string, string>)[key] ?? key
-  if (entry.slot === 'tariff') return (FIELD_WORDS as Record<string, { text: string }>)[key]?.text ?? key
-  const type = contractType(current as never)
-  return (type ? CONTRACT_FIELDS[type].find(f => f.key === key)?.label : undefined) ?? key
+  const word = entry.slot === 'connection' ? (CONNECTION_LABELS as Record<string, string>)[key]
+    : entry.slot === 'tariff' ? (FIELD_WORDS as Record<string, { text: string }>)[key]?.text
+      : (() => { const t = contractType(current as never); return t ? CONTRACT_FIELDS[t].find(f => f.key === key)?.label : undefined })()
+  return word ?? OTHER_FIELD
 }
 
 /** The list shown before the click. A field the user changed (its value is not the pinned
@@ -49,7 +52,7 @@ export function updateRows(entry: UpdateEntry, current: Record<string, unknown>)
   return entry.changes.map(c => ({
     key: c.key, label: labelFor(entry, current, c.key),
     old: showValue(c.old), new: showValue(c.new),
-    kept: !sameValue(current[c.key], c.old),
+    kept: !sameValue(current[c.key], c.old), stays: showValue(current[c.key]),
   }))
 }
 

@@ -26,13 +26,14 @@ export default function LibraryUpdateNotice({ entry, current, blocked, onUpdate 
       <details open>
         <summary className="cursor-pointer">
           <span className={WARN_CHIP} data-testid="library-update-chip">Update available</span>{' '}
-          <span className="text-muted">The Library has version {entry.latest.version} of “{entry.pinned.id}”;
-            this project keeps version {entry.pinned.version}.</span></summary>
+          <span className="text-muted">The Library has version {entry.latest.version} of “{entry.pinned.id}”.{' '}
+            This project keeps version {entry.pinned.version}.</span></summary>
         <ul className="pl-3 list-disc" data-testid="library-update-changes">
           {rows.map(r => (
             <li key={r.key} data-kept={r.kept || undefined}>
-              {r.label}: {r.old} → {r.new}
-              {r.kept && <span className="text-muted"> (kept: you changed this)</span>}
+              {r.kept
+                ? <>{r.label}: stays {r.stays} <span className="text-muted">(kept: you changed this) · Library {r.old} → {r.new}</span></>
+                : <>{r.label}: {r.old} → {r.new}</>}
             </li>))}
         </ul>
         <p className="text-muted" data-testid="library-update-key">

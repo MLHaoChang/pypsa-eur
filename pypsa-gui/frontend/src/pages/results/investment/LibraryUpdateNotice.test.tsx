@@ -22,7 +22,8 @@ describe('LibraryUpdateNotice', () => {
     expect(screen.getByTestId('library-update-key').textContent).toMatch(/newer version/)
     const items = screen.getAllByRole('listitem').map(li => li.textContent)
     expect(items[0]).toMatch(/: 60 → 65$/)
-    expect(items[1]).toMatch(/: 15 → 20 \(kept: you changed this\)$/)
+    expect(items[1]).toMatch(/: stays 12 \(kept: you changed this\) · Library 15 → 20$/)
+    expect(screen.getByTestId('library-update-chip').parentElement?.textContent).toMatch(/“my-ppa”\. This project keeps version 1\./)
     expect(screen.getByRole('button', { name: 'Update to version 2' })).toBeTruthy()
   })
   it('the click calls the update once and shows a refusal in words', async () => {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { CommercialConfig, LibraryItemRef, UpdateEntry } from '../../../api/types'
-import { buildUpdate, mergedItem, showValue, updateRows, wouldChange } from './libraryUpdates'
+import { buildUpdate, mergedItem, OTHER_FIELD, showValue, updateRows, wouldChange } from './libraryUpdates'
 
 const ref = (kind: LibraryItemRef['kind'], version: number): LibraryItemRef =>
   ({ kind, id: 'x', version, hash: String(version).repeat(64) })
@@ -14,7 +14,7 @@ describe('rows', () => {
   it('words a contract field as the editor does and marks an edited one kept', () => {
     const e = entry('contract', [ch('price', 60, 65), ch('tenor_years', 15, 20)], 'ppa_lib1')
     const rows = updateRows(e, { type: 'ppa', kind: 'pay_as_produced', price: 60, tenor_years: 12 })
-    expect(rows.map(r => [r.key, r.old, r.new, r.kept])).toEqual([['price', '60', '65', false], ['tenor_years', '15', '20', true]])
+    expect(rows.map(r => [r.key, r.old, r.new, r.kept, r.stays])).toEqual([['price', '60', '65', false, '60'], ['tenor_years', '15', '20', true, '12']])
     expect(rows[0].label).not.toBe('price')
     expect(wouldChange(rows)).toBe(true)
   })
@@ -30,6 +30,18 @@ describe('rows', () => {
     expect(showValue(['a', 'b'])).toBe('a, b')
     expect(showValue([{ a: 1 }, { a: 2 }])).toBe('2 entries')
     expect(showValue(null)).toBe('(not set)')
+    expect(showValue({ a: 1, secret: 'x' })).toBe('(changed)')
+  })
+})
+
+describe('labels', () => {
+  it('names a field with no editor word generically, never by its stored key', () => {
+    const e = entry('contract', [ch('internal_flag', 1, 2)], 'c')
+    const rows = updateRows(e, { type: 'ppa', kind: 'pay_as_produced', internal_flag: 1 })
+    expect(rows[0].label).toBe(OTHER_FIELD)
+    expect(rows[0].label).not.toContain('internal_flag')
+    expect(updateRows(entry('connection', [ch('zz', 1, 2)]), {})[0].label).toBe(OTHER_FIELD)
+    expect(updateRows(entry('tariff', [ch('zz', 1, 2)]), {})[0].label).toBe(OTHER_FIELD)
   })
 })
 
