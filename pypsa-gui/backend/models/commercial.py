@@ -193,6 +193,15 @@ class ValueFlowConfig(BaseModel):
 # ------------------------------------------------------------------ series refs
 
 
+class SeriesSemanticsRef(BaseModel):
+    """A pinned semantic manifest version of a series (LG-03): `hash` is the
+    sha256 of the manifest's canonical JSON."""
+
+    model_config = {"extra": "forbid"}
+    version: int = Field(ge=1)
+    hash: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+
 class PriceSeriesRef(BaseModel):
     """Reference into the Library series store (spec decision 17)."""
 
@@ -202,6 +211,17 @@ class PriceSeriesRef(BaseModel):
     source: str
     vintage_year: int | None = None
     provider: str | None = None
+    # LG-03: the semantic manifest bound to exactly this numeric ref
+    # (`services/library/series_semantics`). Left out of every dump while None,
+    # so a legacy ref, config, sidecar and fingerprint keeps its bytes.
+    semantics: SeriesSemanticsRef | None = None
+
+    @model_serializer(mode="wrap")
+    def _omit_unbound_semantics(self, handler):
+        out = handler(self)
+        if isinstance(out, dict) and self.semantics is None:
+            out.pop("semantics", None)
+        return out
 
 
 TimeSeriesRef = PriceSeriesRef  # one ref type; the kind lives in the Library item

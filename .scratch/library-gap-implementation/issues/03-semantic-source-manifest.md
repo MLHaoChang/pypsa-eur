@@ -3,7 +3,7 @@
 
 # LG-03: Bind interpretation-critical source semantics without rewriting numerical pins
 
-Status: ready-for-agent
+Status: in-review (PR1 open; PR2 to be decided at hand-off)
 Type: research-and-implementation
 Priority: P1
 Group: R0
