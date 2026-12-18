@@ -359,3 +359,34 @@ def test_route_native_flag_defaults_off_and_adds_no_key():
 
     assert R.DayAheadIn(zone="DE-LU", year=2024).native is False
     assert set(R.DayAheadOut.model_fields) == {"ref", "zone", "year", "fetched", "source"}
+
+
+# ── H7: guards the mutant run found unpinned ───────────────────────────────
+
+
+def test_acknowledgement_and_empty_documents_are_no_data():
+    ack = (
+        f'<?xml version="1.0" encoding="utf-8"?><Acknowledgement_MarketDocument xmlns="{NS}">'
+        "<mRID>x</mRID></Acknowledgement_MarketDocument>"
+    ).encode()
+    assert refused(ack).kind == "no_data"
+    assert refused(doc()).kind == "no_data"  # a price list with no series
+
+
+def test_only_the_requested_year_is_kept():
+    s = utc(2023, 12, 31, 23)  # first hour belongs to 2023
+    got = native(doc(period(s, s + timedelta(hours=2), "PT15M", [(p, p) for p in range(1, 9)])))
+    assert got.series.index[0].to_pydatetime() == utc(2024, 1, 1)
+    assert list(got.series.values) == [5.0, 6.0, 7.0, 8.0]
+
+
+def test_a_complete_year_is_cached_and_no_token_is_refused(db, seeded_identity, tmp_path):
+    org = seeded_identity["org_id"]
+    with pytest.raises(M.MarketPriceError) as e:
+        M.land_native(db, org, "DE-LU", 2024, now=NOW, root=tmp_path)
+    assert e.value.kind == "no_token"
+    rep = Replay(full_year_doc(sine))
+    app_secrets.set_secret(M.TOKEN_NAME, TOKEN)
+    for _ in range(2):
+        M.land_native(db, org, "DE-LU", 2024, transport=rep.transport, now=NOW, root=tmp_path)
+    assert rep.calls == 1
