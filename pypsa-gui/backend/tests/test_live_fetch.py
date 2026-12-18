@@ -1,0 +1,661 @@
+"""SCU 05 L4 fetch core: the security plan §11 matrix against a local TLS fixture server.
+
+One test (or one parametrize id) per §11 row, each asserting its audit row and,
+where the row says "before connecting", that nothing was resolved or dialled.
+T-PARSE-* are PR4's (#2886); T-INJ-*, T-AUD-03 and the Guided text of T-OFF-01
+are PR4c's; T-BUD-* are PR4b2's (GK B (104) B0).
+"""
+
+from __future__ import annotations
+
+import gzip
+import logging
+import time
+
+import idna
+import pytest
+
+from services.library import live_fetch as lf
+from services.library import live_fetch_ledger as ledger
+from services.library import live_fetch_policy as policy
+from services.library.live_fetch_policy import Refused
+from tests._live_fetch_fixture import (  # noqa: F401 - fixtures
+    PDF, PROXY, PUBLIC_V4, PUBLIC_V6, fetcher, live, net, page_target, pki, redirect, response, rows, server,
+)
+
+REG, TSO = "tariffs.fixture.test", "data.tso.fixture.test"
+PAGE = ("fixture-regulator", "grid-tariff", {"year": 2026, "grid": "lv"})
+
+
+def _page(server, reply=None):
+    server.route(REG, page_target(), reply if reply is not None else response())
+
+
+def _refused(call, reason, key=None):
+    with pytest.raises(Refused) as info:
+        call()
+    assert info.value.reason == reason, info.value
+    if key is not None:
+        assert info.value.key == key
+    return info.value
+
+
+# --- §2 switches (T-OFF, B1, B4, B6) ------------------------------------------------
+
+
+@pytest.mark.parametrize("value", [None, "true", "0"], ids=["T-OFF-01-unset", "T-OFF-01-true", "T-OFF-01-zero"])
+def test_off_01_deployment_opt_in(live, net, server, value):
+    env = {k: v for k, v in live["env"].items() if k != policy.OPT_IN_ENV}
+    if value is not None:
+        env[policy.OPT_IN_ENV] = value
+    _refused(lambda: fetcher(live, net, env=env).fetch_page(*PAGE), policy.DISABLED, policy.KEY_OPT_IN)
+    assert net.resolved == [] and net.dialled == []
+    assert rows(live, switch_key=policy.KEY_OPT_IN, decision="refused")
+
+
+def test_off_02_org_setting_default(live, net, server):
+    ledger.set_org_enabled(live["org"], False, live["sessions"])
+    _refused(lambda: fetcher(live, net).fetch_page(*PAGE), policy.DISABLED, policy.KEY_ORG)
+    assert net.resolved == [] and net.dialled == []
+    assert rows(live, switch_key=policy.KEY_ORG, detail="off at K1")
+
+
+def test_off_05_deployment_kill_switch_at_runtime_k1(live, net, server):
+    ledger.set_suspended(True, None, live["sessions"])
+    _refused(lambda: fetcher(live, net).fetch_page(*PAGE), policy.DISABLED, policy.KEY_SUSPENDED)
+    assert net.resolved == [] and net.dialled == []
+    assert rows(live, switch_key=policy.KEY_SUSPENDED, detail="off at K1")
+
+
+@pytest.mark.parametrize("facts,key", [
+    (policy.ProcessFacts("linux", 0, 0), policy.KEY_ROOT),
+    (policy.ProcessFacts("linux", 1000, 1 << policy.CAP_SYS_RESOURCE), policy.KEY_CAPABILITY),
+    (policy.ProcessFacts("linux", 1000, 1 << policy.CAP_SYS_ADMIN), policy.KEY_CAPABILITY),
+    (policy.ProcessFacts("linux", 1000, None), policy.KEY_CAPABILITY),
+    (policy.ProcessFacts("win32", None, None), policy.KEY_PLATFORM),
+], ids=["B1-root", "B1-cap-sys-resource", "B1-cap-sys-admin", "B1-status-unreadable", "B1-platform"])
+def test_b1_k1_refuses_a_process_rlimits_do_not_bind(live, net, server, facts, key):
+    _refused(lambda: fetcher(live, net, facts=facts).fetch_page(*PAGE), policy.DISABLED, key)
+    assert net.resolved == [] and rows(live, switch_key=key)
+
+
+def test_b1_k1_allows_an_unprivileged_process(live, net, server):
+    _page(server)
+    facts = policy.ProcessFacts("linux", 1000, (1 << 20) | (1 << 25))  # other capabilities only
+    assert fetcher(live, net, facts=facts).fetch_page(*PAGE).body == PDF
+
+
+@pytest.mark.parametrize("env_change", [
+    {ledger.AUDIT_KEY_ENV: ""}, {ledger.AUDIT_KEY_ENV: "s" * 40}, {ledger.AUDIT_KEY_ENV: "short"},
+], ids=["B4-missing", "B4-equals-secret-key", "B4-too-short"])
+def test_b4_k1_refuses_without_an_audit_key(live, net, server, env_change):
+    env = {**live["env"], **env_change}
+    _refused(lambda: fetcher(live, net, env=env).fetch_page(*PAGE), policy.DISABLED, policy.KEY_AUDIT_KEY)
+    found = rows(live, switch_key=policy.KEY_AUDIT_KEY)
+    assert found and found[0].url is None and net.resolved == []
+
+
+def test_off_07_k2_switch_off_between_validation_and_resolve(live, net, server, monkeypatch):
+    original = policy.validate_url
+
+    def validate_then_flip(*a):
+        valid = original(*a)
+        ledger.set_org_enabled(live["org"], False, live["sessions"])
+        return valid
+
+    monkeypatch.setattr(policy, "validate_url", validate_then_flip)
+    _refused(lambda: fetcher(live, net).fetch_page(*PAGE), policy.DISABLED, policy.KEY_ORG)
+    assert net.resolved == [] and rows(live, detail="off at K2", switch_key=policy.KEY_ORG)
+
+
+def test_off_08_k3_switch_off_between_resolve_and_connect(live, net, server):
+    resolve = net.resolver
+
+    def resolve_then_flip(host):
+        ledger.set_suspended(True, None, live["sessions"])
+        return resolve(host)
+
+    net.resolver = resolve_then_flip
+    _refused(lambda: fetcher(live, net).fetch_page(*PAGE), policy.DISABLED, policy.KEY_SUSPENDED)
+    assert net.dialled == [] and rows(live, detail="off at K3")
+
+
+def test_off_09_k5_switch_off_between_redirect_hops(live, net, server, monkeypatch):
+    _page(server, redirect(f"https://{TSO}/files/b.pdf"))
+    original, calls = policy.validate_url, []
+
+    def flip_on_second(*a):
+        calls.append(a[0])
+        if len(calls) == 2:
+            ledger.set_org_enabled(live["org"], False, live["sessions"])
+        return original(*a)
+
+    monkeypatch.setattr(policy, "validate_url", flip_on_second)
+    _refused(lambda: fetcher(live, net).fetch_page(*PAGE), policy.DISABLED, policy.KEY_ORG)
+    assert net.resolved == [REG] and len(server.requests) == 1
+    assert rows(live, detail="off at K5", hop=1)
+
+
+def test_off_03_k6_org_switch_off_between_page_and_attachment(live, net, server):
+    _page(server)
+    f = fetcher(live, net)
+    f.fetch_page(*PAGE)
+    ledger.set_org_enabled(live["org"], False, live["sessions"])
+    _refused(lambda: f.fetch_attachment(f"https://{TSO}/files/a.pdf"), policy.DISABLED, policy.KEY_ORG)
+    assert net.resolved == [REG] and rows(live, detail="off at K6")
+
+
+def _two_chunks(live, flip):
+    def reply(tls):
+        body = PDF + b"y" * 4000
+        head = response(body).split(b"\r\n\r\n")[0] + b"\r\n\r\n"
+        tls.sendall(head + body[:100])
+        time.sleep(0.3)
+        flip()
+        time.sleep(0.1)
+        tls.sendall(body[100:])
+    return reply
+
+
+@pytest.mark.parametrize("which", ["org", "deployment"], ids=["T-OFF-04", "T-OFF-06"])
+def test_off_04_06_k4_switch_off_mid_stream_read_fresh(live, net, server, which):
+    s = live["sessions"]
+    flip = (lambda: ledger.set_org_enabled(live["org"], False, s)) if which == "org" else (
+        lambda: ledger.set_suspended(True, None, s))
+    _page(server, _two_chunks(live, flip))
+    key = policy.KEY_ORG if which == "org" else policy.KEY_SUSPENDED
+    _refused(lambda: fetcher(live, net).fetch_page(*PAGE), policy.DISABLED, key)
+    aborted = rows(live, decision="aborted", switch_key=key)
+    assert aborted and aborted[0].body_sha256 is None
+    assert rows(live, decision="attempt", attempt_id=aborted[0].attempt_id)
+
+
+def test_local_mode_keys_on_the_explicit_flag_only(live, net, server):
+    _page(server)
+    ledger.set_org_enabled(live["org"], False, live["sessions"])
+    env = {**live["env"], policy.LOCAL_MODE_ENV: "1"}
+    assert fetcher(live, net, env=env).fetch_page(*PAGE).body == PDF
+    _refused(lambda: fetcher(live, net).fetch_page(*PAGE), policy.DISABLED, policy.KEY_ORG)
+
+
+# --- §3 URLs (T-URL) ----------------------------------------------------------------
+
+_LOOKALIKE = "https://d\u0430ta.tso.fixture.test/files/a.pdf"  # Cyrillic a
+URL_CASES = [
+    ("T-URL-01", "https://evil.test/files/a.pdf", policy.HOST_NOT_ALLOWED),
+    ("T-URL-02", f"http://{TSO}/files/a.pdf", policy.URL_REFUSED),
+    ("T-URL-03", "https://127.0.0.1/files/a.pdf", policy.URL_REFUSED),
+    ("T-URL-04", "https://[::1]/files/a.pdf", policy.URL_REFUSED),
+    ("T-URL-05", "https://2130706433/files/a.pdf", policy.URL_REFUSED),
+    ("T-URL-06", "https://0177.0.0.1/files/a.pdf", policy.URL_REFUSED),
+    ("T-URL-07-hex", "https://0x7f.0.0.1/files/a.pdf", policy.URL_REFUSED),
+    ("T-URL-07-short", "https://127.1/files/a.pdf", policy.URL_REFUSED),
+    ("T-URL-08", f"https://{TSO}:8443/files/a.pdf", policy.URL_REFUSED),
+    ("T-URL-09", f"https://user:pw@{TSO}/files/a.pdf", policy.URL_REFUSED),
+    ("T-URL-10-unicode", _LOOKALIKE, policy.URL_REFUSED),
+    ("T-URL-10-punycode", "https://" + idna.encode("d\u0430ta", uts46=True).decode() + ".tso.fixture.test/files/a",
+     policy.HOST_NOT_ALLOWED),
+    ("T-URL-11", f"https://www.{TSO}/files/a.pdf", policy.HOST_NOT_ALLOWED),
+    ("T-URL-12", f"https://{TSO}/admin/a.pdf", policy.URL_REFUSED),
+    ("T-URL-12-dots", f"https://{TSO}/files/../admin/a.pdf", policy.URL_REFUSED),
+    ("T-URL-14", f"https://{TSO}/files%2f..%2fadmin", policy.URL_REFUSED),
+    ("T-URL-15-encoded", f"https://{TSO}/files/a%5Cb.pdf", policy.URL_REFUSED),
+    ("T-URL-15-backslash", f"https://{TSO}/files\\..\\admin", policy.URL_REFUSED),
+    ("T-URL-16", f"https://{TSO}/files/%2e%2e/admin", policy.URL_REFUSED),
+    ("T-URL-17", f"https://{TSO}/files/%252f", policy.URL_REFUSED),
+    ("T-URL-length", f"https://{TSO}/files/" + "a" * 2048, policy.URL_REFUSED),
+    ("T-URL-crlf", f"https://{TSO}/files/a.pdf\r\nX: y", policy.URL_REFUSED),
+    ("T-URL-port-empty", f"https://{TSO}:/files/a.pdf", policy.URL_REFUSED),
+]
+
+
+@pytest.mark.parametrize("url,reason", [c[1:] for c in URL_CASES], ids=[c[0] for c in URL_CASES])
+def test_url_refused_before_resolving(live, net, server, url, reason):
+    _page(server)
+    f = fetcher(live, net)
+    f.fetch_page(*PAGE)
+    _refused(lambda: f.fetch_attachment(url), reason)
+    assert net.resolved == [REG] and len(net.dialled) == 1
+    row = rows(live, reason=reason, hop=0, decision="refused")
+    assert row and "pw" not in (row[0].url or "")
+
+
+def test_url_13_trailing_dot_and_upper_case_accepted(live, net, server):
+    _page(server)
+    server.route(TSO, "/files/a.pdf", response())
+    f = fetcher(live, net)
+    f.fetch_page(*PAGE)
+    doc = f.fetch_attachment("https://DATA.TSO.Fixture.Test./files/a.pdf")
+    assert doc.body == PDF and doc.url == f"https://{TSO}/files/a.pdf"
+    assert server.requests[-1][0] == TSO and rows(live, host=TSO, decision="allowed")
+
+
+@pytest.mark.parametrize("params", [
+    {"year": "2026", "grid": "lv"}, {"year": True, "grid": "lv"}, {"year": 1999, "grid": "lv"},
+    {"year": 2026, "grid": "../lv"}, {"year": 2026, "grid": "lv", "from": "2026-13-01"},
+    {"year": 2026, "grid": "lv", "q": "x" * 65}, {"year": 2026}, {"year": 2026, "grid": "lv", "extra": 1},
+], ids=["T-URL-18-text-in-int", "T-URL-18-bool", "T-URL-18-range", "T-URL-18-path-in-enum", "T-URL-18-date",
+        "T-URL-18-text-long", "T-URL-18-missing", "T-URL-18-unknown"])
+def test_url_18_param_failing_its_type_never_sent(live, net, server, params):
+    _refused(lambda: fetcher(live, net).fetch_page("fixture-regulator", "grid-tariff", params), policy.URL_REFUSED)
+    assert net.resolved == [] and rows(live, reason=policy.URL_REFUSED, template_id="grid-tariff")
+
+
+def test_url_18_unknown_host_or_template(live, net, server):
+    _refused(lambda: fetcher(live, net).fetch_page("nope", "grid-tariff", {}), policy.HOST_NOT_ALLOWED)
+    _refused(lambda: fetcher(live, net).fetch_page("fixture-regulator", "nope", {}), policy.URL_REFUSED)
+    assert net.resolved == []
+
+
+def test_url_19_reserved_characters_escaped_in_their_slot(live, net, server):
+    target = page_target() + "?q=a%2Fb%3Fc%23d%26e%3Df&from=2026-01-01"
+    server.route(REG, target, response())
+    params = {"year": 2026, "grid": "lv", "q": "a/b?c#d&e=f", "from": "2026-01-01"}
+    fetcher(live, net).fetch_page("fixture-regulator", "grid-tariff", params)
+    assert server.requests[-1][1] == target
+
+
+def test_country_template_and_unenabled_host(live, net, server):
+    server.route(REG, "/docs/DE/index.html", response(b"<html></html>", "text/html"))
+    assert fetcher(live, net).fetch_page("fixture-regulator", "country-page", {"country": "DE"}).body
+    _refused(lambda: fetcher(live, net).fetch_page("fixture-regulator", "country-page", {"country": "de"}),
+             policy.URL_REFUSED)
+    ledger.save_org_hosts(live["ctx"], ["fixture-tso"], live["allow"], b"k" * 40, live["sessions"])
+    _refused(lambda: fetcher(live, net).fetch_page(*PAGE), policy.HOST_NOT_ALLOWED)
+
+
+# --- §4 DNS (T-DNS, B7) -------------------------------------------------------------
+
+DNS_CASES = [
+    ("T-DNS-01", [PUBLIC_V4, "10.0.0.1", PUBLIC_V6]),
+    ("T-DNS-03-v4", ["169.254.169.254"]), ("T-DNS-03-v6", ["fd00:ec2::254"]),
+    ("T-DNS-03-alibaba", ["100.100.100.200"]),
+    ("T-DNS-04-v4", ["127.0.0.1"]), ("T-DNS-04-v6", [PUBLIC_V4, "::1"]),
+    ("T-DNS-05", ["100.64.1.1"]), ("T-DNS-06", ["::ffff:127.0.0.1"]), ("T-DNS-07", ["2002:7f00:1::"]),
+    ("T-DNS-08", ["2001:0:4136:e378:8000:63bf:3fff:fdd2"]), ("T-DNS-09", ["64:ff9b::a9fe:a9fe"]),
+    ("T-DNS-nat64-local", ["64:ff9b:1::1"]), ("T-DNS-compat", ["::7f00:1"]), ("T-DNS-multicast", ["224.0.0.1"]),
+    ("T-DNS-doc", ["192.0.2.1"]), ("T-DNS-unspecified", ["0.0.0.0"]), ("T-DNS-scoped", ["fe80::1%eth0"]),
+    ("T-DNS-empty", []),
+]
+
+
+@pytest.mark.parametrize("answer", [c[1] for c in DNS_CASES], ids=[c[0] for c in DNS_CASES])
+def test_dns_refuses_any_non_global_answer_without_a_socket(live, net, server, answer):
+    net.answers[REG] = answer
+    _refused(lambda: fetcher(live, net).fetch_page(*PAGE), policy.ADDRESS_REFUSED)
+    assert net.dialled == [] and rows(live, reason=policy.ADDRESS_REFUSED, decision="refused")
+
+
+def test_dns_02_rebinding_socket_goes_to_the_pinned_ip(live, net, server):
+    _page(server)
+    net.answers[REG] = [[PUBLIC_V4], ["127.0.0.1"]]
+    doc = fetcher(live, net).fetch_page(*PAGE)
+    assert net.resolved == [REG] and [d[:2] for d in net.dialled] == [(PUBLIC_V4, 443)]
+    assert rows(live, decision="allowed", attempt_id=doc.attempt_id)[0].pinned_ip == PUBLIC_V4
+
+
+def test_b7_redirect_to_a_host_resolving_private_refused_at_that_hop(live, net, server):
+    _page(server, redirect(f"https://{TSO}/files/a.pdf"))
+    net.answers[TSO] = ["10.1.2.3"]
+    _refused(lambda: fetcher(live, net).fetch_page(*PAGE), policy.ADDRESS_REFUSED)
+    assert net.resolved == [REG, TSO] and len(net.dialled) == 1 and rows(live, hop=1, decision="refused")
+
+
+# --- §5 redirects (T-RED) -----------------------------------------------------------
+
+
+def test_red_01_off_list_at_hop_1(live, net, server):
+    _page(server, redirect("https://evil.test/files/a.pdf"))
+    _refused(lambda: fetcher(live, net).fetch_page(*PAGE), lf.REDIRECT)
+    assert len(server.requests) == 1 and net.resolved == [REG] and rows(live, hop=1, reason=lf.REDIRECT)
+
+
+def test_red_02_off_list_at_hop_2_hop_1_audited(live, net, server):
+    _page(server, redirect(f"https://{TSO}/files/b.pdf"))
+    server.route(TSO, "/files/b.pdf", redirect("https://evil.test/x"))
+    _refused(lambda: fetcher(live, net).fetch_page(*PAGE), lf.REDIRECT)
+    assert len(server.requests) == 2 and rows(live, hop=1, decision="allowed", detail="redirect")
+    assert rows(live, hop=2, reason=lf.REDIRECT)
+
+
+def test_red_03_off_list_at_hop_3(live, net, server):
+    _page(server, redirect("/tariffs/b"))
+    server.route(REG, "/tariffs/b", redirect(f"https://{TSO}/files/c"))
+    server.route(TSO, "/files/c", redirect(f"https://{TSO}:8443/files/d"))
+    _refused(lambda: fetcher(live, net).fetch_page(*PAGE), lf.REDIRECT)
+    assert len(server.requests) == 3 and rows(live, hop=3, reason=lf.REDIRECT)
+
+
+def test_red_04_redirect_to_http(live, net, server):
+    _page(server, redirect(f"http://{REG}/tariffs/b", "301 Moved Permanently"))
+    _refused(lambda: fetcher(live, net).fetch_page(*PAGE), lf.REDIRECT)
+    assert len(server.requests) == 1
+
+
+def test_red_05_fourth_hop_refused_and_three_followed(live, net, server):
+    _page(server, redirect("/tariffs/1", "307 Temporary Redirect"))
+    for i in (1, 2):
+        server.route(REG, f"/tariffs/{i}", redirect(f"/tariffs/{i + 1}", "308 Permanent Redirect"))
+    server.route(REG, "/tariffs/3", redirect("/tariffs/4", "303 See Other"))
+    _refused(lambda: fetcher(live, net).fetch_page(*PAGE), lf.REDIRECT)
+    assert len(server.requests) == 4 and rows(live, hop=4, reason=lf.REDIRECT)
+    server.route(REG, "/tariffs/3", response())
+    assert fetcher(live, net).fetch_page(*PAGE).hops == 3
+
+
+def test_red_06_redirect_loop(live, net, server):
+    _page(server, redirect("/tariffs/b"))
+    server.route(REG, "/tariffs/b", redirect(page_target()))
+    exc = _refused(lambda: fetcher(live, net).fetch_page(*PAGE), lf.REDIRECT)
+    assert "loop" in exc.detail and len(server.requests) == 2
+
+
+def test_red_other_status_is_not_followed(live, net, server):
+    _page(server, response(b"", None, "300 Multiple Choices", ("Location: /tariffs/b",)))
+    _refused(lambda: fetcher(live, net).fetch_page(*PAGE), lf.UPSTREAM)
+
+
+# --- §7 TLS and proxy (T-TLS, T-PROXY) -----------------------------------------------
+
+
+@pytest.mark.parametrize("cert", ["self", "wrong"], ids=["T-TLS-01", "T-TLS-02"])
+def test_tls_refused(live, net, server, cert):
+    _page(server)
+    server.cert = cert
+    _refused(lambda: fetcher(live, net).fetch_page(*PAGE), lf.TLS_FAILED)
+    assert rows(live, reason=lf.TLS_FAILED) and server.requests == []
+
+
+def test_tls_without_the_ca_file_refused(live, net, server):
+    _page(server)
+    env = {k: v for k, v in live["env"].items() if k != lf.CA_FILE_ENV}
+    _refused(lambda: fetcher(live, net, env=env).fetch_page(*PAGE), lf.TLS_FAILED)
+
+
+def test_proxy_01_ambient_proxy_ignored(live, net, server, monkeypatch):
+    _page(server)
+    ambient = {"HTTPS_PROXY": "http://proxy.internal:3128", "HTTP_PROXY": "http://proxy.internal:3128",
+               "NO_PROXY": "*", "SSL_CERT_FILE": "/nonexistent"}
+    for k, v in ambient.items():
+        monkeypatch.setenv(k, v)
+    fetcher(live, net, env={**live["env"], **ambient}).fetch_page(*PAGE)
+    assert [d[:2] for d in net.dialled] == [(PUBLIC_V4, 443)] and server.connects == []
+
+
+def test_proxy_mode_tunnels_connect_host(live, net, server):
+    _page(server)
+    env = {**live["env"], lf.PROXY_ENV: "http://proxy.internal:3128"}
+    doc = fetcher(live, net, env=env).fetch_page(*PAGE)
+    assert server.connects == [f"CONNECT {REG}:443 HTTP/1.1".encode()] and net.dialled[0][:2] == PROXY
+    row = rows(live, attempt_id=doc.attempt_id, decision="allowed")[0]
+    assert (row.egress_mode, row.pinned_ip, row.proxy) == ("proxy", None, "http://proxy.internal:3128")
+
+
+@pytest.mark.parametrize("proxy", ["http://down.internal:3128", "https://proxy.internal:3128",
+                                   "http://u:p@proxy.internal:3128"],
+                         ids=["T-PROXY-02", "T-PROXY-02-scheme", "T-PROXY-02-userinfo"])
+def test_proxy_02_unreachable_fails_closed(live, net, server, proxy):
+    _page(server)
+    _refused(lambda: fetcher(live, net, env={**live["env"], lf.PROXY_ENV: proxy}).fetch_page(*PAGE), lf.UPSTREAM)
+    assert all(d[0] not in (PUBLIC_V4, PUBLIC_V6) for d in net.dialled)
+    assert rows(live, egress_mode="proxy", reason=lf.UPSTREAM)
+
+
+def test_proxy_02_refused_tunnel_fails_closed(live, net, server):
+    _page(server)
+    server.proxy_reply = b"HTTP/1.1 403 Forbidden\r\n\r\n"
+    _refused(lambda: fetcher(live, net, env={**live["env"], lf.PROXY_ENV: "http://proxy.internal:3128"})
+             .fetch_page(*PAGE), lf.UPSTREAM)
+    assert [d[:2] for d in net.dialled] == [PROXY]
+
+
+def test_proxy_03_private_answer_refused_before_connect(live, net, server):
+    net.answers[REG] = ["10.0.0.5"]
+    env = {**live["env"], lf.PROXY_ENV: "http://proxy.internal:3128"}
+    _refused(lambda: fetcher(live, net, env=env).fetch_page(*PAGE), policy.ADDRESS_REFUSED)
+    assert net.dialled == [] and server.connects == [] and rows(live, egress_mode="proxy")
+
+
+# --- §6 size, encoding, type and time (T-SIZE, T-TYPE, T-TIME, B3) -----------------------
+
+SMALL = lf.Limits(connect_timeout=1, read_timeout=1, doc_wall=3, fetch_wall=6, doc_bytes=1000,
+                  header_bytes=2048, header_fields=20)
+
+
+def test_size_01_content_length_over_the_cap_refused_before_reading(live, net, server):
+    _page(server, response(PDF + b"x" * 5000))
+    _refused(lambda: fetcher(live, net, limits=SMALL).fetch_page(*PAGE), lf.TOO_LARGE)
+    assert rows(live, reason=lf.TOO_LARGE, decision="refused", bytes_read=None)
+
+
+def test_size_02_no_length_body_over_the_cap_cut(live, net, server):
+    _page(server, response(PDF + b"x" * 5000, length=False))
+    _refused(lambda: fetcher(live, net, limits=SMALL).fetch_page(*PAGE), lf.TOO_LARGE)
+    assert rows(live, reason=lf.TOO_LARGE, decision="cut")
+
+
+def test_size_03_gzip_bomb_cut_at_the_decoded_cap(live, net, server):
+    bomb = gzip.compress(PDF + b"\0" * 2_000_000)
+    _page(server, response(bomb, headers=("Content-Encoding: gzip",)))
+    assert len(bomb) < 5000
+    limits = lf.Limits(doc_bytes=5000)
+    _refused(lambda: fetcher(live, net, limits=limits).fetch_page(*PAGE), lf.TOO_LARGE)
+    assert rows(live, reason=lf.TOO_LARGE, decision="cut")
+
+
+def test_size_03_gzip_under_the_cap_decoded(live, net, server):
+    _page(server, response(gzip.compress(PDF), headers=("Content-Encoding: gzip",)))
+    assert fetcher(live, net, limits=SMALL).fetch_page(*PAGE).body == PDF
+
+
+@pytest.mark.parametrize("headers", [("X-Big: " + "a" * 3000,), tuple(f"X-{i}: v" for i in range(25))],
+                         ids=["T-SIZE-04-bytes", "T-SIZE-04-fields"])
+def test_size_04_headers_over_the_cap(live, net, server, headers):
+    _page(server, response(headers=headers))
+    _refused(lambda: fetcher(live, net, limits=SMALL).fetch_page(*PAGE), lf.TOO_LARGE)
+    assert rows(live, reason=lf.TOO_LARGE)
+
+
+def test_size_05_sixth_attachment_refused(live, net, server):
+    _page(server)
+    server.route(TSO, "/files/a.pdf", response())
+    f = fetcher(live, net)
+    f.fetch_page(*PAGE)
+    for _ in range(5):
+        f.fetch_attachment(f"https://{TSO}/files/a.pdf")
+    exc = _refused(lambda: f.fetch_attachment(f"https://{TSO}/files/a.pdf"), lf.TOO_LARGE)
+    assert exc.detail == "attachment limit" and len(server.requests) == 6
+
+
+def test_size_fetch_byte_cap_spans_attachments(live, net, server):
+    _page(server)
+    server.route(TSO, "/files/a.pdf", response())
+    f = fetcher(live, net, limits=lf.Limits(fetch_bytes=len(PDF) * 2 + 10))
+    f.fetch_page(*PAGE)
+    f.fetch_attachment(f"https://{TSO}/files/a.pdf")
+    _refused(lambda: f.fetch_attachment(f"https://{TSO}/files/a.pdf"), lf.TOO_LARGE)
+
+
+@pytest.mark.parametrize("headers", [
+    ("Content-Encoding: br",), ("Content-Encoding: deflate",), ("Content-Encoding: gzip, gzip",),
+    ("Content-Encoding: gzip", "Content-Encoding: gzip"), ("Content-Encoding: zstd",),
+], ids=["T-SIZE-06", "T-SIZE-07", "T-SIZE-08-stacked", "T-SIZE-08-two-headers", "T-SIZE-06-zstd"])
+def test_size_06_08_encoding_refused(live, net, server, headers):
+    _page(server, response(gzip.compress(PDF), headers=headers))
+    _refused(lambda: fetcher(live, net).fetch_page(*PAGE), lf.ENCODING)
+    assert rows(live, reason=lf.ENCODING)
+
+
+def test_size_08_concatenated_gzip_members_refused(live, net, server):
+    _page(server, response(gzip.compress(PDF) + gzip.compress(b"x"), headers=("Content-Encoding: gzip",)))
+    _refused(lambda: fetcher(live, net).fetch_page(*PAGE), lf.ENCODING)
+
+
+@pytest.mark.parametrize("body,ctype", [
+    (b"<html>hi</html>", "application/pdf"), (PDF, "text/html"), (b"{}", "image/png"), (PDF, None),
+    (b"a,b\n", lf.XLSX), (b"<html>", "application/json"), (b"<html>", "text/csv"),
+], ids=["T-TYPE-01", "T-TYPE-pdf-as-html", "T-TYPE-not-allowed", "T-TYPE-missing", "T-TYPE-xlsx",
+        "T-TYPE-json", "T-TYPE-csv"])
+def test_type_01_declared_type_and_bytes_must_agree(live, net, server, body, ctype):
+    _page(server, response(body, ctype))
+    _refused(lambda: fetcher(live, net).fetch_page(*PAGE), lf.CONTENT_TYPE)
+    assert rows(live, reason=lf.CONTENT_TYPE)
+
+
+@pytest.mark.parametrize("body,ctype", [
+    (b"a,b\n1,2\n", "text/csv"), (b' {"a": 1}', "application/json"), (b"PK\x03\x04rest", lf.XLSX),
+    (b"\xef\xbb\xbf<!doctype html>", "text/html; charset=utf-8"),
+])
+def test_type_allowed_types_accepted(live, net, server, body, ctype):
+    _page(server, response(body, ctype))
+    assert fetcher(live, net).fetch_page(*PAGE).body == body
+
+
+def test_time_01_slow_connect(live, net, server):
+    def slow(address, port, timeout):
+        assert timeout <= 1
+        raise TimeoutError
+
+    net.on_dial = slow
+    _refused(lambda: fetcher(live, net).fetch_page(*PAGE), lf.TIMEOUT)
+    assert rows(live, reason=lf.TIMEOUT)
+
+
+def test_time_02_slow_drip_under_read_timeout_over_wall_clock(live, net, server):
+    def drip(tls):
+        tls.sendall(response(PDF).split(b"\r\n\r\n")[0] + b"\r\n\r\n")
+        for byte in PDF:
+            tls.sendall(bytes([byte]))
+            time.sleep(0.1)
+
+    _page(server, drip)
+    started = time.monotonic()
+    _refused(lambda: fetcher(live, net, limits=lf.Limits(read_timeout=1, doc_wall=1.0)).fetch_page(*PAGE),
+             lf.TIMEOUT)
+    assert time.monotonic() - started < 2.5 and rows(live, reason=lf.TIMEOUT)
+
+
+def test_time_03_redirect_chain_over_the_document_wall(live, net, server):
+    def slow_redirect(location):
+        def reply(tls):
+            time.sleep(0.5)
+            tls.sendall(redirect(location))
+        return reply
+
+    _page(server, slow_redirect("/tariffs/1"))
+    server.route(REG, "/tariffs/1", slow_redirect("/tariffs/2"))
+    server.route(REG, "/tariffs/2", slow_redirect("/tariffs/3"))
+    _refused(lambda: fetcher(live, net, limits=lf.Limits(read_timeout=1, doc_wall=1.2)).fetch_page(*PAGE),
+             lf.TIMEOUT)
+    assert len(server.requests) <= 3
+
+
+def test_b3_chunked_and_unframed_bodies_accepted(live, net, server):
+    chunked = b"HTTP/1.1 200 OK\r\nContent-Type: application/pdf\r\nTransfer-Encoding: chunked\r\n\r\n"
+    chunked += b"".join(b"%x\r\n%s\r\n" % (len(p), p) for p in (PDF[:50], PDF[50:])) + b"0\r\n\r\n"
+    _page(server, chunked)
+    assert fetcher(live, net).fetch_page(*PAGE).body == PDF
+    _page(server, response(length=False))
+    assert fetcher(live, net).fetch_page(*PAGE).body == PDF
+
+
+@pytest.mark.parametrize("raw", [
+    response(headers=("Transfer-Encoding: chunked",)),
+    response(headers=(f"Content-Length: {len(PDF)}",)),
+    response(headers=(f"Content-Length: {len(PDF) + 1}",)),
+    b"HTTP/1.1 100 Continue\r\n\r\n" + response(),
+    b"HTTP/1.1 101 Switching Protocols\r\nUpgrade: h2c\r\nConnection: Upgrade\r\n\r\n",
+    b"HTTP/1.1 500 Oops\r\nContent-Length: 0\r\n\r\n",
+    b"garbage\r\n\r\n",
+], ids=["B3-length-and-chunked", "B3-two-lengths-equal", "B3-two-lengths-differ", "B3-1xx", "B3-upgrade",
+        "B3-status", "B3-malformed"])
+def test_b3_ambiguous_or_informational_responses_refused(live, net, server, raw):
+    _page(server, raw)
+    _refused(lambda: fetcher(live, net).fetch_page(*PAGE), lf.UPSTREAM)
+
+
+def test_request_carries_no_credentials(live, net, server):
+    _page(server)
+    fetcher(live, net).fetch_page(*PAGE)
+    sent = server.requests[0][2]
+    assert sent["user-agent"] == lf.USER_AGENT and sent["accept-encoding"] == "gzip, identity"
+    assert not {"cookie", "authorization", "referer", "proxy-authorization"} & set(sent)
+
+
+# --- §8 audit (T-AUD, B5) -----------------------------------------------------------
+
+
+def test_b5_attempt_row_committed_before_the_socket(live, net, server):
+    seen = []
+    net.on_dial = lambda *a: seen.append(rows(live, decision="attempt"))
+    _page(server)
+    doc = fetcher(live, net).fetch_page(*PAGE)
+    assert seen[0] and seen[0][0].attempt_id == doc.attempt_id and seen[0][0].pinned_ip == PUBLIC_V4
+
+
+def test_b5_raise_at_connect_finds_the_attempt_row(live, net, server):
+    def boom(*a):
+        raise ConnectionResetError
+
+    net.on_dial = boom
+    _refused(lambda: fetcher(live, net).fetch_page(*PAGE), lf.UPSTREAM)
+    refused = rows(live, decision="refused")[0]
+    assert rows(live, decision="attempt", attempt_id=refused.attempt_id)
+
+
+def _failing(monkeypatch, decision):
+    original = ledger.record
+
+    def record(ctx, d, *a, **kw):
+        if d == decision:
+            raise ledger.AuditFailed("x")
+        return original(ctx, d, *a, **kw)
+
+    monkeypatch.setattr(ledger, "record", record)
+
+
+def test_aud_01_attempt_write_fails_no_socket(live, net, server, monkeypatch):
+    _page(server)
+    _failing(monkeypatch, "attempt")
+    _refused(lambda: fetcher(live, net).fetch_page(*PAGE), ledger.AUDIT_FAILED)
+    assert net.dialled == []
+
+
+def test_aud_02_outcome_write_fails_result_discarded(live, net, server, monkeypatch):
+    _page(server)
+    _failing(monkeypatch, "allowed")
+    _refused(lambda: fetcher(live, net).fetch_page(*PAGE), ledger.AUDIT_FAILED)
+    assert len(net.dialled) == 1
+
+
+def test_aud_refusal_write_fails_still_refuses(live, net, server, monkeypatch):
+    _failing(monkeypatch, "refused")
+    ledger.set_suspended(True, None, live["sessions"])
+    _refused(lambda: fetcher(live, net).fetch_page(*PAGE), ledger.AUDIT_FAILED)
+    assert net.resolved == []
+
+
+def test_aud_04_signed_query_hashed_in_rows_and_logs(live, net, server, caplog):
+    secret = "SIGsecret123"
+    target = page_target() + f"?q={secret}"
+    server.route(REG, target, redirect(f"https://{TSO}/files/a.pdf?token={secret}"))
+    server.route(TSO, f"/files/a.pdf?token={secret}", response())
+    with caplog.at_level(logging.INFO, logger=lf.__name__):
+        doc = fetcher(live, net).fetch_page("fixture-regulator", "grid-tariff", {"year": 2026, "grid": "lv",
+                                                                                 "q": secret})
+        lf.logger.info("fetched %s", f"https://{TSO}/files/a.pdf?token={secret}")
+    found = rows(live)
+    assert len(found) == 4 and all(secret not in (r.url or "") for r in found)
+    assert all("?q=" in r.url for r in found if r.decision != "refused")
+    assert doc.url.startswith(f"https://{TSO}/files/a.pdf?q=") and secret not in doc.url
+    assert secret not in caplog.text and "?q=" in caplog.text
+    assert secret in (found[0].params_json or "")  # server-made typed params, plan §8
+
+
+def test_aud_05_no_body_header_value_or_credential_in_any_row(live, net, server):
+    marker = b"%PDF-1.7 BODYMARKER"
+    _page(server, response(marker, headers=("Set-Cookie: sid=COOKIEVAL", "X-Secret: HEADERVAL")))
+    fetcher(live, net).fetch_page(*PAGE)
+    for row in rows(live):
+        text = " ".join(str(getattr(row, c.name)) for c in row.__table__.columns)
+        assert not any(s in text for s in ("BODYMARKER", "COOKIEVAL", "HEADERVAL", "k" * 40))

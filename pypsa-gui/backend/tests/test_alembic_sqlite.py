@@ -281,12 +281,14 @@ def test_upgrade_preserves_a_populated_predecessor_database(tmp_path):
     # table, no backfill.
     # 0016 adds `project_memberships.role` (project-viewer-role 01): existing
     # rows read 'editor' through the server default.
-    NEW_TABLE_NAME = None
-    NEW_COLUMN = ("project_memberships", "role")      # (table, column) or None
+    # 0017 adds `organizations.live_fetch_enabled` (SCU 05 L4 PR4b) and the
+    # live-fetch tables: every existing org reads off (security plan §2).
+    NEW_TABLE_NAME = "live_fetch_audit"
+    NEW_COLUMN = ("organizations", "live_fetch_enabled")      # (table, column) or None
     # The value every pre-existing row reads after the upgrade: None for a
     # column with no backfill (0006, 0011), "editor" for 0016 (its server
-    # default keeps every existing member an editor).
-    NEW_COLUMN_BACKFILL = "editor"
+    # default keeps every existing member an editor), false for 0017.
+    NEW_COLUMN_BACKFILL = False
     # `solve_jobs` joined this list with 0007: the column under test is on it,
     # and a QUEUED job row surviving the migration is the thing that matters —
     # a restart restores those rows into the in-memory queue.
