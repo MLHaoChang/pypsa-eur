@@ -110,6 +110,7 @@ def test_lg_07_02_non_positive_or_non_finite_output_is_refused(mw):
 def test_lg_07_03_only_the_stack_part_is_replaced_without_a_second_plant_cost():
     b = R.load_electrolyser_lifecycle_boundary(AEC, 2025)
     kw = 100_000.0  # 100 MW input
+    # FIXTURE, not a quote: the stack share of the investment stands in for a replacement amount
     stack_cost = b.cells["stack_eur_per_kw_input"].value * kw
     plant_cost = (
         b.cells["investment_eur_per_kw_input"].value
@@ -243,15 +244,13 @@ def test_lg_07_05_projection_edition_and_money_year_are_labelled_distinctly():
         b.currency_year,
         b.price_basis,
     ) == (2030, "August 2026", "EUR", 2020, "real")
-    measured = {
-        "label": "test fixture, not a source",
-        "currency_year": 2024,
-        "efficiency_lhv_pct": 58.0,
-    }
-    assert measured["currency_year"] != b.currency_year  # never merged: separate labels
+    shipped = R._LIFECYCLE_FILE.read_text(encoding="utf-8").lower()
+    assert "measured" not in shipped and "quote" not in shipped.replace(
+        "not a replacement quote", ""
+    )
     assert b.cells["lhv_efficiency_pct"].value == pytest.approx(
         61.16146788990825
-    )  # unchanged by the fixture
+    )  # a projection, not a measurement
 
 
 def test_lg_07_05_reading_the_boundary_changes_no_pack_comparison_or_template():

@@ -38,6 +38,16 @@ FIELDS = {  # key -> (row, unit)
     "fixed_om_pct_of_investment": (38, "% of specific investment/year"),
     "degradation_pct_per_1000h": (52, "%/1000 h"),
 }
+LABELS = {  # text each label cell must contain, so a re-extraction from a moved sheet fails loudly
+    "plant_size_mw_input": "[MW input_e]", "stack_kwh_per_kg": "stack level", "stack_bop_kwh_per_kg": "stack+BOP",
+    "water_kg_per_mwh_input": "[kg/MWh input_e]", "lhv_efficiency_pct": "LHV", "hhv_efficiency_pct": "HHV",
+    "heat_output_pct": "Heat output", "h2_kg_per_mwh_input": "[kg/MWh input_e]", "forced_outage_pct": "Forced outage",
+    "planned_outage_days": "Planned outage", "plant_lifetime_years": "lifetime of plant",
+    "stack_replacement_interval_h": "stack replacement [h]", "investment_eur_per_kw_input": "Specific investment [€/kW",
+    "stack_eur_per_kw_input": "electrolyser stack [€/kW", "bop_eur_per_kw_input": "BOP [€/kW",
+    "compression_eur_per_kw_input": "compression [€/kW", "fixed_om_pct_of_investment": "Fixed O&M",
+    "degradation_pct_per_1000h": "Degradation rate [%/1000 h]",
+}
 NOTES = {"D_bop_boundary": 64, "E_heating_values": 65, "O_compression": 75, "P_stack_replacement": 76}
 VOM_ROW = 39
 
@@ -60,6 +70,9 @@ def main(src: str, out: str) -> None:
                 v = ws[f"{col}{row}"].value
                 if not isinstance(v, (int, float)):
                     raise SystemExit(f"{sheet} {col}{row} is not numeric")
+                label = str(ws[f"B{row}"].value).strip()
+                if LABELS[key] not in label:
+                    raise SystemExit(f"{sheet} B{row} label {label!r} lacks {LABELS[key]!r}")
                 cells[key] = {"cell": f"{col}{row}", "label_cell": f"B{row}",
                               "label": str(ws[f"B{row}"].value).strip(), "unit": unit, "value": v}
             vom = ws[f"{col}{VOM_ROW}"].value
