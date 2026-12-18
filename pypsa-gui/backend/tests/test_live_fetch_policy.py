@@ -47,8 +47,13 @@ URL_CASES = [
     ("T-URL-08", f"https://{TSO}:8443/files/a.pdf", policy.URL_REFUSED),
     ("T-URL-09", f"https://user:pw@{TSO}/files/a.pdf", policy.URL_REFUSED),
     ("T-URL-10-unicode", _LOOKALIKE, policy.URL_REFUSED),
-    ("T-URL-10-punycode", "https://" + idna.encode("d\u0430ta", uts46=True).decode() + ".tso.fixture.test/files/a",
-     policy.HOST_NOT_ALLOWED),
+    (
+        "T-URL-10-punycode",
+        "https://"
+        + idna.encode("d\u0430ta", uts46=True).decode()
+        + ".tso.fixture.test/files/a",
+        policy.HOST_NOT_ALLOWED,
+    ),
     ("T-URL-11", f"https://www.{TSO}/files/a.pdf", policy.HOST_NOT_ALLOWED),
     ("T-URL-12", f"https://{TSO}/admin/a.pdf", policy.URL_REFUSED),
     ("T-URL-12-dots", f"https://{TSO}/files/../admin/a.pdf", policy.URL_REFUSED),
@@ -66,20 +71,35 @@ URL_CASES = [
     ("T-URL-dot-segment", f"https://{TSO}/files/./a.pdf", policy.URL_REFUSED),
     ("T-URL-nul", f"https://{TSO}/files/a%00.pdf", policy.URL_REFUSED),
     ("T-URL-semicolon", f"https://{TSO}/files/a;x=1.pdf", policy.URL_REFUSED),
-    ("T-URL-overlong-dot", f"https://{TSO}/files/%C0%AE%C0%AE/admin", policy.URL_REFUSED),
+    (
+        "T-URL-overlong-dot",
+        f"https://{TSO}/files/%C0%AE%C0%AE/admin",
+        policy.URL_REFUSED,
+    ),
     ("T-URL-idna-fails", f"https://a..{TSO}/files/a.pdf", policy.URL_REFUSED),
 ]
 
 DNS_CASES = [
     ("T-DNS-01", [PUBLIC_V4, "10.0.0.1", PUBLIC_V6]),
-    ("T-DNS-03-v4", ["169.254.169.254"]), ("T-DNS-03-v6", ["fd00:ec2::254"]),
+    ("T-DNS-03-v4", ["169.254.169.254"]),
+    ("T-DNS-03-v6", ["fd00:ec2::254"]),
     ("T-DNS-03-alibaba", ["100.100.100.200"]),
-    ("T-DNS-04-v4", ["127.0.0.1"]), ("T-DNS-04-v6", [PUBLIC_V4, "::1"]),
-    ("T-DNS-05", ["100.64.1.1"]), ("T-DNS-06", ["::ffff:127.0.0.1"]), ("T-DNS-07", ["2002:7f00:1::"]),
-    ("T-DNS-08", ["2001:0:4136:e378:8000:63bf:3fff:fdd2"]), ("T-DNS-09", ["64:ff9b::a9fe:a9fe"]),
-    ("T-DNS-nat64-local", ["64:ff9b:1::1"]), ("T-DNS-compat", ["::7f00:1"]), ("T-DNS-multicast", ["224.0.0.1"]),
-    ("T-DNS-doc", ["192.0.2.1"]), ("T-DNS-unspecified", ["0.0.0.0"]), ("T-DNS-scoped", ["fe80::1%eth0"]),
-    ("T-DNS-private-v6", ["fc00::1"]), ("T-DNS-garbage", ["not-an-ip"]), ("T-DNS-empty", []),
+    ("T-DNS-04-v4", ["127.0.0.1"]),
+    ("T-DNS-04-v6", [PUBLIC_V4, "::1"]),
+    ("T-DNS-05", ["100.64.1.1"]),
+    ("T-DNS-06", ["::ffff:127.0.0.1"]),
+    ("T-DNS-07", ["2002:7f00:1::"]),
+    ("T-DNS-08", ["2001:0:4136:e378:8000:63bf:3fff:fdd2"]),
+    ("T-DNS-09", ["64:ff9b::a9fe:a9fe"]),
+    ("T-DNS-nat64-local", ["64:ff9b:1::1"]),
+    ("T-DNS-compat", ["::7f00:1"]),
+    ("T-DNS-multicast", ["224.0.0.1"]),
+    ("T-DNS-doc", ["192.0.2.1"]),
+    ("T-DNS-unspecified", ["0.0.0.0"]),
+    ("T-DNS-scoped", ["fe80::1%eth0"]),
+    ("T-DNS-private-v6", ["fc00::1"]),
+    ("T-DNS-garbage", ["not-an-ip"]),
+    ("T-DNS-empty", []),
 ]
 
 ALLOW = policy.load_allowlist()
@@ -87,14 +107,18 @@ ALL = frozenset(ALLOW.hosts)
 PAGE = ("fixture-regulator", "grid-tariff")
 
 
-@pytest.mark.parametrize("url,reason", [c[1:] for c in URL_CASES], ids=[c[0] for c in URL_CASES])
+@pytest.mark.parametrize(
+    "url,reason", [c[1:] for c in URL_CASES], ids=[c[0] for c in URL_CASES]
+)
 def test_url_case_table_refused(url, reason):
     with pytest.raises(Refused) as info:
         policy.validate_url(url, ALLOW, ALL)
     assert info.value.reason == reason, info.value.detail
 
 
-@pytest.mark.parametrize("answer", [c[1] for c in DNS_CASES], ids=[c[0] for c in DNS_CASES])
+@pytest.mark.parametrize(
+    "answer", [c[1] for c in DNS_CASES], ids=[c[0] for c in DNS_CASES]
+)
 def test_dns_case_table_refused(answer):
     with pytest.raises(Refused) as info:
         policy.check_addresses(answer)
@@ -102,27 +126,56 @@ def test_dns_case_table_refused(answer):
 
 
 def test_url_13_trailing_dot_and_upper_case_accepted():
-    valid = policy.validate_url("https://DATA.TSO.Fixture.Test./files/a.pdf?x=1#frag", ALLOW, ALL)
+    valid = policy.validate_url(
+        "https://DATA.TSO.Fixture.Test./files/a.pdf?x=1#frag", ALLOW, ALL
+    )
     assert (valid.url, valid.target, valid.host.id) == (
-        f"https://{TSO}/files/a.pdf?x=1", "/files/a.pdf?x=1", "fixture-tso")
-    assert policy.validate_url(f"https://{TSO}:443/files", ALLOW, ALL).target == "/files"
+        f"https://{TSO}/files/a.pdf?x=1",
+        "/files/a.pdf?x=1",
+        "fixture-tso",
+    )
+    assert (
+        policy.validate_url(f"https://{TSO}:443/files", ALLOW, ALL).target == "/files"
+    )
 
 
 def test_url_host_not_enabled_for_the_org_refused():
     with pytest.raises(Refused) as info:
-        policy.validate_url(f"https://{TSO}/files/a.pdf", ALLOW, frozenset({"fixture-regulator"}))
+        policy.validate_url(
+            f"https://{TSO}/files/a.pdf", ALLOW, frozenset({"fixture-regulator"})
+        )
     assert info.value.reason == policy.HOST_NOT_ALLOWED
 
 
-@pytest.mark.parametrize("params", [
-    {"year": "2026", "grid": "lv"}, {"year": True, "grid": "lv"}, {"year": 1999, "grid": "lv"},
-    {"year": 2026, "grid": "../lv"}, {"year": 2026, "grid": "lv", "from": "2026-13-01"},
-    {"year": 2026, "grid": "lv", "from": "20260101"}, {"year": 2026, "grid": "lv", "q": "x" * 65},
-    {"year": 2026, "grid": "lv", "q": "a\nb"}, {"year": 2026, "grid": "lv", "q": ""},
-    {"year": 2026}, {"year": 2026, "grid": "lv", "extra": 1},
-], ids=["T-URL-18-text-in-int", "T-URL-18-bool", "T-URL-18-range", "T-URL-18-path-in-enum", "T-URL-18-date",
-        "T-URL-18-date-form", "T-URL-18-text-long", "T-URL-18-text-control", "T-URL-18-text-empty",
-        "T-URL-18-missing", "T-URL-18-unknown"])
+@pytest.mark.parametrize(
+    "params",
+    [
+        {"year": "2026", "grid": "lv"},
+        {"year": True, "grid": "lv"},
+        {"year": 1999, "grid": "lv"},
+        {"year": 2026, "grid": "../lv"},
+        {"year": 2026, "grid": "lv", "from": "2026-13-01"},
+        {"year": 2026, "grid": "lv", "from": "20260101"},
+        {"year": 2026, "grid": "lv", "q": "x" * 65},
+        {"year": 2026, "grid": "lv", "q": "a\nb"},
+        {"year": 2026, "grid": "lv", "q": ""},
+        {"year": 2026},
+        {"year": 2026, "grid": "lv", "extra": 1},
+    ],
+    ids=[
+        "T-URL-18-text-in-int",
+        "T-URL-18-bool",
+        "T-URL-18-range",
+        "T-URL-18-path-in-enum",
+        "T-URL-18-date",
+        "T-URL-18-date-form",
+        "T-URL-18-text-long",
+        "T-URL-18-text-control",
+        "T-URL-18-text-empty",
+        "T-URL-18-missing",
+        "T-URL-18-unknown",
+    ],
+)
 def test_url_18_param_failing_its_type_refused(params):
     with pytest.raises(Refused) as info:
         policy.build_url(ALLOW.hosts[PAGE[0]], PAGE[1], params)
@@ -131,18 +184,34 @@ def test_url_18_param_failing_its_type_refused(params):
 
 def test_url_18_unknown_template_and_country_type():
     host = ALLOW.hosts[PAGE[0]]
-    for template, params in (("nope", {}), ("country-page", {"country": "de"}), ("country-page", {"country": 1})):
+    for template, params in (
+        ("nope", {}),
+        ("country-page", {"country": "de"}),
+        ("country-page", {"country": 1}),
+    ):
         with pytest.raises(Refused):
             policy.build_url(host, template, params)
-    assert policy.build_url(host, "country-page", {"country": "DE"}).endswith("/docs/DE/index.html")
+    assert policy.build_url(host, "country-page", {"country": "DE"}).endswith(
+        "/docs/DE/index.html"
+    )
 
 
 def test_url_19_reserved_characters_escaped_in_their_slot():
-    url = policy.build_url(ALLOW.hosts[PAGE[0]], PAGE[1],
-                           {"year": 2026, "grid": "lv", "q": "a/b?c#d&e=f", "from": "2026-01-01"})
-    assert url == f"https://{REG}/tariffs/2026/lv.pdf?q=a%2Fb%3Fc%23d%26e%3Df&from=2026-01-01"
-    assert policy.validate_url(url, ALLOW, ALL).target.endswith("?q=a%2Fb%3Fc%23d%26e%3Df&from=2026-01-01")
-    assert policy.build_url(ALLOW.hosts[PAGE[0]], PAGE[1], {"year": 2100, "grid": "hv"}).endswith("/2100/hv.pdf")
+    url = policy.build_url(
+        ALLOW.hosts[PAGE[0]],
+        PAGE[1],
+        {"year": 2026, "grid": "lv", "q": "a/b?c#d&e=f", "from": "2026-01-01"},
+    )
+    assert (
+        url
+        == f"https://{REG}/tariffs/2026/lv.pdf?q=a%2Fb%3Fc%23d%26e%3Df&from=2026-01-01"
+    )
+    assert policy.validate_url(url, ALLOW, ALL).target.endswith(
+        "?q=a%2Fb%3Fc%23d%26e%3Df&from=2026-01-01"
+    )
+    assert policy.build_url(
+        ALLOW.hosts[PAGE[0]], PAGE[1], {"year": 2100, "grid": "hv"}
+    ).endswith("/2100/hv.pdf")
 
 
 def test_shipped_allowlist_holds_only_fixture_test_hosts():
@@ -152,22 +221,46 @@ def test_shipped_allowlist_holds_only_fixture_test_hosts():
 
 
 def _write(tmp_path, **entry):
-    base = {"id": "a", "host": "a.example.test", "country": "DE", "operator": "A", "prefixes": ["/d/"],
-            "templates": {}}
+    base = {
+        "id": "a",
+        "host": "a.example.test",
+        "country": "DE",
+        "operator": "A",
+        "prefixes": ["/d/"],
+        "templates": {},
+    }
     path = tmp_path / "hosts.json"
     path.write_text(json.dumps({"version": "1", "hosts": [{**base, **entry}]}))
     return path
 
 
-@pytest.mark.parametrize("entry", [
-    {"host": "A.example.test"}, {"host": "a.example.test."}, {"host": "10.0.0.1"}, {"prefixes": []},
-    {"prefixes": ["d/"]}, {"prefixes": ["/d"]},
-    {"templates": {"t": {"path": "/d/{x}", "params": {"x": {"type": "text"}}}}},
-    {"templates": {"t": {"path": "/d/{x}", "params": {}}}},
-    {"templates": {"t": {"path": "/d/{x}", "params": {"x": {"type": "regex"}}}}},
-    {"templates": {"t": {"path": "/e/{x}", "params": {"x": {"type": "int"}}}}},
-], ids=["upper", "trailing-dot", "ip", "no-prefix", "prefix-relative", "prefix-open", "text-in-path",
-        "slot-without-param", "unknown-type", "outside-prefix"])
+@pytest.mark.parametrize(
+    "entry",
+    [
+        {"host": "A.example.test"},
+        {"host": "a.example.test."},
+        {"host": "10.0.0.1"},
+        {"prefixes": []},
+        {"prefixes": ["d/"]},
+        {"prefixes": ["/d"]},
+        {"templates": {"t": {"path": "/d/{x}", "params": {"x": {"type": "text"}}}}},
+        {"templates": {"t": {"path": "/d/{x}", "params": {}}}},
+        {"templates": {"t": {"path": "/d/{x}", "params": {"x": {"type": "regex"}}}}},
+        {"templates": {"t": {"path": "/e/{x}", "params": {"x": {"type": "int"}}}}},
+    ],
+    ids=[
+        "upper",
+        "trailing-dot",
+        "ip",
+        "no-prefix",
+        "prefix-relative",
+        "prefix-open",
+        "text-in-path",
+        "slot-without-param",
+        "unknown-type",
+        "outside-prefix",
+    ],
+)
 def test_load_allowlist_refuses_a_bad_entry(tmp_path, entry):
     with pytest.raises((ValueError, policy.Refused)):
         policy.load_allowlist(_write(tmp_path, **entry))
@@ -185,12 +278,25 @@ def test_load_allowlist_refuses_a_repeated_id(tmp_path):
 def test_switch_refusal_order_and_exact_opt_in():
     on = {policy.OPT_IN_ENV: "1"}
     assert policy.switch_refusal(on, suspended=False, org_enabled=True) is None
-    assert policy.switch_refusal({policy.OPT_IN_ENV: "yes"}, suspended=False, org_enabled=True) == policy.KEY_OPT_IN
-    assert policy.switch_refusal(on, suspended=True, org_enabled=False) == policy.KEY_SUSPENDED
-    assert policy.switch_refusal(on, suspended=False, org_enabled=False) == policy.KEY_ORG
+    assert (
+        policy.switch_refusal(
+            {policy.OPT_IN_ENV: "yes"}, suspended=False, org_enabled=True
+        )
+        == policy.KEY_OPT_IN
+    )
+    assert (
+        policy.switch_refusal(on, suspended=True, org_enabled=False)
+        == policy.KEY_SUSPENDED
+    )
+    assert (
+        policy.switch_refusal(on, suspended=False, org_enabled=False) == policy.KEY_ORG
+    )
     local = {**on, policy.LOCAL_MODE_ENV: "1"}
     assert policy.switch_refusal(local, suspended=False, org_enabled=False) is None
-    assert policy.switch_refusal(local, suspended=True, org_enabled=True) == policy.KEY_SUSPENDED
+    assert (
+        policy.switch_refusal(local, suspended=True, org_enabled=True)
+        == policy.KEY_SUSPENDED
+    )
 
 
 @pytest.mark.skipif(not hasattr(__import__("os"), "geteuid"), reason="POSIX only")
@@ -204,7 +310,9 @@ def test_process_facts_reads_cap_eff(tmp_path, monkeypatch):
     assert policy.process_facts(str(tmp_path / "missing")).cap_eff is None
 
 
-@pytest.mark.parametrize("address", ["93.184.216.34", "2606:2800:220:1:248:1893:25c8:1946", "8.8.8.8"])
+@pytest.mark.parametrize(
+    "address", ["93.184.216.34", "2606:2800:220:1:248:1893:25c8:1946", "8.8.8.8"]
+)
 def test_global_addresses_allowed(address):
     assert policy.address_allowed(address)
     policy.check_addresses([address])
@@ -218,14 +326,18 @@ def test_b4_audit_key_sources(tmp_path, monkeypatch):
     keyfile = tmp_path / "audit.key"
     keyfile.write_text("f" * 40 + "\n")
     assert ledger.audit_key({ledger.AUDIT_KEY_FILE_ENV: str(keyfile)}) == b"f" * 40
-    assert ledger.audit_key({ledger.AUDIT_KEY_FILE_ENV: str(tmp_path / "missing")}) is None
+    assert (
+        ledger.audit_key({ledger.AUDIT_KEY_FILE_ENV: str(tmp_path / "missing")}) is None
+    )
     monkeypatch.setenv("PYPSAGUI_APP_DATA_DIR", str(tmp_path / "data"))
     assert ledger.audit_key({}) is None  # a server never makes one
     assert not (tmp_path / "data" / ledger.AUDIT_KEY_FILE).exists()
 
 
 @pytest.mark.parametrize("flag", ["PYPSAGUI_DEV", "PYPSAGUI_LOCAL_MODE"])
-def test_b4_dev_or_local_flag_makes_a_per_install_key_apart_from_secret_key(tmp_path, monkeypatch, flag):
+def test_b4_dev_or_local_flag_makes_a_per_install_key_apart_from_secret_key(
+    tmp_path, monkeypatch, flag
+):
     from services import secret_key
 
     monkeypatch.setenv("PYPSAGUI_APP_DATA_DIR", str(tmp_path))
@@ -236,21 +348,38 @@ def test_b4_dev_or_local_flag_makes_a_per_install_key_apart_from_secret_key(tmp_
     assert ledger.audit_key({flag: "1", "SECRET_KEY": key.decode()}) is None
 
 
-@pytest.mark.parametrize("url,expected", [
-    ("https://h.test/a?x=1#f", "https://h.test/a?q="), ("https://h.test/a#f", "https://h.test/a"),
-    ("https://u:p@h.test/a", "https://<userinfo>@h.test/a"), ("not a url?x=1", "not a url?q="),
-    ("user:pw@host/path?x=1", "<userinfo>@host/path?q="), ("https:user:pw@host/x?x=1", "<userinfo>@host/x?q="),
-    ("http://[bad/a?x", "http://[bad/a?q="),
-])
+@pytest.mark.parametrize(
+    "url,expected",
+    [
+        ("https://h.test/a?x=1#f", "https://h.test/a?q="),
+        ("https://h.test/a#f", "https://h.test/a"),
+        ("https://u:p@h.test/a", "https://<userinfo>@h.test/a"),
+        ("not a url?x=1", "not a url?q="),
+        ("user:pw@host/path?x=1", "<userinfo>@host/path?q="),
+        ("https:user:pw@host/x?x=1", "<userinfo>@host/x?q="),
+        ("http://[bad/a?x", "http://[bad/a?q="),
+    ],
+)
 def test_redact_url(url, expected):
     out = ledger.redact_url(url, KEY)
-    assert out.startswith(expected) and "x=1" not in out and "p@" not in out and "pw" not in out
+    assert (
+        out.startswith(expected)
+        and "x=1" not in out
+        and "p@" not in out
+        and "pw" not in out
+    )
 
 
 def test_redact_url_is_keyed_and_stable():
-    assert ledger.redact_url("https://h/a?x", KEY) == ledger.redact_url("https://h/a?x", KEY)
-    assert ledger.redact_url("https://h/a?x", KEY) != ledger.redact_url("https://h/a?x", b"z" * 40)
-    assert ledger.redact_url("https://h/a?x", KEY) != ledger.redact_url("https://h/a?y", KEY)
+    assert ledger.redact_url("https://h/a?x", KEY) == ledger.redact_url(
+        "https://h/a?x", KEY
+    )
+    assert ledger.redact_url("https://h/a?x", KEY) != ledger.redact_url(
+        "https://h/a?x", b"z" * 40
+    )
+    assert ledger.redact_url("https://h/a?x", KEY) != ledger.redact_url(
+        "https://h/a?y", KEY
+    )
 
 
 def test_b5_ledger_has_no_update_or_delete_path_for_audit_rows():
@@ -258,13 +387,31 @@ def test_b5_ledger_has_no_update_or_delete_path_for_audit_rows():
     for node in ast.walk(tree):
         if isinstance(node, ast.Call):
             name = getattr(node.func, "attr", getattr(node.func, "id", ""))
-            assert name not in ("merge", "update", "bulk_update_mappings"), ast.unparse(node)
+            assert name not in ("merge", "update", "bulk_update_mappings"), ast.unparse(
+                node
+            )
             if name in ("delete", "_sql_delete"):
-                assert ast.unparse(node.args[0]) == "LiveFetchOrgHost", ast.unparse(node)
-    public = {n for n, v in vars(ledger).items() if inspect.isfunction(v) and not n.startswith("_")
-              and v.__module__ == ledger.__name__}
-    assert public == {"audit_key", "redact_url", "read_switches", "set_suspended", "set_org_enabled",
-                      "save_org_hosts", "load_org_hosts", "record", "rows_for_attempt"}
+                assert ast.unparse(node.args[0]) == "LiveFetchOrgHost", ast.unparse(
+                    node
+                )
+    public = {
+        n
+        for n, v in vars(ledger).items()
+        if inspect.isfunction(v)
+        and not n.startswith("_")
+        and v.__module__ == ledger.__name__
+    }
+    assert public == {
+        "audit_key",
+        "redact_url",
+        "read_switches",
+        "set_suspended",
+        "set_org_enabled",
+        "save_org_hosts",
+        "load_org_hosts",
+        "record",
+        "rows_for_attempt",
+    }
 
 
 def test_record_refuses_an_unknown_decision_and_reports_a_failed_write():
@@ -294,45 +441,96 @@ def test_b4_audit_key_must_differ_from_the_settings_secret_key(monkeypatch):
     assert ledger.audit_key({ledger.AUDIT_KEY_ENV: AUDIT_KEY}) == KEY
 
 
-
-
-@pytest.mark.parametrize("facts,key", [
-    (policy.ProcessFacts("linux", 1000, 0), None),
-    (policy.ProcessFacts("linux", 1000, (1 << 20) | (1 << 25)), None),
-    (policy.ProcessFacts("darwin", 501, None), None),
-    (policy.ProcessFacts("linux", 0, 0), policy.KEY_ROOT),
-    (policy.ProcessFacts("darwin", 0, None), policy.KEY_ROOT),
-    (policy.ProcessFacts("linux", None, 0), policy.KEY_ROOT),
-    (policy.ProcessFacts("linux", 1000, 1 << policy.CAP_SYS_RESOURCE), policy.KEY_CAPABILITY),
-    (policy.ProcessFacts("linux", 1000, 1 << policy.CAP_SYS_ADMIN), policy.KEY_CAPABILITY),
-    (policy.ProcessFacts("linux", 1000, None), policy.KEY_CAPABILITY),
-    (policy.ProcessFacts("win32", 1000, 0), policy.KEY_PLATFORM),
-], ids=["B1-plain", "B1-other-caps", "B1-macos", "B1-root", "B1-macos-root", "B1-no-euid", "B1-cap-sys-resource",
-        "B1-cap-sys-admin", "B1-status-unreadable", "B1-platform"])
+@pytest.mark.parametrize(
+    "facts,key",
+    [
+        (policy.ProcessFacts("linux", 1000, 0), None),
+        (policy.ProcessFacts("linux", 1000, (1 << 20) | (1 << 25)), None),
+        (policy.ProcessFacts("darwin", 501, None), None),
+        (policy.ProcessFacts("linux", 0, 0), policy.KEY_ROOT),
+        (policy.ProcessFacts("darwin", 0, None), policy.KEY_ROOT),
+        (policy.ProcessFacts("linux", None, 0), policy.KEY_ROOT),
+        (
+            policy.ProcessFacts("linux", 1000, 1 << policy.CAP_SYS_RESOURCE),
+            policy.KEY_CAPABILITY,
+        ),
+        (
+            policy.ProcessFacts("linux", 1000, 1 << policy.CAP_SYS_ADMIN),
+            policy.KEY_CAPABILITY,
+        ),
+        (policy.ProcessFacts("linux", 1000, None), policy.KEY_CAPABILITY),
+        (policy.ProcessFacts("win32", 1000, 0), policy.KEY_PLATFORM),
+    ],
+    ids=[
+        "B1-plain",
+        "B1-other-caps",
+        "B1-macos",
+        "B1-root",
+        "B1-macos-root",
+        "B1-no-euid",
+        "B1-cap-sys-resource",
+        "B1-cap-sys-admin",
+        "B1-status-unreadable",
+        "B1-platform",
+    ],
+)
 def test_b1_process_refusal(facts, key):
     assert policy.process_refusal(facts) == key
 
 
 def test_b1_real_uid_zero_refused_even_with_another_euid():
-    assert policy.process_refusal(policy.ProcessFacts("linux", 1000, 0, ruid=0)) == policy.KEY_ROOT
-    assert policy.process_refusal(policy.ProcessFacts("linux", 1000, 0, ruid=1000)) is None
+    assert (
+        policy.process_refusal(policy.ProcessFacts("linux", 1000, 0, ruid=0))
+        == policy.KEY_ROOT
+    )
+    assert (
+        policy.process_refusal(policy.ProcessFacts("linux", 1000, 0, ruid=1000)) is None
+    )
 
 
 _PLAIN = policy.ProcessFacts("linux", 1000, 0, 1000)
 _ON = {policy.OPT_IN_ENV: "1"}
 
 
-@pytest.mark.parametrize("env,suspended,org,facts,has_key,expected", [
-    (_ON, False, True, _PLAIN, True, None),
-    ({}, True, False, policy.ProcessFacts("linux", 0, 0), False, policy.KEY_OPT_IN),
-    (_ON, True, True, policy.ProcessFacts("linux", 0, 0), False, policy.KEY_SUSPENDED),
-    (_ON, False, False, _PLAIN, False, policy.KEY_ORG),
-    (_ON, False, True, policy.ProcessFacts("linux", 0, 0), False, policy.KEY_ROOT),
-    (_ON, False, True, _PLAIN, False, policy.KEY_AUDIT_KEY),
-], ids=["K1-all-on", "K1-opt-in-first", "K1-suspended", "K1-org", "K1-root", "K1-audit-key"])
-def test_k1_assembles_switches_process_and_audit_key(env, suspended, org, facts, has_key, expected):
-    assert policy.k1_refusal(env, suspended=suspended, org_enabled=org, facts=facts,
-                             has_audit_key=has_key) == expected
+@pytest.mark.parametrize(
+    "env,suspended,org,facts,has_key,expected",
+    [
+        (_ON, False, True, _PLAIN, True, None),
+        ({}, True, False, policy.ProcessFacts("linux", 0, 0), False, policy.KEY_OPT_IN),
+        (
+            _ON,
+            True,
+            True,
+            policy.ProcessFacts("linux", 0, 0),
+            False,
+            policy.KEY_SUSPENDED,
+        ),
+        (_ON, False, False, _PLAIN, False, policy.KEY_ORG),
+        (_ON, False, True, policy.ProcessFacts("linux", 0, 0), False, policy.KEY_ROOT),
+        (_ON, False, True, _PLAIN, False, policy.KEY_AUDIT_KEY),
+    ],
+    ids=[
+        "K1-all-on",
+        "K1-opt-in-first",
+        "K1-suspended",
+        "K1-org",
+        "K1-root",
+        "K1-audit-key",
+    ],
+)
+def test_k1_assembles_switches_process_and_audit_key(
+    env, suspended, org, facts, has_key, expected
+):
+    assert (
+        policy.k1_refusal(
+            env,
+            suspended=suspended,
+            org_enabled=org,
+            facts=facts,
+            has_audit_key=has_key,
+        )
+        == expected
+    )
 
 
 # --- ledger against the test database ---------------------------------------------
@@ -342,22 +540,29 @@ def test_k1_assembles_switches_process_and_audit_key(env, suspended, org, facts,
 def org(_auth_db, seeded_identity):
     _engine, sessions = _auth_db
     org_id = seeded_identity["org_id"]
-    ctx = ledger.Context(org_id, seeded_identity["user_id"], None, "chat-1", "turn-1", "call-1")
+    ctx = ledger.Context(
+        org_id, seeded_identity["user_id"], None, "chat-1", "turn-1", "call-1"
+    )
     yield {"ctx": ctx, "sessions": sessions, "org": org_id}
     ledger.set_org_enabled(org_id, False, sessions)
 
 
 def _rows(org, **where):
     with org["sessions"]() as db:
-        found = db.scalars(select(LiveFetchAudit).where(LiveFetchAudit.org_id == org["org"])
-                           .order_by(LiveFetchAudit.created_at)).all()
+        found = db.scalars(
+            select(LiveFetchAudit)
+            .where(LiveFetchAudit.org_id == org["org"])
+            .order_by(LiveFetchAudit.created_at)
+        ).all()
         db.expunge_all()
     return [r for r in found if all(getattr(r, k) == v for k, v in where.items())]
 
 
 def test_switches_are_read_fresh_each_time(org):
     s = org["sessions"]
-    assert ledger.read_switches(org["org"], s) == ledger.Switches(False, False)  # T-OFF-02: default off
+    assert ledger.read_switches(org["org"], s) == ledger.Switches(
+        False, False
+    )  # T-OFF-02: default off
     ledger.set_org_enabled(org["org"], True, s)
     assert ledger.read_switches(org["org"], s) == ledger.Switches(False, True)
     ledger.set_suspended(True, uuid.uuid4(), s)  # T-OFF-05: runtime, no restart
@@ -371,28 +576,69 @@ def test_switches_are_read_fresh_each_time(org):
 
 
 def test_b5_each_row_is_committed_by_its_own_call(org):
-    attempt = ledger.record(org["ctx"], "attempt", KEY, hop=0, url=f"https://{REG}/a?sig=SECRET",
-                            resolved_ips=[PUBLIC_V4], pinned_ip=PUBLIC_V4, sessions=org["sessions"])
-    seen = _rows(org, attempt_id=attempt)  # a fresh session sees it before any socket would open
+    attempt = ledger.record(
+        org["ctx"],
+        "attempt",
+        KEY,
+        hop=0,
+        url=f"https://{REG}/a?sig=SECRET",
+        resolved_ips=[PUBLIC_V4],
+        pinned_ip=PUBLIC_V4,
+        sessions=org["sessions"],
+    )
+    seen = _rows(
+        org, attempt_id=attempt
+    )  # a fresh session sees it before any socket would open
     assert [r.decision for r in seen] == ["attempt"] and seen[0].pinned_ip == PUBLIC_V4
-    ledger.record(org["ctx"], "allowed", KEY, attempt_id=attempt, hop=0, url=f"https://{REG}/a?sig=SECRET",
-                  status=200, body_sha256="0" * 64, sessions=org["sessions"])
+    ledger.record(
+        org["ctx"],
+        "allowed",
+        KEY,
+        attempt_id=attempt,
+        hop=0,
+        url=f"https://{REG}/a?sig=SECRET",
+        status=200,
+        body_sha256="0" * 64,
+        sessions=org["sessions"],
+    )
     rows = ledger.rows_for_attempt(attempt, org["sessions"])
     assert [r.decision for r in rows] == ["attempt", "allowed"]
-    assert all(r.url == ledger.redact_url(f"https://{REG}/a?sig=SECRET", KEY) for r in rows)  # T-AUD-04
-    assert all("SECRET" not in " ".join(map(str, vars(r).values())) and AUDIT_KEY not in str(vars(r))
-               for r in rows)  # T-AUD-05
-    assert (rows[0].turn_id, rows[0].tool_call_id, rows[0].egress_mode) == ("turn-1", "call-1", "direct")
-    big = ledger.record(org["ctx"], "refused", KEY, params={"q": "x" * 3000}, sessions=org["sessions"])
-    assert ledger.rows_for_attempt(big, org["sessions"])[0].params_json == '{"truncated": true}'
+    assert all(
+        r.url == ledger.redact_url(f"https://{REG}/a?sig=SECRET", KEY) for r in rows
+    )  # T-AUD-04
+    assert all(
+        "SECRET" not in " ".join(map(str, vars(r).values()))
+        and AUDIT_KEY not in str(vars(r))
+        for r in rows
+    )  # T-AUD-05
+    assert (rows[0].turn_id, rows[0].tool_call_id, rows[0].egress_mode) == (
+        "turn-1",
+        "call-1",
+        "direct",
+    )
+    big = ledger.record(
+        org["ctx"], "refused", KEY, params={"q": "x" * 3000}, sessions=org["sessions"]
+    )
+    assert (
+        ledger.rows_for_attempt(big, org["sessions"])[0].params_json
+        == '{"truncated": true}'
+    )
 
 
 def test_aud_04_log_filter_hashes_queries(caplog):
     log = logging.getLogger("tests.live_fetch_redact")
     log.addFilter(ledger.RedactQueries(KEY))
     with caplog.at_level(logging.INFO, logger=log.name):
-        log.info("fetched %s then %s", f"https://{REG}/a?sig=SECRET", "https://x.test/b?token=T0KEN#f")
-    assert "SECRET" not in caplog.text and "T0KEN" not in caplog.text and caplog.text.count("?q=") == 2
+        log.info(
+            "fetched %s then %s",
+            f"https://{REG}/a?sig=SECRET",
+            "https://x.test/b?token=T0KEN#f",
+        )
+    assert (
+        "SECRET" not in caplog.text
+        and "T0KEN" not in caplog.text
+        and caplog.text.count("?q=") == 2
+    )
     caplog.clear()
     with caplog.at_level(logging.INFO, logger=log.name):
         signed = f"https://{REG}/a?sig=" + "SECRET"
@@ -401,7 +647,9 @@ def test_aud_04_log_filter_hashes_queries(caplog):
             raise ValueError(signed)
         except ValueError:
             log.exception("failed")
-    assert "SECRET" not in caplog.text and caplog.text.count("?q=") == 2  # the args and the traceback
+    assert (
+        "SECRET" not in caplog.text and caplog.text.count("?q=") == 2
+    )  # the args and the traceback
 
 
 def test_allow_01_unknown_host_id_refused_at_save(org):
@@ -410,9 +658,18 @@ def test_allow_01_unknown_host_id_refused_at_save(org):
     with pytest.raises(Refused) as info:
         ledger.save_org_hosts(org["ctx"], ["fixture-tso", "evil"], ALLOW, KEY, s)
     assert info.value.reason == policy.HOST_NOT_ALLOWED
-    assert _rows(org, reason=policy.HOST_NOT_ALLOWED, allowlist_version=ALLOW.version, decision="refused")
-    assert ledger.load_org_hosts(org["ctx"], ALLOW, KEY, s) == {"fixture-tso"}  # the old subset stands
-    ledger.save_org_hosts(org["ctx"], ["fixture-regulator", "fixture-regulator"], ALLOW, KEY, s)
+    assert _rows(
+        org,
+        reason=policy.HOST_NOT_ALLOWED,
+        allowlist_version=ALLOW.version,
+        decision="refused",
+    )
+    assert ledger.load_org_hosts(org["ctx"], ALLOW, KEY, s) == {
+        "fixture-tso"
+    }  # the old subset stands
+    ledger.save_org_hosts(
+        org["ctx"], ["fixture-regulator", "fixture-regulator"], ALLOW, KEY, s
+    )
     assert ledger.load_org_hosts(org["ctx"], ALLOW, KEY, s) == {"fixture-regulator"}
 
 
@@ -427,4 +684,6 @@ def test_allow_02_stored_id_the_list_no_longer_has_refused_at_each_load(org):
         assert info.value.reason == policy.HOST_NOT_ALLOWED
     assert len(_rows(org, reason=policy.HOST_NOT_ALLOWED)) == 2
     with org["sessions"]() as db:
-        assert db.get(LiveFetchOrgHost, (org["org"], "retired-host")) is not None  # never dropped
+        assert (
+            db.get(LiveFetchOrgHost, (org["org"], "retired-host")) is not None
+        )  # never dropped

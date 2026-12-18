@@ -140,7 +140,9 @@ class RedactQueries(logging.Filter):
         try:
             message = record.getMessage()
         except (TypeError, ValueError):
-            message = f"{record.msg} {record.args!r}"
+            message = (
+                f"{record.msg} {record.args!r}"  # repr-ok: log text, redacted below
+            )
         record.msg, record.args = self._redact(message), ()
         if record.exc_info and not record.exc_text:
             record.exc_text = logging.Formatter().formatException(record.exc_info)

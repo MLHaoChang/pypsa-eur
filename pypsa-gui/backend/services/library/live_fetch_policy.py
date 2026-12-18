@@ -196,13 +196,13 @@ def load_allowlist(path: Path = HOSTS_FILE) -> Allowlist:
         name = entry["host"]
         if canonical_host(name) != name or entry["id"] in hosts:
             raise ValueError(
-                f"allowlist entry {entry['id']!r} is not canonical or repeats"
+                f"allowlist entry {entry['id']} is not canonical or repeats"
             )
         prefixes = tuple(entry["prefixes"])
         if not prefixes or any(
             not p.startswith("/") or not p.endswith("/") for p in prefixes
         ):
-            raise ValueError(f"allowlist entry {entry['id']!r} has a bad prefix")
+            raise ValueError(f"allowlist entry {entry['id']} has a bad prefix")
         templates = {}
         for tid, t in entry.get("templates", {}).items():
             params = t.get("params", {})
@@ -210,11 +210,11 @@ def load_allowlist(path: Path = HOSTS_FILE) -> Allowlist:
             if slots != set(params) or any(
                 p["type"] not in _PARAM_TYPES for p in params.values()
             ):
-                raise ValueError(f"template {tid!r} params do not match its slots")
+                raise ValueError(f"template {tid} params do not match its slots")
             if any(params[s]["type"] == "text" for s in _SLOT.findall(t["path"])):
-                raise ValueError(f"template {tid!r} puts a text param in the path")
+                raise ValueError(f"template {tid} puts a text param in the path")
             if not _under_prefix(t["path"].split("{")[0] or "/", prefixes):
-                raise ValueError(f"template {tid!r} is outside its host's prefixes")
+                raise ValueError(f"template {tid} is outside its host's prefixes")
             templates[tid] = Template(tid, t["path"], tuple(t.get("query", ())), params)
         hosts[entry["id"]] = Host(
             entry["id"], name, entry["country"], entry["operator"], prefixes, templates
