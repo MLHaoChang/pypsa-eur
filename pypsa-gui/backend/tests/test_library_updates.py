@@ -94,7 +94,8 @@ def test_a_pin_the_library_cannot_read_is_left_out_not_an_error(client, api_proj
     ref = client.put("/api/library/items/contract/gone", json={"payload": PPA}).json()
     ctx = session_ctx(client)
     ctx.solver_state["solver_config"].commercial = {"contracts": [
-        {**PPA, "library_ref": {**ref, "hash": "0" * 64}}, "not a contract", {"library_ref": "x"}]}
+        {**PPA, "library_ref": {**ref, "hash": "0" * 64}}, "not a contract", {"library_ref": "x"},
+        PPA], "connection": AGREEMENT}
     assert client.post(f"/api/projects/{b}", params={"force": True, "expect": b}).status_code == 200
     client.put("/api/library/items/contract/gone", json={"payload": {**PPA, "price": 70.0}})
     assert client.get("/api/simulation/commercial/library_updates").json() == []
