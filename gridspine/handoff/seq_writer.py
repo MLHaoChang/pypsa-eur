@@ -423,7 +423,9 @@ def write_seq(campus, path, version=35, case="max", f_hz=50.0) -> list:
     lines.append("Q")
     with open(path, "w", newline="\n") as fh:
         fh.write("\n".join(lines) + "\n")
-    r_note = export_note(campus.net, f"the zero sequence is drafted from {R20_WRITTEN}; {PSSE_SPLIT}")
+    r_note = export_note(
+        campus.net, f"the zero sequence is drafted from {R20_WRITTEN}; {PSSE_SPLIT}"
+    )
     if r_note:  # only then, so a net without a library cable keeps its notes
         assumed.append(r_note)
     return sorted(set(assumed))
