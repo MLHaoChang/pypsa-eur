@@ -353,9 +353,10 @@ def _legacy(d, value=7.5):
 
 
 LEGACY = (
-    "The ramp limit could not be read: a limit of 7.5 MW/min was saved in Grid readiness before the study "
-    "basis held it; save it again in Connection."
+    "The ramp limit could not be read: a limit of 7.5 MW/min was saved in Connection limits before the study "
+    "basis held it: save it again there."
 )
+LEGACY_FLOW = "a limit of 7.5 MW/min was saved before the study basis held it. Save it again in Connection limits."
 
 
 def test_a_stored_sidecar_ramp_is_named_in_every_reader_and_nothing_is_written(
@@ -662,7 +663,7 @@ def test_a_failed_sidecar_write_puts_the_basis_back(hub, monkeypatch, before):
 
 def test_the_flow_carries_the_legacy_refusal_not_the_template_row(hub):
     """GK A P2 (R5 (b)/R3): a ramp the sidecar saved before the basis held it is no limit in the
-    flow either: the row has no value, stays to check, and says what the scorecard says."""
+    flow either: the row has no value, stays to check, and says why."""
     _, d = hub
     _legacy(d)
     row = {
@@ -673,12 +674,16 @@ def test_the_flow_carries_the_legacy_refusal_not_the_template_row(hub):
     }
     out = L.with_user_limits({"ledger": [row]}, d)
     assert out["ledger"] == [
-        {**row, "value": None, "source": "assumed", "problem": LEGACY}
+        {**row, "value": None, "source": "assumed", "problem": LEGACY_FLOW}
     ]
     from services import flow_service as F
 
-    msgs = [i["message"] for i in F._assumed_items(out) if LEGACY in i["message"]]
-    assert len(msgs) == 1 and "MW/min (assumed)" not in msgs[0]
+    msgs = [i["message"] for i in F._assumed_items(out) if LEGACY_FLOW in i["message"]]
+    # UX (#2889): the exact item, one colon, one name for the place.
+    assert msgs == [
+        "Connection ramp: a limit of 7.5 MW/min was saved before the study basis held it. "
+        "Save it again in Connection limits."
+    ]
 
 
 # ── Mutant kills: the paths the mutation run found untested ──
@@ -1001,7 +1006,7 @@ def test_a_legacy_ramp_touches_only_the_ramp_row_and_skips_non_dict_rows(hub):
     out = L.with_user_limits({"ledger": ["junk", *_TPL_ROWS]}, d)
     assert out["ledger"][0] == "junk"
     assert out["ledger"][2] == _TPL_ROWS[1]
-    assert out["ledger"][1]["problem"] == LEGACY
+    assert out["ledger"][1]["problem"] == LEGACY_FLOW
 
 
 def test_an_unreadable_metadata_file_refuses_the_ramp_save(hub):
@@ -1012,3 +1017,63 @@ def test_an_unreadable_metadata_file_refuses_the_ramp_save(hub):
     with pytest.raises(L.LimitError) as err:
         L.set_limit(d, "connection_ramp", value=5.0, source="datasheet", note="")
     assert err.value.kind == "ramp_limit_unwritable"
+
+
+# ── GK A Q1/Q2 (#2889) ──
+
+
+def test_user_limits_reads_the_basis_note_or_none_for_a_cited_override(hub):
+    """grid_limits :261: an override with no sidecar entry takes the basis's note; a code-sourced
+    one (a cite, no note) reads an empty note, never "None"."""
+    _, d = hub
+    study_chain.override_criterion(d, "poc_ramp", 6.5, "offer letter")
+    entry = L.user_limits(d, study_chain.study_basis(d))["connection_ramp"]
+    assert (entry["value"], entry["source"], entry["note"]) == (
+        6.5,
+        "assumed",
+        "offer letter",
+    )
+    basis = study_chain.study_basis(d)["basis"]
+    cited = {
+        "value": 6.0,
+        "unit": "MW/min",
+        "pass_rule": "<=",
+        "source": "code",
+        "cite": "SAGC (May 2026) §4",
+    }
+    study_chain.store_basis(
+        d, {**basis, "criteria": {**basis["criteria"], "poc_ramp": cited}}
+    )
+    view = study_chain.study_basis(d)
+    assert "poc_ramp" in view["overridden"]
+    assert L.user_limits(d, view)["connection_ramp"]["note"] == ""
+
+
+def test_a_sidecar_entry_without_a_value_keeps_its_own_note(hub):
+    _, d = hub
+    L.set_limit(d, "connection_ramp", value=6.0, source="datasheet", note="table 2")
+    entry = L.user_limits(d, study_chain.study_basis(d))["connection_ramp"]
+    assert (entry["value"], entry["source"], entry["note"]) == (
+        6.0,
+        "datasheet",
+        "table 2",
+    )
+
+
+def test_a_ramp_rollback_keeps_an_edit_to_another_criterion(hub, monkeypatch):
+    """GK A Q2: the rollback puts back only poc_ramp; an edit to another criterion made meanwhile stays."""
+    _, d = hub
+    real = L._write
+
+    def edit_then_fail(*_a, **_k):
+        study_chain.override_criterion(d, "thd", 4.0, "a concurrent edit")
+        raise OSError("disk full")
+
+    monkeypatch.setattr(L, "_write", edit_then_fail)
+    with pytest.raises(L.LimitError):
+        L.set_limit(d, "connection_ramp", value=9.0, source="datasheet", note="new")
+    monkeypatch.setattr(L, "_write", real)
+    view = study_chain.study_basis(d)
+    assert view["overridden"] == ["thd"]
+    assert view["basis"]["criteria"]["thd"]["value"] == 4.0
+    assert view["basis"]["criteria"]["poc_ramp"]["value"] == 4.0

@@ -64,8 +64,10 @@ GENERIC_OSCILLATION_PCT = 1.0
 RAMP_UNREADABLE = "The ramp limit could not be read: {}."
 PQ_RAMP_LABEL = "PQ profile “{}”: not scaled to this connection"
 #: A ramp the Connection limits saved before the study basis held it (R5 (b)): named until it is saved again.
-RAMP_LEGACY = ("a limit of {:g} MW/min was saved in Grid readiness before the study basis held it; "
-               "save it again in Connection")
+RAMP_LEGACY = ("a limit of {:g} MW/min was saved in Connection limits before the study basis held it: "
+               "save it again there")
+#: The same, as the flow's to-check item says it after its label (UX, #2889).
+RAMP_LEGACY_FLOW = "a limit of {:g} MW/min was saved before the study basis held it. Save it again in Connection limits."
 OSCILLATION_BAND_HZ = (0.1, 2.0)
 
 #: The grid services (DC 04's ``SERVICES``) in words, for the panel and the report.

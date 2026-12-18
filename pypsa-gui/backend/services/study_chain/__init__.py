@@ -840,19 +840,30 @@ def stored_basis(project_dir) -> Any:
 
 
 def restore_basis(project_dir, before: Any, cid: str, wrote: Mapping) -> bool:
-    """Undo a write of criterion ``cid``: put the stored basis back to ``before``
-    (None: nothing stored), under the metadata lock, only while ``cid`` still
-    holds ``wrote``, so a write made since is never clobbered. Whether it did."""
+    """Undo a write of criterion ``cid``: put that one criterion back as it was
+    in ``before`` (None: no basis was stored, so the template default's), under
+    the metadata lock, only while ``cid`` still holds ``wrote``. Every other
+    part of the basis stays as it is now, so a write made since is never
+    reverted; when nothing else differs from the default, nothing stays stored.
+    Whether it undid the write."""
 
     def write(stored: Any) -> dict:
         current = (stored or {}).get(BASIS_KEY) if isinstance(stored, dict) else None
         if ((current or {}).get("criteria") or {}).get(cid) != wrote:
             raise _Unchanged(current)
+        default, problem, _ = _basis_of(project_dir, None, grid_code=False)
+        if default is None:
+            raise StudyChainStoreError(f"{problem}; not put back")
+        old = (before or default)["criteria"].get(cid)
+        criteria = {k: v for k, v in current["criteria"].items() if k != cid}
+        if old is not None:
+            criteria[cid] = old
+        basis = B.validate({**current, "criteria": criteria})
         out = dict(stored)
-        if before is None:
+        if before is None and basis == default:
             out.pop(BASIS_KEY, None)
         else:
-            out[BASIS_KEY] = before
+            out[BASIS_KEY] = basis
         return out
 
     try:

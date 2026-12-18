@@ -295,7 +295,7 @@ def with_user_limits(template: dict | None, project_dir) -> dict | None:
     takes the user's source (and value), so a confirmed limit leaves the
     to-check items and an assumed one shows the user's value. A ramp the
     sidecar saved before the basis held it is no limit (R5 (b)): its row has
-    no value, stays to check, and carries the scorecard's ``problem`` text.
+    no value, stays to check, and carries a ``problem`` saying so.
     Carries the sidecar's hash, so the flow's readiness key moves with it.
     The template file itself is not touched."""
     if template is None:
@@ -305,8 +305,8 @@ def with_user_limits(template: dict | None, project_dir) -> dict | None:
         return template
     problem = None
     if legacy is not None:
-        from services.adequacy.grid_readiness import RAMP_LEGACY, RAMP_UNREADABLE
-        problem = RAMP_UNREADABLE.format(RAMP_LEGACY.format(legacy))
+        from services.adequacy.grid_readiness import RAMP_LEGACY_FLOW
+        problem = RAMP_LEGACY_FLOW.format(legacy)
         limits.pop("connection_ramp")
     ledger = []
     for row in template.get("ledger") or []:
