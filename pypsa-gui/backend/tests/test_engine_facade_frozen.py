@@ -24,7 +24,8 @@ the G2 additions of `2026-10-07-ic-g1-g2-campus-equipment.md` G-11:
 the `degradation` keyword of `build_finance_case` and `FinanceCase.degradation`;
 and study harness 53 of 2026-12-09: the `network_fingerprint` keyword of
 `assemble_finance_sections`; and LG-03 PR1 of 2026-12-18: the
-`series_semantics` keyword of `bind_commercial`).
+`series_semantics` keyword of `bind_commercial`; and LG-03 PR2 of 2026-12-18: the
+`currency` keyword of `put_flat_export_series`).
 
 Every facade name is imported and its call signature pinned with
 `inspect.signature` against the expectation below, so any change — a renamed
@@ -180,8 +181,8 @@ SIGNATURES: dict[str, str] = {
     "services.library.export_series.put_flat_export_series":
         "(db: 'DBSession', org_id: 'UUID', name: 'str', eur_per_mwh: 'float', *, snapshots, "
         "source: 'str' = 'flat export price', vintage_year: 'int | None' = None, "
-        "description: 'str | None' = None, created_by: 'UUID | None' = None, "
-        "root: 'Path | None' = None) -> 'PriceSeriesRef'",
+        "description: 'str | None' = None, currency: 'str | None' = None, "
+        "created_by: 'UUID | None' = None, root: 'Path | None' = None) -> 'PriceSeriesRef'",
 }
 
 # Result types the guided study reads by attribute.

@@ -264,6 +264,11 @@ price-series currency); `CommercialConfig` gains `reserve_products`. Omitting bo
 `commercial.binding.bind_commercial` gains the trailing optional keyword `series_semantics: Callable[[object], object] | None = None`
 (a series ref's verified semantic manifest). Omitting it binds as before for refs without `semantics`; a reserve price ref that
 carries `semantics` is then refused (409 `semantics_unverified`), never read unverified.
+**Changes (2026-12-18, LG-03 PR2, `.scratch/library-gap-implementation/issues/03-semantic-source-manifest.md`):**
+`library.export_series.put_flat_export_series` gains the keyword-only `currency: str | None = None` (before `created_by`;
+the ISO code the flat price is in). With it and a tz-aware axis of one regular step, the minted ref also carries a
+semantic manifest (`{currency}/MWh`) and the stored unit names that currency. Omitting it mints as before (EUR/MWh,
+no semantics); the series values and their hash are unchanged either way.
 **Changes (2026-11-17, project-io 03, `.scratch/project-io/issues/03-self-contained-folder.md`):**
 `library.items.resolve` and `library.series_store.resolve` gain the trailing keyword-only `project_dir: Path | None = None`:
 they read the project's own copy under `library/` first, when it hashes to the ref. Omitting it resolves from the org's
