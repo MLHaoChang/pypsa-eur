@@ -208,3 +208,9 @@ Rulings recorded by gatekeeper A sessions (A, A2: gridspine, DC, grid-to-process
 1. A parity test between a refactored route and another caller of the same extracted function is circular. Pin the route's body with a whole-dict literal on a fixture (#2833 E2).
 2. A result hook inside a loop catches only its module's named refusal, so the module validates every input up front and wraps its dependencies' refusals (for example rbd's ValueError) as its own. Never `except Exception` (#2829 B1, #2825 G2).
 3. Report chapters that print engine numbers outside evidence_hash state their source's run identity (digest or ran_at), and say they are not covered by the staleness check (#2833 R1).
+
+## Standing rulings (GK A (58), recorded 2026-12-18)
+
+1. A caller sweep for a new refusal type checks every handler's branch, not only that it is caught. A handler that reads the type as "not applicable" silently changes behaviour (#2840: linked_outputs read DcBackupError as "not DC").
+2. A freshness bracket around a live read re-resolves the context after the read and compares identity as well as revision: a swap replaces the object (#2847 T1b).
+3. A stage that annotates rows it took from a cached frozen plan copies them first: a later stage dumps the same objects (#2839 M1).
