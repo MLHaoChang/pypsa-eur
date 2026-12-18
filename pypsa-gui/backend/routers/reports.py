@@ -416,9 +416,17 @@ def _study_time_base_source(project: AuthorizedProject) -> dict[str, Any]:
     """The time-base chapter's source (DC chain 33): the figures GET /time-base-fidelity returns, read through
     the route's own function, never recomputed. Every refusal is a named state with its plain message."""
     from routers import time_base_fidelity as tbf_router
+    from services import study_chain
 
+    ctx = study_chain._resident(project.name, project.registry_key)
     try:
-        return {"time_base": {"state": "current", "figures": tbf_router.get_time_base_fidelity(project)}}
+        before = getattr(ctx, "network_revision", None)
+        figures = tbf_router.get_time_base_fidelity(project)
+        after = getattr(ctx, "network_revision", None)
+        if before != after:     # an edit landed during the read: the figures may be a mix
+            logger.warning("reports: time base not read: network revision moved %r -> %r", before, after)
+            return {"time_base": {"state": "busy", "message": "The network was edited while its time base was read."}}
+        return {"time_base": {"state": "current", "figures": figures, "network_revision": after}}
     except HTTPException as exc:
         d = exc.detail if isinstance(exc.detail, dict) else {}
         state = _TIME_BASE_KINDS.get(d.get("error_kind"), "busy" if d.get("error_kind") == "network_busy" else "unknown")

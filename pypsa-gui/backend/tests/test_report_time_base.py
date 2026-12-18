@@ -76,7 +76,7 @@ FIG = {
     "member_traces": [{"id": "best"}],
     "notes": ["Cost and storage throughput are not evaluated in this view."],
 }
-CURRENT = {"state": "current", "figures": FIG}
+CURRENT = {"state": "current", "figures": FIG, "network_revision": 7}
 
 
 def _doc(**src):
@@ -99,7 +99,12 @@ def test_without_the_source_there_is_no_chapter():
 def test_the_payload_is_pinned_whole_and_drops_only_the_plot_series():
     payload = C.study_time_base_payload(CURRENT)
     assert payload == {
-        k: v for k, v in FIG.items() if k not in ("duration_curves", "member_traces")
+        **{
+            k: v
+            for k, v in FIG.items()
+            if k not in ("duration_curves", "member_traces")
+        },
+        "network_revision": 7,
     }
 
 
@@ -136,6 +141,7 @@ def test_the_chapter_says_it_is_a_live_read_outside_the_staleness_check():
     text = _text(sec)
     assert sec.status == "ok" and "not covered by the report's staleness check" in text
     assert "Cost and storage throughput are not evaluated" in text
+    assert "network revision 7" in text
 
 
 @pytest.mark.parametrize(
@@ -431,3 +437,62 @@ def test_a_refusal_without_a_message_reads_its_state_and_never_prints_none(
     sec = _section(client, route.name)
     text = json.dumps(sec)
     assert sec["status"] == "not_established" and word in text and "None" not in text
+
+
+def test_every_stored_score_key_is_printed():
+    score = {
+        "value": 63,
+        "band": "poor",
+        "basis": "worst metric error",
+        "worst_metric": "peak_net_load",
+        "worst_error_pct": 37.03703703703704,
+        "tolerance_pct": 3.0,
+        "fair_pct": 10.0,
+        "reason": None,
+    }
+    ev, _ = _doc(
+        time_base={
+            "state": "current",
+            "figures": {**FIG, "score": score},
+            "network_revision": 7,
+        }
+    )
+    by_q = {r[0]: r for r in ev.tables[C.STUDY_TIME_BASE].rows}
+    assert by_q["Fidelity score"] == [
+        "Fidelity score",
+        "63",
+        "band poor; worst metric error",
+    ]
+    assert by_q["Fidelity score: worst metric"][1] == "peak_net_load"
+    assert by_q["Fidelity score: worst error"][1] == "37.03703703703704 %"
+    assert by_q["Fidelity score: good within"][1] == "3.0 %"
+    assert by_q["Fidelity score: fair within"][1] == "10.0 %"
+
+
+def test_the_report_route_prints_the_revision_it_read(client, route):
+    route.ctx.network_revision = 41
+    assert "network revision 41" in json.dumps(_section(client, route.name))
+
+
+def test_a_revision_that_moves_during_the_read_states_busy_and_prints_no_figures(
+    client, route, monkeypatch, caplog
+):
+    from routers import time_base_fidelity as tbf
+
+    real = tbf.get_time_base_fidelity
+
+    def edit_during(proj):
+        out = real(proj)
+        route.ctx.network_revision += 1
+        return out
+
+    monkeypatch.setattr(tbf, "get_time_base_fidelity", edit_during)
+    with caplog.at_level(logging.WARNING):
+        sec = _section(client, route.name)
+    text = json.dumps(sec)
+    assert (
+        sec["status"] == "not_established"
+        and "being written to" in text
+        and "63" not in text
+    )
+    assert any("revision moved" in r.message for r in caplog.records)

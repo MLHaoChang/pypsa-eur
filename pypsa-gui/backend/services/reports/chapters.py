@@ -1109,7 +1109,7 @@ def study_time_base_payload(src: dict | None) -> dict | None:
             or not all(isinstance(m, dict) for m in fig["metrics"]) \
             or not all(isinstance(c, dict) and isinstance(c.get("days"), list) for c in fig["stress_cases"]):
         return None
-    return {k: fig[k] for k in _TIME_BASE_KEYS}
+    return {**{k: fig[k] for k in _TIME_BASE_KEYS}, "network_revision": src.get("network_revision")}
 
 
 def study_time_base_reason(src: dict | None) -> str:
@@ -1143,6 +1143,10 @@ def study_time_base_table(payload: dict, source_path: str):
     rows.append(["Fidelity score", _stored(sc.get("value")),
                  f"band {F.fmt_text(sc.get('band'))}; {F.fmt_text(sc.get('basis'))}"
                  + (f"; {sc['reason']}" if sc.get("reason") else "")])
+    rows.append(["Fidelity score: worst metric", F.fmt_text(sc.get("worst_metric")), ""])
+    rows.append(["Fidelity score: worst error", _stored(sc.get("worst_error_pct"), "%"), ""])
+    rows.append(["Fidelity score: good within", _stored(sc.get("tolerance_pct"), "%"), ""])
+    rows.append(["Fidelity score: fair within", _stored(sc.get("fair_pct"), "%"), ""])
     for c in payload["stress_cases"]:
         cid = F.fmt_text(c.get("id"))
         for key, unit in (("probability", None), ("severity_mwh", "MWh"), ("peak_net_load_mw", "MW"),
@@ -1161,7 +1165,8 @@ def study_time_base_table(payload: dict, source_path: str):
 
 
 def study_time_base_disclosures(payload: dict) -> list[str]:
-    out = ["Read live from the project's open network when this report was made, as the time-base view "
-           "returns it: not a stored run, not recomputed here, and not covered by the report's staleness check."]
+    out = [f"Read live from the project's open network (network revision {F.fmt_text(payload.get('network_revision'))}, "
+           "unchanged during the read) when this report was made, as the time-base view returns it: not a stored "
+           "run, not recomputed here, and not covered by the report's staleness check."]
     out += [str(n) for n in payload["notes"]]
     return out
