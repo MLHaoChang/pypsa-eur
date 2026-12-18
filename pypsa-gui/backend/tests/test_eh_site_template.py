@@ -494,3 +494,23 @@ def test_a_ride_through_site_solves_and_costs_at_least_the_ups_bridged_plan(
     assert r.metrics["project_pre_tax_npv"] is not None
     if "baseline_island_rows_relaxed" in case.flags:
         assert island_breakeven(r, case) is not None
+
+
+def test_the_two_feeders_are_assumed_independent_with_the_common_cause_sensitivity():
+    # DC COH 29 (GK A F1): the pass holds at beta = 0 only; the ledger says so.
+    n = S.build_eh_site(S.site_params({}))
+    q = [n.links.at[f, "outage_rate_value"] for f in S.CRITICAL_FEEDERS]
+    assert q == [0.005, 0.005]
+    assert [n.links.at[f, "mttr_hours"] for f in S.CRITICAL_FEEDERS] == [72.0, 72.0]
+    # The hand check: both out together, 0.005**2 * 8760 = 0.219 h/yr.
+    assert q[0] * q[1] * 8760 == pytest.approx(0.219, abs=1e-3)
+    row = {r["item"]: r for r in S.template_meta(S.site_params({}))["ledger"]}[
+        "feeder common-cause failure"]
+    assert row["source"] == "assumed" and "beta = 0" in row["value"]
+    note = row["note"]
+    assert "0.22 h/yr" in note and "43.8 \u00d7 beta h/yr" in note
+    # UX (53): sentence rules, no raw bus id, no "; ", names the control.
+    assert note[0].isupper() and "site_mv" not in note and "; " not in note
+    assert "Common-cause groups in Results" in note
+    # beta 0.05 adds beta * 0.005 * 8760 = 2.19 h/yr, above the 2 h/yr goal.
+    assert 0.05 * q[0] * 8760 == pytest.approx(2.19, abs=1e-2)

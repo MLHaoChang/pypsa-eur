@@ -226,12 +226,17 @@ def review_report(report: dict, record: dict | None = None,
             out = (f"{', '.join(fs)} {'is' if len(fs) == 1 else 'are'}"
                    if fs else "its feeder is")
             return (f"{buses} could add up to {_fmt(pb, 'h/yr', 1)} while "
-                    f"{out} out. The study did not resolve these hours."
+                    f"{out} out."
                     if pb is not None else
                     f"{buses} could add more hours while {out} out. The "
                     "study did not record a bound.")
 
-        title = " ".join([lead] + ([_unresolved(p) for p in pk] if pk else
+        # UX (51): the "not resolved" sentence once, after the last pocket.
+        resolved = ([_unresolved(p) for p in pk]
+                    + (["The study did not resolve these hours."]
+                       if any(_num(p.get("bound_h_per_year")) is not None
+                              for p in pk) else []))
+        title = " ".join([lead] + (resolved if pk else
                                    [f"{', '.join(feeders)} cannot be bounded."]))
         # GK R2: a feeder without outage data is taken as always out; its
         # data is then the first thing that settles the verdict.

@@ -45,7 +45,12 @@ def get_study_chain(proj: AuthorizedProject = ProjectAccessDep) -> dict:
 
 @router.get("/{name}/study-chain/assumptions")
 def get_assumptions(proj: AuthorizedProject = ProjectAccessDep) -> dict:
-    """Every assumption the project's runs used (DC chain 05).
+    return assumptions_payload(proj)
+
+
+def assumptions_payload(proj: AuthorizedProject) -> dict:
+    """Every assumption the project's runs used (DC chain 05); the route's body, which the report's
+    "Inputs and assumptions" chapter reads too (DC chain 33).
 
     The run's fallbacks are read from the open network under its write epoch
     (``study_chain._quiet``): never under the mutation lock a solve holds. A

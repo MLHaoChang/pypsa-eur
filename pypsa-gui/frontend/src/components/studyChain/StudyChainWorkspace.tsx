@@ -1,0 +1,94 @@
+// Expert's study-chain workspace (DC 37 PR1): one card per stage, grouped as the UX flow reads, in place of
+// the stepper's rows. A card holds what Guided's row holds (state, assumed count, why it is out of date,
+// the one opener, the stage sentence) from the same data (stageChain.tsx), so Expert never shows less than
+// Guided. The slots for run and knobs, artefacts and readiness come in later PRs; the battery slot is DC 19's.
+// A project without a chain shows nothing.
+import { openStudyBasis, STAGE_INPUT_HOME } from '../../layout/flowNavigation'
+import { ISLAND_SOURCE_WORDS } from '../../pages/islandWords'
+import { STAGE_LINE_WORDS } from './stageCardWords'
+import StageOpeners, { StageNoResult } from './StageOpeners'
+import { StagePill, nextStage, showsAssumed, stageNote, useStageChain } from './stageChain'
+import type { StageRow } from '../../api/studyChain'
+
+/** The groups, in order; a stage the record adds that none lists falls into the last. */
+export const STAGE_GROUPS: { id: string, title: string, stages: string[] }[] = [
+  { id: 'inputs', title: 'Inputs', stages: ['inputs', 'load'] },
+  { id: 'studies', title: 'Studies', stages: ['time_base', 'ram', 'planning', 'dispatch', 'dynamics'] },
+  { id: 'report', title: 'Report', stages: ['report'] },
+]
+
+export function groupStages(rows: StageRow[]): { id: string, title: string, rows: StageRow[] }[] {
+  const listed = new Set(STAGE_GROUPS.flatMap(g => g.stages))
+  return STAGE_GROUPS.map((g, i) => ({
+    id: g.id, title: g.title,
+    rows: rows.filter(r => g.stages.includes(r.stage) || (i === STAGE_GROUPS.length - 1 && !listed.has(r.stage))),
+  })).filter(g => g.rows.length > 0)
+}
+
+export default function StudyChainWorkspace() {
+  const { mode, controlInScope, data, assumed, holds } = useStageChain()
+  if (!data || !data.started || data.stages.length === 0) return null
+  const next = nextStage(data.stages)
+  const label = (s: string) => data.stages.find(r => r.stage === s)?.label ?? s
+  const order = data.stages.map(r => r.stage)
+  return (
+    <section aria-label="Study chain" data-testid="study-chain-workspace" className="flex flex-col gap-3 text-[12px]">
+      <header className="flex flex-wrap items-baseline gap-x-3">
+        <h3 className="text-[12px] font-semibold">Study chain</h3>
+        <span className="text-[11px] text-muted" data-testid="study-chain-basis">
+          Study basis:{' '}
+          <button type="button" onClick={() => openStudyBasis('Study chain')} className="text-link underline underline-offset-2">
+            Set in Scenarios &amp; optimisation ›
+          </button>
+        </span>
+      </header>
+      {groupStages(data.stages).map(g => (
+        <div key={g.id} data-testid={`stage-group-${g.id}`} className="flex flex-col gap-1.5">
+          <h4 className="text-[11px] font-semibold uppercase tracking-wide text-muted">{g.title}</h4>
+          <ol className="flex flex-col gap-2">
+            {g.rows.map(row => {
+              const note = stageNote(row, label)
+              return (
+                <li key={row.stage} data-testid={`stage-${row.stage}`} data-status={row.status}
+                  className="flex flex-col gap-1 rounded border border-border bg-surface px-3 py-2">
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                    <span className="inline-flex items-center gap-2 whitespace-nowrap">
+                      <span className="w-4 text-right text-muted">{order.indexOf(row.stage) + 1}</span>
+                      <span className="font-medium">{row.label}</span>
+                      <StagePill row={row} />
+                      {row.stage === next && !STAGE_INPUT_HOME[row.stage] && (
+                        <span data-testid={`stage-${row.stage}-next`} className="text-[11px] text-muted">Next</span>
+                      )}
+                      {showsAssumed(row, assumed) && (
+                        <span data-testid={`stage-${row.stage}-assumed`}
+                          className="rounded-full bg-warn/12 px-2 py-0.5 text-[11px] text-warn whitespace-nowrap">
+                          {ISLAND_SOURCE_WORDS.assumed} · {assumed[row.stage]}
+                        </span>
+                      )}
+                    </span>
+                  </div>
+                  <StageNoResult row={row} mode={mode} holds={holds} />
+                  {STAGE_LINE_WORDS[row.stage] && (
+                    <p className="pl-6 text-[11px] text-muted" data-testid={`stage-${row.stage}-line`}>{STAGE_LINE_WORDS[row.stage]}</p>
+                  )}
+                  {note && (
+                    <p className="pl-6 text-[11px] text-muted" data-testid={`stage-${row.stage}-why`}>{note.map(l => <span key={l} className="block">{l}</span>)}</p>
+                  )}
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 pl-6">
+                    <StageOpeners row={row} next={next} mode={mode} controlInScope={controlInScope} holds={holds} />
+                  </div>
+                  {row.stage === 'ram' && <div data-testid="stage-battery-slot" className="empty:hidden" />}
+                </li>
+              )
+            })}
+          </ol>
+        </div>
+      ))}
+      {data.stages.some(r => showsAssumed(r, assumed)) && (
+        <p className="text-[11px] text-muted" data-testid="study-chain-assumed-key">
+          Assumed: a result of this stage rests on an assumed input.
+        </p>
+      )}
+    </section>
+  )
+}

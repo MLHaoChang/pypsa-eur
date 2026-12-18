@@ -751,7 +751,7 @@ def certification_note(rows: list[dict]) -> str | None:
             "added to the expected shortfall, taking each feeder's outages "
             "as independent. "
             # GK A B2: never one interval read as covering both methods.
-            "Their expected hours are added to both ends of the simulated "
+            f"{'Its' if len(by[COMPOSED]) == 1 else 'Their'} expected hours are added to both ends of the simulated "
             "confidence interval, which covers only the sampled feeders. "
             "The interval does not cover the outage-rate inputs. The hub "
             "simulation still counts that bus's load as demand while it is "

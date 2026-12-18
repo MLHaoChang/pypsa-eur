@@ -770,7 +770,7 @@ def test_composed_and_sampled_pockets_are_each_counted_once():
         "its confidence interval. Added in closed form for crit2_feeder: the "
         "loss of supply at a must-stay-on bus with no supply of its own is "
         "added to the expected shortfall, taking each feeder's outages as "
-        "independent. Their expected hours are added to both ends of the "
+        "independent. Its expected hours are added to both ends of the "
         "simulated confidence interval, which covers only the sampled "
         "feeders. The interval does not cover the outage-rate inputs. The hub "
         "simulation still counts that bus's load as demand while it is cut "
@@ -869,12 +869,19 @@ def test_mc_pocket_specs_never_samples_a_chained_feeder(chained):
         assert (row["model"], pocket.bound) == ("sampled", False)
 
 
-def test_the_generic_site_template_fails_certification_on_its_one_feeder():
-    # DC COH 28 (GK A): the generic site's critical bus hangs on one feeder
-    # (0.005 unavailability, 72 h repair). Sampled, its outages are the
-    # honest "Not certified" against a 2 h/yr goal, near the 43.8 h/yr the
-    # old bound held as "inconclusive". The harness pilot gives its own
-    # site a second feeder; this keeps the template's finding.
+def test_the_generic_site_template_certifies_on_its_two_feeders():
+    # DC COH 29 (EH29-FEEDER-1): the generic site's critical bus hangs on two
+    # N-1 feeders, each 0.005 unavailability and 72 h repair. Hand check: both
+    # out together = 0.005**2 * 8760 = 0.22 h/yr, far under the 2 h/yr goal, so
+    # the sampled verdict is "pass". (With one feeder it read "fail" at ~43.8
+    # h/yr, DC COH 28.) GK A F2: the sampled estimate here is exactly 0 with a
+    # [0, 0] interval at 200, 1000 and 3000 draws. The study's sampled windows
+    # (504 snapshots of an 18-year horizon) rarely hold a ~36 h double outage,
+    # so the study cannot resolve 0.22 h/yr. The pass is the hand check
+    # (pinned from the template's own outage data in test_eh_site_template
+    # ``test_the_two_feeders_are_assumed_independent...``), not a measured
+    # 0.22; this test pins the verdict, both feeders sampled, and that a
+    # one-feeder site fails (the negative control at the end of this file).
     from models.energy_hub import default_strong_grid_pack
     from project_templates import eh_site as site
 
@@ -891,8 +898,34 @@ def test_the_generic_site_template_fails_certification_on_its_one_feeder():
     report = _run(n, pack)
     pay = report.sections["certification"].payload
     rows = {r["name"]: r["model"] for r in pay["critical_feeders"]}
-    assert rows == {"critical_feeder": "sampled"}
-    assert pay["verdict"] == "fail"
+    assert rows == {"critical_feeder": "sampled", "critical_feeder_2": "sampled"}
+    assert pay["verdict"] == "pass"
     assert pay["feeder_bound"] is None
+    lo, hi = (x / pay["horizon_years"] for x in pay["lole_ci"])
+    assert hi < 2.0
+
+
+def test_the_generic_site_without_its_second_feeder_still_fails_certification():
+    # DC COH 29 (GK A F2), the negative control for the certifying test above:
+    # the same site on ONE feeder (0.005 unavailability, 72 h repair) is out
+    # ~43.8 h/yr, which the study does resolve (DC COH 28), so the second
+    # feeder is what turns "fail" into "pass".
+    from models.energy_hub import default_strong_grid_pack
+    from project_templates import eh_site as site
+
+    base = default_strong_grid_pack()
+    pack = base.model_copy(
+        update={
+            "availability": base.availability.model_copy(
+                update={"target_lole_h": 2.0, "certification_metric": "mc_lole"}
+            ),
+            "mc_draws": 200,
+        }
+    )
+    n = site.build_eh_site(site.site_params({"site_type": "hospital"}))
+    n.remove("Link", "critical_feeder_2")
+    pay = _run(n, pack).sections["certification"].payload
+    assert {r["name"] for r in pay["critical_feeders"]} == {"critical_feeder"}
+    assert pay["verdict"] == "fail"
     lo, hi = (x / pay["horizon_years"] for x in pay["lole_ci"])
     assert lo <= 43.8 <= hi

@@ -5,6 +5,7 @@ import StudyChainStepper, { assumedCounts, nextStage, becauseWords, failedWords,
 import * as nav from '../../layout/flowNavigation'
 import { studyChainApi, studyStagesApi, type AssumptionRow, type StageRow, type StageStatus, type StudyChainStages } from '../../api/studyChain'
 import { useUIStore } from '../../store/uiStore'
+import { STAGE_LINE_WORDS } from './stageCardWords'
 import { campusApi } from '../../api/campusElectrical'
 import { simulationApi, resultsApi } from '../../api/simulation'
 
@@ -244,5 +245,40 @@ describe('StudyChainStepper next, openers and assumed chips (DC 36)', () => {
     expect((await screen.findByTestId('stage-load-assumed')).textContent).toBe('Assumed · 2')
     expect(screen.queryByTestId('stage-ram-assumed')).toBeNull()
     expect(screen.getByTestId('study-chain-assumed-key').textContent).toContain('rests on an assumed input')
+  })
+})
+
+describe('Guided stage lines (DC 36 PR2)', () => {
+  const LINES: Record<string, string> = {
+    time_base: 'The study runs on a set of representative days instead of all 365 days of the year.',
+    ram: 'It shows how often the site keeps its power on against the goal, and which single parts it depends on most.',
+    dispatch: 'It runs the plant hour by hour on an ordinary day and on a day when something trips.',
+    dynamics: 'Download the case, run it in your own tool, then upload the results for a verdict.',
+  }
+  it('pins one plain sentence per stage in Guided, beside the record\'s own status word', async () => {
+    mount(chain({ ram: 'done', dynamics: 'skipped' }))
+    await screen.findByTestId('study-chain-stepper')
+    for (const [st, line] of Object.entries(LINES)) {
+      expect(STAGE_LINE_WORDS[st]).toBe(line)
+      expect(screen.getByTestId(`stage-${st}-line`).textContent).toBe(line)
+    }
+    expect(screen.getByTestId('stage-dynamics').textContent).toContain('Skipped')
+    expect(screen.queryByTestId('stage-load-line')).toBeNull()
+  })
+  it('puts the no-result line before the sentence', async () => {
+    mount(chain({ ram: 'done' }), 'guided', false)
+    const row = await screen.findByTestId('stage-ram-no-result')
+    expect(row.compareDocumentPosition(screen.getByTestId('stage-ram-line')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+  it('shows none in Expert', async () => {
+    mount(chain({}), 'expert')
+    await screen.findByTestId('study-chain-stepper')
+    for (const st of Object.keys(LINES)) expect(screen.queryByTestId(`stage-${st}-line`)).toBeNull()
+  })
+  it('keeps the Assumed chip off a stage whose only assumed row is a check:* row', async () => {
+    mount(chain({ ram: 'done' }), 'guided', true, true, true,
+      [{ key: 'check:pq', stage: 'ram', provenance: 'assumed' } as AssumptionRow])
+    await screen.findByTestId('stage-ram-line')
+    expect(screen.queryByTestId('stage-ram-assumed')).toBeNull()
   })
 })

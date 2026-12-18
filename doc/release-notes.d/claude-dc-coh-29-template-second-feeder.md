@@ -1,0 +1,1 @@
+* Fix(pypsa-gui): The generic energy-hub site template now has a second (N-1) feeder to its critical bus, so it certifies against its 2 h/yr goal instead of reading "Not certified" on one feeder. The held-certification finding states "The study did not resolve these hours." once, and the certification note says "Its expected hours" when one feeder is added in closed form.
