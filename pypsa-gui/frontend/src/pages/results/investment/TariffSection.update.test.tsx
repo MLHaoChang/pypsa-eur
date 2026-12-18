@@ -19,7 +19,7 @@ const REF1 = { kind: 'tariff' as const, id: 'nl-tou', version: 1, hash: hash('a'
 const REF2 = { ...REF1, version: 2, hash: hash('b') }
 const tariff = (rate: number) => ({ id: 'nl-tou', name: 'NL TOU', jurisdiction: 'NL', valid_from: '2030-01-01',
   items: [{ id: 'energy', kind: 'energy', unit: 'per_kwh', periods: [{ name: 'day', rate }] }] })
-const ENTRY: UpdateEntry = { slot: 'tariff', pinned: REF1, latest: REF2,
+const ENTRY: UpdateEntry = { slot: 'tariff', contract_id: null, pinned: REF1, latest: REF2,
   changes: [{ key: 'items', old: 0.2, new: 0.25, present_old: true, present_new: true }] }
 const RATE = 'Item energy period 1 rate'
 
