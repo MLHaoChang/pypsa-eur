@@ -1756,8 +1756,8 @@ def _uif_row(inp: _Inputs, screen: dict, table, common: dict, case: str = "grid"
     value, top = max(pairs, key=lambda p: p[0])
     blank = [c for c in UIF_ROW_COLUMNS[1:] if pd.isna(top[c]) or not str(top[c]).strip()]
     if blank:
-        return _row(SSTI_UIF, _SSTI_REQ[SSTI_UIF],
-                    note=_ssti_say(f"The run's UIF table's worst row has no {', '.join(blank)}"), **unknown)
+        return _ssti_unchecked(SSTI_UIF, "UIF", f"the run's UIF table's worst row has no {', '.join(blank)}",
+                               unknown)
     against = "the assumed screening threshold" if assumed_limit else "the threshold"
     words = "above" if flagged else "at or below"
     from services.grid_compliance.ssti_source import _text
@@ -1919,8 +1919,8 @@ def _subsync_row(inp: _Inputs, screen: dict, resonance, common: dict) -> dict:
                         **dict(unknown, verdict=SSTI_VERDICTS[SUBSYNC_SR]["clear"], project_value=SUBSYNC_NO_RESONANCE))
         series = series[subsync_judged(series)]
     if series is None or series.empty or "margin_hz" not in series:
-        return _row(SUBSYNC_SR, _SSTI_REQ[SUBSYNC_SR],
-                    note=_ssti_say("The run wrote no torsional margin for a series resonance"), **unknown)
+        return _ssti_unchecked(SUBSYNC_SR, "series resonance",
+                               "the run wrote no torsional margin for a series resonance", unknown)
     # Fail closed like the UIF row (GK A2 R2): a margin that is not a number, a least margin that
     # contradicts the run's verdict, or a least-margin row that cannot say where it sits reads unknown.
     margins = [(_ssti_hz(r["margin_hz"]), r) for _, r in series.iterrows()]
@@ -1933,8 +1933,8 @@ def _subsync_row(inp: _Inputs, screen: dict, resonance, common: dict) -> dict:
                                f"contradicts its verdict {_ssti_shown(verdict)} against the clearance {limit:g} Hz",
                                unknown)
     if blank := [c for c in SUBSYNC_ROW_COLUMNS if c not in r or pd.isna(r[c]) or not str(r[c]).strip()]:
-        return _row(SUBSYNC_SR, _SSTI_REQ[SUBSYNC_SR], note=_ssti_say(
-            f"The run's resonance table's least-margin row has no {', '.join(blank)}"), **unknown)
+        return _ssti_unchecked(SUBSYNC_SR, "series resonance",
+                               f"the run's resonance table's least-margin row has no {', '.join(blank)}", unknown)
     f_comp, f_mode = _ssti_hz(r["f_comp_hz"]), _ssti_hz(r["mode_hz"])
     if f_comp is None or f_mode is None:
         return _ssti_unchecked(SUBSYNC_SR, "series resonance", "the run's resonance table's least-margin row "
