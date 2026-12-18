@@ -22,13 +22,22 @@ import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "pypsa-gui" / "backend"))
 
+from services import site_service as ss  # noqa: E402
+
 from gridspine.schema.contracts import ContractError  # noqa: E402
 from gridspine.templates.campus_assets import DEFAULT_PATH, load_asset_library  # noqa: E402
-from services import site_service as ss  # noqa: E402
 
 ENVELOPE = {"width_m": 12.2, "depth_m": 2.44, "height_m": 2.9}
 KEY = "Transformer:T1"
-DIMENSION_WORDS = ("width", "depth", "height", "footprint", "dimension", "clearance", "area")
+DIMENSION_WORDS = (
+    "width",
+    "depth",
+    "height",
+    "footprint",
+    "dimension",
+    "clearance",
+    "area",
+)
 
 
 def _doc():
@@ -51,11 +60,16 @@ def test_lg04_03_explicit_envelope_is_byte_equal_when_the_library_changes(tmp_pa
     returned = ss.read_sites(tmp_path)
     assert returned["asset_footprints"][KEY] == ENVELOPE
 
-    def reprice(d):  # a new library edition: other prices and another transformer rating
+    def reprice(
+        d,
+    ):  # a new library edition: other prices and another transformer rating
         d["transformers"][0]["capex_eur"]["value"] += 1
         d["transformers"][0]["s_mva"]["value"] *= 2
 
-    for lib in (load_asset_library(), load_asset_library(_library_variant(tmp_path, reprice))):
+    for lib in (
+        load_asset_library(),
+        load_asset_library(_library_variant(tmp_path, reprice)),
+    ):
         assert lib["transformers"]
         assert (tmp_path / "sites.json").read_bytes() == stored
         assert ss.read_sites(tmp_path)["asset_footprints"][KEY] == ENVELOPE
@@ -64,9 +78,18 @@ def test_lg04_03_explicit_envelope_is_byte_equal_when_the_library_changes(tmp_pa
 
 def test_lg04_04_the_library_carries_no_dimension_field():
     lib = load_asset_library()
-    for kind in ("transformers", "cables", "capacitor_banks", "shunt_reactors", "statcoms", "switchgear"):
+    for kind in (
+        "transformers",
+        "cables",
+        "capacitor_banks",
+        "shunt_reactors",
+        "statcoms",
+        "switchgear",
+    ):
         for entry in lib[kind]:
-            assert not [k for k in entry if any(w in k.lower() for w in DIMENSION_WORDS)], entry["id"]
+            assert not [
+                k for k in entry if any(w in k.lower() for w in DIMENSION_WORDS)
+            ], entry["id"]
 
 
 def test_lg04_04_no_footprint_is_derived_for_a_model_only_asset(tmp_path):
