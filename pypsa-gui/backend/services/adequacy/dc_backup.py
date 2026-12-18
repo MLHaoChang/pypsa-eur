@@ -1540,7 +1540,9 @@ def _planning(tpl, plan):
     periods = plan["periods"]
     if not isinstance(periods, (list, tuple)):
         raise refuse("the periods must be a list of whole years", "periods", periods)
-    years = tuple(whole("periods", y, "the periods must be whole years") for y in periods)
+    years = tuple(
+        whole("periods", y, "the periods must be whole years") for y in periods
+    )
     end_year = whole("end_year", plan["end_year"], "the end year must be a whole year")
     if any(b <= a for a, b in zip(years, years[1:])):
         raise refuse("the periods must be increasing years", "periods", periods)

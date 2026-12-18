@@ -1512,10 +1512,7 @@ def test_a_malformed_planning_block_is_the_specs_refusal(
     # GK A (59): the user text names the field, literally, and never a Python class name.
     with pytest.raises(dc_backup.DcBackupError) as err:
         dc_backup.project_spec(tmp_path, t)
-    assert (
-        str(err.value)
-        == f"Planning: {kind}."
-    )
+    assert str(err.value) == f"Planning: {kind}."
     assert not any(c in str(err.value) for c in ("KeyError", "ValueError", "TypeError"))
     s4 = S4.stage4_inputs(n, tmp_path, {})
     assert s4["backup_sizing"] is None
