@@ -25,11 +25,12 @@ import { ItemEditor } from './TariffBuilder'
 import { blankItem } from './tariffModel'
 import { SeriesSelect } from './SeriesSelect'
 import {
-  blankContract, CONNECTION, CONTRACT_ASSET_CLASSES, CONTRACT_FIELDS, OPEN_CONTRACT, CONTRACT_TYPES, contractErrors, contractType,
+  blankContract, CONNECTION, CONNECTION_LABELS, CONTRACT_ASSET_CLASSES, CONTRACT_FIELDS, OPEN_CONTRACT, CONTRACT_TYPES, contractErrors, contractType,
   isPlaceholder, onOpenContractRequest, missingRequired, needOwnValues, nextContractId, setField, startingPoint, unchangedPrices,
   unfilledPlaceholders, type ContractType, type FieldSpec,
 } from './contractModel'
 import { ACTION } from './actionStyle'
+import { SaveToLibrary } from './SaveToLibrary'
 
 const input = 'border border-border rounded px-1 py-0.5 text-[11px] bg-bg'
 
@@ -225,34 +226,34 @@ function ConnectionEditor({ current, series, errors, onSave }: {
       <legend className="font-semibold">Connection agreement</legend>
       {c.library_ref && <p className="text-muted" data-testid="ce-connection-pin">
         Copied from Library item {c.library_ref.id} v{c.library_ref.version}.</p>}
-      <label className="flex items-center gap-2"><span className="w-48">kind</span>
+      <label className="flex items-center gap-2"><span className="w-48">{CONNECTION_LABELS.kind}</span>
         <select aria-label="Connection kind" className={input} value={c.kind}
                 onChange={e => set({ kind: e.target.value as ConnectionAgreement['kind'] })}>
           <option value="firm">firm</option><option value="non_firm_static">non-firm, static</option>
           <option value="non_firm_dynamic">non-firm, dynamic (envelope)</option>
           <option value="fca">flexible connection (FCA)</option></select></label>
-      <label className="flex items-center gap-2"><span className="w-48">import cap (MW)</span>
+      <label className="flex items-center gap-2"><span className="w-48">{CONNECTION_LABELS.import_cap_mw}</span>
         <input type="number" step="any" min={0} aria-label="Import cap (MW)" className={`${input} w-28`}
                value={c.import_cap_mw ?? ''}
                onChange={e => set({ import_cap_mw: e.target.value === '' ? noCap : Number(e.target.value) })} /></label>
-      <label className="flex items-center gap-2"><span className="w-48">export cap (MW, optional)</span>
+      <label className="flex items-center gap-2"><span className="w-48">{CONNECTION_LABELS.export_cap_mw}</span>
         <input type="number" step="any" min={0} aria-label="Export cap (MW)" className={`${input} w-28`}
                value={c.export_cap_mw ?? ''} onChange={e => set({ export_cap_mw: num(e.target.value) })} /></label>
-      <label className="flex items-center gap-2"><span className="w-48">envelope series</span>
+      <label className="flex items-center gap-2"><span className="w-48">{CONNECTION_LABELS.envelope}</span>
         <SeriesSelect label="Envelope series" value={c.envelope ?? null} series={series}
                       onChange={r => set({ envelope: r })} /></label>
-      <label className="flex items-center gap-2"><span className="w-48">curtailment hours a year</span>
+      <label className="flex items-center gap-2"><span className="w-48">{CONNECTION_LABELS.curtailment_hours_per_year}</span>
         <input type="number" step="any" min={0} aria-label="Curtailment hours a year" className={`${input} w-28`}
                value={c.curtailment_hours_per_year ?? ''}
                onChange={e => set({ curtailment_hours_per_year: num(e.target.value) })} /></label>
-      <label className="flex items-center gap-2"><span className="w-48">curtailment compensation (per MWh)</span>
+      <label className="flex items-center gap-2"><span className="w-48">{CONNECTION_LABELS.curtailment_compensation_eur_per_mwh}</span>
         <input type="number" step="any" min={0} aria-label="Curtailment compensation per MWh" className={`${input} w-28`}
                value={c.curtailment_compensation_eur_per_mwh ?? ''}
                onChange={e => set({ curtailment_compensation_eur_per_mwh: num(e.target.value) })} /></label>
-      <label className="flex items-center gap-2"><span className="w-48">available from</span>
+      <label className="flex items-center gap-2"><span className="w-48">{CONNECTION_LABELS.available_from}</span>
         <input type="date" aria-label="Available from" className={input} value={c.available_from}
                onChange={e => set({ available_from: e.target.value })} /></label>
-      <label className="flex items-center gap-2"><span className="w-48">group (optional)</span>
+      <label className="flex items-center gap-2"><span className="w-48">{CONNECTION_LABELS.group}</span>
         <input aria-label="Connection group" className={input} value={c.group ?? ''}
                onChange={e => set({ group: e.target.value || null })} /></label>
       {c.capacity_fee ? (
@@ -276,6 +277,8 @@ function ConnectionEditor({ current, series, errors, onSave }: {
                 onClick={async () => { if (await onSave(null)) setC(null) }}>
           Remove the connection agreement</button>
       </div>
+      <SaveToLibrary kind="connection_agreement" what="the connection agreement"
+                     item={c as unknown as Record<string, unknown>} suggest="" />
     </fieldset>
   )
 }
@@ -664,7 +667,11 @@ function ContractForm({ contract, index, type, ctx, verdict, retry, errors, illu
         <p className="text-muted" data-testid="ce-illustrative-key">
           Illustrative EU default: a value inside a published range, not your contract's. Replace it with your own.</p>)}
       <Errors list={errors} />
-      <button type="button" className={ACTION} aria-label={`Remove ${label}`} onClick={onRemove}>Remove</button>
+      <div className="flex flex-wrap items-start gap-3">
+        <button type="button" className={ACTION} aria-label={`Remove ${label}`} onClick={onRemove}>Remove</button>
+        <SaveToLibrary kind="contract" what={rowName(contract, type)} item={rec} suggest={contract.id || ''}
+                       illustrative={Array.from(illustrative)} />
+      </div>
     </fieldset>
   )
 }

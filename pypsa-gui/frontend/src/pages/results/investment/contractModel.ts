@@ -305,3 +305,16 @@ export function unchangedPrices(c: CommercialContract, source: Record<string, un
   const r = c as unknown as Record<string, unknown>
   return [...PRICE_KEYS].filter(k => k in source && r[k] === source[k])
 }
+
+/** The connection agreement editor's field words (ContractsEditor's ConnectionEditor renders these; the Library's
+ *  refusal sentences reuse them, so the two cannot drift). */
+export const CONNECTION_LABELS = {
+  kind: 'kind',
+  import_cap_mw: 'import cap (MW)',
+  export_cap_mw: 'export cap (MW, optional)',
+  envelope: 'envelope series',
+  curtailment_hours_per_year: 'curtailment hours a year',
+  curtailment_compensation_eur_per_mwh: 'curtailment compensation (per MWh)',
+  available_from: 'available from',
+  group: 'group (optional)',
+} as const

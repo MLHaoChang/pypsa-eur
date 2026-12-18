@@ -16,6 +16,9 @@ export default function CommercialLibraryPage() {
       <p className="text-[11px] text-muted">
         Tariffs, contracts, connection agreements and price series.
       </p>
+      <p className="text-[11px] text-muted" data-testid="library-scope">
+        Items here are shared with everyone in your organisation.
+      </p>
       <LibraryBrowser onOpenInputs={openInputs} />
     </div>
   )
