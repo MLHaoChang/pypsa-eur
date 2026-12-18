@@ -222,6 +222,12 @@ def test_the_run_designs_after_its_scan_and_reads_back_fresh(hub):  # noqa: F811
         mp.setattr(
             cs,
             "harmonic_filter_basis",
+            lambda *a, **k: (_ for _ in ()).throw(ArithmeticError()),
+        )
+        assert ce.harmonic_filter_freshness(hub, run) == _unknown("ArithmeticError")
+        mp.setattr(
+            cs,
+            "harmonic_filter_basis",
             lambda *a, **k: (_ for _ in ()).throw(RuntimeError("a bug")),
         )
         with pytest.raises(RuntimeError):
@@ -346,6 +352,10 @@ def test_a_chosen_run_shows_its_figures(tmp_path):
         "chosen set with no branch",
         "chosen branch with no Mvar",
         "state in other case",
+        "a valid state other than the rows'",
+        "no rows",
+        "record lists an extra table",
+        "branches without a kind column",
     ],
 )
 def test_a_damaged_design_reads_as_an_error_never_a_crash(tmp_path, damage):
@@ -386,8 +396,20 @@ def test_a_damaged_design_reads_as_an_error_never_a_crash(tmp_path, damage):
     elif damage == "chosen branch with no Mvar":
         d.branches.assign(q_mvar=float("nan")).to_csv(branches_csv, index=False)
         _seal(run, "chosen")
-    else:
+    elif damage == "state in other case":
         _seal(run, "Chosen")
+    elif damage == "a valid state other than the rows'":
+        _seal(run, "no filter needed")
+    elif damage == "no rows":
+        d.rows.iloc[0:0].to_csv(rows_csv, index=False)
+        _seal(run, "no passing set")
+    elif damage == "record lists an extra table":
+        meta = json.loads((run / ce.HARMONIC_FILTER_META).read_text())
+        meta["files"]["extra.csv"] = "0" * 64
+        (run / ce.HARMONIC_FILTER_META).write_text(json.dumps(meta))
+    else:
+        d.branches.drop(columns="kind").to_csv(branches_csv, index=False)
+        _seal(run, "chosen")
     out = ce._harmonic_filter_results(run)
     assert out == {"error": ce.FILTER_UNREADABLE, "state": "error"}
     (r,) = [r for r in es.build(run)["rows"] if r["kind"] == "filter"]
