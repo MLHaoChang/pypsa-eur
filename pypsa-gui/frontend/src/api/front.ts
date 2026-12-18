@@ -70,6 +70,8 @@ export interface FrontResult {
   points: FrontPoint[]
   reliability_basis?: 'mc_eue' | 'lp_ens'
   reliability_basis_note?: string | null
+  /** DC chain 72 PR 2d: the stored maintenance windows this run did not model (a disclosure; absent with none). */
+  maintenance_note?: string | null
   degenerate?: FrontDegenerate | null
   warning?: string | null
   aborted?: boolean
