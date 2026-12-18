@@ -3,7 +3,7 @@
 
 # LG-03: Bind interpretation-critical source semantics without rewriting numerical pins
 
-Status: in-review (PR1 #2883 merged at 0e93c693; PR2 open: route/export read-back, writer, GK B follow-ups)
+Status: done (PR1 #2883 merged at 0e93c693; PR2 #2894 merged at c6472572)
 Type: research-and-implementation
 Priority: P1
 Group: R0
