@@ -269,6 +269,10 @@ carries `semantics` is then refused (409 `semantics_unverified`), never read unv
 the ISO code the flat price is in). With it and a tz-aware axis of one regular step, the minted ref also carries a
 semantic manifest (`{currency}/MWh`) and the stored unit names that currency. Omitting it mints as before (EUR/MWh,
 no semantics); the series values and their hash are unchanged either way.
+**Additions (2026-12-18, LG-03 PR2):** `library.series_semantics.resolve` (a ref's verified semantic manifest, the
+project's travelled copy first), `monetary_refusal` (the `(code, message)` a manifest cannot price money for) and the
+exception `SemanticsRefused` (`ValueError`; `.code`, `.message`) join the facade: the study's compile reads a reserve
+price's record through them (`compile.library_semantics_reader`).
 **Changes (2026-11-17, project-io 03, `.scratch/project-io/issues/03-self-contained-folder.md`):**
 `library.items.resolve` and `library.series_store.resolve` gain the trailing keyword-only `project_dir: Path | None = None`:
 they read the project's own copy under `library/` first, when it hashes to the ref. Omitting it resolves from the org's

@@ -25,7 +25,8 @@ the `degradation` keyword of `build_finance_case` and `FinanceCase.degradation`;
 and study harness 53 of 2026-12-09: the `network_fingerprint` keyword of
 `assemble_finance_sections`; and LG-03 PR1 of 2026-12-18: the
 `series_semantics` keyword of `bind_commercial`; and LG-03 PR2 of 2026-12-18: the
-`currency` keyword of `put_flat_export_series`).
+`currency` keyword of `put_flat_export_series`, `series_semantics.resolve`,
+`monetary_refusal` and `SemanticsRefused`).
 
 Every facade name is imported and its call signature pinned with
 `inspect.signature` against the expectation below, so any change — a renamed
@@ -183,6 +184,14 @@ SIGNATURES: dict[str, str] = {
         "source: 'str' = 'flat export price', vintage_year: 'int | None' = None, "
         "description: 'str | None' = None, currency: 'str | None' = None, "
         "created_by: 'UUID | None' = None, root: 'Path | None' = None) -> 'PriceSeriesRef'",
+    # LG-03 PR2: compile reads a reserve price's verified semantic record.
+    "services.library.series_semantics.resolve":
+        "(db: 'DBSession', org_id: 'UUID', ref: 'PriceSeriesRef', *, "
+        "root: 'Path | None' = None, project_dir: 'Path | None' = None) "
+        "-> 'SemanticManifest | None'",
+    "services.library.series_semantics.monetary_refusal":
+        "(manifest: 'SemanticManifest | None', *, currency: 'str | None', "
+        "product: 'str | None') -> 'tuple[str, str] | None'",
 }
 
 # Result types the guided study reads by attribute.
@@ -260,6 +269,8 @@ EXCEPTIONS: dict[str, tuple[type, str]] = {
     # path: (base class, constructor signature); the study reads `.code` where it has one.
     "services.commercial.binding.BindingRefusal":
         (Exception, "(status: 'int', code: 'str', message: 'str')"),
+    "services.library.series_semantics.SemanticsRefused":
+        (ValueError, "(code: 'str', message: 'str')"),
     "services.library.series_store.LibraryRefNotFound": (LookupError, ""),
     "services.library.series_store.LibraryRefStale": (ValueError, ""),
 }
