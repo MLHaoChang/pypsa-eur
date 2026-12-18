@@ -28,7 +28,14 @@ SRC = "RAM run ram.json#r1"
 
 
 def _floor(k=1, *, run="ram.json#r1", **extra) -> dict:
-    row = {"key": R.FIRM_FLOOR, "direction": "floor", "value": 20.0, "source": SRC, "run": run, **extra}
+    row = {
+        "key": R.FIRM_FLOOR,
+        "direction": "floor",
+        "value": 20.0,
+        "source": SRC,
+        "run": run,
+        **extra,
+    }
     if k is not None:
         row["k"] = k
     return row
@@ -45,7 +52,13 @@ def test_the_ram_exchange_ships_its_k_on_the_floor_row():
 
 
 def test_a_floor_row_without_k_keeps_its_bytes():
-    old = {"key": R.FIRM_FLOOR, "direction": "floor", "value": 20.0, "source": SRC, "run": "ram.json#r1"}
+    old = {
+        "key": R.FIRM_FLOOR,
+        "direction": "floor",
+        "value": 20.0,
+        "source": SRC,
+        "run": "ram.json#r1",
+    }
     assert R._constraint(old) == {
         "key": "firm_cover_mw",
         "direction": "floor",
@@ -68,7 +81,10 @@ def test_a_floor_row_with_k_keeps_it():
 
 @pytest.mark.parametrize("bad", [-1, True, False, 1.0, "1", None, [1]])
 def test_a_k_that_is_not_a_whole_count_is_refused_by_name(bad):
-    with pytest.raises(R.StageRecordError, match=r"firm_cover_mw\.k must be a whole number of units >= 0, got"):
+    with pytest.raises(
+        R.StageRecordError,
+        match=r"firm_cover_mw\.k must be a whole number of units >= 0, got",
+    ):
         R._constraint({**_floor(None), "k": bad})
 
 
@@ -139,31 +155,54 @@ def test_an_old_record_without_k_applies_nothing_and_says_so():
 def test_no_floor_row_is_no_change():
     cfg = SolverConfig(firm_power_k=1)
     assert with_ram_k(cfg, []) == (cfg, None)
-    derate = {"key": R.DERATE, "direction": "derate", "target": "g", "value": 0.9, "source": SRC,
-              "run": "ram.json#r1"}
+    derate = {
+        "key": R.DERATE,
+        "direction": "derate",
+        "target": "g",
+        "value": 0.9,
+        "source": SRC,
+        "run": "ram.json#r1",
+    }
     out, applied = with_ram_k(cfg, [derate])
     assert out is cfg and applied is None
 
 
 def test_two_floor_rows_are_refused_by_name():
-    with pytest.raises(X.RamExchangeError, match=r"one firm_cover_mw row, these rows hold several \(run ram.json#r1\)"):
+    with pytest.raises(
+        X.RamExchangeError,
+        match=r"one firm_cover_mw row, these rows hold several \(run ram.json#r1\)",
+    ):
         with_ram_k(SolverConfig(), [_floor(1), _floor(2)])
 
 
 def test_a_row_without_a_run_beside_a_cited_run_is_refused():
-    with pytest.raises(X.RamExchangeError, match="one run, these rows cite no run, ram.json#r1"):
+    with pytest.raises(
+        X.RamExchangeError, match="one run, these rows cite no run, ram.json#r1"
+    ):
         with_ram_k(SolverConfig(), [_floor(1), {**_floor(None), "run": None}])
 
 
 @pytest.mark.parametrize("bad", ["1", 1.5, True, -1])
 def test_with_ram_k_refuses_a_bad_k_in_the_records_words(bad):
-    with pytest.raises(R.StageRecordError, match=r"firm_cover_mw\.k must be a whole number of units >= 0"):
+    with pytest.raises(
+        R.StageRecordError,
+        match=r"firm_cover_mw\.k must be a whole number of units >= 0",
+    ):
         with_ram_k(SolverConfig(), [{**_floor(None), "k": bad}])
 
 
 def test_rows_from_two_runs_are_refused_by_name():
-    derate = {"key": R.DERATE, "direction": "derate", "target": "g", "value": 0.9, "source": SRC, "run": "r2"}
-    with pytest.raises(X.RamExchangeError, match="one run, these rows cite r2, ram.json#r1"):
+    derate = {
+        "key": R.DERATE,
+        "direction": "derate",
+        "target": "g",
+        "value": 0.9,
+        "source": SRC,
+        "run": "r2",
+    }
+    with pytest.raises(
+        X.RamExchangeError, match="one run, these rows cite r2, ram.json#r1"
+    ):
         with_ram_k(SolverConfig(), [_floor(1), derate])
 
 
@@ -178,16 +217,39 @@ def test_a_bad_k_already_set_is_refused_before_any_max():
 def _vintages(gensets: int = 3) -> pypsa.Network:
     """Two periods. Three (by default) 10 MW gensets from 2025 serve 20 MW; a 30 MW module may be built from 2040 only."""
     n = pypsa.Network()
-    n.set_snapshots(pd.MultiIndex.from_product([[2030, 2040], pd.date_range("2030-01-01", periods=2, freq="h")]))
+    n.set_snapshots(
+        pd.MultiIndex.from_product(
+            [[2030, 2040], pd.date_range("2030-01-01", periods=2, freq="h")]
+        )
+    )
     n.investment_periods = [2030, 2040]
     n.add("Carrier", ["AC", "gas"])
     n.add("Bus", "site", carrier="AC")
     n.add("Load", "it", bus="site", p_set=20.0)
     for i in range(gensets):
-        n.add("Generator", f"genset_{i + 1}", bus="site", carrier="gas", p_nom=10.0, build_year=2025,
-              lifetime=50, marginal_cost=100.0)
-    n.add("Generator", "big_2040", bus="site", carrier="gas", p_nom_extendable=True, p_nom_mod=30.0,
-          p_nom_max=30.0, build_year=2040, lifetime=30, capital_cost=1_000.0, marginal_cost=50.0)
+        n.add(
+            "Generator",
+            f"genset_{i + 1}",
+            bus="site",
+            carrier="gas",
+            p_nom=10.0,
+            build_year=2025,
+            lifetime=50,
+            marginal_cost=100.0,
+        )
+    n.add(
+        "Generator",
+        "big_2040",
+        bus="site",
+        carrier="gas",
+        p_nom_extendable=True,
+        p_nom_mod=30.0,
+        p_nom_max=30.0,
+        build_year=2040,
+        lifetime=30,
+        capital_cost=1_000.0,
+        marginal_cost=50.0,
+    )
     return n
 
 
@@ -201,10 +263,19 @@ def _vintage_run(monkeypatch, cfg, rows, gensets: int = 3):
         n = _vintages(gensets)
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
-            n.optimize(solver_name="highs", multi_investment_periods=True,
-                       extra_functionality=F._wrap_with_firm_power(n, None, config))
-        return {"status": "ok", "condition": "optimal", "cost_eur": float(n.objective), "sizes": {},
-                "info": {}, "network": n}
+            n.optimize(
+                solver_name="highs",
+                multi_investment_periods=True,
+                extra_functionality=F._wrap_with_firm_power(n, None, config),
+            )
+        return {
+            "status": "ok",
+            "condition": "optimal",
+            "cost_eur": float(n.objective),
+            "sizes": {},
+            "info": {},
+            "network": n,
+        }
 
     monkeypatch.setattr(slr, "forward_checks", lambda result, state, inp: [])
     out = slr.run_sizing(_tiny(), cfg, _inputs(ram_rows=tuple(rows)), solve=solve)
@@ -231,19 +302,36 @@ def test_a_sizing_run_carries_the_ram_k_per_period(monkeypatch):
             "note": None,
         },
         "periods": {
-            "2030": {"k": 1, "loss_assumed_mw": 10.0, "loss_built_mw": 10.0, "forced_by_unbuilt_mw": 0.0,
-                     "solved_firm_mw": 30.0, "margin_after_trip_mw": 0.0},
-            "2040": {"k": 1, "loss_assumed_mw": 30.0, "loss_built_mw": 30.0, "forced_by_unbuilt_mw": 0.0,
-                     "solved_firm_mw": 60.0, "margin_after_trip_mw": 10.0},
+            "2030": {
+                "k": 1,
+                "loss_assumed_mw": 10.0,
+                "loss_built_mw": 10.0,
+                "forced_by_unbuilt_mw": 0.0,
+                "solved_firm_mw": 30.0,
+                "margin_after_trip_mw": 0.0,
+            },
+            "2040": {
+                "k": 1,
+                "loss_assumed_mw": 30.0,
+                "loss_built_mw": 30.0,
+                "forced_by_unbuilt_mw": 0.0,
+                "solved_firm_mw": 60.0,
+                "margin_after_trip_mw": 10.0,
+            },
         },
     }
 
 
 def test_a_higher_project_k_is_kept_per_period(monkeypatch):
-    out, seen = _vintage_run(monkeypatch, _config(firm_power_k=2), [_floor(1)], gensets=4)
+    out, seen = _vintage_run(
+        monkeypatch, _config(firm_power_k=2), [_floor(1)], gensets=4
+    )
     assert all(c.firm_power_k == 2 for c in seen)
     assert out["firm_power"]["ram"]["kept_existing"] is True
-    assert {P: per["k"] for P, per in out["firm_power"]["periods"].items()} == {"2030": 2, "2040": 2}
+    assert {P: per["k"] for P, per in out["firm_power"]["periods"].items()} == {
+        "2030": 2,
+        "2040": 2,
+    }
 
 
 def test_without_ram_rows_or_the_rule_the_result_has_no_firm_power(monkeypatch):
@@ -258,29 +346,56 @@ def test_the_verdict_rounds_network_is_the_one_read(monkeypatch):
 
     def forward(result, state, inp):
         rule["n"] += 1
-        return [] if rule["n"] > 1 else [slr._check("pst", False, cut={"pst_rhs_mva": 10.0})]
+        return (
+            []
+            if rule["n"] > 1
+            else [slr._check("pst", False, cut={"pst_rhs_mva": 10.0})]
+        )
 
     def solve(base, config, inp, state, **kw):
         n = _vintages()
         if not calls:
-            n.loads.at["it", "p_set"] = 10.0              # round one: a lower peak, other facts
+            n.loads.at["it", "p_set"] = 10.0  # round one: a lower peak, other facts
         calls.append(1)
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
-            n.optimize(solver_name="highs", multi_investment_periods=True,
-                       extra_functionality=F._wrap_with_firm_power(n, None, config))
-        return {"status": "ok", "condition": "optimal", "cost_eur": float(n.objective), "sizes": {},
-                "info": {}, "network": n}
+            n.optimize(
+                solver_name="highs",
+                multi_investment_periods=True,
+                extra_functionality=F._wrap_with_firm_power(n, None, config),
+            )
+        return {
+            "status": "ok",
+            "condition": "optimal",
+            "cost_eur": float(n.objective),
+            "sizes": {},
+            "info": {},
+            "network": n,
+        }
 
     monkeypatch.setattr(slr, "forward_checks", forward)
-    out = slr.run_sizing(_tiny(), _config(), _inputs(ram_rows=(_floor(1),)), solve=solve)
+    out = slr.run_sizing(
+        _tiny(), _config(), _inputs(ram_rows=(_floor(1),)), solve=solve
+    )
     assert len(calls) == 2
     # Round one (10 MW peak) would read a 10 MW margin in 2030; the verdict round's are the one-round run's.
     assert out["firm_power"]["periods"] == {
-        "2030": {"k": 1, "loss_assumed_mw": 10.0, "loss_built_mw": 10.0, "forced_by_unbuilt_mw": 0.0,
-                 "solved_firm_mw": 30.0, "margin_after_trip_mw": 0.0},
-        "2040": {"k": 1, "loss_assumed_mw": 30.0, "loss_built_mw": 30.0, "forced_by_unbuilt_mw": 0.0,
-                 "solved_firm_mw": 60.0, "margin_after_trip_mw": 10.0},
+        "2030": {
+            "k": 1,
+            "loss_assumed_mw": 10.0,
+            "loss_built_mw": 10.0,
+            "forced_by_unbuilt_mw": 0.0,
+            "solved_firm_mw": 30.0,
+            "margin_after_trip_mw": 0.0,
+        },
+        "2040": {
+            "k": 1,
+            "loss_assumed_mw": 30.0,
+            "loss_built_mw": 30.0,
+            "forced_by_unbuilt_mw": 0.0,
+            "solved_firm_mw": 60.0,
+            "margin_after_trip_mw": 10.0,
+        },
     }
 
 
@@ -292,7 +407,10 @@ def test_the_inner_solve_adds_the_firm_power_row_with_the_ram_k():
     out = slr.run_sizing(_tiny(), cfg, _inputs(ram_rows=(_floor(1),)))
     assert out["status"] in ("converged", "not_converged"), out["verdict"]
     assert out["firm_power"]["ram"]["firm_power_k"] == 1
-    assert list(out["firm_power"]["periods"]) == ["ALL"] and out["firm_power"]["periods"]["ALL"]["k"] == 1
+    assert (
+        list(out["firm_power"]["periods"]) == ["ALL"]
+        and out["firm_power"]["periods"]["ALL"]["k"] == 1
+    )
 
 
 def test_the_inner_solve_without_ram_rows_is_unchanged():
@@ -309,7 +427,9 @@ def test_a_ram_k_on_a_windowed_strategy_is_refused_in_firm_powers_words(mode):
     out = slr.run_sizing(_tiny(), cfg, _inputs(ram_rows=(_floor(1),)))
     assert out["status"] != "converged"
     words = f"FirmPowerRefusal: firm power is not supported with the '{mode}' solve strategy"
-    assert any(words in str(r.get("condition", "")) for r in out["rounds"]), out["rounds"]
+    assert any(words in str(r.get("condition", "")) for r in out["rounds"]), out[
+        "rounds"
+    ]
 
 
 # ── P4: the comparison's input digest sees the RAM rows ───────────────────────────────────────────
@@ -321,12 +441,14 @@ def _digest(inputs):
 
     used = _used_values({"link": "trafo"}, {"xr": 4.0, **inputs})
     req = _fingerprint_request({"intents": [], "critical_mw": 80.0}, used)
-    return chosen_sheet.fingerprint(network_sha256=None, grid_code=None, request=req)["inputs_sha256"]
+    return chosen_sheet.fingerprint(network_sha256=None, grid_code=None, request=req)[
+        "inputs_sha256"
+    ]
 
 
 def test_the_comparison_digest_moves_with_the_ram_k_only():
     plain = _digest({})
-    assert _digest({"ram_rows": []}) == plain             # no rows: the digest keeps its bytes
+    assert _digest({"ram_rows": []}) == plain  # no rows: the digest keeps its bytes
     one, two = _digest({"ram_rows": [_floor(1)]}), _digest({"ram_rows": [_floor(2)]})
     assert len({plain, one, two}) == 3
 
@@ -342,7 +464,10 @@ def test_the_comparison_refuses_ram_rows_sent_with_the_request(client, api_proje
     """Issue 17 R3: RAM rows apply only from a fresh RAM record; the comparison does not read one yet."""
     from tests.test_intent_comparison_endpoint import INPUTS, URL
 
-    body = {"intents": [{"intent": "A"}, {"intent": "B"}], "critical_mw": 80.0,
-            "inputs": {**INPUTS, "ram_rows": [_floor(1)]}}
+    body = {
+        "intents": [{"intent": "A"}, {"intent": "B"}],
+        "critical_mw": 80.0,
+        "inputs": {**INPUTS, "ram_rows": [_floor(1)]},
+    }
     r = client.post(URL.format(api_project()), json=body)
     assert r.status_code == 422 and r.json()["detail"].startswith("RAM rows: ")
