@@ -1,7 +1,263 @@
 {
-  "master": "aba252d2384f55116bbd15516a5b025951ba265e",
-  "latest_generic_version": "2026-10-25",
-  "cost_rows": 308,
+  "clearance_keys": 13,
+  "common_items": [
+    "contract/eu-cfd.json",
+    "contract/eu-ppa-as-consumed-btm.json",
+    "contract/eu-ppa-baseload.json",
+    "contract/eu-ppa-pay-as-produced.json",
+    "contract/eu-ppa-sleeved.json",
+    "tariff/nl-tennet-2026-ehs.json",
+    "tariff/nl-tennet-2026-hs.json"
+  ],
+  "cost_row_sources": {
+    "cited": 302,
+    "illustrative": 113
+  },
+  "cost_rows": 415,
+  "latest_generic_version": "2026-12-13",
+  "load_profiles": [
+    "commercial_office",
+    "industrial_two_shift"
+  ],
+  "master": "3072b4f58e59f7367b89e1873585915521d61494",
+  "pack_versions": [
+    {
+      "region": null,
+      "technologies": 3,
+      "values_rows": 16,
+      "version": "2026-10-05"
+    },
+    {
+      "region": null,
+      "technologies": 84,
+      "values_rows": 259,
+      "version": "2026-10-07"
+    },
+    {
+      "region": null,
+      "technologies": 89,
+      "values_rows": 278,
+      "version": "2026-10-13"
+    },
+    {
+      "region": null,
+      "technologies": 92,
+      "values_rows": 287,
+      "version": "2026-10-20"
+    },
+    {
+      "region": "ca_federal",
+      "technologies": 3,
+      "values_rows": 9,
+      "version": "2026-10-21+ca_federal"
+    },
+    {
+      "region": "uk",
+      "technologies": 3,
+      "values_rows": 9,
+      "version": "2026-10-21+uk"
+    },
+    {
+      "region": "us_federal",
+      "technologies": 3,
+      "values_rows": 6,
+      "version": "2026-10-21+us_federal"
+    },
+    {
+      "region": null,
+      "technologies": 92,
+      "values_rows": 287,
+      "version": "2026-10-22"
+    },
+    {
+      "region": "ca_federal",
+      "technologies": 3,
+      "values_rows": 9,
+      "version": "2026-10-22+ca_federal"
+    },
+    {
+      "region": "uk",
+      "technologies": 3,
+      "values_rows": 9,
+      "version": "2026-10-22+uk"
+    },
+    {
+      "region": "us_federal",
+      "technologies": 3,
+      "values_rows": 6,
+      "version": "2026-10-22+us_federal"
+    },
+    {
+      "region": null,
+      "technologies": 92,
+      "values_rows": 287,
+      "version": "2026-10-23"
+    },
+    {
+      "region": null,
+      "technologies": 96,
+      "values_rows": 308,
+      "version": "2026-10-24"
+    },
+    {
+      "region": null,
+      "technologies": 96,
+      "values_rows": 308,
+      "version": "2026-10-25"
+    },
+    {
+      "region": null,
+      "technologies": 96,
+      "values_rows": 308,
+      "version": "2026-10-26"
+    },
+    {
+      "region": "ca_federal",
+      "technologies": 3,
+      "values_rows": 9,
+      "version": "2026-10-26+ca_federal"
+    },
+    {
+      "region": "uk",
+      "technologies": 3,
+      "values_rows": 9,
+      "version": "2026-10-26+uk"
+    },
+    {
+      "region": "us_federal",
+      "technologies": 3,
+      "values_rows": 6,
+      "version": "2026-10-26+us_federal"
+    },
+    {
+      "region": null,
+      "technologies": 98,
+      "values_rows": 321,
+      "version": "2026-10-30"
+    },
+    {
+      "region": null,
+      "technologies": 103,
+      "values_rows": 336,
+      "version": "2026-11-06"
+    },
+    {
+      "region": null,
+      "technologies": 107,
+      "values_rows": 363,
+      "version": "2026-11-07"
+    },
+    {
+      "region": null,
+      "technologies": 108,
+      "values_rows": 370,
+      "version": "2026-11-10"
+    },
+    {
+      "region": null,
+      "technologies": 108,
+      "values_rows": 370,
+      "version": "2026-11-13"
+    },
+    {
+      "region": null,
+      "technologies": 109,
+      "values_rows": 382,
+      "version": "2026-12-03"
+    },
+    {
+      "region": null,
+      "technologies": 110,
+      "values_rows": 393,
+      "version": "2026-12-04"
+    },
+    {
+      "region": null,
+      "technologies": 112,
+      "values_rows": 414,
+      "version": "2026-12-07"
+    },
+    {
+      "region": null,
+      "technologies": 112,
+      "values_rows": 415,
+      "version": "2026-12-13"
+    }
+  ],
+  "reference_snapshots": 24,
+  "regions": {
+    "ca_federal": [
+      {
+        "base": "2026-10-20",
+        "currency": "CAD",
+        "source_cells_rows": 12,
+        "values_rows": 9,
+        "version": "2026-10-21+ca_federal"
+      },
+      {
+        "base": "2026-10-22",
+        "currency": "CAD",
+        "source_cells_rows": 12,
+        "values_rows": 9,
+        "version": "2026-10-22+ca_federal"
+      },
+      {
+        "base": "2026-10-26",
+        "currency": "CAD",
+        "source_cells_rows": 12,
+        "values_rows": 9,
+        "version": "2026-10-26+ca_federal"
+      }
+    ],
+    "uk": [
+      {
+        "base": "2026-10-20",
+        "currency": "GBP",
+        "source_cells_rows": 15,
+        "values_rows": 9,
+        "version": "2026-10-21+uk"
+      },
+      {
+        "base": "2026-10-22",
+        "currency": "GBP",
+        "source_cells_rows": 15,
+        "values_rows": 9,
+        "version": "2026-10-22+uk"
+      },
+      {
+        "base": "2026-10-26",
+        "currency": "GBP",
+        "source_cells_rows": 15,
+        "values_rows": 9,
+        "version": "2026-10-26+uk"
+      }
+    ],
+    "us_federal": [
+      {
+        "base": "2026-10-20",
+        "currency": "USD",
+        "source_cells_rows": 9,
+        "values_rows": 6,
+        "version": "2026-10-21+us_federal"
+      },
+      {
+        "base": "2026-10-22",
+        "currency": "USD",
+        "source_cells_rows": 9,
+        "values_rows": 6,
+        "version": "2026-10-22+us_federal"
+      },
+      {
+        "base": "2026-10-26",
+        "currency": "USD",
+        "source_cells_rows": 9,
+        "values_rows": 6,
+        "version": "2026-10-26+us_federal"
+      }
+    ]
+  },
+  "research_register_records": 36,
+  "tariffs": 2,
   "technologies": [
     "battery",
     "cable.cb_11_al150",
@@ -25,6 +281,12 @@
     "capacitor_bank.cap_33_10m",
     "capacitor_bank.cap_33_20m",
     "capacitor_bank.cap_33_5m",
+    "ccgt",
+    "dc-arch-ac",
+    "dc-arch-dc-800v",
+    "dc-arch-mv-ups",
+    "dc-arch-sst",
+    "dc-business-case",
     "diesel-genset",
     "electric-boiler-steam",
     "electric-process-heater",
@@ -33,9 +295,12 @@
     "gas-genset",
     "h2-tank",
     "haber-bosch",
+    "high-c-battery",
     "industrial-heat-pump-ht",
     "nh3-tank",
     "onwind",
+    "pemfc",
+    "scgt",
     "shunt_reactor.sr_11_1m",
     "shunt_reactor.sr_11_2p5m",
     "shunt_reactor.sr_11_5m",
@@ -45,6 +310,7 @@
     "shunt_reactor.sr_33_10m",
     "shunt_reactor.sr_33_20m",
     "shunt_reactor.sr_33_5m",
+    "sofc",
     "solar-rooftop",
     "solar-utility",
     "statcom.sc_11_1m",
@@ -56,6 +322,7 @@
     "statcom.sc_33_10m",
     "statcom.sc_33_20m",
     "statcom.sc_33_5m",
+    "supercapacitor",
     "switchgear.sg_110_31p5",
     "switchgear.sg_110_40p0",
     "switchgear.sg_11_25p0",
@@ -90,6 +357,11 @@
     "transformer.tr_20_0p4_1p0",
     "transformer.tr_20_0p4_1p6",
     "transformer.tr_20_0p4_2p5",
+    "transformer.tr_220_110_125",
+    "transformer.tr_220_110_160",
+    "transformer.tr_220_110_200",
+    "transformer.tr_220_110_250",
+    "transformer.tr_220_110_315",
     "transformer.tr_33_11_10",
     "transformer.tr_33_11_16",
     "transformer.tr_33_11_20",
@@ -100,43 +372,5 @@
     "transformer.tr_33_11_40",
     "transformer.tr_33_11_6p3"
   ],
-  "tariffs": [
-    "de_industrial_illustrative",
-    "tou_reference_illustrative"
-  ],
-  "load_profiles": [
-    "commercial_office",
-    "industrial_two_shift"
-  ],
-  "regions": {
-    "ca_federal": {
-      "version": "2026-10-22+ca_federal",
-      "base": "2026-10-22",
-      "currency": "CAD",
-      "cost_rows": 10,
-      "regional_rows": 9,
-      "unpriced_keys": 90
-    },
-    "uk": {
-      "version": "2026-10-22+uk",
-      "base": "2026-10-22",
-      "currency": "GBP",
-      "cost_rows": 10,
-      "regional_rows": 9,
-      "unpriced_keys": 90
-    },
-    "us_federal": {
-      "version": "2026-10-22+us_federal",
-      "base": "2026-10-22",
-      "currency": "USD",
-      "cost_rows": 10,
-      "regional_rows": 6,
-      "unpriced_keys": 90
-    }
-  },
-  "reference_snapshots": 24,
-  "cost_row_sources": {
-    "cited": 240,
-    "illustrative": 68
-  }
+  "units_note": "cost_rows/technologies/cost_row_sources count the latest generic version's values.csv rows; regions[*].values_rows counts a regional version's own rows; reference_snapshots counts entries, not files."
 }
