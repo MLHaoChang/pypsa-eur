@@ -71,7 +71,7 @@ beforeEach(() => {
 })
 
 describe('AppHeader — a running bundle stage', () => {
-  it('disables Run with the reason and the pill says Running futures…', async () => {
+  it('disables Run with the reason and the pill says Running three futures…', async () => {
     vi.mocked(scenarioBundleApi.get).mockResolvedValue(view('running'))
     renderHeader()
     const blocker = await screen.findByTestId('run-blocker')
@@ -79,7 +79,7 @@ describe('AppHeader — a running bundle stage', () => {
     const run = screen.getByRole('button', { name: /^Run/ })
     expect((run as HTMLButtonElement).disabled).toBe(true)
     expect(run.getAttribute('title')).toMatch(/three futures are running/i)
-    expect(screen.getByText('Running futures…')).toBeTruthy()
+    expect(screen.getByText('Running three futures…')).toBeTruthy()
     // one header indicator for the run, never also the queue's count
     expect(screen.queryByTestId('runs-indicator')).toBeNull()
   })

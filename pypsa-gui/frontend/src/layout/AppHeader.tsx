@@ -1324,7 +1324,7 @@ export default function AppHeader() {
           ? `Queued${myJob?.position != null ? ` #${myJob.position}` : ''}`
           // The pill names the run in the words of the button that started it:
           // "Run study" (Guided) or the Run button's mode word (Expert).
-          : bundling ? `Running futures…`
+          : bundling ? `Running ${BUNDLE_RUN_WORD}…`
           : studying ? 'Running study…'
           : status === 'running' && (myJob == null || (myJob.kind ?? 'solve') === 'solve') ? `Running ${modeWord}…`
           : (STATUS_LABEL[status] ?? 'Idle')
