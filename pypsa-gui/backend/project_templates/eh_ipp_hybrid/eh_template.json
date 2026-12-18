@@ -126,6 +126,19 @@
       "note": "cases.json beside the template",
       "source": "template",
       "value": "8 planned cases (editable once sensitivities land; make any now with Duplicate)"
+    },
+    {
+      "component": "Link",
+      "entity": "grid_import",
+      "field": "connection_ramp",
+      "item": "connection_ramp",
+      "label": "Connection ramp limit",
+      "note": "assumed: 10% of the 20 MW connection per minute; RfG/DCC set no ramp limit for a load connection, so this is a placeholder of the order a network operator writes into a connection offer for large loads",
+      "panel": null,
+      "section": "connection",
+      "source": "assumed",
+      "unit": "MW/min",
+      "value": 2.0
     }
   ],
   "name": "Renewables IPP with battery",

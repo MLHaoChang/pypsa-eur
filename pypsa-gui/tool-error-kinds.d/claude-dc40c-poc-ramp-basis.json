@@ -1,0 +1,3 @@
+{"kinds": {
+  "ramp_limit_unreadable": {"surface": "inline", "why": "The load-smoothing view and Generate refuse while the connection ramp limit (the study basis's poc_ramp) cannot be read; the message says why. Nothing is written."}
+}}

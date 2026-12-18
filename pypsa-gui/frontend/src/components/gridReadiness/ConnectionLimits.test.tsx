@@ -56,6 +56,12 @@ describe('ConnectionLimits', () => {
       default: { value: 25, source: 'assumed', origin: 'template' } }, 'MVA')).toBe("the starting template's 25 MVA, assumed")
   })
 
+  it('names the PQ profile ramp a reset returns to as not scaled to the connection (DC40C-RAMP)', () => {
+    expect(resetTarget({ item: 'connection_ramp', user: null,
+      default: { value: 30, source: 'assumed', origin: 'pq_profile', title: 'Generic assumed limits' } }, 'MW/min'))
+      .toBe('30 MW/min from the PQ profile “Generic assumed limits”: assumed, not scaled to this connection')
+  })
+
   it('lists energization, ramp, oscillation and fault level with their source and assumed tag', async () => {
     vi.mocked(campusApi.gridReadiness).mockResolvedValue({ rows: [
       row('energization_peak', { unit: 'MW', limit: null, target: { section: 'connection', panel: null, component: 'Link', entity: 'import', field: 'eh_energization_mw' } }),

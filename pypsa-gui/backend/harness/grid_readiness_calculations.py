@@ -177,6 +177,9 @@ def _with_unit(value, unit):
 
 
 def notes(raw, label):
+    from services.adequacy.grid_readiness import RAMP_UNREADABLE
+
+    unreadable = RAMP_UNREADABLE.split("{}")[0]  # a limit the scorecard could not read (DC 40c R3)
     title = raw["grid_code"].get("title") or raw["grid_code"].get("id") or "the grid code"
     lines = [f"Against {label(str(title))}, from the project's saved network."]
     if raw["unsaved_edits"]:
@@ -194,6 +197,9 @@ def notes(raw, label):
                 lines.append(caveat)
             if row.get("assumed"):
                 lines.append("The limit is assumed.")
+        elif kind == "unknown" and str(row.get("source") or "").startswith(unreadable):
+            # DC 40c R3: a limit that could not be read says why, not "an input is missing".
+            lines.append(f"{name} is not checked. {label(str(row['source']))}")
         else:
             lines.append(f"{name} is not checked, because {DISPOSITION_WORDS[kind]}.")
     if raw.get("excluded"):

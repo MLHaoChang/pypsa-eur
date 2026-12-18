@@ -650,16 +650,25 @@ def test_the_poc_names_whichever_of_bus_and_link_the_template_has(rows, poc):
     assert B.default_basis({"ledger": rows})["boundary"]["poc"] == poc
 
 
-def test_a_ramp_row_without_a_number_or_in_another_unit_falls_back_to_the_profile():
+def test_a_ramp_row_without_a_number_or_in_another_unit_is_refused_by_name():
+    """DC 40c R1 (GK A (59) 4): a row that is there but cannot be read is named, never read as absent; only a
+    template with no row falls back to the PQ profile."""
     generic = B.default_basis(None)["criteria"]["poc_ramp"]
-    for row in (
-        {"item": "connection_ramp", "value": "fast", "unit": "MW/min"},
-        {"item": "connection_ramp", "value": 4.0, "unit": "MW/s"},
+    for row, words in (
+        (
+            {"item": "connection_ramp", "value": "fast", "unit": "MW/min"},
+            "reads fast, not a number above 0 MW/min",
+        ),
+        (
+            {"item": "connection_ramp", "value": 4.0, "unit": "MW/s"},
+            "is in MW/s, not MW/min",
+        ),
     ):
-        assert (
-            B.default_basis({"ledger": ["junk", row]})["criteria"]["poc_ramp"]
-            == generic
-        )
+        with pytest.raises(
+            B.BasisError, match=f"^the template's connection ramp row {words}$"
+        ):
+            B.default_basis({"ledger": ["junk", row]})
+    assert B.default_basis({"ledger": ["junk"]})["criteria"]["poc_ramp"] == generic
     row = {"item": "connection_ramp", "value": 4.0, "unit": "MW/min"}
     ramp = B.default_basis({"ledger": [row]})["criteria"]["poc_ramp"]
     assert ramp["note"] == "the template's connection ramp row"

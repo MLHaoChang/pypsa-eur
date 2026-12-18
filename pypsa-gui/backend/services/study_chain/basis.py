@@ -59,6 +59,8 @@ CRITERIA: dict[str, dict[str, Any]] = {
         "unit": "MW/min",
         "rules": (AT_MOST,),
         "min": 0.0,
+        # A ramp limit of 0 MW/min is no limit to judge against: refused at write, as a template row (DC 40c R1).
+        "min_exclusive": True,
         "max": math.inf,
     },
     "thd": {
@@ -230,6 +232,8 @@ def _check_value(cid: str, spec: dict, rule: str, value: Any) -> Any:
     )
     _need(_finite(value), f"criterion {cid}: the value must be a finite number")
     _need(lo <= value <= hi, f"criterion {cid}: the value is outside {lo:g} to {hi:g}")
+    if spec.get("min_exclusive"):
+        _need(value > lo, f"criterion {cid}: the value must be above {lo:g}")
     return value
 
 
@@ -580,8 +584,26 @@ def _ledger_row(template: Mapping, item: str) -> Mapping | None:
 
 
 def _poc_ramp(template: Mapping) -> dict:
+    """The ramp limit at the point of connection: the template's
+    ``connection_ramp`` ledger row, else the PQ profile's load ramp, assumed and
+    not scaled to the connection. A row that is there but is not a finite MW/min
+    above 0 is refused by name, never read as absent (DC 40c R1)."""
     row = _ledger_row(template, "connection_ramp")
-    if row is not None and _finite(row.get("value")) and row.get("unit") == "MW/min":
+    if row is not None:
+        # GK A D5: the refusal names the template and the row's unit or value (template data, not user input).
+        whose = (
+            f"the template {template['id']}'s"
+            if _text(template.get("id"))
+            else "the template's"
+        )
+        _need(
+            row.get("unit") == "MW/min",
+            f"{whose} connection ramp row is in {row.get('unit') or 'no unit'}, not MW/min",
+        )
+        _need(
+            _finite(row.get("value")) and row["value"] > 0,
+            f"{whose} connection ramp row reads {row.get('value')}, not a number above 0 MW/min",
+        )
         return {
             "value": float(row["value"]),
             "unit": "MW/min",
