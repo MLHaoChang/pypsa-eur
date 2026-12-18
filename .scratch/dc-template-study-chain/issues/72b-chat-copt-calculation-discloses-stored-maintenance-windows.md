@@ -21,3 +21,14 @@ The chat `copt_calculations` source (`harness/copt_calculations.py`) convolves `
 - A test that saves windows between two `scoped_source` calls and asserts equal `source_sha256` and `run_key`, with the note still reaching `notes()`.
 - Every stored digest and replay (`assurance_recovery`, `assurance_conversation` freeze) is byte-equal with no file stored.
 - Needs a disclosure channel outside the digested raw; the design goes to GK A and GK B first.
+
+## Comments
+
+- 2026-12-18, plan: the note lives in a hidden evidence-record key `stored_inputs_notes` beside `raw`, never in it; `copt_calculations.notes(raw, stored)` reads it from the record (sent to GK A (59) and GK B (102)).
+- GK B (102) plan GO with conditions:
+  - G1. Identity: raw and `source_sha256` byte-equal. List every digest over the whole record (`seal()` envelope sha256 and MAC, evidence id, any dedup or "same evidence" compare in assurance_records, assurance_conversation, assurance_recovery); each is per-record integrity only or excludes the key. Test (b) also asserts a record captured with windows and one without have equal identity and dedup outcome, apart from the seal.
+  - G2. Capture never fails because of the note: an unreadable groups or windows file gives the "cannot be read" sentence; any other exception gives no key and a log with exc_info. Both tested through real bad files.
+  - G3. The note is captured with the record and replayed from it: a record read after the windows file changes shows its own note, never the live file's; a pre-72b record (no key) replays byte-equal.
+  - G4. Hidden on every exit: `public()`, every route serving evidence or records, and the chat tool payload outside `notes()` carry the key nowhere or are listed. `public()` pinned byte-equal with and without notes.
+  - G5. Test (a) runs the real chat path (`scoped_source` / `capture_scoped` and the assurance answer) and compares with the real /copt response.
+  - G6. Mutants: drop the key write, swap ctx for the active context, drop `stored` in `notes()`, add the notes into raw (killed by the digest test).
