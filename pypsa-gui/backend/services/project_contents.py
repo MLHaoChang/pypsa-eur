@@ -222,6 +222,7 @@ NOT_CARRIED: dict[str, str] = {
     ".uploads.lock": "a lock file",
     ".adequacy_ram_inputs.lock": "a lock file",
     "install.json": "the app install record, not a project file",
+    "HARMONIC_FILTER_NOT_EXPORTED.txt": "written only inside a campus bundle download zip (DC review 08), never a project file",
     "secret-key": "the app's session-signing key in the app-data dir (live-voice 18), never a project file",
     "chat.jsonl": "a per-conversation thread; forks copy it themselves",
     "study_solve.nc": "the Guided study's solve, saved beside the project for the grid checks and the investment case (DC coherence 04): read only while its run record is served here, so a copy, bundle, fork or snapshot never carries it",
