@@ -4,8 +4,8 @@
    "id": "library_series_semantics_bind",
    "title": "Bind a Library series' semantic record",
    "disposition": "unbuilt",
-   "reason": "Binding a series' currency, unit, product and source edition is not in chat yet. Until a tool is added, it is set through the Library API.",
-   "page": "Library API (POST /api/library/series/{name}/semantics)",
+   "reason": "Stating a Library series' currency, unit, product and source edition is not in chat or the app yet. The series itself is listed in the Commercial library.",
+   "page": "Commercial library",
    "panel": null,
    "keywords": [
     "semantics",
