@@ -102,8 +102,16 @@ def _project_dc(ctx) -> tuple | None:
 
     try:
         tid, spec, _planning = project_spec(storage, eh_templates)
-    except DcBackupError:
-        return None  # not a data-centre project made with the form's body
+    except DcBackupError as exc:
+        if exc.field != "planning":
+            return None  # not a data-centre project made with the form's body
+        # DC chain 19 (GK A (58) B1): a malformed planning block is the spec's own
+        # refusal now; it still reads as a spec that no longer reads, below.
+        logging.getLogger(__name__).warning(
+            "business case: the data-centre load spec does not read, no IT output: %s",
+            exc,
+        )
+        return None
     except (KeyError, TypeError, ValueError) as exc:
         # A stored spec or planning block that no longer reads (pydantic's
         # ValidationError is a ValueError): the IT outputs only are not offered.
