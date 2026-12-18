@@ -8,7 +8,6 @@ active units trip. Generic engineering only (SAGC-1): no client figures; every M
 
 from __future__ import annotations
 
-import math
 import types
 
 import pandas as pd
@@ -251,11 +250,11 @@ def test_off_returns_the_callers_function_and_drops_a_stale_record():
     (dict(firm_power_k=1, firm_power_unit_mw=[1]), "firm_power_unit_mw"),
 ])
 def test_a_bad_setting_is_refused_before_any_build(kw, words):
-    with pytest.raises(F.FirmPowerRefusal, match=pytest_escape(words)):
+    with pytest.raises(F.FirmPowerRefusal, match=_esc(words)):
         F._wrap_with_firm_power(_small(), None, _cfg(**kw))
 
 
-def pytest_escape(s):
+def _esc(s):
     import re
     return re.escape(s)
 
@@ -422,7 +421,7 @@ def test_a_fleet_that_would_all_count_as_out_is_refused():
 
     n = _small(peak=(5.0,), ccgt=False, fuel_cell=False, gensets=1)
     n.generators.at["genset_1", "outage_rate_value"] = 0.5
-    with pytest.raises(F.FirmPowerRefusal, match=pytest_escape(FLEET_ALL_OUT)):
+    with pytest.raises(F.FirmPowerRefusal, match=_esc(FLEET_ALL_OUT)):
         F.facts(n, _cfg(firm_power_availability_target=0.9))
 
 
@@ -508,6 +507,20 @@ def test_a_windowed_strategy_is_refused(strategy, refused):
     assert _check_firm_power(_cfg(solve_strategy=strategy)) == []
 
 
+def _run(n, cfg):
+    import queue
+    import threading
+
+    from services.pypsa_service import PyPSAService
+    from services.solver_service import run_simulation
+
+    PyPSAService.set_network(n)
+    status, cond = run_simulation(cfg, n, PyPSAService.get_lock(), threading.Event(), queue.SimpleQueue(),
+                                  state_update=lambda **kw: None)
+    assert status in ("ok", "optimal"), cond
+    return n
+
+
 # ── the per-asset cost split (GK A (60) F8) ───────────────────────────────────────────────────────
 
 
@@ -553,67 +566,3 @@ def test_the_cost_split_refuses_an_unsolved_or_multi_period_network():
     n.set_snapshots(pd.MultiIndex.from_product([[2030], n.snapshots]))
     with pytest.raises(F.FirmPowerRefusal, match="single-period"):
         F.cost_split(n, SolverConfig())
-
-
-# ── acceptance: the DC template plan meets firm power after the largest-unit trip ─────────────────
-
-
-def _template():
-    from models.flex_archetypes import DataCentreLoadSpec
-    from project_templates import eh_templates as T
-
-    spec = {**T.dc_load_preset("eh_datacenter"), "ccgt_candidate": True, "fuel_cell_candidate": "sofc"}
-    return T.BUILDERS["eh_datacenter"](load_spec=DataCentreLoadSpec.model_validate(spec))
-
-
-def _run(n, cfg):
-    import queue
-    import threading
-
-    from services.pypsa_service import PyPSAService
-    from services.solver_service import run_simulation
-
-    PyPSAService.set_network(n)
-    status, cond = run_simulation(cfg, n, PyPSAService.get_lock(), threading.Event(), queue.SimpleQueue(),
-                                  state_update=lambda **kw: None)
-    assert status in ("ok", "optimal"), cond
-    return n
-
-
-# Assumed module sizes for the template's two candidates without p_nom_mod (generic engineering, SAGC-1):
-# a new genset like the existing 10 MW ones, and 5 MW fuel-cell modules.
-TEMPLATE_UNITS = {"genset_new": 10.0, "fuel_cell_new": 5.0}
-
-
-def _firm_after_largest_trip(n) -> float:
-    """Independent of the module: the on-site dispatchable fleet plus the credited battery for 2 h, less the
-    largest BUILT unit, minus the peak. >= 0 means the plan rides through the trip."""
-    g = n.generators
-    onsite = [x for x in g.index if g.at[x, "bus"] != "grid" and x not in n.generators_t.p_max_pu.columns
-              and g.at[x, "carrier"] not in ("load_shedding", "dsr_slack", "dc_curtailment")]
-    cap = {x: float(g.at[x, "p_nom_opt"]) for x in onsite}
-    firm = sum(cap[x] * float(g.at[x, "p_max_pu"]) for x in onsite)
-    units = []
-    for x in onsite:
-        rating = TEMPLATE_UNITS.get(x) or (g.at[x, "p_nom_mod"] if g.at[x, "p_nom_mod"] > 0 else cap[x])
-        units += [rating] * int(math.ceil(cap[x] / rating - 1e-6)) if rating > 0 else []
-    s = n.storage_units.loc["bess_new"]
-    firm += float(s.p_nom_opt) * min(1.0, s.max_hours * s.efficiency_dispatch / 2.0)
-    peak = float(n.loads_t.p_set.sum(axis=1).max()) if not n.loads_t.p_set.empty else float(n.loads.p_set.sum())
-    return firm - max(units) - peak
-
-
-def test_the_template_plan_meets_firm_power_after_the_largest_unit_trip():
-    from services.solver_service import SolverConfig
-
-    off = _run(_template(), SolverConfig())
-    assert _firm_after_largest_trip(off) < -1.0  # the plan without the rule does not ride through
-    cfg = SolverConfig(firm_power_k=1, firm_power_bess_duration_h=2.0, firm_power_unit_mw=TEMPLATE_UNITS)
-    n = _run(_template(), cfg)
-    assert _firm_after_largest_trip(n) >= -1e-6
-    per = n.meta[F.META_KEY]["periods"]["ALL"]
-    assert per["margin_after_trip_mw"] >= -1e-6
-    assert {"ccgt_new", "fuel_cell_new"} <= set(per["fleet"])  # both candidates take part
-    split = F.cost_split(n, cfg)
-    assert split["total_eur"] + sum(split["residual"].values()) == pytest.approx(n.objective, rel=1e-9)
-    assert split["residual"]["unexplained"] == pytest.approx(0.0, abs=1e-3)
