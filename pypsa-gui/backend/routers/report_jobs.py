@@ -253,13 +253,16 @@ def _stored_ic_report() -> dict | None:
     return None if report is None else report.model_dump(mode="json")
 
 
-def _declared_now() -> list[str]:
-    """The participant ids the commercial config declares today."""
+def _declared_now() -> dict[str, str]:
+    """The participants the commercial config declares today: id → name (the role in words
+    when it has no name)."""
     from routers.simulation import get_value_flows
 
     raw = get_value_flows().get("value_flows")
-    return [str(p["id"]) for p in (raw or {}).get("participants") or []
-            if isinstance(p, dict) and p.get("id")]
+    return {str(p["id"]): str(p.get("name") or "").strip()
+            or str(p.get("role") or "").replace("_", " ")
+            for p in (raw or {}).get("participants") or []
+            if isinstance(p, dict) and p.get("id")}
 
 
 def _participant_view(body: GenerateReportBody):

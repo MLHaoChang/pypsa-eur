@@ -265,7 +265,7 @@ def table_rows(r: Ranking) -> list[list[str]]:
 
 PARTICIPANT_SECTION_ID = "participant_view"
 NO_CASH_REASON = "its yearly cash is not established in the stored investment case"
-_OWNER_VIEW = "the owner's view is the project NPV (the standard report or top_npv)"
+_OWNER_VIEW = "The owner's view is the project NPV: use the standard report or the Top N by NPV report"
 
 
 @dataclass(frozen=True)
@@ -369,21 +369,23 @@ def participant_view(
 ) -> ParticipantView:
     """The view of ``participant`` from the stored investment-case report (a ``model_dump``).
     Raises ``VariantError`` for the owner, a single-owner case, a party the stored case does
-    not know (``declared_now``: the ids declared today, to tell "predates" from "unknown")."""
+    not know (``declared_now``: the ids declared today, or {id: name}, to tell "predates" from
+    "unknown" and to say the party by its name)."""
     from services.results_workbook.party_scenarios import _NO_REASON_WORDS, _REASONS
 
     payload = _ic_payload(report, "participants")
     if payload.get("structure") != "multi_party":
         raise VariantError(
             "report_variant_invalid",
-            "This case has a single owner, so there is no other participant to report on: "
+            "This case has a single owner, so there is no other participant to report on. "
             f"{_OWNER_VIEW}.",
         )
     declared = _declared(report)
     if _same(participant, payload.get("owner") or ""):
         raise VariantError(
             "report_variant_invalid",
-            f"“{participant}” is the owner of the case: {_OWNER_VIEW}.",
+            f"“{_shown(declared.get(next((k for k in declared if _same(k, participant)), participant)), participant)[0]}”"
+            f" is the owner of the case. {_OWNER_VIEW}.",
         )
     row = next(
         (
@@ -394,10 +396,16 @@ def participant_view(
         None,
     )
     if row is None:
-        if any(_same(d, participant) for d in declared_now):
+        names = (
+            declared_now
+            if isinstance(declared_now, dict)
+            else {d: d for d in declared_now}
+        )
+        live = next((k for k in names if _same(k, participant)), None)
+        if live is not None:
             raise VariantError(
                 "report_variant_invalid",
-                f"The stored investment case was run before “{participant}” was declared. "
+                f"The stored investment case was run before “{names[live] or live}” was declared. "
                 "Run the investment case again to report on this participant.",
             )
         raise VariantError(

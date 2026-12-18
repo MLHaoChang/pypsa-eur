@@ -303,7 +303,7 @@ export function GenerateReportDialog({
                 )}
                 {variant === 'per_participant' && (
                   <select aria-label="Participant" data-testid="report-participant"
-                          className="text-[11.5px] border border-border rounded-btn bg-bg px-1.5 py-1 min-w-0"
+                          className={INPUT}
                           value={participant} onChange={e => setParticipant(e.target.value)}>
                     {parties.map(p => (
                       <option key={p.id} value={p.id}>{p.name} · {roleWords(p.role)}</option>

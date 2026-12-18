@@ -499,7 +499,7 @@ def _per_participant_setup(monkeypatch, dump):
     import routers.results as results
 
     monkeypatch.setattr(rj, "_stored_ic_report", lambda: dump)
-    monkeypatch.setattr(rj, "_declared_now", lambda: ["dso", "ten", "newco"])
+    monkeypatch.setattr(rj, "_declared_now", lambda: {"dso": "Grid Co", "ten": "Tenant Ltd", "newco": "Newco Ltd"})
     monkeypatch.setattr(results, "_bc_ic_check", lambda: ("a", "c"))
     monkeypatch.setattr(results, "_bc_ic_current", lambda: None)
 

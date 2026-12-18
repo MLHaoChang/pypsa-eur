@@ -493,7 +493,7 @@ def test_refusals_name_the_participant_in_curly_quotes():
     assert "“ghost”" in e.value.message
     with pytest.raises(OR.VariantError) as e:
         OR.participant_view(_ic([_ROW]), "site")
-    assert "“site”" in e.value.message
+    assert "“Site”" in e.value.message
 
 
 def _participant_blocks(ic, who):
@@ -518,3 +518,18 @@ def test_the_participant_section_says_the_npv_or_why_there_is_none_and_the_cash_
     sec, paras, doc = _participant_blocks(_ic([_ROW, _NONE_ROW]), "ten")
     assert paras[1].md == "No NPV: no money flows to or from it."
     assert "participant_view" not in doc.tables
+
+
+def test_refusals_quote_the_declared_name_and_word_the_project_npv_pointer():
+    with pytest.raises(OR.VariantError) as e:
+        OR.participant_view(_ic([_ROW]), "site")
+    assert e.value.message == (
+        "“Site” is the owner of the case. The owner's view is the project NPV: "
+        "use the standard report or the Top N by NPV report."
+    )
+    assert "top_npv" not in e.value.message
+    with pytest.raises(OR.VariantError) as e:
+        OR.participant_view(_ic([_ROW]), "newco", declared_now={"newco": "Newco Ltd"})
+    assert e.value.message.startswith(
+        "The stored investment case was run before “Newco Ltd” was declared. "
+    )
