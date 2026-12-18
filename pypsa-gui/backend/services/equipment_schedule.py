@@ -39,9 +39,10 @@ import yaml
 try:
     from gridspine.drivers import campus_study as cs
     from gridspine.producers.campus import LAYOUT_CLASS_TAG
+    from gridspine.static import harmonic_filter as hf
     from gridspine.templates.campus_assets import load_asset_library, value
 except ImportError:  # pragma: no cover - build-shape branch
-    cs = load_asset_library = value = LAYOUT_CLASS_TAG = None
+    cs = hf = load_asset_library = value = LAYOUT_CLASS_TAG = None
 
 COLUMNS = [
     "kind",
@@ -685,8 +686,6 @@ def _filter_price() -> tuple[float, int | None]:
 
 def _filter_governing(row: dict, b: dict) -> str:
     """A chosen branch's criterion: the screen's trigger and its tuning; a C-type's C2 with ``C2_SPEC``."""
-    from gridspine.static import harmonic_filter as hf
-
     text = f"{row['trigger']}: tuned to h {_fmt(b['h_n'], '.2f')}, Q {_fmt(b['quality'], 'g')}"
     if _num(b.get("c2_q_rated_mvar")) is not None:
         text += (
