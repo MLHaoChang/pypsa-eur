@@ -341,6 +341,7 @@ def build(root: Path, master: str) -> tuple[dict, dict]:
                     "record": c["decision"] if c else None,
                     "dated": c["date"] if c else None,
                     "clearance_keys": cleared,
+                    "scope": c.get("scope") if c else None,
                     "stated": r["rights_status"],
                 },
                 "links": links,

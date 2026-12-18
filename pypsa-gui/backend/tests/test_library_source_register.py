@@ -190,13 +190,16 @@ def test_regional_admission_follows_the_manifest_not_a_constant(tmp_path):
     )
 
 
-def test_lg01_r1_is_pinned_in_the_committed_register():
+def test_lg01_r1_is_cleared_for_the_cc_by_rows_only_in_the_committed_register():
+    """LG20-CLEAR (A): dated 2026-12-18, limited to the 25 rows the review found under CC BY 4.0."""
     td = _source(COMMITTED, "TECHNOLOGY-DATA")
-    assert td["admission"] == "shipped_rights_gap" and td["rights"]["record"] is None
+    assert td["admission"] == "common_shipped"
+    assert td["rights"]["record"] == "common" and td["rights"]["dated"] == "2026-12-18"
+    scope = td["rights"]["scope"]
+    assert len(scope["cleared_rows"]) == 25
+    assert (scope["uncleared_row_count"], scope["placeholder_row_count"]) == (79, 3)
     assert td["best_consumer_status"] == "approved_apply"
-    assert [(i["id"], i["source_id"]) for i in COMMITTED["reconciliation_items"]] == [
-        ("LG01-R1", "TECHNOLOGY-DATA")
-    ]
+    assert "LG01-R1" not in [i["id"] for i in COMMITTED["reconciliation_items"]]
 
 
 def test_real_shared_aliases_are_pinned():
