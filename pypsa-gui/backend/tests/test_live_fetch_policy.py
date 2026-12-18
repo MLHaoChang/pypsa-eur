@@ -926,3 +926,51 @@ def test_p7_dev_flag_alone_is_not_local_mode():
     assert (
         policy.switch_refusal(env, suspended=False, org_enabled=False) == policy.KEY_ORG
     )
+
+
+# --- mutant survivors on a1a06e80 (coordinator, from the previous driver's run) --
+
+
+@pytest.mark.parametrize("text", ["1::", "2::"])
+def test_m_a_reserved_v6_space_refused(text):
+    assert policy.address_allowed(text) is False
+
+
+@pytest.mark.parametrize(
+    "url,stem",
+    [("nohost/p?x=1#frag", "nohost/p?q="), ("nohost/p#f?x=1", "nohost/p?q=")],
+    ids=["fragment-after-query", "fragment-before-query"],
+)
+def test_m_b_fallback_drops_fragment_from_output_and_hmac(url, stem):
+    out = ledger.redact_url(url, KEY)
+    assert out.startswith(stem) and "#" not in out and "fr" not in out
+    assert out == ledger.redact_url("nohost/p?x=1", KEY)
+
+
+def _params_row(org, params):
+    attempt = ledger.record(
+        org["ctx"], "attempt", KEY, params=params, sessions=org["sessions"]
+    )
+    return ledger.rows_for_attempt(attempt, org["sessions"])[0].params_json
+
+
+def test_m_c_params_json_verbatim_up_to_2000_then_truncated(org):
+    assert _params_row(org, {"b": 1, "a": "x"}) == '{"a": "x", "b": 1}'
+    pad = 2000 - len(json.dumps({"a": ""}))
+    at_cap = json.dumps({"a": "x" * pad})
+    assert len(at_cap) == 2000 and _params_row(org, {"a": "x" * pad}) == at_cap
+    assert _params_row(org, {"a": "x" * (pad + 1)}) == json.dumps({"truncated": True})
+
+
+def test_m_d_root_prefix_maps_a_bare_host_to_target_slash():
+    host = policy.Host("r", "r.fixture.test", "DE", "R", ("/",), {})
+    allow = policy.Allowlist("t", {"r": host})
+    valid = policy.validate_url("https://r.fixture.test", allow, frozenset({"r"}))
+    assert valid.target == "/" and valid.url == "https://r.fixture.test/"
+
+
+def test_m_e_preset_exc_text_is_redacted():
+    rec = logging.LogRecord("t", logging.ERROR, __file__, 1, "failed", (), None)
+    rec.exc_text = f"ValueError: https://{REG}/a?sig=SECRET"
+    ledger.RedactQueries(KEY).filter(rec)
+    assert "SECRET" not in rec.exc_text and "?q=" in rec.exc_text
