@@ -108,6 +108,10 @@ def test_the_chapter_says_it_is_a_live_read_outside_the_staleness_check():
     ({"state": "current", "figures": {**FIG, "stress_cases": [1]}}, "not in the expected form"),
     ({"state": "current", "figures": {**FIG, "notes": "x"}}, "not in the expected form"),
     ({"state": "current", "figures": {**FIG, "metrics": "x"}}, "not in the expected form"),
+    ({"state": "current", "figures": {**FIG, "metrics": {}}}, "not in the expected form"),
+    ({"state": "current", "figures": {**FIG, "stress_cases": {}}}, "not in the expected form"),
+    ({"state": "current", "figures": list(C._TIME_BASE_KEYS)}, "not in the expected form"),
+    ({"state": "not_open", "figures": FIG}, "not open"),
     ({}, "not established"), ("junk", "not established"),
 ])
 def test_every_state_but_current_names_itself_and_prints_no_figure(src, word):
@@ -257,3 +261,22 @@ def test_a_bug_in_the_read_is_not_swallowed(client, route, monkeypatch):
     monkeypatch.setattr(tbf, "get_time_base_fidelity", bug)
     with pytest.raises(KeyError):
         _section(client, route.name)
+
+
+@pytest.mark.parametrize("detail, word", [
+    ({"error_kind": "time_base_not_open"}, "not open"),
+    ("plain string", "not known (unknown)"),
+    ({"error_kind": "something_else", "message": "x"}, "not known (unknown)"),
+])
+def test_a_refusal_without_a_message_reads_its_state_and_never_prints_none(
+        client, route, monkeypatch, detail, word):
+    from fastapi import HTTPException
+    from routers import time_base_fidelity as tbf
+
+    def refuse(proj):
+        raise HTTPException(409, detail)
+
+    monkeypatch.setattr(tbf, "get_time_base_fidelity", refuse)
+    sec = _section(client, route.name)
+    text = json.dumps(sec)
+    assert sec["status"] == "not_established" and word in text and "None" not in text
