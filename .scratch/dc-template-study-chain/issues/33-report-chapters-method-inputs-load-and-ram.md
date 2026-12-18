@@ -48,3 +48,8 @@ G5 The identity line: run identity plus "not covered by the staleness check". Re
 G6 The maintenance note from #2853: print `maintenance_note` as stored if the key is present, under its own label, and never require it.
 G7 Evidence hash: pin it byte-equal with a literal computed on master for a fixture without the chapter.
 4th source (scenario_bundle_ram.json): not in PR4; follow-up.
+
+PR4 (#2863), 2026-12-18: the RAM chapters are in (study_ram_rbd, study_ram_fmeca, study_ram_spofs; display-only, live read of the worksheet payload, bracketed by revision, context identity, sidecar digests, solver config and sweep record). Chapters now in the report: method, inputs, time base, load, RAM x3, limitations. Left in this issue (Status stays ready-for-agent):
+- BESS requirement rows in the load chapter: wait for #2840 (DC 19 PR2) to merge; read schema 1 only, any other value named "unknown", never start a job or recompute, no persisted record reads "not established".
+- The study-chain RAM stage record (`scenario_bundle_ram.json`: run_id, artefact_id, target availability, floor, check) as a stored-run source for the RAM chapters: not in PR4 (GK A (59)); follow-up.
+- Maintenance note from #2853 prints as stored when the worksheet payload carries `maintenance_note`; nothing to do here once #2853 lands, beyond a check that its key name is `maintenance_note`.
