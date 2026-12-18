@@ -147,3 +147,25 @@ def test_a_code_clearance_adds_no_note_and_no_converged_hour_leaves_no_balance(
     assert c["balance_note"].startswith("reactive balance not evaluated")
     assert pd.isna(c["q_cap_with_mvar"])
     assert not d.envelope["note"].astype(str).str.contains("not the grid code").any()
+
+
+def test_the_transformer_impedance_by_hand():
+    # 50 MVA, vk 12 %, vkr 0.5 %, 33 kV side: base 33^2 / 50 = 21.78 ohm, Z 2.6136, R 0.1089,
+    # X = sqrt(Z^2 - R^2); two in parallel halve it, one out of service is left out
+    import math
+
+    import pandapower as pp
+
+    from gridspine.drivers.campus_study import _trafo_z
+
+    net = pp.create_empty_network()
+    hv, lv = pp.create_bus(net, vn_kv=132.0), pp.create_bus(net, vn_kv=33.0)
+    kw = dict(sn_mva=50.0, vn_hv_kv=132.0, vn_lv_kv=33.0, vkr_percent=0.5)
+    kw |= dict(vk_percent=12.0, pfe_kw=0.0, i0_percent=0.0)
+    pp.create_transformer_from_parameters(net, hv, lv, **kw)
+    r, x = _trafo_z(net, hv, lv)
+    assert r == pytest.approx(0.1089, rel=1e-12)
+    assert x == pytest.approx(math.sqrt(2.6136**2 - 0.1089**2), rel=1e-12)
+    pp.create_transformer_from_parameters(net, hv, lv, **kw)
+    pp.create_transformer_from_parameters(net, hv, lv, in_service=False, **kw)
+    assert _trafo_z(net, hv, lv) == pytest.approx((r / 2, x / 2), rel=1e-12)
