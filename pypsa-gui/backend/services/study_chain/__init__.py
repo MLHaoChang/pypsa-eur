@@ -631,6 +631,37 @@ def _write(project_dir, stage: str, change) -> Any:
     return project_meta.update_key(project_dir, META_KEY, write)
 
 
+def stage_limits(project_dir, stage: str) -> dict[str, dict]:
+    """The limits ``stage`` judges (``basis.limits_for``), read from the
+    project's effective study basis: the one ``study_basis`` returns, which
+    the Expert table and ``chain_state`` read too (DC 40c). A basis that
+    cannot be read is refused by name (StudyChainStoreError)."""
+    view = study_basis(project_dir)
+    if view["basis"] is None:
+        raise StudyChainStoreError(
+            f"{view['problem']}; the {stage} stage cannot read its limits"
+        )
+    return B.limits_for(stage, view["basis"])
+
+
+def _same_as_read(basis: Mapping, judged: Mapping[str, Mapping]) -> None:
+    """Refuse when a criterion the stage read fingerprints differently in
+    ``basis`` (re-read under the metadata lock): the basis changed during
+    the run."""
+    criteria = basis["criteria"]
+    changed = [
+        cid
+        for cid in judged
+        if B.criterion_fingerprint(criteria.get(cid))
+        != B.criterion_fingerprint(judged[cid])
+    ]
+    if changed:
+        raise StudyChainStoreError(
+            f"the study basis changed during the run ({', '.join(sorted(changed))}): "
+            "run the stage again; nothing recorded"
+        )
+
+
 def record_stage(
     project_dir,
     stage: str,
@@ -643,6 +674,7 @@ def record_stage(
     constraints_out: Iterable[Mapping] = (),
     reason: str | None = None,
     criteria: Iterable[str] = (),
+    judged: Mapping[str, Mapping] | None = None,
 ) -> dict:
     """Write ``stage``'s record on its success (done, or skipped with a
     reason), pinned to the ledger rows, the network and the upstream records
@@ -656,7 +688,11 @@ def record_stage(
     ``criteria`` are the study-basis criteria the stage judged: they are
     pinned from the basis as stored at write time, under the metadata lock
     (the template default when none is stored); a basis that cannot be read
-    refuses the write."""
+    refuses the write. ``judged`` is what a runner read (``stage_limits``):
+    its keys are the criteria pinned (a key outside ``STAGE_CRITERIA[stage]``,
+    or a ``criteria`` that names others, is refused), and a criterion whose fingerprint changed since the read is
+    refused, so a pin is never taken from a basis the runner did not see
+    (DC 40c)."""
     ledger_keys = list(ledger_keys)
     ledger, ledger_problem = _ledger(project_dir)
     if ledger is None and ledger_keys:
@@ -667,6 +703,18 @@ def record_stage(
         list(constraints_out),
         list(criteria),
     )
+    if judged is not None:
+        extra = sorted(set(judged) - set(B.STAGE_CRITERIA.get(stage, ())))
+        if extra:
+            raise StudyChainStoreError(
+                f"the {stage} stage does not judge {', '.join(extra)}; nothing recorded"
+            )
+        if criteria and set(criteria) != set(judged):
+            raise StudyChainStoreError(
+                "the criteria named differ from the criteria the stage read; "
+                "nothing recorded"
+            )
+        criteria = list(judged)
 
     def change(records: dict, attempts: dict, stored: Any) -> None:
         basis = None
@@ -674,6 +722,8 @@ def record_stage(
             basis, problem, _ = _basis_of(project_dir, stored)
             if basis is None:
                 raise StudyChainStoreError(f"{problem}; nothing recorded")
+            if judged is not None:
+                _same_as_read(basis, judged)
         records[stage] = R.build_record(
             stage,
             status=status,

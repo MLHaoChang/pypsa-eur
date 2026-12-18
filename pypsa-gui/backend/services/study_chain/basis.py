@@ -119,13 +119,16 @@ CRITERIA: dict[str, dict[str, Any]] = {
     },
 }
 
-#: What each stage judges. The report reads every criterion.
+#: What each stage judges. The report reads every criterion. A stage lists
+#: only the criteria its runner reads (DC 40c, GK A (56) 1): the planning
+#: solve applies no ramp limit at the point of connection, so planning does
+#: not judge ``poc_ramp``.
 STAGE_CRITERIA: dict[str, tuple[str, ...]] = {
     "inputs": (),
     "load": ("poc_ramp", "thd", "pst", "unbalance"),
     "time_base": (),
     "ram": ("availability",),
-    "planning": ("availability", "poc_ramp", "co2", "cfe", "cost_basis"),
+    "planning": ("availability", "co2", "cfe", "cost_basis"),
     "dispatch": ("co2", "cfe", "frequency_band", "voltage_band"),
     "dynamics": ("frequency_band", "voltage_band", "poc_ramp"),
     "report": tuple(CRITERIA),
