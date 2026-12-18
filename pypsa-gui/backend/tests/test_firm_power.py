@@ -326,6 +326,8 @@ def test_the_not_credited_list_names_each_member_and_its_reason():
     # A unit without outage data needs none for N-k alone (GK A (60) F3): mystery_unit and ups_store count.
     names = [c["name"] for c in f["credited"]]
     assert "mystery_unit" in names and "ups_store" in names
+    # grid_supply (100 MW) would be the largest unit to trip if it counted as on site.
+    assert f["periods"]["ALL"]["trip_units"] == [{"name": "ccgt_new", "rating_mw": 20.0}]
 
 
 def test_an_extendable_unit_with_no_rating_is_refused_by_name():
@@ -595,3 +597,89 @@ def test_the_schema_refuses_an_out_of_range_setting(field, value):
 
     with pytest.raises(ValidationError):
         SolverConfigSchema(**{field: value})
+
+
+# ── edges the mutant run found untested (GK A (60) F10) ───────────────────────────────────────────
+
+
+@pytest.mark.parametrize("kw, words", [
+    (dict(firm_power_k=1, firm_power_bess_duration_h="2"), "must be a number"),
+    (dict(firm_power_k=1, firm_power_bess_duration_h=True), "must be a number"),
+    (dict(firm_power_k=1, firm_power_bess_duration_h=float("inf")), "finite number above 0"),
+    (dict(firm_power_availability_target=0.0), "firm_power_availability_target"),
+    (dict(firm_power_availability_target=1.5), "firm_power_availability_target"),
+])
+def test_a_bad_duration_or_target_is_refused_with_its_name(kw, words):
+    with pytest.raises(F.FirmPowerRefusal, match=_esc(words)):
+        F.settings(_cfg(**kw))
+
+
+def test_k_zero_without_a_target_is_off_and_a_null_unit_map_is_empty():
+    assert F.settings(_cfg(firm_power_k=0)) is None
+    st = F.settings(_cfg(firm_power_k=1, firm_power_unit_mw=None))
+    assert st["unit_mw"] == {} and st["k"] == 1
+
+
+def test_a_network_without_a_loads_frame_is_refused():
+    n = types.SimpleNamespace(buses=None, loads=None, snapshots=pd.RangeIndex(1))
+    with pytest.raises(F.FirmPowerRefusal, match="needs the network's buses and loads"):
+        F.facts(n, _cfg(firm_power_k=1, firm_power_unit_mw={"fuel_cell_new": 5.0}))
+
+
+def test_a_retired_fixed_unit_and_a_fixed_cap_are_not_counted_as_units():
+    # genset_2 is at p_nom 0 (no rating, nothing to trip); genset_1 carries a p_nom_max that is not whole
+    # 10 MW units, which only an extendable's cap must be.
+    # genset_1 is derated to 0.5 per unit, so it gives 5 MW of firm power.
+    n = _small(peak=(40.0,))
+    n.generators.at["genset_2", "p_nom"] = 0.0
+    n.generators.at["genset_1", "p_nom_max"] = 15.0
+    n.generators.at["genset_1", "p_max_pu"] = 0.5
+    n = _solve(n, _cfg(firm_power_k=1, firm_power_unit_mw={"fuel_cell_new": 5.0}))
+    per = n.meta[F.META_KEY]["periods"]["ALL"]
+    assert per["fixed_credit_mw"] == 5.0
+    assert per["trip_units"] == [{"name": "ccgt_new", "rating_mw": 20.0}]
+    assert per["solved_firm_mw"] == pytest.approx(60.0)
+
+
+def test_an_extendable_trips_no_more_units_than_its_cap_holds():
+    # N-3 on a CCGT capped at two 20 MW modules: the third trip is a 10 MW genset, not a third module.
+    f = F.facts(_small(peak=(20.0,)), _cfg(firm_power_k=3, firm_power_unit_mw={"fuel_cell_new": 5.0}))
+    assert f["periods"]["ALL"]["loss_assumed_mw"] == 50.0
+
+
+def test_the_reach_counts_a_derated_candidate_at_its_derated_firm_power():
+    # Peak 55 + 20 = 75 MW; gensets 20 + CCGT 40 + fuel cell 20 x 0.5 = 70 MW cannot reach it.
+    n = _small(peak=(55.0,))
+    n.generators.at["fuel_cell_new", "p_max_pu"] = 0.5
+    with pytest.raises(F.FirmPowerRefusal, match="tops out at 70.0 MW"):
+        F.facts(n, _cfg(firm_power_k=1, firm_power_unit_mw={"fuel_cell_new": 5.0}))
+
+
+def test_a_unit_that_is_never_out_counts_for_the_target():
+    n = _target_fleet()
+    n.generators.at["genset_1", "outage_rate_value"] = 0.0
+    f = F.facts(n, _cfg(firm_power_availability_target=0.99, firm_power_unit_mw={"fuel_cell_new": 5.0}))
+    assert f["periods"]["ALL"]["k"] >= 1
+
+
+def test_an_extendable_that_gives_no_firm_power_has_no_term():
+    n = _small(peak=(40.0,))
+    n.generators.at["fuel_cell_new", "p_max_pu"] = 0.0
+    f = F.facts(n, _cfg(firm_power_k=1, firm_power_unit_mw={"fuel_cell_new": 5.0}))
+    assert [t["name"] for t in f["periods"]["ALL"]["terms"]] == ["ccgt_new"]
+
+
+def test_a_derated_candidate_is_built_to_its_derated_firm_power():
+    # Peak 50, N-1 loses a 20 MW CCGT module: 70 MW. Gensets 20 + CCGT 40 leave 10 MW for a fuel cell
+    # rated at 0.5 per unit, so 20 MW of it is built and its solved firm power is 10.
+    n = _small()
+    n.generators.at["fuel_cell_new", "p_max_pu"] = 0.5
+    n = _solve(n, _cfg(firm_power_k=1, firm_power_unit_mw={"fuel_cell_new": 5.0}))
+    assert n.generators.at["fuel_cell_new", "p_nom_opt"] == pytest.approx(20.0)
+    assert n.meta[F.META_KEY]["periods"]["ALL"]["solved_firm_mw"] == pytest.approx(70.0)
+
+
+def test_the_cost_split_refuses_a_non_finite_objective():
+    n = types.SimpleNamespace(snapshots=pd.RangeIndex(1), objective=float("nan"))
+    with pytest.raises(F.FirmPowerRefusal, match="needs a solved network"):
+        F.cost_split(n, _cfg())
