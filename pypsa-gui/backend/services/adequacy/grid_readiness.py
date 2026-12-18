@@ -613,17 +613,21 @@ def _ramp_limit(inp: _Inputs) -> tuple[float | None, str, bool]:
     crit = inp.basis_view["basis"]["criteria"]["poc_ramp"]
     if not crit["value"] > 0:
         return None, RAMP_UNREADABLE.format("the study basis's ramp limit is not above 0 MW/min"), True
+    value = float(crit["value"])
     user = inp.user_limits.get("connection_ramp")
     row = inp.template_marking("connection_ramp")
     if user is not None:
         src, assumed = _marking_source({**user, "origin": "user"})
-    elif row is not None:
+    elif row is not None and float(row["value"]) == value:
         src, assumed = _marking_source(row)
     elif crit.get("source") == B.CODE:
         src, assumed = str(crit.get("cite") or B.PQ_PROFILE), False
-    else:
+    elif row is None:
         src, assumed = PQ_RAMP_LABEL.format(B.PQ_PROFILE), True
-    return float(crit["value"]), src, assumed
+    else:
+        # a stored basis whose ramp is neither the template's row nor the user's own: its own words
+        src, assumed = f"Study basis: {crit.get('note') or 'assumed'}", True
+    return value, src, assumed
 
 
 def _ramp_default(inp: _Inputs) -> float | None:
@@ -641,7 +645,8 @@ def _ramp_row(inp: _Inputs) -> dict:
     if inp.envelope is None or limit is None:
         return _row("ramp_rate", req, rule=RULE_RAMP, limit=limit, unit="MW/min", source=source,
                     project_value=None, verdict="unknown", assumed=assumed,
-                    note=source if limit is None else _no_envelope(inp),
+                    note="; ".join(([source] if limit is None else [])
+                                   + ([_no_envelope(inp)] if inp.envelope is None else [])),
                     section="connection", target=target)
     per_s = float(inp.envelope["max"]["max_dp_dt_mw_per_s"])
     per_min = mw_per_s_to_mw_per_min(per_s)

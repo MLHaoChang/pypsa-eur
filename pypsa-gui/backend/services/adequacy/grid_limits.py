@@ -151,12 +151,17 @@ def _basis_error(action: str, exc: Exception) -> LimitError:
                       f"the ramp limit could not be {action} the study basis ({exc})")
 
 
+def _basis_failures():
+    from services import project_meta, study_chain
+    return study_chain.StudyChainStoreError, study_chain.basis.BasisError, project_meta.MetadataBusy
+
+
 def _write_ramp(project_dir: pathlib.Path, value: float, note: str) -> None:
     """Set the basis's ``poc_ramp`` to ``value``; refused by name, nothing written, when the basis cannot take it."""
     from services import study_chain
     try:
         study_chain.override_criterion(project_dir, IN_BASIS["connection_ramp"], value, note or RAMP_NOTE)
-    except (study_chain.StudyChainStoreError, study_chain.basis.BasisError) as exc:
+    except _basis_failures() as exc:
         raise _basis_error("saved to", exc) from exc
 
 
@@ -191,7 +196,7 @@ def clear_limit(project_dir, item: str) -> bool:
             try:
                 overridden = cid in study_chain.study_basis(project_dir)["overridden"]
                 study_chain.reset_criterion(project_dir, cid)
-            except (study_chain.StudyChainStoreError, study_chain.basis.BasisError) as exc:
+            except _basis_failures() as exc:
                 raise _basis_error("reset in", exc) from exc
         state = load_limits(project_dir)
         was = state.pop(item, None) is not None or overridden
@@ -202,9 +207,10 @@ def clear_limit(project_dir, item: str) -> bool:
 def carry_over_ramp(project_dir) -> None:
     """Move a ramp value a sidecar saved before DC40C-RAMP (a) into the study
     basis (R5): the basis takes it as the user's ``poc_ramp`` with its note, and
-    the sidecar keeps its source and note only. A basis already overridden with
-    the same value only loses the sidecar's copy; one overridden with another
-    value is refused by name (``RampConflict``), both kept as they are.
+    the sidecar keeps its source and note only. A basis already at that value
+    only loses the sidecar's copy; one holding another value of its own is
+    refused by name (``RampConflict``), both kept as they are. The basis's
+    compare and write are one metadata write (``study_chain.carry_over_criterion``).
     Idempotent: a sidecar with no ramp value is left untouched."""
     from services import study_chain
     project_dir = pathlib.Path(project_dir)
@@ -214,15 +220,17 @@ def carry_over_ramp(project_dir) -> None:
         if entry is None or entry.get("value") is None:
             return
         value = float(entry["value"])
-        view = study_chain.study_basis(project_dir)
-        if view["basis"] is not None and IN_BASIS["connection_ramp"] in view["overridden"]:
-            held = float(view["basis"]["criteria"]["poc_ramp"]["value"])
-            if held != value:
-                raise RampConflict(
-                    f"the Connection limits hold {value:g} MW/min and the study basis {held:g} MW/min; "
-                    "set the ramp limit once in Connection")
-        else:
-            _write_ramp(project_dir, value, entry.get("note") or "")
+        try:
+            study_chain.carry_over_criterion(project_dir, IN_BASIS["connection_ramp"], value,
+                                             entry.get("note") or RAMP_NOTE)
+        except study_chain.CriterionConflict as exc:
+            raise RampConflict(
+                f"the Connection limits hold {value:g} MW/min and the study basis {float(exc.held):g} MW/min; "
+                "set the ramp limit once in Connection") from exc
+        except _basis_failures() as exc:
+            raise LimitError("ramp_limit_unwritable",
+                             f"a ramp limit of {value:g} MW/min saved in Connection limits could not be carried "
+                             f"into the study basis ({exc})") from exc
         state["connection_ramp"] = {**entry, "value": None}
         _write(project_dir, state)
 

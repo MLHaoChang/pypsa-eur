@@ -98,8 +98,9 @@ def test_a_bad_row_reads_could_not_be_read_on_the_scorecard(tmp_path):
     assert row["limit"] is None and row["verdict"] == "unknown" and row["assumed"] is True
     assert row["source"] == ("the ramp limit could not be read (the template's connection ramp row must be in "
                              "MW/min, so the default study basis cannot be built)")
-    assert row["note"] == ("The ramp limit could not be read (the template's connection ramp row must be in "
-                           "MW/min, so the default study basis cannot be built).")
+    assert row["note"].startswith("The ramp limit could not be read (the template's connection ramp row must be "
+                                  "in MW/min, so the default study basis cannot be built)")
+    assert "profile on this project" in row["note"]
 
 
 def test_a_good_row_is_the_basis_value_and_an_absent_one_the_pq_profiles():
@@ -274,6 +275,34 @@ def test_a_sidecar_ramp_equal_to_the_basis_only_loses_its_copy(client, hub):
     assert _ramp(client, name)["limit"] == 7.5
     assert json.loads((d / L.SIDECAR_NAME).read_text())["connection_ramp"]["value"] is None
     assert study_chain.study_basis(d)["basis"]["criteria"]["poc_ramp"]["note"] == "Expert table"
+
+
+def test_a_sidecar_ramp_equal_to_the_template_row_keeps_the_users_source(client, hub):
+    name, d = hub
+    _legacy(d, value=4.0)  # the template's own 4 MW/min, confirmed from a datasheet
+    row = _ramp(client, name)
+    assert (row["limit"], row["source"]) == (4.0, "Your value (datasheet): offer letter, table 2")
+    assert "poc_ramp" in study_chain.study_basis(d)["overridden"]
+
+
+def test_a_basis_change_between_the_read_and_the_carry_over_is_never_overwritten(client, hub, monkeypatch):
+    """GK A rule 132: the compare runs inside the metadata write, so an override saved after the sidecar was
+    read is found there and refused, never overwritten by the old sidecar value."""
+    name, d = hub
+    _legacy(d)
+    real = L.load_limits
+
+    def read_then_override(project_dir):
+        out = real(project_dir)
+        study_chain.override_criterion(d, "poc_ramp", 9.0, "Expert table")  # lands between read and write
+        monkeypatch.setattr(L, "load_limits", real)
+        return out
+
+    monkeypatch.setattr(L, "load_limits", read_then_override)
+    with pytest.raises(L.RampConflict, match="hold 7.5 MW/min and the study basis 9 MW/min"):
+        L.carry_over_ramp(d)
+    assert study_chain.study_basis(d)["basis"]["criteria"]["poc_ramp"]["value"] == 9.0
+    assert json.loads((d / L.SIDECAR_NAME).read_text())["connection_ramp"]["value"] == 7.5
 
 
 # ── R6: one source; each reader's body pinned by a literal ──

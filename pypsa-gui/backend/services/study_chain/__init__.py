@@ -798,6 +798,44 @@ def override_criterion(project_dir, cid: str, value: Any, note: str) -> dict:
     return _write_basis(project_dir, fn)
 
 
+class CriterionConflict(StudyChainStoreError):
+    """``carry_over_criterion``: the basis already holds another value of its own; ``held`` is that value."""
+
+    def __init__(self, held: Any):
+        super().__init__("the study basis holds another value")
+        self.held = held
+
+
+def carry_over_criterion(project_dir, cid: str, value: Any, note: str) -> dict:
+    """Set criterion ``cid`` to ``value`` as ``override_criterion`` does, but
+    only when the basis does not already hold a value of its own for it: the
+    compare and the write are one metadata write, so a change made between
+    them is never overwritten (DC 40c R5). A ``cid`` the user already set to
+    ``value`` is a no-op that writes no bytes; one set to another value raises
+    CriterionConflict, nothing written. At its default it takes ``value`` as
+    the user's, even an equal one, so the user's choice is never dropped."""
+
+    def fn(stored: Any) -> dict:
+        current, problem, _ = _basis_of(project_dir, stored, grid_code=False)
+        if current is None:
+            raise StudyChainStoreError(f"{problem}; not overwritten")
+        held = current["criteria"][cid]
+        default, problem, _ = _basis_of(project_dir, None, grid_code=False)
+        if default is None:
+            raise StudyChainStoreError(f"{problem}; not overwritten")
+        if held != default["criteria"][cid]:
+            # the basis holds a value of its own: the same one is kept as it is, another one is a conflict
+            if held["value"] == value:
+                raise _Unchanged(current)
+            raise CriterionConflict(held["value"])
+        return B.override(current, cid, value, note, held_for(project_dir, cid))
+
+    try:
+        return _write_basis(project_dir, fn)
+    except _Unchanged as same:
+        return same.basis
+
+
 class _Unchanged(Exception):
     """Raised inside a basis write to leave metadata.json as it is."""
 
