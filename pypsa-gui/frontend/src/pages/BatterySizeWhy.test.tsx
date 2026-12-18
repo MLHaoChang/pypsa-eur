@@ -6,7 +6,7 @@ import { render, screen, cleanup, waitFor } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import type { BessRequirement, BessTable } from '../api/bessRequirement'
 import type { IntentJob } from '../api/intentComparison'
-import BatterySizeWhy, { driverLabel, refusalWords, sentence } from './BatterySizeWhy'
+import BatterySizeWhy, { driverLabel, num, refusalWords, sentence } from './BatterySizeWhy'
 import tables from './__fixtures__/bessRequirement.json'
 
 const api = vi.hoisted(() => ({ get: vi.fn() }))
@@ -28,9 +28,9 @@ const payload = (over: Partial<BessRequirement> = {}): BessRequirement => ({
 const job = (over: Partial<IntentJob> = {}): IntentJob => ({
   job_id: 'j1', status: 'done', progress: { B: 'done' }, rows: [], error: null, ...over,
 })
-function renderIt(j: IntentJob = job()) {
+function renderIt(j: IntentJob = job(), sentSource: string | null = null) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  return render(<QueryClientProvider client={client}><BatterySizeWhy name="Hub A" job={j} /></QueryClientProvider>)
+  return render(<QueryClientProvider client={client}><BatterySizeWhy name="Hub A" job={j} sentSource={sentSource} /></QueryClientProvider>)
 }
 const text = (id: string) => screen.getByTestId(id).textContent ?? ''
 
@@ -89,7 +89,7 @@ describe('BatterySizeWhy', () => {
     renderIt()
     expect((await screen.findByTestId('bess-why-B-load_side-indicative')).textContent ?? '')
       .toBe('indicative only: the per-string reliability is a placeholder.')
-    expect(text('bess-why-B-load_side-source')).toBe('Reliability source: placeholder')
+    expect(text('bess-why-B-load_side-source')).toBe('Reliability source: placeholder.')
   })
 
   it('leads with could not check, then out of date, each sentence on its own line', async () => {
@@ -111,12 +111,13 @@ describe('BatterySizeWhy', () => {
     ] }))
     renderIt(job({ status: 'running', progress: { B: 'done', C: 'done', D: 'running', E: 'queued' } }))
     expect((await screen.findByTestId('bess-why-refused-B')).textContent ?? '')
-      .toContain('not sized: Per-string unavailability (fraction of time): 1 must be below 1.')
+      .toContain('Not sized. Per-string unavailability (fraction of time): 1 must be below 1.')
     expect(text('bess-why-refused-B')).not.toContain('string_reliability')
-    expect(text('bess-why-notable-C')).toContain('Stopped: no battery size, the loop was stopped before a result.')
+    expect(text('bess-why-notable-C')).toContain('. Stopped. No battery size, the loop was stopped before a result.')
     expect(text('bess-why-notable-C')).not.toContain('aborted')
-    expect(text('bess-why-state-D')).toContain('running')
-    expect(text('bess-why-state-E')).toContain('queued')
+    expect(text('bess-why-state-D')).toMatch(/\. Running\.$/)
+    expect(text('bess-why-state-E')).toMatch(/\. Queued\.$/)
+    for (const id of ['bess-why-refused-B', 'bess-why-notable-C', 'bess-why-state-D']) expect(text(id).split(':').length).toBeLessThanOrEqual(2)
   })
 
   it('null: no intent comparison in this server session', async () => {
@@ -163,5 +164,32 @@ describe('BatterySizeWhy', () => {
     expect(sentence('done.')).toBe('done.')
     expect(refusalWords('string_reliability.mttr_hours: must be above 0')).toBe('Repair time per string (h): must be above 0.')
     expect(refusalWords("string_reliability.source: 'x' is not one of a, b")).toBe("Reliability source: 'x' is not one of a, b.")
+  })
+
+  it('a payload of another run is not shown as this run\'s', async () => {
+    api.get.mockResolvedValue(payload({ job_id: 'old' }))
+    renderIt()
+    expect((await screen.findByTestId('bess-why-other-run')).textContent).toBe('The battery size of this run is not read yet.')
+    expect(screen.queryByTestId('bess-why-intent-B')).toBeNull()
+  })
+
+  it('keeps the reliability source visible when the availability stage had it but could not size', async () => {
+    const table = structuredClone(SIZED) as BessTable
+    const g = table.groups.load_side
+    g.availability = null
+    g.quantities.strings = { ...g.quantities.strings, status: 'not_sized', value: null, binding_stage: null,
+      reason: 'the target is not met within 54 strings at q = 0.5' }
+    api.get.mockResolvedValue(payload({ intents: [{ intent: 'B', outcome: 'pass', bess_requirement: table }] }))
+    renderIt(job(), 'placeholder')
+    const row = (await screen.findByTestId('bess-why-B-load_side-strings')).textContent
+    expect(row).toBe('Backup stringsnot sized: the target is not met within 54 strings at a per-string unavailability of 0.5.'
+      + ' Reliability source: placeholder.')
+  })
+
+  it('a small sized value never reads as 0', () => {
+    expect(num(0.04, 'MWh')).toBe('0.040 MWh')
+    expect(num(0, 'MW')).toBe('0.0 MW')
+    expect(num(12.345, 'MW')).toBe('12.3 MW')
+    expect(num(1, 'strings')).toBe('1 string')
   })
 })

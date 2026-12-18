@@ -121,6 +121,8 @@ export default function IntentComparisonSection({ name, gridCode: savedCode }: {
   // then reads "not sized" (GK A Q1 (a): no default constant).
   const [rel, setRel] = useState({ q: '', mttr: '', source: '' })
   const reliability = stringReliability(rel)
+  // The source the last run on this page was sent with, for the battery block (the job record does not hold it).
+  const [sentSource, setSentSource] = useState<string | null>(null)
   const q = (root: string, queryFn: () => Promise<unknown>) => ({ queryKey: nk(name, root), queryFn, staleTime: 30_000, retry: false })
   // What a run takes for each input the request leaves out (one ladder with the run: intent_inputs.resolve).
   const held = useQuery({ queryKey: ['intentInputDefaults', name], queryFn: () => intentComparisonApi.defaults(name),
@@ -206,7 +208,7 @@ export default function IntentComparisonSection({ name, gridCode: savedCode }: {
         },
       })
     },
-    onSuccess: data => qc.setQueryData(key, data),
+    onSuccess: data => { qc.setQueryData(key, data); setSentSource(reliability.value?.source ?? null) },
     // 409: a comparison already runs for this project; show that job, never start a second one.
     onError: e => { if ((e as { response?: { status?: number } })?.response?.status === 409) void qc.invalidateQueries({ queryKey: key }) },
   })
@@ -332,7 +334,7 @@ export default function IntentComparisonSection({ name, gridCode: savedCode }: {
           Optional: left blank, that stage reads not sized. No value is assumed.
         </p>
         <div className="grid grid-cols-2 gap-2 md:grid-cols-3">
-          <Field label={REL_LABELS.q} hint="0 to 1, e.g. 0.002: the share of time one string is out (q)">
+          <Field label={REL_LABELS.q} hint="from 0 up to, not including, 1, e.g. 0.002: the share of time one string is out">
             <input className={INPUT} inputMode="decimal" value={rel.q} disabled={running}
               onChange={e => { const v = e.target.value; setRel(r => ({ ...r, q: v })) }} data-testid="intent-rel-q" />
           </Field>
@@ -360,7 +362,7 @@ export default function IntentComparisonSection({ name, gridCode: savedCode }: {
       {job.data && <Progress progress={job.data.progress} />}
       {job.data?.inputs && <InputsUsed inputs={job.data.inputs} />}
       {rows.length > 0 && <ResultTable rows={rows} name={name} jobId={job.data?.status === 'done' ? job.data.job_id : undefined} />}
-      {job.data && <BatterySizeWhy name={name} job={job.data} />}
+      {job.data && <BatterySizeWhy name={name} job={job.data} sentSource={sentSource} />}
     </PageSection>
   )
 }
