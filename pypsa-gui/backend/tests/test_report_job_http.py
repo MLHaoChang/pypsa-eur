@@ -477,3 +477,106 @@ def test_variant_report_stores_the_variant_the_section_and_survives_a_regenerate
     assert _poll(client, name)["status"] == "done"
     plain = client.get(f"/api/projects/{name}/reports/{rid2}").json()
     assert "variant" not in plain and "option_ranking" not in plain["tables"]
+
+
+def _ic_dump(party_npv=None, structure="multi_party"):
+    return {"sections": {
+        "participants": {"payload": {
+            "structure": structure, "owner": "site",
+            "party_npv": [{"participant": "dso", "npv": 120.0, "reason": None, "basis": "b"},
+                          {"participant": "ten", "npv": 80.0, "reason": None, "basis": "b"}]
+            if party_npv is None else party_npv,
+            "declared_participants": [
+                {"id": "dso", "name": "Grid Co", "role": "network_operator", "currency": "EUR"},
+                {"id": "ten", "name": "Tenant Ltd", "role": "tenant", "currency": "EUR"}],
+            "operating_cash_by_counterparty": {"dso": [-5.0, -6.0], "ten": [-1.0, -2.0]},
+            "counterparties_not_established": []}},
+        "project": {"payload": {"years": [2030, 2031], "currency": "EUR"}}}}
+
+
+def _per_participant_setup(monkeypatch, dump):
+    import routers.report_jobs as rj
+    import routers.results as results
+
+    monkeypatch.setattr(rj, "_stored_ic_report", lambda: dump)
+    monkeypatch.setattr(rj, "_declared_now", lambda: ["dso", "ten", "newco"])
+    monkeypatch.setattr(results, "_bc_ic_check", lambda: ("a", "c"))
+
+
+def test_per_participant_report_stores_the_participant_and_two_parties_are_two_reports(
+        client, api_project, session_state, monkeypatch):
+    """19b P5: the variant meta carries the participant, a regenerate keeps it, and two POSTs
+    with different participants on one case are two reports with their own tables."""
+    _per_participant_setup(monkeypatch, _ic_dump())
+    name = api_project("gen-participant")
+    _store_eh_report(session_state(client))
+    docs = {}
+    for who, first_cash in (("dso", "5"), ("ten", "1")):
+        _install_provider(monkeypatch, FakeProvider(_script()))
+        r = client.post(f"/api/projects/{name}/reports/generate",
+                        json={"sections": [EXECUTIVE_SUMMARY_ID, "fmea_top"],
+                              "variant": "per_participant", "participant": who})
+        assert r.status_code == 200, r.text[:300]
+        rid = r.json()["report_id"]
+        assert _poll(client, name)["variant"]["participant"] == who
+        docs[who] = (rid, client.get(f"/api/projects/{name}/reports/{rid}").json())
+    assert docs["dso"][0] != docs["ten"][0]
+    for who, (rid, doc) in docs.items():
+        assert doc["variant"] == {"variant": "per_participant", "n": None, "study_id": None,
+                                  "participant": who}
+        assert [s["section_id"] for s in doc["sections"]].count("participant_view") == 1
+    assert docs["dso"][1]["tables"]["participant_view"]["rows"][0][1] != \
+        docs["ten"][1]["tables"]["participant_view"]["rows"][0][1]
+    _install_provider(monkeypatch, FakeProvider([_draft("fmea_top", "Shorter.")]))
+    rid = docs["ten"][0]
+    assert client.post(f"/api/projects/{name}/reports/{rid}/sections/fmea_top/regenerate",
+                       json={}).status_code == 200
+    assert _poll(client, name)["status"] == "done"
+    again = client.get(f"/api/projects/{name}/reports/{rid}").json()
+    assert again["variant"] == docs["ten"][1]["variant"]
+    assert again["tables"]["participant_view"] == docs["ten"][1]["tables"]["participant_view"]
+
+
+@pytest.mark.parametrize("body,status,words", [
+    ({"variant": "per_participant"}, 422, "Choose which participant"),
+    ({"variant": "per_participant", "participant": "dso", "n": 2}, 422, "n goes with"),
+    ({"variant": "per_participant", "participant": "dso", "study_id": "s1"}, 422, "study_id"),
+    ({"variant": "top_npv", "participant": "dso"}, 422, "participant goes with"),
+    ({"participant": "dso"}, 422, "go with a report variant"),
+    ({"variant": "per_participant", "participant": "site"}, 422, "project NPV"),
+    ({"variant": "per_participant", "participant": "ghost"}, 422, "No participant ghost"),
+    ({"variant": "per_participant", "participant": "newco"}, 422, "Run the investment case again"),
+])
+def test_per_participant_refusals(client, api_project, session_state, monkeypatch, body, status, words):
+    _per_participant_setup(monkeypatch, _ic_dump())
+    name = api_project("gen-participant-refused")
+    _store_eh_report(session_state(client))
+    r = client.post(f"/api/projects/{name}/reports/generate", json=body)
+    assert r.status_code == status and words in str(r.json()), r.text[:300]
+    assert r.json()["detail"]["error_kind"] == "report_variant_invalid"
+
+
+def test_per_participant_single_owner_and_stale_and_the_variants_list(
+        client, api_project, session_state, monkeypatch):
+    from fastapi import HTTPException
+
+    import routers.results as results
+
+    name = api_project("gen-participant-single")
+    _store_eh_report(session_state(client))
+    _per_participant_setup(monkeypatch, _ic_dump([], "single_owner"))
+    r = client.post(f"/api/projects/{name}/reports/generate",
+                    json={"variant": "per_participant", "participant": "dso"})
+    assert r.status_code == 422 and "single owner" in str(r.json())
+    assert client.get(f"/api/projects/{name}/report-variants").json()["participants"] == []
+    _per_participant_setup(monkeypatch, _ic_dump())
+    assert client.get(f"/api/projects/{name}/report-variants").json()["participants"] == [
+        {"id": "dso", "name": "Grid Co", "role": "network_operator"},
+        {"id": "ten", "name": "Tenant Ltd", "role": "tenant"}]
+
+    def stale():
+        raise HTTPException(409, {"code": "investment_case_missing", "reason": "stale"})
+    monkeypatch.setattr(results, "_bc_ic_check", stale)
+    r = client.post(f"/api/projects/{name}/reports/generate",
+                    json={"variant": "per_participant", "participant": "dso"})
+    assert r.status_code == 409

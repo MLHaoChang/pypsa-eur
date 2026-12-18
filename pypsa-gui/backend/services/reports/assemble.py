@@ -105,7 +105,7 @@ _CATEGORY_OF_SECTION = {
     "headline_results": "investment", "capacity": "investment", "prices_costs": "investment",
     "model_summary": "operation", "dispatch": "operation", "emissions": "operation",
     "load_flow": "grid_plan",
-    "option_ranking": "investment",
+    "option_ranking": "investment", "participant_view": "investment",
 }
 
 
@@ -466,12 +466,35 @@ def _option_ranking_section(r: Any, extra_tables: dict[str, Table]) -> Section:
     in its caption and a rank / option / NPV / IRR table, code-written."""
     from services.study import option_ranking as OR
 
+    if isinstance(r, OR.ParticipantView):
+        return _participant_section(r, extra_tables)
     extra_tables[OR.SECTION_ID] = Table(
         table_id=OR.SECTION_ID, columns=["Rank", "Option", f"NPV ({r.money})", "IRR"],
         rows=OR.table_rows(r), caption=r.rule, right_columns=[0, 2, 3])
     return Section(section_id=OR.SECTION_ID, heading="Option ranking", source="code",
                    status="ok", blocks=[Paragraph(md=r.rule),
                                         TableRef(table_id=OR.SECTION_ID)])
+
+
+def _participant_section(v: Any, extra_tables: dict[str, Table]) -> Section:
+    """The "Participant view" section (business-case 19b): one declared participant's NPV,
+    or the words for why it has none, and its cash per year, code-written."""
+    from services.study import option_ranking as OR
+
+    head = (f"NPV ({v.money}): {OR.num(v.npv)}" if v.npv is not None
+            else f"No NPV: {v.reason}.")
+    blocks: list[Any] = [Paragraph(md=v.rule), Paragraph(md=head)]
+    rows = OR.participant_table_rows(v)
+    if rows:
+        extra_tables[OR.PARTICIPANT_SECTION_ID] = Table(
+            table_id=OR.PARTICIPANT_SECTION_ID, columns=["Year", f"Cash ({v.money})"],
+            rows=rows, caption=f"{v.name}: operating cash with the owner, as the participant sees it",
+            right_columns=[1])
+        blocks.append(TableRef(table_id=OR.PARTICIPANT_SECTION_ID))
+    else:
+        blocks.append(Callout(kind="not_established", text=v.cash_note or OR.NO_CASH_REASON))
+    return Section(section_id=OR.PARTICIPANT_SECTION_ID, heading=f"Participant view: {v.name}",
+                   source="code", status="ok", blocks=blocks)
 
 
 _PLAIN_LEADS = ("Investment case", "Islanding and control", "Grid readiness")

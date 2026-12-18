@@ -1,0 +1,1 @@
+* Feat(pypsa-gui): Generate report offers one report per participant (variant `per_participant`, chat `participant` argument): the participant's NPV or the reason it has none and its yearly cash, read from the stored investment case.

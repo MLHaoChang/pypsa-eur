@@ -8228,6 +8228,7 @@ def generate_report(
     variant: str | None = None,
     n: int | None = None,
     study_id: str | None = None,
+    participant: str | None = None,
 ) -> dict:
     """
     Start the report job for the active project on the active LLM profile.
@@ -8257,6 +8258,7 @@ def generate_report(
         instruction=instruction, template_file_id=template_file_id or None,
         summaries=list(summaries) if summaries else None,
         variant=variant or None, n=n, study_id=study_id or None,
+        participant=participant or None,
     )
     with _assistant_strict():  # AA-05 S4 (P1): the assistant's report is strict
         result = _route(_h, body, project=project)

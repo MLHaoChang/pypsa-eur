@@ -24,7 +24,8 @@ from services.study.render_html import num, pct
 
 TOP_NPV = "top_npv"
 GREATEST_IRR = "greatest_irr"
-VARIANTS = (TOP_NPV, GREATEST_IRR)
+PER_PARTICIPANT = "per_participant"
+VARIANTS = (TOP_NPV, GREATEST_IRR, PER_PARTICIPANT)
 DEFAULT_N = 3
 MAX_N = 10
 SECTION_ID = "option_ranking"
@@ -66,17 +67,41 @@ class Ranking:
         return {"variant": self.variant, "n": self.n, "study_id": self.study_id}
 
 
-def check_request(variant: str | None, n: int | None) -> None:
-    """422 for an unknown variant, a stray ``n`` or an ``n`` outside 1..10."""
+def check_request(
+    variant: str | None, n: int | None, participant: str | None = None
+) -> None:
+    """422 for an unknown variant, a stray ``n`` or ``participant``, an ``n`` outside 1..10
+    or a per-participant request without its participant."""
     if variant is None:
         if n is not None:
             raise VariantError(
                 "report_variant_invalid", "n goes with the variant top_npv only."
             )
+        if participant is not None:
+            raise VariantError(
+                "report_variant_invalid",
+                "participant goes with the variant per_participant only.",
+            )
         return
     if variant not in VARIANTS:
         raise VariantError(
             "report_variant_invalid", f"Unknown report variant: {variant}."
+        )
+    if variant == PER_PARTICIPANT:
+        if n is not None:
+            raise VariantError(
+                "report_variant_invalid", "n goes with the variant top_npv only."
+            )
+        if not (participant or "").strip():
+            raise VariantError(
+                "report_variant_invalid",
+                "Choose which participant the report is for.",
+            )
+        return
+    if participant is not None:
+        raise VariantError(
+            "report_variant_invalid",
+            "participant goes with the variant per_participant only.",
         )
     if variant == GREATEST_IRR and n is not None:
         raise VariantError(
@@ -134,6 +159,10 @@ def _names(figures: list[dict]) -> list[str]:
 
 def rank(figures: list[dict], variant: str, n: int | None = None) -> Ranking:
     check_request(variant, n)
+    if variant == PER_PARTICIPANT:
+        raise VariantError(
+            "report_variant_invalid", "per_participant is not a ranking of options."
+        )
     ranked_key, other = ("npv", "irr") if variant == TOP_NPV else ("irr", "npv")
     have = [f for f in figures if f[ranked_key] is not None]
     lacking = sorted(
@@ -234,6 +263,173 @@ def table_rows(r: Ranking) -> list[list[str]]:
         [str(x.rank) if x.rank is not None else "—", name(x), *_cells(x)]
         for x in everyone
     ]
+
+
+# ── 19b: one report per participant (K9 / C4) ─────────────────────────────
+
+PARTICIPANT_SECTION_ID = "participant_view"
+NO_CASH_REASON = "its yearly cash is not established in the stored investment case"
+_OWNER_VIEW = "the owner's view is the project NPV (the standard report or top_npv)"
+
+
+@dataclass(frozen=True)
+class ParticipantView:
+    """One declared participant as the stored investment-case report states it."""
+
+    participant: str  # the declared id
+    name: str
+    role: str
+    currency: str  # the declared currency
+    money: str  # the case's currency, the unit of every figure
+    npv: float | None
+    reason: str | None  # why there is no NPV, in words
+    basis: str
+    years: list[int]
+    cash: list[float] | None  # the party's own cash per year; None: not established
+    cash_note: str | None
+    rule: str
+    study_id: None = None
+
+    def meta(self) -> dict:
+        return {
+            "variant": PER_PARTICIPANT,
+            "n": None,
+            "study_id": None,
+            "participant": self.participant,
+        }
+
+
+def role_words(role: str | None) -> str:
+    """A role as the participants designer shows it (``network_operator`` → network operator)."""
+    return (role or "").replace("_", " ")
+
+
+def _ic_payload(report: dict | None, section: str) -> dict:
+    sections = (report or {}).get("sections") or {}
+    return ((sections.get(section) or {}).get("payload")) or {}
+
+
+def _same(a, b) -> bool:
+    return str(a).strip().casefold() == str(b).strip().casefold()
+
+
+def _declared(report: dict | None) -> dict[str, dict]:
+    out = {}
+    for d in _ic_payload(report, "participants").get("declared_participants") or []:
+        if isinstance(d, dict) and d.get("id"):
+            out[str(d["id"])] = d
+    return out
+
+
+def _shown(d: dict | None, pid: str) -> tuple[str, str]:
+    """(name, role words): a participant with no name is shown by its role, never its id."""
+    role = role_words((d or {}).get("role"))
+    return (str((d or {}).get("name") or "").strip() or role or pid), role
+
+
+def participants_offered(report: dict | None) -> list[dict]:
+    """The parties the stored case has a ``party_npv`` row for, as the Reports dialog lists
+    them; none for a single-owner case or no case."""
+    payload = _ic_payload(report, "participants")
+    if payload.get("structure") != "multi_party":
+        return []
+    declared = _declared(report)
+    out = []
+    for row in payload.get("party_npv") or []:
+        pid = str((row or {}).get("participant") or "")
+        if not pid:
+            continue
+        key = next((k for k in declared if _same(k, pid)), pid)
+        d = declared.get(key)
+        out.append({"id": pid, "name": _shown(d, pid)[0], "role": str((d or {}).get("role") or "")})
+    return out
+
+
+def _party_cash(payload: dict, pid: str, n: int) -> tuple[list[float] | None, str | None]:
+    """The party's own cash per year: the owner's cash with it, negated, joined by name to the
+    counterparty key (as ``_party_npv`` joins). None with a reason when a year or the whole
+    counterparty is not established; never zeros."""
+    by_cp = payload.get("operating_cash_by_counterparty") or {}
+    keys = [k for k in by_cp if _same(k, pid)]
+    missing = {str(k) for k in payload.get("counterparties_not_established") or []}
+    if not keys or any(_same(k, pid) for k in missing):
+        return None, NO_CASH_REASON
+    series = [by_cp[k] for k in keys]
+    if any(s is None or len(s) != n or any(v is None for v in s) for s in series):
+        return None, NO_CASH_REASON
+    return [-sum(float(s[i]) for s in series) for i in range(n)], None
+
+
+def participant_view(
+    report: dict | None, participant: str, declared_now=()
+) -> ParticipantView:
+    """The view of ``participant`` from the stored investment-case report (a ``model_dump``).
+    Raises ``VariantError`` for the owner, a single-owner case, a party the stored case does
+    not know (``declared_now``: the ids declared today, to tell "predates" from "unknown")."""
+    from services.results_workbook.party_scenarios import _NO_REASON_WORDS, _REASONS
+
+    payload = _ic_payload(report, "participants")
+    if payload.get("structure") != "multi_party":
+        raise VariantError(
+            "report_variant_invalid",
+            "This case has a single owner, so there is no other participant to report on: "
+            f"{_OWNER_VIEW}.",
+        )
+    declared = _declared(report)
+    if _same(participant, payload.get("owner") or ""):
+        raise VariantError(
+            "report_variant_invalid",
+            f"{participant} is the owner of the case: {_OWNER_VIEW}.",
+        )
+    row = next(
+        (r for r in payload.get("party_npv") or [] if _same(r.get("participant"), participant)),
+        None,
+    )
+    if row is None:
+        if any(_same(d, participant) for d in declared_now):
+            raise VariantError(
+                "report_variant_invalid",
+                f"The stored investment case was run before {participant} was declared. "
+                "Run the investment case again to report on this participant.",
+            )
+        raise VariantError(
+            "report_variant_invalid",
+            f"No participant {participant} in the stored investment case.",
+        )
+    pid = str(row["participant"])
+    d = declared.get(next((k for k in declared if _same(k, pid)), pid))
+    name, role = _shown(d, pid)
+    years = [int(y) for y in _ic_payload(report, "project").get("years") or []]
+    money = str(_ic_payload(report, "project").get("currency") or "EUR")
+    npv = _finite(row.get("npv"))
+    reason = (
+        None
+        if npv is not None
+        else _REASONS.get(row.get("reason") or "") or _NO_REASON_WORDS
+    )
+    cash, note = _party_cash(payload, pid, len(years))
+    currency = str((d or {}).get("currency") or money)
+    rule = (
+        f"One participant: {name}" + (f" ({role})" if role and role != name else "")
+        + ". " + str(row.get("basis") or "").strip()
+    ).strip()
+    if currency != money:
+        rule += (
+            f" Declared currency {currency}; the figures are in {money} and not converted."
+        )
+    return ParticipantView(
+        participant=pid, name=name, role=role, currency=currency, money=money,
+        npv=npv, reason=reason, basis=str(row.get("basis") or ""), years=years,
+        cash=cash, cash_note=note, rule=rule,
+    )
+
+
+def participant_table_rows(v: ParticipantView) -> list[list[str]]:
+    """Year and the party's cash that year, formatted as the compare view; none when its
+    cash is not established."""
+    if v.cash is None:
+        return []
+    return [[str(y), num(c)] for y, c in zip(v.years, v.cash)]
 
 
 # ── the scenario bundle's comparison (DC chain 31) ────────────────────────

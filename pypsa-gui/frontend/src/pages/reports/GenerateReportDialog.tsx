@@ -26,6 +26,7 @@
 import { useEffect, useId, useState, type FormEvent } from 'react'
 import { Sparkles, Trash2 } from 'lucide-react'
 import toast from 'react-hot-toast'
+import { roleWords } from '../commercial/designerModel'
 import { AddLlmProfileLink, isNoLlmRefusal, toastReportRefusal } from './llmProfileLink'
 import {
   getReportVariants, reportChartErrorMessage, reportJobErrorMessage,
@@ -85,6 +86,7 @@ export function GenerateReportDialog({
   const [templates, setTemplates] = useState<UploadMeta[]>([])
   const [variant, setVariant] = useState<ReportVariant | ''>('')
   const [variants, setVariants] = useState<ReportVariantsInfo | null>(null)
+  const [participant, setParticipant] = useState('')
   const [pending, setPending] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [errorSource, setErrorSource] = useState<unknown>(null)
@@ -142,7 +144,23 @@ export function GenerateReportDialog({
       })
     }
   }
+  // 19b: the parties of the stored investment case; the compare being stale does not hide them.
+  const parties = variants?.participants ?? []
+  if (parties.length > 0) {
+    variantChoices.push({
+      id: 'per_participant', label: 'One report per participant',
+      rule: "Reports one participant's NPV and yearly cash. Choose who.",
+    })
+  }
   const showVariants = variantChoices.length > 0 || (variants?.stale ?? false)
+
+  function pickVariant(id: ReportVariant | '') {
+    setVariant(id)
+    // No empty pick: a participant report always has a participant.
+    if (id === 'per_participant' && !parties.some(p => p.id === participant)) {
+      setParticipant(parties[0]?.id ?? '')
+    }
+  }
 
   function pickTemplate(id: string) {
     setTemplateId(id)
@@ -170,6 +188,7 @@ export function GenerateReportDialog({
     if (ordered.length > 0) opts.sections = ordered
     if (instruction.trim()) opts.instruction = instruction.trim()
     if (variant) opts.variant = variant
+    if (variant === 'per_participant' && participant) opts.participant = participant
     if (templateId) opts.template_file_id = templateId
     setPending(true)
     setError(null); setErrorSource(null)
@@ -263,16 +282,17 @@ export function GenerateReportDialog({
         {showVariants && (
           <fieldset className="flex flex-col gap-1 min-w-0" disabled={pending} data-testid="report-variants">
             <legend className="text-[10.5px] font-medium text-muted">Report variant</legend>
-            {variants?.stale ? (
+            {variants?.stale && (
               <p className="text-[11px] text-muted" role="status">
-                Out of date: the inputs changed after the last option compare. Run the compare again to rank the options. Until then only the standard report is offered.
+                Out of date: the inputs changed after the last option compare. Run the compare again to rank the options. Until then only the standard report{parties.length > 0 ? ' and the participant report are' : ' is'} offered.
               </p>
-            ) : (
+            )}
+            {variantChoices.length > 0 && (
               <>
                 {[{ id: '' as const, label: 'Standard', rule: '' }, ...variantChoices].map(v => (
                   <label key={v.id || 'standard'} className="inline-flex items-center gap-1.5 text-[11.5px] text-text cursor-pointer">
                     <input type="radio" name={`${ids}-variant`} checked={variant === v.id}
-                           onChange={() => setVariant(v.id)} />
+                           onChange={() => pickVariant(v.id)} />
                     {v.label}
                   </label>
                 ))}
@@ -280,6 +300,15 @@ export function GenerateReportDialog({
                   <p className="text-[10.5px] text-muted" data-testid="report-variant-rule">
                     {variantChoices.find(v => v.id === variant)?.rule}
                   </p>
+                )}
+                {variant === 'per_participant' && (
+                  <select aria-label="Participant" data-testid="report-participant"
+                          className="text-[11.5px] border border-border rounded-btn bg-bg px-1.5 py-1 min-w-0"
+                          value={participant} onChange={e => setParticipant(e.target.value)}>
+                    {parties.map(p => (
+                      <option key={p.id} value={p.id}>{p.name} · {roleWords(p.role)}</option>
+                    ))}
+                  </select>
                 )}
               </>
             )}
