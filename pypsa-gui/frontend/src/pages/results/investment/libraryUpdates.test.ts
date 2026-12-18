@@ -117,10 +117,10 @@ describe('updateRefusalWords', () => {
   it('words a connection field by the editor label, and a required one as a missing field', () => {
     const words = updateFieldWords('connection')
     const bad = updateRefusalWords(err(['body', 'commercial', 'connection', 'import_cap_mw'], 'Input should be greater than 0'), words)
-    expect(bad).toMatch(/^Not updated: the .+ in the new version is not valid\.$/)
+    expect(bad).toBe('Not updated: the import cap in the new version is not valid.')
     expect(bad).not.toMatch(/import_cap_mw|Input should/)
     expect(updateRefusalWords(err(['body', 'connection', 'import_cap_mw'], 'Field required'), words))
-      .toMatch(/^Not updated: the new version needs a .+ first\.$/)
+      .toBe('Not updated: the new version needs its import cap first.')
   })
   it('falls back to one sentence for an unknown field, no detail, or no loc, and keeps the stale words', () => {
     const generic = 'Not updated: the server refused the new version. Check the item and try again.'

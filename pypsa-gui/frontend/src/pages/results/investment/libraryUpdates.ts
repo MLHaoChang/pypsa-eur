@@ -139,6 +139,6 @@ export function updateRefusalWords(e: unknown, words: (key: string) => FieldWord
   const f = key ? words(key) : null
   if (!f) return generic
   const label = f.label.replace(/\s*\(.*\)\s*$/, '')
-  if (/field required|missing/i.test(String(first?.msg ?? ''))) return `Not updated: the new version needs a ${label} first.`
+  if (/field required|missing/i.test(String(first?.msg ?? ''))) return `Not updated: the new version needs its ${label} first.`
   return `Not updated: the ${label} in the new version is not valid.${f.hint ? ` It must be ${f.hint}.` : ''}`
 }
