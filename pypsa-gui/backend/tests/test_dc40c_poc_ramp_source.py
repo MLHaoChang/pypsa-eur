@@ -354,7 +354,7 @@ def _legacy(d, value=7.5):
 
 LEGACY = (
     "The ramp limit could not be read: a limit of 7.5 MW/min was saved in Connection limits before the study "
-    "basis held it: save it again there."
+    "basis held it. Save it again there."
 )
 LEGACY_FLOW = "a limit of 7.5 MW/min was saved before the study basis held it. Save it again in Connection limits."
 
