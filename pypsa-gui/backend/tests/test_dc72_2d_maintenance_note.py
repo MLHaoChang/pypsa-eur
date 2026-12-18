@@ -25,7 +25,9 @@ ONE = "1 maintenance window stored, not modelled here"
 
 
 def _windows(d, items):
-    (d / MW_FILE).write_text(json.dumps({"schema": ram_inputs.SCHEMA, "version": 1, "windows": items}))
+    (d / MW_FILE).write_text(
+        json.dumps({"schema": ram_inputs.SCHEMA, "version": 1, "windows": items})
+    )
 
 
 def _w(i=0):
@@ -37,7 +39,8 @@ def live_rows(monkeypatch):
     """The live COPT walk is not under test: one fixed row."""
     row = {"mode_id": "a", "criticality_eur_per_year": 1.0, "severity_eur": 2.0}
     monkeypatch.setattr(
-        copt_endpoint, "build_copt_payload",
+        copt_endpoint,
+        "build_copt_payload",
         lambda n, cfg, **kw: {"per_mode": [dict(row)]},
     )
 
@@ -53,11 +56,16 @@ def test_the_recorded_reader_matches_the_one_sentence_builder(tmp_path):
     bad = maintenance_note(tmp_path)
     assert "cannot be read" in bad and recorded_maintenance_note([bad]) == bad
     assert len(seen) == 2
-    assert recorded_maintenance_note(["3 common-cause groups stored, not modelled here"]) is None
+    assert (
+        recorded_maintenance_note(["3 common-cause groups stored, not modelled here"])
+        is None
+    )
     assert recorded_maintenance_note(None) is None
 
 
-def test_fmea_modes_live_note_follows_the_file_and_empty_adds_no_key(tmp_path, live_rows):
+def test_fmea_modes_live_note_follows_the_file_and_empty_adds_no_key(
+    tmp_path, live_rows
+):
     kw = {"sweep_record": None, "get_lock": lambda: None}
     base = build_fmea_modes_payload(None, None, **kw)
     assert "maintenance_note" not in base
@@ -70,18 +78,36 @@ def test_fmea_modes_live_note_follows_the_file_and_empty_adds_no_key(tmp_path, l
     assert out == base  # rows and every other key as before
 
 
-_TOP = {"rows": [{"mode_id": "m", "name": "m", "criticality_eur_per_year": 3.0,
-                  "severity_eur": 1.0, "failure_class": "B", "component_class": "link"}]}
+_TOP = {
+    "rows": [
+        {
+            "mode_id": "m",
+            "name": "m",
+            "criticality_eur_per_year": 3.0,
+            "severity_eur": 1.0,
+            "failure_class": "B",
+            "component_class": "link",
+        }
+    ]
+}
 
 
-def test_fmea_modes_study_rows_carry_the_study_note_never_the_live_file(tmp_path, live_rows):
-    kw = {"sweep_record": None, "get_lock": lambda: None, "study_fmea_top": _TOP,
-          "study_finished_at": 1.0, "study_edited_since": False}
+def test_fmea_modes_study_rows_carry_the_study_note_never_the_live_file(
+    tmp_path, live_rows
+):
+    kw = {
+        "sweep_record": None,
+        "get_lock": lambda: None,
+        "study_fmea_top": _TOP,
+        "study_finished_at": 1.0,
+        "study_edited_since": False,
+    }
     _windows(tmp_path, [_w(), _w(1)])  # edited after the study ran
     out = build_fmea_modes_payload(None, None, project_dir=tmp_path, **kw)
     assert out["source"] == "eh_study" and "maintenance_note" not in out
     out = build_fmea_modes_payload(
-        None, None, project_dir=tmp_path, study_maintenance_note=ONE, **kw)
+        None, None, project_dir=tmp_path, study_maintenance_note=ONE, **kw
+    )
     assert out["maintenance_note"] == ONE
 
 
@@ -92,7 +118,12 @@ def test_describe_front_shows_the_note_the_record_ran_with(tmp_path):
     noted = describe_front({**rec, "result": {"maintenance_note": ONE}}, "front", 1)
     assert noted.pop("maintenance_note") == ONE and noted == base
     _windows(tmp_path, [_w(), _w(1)])  # a save after the run changes nothing
-    assert describe_front({**rec, "result": {"maintenance_note": ONE}}, "front", 1)["maintenance_note"] == ONE
+    assert (
+        describe_front({**rec, "result": {"maintenance_note": ONE}}, "front", 1)[
+            "maintenance_note"
+        ]
+        == ONE
+    )
 
 
 def test_review_latest_copies_the_report_note_only(monkeypatch):
@@ -100,9 +131,13 @@ def test_review_latest_copies_the_report_note_only(monkeypatch):
 
     def run(notes):
         monkeypatch.setattr(
-            eh_report, "eh_reference_design_http_payload",
-            lambda store: ({"notes": notes}, 200))
-        monkeypatch.setattr(eh_review, "review_report", lambda body, record: {"findings": []})
+            eh_report,
+            "eh_reference_design_http_payload",
+            lambda store: ({"notes": notes}, 200),
+        )
+        monkeypatch.setattr(
+            eh_review, "review_report", lambda body, record: {"findings": []}
+        )
         return eh_review.review_latest({}, None)
 
     assert "maintenance_note" not in run(["other"])
@@ -113,8 +148,10 @@ def test_chat_copt_notes_carry_the_stored_rows_and_equal_the_route(monkeypatch):
     from harness import copt_calculations as cc
     from services.adequacy.run_assumptions import common_cause_row, maintenance_row
 
-    rows = [common_cause_row("1 common-cause group stored, not modelled here"),
-            maintenance_row(ONE)]
+    rows = [
+        common_cause_row("1 common-cause group stored, not modelled here"),
+        maintenance_row(ONE),
+    ]
     assert cc._stored_notes({"assumptions": []}) == {}
     assert cc._stored_notes({"assumptions": rows[1:]}) == {"stored_inputs_notes": [ONE]}
     got = cc._stored_notes({"assumptions": rows})["stored_inputs_notes"]
