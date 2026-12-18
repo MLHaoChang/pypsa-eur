@@ -33,6 +33,7 @@ expects 8784 hourly values for the leap year 2024.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import math
@@ -291,9 +292,9 @@ def _ts(text: str | None) -> pd.Timestamp:
     return t.tz_convert("UTC")
 
 
-def parse_a44(xml: bytes, zone: str, year: int) -> tuple[pd.Series, list[str]]:
-    """An A44 Publication_MarketDocument → (hourly UTC EUR/MWh series for `year`,
-    extra notes). Raises `MarketPriceError` with a plain message."""
+def _a44_root(xml: bytes, zone: str, year: int) -> ET.Element:
+    """The checked root of an A44 Publication_MarketDocument (size, encoding,
+    no DTD, right document type). Raises `MarketPriceError`."""
     if len(xml) > MAX_RESPONSE_BYTES:
         raise _bad("ENTSO-E sent more data than one year of prices can be.")
     # UTF-8 only: a UTF-16 or UTF-32 body (with or without a BOM) would hide a
@@ -320,6 +321,13 @@ def parse_a44(xml: bytes, zone: str, year: int) -> tuple[pd.Series, list[str]]:
         )
     if name != "Publication_MarketDocument":
         raise _bad("ENTSO-E sent a document that is not a price list.")
+    return root
+
+
+def parse_a44(xml: bytes, zone: str, year: int) -> tuple[pd.Series, list[str]]:
+    """An A44 Publication_MarketDocument → (hourly UTC EUR/MWh series for `year`,
+    extra notes). Raises `MarketPriceError` with a plain message."""
+    root = _a44_root(xml, zone, year)
 
     # minutes of resolution → {interval start: price}
     points: dict[int, dict[pd.Timestamp, float]] = {}
@@ -397,10 +405,11 @@ def _period(year: int) -> dict[str, str]:
     return {"periodStart": f"{year}01010000", "periodEnd": f"{year + 1}01010000"}
 
 
-def fetch_day_ahead(
+def _download(
     zone: str, year: int, *, token: str, transport: httpx.BaseTransport | None = None
-) -> tuple[pd.Series, list[str]]:
-    """One request to ENTSO-E for `zone`'s day-ahead prices in `year` (UTC)."""
+) -> bytes:
+    """One request to ENTSO-E for `zone`'s day-ahead prices in `year` (UTC):
+    the response body (a 400 is an Acknowledgement body, parsed by the caller)."""
     z = check_request(zone, year)
     _install_log_filter()
     params = {
@@ -447,12 +456,19 @@ def fetch_day_ahead(
         )
     if status == 400:
         # An Acknowledgement (no data for the query) answers 400 as well as 200.
-        return parse_a44(bytes(body), zone, year)
+        return bytes(body)
     if status != 200:
         raise MarketPriceError(
             "unavailable", "ENTSO-E could not answer just now. Try again later."
         )
-    return parse_a44(bytes(body), zone, year)
+    return bytes(body)
+
+
+def fetch_day_ahead(
+    zone: str, year: int, *, token: str, transport: httpx.BaseTransport | None = None
+) -> tuple[pd.Series, list[str]]:
+    """One request to ENTSO-E for `zone`'s day-ahead prices in `year` (UTC)."""
+    return parse_a44(_download(zone, year, token=token, transport=transport), zone, year)
 
 
 # ── cache ──────────────────────────────────────────────────────────────────
@@ -600,5 +616,278 @@ def land(
         series_meta(zone, year, notes, fetched),
         created_by=created_by,
         root=root,
+    )
+    return ref, fetched
+
+
+# ── source granularity (LG-11) ─────────────────────────────────────────────
+
+
+@dataclass(frozen=True)
+class NativeDay:
+    """A year of day-ahead prices as the market published them: interval-START
+    labels (UTC), one resolution, no resampling, plus the document's identity."""
+
+    series: pd.Series
+    resolution: str  # ISO-8601, e.g. PT15M
+    notes: list[str]
+    revision: dict  # mrid, revision_number, created, sha256 (None when absent)
+
+
+def _iso(minutes: int) -> str:
+    return "PT1H" if minutes == 60 else f"PT{minutes}M"
+
+
+def parse_a44_native(
+    xml: bytes, zone: str, year: int, *, require_complete: bool = True
+) -> NativeDay:
+    """An A44 document → its prices at the published resolution. Refuses (never
+    repairs) a wrong zone or product, a currency other than EUR, an unknown
+    curve type, a duplicate or out-of-range position, a gap under A01
+    (A03 repeats the previous price), overlapping periods and a document mixing
+    resolutions. `require_complete`: the whole of `year` must be covered."""
+    root = _a44_root(xml, zone, year)
+    name = _local(root.tag)
+    if name == "Acknowledgement_MarketDocument":
+        raise MarketPriceError(
+            "no_data", f"ENTSO-E has no day-ahead prices for {zone} in {year}."
+        )
+    eic = BIDDING_ZONES[zone].eic
+    points: dict[pd.Timestamp, float] = {}
+    step: int | None = None
+    for series in (c for c in root if _local(c.tag) == "TimeSeries"):
+        if _text(series, "currency_Unit.name") != "EUR":
+            raise _bad("ENTSO-E sent prices in a currency other than EUR.")
+        if (_text(series, "price_Measure_Unit.name") or "").upper() != "MWH":
+            raise _bad("ENTSO-E sent prices per a unit other than MWh.")
+        if _text(series, "contract_MarketAgreement.type") != "A01":
+            raise _bad("ENTSO-E sent prices that are not day-ahead prices.")
+        for tag in ("in_Domain.mRID", "out_Domain.mRID"):
+            if _text(series, tag) != eic:
+                raise _bad(f"ENTSO-E sent prices for a zone other than {zone}.")
+        curve = _text(series, "curveType") or "A01"
+        if curve not in ("A01", "A03"):
+            raise _bad("ENTSO-E sent a price curve this app does not read.")
+        for per in (c for c in series if _local(c.tag) == "Period"):
+            interval = _child(per, "timeInterval")
+            start, end = _ts(_text(interval, "start")), _ts(_text(interval, "end"))
+            minutes = _RESOLUTION.get(_text(per, "resolution") or "")
+            if minutes is None:
+                raise _bad(
+                    "ENTSO-E sent prices at a resolution this app does not read."
+                )
+            if step is not None and minutes != step:
+                raise _bad("ENTSO-E sent prices at more than one resolution.")
+            step = minutes
+            span = end - start
+            count = int(span / pd.Timedelta(minutes=minutes))
+            if count <= 0 or span != pd.Timedelta(minutes=minutes * count):
+                raise _bad("ENTSO-E sent an empty or ragged price period.")
+            given: dict[int, float] = {}
+            for pt in (c for c in per if _local(c.tag) == "Point"):
+                try:
+                    pos = int(_text(pt, "position") or "")
+                    price = float(_text(pt, "price.amount") or "")
+                except ValueError as exc:
+                    raise _bad("ENTSO-E sent a price that is not a number.") from exc
+                if not (1 <= pos <= count) or not math.isfinite(price):
+                    raise _bad("ENTSO-E sent a price outside its period.")
+                if pos in given:
+                    raise _bad("ENTSO-E sent two prices for one interval.")
+                given[pos] = price
+            if curve == "A01" and len(given) != count:
+                raise _bad(f"ENTSO-E left {count - len(given)} prices out of a period.")
+            if 1 not in given:
+                raise _bad("ENTSO-E sent a period without its first price.")
+            last = given[1]
+            for pos in range(1, count + 1):
+                last = given.get(pos, last)  # A03: a skipped position repeats
+                t = start + pd.Timedelta(minutes=minutes * (pos - 1))
+                if t in points:
+                    raise _bad("ENTSO-E sent overlapping price periods.")
+                points[t] = last
+    if not points or step is None:
+        raise MarketPriceError(
+            "no_data", f"ENTSO-E has no day-ahead prices for {zone} in {year}."
+        )
+    lo, hi = pd.Timestamp(f"{year}-01-01", tz="UTC"), pd.Timestamp(
+        f"{year + 1}-01-01", tz="UTC"
+    )
+    s = pd.Series(points).sort_index()
+    s = s[(s.index >= lo) & (s.index < hi)].rename(None)
+    if require_complete:
+        want = int((hi - lo) / pd.Timedelta(minutes=step))
+        if len(s) != want:
+            raise MarketPriceError(
+                "incomplete",
+                f"ENTSO-E is missing {want - len(s)} intervals of {zone} prices "
+                f"in {year}.",
+            )
+    def fact(tag: str) -> str | None:
+        return _text(root, tag)
+
+    revision = {
+        "mrid": fact("mRID"),
+        "revision_number": fact("revisionNumber"),
+        "created": fact("createdDateTime"),
+        "sha256": hashlib.sha256(xml).hexdigest(),
+    }
+    return NativeDay(s, _iso(step), [], revision)
+
+
+def _native_cache_file(zone: str, year: int) -> Path:
+    return _cache_file(zone, year).with_name(f"{int(year)}.native.json")
+
+
+def _read_native_cache(zone: str, year: int) -> tuple[NativeDay, str] | None:
+    try:
+        d = json.loads(_native_cache_file(zone, year).read_text(encoding="utf-8"))
+        if (
+            d.get("version") != CACHE_VERSION
+            or d.get("zone") != zone
+            or d.get("year") != year
+        ):
+            return None
+        res = str(d["resolution"])
+        freq = pd.Timedelta(minutes=60 if res == "PT1H" else int(res[2:-1]))
+        idx = pd.date_range(
+            f"{year}-01-01", f"{year + 1}-01-01", freq=freq, tz="UTC", inclusive="left"
+        )
+        values = [float(v) for v in d["values"]]
+        if len(values) != len(idx) or not all(math.isfinite(v) for v in values):
+            return None
+        fetched = str(d["fetched"])
+        datetime.strptime(fetched, "%Y-%m-%d")
+        rev = {k: d["revision"].get(k) for k in ("mrid", "revision_number", "created", "sha256")}
+        return NativeDay(pd.Series(values, index=idx), res, [], rev), fetched
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return None
+
+
+def day_ahead_native(
+    zone: str,
+    year: int,
+    *,
+    transport: httpx.BaseTransport | None = None,
+    now: datetime | None = None,
+) -> tuple[NativeDay, str]:
+    """`(NativeDay, fetched ISO date)`: from the native cache, else one fetch."""
+    check_request(zone, year, now)
+    cached = _read_native_cache(zone, year)
+    if cached is not None:
+        return cached
+    tok = token()
+    if tok is None:
+        raise MarketPriceError(
+            "no_token", "Day-ahead prices need an ENTSO-E access token."
+        )
+    day = parse_a44_native(_download(zone, year, token=tok, transport=transport), zone, year)
+    fetched = (now or datetime.now(UTC)).date().isoformat()
+    path = _native_cache_file(zone, year)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    atomic_write_text(
+        path,
+        json.dumps(
+            {
+                "version": CACHE_VERSION,
+                "zone": zone,
+                "year": year,
+                "fetched": fetched,
+                "resolution": day.resolution,
+                "revision": day.revision,
+                "values": [float(v) for v in day.series.values],
+            }
+        ),
+    )
+    return day, fetched
+
+
+def native_series_name(zone: str, year: int) -> str:
+    return f"entsoe_da_{zone}_{year}_native"
+
+
+def native_meta(zone: str, year: int, day: NativeDay, fetched: str) -> dict:
+    meta = series_meta(zone, year, day.notes, fetched)
+    meta["label"] = f"{zone} day-ahead {year} ({day.resolution})"
+    meta["notes"] = [*meta["notes"], f"resolution:{day.resolution}"]
+    return meta
+
+
+def native_semantics(zone: str, year: int, day: NativeDay, fetched: str) -> dict:
+    """LG-03 manifest fields of a native series. The edition is the fetch date
+    plus the document's own identity and content hash, so a revised document is
+    a new semantic version."""
+    r = day.revision
+    edition = "; ".join(
+        p
+        for p in (
+            f"fetched {fetched}",
+            f"mRID {r['mrid']}" if r.get("mrid") else None,
+            f"revision {r['revision_number']}" if r.get("revision_number") else None,
+            f"created {r['created']}" if r.get("created") else None,
+            f"sha256 {r['sha256']}",
+        )
+        if p
+    )
+    return {
+        "unit": "EUR/MWh",
+        "currency": "EUR",
+        "basis": "nominal",
+        "product": "day_ahead",
+        "node": zone,
+        "interval_label": "period_start",
+        "resolution": day.resolution,
+        "timezone": "UTC",
+        "revision": {
+            "source_id": "ENTSOE-DA",
+            "edition": edition,
+            "resource_sha256": r["sha256"],
+            "locator": "A44 Publication_MarketDocument, Period/Point price.amount",
+        },
+    }
+
+
+def store_native(db, org_id, zone: str, year: int, day: NativeDay, fetched: str, *,
+                 created_by=None, root: Path | None = None):
+    """Store a `NativeDay` in the org's Library and bind its semantic manifest;
+    returns the `PriceSeriesRef` carrying `semantics`."""
+    from services.library import series_semantics, series_store
+
+    ref = series_store.put_series(
+        db,
+        org_id,
+        native_series_name(zone, year),
+        day.series,
+        native_meta(zone, year, day, fetched),
+        created_by=created_by,
+        root=root,
+    )
+    return series_semantics.bind(
+        db,
+        org_id,
+        ref,
+        native_semantics(zone, year, day, fetched),
+        created_by=created_by,
+        root=root,
+    )
+
+
+def land_native(
+    db,
+    org_id,
+    zone: str,
+    year: int,
+    *,
+    created_by=None,
+    transport: httpx.BaseTransport | None = None,
+    now: datetime | None = None,
+    root: Path | None = None,
+):
+    """Fetch (or read the cache) and store the year at its published resolution,
+    bound to its semantic manifest; returns `(PriceSeriesRef with semantics,
+    fetched ISO date)`."""
+    day, fetched = day_ahead_native(zone, year, transport=transport, now=now)
+    ref = store_native(
+        db, org_id, zone, year, day, fetched, created_by=created_by, root=root
     )
     return ref, fetched

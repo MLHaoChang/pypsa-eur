@@ -1,0 +1,1 @@
+* Feat(pypsa-gui): The day-ahead price fetch can keep the market's published resolution (15 minutes since the SDAC go-live) instead of averaging to hourly, and binds the series to a semantic record (product, zone, EUR/MWh, interval-start labels, UTC, document revision and hash). Opt in with `native` on the day-ahead route; the hourly landing is unchanged.

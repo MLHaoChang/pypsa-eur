@@ -602,10 +602,11 @@
       "links": [
         {
           "anchor": "pypsa-gui/backend/services/market_prices.py::def check_request(",
-          "note": "One zone, one complete UTC year per fetch; lands in the user's Library. Not a common default.",
+          "note": "One zone, one complete UTC year per fetch; lands in the user's Library. Not a common default. With native=true (LG-11) the published resolution is kept (no resampling) and an LG-03 manifest is bound; the user's own token, nothing shipped.",
           "status": "partial",
           "tests": [
-            "pypsa-gui/backend/tests/test_market_prices.py"
+            "pypsa-gui/backend/tests/test_market_prices.py",
+            "pypsa-gui/backend/tests/test_price_products.py"
           ]
         }
       ],
