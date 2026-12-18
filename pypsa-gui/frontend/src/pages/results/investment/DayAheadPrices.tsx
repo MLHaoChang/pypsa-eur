@@ -25,7 +25,7 @@ function refusalText(e: unknown): string {
 function resolutionWords(iso: string): string {
   if (iso === 'PT1H') return 'hourly'
   const m = /^PT(\d+)M$/.exec(iso)
-  return m ? `${m[1]} min` : iso
+  return m ? `${m[1]} min` : 'its published step'
 }
 
 function TokenForm({ onSaved }: { onSaved: () => void }) {
