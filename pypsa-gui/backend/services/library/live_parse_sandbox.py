@@ -47,6 +47,8 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_valida
 from models import commercial as M
 from services.library import items
 from services.library.live_parse import (
+    BOUNDS,
+    KIND_UNITS,
     QUOTE_MAX,
     REFUSED_MAX,
     TEXT_MAX,
@@ -75,13 +77,31 @@ DEFAULT_LIMITS = Limits()
 
 # Run with `-I -B -c`; argv: backend dir, cpu s, memory bytes, nofile.
 BOOTSTRAP = r"""
-import resource, sys
+import sys
+if "socket" in sys.modules or "_socket" in sys.modules:
+    sys.exit(70)  # loaded before the blocker below could stop it: refuse to start
+import resource
 _cpu, _mem, _nofile = (int(a) for a in sys.argv[2:5])
 resource.setrlimit(resource.RLIMIT_CPU, (_cpu, _cpu + 1))
 resource.setrlimit(resource.RLIMIT_DATA if sys.platform == "darwin" else resource.RLIMIT_AS,
                    (_mem, _mem))
 resource.setrlimit(resource.RLIMIT_FSIZE, (0, 0))
 resource.setrlimit(resource.RLIMIT_NOFILE, (_nofile, _nofile))
+if sys.platform.startswith("linux"):
+    resource.setrlimit(resource.RLIMIT_NPROC, (0, 0))  # no fork; root is exempt
+# Root ignores RLIMIT_NPROC, and `subprocess` stays importable (pypdf), so every
+# Python route to a new process raises too. Native code is the residual (issue 05).
+import os, posix, _posixsubprocess
+def _no_process(*a, **k):
+    raise PermissionError("no processes in the parser child")
+for _m in (os, posix):
+    for _n in ("fork", "forkpty", "posix_spawn", "posix_spawnp", "system", "popen",
+               "execv", "execve", "execl", "execle", "execlp", "execlpe", "execvp",
+               "execvpe", "spawnv", "spawnve", "spawnl", "spawnle", "spawnlp",
+               "spawnlpe", "spawnvp", "spawnvpe"):
+        if hasattr(_m, _n):
+            setattr(_m, _n, _no_process)
+_posixsubprocess.fork_exec = _no_process
 _BANNED = ("http.client", "http.server", "urllib.request", "httpx", "requests", "urllib3",
            "aiohttp", "ftplib", "smtplib", "imaplib", "poplib", "telnetlib", "xmlrpc",
            "_socket", "ssl", "_ssl", "asyncio")
@@ -267,12 +287,17 @@ def _run_child(payload: bytes, limits: Limits) -> bytes:
             proc.wait()
         for t in threads:
             t.join(timeout=5)
+        stalled = any(t.is_alive() for t in threads)
+        if stalled:  # a grandchild holds stdout open (and so keeps the group id)
+            _kill(proc)
+            for t in threads:
+                t.join(timeout=5)
         proc.stdout.close()
     if timed_out:
         raise LiveParseLimit("wall_time")
     if over.is_set() or len(out) > limits.output_bytes:
         raise LiveParseLimit("output_size")
-    if proc.returncode != 0:
+    if proc.returncode != 0 or stalled:
         raise LiveParseLimit("child_exit")
     return bytes(out)
 
@@ -303,7 +328,8 @@ def _load(raw: bytes) -> Any:
 
 def _rules_match(tariff: M.Tariff, profile: TariffProfile) -> bool:
     """Every item and period is one the profile's rules name, with the rule's kind,
-    settlement and window: the child cannot invent an item."""
+    settlement and window: the child cannot invent an item. Units and bounds are
+    checked again here (`M.Tariff` has no upper bound on a rate)."""
     rules = {(r.item_id, r.period): r for r in profile.rules}
     for item in tariff.items:
         for p in item.periods:
@@ -320,6 +346,10 @@ def _rules_match(tariff: M.Tariff, profile: TariffProfile) -> bool:
             if item.tiers or item.ratchet or p.tier_rates is not None:
                 return False
             if (item.measured_on, item.direction) != ("import", "cost"):
+                return False
+            if item.unit not in KIND_UNITS[item.kind] or not (
+                0 <= p.rate <= BOUNDS[item.unit]
+            ):
                 return False
     return True
 
@@ -382,6 +412,8 @@ def _accept(raw: bytes, profile: TariffProfile, fmt: str) -> ParsedTariff:
     for v in res.values:
         if rates.get((v.item_id, v.period)) != (v.value, v.unit):
             raise LiveParseFailed("child_value_mismatch")
+    if len({(v.item_id, v.period) for v in res.values}) != len(res.values):
+        raise LiveParseFailed("child_value_mismatch")
     if len(res.values) != len(rates):
         raise LiveParseFailed("child_value_mismatch")
     return ParsedTariff(

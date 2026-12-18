@@ -494,3 +494,50 @@ def test_parser_module_imports_no_http_client():
     )
     assert out.returncode == 0, out.stderr[-2000:]
     assert out.stdout.strip() == "[]"
+
+
+@pytest.mark.parametrize(
+    "doc,fmt",
+    [
+        (D.pdf(["Arbeitspreis 1 4,52 ct/kWh"]), "pdf"),
+        (D.html([["Arbeitspreis", "1 4,52 ct/kWh"]]), "html"),
+        (D.html([["Arbeitspreis", "12 0,15", "EUR/kWh"]]), "html"),
+    ],
+)
+def test_numbers_are_never_joined_across_whitespace(doc, fmt):
+    """A zone or footnote number before the price is refused, not read as 14,52."""
+    r = extract(doc, fmt, D.profile())
+    assert r["values"] == []
+    assert _reasons(r)["Arbeitspreis"] == "number_unreadable"
+
+
+def test_negative_shared_string_index_reads_nothing():
+    """`<v>-1</v>` must not read the last shared string (here the label)."""
+    main = D._MAIN
+    shared = (
+        f'<sst xmlns="{main}"><si><t>ct/kWh</t></si><si><t>Arbeitspreis</t></si></sst>'
+    ).encode()
+
+    def sheet(label_index: str) -> bytes:
+        return (
+            f'<worksheet xmlns="{main}"><sheetData><row r="1">'
+            f'<c r="A1" t="s"><v>{label_index}</v></c><c r="B1"><v>4.52</v></c>'
+            f'<c r="C1" t="s"><v>0</v></c></row></sheetData></worksheet>'
+        ).encode()
+
+    ok = extract(
+        D.xlsx([], sheet_xml=sheet("1"), shared_xml=shared), "xlsx", D.profile()
+    )
+    assert [v["item_id"] for v in ok["values"]] == ["energy"]
+    bad = extract(
+        D.xlsx([], sheet_xml=sheet("-1"), shared_xml=shared), "xlsx", D.profile()
+    )
+    assert bad["values"] == []
+
+
+def test_html_in_windows_1252_keeps_the_euro_sign():
+    doc = (
+        "<table><tr><td>Arbeitspreis</td><td>0,0452 \u20ac/kWh</td></tr></table>"
+    ).encode("cp1252")
+    r = extract(doc, "html", D.profile())
+    assert [(v["item_id"], v["value"]) for v in r["values"]] == [("energy", 0.0452)]

@@ -261,8 +261,10 @@ def _norm_unit(text: str, currency: str) -> str:
 
 
 def _number(text: str, decimal: str) -> Decimal | None:
-    t = "".join(text.split()).replace("\u2212", "-")
-    if not t or len(t) > 32:
+    # Whitespace inside a number is refused, never joined: "1 4,52" may be a zone
+    # or footnote number before the price (GK B Q5).
+    t = text.strip().replace("\u2212", "-")
+    if not t or len(t) > 32 or any(c.isspace() for c in t):
         return None
     sep, group = (",", ".") if decimal == "," else (".", ",")
     g = re.escape(group)
@@ -385,13 +387,10 @@ def _xlsx_rows(data: bytes) -> list[Row]:
             for c in row.findall("m:c", ns)[:CELLS_MAX]:
                 kind, v = c.get("t"), c.find("m:v", ns)
                 if kind == "s":
-                    try:
-                        text, numeric = (
-                            shared[int((v.text or "") if v is not None else "")],
-                            False,
-                        )
-                    except (ValueError, IndexError):
-                        text, numeric = "", False
+                    idx = (v.text or "").strip() if v is not None else ""
+                    # digits only: `int` would take "-1" and read the last string
+                    ok = idx.isascii() and idx.isdigit() and int(idx) < len(shared)
+                    text, numeric = (shared[int(idx)] if ok else ""), False
                 elif kind == "inlineStr":
                     text, numeric = (
                         "".join(t.text or "" for t in c.iter(f"{{{ns['m']}}}t")),
@@ -469,7 +468,13 @@ class _Tables(HTMLParser):
 
 def _html_rows(data: bytes) -> list[Row]:
     p = _Tables()
-    p.feed(data.decode("utf-8", errors="replace"))
+    try:
+        text = data.decode("utf-8")
+    except UnicodeDecodeError:
+        # Not UTF-8: windows-1252 is the common legacy charset of the operators'
+        # pages (its 0x80 is "€"); a byte it lacks becomes U+FFFD, never a guess.
+        text = data.decode("cp1252", errors="replace")
+    p.feed(text)
     p.close()
     p._end_row()
     return p.rows

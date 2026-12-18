@@ -443,3 +443,266 @@ def test_non_json_child_output_is_refused(monkeypatch):
     monkeypatch.setattr(S, "_run_child", lambda payload, limits: b"\xff not json")
     with pytest.raises(LiveParseFailed, match="child_output_invalid"):
         parse_tariff_document(b"<table/>", "html", D.profile())
+
+
+@pytest.mark.parametrize("preload", ["import socket\n", "import _socket\n"])
+def test_bootstrap_refuses_to_start_with_socket_already_loaded(monkeypatch, preload):
+    """GK B: had `socket`/`_socket` been imported before the stub and blocker, the
+    child would hold the real module; it refuses to start instead."""
+    monkeypatch.setattr(S, "BOOTSTRAP", preload + S.BOOTSTRAP)
+    with pytest.raises(LiveParseLimit, match="^child_exit$"):
+        parse_tariff_document(
+            D.html([["Arbeitspreis", "4,52", "ct/kWh"]]), "html", D.profile()
+        )
+
+
+_SPAWN = """
+import json, os, resource, subprocess, sys
+out = {"euid": os.geteuid()}
+if sys.platform.startswith("linux"):
+    out["nproc"] = resource.getrlimit(resource.RLIMIT_NPROC)
+for name, call in (("run", lambda: subprocess.run(["true"])), ("fork", os.fork),
+                   ("system", lambda: os.system("true")),
+                   ("spawn", lambda: os.posix_spawn("/bin/true", ["true"], {}))):
+    try:
+        call()
+        out[name] = "ran"
+    except OSError:
+        out[name] = "refused"
+import ctypes
+libc = ctypes.CDLL(None, use_errno=True)
+pid = libc.fork()  # native code, past the Python guard: only the rlimit stops it
+if pid == 0:
+    os._exit(0)
+out["native_fork"] = "refused" if pid < 0 else "ran"
+sys.stdout.write(json.dumps(out))
+"""
+
+
+def test_child_cannot_start_processes(monkeypatch):
+    """GK B (b): RLIMIT_NPROC 0 on Linux, and every Python route to a process
+    raises. Root is exempt from the rlimit (recorded in issue 05), so the native
+    fork is asserted only for a non-root user, as on CI."""
+    _with_tail(monkeypatch, _SPAWN)
+    out = json.loads(S._run_child(b"", S.DEFAULT_LIMITS))
+    assert {out[k] for k in ("run", "fork", "system", "spawn")} == {"refused"}
+    if os.uname().sysname == "Linux":
+        assert out["nproc"] == [0, 0]
+        if out["euid"] != 0:
+            assert out["native_fork"] == "refused"
+
+
+def test_pdf_still_parses_with_processes_blocked():
+    r = parse_tariff_document(D.pdf(["Arbeitspreis 4,52 ct/kWh"]), "pdf", D.profile())
+    assert [v.item_id for v in r.values] == ["energy"]
+
+
+def test_memory_limit_holds_after_startup(monkeypatch):
+    """The AS limit refuses an allocation made after the imports, not only at
+    start-up (the 48 MB test above may die while starting)."""
+    _with_tail(
+        monkeypatch,
+        "try:\n    b = bytearray(512 * 1024 * 1024)\n    print('allocated')\n"
+        "except MemoryError:\n    print('refused')\n",
+    )
+    out = S._run_child(b"", Limits(memory_bytes=256 * 1024 * 1024))
+    assert out.strip() == b"refused" or os.uname().sysname == "Darwin"
+
+
+def test_cpu_limit_kills_a_busy_child_before_the_wall(monkeypatch):
+    _with_tail(monkeypatch, "while True:\n    pass\n")
+    start = time.monotonic()
+    with pytest.raises(LiveParseLimit, match="^child_exit$"):
+        S._run_child(b"", Limits(cpu_s=1))
+    assert time.monotonic() - start < 10  # the CPU rlimit, not the 20 s wall
+
+
+def test_wall_time_kills_a_child_that_sleeps(monkeypatch):
+    _with_tail(monkeypatch, "import time\ntime.sleep(30)\n")
+    with pytest.raises(LiveParseLimit, match="^wall_time$"):
+        S._run_child(b"", Limits(wall_s=1))
+
+
+@pytest.mark.parametrize("extra,ok", [(0, True), (1, False)])
+def test_output_cap_is_inclusive(monkeypatch, extra, ok):
+    _with_tail(monkeypatch, f"sys.stdout.write('x' * {64 + extra})\n")
+    if ok:
+        assert S._run_child(b"", Limits(output_bytes=64)) == b"x" * 64
+    else:
+        with pytest.raises(LiveParseLimit, match="^output_size$"):
+            S._run_child(b"", Limits(output_bytes=64))
+
+
+@pytest.mark.skipif(os.geteuid() != 0, reason="non-root: RLIMIT_NPROC stops fork")
+def test_grandchild_holding_stdout_is_killed_and_refused(monkeypatch):
+    """A native fork (only possible as root) leaves a process holding stdout after
+    the child exits 0: the partial output is refused and the group killed."""
+    _with_tail(
+        monkeypatch,
+        "import ctypes, time\nsys.stdout.write('{}'); sys.stdout.flush()\n"
+        "if ctypes.CDLL(None).fork() == 0:\n    time.sleep(60)\n",
+    )
+    start = time.monotonic()
+    with pytest.raises(LiveParseLimit, match="^child_exit$"):
+        S._run_child(b"", S.DEFAULT_LIMITS)
+    assert time.monotonic() - start < 20
+
+
+@pytest.mark.parametrize(
+    "raw,ok",
+    [
+        ("[" * 12 + "]" * 12, True),
+        ("[" * 13 + "]" * 13, False),
+        ('{"a": NaN}', False),
+        ('{"a": -Infinity}', False),
+        ("[1e999]", False),
+        ('{"a": [1.5]}', True),
+    ],
+)
+def test_load_depth_and_non_finite(raw, ok):
+    if ok:
+        S._load(raw.encode())
+    else:
+        with pytest.raises(ValueError):
+            S._load(raw.encode())
+
+
+def test_document_must_be_bytes():
+    with pytest.raises(TypeError):
+        parse_tariff_document("<table/>", "html", D.profile())  # type: ignore[arg-type]
+
+
+def _tariff():
+    return S.items.validate_payload("tariff", _good()["result"]["tariff"])
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        lambda t: t.model_copy(update={"tiers": [object()]}),
+        lambda t: t.model_copy(update={"ratchet": object()}),
+        lambda t: t.model_copy(update={"settlement": "h"}),
+        lambda t: t.model_copy(update={"unit": "per_month"}),
+    ],
+)
+def test_rules_match_refuses_item_changes(change):
+    t = _tariff()
+    assert S._rules_match(t, D.profile())
+    item = change(t.items[0])
+    assert not S._rules_match(t.model_copy(update={"items": [item]}), D.profile())
+
+
+@pytest.mark.parametrize("rate", [5.0 + 1e-9, 1e9])
+def test_rules_match_refuses_out_of_bounds_rates(rate):
+    t = _tariff()
+    item = t.items[0]
+    period = item.periods[0].model_copy(update={"rate": rate})
+    bad = t.model_copy(
+        update={"items": [item.model_copy(update={"periods": [period]})]}
+    )
+    assert not S._rules_match(bad, D.profile())
+    ok = t.model_copy(
+        update={
+            "items": [
+                item.model_copy(
+                    update={"periods": [period.model_copy(update={"rate": 5.0})]}
+                )
+            ]
+        }
+    )
+    assert S._rules_match(ok, D.profile())
+
+
+def test_rules_match_refuses_tier_rates():
+    t = _tariff()
+    item = t.items[0]
+    period = item.periods[0].model_copy(update={"tier_rates": [0.1]})
+    bad = t.model_copy(
+        update={"items": [item.model_copy(update={"periods": [period]})]}
+    )
+    assert not S._rules_match(bad, D.profile())
+
+
+def _set_rate(e: dict, value: float, unit: str | None = None) -> None:
+    """Change the rate consistently in `tariff` and `values`, as a compromised
+    child would, so only the parent's own unit and bound checks can catch it."""
+    item = e["result"]["tariff"]["items"][0]
+    item["periods"][0]["rate"] = value
+    e["result"]["values"][0]["value"] = value
+    if unit:
+        item["unit"] = unit
+        e["result"]["values"][0]["unit"] = unit
+
+
+def _two_rows() -> dict:
+    result = L.extract(
+        D.html(
+            [["Arbeitspreis", "4,52", "ct/kWh"], ["Leistungspreis", "50", "EUR/kW/a"]]
+        ),
+        "html",
+        D.profile(),
+    )
+    return json.loads(json.dumps({"ok": True, "result": result}))
+
+
+@pytest.mark.parametrize(
+    "make,mutate,kind,reason",
+    [
+        (_good, lambda e: _set_rate(e, 1e9), LiveParseFailed, "child_tariff_mismatch"),
+        (
+            _good,
+            lambda e: _set_rate(e, 1.0, "per_month"),
+            LiveParseFailed,
+            "child_tariff_mismatch",
+        ),
+        (
+            _good,
+            lambda e: e["result"]["tariff"].update(unsupported_fields=["x"]),
+            LiveParseFailed,
+            "child_tariff_mismatch",
+        ),
+        (
+            _good,
+            lambda e: e["result"]["tariff"].update(pack_hash="abc"),
+            LiveParseFailed,
+            "child_tariff_mismatch",
+        ),
+        (
+            _two_rows,
+            lambda e: e["result"]["values"].__setitem__(1, e["result"]["values"][0]),
+            LiveParseFailed,
+            "child_value_mismatch",
+        ),
+        (
+            _good,
+            lambda e: e.update(kind="live_fetch_parse_failed"),
+            LiveParseFailed,
+            "child_output_invalid",
+        ),
+        (
+            _good,
+            lambda e: e.update(ok=False, result=None, kind="live_fetch_parse_failed"),
+            LiveParseFailed,
+            "unknown",
+        ),
+    ],
+)
+def test_parent_rechecks_what_the_child_cannot_be_trusted_with(
+    monkeypatch, make, mutate, kind, reason
+):
+    env = make()
+    mutate(env)
+    monkeypatch.setattr(
+        S, "_run_child", lambda payload, limits: json.dumps(env).encode()
+    )
+    with pytest.raises(kind, match=f"^{reason}$"):
+        parse_tariff_document(b"<table/>", "html", D.profile())
+
+
+def test_two_row_output_is_accepted(monkeypatch):
+    env = _two_rows()
+    monkeypatch.setattr(
+        S, "_run_child", lambda payload, limits: json.dumps(env).encode()
+    )
+    r = parse_tariff_document(b"<table/>", "html", D.profile())
+    assert [v.item_id for v in r.values] == ["energy", "demand"]
