@@ -339,11 +339,89 @@ def _branches(n, source):
                             f"{name} exceeds its LOPF active-power planning limit; a numerical or solver sanity check, not grid-code compliance.",
                         )
                     )
-    if len(n.links):
-        missing.append("Links (incl. DC links) are not covered by the branch screen.")
+    _links(n, findings, missing)
     return findings, missing or (
-        [] if len(n.lines) + len(n.transformers) else ["No passive branches."]
+        [] if len(n.lines) + len(n.transformers) + len(n.links) else ["No branches."]
     )
+
+
+def _pu(dynamic, static, attr, name, sns, default):
+    frame = getattr(dynamic, attr, None)
+    series = frame.reindex(index=sns).get(name) if frame is not None else None
+    return pd.Series(static.get(attr, default), index=sns) if series is None else series
+
+
+def _links(n, findings, missing):
+    """Link p0 against p_nom(_opt) * p_max_pu(t) forward and p_min_pu(t) in reverse.
+
+    Only p0 is limited: p1 carries the efficiency losses. The tolerance is REL_TOL
+    of the link's larger directional limit, so LP dust against a zero reverse
+    bound (p_min_pu = 0) is not an overload.
+    """
+    for name, row in n.links.iterrows():
+        extendable = row.get("p_nom_extendable")
+        rating = row.get("p_nom_opt") if extendable else row.get("p_nom")
+        for period, sns in _groups(n):
+            if period is not None and not row.get("build_year", 0) <= int(
+                period
+            ) < row.get("build_year", 0) + row.get("lifetime", np.inf):
+                missing.append(f"{name}, period {period}: outside build year/lifetime.")
+                continue
+            if period is not None and extendable:
+                missing.append(
+                    f"{name}, period {period}: effective branch capacity is not covered."
+                )
+                continue
+            p0 = n.links_t.p0.reindex(index=sns).get(name)
+            hi = _pu(n.links_t, row, "p_max_pu", name, sns, 1.0)
+            lo = _pu(n.links_t, row, "p_min_pu", name, sns, 0.0)
+            if (
+                rating is None
+                or not np.isfinite(rating)
+                or rating <= 0
+                or not _valid(p0)
+                or not _valid(hi)
+                or not _valid(lo)
+                or (lo > hi).any()
+                or ((hi == 0) & (lo == 0)).any()
+            ):
+                missing.append(
+                    f"{name}, period {period}: missing finite p0, ordered nonzero p_min_pu/p_max_pu or positive planning rating."
+                )
+                continue
+            upper, lower = hi * rating, lo * rating
+            span = pd.concat([upper.abs(), lower.abs()], axis=1).max(axis=1)
+            forward, reverse = (p0 - upper) / span, (lower - p0) / span
+            excess = pd.concat([forward, reverse], axis=1).max(axis=1)
+            if excess.max() > REL_TOL:
+                at = excess.idxmax()
+                bound, limit = (
+                    ("p_max_pu", upper)
+                    if forward.at[at] >= reverse.at[at]
+                    else ("p_min_pu", lower)
+                )
+                facts = [
+                    _fact(
+                        "LOPF p0",
+                        p0.at[at],
+                        "MW",
+                        component=str(name),
+                        snapshot=str(at[-1] if isinstance(at, tuple) else at),
+                        period=period,
+                    ),
+                    _fact("p_nom_opt" if extendable else "p_nom", rating, "MW"),
+                    _fact(f"{bound} * rating", limit.at[at], "MW"),
+                ]
+                findings.append(
+                    _finding(
+                        "branch_overload",
+                        "error",
+                        facts,
+                        {"excess_over_link_limit": REL_TOL},
+                        "Link LOPF p0 against p_max_pu * rating forward and p_min_pu * rating in reverse; excess relative to the larger directional limit. p1 (after efficiency) is not limited.",
+                        f"{name} p0 is outside its LOPF {bound} planning limit; a numerical or solver sanity check, not grid-code compliance.",
+                    )
+                )
 
 
 def _curtailment(n):

@@ -100,24 +100,151 @@ def clean_lost_load_coverage(n):
     return evaluate(n, capture=zero)["coverage"]["rules"]["lost_load"]
 
 
-def test_branch_screen_discloses_that_links_are_not_covered(network):
-    """GK B on #851: partial coverage is fail-closed, never "passed"."""
-    network.add("Bus", "B2", carrier="AC")
+def link(n, p0, p1=None, **attrs):
+    n.add("Bus", "B2", carrier="AC")
+    n.add("Link", "DC", bus0="B", bus1="B2", **{"p_nom": 100.0, **attrs})
+    n.links_t.p0 = pd.DataFrame({"DC": p0}, index=n.snapshots)
+    n.links_t.p1 = pd.DataFrame(
+        {"DC": p1 if p1 is not None else [-x for x in p0]}, index=n.snapshots
+    )
+
+
+def test_lines_and_links_within_limits_read_passed(network):
+    """LC-20b: Links are screened, so the fail-closed "not covered" note is gone."""
+    link(network, [100.0, -50.0], p_min_pu=-0.5)
     network.add("Line", "L", bus0="B", bus1="B2", s_nom=100.0, x=0.1)
     network.lines_t.p0 = pd.DataFrame({"L": [10.0, 10.0]}, index=network.snapshots)
     network.lines_t.p1 = pd.DataFrame({"L": [-10.0, -10.0]}, index=network.snapshots)
     capture = {"lost_load_t": pd.DataFrame({"B": [0.0, 0.0]}, index=network.snapshots)}
-    assert (
-        evaluate(network, capture=capture)["coverage"]["rules"]["branch_overload"][
-            "verdict"
-        ]
-        == "passed"
-    )
-    network.add("Link", "DC", bus0="B", bus1="B2", p_nom=10)
     rule = evaluate(network, capture=capture)["coverage"]["rules"]["branch_overload"]
-    assert rule["verdict"] == "not_evaluated"
-    assert rule["not_evaluated"] == [
-        "Links (incl. DC links) are not covered by the branch screen."
+    assert rule == {"verdict": "passed", "not_evaluated": []}
+
+
+def test_a_link_above_its_dynamic_forward_limit_is_a_finding(network):
+    link(network, [60.0, 60.0])
+    network.links_t.p_max_pu = pd.DataFrame({"DC": [1.0, 0.5]}, index=network.snapshots)
+    (f,) = flagged(evaluate(network, capture=None), "branch_overload")
+    assert f["severity"] == "error"
+    assert f["facts"][0] == {
+        "source": "LOPF p0",
+        "value": 60.0,
+        "unit": "MW",
+        "component": "DC",
+        "snapshot": str(network.snapshots[1]),
+        "period": None,
+    }
+    assert [(x["source"], x["value"]) for x in f["facts"][1:]] == [
+        ("p_nom", 100.0),
+        ("p_max_pu * rating", 50.0),
+    ]
+    assert "p_max_pu" in f["explanation"] and "p1" in f["basis"]
+
+
+def test_a_link_below_its_reverse_limit_is_a_finding(network):
+    link(network, [-30.0, -80.0], p_min_pu=-0.5)
+    network.links_t.p_min_pu = pd.DataFrame(
+        {"DC": [-0.2, -0.5]}, index=network.snapshots
+    )
+    (f,) = flagged(evaluate(network, capture=None), "branch_overload")
+    # -30 vs -20 is 10 % of the 100 MW range; -80 vs -50 is 30 %.
+    assert f["facts"][0]["snapshot"] == str(network.snapshots[1])
+    assert [(x["source"], x["value"]) for x in f["facts"]] == [
+        ("LOPF p0", -80.0),
+        ("p_nom", 100.0),
+        ("p_min_pu * rating", -50.0),
+    ]
+    assert "p_min_pu" in f["explanation"]
+
+
+def test_reverse_flow_on_a_forward_only_link_is_a_finding(network):
+    link(network, [10.0, -5.0])
+    (f,) = flagged(evaluate(network, capture=None), "branch_overload")
+    assert [x["value"] for x in f["facts"]] == [-5.0, 100.0, 0.0]
+
+
+def test_a_large_p1_with_an_in_limit_p0_is_not_a_finding(network):
+    """The limit applies to p0; p1 carries efficiency (here a > 1 heat-pump COP)."""
+    link(network, [100.0, 100.0], p1=[-350.0, -350.0], efficiency=3.5)
+    got = evaluate(network, capture=None)
+    assert not flagged(got, "branch_overload")
+    assert got["coverage"]["rules"]["branch_overload"]["not_evaluated"] == []
+
+
+def test_an_extendable_link_is_screened_against_its_optimised_rating(network):
+    link(network, [150.0, 10.0], p_nom=50.0, p_nom_extendable=True)
+    network.links.loc["DC", "p_nom_opt"] = 100.0
+    (f,) = flagged(evaluate(network, capture=None), "branch_overload")
+    assert [(x["source"], x["value"]) for x in f["facts"]] == [
+        ("LOPF p0", 150.0),
+        ("p_nom_opt", 100.0),
+        ("p_max_pu * rating", 100.0),
+    ]
+
+
+@pytest.mark.parametrize("multiple,expected", [(0.5, 0), (1.0, 0), (2.0, 1)])
+@pytest.mark.parametrize("direction", [1, -1])
+def test_link_relative_tolerance_boundary(network, direction, multiple, expected):
+    from services.results.plausibility import REL_TOL
+
+    flow = direction * 100 * (1 + multiple * REL_TOL)
+    link(network, [flow, flow], p_min_pu=-1.0)
+    assert len(flagged(evaluate(network, capture=None), "branch_overload")) == expected
+
+
+def test_lp_dust_against_a_zero_reverse_bound_is_not_a_finding(network):
+    from services.results.plausibility import REL_TOL
+
+    link(network, [-0.5 * REL_TOL * 100, -1e-10])
+    assert not flagged(evaluate(network, capture=None), "branch_overload")
+
+
+@pytest.mark.parametrize(
+    "fault",
+    ["zero_rating", "nan_rating", "nan_p0", "nan_max", "nan_min", "crossed", "zero"],
+)
+def test_link_rating_and_flow_faults_are_not_evaluated(network, fault):
+    link(network, [150.0, 10.0])
+    network.links_t.p_max_pu = loss(network, DC=[1.0, 1.0])
+    network.links_t.p_min_pu = loss(network, DC=[0.0, 0.0])
+    if fault in ("zero_rating", "nan_rating"):
+        network.links.loc["DC", "p_nom"] = 0.0 if fault == "zero_rating" else float("nan")
+    if fault == "nan_p0":
+        network.links_t.p0.iloc[1, 0] = float("nan")
+    if fault == "nan_max":
+        network.links_t.p_max_pu.iloc[1, 0] = float("nan")
+    if fault == "nan_min":
+        network.links_t.p_min_pu.iloc[1, 0] = float("nan")
+    if fault == "crossed":
+        network.links_t.p_min_pu.iloc[1, 0] = 1.5
+    if fault == "zero":
+        network.links_t.p_max_pu.iloc[1, 0] = 0.0
+    got = evaluate(network, capture=None)
+    assert not flagged(got, "branch_overload")
+    assert not_evaluated(got, "branch_overload") == [
+        "DC, period None: missing finite p0, ordered nonzero p_min_pu/p_max_pu or positive planning rating."
+    ]
+
+
+def test_multi_period_links_follow_build_year_lifetime_and_extendability(network):
+    network.set_snapshots(
+        pd.MultiIndex.from_product(
+            [[2030], pd.date_range("2026-01-01", periods=2, freq="h")]
+        )
+    )
+    network.add("Bus", "C")
+    network.add("Link", "New", bus0="B", bus1="C", p_nom=100, build_year=2030)
+    network.add(
+        "Link", "Old", bus0="B", bus1="C", p_nom=100, build_year=2010, lifetime=20
+    )
+    network.add("Link", "Ext", bus0="B", bus1="C", p_nom=100, p_nom_extendable=True)
+    flows = pd.DataFrame(150.0, index=network.snapshots, columns=network.links.index)
+    network.links_t.p0, network.links_t.p1 = flows, -flows
+    got = evaluate(network, capture=None)
+    (f,) = flagged(got, "branch_overload")
+    assert (f["facts"][0]["component"], f["facts"][0]["period"]) == ("New", "2030")
+    assert not_evaluated(got, "branch_overload") == [
+        "Old, period 2030: outside build year/lifetime.",
+        "Ext, period 2030: effective branch capacity is not covered.",
     ]
 
 
@@ -764,7 +891,7 @@ def test_price_trigger_basis_faults_are_named(network, fault, message):
 
 def test_rules_with_nothing_to_screen_say_so(network):
     got = evaluate(network, capture={"lost_load_t": loss(network, B=[0.0, 0.0])})
-    assert not_evaluated(got, "branch_overload") == ["No passive branches."]
+    assert not_evaluated(got, "branch_overload") == ["No branches."]
     assert not_evaluated(got, "storage_simultaneous") == [
         "No StorageUnits; Store/Link cycling is not covered."
     ]
