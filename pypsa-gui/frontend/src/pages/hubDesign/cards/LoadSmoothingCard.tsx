@@ -16,7 +16,7 @@ import { PageSection } from '../../../components/PageKit'
 import ResultState from '../../../components/ResultState'
 import { errorKind } from '../../../api/profiles'
 import { blockerMessage } from '../../../utils/blockerMessage'
-import { openSectionInExpert, openSectionInGuided, withReturnFrom } from '../../../layout/flowNavigation'
+import { openSectionInExpert, showGridReadinessFrom, withReturnFrom } from '../../../layout/flowNavigation'
 import { useUIStore } from '../../../store/uiStore'
 import { nk } from '../../../utils/queryKeys'
 import { CHART_AXIS, CHART_GRID, CHART_TOOLTIP, downloadBlob, yAxisLabel } from '../../results/shared'
@@ -101,12 +101,10 @@ function GenerateControl({ gen, label, quiet = false, expert = false }: { gen: G
   )
 }
 
-/** The connection ramp's fix link: the Connection section in the mode the user is in; Back names this card. */
+/** The connection ramp's fix link: the Grid readiness scorecard, where the ramp row is, by
+ *  request-then-scroll (Guided: the Site card in Connection; Expert: Issues); Back names this card. */
 function openConnection() {
-  withReturnFrom(() => {
-    if (useUIStore.getState().uiMode === 'guided') openSectionInGuided('connection')
-    else openSectionInExpert('connection')
-  }, LOAD_TITLE)
+  showGridReadinessFrom(LOAD_TITLE)
 }
 
 /** The settings remedy's link (Guided): Expert's load card, where the form is; Back names this card. */

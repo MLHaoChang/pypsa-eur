@@ -377,3 +377,51 @@ def test_a_basis_the_inline_field_cannot_write_is_refused_and_nothing_is_stored(
     assert r.json()["detail"]["message"].startswith("the ramp limit could not be saved to the study basis (")
     assert (d / "metadata.json").read_bytes() == before
     assert not (d / L.SIDECAR_NAME).exists()
+
+
+@pytest.mark.parametrize("editor", ["connection", "study_basis"])
+def test_the_scorecard_and_expert_study_basis_show_the_same_ramp(client, hub, editor):
+    """UX 3: whichever editor writes the ramp, the scorecard row and the basis Expert shows
+    read the same value, and the basis names it as overridden."""
+    name, _ = hub
+    if editor == "connection":
+        r = client.put(f"{CE}/{name}/grid-readiness/limits/connection_ramp",
+                       json={"value": 7.5, "source": "datasheet", "note": "offer letter"})
+    else:
+        r = client.put(f"/api/projects/{name}/study-chain/basis/criteria/poc_ramp",
+                       json={"value": 7.5, "note": "offer letter"})
+    assert r.status_code == 200, r.text
+    basis = client.get(f"/api/projects/{name}/study-chain").json()["basis"]
+    assert basis["basis"]["criteria"]["poc_ramp"]["value"] == 7.5
+    assert "poc_ramp" in basis["overridden"]
+    assert _ramp(client, name)["limit"] == 7.5
+
+
+@pytest.mark.parametrize("before", [None, 6.0])
+def test_a_failed_sidecar_write_puts_the_basis_back(hub, monkeypatch, before):
+    """No torn write: when the sidecar cannot be written after the basis took the ramp,
+    the basis goes back to what it held (its override, or none)."""
+    _, d = hub
+    if before is not None:
+        L.set_limit(d, "connection_ramp", value=before, source="datasheet", note="earlier")
+
+    def fail(*_a, **_k):
+        raise OSError("disk full")
+    monkeypatch.setattr(L, "_write", fail)
+    with pytest.raises(OSError):
+        L.set_limit(d, "connection_ramp", value=9.0, source="datasheet", note="new")
+    view = study_chain.study_basis(d)
+    if before is None:
+        assert "poc_ramp" not in view["overridden"]
+    else:
+        assert view["basis"]["criteria"]["poc_ramp"]["value"] == 6.0
+        assert view["basis"]["criteria"]["poc_ramp"]["note"] == "earlier"
+
+
+def test_the_flow_keeps_the_template_row_while_a_sidecar_ramp_is_unsaved(hub):
+    """R5 (b): a ramp the sidecar saved before the basis held it is not shown as the flow's limit."""
+    _, d = hub
+    _legacy(d)
+    row = {"item": "connection_ramp", "value": 4.0, "unit": "MW/min", "source": "assumed"}
+    out = L.with_user_limits({"ledger": [row]}, d)
+    assert out["ledger"] == [row]

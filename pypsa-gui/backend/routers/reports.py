@@ -546,7 +546,7 @@ def _study_load_sources(project: AuthorizedProject, d: pathlib.Path) -> dict[str
     try:
         ramp = connection_ramp(row)
     except RampUnreadable as exc:
-        out["dc_load"] = {"message": f"The load run could not be checked: {exc}."}
+        out["dc_load"] = {"message": f"The load run was not checked. {exc}"}
         return out
     try:
         out["dc_load"] = campus_electrical._quiet_read(

@@ -655,10 +655,10 @@ def test_a_ramp_row_without_a_number_or_in_another_unit_is_refused_by_name():
     template with no row falls back to the PQ profile."""
     generic = B.default_basis(None)["criteria"]["poc_ramp"]
     for row, words in (
-        ({"item": "connection_ramp", "value": "fast", "unit": "MW/min"}, "a finite number above 0"),
-        ({"item": "connection_ramp", "value": 4.0, "unit": "MW/s"}, "in MW/min"),
+        ({"item": "connection_ramp", "value": "fast", "unit": "MW/min"}, "reads fast, not a number above 0 MW/min"),
+        ({"item": "connection_ramp", "value": 4.0, "unit": "MW/s"}, "is in MW/s, not MW/min"),
     ):
-        with pytest.raises(B.BasisError, match=f"^the template's connection ramp row must be {words}$"):
+        with pytest.raises(B.BasisError, match=f"^the template's connection ramp row {words}$"):
             B.default_basis({"ledger": ["junk", row]})
     assert B.default_basis({"ledger": ["junk"]})["criteria"]["poc_ramp"] == generic
     row = {"item": "connection_ramp", "value": 4.0, "unit": "MW/min"}

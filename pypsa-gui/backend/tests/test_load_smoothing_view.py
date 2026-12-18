@@ -261,10 +261,10 @@ def test_the_resolver_reads_the_ramp_rows_limit(monkeypatch, limit, case, want):
 
 
 @pytest.mark.parametrize("limit, words", [
-    (None, "the ramp limit could not be read (the stored study basis is invalid)"),
-    (0.0, "the ramp limit could not be read (a ramp limit of 0 MW/min is not a finite number above 0)"),
-    (float("inf"), "the ramp limit could not be read (a ramp limit of inf MW/min is not a finite number above 0)"),
-    (float("nan"), "the ramp limit could not be read (a ramp limit of nan MW/min is not a finite number above 0)"),
+    (None, "The ramp limit could not be read: the stored study basis is invalid."),
+    (0.0, "The ramp limit could not be read: a limit of 0 MW/min is not a finite number above 0."),
+    (float("inf"), "The ramp limit could not be read: a limit of inf MW/min is not a finite number above 0."),
+    (float("nan"), "The ramp limit could not be read: a limit of nan MW/min is not a finite number above 0."),
 ])
 def test_a_ramp_that_cannot_be_read_is_named_never_none(monkeypatch, limit, words):
     """DC 40c R3: only an islanded project has no ramp; any other missing or unusable limit is named."""
@@ -275,7 +275,7 @@ def test_a_ramp_that_cannot_be_read_is_named_never_none(monkeypatch, limit, word
     monkeypatch.setattr(G, "_Inputs", lambda *a: "inp")
     monkeypatch.setattr(G, "grid_case", lambda inp: "grid")
     monkeypatch.setattr(G, "_ramp_row", lambda inp: {
-        "limit": limit, "source": "the ramp limit could not be read (the stored study basis is invalid)"})
+        "limit": limit, "source": "The ramp limit could not be read: the stored study basis is invalid."})
     with pytest.raises(G.RampUnreadable) as err:
         G.connection_ramp("project")
     assert str(err.value) == words
@@ -290,7 +290,7 @@ def test_an_unreadable_project_names_its_ramp(monkeypatch):
     monkeypatch.setattr(G, "_project_inputs", boom)
     with pytest.raises(G.RampUnreadable) as err:
         G.connection_ramp("project")
-    assert str(err.value) == "the ramp limit could not be read (the project's inputs could not be read)"
+    assert str(err.value) == "The ramp limit could not be read: the project's network cannot be read."
 
 
 def test_a_project_without_a_stored_spec_or_network_reads_stale(stored, monkeypatch):

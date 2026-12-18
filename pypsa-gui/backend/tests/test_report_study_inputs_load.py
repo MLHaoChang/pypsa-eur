@@ -352,12 +352,12 @@ def test_the_load_run_is_read_only_for_the_open_project(tmp_path, monkeypatch):
     calls.clear()
 
     def unreadable(row):
-        raise grid_readiness.RampUnreadable("the ramp limit could not be read (the stored study basis is invalid)")
+        raise grid_readiness.RampUnreadable("The ramp limit could not be read: the stored study basis is invalid.")
 
     monkeypatch.setattr(grid_readiness, "connection_ramp", unreadable)
     out = reports._study_load_sources(_project(tmp_path), tmp_path)
-    assert out["dc_load"] == {"message": "The load run could not be checked: the ramp limit could not be read "
-                                         "(the stored study basis is invalid)."}
+    assert out["dc_load"] == {"message": "The load run was not checked. The ramp limit could not be read: "
+                                         "the stored study basis is invalid."}
     assert calls == []
 
 

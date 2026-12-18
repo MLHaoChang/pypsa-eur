@@ -177,12 +177,33 @@ def set_limit(project_dir, item: str, *, value=None, source=None, note="",
              "set_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
              "default": _template_default(project_dir, item)}
     with _lock(project_dir):
+        state = load_limits(project_dir)
+        undo = _ramp_undo(project_dir) if item in IN_BASIS else None
         if item in IN_BASIS:
             _write_ramp(project_dir, value, note)
-        state = load_limits(project_dir)
         state[item] = {**entry, "value": None} if item in IN_BASIS else entry
-        _write(project_dir, state)
+        try:
+            _write(project_dir, state)
+        except OSError:
+            # No torn write: the basis goes back to what it held before this save.
+            if undo is not None:
+                undo()
+            raise
     return entry
+
+
+def _ramp_undo(project_dir: pathlib.Path):
+    """A callable that puts the basis's ``poc_ramp`` back as it is now (its override, or none)."""
+    from services import study_chain
+    cid = IN_BASIS["connection_ramp"]
+    try:
+        view = study_chain.study_basis(project_dir)
+    except _basis_failures() as exc:
+        raise _basis_error("saved to", exc) from exc
+    if view.get("basis") is not None and cid in (view.get("overridden") or ()):
+        crit = view["basis"]["criteria"][cid]
+        return lambda: study_chain.override_criterion(project_dir, cid, crit["value"], crit.get("note") or RAMP_NOTE)
+    return lambda: study_chain.reset_criterion(project_dir, cid)
 
 
 def clear_limit(project_dir, item: str) -> bool:
@@ -255,6 +276,10 @@ def with_user_limits(template: dict | None, project_dir) -> dict | None:
     if template is None:
         return None
     limits, _ = current_limits(project_dir)
+    # A ramp the sidecar saved before the basis held it is not the limit (R5 (b)): the
+    # scorecard names it, and the flow keeps the template's row until it is saved again.
+    if legacy_ramp(project_dir) is not None:
+        limits.pop("connection_ramp", None)
     if not limits:
         return template
     ledger = []
