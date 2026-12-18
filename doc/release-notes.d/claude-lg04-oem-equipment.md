@@ -1,0 +1,1 @@
+* Docs(gridspine): LG-04 research record for OEM equipment and footprint sources (no dimension admitted) with characterisation tests that an explicit user footprint is never overwritten and the library supplies none.
