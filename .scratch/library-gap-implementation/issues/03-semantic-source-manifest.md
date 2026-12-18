@@ -105,3 +105,13 @@ Follow [spec.md](../spec.md) and [HANDOFF.md](../HANDOFF.md). Keep source, numer
 - A modified travelled record gives `copy_modified` in `check_pins` and `resolve`, with no Library fallback. `library_copy_only` is dropped only when every config ref to the series carries a travelled record that verifies.
 - Frontend `LibraryRef.semantics` is optional, so UI round-trips keep it. There is still no UI to bind a record, and no chat tool.
 
+
+## Comments
+
+- 2026-12-18, GK B (103), plan GO for PR2. The rulings, as received:
+  - D1: bind nothing when the time zone or step isn't derivable; the currency is the tariff's, never a literal EUR.
+  - D2: no chat tool; a `not_via_chat.d` "unbuilt" entry.
+  - D3, option A: an explicit `series_semantics` kwarg. The reader resolves with `project_dir`, and `packs.py` and `runner.py` join the allowlist, one line each. Test once through the runner's real path and once through the study-create route. Callers without a reader stay fail-closed.
+  - D4: drop `library_copy_only` only when every carrying ref's travelled record verifies.
+  - Conditions T1–T6: writer trust and ACL, display-only read-back, `copy_modified` with no fallback, compile currency check, review and mutants before the OK.
+  - GK B (103) has since rotated; the GO carries to GK B (104) (coordinator v88).

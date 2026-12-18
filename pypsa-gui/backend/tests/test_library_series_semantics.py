@@ -1203,7 +1203,9 @@ def test_bind_stores_under_the_default_root_and_empty_descriptive_state(
 def _other_org(db, name="other"):
     from db.models import Organization
 
-    other = Organization(id=uuid.uuid4(), name=f"{name}-{uuid.uuid4()}", created_at=_now())
+    other = Organization(
+        id=uuid.uuid4(), name=f"{name}-{uuid.uuid4()}", created_at=_now()
+    )
     db.add(other)
     db.commit()
     return other.id
@@ -1251,8 +1253,9 @@ def test_t3_another_orgs_binding_is_never_shown(db, org, tmp_path):
     other = _other_org(db)
     mine = _put(db, other, tmp_path)  # same name, same numbers, other org
     assert mine.hash == ref.hash
-    assert SS.bound(db, other, mine.model_copy(update={"semantics": None}),
-                    root=tmp_path) == (mine, None)
+    assert SS.bound(
+        db, other, mine.model_copy(update={"semantics": None}), root=tmp_path
+    ) == (mine, None)
 
 
 def test_t4_a_modified_travelled_copy_is_copy_modified_with_no_library_fallback(
@@ -1271,8 +1274,11 @@ def test_t4_a_modified_travelled_copy_is_copy_modified_with_no_library_fallback(
     member.write_bytes(member.read_bytes().replace(b'"EUR"', b'"USD"'))
     other = _other_org(db, "importer3")
     for where in (other, org):
-        sem = [i for i in P.check_pins(db, where, proj, config=config, root=tmp_path)
-               if i["kind"] == SS.KIND]
+        sem = [
+            i
+            for i in P.check_pins(db, where, proj, config=config, root=tmp_path)
+            if i["kind"] == SS.KIND
+        ]
         assert [i["reason"] for i in sem] == ["copy_modified"], sem
         _refused(db, where, ref, tmp_path, "copy_modified", project_dir=proj)
 
@@ -1291,8 +1297,9 @@ def test_d4_a_verified_travelled_manifest_drops_the_copy_only_notice(db, org, tm
     assert P.check_pins(db, other, proj, config=config, root=tmp_path) == []
 
 
-@pytest.mark.parametrize("how", ["no_semantics", "one_ref_bare", "manifest_gone",
-                                 "manifest_modified"])
+@pytest.mark.parametrize(
+    "how", ["no_semantics", "one_ref_bare", "manifest_gone", "manifest_modified"]
+)
 def test_d4_the_copy_only_notice_stays_unless_every_carrier_verifies(
     db, org, tmp_path, how
 ):
@@ -1306,8 +1313,13 @@ def test_d4_the_copy_only_notice_stays_unless_every_carrier_verifies(
     P.write_copies(db, org, proj, root=tmp_path)
     if how.startswith("manifest"):
         member = proj / PC.member_name(
-            {"kind": "series_semantics", "id": ref.id, "version": 1,
-             "hash": ref.semantics.hash})
+            {
+                "kind": "series_semantics",
+                "id": ref.id,
+                "version": 1,
+                "hash": ref.semantics.hash,
+            }
+        )
         if how == "manifest_gone":
             member.unlink()
         else:
@@ -1317,40 +1329,66 @@ def test_d4_the_copy_only_notice_stays_unless_every_carrier_verifies(
     assert len(notice) == 1 and "currency cannot be read" in notice[0]["message"]
 
 
-def test_s1_a_tz_aware_regular_export_series_binds_its_tariff_currency(db, org, tmp_path):
+def test_s1_a_tz_aware_regular_export_series_binds_its_tariff_currency(
+    db, org, tmp_path
+):
     from services.library import export_series as E
     from services.library import series_semantics as SS
 
     idx = pd.date_range("2030-01-01", periods=4, freq="15min", tz="Europe/London")
-    ref = E.put_flat_export_series(db, org, "flat_gbp", 50.0, snapshots=idx,
-                                   currency="GBP", root=tmp_path)
+    ref = E.put_flat_export_series(
+        db, org, "flat_gbp", 50.0, snapshots=idx, currency="GBP", root=tmp_path
+    )
     m = SS.resolve(db, org, ref, root=tmp_path)
     assert (m.currency, m.unit, m.resolution, m.timezone, m.interval_label) == (
-        "GBP", "GBP/MWh", "PT15M", "Europe/London", "period_start")
-    assert (m.series.id, m.series.version, m.series.hash) == (ref.id, ref.version, ref.hash)
-    again = E.put_flat_export_series(db, org, "flat_gbp", 50.0, snapshots=idx,
-                                     currency="GBP", root=tmp_path)
+        "GBP",
+        "GBP/MWh",
+        "PT15M",
+        "Europe/London",
+        "period_start",
+    )
+    assert (m.series.id, m.series.version, m.series.hash) == (
+        ref.id,
+        ref.version,
+        ref.hash,
+    )
+    again = E.put_flat_export_series(
+        db, org, "flat_gbp", 50.0, snapshots=idx, currency="GBP", root=tmp_path
+    )
     assert again == ref  # idempotent: no new numeric or semantic version
-    assert SS.bound(db, org, ref.model_copy(update={"semantics": None}),
-                    root=tmp_path)[0] == ref
+    assert (
+        SS.bound(db, org, ref.model_copy(update={"semantics": None}), root=tmp_path)[0]
+        == ref
+    )
 
 
-@pytest.mark.parametrize("idx,currency", [
-    (pd.date_range("2030-01-01", periods=4, freq="h"), "EUR"),  # naive
-    (pd.DatetimeIndex(["2030-01-01 00:00", "2030-01-01 01:00", "2030-01-01 03:00"],
-                      tz="UTC"), "EUR"),  # irregular
-    (pd.date_range("2030-01-01", periods=1, freq="h", tz="UTC"), "EUR"),  # one step
-    (pd.date_range("2030-01-01", periods=4, freq="h", tz="UTC"), None),  # no currency
-    (pd.date_range("2030-01-01", periods=4, freq="h", tz="UTC"), "eur"),  # not ISO
-    (pd.date_range("2030-01-01", periods=4, freq="h", tz="UTC+01:00"), "EUR"),
-    (pd.date_range("2030-01-01", periods=4, freq="90s", tz="UTC"), "EUR"),
-])
+@pytest.mark.parametrize(
+    "idx,currency",
+    [
+        (pd.date_range("2030-01-01", periods=4, freq="h"), "EUR"),  # naive
+        (
+            pd.DatetimeIndex(
+                ["2030-01-01 00:00", "2030-01-01 01:00", "2030-01-01 03:00"], tz="UTC"
+            ),
+            "EUR",
+        ),  # irregular
+        (pd.date_range("2030-01-01", periods=1, freq="h", tz="UTC"), "EUR"),  # one step
+        (
+            pd.date_range("2030-01-01", periods=4, freq="h", tz="UTC"),
+            None,
+        ),  # no currency
+        (pd.date_range("2030-01-01", periods=4, freq="h", tz="UTC"), "eur"),  # not ISO
+        (pd.date_range("2030-01-01", periods=4, freq="h", tz="UTC+01:00"), "EUR"),
+        (pd.date_range("2030-01-01", periods=4, freq="90s", tz="UTC"), "EUR"),
+    ],
+)
 def test_s1_an_export_series_whose_semantics_are_not_derivable_binds_none(
     db, org, tmp_path, idx, currency
 ):
     from services.library import export_series as E
     from services.library import series_semantics as SS
 
-    ref = E.put_flat_export_series(db, org, "flat_x", 50.0, snapshots=idx,
-                                   currency=currency, root=tmp_path)
+    ref = E.put_flat_export_series(
+        db, org, "flat_x", 50.0, snapshots=idx, currency=currency, root=tmp_path
+    )
     assert ref.semantics is None and SS._rows(db, org, "flat_x") == []
