@@ -6,7 +6,7 @@
   "reason": "Chat cannot list which pinned Library items have a later version yet. Until then section 7a and 7b show the chip and what changed, and the user updates on a click.",
   "page": "Commercial and parties (Prices and tariffs, Contracts and PPAs)",
   "panel": null,
-  "keywords": ["library", "update", "newer version", "pinned"],
+  "keywords": ["updates", "outdated", "newer", "upgrade"],
   "routes": [["GET", "/api/simulation/commercial/library_updates"]]
  }]
 }
