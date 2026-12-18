@@ -9,7 +9,7 @@ import { libraryApi, type LibraryItemKind } from '../../../api/commercial'
 import { formatApiDetail } from '../../../api/client'
 import { useUIStore } from '../../../store/uiStore'
 import { nk } from '../../../utils/queryKeys'
-import { CONTRACT_FIELDS, PLACEHOLDER_MARK, contractType } from './contractModel'
+import { CONNECTION_LABELS, CONTRACT_FIELDS, PLACEHOLDER_MARK, contractType } from './contractModel'
 import { boundsHint } from '../../hubDesign/cards/LoadSettingsForm'
 import { nameProblem, priorVersion, refusalWords, savedWords, type FieldWords } from './libraryWords'
 
@@ -17,12 +17,6 @@ const input = 'border border-border rounded px-1 py-0.5 text-[11px] bg-bg'
 // The contract's own `id` stays: the item schema requires it, and a pick renumbers it (startingPoint).
 // The project's pin and its own assets and loads do not travel: another project's
 // assets are never silently bound, so they become the fill-in marker the pick asks to replace.
-// The connection agreement editor's own words for its fields (ConnectionEditor); a field it does not show has none.
-const CONNECTION_WORDS: Record<string, string> = {
-  kind: 'connection kind', import_cap_mw: 'import cap', export_cap_mw: 'export cap', envelope: 'envelope series',
-  curtailment_hours_per_year: 'curtailment hours a year',
-  curtailment_compensation_eur_per_mwh: 'curtailment compensation',
-}
 const MARKERS: Record<string, string> = { asset_ids: 'asset', load_ids: 'load' }
 export function libraryPayload(item: Record<string, unknown>): Record<string, unknown> {
   const out: Record<string, unknown> = {}
@@ -77,7 +71,7 @@ export function SaveToLibrary({ kind, what, item, suggest, illustrative = [] }: 
       const type = kind === 'contract' ? contractType(item as never) : null
       const fieldWords = (key: string): FieldWords | null => {
         if (kind === 'connection_agreement') {
-          const label = CONNECTION_WORDS[key]
+          const label = (CONNECTION_LABELS as Record<string, string>)[key]
           return label ? { label } : null
         }
         const spec = type ? CONTRACT_FIELDS[type].find(f => f.key === key) : undefined

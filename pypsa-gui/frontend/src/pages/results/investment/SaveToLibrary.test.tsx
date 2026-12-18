@@ -92,3 +92,18 @@ describe('SaveToLibrary', () => {
     expect(button().disabled).toBe(true)
   })
 })
+
+// Parity (UX standing rule): the connection agreement's refusal words are the editor's own, "kind" included.
+describe('connection agreement words', () => {
+  it('SaveToLibrary uses the very labels the editor renders', async () => {
+    const { CONNECTION_LABELS } = await import('./contractModel')
+    expect(CONNECTION_LABELS.kind).toBe('kind')
+    put.mockRejectedValue({ response: { data: { detail: 'invalid connection_agreement: kind: Field required' } } })
+    list.mockResolvedValue([])
+    render(<QueryClientProvider client={new QueryClient()}>
+      <SaveToLibrary kind="connection_agreement" what="the connection agreement" item={{ import_cap_mw: 5 }} suggest="c" /></QueryClientProvider>)
+    fireEvent.click(screen.getByRole('button', { name: 'Save the connection agreement to the Library' }))
+    await waitFor(() => expect(screen.getByRole('alert').textContent)
+      .toBe('Not saved to the Library: give the connection agreement its kind first.'))
+  })
+})
