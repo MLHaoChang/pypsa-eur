@@ -16,6 +16,13 @@ Blocker: the 2026 tariff catalogue (p. 8) says a transmission-connected consumer
 
 Hourly prices (24 values) with weekday and weekend rows are representable. Danish public holidays (for example 24-26 December and 1 January) carry the weekend rows, and the engine has no holiday calendar. LG-08-05 requires such a schedule not to be called complete.
 
+## Further search after the coordinator chose option A (2026-12-18)
+
+- DataHub price list: Danish distribution tariffs are almost all hourly (PT1H) rows split by weekday/weekend and by dated holiday spans; daily-resolution (flat) network tariffs were not found for a DSO class. Not exhaustive: the API date filter does not select by validity, so a full scan was not done.
+- ACM regional operators (Stedin, Enexis, Liander, Coteq, Rendo; 2026 decisions on acm.nl): the decision PDFs (checked: Stedin electricity 2026) hold allowed revenue only, no tariff table; the tariffs sit in a separate tariff-module workbook not yet read. These are new documents beyond the cleared EU-C09 TenneT decision, so they need an owner clearance before any value ships, and the product structure (monthly peak, contracted kW, any time-dependent charge) is unverified.
+
 ## Open options
 
-See the question sent to the coordinator on 2026-12-18.
+B: ship the Energinet bundle with the spot-linked nettabstarif unsupported (partial, not complete).
+C: close LG-08 as NO GO and commission an engine brief for holiday calendars and spot-indexed rates.
+D: owner clears an ACM regional-operator 2026 tariff workbook, then check its structure for representability.
