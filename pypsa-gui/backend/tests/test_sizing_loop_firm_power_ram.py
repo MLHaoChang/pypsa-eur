@@ -145,9 +145,20 @@ def test_no_floor_row_is_no_change():
     assert out is cfg and applied is None
 
 
-def test_two_floor_rows_are_refused():
-    with pytest.raises(X.RamExchangeError, match="one firm floor, not several"):
+def test_two_floor_rows_are_refused_by_name():
+    with pytest.raises(X.RamExchangeError, match=r"one firm_cover_mw row, these rows hold several \(run ram.json#r1\)"):
         with_ram_k(SolverConfig(), [_floor(1), _floor(2)])
+
+
+def test_a_row_without_a_run_beside_a_cited_run_is_refused():
+    with pytest.raises(X.RamExchangeError, match="one run, these rows cite no run, ram.json#r1"):
+        with_ram_k(SolverConfig(), [_floor(1), {**_floor(None), "run": None}])
+
+
+@pytest.mark.parametrize("bad", ["1", 1.5, True, -1])
+def test_with_ram_k_refuses_a_bad_k_in_the_records_words(bad):
+    with pytest.raises(R.StageRecordError, match=r"firm_cover_mw\.k must be a whole number of units >= 0"):
+        with_ram_k(SolverConfig(), [{**_floor(None), "k": bad}])
 
 
 def test_rows_from_two_runs_are_refused_by_name():
@@ -264,7 +275,13 @@ def test_the_verdict_rounds_network_is_the_one_read(monkeypatch):
     monkeypatch.setattr(slr, "forward_checks", forward)
     out = slr.run_sizing(_tiny(), _config(), _inputs(ram_rows=(_floor(1),)), solve=solve)
     assert len(calls) == 2
-    assert out["firm_power"]["periods"]["2030"]["margin_after_trip_mw"] == 0.0
+    # Round one (10 MW peak) would read a 10 MW margin in 2030; the verdict round's are the one-round run's.
+    assert out["firm_power"]["periods"] == {
+        "2030": {"k": 1, "loss_assumed_mw": 10.0, "loss_built_mw": 10.0, "forced_by_unbuilt_mw": 0.0,
+                 "solved_firm_mw": 30.0, "margin_after_trip_mw": 0.0},
+        "2040": {"k": 1, "loss_assumed_mw": 30.0, "loss_built_mw": 30.0, "forced_by_unbuilt_mw": 0.0,
+                 "solved_firm_mw": 60.0, "margin_after_trip_mw": 10.0},
+    }
 
 
 # ── the real solve: k reaches the inner LP's firm-power row ───────────────────────────────────────
@@ -319,3 +336,13 @@ def test_the_runner_leaves_the_callers_config_untouched(monkeypatch):
     before = dataclasses.asdict(cfg)
     _vintage_run(monkeypatch, cfg, [_floor(1)])
     assert dataclasses.asdict(cfg) == before
+
+
+def test_the_comparison_refuses_ram_rows_sent_with_the_request(client, api_project):
+    """Issue 17 R3: RAM rows apply only from a fresh RAM record; the comparison does not read one yet."""
+    from tests.test_intent_comparison_endpoint import INPUTS, URL
+
+    body = {"intents": [{"intent": "A"}, {"intent": "B"}], "critical_mw": 80.0,
+            "inputs": {**INPUTS, "ram_rows": [_floor(1)]}}
+    r = client.post(URL.format(api_project()), json=body)
+    assert r.status_code == 422 and r.json()["detail"].startswith("RAM rows: ")

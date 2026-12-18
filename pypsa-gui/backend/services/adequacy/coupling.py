@@ -701,12 +701,18 @@ def with_ram_k(cfg, rows) -> tuple:
 
     from services.adequacy.ram_exchange import RamExchangeError, floor_row
     from services.solver import firm_power as _fp
+    from services.study_chain import record as R
 
-    rows = list(rows)
-    runs = sorted({str(r.get("run")) for r in rows if r.get("run") is not None})
+    rows = [R._constraint(r) for r in rows]  # the record's own schema: a bad k is refused by name
+    runs = sorted({str(r.get("run", "no run")) for r in rows})
     if len(runs) > 1:
         raise RamExchangeError(
             f"a RAM exchange comes from one run, these rows cite {', '.join(runs)}"
+        )
+    if sum(r["key"] == R.FIRM_FLOOR for r in rows) > 1:
+        raise RamExchangeError(
+            f"a RAM exchange holds one {R.FIRM_FLOOR} row, these rows hold several "
+            f"(run {runs[0]})"
         )
     row = floor_row(rows)
     if row is None:

@@ -783,6 +783,11 @@ def post_intent_comparison(
     try:
         # Walkthrough bugs 05/06: the link, ramp, envelope and PoC values the request leaves out come from the
         # project (`intent_inputs.resolve`, the ladder GET .../defaults shows); the PoC values tag this copy only.
+        if "ram_rows" in body.inputs:
+            # DC 20 follow-up (c), issue 17 R3: RAM rows apply only from a fresh RAM record, which the comparison
+            # does not read yet; rows sent with the request would skip that check.
+            raise HTTPException(422, "RAM rows: the comparison does not take them from the request; they come "
+                                     "from the study's RAM record only")
         resolved, sources = _intent_inputs(row, project, network, config, body.inputs, grid_code=body.grid_code)
         sizing = intent_inputs.apply_pq(network, resolved)
         # AS-17b: the PoC X/R resolved once (request, else the project's, else assumed); the pre-check and every

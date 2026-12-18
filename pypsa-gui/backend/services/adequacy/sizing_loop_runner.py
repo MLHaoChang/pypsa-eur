@@ -314,7 +314,8 @@ class SizingInputs:
     bess_input_notes: list = dataclasses.field(default_factory=list)
     #: The study-basis criterion `availability_target` was converted from (`bess_stage4_inputs`).
     availability_basis: dict | None = None
-    #: DC 20 follow-up (c): the RAM stage's `constraints_out` rows from a fresh record (issue 17's exchange, as
+    #: DC 20 follow-up (c): the RAM stage's `constraints_out` rows; the caller reads them from a fresh record only
+    #: (`frontier.ram_for_study`, issue 17 R3; the comparison route refuses them in a request). Issue 17's exchange, as
     #: `run_frontier_sweep(ram_rows=)` takes them). The firm-floor row's `k` raises `firm_power_k` for every
     #: solve (`coupling.with_ram_k`), never lowers it. Empty: the config's own k alone.
     ram_rows: tuple = ()
