@@ -17,7 +17,8 @@ export function savedWords(name: string, saved: Pick<LibraryItemRef, 'version'>,
     return `Nothing changed: “${name}” is already in the Library as version ${saved.version}. Everyone in your organisation can use it.`
   }
   return `Saved to the Library as “${name}”, version ${saved.version}`
-    + `${prior != null ? ' (a new version of an existing item)' : ''}. Everyone in your organisation can use it.`
+    + `${prior != null ? ' (a new version of an existing item)' : ''}. Everyone in your organisation can use it`
+    + `${prior != null ? '; projects that picked an earlier version keep it until you update them' : ''}.`
 }
 
 /** The server's rule for a name (`routers/library._item_name`), said before the request: a "/" would never reach it. */

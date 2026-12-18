@@ -32,11 +32,24 @@ function words(e: unknown): string {
   return e instanceof Error ? e.message : 'the request failed'
 }
 
-export function SaveToLibrary({ kind, what, item, suggest }: {
+/** The item's meta: an untouched illustrative value keeps its label in the Library (GK B 101), so the
+ *  picked copy shows it until the value is changed or confirmed. Prices are named in the notes. */
+export function libraryMeta(illustrative: readonly string[]): Record<string, unknown> {
+  if (illustrative.length === 0) return {}
+  return {
+    source: 'illustrative',
+    description: 'Contains illustrative default values, not market data: replace or confirm them.',
+    notes: ['illustrative:true', `untouched illustrative values: ${illustrative.join(', ')}`],
+  }
+}
+
+export function SaveToLibrary({ kind, what, item, suggest, illustrative = [] }: {
   kind: Extract<LibraryItemKind, 'contract' | 'connection_agreement'>
   what: string                       // "PPA ppa1", "the connection agreement"
   item: Record<string, unknown>
   suggest: string
+  /** Price fields still equal to the illustrative Library default they were copied from. */
+  illustrative?: readonly string[]
 }) {
   const project = useUIStore(s => s.currentProject)
   const qc = useQueryClient()
@@ -50,7 +63,7 @@ export function SaveToLibrary({ kind, what, item, suggest }: {
     if (bad) { setMsg({ tone: 'error', text: `Not saved to the Library: ${bad}` }); setBusy(false); return }
     try {
       const prior = await priorVersion(kind, title)
-      const ref = await libraryApi.putItem(kind, title, libraryPayload(item))
+      const ref = await libraryApi.putItem(kind, title, libraryPayload(item), libraryMeta(illustrative))
       setMsg({ tone: 'ok', text: savedWords(title, ref, prior) })
       await qc.invalidateQueries({ queryKey: nk(project, 'library') })
     } catch (e) {

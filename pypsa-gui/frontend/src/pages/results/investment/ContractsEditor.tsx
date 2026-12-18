@@ -669,7 +669,8 @@ function ContractForm({ contract, index, type, ctx, verdict, retry, errors, illu
       <Errors list={errors} />
       <div className="flex flex-wrap items-start gap-3">
         <button type="button" className={ACTION} aria-label={`Remove ${label}`} onClick={onRemove}>Remove</button>
-        <SaveToLibrary kind="contract" what={rowName(contract, type)} item={rec} suggest={contract.id || ''} />
+        <SaveToLibrary kind="contract" what={rowName(contract, type)} item={rec} suggest={contract.id || ''}
+                       illustrative={Array.from(illustrative)} />
       </div>
     </fieldset>
   )

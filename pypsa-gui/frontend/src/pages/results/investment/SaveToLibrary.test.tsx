@@ -4,7 +4,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { libraryApi } from '../../../api/commercial'
 import { PLACEHOLDER_MARK } from './contractModel'
-import { SaveToLibrary, libraryPayload } from './SaveToLibrary'
+import { SaveToLibrary, libraryMeta, libraryPayload } from './SaveToLibrary'
 import { refusalWords, savedWords } from './libraryWords'
 
 vi.mock('../../../api/commercial', async (importOriginal) => {
@@ -45,6 +45,7 @@ describe('SaveToLibrary', () => {
     put.mockResolvedValue({ kind: 'contract', id: 'ppa1', version: 2, hash: 'b' } as never)
     show(); fireEvent.click(button())
     await waitFor(() => expect(screen.getByRole('status').textContent).toContain('version 2 (a new version of an existing item)'))
+    expect(screen.getByRole('status').textContent).toContain('projects that picked an earlier version keep it until you update them.')
     expect(savedWords('ppa1', { version: 2 }, 2)).toBe(
       'Nothing changed: “ppa1” is already in the Library as version 2. Everyone in your organisation can use it.')
   })
@@ -67,6 +68,21 @@ describe('SaveToLibrary', () => {
     expect(refusalWords('invalid contract: tenor_years: Input should be greater than 0', 'PPA ppa1', l))
       .toBe('Not saved to the Library: the tenor years of PPA ppa1 is not valid (Input should be greater than 0).')
     expect(refusalWords('boom', 'PPA ppa1', l)).toBe('Not saved to the Library: it was refused (boom).')
+  })
+  it('carries the illustrative label when an untouched illustrative value is saved, and not otherwise', () => {
+    expect(libraryMeta([])).toEqual({})
+    const m = libraryMeta(['price', 'strike'])
+    expect(m.source).toBe('illustrative')
+    expect(m.notes).toContain('illustrative:true')
+    expect(String((m.notes as string[])[1])).toContain('price, strike')
+  })
+  it('sends that meta with the save', async () => {
+    list.mockResolvedValue([]); put.mockResolvedValue(REF(1))
+    render(<QueryClientProvider client={new QueryClient()}>
+      <SaveToLibrary kind="contract" what="PPA ppa1" item={PPA} suggest="ppa1" illustrative={['price']} /></QueryClientProvider>)
+    fireEvent.click(button())
+    await waitFor(() => expect(put).toHaveBeenCalled())
+    expect((put.mock.calls[0][3] as { source: string }).source).toBe('illustrative')
   })
   it('needs a name', () => {
     show()

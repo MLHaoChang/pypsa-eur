@@ -5,6 +5,7 @@ contract as edited, with the project's own pin left out (its `id` stays; a pick 
 """
 
 from __future__ import annotations
+from datetime import UTC
 
 PPA = {
     "type": "ppa",
@@ -141,3 +142,82 @@ def test_a_saved_item_with_a_fill_in_marker_is_kept_and_refused_where_it_is_used
     assert client.get("/api/library/items/contract/templ").json()["payload"][
         "asset_ids"
     ] == [mark]
+
+
+def test_a_second_member_saving_under_an_existing_name_makes_the_next_version_and_the_first_pin_stays(
+    client, _auth_db, seeded_identity, api_project, session_ctx
+):
+    import uuid
+    from datetime import datetime
+
+    from db.models import OrgMembership, User
+    from services.auth_service import hash_password
+    from fastapi.testclient import TestClient
+
+    import main
+    from tests.conftest import attach_session
+
+    _engine, session_local = _auth_db
+    with session_local() as db:
+        member = User(
+            id=uuid.uuid4(),
+            email="second@example.com",
+            password_hash=hash_password("x"),
+            status="active",
+            is_super_admin=False,
+            created_at=datetime.now(tz=UTC),
+        )
+        db.add(member)
+        db.flush()
+        db.add(
+            OrgMembership(
+                id=uuid.uuid4(),
+                user_id=member.id,
+                org_id=seeded_identity["org_id"],
+                role="member",
+            )
+        )
+        db.commit()
+        member_id = member.id
+    first = client.put(
+        "/api/library/items/contract/clash", json={"payload": PPA}
+    ).json()
+    b = api_project("scu05clash")
+    _save(client, session_ctx, b, [{**PPA, "id": "p1", "library_ref": first}])
+    with TestClient(main.app) as second:
+        attach_session(second, session_local, member_id)
+        v2 = second.put(
+            "/api/library/items/contract/clash",
+            json={"payload": {**PPA, "price": 70.0}},
+        ).json()
+    assert v2["version"] == first["version"] + 1
+    cfg = session_ctx(client).solver_state["solver_config"]
+    assert cfg.commercial["contracts"][0]["library_ref"]["version"] == first["version"]
+    assert cfg.commercial["contracts"][0]["price"] == 60.0
+
+
+def test_the_illustrative_label_travels_with_a_saved_item_and_a_plain_save_has_none(
+    client,
+):
+    meta = {
+        "source": "illustrative",
+        "notes": ["illustrative:true", "untouched illustrative values: price"],
+    }
+    ref = client.put(
+        "/api/library/items/contract/ill", json={"payload": PPA, "meta": meta}
+    ).json()
+    got = client.get(
+        "/api/library/items/contract/ill", params={"version": ref["version"]}
+    ).json()
+    # The picked copy's "Illustrative EU default" label reads exactly this (ContractsEditor).
+    assert (
+        got["meta"]["source"] == "illustrative"
+        and "illustrative:true" in got["meta"]["notes"]
+    )
+    client.put("/api/library/items/contract/plain", json={"payload": PPA})
+    assert (
+        client.get("/api/library/items/contract/plain")
+        .json()["meta"]
+        .get("source", "user")
+        == "user"
+    )
