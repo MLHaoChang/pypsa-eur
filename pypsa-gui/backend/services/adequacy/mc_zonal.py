@@ -322,7 +322,8 @@ def simulate_zonal_blocks(z: ZonalInputs, *, draws: int, seed,
                           storage_enabled: bool = True,
                           grid_storage_enabled: bool = True,
                           initial_soc_frac: float = 1.0,
-                          trace: dict | None = None) -> dict:
+                          trace: dict | None = None,
+                          pocket_drawn: dict | None = None) -> dict:
     """
     Per-period per-draw ``(lole_h, eue_mwh)`` — ``_simulate_blocks``'s shape,
     for the hub, with each area's import bounded by that area's surplus.
@@ -343,6 +344,7 @@ def simulate_zonal_blocks(z: ZonalInputs, *, draws: int, seed,
     entry per area, ``{"own_mwh", "support_mwh", "charge_mwh"}`` — grid-side
     MWh summed over draws and MODELLED hours (unweighted) for step 1, step 4
     and step 5 (charge = SoC gained). It never changes the result.
+    ``pocket_drawn``: as ``mc._simulate_blocks``'s (DC COH 29b).
     """
     hub = z.hub
     if hub.common_cause or any(
@@ -376,6 +378,7 @@ def simulate_zonal_blocks(z: ZonalInputs, *, draws: int, seed,
         hub_t, run = _PocketRun.sample(pockets, hub_units, H, draws,
                                        _fresh(ss), exclude=all_imp,
                                        periods=hub.periods)
+        run.count_drawn(pocket_drawn)  # DC COH 29b, as ``_simulate_blocks``
     areas = [_AreaState(a, hub, units, ss, H, draws, grid_storage_enabled,
                         initial_soc_frac, track=trace is not None)
              for a in z.areas]
@@ -455,6 +458,8 @@ def zonal_mc_adequacy(z: ZonalInputs, *, draws: int = 500, seed=0,
 
     def _blocks(_inputs, *, draws, seed, **kwargs):
         return simulate_zonal_blocks(z, draws=draws, seed=seed, **kwargs)
+
+    _blocks.counts_pockets = True  # DC COH 29b: it takes ``pocket_drawn``
 
     return mc_adequacy(z.hub, draws=draws, seed=seed, cov_target=cov_target,
                        batch=batch, stop_event=stop_event, blocks_fn=_blocks,

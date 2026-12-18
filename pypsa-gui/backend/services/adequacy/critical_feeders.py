@@ -468,6 +468,12 @@ def _carried_supply(n, p: Pocket, unit_names: set, store_names: set):
     return units, stores, missing
 
 
+def mc_pocket_name(p: Pocket) -> str:
+    """The name a pocket's ``mc.PocketSpec`` carries, and so the key of its
+    count in ``pocket_cut_cells_drawn`` (DC COH 29b)."""
+    return ", ".join(p.buses)
+
+
 def mc_pocket_specs(n, rows: list[dict], pockets: list[Pocket], inputs) -> tuple:
     """DC COH 28 (issue 28): the pockets the certification's MC samples, as
     ``mc.PocketSpec``s, and their rows and ``Pocket``s marked ``sampled``.
@@ -513,7 +519,7 @@ def mc_pocket_specs(n, rows: list[dict], pockets: list[Pocket], inputs) -> tuple
             continue
         specs.append(
             PocketSpec(
-                name=", ".join(p.buses),
+                name=mc_pocket_name(p),
                 feeders=tuple(
                     (str(r["name"]), float(r["q"]), float(r["mttr_hours"]))
                     for r in feeder_rows
@@ -618,6 +624,69 @@ def compose(res: dict, pockets: list[Pocket], *, weights: np.ndarray, periods) -
     # F3: hub shortfall in hours a pocket is cut off can count the pocket's
     # load twice; this is the expected amount, stated not subtracted.
     out["critical_pocket_eue_overlap_bound_mwh"] = overlap
+    return out
+
+
+UNDRAWN_METHOD = "sampled; closed-form bound where no outage was drawn"
+
+
+def bound_undrawn(
+    res: dict,
+    pockets: list[Pocket],
+    rows: list[dict],
+    *,
+    weights: np.ndarray,
+    periods,
+    years: float,
+) -> dict:
+    """DC COH 29b: ``res`` (an MC result) with each sampled pocket whose
+    draws held no outage (``pocket_cut_cells_drawn`` 0) carried at its
+    closed-form figure on the upper end of ``lole_ci``; a new dict.
+
+    Such a pocket's own part of the MC is identically 0, which is not a
+    resolved 0: a rare joint outage was simply not drawn. Its closed form
+    (``pocket_terms``: Π q over its feeders, independent, while it has load)
+    is an upper bound its own supply can only lower. Each period's upper end
+    rises by it (Boole: ``min(hi + P, h)``, GK A C1), the total's upper end
+    is the sum of the periods'; the estimate stays the MC's. Its rows name
+    the method and the bound (h/yr, ``lole_ci_h`` [0, bound]); other sampled
+    rows name ``"sampled"``. Without the count (an older result) nothing
+    changes."""
+    drawn = res.get("pocket_cut_cells_drawn")
+    sampled = [p for p in pockets if p.sampled and not p.bound]
+    if drawn is None or not sampled:
+        return res
+    w = np.asarray(weights, dtype=float)
+    per_year = years if years > 0 else 1.0
+    undrawn = [p for p in sampled if drawn.get(mc_pocket_name(p)) == 0]
+    for p in sampled:
+        hit = any(p is u for u in undrawn)
+        for r in rows:
+            if r["name"] in p.feeders:
+                r["method"] = UNDRAWN_METHOD if hit else SAMPLED
+                if hit:
+                    r["lole_ci_h"] = [0.0, pocket_terms([p], w)[0] / per_year]
+                else:
+                    r.pop("lole_ci_h", None)
+    if not undrawn:
+        return res
+    out = dict(res)
+    by_period = res.get("by_period") or {}
+    blocks = [(str(lab), slice(int(a), int(b))) for lab, a, b in (periods or ())]
+    if blocks and all(lab in by_period for lab, _ in blocks):
+        new_by = dict(by_period)
+        tot_hi = 0.0
+        for lab, sl in blocks:
+            cur = by_period[lab]
+            lo, hi = (float(x) for x in cur["lole_ci"])
+            up = min(hi + pocket_terms(undrawn, w, sl)[0], float(np.sum(w[sl])))
+            new_by[lab] = {**cur, "lole_ci": [lo, up]}
+            tot_hi += up
+        out["by_period"] = new_by
+    else:
+        hi = float(res["lole_ci"][1])
+        tot_hi = min(hi + pocket_terms(undrawn, w)[0], float(np.sum(w)))
+    out["lole_ci"] = [float(res["lole_ci"][0]), tot_hi]
     return out
 
 
@@ -744,6 +813,30 @@ def certification_note(rows: list[dict]) -> str | None:
             "repair time. The bus's shortfall is part of the expected value "
             "and its confidence interval"
         )
+        # DC COH 29b: a [0, 0] there is no outage drawn, not a resolved 0.
+        # One sentence per pocket, its feeders and its own figure.
+        undrawn: dict[tuple, list[dict]] = {}
+        for r in rows:
+            if r.get("method") == UNDRAWN_METHOD:
+                undrawn.setdefault(tuple(r.get("buses") or ()), []).append(r)
+        for group in undrawn.values():
+            names = [str(r["name"]) for r in group]
+            many = len(names) > 1
+            listed = ", ".join(names[:-1]) + " and " + names[-1] if many else names[0]
+            ci = float((group[0].get("lole_ci_h") or [0.0, 0.0])[1])
+            # UX (53): the review's h/yr formatter (the certification line's
+            # two decimals, 0.22 h/yr as the ledger), names via plainIds.
+            from services.adequacy.eh_review import _fmt
+
+            shown = _fmt(ci)
+            parts.append(
+                f"The simulation drew no hour with {listed} out"
+                + (" together" if many else "")
+                + ", so the upper end of the confidence interval uses "
+                + ("their" if many else "its")
+                + f" closed-form figure, {shown} h/yr"
+                + (", which takes each feeder's outages as independent" if many else "")
+            )
     if by.get(COMPOSED) and sampled:
         parts.append(
             f"Added in closed form for {', '.join(by[COMPOSED])}: the loss "

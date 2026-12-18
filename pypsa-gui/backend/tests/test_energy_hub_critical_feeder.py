@@ -877,10 +877,11 @@ def test_the_generic_site_template_certifies_on_its_two_feeders():
     # h/yr, DC COH 28.) GK A F2: the sampled estimate here is exactly 0 with a
     # [0, 0] interval at 200, 1000 and 3000 draws. The study's sampled windows
     # (504 snapshots of an 18-year horizon) rarely hold a ~36 h double outage,
-    # so the study cannot resolve 0.22 h/yr. The pass is the hand check
-    # (pinned from the template's own outage data in test_eh_site_template
-    # ``test_the_two_feeders_are_assumed_independent...``), not a measured
-    # 0.22; this test pins the verdict, both feeders sampled, and that a
+    # so the study cannot resolve 0.22 h/yr. DC COH 29b: with no double
+    # outage drawn the pocket carries its closed form (0.005**2 * 8760 =
+    # 0.219 h/yr, independent, beta = 0 as the template ledger states) on the
+    # interval's upper end, and its rows name that method. This test pins the
+    # verdict against that upper end, both feeders sampled, and that a
     # one-feeder site fails (the negative control at the end of this file).
     from models.energy_hub import default_strong_grid_pack
     from project_templates import eh_site as site
@@ -901,8 +902,44 @@ def test_the_generic_site_template_certifies_on_its_two_feeders():
     assert rows == {"critical_feeder": "sampled", "critical_feeder_2": "sampled"}
     assert pay["verdict"] == "pass"
     assert pay["feeder_bound"] is None
+    # DC COH 29b: estimate 0, no outage drawn, the closed form on the upper end.
+    assert pay["lole_h_per_year"] == 0.0
     lo, hi = (x / pay["horizon_years"] for x in pay["lole_ci"])
+    assert lo == 0.0
+    assert hi == pytest.approx(0.005**2 * 8760, abs=5e-4)  # 0.219 h/yr
     assert hi < 2.0
+    for r in pay["critical_feeders"]:
+        assert r["method"] == "sampled; closed-form bound where no outage was drawn"
+        assert r["lole_ci_h"] == pytest.approx([0.0, 0.219], abs=5e-4)
+    assert (
+        "The simulation drew no hour with critical_feeder and critical_feeder_2 "
+        "out together, so the upper end of the confidence interval uses their "
+        "closed-form figure, 0.22 h/yr, which takes each feeder's outages as "
+        "independent."
+    ) in pay["critical_feeder_note"]
+
+
+def test_the_generic_sites_closed_form_upper_end_withholds_a_pass_under_it():
+    # DC COH 29b (GK A C5): the same site against a 0.1 h/yr goal. The MC
+    # estimate is still 0, but the upper end now carries 0.219 h/yr, over
+    # the goal, so the study no longer gives a pass it did not resolve.
+    from models.energy_hub import default_strong_grid_pack
+    from project_templates import eh_site as site
+
+    base = default_strong_grid_pack()
+    pack = base.model_copy(
+        update={
+            "availability": base.availability.model_copy(
+                update={"target_lole_h": 0.1, "certification_metric": "mc_lole"}
+            ),
+            "mc_draws": 200,
+        }
+    )
+    n = site.build_eh_site(site.site_params({"site_type": "hospital"}))
+    pay = _run(n, pack).sections["certification"].payload
+    assert pay["lole_h_per_year"] == 0.0
+    assert pay["lole_ci"][1] / pay["horizon_years"] == pytest.approx(0.219, abs=5e-4)
+    assert pay["verdict"] != "pass"
 
 
 def test_the_generic_site_without_its_second_feeder_still_fails_certification():
@@ -929,3 +966,47 @@ def test_the_generic_site_without_its_second_feeder_still_fails_certification():
     assert pay["verdict"] == "fail"
     lo, hi = (x / pay["horizon_years"] for x in pay["lole_ci"])
     assert lo <= 43.8 <= hi
+
+
+def _run_stages(n, pack, stages):
+    from services.pypsa_service import PyPSAService
+
+    PyPSAService.set_network(n)
+    return S.run_eh_study(
+        n,
+        pack,
+        SolverConfig(voll=VOLL),
+        lock=PyPSAService.get_lock(),
+        stop_event=threading.Event(),
+        log_queue=queue.SimpleQueue(),
+        stages=stages,
+    )
+
+
+def test_certification_leaves_the_fmea_records_feeder_rows_as_they_were():
+    # DC COH 29b (GK A M1): ``bound_undrawn`` names the method on the
+    # certification's own copies of the feeder rows, never on the cached
+    # plan that fmea_top later records as ``class_a.fleet_scope``.
+    def rows(stages):
+        report = _run_stages(
+            _with_backup(_hub_with_one_critical_feeder(feeder_rate=1e-5)),
+            _pack(),
+            stages,
+        )
+        fs = report.sections["fmea_top"].payload["class_a"]["fleet_scope"]
+        return fs["critical_feeders"], report
+
+    without, _ = rows(("apply_pack", "ens_solve", "fmea_top", "assemble"))
+    with_mc, report = rows(
+        ("apply_pack", "ens_solve", "mc_certify", "fmea_top", "assemble")
+    )
+    assert with_mc == without
+    assert {k for r in with_mc for k in r} == {
+        "buses", "chained", "eue_mwh", "feeders", "lole_h", "model",
+        "mttr_hours", "name", "no_data_feeders", "own_units", "pocket_buses",
+        "pocket_unavailability", "q", "reason", "upper_bound",
+    }  # fmt: skip
+    # The certification's own rows do name it.
+    cert = report.sections["certification"].payload["critical_feeders"]
+    assert [r["name"] for r in cert] == [r["name"] for r in with_mc] != []
+    assert all("method" in r for r in cert)

@@ -666,9 +666,16 @@ def _stage_mc_certify(st: _Study) -> None:
     # never draws that, so its hours are added here (`critical_feeders`).
     from services.adequacy import critical_feeders as cf
 
-    feeders = list(scope.get("critical_feeders") or [])
+    # GK A M1: copies, so ``bound_undrawn`` never writes into the cached
+    # frozen plan a later stage (fmea_top) records.
+    feeders = [dict(r) for r in scope.get("critical_feeders") or []]
     res = cf.compose(res, list(frozen.critical_pockets or []),
                      weights=inputs.weights, periods=inputs.periods)
+    # DC COH 29b: a sampled pocket whose draws held no outage carries its
+    # closed-form figure on the interval's upper end, not a bare [0, 0].
+    res = cf.bound_undrawn(res, list(frozen.critical_pockets or []), feeders,
+                           weights=inputs.weights, periods=inputs.periods,
+                           years=horizon_years)
     lole = float(res["lole_hours"])
     lo, hi = (float(x) for x in res["lole_ci"])
     floor = res.get("resolution_floor_h")
