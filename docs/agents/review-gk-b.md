@@ -216,3 +216,12 @@ The rulings recorded 2026-11-17 to 2026-11-24 (GK B 59 to GK B2 (5)) are in [`re
 - Untrusted-document parsing runs in a child that sets its own rlimits before any import (not preexec_fn), blocks _socket/ssl/ctypes, and stops process spawning by limit plus stubs. The parent treats stdout as hostile and re-validates it against the server's profile (#2886, #2874).
 - A security plan's kill switch is a runtime setting re-read at named check points. Audit rows are written before the socket opens, and query strings are hashed (#2874).
 - A report section that names user text renders it as data, and a figure beside an NPV states whether it is on the incremental or the absolute basis (#2873).
+
+## Standing rulings (GK B (104), recorded 2026-12-18)
+
+- A blocklist for an untrusted child does not depend on finder order or on which modules the interpreter builds in. It sets `sys.modules[name] = None`, and its test strips the site finders. A survivor called "equivalent" because of the local `meta_path` is not equivalent (#2886 R5).
+- A clearance limited to listed rows reads as a distinct partial admission (`common_shipped_partial`), keyed on its scope and not on the source id, and keeps the open reconciliation item for the uncleared rows (#2890).
+- A redaction helper drops everything up to the last `@` on every branch, the fallback included, and a test asserts no secret substring over the malformed shapes. A security constant is pinned by a literal value, never by an expression built from the constant itself (#2901 P1/P2).
+- A §4 address list names the deprecated or special ranges explicitly (`fec0::/10`, `192.88.99.0/24`, `3fff::/20`, `::ffff:0:0/96`) instead of leaning on `ipaddress.is_global`, whose results differ across CPython patch releases (#2901 P4/P5).
+- An hourly product's price held per finer interval is an exact representation, not a resample, when the stored record states the source resolution segments and the boundary, and a re-aggregation test reproduces the source with `==` (#2906 D1/D2).
+- An opt-in mode needs a reachable production caller (a UI or chat path), and a cache round trip of a new stored field is tested (#2906 N1/E1).
