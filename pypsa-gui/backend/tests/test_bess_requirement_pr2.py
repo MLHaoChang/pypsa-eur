@@ -1477,6 +1477,10 @@ def test_without_stage4_inputs_the_table_has_no_target_basis_anywhere(table):
             {"periods": [2030], "end_year": float("nan")},
             "end_year must be a whole year",
         ),
+        (
+            {"periods": [2030], "end_year": float("inf")},
+            "end_year must be a whole year",
+        ),
         ({"periods": ["2030"], "end_year": 2050}, "periods must be whole years"),
         # P2: the horizon's own order.
         (

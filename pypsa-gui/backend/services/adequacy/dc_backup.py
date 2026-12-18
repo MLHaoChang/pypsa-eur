@@ -1524,9 +1524,8 @@ def _planning(tpl, plan: dict):
     def whole(field: str, value, words: str) -> int:
         if isinstance(value, bool) or not isinstance(value, (int, float)):
             raise refuse(words, field, value)
-        if isinstance(value, float) and not (
-            math.isfinite(value) and value.is_integer()
-        ):
+        # A fraction, nan or inf is not a year (`is_integer` is False for each).
+        if isinstance(value, float) and not value.is_integer():
             raise refuse(words, field, value)
         return int(value)
 
