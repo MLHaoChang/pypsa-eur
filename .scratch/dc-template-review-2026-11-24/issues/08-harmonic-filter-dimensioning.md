@@ -3,7 +3,7 @@
 
 # 08 Size harmonic filters, not only screen harmonics
 
-Status: ready-for-agent
+Status: ready-for-agent; PR1 (engine) open; left: PR2 (equipment, exports, service), PR3 (UI)
 Model: claude-opus-5-5
 Review: GK A
 Blocked by: grid-compliance 01e
@@ -27,3 +27,24 @@ Harmonics are screened, never fixed: the IEEE 519 TDD row (`services/adequacy/gr
 `gridspine/static/` (scan), `services/campus_electrical_service.py`, `services/adequacy/grid_readiness.py`, `services/library/defaults_pack/`, `pages/CampusHarmonicScanSection.tsx`.
 
 ## Comments
+
+- 2026-12-18, builder (PR1 plan GO from GK A (58), with conditions F1–F9).
+  - **Slices** (PR-SIZE-1):
+    - PR1 is the engine: `gridspine/static/harmonic_filter.py`, the optional `filters` / `transfer_by_poc` / `fixed_shunts` arguments and `campus_study.harmonic_filter_campus`.
+    - PR2 (GK A) adds a `harmonic_filter` library row with assumed capex, the equipment-schedule row, RAW fixed shunt / DGS ElmFilt / PSCAD, and the service running the step after the scan and exposing it in the results. PR2's reader gets its own freshness basis for the four CSVs (GK A F8).
+    - PR3 is the UI.
+  - **Branch sets.** A single bank cannot clear a spectrum that fails several orders, so a candidate is a set: one branch on each of the n lowest triggered orders (n up to 4), the total Mvar split equally. The C-type option replaces the lowest branch when it is at most the 5th.
+  - **Without `harmonic_spectrum`** (no template sets it):
+    - A unit with a `harmonic_source` takes the demo spectrum, and every filter row says "demo spectrum".
+    - With no input at all, IEEE 519 is unknown. Without a flagged resonance the step reads "not evaluated" with the screen's reason.
+    - A flagged resonance still drives a design.
+  - **UX (54) standing rules for PR3:**
+    - Say whether the block is hidden or one line when nothing fails; if hidden, nothing on screen points to it.
+    - Figures right-aligned in monospace, units in the headers, one money notation.
+    - The scan's verdict words, no engine keys or note strings.
+    - A chosen-row marker with a key, not colour alone.
+    - The "Assumed" chip from ISLAND_SOURCE_WORDS with a key line.
+    - An overlay legend naming "without filter", "with filter" and the clearance line; one axis unit; a key in the snapshot caption.
+    - Say whether Guided shows the block.
+    - Shots: scan passes, TDD fails and resonance flags, in Guided and Expert, light and dark, `.small` copies only.
+
