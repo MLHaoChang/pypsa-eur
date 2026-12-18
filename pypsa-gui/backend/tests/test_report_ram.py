@@ -783,3 +783,15 @@ def test_an_unmoved_solver_config_and_sweep_read_current(route):
     route.results._state["solver_config"] = {"voll": 1.0}
     route.results._state["fmea_sweep"] = {"status": "done", "finished_at": "T1"}
     assert R._study_ram_source(PROJECT)["ram"]["state"] == "current"
+
+
+def test_a_sweep_whose_only_change_is_its_status_during_the_read_is_busy(route):
+    rec = {"status": "running", "finished_at": None}
+    route.results._state["fmea_sweep"] = rec
+
+    def cancel():
+        rec["status"] = "cancelled"
+        return FIG
+
+    route.calls["fn"] = cancel
+    assert R._study_ram_source(PROJECT)["ram"]["state"] == "busy"
