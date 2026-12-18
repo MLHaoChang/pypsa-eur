@@ -32,12 +32,18 @@ const DRIVER_WORDS: Record<string, string> = {
 export const driverLabel = (d: BessDriver) => DRIVER_WORDS[d.name] ?? d.label.replace(/ x /g, ' × ')
 /** The basis in words; any formula moves to the Source column. */
 export const driverBasis = (d: BessDriver) => (d.basis == null ? '' : d.basis.startsWith('usable') ? 'usable energy' : d.basis)
-export const driverSource = (d: BessDriver) =>
-  d.basis != null && d.basis.includes(':') ? `${d.source} · ${d.basis.slice(d.basis.indexOf(':') + 1).trim()}` : d.source
+export const driverSource = (d: BessDriver) => {
+  const src = /^stage \d$/.test(d.source) ? `${STAGE_WORDS[Number(d.source.slice(6))]} stage` : plainRefs(d.source)
+  return d.basis != null && d.basis.includes(':') ? `${src} · ${d.basis.slice(d.basis.indexOf(':') + 1).trim()}` : src
+}
 
 /** One sentence: internal references ("(issue 17)", "(DC chain 07)", "(AS-03)") dropped, a final period added. */
+const plainRefs = (s: string) => s.replace(/\s*\((?:issue \d+|DC chain \d+|AS-\d+)\)/g, '')
+  .replace(/\bsidecars\b/g, 'settings').replace(/\bsidecar\b/g, 'settings')
+/** A standalone line: a sentence with its first letter capitalised. */
+export const Sentence = (s: string) => { const t = sentence(s); return t.charAt(0).toUpperCase() + t.slice(1) }
 export function sentence(s: string): string {
-  const t = s.replace(/\s*\((?:issue \d+|DC chain \d+|AS-\d+)\)/g, '')
+  const t = plainRefs(s)
     .replace(/\bat q = /g, 'at a per-string unavailability of ').trim()
   return /[.!?]$/.test(t) ? t : `${t}.`
 }
@@ -120,7 +126,7 @@ function IntentBlock({ row, expert, source }: { row: BessIntentRow; expert: bool
   return (
     <div className="space-y-1" data-testid={`bess-why-intent-${row.intent}`}>
       <p className="text-[11px]">{head}</p>
-      {t.notes.map((n, i) => <p key={i} className="text-[11px] text-muted" data-testid="bess-why-note">{sentence(n)}</p>)}
+      {t.notes.map((n, i) => <p key={i} className="text-[11px] text-muted" data-testid="bess-why-note">{Sentence(n)}</p>)}
       {(Object.keys(GROUP_WORDS) as BessGroup[]).map(g => (
         <GroupTable key={g} intent={row.intent} group={g} table={t.groups[g]} expert={expert} metric={t.site_metric} source={source} />))}
     </div>
@@ -135,8 +141,8 @@ function GroupTable({ intent, group, table, expert, metric, source }: {
   return (
     <div className="overflow-x-auto pl-3" data-testid={id}>
       <p className="text-[11px] font-semibold">{GROUP_WORDS[group]}{table.units.length > 0 && expert &&
-        <span className="font-normal text-muted"> · {table.units.join(', ')}</span>}</p>
-      {table.note && <p className="text-[11px] text-muted" data-testid={`${id}-note`}>{sentence(table.note)}</p>}
+        <span className="font-normal text-muted"> · {table.units.length} {table.units.length === 1 ? 'battery' : 'batteries'} in the network</span>}</p>
+      {table.note && <p className="text-[11px] text-muted" data-testid={`${id}-note`}>{Sentence(table.note)}</p>}
       <table className="w-full text-[11px]">
         <thead><tr className="text-left text-muted">
           <th className="pr-2">Quantity</th><th className="pr-2">Required</th><th className="pr-2">Binding stage</th>
@@ -180,8 +186,8 @@ function GroupTable({ intent, group, table, expert, metric, source }: {
                 <Tag tone={a.meets_target ? 'ok' : 'err'}>{a.meets_target ? 'meets' : 'below'} target {a.target_pct.toFixed(4)} %</Tag>
                 {' '}{a.strings} strings where {a.k} carry the load.
                 <div data-testid={`${id}-source`}>Reliability source: <span className={a.indicative || a.reliability_source === 'assumed' ? 'text-warn font-semibold' : ''}>{a.reliability_source}</span>.</div>
-                {a.verdict_note && <div className="text-warn" data-testid={`${id}-indicative`}>{sentence(a.verdict_note)}</div>}
-                <div className="text-muted" data-testid={`${id}-subsystem`}>{sentence(a.note)}</div>
+                {a.verdict_note && <div className="text-warn" data-testid={`${id}-indicative`}>{Sentence(a.verdict_note)}</div>}
+                <div className="text-muted" data-testid={`${id}-subsystem`}>{Sentence(a.note)}</div>
               </td>
             </tr>)}
         </tbody>
@@ -196,6 +202,7 @@ function Drivers({ id, table, metric }: { id: string; table: BessGroupTable; met
   const a = table.availability
   return (
     <div className="mt-1 space-y-1" data-testid={`${id}-drivers`}>
+      <p className="text-[11px] text-muted" data-testid={`${id}-binds-key`}>Binds marks the driver that sets the stage's value.</p>
       <table className="w-full text-[11px]">
         <thead><tr className="text-left text-muted">
           <th className="pr-2">Stage</th><th className="pr-2">Driver</th><th className="pr-2">Value</th>
@@ -209,7 +216,7 @@ function Drivers({ id, table, metric }: { id: string; table: BessGroupTable; met
             : s.drivers.map((d, i) => (
               <tr key={`${s.stage}-${d.name}`} className="align-top border-t border-border" data-testid={`${id}-stage-${s.stage}-${d.name}`}>
                 <td className="py-1 pr-2">{i === 0 ? STAGE_WORDS[s.stage] : ''}</td>
-                <td className="py-1 pr-2">{driverLabel(d)}{d.name === s.binding && <> <Tag tone="accent">binds</Tag></>}</td>
+                <td className="py-1 pr-2">{driverLabel(d)}{d.name === s.binding && <> <Tag tone="neutral">binds</Tag></>}</td>
                 <td className="py-1 pr-2 font-mono whitespace-nowrap">{num(d.value, d.unit)}</td>
                 <td className="py-1 pr-2">{driverBasis(d)}</td>
                 <td className="py-1 font-mono text-muted">{driverSource(d)}</td>
@@ -222,9 +229,8 @@ function Drivers({ id, table, metric }: { id: string; table: BessGroupTable; met
           {STAGE_WORDS[s.stage]} not sized: {sentence(s.reason ?? 'no stage set a value')}</p>))}
       {a && (
         <p className="text-[11px] text-muted" data-testid={`${id}-target-basis`}>
-          {a.downtime_minutes_per_year.toFixed(1)} downtime minutes per year. Reliability source: {a.reliability_source}.
-          {a.target_basis && <> Target from the study basis: {a.target_basis.label} {a.target_basis.value} {a.target_basis.unit}.</>}
-          {' '}Cited, not redefined: {metric.label}.</p>)}
+          Downtime: {a.downtime_minutes_per_year.toFixed(1)} minutes per year.
+          {a.target_basis && <> Target from the study basis: {a.target_basis.label.toLowerCase()} {a.target_basis.value} {a.target_basis.unit}.</>}</p>)}
     </div>
   )
 }
