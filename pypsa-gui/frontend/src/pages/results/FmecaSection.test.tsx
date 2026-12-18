@@ -95,7 +95,7 @@ describe('Expert FMECA table', () => {
     vi.mocked(resultsApi.getFmeca).mockResolvedValue(payload([]) as never)
     renderIt('expert')
     expect((await screen.findByTestId('fmeca-download-reason')).textContent).toContain('No rows to download yet')
-    expect((screen.getByRole('button', { name: /Download \.xlsx/ }) as HTMLButtonElement).disabled).toBe(true)
+    expect((screen.getByRole('button', { name: /Download FMECA \(\.xlsx\)/ }) as HTMLButtonElement).disabled).toBe(true)
   })
 
   it('downloads the xlsx', async () => {
@@ -105,7 +105,7 @@ describe('Expert FMECA table', () => {
     Object.assign(URL, { createObjectURL: create, revokeObjectURL: vi.fn() })
     renderIt('expert')
     await screen.findByTestId('fmeca-table')
-    fireEvent.click(screen.getByRole('button', { name: /Download \.xlsx/ }))
+    fireEvent.click(screen.getByRole('button', { name: /Download FMECA \(\.xlsx\)/ }))
     await vi.waitFor(() => expect(create).toHaveBeenCalled())
   })
 })

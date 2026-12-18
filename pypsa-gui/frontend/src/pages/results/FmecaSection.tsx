@@ -3,20 +3,16 @@
 // in the xlsx's column order and words (backend `fmeca.COLUMNS`); Guided reads
 // the single points of failure as sentences. Read-only: nothing to complete.
 import { useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
-import toast from 'react-hot-toast'
-import { Download } from 'lucide-react'
+import type { UseQueryResult } from '@tanstack/react-query'
 import { isAxiosError } from 'axios'
-import { resultsApi } from '../../api/simulation'
 import { useUIStore } from '../../store/uiStore'
-import { nk } from '../../utils/queryKeys'
 import { money } from '../../utils/money'
 import ResultState from '../../components/ResultState'
 import { SkeletonLines } from '../../components/Skeleton'
 import { Term } from '../hubDesign/shared/Term'
 import { assetLabel, sentenceStart } from './investment/financeModel'
-import { downloadBlob } from './shared'
 import { CRITICALITY_PER_YEAR_LABEL } from './fmea'
+import { FmecaDownload, useFmeca } from '../../components/downloads/FmecaDownload'
 import { RamSummary } from './RamSummary'
 import RbdSection from './RbdSection'
 import MaintenanceSection from './MaintenanceSection'
@@ -198,26 +194,9 @@ function GuidedSentences({ rows }: { rows: FmecaRow[] }) {
 }
 
 export default function FmecaSection() {
-  const currentProject = useUIStore(s => s.currentProject)
   const guided = useUIStore(s => s.uiMode) === 'guided'
-  const [busy, setBusy] = useState(false)
-  const { data, error, isLoading } = useQuery<FmecaPayload>({
-    queryKey: nk(currentProject, 'results', 'fmeca'),
-    queryFn: () => resultsApi.getFmeca(),
-    retry: false,
-  })
+  const { data, error, isLoading } = useFmeca() as UseQueryResult<FmecaPayload>
   const groupRefusal = ccRefusal(error)
-
-  const download = async () => {
-    setBusy(true)
-    try {
-      downloadBlob('fmeca.xlsx', await resultsApi.getFmecaXlsx())
-    } catch {
-      toast.error('The FMECA workbook could not be downloaded. Try again in a moment.')
-    } finally {
-      setBusy(false)
-    }
-  }
 
   const rows = data?.rows ?? []
   let body
@@ -245,17 +224,7 @@ export default function FmecaSection() {
           {guided ? 'What can cut supply on its own' : 'FMECA'}
         </h3>
         {!guided && (
-          <div className="flex items-center gap-2">
-            {rows.length === 0 && !isLoading && (
-              <span className="text-[9.5px] text-muted" data-testid="fmeca-download-reason">
-                No rows to download yet
-              </span>
-            )}
-            <button type="button" onClick={download} disabled={rows.length === 0 || busy}
-              className="inline-flex items-center gap-1 px-2 py-1 border border-border-2 rounded text-[10px] font-semibold text-text hover:border-border-3 disabled:opacity-50">
-              <Download size={11} /> Download .xlsx
-            </button>
-          </div>
+          <FmecaDownload rowCount={rows.length} loading={isLoading} />
         )}
       </div>
       {!isLoading && !error && <RamSummary spofCount={rows.filter(r => r.spof).length} />}

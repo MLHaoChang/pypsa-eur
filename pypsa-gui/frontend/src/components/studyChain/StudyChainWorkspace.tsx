@@ -10,6 +10,7 @@ import StageOpeners, { StageNoResult } from './StageOpeners'
 import { useState } from 'react'
 import type { FlowItem } from '../../api/flow'
 import { StagePill, nextStage, showsAssumed, stageNote, otherOpenItems, stageOpenItems, useStageChain } from './stageChain'
+import StageDownloads from './StageDownloads'
 import { ItemRow } from '../../pages/hubDesign/SectionView'
 import { useProjectFlow } from '../../hooks/useProjectFlow'
 import { countOpen, countWords } from '../../utils/flowItems'
@@ -54,7 +55,7 @@ function StageReadiness({ testId, items, title }: { testId: string, items: FlowI
 }
 
 export default function StudyChainWorkspace() {
-  const { mode, controlInScope, data, assumed, holds } = useStageChain()
+  const { project, mode, controlInScope, data, assumed, assumptionRows, holds } = useStageChain()
   const { flow } = useProjectFlow()
   if (!data || !data.started || data.stages.length === 0) return null
   const next = nextStage(data.stages)
@@ -107,6 +108,7 @@ export default function StudyChainWorkspace() {
                     <StageOpeners row={row} next={next} mode={mode} controlInScope={controlInScope} holds={holds} />
                   </div>
                   <StageReadiness testId={`stage-${row.stage}-readiness`} items={stageOpenItems(row.stage, flow)} />
+                  <StageDownloads row={row} project={project} assumptionRows={assumptionRows} />
                   {row.stage === 'ram' && <div data-testid="stage-battery-slot" className="empty:hidden" />}
                 </li>
               )

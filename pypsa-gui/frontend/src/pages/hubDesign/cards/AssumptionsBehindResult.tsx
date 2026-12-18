@@ -15,7 +15,7 @@ import { useHubStudy, useHubTemplate } from '../useHubData'
 import { editFor } from './WhyThisNumber'
 import { dq } from '../../decision/decisionQueries'
 import { studyChainApi, type AssumptionRow, type AssumptionStatus, type DataRequestProblem, type DataRequestResult } from '../../../api/studyChain'
-import { downloadBlob } from '../../results/shared'
+import { DataRequestDownload } from '../../../components/downloads/DataRequestDownload'
 import { Btn } from '../../../components/PageKit'
 import { readOnlyMessage } from '../../../utils/mutationGuard'
 import type { FlowSectionId, FlowTarget } from '../../../api/flow'
@@ -261,11 +261,6 @@ export function DataRequestActions({ testId, openCount }: { testId: string, open
   const [error, setError] = useState<string | null>(null)
   const [all, setAll] = useState(false)
   if (!project) return null
-  const download = async () => {
-    setError(null)
-    try { downloadBlob('data-request.xlsx', await studyChainApi.downloadDataRequest(project)) }
-    catch { setError('The request list could not be made. Try again in a moment.') }
-  }
   const upload = async (file: File | undefined) => {
     if (!file) return
     setBusy(true); setError(null); setResult(null); setAll(false)
@@ -281,10 +276,8 @@ export function DataRequestActions({ testId, openCount }: { testId: string, open
   return (
     <div data-testid={testId} className="flex flex-col gap-1">
       <div className="flex flex-wrap items-center gap-2">
-        <Btn type="button" data-testid={`${testId}-download`} disabled={openCount === 0}
-          onClick={() => { void download() }}>
-          Download request list
-        </Btn>
+        <DataRequestDownload project={project} openCount={openCount} testId={`${testId}-download`}
+          onStart={() => setError(null)} onError={m => setError(m)} />
         <Btn type="button" data-testid={`${testId}-upload`} disabled={busy || readOnly}
           onClick={() => fileRef.current?.click()}>
           {busy ? 'Reading…' : 'Upload answers'}

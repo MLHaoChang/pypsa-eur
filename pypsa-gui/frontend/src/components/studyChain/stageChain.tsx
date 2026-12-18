@@ -213,5 +213,5 @@ export function useStageChain() {
     : stage === 'dynamics'
       ? (gfm.isPending || controlProposal.isPending ? null : !!gfm.data?.recommendation || proposalHeld)
     : (solve === undefined ? null : !!solve.condition)
-  return { project, mode, controlInScope, data, assumed, holds }
+  return { project, mode, controlInScope, data, assumed, assumptionRows: assumptions.data, holds }
 }
