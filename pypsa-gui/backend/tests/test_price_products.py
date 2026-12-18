@@ -791,3 +791,190 @@ def test_a_mixed_year_lands_as_one_pt15m_series_with_the_stated_hold(
     m = SS.resolve(db, org, ref, root=tmp_path)
     assert m.resolution == "PT15M"
     assert "PT1H prices held per PT15M interval before" in m.revision.locator
+
+
+# ── GK B (104) review #2: E1 cache, E2 in-year filter, route held, 422 pair ──
+
+
+def mixed_2025_doc():
+    boundary = utc(2025, 9, 30, 22)
+    n_hours = int((boundary - utc(2025, 1, 1)) / timedelta(hours=1))
+    n_quarters = int((utc(2026, 1, 1) - boundary) / timedelta(minutes=15))
+    return doc(
+        period(
+            utc(2025, 1, 1),
+            boundary,
+            "PT60M",
+            [(p, 50 + p % 7) for p in range(1, n_hours + 1)],
+        ),
+        period(
+            boundary,
+            utc(2026, 1, 1),
+            "PT15M",
+            [(p, 300 + p % 5) for p in range(1, n_quarters + 1)],
+        ),
+    )
+
+
+def test_e1_a_mixed_year_round_trips_through_the_cache(db, seeded_identity, tmp_path):
+    org = seeded_identity["org_id"]
+    app_secrets.set_secret(M.TOKEN_NAME, TOKEN)
+    rep = Replay(mixed_2025_doc())
+    ref1, _ = M.land_native(
+        db, org, "DE-LU", 2025, transport=rep.transport, now=NOW, root=tmp_path
+    )
+    fresh = M.parse_a44_native(mixed_2025_doc(), "DE-LU", 2025)
+    cached, fetched = M._read_native_cache("DE-LU", 2025)
+    assert fetched == "2026-11-21" and cached.held is True
+    assert (
+        cached.segments
+        == fresh.segments
+        == [
+            {
+                "from": "2025-01-01T00:00Z",
+                "to": "2025-09-30T22:00Z",
+                "resolution": "PT1H",
+            },
+            {
+                "from": "2025-09-30T22:00Z",
+                "to": "2026-01-01T00:00Z",
+                "resolution": "PT15M",
+            },
+        ]
+    )
+    pd.testing.assert_series_equal(cached.series, fresh.series, check_freq=False)
+    assert cached.revision == fresh.revision
+    ref2, _ = M.land_native(
+        db, org, "DE-LU", 2025, transport=Replay(b"x").transport, now=NOW, root=tmp_path
+    )
+    assert rep.calls == 1 and ref2 == ref1  # from the cache, same bound result
+
+
+@pytest.mark.parametrize(
+    "segments",
+    ["PT1H", ["PT1H"], [{"from": "a", "to": "b"}], {"from": "a"}],
+)
+def test_e1_a_corrupt_segments_entry_means_refetch(
+    db, seeded_identity, tmp_path, segments
+):
+    org = seeded_identity["org_id"]
+    app_secrets.set_secret(M.TOKEN_NAME, TOKEN)
+    M.land_native(
+        db,
+        org,
+        "DE-LU",
+        2025,
+        transport=Replay(mixed_2025_doc()).transport,
+        now=NOW,
+        root=tmp_path,
+    )
+    path = M._native_cache_file("DE-LU", 2025)
+    good = json.loads(path.read_text())
+    assert M._read_native_cache("DE-LU", 2025) is not None
+    path.write_text(json.dumps({**good, "segments": segments}))
+    assert M._read_native_cache("DE-LU", 2025) is None
+
+
+def test_e2_cet_local_mixed_year_clips_segments_to_the_year():
+    cet_start = utc(2024, 12, 31, 23)  # local 1 Jan 2025 00:00
+    boundary = utc(2025, 9, 30, 22)  # local 1 Oct 2025 00:00
+    n_h = int((boundary - cet_start) / timedelta(hours=1))
+    d = doc(
+        period(cet_start, boundary, "PT60M", [(p, p) for p in range(1, n_h + 1)]),
+        period(
+            boundary,
+            utc(2026, 1, 1, 1),
+            "PT15M",
+            [
+                (p, 1000 + p)
+                for p in range(
+                    1, int((utc(2026, 1, 1, 1) - boundary) / timedelta(minutes=15)) + 1
+                )
+            ],
+        ),
+    )
+    got = M.parse_a44_native(d, "DE-LU", 2025, require_complete=False)
+    assert got.segments == [  # crosses lo (clipped up) and crosses hi (clipped down)
+        {"from": "2025-01-01T00:00Z", "to": "2025-09-30T22:00Z", "resolution": "PT1H"},
+        {"from": "2025-09-30T22:00Z", "to": "2026-01-01T00:00Z", "resolution": "PT15M"},
+    ]
+    assert got.series.index[0].to_pydatetime() == utc(2025, 1, 1)
+    assert got.series.index[-1].to_pydatetime() == utc(2025, 12, 31, 23, 45)
+    assert len(got.series) == 8760 * 4
+    # the first kept hourly price is the SECOND source hour (the first is before the year)
+    assert list(got.series.values[:4]) == [2.0] * 4
+
+
+def test_e2_periods_wholly_outside_the_year_do_not_mix_it():
+    q = utc(2025, 1, 1)
+    quarter = period(
+        q, q + timedelta(hours=1), "PT15M", [(1, 1), (2, 2), (3, 3), (4, 4)]
+    )
+    before = period(utc(2024, 12, 31, 23), q, "PT60M", [(1, 9)])  # ends exactly at lo
+    got = M.parse_a44_native(
+        doc(before, quarter), "DE-LU", 2025, require_complete=False
+    )
+    assert got.segments is None and got.held is False and got.resolution == "PT15M"
+    assert list(got.series.values) == [1.0, 2.0, 3.0, 4.0]
+    # a hourly year followed by a finer period starting exactly at hi
+    hourly = period(utc(2025, 12, 31, 22), utc(2026, 1, 1), "PT60M", [(1, 5), (2, 6)])
+    after = period(
+        utc(2026, 1, 1), utc(2026, 1, 1, 1), "PT15M", [(1, 1), (2, 2), (3, 3), (4, 4)]
+    )
+    got = M.parse_a44_native(doc(hourly, after), "DE-LU", 2025, require_complete=False)
+    assert (
+        got.segments is None
+        and got.resolution == "PT1H"
+        and list(got.series.values) == [5.0, 6.0]
+    )
+
+
+def test_route_native_true_reports_held_for_a_mixed_year(
+    db, seeded_identity, tmp_path, monkeypatch
+):
+    import routers.market_prices as R
+    from tests.test_market_prices_routes import _project, _user
+
+    app_secrets.set_secret(M.TOKEN_NAME, TOKEN)
+    real = M.day_ahead_native
+    monkeypatch.setattr(
+        M,
+        "day_ahead_native",
+        lambda *a, **k: real(*a, transport=Replay(mixed_2025_doc()).transport, **k),
+    )
+    out = R.post_day_ahead(
+        body=R.DayAheadIn(zone="DE-LU", year=2025, native=True),
+        project=_project(tmp_path, seeded_identity["org_id"]),
+        db=db,
+        user=_user(db, seeded_identity),
+    )
+    assert (out.resolution, out.held) == ("PT15M", True)
+
+
+@pytest.mark.parametrize("native", ["yes", 1, "true"])
+def test_http_native_must_be_a_json_boolean(client, api_project, native):
+    name = api_project("lg11")
+    r = client.post(
+        f"/api/projects/{name}/market-prices/day-ahead",
+        json={"zone": "DE-LU", "year": 2024, "native": native},
+    )
+    assert r.status_code == 422
+
+
+def test_adjacent_periods_of_one_resolution_form_one_segment():
+    s = utc(2025, 1, 1)
+    h1 = period(s, s + timedelta(hours=2), "PT60M", [(1, 1), (2, 2)])
+    h2 = period(
+        s + timedelta(hours=2), s + timedelta(hours=4), "PT60M", [(1, 3), (2, 4)]
+    )
+    q = period(
+        s + timedelta(hours=4),
+        s + timedelta(hours=5),
+        "PT15M",
+        [(1, 5), (2, 6), (3, 7), (4, 8)],
+    )
+    got = M.parse_a44_native(doc(h1, h2, q), "DE-LU", 2025, require_complete=False)
+    assert got.segments == [
+        {"from": "2025-01-01T00:00Z", "to": "2025-01-01T04:00Z", "resolution": "PT1H"},
+        {"from": "2025-01-01T04:00Z", "to": "2025-01-01T05:00Z", "resolution": "PT15M"},
+    ]
