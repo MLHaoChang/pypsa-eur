@@ -31,6 +31,7 @@ from __future__ import annotations
 
 import copy
 import json
+import logging
 import math
 import pathlib
 from typing import Any
@@ -43,6 +44,8 @@ from services import fuel_curve
 from services.adequacy.site_peak import BACKUP_STRING_PREFIX as STRING_PREFIX
 from services.adequacy.site_peak import BACKUP_SPARE_PREFIX as SPARE_PREFIX
 from datetime import UTC
+
+_log = logging.getLogger(__name__)
 
 #: The source of a value the project's backup spec sets.
 SET_SOURCE = "the project's backup spec"
@@ -1497,20 +1500,57 @@ def project_spec(project_dir, tpl) -> tuple[str, Any, Any]:
             "dc_load",
         )
     plan = meta.get("planning")
-    try:
-        planning = (
-            tpl.Planning(tuple(int(y) for y in plan["periods"]), int(plan["end_year"]))
-            if isinstance(plan, dict) and plan.get("periods")
-            else None
-        )
-    except (KeyError, TypeError, ValueError) as exc:
-        # DC chain 19 (GK A (58) B1): a malformed planning block is the spec's
-        # own refusal, never a bare KeyError or ValueError.
-        raise DcBackupError(
-            f"backup: the project's planning block cannot be read ({type(exc).__name__}: {exc})",
-            "planning",
-        ) from None
+    # GK A (59) Q1, per GK A (48) G4-2: only an absent planning entry reads as no
+    # planning; one that is present but unreadable is refused (`_planning`).
+    planning = None if plan is None else _planning(tpl, plan)
     return tid, DataCentreLoadSpec.model_validate(raw), planning
+
+
+def _planning(tpl, plan):
+    """The project's ``Planning``; a malformed block is the spec's own refusal
+    (DC chain 19, GK A (58) B1), naming the field, never a Python class name
+    (GK A (59)). A year is an int or an integral float (2030.0), never a bool
+    (GK A (48)), a fraction or a string (P1); periods increase and the end year
+    is not before the last period (P2). The log carries the field, the kind and
+    the offending value only (P3)."""
+
+    def refuse(words: str, field: str, value) -> DcBackupError:
+        _log.info("planning.%s refused: %s %.80r", field, type(value).__name__, value)
+        return DcBackupError(
+            f"Planning: {words}.",
+            "planning",
+        )
+
+    def whole(field: str, value, words: str) -> int:
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            raise refuse(words, field, value)
+        # A fraction, nan or inf is not a year (`is_integer` is False for each).
+        if isinstance(value, float) and not value.is_integer():
+            raise refuse(words, field, value)
+        return int(value)
+
+    if not isinstance(plan, dict):
+        raise refuse("the project's planning is not a table", "planning", plan)
+    if not plan.get("periods"):
+        raise refuse(
+            "the project's planning has no periods", "periods", plan.get("periods")
+        )
+    if "end_year" not in plan:
+        raise refuse("the project's planning has no end year", "end_year", None)
+    periods = plan["periods"]
+    if not isinstance(periods, (list, tuple)):
+        raise refuse("the periods must be a list of whole years", "periods", periods)
+    years = tuple(
+        whole("periods", y, "the periods must be whole years") for y in periods
+    )
+    end_year = whole("end_year", plan["end_year"], "the end year must be a whole year")
+    if any(b <= a for a, b in zip(years, years[1:])):
+        raise refuse("the periods must be increasing years", "periods", periods)
+    if end_year < years[-1]:
+        raise refuse(
+            "the end year must not be before the last period", "end_year", end_year
+        )
+    return tpl.Planning(years, end_year)
 
 
 def project_bess_sizing(
