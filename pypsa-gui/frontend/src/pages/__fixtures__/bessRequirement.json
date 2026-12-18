@@ -1,0 +1,953 @@
+{
+ "no_reliability": {
+  "groups": {
+   "generation_side": {
+    "availability": null,
+    "note": "no generation-side battery in the network, so nothing is held against this requirement",
+    "quantities": {
+     "energy_mwh": {
+      "binding_stage": null,
+      "held": null,
+      "label": "Usable energy",
+      "reason": "no energy driver for this group",
+      "short": null,
+      "shortfall": null,
+      "status": "not_sized",
+      "unit": "MWh",
+      "value": null
+     },
+     "inverter_mva": {
+      "binding_stage": null,
+      "held": null,
+      "label": "Inverter rating",
+      "reason": "power is not sized",
+      "short": null,
+      "shortfall": null,
+      "status": "not_sized",
+      "unit": "MVA",
+      "value": null
+     },
+     "power_mw": {
+      "binding_stage": null,
+      "held": null,
+      "label": "Power",
+      "reason": "no power driver for this group",
+      "short": null,
+      "shortfall": null,
+      "status": "not_sized",
+      "unit": "MW",
+      "value": null
+     },
+     "strings": {
+      "binding_stage": null,
+      "held": null,
+      "label": "Backup strings",
+      "reason": "no backup strings in this group",
+      "short": null,
+      "shortfall": null,
+      "status": "not_sized",
+      "unit": "strings",
+      "value": null
+     }
+    },
+    "stages": [
+     {
+      "binding": null,
+      "drivers": [],
+      "name": "power",
+      "quantity": "power_mw",
+      "reason": "no power driver for this group",
+      "stage": 1,
+      "status": "not_sized",
+      "value": null
+     },
+     {
+      "binding": null,
+      "drivers": [],
+      "name": "energy",
+      "quantity": "energy_mwh",
+      "reason": "no energy driver for this group",
+      "stage": 2,
+      "status": "not_sized",
+      "value": null
+     },
+     {
+      "binding": null,
+      "drivers": [],
+      "name": "inverter",
+      "quantity": "inverter_mva",
+      "reason": "power is not sized",
+      "stage": 3,
+      "status": "not_sized",
+      "value": null
+     },
+     {
+      "binding": null,
+      "drivers": [],
+      "name": "availability",
+      "quantity": "strings",
+      "reason": "no backup strings in this group",
+      "stage": 4,
+      "status": "not_sized",
+      "value": null
+     }
+    ],
+    "units": []
+   },
+   "load_side": {
+    "availability": null,
+    "note": null,
+    "quantities": {
+     "energy_mwh": {
+      "binding_stage": 2,
+      "held": 8.0,
+      "label": "Usable energy",
+      "reason": null,
+      "short": false,
+      "shortfall": 0.0,
+      "status": "sized",
+      "unit": "MWh",
+      "value": 8.0
+     },
+     "inverter_mva": {
+      "binding_stage": 3,
+      "held": 20.0,
+      "label": "Inverter rating",
+      "reason": null,
+      "short": true,
+      "shortfall": 1.8174242292714275,
+      "status": "sized",
+      "unit": "MVA",
+      "value": 21.817424229271428
+     },
+     "power_mw": {
+      "binding_stage": 1,
+      "held": 18.0,
+      "label": "Power",
+      "reason": null,
+      "short": true,
+      "shortfall": 2.0,
+      "status": "sized",
+      "unit": "MW",
+      "value": 20.0
+     },
+     "strings": {
+      "binding_stage": null,
+      "held": 4,
+      "label": "Backup strings",
+      "reason": "no per-string reliability input",
+      "short": null,
+      "shortfall": null,
+      "status": "not_sized",
+      "unit": "strings",
+      "value": null
+     }
+    },
+    "stages": [
+     {
+      "binding": "backup_power",
+      "drivers": [
+       {
+        "basis": null,
+        "label": "Smoothing power floor",
+        "name": "smoothing_power",
+        "source": "envelope floor (AS-03), raised by a current smoothing run (DC chain 07)",
+        "unit": "MW",
+        "value": 5.0
+       },
+       {
+        "basis": null,
+        "label": "Backup strings (4 x 5 MW)",
+        "name": "backup_power",
+        "source": "dc_backup.size_bess",
+        "unit": "MW",
+        "value": 20.0
+       }
+      ],
+      "name": "power",
+      "quantity": "power_mw",
+      "reason": null,
+      "stage": 1,
+      "status": "sized",
+      "value": 20.0
+     },
+     {
+      "binding": "backup_energy",
+      "drivers": [
+       {
+        "basis": "usable",
+        "label": "Smoothing energy floor",
+        "name": "smoothing_energy",
+        "source": "envelope floor (AS-03), raised by a current smoothing run (DC chain 07)",
+        "unit": "MWh",
+        "value": 1.0
+       },
+       {
+        "basis": "usable",
+        "label": "Backup autonomy and ride-through",
+        "name": "backup_energy",
+        "source": "dc_backup.size_bess",
+        "unit": "MWh",
+        "value": 8.0
+       },
+       {
+        "basis": "usable: each unit's solved power x min_hours x (e_max_pu - e_min_pu)",
+        "label": "Technology minimum duration of the group's units",
+        "name": "duration",
+        "source": "split_storage",
+        "unit": "MWh",
+        "value": 3.6
+       }
+      ],
+      "name": "energy",
+      "quantity": "energy_mwh",
+      "reason": null,
+      "stage": 2,
+      "status": "sized",
+      "value": 8.0
+     },
+     {
+      "binding": "reactive_need",
+      "drivers": [
+       {
+        "basis": null,
+        "label": "Active power (stage 1)",
+        "name": "active_power",
+        "source": "stage 1",
+        "unit": "MVA",
+        "value": 20.0
+       },
+       {
+        "basis": null,
+        "label": "Reactive need at the POC (8.72 Mvar)",
+        "name": "reactive_need",
+        "source": "sizing-loop LP (pcs_statcom S_x)",
+        "unit": "MVA",
+        "value": 21.817424229271428
+       }
+      ],
+      "name": "inverter",
+      "quantity": "inverter_mva",
+      "reason": null,
+      "stage": 3,
+      "status": "sized",
+      "value": 21.817424229271428
+     },
+     {
+      "binding": null,
+      "drivers": [
+       {
+        "basis": null,
+        "label": "Redundancy tier (N+1)",
+        "name": "redundancy",
+        "source": "dc_backup.size_bess",
+        "unit": "strings",
+        "value": 4.0
+       }
+      ],
+      "name": "availability",
+      "quantity": "strings",
+      "reason": "no per-string reliability input",
+      "stage": 4,
+      "status": "not_sized",
+      "value": null
+     }
+    ],
+    "units": [
+     "ls"
+    ]
+   }
+  },
+  "notes": [],
+  "schema": 1,
+  "site_metric": {
+   "basis": "operational",
+   "definition": "Fraction of the year the critical load is supplied, from the reliability-block diagram's operational availability (repair, logistic delay, spares wait and planned maintenance).",
+   "derived": [
+    "downtime_minutes_per_year",
+    "lole_hours_per_year",
+    "eue_mwh_per_year"
+   ],
+   "key": "critical_load_availability",
+   "label": "Critical-load availability",
+   "pass_rule": "availability >= target",
+   "unit": "%"
+  }
+ },
+ "placeholder": {
+  "groups": {
+   "generation_side": {
+    "availability": null,
+    "note": null,
+    "quantities": {
+     "energy_mwh": {
+      "binding_stage": 2,
+      "held": 96.0,
+      "label": "Usable energy",
+      "reason": null,
+      "short": false,
+      "shortfall": 0.0,
+      "status": "sized",
+      "unit": "MWh",
+      "value": 96.0
+     },
+     "inverter_mva": {
+      "binding_stage": 3,
+      "held": 30.0,
+      "label": "Inverter rating",
+      "reason": null,
+      "short": false,
+      "shortfall": 0.0,
+      "status": "sized",
+      "unit": "MVA",
+      "value": 30.0
+     },
+     "power_mw": {
+      "binding_stage": 1,
+      "held": 30.0,
+      "label": "Power",
+      "reason": null,
+      "short": false,
+      "shortfall": 0.0,
+      "status": "sized",
+      "unit": "MW",
+      "value": 30.0
+     },
+     "strings": {
+      "binding_stage": null,
+      "held": null,
+      "label": "Backup strings",
+      "reason": "no backup strings in this group",
+      "short": null,
+      "shortfall": null,
+      "status": "not_sized",
+      "unit": "strings",
+      "value": null
+     }
+    },
+    "stages": [
+     {
+      "binding": "solved_power",
+      "drivers": [
+       {
+        "basis": null,
+        "label": "Shifting and reserve power the LP chose",
+        "name": "solved_power",
+        "source": "sizing-loop LP (split storage)",
+        "unit": "MW",
+        "value": 30.0
+       }
+      ],
+      "name": "power",
+      "quantity": "power_mw",
+      "reason": null,
+      "stage": 1,
+      "status": "sized",
+      "value": 30.0
+     },
+     {
+      "binding": "solved_energy",
+      "drivers": [
+       {
+        "basis": "usable: nameplate e_nom x (e_max_pu - e_min_pu)",
+        "label": "Shifting and reserve energy the LP chose",
+        "name": "solved_energy",
+        "source": "sizing-loop LP (split storage)",
+        "unit": "MWh",
+        "value": 96.0
+       },
+       {
+        "basis": "usable: each unit's solved power x min_hours x (e_max_pu - e_min_pu)",
+        "label": "Technology minimum duration of the group's units",
+        "name": "duration",
+        "source": "split_storage",
+        "unit": "MWh",
+        "value": 48.0
+       }
+      ],
+      "name": "energy",
+      "quantity": "energy_mwh",
+      "reason": null,
+      "stage": 2,
+      "status": "sized",
+      "value": 96.0
+     },
+     {
+      "binding": "active_power",
+      "drivers": [
+       {
+        "basis": null,
+        "label": "Active power (stage 1)",
+        "name": "active_power",
+        "source": "stage 1",
+        "unit": "MVA",
+        "value": 30.0
+       }
+      ],
+      "name": "inverter",
+      "quantity": "inverter_mva",
+      "reason": null,
+      "stage": 3,
+      "status": "sized",
+      "value": 30.0
+     },
+     {
+      "binding": null,
+      "drivers": [],
+      "name": "availability",
+      "quantity": "strings",
+      "reason": "no backup strings in this group",
+      "stage": 4,
+      "status": "not_sized",
+      "value": null
+     }
+    ],
+    "units": [
+     "gs"
+    ]
+   },
+   "load_side": {
+    "availability": {
+     "availability": 0.9999223807999998,
+     "downtime_minutes_per_year": 40.796651520082165,
+     "indicative": true,
+     "k": 3,
+     "key": "bess_string_availability",
+     "label": "BESS string availability (subsystem)",
+     "meets_target": true,
+     "note": "subsystem value: meeting the site target at the battery strings is a necessary floor, not an allocation of the site's critical-load availability",
+     "reliability_source": "placeholder",
+     "strings": 5,
+     "target": 0.9999,
+     "target_pct": 99.99,
+     "value_pct": 99.99223807999998,
+     "verdict_note": "indicative only: the per-string reliability is a placeholder"
+    },
+    "note": null,
+    "quantities": {
+     "energy_mwh": {
+      "binding_stage": 4,
+      "held": 8.0,
+      "label": "Usable energy",
+      "reason": null,
+      "short": true,
+      "shortfall": 2.0,
+      "status": "sized",
+      "unit": "MWh",
+      "value": 10.0
+     },
+     "inverter_mva": {
+      "binding_stage": 4,
+      "held": 20.0,
+      "label": "Inverter rating",
+      "reason": null,
+      "short": true,
+      "shortfall": 6.476404589747453,
+      "status": "sized",
+      "unit": "MVA",
+      "value": 26.476404589747453
+     },
+     "power_mw": {
+      "binding_stage": 4,
+      "held": 18.0,
+      "label": "Power",
+      "reason": null,
+      "short": true,
+      "shortfall": 7.0,
+      "status": "sized",
+      "unit": "MW",
+      "value": 25.0
+     },
+     "strings": {
+      "binding_stage": 4,
+      "held": 4,
+      "label": "Backup strings",
+      "reason": null,
+      "short": true,
+      "shortfall": 1,
+      "status": "sized",
+      "unit": "strings",
+      "value": 5
+     }
+    },
+    "stages": [
+     {
+      "binding": "backup_power",
+      "drivers": [
+       {
+        "basis": null,
+        "label": "Smoothing power floor",
+        "name": "smoothing_power",
+        "source": "envelope floor (AS-03), raised by a current smoothing run (DC chain 07)",
+        "unit": "MW",
+        "value": 12.0
+       },
+       {
+        "basis": null,
+        "label": "Backup strings (4 x 5 MW)",
+        "name": "backup_power",
+        "source": "dc_backup.size_bess",
+        "unit": "MW",
+        "value": 20.0
+       }
+      ],
+      "name": "power",
+      "quantity": "power_mw",
+      "reason": null,
+      "stage": 1,
+      "status": "sized",
+      "value": 20.0
+     },
+     {
+      "binding": "backup_energy",
+      "drivers": [
+       {
+        "basis": "usable",
+        "label": "Smoothing energy floor",
+        "name": "smoothing_energy",
+        "source": "envelope floor (AS-03), raised by a current smoothing run (DC chain 07)",
+        "unit": "MWh",
+        "value": 3.0
+       },
+       {
+        "basis": "usable",
+        "label": "Backup autonomy and ride-through",
+        "name": "backup_energy",
+        "source": "dc_backup.size_bess",
+        "unit": "MWh",
+        "value": 8.0
+       },
+       {
+        "basis": "usable: each unit's solved power x min_hours x (e_max_pu - e_min_pu)",
+        "label": "Technology minimum duration of the group's units",
+        "name": "duration",
+        "source": "split_storage",
+        "unit": "MWh",
+        "value": 3.6
+       }
+      ],
+      "name": "energy",
+      "quantity": "energy_mwh",
+      "reason": null,
+      "stage": 2,
+      "status": "sized",
+      "value": 8.0
+     },
+     {
+      "binding": "reactive_need",
+      "drivers": [
+       {
+        "basis": null,
+        "label": "Active power (stage 1)",
+        "name": "active_power",
+        "source": "stage 1",
+        "unit": "MVA",
+        "value": 20.0
+       },
+       {
+        "basis": null,
+        "label": "Reactive need at the POC (8.72 Mvar)",
+        "name": "reactive_need",
+        "source": "sizing-loop LP (pcs_statcom S_x)",
+        "unit": "MVA",
+        "value": 21.817424229271428
+       }
+      ],
+      "name": "inverter",
+      "quantity": "inverter_mva",
+      "reason": null,
+      "stage": 3,
+      "status": "sized",
+      "value": 21.817424229271428
+     },
+     {
+      "binding": "availability_target",
+      "drivers": [
+       {
+        "basis": null,
+        "label": "Redundancy tier (N+1)",
+        "name": "redundancy",
+        "source": "dc_backup.size_bess",
+        "unit": "strings",
+        "value": 4.0
+       },
+       {
+        "basis": null,
+        "label": "Availability target (issue 17)",
+        "name": "availability_target",
+        "source": "rbd k-of-n, reliability placeholder",
+        "unit": "strings",
+        "value": 5.0
+       }
+      ],
+      "name": "availability",
+      "quantity": "strings",
+      "reason": null,
+      "stage": 4,
+      "status": "sized",
+      "value": 5
+     }
+    ],
+    "units": [
+     "ls"
+    ]
+   }
+  },
+  "notes": [],
+  "schema": 1,
+  "site_metric": {
+   "basis": "operational",
+   "definition": "Fraction of the year the critical load is supplied, from the reliability-block diagram's operational availability (repair, logistic delay, spares wait and planned maintenance).",
+   "derived": [
+    "downtime_minutes_per_year",
+    "lole_hours_per_year",
+    "eue_mwh_per_year"
+   ],
+   "key": "critical_load_availability",
+   "label": "Critical-load availability",
+   "pass_rule": "availability >= target",
+   "unit": "%"
+  }
+ },
+ "sized": {
+  "groups": {
+   "generation_side": {
+    "availability": null,
+    "note": null,
+    "quantities": {
+     "energy_mwh": {
+      "binding_stage": 2,
+      "held": 96.0,
+      "label": "Usable energy",
+      "reason": null,
+      "short": false,
+      "shortfall": 0.0,
+      "status": "sized",
+      "unit": "MWh",
+      "value": 96.0
+     },
+     "inverter_mva": {
+      "binding_stage": 3,
+      "held": 30.0,
+      "label": "Inverter rating",
+      "reason": null,
+      "short": false,
+      "shortfall": 0.0,
+      "status": "sized",
+      "unit": "MVA",
+      "value": 30.0
+     },
+     "power_mw": {
+      "binding_stage": 1,
+      "held": 30.0,
+      "label": "Power",
+      "reason": null,
+      "short": false,
+      "shortfall": 0.0,
+      "status": "sized",
+      "unit": "MW",
+      "value": 30.0
+     },
+     "strings": {
+      "binding_stage": null,
+      "held": null,
+      "label": "Backup strings",
+      "reason": "no backup strings in this group",
+      "short": null,
+      "shortfall": null,
+      "status": "not_sized",
+      "unit": "strings",
+      "value": null
+     }
+    },
+    "stages": [
+     {
+      "binding": "solved_power",
+      "drivers": [
+       {
+        "basis": null,
+        "label": "Shifting and reserve power the LP chose",
+        "name": "solved_power",
+        "source": "sizing-loop LP (split storage)",
+        "unit": "MW",
+        "value": 30.0
+       }
+      ],
+      "name": "power",
+      "quantity": "power_mw",
+      "reason": null,
+      "stage": 1,
+      "status": "sized",
+      "value": 30.0
+     },
+     {
+      "binding": "solved_energy",
+      "drivers": [
+       {
+        "basis": "usable: nameplate e_nom x (e_max_pu - e_min_pu)",
+        "label": "Shifting and reserve energy the LP chose",
+        "name": "solved_energy",
+        "source": "sizing-loop LP (split storage)",
+        "unit": "MWh",
+        "value": 96.0
+       },
+       {
+        "basis": "usable: each unit's solved power x min_hours x (e_max_pu - e_min_pu)",
+        "label": "Technology minimum duration of the group's units",
+        "name": "duration",
+        "source": "split_storage",
+        "unit": "MWh",
+        "value": 48.0
+       }
+      ],
+      "name": "energy",
+      "quantity": "energy_mwh",
+      "reason": null,
+      "stage": 2,
+      "status": "sized",
+      "value": 96.0
+     },
+     {
+      "binding": "active_power",
+      "drivers": [
+       {
+        "basis": null,
+        "label": "Active power (stage 1)",
+        "name": "active_power",
+        "source": "stage 1",
+        "unit": "MVA",
+        "value": 30.0
+       }
+      ],
+      "name": "inverter",
+      "quantity": "inverter_mva",
+      "reason": null,
+      "stage": 3,
+      "status": "sized",
+      "value": 30.0
+     },
+     {
+      "binding": null,
+      "drivers": [],
+      "name": "availability",
+      "quantity": "strings",
+      "reason": "no backup strings in this group",
+      "stage": 4,
+      "status": "not_sized",
+      "value": null
+     }
+    ],
+    "units": [
+     "gs"
+    ]
+   },
+   "load_side": {
+    "availability": {
+     "availability": 0.9999223807999998,
+     "downtime_minutes_per_year": 40.796651520082165,
+     "indicative": false,
+     "k": 3,
+     "key": "bess_string_availability",
+     "label": "BESS string availability (subsystem)",
+     "meets_target": true,
+     "note": "subsystem value: meeting the site target at the battery strings is a necessary floor, not an allocation of the site's critical-load availability",
+     "reliability_source": "assumed",
+     "strings": 5,
+     "target": 0.9999,
+     "target_basis": {
+      "criterion": "availability",
+      "label": "Loss of load expectation",
+      "unit": "h/yr",
+      "value": 0.876
+     },
+     "target_pct": 99.99,
+     "value_pct": 99.99223807999998,
+     "verdict_note": null
+    },
+    "note": null,
+    "quantities": {
+     "energy_mwh": {
+      "binding_stage": 2,
+      "held": 8.0,
+      "label": "Usable energy",
+      "reason": null,
+      "short": true,
+      "shortfall": 22.0,
+      "status": "sized",
+      "unit": "MWh",
+      "value": 30.0
+     },
+     "inverter_mva": {
+      "binding_stage": 3,
+      "held": 20.0,
+      "label": "Inverter rating",
+      "reason": null,
+      "short": true,
+      "shortfall": 20.93897898091744,
+      "status": "sized",
+      "unit": "MVA",
+      "value": 40.93897898091744
+     },
+     "power_mw": {
+      "binding_stage": 1,
+      "held": 18.0,
+      "label": "Power",
+      "reason": null,
+      "short": true,
+      "shortfall": 22.0,
+      "status": "sized",
+      "unit": "MW",
+      "value": 40.0
+     },
+     "strings": {
+      "binding_stage": 4,
+      "held": 4,
+      "label": "Backup strings",
+      "reason": null,
+      "short": true,
+      "shortfall": 1,
+      "status": "sized",
+      "unit": "strings",
+      "value": 5
+     }
+    },
+    "stages": [
+     {
+      "binding": "smoothing_power",
+      "drivers": [
+       {
+        "basis": null,
+        "label": "Smoothing power floor",
+        "name": "smoothing_power",
+        "source": "envelope floor (AS-03), raised by a current smoothing run (DC chain 07)",
+        "unit": "MW",
+        "value": 40.0
+       },
+       {
+        "basis": null,
+        "label": "Backup strings (4 x 5 MW)",
+        "name": "backup_power",
+        "source": "dc_backup.size_bess",
+        "unit": "MW",
+        "value": 20.0
+       }
+      ],
+      "name": "power",
+      "quantity": "power_mw",
+      "reason": null,
+      "stage": 1,
+      "status": "sized",
+      "value": 40.0
+     },
+     {
+      "binding": "smoothing_energy",
+      "drivers": [
+       {
+        "basis": "usable",
+        "label": "Smoothing energy floor",
+        "name": "smoothing_energy",
+        "source": "envelope floor (AS-03), raised by a current smoothing run (DC chain 07)",
+        "unit": "MWh",
+        "value": 30.0
+       },
+       {
+        "basis": "usable",
+        "label": "Backup autonomy and ride-through",
+        "name": "backup_energy",
+        "source": "dc_backup.size_bess",
+        "unit": "MWh",
+        "value": 8.0
+       },
+       {
+        "basis": "usable: each unit's solved power x min_hours x (e_max_pu - e_min_pu)",
+        "label": "Technology minimum duration of the group's units",
+        "name": "duration",
+        "source": "split_storage",
+        "unit": "MWh",
+        "value": 3.6
+       }
+      ],
+      "name": "energy",
+      "quantity": "energy_mwh",
+      "reason": null,
+      "stage": 2,
+      "status": "sized",
+      "value": 30.0
+     },
+     {
+      "binding": "reactive_need",
+      "drivers": [
+       {
+        "basis": null,
+        "label": "Active power (stage 1)",
+        "name": "active_power",
+        "source": "stage 1",
+        "unit": "MVA",
+        "value": 40.0
+       },
+       {
+        "basis": null,
+        "label": "Reactive need at the POC (8.72 Mvar)",
+        "name": "reactive_need",
+        "source": "sizing-loop LP (pcs_statcom S_x)",
+        "unit": "MVA",
+        "value": 40.93897898091744
+       }
+      ],
+      "name": "inverter",
+      "quantity": "inverter_mva",
+      "reason": null,
+      "stage": 3,
+      "status": "sized",
+      "value": 40.93897898091744
+     },
+     {
+      "binding": "availability_target",
+      "drivers": [
+       {
+        "basis": null,
+        "label": "Redundancy tier (N+1)",
+        "name": "redundancy",
+        "source": "dc_backup.size_bess",
+        "unit": "strings",
+        "value": 4.0
+       },
+       {
+        "basis": null,
+        "label": "Availability target (issue 17)",
+        "name": "availability_target",
+        "source": "rbd k-of-n, reliability assumed",
+        "unit": "strings",
+        "value": 5.0
+       }
+      ],
+      "name": "availability",
+      "quantity": "strings",
+      "reason": null,
+      "stage": 4,
+      "status": "sized",
+      "value": 5
+     }
+    ],
+    "units": [
+     "ls"
+    ]
+   }
+  },
+  "notes": [],
+  "schema": 1,
+  "site_metric": {
+   "basis": "operational",
+   "definition": "Fraction of the year the critical load is supplied, from the reliability-block diagram's operational availability (repair, logistic delay, spares wait and planned maintenance).",
+   "derived": [
+    "downtime_minutes_per_year",
+    "lole_hours_per_year",
+    "eue_mwh_per_year"
+   ],
+   "key": "critical_load_availability",
+   "label": "Critical-load availability",
+   "pass_rule": "availability >= target",
+   "unit": "%"
+  }
+ }
+}

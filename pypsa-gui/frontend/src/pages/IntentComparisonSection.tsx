@@ -19,6 +19,8 @@ import {
 import { Btn, Field, PageSection, Tag } from '../components/PageKit'
 import { withReturnFrom, openIslandLimits } from '../layout/flowNavigation'
 import { useUIStore } from '../store/uiStore'
+import { BESS_SOURCES } from '../api/bessRequirement'
+import BatterySizeWhy from './BatterySizeWhy'
 import { INTENT_SECTION, PickCell, PickLine, pickRefusal, useChooseRow, useControlSettings } from './ControlSettingsSheet'
 
 type Tone = 'ok' | 'warn' | 'err' | 'neutral'
@@ -115,6 +117,10 @@ export default function IntentComparisonSection({ name, gridCode: savedCode }: {
   const [typed, setF] = useState<Partial<Record<Typed, string>>>({})
   const [pqTyped, setPq] = useState<Partial<Record<PqField, string>>>({})
   const [g, setG] = useState({ library: '' })
+  // DC chain 19: one backup string's reliability for stage 4 of the battery table; blank = not sent, and stage 4
+  // then reads "not sized" (GK A Q1 (a): no default constant).
+  const [rel, setRel] = useState({ q: '', mttr: '', source: '' })
+  const reliability = stringReliability(rel)
   const q = (root: string, queryFn: () => Promise<unknown>) => ({ queryKey: nk(name, root), queryFn, staleTime: 30_000, retry: false })
   // What a run takes for each input the request leaves out (one ladder with the run: intent_inputs.resolve).
   const held = useQuery({ queryKey: ['intentInputDefaults', name], queryFn: () => intentComparisonApi.defaults(name),
@@ -196,6 +202,7 @@ export default function IntentComparisonSection({ name, gridCode: savedCode }: {
             envelope: { phases: [{ swing_mw: swing, oscillation: { amplitude_mw: amp, period_s: period } }],
               max: { swing_mw: swing, oscillation_amplitude_mw: amp, oscillation_period_s: period } } }),
           pq: Object.fromEntries(Object.entries(pqTyped).map(([k, v]) => [k, num(v as string)])),
+          ...(reliability.value ? { string_reliability: reliability.value } : {}),
         },
       })
     },
@@ -218,7 +225,8 @@ export default function IntentComparisonSection({ name, gridCode: savedCode }: {
   const complete = [f.critical, f.ramp, f.sk, f.pst, f.swing, f.amp, f.period].every(v => Number(v) > 0) &&
     f.link.trim() !== '' && f.library.trim() !== '' &&
     PQ_FIELDS.every(([k, , d]) => Number(pqValue(k, d)) > 0 || (k === 'x_pu' && Number(pqValue(k, d)) === 0))
-  const blocked = chosen.length < 2 ? NEED_TWO : autonomyBad ? null : !complete ? 'Fill in every input below, all greater than zero.' : null
+  const blocked = chosen.length < 2 ? NEED_TWO : autonomyBad ? null : !complete ? 'Fill in every input below, all greater than zero.'
+    : reliability.problem
   const rows = job.data?.rows ?? []
 
   return (
@@ -317,6 +325,32 @@ export default function IntentComparisonSection({ name, gridCode: savedCode }: {
         </div>
         {held.isError && <p className="text-[11px] text-danger" data-testid="intent-held-error">The project's values could not be read: {errorText(held.error)}</p>}
       </div>
+      <div className="space-y-1.5" role="group" aria-label="Battery string reliability" data-testid="intent-string-rel">
+        <p className="text-[12px] font-medium">Battery string reliability</p>
+        <p className="text-[11px] text-muted">
+          One backup string's forced unavailability and repair time, for the availability stage of the battery size.
+          Optional: left blank, that stage reads not sized. No value is assumed.
+        </p>
+        <div className="grid grid-cols-2 gap-2 md:grid-cols-3">
+          <Field label="Per-string unavailability q">
+            <input className={INPUT} inputMode="decimal" value={rel.q} disabled={running}
+              onChange={e => { const v = e.target.value; setRel(r => ({ ...r, q: v })) }} data-testid="intent-rel-q" />
+          </Field>
+          <Field label="Repair time, MTTR (h)">
+            <input className={INPUT} inputMode="decimal" value={rel.mttr} disabled={running}
+              onChange={e => { const v = e.target.value; setRel(r => ({ ...r, mttr: v })) }} data-testid="intent-rel-mttr" />
+          </Field>
+          <Field label="Source">
+            <select className={INPUT} value={rel.source} disabled={running}
+              onChange={e => { const v = e.target.value; setRel(r => ({ ...r, source: v })) }} data-testid="intent-rel-source">
+              <option value="">—</option>
+              {BESS_SOURCES.map(s => <option key={s} value={s}>{s}</option>)}
+            </select>
+          </Field>
+        </div>
+        {rel.source === 'placeholder' && (
+          <p className="text-[11px] text-warn" data-testid="intent-rel-placeholder">A placeholder makes the availability result indicative only.</p>)}
+      </div>
       {(start.isError || job.isError) && !(start.isError && start.error && (start.error as { response?: { status?: number } }).response?.status === 409) && (
         <RefusalLine text={errorText(start.error ?? job.error)} />
       )}
@@ -326,6 +360,7 @@ export default function IntentComparisonSection({ name, gridCode: savedCode }: {
       {job.data && <Progress progress={job.data.progress} />}
       {job.data?.inputs && <InputsUsed inputs={job.data.inputs} />}
       {rows.length > 0 && <ResultTable rows={rows} name={name} jobId={job.data?.status === 'done' ? job.data.job_id : undefined} />}
+      {job.data && <BatterySizeWhy name={name} job={job.data} />}
     </PageSection>
   )
 }
@@ -443,4 +478,20 @@ export function RefusalLine({ text }: { text: string }) {
       {!field && ISLAND_REFUSAL.test(text) && <>{' '}<button type="button" className="underline" data-testid="intent-error-island" onClick={openIslandLimits}>Island limits ›</button></>}
     </p>
   )
+}
+
+/** The comparison request's `string_reliability` (`bess_four_stage.StringReliability`): all three fields or none.
+ *  `problem` names what keeps the run button off. */
+export function stringReliability(r: { q: string; mttr: string; source: string }): {
+  value: { q: number; mttr_hours: number; source: string } | null; problem: string | null
+} {
+  const filled = [r.q.trim(), r.mttr.trim(), r.source].filter(v => v !== '').length
+  if (filled === 0) return { value: null, problem: null }
+  if (r.q.trim() === '') return { value: null, problem: 'Battery string reliability: enter the per-string unavailability q, or clear all three fields.' }
+  if (r.mttr.trim() === '') return { value: null, problem: 'Battery string reliability: enter the repair time (MTTR), or clear all three fields.' }
+  if (r.source === '') return { value: null, problem: 'Battery string reliability: choose where the values come from, or clear all three fields.' }
+  const q = Number(r.q), mttr = Number(r.mttr)
+  if (!Number.isFinite(q) || q < 0 || q >= 1) return { value: null, problem: 'Battery string reliability: q is a fraction from 0 up to, not including, 1.' }
+  if (!Number.isFinite(mttr) || mttr <= 0) return { value: null, problem: 'Battery string reliability: the repair time is hours above zero.' }
+  return { value: { q, mttr_hours: mttr, source: r.source }, problem: null }
 }

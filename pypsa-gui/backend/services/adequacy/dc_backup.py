@@ -31,6 +31,7 @@ from __future__ import annotations
 
 import copy
 import json
+import logging
 import math
 import pathlib
 from typing import Any
@@ -43,6 +44,8 @@ from services import fuel_curve
 from services.adequacy.site_peak import BACKUP_STRING_PREFIX as STRING_PREFIX
 from services.adequacy.site_peak import BACKUP_SPARE_PREFIX as SPARE_PREFIX
 from datetime import UTC
+
+_log = logging.getLogger(__name__)
 
 #: The source of a value the project's backup spec sets.
 SET_SOURCE = "the project's backup spec"
@@ -1497,20 +1500,44 @@ def project_spec(project_dir, tpl) -> tuple[str, Any, Any]:
             "dc_load",
         )
     plan = meta.get("planning")
-    try:
-        planning = (
-            tpl.Planning(tuple(int(y) for y in plan["periods"]), int(plan["end_year"]))
-            if isinstance(plan, dict) and plan.get("periods")
-            else None
-        )
-    except (KeyError, TypeError, ValueError) as exc:
-        # DC chain 19 (GK A (58) B1): a malformed planning block is the spec's
-        # own refusal, never a bare KeyError or ValueError.
-        raise DcBackupError(
-            f"backup: the project's planning block cannot be read ({type(exc).__name__}: {exc})",
-            "planning",
-        ) from None
+    planning = (
+        _planning(tpl, plan) if isinstance(plan, dict) and plan.get("periods") else None
+    )
     return tid, DataCentreLoadSpec.model_validate(raw), planning
+
+
+def _planning(tpl, plan: dict):
+    """The project's ``Planning``; a malformed block is the spec's own refusal
+    (DC chain 19, GK A (58) B1), naming the field, never a Python class name
+    (GK A (59)). The class name goes to the log only."""
+
+    def whole(field: str, value, words: str) -> int:
+        try:
+            return int(value)
+        except (TypeError, ValueError) as exc:
+            _log.info("planning.%s refused: %s: %s", field, type(exc).__name__, exc)
+            raise DcBackupError(
+                f"backup: the project's planning block cannot be read ({words})",
+                "planning",
+            ) from None
+
+    if "end_year" not in plan:
+        _log.info("planning.end_year refused: missing")
+        raise DcBackupError(
+            "backup: the project's planning block cannot be read "
+            "(the planning block has no end_year)",
+            "planning",
+        )
+    periods = plan["periods"]
+    if not isinstance(periods, (list, tuple)):
+        _log.info("planning.periods refused: %s", type(periods).__name__)
+        raise DcBackupError(
+            "backup: the project's planning block cannot be read "
+            "(periods must be a list of whole years)",
+            "planning",
+        )
+    years = tuple(whole("periods", y, "periods must be whole years") for y in periods)
+    return tpl.Planning(years, whole("end_year", plan["end_year"], "end_year must be a whole year"))
 
 
 def project_bess_sizing(

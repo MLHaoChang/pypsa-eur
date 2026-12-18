@@ -1460,9 +1460,11 @@ def test_without_stage4_inputs_the_table_has_no_target_basis_anywhere(table):
 @pytest.mark.parametrize(
     ("planning", "kind"),
     [
-        ({"periods": [2030]}, "KeyError"),
-        ({"periods": [2030], "end_year": "late"}, "ValueError"),
-        ({"periods": [None], "end_year": 2050}, "TypeError"),
+        ({"periods": [2030]}, "the planning block has no end_year"),
+        ({"periods": [2030], "end_year": "late"}, "end_year must be a whole year"),
+        ({"periods": [None], "end_year": 2050}, "periods must be whole years"),
+        ({"periods": ["soon"], "end_year": 2050}, "periods must be whole years"),
+        ({"periods": "2030", "end_year": 2050}, "periods must be a list of whole years"),
     ],
 )
 def test_a_malformed_planning_block_is_the_specs_refusal(
@@ -1477,14 +1479,15 @@ def test_a_malformed_planning_block_is_the_specs_refusal(
     meta = json.loads((tmp_path / dc_backup.META_FILE).read_text())
     meta["planning"] = planning
     (tmp_path / dc_backup.META_FILE).write_text(json.dumps(meta))
-    with pytest.raises(
-        dc_backup.DcBackupError, match=f"planning block cannot be read \\({kind}"
-    ):
+    # GK A (59): the user text names the field, literally, and never a Python class name.
+    with pytest.raises(dc_backup.DcBackupError) as err:
         dc_backup.project_spec(tmp_path, t)
+    assert str(err.value) == f"backup: the project's planning block cannot be read ({kind})"
+    assert not any(c in str(err.value) for c in ("KeyError", "ValueError", "TypeError"))
     s4 = S4.stage4_inputs(n, tmp_path, {})
     assert s4["backup_sizing"] is None
     assert s4["bess_input_notes"][0].startswith(
-        f"stage 4: no backup strings read (backup: the project's planning block cannot be read ({kind}"
+        f"stage 4: no backup strings read (backup: the project's planning block cannot be read ({kind})"
     )
 
 

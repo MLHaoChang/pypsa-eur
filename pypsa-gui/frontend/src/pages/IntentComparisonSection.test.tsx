@@ -24,6 +24,11 @@ const net = vi.hoisted(() => ({ getBuses: vi.fn(), getLoads: vi.fn(), getLinks: 
 vi.mock('../api/network', () => ({ networkApi: net }))
 const ui = vi.hoisted(() => ({ setSlidePanel: vi.fn(), requestGridCodeScroll: vi.fn() }))
 vi.mock('../store/uiStore', () => ({ useUIStore: (sel: (s: typeof ui) => unknown) => sel(ui) }))
+const bess = vi.hoisted(() => ({ get: vi.fn() }))
+vi.mock('../api/bessRequirement', async () => {
+  const real = await vi.importActual<typeof import('../api/bessRequirement')>('../api/bessRequirement')
+  return { ...real, bessRequirementApi: bess }
+})
 const nav = vi.hoisted(() => ({ openIslandLimits: vi.fn() }))
 vi.mock('../layout/flowNavigation', () => ({ withReturnFrom: (jump: () => void) => jump(), openIslandLimits: nav.openIslandLimits }))
 
@@ -85,6 +90,7 @@ beforeEach(() => {
   net.getBuses.mockResolvedValue([]); net.getLoads.mockResolvedValue([])
   net.getLinks.mockResolvedValue([{ name: 'poc', bus0: 'grid', bus1: 'hub', p_min_pu: 0 }])
   api.defaults.mockResolvedValue(HELD_NONE)
+  bess.get.mockResolvedValue(null)
 })
 const stored = (h?: number) => proj.list.mockResolvedValue([{ name: 'Hub A', settings: h == null ? {} : { backup_autonomy_h: h } }])
 
@@ -486,5 +492,54 @@ describe('IntentComparisonSection prefill from the project (walkthrough bug 06)'
     expect(text).toContain('transformer reactance entered here')
     expect(text).toContain('load power factor assumed')
   })
-})
 
+  // DC chain 19 PR 3: one backup string's reliability feeds stage 4 of the battery table; all three or none.
+  it('sends no string reliability when the three fields are blank (stage 4 then reads not sized)', async () => {
+    const user = userEvent.setup()
+    await runWith(user, [row('B'), row('C')], ['B', 'C'])
+    expect(api.start.mock.calls[0][1].inputs).not.toHaveProperty('string_reliability')
+    expect(screen.getByTestId('bess-why')).toBeTruthy()
+  })
+
+  it('sends q, MTTR and source as the request\'s string_reliability', async () => {
+    const user = userEvent.setup()
+    api.get.mockResolvedValue(null)
+    api.start.mockResolvedValue(job([row('B'), row('C')]))
+    renderIt(); await fill(user)
+    await user.type(screen.getByTestId('intent-rel-q'), '0.02')
+    await user.type(screen.getByTestId('intent-rel-mttr'), '24')
+    await user.selectOptions(screen.getByTestId('intent-rel-source'), 'datasheet')
+    await user.click(screen.getByLabelText(/^B\. /)); await user.click(screen.getByLabelText(/^C\. /))
+    await user.click(screen.getByTestId('intent-run'))
+    await waitFor(() => expect(api.start).toHaveBeenCalled())
+    expect(api.start.mock.calls[0][1].inputs.string_reliability).toEqual({ q: 0.02, mttr_hours: 24, source: 'datasheet' })
+  })
+
+  it.each([
+    [{ q: '0.02' }, 'enter the repair time (MTTR)'],
+    [{ mttr: '24', source: 'measured' }, 'enter the per-string unavailability q'],
+    [{ q: '0.02', mttr: '24' }, 'choose where the values come from'],
+    [{ q: '1', mttr: '24', source: 'measured' }, 'q is a fraction from 0 up to, not including, 1'],
+    [{ q: '-0.1', mttr: '24', source: 'measured' }, 'q is a fraction from 0 up to, not including, 1'],
+    [{ q: '0.02', mttr: '0', source: 'measured' }, 'the repair time is hours above zero'],
+  ])('a partly filled or out-of-range reliability %j keeps Compare off and says why', async (fields, why) => {
+    const user = userEvent.setup()
+    api.get.mockResolvedValue(null)
+    renderIt(); await fill(user)
+    const f = fields as { q?: string; mttr?: string; source?: string }
+    if (f.q) await user.type(screen.getByTestId('intent-rel-q'), f.q)
+    if (f.mttr) await user.type(screen.getByTestId('intent-rel-mttr'), f.mttr)
+    if (f.source) await user.selectOptions(screen.getByTestId('intent-rel-source'), f.source)
+    await user.click(screen.getByLabelText(/^B\. /)); await user.click(screen.getByLabelText(/^C\. /))
+    expect((screen.getByTestId('intent-run') as HTMLButtonElement).disabled).toBe(true)
+    expect(screen.getByTestId('intent-blocked').textContent).toContain(why)
+  })
+
+  it('warns that a placeholder source makes the availability indicative', async () => {
+    const user = userEvent.setup()
+    api.get.mockResolvedValue(null)
+    renderIt()
+    await user.selectOptions(screen.getByTestId('intent-rel-source'), 'placeholder')
+    expect(screen.getByTestId('intent-rel-placeholder').textContent).toContain('indicative only')
+  })
+})
