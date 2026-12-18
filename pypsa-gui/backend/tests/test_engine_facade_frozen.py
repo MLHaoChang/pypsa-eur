@@ -23,7 +23,8 @@ the G2 additions of `2026-10-07-ic-g1-g2-campus-equipment.md` G-11:
 `CommercialConfig.reserve_no_backup_storages`; and DC chain 45 of 2026-12-03:
 the `degradation` keyword of `build_finance_case` and `FinanceCase.degradation`;
 and study harness 53 of 2026-12-09: the `network_fingerprint` keyword of
-`assemble_finance_sections`).
+`assemble_finance_sections`; and LG-03 PR1 of 2026-12-18: the
+`series_semantics` keyword of `bind_commercial`).
 
 Every facade name is imported and its call signature pinned with
 `inspect.signature` against the expectation below, so any change — a renamed
@@ -148,7 +149,8 @@ SIGNATURES: dict[str, str] = {
         "resolve_ref: 'Callable[[object], pd.Series]', lock=None, "
         "resolve_item: 'Callable[[object], dict] | None' = None, solver_cfg=None, "
         "currency: 'str | None' = None, "
-        "series_meta: 'Callable[[object], dict] | None' = None) -> 'dict | None'",
+        "series_meta: 'Callable[[object], dict] | None' = None, "
+        "series_semantics: 'Callable[[object], object] | None' = None) -> 'dict | None'",
     "services.library.series_store.resolve":
         "(db: 'DBSession', org_id: 'UUID', ref: 'PriceSeriesRef', *, root: 'Path | None' = None, "
         "project_dir: 'Path | None' = None) -> 'pd.Series'",

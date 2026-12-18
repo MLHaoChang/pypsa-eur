@@ -3,7 +3,7 @@
 
 # LG-03: Bind interpretation-critical source semantics without rewriting numerical pins
 
-Status: ready-for-agent
+Status: in-review (PR1 open; PR2 to be decided at hand-off)
 Type: research-and-implementation
 Priority: P1
 Group: R0
@@ -85,3 +85,12 @@ Regression anchors (locate renamed/equivalent tests during the current-master au
 Do not add interpretation fields to old numeric hashes, auto-fill ambiguous metadata or silently migrate legacy pins. Resolve schema/hash policy before building.
 
 Follow [spec.md](../spec.md) and [HANDOFF.md](../HANDOFF.md). Keep source, numerical values, semantics, applicability and approval evidence distinct. Record unresolved fields and safe fallbacks; software test success does not establish independent domain calibration. All five acceptance IDs remain planned until executed evidence is attached.
+
+## PR1 record (2026-12-18)
+
+- Plan and schema GO from GK B (103), with conditions S1–S8 and the scope amendment for the storage kind `series_semantics` accepted. Base: master `c3648778`.
+- Allowlist used: new `pypsa-gui/backend/services/library/series_semantics.py`, new `pypsa-gui/backend/tests/test_library_series_semantics.py` and one release fragment. Edited: `models/commercial.py` (`SeriesSemanticsRef`, `PriceSeriesRef.semantics`), `services/commercial/hashing.py` (the `FIELDS_AFTER_V1` row), `services/library/bundle_pins.py`, `services/library/project_copies.py` and `services/commercial/binding.py` (the reserve currency check plus `context_series_semantics`), plus this file. `series_store.py`, `items.py` and `routers/library.py` are untouched.
+- The hashing commit is a one-line registry entry that the plan's allowlist did not name. `tests/test_commercial_hash_versions.py` requires every new field on a commercial model to be registered.
+- Acceptance LG-03-01…05 is executed in `test_library_series_semantics.py`. The tests were written first and were red: the module did not exist.
+- A deleted series leaves its semantics rows orphaned but unreachable: resolve refuses `series_missing` (S1).
+- Open for PR2: the route and export read-back, and a writer (edit card or route) that binds semantics. The frontend `LibraryRef` type does not carry `semantics` yet, so a UI round-trip that rebuilds a ref from its fields would drop it. `library_copy_only` still says a copy-served series' currency cannot be read, even when its bound manifest travelled with it.
