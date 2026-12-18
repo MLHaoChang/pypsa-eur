@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import time
 
 import pytest
 
@@ -471,7 +472,9 @@ def test_the_route_gives_the_table_per_intent_and_none_from_a_partial_loop(
     }
     assert body["out_of_date"] == []
     one = client.get(URL.format(name), params={"intent": "B"}).json()
-    assert [r["intent"] for r in one["intents"]] == ["B"]
+    assert one["intents"] == [
+        {"intent": "B", "outcome": "aborted", "bess_requirement": None}
+    ]
 
 
 def test_a_running_job_lists_only_the_intents_it_finished(client, api_project, table):
@@ -751,6 +754,135 @@ def test_a_held_io_lock_reads_could_not_check_without_waiting(posted):
         "could not check whether the saved network changed (the network is being written)",
         "could not check whether the comparison's inputs changed (the saved network was not read)",
     ]
+
+
+def test_a_grid_code_the_run_asked_for_stays_current_when_the_projects_changes(
+    posted, client, monkeypatch
+):
+    """The request's own grid code is the one compared, not the project's (mutant: request without it)."""
+    name, get = posted
+    from tests.test_intent_comparison_endpoint import INPUTS
+
+    monkeypatch.setattr(
+        "services.campus_electrical_service.grid_code_profile",
+        lambda row, code: {"id": code},
+    )
+    monkeypatch.setattr(
+        "services.design_intent.grid_code_warnings", lambda spec, profile: []
+    )
+    intent_jobs.clear()
+    r = client.post(
+        f"/api/projects/{name}/intent-comparison",
+        json={
+            "intents": [{"intent": "A"}, {"intent": "B"}],
+            "critical_mw": 80.0,
+            "inputs": INPUTS,
+            "grid_code": "asked",
+        },
+    )
+    assert r.status_code == 202, r.text
+    uuid = _uuid(client, name)
+    end = time.time() + 10
+    while intent_jobs.get(uuid)["status"] == "running":
+        assert time.time() < end
+        time.sleep(0.02)
+    monkeypatch.setattr(
+        "services.grid_code_setting.resolve", lambda row: {"id": "other"}
+    )
+    assert get() == ([], [])
+
+
+def _recorded(client, api_project, monkeypatch, **kw):
+    """A job recorded with `kw` (fingerprint, request) on a project whose network is unchanged."""
+    import hashlib
+
+    name = api_project()
+    uuid = _uuid(client, name)
+    seen = []
+    monkeypatch.setattr(
+        "services.adequacy.bess_stage4_inputs.sources_sha256",
+        lambda d: seen.append(d) or "s",
+    )
+    _job(uuid, [_row("A", None)], bess_sources_sha256="s")
+    client.get(URL.format(name))  # the route reads the project's directory: `seen`
+    sha = hashlib.sha256((seen[0] / "network.nc").read_bytes()).hexdigest()
+    intent_jobs.clear()
+    fp = {"network_sha256": sha, **kw.pop("fingerprint", {})}
+    _job(uuid, [_row("A", None)], bess_sources_sha256="s", fingerprint=fp, **kw)
+    body = client.get(URL.format(name)).json()
+    return body["out_of_date"], body["could_not_check"]
+
+
+_REQ = {
+    "intents": [{"intent": "A"}],
+    "critical_mw": 80.0,
+    "inputs": {},
+    "grid_code": None,
+}
+_NO_REQUEST = "could not check whether the comparison's inputs changed (the run recorded no request)"
+_NO_GRID = (
+    "could not check whether the grid code changed (it is not set or cannot be read)"
+)
+
+
+def test_an_inputs_digest_without_its_request_is_could_not_check(
+    client, api_project, monkeypatch
+):
+    monkeypatch.setattr("services.grid_code_setting.resolve", lambda row: {"id": "g"})
+    monkeypatch.setattr(
+        "routers.compare._inputs_sha256_now",
+        lambda *a: pytest.fail("recomputed without a request"),
+    )
+    changed, unknown = _recorded(
+        client,
+        api_project,
+        monkeypatch,
+        fingerprint={"grid_code": "g", "inputs_sha256": "i"},
+    )
+    assert changed == [] and _NO_REQUEST in unknown
+
+
+def test_a_request_without_an_inputs_digest_is_could_not_check(
+    client, api_project, monkeypatch
+):
+    monkeypatch.setattr("services.grid_code_setting.resolve", lambda row: {"id": "g"})
+    monkeypatch.setattr(
+        "routers.compare._inputs_sha256_now",
+        lambda *a: pytest.fail("compared with no digest"),
+    )
+    changed, unknown = _recorded(
+        client, api_project, monkeypatch, fingerprint={"grid_code": "g"}, request=_REQ
+    )
+    assert changed == [] and unknown == [_NO_REQUEST]
+
+
+def test_a_run_with_no_grid_code_is_could_not_check_not_changed(
+    client, api_project, monkeypatch
+):
+    monkeypatch.setattr("services.grid_code_setting.resolve", lambda row: {"id": "g"})
+    monkeypatch.setattr("routers.compare._inputs_sha256_now", lambda *a: "i")
+    changed, unknown = _recorded(
+        client,
+        api_project,
+        monkeypatch,
+        fingerprint={"inputs_sha256": "i"},
+        request=_REQ,
+    )
+    assert (changed, unknown) == ([], [_NO_GRID])
+
+
+def test_a_project_row_gone_after_authorization_is_404(
+    client, api_project, monkeypatch
+):
+    from db.models import Organization
+
+    name = api_project()
+    _job(_uuid(client, name), [_row("A", None)])
+    monkeypatch.setattr(
+        "routers.compare.ProjectRow", Organization
+    )  # db.get finds no such row
+    r = client.get(URL.format(name))
+    assert r.status_code == 404 and "not found" in r.text
 
 
 def test_the_stage4_sources_digest_moves_with_the_basis_and_the_backup(
@@ -1354,6 +1486,19 @@ def test_a_malformed_planning_block_is_the_specs_refusal(
     assert s4["bess_input_notes"][0].startswith(
         f"stage 4: no backup strings read (backup: the project's planning block cannot be read ({kind}"
     )
+
+
+def test_a_planning_block_with_no_periods_is_no_planning(tmp_path, monkeypatch):
+    """Mutant survivor: `periods` empty reads as no planning, not an empty horizon or a refusal."""
+    from project_templates import eh_templates as t
+    from services.adequacy import dc_backup
+
+    _basis(monkeypatch, None)
+    _dc_project(tmp_path, {"mode": "bess"})
+    meta = json.loads((tmp_path / dc_backup.META_FILE).read_text())
+    meta["planning"] = {"periods": [], "end_year": 2040}
+    (tmp_path / dc_backup.META_FILE).write_text(json.dumps(meta))
+    assert dc_backup.project_spec(tmp_path, t)[2] is None
 
 
 @pytest.mark.parametrize("where", ["project_spec", "project_bess_sizing"])
