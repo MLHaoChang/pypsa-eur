@@ -10,11 +10,11 @@
     "tariff/nl-tennet-2026-hs.json"
   ],
   "cost_row_sources": {
-    "cited": 302,
-    "illustrative": 113
+    "cited": 303,
+    "illustrative": 115
   },
-  "cost_rows": 415,
-  "latest_generic_version": "2026-12-13",
+  "cost_rows": 418,
+  "latest_generic_version": "2026-12-18",
   "load_profiles": [
     "commercial_office",
     "industrial_two_shift"
@@ -182,6 +182,12 @@
       "technologies": 112,
       "values_rows": 415,
       "version": "2026-12-13"
+    },
+    {
+      "region": null,
+      "technologies": 113,
+      "values_rows": 418,
+      "version": "2026-12-18"
     }
   ],
   "reference_snapshots": 24,
@@ -295,6 +301,7 @@
     "gas-genset",
     "h2-tank",
     "haber-bosch",
+    "harmonic_filter",
     "high-c-battery",
     "industrial-heat-pump-ht",
     "nh3-tank",
