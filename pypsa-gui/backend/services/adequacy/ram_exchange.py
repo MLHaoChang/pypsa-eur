@@ -258,6 +258,7 @@ def constraints_out(
                 "key": R.FIRM_FLOOR,
                 "direction": R.FIRM_FLOOR_DIRECTION,
                 "value": floor["cover_mw"],
+                "k": floor["k"],
                 "source": src,
                 "run": run,
             }
