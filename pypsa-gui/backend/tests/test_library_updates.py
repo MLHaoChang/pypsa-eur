@@ -253,6 +253,28 @@ def test_a_pin_newer_or_equal_to_the_librarys_latest_lists_nothing_and_the_copy_
     assert seen[3] is None  # the latest only from the Library
 
 
+def test_a_missing_latest_and_a_common_item_list_nothing_even_when_the_library_has_a_later_version(
+    monkeypatch,
+):
+    from models.commercial import LibraryItemRef
+    from services.library import common
+    from services.library import items as I
+    from services.library import updates as U
+
+    kind, name = next(iter(common._items()))
+    ref = lambda k, n, v: LibraryItemRef(kind=k, id=n, version=v, hash=str(v) * 64)  # noqa: E731
+    monkeypatch.setattr(
+        I, "resolve", lambda db, org, r, **k: {**PPA, "price": float(r.version)}
+    )
+    monkeypatch.setattr(I, "latest_ref", lambda *a: None)
+    assert (
+        U._one(None, None, ref("contract", "x", 1).model_dump(mode="json"), "/p")
+        is None
+    )
+    monkeypatch.setattr(I, "latest_ref", lambda *a: ref(kind, name, 5))
+    assert U._one(None, None, ref(kind, name, 1).model_dump(mode="json"), "/p") is None
+
+
 def test_a_malformed_pin_and_an_unreadable_payload_are_left_out_and_logged(
     monkeypatch, caplog
 ):
