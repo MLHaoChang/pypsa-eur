@@ -71,15 +71,15 @@ beforeEach(() => {
 })
 
 describe('AppHeader — a running bundle stage', () => {
-  it('disables Run with the reason and the pill says Running three futures…', async () => {
+  it('disables Run with the reason and the pill says Running futures…', async () => {
     vi.mocked(scenarioBundleApi.get).mockResolvedValue(view('running'))
     renderHeader()
     const blocker = await screen.findByTestId('run-blocker')
-    expect(blocker.textContent).toMatch(/three futures are running/i)
+    expect(blocker.textContent).toMatch(/three futures to finish/i)
     const run = screen.getByRole('button', { name: /^Run/ })
     expect((run as HTMLButtonElement).disabled).toBe(true)
     expect(run.getAttribute('title')).toMatch(/three futures are running/i)
-    expect(screen.getByText('Running three futures…')).toBeTruthy()
+    expect(screen.getByText('Running futures…')).toBeTruthy()
   })
 
   it.each(['done', 'failed', 'aborted', null])('Run is free again when the run is %s', async s => {

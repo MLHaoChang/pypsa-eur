@@ -1,6 +1,6 @@
 import { Play, Zap, Search, Loader, PanelRightClose, PanelRightOpen, Undo2, Save, Check, Command, LayoutGrid } from 'lucide-react'
 import { useOpenProjectIsStudy, useOpenProjectKindPending } from '../hooks/useOpenProjectKind'
-import { useBundleRunActive, BUNDLE_RUN_WORD, BUNDLE_RUN_BLOCKED } from '../api/useBundleRunActive'
+import { useBundleRunActive, BUNDLE_RUN_WORD, BUNDLE_RUN_BLOCKED, BUNDLE_RUN_BLOCKED_TITLE } from '../api/useBundleRunActive'
 import { useQuery, useMutation, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { useNavigate } from 'react-router-dom'
 import { useSimulationStore, appLog } from '../store/simulationStore'
@@ -1242,7 +1242,7 @@ export default function AppHeader() {
           {gated && (
             <button type="button" data-testid="run-blocker"
               onClick={() => bundleRunning ? openThreeFutures() : runGate.blocker && runGate.blocked ? openFlowTarget(runGate.blocker.target) : openSectionInExpert('readiness')}
-              title={`${gateReason ?? ""} Show the field to fix`}
+              title={bundleRunning ? `${BUNDLE_RUN_BLOCKED_TITLE} Open Three futures` : `${gateReason ?? ""} Show the field to fix`}
               className="max-w-[18rem] shrink-0 truncate text-[11px] text-warn underline-offset-2 hover:underline">
               {gateReason}
             </button>
@@ -1266,7 +1266,7 @@ export default function AppHeader() {
             title={readOnly && !amber
               ? (readOnlyMessage(readOnlyReason) ?? READ_ONLY_MUTATION_MESSAGE)
               : gated
-              ? `Cannot run yet.${gateReason ? ` ${gateReason}` : ''}`
+              ? (bundleRunning ? BUNDLE_RUN_BLOCKED_TITLE : `Cannot run yet.${gateReason ? ` ${gateReason}` : ''}`)
               : studyRunning && !jobRunning && !isRunning
               ? STUDY_ABORT_TITLE
               : jobRunning || isRunning
@@ -1324,14 +1324,14 @@ export default function AppHeader() {
           ? `Queued${myJob?.position != null ? ` #${myJob.position}` : ''}`
           // The pill names the run in the words of the button that started it:
           // "Run study" (Guided) or the Run button's mode word (Expert).
-          : bundling ? `Running ${BUNDLE_RUN_WORD}…`
+          : bundling ? `Running futures…`
           : studying ? 'Running study…'
           : status === 'running' && (myJob == null || (myJob.kind ?? 'solve') === 'solve') ? `Running ${modeWord}…`
           : (STATUS_LABEL[status] ?? 'Idle')
         return (
-          <div className="flex items-center gap-1.5 h-7 px-2.5 rounded-md border border-border bg-bg-2">
+          <div className={`flex items-center gap-1.5 h-7 px-2.5 rounded-md border border-border bg-bg-2${bundling ? ' shrink-0' : ''}`}>
             <div className={`w-1.5 h-1.5 rounded-full shrink-0 ${dot}`} />
-            <span className="text-[10px] text-muted font-mono">{label}</span>
+            <span className={`text-[10px] text-muted font-mono${bundling ? ' whitespace-nowrap' : ''}`}>{label}</span>
             {/* The study is the run being read only while the user's own LOPF solve has left no status (TE2E-30-2). */}
             {finishedRun && !queued && !studying && status === 'idle' && (
               <span className="text-[10px] text-muted font-mono" data-testid="header-run">· {finishedRun}</span>
