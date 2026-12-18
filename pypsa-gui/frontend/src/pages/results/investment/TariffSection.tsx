@@ -2,11 +2,11 @@
 // Expert → Economics can mount it too (Economics in Expert, E0).
 import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { commercialApi, StaleEditError } from '../../../api/commercial'
+import { commercialApi } from '../../../api/commercial'
 import { useUIStore } from '../../../store/uiStore'
 import { nk } from '../../../utils/queryKeys'
 import LibraryUpdateNotice from './LibraryUpdateNotice'
-import { buildUpdate, STALE_WORDS } from './libraryUpdates'
+import { buildUpdate, refusalWords, STALE_WORDS } from './libraryUpdates'
 import MarketPricesBlock from './MarketPricesBlock'
 import TariffBuilder from './TariffBuilder'
 import { blankTariff } from './tariffModel'
@@ -65,9 +65,7 @@ export default function TariffSection() {
               return null
             } catch (e) {
               await qc.invalidateQueries({ queryKey: nk(project, 'commercial') })
-              return e instanceof StaleEditError
-                ? STALE_WORDS.project
-                : 'Not updated: the server refused it.'
+              return refusalWords(e)
             }
           }} />)}
       <TariffBuilder key={`${tariff?.id ?? 'new'}:${ref?.version ?? ''}`} initial={tariff ?? blankTariff()} onDirty={setDirty} />

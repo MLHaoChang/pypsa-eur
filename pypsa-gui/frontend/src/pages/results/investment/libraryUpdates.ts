@@ -3,6 +3,8 @@
 // (`GET /simulation/commercial/library_updates`); this is the rest: which of those
 // fields the user changed (kept), the list shown before the click, and the one
 // save that moves the pin. Pure: no React, no requests.
+import { StaleEditError } from '../../../api/commercial'
+import { formatApiDetail } from '../../../api/client'
 import type { CommercialConfig, LibraryItemRef, UpdateEntry } from '../../../api/types'
 import { CONNECTION_LABELS, CONTRACT_FIELDS, contractType } from './contractModel'
 import { FIELD_WORDS } from './tariffModel'
@@ -109,3 +111,11 @@ export const STALE_WORDS = {
   tariff: 'This tariff changed since the list was read. The list is refreshed. Nothing was updated.',
   project: 'The project changed since the list was read. The list is refreshed. Nothing was updated.',
 } as const
+
+/** The words for a click the server did not take: a moved config (stale), else the server's own
+ *  field errors when it sent them (a 422/409 detail), else a plain refusal. */
+export function refusalWords(e: unknown): string {
+  if (e instanceof StaleEditError) return STALE_WORDS.project
+  const detail = (e as { response?: { data?: { detail?: unknown } } })?.response?.data?.detail
+  return detail == null ? 'Not updated: the server refused it.' : `Not updated: ${formatApiDetail(detail)}`
+}

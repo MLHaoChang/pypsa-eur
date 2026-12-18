@@ -275,6 +275,33 @@ def test_a_missing_latest_and_a_common_item_list_nothing_even_when_the_library_h
     assert U._one(None, None, ref(kind, name, 1).model_dump(mode="json"), "/p") is None
 
 
+def test_a_latest_version_that_changes_the_contract_type_is_listed_with_the_type_change(
+    monkeypatch,
+):
+    from models.commercial import LibraryItemRef
+    from services.library import items as I
+    from services.library import updates as U
+
+    ref = lambda v: LibraryItemRef(kind="contract", id="x", version=v, hash=str(v) * 64)  # noqa: E731
+    cfd = {
+        "type": "cfd",
+        "id": "x",
+        "strike": 70.0,
+        "tenor_years": 10,
+        "asset_ids": ["pv"],
+        "counterparty": "gov",
+        "reference": "monthly_capture",
+    }
+    monkeypatch.setattr(I, "latest_ref", lambda *a: ref(2))
+    monkeypatch.setattr(
+        I, "resolve", lambda db, org, r, **k: PPA if r.version == 1 else cfd
+    )
+    out = U._one(None, None, ref(1).model_dump(mode="json"), None)
+    assert out is not None
+    type_change = next(c for c in out["changes"] if c["key"] == "type")
+    assert (type_change["old"], type_change["new"]) == ("ppa", "cfd")
+
+
 def test_a_malformed_pin_and_an_unreadable_payload_are_left_out_and_logged(
     monkeypatch, caplog
 ):

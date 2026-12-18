@@ -7,7 +7,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { NumInput } from './NumInput'
 import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
-import { commercialApi, libraryApi, StaleEditError } from '../../../api/commercial'
+import { commercialApi, libraryApi } from '../../../api/commercial'
 import type { CommercialConfig, CommercialContract, ConnectionAgreement, LibraryRef, UpdateEntry } from '../../../api/types'
 import { useUIStore } from '../../../store/uiStore'
 import { openSectionInGuided, withReturnFrom, withReturnFromEconomics } from '../../../layout/flowNavigation'
@@ -31,7 +31,7 @@ import {
 } from './contractModel'
 import { ACTION } from './actionStyle'
 import LibraryUpdateNotice from './LibraryUpdateNotice'
-import { buildUpdate, STALE_WORDS } from './libraryUpdates'
+import { buildUpdate, refusalWords, STALE_WORDS } from './libraryUpdates'
 import { SaveToLibrary } from './SaveToLibrary'
 
 const input = 'border border-border rounded px-1 py-0.5 text-[11px] bg-bg'
@@ -518,9 +518,7 @@ export default function ContractsEditor() {
       // A refusal (the config changed under us, 412, or the server's 409/422) leaves the list as it
       // was read: refresh it so the next click starts from what is stored.
       await qc.invalidateQueries({ queryKey: nk(project, 'commercial') })
-      return e instanceof StaleEditError
-        ? STALE_WORDS.project
-        : 'Not updated: the server refused it.'
+      return refusalWords(e)
     }
   }
   const updateOf = (slot: UpdateEntry['slot'], id?: string) =>
