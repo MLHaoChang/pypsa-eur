@@ -18,6 +18,7 @@ import cmath
 import copy
 import math
 from decimal import Decimal
+from pathlib import Path
 
 import pandapower as pp
 import pytest
@@ -649,3 +650,53 @@ def test_the_handoff_bundle_names_each_packs_resistance_basis(tmp_path):
                 "R at 20 °C DC (IEC 60228), no temperature or skin correction applied.\n"
                 in readme
             )
+
+
+#: master 8c8610df's campus_cable_rating.csv for test_campus_ratings._run (margin 0.2).
+MASTER_CABLE_RATING_SHA = (
+    "6dbca503afd59c2a7e1c578a49fb48fd699ee2234bc53199164c479ee94c16c1"
+)
+
+
+def test_the_cable_rating_csv_names_the_basis_only_when_a_chosen_cable_has_one(
+    tmp_path,
+):
+    """GK A D2: a library without r_basis writes master's bytes; the shipped one adds vd_r_basis."""
+    import hashlib
+
+    import yaml
+
+    from gridspine.drivers.campus_study import CABLE_RATING_CSV, rate_campus
+    from gridspine.static.campus_flow import SizingCriteria
+    from gridspine.templates import campus_assets as CA
+    from tests.gridspine.test_campus_ratings import _run
+
+    lib = yaml.safe_load(
+        (Path(CA.__file__).parent / "data" / "campus_assets.yaml").read_text()
+    )
+
+    def strip(o):
+        if isinstance(o, dict):
+            o.pop("r_basis", None)
+            for v in o.values():
+                strip(v)
+        elif isinstance(o, list):
+            for v in o:
+                strip(v)
+
+    strip(lib)
+    (tmp_path / "lib.yaml").write_text(yaml.safe_dump(lib))
+    for name, library in (("plain", tmp_path / "lib.yaml"), ("shipped", None)):
+        run = _run(tmp_path / name)
+        out = rate_campus(run, library=library, criteria=SizingCriteria(margin=0.2))
+        data = (run / CABLE_RATING_CSV).read_bytes()
+        names = {a["name"] for a in out["assumptions"]}
+        if library is None:
+            assert out["cables"]["vd_r_basis"].tolist() == [
+                "conductor R at 90 °C (assumed, XLPE continuous), AC 50 Hz with skin "
+                "effect; upper bound at light load"
+            ]
+            assert "cable_r_basis" in names
+        else:
+            assert hashlib.sha256(data).hexdigest() == MASTER_CABLE_RATING_SHA
+            assert "vd_r_basis" not in out["cables"] and "cable_r_basis" not in names

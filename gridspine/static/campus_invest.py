@@ -191,6 +191,7 @@ import math
 import pandas as pd
 
 from gridspine.ingest.campus import build_campus
+from gridspine.static.cable_r import with_basis
 from gridspine.schema.contracts import ContractError
 from gridspine.schema.network import MAX_NAME_LEN
 from gridspine.schema.transformer import check_tap, check_vector_group, ratio as tap_ratio
@@ -1353,9 +1354,10 @@ def with_measures(as_is, compliance) -> pd.DataFrame:
 
 
 def _pcc_table(study):
-    return pd.DataFrame([{"period": p, "hour": h, "case": case, "converged": f.converged, "p_mw": f.pcc_p_mw,
-                          "q_mvar": f.pcc_q_mvar, "losses_mw": f.losses_mw}
-                         for (p, h), cases in sorted(study.flows.items()) for case, f in cases.items()])
+    return with_basis(pd.DataFrame([{"period": p, "hour": h, "case": case, "converged": f.converged,
+                                     "p_mw": f.pcc_p_mw, "q_mvar": f.pcc_q_mvar, "losses_mw": f.losses_mw}
+                                    for (p, h), cases in sorted(study.flows.items()) for case, f in cases.items()]),
+                      study.campus.net)  # LG-05 (GK A R3)
 
 
 def _dispatch_table(study):

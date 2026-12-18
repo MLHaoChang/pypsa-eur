@@ -130,6 +130,20 @@ def converted_lines(net) -> list:
     return sorted(net.line.loc[hit, "name"].astype(str))
 
 
+BASIS_COLUMN = "cable_r_basis"
+
+
+def with_basis(frame, net):
+    """
+    ``frame`` with a ``cable_r_basis`` column holding ``BASIS_NOTE`` when
+    ``net`` has a converted line (GK A R3), else ``frame`` itself, so a
+    load-flow table without a library cable keeps its bytes.
+    """
+    if not converted_lines(net):
+        return frame
+    return frame.assign(**{BASIS_COLUMN: BASIS_NOTE.format(f_hz=int(round(float(net.f_hz))))})
+
+
 def export_note(net, written):
     """
     ``"cable R (<names>): <written>"`` naming the R basis an export wrote

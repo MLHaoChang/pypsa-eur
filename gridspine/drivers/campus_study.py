@@ -186,7 +186,7 @@ from gridspine.producers.pypsa_nodal import load_solved_network
 from gridspine.ranking.campus import campus_metrics, island_metrics, select_campus_hours
 from gridspine.schema.campus import HOURLY_CSV, PCC_CSV, TIE_OPEN_TOL_MW, validate_hourly, validate_pcc
 from gridspine.schema.contracts import ContractError
-from gridspine.static.cable_r import BASIS_NOTE, converted_lines
+from gridspine.static.cable_r import BASIS_NOTE, with_basis
 from gridspine.static.campus_flow import (
     SERIES_CAP_COLUMNS,
     SizingCriteria,
@@ -563,7 +563,10 @@ def island_static_campus(run_dir) -> dict:
     hours = island_hours(run_dir)
     study = IH.island_static_study(campus, hourly, hours, tables[0] if tables is not None else None)
     for name, fname in ISLAND_STATIC_CSV.items():
-        _write_text_atomic(run_dir / fname, getattr(study, name).to_csv(index=False))
+        table = getattr(study, name)
+        if name.startswith("flow"):  # LG-05 (GK A R3): the island load flow names its cable R basis
+            table = with_basis(table, campus.net)
+        _write_text_atomic(run_dir / fname, table.to_csv(index=False))
     summary = IH.summary(study, hours)
     summary["models"] = {ISLAND_STATIC_CSV[name]: text for name, text in summary["models"].items()}
     _write_text_atomic(run_dir / ISLAND_STATIC_SUMMARY_JSON, json.dumps(summary, indent=2))
@@ -877,9 +880,7 @@ def size_campus(run_dir, criteria: SizingCriteria = SizingCriteria(), profile: s
         requirement["tie_open"] = True
     _write_text_atomic(run_dir / LF_TRAFO_CSV, pd.DataFrame(trafo_rows).to_csv(index=False))
     _write_text_atomic(run_dir / LF_BUS_CSV, pd.DataFrame(bus_rows).to_csv(index=False))
-    pcc_frame = pd.DataFrame(pcc_rows)
-    if converted_lines(campus.net):  # LG-05 (GK A R3): only then, so a campus without a library cable keeps its bytes
-        pcc_frame["cable_r_basis"] = BASIS_NOTE.format(f_hz=int(round(float(campus.net.f_hz))))
+    pcc_frame = with_basis(pd.DataFrame(pcc_rows), campus.net)  # LG-05 (GK A R3)
     _write_text_atomic(run_dir / LF_PCC_CSV, pcc_frame.to_csv(index=False))
     _write_text_atomic(run_dir / LF_LINE_CSV,
                        pd.DataFrame(line_rows, columns=["period", "hour", "case", "cable", "i_ka"]).to_csv(index=False))
@@ -975,9 +976,12 @@ def rate_campus(run_dir, library=None, criteria: SizingCriteria = SizingCriteria
     assumptions = assumptions_table(switchgear, cables) + [
         {"applies_to": "cables", "name": "design_cases", "value": CABLE_DESIGN_BASIS, "unit": "", "source": "computed"},
         {"applies_to": "both", "name": "margin", "value": criteria.margin, "unit": "", "source": "declared"}]
-    if "vd_r_basis" in cb and (cb["vd_r_basis"] == BASIS_NOTE.format(f_hz=f_hz)).any():  # LG-05 (GK A R3)
-        assumptions.append({"applies_to": "cables", "name": "cable_r_basis", "value": BASIS_NOTE.format(f_hz=f_hz),
-                            "unit": "", "source": "assumed"})
+    if "vd_r_basis" in cb:  # LG-05 (GK A R3): only a chosen cable with r_basis shows it, so a library without keeps its bytes
+        if (cb["vd_r_basis"] == BASIS_NOTE.format(f_hz=f_hz)).any():
+            assumptions.append({"applies_to": "cables", "name": "cable_r_basis", "value": BASIS_NOTE.format(f_hz=f_hz),
+                                "unit": "", "source": "assumed"})
+        else:
+            cb = cb.drop(columns="vd_r_basis")
     _write_text_atomic(run_dir / SWITCHGEAR_RATING_CSV, sg.to_csv(index=False))
     _write_text_atomic(run_dir / CABLE_RATING_CSV, cb.to_csv(index=False))
     _write_text_atomic(run_dir / RATING_ASSUMPTIONS_JSON, json.dumps(assumptions, indent=2))
@@ -2006,8 +2010,8 @@ def voltage_control_campus(run_dir, profile: str = DEFAULT_PROFILE, profile_dirs
     if float(eg["s_sc_max_mva"]) == float(eg["s_sc_min_mva"]):
         grid_note += ": no separate S_k''max entered, so the strong grid differs from the weak one only by c"
     card = scorecard_rows(code, chart, outcomes, why, grid_note=grid_note)
-    _write_text_atomic(run_dir / POC_PQ_CSV, chart.to_csv(index=False))
-    _write_text_atomic(run_dir / VOLTAGE_CONTROL_LF_CSV, outcomes.to_csv(index=False))
+    _write_text_atomic(run_dir / POC_PQ_CSV, with_basis(chart, campus.net).to_csv(index=False))  # LG-05 (GK A R3)
+    _write_text_atomic(run_dir / VOLTAGE_CONTROL_LF_CSV, with_basis(outcomes, campus.net).to_csv(index=False))
     _write_text_atomic(run_dir / VOLTAGE_CONTROL_CSV, card.to_csv(index=False))
     return {"chart": chart, "outcomes": outcomes, "scorecard": card, "p_ref_mw": p_ref}
 
