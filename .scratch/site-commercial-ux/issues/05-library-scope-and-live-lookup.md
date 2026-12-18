@@ -94,3 +94,15 @@ Recorded word for word as GK B (104) ruled them for PR4b (#2901), with the later
 - **Size:** #2901 is accepted over PR-SIZE-1 (noted for the owner).
 
 Met in PR4b: B1, B2 (idna), B4, B5 at the ledger API, the policy-level switch reads, B8 (hosts file). Carried to PR4b1: B3, B5 at the socket, B6 K-points in flight, B7, and declaring h11 and certifi. The DB-level append-only guard (trigger or REVOKE) stays a listed risk.
+
+### 2026-12-18 L4 PR4b: §5 security review (SECURITY OK @b00bb0fe, 0 blocking)
+
+The dedicated Opus security review of PR4b (#2901, https://github.com/MLHaoChang/pypsa-eur/pull/2901#issuecomment-7852674447) found 7 items, none blocking. To close **before PR4c** wires anything:
+
+1. (Medium) `live_fetch_ledger._row` stores `detail` and the other `**fields` unredacted; run them through the same redaction, ideally in PR4b1.
+2. (Medium) The `text` param type is not in plan §3, and its value is stored in clear in `params_json`. Drop it, or get owner sign-off (the coordinator is asking), then HMAC it and show it on the confirmation card. `test_m_c` pins `params_json` verbatim and must change with that fix.
+3. (Low) K1 checks CapEff only; it must also check CapPrm and CapAmb.
+4. (Low) No DB-level append-only guard: add SQLite triggers, and a Postgres trigger or REVOKE.
+
+Accepted as nits: (5) scoped IPv6 addresses; (6) Azure WireServer 168.63.129.16.
+Accepted with stated risk: (7) issue 19, no netns/seccomp in the parser child, through PR4c for local and single-tenant use only; it must close before the switch is turned on for a hosted multi-tenant deployment.
