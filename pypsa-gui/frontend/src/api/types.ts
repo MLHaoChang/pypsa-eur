@@ -440,6 +440,19 @@ export interface LibraryItemRef {
   hash: string
 }
 
+/** One field of a pinned Library item that differs in its latest version (SCU 05 L3). */
+export interface UpdateChange {
+  key: string; old: unknown; new: unknown; present_old: boolean; present_new: boolean
+}
+/** A pinned Library item with a later version, and what differs
+ *  (`GET /simulation/commercial/library_updates`). */
+export interface UpdateEntry {
+  slot: 'tariff' | 'connection' | 'contract'
+  contract_id: string | null
+  pinned: LibraryItemRef
+  latest: LibraryItemRef
+  changes: UpdateChange[]
+}
 export interface ConnectionAgreement {
   kind: 'firm' | 'non_firm_static' | 'non_firm_dynamic' | 'fca'
   import_cap_mw: number

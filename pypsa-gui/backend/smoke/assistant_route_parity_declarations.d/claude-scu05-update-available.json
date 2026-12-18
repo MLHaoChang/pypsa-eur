@@ -1,0 +1,3 @@
+{"limitations": [{"method": "GET", "path": "/api/simulation/commercial/library_updates",
+  "reason": "held-by-spec",
+  "issue": ".scratch/site-commercial-ux/issues/05-library-scope-and-live-lookup.md"}]}

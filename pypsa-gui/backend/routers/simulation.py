@@ -1088,6 +1088,28 @@ def get_poc_state():
         lock.release()
 
 
+@router.get("/commercial/library_updates")
+def get_library_updates(db: DBSession = Depends(get_db),
+                        user: User | None = Depends(optional_user)):
+    """SCU 05 L3: the pinned tariff, connection agreement and contracts whose
+    Library item has a later version, with the fields that differ. Read-only;
+    the editors move a pin on the user's click (`services/library/updates.py`)."""
+    from pathlib import Path
+    from uuid import UUID
+
+    from services import library_acl
+    from services.library import updates
+
+    ctx = PyPSAService.get_active_context()
+    org = UUID(str(ctx.org_id)) if ctx.org_id else (
+        library_acl.org_of(db, user) if isinstance(user, User) else None)
+    if org is None:
+        return []
+    commercial = getattr(_state["solver_config"], "commercial", None)
+    return updates.available_updates(
+        db, org, commercial, Path(ctx.storage_dir) if ctx.storage_dir else None)
+
+
 @router.put("/commercial/value_flows")
 def put_value_flows(body: ValueFlowsIn, if_match: str | None = Header(default=None)):
     """Set (or clear, with null) the participants and value-flow assignment
