@@ -1,4 +1,5 @@
-"""Harmonic filter design for a failing current-distortion or resonance row
+"""
+Harmonic filter design for a failing current-distortion or resonance row
 (DC template review 08).
 
 The harmonic screens (``current_tdd.py``, ``harmonic_scan.py``) say where a
@@ -58,6 +59,7 @@ duty pass at every corner. Each corner value is ``assumed``.
 Screening only; the binding answer is a harmonic study with the grid's own
 impedance loci. Pure numpy and pandas; no engine import.
 """
+
 from __future__ import annotations
 
 import dataclasses
@@ -82,19 +84,27 @@ MVAR_STEPS = (0.05, 0.10, 0.15, 0.20, 0.25, 0.30)
 #: Steady maximum system voltage the capacitor is rated at, per unit (assumed).
 U_MAX_PU = 1.05
 #: IEEE Std 18-2012: continuous operation up to these multiples of rating.
-DUTY_LIMITS = {"v_rms_ratio": 1.10, "v_peak_ratio": 1.20, "i_rms_ratio": 1.35, "kvar_ratio": 1.35}
+DUTY_LIMITS = {
+    "v_rms_ratio": 1.10,
+    "v_peak_ratio": 1.20,
+    "i_rms_ratio": 1.35,
+    "kvar_ratio": 1.35,
+}
 #: ``(C factor, f / f0)`` judged per candidate, nominal first (assumed tolerances).
 CORNERS = ((1.0, 1.0), (0.95, 0.99), (0.95, 1.01), (1.10, 0.99), (1.10, 1.01))
 
 LABEL = "screening; filter design and the binding answer are a harmonic study with the grid's own impedance loci"
-ASSUMED_NOTE = (f"assumed: detuning {DETUNE:.0%}, q {Q_SINGLE:g} single-tuned and {Q_CTYPE:g} C-type, "
-                f"Mvar steps {MVAR_STEPS[0]:.0%}-{MVAR_STEPS[-1]:.0%} of I_L, rated at {U_MAX_PU:g} U, "
-                "corners C -5 %/+10 % and f0 -1 %/+1 %")
+ASSUMED_NOTE = (
+    f"assumed: detuning {DETUNE:.0%}, q {Q_SINGLE:g} single-tuned and {Q_CTYPE:g} C-type, "
+    f"Mvar steps {MVAR_STEPS[0]:.0%}-{MVAR_STEPS[-1]:.0%} of I_L, rated at {U_MAX_PU:g} U, "
+    "corners C -5 %/+10 % and f0 -1 %/+1 %"
+)
 
 
 @dataclasses.dataclass(frozen=True)
 class Filter:
     """One filter bank (see the module docstring); reactances in ohm per phase at f0."""
+
     kind: str
     bus: str
     vn_kv: float
@@ -126,10 +136,13 @@ class Filter:
         """The order where the bank's reactances cancel (h_n at nominal C; lower with more C)."""
         return math.sqrt((self.x_c + (self.x_c2 or 0.0)) / self.x_l)
 
-    def at_corner(self, c_factor: float) -> "Filter":
+    def at_corner(self, c_factor: float) -> Filter:
         """The same bank with every capacitance scaled by ``c_factor``."""
-        return dataclasses.replace(self, x_c=self.x_c / c_factor,
-                                   x_c2=None if self.x_c2 is None else self.x_c2 / c_factor)
+        return dataclasses.replace(
+            self,
+            x_c=self.x_c / c_factor,
+            x_c2=None if self.x_c2 is None else self.x_c2 / c_factor,
+        )
 
     def _branch(self, hs):
         return 1j * (hs * self.x_l - self.x_c2 / hs)
@@ -152,25 +165,60 @@ class Filter:
 
 
 def _check(vn_kv, q_mvar, h_n, quality, f0_hz):
-    for value, what in ((vn_kv, "kV"), (q_mvar, "Mvar"), (quality, "quality factor"), (f0_hz, "f0")):
+    for value, what in (
+        (vn_kv, "kV"),
+        (q_mvar, "Mvar"),
+        (quality, "quality factor"),
+        (f0_hz, "f0"),
+    ):
         if not (math.isfinite(value) and value > 0):
-            raise ContractError(f"harmonic filter: the {what} must be positive, got {value}")
+            raise ContractError(
+                f"harmonic filter: the {what} must be positive, got {value}"
+            )
     if not (math.isfinite(h_n) and h_n > 1):
-        raise ContractError(f"harmonic filter: the tuning order must be above 1, got {h_n}")
+        raise ContractError(
+            f"harmonic filter: the tuning order must be above 1, got {h_n}"
+        )
 
 
-def single_tuned(bus: str, vn_kv: float, q_mvar: float, h_n: float, quality: float, f0_hz: float) -> Filter:
+def single_tuned(
+    bus: str, vn_kv: float, q_mvar: float, h_n: float, quality: float, f0_hz: float
+) -> Filter:
     _check(vn_kv, q_mvar, h_n, quality, f0_hz)
-    x_c = vn_kv ** 2 / q_mvar * h_n ** 2 / (h_n ** 2 - 1)
-    return Filter("single-tuned", bus, vn_kv, q_mvar, h_n, quality, f0_hz, x_c, x_c / h_n ** 2,
-                  x_c / h_n / quality)
+    x_c = vn_kv**2 / q_mvar * h_n**2 / (h_n**2 - 1)
+    return Filter(
+        "single-tuned",
+        bus,
+        vn_kv,
+        q_mvar,
+        h_n,
+        quality,
+        f0_hz,
+        x_c,
+        x_c / h_n**2,
+        x_c / h_n / quality,
+    )
 
 
-def c_type(bus: str, vn_kv: float, q_mvar: float, h_n: float, quality: float, f0_hz: float) -> Filter:
+def c_type(
+    bus: str, vn_kv: float, q_mvar: float, h_n: float, quality: float, f0_hz: float
+) -> Filter:
     _check(vn_kv, q_mvar, h_n, quality, f0_hz)
-    x_c1 = vn_kv ** 2 / q_mvar
-    x_l = x_c1 / (h_n ** 2 - 1)
-    return Filter("c-type", bus, vn_kv, q_mvar, h_n, quality, f0_hz, x_c1, x_l, quality * h_n * x_l, x_l)
+    x_c1 = vn_kv**2 / q_mvar
+    x_l = x_c1 / (h_n**2 - 1)
+    return Filter(
+        "c-type",
+        bus,
+        vn_kv,
+        q_mvar,
+        h_n,
+        quality,
+        f0_hz,
+        x_c1,
+        x_l,
+        quality * h_n * x_l,
+        x_l,
+    )
 
 
 def tuning_order(target: float, detune: float = DETUNE) -> float:
@@ -178,10 +226,12 @@ def tuning_order(target: float, detune: float = DETUNE) -> float:
 
 
 def grid_impedance(hs, vn_kv: float, sk_mva: float, z_tr=None) -> np.ndarray:
-    """Z_s (ohm at ``vn_kv``) per order: the screen's j h U^2 / S_sc, plus the
-    transformers' ``z_tr = (r, x)`` at f0 as R sqrt(h) + j h X."""
+    """
+    Z_s (ohm at ``vn_kv``) per order: the screen's j h U^2 / S_sc, plus the
+    transformers' ``z_tr = (r, x)`` at f0 as R sqrt(h) + j h X.
+    """
     hs = np.asarray(hs, dtype=float)
-    z = 1j * hs * vn_kv ** 2 / sk_mva
+    z = 1j * hs * vn_kv**2 / sk_mva
     if z_tr is not None:
         z = z + z_tr[0] * np.sqrt(hs) + 1j * hs * z_tr[1]
     return z
@@ -194,29 +244,43 @@ def divide(filt: Filter, z_s, hs) -> tuple[np.ndarray, np.ndarray]:
     return np.abs(z_f / total), np.abs(np.asarray(z_s) / total)
 
 
-def duty(filt: Filter, i_h_ka: dict, f_factor: float = 1.0, nominal: Filter | None = None) -> dict:
-    """The main capacitor's duty and the resistor's loss. ``i_h_ka``: the filter's harmonic current
+def duty(
+    filt: Filter, i_h_ka: dict, f_factor: float = 1.0, nominal: Filter | None = None
+) -> dict:
+    """
+    The main capacitor's duty and the resistor's loss. ``i_h_ka``: the filter's harmonic current
     (kA) per order, at its actual order (h f / f0). The fundamental is U_MAX_PU U over |Z_f| at
     ``f_factor``. The rating is the ``nominal`` bank's (``filt`` itself when None), so a corner is
-    judged against the nameplate."""
+    judged against the nameplate.
+    """
     rated = nominal or filt
     z1 = abs(rated.z(np.array([1.0]))[0])
     v_r = U_MAX_PU * rated.vn_kv * rated.x_c / z1
-    q_r = v_r ** 2 / rated.x_c
+    q_r = v_r**2 / rated.x_c
     i_r = v_r / (math.sqrt(3) * rated.x_c)
     i_1 = U_MAX_PU * filt.vn_kv / (math.sqrt(3) * abs(filt.z(np.array([f_factor]))[0]))
-    currents = {f_factor: i_1, **{float(h): float(i) for h, i in i_h_ka.items() if not i <= 0}}  # NaN kept
+    currents = {
+        f_factor: i_1,
+        **{float(h): float(i) for h, i in i_h_ka.items() if not i <= 0},
+    }  # NaN kept
     hs = np.array(list(currents))
     i = np.array(list(currents.values()))
     v = math.sqrt(3) * i * filt.x_c / hs
     share = filt.resistor_share(hs)
     loss = 3e3 * (i * share) ** 2 * filt.r
-    out = {"v_rated_kv": v_r, "q_rated_mvar": q_r,
-           "v_rms_ratio": float(np.sqrt((v ** 2).sum())) / v_r, "v_peak_ratio": float(v.sum()) / v_r,
-           "i_rms_ratio": float(np.sqrt((i ** 2).sum())) / i_r,
-           "kvar_ratio": float((math.sqrt(3) * v * i).sum()) / q_r,
-           "r_loss_kw": float(loss.sum()), "r_loss_fundamental_kw": float(loss[0])}
-    out["over"] = [k for k, lim in DUTY_LIMITS.items() if not out[k] <= lim + 1e-9]       # NaN is over
+    out = {
+        "v_rated_kv": v_r,
+        "q_rated_mvar": q_r,
+        "v_rms_ratio": float(np.sqrt((v**2).sum())) / v_r,
+        "v_peak_ratio": float(v.sum()) / v_r,
+        "i_rms_ratio": float(np.sqrt((i**2).sum())) / i_r,
+        "kvar_ratio": float((math.sqrt(3) * v * i).sum()) / q_r,
+        "r_loss_kw": float(loss.sum()),
+        "r_loss_fundamental_kw": float(loss[0]),
+    }
+    out["over"] = [
+        k for k, lim in DUTY_LIMITS.items() if not out[k] <= lim + 1e-9
+    ]  # NaN is over
     out["verdict"] = "fail" if out["over"] else "pass"
     return out
 
@@ -233,19 +297,24 @@ def set_z(branches, hs) -> np.ndarray:
 
 
 def candidates(targets, buses) -> list:
-    """The filter sets to try, lowest order first: for n = 1 .. len(targets), one branch on each of the
+    """
+    The filter sets to try, lowest order first: for n = 1 .. len(targets), one branch on each of the
     n lowest ``targets`` (each tuned ``DETUNE`` below it), the total Mvar split equally. ``buses`` is
     ``[(name, vn_kv, f0, [total Mvar...])]`` in bus order; every step gives an all-single-tuned set
     and, when the lowest target is at most ``C_TYPE_MAX_ORDER``, a set whose lowest branch is a C-type.
     Ordered for the tie-break: total Mvar, then fewer branches, then bus order, then ``KINDS`` order of
-    the lowest branch."""
+    the lowest branch.
+    """
     targets = sorted({int(t) for t in targets})
     out = []
     for n in range(1, len(targets) + 1):
         for b, (name, vn, f0, steps) in enumerate(buses):
             for q in steps:
                 share = q / n
-                tuned = [single_tuned(name, vn, share, tuning_order(t), Q_SINGLE, f0) for t in targets[:n]]
+                tuned = [
+                    single_tuned(name, vn, share, tuning_order(t), Q_SINGLE, f0)
+                    for t in targets[:n]
+                ]
                 out.append((q, n, b, 0, tuple(tuned)))
                 if targets[0] <= C_TYPE_MAX_ORDER:
                     low = c_type(name, vn, share, tuning_order(targets[0]), Q_CTYPE, f0)
@@ -258,18 +327,79 @@ def candidates(targets, buses) -> list:
 #: At most this many branches, on the lowest triggered orders (assumed).
 MAX_BRANCHES = 4
 COLUMNS = (
-    "candidate", "kind", "bus", "vn_kv", "q_mvar", "q_pct_of_i_l", "orders", "trigger", "branches", "f0_hz",
-    "connection", "tdd_before_pct", "tdd_pct", "tdd_limit_pct", "worst_order", "tdd_verdict", "h_p",
-    "resonance_verdict", "v_rms_ratio", "v_peak_ratio", "i_rms_ratio", "kvar_ratio", "duty_verdict", "r_loss_kw",
-    "r_loss_fundamental_kw", "binding_corner", "verdict", "blocking", "assumed", "spectrum", "note", "label",
+    "candidate",
+    "kind",
+    "bus",
+    "vn_kv",
+    "q_mvar",
+    "q_pct_of_i_l",
+    "orders",
+    "trigger",
+    "branches",
+    "f0_hz",
+    "connection",
+    "tdd_before_pct",
+    "tdd_pct",
+    "tdd_limit_pct",
+    "worst_order",
+    "tdd_verdict",
+    "h_p",
+    "resonance_verdict",
+    "v_rms_ratio",
+    "v_peak_ratio",
+    "i_rms_ratio",
+    "kvar_ratio",
+    "duty_verdict",
+    "r_loss_kw",
+    "r_loss_fundamental_kw",
+    "binding_corner",
+    "verdict",
+    "blocking",
+    "assumed",
+    "spectrum",
+    "note",
+    "label",
 )
 BRANCH_COLUMNS = (
-    "candidate", "branch", "kind", "target_order", "h_n", "quality", "q_mvar", "x_c_ohm", "x_l_ohm", "x_c2_ohm",
-    "r_ohm", "c_uf", "l_mh", "v_c1_kv", "v_rated_kv", "q_rated_mvar", "v_rms_ratio", "v_peak_ratio",
-    "i_rms_ratio", "kvar_ratio", "duty_verdict", "r_loss_kw", "r_loss_fundamental_kw",
+    "candidate",
+    "branch",
+    "kind",
+    "target_order",
+    "h_n",
+    "quality",
+    "q_mvar",
+    "x_c_ohm",
+    "x_l_ohm",
+    "x_c2_ohm",
+    "r_ohm",
+    "c_uf",
+    "l_mh",
+    "v_c1_kv",
+    "v_rated_kv",
+    "q_rated_mvar",
+    "v_rms_ratio",
+    "v_peak_ratio",
+    "i_rms_ratio",
+    "kvar_ratio",
+    "duty_verdict",
+    "r_loss_kw",
+    "r_loss_fundamental_kw",
 )
-SCAN_COLUMNS = ("candidate", "corner_c", "corner_f", "case", "cap_state", "kind", "h_r", "f_hz", "z_peak_ohm", "nearest_order",
-                "margin_h", "limit_h", "verdict")
+SCAN_COLUMNS = (
+    "candidate",
+    "corner_c",
+    "corner_f",
+    "case",
+    "cap_state",
+    "kind",
+    "h_r",
+    "f_hz",
+    "z_peak_ohm",
+    "nearest_order",
+    "margin_h",
+    "limit_h",
+    "verdict",
+)
 NO_FILTER_NEEDED = "no filter needed"
 #: A re-scan |Z| minimum this close to a branch's own tuning is that branch, not a network resonance.
 NOTCH_H = 0.2
@@ -280,13 +410,16 @@ DEMO_SPECTRUM = "demo spectrum"
 
 @dataclasses.dataclass
 class Site:
-    """What the design step reads (the campus driver builds it).
+    """
+    What the design step reads (the campus driver builds it).
 
     ``units``, ``poc``, ``sk_mva`` (S_sc,min), ``i_l_mva``, ``vn_kv``, ``standard``, ``law`` and
     ``basis`` are ``current_tdd.tdd_table``'s; ``net``, ``poc_bus``, ``cases``, ``limit_h``,
     ``limit_assumed`` and ``scan_notes`` ``harmonic_scan.impedance_scan``'s. ``buses``:
     ``[(name, bus index, vn_kv, (r, x) ohm at f0 of the transformers from the PoC, or None)]``, the PoC
-    first. ``background_pct``: a stored background's ``{h: U_h %}``, else empty."""
+    first. ``background_pct``: a stored background's ``{h: U_h %}``, else empty.
+    """
+
     units: object
     poc: str
     sk_mva: float | None
@@ -312,9 +445,9 @@ class Design:
     #: both losses sum the branches. ``binding_corner``: a reject's first failing corner, else the
     #: corner nearest a limit over the TDD, the resonance clearance and the duty.
     rows: object
-    branches: object      # BRANCH_COLUMNS: each candidate's branches, nominal C, worst corner duty
-    scan: object          # SCAN_COLUMNS: the re-scan's resonance rows per candidate and corner
-    envelope: object      # harmonic_scan.ENVELOPE_COLUMNS of the chosen set, nominal C; empty without one
+    branches: object  # BRANCH_COLUMNS: each candidate's branches, nominal C, worst corner duty
+    scan: object  # SCAN_COLUMNS: the re-scan's resonance rows per candidate and corner
+    envelope: object  # harmonic_scan.ENVELOPE_COLUMNS of the chosen set, nominal C; empty without one
     chosen: tuple | None  # the chosen set's branches
 
 
@@ -339,7 +472,9 @@ def _orders(site, i_h) -> list:
     """Every order a resonance is judged against: 6k +- 1, the spectra's and the background's."""
     from gridspine.static.harmonic_scan import characteristic_orders
 
-    content = {int(h) for h, v in i_h.items() if v > 0} | {int(h) for h, v in site.background_pct.items() if v > 0}
+    content = {int(h) for h, v in i_h.items() if v > 0} | {
+        int(h) for h, v in site.background_pct.items() if v > 0
+    }
     return sorted(characteristic_orders() | content)
 
 
@@ -351,57 +486,106 @@ def _positive(v) -> bool:
 
 
 def _status(verdict: str, note: str, tdd_before=None) -> dict:
-    return dict.fromkeys(COLUMNS) | {"verdict": verdict, "note": note, "tdd_before_pct": tdd_before,
-                                     "assumed": True, "label": LABEL}
+    return dict.fromkeys(COLUMNS) | {
+        "verdict": verdict,
+        "note": note,
+        "tdd_before_pct": tdd_before,
+        "assumed": True,
+        "label": LABEL,
+    }
 
 
 def _triggers(tdd: dict, resonance) -> list:
-    """``[(order, why)]``: each failing IEEE 519 order (the worst, for a TDD-only fail), and each
-    flagged resonance's nearest order."""
+    """
+    ``[(order, why)]``: each failing IEEE 519 order (the worst, for a TDD-only fail), and each
+    flagged resonance's nearest order.
+    """
     out = []
     if tdd["verdict"] == "fail":
         failing = tdd["failing_orders"] or [tdd["worst_order"]]
         out += [(int(h), f"IEEE 519 fails at order {h}") for h in failing]
     for r in resonance[resonance["verdict"] == "flag"].itertuples(index=False):
-        out.append((int(r.nearest_order), f"{r.kind} resonance at h {r.h_r:.2f} near order {r.nearest_order}"))
+        out.append(
+            (
+                int(r.nearest_order),
+                f"{r.kind} resonance at h {r.h_r:.2f} near order {r.nearest_order}",
+            )
+        )
     return [t for t in out if t[0] >= 2]
 
 
 def design(site: Site) -> Design:
-    """Judge the candidate sets on the lowest ``MAX_BRANCHES`` triggered orders and choose the
-    smallest total Mvar that passes at every corner (ties as ``candidates`` orders them)."""
+    """
+    Judge the candidate sets on the lowest ``MAX_BRANCHES`` triggered orders and choose the
+    smallest total Mvar that passes at every corner (ties as ``candidates`` orders them).
+    """
     import pandas as pd
 
     from gridspine.static import current_tdd as td
     from gridspine.static import harmonic_scan as hs
 
     def tdd(transfer=None):
-        return td.tdd_table(site.units, {site.poc: site.sk_mva}, {site.poc: site.i_l_mva}, {site.poc: site.vn_kv},
-                            site.standard, law=site.law, basis=site.basis,
-                            transfer_by_poc=None if transfer is None else {site.poc: transfer}).iloc[0].to_dict()
+        return (
+            td.tdd_table(
+                site.units,
+                {site.poc: site.sk_mva},
+                {site.poc: site.i_l_mva},
+                {site.poc: site.vn_kv},
+                site.standard,
+                law=site.law,
+                basis=site.basis,
+                transfer_by_poc=None if transfer is None else {site.poc: transfer},
+            )
+            .iloc[0]
+            .to_dict()
+        )
 
     i_h, demo = _sources(site)
     orders = _orders(site, i_h)
-    scan_kw = dict(spectrum_orders=orders, spectrum_demo=demo, limit_h=site.limit_h,
-                   limit_assumed=site.limit_assumed, notes=site.scan_notes)
+    scan_kw = dict(
+        spectrum_orders=orders,
+        spectrum_demo=demo,
+        limit_h=site.limit_h,
+        limit_assumed=site.limit_assumed,
+        notes=site.scan_notes,
+    )
     before = tdd()
     base = hs.impedance_scan(site.net, site.poc_bus, site.cases, **scan_kw)
     triggers = _triggers(before, base.resonance)
-    empty = Design(pd.DataFrame(columns=list(COLUMNS)), pd.DataFrame(columns=list(BRANCH_COLUMNS)),
-                   pd.DataFrame(columns=list(SCAN_COLUMNS)), pd.DataFrame(columns=list(hs.ENVELOPE_COLUMNS)), None)
+    empty = Design(
+        pd.DataFrame(columns=list(COLUMNS)),
+        pd.DataFrame(columns=list(BRANCH_COLUMNS)),
+        pd.DataFrame(columns=list(SCAN_COLUMNS)),
+        pd.DataFrame(columns=list(hs.ENVELOPE_COLUMNS)),
+        None,
+    )
 
     def status(verdict, note, tdd_before=None):
-        return dataclasses.replace(empty, rows=pd.DataFrame([_status(verdict, note, tdd_before)],
-                                                            columns=list(COLUMNS)))
+        return dataclasses.replace(
+            empty,
+            rows=pd.DataFrame(
+                [_status(verdict, note, tdd_before)], columns=list(COLUMNS)
+            ),
+        )
 
     tdd_unknown = before["verdict"] == "unknown"
     if not triggers:
         if tdd_unknown:
-            return status(NOT_EVALUATED, f"not evaluated: IEEE 519 is unknown ({before['note']}) "
-                                         "and no resonance flags")
-        return status(NO_FILTER_NEEDED, "IEEE 519 passes and no resonance flags", before["tdd_pct"])
+            return status(
+                NOT_EVALUATED,
+                f"not evaluated: IEEE 519 is unknown ({before['note']}) "
+                "and no resonance flags",
+            )
+        return status(
+            NO_FILTER_NEEDED,
+            "IEEE 519 passes and no resonance flags",
+            before["tdd_pct"],
+        )
     if not _positive(site.i_l_mva):
-        return status(NOT_EVALUATED, "not evaluated: no load behind the PoC (I_L) to size the filter against")
+        return status(
+            NOT_EVALUATED,
+            "not evaluated: no load behind the PoC (I_L) to size the filter against",
+        )
     if not _positive(site.sk_mva):
         return status(NOT_EVALUATED, "not evaluated: no short-circuit level at the PoC")
     targets = sorted({h for h, _ in triggers})[:MAX_BRANCHES]
@@ -410,18 +594,31 @@ def design(site: Site) -> Design:
     steps = [frac * site.i_l_mva for frac in MVAR_STEPS]
     sets = candidates(targets, [(name, vn, f0, steps) for name, _, vn, _ in site.buses])
     where = {name: (idx, vn, z_tr) for name, idx, vn, z_tr in site.buses}
-    notes = [ASSUMED_NOTE] + ([DEMO_SPECTRUM] if demo else []) + \
-        (["IEEE 519 unknown before the filter, so its TDD is not judged"] if tdd_unknown else [])
+    notes = (
+        [ASSUMED_NOTE]
+        + ([DEMO_SPECTRUM] if demo else [])
+        + (
+            ["IEEE 519 unknown before the filter, so its TDD is not judged"]
+            if tdd_unknown
+            else []
+        )
+    )
     if len({h for h, _ in triggers}) > MAX_BRANCHES:
         notes.append(f"branches on the lowest {MAX_BRANCHES} triggered orders only")
     rows, branch_rows, scans, chosen, chosen_env = [], [], [], None, None
     for k, branches in enumerate(sets):
         idx, vn, z_tr = where[branches[0].bus]
-        row, b_rows, scan_rows, env = _judge(k, branches, idx, vn, z_tr, site, i_h, orders, tdd, tdd_unknown,
-                                             scan_kw)
-        row.update(orders=";".join(map(str, targets)), trigger=trigger, tdd_before_pct=before["tdd_pct"],
-                   q_pct_of_i_l=100.0 * row["q_mvar"] / site.i_l_mva, spectrum=DEMO_SPECTRUM if demo else "vendor",
-                   note="; ".join(notes))
+        row, b_rows, scan_rows, env = _judge(
+            k, branches, idx, vn, z_tr, site, i_h, orders, tdd, tdd_unknown, scan_kw
+        )
+        row.update(
+            orders=";".join(map(str, targets)),
+            trigger=trigger,
+            tdd_before_pct=before["tdd_pct"],
+            q_pct_of_i_l=100.0 * row["q_mvar"] / site.i_l_mva,
+            spectrum=DEMO_SPECTRUM if demo else "vendor",
+            note="; ".join(notes),
+        )
         if row["verdict"] == "pass" and chosen is None:
             row["verdict"], chosen, chosen_env = "chosen", branches, env
         rows.append(row)
@@ -430,15 +627,22 @@ def design(site: Site) -> Design:
     if chosen is None:
         for row in rows:
             row["note"] += "; no candidate passes at every corner"
-    return Design(pd.DataFrame(rows, columns=list(COLUMNS)), pd.DataFrame(branch_rows, columns=list(BRANCH_COLUMNS)),
-                  pd.DataFrame(scans, columns=list(SCAN_COLUMNS)),
-                  empty.envelope if chosen_env is None else chosen_env.reindex(columns=list(hs.ENVELOPE_COLUMNS)),
-                  chosen)
+    return Design(
+        pd.DataFrame(rows, columns=list(COLUMNS)),
+        pd.DataFrame(branch_rows, columns=list(BRANCH_COLUMNS)),
+        pd.DataFrame(scans, columns=list(SCAN_COLUMNS)),
+        empty.envelope
+        if chosen_env is None
+        else chosen_env.reindex(columns=list(hs.ENVELOPE_COLUMNS)),
+        chosen,
+    )
 
 
 def _ratio(value, limit) -> float:
-    """``value / limit`` as a use of the limit; NaN or a missing value counts as over it, and a zero margin
-    to a resonance as infinitely over."""
+    """
+    ``value / limit`` as a use of the limit; NaN or a missing value counts as over it, and a zero margin
+    to a resonance as infinitely over.
+    """
     if value is None or limit is None:
         return -math.inf
     if limit == 0 or value != value:
@@ -474,16 +678,24 @@ def _judge(k, branches, idx, vn, z_tr, site, i_h, orders, tdd, tdd_unknown, scan
         # the TDD with the grid's share of each order
         if not tdd_unknown and len(hs_):
             h_eff = hs_ * f
-            to_grid, _ = _divide_set(bc, grid_impedance(h_eff, vn, site.sk_mva, z_tr), h_eff)
+            to_grid, _ = _divide_set(
+                bc, grid_impedance(h_eff, vn, site.sk_mva, z_tr), h_eff
+            )
             t = tdd(dict(zip((int(h) for h in hs_), to_grid)))
             if (c, f) == (1.0, 1.0):
                 nominal_tdd = t
             if t["verdict"] != "pass":
                 tdd_verdict = "fail"
-                what = ", ".join(f"order {h}" for h in t["failing_orders"]) or f"TDD {t['tdd_pct']:.3g} %"
+                what = (
+                    ", ".join(f"order {h}" for h in t["failing_orders"])
+                    or f"TDD {t['tdd_pct']:.3g} %"
+                )
                 blocking.append(f"{label}: IEEE 519 fails at {what}")
-            use[label] = max(use[label], _ratio(t["tdd_pct"], t["tdd_limit_pct"]),
-                             _ratio(t["worst_i_h_pct"], t["worst_limit_pct"]))
+            use[label] = max(
+                use[label],
+                _ratio(t["tdd_pct"], t["tdd_limit_pct"]),
+                _ratio(t["worst_i_h_pct"], t["worst_limit_pct"]),
+            )
         # each capacitor's duty: the plant's and the background's current into the set, split by branch
         currents = {}
         for h in sorted({*i_h, *bg}):
@@ -495,20 +707,34 @@ def _judge(k, branches, idx, vn, z_tr, site, i_h, orders, tdd, tdd_unknown, scan
             i += bg.get(h, 0.0) / 100.0 * vn / (math.sqrt(3) * abs(z_f + z_s[0]))
             currents[he[0]] = (i, z_f)
         for j, (b, nominal) in enumerate(zip(bc, branches)):
-            d = duty(b, {h: i * abs(z_f / b.z([h])[0]) for h, (i, z_f) in currents.items()}, f, nominal=nominal)
+            d = duty(
+                b,
+                {h: i * abs(z_f / b.z([h])[0]) for h, (i, z_f) in currents.items()},
+                f,
+                nominal=nominal,
+            )
             for key in duty_keys:
                 worst[j][key] = max(worst[j][key], d[key])
             if (c, f) == (1.0, 1.0):
                 fundamental[j] = d["r_loss_fundamental_kw"]
             if d["over"]:
                 over[j] = True
-                blocking.append(f"{label}: branch {j + 1} (order {b.h_n / (1 - DETUNE):.0f}) capacitor duty over "
-                                f"IEEE 18 ({', '.join(d['over'])})")
-            use[label] = max(use[label], *(_ratio(d[key], lim) for key, lim in DUTY_LIMITS.items()))
+                blocking.append(
+                    f"{label}: branch {j + 1} (order {b.h_n / (1 - DETUNE):.0f}) capacitor duty over "
+                    f"IEEE 18 ({', '.join(d['over'])})"
+                )
+            use[label] = max(
+                use[label], *(_ratio(d[key], lim) for key, lim in DUTY_LIMITS.items())
+            )
         # the re-scan with the set in, judged against every order with content at h f / f0
         if c not in rescans:
-            rescans[c] = hs.impedance_scan(site.net, site.poc_bus, site.cases,
-                                           filters=tuple((idx, b.z) for b in bc), **scan_kw)
+            rescans[c] = hs.impedance_scan(
+                site.net,
+                site.poc_bus,
+                site.cases,
+                filters=tuple((idx, b.z) for b in bc),
+                **scan_kw,
+            )
             if c == 1.0:
                 env = rescans[c].envelope
         notches = [b.tuned_order for b in bc]
@@ -516,39 +742,91 @@ def _judge(k, branches, idx, vn, z_tr, site, i_h, orders, tdd, tdd_unknown, scan
             m, order = margin(r.h_r, orders, f)
             verdict = hs.judge(m, limit)
             if r.kind == "series" and any(abs(r.h_r - n) <= NOTCH_H for n in notches):
-                verdict = OWN_NOTCH                     # the filter's own tuning, not a network resonance
-            scan_rows.append({"candidate": k, "corner_c": c, "corner_f": f, "case": r.case,
-                              "cap_state": r.cap_state, "kind": r.kind, "h_r": r.h_r, "f_hz": r.f_hz,
-                              "z_peak_ohm": r.z_peak_ohm, "nearest_order": order, "margin_h": m, "limit_h": limit,
-                              "verdict": verdict})
+                verdict = OWN_NOTCH  # the filter's own tuning, not a network resonance
+            scan_rows.append(
+                {
+                    "candidate": k,
+                    "corner_c": c,
+                    "corner_f": f,
+                    "case": r.case,
+                    "cap_state": r.cap_state,
+                    "kind": r.kind,
+                    "h_r": r.h_r,
+                    "f_hz": r.f_hz,
+                    "z_peak_ohm": r.z_peak_ohm,
+                    "nearest_order": order,
+                    "margin_h": m,
+                    "limit_h": limit,
+                    "verdict": verdict,
+                }
+            )
             if verdict == OWN_NOTCH:
                 continue
-            if (c, f) == (1.0, 1.0) and r.kind == "parallel" and r.h_r < branches[0].h_n \
-                    and (h_p is None or r.h_r > h_p):
+            if (
+                (c, f) == (1.0, 1.0)
+                and r.kind == "parallel"
+                and r.h_r < branches[0].h_n
+                and (h_p is None or r.h_r > h_p)
+            ):
                 h_p = float(r.h_r)
             use[label] = max(use[label], _ratio(limit, m))
             if verdict == "flag":
                 res_verdict = "flag"
-                blocking.append(f"{label}: {r.kind} resonance at h {r.h_r:.2f} within {limit:g} of order {order}")
+                blocking.append(
+                    f"{label}: {r.kind} resonance at h {r.h_r:.2f} within {limit:g} of order {order}"
+                )
     b_rows = []
     for j, b in enumerate(branches):
         rating = duty(b, {})
-        b_rows.append({"candidate": k, "branch": j + 1, "kind": b.kind, "target_order": round(b.h_n / (1 - DETUNE)),
-                       "h_n": b.h_n, "quality": b.quality, "q_mvar": b.q_mvar, "x_c_ohm": b.x_c, "x_l_ohm": b.x_l,
-                       "x_c2_ohm": b.x_c2, "r_ohm": b.r, "c_uf": b.c_uf, "l_mh": b.l_mh, "v_c1_kv": b.v_c1_kv,
-                       "v_rated_kv": rating["v_rated_kv"], "q_rated_mvar": rating["q_rated_mvar"], **worst[j],
-                       "r_loss_fundamental_kw": fundamental[j], "duty_verdict": "fail" if over[j] else "pass"})
+        b_rows.append(
+            {
+                "candidate": k,
+                "branch": j + 1,
+                "kind": b.kind,
+                "target_order": round(b.h_n / (1 - DETUNE)),
+                "h_n": b.h_n,
+                "quality": b.quality,
+                "q_mvar": b.q_mvar,
+                "x_c_ohm": b.x_c,
+                "x_l_ohm": b.x_l,
+                "x_c2_ohm": b.x_c2,
+                "r_ohm": b.r,
+                "c_uf": b.c_uf,
+                "l_mh": b.l_mh,
+                "v_c1_kv": b.v_c1_kv,
+                "v_rated_kv": rating["v_rated_kv"],
+                "q_rated_mvar": rating["q_rated_mvar"],
+                **worst[j],
+                "r_loss_fundamental_kw": fundamental[j],
+                "duty_verdict": "fail" if over[j] else "pass",
+            }
+        )
     failed = bool(blocking)
-    row = {"candidate": k, "kind": " + ".join(b.kind for b in branches), "bus": branches[0].bus, "vn_kv": vn,
-           "q_mvar": sum(b.q_mvar for b in branches), "branches": len(branches), "f0_hz": branches[0].f0_hz,
-           "connection": CONNECTION, "tdd_pct": None if nominal_tdd is None else nominal_tdd["tdd_pct"],
-           "tdd_limit_pct": None if nominal_tdd is None else nominal_tdd["tdd_limit_pct"],
-           "worst_order": None if nominal_tdd is None else nominal_tdd["worst_order"],
-           "tdd_verdict": "unknown" if tdd_unknown else tdd_verdict, "h_p": h_p, "resonance_verdict": res_verdict,
-           **{key: max(w[key] for w in worst) for key in DUTY_LIMITS},
-           "r_loss_kw": sum(w["r_loss_kw"] for w in worst), "r_loss_fundamental_kw": sum(fundamental),
-           "duty_verdict": "fail" if any(over) else "pass",
-           "binding_corner": blocking[0].split(":")[0] if failed else max(use, key=lambda lb: use[lb]),
-           "verdict": "reject" if failed else "pass", "blocking": "; ".join(blocking), "assumed": True,
-           "label": LABEL}
+    row = {
+        "candidate": k,
+        "kind": " + ".join(b.kind for b in branches),
+        "bus": branches[0].bus,
+        "vn_kv": vn,
+        "q_mvar": sum(b.q_mvar for b in branches),
+        "branches": len(branches),
+        "f0_hz": branches[0].f0_hz,
+        "connection": CONNECTION,
+        "tdd_pct": None if nominal_tdd is None else nominal_tdd["tdd_pct"],
+        "tdd_limit_pct": None if nominal_tdd is None else nominal_tdd["tdd_limit_pct"],
+        "worst_order": None if nominal_tdd is None else nominal_tdd["worst_order"],
+        "tdd_verdict": "unknown" if tdd_unknown else tdd_verdict,
+        "h_p": h_p,
+        "resonance_verdict": res_verdict,
+        **{key: max(w[key] for w in worst) for key in DUTY_LIMITS},
+        "r_loss_kw": sum(w["r_loss_kw"] for w in worst),
+        "r_loss_fundamental_kw": sum(fundamental),
+        "duty_verdict": "fail" if any(over) else "pass",
+        "binding_corner": blocking[0].split(":")[0]
+        if failed
+        else max(use, key=lambda lb: use[lb]),
+        "verdict": "reject" if failed else "pass",
+        "blocking": "; ".join(blocking),
+        "assumed": True,
+        "label": LABEL,
+    }
     return row, b_rows, scan_rows, env

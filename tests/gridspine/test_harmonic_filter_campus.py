@@ -1,5 +1,8 @@
-"""The harmonic filter design of a campus run (DC template review 08): the
-four CSVs, the candidate buses and the chosen set in the reactive balance."""
+"""
+The harmonic filter design of a campus run (DC template review 08): the
+four CSVs, the candidate buses and the chosen set in the reactive balance.
+"""
+
 import pandas as pd
 import pytest
 
@@ -27,8 +30,10 @@ def test_the_run_writes_the_design_and_chooses_a_bank(tmp_path):
     run, _ = _run(tmp_path, _hub(rated=(15.0, 5.0)))
     d = harmonic_filter_campus(run)
     rows = pd.read_csv(run / HARMONIC_FILTER_CSV)
-    assert list(rows.columns) == [*hf.COLUMNS, *BALANCE_COLUMNS] and len(rows) == len(d.rows)
-    assert set(rows["bus"]) == {"GRID", "MV"}                  # the PCC and the compensation bus
+    assert list(rows.columns) == [*hf.COLUMNS, *BALANCE_COLUMNS] and len(rows) == len(
+        d.rows
+    )
+    assert set(rows["bus"]) == {"GRID", "MV"}  # the PCC and the compensation bus
     chosen = rows[rows["verdict"] == "chosen"]
     assert len(chosen) == 1
     c = chosen.iloc[0]
@@ -36,9 +41,13 @@ def test_the_run_writes_the_design_and_chooses_a_bank(tmp_path):
     assert c["balance_note"] == BALANCE_NOT_SIZED and pd.isna(c["q_cap_with_mvar"])
     assert (rows.loc[rows["verdict"] != "chosen", "balance_note"]).isna().all()
     branches = pd.read_csv(run / HARMONIC_FILTER_BRANCHES_CSV)
-    assert list(branches.columns) == list(hf.BRANCH_COLUMNS) and set(branches["candidate"]) == set(rows["candidate"])
+    assert list(branches.columns) == list(hf.BRANCH_COLUMNS) and set(
+        branches["candidate"]
+    ) == set(rows["candidate"])
     scan = pd.read_csv(run / HARMONIC_FILTER_SCAN_CSV)
-    assert list(scan.columns) == list(hf.SCAN_COLUMNS) and set(zip(scan["corner_c"], scan["corner_f"])) == set(hf.CORNERS)
+    assert list(scan.columns) == list(hf.SCAN_COLUMNS) and set(
+        zip(scan["corner_c"], scan["corner_f"])
+    ) == set(hf.CORNERS)
     env = pd.read_csv(run / HARMONIC_FILTER_ENVELOPE_CSV)
     assert list(env["h"]) == list(range(1, 51))
 
@@ -48,7 +57,11 @@ def test_a_passing_campus_writes_one_status_row(tmp_path):
     harmonic_filter_campus(run)
     rows = pd.read_csv(run / HARMONIC_FILTER_CSV)
     assert list(rows["verdict"]) == [hf.NO_FILTER_NEEDED]
-    for name in (HARMONIC_FILTER_BRANCHES_CSV, HARMONIC_FILTER_SCAN_CSV, HARMONIC_FILTER_ENVELOPE_CSV):
+    for name in (
+        HARMONIC_FILTER_BRANCHES_CSV,
+        HARMONIC_FILTER_SCAN_CSV,
+        HARMONIC_FILTER_ENVELOPE_CSV,
+    ):
         assert pd.read_csv(run / name).empty
 
 
@@ -68,12 +81,17 @@ def test_a_fixed_shunt_is_counted_and_none_changes_nothing(tmp_path):
     run, _ = _run(tmp_path, _hub(rated=(15.0, 5.0)))
     campus = load_run_campus(run)
     hourly, _ = campus_tables(run)
-    rows = hourly[(hourly["period"] == hourly["period"].iloc[0]) & (hourly["hour"] == hourly["hour"].iloc[0])]
+    rows = hourly[
+        (hourly["period"] == hourly["period"].iloc[0])
+        & (hourly["hour"] == hourly["hour"].iloc[0])
+    ]
     req = ReactiveRequirement(q_limit_mvar=1e6, clause="test", source="assumed")
     plain = reactive_need(campus, rows, req)
     same = reactive_need(campus, rows, req, fixed_shunts=())
     assert same == plain and plain.compliant_without
-    assert plain.q0_mvar == pytest.approx(PLAIN_Q0, rel=1e-6)            # master's value on this fixture
+    assert plain.q0_mvar == pytest.approx(
+        PLAIN_Q0, rel=1e-6
+    )  # master's value on this fixture
     five = reactive_need(campus, rows, req, fixed_shunts=(("MV", 5.0),))
     # 5 Mvar at 1 pu less the transformer's change in losses: the PCC imports about 5 Mvar less
     assert plain.q0_mvar - five.q0_mvar == pytest.approx(5.0, rel=0.1)

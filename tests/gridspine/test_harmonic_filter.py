@@ -1,6 +1,9 @@
-"""Harmonic filter design (DC template review 08): a single-tuned filter by
+"""
+Harmonic filter design (DC template review 08): a single-tuned filter by
 hand, the C-type's zero fundamental loss, the capacitor duty of IEEE 18 /
-IEEE 1531, the shifted parallel resonance and the candidate choice."""
+IEEE 1531, the shifted parallel resonance and the candidate choice.
+"""
+
 import math
 
 import numpy as np
@@ -26,50 +29,77 @@ def test_the_single_tuned_filter_matches_the_hand_values():
     assert f.x_c == pytest.approx(X_C, rel=1e-12)
     assert f.x_l == pytest.approx(X_L, rel=1e-12)
     assert f.r == pytest.approx(R, rel=1e-12)
-    assert f.c_uf == pytest.approx(23.255295660752225, rel=1e-9)         # 1 / (2 pi 60 X_C)
-    assert f.l_mh == pytest.approx(13.696833651578476, rel=1e-9)         # X_L / (2 pi 60)
-    assert f.v_c1_kv == pytest.approx(34.5647226173542, rel=1e-12)       # U h_n^2 / (h_n^2 - 1)
+    assert f.c_uf == pytest.approx(23.255295660752225, rel=1e-9)  # 1 / (2 pi 60 X_C)
+    assert f.l_mh == pytest.approx(13.696833651578476, rel=1e-9)  # X_L / (2 pi 60)
+    assert f.v_c1_kv == pytest.approx(
+        34.5647226173542, rel=1e-12
+    )  # U h_n^2 / (h_n^2 - 1)
     z = f.z(np.array([1.0, 4.7, 5.0]))
-    assert z[0].imag == pytest.approx(X_L - X_C, rel=1e-12)              # -108.9 ohm: 10 Mvar at 33 kV
-    assert z[1] == pytest.approx(complex(R, 0.0), abs=1e-9)              # series resonance at h_n
+    assert z[0].imag == pytest.approx(
+        X_L - X_C, rel=1e-12
+    )  # -108.9 ohm: 10 Mvar at 33 kV
+    assert z[1] == pytest.approx(complex(R, 0.0), abs=1e-9)  # series resonance at h_n
     assert z[2] == pytest.approx(complex(R, 5 * X_L - X_C / 5), rel=1e-12)
 
 
 def test_the_grid_takes_the_current_divider_share_by_hand():
     f = _hand()
-    zs = hf.grid_impedance(np.array([5.0]), 33.0, 500.0)                  # j 5 * 33^2/500
+    zs = hf.grid_impedance(np.array([5.0]), 33.0, 500.0)  # j 5 * 33^2/500
     assert zs[0] == pytest.approx(complex(0.0, 10.89), rel=1e-12)
     to_grid, to_filter = hf.divide(f, zs, np.array([5.0]))
-    assert to_grid[0] == pytest.approx(0.2204300954332745, rel=1e-9)     # |Z_f / (Z_f + Z_s)|
-    assert to_filter[0] == pytest.approx(0.7829774851742571, rel=1e-9)   # |Z_s / (Z_f + Z_s)|
+    assert to_grid[0] == pytest.approx(
+        0.2204300954332745, rel=1e-9
+    )  # |Z_f / (Z_f + Z_s)|
+    assert to_filter[0] == pytest.approx(
+        0.7829774851742571, rel=1e-9
+    )  # |Z_s / (Z_f + Z_s)|
 
 
 def test_the_scan_shows_the_shifted_parallel_resonance_by_hand():
     net = pp.create_empty_network(sn_mva=100.0, f_hz=60.0)
     b = pp.create_bus(net, vn_kv=33.0, name="MV")
-    pp.create_ext_grid(net, b, s_sc_max_mva=500.0, s_sc_min_mva=500.0, rx_max=0.0, rx_min=0.0)
+    pp.create_ext_grid(
+        net, b, s_sc_max_mva=500.0, s_sc_min_mva=500.0, rx_max=0.0, rx_min=0.0
+    )
     f = _hand()
     study = hs.impedance_scan(net, b, {"normal": (500.0, 0.0)}, filters=((b, f.z),))
-    h_p = math.sqrt(X_C / (X_L + 33.0 ** 2 / 500.0))                     # 3.94: below h_n = 4.7
+    h_p = math.sqrt(X_C / (X_L + 33.0**2 / 500.0))  # 3.94: below h_n = 4.7
     assert h_p == pytest.approx(3.941654943180059, rel=1e-12)
     res = study.resonance
     assert len(res) == 1 and res.iloc[0]["kind"] == "parallel"
     assert abs(res.iloc[0]["h_r"] - h_p) <= hs.DH
     z5 = study.scan.set_index("h").at[5.0, "z_ohm"]
-    assert z5 == pytest.approx(abs(1 / (1 / complex(0, 10.89) + 1 / f.z(np.array([5.0]))[0])), rel=1e-9)
+    assert z5 == pytest.approx(
+        abs(1 / (1 / complex(0, 10.89) + 1 / f.z(np.array([5.0]))[0])), rel=1e-9
+    )
 
 
 def test_without_filters_the_scan_is_unchanged():
     net = pp.create_empty_network(sn_mva=100.0, f_hz=60.0)
     b = pp.create_bus(net, vn_kv=33.0, name="MV")
-    pp.create_ext_grid(net, b, s_sc_max_mva=500.0, s_sc_min_mva=500.0, rx_max=0.0, rx_min=0.0)
-    z = hs.z_poc(net, b, 500.0, 0.0, {}, hs.switched_shunts(net), np.array([1.0, 5.0]), case="normal")
-    assert z == pytest.approx(np.array([10.89j / 5, 10.89j]), rel=1e-12)  # c = 1: j h U^2 / S_sc
+    pp.create_ext_grid(
+        net, b, s_sc_max_mva=500.0, s_sc_min_mva=500.0, rx_max=0.0, rx_min=0.0
+    )
+    z = hs.z_poc(
+        net,
+        b,
+        500.0,
+        0.0,
+        {},
+        hs.switched_shunts(net),
+        np.array([1.0, 5.0]),
+        case="normal",
+    )
+    assert z == pytest.approx(
+        np.array([10.89j / 5, 10.89j]), rel=1e-12
+    )  # c = 1: j h U^2 / S_sc
 
 
 def test_the_capacitor_duty_matches_ieee_18_by_hand():
     f = _hand()
-    i5 = 2.0 * 0.7829774851742571 / (math.sqrt(3) * 33.0)              # 2 MVA of 5th, its filter share, kA
+    i5 = (
+        2.0 * 0.7829774851742571 / (math.sqrt(3) * 33.0)
+    )  # 2 MVA of 5th, its filter share, kA
     d = hf.duty(f, {5.0: i5})
     # rated at the steady maximum voltage: V_R = 1.05 U X_C / |Z_f(1)|, Q_R = V_R^2 / X_C
     assert d["v_rated_kv"] == pytest.approx(36.292395493497814, rel=1e-9)
@@ -79,26 +109,45 @@ def test_the_capacitor_duty_matches_ieee_18_by_hand():
     assert d["i_rms_ratio"] == pytest.approx(1.0110603360077914, rel=1e-9)
     assert d["kvar_ratio"] == pytest.approx(1.0044486006096376, rel=1e-9)
     assert d["verdict"] == "pass"
-    assert d["r_loss_kw"] == pytest.approx(62.78856409084804, rel=1e-9)  # 3 (I_1^2 + I_5^2) R
-    assert d["r_loss_fundamental_kw"] == pytest.approx(3 * 0.1836995073786332 ** 2 * R * 1e3, rel=1e-9)
+    assert d["r_loss_kw"] == pytest.approx(
+        62.78856409084804, rel=1e-9
+    )  # 3 (I_1^2 + I_5^2) R
+    assert d["r_loss_fundamental_kw"] == pytest.approx(
+        3 * 0.1836995073786332**2 * R * 1e3, rel=1e-9
+    )
 
 
-@pytest.mark.parametrize("which, limit", [("v_rms_ratio", 1.10), ("v_peak_ratio", 1.20),
-                                         ("i_rms_ratio", 1.35), ("kvar_ratio", 1.35)])
+@pytest.mark.parametrize(
+    "which, limit",
+    [
+        ("v_rms_ratio", 1.10),
+        ("v_peak_ratio", 1.20),
+        ("i_rms_ratio", 1.35),
+        ("kvar_ratio", 1.35),
+    ],
+)
 def test_each_duty_limit_is_ieee_18s(which, limit):
     assert hf.DUTY_LIMITS[which] == limit
 
 
 def test_too_much_harmonic_current_fails_the_duty_and_names_the_limit():
-    d = hf.duty(_hand(), {5.0: 0.25})                                   # V_5 / V_1 = (0.25 / 5) / 0.1837
+    d = hf.duty(_hand(), {5.0: 0.25})  # V_5 / V_1 = (0.25 / 5) / 0.1837
     assert d["verdict"] == "fail"
-    assert d["over"] == ["v_peak_ratio", "i_rms_ratio", "kvar_ratio"]       # 1.27, 1.69, 1.37
+    assert d["over"] == [
+        "v_peak_ratio",
+        "i_rms_ratio",
+        "kvar_ratio",
+    ]  # 1.27, 1.69, 1.37
 
 
 def test_the_c_type_takes_no_fundamental_loss_and_is_tuned_at_h_n():
     f = hf.c_type("MV", 33.0, 10.0, 2.82, 2.0, 50.0)
-    assert f.x_c == pytest.approx(108.9, rel=1e-12)                    # the main capacitor carries Q
-    assert f.x_c2 == pytest.approx(f.x_l, rel=1e-12) == pytest.approx(108.9 / (2.82 ** 2 - 1), rel=1e-12)
+    assert f.x_c == pytest.approx(108.9, rel=1e-12)  # the main capacitor carries Q
+    assert (
+        f.x_c2
+        == pytest.approx(f.x_l, rel=1e-12)
+        == pytest.approx(108.9 / (2.82**2 - 1), rel=1e-12)
+    )
     assert f.r == pytest.approx(2.0 * 2.82 * f.x_l, rel=1e-12)
     assert f.z(np.array([1.0]))[0] == pytest.approx(complex(0.0, -108.9), rel=1e-12)
     assert f.resistor_share(np.array([1.0]))[0] == 0.0
@@ -114,13 +163,16 @@ def test_the_tuning_order_is_detuned_below_the_target():
     assert hf.DETUNE == 0.06
 
 
-@pytest.mark.parametrize("args, match", [
-    (("MV", 33.0, 0.0, 4.7, 40.0, 60.0), "Mvar"),
-    (("MV", 33.0, 10.0, 1.0, 40.0, 60.0), "tuning order"),
-    (("MV", 33.0, 10.0, 4.7, 0.0, 60.0), "quality"),
-    (("MV", 0.0, 10.0, 4.7, 40.0, 60.0), "kV"),
-    (("MV", 33.0, 10.0, 4.7, 40.0, 0.0), "f0"),
-])
+@pytest.mark.parametrize(
+    "args, match",
+    [
+        (("MV", 33.0, 0.0, 4.7, 40.0, 60.0), "Mvar"),
+        (("MV", 33.0, 10.0, 1.0, 40.0, 60.0), "tuning order"),
+        (("MV", 33.0, 10.0, 4.7, 0.0, 60.0), "quality"),
+        (("MV", 0.0, 10.0, 4.7, 40.0, 60.0), "kV"),
+        (("MV", 33.0, 10.0, 4.7, 40.0, 0.0), "f0"),
+    ],
+)
 def test_a_bad_design_input_is_refused(args, match):
     with pytest.raises(ContractError, match=match):
         hf.single_tuned(*args)
@@ -128,7 +180,13 @@ def test_a_bad_design_input_is_refused(args, match):
 
 def test_the_corners_scale_c_and_shift_the_frequency():
     f = _hand()
-    assert set(hf.CORNERS) == {(1.0, 1.0), (0.95, 0.99), (0.95, 1.01), (1.10, 0.99), (1.10, 1.01)}
+    assert set(hf.CORNERS) == {
+        (1.0, 1.0),
+        (0.95, 0.99),
+        (0.95, 1.01),
+        (1.10, 0.99),
+        (1.10, 1.01),
+    }
     hi = f.at_corner(1.10)
     assert hi.x_c == pytest.approx(X_C / 1.10, rel=1e-12) and hi.x_l == f.x_l
     # more C tunes lower: h_n' = h_n / sqrt(1.1)
@@ -149,25 +207,52 @@ import pandas as pd  # noqa: E402
 def _site(source="18-pulse", spectrum=None, bank_mvar=None, i_l=20.0):
     net = pp.create_empty_network(sn_mva=100.0, f_hz=60.0)
     b = pp.create_bus(net, vn_kv=33.0, name="PoC")
-    pp.create_ext_grid(net, b, s_sc_max_mva=800.0, s_sc_min_mva=500.0, rx_max=0.1, rx_min=0.1)
+    pp.create_ext_grid(
+        net, b, s_sc_max_mva=800.0, s_sc_min_mva=500.0, rx_max=0.1, rx_min=0.1
+    )
     if bank_mvar:
-        pp.create_shunt(net, b, q_mvar=-bank_mvar, p_mw=0.0, step=1, max_step=1, name="C1")
-    units = pd.DataFrame([{"unit": "drive", "poc": "PoC", "rated_mva": 20.0, "harmonic_source": source,
-                           "harmonic_spectrum": spectrum}])
-    return hf.Site(units=units, poc="PoC", sk_mva=500.0, i_l_mva=i_l, vn_kv=33.0, standard="ieee519-2014",
-                   net=net, poc_bus=b, cases={"max": (800.0, 0.1), "min": (500.0, 0.1)}, buses=[("PoC", b, 33.0, None)])
+        pp.create_shunt(
+            net, b, q_mvar=-bank_mvar, p_mw=0.0, step=1, max_step=1, name="C1"
+        )
+    units = pd.DataFrame(
+        [
+            {
+                "unit": "drive",
+                "poc": "PoC",
+                "rated_mva": 20.0,
+                "harmonic_source": source,
+                "harmonic_spectrum": spectrum,
+            }
+        ]
+    )
+    return hf.Site(
+        units=units,
+        poc="PoC",
+        sk_mva=500.0,
+        i_l_mva=i_l,
+        vn_kv=33.0,
+        standard="ieee519-2014",
+        net=net,
+        poc_bus=b,
+        cases={"max": (800.0, 0.1), "min": (500.0, 0.1)},
+        buses=[("PoC", b, 33.0, None)],
+    )
 
 
 def test_the_smallest_passing_set_is_chosen_and_every_reject_names_its_block():
-    d = hf.design(_site())                      # 18-pulse demo at Isc/IL 25: the 17th fails (3 % > 2.5 %)
+    d = hf.design(_site())  # 18-pulse demo at Isc/IL 25: the 17th fails (3 % > 2.5 %)
     rows = d.rows
     assert rows.iloc[0]["tdd_before_pct"] == pytest.approx(4.804165, rel=1e-6)
-    assert rows.iloc[0]["orders"] == "17;35;37"                      # each failing order
+    assert rows.iloc[0]["orders"] == "17;35;37"  # each failing order
     chosen = rows[rows["verdict"] == "chosen"]
     assert len(chosen) == 1
     c = chosen.iloc[0]
     assert (c["q_mvar"], c["kind"], c["branches"]) == (5.0, "single-tuned", 1)
-    assert c["tdd_verdict"] == "pass" and c["resonance_verdict"] == "clear" and c["duty_verdict"] == "pass"
+    assert (
+        c["tdd_verdict"] == "pass"
+        and c["resonance_verdict"] == "clear"
+        and c["duty_verdict"] == "pass"
+    )
     assert c["binding_corner"] in {hf.corner_label(*k) for k in hf.CORNERS}
     passing = rows[rows["verdict"].isin(["chosen", "pass"])]
     assert c["q_mvar"] == passing["q_mvar"].min()
@@ -175,37 +260,64 @@ def test_the_smallest_passing_set_is_chosen_and_every_reject_names_its_block():
     assert len(rejected) and rejected["blocking"].str.len().gt(0).all()
     assert rows["note"].str.contains(hf.DEMO_SPECTRUM).all() and rows["assumed"].all()
     assert d.chosen[0].h_n == pytest.approx(17 * 0.94) and len(d.chosen) == 1
-    assert set(d.branches.columns) == set(hf.BRANCH_COLUMNS) and len(d.branches) == rows["branches"].sum()
+    assert (
+        set(d.branches.columns) == set(hf.BRANCH_COLUMNS)
+        and len(d.branches) == rows["branches"].sum()
+    )
     assert not d.envelope.empty and set(d.scan["candidate"]) <= set(rows["candidate"])
 
 
 def test_the_candidates_are_ordered_for_the_tie_break_and_c_type_stays_low():
-    sets = hf.candidates([7, 5], [("PoC", 33.0, 60.0, [2.0, 1.0]), ("MV", 11.0, 60.0, [1.0])])
+    sets = hf.candidates(
+        [7, 5], [("PoC", 33.0, 60.0, [2.0, 1.0]), ("MV", 11.0, 60.0, [1.0])]
+    )
     keys = [(sum(b.q_mvar for b in s), len(s), s[0].bus, s[0].kind) for s in sets]
-    assert keys[:4] == [(1.0, 1, "PoC", "single-tuned"), (1.0, 1, "PoC", "c-type"),
-                        (1.0, 1, "MV", "single-tuned"), (1.0, 1, "MV", "c-type")]
-    assert keys == sorted(keys, key=lambda k: (k[0], k[1], k[2] == "MV", k[3] == "c-type"))
-    assert [round(b.h_n, 6) for b in sets[4]] == [4.7, 6.58] and sets[4][0].q_mvar == 0.5
-    assert all(b.kind == "single-tuned" for s in hf.candidates([7, 11], [("PoC", 33.0, 60.0, [1.0])]) for b in s)
+    assert keys[:4] == [
+        (1.0, 1, "PoC", "single-tuned"),
+        (1.0, 1, "PoC", "c-type"),
+        (1.0, 1, "MV", "single-tuned"),
+        (1.0, 1, "MV", "c-type"),
+    ]
+    assert keys == sorted(
+        keys, key=lambda k: (k[0], k[1], k[2] == "MV", k[3] == "c-type")
+    )
+    assert [round(b.h_n, 6) for b in sets[4]] == [4.7, 6.58] and sets[4][
+        0
+    ].q_mvar == 0.5
+    assert all(
+        b.kind == "single-tuned"
+        for s in hf.candidates([7, 11], [("PoC", 33.0, 60.0, [1.0])])
+        for b in s
+    )
 
 
 def test_a_passing_screen_needs_no_filter():
     d = hf.design(_site("active-front-end"))
-    assert list(d.rows["verdict"]) == [hf.NO_FILTER_NEEDED] and d.chosen is None and d.branches.empty
+    assert (
+        list(d.rows["verdict"]) == [hf.NO_FILTER_NEEDED]
+        and d.chosen is None
+        and d.branches.empty
+    )
 
 
 def test_without_a_spectrum_the_step_is_not_evaluated_with_its_reason():
     d = hf.design(_site(""))
     row = d.rows.iloc[0]
     assert row["verdict"] == hf.NOT_EVALUATED
-    assert row["note"].startswith("not evaluated: IEEE 519 is unknown") and "no input for drive" in row["note"]
+    assert (
+        row["note"].startswith("not evaluated: IEEE 519 is unknown")
+        and "no input for drive" in row["note"]
+    )
 
 
 def test_a_flagged_resonance_alone_triggers_a_design():
     # h_r = sqrt(500 / 19) = 5.13 near the 5th; a declared linear unit passes IEEE 519
     d = hf.design(_site("linear", bank_mvar=19.0))
     rows = d.rows
-    assert rows.iloc[0]["trigger"].startswith("parallel resonance") and rows.iloc[0]["orders"] == "5"
+    assert (
+        rows.iloc[0]["trigger"].startswith("parallel resonance")
+        and rows.iloc[0]["orders"] == "5"
+    )
     assert (rows["tdd_verdict"] == "pass").all() and rows["tdd_pct"].isna().all()
     assert "demo spectrum" not in rows.iloc[0]["note"]
 
@@ -214,13 +326,22 @@ def test_a_resonance_on_a_non_characteristic_order_with_content_counts():
     # a bank of 52 Mvar resonates at sqrt(500 / 52) = 3.1: flagged against a 3rd the spectrum carries,
     # clear when the spectrum has no 3rd (the nearest 6k +- 1 is the 5th)
     d = hf.design(_site("", spectrum="3: 0.5", bank_mvar=52.0))
-    assert d.rows.iloc[0]["orders"] == "3" and "near order 3" in d.rows.iloc[0]["trigger"]
+    assert (
+        d.rows.iloc[0]["orders"] == "3" and "near order 3" in d.rows.iloc[0]["trigger"]
+    )
     assert 3 in set(d.scan["nearest_order"])
-    assert list(hf.design(_site("", spectrum="5: 0.5", bank_mvar=52.0)).rows["verdict"]) == [hf.NO_FILTER_NEEDED]
+    assert list(
+        hf.design(_site("", spectrum="5: 0.5", bank_mvar=52.0)).rows["verdict"]
+    ) == [hf.NO_FILTER_NEEDED]
 
 
-@pytest.mark.parametrize("over, why", [({"i_l_mva": None}, "No load behind the point of connection"),
-                                       ({"sk_mva": None}, "No short-circuit level")])
+@pytest.mark.parametrize(
+    "over, why",
+    [
+        ({"i_l_mva": None}, "No load behind the point of connection"),
+        ({"sk_mva": None}, "No short-circuit level"),
+    ],
+)
 def test_without_load_or_fault_level_the_step_says_why(over, why):
     site = _site("6-pulse")
     for k, v in over.items():
@@ -233,18 +354,27 @@ def test_a_resonance_trigger_without_load_cannot_be_sized():
     site = _site("linear", bank_mvar=19.0)
     site.i_l_mva = None
     row = hf.design(site).rows.iloc[0]
-    assert row["verdict"] == hf.NOT_EVALUATED and "no load behind the PoC (I_L)" in row["note"]
+    assert (
+        row["verdict"] == hf.NOT_EVALUATED
+        and "no load behind the PoC (I_L)" in row["note"]
+    )
 
 
 def test_the_transfer_scales_the_grid_current_and_none_leaves_it():
     from gridspine.static import current_tdd as td
 
     units = _site("6-pulse").units
-    kw = dict(sk_mva_by_poc={"PoC": 500.0}, i_l_mva_by_poc={"PoC": 20.0}, vn_kv_by_poc={"PoC": 33.0},
-              standard="ieee519-2014")
+    kw = dict(
+        sk_mva_by_poc={"PoC": 500.0},
+        i_l_mva_by_poc={"PoC": 20.0},
+        vn_kv_by_poc={"PoC": 33.0},
+        standard="ieee519-2014",
+    )
     plain = td.tdd_table(units, **kw).iloc[0]
     half = td.tdd_table(units, **kw, transfer_by_poc={"PoC": {5: 0.5}}).iloc[0]
-    assert plain["i_h_pct"][5] == pytest.approx(30.0, rel=1e-12)            # 6-pulse demo: 30 % of 20 MVA
+    assert plain["i_h_pct"][5] == pytest.approx(
+        30.0, rel=1e-12
+    )  # 6-pulse demo: 30 % of 20 MVA
     assert half["i_h_pct"][5] == pytest.approx(15.0, rel=1e-12)
     assert half["i_h_pct"][7] == plain["i_h_pct"][7] == pytest.approx(12.0, rel=1e-12)
 
@@ -256,9 +386,18 @@ def test_the_filters_own_notch_is_not_a_resonance_under_a_series_capacitor():
     net = site.net
     far = pp.create_bus(net, vn_kv=33.0, name="far")
     net.ext_grid.at[0, "bus"] = far
-    zbase = 33.0 ** 2 / 1.0
-    i = pp.create_impedance(net, far, site.poc_bus, rft_pu=0.01 / zbase, xft_pu=-0.2 / zbase,
-                            rtf_pu=0.01 / zbase, xtf_pu=-0.2 / zbase, sn_mva=1.0, name="SC1")
+    zbase = 33.0**2 / 1.0
+    i = pp.create_impedance(
+        net,
+        far,
+        site.poc_bus,
+        rft_pu=0.01 / zbase,
+        xft_pu=-0.2 / zbase,
+        rtf_pu=0.01 / zbase,
+        xtf_pu=-0.2 / zbase,
+        sn_mva=1.0,
+        name="SC1",
+    )
     net.impedance.loc[i, "series_cap"] = True
     net.impedance.loc[i, "protection"] = "bypassed"
     d = hf.design(site)
@@ -269,7 +408,9 @@ def test_the_filters_own_notch_is_not_a_resonance_under_a_series_capacitor():
 
 def test_a_nan_fault_level_or_load_is_not_evaluated_never_chosen():
     for over in ({"sk_mva": math.nan}, {"i_l_mva": math.nan}, {"i_l_mva": 0.0}):
-        site = _site("linear", bank_mvar=19.0)              # resonance-only, so IEEE 519 does not stop it
+        site = _site(
+            "linear", bank_mvar=19.0
+        )  # resonance-only, so IEEE 519 does not stop it
         for k, v in over.items():
             setattr(site, k, v)
         assert list(hf.design(site).rows["verdict"]) == [hf.NOT_EVALUATED]
@@ -283,8 +424,14 @@ def test_a_nan_duty_is_over_every_limit():
 def test_a_c_type_branch_reports_the_nominal_fundamental_loss_zero():
     d = hf.design(_site("6-pulse", i_l=40.0))
     c = d.branches[d.branches["kind"] == "c-type"]
-    assert len(c) and (c["r_loss_fundamental_kw"] == 0.0).all() and (c["r_loss_kw"] > 0).all()
+    assert (
+        len(c)
+        and (c["r_loss_fundamental_kw"] == 0.0).all()
+        and (c["r_loss_kw"] > 0).all()
+    )
     rows = d.rows.set_index("candidate")
     for k, grp in d.branches.groupby("candidate"):
-        assert rows.at[k, "r_loss_fundamental_kw"] == pytest.approx(grp["r_loss_fundamental_kw"].sum())
+        assert rows.at[k, "r_loss_fundamental_kw"] == pytest.approx(
+            grp["r_loss_fundamental_kw"].sum()
+        )
         assert rows.at[k, "r_loss_kw"] == pytest.approx(grp["r_loss_kw"].sum())
