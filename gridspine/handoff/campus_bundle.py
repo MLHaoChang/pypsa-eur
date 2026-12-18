@@ -70,6 +70,7 @@ from gridspine.handoff.dyr_writer import (DYR_CONS, REGFM_PARAMS, REGFM_PARAMS_S
                                           format_record, machine_records)
 from gridspine.handoff.raw_writer import write_raw
 from gridspine.schema.contracts import ContractError
+from gridspine.static.cable_r import OPERATING_WRITTEN, export_note
 from gridspine.static.campus_flow import apply_hour
 from gridspine.templates.unit_params import (CC_ST_SHARE, CC_ST_SHARE_SOURCE, _check_physics, control_set,
                                              is_placeholder)
@@ -463,6 +464,9 @@ def export_campus_bundle(outdir, campus, rows, hour, ledger=(), *, plant=None, m
                 "omitted": [u for u, _ in omitted], "pending_verification": PENDING,
                 "event": {"kind": "islanding", "trip_machine": list(grid_id) if grid_id else None, "t_s": 0.0}}
     manifest["psse_pack"] = psse
+    raw_r_note = export_note(net, f"RAW branch R is {OPERATING_WRITTEN}")
+    if raw_r_note:   # LG-05: only then, so a bundle without a library cable keeps its bytes
+        manifest["raw_cable_r"] = raw_r_note
     from gridspine.handoff.emt_pack import bundle_emt_pack  # GC-06 EMT pack; local import
     manifest["emt_pack"] = bundle_emt_pack(out, hour_campus, rows, ratings=ratings)
     (out / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")

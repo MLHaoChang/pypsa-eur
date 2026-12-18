@@ -74,6 +74,7 @@ from gridspine.handoff.test_battery import (
 from gridspine.ingest.pandapower_source import registry_from_net
 from gridspine.schema.contracts import ContractError
 from gridspine.schema.model_set import manifest as model_set_manifest
+from gridspine.static.cable_r import OPERATING_WRITTEN, export_note
 from gridspine.static.contingency_set import (
     branch_contingencies,
     bus_section_contingencies,
@@ -325,6 +326,7 @@ def write_psse_pack(
         campus, out / names["seq"], version=VERSION, case="max", f_hz=f_hz
     )
     bypasses = fault_bypasses(net)
+    raw_r_note = export_note(net, f"RAW branch R is {OPERATING_WRITTEN}")
 
     generic = load_generic() if generic is None else generic
     records = machine_records(net)
@@ -464,6 +466,9 @@ def write_psse_pack(
             "not_written": [n for n in seq_notes if NOT_WRITTEN in n],
             "assumed": [n for n in seq_notes if NOT_WRITTEN not in n],
         },
+        **(
+            {"raw_cable_r": raw_r_note} if raw_r_note else {}
+        ),  # LG-05: only then, so bytes stay
         **(
             {
                 "fault_bypasses": [

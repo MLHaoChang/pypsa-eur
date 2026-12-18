@@ -11,7 +11,9 @@ capacitor banks, which can form a parallel resonance with the grid:
 
 Y(h) is built here from the pandapower tables, per order h:
 
-* cable: lumped pi, R sqrt(h) + j h X in series (the sqrt(h) term is skin
+* cable: lumped pi, R sqrt(h) + j h X in series, R the 20 degC DC value
+  (``cable_r.line_r20``: least damping, and no skin effect counted twice;
+  the sqrt(h) term is skin
   effect), j h B / 2 at each end, B = 2 pi f0 C;
 * transformer: R sqrt(h) + j h X from vk / vkr at its rated ratio; no
   magnetising branch;
@@ -65,6 +67,7 @@ import pandas as pd
 
 from gridspine.schema.contracts import ContractError
 from gridspine.static import series_caps as SC
+from gridspine.static.cable_r import line_r20
 from gridspine.static.harmonics import H_MAX
 from gridspine.static.island_sc_seq import c_factor
 
@@ -157,7 +160,7 @@ def branches(net, f0: float, h_max: float = H_MAX):
         a, b = int(ln["from_bus"]), int(ln["to_bus"])
         length, par = float(ln["length_km"]), float(ln.get("parallel", 1) or 1)
         zbase = vn[a] ** 2 / sbase
-        r = float(ln["r_ohm_per_km"]) * length / par / zbase
+        r = line_r20(ln) * length / par / zbase   # LG-05: 20 degC DC R; sqrt(h) adds the skin effect once
         x = float(ln["x_ohm_per_km"]) * length / par / zbase
         c = float(ln["c_nf_per_km"]) * 1e-9
         bsh = 2 * math.pi * f0 * c * length * par * zbase

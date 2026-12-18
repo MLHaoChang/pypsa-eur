@@ -9,7 +9,6 @@ defaults, the tariffs and the load profiles are 2026-11-10's; only the library's
 
 from __future__ import annotations
 
-import hashlib
 import json
 import pathlib
 
@@ -50,9 +49,10 @@ def test_the_manifest_changes_only_the_version_the_campus_pin_and_records_why():
         cur["seeded_from"]["campus_equipment"],
         prev["seeded_from"]["campus_equipment"],
     )
+    # the library as 2026-11-13 shipped it; 2026-12-19 pins the next one (LG-05 PR2, cables' r_basis)
     assert (
         seed.pop("sha256")
-        == hashlib.sha256(CAMPUS_YAML.read_bytes().replace(b"\r\n", b"\n")).hexdigest()
+        == "2608e39bdf3cb951f151dfeb90524ea7a285f4ef46ea0fa2b1c2a71c3a06b587"
     )
     assert (
         prev_seed.pop("sha256")

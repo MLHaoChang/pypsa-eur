@@ -913,6 +913,9 @@ def _apply(spec, needs, lib_by_id):
             cb.update({f: _tag(e[f]) for f in ("r_ohm_per_km", "x_ohm_per_km", "c_nf_per_km", "max_i_ka")})
             cb.update(parallel=n, library_id=lid)
             cb.pop("existing", None)
+            cb.pop("r_basis", None)                       # the old cable's basis never outlives it
+            if "r_basis" in e:                            # LG-05: R is the 20 degC DC value; the build converts it
+                cb["r_basis"] = e["r_basis"]["value"]
         else:
             (_, lid, _n), = cand.items
             where = c["pcc"] if str(c["pcc"]["bus"]) == t["bus"] else c["buses"][t["bus"]]

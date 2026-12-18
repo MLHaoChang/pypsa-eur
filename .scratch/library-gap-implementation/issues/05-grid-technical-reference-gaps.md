@@ -111,6 +111,14 @@ PR1 (branch `claude/lg05-grid-technical-sources`, from master `8628de3d`): resea
 - C2: no money value was touched. STATCOM capex stays assumed, with no public evidence.
 - Classes left: cable R basis and conversion (next PR, GK A plan first), then transformers and cable x/c/max_i (waiting on the owner's SimBench ODbL answer), then STATCOMs.
 
+PR2 (branch `claude/lg05-cable-r-operating-basis`, from master `8c8610df`): the cable resistance basis (GK A B2). GK A (61) gave a plan GO with conditions R1–R10.
+
+- Library: each of the 12 cables keeps r_ohm_per_km (IEC 60228 Al, 20 °C DC; still `assumed`) and gains `r_basis: dc20_al`. The new sha256 is `90b351e9…f67`. Defaults pack 2026-12-19 pins it; its rows are 2026-12-18's. Old versions keep their bytes.
+- Engine: `gridspine/static/cable_r.py`. Load flow, losses and the voltage-drop check use R20 × (1 + 0.00403 × 70) × (1 + ys). Every IEC 60909 path, the harmonic scan, and the DGS and sequence exports read R20, as `cable_r.fault_basis` / `line_r20` direct. A campus cable without r_basis is unchanged.
+- Source: NBS Handbook 109 (1972), Table 1, α20 = 0.00403/°C, sha256 `7a4610fd…02bd`. A US federal work; the owner's clearance is asked under LG01-R1 (R1).
+- Not modelled: the proximity effect (no core geometry; about 1–1.5 % at 400 mm²) and a load-dependent temperature (90 °C fixed, an upper bound at light load).
+- Executed: the cable-temperature half of LG-05-02 (`tests/gridspine/test_cable_r_lg05.py`).
+
 ## Stop conditions and handoff
 
 Engine changes require plan review. No vendor product import with guessed electrical fields; owner scope determines H2 fix. Existing assumed records are not silently declared calibrated.
@@ -126,3 +134,6 @@ Follow [spec.md](../spec.md) and [HANDOFF.md](../HANDOFF.md). Keep source, numer
   - B4: every electrical field stays `assumed`, and the literature counts are pinned as literals.
   - B5: the SimBench ODbL question goes to the owner through the coordinator (sent 2026-12-18).
 - Open GK A defect (B2): load flow and losses use `r_ohm_per_km`, the IEC 60228 DC resistance at 20 °C, as the operating AC resistance. Aluminium at 90 °C is about 1.28 times that before skin effect, so cable losses are about 22 % low. Voltage drop is low by less (only its R·P term changes). Builder's correction of the B2 "20–30 % for losses and voltage drop": the short-circuit paths use the same R, and 20 °C is the IEC 60909 maximum-Ik basis, so the conversion must not raise R there. The guard is `test_cable_r_is_still_the_iec60228_dc20_value_known_gap`. The follow-up PR converts it, and its plan goes to GK A next, before transformers.
+- 2026-12-18 22:17Z, GK A (61), PR2 plan GO with R1–R10: Q1 (a), no proximity effect, gap recorded; Q2 (a), fixed 90 °C, disclosed (R3); Q3 (a), unless a producer can emit a mixed set (R7). The invest step can, so the aggregate carries both sums (`r_operating_ohm_per_km`).
+- 2026-12-18, PR2 builder: owner clearance for NBS Handbook 109 asked through the coordinator (R1).
+- 2026-12-18, PR2 builder, deviation from R5 for GK A to confirm: the `.seq` zero sequence and the EMT `cables.csv` carry the 20 °C value, not the load-flow R. They are fault and EMT data; the `.seq` matches `island_sc_seq`, and the EMT sheet is the campus file as written. Each pack names its basis.

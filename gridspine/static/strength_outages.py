@@ -49,6 +49,7 @@ import pandas as pd
 
 from gridspine.schema.contracts import ContractError
 from gridspine.static import series_caps as SC
+from gridspine.static.cable_r import fault_basis
 from gridspine.static.contingency_set import branch_contingencies, n2_candidates, take_out
 from gridspine.static.island_sc import fold_k_g_on_shared_buses
 from gridspine.static.shortcircuit import apply_fault_state
@@ -203,7 +204,7 @@ def outage_fault_levels(net, dispatch, loads, hour, registry, templates, buses,
     buses = list(dict.fromkeys(buses))
     if not buses:
         raise ContractError("no PoC bus given")
-    faulted = SC.bypass_for_faults(copy.deepcopy(net))  # IEC 60909-0: a bypassed series cap is neglected
+    faulted = fault_basis(SC.bypass_for_faults(copy.deepcopy(net)))  # IEC 60909-0: a bypassed series cap is neglected
     apply_fault_state(faulted, dispatch, loads, hour, registry, templates)
     # GC-08h: each machine's own K_G on a bus shared by two or more gens; after the
     # template write-back, so the templates (and the caller's net) keep the as-built x''d

@@ -38,6 +38,7 @@ import numpy as np
 import pandas as pd
 
 from gridspine.static import series_caps as SC
+from gridspine.static.cable_r import fault_basis
 
 #: The phase assumption behind adding converter currents.
 PHASE_RULE = ("converter fault currents are added in phase: every converter is "
@@ -253,6 +254,7 @@ def machine_net(campus, installed, island=False, case="max", gfm_override=None):
 
     # IEC 60909-0: a bypassed series capacitor is neglected
     net = SC.bypass_for_faults(__import__("copy").deepcopy(campus.net))
+    fault_basis(net)                                 # LG-05: IEC 60909 at 20 degC cable R
     installed = set(installed)
     if island:
         net.ext_grid["in_service"] = False

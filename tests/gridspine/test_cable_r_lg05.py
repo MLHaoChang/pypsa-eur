@@ -1,0 +1,551 @@
+# SPDX-FileCopyrightText: Contributors to PyPSA-Eur <https://github.com/pypsa/pypsa-eur>
+#
+# SPDX-License-Identifier: MIT
+"""
+LG-05 PR2 (GK A B2, plan GO R1-R10): a library cable's resistance basis.
+
+The library keeps r_ohm_per_km as the IEC 60228 aluminium DC resistance at 20 °C and says so in
+r_basis. Load flow and losses use it at 90 °C AC (static/cable_r.py); every short-circuit path,
+the harmonic scan and the DGS and sequence exports keep the 20 °C value. A cable without r_basis
+(every saved campus file) builds and solves exactly as on master 8c8610df.
+
+Oracles are independent of the code under test: kθ in Decimal by hand, the skin effect from the
+complex Bessel J form (not the Kelvin-function form the code uses), and loss literals worked out by
+hand from those (GK A R8).
+"""
+
+import cmath
+import copy
+import math
+from decimal import Decimal
+
+import pandapower as pp
+import pytest
+from scipy.special import jv
+
+from gridspine.ingest.campus import R_OPERATING, build_campus
+from gridspine.schema.contracts import ContractError
+from gridspine.static import cable_r as CR
+from gridspine.static import harmonic_scan as hs
+from gridspine.static import island_sc as ISC
+from gridspine.static import island_sc_seq as SEQ
+from gridspine.static.campus_ratings import cable_checks
+from gridspine.static.campus_sc import campus_fault_levels
+from gridspine.templates.campus_assets import load_asset_library, value
+from tests.gridspine.test_campus import campus_spec, t
+from tests.gridspine.test_campus_sc import ALL
+from tests.gridspine.test_island_sc_seq import earthed_campus, genset_island
+
+LIB = load_asset_library()
+
+# ── the conversion (GK A R8) ───────────────────────────────────────────────
+
+#: R_op / R20 by cross-section (mm2) at 50 and 60 Hz, 4 dp: the plan's before/after table.
+FACTOR = {
+    95: (1.2827, 1.2830),
+    150: (1.2836, 1.2843),
+    240: (1.2862, 1.2880),
+    400: (1.2926, 1.2971),
+}
+
+
+def _ys_oracle(r_ohm_per_km, f_hz):
+    """
+    Skin effect of a round conductor from Z/R_dc = (ka/2) J0(ka) / J1(ka), ka = q e^(-jπ/4),
+    q² = 8πf·1e-7 / R' (R' in ohm/m): the complex-J form, not the code's ber/bei form.
+    """
+    q = math.sqrt(8 * math.pi * f_hz * 1e-7 / (r_ohm_per_km * 1e-3))
+    ka = q * cmath.exp(-1j * math.pi / 4)
+    return (ka / 2 * jv(0, ka) / jv(1, ka)).real - 1
+
+
+def test_the_temperature_factor_is_nbs_109s_coefficient_over_70_kelvin_by_hand():
+    by_hand = Decimal(1) + Decimal("0.00403") * (Decimal(90) - Decimal(20))
+    assert by_hand == Decimal("1.2821")
+    assert CR.k_theta("dc20_al") == float(by_hand)
+    assert CR.ALPHA20 == {"dc20_al": 0.00403} and CR.THETA_OPERATING_C == 90.0
+
+
+@pytest.mark.parametrize("mm2", sorted(FACTOR))
+@pytest.mark.parametrize("f_hz", [50, 60])
+def test_the_skin_effect_matches_the_complex_bessel_oracle(mm2, f_hz):
+    r90 = {95: 0.320, 150: 0.206, 240: 0.125, 400: 0.078}[mm2] * 1.2821
+    assert CR.skin_ys(r90, f_hz) == pytest.approx(
+        _ys_oracle(r90, f_hz), rel=1e-9, abs=1e-12
+    )
+
+
+def test_every_shipped_cable_converts_by_the_pinned_factor():
+    """GK A R6: every shipped cable has a basis operating_r accepts, and its factor is the table's."""
+    assert len(LIB["cables"]) == 12
+    for c in LIB["cables"]:
+        assert c["r_basis"] == {
+            "value": "dc20_al",
+            "source": "assumed",
+            "note": c["r_basis"]["note"],
+        }, c["id"]
+        r20, mm2 = value(c["r_ohm_per_km"]), int(value(c["cross_section_mm2"]))
+        for f_hz, k in zip((50, 60), FACTOR[mm2]):
+            assert round(CR.operating_r(r20, "dc20_al", f_hz) / r20, 4) == k, (
+                c["id"],
+                f_hz,
+            )
+        assert FACTOR[mm2][1] > FACTOR[mm2][0]  # 60 Hz crowds the current more
+
+
+@pytest.mark.parametrize("basis", ["dc20_cu", "DC20_AL", "", None, ["dc20_al"], 20])
+def test_a_basis_the_module_does_not_know_is_refused(basis):
+    with pytest.raises(ContractError, match="r_basis"):
+        CR.operating_r(0.125, basis, 50)
+
+
+def test_a_library_cable_with_an_unknown_basis_is_refused_by_entry_and_field(tmp_path):
+    import yaml
+
+    from gridspine.templates.campus_assets import DEFAULT_PATH
+
+    data = yaml.safe_load(DEFAULT_PATH.read_text(encoding="utf-8"))
+    data["cables"][0]["r_basis"]["value"] = "dc20_cu"
+    path = tmp_path / "lib.yaml"
+    path.write_text(yaml.safe_dump(data))
+    with pytest.raises(ContractError, match=r"cables\[CB_33_AL95\]\.r_basis"):
+        load_asset_library(path)
+
+
+def test_skin_needs_a_positive_resistance_and_frequency():
+    for r, f in ((0.0, 50), (-0.1, 50), (0.1, 0)):
+        with pytest.raises(ContractError):
+            CR.skin_ys(r, f)
+
+
+# ── load flow and losses use the operating R (plan test 2) ─────────────────
+
+#: R_op of a 0.125 ohm/km (Al 240) cable, by hand: 0.125 x 1.2821 x (1 + ys), ys from the oracle.
+R_OP_240_50HZ = 0.16077438892418
+R_OP_240_60HZ = 0.1609987927710981
+
+
+def _one_cable(basis=None, r=0.125, f_hz=50, c_nf=0.0):
+    s = campus_spec()
+    s["campus"]["f_hz"] = f_hz
+    cb = s["campus"]["cables"]["CB1"]
+    cb["r_ohm_per_km"], cb["c_nf_per_km"] = t(r), t(c_nf)
+    if basis is not None:
+        cb["r_basis"] = basis
+    return s
+
+
+def test_the_oracle_literals_are_the_hand_numbers():
+    for f_hz, lit in ((50, R_OP_240_50HZ), (60, R_OP_240_60HZ)):
+        r90 = 0.125 * 1.2821
+        assert r90 * (1 + _ys_oracle(r90, f_hz)) == pytest.approx(lit, rel=1e-12)
+
+
+@pytest.mark.parametrize("f_hz, r_op", [(50, R_OP_240_50HZ), (60, R_OP_240_60HZ)])
+def test_the_net_carries_the_operating_r_and_keeps_20_degc_beside_it(f_hz, r_op):
+    net = build_campus(_one_cable("dc20_al", f_hz=f_hz)).net
+    assert net.line.at[0, "r_ohm_per_km"] == pytest.approx(r_op, rel=1e-12)
+    assert net.line.at[0, CR.R20_COLUMN] == 0.125
+    assert CR.converted_lines(net) == ["CB1"]
+
+
+def test_the_cable_loss_is_three_i_squared_r_operating_l():
+    net = build_campus(_one_cable("dc20_al")).net
+    pp.runpp(net)
+    i_ka = float(net.res_line.at[0, "i_ka"])
+    pl = float(net.res_line.at[0, "pl_mw"])
+    assert pl == pytest.approx(3 * i_ka**2 * R_OP_240_50HZ * 2.0, rel=1e-6)
+    cold = build_campus(_one_cable()).net
+    pp.runpp(cold)
+    assert float(cold.res_line.at[0, "pl_mw"]) == pytest.approx(
+        3 * float(cold.res_line.at[0, "i_ka"]) ** 2 * 0.125 * 2.0, rel=1e-6
+    )
+    assert pl > float(cold.res_line.at[0, "pl_mw"]) * 1.28
+
+
+def test_the_voltage_drop_check_uses_the_operating_r():
+    (e,) = [c for c in LIB["cables"] if c["id"] == "CB_33_AL240"]
+    got = cable_checks(e, 1, 0.35, 2.0, 33.0, math.nan, 0.0)["_vd_pct"]
+    sin = math.sqrt(1 - 0.95**2)
+    by_hand = (
+        100 * math.sqrt(3) * 0.35 * 2.0 * (R_OP_240_50HZ * 0.95 + 0.115 * sin) / 33.0
+    )
+    assert got == pytest.approx(by_hand, rel=1e-12)
+    assert round(got, 3) == 0.693  # 0.568 % on the 20 °C value (plan before/after)
+
+
+# ── fault paths keep 20 °C (plan test 3; GK A R2) ──────────────────────────
+
+
+def _pair(spec_fn, cable):
+    """(campus without r_basis, campus with it) for spec_fn()'s ``cable``."""
+    plain = spec_fn()
+    based = copy.deepcopy(plain)
+    based["campus"]["cables"][cable]["r_basis"] = "dc20_al"
+    return build_campus(plain), build_campus(based)
+
+
+def _equal(a, b):
+    assert a.equals(b), (a, b)
+
+
+def test_iec_60909_max_and_min_through_machine_net_are_byte_equal():
+    plain, based = _pair(lambda: _one_cable(c_nf=330.0), "CB1")
+    assert based.net.line.at[0, "r_ohm_per_km"] != plain.net.line.at[0, "r_ohm_per_km"]
+    for installed in (set(), ALL):
+        _equal(
+            campus_fault_levels(plain, installed), campus_fault_levels(based, installed)
+        )
+
+
+def test_the_sequence_networks_are_byte_equal_grid_connected():
+    plain, based = _pair(earthed_campus, "CB1")
+    _equal(
+        SEQ.unbalanced_fault_levels(plain, island=False),
+        SEQ.unbalanced_fault_levels(based, island=False),
+    )
+
+
+def test_the_island_fault_levels_and_sequence_networks_are_byte_equal():
+    plain, based = _pair(lambda: genset_island(cable=True), "CF")
+    _equal(ISC.island_fault_levels(plain), ISC.island_fault_levels(based))
+    _equal(SEQ.unbalanced_fault_levels(plain), SEQ.unbalanced_fault_levels(based))
+
+
+def _case39_hot():
+    """case39 with every line's R raised 30 % for load flow, the 20 °C value beside it."""
+    from gridspine.ingest.pandapower_source import load_case39_res, registry_from_net
+
+    cold = load_case39_res()
+    hot = copy.deepcopy(cold)
+    hot.line[CR.R20_COLUMN] = hot.line["r_ohm_per_km"]
+    hot.line["r_ohm_per_km"] = hot.line["r_ohm_per_km"] * 1.3
+    return cold, hot, registry_from_net(cold)
+
+
+def test_the_nodal_fault_levels_and_the_strength_n1_read_20_degc():
+    from gridspine.static import shortcircuit as SCM
+    from gridspine.static import strength_outages as SO
+    from tests.gridspine.test_strength_study import (
+        HOUR,
+        _hour_tables,
+        load_unit_templates,
+    )
+
+    cold, hot, reg = _case39_hot()
+    d, loads = _hour_tables(cold, reg)
+    tpl = load_unit_templates()
+    for case in ("max", "min"):
+        _equal(
+            SCM.fault_levels(cold, d, loads, HOUR, reg, tpl, case=case),
+            SCM.fault_levels(hot, d, loads, HOUR, reg, tpl, case=case),
+        )
+    buses = [str(cold.bus.at[int(cold.bus.index[5]), "name"])]
+    a = SO.outage_fault_levels(cold, d, loads, HOUR, reg, tpl, buses, cap=3)
+    b = SO.outage_fault_levels(hot, d, loads, HOUR, reg, tpl, buses, cap=3)
+    _equal(a.intact, b.intact)
+    _equal(a.outages, b.outages)
+
+
+def test_fault_basis_keeps_a_line_without_a_20_degc_value():
+    net = build_campus(_one_cable("dc20_al")).net
+    pp.create_line_from_parameters(
+        net,
+        1,
+        2,
+        length_km=1.0,
+        r_ohm_per_km=0.5,
+        x_ohm_per_km=0.1,
+        c_nf_per_km=0.0,
+        max_i_ka=1.0,
+        name="LATE",
+    )
+    CR.fault_basis(net)
+    assert net.line["r_ohm_per_km"].tolist() == [0.125, 0.5]
+    plain = build_campus(_one_cable()).net
+    before = plain.line.copy()
+    CR.fault_basis(plain)
+    _equal(before, plain.line)
+
+
+def test_the_harmonic_scan_impedance_is_byte_equal():
+    """GK A R4: the scan reads 20 °C R and adds skin effect once, through its own sqrt(h)."""
+    plain, based = _pair(lambda: _one_cable(c_nf=330.0), "CB1")
+    a, b = (hs.impedance_scan(c.net, *hs.campus_cases(c)[:2]) for c in (plain, based))
+    _equal(a.scan, b.scan)
+    _equal(a.envelope, b.envelope)
+
+
+# ── saved campus files are unchanged (plan test 4; GK A R9) ────────────────
+# Captured on master 8c8610df before the change, as literals.
+
+
+def test_a_campus_without_r_basis_solves_as_on_master():
+    c = build_campus(campus_spec())
+    assert c.net.line.at[0, CR.R20_COLUMN] == c.net.line.at[0, "r_ohm_per_km"] == 0.0754
+    assert CR.converted_lines(c.net) == []
+    n = copy.deepcopy(c.net)
+    pp.runpp(n)
+    assert n.res_line["pl_mw"].tolist() == pytest.approx(
+        [0.6295699688252157], rel=1e-12
+    )
+    assert n.res_bus["vm_pu"].tolist() == pytest.approx(
+        [1.0, 1.0302200592005362, 1.009618311482365], rel=1e-12
+    )
+    fl = campus_fault_levels(c, installed=ALL)
+    assert fl["ikss_max_ka"].tolist() == pytest.approx(
+        [16.40807566695648, 19.53342924493917, 15.7800075799501], rel=1e-12
+    )
+    assert fl["ip_max_ka"].tolist() == pytest.approx(
+        [40.29962139729137, 49.69408338127462, 35.37377735748098], rel=1e-12
+    )
+    assert fl["ikss_min_ka"].tolist() == pytest.approx(
+        [10.900786267973462, 15.618666650147714, 12.774092654836519], rel=1e-12
+    )
+
+
+def test_sequence_and_island_results_without_r_basis_are_masters():
+    e = SEQ.unbalanced_fault_levels(build_campus(earthed_campus()), island=False)
+    assert e["ik1_max_ka"].tolist() == pytest.approx(
+        [14.761796655416155, 10.02186741186408, 7.075505367689302], rel=1e-12
+    )
+    assert e["ik1_min_ka"].tolist() == pytest.approx(
+        [9.262303783788497, 8.863835684063204, 6.08179859913488], rel=1e-12
+    )
+    g = build_campus(genset_island(cable=True))
+    isl = ISC.island_fault_levels(g)
+    assert isl["ikss_max_ka"].tolist() == pytest.approx(
+        [1.5852919763909112, 1.5229116452345672], rel=1e-12
+    )
+    assert isl["ikss_min_ka"].tolist() == pytest.approx(
+        [1.4411745239917337, 1.3831658759645764], rel=1e-12
+    )
+    seq = SEQ.unbalanced_fault_levels(g)
+    assert seq["ik1_max_ka"].tolist() == pytest.approx(
+        [1.8773194457262206, 1.659145947118071], rel=1e-12
+    )
+    assert seq["ik1_min_ka"].tolist() == pytest.approx(
+        [1.7066540415692169, 1.459982004397579], rel=1e-12
+    )
+
+
+# ── the spec contract ──────────────────────────────────────────────────────
+
+
+def test_a_spec_cable_with_an_unknown_basis_or_both_r_fields_is_refused():
+    with pytest.raises(
+        ContractError, match=r"cables\.CB1\.r_basis: unknown basis 'dc20_cu'"
+    ):
+        build_campus(_one_cable("dc20_cu"))
+    s = _one_cable("dc20_al")
+    s["campus"]["cables"]["CB1"][R_OPERATING] = t(0.16)
+    with pytest.raises(ContractError, match="not both"):
+        build_campus(s)
+    s = _one_cable()
+    s["campus"]["cables"]["CB1"][R_OPERATING] = t(0.0)
+    with pytest.raises(ContractError, match="must be positive"):
+        build_campus(s)
+
+
+def test_a_stated_operating_r_is_used_for_load_flow_and_20_degc_for_faults():
+    s = _one_cable()
+    s["campus"]["cables"]["CB1"][R_OPERATING] = t(0.2)
+    net = build_campus(s).net
+    assert (net.line.at[0, "r_ohm_per_km"], net.line.at[0, CR.R20_COLUMN]) == (
+        0.2,
+        0.125,
+    )
+
+
+# ── the investment copies the basis; the aggregate keeps both sums (GK A R7) ─
+
+
+def test_a_bought_cable_carries_its_basis_and_a_replaced_one_loses_the_old_one(
+    tmp_path,
+):
+    from gridspine.static.campus_flow import SizingCriteria
+    from gridspine.static.campus_invest import select_assets
+    from tests.gridspine import test_campus_invest as TI
+
+    spec = campus_spec()
+    spec["campus"]["cables"]["CB1"]["r_basis"] = (
+        "dc20_al"  # the old cable's: must not outlive it
+    )
+    based = TI.cable("C630", 1.0, 200e3)
+    based["r_basis"] = {"value": "dc20_al", "source": "assumed"}
+    for entry, want in ((based, "dc20_al"), (TI.cable("C630", 1.0, 200e3), None)):
+        lib = TI.library(
+            tmp_path, transformers=[TI.tr("T63", 63.0, 1.0e6)], cables=[entry]
+        )
+        table, sel = TI.hourly((2030, 7, TI.H7, {}))
+        out = select_assets(
+            copy.deepcopy(spec),
+            table,
+            sel,
+            lib,
+            TI.WIDE,
+            TI.PROFILE,
+            SizingCriteria(margin=0.2),
+        )
+        cb = out["spec"]["campus"]["cables"]["CB1"]
+        assert cb["library_id"] == "C630" and cb.get("r_basis") == want
+        build_campus(out["spec"])  # the invested file builds
+
+
+#: The aggregate test's trunk, 0.1 ohm/km at 20 °C, at 90 °C AC 50 Hz by the oracle.
+R_OP_01_50HZ = 0.12884894341490938
+
+
+def test_a_mixed_collector_aggregates_both_sums_and_drops_neither_basis():
+    """
+    GK A R7: an invested campus can hold a library cable beside hand-written ones, so a mixed set
+    is an ordinary input; a ContractError would break normal builds. The 20 °C sum stays the
+    equal-loss hand number (test_aggregate's 0.176); the operating sum takes the trunk hot.
+    """
+    from gridspine.ingest.aggregate import aggregate
+    from tests.gridspine.test_aggregate import plant
+
+    spec = plant()
+    spec["campus"]["cables"]["TRUNK"]["r_basis"] = "dc20_al"
+    eq = aggregate(spec).spec["campus"]["cables"]["EQ_COL"]
+    rest = (
+        0.1
+        * 1
+        * (
+            (10 / 25) ** 2
+            + (5 / 25) ** 2
+            + (15 / 25) ** 2
+            + (10 / 25) ** 2
+            + (5 / 25) ** 2
+        )
+    )
+    assert eq["r_ohm_per_km"]["value"] == pytest.approx(0.1 * 2 / 2 + rest, abs=1e-9)
+    assert eq[R_OPERATING]["value"] == pytest.approx(
+        R_OP_01_50HZ * 2 / 2 + rest, abs=1e-9
+    )
+    assert "r_basis" not in eq
+    agg = build_campus(aggregate(spec).spec).net
+    k = int(agg.line.index[agg.line["name"] == "EQ_COL"][0])
+    assert agg.line.at[k, CR.R20_COLUMN] == pytest.approx(0.176, abs=1e-9)
+    plain = aggregate(plant()).spec["campus"]["cables"]["EQ_COL"]
+    assert R_OPERATING not in plain  # no basis anywhere: as before
+
+
+# ── exports name their basis (GK A R5) ─────────────────────────────────────
+
+
+def test_dgs_writes_the_20_degc_resistance_and_says_so(tmp_path):
+    from gridspine.handoff.dgs_writer import write_dgs
+
+    for basis, rline in ((None, 0.125), ("dc20_al", 0.125)):
+        net = build_campus(_one_cable(basis, c_nf=330.0)).net
+        exp = write_dgs(net, tmp_path / f"{basis}.dgs")
+        text = (tmp_path / f"{basis}.dgs").read_text(encoding="utf-8")
+        assert repr(rline) in text or f"{rline:g}" in text
+        assert repr(net.line.at[0, "r_ohm_per_km"]) not in text or basis is None
+        notes = [n for n in exp.notes if n.startswith("cable R")]
+        assert notes == (
+            []
+            if basis is None
+            else [
+                "cable R (CB1): TypLne rline is "
+                + CR.R20_WRITTEN
+                + "; PowerFactory applies its own temperature correction"
+            ]
+        )
+
+
+def test_raw_writes_the_operating_resistance_and_the_bundle_says_so(tmp_path):
+    from gridspine.handoff.raw_writer import SBASE_MVA, write_raw
+
+    for basis, r_pu in (
+        (None, "0.06250"),
+        ("dc20_al", "0.08039"),
+    ):  # 0.125 or R_op x 2 km / (20 kV² / 100 MVA)
+        net = build_campus(_one_cable(basis, c_nf=330.0)).net
+        write_raw(net, tmp_path / "c.raw")
+        text = (tmp_path / "c.raw").read_text()
+        branch = text[text.index("BEGIN BRANCH") :].splitlines()[1]
+        assert branch.startswith(f"2,3,'1 ',   {r_pu},   0.05500,"), branch
+    assert f"{R_OP_240_50HZ * 2.0 / (20.0**2 / SBASE_MVA):.5f}" == "0.08039"
+    assert CR.export_note(net, "x") == "cable R (CB1): x"
+    assert CR.export_note(build_campus(campus_spec()).net, "x") is None
+
+
+def test_the_sequence_file_drafts_its_zero_sequence_at_20_degc(tmp_path):
+    from gridspine.handoff.seq_writer import write_seq
+
+    plain, based = _pair(lambda: earthed_campus(cable_zero=False), "CB1")
+    notes = {}
+    for name, camp in (("plain", plain), ("based", based)):
+        notes[name] = write_seq(camp, tmp_path / f"{name}.seq", case="max", f_hz=50.0)
+    assert (tmp_path / "plain.seq").read_text() == (tmp_path / "based.seq").read_text()
+    extra = sorted(set(notes["based"]) - set(notes["plain"]))
+    assert extra == [
+        "cable R (CB1): the zero sequence is drafted from " + CR.R20_WRITTEN
+    ]
+
+
+# ── results say what R they used (GK A R3) ─────────────────────────────────
+
+
+def test_the_basis_sentence_is_the_pinned_literal():
+    assert CR.BASIS_NOTE.format(f_hz=50) == (
+        "conductor R at 90 °C (assumed, XLPE continuous), AC 50 Hz with skin effect; upper bound at light load"
+    )
+
+
+def test_the_voltage_drop_check_names_the_resistance_it_used():
+    from gridspine.static.campus_ratings import choose_cable
+
+    got = choose_cable(
+        LIB, vn_kv=33.0, length_km=2.0, i_ka=0.3, ith_ka=math.nan, margin=0.0, f_hz=60
+    )
+    assert got["vd_r_basis"] == (
+        "conductor R at 90 °C (assumed, XLPE continuous), AC 60 Hz with skin effect; upper bound at light load"
+    )
+
+
+def test_the_handoff_bundle_names_each_packs_resistance_basis(tmp_path):
+    """
+    GK A R5: RAW (bundle and PSS/E pack) writes the operating R and says so; the EMT pack's
+    cables.csv keeps the campus file's 20 °C value and its README says so. Without a basis, none.
+    """
+    import json
+
+    import pandas as pd
+
+    from gridspine.handoff import campus_bundle as CB
+    from tests.gridspine.test_island_flow import rows, spec
+
+    raw_note = "cable R (CB1): RAW branch R is " + CR.OPERATING_WRITTEN
+    for basis in (None, "dc20_al"):
+        s = spec()
+        if basis:
+            s["campus"]["cables"]["CB1"]["r_basis"] = basis
+        b = CB.export_campus_bundle(
+            tmp_path / str(basis), build_campus(s), rows(), "h18"
+        )
+        top = json.loads((b.path / "manifest.json").read_text())
+        psse = json.loads((b.path / "psse_v35" / "manifest.json").read_text())
+        readme = (b.path / "emt" / "README.md").read_text()
+        cables = pd.read_csv(b.path / "emt" / "cables.csv")
+        r = s["campus"]["cables"]["CB1"]["r_ohm_per_km"]["value"]
+        assert (
+            cables.loc[cables.iloc[:, 0] == "CB1"]
+            .filter(like="r_ohm_per_km")
+            .iloc[0, 0]
+            == r
+        )
+        if basis is None:
+            assert (
+                "raw_cable_r" not in top
+                and "raw_cable_r" not in psse
+                and "Cable resistance" not in readme
+            )
+        else:
+            assert top["raw_cable_r"] == psse["raw_cable_r"] == raw_note
+            assert (
+                f"Cable resistance: cable R (CB1): cables.csv r_ohm_per_km is {CR.R20_WRITTEN}.\n"
+                in readme
+            )
