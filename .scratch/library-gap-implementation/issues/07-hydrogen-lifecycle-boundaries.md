@@ -3,7 +3,7 @@
 
 # LG-07: Expand hydrogen technical, O&M and replacement references
 
-Status: in-review (PR open; see Delivery record)
+Status: done (#2895 merged, 40bed31b)
 Type: research-and-implementation
 Priority: P1
 Group: R2
