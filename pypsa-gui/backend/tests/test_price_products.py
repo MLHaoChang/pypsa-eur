@@ -511,3 +511,137 @@ def test_a_damaged_native_cache_is_refetched(db, seeded_identity, tmp_path):
         assert M._read_native_cache("DE-LU", 2024) is None
     path.write_text(json.dumps(good))
     assert M._read_native_cache("DE-LU", 2024) is not None
+
+
+# ── GK B (104) review of #2906: N2 route, N3 messages, N4 edition, H3 stored ──
+
+
+def test_default_landing_pins_the_stored_index_and_meta(db, seeded_identity, tmp_path):
+    from db.models import LibraryItem
+
+    org = seeded_identity["org_id"]
+    app_secrets.set_secret(M.TOKEN_NAME, TOKEN)
+    ref, _ = M.land(
+        db,
+        org,
+        "DE-LU",
+        2024,
+        transport=Replay(gzip.open(FIXTURE).read()).transport,
+        now=NOW,
+        root=tmp_path,
+    )
+    (row,) = db.query(LibraryItem).filter_by(org_id=org, name=ref.id).all()
+    # identical before and after LG-11 (checked against master's market_prices.py)
+    assert (
+        ref.hash == "aff7e6dd05bdcb808d4e0f50318fb75e760a14c1f98c91dbaf306b7e24736679"
+    )
+    assert hashlib.sha256(row.meta_json.encode()).hexdigest() == (
+        "671bf106be4420357f04c15084a62d3e9d63fed39b4242945486c56d049e260b"
+    )
+    assert ref.semantics is None
+
+
+def test_past_count_positions_refuse_with_the_outside_period_message():
+    s = utc(2024, 1, 10, 23)
+    e = s + timedelta(hours=1)
+    msg = "ENTSO-E sent a price outside its period."
+    # A03 repeats gaps, so only the beyond-count guard can refuse this
+    assert (
+        refused(
+            doc(period(s, e, "PT15M", [(1, 1), (2, 2), (5, 5)], curve="A03"))
+        ).message
+        == msg
+    )
+    # A01 {1,2,3,5}: position 5 is refused as outside, before any gap is counted
+    assert (
+        refused(doc(period(s, e, "PT15M", [(1, 1), (2, 2), (3, 3), (5, 5)]))).message
+        == msg
+    )
+    assert (
+        refused(
+            doc(period(s, e, "PT15M", [(0, 0), (1, 1), (2, 2), (3, 3), (4, 4)]))
+        ).message
+        == msg
+    )
+
+
+def _edition(xml, fetched="2026-11-21"):
+    return M.native_semantics("DE-LU", 2024, native(xml), fetched)["revision"][
+        "edition"
+    ]
+
+
+def test_edition_text_is_pinned_and_each_part_changes_it():
+    s = utc(2024, 1, 10, 23)
+    pts = [(1, 1), (2, 2), (3, 3), (4, 4)]
+    body = period(s, s + timedelta(hours=1), "PT15M", pts)
+    xml = doc(body)
+    assert _edition(xml) == (
+        "fetched 2026-11-21; mRID DOC-1; revision 1; created 2024-01-01T10:00:00Z; "
+        f"sha256 {hashlib.sha256(xml).hexdigest()}"
+    )
+    base = _edition(xml)
+    assert _edition(xml, fetched="2026-11-22") != base
+    for kw in ({"mrid": "DOC-2"}, {"rev": "2"}, {"created": "2024-01-02T10:00:00Z"}):
+        other = doc(body, **kw)
+        assert list(native(other).series.values) == list(native(xml).series.values)
+        assert _edition(other) != base
+
+
+def _route(db, seeded_identity, tmp_path, monkeypatch, native_flag):
+    import routers.market_prices as R
+    from tests.test_market_prices_routes import _project, _user
+
+    app_secrets.set_secret(M.TOKEN_NAME, TOKEN)
+    calls = {"native": 0, "hourly": 0}
+    real_native, real_hourly = M.day_ahead_native, M.day_ahead
+
+    def n(*a, **k):
+        calls["native"] += 1
+        return real_native(*a, transport=Replay(full_year_doc(sine)).transport, **k)
+
+    def h(*a, **k):
+        calls["hourly"] += 1
+        return real_hourly(
+            *a, transport=Replay(gzip.open(FIXTURE).read()).transport, **k
+        )
+
+    monkeypatch.setattr(M, "day_ahead_native", n)
+    monkeypatch.setattr(M, "day_ahead", h)
+    out = R.post_day_ahead(
+        body=R.DayAheadIn(zone="DE-LU", year=2024, native=native_flag),
+        project=_project(tmp_path, seeded_identity["org_id"]),
+        db=db,
+        user=_user(db, seeded_identity),
+    )
+    return out, calls
+
+
+def test_route_native_true_fetches_native_and_stores_the_bound_series(
+    db, seeded_identity, tmp_path, monkeypatch
+):
+    from services.library import series_semantics as SS
+
+    out, calls = _route(db, seeded_identity, tmp_path, monkeypatch, True)
+    assert calls == {"native": 1, "hourly": 0}
+    assert out.ref.id == "entsoe_da_DE-LU_2024_native" and out.ref.semantics is not None
+    m = SS.resolve(db, seeded_identity["org_id"], out.ref)
+    assert (m.resolution, m.product, m.node) == ("PT15M", "day_ahead", "DE-LU")
+
+
+def test_route_native_false_is_the_unchanged_hourly_landing(
+    db, seeded_identity, tmp_path, monkeypatch
+):
+    out, calls = _route(db, seeded_identity, tmp_path, monkeypatch, False)
+    assert calls == {"native": 0, "hourly": 1}
+    assert out.ref.id == "entsoe_da_DE-LU_2024" and out.ref.semantics is None
+
+
+def test_route_native_must_be_a_real_boolean():
+    import routers.market_prices as R
+    from pydantic import ValidationError
+
+    with pytest.raises(ValidationError):
+        R.DayAheadIn(zone="DE-LU", year=2024, native="yes")
+    with pytest.raises(ValidationError):
+        R.DayAheadIn(zone="DE-LU", year=2024, native=1)

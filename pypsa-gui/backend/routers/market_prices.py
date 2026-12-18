@@ -18,7 +18,7 @@ from types import SimpleNamespace
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel, ConfigDict, StrictInt
+from pydantic import BaseModel, ConfigDict, StrictBool, StrictInt
 from sqlalchemy.orm import Session as DBSession
 
 from db.models import User
@@ -167,7 +167,7 @@ class DayAheadIn(BaseModel):
     year: StrictInt
     # LG-11: keep the published resolution (15 min since SDAC go-live) and bind
     # the semantic manifest; the default stays the hourly-mean landing.
-    native: bool = False
+    native: StrictBool = False
 
 
 class DayAheadOut(BaseModel):

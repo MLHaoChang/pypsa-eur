@@ -649,11 +649,6 @@ def parse_a44_native(
     (A03 repeats the previous price), overlapping periods and a document mixing
     resolutions. `require_complete`: the whole of `year` must be covered."""
     root = _a44_root(xml, zone, year)
-    name = _local(root.tag)
-    if name == "Acknowledgement_MarketDocument":
-        raise MarketPriceError(
-            "no_data", f"ENTSO-E has no day-ahead prices for {zone} in {year}."
-        )
     eic = BIDDING_ZONES[zone].eic
     points: dict[pd.Timestamp, float] = {}
     step: int | None = None
