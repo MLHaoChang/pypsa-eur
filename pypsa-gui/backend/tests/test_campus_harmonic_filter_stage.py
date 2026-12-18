@@ -103,6 +103,11 @@ def test_the_run_designs_after_its_scan_and_reads_back_fresh(hub):  # noqa: F811
         "{",
         json.dumps({"basis": [], "files": {}}),
         json.dumps({"files": meta["files"]}),
+        json.dumps({"basis": [], "files": meta["files"]}),
+        json.dumps({"basis": meta["basis"], "files": list(meta["files"])}),
+        json.dumps(
+            {"basis": meta["basis"], "files": dict(list(meta["files"].items())[1:])}
+        ),
     ):
         (run / ce.HARMONIC_FILTER_META).write_text(broken)
         assert ce.harmonic_filter_freshness(hub, run) == {
@@ -117,6 +122,13 @@ def test_the_run_designs_after_its_scan_and_reads_back_fresh(hub):  # noqa: F811
     (run / ce.HARMONIC_FILTER_META).write_text(meta_text)
     csv.write_text(csv.read_text()[:-1])
     assert ce.harmonic_filter_freshness(hub, run)["freshness"] == "fresh"
+    csv_text = csv.read_text()
+    csv.unlink()
+    assert ce.harmonic_filter_freshness(hub, run) == {
+        "freshness": "stale",
+        "changed": ["outputs"],
+    }
+    csv.write_text(csv_text)
 
     # Through get_state (GK A (54) 2): a record that does not read is an error and reads stale.
     meta_text = (run / ce.HARMONIC_FILTER_META).read_text()
@@ -144,7 +156,30 @@ def test_the_run_designs_after_its_scan_and_reads_back_fresh(hub):  # noqa: F811
         "freshness": "unknown",
         "changed": [],
     }
+    (run / ce.PROFILE_USED_FILE).write_text(
+        json.dumps({**json.loads(profile_used), "profile": ""})
+    )
+    assert ce.harmonic_filter_freshness(hub, run) == {
+        "freshness": "unknown",
+        "changed": [],
+    }
     (run / ce.PROFILE_USED_FILE).write_text(profile_used)
+    # The project network the run was prepared from is gone now: unknown.
+    manifest_path = run / cs.CAMPUS_MANIFEST
+    manifest_text = manifest_path.read_text()
+    manifest_path.write_text(
+        json.dumps({**json.loads(manifest_text), "network_path": str(run / "gone.nc")})
+    )
+    assert ce.harmonic_filter_freshness(hub, run) == {
+        "freshness": "unknown",
+        "changed": [],
+    }
+    manifest_path.write_text(manifest_text)
+
+    # A run from before the design was a stage: no filter entry, never a crash.
+    (run / ce.HARMONIC_FILTER_META).unlink()
+    assert _filter(hub) is None
+    (run / ce.HARMONIC_FILTER_META).write_text(meta_text)
     ce._FILTER_BASIS_CACHE.clear()
     with pytest.MonkeyPatch.context() as mp:
         mp.setattr(
@@ -173,6 +208,7 @@ def test_without_this_runs_scan_no_filter_is_designed_and_the_run_completes(
     monkeypatch,
 ):
     _publish(hub)
+    assert ce.get_state(hub)["results"] is None  # before any run
 
     def refuse(*a, **k):
         raise ContractError("no scan")
@@ -437,5 +473,81 @@ def test_a_priced_filter_whose_design_is_not_fresh_marks_the_schedule_stale(
     # A filter that is not priced (no chosen set) never marks the schedule stale on its own.
     unpriced = es._row(kind="filter", asset="harmonic filters", quantity=0)
     other = es._row(kind="transformer", asset="TR1", capex_eur=1.0)
-    monkeypatch.setattr(es, "build", lambda *a, **k: {**real(*a, **k), "rows": [unpriced, other]})
+    monkeypatch.setattr(
+        es, "build", lambda *a, **k: {**real(*a, **k), "rows": [unpriced, other]}
+    )
     assert es.for_project(hub)["stale"] is False
+
+
+@pytest.mark.parametrize(
+    "scan", [("error", "meta"), ()], ids=["scan error beside its record", "no scan"]
+)
+def test_a_scan_that_errored_or_left_no_record_designs_no_filter(
+    tmp_path, monkeypatch, scan
+):
+    for name in scan:
+        f = ce.HARMONIC_SCAN_ERROR if name == "error" else ce.HARMONIC_SCAN_META
+        (tmp_path / f).write_text("{}")
+    called = []
+    monkeypatch.setattr(
+        cs, "harmonic_filter_with_basis", lambda *a, **k: called.append(1)
+    )
+    ce._harmonic_filter(tmp_path, "generic_assumed", ())
+    assert called == [] and ce._filter_error(tmp_path) == {"error": ce.FILTER_NO_SCAN}
+
+
+def test_a_failure_is_logged_unless_refused_and_a_bare_one_is_named_by_its_type(
+    tmp_path, monkeypatch, caplog
+):
+    (tmp_path / ce.HARMONIC_SCAN_META).write_text("{}")
+    for exc, logged in ((ContractError("refused"), False), (RuntimeError(), True)):
+
+        def boom(*a, exc=exc, **k):
+            raise exc
+
+        monkeypatch.setattr(cs, "harmonic_filter_with_basis", boom)
+        caplog.clear()
+        with caplog.at_level("ERROR", logger=ce.logger.name):
+            ce._harmonic_filter(tmp_path, "generic_assumed", ())
+        assert bool(caplog.records) is logged
+    assert ce._filter_error(tmp_path) == {"error": "RuntimeError"}
+
+
+@pytest.mark.parametrize("record", [{"error": 5}, {}, [1], "text"])
+def test_an_error_file_of_the_wrong_shape_reads_as_unreadable(tmp_path, record):
+    (tmp_path / ce.HARMONIC_FILTER_ERROR).write_text(json.dumps(record))
+    assert ce._harmonic_filter_results(tmp_path) == {
+        "error": ce.FILTER_UNREADABLE,
+        "state": "error",
+    }
+
+
+def test_a_run_with_no_design_record_has_no_filter_results(tmp_path):
+    assert ce._harmonic_filter_results(tmp_path) is None
+
+
+def test_the_export_note_names_the_chosen_set_and_says_unknown_when_it_does_not_read(
+    tmp_path,
+):
+    from tests.test_equipment_schedule_harmonic_filter import CHOSEN
+
+    _write(tmp_path, hf.design(_site(**CHOSEN)))
+    branches_csv = tmp_path / cs.HARMONIC_FILTER_BRANCHES_CSV
+    branches = pd.read_csv(branches_csv)
+    rows = pd.read_csv(tmp_path / cs.HARMONIC_FILTER_CSV)
+    chosen = rows.loc[rows["verdict"] == "chosen", "candidate"].iloc[0]
+    mine = branches[branches["candidate"] == chosen]
+    assert ce.harmonic_filter_export_note(tmp_path) == ce.FILTER_NOT_EXPORTED.format(
+        n=len(mine), q=round(float(mine["q_mvar"].sum()), 3)
+    )
+    # A design that could not run exports no note, whatever tables are left.
+    (tmp_path / ce.HARMONIC_FILTER_ERROR).write_text(json.dumps({"error": "x"}))
+    assert ce.harmonic_filter_export_note(tmp_path) is None
+    (tmp_path / ce.HARMONIC_FILTER_ERROR).unlink()
+    # The chosen set has no branch, or a branch whose Mvar is not finite: unknown.
+    branches[branches["candidate"] != chosen].to_csv(branches_csv, index=False)
+    assert ce.harmonic_filter_export_note(tmp_path) == ce.FILTER_EXPORT_UNKNOWN
+    inf = branches.copy()
+    inf.loc[inf["candidate"] == chosen, "q_mvar"] = float("inf")
+    inf.to_csv(branches_csv, index=False)
+    assert ce.harmonic_filter_export_note(tmp_path) == ce.FILTER_EXPORT_UNKNOWN

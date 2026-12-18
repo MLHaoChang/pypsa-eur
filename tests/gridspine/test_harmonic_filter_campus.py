@@ -16,6 +16,7 @@ from gridspine.drivers.campus_study import (
     HARMONIC_FILTER_ENVELOPE_CSV,
     HARMONIC_FILTER_SCAN_CSV,
     harmonic_filter_campus,
+    harmonic_filter_with_basis,
     load_run_campus,
     rank_campus,
 )
@@ -265,3 +266,18 @@ def test_each_effective_input_changes_its_own_basis_key(monkeypatch):
         "settings",
         "screens",
     }
+
+
+def test_a_staging_directory_takes_the_tables_and_the_run_keeps_none(tmp_path):
+    run, _ = _run(tmp_path, _hub(rated=(15.0, 5.0)))
+    staged = tmp_path / "staged"
+    staged.mkdir()
+    design, basis = harmonic_filter_with_basis(str(run), out_dir=staged)
+    assert design.chosen is not None and basis["poc"]
+    for name in (
+        HARMONIC_FILTER_CSV,
+        HARMONIC_FILTER_BRANCHES_CSV,
+        HARMONIC_FILTER_SCAN_CSV,
+        HARMONIC_FILTER_ENVELOPE_CSV,
+    ):
+        assert (staged / name).is_file() and not (run / name).exists()
