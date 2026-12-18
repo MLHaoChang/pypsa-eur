@@ -852,3 +852,34 @@ def test_each_manifest_refusal_says_which_rule(raw, words):
 
     with pytest.raises(ValidationError, match=words):
         SS.SemanticManifest.model_validate({**GOLDEN, **raw})
+
+
+def test_a_sidecar_with_an_unknown_pin_kind_is_unreadable_and_semantics_is_known(tmp_path):
+    from services.library import bundle_pins as P
+
+    for kind, ok in (("weird", False), ("series_semantics", True), ("tariff", True)):
+        (tmp_path / P.SIDECAR_NAME).write_text(json.dumps({"schema": 2, "refs": [
+            {"kind": kind, "id": "x", "version": 1, "hash": "a" * 64}]}))
+        pins, issues = P.read_pins(tmp_path)
+        assert (len(pins) == 1 and not issues) is ok, (kind, issues)
+        if not ok:
+            assert issues[0]["reason"] == "sidecar_unreadable"
+
+
+def test_a_travelled_manifest_under_another_series_id_is_a_mismatch(db, org, tmp_path):
+    """A sidecar-only semantics pin whose id names series X while its (well-formed,
+    correctly hashed) copy describes pinned series Y is not Y's record for X."""
+    from services.library import bundle_pins as P
+    from services.library import project_copies as PC
+    from services.library import series_semantics as SS
+
+    y = _bind(db, org, tmp_path, _put(db, org, tmp_path, name="y_price"))
+    proj = tmp_path / "renamed"
+    proj.mkdir()
+    sem = {"kind": SS.KIND, "id": "x_price", "version": 1, "hash": y.semantics.hash}
+    series = {"kind": "series", "id": "y_price", "version": 1, "hash": y.hash}
+    (proj / P.SIDECAR_NAME).write_text(json.dumps({"schema": 2, "refs": [series, sem]}))
+    assert PC.write(proj, sem, _file(db, org, tmp_path, "y_price", 1).read_bytes())
+    issues = P.check_pins(db, org, proj, config={}, root=tmp_path)
+    assert [(i["reason"], i["kind"]) for i in issues
+            if i.get("code") not in P.NOTICE_CODES] == [("semantics_mismatch", SS.KIND)]

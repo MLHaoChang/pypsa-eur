@@ -141,16 +141,18 @@ def _semantic_carriers(obj: Any) -> dict[tuple, set[tuple]]:
 
     def walk(x: Any) -> None:
         if isinstance(x, dict):
-            if _REF_KEYS <= x.keys() and x.get("semantics") is not None:
+            ref = None
+            if _REF_KEYS <= x.keys():
                 try:
                     ref = PriceSeriesRef.model_validate(x)
                 except ValidationError:
-                    ref = None
-                if ref is not None and ref.semantics is not None:
-                    p = SS.pin_of(ref)
+                    pass
+            if ref is not None:
+                p = SS.pin_of(ref)
+                if p is not None:
                     out.setdefault((p["id"], p["version"], p["hash"]), set()).add(
                         (ref.id, ref.version, ref.hash))
-                    return
+                return
             for v in x.values():
                 walk(v)
         elif isinstance(x, (list, tuple)):
