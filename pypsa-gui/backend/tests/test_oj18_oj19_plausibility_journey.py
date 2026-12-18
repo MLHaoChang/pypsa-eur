@@ -162,6 +162,38 @@ def test_unsolved_and_running_reads_refuse_without_all_pass(seeded, client):
     assert res.status_code == 409 and "findings" not in res.json()
 
 
+def test_busy_lock_refuses_with_a_typed_kind_and_is_released_after_each_read(
+    seeded, client
+):
+    """GK B on #851: a solve holds the lock for minutes, so the read never waits."""
+    import threading
+
+    from services.pypsa_service import PyPSAService
+
+    lock, held, done = PyPSAService.get_lock(), threading.Event(), threading.Event()
+
+    def hold():
+        with lock:
+            held.set()
+            done.wait(30)
+
+    holder = threading.Thread(target=hold)
+    holder.start()
+    try:
+        assert held.wait(10)
+        res = client.get("/api/results/plausibility")
+        assert res.status_code == 409
+        assert res.json()["detail"]["error_kind"] == "plausibility_results_unavailable"
+        assert "being changed" in res.json()["detail"]["message"]
+    finally:
+        done.set()
+        holder.join(10)
+    assert client.get("/api/results/plausibility").status_code == 200
+    # Released in finally after both the refused and the served read.
+    assert lock.acquire(blocking=False)
+    lock.release()
+
+
 def test_historical_scope_and_loaded_provenance_are_explicit(seeded, client):
     got = chat_tools.get_results("plausibility", run_id="past-run")
     assert (

@@ -101,18 +101,24 @@ def clean_lost_load_coverage(n):
 
 
 def test_branch_screen_discloses_that_links_are_not_covered(network):
+    """GK B on #851: partial coverage is fail-closed, never "passed"."""
     network.add("Bus", "B2", carrier="AC")
+    network.add("Line", "L", bus0="B", bus1="B2", s_nom=100.0, x=0.1)
+    network.lines_t.p0 = pd.DataFrame({"L": [10.0, 10.0]}, index=network.snapshots)
+    network.lines_t.p1 = pd.DataFrame({"L": [-10.0, -10.0]}, index=network.snapshots)
+    capture = {"lost_load_t": pd.DataFrame({"B": [0.0, 0.0]}, index=network.snapshots)}
+    assert (
+        evaluate(network, capture=capture)["coverage"]["rules"]["branch_overload"][
+            "verdict"
+        ]
+        == "passed"
+    )
     network.add("Link", "DC", bus0="B", bus1="B2", p_nom=10)
-    got = evaluate(
-        network,
-        capture={
-            "lost_load_t": pd.DataFrame({"B": [0.0, 0.0]}, index=network.snapshots)
-        },
-    )
-    assert any(
-        "Links" in m
-        for m in got["coverage"]["rules"]["branch_overload"]["not_evaluated"]
-    )
+    rule = evaluate(network, capture=capture)["coverage"]["rules"]["branch_overload"]
+    assert rule["verdict"] == "not_evaluated"
+    assert rule["not_evaluated"] == [
+        "Links (incl. DC links) are not covered by the branch screen."
+    ]
 
 
 @pytest.mark.parametrize("dust", [-1e-10, 1e-9, 1e-3])
