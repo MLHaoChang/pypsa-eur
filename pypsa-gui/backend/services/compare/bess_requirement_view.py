@@ -14,6 +14,7 @@ NONE_HELD = (
     "comparison to size it."
 )
 _RUNNING = "running: the comparison is still running; only the intents it has finished are listed"
+_ABORTED = "aborted: the comparison was stopped; only the intents it finished are listed"
 _FAILED = (
     "failed: the comparison stopped ({error}); only the intents it finished are listed"
 )
@@ -60,10 +61,13 @@ def _capped(lines: list[str]) -> list[str]:
     ]
 
 
-def summary(table: dict | None, lead: list[str] = ()) -> list[str]:
-    """The lines of one intent's table: `lead` first (out of date, running, failed), then per group and quantity
-    the value and the stage that sets it, and the string availability with its subsystem caveat."""
+def summary(table: dict | None, lead: list[str] = (), state: str | None = None) -> list[str]:
+    """The lines of one intent's table: `lead` first (could not check, out of date, running, aborted, failed),
+    then per group and quantity the value and the stage that sets it, and the string availability with its
+    subsystem caveat. `state` (queued, running) marks an intent the running comparison has not finished."""
     lines = list(lead)
+    if state is not None:
+        return lines + [f"not built yet: this intent is {state} in the running comparison"]
     if table is None:
         return lines + [
             "not built: this intent's sizing loop solved no round, or was aborted or failed"
@@ -103,11 +107,13 @@ def capped_table(table: dict | None) -> dict | None:
 
 
 def lead_lines(out: dict) -> list[str]:
-    lead = []
+    lead = list(out.get("could_not_check") or [])
     if out.get("out_of_date"):
         lead.append(f"out of date: {'; '.join(out['out_of_date'])}")
     if out.get("status") == "running":
         lead.append(_RUNNING)
+    elif out.get("status") == "aborted":
+        lead.append(_ABORTED)
     elif out.get("status") == "failed":
         lead.append(_FAILED.format(error=out.get("error") or "no reason recorded"))
     return lead
@@ -124,7 +130,7 @@ def chat_view(out: dict) -> dict:
             {
                 **r,
                 "bess_requirement": capped_table(r["bess_requirement"]),
-                "summary": summary(r["bess_requirement"], lead),
+                "summary": summary(r["bess_requirement"], lead, r.get("state")),
             }
             for r in out["intents"]
         ],

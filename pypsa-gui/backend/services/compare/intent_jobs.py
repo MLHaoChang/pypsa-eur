@@ -28,24 +28,26 @@ def _key(project_uuid: str) -> str:
 
 
 #: Record keys the polled payload never carries.
-_PRIVATE = ("stop_event", "bess_sources_sha256")
+_PRIVATE = ("stop_event", "bess_sources_sha256", "request")
 #: A row of one of these loop statuses carries no BESS table: its numbers would come from a partial loop.
 _NO_TABLE = ("aborted", "failed")
 
 
 def start(project: str, specs, work, inputs: dict | None = None, fingerprint: dict | None = None,
-          sidecar_digests: dict | None = None, bess_sources_sha256: str | None = None) -> dict:
+          sidecar_digests: dict | None = None, bess_sources_sha256: str | None = None,
+          request: dict | None = None) -> dict:
     """Start `work(stop_event, on_progress)` (returns `{"rows": [...]}`) in a thread; JobBusy if one is running.
     `inputs` (the values the run uses, each with its source) and `fingerprint` (`chosen_sheet.fingerprint`) are
     kept on the record as given, and so are `sidecar_digests` (the solve sidecars the run reads, C#18); `job_id`
     names this run, so a pick names the comparison the user saw (DC 10a). `bess_sources_sha256` digests what the
     BESS table's stage 4 read from the project (`bess_stage4_inputs.sources_sha256`); kept out of the polled
-    payload."""
+    payload, as is `request` (the run's inputs and grid code as asked, from which the BESS route recomputes the
+    fingerprint's `inputs_sha256`)."""
     stop = threading.Event()
     record = {"job_id": uuid.uuid4().hex, "status": "running", "progress": {s.intent: "queued" for s in specs},
               "rows": [], "error": None, "started_at": time.time(), "finished_at": None, "stop_event": stop,
               "inputs": inputs, "fingerprint": fingerprint, "sidecar_digests": sidecar_digests,
-              "bess_sources_sha256": bess_sources_sha256}
+              "bess_sources_sha256": bess_sources_sha256, "request": request}
 
     def on_progress(intent, state, row):
         with _LOCK:
@@ -105,8 +107,10 @@ def snapshot(project: str, job_id: str) -> dict | None:
 def bess_requirements(project: str) -> dict | None:
     """DC chain 19 PR 2: the latest comparison's BESS requirement table per intent (deep copy), None when this
     server process holds none (the record lives in memory). `intents` lists the finished rows in run order:
-    `{intent, outcome, bess_requirement}`; an aborted or failed loop's row carries no table. The fingerprint,
-    sidecar digests and stage-4 source digest are for the caller's currency check."""
+    `{intent, outcome, bess_requirement}`; an aborted or failed loop's row carries no table. `progress` is each
+    intent's state (queued, running, done), so an intent the run holds but has not finished is told apart from one
+    it does not hold. The fingerprint, request, sidecar digests and stage-4 source digest are for the caller's
+    currency check."""
     with _LOCK:
         rec = _JOBS.get(_key(project))
         if rec is None:
@@ -115,6 +119,7 @@ def bess_requirements(project: str) -> dict | None:
             "job_id": rec["job_id"], "status": rec["status"], "error": rec["error"],
             "finished_at": rec["finished_at"], "fingerprint": rec.get("fingerprint"),
             "sidecar_digests": rec.get("sidecar_digests"), "bess_sources_sha256": rec.get("bess_sources_sha256"),
+            "request": rec.get("request"), "progress": rec["progress"],
             "intents": [{"intent": r.get("intent"), "outcome": r.get("outcome"),
                          "bess_requirement": None if r.get("status") in _NO_TABLE else r.get("bess_requirement")}
                         for r in rec["rows"]],

@@ -467,6 +467,7 @@ def test_the_route_gives_the_table_per_intent_and_none_from_a_partial_loop(
         "intents",
         "sidecars_changed",
         "out_of_date",
+        "could_not_check",
     }
     assert body["out_of_date"] == []
     one = client.get(URL.format(name), params={"intent": "B"}).json()
@@ -474,22 +475,37 @@ def test_the_route_gives_the_table_per_intent_and_none_from_a_partial_loop(
 
 
 def test_a_running_job_lists_only_the_intents_it_finished(client, api_project, table):
+    """GK B (101) 4/5: a running job's finished row carries its table, a partial row none; an intent the run
+    holds but has not reached is 200 with its state and a null table, never 422."""
     import threading
 
     name = api_project()
-    go = threading.Event()
+    go, noted = threading.Event(), threading.Event()
 
     def work(stop, note):
         note("A", "done", _row("A", table))
+        note("B", "done", _row("B", table, "aborted", "aborted"))
+        note("C", "running", None)
+        noted.set()
         go.wait(5)
-        return {"rows": [_row("A", table)]}
+        return {"rows": [_row("A", table), _row("B", table, "aborted", "aborted")]}
 
-    intent_jobs.start(_uuid(client, name), [_Spec("A"), _Spec("B")], work)
+    intent_jobs.start(
+        _uuid(client, name), [_Spec("A"), _Spec("B"), _Spec("C"), _Spec("D")], work
+    )
     try:
+        assert noted.wait(5)
         body = client.get(URL.format(name)).json()
-        assert body["status"] == "running" and [
-            r["intent"] for r in body["intents"]
-        ] == ["A"]
+        assert body["status"] == "running" and body["intents"] == [
+            {"intent": "A", "outcome": "pass", "bess_requirement": table},
+            {"intent": "B", "outcome": "aborted", "bess_requirement": None},
+        ]
+        for intent, state in (("C", "running"), ("D", "queued")):
+            r = client.get(URL.format(name), params={"intent": intent})
+            assert r.status_code == 200 and r.json()["intents"] == [
+                {"intent": intent, "outcome": None, "bess_requirement": None, "state": state}
+            ]
+        assert client.get(URL.format(name), params={"intent": "E"}).status_code == 422
     finally:
         go.set()
 
@@ -513,6 +529,32 @@ def test_the_polled_comparison_payload_is_unchanged_by_the_table(
     assert with_table == polled(None)
     assert (
         "bess_requirement" not in with_table and "bess_sources_sha256" not in with_table
+    )
+
+
+#: GET .../intent-comparison's payload for `_job(uuid, [_row("A", t), _row("B", t)])` as master serves it
+#: serves it, volatile fields left out (GK B (101), condition 3): the BESS work adds nothing to the poll.
+POLLED_ON_MASTER = {
+    "error": None,
+    "fingerprint": None,
+    "inputs": None,
+    "progress": {"A": "queued", "B": "queued"},
+    "rows": [
+        {"intent": "A", "outcome": "pass", "sheet_flags": None, "sheet_ok": None, "status": "converged"},
+        {"intent": "B", "outcome": "pass", "sheet_flags": None, "sheet_ok": None, "status": "converged"},
+    ],
+    "sidecar_digests": None,
+    "sidecars_changed": None,
+    "status": "done",
+}
+
+
+def test_the_polled_comparison_payload_is_masters_literal(client, api_project, table):
+    name = api_project()
+    _job(_uuid(client, name), [_row("A", table), _row("B", table)])
+    body = client.get(f"/api/projects/{name}/intent-comparison").json()
+    assert {k: v for k, v in body.items() if k not in ("job_id", "started_at", "finished_at")} == (
+        POLLED_ON_MASTER
     )
 
 
@@ -553,7 +595,12 @@ def test_out_of_date_names_each_change_since_the_run(
         return real(self)
 
     monkeypatch.setattr(pathlib.Path, "read_bytes", unreadable)
+    # GK B (101) 1: a side that cannot be read is "could not check", never current.
     assert run(fingerprint={"network_sha256": "x"}, bess_sources_sha256="now") == []
+    assert (
+        "could not check whether the saved network changed (the saved network could not be read)"
+        in client.get(URL.format(name)).json()["could_not_check"]
+    )
     monkeypatch.setattr(pathlib.Path, "read_bytes", real)
     (seen[0] / "network.nc").rename(seen[0] / "network.nc.away")
     try:
@@ -565,6 +612,117 @@ def test_out_of_date_names_each_change_since_the_run(
     monkeypatch.setattr("routers.compare._sidecars_changed", lambda d, rec: True)
     assert run() == [
         "the island settings, cuts or grid limits changed since the comparison ran"
+    ]
+
+
+# ── GK B (101): every fingerprint field, through a real POST .../intent-comparison ─────────
+
+
+@pytest.fixture
+def posted(client, api_project, monkeypatch):
+    """A comparison POSTed on the project (sizing and the PoC values stubbed, as test_intent_comparison_endpoint
+    does) under the project's own grid code, with the stage-4 digest held; returns (name, GET's two lists)."""
+    import time
+
+    from tests.test_intent_comparison_endpoint import INPUTS, stub_project_inputs
+    from tests.test_intent_table import _result
+
+    monkeypatch.setattr(
+        "services.adequacy.sizing_loop_runner._check_inputs", lambda n, inp: None
+    )
+    stub_project_inputs(monkeypatch)
+    monkeypatch.setattr(
+        "services.adequacy.sizing_loop_runner.run_sizing", lambda *a, **k: _result()
+    )
+    monkeypatch.setattr("services.grid_code_setting.resolve", lambda row: {"id": "g1"})
+    monkeypatch.setattr(
+        "services.adequacy.bess_stage4_inputs.sources_sha256", lambda d: "s"
+    )
+    name = api_project()
+    r = client.post(
+        f"/api/projects/{name}/intent-comparison",
+        json={"intents": [{"intent": "A"}, {"intent": "B"}], "critical_mw": 80.0,
+              "inputs": INPUTS},
+    )
+    assert r.status_code == 202, r.text
+    uuid = _uuid(client, name)
+    end = time.time() + 10
+    while intent_jobs.get(uuid)["status"] == "running":
+        assert time.time() < end
+        time.sleep(0.02)
+
+    def get():
+        body = client.get(URL.format(name)).json()
+        return body["out_of_date"], body["could_not_check"]
+
+    return name, get
+
+
+def test_a_fresh_run_is_current_on_every_fingerprint_field(posted):
+    _, get = posted
+    assert get() == ([], [])
+
+
+def test_a_saved_network_change_reads_out_of_date(posted, monkeypatch):
+    _, get = posted
+    import pathlib
+
+    real = pathlib.Path.read_bytes
+    monkeypatch.setattr(
+        pathlib.Path, "read_bytes",
+        lambda self: real(self) + (b"x" if self.name == "network.nc" else b""),
+    )
+    assert get() == (["the saved network changed since the comparison ran"], [])
+
+
+def test_a_grid_code_change_reads_out_of_date(posted, monkeypatch):
+    _, get = posted
+    monkeypatch.setattr("services.grid_code_setting.resolve", lambda row: {"id": "g2"})
+    changed, unknown = get()
+    assert changed == ["the grid code changed from g1 to g2 since the comparison ran"]
+    monkeypatch.setattr("services.grid_code_setting.resolve", lambda row: {"id": None})
+    assert get()[1][0] == (
+        "could not check whether the grid code changed (it is not set or cannot be read)"
+    )
+
+
+def test_an_input_change_reads_out_of_date(posted, monkeypatch):
+    """The project's PoC X/R, read by `project_inputs` when the request names none, moves `inputs_sha256`."""
+    _, get = posted
+    monkeypatch.setattr("services.project_settings.poc_xr", lambda d: 7.5)
+    assert get() == (
+        ["the comparison's inputs (PoC link, ramp limit, DC load envelope, PoC values or X/R) changed since "
+         "the comparison ran"],
+        [],
+    )
+    monkeypatch.setattr(
+        "routers.compare._intent_inputs",
+        lambda *a, **k: (_ for _ in ()).throw(ValueError("gone")),
+    )
+    assert get() == (
+        [],
+        ["could not check whether the comparison's inputs changed (they no longer resolve)"],
+    )
+
+
+def test_a_held_io_lock_reads_could_not_check_without_waiting(posted):
+    """GK B (101) 2: the polled read never waits on the NetCDF writer's lock."""
+    import time
+
+    from services.pypsa_service import PyPSAService
+
+    _, get = posted
+    lock = PyPSAService.get_netcdf_io_lock()
+    assert lock.acquire(timeout=5)
+    try:
+        t = time.monotonic()
+        changed, unknown = get()
+        assert time.monotonic() - t < 2
+    finally:
+        lock.release()
+    assert changed == [] and unknown == [
+        "could not check whether the saved network changed (the network is being written)",
+        "could not check whether the comparison's inputs changed (the saved network was not read)",
     ]
 
 
@@ -800,6 +958,14 @@ def test_refused_and_absent_tables_say_why(monkeypatch):
                 "reason recorded); only the intents it finished are listed",
             ],
         ),
+        (
+            {"status": "aborted"},
+            ["aborted: the comparison was stopped; only the intents it finished are listed"],
+        ),
+        (
+            {"could_not_check": ["could not check whether c changed"], "out_of_date": ["x"]},
+            ["could not check whether c changed", "out of date: x"],
+        ),
     ],
 )
 def test_the_summary_leads_with_what_makes_the_run_not_current(
@@ -820,6 +986,26 @@ def test_the_summary_leads_with_what_makes_the_run_not_current(
     # With no finished intent the run-level lines still reach the model.
     D, _ = _tool(monkeypatch, _payload([], **extra))
     assert D.get_bess_requirement()["summary"] == lead
+
+
+def test_an_unfinished_intent_says_it_is_not_built_yet(monkeypatch):
+    row = {"intent": "C", "outcome": None, "bess_requirement": None, "state": "queued"}
+    D, _ = _tool(monkeypatch, _payload([row], status="running"))
+    [r] = D.get_bess_requirement()["intents"]
+    assert r["summary"][-1] == "not built yet: this intent is queued in the running comparison"
+
+
+def test_the_tool_says_no_data_after_a_real_clear(world):
+    """GK B (101): through the real dispatch and route, after `intent_jobs.clear()` (as a restart)."""
+    from tests.test_dc_study_chain_read_tools import _result
+
+    _job(str(world["project"]), [_row("A", None), _row("B", None)])
+    assert _result(world, "get_bess_requirement")["intents"]
+    intent_jobs.clear()
+    out = _result(world, "get_bess_requirement")
+    assert out["status"] == "no_data" and (
+        "no intent comparison in this server session" in out["message"]
+    )
 
 
 def test_the_forwarded_table_and_the_summary_are_capped(monkeypatch, table):
@@ -892,6 +1078,7 @@ def test_the_description_claims_only_what_the_payload_carries():
         "finished_at",
         "sidecars_changed",
         "out_of_date",
+        "could_not_check",
         "summary",
     ]
     assert top.group(2).split(", ") == [
@@ -907,6 +1094,9 @@ def test_the_description_claims_only_what_the_payload_carries():
         "refused",
         "not sized",
         "out of date",
+        "could not check",
+        "aborted",
+        "not built yet",
         "unknown_design_intent",
         "units_more",
         "notes_more",
@@ -1038,7 +1228,7 @@ def test_caps_hold_exactly_at_the_cap_and_tolerate_absent_lists(table):
     assert D.capped_table(at)["notes"] == []
 
 
-def test_an_intent_asked_of_a_run_with_no_finished_rows_says_so(client, api_project):
+def test_an_intent_asked_of_a_run_with_no_finished_rows_names_the_held_ones(client, api_project):
     import threading
 
     name = api_project()
@@ -1049,9 +1239,9 @@ def test_an_intent_asked_of_a_run_with_no_finished_rows_says_so(client, api_proj
         lambda stop, note: go.wait(5) and {"rows": []},
     )
     try:
-        r = client.get(URL.format(name), params={"intent": "A"})
+        r = client.get(URL.format(name), params={"intent": "Z"})
         assert r.status_code == 422 and r.json()["detail"]["message"].endswith(
-            "it holds no finished intents yet."
+            "it holds A."
         )
     finally:
         go.set()
