@@ -632,7 +632,7 @@ def design(site: Site) -> Design:
         )
 
     i_h, demo = _sources(site)
-    any_spectrum = any(v > 0 for v in i_h.values())
+    any_spectrum = bool(i_h)  # some unit has a spectrum
     orders = _orders(site, i_h)
     scan_kw = dict(
         spectrum_orders=orders,
@@ -778,6 +778,27 @@ def _divide_set(branches, z_s, hs):
     return np.abs(z_f / total), np.abs(np.asarray(z_s) / total)
 
 
+def grid_transfer(branches, orders, f_factor, vn_kv, sk_mva, z_tr=None) -> dict:
+    """
+    ``{order: |I_grid / I_h|}`` with the set in: each order's content sits at h f / f0, so the
+    divider is taken there (the TDD's ``transfer_by_poc``).
+    """
+    h_eff = np.asarray(orders, dtype=float) * f_factor
+    to_grid, _ = _divide_set(
+        branches, grid_impedance(h_eff, vn_kv, sk_mva, z_tr), h_eff
+    )
+    return dict(zip((int(h) for h in orders), to_grid))
+
+
+def _tdd_block(t: dict) -> str:
+    """The blocking text of a failing IEEE 519 row: its failing orders, or its TDD alone."""
+    what = (
+        ", ".join(f"order {h}" for h in t["failing_orders"])
+        or f"TDD {t['tdd_pct']:.3g} %"
+    )
+    return f"IEEE 519 fails at {what}"
+
+
 def _judge(k, branches, idx, vn, z_tr, site, i_h, orders, tdd, tdd_unknown, scan_kw):
     """One candidate set's row, its branch rows, its re-scan rows and its nominal envelope."""
     from gridspine.static import harmonic_scan as hs
@@ -799,20 +820,12 @@ def _judge(k, branches, idx, vn, z_tr, site, i_h, orders, tdd, tdd_unknown, scan
         use[label] = -math.inf
         # the TDD with the grid's share of each order
         if not tdd_unknown and len(hs_):
-            h_eff = hs_ * f
-            to_grid, _ = _divide_set(
-                bc, grid_impedance(h_eff, vn, site.sk_mva, z_tr), h_eff
-            )
-            t = tdd(dict(zip((int(h) for h in hs_), to_grid)))
+            t = tdd(grid_transfer(bc, hs_, f, vn, site.sk_mva, z_tr))
             if nominal_corner:
                 nominal_tdd = t
             if t["verdict"] != "pass":
                 tdd_verdict = "fail"
-                what = (
-                    ", ".join(f"order {h}" for h in t["failing_orders"])
-                    or f"TDD {t['tdd_pct']:.3g} %"
-                )
-                blocking.append(f"{label}: IEEE 519 fails at {what}")
+                blocking.append(f"{label}: {_tdd_block(t)}")
             use[label] = max(
                 use[label],
                 _ratio(t["tdd_pct"], t["tdd_limit_pct"]),

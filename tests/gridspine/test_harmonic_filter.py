@@ -197,6 +197,8 @@ def test_the_margin_counts_the_frequency_shift():
     # content at 4 * 1.01 = 4.04; a resonance at 4.3 is 0.26 away
     assert hf.margin(4.3, [4, 5], 1.01) == pytest.approx((0.26, 4))
     assert hf.margin(4.6, [4, 5], 0.99) == pytest.approx((0.35, 5))
+    # the shift picks the nearest: 4.52 is nearer 4.04 than 5.05, though nearer 5 than 4
+    assert hf.margin(4.52, [4, 5], 1.01) == pytest.approx((0.48, 4))
 
 
 # --- the design step --------------------------------------------------------
@@ -404,6 +406,9 @@ def test_the_filters_own_notch_is_not_a_resonance_under_a_series_capacitor():
     notch = d.scan[d.scan["verdict"] == hf.OWN_NOTCH]
     assert len(notch) and (notch["kind"] == "series").all()
     assert not d.rows["blocking"].str.contains("series resonance at h 4.7").any()
+    # a series resonance away from every branch's tuning is still judged
+    series = d.scan[d.scan["kind"] == "series"]
+    assert "flag" in set(series["verdict"])
 
 
 def test_a_nan_fault_level_or_load_is_not_evaluated_never_chosen():
@@ -619,3 +624,117 @@ def test_a_c_type_set_reports_c2_and_drifts_it_against_its_nominal_nameplate():
     assert b.loc[b["kind"] == "single-tuned", list(hf.C2_KEYS)].isna().all().all()
     assert rows.loc[rows["kind"] == "c-type", "c2_v_rms_ratio"].notna().all()
     assert rows.loc[rows["kind"] == "single-tuned", "c2_v_rms_ratio"].isna().all()
+
+
+# --- mutant kills (H4) ---------------------------------------------------------
+
+
+def test_the_c_type_is_tuned_at_h_n_with_c2_counted():
+    assert hf.c_type("MV", 33.0, 10.0, 2.82, 2.0, 50.0).tuned_order == pytest.approx(
+        2.82, rel=1e-12
+    )
+
+
+def test_an_infinite_or_nan_input_is_not_positive():
+    assert hf._positive(5.0) and not hf._positive(math.inf)
+    assert not hf._positive(math.nan) and not hf._positive(None)
+    assert not hf._positive(0.0) and not hf._positive("x")
+
+
+def test_a_tdd_only_fail_triggers_on_its_worst_order():
+    tdd = {"verdict": "fail", "failing_orders": [], "worst_order": 5}
+    none = pd.DataFrame(columns=["verdict", "nearest_order", "kind", "h_r"])
+    assert hf._triggers(tdd, none) == [(5, "IEEE 519 fails at order 5")]
+    # the 2nd triggers, the fundamental never does
+    tdd = {"verdict": "fail", "failing_orders": [1, 2], "worst_order": 2}
+    assert hf._triggers(tdd, none) == [(2, "IEEE 519 fails at order 2")]
+
+
+def test_the_tdd_block_names_the_failing_orders_or_the_tdd():
+    assert (
+        hf._tdd_block({"failing_orders": [5, 7], "tdd_pct": 9.0})
+        == "IEEE 519 fails at order 5, order 7"
+    )
+    assert (
+        hf._tdd_block({"failing_orders": [], "tdd_pct": 6.234})
+        == "IEEE 519 fails at TDD 6.23 %"
+    )
+
+
+def test_all_branches_drift_together_at_the_shared_corners():
+    corners = hf.branch_corners(3)
+    assert ((0.95, 0.95, 0.95), 0.99, "all branches C -5%, f0 -1%") in corners
+    assert all(len(scales) == 3 for scales, _, _ in corners)
+
+
+def test_h_p_is_the_highest_parallel_resonance_below_the_lowest_branch():
+    import dataclasses
+
+    site = _site("", spectrum="5: 20, 6: 0.5, 7: 14", i_l=40.0)
+    # the min case first, so the highest resonance (the max case's 4.0) is not the first row
+    site = dataclasses.replace(site, cases={"min": (500.0, 0.1), "max": (800.0, 0.1)})
+    d = hf.design(site)
+    c = d.rows[d.rows["verdict"] == "chosen"].iloc[0]
+    nominal = d.scan[
+        (d.scan["candidate"] == c["candidate"]) & (d.scan["corner"] == "nominal")
+    ]
+    assert list(nominal["h_r"]) == [3.8, 4.0]
+    assert c["h_p"] == 4.0
+
+
+def test_the_grid_share_at_a_frequency_corner_is_taken_at_h_f_by_hand():
+    # 33 kV, 10 Mvar at h_n 4.7, f0 +1 %: the 5th sits at 5.05;
+    # |Z_f(5.05) / (Z_f(5.05) + j 5.05 * 33^2 / 500)|
+    b = hf.single_tuned("PoC", 33.0, 10.0, 4.7, 40.0, 60.0)
+    t = hf.grid_transfer((b,), [5, 7], 1.01, 33.0, 500.0)
+    assert list(t) == [5, 7]
+    assert t[5] == pytest.approx(0.24423463480782368, rel=1e-9)
+
+
+def test_a_bad_tuning_order_infinity_is_refused():
+    with pytest.raises(hf.ContractError, match="tuning order"):
+        hf.single_tuned("PoC", 33.0, 10.0, math.inf, 40.0, 60.0)
+
+
+def test_the_chosen_set_and_its_duty_are_pinned_and_background_adds_to_it():
+    # regression literals of the two-branch demo site (see the hand tests for the formulas)
+    import dataclasses
+
+    site = _site("", spectrum="5: 20, 6: 0.5, 7: 14", i_l=40.0)
+    keys = ("v_rms_ratio", "v_peak_ratio", "i_rms_ratio", "kvar_ratio", "r_loss_kw")
+    c = hf.design(site).rows.query("verdict == 'chosen'").iloc[0]
+    assert (c["candidate"], c["q_mvar"], c["q_pct_of_i_l"]) == (20, 12.0, 30.0)
+    assert c["binding_corner"] == "C +10%, f0 +1%"
+    assert c["tdd_pct"] == pytest.approx(4.113760019516569, rel=1e-9)
+    plain = (1.0067092427328355, 1.0755747267424962, 1.1441383062201016)
+    plain += (1.1342944266786743, 96.48608905005973)
+    assert [c[k] for k in keys] == pytest.approx(plain, rel=1e-9)
+    # 1 % of U background on the 5th adds to every duty ratio and the loss
+    bg = hf.design(dataclasses.replace(site, background_pct={5: 1.0}))
+    c = bg.rows.query("verdict == 'chosen'").iloc[0]
+    more = (1.007156260004461, 1.0910478735658111, 1.1562144549191755)
+    more += (1.13929521911861, 98.5336203214964)
+    assert [c[k] for k in keys] == pytest.approx(more, rel=1e-9)
+
+
+def test_exactly_max_branches_triggered_orders_leave_none_out():
+    d = hf.design(_site("", spectrum="5: 20, 7: 14, 11: 9, 13: 7", i_l=40.0))
+    assert (d.rows["orders"] == "5;7;11;13").all() and hf.MAX_BRANCHES == 4
+    assert not d.rows["note"].str.contains("triggered orders only").any()
+
+
+def test_the_envelope_is_the_chosen_sets_nominal_re_scan():
+    from gridspine.static import harmonic_scan as hscan
+
+    site = _site("", spectrum="5: 20, 6: 0.5, 7: 14", i_l=40.0)
+    d = hf.design(site)
+    again = hscan.impedance_scan(
+        site.net,
+        site.poc_bus,
+        site.cases,
+        filters=tuple((site.poc_bus, b.z) for b in d.chosen),
+    ).envelope
+    cols = ["h", "x_min_ohm", "x_max_ohm", "z_max_ohm"]
+    pd.testing.assert_frame_equal(
+        d.envelope[cols].reset_index(drop=True), again[cols].reset_index(drop=True)
+    )
