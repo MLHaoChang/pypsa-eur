@@ -464,3 +464,76 @@ def test_actual_solver_capture_uses_load_ids_and_solve_time_energy(
         assert (
             f["facts"][0]["value"] == 24.0
         )  # Captured solve-time MWh, not restored/draft weights.
+
+
+def not_evaluated(result, rule):
+    return result["coverage"]["rules"][rule]["not_evaluated"]
+
+
+def test_load_on_a_bus_missing_from_the_result_network_is_not_evaluated(network):
+    network.add("Load", "Orphan", bus="B", p_set=1.0)
+    network.loads.loc["Orphan", "bus"] = "Gone"
+    capture = {
+        "lost_load_t": pd.DataFrame({"Orphan": [0.0, 12.0]}, index=network.snapshots)
+    }
+    got = evaluate(network, capture=capture)
+    assert not_evaluated(got, "lost_load") == [
+        "Lost-load locations cannot be resolved to this result network."
+    ]
+    assert not flagged(got, "lost_load")
+
+
+def test_solve_time_energy_for_other_columns_is_not_evaluated(network):
+    capture = {
+        "lost_load_t": pd.DataFrame({"B": [0.0, 12.0]}, index=network.snapshots),
+        "lost_load_load_period_mwh": pd.DataFrame({"Other": [12.0]}, index=["ALL"]),
+    }
+    got = evaluate(network, capture=capture)
+    assert not_evaluated(got, "lost_load") == [
+        "Solve-time loss energy capture is incomplete or non-finite."
+    ]
+
+
+def test_negative_generator_weights_are_named_as_invalid(network):
+    network.snapshot_weightings["generators"] = [2.0, -1.0]
+    capture = {"lost_load_t": pd.DataFrame({"B": [0.0, 12.0]}, index=network.snapshots)}
+    got = evaluate(network, capture=capture)
+    assert not_evaluated(got, "lost_load") == [
+        "Generator energy weightings are unavailable or invalid."
+    ]
+
+
+def test_a_reported_loss_skips_the_price_trigger_and_says_so(network):
+    capture = {"lost_load_t": pd.DataFrame({"B": [0.0, 12.0]}, index=network.snapshots)}
+    got = evaluate(network, capture=capture)
+    assert not_evaluated(got, "lost_load") == [
+        "Price trigger not evaluated separately: loss already reported."
+    ]
+
+
+def test_negative_generator_availability_is_not_evaluated(network):
+    network.generators_t.p_max_pu = pd.DataFrame(
+        {"Solar": [-0.5, 1.0]}, index=network.snapshots
+    )
+    got = evaluate(
+        network,
+        capture={
+            "lost_load_t": pd.DataFrame({"B": [0.0, 0.0]}, index=network.snapshots)
+        },
+    )
+    assert not_evaluated(got, "curtailment_share") == [
+        "Generator availability is missing, negative or non-finite."
+    ]
+
+
+def test_a_network_without_curtailable_generators_is_not_evaluated(network):
+    network.generators.loc["Solar", "carrier"] = "gas"
+    got = evaluate(
+        network,
+        capture={
+            "lost_load_t": pd.DataFrame({"B": [0.0, 0.0]}, index=network.snapshots)
+        },
+    )
+    assert not_evaluated(got, "curtailment_share") == [
+        "No native curtailable generators."
+    ]
