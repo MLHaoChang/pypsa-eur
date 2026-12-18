@@ -238,6 +238,12 @@ def calculate(raw, scope):
     return common.facts_and_slots(scope, metrics_for(raw["profile"]), available, reasons, len(raw["index"]))
 
 
+# A folder that exists but cannot be checked never reads as "none stored" (GK A (48) G4-2, GK A (59) K3).
+UNCHECKED_NOTE = (
+    "Stored reliability inputs (common-cause groups, maintenance windows) could not be checked for this note."
+)
+
+
 def stored_notes(ctx):
     """What the project of ``ctx`` stores and this screening does not model,
     worded as /copt's not-modelled assumption rows (DC chain 72b): one line
@@ -245,8 +251,8 @@ def stored_notes(ctx):
     neither. Read from ``ctx``'s own folder, never the active context's. The
     capture keeps them beside the raw, never in it: a disclosure never enters
     a digest (GK A (55) 1). An unreadable file is disclosed as such by the
-    rows; any other failure is logged and adds no line, never failing the
-    calculation."""
+    rows; any other failure is logged and says the inputs could not be
+    checked, never failing the calculation."""
     # The same private builder /copt calls, so the two can never word it apart (GK A (59) K6).
     from services.adequacy.copt_endpoint import _cc_rows
 
@@ -254,7 +260,7 @@ def stored_notes(ctx):
         return [str(row["shown"]) for row in _cc_rows(getattr(ctx, "storage_dir", None))]
     except Exception:
         logger.warning("COPT stored inputs could not be read for the note", exc_info=True)
-        return []
+        return [UNCHECKED_NOTE]
 
 
 def notes(raw, stored=()):

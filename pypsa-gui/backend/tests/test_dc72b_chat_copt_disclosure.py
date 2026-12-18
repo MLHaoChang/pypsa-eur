@@ -230,12 +230,16 @@ def test_a_note_that_fails_to_read_never_fails_the_capture(
         R.maintenance_note(classical.storage_dir)
     ]
     assert "cannot be read" in record[KEY][0]
-    # Any other failure (here a project folder that is not a path) adds no key,
-    # is logged with its traceback and never fails the capture.
+    # Any other failure (here a project folder that is not a path) says the
+    # inputs could not be checked, never "none stored" (GK A (59) K3), is
+    # logged with its traceback and never fails the capture.
     monkeypatch.setattr(classical, "storage_dir", 1)
     with caplog.at_level(logging.WARNING):
         record = records.capture_scoped(owner, dict(scope))
-    assert record["facts"] and KEY not in record
+    assert record["facts"] and record[KEY] == [
+        "Stored reliability inputs (common-cause groups, maintenance windows) "
+        "could not be checked for this note."
+    ]
     logged = [r for r in caplog.records if "stored inputs" in r.getMessage()]
     assert logged and logged[0].exc_info
 
