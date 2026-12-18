@@ -25,7 +25,7 @@ Every native and test anchor below resolves on `2352fe91`.
 From GK's plan OK on #713 (comment 6423480980):
 
 - **C4 Sources.** Every admitted value cites an exact edition/revision, its hash, and a row or cell. #491/#524 IDs enter only as aliases in the LG-01 register; those branches are never merged. A source with no rights record or no native consumer stays research-only (LG-01-03).
-- **C5 Plan gate.** This ticket edits engine code (finance, adequacy, IC, gridspine, tariff engine or the library schema). Send the reviewer a plan with an exact file allowlist and get a GO before writing code. GK's plan OK on #713 covers only the backlog and its order.
+- **C5 Plan gate.** This ticket edits control/DC reserve engines (paths fixed in the plan). Send the reviewer a plan with an exact file allowlist and get a GO before writing code. GK's plan OK on #713 covers only the backlog and its order.
 - **C9 Overlap.** Before starting, check `docs/agents/outsourced.md` and open PRs for the files you will touch.
 
 ## Observed gap (as of aba252d2)

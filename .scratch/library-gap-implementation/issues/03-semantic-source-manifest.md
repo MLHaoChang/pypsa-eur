@@ -20,13 +20,15 @@ OPEN. `SeriesMeta` (`pypsa-gui/backend/services/library/series_store.py`) still 
 
 Every native and test anchor below resolves on `2352fe91`.
 
+PR-SIZE-1 slices: PR1 the manifest, its hashing and the LG-03-03 assertions (GK B plan + schema review); PR2, only if needed, the route/export read-back. The plan GO confirms them.
+
 ## GK plan conditions that apply
 
 From GK's plan OK on #713 (comment 6423480980):
 
-- **C3 Pins.** Never repin a saved project, template or study except through a coordinated change like #747. Each new pack or regional version is a new immutable version; old versions keep their hashes byte for byte. LG-02-01 (a saved project pinned to an old pack keeps its values and hash) and LG-03-01 are mandatory regressions in every PR that touches a pack.
+- **C3 Pins.** Never repin a saved project, template or study except through LG-02's coordinated change (#747, done); any later repin is its own GK-reviewed ticket. Each new pack or regional version is a new immutable version; old versions keep their hashes byte for byte. LG-02-01 (a saved project pinned to an old pack keeps its values and hash) and LG-03-01 are mandatory regressions in every PR that touches a pack.
 - **C4 Sources.** Every admitted value cites an exact edition/revision, its hash, and a row or cell. #491/#524 IDs enter only as aliases in the LG-01 register; those branches are never merged. A source with no rights record or no native consumer stays research-only (LG-01-03).
-- **C5 Plan gate.** This ticket edits engine code (finance, adequacy, IC, gridspine, tariff engine or the library schema). Send the reviewer a plan with an exact file allowlist and get a GO before writing code. GK's plan OK on #713 covers only the backlog and its order.
+- **C5 Plan gate.** This ticket edits library schema and series hashing (`series_store.py`, `items.py`, `bundle_pins.py`, `models/commercial.py`); also needs a schema review. Send the reviewer a plan with an exact file allowlist and get a GO before writing code. GK's plan OK on #713 covers only the backlog and its order.
 - **C6 Hashing.** Semantic identity lives in a separate manifest. Existing numeric hashes and the rule that descriptive provenance does not change a value hash stay intact; LG-03-03 asserts both.
 - **C9 Overlap.** Before starting, check `docs/agents/outsourced.md` and open PRs for the files you will touch.
 

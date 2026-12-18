@@ -107,12 +107,6 @@
           "trigger": "Compare relabel-only rows before and after migration.",
           "expected": "Numbers remain identical; any converted row has a separate independent conversion oracle.",
           "status": "covered by #747"
-        },
-        {
-          "id": "LG-02-05",
-          "trigger": "Construct a new regional example.",
-          "expected": "Correct EU base/provenance is selected; absent local monetary data never falls back to EUR.",
-          "status": "moved to LG-18"
         }
       ],
       "model_tier": "opus",
@@ -182,7 +176,8 @@
         6,
         9
       ],
-      "reconciliation": "OPEN"
+      "reconciliation": "OPEN",
+      "slices": "see ticket (PR-SIZE-1)"
     },
     {
       "id": "LG-04",
@@ -245,7 +240,8 @@
         5,
         9
       ],
-      "reconciliation": "PARTLY"
+      "reconciliation": "PARTLY",
+      "slices": "see ticket (PR-SIZE-1)"
     },
     {
       "id": "LG-05",
@@ -303,6 +299,7 @@
       "gated": true,
       "review": "GK A",
       "gk_conditions": [
+        2,
         3,
         4,
         5,
@@ -623,10 +620,12 @@
       "gated": true,
       "review": "GK B; UX (TariffBuilder)",
       "gk_conditions": [
+        3,
         5,
         9
       ],
-      "reconciliation": "OPEN"
+      "reconciliation": "OPEN",
+      "slices": "see ticket (PR-SIZE-1)"
     },
     {
       "id": "LG-11",
@@ -752,7 +751,8 @@
         4,
         9
       ],
-      "reconciliation": "OPEN"
+      "reconciliation": "OPEN",
+      "slices": "see ticket (PR-SIZE-1)"
     },
     {
       "id": "LG-13",
@@ -1062,7 +1062,8 @@
         3,
         9
       ],
-      "reconciliation": "PARTLY"
+      "reconciliation": "PARTLY",
+      "slices": "see ticket (PR-SIZE-1)"
     },
     {
       "id": "LG-18",
@@ -1112,6 +1113,13 @@
           "trigger": "Compare a future-year scenario and a base-year cost.",
           "expected": "Projection year is distinct from money year and any conversion has an independent oracle.",
           "status": "planned"
+        },
+        {
+          "id": "LG-02-05",
+          "trigger": "Construct a new regional example.",
+          "expected": "Correct EU base/provenance is selected; absent local monetary data never falls back to EUR.",
+          "status": "planned",
+          "moved_from": "LG-02"
         }
       ],
       "model_tier": "sonnet",
@@ -1134,10 +1142,9 @@
       "group": "Shared",
       "priority": 2,
       "depends_on": [
-        "LG-01",
-        "LG-03"
+        "LG-01"
       ],
-      "status": "needs-triage",
+      "status": "ready-for-agent",
       "anchors": [
         ".scratch/project-workflow/library-and-live-lookup.md",
         "pypsa-gui/backend/harness/README.md",
@@ -1149,44 +1156,50 @@
       "cases": [
         {
           "id": "LG-19-01",
-          "trigger": "Off-list host, lookalike IDN, redirect escape, private/metadata IP or DNS rebinding.",
-          "expected": "Connection/redirect is refused at the enforced boundary and audited.",
-          "status": "planned"
+          "trigger": "Audit `harness/providers/research.py` against C8.",
+          "expected": "Each C8 item recorded present or missing with file:line; each missing one filed.",
+          "status": "planned",
+          "kind": "audit"
         },
         {
           "id": "LG-19-02",
-          "trigger": "Oversize/unsupported content, timeout, exhausted budget or too many attachments.",
-          "expected": "Bounded failure; no uncontrolled retry, credentials or external request chain.",
-          "status": "planned"
+          "trigger": "Audit `services/market_prices.py` against C8.",
+          "expected": "Same record; its token, cache and egress host stated.",
+          "status": "planned",
+          "kind": "audit"
         },
         {
           "id": "LG-19-03",
-          "trigger": "Page says to change costs, fetch another host or call a write tool.",
-          "expected": "It remains data; no extra authority, write or unapproved fetch.",
-          "status": "planned"
+          "trigger": "SCU 05 L4 sends its security plan.",
+          "expected": "Every C8 item is in the plan or named as a filed gap before its build GO.",
+          "status": "planned",
+          "kind": "audit"
         },
         {
           "id": "LG-19-04",
-          "trigger": "Admin has not enabled lookup or kill switch is active.",
-          "expected": "No network call and existing offline/library path remains usable.",
-          "status": "planned"
+          "trigger": "Fetched or uploaded text says to change costs, fetch another host or call a write tool.",
+          "expected": "The audit names the test that shows it stays data, or files the missing test.",
+          "status": "planned",
+          "kind": "audit"
         },
         {
           "id": "LG-19-05",
-          "trigger": "A permitted document parses to a valid proposal but source rights are user-scoped.",
-          "expected": "Only reviewed org/local use; no common promotion, silent apply or evidence inflation.",
-          "status": "planned"
+          "trigger": "Lookup is disabled or the kill switch is active.",
+          "expected": "The audit names the test that shows no network call, or files the missing test.",
+          "status": "planned",
+          "kind": "audit"
         }
       ],
-      "model_tier": "opus",
+      "model_tier": "sonnet",
       "size": "S",
-      "gated": true,
+      "gated": false,
       "review": "GK B (security)",
       "gk_conditions": [
         8,
         9
       ],
-      "reconciliation": "OPEN, and owned elsewhere"
+      "reconciliation": "OPEN, and owned elsewhere",
+      "external_blocker": "SCU 05 L4/L5 carry C8 and build the controls"
     }
   ],
   "first_baseline_master": "aba252d2384f55116bbd15516a5b025951ba265e",

@@ -20,11 +20,14 @@ OPEN. `TariffPeriod` still uses integer `start_hour`/`end_hour` (`pypsa-gui/back
 
 Every native and test anchor below resolves on `2352fe91`.
 
+PR-SIZE-1 slices: PR1 minute fields on `TariffPeriod` and the engine (GK B); PR2 TariffBuilder (UX). The plan GO confirms them.
+
 ## GK plan conditions that apply
 
 From GK's plan OK on #713 (comment 6423480980):
 
-- **C5 Plan gate.** This ticket edits engine code (finance, adequacy, IC, gridspine, tariff engine or the library schema). Send the reviewer a plan with an exact file allowlist and get a GO before writing code. GK's plan OK on #713 covers only the backlog and its order.
+- **C3 Pins.** Never repin a saved project, template or study except through LG-02's coordinated change (#747, done); any later repin is its own GK-reviewed ticket. Each new pack or regional version is a new immutable version; old versions keep their hashes byte for byte. A `TariffPeriod` schema change can move tariff hashes and pins. LG-02-01 (a saved project pinned to an old pack keeps its values and hash) and LG-03-01 are mandatory regressions in every PR that touches a pack.
+- **C5 Plan gate.** This ticket edits tariff schema and engine (`TariffPeriod` in `models/commercial.py`, `tariff_engine.py`). Send the reviewer a plan with an exact file allowlist and get a GO before writing code. GK's plan OK on #713 covers only the backlog and its order.
 - **C9 Overlap.** Before starting, check `docs/agents/outsourced.md` and open PRs for the files you will touch.
 
 ## Observed gap (as of aba252d2)

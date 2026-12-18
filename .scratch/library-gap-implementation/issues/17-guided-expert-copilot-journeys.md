@@ -16,15 +16,17 @@ Baseline: reconciled against master `2352fe91` on 2026-12-18; first written at `
 
 ## Reconciliation with master (2026-12-18)
 
-PARTLY. #2844 added Save to Library for contracts, PPAs and connection agreements (`.scratch/site-commercial-ux/issues/05` L1/L2; `pypsa-gui/backend/services/library/project_copies.py`). SCU 05 L3 (update available) is in flight in a live session. Gap: per-collection Guided/Expert/AI coverage rows for each admitted collection. Start after SCU 05 L3 merges; do not touch its files while it is open.
+PARTLY. #2844 added Save to Library for contracts, PPAs and connection agreements (`.scratch/site-commercial-ux/issues/05` L1/L2; `pypsa-gui/backend/services/library/project_copies.py`). SCU 05 L3 (update available) is in flight in a live session. Gap: per-collection Guided/Expert/AI coverage rows for each admitted collection. Start after SCU 05 L3 merges; do not touch its files while it is open. Boundary with outsourced Q (`outsource/tool-selection-pins`, briefed, not started): Q owns which core read tools survive the 128-tool cut and their pins in `harness/catalogue*`. LG-17-05 only checks that a new library tool's description keeps the existing discovery and results-walk regressions green; it does not change Q's core-tool set or pins. If Q is still open when LG-17 starts, LG-17 touches none of the files in Q's brief.
 
 Every native and test anchor below resolves on `2352fe91`.
+
+PR-SIZE-1 slices: PR1 the backend and chat journeys per collection (GK B); PR2 the Guided/Expert frontend coverage (UX). The plan GO confirms them.
 
 ## GK plan conditions that apply
 
 From GK's plan OK on #713 (comment 6423480980):
 
-- **C3 Pins.** Never repin a saved project, template or study except through a coordinated change like #747. Each new pack or regional version is a new immutable version; old versions keep their hashes byte for byte. LG-02-01 (a saved project pinned to an old pack keeps its values and hash) and LG-03-01 are mandatory regressions in every PR that touches a pack.
+- **C3 Pins.** Never repin a saved project, template or study except through LG-02's coordinated change (#747, done); any later repin is its own GK-reviewed ticket. Each new pack or regional version is a new immutable version; old versions keep their hashes byte for byte. LG-02-01 (a saved project pinned to an old pack keeps its values and hash) and LG-03-01 are mandatory regressions in every PR that touches a pack.
 - **C9 Overlap.** Before starting, check `docs/agents/outsourced.md` and open PRs for the files you will touch.
 
 ## Observed gap (as of aba252d2)

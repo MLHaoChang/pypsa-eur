@@ -16,7 +16,7 @@ Baseline: reconciled against master `2352fe91` on 2026-12-18; first written at `
 
 ## Reconciliation with master (2026-12-18)
 
-OPEN. Each regional `values.csv` (`2026-10-26+uk`, `+us_federal`, `+ca_federal`) still has 9 rows, the same as 10-21/10-22.
+OPEN. Each regional `values.csv` (`2026-10-26+uk`, `+us_federal`, `+ca_federal`) still has the same rows as 10-21/10-22 (uk 9, ca_federal 9, us_federal 6).
 
 Every native and test anchor below resolves on `2352fe91`.
 
@@ -25,9 +25,9 @@ Every native and test anchor below resolves on `2352fe91`.
 From GK's plan OK on #713 (comment 6423480980):
 
 - **C2 Money year.** Desk research can start now. Admitting or applying a monetary value needs LG-02 merged; it is (#747), so `02` is listed under Blocked by and is satisfied. A value with no money year says why in the ticket's delivery record.
-- **C3 Pins.** Never repin a saved project, template or study except through a coordinated change like #747. Each new pack or regional version is a new immutable version; old versions keep their hashes byte for byte. LG-02-01 (a saved project pinned to an old pack keeps its values and hash) and LG-03-01 are mandatory regressions in every PR that touches a pack.
+- **C3 Pins.** Never repin a saved project, template or study except through LG-02's coordinated change (#747, done); any later repin is its own GK-reviewed ticket. Each new pack or regional version is a new immutable version; old versions keep their hashes byte for byte. LG-02-01 (a saved project pinned to an old pack keeps its values and hash) and LG-03-01 are mandatory regressions in every PR that touches a pack.
 - **C4 Sources.** Every admitted value cites an exact edition/revision, its hash, and a row or cell. #491/#524 IDs enter only as aliases in the LG-01 register; those branches are never merged. A source with no rights record or no native consumer stays research-only (LG-01-03).
-- **C5 Plan gate.** This ticket edits engine code (finance, adequacy, IC, gridspine, tariff engine or the library schema). Send the reviewer a plan with an exact file allowlist and get a GO before writing code. GK's plan OK on #713 covers only the backlog and its order.
+- **C5 Plan gate.** This ticket edits finance packs (`services/finance/packs/*.py`) and regional defaults packs. Send the reviewer a plan with an exact file allowlist and get a GO before writing code. GK's plan OK on #713 covers only the backlog and its order.
 - **C7 No EUR fallback.** Missing local-currency data refuses, by name. Never convert or substitute EUR silently. This ticket also carries LG-02-05, which #747 did not cover.
 - **C9 Overlap.** Before starting, check `docs/agents/outsourced.md` and open PRs for the files you will touch.
 
@@ -71,6 +71,7 @@ These are inspected anchors, not permission to rewrite whole directories. Before
 | LG-18-03 | A technical row is reusable across regions. | It retains technical applicability and does not acquire a fabricated local price. |
 | LG-18-04 | New overlay is rebuilt on the corrected EU base. | Its inherited source/year labels and manifest are consistent without rewriting old overlays. |
 | LG-18-05 | Compare a future-year scenario and a base-year cost. | Projection year is distinct from money year and any conversion has an independent oracle. |
+| LG-02-05 | Construct a new regional example (moved from LG-02, GK C7). | Correct EU base/provenance is selected; absent local monetary data never falls back to EUR. |
 
 Regression anchors (locate renamed/equivalent tests during the current-master audit; do not invent execution):
 

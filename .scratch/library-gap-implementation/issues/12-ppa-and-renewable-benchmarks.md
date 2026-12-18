@@ -20,12 +20,14 @@ OPEN. Five common PPA/CfD contract items landed (`common_items/contract/eu-*.jso
 
 Every native and test anchor below resolves on `2352fe91`.
 
+PR-SIZE-1 slices: PR1 the benchmark editions in the reference catalogue (GK B); PR2 their display in LibraryReferences (UX). The plan GO confirms them.
+
 ## GK plan conditions that apply
 
 From GK's plan OK on #713 (comment 6423480980):
 
 - **C2 Money year.** Desk research can start now. Admitting or applying a monetary value needs LG-02 merged; it is (#747), so `02` is listed under Blocked by and is satisfied. A value with no money year says why in the ticket's delivery record.
-- **C3 Pins.** Never repin a saved project, template or study except through a coordinated change like #747. Each new pack or regional version is a new immutable version; old versions keep their hashes byte for byte. LG-02-01 (a saved project pinned to an old pack keeps its values and hash) and LG-03-01 are mandatory regressions in every PR that touches a pack.
+- **C3 Pins.** Never repin a saved project, template or study except through LG-02's coordinated change (#747, done); any later repin is its own GK-reviewed ticket. Each new pack or regional version is a new immutable version; old versions keep their hashes byte for byte. LG-02-01 (a saved project pinned to an old pack keeps its values and hash) and LG-03-01 are mandatory regressions in every PR that touches a pack.
 - **C4 Sources.** Every admitted value cites an exact edition/revision, its hash, and a row or cell. #491/#524 IDs enter only as aliases in the LG-01 register; those branches are never merged. A source with no rights record or no native consumer stays research-only (LG-01-03).
 - **C9 Overlap.** Before starting, check `docs/agents/outsourced.md` and open PRs for the files you will touch.
 

@@ -29,19 +29,19 @@ LG-02 is done (#747). Of the other 18, five are partly done and 13 are open. Blo
 | [LG-14](issues/14-representative-demand-profiles.md): Add one bounded calibrated-model C&I demand profile set | OPEN | ready-for-agent | 01 | sonnet | M | GK B |
 | [LG-15](issues/15-sector-process-reference-pilots.md): Map mining, ammonia, hydrogen and DC process data to existing example consumers | OPEN | ready-for-agent | 01, 02, 07 | sonnet | M | GK B |
 | [LG-16](issues/16-rapid-load-control-evidence.md): Define the event/control evidence admission and adapter gate | PARTLY | needs-info | 01 | opus | M | GK A |
-| [LG-17](issues/17-guided-expert-copilot-journeys.md): Prove bounded manual and AI library use across the existing workflow | PARTLY | ready-for-agent | 01, 03 | sonnet | M | GK B + UX |
+| [LG-17](issues/17-guided-expert-copilot-journeys.md): Prove bounded manual and AI library use across the existing workflow | PARTLY | ready-for-agent | 01, 03; SCU 05 L3 (#2858) | sonnet | M | GK B + UX |
 | [LG-18](issues/18-regional-monetary-coverage.md): Expand local-currency cost/O&M coverage without EUR substitution | OPEN | ready-for-agent | 01, 02 | sonnet | M | GK B |
-| [LG-19](issues/19-confined-official-source-lookup.md): Audit and close only missing official-source lookup controls | OPEN, and owned elsewhere | needs-triage | 01, 03 | opus | S | GK B (security) |
+| [LG-19](issues/19-confined-official-source-lookup.md): Audit and close only missing official-source lookup controls | OPEN (audit only) | ready-for-agent | 01 | sonnet | S | GK B |
 
 ## Build order
 
 1. **LG-01** (sonnet, ungated docs/register): first and alone. It rebaselines the inventory (GK C1).
 2. **LG-03** (opus, GK B plan + schema review): the semantic manifest that LG-08/09/10/11/12/17/19 need.
-3. **Data subsets, after LG-01, in parallel by reviewer area**: LG-05 (opus, GK A) and LG-04 (sonnet, GK A); LG-06, LG-07, LG-18 (sonnet, GK B); LG-14 (sonnet, GK B).
+3. **Data subsets, after LG-01, in parallel by reviewer area**: LG-05 (opus, GK A) and LG-04 (sonnet, GK A); LG-06, LG-07, LG-18 (sonnet, GK B); LG-14 (sonnet, GK B); LG-19 (sonnet, ungated audit of the shipped network paths against C8).
 4. **After LG-03**: LG-08, LG-09, LG-11 (sonnet, GK B), then LG-12.
 5. **Then**: LG-13 (opus, GK A; after DC 72 #2853 merges), LG-15 (after LG-07), LG-17 (after SCU 05 L3 merges).
-6. **Conditional, not on the frontier**: LG-10 (needs-triage: only if LG-08/09 need minute bands), LG-16 (needs-info: owner scope under RLR-527), LG-19 (needs-triage: an audit feeding SCU 05 L4, which owns the fetcher).
+6. **Conditional, not on the frontier**: LG-10 (needs-triage: only if LG-08/09 need minute bands), LG-16 (needs-info: owner scope under RLR-527).
 
-Each ticket is one PR (or one per admitted collection). A gated ticket sends its plan with an exact file allowlist to its reviewer before code (GK C5).
+Each ticket is one PR per reviewer area (or per admitted collection). LG-03, 04, 10, 12 and 17 name their slices in the ticket (PR-SIZE-1). A gated ticket sends its plan with an exact file allowlist to its reviewer before code (GK C5).
 
 Skipped here: source ingestion, runtime implementation, live/paid calls and merge. Source rights, field-level suitability and independent domain/real-use calibration remain outstanding.

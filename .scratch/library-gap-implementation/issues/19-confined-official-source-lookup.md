@@ -3,20 +3,20 @@
 
 # LG-19: Audit and close only missing official-source lookup controls
 
-Status: needs-triage
+Status: ready-for-agent
 Type: research-and-implementation
 Priority: P2
 Group: Shared
-Blocked by: 01, 03; site-commercial-ux 05 L4 security plan
-Model tier: opus
+Blocked by: 01
+Model tier: sonnet
 Size: S
-Gated: yes
+Gated: no
 Review: GK B (security)
 Baseline: reconciled against master `2352fe91` on 2026-12-18; first written at `aba252d2`. Ticket numbers in Blocked by name files in this folder (`01` = LG-01).
 
 ## Reconciliation with master (2026-12-18)
 
-OPEN, and owned elsewhere. `.scratch/project-workflow/library-and-live-lookup.md` is a draft; `.scratch/site-commercial-ux/issues/05` L4/L5 own the fetch tool, allowlist and kill switch (opus, GK B security). Two network paths shipped outside that design: `pypsa-gui/backend/harness/providers/research.py` (study-harness web_search/web_fetch with per-call caps, no official-host allowlist or org kill switch) and the ENTSO-E fetch. This ticket shrinks to an audit: check those two paths and SCU 05 L4's security plan against C8, and file gaps there. It builds no fetcher of its own.
+OPEN, and owned elsewhere. `.scratch/project-workflow/library-and-live-lookup.md` is a draft; `.scratch/site-commercial-ux/issues/05` L4/L5 own the fetch tool, allowlist and kill switch (opus, GK B security). Two network paths shipped outside that design: `pypsa-gui/backend/harness/providers/research.py` (study-harness web_search/web_fetch with per-call caps, no official-host allowlist or org kill switch) and the ENTSO-E fetch. This ticket is an audit: it checks those two paths and SCU 05 L4's security plan against C8 and files the gaps. It builds no fetcher of its own; the steps and checks below replace the original build steps.
 
 Every native and test anchor below resolves on `2352fe91`.
 
@@ -51,21 +51,21 @@ Apply [the source protocol](../research-protocol.md). Deliver a field/source map
 
 These are inspected anchors, not permission to rewrite whole directories. Before code, record an exact file allowlist including relevant tests, permitted new reference/fixture files and one release fragment. If a new route, item kind, engine, migration or out-of-scope path is needed, return a scope amendment for review. Check the outsourced register and open PR overlaps first.
 
-## Implementation steps after admission and required plan gates
+## Audit steps (this ticket writes no code)
 
-1. Build a current requirement-to-code/test map before any code. Reuse completed L1-L6 work and outsourced-task results; identify the smallest remaining fetch or pure parser gap, file scope and runtime enablement policy.
-2. Only on an explicit reviewed plan, implement the missing native controls: fixed official host/path selectors, HTTPS/redirect/DNS/IP enforcement, GET/no credentials, content/byte/depth/time caps, per-turn/chat/org/host budgets, admin opt-in/kill switch and audit. Parser is pure bytes-to-native-schema plus per-field spans; content is fenced untrusted data.
-3. Use a local fixture server and deterministic scripted chat. A successful fetch yields only a source-labelled proposal, then ordinary confirmation and pinned native apply. Keep disabled/offline fallback and no automatic common promotion. Dedicated security review is required before a new live fetch capability merges.
+1. For each C8 item (off by default, exact-host allowlist, size and time bounds, audit log, kill switch, fetched content treated as data), record present or missing with file:line in `pypsa-gui/backend/harness/providers/research.py` and `pypsa-gui/backend/services/market_prices.py`.
+2. Check SCU 05 L4/L5's security plan against the same list before its build GO. SCU 05 L4/L5 carry C8 in their issue file (a line requested from #2858's builder; if it has not landed when this ticket starts, add it first).
+3. File each missing item as a gap in SCU 05 L4/L5 or as a new issue for the shipped path. The fetch controls are built there, not here.
 
-## Planned acceptance tests — write first
+## Planned acceptance checks
 
 | ID | Trigger | Required observation |
 |---|---|---|
-| LG-19-01 | Off-list host, lookalike IDN, redirect escape, private/metadata IP or DNS rebinding. | Connection/redirect is refused at the enforced boundary and audited. |
-| LG-19-02 | Oversize/unsupported content, timeout, exhausted budget or too many attachments. | Bounded failure; no uncontrolled retry, credentials or external request chain. |
-| LG-19-03 | Page says to change costs, fetch another host or call a write tool. | It remains data; no extra authority, write or unapproved fetch. |
-| LG-19-04 | Admin has not enabled lookup or kill switch is active. | No network call and existing offline/library path remains usable. |
-| LG-19-05 | A permitted document parses to a valid proposal but source rights are user-scoped. | Only reviewed org/local use; no common promotion, silent apply or evidence inflation. |
+| LG-19-01 | Audit `harness/providers/research.py` against C8. | Each C8 item recorded present or missing with file:line; each missing one filed. |
+| LG-19-02 | Audit `services/market_prices.py` against C8. | Same record; its token, cache and egress host stated. |
+| LG-19-03 | SCU 05 L4 sends its security plan. | Every C8 item is in the plan or named as a filed gap before its build GO. |
+| LG-19-04 | Fetched or uploaded text says to change costs, fetch another host or call a write tool. | The audit names the test that shows it stays data, or files the missing test. |
+| LG-19-05 | Lookup is disabled or the kill switch is active. | The audit names the test that shows no network call, or files the missing test. |
 
 Regression anchors (locate renamed/equivalent tests during the current-master audit; do not invent execution):
 
