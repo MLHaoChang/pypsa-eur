@@ -1556,6 +1556,26 @@ def test_the_planning_log_names_the_field_and_value_only(tmp_path, monkeypatch, 
     assert str(tmp_path) not in caplog.text
 
 
+def test_the_planning_log_cuts_a_long_value(tmp_path, monkeypatch, caplog):
+    """GK A (59) P3: an offending value is logged as its repr cut at 80 characters."""
+    import logging
+
+    from project_templates import eh_templates as t
+    from services.adequacy import dc_backup
+
+    _basis(monkeypatch, None)
+    _dc_project(tmp_path, {"mode": "bess"})
+    meta = json.loads((tmp_path / dc_backup.META_FILE).read_text())
+    meta["planning"] = {"periods": ["y" * 200], "end_year": 2050}
+    (tmp_path / dc_backup.META_FILE).write_text(json.dumps(meta))
+    with caplog.at_level(logging.INFO, logger=dc_backup.__name__):
+        with pytest.raises(dc_backup.DcBackupError):
+            dc_backup.project_spec(tmp_path, t)
+    assert [r.getMessage() for r in caplog.records] == [
+        "planning.periods refused: str " + repr("y" * 200)[:80]
+    ]
+
+
 @pytest.mark.parametrize(
     "planning", [{"periods": [], "end_year": 2040}, [2030, 2040], None, "2030"]
 )
