@@ -1464,7 +1464,10 @@ def test_without_stage4_inputs_the_table_has_no_target_basis_anywhere(table):
         ({"periods": [2030], "end_year": "late"}, "end_year must be a whole year"),
         ({"periods": [None], "end_year": 2050}, "periods must be whole years"),
         ({"periods": ["soon"], "end_year": 2050}, "periods must be whole years"),
-        ({"periods": "2030", "end_year": 2050}, "periods must be a list of whole years"),
+        (
+            {"periods": "2030", "end_year": 2050},
+            "periods must be a list of whole years",
+        ),
     ],
 )
 def test_a_malformed_planning_block_is_the_specs_refusal(
@@ -1482,7 +1485,10 @@ def test_a_malformed_planning_block_is_the_specs_refusal(
     # GK A (59): the user text names the field, literally, and never a Python class name.
     with pytest.raises(dc_backup.DcBackupError) as err:
         dc_backup.project_spec(tmp_path, t)
-    assert str(err.value) == f"backup: the project's planning block cannot be read ({kind})"
+    assert (
+        str(err.value)
+        == f"backup: the project's planning block cannot be read ({kind})"
+    )
     assert not any(c in str(err.value) for c in ("KeyError", "ValueError", "TypeError"))
     s4 = S4.stage4_inputs(n, tmp_path, {})
     assert s4["backup_sizing"] is None
@@ -1494,7 +1500,9 @@ def test_a_malformed_planning_block_is_the_specs_refusal(
 @pytest.mark.parametrize(
     "planning", [{"periods": [], "end_year": 2040}, [2030, 2040], None, "2030"]
 )
-def test_a_planning_block_with_no_periods_is_no_planning(tmp_path, monkeypatch, planning):
+def test_a_planning_block_with_no_periods_is_no_planning(
+    tmp_path, monkeypatch, planning
+):
     """Mutant survivor: `periods` empty, or a planning entry that is not a block, reads as no planning, not an
     empty horizon, a refusal or an AttributeError (PR 3 mutants on the moved condition)."""
     from project_templates import eh_templates as t

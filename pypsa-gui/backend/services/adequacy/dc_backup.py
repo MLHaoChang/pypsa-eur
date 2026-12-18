@@ -1537,7 +1537,9 @@ def _planning(tpl, plan: dict):
             "planning",
         )
     years = tuple(whole("periods", y, "periods must be whole years") for y in periods)
-    return tpl.Planning(years, whole("end_year", plan["end_year"], "end_year must be a whole year"))
+    return tpl.Planning(
+        years, whole("end_year", plan["end_year"], "end_year must be a whole year")
+    )
 
 
 def project_bess_sizing(
