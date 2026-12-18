@@ -1422,3 +1422,21 @@ def test_d4_a_travelled_record_of_another_version_keeps_the_notice(db, org, tmp_
     other = _other_org(db, "importer7")
     issues = P.check_pins(db, other, proj, config=config, root=tmp_path)
     assert [i["version"] for i in _copy_only(issues)] == [2], issues
+
+
+@pytest.mark.parametrize("tz", ["Europe/Berlin", "pytz"])
+def test_s1_a_two_step_axis_binds_and_both_zone_kinds_read_their_name(
+    db, org, tmp_path, tz
+):
+    import pytz
+
+    from services.library import export_series as E
+    from services.library import series_semantics as SS
+
+    zone = pytz.timezone("Europe/Berlin") if tz == "pytz" else tz
+    idx = pd.date_range("2030-01-01", periods=2, freq="D", tz=zone)
+    ref = E.put_flat_export_series(
+        db, org, f"flat2_{tz}", 7.0, snapshots=idx, currency="EUR", root=tmp_path
+    )
+    m = SS.resolve(db, org, ref, root=tmp_path)
+    assert (m.resolution, m.timezone) == ("P1D", "Europe/Berlin")

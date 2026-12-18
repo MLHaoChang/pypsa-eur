@@ -83,7 +83,7 @@ def _timezone(idx: pd.DatetimeIndex) -> str | None:
     """The IANA name of a tz-aware axis' zone, else None (naive, or a fixed offset)."""
     if idx.tz is None:
         return None
-    name = getattr(idx.tz, "key", None) or getattr(idx.tz, "zone", None) or str(idx.tz)
+    name = str(idx.tz)  # a zoneinfo or pytz zone prints its IANA name
     try:
         ZoneInfo(name)
     except (ZoneInfoNotFoundError, ValueError):
