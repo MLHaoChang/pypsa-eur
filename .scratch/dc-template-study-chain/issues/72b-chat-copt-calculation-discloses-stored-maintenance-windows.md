@@ -3,7 +3,7 @@
 
 # 72b Chat COPT calculation discloses stored maintenance windows and common-cause groups
 
-Status: ready-for-agent
+Status: done (#2869 merged)
 Model tier: opus
 Review: GK A + GK B
 Blocked by: none
