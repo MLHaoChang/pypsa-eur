@@ -72,7 +72,7 @@ const rows = {
       default: { value: 30, source: 'assumed', origin: 'pq_profile', title: PQ_TITLE } } }),
   'reset-pq': rampRow({ limit: 30, source: `PQ profile “${PQ_TITLE}”: not scaled to this connection`, assumed: true,
     setting: { item: 'connection_ramp', user: null, default: { value: 30, source: 'assumed', origin: 'pq_profile', title: PQ_TITLE } } }),
-  unreadable: rampRow({ limit: null, source: UNREADABLE, assumed: true, note: UNREADABLE,
+  unreadable: rampRow({ limit: null, source: UNREADABLE, assumed: false, note: UNREADABLE,
     setting: { item: 'connection_ramp', user: null, default: { value: null, source: 'assumed', origin: 'pq_profile', title: PQ_TITLE } } }),
 }
 const crit = (value, unit, pass_rule, note, extra = {}) => ({ value, unit, pass_rule, source: 'user_choice', note, ...extra })

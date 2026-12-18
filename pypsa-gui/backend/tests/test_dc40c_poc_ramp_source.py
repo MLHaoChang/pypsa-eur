@@ -124,7 +124,7 @@ def test_a_bad_row_reads_could_not_be_read_on_the_scorecard(tmp_path):
     _set_row(d, unit="MW/s")
     row = _row(d, n)
     assert (
-        row["limit"] is None and row["verdict"] == "unknown" and row["assumed"] is True
+        row["limit"] is None and row["verdict"] == "unknown" and row["assumed"] is False
     )
     assert row["source"] == (
         "The ramp limit could not be read: the template eh_datacenter's connection ramp row "
@@ -781,3 +781,28 @@ def test_the_user_ramp_keeps_the_sidecars_other_fields_and_moves_the_flow_key(hu
     study_chain.override_criterion(d, "poc_ramp", 8.0, "expert")
     second = L.with_user_limits(tpl, d)["user_limits_hash"]
     assert second.endswith(":8.0") and second != first
+
+
+def _inp(crit, problem=None):
+    return SimpleNamespace(
+        ramp_problem=problem,
+        basis_view={"basis": {"criteria": {"poc_ramp": crit}}},
+        user_limits={},
+        template_marking=lambda item: None,
+    )
+
+
+def test_a_ramp_that_cannot_be_read_is_unknown_not_assumed():
+    """UX (#2889): no Assumed chip beside "Limit: not known"."""
+    assert G._ramp_limit(_inp({}, problem="the stored study basis is invalid")) == (
+        None,
+        "The ramp limit could not be read: the stored study basis is invalid.",
+        False,
+    )
+    assert G._ramp_limit(_inp({"value": 0.0}))[2] is False
+
+
+def test_a_grid_code_ramp_with_no_cite_is_named_by_the_profiles_title_not_its_id():
+    value, src, assumed = G._ramp_limit(_inp({"value": 5.0, "source": B.CODE}))
+    assert (value, src, assumed) == (5.0, G._pq_title(), False)
+    assert src != B.PQ_PROFILE

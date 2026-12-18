@@ -608,12 +608,13 @@ def _ramp_limit(inp: _Inputs) -> tuple[float | None, str, bool]:
     when the basis overrides it, else the template's ledger row, else the PQ
     profile's fallback, which is assumed and not scaled to the connection.
     A basis that cannot be read gives no value and says why."""
+    # A limit that cannot be read is unknown, not assumed (UX, #2889): no Assumed chip.
     if inp.ramp_problem is not None:
-        return None, RAMP_UNREADABLE.format(inp.ramp_problem), True
+        return None, RAMP_UNREADABLE.format(inp.ramp_problem), False
     from services.study_chain import basis as B
     crit = inp.basis_view["basis"]["criteria"]["poc_ramp"]
     if not crit["value"] > 0:
-        return None, RAMP_UNREADABLE.format("the study basis's ramp limit is not above 0 MW/min"), True
+        return None, RAMP_UNREADABLE.format("the study basis's ramp limit is not above 0 MW/min"), False
     value = float(crit["value"])
     user = inp.user_limits.get("connection_ramp")
     row = inp.template_marking("connection_ramp")
@@ -622,7 +623,7 @@ def _ramp_limit(inp: _Inputs) -> tuple[float | None, str, bool]:
     elif row is not None and float(row["value"]) == value:
         src, assumed = _marking_source(row)
     elif crit.get("source") == B.CODE:
-        src, assumed = str(crit.get("cite") or B.PQ_PROFILE), False
+        src, assumed = str(crit.get("cite") or _pq_title()), False
     elif row is None:
         src, assumed = PQ_RAMP_LABEL.format(_pq_title()), True
     else:
