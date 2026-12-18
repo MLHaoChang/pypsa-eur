@@ -81,10 +81,10 @@ class FirmPowerRefusal(ValueError):
 
 def _positive(name: str, v) -> float:
     if isinstance(v, bool) or not isinstance(v, (int, float)):
-        raise FirmPowerRefusal(f"{name} must be a number, got {v!r}")
+        raise FirmPowerRefusal(f"{name} must be a number, got {v}")
     f = float(v)
     if not (math.isfinite(f) and f > 0.0):
-        raise FirmPowerRefusal(f"{name} must be a finite number above 0, got {v!r}")
+        raise FirmPowerRefusal(f"{name} must be a finite number above 0, got {v}")
     return f
 
 
@@ -102,7 +102,7 @@ def settings(cfg) -> dict | None:
         k = 0
     if isinstance(k, bool) or not isinstance(k, (int, np.integer)) or k < 0:
         raise FirmPowerRefusal(
-            f"firm_power_k must be a whole number of units >= 0, got {k!r}"
+            f"firm_power_k must be a whole number of units >= 0, got {k}"
         )
     if target is not None:
         from services.study_chain import availability as _av
@@ -122,7 +122,7 @@ def settings(cfg) -> dict | None:
     raw_units = getattr(cfg, "firm_power_unit_mw", None) or {}
     if not isinstance(raw_units, dict):
         raise FirmPowerRefusal(
-            f"firm_power_unit_mw must map asset names to MW, got {raw_units!r}"
+            f"firm_power_unit_mw must map asset names to MW, got {raw_units}"
         )
     unit_mw = {
         str(a): _positive(f"firm_power_unit_mw[{a}]", v) for a, v in raw_units.items()
