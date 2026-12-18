@@ -41,6 +41,7 @@ The durable run that calls ``run_fork`` once per fork comes with
 from __future__ import annotations
 
 import copy
+import dataclasses
 import json
 import logging
 import pathlib
@@ -154,35 +155,48 @@ def _fork_network(r: StageRun, *, notes: bool = True):
     return n, member
 
 
-def _ram_target(r: StageRun) -> float | None:
-    """The fork's availability target: its override, else the study basis's
-    availability criterion (LOLE h/yr) through the agreed metric; None when
-    neither gives one."""
+def _limits(r: StageRun, stage: str) -> dict[str, dict]:
+    """The limits ``stage`` judges, read from the fork's study basis
+    (``study_chain.stage_limits``, DC 40c); a basis that cannot be read
+    refuses the stage by name."""
     from services import study_chain
+
+    try:
+        return study_chain.stage_limits(r.fork_dir, stage)
+    except study_chain.StudyChainStoreError as exc:
+        raise StepRefused(str(exc)) from exc
+
+
+def _record(project_dir, stage: str, **kw) -> None:
+    """``study_chain.record_stage`` for a runner that pins what it read: a
+    refusal (the basis changed during the run, or cannot be read) refuses
+    the stage by name and records nothing."""
+    from services import study_chain
+
+    try:
+        study_chain.record_stage(project_dir, stage, **kw)
+    except study_chain.StudyChainStoreError as exc:
+        raise StepRefused(str(exc)) from exc
+
+
+def _ram_target(r: StageRun) -> tuple[float | None, dict[str, dict]]:
+    """(target, judged): the fork's availability target, its override, else
+    the study basis's availability criterion (LOLE h/yr, the unit the basis
+    holds it in) through the agreed metric, None when neither gives one;
+    and the basis criteria read for it (none for an override)."""
     from services.study_chain import availability as AV
 
     if B.AVAILABILITY_TARGET in r.overrides:
-        return float(r.overrides[B.AVAILABILITY_TARGET])
-    basis = study_chain.study_basis(r.fork_dir).get("basis") or {}
-    crit = (basis.get("criteria") or {}).get("availability") or {}
-    lole = crit.get("value")
+        return float(r.overrides[B.AVAILABILITY_TARGET]), {}
+    judged = _limits(r, "ram")
+    lole = judged["availability"]["value"]
     if lole is None:
-        return None
-    if crit.get("unit") != "h/yr":
-        unit = crit.get("unit")
-        raise StepRefused(
-            f"{NO_FLOOR_HELD}: the study basis gives its availability target in "
-            f"{unit}, not h/yr."
-            if unit
-            else f"{NO_FLOOR_HELD}: the study basis gives no unit for its "
-            "availability target."
-        )
-    return AV.availability_from_lole(float(lole))
+        return None, judged
+    return AV.availability_from_lole(float(lole)), judged
 
 
 def _run_ram(r: StageRun) -> None:
     """The fork's RAM exchange (module docstring)."""
-    from services import study_chain
     from services.adequacy import ram_exchange as X
     from services.adequacy.ram_inputs import (
         maintenance_note,
@@ -193,18 +207,20 @@ def _run_ram(r: StageRun) -> None:
     from services.adequacy.rbd import template_rbd
     from services.atomic_io import atomic_write_text
 
+    target, judged = _ram_target(r)
+
     def skip(reason: str) -> None:
         # Recorded skipped with its reason, never failed: planning still runs,
         # with no floor, and the record says why (record.evaluate settles it).
-        study_chain.record_stage(
+        _record(
             r.fork_dir,
             "ram",
             status=R.SKIPPED,
             reason=reason,
             network_fingerprint=r.network_fingerprint,
+            judged=judged,
         )
 
-    target = _ram_target(r)
     if target is None:
         return skip(RAM_NO_TARGET)
     n, _member_unused = _fork_network(r, notes=False)
@@ -261,8 +277,7 @@ def _run_ram(r: StageRun) -> None:
             indent=2,
         ),
     )
-    judged = [] if B.AVAILABILITY_TARGET in r.overrides else ["availability"]
-    study_chain.record_stage(
+    _record(
         r.fork_dir,
         "ram",
         ledger_keys=r.ledger_keys,
@@ -270,7 +285,7 @@ def _run_ram(r: StageRun) -> None:
         artefacts=[{"kind": "table", "id": artefact_id, "label": "RAM exchange"}],
         assumptions=B.assumptions(r.overrides) + not_modelled,
         constraints_out=ex["rows"],
-        criteria=judged,
+        judged=judged,
     )
 
 
@@ -290,10 +305,41 @@ def _ram_rows(r: StageRun) -> tuple[list[dict], str | None]:
     return list(rec.get("constraints_out") or []), None
 
 
+def _solves_the_basis(r: StageRun, cfg: Any, judged: Mapping[str, Mapping]) -> None:
+    """Refuse when the settings the solve runs on (the fork's loaded solver
+    settings) give a judged settings criterion (``basis.SETTINGS_CRITERIA``)
+    other than the study basis read for the stage: the settings were saved
+    after the fork was loaded. The basis reads them live (owner decision
+    DC40B-BASIS-1), so on one load the two agree."""
+    from services import study_chain
+    from services.study_chain import basis as SB
+
+    marker, problem = study_chain._marker(r.fork_dir)
+    if marker is None:
+        raise StepRefused(f"{problem}, so the planning stage cannot check its limits")
+    try:
+        raw = dataclasses.asdict(cfg) if dataclasses.is_dataclass(cfg) else cfg
+        live = SB.validate_settings(SB.settings_criteria(marker, raw))
+    except SB.BasisError as exc:
+        raise StepRefused(
+            f"{exc}, so the planning stage cannot check its limits"
+        ) from exc
+    moved = sorted(
+        cid
+        for cid in judged
+        if cid in SB.SETTINGS_CRITERIA
+        and SB.criterion_fingerprint(live[cid]) != SB.criterion_fingerprint(judged[cid])
+    )
+    if moved:
+        raise StepRefused(
+            "the settings changed after the fork was loaded "
+            f"({', '.join(moved)}): run it again"
+        )
+
+
 def _run_planning(r: StageRun) -> None:
     """Solve the fork's network with its overrides applied, through the plain
     solve path, and record its lifecycle cost as the planning record's table."""
-    from services import study_chain
     from services.atomic_io import atomic_write_text
     from services.pypsa_service import PyPSAService
     from services.study_chain import lifecycle_cost as LC
@@ -304,8 +350,13 @@ def _run_planning(r: StageRun) -> None:
     from services.adequacy.frontier import prm_peaks
     from services.adequacy.coupling import with_ram_floor
 
+    judged = _limits(r, "planning")
+    if B.AVAILABILITY_TARGET in r.overrides:
+        # The fork's own target sets the RAM floor, not the basis's.
+        judged.pop("availability")
     n, member = _fork_network(r)
     cfg = copy.deepcopy(r.ctx.solver_state.get("solver_config"))
+    _solves_the_basis(r, cfg, judged)
     ram_rows, ram_reason = _ram_rows(r)
     if not ram_rows:
         r.notes.append(ram_reason)
@@ -354,7 +405,7 @@ def _run_planning(r: StageRun) -> None:
             indent=2,
         ),
     )
-    study_chain.record_stage(
+    _record(
         r.fork_dir,
         "planning",
         ledger_keys=r.ledger_keys,
@@ -366,6 +417,7 @@ def _run_planning(r: StageRun) -> None:
             if member and B.BY_PERIOD in member
             else []
         ),
+        judged=judged,
     )
 
 
