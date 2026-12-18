@@ -977,7 +977,8 @@ def firm_power_facts(n, ram: dict | None) -> dict | None:
     row nor the rule was in play; `periods` is None when no round solved or the rule was off."""
     from services.solver import firm_power as _fp
 
-    rec = _fp.finish(n) if n is not None else None
+    # A solve that hands back no network, or one without `meta` (a stub solve), recorded no facts.
+    rec = _fp.finish(n) if isinstance(getattr(n, "meta", None), dict) else None
     if rec is None and ram is None:
         return None
     periods = None if rec is None else {
