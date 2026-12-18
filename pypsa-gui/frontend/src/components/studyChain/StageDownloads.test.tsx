@@ -9,6 +9,8 @@ import { resultsApi } from '../../api/simulation'
 import { useUIStore } from '../../store/uiStore'
 import * as flowApi from '../../api/flow'
 import { ioApi, WorkbookStaleError } from '../../api/io'
+import { campusApi } from '../../api/campusElectrical'
+import { CampusPsseSection, CampusPowerFactorySection } from '../../pages/CampusElectricalPanel'
 import ExportsTab from '../../pages/results/ExportsTab'
 
 vi.mock('../../layout/flowNavigation', () => ({
@@ -137,5 +139,51 @@ describe('Stage downloads (Expert study chain)', () => {
     render(<QueryClientProvider client={qc}><ExportsTab /></QueryClientProvider>)
     fireEvent.click(await screen.findByText('Download File'))
     await waitFor(() => expect(spy).toHaveBeenCalledWith([], false, false))
+  })
+
+  const bundle = { name: 'h1', period: 3, hour: 7, assignment: [], not_written_items: [], pending_items: [], not_written: 0, pending_verification: 0, files: [{ name: 'a.raw', size: 10 }], size: 2048 }
+  const psseListing = (over: object = {}) => ({ has_run: true, stale: false, run_at: null, bundles: [bundle], skipped: null, error: null,
+    control_settings: { chosen: false, error: null, state: 'fresh', files: [] }, ...over })
+
+  it('offers only the Dynamics files that exist (a partial state) and marks the stale ones', async () => {
+    vi.spyOn(campusApi, 'psse').mockResolvedValue(psseListing({ stale: true }) as never)
+    vi.spyOn(campusApi, 'powerfactory').mockResolvedValue({ has_run: true, has_powerfactory: false, stale: false, bundles: [], error: null } as never)
+    mount({ dynamics: 'done' })
+    const row = await screen.findByTestId('stage-dynamics-downloads')
+    expect(within(row).getByText('Download PSS/E case')).toBeTruthy()
+    expect(within(screen.getByTestId('stage-dynamics-psse')).getByText('Out of date')).toBeTruthy()
+    expect(screen.queryByTestId('stage-dynamics-powerfactory')).toBeNull()
+    expect(screen.queryByTestId('stage-dynamics-sheet')).toBeNull()
+  })
+
+  it('has no Dynamics row when nothing was written', async () => {
+    vi.spyOn(campusApi, 'psse').mockResolvedValue(psseListing({ has_run: false, bundles: [] }) as never)
+    vi.spyOn(campusApi, 'powerfactory').mockResolvedValue({ has_run: false, has_powerfactory: false, stale: false, bundles: [], error: null } as never)
+    mount({ dynamics: 'done' })
+    await screen.findByTestId('study-chain-workspace')
+    await new Promise(r => setTimeout(r, 50))
+    expect(screen.queryByTestId('stage-dynamics-downloads')).toBeNull()
+  })
+
+  it('downloads a case, and says so on a failure, through the same button as the Grid study sections', async () => {
+    vi.spyOn(campusApi, 'psse').mockResolvedValue(psseListing() as never)
+    vi.spyOn(campusApi, 'powerfactory').mockResolvedValue({ has_run: true, has_powerfactory: true, stale: false, run_at: null, skipped: null,
+      bundles: [{ ...bundle, not_written: 0, pending_verification: 0, not_written_items: [] }], error: null } as never)
+    const zip = vi.spyOn(campusApi, 'psseZip').mockRejectedValue(new Error('x'))
+    mount({ dynamics: 'done' })
+    expect(await screen.findByText('Download PowerFactory case')).toBeTruthy()
+    fireEvent.click(within(screen.getByTestId('stage-dynamics-psse')).getByText('Download PSS/E case'))
+    expect((await screen.findByTestId('stage-dynamics-failure')).textContent).toBe('The PSS/E case could not be downloaded. Try again.')
+    expect(zip).toHaveBeenCalledWith('p', 'h1')
+  })
+
+  it('renders the same shared case buttons in the Grid study sections', async () => {
+    vi.spyOn(campusApi, 'psse').mockResolvedValue(psseListing() as never)
+    vi.spyOn(campusApi, 'powerfactory').mockResolvedValue({ has_run: true, has_powerfactory: true, stale: false, run_at: null, skipped: null,
+      bundles: [{ ...bundle, not_written: 0, pending_verification: 0, not_written_items: [] }], error: null } as never)
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(<QueryClientProvider client={qc}><CampusPsseSection name="p" /><CampusPowerFactorySection name="p" /></QueryClientProvider>)
+    expect(await screen.findByLabelText('Download PSS/E case, period 3, hour 7')).toBeTruthy()
+    expect(await screen.findByLabelText(/Download PowerFactory case, period 3/)).toBeTruthy()
   })
 })

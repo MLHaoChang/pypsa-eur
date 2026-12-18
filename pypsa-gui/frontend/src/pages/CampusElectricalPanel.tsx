@@ -26,6 +26,7 @@
 // shows as the new run's: it re-reads the state, warns while the backend says a
 // run is going on, and says once it ends whether the results it saved are the
 // run asked for.
+import { CaseDownloadButton } from '../components/downloads/CampusCaseDownloads'
 import { EmtResults } from './CampusEmtResults'
 import { ModelAssignment } from './CampusModelAssignment'
 import { assetLabel } from './results/investment/financeModel'
@@ -674,37 +675,14 @@ function TrafoVerdict({ t, bought }: { t: TransformerSizing; bought: InvestmentR
 
 /** Hands a downloaded zip to the browser as `<bundle>_<tool>.zip`, so the PSS/E and the PowerFactory case
  *  of one hour do not share a file name. */
-function saveZip(blob: Blob, bundle: string, tool: 'psse' | 'powerfactory') {
-  const url = URL.createObjectURL(blob)
-  const a = document.createElement('a')
-  a.href = url
-  a.download = `${bundle}_${tool}.zip`
-  document.body.appendChild(a)
-  a.click()
-  a.remove()
-  URL.revokeObjectURL(url)
-}
 
 /** The PSS/E hand-off of the latest run (grid-compliance 23): one case per island critical hour, each a zip
  *  of the .raw, the .dyr, the grid-forming converter parameters and the README. A case from a run older than the last edit says so. */
 export function CampusPsseSection({ name }: { name: string }) {
   const psse = useQuery({ queryKey: ['campus-psse', name], queryFn: () => campusApi.psse(name), retry: false })
   const guided = useUIStore(st => st.uiMode) === 'guided'
-  const [busy, setBusy] = useState<string | null>(null)
   const [failure, setFailure] = useState<string | null>(null)
   const d = psse.data
-  async function download(bundle: string) {
-    setBusy(bundle)
-    setFailure(null)
-    try {
-      const { blob } = await campusApi.psseZip(name, bundle)
-      saveZip(blob, bundle, 'psse')
-    } catch {
-      setFailure('The PSS/E case could not be downloaded. Try again.')
-    } finally {
-      setBusy(null)
-    }
-  }
   let body: ReactNode
   if (psse.isError) body = <p data-testid="psse-error" className="text-[12px] text-warn">The PSS/E cases could not be loaded. Reload the page to try again.</p>
   else if (!d) body = <p className="text-[12px] text-muted">Loading the PSS/E cases</p>
@@ -724,10 +702,8 @@ export function CampusPsseSection({ name }: { name: string }) {
            <div className="flex items-center gap-3">
             <span className="whitespace-nowrap">{b.period != null && b.hour != null ? `Period ${b.period}, hour ${b.hour}` : b.name}</span>
             <span className="text-muted tabular-nums">{b.files.length} {b.files.length === 1 ? 'file' : 'files'}, {Math.max(1, Math.round(b.size / 1024))} kB</span>
-            <Btn onClick={() => download(b.name)} disabled={busy === b.name} aria-label={`Download PSS/E case, ${b.period != null && b.hour != null ? `period ${b.period}, hour ${b.hour}` : b.name}`}
-              title="The .raw, .dyr, grid-forming converter parameters, README and manifest of this case, as a zip">
-              Download PSS/E case
-            </Btn>
+            <CaseDownloadButton tool="psse" project={name} bundle={b.name} onStart={() => setFailure(null)} onFailure={setFailure}
+              when={b.period != null && b.hour != null ? `period ${b.period}, hour ${b.hour}` : b.name} />
            </div>
            <ModelAssignment rows={b.assignment} guided={guided} />
            <EmtResults name={name} bundle={b.name} />
@@ -818,7 +794,6 @@ function openGridStudyFrom(tab: Exclude<CampusResultsPart, 'all'>) {
 
 export function CampusPowerFactorySection({ name }: { name: string }) {
   const pf = useQuery({ queryKey: ['campus-powerfactory', name], queryFn: () => campusApi.powerfactory(name), retry: false })
-  const [busy, setBusy] = useState<string | null>(null)
   const [failure, setFailure] = useState<string | null>(null)
   // The notice clears after a while, or when the next download starts; it never sits stale.
   useEffect(() => {
@@ -827,18 +802,6 @@ export function CampusPowerFactorySection({ name }: { name: string }) {
     return () => clearTimeout(t)
   }, [failure])
   const d = pf.data
-  async function download(bundle: string) {
-    setBusy(bundle)
-    setFailure(null)
-    try {
-      const { blob } = await campusApi.powerfactoryZip(name, bundle)
-      saveZip(blob, bundle, 'powerfactory')
-    } catch {
-      setFailure('The PowerFactory case could not be downloaded. Try again.')
-    } finally {
-      setBusy(null)
-    }
-  }
   const gridStudy = { label: 'Grid study ›', onClick: () => openGridStudyFrom('grid_code') }
   let body: ReactNode
   if (pf.isError) body = <div data-testid="pf-error"><ResultState state="unavailable" reason="The PowerFactory cases could not be read. Try again in a moment." /></div>
@@ -870,11 +833,8 @@ export function CampusPowerFactorySection({ name }: { name: string }) {
                 {powerFactoryWhen(b)}
                 <span className="text-muted"> · {b.files.length} {b.files.length === 1 ? 'file' : 'files'} · {Math.max(1, Math.round(b.size / 1024))} kB</span>
               </span>
-              <Btn onClick={() => download(b.name)} disabled={busy === b.name}
-                aria-label={`Download PowerFactory case, ${powerFactoryWhen(b).replace(/^Period/, 'period').replace(' · ', ', ')}`}
-                title="The DGS file, the name map, the harmonic sources, the hour's load flow and the manifest of this case, as a zip">
-                Download PowerFactory case
-              </Btn>
+              <CaseDownloadButton tool="powerfactory" project={name} bundle={b.name} onStart={() => setFailure(null)} onFailure={setFailure}
+                when={powerFactoryWhen(b).replace(/^Period/, 'period').replace(' · ', ', ')} />
             </div>
             <PowerFactoryNotWritten b={b} />
             {powerFactoryGaps(b).map((line, i) => (

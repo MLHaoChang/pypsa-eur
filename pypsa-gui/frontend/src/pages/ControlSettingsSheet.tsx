@@ -4,12 +4,11 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
-  campusApi, errorText, SHEET_ROW_STATUSES, type ControlSettingsSheet, type SheetFile,
+  campusApi, errorText, SHEET_ROW_STATUSES, type ControlSettingsSheet,
 } from '../api/campusElectrical'
 import { DESIGN_INTENTS, intentComparisonApi, type DesignIntent, type IntentRow } from '../api/intentComparison'
-import { bundleErrorMessage } from '../api/projects'
+import { SheetFileButton } from '../components/downloads/CampusCaseDownloads'
 import { Btn, Tag } from '../components/PageKit'
-import { downloadBlob } from './results/shared'
 import { openFlowTarget, openFlowTargetInPlace, showResultsTab, withReturnFrom } from '../layout/flowNavigation'
 import { useUIStore } from '../store/uiStore'
 
@@ -127,23 +126,7 @@ export function PickLine({ sheet, jobId }: { sheet: ControlSettingsSheet | undef
 /** The sheet beside the PSS/E cases: the picked intent, whether it passed, its state against the latest run,
  *  its row-status counts and the two downloads. */
 export function ControlSettingsBlock({ name, sheet }: { name: string; sheet: ControlSettingsSheet | undefined }) {
-  const qc = useQueryClient()
-  const [busy, setBusy] = useState<SheetFile | null>(null)
   const [failure, setFailure] = useState<string | null>(null)
-  async function download(file: SheetFile) {
-    setBusy(file)
-    setFailure(null)
-    try {
-      const { blob, state } = await campusApi.controlSettingsFile(name, file)
-      downloadBlob(file, blob)
-      // The run moved since the listing was read: show its state now, beside the file just saved.
-      if (state !== sheet?.state) qc.invalidateQueries({ queryKey: ['campus-psse', name] })
-    } catch (e) {
-      setFailure(`${file} could not be downloaded. ${await bundleErrorMessage(e)}`)
-    } finally {
-      setBusy(null)
-    }
-  }
   let body
   if (!sheet) body = null
   else if (sheet.error) {
@@ -175,10 +158,8 @@ export function ControlSettingsBlock({ name, sheet }: { name: string; sheet: Con
           {sheet.state === 'unknown' && (
             <span className="text-muted" data-testid="sheet-unknown">Not checked against this run</span>)}
           {sheet.files.map(f => (
-            <Btn key={f.name} onClick={() => download(f.name)} disabled={busy === f.name}
-              aria-label={`Download ${f.name}`} data-testid={`sheet-download-${f.name}`}>
-              Download {f.name.endsWith('.csv') ? 'CSV' : 'JSON'}
-            </Btn>))}
+            <SheetFileButton key={f.name} project={name} file={f.name} sheetState={sheet.state}
+              onStart={() => setFailure(null)} onFailure={setFailure} />))}
         </div>
         <p className="text-[11px] text-muted tabular-nums" data-testid="sheet-counts">
           {SHEET_ROW_STATUSES.map(s => countWords(sheet.status_counts[s] ?? 0, s)).join(' · ')}
