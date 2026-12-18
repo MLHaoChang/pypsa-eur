@@ -1327,11 +1327,14 @@ def _quiet_read(ctx, read):
 def _smoothing_call(name, proj: AuthorizedProject, db: DBSession, *args):
     """Run view ``name`` on the open project's network with the connection ramp the server resolves from the
     project's grid-readiness row (never one the caller sends) and the project's ``commercial.timezone``."""
-    from services.adequacy.grid_readiness import connection_ramp
+    from services.adequacy.grid_readiness import RampUnreadable, connection_ramp
     from services.solver import load_smoothing_view as v
 
     ctx = _smoothing_ctx(proj)
-    ramp = connection_ramp(_row(proj, db))
+    try:
+        ramp = connection_ramp(_row(proj, db))
+    except RampUnreadable as err:
+        _hires_refuse(409, {"error_kind": "ramp_limit_unreadable", "message": str(err)})
     try:
         return _quiet_read(ctx, lambda n, tz: getattr(v, name)(proj.directory, n, *args, ramp, timezone=tz))
     except v.RunNotCurrent as err:
@@ -1355,8 +1358,9 @@ def get_dc_load_smoothing(proj: AuthorizedProject = ProjectAccessDep, db: DBSess
     """The stored smoothing run on the project open in the foreground: ``state`` (``none``, ``stale`` or
     ``current``) and, for a current run only, its settings, requirement rows, reconciliation and window list.
     The run is current only when the connection ramp the server resolves from the project still matches the
-    run's (``ramp_as_run``); without a readable ramp it reads ``stale`` with ``reason`` ``ramp_unknown``.
-    Read only, no lock."""
+    run's (``ramp_as_run``); an islanded project (no ramp) reads ``stale`` with ``reason`` ``ramp_unknown``.
+    A ramp limit that cannot be read is a 409 ``ramp_limit_unreadable`` saying why (DC 40c R3).
+    Read only, no lock; a ramp saved before the study basis held it is carried over once."""
     return _smoothing_call("state_view", proj, db)
 
 
@@ -1483,7 +1487,7 @@ def run_dc_hires(
     ``load_profile_store_failed`` when the run cannot be written. Both carry a fixed sentence, never the
     engine's text. The run guard (`single_flight`) is per process."""
     from services import dc_hires_settings
-    from services.adequacy.grid_readiness import connection_ramp
+    from services.adequacy.grid_readiness import RampUnreadable, connection_ramp
     from services.pypsa_service import PyPSAService
     from services.solver import load_smoothing_run as R
     from services.solver import load_smoothing_store as S
@@ -1492,7 +1496,10 @@ def run_dc_hires(
     _check_lock(proj, db, user)
     PyPSAService.refuse_if_study_running("generate the load profile")
     ctx = _smoothing_ctx(proj)
-    ramp = connection_ramp(_row(proj, db))
+    try:
+        ramp = connection_ramp(_row(proj, db))
+    except RampUnreadable as err:
+        _hires_refuse(409, {"error_kind": "ramp_limit_unreadable", "message": str(err)})
     if ramp is None:
         _hires_refuse(409, {"error_kind": "smoothing_ramp_unknown", "message": "Set the connection ramp limit in Connection, then generate the load profile."})
 

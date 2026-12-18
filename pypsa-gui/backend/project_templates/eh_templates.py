@@ -2837,15 +2837,32 @@ def lole_goal_row(lole: float) -> dict:
                    None, None, "target_lole_h", panel="simparams")
 
 
+def connection_ramp_row(link: str, mw: float) -> dict:
+    """The assumed connection ramp row: ``RAMP_SHARE_PER_MIN`` of the ``mw`` connection per minute."""
+    return _gr_row("connection_ramp", "Connection ramp limit", round(RAMP_SHARE_PER_MIN * mw, 6), "MW/min",
+                   f"assumed: {RAMP_SHARE_PER_MIN:.0%} of the {mw:g} MW connection per minute; RfG/DCC "
+                   "set no ramp limit for a load connection, so this is a placeholder of the order a "
+                   "network operator writes into a connection offer for large loads", "connection",
+                   "Link", link)
+
+
+#: The grid-connected templates outside ``_GRID_READINESS_SITE``: their import link and its capacity (MW). Each
+#: still carries the connection ramp row, since the study basis reads the ramp limit from it (DC40C-RAMP (a)):
+#: without one it would fall back to the PQ profile's ramp, which is not scaled to the connection.
+_RAMP_ONLY_SITE = {
+    "eh_ammonia_staged": ("grid_import", 200.0),
+    "eh_concentrator_staged": ("grid_import", 35.0),
+    "eh_ipp_hybrid": ("grid_import", 20.0),
+}
+
+
 def grid_readiness_ledger(template_id: str) -> list[dict]:
-    """The template's grid-readiness ledger rows."""
+    """The template's grid-readiness ledger rows (only the ramp row for a ``_RAMP_ONLY_SITE`` template)."""
+    if template_id in _RAMP_ONLY_SITE:
+        return [connection_ramp_row(*_RAMP_ONLY_SITE[template_id])]
     link, mw, eff, bus, sk, lole = _GRID_READINESS_SITE[template_id]
     rows = [
-        _gr_row("connection_ramp", "Connection ramp limit", round(RAMP_SHARE_PER_MIN * mw, 6), "MW/min",
-                f"assumed: {RAMP_SHARE_PER_MIN:.0%} of the {mw:g} MW connection per minute; RfG/DCC "
-                "set no ramp limit for a load connection, so this is a placeholder of the order a "
-                "network operator writes into a connection offer for large loads", "connection",
-                "Link", link),
+        connection_ramp_row(link, mw),
         _gr_row("oscillation", "Power oscillation limit", OSCILLATION_LIMIT_PCT, "% of connection, peak-to-peak",
                 f"assumed: peak-to-peak power oscillation at most {OSCILLATION_LIMIT_PCT:g} % of the "
                 f"connection in the {OSCILLATION_BAND_HZ[0]:g}-{OSCILLATION_BAND_HZ[1]:g} Hz band "
@@ -2866,7 +2883,7 @@ def grid_readiness_ledger(template_id: str) -> list[dict]:
     return rows
 
 
-for _tid in _GRID_READINESS_SITE.keys() & TEMPLATE_META.keys():   # staged hubs: when registered
+for _tid in (_GRID_READINESS_SITE.keys() | _RAMP_ONLY_SITE.keys()) & TEMPLATE_META.keys():   # staged hubs: when registered
     TEMPLATE_META[_tid]["ledger"] = [*(TEMPLATE_META[_tid].get("ledger") or []),
                                      *grid_readiness_ledger(_tid)]
 
@@ -2908,7 +2925,7 @@ def template_meta(template_id: str, planning: Planning | None = None, *, load_sp
         meta = copy.deepcopy(TEMPLATE_META[template_id])
     else:
         meta = _PLANNED_META[template_id](p, load_spec)
-        if template_id in _GRID_READINESS_SITE:
+        if template_id in _GRID_READINESS_SITE or template_id in _RAMP_ONLY_SITE:
             meta["ledger"] = [*meta["ledger"], *grid_readiness_ledger(template_id)]
     if template_id in _META_BUILT:
         _META_BUILT[template_id](meta)

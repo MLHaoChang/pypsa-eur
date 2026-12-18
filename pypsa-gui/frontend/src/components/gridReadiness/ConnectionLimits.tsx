@@ -62,12 +62,14 @@ const sourceOf = (s: GridLimitSetting): GridLimitSource => {
   return (SOURCES.some(o => o.id === src) ? src : 'assumed') as GridLimitSource
 }
 
-/** What a reset returns to, in words: the template's value and source, or the generic placeholder. */
+/** What a reset returns to, in words: the template's value and source, the PQ profile's ramp (DC40C-RAMP (a):
+ * one MW/min for every connection), or the generic placeholder. */
 export function resetTarget(s: GridLimitSetting, unit: string, templateName?: string): string {
   const d = s.default
   const v = d.value != null ? `${Number(d.value.toPrecision(4))}${unit ? ` ${unit}` : ''}` : null
   const src = SOURCE_WORDS[d.source] ?? d.source
   if (d.origin === 'template') return `the ${templateName?.trim() || 'starting template'}'s ${v ? `${v}, ` : 'source '}${src}`
+  if (d.origin === 'pq_profile') return `the PQ profile's ${v ? `${v}, ` : 'ramp, '}assumed (not scaled to this connection)`
   return `the generic placeholder${v ? ` ${v}` : ''}, assumed`
 }
 

@@ -1130,7 +1130,7 @@ export type GridLimitSource = 'code' | 'datasheet' | 'measured' | 'assumed'
 export interface GridLimitSetting {
   item: GridLimitItem
   user: { value: number | null; source: GridLimitSource; note: string; set_at?: string } | null
-  default: { value: number | null; source: string; origin: 'template' | 'placeholder' }
+  default: { value: number | null; source: string; origin: 'template' | 'placeholder' | 'pq_profile' }
 }
 
 export interface GridReadinessAfter {

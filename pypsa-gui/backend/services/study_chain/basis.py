@@ -580,8 +580,20 @@ def _ledger_row(template: Mapping, item: str) -> Mapping | None:
 
 
 def _poc_ramp(template: Mapping) -> dict:
+    """The ramp limit at the point of connection: the template's
+    ``connection_ramp`` ledger row, else the PQ profile's load ramp, assumed and
+    not scaled to the connection. A row that is there but is not a finite MW/min
+    above 0 is refused by name, never read as absent (DC 40c R1)."""
     row = _ledger_row(template, "connection_ramp")
-    if row is not None and _finite(row.get("value")) and row.get("unit") == "MW/min":
+    if row is not None:
+        _need(
+            row.get("unit") == "MW/min",
+            "the template's connection ramp row must be in MW/min",
+        )
+        _need(
+            _finite(row.get("value")) and row["value"] > 0,
+            "the template's connection ramp row must be a finite number above 0",
+        )
         return {
             "value": float(row["value"]),
             "unit": "MW/min",
