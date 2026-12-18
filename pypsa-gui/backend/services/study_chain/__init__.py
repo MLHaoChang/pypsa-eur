@@ -689,8 +689,8 @@ def record_stage(
     pinned from the basis as stored at write time, under the metadata lock
     (the template default when none is stored); a basis that cannot be read
     refuses the write. ``judged`` is what a runner read (``stage_limits``):
-    its keys are the criteria pinned (a ``criteria`` that names others is
-    refused), and a criterion whose fingerprint changed since the read is
+    its keys are the criteria pinned (a key outside ``STAGE_CRITERIA[stage]``,
+    or a ``criteria`` that names others, is refused), and a criterion whose fingerprint changed since the read is
     refused, so a pin is never taken from a basis the runner did not see
     (DC 40c)."""
     ledger_keys = list(ledger_keys)
@@ -704,6 +704,11 @@ def record_stage(
         list(criteria),
     )
     if judged is not None:
+        extra = sorted(set(judged) - set(B.STAGE_CRITERIA.get(stage, ())))
+        if extra:
+            raise StudyChainStoreError(
+                f"the {stage} stage does not judge {', '.join(extra)}; nothing recorded"
+            )
         if criteria and set(criteria) != set(judged):
             raise StudyChainStoreError(
                 "the criteria named differ from the criteria the stage read; "

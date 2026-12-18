@@ -167,15 +167,27 @@ def _limits(r: StageRun, stage: str) -> dict[str, dict]:
         raise StepRefused(str(exc)) from exc
 
 
-def _record(project_dir, stage: str, **kw) -> None:
+def _record(project_dir, stage: str, *, table: tuple | None = None, **kw) -> None:
     """``study_chain.record_stage`` for a runner that pins what it read: a
     refusal (the basis changed during the run, or cannot be read) refuses
-    the stage by name and records nothing."""
+    the stage by name and records nothing. ``table`` is ``(path, text)``,
+    the artefact the record cites: written before the record, and put back
+    as it was on a refusal, so the record kept still finds its own table."""
     from services import study_chain
+    from services.atomic_io import atomic_write_bytes, atomic_write_text
 
+    if table is not None:
+        path, text = table
+        before = path.read_bytes() if path.exists() else None
+        atomic_write_text(path, text)
     try:
         study_chain.record_stage(project_dir, stage, **kw)
     except study_chain.StudyChainStoreError as exc:
+        if table is not None:
+            if before is None:
+                path.unlink(missing_ok=True)
+            else:
+                atomic_write_bytes(path, before)
         raise StepRefused(str(exc)) from exc
 
 
@@ -205,7 +217,6 @@ def _run_ram(r: StageRun) -> None:
         note_field,
     )
     from services.adequacy.rbd import template_rbd
-    from services.atomic_io import atomic_write_text
 
     target, judged = _ram_target(r)
 
@@ -260,7 +271,7 @@ def _run_ram(r: StageRun) -> None:
         for note in (cc_note, mw_note)
         if note
     ]
-    atomic_write_text(
+    table = (
         pathlib.Path(r.fork_dir) / RAM_FILE,
         json.dumps(
             {
@@ -280,6 +291,7 @@ def _run_ram(r: StageRun) -> None:
     _record(
         r.fork_dir,
         "ram",
+        table=table,
         ledger_keys=r.ledger_keys,
         network_fingerprint=r.network_fingerprint,
         artefacts=[{"kind": "table", "id": artefact_id, "label": "RAM exchange"}],
@@ -340,7 +352,6 @@ def _solves_the_basis(r: StageRun, cfg: Any, judged: Mapping[str, Mapping]) -> N
 def _run_planning(r: StageRun) -> None:
     """Solve the fork's network with its overrides applied, through the plain
     solve path, and record its lifecycle cost as the planning record's table."""
-    from services.atomic_io import atomic_write_text
     from services.pypsa_service import PyPSAService
     from services.study_chain import lifecycle_cost as LC
 
@@ -393,7 +404,7 @@ def _run_planning(r: StageRun) -> None:
     if lc is None:
         raise StepRefused("the solved network has no lifecycle cost")
     artefact_id = f"{RESULT_FILE}#{r.run_id}"
-    atomic_write_text(
+    table = (
         pathlib.Path(r.fork_dir) / RESULT_FILE,
         json.dumps(
             {
@@ -408,6 +419,7 @@ def _run_planning(r: StageRun) -> None:
     _record(
         r.fork_dir,
         "planning",
+        table=table,
         ledger_keys=r.ledger_keys,
         network_fingerprint=r.network_fingerprint,
         artefacts=[{"kind": "table", "id": artefact_id, "label": "Lifecycle cost"}],

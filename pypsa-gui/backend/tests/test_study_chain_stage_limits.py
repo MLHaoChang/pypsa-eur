@@ -52,11 +52,11 @@ def _capture(cfgs):
     return solve
 
 
-def _fork(made, slot=1, solve=None):
+def _fork(made, slot=1, solve=None, run_id="r1"):
     BC.run_fork(
         made.dirs[slot - 1],
         made.names[slot - 1],
-        "r1",
+        run_id,
         threading.Event(),
         solve=solve or _solve_stub([]),
     )
@@ -208,18 +208,21 @@ def test_a_basis_written_during_the_solve_refuses_the_planning_record(made):
     d = made.dirs[0]
     _fork(made)
     before = study_chain.stored_records(d)["planning"]
+    table = (d / BC.RESULT_FILE).read_bytes()
 
     def solve(cfg, n, lock, stop_event, q, state_update):
         _set_setting(d, "co2", 5000.0)  # a settings save while the solve runs
         return ("ok", "optimal")
 
     with pytest.raises(BC.StepRefused) as err:
-        _fork(made, solve=solve)
+        _fork(made, solve=solve, run_id="r2")
     assert err.value.reason == (
         "the study basis changed during the run (co2): run the stage again; "
         "nothing recorded"
     )
     assert study_chain.stored_records(d)["planning"] == before
+    # The kept record still finds its own table (option_ranking reads it by id).
+    assert (d / BC.RESULT_FILE).read_bytes() == table
     assert _stage(d, "planning")["attempt"]["reason"] == err.value.reason
 
 
@@ -244,6 +247,71 @@ def test_a_basis_override_between_read_and_record_is_refused(made):
         judged=study_chain.stage_limits(d, "load"),
     )
     assert set(rec["inputs"]["basis"]) == set(SB.STAGE_CRITERIA["load"])
+
+
+def test_a_goal_saved_while_ram_runs_refuses_the_ram_record(made, monkeypatch):
+    """The Goal changes after the RAM stage read its target: the record is
+    refused, the earlier record and its table stay as they were, and planning
+    never runs on a floor from limits the record would not hold."""
+    from services.adequacy import rbd
+
+    d = made.dirs[0]
+    _dc17_three_units(monkeypatch)
+    _set_setting(d, "availability", 8.76)
+    _fork(made)
+    before = study_chain.stored_records(d)["ram"]
+    table = (d / BC.RAM_FILE).read_bytes()
+    built = rbd.template_rbd
+
+    def diagram(n):
+        _set_setting(d, "availability", 87.6)  # a Goal save while RAM runs
+        return built(n)
+
+    monkeypatch.setattr(rbd, "template_rbd", diagram)
+    calls = []
+    with pytest.raises(BC.StepRefused) as err:
+        _fork(made, solve=_solve_stub(calls), run_id="r2")
+    assert err.value.reason == (
+        "the study basis changed during the run (availability): run the stage "
+        "again; nothing recorded"
+    )
+    assert study_chain.stored_records(d)["ram"] == before
+    assert (d / BC.RAM_FILE).read_bytes() == table
+    assert calls == []
+
+
+def test_a_refused_first_record_leaves_no_table(made, monkeypatch):
+    """With no earlier table, a refused record leaves none behind."""
+    from services.adequacy import rbd
+
+    d = made.dirs[0]
+    _dc17_three_units(monkeypatch)
+    _set_setting(d, "availability", 8.76)
+    built = rbd.template_rbd
+
+    def diagram(n):
+        _set_setting(d, "availability", 87.6)
+        return built(n)
+
+    monkeypatch.setattr(rbd, "template_rbd", diagram)
+    with pytest.raises(BC.StepRefused):
+        _fork(made)
+    assert not (d / BC.RAM_FILE).exists()
+    assert "ram" not in study_chain.stored_records(d)
+
+
+def test_record_stage_refuses_a_criterion_its_stage_does_not_judge(made):
+    d = made.dirs[0]
+    judged = {
+        **study_chain.stage_limits(d, "ram"),
+        **study_chain.stage_limits(d, "load"),
+    }
+    with pytest.raises(study_chain.StudyChainStoreError) as err:
+        study_chain.record_stage(d, "ram", network_fingerprint="net-a", judged=judged)
+    assert str(err.value) == (
+        "the ram stage does not judge poc_ramp, pst, thd, unbalance; nothing recorded"
+    )
+    assert "ram" not in study_chain.stored_records(d)
 
 
 # ── C4 the settings the solve runs on against the basis ──────────────────
@@ -289,6 +357,42 @@ def test_the_settings_check_reads_each_judged_settings_criterion(made):
             BC._solves_the_basis(r, {**cfg, **SETTING_OF[cid](value)}, judged)
     other = {k: v for k, v in judged.items() if k != "co2"}
     BC._solves_the_basis(r, {**cfg, **SETTING_OF["co2"](1.0)}, other)
+
+
+def test_the_settings_check_skips_criteria_the_settings_do_not_hold(made):
+    """A judged criterion outside ``SETTINGS_CRITERIA`` (a load criterion)
+    is not compared: the settings give no value for it."""
+    d = made.dirs[0]
+    r = BC.StageRun(str(d), made.names[0], "r1", None, "fp", [], {}, threading.Event())
+    judged = {
+        **study_chain.stage_limits(d, "load"),
+        **study_chain.stage_limits(d, "planning"),
+    }
+    BC._solves_the_basis(r, {}, judged)
+
+
+def test_the_settings_check_refuses_unreadable_settings_by_name(made):
+    d = made.dirs[0]
+    r = BC.StageRun(str(d), made.names[0], "r1", None, "fp", [], {}, threading.Event())
+    judged = study_chain.stage_limits(d, "planning")
+    with pytest.raises(BC.StepRefused) as err:
+        BC._solves_the_basis(r, {"co2_limit_t_per_yr": "a lot"}, judged)
+    assert "co2_limit_t_per_yr" in err.value.reason
+    assert err.value.reason.endswith("so the planning stage cannot check its limits")
+
+
+def test_the_settings_check_refuses_an_unreadable_marker_by_name(made):
+    """The marker file holds bad bytes: refused, naming why."""
+    from services import template_marker as tm
+
+    d = made.dirs[0]
+    judged = study_chain.stage_limits(d, "planning")
+    (d / tm.MARKER_FILE).write_text("{not json")
+    r = BC.StageRun(str(d), made.names[0], "r1", None, "fp", [], {}, threading.Event())
+    with pytest.raises(BC.StepRefused) as err:
+        BC._solves_the_basis(r, {}, judged)
+    assert err.value.reason.endswith(", so the planning stage cannot check its limits")
+    assert err.value.reason != ", so the planning stage cannot check its limits"
 
 
 # ── C5 an invalid stored basis refuses each stage by name ─────────────────
@@ -347,39 +451,3 @@ def test_records_pinned_as_before_40c_stay_current(made, monkeypatch):
         # No network probe here, so freshness reads unknown; status is the
         # basis verdict: not out of date.
         assert state["status"] == "done" and not state.get("stale_because"), state
-
-
-def test_the_settings_check_skips_criteria_the_settings_do_not_hold(made):
-    """A judged criterion outside ``SETTINGS_CRITERIA`` (a load criterion)
-    is not compared: the settings give no value for it."""
-    d = made.dirs[0]
-    r = BC.StageRun(str(d), made.names[0], "r1", None, "fp", [], {}, threading.Event())
-    judged = {
-        **study_chain.stage_limits(d, "load"),
-        **study_chain.stage_limits(d, "planning"),
-    }
-    BC._solves_the_basis(r, {}, judged)
-
-
-def test_the_settings_check_refuses_unreadable_settings_by_name(made):
-    d = made.dirs[0]
-    r = BC.StageRun(str(d), made.names[0], "r1", None, "fp", [], {}, threading.Event())
-    judged = study_chain.stage_limits(d, "planning")
-    with pytest.raises(BC.StepRefused) as err:
-        BC._solves_the_basis(r, {"co2_limit_t_per_yr": "a lot"}, judged)
-    assert "co2_limit_t_per_yr" in err.value.reason
-    assert err.value.reason.endswith("so the planning stage cannot check its limits")
-
-
-def test_the_settings_check_refuses_an_unreadable_marker_by_name(made):
-    """The marker file holds bad bytes: refused, naming why."""
-    from services import template_marker as tm
-
-    d = made.dirs[0]
-    judged = study_chain.stage_limits(d, "planning")
-    (d / tm.MARKER_FILE).write_text("{not json")
-    r = BC.StageRun(str(d), made.names[0], "r1", None, "fp", [], {}, threading.Event())
-    with pytest.raises(BC.StepRefused) as err:
-        BC._solves_the_basis(r, {}, judged)
-    assert err.value.reason.endswith(", so the planning stage cannot check its limits")
-    assert err.value.reason != ", so the planning stage cannot check its limits"
