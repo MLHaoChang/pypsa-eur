@@ -882,6 +882,12 @@ def _whole_years(ledger: AssumptionsLedger, key: str) -> int:
     return int(round(v))
 
 
+def _study_currency(tariff_meta: Mapping[str, Any]) -> str:
+    """The currency the study's finance is priced in: the tariff's, else EUR.
+    The one rule finance and the LG-03 reserve-price check share."""
+    return str(tariff_meta.get("currency") or "EUR")
+
+
 def currency_year_of(ledger: AssumptionsLedger, tariff_meta: Mapping[str, Any],
                      study_year: int | None = None) -> int:
     """
@@ -987,7 +993,7 @@ def finance_from_ledger(ledger: AssumptionsLedger, *, model_year: int,
     if "battery" in owned:
         degradation["battery"] = 0.0
     inputs = FinanceInputs(
-        currency=str(tariff_meta.get("currency") or "EUR"), currency_year=currency_year,
+        currency=_study_currency(tariff_meta), currency_year=currency_year,
         price_basis="real", financial_close=date(close_year, 1, 1), capex_phasing=[1.0],
         cod_by_asset={a: date(cod_year, 1, 1) for a in owned if a not in later},
         contingency_share=_row_or_default(ledger, "contingency_share", notes),
@@ -1130,7 +1136,7 @@ def _refuse_semantic_reserve_prices(compiled: CompiledCommercial,
     semantics-carrying refs are checked; a legacy ref is left as it was."""
     from services.library import series_semantics as SS
 
-    currency = str(compiled.tariff_meta.get("currency") or "EUR")
+    currency = _study_currency(compiled.tariff_meta)
     for p in compiled.config.reserve_products:
         if p.capacity_price is None or p.capacity_price.semantics is None:
             continue

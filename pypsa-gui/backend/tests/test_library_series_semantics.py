@@ -1444,3 +1444,34 @@ def test_s1_a_two_step_axis_binds_and_both_zone_kinds_read_their_name(
     )
     m = SS.resolve(db, org, ref, root=tmp_path)
     assert (m.resolution, m.timezone) == ("P1D", "Europe/Berlin")
+
+
+@pytest.mark.parametrize("how", ["gone", "modified"])
+def test_d4_one_verifying_carrier_is_not_enough_when_another_fails(
+    db, org, tmp_path, how
+):
+    """GK B (104) S1: two refs to the same numbers carry different records;
+    only one travelled record verifies, so the notice stays."""
+    from services.library import bundle_pins as P
+    from services.library import project_copies as PC
+
+    ref = _put(db, org, tmp_path)
+    eur = _bind(db, org, tmp_path, ref)
+    usd = _bind(db, org, tmp_path, ref, currency="USD", unit="USD/MW/h")
+    proj, config = _project(tmp_path, [eur, usd])
+    P.write_copies(db, org, proj, root=tmp_path)
+    member = proj / PC.member_name(
+        {
+            "kind": "series_semantics",
+            "id": ref.id,
+            "version": usd.semantics.version,
+            "hash": usd.semantics.hash,
+        }
+    )
+    if how == "gone":
+        member.unlink()
+    else:
+        member.write_bytes(b"{}")
+    other = _other_org(db, f"importer8-{how}")
+    notice = _copy_only(P.check_pins(db, other, proj, config=config, root=tmp_path))
+    assert [i["id"] for i in notice] == ["fcr_price"]
