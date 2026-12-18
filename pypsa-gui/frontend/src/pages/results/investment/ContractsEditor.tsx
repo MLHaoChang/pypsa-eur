@@ -31,7 +31,7 @@ import {
 } from './contractModel'
 import { ACTION } from './actionStyle'
 import LibraryUpdateNotice from './LibraryUpdateNotice'
-import { buildUpdate } from './libraryUpdates'
+import { buildUpdate, STALE_WORDS } from './libraryUpdates'
 import { SaveToLibrary } from './SaveToLibrary'
 
 const input = 'border border-border rounded px-1 py-0.5 text-[11px] bg-bg'
@@ -509,7 +509,7 @@ export default function ContractsEditor() {
         return built.stale ? null : built.patch
       })
       await qc.invalidateQueries({ queryKey: nk(project, 'commercial') })
-      if (done.stale) return 'This item changed since the list was read. The list is refreshed; nothing was updated.'
+      if (done.stale) return STALE_WORDS.item
       await qc.invalidateQueries({ queryKey: nk(project, 'results') })
       await qc.invalidateQueries({ queryKey: nk(project, 'value_flows') })
       setMessage({ tone: 'ok', text: `Updated to version ${entry.latest.version}. Re-solve if a contract changes the dispatch.` })
@@ -519,7 +519,7 @@ export default function ContractsEditor() {
       // was read: refresh it so the next click starts from what is stored.
       await qc.invalidateQueries({ queryKey: nk(project, 'commercial') })
       return e instanceof StaleEditError
-        ? 'The project changed since the list was read. The list is refreshed; nothing was updated.'
+        ? STALE_WORDS.project
         : 'Not updated: the server refused it.'
     }
   }

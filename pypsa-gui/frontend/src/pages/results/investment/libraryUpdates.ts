@@ -102,3 +102,10 @@ export function buildUpdate(stored: CommercialConfig | null, entry: UpdateEntry)
   const next = list.map((c, i) => (i === at ? mergedItem(entry, c as never) : c))
   return { stale: false, patch: { contracts: next as never } }
 }
+
+/** The words after a click that wrote nothing: the item moved (stale), or the config changed under the click. */
+export const STALE_WORDS = {
+  item: 'This item changed since the list was read. The list is refreshed. Nothing was updated.',
+  tariff: 'This tariff changed since the list was read. The list is refreshed. Nothing was updated.',
+  project: 'The project changed since the list was read. The list is refreshed. Nothing was updated.',
+} as const

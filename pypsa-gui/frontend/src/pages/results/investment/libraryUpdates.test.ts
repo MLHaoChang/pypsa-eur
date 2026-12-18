@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { CommercialConfig, LibraryItemRef, UpdateEntry } from '../../../api/types'
-import { buildUpdate, mergedItem, OTHER_FIELD, showValue, updateRows, wouldChange } from './libraryUpdates'
+import { buildUpdate, STALE_WORDS, mergedItem, OTHER_FIELD, showValue, updateRows, wouldChange } from './libraryUpdates'
 
 const ref = (kind: LibraryItemRef['kind'], version: number): LibraryItemRef =>
   ({ kind, id: 'x', version, hash: String(version).repeat(64) })
@@ -102,5 +102,11 @@ describe('compare-and-swap on the pin', () => {
     const b = buildUpdate(two, e)
     if (b.stale) throw new Error('stale')
     expect(b.patch.contracts).toEqual([{ id: 'c0', price: 1 }, { id: 'c1', price: 65, library_ref: e.latest }])
+  })
+})
+
+describe('stale words', () => {
+  it('are two sentences: the list is refreshed, then nothing was updated', () => {
+    for (const w of Object.values(STALE_WORDS)) expect(w).toMatch(/The list is refreshed\. Nothing was updated\.$/)
   })
 })

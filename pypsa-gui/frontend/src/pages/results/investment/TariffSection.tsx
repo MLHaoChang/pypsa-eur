@@ -6,7 +6,7 @@ import { commercialApi, StaleEditError } from '../../../api/commercial'
 import { useUIStore } from '../../../store/uiStore'
 import { nk } from '../../../utils/queryKeys'
 import LibraryUpdateNotice from './LibraryUpdateNotice'
-import { buildUpdate } from './libraryUpdates'
+import { buildUpdate, STALE_WORDS } from './libraryUpdates'
 import MarketPricesBlock from './MarketPricesBlock'
 import TariffBuilder from './TariffBuilder'
 import { blankTariff } from './tariffModel'
@@ -60,13 +60,13 @@ export default function TariffSection() {
                 return built.stale ? null : built.patch
               })
               await qc.invalidateQueries({ queryKey: nk(project, 'commercial') })
-              if (done.stale) return 'This tariff changed since the list was read. The list is refreshed; nothing was updated.'
+              if (done.stale) return STALE_WORDS.tariff
               await qc.invalidateQueries({ queryKey: nk(project, 'results') })
               return null
             } catch (e) {
               await qc.invalidateQueries({ queryKey: nk(project, 'commercial') })
               return e instanceof StaleEditError
-                ? 'The project changed since the list was read. The list is refreshed; nothing was updated.'
+                ? STALE_WORDS.project
                 : 'Not updated: the server refused it.'
             }
           }} />)}
