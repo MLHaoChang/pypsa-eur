@@ -20,12 +20,12 @@ from pathlib import Path
 import pytest
 import yaml
 
+from gridspine.schema.contracts import ContractError
+from gridspine.templates.campus_assets import DEFAULT_PATH, load_asset_library
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "pypsa-gui" / "backend"))
 
 from services import site_service as ss  # noqa: E402
-
-from gridspine.schema.contracts import ContractError  # noqa: E402
-from gridspine.templates.campus_assets import DEFAULT_PATH, load_asset_library  # noqa: E402
 
 ENVELOPE = {"width_m": 12.2, "depth_m": 2.44, "height_m": 2.9}
 KEY = "Transformer:T1"
