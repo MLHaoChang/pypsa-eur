@@ -529,9 +529,10 @@ def test_existing_tuples_are_unchanged():
 
 
 def test_campus_assets_yaml_is_untouched():
-    """The shipped defaults packs pin this file's sha256; PR3 does not edit it."""
+    """The shipped defaults packs pin this file's sha256; PR3 does not edit it. LG-05 PR2 did
+    (the cables' r_basis), and defaults pack 2026-12-19 pins the new bytes."""
     f = Path(up.__file__).parent / "data" / "campus_assets.yaml"
-    pinned = "2608e39bdf3cb951f151dfeb90524ea7a285f4ef46ea0fa2b1c2a71c3a06b587"
+    pinned = "90b351e953540421217b4f9339260e90532707c41435e68c8e95097f639ebf67"
     assert hashlib.sha256(f.read_bytes()).hexdigest() == pinned
 
 
