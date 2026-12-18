@@ -454,11 +454,11 @@ def _ram_sidecar_digests(project_dir) -> dict[str, str | None]:
 
 
 def _ram_sweep_stamp(record) -> tuple | None:
-    """What identifies the contingency-sweep record the FMECA payload cross-references: the record object, its
-    finish time and status. A sweep that starts, finishes or is replaced during the read changes it."""
+    """What identifies the contingency-sweep record the FMECA payload cross-references: its finish time and
+    status (the record's own identity is compared by the caller). A sweep that finishes during the read changes it."""
     if not isinstance(record, dict):
         return None
-    return (id(record), record.get("finished_at"), record.get("status"))
+    return (record.get("finished_at"), record.get("status"))
 
 
 def _study_ram_source(project: AuthorizedProject) -> dict[str, Any]:
@@ -475,21 +475,27 @@ def _study_ram_source(project: AuthorizedProject) -> dict[str, Any]:
     busy = {"ram": {"state": "busy", "message": "The network or its saved reliability inputs were edited while "
                                                 "the reliability model was read."}}
     try:
+        # The worksheet also reads the solver configuration (the value of lost load) and the contingency-sweep
+        # record, and replacing either does not move the network revision: both are held and compared by identity.
+        sweep, cfg = results_router._state.get("fmea_sweep"), results_router._state.get("solver_config")
         before = (getattr(ctx, "network_revision", None), _ram_sidecar_digests(getattr(ctx, "storage_dir", None)),
-                  _ram_sweep_stamp(results_router._state.get("fmea_sweep")))
+                  _ram_sweep_stamp(sweep))
         figures = results_router._fmeca_payload()
         after_ctx = study_chain._resident(project.name, project.registry_key)
         after = (getattr(after_ctx, "network_revision", None),
                  _ram_sidecar_digests(getattr(after_ctx, "storage_dir", None)),
                  _ram_sweep_stamp(results_router._state.get("fmea_sweep")))
+        moved = (results_router._state.get("fmea_sweep") is not sweep
+                 or results_router._state.get("solver_config") is not cfg)
         # An edit, a sidecar write (which does not move the revision), a new or replaced sweep record or a swap
         # that replaces the context object during the read: the figures may be a mix.
-        if after_ctx is not ctx or PyPSAService.get_active_context() is not ctx or before != after:
+        if after_ctx is not ctx or PyPSAService.get_active_context() is not ctx or moved \
+                or before != after:
             logger.warning("reports: reliability model not read: network or inputs moved during the read")
             return busy
         out = {"state": "current", "figures": figures, "network_revision": after[0], "digests": after[1]}
-        if isinstance(figures, dict) and figures.get("sweep_reference") == "current" and after[2] is not None:
-            out["sweep_finished_at"] = after[2][1]
+        if isinstance(figures, dict) and figures.get("sweep_reference") == "current" and before[2] is not None:
+            out["sweep_finished_at"] = before[2][0]
         return {"ram": out}
     except FmecaRefusal as exc:
         return {"ram": {"state": "refused", "message": str(exc)}}

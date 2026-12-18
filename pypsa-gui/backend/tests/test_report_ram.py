@@ -757,3 +757,29 @@ def test_a_read_failure_is_logged_with_its_traceback(route, caplog):
         R._study_ram_source(PROJECT)
     rec = [r for r in caplog.records if "reliability model not read" in r.getMessage()]
     assert rec and rec[0].exc_info and rec[0].levelno == logging.WARNING
+
+
+def test_a_solver_config_replaced_during_the_read_is_busy(route):
+    route.results._state["solver_config"] = {"voll": 1.0}
+
+    def replace():
+        route.results._state["solver_config"] = {"voll": 2.0}
+        return FIG
+
+    route.calls["fn"] = replace
+    assert R._study_ram_source(PROJECT)["ram"]["state"] == "busy"
+
+
+def test_a_solver_config_that_appears_during_the_read_is_busy(route):
+    def appear():
+        route.results._state["solver_config"] = {"voll": 2.0}
+        return FIG
+
+    route.calls["fn"] = appear
+    assert R._study_ram_source(PROJECT)["ram"]["state"] == "busy"
+
+
+def test_an_unmoved_solver_config_and_sweep_read_current(route):
+    route.results._state["solver_config"] = {"voll": 1.0}
+    route.results._state["fmea_sweep"] = {"status": "done", "finished_at": "T1"}
+    assert R._study_ram_source(PROJECT)["ram"]["state"] == "current"
