@@ -251,6 +251,8 @@ ROOTED = (
     # The EU cost references (GS-EU): `europe_reference._DATA_FILE` = the module's
     # sibling `reference_data/`; the reader refuses to run without its pinned bytes.
     "services/library/reference_data/eu-dea-2026-08.json",
+    # LG-07: the display-only electrolyser lifecycle boundary; its loader refuses without these bytes.
+    "services/library/reference_data/eu-dea-2026-08-h2-lifecycle.json",
     # A template's price series (IPP ticket 02): `routers.projects._mint_template_series` reads
     # them by path under `_PROJECT_TEMPLATES_DIR`.
     "project_templates/eh_ipp_hybrid/price_series/meta.json",
