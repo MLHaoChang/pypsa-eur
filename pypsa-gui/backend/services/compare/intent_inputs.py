@@ -199,8 +199,12 @@ def resolve(
     else:
         # DC 40c R3: a limit that could not be read says why, never "none".
         why = (ramp_row or {}).get("source")
-        raise IntentInputsRefusal(f"{why.rstrip('.')}; enter the grid ramp limit in MW/min" if why
-                                  else "Grid ramp limit: the project has none; enter it in MW/min")
+        # Each refusal opens with its field (test_each_refusal_opens_with_its_field).
+        raise IntentInputsRefusal(
+            f"Grid ramp limit: {why[0].lower()}{why[1:].rstrip('.')}; enter it in MW/min"
+            if why
+            else "Grid ramp limit: the project has none; enter it in MW/min"
+        )
 
     if req.get("envelope") is not None:
         sources["envelope"] = SOURCE_REQUEST

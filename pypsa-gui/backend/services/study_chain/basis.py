@@ -587,7 +587,11 @@ def _poc_ramp(template: Mapping) -> dict:
     row = _ledger_row(template, "connection_ramp")
     if row is not None:
         # GK A D5: the refusal names the template and the row's unit or value (template data, not user input).
-        whose = f"the template {template['id']}'s" if _text(template.get("id")) else "the template's"
+        whose = (
+            f"the template {template['id']}'s"
+            if _text(template.get("id"))
+            else "the template's"
+        )
         _need(
             row.get("unit") == "MW/min",
             f"{whose} connection ramp row is in {row.get('unit') or 'no unit'}, not MW/min",

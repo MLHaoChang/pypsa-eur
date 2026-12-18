@@ -1,5 +1,3 @@
 {"kinds": {
-  "ramp_limit_unreadable": {"surface": "inline", "why": "The load-smoothing view and Generate refuse while the connection ramp limit (the study basis's poc_ramp) cannot be read; the message says why. Nothing is written."},
-  "ramp_limit_unwritable": {"surface": "inline", "why": "Setting or resetting the connection ramp limit is refused while the study basis cannot take it (an invalid stored basis or template ramp row); the message names it. Nothing is written."},
-  "ramp_limit_conflict": {"surface": "inline", "why": "A connection ramp limit saved before the study basis held it disagrees with the basis's own ramp; set the ramp limit once in Connection. Both are kept as they are."}
+  "ramp_limit_unreadable": {"surface": "inline", "why": "The load-smoothing view and Generate refuse while the connection ramp limit (the study basis's poc_ramp) cannot be read; the message says why. Nothing is written."}
 }}

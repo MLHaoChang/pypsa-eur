@@ -292,4 +292,4 @@ def with_user_limits(template: dict | None, project_dir) -> dict | None:
     # The ramp's value lives in the study basis, so the readiness key moves with it as well as with the sidecar.
     ramp = (limits.get("connection_ramp") or {}).get("value")
     return {**template, "ledger": ledger,
-            "user_limits_hash": sidecar_hash(project_dir) + (f":{ramp!r}" if ramp is not None else "")}
+            "user_limits_hash": sidecar_hash(project_dir) + (f":{ramp}" if ramp is not None else "")}

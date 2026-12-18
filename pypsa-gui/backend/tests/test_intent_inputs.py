@@ -149,6 +149,17 @@ def test_each_refusal_opens_with_its_field(n, req, kw, label):
     assert _refused(_resolve, n, req, **kw).startswith(label)
 
 
+def test_a_ramp_that_cannot_be_read_is_refused_saying_why(n):
+    """DC 40c R3: the refusal names why the limit could not be read, never "none"."""
+    why = "The ramp limit could not be read: the stored study basis is invalid."
+    assert _refused(
+        _resolve, n, {"pq": {}}, ramp_row={**RAMP, "limit": None, "source": why}
+    ) == (
+        "Grid ramp limit: the ramp limit could not be read: the stored study basis is invalid; "
+        "enter it in MW/min"
+    )
+
+
 def test_no_marked_grid_import_is_refused_by_name(n):
     n.links["eh_role"] = ""
     assert _refused(_resolve, n, {"pq": {}}).startswith(
