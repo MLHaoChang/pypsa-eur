@@ -20,6 +20,12 @@ COMMITTED = json.loads(
     (OUT / "register/source-consumer-register.json").read_text("utf-8")
 )
 MASTER = COMMITTED["audited_master"]
+REGEN = (
+    "register or inventory is stale against its inputs; regenerate with: python3 "
+    ".scratch/library-gap-implementation/register/build_register.py --root . --master "
+    f"{MASTER} --out .scratch/library-gap-implementation/register "
+    "--inventory .scratch/library-gap-implementation/baseline/native-inventory.json"
+)
 
 
 def _tree(tmp_path: Path) -> Path:
@@ -126,8 +132,10 @@ def test_lg01_05_rerun_is_stable_and_a_changed_edition_is_a_visible_diff(tmp_pat
     assert B.dump(a[0]) == B.dump(b[0]) and B.dump(a[1]) == B.dump(b[1])
     assert B.dump(a[0]) == (OUT / "register/source-consumer-register.json").read_text(
         "utf-8"
-    )
-    assert B.dump(a[1]) == (OUT / "baseline/native-inventory.json").read_text("utf-8")
+    ), REGEN
+    assert B.dump(a[1]) == (OUT / "baseline/native-inventory.json").read_text(
+        "utf-8"
+    ), REGEN
     root = _tree(tmp_path)
     ref = root / B.REF
     doc = json.loads(ref.read_text("utf-8"))
@@ -136,3 +144,97 @@ def test_lg01_05_rerun_is_stable_and_a_changed_edition_is_a_visible_diff(tmp_pat
     changed, _ = B.build(root, MASTER)
     assert B.dump(changed) != B.dump(a[0])
     assert any(r["sha256"] == "f" * 64 for r in changed["reference_snapshot_sources"])
+
+
+def test_audited_master_is_a_full_sha_shared_by_register_and_inventory():
+    import re
+
+    inv = json.loads((OUT / "baseline/native-inventory.json").read_text("utf-8"))
+    assert re.fullmatch(r"[0-9a-f]{40}", MASTER)
+    assert inv["master"] == MASTER
+
+
+def test_a_dated_clearance_licence_and_open_redistribution_are_all_required():
+    ok = {
+        "owner_clearance": "2026-10-21, relayed",
+        "licence": "OGL",
+        "redistribution_status": "open_verified",
+    }
+    assert B._regional_admission(ok) == "common_shipped"
+    for key, bad in (
+        ("owner_clearance", "pending"),
+        ("licence", ""),
+        ("redistribution_status", "unverified"),
+    ):
+        assert B._regional_admission({**ok, key: bad}) == "shipped_rights_gap"
+
+
+def test_regional_admission_follows_the_manifest_not_a_constant(tmp_path):
+    root = _tree(tmp_path)
+    path = root / B.PACKS / "2026-10-26+uk/manifest.json"
+    doc = json.loads(path.read_text("utf-8"))
+    doc["sources"][0]["owner_clearance"] = "not yet"
+    path.write_text(json.dumps(doc), "utf-8")
+    reg, _ = B.build(root, MASTER)
+    row = next(
+        r
+        for r in reg["regional_sources"]
+        if r["region"] == "uk" and r["pack_version"] == "2026-10-26"
+    )
+    assert row["admission"] == "shipped_rights_gap"
+    assert any(
+        i["source_id"].endswith("@2026-10-26") for i in reg["reconciliation_items"]
+    )
+    assert all(
+        r["admission"] == "common_shipped" for r in COMMITTED["regional_sources"]
+    )
+
+
+def test_lg01_r1_is_pinned_in_the_committed_register():
+    td = _source(COMMITTED, "TECHNOLOGY-DATA")
+    assert td["admission"] == "shipped_rights_gap" and td["rights"]["record"] is None
+    assert td["best_consumer_status"] == "approved_apply"
+    assert [(i["id"], i["source_id"]) for i in COMMITTED["reconciliation_items"]] == [
+        ("LG01-R1", "TECHNOLOGY-DATA")
+    ]
+
+
+def test_real_shared_aliases_are_pinned():
+    assert COMMITTED["shared_aliases"] == {
+        "EU-C03": ["DK-MARKET", "DK-TARIFF"],
+        "EU-C10": ["FR-DSO", "FR-TSO"],
+        "EU-C17": ["ACER-PPA", "PPA-FILES"],
+    }
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"file": "no/such/file.py"},
+        {"symbol": "no_such_symbol_xyz"},
+        {"tests": ["no/such_test.py"]},
+        {"status": "bogus"},
+    ],
+)
+def test_a_broken_consumer_anchor_fails_the_build(change):
+    link = {**B.LINKS[0], **change}
+    with pytest.raises(B.RegisterError):
+        B._anchor(ROOT, link)
+    B._anchor(ROOT, B.LINKS[0])  # the real anchor resolves
+
+
+def test_update_candidate_leaves_pack_hashes_and_a_project_pin_unchanged(tmp_path):
+    from services.library import bundle_pins
+
+    pin = {"kind": "tariff", "id": "nl-tennet-2026-hs", "version": 1, "hash": "b" * 64}
+    bundle_pins.write_pins(tmp_path, [pin])
+    before_pins = bundle_pins.read_pins(tmp_path)
+    before = copy.deepcopy(COMMITTED)
+    B.detect_update(
+        COMMITTED,
+        [{"source_id": "DEA-POWER", "edition": "2027-02", "sha256": "0" * 64}],
+    )
+    assert COMMITTED["inputs"] == before["inputs"]
+    assert COMMITTED["regional_sources"] == before["regional_sources"]
+    assert COMMITTED["common_items"] == before["common_items"]
+    assert bundle_pins.read_pins(tmp_path) == before_pins

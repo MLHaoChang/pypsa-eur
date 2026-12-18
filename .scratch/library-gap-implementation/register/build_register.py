@@ -272,6 +272,18 @@ def _check_unique(
     return {a: sorted(o) for a, o in sorted(owners.items()) if len(o) > 1}
 
 
+def _regional_admission(src: dict) -> str:
+    """Admitted only on a dated owner clearance, a stated licence and open_verified redistribution."""
+    cleared = bool(re.match(r"\d{4}-\d{2}-\d{2}", src.get("owner_clearance") or ""))
+    if (
+        cleared
+        and src.get("licence")
+        and src.get("redistribution_status") == "open_verified"
+    ):
+        return "common_shipped"
+    return "shipped_rights_gap"
+
+
 def _hash_pins(root: Path) -> dict:
     pins = {}
     text = (root / f"{LIB}/common.py").read_text("utf-8")
@@ -405,8 +417,9 @@ def build(root: Path, master: str) -> tuple[dict, dict]:
                     "sha256": s["sha256"],
                     "licence": s["licence"],
                     "owner_clearance": s["owner_clearance"],
+                    "redistribution_status": s["redistribution_status"],
                     "consumer_status": "approved_apply",
-                    "admission": "common_shipped",
+                    "admission": _regional_admission(s),
                     "anchor": f"{LIB}/defaults_pack/loader.py::class PackValue",
                 }
             )
@@ -416,6 +429,15 @@ def build(root: Path, master: str) -> tuple[dict, dict]:
     ]
 
     orphan = sorted(set(clear) - used_clear)
+    gaps = [
+        x["source_id"]
+        for x in sorted(sources, key=lambda s: s["source_id"])
+        if x["admission"] == "shipped_rights_gap"
+    ] + [
+        f"{r['source_id']}@{r['pack_version']}"
+        for r in regional
+        if r["admission"] == "shipped_rights_gap"
+    ]
     register = {
         "audited_master": master,
         "ladder": list(LADDER),
@@ -431,18 +453,11 @@ def build(root: Path, master: str) -> tuple[dict, dict]:
         "reconciliation_items": [
             {
                 "id": f"LG01-R{n}",
-                "source_id": x["source_id"],
+                "source_id": g,
                 "finding": "A native consumer applies this source but no owner clearance is recorded under its id or aliases; "
                 "the register does not call it admitted. Resolution (clear it, or record where its rights are cleared) is the owner's call.",
             }
-            for n, x in enumerate(
-                (
-                    x
-                    for x in sorted(sources, key=lambda s: s["source_id"])
-                    if x["admission"] == "shipped_rights_gap"
-                ),
-                1,
-            )
+            for n, g in enumerate(gaps, 1)
         ],
         "template_and_study_pins": "per-project pins are runtime data written by services/library/bundle_pins.py; not inventoried as shipped files.",
         "inputs": {p: sha256(root / p) for p in [RESEARCH, CLEAR, REF, CAMPUS]},
