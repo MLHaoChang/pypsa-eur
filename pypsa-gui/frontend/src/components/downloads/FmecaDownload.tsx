@@ -35,7 +35,7 @@ export function FmecaDownload({ rowCount, loading }: { rowCount: number, loading
         <span className="text-[9.5px] text-muted" data-testid="fmeca-download-reason">No rows to download yet</span>
       )}
       <Btn type="button" onClick={download} disabled={rowCount === 0 || busy}>
-        <Download size={11} /> Download .xlsx
+        <Download size={11} /> Download FMECA (.xlsx)
       </Btn>
     </div>
   )

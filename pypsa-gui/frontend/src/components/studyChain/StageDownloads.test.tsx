@@ -36,7 +36,7 @@ describe('Stage downloads (Expert study chain)', () => {
     mount({ inputs: 'done', ram: 'done', report: 'done' })
     const inputs = await screen.findByTestId('stage-inputs-downloads')
     expect(within(inputs).getByText('Download request list')).toBeTruthy()
-    expect((await screen.findByTestId('stage-ram-downloads')).textContent).toContain('Download .xlsx')
+    expect((await screen.findByTestId('stage-ram-downloads')).textContent).toContain('Download FMECA (.xlsx)')
     expect(screen.getByTestId('stage-report-downloads').textContent).toContain('Download report (.docx)')
     for (const s of ['load', 'time_base', 'planning', 'dispatch', 'dynamics']) {
       expect(screen.queryByTestId(`stage-${s}-downloads`)).toBeNull()
@@ -54,7 +54,9 @@ describe('Stage downloads (Expert study chain)', () => {
 
   it('says "Out of date" in words beside the button and keeps the download available', async () => {
     mount({ inputs: 'out_of_date', ram: 'out_of_date', report: 'out_of_date' })
-    for (const s of ['inputs', 'ram', 'report']) {
+    // The request list is built from the current assumptions when clicked, so it carries no mark.
+    expect(within(await screen.findByTestId('stage-inputs-downloads')).queryByText('Out of date')).toBeNull()
+    for (const s of ['ram', 'report']) {
       const row = await screen.findByTestId(`stage-${s}-downloads`)
       expect(within(row).getByText('Out of date')).toBeTruthy()
       expect(within(row).getAllByRole('button')[0].hasAttribute('disabled')).toBe(false)
@@ -75,6 +77,6 @@ describe('Stage downloads (Expert study chain)', () => {
     vi.spyOn(resultsApi, 'getFmeca').mockResolvedValue({ rows: [{ spof: true }] } as never)
     render(<QueryClientProvider client={qc}><DataRequestActions testId="r" openCount={2} /><FmecaSection /></QueryClientProvider>)
     expect(screen.getByTestId('r-download').textContent).toBe('Download request list')
-    await waitFor(() => expect(screen.getByText('Download .xlsx')).toBeTruthy())
+    await waitFor(() => expect(screen.getByText('Download FMECA (.xlsx)')).toBeTruthy())
   })
 })
