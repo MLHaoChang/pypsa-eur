@@ -106,9 +106,12 @@ def redact_url(url: str | None, key: bytes) -> str | None:
         base, _, query = url.partition("?")
         base = base.partition("#")[0]
         query = query.partition("#")[0]
-        if "@" in base:  # never store userinfo, even from a refused URL
-            scheme = base.split("//", 1)[0] + "//" if "//" in base else ""
-            base = scheme + "<userinfo>@" + base.rsplit("@", 1)[1]
+        if "@" in base:  # never store userinfo: everything up to the last `@` goes
+            scheme = re.match(r"[A-Za-z][A-Za-z0-9+.-]*://", base)
+            prefix = (
+                scheme.group(0) if scheme and scheme.end() <= base.rindex("@") else ""
+            )
+            base = prefix + "<userinfo>@" + base.rsplit("@", 1)[1]
     else:
         netloc = parts.netloc
         if "@" in netloc:

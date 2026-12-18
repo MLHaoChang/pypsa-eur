@@ -383,6 +383,10 @@ _METADATA = frozenset(
     for a in ("169.254.169.254", "fd00:ec2::254", "100.100.100.200")
 )
 _SHARED = ipaddress.ip_network("100.64.0.0/10")
+# Refused by name, whatever a Python version's `is_global` says (GK B (104) P4).
+_NAMED = tuple(
+    ipaddress.ip_network(n) for n in ("192.88.99.0/24", "fec0::/10", "3fff::/20")
+)
 _V6_WRAPPERS = tuple(
     ipaddress.ip_network(n)
     for n in (
@@ -404,6 +408,8 @@ def address_allowed(text: str) -> bool:
     if addr in _METADATA:
         return False
     if addr.version == 6 and any(addr in net for net in _V6_WRAPPERS):
+        return False
+    if any(addr.version == n.version and addr in n for n in _NAMED):
         return False
     if addr.version == 4 and addr in _SHARED:
         return False

@@ -808,7 +808,7 @@ def test_redact_url_without_a_query_is_unchanged():
     "url,expected",
     [
         ("https://u:p@[::1?x=1#f", "https://<userinfo>@[::1?q="),
-        ("//u:p@h.test/a?x=1#f", "//<userinfo>@h.test/a?q="),
+        ("//u:p@h.test/a?x=1#f", "<userinfo>@h.test/a?q="),
     ],
     ids=["unparsable", "no-scheme"],
 )
@@ -838,3 +838,91 @@ def test_b4_key_precedence_and_minimum_length(tmp_path, monkeypatch):
     assert not (tmp_path / "data" / ledger.AUDIT_KEY_FILE).exists()
     assert ledger.audit_key({ledger.AUDIT_KEY_ENV: "a" * 31}) is None
     assert ledger.audit_key({ledger.AUDIT_KEY_ENV: "a" * 32}) == b"a" * 32
+
+
+# --- GK B (104) NOT OK @a1a06e80: P1-P7 ------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https:u:pw@h//x?s=1",
+        "https:u:pw@h//a@b//c?s=1",
+        "u:pw@h//x",
+        "//u:pw@h@i/x",
+        "https://u:pw@[::1?s=1",
+    ],
+)
+def test_p1_fallback_never_keeps_userinfo(url):
+    out = ledger.redact_url(url, KEY)
+    assert "pw" not in out and "u:" not in out and "s=1" not in out
+
+
+def test_p2_cap_eff_literal_bit_21_is_cap_sys_admin(tmp_path, monkeypatch):
+    monkeypatch.setattr(policy.sys, "platform", "linux")
+    status = tmp_path / "status"
+    status.write_text("CapEff:\t0000000000200000\n")
+    facts = policy.process_facts(str(status))
+    assert facts.cap_eff == 0x200000
+    assert (
+        policy.process_refusal(policy.ProcessFacts("linux", 1000, facts.cap_eff, 1000))
+        == policy.KEY_CAPABILITY
+    )
+
+
+def test_p3_proxy_userinfo_and_query_redacted_in_the_row(org):
+    attempt = ledger.record(
+        org["ctx"],
+        "attempt",
+        KEY,
+        proxy="http://u:p@px:3128/?t=1",
+        egress_mode="proxy",
+        sessions=org["sessions"],
+    )
+    row = ledger.rows_for_attempt(attempt, org["sessions"])[0]
+    assert (
+        row.proxy.startswith("http://<userinfo>@px:3128/?q=") and "u:p" not in row.proxy
+    )
+
+
+@pytest.mark.parametrize(
+    "answer",
+    ["192.88.99.1", "fec0::1", "3fff::1", "::ffff:8.8.8.8"],
+    ids=["P4-6to4-relay", "P4-site-local", "P4-doc-v6", "P5-mapped-public"],
+)
+def test_p4_p5_named_ranges_refused_with_their_key(answer):
+    with pytest.raises(Refused) as info:
+        policy.check_addresses([answer])
+    assert info.value.reason == policy.ADDRESS_REFUSED
+
+
+@pytest.mark.parametrize(
+    "url,reason",
+    [
+        (f"https://{TSO}/filesX/a.pdf", policy.URL_REFUSED),
+        (f"https://{TSO}/files/a%2fb", policy.URL_REFUSED),
+        (f"https://{TSO}/files/%2e/a", policy.URL_REFUSED),
+        (f"https://{TSO}:0443/files/a.pdf", policy.URL_REFUSED),
+        ("https://0x7f000001/files/a.pdf", policy.URL_REFUSED),
+        (f"https://{REG}/tariffsX/x", policy.URL_REFUSED),
+    ],
+    ids=[
+        "P6-prefix-boundary",
+        "P6-%2f",
+        "P6-%2e",
+        "P6-port-0443",
+        "P6-hex-v4",
+        "P6-tariffsX",
+    ],
+)
+def test_p6_boundaries_with_their_key(url, reason):
+    with pytest.raises(Refused) as info:
+        policy.validate_url(url, ALLOW, ALL)
+    assert info.value.reason == reason
+
+
+def test_p7_dev_flag_alone_is_not_local_mode():
+    env = {policy.OPT_IN_ENV: "1", "PYPSAGUI_DEV": "1"}
+    assert (
+        policy.switch_refusal(env, suspended=False, org_enabled=False) == policy.KEY_ORG
+    )
