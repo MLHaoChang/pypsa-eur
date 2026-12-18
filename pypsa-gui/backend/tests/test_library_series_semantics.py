@@ -1396,3 +1396,29 @@ def test_s1_an_export_series_whose_semantics_are_not_derivable_binds_none(
         db, org, "flat_x", 50.0, snapshots=idx, currency=currency, root=tmp_path
     )
     assert ref.semantics is None and SS._rows(db, org, "flat_x") == []
+
+
+def test_d4_a_series_pinned_only_in_the_sidecar_keeps_the_notice(db, org, tmp_path):
+    from services.library import bundle_pins as P
+
+    ref = _bind(db, org, tmp_path, _put(db, org, tmp_path))
+    proj, _config = _project(tmp_path, [ref])
+    P.write_copies(db, org, proj, root=tmp_path)
+    other = _other_org(db, "importer6")
+    notice = _copy_only(P.check_pins(db, other, proj, config={}, root=tmp_path))
+    assert [i["id"] for i in notice] == ["fcr_price"]
+
+
+def test_d4_a_travelled_record_of_another_version_keeps_the_notice(db, org, tmp_path):
+    """The record travelled and verifies as bytes, but it describes v1's numbers
+    while the config prices from v2: v2's currency is not read from it."""
+    from services.library import bundle_pins as P
+
+    v1 = _bind(db, org, tmp_path, _put(db, org, tmp_path))
+    v2 = _put(db, org, tmp_path, series=_prices() + 1.0)
+    crossed = v2.model_copy(update={"semantics": v1.semantics})
+    proj, config = _project(tmp_path, [crossed, v1])
+    P.write_copies(db, org, proj, root=tmp_path)
+    other = _other_org(db, "importer7")
+    issues = P.check_pins(db, other, proj, config=config, root=tmp_path)
+    assert [i["version"] for i in _copy_only(issues)] == [2], issues

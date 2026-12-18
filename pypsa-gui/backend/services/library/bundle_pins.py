@@ -448,7 +448,7 @@ def _currency_travelled(pin: dict, carried: set[tuple | None] | None,
     keeps the notice."""
     from services.library import series_semantics as SS
 
-    if pin["kind"] != SERIES or not carried or None in carried:
+    if not carried or None in carried:
         return False
     key = (pin["id"], pin["version"], pin["hash"])
     for i, v, h in carried:
