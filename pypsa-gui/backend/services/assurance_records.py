@@ -2121,9 +2121,14 @@ scoped_read = _scoped_read
 # AA-10 S7 adds the definition hash on the same terms.
 # AA-13 adds the required warning slots, which only the receipt shows.
 IDENTITY_KEYS = frozenset(
-    {"window", "solve_stamp", "definition_hash", "required_warnings",
-     # DC chain 72b: a disclosure, not identity; hidden on the same terms.
-     "stored_inputs_notes"}
+    {
+        "window",
+        "solve_stamp",
+        "definition_hash",
+        "required_warnings",
+        # DC chain 72b: a disclosure, not identity; hidden on the same terms.
+        "stored_inputs_notes",
+    }
 )
 
 
