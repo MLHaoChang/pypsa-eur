@@ -1352,6 +1352,10 @@ def test_s1_a_tz_aware_regular_export_series_binds_its_tariff_currency(
         ref.version,
         ref.hash,
     )
+    from services.library import series_store as S
+
+    meta = S.series_meta(db, org, ref)
+    assert (meta["unit"], meta["label"]) == ("GBP/MWh", "Flat export price 50 GBP/MWh")
     again = E.put_flat_export_series(
         db, org, "flat_gbp", 50.0, snapshots=idx, currency="GBP", root=tmp_path
     )

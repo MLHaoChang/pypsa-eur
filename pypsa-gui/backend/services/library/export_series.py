@@ -120,8 +120,11 @@ def put_flat_export_series(db: DBSession, org_id: UUID, name: str, eur_per_mwh: 
         raise ValueError(f"eur_per_mwh must be finite, got {eur_per_mwh!r}")
     idx = _axis(snapshots)
     series = pd.Series(np.full(len(idx), price), index=idx, name=name)
-    meta = {"source": source, "vintage_year": vintage_year, "unit": "EUR/MWh",
-            "label": f"Flat export price {price:g} EUR/MWh",
+    # The stored unit names the price's own currency when one is stated (LG-03),
+    # so the Library meta never contradicts the bound manifest; else EUR, as before.
+    money = currency if currency and re.fullmatch(r"[A-Z]{3}", currency) else "EUR"
+    meta = {"source": source, "vintage_year": vintage_year, "unit": f"{money}/MWh",
+            "label": f"Flat export price {price:g} {money}/MWh",
             "description": description, "notes": [FLAT_EXPORT_NOTE]}
     ref = series_store.put_series(db, org_id, name, series, meta, created_by=created_by,
                                   root=root)
