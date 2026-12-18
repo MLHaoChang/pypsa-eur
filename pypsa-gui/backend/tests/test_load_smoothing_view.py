@@ -248,16 +248,7 @@ def test_the_export_header_carries_the_ramp_as_run(stored):
     }
 
 
-@pytest.mark.parametrize(
-    "limit, case, want",
-    [
-        (2.5, "grid", 2.5),
-        (None, "grid", None),
-        (0.0, "grid", None),
-        (float("inf"), "grid", None),
-        (2.5, "islanded", None),
-    ],
-)
+@pytest.mark.parametrize("limit, case, want", [(2.5, "grid", 2.5), (2.5, "islanded", None)])
 def test_the_resolver_reads_the_ramp_rows_limit(monkeypatch, limit, case, want):
     from services.adequacy import grid_readiness as G
 
@@ -265,18 +256,41 @@ def test_the_resolver_reads_the_ramp_rows_limit(monkeypatch, limit, case, want):
     monkeypatch.setattr(G, "_load_profile", lambda *a: ("prof", None))
     monkeypatch.setattr(G, "_Inputs", lambda *a: "inp")
     monkeypatch.setattr(G, "grid_case", lambda inp: case)
-    monkeypatch.setattr(G, "_ramp_row", lambda inp: {"limit": limit})
+    monkeypatch.setattr(G, "_ramp_row", lambda inp: {"limit": limit, "source": "s"})
     assert G.connection_ramp("project") == want
 
 
-def test_an_unreadable_project_has_no_ramp(monkeypatch):
+@pytest.mark.parametrize("limit, words", [
+    (None, "the ramp limit could not be read (the stored study basis is invalid)"),
+    (0.0, "the ramp limit could not be read (a ramp limit of 0 MW/min is not a finite number above 0)"),
+    (float("inf"), "the ramp limit could not be read (a ramp limit of inf MW/min is not a finite number above 0)"),
+    (float("nan"), "the ramp limit could not be read (a ramp limit of nan MW/min is not a finite number above 0)"),
+])
+def test_a_ramp_that_cannot_be_read_is_named_never_none(monkeypatch, limit, words):
+    """DC 40c R3: only an islanded project has no ramp; any other missing or unusable limit is named."""
+    from services.adequacy import grid_readiness as G
+
+    monkeypatch.setattr(G, "_project_inputs", lambda *a: ("d", "n", "p", "c", False))
+    monkeypatch.setattr(G, "_load_profile", lambda *a: ("prof", None))
+    monkeypatch.setattr(G, "_Inputs", lambda *a: "inp")
+    monkeypatch.setattr(G, "grid_case", lambda inp: "grid")
+    monkeypatch.setattr(G, "_ramp_row", lambda inp: {
+        "limit": limit, "source": "the ramp limit could not be read (the stored study basis is invalid)"})
+    with pytest.raises(G.RampUnreadable) as err:
+        G.connection_ramp("project")
+    assert str(err.value) == words
+
+
+def test_an_unreadable_project_names_its_ramp(monkeypatch):
     from services.adequacy import grid_readiness as G
 
     def boom(*a):
         raise ValueError("unreadable")
 
     monkeypatch.setattr(G, "_project_inputs", boom)
-    assert G.connection_ramp("project") is None
+    with pytest.raises(G.RampUnreadable) as err:
+        G.connection_ramp("project")
+    assert str(err.value) == "the ramp limit could not be read (the project's inputs could not be read)"
 
 
 def test_a_project_without_a_stored_spec_or_network_reads_stale(stored, monkeypatch):

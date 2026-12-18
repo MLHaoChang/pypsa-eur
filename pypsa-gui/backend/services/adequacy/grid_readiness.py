@@ -3356,7 +3356,10 @@ def connection_ramp(project) -> float | None:
     row = _ramp_row(inp)
     if row["limit"] is None:
         raise RampUnreadable(row["source"])
-    return float(row["limit"])
+    ramp = float(row["limit"])
+    if not (math.isfinite(ramp) and ramp > 0):
+        raise RampUnreadable(RAMP_UNREADABLE.format(f"a ramp limit of {ramp:g} MW/min is not a finite number above 0"))
+    return ramp
 
 
 def ssti_screens_for(project) -> dict:
