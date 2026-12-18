@@ -107,10 +107,11 @@ def test_oj18_clean_real_highs_solve_reports_coverage(
     assert not [d for e, d in frames if e in {"error", "tool_error", "answer_approved"}]
 
 
-def test_checked_turn_refuses_plausibility_read_as_unsupported(
-    seeded, client, monkeypatch
-):
-    """Unsupported coverage: no new facts are admitted or certified here."""
+def test_checked_turn_keeps_ordinary_results_reads_closed(seeded, client, monkeypatch):
+    """Issue 30 admits result_kind="plausibility" alone (see
+    tests/assurance_acceptance/test_p1_plausibility_checked.py); an ordinary
+    results read is still refused before its handler, and unstructured prose
+    is never published as checked."""
     from tests.assurance_acceptance.support import (
         Harness,
         approval,
@@ -134,7 +135,7 @@ def test_checked_turn_refuses_plausibility_read_as_unsupported(
     try:
         frames = harness.run(
             [
-                tool_turn("get_results", {"result_kind": "plausibility"}),
+                tool_turn("get_results", {"result_kind": "lost_load"}),
                 text_turn("Lost load is 12 MWh."),
                 text_turn("Lost load is 12 MWh."),
             ]

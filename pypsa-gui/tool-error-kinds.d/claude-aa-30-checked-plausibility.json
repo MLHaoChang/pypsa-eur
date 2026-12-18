@@ -1,0 +1,1 @@
+{"kinds": {"plausibility_not_checkable": {"surface": "inline", "why": "A checked turn asked for get_results(result_kind=\"plausibility\") while the results are stale or no solve recorded their inputs. Nothing ran; the message says why and the assistant offers to re-run the optimisation or show the findings as unchecked screening, per call."}}}

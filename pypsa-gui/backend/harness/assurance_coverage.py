@@ -55,6 +55,15 @@ ADAPTERS: dict[str, dict[str, str]] = {
         ),
         "progress": "tool_result", "artifact": "none", "status": "checked",
     },
+    "plausibility_findings": {
+        "effects": "none",
+        "validity": (
+            "get_results result_kind=plausibility only: numbers with units in the native "
+            "screening findings of a fresh, recorded solve; the result is kept and the facts "
+            "re-derived from it on lookup; screening, not certification"
+        ),
+        "progress": "tool_result", "artifact": "none", "status": "checked",
+    },
     "checked_input_effect": {
         "effects": "static input update", "validity": "operation contract and independent read-back",
         "progress": "operation outcome", "artifact": "none", "status": "checked",
@@ -121,6 +130,9 @@ CHECKED_TOOL_ADAPTERS = {
     "update_component": "checked_input_effect",
     "ui_open_panel": "navigation_ack",
     "read_import_preview": "import_preview_rows",  # project-io 05 S3
+    # Assistant-assurance 30: result_kind="plausibility" only; every other
+    # results read is refused by harness.assurance.Turn.tool_guard.
+    "get_results": "plausibility_findings",
 }
 
 EXPLICIT_TOOL_ADAPTERS = {"ask_user": "user_choice"}
