@@ -128,4 +128,28 @@ describe('StudyChainWorkspace', () => {
     expect(screen.queryByTestId('stage-time_base-readiness')).toBeNull()
     expect(screen.queryByTestId('stage-ram-readiness')).toBeNull()
   })
+
+  it('shows every open item Guided shows, once, and caps a long list', async () => {
+    const item = (code: string, severity: string, section: string) => ({
+      code, severity, message: `msg ${code}`, source: 'validation', blocking: false, acknowledged: false, in_scope: true, card: null,
+      target: { section, panel: null, component: null, entity: null, field: null } })
+    const sec = (section: string, items: unknown[]) => ({ section, label: section, state: 'warning', required: true, summary: null, items })
+    const sections = [
+      sec('project', ['p1', 'p2', 'p3', 'p4', 'p5'].map(c => item(c, 'warning', 'project'))),
+      sec('loads', [item('l1', 'error', 'loads')]),
+      sec('commercial', [item('c1', 'warning', 'commercial')]),
+      sec('goal', [item('g1', 'warning', 'goal')]),
+    ]
+    vi.spyOn(flowApi, 'getProjectFlow').mockResolvedValue({ sections } as never)
+    mount(chain({}))
+    await screen.findByTestId('stage-inputs-readiness')
+    const listed = screen.getAllByTestId('section-item').map(li => li.textContent!.match(/msg ([a-z]\d)/)![1])
+    expect(screen.getAllByTestId('section-item')).toHaveLength(3 + 1 + 1)
+    fireEvent.click(screen.getByTestId('stage-inputs-readiness-toggle'))
+    const all = screen.getAllByTestId('section-item').map(li => li.textContent!.match(/msg ([a-z]\d)/)![1])
+    // Guided's total for the same fixture: every open item of a stateful section, none twice.
+    expect([...all].sort()).toEqual(['c1', 'g1', 'l1', 'p1', 'p2', 'p3', 'p4', 'p5'])
+    expect(listed.length).toBeLessThan(all.length)
+    expect(within(screen.getByTestId('study-chain-other-readiness')).getByText(/msg g1/)).toBeTruthy()
+  })
 })

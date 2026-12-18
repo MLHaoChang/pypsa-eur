@@ -98,12 +98,20 @@ export const STAGE_FLOW_SECTIONS: Record<string, FlowSectionId[]> = {
   time_base: ['profiles', 'scenarios'],
 }
 
+const openOf = (sections: ProjectFlow['sections']): FlowItem[] =>
+  sections.flatMap(s => s.items).filter(i => isOpenItem(i) && !isAssumedItem(i) && i.source !== 'study_chain')
+
 /** The open to-do and to-check items of a stage, the ones Guided's section view lists: assumed defaults
  *  are the "Assumed" chip's and the chain's own rows the pill's, so neither repeats. */
 export function stageOpenItems(stage: string, flow: ProjectFlow | null): FlowItem[] {
   const ids = STAGE_FLOW_SECTIONS[stage] ?? []
-  return (flow?.sections ?? []).filter(s => ids.includes(s.section))
-    .flatMap(s => s.items).filter(i => isOpenItem(i) && !isAssumedItem(i) && i.source !== 'study_chain')
+  return openOf((flow?.sections ?? []).filter(s => ids.includes(s.section)))
+}
+
+/** Open items of a stateful section no stage lists, so nothing Guided shows is lost in Expert. */
+export function otherOpenItems(flow: ProjectFlow | null): FlowItem[] {
+  const mapped = new Set(Object.values(STAGE_FLOW_SECTIONS).flat())
+  return openOf((flow?.sections ?? []).filter(s => s.state !== null && !mapped.has(s.section)))
 }
 
 /** The reasons the backend writes for a failed attempt, in words. */

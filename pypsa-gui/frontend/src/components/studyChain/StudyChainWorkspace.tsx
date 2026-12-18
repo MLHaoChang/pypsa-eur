@@ -7,7 +7,9 @@ import { openStudyBasis, STAGE_INPUT_HOME } from '../../layout/flowNavigation'
 import { ISLAND_SOURCE_WORDS } from '../../pages/islandWords'
 import { STAGE_LINE_WORDS } from './stageCardWords'
 import StageOpeners, { StageNoResult } from './StageOpeners'
-import { StagePill, nextStage, showsAssumed, stageNote, stageOpenItems, useStageChain } from './stageChain'
+import { useState } from 'react'
+import type { FlowItem } from '../../api/flow'
+import { StagePill, nextStage, showsAssumed, stageNote, otherOpenItems, stageOpenItems, useStageChain } from './stageChain'
 import { ItemRow } from '../../pages/hubDesign/SectionView'
 import { useProjectFlow } from '../../hooks/useProjectFlow'
 import { countOpen, countWords } from '../../utils/flowItems'
@@ -26,6 +28,29 @@ export function groupStages(rows: StageRow[]): { id: string, title: string, rows
     id: g.id, title: g.title,
     rows: rows.filter(r => g.stages.includes(r.stage) || (i === STAGE_GROUPS.length - 1 && !listed.has(r.stage))),
   })).filter(g => g.rows.length > 0)
+}
+
+const READINESS_CAP = 3
+
+/** A stage's open items as Guided words them (countWords), capped so a long list cannot make a wall. */
+function StageReadiness({ testId, items, title }: { testId: string, items: FlowItem[], title?: string }) {
+  const [all, setAll] = useState(false)
+  if (items.length === 0) return null
+  const shown = all ? items : items.slice(0, READINESS_CAP)
+  return (
+    <div data-testid={testId} className="flex flex-col gap-1 pl-6">
+      <p className="text-[11px] text-muted">{title ? `${title}: ` : ''}{countWords(countOpen(items))}</p>
+      <ul className="flex flex-col gap-1">
+        {shown.map((it, i) => <ItemRow key={`${it.code}-${it.target.entity ?? ''}-${i}`} item={it} expert />)}
+      </ul>
+      {items.length > READINESS_CAP && (
+        <button type="button" data-testid={`${testId}-toggle`} onClick={() => setAll(v => !v)}
+          className="self-start text-[11px] text-link underline underline-offset-2">
+          {all ? 'Show fewer' : `Show all (${items.length - READINESS_CAP} more)`}
+        </button>
+      )}
+    </div>
+  )
 }
 
 export default function StudyChainWorkspace() {
@@ -81,17 +106,7 @@ export default function StudyChainWorkspace() {
                   <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 pl-6">
                     <StageOpeners row={row} next={next} mode={mode} controlInScope={controlInScope} holds={holds} />
                   </div>
-                  {(() => {
-                    const open = stageOpenItems(row.stage, flow)
-                    return open.length > 0 && (
-                      <div data-testid={`stage-${row.stage}-readiness`} className="flex flex-col gap-1 pl-6">
-                        <p className="text-[11px] text-muted">Readiness: {countWords(countOpen(open))}</p>
-                        <ul className="flex flex-col gap-1">
-                          {open.map((it, i) => <ItemRow key={`${it.code}-${it.target.entity ?? ''}-${i}`} item={it} expert />)}
-                        </ul>
-                      </div>
-                    )
-                  })()}
+                  <StageReadiness testId={`stage-${row.stage}-readiness`} items={stageOpenItems(row.stage, flow)} />
                   {row.stage === 'ram' && <div data-testid="stage-battery-slot" className="empty:hidden" />}
                 </li>
               )
@@ -99,6 +114,7 @@ export default function StudyChainWorkspace() {
           </ol>
         </div>
       ))}
+      <StageReadiness testId="study-chain-other-readiness" title="Other inputs" items={otherOpenItems(flow)} />
       {data.stages.some(r => showsAssumed(r, assumed)) && (
         <p className="text-[11px] text-muted" data-testid="study-chain-assumed-key">
           Assumed: a result of this stage rests on an assumed input.

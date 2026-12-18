@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import StudyChainStepper, { assumedCounts, nextStage, becauseWords, failedWords, FAILED_REASON_WORDS, STAGE_VIEW } from './StudyChainStepper'
+import StudyChainStepper, { assumedCounts, outOfDateLines, nextStage, becauseWords, failedWords, FAILED_REASON_WORDS, STAGE_VIEW } from './StudyChainStepper'
 import * as nav from '../../layout/flowNavigation'
 import { studyChainApi, studyStagesApi, type AssumptionRow, type StageRow, type StageStatus, type StudyChainStages } from '../../api/studyChain'
 import { useUIStore } from '../../store/uiStore'
@@ -51,6 +51,18 @@ describe('StudyChainStepper', () => {
     expect(screen.getByTestId('stage-ram').textContent).toContain('Out of date')
     const lines = [...screen.getByTestId('stage-ram-why').querySelectorAll('span')].map(l => l.textContent)
     expect(lines).toEqual(['An assumption it read has changed.', 'Inputs and assumptions ran again.'])
+  })
+
+  it('words every cause as a full sentence without the pill\'s lead', () => {
+    const row = (because: string[]) => ({ stage: 'ram', label: 'R', status: 'out_of_date', stale_because: because, problem: null }) as never
+    const label = (s: string) => s
+    expect(outOfDateLines(row([]), label)).toEqual(['Out of date.'])
+    expect(outOfDateLines(row(['network']), label)).toEqual(['The network changed since it ran.'])
+    expect(outOfDateLines(row(['ledger:x']), label)).toEqual(['An assumption it read has changed.'])
+    expect(outOfDateLines(row(['basis:y']), label)).toEqual(['A study-basis criterion it judged has changed.'])
+    expect(outOfDateLines(row(['other']), label)).toEqual(['An input it read has changed.'])
+    expect(outOfDateLines(row(['upstream:load:changed']), label)).toEqual(['Load ran again.'])
+    expect(outOfDateLines(row(['upstream:load:out_of_date']), label)).toEqual(['Out of date.', 'Waiting on: load.'])
   })
 
   it('splits the cause from the stages it waits on', async () => {
