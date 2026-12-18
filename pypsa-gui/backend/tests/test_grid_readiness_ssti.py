@@ -495,13 +495,12 @@ def test_a_run_with_only_band_clear_rows_says_no_resonance_lies_in_the_band(tmp_
         [{**_band_clear_row(), "kind": "SSCI", "verdict": "not evaluated"}],
     ],
 )
-def test_a_clear_run_with_no_series_rows_still_reads_unknown(tmp_path, rows):
+def test_a_clear_run_with_no_series_rows_still_reads_unknown(tmp_path, rows, caplog):
     _write(tmp_path, subsync=_sub_meta("clear"), resonance=rows)
     row = _card(tmp_path)[0]["subsync_series_resonance"]
     assert row["verdict"] == "unknown"
-    assert (
-        row["note"]
-        == f"The run wrote no torsional margin for a series resonance. {SCREENING}"
+    _assert_unchecked(
+        row, SERIES, "the run wrote no torsional margin for a series resonance", caplog
     )
 
 
@@ -539,14 +538,13 @@ def test_a_clear_run_that_is_not_only_named_band_rows_reads_unknown(tmp_path, ro
     assert row["verdict"] == "unknown" and "scan band" not in row["note"]
 
 
-def test_band_clear_rows_under_a_flag_verdict_read_unknown(tmp_path):
+def test_band_clear_rows_under_a_flag_verdict_read_unknown(tmp_path, caplog):
     """A flag with no judged margin is not a pass, whatever the band rows say."""
     _write(tmp_path, subsync=_sub_meta("flag"), resonance=[_band_clear_row()])
     row = _card(tmp_path)[0]["subsync_series_resonance"]
     assert row["verdict"] == "unknown"
-    assert (
-        row["note"]
-        == f"The run wrote no torsional margin for a series resonance. {SCREENING}"
+    _assert_unchecked(
+        row, SERIES, "the run wrote no torsional margin for a series resonance", caplog
     )
 
 
@@ -557,14 +555,13 @@ def test_a_judged_row_without_a_margin_still_reads_unknown(tmp_path):
     assert _card(tmp_path)[0]["subsync_series_resonance"]["verdict"] == "unknown"
 
 
-def test_a_resonance_table_without_verdicts_has_no_judged_margin(tmp_path):
+def test_a_resonance_table_without_verdicts_has_no_judged_margin(tmp_path, caplog):
     rows = [{k: v for k, v in r.items() if k != "verdict"} for r in _resonance((0.4,))]
     _write(tmp_path, subsync=_sub_meta("flag"), resonance=rows)
     row = _card(tmp_path)[0]["subsync_series_resonance"]
     assert row["verdict"] == "unknown"
-    assert (
-        row["note"]
-        == f"The run wrote no torsional margin for a series resonance. {SCREENING}"
+    _assert_unchecked(
+        row, SERIES, "the run wrote no torsional margin for a series resonance", caplog
     )
 
 
@@ -616,16 +613,15 @@ def test_a_blank_assumed_modes_cell_adds_no_sentence(tmp_path):
     )
 
 
-def test_a_resonance_table_without_margins_has_no_judged_margin(tmp_path):
+def test_a_resonance_table_without_margins_has_no_judged_margin(tmp_path, caplog):
     rows = [
         {k: v for k, v in r.items() if k != "margin_hz"} for r in _resonance((0.4,))
     ]
     _write(tmp_path, subsync=_sub_meta("flag"), resonance=rows)
     row = _card(tmp_path)[0]["subsync_series_resonance"]
     assert row["verdict"] == "unknown"
-    assert (
-        row["note"]
-        == f"The run wrote no torsional margin for a series resonance. {SCREENING}"
+    _assert_unchecked(
+        row, SERIES, "the run wrote no torsional margin for a series resonance", caplog
     )
 
 
@@ -828,13 +824,12 @@ def test_a_real_run_says_why_its_scan_was_not_evaluated(tmp_path):
     )
 
 
-def test_a_series_resonance_without_a_margin_reads_unknown(tmp_path):
+def test_a_series_resonance_without_a_margin_reads_unknown(tmp_path, caplog):
     _write(tmp_path, subsync=_sub_meta("flag"), resonance=_resonance(()))
     row = _card(tmp_path)[0]["subsync_series_resonance"]
     assert row["verdict"] == "unknown"
-    assert (
-        row["note"]
-        == f"The run wrote no torsional margin for a series resonance. {SCREENING}"
+    _assert_unchecked(
+        row, SERIES, "the run wrote no torsional margin for a series resonance", caplog
     )
 
 
@@ -1222,7 +1217,7 @@ def test_a_clearance_that_is_not_a_number_reads_unknown(tmp_path, caplog):
 
 
 @pytest.mark.parametrize("damage", ["missing", "no_column"])
-def test_a_missing_or_malformed_table_reads_unknown(tmp_path, damage):
+def test_a_missing_or_malformed_table_reads_unknown(tmp_path, damage, caplog):
     from gridspine.drivers.campus_study import SSTI_UIF_CSV, SUBSYNC_RESONANCE_CSV
 
     _write(tmp_path, subsync=_sub_meta("flag"))
@@ -1237,8 +1232,11 @@ def test_a_missing_or_malformed_table_reads_unknown(tmp_path, damage):
         rows["ssti_uif"]["note"]
         == f"The run wrote no UIF rows at a converter bus. {SCREENING}"
     )
-    assert rows["subsync_series_resonance"]["note"] == (
-        f"The run wrote no torsional margin for a series resonance. {SCREENING}"
+    _assert_unchecked(
+        rows["subsync_series_resonance"],
+        SERIES,
+        "the run wrote no torsional margin for a series resonance",
+        caplog,
     )
 
 
@@ -1468,10 +1466,7 @@ def test_a_damaged_worst_uif_row_reads_unknown(tmp_path, rows, worst, why, caplo
     _write(tmp_path, uif=_uif_meta("flag", worst=worst), uif_rows=rows)
     row = _card(tmp_path)[0]["ssti_uif"]
     assert row["verdict"] == "unknown" and row["project_value"] is None
-    if "has no" in why:  # a row missing a label keeps its own note
-        assert row["note"] == f"The run's UIF table{why}. {SCREENING}"
-    else:
-        _assert_unchecked(row, UIF, f"the run's UIF table{why}", caplog)
+    _assert_unchecked(row, UIF, f"the run's UIF table{why}", caplog)
 
 
 @pytest.mark.parametrize("column", ["uif", "bus", "case", "machine"])
@@ -1585,19 +1580,16 @@ def test_a_damaged_least_margin_row_reads_unknown(tmp_path, rows, why, caplog):
     _write(tmp_path, subsync=_sub_meta("flag"), resonance=rows)
     row = _card(tmp_path)[0]["subsync_series_resonance"]
     assert row["verdict"] == "unknown" and row["project_value"] is None
-    if "has no" in why:  # a row missing a label keeps its own note
-        assert row["note"] == f"The run's resonance table{why}. {SCREENING}"
-    else:
-        _assert_unchecked(row, SERIES, f"the run's resonance table{why}", caplog)
+    _assert_unchecked(row, SERIES, f"the run's resonance table{why}", caplog)
 
 
-def test_a_resonance_table_with_no_margin_column_reads_unknown(tmp_path):
+def test_a_resonance_table_with_no_margin_column_reads_unknown(tmp_path, caplog):
     rows = [{k: v for k, v in r.items() if k != "margin_hz"} for r in _resonance()]
     _write(tmp_path, subsync=_sub_meta("flag"), resonance=rows)
     row = _card(tmp_path)[0]["subsync_series_resonance"]
     assert row["verdict"] == "unknown" and row["project_value"] is None
-    assert row["note"] == (
-        f"The run wrote no torsional margin for a series resonance. {SCREENING}"
+    _assert_unchecked(
+        row, SERIES, "the run wrote no torsional margin for a series resonance", caplog
     )
 
 

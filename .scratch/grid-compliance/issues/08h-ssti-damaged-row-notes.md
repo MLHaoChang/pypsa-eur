@@ -3,7 +3,7 @@
 
 # GC-08h SSTI notes: a damaged row reads the one plain line
 
-Status: ready-for-agent
+Status: done
 Model: claude-sonnet-5-5
 Review: GK A
 Blocked by: GC-08g
