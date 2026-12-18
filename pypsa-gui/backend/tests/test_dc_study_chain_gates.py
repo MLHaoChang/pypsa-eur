@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import json
 import threading
-import time
 from types import SimpleNamespace
 
 import pytest
@@ -226,8 +225,14 @@ def test_each_gate_reads_the_records_afresh(proj):
     assert _gate(proj, "inputs")["dc.chain.inputs.record"]["verdict"] == "pass"
 
 
-def test_a_held_store_lock_does_not_block_the_gate(proj):
-    """The gate only reads: a writer holding the store's lock never stalls it."""
+def test_a_held_store_lock_does_not_block_the_gate(proj, monkeypatch):
+    """The gate only reads: a writer holding the store's lock never stalls it.
+
+    No wall-clock bound (a loaded runner made `< 1.0 s` flaky): once the writer
+    holds the lock, any further lock acquire fails at once, so a gate that
+    waited on the lock would raise here instead of timing out slowly."""
+    from harness import durable
+
     _record(proj, "inputs", ledger_keys=[IT])
     held, release = threading.Event(), threading.Event()
 
@@ -242,9 +247,15 @@ def test_a_held_store_lock_does_not_block_the_gate(proj):
     t.start()
     try:
         assert held.wait(5)
-        start = time.monotonic()
+        acquires = []
+
+        def spy(*args, **kwargs):
+            acquires.append(args)
+            raise AssertionError("the gate tried to take the store lock")
+
+        monkeypatch.setattr(durable, "file_lock", spy)
         verdict = _gate(proj, "inputs")["dc.chain.inputs.record"]["verdict"]
-        assert time.monotonic() - start < 1.0
+        assert acquires == []
         assert verdict == "pass"
     finally:
         release.set()
