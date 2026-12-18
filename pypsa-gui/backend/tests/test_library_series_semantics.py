@@ -230,8 +230,9 @@ def test_the_money_unit_grammar_is_pinned():
             "EUR",
             "eur/MWh",
             "USD/",
+            None,
         )
-    ] == ["EUR", "GBP", None, None, None, None, None, None]
+    ] == ["EUR", "GBP", None, None, None, None, None, None, None]
 
 
 @pytest.mark.parametrize(
@@ -602,9 +603,29 @@ def test_lg_03_04_tampered_file_bytes_are_refused(db, org, tmp_path):
     ref = _bind(db, org, tmp_path, _put(db, org, tmp_path))
     path = _file(db, org, tmp_path, "fcr_price", 1)
     path.write_bytes(path.read_bytes().replace(b'"EUR"', b'"USD"'))
-    _refused(db, org, ref, tmp_path, "semantics_unreadable")
+    exc = _refused(db, org, ref, tmp_path, "semantics_unreadable")
+    assert "missing or was modified" in exc.message
     path.unlink()
-    _refused(db, org, ref, tmp_path, "semantics_unreadable")
+    exc = _refused(db, org, ref, tmp_path, "semantics_unreadable")
+    assert "missing or was modified" in exc.message
+
+
+def test_lg_03_04_stored_bytes_that_hash_right_but_are_no_manifest_are_refused(
+    db, org, tmp_path
+):
+    """Row, file and ref agree on a hash, but the bytes are not a manifest."""
+    ref = _bind(db, org, tmp_path, _put(db, org, tmp_path))
+    path = _file(db, org, tmp_path, "fcr_price", 1)
+    junk = b'{"not": "a manifest"}'
+    path.write_bytes(junk)
+    digest = hashlib.sha256(junk).hexdigest()
+    _row(db, org, "fcr_price", 1).hash = digest
+    db.commit()
+    forged = ref.model_copy(
+        update={"semantics": ref.semantics.model_copy(update={"hash": digest})}
+    )
+    exc = _refused(db, org, forged, tmp_path, "semantics_unreadable")
+    assert "cannot be read" in exc.message
 
 
 def test_lg_03_04_an_edited_row_hash_is_refused(db, org, tmp_path):
@@ -1130,3 +1151,49 @@ def test_a_travelled_manifest_under_another_series_id_is_a_mismatch(db, org, tmp
     assert [
         (i["reason"], i["kind"]) for i in issues if i.get("code") not in P.NOTICE_CODES
     ] == [("semantics_mismatch", SS.KIND)]
+
+
+def test_a_sidecar_only_pin_pair_verifies_without_a_config(db, org, tmp_path):
+    """A semantics pin with no config ref to carry it is judged against the
+    sidecar's series pins: its own series pin there passes."""
+    from services.library import bundle_pins as P
+    from services.library import series_semantics as SS
+
+    ref = _bind(db, org, tmp_path, _put(db, org, tmp_path))
+    proj = tmp_path / "sidecar_only"
+    proj.mkdir()
+    (proj / P.SIDECAR_NAME).write_text(
+        json.dumps(
+            {
+                "schema": 2,
+                "refs": [
+                    {
+                        "kind": "series",
+                        "id": "fcr_price",
+                        "version": 1,
+                        "hash": ref.hash,
+                    },
+                    {
+                        "kind": SS.KIND,
+                        "id": "fcr_price",
+                        "version": 1,
+                        "hash": ref.semantics.hash,
+                    },
+                ],
+            }
+        )
+    )
+    assert P.check_pins(db, org, proj, config={}, root=tmp_path) == []
+
+
+def test_bind_stores_under_the_default_root_and_empty_descriptive_state(
+    db, org, tmp_path, monkeypatch
+):
+    from services.library import series_semantics as SS
+
+    ref = _put(db, org, tmp_path)
+    monkeypatch.setattr(SS, "_default_root", lambda: tmp_path)
+    bound = SS.bind(db, org, ref, _fields())  # no root: the default one
+    assert _file(db, org, tmp_path, "fcr_price", 1).is_file()
+    assert _row(db, org, "fcr_price", 1).meta_json == '{"descriptive": {}}'
+    assert SS.resolve(db, org, bound, root=tmp_path).currency == "EUR"

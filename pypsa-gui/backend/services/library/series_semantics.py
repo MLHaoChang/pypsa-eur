@@ -179,7 +179,7 @@ class SemanticManifest(BaseModel):
         bad = sorted(set(v) - set(_SEMANTIC_FIELDS))
         if bad:
             raise ValueError(f"field_sources names no manifest field: {', '.join(bad)}")
-        if any(not isinstance(s, str) or not s.strip() for s in v.values()):
+        if any(not s.strip() for s in v.values()):  # pydantic made each a str
             raise ValueError("each field source must be a non-empty locator")
         return v
 
