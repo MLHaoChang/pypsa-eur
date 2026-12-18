@@ -468,7 +468,9 @@ def fetch_day_ahead(
     zone: str, year: int, *, token: str, transport: httpx.BaseTransport | None = None
 ) -> tuple[pd.Series, list[str]]:
     """One request to ENTSO-E for `zone`'s day-ahead prices in `year` (UTC)."""
-    return parse_a44(_download(zone, year, token=token, transport=transport), zone, year)
+    return parse_a44(
+        _download(zone, year, token=token, transport=transport), zone, year
+    )
 
 
 # ── cache ──────────────────────────────────────────────────────────────────
@@ -710,8 +712,9 @@ def parse_a44_native(
         raise MarketPriceError(
             "no_data", f"ENTSO-E has no day-ahead prices for {zone} in {year}."
         )
-    lo, hi = pd.Timestamp(f"{year}-01-01", tz="UTC"), pd.Timestamp(
-        f"{year + 1}-01-01", tz="UTC"
+    lo, hi = (
+        pd.Timestamp(f"{year}-01-01", tz="UTC"),
+        pd.Timestamp(f"{year + 1}-01-01", tz="UTC"),
     )
     s = pd.Series(points).sort_index()
     s = s[(s.index >= lo) & (s.index < hi)].rename(None)
@@ -723,6 +726,7 @@ def parse_a44_native(
                 f"ENTSO-E is missing {want - len(s)} intervals of {zone} prices "
                 f"in {year}.",
             )
+
     def fact(tag: str) -> str | None:
         return _text(root, tag)
 
@@ -758,7 +762,10 @@ def _read_native_cache(zone: str, year: int) -> tuple[NativeDay, str] | None:
             return None
         fetched = str(d["fetched"])
         datetime.strptime(fetched, "%Y-%m-%d")
-        rev = {k: d["revision"].get(k) for k in ("mrid", "revision_number", "created", "sha256")}
+        rev = {
+            k: d["revision"].get(k)
+            for k in ("mrid", "revision_number", "created", "sha256")
+        }
         return NativeDay(pd.Series(values, index=idx), res, [], rev), fetched
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return None
@@ -781,7 +788,9 @@ def day_ahead_native(
         raise MarketPriceError(
             "no_token", "Day-ahead prices need an ENTSO-E access token."
         )
-    day = parse_a44_native(_download(zone, year, token=tok, transport=transport), zone, year)
+    day = parse_a44_native(
+        _download(zone, year, token=tok, transport=transport), zone, year
+    )
     fetched = (now or datetime.now(UTC)).date().isoformat()
     path = _native_cache_file(zone, year)
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -847,8 +856,17 @@ def native_semantics(zone: str, year: int, day: NativeDay, fetched: str) -> dict
     }
 
 
-def store_native(db, org_id, zone: str, year: int, day: NativeDay, fetched: str, *,
-                 created_by=None, root: Path | None = None):
+def store_native(
+    db,
+    org_id,
+    zone: str,
+    year: int,
+    day: NativeDay,
+    fetched: str,
+    *,
+    created_by=None,
+    root: Path | None = None,
+):
     """Store a `NativeDay` in the org's Library and bind its semantic manifest;
     returns the `PriceSeriesRef` carrying `semantics`."""
     from services.library import series_semantics, series_store

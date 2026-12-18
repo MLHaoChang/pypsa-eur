@@ -114,7 +114,9 @@ def test_lg_11_01_interval_start_labels_and_quarter_hour_duration():
     }
     assert {t.strftime("%Y-%m-%dT%H:%M:%S"): v for t, v in got.series.items()} == expect
     assert str(got.series.index.tz) == "UTC"
-    assert got.series.index.freq is None or got.series.index.freq == pd.Timedelta("15min")
+    assert got.series.index.freq is None or got.series.index.freq == pd.Timedelta(
+        "15min"
+    )
 
 
 # ── LG-11-02: DST days and negative prices ─────────────────────────────────
@@ -189,18 +191,31 @@ def test_wrong_zone_wrong_product_and_wrong_currency_refuse():
     base = period(s, s + timedelta(hours=1), "PT15M", [(1, 1), (2, 2), (3, 3), (4, 4)])
     assert refused(doc(base.replace(DE_LU, "10YFR-RTE------C")))  # other zone
     assert refused(  # a different market agreement than day-ahead (A01)
-        doc(base.replace("<contract_MarketAgreement.type>A01", "<contract_MarketAgreement.type>A07"))
+        doc(
+            base.replace(
+                "<contract_MarketAgreement.type>A01",
+                "<contract_MarketAgreement.type>A07",
+            )
+        )
     )
-    assert refused(doc(base.replace("<currency_Unit.name>EUR", "<currency_Unit.name>GBP")))
+    assert refused(
+        doc(base.replace("<currency_Unit.name>EUR", "<currency_Unit.name>GBP"))
+    )
     # a missing marker is not assumed to be day-ahead either
     assert refused(
-        doc(base.replace("<contract_MarketAgreement.type>A01</contract_MarketAgreement.type>", ""))
+        doc(
+            base.replace(
+                "<contract_MarketAgreement.type>A01</contract_MarketAgreement.type>", ""
+            )
+        )
     )
 
 
 def test_a_full_year_must_be_complete_when_required():
     s = utc(2024, 1, 1)
-    short = doc(period(s, s + timedelta(hours=1), "PT15M", [(1, 1), (2, 2), (3, 3), (4, 4)]))
+    short = doc(
+        period(s, s + timedelta(hours=1), "PT15M", [(1, 1), (2, 2), (3, 3), (4, 4)])
+    )
     with pytest.raises(M.MarketPriceError) as e:
         M.parse_a44_native(short, "DE-LU", 2024)
     assert e.value.kind == "incomplete"
@@ -212,7 +227,12 @@ def full_year_doc(price, rev="1", mrid="DOC-1"):
     while day < utc(2025, 1, 1):
         n = 96
         out.append(
-            period(day, day + timedelta(days=1), "PT15M", [(p, price(day, p)) for p in range(1, n + 1)])
+            period(
+                day,
+                day + timedelta(days=1),
+                "PT15M",
+                [(p, price(day, p)) for p in range(1, n + 1)],
+            )
         )
         day += timedelta(days=1)
     return doc(*out, rev=rev, mrid=mrid)
@@ -250,7 +270,14 @@ class Replay:
 def land(db, org, tmp_path, body, **kw):
     app_secrets.set_secret(M.TOKEN_NAME, TOKEN)
     return M.land_native(
-        db, org, "DE-LU", 2024, transport=Replay(body).transport, now=NOW, root=tmp_path, **kw
+        db,
+        org,
+        "DE-LU",
+        2024,
+        transport=Replay(body).transport,
+        now=NOW,
+        root=tmp_path,
+        **kw,
     )
 
 
@@ -262,7 +289,12 @@ def test_lg_11_03_landed_series_is_bound_as_day_ahead_for_its_zone_only(
     org = seeded_identity["org_id"]
     ref, fetched = land(db, org, tmp_path, full_year_doc(sine))
     m = SS.resolve(db, org, ref, root=tmp_path)
-    assert (m.product, m.node, m.unit, m.currency) == ("day_ahead", "DE-LU", "EUR/MWh", "EUR")
+    assert (m.product, m.node, m.unit, m.currency) == (
+        "day_ahead",
+        "DE-LU",
+        "EUR/MWh",
+        "EUR",
+    )
     assert (m.interval_label, m.resolution, m.timezone, m.basis) == (
         "period_start",
         "PT15M",
@@ -300,7 +332,9 @@ def test_lg_11_04_quarter_hour_cost_matches_decimal_oracle_on_native_and_hourly_
     assert got == expected
 
     h = pd.date_range("2024-03-05", periods=24, freq="h")
-    hourly = LB.align_to_snapshots(series, h, timezone="UTC")  # explicit mean over 4 steps
+    hourly = LB.align_to_snapshots(
+        series, h, timezone="UTC"
+    )  # explicit mean over 4 steps
     got_h = sum(Decimal(str(float(v))) * Decimal("1") for v in hourly)  # 1 MWh per hour
     assert abs(got_h - expected) < Decimal("0.0001")
 
@@ -358,7 +392,13 @@ def test_route_native_flag_defaults_off_and_adds_no_key():
     from routers import market_prices as R
 
     assert R.DayAheadIn(zone="DE-LU", year=2024).native is False
-    assert set(R.DayAheadOut.model_fields) == {"ref", "zone", "year", "fetched", "source"}
+    assert set(R.DayAheadOut.model_fields) == {
+        "ref",
+        "zone",
+        "year",
+        "fetched",
+        "source",
+    }
 
 
 # ── H7: guards the mutant run found unpinned ───────────────────────────────
@@ -375,12 +415,16 @@ def test_acknowledgement_and_empty_documents_are_no_data():
 
 def test_only_the_requested_year_is_kept():
     s = utc(2023, 12, 31, 23)  # first hour belongs to 2023
-    got = native(doc(period(s, s + timedelta(hours=2), "PT15M", [(p, p) for p in range(1, 9)])))
+    got = native(
+        doc(period(s, s + timedelta(hours=2), "PT15M", [(p, p) for p in range(1, 9)]))
+    )
     assert got.series.index[0].to_pydatetime() == utc(2024, 1, 1)
     assert list(got.series.values) == [5.0, 6.0, 7.0, 8.0]
 
 
-def test_a_complete_year_is_cached_and_no_token_is_refused(db, seeded_identity, tmp_path):
+def test_a_complete_year_is_cached_and_no_token_is_refused(
+    db, seeded_identity, tmp_path
+):
     org = seeded_identity["org_id"]
     with pytest.raises(M.MarketPriceError) as e:
         M.land_native(db, org, "DE-LU", 2024, now=NOW, root=tmp_path)
@@ -388,7 +432,9 @@ def test_a_complete_year_is_cached_and_no_token_is_refused(db, seeded_identity, 
     rep = Replay(full_year_doc(sine))
     app_secrets.set_secret(M.TOKEN_NAME, TOKEN)
     for _ in range(2):
-        M.land_native(db, org, "DE-LU", 2024, transport=rep.transport, now=NOW, root=tmp_path)
+        M.land_native(
+            db, org, "DE-LU", 2024, transport=rep.transport, now=NOW, root=tmp_path
+        )
     assert rep.calls == 1
 
 
@@ -402,15 +448,39 @@ def _four(s, **over):
 def test_unit_resolution_ragged_period_first_price_and_finite_refuse():
     s = utc(2024, 1, 10, 23)
     base = _four(s)
-    assert refused(doc(base.replace("<price_Measure_Unit.name>MWH", "<price_Measure_Unit.name>KWH")))
+    assert refused(
+        doc(
+            base.replace("<price_Measure_Unit.name>MWH", "<price_Measure_Unit.name>KWH")
+        )
+    )
     assert refused(doc(base.replace("PT15M</resolution>", "PT10M</resolution>")))
     ragged = period(s, s + timedelta(minutes=50), "PT15M", [(1, 1), (2, 2), (3, 3)])
     assert refused(doc(ragged))
     empty = period(s, s, "PT15M", [])
     assert refused(doc(empty))
-    assert refused(doc(period(s, s + timedelta(hours=1), "PT15M", [(2, 2), (3, 3), (4, 4)], curve="A03")))
-    assert refused(doc(period(s, s + timedelta(hours=1), "PT15M", [(1, "nan"), (2, 2), (3, 3), (4, 4)])))
-    assert refused(doc(period(s, s + timedelta(hours=1), "PT15M", [(0, 1), (1, 1), (2, 2), (3, 3)])))
+    assert refused(
+        doc(
+            period(
+                s,
+                s + timedelta(hours=1),
+                "PT15M",
+                [(2, 2), (3, 3), (4, 4)],
+                curve="A03",
+            )
+        )
+    )
+    assert refused(
+        doc(
+            period(
+                s, s + timedelta(hours=1), "PT15M", [(1, "nan"), (2, 2), (3, 3), (4, 4)]
+            )
+        )
+    )
+    assert refused(
+        doc(
+            period(s, s + timedelta(hours=1), "PT15M", [(0, 1), (1, 1), (2, 2), (3, 3)])
+        )
+    )
 
 
 def test_a_missing_curve_type_is_a_complete_curve_not_a_repeating_one():
@@ -425,7 +495,9 @@ def test_a_damaged_native_cache_is_refetched(db, seeded_identity, tmp_path):
     app_secrets.set_secret(M.TOKEN_NAME, TOKEN)
     body = full_year_doc(sine)
     rep = Replay(body)
-    M.land_native(db, org, "DE-LU", 2024, transport=rep.transport, now=NOW, root=tmp_path)
+    M.land_native(
+        db, org, "DE-LU", 2024, transport=rep.transport, now=NOW, root=tmp_path
+    )
     path = M._native_cache_file("DE-LU", 2024)
     good = json.loads(path.read_text())
     for bad in (
