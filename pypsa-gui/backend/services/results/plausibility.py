@@ -339,11 +339,118 @@ def _branches(n, source):
                             f"{name} exceeds its LOPF active-power planning limit; a numerical or solver sanity check, not grid-code compliance.",
                         )
                     )
-    if len(n.links):
-        missing.append("Links (incl. DC links) are not covered by the branch screen.")
+    _links(n, findings, missing)
     return findings, missing or (
-        [] if len(n.lines) + len(n.transformers) else ["No passive branches."]
+        [] if len(n.lines) + len(n.transformers) + len(n.links) else ["No branches."]
     )
+
+
+def _pu(frame, static, attr, name, sns, default):
+    series = frame.get(name) if frame is not None else None
+    return pd.Series(static.get(attr, default), index=sns) if series is None else series
+
+
+def _links(n, findings, missing):
+    """Link p0 against p_nom(_opt) * p_max_pu(t) forward and p_min_pu(t) in reverse.
+
+    Only p0 is limited: p1 carries the efficiency losses. The tolerance is
+    max(ABS_POWER_TOL_MW, REL_TOL * the larger directional limit), so LP dust
+    against a zero bound (p_min_pu = 0, an unbuilt link) is not an overload. A
+    committable link's limits scale with its on/off status, so its screen
+    widens each limit to include zero.
+    """
+    # Reindex each time-series table once per period, not once per Link.
+    frames = {
+        period: {
+            attr: frame.reindex(index=sns) if frame is not None else None
+            for attr in ("p0", "p_max_pu", "p_min_pu")
+            for frame in [getattr(n.links_t, attr, None)]
+        }
+        for period, sns in _groups(n)
+    }
+    for name, row in n.links.iterrows():
+        extendable = row.get("p_nom_extendable")
+        rating = row.get("p_nom_opt") if extendable else row.get("p_nom")
+        for period, sns in _groups(n):
+            if period is not None and not row.get("build_year", 0) <= int(
+                period
+            ) < row.get("build_year", 0) + row.get("lifetime", np.inf):
+                missing.append(f"{name}, period {period}: outside build year/lifetime.")
+                continue
+            if period is not None and extendable:
+                missing.append(
+                    f"{name}, period {period}: effective branch capacity is not covered."
+                )
+                continue
+            frame = frames[period]
+            p0 = frame["p0"].get(name)
+            hi = _pu(frame["p_max_pu"], row, "p_max_pu", name, sns, 1.0)
+            lo = _pu(frame["p_min_pu"], row, "p_min_pu", name, sns, 0.0)
+            if (
+                rating is None
+                or not np.isfinite(rating)
+                or rating < 0
+                or not _valid(p0)
+                or not _valid(hi)
+                or not _valid(lo)
+            ):
+                missing.append(
+                    f"{name}, period {period}: missing finite p0, p_min_pu/p_max_pu or nonnegative planning rating."
+                )
+                continue
+            crossed = lo > hi
+            if crossed.any():
+                first = crossed.idxmax()
+                missing.append(
+                    f"{name}, period {period}: p_min_pu > p_max_pu at {first[-1] if isinstance(first, tuple) else first}."
+                )
+                continue
+            upper, lower = hi * rating, lo * rating
+            if row.get("committable"):
+                upper, lower = upper.clip(lower=0), lower.clip(upper=0)
+            span = pd.concat([upper.abs(), lower.abs()], axis=1).max(axis=1)
+            relative = REL_TOL * span
+            tolerance = relative.clip(lower=ABS_POWER_TOL_MW)
+            forward, reverse = p0 - upper, lower - p0
+            excess = pd.concat([forward, reverse], axis=1).max(axis=1)
+            if (excess > tolerance).any():
+                at = (excess / tolerance).idxmax()
+                bound, limit = (
+                    ("p_max_pu", upper)
+                    if forward.at[at] >= reverse.at[at]
+                    else ("p_min_pu", lower)
+                )
+                facts = [
+                    _fact(
+                        "LOPF p0",
+                        p0.at[at],
+                        "MW",
+                        component=str(name),
+                        snapshot=str(at[-1] if isinstance(at, tuple) else at),
+                        period=period,
+                        bus0_carrier=str(n.buses.carrier.get(row.get("bus0"), "")),
+                    ),
+                    _fact("p_nom_opt" if extendable else "p_nom", rating, "MW"),
+                    _fact(f"{bound} * rating", limit.at[at], "MW"),
+                    _fact("p0 beyond the limit", excess.at[at], "MW"),
+                    _fact(
+                        "tolerance (relative)"
+                        if relative.at[at] > ABS_POWER_TOL_MW
+                        else "tolerance (absolute)",
+                        tolerance.at[at],
+                        "MW",
+                    ),
+                ]
+                findings.append(
+                    _finding(
+                        "branch_overload",
+                        "error",
+                        facts,
+                        {"absolute_mw": ABS_POWER_TOL_MW, "relative": REL_TOL},
+                        "Link LOPF p0 against p_max_pu * rating forward and p_min_pu * rating in reverse, beyond max(absolute, relative * larger directional limit), in MW of bus0's carrier. p1 (after efficiency) is not limited.",
+                        f"{name} p0 is outside its LOPF {bound} planning limit; a numerical or solver sanity check, not grid-code compliance.",
+                    )
+                )
 
 
 def _curtailment(n):

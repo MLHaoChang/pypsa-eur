@@ -1,0 +1,1 @@
+* Feat(pypsa-gui): The results plausibility branch-overload screen now covers Links: forward `p0` against `p_nom(_opt) * p_max_pu(t)` and reverse against `p_min_pu(t)`, so a network with Links can read `passed`.
