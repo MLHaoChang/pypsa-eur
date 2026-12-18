@@ -720,6 +720,7 @@ def test_the_chosen_set_and_its_duty_are_pinned_and_background_adds_to_it():
         "clear",
         "pass",
     )
+    assert c["label"] == hf.LABEL and bool(c["assumed"])
     assert c["binding_corner"] == "C +10%, f0 +1%"
     assert c["tdd_pct"] == pytest.approx(4.113760019516569, rel=1e-9)
     plain = (1.0067092427328355, 1.0755747267424962, 1.1441383062201016)

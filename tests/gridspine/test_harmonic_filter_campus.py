@@ -99,3 +99,51 @@ def test_a_fixed_shunt_is_counted_and_none_changes_nothing(tmp_path):
     assert plain.q0_mvar - five.q0_mvar == pytest.approx(5.0, rel=0.1)
     with pytest.raises(ContractError, match="unknown bus 'nowhere'"):
         reactive_need(campus, rows, req, fixed_shunts=(("nowhere", 5.0),))
+
+
+# --- mutant kills (GK A H4) on the driver -----------------------------------
+
+
+def test_no_transformer_in_service_gives_no_impedance():
+    import pandapower as pp
+
+    from gridspine.drivers.campus_study import _trafo_z
+
+    net = pp.create_empty_network()
+    hv, lv = pp.create_bus(net, vn_kv=132.0), pp.create_bus(net, vn_kv=33.0)
+    assert _trafo_z(net, hv, lv) is None
+
+
+def test_a_missing_compensation_bus_is_refused(tmp_path, monkeypatch):
+    import gridspine.static.campus_reactive as cr
+
+    run, _ = _run(tmp_path, _hub(rated=(15.0, 5.0)))
+    monkeypatch.setattr(cr, "compensation_bus", lambda campus: "nowhere")
+    with pytest.raises(ContractError, match="'nowhere' is not in the campus network"):
+        harmonic_filter_campus(str(run))
+
+
+def test_a_code_clearance_adds_no_note_and_no_converged_hour_leaves_no_balance(
+    tmp_path, monkeypatch
+):
+    import dataclasses
+
+    import gridspine.drivers.campus_study as cs
+    import gridspine.static.harmonic_scan as hs
+
+    run, _ = _run(tmp_path, _hub(rated=(15.0, 5.0)))
+    rank_campus(run, k=1)
+    monkeypatch.setattr(
+        hs, "clearance_from_profile", lambda code: (0.5, [{"source": "code"}])
+    )
+    real = cs.reactive_need
+    monkeypatch.setattr(
+        cs,
+        "reactive_need",
+        lambda *a, **k: dataclasses.replace(real(*a, **k), converged=False),
+    )
+    d = harmonic_filter_campus(str(run))
+    c = d.rows.set_index("verdict").loc["chosen"]
+    assert c["balance_note"].startswith("reactive balance not evaluated")
+    assert pd.isna(c["q_cap_with_mvar"])
+    assert not d.envelope["note"].astype(str).str.contains("not the grid code").any()
