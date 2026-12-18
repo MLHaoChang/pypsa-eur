@@ -105,7 +105,7 @@ _CATEGORY_OF_SECTION = {
     "headline_results": "investment", "capacity": "investment", "prices_costs": "investment",
     "model_summary": "operation", "dispatch": "operation", "emissions": "operation",
     "load_flow": "grid_plan",
-    "option_ranking": "investment",
+    "option_ranking": "investment", "participant_view": "investment",
 }
 
 
@@ -115,7 +115,8 @@ def section_category(section_id: str) -> str | None:
     if section_id in _CATEGORY_OF_SECTION:
         return _CATEGORY_OF_SECTION[section_id]
     if section_id in (EXECUTIVE_SUMMARY_ID, PIPELINE_ID, CHARTS_SECTION_ID, "template_ledger", "harness_run",
-                      "study_method", "study_limitations", "study_inputs", "study_load", "study_time_base"):
+                      "study_method", "study_limitations", "study_inputs", "study_load", "study_time_base",
+                      "study_ram_rbd", "study_ram_fmeca", "study_ram_spofs"):
         return None
     return "reliability"
 
@@ -418,7 +419,9 @@ def _chapter_section(evidence: Evidence, section_id: str) -> Section | None:
              C.STUDY_LIMITATIONS: C.study_limitations_disclosures,
              C.STUDY_INPUTS: C.study_inputs_disclosures,
              C.STUDY_LOAD: C.study_load_disclosures,
-             C.STUDY_TIME_BASE: C.study_time_base_disclosures}[section_id](section.payload)
+             C.STUDY_TIME_BASE: C.study_time_base_disclosures,
+             C.STUDY_RAM_RBD: C.study_ram_disclosures, C.STUDY_RAM_FMECA: C.study_ram_disclosures,
+             C.STUDY_RAM_SPOFS: C.study_ram_disclosures}[section_id](section.payload)
     blocks.extend(Callout(kind="disclosure", text=n) for n in notes)
     return Section(section_id=section_id, heading=heading, source="code", status="ok",
                    note=section.note, blocks=blocks)
@@ -466,12 +469,37 @@ def _option_ranking_section(r: Any, extra_tables: dict[str, Table]) -> Section:
     in its caption and a rank / option / NPV / IRR table, code-written."""
     from services.study import option_ranking as OR
 
+    if isinstance(r, OR.ParticipantView):
+        return _participant_section(r, extra_tables)
     extra_tables[OR.SECTION_ID] = Table(
         table_id=OR.SECTION_ID, columns=["Rank", "Option", f"NPV ({r.money})", "IRR"],
         rows=OR.table_rows(r), caption=r.rule, right_columns=[0, 2, 3])
     return Section(section_id=OR.SECTION_ID, heading="Option ranking", source="code",
                    status="ok", blocks=[Paragraph(md=r.rule),
                                         TableRef(table_id=OR.SECTION_ID)])
+
+
+def _participant_section(v: Any, extra_tables: dict[str, Table]) -> Section:
+    """The "Participant view" section (business-case 19b): one declared participant's NPV,
+    or the words for why it has none, and its cash per year, code-written."""
+    from services.study import option_ranking as OR
+
+    head = (f"NPV ({v.money}): {OR.num(v.npv)}" if v.npv is not None
+            else f"No NPV: {v.reason}.")
+    blocks: list[Any] = [Paragraph(md=v.rule), Paragraph(md=head)]
+    rows = OR.participant_table_rows(v)
+    if rows:
+        extra_tables[OR.PARTICIPANT_SECTION_ID] = Table(
+            table_id=OR.PARTICIPANT_SECTION_ID, columns=["Year", f"Cash ({v.money})"],
+            rows=rows, caption=(f"{v.name}: operating cash with the owner, as the participant sees it"
+                     + (". Cash with the case, not the change against the counterfactual"
+                        if v.incremental else "")),
+            right_columns=[1])
+        blocks.append(TableRef(table_id=OR.PARTICIPANT_SECTION_ID))
+    else:
+        blocks.append(Callout(kind="not_established", text=v.cash_note or OR.NO_CASH_REASON))
+    return Section(section_id=OR.PARTICIPANT_SECTION_ID, heading=f"Participant view: {v.name}",
+                   source="code", status="ok", blocks=blocks)
 
 
 _PLAIN_LEADS = ("Investment case", "Islanding and control", "Grid readiness")
@@ -568,7 +596,7 @@ def evidence_only_document(evidence: Evidence, *, title: str, report_id: str,
         section_id=C.TEMPLATE_LEDGER, heading=C.TITLES[C.TEMPLATE_LEDGER], source="code",
         status="not_established", blocks=[Callout(kind="not_established", text=C.NO_TEMPLATE_LEDGER)]))
     # The method and limitations chapters (DC chain 33), only when the study chain was passed.
-    for chapter in (C.STUDY_METHOD, C.STUDY_INPUTS, C.STUDY_TIME_BASE, C.STUDY_LOAD, C.STUDY_LIMITATIONS):
+    for chapter in (C.STUDY_METHOD, C.STUDY_INPUTS, C.STUDY_TIME_BASE, C.STUDY_LOAD, *C.RAM_CHAPTERS, C.STUDY_LIMITATIONS):
         if (sec := _chapter_section(evidence, chapter)) is not None:
             sections.append(sec)
     # The network-study chapters (LC-21) and a run's harness chapter (study

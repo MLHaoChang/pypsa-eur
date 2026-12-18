@@ -203,7 +203,8 @@ def bind_commercial(n, commercial, *, project_dir: pathlib.Path | None,
                     resolve_ref: Callable[[object], pd.Series], lock=None,
                     resolve_item: Callable[[object], dict] | None = None,
                     solver_cfg=None, currency: str | None = None,
-                    series_meta: Callable[[object], dict] | None = None) -> dict | None:
+                    series_meta: Callable[[object], dict] | None = None,
+                    series_semantics: Callable[[object], object] | None = None) -> dict | None:
     """Returns the plain dict stored on `SolverConfig.commercial` (None when
     clearing). `commercial` is a parsed `CommercialConfig` or None. A Library
     tariff ref is resolved first (`resolve_item`), so everything after checks
@@ -212,7 +213,11 @@ def bind_commercial(n, commercial, *, project_dir: pathlib.Path | None,
     use) ranks an FCA's curtailment hours on the LP's scaled load (E2E 1b).
     `series_meta`: a Library series ref's meta; each reserve product's price series
     must be in `currency` (409 `currency_mismatch`, DC grid readiness 06 L2). A
-    stated currency with no `series_meta` to read is refused rather than unchecked."""
+    stated currency with no `series_meta` to read is refused rather than unchecked.
+    `series_semantics`: a series ref's verified semantic manifest (LG-03). A price
+    ref that names semantics is checked by its manifest alone (currency, product
+    `reserve_capacity`, completeness); with no reader it is refused (409
+    `semantics_unverified`). A ref without semantics keeps the unit reading."""
 
     def plan_registry(entry):
         try:
@@ -246,7 +251,7 @@ def bind_commercial(n, commercial, *, project_dir: pathlib.Path | None,
         clash = tariff_currency_mismatch(commercial.import_tariff, currency)
         if clash:
             raise BindingRefusal(409, CURRENCY_MISMATCH, clash)
-    reserve_currency = _reserve_currencies(commercial, currency, series_meta)
+    reserve_currency = _reserve_currencies(commercial, currency, series_meta, series_semantics)
     try:
         lp_bindings.validate_for_network(n, commercial, refuse_settlement_contracts=True)
     except lp_bindings.CommercialBindingError as exc:
@@ -346,13 +351,32 @@ def bind_commercial(n, commercial, *, project_dir: pathlib.Path | None,
 
 
 def _reserve_currencies(commercial, currency: str | None,
-                        series_meta: Callable[[object], dict] | None) -> dict[str, str | None]:
+                        series_meta: Callable[[object], dict] | None,
+                        series_semantics: Callable[[object], object] | None = None,
+                        ) -> dict[str, str | None]:
     """Each reserve product's price currency; refuses one the project's stated
-    `currency` does not match (409 `currency_mismatch`), before any write."""
+    `currency` does not match (409 `currency_mismatch`), before any write. A price
+    ref bound to a semantic manifest (LG-03) is judged by that manifest only."""
+    from services.library import series_semantics as SS
+
     out: dict[str, str | None] = {}
     for p in commercial.reserve_products:
         if p.capacity_price is None:
             continue  # no price, nothing to check (refused at solve)
+        if p.capacity_price.semantics is not None:
+            if series_semantics is None:
+                raise BindingRefusal(409, "semantics_unverified", (
+                    f"Reserve product \u201c{p.id}\u201d: its price series "
+                    f"\u201c{p.capacity_price.id}\u201d names a semantic record that "
+                    "cannot be read here, so its currency cannot be confirmed"))
+            manifest = series_semantics(p.capacity_price)
+            refusal = SS.monetary_refusal(manifest, currency=currency,
+                                          product="reserve_capacity")
+            if refusal:
+                raise BindingRefusal(409, refusal[0],
+                                     f"Reserve product \u201c{p.id}\u201d: {refusal[1]}")
+            out[p.id] = manifest.currency
+            continue
         if series_meta is None:
             if currency:
                 raise BindingRefusal(409, CURRENCY_MISMATCH, (
@@ -444,6 +468,24 @@ def context_series_meta(ctx, user=None) -> Callable[[object], dict]:
     return _in_org(ctx, user, lambda db, org, ref: series_store.series_meta(db, org, ref))
 
 
+def context_series_semantics(ctx, user=None) -> Callable[[object], object]:
+    """A series ref's verified semantic manifest (LG-03) in `ctx`'s org, the
+    project's own copy first; a refusal is a 409 with its own code."""
+    from services.library import series_semantics
+
+    copies = (
+        pathlib.Path(ctx.storage_dir) if getattr(ctx, "storage_dir", None) else None
+    )
+
+    def read(db, org, ref):
+        try:
+            return series_semantics.resolve(db, org, ref, project_dir=copies)
+        except series_semantics.SemanticsRefused as exc:
+            raise BindingRefusal(409, exc.code, exc.message) from exc
+
+    return _in_org(ctx, user, read)
+
+
 def _in_org(ctx, user, read) -> Callable[[object], object]:
     """`read(db, org, ref)` in the project's org (see `context_resolvers`)."""
     from uuid import UUID
@@ -499,7 +541,8 @@ def bind_commercial_on_context(ctx, commercial, *, user=None,
     return bind_commercial(ctx.network, commercial, project_dir=project_dir,
                            resolve_ref=resolve, lock=ctx.mutation_lock,
                            resolve_item=resolve_item, solver_cfg=solver_cfg,
-                           currency=currency, series_meta=context_series_meta(ctx, user))
+                           currency=currency, series_meta=context_series_meta(ctx, user),
+                           series_semantics=context_series_semantics(ctx, user))
 
 
 # ── The commercial root: the site connection (IC U1 follow-up, item b) ─────

@@ -10,6 +10,9 @@ export const ROLES: ParticipantRole[] = [
   'site_owner', 'developer', 'investor', 'lender', 'tax_equity', 'dso', 'tso', 'retailer',
   'tenant', 'landlord', 'hub_member', 'offtaker', 'other',
 ]
+/** A participant role in words (`network_operator` → network operator), one rule for every list of parties. */
+export const roleWords = (role: string): string => role.replace(/_/g, ' ')
+
 export const TEMPLATES = ['single_owner', 'btm_ppa', 'landlord_tenant', 'dso_developer',
                           'energy_hub', 'data_centre', 'c_and_i', 'ipp', 'e_mobility'] as const
 export type TemplateName = typeof TEMPLATES[number]

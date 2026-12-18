@@ -260,3 +260,24 @@ it('words a stale commercial save as short sentences, cause first (SC-UX 06d)', 
     'The commercial settings changed after this page read them: another edit or a market-pack apply saved first. Reload the page, then make your edit again.')
   expect(COMMERCIAL_CHANGED_MESSAGE).toBe('The commercial settings changed after this page read them: another edit or a market-pack apply saved first. Reload the page, then make your edit again.')
 })
+
+describe('commercialApi.saveCommercialIf', () => {
+  const cfg = { commercial: { poc_link: 'p', contracts: [{ id: 'c1' }] }, commercial_revision: 'rev-7' }
+  it('builds from one read and puts under that read\'s revision', async () => {
+    get.mockResolvedValue({ data: cfg }); put.mockResolvedValue({ data: cfg })
+    const seen: unknown[] = []
+    const out = await commercialApi.saveCommercialIf(stored => { seen.push(stored); return { timezone: 'UTC' } })
+    expect(out).toEqual({ stale: false })
+    expect(get).toHaveBeenCalledTimes(1)
+    expect(seen).toEqual([cfg.commercial])
+    expect(put.mock.calls[0][1]).toEqual({ commercial: { poc_link: 'p', contracts: [{ id: 'c1' }], timezone: 'UTC' } })
+    expect(put.mock.calls[0][2]).toEqual({ headers: { 'If-Match': 'rev-7' } })
+  })
+  it('writes nothing when the build says stale, and a refused revision is a StaleEditError', async () => {
+    get.mockResolvedValue({ data: cfg })
+    expect(await commercialApi.saveCommercialIf(() => null)).toEqual({ stale: true })
+    expect(put).not.toHaveBeenCalled()
+    put.mockRejectedValue(axiosError(412, 'changed'))
+    await expect(commercialApi.saveCommercialIf(() => ({ timezone: 'UTC' }))).rejects.toBeInstanceOf(StaleEditError)
+  })
+})

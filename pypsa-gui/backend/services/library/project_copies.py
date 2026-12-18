@@ -37,6 +37,7 @@ _SUFFIX = {
     "tariff": ".json",
     "contract": ".json",
     "connection_agreement": ".json",
+    "series_semantics": ".json",  # LG-03 (`series_semantics.KIND`)
 }
 _HASH = re.compile(r"[0-9a-f]{64}")
 #: A copy larger than this once unpacked is not read (a Library series is a
@@ -108,6 +109,10 @@ def _well_formed(data: bytes, kind: str) -> bool:
     try:
         if kind == SERIES:
             S._validate("copy", S._series_from(data, "copy"))
+        elif kind == "series_semantics":
+            from services.library import series_semantics as SS
+
+            return SS.well_formed(data)
         else:
             I.validate_payload(kind, json.loads(data))
     except (ValueError, KeyError, TypeError):  # UnknownTimeZoneError is a KeyError

@@ -1996,6 +1996,7 @@ def capture_scoped(owner, scope):
     with network_guard():
         facts, slots = calculations.scoped_calculate(raw, scope)
         warnings = calculations.required_warnings(raw, scope)
+        stored = calculations.stored_disclosures(ctx, scope)
         from harness.assurance_scope import every_entity
 
         first = (
@@ -2074,6 +2075,11 @@ def capture_scoped(owner, scope):
             # AA-13 (A2.8): the required warning slots, hidden like the keys
             # above and stored only when present; the receipt carries them.
             **({"required_warnings": warnings} if warnings else {}),
+            # DC chain 72b: what the project stores and the profile does not
+            # model, read from the same ctx as the raw, kept beside it and never
+            # in it (no digest sees it), hidden like the keys above; only the
+            # COPT answer's notes read it. No key when nothing is stored.
+            **({"stored_inputs_notes": stored} if stored else {}),
             "validity": {
                 "coverage": "requested_population",
                 "as_of": time.time(),
@@ -2115,7 +2121,14 @@ scoped_read = _scoped_read
 # AA-10 S7 adds the definition hash on the same terms.
 # AA-13 adds the required warning slots, which only the receipt shows.
 IDENTITY_KEYS = frozenset(
-    {"window", "solve_stamp", "definition_hash", "required_warnings"}
+    {
+        "window",
+        "solve_stamp",
+        "definition_hash",
+        "required_warnings",
+        # DC chain 72b: a disclosure, not identity; hidden on the same terms.
+        "stored_inputs_notes",
+    }
 )
 
 

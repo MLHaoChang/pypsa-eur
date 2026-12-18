@@ -611,11 +611,12 @@ _RESULTS_ENUM = (
     "line_duals", "voltages", "line_reactive", "transformer_reactive",
     "prices", "price_drivers", "curtailment", "lost_load", "loads",
     "asset_economics", "billing", "cfe_score", "value_flows", "renewable_fraction",
-    "operating_reserve",
+    "operating_reserve", "plausibility",
 )
 
 
 _RESULTS_HANDLER_NAMES: dict[str, str] = {
+    "plausibility": "get_plausibility",
     # Names verified against `grep ^def routers/results.py` (Phase 1 recon).
     "cost_breakdown": "get_cost_breakdown",
     "objective_decomposition": "get_objective_decomposition",
@@ -8228,6 +8229,7 @@ def generate_report(
     variant: str | None = None,
     n: int | None = None,
     study_id: str | None = None,
+    participant: str | None = None,
 ) -> dict:
     """
     Start the report job for the active project on the active LLM profile.
@@ -8257,6 +8259,7 @@ def generate_report(
         instruction=instruction, template_file_id=template_file_id or None,
         summaries=list(summaries) if summaries else None,
         variant=variant or None, n=n, study_id=study_id or None,
+        participant=participant or None,
     )
     with _assistant_strict():  # AA-05 S4 (P1): the assistant's report is strict
         result = _route(_h, body, project=project)

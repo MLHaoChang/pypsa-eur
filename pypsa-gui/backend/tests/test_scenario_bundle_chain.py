@@ -923,14 +923,10 @@ def test_dc17_without_an_override_the_target_is_the_basis_lole(made, monkeypatch
     _dc17_three_units(monkeypatch)
     # 8.76 h/yr of expected shortfall is 0.999 availability.
     # The criterion comes from the project's reliability goal; the RAM stage
-    # reads it through the study basis.
-    monkeypatch.setattr(
-        study_chain,
-        "study_basis",
-        lambda d: {
-            "basis": {"criteria": {"availability": {"value": 8.76, "unit": "h/yr"}}}
-        },
-    )
+    # reads it through the study basis (DC 40c: set where it lives).
+    path = made.dirs[0] / "solver_config.json"
+    cfg = json.loads(path.read_text()) if path.exists() else {}
+    path.write_text(json.dumps({**cfg, "target_lole_h": 8.76}))
     BC.run_fork(
         made.dirs[0], made.names[0], "r1", threading.Event(), solve=_solve_stub([])
     )
@@ -1134,33 +1130,3 @@ def test_dc17_an_older_ram_skip_reason_reads_as_one_sentence(tmp_path):
         [],
         "No firm floor is held: the RAM stage was skipped.",
     )
-
-
-def test_dc17_a_basis_target_with_no_unit_is_refused_in_one_sentence(made, monkeypatch):
-    monkeypatch.setattr(
-        study_chain,
-        "study_basis",
-        lambda d: {"basis": {"criteria": {"availability": {"value": 0.999}}}},
-    )
-    with pytest.raises(BC.StepRefused) as err:
-        BC.run_fork(
-            made.dirs[0], made.names[0], "r1", threading.Event(), solve=_solve_stub([])
-        )
-    assert err.value.reason == (
-        "No firm floor is held: the study basis gives no unit for its "
-        "availability target."
-    )
-
-
-def test_dc17_a_basis_target_in_another_unit_is_refused(made, monkeypatch):
-    monkeypatch.setattr(
-        study_chain,
-        "study_basis",
-        lambda d: {
-            "basis": {"criteria": {"availability": {"value": 0.999, "unit": "%"}}}
-        },
-    )
-    with pytest.raises(BC.StepRefused, match="in %, not h/yr"):
-        BC.run_fork(
-            made.dirs[0], made.names[0], "r1", threading.Event(), solve=_solve_stub([])
-        )

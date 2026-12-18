@@ -8,6 +8,7 @@ import { solveProgressLabel } from '../utils/solveProgress'
 import { useUIStore } from '../store/uiStore'
 import { nk } from '../utils/queryKeys'
 import { formatRelativeTime } from '../utils/projectActions'
+import { useBundleRunActive, BUNDLE_RUN_WORD } from '../api/useBundleRunActive'
 import { objectiveBasis, objectiveFigure, objectiveName } from '../pages/results/costBasis'
 
 /** The dot's title when the project is unsaved with no undoable edit (finance-2 walkthrough 04). */
@@ -33,6 +34,8 @@ export default function StatusBar() {
   const autosaveEnabled = useUIStore(s => s.autosaveEnabled)
   const lastSavedByProject = useUIStore(s => s.lastSavedByProject)
 
+  // DC 37c: a bundle stage runs outside the solver, so `status` stays idle; the bar names it.
+  const bundleRunning = useBundleRunActive(currentProject)
   const { data: meta } = useQuery({ queryKey: nk(currentProject, 'meta'), queryFn: networkApi.getMeta })
   // Snapshots are invalidated by every import / load / time-series upload —
   // staleTime: 0 makes the count update immediately when the cache is busted.
@@ -122,7 +125,8 @@ export default function StatusBar() {
     ? fmtElapsed(nowMs - runStartedAt)
     : null
 
-  const color = STATUS_COLORS[status] ?? 'text-muted'
+  const showRunning = status === 'running' || bundleRunning
+  const color = bundleRunning ? STATUS_COLORS.running : STATUS_COLORS[status] ?? 'text-muted'
   // The last solve's objective, read from /simulation/status (set after every
   // solve and after a reload); the store's value covers a reconnect. In the one
   // money notation (utils/money.ts). Only a fresh dispatch has a figure: an
@@ -166,8 +170,9 @@ export default function StatusBar() {
       />
       {/* Solver status */}
       <span className={`flex items-center gap-1 ${color}`}>
-        <span className={`inline-block w-1.5 h-1.5 rounded-full bg-current ${status === 'running' ? 'animate-pulse motion-reduce:animate-none' : ''}`} />
-        {status.charAt(0).toUpperCase() + status.slice(1)}
+        <span className={`inline-block w-1.5 h-1.5 rounded-full bg-current ${showRunning ? 'animate-pulse motion-reduce:animate-none' : ''}`} />
+        {bundleRunning && status !== 'running' ? 'Running' : status.charAt(0).toUpperCase() + status.slice(1)}
+        {bundleRunning && status !== 'running' && <span role="status" data-testid="bundle-run">· {BUNDLE_RUN_WORD}</span>}
         {status === 'running' && <span role="status" data-testid="solve-stage">· {solveProgressLabel(logLines)}</span>}
         {elapsedStr && <span className="tabular-nums" aria-hidden="true" title="Elapsed solve time">· {elapsedStr}</span>}
       </span>

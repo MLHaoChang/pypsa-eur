@@ -60,6 +60,8 @@ FIELDS_AFTER_V1: dict[tuple[str, str], Any] = {
     ("Tariff", "currency"): None,                        # gridspine-library-eu 01
     ("CommercialConfig", "reserve_products"): [],        # DC grid readiness 06
     ("CommercialConfig", "reserve_no_backup_storages"): [],  # SCU06 K8b
+    # Omitted from every dump while None (the `PriceSeriesRef` serializer).
+    ("PriceSeriesRef", "semantics"): None,               # LG-03
 }
 
 

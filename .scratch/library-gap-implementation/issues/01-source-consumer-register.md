@@ -3,7 +3,7 @@
 
 # LG-01: Reconcile the source-to-consumer register and shipped state
 
-Status: ready-for-agent
+Status: done (merged as #2862 at d67c5026)
 Type: research-and-implementation
 Priority: P0
 Group: R0
@@ -81,3 +81,11 @@ Regression anchors (locate renamed/equivalent tests during the current-master au
 Do not build a second catalogue service or ingest new values. Conflicting ownership or current implementation requires a named reconciliation item.
 
 Follow [spec.md](../spec.md) and [HANDOFF.md](../HANDOFF.md). Keep source, numerical values, semantics, applicability and approval evidence distinct. Record unresolved fields and safe fallbacks; software test success does not establish independent domain calibration. All five acceptance IDs remain planned until executed evidence is attached.
+
+## Completion record (2026-12-18)
+
+- Audited master `3072b4f58e59f7367b89e1873585915521d61494`; inventory regenerated there (latest generic `2026-12-13`: 415 rows, 112 technologies, 27 pack versions, 24 reference snapshots, 7 common items). The aba252d2 file is kept as `baseline/native-inventory-aba252d2.json`; the generator reproduced its 308/96/240/68 on `2026-10-25`.
+- Allowlist used: `.scratch/library-gap-implementation/register/{build_register.py,README.md,source-consumer-register.json}`, `baseline/{native-inventory.json,native-inventory-aba252d2.json,README.md}`, this file, `pypsa-gui/backend/tests/test_library_source_register.py`, one release fragment. No file in the open PRs' lists or `docs/agents/outsourced.md` rows was touched.
+- Acceptance LG-01-01…05 executed in `test_library_source_register.py` (5 passed). Tests were written after the generator, not red-first.
+- Findings: 36 research records plus 2 native extras; 31 remain `research_only` with no consumer. One reconciliation item: `TECHNOLOGY-DATA` is applied by the defaults pack but has no clearance under its id or aliases (`LG01-R1`). Six clearance keys map to no research record (`clearances_without_a_research_record`).
+- Not done: no online rights re-check, no new edition probe, no value ingest, no `calibrated` status. Next tickets: LG-03, then LG-05/04/06/07/18/14/19.

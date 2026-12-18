@@ -17,7 +17,7 @@ import { useUIStore } from '../../store/uiStore'
 import { nk } from '../../utils/queryKeys'
 import {
   addExternal, clearHub, draftNeeds, fillDraft, initialConfig, ownerOf, payeeOf, problemSection,
-  removeHubMember, removeKindRule, resolvedPayee, ROLES, setOwner, setPayee, TEMPLATE_GROUPS,
+  removeHubMember, removeKindRule, resolvedPayee, roleWords, ROLES, setOwner, setPayee, TEMPLATE_GROUPS,
   TEMPLATE_WORDS, templateWords, update, externalWords,
   type Section, type TemplateName,
 } from './designerModel'
@@ -65,7 +65,7 @@ function TemplateDialog({ built, onClose, onUse }: {
     <Dialog open onClose={onClose} title={`Template: ${templateWords(built.name)}`}
             panelClassName="bg-bg rounded-card shadow-2xl w-[520px] max-w-[95vw] p-4 space-y-3">
       <div className="text-[11px] space-y-1">
-        <p>Participants: {(cfg.participants ?? []).map(p => `${p.name} (${p.role.replace(/_/g, ' ')})`).join(', ')}</p>
+        <p>Participants: {(cfg.participants ?? []).map(p => `${p.name} (${roleWords(p.role)})`).join(', ')}</p>
         <p>Asset owners: {(cfg.asset_owners ?? []).length} · Externals:{' '}
           {(cfg.externals ?? []).map(externalWords).join(', ')}</p>
         {notes.length > 0 && (
@@ -275,7 +275,7 @@ export default function ParticipantsDesigner() {
                 <td><select aria-label={`Participant ${i + 1} role`} className={input} value={p.role}
                             onChange={e => setCfg(update(cfg, { participants: participants.map((x, j) =>
                               j === i ? { ...x, role: e.target.value as ParticipantRole } : x) }))}>
-                  {ROLES.map(r => <option key={r} value={r}>{r.replace(/_/g, ' ')}</option>)}
+                  {ROLES.map(r => <option key={r} value={r}>{roleWords(r)}</option>)}
                 </select></td>
                 <td><button type="button" aria-label={`Remove participant ${p.id || i + 1}`}
                             disabled={i === siteIndex}

@@ -1,0 +1,1 @@
+* Fix(pypsa-gui): While a "Three futures" run is queued or running, the status bar and header pill say "Running · three futures" instead of "Idle", and Run study is disabled with a visible reason until the run is done, failed or stopped.

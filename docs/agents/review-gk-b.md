@@ -199,3 +199,12 @@ The rulings recorded 2026-11-17 to 2026-11-24 (GK B 59 to GK B2 (5)) are in [`re
 - A polled currency check never blocks on the writer's lock (non-blocking acquire). Unreadable or held reads "could not check", never current, and every field of the run's fingerprint is compared (#2840).
 - State held only in memory says "in this server session", never "none has run" (#2840).
 - A Library save carries the illustrative marker while any field still equals its illustrative default, and never strips it. Over-labelling is acceptable; under-labelling is not (#2844).
+
+## Standing rulings (GK B (102), recorded 2026-12-18)
+
+- A disclosure note added to a calculation's raw source enters `source_sha256` and `run_key`. It goes in a record key beside the raw, never inside it (#2853).
+- A frontend update built from a stored config sends the If-Match revision of the same read whose pin it checked, never a second GET's (#2858).
+- A "user changed this field" compare uses the pinned version's effective values, defaults included, because Library payloads are stored with exclude_defaults (#2858).
+- A generated artefact pinned by a rebuild-equality test has all its inputs in that test's CI paths filter, and the failure message names the regenerate command (#2862).
+- A plan that moves a GK condition to another ticket moves its acceptance test too. A condition on code another issue owns is written into that issue, or carried by the coordinator until it is (#2861).
+- A report source's sweep or record stamp is taken inside the read bracket, and each part of the stamp has its own killing case (#2863).

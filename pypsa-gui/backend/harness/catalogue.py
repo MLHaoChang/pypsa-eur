@@ -142,7 +142,7 @@ RESULTS_ENUM = [
     "line_duals", "voltages", "line_reactive", "transformer_reactive",
     "prices", "price_drivers", "curtailment", "lost_load", "loads",
     "asset_economics", "billing", "cfe_score", "value_flows", "renewable_fraction",
-    "operating_reserve",
+    "operating_reserve", "plausibility",
 ]
 RESULTS_SOURCE_ENUM = ["lopf", "ac_pf"]
 # Task 14 — per-asset results chat tools (get_asset_results /
@@ -467,8 +467,9 @@ TOOLS: list[dict[str, Any]] = [
     ),
     _t(
         "get_results",
-        "Results dispatcher. result_kind selects which /api/results/* "
-        "endpoint to read; ac_pf_status routes to /api/results/ac_pf/status "
+        "Results dispatcher. result_kind selects which /api/results/* endpoint to read; "
+        "plausibility returns native screening findings and explicit coverage, not certification. "
+        "ac_pf_status routes to /api/results/ac_pf/status "
         "via a lookup dict (v4-MAJOR-4). source ('lopf' | 'ac_pf') is "
         "forwarded where the underlying handler accepts it. "
         "Returns (dispatch kinds): {index:[iso], columns:[name], data:[[float]]}; "
@@ -2648,7 +2649,10 @@ TOOLS: list[dict[str, Any]] = [
         "`study_id` (default: the newest study; see list_report_variants); "
         "the report names its rule and its figures equal the compare view; "
         "422 report_variant_invalid / report_variant_too_few_options when it "
-        "cannot be ranked. "
+        "cannot be ranked. 'per_participant' with `participant` (an id from "
+        "list_report_variants) writes one other participant's NPV and yearly "
+        "cash from the stored investment case; the owner is refused (its "
+        "view is the project NPV), as is a case with one owner. "
         "400 no_evidence when "
         "the session has nothing to report on (run a study first). Returns "
         "{status:'running', report_id} — poll get_report_status until "
@@ -2668,9 +2672,10 @@ TOOLS: list[dict[str, Any]] = [
                 "required": ["section_id", "sections"],
                 "additionalProperties": False,
             }},
-            "variant": {"type": "string", "enum": ["top_npv", "greatest_irr"]},
+            "variant": {"type": "string", "enum": ["top_npv", "greatest_irr", "per_participant"]},
             "n": {"type": "integer", "minimum": 1, "maximum": 10},
             "study_id": {"type": "string"},
+            "participant": {"type": "string"},
         },
         [],
     ),

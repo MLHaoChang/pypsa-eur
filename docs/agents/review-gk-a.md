@@ -214,3 +214,12 @@ Rulings recorded by gatekeeper A sessions (A, A2: gridspine, DC, grid-to-process
 1. A caller sweep for a new refusal type checks every handler's branch, not only that it is caught. A handler that reads the type as "not applicable" silently changes behaviour (#2840: linked_outputs read DcBackupError as "not DC").
 2. A freshness bracket around a live read re-resolves the context after the read and compares identity as well as revision: a swap replaces the object (#2847 T1b).
 3. A stage that annotates rows it took from a cached frozen plan copies them first: a later stage dumps the same objects (#2839 M1).
+
+## Standing rulings (GK A (59), recorded 2026-12-18)
+
+1. A screen that sizes an unverified component's rating (C2 of a C-type) labels it as a specification, "sized by the screen (assumed): the vendor must meet", never as verified. It is judged at every corner against that nominal nameplate, with a hand case showing the check bites at nominal (#2850).
+2. A mutant survivor that is "reachable only under a fixture we don't have" is not equivalent. It needs a fixture that kills it (#2850 N3).
+3. A freshness bracket around a route-function read compares by identity every _state input the payload reads (solver_config, sweep records), not only the network revision and sidecar digests (#2863 R1).
+4. A present but unreadable project block (planning) is refused by name. Only absent or None reads as "none" (#2866 Q1, applying GK A (48) G4-2).
+5. A disclosure path that must never fail its caller emits a "could not be checked" line on failure, never [] (#2869 K3).
+6. A plausibility rule with a partial coverage gap stays not_evaluated. The fix is to cover the gap, never a `partial` verdict (#851, GK A (45) 2).

@@ -510,8 +510,9 @@ def test_report_variant_tool_registered_and_generate_takes_variant():
 
     tools = {t["name"]: t for t in catalogue.TOOLS}
     props = tools["generate_report"]["input_schema"]["properties"]
-    assert {"variant", "n", "study_id"} <= set(props)
-    assert props["variant"]["enum"] == ["top_npv", "greatest_irr"]
+    assert {"variant", "n", "study_id", "participant"} <= set(props)
+    assert props["variant"]["enum"] == ["top_npv", "greatest_irr", "per_participant"]
+    assert "participant" in inspect.signature(T.generate_report).parameters
     assert (props["n"]["minimum"], props["n"]["maximum"]) == (1, 10)
     assert "list_report_variants" in tools
     assert T.DISPATCHERS["list_report_variants"] is RV.list_report_variants
@@ -574,3 +575,19 @@ def test_empty_variant_and_study_id_mean_the_standard_report(project, monkeypatc
     _install_provider(monkeypatch, FakeProvider([]))
     assert T.generate_report(variant="", study_id="")["report_id"] == "0123456789abcdef"
     assert seen.get("option_ranking") is None
+
+
+def test_generate_report_forwards_the_participant(project, monkeypatch):
+    """19b: the chat tool's `participant` reaches the route body."""
+    import routers.report_jobs as rj
+    from services import chat_tools as T
+
+    seen: dict = {}
+
+    def fake_route(handler, body=None, **_kw):
+        seen["body"] = body
+        return {"status": "running", "report_id": "r1"}
+    monkeypatch.setattr(T, "_route", fake_route)
+    T.generate_report(variant="per_participant", participant="dso")
+    assert isinstance(seen["body"], rj.GenerateReportBody)
+    assert (seen["body"].variant, seen["body"].participant) == ("per_participant", "dso")

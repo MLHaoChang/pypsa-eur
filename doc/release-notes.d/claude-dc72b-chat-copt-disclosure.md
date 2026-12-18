@@ -1,0 +1,1 @@
+* Feat(pypsa-gui): A checked chat COPT screening answer now names the common-cause groups and maintenance windows the project stores, as the COPT tab does ("not modelled here"). The note is kept beside the checked evidence, never in it, so saving windows does not change the answer's source digest or run identity.
