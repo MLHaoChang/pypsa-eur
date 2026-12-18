@@ -796,7 +796,9 @@ def _create_pack_study(body: StudyCreate, project: AuthorizedProject,
             bound = packs.bind_option(
                 network, packs.option_commercial(body.intake, ledger, library,
                                                  network.snapshots, export_series=ref),
-                resolve_ref=study_compile.library_series_resolver(db, row.org_id))
+                resolve_ref=study_compile.library_series_resolver(db, row.org_id),
+                series_semantics=study_compile.library_semantics_reader(
+                    db, row.org_id, project_dir=project_registry.project_dir(row)))
             cfg = packs.option_solver_config(ledger, bound)
         except (study_compile.CompileError, packs.PackError) as exc:
             raise HTTPException(422, detail={"error_kind": exc.code,

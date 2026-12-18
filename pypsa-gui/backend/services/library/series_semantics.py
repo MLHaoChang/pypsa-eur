@@ -93,6 +93,7 @@ CODES = (
     "semantics_incomplete",
     "currency_mismatch",
     "product_mismatch",
+    "copy_modified",
 )
 
 
@@ -447,6 +448,36 @@ def _with(ref: PriceSeriesRef, row: LibraryItem) -> PriceSeriesRef:
     )
 
 
+def bound(
+    db: DBSession, org_id: UUID, ref: PriceSeriesRef, *, root: Path | None = None
+) -> tuple[PriceSeriesRef, SemanticManifest | None]:
+    """For Library display only (GK B T3): `ref` carrying the semantics of the
+    NEWEST record in `org_id` bound to exactly its numbers, with that manifest;
+    `(ref without semantics, None)` when there is none ("unknown"). The input's
+    own `semantics` is ignored, and nothing here rewrites a stored config ref.
+
+    Records are read newest first; one bound to another numeric version is
+    skipped. One that cannot be read (missing, changed, malformed) stops the
+    search with None: which numbers it described is unknown, so an older
+    record is never shown in its place as if it were current."""
+    from services.library import items as I
+
+    bare = ref.model_copy(update={"semantics": None})
+    key = (ref.id, ref.version, ref.hash)
+    for row in reversed(_rows(db, org_id, ref.id)):
+        try:
+            data = I.payload_bytes(
+                db, org_id, KIND, row.name, row.version, row.hash, root=root
+            )
+            manifest = parse(data)
+        except (I.LibraryRefNotFound, I.LibraryRefStale, ValueError, OSError):
+            return bare, None
+        s = manifest.series
+        if (s.id, s.version, s.hash) == key:
+            return _with(bare, row), manifest
+    return bare, None
+
+
 def pin_of(ref: PriceSeriesRef) -> dict | None:
     """The bundle pin of `ref`'s semantics, or None."""
     if ref.semantics is None:
@@ -501,7 +532,17 @@ def resolve(
     if project_dir is not None:
         from services.library import project_copies as PC
 
-        data = PC.read(project_dir, pin)[0]
+        data, modified = PC.read(project_dir, pin)
+        if modified:
+            # The project carries a copy that is not the pinned record: never
+            # fall back to a Library row (GK B T4), in this org or another.
+            raise SemanticsRefused(
+                "copy_modified",
+                (
+                    f"The project's copy of the semantic record {label} does not match "
+                    "its pin and is not used."
+                ),
+            )
     if data is None:
         data = _library_bytes(db, org_id, pin, label, root)
     try:
@@ -573,6 +614,7 @@ __all__ = [
     "SemanticManifest",
     "SemanticsRefused",
     "bind",
+    "bound",
     "canonical_bytes",
     "check_binding",
     "monetary_refusal",

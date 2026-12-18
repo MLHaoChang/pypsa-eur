@@ -815,3 +815,120 @@ def test_the_meter_links_are_left_uncosted_for_d11():
         assert math.isnan(n.links.at[link, "overnight_cost"])
         assert n.links.at[link, "capital_cost"] == 0.0
         assert not bool(n.links.at[link, "p_nom_extendable"])
+
+
+# ── LG-03 PR2: study compile reads a reserve price's semantic record (GK B T5) ──
+
+def _sem_fields(currency="EUR"):
+    return {"unit": f"{currency}/MW/h", "currency": currency, "basis": "nominal",
+            "product": "reserve_capacity", "node": "DE-LU",
+            "interval_label": "period_start", "resolution": "PT1H",
+            "timezone": "Europe/Berlin",
+            "revision": {"source_id": "TSO-FCR", "edition": "2030-01",
+                         "resource_sha256": "a" * 64, "locator": "rows 2-5"}}
+
+
+def _with_reserve(compiled, ref):
+    import dataclasses
+
+    cfg = compiled.config.model_copy(update={"reserve_products": [
+        {"id": "fcr", "kind": "fast_symmetric", "direction": "symmetric",
+         "sustain_h": 0.5, "capacity_price": ref.model_dump(mode="json")}]})
+    return dataclasses.replace(compiled, config=type(compiled.config).model_validate(
+        cfg.model_dump(mode="json")))
+
+
+def _reserve_ref(db, org, root, n, *, currency=None):
+    from services.library import series_semantics as SS
+    from services.library import series_store as S
+
+    idx = pd.DatetimeIndex(n.snapshots)
+    ref = S.put_series(db, org, "fcr_price", pd.Series(np.full(len(idx), 5.0), index=idx),
+                       {"source": "user"}, root=root)
+    return ref if currency is None else SS.bind(db, org, ref, _sem_fields(currency),
+                                                root=root)
+
+
+def test_lg03_a_semantics_carrying_reserve_price_compiles_with_the_reader(local_db):
+    session_local, org, root = local_db
+    n = golden_copy("none")
+    with session_local() as db:
+        ref = _reserve_ref(db, org, root, n, currency="EUR")
+        c = _with_reserve(_compiled(DE), ref)
+        read = _C().library_semantics_reader(db, org, root=root)
+        bound = _C().bind_on_network(n, c, resolve_ref=flat_resolver(5.0, n.snapshots),
+                                     series_semantics=read)
+    assert bound.config.reserve_products[0].capacity_price == ref
+    assert ref.semantics is not None
+
+
+def test_lg03_a_caller_without_the_reader_stays_fail_closed(local_db):
+    session_local, org, root = local_db
+    n = golden_copy("none")
+    with session_local() as db:
+        c = _with_reserve(_compiled(DE), _reserve_ref(db, org, root, n, currency="EUR"))
+    with pytest.raises(_C().CompileError) as exc:
+        _C().bind_on_network(n, c, resolve_ref=flat_resolver(5.0, n.snapshots))
+    assert exc.value.code == "semantics_unverified"
+
+
+def test_lg03_a_usd_record_under_an_eur_study_refuses_at_compile(local_db):
+    session_local, org, root = local_db
+    n = golden_copy("none")
+    with session_local() as db:
+        c = _with_reserve(_compiled(DE), _reserve_ref(db, org, root, n, currency="USD"))
+        assert c.tariff_meta["currency"] == "EUR"
+        with pytest.raises(_C().CompileError) as exc:
+            _C().bind_on_network(n, c, resolve_ref=flat_resolver(5.0, n.snapshots),
+                                 series_semantics=_C().library_semantics_reader(
+                                     db, org, root=root))
+    assert exc.value.code == "currency_mismatch" and "USD" in exc.value.message
+
+
+def test_lg03_a_missing_record_refuses_with_its_own_code(local_db):
+    session_local, org, root = local_db
+    n = golden_copy("none")
+    with session_local() as db:
+        ref = _reserve_ref(db, org, root, n, currency="EUR")
+        forged = ref.model_copy(update={"semantics": ref.semantics.model_copy(
+            update={"version": 9})})
+        c = _with_reserve(_compiled(DE), forged)
+        with pytest.raises(_C().CompileError) as exc:
+            _C().bind_on_network(n, c, resolve_ref=flat_resolver(5.0, n.snapshots),
+                                 series_semantics=_C().library_semantics_reader(
+                                     db, org, root=root))
+    assert exc.value.code == "semantics_missing"
+
+
+def test_lg03_a_legacy_reserve_price_is_unchanged_by_the_reader(local_db):
+    session_local, org, root = local_db
+    n, n2 = golden_copy("none"), golden_copy("none")
+    with session_local() as db:
+        c = _with_reserve(_compiled(DE), _reserve_ref(db, org, root, n))
+        read = _C().library_semantics_reader(db, org, root=root)
+        with_reader = _C().bind_on_network(n, c, resolve_ref=flat_resolver(
+            5.0, n.snapshots), series_semantics=read)
+        without = _C().bind_on_network(n2, c, resolve_ref=flat_resolver(5.0, n2.snapshots))
+    a, b = (x.config.model_dump_json() for x in (with_reader, without))
+    assert a == b and with_reader.digest == without.digest
+    assert with_reader.config.reserve_products[0].capacity_price.semantics is None
+
+
+def test_lg03_the_minted_flat_export_series_binds_the_tariff_currency(local_db):
+    import uuid
+
+    from services.library import series_semantics as SS
+
+    session_local, org, root = local_db
+    form = _form(export={"price_per_mwh": 40.0}, currency="GBP")
+    tz_idx = pd.date_range("2030-01-01", periods=24, freq="h", tz="Europe/London")
+    with session_local() as db:
+        ref = _C().mint_export_series(db, org, base_uuid=uuid.uuid4(), study_id="c" * 32,
+                                      study_name="s", base_name="b", tariff=form,
+                                      snapshots=tz_idx, root=root)
+        m = SS.resolve(db, org, ref, root=root)
+        assert (m.currency, m.unit, m.timezone) == ("GBP", "GBP/MWh", "Europe/London")
+        naive = _C().mint_export_series(db, org, base_uuid=uuid.uuid4(), study_id="d" * 32,
+                                        study_name="s", base_name="b", tariff=form,
+                                        snapshots=JAN_FEB, root=root)
+        assert naive.semantics is None

@@ -1,0 +1,3 @@
+{
+ "routes": {"POST /api/library/series/{name}/semantics": {"category": "not-project-data", "reason": "the org-level Library, not a project: binds a semantic record to a stored series version; projects pin it by (id, version, hash) and the numeric series is never rewritten"}}
+}

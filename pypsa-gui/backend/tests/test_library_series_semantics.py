@@ -850,10 +850,8 @@ def test_s5_a_travelled_manifest_verifies_in_another_org(db, org, tmp_path):
     db.add(other)
     db.commit()
     issues = P.check_pins(db, other.id, proj, config=config, root=tmp_path)
-    # the series' own copy-only notice stays; the manifest pin adds nothing
-    assert [(i["reason"], i["kind"]) for i in issues] == [("copy_only", "series")], (
-        issues
-    )
+    # the travelled manifest verifies, so the copy-only notice is dropped (PR2 D4)
+    assert issues == [], issues
     assert (
         SS.resolve(db, other.id, ref, root=tmp_path, project_dir=proj).currency == "EUR"
     )
@@ -1197,3 +1195,162 @@ def test_bind_stores_under_the_default_root_and_empty_descriptive_state(
     assert _file(db, org, tmp_path, "fcr_price", 1).is_file()
     assert _row(db, org, "fcr_price", 1).meta_json == '{"descriptive": {}}'
     assert SS.resolve(db, org, bound, root=tmp_path).currency == "EUR"
+
+
+# ── PR2: read-back, copy_modified, the copy-only notice, export (GK B T3–T5) ──
+
+
+def _other_org(db, name="other"):
+    from db.models import Organization
+
+    other = Organization(id=uuid.uuid4(), name=f"{name}-{uuid.uuid4()}", created_at=_now())
+    db.add(other)
+    db.commit()
+    return other.id
+
+
+def test_t3_bound_reads_the_newest_binding_of_exactly_this_ref(db, org, tmp_path):
+    from services.library import series_semantics as SS
+
+    ref = _put(db, org, tmp_path)
+    assert SS.bound(db, org, ref, root=tmp_path) == (ref, None)  # unknown, not verified
+    v1 = _bind(db, org, tmp_path, ref)
+    v2 = _bind(db, org, tmp_path, ref, currency="USD", unit="USD/MW/h")
+    assert (v1.semantics.version, v2.semantics.version) == (1, 2)
+    got, manifest = SS.bound(db, org, ref, root=tmp_path)
+    assert got == v2 and manifest.currency == "USD"
+    # a binding of another numeric version is never this ref's
+    ref2 = _put(db, org, tmp_path, series=_prices() + 1.0)
+    assert SS.bound(db, org, ref2, root=tmp_path) == (ref2, None)
+    v3 = _bind(db, org, tmp_path, ref2)
+    assert SS.bound(db, org, ref2, root=tmp_path)[0] == v3
+    assert SS.bound(db, org, ref, root=tmp_path)[0] == v2
+    # the input's own `semantics` never decides what is shown
+    assert SS.bound(db, org, v1, root=tmp_path)[0] == v2
+
+
+def test_t3_a_tampered_newest_row_shows_null_never_an_older_record(db, org, tmp_path):
+    from services.library import series_semantics as SS
+
+    ref = _put(db, org, tmp_path)
+    _bind(db, org, tmp_path, ref)
+    _bind(db, org, tmp_path, ref, currency="USD", unit="USD/MW/h")
+    path = _file(db, org, tmp_path, "fcr_price", 2)
+    path.write_bytes(path.read_bytes().replace(b'"USD"', b'"GBP"'))
+    # The newest row cannot be read, so which ref it bound is unknown: the
+    # Library shows "unknown" rather than falling back to the superseded v1.
+    assert SS.bound(db, org, ref, root=tmp_path) == (ref, None)
+    path.unlink()
+    assert SS.bound(db, org, ref, root=tmp_path) == (ref, None)
+
+
+def test_t3_another_orgs_binding_is_never_shown(db, org, tmp_path):
+    from services.library import series_semantics as SS
+
+    ref = _bind(db, org, tmp_path, _put(db, org, tmp_path))
+    other = _other_org(db)
+    mine = _put(db, other, tmp_path)  # same name, same numbers, other org
+    assert mine.hash == ref.hash
+    assert SS.bound(db, other, mine.model_copy(update={"semantics": None}),
+                    root=tmp_path) == (mine, None)
+
+
+def test_t4_a_modified_travelled_copy_is_copy_modified_with_no_library_fallback(
+    db, org, tmp_path
+):
+    """GK B note 2 / T4: a tampered travelled manifest refuses `copy_modified`
+    in both readers, cross-org and even in the org whose Library has the row."""
+    from services.library import bundle_pins as P
+    from services.library import project_copies as PC
+    from services.library import series_semantics as SS
+
+    ref = _bind(db, org, tmp_path, _put(db, org, tmp_path))
+    proj, config = _project(tmp_path, [ref])
+    P.write_copies(db, org, proj, root=tmp_path)
+    member = proj / PC.member_name(P.read_pins(proj)[0][1])
+    member.write_bytes(member.read_bytes().replace(b'"EUR"', b'"USD"'))
+    other = _other_org(db, "importer3")
+    for where in (other, org):
+        sem = [i for i in P.check_pins(db, where, proj, config=config, root=tmp_path)
+               if i["kind"] == SS.KIND]
+        assert [i["reason"] for i in sem] == ["copy_modified"], sem
+        _refused(db, where, ref, tmp_path, "copy_modified", project_dir=proj)
+
+
+def _copy_only(issues):
+    return [i for i in issues if i.get("code") == "library_copy_only"]
+
+
+def test_d4_a_verified_travelled_manifest_drops_the_copy_only_notice(db, org, tmp_path):
+    from services.library import bundle_pins as P
+
+    ref = _bind(db, org, tmp_path, _put(db, org, tmp_path))
+    proj, config = _project(tmp_path, [ref])
+    P.write_copies(db, org, proj, root=tmp_path)
+    other = _other_org(db, "importer4")
+    assert P.check_pins(db, other, proj, config=config, root=tmp_path) == []
+
+
+@pytest.mark.parametrize("how", ["no_semantics", "one_ref_bare", "manifest_gone",
+                                 "manifest_modified"])
+def test_d4_the_copy_only_notice_stays_unless_every_carrier_verifies(
+    db, org, tmp_path, how
+):
+    from services.library import bundle_pins as P
+    from services.library import project_copies as PC
+
+    ref = _bind(db, org, tmp_path, _put(db, org, tmp_path))
+    bare = ref.model_copy(update={"semantics": None})
+    refs = {"no_semantics": [bare], "one_ref_bare": [ref, bare]}.get(how, [ref])
+    proj, config = _project(tmp_path, refs)
+    P.write_copies(db, org, proj, root=tmp_path)
+    if how.startswith("manifest"):
+        member = proj / PC.member_name(
+            {"kind": "series_semantics", "id": ref.id, "version": 1,
+             "hash": ref.semantics.hash})
+        if how == "manifest_gone":
+            member.unlink()
+        else:
+            member.write_bytes(b"{}")
+    other = _other_org(db, "importer5")
+    notice = _copy_only(P.check_pins(db, other, proj, config=config, root=tmp_path))
+    assert len(notice) == 1 and "currency cannot be read" in notice[0]["message"]
+
+
+def test_s1_a_tz_aware_regular_export_series_binds_its_tariff_currency(db, org, tmp_path):
+    from services.library import export_series as E
+    from services.library import series_semantics as SS
+
+    idx = pd.date_range("2030-01-01", periods=4, freq="15min", tz="Europe/London")
+    ref = E.put_flat_export_series(db, org, "flat_gbp", 50.0, snapshots=idx,
+                                   currency="GBP", root=tmp_path)
+    m = SS.resolve(db, org, ref, root=tmp_path)
+    assert (m.currency, m.unit, m.resolution, m.timezone, m.interval_label) == (
+        "GBP", "GBP/MWh", "PT15M", "Europe/London", "period_start")
+    assert (m.series.id, m.series.version, m.series.hash) == (ref.id, ref.version, ref.hash)
+    again = E.put_flat_export_series(db, org, "flat_gbp", 50.0, snapshots=idx,
+                                     currency="GBP", root=tmp_path)
+    assert again == ref  # idempotent: no new numeric or semantic version
+    assert SS.bound(db, org, ref.model_copy(update={"semantics": None}),
+                    root=tmp_path)[0] == ref
+
+
+@pytest.mark.parametrize("idx,currency", [
+    (pd.date_range("2030-01-01", periods=4, freq="h"), "EUR"),  # naive
+    (pd.DatetimeIndex(["2030-01-01 00:00", "2030-01-01 01:00", "2030-01-01 03:00"],
+                      tz="UTC"), "EUR"),  # irregular
+    (pd.date_range("2030-01-01", periods=1, freq="h", tz="UTC"), "EUR"),  # one step
+    (pd.date_range("2030-01-01", periods=4, freq="h", tz="UTC"), None),  # no currency
+    (pd.date_range("2030-01-01", periods=4, freq="h", tz="UTC"), "eur"),  # not ISO
+    (pd.date_range("2030-01-01", periods=4, freq="h", tz="UTC+01:00"), "EUR"),
+    (pd.date_range("2030-01-01", periods=4, freq="90s", tz="UTC"), "EUR"),
+])
+def test_s1_an_export_series_whose_semantics_are_not_derivable_binds_none(
+    db, org, tmp_path, idx, currency
+):
+    from services.library import export_series as E
+    from services.library import series_semantics as SS
+
+    ref = E.put_flat_export_series(db, org, "flat_x", 50.0, snapshots=idx,
+                                   currency=currency, root=tmp_path)
+    assert ref.semantics is None and SS._rows(db, org, "flat_x") == []
