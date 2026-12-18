@@ -157,6 +157,8 @@ def _k_for_target(target: float, fleet: list[tuple[str, float, float]]) -> tuple
     and that probability. Refused when every unit would have to count as out."""
     from services.adequacy.ram_exchange import FLEET_ALL_OUT, outage_count_pmf
 
+    if not fleet:
+        return 0, 0.0  # no generator in the period: nothing can trip
     pmf = outage_count_pmf(q for _n, _r, q in fleet)
     tail = np.clip(1.0 - np.cumsum(pmf), 0.0, 1.0)
     k = next(i for i, t in enumerate(tail) if t <= (1.0 - target) + 1e-15)
@@ -221,7 +223,7 @@ def facts(n, cfg, snapshots=None, *, demand_scaled_in_place: bool = False) -> di
             if raw["extendable"] and raw["rating"] is not None:
                 raw["max_units"] = None
                 if math.isfinite(raw["p_nom_max"]):
-                    raw["max_units"] = int(math.floor(raw["p_nom_max"] / raw["rating"] + 1e-9))
+                    raw["max_units"] = _count(raw["name"], raw["p_nom_max"], raw["rating"], "p_nom_max")
         else:
             beta = raw["max_hours"] * raw["efficiency_dispatch"] / duration
             raw["coef"] = max(0.0, min(raw["p_max_pu_static"], beta))

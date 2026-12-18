@@ -566,3 +566,32 @@ def test_the_cost_split_refuses_an_unsolved_or_multi_period_network():
     n.set_snapshots(pd.MultiIndex.from_product([[2030], n.snapshots]))
     with pytest.raises(F.FirmPowerRefusal, match="single-period"):
         F.cost_split(n, SolverConfig())
+
+
+def test_an_extendable_cap_that_is_not_whole_units_is_refused_by_name():
+    n = _small()
+    n.generators.at["ccgt_new", "p_nom_max"] = 50.0  # 50 / 20 = 2.5 modules
+    with pytest.raises(F.FirmPowerRefusal, match=r"ccgt_new: p_nom_max 50 MW is not a whole number of 20 MW"):
+        F.facts(n, _cfg(firm_power_k=1, firm_power_unit_mw={"fuel_cell_new": 5.0}))
+
+
+def test_a_period_whose_only_credited_unit_is_a_battery_has_nothing_to_trip():
+    # No generator can trip, so the target asks for k = 0 (never the all-out refusal) and the battery
+    # alone must cover the peak for its duration.
+    n = _small(peak=(10.0,), ccgt=False, fuel_cell=False, gensets=0, bess=True)
+    per = F.facts(n, _cfg(firm_power_availability_target=0.999, firm_power_bess_duration_h=2.0))["periods"]["ALL"]
+    assert (per["k"], per["p_exceed"], per["loss_assumed_mw"], per["required_mw"]) == (0, 0.0, 0.0, 10.0)
+
+
+@pytest.mark.parametrize("field, value", [
+    ("firm_power_k", -1), ("firm_power_availability_target", 1.0), ("firm_power_availability_target", 0.0),
+    ("firm_power_bess_duration_h", 0.0), ("firm_power_unit_mw", {"ccgt_new": 0.0}),
+    ("firm_power_unit_mw", {"ccgt_new": float("inf")}),
+])
+def test_the_schema_refuses_an_out_of_range_setting(field, value):
+    from pydantic import ValidationError
+
+    from models.schemas import SolverConfigSchema
+
+    with pytest.raises(ValidationError):
+        SolverConfigSchema(**{field: value})
