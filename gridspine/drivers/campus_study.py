@@ -1476,20 +1476,26 @@ def _filter_balance(run_dir, code, campus, bus: str, q_mvar: float) -> dict:
     except ContractError:
         return {"balance_note": BALANCE_NOT_SIZED}
     req, _, _ = _requirement(code, campus, pcc, None)
-    need = {False: [], True: []}
+    need, failed = {False: [], True: []}, 0
     for period, hour in selection[["period", "hour"]].itertuples(index=False):
         rows = hourly[(hourly["period"] == int(period)) & (hourly["hour"] == int(hour))]
-        for with_filter in need:
-            r = reactive_need(campus, rows, req, fixed_shunts=((bus, q_mvar),) if with_filter else ())
-            if r.converged:
-                need[with_filter].append(r.q_comp_mvar)
+        pair = [reactive_need(campus, rows, req, fixed_shunts=((bus, q_mvar),) if w else ()) for w in need]
+        if not all(r.converged for r in pair):
+            failed += 1                       # both sides cover the same hours
+            continue
+        for w, r in zip(need, pair):
+            need[w].append(r.q_comp_mvar)
+    if not need[False]:
+        return {"balance_note": f"reactive balance not evaluated: no load flow converged in the "
+                                f"{len(selection)} sized hours"}
     out = {}
     for with_filter, key in ((False, "without"), (True, "with")):
         q = need[with_filter]
         out[f"q_cap_{key}_mvar"] = max([0.0, *q])
         out[f"q_ind_{key}_mvar"] = min([0.0, *q])
-    out["balance_note"] = (f"residual compensation over {len(selection)} sized hours with the filter's "
-                           f"{q_mvar:.3g} Mvar always in at {bus}; the PCC band from the profile")
+    out["balance_note"] = (f"residual compensation over {len(need[False])} sized hours with the filter's "
+                           f"{q_mvar:.3g} Mvar always in at {bus}; the PCC band from the profile"
+                           + (f"; {failed} hour(s) left out: the load flow did not converge" if failed else ""))
     return out
 
 
@@ -1525,8 +1531,14 @@ def harmonic_filter_campus(run_dir, profile: str = DEFAULT_PROFILE, profile_dirs
     buses = [(poc, bus, float(net.bus.at[bus, "vn_kv"]), None)]
     mv = compensation_bus(campus)
     if mv != poc:
-        mv_idx = int(net.bus.index[net.bus["name"].astype(str) == mv][0])
-        buses.append((mv, mv_idx, float(net.bus.at[mv_idx, "vn_kv"]), _trafo_z(net, bus, mv_idx)))
+        hit = net.bus.index[net.bus["name"].astype(str) == mv]
+        if not len(hit):
+            raise ContractError(f"harmonic filter: the compensation bus {mv!r} is not in the campus network")
+        z_tr = _trafo_z(net, bus, int(hit[0]))
+        if z_tr is None:
+            notes.append(f"no transformer from {poc} to {mv} is in service, so no filter is tried at {mv}")
+        else:
+            buses.append((mv, int(hit[0]), float(net.bus.at[int(hit[0]), "vn_kv"]), z_tr))
     background = load_background(run_dir)
     site = hf.Site(units=harmonic_units(n, poc), poc=poc, sk_mva=_pcc_sk_min(pcc), i_l_mva=_rated_load_mva(campus),
                    vn_kv=float(pcc["vn_kv"]), standard=standard, net=net, poc_bus=bus, cases=cases, buses=buses,

@@ -162,7 +162,7 @@ def test_the_smallest_passing_set_is_chosen_and_every_reject_names_its_block():
     d = hf.design(_site())                      # 18-pulse demo at Isc/IL 25: the 17th fails (3 % > 2.5 %)
     rows = d.rows
     assert rows.iloc[0]["tdd_before_pct"] == pytest.approx(4.804165, rel=1e-6)
-    assert rows.iloc[0]["orders"] == [17, 35, 37]                      # each failing order
+    assert rows.iloc[0]["orders"] == "17;35;37"                      # each failing order
     chosen = rows[rows["verdict"] == "chosen"]
     assert len(chosen) == 1
     c = chosen.iloc[0]
@@ -205,7 +205,7 @@ def test_a_flagged_resonance_alone_triggers_a_design():
     # h_r = sqrt(500 / 19) = 5.13 near the 5th; a declared linear unit passes IEEE 519
     d = hf.design(_site("linear", bank_mvar=19.0))
     rows = d.rows
-    assert rows.iloc[0]["trigger"].startswith("parallel resonance") and rows.iloc[0]["orders"] == [5]
+    assert rows.iloc[0]["trigger"].startswith("parallel resonance") and rows.iloc[0]["orders"] == "5"
     assert (rows["tdd_verdict"] == "pass").all() and rows["tdd_pct"].isna().all()
     assert "demo spectrum" not in rows.iloc[0]["note"]
 
@@ -214,7 +214,7 @@ def test_a_resonance_on_a_non_characteristic_order_with_content_counts():
     # a bank of 52 Mvar resonates at sqrt(500 / 52) = 3.1: flagged against a 3rd the spectrum carries,
     # clear when the spectrum has no 3rd (the nearest 6k +- 1 is the 5th)
     d = hf.design(_site("", spectrum="3: 0.5", bank_mvar=52.0))
-    assert d.rows.iloc[0]["orders"] == [3] and "near order 3" in d.rows.iloc[0]["trigger"]
+    assert d.rows.iloc[0]["orders"] == "3" and "near order 3" in d.rows.iloc[0]["trigger"]
     assert 3 in set(d.scan["nearest_order"])
     assert list(hf.design(_site("", spectrum="5: 0.5", bank_mvar=52.0)).rows["verdict"]) == [hf.NO_FILTER_NEEDED]
 
@@ -247,3 +247,44 @@ def test_the_transfer_scales_the_grid_current_and_none_leaves_it():
     assert plain["i_h_pct"][5] == pytest.approx(30.0, rel=1e-12)            # 6-pulse demo: 30 % of 20 MVA
     assert half["i_h_pct"][5] == pytest.approx(15.0, rel=1e-12)
     assert half["i_h_pct"][7] == plain["i_h_pct"][7] == pytest.approx(12.0, rel=1e-12)
+
+
+def test_the_filters_own_notch_is_not_a_resonance_under_a_series_capacitor():
+    # a series capacitor makes the scan report |Z| minima; the 5th branch's own minimum at 4.7 sits 0.3
+    # from the 5th, inside the 0.5 clearance, and must not reject the set
+    site = _site("6-pulse", i_l=40.0)
+    net = site.net
+    far = pp.create_bus(net, vn_kv=33.0, name="far")
+    net.ext_grid.at[0, "bus"] = far
+    zbase = 33.0 ** 2 / 1.0
+    i = pp.create_impedance(net, far, site.poc_bus, rft_pu=0.01 / zbase, xft_pu=-0.2 / zbase,
+                            rtf_pu=0.01 / zbase, xtf_pu=-0.2 / zbase, sn_mva=1.0, name="SC1")
+    net.impedance.loc[i, "series_cap"] = True
+    net.impedance.loc[i, "protection"] = "bypassed"
+    d = hf.design(site)
+    notch = d.scan[d.scan["verdict"] == hf.OWN_NOTCH]
+    assert len(notch) and (notch["kind"] == "series").all()
+    assert not d.rows["blocking"].str.contains("series resonance at h 4.7").any()
+
+
+def test_a_nan_fault_level_or_load_is_not_evaluated_never_chosen():
+    for over in ({"sk_mva": math.nan}, {"i_l_mva": math.nan}, {"i_l_mva": 0.0}):
+        site = _site("linear", bank_mvar=19.0)              # resonance-only, so IEEE 519 does not stop it
+        for k, v in over.items():
+            setattr(site, k, v)
+        assert list(hf.design(site).rows["verdict"]) == [hf.NOT_EVALUATED]
+
+
+def test_a_nan_duty_is_over_every_limit():
+    d = hf.duty(_hand(), {5.0: math.nan})
+    assert d["over"] == list(hf.DUTY_LIMITS) and d["verdict"] == "fail"
+
+
+def test_a_c_type_branch_reports_the_nominal_fundamental_loss_zero():
+    d = hf.design(_site("6-pulse", i_l=40.0))
+    c = d.branches[d.branches["kind"] == "c-type"]
+    assert len(c) and (c["r_loss_fundamental_kw"] == 0.0).all() and (c["r_loss_kw"] > 0).all()
+    rows = d.rows.set_index("candidate")
+    for k, grp in d.branches.groupby("candidate"):
+        assert rows.at[k, "r_loss_fundamental_kw"] == pytest.approx(grp["r_loss_fundamental_kw"].sum())
+        assert rows.at[k, "r_loss_kw"] == pytest.approx(grp["r_loss_kw"].sum())

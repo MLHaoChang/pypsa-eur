@@ -19,6 +19,9 @@ from gridspine.static import harmonic_filter as hf
 from gridspine.static.campus_reactive import ReactiveRequirement, reactive_need
 from tests.gridspine.test_harmonics_campus import _hub, _run
 
+#: ``reactive_need(...).q0_mvar`` of the fixture's first hour on master (before ``fixed_shunts``).
+PLAIN_Q0 = 15.273229190991174
+
 
 def test_the_run_writes_the_design_and_chooses_a_bank(tmp_path):
     run, _ = _run(tmp_path, _hub(rated=(15.0, 5.0)))
@@ -69,7 +72,8 @@ def test_a_fixed_shunt_is_counted_and_none_changes_nothing(tmp_path):
     req = ReactiveRequirement(q_limit_mvar=1e6, clause="test", source="assumed")
     plain = reactive_need(campus, rows, req)
     same = reactive_need(campus, rows, req, fixed_shunts=())
-    assert same.q0_mvar == plain.q0_mvar
+    assert same == plain and plain.compliant_without
+    assert plain.q0_mvar == pytest.approx(PLAIN_Q0, rel=1e-6)            # master's value on this fixture
     five = reactive_need(campus, rows, req, fixed_shunts=(("MV", 5.0),))
     # 5 Mvar at 1 pu less the transformer's change in losses: the PCC imports about 5 Mvar less
     assert plain.q0_mvar - five.q0_mvar == pytest.approx(5.0, rel=0.1)
