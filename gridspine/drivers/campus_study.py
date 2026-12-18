@@ -1548,34 +1548,59 @@ def _filter_settings() -> dict:
             "corners": [list(c) for c in hf.CORNERS], "notch_h": hf.NOTCH_H}
 
 
+def _screen_settings() -> dict:
+    """The constants of the screens the design re-runs: the scan's grid and peak rules, the IEEE 519
+    tables and bands, and the demo unit spectra."""
+    from gridspine.static import current_tdd as td
+    from gridspine.static import harmonic_scan as hs
+    from gridspine.static import harmonics as hm
+
+    return {"scan": [hs.DH, list(hs.CASES), hs.MAX_CAP_STATES, hs.PEAK_RATIO, hs.PI_FRACTION,
+                     hs.DEFAULT_CLEARANCE_H],
+            "tdd": [td.GROUPS, td.EVEN_SHARE, td.ISC_IL_BOUNDS, td.TABLES], "spectra": hm.DEFAULT_SPECTRA}
+
+
 def _plain_json(value):
-    """``value`` as canonical JSON types: numpy scalars as Python ones, NaN and None as None."""
+    """``value`` as canonical JSON types: numpy scalars as Python ones; NaN and the infinities as their
+    names, so a NaN, an infinity and a missing value stay three different values."""
     return json.loads(json.dumps(value, default=lambda o: o.item() if hasattr(o, "item") else str(o)),
-                      parse_constant=lambda _: None)
+                      parse_constant=str)
 
 
-def _filter_basis(site, spec) -> dict:
+def _filter_q_band(run_dir, code, campus):
+    """The PCC reactive band the filter's reactive balance reads (``_filter_balance``), or None when the
+    run has no sized hours (the balance is then not evaluated)."""
+    try:
+        _, pcc = campus_tables(run_dir)
+    except ContractError:
+        return None
+    req = _requirement(code, campus, pcc, None)[0]
+    return dataclasses.asdict(req) if dataclasses.is_dataclass(req) else req
+
+
+def _filter_basis(site, spec, q_band) -> dict:
     """The effective inputs the design reads, keyed: the TDD's (PoC, S_k, I_L, U_n, standard, law, unit
-    spectra, background), the scan's (network digest, cases, f_hz, clearance limit_h) and the candidate
-    settings. Two bases are compared key by key; any difference reads the stored design stale."""
+    spectra, background), the scan's (the digest of the run's campus spec the network is built from, cases,
+    f_hz, clearance limit_h), the reactive balance's PCC band, the candidate settings and the screens'
+    constants. Two bases are compared key by key; any difference reads the stored design stale."""
     units = site.units.astype(object).where(site.units.notna(), None)
-    network = hashlib.sha256(json.dumps(_plain_json(spec), sort_keys=True).encode()).hexdigest()
+    campus_spec = hashlib.sha256(json.dumps(_plain_json(spec), sort_keys=True).encode()).hexdigest()
     return _plain_json({
         "poc": site.poc, "sk_mva": site.sk_mva, "i_l_mva": site.i_l_mva, "vn_kv": site.vn_kv,
         "standard": site.standard, "law": site.law, "units": units.to_dict("records"),
         "background_pct": {str(h): v for h, v in sorted(site.background_pct.items())},
-        "network": network, "cases": {k: list(v) for k, v in site.cases.items()},
+        "campus_spec": campus_spec, "cases": {k: list(v) for k, v in site.cases.items()},
         "f_hz": float(site.net.f_hz), "limit_h": site.limit_h, "limit_assumed": site.limit_assumed,
         "buses": [[name, vn, None if z is None else list(z)] for name, _, vn, z in site.buses],
-        "settings": _filter_settings(),
+        "q_band": q_band, "settings": _filter_settings(), "screens": _screen_settings(),
     })
 
 
 def harmonic_filter_basis(run_dir, profile: str = DEFAULT_PROFILE, profile_dirs=()) -> dict:
     """The effective inputs a design of this run would read now (``_filter_basis``): a reader compares it
     with the basis recorded beside the design. Raises as ``harmonic_filter_campus`` does."""
-    site, _, _, spec = _filter_site(run_dir, profile, profile_dirs)
-    return _filter_basis(site, spec)
+    site, code, campus, spec = _filter_site(run_dir, profile, profile_dirs)
+    return _filter_basis(site, spec, _filter_q_band(run_dir, code, campus))
 
 
 def harmonic_filter_campus(run_dir, profile: str = DEFAULT_PROFILE, profile_dirs=()):
@@ -1612,7 +1637,7 @@ def harmonic_filter_with_basis(run_dir, profile: str = DEFAULT_PROFILE, profile_
     for name, df in ((HARMONIC_FILTER_CSV, design.rows), (HARMONIC_FILTER_BRANCHES_CSV, design.branches),
                      (HARMONIC_FILTER_SCAN_CSV, design.scan), (HARMONIC_FILTER_ENVELOPE_CSV, design.envelope)):
         _write_text_atomic(Path(out_dir or run_dir) / name, df.to_csv(index=False))
-    return design, _filter_basis(site, spec)
+    return design, _filter_basis(site, spec, _filter_q_band(run_dir, code, campus))
 
 
 # --- the SSTI and sub-synchronous screens (grid-compliance GC-08, TRGC 19, 20) ---

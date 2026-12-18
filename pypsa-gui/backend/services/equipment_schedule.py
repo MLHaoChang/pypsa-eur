@@ -681,76 +681,74 @@ def _filter_price() -> float:
     return float(load_defaults_pack(FILTER_PACK_VERSION).value(FILTER_PRICE_KEY).value)
 
 
-def _filter_governing(row, b) -> str:
+def _filter_governing(row: dict, b: dict) -> str:
     """A chosen branch's criterion: the screen's trigger and its tuning; a C-type's C2 with ``C2_SPEC``."""
     from gridspine.static import harmonic_filter as hf
 
-    text = f"{row.trigger}: tuned to h {_fmt(b.h_n, '.2f')}, Q {_fmt(b.quality, 'g')}"
-    if _num(b.c2_q_rated_mvar) is not None:
+    text = f"{row['trigger']}: tuned to h {_fmt(b['h_n'], '.2f')}, Q {_fmt(b['quality'], 'g')}"
+    if _num(b.get("c2_q_rated_mvar")) is not None:
         text += (
-            f"; C2 {_fmt(b.c2_v_rated_kv, '.2f', ' kV')}, {_fmt(b.c2_q_rated_mvar, '.3f', ' Mvar')}: "
-            f"{hf.C2_SPEC}"
+            f"; C2 {_fmt(b['c2_v_rated_kv'], '.2f', ' kV')}, "
+            f"{_fmt(b['c2_q_rated_mvar'], '.3f', ' Mvar')}: {hf.C2_SPEC}"
         )
-    if row.spectrum == hf.DEMO_SPECTRUM:
+    if row.get("spectrum") == hf.DEMO_SPECTRUM:
         text += f"; {hf.DEMO_SPECTRUM}"
     return text
 
 
-def _filters(run: Path) -> tuple[list, list]:
-    """The harmonic filter rows and their assumptions (DC review 08). Only a chosen set builds (W1): one
-    row per branch, priced per fundamental Mvar from the pinned pack row (assumed). "No filter needed"
-    reads as none needed; a design that is not evaluated or finds no passing set is one row with no
-    rating or capex; an indicative best (IEEE 519 unknown) emits no row, its notes are in the results."""
-    from services.campus_electrical_service import HARMONIC_FILTER_ERROR, filter_state
-
-    path = run / cs.HARMONIC_FILTER_CSV
-    error = run / HARMONIC_FILTER_ERROR
-    if not path.is_file() or error.is_file():
-        why = (
-            f"not sized: the filter design could not run ({json.loads(error.read_text()).get('error')})"
-            if error.is_file()
-            else FILTER_NOT_RUN
+def _no_filter(source: str, governing: str) -> list:
+    return [
+        _row(
+            kind="filter",
+            asset="harmonic filters",
+            quantity=0,
+            source=source,
+            governing=governing,
         )
-        return [
-            _row(
-                kind="filter",
-                asset="harmonic filters",
-                quantity=0,
-                source="not sized",
-                governing=why,
-            )
-        ], []
-    rows = _read(path, ("candidate", "bus", "verdict", "note", "trigger", "spectrum"))
-    state = filter_state(rows)
+    ]
+
+
+def _filters(run: Path) -> tuple[list, list]:
+    """The harmonic filter rows and their assumptions (DC review 08), from the design as the results read
+    it (``_harmonic_filter_results``). Only a chosen set builds (W1): one row per branch, priced per
+    fundamental Mvar from the pinned pack row (assumed). "No filter needed" reads as none needed; a design
+    that is not evaluated, finds no passing set, could not run or does not read is one row with no rating
+    or capex; an indicative best (IEEE 519 unknown) emits no row, its notes are in the results."""
+    from services.campus_electrical_service import _harmonic_filter_results
+
+    design = _harmonic_filter_results(run)
+    if design is None:
+        return _no_filter("not sized", FILTER_NOT_RUN), []
+    state = design["state"]
+    if state == "error":
+        return _no_filter(
+            "not sized",
+            f"not sized: the filter design could not run ({design['error']})",
+        ), []
     if state == "indicative":
         return [], []
     if state != "chosen":
-        governing = {
-            "no filter needed": f"none needed: {rows['note'].iloc[0]}",
-            "not evaluated": rows["note"].iloc[0],
-        }.get(state, "not sized: no candidate passes at every corner")
-        return [
-            _row(
-                kind="filter",
-                asset="harmonic filters",
-                quantity=0,
-                source="computed" if state == "no filter needed" else "not sized",
-                governing=governing,
-            )
-        ], []
-    chosen = rows[rows["verdict"] == "chosen"]
-    row = next(chosen.itertuples(index=False))
-    branches = _read(run / cs.HARMONIC_FILTER_BRANCHES_CSV, ("candidate", "kind"))
-    branches = branches[branches["candidate"] == row.candidate]
+        note = design["rows"][0]["note"] if design["rows"] else ""
+        if state == "no filter needed":
+            return _no_filter("computed", f"none needed: {note}"), []
+        governing = (
+            note
+            if state == "not evaluated"
+            else "not sized: no candidate passes at every corner"
+        )
+        return _no_filter("not sized", governing), []
+    row = next(r for r in design["rows"] if r["verdict"] == "chosen")
     price = _filter_price()
     out = []
-    for b in branches.itertuples(index=False):
-        q = _num(b.q_mvar)
+    for b in design["branches"]:
+        if b["candidate"] != row["candidate"]:
+            continue
+        q = _num(b["q_mvar"])
         out.append(
             _row(
                 kind="filter",
-                asset=f"{b.kind} filter, h {_fmt(b.target_order, 'g')}",
-                location=row.bus,
+                asset=f"{b['kind']} filter, h {_fmt(b['target_order'], 'g')}",
+                location=str(row["bus"]),
                 rating=q,
                 unit="Mvar",
                 quantity=1,
@@ -878,5 +876,13 @@ def for_project(project) -> dict:
     )
     # The study's inputs (campus file, network) or the library a run now would
     # use differ from the ones this schedule was made from: run it again.
-    out["stale"] = bool(ce._stale(project, d) or library_changed)
+    # A priced filter whose design does not read fresh now (DC review 08): run it again.
+    filter_priced = any(
+        r["kind"] == "filter" and r["capex_eur"] is not None for r in out["rows"]
+    )
+    filter_stale = (
+        filter_priced
+        and ce.harmonic_filter_freshness(project, run)["freshness"] != "fresh"
+    )
+    out["stale"] = bool(ce._stale(project, d) or library_changed or filter_stale)
     return out

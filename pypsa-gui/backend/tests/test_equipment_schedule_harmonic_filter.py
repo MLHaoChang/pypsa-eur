@@ -15,7 +15,6 @@ import pandapower as pp
 import pandas as pd
 import pytest
 
-from gridspine.drivers import campus_study as cs
 from gridspine.static import harmonic_filter as hf
 from services import campus_electrical_service as ce
 from services import equipment_schedule as es
@@ -72,11 +71,15 @@ NO_PASS = dict(source="6-pulse")
 
 
 def _write(run, design):
-    for name, df in (
-        (cs.HARMONIC_FILTER_CSV, design.rows),
-        (cs.HARMONIC_FILTER_BRANCHES_CSV, design.branches),
+    """The four tables and the record (its state), as the stage leaves them."""
+    for name, df in zip(
+        ce.HARMONIC_FILTER_FILES,
+        (design.rows, design.branches, design.scan, design.envelope),
     ):
         df.to_csv(run / name, index=False)
+    (run / ce.HARMONIC_FILTER_META).write_text(
+        json.dumps({"state": ce.filter_state(design.rows), "label": hf.LABEL})
+    )
 
 
 def _filters(tmp_path, design):

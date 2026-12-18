@@ -118,6 +118,25 @@ def test_the_run_designs_after_its_scan_and_reads_back_fresh(hub):  # noqa: F811
     csv.write_text(csv.read_text()[:-1])
     assert ce.harmonic_filter_freshness(hub, run)["freshness"] == "fresh"
 
+    # Through get_state (GK A (54) 2): a record that does not read is an error and reads stale.
+    meta_text = (run / ce.HARMONIC_FILTER_META).read_text()
+    (run / ce.HARMONIC_FILTER_META).write_text("{")
+    f = _filter(hub)
+    assert (f["state"], f["error"], f["freshness"], f["changed"]) == (
+        "error",
+        ce.FILTER_UNREADABLE,
+        "stale",
+        ["record"],
+    )
+    (run / ce.HARMONIC_FILTER_META).write_text(meta_text)
+    # A grid code that no longer loads now: a side is gone, so unknown (GK A (49) 5).
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(ce, "profile_fingerprint", lambda *a: None)
+        assert ce.harmonic_filter_freshness(hub, run) == {
+            "freshness": "unknown",
+            "changed": [],
+        }
+
     # No grid-code record of the run, or a basis that cannot be read now: unknown, never fresh.
     profile_used = (run / ce.PROFILE_USED_FILE).read_text()
     (run / ce.PROFILE_USED_FILE).unlink()
@@ -205,26 +224,85 @@ def test_a_rerun_with_a_scan_error_deletes_the_previous_design(tmp_path):
     assert _staged_left(run) == []
 
 
-def test_an_indicative_set_is_shown_with_its_note_only(tmp_path):
-    """W1: no branch, re-scan or envelope figures of an unknown set reach the results."""
-    d = hf.design(_site(**INDICATIVE))
-    run = tmp_path
+def _write(run, design, state=None):
     for name, df in zip(
-        ce.HARMONIC_FILTER_FILES, (d.rows, d.branches, d.scan, d.envelope)
+        ce.HARMONIC_FILTER_FILES,
+        (design.rows, design.branches, design.scan, design.envelope),
     ):
         df.to_csv(run / name, index=False)
     (run / ce.HARMONIC_FILTER_META).write_text(
-        json.dumps({"state": ce.filter_state(d.rows), "label": hf.LABEL})
+        json.dumps({"state": state or ce.filter_state(design.rows), "label": hf.LABEL})
     )
-    out = ce._harmonic_filter_results(run)
+
+
+def test_an_indicative_run_shows_every_row_with_its_note_only(tmp_path):
+    """W1: a run whose best is unknown shows its rows, rejects too, with their notes only, and no
+    branch, re-scan or envelope figures."""
+    d = hf.design(_site(**INDICATIVE))
+    assert {"unknown", "reject"} <= set(d.rows["verdict"])
+    _write(tmp_path, d)
+    out = ce._harmonic_filter_results(tmp_path)
     assert out["state"] == "indicative"
-    unknown = set(d.rows.loc[d.rows["verdict"] == "unknown", "candidate"])
-    shown = [r for r in out["rows"] if r["candidate"] in unknown]
-    assert shown and all(set(r) == set(ce.FILTER_INDICATIVE_SHOWN) for r in shown)
-    assert all(hf.INDICATIVE in r["note"] for r in shown)
-    assert not [r for r in out["branches"] + out["scan"] if r["candidate"] in unknown]
-    others = [r for r in out["rows"] if r["candidate"] not in unknown]
-    assert others and all(set(r) >= set(hf.COLUMNS) for r in others)
+    assert len(out["rows"]) == len(d.rows)
+    assert all(set(r) == set(ce.FILTER_INDICATIVE_SHOWN) for r in out["rows"])
+    assert all(
+        hf.INDICATIVE in r["note"] for r in out["rows"] if r["verdict"] == "unknown"
+    )
+    assert out["branches"] == out["scan"] == out["envelope"] == []
+
+
+def test_a_chosen_run_shows_its_figures(tmp_path):
+    from tests.test_equipment_schedule_harmonic_filter import CHOSEN
+
+    d = hf.design(_site(**CHOSEN))
+    _write(tmp_path, d)
+    out = ce._harmonic_filter_results(tmp_path)
+    assert out["state"] == "chosen" and all(
+        set(r) >= set(hf.COLUMNS) for r in out["rows"]
+    )
+    assert len(out["branches"]) == len(d.branches) and len(out["envelope"]) == len(
+        d.envelope
+    )
+
+
+@pytest.mark.parametrize(
+    "damage", ["empty csv", "missing csv", "bad state", "error file"]
+)
+def test_a_damaged_design_reads_as_an_error_never_a_crash(tmp_path, damage):
+    """Review #4/#15: a table or record that does not read is an error with its reason, in the results
+    and the schedule; the export note says the filter may be left out."""
+    from services import equipment_schedule as es
+    from tests.test_equipment_schedule import _run
+    from tests.test_equipment_schedule_harmonic_filter import CHOSEN
+
+    run = _run(tmp_path)
+    _write(run, hf.design(_site(**CHOSEN)))
+    if damage == "empty csv":
+        (run / cs.HARMONIC_FILTER_BRANCHES_CSV).write_text("")
+    elif damage == "missing csv":
+        (run / cs.HARMONIC_FILTER_SCAN_CSV).unlink()
+    elif damage == "bad state":
+        (run / ce.HARMONIC_FILTER_META).write_text(json.dumps({"state": "maybe"}))
+    else:
+        (run / ce.HARMONIC_FILTER_ERROR).write_text("{")
+    out = ce._harmonic_filter_results(run)
+    assert out == {"error": ce.FILTER_UNREADABLE, "state": "error"}
+    (r,) = [r for r in es.build(run)["rows"] if r["kind"] == "filter"]
+    assert r["capex_eur"] is None and ce.FILTER_UNREADABLE in r["governing"]
+    if damage == "empty csv":
+        assert ce.harmonic_filter_export_note(run) == ce.FILTER_EXPORT_UNKNOWN
+
+
+def test_an_export_note_for_a_record_that_does_not_read_says_the_filter_may_be_left_out(
+    tmp_path,
+):
+    """Review #5: never a 500 from the bundle listings, never a silent omission."""
+    (tmp_path / ce.HARMONIC_FILTER_META).write_text("{")
+    assert ce.harmonic_filter_export_note(tmp_path) == ce.FILTER_EXPORT_UNKNOWN
+    (tmp_path / ce.HARMONIC_FILTER_META).write_text(json.dumps({"state": "chosen"}))
+    assert ce.harmonic_filter_export_note(tmp_path) == ce.FILTER_EXPORT_UNKNOWN
+    (tmp_path / ce.HARMONIC_FILTER_META).write_text(json.dumps(["chosen"]))
+    assert ce.harmonic_filter_export_note(tmp_path) == ce.FILTER_EXPORT_UNKNOWN
 
 
 def test_an_unreadable_record_is_an_error_with_its_reason(tmp_path):
@@ -334,3 +412,25 @@ def test_a_failed_design_exports_no_filter_note(tmp_path):
     (tmp_path / ce.HARMONIC_FILTER_ERROR).write_text("{}")
     assert ce.harmonic_filter_export_note(tmp_path) is None
     assert ce.harmonic_filter_export_note(tmp_path / "missing") is None
+
+
+def test_a_priced_filter_whose_design_is_not_fresh_marks_the_schedule_stale(
+    hub,  # noqa: F811
+    monkeypatch,
+):
+    """Review #11: the schedule prices a chosen set only while its design reads fresh."""
+    from services import equipment_schedule as es
+
+    _publish(hub)
+    _run(hub)
+    real = es.build
+    priced = es._row(kind="filter", asset="single-tuned filter, h 5", capex_eur=1.0)
+    monkeypatch.setattr(
+        es, "build", lambda *a, **k: {**real(*a, **k), "rows": [priced]}
+    )
+    assert es.for_project(hub)["stale"] is False
+    for freshness in ("stale", "unknown"):
+        monkeypatch.setattr(
+            ce, "harmonic_filter_freshness", lambda *a, f=freshness: {"freshness": f}
+        )
+        assert es.for_project(hub)["stale"] is True, freshness
