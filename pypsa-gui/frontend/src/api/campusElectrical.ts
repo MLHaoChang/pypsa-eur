@@ -1130,7 +1130,7 @@ export type GridLimitSource = 'code' | 'datasheet' | 'measured' | 'assumed'
 export interface GridLimitSetting {
   item: GridLimitItem
   user: { value: number | null; source: GridLimitSource; note: string; set_at?: string } | null
-  default: { value: number | null; source: string; origin: 'template' | 'placeholder' | 'pq_profile' }
+  default: { value: number | null; source: string; origin: 'template' | 'placeholder' | 'pq_profile'; title?: string }
 }
 
 export interface GridReadinessAfter {
@@ -1421,7 +1421,9 @@ export interface SmoothingRequirement {
  *  (`inputs_changed` | `ramp_unknown`) and the ramp the run was made for. */
 export type DcLoadSmoothing =
   | { state: 'none'; message: string }
-  | { state: 'stale'; reason: 'inputs_changed' | 'ramp_unknown'; message: string; ramp_as_run: number | null }
+  | { state: 'stale'; reason: 'inputs_changed' | 'ramp_unknown'; message: string; ramp_as_run: number | null;
+      /** DC 40c R3: why the ramp limit cannot be read, when that is why there is none. */
+      ramp_problem?: string }
   | {
     state: 'current'; digest: string; ramp_as_run: number; cutoff_hz: number; soc_band: [number, number]
     soc_source: string; settings: Record<string, number | string | null>

@@ -1331,12 +1331,17 @@ def _smoothing_call(name, proj: AuthorizedProject, db: DBSession, *args):
     from services.solver import load_smoothing_view as v
 
     ctx = _smoothing_ctx(proj)
+    problem = None
     try:
         ramp = connection_ramp(_row(proj, db))
     except RampUnreadable as err:
-        _hires_refuse(409, {"error_kind": "ramp_limit_unreadable", "message": str(err)})
+        if name != "state_view":
+            _hires_refuse(409, {"error_kind": "ramp_limit_unreadable", "message": str(err)})
+        # DC 40c R3: the state reads as it does with no ramp, and says why the ramp cannot be read.
+        ramp, problem = None, str(err)
     try:
-        return _quiet_read(ctx, lambda n, tz: getattr(v, name)(proj.directory, n, *args, ramp, timezone=tz))
+        out = _quiet_read(ctx, lambda n, tz: getattr(v, name)(proj.directory, n, *args, ramp, timezone=tz))
+        return {**out, "ramp_problem": problem} if problem is not None else out
     except v.RunNotCurrent as err:
         if err.state == "stale":
             detail = {"error_kind": "smoothing_run_stale", "message": v.STALE_WORDS, "field": None}
@@ -1358,9 +1363,9 @@ def get_dc_load_smoothing(proj: AuthorizedProject = ProjectAccessDep, db: DBSess
     """The stored smoothing run on the project open in the foreground: ``state`` (``none``, ``stale`` or
     ``current``) and, for a current run only, its settings, requirement rows, reconciliation and window list.
     The run is current only when the connection ramp the server resolves from the project still matches the
-    run's (``ramp_as_run``); an islanded project (no ramp) reads ``stale`` with ``reason`` ``ramp_unknown``.
-    A ramp limit that cannot be read is a 409 ``ramp_limit_unreadable`` saying why (DC 40c R3).
-    Read only, no lock; a ramp saved before the study basis held it is carried over once."""
+    run's (``ramp_as_run``); without a ramp (islanded) a run reads ``stale`` with ``reason`` ``ramp_unknown``.
+    A ramp limit that cannot be read reads the same, with ``ramp_problem`` saying why (DC 40c R3); the window
+    and export views refuse it with a 409 ``ramp_limit_unreadable``. Read only, no lock."""
     return _smoothing_call("state_view", proj, db)
 
 

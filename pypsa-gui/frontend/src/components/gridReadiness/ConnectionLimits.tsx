@@ -69,7 +69,10 @@ export function resetTarget(s: GridLimitSetting, unit: string, templateName?: st
   const v = d.value != null ? `${Number(d.value.toPrecision(4))}${unit ? ` ${unit}` : ''}` : null
   const src = SOURCE_WORDS[d.source] ?? d.source
   if (d.origin === 'template') return `the ${templateName?.trim() || 'starting template'}'s ${v ? `${v}, ` : 'source '}${src}`
-  if (d.origin === 'pq_profile') return `the PQ profile's ${v ? `${v}, ` : 'ramp, '}assumed (not scaled to this connection)`
+  if (d.origin === 'pq_profile') {
+    const from = `the PQ profile${d.title ? ` “${d.title}”` : ''}: assumed, not scaled to this connection`
+    return v ? `${v} from ${from}` : from
+  }
   return `the generic placeholder${v ? ` ${v}` : ''}, assumed`
 }
 

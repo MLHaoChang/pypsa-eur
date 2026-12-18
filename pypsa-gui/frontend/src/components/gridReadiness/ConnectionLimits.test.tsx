@@ -58,8 +58,8 @@ describe('ConnectionLimits', () => {
 
   it('names the PQ profile ramp a reset returns to as not scaled to the connection (DC40C-RAMP)', () => {
     expect(resetTarget({ item: 'connection_ramp', user: null,
-      default: { value: 30, source: 'assumed', origin: 'pq_profile' } }, 'MW/min'))
-      .toBe("the PQ profile's 30 MW/min, assumed (not scaled to this connection)")
+      default: { value: 30, source: 'assumed', origin: 'pq_profile', title: 'Generic assumed limits' } }, 'MW/min'))
+      .toBe('30 MW/min from the PQ profile “Generic assumed limits”: assumed, not scaled to this connection')
   })
 
   it('lists energization, ramp, oscillation and fault level with their source and assumed tag', async () => {

@@ -61,8 +61,11 @@ VERDICTS = ("pass", "warn", "fail", "unknown")
 #: none: it is the study basis's poc_ramp (owner decision DC40C-RAMP (a)).
 GENERIC_OSCILLATION_PCT = 1.0
 #: The ramp row's words when the basis cannot be read, and when its ramp is the PQ profile's fallback.
-RAMP_UNREADABLE = "the ramp limit could not be read ({})"
-PQ_RAMP_LABEL = "assumed (PQ profile {}): not scaled to this connection"
+RAMP_UNREADABLE = "The ramp limit could not be read: {}."
+PQ_RAMP_LABEL = "PQ profile “{}”: not scaled to this connection"
+#: A ramp the Connection limits saved before the study basis held it (R5 (b)): named until it is saved again.
+RAMP_LEGACY = ("a limit of {:g} MW/min was saved in Grid readiness before the study basis held it; "
+               "save it again in Connection")
 OSCILLATION_BAND_HZ = (0.1, 2.0)
 
 #: The grid services (DC 04's ``SERVICES``) in words, for the panel and the report.
@@ -244,15 +247,12 @@ class _Inputs:
         self.meta = meta if isinstance(meta, dict) else {}
         self.ledger = {r["item"]: r for r in self.meta.get("ledger") or []
                        if isinstance(r, dict) and isinstance(r.get("item"), str)}
-        from services import study_chain
-        from services.adequacy.grid_limits import IN_BASIS, LimitError, current_limits, load_limits
+        from services.adequacy.grid_limits import current_limits, legacy_ramp
         # DC40C-RAMP (a): the ramp limit is the study basis's poc_ramp; ``ramp_problem`` names why it cannot be read.
-        try:
-            self.user_limits, self.basis_view = current_limits(self.dir)
-            self.ramp_problem = None if self.basis_view["basis"] is not None else self.basis_view["problem"]
-        except LimitError as exc:
-            self.user_limits = {k: v for k, v in load_limits(self.dir).items() if k not in IN_BASIS}
-            self.basis_view, self.ramp_problem = study_chain.study_basis(self.dir), exc.message
+        self.user_limits, self.basis_view = current_limits(self.dir)
+        legacy = legacy_ramp(self.dir)
+        self.ramp_problem = (self.basis_view["problem"] if self.basis_view["basis"] is None
+                             else RAMP_LEGACY.format(legacy) if legacy is not None else None)
         dc = self.meta.get("dc_load") if isinstance(self.meta.get("dc_load"), dict) else {}
         self.envelope = dc.get("envelope") if isinstance(dc.get("envelope"), dict) else None
         self.dc_spec = dc.get("spec") if isinstance(dc.get("spec"), dict) else None
@@ -594,7 +594,8 @@ def _setting(inp: _Inputs, item: str, generic: float | None, origin: str = "plac
         default = {"value": float(row["value"]), "source": str(row.get("source") or "assumed"),
                    "origin": "template"}
     else:
-        default = {"value": generic, "source": "assumed", "origin": origin}
+        default = {"value": generic, "source": "assumed", "origin": origin,
+                   **({"title": _pq_title()} if origin == "pq_profile" else {})}
     user = inp.user_limits.get(item)
     # Who set it stays in the sidecar: the scorecard also reaches the copilot.
     shown = {k: v for k, v in user.items() if k != "set_by"} if user is not None else None
@@ -623,11 +624,17 @@ def _ramp_limit(inp: _Inputs) -> tuple[float | None, str, bool]:
     elif crit.get("source") == B.CODE:
         src, assumed = str(crit.get("cite") or B.PQ_PROFILE), False
     elif row is None:
-        src, assumed = PQ_RAMP_LABEL.format(B.PQ_PROFILE), True
+        src, assumed = PQ_RAMP_LABEL.format(_pq_title()), True
     else:
         # a stored basis whose ramp is neither the template's row nor the user's own: its own words
         src, assumed = f"Study basis: {crit.get('note') or 'assumed'}", True
     return value, src, assumed
+
+
+def _pq_title() -> str:
+    """The PQ profile's title, the words the ramp's fallback is named by (never its id, UX)."""
+    from services.study_chain import basis as B
+    return str(B._load_profile(B.PQ_PROFILE).get("title") or "generic assumed limits")
 
 
 def _ramp_default(inp: _Inputs) -> float | None:
@@ -3340,22 +3347,28 @@ def grid_readiness_for(project, profile: str | None = None, *, source: str = "li
 
 class RampUnreadable(Exception):
     """The project's connection ramp limit cannot be read; the message says why
-    ("the ramp limit could not be read (…)", DC 40c R3)."""
+    ("The ramp limit could not be read: …", DC 40c R3). Islanded is not this: it has no ramp (None)."""
 
 
 def connection_ramp(project) -> float | None:
     """The project's connection ramp limit (MW/min): the scorecard's ``ramp_rate`` row, built alone with the same
     `_ramp_row` the full scorecard uses, so the sizing paths and the load views share one source, the study basis's
     poc_ramp (study-chain 09, DC40C-RAMP (a)). None only when the project is islanded: its connection rows are
-    excluded (SH41-OFFGRID-1). A limit that cannot be read raises RampUnreadable naming why, never None. A read: no
-    lock of its own; a ramp saved before the basis held it is carried over (``grid_limits.carry_over_ramp``)."""
+    excluded (SH41-OFFGRID-1). A limit that cannot be read raises RampUnreadable saying why, never None. A read: no
+    lock, nothing written."""
+    from fastapi import HTTPException
+
     try:
         d, n, profile, codes, _ = _project_inputs(project, None, "live")
-        prof, error = _load_profile(profile, (codes,))
-        inp = _Inputs(d, n, prof, error, None, None)
-    except Exception as exc:  # noqa: BLE001 — named, never a traceback and never "no ramp"
+    except HTTPException as exc:  # a grid-code setting that cannot be read: its own words
+        detail = exc.detail if isinstance(exc.detail, dict) else {}
+        raise RampUnreadable(RAMP_UNREADABLE.format(
+            str(detail.get("message") or "the project's grid code cannot be read").rstrip("."))) from exc
+    except (OSError, ValueError, KeyError) as exc:
         logger.warning("connection_ramp: project inputs unreadable: %s", exc, exc_info=True)
-        raise RampUnreadable(RAMP_UNREADABLE.format("the project's inputs could not be read")) from exc
+        raise RampUnreadable(RAMP_UNREADABLE.format("the project's network cannot be read")) from exc
+    prof, error = _load_profile(profile, (codes,))
+    inp = _Inputs(d, n, prof, error, None, None)
     if grid_case(inp) == "islanded":
         return None
     row = _ramp_row(inp)
@@ -3363,7 +3376,7 @@ def connection_ramp(project) -> float | None:
         raise RampUnreadable(row["source"])
     ramp = float(row["limit"])
     if not (math.isfinite(ramp) and ramp > 0):
-        raise RampUnreadable(RAMP_UNREADABLE.format(f"a ramp limit of {ramp:g} MW/min is not a finite number above 0"))
+        raise RampUnreadable(RAMP_UNREADABLE.format(f"a limit of {ramp:g} MW/min is not a finite number above 0"))
     return ramp
 
 

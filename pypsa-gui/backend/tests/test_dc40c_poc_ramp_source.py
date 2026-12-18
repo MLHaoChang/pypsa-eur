@@ -28,7 +28,8 @@ sys.path.insert(0, str(BACKEND / "project_templates"))
 import eh_templates as T  # noqa: E402
 
 CE = "/api/campus-electrical"
-PQ_LABEL = "assumed (PQ profile generic_assumed): not scaled to this connection"
+PQ_TITLE = "Generic assumed limits (placeholder until a real grid code is supplied)"
+PQ_LABEL = f"PQ profile “{PQ_TITLE}”: not scaled to this connection"
 
 
 @pytest.fixture
@@ -78,17 +79,23 @@ def _set_row(d, **fields):
 
 
 @pytest.mark.parametrize("fields, words", [
-    ({"unit": "MW/s"}, "the template's connection ramp row must be in MW/min"),
-    ({"value": float("nan")}, "the template's connection ramp row must be a finite number above 0"),
-    ({"value": 0}, "the template's connection ramp row must be a finite number above 0"),
-    ({"value": -4.0}, "the template's connection ramp row must be a finite number above 0"),
-    ({"value": "4"}, "the template's connection ramp row must be a finite number above 0"),
-    ({"value": True}, "the template's connection ramp row must be a finite number above 0"),
+    ({"unit": "MW/s"}, "is in MW/s, not MW/min"),
+    ({"unit": None}, "is in no unit, not MW/min"),
+    ({"value": float("nan")}, "reads nan, not a number above 0 MW/min"),
+    ({"value": 0}, "reads 0, not a number above 0 MW/min"),
+    ({"value": -4.0}, "reads -4.0, not a number above 0 MW/min"),
+    ({"value": "4"}, "reads 4, not a number above 0 MW/min"),
+    ({"value": True}, "reads True, not a number above 0 MW/min"),
 ])
-def test_a_bad_connection_ramp_row_is_refused_by_name(fields, words):
+def test_a_bad_connection_ramp_row_is_refused_naming_the_template_and_the_row(fields, words):
+    """R1 and GK A D5: a row that is there but cannot be read is refused by name, never read as absent."""
     row = {"item": "connection_ramp", "value": 4.0, "unit": "MW/min", "note": "n", **fields}
-    with pytest.raises(B.BasisError, match=f"^{words}$"):
+    with pytest.raises(B.BasisError) as err:
+        B._poc_ramp({"id": "eh_datacenter", "ledger": [row]})
+    assert str(err.value) == f"the template eh_datacenter's connection ramp row {words}"
+    with pytest.raises(B.BasisError) as err:
         B._poc_ramp({"ledger": [row]})
+    assert str(err.value) == f"the template's connection ramp row {words}"
 
 
 def test_a_bad_row_reads_could_not_be_read_on_the_scorecard(tmp_path):
@@ -96,11 +103,9 @@ def test_a_bad_row_reads_could_not_be_read_on_the_scorecard(tmp_path):
     _set_row(d, unit="MW/s")
     row = _row(d, n)
     assert row["limit"] is None and row["verdict"] == "unknown" and row["assumed"] is True
-    assert row["source"] == ("the ramp limit could not be read (the template's connection ramp row must be in "
-                             "MW/min, so the default study basis cannot be built)")
-    assert row["note"].startswith("The ramp limit could not be read (the template's connection ramp row must be "
-                                  "in MW/min, so the default study basis cannot be built)")
-    assert "profile on this project" in row["note"]
+    assert row["source"] == ("The ramp limit could not be read: the template eh_datacenter's connection ramp row "
+                             "is in MW/s, not MW/min, so the default study basis cannot be built.")
+    assert row["note"].startswith(row["source"])
 
 
 def test_a_good_row_is_the_basis_value_and_an_absent_one_the_pq_profiles():
@@ -124,7 +129,8 @@ def test_no_ledger_row_reads_the_pq_profiles_ramp_at_any_connection_size(tmp_pat
     assert row["limit"] == 30.0
     assert row["source"] == PQ_LABEL
     assert row["assumed"] is True
-    assert row["setting"]["default"] == {"value": 30.0, "source": "assumed", "origin": "pq_profile"}
+    assert row["setting"]["default"] == {"value": 30.0, "source": "assumed", "origin": "pq_profile",
+                                         "title": PQ_TITLE}
     assert row["setting"]["user"] is None
 
 
@@ -140,7 +146,8 @@ def _corrupt_basis(d):
                                             study_chain.BASIS_KEY: {"schema_version": 999}})
 
 
-UNREADABLE = "the ramp limit could not be read (the stored study basis is invalid: a study basis has schema version 1)"
+UNREADABLE = ("The ramp limit could not be read: the stored study basis is invalid: a study basis has schema "
+              "version 1.")
 
 
 def test_an_unreadable_basis_is_named_on_the_scorecard_and_by_connection_ramp(client, hub):
@@ -149,8 +156,9 @@ def test_an_unreadable_basis_is_named_on_the_scorecard_and_by_connection_ramp(cl
     row = _ramp(client, name)
     assert row["limit"] is None and row["verdict"] == "unknown"
     assert row["source"] == UNREADABLE
-    with pytest.raises(G.RampUnreadable, match=r"^the ramp limit could not be read \(the stored study basis"):
+    with pytest.raises(G.RampUnreadable) as err:
         G.connection_ramp(SimpleNamespace(name=name, storage_path=str(d), project_kind=None, org_id=None, id=None))
+    assert str(err.value) == UNREADABLE
 
 
 def _open(monkeypatch, seen):
@@ -168,9 +176,12 @@ def test_an_unreadable_basis_is_named_by_the_smoothing_screen(client, hub, monke
     _open(monkeypatch, seen)
     _corrupt_basis(d)
     r = client.get(f"{CE}/{name}/dc-load/smoothing")
+    assert r.status_code == 200, r.text
+    assert r.json() == {"state": "current", "ramp_problem": UNREADABLE}
+    assert seen == [None]  # the view reads as it does with no ramp: never "current" (ramp_unknown)
+    r = client.get(f"{CE}/{name}/dc-load/smoothing/windows/0")
     assert r.status_code == 409
     assert r.json()["detail"] == {"error_kind": "ramp_limit_unreadable", "message": UNREADABLE, "field": None}
-    assert seen == []
 
 
 def test_an_unreadable_basis_is_named_in_the_sizing_note(client, hub):
@@ -178,10 +189,7 @@ def test_an_unreadable_basis_is_named_in_the_sizing_note(client, hub):
     _corrupt_basis(d)
     r = client.get(f"/api/projects/{name}/intent-comparison/defaults")
     assert r.status_code == 200, r.text
-    assert r.json()["ramp_mw_per_min"] == {
-        "value": None, "source": None,
-        "reason": "The ramp limit could not be read (the stored study basis is invalid: a study basis has "
-                  "schema version 1)."}
+    assert r.json()["ramp_mw_per_min"] == {"value": None, "source": None, "reason": UNREADABLE}
 
 
 def test_an_islanded_project_has_no_ramp_and_excludes_the_row(client, tmp_projects_dir, project_storage_dir):
@@ -224,7 +232,7 @@ def test_every_registered_template_has_a_connection_ramp_row(tmp_path, tid):
         assert ramp[0]["source"].startswith("Template assumption: 10% of the ")
 
 
-# ── R5: a ramp the sidecar saved before the basis held it is carried over, never dropped ──
+# ── R5 (b): a ramp the sidecar saved before the basis held it is named, never dropped and never written on read ──
 
 
 def _legacy(d, value=7.5):
@@ -233,76 +241,79 @@ def _legacy(d, value=7.5):
         "set_at": "2026-11-01T00:00:00+00:00", "default": {"value": 4.0, "source": "assumed"}}}))
 
 
-def test_a_stored_sidecar_ramp_is_carried_into_the_basis(client, hub):
-    name, d = hub
-    _legacy(d)
-    row = _ramp(client, name)
-    assert row["limit"] == 7.5
-    assert row["source"] == "Your value (datasheet): offer letter, table 2"
-    view = study_chain.study_basis(d)
-    assert view["basis"]["criteria"]["poc_ramp"]["value"] == 7.5
-    assert view["basis"]["criteria"]["poc_ramp"]["note"] == "offer letter, table 2"
-    assert "poc_ramp" in view["overridden"]
-    stored = json.loads((d / L.SIDECAR_NAME).read_text())["connection_ramp"]
-    assert stored["value"] is None and stored["source"] == "datasheet" and stored["set_by"] == "a@example.com"
-    # once carried over, a second read writes nothing
-    before = (d / L.SIDECAR_NAME).read_bytes(), (d / "metadata.json").read_bytes()
-    assert _ramp(client, name)["limit"] == 7.5
-    assert ((d / L.SIDECAR_NAME).read_bytes(), (d / "metadata.json").read_bytes()) == before
+LEGACY = ("The ramp limit could not be read: a limit of 7.5 MW/min was saved in Grid readiness before the study "
+          "basis held it; save it again in Connection.")
 
 
-def test_a_sidecar_ramp_that_disagrees_with_the_basis_is_refused_by_name(client, hub):
+def test_a_stored_sidecar_ramp_is_named_in_every_reader_and_nothing_is_written(client, hub, monkeypatch):
+    """GK A D1/D2: the scorecard, the smoothing screen, the sizing note, connection_ramp and the chat card all
+    say it; the field is prefilled with it; no read writes the basis or the sidecar."""
     name, d = hub
-    study_chain.override_criterion(d, "poc_ramp", 9.0, "Expert table")
     _legacy(d)
     before = (d / L.SIDECAR_NAME).read_bytes(), (d / "metadata.json").read_bytes()
     row = _ramp(client, name)
-    assert row["limit"] is None
-    assert row["source"] == ("the ramp limit could not be read (the Connection limits hold 7.5 MW/min and the "
-                             "study basis 9 MW/min; set the ramp limit once in Connection)")
+    assert (row["limit"], row["source"]) == (None, LEGACY)
+    assert row["setting"]["user"]["value"] == 7.5 and row["setting"]["user"]["source"] == "datasheet"
+    seen = []
+    _open(monkeypatch, seen)
+    assert client.get(f"{CE}/{name}/dc-load/smoothing").json() == {"state": "current", "ramp_problem": LEGACY}
+    assert client.get(f"{CE}/{name}/dc-load/smoothing/export.csv").json()["detail"] == {
+        "error_kind": "ramp_limit_unreadable", "message": LEGACY, "field": None}
+    r = client.get(f"/api/projects/{name}/intent-comparison/defaults")
+    assert r.json()["ramp_mw_per_min"] == {"value": None, "source": None, "reason": LEGACY}
+    with pytest.raises(G.RampUnreadable) as err:
+        G.connection_ramp(SimpleNamespace(name=name, storage_path=str(d), project_kind=None, org_id=None, id=None))
+    assert str(err.value) == LEGACY
+    from harness import campus_cards
+    own, now = campus_cards._limit_state(SimpleNamespace(name=name, storage_path=str(d), project_kind=None,
+                                                         org_id=None, id=None), "connection_ramp")
+    assert own["value"] == 7.5 and now["value"] == 7.5
     assert ((d / L.SIDECAR_NAME).read_bytes(), (d / "metadata.json").read_bytes()) == before
-    # saving it once in Connection settles it
+    assert "poc_ramp" not in study_chain.study_basis(d)["overridden"]
+
+
+def test_one_save_moves_a_stored_sidecar_ramp_into_the_basis(client, hub):
+    name, d = hub
+    _legacy(d)
     r = client.put(f"{CE}/{name}/grid-readiness/limits/connection_ramp",
-                   json={"value": 8.0, "source": "code", "note": "connection offer"})
+                   json={"value": 7.5, "source": "datasheet", "note": "offer letter, table 2"})
     assert r.status_code == 200, r.text
-    assert _ramp(client, name)["limit"] == 8.0
-
-
-def test_a_sidecar_ramp_equal_to_the_basis_only_loses_its_copy(client, hub):
-    name, d = hub
-    study_chain.override_criterion(d, "poc_ramp", 7.5, "Expert table")
-    _legacy(d)
-    assert _ramp(client, name)["limit"] == 7.5
+    crit = study_chain.study_basis(d)["basis"]["criteria"]["poc_ramp"]
+    assert (crit["value"], crit["note"]) == (7.5, "offer letter, table 2")
     assert json.loads((d / L.SIDECAR_NAME).read_text())["connection_ramp"]["value"] is None
-    assert study_chain.study_basis(d)["basis"]["criteria"]["poc_ramp"]["note"] == "Expert table"
-
-
-def test_a_sidecar_ramp_equal_to_the_template_row_keeps_the_users_source(client, hub):
-    name, d = hub
-    _legacy(d, value=4.0)  # the template's own 4 MW/min, confirmed from a datasheet
     row = _ramp(client, name)
-    assert (row["limit"], row["source"]) == (4.0, "Your value (datasheet): offer letter, table 2")
-    assert "poc_ramp" in study_chain.study_basis(d)["overridden"]
+    assert (row["limit"], row["source"]) == (7.5, "Your value (datasheet): offer letter, table 2")
 
 
-def test_a_basis_change_between_the_read_and_the_carry_over_is_never_overwritten(client, hub, monkeypatch):
-    """GK A rule 132: the compare runs inside the metadata write, so an override saved after the sidecar was
-    read is found there and refused, never overwritten by the old sidecar value."""
+def test_a_stored_sidecar_ramp_equal_to_the_template_is_still_named(client, hub):
     name, d = hub
-    _legacy(d)
-    real = L.load_limits
+    _legacy(d, value=4.0)  # the template's own 4 MW/min: the user's datasheet source is not dropped either
+    row = _ramp(client, name)
+    assert row["limit"] is None and row["source"].startswith("The ramp limit could not be read: a limit of 4 MW/min")
 
-    def read_then_override(project_dir):
-        out = real(project_dir)
-        study_chain.override_criterion(d, "poc_ramp", 9.0, "Expert table")  # lands between read and write
-        monkeypatch.setattr(L, "load_limits", real)
-        return out
 
-    monkeypatch.setattr(L, "load_limits", read_then_override)
-    with pytest.raises(L.RampConflict, match="hold 7.5 MW/min and the study basis 9 MW/min"):
-        L.carry_over_ramp(d)
-    assert study_chain.study_basis(d)["basis"]["criteria"]["poc_ramp"]["value"] == 9.0
-    assert json.loads((d / L.SIDECAR_NAME).read_text())["connection_ramp"]["value"] == 7.5
+# ── D3: the Connection field stales exactly the stages that judge poc_ramp ──
+
+
+def _stale(d) -> dict:
+    return {st["stage"]: (st.get("stale_because") or []) for st in study_chain.chain_state(d)["stages"]}
+
+
+@pytest.mark.parametrize("change", ["set", "clear"])
+def test_setting_or_clearing_the_ramp_stales_only_its_judges(client, hub, change):
+    name, d = hub
+    url = f"{CE}/{name}/grid-readiness/limits/connection_ramp"
+    if change == "clear":
+        assert client.put(url, json={"value": 6.0, "source": "datasheet", "note": "x"}).status_code == 200
+    judges = [s for s, ids in B.STAGE_CRITERIA.items() if "poc_ramp" in ids]
+    assert {"dynamics", "load"} <= set(judges) and "ram" not in judges  # report judges every criterion
+    for stage in ("load", "ram"):
+        study_chain.record_stage(d, stage, network_fingerprint="net-a", criteria=list(B.STAGE_CRITERIA[stage]))
+    r = client.put(url, json={"value": 9.0, "source": "code", "note": "y"}) if change == "set" else client.delete(url)
+    assert r.status_code == 200, r.text
+    stale = _stale(d)
+    assert "basis:poc_ramp" in stale["load"]
+    assert all("basis:poc_ramp" not in why for s, why in stale.items() if s not in judges)
 
 
 # ── R6: one source; each reader's body pinned by a literal ──
@@ -331,7 +342,8 @@ def test_the_inline_field_writes_the_basis_and_its_reset_puts_it_back(client, hu
     assert r.status_code == 200, r.text
     assert r.json()["value"] == 6.0
     crit = study_chain.study_basis(d)["basis"]["criteria"]["poc_ramp"]
-    assert (crit["value"], crit["note"], crit["source"]) == (6.0, "set in Connection limits", "user_choice")
+    assert (crit["value"], crit["note"], crit["source"]) == (6.0, "set in Connection limits; no note given",
+                                                             "user_choice")
     assert json.loads((d / L.SIDECAR_NAME).read_text())["connection_ramp"]["value"] is None
     row = _ramp(client, name)
     assert (row["limit"], row["source"]) == (6.0, "Your value (datasheet)")

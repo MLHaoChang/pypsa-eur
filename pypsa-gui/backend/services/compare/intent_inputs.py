@@ -198,8 +198,9 @@ def resolve(
         )
     else:
         # DC 40c R3: a limit that could not be read says why, never "none".
-        why = (ramp_row or {}).get("source") or "the project has none"
-        raise IntentInputsRefusal(f"Grid ramp limit: {why}; enter it in MW/min")
+        why = (ramp_row or {}).get("source")
+        raise IntentInputsRefusal(f"{why.rstrip('.')}; enter the grid ramp limit in MW/min" if why
+                                  else "Grid ramp limit: the project has none; enter it in MW/min")
 
     if req.get("envelope") is not None:
         sources["envelope"] = SOURCE_REQUEST
@@ -261,7 +262,9 @@ def _no_ramp_reason(ramp_row: dict | None) -> str:
     """Why the sizing has no ramp limit: the scorecard row's words when it has
     one but no limit ("the ramp limit could not be read (…)", DC 40c R3)."""
     why = (ramp_row or {}).get("source")
-    return f"{why[0].upper()}{why[1:]}." if why else "The project has no ramp limit."
+    if not why:
+        return "The project has no ramp limit."
+    return f"{why[0].upper()}{why[1:]}" + ("" if why.endswith(".") else ".")
 
 
 def defaults(

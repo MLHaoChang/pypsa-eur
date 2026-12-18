@@ -586,13 +586,15 @@ def _poc_ramp(template: Mapping) -> dict:
     above 0 is refused by name, never read as absent (DC 40c R1)."""
     row = _ledger_row(template, "connection_ramp")
     if row is not None:
+        # GK A D5: the refusal names the template and the row's unit or value (template data, not user input).
+        whose = f"the template {template['id']}'s" if _text(template.get("id")) else "the template's"
         _need(
             row.get("unit") == "MW/min",
-            "the template's connection ramp row must be in MW/min",
+            f"{whose} connection ramp row is in {row.get('unit') or 'no unit'}, not MW/min",
         )
         _need(
             _finite(row.get("value")) and row["value"] > 0,
-            "the template's connection ramp row must be a finite number above 0",
+            f"{whose} connection ramp row reads {row.get('value')}, not a number above 0 MW/min",
         )
         return {
             "value": float(row["value"]),

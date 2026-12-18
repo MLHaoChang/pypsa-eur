@@ -19,8 +19,10 @@ The ramp's value lives in the study basis (owner decision DC40C-RAMP (a)): a
 set writes the basis's ``poc_ramp`` override (``study_chain.override_criterion``)
 and the sidecar keeps the ramp's source and note only; a clear puts the basis
 criterion back to its default. ``user_limits`` reads the ramp back from the
-basis. A sidecar saved before then holds the ramp's value itself; it is carried
-over into the basis (``carry_over_ramp``), never dropped.
+basis. A sidecar saved before then holds the ramp's value itself: a read never
+writes it into the basis (GK A, DC 40c R5 (b)); ``legacy_ramp`` names it, so the
+ramp reads "could not be read" until it is saved again in Connection, which
+moves it into the basis. It is never dropped.
 
 ``source`` is one of ``SOURCES``; only ``assumed`` leaves the limit to check.
 The band of concern (``grid_readiness.OSCILLATION_BAND_HZ``) stays a
@@ -47,7 +49,7 @@ SOURCE_ONLY = frozenset({"fault_level"})
 #: The items whose value the study basis holds, by criterion (DC40C-RAMP (a)).
 IN_BASIS = {"connection_ramp": "poc_ramp"}
 #: The basis note of a ramp set with no note of its own (a user choice needs one).
-RAMP_NOTE = "set in Connection limits"
+RAMP_NOTE = "set in Connection limits; no note given"
 
 _LOCKS: dict[str, threading.Lock] = {}
 _LOCKS_GUARD = threading.Lock()
@@ -204,51 +206,25 @@ def clear_limit(project_dir, item: str) -> bool:
     return was
 
 
-def carry_over_ramp(project_dir) -> None:
-    """Move a ramp value a sidecar saved before DC40C-RAMP (a) into the study
-    basis (R5): the basis takes it as the user's ``poc_ramp`` with its note, and
-    the sidecar keeps its source and note only. A basis already at that value
-    only loses the sidecar's copy; one holding another value of its own is
-    refused by name (``RampConflict``), both kept as they are. The basis's
-    compare and write are one metadata write (``study_chain.carry_over_criterion``).
-    Idempotent: a sidecar with no ramp value is left untouched."""
-    from services import study_chain
-    project_dir = pathlib.Path(project_dir)
-    with _lock(project_dir):
-        state = load_limits(project_dir)
-        entry = state.get("connection_ramp")
-        if entry is None or entry.get("value") is None:
-            return
-        value = float(entry["value"])
-        try:
-            study_chain.carry_over_criterion(project_dir, IN_BASIS["connection_ramp"], value,
-                                             entry.get("note") or RAMP_NOTE)
-        except study_chain.CriterionConflict as exc:
-            raise RampConflict(
-                f"the Connection limits hold {value:g} MW/min and the study basis {float(exc.held):g} MW/min; "
-                "set the ramp limit once in Connection") from exc
-        except _basis_failures() as exc:
-            raise LimitError("ramp_limit_unwritable",
-                             f"a ramp limit of {value:g} MW/min saved in Connection limits could not be carried "
-                             f"into the study basis ({exc})") from exc
-        state["connection_ramp"] = {**entry, "value": None}
-        _write(project_dir, state)
-
-
-class RampConflict(LimitError):
-    """A sidecar ramp from before DC40C-RAMP (a) and a basis override that differ."""
-
-    def __init__(self, message: str):
-        super().__init__("ramp_limit_conflict", message)
+def legacy_ramp(project_dir) -> float | None:
+    """The ramp value a sidecar saved before the study basis held it
+    (DC40C-RAMP (a)), or None. A read: nothing is written."""
+    entry = load_limits(project_dir).get("connection_ramp")
+    return float(entry["value"]) if entry is not None and entry.get("value") is not None else None
 
 
 def user_limits(project_dir, view: dict) -> dict:
     """``load_limits`` with the ramp as the study basis ``view``
     (``study_chain.study_basis``) holds it: the user's ramp when the basis
     overrides ``poc_ramp`` (its value from the basis, its source and note from
-    the sidecar, else ``assumed`` and the basis's note), else none."""
+    the sidecar, else ``assumed`` and the basis's note), else none. A ramp the
+    sidecar saved before the basis held it (``legacy_ramp``) stays the user's
+    entry as saved, so the field shows it until it is saved again."""
     limits = load_limits(project_dir)
     kept = limits.pop("connection_ramp", None)
+    if kept is not None and kept.get("value") is not None:
+        limits["connection_ramp"] = kept
+        return limits
     basis, cid = view.get("basis"), IN_BASIS["connection_ramp"]
     if basis is None or cid not in (view.get("overridden") or ()):
         return limits
@@ -262,12 +238,10 @@ def user_limits(project_dir, view: dict) -> dict:
 
 
 def current_limits(project_dir) -> tuple[dict, dict]:
-    """``(limits, view)``: the user's limits as every reader takes them, a
-    pre-basis ramp carried over first (``carry_over_ramp``), then
+    """``(limits, view)``: the user's limits as every reader takes them,
     ``user_limits`` over the project's study basis ``view``
-    (``study_chain.study_basis``, read after the carry-over)."""
+    (``study_chain.study_basis``). A read: nothing is written."""
     from services import study_chain
-    carry_over_ramp(project_dir)
     view = study_chain.study_basis(project_dir)
     return user_limits(project_dir, view), view
 
@@ -280,12 +254,7 @@ def with_user_limits(template: dict | None, project_dir) -> dict | None:
     file itself is not touched."""
     if template is None:
         return None
-    try:
-        limits, _ = current_limits(project_dir)
-    except LimitError:
-        # A ramp that cannot be carried over (RampConflict) or written: the flow reads the template's
-        # row; the scorecard names the problem ("the ramp limit could not be read").
-        limits = {k: v for k, v in load_limits(project_dir).items() if k not in IN_BASIS}
+    limits, _ = current_limits(project_dir)
     if not limits:
         return template
     ledger = []

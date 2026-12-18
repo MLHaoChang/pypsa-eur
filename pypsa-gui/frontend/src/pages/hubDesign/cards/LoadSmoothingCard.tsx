@@ -15,13 +15,14 @@ import { powerQualityKey } from '../../../api/studyChain'
 import { PageSection } from '../../../components/PageKit'
 import ResultState from '../../../components/ResultState'
 import { errorKind } from '../../../api/profiles'
+import { blockerMessage } from '../../../utils/blockerMessage'
 import { openSectionInExpert, openSectionInGuided, withReturnFrom } from '../../../layout/flowNavigation'
 import { useUIStore } from '../../../store/uiStore'
 import { nk } from '../../../utils/queryKeys'
 import { CHART_AXIS, CHART_GRID, CHART_TOOLTIP, downloadBlob, yAxisLabel } from '../../results/shared'
 import {
   DOWNLOAD_SCHEDULE, DOWNLOAD_SERIES, GENERATE_AGAIN_LABEL, GENERATE_LABEL, GENERATING_LABEL, GENERATING_STATUS, GUIDED_ROWS,
-  IDLE_NOTE, LOAD_TITLE, REMEDY_EXPERT, REMEDY_GUIDED, RUN_SETTINGS_TITLE, SETTINGS_LINK, SETTINGS_REMEDY_KINDS, NEXT_LABEL, NOT_RUN_REASON, RAMP_LINK, RAMP_UNKNOWN_REASON, RUN_AGAIN_LABEL, RUN_REFUSAL_OTHER,
+  IDLE_NOTE, LOAD_TITLE, REMEDY_EXPERT, REMEDY_GUIDED, RUN_SETTINGS_TITLE, SETTINGS_LINK, SETTINGS_REMEDY_KINDS, NEXT_LABEL, NOT_RUN_REASON, RAMP_LINK, RAMP_UNREADABLE_KIND, RAMP_UNKNOWN_REASON, RUN_AGAIN_LABEL, RUN_REFUSAL_OTHER,
   RUN_REFUSALS, RUN_WAIT_KINDS, SIGN_NOTE, STALE_REASON, UNAVAILABLE_REASON, WORKLOAD_TITLE, basisText, isAssumedSource,
   rowFigure, settingRows, socBandText, windowLabel, workloadRows, type CurrentSmoothing,
 } from '../loadSmoothingWords'
@@ -65,8 +66,10 @@ export function useGenerate(project: string) {
     return () => clearTimeout(t)
   }, [waiting]) // eslint-disable-line react-hooks/exhaustive-deps
   const kind = m.isError ? errorKind(m.error) : null
-  const refusal = m.isError ? (kind && RUN_REFUSALS[kind]) || RUN_REFUSAL_OTHER : null
-  return { run: () => m.mutate(project), busy: m.isPending, blocked: m.isPending || waiting, refusal, remedy: !!kind && SETTINGS_REMEDY_KINDS.has(kind) }
+  // DC 40c R3: an unreadable ramp limit says why in the server's own plain words (built for this, not engine text).
+  const ramp = kind === RAMP_UNREADABLE_KIND ? blockerMessage(m.error) : null
+  const refusal = m.isError ? ramp || (kind && RUN_REFUSALS[kind]) || RUN_REFUSAL_OTHER : null
+  return { run: () => m.mutate(project), busy: m.isPending, blocked: m.isPending || waiting, refusal, remedy: !!kind && SETTINGS_REMEDY_KINDS.has(kind), rampLink: !!ramp }
 }
 
 type Gen = ReturnType<typeof useGenerate>
@@ -85,6 +88,10 @@ function GenerateControl({ gen, label, quiet = false, expert = false }: { gen: G
       <span role="status" data-testid="load-smoothing-generate-status"
         className={`text-[11px] ${!gen.busy && gen.refusal ? 'text-danger' : 'text-muted'}`}>
         {gen.busy ? GENERATING_STATUS : gen.refusal ? gen.refusal + (gen.remedy ? (expert ? REMEDY_EXPERT : REMEDY_GUIDED) : '') : ''}
+        {!gen.busy && gen.rampLink && (
+          <>{' '}<button type="button" data-testid="load-smoothing-ramp-link" onClick={openConnection}
+            className="text-link underline">{RAMP_LINK}</button></>
+        )}
         {!gen.busy && gen.remedy && !expert && (
           <>{' '}<button type="button" data-testid="load-smoothing-settings-link" onClick={openSettings}
             className="text-link underline">{SETTINGS_LINK}</button></>
@@ -300,7 +307,7 @@ export function LoadSmoothingBlock({ expert = false }: { expert?: boolean }) {
     )
   } else if (d.state === 'stale' && d.reason === 'ramp_unknown') {
     body = (
-      <ResultState state="stale" reason={RAMP_UNKNOWN_REASON}>
+      <ResultState state="stale" reason={d.ramp_problem ?? RAMP_UNKNOWN_REASON}>
         <button type="button" data-testid="load-smoothing-ramp-link" onClick={openConnection}
           className="self-start text-[11px] text-link underline">{RAMP_LINK}</button>
       </ResultState>
