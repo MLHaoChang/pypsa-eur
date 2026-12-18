@@ -3,7 +3,7 @@
 
 # GC-11 Benchmark: IEC 61400-27-2 pre-filter and transient / quasi-steady sub-windows
 
-Status: ready-for-agent
+Status: done (2026-12-18): merged in #2782. Follow-up still open: G2 (check the assumed 15 Hz cut-off and 0.14 / 0.5 s durations against IEC 61400-27-1 Annex C and 27-2).
 Type: task
 Parent: `.scratch/grid-compliance/spec.md` (follow-up of GC-07, GK A2 condition B1)
 Gated: yes (GK A, gridspine)

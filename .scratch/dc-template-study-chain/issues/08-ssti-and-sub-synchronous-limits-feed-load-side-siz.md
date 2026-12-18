@@ -34,3 +34,5 @@ Paths are relative to `pypsa-gui/backend/` unless they start with `gridspine/`, 
 - Expert: Band table
 
 Each PR states the before/after template results when it changes them (MONEY-YR-SEED-1 pattern).
+
+**2026-12-18 audit (still open).** Missing: the sizing-loop forward check that cuts BESS power or the filter (`sizing_loop.py`, `load_smoothing.py` have no ssti/subsync references; `static/ssti_uif.py` and `subsync_scan.py` exist), the test where a step inside a torsional band fails before smoothing and passes after, and the cut recorded in the loop history with its source. No PR yet.

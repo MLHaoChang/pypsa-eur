@@ -34,3 +34,5 @@ New `services/solver/contingency_dispatch.py`, `operational.py`, `island.py`
 - As described under What.
 
 Each PR states the before/after template results when it changes them (MONEY-YR-SEED-1 pattern).
+
+**2026-12-18 audit (still open).** No PR yet. Missing: `services/solver/contingency_dispatch.py` (two-stage normal plus emergency co-optimisation), the per-mode cost split, and expected shortfall for infeasible contingencies.

@@ -34,3 +34,5 @@ New `services/study_chain/feedback.py`, `sizing_loop.py`, `harness` durable task
 - As described under What.
 
 Each PR states the before/after template results when it changes them (MONEY-YR-SEED-1 pattern).
+
+**2026-12-18 audit (still open).** No PR yet. Missing: `services/study_chain/feedback.py` (plan, RAM and dispatch outer loop), the cost-drop flag between rounds, keeping finished rounds on a stopped run, convergence on the template, per-round stage records.

@@ -35,3 +35,5 @@ A multi-party site (landlord, tenant, IPP, offtaker) cannot be set up, so the bu
 new `pypsa-gui/frontend/src/pages/hubDesign/PartyBoard.tsx`, `pypsa-gui/backend/services/value_flows*.py`, `pypsa-gui/backend/routers/results.py` (value-flow routes).
 
 ## Comments
+
+**2026-12-18 audit (still open).** `PartyBoard.tsx` and K7b offsite PPA cards (#2801) are merged. K4 boxes stay unticked: not shown on master are editable splits saved into `ValueFlowConfig`, the investment-case hand-oracle test and the data-centre end-to-end; K5/K6 unverified.

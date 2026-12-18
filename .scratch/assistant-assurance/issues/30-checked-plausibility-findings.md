@@ -22,3 +22,5 @@ Named by GK B's amendment on #851 (2026-10-28): Codex K ships the plausibility r
 - lookup re-derives the findings from the recorded result.
 
 Study-harness issue 05's LC-T19 line depends on this item.
+
+**2026-12-18 audit (still open).** Not started: only a keyword hint exists (`harness/providers/wiring.py:311`). Missing: the `get_results(result_kind="plausibility")` adapter, positive control, LC-T19 withholding test, MAC'd record and re-derived lookup. Blocker K #851 (native plausibility rules) has no merged PR.

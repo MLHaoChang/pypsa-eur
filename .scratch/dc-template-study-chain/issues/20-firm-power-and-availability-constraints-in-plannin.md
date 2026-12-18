@@ -35,3 +35,5 @@ The availability figure is the agreed metric from issue 43: import it from `serv
 - As described under What.
 
 Each PR states the before/after template results when it changes them (MONEY-YR-SEED-1 pattern).
+
+**2026-12-18 audit (still open).** No PR yet. Missing: firm-capacity and availability constraints in the planning model (`island.py` has none), the per-technology CAPEX/OPEX/cost split summing to the objective, and the template test after a largest-unit trip.
