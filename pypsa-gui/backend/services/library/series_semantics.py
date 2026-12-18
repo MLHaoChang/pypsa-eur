@@ -280,7 +280,8 @@ def bind(db: DBSession, org_id: UUID, ref: PriceSeriesRef, fields: dict, *,
     Concurrency: as `series_store.put_series`, the (org, kind, name, version)
     unique constraint arbitrates; the retry ROLLS BACK `db`."""
     if not isinstance(fields, dict) or {"series", "schema_version"} & fields.keys():
-        raise ValueError("the semantic fields may not name their series or schema")
+        raise ValueError("the semantic fields must be an object and may not name their "
+                         "series or schema")
     try:
         manifest = SemanticManifest.model_validate({
             **fields, "schema_version": SCHEMA_VERSION,

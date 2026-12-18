@@ -127,7 +127,10 @@ def test_provenance_fields_are_inside_the_hash(field):
     {"unit": "USD/MWh"},                          # head names another currency
     {"unit": "EUR/MWh", "currency": None},         # a money unit needs its currency
     {"unit": "share", "currency": "EUR"},          # a non-money unit has none
+    {"unit": "share", "currency": "EUR", "basis": None},
+    {"unit": "share", "currency": None, "basis": "nominal"},  # basis is money only
     {"unit": "EUR"},                               # a bare code is no unit
+    {"unit": "EUR", "currency": None, "basis": None},
     {"unit": ""},
     {"currency": "eur"},
     {"basis": "real"},                             # real needs its money year
@@ -140,6 +143,7 @@ def test_provenance_fields_are_inside_the_hash(field):
     {"revision": {"source_id": "x", "edition": "1", "resource_sha256": "zz"}},
     {"field_sources": {"verified": "by me"}},     # keys are manifest fields only
     {"field_sources": {"series": "x"}},
+    {"field_sources": {"currency": "  "}},
     {"verified": True},                            # descriptive state never enters
     {"promoted": "2030"},
 ])
@@ -395,6 +399,8 @@ def test_lg_03_03_descriptive_state_cannot_enter_the_manifest(db, org, tmp_path)
             SS.bind(db, org, ref, {**_fields(), **extra}, root=tmp_path)
     with pytest.raises(ValueError):
         SS.bind(db, org, ref, _fields(), descriptive={"x": float("nan")}, root=tmp_path)
+    with pytest.raises(ValueError, match="may not name"):
+        SS.bind(db, org, ref, list(_fields().items()), root=tmp_path)
 
 
 def test_a_semantic_change_is_a_new_version_and_a_return_finds_the_old_one(db, org, tmp_path):
@@ -804,3 +810,45 @@ def _bind_commercial(db, org, tmp_path, n, cfg, *, currency):
         n, cfg, project_dir=None, resolve_ref=lambda r: _flat(), currency=currency,
         series_meta=lambda r: S.series_meta(db, org, r),
         series_semantics=lambda r: SS.resolve(db, org, r, root=tmp_path))
+
+
+def test_valid_but_non_canonical_bytes_are_not_a_manifest(tmp_path):
+    """A copy that parses but is not the canonical rendering (re-indented) has a
+    different hash from what was bound; it is refused, never re-rendered."""
+    from services.library import project_copies as PC
+    from services.library import series_semantics as SS
+
+    pretty = json.dumps(GOLDEN, indent=2, sort_keys=True).encode()
+    with pytest.raises(ValueError, match="canonical"):
+        SS.parse(pretty)
+    assert SS.parse(SS.canonical_bytes(SS.SemanticManifest.model_validate(GOLDEN))).unit == \
+        "EUR/MW/h"
+    pin = {"kind": SS.KIND, "id": "s", "version": 1, "hash": hashlib.sha256(pretty).hexdigest()}
+    assert PC.write(tmp_path, pin, pretty) and PC.read(tmp_path, pin) == (None, True)
+
+
+def test_a_bind_that_keeps_losing_the_version_race_gives_up_loudly(db, org, tmp_path,
+                                                                     monkeypatch):
+    """Every insert collides with the real unique constraint (a reader that never
+    sees v1): after the retries it raises, never returns a ref with no row."""
+    from services.library import series_semantics as SS
+
+    ref = _put(db, org, tmp_path)
+    _bind(db, org, tmp_path, ref)
+    monkeypatch.setattr(SS, "_rows", lambda db_, o, n: [])
+    with pytest.raises(RuntimeError, match="could not bind"):
+        _bind(db, org, tmp_path, ref, node="NL")
+
+
+@pytest.mark.parametrize("raw, words", [
+    ({"unit": "share", "currency": "EUR", "basis": None}, "is not a money unit"),
+    ({"unit": "USD/MWh"}, "is priced in USD; currency must be USD"),
+    ({"unit": "EUR", "currency": None, "basis": None}, "names a currency but no quantity"),
+    ({"field_sources": {"currency": " "}}, "non-empty locator"),
+])
+def test_each_manifest_refusal_says_which_rule(raw, words):
+    from pydantic import ValidationError
+    from services.library import series_semantics as SS
+
+    with pytest.raises(ValidationError, match=words):
+        SS.SemanticManifest.model_validate({**GOLDEN, **raw})
