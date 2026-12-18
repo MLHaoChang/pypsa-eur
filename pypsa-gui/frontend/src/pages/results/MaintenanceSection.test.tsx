@@ -148,6 +148,7 @@ describe('MaintenanceSection', () => {
     fireEvent.click(screen.getByTestId('mw-save'))
     expect((await screen.findByTestId('mw-stale')).textContent).toContain(MW_STALE_WORDS)
     expect((screen.getByTestId('mw-save') as HTMLButtonElement).disabled).toBe(true)
+    expect(screen.queryByTestId('mw-overlap')).toBeNull() // no "none" line beside the overlap line
   })
   it('an unreadable file is replaced only after a named confirmation', async () => {
     vi.mocked(resultsApi.getMaintenance).mockRejectedValue(refusal(409, 'mw_sidecar_unreadable', 'The windows file cannot be read.'))
@@ -192,7 +193,7 @@ describe('the Overlap key', () => {
     vi.mocked(resultsApi.getMaintenance).mockResolvedValue(two([24, 96]) as never)
     renderIt(); await openIt()
     expect((await screen.findByTestId('mw-overlap')).textContent).toContain('Overlap: 48 h with 2 or more elements out.')
-    expect(screen.getByTestId('mw-overlap-pair').textContent).toMatch(/^Transformer 1 and .+: 01-02 to 01-03 \(48 h\)$/)
+    expect(screen.getByTestId('mw-overlap-pair').textContent).toBe('Transformer 1 and Ups 1: 01-02 to 01-03 (48 h)')
     fireEvent.change(screen.getByLabelText('Window 2 from'), { target: { value: '01-03' } })
     expect(screen.getByTestId('mw-overlap').textContent).toContain('Overlap: 24 h with 2 or more elements out.')
     fireEvent.change(screen.getByLabelText('Window 2 from'), { target: { value: '01-04' } })

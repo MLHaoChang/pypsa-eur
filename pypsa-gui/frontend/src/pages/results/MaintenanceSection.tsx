@@ -203,12 +203,12 @@ export default function MaintenanceSection() {
                 </tr>))}
             </tbody>
           </table>)}
-        {drafts.length > 1 && (
+        {drafts.length > 1 && !(same.length > 0 && overlap.pairs.length === 0) && (
           <div className="mt-1 text-[10.5px]" data-testid="mw-overlap">
             <p>{overlap.pairs.length === 0 ? 'Overlap: none.' : `Overlap: ${overlap.totalHours} h with 2 or more elements out.`}</p>
             {pairsShown.map(p => (
               <p key={`${p.a}|${p.b}`} className="text-muted" data-testid="mw-overlap-pair">
-                {sentenceStart(assetLabel(p.a))} and {assetLabel(p.b)}: {p.spans.map(spanWords).join(' · ')}
+                {sentenceStart(assetLabel(p.a))} and {sentenceStart(assetLabel(p.b))}: {p.spans.map(spanWords).join(' · ')}
               </p>))}
             {overlap.pairs.length > OVERLAP_FOLD && (
               <button type="button" className="text-link underline text-[10px]" onClick={() => setAllPairs(v => !v)}>
