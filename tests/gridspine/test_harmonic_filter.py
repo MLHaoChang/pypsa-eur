@@ -533,3 +533,89 @@ def test_a_resonance_only_set_with_tdd_unknown_is_unknown_and_never_chosen():
     assert u["duty_verdict"] == hf.FUNDAMENTAL_ONLY == "fundamental only"
     assert hf.INDICATIVE in u["note"] and hf.SMALLEST_CLEARING in u["note"]
     assert (rows.loc[rows["verdict"] == "reject", "duty_verdict"] != "pass").all()
+
+
+def test_each_branchs_current_in_a_two_branch_set_by_hand():
+    # 33 kV, 5 Mvar each at h_n 4.7 and 6.58, q 40, grid 500 MVA, at the 5th, 2 MVA of plant
+    # current and 1 % of U background: I_set = 2 |Z_s / (Z_set + Z_s)| / (sqrt(3) 33)
+    # + 0.01 * 33 / (sqrt(3) |Z_set + Z_s|); I_b = I_set |Z_set / Z_b|
+    b1 = hf.single_tuned("PoC", 33.0, 5.0, 4.7, 40.0, 60.0)
+    b2 = hf.single_tuned("PoC", 33.0, 5.0, 6.58, 40.0, 60.0)
+    zs = hf.grid_impedance([5.0], 33.0, 500.0)[0]
+    i1, i2 = hf.branch_currents((b1, b2), zs, 5.0, 33.0, 2.0, 1.0)
+    assert i1 == pytest.approx(0.04243327340728018, rel=1e-9)
+    assert i2 == pytest.approx(0.013794232040145621, rel=1e-9)
+    # alone, the 4.7 branch takes more of the 5th than it does beside the 6.58 branch
+    (alone,) = hf.branch_currents((b1,), zs, 5.0, 33.0, 2.0, 1.0)
+    assert alone == pytest.approx(0.03373344571863083, rel=1e-9)
+
+
+def test_without_a_spectrum_the_set_reads_unknown_and_the_spectrum_none():
+    # no unit spectrum, a 19 Mvar bank flags a resonance: never "chosen", never "vendor"
+    d = hf.design(_site("", bank_mvar=19.0, i_l=80.0))
+    rows = d.rows
+    assert d.chosen is None and "chosen" not in set(rows["verdict"])
+    assert (rows["spectrum"] == "none").all()
+    assert "vendor" not in set(rows["spectrum"])
+    assert (
+        rows.loc[rows["verdict"] == "unknown", "duty_verdict"] == "fundamental only"
+    ).all()
+    d = hf.design(_site("", spectrum="5: 20, 6: 0.5, 7: 14", i_l=40.0))
+    assert (d.rows["spectrum"] == "vendor").all()
+
+
+def test_the_c_types_tuned_capacitor_c2_duty_by_hand():
+    # 33 kV, 10 Mvar, h_n 2.82, q_c 2, 50 Hz: X_C1 108.9, X_L = X_C2 = 108.9 / (2.82^2 - 1), R = 2 h_n X_L
+    # I_1 = 1.05 U / (sqrt(3) X_C1) all through L-C2; at the 3rd C2 takes |R / (j (3 X_L - X_C2 / 3) + R)|
+    # of 0.01 kA; V_C2,h = sqrt(3) I_C2,h X_C2 / h; nameplate V_R2 = its own RMS voltage here
+    f = hf.c_type("MV", 33.0, 10.0, 2.82, 2.0, 50.0)
+    x2 = 108.9 / (2.82**2 - 1)
+    r = 2.0 * 2.82 * x2
+    i1 = 1.05 * 33.0 / (math.sqrt(3) * 108.9)
+    i3 = 0.01 * abs(r / (1j * (3 * x2 - x2 / 3) + r))
+    v1, v3 = math.sqrt(3) * i1 * x2, math.sqrt(3) * i3 * x2 / 3
+    v_r2 = math.hypot(v1, v3)
+    d = hf.duty(f, {3.0: 0.01})
+    assert d["c2_v_rated_kv"] == pytest.approx(v_r2, rel=1e-12)
+    assert d["c2_v_rated_kv"] == pytest.approx(4.98456097974295, rel=1e-9)
+    assert d["c2_q_rated_mvar"] == pytest.approx(v_r2**2 / x2, rel=1e-12)
+    assert d["c2_v_rms_ratio"] == pytest.approx(1.0, rel=1e-12)
+    assert d["c2_v_peak_ratio"] == pytest.approx((v1 + v3) / v_r2, rel=1e-12)
+    assert d["c2_v_peak_ratio"] == pytest.approx(1.016267385327466, rel=1e-9)
+    assert d["c2_i_rms_ratio"] == pytest.approx(
+        math.hypot(i1, i3) * math.sqrt(3) * x2 / v_r2, rel=1e-12
+    )
+    assert d["c2_kvar_ratio"] == pytest.approx(
+        math.sqrt(3) * (v1 * i1 + v3 * i3) * x2 / v_r2**2, rel=1e-12
+    )
+    # a single-tuned bank has no C2
+    assert not any(k.startswith("c2_") for k in hf.duty(_hand(), {5.0: 0.01}))
+
+
+def test_a_corner_judges_c2_against_the_nominal_nameplate_and_names_an_overload():
+    f = hf.c_type("MV", 33.0, 10.0, 2.82, 2.0, 50.0)
+    plate = hf.duty(f, {3.0: 0.01})
+    rating = (plate["c2_v_rated_kv"], plate["c2_q_rated_mvar"])
+    d = hf.duty(f.at_corner(0.95), {3.03: 0.01}, 1.01, nominal=f, c2_rating=rating)
+    assert (d["c2_v_rated_kv"], d["c2_q_rated_mvar"]) == rating
+    assert d["c2_v_rms_ratio"] == pytest.approx(0.9955708773479378, rel=1e-9)
+    # a C2 nameplate 20 % under its duty overloads C2 alone; C1 still passes
+    d = hf.duty(f, {3.0: 0.01}, c2_rating=(0.8 * rating[0], 0.64 * rating[1]))
+    assert d["verdict"] == "fail"
+    assert d["over"] == [
+        "c2_v_rms_ratio",
+        "c2_v_peak_ratio",
+        "c2_kvar_ratio",
+    ]  # 1.25, 1.27, 1.56; its current, 1.25, is under 1.35
+
+
+def test_a_c_type_set_reports_c2_and_drifts_it_against_its_nominal_nameplate():
+    d = hf.design(_site("", spectrum="5: 20, 6: 0.5, 7: 14", i_l=40.0))
+    b, rows = d.branches, d.rows
+    ct = b[b["kind"] == "c-type"]
+    assert len(ct) and ct[["c2_v_rated_kv", *hf.C2_KEYS]].notna().all().all()
+    # the nominal RMS voltage is 1 by construction; a corner drifts above it
+    assert (ct["c2_v_rms_ratio"] > 1.0).all()
+    assert b.loc[b["kind"] == "single-tuned", list(hf.C2_KEYS)].isna().all().all()
+    assert rows.loc[rows["kind"] == "c-type", "c2_v_rms_ratio"].notna().all()
+    assert rows.loc[rows["kind"] == "single-tuned", "c2_v_rms_ratio"].isna().all()

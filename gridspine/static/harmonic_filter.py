@@ -50,6 +50,13 @@ and kvar, are judged against ``DUTY_LIMITS``. The damping resistor's loss,
 3 sum I_R,h^2 R, is reported beside them, with its fundamental part (zero
 for a C-type).
 
+**C-type C2 duty** (GK A H3). The tuned capacitor C2 carries the L-C2 branch's share of each order,
+I_C2,h = I_h |R / (Z_LC2,h + R)|, so all of the fundamental, and V_C2,h = sqrt(3) I_C2,h X_C2 / h.
+Its nameplate is its own nominal-corner duty: V_R2 = the RMS voltage it carries at nominal,
+Q_R2 = V_R2^2 / X_C2. Every corner judges its four ratios (``C2_KEYS``) against that nameplate
+with ``DUTY_LIMITS``, so the nominal RMS voltage reads 1 by construction, while the peak, the
+kvar and the corners' drift stay real checks.
+
 **Tolerance corners** (``CORNERS``, ``branch_corners``). Each candidate is judged at nominal and
 at the corners of capacitance tolerance (C -5 %, +10 %) and system frequency deviation (f0 -1 %,
 +1 %): a corner scales C, and its harmonics sit at h f / f0. A set of several branches is judged
@@ -255,13 +262,22 @@ def divide(filt: Filter, z_s, hs) -> tuple[np.ndarray, np.ndarray]:
 
 
 def duty(
-    filt: Filter, i_h_ka: dict, f_factor: float = 1.0, nominal: Filter | None = None
+    filt: Filter,
+    i_h_ka: dict,
+    f_factor: float = 1.0,
+    nominal: Filter | None = None,
+    c2_rating: tuple | None = None,
 ) -> dict:
     """
     The main capacitor's duty and the resistor's loss. ``i_h_ka``: the filter's harmonic current
     (kA) per order, at its actual order (h f / f0). The fundamental is U_MAX_PU U over |Z_f| at
     ``f_factor``. The rating is the ``nominal`` bank's (``filt`` itself when None), so a corner is
     judged against the nameplate.
+
+    A C-type's tuned capacitor C2 carries the L-C2 branch's share of each order, |R / (Z_LC2 + R)|
+    (all of the fundamental). Its nameplate ``c2_rating = (V_R2 kV, Q_R2 Mvar)`` is the nominal
+    corner's duty (``c2_v_rated_kv``, ``c2_q_rated_mvar`` of that call: the RMS voltage it carries
+    there); when None, this call's own duty is the nameplate. Its four ratios are ``c2_*``.
     """
     rated = nominal or filt
     z1 = abs(rated.z(np.array([1.0]))[0])
@@ -288,8 +304,28 @@ def duty(
         "r_loss_kw": float(loss.sum()),
         "r_loss_fundamental_kw": float(loss[0]),
     }
+    if filt.x_c2 is not None:
+        x_c2 = rated.x_c2
+        i2 = i * np.abs(filt.r / (filt._branch(hs) + filt.r))
+        v2 = math.sqrt(3) * i2 * filt.x_c2 / hs
+        v_rms2 = float(np.sqrt((v2**2).sum()))
+        v_r2, q_r2 = c2_rating or (v_rms2, v_rms2**2 / x_c2)
+        i_r2 = v_r2 / (math.sqrt(3) * x_c2)
+        out |= {
+            "c2_v_rated_kv": v_r2,
+            "c2_q_rated_mvar": q_r2,
+            "c2_v_rms_ratio": v_rms2 / v_r2,
+            "c2_v_peak_ratio": float(v2.sum()) / v_r2,
+            "c2_i_rms_ratio": float(np.sqrt((i2**2).sum())) / i_r2,
+            "c2_kvar_ratio": float((math.sqrt(3) * v2 * i2).sum()) / q_r2,
+        }
     out["over"] = [
-        k for k, lim in DUTY_LIMITS.items() if not out[k] <= lim + 1e-9
+        k
+        for k, lim in (
+            *DUTY_LIMITS.items(),
+            *((f"c2_{k}", lim) for k, lim in DUTY_LIMITS.items()),
+        )
+        if k in out and not out[k] <= lim + 1e-9
     ]  # NaN is over
     out["verdict"] = "fail" if out["over"] else "pass"
     return out
@@ -336,6 +372,8 @@ def candidates(targets, buses) -> list:
 
 #: At most this many branches, on the lowest triggered orders (assumed).
 MAX_BRANCHES = 4
+#: The C-type's tuned capacitor C2: its four IEEE 18 ratios (see ``duty``).
+C2_KEYS = tuple(f"c2_{k}" for k in DUTY_LIMITS)
 COLUMNS = (
     "candidate",
     "kind",
@@ -359,6 +397,7 @@ COLUMNS = (
     "v_peak_ratio",
     "i_rms_ratio",
     "kvar_ratio",
+    *C2_KEYS,
     "duty_verdict",
     "r_loss_kw",
     "r_loss_fundamental_kw",
@@ -391,6 +430,9 @@ BRANCH_COLUMNS = (
     "v_peak_ratio",
     "i_rms_ratio",
     "kvar_ratio",
+    "c2_v_rated_kv",
+    "c2_q_rated_mvar",
+    *C2_KEYS,
     "duty_verdict",
     "r_loss_kw",
     "r_loss_fundamental_kw",
@@ -423,6 +465,9 @@ NOTCH_H = 0.2
 OWN_NOTCH = "filter notch"
 NOT_EVALUATED = "not evaluated"
 DEMO_SPECTRUM = "demo spectrum"
+VENDOR_SPECTRUM = "vendor"
+#: No unit has a harmonic spectrum: the TDD and the harmonic duty are not evaluated.
+NO_SPECTRUM = "none"
 
 
 @dataclasses.dataclass
@@ -587,6 +632,7 @@ def design(site: Site) -> Design:
         )
 
     i_h, demo = _sources(site)
+    any_spectrum = any(v > 0 for v in i_h.values())
     orders = _orders(site, i_h)
     scan_kw = dict(
         spectrum_orders=orders,
@@ -662,7 +708,9 @@ def design(site: Site) -> Design:
             trigger=trigger,
             tdd_before_pct=before["tdd_pct"],
             q_pct_of_i_l=100.0 * row["q_mvar"] / site.i_l_mva,
-            spectrum=DEMO_SPECTRUM if demo else "vendor",
+            spectrum=DEMO_SPECTRUM
+            if demo
+            else (VENDOR_SPECTRUM if any_spectrum else NO_SPECTRUM),
             note="; ".join(notes),
         )
         if row["verdict"] == "pass" and chosen is None:
@@ -710,6 +758,19 @@ def branch_shares(branches, z_s, hs) -> list:
     return [to_set * np.abs(z_set / b.z(hs)) for b in branches]
 
 
+def branch_currents(branches, z_s, h, vn_kv, i_mva, bg_pct) -> list:
+    """
+    Each branch's current (kA) at order ``h`` (its actual order, h f / f0): the plant's ``i_mva``
+    times the set's divider share, plus the background's ``bg_pct`` % of U over |Z_set + Z_s|,
+    split by ``|Z_set / Z_branch|``.
+    """
+    z_set = set_z(branches, [h])[0]
+    total = z_set + z_s
+    i_set = i_mva * abs(z_s / total) / (math.sqrt(3) * vn_kv)
+    i_set += bg_pct / 100.0 * vn_kv / (math.sqrt(3) * abs(total))
+    return [i_set * abs(z_set / b.z([h])[0]) for b in branches]
+
+
 def _divide_set(branches, z_s, hs):
     """``divide`` for a set of branches in parallel."""
     z_f = set_z(branches, hs)
@@ -724,10 +785,11 @@ def _judge(k, branches, idx, vn, z_tr, site, i_h, orders, tdd, tdd_unknown, scan
     limit = hs.DEFAULT_CLEARANCE_H if site.limit_h is None else float(site.limit_h)
     hs_ = np.array(sorted(i_h), dtype=float)
     bg = {float(h): v for h, v in site.background_pct.items() if v > 0}
-    duty_keys = (*DUTY_LIMITS, "r_loss_kw")
+    duty_keys = (*DUTY_LIMITS, *C2_KEYS, "r_loss_kw")
     worst = [dict.fromkeys(duty_keys, -math.inf) for _ in branches]
     fundamental = [0.0] * len(branches)
     over = [False] * len(branches)
+    c2_rating = [None] * len(branches)
     rescans, scan_rows, env = {}, [], None
     nominal_tdd, tdd_verdict, res_verdict, h_p = None, "pass", "clear", None
     blocking, use = [], {}
@@ -757,26 +819,23 @@ def _judge(k, branches, idx, vn, z_tr, site, i_h, orders, tdd, tdd_unknown, scan
                 _ratio(t["worst_i_h_pct"], t["worst_limit_pct"]),
             )
         # each capacitor's duty: the plant's and the background's current into the set, split by branch
-        currents = {}
+        per_branch = [{} for _ in bc]
         for h in sorted({*i_h, *bg}):
-            he = np.array([h * f])
-            z_s = grid_impedance(he, vn, site.sk_mva, z_tr)
-            _, to_filter = _divide_set(bc, z_s, he)
-            z_f = set_z(bc, he)[0]
-            i = i_h.get(h, 0.0) * to_filter[0] / (math.sqrt(3) * vn)
-            i += bg.get(h, 0.0) / 100.0 * vn / (math.sqrt(3) * abs(z_f + z_s[0]))
-            currents[he[0]] = (i, z_f)
+            he = h * f
+            z_s = grid_impedance([he], vn, site.sk_mva, z_tr)[0]
+            for j, i in enumerate(
+                branch_currents(bc, z_s, he, vn, i_h.get(h, 0.0), bg.get(h, 0.0))
+            ):
+                per_branch[j][he] = i
         for j, (b, nominal) in enumerate(zip(bc, branches)):
-            d = duty(
-                b,
-                {h: i * abs(z_f / b.z([h])[0]) for h, (i, z_f) in currents.items()},
-                f,
-                nominal=nominal,
-            )
+            d = duty(b, per_branch[j], f, nominal=nominal, c2_rating=c2_rating[j])
             for key in duty_keys:
-                worst[j][key] = max(worst[j][key], d[key])
+                if key in d:
+                    worst[j][key] = max(worst[j][key], d[key])
             if nominal_corner:
                 fundamental[j] = d["r_loss_fundamental_kw"]
+                if "c2_v_rated_kv" in d:
+                    c2_rating[j] = (d["c2_v_rated_kv"], d["c2_q_rated_mvar"])
             if d["over"]:
                 over[j] = True
                 blocking.append(
@@ -784,7 +843,13 @@ def _judge(k, branches, idx, vn, z_tr, site, i_h, orders, tdd, tdd_unknown, scan
                     f"IEEE 18 ({', '.join(d['over'])})"
                 )
             use[label] = max(
-                use[label], *(_ratio(d[key], lim) for key, lim in DUTY_LIMITS.items())
+                use[label],
+                *(_ratio(d[key], lim) for key, lim in DUTY_LIMITS.items()),
+                *(
+                    _ratio(d[f"c2_{key}"], lim)
+                    for key, lim in DUTY_LIMITS.items()
+                    if f"c2_{key}" in d
+                ),
             )
         # the re-scan with the set in, judged against every order with content at h f / f0
         if scales not in rescans:
@@ -856,7 +921,9 @@ def _judge(k, branches, idx, vn, z_tr, site, i_h, orders, tdd, tdd_unknown, scan
                 "v_c1_kv": b.v_c1_kv,
                 "v_rated_kv": rating["v_rated_kv"],
                 "q_rated_mvar": rating["q_rated_mvar"],
-                **worst[j],
+                **{key: None if v == -math.inf else v for key, v in worst[j].items()},
+                "c2_v_rated_kv": None if c2_rating[j] is None else c2_rating[j][0],
+                "c2_q_rated_mvar": None if c2_rating[j] is None else c2_rating[j][1],
                 "r_loss_fundamental_kw": fundamental[j],
                 "duty_verdict": "fail" if over[j] else "pass",
             }
@@ -878,6 +945,10 @@ def _judge(k, branches, idx, vn, z_tr, site, i_h, orders, tdd, tdd_unknown, scan
         "h_p": h_p,
         "resonance_verdict": res_verdict,
         **{key: max(w[key] for w in worst) for key in DUTY_LIMITS},
+        **{
+            key: None if (m := max(w[key] for w in worst)) == -math.inf else m
+            for key in C2_KEYS
+        },
         "r_loss_kw": sum(w["r_loss_kw"] for w in worst),
         "r_loss_fundamental_kw": sum(fundamental),
         "duty_verdict": "fail"
