@@ -14,6 +14,7 @@ table whose convolution would outgrow COPT_WORK_BUDGET. Each hour is then O(1)
 from prefix sums of the table.
 """
 
+import logging
 import math
 
 import numpy as np
@@ -235,10 +236,32 @@ def calculate(raw, scope):
     return common.facts_and_slots(scope, metrics_for(raw["profile"]), available, reasons, len(raw["index"]))
 
 
-def notes(raw):
+def stored_notes(ctx):
+    """What the project of ``ctx`` stores and this screening does not model,
+    worded as /copt's not-modelled assumption rows (DC chain 72b): one line
+    each for stored common-cause groups and maintenance windows, [] for
+    neither. Read from ``ctx``'s own folder, never the active context's. The
+    capture keeps them beside the raw, never in it: a disclosure never enters
+    a digest (GK A (55) 1). An unreadable file is disclosed as such by the
+    rows; any other failure is logged and adds no line, never failing the
+    calculation."""
+    # The same private builder /copt calls, so the two can never word it apart (GK A (59) K6).
+    from services.adequacy.copt_endpoint import _cc_rows
+
+    try:
+        return [str(row["shown"]) for row in _cc_rows(getattr(ctx, "storage_dir", None))]
+    except Exception:
+        logging.getLogger(__name__).warning("COPT stored inputs could not be read for the note", exc_info=True)
+        return []
+
+
+def notes(raw, stored=()):
+    """The calculation's lines, then the stored-input lines its evidence
+    record keeps (``stored_inputs_notes``), as captured."""
     return [
         f"{len(raw['units'])} two-state units convolved on a 1 MW grid. An hour whose available capacity "
         "equals the residual load is not a loss.",
         "Screening by convolution, not a statutory standard. Compare it with the unserved energy of the "
         "optimisation run, not with a reliability target.",
+        *stored,
     ]
