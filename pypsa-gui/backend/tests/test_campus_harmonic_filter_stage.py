@@ -434,3 +434,8 @@ def test_a_priced_filter_whose_design_is_not_fresh_marks_the_schedule_stale(
             ce, "harmonic_filter_freshness", lambda *a, f=freshness: {"freshness": f}
         )
         assert es.for_project(hub)["stale"] is True, freshness
+    # A filter that is not priced (no chosen set) never marks the schedule stale on its own.
+    unpriced = es._row(kind="filter", asset="harmonic filters", quantity=0)
+    other = es._row(kind="transformer", asset="TR1", capex_eur=1.0)
+    monkeypatch.setattr(es, "build", lambda *a, **k: {**real(*a, **k), "rows": [unpriced, other]})
+    assert es.for_project(hub)["stale"] is False
