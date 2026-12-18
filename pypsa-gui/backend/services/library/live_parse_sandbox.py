@@ -79,7 +79,7 @@ DEFAULT_LIMITS = Limits()
 BOOTSTRAP = r"""
 import sys
 if "socket" in sys.modules or "_socket" in sys.modules:
-    sys.exit(71)  # loaded before the blocker below could stop it: refuse to start
+    sys.exit(70)  # loaded before the blocker below could stop it: refuse to start
 import resource
 _cpu, _mem, _nofile = (int(a) for a in sys.argv[2:5])
 resource.setrlimit(resource.RLIMIT_CPU, (_cpu, _cpu + 1))
