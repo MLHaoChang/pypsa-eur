@@ -3,7 +3,7 @@
 
 # 19 Four-stage BESS sizing
 
-Status: ready-for-agent
+Status: done (#2829, #2840, #2866)
 Model: claude-opus-5-5
 Model tier: opus
 Review: GK A
