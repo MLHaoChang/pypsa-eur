@@ -4,8 +4,10 @@ The sandboxed run, the limits and T-PARSE-01..04 are `test_live_parse_sandbox.py
 from __future__ import annotations
 
 import ast
+import io
 import subprocess
 import sys
+import zipfile
 from pathlib import Path
 
 import pytest
@@ -541,3 +543,66 @@ def test_html_in_windows_1252_keeps_the_euro_sign():
     ).encode("cp1252")
     r = extract(doc, "html", D.profile())
     assert [(v["item_id"], v["value"]) for v in r["values"]] == [("energy", 0.0452)]
+
+
+def _sizes(doc: bytes) -> list[int]:
+    return [i.file_size for i in zipfile.ZipFile(io.BytesIO(doc)).infolist()]
+
+
+@pytest.mark.parametrize(
+    "name,at,reason",
+    [
+        ("XLSX_MEMBERS_MAX", len, "xlsx_members"),
+        ("XLSX_TOTAL_MAX", sum, "xlsx_total"),
+        ("XLSX_MEMBER_MAX", max, "xlsx_member"),
+    ],
+)
+def test_xlsx_caps_are_inclusive_and_exact(monkeypatch, name, at, reason):
+    """A cap equal to the workbook's own count/size reads it; one less refuses it
+    with that cap's reason (not another check's)."""
+    doc = D.xlsx([["Arbeitspreis", 4.52, "ct/kWh"]])
+    limit = at(_sizes(doc))
+    monkeypatch.setattr(L, name, limit)
+    assert [v["item_id"] for v in extract(doc, "xlsx", D.profile())["values"]] == [
+        "energy"
+    ]
+    monkeypatch.setattr(L, name, limit - 1)
+    with pytest.raises(ParseLimit, match=f"^{reason}$"):
+        extract(doc, "xlsx", D.profile())
+
+
+def test_xlsx_without_workbook_is_not_xlsx():
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+        z.writestr("xl/workbook.xml", b"<workbook/>")
+    with pytest.raises(ParseFailed, match="^not_xlsx$"):
+        extract(buf.getvalue(), "xlsx", D.profile())
+
+
+def test_pdf_page_cap_is_inclusive(monkeypatch):
+    doc = D.pdf(["Arbeitspreis 4,52 ct/kWh"])  # one page
+    monkeypatch.setattr(L, "PDF_PAGES_MAX", 1)
+    assert len(extract(doc, "pdf", D.profile())["values"]) == 1
+    monkeypatch.setattr(L, "PDF_PAGES_MAX", 0)
+    with pytest.raises(ParseLimit, match="^pdf_pages$"):
+        extract(doc, "pdf", D.profile())
+
+
+@pytest.mark.parametrize(
+    "fmt,make",
+    [
+        ("html", lambda rows: D.html(rows)),
+        ("xlsx", lambda rows: D.xlsx(rows)),
+        ("pdf", lambda rows: D.pdf([" ".join(r) for r in rows])),
+    ],
+)
+def test_row_cap_is_inclusive_per_format(monkeypatch, fmt, make):
+    rows = [["Arbeitspreis", "4,52", "ct/kWh"], ["Leistungspreis", "50", "EUR/kW/a"]]
+    if fmt == "xlsx":
+        rows = [["Arbeitspreis", 4.52, "ct/kWh"], ["Leistungspreis", 50, "EUR/kW/a"]]
+    doc = make(rows)
+    monkeypatch.setattr(L, "ROWS_MAX", 2)
+    assert len(extract(doc, fmt, D.profile())["values"]) == 2
+    monkeypatch.setattr(L, "ROWS_MAX", 1)
+    with pytest.raises(ParseLimit, match="^rows$"):
+        extract(doc, fmt, D.profile())
