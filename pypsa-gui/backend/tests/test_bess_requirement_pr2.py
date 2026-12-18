@@ -1460,40 +1460,40 @@ def test_without_stage4_inputs_the_table_has_no_target_basis_anywhere(table):
 @pytest.mark.parametrize(
     ("planning", "kind"),
     [
-        ({"periods": [2030]}, "the planning block has no end_year"),
-        ({"periods": [2030], "end_year": "late"}, "end_year must be a whole year"),
-        ({"periods": [None], "end_year": 2050}, "periods must be whole years"),
-        ({"periods": ["soon"], "end_year": 2050}, "periods must be whole years"),
+        ({"periods": [2030]}, "the project's planning has no end year"),
+        ({"periods": [2030], "end_year": "late"}, "the end year must be a whole year"),
+        ({"periods": [None], "end_year": 2050}, "the periods must be whole years"),
+        ({"periods": ["soon"], "end_year": 2050}, "the periods must be whole years"),
         (
             {"periods": "2030", "end_year": 2050},
-            "periods must be a list of whole years",
+            "the periods must be a list of whole years",
         ),
         # GK A (59) P1: a bool is never a year, and a fraction is not truncated.
-        ({"periods": [True], "end_year": 2050}, "periods must be whole years"),
-        ({"periods": [2030.5], "end_year": 2050}, "periods must be whole years"),
-        ({"periods": [2030], "end_year": False}, "end_year must be a whole year"),
-        ({"periods": [2030], "end_year": 2050.5}, "end_year must be a whole year"),
+        ({"periods": [True], "end_year": 2050}, "the periods must be whole years"),
+        ({"periods": [2030.5], "end_year": 2050}, "the periods must be whole years"),
+        ({"periods": [2030], "end_year": False}, "the end year must be a whole year"),
+        ({"periods": [2030], "end_year": 2050.5}, "the end year must be a whole year"),
         (
             {"periods": [2030], "end_year": float("nan")},
-            "end_year must be a whole year",
+            "the end year must be a whole year",
         ),
         (
             {"periods": [2030], "end_year": float("inf")},
-            "end_year must be a whole year",
+            "the end year must be a whole year",
         ),
-        ({"periods": ["2030"], "end_year": 2050}, "periods must be whole years"),
+        ({"periods": ["2030"], "end_year": 2050}, "the periods must be whole years"),
         # P2: the horizon's own order.
         (
             {"periods": [2035, 2030], "end_year": 2050},
-            "periods must be increasing years",
+            "the periods must be increasing years",
         ),
         (
             {"periods": [2030, 2030], "end_year": 2050},
-            "periods must be increasing years",
+            "the periods must be increasing years",
         ),
         (
             {"periods": [2030, 2040], "end_year": 2035},
-            "end_year must not be before the last period",
+            "the end year must not be before the last period",
         ),
     ],
 )
@@ -1514,13 +1514,13 @@ def test_a_malformed_planning_block_is_the_specs_refusal(
         dc_backup.project_spec(tmp_path, t)
     assert (
         str(err.value)
-        == f"backup: the project's planning block cannot be read ({kind})"
+        == f"Planning: {kind}."
     )
     assert not any(c in str(err.value) for c in ("KeyError", "ValueError", "TypeError"))
     s4 = S4.stage4_inputs(n, tmp_path, {})
     assert s4["backup_sizing"] is None
     assert s4["bess_input_notes"][0].startswith(
-        f"stage 4: no backup strings read (backup: the project's planning block cannot be read ({kind})"
+        f"stage 4: no backup strings read (Planning: {kind}."
     )
 
 
@@ -1600,12 +1600,12 @@ def test_an_absent_planning_entry_is_no_planning(tmp_path, monkeypatch, planning
 @pytest.mark.parametrize(
     ("planning", "words"),
     [
-        ([2030, 2040], "the planning block is not a table"),
-        ("2030", "the planning block is not a table"),
-        (0, "the planning block is not a table"),
-        ({"end_year": 2040}, "the planning block has no periods"),
-        ({"periods": [], "end_year": 2040}, "the planning block has no periods"),
-        ({"periods": None, "end_year": 2040}, "the planning block has no periods"),
+        ([2030, 2040], "the project's planning cannot be read"),
+        ("2030", "the project's planning cannot be read"),
+        (0, "the project's planning cannot be read"),
+        ({"end_year": 2040}, "the project's planning has no periods"),
+        ({"periods": [], "end_year": 2040}, "the project's planning has no periods"),
+        ({"periods": None, "end_year": 2040}, "the project's planning has no periods"),
     ],
 )
 def test_a_present_but_unreadable_planning_block_is_refused(
@@ -1625,7 +1625,7 @@ def test_a_present_but_unreadable_planning_block_is_refused(
     meta = json.loads((tmp_path / dc_backup.META_FILE).read_text())
     meta["planning"] = planning
     (tmp_path / dc_backup.META_FILE).write_text(json.dumps(meta))
-    message = f"backup: the project's planning block cannot be read ({words})"
+    message = f"Planning: {words}."
     with pytest.raises(dc_backup.DcBackupError) as err:
         dc_backup.project_spec(tmp_path, t)
     assert str(err.value) == message

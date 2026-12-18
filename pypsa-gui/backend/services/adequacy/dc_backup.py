@@ -1517,7 +1517,7 @@ def _planning(tpl, plan):
     def refuse(words: str, field: str, value) -> DcBackupError:
         _log.info("planning.%s refused: %s %.80r", field, type(value).__name__, value)
         return DcBackupError(
-            f"backup: the project's planning block cannot be read ({words})",
+            f"Planning: {words}.",
             "planning",
         )
 
@@ -1530,23 +1530,23 @@ def _planning(tpl, plan):
         return int(value)
 
     if not isinstance(plan, dict):
-        raise refuse("the planning block is not a table", "planning", plan)
+        raise refuse("the project's planning cannot be read", "planning", plan)
     if not plan.get("periods"):
         raise refuse(
-            "the planning block has no periods", "periods", plan.get("periods")
+            "the project's planning has no periods", "periods", plan.get("periods")
         )
     if "end_year" not in plan:
-        raise refuse("the planning block has no end_year", "end_year", None)
+        raise refuse("the project's planning has no end year", "end_year", None)
     periods = plan["periods"]
     if not isinstance(periods, (list, tuple)):
-        raise refuse("periods must be a list of whole years", "periods", periods)
-    years = tuple(whole("periods", y, "periods must be whole years") for y in periods)
-    end_year = whole("end_year", plan["end_year"], "end_year must be a whole year")
+        raise refuse("the periods must be a list of whole years", "periods", periods)
+    years = tuple(whole("periods", y, "the periods must be whole years") for y in periods)
+    end_year = whole("end_year", plan["end_year"], "the end year must be a whole year")
     if any(b <= a for a, b in zip(years, years[1:])):
-        raise refuse("periods must be increasing years", "periods", periods)
+        raise refuse("the periods must be increasing years", "periods", periods)
     if end_year < years[-1]:
         raise refuse(
-            "end_year must not be before the last period", "end_year", end_year
+            "the end year must not be before the last period", "end_year", end_year
         )
     return tpl.Planning(years, end_year)
 
