@@ -1,0 +1,1 @@
+* Test(gridspine): LG-05 records that no electrical field of the campus asset library has a licensed public source yet. It pins that a 60 Hz switchgear check uses the 2.6 peak factor, never the stored 50 Hz peak. It also pins the known gap that cable resistance is the 20 °C DC value.
