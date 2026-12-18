@@ -93,6 +93,9 @@ copernicusmarine = ">=2.2.4"
 country_converter = ">=1.3.2"
 dask = ">=2025.10.0"
 descartes = ">=1.1.0"
+# The L4 live-fetch parser reads hostile XLSX XML only through defusedxml (no DTDs,
+# entities or external references); openpyxl also hardens itself with it when present.
+defusedxml = ">=0.7.1"
 entsoe-py = ">=0.7.8"
 fiona = ">=1.10.1"
 folium = ">=0.20.0"
