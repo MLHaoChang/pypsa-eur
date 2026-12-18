@@ -435,3 +435,30 @@ def test_a_c_type_branch_reports_the_nominal_fundamental_loss_zero():
             grp["r_loss_fundamental_kw"].sum()
         )
         assert rows.at[k, "r_loss_kw"] == pytest.approx(grp["r_loss_kw"].sum())
+
+
+def test_the_ratio_counts_nan_and_a_zero_limit_as_over_and_a_missing_value_as_none():
+    assert hf._ratio(None, 1.0) == -math.inf and hf._ratio(1.0, None) == -math.inf
+    assert hf._ratio(math.nan, 1.0) == math.inf and hf._ratio(0.5, 0.0) == math.inf
+    assert hf._ratio(1.0, 4.0) == 0.25
+
+
+def test_the_transformer_adds_r_root_h_and_j_h_x():
+    z = hf.grid_impedance([4.0], 11.0, 121.0, (0.1, 0.5))
+    assert z[0] == pytest.approx(complex(0.1 * 2.0, 4.0 * 1.0 + 4.0 * 0.5), rel=1e-12)
+
+
+def test_a_corner_is_judged_against_the_nameplate():
+    f = _hand()
+    hi = hf.duty(f.at_corner(1.10), {}, nominal=f)
+    assert hi["v_rated_kv"] == hf.duty(f, {})["v_rated_kv"]
+    assert hf.duty(f.at_corner(1.10), {})["v_rated_kv"] != hi["v_rated_kv"]
+
+
+def test_the_notes_say_when_no_set_passes_and_when_orders_were_left_out():
+    six = hf.design(_site("6-pulse"))                          # fails 5, 7, 11, 13, 17, 23, 25
+    assert six.chosen is None
+    assert six.rows["note"].str.contains("no candidate passes at every corner").all()
+    assert six.rows["note"].str.contains(f"lowest {hf.MAX_BRANCHES} triggered orders only").all()
+    eighteen = hf.design(_site())                              # fails 17, 35, 37: a set passes
+    assert not eighteen.rows["note"].str.contains("no candidate passes|triggered orders only").any()
