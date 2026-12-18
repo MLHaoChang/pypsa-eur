@@ -208,7 +208,8 @@ def test_bundle_check_requires_the_pack_at_the_frozen_root(tmp_path):
                     "2026-12-03",                                            # DC chain 02 CCGT
                     "2026-12-04",                                            # DC chain 42 SCGT
                     "2026-12-07",                                            # DC chain 03 fuel cell
-                    "2026-12-13"):                                           # DC coherence 19b IT hardware
+                    "2026-12-13",                                            # DC coherence 19b IT hardware
+                    "2026-12-18"):                                           # DC review 08 harmonic filter
         pack = root / "services" / "library" / "defaults_pack" / "versions" / version
         pack.mkdir(parents=True)
         (pack / "manifest.json").write_text("{}")

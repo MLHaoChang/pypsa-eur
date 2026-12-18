@@ -234,6 +234,8 @@ ROOTED = (
     # DC study chain 03: the fuel-cell rows.
     "services/library/defaults_pack/versions/2026-12-07/manifest.json",
     "services/library/defaults_pack/versions/2026-12-13/manifest.json",
+    # DC review 08: the harmonic filter price.
+    "services/library/defaults_pack/versions/2026-12-18/manifest.json",
     # The shipped common Library items (GS-EU P2d): `common.COMMON_DIR` = the module's
     # sibling `common_items/`; one probe per shipped kind.
     "services/library/common_items/tariff/nl-tennet-2026-hs.json",

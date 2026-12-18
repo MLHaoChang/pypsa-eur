@@ -25,7 +25,7 @@ from services.library.defaults_pack.loader import (
     CAPACITY_BASES, LEGACY_VERSIONS, DefaultsPackError, LegacyPackVersion, load_defaults_pack)
 
 TYPED = "2026-10-22"
-LATEST = "2026-12-13"      # DC coherence 19b: the IT hardware price (2026-12-07: chain 03's fuel cells)
+LATEST = "2026-12-18"      # DC review 08: the harmonic filter price (2026-12-13: 19b's IT hardware)
 LATEST_REGIONAL = "2026-10-26"      # money-year 01: the seed tariffs converted to 2025 money
 FIXTURES = Path(__file__).parent / "fixtures" / "defaults_pack"
 

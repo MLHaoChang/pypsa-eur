@@ -1499,17 +1499,8 @@ def _filter_balance(run_dir, code, campus, bus: str, q_mvar: float) -> dict:
     return out
 
 
-def harmonic_filter_campus(run_dir, profile: str = DEFAULT_PROFILE, profile_dirs=()):
-    """The harmonic filter design of a prepared run (``static/harmonic_filter.py``), written to
-    ``campus_harmonic_filter.csv`` (one row per candidate set, or one status row),
-    ``campus_harmonic_filter_branches.csv``, ``campus_harmonic_filter_scan.csv`` (the re-scan's
-    resonance rows) and ``campus_harmonic_filter_envelope.csv`` (the chosen set's envelope).
-
-    The inputs are the current-distortion screen's (``tdd_campus``) and the scan's
-    (``harmonic_scan_campus``); a stored background record adds its orders. The candidate buses are
-    the PCC and the compensation bus (``campus_reactive.compensation_bus``). The chosen set's
-    fundamental Mvar is counted in the reactive balance of the sized hours (``BALANCE_COLUMNS``),
-    reported and not judged. Returns the ``Design``."""
+def _filter_site(run_dir, profile, profile_dirs):
+    """``(Site, code, campus, spec)``: what ``harmonic_filter_campus`` designs from (its docstring)."""
     from gridspine.ingest.background_harmonics import load_background
     from gridspine.static import current_tdd as td
     from gridspine.static import harmonic_filter as hf
@@ -1544,6 +1535,70 @@ def harmonic_filter_campus(run_dir, profile: str = DEFAULT_PROFILE, profile_dirs
                    vn_kv=float(pcc["vn_kv"]), standard=standard, net=net, poc_bus=bus, cases=cases, buses=buses,
                    basis=(td.STRICTER, td.I_L_NOTE), limit_h=limit, limit_assumed=not_code, scan_notes=tuple(notes),
                    background_pct=dict(background["orders_pct"]) if background else {})
+    return site, code, campus, spec
+
+
+def _filter_settings() -> dict:
+    """The candidate settings ``harmonic_filter.design`` reads (detuning, Q, Mvar steps, corners, limits)."""
+    from gridspine.static import harmonic_filter as hf
+
+    return {"kinds": list(hf.KINDS), "detune": hf.DETUNE, "q_single": hf.Q_SINGLE, "q_ctype": hf.Q_CTYPE,
+            "c_type_max_order": hf.C_TYPE_MAX_ORDER, "mvar_steps": list(hf.MVAR_STEPS),
+            "max_branches": hf.MAX_BRANCHES, "u_max_pu": hf.U_MAX_PU, "duty_limits": dict(hf.DUTY_LIMITS),
+            "corners": [list(c) for c in hf.CORNERS], "notch_h": hf.NOTCH_H}
+
+
+def _plain_json(value):
+    """``value`` as canonical JSON types: numpy scalars as Python ones, NaN and None as None."""
+    return json.loads(json.dumps(value, default=lambda o: o.item() if hasattr(o, "item") else str(o)),
+                      parse_constant=lambda _: None)
+
+
+def _filter_basis(site, spec) -> dict:
+    """The effective inputs the design reads, keyed: the TDD's (PoC, S_k, I_L, U_n, standard, law, unit
+    spectra, background), the scan's (network digest, cases, f_hz, clearance limit_h) and the candidate
+    settings. Two bases are compared key by key; any difference reads the stored design stale."""
+    units = site.units.astype(object).where(site.units.notna(), None)
+    network = hashlib.sha256(json.dumps(_plain_json(spec), sort_keys=True).encode()).hexdigest()
+    return _plain_json({
+        "poc": site.poc, "sk_mva": site.sk_mva, "i_l_mva": site.i_l_mva, "vn_kv": site.vn_kv,
+        "standard": site.standard, "law": site.law, "units": units.to_dict("records"),
+        "background_pct": {str(h): v for h, v in sorted(site.background_pct.items())},
+        "network": network, "cases": {k: list(v) for k, v in site.cases.items()},
+        "f_hz": float(site.net.f_hz), "limit_h": site.limit_h, "limit_assumed": site.limit_assumed,
+        "buses": [[name, vn, None if z is None else list(z)] for name, _, vn, z in site.buses],
+        "settings": _filter_settings(),
+    })
+
+
+def harmonic_filter_basis(run_dir, profile: str = DEFAULT_PROFILE, profile_dirs=()) -> dict:
+    """The effective inputs a design of this run would read now (``_filter_basis``): a reader compares it
+    with the basis recorded beside the design. Raises as ``harmonic_filter_campus`` does."""
+    site, _, _, spec = _filter_site(run_dir, profile, profile_dirs)
+    return _filter_basis(site, spec)
+
+
+def harmonic_filter_campus(run_dir, profile: str = DEFAULT_PROFILE, profile_dirs=()):
+    """The harmonic filter design of a prepared run (``static/harmonic_filter.py``), written to
+    ``campus_harmonic_filter.csv`` (one row per candidate set, or one status row),
+    ``campus_harmonic_filter_branches.csv``, ``campus_harmonic_filter_scan.csv`` (the re-scan's
+    resonance rows) and ``campus_harmonic_filter_envelope.csv`` (the chosen set's envelope).
+
+    The inputs are the current-distortion screen's (``tdd_campus``) and the scan's
+    (``harmonic_scan_campus``); a stored background record adds its orders. The candidate buses are
+    the PCC and the compensation bus (``campus_reactive.compensation_bus``). The chosen set's
+    fundamental Mvar is counted in the reactive balance of the sized hours (``BALANCE_COLUMNS``),
+    reported and not judged. Returns the ``Design``."""
+    return harmonic_filter_with_basis(run_dir, profile, profile_dirs)[0]
+
+
+def harmonic_filter_with_basis(run_dir, profile: str = DEFAULT_PROFILE, profile_dirs=(), out_dir=None):
+    """``(Design, basis)``: ``harmonic_filter_campus``, its four CSVs written to ``out_dir`` (default the
+    run), and the effective inputs it read (``_filter_basis``)."""
+    from gridspine.static import harmonic_filter as hf
+
+    run_dir = Path(run_dir)
+    site, code, campus, spec = _filter_site(run_dir, profile, profile_dirs)
     design = hf.design(site)
     rows = design.rows.reindex(columns=[*hf.COLUMNS, *BALANCE_COLUMNS])
     rows[list(BALANCE_COLUMNS)] = rows[list(BALANCE_COLUMNS)].astype(object)
@@ -1556,8 +1611,8 @@ def harmonic_filter_campus(run_dir, profile: str = DEFAULT_PROFILE, profile_dirs
     design = dataclasses.replace(design, rows=rows)
     for name, df in ((HARMONIC_FILTER_CSV, design.rows), (HARMONIC_FILTER_BRANCHES_CSV, design.branches),
                      (HARMONIC_FILTER_SCAN_CSV, design.scan), (HARMONIC_FILTER_ENVELOPE_CSV, design.envelope)):
-        _write_text_atomic(run_dir / name, df.to_csv(index=False))
-    return design
+        _write_text_atomic(Path(out_dir or run_dir) / name, df.to_csv(index=False))
+    return design, _filter_basis(site, spec)
 
 
 # --- the SSTI and sub-synchronous screens (grid-compliance GC-08, TRGC 19, 20) ---

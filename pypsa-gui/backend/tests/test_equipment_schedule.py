@@ -231,7 +231,7 @@ def test_every_kind_with_rating_source_and_criterion(tmp_path):
     (f,) = _by(rows, "filter")
     assert (
         f["source"] == "not sized"
-        and f["governing"] == "not sized yet: filter sizing is not part of this study"
+        and f["governing"] == es.FILTER_NOT_RUN
         and f["rating"] is None
     )
 

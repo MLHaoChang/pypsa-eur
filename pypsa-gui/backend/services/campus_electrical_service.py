@@ -113,6 +113,7 @@ try:
     from gridspine.handoff.campus_bundle import ASSIGNMENT, ASSIGNMENT_COLUMNS
     from gridspine.handoff.contingencies import CON_MARK
     from gridspine.ingest.contingency_list import read_contingency_list
+    from gridspine.static import harmonic_filter as hf
     from gridspine.static import harmonic_scan as hs
     from gridspine.static import harmonics as hm
     from gridspine.static import parallel
@@ -126,7 +127,7 @@ try:
 except ImportError as exc:                      # pragma: no cover - build-shape branch
     CAMPUS_AVAILABLE = False
     CAMPUS_IMPORT_ERROR = str(exc)
-    cs = SizingCriteria = parallel = hs = process_chain = rs = rt = ss = bh = hm = None
+    cs = SizingCriteria = parallel = hf = hs = process_chain = rs = rt = ss = bh = hm = None
     CON_MARK = read_contingency_list = None
 
     class ContractError(Exception):
@@ -151,6 +152,10 @@ PROFILE_USED_FILE = "campus_profile_used.json"
 #: or, when the scan could not run, why.
 HARMONIC_SCAN_META = "campus_harmonic_scan.json"
 HARMONIC_SCAN_ERROR = "harmonic_scan_error.json"
+#: The harmonic filter design (DC review 08) beside its four CSVs: its state, the effective inputs it read (its
+#: freshness basis) and each CSV's sha256; or, when the design could not run, why.
+HARMONIC_FILTER_META = "campus_harmonic_filter.json"
+HARMONIC_FILTER_ERROR = "harmonic_filter_error.json"
 VOLTAGE_STABILITY_META = "campus_voltage_stability.json"
 VOLTAGE_STABILITY_ERROR = "voltage_stability_error.json"
 #: The voltage-control step (plan GC-02) could not run: why.
@@ -322,6 +327,62 @@ def _harmonic_scan(run: Path, profile: str, profile_dirs) -> None:
             "clause": cited[0]["clause"] if cited else None,
             "notes": list(study.notes), "basis": list(hs.LEDGER), "label": hs.LABEL}
     (run / HARMONIC_SCAN_META).write_text(json.dumps(meta))
+
+
+#: The filter design's four tables, in the order they are swapped in (the record last).
+HARMONIC_FILTER_FILES = (cs.HARMONIC_FILTER_CSV, cs.HARMONIC_FILTER_BRANCHES_CSV, cs.HARMONIC_FILTER_SCAN_CSV,
+                         cs.HARMONIC_FILTER_ENVELOPE_CSV) if cs is not None else ()
+#: The named states of a design (``filter_state``), and of a design that could not run.
+FILTER_STATES = ("chosen", "indicative", "no filter needed", "not evaluated", "no passing set", "error")
+FILTER_NO_SCAN = "the harmonic scan of this run did not complete, so no filter is designed"
+#: An indicative (IEEE 519 unknown) set is shown with its note only, never with figures to build from (W1).
+FILTER_INDICATIVE_SHOWN = ("candidate", "kind", "bus", "verdict", "spectrum", "note", "label")
+
+
+def filter_state(rows: pd.DataFrame) -> str:
+    """A design's named state from its rows' verdicts: a chosen set; else an indicative best (IEEE 519
+    unknown); else the status row's (no filter needed, not evaluated); else no candidate passes."""
+    verdicts = set(rows["verdict"])
+    if "chosen" in verdicts:
+        return "chosen"
+    if "unknown" in verdicts:
+        return "indicative"
+    for state in (hf.NO_FILTER_NEEDED, hf.NOT_EVALUATED):
+        if verdicts == {state}:
+            return state
+    return "no passing set"
+
+
+def _harmonic_filter(run: Path, profile: str, profile_dirs) -> None:
+    """The harmonic filter design of this run (DC review 08, ``campus_study.harmonic_filter_with_basis``),
+    after its harmonic scan. It reads this run's own inputs; with no scan of this run it does not design.
+    The previous design's files go first; the new ones are written to a unique directory and moved in, the
+    record last, so a record names only files it was written with. A failure never fails the run: the
+    reason goes to ``HARMONIC_FILTER_ERROR``, named, and no design file stays."""
+    files = (*HARMONIC_FILTER_FILES, HARMONIC_FILTER_META, HARMONIC_FILTER_ERROR)
+
+    def clear():
+        for name in files:
+            (run / name).unlink(missing_ok=True)
+
+    clear()
+    staged = Path(tempfile.mkdtemp(prefix=".harmonic_filter.", dir=run))
+    try:
+        if (run / HARMONIC_SCAN_ERROR).is_file() or not (run / HARMONIC_SCAN_META).is_file():
+            raise ContractError(FILTER_NO_SCAN)
+        design, basis = cs.harmonic_filter_with_basis(run, profile, profile_dirs, out_dir=staged)
+        meta = {"state": filter_state(design.rows), "basis": basis, "label": hf.LABEL,
+                "files": {name: _file_digest(staged / name) for name in HARMONIC_FILTER_FILES}}
+        (staged / HARMONIC_FILTER_META).write_text(json.dumps(meta))
+        for name in (*HARMONIC_FILTER_FILES, HARMONIC_FILTER_META):
+            os.replace(staged / name, run / name)
+    except Exception as exc:  # noqa: BLE001 - a design failure is shown with the results, never a failed run
+        if not isinstance(exc, ContractError):
+            logger.exception("campus run: the harmonic filter design failed in %s", run)
+        clear()
+        (run / HARMONIC_FILTER_ERROR).write_text(json.dumps({"error": str(exc) or type(exc).__name__}))
+    finally:
+        shutil.rmtree(staged, ignore_errors=True)
 
 
 def _voltage_stability(run: Path, profile: str, profile_dirs) -> None:
@@ -671,6 +732,90 @@ def _harmonic_scan_results(run: Path) -> dict | None:
             "envelope": _records(env[["h", "z_max_ohm", "x_min_ohm", "x_max_ohm"]])}
 
 
+def _harmonic_filter_results(run: Path) -> dict | None:
+    """The filter design for ``get_state``: ``{state: "error", error}`` when it could not run (or its record
+    does not read), else its state with the candidate rows, the branches, the re-scan rows and the chosen
+    set's envelope. An indicative set keeps its note only (``FILTER_INDICATIVE_SHOWN``): no branches, no
+    re-scan rows. None for a run from before the design was a stage."""
+    error = run / HARMONIC_FILTER_ERROR
+    if error.is_file():
+        return {**json.loads(error.read_text()), "state": "error"}
+    path = run / HARMONIC_FILTER_META
+    if not path.is_file():
+        return None
+    try:
+        meta = json.loads(path.read_text())
+        state = meta["state"]
+    except (ValueError, KeyError, TypeError):
+        return {"state": "error", "error": "the harmonic filter record does not read; run the study again"}
+    rows = pd.read_csv(run / cs.HARMONIC_FILTER_CSV)
+    hidden = set(rows.loc[rows["verdict"] == "unknown", "candidate"])
+    shown = []
+    for r in _records(rows):
+        shown.append({k: r.get(k) for k in FILTER_INDICATIVE_SHOWN} if r["candidate"] in hidden else r)
+
+    def kept(name):
+        df = pd.read_csv(run / name)
+        return _records(df[~df["candidate"].isin(hidden)]) if "candidate" in df.columns else _records(df)
+
+    return {"state": state, "label": meta.get("label"), "rows": shown,
+            "branches": kept(cs.HARMONIC_FILTER_BRANCHES_CSV), "scan": kept(cs.HARMONIC_FILTER_SCAN_CSV),
+            "envelope": kept(cs.HARMONIC_FILTER_ENVELOPE_CSV)}
+
+
+_FILTER_BASIS_CACHE: dict = {}
+
+
+def _canonical(value) -> str:
+    return json.dumps(value, sort_keys=True)
+
+
+def harmonic_filter_freshness(project, run: Path) -> dict:
+    """``{freshness: "fresh" | "stale" | "unknown", changed: [basis keys]}`` of the run's filter design:
+    the effective inputs a design would read now (``campus_study.harmonic_filter_basis``) against the ones
+    it recorded, and its four CSVs against their recorded sha256. A record that is missing or does not
+    read, a CSV that differs, or a project changed since the run was prepared reads stale; no grid-code
+    record of the run, or a basis that cannot be read now, unknown. Memoised on the files it reads."""
+    try:
+        meta = json.loads((run / HARMONIC_FILTER_META).read_text())
+        stored, digests = meta["basis"], meta["files"]
+        if not isinstance(stored, dict) or not isinstance(digests, dict) or set(digests) != set(
+                HARMONIC_FILTER_FILES):
+            raise TypeError("filter record shape")
+    except (OSError, ValueError, KeyError, TypeError):
+        return {"freshness": "stale", "changed": ["record"]}
+    for name, sha in digests.items():
+        if not (run / name).is_file() or _file_digest(run / name) != sha:
+            return {"freshness": "stale", "changed": ["outputs"]}
+    used = _profile_used(run)
+    if not used or not used.get("profile"):
+        return {"freshness": "unknown", "changed": []}
+    dirs = (grid_codes_dir(project),)
+    try:
+        manifest = json.loads((run / cs.CAMPUS_MANIFEST).read_text())
+        network = Path(manifest["network_path"])
+        key = (str(run), _file_digest(run / HARMONIC_FILTER_META), _file_digest(run / cs.CAMPUS_YAML),
+               _file_digest(network) if network.is_file() else None,
+               profile_fingerprint(project, used["profile"]),
+               _file_digest(run / bh.BACKGROUND_JSON) if (run / bh.BACKGROUND_JSON).is_file() else None,
+               _canonical(cs._filter_settings()))
+    except (OSError, ValueError, KeyError, TypeError):
+        return {"freshness": "unknown", "changed": []}
+    now = _FILTER_BASIS_CACHE.get(key)
+    if now is None:
+        try:
+            now = cs.harmonic_filter_basis(run, used["profile"], dirs)
+        except ContractError:
+            return {"freshness": "stale", "changed": ["inputs"]}
+        except Exception:  # noqa: BLE001 - a basis that cannot be read now is unknown, never fresh
+            logger.exception("campus state: could not read the harmonic filter basis of %s", run)
+            return {"freshness": "unknown", "changed": []}
+        _FILTER_BASIS_CACHE.clear()
+        _FILTER_BASIS_CACHE[key] = now
+    changed = sorted(k for k in set(stored) | set(now) if _canonical(stored.get(k)) != _canonical(now.get(k)))
+    return {"freshness": "stale" if changed else "fresh", "changed": changed}
+
+
 def _network(project) -> Path:
     nc = project_registry.project_dir(project) / NETWORK_FILE
     if not nc.is_file():
@@ -855,6 +1000,9 @@ def _results(run: Path):
                        if investment is not None and (run / COST_BASIS_FILE).is_file() else None),
         # DC-SURFACE-1: the harmonic impedance scan from the PCC (``_harmonic_scan_results``).
         "harmonic_scan": _harmonic_scan_results(run),
+        # DC review 08: the harmonic filter design after the scan (``_harmonic_filter_results``); its
+        # freshness is added by ``get_state``.
+        "harmonic_filter": _harmonic_filter_results(run),
         # Grid-compliance 29: the harmonic emission screen, with the background at the PCC
         # (``_harmonic_emission_results``).
         "harmonic_emission": _harmonic_emission_results(run),
@@ -1210,6 +1358,9 @@ def get_state(project) -> dict:
     dips = (results or {}).get("dips_restart")
     if stale and dips and "inputs" in dips:
         dips["out_of_date"] = _dips_out_of_date(project, d, dips["inputs"])
+    hfilter = (results or {}).get("harmonic_filter")
+    if hfilter and hfilter["state"] != "error":
+        hfilter.update(harmonic_filter_freshness(project, d / "run"))
     return {
         "owner_assets_count": len(owner_assets),
         "owner_assets_unresolved": len(_owner_unresolved(source)),
@@ -2485,6 +2636,7 @@ def run(project, settings: dict, *, progress=None, should_stop=None) -> dict:
                     {"profile": s["profile"], "sha256": profile_fingerprint(project, s["profile"])}))
                 stage("harmonic_scan")
                 _harmonic_scan(work, s["profile"], profile_dirs)
+                _harmonic_filter(work, s["profile"], profile_dirs)  # DC review 08, after this run's scan
                 _harmonic_emission(project, work, s["profile"], profile_dirs)  # grid-compliance 29, this stage
                 stage("voltage_stability")
                 _voltage_stability(work, s["profile"], profile_dirs)

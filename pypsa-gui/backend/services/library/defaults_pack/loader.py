@@ -194,6 +194,7 @@ UNIT_CONVERSIONS: Mapping[tuple[str, str], float] = {
     ("EUR", "EUR/unit"): 1.0,
     ("EUR/km", "EUR/km"): 1.0,
     ("EUR/bay", "EUR/bay"): 1.0,
+    ("EUR/Mvar", "EUR/Mvar"): 1.0,
     ("share/year", "share/year"): 1.0,
     # Electrified heat (refinery gap 2), transcribed from the DEA sheets: investment in MEUR per MW
     # or kEUR per MWh, efficiencies and minimum loads in %, temperatures in degC.
@@ -231,12 +232,13 @@ TARIFF_CONVERSIONS: Mapping[tuple[str, str], float] = {
 
 # A part's basis and the unit its overnight cost must be in. `lump` (one unit: a
 # transformer, a capacitor bank, a reactor, a STATCOM) and `per_bay` (switchgear) are the
-# campus equipment's bases (IC G1, plan G-2).
+# campus equipment's bases (IC G1, plan G-2); `per_Mvar` a harmonic filter's, priced on its
+# fundamental Mvar (DC review 08).
 _BASIS_UNIT = {"per_MW": "EUR/MW", "per_MWh": "EUR/MWh", "per_km": "EUR/km",
-               "lump": "EUR/unit", "per_bay": "EUR/bay"}
+               "lump": "EUR/unit", "per_bay": "EUR/bay", "per_Mvar": "EUR/Mvar"}
 #: The same, minus the currency: a regional pack states it in the row's own currency.
 _BASIS_PER = {b: u.split("/", 1)[1] for b, u in _BASIS_UNIT.items()}
-Basis = Literal["per_MW", "per_MWh", "per_km", "lump", "per_bay"]
+Basis = Literal["per_MW", "per_MWh", "per_km", "lump", "per_bay", "per_Mvar"]
 
 # Typed cost units (GS-2b; one vocabulary with GS-EU's `CapacityBasisCode`, which a test keeps in
 # step). `capacity_basis` says what a row's capacity measures, apart from `basis` (the unit).
@@ -250,7 +252,8 @@ GridConnection = StrictBool | Literal["unknown"]
 _BASIS_CAPACITY = {"per_MW": tuple(b for b in CAPACITY_BASES
                                    if b not in ("storage_energy", "not_applicable")),
                    "per_MWh": ("storage_energy",), "per_km": ("not_applicable",),
-                   "lump": ("not_applicable",), "per_bay": ("not_applicable",)}
+                   "lump": ("not_applicable",), "per_bay": ("not_applicable",),
+                   "per_Mvar": ("not_applicable",)}
 #: Versions that shipped before typed cost units. Their files are never edited; they load for
 #: provenance and pricing from them is refused (`LegacyPackVersion`). Pinned by a test.
 LEGACY_VERSIONS = frozenset({
