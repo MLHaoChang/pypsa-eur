@@ -3,13 +3,14 @@
 // resonance (parallel |Z| peak or series |Z| minimum) against the grid code's clearance. Screening only: the run computes it after sizing; a
 // run from before the scan stage, or a scan that could not run, says so instead of drawing an empty chart.
 import {
-  CartesianGrid, Line, LineChart, ReferenceDot, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis,
+  CartesianGrid, Line, LineChart, ReferenceArea, ReferenceDot, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis,
 } from 'recharts'
-import type { HarmonicResonance, HarmonicScan } from '../api/campusElectrical'
+import type { HarmonicFilterResults, HarmonicResonance, HarmonicScan } from '../api/campusElectrical'
 import { PageSection, Tag } from '../components/PageKit'
 import { VerdictChip } from '../components/gridReadiness/GridReadinessScorecard'
 import { CHART_AXIS, CHART_GRID, CHART_TOOLTIP, yAxisLabel } from './results/shared'
 import { TableScroll } from './CampusInvestmentSection'
+import CampusHarmonicFilterBlock, { chosenRow } from './CampusHarmonicFilterBlock'
 
 const CASE_LABEL: Record<string, string> = {
   max: 'Maximum short circuit', min: 'Minimum short circuit', normal: 'Normal short circuit',
@@ -85,7 +86,26 @@ function ResonanceRow({ r }: { r: HarmonicResonance }) {
 /** The scan's own failure text is an exception message, never shown: one sentence for every cause (UX-RULES-1122). */
 export const SCAN_FAILED = 'The harmonic scan could not run for this campus. The sizing and checks above still stand.'
 
-export default function CampusHarmonicScanSection({ scan }: { scan: HarmonicScan | null | undefined }) {
+/** The legend and caption words, one source so the two never drift (UX (55) note 5). */
+export const OVERLAY_WORDS = {
+  without: 'without filter', with: 'with filter',
+  clearance: (limit: number) => `clearance ±${fig(limit)} h`,
+}
+
+function LegendSwatch({ kind }: { kind: 'without' | 'with' | 'clearance' }) {
+  return (
+    <svg width="22" height="10" aria-hidden className="shrink-0">
+      {kind === 'clearance'
+        ? <rect x="2" y="1" width="18" height="8" fill="var(--color-warn)" fillOpacity="0.25" stroke="var(--color-warn)" strokeDasharray="3 2" />
+        : <line x1="0" y1="5" x2="22" y2="5" stroke={kind === 'with' ? 'var(--color-text)' : 'var(--color-axis)'}
+            strokeWidth={kind === 'with' ? 2 : 1.25} strokeDasharray={kind === 'without' ? '5 3' : undefined} />}
+    </svg>
+  )
+}
+
+export default function CampusHarmonicScanSection(
+  { scan, filter }: { scan: HarmonicScan | null | undefined; filter?: HarmonicFilterResults | null },
+) {
   const title = 'Harmonic impedance scan from the PCC (screening)'
   if (scan == null) {
     return (
@@ -93,6 +113,7 @@ export default function CampusHarmonicScanSection({ scan }: { scan: HarmonicScan
         <p data-testid="scan-not-computed" className="px-4 py-3 text-[12px] text-muted">
           Not computed for this run. Rerun the study to add the scan.
         </p>
+        <div className="px-4 pb-3"><CampusHarmonicFilterBlock filter={filter} /></div>
       </PageSection>
     )
   }
@@ -102,32 +123,55 @@ export default function CampusHarmonicScanSection({ scan }: { scan: HarmonicScan
         <p data-testid="scan-error" className="px-4 py-3 text-[12px] text-warn">
           {SCAN_FAILED}
         </p>
+        <div className="px-4 pb-3"><CampusHarmonicFilterBlock filter={filter} /></div>
       </PageSection>
     )
   }
   const hMax = scan.envelope.length ? scan.envelope[scan.envelope.length - 1].h : 50
   const orders = characteristicOrders(hMax)
   const inside = scan.resonance.filter(r => r.verdict === 'flag').length
+  // The chosen set's envelope drawn over the scan's: only a chosen set has one (an indicative best has none).
+  const withFilter = filter && chosenRow(filter) && filter.envelope.length > 0 ? filter.envelope : null
+  const flagged = scan.resonance.filter(r => r.verdict === 'flag')
+  const data = scan.envelope.map(p => ({
+    ...p, z_with_ohm: withFilter?.find(q => q.h === p.h)?.z_max_ohm ?? null,
+  }))
   return (
     <PageSection title={title}
       hint={scan.resonance.length
         ? `${scan.resonance.length} ${scan.resonance.length === 1 ? 'resonance' : 'resonances'} · ${inside} inside the clearance`
         : 'no resonance found'}>
       <div className="px-4 py-3 flex flex-col gap-2">
+        <div data-testid="scan-legend" className="flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-muted">
+          {withFilter && <span className="inline-flex items-center gap-1.5"><LegendSwatch kind="without" />{OVERLAY_WORDS.without}</span>}
+          {withFilter && <span className="inline-flex items-center gap-1.5"><LegendSwatch kind="with" />{OVERLAY_WORDS.with}</span>}
+          {flagged.length > 0 && (
+            <span className="inline-flex items-center gap-1.5"><LegendSwatch kind="clearance" />{OVERLAY_WORDS.clearance(scan.limit_h)}</span>
+          )}
+        </div>
         <div data-testid="scan-chart" className="h-[220px]">
           <ResponsiveContainer width="100%" height="100%">
-            <LineChart data={scan.envelope} margin={{ top: 18, right: 12, bottom: 0, left: 0 }}>
+            <LineChart data={data} margin={{ top: 18, right: 12, bottom: 0, left: 0 }}>
               <CartesianGrid {...CHART_GRID} />
               <XAxis dataKey="h" type="number" domain={[1, hMax]} ticks={orders} {...CHART_AXIS}
                 tickFormatter={(h: number) => `${h}`} />
               <YAxis {...CHART_AXIS} label={yAxisLabel('|Z| max over the cases (Ω)')} />
               <Tooltip {...CHART_TOOLTIP} labelFormatter={(h: number) => `h ${h}`}
-                formatter={(v: number) => [`${fig(v)} Ω`, '|Z| max']} />
+                formatter={(v: number, name: string) => [`${fig(v)} Ω`, name === 'z_with_ohm' ? `|Z| ${OVERLAY_WORDS.with}` : withFilter ? `|Z| ${OVERLAY_WORDS.without}` : '|Z| max']} />
+              {flagged.map((r, i) => (
+                <ReferenceArea key={`c${i}`} x1={r.nearest_order - r.limit_h} x2={r.nearest_order + r.limit_h}
+                  fill="var(--color-warn)" fillOpacity={0.18} stroke="var(--color-warn)" strokeDasharray="3 2" strokeOpacity={0.6} />
+              ))}
               {orders.map(h => (
                 <ReferenceLine key={h} x={h} stroke="var(--color-axis)" strokeDasharray="1 3" strokeWidth={1} />
               ))}
               <Line type="monotone" dataKey="z_max_ohm" dot={false} isAnimationActive={false}
-                stroke="var(--color-text)" strokeWidth={1.25} />
+                stroke={withFilter ? 'var(--color-axis)' : 'var(--color-text)'} strokeWidth={1.25}
+                strokeDasharray={withFilter ? '5 3' : undefined} />
+              {withFilter && (
+                <Line type="monotone" dataKey="z_with_ohm" dot={false} isAnimationActive={false} connectNulls
+                  stroke="var(--color-text)" strokeWidth={2} />
+              )}
               {scan.resonance.map((r, i) => (
                 <ReferenceDot key={i} x={r.h_r} y={r.z_peak_ohm} r={3.5}
                   fill={isSeries(r) ? 'none' : dotColour(r)}
@@ -139,6 +183,9 @@ export default function CampusHarmonicScanSection({ scan }: { scan: HarmonicScan
         <p data-testid="scan-caption" className="text-[11px] text-muted">
           Dotted lines: the characteristic orders 6k±1 (5, 7, 11, 13 …). Filled dots: parallel resonances (|Z| peaks).
           Rings: series resonances (|Z| minima). Amber: inside the clearance.
+          {withFilter && <> Dashed grey line: {OVERLAY_WORDS.without}. Solid dark line: {OVERLAY_WORDS.with}.</>}
+          {flagged.length > 0 && <> Dashed amber band: {OVERLAY_WORDS.clearance(scan.limit_h)} around the nearest order.</>}
+          {' '}|Z| in Ω throughout.
         </p>
         {scan.resonance.length > 0 ? (
           <TableScroll>
@@ -170,6 +217,7 @@ export default function CampusHarmonicScanSection({ scan }: { scan: HarmonicScan
         {scan.notes.length > 0 && (
           <p data-testid="scan-notes" className="text-[11px] text-muted">{scan.notes.join('. ')}.</p>
         )}
+        <CampusHarmonicFilterBlock filter={filter} />
         <details className="text-[11px] text-muted">
           <summary className="cursor-pointer">Basis: {scan.label}</summary>
           <ul className="list-disc pl-4 mt-1">

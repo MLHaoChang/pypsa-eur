@@ -3,7 +3,7 @@
 
 # 08 Size harmonic filters, not only screen harmonics
 
-Status: ready-for-agent; PR1 (engine) merged (#2850); PR2 in progress; left: PR2 (equipment, exports, service), PR3 (UI)
+Status: ready-for-agent; PR1 (engine) merged (#2850), PR2 merged (#2885); PR2b (exports) in progress; PR3 (results UI) in review; left: PR2b, PR3 merge
 Model: claude-opus-5-5
 Review: GK A
 Blocked by: grid-compliance 01e
