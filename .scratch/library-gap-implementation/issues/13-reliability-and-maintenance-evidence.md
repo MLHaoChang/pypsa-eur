@@ -3,7 +3,7 @@
 
 # LG-13: Separate supply-quality references from component outage/maintenance data
 
-Status: ready-for-agent
+Status: done (PR 1 of 1: research record, register record, characterisation tests; no value admitted)
 Type: research-and-implementation
 Priority: P2
 Group: R5
@@ -13,6 +13,22 @@ Size: M
 Gated: yes
 Review: GK A
 Baseline: reconciled against master `2352fe91` on 2026-12-18; first written at `aba252d2`. Ticket numbers in Blocked by name files in this folder (`01` = LG-01).
+
+## Delivery record (2026-12-18, base master `c762ac51`)
+
+- Plan: GK A (61) GO on option (b) with conditions L1-L8: research record, register record and characterisation tests; no reference file or new module, since no native consumer reads a service index.
+- Research: [lg13-reliability-sources.md](../research/lg13-reliability-sources.md). Map A (service indexes): EIA-861 2025 `Reliability_2025.xlsx` (zip sha256 `f59f6c73…a396`, member `44384751…1e45`), State Totals rows 41/47/49 transcribed; GO on rights (`rel-eia861` cleared common), NEEDS INFO on edition status (landing page 503), no consumer, so research-only. Map B (component FOR/MTTR): NO GO, no source with usable rights and FOR semantics. `CARRIER_DEFAULTS` unchanged; each row NEEDS INFO under G13-6. No money value (C2 not applicable).
+- Register: `rel-eia861` research record added to `.scratch/gridspine-library-eu/source-register.json`; register and inventory regenerated with `build_register.py` (`--check` clean): `research_only`, clearance `common`.
+- Tests: `pypsa-gui/backend/tests/test_adequacy_lg13_reliability_evidence.py`, 18 cases, all through native consumers. They characterise existing behaviour, so they passed on first run (no red phase: nothing native changed).
+  - LG-13-01: executed for the library (no default cites SAIDI/SAIFI/CAIDI/EIA-861). The EIA load, refusal and CAIDI oracle stay planned, no consumer.
+  - LG-13-02: executed (schema and `asset_health` refuse EAF/EUOF/EFOR by name; no component schema takes a planned or maintenance rate, so `MCInputs.planned_out` stays the only maintenance model).
+  - LG-13-03: executed (q 0.1 on 50 MW, q 0.2 on 30 MW through resolve, fleet and COPT; hand table 0.72/0.18/0.08/0.02, abs 1e-12).
+  - LG-13-04: executed (sub-1 `p_max_pu` with the flag: rate 0, one 100 % state; without: default 0.02).
+  - LG-13-05: executed (a private `asset_health` record moves neither the library nor another asset).
+  - G13-5: the whole `CARRIER_DEFAULTS` dict pinned as literals.
+- Regressions run: `test_adequacy_occurrence.py`, `test_adequacy_profiled_units.py`, `test_adequacy_copt.py`, `test_adequacy_time_basis.py`, `test_adequacy_benchmarks.py`, `test_dc_grid_supply_outage.py` plus the new file: 112 passed; `test_library_source_register.py` passed.
+- Follow-ups (needs-triage, GK A): [13a](13a-grid-supply-rate-from-service-index.md) templates derive grid-supply FOR/MTTR from CEER SAIDI/SAIFI; [13b](13b-imported-planned-basis-refusal.md) an imported basis such as "EAF" is assumed FOR instead of refused.
+- Not done: no service-quality reference ships; no sourced component override; maintenance cost/event research beyond "no admissible source"; independent domain calibration.
 
 ## Reconciliation with master (2026-12-18)
 
