@@ -1374,6 +1374,9 @@ def _ram_sweep_words(payload: dict) -> str:
 
     state = payload["sweep_reference"]
     words = SWEEP_REFERENCE_WORDS.get(state, f"state not known ({state})")
+    if state == "none":
+        # The sweep record is kept for the server session only, so "none" does not say none was ever run.
+        words = "no finished contingency sweep in this server session"
     if state == "current":
         words += f" (finished {F.fmt_text(payload.get('sweep_finished_at'))})"
     return words

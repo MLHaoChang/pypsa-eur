@@ -674,3 +674,86 @@ def test_the_spofs_chapter_states_the_stored_flag_list_and_where_the_table_comes
     assert "single points of failure: none." in _text(
         next(s for s in doc.sections if s.section_id == C.STUDY_RAM_SPOFS)
     )
+
+
+def test_a_sweep_record_that_appears_or_is_replaced_during_the_read_is_busy(route):
+    old = {"status": "done", "finished_at": "T1"}
+
+    def appear():
+        route.results._state["fmea_sweep"] = {"status": "done", "finished_at": "T1"}
+        return {**FIG, "sweep_reference": "current"}
+
+    route.calls["fn"] = appear
+    assert R._study_ram_source(PROJECT)["ram"]["state"] == "busy"
+    route.results._state["fmea_sweep"] = old
+
+    def replace():
+        # Same status and finish time, a different record: still a swap.
+        route.results._state["fmea_sweep"] = {"status": "done", "finished_at": "T1"}
+        return {**FIG, "sweep_reference": "current"}
+
+    route.calls["fn"] = replace
+    assert R._study_ram_source(PROJECT)["ram"]["state"] == "busy"
+    route.results._state["fmea_sweep"] = old
+
+    def finish():
+        old["finished_at"] = "T2"
+        return FIG
+
+    route.calls["fn"] = finish
+    assert R._study_ram_source(PROJECT)["ram"]["state"] == "busy"
+
+
+def test_an_unmoved_sweep_record_is_read_and_its_finish_time_is_the_one_bracketed(
+    route,
+):
+    route.results._state["fmea_sweep"] = {"status": "done", "finished_at": "T1"}
+    route.calls["fn"] = lambda: {**FIG, "sweep_reference": "current"}
+    assert R._study_ram_source(PROJECT)["ram"]["sweep_finished_at"] == "T1"
+
+
+def test_no_sweep_says_it_is_for_this_server_session():
+    _, doc = _doc(ram=CURRENT)
+    text = _text(next(s for s in doc.sections if s.section_id == C.STUDY_RAM_FMECA))
+    assert (
+        "Sweep cross-check: no finished contingency sweep in this server session"
+        in text
+    )
+
+
+def test_the_chapter_order_through_the_real_assemble_with_load_and_limitations_present():
+    _, doc = _doc(
+        ram=CURRENT,
+        time_base={"state": "busy"},
+        study_chain={"stages": []},
+        study_assumptions={"rows": []},
+        dc_load={"state": "none"},
+    )
+    ids = [s.section_id for s in doc.sections if s.section_id.startswith("study_")]
+    assert ids == [
+        C.STUDY_METHOD,
+        C.STUDY_INPUTS,
+        C.STUDY_TIME_BASE,
+        C.STUDY_LOAD,
+        *RAM_KINDS,
+        C.STUDY_LIMITATIONS,
+    ]
+
+
+def test_the_refused_reason_is_pinned_literally():
+    assert C.study_ram_reason(
+        C.STUDY_RAM_FMECA, {"state": "refused", "message": "no critical bus"}
+    ) == (
+        "the project's network has no reliability diagram to read: not established. no critical bus"
+    )
+
+
+def test_a_read_failure_is_logged_with_its_traceback(route, caplog):
+    def boom():
+        raise OSError("disk")
+
+    route.calls["fn"] = boom
+    with caplog.at_level(logging.WARNING):
+        R._study_ram_source(PROJECT)
+    rec = [r for r in caplog.records if "reliability model not read" in r.getMessage()]
+    assert rec and rec[0].exc_info and rec[0].levelno == logging.WARNING
