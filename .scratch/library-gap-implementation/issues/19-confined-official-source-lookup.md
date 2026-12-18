@@ -54,7 +54,7 @@ These are inspected anchors, not permission to rewrite whole directories. Before
 ## Audit steps (this ticket writes no code)
 
 1. For each C8 item (off by default, exact-host allowlist, size and time bounds, audit log, kill switch, fetched content treated as data), record present or missing with file:line in `pypsa-gui/backend/harness/providers/research.py` and `pypsa-gui/backend/services/market_prices.py`.
-2. Check SCU 05 L4/L5's security plan against the same list before its build GO. SCU 05 L4/L5 carry C8 in their issue file (a line requested from #2858's builder; if it has not landed when this ticket starts, add it first).
+2. Check SCU 05 L4/L5's security plan against the same list before its build GO. SCU 05 L4/L5 carry C8 in their issue file (added by a follow-up docs PR after #2858 merges, because #2858 edits that file now and premerge does not waive `.scratch` overlaps; until then the coordinator carries C8 in any L4/L5 brief; if it has not landed when this ticket starts, add it first).
 3. File each missing item as a gap in SCU 05 L4/L5 or as a new issue for the shipped path. The fetch controls are built there, not here.
 
 ## Planned acceptance checks
